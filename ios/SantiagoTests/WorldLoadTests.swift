@@ -4194,6 +4194,34 @@ import Testing
         #expect(picture.isWhole && picture.pages.interim == 0, "once relief arrives all interim pages must upgrade cleanly (missing=\(picture.numbers.missing), interim=\(picture.pages.interim))")
         feed.rest()
     }
+
+    /// Cold-start `BuildingChoice` applies the `crowd` draw-call ceiling (`maxVisible`) before downloading unseen far cells and ranks near (`< nearRank`) buildings strictly ahead of far silhouettes.
+    @Test func buildingChoiceAppliesFirstCrowdCapAndRanksNearBeforeFar() {
+        let zurich = CLLocationCoordinate2D(latitude: 47.3779, longitude: 8.5402)
+        let cam = MapCamera(middle: zurich, zoom: 15.5, pitch: 55, bearing: 15, size: CGSize(width: 402, height: 874))
+        let frame = WorldFrame(cam, anchor: LocalFrame(zurich), shift: 408, rise: 1, time: 1.0)
+        let sets = BuildingSets.last().sets
+        let near = TileQueue.rank(away: min(2500, simd_length(frame.eye - SIMD3(frame.anchor.metres(frame.middle), 0)) * 1.4))
+
+        let uncapped = BuildingChoice.wishes(frame, sets, .init(), reach: 7600, land: 408, heights: { _, _, _, _ in (408, 408) }, nearRank: near, isKnown: { _ in false })
+        let uncappedVisible = uncapped.filter { $0.rank < TileQueue.offscreenRank }
+        #expect(uncappedVisible.count > 80, "Zürich must have > 80 visible building cells (got \(uncappedVisible.count))")
+
+        // 1. Near-before-far ranking: every far visible cell (`>= near`) sits behind `near + farRankOffset` while staying strictly ahead of `offscreenRank`.
+        let nearVisible = uncappedVisible.filter { $0.rank < near }
+        let farVisible = uncappedVisible.filter { $0.rank >= near }
+        #expect(!nearVisible.isEmpty && !farVisible.isEmpty)
+        #expect(farVisible.allSatisfy { $0.rank >= near + BuildingChoice.farRankOffset && $0.rank < TileQueue.offscreenRank })
+
+        // 2. First `crowd` cap (`maxVisible = 80`): cold open caps visible wishes to the 80 nearest cells (preserving all near cells, dropping only the farthest overshoot).
+        let capped = BuildingChoice.wishes(frame, sets, .init(), reach: 7600, land: 408, heights: { _, _, _, _ in (408, 408) }, maxVisible: 80, nearRank: near, isKnown: { _ in false })
+        let cappedVisible = capped.filter { $0.rank < TileQueue.offscreenRank }
+        #expect(cappedVisible.count <= 80 && cappedVisible.count < uncappedVisible.count, "maxVisible=80 must prevent cold-start overshoot (got \(cappedVisible.count) vs \(uncappedVisible.count))")
+        // Already-loaded near cells count toward the ceiling without blocking nearer unknown cells.
+        let halfLoaded = BuildingChoice.wishes(frame, sets, .init(), reach: 7600, land: 408, heights: { _, _, _, _ in (408, 408) }, maxVisible: 80, knownVisibleDistances: Array(repeating: 100.0, count: 50), nearRank: near, isKnown: { _ in false })
+        let halfVisible = halfLoaded.filter { $0.rank < TileQueue.offscreenRank }
+        #expect(halfVisible.count <= 30, "50 loaded near cells + 80 cap must leave at most 30 unknown visible wishes (got \(halfVisible.count))")
+    }
 }
 
 private nonisolated final class Tile4StreamingStubProtocol: URLProtocol, @unchecked Sendable {

@@ -43,6 +43,9 @@ final class BuildingPart: WorldPart {
     private var landVersion = -1, lastPlane = SIMD2<Double>(.nan, .nan)
     private var motion = WorldPrefetch.Motion()
     private var lookAheadPoint: CLLocationCoordinate2D?
+    /// Distances of already-loaded visible cells from the latest `choose` pass so `wish` applies the exact `crowd` draw-call ceiling before downloading.
+    private var knownVisibleDistances: [Double] = []
+    private var visibleCallBudget = Budget.calls
     private var tight = 1.0, full = -Double.infinity
     /// Farther away nothing is drawn: there are too many cells in view to draw each. And whether the choice made is still to be asked for.
     private var crowd = Double.infinity, isWishing = false
@@ -169,7 +172,9 @@ final class BuildingPart: WorldPart {
             if c.away <= reach { near.append(c.away) }
             if !c.fade.isGone(now) { seen.append((c.away, c.triangles)) }
         }
-        crowd = BuildingDetail.within(near, most: max(80, world.quality.calls - world.calls - reserve), now: crowd)
+        visibleCallBudget = max(80, world.quality.calls - world.calls - reserve)
+        knownVisibleDistances = near
+        crowd = BuildingDetail.within(near, most: visibleCallBudget, now: crowd)
         // (the land and the landmarks are counted by now; the trees come after)
         let most = max(100_000, min(Budget.triangles.buildings, Budget.triangles.all - Budget.triangles.trees - world.triangles))
         tight = BuildingDetail.tight(seen, focal: frame.focal, most: most, now: tight)
@@ -194,17 +199,20 @@ final class BuildingPart: WorldPart {
         misses = false
         guard frame.zoom >= BuildingChoice.zoom, full == -.infinity else { lastWishes = []; world.feed.want(source, []); return }
         let limits = world.lean ? BuildingChoice.Limits.lean : BuildingChoice.Limits()
+        // (from where one stands to a little beyond the middle of the picture)
+        let near = TileQueue.rank(away: min(2500, simd_length(frame.eye - SIMD3(frame.anchor.metres(frame.middle), 0)) * 1.4))
         let list = BuildingChoice.wishes(
             frame, store.sets.sets, limits,
             reach: min(crowd, limits.reach * world.quality.radius),
             land: world.height(at: frame.middle) ?? frame.shift,
             heights: { world.ground?.heightRange(west: $0, south: $1, east: $2, north: $3) },
             lookAhead: world.lean ? nil : lookAheadPoint,
+            maxVisible: visibleCallBudget,
+            knownVisibleDistances: knownVisibleDistances,
+            nearRank: near,
             isKnown: store.isKnown
         )
         lastWishes = list
-        // (from where one stands to a little beyond the middle of the picture)
-        let near = TileQueue.rank(away: min(2500, simd_length(frame.eye - SIMD3(frame.anchor.metres(frame.middle), 0)) * 1.4))
         misses = list.contains { $0.rank < near }
         world.feed.want(source, list)
     }

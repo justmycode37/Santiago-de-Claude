@@ -206,6 +206,9 @@ nonisolated enum BuildingChoice {
     static let overhang = 40.0
     /// Vertical headroom above terrain (metres) covering the tallest buildings in Switzerland (Roche Tower 2: 205 m).
     static let headroom = 220.0
+    /// Rank offset applied to visible building cells beyond `BuildingPart`'s `near` (`isReady`) cutoff so near buildings
+    /// and the terrain beneath them always finish ahead of distant 2.5–7.6 km silhouettes (while staying strictly ahead of `offscreenRank`).
+    static let farRankOffset: Float = 2_000
 
     struct Limits: Sendable {
         /// `most`: asked for at once. The next ones are asked for as these come.
@@ -262,6 +265,9 @@ nonisolated enum BuildingChoice {
         land: Double,
         heights: (_ west: Double, _ south: Double, _ east: Double, _ north: Double) -> (low: Double, high: Double)?,
         lookAhead: CLLocationCoordinate2D? = nil,
+        maxVisible: Int? = nil,
+        knownVisibleDistances: [Double] = [],
+        nearRank: Float? = nil,
         isKnown: (TileKey) -> Bool
     ) -> [TileQueue.Wish] {
         guard reach > 0, f.size.width > 0, f.size.height > 0 else { return [] }
@@ -272,8 +278,9 @@ nonisolated enum BuildingChoice {
         let index = WorldIndex.app
         let eye2 = SIMD2(f.eye.x, f.eye.y)
         let maxR2 = reach * reach
-        var bestRank: [TileKey: Float] = [:]
-        bestRank.reserveCapacity(min(limits.most, 512))
+        var visibleMap: [TileKey: (away: Double, rank: Float)] = [:]
+        visibleMap.reserveCapacity(min(limits.most, 512))
+        var offscreenMap: [TileKey: Float] = [:]
         for s in sets {
             let day = s.day
             let ground = Ground(s, f, land: land)
@@ -308,28 +315,42 @@ nonisolated enum BuildingChoice {
                     let ny = abs(Double(p.y) / Double(f.size.height) * 2 - 1)
                     side = min(1, max(nx, ny))
                 } else { side = 1 }
-                let r = TileQueue.rank(away: away, side: side)
-                if let old = bestRank[key], old <= r { return }
-                bestRank[key] = r
+                let rawRank = TileQueue.rank(away: away, side: side)
+                let r = (nearRank.map { rawRank >= $0 } ?? false) ? rawRank + Self.farRankOffset : rawRank
+                if let old = visibleMap[key], old.rank <= r { return }
+                visibleMap[key] = (away, r)
             }
             s.each(round: f.middle, radius: round) { x, y in
                 if let index, index.hasBuilding(set: s.name, day: day, x: x, y: y) == false { return }
                 let key = TileKey(s.level, x, y)
-                guard bestRank[key] == nil, !isKnown(key) else { return }
+                guard visibleMap[key] == nil, offscreenMap[key] == nil, !isKnown(key) else { return }
                 let away = ground.away(x, y)
-                if away.middle <= round, away.eye <= reach { bestRank[key] = TileQueue.offscreenRank + Float(away.eye) }
+                if away.middle <= round, away.eye <= reach { offscreenMap[key] = TileQueue.offscreenRank + Float(away.eye) }
             }
             if let ahead = lookAhead {
                 s.each(round: ahead, radius: WorldPrefetch.lookAheadBuildingRadius) { x, y in
                     if let index, index.hasBuilding(set: s.name, day: day, x: x, y: y) == false { return }
                     let key = TileKey(s.level, x, y)
-                    guard bestRank[key] == nil, !isKnown(key) else { return }
+                    guard visibleMap[key] == nil, offscreenMap[key] == nil, !isKnown(key) else { return }
                     let away = ground.away(x, y)
-                    if away.eye <= reach { bestRank[key] = TileQueue.offscreenRank + 10_000 + Float(away.eye) }
+                    if away.eye <= reach { offscreenMap[key] = TileQueue.offscreenRank + 10_000 + Float(away.eye) }
                 }
             }
         }
-        var out = bestRank.map { TileQueue.Wish(key: $0.key, rank: $0.value) }
+        // Apply the same draw-call ceiling (`BuildingDetail.within`) before downloading so Frame 1 never overshoots into unseen far cells.
+        var out: [TileQueue.Wish] = []
+        out.reserveCapacity(visibleMap.count + offscreenMap.count)
+        if let maxVisible, maxVisible > 0, knownVisibleDistances.count + visibleMap.count > maxVisible {
+            var allAway = knownVisibleDistances
+            allAway.reserveCapacity(knownVisibleDistances.count + visibleMap.count)
+            for v in visibleMap.values { allAway.append(v.away) }
+            allAway.sort()
+            let cutoff = allAway[maxVisible - 1]
+            for (k, v) in visibleMap where v.away <= cutoff { out.append(TileQueue.Wish(key: k, rank: v.rank)) }
+        } else {
+            for (k, v) in visibleMap { out.append(TileQueue.Wish(key: k, rank: v.rank)) }
+        }
+        for (k, r) in offscreenMap { out.append(TileQueue.Wish(key: k, rank: r)) }
         guard out.count > limits.most else { return out }
         out.sort { $0.rank < $1.rank }
         return Array(out.prefix(limits.most))
