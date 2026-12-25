@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// A photo of Explore, as `Resources/Data/Explore/photos.json` has it.
@@ -21,8 +22,10 @@ nonisolated struct ExplorePhoto: Decodable, Hashable, Sendable {
     var line: [String: String]
     var season: Season?
     var isBundled: Bool
+    /// How wide it is on Commons: a larger one cannot be had there.
+    var width: Int?
 
-    private enum Key: String, CodingKey { case file, commons, source, author, licence, licenceURL, focus, tone, line, season, bundled }
+    private enum Key: String, CodingKey { case file, commons, source, author, licence, licenceURL, focus, tone, line, season, bundled, size }
 
     init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: Key.self)
@@ -38,19 +41,25 @@ nonisolated struct ExplorePhoto: Decodable, Hashable, Sendable {
         line = try c.decodeIfPresent([String: String].self, forKey: .line) ?? [:]
         season = try c.decodeIfPresent(Season.self, forKey: .season)
         isBundled = try c.decodeIfPresent(Bool.self, forKey: .bundled) ?? false
+        width = try c.decodeIfPresent([Int].self, forKey: .size)?.first
     }
 
     /// The widths Wikimedia keeps ready.
     static let widths = [500, 960, 1280, 1920]
 
-    /// Where to load it, at least so many pixels wide where there is a width like that; nil: only in the app.
+    /// Where to load it, at least so many pixels wide where there is a width like that: the address of the small picture as the API of Commons
+    /// gives it. nil: only in the app, or not a file whose small pictures are named that way.
     func address(width: Int) -> URL? {
         guard let commons, commons.hasPrefix("File:") else { return nil }
-        let w = Self.widths.first { $0 >= width } ?? Self.widths[Self.widths.count - 1]
+        let name = commons.dropFirst(5).replacingOccurrences(of: " ", with: "_"), there = Self.widths.filter { $0 < self.width ?? .max }
+        // (a very long name is another one there)
+        guard name.utf8.count <= 160, ["jpg", "jpeg", "png"].contains((name as NSString).pathExtension.lowercased()), let w = there.first(where: { $0 >= width }) ?? there.last else { return nil }
         var allowed = CharacterSet.alphanumerics
         allowed.insert(charactersIn: "-._~()!,")
-        let name = commons.dropFirst(5).replacingOccurrences(of: " ", with: "_").addingPercentEncoding(withAllowedCharacters: allowed) ?? ""
-        return name.isEmpty ? nil : URL(string: "https://commons.wikimedia.org/wiki/Special:FilePath/\(name)?width=\(w)")
+        guard let path = name.addingPercentEncoding(withAllowedCharacters: allowed) else { return nil }
+        // (its folder there is made of the first letters of its name's MD5)
+        let folder = Insecure.MD5.hash(data: Data(name.utf8)).prefix(1).map { String(format: "%02x", $0) }.joined()
+        return URL(string: "https://thumb.wikimedia.org/wikipedia/commons/thumb/\(folder.prefix(1))/\(folder)/\(path)/\(w)px-\(path)")
     }
 
     var page: URL? { URL(string: source) }
@@ -152,12 +161,16 @@ nonisolated struct ExplorePhotos: Decodable, Sendable {
 
     /// Of everything on the page in turn, each its own as far as there are enough. One that is still being asked about may go again: it has
     /// a photo of its kind until then.
-    func picks(for list: [Suggestion], now: Date, without: Set<String> = [], missing: Set<String> = []) -> [String: Pick] {
-        var used = without, out: [String: Pick] = [:]
+    /// - Parameter before: the last ones: a photo of a kind stays with its suggestion when others come and go
+    func picks(for list: [Suggestion], now: Date, before: [String: Pick] = [:], without: Set<String> = [], missing: Set<String> = []) -> [String: Pick] {
+        let stay = Dictionary(list.compactMap { s in before[s.id].flatMap { $0.isOfPlace || missing.contains($0.photo.file) ? nil : (s.id, $0) } }, uniquingKeysWith: { a, _ in a })
+        var used = without.union(stay.values.map(\.photo.file)), out: [String: Pick] = [:]
         for s in list {
             let day = s.day ?? now
             if !s.isAsked, let own = ofPlace(s.photoKeys, day, missing: missing) {
                 out[s.id] = Pick(photo: own, isOfPlace: true)
+            } else if let same = stay[s.id] {
+                out[s.id] = same
             } else if let any = ofKind(s.photoKinds, day, without: used, missing: missing) {
                 out[s.id] = Pick(photo: any, isOfPlace: false)
             }

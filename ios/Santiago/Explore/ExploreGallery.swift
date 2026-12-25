@@ -40,6 +40,15 @@ final class ExploreGallery {
         (photos, isReady) = (read, true)
     }
 
+    /// Which photo each suggestion had last: it opens with that one, and keeps it when others come and go.
+    @ObservationIgnored private var picked: [String: ExplorePhotos.Pick] = [:]
+
+    func picks(for list: [Suggestion], now: Date) -> [String: ExplorePhotos.Pick] {
+        let picks = photos.picks(for: list, now: now, before: picked, missing: missing)
+        picked.merge(picks) { $1 }
+        return picks
+    }
+
     /// Before the page is opened for the first time: which photos there are, and the one it opens with.
     func warm(_ place: CGSize, scale: CGFloat) async {
         await load()
@@ -119,8 +128,8 @@ final class ExploreGallery {
     @concurrent private static func file(_ photo: ExplorePhoto, _ pixels: CGSize) async -> URL? {
         if photo.isBundled { return resource(photo.file) }
         // (most are 3:2, and a tall card shows only the middle of one)
-        guard let address = photo.address(width: Int(max(pixels.width, pixels.height * 1.5) * 0.8)), let width = address.query() else { return nil }
-        let files = FileManager.default, file = kept.appending(path: "\(width.filter(\.isNumber))-\(photo.file)")
+        guard let address = photo.address(width: Int(max(pixels.width, pixels.height * 1.5) * 0.8)) else { return nil }
+        let files = FileManager.default, file = kept.appending(path: "\(address.lastPathComponent.prefix { $0 != "-" })-\(photo.file)")
         if files.fileExists(atPath: file.path(percentEncoded: false)) {
             try? files.setAttributes([.modificationDate: Date.now], ofItemAtPath: file.path(percentEncoded: false))
             return file
