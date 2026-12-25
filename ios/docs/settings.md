@@ -106,7 +106,6 @@ Every host the app asks by itself (read in the code, December 2026). The App Sto
 | liftradar.eu | Lift busyness on | which ski areas |
 | a lift company's website | its piste map is opened | which picture |
 | translate.googleapis.com | another language than the app's four is chosen | the language, the app's own texts |
-| Apple (MapKit) | the tour | a square in Bern, always the same |
 
 An event's text is translated by iOS (`translationPresentation`), not by a request of the app; Apple promises "on the device" for `TranslationSession`, not for this sheet, so no
 text says so. Links (sbb.ch, maps.apple.com …) open only on a tap.
