@@ -258,4 +258,43 @@ import Testing
         for v: UInt32 in [1, 9, 2, 3, 28, 500] { withUnsafeBytes(of: v) { d.append(contentsOf: $0) } }
         #expect(LandOverview(d) == nil)
     }
+
+    /// Predicted tiles in the `essential` (`WorldRenderer.isClear`) column receive direct priority (`rank < 6000`) while other predicted tiles stay behind near buildings (`rank >= 6000`), without changing the resting tile set or `strain`.
+    @Test func landTreeEssentialColumnGetsDirectPriorityWithoutChangingRestingState() throws {
+        let zurich = CLLocationCoordinate2D(latitude: 47.3779, longitude: 8.5402)
+        let camera = MapCamera(middle: zurich, zoom: 15.5, pitch: 55, bearing: 15, size: CGSize(width: 402, height: 874))
+        let frame = WorldFrame(camera, anchor: LocalFrame(zurich), shift: 408, rise: 1, time: 100)
+        let first = TileKey(LandTree.first, 0, 0)
+        let blob = try LandMesh(QuantizedMesh(Self.tile(4, low: 400, high: 420) { _, _ in 408 }), first).blob()
+        var slots: [TileKey: LandSlot] = [:]
+        let roots = LandGrid.bounds(LandTree.first)
+        for y in roots.y { for x in roots.x {
+            let k = TileKey(LandTree.first, x, y)
+            slots[k] = LandSlot(try #require(LandSheet(k, blob)), steps: .init(), place: slots.count, born: 0)
+        } }
+        // Seed bundled z6..z9 overview along Zürich's column so `z11`/`z12` are predicted in parallel.
+        let z12 = LandGrid.key(12, zurich)
+        var essential: Set<TileKey> = []
+        var col = z12
+        while col.level >= LandTree.first {
+            essential.insert(col)
+            if col.level <= 9 && slots[col] == nil {
+                slots[col] = LandSlot(try #require(LandSheet(col, blob)), steps: .init(), place: slots.count, born: 0)
+            }
+            col = LandGrid.parent(col)
+        }
+
+        var withoutEss = LandTree()
+        withoutEss.choose(frame, error: 1, slots: slots, empty: [], allowPredict: true)
+        var withEss = LandTree()
+        withEss.choose(frame, error: 1, slots: slots, empty: [], allowPredict: true, essential: essential)
+
+        let targetWithout = try #require(withoutEss.wishes.first { $0.key == z12 })
+        let targetWith = try #require(withEss.wishes.first { $0.key == z12 })
+        #expect(targetWithout.rank >= 6000, "without essential, predicted z12 must rank behind buildings (got \(targetWithout.rank))")
+        #expect(targetWith.rank < 6000, "with essential, predicted z12 in isClear column must get direct rank (got \(targetWith.rank))")
+        let nonEssentialPredicted = withEss.wishes.filter { $0.key.level >= 11 && !essential.contains($0.key) }
+        #expect(!nonEssentialPredicted.isEmpty && nonEssentialPredicted.allSatisfy { $0.rank >= 6000 }, "non-essential predicted tiles must keep predicted rank >= 6000")
+        #expect(Set(withEss.wishes.map(\.key)) == Set(withoutEss.wishes.map(\.key)), "essential priority must not change which tiles are wished")
+    }
 }
