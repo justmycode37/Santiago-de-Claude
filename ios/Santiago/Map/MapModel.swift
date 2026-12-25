@@ -173,9 +173,10 @@ final class MapModel {
     private(set) var fall: WorldDiary.Fall? { didSet { defaults.set(fall?.rawValue, forKey: Self.fallKey) } }
     private static let fallKey = "santiago.world.fall"
 
-    /// The iPhone does not keep up with the world, however little is drawn of it.
+    /// The iPhone does not keep up with the world, however little is drawn of it. (Never while the map goes along with a vehicle, a trip or the traveller: who follows
+    /// something in 3D goes on seeing it so. It is asked again every ten seconds of movement.)
     func giveUp3D() {
-        guard in3D else { return }
+        guard in3D, !isFollowing else { return }
         in3D = false
         fall = .slow
     }
@@ -183,7 +184,9 @@ final class MapModel {
     /// At the start, with the setting: was the app gone the last time while 3D was on the screen, the map begins flat.
     /// - Returns: what the setting is from here on
     func startAgain(_ wants3D: Bool) -> Bool {
-        var start = WorldDiary.Start.asChosen
+        var start = WorldDiary.Start.asChosen, wants3D = wants3D
+        // (what was too slow in another version may not be in this one)
+        if fall == .slow, WorldDiary.last(in: defaults).map({ $0.build != WorldDiary.app }) ?? false { (wants3D, fall) = (true, nil) }
         #if DEBUG
         let isScene = DebugScene.requested != nil // (the app is ended in the middle of every scene)
         #else
