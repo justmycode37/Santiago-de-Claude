@@ -155,7 +155,10 @@ nonisolated struct JourneyStations: Sendable {
     private func end(_ c: Kante_V1_StopCall, _ p: PlatformPoint?) -> Point {
         let ref = QuayText.label(c) ?? p?.edge?.ref ?? "", pos = p?.coordinate ?? (c.quay.hasPos ? c.quay.pos.coordinate : nil), level = p?.edge?.level
         if ref.isEmpty { return Point(latitude: pos?.latitude, longitude: pos?.longitude, level: level) }
-        return .platform(uic: c.uic, ref: ref, at: pos, level: level)
+        var out = Point.platform(uic: c.uic, ref: ref, at: pos, level: level)
+        // (the ride's line on the map ends there, so the walk begins there: `pos` is the middle of its sectors, where they are known)
+        out.isSpot = pos != nil
+        return out
     }
     private func rideStep(_ n: Int?) -> JourneyStep? { n.flatMap { n in timeline?.steps.first { $0.kind == .ride && $0.ride == n } } }
 
@@ -237,14 +240,14 @@ nonisolated struct JourneyStations: Sendable {
         return out
     }
 
-    /// The same with the walks at both ends, the train you come from and the trains in a row.
+    /// The same with the walks at both ends, the train you come from and the trains in a row. (Which coach is best is asked for the platform as a whole.)
     func train(_ n: Int, _ role: StationTrain.Role, inChain: Bool = false) -> StationTrain? {
         guard let t = timeline, var out = ride(n, role), out.mode != .train || !out.ref.isEmpty, let i = t.steps.firstIndex(where: { $0.kind == .ride && $0.ride == n }) else { return nil }
         let before = i > 0 ? i - 1 : nil, after = i + 1 < t.steps.count ? i + 1 : nil
         out.board.key = Self.key(t.rides[n].from)
         out.alight.key = Self.key(t.rides[n].to)
-        if let c = before.flatMap({ foot($0) }), c.key == out.board.key { out.board.walk = c.from }
-        if let c = after.flatMap({ foot($0) }), c.key == out.alight.key { out.alight.walk = c.to }
+        if let c = before.flatMap({ foot($0) }), c.key == out.board.key { out.board.walk = c.from.anywhere }
+        if let c = after.flatMap({ foot($0) }), c.key == out.alight.key { out.alight.walk = c.to.anywhere }
         if role == .board, !inChain, let before, t.steps[before].kind == .change, let p = t.steps[before].prevRide { out.board.via = train(p, .alight, inChain: true) }
         if !inChain, out.mode == .train {
             let row = chain(i).map { train(t.steps[$0].ride!, .board, inChain: true) }
