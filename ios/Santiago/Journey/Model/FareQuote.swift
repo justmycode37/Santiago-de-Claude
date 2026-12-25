@@ -91,7 +91,7 @@ nonisolated struct FareQuote: Hashable, Sendable {
     }
 
     /// "CHF 12", "CHF 12.40".
-    static func money(_ a: Double) -> String { a == a.rounded() ? "CHF \(Int(a))" : String(format: "CHF %.2f", a) }
+    static func money(_ a: Double) -> String { Int(exactly: a).map { "CHF \($0)" } ?? String(format: "CHF %.2f", a) }
 
     /// Asks for the fare; nil whenever it is not certain. `fetch` answers a request with its data where it went well; what it throws, no network most
     /// of all, is thrown on: it says nothing of the fare.

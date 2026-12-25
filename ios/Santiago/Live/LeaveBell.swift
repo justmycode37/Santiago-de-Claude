@@ -47,7 +47,7 @@ struct LeaveReminders: View {
         // (what is followed is in the strip)
         let followed = tracking.trip
         ForEach(reminders.rules.waiting(now: now).filter { followed.map($0.isOf) != true }, id: \.trip) { l in
-            let time = SwissTime.clock(UInt32(l.at))
+            let time = Guidance.clock(l.at)
             QuietRow(symbol: l.trouble == nil ? "bell" : "exclamationmark.triangle", title: l.trouble.map { Text(verbatim: TripReminders.title($0)) } ?? Text("Reminder set"),
                      detail: Text(line: [l.destination, l.trouble != nil || l.isSnoozed == true ? time : String(localized: "Leave at \(time)")].filter { !$0.isEmpty }.joined(separator: " · ")),
                      putAway: {

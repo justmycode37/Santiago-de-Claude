@@ -459,6 +459,83 @@ nonisolated enum Station3D {
     }
 }
 
+// MARK: - Plausible numbers
+
+nonisolated extension Station3D {
+    /// What the numbers of a station can be at the most, far above any there is (the largest of all files: 879 m from the middle, 126 m up,
+    /// floor 5, an edge of 227 m, 146 steps, floors half a level apart). Whole numbers are made of them, which have an end, and grids.
+    enum Bounds {
+        static let metres = 5000.0, height = 1000.0, level = 100.0, edge = 10_000.0, incline = 100.0, width = 1000.0, steps = 10_000
+        /// Two floors are at least this far apart: heights between them are divided by it.
+        static let apart = 0.01
+
+        // (a number that is none is in no range)
+        static func isNear(_ p: XY) -> Bool { abs(p.x) <= metres && abs(p.y) <= metres }
+        static func areNear(_ line: [XY]) -> Bool { line.allSatisfy { isNear($0) } }
+        static func isHeight(_ z: Double) -> Bool { abs(z) <= height }
+        static func isLevel(_ l: Double) -> Bool { abs(l) <= level }
+        static func isPlace(_ p: XYL) -> Bool { isNear(p.xy) && isLevel(p.level) }
+        static func isWidth(_ w: Double) -> Bool { w >= 0 && w <= width }
+        /// Bottom to top, no floor twice.
+        static func areLevels(_ l: [Level]) -> Bool {
+            l.allSatisfy { isLevel($0.id) && isHeight($0.z) && isHeight($0.sh ?? 0) } && zip(l, l.dropFirst()).allSatisfy { $1.id - $0.id >= apart }
+        }
+
+        /// A grid holds a line in every cell that its box touches (`SegmentGrid`, `IndoorModel`), so many long lines are far more in memory than
+        /// in their file. All the lines of a file together may touch this many cells of 6 m: ten times those of the largest there is (Zürich HB, 97,000).
+        static let cells = 1_000_000.0
+        /// The cells of 6 m that the boxes of a line's pieces touch, about. `closed`: with the piece from its end back to its beginning.
+        static func cells(of line: [XY], closed: Bool = false) -> Double {
+            var n = 0.0
+            for (a, b) in zip(line, line.dropFirst()) { n += cells(a, b) }
+            if closed, let a = line.last, let b = line.first { n += cells(a, b) }
+            return n
+        }
+        static func cells(_ a: XY, _ b: XY) -> Double { (abs(b.x - a.x) / 6 + 1) * (abs(b.y - a.y) / 6 + 1) }
+    }
+}
+
+nonisolated extension Station3D.Model {
+    /// Its numbers are those of a station. Asked once, when the file is read.
+    var isPlausible: Bool {
+        typealias B = Station3D.Bounds
+        // (a degree of longitude has a length)
+        guard abs(origin.x) <= 180, abs(origin.y) <= 85, B.areLevels(levels) else { return false }
+        guard abs(bbox.x) <= B.metres, abs(bbox.y) <= B.metres, abs(bbox.z) <= B.metres, abs(bbox.w) <= B.metres else { return false }
+        // (counted once its places are known to be near)
+        var cells = 0.0
+        for a in areas {
+            guard B.isLevel(a.level), B.areNear(a.ring), a.holes.allSatisfy({ B.areNear($0) }) else { return false }
+            cells += B.cells(of: a.ring, closed: true) + a.holes.reduce(0) { $0 + B.cells(of: $1, closed: true) }
+        }
+        for t in tracks {
+            guard B.isLevel(t.level), B.areNear(t.line) else { return false }
+            cells += B.cells(of: t.line)
+        }
+        for c in connectors {
+            guard B.isWidth(c.width), B.isNear(c.xy ?? .zero), c.line.allSatisfy({ B.isPlace($0) }), c.levels.allSatisfy({ B.isLevel($0) }) else { return false }
+            cells += B.cells(of: c.line.map(\.xy))
+        }
+        for s in stops { guard B.isLevel(s.level), B.isNear(s.xy), B.isNear(s.at ?? .zero) else { return false } }
+        for s in sectors { guard B.isNear(s.xy ?? .zero) else { return false } }
+        for s in sectorSpans {
+            guard B.isNear(s.a), B.isNear(s.b), B.areNear(s.line ?? []) else { return false }
+            cells += B.cells(of: s.line ?? [])
+        }
+        for e in entrances { guard B.isLevel(e.level), B.isNear(e.xy) else { return false } }
+        for p in pois { guard B.isLevel(p.level), B.isNear(p.xy) else { return false } }
+        for p in props { guard B.isLevel(p.level), B.isNear(p.xy) else { return false } }
+        let nodes = graph.nodes
+        for n in nodes { guard B.isPlace(n) else { return false } }
+        for e in graph.edges {
+            let len = e.len ?? 0
+            guard len >= 0, len <= B.edge, abs(e.incline ?? 0) <= B.incline else { return false }
+            if nodes.indices.contains(e.a), nodes.indices.contains(e.b) { cells += B.cells(nodes[e.a].xy, nodes[e.b].xy) }
+        }
+        return cells <= B.cells
+    }
+}
+
 // MARK: - Decoding helpers
 
 /// A string that may come as a number in the data (refs, stop ids).

@@ -59,7 +59,7 @@ final class StopImagesStore {
     }
 
     nonisolated private static func data(_ path: String, most: Int) async -> Data? {
-        guard let (d, r) = try? await session.data(from: StopImagesSource.base.appending(path: path)), (r as? HTTPURLResponse)?.statusCode == 200, d.count <= most else { return nil }
+        guard let (d, r) = try? await session.data(for: URLRequest(url: StopImagesSource.base.appending(path: path), timeoutInterval: session.configuration.timeoutIntervalForRequest), upTo: most), (r as? HTTPURLResponse)?.statusCode == 200 else { return nil }
         return d
     }
 }

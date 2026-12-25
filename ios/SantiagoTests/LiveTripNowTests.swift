@@ -177,6 +177,13 @@ final class LiveTripNowTests: XCTestCase {
         XCTAssertNotNil(asks.ask(now: 5), "its refusal is none of the next trip's")
     }
 
+    func testEveryTimeHasItsWords() {
+        XCTAssertEqual(Guidance.clock(1_796_569_200), SwissTime.clock(1_796_569_200))
+        XCTAssertEqual(Guidance.clock(1_796_569_259.9), SwissTime.clock(1_796_569_200), "the minute it is in")
+        for none in [0, -0.5, -1e300, .nan, -.infinity] as [Double] { XCTAssertEqual(Guidance.clock(none), "", "\(none)") }
+        for late in [Double(UInt32.max), 1e300, .infinity] { XCTAssertEqual(Guidance.clock(late), SwissTime.clock(.max), "\(late)") }
+    }
+
     /// The Live Activity's clocks run by the phone's, which may be wrong.
     func testTheTimesAreGivenInThePhonesClock() throws {
         var shift = ClockShift()
