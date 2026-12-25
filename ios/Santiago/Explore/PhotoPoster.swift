@@ -14,6 +14,8 @@ struct PhotoPoster<Words: View>: View {
     var meetsClock = false
     /// The last points of it, in which it goes out of focus and over into the page. The words keep clear of them.
     var softEnd: CGFloat = 0
+    /// How far down what one is to see comes to lie, 0…1.
+    var height: CGFloat = 0.5
     @ViewBuilder let words: Words
 
     @Environment(\.displayScale) private var scale
@@ -64,11 +66,11 @@ struct PhotoPoster<Words: View>: View {
     private func show() async {
         guard let photo, size.width > 1, size.height > 1, Words.self == EmptyView.self || wordsHeight > 0 else { return }
         let wanted = wanted
-        if shown?.file != photo.file, let soon = gallery.ready(photo, in: size, scale: scale), let image = await Self.finished(soon, wanted) {
+        if shown?.file != photo.file, let soon = gallery.ready(photo, in: size, scale: scale, height: height), let image = await Self.finished(soon, wanted) {
             guard !Task.isCancelled else { return }
             withAnimation(shown == nil || still ? nil : .easeInOut(duration: 0.5)) { shown = Shown(file: photo.file, image: image) }
         }
-        guard let picture = await gallery.picture(photo, in: size, scale: scale), !Task.isCancelled, let image = await Self.finished(picture, wanted), !Task.isCancelled else { return }
+        guard let picture = await gallery.picture(photo, in: size, scale: scale, height: height), !Task.isCancelled, let image = await Self.finished(picture, wanted), !Task.isCancelled else { return }
         withAnimation(shown?.file == photo.file ? nil : .easeInOut(duration: still ? 0.2 : 0.5)) { shown = Shown(file: photo.file, image: image) }
     }
 

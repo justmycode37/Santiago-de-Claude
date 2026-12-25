@@ -14,6 +14,7 @@ struct ExplorePage: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.displayScale) private var scale
     @Environment(\.photoZoom) private var zoom
+    @Environment(\.layoutDirection) private var direction
     /// The photos that lie under the clock now, by where they are on the page.
     @State private var underClock = UnderClock()
     @State private var notesHeight: CGFloat = 0
@@ -57,7 +58,7 @@ struct ExplorePage: View {
     // MARK: Heights
 
     /// So much of the first tile looks in at rest, and so far it comes up into the cover's soft end, which is the page there already.
-    private static let peek: CGFloat = 84, overlap: CGFloat = 16
+    private static let peek: CGFloat = 72, overlap: CGFloat = 28
     /// Up to the top of the strip.
     private var foot: CGFloat { ShellSize.tabs + ShellSize.gap + app.stripHeight }
 
@@ -155,7 +156,8 @@ struct ExplorePage: View {
             app.open(t.route)
         } label: {
             // (another photo than the one the page opens with, where there are more)
-            TileLabel(tile: t, photo: gallery.photos.ofKind([t.photoKind], now, without: Set([opening(now)?.file].compactMap(\.self)), missing: gallery.missing)).frame(height: height)
+            TileLabel(tile: t, photo: gallery.photos.ofTile(t.photoKind, now, isTitleLeft: direction == .leftToRight, without: Set([opening(now)?.file].compactMap(\.self)), missing: gallery.missing), isFirst: t == tileKinds[0])
+                .frame(height: height)
         }
         .buttonStyle(PressFade())
         .modifier(MeetsClock(name: t.rawValue, list: underClock))
@@ -331,9 +333,11 @@ enum ExploreTile: String, Identifiable {
 private struct TileLabel: View {
     let tile: ExploreTile
     let photo: ExplorePhoto?
+    /// At rest the strip lies over its middle: what one is to see is further up.
+    let isFirst: Bool
 
     var body: some View {
-        PhotoPoster(photo: photo, edge: .top, meetsClock: true) {
+        PhotoPoster(photo: photo, edge: .top, meetsClock: true, height: isFirst ? 0.3 : 0.5) {
             Text(tile.title).font(.title2.bold()).lineLimit(2).minimumScaleFactor(0.7).multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading).goesUnderClock()
             .foregroundStyle(.white)
             .dynamicTypeSize(...DynamicTypeSize.accessibility3)

@@ -159,6 +159,12 @@ nonisolated struct ExplorePhotos: Decodable, Sendable {
         return nil
     }
 
+    /// For a tile whose title stands in an upper corner: of those that can be had, one whose subject is not under it.
+    func ofTile(_ kind: String, _ day: Date, isTitleLeft: Bool, without used: Set<String> = [], missing: Set<String> = []) -> ExplorePhoto? {
+        let all = (0..<max(1, activities[kind]?.count ?? 1)).compactMap { ofKind([kind], day, turn: $0, without: used, missing: missing) }
+        return all.first { isTitleLeft ? $0.focus.x >= 0.45 : $0.focus.x <= 0.55 } ?? all.first
+    }
+
     /// Of everything on the page in turn, each its own as far as there are enough. One that is still being asked about may go again: it has
     /// a photo of its kind until then.
     /// - Parameter before: the last ones: a photo of a kind stays with its suggestion when others come and go

@@ -5,8 +5,8 @@ import SwiftUI
 nonisolated final class PhotoPicture: @unchecked Sendable {
     let image: CGImage
     let ground: PhotoGround
-    init?(_ source: CGImageSource, focus: CGPoint, pixels: CGSize) {
-        guard let image = PhotoCrop.cut(source, focus: focus, to: pixels), let ground = PhotoGround(image) else { return nil }
+    init?(_ source: CGImageSource, focus: CGPoint, height: CGFloat, pixels: CGSize) {
+        guard let image = PhotoCrop.cut(source, focus: focus, to: pixels, height: height), let ground = PhotoGround(image) else { return nil }
         (self.image, self.ground) = (image, ground)
     }
 
@@ -75,18 +75,18 @@ final class ExploreGallery {
         return CGSize(width: step(place.width), height: step(place.height))
     }
 
-    private static func key(_ photo: ExplorePhoto, _ p: CGSize) -> NSString { "\(Int(p.width))x\(Int(p.height)) \(photo.file)" as NSString }
+    private static func key(_ photo: ExplorePhoto, _ p: CGSize, _ height: CGFloat) -> NSString { "\(Int(p.width))x\(Int(p.height)) \(height) \(photo.file)" as NSString }
 
     /// What there is at once: at this size, else at any.
-    func ready(_ photo: ExplorePhoto, in place: CGSize, scale: CGFloat) -> PhotoPicture? {
-        pictures.object(forKey: Self.key(photo, Self.pixels(place, scale))) ?? latest.object(forKey: photo.file as NSString)
+    func ready(_ photo: ExplorePhoto, in place: CGSize, scale: CGFloat, height: CGFloat = 0.5) -> PhotoPicture? {
+        pictures.object(forKey: Self.key(photo, Self.pixels(place, scale), height)) ?? latest.object(forKey: photo.file as NSString)
     }
 
-    /// The photo cut to `place`; nil when it cannot be had.
-    func picture(_ photo: ExplorePhoto, in place: CGSize, scale: CGFloat) async -> PhotoPicture? {
-        let pixels = Self.pixels(place, scale), key = Self.key(photo, pixels)
+    /// The photo cut to `place`, its focus so far down in it; nil when it cannot be had.
+    func picture(_ photo: ExplorePhoto, in place: CGSize, scale: CGFloat, height: CGFloat = 0.5) async -> PhotoPicture? {
+        let pixels = Self.pixels(place, scale), key = Self.key(photo, pixels, height)
         if let kept = pictures.object(forKey: key) { return kept }
-        let made = await Self.make(photo, pixels)
+        let made = await Self.make(photo, pixels, height)
         if let made {
             pictures.setObject(made, forKey: key, cost: made.bytes)
             latest.setObject(made, forKey: photo.file as NSString)
@@ -94,9 +94,9 @@ final class ExploreGallery {
         return made
     }
 
-    @concurrent private static func make(_ photo: ExplorePhoto, _ pixels: CGSize) async -> PhotoPicture? {
+    @concurrent private static func make(_ photo: ExplorePhoto, _ pixels: CGSize, _ height: CGFloat) async -> PhotoPicture? {
         guard let file = await file(photo, pixels), !Task.isCancelled, let source = CGImageSourceCreateWithURL(file as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary) else { return nil }
-        return PhotoPicture(source, focus: photo.focus, pixels: pixels)
+        return PhotoPicture(source, focus: photo.focus, height: height, pixels: pixels)
     }
 
     // MARK: Files

@@ -117,11 +117,12 @@ nonisolated extension ExplorePhoto {
 /// Which part of a photo fills a place, with its focus in sight.
 nonisolated enum PhotoCrop {
     /// Where the whole photo lies in the place's own points.
-    static func frame(of image: CGSize, focus: CGPoint, in place: CGSize) -> CGRect {
+    /// - Parameter height: how far down the focus comes to lie, 0…1, where the photo allows
+    static func frame(of image: CGSize, focus: CGPoint, in place: CGSize, height: CGFloat = 0.5) -> CGRect {
         guard image.width > 0, image.height > 0, place.width > 0, place.height > 0 else { return CGRect(origin: .zero, size: place) }
         let scale = max(place.width / image.width, place.height / image.height), size = CGSize(width: image.width * scale, height: image.height * scale)
-        func at(_ whole: CGFloat, _ part: CGFloat, _ focus: CGFloat) -> CGFloat { min(0, max(part - whole, part / 2 - whole * focus)) }
-        return CGRect(origin: CGPoint(x: at(size.width, place.width, focus.x), y: at(size.height, place.height, focus.y)), size: size)
+        func at(_ whole: CGFloat, _ part: CGFloat, _ focus: CGFloat, _ to: CGFloat) -> CGFloat { min(0, max(part - whole, part * to - whole * focus)) }
+        return CGRect(origin: CGPoint(x: at(size.width, place.width, focus.x, 0.5), y: at(size.height, place.height, focus.y, height)), size: size)
     }
 
     /// The part of the photo, 0…1, that lies under `area` of the place.
@@ -139,7 +140,7 @@ nonisolated enum PhotoCrop {
 
     /// The part that fills a place of so many pixels, and no more of the photo: a wide one behind a tall card would take three times the
     /// memory. Smaller where the photo has less.
-    static func cut(_ source: CGImageSource, focus: CGPoint, to place: CGSize) -> CGImage? {
+    static func cut(_ source: CGImageSource, focus: CGPoint, to place: CGSize, height: CGFloat = 0.5) -> CGImage? {
         guard place.width >= 1, place.height >= 1, let about = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
               let w = about[kCGImagePropertyPixelWidth] as? CGFloat, let h = about[kCGImagePropertyPixelHeight] as? CGFloat else { return nil }
         let lies = (about[kCGImagePropertyOrientation] as? Int ?? 1) > 4, asked = pixels(of: lies ? CGSize(width: h, height: w) : CGSize(width: w, height: h), in: place, scale: 1)
@@ -150,7 +151,7 @@ nonisolated enum PhotoCrop {
         let f = CGFloat(side) / CGFloat(asked), out = CGSize(width: max(1, (place.width * f).rounded()), height: max(1, (place.height * f).rounded()))
         guard let c = CGContext(data: nil, width: Int(out.width), height: Int(out.height), bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
                                 bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return nil }
-        let r = frame(of: CGSize(width: image.width, height: image.height), focus: focus, in: out)
+        let r = frame(of: CGSize(width: image.width, height: image.height), focus: focus, in: out, height: height)
         c.interpolationQuality = .high
         c.draw(image, in: CGRect(x: r.minX, y: out.height - r.maxY, width: r.width, height: r.height))
         return c.makeImage()

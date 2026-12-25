@@ -141,6 +141,18 @@ final class ExplorePhotosTests: XCTestCase {
         XCTAssertGreaterThan(blue.blue, blue.red * 1.8, "snow gets a blue shadow, no grey")
     }
 
+    /// The word on a tile is not written over a face, and in the first one the face lies above the strip.
+    func testATileShowsItsSubject() throws {
+        let p = try photos(activities: ["ski": [photo("left.jpg", ["focus": [0.28, 0.35]]), photo("right.jpg", ["focus": [0.6, 0.5]])], "trip": photo("only.jpg", ["focus": [0.1, 0.5]])])
+        XCTAssertEqual(p.ofTile("ski", winter, isTitleLeft: true)?.file, "right.jpg")
+        XCTAssertEqual(p.ofTile("ski", winter, isTitleLeft: false)?.file, "left.jpg")
+        XCTAssertEqual(p.ofTile("trip", winter, isTitleLeft: true)?.file, "only.jpg", "there is no other")
+        XCTAssertNil(p.ofTile("mtb", winter, isTitleLeft: true))
+        let place = CGSize(width: 362, height: 236), f = PhotoCrop.frame(of: CGSize(width: 1200, height: 1500), focus: CGPoint(x: 0.5, y: 0.5), in: place, height: 0.3)
+        XCTAssertEqual(f.minY + f.height * 0.5, 236 * 0.3, accuracy: 0.01)
+        XCTAssertEqual(PhotoCrop.frame(of: CGSize(width: 1200, height: 1500), focus: CGPoint(x: 0.5, y: 0), in: place, height: 0.3).minY, 0, "never an empty stripe")
+    }
+
     func testTheFocusStaysInSight() {
         let wide = CGSize(width: 1500, height: 1000), tall = CGSize(width: 400, height: 600)
         for x in [0.0, 0.1, 0.5, 0.9, 1] {
