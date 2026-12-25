@@ -329,25 +329,28 @@ final class TileFeed {
         for host in networkHosts {
             let globalFree = max(0, netCap - netRunning)
             guard globalFree > 0 else { break }
-            let hostCap: Int
-            if host == "3d.geo.admin.ch" {
-                hostCap = min(netCap, isConstrained ? 4 : hasUrgentGround ? Self.host3DBareGroundCap : Self.host3DCap)
-            }
-            else if host.isEmpty { hostCap = netCap }
-            else { hostCap = min(netCap, isConstrained ? 3 : 8) }
+            let fullHostCap: Int
+            if host == "3d.geo.admin.ch" { fullHostCap = min(netCap, isConstrained ? 4 : Self.host3DCap) }
+            else if host.isEmpty { fullHostCap = netCap }
+            else { fullHostCap = min(netCap, isConstrained ? 3 : 8) }
+            let hostCap = (host == "3d.geo.admin.ch" && hasUrgentGround) ? min(netCap, Self.host3DBareGroundCap) : fullHostCap
             let hRunning = hostRunning[host] ?? 0
             let hSlow = hostSlowRunning[host] ?? 0
             let hFast = max(0, hRunning - hSlow)
+            let gateFree = max(0, min(globalFree, fullHostCap - hRunning))
+            guard gateFree > 0 else { continue }
             let hostSlowCap = max(1, hostCap / 2)
             let fastCap = max(0, hostCap - hostSlowCap)
-            // Never let pre-existing slow transfers (e.g. from before a bare-ground trim activated) starve fast terrain seats.
-            let fastFree = max(0, min(globalFree, fastCap - hFast))
-            let hostFree = max(fastFree, max(0, min(globalFree, hostCap - hRunning)))
-            guard hostFree > 0 else { continue }
-            let hostMaxSlow = max(0, min(hostSlowCap - hSlow, max(1, netCap / 2) - netSlowRunning))
+            let hostMaxSlow = max(0, min(gateFree, hostSlowCap - hSlow, max(1, netCap / 2) - netSlowRunning))
             let hasSlow = sources.contains { $0.source.networkHost == host && $0.source.isSlow }
-            let hostMinSlow = hasSlow ? max(0, min(hostMaxSlow, max(1, hostCap / 4) - hSlow)) : 0
-            for job in queue.start(now: now, upTo: hostFree, maxSlow: hostMaxSlow, minSlow: hostMinSlow, matching: { !self.isLocalJob($0) && self.sources[$0.source].source.networkHost == host }) {
+            let hostMinSlow = hasSlow ? max(0, min(hostMaxSlow, (hasUrgentGround && host == "3d.geo.admin.ch" ? hostSlowCap : max(1, hostCap / 4)) - hSlow)) : 0
+            // Never let pre-existing fast or slow transfers from before a trim starve the other lane's reserved seats, while staying within `fullHostCap`.
+            let fastFree = max(0, min(gateFree, fastCap - hFast))
+            let normalFree = max(0, min(gateFree, hostCap - hRunning))
+            let hostMaxFast = max(fastFree, normalFree)
+            let hostFree = min(gateFree, max(normalFree, fastFree + hostMinSlow))
+            guard hostFree > 0 else { continue }
+            for job in queue.start(now: now, upTo: hostFree, maxFast: hostMaxFast, maxSlow: hostMaxSlow, minSlow: hostMinSlow, matching: { !self.isLocalJob($0) && self.sources[$0.source].source.networkHost == host }) {
                 start(job, isLocal: false)
             }
         }

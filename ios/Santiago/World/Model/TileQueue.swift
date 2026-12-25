@@ -84,9 +84,9 @@ nonisolated struct TileQueue: Sendable {
         return start(now: now, upTo: room, maxSlow: slowRoom) { _ in true }
     }
 
-    /// Starts up to `room` queued jobs matching `keep`, capping `slow` sources at `slowRoom` so fast sources (land, ground) always keep seats,
-    /// while reserving up to `minSlow` seats for slow sources (e.g. near buildings) when queued.
-    mutating func start(now: Double, upTo room: Int, maxSlow slowRoom: Int, minSlow: Int = 0, ignorePause: Bool = false, matching keep: (Job) -> Bool) -> [Job] {
+    /// Starts up to `room` queued jobs matching `keep`, capping `slow` sources at `slowRoom` (and optionally fast sources at `fastRoom`)
+    /// so fast sources (land, ground) and reserved slow sources (near buildings) never starve each other during cap transitions.
+    mutating func start(now: Double, upTo room: Int, maxFast fastRoom: Int? = nil, maxSlow slowRoom: Int, minSlow: Int = 0, ignorePause: Bool = false, matching keep: (Job) -> Bool) -> [Job] {
         pauses = pauses.filter { $0.value > now }
         guard room > 0 else { return [] }
         func isBefore(_ a: (job: Job, rank: Float), _ b: (job: Job, rank: Float)) -> Bool { (a.rank, a.job.key.level, a.job.key.x, a.job.key.y, a.job.source) < (b.rank, b.job.key.level, b.job.key.x, b.job.key.y, b.job.source) }
@@ -103,7 +103,7 @@ nonisolated struct TileQueue: Sendable {
             }
             return next
         }
-        let fastPicked = pick(room, isSlow: false)
+        let fastPicked = pick(min(room, fastRoom ?? room), isSlow: false)
         let slowPicked = pick(min(room, slowRoom), isSlow: true)
         let reserved = min(room, max(0, minSlow), slowPicked.count)
         let keptSlow = Array(slowPicked.prefix(reserved))
