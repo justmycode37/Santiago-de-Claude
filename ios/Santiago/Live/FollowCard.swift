@@ -33,7 +33,9 @@ struct FollowCard: View {
         }
         .padding(8)
         .padding(.leading, 2)
-        .surface(in: shape)
+        .foregroundStyle(Palette.ink)
+        .overlay { shape.inset(by: -0.25).stroke(Palette.hair, lineWidth: 0.5) }
+        .surface(Palette.surface, in: shape)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Following a vehicle")
         .onAppear { AccessibilityNotification.ScreenChanged().post() }
