@@ -108,8 +108,8 @@ final class LiveSessionTests: XCTestCase {
         (notices, rides) = (Notices(), Rides())
         restart()
     }
-    private func fromHereToZug() {
-        app.to = AppPlace(id: "z", name: "Zug", coordinate: Town.at(20_000, 0), kind: .address)
+    private func fromHereToZug(_ east: Double = 20_000) {
+        app.to = AppPlace(id: "z", name: "Zug", coordinate: Town.at(east, 0), kind: .address)
         // (the simulator's own position, where it may tell it, is none of the trip's)
         app.location.pretend(CLLocation(coordinate: Town.at(0, 0), altitude: 0, horizontalAccuracy: 5, verticalAccuracy: 5, timestamp: Date(timeIntervalSinceNow: -3600)))
     }
@@ -830,10 +830,11 @@ final class LiveSessionTests: XCTestCase {
 
     private let rosengarten = JourneyVia(place: JourneyEnd(title: "Rosengarten", at: Town.at(12_000, 0), kanteID: "st:r"), stayS: 600)
     /// The journey `id`, begun or not, is followed, by an app whose engine answers with the journey "on".
-    private func underWay(in minutes: Double, from id: String = "old") async throws {
+    /// - Parameter to: so far east is the destination; the ride ends at 20 km
+    private func underWay(in minutes: Double, from id: String = "old", to: Double = 20_000) async throws {
         app = AppModel(settings: SettingsStore(defaults: defaults), kante: wired)
         app.map.isAway = false
-        fromHereToZug()
+        fromHereToZug(to)
         restart()
         (Wire.plans, Wire.hasNoPlan, Wire.knowsNoWay) = ([], false, false)
         list(id, in: minutes)
@@ -915,12 +916,25 @@ final class LiveSessionTests: XCTestCase {
     }
 
     func testOffTheTrainWithoutAPositionItGoesOnFromItsStop() async throws {
-        try await underWay(in: -31)
+        try await underWay(in: -31, to: 21_000)
         tracking.changeVias([rosengarten], behind: 0)
         await until("it is planned") { !tracking.isReplanning }
         let asked = try XCTUnwrap(Wire.plans.last)
         XCTAssertEqual(asked.onboard.tripID, "")
         XCTAssertEqual(asked.from.pos.coordinate.longitude, Town.at(20_000, 0).longitude, accuracy: 0.001)
+    }
+
+    /// Without a position, at the stop that is the destination: from there to there nothing can be planned.
+    func testAtTheDestinationThePageStaysToo() async throws {
+        try await underWay(in: -31)
+        tracking.changeVias([rosengarten], behind: 0)
+        await until("there is no way") { !tracking.isReplanning }
+        XCTAssertEqual(tracking.journeyID, "old")
+        XCTAssertNil(tracking.own?.via)
+        XCTAssertNil(app.journeys.via)
+        XCTAssertNotNil(app.journeys.journey(id: "old"), "its page still has it")
+        XCTAssertNotNil(app.journeys.timelines["old"])
+        XCTAssertEqual(app.journeys.notice?.text, "Couldn’t replan. Your journey stays as it was.")
     }
 
     func testWhatIsBehindIsSaid() {

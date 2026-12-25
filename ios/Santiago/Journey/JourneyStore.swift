@@ -448,6 +448,8 @@ final class JourneyStore {
         vagueStart = detour?.from == nil && app.from == nil && !app.location.isCurrent ? app.location.location : nil
         if vagueStart != nil { app.location.renew() }
         if app.from != nil || detour?.from != nil, start.isSame(as: end) {
+            // (they got off where the trip goes: it stays as it is)
+            if let back, back.isFollowed { return goBack(to: back) }
             if detour != nil { return take(nil, isAutomatic: isAutomatic) }
             show(nil)
             fail(JourneyTrip.Message.sameEnds)
