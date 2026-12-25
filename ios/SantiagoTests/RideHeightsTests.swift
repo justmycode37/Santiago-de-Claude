@@ -232,6 +232,37 @@ nonisolated struct RideHeightsTests {
         #expect(WayHeights([1, 1], under: [false, false], version: 3).settles == -.infinity)
     }
 
+    /// The lines of the trains and their heights ask for the survey each for itself: it is read once and lies in memory once, and goes with the last who has it.
+    @Test func theSurveyIsInMemoryOnce() async throws {
+        actor Reads { var n = 0; func add() { n += 1 } }
+        let reads = Reads(), file = try RepoFiles.data("ios/Santiago/Resources/Data/Map/rails.bin")
+        let (gate, open) = AsyncStream.makeStream(of: Void.self)
+        let shared = RailTracks.Shared { await reads.add(); for await _ in gate {}; return RailTracks(file) }
+        // (all three run on the actor, in this order: what is asked for is read only once both wait for it. What a task gives is kept as long as the task)
+        func both(_ s: isolated RailTracks.Shared) async -> (RailTracks?, RailTracks?) {
+            let a = Task { await s.get() }, b = Task { await s.get() }, last = Task { _ = s; open.finish() }
+            await last.value
+            return await (a.value, b.value)
+        }
+        var (a, b) = await both(shared)
+        #expect(try RailTracks.isOne(#require(a), #require(b)), "asked for at once")
+        a = nil
+        var c = await shared.get()
+        #expect(try RailTracks.isOne(#require(b), #require(c)), "one still has it")
+        // (a copy, as the net has one)
+        var net = c.map(TrackNet.init)
+        (b, c) = (nil, nil)
+        #expect(await shared.get() != nil && net != nil)
+        #expect(await reads.n == 1)
+        net = nil
+        #expect(await shared.get() != nil)
+        #expect(await reads.n == 2, "nobody had it any more: nothing was kept")
+        let none = RailTracks.Shared { await reads.add(); return nil }
+        #expect(await none.get() == nil)
+        #expect(await none.get() == nil)
+        #expect(await reads.n == 4, "one that could not be read is tried again")
+    }
+
     /// A file that is cut off or damaged anywhere is none, and no crash.
     @Test func aDamagedFileOfTracksIsNone() throws {
         let file = try RepoFiles.data("ios/Santiago/Resources/Data/Map/rails.bin")

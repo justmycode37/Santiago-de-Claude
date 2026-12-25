@@ -155,8 +155,10 @@ struct VehicleLayerTests {
         source.focusedVehicle = nil
         model.setCamera(zoom: 14.7, duration: 0)
         #expect(await until { world.driven?.vehicles == 0 })
+        #expect(!source.layout.drawsBodies, "the camera that goes with one is where its badge is")
         model.setCamera(zoom: 17, duration: 0)
         #expect(await until { world.driven?.vehicles == 1 })
+        #expect(source.layout.drawsBodies)
         host.world = nil
         #expect(await until { shown() == 1 && !parts(content).isEmpty })
     }
