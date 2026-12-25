@@ -63,6 +63,8 @@ symbols on a card's ground, as places are; the open one is in the accent.
 - `SportWayScreen`: the quickest way at each difficulty to choose from, your speed, the steps (a tap shows one on the map).
 - `PisteMapScreen`: the lift company's picture, over the whole screen, to zoom, with you on it. A picture whose size changed is not shown,
   as the places marked on it no longer fit. Maps that are PDFs or pages open in the browser.
+  Which one (`PisteMap.pick`): of the nearest area whose picture shows you, the one with a mark nearest to you; else the first of the nearest area,
+  and none where that one has no map (a practice lift is not on its big neighbour's painting). The maps are in the site's `ski/maps.json`, so new ones need no new app.
 - `HikesScreen`: yours, the routes in view or by name, "Import a GPX file". `HikeScreen`: figures, the height profile (Swift Charts; a
   finger along it, or VoiceOver's adjusting, reads the height and moves the point on the map), "Directions" to the start, "Reverse",
   "Delete" and "Export as GPX". The curve is a view of its own that holds the profile only; the finger has a small chart
