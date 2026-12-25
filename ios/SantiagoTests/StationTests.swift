@@ -106,6 +106,31 @@ import Testing
         #expect(abs(above - (isDark ? 0.22 : 0.93)) < 0.06 && abs(above - below) > 0.05, "deck \(above), tracks \(below)")
     }
 
+    /// The Polybahn's bridge has its rails itself: the station's own track there, with the grey bridge under it, is a piece that goes when the landmark comes, and it is the only one.
+    @Test func aLandmarksBridgeHasItsOwnRails() throws {
+        let file = try #require(try Self.file), index = try LandmarkIndex(Data(contentsOf: RepoFiles.root.appendingPathComponent("ios/Santiago/Resources/Landmarks/landmarks.json")))
+        let one = try #require(index.landmarks.first { $0.id == "polybahn" }), key = BuildingMesh.key(try #require(one.replaces.first)), rails = Double(try #require(one.rails))
+        #expect(index.landmarks.filter { $0.rails != nil }.count == 1)
+        var found = 0
+        for (i, r) in file.rows.enumerated() where simd_length(r.frame.metres(one.origin)) < r.reach + rails {
+            let plan = try file.plan(i), m = WorldStationMesh(plan, reach: Float(r.reach), carriers: StationPart.carriers(index.landmarks, r)), middle = SIMD2<Float>(r.frame.metres(one.origin))
+            /// How far from the bridge's middle the corners of the track are, and of what holds it, at a level.
+            func away(_ l: StationLevel, _ isThere: Bool) -> [Float] {
+                m.pieces.filter { ($0.key == key) == isThere }.flatMap { m.indices[$0.spans[l.rawValue]] }.map { m.vertices[Int($0)] }
+                    .filter { [.track, .bed, .rail, .bridge].map(\StationTone.rawValue).contains($0.tone) }.map { simd_distance(SIMD2(Float($0.x), Float($0.y)) * m.step, middle) }
+            }
+            guard plan.tracks.contains(where: { $0.onBridge && $0.line.contains { simd_distance(SIMD2($0.x, $0.y), middle) < Float(rails) } }) else { continue }
+            found += 1
+            for l in StationLevel.allCases {
+                // (what stays ends where the landmark's rails do, and leaves no hole: the survey's bridge ends 0.4 m before that, and a track is 1.3 m to each side)
+                let rest = away(l, false).min() ?? .infinity, gone = away(l, true)
+                #expect(rest > Float(rails) - 0.8 && rest < Float(rails) + 1, "\(plan.name), \(l): \(rest) m")
+                #expect(!gone.isEmpty && gone.allSatisfy { $0 < Float(rails) + 1 }, "\(plan.name), \(l)")
+            }
+        }
+        #expect(found > 0)
+    }
+
     /// Free `coming` slots fill in parallel (`3`), in-view stations launch strictly before behind-camera ones, completion continues immediately without waiting 0.1 s, and behind-camera stations are deferred rather than skipped.
     @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) @MainActor func stationsFillAllSlotsInViewFirstAndContinueWithoutWaiting() async throws {
         let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
