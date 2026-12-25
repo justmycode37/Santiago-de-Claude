@@ -665,6 +665,23 @@ final class JourneyStoreTests: XCTestCase {
         XCTAssertEqual(app.path, [.journeys, .journeyDetail("b")])
     }
 
+    /// The trip before was planned from an old position: that it is another by now is nothing to the kept journey.
+    func testAKeptJourneyIsNotPlannedAgainForTheTripBefore() async throws {
+        func fix(_ lat: Double, age: Double) { app.location.pretend(CLLocation(coordinate: .init(latitude: lat, longitude: 7.44), altitude: 0, horizontalAccuracy: 8, verticalAccuracy: 5, timestamp: Date(timeIntervalSinceNow: -age))) }
+        app.from = nil
+        fix(46.95, age: 3 * 3600)
+        answer(Fx.direct("b", dep: 40))
+        await plan()
+        let t = try XCTUnwrap(store.timelines["b"]), own = try XCTUnwrap(store.followed("b"))
+        let k = KeptTrip(journey: store.keepable(t, of: own), end: t.end, trip: own, plan: KeptJourney(t, at: engine.now, withLive: true))
+        guard case .found = await store.goOn(k) else { return XCTFail("not there") }
+        fix(46.80, age: 0)
+        store.positionCame()
+        await store.settled()
+        XCTAssertEqual(engine.plans.count, 1)
+        XCTAssertEqual(store.phase, .loaded)
+    }
+
     /// Opened again within a minute: the list has this one journey, and the others are asked for as soon as they come to it.
     func testTheOthersOfAKeptTripAreAskedForOnItsList() async throws {
         answer(Fx.direct("a", dep: 10), Fx.direct("b", dep: 40))
@@ -675,10 +692,39 @@ final class JourneyStoreTests: XCTestCase {
         engine.now += 60
         guard case .found = await store.goOn(k) else { return XCTFail("not there") }
         XCTAssertEqual(store.journeys.map(\.id), ["b"])
+        XCTAssertEqual(store.asOf, SwissTime.clock(engine.now.addingTimeInterval(-60).kanteSeconds), "as it was kept")
         app.path = [.journeys]
         await store.returned()
         await store.settled()
         XCTAssertEqual(store.journeys.map(\.id), ["a", "b"])
+        XCTAssertNil(store.asOf)
+    }
+
+    /// A position comes just as the plan has been answered, and "Your location" is there from then on: it is still their trip.
+    func testAPositionThatComesWithTheAnswerDoesNotLoseTheKeptJourney() async throws {
+        func here() { app.location.pretend(CLLocation(coordinate: .init(latitude: 46.9461, longitude: 7.4391), altitude: 0, horizontalAccuracy: 5, verticalAccuracy: 5, timestamp: engine.now)) }
+        app.from = nil
+        here()
+        answer(Fx.direct("b", dep: 40))
+        await plan()
+        let kept = store.keepable(try XCTUnwrap(store.timelines["b"])), was = app!
+        app = AppModel(kante: KanteClient(baseURL: nil))
+        withExtendedLifetime(was) {}
+        store = newStore()
+        let store = store!
+        func look() {
+            withObservationTracking { _ = store.phase } onChange: {
+                Task { @MainActor in
+                    guard store.phase == .loaded else { return look() }
+                    here()
+                    store.positionCame()
+                }
+            }
+        }
+        look()
+        guard case .found(let j) = await store.reopen(kept) else { return XCTFail("it is lost") }
+        XCTAssertEqual(j.id, "b")
+        XCTAssertNil(app.from)
     }
 
     /// A refresh takes the place of the plan it is looked for with: its answer counts.

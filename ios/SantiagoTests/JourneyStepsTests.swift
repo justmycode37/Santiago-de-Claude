@@ -282,6 +282,9 @@ final class JourneyStepsTests: XCTestCase {
         var on = l
         XCTAssertEqual(on.toAsk(now: t(43), isFollowed: true).map(\.trip), ["ic", "s3"])
         XCTAssertEqual(on.toAsk(now: l.end + 9000, isFollowed: true).map(\.trip), ["ic", "s3"])
+        // (not for days, and not what the engine knows nothing of; a ride to come is asked for all the same)
+        XCTAssertEqual(on.toAsk(now: l.end + 7 * 3600, isFollowed: true), [])
+        XCTAssertEqual(on.toAsk(now: t(43), isFollowed: true, except: Set(l.toAsk(now: t(5)))).map(\.trip), ["s3"])
         on.apply(trip(j, 0) { _ in }, ride: 0, leg: 0, at: Date(timeIntervalSince1970: t(43)))
         XCTAssertEqual(on.toAsk(now: t(43), isFollowed: true).map(\.trip), ["s3"])
         XCTAssertEqual([-10_000, -2000, -1801, -1700, 60].map { l.awaitedS(now: l.start + $0) }, [300, 200, 30, 30, 30])
