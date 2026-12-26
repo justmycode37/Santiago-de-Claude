@@ -67,18 +67,21 @@ private struct OutsideTeller: View {
 
     var body: some View {
         Color.clear
-            .onAppear {
+            .task {
+                // Defer shortcuts/widgets/Spotlight refresh past the 3 s launch quiet window; they already hold the last session's state.
+                try? await Task.sleep(for: .milliseconds(3500))
+                guard !Task.isCancelled else { return }
                 search.attach(app) // (whether searches are remembered is known from then on)
                 isAttached = true
             }
             .task(id: news) {
                 guard let news else { return }
-                UIApplication.shared.shortcutItems = news.icons.map(QuickActions.item)
+                StartBench.span("outside_shortcuts_set") { UIApplication.shared.shortcutItems = news.icons.map(QuickActions.item) }
                 // (a language that is just being fetched comes in pieces)
                 try? await Task.sleep(for: .seconds(1))
                 guard !Task.isCancelled else { return }
-                tell(news.state)
-                await index(news.state.places)
+                StartBench.span("outside_tell") { tell(news.state) }
+                await StartBench.spanAsync("outside_spotlight_index") { await index(news.state.places) }
             }
             .onChange(of: app.path.last) { _, route in
                 guard case .departures(let place) = route, let stop = OutsideStop(place), OutsideStore.shared.lastStop != stop else { return }

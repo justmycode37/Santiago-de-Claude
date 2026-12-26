@@ -5,11 +5,11 @@ import SwiftUI
 /// and which add-ons are on. One line in SantiagoApp: `.addonStores(app)`.
 struct AddonStores: ViewModifier {
     let app: AppModel
-    @State private var addons = Addons()
+    @State private var addons = StartBench.span("addons_init") { Addons() }
     @State private var events = EventsStore()
     @State private var places = PlacesStore()
-    @State private var fares = FareStore()
-    @State private var pace = WalkPace()
+    @State private var fares = StartBench.span("fare_store_init") { FareStore() }
+    @State private var pace = StartBench.span("walk_pace_init") { WalkPace() }
     @Environment(\.scenePhase) private var scenePhase
 
     /// What the map's icons depend on; a change restarts the loading.
@@ -49,6 +49,13 @@ struct AddonStores: ViewModifier {
                         topic: topic, events: events.all.count, clock: app.clockEra)
     }
 
+    /// Whether any visible or opened feature needs the 700 KB bundled community-events list right now.
+    private var eventsWanted: Bool {
+        addons.isEnabled(.events) && (app.page == .explore || eventsOn || app.searching || app.paths.everywhere.contains {
+            switch $0 { case .events, .languageCourses, .event: true; default: false }
+        })
+    }
+
     func body(content: Content) -> some View {
         content
             .environment(addons)
@@ -63,7 +70,7 @@ struct AddonStores: ViewModifier {
             .onChange(of: scenePhase) { _, phase in
                 if phase != .active { pace.pause() }
             }
-            .task(id: addons.isEnabled(.events)) { if addons.isEnabled(.events) { await events.load() } }
+            .task(id: eventsWanted) { if eventsWanted { await StartBench.spanAsync("events_load") { await events.load() } } }
             .task {
                 #if DEBUG
                 DebugScene.stores = (fares, pace)

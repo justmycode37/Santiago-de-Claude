@@ -5,7 +5,7 @@ import SwiftUI
 final class Outdoors {
     let ski: SportStore
     let bike: SportStore
-    let hikes = HikeStore()
+    let hikes: HikeStore
     let skiTrip: SportTripPlanner
     let bikeTrip: SportTripPlanner
     /// "Ski route" and "Bike route" on a place's card.
@@ -14,10 +14,11 @@ final class Outdoors {
 
     init(app: AppModel) {
         self.app = app
+        hikes = StartBench.span("hike_store_init") { HikeStore() }
         /// Your position, when it is not older than a quarter of an hour.
         func you() -> SportPoint? { app.location.location.flatMap { $0.timestamp.timeIntervalSinceNow > -900 ? SportPoint($0.coordinate) : nil } }
-        ski = SportStore(.ski, you: you)
-        bike = SportStore(.mtb, you: you)
+        ski = StartBench.span("sport_ski_init") { SportStore(.ski, you: you) }
+        bike = StartBench.span("sport_bike_init") { SportStore(.mtb, you: you) }
         func trip(_ store: SportStore) -> SportTripPlanner {
             SportTripPlanner(store: store, plan: SportTripPlanner.engine(app), onDetour: app.journeys.timesOnDetour) { app.journeys.take($0) }
         }
@@ -118,6 +119,7 @@ struct OutdoorStores: ViewModifier {
     @State private var outdoors: Outdoors
     @State private var tripAddons = TripAddons()
     @State private var placeAddons = PlaceAddons()
+    @State private var isStarted = false
     @Environment(Addons.self) private var addons
     @Environment(TrackingStore.self) private var tracking: TrackingStore?
     @Environment(SearchStore.self) private var search: SearchStore?
@@ -125,7 +127,26 @@ struct OutdoorStores: ViewModifier {
 
     init(app: AppModel) {
         self.app = app
-        _outdoors = State(initialValue: Outdoors(app: app))
+        _outdoors = State(initialValue: StartBench.span("outdoors_init") { Outdoors(app: app) })
+    }
+
+    static func shouldStartImmediately(page: AppPage, searching: Bool, hasOpenRoute: Bool, hasIncomingFile: Bool,
+                                       isActive: Bool, skiRecording: Bool, bikeRecording: Bool, hikeUnderway: Bool, hikeAround: Bool) -> Bool {
+        page != .now || searching || hasOpenRoute || hasIncomingFile || !isActive || skiRecording || bikeRecording || hikeUnderway || hikeAround
+    }
+
+    private var wantsOutdoorsNow: Bool {
+        Self.shouldStartImmediately(
+            page: app.page,
+            searching: app.searching,
+            hasOpenRoute: !app.paths.everywhere.isEmpty,
+            hasIncomingFile: AppRouter.shared.file != nil,
+            isActive: scenePhase == .active,
+            skiRecording: outdoors.ski.recorder.isOn,
+            bikeRecording: outdoors.bike.recorder.isOn,
+            hikeUnderway: outdoors.hikes.underway != nil,
+            hikeAround: outdoors.hikes.isAround
+        )
     }
 
     private struct Trip: Equatable {
@@ -179,7 +200,17 @@ struct OutdoorStores: ViewModifier {
             .environment(outdoors)
             .environment(tripAddons)
             .environment(placeAddons)
-            .onChange(of: on, initial: true) { _, _ in switchAddons() }
+            .onChange(of: wantsOutdoorsNow, initial: true) { _, now in
+                if now, !isStarted { isStarted = true; switchAddons() }
+            }
+            .task {
+                guard !isStarted else { return }
+                try? await Task.sleep(for: .milliseconds(3500))
+                guard !Task.isCancelled, !isStarted else { return }
+                isStarted = true
+                switchAddons()
+            }
+            .onChange(of: on) { _, _ in if isStarted { switchAddons() } }
             .onChange(of: trip) { _, _ in updateTrip() }
             .onChange(of: way(outdoors.ski)) { _, _ in outdoors.skiTrip.follow() }
             .onChange(of: way(outdoors.bike)) { _, _ in outdoors.bikeTrip.follow() }
@@ -295,7 +326,7 @@ extension SportTripPlanner {
             let trip = JourneyTrip(from: JourneyEnd(from), to: JourneyEnd(to), query: JourneyTimeQuery(date: query.date),
                                    via: .chain(vias.map { JourneyVia(place: JourneyEnd($0.place), stayS: Int(max(0, $0.stayS))) }),
                                    options: settings.planOptions, lessOutside: settings.lessOutside)
-            guard let r = try? await trip.plan(engine, shelter: .bundled).result else { return nil }
+            guard let r = try? await trip.plan(engine, shelter: settings.lessOutside ? .bundled : .empty).result else { return nil }
             return SportPlans(journeys: r.list, walk: r.walk, best: r.best)
         }
     }

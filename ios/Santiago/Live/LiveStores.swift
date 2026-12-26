@@ -51,7 +51,7 @@ struct LiveStores: ViewModifier {
             .task(id: scenePhase == .active ? awaitedKey : nil) { if let l = awaited { await app.journeys.keepAwaited(l) { isMoving } } }
             .onChange(of: reminders.rules.leave == nil) { _, isGone in if isGone { app.journeys.forgetAwaited() } }
             .onChange(of: tracking.isTracking) { _, on in if !on { live.hasEnded() } }
-            .onChange(of: ReminderCenter.words) { _, _ in
+            .onChange(of: AppText.bundle) { _, _ in
                 tracking.relabel()
                 syncLeave()
             }

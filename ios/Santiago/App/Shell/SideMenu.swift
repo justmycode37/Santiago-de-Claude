@@ -11,22 +11,25 @@ struct SideMenu: View {
 
     /// (`progress` is not read here but in `MenuFade` alone: read here, every line of the menu would be made again at each frame)
     var body: some View {
-        ZStack {
-            Group {
-                Group { if isOpaque { Palette.sheet.ignoresSafeArea().modifier(MenuFade(menu: menu)) } else if !MenuPart.blur.isLeftOut { MenuBackdrop(menu: menu) } else { Color.clear } }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .contentShape(Rectangle())
-                    .onTapGesture { menu.close() }
-                    .accessibilityHidden(true)
-                if !MenuPart.list.isLeftOut { SideMenuList(menu: menu, foot: foot).modifier(MenuFade(menu: menu, slides: true)) }
+        let _ = StartBench.mark("side_menu_body_first")
+        if menu.isActive {
+            ZStack {
+                Group {
+                    Group { if isOpaque { Palette.sheet.ignoresSafeArea().modifier(MenuFade(menu: menu)) } else if !MenuPart.blur.isLeftOut { MenuBackdrop(menu: menu) } else { Color.clear } }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .contentShape(Rectangle())
+                        .onTapGesture { menu.close() }
+                        .accessibilityHidden(true)
+                    if !MenuPart.list.isLeftOut { SideMenuList(menu: menu, foot: foot).modifier(MenuFade(menu: menu, slides: true)) }
+                }
+                .modifier(OnPhoto())
+                if !MenuPart.foot.isLeftOut { VStack { Spacer(minLength: 0); SideMenuFoot(menu: menu).onGeometryChange(for: CGFloat.self) { $0.size.height } action: { foot = $0 } }.modifier(MenuFade(menu: menu, from: 0.5)) }
             }
-            .modifier(OnPhoto())
-            if !MenuPart.foot.isLeftOut { VStack { Spacer(minLength: 0); SideMenuFoot(menu: menu).onGeometryChange(for: CGFloat.self) { $0.size.height } action: { foot = $0 } }.modifier(MenuFade(menu: menu, from: 0.5)) }
+            .allowsHitTesting(menu.isOpen)
+            .accessibilityHidden(!menu.isOpen)
+            .accessibilityAddTraits(.isModal)
+            .accessibilityAction(.escape) { menu.close() }
         }
-        .allowsHitTesting(menu.isOpen)
-        .accessibilityHidden(!menu.isOpen)
-        .accessibilityAddTraits(.isModal)
-        .accessibilityAction(.escape) { menu.close() }
     }
 }
 
@@ -51,7 +54,7 @@ private struct SideMenuList: View {
                 // (for VoiceOver, over the first line: a tap beside the words does it for everyone else)
                 Color.clear.frame(height: 44).padding(.top, -43).accessibilityElement().accessibilityLabel("Close").accessibilityAddTraits(.isButton).accessibilityAction { menu.close() }
                     .accessibilityFocused($isFocused)
-                    .onChange(of: menu.isOpen) { _, isOpen in if isOpen { Task { isFocused = true } } } // (once the menu is there for VoiceOver)
+                    .onChange(of: menu.isOpen, initial: true) { _, isOpen in if isOpen { Task { isFocused = true } } } // (once the menu is there for VoiceOver)
                 ForEach(AppPage.allCases) { p in
                     MenuRow(p.title, symbol: p.symbol, isLarge: true, menu: menu) { menu.close(); app.show(p) }
                         .accessibilityAddTraits(app.page == p ? .isSelected : [])

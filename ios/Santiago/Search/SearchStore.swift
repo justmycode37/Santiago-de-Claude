@@ -67,7 +67,7 @@ final class SearchStore {
     @ObservationIgnored var listTask: Task<Void, Never>?
     @ObservationIgnored var listID = 0
     @ObservationIgnored private var tiles: MapPlacesSearch?
-    @ObservationIgnored private var engine = LiveSearchEngine(.shared)
+    @ObservationIgnored private var engine: LiveSearchEngine
     @ObservationIgnored private(set) var places: PlaceSearch
     @ObservationIgnored private var connection: ConnectionWatch?
     @ObservationIgnored private var sessions = NSHashTable<SearchSession>.weakObjects()
@@ -82,14 +82,16 @@ final class SearchStore {
     /// The place search the tests put in place of the app's.
     @ObservationIgnored private let given: PlaceSearch?
 
-    init(history: SearchHistory = SearchHistory(), saved: SavedPlaces = SavedPlaces(), places given: PlaceSearch? = nil) {
-        self.history = history
-        self.saved = saved
+    init(history: SearchHistory? = nil, saved: SavedPlaces? = nil, places given: PlaceSearch? = nil) {
+        self.history = history ?? StartBench.span("search_history_init") { SearchHistory() }
+        self.saved = saved ?? StartBench.span("saved_places_init") { SavedPlaces() }
         #if DEBUG
         let given = given ?? SearchScenes.standIn
         #endif
         self.given = given
-        let places = given ?? Self.placeSearch(engine)
+        let engine = LiveSearchEngine(.shared)
+        self.engine = engine
+        let places = given ?? StartBench.span("place_search_init") { Self.placeSearch(engine) }
         self.places = places
         session = SearchSession(env: .init(places: places, context: { SearchContext.bern }))
     }
@@ -105,25 +107,47 @@ final class SearchStore {
         #if DEBUG
         SearchScenes.store = self
         #endif
-        mapReturn = MapReturn(map: app.map)
-        app.whenMapIsTaken = { [weak self] in self?.mapIsTaken(ofList: $0) }
-        app.closeSearchPage = { [weak self] in
-            defer { self?.page = nil }
-            return self?.page != nil
+        StartBench.span("search_attach") {
+            mapReturn = MapReturn(map: app.map)
+            app.whenMapIsTaken = { [weak self] in self?.mapIsTaken(ofList: $0) }
+            app.closeSearchPage = { [weak self] in
+                defer { self?.page = nil }
+                return self?.page != nil
+            }
+            history.isOn = { [weak app] in app?.settings.settings.searchHistory ?? true }
+            history.whenCleared = { [weak self] in
+                self?.closeNotice() // (its "Undo" may be of what is erased now)
+                PlaceImages.forget()
+                ExploreGallery.shared.forget()
+                NowKept.forget()
+                NearbyKept.forget()
+                MapSnapshot.forgetAll()
+                OutsideMemory.clear()
+            }
+            saved.roleNames = { [.home: AppText.string("Home"), .work: AppText.string("Work")] }
+            KindWord.inSentence = { AppText.language.code == "de" ? AppText.string($0) : AppText.string($0).lowercased() }
+            savedTrips = SavedTrips(app)
+            if app.kante !== KanteClient.shared {
+                engine = LiveSearchEngine(app.kante)
+                places = given ?? Self.placeSearch(engine)
+            }
+            session = makeSession(.to)
         }
-        history.isOn = { [weak app] in app?.settings.settings.searchHistory ?? true }
-        history.whenCleared = { [weak self] in
-            self?.closeNotice() // (its "Undo" may be of what is erased now)
-            PlaceImages.forget()
-            ExploreGallery.shared.forget()
-            NowKept.forget()
-            OutsideMemory.clear()
+        // Defer ConnectionWatch, engine.ready() and PlatformStore.pack() until Search is opened or after the 3 s quiet window.
+        Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(3500))
+            guard !Task.isCancelled, let self else { return }
+            self.warmSearch()
         }
-        saved.roleNames = { [.home: AppText.string("Home"), .work: AppText.string("Work")] }
-        KindWord.inSentence = { AppText.language.code == "de" ? AppText.string($0) : AppText.string($0).lowercased() }
-        savedTrips = SavedTrips(app)
-        engine = LiveSearchEngine(app.kante)
-        places = given ?? Self.placeSearch(engine)
+        app.map.onUserGesture(self) { [weak self] gesture in if gesture == .pan || gesture == .zoom { self?.mapMovedByHand() } }
+    }
+
+    @ObservationIgnored private var isSearchWarmed = false
+
+    /// Ensures network-recovery watching, engine metadata and platform finder are ready when Search is actually opened.
+    func warmSearch() {
+        guard !isSearchWarmed else { return }
+        isSearchWarmed = true
         if connection == nil {
             let watch = ConnectionWatch()
             watch.cameBack = { [weak self] in
@@ -137,12 +161,10 @@ final class SearchStore {
             }
             connection = watch
         }
-        session = makeSession(.to)
         Task { [engine] in await engine.ready() }
         Task { [weak self] in
             if let pack = await PlatformStore.shared.pack() { self?.platforms = KanteSearch.finder(pack) }
         }
-        app.map.onUserGesture(self) { [weak self] gesture in if gesture == .pan || gesture == .zoom { self?.mapMovedByHand() } }
     }
 
     /// Whether the add-on "Community events" is on: "Language courses" is its category.
@@ -175,7 +197,7 @@ final class SearchStore {
         func searchIndex() async -> BundledPlaces.Index { await store?.tiles?.searchIndex() ?? .empty }
     }
 
-    var isOnline: Bool { connection?.isOnline ?? true }
+    var isOnline: Bool { connection?.isOnline ?? app?.journeys.isOnline ?? true }
     /// The trip has a start that was picked (not where you are).
     var startIsPicked: Bool { app?.from != nil }
 

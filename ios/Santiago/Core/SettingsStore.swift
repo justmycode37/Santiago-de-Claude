@@ -174,7 +174,7 @@ struct Settings: Codable, Equatable, Sendable {
 @Observable
 final class SettingsStore {
     static let key = "santiago.settings.v1"
-    var settings: Settings { didSet { save() } }
+    var settings: Settings { didSet { if settings != oldValue { save() } } }
     private let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard) {

@@ -1,7 +1,11 @@
+import Foundation
 import Metal
 import os
 import simd
 import Synchronization
+#if canImport(UIKit)
+import UIKit
+#endif
 
 /// The graphics chip as the world uses it: how its pictures are laid out, its big buffers, and which frame is done.
 final class WorldGPU {
@@ -30,8 +34,79 @@ final class WorldGPU {
     private struct Program: Hashable { var library: ObjectIdentifier, vertex: String, fragment: String, blend: Blend, into: Picture, isSilent: Bool }
     /// How many libraries and programs were made, for the tests.
     private(set) var made = (libraries: 0, pipelines: 0)
-    /// Nobody asks for a program again: the text and what was read from it go.
-    func allIsBuilt() { (libraries, pipelines) = ([:], [:]) }
+    /// Nobody asks for a program again: the text, per-instance tasks and cached shader libraries go.
+    func allIsBuilt() {
+        #if canImport(UIKit)
+        StartBench.mark("world_all_built")
+        #endif
+        (libraries, pipelines) = ([:], [:])
+        Self.dropPrewarmCache()
+    }
+
+    private static var prewarmTask: Task<Void, Never>?
+    private static var memoryObserver: (any NSObjectProtocol)?
+
+    /// Cancels any in-flight shader prewarm and drops cached libraries (e.g. on memory warning when no world is built).
+    static func dropPrewarmCache() {
+        prewarmTask?.cancel()
+        prewarmTask = nil
+        libraryCache.withLock { $0.removeAll() }
+    }
+
+    /// Pre-compiles core 3D shader libraries off the main thread after launch so the first 3D build hits warm libraries.
+    /// Bounded to two concurrent compilations at utility priority, skipped in Low Power / serious heat, and released on
+    /// `allIsBuilt()` or memory warnings.
+    static func prewarm(device: (any MTLDevice)? = MTLCreateSystemDefaultDevice()) {
+        let p = ProcessInfo.processInfo
+        guard let device, prewarmTask == nil,
+              !p.isLowPowerModeEnabled,
+              p.thermalState != .serious, p.thermalState != .critical else { return }
+        #if canImport(UIKit)
+        if memoryObserver == nil {
+            memoryObserver = NotificationCenter.default.addObserver(
+                forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main
+            ) { _ in MainActor.assumeIsolated { Self.dropPrewarmCache() } }
+        }
+        #endif
+        let common = WorldShaders.common
+        let sources: [String] = [
+            WorldShaders.compose,
+            GroundShader.source + LandShader.source,
+            GroundShader.source + BuildingShader.source,
+            GroundShader.source + StationShader.source,
+            LineShader.source,
+            NameShader.source,
+            GroundShader.source + TreeShader.source,
+            GroundShader.source + BridgeShader.source,
+            CablewayShader.source,
+            LandmarkShader.source,
+            TrafficShader.source,
+            ModelShader.source,
+        ]
+        #if canImport(UIKit)
+        StartBench.mark("world_prewarm_start")
+        #endif
+        prewarmTask = Task.detached(priority: .utility) {
+            await withTaskGroup(of: Void.self) { group in
+                var next = 0
+                let maxConcurrent = 2
+                while next < min(maxConcurrent, sources.count) {
+                    let src = sources[next]
+                    next += 1
+                    group.addTask { _ = try? await Self.compileLibrary(device: device, common: common, source: src) }
+                }
+                while await group.next() != nil {
+                    guard !Task.isCancelled, next < sources.count else { break }
+                    let src = sources[next]
+                    next += 1
+                    group.addTask { _ = try? await Self.compileLibrary(device: device, common: common, source: src) }
+                }
+            }
+            #if canImport(UIKit)
+            if !Task.isCancelled { StartBench.mark("world_prewarm_done") }
+            #endif
+        }
+    }
 
     /// The programs in `source`, which may use all of `WorldShaders.common`.
     func library(_ source: String) async throws -> any MTLLibrary {
@@ -39,20 +114,17 @@ final class WorldGPU {
         try Task.checkCancellation()
         if let l = libraries[source] { return try await l.value }
         made.libraries += 1
-        let task = Task { [device] in
-            let options = MTLCompileOptions()
-            options.mathMode = .fast
-            return try await device.makeLibrary(source: WorldShaders.common + source, options: options)
-        }
+        let device = self.device, common = WorldShaders.common
+        let task = Task { try await Self.compileLibrary(device: device, common: common, source: source) }
         libraries[source] = task
         return try await task.value
     }
 
     /// (`unseen`: only its depth is written)
-    enum Blend { case none, over, most, unseen }
+    nonisolated enum Blend: Sendable { case none, over, most, unseen }
 
     /// What is drawn into: the world's own picture, or the map's, after the world has been put into it (`WorldPart.over`).
-    enum Picture { case world, map }
+    nonisolated enum Picture: Sendable { case world, map }
 
     /// A program for one of those passes.
     func pipeline(_ library: any MTLLibrary, _ vertex: String, _ fragment: String, blend: Blend = .none, into: Picture = .world, isSilent: Bool = false, values: MTLFunctionConstantValues? = nil) async throws -> any MTLRenderPipelineState {
@@ -67,10 +139,51 @@ final class WorldGPU {
 
     private func make(_ library: any MTLLibrary, _ vertex: String, _ fragment: String, _ blend: Blend, _ into: Picture, _ isSilent: Bool, _ values: MTLFunctionConstantValues?) async throws -> any MTLRenderPipelineState {
         made.pipelines += 1
+        let device = self.device
+        let boxed = values.map(UnsafeBox.init)
+        return try await Self.compilePipeline(device: device, library: library, vertex: vertex, fragment: fragment, blend: blend, into: into, isSilent: isSilent, values: boxed)
+    }
+
+    // MARK: Off-main compilation and library cache
+
+    private nonisolated struct UnsafeBox<T>: @unchecked Sendable { let value: T }
+    private nonisolated struct LibraryKey: Hashable, Sendable { var device: UInt; var commonHash: UInt64; var sourceHash: UInt64; var count: Int }
+
+    private nonisolated static let libraryCache = OSAllocatedUnfairLock<[LibraryKey: any MTLLibrary]>(initialState: [:])
+
+    /// Whether a specific shader source is currently retained in the process-wide cache for `device`.
+    static func isLibraryCached(device: any MTLDevice, common: String = WorldShaders.common, source: String) -> Bool {
+        let key = LibraryKey(device: UInt(bitPattern: ObjectIdentifier(device)), commonHash: fnv64(common), sourceHash: fnv64(source), count: source.utf8.count)
+        return libraryCache.withLock { $0[key] != nil }
+    }
+
+    nonisolated static func fnv64(_ text: String) -> UInt64 {
+        var h: UInt64 = 0xcbf29ce484222325
+        for b in text.utf8 {
+            h ^= UInt64(b)
+            h = h &* 0x100000001b3
+        }
+        return h
+    }
+
+    @concurrent private nonisolated static func compileLibrary(device: any MTLDevice, common: String, source: String) async throws -> any MTLLibrary {
+        try Task.checkCancellation()
+        let key = LibraryKey(device: UInt(bitPattern: ObjectIdentifier(device)), commonHash: fnv64(common), sourceHash: fnv64(source), count: source.utf8.count)
+        if let cached = libraryCache.withLock({ $0[key] }) { return cached }
+        let options = MTLCompileOptions()
+        options.mathMode = .fast
+        let lib = try await device.makeLibrary(source: common + source, options: options)
+        try Task.checkCancellation()
+        libraryCache.withLock { if !Task.isCancelled { $0[key] = lib } }
+        return lib
+    }
+
+    @concurrent private nonisolated static func compilePipeline(device: any MTLDevice, library: any MTLLibrary, vertex: String, fragment: String, blend: Blend, into: Picture, isSilent: Bool, values: UnsafeBox<MTLFunctionConstantValues>?) async throws -> any MTLRenderPipelineState {
+        try Task.checkCancellation()
         let d = MTLRenderPipelineDescriptor()
         d.label = fragment
-        d.vertexFunction = try values.map { try library.makeFunction(name: vertex, constantValues: $0) } ?? library.makeFunction(name: vertex)
-        d.fragmentFunction = try values.map { try library.makeFunction(name: fragment, constantValues: $0) } ?? library.makeFunction(name: fragment)
+        d.vertexFunction = try values.map { try library.makeFunction(name: vertex, constantValues: $0.value) } ?? library.makeFunction(name: vertex)
+        d.fragmentFunction = try values.map { try library.makeFunction(name: fragment, constantValues: $0.value) } ?? library.makeFunction(name: fragment)
         guard d.vertexFunction != nil, d.fragmentFunction != nil else { throw CocoaError(.featureUnsupported) }
         d.colorAttachments[0].pixelFormat = Self.colour
         d.depthAttachmentPixelFormat = Self.depth

@@ -65,11 +65,11 @@ final class AppModel {
     let kante: KanteClient
 
     /// The journeys planned from `origin` to `to` (Journey/JourneyStore.swift).
-    @ObservationIgnored private(set) lazy var journeys = JourneyStore(app: self, stations: stations)
+    @ObservationIgnored private(set) lazy var journeys = StartBench.span("journey_store_init") { JourneyStore(app: self, stations: self.stations) }
     @ObservationIgnored private let stations: StationWalks
 
     /// The map: what it shows and how to move it (docs/map.md).
-    let map = MapModel()
+    let map = StartBench.span("map_model_init") { MapModel() }
 
     /// The page on show.
     var page = AppPage.now
@@ -146,15 +146,17 @@ final class AppModel {
     var from: AppPlace?
     var to: AppPlace?
 
-    init(settings: SettingsStore = SettingsStore(), location: LocationService = LocationService(), kante: KanteClient = .shared, stations: StationWalks = .shared) {
-        self.settings = settings
+    init(settings: SettingsStore? = nil, location: LocationService? = nil, kante: KanteClient = .shared, stations: StationWalks = .shared) {
+        self.settings = settings ?? StartBench.span("settings_store_init") { SettingsStore() }
         self.stations = stations
-        self.location = location
+        self.location = location ?? StartBench.span("location_service_init") { LocationService() }
         self.kante = kante
-        let is3D = map.startAgain(settings.settings.map3d) // (before the map is made)
-        if is3D != settings.settings.map3d { settings.settings.map3d = is3D }
+        let map = self.map, want3D = self.settings.settings.map3d
+        let is3D = StartBench.span("world_diary_start") { map.startAgain(want3D) } // (before the map is made)
+        if is3D != self.settings.settings.map3d { self.settings.settings.map3d = is3D }
         map.away = page == .map ? .no : .page // (the map may be laid out before `MapPage` says so)
-        if !location.isAuthorized { map.forgetPlace() } // ("Allow Once" ran out, or it was taken away, while the app was closed)
+        map.keepsSnapshot = { [weak self] in self.map { $0.settings.settings.searchHistory && $0.location.isAuthorized } ?? false }
+        if !self.location.isAuthorized { map.forgetPlace(); NearbyKept.forget() } // ("Allow Once" ran out, or it was taken away, while the app was closed)
     }
 
     /// Where searches and plans count as "here": the traveller's position, else the map's centre.
@@ -181,7 +183,7 @@ final class AppModel {
         if map.follow != .none { needs.insert(.map) }
         if !path.isEmpty || to != nil || searching { needs.insert(.way) }
         if showAR || station3D != nil { needs.insert(.camera) }
-        if !map.isCovered { needs.insert(.compass) }
+        if !map.isCovered && !map.isAway { needs.insert(.compass) }
         if settings.settings.autoSpeed { needs.insert(.measure) }
         return needs
     }

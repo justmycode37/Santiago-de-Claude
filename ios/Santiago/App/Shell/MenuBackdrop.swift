@@ -76,13 +76,15 @@ final class MenuBlurView: UIView {
 
     private func makeShape() {
         guard !words.isEmpty, bounds.width > 0 else { return }
-        isShaped = true
-        let lines = words.values.map { r in isMirrored ? CGRect(x: bounds.width - r.maxX, y: r.minY, width: r.width, height: r.height) : r }
-        // (a screen more above and below: it goes with the words when the list is scrolled)
-        let all = lines.reduce(CGRect.null) { $0.union($1) }
-        area = CGRect(x: 0, y: all.minY - bounds.height, width: bounds.width, height: all.height + 2 * bounds.height)
-        let masks = MenuVeil.masks(in: area, words: lines, isMirrored: isMirrored)
-        for (shape, bytes) in zip(shapes, masks.bytes) { shape.layer.contents = Self.image(bytes, masks.width, masks.height) }
+        StartBench.span("menu_blur_shape") {
+            isShaped = true
+            let lines = words.values.map { r in isMirrored ? CGRect(x: bounds.width - r.maxX, y: r.minY, width: r.width, height: r.height) : r }
+            // (a screen more above and below: it goes with the words when the list is scrolled)
+            let all = lines.reduce(CGRect.null) { $0.union($1) }
+            area = CGRect(x: 0, y: all.minY - bounds.height, width: bounds.width, height: all.height + 2 * bounds.height)
+            let masks = MenuVeil.masks(in: area, words: lines, isMirrored: isMirrored)
+            for (shape, bytes) in zip(shapes, masks.bytes) { shape.layer.contents = Self.image(bytes, masks.width, masks.height) }
+        }
     }
 
     private static func image(_ bytes: [UInt8], _ width: Int, _ height: Int) -> CGImage? {

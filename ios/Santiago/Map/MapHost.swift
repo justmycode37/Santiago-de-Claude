@@ -28,6 +28,8 @@ final class MapHost: NSObject {
         hiding?.cancel()
         creditStays?.cancel()
         ahead?.cancel()
+        bootTask?.cancel()
+        warmUpTask?.cancel()
         fallingAsleep?.cancel()
         scrolledOut?.cancel()
         if let scrolling { CFRunLoopObserverInvalidate(scrolling) }
@@ -48,9 +50,9 @@ final class MapHost: NSObject {
         theme = MapTheme(dark: UITraitCollection.current.userInterfaceStyle == .dark, satellite: model.style == .satellite, textScale: 1)
         frame = MapCameraFrame(center: model.start.center, zoom: model.start.zoom, heading: 0, pitch: 0, metresPerPoint: 1)
         ground = MapStyle(theme)
-        view = MapCanvasView()
+        view = StartBench.span("map_canvas_view_init") { MapCanvasView() }
         super.init()
-        configure()
+        StartBench.span("map_host_configure") { configure() }
         view.cover(ground.ground)
         view.onLayout = { [weak self] in self?.laidOut() }
         map.onFrame = { [weak self] in self?.drawing() }
@@ -80,7 +82,11 @@ final class MapHost: NSObject {
         map.showsLogoView = false // (`MapCredit` says who it is from, MapControls has the compass)
         map.showsAttributionButton = false
         map.showsCompassView = false
-        MLNOfflineStorage.shared.setMaximumAmbientCacheSize(MapStyle.kept) { _ in }
+        Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(500))
+            guard let self, !self.isClosed else { return }
+            StartBench.span("map_offline_cache_limit") { MLNOfflineStorage.shared.setMaximumAmbientCacheSize(MapStyle.kept) { _ in } }
+        }
         place(Camera(center: model.start.center, zoom: model.start.zoom, heading: 0, pitch: 0))
         // Views over the map go with it only while MapLibre sends its frames together with UIKit's: it does as long as it has an
         // annotation with a view of its own. This one is never seen.
@@ -88,7 +94,124 @@ final class MapHost: NSObject {
         anchor.coordinate = model.start.center
         map.addAnnotation(anchor)
         optionsChanged()
-        map.styleJSON = ground.json
+        if model.prepareInSlices {
+            styleApplied = false
+            if model.isAway {
+                bootDeferDraw = true
+                hideOrShow()
+            }
+        } else {
+            styleApplied = true
+            #if DEBUG
+            styleApplyCount += 1
+            #endif
+            StartBench.span("map_style_json") { map.styleJSON = ground.json }
+        }
+    }
+
+    private var styleApplied = false
+    private var bootDeferDraw = false
+    private var bootTask: Task<Void, Never>?
+    private var warmUpTask: Task<Void, Never>?
+    private var snapshotInsets: UIEdgeInsets?
+    #if DEBUG
+    private(set) var styleApplyCount = 0
+    /// Optional snapshot folder override for unit tests so they never write into the app's caches.
+    var snapshotFolder: URL?
+    #else
+    private let snapshotFolder: URL? = nil
+    #endif
+
+    private func applyStyleIfNeeded() {
+        guard !styleApplied, !isClosed, !model.isBehind else { return }
+        styleApplied = true
+        #if DEBUG
+        styleApplyCount += 1
+        #endif
+        StartBench.span("map_style_json") { map.styleJSON = ground.json }
+    }
+
+    /// Yields between sliced background mount steps, waiting briefly while the user is actively scrolling Now.
+    private static func yieldSlice(calm: Bool) async {
+        guard calm else { await Task.yield(); return }
+        try? await Task.sleep(for: .milliseconds(24))
+        for _ in 0..<40 {
+            guard !Task.isCancelled else { return }
+            if RunLoop.main.currentMode == .default { return }
+            try? await Task.sleep(for: .milliseconds(40))
+        }
+    }
+
+    private func runBootSlices() {
+        bootTask?.cancel()
+        guard !isClosed, !model.isBehind else { bootTask = nil; return }
+        bootTask = Task { [weak self] in
+            guard let self, !self.isClosed, !self.model.isBehind else { return }
+            if !self.styleApplied {
+                await Self.yieldSlice(calm: self.model.isAway)
+                guard !Task.isCancelled, !self.isClosed, !self.model.isBehind else { return }
+                self.applyStyleIfNeeded()
+            }
+            if self.model.isAway {
+                if self.bootDeferDraw {
+                    await Self.yieldSlice(calm: true)
+                    guard !Task.isCancelled, !self.isClosed, !self.model.isBehind else { return }
+                    if MapWarmUp.isPrewarming {
+                        await MapWarmUp.awaitColdPrewarm()
+                        guard !Task.isCancelled, !self.isClosed, !self.model.isBehind else { return }
+                    }
+                    self.bootDeferDraw = false
+                    self.hideOrShow()
+                }
+                if self.styleApplied, !self.bootDeferDraw {
+                    self.makeWorldAhead(after: .milliseconds(120))
+                }
+            } else {
+                self.bootDeferDraw = false
+                self.hideOrShow()
+                await Task.yield()
+                guard !Task.isCancelled, !self.isClosed, !self.model.isBehind else { return }
+                self.makeWorld()
+            }
+            self.bootTask = nil
+        }
+    }
+
+    /// User tapped Map: cancel any background prewarm/slicing waits so the live map takes precedence immediately.
+    func promoteForTap() {
+        guard !isClosed else { return }
+        MapWarmUp.cancelColdPrewarm()
+        bootTask?.cancel()
+        bootTask = nil
+        guard !model.isBehind else { return }
+        bootDeferDraw = false
+        hideOrShow()
+        if !styleApplied {
+            // If a pixel-exact snapshot curtain already covers Frame 1, let Frame 1 commit immediately and apply style + world on the next turn.
+            if view.curtain is UIImageView {
+                bootTask = Task { [weak self] in
+                    await Task.yield()
+                    guard !Task.isCancelled, let self, !self.isClosed, !self.model.isBehind else { return }
+                    self.applyStyleIfNeeded()
+                    await Task.yield()
+                    guard !Task.isCancelled, !self.isClosed, !self.model.isBehind else { return }
+                    if !self.model.isAway { self.makeWorld() }
+                    self.bootTask = nil
+                }
+            } else {
+                applyStyleIfNeeded()
+                if isReady, !model.isAway {
+                    bootTask = Task { [weak self] in
+                        await Task.yield()
+                        guard !Task.isCancelled, let self, !self.isClosed, !self.model.isBehind else { return }
+                        if !self.model.isAway { self.makeWorld() }
+                        self.bootTask = nil
+                    }
+                }
+            }
+        } else if isReady, !model.isAway {
+            makeWorld()
+        }
     }
 
     // MARK: Size and insets
@@ -114,30 +237,63 @@ final class MapHost: NSObject {
         let first = !isReady, keep = first ? model.start.center : viewport?.center ?? frame.center, zoom = first ? model.start.zoom : (viewport?.zoom ?? frame.zoom) + (model.isFollowing ? further : 0)
         laidSize = view.bounds.size
         placeCredit()
-        guard first else { // the phone was turned
+        guard first else { // the phone was turned, or resized from placeholder frame to real screen before first render
+            if view.curtain is UIImageView {
+                snapshotInsets = nil
+                view.lift(immediate: true)
+            }
+            if !isDrawn, move == nil, dolly == nil, along == nil, !model.isFollowing {
+                if let snap = MapSnapshot.cached(style: ground, in3D: model.in3D, center: keep, zoom: zoom, heading: frame.heading, pitch: frame.pitch, size: view.bounds.size, insets: model.insets, language: AppText.language.code, strong: theme.strong, textScale: Double(theme.textScale)) {
+                    view.cover(ground.ground, snapshot: snap)
+                    snapshotInsets = model.insets
+                }
+            }
             if model.follow != .none { follow(duration: 0, starting: false); return }
             if let move, move.end > CACurrentMediaTime() { perform(move.make, duration: move.end - CACurrentMediaTime(), curve: move.curve, over: move.over); return }
             place(Camera(center: keep, zoom: zoom, heading: frame.heading, pitch: frame.pitch))
             return
         }
-        refreshTheme()
-        if !model.isAway { makeWorld(); looksSoon() }
-        place(Camera(center: keep, zoom: zoom, heading: 0, pitch: lie(at: zoom)))
-        // (what covers the map is still being laid out: until something else is asked for this place is the middle of what is free)
-        lastFit = ({ [unowned self] in Camera(center: keep, zoom: zoom, heading: 0, pitch: lie(at: zoom)) }, .infinity)
-        isLaid = true
-        wasFree = freeRect
-        readFrame()
-        model.ready()
-        for s in surfaces { s.layer?.attach(to: s) }
-        settleSoon()
-        // (the app starts on another page: nobody tells the map so any more)
-        if model.isAway { awayChanged() }
+        StartBench.span("map_laid_out_first") {
+            refreshTheme()
+            let openPitch = lie(at: zoom)
+            if !model.prepareInSlices, !model.isAway { makeWorld(); looksSoon() }
+            place(Camera(center: keep, zoom: zoom, heading: 0, pitch: openPitch))
+            // (what covers the map is still being laid out: until something else is asked for this place is the middle of what is free)
+            lastFit = ({ [unowned self] in Camera(center: keep, zoom: zoom, heading: 0, pitch: lie(at: zoom)) }, .infinity)
+            isLaid = true
+            wasFree = freeRect
+            readFrame()
+            model.ready()
+            if !isDrawn, !(view.curtain is UIImageView),
+               move == nil, dolly == nil, along == nil, !model.isFollowing,
+               let snap = MapSnapshot.cached(style: ground, in3D: model.in3D, center: frame.center, zoom: frame.zoom, heading: frame.heading, pitch: frame.pitch, size: view.bounds.size, insets: model.insets, language: AppText.language.code, strong: theme.strong, textScale: Double(theme.textScale)) {
+                view.cover(ground.ground, snapshot: snap)
+                snapshotInsets = model.insets
+            }
+            for s in surfaces { s.layer?.attach(to: s) }
+            settleSoon()
+            if model.prepareInSlices {
+                if !model.isAway { looksSoon() }
+                if model.isAway { awayChanged() }
+                runBootSlices()
+            } else if model.isAway {
+                // (the app starts on another page: nobody tells the map so any more)
+                awayChanged()
+            }
+        }
     }
 
     /// The sheet goes up or down. What the map goes along with, or was just sent to, comes to the middle of what is free now, as softly as the
     /// sheet; else the ground stays where it is, and only what is chosen comes out from under the sheet.
     func insetsChanged() {
+        if view.curtain is UIImageView, let snap = snapshotInsets,
+           abs(snap.top - model.insets.top) > MapSnapshotMeta.maxLayoutDiff
+            || abs(snap.left - model.insets.left) > MapSnapshotMeta.maxLayoutDiff
+            || abs(snap.bottom - model.insets.bottom) > MapSnapshotMeta.maxLayoutDiff
+            || abs(snap.right - model.insets.right) > MapSnapshotMeta.maxLayoutDiff {
+            snapshotInsets = nil
+            view.lift(immediate: true)
+        }
         guard isReady else { map.contentInset = model.insets; return }
         defer { placeCredit(); wasFree = freeRect }
         let now = CACurrentMediaTime()
@@ -226,6 +382,14 @@ final class MapHost: NSObject {
     }
 
     private func place(_ c: Camera, over: CLLocationCoordinate2D? = nil) {
+        if isReady, view.curtain is UIImageView,
+           LiveGeo.distM(frame.center, c.center) > MapSnapshotMeta.maxDistanceM
+            || abs(frame.zoom - c.zoom) > MapSnapshotMeta.maxZoomDiff
+            || MapSnapshotMeta.angleDiff(frame.heading, c.heading) > MapSnapshotMeta.maxAngleDeg
+            || abs(frame.pitch - c.pitch) > MapSnapshotMeta.maxAngleDeg {
+            snapshotInsets = nil
+            view.lift(immediate: true)
+        }
         if c.pitch > 0 { world?.fly(to: over ?? c.center, takes: 0, evenly: over != nil) }
         stopDolly()
         if !isInMiddle { map.contentInset = model.insets }
@@ -277,6 +441,14 @@ final class MapHost: NSObject {
         // (the map goes on along with something: only how it is looked at changes)
         if along != nil { look(as: make()); return }
         let to = make(), metres = LiveGeo.distM(frame.center, to.center), screens = metres / max(frame.metresPerPoint * view.bounds.height, 1)
+        if view.curtain is UIImageView,
+           metres > MapSnapshotMeta.maxDistanceM
+            || abs(frame.zoom - to.zoom) > MapSnapshotMeta.maxZoomDiff
+            || MapSnapshotMeta.angleDiff(frame.heading, to.heading) > MapSnapshotMeta.maxAngleDeg
+            || abs(frame.pitch - to.pitch) > MapSnapshotMeta.maxAngleDeg {
+            snapshotInsets = nil
+            view.lift(immediate: true)
+        }
         let fading = (fades || Self.fadesToo(curve, isReduced: UIAccessibility.isReduceMotionEnabled)) && duration > 0 && view.window != nil && MapFit.isFar(screens: screens, zooms: to.zoom - chosenZoom)
         if fading { view.fade() }
         // (nobody sees it, or nobody wants to: MapLibre moves only what is on a screen)
@@ -456,6 +628,7 @@ final class MapHost: NSObject {
 
     /// The camera goes with what is at `place`, asked in every frame: it stays in the middle of the free part.
     func goAlong(zoom: Double?, _ place: @escaping () -> CLLocationCoordinate2D?) {
+        if view.curtain is UIImageView { snapshotInsets = nil; view.lift(immediate: true) }
         endFollow(.none)
         (move, lastFit, stands, standing) = (nil, nil, .land, nil)
         let near = min(max(zoom ?? chosenZoom, MapZoom.min), MapZoom.max), pitch = MapTilt.along(in3D: model.in3D, has3D: MapModel.has3D, well: lie(at: near), now: frame.pitch)
@@ -486,6 +659,7 @@ final class MapHost: NSObject {
         (along!.waits, along!.isBack) = (true, true)
         // (it goes on without the map: how high it stood says nothing about where it is then)
         if case .at = stands { stands = .unknown }
+        if view.curtain is UIImageView { snapshotInsets = nil; view.lift(immediate: true) }
         world?.leap()
         (dolly, sent) = (nil, nil)
         driver?.isPaused = true
@@ -569,6 +743,7 @@ final class MapHost: NSObject {
     /// The first position there is: the map goes there at once. One that sleeps by then is woken for one picture of it, which is there when its page is opened.
     func open(at c: CLLocationCoordinate2D) {
         let was = frame
+        if view.curtain is UIImageView, LiveGeo.distM(was.center, c) > MapSnapshotMeta.maxDistanceM { snapshotInsets = nil; view.lift(immediate: true) }
         move(center: c, zoom: 15, distance: nil, heading: 0, pitch: 0, duration: 0, curve: .smooth)
         lastFit?.until = .infinity
         guard LiveGeo.distM(was.center, c) > 100 || abs(was.zoom - 15) > 0.5 else { return }
@@ -587,7 +762,7 @@ final class MapHost: NSObject {
     private func makeWorld() {
         ahead?.cancel()
         ahead = nil
-        if model.in3D, world == nil { world = makes(self) }
+        if model.in3D, world == nil { world = StartBench.span("world_make") { makes(self) } }
     }
     /// (the tests have one that draws nothing)
     var makes: (MapHost) -> (any MapWorld)? = { WorldMap($0, device: MTLCreateSystemDefaultDevice()) }
@@ -596,11 +771,17 @@ final class MapHost: NSObject {
     private var ahead: Task<Void, Never>?
     private static let afterFirst = Duration.milliseconds(400)
     /// While another page is on show: nobody is to wait for it when the map is opened. Not in the way of the app's first picture.
-    private func makeWorldAhead() {
+    private func makeWorldAhead(after delay: Duration = MapHost.afterFirst) {
         guard ahead == nil, world == nil, model.in3D, model.away == .page, !wasShort else { return }
         // (what is begun in it is not in a hurry either, until the map is asked for: `WorldRenderer.hurry`)
         ahead = Task(priority: .utility) { [weak self] in
-            guard (try? await Task.sleep(for: Self.afterFirst)) != nil, let self, !isClosed else { return }
+            guard (try? await Task.sleep(for: delay)) != nil, let self, !isClosed else { return }
+            if self.model.prepareInSlices {
+                for _ in 0..<25 where RunLoop.main.currentMode != .default {
+                    try? await Task.sleep(for: .milliseconds(40))
+                    guard !Task.isCancelled, !self.isClosed else { return }
+                }
+            }
             ahead = nil
             // (begun in the background, by a place or a notice, or about to go there: once somebody is there, `cameBack`)
             guard isActive(), model.away == .page, model.mayMake3DAhead() else { return }
@@ -742,6 +923,7 @@ final class MapHost: NSObject {
     }
 
     private func refreshTheme(comingBack: Bool = false) {
+        guard !isClosed else { return }
         let now = readTheme()
         view.credit.show(now)
         placeCredit()
@@ -749,15 +931,19 @@ final class MapHost: NSObject {
         // to the front the app is still said to be there)
         guard now != theme, comingBack || UIApplication.shared.applicationState != .background else { return }
         theme = now
+        if view.curtain is UIImageView {
+            snapshotInsets = nil
+            view.lift(immediate: true)
+        }
         world?.themeChanged(now)
         if MapStyle(now) != ground {
             ground = MapStyle(now)
             isDrawn = false
             pictures.withLock { $0 = PictureWatch() }
-            view.cover(nil)
+            if styleApplied { view.cover(nil) } else { view.cover(ground.ground) }
             style = nil
             shapes.forEach { $0.forget() }
-            map.styleJSON = ground.json
+            if styleApplied { map.styleJSON = ground.json }
         } else {
             shapes.forEach { $0.style(theme) }
         }
@@ -785,10 +971,21 @@ final class MapHost: NSObject {
         fallingAsleep?.cancel()
         map.preferredFramesPerSecond = model.isAway ? Self.behind : .maximum
         guard model.isAway else {
-            // (it may not have been made, or not yet)
-            if isReady { makeWorld() }
             (sleeps, isScrolled) = (false, false)
-            hideOrShow()
+            if isReady, !isDrawn, !(view.curtain is UIImageView),
+               move == nil, dolly == nil, along == nil, !model.isFollowing {
+                if let snap = MapSnapshot.cached(style: ground, in3D: model.in3D, center: frame.center, zoom: frame.zoom, heading: frame.heading, pitch: frame.pitch, size: view.bounds.size, insets: model.insets, language: AppText.language.code, strong: theme.strong, textScale: Double(theme.textScale)) {
+                    view.cover(ground.ground, snapshot: snap)
+                    snapshotInsets = model.insets
+                }
+            }
+            if model.prepareInSlices {
+                promoteForTap()
+            } else {
+                // (it may not have been made, or not yet)
+                if isReady { makeWorld() }
+                hideOrShow()
+            }
             world?.behind(false)
             tellAhead()
             if model.isAsleep {
@@ -799,7 +996,7 @@ final class MapHost: NSObject {
             travellerChanged()
             return
         }
-        if isReady { makeWorldAhead() }
+        if isReady, styleApplied, !bootDeferDraw { makeWorldAhead() }
         // (from another page to the camera or back)
         guard !sleeps else { return }
         world?.behind(true)
@@ -826,6 +1023,8 @@ final class MapHost: NSObject {
                 if whole > 1 { break }
             }
             guard let self, !Task.isCancelled, !isClosed else { return }
+            // (after the tab switch has settled and nothing is moving: capture before sleeping)
+            if !isScrolled { saveSnapshotIfReady() }
             // (before `sleep`, which takes the mark back)
             if model.away != .under { model.made3DAhead() }
             sleep()
@@ -841,7 +1040,7 @@ final class MapHost: NSObject {
     /// It draws nothing. (`MapModel.isAsleep` is for the layers: that one also stays while the map is woken for one picture.)
     private var sleeps = false
     private func hideOrShow() {
-        let now = sleeps || isScrolled || model.isBehind && model.isAway
+        let now = sleeps || isScrolled || bootDeferDraw || model.isBehind && model.isAway
         if map.isHidden != now { map.isHidden = now }
     }
 
@@ -872,7 +1071,7 @@ final class MapHost: NSObject {
     }
 
     /// The picture of where the map is has been drawn, in 3D where it is to be.
-    private var isWhole: Bool { isDrawn && ahead == nil && (!model.in3D || world?.isWhole ?? true) }
+    private var isWhole: Bool { isDrawn && styleApplied && !bootDeferDraw && ahead == nil && (!model.in3D || world?.isWhole ?? true) }
 
     /// Behind another page it shows something else from now on: one picture of that, and it sleeps again. Is it awake still, it has all the time for it anew.
     private func wakeForPicture() {
@@ -895,8 +1094,43 @@ final class MapHost: NSObject {
         sleep()
     }
     @objc func leavesFront() { isInFront = false; tellAhead() }
+
+    private func saveSnapshotIfReady() {
+        guard model.keepsSnapshot(), !AppClock.shared.isSimulated else { return }
+        guard isDrawn, !view.map.isHidden, view.curtain == nil, !sleeps, view.window != nil, !model.isBehind, !isMoving, !isHeld else { return }
+        guard !model.showsJourney, !model.isFollowing else { return }
+        if shapes.contains(where: { $0.shape.band == .journey || $0.shape.band == .areas || $0.shape.band == .base }) { return }
+        if surfaces.contains(where: { $0.layer is SearchPinsLayer && !$0.markers.isEmpty }) { return }
+        guard LiveGeo.distM(frame.center, model.start.center) <= MapSnapshotMeta.maxDistanceM,
+              abs(frame.zoom - model.start.zoom) <= MapSnapshotMeta.maxZoomDiff,
+              MapSnapshotMeta.angleDiff(frame.heading, 0) <= MapSnapshotMeta.maxAngleDeg else { return }
+        if model.in3D, world?.isSeen != true { return }
+        StartBench.span("map_snapshot_capture") {
+            MapSnapshot.capture(
+                from: view.map,
+                style: ground,
+                in3D: model.in3D && world?.isSeen == true,
+                center: frame.center,
+                zoom: frame.zoom,
+                heading: frame.heading,
+                pitch: frame.pitch,
+                insets: map.contentInset,
+                language: AppText.language.code,
+                strong: theme.strong,
+                textScale: Double(theme.textScale),
+                in: snapshotFolder
+            )
+        }
+    }
+
     @objc func wentBehind() {
+        if !sleeps { saveSnapshotIfReady() }
         model.isBehind = true
+        MapWarmUp.cancelColdPrewarm()
+        bootTask?.cancel()
+        bootTask = nil
+        warmUpTask?.cancel()
+        warmUpTask = nil
         ahead?.cancel()
         ahead = nil
         // (an app that keeps less is ended later)
@@ -906,6 +1140,8 @@ final class MapHost: NSObject {
             fallingAsleep?.cancel()
             hideOrShow()
             world?.asleep(true)
+        } else if bootDeferDraw {
+            hideOrShow()
         }
         tellAhead()
     }
@@ -914,8 +1150,12 @@ final class MapHost: NSObject {
         (model.isBehind, isInFront) = (false, true)
         hideOrShow()
         refreshTheme(comingBack: true)
-        if isReady, model.isAway {
-            makeWorldAhead()
+        if isReady, model.prepareInSlices, !styleApplied || bootDeferDraw || (!model.isAway && model.in3D && world == nil) {
+            if bootTask == nil { runBootSlices() }
+            if model.isAway, was, !sleeps { world?.behind(true); fallAsleep() }
+            if !model.isAway, isActive() { model.looksAtMap() }
+        } else if isReady, model.isAway {
+            if styleApplied, !bootDeferDraw { makeWorldAhead() }
             if was, !sleeps { world?.behind(true); fallAsleep() }
         } else if isReady, isActive() { model.looksAtMap() }
         tellAhead()
@@ -1751,26 +1991,59 @@ private final class LinkTarget: NSObject {
 }
 
 extension MapHost: MLNMapViewDelegate {
-    func mapView(_ mapView: MLNMapView, didFinishLoading style: MLNStyle) { styleLoaded(style) }
+    #if DEBUG || SANTIAGO_START_BENCH
+    /// Whether the map shows visible land/snapshot right now (not a blank ground-colour curtain).
+    var benchHasVisibleContent: Bool {
+        if world?.isSeen == true && world?.isBare != true { return true }
+        if isDrawn && view.curtain == nil { return true }
+        if view.curtain is UIImageView { return true }
+        return false
+    }
+    #endif
+
+    func mapView(_ mapView: MLNMapView, didFinishLoading style: MLNStyle) { StartBench.span("map_style_loaded") { styleLoaded(style) } }
     func mapView(_ mapView: MLNMapView, regionDidChangeAnimated animated: Bool) { settleSoon() }
     func mapViewDidFinishRenderingFrame(_ mapView: MLNMapView, fullyRendered: Bool) {
-        world?.drawn(whole: fullyRendered)
+        StartBench.endMapLibreDraw(fullyRendered: fullyRendered)
+        StartBench.span("world_drawn") { world?.drawn(whole: fullyRendered) }
+        if world?.isSeen == true { StartBench.noteWorldSeen() }
+        if world?.isWhole == true { StartBench.noteWorldWhole() }
         // (not all of it: the first trains come long before the last tile. Without its style yet it has drawn nothing)
         if !model.hasDrawn, mapView.style != nil { model.hasDrawn = true }
         // (under a world that hides it the flat map is whole at once, wherever it is: the world's ground has to be there as well. When that comes
         // the flat map may be at work again under it, and nobody sees that: once whole is enough)
         if view.curtain != nil {
             if fullyRendered { view.mapWasWhole = true }
-            if view.mapWasWhole, world?.isBare != true { view.lift() }
+            if view.mapWasWhole, world?.isBare != true { snapshotInsets = nil; view.lift() }
         }
         guard fullyRendered else { return }
         isDrawn = true
+        StartBench.noteMapFlatWhole()
         WorldStages.reach("map whole")
-        if !warmed { warmed = true; Task { await warmUp.run(ground, round: frame.center) } }
+        if !warmed {
+            warmed = true
+            warmUpTask = Task { [weak self] in
+                #if DEBUG || SANTIAGO_START_BENCH
+                let isSeed = StartBench.isSeedMode
+                #else
+                let isSeed = false
+                #endif
+                if !isSeed {
+                    // Let the opened map and 3D world settle before warming extra zooms so it never contends with Map open.
+                    for _ in 0..<10 {
+                        try? await Task.sleep(for: .milliseconds(500))
+                        guard let self, !Task.isCancelled, !self.isClosed else { return }
+                        if !self.isMoving, !self.isHeld, !self.model.in3D || self.world?.isWhole == true { break }
+                    }
+                }
+                guard let self, !Task.isCancelled, !self.isClosed else { return }
+                await StartBench.spanAsync("map_warmup_run") { await self.warmUp.run(self.ground, round: self.frame.center) }
+            }
+        }
     }
     func mapView(_ mapView: MLNMapView, didFailToLoadImage imageName: String) -> UIImage? { MapPictures.image(imageName) }
     /// (some of it did not come: better what there is than nothing)
-    func mapViewDidFailLoadingMap(_ mapView: MLNMapView, withError error: any Error) { view.lift() }
+    func mapViewDidFailLoadingMap(_ mapView: MLNMapView, withError error: any Error) { snapshotInsets = nil; view.lift() }
 
     /// (from whichever thread works on the tile)
     nonisolated func mapView(_ mapView: MLNMapView, tileDidTriggerAction operation: MLNTileOperation, x: Int, y: Int, z: Int, wrap: Int, overscaledZ: Int, sourceID: String) {

@@ -31,7 +31,7 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     private(set) var isPrecise: Bool
     /// The place is only roughly the traveller's, kilometres off perhaps: it came without "Precise Location".
     private(set) var isRough = false
-    private let manager = CLLocationManager()
+    private let manager: CLLocationManager
     /// Every fix as it comes (the live tracking filters them all, not only the latest one a view sees).
     @ObservationIgnored var onFix: ((CLLocation) -> Void)?
     /// The same for others, by who listens. (Not from a view: SwiftUI tells it nothing while the app is in the background.)
@@ -46,6 +46,8 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     @ObservationIgnored private(set) var recentFixes: [CLLocation] = []
 
     override init() {
+        let manager = StartBench.span("cl_location_manager_init") { CLLocationManager() }
+        self.manager = manager
         authorization = manager.authorizationStatus
         isPrecise = manager.accuracyAuthorization == .fullAccuracy
         super.init()

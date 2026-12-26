@@ -10,14 +10,24 @@ final class LiveServices {
     let reminders: ReminderCenter
     /// To the last way home, from its notification (`LastWayStore`).
     var openLastWay: (() -> Void)?
+    private let orphanWait: Duration
+    private let endOrphans: @Sendable () async -> Void
 
-    init(app: AppModel, notices: NoticeCenter = SystemNotices(), defaults: UserDefaults? = nil) {
+    init(app: AppModel, notices: NoticeCenter = SystemNotices(), defaults: UserDefaults? = nil,
+         reopen: ((KeptTrip) async -> JourneyStore.Reopened)? = nil,
+         orphanWait: Duration = .milliseconds(3500),
+         endOrphans: @escaping @Sendable () async -> Void = { await TripActivity.endOrphans() }) {
         self.app = app
+        self.orphanWait = orphanWait
+        self.endOrphans = endOrphans
         let clock = EngineClock(), defaults = defaults ?? Self.ownDefaults
-        vehicles = LiveVehiclesStore(app: app, clock: clock)
-        reminders = ReminderCenter(center: notices, defaults: defaults, now: { clock.now() })
-        tracking = TrackingStore(app: app, live: vehicles, reminders: reminders, clock: clock, defaults: defaults)
-        onboard = OnboardStore(app: app)
+        let vehicles = StartBench.span("live_vehicles_init") { LiveVehiclesStore(app: app, clock: clock) }
+        let reminders = StartBench.span("reminder_center_init") { ReminderCenter(center: notices, defaults: defaults, now: { clock.now() }) }
+        let tracking = StartBench.span("tracking_store_init") { TrackingStore(app: app, live: vehicles, reminders: reminders, clock: clock, defaults: defaults, reopen: reopen) }
+        self.vehicles = vehicles
+        self.reminders = reminders
+        self.tracking = tracking
+        self.onboard = OnboardStore(app: app)
         app.journeys.isOffNotified = { [reminders] in reminders.saysOff($0) }
         reminders.acted = { [weak self] in self?.acted($0) }
         TripActivityActions.end = { [tracking] in
@@ -43,9 +53,15 @@ final class LiveServices {
     /// The first screen is up.
     func appeared() {
         vehicles.update()
-        guard !tracking.isTracking else { return }
+        guard !tracking.isTracking, !tracking.isResuming else { return }
         tracking.lookBack()
-        Task { await TripActivity.endOrphans() }
+        let wait = orphanWait
+        let end = endOrphans
+        Task { [weak self] in
+            try? await Task.sleep(for: wait)
+            guard let self, !Task.isCancelled, !self.tracking.isTracking, !self.tracking.isResuming else { return }
+            await end()
+        }
     }
 
     /// To the followed journey, from its Live Activity, say. The app was ended meanwhile: they want it back.

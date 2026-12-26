@@ -136,6 +136,23 @@ struct SourcesTests {
         #expect(left("#if !DEBUG\na\n#endif\n#if targetEnvironment(simulator)\nb\n#else\nc\n#endif") == [2, 5, 7])
     }
 
+    /// `StartBench` (and especially `-santiago.start-bench-seed`, which writes test settings/places) must never ship in normal Release builds.
+    @Test func startBenchIsNotShippedInRelease() throws {
+        let bench = try #require(Self.app.first { $0.name == "StartBench.swift" })
+        #expect(bench.lines.first?.trimmingCharacters(in: .whitespaces) == "#if DEBUG || SANTIAGO_START_BENCH")
+        var depth = 0, releaseStart: Int?
+        for (i, line) in bench.lines.enumerated() {
+            let code = line.trimmingCharacters(in: .whitespaces)
+            if code.hasPrefix("#if ") { depth += 1 }
+            else if code.hasPrefix("#else"), depth == 1 { releaseStart = i; break }
+            else if code.hasPrefix("#endif") { depth -= 1 }
+        }
+        let elseIdx = try #require(releaseStart)
+        let releaseStub = bench.lines[elseIdx...].joined(separator: "\n")
+        #expect(releaseStub.contains("nonisolated enum StartBench"))
+        #expect(!releaseStub.contains("start-bench-seed") && !releaseStub.contains("StartBenchHost") && !releaseStub.contains("UserDefaults"))
+    }
+
     /// The lines of code that are in the app people get: not what stands in `#if DEBUG`, and no comments.
     private static func shipped(_ lines: [String]) -> [(line: Int, code: String)] {
         // (for each `#if` around a line: whether this part of it is only for debugging)

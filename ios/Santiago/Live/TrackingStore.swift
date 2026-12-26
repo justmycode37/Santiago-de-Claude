@@ -93,7 +93,7 @@ final class TrackingStore {
     /// What of the journey was last kept: it is kept again as soon as something of that is another.
     @ObservationIgnored private var keptState: KeptState?
     /// The journey left off is being looked for. Ending it, or starting another one, ends that too.
-    @ObservationIgnored private var isResuming = false
+    @ObservationIgnored private(set) var isResuming = false
     /// It should be over, and is asked for once more before it is forgotten.
     @ObservationIgnored private var isHearing = false
     /// "Find another way" on a notification, with the app ended: as soon as the journey is followed again …

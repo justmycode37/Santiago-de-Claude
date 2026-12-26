@@ -96,5 +96,5 @@ extension AppModel {
     func isTopDark(isSolid: Bool) -> Bool { isTopOnPhoto && !(isOnPhoto && isSolid) }
 }
 
-/// What lies under the clock on Explore: on the page itself, and on the card of a suggestion.
-struct PhotoTop { var page = false, card = false }
+/// What lies under the clock on Explore: on the page itself (starts true so a lazily mounted Explore never flashes a dark clock on its first frame), and on the card of a suggestion.
+struct PhotoTop { var page = true, card = false }

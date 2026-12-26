@@ -1,16 +1,74 @@
 import SwiftUI
 
+/// Owns the Now page's stores once per app launch (`AppParts`) and hydrates kept cards & departures once before frame 1,
+/// so re-evaluating `RootView.body` never re-creates or re-decodes them.
+@Observable
+final class NowHome {
+    let finder: HereFinder
+    let store: NowStore
+    let nearby: NearbyDepartures
+    #if DEBUG
+    @ObservationIgnored private(set) var hydrations = 0
+    #endif
+
+    init(app: AppModel, search: SearchStore, defaults: UserDefaults = .standard) {
+        let f = HereFinder()
+        finder = f
+        store = StartBench.span("now_store_hydrate") {
+            let s = NowScenes.stand(app, search) ?? NowStore(app: app, search: search, defaults: defaults, finder: f)
+            s.hydrate()
+            return s
+        }
+        nearby = StartBench.span("nearby_hydrate") {
+            let model = NearbyDepartures(defaults: defaults)
+            model.savesKept = { [weak app] in app.map { $0.settings.settings.searchHistory && $0.location.isAuthorized } ?? false }
+            let isOtherScene: Bool
+            #if DEBUG
+            isOtherScene = DebugScene.requested != nil && DebugScene.requested?.name != "start-bench"
+            #else
+            isOtherScene = false
+            #endif
+            if !isOtherScene && app.location.isAuthorized && app.settings.settings.searchHistory && !NowScenes.hidesLocation {
+                model.hydrate(now: AppClock.now, here: app.location.goodFix.map { LatLon($0.coordinate) })
+            }
+            return model
+        }
+        #if DEBUG
+        hydrations = 1
+        #endif
+    }
+}
+
 /// The first page: when to leave for work, for home and for the usual places, and below what leaves from here. Nothing has to be typed
 /// (docs/layout.md, "Now").
 struct NowPage: View {
     @Environment(AppModel.self) private var app
     @Environment(SearchStore.self) private var search
+    @Environment(NowHome.self) private var injectedHome: NowHome?
+    @State private var fallbackHome: NowHome?
+
+    var body: some View {
+        let _ = StartBench.mark("now_page_body_first")
+        if let home = injectedHome ?? fallbackHome {
+            NowPageContent(store: home.store, nearby: home.nearby, finder: home.finder)
+        } else {
+            PageFrame("Now") { EmptyView() }
+                .onAppear {
+                    if fallbackHome == nil { fallbackHome = NowHome(app: app, search: search) }
+                }
+        }
+    }
+}
+
+private struct NowPageContent: View {
+    @Environment(AppModel.self) private var app
+    @Environment(SearchStore.self) private var search
     @Environment(LiveVehiclesStore.self) private var vehicles
     @Environment(LastWayStore.self) private var lastWay: LastWayStore?
     @Environment(\.scenePhase) private var scene
-    @State private var store: NowStore?
-    @State private var nearby = NearbyDepartures()
-    @State private var finder = HereFinder()
+    let store: NowStore
+    let nearby: NearbyDepartures
+    let finder: HereFinder
 
     /// A missing Home or Work is not asked for any more.
     @AppStorage("santiago.now.enough-places") private var hasEnough = false
@@ -22,22 +80,18 @@ struct NowPage: View {
 
     var body: some View {
         PageFrame("Now") {
-            if let store {
-                MinuteView(isOn: isOnShow, goes: store.goes(after: AppClock.now) + (lastWay?.goes ?? [])) { cards(store, now: $0.timeIntervalSince1970) }
-            }
+            MinuteView(isOn: isOnShow, goes: store.goes(after: AppClock.now) + (lastWay?.goes ?? [])) { cards(store, now: $0.timeIntervalSince1970) }
             PaceNotice()
             if !needsLocation { NearbyDeparturesView(model: nearby, finder: finder, isOnShow: isOnShow).padding(.top, 10) }
         }
         .onChange(of: isOnShow, initial: true) { _, on in if on { finder.begin(app.location) } }
         .refreshable {
             if finder.place != .exact { finder.begin(app.location); app.location.renew() }
-            await store?.refresh(all: true)
+            await store.refresh(all: true)
             await nearby.refresh(finder, app.location, directory: app.stops, force: true)
             Haptics.refreshed()
         }
         .task(id: watch) {
-            let store = store ?? NowScenes.stand(app, search) ?? NowStore(app: app, search: search, finder: finder)
-            self.store = store
             if isOnShow { await store.run() }
         }
         .task(id: watch) { if isOnShow { await app.location.keepFixGood(for: "now") } }
@@ -46,7 +100,7 @@ struct NowPage: View {
     }
 
     /// The app may not know where you are, and it can be asked for.
-    private var needsLocation: Bool { NowScenes.hidesLocation || (!app.location.isAuthorized && store?.here == nil) }
+    private var needsLocation: Bool { NowScenes.hidesLocation || (!app.location.isAuthorized && store.here == nil) }
 
     @ViewBuilder private func cards(_ store: NowStore, now: Double) -> some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -63,6 +117,7 @@ struct NowPage: View {
                     QuietLine(text: note.text, symbol: note == .missing ? "location.slash" : "location").padding(.bottom, 4)
                 }
                 ForEach(store.cards) { c in LeaveCard(card: c, shown: store.shown(c, now: now), now: now, store: store) }
+                let _ = StartBench.noteNowCards(count: store.cards.count, hasAnswers: store.cards.contains { !$0.options.isEmpty })
             }
             LeaveReminders(now: now)
             LastWayRow(now: now)

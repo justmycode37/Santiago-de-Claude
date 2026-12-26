@@ -120,6 +120,10 @@ final class LocationTests: XCTestCase {
         let app = AppModel(location: known(), kante: KanteClient(baseURL: nil)), all = app.settings.settings
         defer { app.settings.settings = all }
         app.settings.settings.autoSpeed = false
+        XCTAssertEqual(app.page, .now)
+        XCTAssertTrue(app.map.isAway, "a new AppModel starts on Now with the map away")
+        XCTAssertEqual(app.locationNeeds, [], "Now does not run the compass")
+        app.map.isAway = false
         XCTAssertEqual(app.locationNeeds, [.compass], "the map with its dot, and nothing else")
         app.map.isCovered = true
         XCTAssertEqual(app.locationNeeds, [])
