@@ -20,8 +20,12 @@ struct WorldUniforms {
     var shade: Float = 0
     /// How far the heights have grown, 0…1.
     var rise: Float = 0
-    /// Explicit tail padding so `size == stride == sizeof(World)` in Metal (208 B).
-    var pad0: Float = 0, pad1: Float = 0, pad2: Float = 0
+    /// How much of what `forward` gives it does give: less in films made frame by frame, whose land is as fine as it comes.
+    var forward: Float = 1
+    /// Metres the land is drawn lower there, so that none of it pokes through a station.
+    var sink: Float = 0
+    /// Nothing of the ground's picture is on land that looks up less than this, the cosine of its slope (a film's: the map's paths and lines would be grey bands across a cliff), and none of its lines on a lake. 0: all of it is there.
+    var bareCliffs: Float = 0
 }
 
 /// What the picture is put into the map with (`WorldShaders.compose`): `Soft` there.
@@ -62,7 +66,7 @@ enum WorldShaders {
         float4x4 clip;
         float4 sun, sky, haze, wall, roof, edge;
         float2 pixels;
-        float time, eyeHeight, focal, dark, satellite, shade, rise;
+        float time, eyeHeight, focal, dark, satellite, shade, rise, forward, sink, bareCliffs;
     };
 
     /// `WorldPlace`: how a tile's own metres get to the eye.
@@ -98,7 +102,7 @@ enum WorldShaders {
     /// platforms and tracks, and would poke through. The way a ray saves by that depends on the ray alone: so a station's own things, and
     /// the vehicles on it, keep their order. On flatter land it is off by less: by as much less as the heights are. (`Place.c`: `StationPart.before`, more where the land is still coarse)
     inline float4 forward(constant World& w, float4 at, float3 p, float by) {
-        by *= orderOf(w);
+        by *= orderOf(w) * w.forward;
         float d = max(length(p), 0.01), nearer = min(by * d / max(-p.z, 0.02 * d), 4 * by);
         at.z *= d / max(d - nearer, d * 0.5);
         return at;
@@ -126,6 +130,22 @@ enum WorldShaders {
     // A station's walls have a breath of petrol, the colour of the house times this; its roofs are like everybody's.
     inline float3 petrol(constant World& w) { return w.dark > 0 ? float3(0.97, 1.01, 1.03) : float3(0.97, 0.99, 0.995); }
     constant float kRoofPetrol = 0;
+
+    /// On a dark map a bridge's walls are so many times as light as a house's: no light roof lies beside them, and they would be all but black.
+    constant float kBridgeWall = 1.45;
+    /// The walls of a bridge, one that is built from the survey and one that has a model of its own. (Over the aerial pictures they have their own colours, whether the phone is dark or not.)
+    inline float3 bridgeWall(constant World& w) { return w.wall.rgb * (w.dark > 0.5 && w.satellite == 0 ? kBridgeWall : 1.0); }
+
+    /// What runs over a bridge, in the colour the ground's picture has it on the land; in the order of `LandmarkIndex.ways`.
+    constant int kBed = 1, kRail = 2, kRoad = 3, kRoadEdge = 4, kMotorway = 5, kMotorwayEdge = 6, kRailInRoad = 7;
+    inline float3 wayTone(int way, bool dark) {
+        const float tones[7][2] = {{0.78, 0.145}, {0.64, 0.55}, {1, 0.22}, {0.808, 0.065}, {1, 0.267}, {0.737, 0.065}, {0.68, 0.45}};
+        return float3(tones[way - 1][dark]);
+    }
+    /// Flat it has the colour it is given, as the land has. `light`: how much a face looks to the sun, 0…1.
+    inline float wayLight(constant World& w, float light) {
+        return (1 - w.sun.w * (1 - light)) / (1 - w.sun.w * (0.5 - 0.5 * w.sun.z)) * (w.dark > 0.5 || w.satellite > 0 ? 1 : 1 - 0.022 * w.rise);
+    }
 
     /// A roof without walls, one of glass too: a thin sheet, one of four samples of each pixel left open. `n`: towards the eye.
     struct Sheet { float4 colour [[color(0)]]; uint samples [[sample_mask]]; };

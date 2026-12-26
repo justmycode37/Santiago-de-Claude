@@ -558,6 +558,8 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Santiago.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
+				"EXCLUDED_SOURCE_FILE_NAMES[sdk=iphoneos*]" = "*.iphonesimulator.metallib";
+				"EXCLUDED_SOURCE_FILE_NAMES[sdk=iphonesimulator*]" = "*.iphoneos.metallib";
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Santiago/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -664,7 +666,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
 				COREML_CODEGEN_LANGUAGE = None;
-				CURRENT_PROJECT_VERSION = 11;
+				CURRENT_PROJECT_VERSION = 12;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				DEVELOPMENT_TEAM = UJD4RJ822T;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -790,7 +792,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
 				COREML_CODEGEN_LANGUAGE = None;
-				CURRENT_PROJECT_VERSION = 11;
+				CURRENT_PROJECT_VERSION = 12;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				DEVELOPMENT_TEAM = UJD4RJ822T;
 				ENABLE_NS_ASSERTIONS = NO;
@@ -861,6 +863,8 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Santiago.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
+				"EXCLUDED_SOURCE_FILE_NAMES[sdk=iphoneos*]" = "*.iphonesimulator.metallib";
+				"EXCLUDED_SOURCE_FILE_NAMES[sdk=iphonesimulator*]" = "*.iphoneos.metallib";
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Santiago/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (

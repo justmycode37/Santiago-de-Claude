@@ -21,6 +21,8 @@ final class LandPart: WorldPart, WorldGround {
     private var essentialLand: Set<TileKey> = []
     /// Points the land may be off when there is room for all of it.
     var finest = 0.5
+    /// Where the eye comes past in a shot of a film (`LandTree.path`).
+    var path: [(x: Double, y: Double, sea: Double)] { get { tree.path } set { tree.path = newValue } }
 
     private weak var gpu: WorldGPU?
 
@@ -54,13 +56,17 @@ final class LandPart: WorldPart, WorldGround {
     var heights: WorldHeights { WorldHeights { [slots = store.slots] in LandStore.height(at: $0, slots) } }
     func off(at p: CLLocationCoordinate2D) -> Double? { store.off(at: p) }
 
+    var isFirst: Bool { true }
+
     func build(_ gpu: WorldGPU) async throws {
         self.gpu = gpu
         async let indexWarm: ()? = WorldIndex.app?.warm()
         async let gpuVersion = LandStore.resolvedGPUVersion()
         async let styleHashes = GroundMaker.resolvedStyleHashes()
+        let library = try await gpu.library(GroundShader.source + LandShader.source)
+        async let program = gpu.pipeline(library, "landVertex", "landFragment")
         try picture.build(gpu)
-        pipeline = try await gpu.pipeline(try await gpu.library(GroundShader.source + LandShader.source), "landVertex", "landFragment")
+        pipeline = try await program
         _ = await indexWarm
         landGPUVersion = await gpuVersion
         picture.configure(styleHashes: await styleHashes)

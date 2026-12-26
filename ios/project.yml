@@ -23,7 +23,7 @@ settings:
     DEVELOPMENT_TEAM: UJD4RJ822T
     CODE_SIGN_STYLE: Automatic
     MARKETING_VERSION: "1.0"
-    CURRENT_PROJECT_VERSION: "11"
+    CURRENT_PROJECT_VERSION: "12"
     ENABLE_USER_SCRIPT_SANDBOXING: "YES"
     STRING_CATALOG_GENERATE_SYMBOLS: "NO"
     COREML_CODEGEN_LANGUAGE: None # (the models are opened by name, off the main actor)
@@ -53,6 +53,8 @@ targets:
         TARGETED_DEVICE_FAMILY: "1"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        "EXCLUDED_SOURCE_FILE_NAMES[sdk=iphoneos*]": "*.iphonesimulator.metallib"
+        "EXCLUDED_SOURCE_FILE_NAMES[sdk=iphonesimulator*]": "*.iphoneos.metallib"
   # What Santiago shows outside the app: the Live Activity, widgets, controls. SantiagoShared/ is compiled into both. The app group needs
   # an account that has it: without it (an unsigned build) the app goes on as ever (docs/outside.md).
   SantiagoWidgets:

@@ -12,6 +12,8 @@ final class KanteClientTests: XCTestCase {
             var pieces: Int? = 1
             var feature = "via"
             var asked: [String] = [], cancelled: [String] = []
+            /// So many pieces were sent.
+            var sent = 0
         }
         private static let lock = NSLock()
         /// By the engine's host: each test has its own, so that a call one of them leaves behind is not counted by the next.
@@ -58,6 +60,7 @@ final class KanteClientTests: XCTestCase {
                 return
             }
             client?.urlProtocol(self, didLoad: d)
+            note { $0.sent += 1 }
             nonisolated(unsafe) let wire = self // (one piece after the other, and `isOver` has its lock)
             DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(40)) { wire.send(n + 1, piece) }
         }
@@ -83,12 +86,12 @@ final class KanteClientTests: XCTestCase {
     /// A byte now and then keeps the pause short for ever: the whole answer has a limit too, and the request ends with it.
     func testAnAnswerThatOnlyTricklesEnds() async {
         Wire.change(host) { $0.pieces = nil }
-        let started = ContinuousClock.now
         do {
             _ = try await client(limit: 0.3).plan(.init())
             XCTFail("there was no answer")
         } catch { XCTAssertEqual((error as? KanteError)?.reason, .down) }
-        XCTAssertLessThan(started.duration(to: .now), .seconds(5), "not the 15 s without a byte")
+        // (counted in what came, 40 ms each: where the Mac stands still, so does the wire)
+        XCTAssertLessThan(wire.sent, 125, "not after 5 s and more")
         await eventually { wire.cancelled.contains("Plan") }
         XCTAssertTrue(wire.cancelled.contains("Plan"), "nothing goes on in the background")
     }

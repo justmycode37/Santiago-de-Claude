@@ -1,0 +1,83 @@
+name: Bridges
+
+# Makes the 3D map's bridges anew from public data and measures them (ios/docs/map-3d.md, "Bridges"): some twenty-five minutes of a machine nobody waits for. By hand: `gh workflow run Bridges --ref <branch>`.
+# `gh run download <id> -n bridges -D <folder>` has the file, the lists and what the provers say, also of an older file. The run fails when one of them does.
+on:
+  workflow_dispatch:
+    inputs:
+      before: { description: "The commit or branch whose file the new one is compared with (which bridges have lost their piers)", default: f73b1d5046330ef34cabbc182171936bcb4df606 }
+  push:
+    branches: [ios3/bridge-data]
+    paths: [".github/workflows/bridges.yml", "ios/scripts/make-bridges.py", "ios/scripts/prove-bridges.py", "ios/scripts/bridge_*.py", "ios/scripts/bridges-known.json", "ios/scripts/swiss_*.py"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bridges-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  FILE: ios/Santiago/Resources/Data/Map/bridges.bin
+  # The app's file of 25 December 2026, whose worst places stand beside the new ones; the one with the first measured piers; the one before this one, so that no pier goes without a word; and the commit of `ios3/bridge-sources` with what `bridge_sources.py` has from geodienste.ch.
+  FIRST: f5888f750f5ea6728c086399084001ed2bf33d48
+  BEFORE: ${{ inputs.before || 'f73b1d5046330ef34cabbc182171936bcb4df606' }}
+  LAST: adbb0e1d4b4f029f50d7b81c4c6cba711cad3291
+  SOURCES: 5c784854d680f804cf88bfac06545c8573928064
+  CACHE: bridges-cache
+
+jobs:
+  make:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with: { python-version: "3.12" }
+      - run: pip install -q numpy==2.5.5 scipy==1.18.1 DracoPy==2.2.0 embreex==4.4.0.post1 trimesh==5.2.6 shapely==2.2.0 pillow==13.0.0 imagecodecs==2026.11.11
+      # (each file in it is asked for again unless it says that it belongs to what is asked: `bridge_sources.kept`, the numbers of the places in the .npz)
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with: { path: "${{ env.CACHE }}", key: "bridges-${{ github.run_id }}", restore-keys: bridges- }
+      # (geodienste.ch does not answer GitHub's machines)
+      - name: Sources
+        run: |
+          mkdir -p out "$CACHE"
+          git fetch -q --depth 1 origin "$SOURCES"; git show "$SOURCES:cadastre.npz" > cadastre.npz
+          PYTHONPATH=ios/scripts python -c 'import os, bridge_sources; bridge_sources.from_npz(os.environ["CACHE"], "cadastre.npz")'
+      - name: Heights by the laser scan
+        run: set -o pipefail; python -u ios/scripts/bridge_scan.py --cache "$CACHE" 2>&1 | tee out/scan.txt; cp ios/scripts/bridge-heights.json out/
+      - name: Make
+        run: |
+          set -o pipefail
+          cp "$FILE" committed.bin
+          python -u ios/scripts/make-bridges.py --cache "$CACHE" 2>&1 | tee out/make.txt
+          cp "$FILE" ios/scripts/bridge-ends.json ios/scripts/bridge-gaps.json out/
+      - name: Prove
+        run: |
+          git fetch -q --depth 1 origin "$FIRST"; git show "FETCH_HEAD:$FILE" > first.bin
+          git fetch -q --depth 1 origin "$BEFORE"; git show "FETCH_HEAD:$FILE" > before.bin
+          git fetch -q --depth 1 origin "$LAST"; git show "FETCH_HEAD:$FILE" > last.bin
+          prove() { local to=$1; shift; python ios/scripts/prove-bridges.py "$@" > "out/$to.txt" 2>&1; }
+          prove ends --ends & ends=$!
+          prove gaps --gaps "$CACHE" & gaps=$!
+          prove worst --worst "$CACHE" --before before.bin --last last.bin & worst=$!
+          prove worst-first --worst "$CACHE" --file first.bin & first=$!
+          failed=0
+          for one in ends gaps worst; do
+            if wait "${!one}"; then echo "$one: passed"; else echo "::error::prove-bridges.py, $one: exit $?"; failed=1; fi
+          done
+          # (the first file is wrong in many ways: that is what it is there for)
+          wait "$first" || echo "the first file: exit $?"
+          # (the one in the branch may be older than the rules)
+          if cmp "$FILE" committed.bin; then echo "the file in the branch is the one just made"
+          elif prove worst-committed --worst "$CACHE" --file committed.bin --before before.bin --last last.bin; then echo "the file in the branch: passed"
+          else echo "::warning::the file in the branch: exit $?"; fi
+          touch out/worst-committed.txt
+          tail -n 90 out/ends.txt out/gaps.txt out/worst.txt out/worst-committed.txt out/worst-first.txt
+          exit $failed
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        if: always()
+        with: { path: "${{ env.CACHE }}", key: "bridges-${{ github.run_id }}" }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with: { name: bridges, path: out, retention-days: 7 }

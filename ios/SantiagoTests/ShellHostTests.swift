@@ -17,6 +17,34 @@ final class ShellHostTests: XCTestCase {
         }
     }
 
+    /// The buttons in a list (`softEdges`) and what lies around it (`ClosesCards` on Now) both have to hear that it is scrolled.
+    func testTwoCanListenToOneScrollView() async throws {
+        final class Heard { var inner = 0, outer = 0 }
+        struct Page: View {
+            let heard: Heard
+            @State private var at = ScrollPosition(edge: .top)
+            var body: some View {
+                ScrollView { Color.gray.frame(height: 4000) }
+                    .scrollPosition($at)
+                    .onScrollPhaseChange { _, _ in heard.inner += 1 }
+                    .softEdges()
+                    .safeAreaBar(edge: .top, spacing: 0) { Color.clear.frame(height: 40) }
+                    .onScrollPhaseChange { _, _ in heard.outer += 1 }
+                    .task {
+                        try? await Task.sleep(for: .milliseconds(300))
+                        withAnimation(.smooth(duration: 0.3)) { at.scrollTo(y: 900) }
+                    }
+            }
+        }
+        let window = UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)), heard = Heard()
+        window.rootViewController = UIHostingController(rootView: Page(heard: heard))
+        window.isHidden = false
+        defer { window.isHidden = true }
+        await eventually { heard.inner > 0 && heard.outer > 0 }
+        XCTAssertGreaterThan(heard.inner, 0)
+        XCTAssertGreaterThan(heard.outer, 0)
+    }
+
     /// While its radius moves a blur holds an animation still. UIKit ends the app when one of those is let go as it stands.
     func testABlurOverAPhotoCanGoAtAnyTime() async throws {
         let window = UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first))
@@ -54,6 +82,43 @@ final class ShellHostTests: XCTestCase {
         page?.removeFromSuperview()
         page = nil
         try await moment()
+    }
+
+    /// A list hears of its own scrolling only, not of a row's in it, so each has a `ListDrag` of its own; and a row that goes away while it moves is
+    /// never told that it has come to rest.
+    func testAListDoesNotHearTheRowsInIt() async throws {
+        final class Heard { var row: [ScrollPhase] = [], list: [ScrollPhase] = [], hasRow = true }
+        struct Page: View {
+            let heard: Heard
+            @State private var side = ScrollPosition(edge: .leading)
+            @State private var hasRow = true
+            var body: some View {
+                ScrollView {
+                    if hasRow {
+                        ScrollView(.horizontal) { Color.orange.frame(width: 9000, height: 60) }
+                            .scrollPosition($side)
+                            .onScrollPhaseChange { _, now in heard.row.append(now) }
+                    }
+                    Color.gray.frame(height: 4000)
+                }
+                .onScrollPhaseChange { _, now in heard.list.append(now) }
+                .task {
+                    try? await Task.sleep(for: .milliseconds(300))
+                    withAnimation(.smooth(duration: 5)) { side.scrollTo(x: 6000) }
+                    while !heard.row.contains(.animating), !Task.isCancelled { try? await Task.sleep(for: .milliseconds(20)) }
+                    hasRow = false
+                    try? await Task.sleep(for: .milliseconds(500))
+                    heard.hasRow = false
+                }
+            }
+        }
+        let window = UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)), heard = Heard()
+        window.rootViewController = UIHostingController(rootView: Page(heard: heard))
+        window.isHidden = false
+        defer { window.isHidden = true }
+        await eventually { !heard.hasRow }
+        XCTAssertEqual(heard.row.last, .animating, "the row has moved, and its end is not told")
+        XCTAssertFalse(heard.list.contains { $0 != .idle }, "the list has heard \(heard.list)")
     }
 
     /// An animation that is held, even one that stands still, keeps the app from counting as at rest: every real tap in a test waits for that.
@@ -379,7 +444,7 @@ final class ShellHostTests: XCTestCase {
         defer { VoiceOverTree.read(false) }
         let window = UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)), now = AppClock.now
         let list = ["a", "b"].map { Suggestion(id: "trip:\($0)", kind: .trip, name: "Town \($0)", why: .sight(kind: "town"), at: SportPoint(7.44, 46.95), km: 12, travel: .takes(minutes: 40, arrival: now, by: .train)) }
-        let cover = ExploreCover(list: list, picks: [:], opening: nil, data: ExploreData(), isReady: true, size: CGSize(width: 390, height: 640), clock: 60, foot: 0, softEnd: 100, isShown: false, looksAt: { _ in }) { _ in }
+        let cover = ExploreCover(list: list, picks: [:], opening: nil, data: ExploreData(), lack: nil, size: CGSize(width: 390, height: 640), clock: 60, foot: 0, softEnd: 100, isShown: false, looksAt: { _ in }) { _ in }
         window.rootViewController = UIHostingController(rootView: cover.environment(AppModel()).environment(SearchStore()))
         window.isHidden = false
         defer { window.isHidden = true }
