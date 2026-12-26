@@ -354,7 +354,8 @@ nonisolated struct BridgeJoints {
         let straight = max(1, Int((abs((l.cut + l.round) - (r.cut + r.round)) / 4).rounded(.up))), bend = 4
         func outline(_ c: (cut: Double, round: Double, end: SIMD2<Double>), _ x: Double) -> [SIMD3<Double>] {
             let a = c.cut + c.round, p = place(a, x), q = place(c.cut, x)
-            return (0...straight).map { place(from + (a - from) * Double($0) / Double(straight), x) } + (1...bend).map { k in
+            let some = (0...straight).map { (k: Int) in let s: Double = from + (a - from) * Double(k) / Double(straight); return place(s, x) }
+            return some + (1...bend).map { k in
                 let t = Double(k) / Double(bend), m = SIMD2(p.x, p.y) * (1 - t) * (1 - t) + SIMD2(q.x, q.y) * 2 * t * (1 - t) + c.end * t * t
                 return SIMD3(m.x, m.y, p.z + (q.z - p.z) * t)
             }

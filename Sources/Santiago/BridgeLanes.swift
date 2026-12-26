@@ -171,7 +171,7 @@ nonisolated extension BridgeJoints {
             }
             // (by its place: a line leaves out what lies within 5 cm of the point before)
             func before(_ k: Int) -> Double {
-                let p = lane.points[k], n = rest.line.points.indices.min { simd_distance_squared(rest.line.points[$0], p) < simd_distance_squared(rest.line.points[$1], p) } ?? 0
+                let p = lane.points[k], away: [Double] = rest.line.points.map { (q: SIMD3<Double>) -> Double in simd_distance_squared(q, p) }, n: Int = away.indices.min { away[$0] < away[$1] } ?? 0
                 return e == 1 ? rest.line.length - rest.line.along[n] : rest.line.along[n]
             }
             rest.lanes[e] = BridgeMesh.Rest.Lane(long: rest.line.length - was.length, wall: before(lane.wall), over: before(lane.rim), tip: before(lane.tip), isRight: lane.isRight == (e == 1), onto: lane.onto)
