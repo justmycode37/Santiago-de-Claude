@@ -18,6 +18,8 @@ export function start() {
   pace.start(map);
   map.on('terrain', plans);
   map.on('style.load', ownNames);
+  evenShade();
+  map.on('webglcontextrestored', evenShade);
   map.on('idle', trees);
 }
 /** Trees come last, once the map and its first houses stand. */
@@ -25,6 +27,25 @@ function trees() {
   if (!map.getTerrain() || !map.getLayer('buildings')) return;
   map.off('idle', trees);
   load(import.meta.url, () => import('./map13-trees.ts')).then((m) => m.start()).catch((e: unknown) => console.warn(e));
+}
+type Drawing = { currentPass: string; useProgram(name: string, ...rest: unknown[]): unknown };
+type Painter = { context: { gl: WebGL2RenderingContext; blendEquation: { set(v: number): void } }; renderLayer(p: Painter, tiles: unknown, layer: { id: string }, at: unknown, d: Drawing): void };
+const even = new WeakSet<object>();
+/** The shade at the houses' feet is many wide soft lines that lie over each other at every corner. There the darkest of them counts, not their sum, which was a grey star.
+ * (Should MapLibre change inside, the lines add up again; nothing else happens.) */
+function evenShade() {
+  const p = (map as unknown as { painter?: Painter }).painter, render = p?.renderLayer;
+  if (!p || !render || !p.context?.blendEquation?.set || even.has(p)) return;
+  even.add(p);
+  p.renderLayer = function (painter, tiles, layer, at, d) {
+    if (layer.id !== 'building_shadow' || d?.currentPass !== 'translucent' || typeof d.useProgram !== 'function') return render.call(this, painter, tiles, layer, at, d);
+    const { gl, blendEquation } = painter.context, use = d.useProgram, own = Object.hasOwn(d, 'useProgram');
+    d.useProgram = (name, ...rest) => (blendEquation.set(name === 'layerComposite' ? gl.FUNC_ADD : gl.MAX), use.call(d, name, ...rest));
+    try { render.call(this, painter, tiles, layer, at, d); } finally {
+      own ? (d.useProgram = use) : delete (d as Partial<Drawing>).useProgram;
+      blendEquation.set(gl.FUNC_ADD);
+    }
+  };
 }
 type Glyphs = { entries: Record<string, { glyphs: Record<string, Record<string, unknown>> } | undefined>; _getAndCacheGlyphsPromise?(stack: string, id: string, variant: string): Promise<unknown>; _drawGlyph?(entry: unknown, stack: string, id: string): Promise<unknown> };
 /** The app's own names are drawn with the device's typeface, as MapLibre draws Chinese: without this it would first ask swisstopo for a font of that name, and then do the same. */

@@ -122,11 +122,11 @@ export function groundStyle(base: StyleSpecification, dark: boolean): StyleSpeci
     if (dark && l.layout) l.layout = JSON.parse(JSON.stringify(l.layout).replace(DRAWN, '"dark|$1"')) as Symbols['layout'];
     names.push(...places(l));
   }
-  // The soft shadow at the houses' feet: a wide blurred line under their plans, so it costs one more line in a picture that is kept
+  // The soft shadow at the houses' feet: a wide blurred line under their plans, so it costs one more line in a picture that is kept. Its opacity is the layer's, not each line's: see `evenShade` in map13.ts
   const plans = ground.findIndex((l) => l.id === 'building'), of = ground[plans] as Extract<LayerSpecification, { type: 'fill' }> | undefined;
   if (of) ground.splice(plans, 0, { id: 'building_shadow', type: 'line', source: of.source, 'source-layer': of['source-layer'], minzoom: 14.5,
-    layout: { 'line-join': 'round' }, paint: { 'line-color': '#000000', 'line-opacity': ['interpolate', ['linear'], ['zoom'], 14.5, 0, 16, dark ? 0.5 : 0.13],
-      'line-width': ['interpolate', ['exponential', 2], ['zoom'], 14, 1.8, 20, 115], 'line-blur': ['interpolate', ['exponential', 2], ['zoom'], 14, 1.6, 20, 100] } });
+    layout: { 'line-join': 'round' }, paint: { 'line-color': '#000000', 'line-layer-opacity': ['interpolate', ['linear'], ['zoom'], 14.5, 0, 16, dark ? 0.5 : 0.12],
+      'line-width': ['interpolate', ['exponential', 2], ['zoom'], 14, 1.8, 20, 84], 'line-blur': ['interpolate', ['exponential', 2], ['zoom'], 14, 1.6, 20, 76] } });
   style.layers = [...ground, ...names, ...(poi ? stops(poi, dark) : [])];
   return style;
 }
