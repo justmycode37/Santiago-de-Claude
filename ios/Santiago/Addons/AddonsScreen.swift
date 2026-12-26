@@ -16,11 +16,8 @@ struct AddonsScreen: View {
                 group("Installed", addons.installed)
                 group("Available", addons.available)
             }
-            .task {
-                guard let first else { return }
-                await Task.yield() // (the cards are there)
-                scroll.scrollTo(first, anchor: .top)
-            }
+            // (once the page is laid out)
+            .onGeometryChange(for: Bool.self) { $0.size.height > 0 } action: { if $0, let first { scroll.scrollTo(first, anchor: .top) } }
         }
         .animation(.easeInOut(duration: 0.2), value: addons.on)
     }

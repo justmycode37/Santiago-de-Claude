@@ -25,7 +25,7 @@ It hands them every location fix, the map's region, which add-ons are on, the jo
 | A place's card | "Ski route", "Ski here", "Ski from here" and those for bikes | `PlaceAddons` (Search), filled by `SportPlaceActions` |
 | Journeys | "Ski down to Furi", the way as a journey's first or last step | `TripAddons`, drawn by the journey screens |
 | Over everything | a welcome in an area, a start picked, a GPX file that failed, the piste map | `.outdoorNotices()` (RootView) |
-| Settings, Add-ons | the switches, and the speeds measured | `OutdoorSettings(sport:)` |
+| Settings, Add-ons | the switches, and the speeds measured | `SportPreferences(sport:)` |
 
 Each hook shows nothing while its add-on is off.
 
@@ -59,6 +59,8 @@ foot of the map over the sheet it came from (`SportWayScreen`, `Design/MapPanel.
 - `SportAreaScreen`: season and lift hours, kilometres by difficulty, lifts with the switch "Lift busyness" and how many are open, piste
   maps, places. `SportLiftCard`, `SportPlaceCard`: the way there, a start there. Outside the area "Go there" plans a journey.
 - `SportWayScreen`: the quickest way at each difficulty to choose from, your speed, the steps (a tap shows one on the map).
+  A new way is shown whole over the card once it is found, and again when its steps are opened or closed (`Way.whole`): `app.map.fit` holds
+  it there as the card gets its height. Whatever else changes the card leaves the map where it is (`Way.leavesMap`).
 - `PisteMapScreen`: the lift company's picture, over the whole screen, to zoom, with you on it. A picture whose size changed is not shown,
   as the places marked on it no longer fit. Maps that are PDFs or pages open in the browser.
   Which one (`PisteMap.pick`): of the nearest area whose picture shows you, the one with a mark nearest to you; else the first of the nearest area,
@@ -90,9 +92,9 @@ foot of the map over the sheet it came from (`SportWayScreen`, `Design/MapPanel.
   Privacy, and stops it for the day (`SportRecorder.stoppedOn`). These numbers are in the privacy text and in app-store.md too.
 - `LiftStates`: "Lift busyness", off until switched on. Only then LiftRadar is asked, about the areas in view or on the way, once
   an hour each; or, off, about the one area whose lifts were asked for by a tap in Ski day (`allow`), and only Ski day shows that answer.
-  Requests carry nothing of the traveller. A state's time is the resort's own, else (`Told.isRead`) when LiftRadar read it, and is said to be that.
+  Requests carry nothing of the traveller.
 - `SiteFiles`: the areas come from the web app's site, one file at a time. A copy under a day old is used as it is, an older one when
-  the site does not answer. What could not be read, the list of areas or the piste maps, is read again back online (`SportStore.cameOnline`).
+  the site does not answer. What could not be read without a network is asked for again once that is back, and when the app comes to the front (`SportStore.readAgain`).
 
 ## Ski day
 
@@ -107,7 +109,7 @@ The rules and their numbers are in the website's docs/ski.md, "Ski day"; here th
 - **The start** is the trip's (not while a journey is followed), else where you are now: up to 5 s are waited for a new position, and one
   older than 15 minutes counts as none (an hour without "Precise Location", which tells one only now and then). Another one is typed on the page;
   meanwhile no new position starts a plan. The day is today before 08:00, else tomorrow, at 09:00.
-- **Lifts**: nothing is asked before the tap, unless "Lift busyness" is on. A report counts only for the day it was made, and only from
+- **Lifts**: nothing is asked before the tap, unless "Lift busyness" is on. Where a resort does not say when its report was made (Davos, Klosters, Engelberg), it is as old as LiftRadar's look at it, and called "read 09:41" (`LiftRadar.Time`). A report counts only for the day it was made, and only from
   while lifts run (before that all are closed); of another day the page says that what opens then is not known. A station whose lift is closed today comes last.
 - **"Show the journey"** and the way home open the very journey the page speaks of (`JourneyStore.open(planned:)`), over the page: back leads to it.
 - **Back on the page** it is compared again where it no longer fits (`SkiDay.isOutdated`): you are over a kilometre from where it started before

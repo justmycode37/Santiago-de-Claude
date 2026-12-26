@@ -66,21 +66,23 @@ final class LiveAboardTests: XCTestCase {
         XCTAssertNil(before.f.gotOff(now: before.now), "on no vehicle yet")
     }
 
-    /// "Replan" goes on from it (28s and 28v), unless it is cancelled, or goes without them.
-    func testWhichVehicleReplanGoesOnFrom() {
+    /// "Replan" goes on from the vehicle they are on, unless they cannot be on it.
+    func testAnotherWayStartsOnTheVehicle() {
+        func on(_ m: Traveller) -> [Int]? { m.f.ridesOn(now: m.now).map { [$0.lastSeq, $0.nextSeq] } }
         var m = board(250)
-        XCTAssertEqual(m.f.rideOn(now: m.now)?.leg.tripID, "trip-11")
+        XCTAssertEqual(on(m), [1, 2])
         m.live { $0.calls[0].skipped = true }
-        XCTAssertNotNil(m.f.rideOn(now: m.now), "seen on it")
-        m.live { $0.cancelled = true }
-        XCTAssertNotNil(m.f.aboard(now: m.now))
-        XCTAssertNil(m.f.rideOn(now: m.now))
+        XCTAssertEqual(on(m), [1, 2], "they are seen on it")
+        m.wait(until: dep + 200)
+        XCTAssertEqual(on(m), [2, 3], "and were, before the signal went")
         var unseen = traveller()
         unseen.wait(until: dep + 60)
-        XCTAssertNotNil(unseen.f.rideOn(now: unseen.now), "by the live times")
+        XCTAssertNotNil(on(unseen), "by the live times")
         unseen.live { $0.calls[0].skipped = true }
-        XCTAssertNil(unseen.f.rideOn(now: unseen.now), "it left without them")
-        XCTAssertNil(traveller().f.rideOn(now: t0 + 60), "on foot")
+        XCTAssertNil(on(unseen), "it did not stop for them")
+        var off = board(250)
+        off.live { $0.cancelled = true }
+        XCTAssertNil(on(off))
     }
 
     func testAStopItDoesNotServeTodayIsNotTheNext() {

@@ -52,12 +52,17 @@ final class OnboardStore {
         (state, asked) = (.idle, nil)
         app.journeys.showOnboard(nil)
     }
-    /// A journey is opened or followed: the card ends, its search too (`endOnboard`). Not that of its own journey, which is chosen.
+    /// Another journey is followed: the card is not there any more, and what it still looks for must not open over that one. (What was chosen stays: it
+    /// is a journey like the others.)
     func end() {
         switch state {
         case .idle, .chosen: break
-        default: (generation, state, asked) = (generation + 1, .idle, nil)
+        default: reset()
         }
+    }
+    /// The same once another journey is opened.
+    func opened(_ now: [SheetRoute], since old: [SheetRoute]) {
+        if now.contains(where: { $0.isJourney && !old.contains($0) }) { end() }
     }
     /// The card of a vehicle is closed: what it has asked for is wanted no more, and what went wrong is not the journeys' to say.
     func leave(vehicle key: String) {

@@ -25,6 +25,28 @@ final class OutdoorsSkiDayTests: XCTestCase {
         XCTAssertFalse(SkiDay.valleys(try real("braunwald")) { _ in .init(metres: SkiDay.stopM + 1, hasTrain: false) }.isEmpty)
     }
 
+    /// Of a lift whose name on the map says that it does not run any more one hears nowhere that it is closed.
+    func testNotToALiftOutOfService() throws {
+        let area = try real("glacier-3000"), old = try XCTUnwrap(area.lifts.first(where: \.isOutOfService))
+        XCTAssertEqual(old.name, "Reusch - Oldenegg - Hors-service")
+        XCTAssertFalse(try names("glacier-3000", max: 99).contains { $0.contains("Hors-service") })
+        XCTAssertEqual(["Lac (Hors Service)", "ausser Betrieb", "Außer Betrieb", "Stillgelegter Skilift", "impianto dismesso", "Lac", ""].map { Out.lift($0, "t-bar", [Out.p(8, 46), Out.p(8, 46.01)]).isOutOfService },
+                       [true, true, true, true, true, false, false])
+    }
+
+    /// Only so many are planned to; one that is on foot from where you start is always among them.
+    func testTheOneOnFootIsCompared() throws {
+        let area = try real(Self.verbier)
+        func valleys(_ max: Int, _ start: SportPoint? = nil) -> [SkiDay.Valley] { SkiDay.valleys(area, max: max, start: start) { _ in nil } }
+        let all = valleys(99), five = valleys(5)
+        let near = try XCTUnwrap(all.dropFirst(5).first { v in !five.contains { SportGeo.distM($0.at, v.at) <= SkiDay.nearM } }), with = valleys(5, near.at)
+        XCTAssertEqual(with.count, 5)
+        XCTAssertEqual(Array(with.prefix(4)), Array(five.prefix(4)))
+        XCTAssertLessThanOrEqual(SportGeo.distM(with[4].at, near.at), SkiDay.nearM)
+        XCTAssertEqual(valleys(5, five[1].at), five, "it is one of them anyway")
+        XCTAssertEqual(valleys(5, Out.p(9, 47)), five)
+    }
+
     func testTheOneByTheRailwayFirst() throws {
         let area = try real(Self.verbier), foot = try XCTUnwrap(area.lifts.first { $0.name?.hasPrefix("Châble") == true }).bottom
         let all = SkiDay.valleys(area) { .init(metres: 50, hasTrain: SportGeo.distM($0, foot) < 300) }, first = try XCTUnwrap(all.first)
@@ -36,33 +58,6 @@ final class OutdoorsSkiDayTests: XCTestCase {
             SkiDay.isShut(area, first, open: area.lifts.indices.map { $0 == first.lift ? false : $0 == other ? state : nil })
         }, [false, true, true])
         XCTAssertFalse(SkiDay.isShut(area, first, open: area.lifts.map { _ in nil }), "not known is not closed")
-    }
-
-    /// A lift named as out of service is no station, nor is the short unnamed chair lift beside it, which leads to the runs only by it.
-    func testOutOfServiceIsNoStation() throws {
-        let area = try real("glacier-3000"), reusch = area.lifts.filter { $0.name?.contains("Reusch") == true }, foot = try XCTUnwrap(reusch.first).bottom
-        XCTAssertEqual(reusch.map(\.isOutOfService), [true])
-        let all = SkiDay.valleys(area, max: 99) { _ in nil }
-        XCTAssertTrue(all.contains { $0.name?.contains("Col du Pillon") == true })
-        XCTAssertFalse(all.contains { SportGeo.distM($0.at, foot) < SportGeo.reachM })
-        let path = [Out.p(8, 46), Out.p(8, 46.01)]
-        for name in ["Reusch - Hors service", "Sessellift (ausser Betrieb)", "Lift außer Betrieb", "stillgelegte Gondel", "Funivia fuori servizio"] {
-            XCTAssertTrue(Out.lift(name, "gondola", path).isOutOfService, name)
-        }
-        for name in ["Oldenegg", "Betrieb", nil] { XCTAssertFalse(Out.lift(name, "gondola", path).isOutOfService) }
-    }
-
-    /// From Verbier its own gondola is compared too, and still five at most.
-    func testOneOnFootFromTheStart() throws {
-        let area = try real(Self.verbier), chable = try XCTUnwrap(area.lifts.first { $0.name?.hasPrefix("Châble") == true }).bottom, verbier = Out.p(7.2283, 46.0966)
-        func from(_ start: SportPoint?) -> [SkiDay.Valley] { SkiDay.valleys(area, from: start) { .init(metres: 50, hasTrain: SportGeo.distM($0, chable) < 300) } }
-        func near(_ v: SkiDay.Valley) -> Bool { SportGeo.distM(v.at, verbier) <= SkiDay.nearM }
-        let usual = from(nil), there = from(verbier)
-        XCTAssertFalse(usual.contains(where: near))
-        XCTAssertEqual(there.first(where: near)?.name?.contains("Médran"), true, "\(there.map(\.name))")
-        XCTAssertEqual(there.count, SkiDay.maxPlans)
-        XCTAssertEqual(there.dropLast(), usual.dropLast())
-        XCTAssertEqual(from(Out.p(6.1423, 46.2102)), usual, "from Geneva")
     }
 
     private typealias Choice = (valley: SkiDay.Valley, trip: SkiDay.Trip)
@@ -101,10 +96,9 @@ final class OutdoorsSkiDayTests: XCTestCase {
         XCTAssertEqual(SkiDay.usual(now: at("2026-12-31", "00:10")).by, "09:00")
     }
 
-    private func told(_ day: String, _ time: String) -> LiftRadar.Told { .init(at: at(day, time)) }
     /// Before the lifts run all are closed, and yesterday's say nothing of today.
     func testOnlyTodaysReportsCount() {
-        let s = LiftRadar.Status(open: [false, true, true, nil, false], at: [told("2026-12-25", "07:30"), told("2026-12-25", "09:10"), told("2026-12-24", "15:00"), nil, told("2026-12-25", "17:00")], updated: told("2026-12-24", "15:00"))
+        let s = LiftRadar.Status(open: [false, true, true, nil, false], at: [at("2026-12-25", "07:30"), at("2026-12-25", "09:10"), at("2026-12-24", "15:00"), nil, at("2026-12-25", "17:00")], updated: at("2026-12-24", "15:00"))
         XCTAssertEqual(SkiDay.openToday(s, now: at("2026-12-25", "18:00")), [nil, true, nil, nil, nil])
     }
 

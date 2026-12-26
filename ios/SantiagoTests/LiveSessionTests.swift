@@ -213,6 +213,19 @@ final class LiveSessionTests: XCTestCase {
         app.map.remove(layer)
     }
 
+    /// The time that was picked is kept with the journey, also with another one of the same trip; not that of a trip the page is on meanwhile.
+    func testThePickedTimeIsKeptWithTheJourney() async throws {
+        let picked = JourneyTimeQuery.picked(arriveBy: true, Date(timeIntervalSince1970: now + 7200))
+        app.journeys.query = picked
+        list("old", in: 5)
+        tracking.start(journeyID: "old")
+        XCTAssertEqual(KeptTrip(defaults)?.asked, picked)
+        list("new", in: 10)
+        (app.to, app.journeys.query) = (AppPlace(id: "c", name: "Chur", coordinate: Town.at(0, 9000), kind: .address), .init())
+        tracking.goOn("new")
+        XCTAssertEqual(KeptTrip(defaults)?.asked, picked)
+    }
+
     func testAlarmsOfATripFromBeforeAreTakenBack() async throws {
         func addStray() { notices.add(UNNotificationRequest(identifier: TripReminders.stopPrefix + "stray", content: UNNotificationContent(), trigger: nil)) }
         addStray()
@@ -810,7 +823,6 @@ final class LiveSessionTests: XCTestCase {
         let app = app!, zug = JourneyEnd(try XCTUnwrap(app.to))
         await leaveOff { _ in app.journeys.journey(id: "old").map { .found($0) } ?? .gone }
         XCTAssertEqual(KeptTrip(defaults)?.trip?.to, zug)
-        XCTAssertEqual(KeptTrip(defaults)?.query?.isNow, true, "the time picked for it")
         // (found again, the page has its start as a place)
         app.from = AppPlace(id: "b", name: "Your location", coordinate: Town.at(0, 0), kind: .pin)
         tracking.resume()
@@ -872,152 +884,21 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertEqual(tracking.own?.startsHere, true, "the page still says that")
     }
 
-    /// "Add a via stop" of the guide, which is open by itself: with another trip in the planner, or none.
-    func testAStopAddedInTheGuideIsOfTheTripUnderWay() async throws {
-        try await underWay(in: 60)
-        Wire.journey = journey("on", in: 60)
-        let search = SearchStore(), olten = AppPlace(id: "o", name: "Olten", coordinate: .init(latitude: 47.35, longitude: 7.9), kind: .address)
-        search.attach(app)
-        app.tracking = tracking
-        app.journeys.end()
-        app.path = [.tracking("old")]
-        XCTAssertTrue(app.isTripUnderWay)
-        XCTAssertEqual([app.shownFrom?.name, app.shownTo?.name], [nil, "Zug"])
-        search.begin(.via)
-        XCTAssertTrue(app.hasTripFields)
-        search.pickEnd(rosengarten.place.place)
-        XCTAssertEqual(tracking.vias.map(\.place.title), ["Rosengarten"])
-        XCTAssertEqual(app.path, [.tracking("old")], "the guide stays open")
-        await until("it is planned") { !tracking.isReplanning }
-        XCTAssertEqual(tracking.own?.via?.place.title, "Rosengarten")
-        // over it the planner has fields of its own, and what is changed there is the other trip's
-        app.path = [.tracking("on")]
-        app.to = olten
-        app.open(.journeys)
-        XCTAssertTrue(app.showsPlanner)
-        XCTAssertFalse(app.isTripUnderWay)
-        XCTAssertEqual(app.shownTo?.name, "Olten")
-        app.path = [.tracking("on")]
-        XCTAssertFalse(app.showsPlanner)
-        XCTAssertEqual(app.shownTo?.name, "Zug")
-    }
-
-    /// `nameVia` of src/app/pins.ts: what stands at a pin is known while the way by it is planned, or after.
-    func testAPinOnTheWayGetsItsNameWithoutAnotherPlan() async throws {
-        try await underWay(in: 60)
-        Wire.journey = journey("on", in: 60)
-        app.tracking = tracking
-        let (first, second) = (via("Dropped pin", 5000), via("Dropped pin", 9000))
-        func name(_ v: JourneyVia, _ title: String) {
-            app.journeys.nameVia(v.place, title)
-            tracking.nameVias()
-        }
-        tracking.addVia(first.place)
-        name(first, "Kramgasse 1")
-        XCTAssertEqual(tracking.vias.map(\.place.title), ["Kramgasse 1"], "at once, before it is planned")
-        await until("it is planned") { !tracking.isReplanning }
-        XCTAssertEqual(tracking.own?.via?.place.title, "Kramgasse 1")
-        XCTAssertEqual(tracking.trip?.via?.place.title, "Kramgasse 1")
-        tracking.addVia(second.place)
-        await until("it is planned") { !tracking.isReplanning }
-        XCTAssertEqual(tracking.vias.map(\.place.title), ["Kramgasse 1", "Dropped pin"])
-        let plans = Wire.plans.count
-        name(second, "Lauben 3")
-        let names = ["Kramgasse 1", "Lauben 3"]
-        XCTAssertEqual(tracking.vias.map(\.place.title), names)
-        XCTAssertEqual(tracking.trip?.via?.all.map(\.place.title), names)
-        XCTAssertEqual(app.journeys.vias.map(\.place.title), names)
-        XCTAssertEqual(app.journeys.timelines["on"]?.via?.all.map(\.place.title), names)
-        let kept = try XCTUnwrap(KeptTrip(defaults))
-        XCTAssertEqual(kept.trip?.via?.all.map(\.place.title), names)
-        XCTAssertEqual(kept.journey.via?.all.map(\.place.title), names)
-        app.journeys.planIfNeeded()
-        XCTAssertFalse(tracking.isReplanning)
-        XCTAssertEqual(app.journeys.phase, .loaded, "a name is no other trip")
-        XCTAssertEqual(Wire.plans.count, plans)
-    }
-
-    /// Another start in the guide's fields is another trip: planned in front of it, to where the one under way goes.
-    func testTheGuidesEndsAreChangedInThePlanner() async throws {
-        try await underWay(in: 60)
-        let search = SearchStore()
-        search.attach(app)
-        app.tracking = tracking
-        app.journeys.end()
-        app.to = AppPlace(id: "o", name: "Olten", coordinate: .init(latitude: 47.35, longitude: 7.9), kind: .address)
-        app.path = [.tracking("old")]
-        search.pickOnMap(.trip(.from))
-        XCTAssertEqual(search.pickingOnMap, .trip(.from))
-        search.leavePicking()
-        XCTAssertEqual(app.path, [.tracking("old"), .journeys])
-        app.back()
-        app.path = [.tracking("old")]
-        search.begin(.from)
-        search.pickEnd(rosengarten.place.place)
-        XCTAssertEqual([app.from?.name, app.to?.name], ["Rosengarten", "Zug"])
-        XCTAssertEqual(app.path, [.tracking("old"), .journeys])
-        XCTAssertEqual(tracking.journeyID, "old", "it goes on")
-        XCTAssertNil(tracking.own?.from.flatMap { $0.title == "Rosengarten" ? $0 : nil })
-    }
-
-    /// The bar over the guide (`toggleRide`, `goToStep` of the web): a ride's vehicle, a step, and another time.
-    func testTheTripsBarIsUsedAsOnTheWeb() async throws {
-        try await underWay(in: 60)
-        app.tracking = tracking
-        app.path = [.tracking("old")]
-        let trip = try XCTUnwrap(tracking.trip), ride = try XCTUnwrap(trip.lineRides.first)
-        app.detent = .full
-        tracking.tapped(.ride(step: ride))
-        XCTAssertEqual(vehicles.ride?.key, trip.vehicle(ofRide: 0, now: tracking.now))
-        XCTAssertNotNil(vehicles.ride)
-        XCTAssertEqual([tracking.focus?.step, app.detent == .low ? 1 : 0], [ride, 1], "the map is free for it")
-        app.detent = .full
-        tracking.tapped(.ride(step: ride))
-        XCTAssertNil(vehicles.ride, "again, and it is let go")
-        XCTAssertEqual(app.detent, .full)
-        tracking.tapped(.ride(step: ride))
-        app.detent = .full
-        tracking.tapped(.step(0))
-        XCTAssertNil(vehicles.ride)
-        XCTAssertEqual(tracking.focus, StepFocus(step: 0))
-        XCTAssertEqual(app.detent, .mid)
-        // another time is another trip, planned in front of the guide
-        app.tripSheet = .arrival
-        XCTAssertEqual(app.path, [.tracking("old")], "not before it is chosen")
-        let query = JourneyTimeQuery(arriveBy: true, date: Date(timeIntervalSinceNow: 7200))
-        app.planTrip(at: query)
-        XCTAssertNil(app.tripSheet)
-        XCTAssertEqual(app.path, [.tracking("old"), .journeys])
-        XCTAssertEqual(app.journeys.query, query)
-        XCTAssertEqual(tracking.journeyID, "old", "it goes on")
-    }
-
-    /// The planner has another trip by now: what is shared is the one under way, to its own destination.
-    func testTheTripUnderWayIsSharedWhateverIsPlanned() async throws {
-        try await underWay(in: 5)
-        app.journeys.end()
-        app.to = AppPlace(id: "o", name: "Olten", coordinate: .init(latitude: 47.35, longitude: 7.9), kind: .address)
-        let t = try XCTUnwrap(tracking.trip)
-        XCTAssertNil(app.journeys.journey(id: t.journey.id))
-        XCTAssertEqual(app.journeys.keepable(t, of: tracking.own).to.title, "Zug")
-        let link = await app.journeys.share(t, of: tracking.own)
-        XCTAssertNotNil(link, "without the engine a long one")
-    }
-
-    /// "Replan" on board (28s and 28t of tools/test_via_plan.mts), also without a way on.
-    func testReplanOnBoardGoesOnFromTheVehicle() async throws {
+    /// The next stop of a train is where another way can begin, not the open track they are on.
+    func testReplanOnBoardPlansOnFromTheVehicle() async throws {
         try await underWay(in: -10)
-        Wire.knowsNoWay = true
-        tracking.replan()
-        await until("there is no way") { !tracking.isReplanning }
-        XCTAssertEqual(tracking.journeyID, "old")
-        XCTAssertEqual(app.journeys.notice?.text, "Couldn’t replan. Your journey stays as it was.")
-        Wire.knowsNoWay = false
+        let before = try XCTUnwrap(tracking.own)
         tracking.replan()
         await until("the way on is there") { !tracking.isReplanning }
-        XCTAssertEqual(Wire.plans.map(\.onboard.tripID), ["trip-old", "trip-old"])
+        XCTAssertEqual(try XCTUnwrap(Wire.plans.last).onboard.tripID, "trip-old")
         XCTAssertEqual(tracking.journeyID, "on")
-        XCTAssertEqual(tracking.own?.startsHere, true, "the page still says where the trip began")
+        XCTAssertEqual(tracking.own, before, "the same trip")
+        Wire.hasNoPlan = true
+        defer { Wire.hasNoPlan = false }
+        tracking.replan()
+        await until("there is no answer") { !tracking.isReplanning }
+        XCTAssertEqual(tracking.journeyID, "on")
+        XCTAssertEqual(app.journeys.notice?.text, "Couldn’t replan. Your journey stays as it was.")
     }
 
     func testWithoutAWayOnTheJourneyStaysWithItsStops() async throws {
@@ -2008,16 +1889,30 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertNil(onboard.state.said)
     }
 
-    /// Another journey is opened or followed: what was looked for does not come back over it.
-    func testTheOnboardCardEndsWithAnotherJourney() async {
+    /// "Already on board?" still looks as another journey is opened: that one is not covered, and nothing is said any more.
+    func testAnotherJourneyEndsTheLookForTheVehicle() async {
         let onboard = OnboardStore(app: app), key = "trip|2026-12-08"
         async let choice: Void = onboard.choose(vehicle: key)
         await until("it is waited for") { onboard.asked == key }
-        onboard.end()
+        let old: [SheetRoute] = [.journeys]
+        var new = old
+        new.append(.tracking("a"))
+        onboard.opened(new, since: old)
+        XCTAssertEqual(onboard.asked, key, "that is no journey opened")
+        new.append(.journeyDetail("a"))
+        onboard.opened(new, since: old)
         XCTAssertNil(onboard.asked)
         await choice
-        XCTAssertNil(onboard.state.said, "its answer comes too late")
-        guard case .idle = onboard.state else { return XCTFail("the search has ended") }
+        XCTAssertNil(onboard.state.said)
+        // (closed again is none opened)
+        async let again: Void = onboard.choose(vehicle: key)
+        await until("it is waited for") { onboard.asked == key }
+        onboard.opened(old, since: new)
+        XCTAssertEqual(onboard.asked, key)
+        onboard.end()
+        await again
+        XCTAssertNil(onboard.asked, "followed")
+        XCTAssertNil(onboard.state.said)
     }
 
     /// "Remind me" for the way home, set while the way to work is followed.

@@ -276,51 +276,19 @@ extension WebIcon {
         static let named: [String: WebIcon] = ["calendar": calendar, "cross": cross, "wc": wc, "drop": drop, "hospital": hospital, "sign": sign, "bolt": bolt, "aed": aed, "tooth": tooth, "phone": phone, "shield": shield, "info": info, "people": people, "heart": heart, "mail": mail, "building": building, "briefcase": briefcase, "book": book, "glass": glass, "wifi": wifi, "brush": brush, "plug": plug, "lock": lock, "fork": fork, "icecream": icecream, "cup": cup, "bag": bag, "cart": cart, "bench": bench, "stall": stall, "shelter": shelter, "cash": cash, "tree": tree, "wheelchair": wheelchair, "elevator": elevator, "tactile": tactile, "sound": sound, "ticket": ticket, "bus": bus, "train": train, "bike": bike, "wrench": wrench, "car": car, "parking": parking, "swing": swing, "child": child, "school": school, "ball": ball, "star": star, "swim": swim, "bed": bed, "worship": worship, "bin": bin, "plane": plane, "castle": castle, "scissors": scissors, "tent": tent, "mask": mask, "bread": bread, "eye": eye]
     }
 
-    /// src/app/journey-steps.ts: the steps of a followed journey
+    /// src/app/journey-steps.ts: what comes, on a stop's board
     enum Step {
         static let train = WebIcon(width: 2, [.line("M7 3L17 3C18.657 3 20 4.343 20 6L20 14C20 15.657 18.657 17 17 17L7 17C5.343 17 4 15.657 4 14L4 6C4 4.343 5.343 3 7 3ZM4 10L20 10M8 17L6 21M16 17L18 21M8.5 13.5L8.51 13.5M15.5 13.5L15.51 13.5")])
         static let tram = WebIcon(width: 2, [.line("M7 6L17 6C18.105 6 19 6.895 19 8L19 16C19 17.105 18.105 18 17 18L7 18C5.895 18 5 17.105 5 16L5 8C5 6.895 5.895 6 7 6ZM9 2.5L15 2.5M12 2.5L12 6M5 12L19 12M8 18L6 21M16 18L18 21")])
         static let bus = WebIcon(width: 2, [.line("M6 3L18 3C19.105 3 20 3.895 20 5L20 17L4 17L4 5C4 3.895 4.895 3 6 3ZM4 11L20 11M7 17L7 20M17 17L17 20")])
         static let boat = WebIcon(width: 2, [.line("M3 15L5 20L19 20L21 15ZM6 15L6 9L18 9L18 15M12 5L12 9")])
         static let cable = WebIcon(width: 2, [.line("M3 4L21 8M12 6L12 10M7 10L17 10L17 18L7 18ZM7 14L17 14")])
-        static let walk = WebIcon(width: 2, [.line("M11.1 4.2C11.1 5.249 11.951 6.1 13 6.1C14.049 6.1 14.9 5.249 14.9 4.2C14.9 3.151 14.049 2.3 13 2.3C11.951 2.3 11.1 3.151 11.1 4.2Z"), .line("M10.5 21L12 15.5L14.5 18L14.5 21M8.5 12.5L11 8L14 9L16 12.5M12 15.5L10.8 9")])
-        static let pin = WebIcon(width: 2, [.line("M12 21C12 21 5.5 15 5.5 10C5.5 6.41 8.41 3.5 12 3.5C15.59 3.5 18.5 6.41 18.5 10C18.5 15 12 21 12 21Z"), .line("M9.7 10C9.7 11.27 10.73 12.3 12 12.3C13.27 12.3 14.3 11.27 14.3 10C14.3 8.73 13.27 7.7 12 7.7C10.73 7.7 9.7 8.73 9.7 10Z")])
-        static let change = WebIcon(width: 2, [.line("M4 8L18 8L14.5 4.5M20 16L6 16L9.5 19.5")])
-        static let arrow = WebIcon(width: 2, [.line("M5 12L19 12M13 6L19 12L13 18")])
-        static let up = WebIcon(width: 2, [.line("M12 19L12 5M6 11L12 5L18 11")])
-        static let chevron = WebIcon(width: 2, [.line("M9 6L15 12L9 18")], isAlong: true)
-        static let check = WebIcon(width: 2, [.line("M5 12.5L9.5 17L19 7.5")])
-        static let left = WebIcon(width: 2, [.line("M9 14L4 9L9 4"), .line("M4 9L14 9C17.314 9 20 11.686 20 15L20 20")])
-        static let right = WebIcon(width: 2, [.line("M15 14L20 9L15 4"), .line("M20 9L10 9C6.686 9 4 11.686 4 15L4 20")])
-        static let straight = WebIcon(width: 2, [.line("M12 20L12 4M6 10L12 4L18 10")])
-        static let stairs = WebIcon(width: 2, [.line("M4 20L9 20L9 15L14 15L14 10L19 10L19 5")])
     }
 
     /// src/station-view.ts: the station in 3D
     enum Station {
-        static let close = WebIcon(width: 2, [.line("M6 6L18 18M18 6L6 18")])
-        static let stairs = WebIcon(width: 2, [.line("M3 20L8 20L8 16L12 16L12 12L16 12L16 8L21 8")])
-        static let ramp = WebIcon(width: 2, [.line("M3 19L21 19L3 11Z")])
-        static let walk = WebIcon(width: 2, [.line("M11.2 4.5C11.2 5.494 12.006 6.3 13 6.3C13.994 6.3 14.8 5.494 14.8 4.5C14.8 3.506 13.994 2.7 13 2.7C12.006 2.7 11.2 3.506 11.2 4.5Z"), .line("M10 21L12.2 14.5L15 17L15 21M12.2 14.5L13 9L9.5 11L9.5 14M13 9L15.5 12L18 12")])
-        static let escalator = WebIcon(width: 2, [.line("M3 19L7 19L17 7L21 7"), .line("M7 19L5.5 16M11 14L9.5 11M15 9.5L13.5 6.5")])
-        static let elevator = WebIcon(width: 2, [.line("M7 3L17 3C18.105 3 19 3.895 19 5L19 19C19 20.105 18.105 21 17 21L7 21C5.895 21 5 20.105 5 19L5 5C5 3.895 5.895 3 7 3Z"), .line("M9.5 10L12 7L14.5 10M9.5 14L12 17L14.5 14")])
-        static let arrive = WebIcon(width: 2, [.line("M6 21L6 4M6 4L17 4L14.5 8L17 12L6 12")])
         static let up = WebIcon(width: 2, [.line("M12 19L12 5M6 11L12 5L18 11")])
         static let down = WebIcon(width: 2, [.line("M12 5L12 19M6 13L12 19L18 13")])
-        static let whole = WebIcon(width: 2, [.line("M4 9L4 4L9 4M20 9L20 4L15 4M4 15L4 20L9 20M20 15L20 20L15 20")])
-        static let play = WebIcon(width: 2, [.both("M8 5.5L8 18.5L18.5 12Z")])
-        static let pause = WebIcon(width: 2, [.line("M8 5L8 19M16 5L16 19")])
-        static let eye = WebIcon(width: 2, [.line("M2 12C2 12 5.6 5 12 5C18.4 5 22 12 22 12C22 12 18.4 19 12 19C5.6 19 2 12 2 12Z"), .line("M9 12C9 13.657 10.343 15 12 15C13.657 15 15 13.657 15 12C15 10.343 13.657 9 12 9C10.343 9 9 10.343 9 12Z")])
-        static let list = WebIcon(width: 2, [.line("M9 6L20 6M9 12L20 12M9 18L20 18M4.5 6L4.51 6M4.5 12L4.51 12M4.5 18L4.51 18")])
-        static let alert = WebIcon(width: 2, [.line("M12 3L21.5 20L2.5 20Z"), .line("M12 10L12 14.5M12 17.5L12.01 17.5")])
-        static let me = WebIcon(width: 2, [.line("M8.5 12C8.5 13.933 10.067 15.5 12 15.5C13.933 15.5 15.5 13.933 15.5 12C15.5 10.067 13.933 8.5 12 8.5C10.067 8.5 8.5 10.067 8.5 12Z"), .line("M12 2L12 5M12 19L12 22M2 12L5 12M19 12L22 12"), .line("M4.5 12C4.5 16.142 7.858 19.5 12 19.5C16.142 19.5 19.5 16.142 19.5 12C19.5 7.858 16.142 4.5 12 4.5C7.858 4.5 4.5 7.858 4.5 12Z")])
-        static let train = WebIcon(width: 2, [.line("M8 3L16 3C17.657 3 19 4.343 19 6L19 14C19 15.657 17.657 17 16 17L8 17C6.343 17 5 15.657 5 14L5 6C5 4.343 6.343 3 8 3Z"), .line("M5 11L19 11M9 21L7 17M15 21L17 17"), .line("M9 14L9.01 14M15 14L15.01 14")])
-        static let wheelchair = WebIcon(width: 2, [.line("M9.4 4C9.4 4.884 10.116 5.6 11 5.6C11.884 5.6 12.6 4.884 12.6 4C12.6 3.116 11.884 2.4 11 2.4C10.116 2.4 9.4 3.116 9.4 4Z"), .line("M11 7L11 13L16 13L18 18"), .line("M8 10.5C5.651 11.523 4.32 14.033 4.79 16.551C5.26 19.07 7.407 20.93 9.966 21.037C12.526 21.145 14.821 19.47 15.5 17")])
-        static let bike = WebIcon(width: 2, [.line("M2.5 16C2.5 17.933 4.067 19.5 6 19.5C7.933 19.5 9.5 17.933 9.5 16C9.5 14.067 7.933 12.5 6 12.5C4.067 12.5 2.5 14.067 2.5 16Z"), .line("M14.5 16C14.5 17.933 16.067 19.5 18 19.5C19.933 19.5 21.5 17.933 21.5 16C21.5 14.067 19.933 12.5 18 12.5C16.067 12.5 14.5 14.067 14.5 16Z"), .line("M6 16L10 9L15 9L18 16M10 9L13 16L6 16")])
-        static let family = WebIcon(width: 2, [.line("M6 5C6 6.105 6.895 7 8 7C9.105 7 10 6.105 10 5C10 3.895 9.105 3 8 3C6.895 3 6 3.895 6 5Z"), .line("M14.9 9C14.9 9.884 15.616 10.6 16.5 10.6C17.384 10.6 18.1 9.884 18.1 9C18.1 8.116 17.384 7.4 16.5 7.4C15.616 7.4 14.9 8.116 14.9 9Z"), .line("M8 8L8 21M5 12L11 12M16.5 12L16.5 21")])
-        static let food = WebIcon(width: 2, [.line("M7 3L7 11M5 3L5 8C5 9.105 5.895 10 7 10C8.105 10 9 9.105 9 8L9 3M7 11L7 21M16 3C14 4 13 7 13 10L16 10L16 21")])
-        static let tram = WebIcon(width: 2, [.line("M8.5 5L15.5 5C16.881 5 18 6.119 18 7.5L18 15.5C18 16.881 16.881 18 15.5 18L8.5 18C7.119 18 6 16.881 6 15.5L6 7.5C6 6.119 7.119 5 8.5 5Z"), .line("M6 12L18 12M9 2L15 2M12 2L12 5M9 21L10.5 18M15 21L13.5 18")])
-        static let bus = WebIcon(width: 2, [.line("M6.5 4L17.5 4C18.881 4 20 5.119 20 6.5L20 14.5C20 15.881 18.881 17 17.5 17L6.5 17C5.119 17 4 15.881 4 14.5L4 6.5C4 5.119 5.119 4 6.5 4Z"), .line("M4 11L20 11M7 20L7 17M17 20L17 17M8 14L8.01 14M16 14L16.01 14")])
     }
 
     /// src/onboarding.ts, onboarding.css: the demo's signs, its button to go faster, the tick of a choice

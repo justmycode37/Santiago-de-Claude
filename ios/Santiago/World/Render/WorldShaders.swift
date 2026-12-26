@@ -3,7 +3,7 @@ import simd
 /// What every shader of the world knows of the frame: `WorldUniforms` below and in the shaders' own language, field by field.
 struct WorldUniforms {
     var clip = matrix_identity_float4x4
-    /// Towards the sun; w: how much of the light is its.
+    /// Towards the sun.
     var sun = SIMD4<Float>()
     var sky = SIMD4<Float>()
     /// w: metres.

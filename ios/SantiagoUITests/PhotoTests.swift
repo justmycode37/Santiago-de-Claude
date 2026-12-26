@@ -1,6 +1,6 @@
 import XCTest
 
-/// Over an aerial photo the soft edges and the side menu hold animations still, and UIKit ends the app when one of those is let go as it is
+/// Over an aerial photo the soft edges hold animations still, and UIKit ends the app when one of those is let go as it is
 /// (`HeldBlur`). The scene switches by itself: over a photo the app never counts as at rest, and every tap from here would wait for that.
 final class PhotoTests: XCTestCase {
     /// Waits with the run loop going: XCTest hears there whether the app still runs, and with `sleep` it would never learn that it has ended.

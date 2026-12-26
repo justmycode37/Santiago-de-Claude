@@ -42,9 +42,17 @@ jobs:
           { echo '### Logic tests'; echo '```'; cat logic.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           cp "${TMPDIR%/}"/santiago-logic-*/test.log logic-full.txt
           exit $ok
+      - name: Decode safety under AddressSanitizer
+        if: ${{ !cancelled() }}
+        run: |
+          set +e
+          ios/scripts/test-logic.sh --asan --filter DecodeSafetyTests | tee logic-asan.txt; ok=${PIPESTATUS[0]}
+          { echo '### Decode safety (ASan)'; echo '```'; cat logic-asan.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          cp "${TMPDIR%/}"/santiago-logic-*/test.log logic-asan-full.txt
+          exit $ok
       - uses: actions/upload-artifact@v4
         if: failure()
-        with: { name: logic-log, path: logic-full.txt, retention-days: 5 }
+        with: { name: logic-log, path: logic*-full.txt, retention-days: 5 }
 
   app:
     name: App tests in the simulator
@@ -68,7 +76,7 @@ jobs:
           id=$(xcrun simctl create "Santiago A" com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro)
           echo "SIM=$id" >> "$GITHUB_ENV"
           xcrun simctl boot "$id"; xcrun simctl bootstatus "$id" > /dev/null
-          # (as `emptied` in ios/scripts/dev.sh: without a location the home sheet has nothing near you)
+          # (as `emptied` in ios/scripts/dev.sh: without a location the Now page has one row that asks for it, and no cards for NowSwipeTests)
           xcrun simctl install "$id" dd/Build/Products/Debug-iphonesimulator/Santiago.app
           xcrun simctl privacy "$id" grant location app.omniroute.santiago; xcrun simctl privacy "$id" grant motion app.omniroute.santiago || true
           xcrun simctl location "$id" set 46.9490,7.4390

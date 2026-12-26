@@ -24,7 +24,7 @@ sets the clock (`SimulatedTime` at the foot of the map then says which time it i
 switch for it and reads a stored one as off.
 
 Not ported, because it only makes sense in a browser: `?intro`, `?clock=` and other address switches; "Data saver"; the engine's
-address and its on/off switch; the experimental alternative settings (a bar to drag in place of the settings button). Satellite is a choice of the map itself (its layers button).
+address and its on/off switch. "Experimental alternative settings" is the bar at the foot of the map ([layout.md](layout.md)). Satellite is a choice of the map itself (its layers button).
 "Map in 3D" (iOS only) is there only while 3D went off by itself (`MapModel.fall`): it says why, and switches it on again.
 
 What the tilted map shows ([map-3d.md](map-3d.md)): `stations3dMap` ("Your route in 3D when tilted") is read by `JourneyMapLayer`, `buildings3d` by the world (`WorldLook.hasHouses`): off, neither

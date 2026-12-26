@@ -109,7 +109,6 @@ private struct NameField: View {
     init(name: String, done: @escaping (String?) -> Void) {
         self.done = done
         _name = State(initialValue: name)
-        _selection = State(initialValue: TextSelection(range: name.startIndex..<name.endIndex))
     }
 
     var body: some View {
@@ -125,7 +124,11 @@ private struct NameField: View {
             .onChange(of: name) { _, new in if new.count > SavedLog.maxName { name = String(new.prefix(SavedLog.maxName)) } }
             .onSubmit { finish(name) }
             .onKeyPress(.escape) { finish(nil); return .handled }
-            .onChange(of: isFocused) { was, now in if was, !now { finish(name) } }
+            .onChange(of: isFocused) { _, isFocused in
+                guard isFocused else { return finish(name) }
+                // (the field sets the cursor itself as it gets the keyboard, after the name; the first letter is to take its place)
+                Task { selection = TextSelection(range: name.startIndex..<name.endIndex) }
+            }
     }
 
     private func finish(_ name: String?) {

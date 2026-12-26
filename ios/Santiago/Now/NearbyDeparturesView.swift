@@ -39,6 +39,7 @@ struct NearbyDeparturesView: View {
             }
         }
         .task(id: MapRest(middle, isOnShow)) {
+            // (as the web waits: the map may be moved on)
             guard isOnShow, (try? await Task.sleep(for: .milliseconds(300))) != nil else { return }
             await model.refresh(near: middle, directory: app.stops, after: NearbyDepartures.every)
         }

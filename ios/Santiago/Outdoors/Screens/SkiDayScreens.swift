@@ -303,7 +303,7 @@ private struct SkiDayPlan: View {
         }
     }
 
-    private func credit(_ t: LiftRadar.Told) -> Text { Text(line: LiftRadar.credit(t, SwissTime.clock(t.at))) }
+    private func credit(_ t: LiftRadar.Time) -> Text { Text(line: LiftRadar.credit(t, now: AppClock.now)) }
 
     private func both(_ name: Text, _ line: Text) -> some View {
         Group { name.type(14.5, 700, line: 20); line.type(12, line: 16).foregroundStyle(Palette.ink3) }

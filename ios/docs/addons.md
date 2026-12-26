@@ -4,9 +4,9 @@ Port of `src/extensions/` (host, page, `events/`, `fares/`). Code: `Santiago/Add
 
 ## Add-ons
 
-`Addon` (`Model/Addon.swift`) is the catalogue: id (the web's), name, words, glyph, colour, what it needs and why this device cannot
-have it. A new one is a case there, and one in `AddonPreferences` when it has settings. `Addons` keeps which are got and which
-of those are on, in the web's shape. A new device has none; one that was used before the add-ons keeps them all. Ask
+`Addon` (`Model/Addon.swift`) is the catalogue: id (the web's), name, words and why this device cannot have it; its sign and colour
+are in `AddonLook.swift`. A new one is a case there, and one in `AddonPreferences` when it has settings. `Addons` keeps which are got
+and which of those are on, in the web's shape. A new device has none; one that was used before the add-ons keeps them all. Ask
 `addons.isEnabled(.ar)`. Removing keeps what an add-on saved.
 
 `AddonsScreen` is the web's page of cards: one for each add-on with its switch, "What it adds" to unfold, and its own settings under it while it is on. One this

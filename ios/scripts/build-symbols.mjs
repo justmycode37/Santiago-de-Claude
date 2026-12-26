@@ -1,5 +1,5 @@
-// Draws the app's own symbols into the asset catalogue: a house with round corners and a round door, outline and filled, as SF Symbols
-// templates. So it has the weights of the system's symbols, grows with the text and turns into another as they do. Three weights are
+// Draws the app's own symbols into the asset catalogue: a house with round corners and a round door, as an SF Symbols
+// template. So it has the weights of the system's symbols, grows with the text and turns into another as they do. Three weights are
 // drawn, with the same points in each; the system works out those between them.
 //   node ios/scripts/build-symbols.mjs
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -49,20 +49,19 @@ function back(path) {
   return way;
 }
 
-function house(line, filled) {
+function house(line) {
   const h = line / 2, ground = 20 - h;
-  if (filled) return [[...around(h), ...back(arch(door.r, 20 + h)), ...closing(h)]];
   return [[...around(h), ...closing(h)], back([...around(-h), ...back(arch(door.r + h, ground)), ...closing(-h)]), back(arch(door.r - h, ground))];
 }
 
-function template(filled) {
+function template() {
   const line = (id, x1, x2, y1, y2) => `<line id="${id}" x1="${x1}" x2="${x2}" y1="${y1}" y2="${y2}" style="fill:none;stroke:#27AAE1;stroke-width:0.5"/>`;
   const guides = [["S", 0], ["M", 430], ["L", 860]].flatMap(([s, down]) => [line(`Baseline-${s}`, 263, 3036, base + down, base + down), line(`Capline-${s}`, 263, 3036, cap + down, cap + down)]);
   const shapes = Object.entries(weights).map(([name, w]) => {
     const at = ([x, y]) => `${(w.x + (x - 12) * scale).toFixed(3)} ${(middle + (y - 12) * scale).toFixed(3)}`;
     const half = (8.5 + w.line / 2) * scale + 9;
     guides.push(line(`left-margin-${name}-S`, w.x - half, w.x - half, 600.785, 720.121), line(`right-margin-${name}-S`, w.x + half, w.x + half, 600.785, 720.121));
-    const d = house(w.line, filled).map((path) => path.map((s, i) => (i ? s[0] : "M") + s.slice(1).map(at).join(" ")).join("") + "Z").join("");
+    const d = house(w.line).map((path) => path.map((s, i) => (i ? s[0] : "M") + s.slice(1).map(at).join(" ")).join("") + "Z").join("");
     return `<g id="${name}-S"><path d="${d}"/></g>`;
   });
   return `<?xml version="1.0" encoding="UTF-8"?>
@@ -78,8 +77,7 @@ function template(filled) {
 `;
 }
 
-for (const [name, filled] of [["santiago.house", false], ["santiago.house.fill", true]]) {
-  mkdirSync(`${out}${name}.symbolset`, { recursive: true });
-  writeFileSync(`${out}${name}.symbolset/${name}.svg`, template(filled));
-  writeFileSync(`${out}${name}.symbolset/Contents.json`, JSON.stringify({ info: { author: "xcode", version: 1 }, symbols: [{ filename: `${name}.svg`, idiom: "universal" }] }, null, 2) + "\n");
-}
+const name = "santiago.house";
+mkdirSync(`${out}${name}.symbolset`, { recursive: true });
+writeFileSync(`${out}${name}.symbolset/${name}.svg`, template());
+writeFileSync(`${out}${name}.symbolset/Contents.json`, JSON.stringify({ info: { author: "xcode", version: 1 }, symbols: [{ filename: `${name}.svg`, idiom: "universal" }] }, null, 2) + "\n");

@@ -12,14 +12,6 @@ nonisolated struct SkiPrefs: Hashable, Sendable {
     var skisDown = false
 }
 
-nonisolated extension SportLift {
-    /// Said in its name in OpenStreetMap ("Reusch - Oldenegg - Hors-service"): never ridden, and no station to go to.
-    var isOutOfService: Bool {
-        guard let name = name.map(Folding.fold) else { return false }
-        return ["hors service", "hors-service", "ausser betrieb", "stillgelegt", "ehemalig", "fuori servizio", "dismessa", "dismesso"].contains { name.contains($0) }
-    }
-}
-
 /// The quickest way on skis through one area, down its runs and up its lifts (src/extensions/ski/route.ts).
 nonisolated enum SkiRouter {
     /// The usual wait at a lift (s).
@@ -129,7 +121,7 @@ nonisolated enum SkiRouter {
     /// The tops of the lifts that bring you up from a valley, from which `to` is quickest on skis: the quickest first, at most n.
     static func stations(_ area: SportArea, to: SportPoint, _ prefs: SkiPrefs, max n: Int = 3) -> [(point: SportPoint, seconds: Double)] {
         let tops = area.lifts.enumerated().filter { f, l in
-            l.ridesDown && prefs.waits.flatMap { f < $0.count ? $0[f] : nil } != .infinity
+            l.ridesDown && !l.isOutOfService && prefs.waits.flatMap { f < $0.count ? $0[f] : nil } != .infinity
         }.map(\.element.top)
         let timed = zip(tops, times(area, from: tops, to: to, prefs)).enumerated().filter { $0.element.1 < .infinity }
             .sorted { ($0.element.1, $0.offset) < ($1.element.1, $1.offset) }

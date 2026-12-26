@@ -168,7 +168,7 @@ struct MapBar: View {
         if tab == .satellite, current != .satellite { look(at: .satellite) }
         guard tab == .map else { return }
         hold = Task {
-            try? await Task.sleep(for: .milliseconds(300))
+            try? await Task.sleep(for: .milliseconds(300)) // (`HOLD_MS` in map-bar.ts: from then on it is a long press)
             guard !Task.isCancelled, drag != nil else { return }
             Haptics.play(.open)
             drag?.isHeld = true
@@ -211,7 +211,7 @@ struct MapBar: View {
         guard let next else { return app.map.previewed = nil }
         if app.map.previewed == next { return }
         preview = Task {
-            try? await Task.sleep(for: .milliseconds(next == .satellite ? 1500 : 65))
+            try? await Task.sleep(for: .milliseconds(next == .satellite ? 1500 : 65)) // (`previewTimer` in overlays.ts: not for a finger that only passes)
             if !Task.isCancelled { app.map.previewed = next }
         }
     }

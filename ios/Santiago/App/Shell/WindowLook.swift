@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-/// Light, dark or as the iPhone (Settings › Dark mode, the side menu's switch): the one place that puts it on the window, so for sheets and
+/// Light, dark or as the iPhone (Settings › Dark mode): the one place that puts it on the window, so for sheets and
 /// covers too. While the app is on the screen it fades over.
 struct WindowLook: UIViewRepresentable {
     let appearance: String

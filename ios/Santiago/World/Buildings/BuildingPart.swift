@@ -27,7 +27,7 @@ final class BuildingPart: WorldPart {
 
     func build(_ gpu: WorldGPU) async throws {
         async let had = Self.read(stations)
-        let l = try await gpu.library(GroundShader.source + BuildingShader.source)
+        let l = try await gpu.library(BuildingShader.source)
         async let solid = gpu.pipeline(l, "buildingVertex", "buildingFragment"), fading = gpu.pipeline(l, "buildingVertex", "buildingFading")
         async let canopy = gpu.pipeline(l, "canopyVertex", "canopyFragment"), shadow = gpu.pipeline(l, "canopyShadowVertex", "canopyShadowFragment", blend: .over)
         async let cover = gpu.pipeline(l, "canopyVertex", "canopyCover", blend: .unseen)

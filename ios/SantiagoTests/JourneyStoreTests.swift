@@ -597,30 +597,6 @@ final class JourneyStoreTests: XCTestCase {
         XCTAssertEqual(found, "unanswered")
     }
 
-    /// The time picked, or "Leave now", stays for a journey that is found only at its own time by now; the next destination leaves then too.
-    func testAKeptJourneyKeepsTheTimePicked() async throws {
-        let its = Fx.direct("b", dep: 40), at100 = JourneyTimeQuery(arriveBy: true, date: Date(kante: Fx.at(100)))
-        answer(its)
-        await plan()
-        let t = try XCTUnwrap(store.timelines["b"]), kept = store.keepable(t), own = try XCTUnwrap(store.followed("b"))
-        engine.now = Date(kante: Fx.at(39))
-        engine.plan = { r in .with { $0.journeys = [r.hasTime && !r.arriveBy && r.time <= t.journey.dep ? its : Fx.direct("a", dep: 45)] } }
-        for picked in [JourneyTimeQuery(), at100] {
-            store.end()
-            guard case .found(let j) = await store.reopen(kept, at: picked) else { return XCTFail("not found") }
-            XCTAssertEqual(j.id, "b")
-            XCTAssertEqual(store.query, picked)
-            XCTAssertEqual(store.journeys.map(\.id), ["b", "a"], "in the list of the time picked")
-            app.to = AppPlace(name: "Chur", coordinate: .init(latitude: 46.85, longitude: 9.53), kind: .pin)
-            await plan()
-            XCTAssertEqual(try XCTUnwrap(engine.plans.last).hasTime, !picked.isNow)
-            // the followed one goes on as it was kept
-            store = newStore()
-            guard case .found = await store.goOn(KeptTrip(journey: kept, end: t.end, trip: own, query: picked, plan: KeptJourney(t, at: engine.now))) else { return XCTFail("not there") }
-            XCTAssertEqual(store.query, picked)
-        }
-    }
-
     /// A notification opens it after the app was ended: from where it starts, not from its first stop, or the walk there would be missing.
     func testAKeptJourneyIsLookedForFromWhereItStarts() async throws {
         app.from = nil
@@ -767,6 +743,35 @@ final class JourneyStoreTests: XCTestCase {
         await store.settled()
         XCTAssertEqual(store.journeys.map(\.id), ["a", "b"])
         XCTAssertNil(store.asOf)
+    }
+
+    /// The time they picked stays, and the followed journey is one of the list for it, also where the planner has it there no more.
+    func testAFollowedJourneyGoesOnWithTheTimeThatWasPicked() async throws {
+        let picked: [JourneyStore.TimeQuery] = [.init(date: Date(kante: Fx.at(5))), .init(arriveBy: true, date: Date(kante: Fx.at(180))), .init()]
+        for asked in picked {
+            store = newStore()
+            (app.from, app.to, store.query) = (bern, zurich, asked)
+            answer(Fx.direct("a", dep: 10), Fx.direct("b", dep: 40))
+            await plan()
+            let t = try XCTUnwrap(store.timelines["b"]), own = try XCTUnwrap(store.followed("b"))
+            XCTAssertEqual(store.asked(for: own), asked)
+            let deadline = store.deadline
+            let k = KeptTrip(journey: store.keepable(t, of: own), end: t.end, trip: own, asked: asked, plan: KeptJourney(t, at: engine.now, withLive: true))
+            store = newStore()
+            (app.from, app.to) = (nil, nil)
+            guard case .found = await store.goOn(k) else { return XCTFail("not there") }
+            XCTAssertEqual(store.query, asked)
+            XCTAssertEqual(store.deadline, deadline)
+            answer(Fx.direct("a", dep: 10))
+            app.path = [.journeys]
+            await store.returned()
+            await store.settled()
+            XCTAssertEqual(engine.plans.last?.hasTime, asked.date != nil)
+            XCTAssertEqual(engine.plans.last?.time, asked.date?.kanteSeconds ?? 0)
+            XCTAssertEqual(engine.plans.last?.arriveBy, asked.arriveBy)
+            XCTAssertEqual(store.journeys.map(\.id), ["a", "b"])
+            XCTAssertEqual(store.query, asked)
+        }
     }
 
     /// A position comes just as the plan has been answered, and "Your location" is there from then on: it is still their trip.

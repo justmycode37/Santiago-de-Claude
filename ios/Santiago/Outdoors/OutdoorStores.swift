@@ -31,8 +31,8 @@ final class Outdoors {
         hikes.recentFixes = { app.location.recentFixes.compactMap(LiveFix.init) }
     }
 
-    /// What the add-ons want the position for: your dot on the right run, how far along a hike you are, and the day that is measured. (Roughly
-    /// known it says nothing of them.)
+    /// What the ski and bike add-ons want the position for: your dot on the right run, and the day that is measured. (Roughly known it says
+    /// nothing of either.)
     func locationNeeds(isPrecise: Bool) -> Set<LocationNeed> {
         guard isPrecise else { return [] }
         return [ski, bike].reduce(into: hikes.isAround && !app.map.isAway ? [.measure] : []) { needs, s in
@@ -142,7 +142,7 @@ struct OutdoorStores: ViewModifier {
             .onChange(of: outdoors.locationNeeds(isPrecise: app.location.isPrecise), initial: true) { _, needs in app.location.want(needs, for: "outdoors") }
             .onChange(of: app.location.isAuthorized && app.location.isPrecise, initial: true) { _, may in outdoors.hikes.know(may) }
             .onChange(of: app.journeys.isOnline) { _, isOnline in
-                if isOnline { for s in [outdoors.ski, outdoors.bike] { Task { await s.cameOnline() } } }
+                if isOnline { for s in [outdoors.ski, outdoors.bike] { Task { await s.readAgain() } } }
             }
             .onChange(of: outdoors.ski.recorder.isOn) { _, _ in outdoors.ski.wake() }
             .onChange(of: outdoors.bike.recorder.isOn) { _, _ in outdoors.bike.wake() }
@@ -243,8 +243,8 @@ struct OutdoorStores: ViewModifier {
     private func isOn(_ r: OutdoorRoute) -> Bool {
         switch r {
         case .area(let s, _), .lift(let s, _, _, _), .place(let s, _, _, _), .way(let s): return addons.isEnabled(s == .ski ? .ski : .mtb)
-        case .hikes, .hike: return addons.isEnabled(.hiking)
         case .skiDay: return addons.isEnabled(.ski)
+        case .hikes, .hike: return addons.isEnabled(.hiking)
         }
     }
 
@@ -327,4 +327,12 @@ extension SkiDayStore.Services {
     @concurrent private nonisolated static func named() async -> [SkiDay.NamedStop] {
         await PlatformStore.shared.pack().map(SkiDay.named) ?? []
     }
+}
+
+nonisolated extension JourneyEnd {
+    init(_ p: SportTripPlace) { self.init(title: p.title, at: p.point.coordinate, kanteID: p.id) }
+}
+
+nonisolated extension SportVia {
+    init(_ v: JourneyVia) { self.init(place: SportTripPlace(title: v.place.title, point: SportPoint(v.place.coordinate), id: v.place.kanteID), stayS: Double(v.stayS)) }
 }

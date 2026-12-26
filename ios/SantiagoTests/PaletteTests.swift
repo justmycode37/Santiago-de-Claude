@@ -11,7 +11,7 @@ import Testing
         func tone(_ c: Color) -> Tone { Tone(UIColor(c).resolvedColor(with: traits)) }
         let sheet = tone(Palette.sheet)
         for (name, words) in ["accent": Palette.accentInk, "alert": Palette.alert, "warn": Palette.warn, "small": Palette.small] {
-            for (on, ground) in ["tile": Palette.tile, "quiet": Palette.quiet, "page": Palette.page, "card": Palette.card, "sheet": Palette.sheet] {
+            for (on, ground) in ["quiet": Palette.quiet, "page": Palette.page, "card": Palette.card, "sheet": Palette.sheet] {
                 let ratio = tone(words).contrast(to: tone(ground).over(sheet))
                 // (the web's small grey is a little lighter; Increase Contrast makes it darker)
                 let least = name == "small" && contrast == .normal ? 4.25 : 4.5
@@ -20,10 +20,8 @@ import Testing
         }
         let ratio = tone(Palette.onAccent).contrast(to: tone(Palette.accent))
         #expect(ratio >= 4.5, "on the accent: \(ratio)")
-        for (name, ground) in ["accentGround": Palette.accentGround, "alertGround": Palette.alertGround] {
-            let ratio = tone(.white).contrast(to: tone(ground))
-            #expect(ratio >= 4.5, "white on \(name): \(ratio)")
-        }
+        let onAlert = tone(.white).contrast(to: tone(Palette.alertGround))
+        #expect(onAlert >= 4.5, "white on alertGround: \(onAlert)")
     }
 
     /// A colour's parts, and WCAG's contrast.

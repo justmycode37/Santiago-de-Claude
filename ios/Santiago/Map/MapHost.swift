@@ -582,6 +582,16 @@ final class MapHost: NSObject {
         if center != nil, curve != .linear { hold { to } }
     }
 
+    func show(_ c: CLLocationCoordinate2D, zoom: Double, down: Double, most: Double) {
+        let near = min(max(zoom, MapZoom.min), MapZoom.max)
+        let make: () -> Camera = { [unowned self] in
+            let south = (freeRect.midY - view.bounds.height * down) * MapZoom.metresPerPoint(zoom: near, latitude: c.latitude)
+            return Camera(center: LiveGeo.offset(c, east: 0, north: -south), zoom: near, heading: 0, pitch: 0)
+        }
+        go(duration: nil, curve: .flight(most: most), make)
+        hold(make)
+    }
+
     /// - Parameter duration: from far nearer or further (3 steps of zoom) it is there at once, as with the web, and what was seen fades
     func fit(_ box: GeoBox, maxZoom: Double, room: MapFit.Room, duration: TimeInterval) {
         let make: () -> Camera = { [unowned self] in

@@ -69,19 +69,15 @@ enum Palette {
     /// "Open" (`.ps-open`)
     static let open = Color(light: 0x188038, dark: 0x81C995)
 
-    // The names of before, on their way out: a screen that is made anew takes the web's.
+    // The same by what they are for.
     static let page = spBg
     static let sheet = surface
-    static let tile = card
     static let quiet = tonal
-    static let chosen = tonal2
     static let walk = ink2
     static let marker = ink2
     static let small = ink3
-    static let accentGround = userBlue
     static let alertGround = Color(light: 0xA8456B, dark: 0xA8456B)
     static let live = accentInk
-    static let pin = pinRed
 }
 
 extension Color {

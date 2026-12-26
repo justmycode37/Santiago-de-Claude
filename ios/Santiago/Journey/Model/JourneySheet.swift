@@ -114,7 +114,7 @@ nonisolated struct WalkItem: Sendable {
     var stepFree: Bool
     /// Said by itself when it is not easy.
     var spare: SpareLine?
-    /// The ride after a via is missed.
+    /// The ride after the via is missed.
     var onward: SpareLine?
     var notes: [StepNote]
     var overMaximum: SpareLine?

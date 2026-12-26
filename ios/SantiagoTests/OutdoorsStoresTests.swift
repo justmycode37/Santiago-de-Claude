@@ -59,6 +59,32 @@ final class OutdoorsStoresTests: XCTestCase {
         return s.way
     }
 
+    /// Switched on without a network, with a mountain on the map: once that is back it starts by itself, with the app in front all the time.
+    func testItStartsOnceTheNetworkIsBack() async throws {
+        nonisolated final class Net: @unchecked Sendable { var gone: Set<String> = [] }
+        let net = Net(), all = Self.ski, here = Here(Self.valley)
+        net.gone = Set(all.keys)
+        let s = SportStore(.ski, recorder: SportRecorder(.ski, defaults: defaults, folder: folder), lifts: LiftStates(defaults: defaults, fetch: { _ in throw URLError(.notConnectedToInternet) }),
+                           files: SiteFiles { path in net.gone.contains(path) ? nil : all[path].map { Data($0.utf8) } }, now: { Self.noon }, you: { here.at })
+        s.setOn(true)
+        s.show(SportBox(7.99, 46, 8.02, 46.02), zoom: 13)
+        await s.ready()
+        XCTAssertTrue(s.areas.isEmpty)
+        // it comes back, but not for every file
+        net.gone = ["ski/maps.json", "ski/test.json"]
+        await s.readAgain()
+        XCTAssertEqual(s.areas.map(\.id), ["test"])
+        XCTAssertTrue(s.inView.isEmpty && s.pisteMaps("test").isEmpty)
+        net.gone = []
+        await s.readAgain()
+        XCTAssertEqual(s.inView.map(\.id), ["test"])
+        XCTAssertEqual(s.pisteMaps("test").count, 1)
+        XCTAssertEqual(s.pisteMap?.area, "test")
+        s.setOn(false)
+        await s.readAgain()
+        XCTAssertTrue(s.areas.isEmpty, "switched off it asks for nothing")
+    }
+
     // MARK: Files
 
     func testFilesAreKept() async throws {
@@ -134,6 +160,49 @@ final class OutdoorsStoresTests: XCTestCase {
         s.close()
         XCTAssertNil(s.way)
         XCTAssertFalse(s.isShown)
+    }
+
+    /// Shown whole: a new way once it is found, and one whose steps are opened or closed. The map stays with everything else that changes the card.
+    func testWhenTheMapShowsTheWholeWay() async {
+        let s = await store(here: Here(Self.top))
+        s.go(to: Self.hutEnd)
+        XCTAssertNil(s.way?.whole, "it is still looked for")
+        XCTAssertEqual(s.way?.leavesMap(after: nil), true)
+        var was = s.way, w = await way(s)
+        XCTAssertNotNil(w?.whole)
+        XCTAssertEqual(w?.leavesMap(after: was), false)
+        // another one chosen, another speed
+        was = w
+        s.choose(0)
+        XCTAssertEqual(s.way?.leavesMap(after: was), true)
+        s.pace = SportPace.presets(.ski)[2]
+        XCTAssertEqual(s.way?.leavesMap(after: was), true)
+        w = await way(s)
+        XCTAssertEqual(w?.whole, was?.whole)
+        XCTAssertEqual(w?.leavesMap(after: was), true)
+        // its steps, also while it is worked out again
+        was = w
+        s.replan()
+        s.showWhole()
+        XCTAssertNotEqual(s.way?.whole, was?.whole)
+        XCTAssertEqual(s.way?.leavesMap(after: was), false)
+        was = s.way
+        w = await way(s)
+        XCTAssertEqual(w?.leavesMap(after: was), true)
+        // another start: not the old way, though it is on the map until the new one is found
+        was = w
+        s.start(at: "Lift, top", Self.top)
+        XCTAssertNotNil(s.way?.route)
+        XCTAssertNil(s.way?.whole)
+        XCTAssertEqual(s.way?.leavesMap(after: was), true)
+        w = await way(s)
+        XCTAssertEqual(w?.leavesMap(after: was), false)
+        // none to be had
+        was = w
+        s.go(to: .init(title: "Bern", point: Self.away))
+        w = await way(s)
+        XCTAssertNil(w?.whole)
+        XCTAssertEqual(w?.leavesMap(after: was), true)
     }
 
     func testWhyThereIsNoWay() async {
@@ -440,32 +509,6 @@ final class OutdoorsStoresTests: XCTestCase {
         try? await Task.sleep(for: .milliseconds(50))
         s.wake()
         await wait("the day") { s.watching == .measure }
-    }
-
-    /// Back online, what could not be read is read: the piste maps alone too, and nothing twice.
-    func testBackOnline() async {
-        nonisolated final class Net: @unchecked Sendable { var isUp = false, list = false, asked: [String] = [] }
-        let net = Net(), all = Self.ski
-        let s = SportStore(.ski, recorder: SportRecorder(.ski, defaults: defaults, folder: folder), lifts: LiftStates(defaults: defaults, fetch: { _ in throw URLError(.notConnectedToInternet) }),
-                           files: SiteFiles { path in
-                               await MainActor.run { net.asked.append(path) }
-                               return net.isUp || (net.list && path != "ski/maps.json") ? all[path].map { Data($0.utf8) } : nil
-                           }, now: { Self.noon }, you: { Self.hut })
-        await s.cameOnline()
-        XCTAssertEqual(net.asked, [], "the add-on is off")
-        s.setOn(true)
-        await s.ready()
-        XCTAssertTrue(s.areas.isEmpty)
-        net.list = true
-        await s.cameOnline()
-        XCTAssertEqual(s.areas.count, 1)
-        XCTAssertNil(s.pisteMap)
-        net.isUp = true
-        await s.cameOnline()
-        XCTAssertEqual(s.pisteMap?.area, "test")
-        let maps = net.asked.count(where: { $0 == "ski/maps.json" })
-        await s.cameOnline()
-        XCTAssertEqual(net.asked.count(where: { $0 == "ski/maps.json" }), maps)
     }
 
     /// Not on a train past the runs, nor at night beside one; but what goes on goes on, and what is asked for begins.

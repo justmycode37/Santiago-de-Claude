@@ -8,8 +8,8 @@ nonisolated struct KeptTrip: Codable, Sendable, Equatable {
     var end: Double
     /// The trip it is for, to plan on from; nil in one kept before there was this.
     var trip: FollowedTrip?
-    /// The time picked for that trip ("Leave now" is one too); nil where the page was on another trip, and in one kept before there was this.
-    var query: JourneyTimeQuery?
+    /// The time that was asked for, for the others of its trip; nil in one kept before there was this.
+    var asked: JourneyTimeQuery?
     /// All of it as it was followed, with the lines of its walks: it goes on with that, also without a network; nil in one kept before there was this.
     var plan: KeptJourney?
 
@@ -18,8 +18,8 @@ nonisolated struct KeptTrip: Codable, Sendable, Equatable {
     /// Worth going on with.
     func isUnderWay(now: Double) -> Bool { now < end }
 
-    init(journey: SharedJourney, end: Double, trip: FollowedTrip? = nil, query: JourneyTimeQuery? = nil, plan: KeptJourney? = nil) {
-        (self.journey, self.end, self.trip, self.query, self.plan) = (journey, end, trip, query, plan)
+    init(journey: SharedJourney, end: Double, trip: FollowedTrip? = nil, asked: JourneyTimeQuery? = nil, plan: KeptJourney? = nil) {
+        (self.journey, self.end, self.trip, self.asked, self.plan) = (journey, end, trip, asked, plan)
     }
     /// What is there, with all that was still to be written.
     init?(_ defaults: UserDefaults) {

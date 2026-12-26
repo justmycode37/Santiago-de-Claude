@@ -25,7 +25,7 @@ nonisolated enum SkiDay {
     static let maxPlans = 5
     /// How near a station a stop must be.
     static let stopM = 800.0
-    /// How near your start one is on foot.
+    /// How near to where you start a station is on foot.
     static let nearM = 1500.0
     /// More runs than this without a lift: the station is not at the bottom.
     private static let downKm = 1.5
@@ -51,22 +51,22 @@ nonisolated enum SkiDay {
 
     /// The stations to plan to: a lift's foot with a stop near it (none has one, as in Braunwald, up a funicular: all) that reaches at least a
     /// quarter of the runs the best one does (a small part on its own is left out), and from which no run leads on down (unless none is left).
-    /// Gondolas come first, then those by a railway station, then the longest; the last gives way to the first one on foot from `start` when
-    /// none is. A lift out of service is none.
+    /// Gondolas come first, then those by a railway station, then the longest; the last gives way to the first one on foot from `start` when none is.
     /// - Parameter stop: the one nearest to a place; nil: not known
-    static func valleys(_ area: SportArea, max count: Int = maxPlans, from start: SportPoint? = nil, stop: (SportPoint) -> Stop?) -> [Valley] {
+    static func valleys(_ area: SportArea, max count: Int = maxPlans, start: SportPoint? = nil, stop: (SportPoint) -> Stop?) -> [Valley] {
         struct Foot { var i: Int, lift: SportLift, stop: Stop?, length: Double }
-        let all = area.lifts.enumerated().filter { !$0.element.goesOn && !surface.contains($0.element.kind) && !$0.element.isOutOfService }
+        let all = area.lifts.enumerated().filter { !$0.element.goesOn && !$0.element.isOutOfService && !surface.contains($0.element.kind) }
             .map { Foot(i: $0.offset, lift: $0.element, stop: stop($0.element.bottom), length: SportGeo.lengthM($0.element.path)) }
         let near = all.filter { $0.stop.map { $0.metres <= stopM } ?? true }, feet = near.isEmpty ? all : near
         let reach = SkiRouter.reach(area, from: feet.map(\.lift.bottom)), most = reach.map(\.km).max() ?? 0
         let main = zip(feet, reach).filter { $0.1.km > 0 && $0.1.km >= most / 4 }, low = main.filter { $0.1.downKm <= downKm }
         func order(_ f: Foot) -> (Int, Int, Double, Int) { (rank(f.lift.kind), f.stop?.hasTrain == true ? 0 : 1, -f.length, f.i) }
         var out: [Valley] = []
-        for (f, r) in (low.isEmpty ? main : low).sorted(by: { order($0.0) < order($1.0) }) where !out.contains(where: { SportGeo.distM($0.at, f.lift.bottom) < SportGeo.reachM }) {
+        for (f, r) in (low.isEmpty ? main : low).sorted(by: { order($0.0) < order($1.0) }) {
+            guard !out.contains(where: { SportGeo.distM($0.at, f.lift.bottom) < SportGeo.reachM }) else { continue }
             out.append(Valley(lift: f.i, name: f.lift.name, kind: f.lift.kind, at: f.lift.bottom, km: r.km))
         }
-        if let start, let walkable = out.firstIndex(where: { SportGeo.distM(start, $0.at) <= nearM }), walkable >= count { out[count - 1] = out[walkable] }
+        if let start, let near = out.firstIndex(where: { SportGeo.distM(start, $0.at) <= nearM }), near >= count, count > 0 { out.insert(out[near], at: count - 1) }
         return Array(out.prefix(count))
     }
 
@@ -110,7 +110,7 @@ nonisolated enum SkiDay {
 
     /// What each lift's report says of today: only one from while lifts run counts (before that all are closed).
     static func openToday(_ s: LiftRadar.Status, now: Date) -> [Bool?] {
-        zip(s.open, s.at).map { open, told in told.flatMap { SportTrip.areLiftHours($0.at) && SwissTime.date($0.at) == SwissTime.date(now) ? open : nil } }
+        zip(s.open, s.at).map { open, at in at.flatMap { SportTrip.areLiftHours($0) && SwissTime.date($0) == SwissTime.date(now) ? open : nil } }
     }
 
     // MARK: Which area
@@ -134,7 +134,7 @@ nonisolated enum SkiDay {
     /// those with a stop whose name starts with it (Davos: Parsenn, Jakobshorn…).
     static func areas(_ all: [SportAreaInfo], named text: String, near p: SportPoint, stops: [NamedStop] = []) -> [(area: SportAreaInfo, km: Double)] {
         func km(_ a: SportPoint, _ b: SportPoint) -> Double { LiveGeo.distKm(a.coordinate, b.coordinate) }
-        let q = plain(text), sorted = all.map { a in (area: a, km: km(p, SportPoint((a.box.west + a.box.east) / 2, (a.box.south + a.box.north) / 2))) }.sorted { $0.km < $1.km }
+        let q = plain(text), sorted = all.map { a in (area: a, km: km(p, a.box.center)) }.sorted { $0.km < $1.km }
         guard !q.isEmpty else {
             return Array(sorted.filter { km(SportPoint($0.area.box.west, $0.area.box.south), SportPoint($0.area.box.east, $0.area.box.north)) > 4 }.prefix(10))
         }

@@ -148,16 +148,17 @@ final class ShellHostTests: XCTestCase {
         func open() async throws {
             app.to = .currentLocation(CLLocationCoordinate2D(latitude: 46.9488, longitude: 7.4391))
             app.open(.journeys)
+            app.shown = .journeys // (`SheetHost`)
             try await Task.sleep(for: .milliseconds(200)) // (SwiftUI has seen it)
         }
 
         try await open()
-        let start = ContinuousClock.now
         app.popToRoot()
-        XCTAssertNotNil(app.to)
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertNotNil(app.to, "not while the sheet is on its way out")
+        app.shown = nil
         for _ in 0..<500 where app.to != nil { try await Task.sleep(for: .milliseconds(20)) }
         XCTAssertNil(app.to, "it is over")
-        XCTAssertGreaterThan(ContinuousClock.now - start, .milliseconds(400), "but not while the sheet was on its way out")
 
         try await open()
         app.popToRoot()
@@ -168,7 +169,8 @@ final class ShellHostTests: XCTestCase {
 
         app.journeys.followedID = "1"
         app.popToRoot()
-        try await Task.sleep(for: .seconds(1))
+        app.shown = nil
+        try await Task.sleep(for: .milliseconds(200))
         XCTAssertNotNil(app.to, "the one that is followed goes on")
     }
 

@@ -40,8 +40,9 @@ final class SportStore {
     /// Further out than this the map shows no runs and trails.
     static let minZoom = 9.5
 
-    /// nil: not read, or not to be had.
-    private var maps: [String: [PisteMap]]?
+    private var maps: [String: [PisteMap]] = [:]
+    /// They could not be read (without a network, say).
+    @ObservationIgnored private var lacksMaps = false
     @ObservationIgnored private var starting: Task<Void, Never>?
     @ObservationIgnored private var loading: [String: Task<SportArea?, Never>] = [:]
     /// Areas asked for because you are there: once, and again when the app is started anew.
@@ -93,7 +94,7 @@ final class SportStore {
             let (areas, pictures) = await (list, maps)
             guard let self, !Task.isCancelled else { return }
             self.areas = areas ?? []
-            self.maps = pictures
+            (self.maps, lacksMaps) = (pictures ?? [:], pictures == nil)
             // (while little is asked for, the next fix can be long in coming)
             if let p = place { arrive(around(p)) }
             look()
@@ -107,7 +108,7 @@ final class SportStore {
         recorder.save()
         recorder.reset()
         lifts?.forget()
-        (starting, loading, areas, loaded, inView, maps) = (nil, [:], [], [:], [], nil)
+        (starting, loading, areas, loaded, inView, maps, lacksMaps) = (nil, [:], [], [:], [], [:], false)
         (asked, tried, welcomed) = ([], [], [])
         (welcome, way, picked, pisteMap, isShown) = (nil, nil, nil, nil, false)
         (here, seen, watch, showsYou) = (nil, nil, SportWatch(patience: patience), false)
@@ -126,16 +127,19 @@ final class SportStore {
         }
     }
 
-    /// There is a network again: what could not be read without one is read now, the list of areas and the piste maps.
-    func cameOnline() async {
+    /// The network is back, or the app in front again: what could not be read is asked for once more, the areas in view too.
+    func readAgain() async {
         await ready()
-        guard isOn, sport == .ski, maps == nil, let read = await Self.maps(files, sport), isOn else { return }
-        maps = read
+        guard isOn else { return }
+        if lacksMaps, let pictures = await Self.maps(files, sport), isOn { (maps, lacksMaps) = (pictures, false) }
+        asked.formIntersection(loaded.keys)
         if let p = place { arrive(around(p)) }
+        await showView()
     }
 
+    /// The lift companies' piste maps; bikes have none.
     private static func maps(_ files: SiteFiles, _ sport: Sport) async -> [String: [PisteMap]]? {
-        sport == .ski ? await read(files, "ski/maps.json") { try PisteMap.parse($0) } : nil
+        sport == .ski ? await read(files, "ski/maps.json") { try PisteMap.parse($0) } : [:]
     }
 
     @concurrent
@@ -189,7 +193,7 @@ final class SportStore {
     }
 
     /// The lift company's piste maps of an area.
-    func pisteMaps(_ area: String) -> [PisteMap] { maps?[area] ?? [] }
+    func pisteMaps(_ area: String) -> [PisteMap] { maps[area] ?? [] }
 
     // MARK: Where you are
 
@@ -238,7 +242,8 @@ final class SportStore {
         watch.begin()
         // (without a network an area's file, or the list of them, could not be loaded: now perhaps it can)
         asked.formIntersection(loaded.keys)
-        if areas.isEmpty { Task { await ready() } } else if let p = place { _ = ask(areas(at: p)) }
+        if areas.isEmpty || lacksMaps { Task { await readAgain() } }
+        if let p = place { _ = ask(areas(at: p)) }
         look(isAsked: isAsked)
     }
 
@@ -316,7 +321,7 @@ final class SportStore {
         let near = around.at(margin: SportGeo.margin)
         _ = ask(near)
         greet(around)
-        let picked = PisteMap.pick(maps ?? [:], areas: near.map(\.id), at: around.point)
+        let picked = PisteMap.pick(maps, areas: near.map(\.id), at: around.point)
         if picked?.area != pisteMap?.area || picked?.map != pisteMap?.map { pisteMap = picked }
     }
 
@@ -350,7 +355,7 @@ final class SportStore {
         var area: String?
     }
 
-    struct Way {
+    struct Way: Equatable {
         var to: End
         /// The start picked; nil: your position.
         var start: SportStart?
@@ -368,10 +373,17 @@ final class SportStore {
         fileprivate(set) var isLoading = true
         /// Counts the ways the map should fit.
         fileprivate(set) var fit = 0
+        /// The `fit` its options were found for: one worked out again for the same ends keeps its difficulty. nil: none yet.
+        fileprivate var found: Int?
         /// The areas its end is in.
         fileprivate var areas: [SportAreaInfo] = []
 
         var route: SportRoute? { options.indices.contains(chosen) ? options[chosen] : nil }
+        /// The `fit` the map can show whole now; nil: that way is still looked for, or there is none.
+        var whole: Int? { found == fit && route != nil ? fit : nil }
+
+        /// Its card may be of another height now, and there is no way to show whole that was not shown before: the map stays where it is.
+        func leavesMap(after was: Way?) -> Bool { whole == nil || whole == was?.whole }
     }
 
     /// The quickest way to a place, from the start picked, else from where you are.
@@ -411,7 +423,7 @@ final class SportStore {
     func showWhole() {
         guard way?.route != nil else { return }
         way?.fit += 1
-        shownFit += 1
+        way?.found? += 1
     }
 
     func choose(_ option: Int) {
@@ -477,21 +489,19 @@ final class SportStore {
             let pick = await Self.pick(ranked, lost: lost, start: asked.start, you: position, to: asked.to.point, down: asked.trip == .start, routing)
             guard number == planNumber, var w = way else { return }
             guard let pick else { return fail(sport.areaNotLoaded) }
-            let before = w.fit == shownFit ? w.route?.hardest : nil
+            let before = w.fit == w.found ? w.route?.hardest : nil
             w.from = pick.from
             w.options = pick.options
             w.area = pick.area.shortName
             w.chosen = pick.options.firstIndex { $0.hardest == before } ?? max(0, pick.options.count - 1)
             w.message = pick.options.isEmpty ? message(w, located: position != nil) : nil
             w.isLoading = false
-            shownFit = w.fit
+            w.found = w.fit
             way = w
         }
     }
     static let retryS = 60.0
     @ObservationIgnored private var again = Date.distantPast
-    /// The fit of the way last found: one worked out again for the same ends keeps its difficulty.
-    @ObservationIgnored private var shownFit = -1
 
     private func message(_ w: Way, located: Bool) -> String {
         guard let from = w.from else { return w.trip != nil ? sport.noStart : sport.howToStart(area: located ? w.area : nil) }

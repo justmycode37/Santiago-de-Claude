@@ -297,6 +297,14 @@ final class MapModel {
         setCamera(center: c, zoom: zoom, heading: 0, pitch: 0, duration: animated ? takes : 0, curve: .flight(most: most))
     }
 
+    /// The same, but it ends so far down the screen, 0 … 1, whatever covers the map by then.
+    func show(_ c: CLLocationCoordinate2D, zoom: Double, down: Double, most: Double = .infinity) {
+        viewChosen = true
+        moves += 1
+        endFollowing()
+        run { $0.show(c, zoom: zoom, down: down, most: most) }
+    }
+
     /// Something was opened (a place): the map goes there, unless it is in sight already with room for its picture over the pin.
     /// - Parameter zoom: at least as near as this
     func reveal(_ c: CLLocationCoordinate2D, zoom least: Double) {

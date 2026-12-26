@@ -135,6 +135,37 @@ import Testing
         #expect(abs(above - (isDark ? 0.22 : 0.83)) < 0.06 && abs(above - below) > 0.03, "deck \(above), tracks \(below)")
     }
 
+    /// A track goes on behind a piece of less than 3 m between two switches: up to the Gotthard's front, and in the yards.
+    @Test(arguments: [("Göschenen", 46.662854, 8.588810), ("Thayngen", 47.745572, 8.706563), ("Burgdorf", 47.060621, 7.624882), ("Poschiavo", 46.325723, 10.054427)])
+    func tracksGoOnBehindAShortPiece(_ name: String, _ latitude: Double, _ longitude: Double) throws {
+        let file = try #require(try Self.file), at = CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
+        let row = try file.rows.indices.first { try hypot(file.rows[$0].place.latitude - latitude, file.rows[$0].place.longitude - longitude) < 0.02 && file.plan($0).name == name }, i = try #require(row)
+        #expect(StationRails(try file.plan(i).tracks, frame: file.rows[i].frame, level: file.rows[i].level).height(at: at) != nil, "\(name): there is no rail")
+    }
+
+    /// Bern's Baldachin stands on the square, beside all platforms: it stays also where only the square is in view, whichever way one looks.
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) @MainActor func theRoofOnTheSquareStaysWithoutAPlatformInView() async throws {
+        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device)), file = try #require(try Self.file), part = StationPart(file: { file })
+        let feed = TileFeed(folder: FileManager.default.temporaryDirectory.appending(path: "no-world"), fetch: { _ in (Data(), 404) }), ctx = WorldContext(gpu: gpu, feed: feed)
+        try await part.build(gpu)
+        let square = CLLocationCoordinate2D(latitude: 46.94770, longitude: 7.44037), anchor = LocalFrame(square)
+        var time = 10.0
+        func look(_ zoom: Double, _ pitch: Double, _ bearing: Double) {
+            time += 0.2
+            _ = part.prepare(WorldFrame(MapCamera(middle: square, zoom: zoom, pitch: pitch, bearing: bearing, size: CGSize(width: 402, height: 874)), anchor: anchor, shift: 540, rise: 1, scale: 3, time: time), ctx)
+        }
+        repeat { look(18, 45, 0); try await Self.allHaveCome(part); look(18, 45, 0) } while part.numbers.coming > 0
+        var alone = 0
+        for (zoom, pitch) in [(18.0, 60.0), (19, 45), (19.5, 0), (20, 60)] { for bearing in stride(from: 0.0, to: 360, by: 30) {
+            look(zoom, pitch, bearing)
+            let n = part.numbers
+            #expect(n.roofs > 0, "zoom \(zoom), tilted by \(pitch), towards \(bearing): the roof is gone")
+            if n.pieces == 0 { alone += 1 }
+        } }
+        #expect(alone > 0, "no platform is in view somewhere")
+        feed.rest()
+    }
+
     /// The Polybahn's bridge has its rails itself: the station's own track there, with the grey bridge under it, is a piece that goes when the landmark comes, and it is the only one.
     @Test func aLandmarksBridgeHasItsOwnRails() throws {
         let file = try #require(try Self.file), index = try LandmarkIndex(Data(contentsOf: RepoFiles.root.appendingPathComponent("ios/Santiago/Resources/Landmarks/landmarks.json")))

@@ -61,13 +61,13 @@ struct LeaveReminders: View {
     }
 }
 
-/// One line that offers something, without a card's weight. `putAway`: a ✕ at its end, for who does not want it.
+/// One line that offers something, without a card's weight, and a ✕ at its end, for who does not want it.
 private struct QuietRow: View {
     let symbol: String
     let title: Text
-    var detail: Text?
-    var putAway: (() -> Void)?
-    var putAwayLabel: LocalizedStringKey = "Don’t show this again"
+    let detail: Text
+    let putAway: () -> Void
+    let putAwayLabel: LocalizedStringKey
     let action: () -> Void
 
     var body: some View {
@@ -77,11 +77,10 @@ private struct QuietRow: View {
                     Image(symbol: symbol).font(.system(size: 20)).frame(width: 30).accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
                         title.font(.body.weight(.medium))
-                        if let detail { detail.font(.subheadline).foregroundStyle(.secondary) }
+                        detail.font(.subheadline).foregroundStyle(.secondary)
                     }
                     .multilineTextAlignment(.leading)
                     Spacer(minLength: 0)
-                    if putAway == nil { Image(systemName: "chevron.forward").font(.footnote.weight(.medium)).foregroundStyle(.tertiary).accessibilityHidden(true) }
                 }
                 .padding(.vertical, 8)
                 .frame(minHeight: 56)
@@ -90,14 +89,12 @@ private struct QuietRow: View {
             .buttonStyle(PressFade())
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isButton)
-            if let putAway {
-                Button(action: putAway) {
-                    Image(systemName: "xmark").font(.footnote.weight(.medium)).foregroundStyle(.secondary).frame(width: 44, height: 44).contentShape(Rectangle())
-                }
-                .buttonStyle(PressFade())
-                .padding(.trailing, -15) // (its ✕ stands where the others have their arrow)
-                .accessibilityLabel(putAwayLabel)
+            Button(action: putAway) {
+                Image(systemName: "xmark").font(.footnote.weight(.medium)).foregroundStyle(.secondary).frame(width: 44, height: 44).contentShape(Rectangle())
             }
+            .buttonStyle(PressFade())
+            .padding(.trailing, -15)
+            .accessibilityLabel(putAwayLabel)
         }
         .padding(.horizontal, 18)
     }

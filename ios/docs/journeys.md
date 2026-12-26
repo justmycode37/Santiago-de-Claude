@@ -9,7 +9,7 @@ Kante engine's `Plan` and `Departures` calls (`Kante/KanteClient.swift`).
 | File | What it is |
 |---|---|
 | `Model/` | Pure logic, no UI, `nonisolated`, tested on the Mac (see below) |
-| `JourneyStore.swift` | `@Observable` state, reached as `app.journeys` and in the environment: the trip (`query`, `vias`), its journeys, the chosen one, links, joining, live times, sharing, the fare |
+| `JourneyStore.swift` | `@Observable` state, reached as `app.journeys` and in the environment: the trip (`query`, `via`), its journeys, the chosen one, links, joining, live times, sharing, the fare |
 | `SavedJourneyStore.swift` | The journeys kept on the device (`app.journeys.saved`) |
 | `JourneysScreen.swift` | The trip's journeys (`.kj` of the web): the head with the tabs for transport and on foot, "Earlier" with "Already on board?" beside it, the rows, "Later", the last connection, saved ones, joining, every state without journeys. A trip with a single journey opens it at once |
 | `JourneyDetailScreen.swift` | One journey. The head (`JourneyHead`): its lines, from when to when, and what to do now with the platform and the bell; while a direction is looked at, the bar to go through them (`StepNav`). Then what ••• opens (`JourneyMore`: AR, joining, sharing, saving, the calendar, the fare), notices and the steps. At the foot (`JourneyFoot`) Start, the ticket and ••• |
@@ -23,7 +23,7 @@ Kante engine's `Plan` and `Departures` calls (`Kante/KanteClient.swift`).
 | `Views/ShareSheet.swift` | `.sharesJourney($share)`: the link is made, then the system's share sheet |
 | `CoachOrder.swift`, `Views/CoachOrderView.swift` | The coaches at the platform and how full they will be |
 | `JourneyStation.swift` | A walk of a journey as the 3D station view is asked for it |
-| `JourneyLinks.swift` | `.journeyLinks()` (links, the app coming and going) and the bar of a `notice` (shown by `.notices()` in App/Shell/Notices.swift) |
+| `JourneyLinks.swift` | `.journeyLinks()`: the app coming and going, and the trip's end as its page is left |
 | `DeparturesModel.swift` | A stop's board, or one platform's, asked again every 30 s while it is looked at (nothing opened over it, `isLookedAt`; `BoardTurn`; clocks: `Ticking` in App/Shell/WhileShown.swift) |
 | `JourneyScenes.swift` | The scenes for pictures (DEBUG) |
 | `../Map/Layers/JourneyMapLayer.swift` | The chosen journey on the map |
@@ -62,9 +62,8 @@ The model, by what it answers:
   at once where a journey's screen or the list is made anew, and routes a walk again
   (`PlanWalk`) when its platform or its time to change moves.
 - `open(link:)` for any link of a shared journey (what is kept for a link has the pace and the limits its journey was found with, never the sender's accessibility settings:
-  `SharedJourney.sent`), `open(saved:)` for a saved one, `joinTrip()` / `leaveJoin()`. A link's journey is shown with the others of the time it was found for. One that is opened
-  again keeps the time picked, or "Leave now" (`reopen(_:at:)`): not among the first ones then (it has left, or was reached with "Later"), it is looked for at its own time and put
-  into that list, as after a reload of the web app ([back.md](../../docs/back.md)).
+  `SharedJourney.sent`), `open(saved:)` for a saved one, `joinTrip()` / `leaveJoin()`. A link's journey is shown with the others of the time it was found for.
+  A saved one that is found only from another time is put into the list of its own.
 - `lastConnection(from:to:on:)`: the last one that still makes sense on the evening of a Swiss day ("2027-01-15", up to 04:00 of the next), with the traveller's settings: for the last way
   home ([live.md](live.md)) and the ski day. No journey is an answer, no engine is an error.
 - `notice`: a sentence to show for a moment; call `noticeShown()` after it.
@@ -82,6 +81,7 @@ The model, by what it answers:
 - `replan(_:isFromHere:leaving:)` for the trip that is followed ("Replan", other stops on the way): leaving now, without the vias that are behind. Without an answer, or where there is no
   way, the journeys stay as they were, and `notice` says so.
 - `planOnboard(…)` and `showOnboard(_:)` for the journey from on board a vehicle; `replan(_:from:)` is "Replan" on one, on the page of a journey that is not followed.
+  ("Already on board?" ends as another journey is opened or followed: `OnboardStore.end`.)
 - The start, the vias and the time that was picked stay with another destination, also with one from a category or a place's card, which take only the destination away
   (`putAside`). After "Close" the next trip leaves now.
 - A ride whose arrival has passed is still asked for until an answer from two minutes after it: with the phone locked or offline meanwhile it may have become late (`toAsk`, `stale`).

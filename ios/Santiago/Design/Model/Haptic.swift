@@ -9,7 +9,7 @@ nonisolated enum Haptic: Hashable, Sendable {
     case toggle(Bool)
     /// Something opens: a page, a card, a sheet.
     case open
-    /// Something the finger moves or has sent off comes to rest: a sheet, the side menu, the map, a refreshed list.
+    /// Something the finger moves or has sent off comes to rest: a sheet, the map, a refreshed list.
     case snap
     /// A long press takes hold.
     case lift

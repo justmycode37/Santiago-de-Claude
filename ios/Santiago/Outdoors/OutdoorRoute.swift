@@ -8,18 +8,18 @@ enum OutdoorRoute: Hashable {
     case place(Sport, String, Int, at: SportPoint)
     /// The way asked for, or the add-on's part of a journey (`SportStore.way`).
     case way(Sport)
+    /// "Ski day": the areas to choose from, or to which valley station of the one chosen, and when.
+    case skiDay(String?)
     case hikes
     case hike(String)
-    /// A day on skis: the areas to choose from, or the one chosen, by its id.
-    case skiDay(String?)
 
     var spot: SheetRoute.Spot {
         switch self {
-        case .hikes, .hike: .sheet(.hikes)
-        case .skiDay: .sheet(.skiDay)
         case .area: .sheet(.place)
         case .lift(_, _, _, let at), .place(_, _, _, let at): .card(at.coordinate)
         case .way: .panel
+        case .skiDay: .sheet(.skiDay)
+        case .hikes, .hike: .sheet(.hikes)
         }
     }
 
@@ -27,7 +27,7 @@ enum OutdoorRoute: Hashable {
     var card: Sport? {
         switch self {
         case .area(let s, _), .lift(let s, _, _, _), .place(let s, _, _, _): return s
-        case .way, .hikes, .hike, .skiDay: return nil
+        case .way, .skiDay, .hikes, .hike: return nil
         }
     }
 
@@ -63,9 +63,9 @@ struct OutdoorDestination: View {
         case .lift(let sport, let area, let i, _): SportLiftCard(sport: sport, areaID: area, index: i)
         case .place(let sport, let area, let i, _): SportPlaceCard(sport: sport, areaID: area, index: i)
         case .way(let sport): SportWayScreen(sport: sport)
+        case .skiDay(let id): if let id { SkiDayScreen(id: id) } else { SkiAreasScreen() }
         case .hikes: HikesScreen()
         case .hike(let id): HikeScreen(id: id)
-        case .skiDay(let id): if let id { SkiDayScreen(id: id) } else { SkiAreasScreen() }
         }
     }
 }

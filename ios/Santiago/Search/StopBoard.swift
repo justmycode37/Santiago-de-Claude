@@ -46,21 +46,14 @@ struct StopBoard: View {
         .task(id: stop.id) {
             guard ref == nil else { return }
             async let others: Void = findNear()
-            // (the search bar has come by then and the home sheet gone: another part of the map is free)
-            if (try? await Task.sleep(for: .milliseconds(60))) != nil, search.mapReturn?.isNew(board: .departures(stop)) != false { fly() }
+            // A whole stop is shown with room for its card under it (`openStopBoard`); a platform was tapped, it is in sight.
+            if search.mapReturn?.isNew(board: .departures(stop)) != false { app.map.show(stop.coordinate, zoom: max(app.map.zoom, 17), down: 0.28, most: 2.5) }
             await others
         }
     }
 
     private var turn: BoardTurn {
         BoardTurn(stop: stop.id, round: round, isOnline: model?.isOnline ?? true, isLookedAt: app.isLookedAt(route, search), isInBackground: scene == .background)
-    }
-
-    /// A whole stop is shown with room for its card under it (`openStopBoard`); a platform was tapped, it is in sight.
-    private func fly() {
-        let map = app.map, zoom = max(map.zoom, 17), high = app.screen.size.height, middle = (map.insets.top + high - map.insets.bottom) / 2
-        let south = (middle - high * 0.28) * MapZoom.metresPerPoint(zoom: zoom, latitude: stop.latitude)
-        map.show(.init(latitude: stop.latitude - south * 360 / MapZoom.equatorM, longitude: stop.longitude), zoom: zoom, most: 2.5)
     }
 
     private func findNear() async {

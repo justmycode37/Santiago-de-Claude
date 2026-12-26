@@ -217,7 +217,7 @@ final class TrackingStore {
         dropLateWays()
         ride.replanned()
         trip = f.trip
-        kept = KeptTrip(journey: app.journeys.keepable(f.trip, of: own), end: f.trip.end, trip: own, query: app.journeys.followedQuery)
+        kept = KeptTrip(journey: app.journeys.keepable(f.trip, of: own), end: f.trip.end, trip: own, asked: own.flatMap { app.journeys.asked(for: $0) } ?? kept?.asked)
         keep(f)
         // (the planner may not have had the ways through the stations yet: its walks are this trip's own from here on)
         let walks = f.trip.steps.indices.filter { f.trip.steps[$0].isFoot && !f.trip.steps[$0].isStations }
@@ -695,7 +695,7 @@ final class TrackingStore {
 
     // MARK: Another way
 
-    /// "Replan": on from the vehicle they are on, else from where they are, leaving now. The journey followed stays until another one is there.
+    /// "Replan": from the vehicle they are on, else from where they are, leaving now. The journey followed stays until another one is there.
     func replan() {
         guard follower != nil, !isReplanning else { return }
         askVias(isHere: true) { [weak self] been in self?.replan(been: been) }
@@ -707,10 +707,12 @@ final class TrackingStore {
             guard let self, let f = follower else { return }
             let at = f.surePlace(now: now)
             var next = own.ahead(on: f.trip, place: at.place, here: at.here, been: been, now: now)
-            if let on = f.rideOn(now: now) {
+            if let on = f.ridesOn(now: now) {
                 (next.from, next.startsHere) = (own.from, own.startsHere)
                 _ = await planOn(from: on, next, isMine)
-            } else { _ = await planAnew(next, isFromHere: at.here != nil, isMine) }
+            } else {
+                _ = await planAnew(next, isFromHere: at.here != nil, isMine)
+            }
         }
     }
     /// Plans this trip and goes on with it; false, and said so, where there is no way: the journey followed stays.

@@ -35,7 +35,6 @@ Views take their colours from `Palette` and nothing else. Which one depends on w
   Without one, long-distance and fast trains are SBB's red, all others grey.
 - A colour is never the only sign: a word, an icon or a shape says the same.
 - With Increase Contrast quiet words and lines are stronger (`strong`); the web has nothing like it. `PaletteTests` checks that they can be read.
-- The names below "The names of before" are on their way out.
 
 **Corners** are parts of a circle, as in CSS: `RoundedRectangle(cornerRadius: 16, style: .circular)`, `Capsule(style: .circular)`. The system’s `.continuous` is for glass and
 widgets. Each shape says which (`SourcesTests`).
@@ -81,7 +80,7 @@ matters on the way (below). Said by its meaning, in `Design/Haptics.swift`; how 
 |---|---|---|
 | `select` | any button, row or chip that says nothing more: another choice or tab, a step, closing, "Show all"; the map turned past north by two fingers | a tick |
 | `open` | something opens: a journey, a place, a vehicle, a board, a page, the search, a sheet | a soft tap |
-| `snap` | something comes to rest: a sheet the finger let go, the side menu, the map tilted up or laid flat, the map at the traveller's dot after the locate button, a list pulled down and refreshed | a soft bump |
+| `snap` | something comes to rest: a sheet the finger let go, the map tilted up or laid flat, the map at the traveller's dot after the locate button, a list pulled down and refreshed | a soft bump |
 | `toggle(on)` | a switch of our own: star, following a vehicle, reminder, light and dark, torch, first person; following a trip ends (off) | on a light tap, off a fainter one |
 | `lift` | a long press takes hold | a firm tap |
 | `swap` | from and to change places | a crisp tap |
@@ -112,7 +111,7 @@ Which call:
   what opens or is chosen is felt all the same (`AppModel.paths`, `.haptic(_:trigger:)`).
 - A chip whose tap is answered a moment later, by what comes of it, has `haptic: nil`.
 - Never on scrolling, nor on text being typed.
-- Not felt either: a plan made again on coming back or online (`JourneyStore.isAutomatic`), a step reached by walking in the 3D stations, the tour's film.
+- Not felt either: a plan made again on coming back or online (`JourneyStore.isAutomatic`), a step reached by walking in the 3D stations, the tour's demo.
 - The system's own controls are felt by themselves: switches, wheels and calendars, the pull before a refresh, context menus, swipe actions.
   What is chosen in a menu, a segmented control, with a stepper or on the walking speed's slider is ours to say.
 - Only while the app is in front (`Haptic.plays(isInFront:)`), but for `getOff`, which is felt under a call or the control centre too.

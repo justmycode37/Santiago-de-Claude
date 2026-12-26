@@ -44,13 +44,6 @@ nonisolated enum GroundShader {
         return pages.sample(s, (f * \(GroundPages.side).0 + \(GroundPages.margin).0) / \(GroundPages.full).0, (entry & 0xff) - 1, gradient2d(float2(dx.x, -dx.y) * k, float2(dy.x, -dy.y) * k));
     }
 
-    // Metres to the east and to the north from a place that stays, to some millimetres; true for the middle of the country. For patterns that must not swim.
-    inline float2 groundMetres(const device Ground& g, float3 p) {
-        const int l = \(14 - GroundPages.first);
-        float2 f = float2(g.levels[l].corner & 63) + g.levels[l].eye + float2(p.x, -p.y) * g.levels[l].scale;
-        return float2(f.x, -f.y) * 1673;
-    }
-
     // How much of the land is still seen, towards where it ends: 1 inside.
     inline float groundThere(const device Ground& g, float3 p) {
         float2 in = min(p.xy - g.ends.xy, g.ends.zw - p.xy);

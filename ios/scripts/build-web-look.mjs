@@ -160,8 +160,8 @@ const GROUPS = [
   }],
   ["Card", "src/app/place-sheet.ts: a place's sheet", 2.2, constant("src/app/place-sheet.ts", "ICON", { svg: (inner) => inner })],
   ["Glyph", "src/map-layers.ts and src/app/search-places.ts: places on the map", 2, paths({ ...constant("src/map-layers.ts", "GLYPHS"), ...constant("src/app/search-places.ts", "ICON_PATH") })],
-  ["Step", "src/app/journey-steps.ts: the steps of a followed journey", 2, constant("src/app/journey-steps.ts", "MODE_ICON")],
-  ["Station", "src/station-view.ts: the station in 3D", 2, constant("src/station-view.ts", "ICON")],
+  ["Step", "src/app/journey-steps.ts: what comes, on a stop's board", 2, (({ train, tram, bus, boat, cable }) => ({ train, tram, bus, boat, cable }))(constant("src/app/journey-steps.ts", "MODE_ICON"))],
+  ["Station", "src/station-view.ts: the station in 3D", 2, (({ up, down }) => ({ up, down }))(constant("src/station-view.ts", "ICON"))],
   ["Tour", "src/onboarding.ts, onboarding.css: the demo's signs, its button to go faster, the tick of a choice", 2, {
     ...constant("src/onboarding.ts", "ICONS", { svg: (inner) => inner }),
     fast: `<svg viewBox="0 0 24 24" fill="currentColor">${path(/svg\('<path d="([^"]+)" \/>'\)\}<span><b>Hold/.exec(read("src/onboarding.ts"))[1])}</svg>`,
@@ -256,7 +256,7 @@ function drawn(icon, width, isAlong) {
   return `WebIcon(${size}width: ${own}, [${parts.join(", ")}]${cap}${tile}${isAlong ? ", isAlong: true" : ""})`;
 }
 // Those that point on or back along the words: the other way where one reads from the right. All others stay as they are drawn (a turn left is one everywhere).
-const ALONG = new Set(["K.back", "K.right", "K.go", "Bar.back", "Bar.plan", "Settings.chevron", "Card.back", "Card.go", "Step.chevron"]);
+const ALONG = new Set(["K.back", "K.right", "K.go", "Bar.back", "Bar.plan", "Settings.chevron", "Card.back", "Card.go"]);
 for (const at of ALONG) { const [g, id] = at.split("."); if (!GROUPS.some(([name, , , icons]) => name === g && Object.keys(icons).some((k) => camel(k) === id))) fail(`no icon ${at}`); }
 const NAMED = new Set(["Glyph"]);
 const RESERVED = new Set(["return", "case", "switch", "in", "is", "as", "default"]);

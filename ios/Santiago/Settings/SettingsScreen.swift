@@ -109,6 +109,8 @@ struct SettingsScreen: View {
     @State private var confirmClearHistory = false
     @State private var historyCleared = false
     @State private var path = NavigationPath()
+    /// Its groups have their places: it can be scrolled to one.
+    @State private var isLaid = false
 
     var body: some View {
         @Bindable var store = store
@@ -131,12 +133,14 @@ struct SettingsScreen: View {
                         #endif
                     }
                     .padding(EdgeInsets(top: 8, leading: 16, bottom: 40, trailing: 16))
+                    .onGeometryChange(for: Bool.self) { $0.size.height > 0 } action: { isLaid = $0 }
                 }
                 .scrollIndicators(.hidden)
                 .scrollDismissesKeyboard(.interactively)
                 .safeAreaInset(edge: .top, spacing: 0) { head }
                 // (also while it is open: the notice about the walking speed leads to that)
-                .onChange(of: app.settingsPlace, initial: true) { _, place in if let place { go(to: place, scroll) } }
+                .onChange(of: app.settingsPlace, initial: true) { go(scroll) }
+                .onChange(of: isLaid) { go(scroll) }
             }
             .background(Palette.spBg.ignoresSafeArea())
             .navigationTitle(Text("Settings"))
@@ -161,14 +165,13 @@ struct SettingsScreen: View {
         .background(Palette.spBg.ignoresSafeArea())
     }
 
-    private func go(to place: SettingsPlace, _ scroll: ScrollViewProxy) {
+    /// To where it was opened at.
+    private func go(_ scroll: ScrollViewProxy) {
+        guard let place = app.settingsPlace, !place.isSection || isLaid else { return }
         app.settingsPlace = nil
         guard place.isSection else { return path = NavigationPath([place]) }
         path = NavigationPath()
-        Task {
-            try? await Task.sleep(for: .milliseconds(30)) // (it is laid out by then, and only on its way up)
-            scroll.scrollTo(place, anchor: .top)
-        }
+        scroll.scrollTo(place, anchor: .top)
     }
 
     // MARK: Groups

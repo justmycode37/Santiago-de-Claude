@@ -106,7 +106,7 @@ What is booked is kept on the device, and so is the followed journey itself, wit
 time, a platform, a cancellation or a walk of it is another, and as the app goes out of sight. Delays, platforms and alarms are so by the live times from the first moment, without a network too.
 If the app was ended on the way, it offers to go on with the journey when it is opened: "Go on" shows it as it was, at once and without a network (`JourneyStore.goOn`), **from where it
 starts and not from its first stop**, or the walk there would be missing from the map. Its live times are asked for as ever, also those of a ride that should be over by now but was not heard of since
-(it may have become later meanwhile; for 6 hours, and not where the engine knows nothing of it), the others of its trip once their list is opened, for the time that was picked, or "Leave now" (`KeptTrip.query`). "Your location" is where they are by then. A journey that should be over is asked for once more before it is given up,
+(it may have become later meanwhile; for 6 hours, and not where the engine knows nothing of it), the others of its trip once their list is opened, for the time that was picked (`KeptTrip.asked`; the journey is one of them). "Your location" is where they are by then. A journey that should be over is asked for once more before it is given up,
 and so is one the app slept through; where the engine is not reached, what was heard last counts.
 **A trip ends by itself** 10 minutes after they have arrived, or half an hour after its end once its live times have been asked for up to then (`isLongOver`, which also ends the position updates: out of sight
 the app runs on until that last question, and no longer). Where they are holds the end back only while a ride is ahead or something is heard: who stayed behind does not keep the trip going. A walk that was asked for
@@ -119,8 +119,8 @@ Without a network (a tunnel), or when no live times have come for 75 s, the page
 A journey planned on from another one has answers of its own: what was asked for the one before is dropped (`round` in `TrackingStore`).
 Other ends or another time in the guide's fields are another trip: it is planned in front of the guide (`AppModel.planFromGuide`), which goes on; the planner's fields then have the
 place of the bar. A vehicle's card and a line end with their place in the path, also under something else (`LiveVehiclesStore.left`).
-"Replan" goes on from the vehicle they are on, unless that is cancelled (`rideOn`), else from where they are. A journey that is opened or followed ends "Already on board?" and its search (`OnboardStore.end`).
-"Replan" and "Update route" take each other's place (`OneByOne`): the later choice wins. Both plan from the trip as it was at "Start"
+"Replan" and "Update route" take each other's place (`OneByOne`): the later choice wins. On board "Replan" plans on from that vehicle, as below
+(`ridesOn`; not where it is cancelled, or leaves out the stop they were to get on at and no position has shown them on it), else from where they are. Both plan from the trip as it was at "Start"
 (`FollowedTrip`: its ends, the vias still ahead with what is left of the stay at the first), never from the fields of the timetable page, which may be closed or on another
 trip by then. The options are the settings as they are at that moment: step-free chosen on the way counts for the next new way or walk. It is kept on the device with the journey. With the new way the page is on this trip again; without an
 answer it stays as it was.

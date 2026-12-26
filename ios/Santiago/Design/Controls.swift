@@ -14,7 +14,7 @@ struct Fab: View {
     init(_ icon: WebIcon, size: CGFloat = 22, line: CGFloat? = nil, label: LocalizedStringKey, isOn: Bool = false, action: @escaping () -> Void) {
         (look, self.label, self.action) = (FabLabel(icon, size: size, line: line, isOn: isOn), label, action)
     }
-    /// With a symbol of the system's: for a screen that is not made anew yet.
+    /// With a symbol of the system's: over the station in 3D.
     init(_ symbol: String, label: LocalizedStringKey, isOn: Bool = false, action: @escaping () -> Void) {
         (look, self.label, self.action) = (FabLabel(symbol, isOn: isOn), label, action)
     }
@@ -306,11 +306,6 @@ struct RoundButton: View {
          label: LocalizedStringKey, floats: Bool = false, action: @escaping () -> Void) {
         (sign, self.label, self.haptic, self.action) = (AnyView(Icon(icon, size: glyph, line: line)), label, haptic, action)
         look = Look(size: size, ground: floats ? Palette.surface : ground, ink: ink, floats: floats)
-    }
-    /// With a symbol of the system's, yellow where it is what the card is mostly opened for: for a screen that is not made anew yet.
-    init(_ symbol: String, label: LocalizedStringKey, isMain: Bool = false, action: @escaping () -> Void) {
-        (sign, self.label, haptic, self.action) = (AnyView(Image(systemName: symbol).font(.system(size: 15, weight: .semibold))), label, .select, action)
-        look = Look(size: 36, ground: isMain ? Palette.brand : Palette.tonal, ink: isMain ? Palette.onBrand : Palette.ink, floats: false)
     }
 
     var body: some View {

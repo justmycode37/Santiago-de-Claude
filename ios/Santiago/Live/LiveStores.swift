@@ -32,11 +32,8 @@ struct LiveStores: ViewModifier {
             .environment(live.onboard)
             .environment(reminders)
             .onChange(of: wanted) { _, _ in vehicles.update() }
-            // (with the sheet too once that is gone, so that it does not empty on its way out)
-            .onChange(of: app.path) { old, now in
-                let gone = old.filter { !now.contains($0) }
-                if app.inSheet != nil { vehicles.left(gone) } else if !gone.isEmpty { Task { try? await Task.sleep(for: .milliseconds(450)); vehicles.left(gone) } }
-            }
+            // (once the sheet is gone, so that it does not empty on its way out)
+            .onChange(of: app.stillOpen) { old, now in vehicles.left(old.filter { !now.contains($0) }) }
             // (.inactive is a call, a pulled-down centre or the app switcher: the vehicles go on; only the background stops them)
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active {
@@ -55,7 +52,8 @@ struct LiveStores: ViewModifier {
             // (they come wherever in the app the traveller is and whatever they have open, with the app in front)
             .task(id: scenePhase == .active ? awaitedKey : nil) { if let l = awaited { await app.journeys.keepAwaited(l) { isMoving } } }
             .onChange(of: reminders.rules.leave == nil) { _, isGone in if isGone { app.journeys.forgetAwaited() } }
-            .onChange(of: tracking.isTracking) { _, on in if !on { live.hasEnded() } }
+            .onChange(of: tracking.isTracking) { _, on in if on { live.onboard.end() } else { live.hasEnded() } }
+            .onChange(of: app.path) { old, now in live.onboard.opened(now, since: old) }
             .onChange(of: ReminderCenter.words) { _, _ in
                 tracking.relabel()
                 syncLeave()

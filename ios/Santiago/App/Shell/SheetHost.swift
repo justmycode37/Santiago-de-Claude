@@ -66,6 +66,7 @@ struct SheetHost: View {
         }
         // (a card on the map, or nothing at all: all of the map is free)
         .onChange(of: isFree, initial: true) { _, isFree in if isFree { app.sheetHeight = 0 } }
+        .onChange(of: shown) { _, now in app.shown = now?.route }
         .onChange(of: panel == nil) { _, isGone in if isGone, !isFree { app.sheetHeight = cover } }
         .onChange(of: search.list, initial: true) { _, now in if let now { list = now } }
     }

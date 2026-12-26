@@ -206,13 +206,10 @@ final class SportWayLayer: MapLayer {
         surface.setShapes(way.map { shapes($0, night: surface.theme.night) } ?? [])
         surface.setMarkers(way.map { $0.route == nil ? [] : [end($0)] } ?? [])
         if !store.isShown { fitted = nil }
-        if let way, own, way.route != nil, fitted != way.fit {
-            fitted = way.fit
-            let all = way.options.flatMap { $0.legs.flatMap { $0.path.map(\.coordinate) } }
-            Task { [app] in
-                try? await Task.sleep(for: .milliseconds(50)) // (its card is as high as it will be then)
-                app.map.fit(all, maxZoom: 16)
-            }
+        // (once its card is open: the map keeps the way in what that leaves free, as high as it gets with it)
+        if let way, own, let whole = way.whole, fitted != whole, app.path.contains(.outdoor(.way(sport))) {
+            fitted = whole
+            app.map.fit(way.options.flatMap { $0.legs.flatMap { $0.path.map(\.coordinate) } }, maxZoom: 16)
         }
     }
 

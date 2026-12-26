@@ -1,4 +1,4 @@
-/// Behind `GroundShader.source`: over the aerial pictures the houses have their colours from there.
+/// The houses, in the web's tones and light (`WorldLook`, `lit`).
 enum BuildingShader {
     static let source = """
     struct Corner { short x, y, z; ushort building; char nx, ny, nz; uchar way; };
@@ -61,7 +61,7 @@ enum BuildingShader {
         return softly(hazed(w, c, in.p), 1);
     }
 
-    fragment float4 buildingFragment(Out in [[stage_in]], constant World& w [[buffer(0)]], const device Ground& g [[buffer(1)]], texture2d_array<float> pages [[texture(0)]]) { return buildingColour(in, w); }
+    fragment float4 buildingFragment(Out in [[stage_in]], constant World& w [[buffer(0)]]) { return buildingColour(in, w); }
 
     // Roofs without walls, those of glass too: a thin sheet of light grey, one of four samples of each pixel left open, on its posts, and a soft shadow under it.
     vertex Out canopyVertex(uint i [[vertex_id]], constant World& w [[buffer(0)]], constant Place& place [[buffer(2)]],
@@ -108,7 +108,7 @@ enum BuildingShader {
     // (its lower and its upper side both draw it)
     fragment float4 canopyShadowFragment(Shadow in [[stage_in]]) { return float4(0, 0, 0, in.much); }
 
-    fragment float4 buildingFading(Out in [[stage_in]], constant World& w [[buffer(0)]], const device Ground& g [[buffer(1)]], constant float& shown [[buffer(2)]], texture2d_array<float> pages [[texture(0)]], texture2d<float> sight [[texture(1)]]) {
+    fragment float4 buildingFading(Out in [[stage_in]], constant World& w [[buffer(0)]], constant float& shown [[buffer(2)]]) {
         if (shown >= 0 ? dithered(in.at, shown) : !dithered(in.at, 1 + shown)) discard_fragment();
         return buildingColour(in, w);
     }

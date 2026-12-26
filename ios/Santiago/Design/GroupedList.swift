@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// A `List` in the web settings' colours, for screens that are not made anew yet: those are a scroll view with `SetGroup`s.
+/// A `List` in the web settings' colours, for rows that are put in order or swiped away; else a page of Settings is a `SetPage` with `SetGroup`s.
 struct GroupedList<Content: View>: View {
     private let content: Content
     private let top: CGFloat

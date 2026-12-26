@@ -32,12 +32,9 @@ struct SportWayScreen: View {
         }
         .accessibilityLabel(Text(verbatim: sport.routeTitle))
         // (the map shows the whole way over the card, however high that is)
-        .onChange(of: showsSteps) { _, _ in
-            Task {
-                try? await Task.sleep(for: .milliseconds(60))
-                store.showWhole()
-            }
-        }
+        .onChange(of: showsSteps) { _, _ in store.showWhole() }
+        // (another way chosen, or another speed: the card may grow or shrink, the map stays)
+        .onChange(of: way) { was, now in if now?.leavesMap(after: was) == true { app.map.sheetPulled() } }
     }
 
     private func head(_ way: SportStore.Way?) -> some View {

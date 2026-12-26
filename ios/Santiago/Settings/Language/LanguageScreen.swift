@@ -62,7 +62,7 @@ struct LanguageScreen: View {
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 
-    /// The tick is seen on it before the page closes.
+    /// The tick is seen on it before the page closes, as long as on the web.
     private func choose(_ language: AppLanguage) {
         settings.settings.language = language.code
         chosen?.cancel()

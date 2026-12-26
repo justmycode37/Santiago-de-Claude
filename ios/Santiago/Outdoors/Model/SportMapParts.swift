@@ -161,6 +161,7 @@ nonisolated extension SportGeo {
 
 nonisolated extension SportBox {
     init(_ b: GeoBox) { self.init(b.west, b.south, b.east, b.north) }
+    var center: SportPoint { SportPoint((west + east) / 2, (south + north) / 2) }
     var geoBox: GeoBox { GeoBox(west: west, south: south, east: east, north: north) }
 }
 

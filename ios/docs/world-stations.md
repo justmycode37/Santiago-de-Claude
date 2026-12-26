@@ -3,7 +3,7 @@
 Every railway, rack railway, metro and funicular stop of Switzerland as a solid thing: platforms at their measured height, tracks, roofs on
 columns, stairs one can look into, signs. In the drawn map's whites and greys, never photorealistic: every face one even tone, its form only from light and
 soft shade, no edge lines and no seams. What is a line in reality stays one: rails, the safety line, wires. Colours: the houses' own, with a breath of petrol on the walls (times (0.97, 1.01, 1.03) dark, (0.97, 0.99, 0.995) light) and none on roofs (`petrol`, `kRoofPetrol` in `WorldShaders.common`, shared with
-the houses), platforms and ballast plain grey. Canopies without walls and glass are the houses' see-through sheet (`sheetOf`) with a soft shadow on what lies below.
+the houses), platforms and ballast plain grey. Canopies without walls and glass are the houses' see-through sheet (`sheetOf`) with a soft shadow on what lies below. They, the stairs, the letters and the glass may lie beside every platform (Bern's Baldachin on Bubenbergplatz): they have a box of their own (`aside`) and are drawn when that is in view, too.
 
 A script bakes each station once on the Mac into a short description (outlines, lines, heights). The app carries all of them, and builds
 the meshes off the main thread when a station comes near.
@@ -43,6 +43,7 @@ refuses what is damaged.
 
 - **Painted, not built**: sleepers, ballast, rails far away and the safety line are drawn by the shader along a ribbon, softened by
   the pixel's size. They cost no triangles, do not flicker and never pop; only near by real rails lie on top.
+- **Short pieces** between two switches (under 3 m) are kept: without them a track ends there, as at 18 stations until version 12 (Thayngen, Göschenen's last metres to the Gotthard).
 - **Ballast** lies right across between neighbouring tracks and up to the kerbs (`beds` in `shape.py`), so no strip of land shows between them.
 - **Wires** end where a roof lies below them (`open_sky`), and fade out by 180 m, before they turn into a haze.
 - **Above the land** (rebuilt after the scan, or on a bridge the terrain does not know) platforms get walls down to it, tracks piers (`supports`): nothing floats.

@@ -268,7 +268,7 @@ struct PlaceActions: View {
     }
 }
 
-// On its way out: rows of a `List`, for a screen that is not made anew yet.
+// Rows of a `List`.
 extension View {
     func groupedRow() -> some View { listRowInsets(EdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 16)) }
     func sheetRow(separator: Visibility = .hidden, top: CGFloat = 0, bottom: CGFloat = 0) -> some View {

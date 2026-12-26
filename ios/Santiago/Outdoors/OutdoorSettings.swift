@@ -6,7 +6,7 @@ struct SportPreferences: View {
     let sport: Sport
     @Environment(Outdoors.self) private var outdoors
     @State private var asksToDelete = false
-    @State private var isDeleted = false
+    @State private var deleted = false
 
     var body: some View {
         let store = outdoors.store(sport), recorder = store.recorder, isSki = sport == .ski
@@ -25,7 +25,7 @@ struct SportPreferences: View {
             if !recorder.history.isEmpty {
                 SetAction(isSki ? "Delete my ski history" : "Delete my bike history", hasLine: true) { asksToDelete = true }
                     .alert(Text(isSki ? "Delete the skiing speeds measured on this device?" : "Delete the riding speeds measured on this device?"), isPresented: $asksToDelete) {
-                        Button("Delete", role: .destructive) { store.deleteHistory(); isDeleted = true }
+                        Button("Delete", role: .destructive) { store.deleteHistory(); deleted = true }
                         Button("Cancel", role: .cancel) {}
                     }
             }
@@ -33,7 +33,7 @@ struct SportPreferences: View {
         if let stats = recorder.stats { SportStatsTable(sport: sport, stats: stats) }
         if let mine = recorder.mine { SetFoot(Text(verbatim: mine.note(sport))) }
         SetFoot("Turning it off keeps what was measured. Removed and added back, the add-on tracks again: turn it off first.")
-        if isDeleted, recorder.history.isEmpty { SetFoot(isSki ? "Ski history deleted." : "Bike history deleted.") }
+        if deleted, recorder.history.isEmpty { SetFoot(isSki ? "Ski history deleted." : "Bike history deleted.") }
     }
 }
 

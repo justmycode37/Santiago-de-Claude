@@ -55,6 +55,7 @@ Listeners are kept weakly by their owner (`self`): no need to remove them. One o
 
 ```swift
 app.map.show(coordinate, zoom: 16)
+app.map.show(coordinate, zoom: 17, down: 0.28)  // so far down the screen, whatever covers it by then
 app.map.reveal(coordinate, zoom: 15.5)         // something was opened: only when it is not in sight (`isInSight`)
 app.map.fit(coordinates, maxZoom: 17)          // north up, in the free part
 app.map.setCamera(center: c, zoom: 17, heading: 90, pitch: 45, duration: 0.8)   // nil keeps what it is

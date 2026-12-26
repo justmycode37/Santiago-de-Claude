@@ -152,9 +152,6 @@ final class LiftStates {
     /// Not older than twelve hours.
     private func fresh(_ area: String) -> LiftRadar.Status? { known[area].flatMap { LiftRadar.isFresh($0.updated, now: now()) ? $0 : nil } }
 
-    /// For Ski day, which looks at when each lift was reported.
-    func dayStatus(_ area: String) -> LiftRadar.Status? { mayAsk(area) ? fresh(area) : nil }
-
     func isClosed(_ area: String, _ lift: Int) -> Bool { isOn && fresh(area).map { $0.open.indices.contains(lift) && $0.open[lift] == false } == true }
 
     /// The lifts of the bike map's area that are closed on the ski map, of whose areas alone it is known. Both maps have a lift from the same line of
@@ -170,8 +167,11 @@ final class LiftStates {
         guard isOn, let s = fresh(area.id) else { return nil }
         let states = SportLiftRow.rows(area, .ski).compactMap { s.open.indices.contains($0.index) ? s.open[$0.index] : nil }
         guard !states.isEmpty else { return nil }
-        return (String(localized: "\(states.count(where: \.self)) of \(states.count) reported lifts open"), LiftRadar.credit(s.updated, LiftRadar.asOf(s.updated.at, now: now())))
+        return (String(localized: "\(states.count(where: \.self)) of \(states.count) reported lifts open"), LiftRadar.credit(s.time(s.updated), now: now()))
     }
+
+    /// For Ski day, which looks at when each lift was reported.
+    func dayStatus(_ area: String) -> LiftRadar.Status? { mayAsk(area) ? fresh(area) : nil }
 
     /// Whether a lift is open; nil: not known.
     func isOpen(_ area: String, _ lift: Int) -> Bool? { isOn ? fresh(area).flatMap { $0.open.indices.contains(lift) ? $0.open[lift] : nil } : nil }
@@ -183,8 +183,7 @@ final class LiftStates {
     func line(_ area: SportArea, _ lift: Int) -> (text: String, source: String?)? {
         guard isOn, area.lifts.indices.contains(lift) else { return nil }
         let s = fresh(area.id)
-        return LiftRadar.line(area.lifts[lift], open: s.flatMap { $0.open.indices.contains(lift) ? $0.open[lift] : nil },
-                              told: s.flatMap { $0.at.indices.contains(lift) ? $0.at[lift] : nil }, now: now())
+        return LiftRadar.line(area.lifts[lift], open: s.flatMap { $0.open.indices.contains(lift) ? $0.open[lift] : nil }, updated: s?.time(ofLift: lift), now: now())
     }
     /// While a lift's state is on its way.
     static var checking: String { String(localized: "Checking whether it is open…") }

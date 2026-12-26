@@ -215,6 +215,10 @@ final class AppModel {
     var hasPage: Bool { !pages.isEmpty }
     /// What is open in the sheet, seen or under a page.
     var inSheet: SheetRoute? { path.last { $0.sheet != nil } }
+    /// What the sheet shows, also while it slides away (`SheetHost`).
+    var shown: SheetRoute?
+    /// What is open, and what the sheet still shows of what is not: only what is gone from here can be emptied unseen.
+    var stillOpen: [SheetRoute] { path + (shown.map { path.contains($0) ? [] : [$0] } ?? []) }
     /// The card at the foot of the map, over the sheet.
     var panel: SheetRoute? { path.last { $0.sheet != nil || $0.isPanel }.flatMap { $0.isPanel ? $0 : nil } }
 
