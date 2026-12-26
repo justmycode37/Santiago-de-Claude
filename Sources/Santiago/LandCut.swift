@@ -289,9 +289,12 @@ private nonisolated struct Cutter {
             draw(i, j)
         }
         look(low, high)
+        // (nor does it go on behind the step's head: thin pieces stand on that, with only a third of them before the brim's end)
+        let front = ring[1] - ring[0], back = Self.cross(front, ring[3] - ring[0])
+        func isBefore(_ i: Int32) -> Bool { let d = Self.cross(front, corners[Int(i)].at - ring[0]); return back > 0 ? d <= back : d >= back }
         for i in near {
             let t = pieces[Int(i)], m = (corners[Int(t.a)].at + corners[Int(t.b)].at + corners[Int(t.c)].at) / 3
-            guard m.x > low.x, m.x < high.x, m.y > low.y, m.y < high.y, Self.holds(ring, m) else { continue }
+            guard m.x > low.x, m.x < high.x, m.y > low.y, m.y < high.y, isBefore(t.a), isBefore(t.b), isBefore(t.c), Self.holds(ring, m) else { continue }
             pieces[Int(i)].isHidden = true
             lower(t.a, c.crown); lower(t.b, c.crown); lower(t.c, c.crown)
         }
