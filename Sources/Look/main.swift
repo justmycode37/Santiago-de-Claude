@@ -16,7 +16,7 @@ if ProcessInfo.processInfo.environment["PROFILE_ONLY"] != nil {
 }
 
 // The land after the cuts: the same as before?
-var asked = 0, other = 0, most = 0.0, tiles = 0, triangles = (0, 0), hidden = (0, 0), skirts = 0.0
+var asked = 0, other = 0, far = 0, most = 0.0, tiles = 0, triangles = (0, 0), hidden = (0, 0), skirts = 0.0
 for i in stride(from: 0, to: new.file.fronts.count, by: CommandLine.arguments.count > 1 ? Int(CommandLine.arguments[1])! : 40) {
     let f = new.file.fronts[i], g = old.file.fronts[i]
     guard f.at == g.at, f.top == g.top, f.left == g.left, f.rightEnd == g.rightEnd else { continue }
@@ -35,18 +35,18 @@ for i in stride(from: 0, to: new.file.fronts.count, by: CommandLine.arguments.co
         skirts = max(skirts, abs(Double(ma.parts[16].count) - Double(mb.parts[16].count)))
         for y in 0..<60 { for x in 0..<60 {
             let u = (Double(x) + 0.37) / 60, v = (Double(y) + 0.61) / 60, d = Double(abs(sa.spot(u, v)!.height - sb.spot(u, v)!.height))
-            asked += 1; if d > 0.05 { other += 1 }; most = max(most, d)
+            asked += 1; if d > 0.05 { other += 1 }; if d > 0.11 { far += 1 }; if d > most { most = d; print("  so far at most \(d) m at \(k.level) \(k.x) \(k.y) \(u) \(v)") }
         } }
     }
 }
-print("\(tiles) tiles: \(other) of \(asked) heights are more than 5 cm other than before, at most \(most) m; triangles \(triangles), corners left out \(hidden), skirts at most \(skirts) corners other")
+print("\(tiles) tiles: \(other) of \(asked) heights are more than 5 cm other than before, \(far) more than 11 cm, at most \(most) m; triangles \(triangles), corners left out \(hidden), skirts at most \(skirts) corners other")
 
 /// How much longer all tiles with cuts take at their first opening than without: every so many of them.
 if CommandLine.arguments.count > 2 {
     var keys: [Santiago.TileKey: Int] = [:]
     for f in new.file.fronts { for level in 14...17 { keys[Santiago.LandGrid.key(level, f.place)] = level } }
     let data = LandTests.tile(60, low: 400, high: 1500, normals: true) { x, y in 700 + 300 * x + 200 * sin(y * 20) }
-    var all: [Int: [(ratio: Double, cuts: Int)]] = [:]
+    var all: [Int: [(ratio: Double, cuts: Int)]] = [:], full: [(Double, String)] = []
     for (n, (k, level)) in keys.sorted(by: { ($0.value, $0.key.x, $0.key.y) < ($1.value, $1.key.x, $1.key.y) }).enumerated() where n % 12 == 0 {
         let r = Santiago.LandGrid.rect(k)
         var a = Double.infinity, b = a, cuts = 0
@@ -55,8 +55,11 @@ if CommandLine.arguments.count > 2 {
             t = now(); let blob = try Santiago.LandMesh(Santiago.QuantizedMesh(data), k).blob(), c = new.changes(in: r, level: level); _ = Santiago.LandSheet(k, Santiago.LandCut.apply(c.cuts, tubes: c.tubes, to: blob, k)); b = min(b, now() - t)
             cuts = c.cuts.count
         }
+        let c = new.changes(in: r, level: level).cuts, was = old.cuts(in: Old.LandGrid.rect(Old.TileKey(level, Int(k.x), Int(k.y))), level: level).count
+        full.append((b / a, "level \(level) at \(String(format: "%.4f %.4f", atan(sinh(.pi * (1 - r.north - r.south))) * 180 / .pi, (r.west + r.east) * 180 - 180)): \(String(format: "%.2f", a)) → \(String(format: "%.2f", b)) ms, \(was) → \(c.count) cuts: \(c.filter { $0.least != nil }.count) behind and over, \(c.filter { $0.most != nil && !$0.mouth.isEmpty }.count) ways in, \(c.filter { $0.most != nil && $0.mouth.isEmpty }.count) pieces of galleries and tubes"))
         all[level, default: []].append((b / a, cuts))
     }
+    for f in full.sorted(by: { $0.0 > $1.0 }).prefix(8) { print("tiles: \(String(format: "%.2f", f.0)) times, \(f.1)") }
     for (level, v) in all.sorted(by: { $0.key < $1.key }) {
         let r = v.map(\.ratio).sorted(), c = v.map(\.cuts).sorted()
         print("tiles: level \(level), \(v.count) of them with \(c[c.count / 2]) cuts in the middle and up to \(c[c.count - 1]): \(String(format: "%.2f in the middle, %.2f at nine of ten, %.2f at most", r[r.count / 2], r[r.count * 9 / 10], r[r.count - 1])) times")

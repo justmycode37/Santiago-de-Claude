@@ -56,14 +56,35 @@ nonisolated extension TunnelIndex {
 
     /// The land has a gallery's roof as its own: that goes, down to the way in it. On the open side the step's foot is up to a metre and a half outside of the edge.
     private func below(_ r: TunnelFile.Roof, _ rough: Double, _ out: inout [LandCut]) {
-        let some = Array(file.corners[r.corners]), frame = LocalFrame(r.place), beyond = 1.5 + min(4, rough)
-        for (i, (a, b)) in zip(some, some.dropFirst()).enumerated() {
-            let long = max(0.05, simd_distance(a.middle, b.middle)), d = TunnelMouth.unit(b.middle - a.middle), e = TunnelMouth.unit(a.right - a.left), g = TunnelMouth.unit(b.right - b.left)
-            // (pieces lie over each other a little; before a tunnel there is a wall at once)
-            func lap(_ end: TunnelFile.Roof.End) -> Double { end == .open ? beyond : end == .tunnel ? 0 : 0.4 }
-            let p = d * (i == 0 ? -lap(r.first) : -0.4), q = d * (i == some.count - 2 ? lap(r.last) : 0.4), left = r.isOpenLeft ? beyond : 0, right = r.isOpenRight ? beyond : 0
-            if let c = LandCut(most: r.sea + a.floor, least: nil, frame, [a.left - e * left + p, a.right + e * right + p, b.right + g * right + q, b.left - g * left + q], from: a.middle, slope: d * ((b.floor - a.floor) / long)) { out.append(c) }
+        let all = Array(file.corners[r.corners]), frame = LocalFrame(r.place), beyond = 1.5 + min(4, rough), beside = (left: r.isOpenLeft ? beyond : 0, right: r.isOpenRight ? beyond : 0)
+        // (pieces lie over each other a little; before a tunnel there is a wall at once)
+        func lap(_ end: TunnelFile.Roof.End) -> Double { end == .open ? beyond : end == .tunnel ? 0 : 0.4 }
+        let edges = all.map { c in let e = TunnelMouth.unit(c.right - c.left); return (left: c.left - e * beside.left, right: c.right + e * beside.right) }
+        var from = 0
+        while from < all.count - 1 {
+            var to = from + 1, deep = 0.0
+            while to + 1 < all.count, let d = Self.even(all, edges, from, to + 1) { to += 1; deep = d }
+            let a = all[from], b = all[to], long = max(0.05, simd_distance(a.middle, b.middle)), slope = TunnelMouth.unit(b.middle - a.middle) * ((b.floor - a.floor) / long)
+            var left = edges[from...to].map(\.left), right = edges[from...to].map(\.right)
+            let p = TunnelMouth.unit(all[from + 1].middle - a.middle) * (from == 0 ? lap(r.first) : 0.4), q = TunnelMouth.unit(b.middle - all[to - 1].middle) * (to == all.count - 1 ? lap(r.last) : 0.4), n = to - from
+            left[0] -= p; right[0] -= p; left[n] += q; right[n] += q
+            if let c = LandCut(most: r.sea + a.floor - deep, least: nil, frame, left.reversed() + right, from: a.middle, slope: slope) { out.append(c) }
+            from = to
         }
+    }
+    /// Whether so much of a gallery is straight and even enough to be one cut: its way climbs evenly to 10 cm, and its edges go on all along.
+    /// - Returns: how much lower the cut has to be than its way at the first corner, so that no land comes up through that; nil: it is not
+    private static func even(_ all: [TunnelFile.Corner], _ edges: [(left: SIMD2<Double>, right: SIMD2<Double>)], _ from: Int, _ to: Int) -> Double? {
+        let a = all[from], way = all[to].middle - a.middle, long = simd_length(way), d = TunnelMouth.unit(way), rise = (all[to].floor - a.floor) / max(0.05, long)
+        guard long < 80 else { return nil }
+        var low = 0.0, high = 0.0
+        for i in from...to {
+            for p in [all[i].left, all[i].right] { let off = all[i].floor - a.floor - simd_dot(p - a.middle, d) * rise; low = min(low, off); high = max(high, off) }
+            guard i > from else { continue }
+            let step = all[i].middle - all[i - 1].middle
+            guard simd_dot(step, d) > 0.94 * simd_length(step), simd_dot(edges[i].left - edges[i - 1].left, d) > 0, simd_dot(edges[i].right - edges[i - 1].right, d) > 0 else { return nil }
+        }
+        return high - low < 0.1 ? -low : nil
     }
 
     /// Metres the land beside a hole goes with it.

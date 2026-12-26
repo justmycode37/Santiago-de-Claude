@@ -271,17 +271,27 @@ nonisolated struct LandMesh: Sendable {
         parts = blob.array(1, as: Part.self)
         guard head.count == 4, parts.count == 17, head.allSatisfy(\.isFinite), (0...1e7).contains(head[2]), (0...1e8).contains(head[3]) else { return nil }
         (low, range, points) = (head[0], head[1], blob.array(2, as: Point.self))
-        let n = points.count
-        triangles = n <= Self.narrow ? blob.array(3, as: UInt16.self).map { UInt32($0) } : blob.array(3, as: UInt32.self)
-        guard n == Int(head[2]), triangles.count == Int(head[3]), triangles.allSatisfy({ $0 < n }) else { return nil }
+        let n = points.count, count = Int(head[3])
         // Whole triangles, the parts one after the other from the first corner on, and behind what is not drawn the skirt. (`LandCut` goes by that, and by none of the surface's points being beside the tile or one of the skirt's.)
         var at = 0
         for p in parts[..<16] {
             guard Int(p.first) == at, p.count % 3 == 0, [p.west, p.north, p.east, p.south].allSatisfy({ (0...Self.full).contains($0) }) else { return nil }
             at += Int(p.count)
         }
-        let surface = points.firstIndex { $0.x >= Self.hang } ?? n, first = Int(parts[16].first)
-        guard at <= first, first % 3 == 0, first + Int(parts[16].count) == triangles.count, points[..<surface].allSatisfy({ $0.y <= 32767 }), triangles[..<first].allSatisfy({ $0 < surface }) else { return nil }
+        let first = Int(parts[16].first), short = n <= Self.narrow
+        guard n == Int(head[2]), blob.size(3) == count * (short ? 2 : 4), at <= first, first % 3 == 0, first + Int(parts[16].count) == count else { return nil }
+        // (no more than that is asked of each number, all of it in one go: thousands of tiles are read)
+        func corners<T: FixedWidthInteger & UnsignedInteger & BitwiseCopyable>(_ type: T.Type) -> (all: [UInt32], surface: UInt32, skirt: UInt32) {
+            blob.read(3, as: type) { t in
+                var all = [UInt32](repeating: 0, count: count), surface: UInt32 = 0, skirt: UInt32 = 0
+                for i in 0..<first { let c = UInt32(truncatingIfNeeded: t[i]); all[i] = c; surface = max(surface, c) }
+                for i in first..<count { let c = UInt32(truncatingIfNeeded: t[i]); all[i] = c; skirt = max(skirt, c) }
+                return (all, surface, skirt)
+            }
+        }
+        let c = short ? corners(UInt16.self) : corners(UInt32.self), surface = points.firstIndex { $0.x >= Self.hang } ?? n
+        guard c.surface < surface, c.skirt < n, points[..<surface].allSatisfy({ $0.y <= 32767 }) else { return nil }
+        triangles = c.all
     }
 
     func blob() throws -> TileBlob {
@@ -289,7 +299,7 @@ nonisolated struct LandMesh: Sendable {
         w.add([low, range, Float(points.count), Float(triangles.count)])
         w.add(parts)
         w.add(points)
-        if points.count <= Self.narrow { w.add(triangles.map { UInt16($0) }) } else { w.add(triangles) }
+        if points.count <= Self.narrow { w.add(triangles.map { UInt16(truncatingIfNeeded: $0) }) } else { w.add(triangles) }
         return try w.blob()
     }
 }
