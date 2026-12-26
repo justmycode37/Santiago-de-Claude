@@ -12,10 +12,11 @@ loaded (`src/inline/look.ts` sets `<html data-look="13">` and adds `shell.css`; 
 - **Three sizes**: `phone` up to 699 px and `between` up to 999 px have the symbols at the foot with the strip above
   them, and the menu slides over the page. On a `desktop` that menu is the sidebar (`src/shell/menu.ts`): no bar, no edge,
   the page runs on under it and is blurred more the further left (`menu-veil.ts` makes the shape from where the words
-  stand). The two lines fold it away (`data-sidebar="open|folded"`, remembered; below 1064 px it starts folded).
+  stand). The two lines fold it away (`data-sidebar="open|folded"`, remembered; below 1084 px it starts folded).
 - **The desktop's row**: strip, where I am, layers, 54 px high, 420 px wide in all, at `--content-left`; the compass beside
   it. It stands still between Now and the map. Below it (`--l-below`) is what is open, `--l-column` wide. The buttons'
   places are in `shell.css`; what they do is in `map-buttons.ts`.
+- **The sidebar's plus** grows into "New trip" under the mouse or with the keyboard on it; a click opens the trip at once.
 - **Over a photo** the sidebar's words are white: what a page shows as `.look-cover`, and the satellite map.
 - **On `<html>`** for the styles: `data-look`, `data-page`, `data-size`, and `data-busy` while something of the app
   needs the map or the window (a journey, a place, the search: `BUSY`). The page steps aside until it closes.
@@ -23,7 +24,7 @@ loaded (`src/inline/look.ts` sets `<html data-look="13">` and adds `shell.css`; 
   camera reads it.
 - **Colours**: the two blocks at the top of `shell.css`, light and dark, and nowhere else. The app's older names
   (`--navy`, `--sun`, `--surface` …) point to them, so its sheets, the settings and the station view follow.
-- **Where content begins at the left**: `--content-left`, on `<html>`: 0 on a phone and in between; on a desktop 232 px beside
+- **Where content begins at the left**: `--content-left`, on `<html>`: 0 on a phone and in between; on a desktop 252 px beside
   the sidebar, 76 px while that is folded. Everything that stands on a page starts there.
 - **Corners** are Apple's continuous ones: `border-radius: var(--corner-24); corner-shape: var(--corner);` (6, 8, 10, 14, 16,
   18, 20, 22, 24, 26, 28, 30). The curve lies within 0.1 px on the iPhone's; without `corner-shape` it is the plain radius.
@@ -65,6 +66,22 @@ The app's own sheet, engine and steps (`src/app/sheet*.ts`) with another head, f
 - **On the map** (`src/app/route13.ts`): the same layers, calmer: rides without a dark outline, walks as grey dots, below
   the ground too (`xray.ts`); lines without a colour of their own are petrol (`lineColor`).
 - **Sizes** are the iPhone's: 54 px for the time, 40 px for the strip with its middle at 14, a line of 10 px.
+
+## Now
+
+`now.ts` is the page and its one timer (just after each minute, when something shown goes, every second for half a minute
+while your place is looked for, else every 15 s). It rests while the page is not on show.
+
+- `now-rules.ts`, `now-targets.ts`: the iPhone app's rules without the page: which card comes first, what it says, when it is
+  asked again, pins, "Remove" and its way back. `tools/test_look_now.mts` has the app's own test cases; a rule that changes
+  there changes here too.
+- `now-option.ts`: from a journey of the engine to what a card shows. One that is cancelled or misses a change is none.
+- `now-cards.ts`: the cards. One plan a card, side by side, again after 90 s, when all of them have gone or 200 m further on.
+- `now-here.ts`: the boards of the three stops nearest to you, every 30 s. Rows are kept by service, and what is read stays
+  where it is on the screen (`steady()` in `now-bits.ts`).
+- `now-swipe.ts` (touch), `now-menu.ts` (right click, long press), `P` and Delete on the card under the mouse or the focus.
+  A swipe that begins within 24 px of either edge of the window is left to the browser, for Back and Forward.
+- `now-way.ts`: on a desktop the card's way on the map beside it, after the mouse has rested on the card.
 
 ## New texts without conflicts
 

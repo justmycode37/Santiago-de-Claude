@@ -49,9 +49,13 @@ export function start(show: (page: Page) => void = go): Menu {
   const pages = PAGES.map((p) => row('big', PAGE_NAME[p], p, () => show(p)));
   pages.forEach((b, i) => b.firstElementChild!.after(icon(`${PAGES[i]}-on`, 26, 'on')));
   const words = h('nav', 'look-menu-words', ...pages, h('h2', null, 'More'), ...MORE.map(([name, ic, run]) => row('', name, ic, run)));
+  // The sidebar's plus grows into "New trip" under the mouse (shell.css); on a phone that button stands beside the tools and they have the search
+  const plusWord = h('span', null, 'New trip'), plus = kBtn('look-plus', null, closed(openSearchFrom), icon('plus'), plusWord);
+  new ResizeObserver(() => plus.style.setProperty('--word', `${Math.ceil(plusWord.offsetWidth)}px`)).observe(plusWord);
+  const tools = h('div', 'look-menu-tools look-glass', plus, kBtn('look-menu-search', 'Search', closed(openSearch), icon('search')), themeButton(''), kBtn('', 'Settings', closed(() => SETTINGS.open()), icon('gear')));
   const foot = h('div', 'look-menu-foot',
     kBtn('look-new', null, closed(openSearchFrom), icon('plus', 20), h('span', null, 'New trip')),
-    h('div', 'look-menu-tools look-glass', kBtn('', 'Search', closed(openSearch), icon('search')), themeButton(''), kBtn('', 'Settings', closed(() => SETTINGS.open()), icon('gear'))));
+    tools);
   const blurs = [h('div', 'look-blur more'), h('div', 'look-blur most')];
   const menu = h('div', 'look-menu', h('div', 'look-blur soft'), ...blurs, h('div', 'look-menu-in', words, foot));
   words.setAttribute('aria-label', 'Menu');
