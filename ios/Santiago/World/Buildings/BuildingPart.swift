@@ -42,6 +42,12 @@ final class BuildingPart: WorldPart {
     /// The camera the choice was last made for, and when. New tiles: it is made again.
     private var chosen: (eye: SIMD3<Double>, look: SIMD3<Double>, anchor: SIMD2<Double>, at: Double)?, isStale = true
     private var quality = Budget.Quality(), moved: Int?
+    private var landVersion = -1, lastPlane = SIMD2<Double>(.nan, .nan)
+    private var motion = WorldPrefetch.Motion()
+    private var lookAheadPoint: CLLocationCoordinate2D?
+    /// Distances of already-loaded visible cells from the latest `choose` pass so `wish` applies the exact `crowd` cell ceiling before downloading.
+    private var knownVisibleDistances: [Double] = []
+    private(set) var visibleCellBudget = Budget.calls
     private var tight = 1.0, full = -Double.infinity
     /// Farther away nothing is drawn: there are too many cells in view to draw each. And whether the choice made is still to be asked for.
     private var crowd = Double.infinity, isWishing = false
@@ -49,7 +55,9 @@ final class BuildingPart: WorldPart {
     private var misses = true
     /// The view moved, or all cells were cleared: `misses` is not known for this view until the next `wish`.
     private var needsWish = true
-    var isReady: Bool { !misses && !needsWish }
+    var isReady: Bool { !misses && !needsWish && !store.isBusy }
+    /// Wishes chosen in the latest `wish` frame (exposed for tests).
+    private(set) var lastWishes: [TileQueue.Wish] = []
     /// `low`: how much of their height the houses still lack.
     private struct Draw { var cell: StandingCell, level: BuildingLevel, shown: Float, low: Float = 0 }
     private var draws: [Draw] = []
@@ -62,21 +70,51 @@ final class BuildingPart: WorldPart {
             let sets = store.sets, fetch = feed.fetch
             source = feed.add(BuildingSource(sets: sets, lost: { [weak self] in Task { @MainActor in await self?.lost(sets, fetch) } })) { [weak self] key, blob in
                 guard let self, store.sets == sets else { return }
-                let now = ProcessInfo.processInfo.systemUptime
-                if !store.put(key, blob, gpu, now: now) { (full, gpu.arena.isRefused) = (now, true) }
-                isStale = true
+                store.putAsync(
+                    key, blob, gpu,
+                    now: { ProcessInfo.processInfo.systemUptime },
+                    onFull: { [weak self] in
+                        self?.full = ProcessInfo.processInfo.systemUptime
+                        gpu.arena.isRefused = true
+                    },
+                    done: { [weak self] in
+                        self?.isStale = true
+                        feed.arrived()
+                    }
+                )
             }
         }
         if replacings != world.replacings { (replacings, store.replacing) = (world.replacings, world.replacing) }
+        // Refresh frustum wishes as terrain refines or tilt/plane settles (throttled to 0.1 s, zero wakeups at rest).
+        let groundVersion = world.ground?.version ?? -1
+        if groundVersion != landVersion { (landVersion, isStale) = (groundVersion, true) }
+        let plane = SIMD2(frame.shift, max(frame.rise, WorldFrame.rise(pitch: frame.pitch)))
+        if !(abs(plane.x - lastPlane.x) <= 1 && abs(plane.y - lastPlane.y) <= 0.05 && (plane.y != 1 || lastPlane.y == 1)) {
+            (lastPlane, isStale) = (plane, true)
+        }
         // (no room a while ago: now there may be some)
         if full > -.infinity, now - full > gpu.arena.pause { (full, isStale) = (-.infinity, true) }
+        lookAheadPoint = world.lean ? nil : motion.lookAhead(for: frame)
         let anchor = SIMD2(frame.anchor.x, frame.anchor.y)
         let cameraMoved = chosen.map { simd_distance($0.eye, frame.eye) > 2 || simd_dot($0.look, frame.look) < 0.99995 || $0.anchor != anchor } ?? true
         if cameraMoved { needsWish = true }
         let has = cameraMoved || quality != world.quality || reserve != after(world)
         var waits = has || isStale
-        // (ten times a second is often enough; in between the same cells are drawn from where the camera is)
-        if waits, now - (chosen?.at ?? -1) >= 0.1 { choose(frame, world); waits = true } else {
+        // Wait for bundled z6/z9 terrain (~10 ms locally) while land is loading before the very first building wish so Frame 1 never projects the frustum at sea level (shift = 0).
+        if frame.zoom >= BuildingChoice.zoom, world.ground != nil, store.cells.isEmpty,
+           world.height(at: frame.middle) == nil,
+           world.ground?.isAtWork == true || world.feed.isBusy {
+            needsWish = true
+            misses = true
+            return true
+        }
+        // (ten times a second is often enough; on the very first empty-store frame, wish immediately instead of wasting a frame)
+        let wishNow = chosen == nil && store.cells.isEmpty
+        if waits, now - (chosen?.at ?? -1) >= 0.1 {
+            choose(frame, world)
+            if wishNow && isWishing { wish(frame, world) }
+            waits = true
+        } else {
             if isWishing { wish(frame, world) }
             if waits, !has { world.soon(0.1); waits = false }
         }
@@ -136,15 +174,24 @@ final class BuildingPart: WorldPart {
         let reach = limits.reach * world.quality.radius
         let isLoading = world.feed.isBusy
         var seen: [(away: Double, triangles: SIMD4<Int32>)] = [], near: [Double] = []
+        var nearCalls = 0
         for c in store.cells.values {
             let box = c.box(frame)
             c.away = simd_distance(simd_clamp(frame.eye, box.low, box.high), frame.eye)
             // (also those that are left out for being too many: there may be room for them again)
             guard frame.sees(low: box.low, high: box.high) else { continue }
-            if c.away <= reach { near.append(c.away) }
+            if c.away <= reach {
+                near.append(c.away)
+                nearCalls += c.canopies.reduce(c.parts.count) { $0 + ($1 ? 3 : 0) }
+            }
             if !c.fade.isGone(now) { seen.append((c.away, c.triangles)) }
         }
-        crowd = BuildingDetail.within(near, most: max(80, world.quality.calls - world.calls - reserve), now: crowd)
+        // Count cells as cells (converting remaining draw-call budget by measured calls-per-cell, defaulting to 1.5 before cells load).
+        let callBudget = max(80, world.quality.calls - world.calls - reserve)
+        let callsPerCell = near.isEmpty ? 1.5 : max(1.0, Double(nearCalls) / Double(near.count))
+        visibleCellBudget = max(60, Int((Double(callBudget) / callsPerCell).rounded(.down)))
+        knownVisibleDistances = near
+        crowd = BuildingDetail.within(near, most: visibleCellBudget, now: crowd)
         // (the land and the landmarks are counted by now; the trees come after)
         let most = max(100_000, min(Budget.triangles.buildings, Budget.triangles.all - Budget.triangles.trees - world.triangles))
         tight = BuildingDetail.tight(seen, focal: frame.focal, most: most, now: tight)
@@ -167,11 +214,22 @@ final class BuildingPart: WorldPart {
         guard let source else { return }
         // No room a moment ago: nothing new until some of it is free again.
         misses = false
-        guard frame.zoom >= BuildingChoice.zoom, full == -.infinity else { world.feed.want(source, []); return }
+        guard frame.zoom >= BuildingChoice.zoom, full == -.infinity else { lastWishes = []; world.feed.want(source, []); return }
         let limits = world.lean ? BuildingChoice.Limits.lean : BuildingChoice.Limits()
-        let list = BuildingChoice.wishes(frame, store.sets.sets, limits, reach: min(crowd, limits.reach * world.quality.radius), land: world.height(at: frame.middle) ?? frame.shift, isKnown: store.isKnown)
         // (from where one stands to a little beyond the middle of the picture)
         let near = TileQueue.rank(away: min(2500, simd_length(frame.eye - SIMD3(frame.anchor.metres(frame.middle), 0)) * 1.4))
+        let list = BuildingChoice.wishes(
+            frame, store.sets.sets, limits,
+            reach: min(crowd, limits.reach * world.quality.radius),
+            land: world.height(at: frame.middle) ?? frame.shift,
+            cellHeights: { world.ground?.cellHeights(west: $0, south: $1, east: $2, north: $3) },
+            lookAhead: world.lean ? nil : lookAheadPoint,
+            maxVisible: visibleCellBudget,
+            knownVisibleDistances: knownVisibleDistances,
+            nearRank: near,
+            isKnown: store.isKnown
+        )
+        lastWishes = list
         misses = list.contains { $0.rank < near }
         world.feed.want(source, list)
     }
@@ -239,7 +297,7 @@ final class BuildingPart: WorldPart {
 
     func shrink() {
         guard let gpu else { return }
-        if world?.isSeen == false { draws = []; store.clear(gpu); (misses, needsWish) = (true, true) } else { store.shrink(gpu, now: ProcessInfo.processInfo.systemUptime) }
+        if world?.isSeen == false { draws = []; store.clear(gpu); motion.reset(); lookAheadPoint = nil; (misses, needsWish) = (true, true) } else { store.shrink(gpu, now: ProcessInfo.processInfo.systemUptime) }
         // (what was on its way may have been given up with it: `TileFeed.rest`)
         isStale = true
     }

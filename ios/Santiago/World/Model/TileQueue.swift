@@ -4,6 +4,7 @@ import Foundation
 nonisolated struct TileKey: Hashable, Sendable {
     var level: Int32, x: Int32, y: Int32
     init(_ level: Int, _ x: Int, _ y: Int) { (self.level, self.x, self.y) = (Int32(level), Int32(x), Int32(y)) }
+    init(level: Int32, x: Int32, y: Int32) { (self.level, self.x, self.y) = (level, x, y) }
 }
 
 /// What to load next, of all sources together: the logic of `TileFeed`, without a clock, a network or a disk.
@@ -26,6 +27,9 @@ nonisolated struct TileQueue: Sendable {
     var host: [Int: String] = [:]
     /// Sources that paint the ground itself (`TileSource.isGround`), plus the rank cutoff for urgent bare-ground pipe priority (roots, coarse covers, and near bare pages).
     static let urgentGroundRank: Float = 150
+    /// Ranks at or above this threshold mark speculative off-screen prefetch (e.g. `BuildingChoice.round`)
+    /// that must wait until no visible tile (`rank < offscreenRank`) is running or runnable.
+    static let offscreenRank: Float = 1_000_000
     var urgentGroundSources: Set<Int> = []
     private var wishes: [Job: Float] = [:]
     /// Subset of `wishes` belonging to `urgentGroundSources` with `rank < urgentGroundRank` so `TileFeed.pump()` checks ground urgency in O(1) without scanning all wishes.
@@ -85,17 +89,32 @@ nonisolated struct TileQueue: Sendable {
         return start(now: now, upTo: room, maxSlow: slowRoom) { _ in true }
     }
 
+    /// True when at least one visible tile (`rank < offscreenRank`) is currently running or runnable.
+    func hasVisibleWork(now: Double, ignorePause: Bool = false, matching keep: (Job) -> Bool = { _ in true }) -> Bool {
+        for job in running where wishes[job].map({ $0 < Self.offscreenRank }) ?? false { return true }
+        for (job, rank) in wishes where rank < Self.offscreenRank {
+            if !running.contains(job), (failed[job]?.until ?? 0) <= now,
+               (pauses[job.source] ?? 0) <= now || (ignorePause && keep(job)) {
+                return true
+            }
+        }
+        return false
+    }
+
     /// Starts up to `room` queued jobs matching `keep`, capping `slow` sources at `slowRoom` (and optionally fast sources at `fastRoom`)
     /// so fast sources (land, ground) and reserved slow sources (near buildings) never starve each other during cap transitions.
+    /// Speculative off-screen jobs (`rank >= offscreenRank`) wait until all visible work (`rank < offscreenRank`) is done or backing off.
     mutating func start(now: Double, upTo room: Int, maxFast fastRoom: Int? = nil, maxSlow slowRoom: Int, minSlow: Int = 0, ignorePause: Bool = false, matching keep: (Job) -> Bool) -> [Job] {
         pauses = pauses.filter { $0.value > now }
         guard room > 0 else { return [] }
+        let allowOffscreen = !hasVisibleWork(now: now, ignorePause: ignorePause, matching: keep)
         func isBefore(_ a: (job: Job, rank: Float), _ b: (job: Job, rank: Float)) -> Bool { (a.rank, a.job.key.level, a.job.key.x, a.job.key.y, a.job.source) < (b.rank, b.job.key.level, b.job.key.x, b.job.key.y, b.job.source) }
         // (a few of a thousand, after every tile that comes: they are picked, not all of them sorted)
         func pick(_ limit: Int, isSlow: Bool) -> [(job: Job, rank: Float)] {
             var next: [(job: Job, rank: Float)] = []
             guard limit > 0 else { return next }
             for (job, rank) in wishes where slow.contains(job.source) == isSlow {
+                if !allowOffscreen, rank >= Self.offscreenRank { continue }
                 let w = (job: job, rank: rank)
                 if next.count == limit, !isBefore(w, next[limit - 1]) { continue }
                 guard !running.contains(job), (failed[job]?.until ?? 0) <= now, (ignorePause || pauses[job.source] == nil), keep(job) else { continue }

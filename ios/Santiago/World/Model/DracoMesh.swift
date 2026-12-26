@@ -455,6 +455,9 @@ private nonisolated final class DracoDecoder {
     let memory: DracoMemory
     private(set) var positions: [Float] = [], corners: [Int32] = [], batches: [Int32] = []
     private(set) var splitWalkSteps = 0
+    /// At most fifty million decoded or skipped attribute symbols per mesh.
+    private var symbolWork = 0
+    static let maxSymbolWork = 50_000_000
     private var bytes: DracoBytes
     private let position: Int, batch: Int?
     private var faces = 0
@@ -1154,9 +1157,12 @@ private nonisolated final class DracoDecoder {
     /// The whole numbers written for an attribute; nil for one that is only passed over.
     private func numbers(_ a: Attribute, _ count: Int, _ m: DracoCorners, _ o: Order?) throws -> UnsafeMutablePointer<Int32>? {
         let n = count * a.parts
+        let parts = a.coding == 3 ? 2 : a.parts, total = a.coding == 3 ? count * 2 : n
+        let (nextWork, workOverflow) = symbolWork.addingReportingOverflow(total)
+        guard !workOverflow, nextWork <= Self.maxSymbolWork else { throw Failure.damaged }
+        symbolWork = nextWork
         if a.coding == 0 { return try plainNumbers(a, count) }
         guard a.coding <= 3 else { throw Failure.unsupported("coding \(a.coding)") }
-        let parts = a.coding == 3 ? 2 : a.parts, total = a.coding == 3 ? count * 2 : n
         let method = try bytes.signedByte(), wrap = method == -2 ? 0 : try bytes.signedByte()
         let used = (a.id == position || a.id == batch) && a.coding != 3 ? o : nil
         let out: UnsafeMutablePointer<Int32>? = used == nil ? nil : try memory.raw(max(1, total), as: Int32.self)

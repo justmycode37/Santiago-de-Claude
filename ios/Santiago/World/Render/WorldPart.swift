@@ -82,6 +82,11 @@ protocol WorldGround: AnyObject {
     var heights: WorldHeights { get }
     /// How far off that height may still be, metres: finer land may be on its way. nil: it is not known at all.
     func off(at p: CLLocationCoordinate2D) -> Double?
+    /// Conservative terrain elevation bounds `(low, high)` in metres above sea level over a degree rectangle,
+    /// including approximation error of the finest loaded mesh; `nil` where no terrain covers the rectangle yet.
+    func heightRange(west: Double, south: Double, east: Double, north: Double) -> (low: Double, high: Double)?
+    /// Same as `heightRange`, plus `isCoarse == true` when any covering tile is still coarse (`<= z10`).
+    func cellHeights(west: Double, south: Double, east: Double, north: Double) -> (low: Double, high: Double, isCoarse: Bool)?
     /// Whether it covers the picture: then the sky is drawn behind it, and the flat map gives way.
     var isThere: Bool { get }
     /// How many of its own pictures of the ground are there: until then the flat map's lies on it (`FlatSight`).
@@ -98,6 +103,15 @@ extension WorldGround {
     var pictures: GroundPictures { .all }
     var isAtWork: Bool { false }
     func off(at p: CLLocationCoordinate2D) -> Double? { height(at: p) == nil ? nil : 0 }
+    func heightRange(west: Double, south: Double, east: Double, north: Double) -> (low: Double, high: Double)? {
+        let mid = CLLocationCoordinate2D(latitude: (south + north) * 0.5, longitude: (west + east) * 0.5)
+        guard let h = height(at: mid) else { return nil }
+        let err = off(at: mid) ?? 0
+        return (h - err, h + err)
+    }
+    func cellHeights(west: Double, south: Double, east: Double, north: Double) -> (low: Double, high: Double, isCoarse: Bool)? {
+        heightRange(west: west, south: south, east: east, north: north).map { ($0.low, $0.high, false) }
+    }
 }
 
 /// What a frame's parts share.

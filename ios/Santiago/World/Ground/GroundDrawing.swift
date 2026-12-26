@@ -6,6 +6,8 @@ import simd
 
 /// Draws a page of the ground, away from the main thread.
 actor GroundDrawing {
+    /// Raised whenever 3D ground page drawing logic changes without editing `ground-*.json` (3: cableways, 4: bridge-shape road caps, 5: ASTC/loading merge) so rendered page caches invalidate cleanly.
+    nonisolated static let drawVersion = 5
     /// A tile read, and which of its areas and lines each layer of the style takes: light and dark have layers of their own.
     private final class Read {
         let tile: VectorTile
@@ -582,7 +584,7 @@ actor GroundDrawing {
         c.setBlendMode(.copy)
         func draw(_ p: (blob: TileBlob, x: Int, y: Int)) {
             let data = p.blob.read(0, as: UInt8.self) { Data($0) }
-            guard let s = CGImageSourceCreateWithData(data as CFData, nil), let image = CGImageSourceCreateImageAtIndex(s, 0, nil) else { return }
+            guard let s = PhotoSource.imageSource(data), let image = CGImageSourceCreateImageAtIndex(s, 0, nil) else { return }
             c.draw(image, in: CGRect(x: m + p.x * side, y: n - m - (p.y + 1) * side, width: side, height: side))
         }
         for p in parts where (0...1).contains(p.x) && (0...1).contains(p.y) { draw(p) }

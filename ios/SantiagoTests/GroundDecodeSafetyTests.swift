@@ -270,7 +270,7 @@ import Testing
     }
 
     /// An aerial picture is kept as it came, unless its head states a size no tile has: it would be unpacked to that.
-    @Test func aPictureOfAnAbsurdSizeIsRefused() throws {
+    @Test func aPictureOfAnAbsurdSizeIsRefused() async throws {
         func picture(_ side: Int) throws -> Data {
             let c = try #require(CGContext(data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
             c.setFillColor(CGColor(red: 0.3, green: 0.5, blue: 0.2, alpha: 1))
@@ -293,6 +293,24 @@ import Testing
             #expect(throws: TileBlob.Failure.damaged, "\(width) × \(height)") { _ = try PhotoSource().decode(bad, key) }
         }
         #expect(throws: TileBlob.Failure.damaged) { _ = try PhotoSource().decode(Data([0xff, 0xd8]), key) }
+
+        // A cached photo blob read from disk (from before the side limit existed) must also be refused before pixel decode.
+        var bad = good
+        bad.replaceSubrange(at..<at + 4, with: [UInt8(65_500 >> 8), UInt8(65_500 & 255), UInt8(65_500 >> 8), UInt8(65_500 & 255)])
+        var wBad = TileBlob.Writer(); wBad.add([UInt8](bad))
+        let badBlob = try wBad.blob()
+        let size = GroundPages.full * GroundPages.full * 4
+        let raw = UnsafeMutableRawPointer.allocate(byteCount: size, alignment: 16)
+        defer { raw.deallocate() }
+        let mem = GroundMaker.Memory(to: raw)
+        _ = await GroundDrawing.photos([(badBlob, 0, 0)], mem)
+        let px = raw.bindMemory(to: UInt32.self, capacity: GroundPages.full * GroundPages.full)
+        let center = (GroundPages.margin + 64) * GroundPages.full + (GroundPages.margin + 64)
+        #expect(px[center] == 0x00f4_f4f4, "cached oversized photo blob must not be decoded or drawn")
+        // Confirm a valid 256×256 cached photo blob draws normally into the same slot.
+        let goodBlob = try #require(try PhotoSource().decode(good, key))
+        _ = await GroundDrawing.photos([(goodBlob, 0, 0)], mem)
+        #expect(px[center] != 0x00f4_f4f4, "valid 256×256 cached photo blob must draw normally")
     }
 
     /// `VectorTile` must still decode completely even when called from a cancelled Task (`TileFeed` `always: true`).
