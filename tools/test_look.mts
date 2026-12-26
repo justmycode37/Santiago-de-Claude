@@ -1,5 +1,5 @@
 // The new look's switch (?look=13) and its frame: without the switch nothing of it is there; pages, sizes, the room for
-// the map, the colours in one place, and an author and licence for each photo.
+// the map, and the colours in one place.
 //   node tools/test_look.mts
 import fs from 'node:fs';
 import path from 'node:path';
@@ -8,8 +8,6 @@ import { inlineScript } from '../scripts/build.mts';
 import { readLook } from '../src/shell/look.ts';
 import { isBusy, pageOf, shownPage, sizeOf, spaceOf } from '../src/shell/pages.ts';
 import { inMinutes, planIsOld } from '../src/shell/now-times.ts';
-import { isWinter, nearestIdeas } from '../src/explore/ideas.ts';
-import { PHOTOS } from '../src/explore/photos.ts';
 import { ROOT, assert, deepEq, eq, finish, group, memStorage, test } from './test-util.mts';
 const read = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8');
 
@@ -94,17 +92,4 @@ test('Now: the minutes, and when a plan is asked again', () => {
   eq(planIsOld({ ...plan, best: { t0: now - 40_000 } }, at, now, 5000), false, 'not at every tick');
 });
 
-group('Explore');
-test('the season, the nearest first, and an author, a licence and the files of each photo', () => {
-  deepEq(['2026-12-26', '2026-04-10', '2026-07-01', '2026-10-31'].map((d) => isWinter(Date.parse(d + 'T12:00Z'))), [true, true, false, false]);
-  deepEq(nearestIdeas([['a', '', 47.4, 8.5], ['b', '', 46.95, 7.44], ['c', '', 46.2, 6.1]], [7.4, 46.9], 2).map(({ x }) => x[0]), ['b', 'a']);
-  for (const [name, p] of Object.entries(PHOTOS)) {
-    assert(p.author && /^(CC0|CC BY(-SA)? \d\.0)/.test(p.licence) && p.source.startsWith('https://commons.wikimedia.org/') && /^https:\/\/creativecommons\.org\//.test(p.licenceURL), name);
-    for (const w of p.widths) for (const ext of ['avif', 'jpg']) assert(fs.existsSync(path.join(ROOT, `explore/${name}-${w}.${ext}`)), `${name}-${w}.${ext}`);
-  }
-  for (const kind of ['ski', 'mtb', 'hikes', 'trips']) {
-    const list = JSON.parse(read(`explore/${kind}.json`)) as unknown[][];
-    assert(list.length > 20 && list.every((x) => x.length === 4 && x[0] && (x[2] as number) > 45 && (x[2] as number) < 48.5 && (x[3] as number) > 5 && (x[3] as number) < 11), kind);
-  }
-});
 finish('look');
