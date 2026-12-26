@@ -6,9 +6,9 @@ bridges a landmark stands for are there and none of the others lies in its model
 
 Usage: python ios/scripts/prove-bridges.py [--ends] [--gaps folder]        (with the Python of `landmarks/`, which reads the models; some seconds, or some minutes with the ends or the gaps)
 """
-import argparse, collections, json, math, pathlib, struct, sys, zlib
+import argparse, collections, json, math, pathlib, sys
 import numpy as np
-import bridge_gaps
+import bridge_file, bridge_gaps
 from concurrent.futures import ThreadPoolExecutor
 from swiss_land import crossed, heading, land, metres, strip, surface, things
 
@@ -29,7 +29,7 @@ OSM_WORDS = {w: word for word, ways in {  # railway bridges of OpenStreetMap's w
 LOOKED_AT = set("""08824C3C 382F07AA 9FC48492 AA2C9097 6D289000 8D7E03BA 999020AB A3A1EE3D 0108B8A8 05B7E63E 19471239 252539E5 5D44D3B0 77905DC4 850A59A3 87D60F3C 97525700 9BF4CCAF A49B6933 B21E3D4A B39E553C BA2E13C1 BFFAC7A4 CB3EE1E9 E5A95E3A E610E22F FD30C79D 23039F77 7D84E202 8586C97B B42C488F""".split())
 # Footbridges that climb more than a metre for each metre at one place, 2 m long, in the survey's own line of them: steps at an end.
 STEEP = set("7354D3A0 5693064A 1A829DC3 8316CE16 516B6D6E 0FC482B1 1909625C".split())
-KINDS, STRUCTURES = ["rail", "narrow", "motorway", "road", "lane", "path", "stairs", "tram"], ["-", "beam", "arch", "truss", "suspension", "cable-stayed", "dam"]
+KINDS, STRUCTURES = ["rail", "narrow", "motorway", "road", "lane", "path", "stairs", "tram"], ["-", "beam", "arch", "truss", "suspension", "cable-stayed", "dam", "ramp"]
 # Name, place, kind, structure, metres above the sea of the deck there (swissTLM3D as the web app's bridges have it), and how far that may be off.
 KNOWN = [("Kornhausbrücke, Bern", 7.44848, 46.95061, (3,), 2, 545, 5), ("rails over the Aare, Bern", 7.44119, 46.95257, (0,), 2, 540, 2), ("Landwasserviadukt", 9.67598, 46.68095, (1,), 2, 1052.5, 2.5),
          ("Hardbrücke, Zürich", 8.51704, 47.38508, (2, 3, 4), None, 411, 5), ("Sitter, SOB", 9.32431, 47.39973, (0,), None, 686, 4), ("Ganterbrücke", 8.05227, 46.29527, (3,), None, 1450, 21),
@@ -38,38 +38,7 @@ KNOWN = [("Kornhausbrücke, Bern", 7.44848, 46.95061, (3,), 2, 545, 5), ("rails 
          ("Nydeggbrücke, Bern", 7.45875, 46.94845, (3,), None, 520, 1), ("Feldstrasse, Zug", 8.51651, 47.17995, (0,), None, 424.5, 0.4)]
 
 
-def read(data=None):
-    data = data or FILE.read_bytes()
-    magic, version, size = data[:4], *struct.unpack("<II", data[4:12])
-    raw = zlib.decompress(data[12:], -15)
-    assert magic == b"SNBR" and version == 2 and len(raw) == size
-    n, m = struct.unpack("<II", raw[:8])
-    cols, at = [], 8
-    while at < len(raw):
-        k, = struct.unpack("<I", raw[at:at + 4])
-        cols.append(raw[at + 4:at + 4 + k])
-        at += 4 + k
-    assert at == len(raw) and len(cols) == 16
-
-    def numbers(c):
-        b = np.frombuffer(c, np.uint8)
-        ends = np.flatnonzero(b < 128)
-        starts = np.concatenate([[0], ends[:-1] + 1])
-        out = np.zeros(len(ends), np.int64)
-        for k in range(int((ends - starts).max(initial=0)) + 1):
-            on = starts + k <= ends
-            out[on] |= (b[(starts + k)[on]] & 127).astype(np.int64) << (7 * k)
-        return out
-    steps = lambda c: np.cumsum((lambda v: (v >> 1) ^ -(v & 1))(numbers(c)))
-    counts, way = numbers(cols[0]), np.frombuffer(cols[1], np.uint8)
-    out = dict(counts=counts, way=way & 15, joined=way >> 4 & 3, cut=way >> 6 & 1, opens=way >> 7, structure=np.frombuffer(cols[2], np.uint8) & 127, climbs=np.frombuffer(cols[2], np.uint8) >> 7, width=numbers(cols[3]) / 100, id=np.frombuffer(cols[4], "<u4"), body=numbers(cols[5]) - 1,
-               line=np.stack([steps(cols[6]) / 4e6, steps(cols[7]) / 4e6, steps(cols[8]) / 100], axis=1), bodies=numbers(cols[9]), body_structure=np.frombuffer(cols[10], np.uint8) & 15, body_climbs=np.frombuffer(cols[10], np.uint8) >> 7,
-               spine=np.stack([steps(cols[11]) / 4e6, steps(cols[12]) / 4e6, steps(cols[13]) / 100, steps(cols[14]) / 100, steps(cols[15]) / 100], axis=1))
-    assert len(way) == len(out["structure"]) == len(out["width"]) == len(out["id"]) == len(out["body"]) == n and len(out["bodies"]) == m
-    assert not (np.frombuffer(cols[10], np.uint8) & 64).any()
-    assert counts.sum() == len(out["line"]) and out["bodies"].sum() == len(out["spine"]) and out["body"].max() < m
-    out["first"] = np.concatenate([[0], np.cumsum(counts)])
-    return out
+def read(data=None): return bridge_file.read(data or FILE.read_bytes())
 
 
 def on_their_bodies(f):
