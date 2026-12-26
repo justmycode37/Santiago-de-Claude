@@ -200,6 +200,65 @@ struct MapHostTests {
         layer.surface.setShapes([])
         #expect(await until { world.shapesChanged(); return CablewayRopes.shared.lifts.isEmpty })
     }
+    /// A lift that is on the ski map and on the bikes', both shown: closed on the one it is on the other too, pale from afar and its ropes from near. While nothing is known,
+    /// and for a lift that only the bikes' map has, it is as open as ever.
+    @Test func theBikeMapsLiftsAreClosedWithTheSkiMaps() async throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { return }
+        await CablewayRopes.shared.load()
+        let world = try #require(WorldMap(host, device: device)), index = try #require(CablewayRopes.shared.index)
+        func way(_ i: Int) -> [CLLocationCoordinate2D] { index.ropes[i].map { r in r.spots.map { r.frame.place($0.p) } } ?? [] }
+        let two = Array(index.ropes.indices.lazy.filter { index.file.lines[$0].kind == .gondola && index.line(along: way($0)) == $0 }.prefix(2))
+        #expect(two.count == 2)
+        let ways = two.map { way($0).map { [$0.longitude, $0.latitude] } }, all = ways.joined(), lons = all.map { $0[0] }, lats = all.map { $0[1] }
+        let box = [lons.min()! - 0.01, lats.min()! - 0.01, lons.max()! + 0.01, lats.max()! + 0.01]
+        func json(_ o: Any) throws -> Data { try JSONSerialization.data(withJSONObject: o) }
+        func lift(_ n: Int) -> [String: Any] { ["n": ["Furi", "Riffelberg"][n], "k": "gondola", "c": ways[n]] }
+        let files = [
+            "ski/areas.json": try json([["id": "snow", "n": "Snow", "b": box]]), "ski/maps.json": try json([String: String]()),
+            "ski/snow.json": try json(["n": "Snow", "b": box, "places": [Any](), "lifts": [lift(0)], "pistes": [Any]()] as [String: Any]),
+            "mtb/areas.json": try json([["id": "trails", "n": "Trails", "b": box]]),
+            "mtb/trails.json": try json(["n": "Trails", "b": box, "places": [Any](), "lifts": [lift(1), lift(0)], "trails": [Any]()] as [String: Any]),
+        ]
+        let now = Date(), said = [
+            "index.json": try json(["resorts": [["id": "r1", "country": "ch", "location": ["lat": (box[1] + box[3]) / 2, "lon": (box[0] + box[2]) / 2]] as [String: Any]]]),
+            "r1.json": try json(["details": "details/report.json"]),
+            "report.json": try json(["updated_at": now.ISO8601Format(), "lifts": [["name": "Furi", "type": "gondola", "status": "closed"]]] as [String: Any]),
+        ]
+        let name = "map-host-tests-lifts", defaults = try #require(UserDefaults(suiteName: name)), folder = FileManager.default.temporaryDirectory.appending(path: name)
+        defaults.removePersistentDomain(forName: name)
+        defer { defaults.removePersistentDomain(forName: name); try? FileManager.default.removeItem(at: folder) }
+        let states = LiftStates(defaults: defaults, now: { now }) { url in
+            guard let a = said[url.lastPathComponent] else { throw URLError(.badServerResponse) }
+            return a
+        }
+        func store(_ sport: Sport) -> SportStore {
+            SportStore(sport, recorder: SportRecorder(sport, defaults: defaults, folder: folder), lifts: states, files: SiteFiles { files[$0] }, now: { now }, you: { nil })
+        }
+        let app = AppModel(kante: KanteClient(baseURL: nil)), ski = store(.ski), bike = store(.mtb)
+        model.add(SportMapLayer(app: app, store: ski))
+        model.add(SportMapLayer(app: app, store: bike, ski: ski))
+        let bikes = try #require(host.surfaces.last)
+        for s in [ski, bike] {
+            s.setOn(true)
+            await s.ready()
+            s.show(SportBox(box[0], box[1], box[2], box[3]), zoom: 12)
+        }
+        /// What the bikes' map draws from afar, a lift to its paleness, and what the world is told of the ropes.
+        func pale() -> [Int: Double] {
+            var out: [Int: Double] = [:]
+            for s in bikes.shapes.values.map(\.shape) where s.on == .rope {
+                guard case .lines(let lines) = s.geometry, s.isClosed == (s.alpha < 1) else { continue }
+                for l in lines { if let n = two.firstIndex(where: { index.line(along: l) == $0 }) { out[n] = s.alpha } }
+            }
+            return out
+        }
+        func near() -> [Int: Bool] { world.shapesChanged(); return CablewayRopes.shared.lifts }
+        #expect(await until { pale() == [0: 1, 1: 1] && near() == [two[0]: false, two[1]: false] }, "nothing is known: \(pale()) \(near())")
+        ski.setLiftStates(true)
+        #expect(await until { pale() == [0: 0.3, 1: 1] && near() == [two[0]: true, two[1]: false] }, "closed on the ski map: \(pale()) \(near())")
+        ski.setOn(false)
+        #expect(await until { pale() == [0: 1, 1: 1] && near() == [two[0]: false, two[1]: false] }, "the ski map is off: \(pale()) \(near())")
+    }
     private static func train() -> Traffic {
         let t = Traffic()
         t.begin(round: hb)

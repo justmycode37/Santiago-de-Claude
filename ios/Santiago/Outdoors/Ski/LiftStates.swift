@@ -157,6 +157,14 @@ final class LiftStates {
 
     func isClosed(_ area: String, _ lift: Int) -> Bool { isOn && fresh(area).map { $0.open.indices.contains(lift) && $0.open[lift] == false } == true }
 
+    /// The lifts of the bike map's area that are closed on the ski map, of whose areas alone it is known. Both maps have a lift from the same line of
+    /// OpenStreetMap: it is the one that goes the same way point by point (its number is another there, and at times its area).
+    func closed(in bikes: SportArea, asOf ski: some Sequence<SportArea>) -> Set<Int> {
+        guard isOn else { return [] }
+        let ways = Set(ski.lazy.filter { $0.box.intersects(bikes.box) }.flatMap { a in a.lifts.indices.filter { self.isClosed(a.id, $0) }.map { a.lifts[$0].path } })
+        return Set(bikes.lifts.indices.filter { ways.contains(bikes.lifts[$0].path) })
+    }
+
     /// "12 of 20 reported lifts open", of those whose state is known, and where that is from; nil: nothing is known.
     func summary(_ area: SportArea) -> (text: String, source: String)? {
         guard isOn, let s = fresh(area.id) else { return nil }

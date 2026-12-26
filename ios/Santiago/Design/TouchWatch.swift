@@ -29,8 +29,12 @@ final class TouchWatch: UIGestureRecognizer {
         fingers.formUnion(touches)
     }
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
-        guard !Self.isSwipe, let at = touches.first?.location(in: nil) else { return }
-        Self.isSwipe = hypot(at.x - start.x, at.y - start.y) > Self.tapReach
+        guard !Self.isSwipe, let touch = touches.first, case let at = touch.location(in: nil) else { return }
+        Self.isSwipe = hypot(at.x - start.x, at.y - start.y) > Self.tapReach || Self.isScrolling(touch.view)
+    }
+    /// The list or row the finger is on goes along with it: iOS can leave a slow finger on the button all the same.
+    private static func isScrolling(_ view: UIView?) -> Bool {
+        sequence(first: view, next: { $0?.superview }).contains { ($0 as? UIScrollView)?.isDragging == true }
     }
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) { lift(touches) }
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { lift(touches) }

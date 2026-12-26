@@ -28,7 +28,6 @@ Kante engine's `Plan` and `Departures` calls (`Kante/KanteClient.swift`).
 | `JourneyScenes.swift` | The scenes for pictures (DEBUG) |
 | `../Map/Layers/JourneyMapLayer.swift` | The chosen journey on the map |
 
-<<<<<<< HEAD
 **On a page or over the map.** The same two screens, by `EnvironmentValues.page`. "Where to?" from Now and Explore opens the timetable: a large heading, the trip's
 ends on a card, chips for when, via and options, and the connections below, from when to when first. While no destination is chosen there are the saved
 places and the latest searches (`TimetableOffers`); picking one keeps the time that is set. A connection is a page too, and what needs the map goes there
@@ -39,19 +38,6 @@ a page with the round map button goes back there when it is closed over the map 
 **One trip at a time.** Where a trip opens on a page it leaves the others (`PagePaths.keepOne`). A destination searched on another page than the trip's begins a new
 one: from where the traveller is, leaving now, by no stop on the way (`TripHost.isElsewhere`).
 
-||||||| parent of 3f1dd4d1c (Our work)
-**On a page or over the map.** The same two screens, by `EnvironmentValues.page`. "Where to?" from Now and Explore opens the timetable: a large heading, the trip's
-ends on a card, chips for when, via and options, and the connections below, from when to when first. While no destination is chosen there are the saved
-places and the latest searches (`TimetableOffers`); picking one keeps the time that is set. A connection is a page too, and what needs the map goes there
-with the trip: the round map button, a step that is tapped (`store.stepWanted`), Start. Going back from the timetable ends the trip, as ✕ and pulling the sheet down do
-over the map (`JourneyLinks`, `PagePaths.isLeft`, `JourneyStore.close`); a trip that is being followed is not ended by either (`followedID`). One that came from
-a page with the round map button goes back there when it is closed over the map (`AppModel.closeTrip`).
-
-**One trip at a time.** Where a trip opens on a page it leaves the others (`PagePaths.keepOne`). A destination searched on another page than the trip's begins a new
-one: from where the traveller is, leaving now, by no stop on the way (`TripHost.isElsewhere`).
-
-=======
->>>>>>> 3f1dd4d1c (Our work)
 **How old the list is.** Only the chosen journey is kept up to date live. Back on a list older than three minutes (from a journey, another page or another app) the
 journeys are asked for again without a word; until then, without an answer, or where pages were added to it, it says "As of 14:05" (`asOf`).
 
@@ -59,7 +45,7 @@ journeys are asked for again without a word; until then, without an answer, or w
 one. For "arrive by" that stands below the earlier ones: a new list goes to it, once (`JourneyStore.bestToShow`).
 
 **For VoiceOver.** Once a search the traveller asked for has ended, the list says so: "5 journeys found, the first at 12:04", or why there are none
-(`JourneyStore.tellOutcome`); after "Earlier" and "Later" how many more there are. Nothing is said of what the app asks for by itself, unless they wait for it.
+(`JourneyStore.tellOutcome`); after "Earlier" and "More" how many more there are. Nothing is said of what the app asks for by itself, unless they wait for it.
 
 The model, by what it answers:
 
@@ -94,7 +80,6 @@ The model, by what it answers:
   (`RoughStartNote`) with a button for the exact position and one for another start, and is planned again once the exact place is known.
 - `returned()` when the app comes to the front (asks for the live times, plans a "Leave now" list again once all of it has left),
   `keepCopy()` when it goes away. The store does the same itself when the network is back.
-<<<<<<< HEAD
 - **Up to three stops on the way** (`JourneyVia`, `store.vias`; changed as a list by `ViaRows.swift`, shown as one by `ViaStays`): `via` is the first and has those after it (`all`, `JourneyVia.chain`), so what
   keeps, saves, shares or follows a trip has them all; each has a stay, together 12 h at most. In a journey a via is named by its count from the last (`number`):
   the ones already visited go from the front. A change can have two of them. The engine's short link holds one only, so a trip with more is always
@@ -105,17 +90,6 @@ The model, by what it answers:
 - `replan(_:place:here:been:)` from under way: leaving now, without the vias that are behind (`been`, from the first). Like a refresh it leaves the journeys as
   they were where no answer comes, and says so in `notice`.
 - On the way they are changed from the followed journey ([live.md](live.md)).
-||||||| parent of 3f1dd4d1c (Our work)
-- `replan(_:place:here:isViaDone:)` from under way: leaving now, without the via once it is behind. Like a refresh it leaves the journeys as
-  they were where no answer comes, and says so in `notice`.
-=======
-- `vias`: up to three stops on the way (`JourneyVia.most`), in order and each with its own stay, 12 h for all together; `plan()` after changing
-  them. `vias.put(place, isMore: true)` adds one, without `isMore` it takes the place of the only one. Swapping the ends turns them round. The
-  engine leaves out a single via that is too close to an end (`viaLeftOut`), but refuses several: `failed` then says which rule they break. It gets
-  30 s for several. What was kept, saved or shared with one via still opens (`decodeVias`).
-- `replan(_:isFromHere:at:staysWithoutWay:)` for the trip that is followed ("Replan", another via). Like a refresh it leaves the journeys as
-  they were where no answer comes, and says so in `notice`. Changing vias under way is `TrackingStore`'s ([live.md](live.md)).
->>>>>>> 3f1dd4d1c (Our work)
 - `planOnboard(…)` and `showOnboard(_:)` for the journey from on board a vehicle.
 - While `isReadingLink`, nothing is planned until the link's record is there or the traveller picks a destination.
 - **A journey that cannot be made** says why in the place of "Leave in 5 min", in red and with "Replan": "S3 is cancelled", "S1 no longer stops at Thun", "Not enough time to change at Olten · IC 5 leaves 12:04"
@@ -125,24 +99,11 @@ The model, by what it answers:
 - Such a journey has "Next at 04:08" in Start's place, unless it is followed or its first ride has left (`needsAnother`; Start then leads to the trip and its "Replan"): of the list what leaves after now and whose rides and changes all work, the first after this one, else the last before it
   ("Next at 05:12 tomorrow" on another day; what is too late for "arrive by" comes last; `JourneyListModel.next`, nothing is asked for to draw it). Where the list has none it is "Other
   journeys": back to the list, which asks for later ones, and for "arrive by" for earlier ones first (`findOthers`). A cancellation stays until a newer answer says otherwise,
-<<<<<<< HEAD
   without a signal too (`JourneyRide.trouble`); on purpose not as on the web, which drops it after 100 s. The line of a ride that does not run
   is grey (`Rail.ink`), and in a pale row of the list the word "Cancelled" keeps its full red.
 - **The way home from there**: a journey that arrives in the evening has a line below its last stop, "Last way home from there · Leave by 00:06", or above the steps that it arrives after it. Asked while its page is on show (`LastWayStore.watchThere`, [now.md](now.md)).
-||||||| parent of 3f1dd4d1c (Our work)
-  without a signal too (`JourneyRide.trouble`); on purpose not as on the web, which drops it after 100 s. The line of a ride that does not run
-  is grey (`Rail.ink`), and in a pale row of the list the word "Cancelled" keeps its full red.
-=======
-  without a signal too (`JourneyRide.trouble`); on purpose not as on the web, which drops it after 100 s.
->>>>>>> 3f1dd4d1c (Our work)
 - **Start** opens `.tracking(id)`. The **leave reminder** (`Live/LeaveBell`, [live.md](live.md)) stands at the end of the first-action row. "Options" on the
-<<<<<<< HEAD
   trip's card has the stops on the way with their stays, Less outside and the way to the walking settings.
-||||||| parent of 3f1dd4d1c (Our work)
-  trip's card has the stay at the via, Less outside and the way to the walking settings.
-=======
-  trip's card has the stay at each via, Less outside and the way to the walking settings.
->>>>>>> 3f1dd4d1c (Our work)
 - Add-ons' parts of a trip ([outdoors.md](outdoors.md)): `TripAddons` in the environment. The list shows their `offers` above the
   journeys (`Views/TripOffers`), the timeline their `part` with the trip's own end, and rows, head and "Leave in …" count from
   their times (`SheetContext.span`).
@@ -209,13 +170,6 @@ is a tap away. Names that stand for a place in stored trips ("Your location", "M
 - Outside Switzerland walks are the engine's only. The web asks routing.openstreetmap.de where the engine finds no way and does not
   route abroad itself; today's engine does.
 - "Replan" asks only for the rest of a stay begun.
-<<<<<<< HEAD
-||||||| parent of 3f1dd4d1c (Our work)
-- "Replan" drops a via that is behind the traveller without asking "Have you been to …?", and asks only for the rest of a stay begun.
-=======
-- Several vias are shown and taken off on the trip's card. `app.vias`, `app.change(vias:)` and `app.put(via:isMore:)` are those of the trip on show, under way too: it then goes on by them at once
-  (`TrackingStore.changeVias`). A share of several is always the long link: the engine's record has room for one.
->>>>>>> 3f1dd4d1c (Our work)
 - The copy of the last journey is offered for the first trip after a launch: the app does not reopen its last trip by itself.
 - Without a location the timetable asks "Where are you starting from?"; the web plans from the middle of the map.
 - GPS following and walk rerouting on the way are in [live.md](live.md).
@@ -228,16 +182,8 @@ under `Resources/Data/Journey/` (about 460 kB). Run it again when those change.
 ## Scenes
 
 For `scripts/dev.sh shot` (a trip is `from>to`, nothing: Bern to Zürich HB): `journeys`, `journeys-full`, `-via`, `-arrive`, `-walk`,
-<<<<<<< HEAD
 `-start`, `-loading`, `-none`, `-busy`, `-time`, `-options`, `-pick:<text>`, `-pick-from`, `-saved`, `-notice`, `-offer` (an add-on's), `-link`, `-gone`, `-join`, `-vias` (three stops on the way), `-back:<UIC>` (asked for on a stop's board); `journey-full`, `-open`
 (everything unfolded), `-step`, `-half`, `-offer`, `-shared`, `-track` (a late one, if there is one), `-gone`; `board:<UIC>[/<platform>]`, `board-full`. With
-||||||| parent of 3f1dd4d1c (Our work)
-`-start`, `-loading`, `-none`, `-busy`, `-time`, `-options`, `-pick:<text>`, `-pick-from`, `-saved`, `-notice`, `-offer` (an add-on's), `-link`, `-gone`, `-join`, `-back:<UIC>` (asked for on a stop's board); `journey-full`, `-open`
-(everything unfolded), `-step`, `-half`, `-offer`, `-shared`, `-track` (a late one, if there is one), `-gone`; `board:<UIC>[/<platform>]`, `board-full`. With
-=======
-`-loading`, `-none`, `-busy`, `-time`, `-pick:<text>`, `-pick-from`, `-notice`, `-offer` (an add-on's), `-link`, `-gone`, `-join`, `-back:<UIC>` (asked for on a stop's board); `journeys-disrupted[:off|:notice]`; `journey-full`, `-more`, `-direction`, `-open`
-(everything unfolded), `-step`, `-half`, `-offer`, `-shared`, `-track` (a late one, if there is one), `-gone`; `board:<UIC>[/<platform>]`. With
->>>>>>> 3f1dd4d1c (Our work)
 `-- -santiago.scene-scroll 0.5` a screen starts half way down.
 
 ## Tests

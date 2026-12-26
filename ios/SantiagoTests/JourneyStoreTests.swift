@@ -914,6 +914,7 @@ final class JourneyStoreTests: XCTestCase {
         let page = Task { await store.loadMore(earlier: false) }
         await turns()
         XCTAssertTrue(store.loadingMore)
+        XCTAssertFalse(store.isLoadingEarlier)
         engine.gate = nil
         app.to = AppPlace(id: "o", name: "Olten", coordinate: .init(latitude: 47.35, longitude: 7.9), kind: .pin)
         answer(Fx.direct("new", dep: 20))
@@ -922,7 +923,7 @@ final class JourneyStoreTests: XCTestCase {
         await slow.open()
         await page.value
         XCTAssertEqual(store.journeys.map(\.id), ["new"])
-        // "Later" while a plan is under way: it is the list before that is still on show
+        // "More" while a plan is under way: it is the list before that is still on show
         engine.plan = { _ in pages }
         await plan()
         let planning = Gate()
