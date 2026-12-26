@@ -19,7 +19,6 @@ const ENOUGH = flagKey('now-enough-places');
 const NOTE = { finding: 'Finding where you are…', rough: 'Your location is only approximate', missing: 'No location found' };
 const nowS = () => nowMs() / 1000, root = document.documentElement;
 export function start(host: HTMLElement) {
-  document.head.append(Object.assign(h('link'), { rel: 'stylesheet', href: 'now.css' }));
   const above = h('div', 'now-above'), below = h('div', 'now-below'), finder = hereLook(), parts = () => [...cards.box.children, above, below, here.box];
   const cards = cardsOf(host, parts, () => soon()), here = departuresOf(host, () => soon());
   host.append(h('div', 'look-now-in', h('h1', null, 'Now'), above, cards.box, below, here.box));

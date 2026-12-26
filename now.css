@@ -13,7 +13,7 @@
 :root[data-look] .now-face.now-face:active > * { opacity: .6; }
 :root[data-look] .now-card.settles .now-face { transition: transform .3s var(--l-spring); }
 :root[data-look] .now-sign { flex: none; width: 30px; display: grid; place-items: center; }
-:root[data-look] .now-name { display: block; font-size: 20px; }
+:root[data-look] .now-name { display: block; font-size: 1.25rem; }
 :root[data-look] .now-name strong { display: inline; }
 :root[data-look] .now-name .look-icon { display: inline-block; vertical-align: -.05em; color: var(--l-small); }
 :root[data-look] .now-face small { display: block; }
@@ -23,6 +23,8 @@
 :root[data-look] .now-card.dim .look-when { opacity: .35; }
 :root[data-look] .now-card.dim small:not(.now-note, .look-when small) { opacity: .5; }
 :root[data-look] .look-when { white-space: nowrap; }
+/* "tomorrow" under a time of day */
+:root[data-look] .look-now .now-day { display: block; text-align: end; font: 400 var(--type-15); letter-spacing: normal; color: var(--l-small); }
 :root[data-look] .now-busy { flex: none; width: 22px; height: 22px; border-radius: 50%; border: 2.5px solid var(--l-line); border-top-color: var(--l-small); animation: now-turn .9s linear infinite; }
 @keyframes now-turn { to { transform: rotate(1turn); } }
 
@@ -65,29 +67,30 @@
 :root[data-look] .now-row { flex: 1; min-width: 0; min-height: 56px; padding: 8px 0 !important; display: flex; align-items: center; gap: 14px; }
 :root[data-look] .now-row:active { opacity: .6; }
 :root[data-look] .now-row-sign { flex: none; width: 30px; display: grid; place-items: center; }
-:root[data-look] .now-row .look-card-text strong { font-size: 17px; font-weight: 500; }
+:root[data-look] .now-row .look-card-text strong { font-size: 1.0625rem; font-weight: 500; }
 :root[data-look] .now-row .look-card-text { gap: 2px; }
 :root[data-look] :is(.now-row .end, .look-stop > .look-icon) { width: 21px; height: 21px; stroke-width: 2.1; margin-inline: -7px -6.5px; color: var(--l-faint); }
 :root[data-look] .look-stop > .look-icon { color: inherit; }
 :root[data-look] .now-row-x { flex: none; width: 44px; height: 44px; display: grid !important; place-items: center; margin-inline-end: -15px !important; color: var(--l-small) !important; }
-:root[data-look] .now-line { display: flex; align-items: center; gap: 8px; padding: 4px 0; color: var(--l-small); font-size: 15px; }
+:root[data-look] .now-line { display: flex; align-items: center; gap: 8px; padding: 4px 0; color: var(--l-small); font-size: 0.9375rem; }
 :root[data-look] .look-here .now-line { padding: 6px 0; }
 
 /* From here */
 :root[data-look] .look-here.look-here { margin-top: 10px; padding-top: 16px; }
 :root[data-look] .look-here .now-row-in { padding: 0; }
 :root[data-look] .look-now .look-stop { min-height: 44px; }
-:root[data-look] .look-now .look-stop strong { font-size: 17px; }
+:root[data-look] .look-now .look-stop strong { font-size: 1.0625rem; }
 :root[data-look] .look-now .look-dep { min-height: 64.5px; padding: 10px 0 !important; border-top: .5px solid var(--l-faint) !important; }
 :root[data-look] .look-now .look-dep .look-card-text { gap: 1px; }
-:root[data-look] .look-now .look-dep .look-card-text strong { font-size: 17px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-:root[data-look] .look-now .look-dep .badge.lg { padding: 0 9px; gap: 5px; font-size: 20px; font-weight: 700; letter-spacing: normal; }
+:root[data-look] .look-now .look-dep .look-card-text strong { font-size: 1.0625rem; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+:root[data-look][data-big-text] .look-now .look-dep .look-card-text strong { -webkit-line-clamp: none; }
+:root[data-look] .look-now .look-dep .badge.lg { padding: 0 9px; gap: 5px; font-size: 1.25rem; font-weight: 700; letter-spacing: normal; }
 :root[data-look] .look-now .look-dep .badge svg { width: 18px; height: 18px; margin: 0 -1px 0 -2px; }
-:root[data-look] .look-now .look-dep b { font-size: 20px; letter-spacing: normal; }
-:root[data-look] .look-now .look-dep b.off { font-size: 17px; font-weight: 600; }
+:root[data-look] .look-now .look-dep b { font-size: 1.25rem; letter-spacing: normal; }
+:root[data-look] .look-now .look-dep b.off { font-size: 1.0625rem; font-weight: 600; }
 :root[data-look] .look-now .look-dep b.live::before { margin-inline-end: 7px; vertical-align: .13em; }
 :root[data-look] .look-dep small.now-alert { font-weight: 600; }
-:root[data-look] .look-here .now-says { padding: 8px 0; font-size: 15px; display: flex; gap: 14px; align-items: center; }
+:root[data-look] .look-here .now-says { padding: 8px 0; font-size: 0.9375rem; display: flex; gap: 14px; align-items: center; }
 :root[data-look] .now-again { color: var(--l-accent) !important; font-weight: 500 !important; min-height: 44px; margin: -13px 0 !important; }
 :root[data-look] :is(.look-dep, .now-says, .now-wait) + .look-stop { margin-top: 14px !important; }
 :root[data-look] .now-wait i { display: flex; align-items: center; height: 64px; }

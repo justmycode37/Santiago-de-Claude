@@ -11,14 +11,14 @@
 @keyframes map-sheet-in { from { opacity: 0; transform: scale(.96); } }
 :root[data-look] .look-layers.map-sheet::before { content: ""; position: absolute; top: 6px; left: 50%; width: 36px; height: 5px; margin-left: -18px; border-radius: 3px; background: var(--l-line); }
 :root[data-look] .map-sheet-head { display: flex; align-items: center; justify-content: space-between; margin: 0 -6px 14px 0; min-height: 34px; }
-:root[data-look] .map-sheet-head h2 { font-size: 22px; line-height: 28px; font-weight: 700; }
+:root[data-look] .map-sheet-head h2 { font-size: 1.375rem; line-height: 1.75rem; font-weight: 700; }
 :root[data-look] .map-sheet-x { width: 44px; height: 44px; margin: -5px 0 !important; display: grid; place-items: center; }
 :root[data-look] .map-sheet-x span { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: var(--l-quiet); }
 :root[data-look] .map-sheet-views { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px; }
-:root[data-look] .map-sheet-view { min-height: 76px; padding: 10px !important; display: grid; justify-items: center; align-content: center; gap: 6px; text-align: center !important; font-size: 15px !important; font-weight: 600 !important; line-height: 20px !important; background: var(--l-quiet) !important; border-radius: var(--corner-20, 20px); corner-shape: var(--corner, round); }
+:root[data-look] .map-sheet-view { min-height: 76px; padding: 10px !important; display: grid; justify-items: center; align-content: center; gap: 6px; text-align: center !important; font-size: 0.9375rem !important; font-weight: 600 !important; line-height: 1.25rem !important; background: var(--l-quiet) !important; border-radius: var(--corner-20, 20px); corner-shape: var(--corner, round); }
 :root[data-look] .map-sheet-view[aria-checked="true"] { color: var(--l-accent) !important; box-shadow: inset 0 0 0 2px var(--l-accent); }
 :root[data-look] .map-sheet-glyph { display: grid; }
-:root[data-look] .map-sheet .look-layer { min-height: 52px; padding: 4px 0 !important; border-radius: 0; font-size: 17px; }
+:root[data-look] .map-sheet .look-layer { min-height: 52px; padding: 4px 0 !important; border-radius: 0; font-size: 1.0625rem; }
 :root[data-look] .map-sheet .look-layer.sub { min-height: 44px; color: var(--l-small); padding-inline-start: 16px !important; }
 :root[data-look] .map-sheet .look-layer i { width: 51px; height: 31px; border-radius: 16px; }
 :root[data-look] .map-sheet .look-layer i::after { width: 27px; height: 27px; }
@@ -48,7 +48,20 @@
 :root[data-look] .place-pin span { color: var(--l-ink); font-weight: 500; }
 
 /* The credit: read, it goes; it stands in Settings, "Map sources & licences" */
-:root[data-look] .map-attrib { background: none; padding-inline: 2px; font-size: 11px; color: var(--l-small); text-shadow: 0 0 3px var(--l-page), 0 0 3px var(--l-page); transition: opacity .5s ease, visibility 0s; }
+:root[data-look] .map-attrib { background: none; padding-inline: 2px; font-size: 0.6875rem; color: var(--l-small); text-shadow: 0 0 3px var(--l-page), 0 0 3px var(--l-page); transition: opacity .5s ease, visibility 0s; }
 :root[data-look][data-credit-read] .map-attrib { opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .5s ease, visibility 0s .5s; }
 :root[data-look] .set-page a.set-row { color: inherit; text-decoration: none; }
 @media (prefers-reduced-motion: reduce) { :root[data-look] .look-layers.map-sheet { animation: none; } :root[data-look] .map-attrib { transition: none; } }
+
+/* How the map is moved: once, at the top right (src/shell/map-hint.ts); on a phone beside the round buttons */
+:root[data-look] .look-hint { position: fixed; z-index: 19; top: calc(env(safe-area-inset-top, 0px) + var(--l-top)); right: calc(var(--l-side) + 58px); max-width: calc(100vw - 2 * var(--l-side) - 116px); box-sizing: border-box; padding: 14px 18px; border-radius: 22px; animation: look-hint-in .35s var(--l-spring); transition: opacity .3s ease; }
+@keyframes look-hint-in { from { opacity: 0; transform: translateY(-8px); } }
+:root[data-look] .look-hint.gone { opacity: 0; pointer-events: none; }
+:root[data-look] .look-hint-x { position: absolute; top: 0; right: 0; width: 44px; height: 44px; display: grid; place-items: center; color: var(--l-small) !important; }
+:root[data-look] .look-ways { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; font-size: 0.875rem; line-height: 1.25rem; }
+:root[data-look] .look-ways div { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; }
+:root[data-look] .look-ways dt { font-weight: 600; }
+:root[data-look] .look-ways dd { margin: 0; color: var(--l-small); }
+:root[data-look]:not([data-size="desktop"], [data-page="map"]) .look-hint, :root[data-look][data-busy]:not([data-size="desktop"]) .look-hint, :root[data-look][data-page="explore"]:not([data-busy]) .look-hint { display: none; }
+@media (min-width: 1000px) { :root[data-look] .look-hint { top: var(--l-row); right: 14px; padding-right: 40px; } :root[data-look] .look-hint .look-ways { font-size: 0.9375rem; } }
+@media (prefers-reduced-motion: reduce) { :root[data-look] .look-hint { animation: none; transition: none; } }

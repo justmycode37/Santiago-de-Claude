@@ -26,6 +26,7 @@ import {
   PROFILE_POINTS, profileKms, routeSign, splitTitle, thin, thinHike, toLv95, type HikePoint,
 } from './hikes.ts';
 import { follow, heightsAhead, MAX_ACC, progressOf, type Line, type Walk } from './progress.ts';
+import { TRIP } from '../../shell/trip-seam.ts';
 
 const API = 'https://api3.geo.admin.ch/rest/services', ROUTES = 'ch.astra.wanderland';
 const ATTRIBUTION = 'Routes © FEDRO, cantons, SchweizMobil · heights © swisstopo';
@@ -545,7 +546,7 @@ export function activate(ctx: ExtensionContext): void {
     enter() {
       exitCategory();
       const kept = shown;
-      if (journey.dest) endJourney(true);
+      if (journey.dest && !TRIP.look?.goesOn()) endJourney(true);
       openHikes(kept);
     },
   });

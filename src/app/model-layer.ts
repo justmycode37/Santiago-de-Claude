@@ -7,7 +7,7 @@ import type { Bridge } from '../bridge-decks.ts';
 import { clamp, EQUATOR_M, mercX, mercY, pointAtKm } from '../geo.ts';
 import { buildingKey } from '../building-tiles.ts';
 import { MODEL_LAYERS, drawnLand, overDraped, ramp } from './terrain.ts';
-import { LAYER as HOUSES, LOOKS, makeBuf, program, replaceHouses, setUniforms, type Program } from './buildings.ts';
+import { LAYER as HOUSES, ON_PHOTO, lookNow, makeBuf, program, replaceHouses, setUniforms, type Program } from './buildings.ts';
 import { LAYER as BRIDGES, bridgesGiveWay } from './bridge-layer.ts';
 import { LAYER as XRAY_LAYER } from './xray.ts';
 import { groundAt, view3D } from './vehicle-3d.ts';
@@ -43,7 +43,7 @@ const S = {
   model: null as Program | null, box: null as Program | null, shade: null as Program | null, landmark: null as Program | null,
   boxVao: null as WebGLVertexArrayObject | null, instances: null as WebGLBuffer | null, blank: null as WebGLTexture | null, fine: null as EXT_texture_filter_anisotropic | null,
   fleet: null as Fleet | null, index: null as VehicleIndex | null, kinds: [] as Kind[], cars: [] as Car[],
-  standing: [] as Standing[], materials: [] as LandmarkMaterial[], tones: null as { dark: boolean; values: Float32Array } | null, bytes: 0, version: 0,
+  standing: [] as Standing[], materials: [] as LandmarkMaterial[], tones: null as { look: Look; values: Float32Array } | null, bytes: 0, version: 0,
   drive: (() => null) as () => Traffic | null, slow: 1,
 };
 const waiting = new Map<number, (a: ModelAnswer) => void>(), local = new Float64Array(16);
@@ -409,15 +409,18 @@ function stretch(lat: number): [number, number] {
   const e2 = 0.0066943799901413165, w = 1 - e2 * Math.sin((lat * Math.PI) / 180) ** 2;
   return [Math.sqrt(w), (w * Math.sqrt(w)) / (1 - e2)];
 }
-function tones(dark: boolean): Float32Array {
-  if (S.tones?.dark === dark) return S.tones.values;
+type Look = ReturnType<typeof lookNow>;
+/** Asphalt and ballast as the photo has them, of the light map's. */
+const WAY_ON_PHOTO = 0.58;
+function tones(look: Look, dark: boolean): Float32Array {
+  if (S.tones?.look === look) return S.tones.values;
   const values = new Float32Array(GL.MATERIALS * 4), grey = (hex: string) => [0.3, 0.59, 0.11].reduce((s, k, i) => s + (k * parseInt(hex.slice(1 + 2 * i, 3 + 2 * i), 16)) / 255, 0);
   // A landmark is built of what its neighbours are built of: stone and roofs take the houses' two tones, a joint or a frame a little lighter or darker.
   S.materials.forEach((m, i) => {
-    const way = WAYS[m.name]?.[+dark], light = grey(m.light), plain = light > 0.86, c = way ?? (plain ? Math.min(1.03, 1 + (light - 0.935) * 0.6) : grey(dark ? m.dark : m.light));
+    const own = WAYS[m.name]?.[+dark], way = own && look === ON_PHOTO ? own * WAY_ON_PHOTO : own, light = grey(m.light), plain = light > 0.86, c = way ?? (plain ? Math.min(1.03, 1 + (light - 0.935) * 0.6) : grey(dark ? m.dark : m.light));
     values.set([c, c, c, way !== undefined ? -1 : +plain], i * 4);
   });
-  return (S.tones = { dark, values }).values;
+  return (S.tones = { look, values }).values;
 }
 function goes(s: Standing) {
   if (s.stands) (replaceHouses(s.keys, false), (S.version++));
@@ -483,7 +486,7 @@ function prepareLandmarks(g: WebGL2RenderingContext, main: ArrayLike<number>, no
 }
 function drawLandmarks(g: WebGL2RenderingContext) {
   if (!F.land.length || !S.landmark) return;
-  const dark = currentTheme() === 'dark', look = LOOKS[dark ? 'dark' : 'light'], u = S.landmark.u;
+  const look = lookNow(), dark = look.roof[0] < 0.5, u = S.landmark.u; // (over the satellite map they are light in both themes, as the houses are)
   g.enable(g.DEPTH_TEST);
   g.depthFunc(g.LEQUAL);
   g.depthMask(true);
@@ -493,7 +496,7 @@ function drawLandmarks(g: WebGL2RenderingContext) {
   [g.BLEND, g.STENCIL_TEST, g.SCISSOR_TEST].forEach((c) => g.disable(c));
   g.useProgram(S.landmark.p);
   setUniforms(g, u, { u_sun: [...SUN, dark ? 0.44 : 0.29], u_dark: +dark, u_wall: look.wall, u_roof: look.roof });
-  g.uniform4fv(u.u_tones, tones(dark));
+  g.uniform4fv(u.u_tones, tones(look, dark));
   for (const { s, level, shown, matrix, eye } of F.land) {
     const h = s.head!, m = s.meshes[level]!;
     setUniforms(g, u, { u_matrix: matrix, u_eye: eye, u_middle: [...h.middle, h.step], u_stretch: [...stretch(h.lat), s.entry.bridge ? 0.00002 : 0], u_lift: [h.foot, F.lift, s.off], u_shown: shown, u_bridge: +!!s.entry.bridge });
@@ -533,23 +536,36 @@ const gone = () => {
   for (const s of S.standing) (s.stands && replaceHouses(s.keys, false), Object.assign(s, { stands: false, meshes: [], level: -1, before: -1, head: null, deck: null }));
   Object.assign(S, { model: null, box: null, shade: null, landmark: null, boxVao: null, instances: null, blank: null, bytes: 0 });
 };
+type Drawing = (g: WebGL2RenderingContext, main: ArrayLike<number>, now: number) => void;
+/** It is drawn within the map's own picture: what goes wrong here would leave the map without that picture and every one after it. So for this visit it is off, the houses come back
+ *  and the canvas draws the vehicles (`canDraw`). */
+const safely = (draw: Drawing) => (gl: WebGLRenderingContext | WebGL2RenderingContext, args: maplibregl.CustomRenderMethodInput) => {
+  if (S.broken) return;
+  try { draw(gl as WebGL2RenderingContext, args.defaultProjectionData.mainMatrix, performance.now()); } catch (e) {
+    if (gl.isContextLost()) return;
+    S.broken = true;
+    console.warn('Vehicles and landmarks in 3D: off for this visit:', e);
+    try { gone(); } catch {}
+    S.version++;
+    map.triggerRepaint();
+  }
+};
 const layers: maplibregl.CustomLayerInterface[] = [
   { id: LANDMARKS, type: 'custom', renderingMode: '3d',
     onAdd: (_m, g) => { if (S.gl !== g || g.isContextLost() || (S.instances && !(g as WebGL2RenderingContext).isBuffer(S.instances))) gone(); S.gl = g as WebGL2RenderingContext; },
-    prerender: (g, args) => {
-      const now = performance.now();
+    prerender: safely((g, main, now) => {
       F.moving = false;
       S.slow = SHARES[level()];
-      if (!setup(g as WebGL2RenderingContext)) return;
+      if (!setup(g)) return;
       readIndex();
-      if (S.fleet && copy(g as WebGL2RenderingContext, now)) F.moving = true;
-      prepareLandmarks(g as WebGL2RenderingContext, args.defaultProjectionData.mainMatrix, now);
+      if (S.fleet && copy(g, now)) F.moving = true;
+      prepareLandmarks(g, main, now);
       stats.prepareMs = performance.now() - now;
-    },
-    render: (g) => drawLandmarks(g as WebGL2RenderingContext) },
+    }),
+    render: safely((g) => drawLandmarks(g)) },
   { id: VEHICLES, type: 'custom', renderingMode: '3d',
-    prerender: (g, args) => { const now = performance.now(); if (S.box) prepareVehicles(g as WebGL2RenderingContext, args.defaultProjectionData.mainMatrix, now); stats.prepareMs += performance.now() - now; },
-    render: (g) => { const now = performance.now(); drawVehicles(g as WebGL2RenderingContext); stats.drawMs = performance.now() - now; if (F.moving) map.triggerRepaint(); } },
+    prerender: safely((g, main, now) => { if (S.box) prepareVehicles(g, main, now); stats.prepareMs += performance.now() - now; }),
+    render: safely((g, _main, now) => { drawVehicles(g); stats.drawMs = performance.now() - now; if (F.moving) map.triggerRepaint(); }) },
 ];
 /** How much of their height vehicles have at this tilt. */
 export const riseAt = (pitch: number) => ramp(pitch, 3, 16);

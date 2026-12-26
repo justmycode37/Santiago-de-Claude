@@ -23,6 +23,7 @@ import { popupLayer } from '../layers.ts';
 import { engineNow as vehNow, nowMs } from '../now.ts';
 import { segDist } from '../geom2d.ts';
 import { lookIs13 } from '../shell/look.ts';
+import { Kept, isCovered } from './map13-pace.ts';
 import { load } from '../lazy.ts';
 import type { Rect, Rooms, Sought, Tunnels } from './traffic.ts';
 
@@ -258,6 +259,7 @@ const paintLoop = () => { if (!vehRaf) vehRaf = requestAnimationFrame(loopFrame)
 function loopFrame(t: number) {
   vehRaf = vehList.length || drawnAny ? requestAnimationFrame(loopFrame) : 0;
   if (!vehRaf || mapFrame._frameRequest != null || (mapDrewAt != null && mapDrewAt === frameTime())) return;
+  if (look13 && isCovered(document.documentElement.dataset)) return; // (it goes on with the first frame in which the map is seen again)
   if (isSolid()) return driveOn(t);
   const pxPerS = fastest / metresPerPixel(map.getCenter().lat, map.getZoom());
   if (repaintDue(t - paintedAt, { free: !!focusKey || map.isMoving(), pxPerS, tilted: map.getPitch() > TILTED }) && ((paintedAt = t) || true)) paint();
@@ -308,19 +310,17 @@ const inViewOf = (project: (p: LngLat) => Pt, pxPerM: number, pad = 60) => (p: L
   };
 /** Under a wide roof a train is seen as in a tunnel, also where the map has only the roof's outline (Bern's station from far away, or its deck, which no house stands for).
  *  Not under the platforms' roofs (`roof`): there one looks in from the side. Asked for each place once, a few in a frame. */
-const roofs = new Map<string, boolean>(), ROOF_M = 11, ROOFS_A_FRAME = 4;
+const roofs = new Kept(), ROOF_M = 11, ROOFS_A_FRAME = 4;
 let roofsLeft = 0;
 function underRoof([p, q]: [LngLat, LngLat]): boolean {
-  const mid: LngLat = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2], key = `${(mid[0] * 7500).toFixed()}/${(mid[1] * 11000).toFixed()}`, known = roofs.get(key);
+  const mid: LngLat = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2], key = `${(mid[0] * 7500).toFixed()}/${(mid[1] * 11000).toFixed()}`, now = performance.now(), known = roofs.get(key, now);
   if (known !== undefined || roofsLeft <= 0 || !map.getLayer('building')) return known ?? false;
   const k = Math.cos((mid[1] * Math.PI) / 180), dx = (q[0] - p[0]) * k, dy = q[1] - p[1], l = Math.hypot(dx, dy), by = l ? ROOF_M / 111320 / l : 0;
   const spots = [-1, -0.35, 0.35, 1].map((s) => map.project([mid[0] - (s * dy * by) / k, mid[1] + s * dx * by]));
   if (!spots.every((s) => s.x > 0 && s.y > 0 && s.x < cssW && s.y < cssH)) return false;
   roofsLeft--;
   const is = spots.every((s) => map.queryRenderedFeatures(s, { layers: ['building'] }).some((f) => f.properties.class !== 'roof'));
-  if (roofs.size > 2000) roofs.clear();
-  if (is || map.areTilesLoaded()) roofs.set(key, is);
-  return is;
+  return roofs.set(key, is, is || map.areTilesLoaded(), now);
 }
 /** Where each of them is in this frame of the map, for the layer that draws it (model-layer.ts); what this canvas draws in the same frame goes by the same places. */
 function drive() {
@@ -344,7 +344,7 @@ function drive() {
   const heights = placed.map((P) => (v3 ? (P.cars ?? [[P.s.ll, P.s.ll] as [LngLat, LngLat]]).map(([p, q], j): [number, number] => [high(v3, p, P.ends?.[2 * j]), high(v3, q, P.ends?.[2 * j + 1])]) : []));
   if (!zero || distKm(zero, c) > 2) zero = c;
   tunnels.begin(now, new Set(placed.map((P) => P.k)));
-  roofsLeft = ROOFS_A_FRAME;
+  roofsLeft = map.areTilesLoaded() ? ROOFS_A_FRAME : 1;
   const place = layer.round(zero), coaches = placed.flatMap((P, i) => {
     const { v, make, k } = P, lc = lineColor(v.j), aside = !!focusKey && k !== focusKey;
     return layer.coachesOf({ key: k, make, cars: P.cars, at: P.s.ll, tunnel: P.tunnel, heights: heights[i], colour: dark ? lc.dline : lc.bg, there: aside ? 0.25 : old ? 0.5 : 1, aside, tram: v.line.mode === Mode.TRAM },

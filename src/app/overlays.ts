@@ -5,7 +5,7 @@ import { fetchStyleWithTiles } from '../tilejson.ts';
 import { currentTheme, onThemeChange, root, setTheme, themeChoice, themeMeta, type Theme } from '../theme.ts';
 import { defineKey, flagKey } from '../store.ts';
 import { showBarView, startMapBar } from './map-bar.ts';
-import { showToast } from '../toast.ts';
+import { showLoadFailed, showToast } from '../toast.ts';
 import { EMPTY_FC, PLATFORM_FC, PLATFORM_MIN_ZOOM, platformLayers, platformsOnMap, startPlatforms, startPlatformsIfKept } from './platforms.ts';
 import { ROUTE_FC, WALK, routeLayers, transitView } from './journey-map.ts';
 import { journey } from './state.ts';
@@ -19,7 +19,7 @@ import { startJourney } from './pill.ts';
 import { planChanged } from './journey-actions.ts';
 import { LAYERS } from '../layers.ts';
 import { lookIs13 } from '../shell/look.ts';
-import { load } from '../lazy.ts';
+import { load, orWithout } from '../lazy.ts';
 import { contrast } from '../line-colors.ts';
 import { mk } from '../dom.ts';
 import { followPicture, keepPicture } from './map-picture.ts';
@@ -60,9 +60,10 @@ export const firstView = new Promise<void>((resolve) => { drawn = resolve; });
 const satClass = (on: boolean) => map.getContainer().classList.toggle('satellite-loading', on);
 const sameStyle = (a: typeof S.shown, b: typeof S.shown) => !!a && !!b && a.base === b.base && a.theme === b.theme;
 const look13 = lookIs13();
-/** The new look's part of the map; null with the old one. */
-let own13: typeof import('./map13.ts') | null = null;
-const loadLook = () => (!look13 || own13 ? Promise.resolve() : load(import.meta.url, () => import('./map13.ts')).then((m) => ((own13 = m), m.start())));
+/** The new look's part of the map; null with the old one, and `plain` where it could not be had: rather swisstopo's own map than none. */
+let own13: typeof import('./map13.ts') | null = null, plain = false;
+const loadLook = (): Promise<unknown> => (!look13 || own13 || plain ? Promise.resolve()
+  : orWithout(load(import.meta.url, () => import('./map13.ts')), (e) => showLoadFailed(e, 'to see it', 'The map could not be loaded.')).then((m) => (m ? ((own13 = m), m.start()) : (plain = true))));
 const clearOnFail = (k: 'normLoad' | 'satLoad') => (e: unknown) => ((S[k] = null), Promise.reject(e));
 function loadNormal(): Promise<void> {
   if (STYLES.light) return Promise.resolve();
@@ -312,6 +313,8 @@ export function startMapView() {
   (window.matchMedia as typeof matchMedia | undefined)?.('(prefers-color-scheme: dark)')
     .addEventListener('change', (e) => !themeChoice() && setTheme(e.matches ? 'dark' : 'light', false));
 }
+/** The old look's bar in place of its menu; the new look has tabs of its own there. */
+const barOn = () => !look13 && SETTINGS.prefs().alternativeSettings;
 export function start() {
   const chooseView = (view: MapView) =>
     setMapView(view).catch(() => showToast(view === 'satellite' ? 'The satellite view could not be loaded.' : 'The map could not be loaded.'));
@@ -321,7 +324,7 @@ export function start() {
     select: (t) => (t === 'settings' ? openSettings() : (t !== 'topics' && t !== mapView && chooseView(t), SETTINGS.close(), setMenu(t === 'topics'))),
   });
   function layout() {
-    const bar = SETTINGS.prefs().alternativeSettings;
+    const bar = barOn();
     settle();
     document.body.classList.toggle('map-bar', bar);
     for (const [k, v] of [['aria-label', bar ? 'Maps' : 'More'], ['aria-describedby', bar ? 'setBarD' : null], ['aria-controls', bar ? topics.id : null]] as const)
@@ -347,7 +350,7 @@ export function start() {
   SETTINGS.onChange((patch) => ('alternativeSettings' in patch && layout(), vehUpdate(), refreshOverlays()));
   SETTINGS.onOpen(settle);
   SETTINGS.onClose((ch) => (settle(), journey.conn && renderFoot(),
-    ch && journey.dest ? (planChanged(), startJourney(journey.dest, true)) : (SETTINGS.prefs().alternativeSettings ? settingsBtn : menuBtn).focus()));
+    ch && journey.dest ? (planChanged(), startJourney(journey.dest, true)) : (look13 ? document.querySelector<HTMLElement>('.look-menu-btn') ?? menuBtn : barOn() ? settingsBtn : menuBtn).focus()));
   startTopics();
   syncButton();
   let styled: MapOverlay[] = [];

@@ -34,6 +34,7 @@ import { defineKey } from '../store.ts';
 import { fromSwiss, swissDate, swissHm } from '../swiss-time.ts';
 import { SETTINGS } from '../settings.ts';
 import { lookIs13 } from '../shell/look.ts';
+import { TRIP } from '../shell/trip-seam.ts';
 export { sameEnds };
 export type TimeMode = 'dep' | 'arr';
 export interface JourneyQuery { mode: TimeMode; date: string; time: string; at?: number }
@@ -162,6 +163,7 @@ export function showDestinationJourney(
   r: JourneyDest, quiet?: boolean, shared?: SharedJourney, again?: { query: JourneyQuery; origin?: JourneyOrigin; restore?: boolean },
 ): boolean {
   if (sameEnds(r, searchState.tripStart)) return refuseSame('to');
+  if (r !== journey.dest && TRIP.look?.keeps()) return false;
   haltSearch(false, false, true);
   const first = !journey.dest;
   journey.join = null;
@@ -174,6 +176,7 @@ export function showDestinationJourney(
 }
 export function setStart(r: JourneyDest | null, fly?: boolean): boolean {
   if (sameEnds(r, journey.dest)) return refuseSame('from');
+  if (TRIP.look?.keeps()) return false;
   haltSearch(false, false, true);
   syncStartPoint(r);
   finishEnd(true);
@@ -282,9 +285,11 @@ export function choose(r: SearchResult, field = searchState.field) {
   }
   if (!saveChoice(r) && (field === 'from' ? setStart(r, true) : showDestinationJourney(r))) rememberChoice(r);
 }
-export const startHere = () => void (Object.assign(journey, { origin: null, query: emptyQuery() }), setVia(null, false), searchState.tripStart && syncStartPoint(null));
+/** False: a journey that is followed is kept. */
+export const startHere = (): boolean => !TRIP.look?.keeps() && (Object.assign(journey, { origin: null, query: emptyQuery() }), setVia(null, false), searchState.tripStart && syncStartPoint(null), true);
 export function chooseTrip(from: JourneyDest, to: JourneyDest, shared?: SharedJourney, saved?: boolean): boolean {
   if (sameEnds(from, to)) return refuseSame('to');
+  if (TRIP.look?.keeps()) return false;
   haltSearch(true, false, true);
   syncStartPoint(from);
   setVia(shared?.via ?? null, false);
@@ -315,7 +320,7 @@ export function start() {
     ['journeyPrefs', () => SETTINGS.open('setAccessHead')], ['jDepBtn', () => openTimeSheet('dep')], ['jArrBtn', () => openTimeSheet('arr')],
     ['tNow', () => applyQuery(emptyQuery())], ['tDone', () => applyQuery({ mode: tMode, date: tDate.value, time: tTime.value })],
     ['tripBtn', () => (has('plan-open') ? swapEnds() : placeView.directions ? placeView.directions.go() : setPlanOpen(true))],
-    ['tripClose', () => endJourney()], ['jEdit', () => (followLayer.isOpen() ? followLayer.close() : setFollowing(false))], ['tDim', closeTimeSheet],
+    ['tripClose', () => endJourney()], ['jEdit', () => (TRIP.look?.leave() ? 0 : followLayer.isOpen() ? followLayer.close() : setFollowing(false))], ['tDim', closeTimeSheet],
     ['viaChip', () => (journey.via ? ((viaMore = true), showVias(), inputs.via.focus()) : openVia())],
   ] as [string, () => void][]) on(byId(id), 'click', fn);
   on(document, 'pointerdown', (e) => !inEl(wrap, e.target) && bodyCls.remove('via-edit'));

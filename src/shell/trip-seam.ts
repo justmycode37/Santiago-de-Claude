@@ -1,8 +1,14 @@
-/** Where the new look's journey (trip.ts) joins the app's own sheet. Empty without ?look=13: nothing of it is then called, nor loaded. */
+/** Where the new look's journey (trip.ts) joins the app's own sheet. Empty with ?look=old: nothing of it is then called, nor loaded. */
 import type { Detent, Positions } from '../util.ts';
 /** What the sheet's head knows as it is built: the state of the journey on show. */
 export interface TripState { following: boolean; start: number; end: number; now: number; ended: boolean; trouble: boolean; arrived: boolean }
 export interface TripLook {
+  /** Leaves the journey that is followed, which goes on out of sight; `byBack`: with the browser's Back. False: none is followed. */
+  leave(byBack?: boolean): boolean;
+  /** Something else opens: the one that is followed goes on out of sight. False: none is followed. */
+  goesOn(): boolean;
+  /** Another journey would end the one that is followed: asks, and true if that one is kept. */
+  keeps(): boolean;
   head(el: HTMLElement, s: TripState): void;
   body(el: Element): void;
   foot(): void;

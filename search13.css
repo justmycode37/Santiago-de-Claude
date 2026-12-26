@@ -19,7 +19,7 @@
 :root[data-look] .look-trip-bar button { pointer-events: auto; }
 :root[data-look] .look-trip-bar [hidden] { display: none; }
 :root[data-look] .look-trip h1 { font: 700 var(--type-34); margin: 0 0 10px; }
-:root[data-look] :is(.look-trip h1, .look-search-head h1):focus { outline: none; }
+:root[data-look][data-touched] :is(.look-trip h1, .look-search-head h1):focus { outline: none; }
 :root[data-look][data-touched] :is(.look-trip, .look-strip, .look-dialog, .t-sheet) :focus-visible { outline: none; } /* (after a finger or the mouse, src/shell/keys.ts) */
 :root[data-look] .look-trip :is(b, strong) { font-weight: 600; }
 /* While it is there the app's sheet and card are only unseen: their fields can still be given the focus */
@@ -52,15 +52,18 @@
 :root[data-look] .look-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 8px; }
 :root[data-look] .look-chip { position: relative; min-height: 36px; padding: 0 14px !important; border-radius: 18px; background: var(--l-quiet) !important; display: inline-flex; align-items: center; gap: 5px; font: 500 var(--type-15) !important; }
 :root[data-look] .look-chip::after { content: ""; position: absolute; inset: -4px 0; }
-:root[data-look] .look-stay select { position: absolute; inset: -4px 0; z-index: 1; width: 100%; opacity: 0; font-size: 16px; cursor: pointer; }
+:root[data-look] .look-stay select { position: absolute; inset: -4px 0; z-index: 1; width: 100%; opacity: 0; font-size: 1rem; cursor: pointer; }
 :root[data-look] :is(.look-stay, .look-option):has(select:focus-visible) { outline: 3px solid var(--l-accent); outline-offset: 2px; }
 :root[data-look] .look-segments { display: flex; padding: 3px; border-radius: 22px; background: var(--l-quiet); margin: 8px 0; }
-:root[data-look] .look-segments button { flex: 1; min-height: 38px; border-radius: 19px; padding: 0 8px !important; text-align: center; font: 500 var(--type-15) !important; }
+:root[data-look] .look-segments button { flex: 1 1 auto; display: flex; align-items: center; justify-content: center; min-width: 0; min-height: 38px; border-radius: 19px; padding: 0 8px !important; white-space: pre; font: 500 var(--type-15) !important; }
+:root[data-look] .look-segments span { overflow: hidden; text-overflow: ellipsis; }
+:root[data-look] .look-segments b { flex: none; font-weight: inherit; }
+:root[data-look].big-text .look-segments { flex-wrap: wrap; }
 :root[data-look] .look-segments [aria-selected="true"] { background: var(--l-page) !important; box-shadow: 0 1px 4px rgba(0,0,0,.1); }
 
 /* Earlier, on board, later */
 :root[data-look] .look-trip .option-tools { padding: 0; min-height: 44px; margin-top: 2px; }
-:root[data-look] .look-trip :is(.option-tools .more, .option-tools .ob-ask, .ob-link, .more) { width: auto; height: auto; min-height: 44px; margin: 0; padding: 0 !important; gap: 4px; background: none !important; box-shadow: none; font-size: 15px !important; font-weight: 600 !important; color: var(--l-accent) !important; }
+:root[data-look] .look-trip :is(.option-tools .more, .option-tools .ob-ask, .ob-link, .more) { width: auto; height: auto; min-height: 44px; margin: 0; padding: 0 !important; gap: 4px; background: none !important; box-shadow: none; font-size: 0.9375rem !important; font-weight: 600 !important; color: var(--l-accent) !important; }
 :root[data-look] .look-trip .option-tools .obcard { background: none; margin: 0 0 0 auto; }
 :root[data-look] .look-trip .option-tools .ob-ic { color: var(--l-accent); }
 :root[data-look] .look-trip .option-tools .ob-text b { font-weight: 600; }
@@ -92,12 +95,12 @@
 :root[data-look] .jt .chain { flex-wrap: wrap; gap: 4px; }
 :root[data-look] .jt .chain-link { display: inline-flex; align-items: center; gap: 4px; }
 :root[data-look] .jt .badge { min-height: 0; padding: 2px 8px; border-radius: var(--corner-6); corner-shape: var(--corner); font: 600 var(--type-15); }
-:root[data-look] .jt .chain-walk { background: none; padding: 0; font-size: 15px; color: var(--l-small); }
+:root[data-look] .jt .chain-walk { background: none; padding: 0; font-size: 0.9375rem; color: var(--l-small); }
 :root[data-look] .jt .chain-walk.over { color: var(--l-warn); }
 :root[data-look] .jt .chain-via { width: auto; height: auto; border: 0; border-radius: 0; background: none; display: inline-flex; align-items: center; gap: 4px; color: var(--l-small); }
 :root[data-look] .jt .chain-via::before { content: ""; width: 13px; height: 16px; background: currentColor; mask: var(--s-via) center / contain no-repeat; -webkit-mask: var(--s-via) center / contain no-repeat; }
 :root[data-look] .jt .chain-via > :last-child { position: static; width: auto; height: auto; margin: 0; clip: auto; clip-path: none; overflow: visible; white-space: normal; }
-:root[data-look] .jt .plat { flex: none; font-size: 15px; }
+:root[data-look] .jt .plat { flex: none; font-size: 0.9375rem; }
 :root[data-look] .jt-more { display: flex; flex-wrap: wrap; gap: 4px 10px; color: var(--l-small); font-variant-numeric: tabular-nums; }
 :root[data-look] .jt :is(.jt-flag, .jt-note) { display: inline-flex; align-items: flex-start; gap: 5px; }
 :root[data-look] .jt :is(.jt-flag, .jt-note) .icon { flex: none; margin-top: 2px; }
@@ -106,12 +109,13 @@
 :root[data-look] .jt-note { color: var(--l-small); }
 :root[data-look] .jt-note.warning { color: var(--l-warn); }
 :root[data-look] .jt-note span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+:root[data-look] .look-trip .walkcard-sub { font: 400 var(--type-13); }
 :root[data-look] .look-trip .walkcard { border-radius: var(--corner-24); corner-shape: var(--corner); background: var(--l-tile) !important; }
 :root[data-look] .look-trip .walkcard-cta { color: var(--l-accent); }
 :root[data-look] .look-trip .skeleton { height: 118px; margin: 0 0 10px; border-radius: var(--corner-24); corner-shape: var(--corner); }
 
 /* What is said without a list, and what is offered without a destination */
-:root[data-look] .look-busy { padding: 8px 2px 14px; font-size: 15px; color: var(--l-small); }
+:root[data-look] .look-busy { padding: 8px 2px 14px; font-size: 0.9375rem; color: var(--l-small); }
 :root[data-look] .look-note { display: grid; justify-items: center; gap: 12px; padding: 36px 16px; text-align: center; color: var(--l-small); }
 :root[data-look] .look-note b { font: 600 var(--type-20); color: var(--l-ink); }
 :root[data-look] .look-note p { margin: -8px 0 0; }
@@ -172,7 +176,7 @@
 :root[data-look] .results li.has-star { padding-right: 0; }
 :root[data-look] .results .row-star { width: 44px; margin-right: -10px; color: var(--l-small); }
 :root[data-look] .results .row-star.on:not(:disabled) svg { fill: var(--l-accent); stroke: var(--l-accent); }
-:root[data-look] .results .hist-del { color: var(--l-faint); margin-right: -12px; }
+:root[data-look] .results .hist-del { color: var(--l-small); margin-right: -12px; }
 :root[data-look] .results > li.hist-head { min-height: 0; padding: 16px 0 4px; align-items: baseline; font: 700 var(--type-22); letter-spacing: -.4px; color: var(--l-ink); text-transform: none; }
 :root[data-look] .results .hist-clear { font: 400 var(--type-17); letter-spacing: 0; color: var(--l-accent); }
 :root[data-look] .results > li.saved-row { min-height: 0; padding: 0; }
@@ -226,14 +230,14 @@
 :root[data-look] .look-keys div + div { border-top: 1px solid var(--l-line); }
 :root[data-look] .look-keys dt { flex: none; width: 112px; display: flex; gap: 6px; }
 :root[data-look] .look-keys dd { margin: 0; }
-:root[data-look] .look-keys kbd { box-sizing: border-box; min-width: 32px; height: 32px; padding: 0 8px; border-radius: 9px; background: var(--l-quiet); display: inline-grid; place-items: center; font: inherit; font-size: 15px; font-weight: 600; }
+:root[data-look] .look-keys kbd { box-sizing: border-box; min-width: 32px; height: 32px; padding: 0 8px; border-radius: 9px; background: var(--l-quiet); display: inline-grid; place-items: center; font: inherit; font-size: 0.9375rem; font-weight: 600; }
 :root[data-look] .t-dim { background: rgba(0,0,0,.28); }
 :root[data-look] .t-sheet { left: 0; right: 0; bottom: 0; width: auto; border-radius: var(--corner-30) var(--corner-30) 0 0; corner-shape: var(--corner); padding: 20px 20px calc(env(safe-area-inset-bottom, 0px) + 24px); background: var(--l-page); max-width: 520px; margin-inline: auto; box-sizing: border-box; }
 :root[data-look] .t-sheet .look-when-title { margin-bottom: 16px; color: var(--l-ink); }
 :root[data-look] .t-seg { border-radius: 22px; background: var(--l-quiet); }
 :root[data-look] .t-seg button { border-radius: 19px; font-weight: 500; }
 :root[data-look][data-theme] .t-seg button.active { background: var(--l-page); }
-:root[data-look] .t-field { min-height: 52px; box-sizing: border-box; border-radius: 18px; background: var(--l-tile); font-size: 17px; }
+:root[data-look] .t-field { min-height: 52px; box-sizing: border-box; border-radius: 18px; background: var(--l-tile); font-size: 1.0625rem; }
 :root[data-look] .t-field input { background: none; font-weight: 500; text-align: end; }
 :root[data-look] .t-btn { border-radius: 25px; font-weight: 600; }
 :root[data-look] .t-btn.secondary { background: var(--l-quiet); }
@@ -266,3 +270,6 @@
   :root[data-look] .look-trip { transition: none; }
   :root[data-look] .look-dialog[open], :root[data-look] :is(.look-more, .option-tools .more).busy::after { animation: none; }
 }
+:root[data-look] .look-keys + h2.look-keys-map { margin: 24px 0 12px; }
+:root[data-look] .look-keys-map + .look-ways { grid-template-columns: minmax(112px, auto) 1fr; font-size: 1.0625rem; line-height: 1.5rem; gap: 10px 16px; }
+:root[data-look] .look-keys-map + .look-ways dd { color: inherit; }

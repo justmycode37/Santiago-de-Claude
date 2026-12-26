@@ -54,3 +54,9 @@ export function load<T>(base: string, part: () => Promise<T>): Promise<T> {
   }
   return parts.get(url) as Promise<T>;
 }
+/** For a part one can do without: where only a reload would bring it, `say` so and go on with null. Without a connection it may still come. */
+export const orWithout = <T>(part: Promise<T>, say: (e: LoadError) => void): Promise<T | null> => part.catch((e: unknown) => {
+  if (!(e instanceof LoadError) || e.failure === 'offline') throw e;
+  say(e);
+  return null;
+});

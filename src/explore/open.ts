@@ -85,7 +85,7 @@ export function openMore(s: Suggestion, data: Data): void {
 }
 export function plan(s: Suggestion, data: Data): void {
   const hike = s.kind === 'hike' ? data.hikes.find((h) => h.id === keyOf(s)) : undefined;
-  startHere();
+  if (!startHere()) return;
   showDestinationJourney({ title: hike?.from ?? s.name, lngLat: s.at }, false, undefined, { query: query(directions(s, nowMs())) });
 }
 export const locate = () => recoverWatch();

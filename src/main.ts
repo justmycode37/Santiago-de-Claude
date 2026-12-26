@@ -31,12 +31,12 @@ import * as tripReminders from './app/trip-reminders.ts';
 import * as journeyActions from './app/journey-actions.ts';
 import { sharedIn, sharedPlace, withoutShare, type Shared } from './shared-journey.ts';
 import * as home from './app/home.ts';
-import { lookIs13 } from './shell/look.ts';
+import { LAYERS_OF_13, LAYERS_OF_OLD, lookIs13 } from './shell/look.ts';
 import { keepLookSettings } from './shell/look-settings.ts';
-import { load } from './lazy.ts';
+import { startFrame } from './shell/start.ts';
 import * as lastWayHome from './app/last-way-home.ts';
 import { root } from './theme.ts';
-import { reloadAction, showLoadFailed, showToast } from './toast.ts';
+import { reloadAction, showToast } from './toast.ts';
 import { buildOf, updateWatcher } from './app-update.ts';
 import { inputs } from './app/search.ts';
 import * as journeyNav from './app/journey-nav.ts';
@@ -47,11 +47,12 @@ import { SEARCH_HISTORY } from './search-history.ts';
 import { SAVED_PLACES, recentOf, recentShortcuts, type RecentShortcut } from './saved-places.ts';
 import * as addonsPage from './extensions/addons-page.ts';
 import { startExtensions } from './extensions/runtime.ts';
+import { needsFrame, resumable } from './resume.ts';
 declare global { interface Window { map: maplibregl.Map; showDestinationJourney: typeof tripEnds.showDestinationJourney } }
 type CapGlobal = { Capacitor?: { isNativePlatform?(): boolean; Plugins?: { AppBridge?: { shortcuts?(o: { items: RecentShortcut[] }): Promise<unknown> } } } };
 Object.assign(window, { map, showDestinationJourney: tripEnds.showDestinationJourney });
 const byId = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
-const cap = () => (window as unknown as CapGlobal).Capacitor, RESUME_REOPENS = new Set(['home', 'plan', 'trip', 'follow', 'settings', 'language', 'addons']);
+const cap = () => (window as unknown as CapGlobal).Capacitor;
 const onHide = (fn: () => void) => document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') fn(); });
 const RESUME_KEY = jsonKey<{ layers: LayerEntry[]; at: number } | null>('resume', {
   clean(saved) {
@@ -64,9 +65,7 @@ const RESUME_KEY = jsonKey<{ layers: LayerEntry[]; at: number } | null>('resume'
 function startResume() {
   if (!cap()?.isNativePlatform?.()) return;
   const keep = () => {
-    const raw = (Array.isArray(history.state?.layers?.layers) ? history.state.layers.layers : []) as LayerEntry[];
-    const clean = raw.filter((l) => l.k !== 'step' && l.k !== 'journey-sheet'), stop = clean.findIndex((l) => !RESUME_REOPENS.has(l.k));
-    const out = stop < 0 ? clean : clean.slice(0, stop);
+    const out = resumable((Array.isArray(history.state?.layers?.layers) ? history.state.layers.layers : []) as LayerEntry[]);
     RESUME_KEY.set(out.length ? { layers: out, at: Date.now() } : null);
   };
   LAYERS.onChange(keep);
@@ -180,12 +179,19 @@ function cacheMap() {
   const sw = navigator.serviceWorker, answered = !!sw?.controller;
   if (!sw || !window.isSecureContext) return;
   sw.addEventListener('message', (e) => (e.data as { newerVersion?: boolean } | null)?.newerVersion && updates.workerSaysNewer());
-  const register = () => {
-    sw.register('sw.js', { updateViaCache: 'none' }).catch(() => {});
-    if (answered) return;
+  const keep = (worker: ServiceWorker | null) => {
     const url = (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined)?.name ?? window.location.href;
     const build = document.querySelector('script[type="module"][src]')?.getAttribute('src')?.replace(/^.*\//, '') ?? '';
-    void sw.ready.then((reg) => reg.active?.postMessage({ keepPage: { url, build } })).catch(() => {});
+    worker?.postMessage({ keepPage: { url, build } });
+  };
+  const register = () => {
+    // An update brings another worker: the one before it knows only its own version's files, and may be ended before it has kept this page.
+    void sw.register('sw.js', { updateViaCache: 'none' }).then((reg) => {
+      if (!answered) return;
+      reg.addEventListener('updatefound', () => keep(reg.installing));
+      keep(reg.installing ?? reg.waiting);
+    }, () => {});
+    if (!answered) void sw.ready.then((reg) => keep(reg.active)).catch(() => {});
   };
   document.readyState === 'complete' ? register() : addEventListener('load', register, { once: true });
 }
@@ -226,8 +232,8 @@ LAYERS.readAddress(10, (url) => {
 window.__openAppLink = (h: string) => { if (h && h !== '#') (([shortcutHash, shortcutAt] = ['', 0]), LAYERS.replaceAddress(h.startsWith('#') ? h : '#' + h)); };
 const look13 = lookIs13();
 keepLookSettings(look13);
-if (look13) load(import.meta.url, () => import('./shell/frame.ts')).then((m) => m.start(), (e) => showLoadFailed(e, 'to see it', 'The page could not be loaded. Check the connection and try again.'));
-LAYERS.start(resumedLayers(), look13 ? undefined : home.start());
+const frame = look13 ? startFrame() : null, openLayers = () => LAYERS.start(resumedLayers(), look13 ? undefined : home.start(), look13 ? LAYERS_OF_OLD : LAYERS_OF_13);
+frame && needsFrame(history.state) ? void frame.then(openLayers) : openLayers();
 startResume();
 // The last step: without it src/inline/start-guard.ts says that the page could not start.
 root.setAttribute('data-started', '');
