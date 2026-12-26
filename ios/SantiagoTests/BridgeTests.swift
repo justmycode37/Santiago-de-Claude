@@ -1431,6 +1431,12 @@ struct BridgeTests {
         #expect(Self.layer(try Self.mesh(try Self.index([p]), Self.valley), .laid).allSatisfy { $0.v.tone == BridgeMesh.shade + BridgeMesh.laid })
     }
 
+    /// Where a tunnel begins right behind a bridge its road ends at the mouth: it went on up the hill over that, and filled the opening (at the A3 above Weesen).
+    @Test func noRoadGoesUpTheHillOverATunnel() throws {
+        let hill = { (p: SIMD2<Double>) in Self.valley(p) + (abs(p.x) > 62.4 ? 8 : 0) }, road = Self.layer(try Self.mesh(try Self.index([Self.across]), hill), .laid).filter { $0.v.tone == 3 + BridgeMesh.laid }
+        #expect(road.contains { $0.p.x > 61.9 } && road.contains { $0.p.x < -61.9 } && road.allSatisfy { abs($0.p.x) < 62.4 && $0.p.z < 541 }, "\(road.map { abs($0.p.x) }.max() ?? 0) m, \(road.map(\.p.z).max() ?? 0) m")
+    }
+
     /// A landmark's deck is as wide as the real one, with its pavements, and the street behind it as wide as on a map: the one goes over into the other, from edge to edge, without a step, on the land.
     @Test(arguments: [0, 0.02]) func aModelsDeckNarrowsIntoItsStreet(bend: Double) throws {
         var p = Self.across
