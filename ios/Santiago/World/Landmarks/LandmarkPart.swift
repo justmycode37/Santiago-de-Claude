@@ -71,7 +71,7 @@ final class LandmarkPart: WorldPart {
             let grey = ((LandmarkIndex.Material.rgb(m.light) ?? SIMD3(repeating: 0.8)) * SIMD3(0.3, 0.59, 0.11)).sum()
             let plain = !look.satellite && grey > 0.86
             all[i] = Tone(colour: SIMD4(plain ? SIMD3(repeating: min(1.03, 1 + (grey - 0.935) * 0.6)) : look.satellite ? c : SIMD3(repeating: (c * SIMD3(0.3, 0.59, 0.11)).sum()), 1),
-                          gloss: m.gloss, course: m.course, a: plain ? 1 : 0)
+                          gloss: m.gloss, course: m.course, a: plain ? 1 : 0, b: look.satellite ? 0 : Float((LandmarkIndex.ways.firstIndex(of: m.name) ?? -1) + 1))
         }
         tones = gpu.device.makeBuffer(bytes: all, length: all.count * MemoryLayout<Tone>.stride, options: .storageModeShared)
     }
@@ -183,7 +183,7 @@ final class LandmarkPart: WorldPart {
                 isSet = true
             }
             var place = frame.place(d.it.frame, height: Double(f.foot)), shown = d.shown
-            var model = Placing(middle: SIMD4(f.middle.x, f.middle.y, f.middle.z - f.foot, 0), scale: SIMD4(Float(d.it.stretch.x), Float(d.it.stretch.y), f.step, 0))
+            var model = Placing(middle: SIMD4(f.middle.x, f.middle.y, f.middle.z - f.foot, 0), scale: SIMD4(Float(d.it.stretch.x), Float(d.it.stretch.y), f.step, d.it.entry.bridge == true ? 1 : 0))
             e.setVertexBytes(&place, length: MemoryLayout<WorldPlace>.stride, index: 2)
             e.setVertexBytes(&model, length: MemoryLayout<Placing>.stride, index: 3)
             e.setVertexBuffer(d.mesh.slice.buffer, offset: d.mesh.slice.offset, index: 4)
