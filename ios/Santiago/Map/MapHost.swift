@@ -769,6 +769,18 @@ final class MapHost: NSObject {
 
     let warmUp = MapWarmUp()
     private var warmed = false
+    /// Its pictures load further tiles, as many again as the map itself: on a new installation the houses nearby come first, or some seconds.
+    private func warm() {
+        Task { [weak self] in
+            for _ in 0..<20 {
+                guard let self, !isClosed else { return }
+                if isWhole { break }
+                try? await Task.sleep(for: .milliseconds(500))
+            }
+            guard let self, !isClosed else { return }
+            await warmUp.run(ground, round: frame.center)
+        }
+    }
     /// All that belongs to the picture where the map is has been drawn once. (The tests, which have no window, say so themselves.)
     var isDrawn = false
 
@@ -1766,7 +1778,7 @@ extension MapHost: MLNMapViewDelegate {
         guard fullyRendered else { return }
         isDrawn = true
         WorldStages.reach("map whole")
-        if !warmed { warmed = true; Task { await warmUp.run(ground, round: frame.center) } }
+        if !warmed { warmed = true; warm() }
     }
     func mapView(_ mapView: MLNMapView, didFailToLoadImage imageName: String) -> UIImage? { MapPictures.image(imageName) }
     /// (some of it did not come: better what there is than nothing)

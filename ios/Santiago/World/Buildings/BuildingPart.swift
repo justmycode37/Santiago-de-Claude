@@ -57,7 +57,9 @@ final class BuildingPart: WorldPart {
     private var misses = true
     /// The view moved, or all cells were cleared: `misses` is not known for this view until the next `wish`.
     private var needsWish = true
-    var isReady: Bool { !misses && !needsWish && !store.isBusy }
+    var isReady: Bool { hasNear && !store.isBusy }
+    /// None of the houses nearby is still to be loaded.
+    var hasNear: Bool { !misses && !needsWish }
     /// Wishes chosen in the latest `wish` frame (exposed for tests).
     private(set) var lastWishes: [TileQueue.Wish] = []
     /// `low`: how much of their height the houses still lack.

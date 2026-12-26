@@ -167,6 +167,12 @@ final class TileFeed {
             }
         }
     }
+    /// The world's own ground is made of the same tiles as the flat map, from the same servers. While it is not its turn (`WorldTurns`) none of them is asked for there, and the
+    /// buildings keep all their seats; what is on the disk comes all the same.
+    var holdsMapTiles = false { didSet { if oldValue, !holdsMapTiles { pumpSoon() } } }
+    private static let mapHosts: Set<String> = ["vectortiles.geo.admin.ch", "wmts.geo.admin.ch"]
+    /// Some of them are wanted, and wait for that.
+    var isHolding: Bool { holdsMapTiles && queue.hasWaiting { job, _ in Self.mapHosts.contains(self.sources[job.source].source.networkHost) } }
     private let network = HostNetworkGate(total: TileFeed.maxNetwork)
     private let decodePool: DecodePool
     private let proofs = TileProofs()
@@ -604,14 +610,15 @@ final class TileFeed {
             }
         } else if !slowGates.isEmpty { slowGates.removeAll() }
         // 2. Network lane: per-host seats with bare-ground trim and land byte budget on `3d.geo.admin.ch` (see `docs/map-3d.md`).
-        let activeUrgentGround = (!isConstrained && isGroundBare) ? groundLoads.count { what in
+        let mayTrim = !isConstrained && isGroundBare && !holdsMapTiles
+        let activeUrgentGround = mayTrim ? groundLoads.count { what in
             loads[what].map { load in
                 !load.isLocal && load.jobs.contains { job in
                     sources[job.source].source.isGround && (queue.rank(of: job) ?? .infinity) < TileQueue.urgentGroundRank
                 }
             } ?? false
         } : 0
-        let queuedUrgentGround = (!isConstrained && isGroundBare) ? queue.runnableUrgentGroundCount(now: now) { !self.isLocalJob($0) } : 0
+        let queuedUrgentGround = mayTrim ? queue.runnableUrgentGroundCount(now: now) { !self.isLocalJob($0) } : 0
         let rawUrgentGround = (activeUrgentGround + queuedUrgentGround) > 0
         let hasUrgentGround: Bool
         if rawUrgentGround {
@@ -654,7 +661,7 @@ final class TileFeed {
             urgentGroundTimerDeadline = nil
         }
         let netCap = isConstrained ? Self.maxNetworkConstrained : Self.maxNetwork
-        for host in networkHosts {
+        for host in networkHosts where !(holdsMapTiles && Self.mapHosts.contains(host)) {
             let globalFree = max(0, netCap - netRunning)
             guard globalFree > 0 else { break }
             let fullHostCap: Int

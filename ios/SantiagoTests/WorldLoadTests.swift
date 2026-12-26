@@ -5592,6 +5592,50 @@ import Testing
         #expect(firstNet.withLock { $0.contains("/buildings/11/1328/1620") }, "a first start waits for no gate")
         firstFeed.rest()
     }
+
+    /// While the flat map and the houses nearby come first, its servers are not asked for the world's own ground, and the houses keep all their seats though the ground is bare. What is
+    /// on the disk comes all the same, and the rest as soon as it is its turn.
+    @Test @MainActor func mapTilesWaitForTheirTurn() async throws {
+        nonisolated struct MockSource: TileSource {
+            let name: String, networkHost: String, isGround: Bool, isSlow: Bool, version = 1
+            func url(_ k: TileKey) -> URL? { URL(string: "https://\(networkHost)/\(name)/\(k.level)/\(k.x)/\(k.y)") }
+            func decode(_ data: Data, _ key: TileKey) throws -> TileBlob? { var w = TileBlob.Writer(); w.add([UInt8](data)); return try w.blob() }
+        }
+        let folder = FileManager.default.temporaryDirectory.appending(path: "turns-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let kept = TileKey(14, 1, 1), shelf = TileShelf(folder: folder, name: "base", version: 1, limit: 20_000_000)
+        var w = TileBlob.Writer()
+        w.add([UInt8](repeating: 7, count: 64))
+        shelf.write(kept, try w.blob())
+        shelf.flush()
+
+        // (nothing ever comes from the network: so many are on their way as there are seats)
+        let asked = OSAllocatedUnfairLock(initialState: [String]())
+        let feed = TileFeed(folder: folder, fetch: { url in
+            asked.withLock { $0.append(url.path) }
+            try await Task.sleep(for: .seconds(600))
+            return (Data([1]), 200)
+        })
+        func count(_ name: String) -> Int { asked.withLock { $0.count { $0.hasPrefix("/\(name)/") } } }
+        var came: [TileKey] = []
+        let base = feed.add(MockSource(name: "base", networkHost: "vectortiles.geo.admin.ch", isGround: true, isSlow: false)) { k, _ in came.append(k) }
+        let houses = feed.add(MockSource(name: "buildings", networkHost: "3d.geo.admin.ch", isGround: false, isSlow: true)) { _, _ in }
+        for _ in 0..<1000 where feed.isShelfScanning(base) { try await Task.sleep(for: .milliseconds(2)) }
+
+        feed.holdsMapTiles = true
+        #expect(!feed.isHolding, "nothing is wanted yet")
+        feed.want(base, [TileQueue.Wish(key: kept, rank: 90)] + (0..<4).map { TileQueue.Wish(key: TileKey(14, 10 + $0, 1), rank: 100) })
+        feed.want(houses, (0..<20).map { TileQueue.Wish(key: TileKey(11, 1300 + $0, 1600), rank: 200 + Float($0)) })
+        #expect(feed.isHolding)
+        for _ in 0..<1000 where count("buildings") < 8 || came.isEmpty { feed.deliver(); try await Task.sleep(for: .milliseconds(2)) }
+        try await Task.sleep(for: .milliseconds(30))
+        #expect(came == [kept] && count("base") == 0 && count("buildings") == 8, "\(asked.withLock { $0 })")
+
+        feed.holdsMapTiles = false
+        for _ in 0..<1000 where count("base") < 4 { try await Task.sleep(for: .milliseconds(2)) }
+        #expect(count("base") == 4 && !feed.isHolding)
+        feed.rest()
+    }
 }
 
 private nonisolated final class StreamingStubProtocol: URLProtocol, @unchecked Sendable {

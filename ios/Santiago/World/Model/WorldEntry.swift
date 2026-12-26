@@ -33,3 +33,34 @@ nonisolated struct WorldEntry: Sendable {
         return hypot(p.x - q.x, p.y - q.y) * 512 * pow(2, a.zoom) > Double(min(a.size.width, a.size.height)) / 2 || abs(a.zoom - b.zoom) > 1 || turn > 45
     }
 }
+
+/// Who may use the network first when a place is looked at in 3D for the first time. The world begins with the flat map's picture on the land (`FlatSight`), so that map's tiles come
+/// first, and then the houses nearby, which grow out of it. The world's own ground is made of the same tiles once more, and as long as that picture lies on the land nobody
+/// misses it: it waits for both, but for neither longer than `most`.
+nonisolated struct WorldTurns: Sendable {
+    /// Seconds.
+    static let most = 5.0
+    private enum Turn { case flat, houses, ground }
+    private var turn = Turn.flat, since: Double?
+
+    /// The map is looked at from now on: what nobody saw may have waited in vain. (Nobody pays for a map that is not seen: `WorldDoor`.)
+    mutating func begin() { (turn, since) = (.flat, nil) }
+
+    /// Asked in each frame in which 3D is wanted.
+    /// - Parameters:
+    ///   - hasPicture: the flat map's picture lies on the land where the camera is, all of it
+    ///   - isShown: the world is seen
+    ///   - hasHouses: none of the houses nearby is still to be loaded
+    /// - Returns: seconds the world's own ground still waits at most; nil: it is its turn
+    mutating func groundWaits(_ now: Double, hasPicture: Bool, isShown: Bool, hasHouses: Bool) -> Double? {
+        let from = since ?? now
+        since = from
+        switch turn {
+        case .flat where hasPicture: (turn, since) = (.houses, now); return groundWaits(now, hasPicture: true, isShown: isShown, hasHouses: hasHouses)
+        // (seen without that picture, it has nothing but its own)
+        case .flat where isShown || now - from >= Self.most, .houses where hasHouses || !hasPicture || now - from >= Self.most: turn = .ground; return nil
+        case .flat, .houses: return Self.most - (now - from)
+        case .ground: return nil
+        }
+    }
+}

@@ -88,6 +88,31 @@ import Testing
         #expect(Self.comes(isBare: { $0 < 8 }, isLoading: { Int($0 * 10) % 8 == 0 }) == 8, "between a tile and the page made of it nothing is loaded")
     }
 
+    /// The seconds after which the world's own ground is asked for, looked at ten times in each.
+    private static func turn(_ turns: inout WorldTurns, from: Double = 100, picture: Double = .infinity, houses: Double = .infinity, isShown: (Double) -> Bool = { _ in false }) -> Double? {
+        (0...600).lazy.map { Double($0) / 10 }.first { turns.groundWaits(from + $0, hasPicture: $0 >= picture, isShown: isShown($0), hasHouses: $0 >= houses) == nil }
+    }
+
+    /// First the flat map, then the houses nearby, then the world's own ground; and none of them waits for ever.
+    @Test func theOwnGroundWaitsForTheFlatMapAndTheHouses() throws {
+        var t = WorldTurns()
+        #expect(Self.turn(&t, picture: 1.5, houses: 4) == 4)
+        #expect(Self.turn(&t, from: 200) == 0, "once it had its turn it keeps it, wherever the map goes")
+        t.begin()
+        #expect(Self.turn(&t, picture: 2, houses: 1) == 2, "the houses were there first")
+        t.begin()
+        #expect(try abs(#require(Self.turn(&t)) - WorldTurns.most) < 0.2, "the flat map is never whole")
+        t.begin()
+        #expect(try abs(#require(Self.turn(&t, picture: 3)) - 3 - WorldTurns.most) < 0.2, "the houses never come")
+        t.begin()
+        #expect(Self.turn(&t, isShown: { $0 >= 1 }) == 1, "seen without the flat map's picture")
+        // (the map goes elsewhere: that picture is no longer under it)
+        t.begin()
+        #expect(t.groundWaits(100, hasPicture: true, isShown: false, hasHouses: false) != nil)
+        #expect(t.groundWaits(101, hasPicture: true, isShown: true, hasHouses: false) != nil)
+        #expect(t.groundWaits(102, hasPicture: false, isShown: true, hasHouses: false) == nil)
+    }
+
     /// Who moves the flat map on meanwhile gets the world with the pictures of where they are then.
     @Test func theWorldWaitsForTheViewAsItIsNow() throws {
         let bare: (Double) -> Bool = { _ in true }

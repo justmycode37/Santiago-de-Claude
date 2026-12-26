@@ -82,7 +82,9 @@ final class WorldRenderer {
     /// Keeps the numbers of this iPhone, and says when it is too much for it.
     var watch: WorldWatch? { didSet { watch?.isBehind = isBehind } }
     /// Another page lies over the map, and what is missing is still being got. Such frames are few on purpose: they say nothing about the phone, and the diary is not open.
-    var isBehind = false { didSet { if isBehind != oldValue { watch?.isBehind = isBehind; last = 0; if isBehind { growing = 1 } } } }
+    var isBehind = false { didSet { if isBehind != oldValue { watch?.isBehind = isBehind; last = 0; if isBehind { growing = 1 } else { beginTurns() } } } }
+    /// Nothing comes from the network now: there is none, or the door is closed (`WorldDoor`).
+    var isAlone = false { didSet { if isAlone != oldValue { beginTurns() } } }
     /// Nothing of the picture is on its way: the world has taken the flat map's place, whole, or the map lies flat. (With the flat map's picture on the land it may be
     /// shown, but is not whole: some of the ground's own is still to come.)
     var isWhole: Bool {
@@ -324,6 +326,8 @@ final class WorldRenderer {
             (last, isComing, comesIn, takesSight) = (0, false, false, false)
             context.sight.leave()
             entry.ends()
+            turns.begin()
+            context.feed.holdsMapTiles = false
             if blend == 0, !wanted, !isLoading { watch?.close() }
             return
         }
@@ -356,7 +360,9 @@ final class WorldRenderer {
         if !isOnlyLed, lastHeights != SIMD2(frame.shift, frame.rise) { lastHeights = SIMD2(frame.shift, frame.rise); heightsMoved() }
         if isStill, blend == 1, !anchor.isLoose, anchor.lead == .none, let h = context.height(at: camera.middle), abs(h - frame.shift) > 0.5, h != restedAt { restedAt = h; middleMoved() }
         context.sight.frame(camera, ground: context.look.ground)
+        let left = takeTurns(began)
         for p in parts where p.prepare(frame, context) { again = true }
+        if let left, context.feed.isHolding { context.soon(left) }
         makeRoom(began, isStill: isStill)
         // (with the flat map's picture on the land it is there as soon as there is land, however coarse: finer land and the ground's own pictures come in then)
         // (first-picture parts are enough to draw; the flat map's names and underlay stay until all parts are built)
@@ -493,10 +499,28 @@ final class WorldRenderer {
     private var isTilted: Bool { camera.map { WorldFrame.rise(pitch: $0.pitch) > 0.3 } ?? false }
     /// Whether the flat map gives way now: nobody is to look at an empty town.
     private func comes(_ now: Double, _ camera: MapCamera) -> Bool {
-        let isTime = entry.isTime(now, camera, isReady: parts.allSatisfy(\.isReady), isBare: parts.contains(where: \.isBare), isLoading: context.feed.isBusy)
+        let isTime = entry.isTime(now, camera, isReady: parts.allSatisfy(\.isReady), isBare: parts.contains(where: \.isBare), isLoading: context.feed.isBusy || context.feed.isHolding)
         if !fades || isTime && !(isTilted && isHeld()) { entry.ends(); return true }
         context.soon(0.2)
         return false
+    }
+
+    /// Whose tiles are asked for first. (Where the chip cannot take the flat map's picture the world waits for its own ground.)
+    /// - Returns: when to look again, seconds
+    private func takeTurns(_ now: Double) -> Double? {
+        let sight = context.sight, houses = parts.lazy.compactMap({ $0 as? BuildingPart }).first
+        var left: Double?
+        if fades, !isAlone, sight.isPossible, let camera, camera.pitch > WorldFrame.flat {
+            left = turns.groundWaits(now, hasPicture: sight.counts > 0.5, isShown: blend > 0, hasHouses: isFirstBuilt && houses?.hasNear ?? true)
+        }
+        context.feed.holdsMapTiles = left != nil
+        return left
+    }
+    private var turns = WorldTurns()
+    /// (at once: what waits is asked for before the next frame)
+    private func beginTurns() {
+        turns.begin()
+        _ = takeTurns(CACurrentMediaTime())
     }
 
     /// The land and the buildings keep what they can have again up to limits of their own, together all there is: whoever comes later finds
