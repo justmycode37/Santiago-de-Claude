@@ -125,7 +125,8 @@ extension SearchStore {
     func mapIsTaken(ofList: Bool) {
         if pickingOnMap != nil { cancelAssigning() }
         startPlaces = nil
-        if ofList, list != nil || finding != nil { closeList() }
+        // (a list that is there waits under it; one that is still looked for would come over it)
+        if ofList, list != nil || finding != nil { closeList() } else if listTask != nil { startList() }
     }
 
     /// "Cancel" while the map waits for a tap: back to where it was asked for.

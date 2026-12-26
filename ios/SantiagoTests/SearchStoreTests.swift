@@ -253,6 +253,51 @@ final class SearchStoreTests: XCTestCase {
         XCTAssertNotNil(store.list)
     }
 
+    /// What was opened while a category is looked for is not closed by its list; a page stays over that.
+    func testALateListDoesNotComeOverWhatWasOpened() async throws {
+        let bars = try XCTUnwrap(SearchCategories.byKey("bars")), board = SheetRoute.departures(AppPlace.currentLocation(spot))
+        engine.features = ["search-tags"]
+        for isInView in [false, true] {
+            for leave in [{ self.app.open(board) }, { self.store.begin() }] {
+                let gate = Gate()
+                engine.answers { r in await gate.wait(); return r.tags.isEmpty ? [] : [enginePlace("poi:3", "Bar A", "Bar", lon: 7.449) { $0.tag = "amenity:bar" }] }
+                store.leaveSearch()
+                app.popToRoot()
+                if isInView { _ = showList() }
+                store.load(bars, inView: isInView)
+                let task = store.listTask
+                leave()
+                XCTAssertNil(store.finding)
+                XCTAssertNil(store.notice)
+                let (path, isTyping) = (app.path, app.searching)
+                await gate.open()
+                await task?.value
+                XCTAssertEqual(app.path, path)
+                XCTAssertEqual(app.searching, isTyping)
+                XCTAssertEqual(store.list?.title, isInView ? "Restaurants" : nil, "the list that was there waits")
+                store.closeList()
+            }
+        }
+        engine.answers { r in r.tags.isEmpty ? [] : [enginePlace("poi:3", "Bar A", "Bar", lon: 7.449) { $0.tag = "amenity:bar" }] }
+        store.leaveSearch()
+        app.popToRoot()
+        store.load(bars)
+        app.open(.stations3D)
+        await eventually { self.store.list != nil }
+        XCTAssertEqual(app.path, [.stations3D])
+    }
+
+    /// A pin that is a stop on the way plans the trip once.
+    func testAPinOnTheWayPlansOnce() {
+        (app.from, app.to) = (place("Bern", 7.44).appPlace, place("Thun", 7.63).appPlace)
+        app.open(.journeys)
+        let before = app.journeys.tripNumber
+        store.drop(SearchStore.pin(LatLon(spot)).appPlace, as: .via)
+        XCTAssertEqual(app.journeys.vias.count, 1)
+        XCTAssertEqual(app.journeys.tripNumber, before + 1)
+        XCTAssertEqual(app.path, [.journeys])
+    }
+
     // MARK: The fields at the top
 
     /// A field that is tapped says what it said, to be replaced or corrected, and nothing is searched for yet.

@@ -50,6 +50,7 @@ in front, `app.pages` the pages. `back()` takes the last away, and the home shee
 
 With Settings › "Experimental alternative settings" the round menu gives way to a bar at the foot, as on the web (`MapBar`): satellite, the map, Settings. A finger drawn across it shows each of them
 on the way; the pin, held or pulled up, brings what the map shows, and the row the finger lets go over is switched.
+Its three signs keep their order where one reads from the right, as the web's do.
 
 ## Scenes for pictures
 

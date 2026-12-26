@@ -30,6 +30,8 @@ struct SheetPositionsTests {
         let two = SheetPositions(.journey(isOne: false), in: s)
         #expect(two.mid == two.low)
         #expect(two.there(.mid) == .low)
+        // under way with the bottom bar there is nothing at the top: it stays under the clock
+        #expect(SheetPositions(.journey(isOne: false), in: space).full == 70)
     }
 
     @Test func aPlace() {

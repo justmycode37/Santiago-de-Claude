@@ -44,7 +44,7 @@ struct RootView: View {
             .accessibilityElement(children: .contain)
             .accessibilityHidden(isUnderPage)
             PageHost()
-            if app.hasBar, !app.searching, !app.askingLocation, !app.hasPage || app.showSettings { MapBar().ignoresSafeArea(.keyboard) }
+            if app.hasBar, !app.searching, !app.askingLocation, app.fareDialog == nil, !app.hasPage || app.showSettings { MapBar().ignoresSafeArea(.keyboard) }
             Toasts()
             StatusEdge()
         }

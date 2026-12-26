@@ -32,7 +32,7 @@ private struct OutsideGate: View {
     @Environment(\.scenePhase) private var scene
 
     private struct Step: Equatable { var number: Int?; var isReady: Bool }
-    private struct Pages: Equatable { var on: [String: Bool]; var path: [SheetRoute] }
+    private struct Switches: Equatable { var on: [String: Bool]; var areOpen: Bool }
 
     var body: some View {
         Color.clear
@@ -40,7 +40,7 @@ private struct OutsideGate: View {
                 if step.isReady { router.go(app, search, addons, outdoors) }
             }
             // (read only while a link waits for its add-on)
-            .onChange(of: router.forAddon == nil ? nil : Pages(on: addons.on, path: app.path)) { _, _ in router.addonsChanged(app, addons) }
+            .onChange(of: router.forAddon == nil ? nil : Switches(on: addons.on, areOpen: app.showSettings)) { _, _ in router.addonsChanged(app, addons) }
             .onChange(of: scene, initial: true) { _, phase in
                 // (a link that is on its way is newer than a place that waits)
                 guard phase == .active, router.waiting == nil, let s = OutsideStore.shared.takeWaiting(now: .now) else { return }

@@ -8,6 +8,8 @@ final class MapReturn {
     private let map: MapModel
     private var kept: (vehicle: String, view: MapViewport, follow: MapFollow)?
     private var home: (view: MapViewport, isNearMe: Bool)?
+    /// The stop's board the map was sent to, as long as it is open.
+    private var board: SheetRoute?
     /// Where it was last sent, and the middle it had then: until it has come to rest that is what `MapModel.center` says.
     private var goal: (to: CLLocationCoordinate2D, from: CLLocationCoordinate2D)?
 
@@ -19,11 +21,18 @@ final class MapReturn {
     /// The view to go back to; nil when there is none, or the map was panned.
     var view: MapViewport? { kept?.view }
 
+    /// Whether a board that is there has just been opened; else it is back from under a vehicle or the search, and the map stays where it is.
+    func isNew(board new: SheetRoute) -> Bool {
+        defer { board = new }
+        return board != new
+    }
+
     func keep(for vehicle: String) { kept = map.viewport.map { (vehicle, $0, map.follow) } }
 
     /// The sheet went from one screen to another. Back from the vehicle's card, `willReturn` is called and the map goes back; when
     /// something else took its place, the map stays where it is.
     func moved(from old: [SheetRoute], to path: [SheetRoute], willReturn: () -> Void) {
+        if let board, !path.contains(board) { self.board = nil }
         guard let k = kept, !path.contains(.vehicle(k.vehicle)) else { return }
         kept = nil
         guard old.last == .vehicle(k.vehicle), path == Array(old.dropLast()) else { return }

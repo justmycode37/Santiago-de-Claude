@@ -6,7 +6,7 @@ struct MapPanel<Content: View>: View {
     @Environment(AppModel.self) private var app
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 20, style: .circular), below = app.screen.foot + 10
+        let shape = RoundedRectangle(cornerRadius: 20, style: .circular), below = app.screen.foot + (app.hasBar ? MapBar.space : 0) + 10
         FittedScroll(most: app.screen.size.height * 0.55) {
             VStack(alignment: .leading, spacing: 0) { content }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -14,7 +14,7 @@ struct MapPanel<Content: View>: View {
                 .padding(EdgeInsets(top: 13, leading: 15, bottom: 15, trailing: 15))
         }
         .frame(maxWidth: 420)
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { if $0 > 0 { app.sheetHeight = $0 + below } }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height + below } action: { if $0 > below { app.sheetHeight = $0 } }
         .clipShape(shape)
         .overlay { shape.strokeBorder(Palette.hair, lineWidth: 1) }
         .surface(Palette.sheetBg, in: shape)

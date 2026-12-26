@@ -68,14 +68,14 @@ extension SearchStore {
             closeList()
             app?.popToRoot()
             app?.searching = false
-            finding = c
         }
         let id = startList(), search = makeSession(.to)
+        finding = c
         flash(PlaceList.finding(c), .hint, seconds: 8)
         listTask = Task { [weak self] in
             let answer = await search.best(of: c, inView: inView)
             guard let self, id == listID else { return }
-            finding = nil
+            (finding, listTask) = (nil, nil)
             if answer.places.isEmpty { return flash(PlaceList.nothing(of: c, answered: answer.answered, isOnline: isOnline)) }
             closeNotice()
             show(PlaceList(title: c.label, text: c.query ?? "", category: c, places: answer.places, openNow: answer.openNow), fit: !inView)
@@ -122,7 +122,9 @@ extension SearchStore {
         let id = startList(), search = makeSession(isStart ? .from : .to)
         listTask = Task { [weak self] in
             let found = await search.searchArea(text)
-            guard let self, id == listID, isStart == (startPlaces != nil) else { return }
+            guard let self, id == listID else { return }
+            listTask = nil
+            guard isStart == (startPlaces != nil) else { return }
             guard let found, !found.places.isEmpty else { return flash(PlaceList.nothingInArea(text)) }
             if isStart { startPlaces?.places = found.places; return }
             show(PlaceList(title: search.placeCategory ?? "“\(text)”", text: text, places: found.places, openNow: found.openNow), fit: false, id: id)
@@ -143,16 +145,19 @@ extension SearchStore {
     func list(with place: AppPlace) -> PlaceList? { list.flatMap { l in l.places.contains { $0.id == place.id } ? l : nil } }
 
     func closeList() {
-        _ = startList()
-        if finding != nil { finding = nil; closeNotice() }
+        startList()
         list = nil
         areaOffered = false
         clearPins()
     }
 
-    private func startList() -> Int {
+    /// Another list, or none, is wanted from now on: not the one that is still being looked for.
+    @discardableResult
+    func startList() -> Int {
         listTask?.cancel()
+        listTask = nil
         listID += 1
+        if finding != nil { finding = nil; closeNotice() }
         return listID
     }
 
@@ -162,7 +167,7 @@ extension SearchStore {
         list = l
         areaOffered = false
         clearPins()
-        app?.popToRoot()
+        if let app { app.path = app.pages } // (a page opened meanwhile stays over it)
         app?.searching = false
         app?.detent = .mid
         if shouldFit { fit(PlaceList.toFit(l.places, view: context.view)) }

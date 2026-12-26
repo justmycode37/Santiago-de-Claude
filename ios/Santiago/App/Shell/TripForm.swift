@@ -118,6 +118,8 @@ struct TripForm: View {
         .buttonStyle(PressFade())
         .disabled(end == .via && !store.features.contains("via_place"))
         .accessibilityLabel("Pick a spot on the map")
+        .accessibilityValue(label(end))
+        .accessibilityAddTraits(isArmed ? .isSelected : [])
     }
 
     private func clear(_ end: SearchField) -> some View {

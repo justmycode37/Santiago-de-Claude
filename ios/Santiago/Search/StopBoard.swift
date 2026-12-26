@@ -47,8 +47,7 @@ struct StopBoard: View {
             guard ref == nil else { return }
             async let others: Void = findNear()
             // (the search bar has come by then and the home sheet gone: another part of the map is free)
-            try? await Task.sleep(for: .milliseconds(60))
-            fly()
+            if (try? await Task.sleep(for: .milliseconds(60))) != nil, search.mapReturn?.isNew(board: .departures(stop)) != false { fly() }
             await others
         }
     }

@@ -55,6 +55,17 @@ final class MapReturnTests: XCTestCase {
         XCTAssertEqual(returns, 0)
     }
 
+    /// A stop's board that comes back from under a vehicle does not send the map to the stop again; one that is opened anew does.
+    func testABoardThatComesBackLeavesTheMap() {
+        let stop = AppPlace.currentLocation(map.center), board = SheetRoute.departures(stop)
+        XCTAssertTrue(back.isNew(board: board))
+        go([board], [board, card])
+        go([board, card], [board])
+        XCTAssertFalse(back.isNew(board: board))
+        go([board], [])
+        XCTAssertTrue(back.isNew(board: board))
+    }
+
     /// After a trip the map is where the home sheet had it, or at your place where it was there.
     func testATripEndsWhereItBegan() {
         let bern = map.center, me = CLLocationCoordinate2D(latitude: 46.9485, longitude: 7.4478), far = CLLocationCoordinate2D(latitude: 47.1, longitude: 7.4)

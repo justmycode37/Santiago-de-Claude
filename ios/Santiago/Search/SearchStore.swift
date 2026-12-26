@@ -71,6 +71,7 @@ final class SearchStore {
     @ObservationIgnored weak var app: AppModel?
     /// The map before a departure's vehicle was opened.
     @ObservationIgnored private(set) var mapReturn: MapReturn?
+    /// Looks for a list; nil once it is there.
     @ObservationIgnored var listTask: Task<Void, Never>?
     @ObservationIgnored var listID = 0
     @ObservationIgnored private var tiles: MapPlacesSearch?
@@ -215,6 +216,7 @@ final class SearchStore {
             // (what was typed for a list has its results there again)
             if let list, list.category == nil { setQuery(list.text) } else { (query, isUntouched) = (openName, true) }
         }
+        if listTask != nil { startList() }
         app.menu = .closed
         app.searching = true
     }

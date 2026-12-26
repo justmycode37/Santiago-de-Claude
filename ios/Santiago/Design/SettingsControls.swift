@@ -458,8 +458,10 @@ struct SetSlider: View {
     var onNear: (Int) -> Void = { _ in }
     @State private var drag: CGFloat?
     @State private var near = 0
+    @GestureState private var hasFinger = false
     @Environment(\.accessibilityReduceMotion) private var still
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.layoutDirection) private var direction
     private let height: CGFloat = 31
 
     var body: some View {
@@ -475,15 +477,19 @@ struct SetSlider: View {
                 }
                 Circle().knob().frame(width: 27, height: 27).scaleEffect(drag == nil ? 1 : 1.08).offset(x: height / 2 + way * at - 13.5)
             }
+            // (drawn from the left, and mirrored as a whole where one reads from the right; a finger is always measured from the left)
+            .environment(\.layoutDirection, .leftToRight)
+            .flipsForRightToLeftLayoutDirection(true)
             .frame(maxHeight: .infinity)
             .contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance: 0).onChanged { v in
-                let to = min(1, max(0, (v.location.x - height / 2) / way)), isFirst = drag == nil, new = Int((to * last).rounded())
+            .gesture(DragGesture(minimumDistance: 0).updating($hasFinger) { _, on, _ in on = true }.onChanged { v in
+                let x = direction == .rightToLeft ? g.size.width - v.location.x : v.location.x
+                let to = min(1, max(0, (x - height / 2) / way)), isFirst = drag == nil, new = Int((to * last).rounded())
                 withAnimation(isFirst && !still ? WebCurve.spring.animation(0.35) : nil) { drag = to }
                 if isFirst || new != near { near = new; onNear(new) }
-            }.onEnded { _ in
-                withAnimation(still ? nil : WebCurve.spring.animation(0.35)) { (stop, drag) = (near, nil) }
-            })
+            }.onEnded { _ in rest() })
+            // (the system took the finger away)
+            .onChange(of: hasFinger) { _, on in if !on { rest() } }
             .haptic(.select, trigger: near) { _, _ in drag != nil }
         }
         .frame(height: 44)
@@ -497,6 +503,11 @@ struct SetSlider: View {
             @unknown default: break
             }
         }
+    }
+
+    private func rest() {
+        guard drag != nil else { return }
+        withAnimation(still ? nil : WebCurve.spring.animation(0.35)) { (stop, drag) = (near, nil) }
     }
 }
 

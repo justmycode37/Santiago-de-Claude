@@ -69,7 +69,8 @@ nonisolated struct SheetPositions: Hashable, Sendable {
             let top = s.safeTop + 64, end = s.bar > 0 ? height - s.bar - s.safeBottom : height, low = max(top, end - kind.grip - 68 - (s.bar > 0 ? 10 : s.safeBottom))
             self.init(full: top, mid: min(low, max(top, end - max(310, min(height * 0.56, 540)))), low: low, hides: 150)
         case .journey(let isOne):
-            let below = (max(s.topBar, s.menu) + 8).rounded(), isOver = (height < 520 || isOne) && s.topBar > 0
+            // (under way nothing may be at the top but the clock)
+            let below = (max(s.topBar, s.menu, s.safeTop) + 8).rounded(), isOver = (height < 520 || isOne) && s.topBar > 0
             let low = max(isOver ? below : below + 40, height - kind.grip - s.head - s.foot)
             let mid = min(low, max(below + 155, (height * 0.45).rounded()))
             self.init(full: isOver ? s.topBarStart : below, mid: low - mid < 60 ? low : mid, low: low, hides: max(176, s.topBar + 56))

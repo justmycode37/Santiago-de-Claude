@@ -17,6 +17,7 @@ struct MapBar: View {
     @Environment(SearchStore.self) private var search
     @Environment(\.accessibilityReduceMotion) private var still
     @State private var drag: Drag?
+    @GestureState private var hasFinger = false
     @State private var width: CGFloat = 304
     @State private var rows: [Topic: CGRect] = [:]
     @State private var aimed: Topic?
@@ -76,7 +77,10 @@ struct MapBar: View {
         HStack(spacing: 0) { ForEach(Tab.allCases, id: \.self) { sign($0).frame(maxWidth: .infinity, maxHeight: .infinity) } }
             .background(alignment: .leading) { cursor }
             .contentShape(RoundedRectangle(cornerRadius: 32, style: .circular))
-            .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named(Self.area)).onChanged(moved).onEnded(ended))
+            .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named(Self.area)).updating($hasFinger) { _, on, _ in on = true }.onChanged(moved).onEnded(ended))
+            .onChange(of: hasFinger) { _, on in if !on { cancelled() } }
+            // (in the same order everywhere, as on the web)
+            .environment(\.layoutDirection, .leftToRight)
             .accessibilityRepresentation {
                 HStack { ForEach(Tab.allCases, id: \.self) { tab in Button(tab.name) { tapped(tab) }.accessibilityAddTraits(tab == current ? .isSelected : []) } }
             }
@@ -182,6 +186,13 @@ struct MapBar: View {
         case .pending where !d.isHeld: tapped(d.tab)
         default: if d.isHeld { app.menu = .closed; if let aimed { choose(aimed) } }
         }
+        settle()
+    }
+
+    /// The system took the finger away (a call, the app switcher): there is no `ended` then.
+    private func cancelled() {
+        guard let drag else { return }
+        if drag.isHeld { app.menu = .closed }
         settle()
     }
 
