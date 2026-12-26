@@ -99,6 +99,85 @@ struct LandmarkFileTests {
     /// What a bridge's model stands for beside pieces of `bridges.bin`.
     private nonisolated static let noWay: [UInt32: String] = [0x1CE42FD2: "Mittlere Brücke: the chapel, a house"]
 
+    /// What of a model looks up, by squares of 4 m.
+    private struct Top {
+        private var up: [SIMD2<Int>: [[SIMD3<Double>]]] = [:]
+        private static let cell = 4.0
+
+        init(_ f: LandmarkFile) throws {
+            let (v, n) = try f.level(0)
+            func corner(_ k: Int) -> SIMD3<Double> { let c = v[Int(n[k])]; return SIMD3<Double>(f.middle + f.step * SIMD3<Float>(Float(c.x), Float(c.y), Float(c.z))) }
+            for t in stride(from: 0, to: n.count, by: 3) {
+                let c = [corner(t), corner(t + 1), corner(t + 2)], across = simd_cross(c[1] - c[0], c[2] - c[0])
+                guard across.z > 0.5 * simd_length(across), across.z > 1e-9 else { continue }
+                let low = simd_min(simd_min(c[0], c[1]), c[2]) / Self.cell, high = simd_max(simd_max(c[0], c[1]), c[2]) / Self.cell
+                for x in Int(low.x.rounded(.down))...Int(high.x.rounded(.down)) { for y in Int(low.y.rounded(.down))...Int(high.y.rounded(.down)) { up[SIMD2(x, y), default: []].append(c) } }
+            }
+        }
+        /// The highest face at a place that is no more than so much over it.
+        func under(_ p: SIMD3<Double>, _ over: Double) -> Double? {
+            var best: Double?
+            for c in up[SIMD2(Int((p.x / Self.cell).rounded(.down)), Int((p.y / Self.cell).rounded(.down)))] ?? [] {
+                let a = c[1] - c[0], b = c[2] - c[0], q = p - c[0], whole: Double = a.x * b.y - a.y * b.x
+                let i: Double = (q.x * b.y - q.y * b.x) / whole, j: Double = (a.x * q.y - a.y * q.x) / whole
+                guard i > -1e-6, j > -1e-6, i + j < 1 + 1e-6 else { continue }
+                let z: Double = c[0].z + i * a.z + j * b.z
+                if z < p.z + over { best = max(best ?? z, z) }
+            }
+            return best
+        }
+    }
+
+    /// Where a bridge's deck ends on the land its street, path or track goes on from edge to edge of it, as high as it is, and becomes as wide there as the ground's picture has it: measured in the app's own mesh, against the model.
+    /// (On flat land: how that lies there the app only knows when it has it.)
+    @Test func aBridgesDeckGoesOverIntoItsWay() throws {
+        let bridges = try #require(BridgeTests.whole), list = try #require(Self.index), ends = list.ends, pieces = Dictionary(bridges.file.pieces.indices.map { (bridges.file.pieces[$0].id, $0) }) { a, _ in a }
+        var before = SIMD2<Double>.zero, after = SIMD2<Double>.zero, count = 0, none = 0, with: Set<String> = []
+        for e in list.landmarks where e.bridge == true {
+            let f = try LandmarkFile(file(e.id)), s = LandmarkFile.stretch(latitude: f.origin.latitude), frame = LocalFrame(f.origin), top = try Top(f)
+            for end in e.ends ?? [] {
+                let id = try #require(UInt32(end.piece, radix: 16)), n = try #require(pieces[id]), p = bridges.file.pieces[n]
+                // (a funicular's deck stays as steep and as high as it was measured, and ends in its station)
+                guard !p.isFunicular else { continue }
+                let key = try #require(bridges.cells.first { $0.value.pieces.contains { Int($0) == n } }?.key), points = bridges.file.points[p.points]
+                func place(_ q: BridgeFile.Point) -> SIMD2<Double> { frame.metres(BridgeFile.place(q)) }
+                let at = place(end.end == 0 ? points.first! : points.last!), back = place(end.end == 0 ? points[points.startIndex + 1] : points[points.endIndex - 2]), out = simd_normalize(at - back), right = SIMD2(out.y, -out.x), z = Double((end.end == 0 ? points.first! : points.last!).z) / 100
+                func deck(_ x: Double, _ inside: Double) -> Double? { let q = (at + out * ((end.on ?? 0) - inside) + right * x) / s; return top.under(SIMD3(q.x, q.y, z), 1) }
+                guard let middle = deck(0, 0.4) else { Issue.record("\(e.id) \(end.piece)/\(end.end): no deck there"); continue }
+                /// Metres from the deck's two corners to the nearest of what goes on there, and up or down to that.
+                func gap(_ ends: [UInt64: LandmarkIndex.End]) -> SIMD2<Double> {
+                    var laid: [(q: SIMD2<Double>, z: Double)] = [], worst = SIMD2<Double>.zero
+                    for isLong in [true, false] {
+                        let m = BridgeMesh(bridges, key, isLong: isLong, without: Set(e.replaces.map { UInt32(truncatingIfNeeded: BuildingMesh.key($0) >> 16) }), ends: ends) { _, _ in middle - 0.06 }
+                        for k in Set(m.part(.laid).map { m.indices[$0] }) {
+                            let v = m.vertices[Int(k)], q = SIMD2(Double(v.x), Double(v.y)) * (m.step * m.frame.metre)
+                            if v.tone == p.way.rawValue | BridgeMesh.laid { laid.append((SIMD2(m.frame.x - frame.x + q.x, frame.y - m.frame.y + q.y) / frame.metre, m.base + Double(v.z) * m.step)) }
+                        }
+                    }
+                    for (x, up) in [(-end.deck.x, end.rise?[0] ?? 0), (end.deck.y, end.rise?[4] ?? 0)] {
+                        let q = at + out * (end.on ?? 0) + right * x
+                        guard let near = laid.min(by: { simd_distance($0.q, q) < simd_distance($1.q, q) }) else { return SIMD2(repeating: 999) }
+                        worst = simd_max(worst, SIMD2(simd_distance(near.q, q), abs(near.z - z - up)))
+                    }
+                    return worst
+                }
+                let was = gap([:]), now = gap(ends)
+                before = simd_max(before, was.x < 20 ? was : .zero); none += was.x < 20 ? 0 : 1; after = simd_max(after, now); count += 1; with.insert(e.id)
+                #expect(now.x < 0.15 && now.y < 0.05, "\(e.id) \(end.piece)/\(end.end): \(now), without the model's numbers \(was)")
+                // What the list says of the deck is so in the model: it reaches as far as that. (A parapet on its edge is looked past, and a slit beside a rail.)
+                for (x, up) in [(-end.deck.x, end.rise?[0] ?? 0), (end.deck.y, end.rise?[4] ?? 0)] {
+                    let off = [0.2, 0.4].map { inside -> Double in
+                        let q = (at + out * ((end.on ?? 0) - 0.4) + right * (x < 0 ? x + inside : x - inside)) / s
+                        return abs((top.under(SIMD3(q.x, q.y, middle), 0.45) ?? -99) - z - up)
+                    }
+                    #expect(off.min()! < 0.3, "\(e.id) \(end.piece)/\(end.end): \(off) m off \(up), beside its edge \(x) m to the right")
+                }
+            }
+        }
+        print("ENDS \(count) of \(with.count) bridges: at most \(before.x) m beside a deck's corner and \(before.y) m over or under it before, and nothing at \(none); \(after.x) m and \(after.y) m now")
+        #expect(count > 30)
+    }
+
     /// Trains, buses and walkers take their height from `bridges.bin`, a model has its deck in its own file: made on another day, the two would lie apart, and a tram would run in the air or in the stone.
     /// Every 2 m along each way a model stands for, the first face that looks up from 2.5 m over the way downwards lies within 5 cm of it, as `check.py` had it when the model was made.
     /// (Not the last 24 m before an end where nothing goes on: there both come to the land, which is not in the app. Of a piece no longer than that its middle counts, where they do not yet.)
@@ -106,27 +185,8 @@ struct LandmarkFileTests {
         let bridges = try #require(BridgeFile.whole), pieces = Dictionary(grouping: bridges.pieces.indices) { bridges.pieces[$0].id }
         var compared = 0
         for e in try #require(Self.index).landmarks where e.bridge == true {
-            let f = try LandmarkFile(file(e.id)), (v, n) = try f.level(0), s = LandmarkFile.stretch(latitude: f.origin.latitude), frame = LocalFrame(f.origin), cell = 4.0
-            func corner(_ k: Int) -> SIMD3<Double> { let c = v[Int(n[k])]; return SIMD3<Double>(f.middle + f.step * SIMD3<Float>(Float(c.x), Float(c.y), Float(c.z))) }
-            // What looks up, by squares of 4 m.
-            var up: [SIMD2<Int>: [[SIMD3<Double>]]] = [:]
-            for t in stride(from: 0, to: n.count, by: 3) {
-                let c = [corner(t), corner(t + 1), corner(t + 2)], across = simd_cross(c[1] - c[0], c[2] - c[0])
-                guard across.z > 0.5 * simd_length(across), across.z > 1e-9 else { continue }
-                let low = simd_min(simd_min(c[0], c[1]), c[2]) / cell, high = simd_max(simd_max(c[0], c[1]), c[2]) / cell
-                for x in Int(low.x.rounded(.down))...Int(high.x.rounded(.down)) { for y in Int(low.y.rounded(.down))...Int(high.y.rounded(.down)) { up[SIMD2(x, y), default: []].append(c) } }
-            }
-            func deck(_ p: SIMD3<Double>) -> Double? {
-                var best: Double?
-                for c in up[SIMD2(Int((p.x / cell).rounded(.down)), Int((p.y / cell).rounded(.down)))] ?? [] {
-                    let a = c[1] - c[0], b = c[2] - c[0], q = p - c[0], whole: Double = a.x * b.y - a.y * b.x
-                    let i: Double = (q.x * b.y - q.y * b.x) / whole, j: Double = (a.x * q.y - a.y * q.x) / whole
-                    guard i > -1e-6, j > -1e-6, i + j < 1 + 1e-6 else { continue }
-                    let z: Double = c[0].z + i * a.z + j * b.z
-                    if z < p.z + 2.5 { best = max(best ?? z, z) }
-                }
-                return best
-            }
+            let f = try LandmarkFile(file(e.id)), s = LandmarkFile.stretch(latitude: f.origin.latitude), frame = LocalFrame(f.origin), top = try Top(f)
+            func deck(_ p: SIMD3<Double>) -> Double? { top.under(p, 2.5) }
             for id in e.replaces.map({ UInt32(truncatingIfNeeded: BuildingMesh.key($0) >> 16) }) where Self.noWay[id] == nil {
                 let name = String(id, radix: 16, uppercase: true), other = Self.offTheirDeck[id]
                 #expect(pieces[id] != nil, "\(e.id): \(name) is no piece of bridges.bin any more")

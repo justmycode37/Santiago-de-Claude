@@ -37,6 +37,8 @@ final class LandmarkPart: WorldPart {
     private let isApp: Bool
     /// The list of those in the app: the land, the stations and the landmarks themselves read it once between them, away from the main thread.
     nonisolated static let app = bundled("landmarks.json").flatMap { try? LandmarkIndex($0) }
+    /// Where the decks of its bridges end on the land: `BridgePart` has their roads go on from there.
+    nonisolated static let ends = app?.ends ?? [:]
 
     /// From the app: `Resources/Landmarks`.
     nonisolated static let bundled: Files = { name in
