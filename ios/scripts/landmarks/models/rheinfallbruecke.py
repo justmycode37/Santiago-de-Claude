@@ -11,6 +11,7 @@ import numpy as np
 from kit.bridge import Bridge
 
 SUPPORTS = (18.0, 37.0, 52.8, 70.2, 86.3, 102.6, 121.1, 137.4, 153.5, 169.5)
+IGNORE = [([(-82.8, -3.5), (-80.6, -3.4), (-80.5, -5.1), (-82.7, -5.2)], 390.2, 396.6, 'a post in the crown of a tree')]
 WIRES = 'the wires between the portals'
 STONE, NEW, IRON = 'rubble', 'concrete', 'steel'
 at = lambda row, s: float(np.interp(s, *zip(*row)))
@@ -43,6 +44,6 @@ def build(b):
         for k, s0 in ((-1, 22.5), (1, 0.6)):
             d.rail(b, s0, 179.0, k * 3.72, 1.2, 2.5, base=-0.3); d.rail(b, s0, 179.0, k * 2.22, 0.95, 3.0, base=0.2, rows=(1.0,))
     with b.part('portals'):
-        for s in (52.7, 102.5, 153.4):
+        for s in (14.9, 52.7, 102.5, 153.4):
             for k in (-1, 1): d.beam(b, (s, k * 3.93, z(s) - 0.6), (s, k * 3.93, z(s) + 7.6), 0.2, 0.2, IRON)
             d.beam(b, (s, -3.9, z(s) + 7.2), (s, 3.9, z(s) + 7.2), 0.16, 0.16, IRON)

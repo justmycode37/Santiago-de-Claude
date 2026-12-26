@@ -92,9 +92,11 @@ struct LandmarkFileTests {
         0xD27EE25F: (0.26, "Wettstein: a way across to the stairs, as high as the pavement"), 0x2BF47BBF: (0.26, "Wettstein: the other one"),
         0x9687A6B2: (0.14, "Quaibrücke: the lane on the trams' tracks"), 0x1C110C85: (0.4, "Sitter, SBB: the walk, higher at its ends in the scan"),
         0x5E009CBC: (0.5, "Polybahn: the top of the rails, over the sleepers and the floor"), 0x49A8CAFB: (0.5, "Polybahn: where it divides"), 0x7BF199F1: (0.5, "Polybahn: the other track"),
-        0x8316CE16: (1.2, "Bietschtal: flights of stairs over each other"), 0xFD6900E1: (nil, "Grandfey: stairs that reach the walk elsewhere"), 0x25F7D5AE: (nil, "Grandfey: the other ones")]
+        0x8316CE16: (1.2, "Bietschtal: flights of stairs over each other"), 0xFD6900E1: (nil, "Grandfey: stairs that reach the walk elsewhere"), 0x25F7D5AE: (nil, "Grandfey: the other ones"),
+        0xFD11A0FB: (0.36, "Felsenau: the end of a slip road, which begins under the lanes it crosses"), 0xF37FFCD4: (0.3, "Schwarzwald: a lane that crosses over with a step"),
+        0x5C66E135: (0.12, "Schwarzwald: a crossing on the street"), 0x1D03AEEC: (0.08, "Schwarzwald: the footbridge's first metres lie on the street")]
     /// What a bridge's model stands for beside pieces of `bridges.bin`.
-    private nonisolated static let noWay: [UInt32: String] = [0x1CE42FD2: "Mittlere Brücke: the chapel, a house"]
+    private nonisolated static let noWay: [UInt32: String] = [0x1CE42FD2: "Mittlere Brücke: the chapel, a house", 0x62E48E33: "Bad Säckingen: the roof, a house"]
 
     /// What of a model looks up, by squares of 4 m.
     private struct Top {
@@ -125,16 +127,13 @@ struct LandmarkFileTests {
         }
     }
 
-    /// Bridges with no end on the land.
-    private nonisolated static let noEnds = ["taminabruecke": "the survey has other bridges go on at both ends"]
-
     /// Where a bridge's deck ends on the land its street, path or track goes on from edge to edge of it, as high as it is, and becomes as wide there as the ground's picture has it: measured in the app's own mesh, against the model.
     /// (On flat land: how that lies there the app only knows when it has it.)
     @Test func aBridgesDeckGoesOverIntoItsWay() throws {
         let bridges = try #require(BridgeTests.whole), list = try #require(Self.index), ends = list.ends, pieces = Dictionary(bridges.file.pieces.indices.map { (bridges.file.pieces[$0].id, $0) }) { a, _ in a }
         var before = SIMD2<Double>.zero, after = SIMD2<Double>.zero, count = 0, none = 0, with: Set<String> = []
         for e in list.landmarks where e.bridge == true {
-            #expect(e.ends?.isEmpty == false || Self.noEnds[e.id] != nil, "\(e.id): the app does not know where its deck ends, which would be a straight cut: make the list anew (`make.index()`, ios/docs/landmarks.md)")
+            #expect(e.ends?.isEmpty == false, "\(e.id): the app does not know where its deck ends, which would be a straight cut: make the list anew (`make.index()`, ios/docs/landmarks.md)")
             let f = try LandmarkFile(file(e.id)), s = LandmarkFile.stretch(latitude: f.origin.latitude), frame = LocalFrame(f.origin), top = try Top(f)
             for end in e.ends ?? [] {
                 let id = try #require(UInt32(end.piece, radix: 16)), n = try #require(pieces[id]), p = bridges.file.pieces[n]
