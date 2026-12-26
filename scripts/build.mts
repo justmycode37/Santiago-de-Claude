@@ -17,13 +17,13 @@ export const DIST = path.join(ROOT, 'dist');
 export const SRC = path.join(ROOT, 'src');
 export const STATIC_DIRS = [
   'icons', 'event-images', 'stop-images', 'stations3d', 'models',
-  'map-places', 'bridges', 'ski', 'mtb', 'profile-website', 'preview',
+  'map-places', 'bridges', 'ski', 'mtb', 'profile-website', 'preview', 'explore', 'vehicles3d', 'landmarks3d',
 ];
 const ENTRIES = ['src/main.ts', 'src/pages/scan-bench.ts', 'src/pages/station3d-solid.page.ts'];
 const SCRIPTS = ['src/translate.ts'], SERVICE_WORKER = 'src/sw/sw.ts';
 const WORKERS = {
   lines: 'src/app/lines-worker.ts', buildings: 'src/app/buildings-worker.ts',
-  platforms: 'src/app/platforms-worker.ts', ppocr: 'src/ppocr-worker.ts', yolox: 'src/yolox-worker.ts',
+  platforms: 'src/app/platforms-worker.ts', models: 'src/app/models-worker.ts', ppocr: 'src/ppocr-worker.ts', yolox: 'src/yolox-worker.ts',
 } as const;
 const at = (rel: string) => path.join(ROOT, rel), outPath = (rel: string) => path.join(DIST, rel);
 const readText = (rel: string) => fs.readFileSync(at(rel), 'utf8'), readBin = (rel: string) => fs.readFileSync(at(rel));

@@ -11,7 +11,7 @@ import { makesRides, sharedQuery, viasOf, type SharedJourney, type SharedOptions
 import { showToast } from '../toast.ts';
 import { fixComing, gpsOn, fixAge, fixTime, hereLately, hereNow, onFix, onPosition, recentFixList, userLngLat, viewChosenYet, whenLocated } from './location.ts';
 import { speedOf } from '../gps-filter.ts';
-import { buildSteps, dayLabel, fmtTime, isOnboard, isRide, journeyEnd, journeyStart, lineColor, lineLabel, liveMs, modeOf, stepCoords, stopName, type JourneyRideStep, stepFeatures } from './journey-steps.ts';
+import { arrivesLate, buildSteps, dayLabel, fmtTime, isOnboard, isRide, journeyEnd, journeyStart, lineColor, lineLabel, liveMs, modeOf, stepCoords, stopName, type JourneyRideStep, stepFeatures } from './journey-steps.ts';
 import { currentTheme } from '../theme.ts';
 import { painted, quickLine } from './quick-line.ts';
 import { askViasDone, notOnItYet, nowMarker, placeUserDot, progressTime, sayViaLeftOut, stopKms, trackJourney, tripLive, updateNowMarker, vehMarker, aboardNow, gotOffAt, type Aboard } from './tracking.ts';
@@ -32,10 +32,12 @@ import { focusOn } from '../announce.ts';
 import { redrawRoute, renderLive } from './live-line.ts';
 import { vehStop, vehUpdate } from './live-vehicles.ts';
 import { onboardState, optionCount, refreshList, renderSheet } from './sheet-content.ts';
+import { TRIP } from '../shell/trip-seam.ts';
 import { followCamOn, pauseFollowCam } from './follow-cam.ts';
 import { closeLine, followsRide, stopFollowing, toggleRide, vehicleFollowing } from './vehicle-follow.ts';
 import { barTargets } from '../geom2d.ts';
 import { entriesNoted, joinPlanned, journeyShown, planOpened, restoreDropped, restored, restoring, stepLayer, tripLayer, tripOpened } from './journey-nav.ts';
+import { mapSpace } from './map-space.ts';
 import { nowMs, toNow } from '../now.ts';
 import { fromSwiss, swissDate } from '../swiss-time.ts';
 import type { Meta } from '../gen/kante/v1/engine_pb.js';
@@ -299,7 +301,22 @@ function barLayout() {
     g[t0k] + (g[t1k] - g[t0k]) * (g[f1] > g[f0] ? Math.min(1, Math.max(0, (v - g[f0]) / (g[f1] - g[f0]))) : empty);
   return { segs, t0, t1, W, x: (t: number) => (t <= t0 ? BAR.pad : lerpSeg(t, 'a', 'b', 'x0', 'x1', 1)), tAt: (p: number) => lerpSeg(p, 'x0', 'x1', 'a', 'b', 0) };
 }
+/** The new look's: the rides as lines in their colours, small dots for the ways between them, nothing at the ends. */
+function drawCalmBar(g: SVGGElement, segs: BarSeg[]) {
+  for (const s of segs) {
+    if (s.kind === 'ride') {
+      const xa = s === segs[0] ? s.x0 : s.x0 + 3, xb = Math.max(xa + 3, s === segs.at(-1) ? s.x1 : s.x1 - 3), color = lineColor(s.ride.line);
+      const line = svgEl('line', { x1: xa, y1: BAR.lineY, x2: xb, y2: BAR.lineY, 'stroke-width': 6, 'stroke-linecap': 'round' });
+      [['--line-day', color.line], ['--line-night', color.dline]].forEach(([k, v]) => line.style.setProperty(k, v));
+      g.appendChild(line);
+    } else {
+      const xa = s.x0 + 5, xb = s.x1 - 5, n = Math.max(1, Math.floor(Math.max(0, xb - xa) / BAR.dot) + 1), start = (xa + xb) / 2 - ((n - 1) * BAR.dot) / 2;
+      for (let k = 0; k < n; k++) g.appendChild(svgEl('circle', { cx: start + k * BAR.dot, cy: BAR.lineY, r: 2, class: 'j-bar-way' }));
+    }
+  }
+}
 function drawBarArt(g: SVGGElement, segs: BarSeg[]) {
+  if (TRIP.look) return drawCalmBar(g, segs);
   const first = segs[0], last = segs.at(-1)!, dot = (cx: number, r: number) => g.appendChild(svgEl('circle', { cx, cy: BAR.lineY, r, fill: 'currentColor' }));
   for (const s of segs) {
     if (s.kind === 'ride') {
@@ -324,7 +341,7 @@ export function renderBar() {
     return jBar.replaceChildren();
   }
   const geo = barLayout(), pt = progressTime(), now = pt.t, H = jBar.clientHeight;
-  const live = pt.gps ? now < geo.t1 : now > geo.t0 && now < geo.t1, nx = now <= geo.t0 ? 0 : now >= geo.t1 ? geo.W : geo.x(now);
+  const live = pt.gps && !TRIP.look ? now < geo.t1 : now > geo.t0 && now < geo.t1, nx = now <= geo.t0 ? 0 : now >= geo.t1 ? geo.W : geo.x(now);
   const key = [geo.W, H, document.fonts?.status || '', ...geo.segs.map((s) =>
     `${s.kind} ${s.x0} ${s.x1}` + (s.kind === 'ride' ? ` ${s.label} ${lineColor(s.ride.line).bg} ${followsRide(s.ride)}` : ''))].join('|');
   if (!barDrawn || barDrawn.key !== key || !barDrawn.svg.isConnected) {
@@ -348,7 +365,7 @@ export function renderBar() {
   setA(d.done, { x: -10, width: Math.max(0, nx + 10) });
   for (const [text, i] of d.names) setA(text, { opacity: now >= geo.segs[i].b ? '.32' : '1' });
   if (live && !d.now.length) {
-    d.now = [svgEl('circle', { cy: BAR.lineY, r: 9, opacity: '.18', class: 'j-bar-halo' }), svgEl('circle', { cy: BAR.lineY, r: 5, class: 'j-bar-now', 'stroke-width': 2.5 })];
+    d.now = [svgEl('circle', { cy: BAR.lineY, r: TRIP.look ? 10 : 9, opacity: TRIP.look ? '.22' : '.18', class: 'j-bar-halo' }), svgEl('circle', { cy: BAR.lineY, r: 5, class: 'j-bar-now', 'stroke-width': 2.5 })];
     d.svg.append(...d.now);
   } else if (!live && d.now.length) {
     d.now.forEach((c) => c.remove());
@@ -380,7 +397,7 @@ export function updatePillTimes() {
   const live = journeyEnd(), el = byId('jArr');
   byId('jDep').textContent = fmtTime(journeyStart());
   el.textContent = fmtTime(live);
-  el.classList.toggle('late', live - journey.conn!.t1 >= 60000);
+  el.classList.toggle('late', TRIP.look ? arrivesLate(journey.steps) > 0 : live - journey.conn!.t1 >= 60000);
 }
 function paceOf(s: SharedOptions | undefined): RoutingOptions | null {
   if (!s) return null;
@@ -456,8 +473,8 @@ export function mapPadding() {
   if (bodyCls.contains('home-open') && !bodyCls.contains('journey-mode')) return { top: 0, bottom: 0, left: 0, right: 0, ...map.getPadding() };
   const hgt = window.innerHeight, top = Math.max(56, topUiBottom()) + 40;
   const covered = bodyCls.contains('journey-mode') ? Math.max(0, hgt - sheet.y) : placeView.covered;
-  const bottom = Math.max(40, Math.min(covered + 64, hgt - top - 76)), side = window.innerWidth >= 700 && (covered || placeView.side) ? 444 : 48;
-  return { top, bottom: Math.max(side > 48 ? 40 : bottom, mapBarSpace() + 12), left: side, right: 48 };
+  const bottom = Math.max(40, Math.min(covered + 64, hgt - top - 76)), side = window.innerWidth >= 700 && (covered || placeView.side) ? mapSpace.sheet : mapSpace.side;
+  return { top, bottom: Math.max(side > 48 ? 40 : bottom, mapBarSpace() + 12, mapSpace.foot), left: side + (TRIP.look && (TRIP.look.still() || (journey.list && side > 48)) ? 36 : 0), right: 48 };
 }
 const FLIGHT_ZOOMS = 3, LOOK_THERE_MS = 500, NEAR_PX = 28, CLEAR_PX = 16;
 const boundsOf = (coords: LngLat[]) => coords.reduce((bb, c) => bb.extend(c), new maplibregl.LngLatBounds(coords[0], coords[0]));

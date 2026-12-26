@@ -3,6 +3,9 @@ import { mk } from '../../dom.ts';
 import { h, kBtn } from '../../app/sheet.ts';
 import { map } from '../../app/map.ts';
 import { mapBarSpace } from '../../app/map-bar.ts';
+import { mapSpace } from '../../app/map-space.ts';
+import { overDraped } from '../../app/terrain.ts';
+import { lookIs13 } from '../../shell/look.ts';
 import { setField, showDestinationJourney, topUiBottom } from '../../app/trip-ends.ts';
 import { clears, inputs } from '../../app/search.ts';
 import { endJourney } from '../../app/routing.ts';
@@ -116,7 +119,8 @@ function ensureLayers() {
         'text-field': ['get', 'label'], 'text-font': ['Frutiger Neue Regular'], 'text-size': 13, 'text-anchor': 'top', 'text-offset': [0, 1], 'text-allow-overlap': true,
       }, paint: { 'text-color': '#C55A82', 'text-halo-color': '#ffffff', 'text-halo-width': 1.6 } },
     ];
-    for (const s of specs) if (!map.getLayer(s.id)) map.addLayer(s, before);
+    // (new look: what is no line stands over all that lies on the land; between two such layers it would have the land drawn twice in every picture)
+    for (const s of specs) if (!map.getLayer(s.id)) map.addLayer(s, lookIs13() && s.type !== 'line' ? overDraped() : before);
   } catch { /* style loading */ }
 }
 const drawTrail = (hk: Hike | null) => {
@@ -129,7 +133,7 @@ const showNetwork = (on: boolean) => {
 };
 function fitHike(hk: Hike) {
   const [p0] = hk.points, b = hk.points.reduce((bb, p) => bb.extend([p[0], p[1]]), new maplibregl.LngLatBounds([p0[0], p0[1]], [p0[0], p0[1]]));
-  const padding = window.innerWidth >= 700 ? { top: 90, bottom: 40, left: 460, right: 40 }
+  const padding = window.innerWidth >= 700 ? { top: 90, bottom: 40, left: mapSpace.sheet + 16, right: 40 }
     : { top: 110, bottom: (document.getElementById('hikeSheet')?.offsetHeight ?? 0) + 48, left: 36, right: 36 };
   map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 });
   map.fitBounds(b, { padding, maxZoom: 15, bearing: 0, pitch: 0, duration: 700 });

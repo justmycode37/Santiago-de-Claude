@@ -1,0 +1,123 @@
+// The new look's journey (?look=13): its place beside the app's own sheet, heights, the way on the map, a line's colour, the calendar file, its styles.
+//   node --experimental-test-module-mocks tools/test_look_trip.mts
+import fs from 'node:fs';
+import path from 'node:path';
+import { lineColorOf } from '../src/line-colors.ts';
+import { calendarFile, fold } from '../src/shell/trip-calendar.ts';
+import { tripHeights } from '../src/shell/trip-heights.ts';
+import { nextWay } from '../src/shell/trip-next.ts';
+import { TRIP } from '../src/shell/trip-seam.ts';
+import { ROOT, SRC_URL, anyProxy, assert, deepEq, eq, fakeEl, finish, group, loadMod, test, testAsync, withGlobals, withMocks, type MockSpec } from './test-util.mts';
+const read = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8');
+const all = (dir: string): string[] => fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? all(`${dir}/${e.name}`) : e.name.endsWith('.ts') ? [`${dir}/${e.name}`] : []));
+
+group('Beside the app');
+test('without the switch nothing of it is there: the seam is empty, and only the shell loads the page and its style', () => {
+  eq(TRIP.look, null);
+  const own = /from '(?:\.\.?\/)+(?:shell\/)?trip(?:-foot|-calendar|-heights)?\.ts'/;
+  deepEq(all('src').filter((f) => !f.startsWith('src/shell/') && own.test(read(f))), []);
+  deepEq(all('src').filter((f) => read(f).includes('trip.css')), ['src/shell/trip.ts']);
+});
+
+group('The sheet');
+test('it stops half way and at the top; followed, half way is the lowest', () => {
+  const p = { full: 71, mid: 500, low: 760 };
+  deepEq(tripHeights(p, 874, false), { full: 71, mid: 444, low: 760 });
+  deepEq(tripHeights(p, 874, true), { full: 71, mid: 444, low: 444 });
+  // A short screen: the step still shows, and there is always something to pull
+  deepEq(tripHeights({ full: 60, mid: 100, low: 200 }, 360, true), { full: 60, mid: 120, low: 120 });
+  assert(tripHeights({ full: 60, mid: 70, low: 80 }, 200, true).low >= 120, 'clear of the top');
+});
+
+group('On the map');
+test('a line without a colour of its own is petrol in the new look, and only there', () => {
+  deepEq([lineColorOf('x', ['1'], 'calm').bg, lineColorOf('x', ['1'], 'calm').dline], ['#176B87', '#65B5CE']);
+  eq(lineColorOf('x', ['1'], 'sbb').bg, '#EB0000');
+  assert(read('src/app/journey-steps.ts').includes("lookIs13() ? 'calm' :"), 'only with the switch');
+});
+
+group('The trip on one line');
+/** Everything the given files import, as stand-ins, but for the modules of `real` and what `own` says. */
+function standIns(files: string[], real: string[], own: Record<string, Record<string, unknown>>): MockSpec[] {
+  const names = new Map<string, Record<string, unknown>>();
+  for (const f of files) for (const [, list, from] of read(f).matchAll(/^import \{([^}]*)\} from '(\.[^']*)';/gm)) {
+    const at = path.posix.join(path.posix.dirname(f), from).replace(/^src\//, '');
+    if (real.includes(at)) continue;
+    const m = names.get(at) ?? names.set(at, {}).get(at)!;
+    for (const n of list.split(',').map((x) => x.trim()).filter((x) => x && !x.startsWith('type '))) m[n.split(' as ')[0]] = anyProxy();
+  }
+  return [...names].map(([at, m]) => [at, { ...m, ...own[at] }, SRC_URL]);
+}
+await testAsync('the arrival is red only where the last ride is forecast late, not where our own walk to the door takes a minute more', async () => {
+  const MIN = 60000, els = new Map<string, ReturnType<typeof fakeEl>>(), el = (id: string) => els.get(id) ?? els.set(id, fakeEl()).get(id)!;
+  const journey = { conn: null as object | null, steps: [] as object[], via: null };
+  const doc = { getElementById: el, body: { classList: fakeEl().classList }, documentElement: { dataset: { look: '13' }, style: {} }, createElement: () => fakeEl(), addEventListener() {}, querySelector: () => null };
+  const mocks = standIns(['src/app/pill.ts', 'src/app/journey-steps.ts'], ['app/journey-steps.ts', 'geo.ts', 'line-colors.ts', 'swiss-time.ts', 'shared-journey.ts', 'kante-api.ts'], {
+    'app/state.ts': { journey }, 'shell/trip-seam.ts': { TRIP: { look: {} } },
+  });
+  await withGlobals({ document: doc, window: globalThis, addEventListener() {}, matchMedia: () => ({ matches: false, addEventListener() {} }) }, () => withMocks(mocks, async () => {
+    const { updatePillTimes } = await loadMod('pill.ts'), red = () => el('jArr').classList.contains('late');
+    /** Planned to be there at 9:52 and at the door at 9:56; `lateS`: the train's forecast; `walk`: the minutes of our own way. */
+    const show = (walk: number, live: boolean, lateS: number, plan = 0) => {
+      const aimed = Date.UTC(2026, 11, 28, 8, 52) / 1000, arr = aimed + lateS, there = arr * 1000 + walk * MIN;
+      journey.conn = { t0: aimed * 1000 - 60 * MIN, t1: (aimed + plan) * 1000 + 4 * MIN };
+      journey.steps = [{ type: 'ride', t0: 0, t1: arr * 1000, s: { to: { arr, aimedArr: aimed, live } } }, { type: 'walk', final: true, t0: arr * 1000, t1: there }, { type: 'arrive', time: there }];
+      updatePillTimes();
+      return red();
+    };
+    eq(show(5, false, 0), false, 'the walk is a minute longer on our own paths');
+    eq(show(5, true, 0), false, 'on time by a forecast');
+    eq(show(4, true, 180), true, 'three minutes late by a forecast');
+    eq(show(4, true, 180, 180), true, 'late already as it was planned');
+    eq(show(4, true, -120), false, 'early');
+  }));
+});
+
+group('In the place of a train that does not run');
+test('the first journey after it; else the last before it; what is there too late comes last', () => {
+  const way = (start: number, end = start + 80, runs = true) => ({ start, end, runs }), at = (...a: Parameters<typeof nextWay>) => nextWay(...a)?.start ?? null;
+  const list = [way(50), way(20), way(28), way(33, 97, false), way(40, 120, false), way(5)];
+  eq(at(list, 33, 10), 50, 'not the one before it, though that still runs');
+  eq(at(list.slice(1), 33, 10), 28, 'none after it: the last before');
+  eq(at(list, 33, 10, 110), 28, 'the one after it is there too late');
+  eq(at(list, 33, 10, 60), 50, 'all too late: as without a time');
+  eq(at(list, 33, 60), null, 'all have left');
+});
+
+group('Signs');
+test('"Platform 3 A–C" is never broken: the guide shows it in one piece, and only in the new look', () => {
+  const css = read('trip.css'), line = read('src/app/live-line.ts');
+  eq(/\.trip-sign \{[^}]*white-space: nowrap/.test(css), true);
+  const looks = line.split('\n').filter((l) => l.includes('TRIP.look') && l.includes('steer(') && /boardingSign\(|\bsign\b/.test(l));
+  eq(looks.length > 0 && looks.every((l) => l.includes('whole(')), true);
+});
+
+group('In the calendar');
+test('one entry in UTC with its text made safe; long lines go on after a space and no character is cut', () => {
+  const file = calendarFile({ title: 'Bern → Zürich; HB, 1', start: Date.UTC(2026, 11, 28, 8, 33), end: Date.UTC(2026, 11, 28, 9, 57), place: 'Bern', notes: `a\nb\\c ${'ü'.repeat(80)}`, url: 'https://x.test/#r=1', id: '1@santiago', made: 0 });
+  assert(file.includes('DTSTART:20261228T083300Z\r\nDTEND:20261228T095700Z\r\n'), 'times');
+  assert(file.includes('SUMMARY:Bern → Zürich\\; HB\\, 1\r\n'), 'title');
+  assert(file.includes('DESCRIPTION:a\\nb\\\\c '), 'notes');
+  for (const l of file.split('\r\n')) assert(new TextEncoder().encode(l).length <= 75, l);
+  eq(fold('ü'.repeat(80)).replace(/\r\n /g, ''), 'ü'.repeat(80));
+});
+
+group('The styles');
+/** A rule's selectors, parted at the commas outside brackets. */
+function parts(sel: string) {
+  const out = [''];
+  let depth = 0;
+  for (const c of sel) ((depth += c === '(' ? 1 : c === ')' ? -1 : 0), c === ',' && !depth ? out.push('') : (out[out.length - 1] += c));
+  return out;
+}
+test('trip.css: every rule belongs to the look, colours come from shell.css', () => {
+  const css = read('trip.css').replace(/\/\*[\s\S]*?\*\//g, '').replace(/url\("[^"]*"\)/g, 'url()');
+  for (const [, sel] of css.matchAll(/(?:^|[{}])\s*([^{}@]+)\{/g)) for (const one of parts(sel)) assert(one.trim().startsWith(':root[data-look]'), one.trim());
+  const plain = [...css.matchAll(/#[0-9a-f]{3,8}\b(?=[^{}]*[;}])/gi)].map((m) => m[0].toUpperCase()).filter((c) => !['#FFFFFF', '#000'].includes(c));
+  deepEq(plain, [], 'colours of its own');
+});
+test('each new text is in all three languages', () => {
+  const texts = ['Show on the map', 'Back', 'Start journey', 'Starts at {1}', 'Next at {1}', 'Other journeys', 'Find another way', 'Add to calendar', 'Recenter', 'Stop following', 'Show full journey', 'You have arrived', 'Join this trip', 'More journey options'];
+  for (const l of ['de', 'fr', 'it']) { const d = JSON.parse(read(`src/i18n/${l}.json`)) as Record<string, string>; deepEq(texts.filter((t) => !d[t]), [], l); }
+});
+finish('look_trip');

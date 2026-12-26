@@ -45,7 +45,10 @@ import * as reminders from './trip-reminders.ts';
 import { speedOf } from '../gps-filter.ts';
 import { AlertSeverity, Mode, WalkKind, type ChangeStop, type Line, type OtherWay, type StopCall, type Trip } from '../kante-api.ts';
 import { LAYERS } from '../layers.ts';
+import { TRIP } from '../shell/trip-seam.ts';
 
+/** The new look's page of connections (src/shell/search-trip.ts): it draws in place of the sheet and has rows of its own. Nobody sets this without the switch. */
+export const sheetPage: { draw: (() => boolean) | null; row: ((conn: Journey, now: number) => HTMLElement) | null } = { draw: null, row: null };
 type Kid = Node | string | false | null | undefined;
 type Kids = Kid | Kids[];
 const attrs = <T extends HTMLElement>(el: T, map: Record<string, string>): T => (Object.entries(map).forEach(([k, v]) => el.setAttribute(k, v)), el);
@@ -417,6 +420,7 @@ function joinRow(m: Meeting): Kid[] {
       sp(null, bold(kDur(m.togetherS)), ' together', m.extraS >= 60 ? ` · +${kDur(m.extraS)}` : null))];
 }
 function optionRow(conn: Journey, now: number) {
+  if (sheetPage.row) return sheetPage.row(conn, now);
   const rides = conn.parts.filter(isRide), first = rides[0], steps = stepsOf(conn);
   const span = spanOf(conn, startOf(steps, conn), endOf(steps, conn)), t0 = span.t0, t1 = Math.max(span.t1, t0 + 60000);
   const out = SETTINGS.prefs().lessOutside ? outside(conn) : null, wf = span.own || steps[0]?.type === 'walk';
@@ -496,7 +500,7 @@ function listBody() {
   if (ob && !idle) frag.append(ob);
   if (journey.tab === 'walk' && o.walk) return (frag.append(idle ? ob : '', walkCard(o.walk), dv('list-end')), frag);
   const more = (dir: JourneyMoreDir) => Object.assign(
-    kBtn('more', null, () => loadMoreJourneys(dir), kIcon(dir === 'earlier' ? 'up' : 'down', 16), journey.more === dir ? `Loading ${dir} journeys…` : cap(dir)),
+    withData(kBtn('more', null, () => loadMoreJourneys(dir), kIcon(dir === 'earlier' ? 'up' : 'down', 16), journey.more === dir ? `Loading ${dir} journeys…` : cap(dir)), 'dir', dir),
     { disabled: !!journey.more });
   if (journey.origin && journey.dest)
     frag.append(...SLOTS.render('journey.optionRows', (row) => row({ origin: journey.origin!, dest: journey.dest!, query: journey.query, options: o })));
@@ -633,8 +637,9 @@ function buildHead(): HTMLDivElement {
     }), kIcon('bell', 18)), 'bell') : null;
   const endEl = (...items: (HTMLElement | null | undefined)[]) => ((g) => (g.length > 1 ? [sp('jhead-end', ...g)] : g))(items.filter((x): x is HTMLElement => !!x));
   if (now > end + 120000) act.append(actSpan('gone', 'This journey has ended'));
+  else if (TRIP.look && !following && rideCancelled(journey.conn)) act.append(actSpan('late', 'Cancelled'));
   else if (lp?.kind === 'off') act.append(actSpan('late', lp.parts), ...endEl(withAct(kBtn('pill-btn small', null, replan, kIcon('refresh', 16), 'Replan'), 'replan'), bell));
-  else if (lp && (lp.kind === 'gps' || (lp.kind === 'est' && (rideNow || following))))
+  else if (lp && !(TRIP.look && !following && !lp.alight && now < start) && (lp.kind === 'gps' || (lp.kind === 'est' && (rideNow || following))))
     act.append(actSpan(lp.alight ? 'alight' : '', lp.parts),
       ...endEl(lp.rest && lp.restLevel !== 'ok' ? sp('jhead-rest' + (lp.restLevel ? ' hurry-' + lp.restLevel : ''), lp.rest) : null, bell));
   else {
@@ -650,6 +655,7 @@ function buildHead(): HTMLDivElement {
   }
   if (act.childNodes.length) head.append(act);
   if (stale) head.append(dv('jhead-stale', stale));
+  TRIP.look?.head(head, { following, start, end, now, ended: now > end + 120000, trouble: lp?.kind === 'off', arrived: !!tracking.track?.arrived });
   return head;
 }
 // The lock screen says the line as the page shows it, translated: read once the page has it and its translator (a MutationObserver) has been.
@@ -809,7 +815,7 @@ function meetLine(s: JourneyRide): Kid[] {
   const m = meetingOf(journey.conn), i = m ? s.legs.findIndex((l) => l.tripId === m.tripId) : -1;
   return i < 0 ? [] : [qLine(false, 'join', sp(null, 'Together from'), nameSpan(m!.stop), bold(fmtTime(m!.at)))];
 }
-const canJoin = () => !!journey.conn && (!journey.join || journey.join.asking) && !journey.via && journey.steps.some((st) => st.type === 'ride') && journeyEnd() > nowMs() && !isFollowing();
+export const canJoin = () => !!journey.conn && (!journey.join || journey.join.asking) && !journey.via && journey.steps.some((st) => st.type === 'ride') && journeyEnd() > nowMs() && !isFollowing();
 const joinBtn = (cls = 'pill-btn') => kBtn(cls, null, joinTrip, kIcon('join', 18), 'Join this trip');
 function rideBlock(st: JourneyRideStep, i: number) {
   const s = st.s, j = s.line, mode = modeOf(j.category), list = s.stops;
@@ -911,6 +917,7 @@ function buildBody() {
     });
     const row = st.type === 'ride' ? rideBlock(st, i)
       : st.type === 'change' && ladderOf(st).length ? ladder(st, i) : st.type === 'walk' || st.type === 'change' ? walkBlock(st, i) : null;
+    if (row && TRIP.look) row.dataset.at = String(i);
     tl.append(...viaRows('before'), row ?? '', ...viaRows('after'));
   });
   const last = journey.steps.findLast((st) => st.type !== 'arrive');
@@ -961,6 +968,7 @@ function release() {
   if (owed) setTimeout(refreshList);
 }
 function renderBody(): void {
+  if (sheetPage.draw?.()) return jBody.replaceChildren();
   const options = journey.list ? journey.options : null, shown = jBody.querySelector('.sheet-content');
   // A finger down on the list: replacing its row now would lose the tap.
   if (options && pressed && [...(shown?.children || [])].some((el) => builtFrom.get(el)?.options === options)) {
@@ -970,7 +978,7 @@ function renderBody(): void {
   owed = false;
   if (!sheet.focus) jBody.style.paddingBottom = '';
   const sc = sheetDetent === 'full' ? journeyEl : jBody, top = sc.scrollTop, content = shown || dv('sheet-content');
-  if (!options) content.replaceChildren(buildBody());
+  if (!options) (content.replaceChildren(buildBody()), TRIP.look?.body(content));
   else if (!updateItems(content, [...buildBody().children], options) && options === bodyFor && shown) return;
   if (!content.isConnected) jBody.append(content);
   sc.scrollTop = options && options !== bodyFor ? 0 : top;
@@ -982,6 +990,7 @@ export function renderFoot() {
     jBody.querySelector('.trip-extras')?.remove();
     return ((ticketFoot = null), jFoot.replaceChildren());
   }
+  if (TRIP.look) return ((ticketFoot = null), TRIP.look.foot());
   const trackingOn = SETTINGS.prefs().fareTracking, following = isFollowing(), slots = SLOTS.version, via = KANTE.has('via') && !journey.via?.next && (journey.via ? 'Change the via stop' : 'Add a via stop');
   if (ticketFoot?.conn === journey.conn && ticketFoot.tracking === trackingOn
     && ticketFoot.following === following && ticketFoot.slots === slots && ticketFoot.via === via && ticketFoot.bar.isConnected) return refreshSave();
@@ -1032,6 +1041,7 @@ export function queueSheet(times?: boolean) {
     for (const fn of [updatePillTimes, renderBar, renderFoot]) fn();
   });
 }
+export { buildBody, buildChain, buildHead, changesText, connSecs, joinRow, leavePhrase, outside, rowConn, rowSpares, setJourneyTab, spanOf, stepsOf, updateItems }; // for the new look's page
 export function start() {
   jBody.addEventListener('pointerdown', (e) => {
     if (e.button) return;

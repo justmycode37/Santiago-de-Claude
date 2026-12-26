@@ -1,0 +1,175 @@
+# The new look (`?look=13`)
+
+The web app after version 13 of the iPhone app. It is there only with the switch: `?look=13` turns it on and is
+remembered on the device, `?look=old` goes back. Without it the page is the one it was: no file of the new look is
+loaded (`src/inline/look.ts` sets `<html data-look="13">` and adds `shell.css`; `src/main.ts` then starts
+`src/shell/frame.ts` in place of the home sheet, `src/app/home.ts`).
+
+## The frame
+
+- **One map.** `#map` fills the window and is made once. The pages Now and Explore lie over it and only show and hide.
+- **Pages** (`src/shell/pages.ts`): `go('now' | 'map' | 'explore')`, `currentPage()`, `onPage(fn)`. Back leads to Now.
+- **Three sizes**: `phone` up to 699 px and `between` up to 999 px have the symbols at the foot with the strip above
+  them, and the menu slides over the page. On a `desktop` that menu is the sidebar (`src/shell/menu.ts`): no bar, no edge,
+  the page runs on under it and is blurred more the further left (`menu-veil.ts` makes the shape from where the words
+  stand). The two lines fold it away (`data-sidebar="open|folded"`, remembered; below 1084 px it starts folded).
+- **Beside a column the sidebar is only its icons** (`data-sidebar="narrow"`, `sideOf()` in `pages.ts`): on Now, and on any page
+  while something of the app is open (`data-busy`). The column then stands at the window's edge. Under the mouse, with
+  the keyboard on it or held by the two lines the sidebar opens over the page (`src/shell/side-over.ts`): `--content-left`
+  and the map stay as they are. The remembered choice is not touched. The three tools at its foot do not open it: they
+  are whole buttons already, and would move away from under the mouse.
+- **The desktop's row**: strip, where I am, layers, 54 px high, 420 px wide in all, at `--content-left`; the compass beside
+  it. It stands still between Now and the map. Where something is open that reaches the top, its place is taken and the
+  buttons stand right of it, in the same order and as far apart (`--l-open`, its width). Below it (`--l-below`) is what is open, `--l-column` wide. The buttons'
+  places are in `shell.css`; what they do is in `map-buttons.ts`.
+- **The sidebar's plus** grows into "New trip" under the mouse or with the keyboard on it; a click opens the trip at once.
+- **Over a photo** the sidebar's words are white: what a page shows as `.look-cover`, and the satellite map.
+- **On `<html>`** for the styles: `data-look`, `data-page`, `data-size`, and `data-busy` while something of the app
+  needs the map or the window (a journey, a place, the search: `BUSY`). The page steps aside until it closes.
+- **Room for the map**: `src/app/map-space.ts` says how much a sheet or the column covers. The frame sets it; the
+  camera reads it.
+- **Colours**: the two blocks at the top of `shell.css`, light and dark, and nowhere else. The app's older names
+  (`--navy`, `--sun`, `--surface` …) point to them, so its sheets, the settings and the station view follow.
+- **Where content begins at the left**: `--content-left`, on `<html>`: 0 on a phone and in between; on a desktop 252 px beside
+  the sidebar, 76 px while that is folded or narrow. Everything that stands on a page starts there.
+- **Corners** are Apple's continuous ones: `border-radius: var(--corner-24); corner-shape: var(--corner);` (6, 8, 10, 14, 16,
+  18, 20, 22, 24, 26, 28, 30). The curve lies within 0.1 px on the iPhone's; without `corner-shape` it is the plain radius.
+  Capsules and circles keep their `border-radius`.
+- **Type**: `font: 600 var(--type-20);` gives the iPhone's size and line height (34, 28, 22, 20, 17, 15, 13, 12).
+- **Greys**: `--l-tile`, `--l-quiet`, `--l-chosen`, `--l-line`, `--l-small` (second text), `--l-faint` (third), `--l-fill`,
+  `--l-fill-soft`. Red `--l-alert` and orange `--l-warn` only for late, cancelled, tight.
+- **Symbols**: `src/shell/icons.ts`, drawn for the web. Apple's own may not be used here.
+
+## Which file belongs to which piece
+
+| Piece | Files |
+| --- | --- |
+| Now | `src/shell/now*.ts`, `now.css` |
+| Explore | `src/explore/`, `explore/` (photos and lists), `explore.css` |
+| Search and keys | `src/shell/strip.ts`, `src/shell/keys.ts`, `src/shell/search*.ts` |
+| Connections and journeys | `src/shell/trip.ts`, `trip.css`, `src/app/sheet*.ts`, `src/app/pill.ts` |
+| The map's look | `src/app/map13*.ts`, `map13.css`, `terrain.ts`, `buildings.ts`, `overlays.ts`, `xray.ts`, `src/shell/map-buttons.ts` |
+| Vehicles and landmarks | `src/app/model-*.ts`, `models-worker.ts`, `fleet.ts`, `traffic.ts`, `vehicle-track.ts`, `vehicle-meet.ts` (`docs/models-3d.md`) |
+| Shared: ask first | `index.html`, `shell.css`, `src/main.ts`, `src/shell/frame.ts`, `pages.ts`, `menu.ts`, `icons.ts` |
+
+Each page's file has one entry, `start(host)`, called once by the frame; `strip`, `keys` and `trip` have `start()` as
+well. A piece with its own stylesheet loads it from that entry, and puts `:root[data-look]` before every rule.
+
+`explore/` is made by `node tools/explore-from-ios.mts` (macOS) from the iPhone app's lists and photos; how the page works: [explore.md](explore.md).
+
+## A journey, and following it
+
+The app's own sheet, engine and steps (`src/app/sheet*.ts`) with another head, foot and place. They meet in one object,
+`TRIP.look` (`src/shell/trip-seam.ts`), which is empty without the switch.
+
+- **To open one**: `openJourney(journey, from)` in `src/shell/trip.ts`, from the list (`'timetable'`) or from Now (`'now'`):
+  Back leads there again. It is a layer like the rest (`src/layers.ts`), so a reload and the browser's Back keep it.
+- **`data-trip` on `<html>`**: `page` (phone and in between: a page of its own with Back and "Show on the map"), `open`
+  (half a sheet over the map, or the desktop's column), `follow`.
+- **Followed**: the trip on one line at the top, below it what to do now, below that the whole journey, which goes along
+  until a finger moves it and again half a minute later. The half sheet is the lowest (`trip-heights.ts`).
+- **The foot** (`trip-foot.ts`): one filled button with what to do next, the rest as round ones and under •••.
+- **On the map** (`src/app/map13-route.ts`, see The map): rides without a dark outline, walks as grey dots, below the
+  ground too (`xray.ts`); lines without a colour of their own are petrol (`lineColor`).
+- **Sizes** are the iPhone's: 54 px for the time, 40 px for the strip with its middle at 14, a line of 10 px.
+
+## The map
+
+After the iPhone's map: whitish by day, grey-black by night, in 3D from the start. `map13.ts` starts it and gives the style its
+last touch (`finish`); without the switch none of the `map13-*.ts` files changes anything.
+
+- **Ground** (`map13-ground.ts`): swisstopo's tiles in the iPhone's greys, its sizes for names and stops, the houses' soft shade.
+  The shade is one layer with one strength (`line-layer-opacity`), and `evenShade()` takes the darkest of its lines where they
+  meet; added up they made a grey star at each corner. By day all of it keeps 97 % of its light (`SUNLIT`), as the sun on level ground
+  has it there, and rock, tunnels and borders are as quiet as in the iPhone's world (`WORLD`). Names are drawn with the device's own typeface (`ownNames`).
+- **Stops** are swisstopo's points. Of like-named ones within 250 m only one keeps its name (`map13-twins.ts`, a feature state, so no tile is made anew).
+- **Signs** (`map13-signs.ts`): places, stops, badges, platforms and pins, in the sizes of the iPhone's `MapDraw.swift`.
+- **The camera** (`map13-tilt.ts`, `map13-camera.ts`): `pitch: 0` in the app's code means "as the map lies": 45° from zoom 14, flat
+  up to 11.5. `cameraForBounds` and `fitBounds` make room for the tilt and keep to what the sheet or the column leaves free.
+- **Houses** (`buildings.ts`, `CLAY`): their true height, one tone for walls and one for roofs, darker at the foot. What a house
+  hides of a way shines through it at 0.36, whole and even (`FAINTLY`); the old look leaves out pixels instead.
+  Over the satellite map they are plaster with greyish roofs in both themes (`ON_PHOTO`); the iPhone takes each roof's colour from the photo.
+- **Trees** (`map13-trees.ts`; `map13-tree-file.ts` is without the page): swisstopo's own trees as clay, loaded once the map and
+  its first houses stand, fewer and simpler the further away. Not over the satellite map. Unlike the iPhone's, crowns are not moved out of houses.
+- **A journey** (`map13-route.ts`): the only drawing of it. No pin at the start while you stand within 60 m of it (`startPin`).
+- **Ski and bike add-ons** (`map13-sport.ts`): small white signs from zoom 13.2, no streets, at 0.35 to 0.45 while a journey lies over them.
+  From 8.5 to 12.5 each area is one sign with its name, the larger first and 58 points apart (`areaSigns13`); a tap goes there.
+- **Keys and calm**: on the map the arrows move it, + and - zoom, Shift with the arrows turns and tilts. With reduced motion it jumps
+  instead of flying, and houses stand at once.
+- **The credit** (`map13-credit.ts`) fades after 5 s or with the first touch; the sources stay in Settings, "Map sources & licences".
+- **Slow frames** (`map13-pace.ts`): when 30 % of the last 45 frames took over 28 ms, it goes down a level, up to three times:
+  fewer houses (1, 0.75, 0.55, 0.4 of the most), fewer trees and, from the second, at most 1.5 pixels a point. After 600 calm
+  frames one level comes back, once a visit. `level()` and `onLevel(fn)` are for every layer that can do with less.
+
+**For models on the map:** layers stand in the order `trees`, `bridges`, `buildings`, `xray`; landmarks go before `trees`, vehicles
+after `xray`. All of them share MapLibre's depth and one light, from (-0.3807, 0.4568, 0.8037) in east, north, up (`SUN` in `CLAY`).
+
+**What it costs** (M-series Mac, `tools/perf/look13.mjs`; the phone's size at three pixels a point with the processor slowed four times).
+One whole picture at zoom 16, 45°, trees and houses in, vehicles left out in both, the two looks drawn in turns so that they
+have the same load: middle value and, in brackets, 95 % in ms.
+
+| | old look, tilted | `?look=13` |
+| --- | --- | --- |
+| Phone, Bern | 9.6 (16.8) | 12.7 (16.1) |
+| Phone, Zürich | 14.5 (27.4) | 15.0 (25.5) |
+| Desktop, Bern | 11.5 (18.3) | 10.7 (14.7) |
+| Desktop, Zürich | 9.8 (15.9) | 9.8 (16.5) |
+| Desktop: first houses stand after | 5.5 s | 2.1 s |
+
+The live vehicles cost the processor about 1.3 ms a picture on top (not slowed), in either look. Compare only what was measured in
+turns: on a busy computer the same page took twice as long a few minutes later. Two things to keep: no layer that is not a line, area or picture
+may stand between those that are, or the land is drawn twice in every picture; and nothing in a frame may ask the page for a size.
+
+## Now
+
+`now.ts` is the page and its one timer (just after each minute, when something shown goes, every second for half a minute
+while your place is looked for, else every 15 s). It rests while the page is not on show.
+
+- `now-rules.ts`, `now-targets.ts`: the iPhone app's rules without the page: which card comes first, what it says, when it is
+  asked again, pins, "Remove" and its way back. `tools/test_look_now.mts` has the app's own test cases; a rule that changes
+  there changes here too.
+- `now-option.ts`: from a journey of the engine to what a card shows. One that is cancelled or misses a change is none.
+- `now-cards.ts`: the cards. One plan a card, side by side, again after 90 s, when all of them have gone or 200 m further on.
+- `now-here.ts`: the boards of the three stops nearest to you, every 30 s. Rows are kept by service, and what is read stays
+  where it is on the screen (`steady()` in `now-bits.ts`).
+- A card or a board without an answer waits on and is asked again after 2 s, then after 6 s (`questions()` in `now-rules.ts`);
+  the second failure in a row is said. A refusal is said at once. Nothing is asked again while the page is hidden or offline.
+- `now-swipe.ts` (touch), `now-menu.ts` (right click, long press), `P` and Delete on the card under the mouse or the focus.
+  A swipe that begins within 24 px of either edge of the window is left to the browser, for Back and Forward.
+- `now-way.ts`: on a desktop the card's way on the map beside it, after the mouse has rested on the card.
+
+## Search, timetable and keys
+
+- **The search** (`src/shell/search-page.ts`) is the app's own fields and list (`src/app/search*.ts`) as a page. Opened from the
+  strip, the strip is its field: on a phone and in between at the foot, on the keyboard (`--s-vt`, `--s-vh` from `visualViewport`),
+  the list over it; on a desktop in the row, the panel with the list below it. A place of the trip (start, via, destination) has its field at the top.
+  `<html data-list>` and `#searchWrap[data-as]` tell the styles which page is there.
+- **The timetable** (`search-trip.ts`, a connection's tile in `search-row.ts`) draws what the planner has (`src/app/state.ts`) in place
+  of the app's sheet: `sheetPage.draw` in `src/app/sheet-content.ts` asks it first. Over the map (page Map, or its map button) the
+  sheet has the list, with the same tiles. A connection goes to `openJourney(connection)` in `trip.ts`. On a desktop the connection
+  under the mouse or with the focus is the one on the map.
+- **Keys** (`keys.ts`): `/` search, `1` `2` `3` pages, `↑` `↓` through the list, Enter, Escape one step back, `?` all of them; on a
+  card of Now (`now-cards.ts`) `P` pins it, Delete or Backspace removes it. Never
+  while someone types or a card is open. Focus rings show for the keys only (`data-touched`). After a choice the focus is on the
+  timetable's heading, after Escape back where it was (`focusAim()`).
+- **Browsers**: a page cannot open the phone's keyboard by itself, only within a tap; Safari and Chrome say where the keyboard is only once it stands, so
+  the field does not ride up with it as in the app.
+
+## New texts without conflicts
+
+New texts are English in the code and go into all three files of `src/i18n/` (`de.json` with "Sie", `fr.json`, `it.json`).
+Never at the end of the file: every piece would meet there. Each piece puts its lines directly **after its own line**,
+which is in all three files, and leaves that line as it is:
+
+| Piece | after the line |
+| --- | --- |
+| Frame, menu, Now | `"Map"` |
+| Connections and journeys | `"New trip"` |
+| Explore | `"Day trips"` |
+| Models, stations in 3D | `"Follow a train"` |
+| Search and keys | `"Menu"` |
+| The map's look | `"Photo credits"` |
+| Vehicles and landmarks | `src/app/model-*.ts`, `models-worker.ts`, `fleet.ts`, `traffic.ts`, `vehicle-track.ts`, `vehicle-meet.ts` (`docs/models-3d.md`) |
+
+A text that is there already is used as it is (search the file first: a key may be there only once). Tests go into a file
+of the piece's own, `tools/test_look_<piece>.mts`, not into `tools/test_look.mts`.
