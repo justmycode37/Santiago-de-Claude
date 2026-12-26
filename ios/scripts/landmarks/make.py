@@ -6,6 +6,7 @@ A model's script has build(b), called for each level of detail (b.lod 0, 1, 2) i
 import argparse, functools, importlib.util, json, sys, time
 import numpy as np
 from kit import build, frame as fr, slm
+from kit.ends import ends, spans
 from kit.materials import MATERIALS
 from kit.ray import Eyes, Scene
 from kit.truth import Truth
@@ -111,24 +112,13 @@ def lowest(t, T):
     P = np.asarray(T, float)[..., :2]; u = np.linspace(0, 1, 33)[:, None, None, None]; Q = (P + (np.roll(P, -1, 1) - P) * u).reshape(-1, 2); return float(t.height(Q[:, 0], Q[:, 1]).min())
 
 
-def spans(l):
-    """Whether it stands for bridges: the app leaves the houses under those where they are."""
-    return 'bridge' in l or bool(l.get('replaces')) and all(i[3:11] in known() for i in l['replaces'])
-
-
-@functools.lru_cache(1)
-def known():
-    from kit.bridge import survey
-    return {f'{int(i):08X}' for i in survey()['id']}
-
-
 def index():
     """The list the app reads: where each model stands, what it replaces, and the materials. Only what passed check.py as it lies there is in it."""
     rows = []
     for l in fr.landmarks():
         p = fr.OUT / f"{l['id']}.slm"
         if not fr.passed(l['id']): continue
-        d = slm.HEAD.unpack_from(p.read_bytes()[:slm.HEAD.size]); rows.append({'id': l['id'], 'name': l['name'], 'place': l['place'], 'lat': l['lat'], 'lon': l['lon'], 'foot': round(d[5], 2), 'top': round(d[6], 2), 'reach': round(d[7], 1), 'bytes': p.stat().st_size, 'replaces': l.get('replaces', []), **({'rails': l['rails']} if 'rails' in l else {}), **ground(l), **({'bridge': True} if spans(l) else {})})
+        d = slm.HEAD.unpack_from(p.read_bytes()[:slm.HEAD.size]); rows.append({'id': l['id'], 'name': l['name'], 'place': l['place'], 'lat': l['lat'], 'lon': l['lon'], 'foot': round(d[5], 2), 'top': round(d[6], 2), 'reach': round(d[7], 1), 'bytes': p.stat().st_size, 'replaces': l.get('replaces', []), **({'rails': l['rails']} if 'rails' in l else {}), **ground(l), **({'bridge': True, 'ends': ends(l)} if spans(l) else {})})
     mats = [{'name': m.name, 'light': m.light, 'dark': m.dark, 'satellite': m.satellite, 'gloss': m.gloss, 'course': m.course} for m in MATERIALS]
     (fr.OUT / 'landmarks.json').write_text('{"version": 1,\n"materials": [\n' + ',\n'.join(json.dumps(m) for m in mats) + '\n],\n"landmarks": [\n' + ',\n'.join(json.dumps(r, ensure_ascii=False) for r in rows) + '\n]}\n')
 
