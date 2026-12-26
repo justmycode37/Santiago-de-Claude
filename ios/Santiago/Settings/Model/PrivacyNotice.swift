@@ -44,5 +44,6 @@ enum PrivacyNotice {
         // Settings › Acknowledgements
         "opentransportdata.swiss", "www.swisstopo.admin.ch", "www.geo.admin.ch", "schweizmobil.ch", "opendata.swiss", "panoramax.fr", "translate.google.com",
         "creativecommons.org", "github.com", "maplibre.org", "www.geocat.ch", "geodienste.ch", "www.bak.admin.ch", "www.bav.admin.ch",
+        "de.wikipedia.org", "fr.wikipedia.org",
     ]
 }
