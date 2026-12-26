@@ -487,4 +487,449 @@ import Testing
         }
         #expect(testedCase, "must exercise a camera angle where 1284 m is below the frustum while Chasseral's 1606.6 m summit is visible")
     }
+
+    /// Neighbouring slots of different levels along interior cuts of a clipped parent (quarter cuts `u = 0.5`/`v = waist`
+    /// and sixteenth cuts `u = 0.25`/`v = 0.25`, including the exact `world:46.58101,7.94815,16.9,64,75` scene tiles) must
+    /// leave zero sky gap from any eye above the land: surface + outer skirts alone leak sky rays under the clipped edge,
+    /// while `tree.innerCuts` + `LandMesh.innerSkirt` seal 100% of rays with minimal triangle and CPU cost.
+    @Test func clippedParentInnerCutsSealQuarterAndSixteenthSeamsWithNoSkyGap() throws {
+        struct TileData {
+            var slot: LandSlot
+            var vertices: [LandVertex]
+            var indices: Data
+            var short: Bool
+            var corners: Int
+        }
+
+        func makeTile(_ key: TileKey, place: Int, serial: UInt64, grid: Int = 8, low: Float = 1200, high: Float = 1500,
+                      born: Double = 0, above: LandSheet? = nil, _ surface: (Double, Double) -> Double) throws -> TileData {
+            let blob = try LandMesh(QuantizedMesh(Self.tile(grid, low: low, high: high, surface)), key).blob()
+            let sheet = try #require(LandSheet(key, blob))
+            var verts = [LandVertex](repeating: LandVertex(x: 0, y: 0, h: 0, lean: .zero, step: 0, leanAbove: .zero), count: sheet.points)
+            let steps = verts.withUnsafeMutableBufferPointer { buf in
+                sheet.write(to: buf.baseAddress!, above: above)
+            }
+            var idxData = Data()
+            sheet.blob.read(3, as: UInt8.self) { idxData = Data($0) }
+            let slot = LandSlot(sheet, steps: steps, place: place, born: born, serial: serial, aboveLevel: above.map { Int($0.key.level) })
+            return TileData(slot: slot, vertices: verts, indices: idxData, short: sheet.short, corners: sheet.corners)
+        }
+
+        // Exact `LandShader.landVertex` position and `clip_distance[4]` evaluation.
+        struct ShaderVert { var p: SIMD3<Double>; var clip: SIMD4<Double> }
+        func evalVertex(_ v: LandVertex, _ t: LandPlace) -> ShaderVert {
+            let fx = Double(v.x & 0x7fff) / 32767.0, fy = Double(v.y) / 32767.0
+            var p = SIMD3<Double>(
+                Double(t.place.x) + fx * Double(t.place.z),
+                Double(t.place.y) - fy * Double(t.place.w),
+                Double(t.heights.x) + Double(v.h) / 65535.0 * Double(t.heights.y)
+            )
+            let away = simd_length(p)
+            let sat = max(0.0, min(1.0, (away - Double(t.morph.x)) * Double(t.morph.y)))
+            let m = 1.0 - (1.0 - sat) * Double(t.morph.z)
+            p.z += Double(Float(v.step)) * Double(t.heights.z) * m
+            if (v.x & LandMesh.hang) != 0 { p.z -= Double(t.heights.w) }
+            let bent = max(0.0, away - LandCurve.begin)
+            p.z -= bent * bent / (2 * LandCurve.radius)
+            let clip: SIMD4<Double>
+            if t.cut.x < -1.5 || (t.cut.z <= 0 && t.cut.w <= 0) {
+                clip = SIMD4(1, 1, 1, 1)
+            } else {
+                clip = SIMD4(fx - Double(t.cut.x), Double(t.cut.z) - fx, fy - Double(t.cut.y), Double(t.cut.w) - fy)
+            }
+            return ShaderVert(p: p, clip: clip)
+        }
+
+        // Clips a triangle against all 4 `clip_distance >= 0` planes (exact hardware clipping).
+        func clipTriangle(_ a: ShaderVert, _ b: ShaderVert, _ c: ShaderVert) -> [(SIMD3<Double>, SIMD3<Double>, SIMD3<Double>)] {
+            var poly = [a, b, c]
+            for plane in 0..<4 {
+                guard poly.count >= 3 else { return [] }
+                var next: [ShaderVert] = []
+                next.reserveCapacity(poly.count + 1)
+                for i in 0..<poly.count {
+                    let cur = poly[i], nxt = poly[(i + 1) % poly.count]
+                    let dc = cur.clip[plane], dn = nxt.clip[plane]
+                    let curIn = dc >= -1e-9, nxtIn = dn >= -1e-9
+                    if curIn { next.append(cur) }
+                    if curIn != nxtIn {
+                        let t = dc / (dc - dn)
+                        next.append(ShaderVert(p: cur.p + (nxt.p - cur.p) * t, clip: cur.clip + (nxt.clip - cur.clip) * t))
+                    }
+                }
+                poly = next
+            }
+            guard poly.count >= 3 else { return [] }
+            var tris: [(SIMD3<Double>, SIMD3<Double>, SIMD3<Double>)] = []
+            for i in 1..<(poly.count - 1) { tris.append((poly[0].p, poly[i].p, poly[i + 1].p)) }
+            return tris
+        }
+
+        // Double-sided Möller-Trumbore ray-triangle hit (`LandPart` draws with `cullMode == .none`).
+        func rayHits(_ origin: SIMD3<Double>, _ dir: SIMD3<Double>, _ tris: [(SIMD3<Double>, SIMD3<Double>, SIMD3<Double>)], maxT: Double = .infinity) -> Bool {
+            for (v0, v1, v2) in tris {
+                let e1 = v1 - v0, e2 = v2 - v0
+                let h = simd_cross(dir, e2)
+                let det = simd_dot(e1, h)
+                if abs(det) < 1e-12 { continue }
+                let inv = 1.0 / det
+                let s = origin - v0
+                let u = inv * simd_dot(s, h)
+                if u < -1e-6 || u > 1 + 1e-6 { continue }
+                let q = simd_cross(s, e1)
+                let v = inv * simd_dot(dir, q)
+                if v < -1e-6 || u + v > 1 + 1e-6 { continue }
+                let t = inv * simd_dot(e2, q)
+                if t > 1e-6 && t <= maxT { return true }
+            }
+            return false
+        }
+
+        func collectTriangles(_ tree: LandTree, _ byPlace: [Int: TileData], includeInnerCuts: Bool) -> [(SIMD3<Double>, SIMD3<Double>, SIMD3<Double>)] {
+            var tris: [(SIMD3<Double>, SIMD3<Double>, SIMD3<Double>)] = []
+            for run in tree.runs {
+                guard let td = byPlace[run.place] else { continue }
+                let place = tree.places[run.uniform]
+                td.indices.withUnsafeBytes { raw in
+                    for i in stride(from: run.first, to: run.first + run.count - 2, by: 3) {
+                        let i0: Int, i1: Int, i2: Int
+                        if td.short {
+                            i0 = Int(raw.loadUnaligned(fromByteOffset: i * 2, as: UInt16.self))
+                            i1 = Int(raw.loadUnaligned(fromByteOffset: (i + 1) * 2, as: UInt16.self))
+                            i2 = Int(raw.loadUnaligned(fromByteOffset: (i + 2) * 2, as: UInt16.self))
+                        } else {
+                            i0 = Int(raw.loadUnaligned(fromByteOffset: i * 4, as: UInt32.self))
+                            i1 = Int(raw.loadUnaligned(fromByteOffset: (i + 1) * 4, as: UInt32.self))
+                            i2 = Int(raw.loadUnaligned(fromByteOffset: (i + 2) * 4, as: UInt32.self))
+                        }
+                        tris.append(contentsOf: clipTriangle(
+                            evalVertex(td.vertices[i0], place),
+                            evalVertex(td.vertices[i1], place),
+                            evalVertex(td.vertices[i2], place)
+                        ))
+                    }
+                }
+            }
+            if includeInnerCuts {
+                for cut in tree.innerCuts {
+                    guard let td = byPlace[cut.place] else { continue }
+                    let place = tree.places[cut.uniform]
+                    let skirtVerts: [LandVertex] = td.vertices.withUnsafeBufferPointer { vBuf in
+                        td.indices.withUnsafeBytes { iBuf in
+                            LandMesh.innerSkirt(vertices: vBuf, indices: iBuf, short: td.short, indexCount: td.corners,
+                                                parts: td.slot.parts, isVertical: cut.isVertical, cut: cut.cut, span0: cut.span0, span1: cut.span1)
+                        }
+                    }
+                    for i in stride(from: 0, to: skirtVerts.count - 2, by: 3) {
+                        tris.append(contentsOf: clipTriangle(
+                            evalVertex(skirtVerts[i], place),
+                            evalVertex(skirtVerts[i + 1], place),
+                            evalVertex(skirtVerts[i + 2], place)
+                        ))
+                    }
+                }
+            }
+            return tris
+        }
+
+        // Exact `world:46.58101,7.94815,16.9,64,75` scene tiles:
+        // `z17 (17, 136860, 99455)` = NW quadrant (`q0`) of `z16 (16, 68430, 49727)` = NW sixteenth of `z15 (15, 34215, 24863)`.
+        // Its east edge sits along longitude 7.9499817° (middle `u = 0.5` of z16, quarter `u = 0.25` of z15).
+        let z15 = TileKey(15, 34215, 24863)
+        let z16 = LandGrid.child(z15, 0) // (16, 68430, 49727)
+        let z17 = LandGrid.child(z16, 0) // (17, 136860, 99455)
+        let z16Rect = LandGrid.rect(z16)
+        let z17Rect = LandGrid.rect(z17)
+
+        // Helper: populate z6..deepest ancestors using a consistent world-space height function `worldHeight(lon, lat)`
+        // so `deepest.steps.most` stays small (~0 m, matching real mountain tiles where coarser levels follow the same slope).
+        func loadAncestors(downTo deepest: TileKey, worldHeight: @escaping (Double, Double) -> Double) throws -> ([TileKey: LandSlot], [Int: TileData]) {
+            func tileSurface(_ k: TileKey) -> (Double, Double) -> Double {
+                let n = Double(1 << Int(k.level))
+                let w = Double(k.x) / n * 180 - 180, s = Double(k.y) / n * 180 - 90, deg = 180 / n
+                return { u, v in max(1200, min(1950, worldHeight(w + u * deg, s + v * deg))) }
+            }
+            var slots: [TileKey: LandSlot] = [:], byPlace: [Int: TileData] = [:]
+            var nextPlace = 0
+            func insert(_ td: TileData) { slots[td.slot.key] = td.slot; byPlace[td.slot.place] = td }
+            let roots = LandGrid.bounds(LandTree.first)
+            for y in roots.y { for x in roots.x {
+                let k = TileKey(LandTree.first, x, y)
+                nextPlace += 1
+                insert(try makeTile(k, place: nextPlace, serial: UInt64(nextPlace), grid: 2, low: 1200, high: 2000) { _, _ in 1340 })
+            } }
+            var chain: [TileKey] = []
+            var cur = deepest
+            while cur.level > LandTree.first { chain.append(cur); cur = LandGrid.parent(cur) }
+            for k in chain.reversed() where slots[k] == nil {
+                nextPlace += 1
+                let above = slots[LandGrid.parent(k)]?.sheet
+                let grid = k == deepest ? 8 : (k.level >= 14 ? 4 : 2)
+                let surf: (Double, Double) -> Double = k.level >= 14 ? tileSurface(k) : { _, _ in 1340 }
+                insert(try makeTile(k, place: nextPlace, serial: UInt64(nextPlace), grid: grid, low: 1200, high: 2000, above: above, surf))
+            }
+            return (slots, byPlace)
+        }
+
+        // Steep mountain wall rising uphill toward BOTH east (`+lon`) and south (`-lat`), ~35° slope like Männlichen
+        // above Wengen (`46.58101, 7.94815`), strictly inside `[1220, 1950]`.
+        let wallRefLon = 7.948608, wallRefLat = 46.582031
+        let wallHeight: (Double, Double) -> Double = { lon, lat in
+            let eastM = (lon - wallRefLon) * 76_400.0
+            let southM = (wallRefLat - lat) * 111_120.0
+            return 1260.0 + 0.65 * max(0, eastM) + 0.55 * max(0, southM)
+        }
+        func childSurface(_ k: TileKey, drop: Double) -> (Double, Double) -> Double {
+            let n = Double(1 << Int(k.level))
+            let w = Double(k.x) / n * 180 - 180, s = Double(k.y) / n * 180 - 90, deg = 180 / n
+            return { u, v in max(1200, min(1950, wallHeight(w + u * deg, s + v * deg) - drop)) }
+        }
+
+        // MARK: Case 1 — Quarter cuts (`u = 0.5` and `v = waist` inside z16) with z17 loaded and 14 m drop
+        do {
+            var (slots, byPlace) = try loadAncestors(downTo: z16, worldHeight: wallHeight)
+            let z16Slot = try #require(slots[z16])
+            let z16Sheet = try #require(z16Slot.sheet)
+            #expect(z16Slot.steps.most < 2.0, "parent matches z15 slope so only child.steps.edge captures the 14 m drop (steps.most=\(z16Slot.steps.most))")
+            let nextPlace = byPlace.count + 1
+            let z17Data = try makeTile(z17, place: nextPlace, serial: UInt64(nextPlace), grid: 8, low: 1200, high: 2000, above: z16Sheet, childSurface(z17, drop: 14.0))
+            slots[z17] = z17Data.slot; byPlace[z17Data.slot.place] = z17Data
+            #expect(z17Data.slot.steps.edge >= 13.5, "child edge step against parent must record the 14 m ravine")
+
+            // Exact `world:46.58101,7.94815,16.9,64,75` camera looking uphill ENE across `lon 7.9499817°` (`u = 0.5` of z16).
+            let at = CLLocationCoordinate2D(latitude: 46.58101, longitude: 7.94815)
+            let cam = MapCamera(middle: at, zoom: 16.9, pitch: 64, bearing: 75, size: CGSize(width: 402, height: 874))
+            let frame = WorldFrame(cam, anchor: LocalFrame(at), shift: 1330, rise: 1, time: 100)
+            var tree = LandTree()
+            tree.choose(frame, error: 0.5, slots: slots, empty: [], allowPredict: false)
+            #expect(tree.innerCuts.contains { $0.key == z16 && $0.isVertical }, "z16 clipped at u=0.5 must emit a vertical inner cut")
+            #expect(tree.innerCuts.contains { $0.key == z16 && !$0.isVertical }, "z16 clipped at v=waist must emit a horizontal inner cut")
+
+            let withoutInner = collectTriangles(tree, byPlace, includeInnerCuts: false)
+            let withInner = collectTriangles(tree, byPlace, includeInnerCuts: true)
+            let eye = frame.eye, anchor = frame.anchor
+            let cutEastX = (z17Rect.east - anchor.x) / anchor.metre - eye.x
+            let cutSouthY = (anchor.y - z17Rect.south) / anchor.metre - eye.y
+
+            // Shoot rays across BOTH the vertical cut (`u = 0.5`) and horizontal cut (`v = waist`) from eyes above `z17`.
+            // Verify BOTH that baseline leaks rays straight through to infinite sky (`maxT: .infinity`) AND past the seam (`distToCut + 0.5 m`),
+            // while inner-cut skirts seal 100% of rays right at the seam.
+            var testedV = 0, leakAtSeamWithoutV = 0, skyLeakWithoutV = 0, blockedAtSeamWithV = 0
+            for frac in [0.15, 0.35, 0.55, 0.75, 0.9] {
+                let yWorld = z17Rect.north + frac * z17Rect.height
+                let yRel = (anchor.y - yWorld) / anchor.metre - eye.y
+                let hParent = Double(try #require(z16Sheet.spot(mercator: z17Rect.east, yWorld)).height)
+                let hChild = Double(try #require(z17Data.slot.sheet?.spot(mercator: z17Rect.east - 1e-10, yWorld)).height)
+                for (dx, dy, eyeDz) in [(-40.0, -5.0, 2.0), (-25.0, 8.0, 6.0), (-60.0, 0.0, 14.0)] {
+                    let origin = SIMD3<Double>(cutEastX + dx, yRel + dy, frame.up(hChild + eyeDz) - eye.z)
+                    for hFrac in [0.1, 0.35, 0.65, 0.9] {
+                        let target = SIMD3<Double>(cutEastX, yRel, frame.up(hChild + (hParent - hChild) * hFrac) - eye.z)
+                        let distToCut = simd_length(target - origin)
+                        let dir = (target - origin) / distToCut
+                        testedV += 1
+                        if !rayHits(origin, dir, withoutInner, maxT: distToCut + 0.5) { leakAtSeamWithoutV += 1 }
+                        if !rayHits(origin, dir, withoutInner) { skyLeakWithoutV += 1 }
+                        if rayHits(origin, dir, withInner, maxT: distToCut + 0.5) { blockedAtSeamWithV += 1 }
+                    }
+                }
+            }
+            #expect(leakAtSeamWithoutV == testedV, "baseline without inner skirts must leak every ray past the u=0.5 cut (leaked=\(leakAtSeamWithoutV)/\(testedV))")
+            #expect(skyLeakWithoutV > 0, "baseline without inner skirts must leak rays straight into sky under the uphill wall (skyLeaks=\(skyLeakWithoutV)/\(testedV))")
+            #expect(blockedAtSeamWithV == testedV, "inner-cut skirt along u=0.5 must seal 100% of rays at the seam (blocked=\(blockedAtSeamWithV)/\(testedV))")
+
+            var testedH = 0, leakAtSeamWithoutH = 0, skyLeakWithoutH = 0, blockedAtSeamWithH = 0
+            for frac in [0.15, 0.4, 0.65, 0.88] {
+                let xWorld = z17Rect.west + frac * z17Rect.width
+                let xRel = (xWorld - anchor.x) / anchor.metre - eye.x
+                let hParent = Double(try #require(z16Sheet.spot(mercator: xWorld, z17Rect.south)).height)
+                let hChild = Double(try #require(z17Data.slot.sheet?.spot(mercator: xWorld, z17Rect.south - 1e-10)).height)
+                for (dx, dy, eyeDz) in [(0.0, 35.0, 2.0), (-12.0, 25.0, 10.0)] {
+                    let origin = SIMD3<Double>(xRel + dx, cutSouthY + dy, frame.up(hChild + eyeDz) - eye.z)
+                    for hFrac in [0.1, 0.5, 0.9] {
+                        let target = SIMD3<Double>(xRel, cutSouthY, frame.up(hChild + (hParent - hChild) * hFrac) - eye.z)
+                        let distToCut = simd_length(target - origin)
+                        let dir = (target - origin) / distToCut
+                        testedH += 1
+                        if !rayHits(origin, dir, withoutInner, maxT: distToCut + 0.5) { leakAtSeamWithoutH += 1 }
+                        if !rayHits(origin, dir, withoutInner) { skyLeakWithoutH += 1 }
+                        if rayHits(origin, dir, withInner, maxT: distToCut + 0.5) { blockedAtSeamWithH += 1 }
+                    }
+                }
+            }
+            #expect(leakAtSeamWithoutH == testedH, "baseline without inner skirts must leak every ray past the v=waist cut (leaked=\(leakAtSeamWithoutH)/\(testedH))")
+            #expect(skyLeakWithoutH > 0, "baseline without inner skirts must leak rays straight into sky under the south wall (skyLeaks=\(skyLeakWithoutH)/\(testedH))")
+            #expect(blockedAtSeamWithH == testedH, "inner-cut skirt along v=waist must seal 100% of rays at the seam (blocked=\(blockedAtSeamWithH)/\(testedH))")
+        }
+
+        // MARK: Case 2 — Sixteenth cuts (`u = 0.25` and `v = 0.25` inside z15 with z16 skipped and z17 mounted on z15)
+        do {
+            var (slots, byPlace) = try loadAncestors(downTo: z15, worldHeight: wallHeight)
+            let z15Slot = try #require(slots[z15])
+            let z15Sheet = try #require(z15Slot.sheet)
+            let nextPlace = byPlace.count + 1
+            let z17Data = try makeTile(z17, place: nextPlace, serial: UInt64(nextPlace), grid: 8, low: 1200, high: 2000, above: z15Sheet, childSurface(z17, drop: 18.0))
+            slots[z17] = z17Data.slot; byPlace[z17Data.slot.place] = z17Data
+            #expect(slots[z16] == nil, "z16 must be absent to exercise sixteenth inner cuts on z15")
+
+            let at = CLLocationCoordinate2D(latitude: 46.58101, longitude: 7.94815)
+            let cam = MapCamera(middle: at, zoom: 16.9, pitch: 64, bearing: 75, size: CGSize(width: 402, height: 874))
+            let frame = WorldFrame(cam, anchor: LocalFrame(at), shift: 1330, rise: 1, time: 100)
+            var tree = LandTree()
+            tree.choose(frame, error: 0.5, slots: slots, empty: [], allowPredict: false)
+            #expect(tree.innerCuts.contains { $0.key == z15 && $0.isVertical && $0.cut <= 8200 }, "z15 must emit sixteenth vertical cut at u=0.25")
+            #expect(tree.innerCuts.contains { $0.key == z15 && !$0.isVertical && $0.cut <= 8200 }, "z15 must emit sixteenth horizontal cut at v=0.25")
+
+            let withoutInner = collectTriangles(tree, byPlace, includeInnerCuts: false)
+            let withInner = collectTriangles(tree, byPlace, includeInnerCuts: true)
+            let eye = frame.eye, anchor = frame.anchor
+            let cutEastX = (z17Rect.east - anchor.x) / anchor.metre - eye.x
+            let cutSouthY = (anchor.y - z17Rect.south) / anchor.metre - eye.y
+
+            var tested = 0, leakWithout = 0, blockedWith = 0
+            for frac in [0.15, 0.5, 0.85] {
+                let yWorld = z17Rect.north + frac * z17Rect.height
+                let yRel = (anchor.y - yWorld) / anchor.metre - eye.y
+                let hParent = Double(try #require(z15Sheet.spot(mercator: z17Rect.east, yWorld)).height)
+                let hChild = Double(try #require(z17Data.slot.sheet?.spot(mercator: z17Rect.east - 1e-10, yWorld)).height)
+                let origin = SIMD3<Double>(cutEastX - 35.0, yRel, frame.up(hChild + 3.0) - eye.z)
+                for hFrac in [0.1, 0.5, 0.9] {
+                    let target = SIMD3<Double>(cutEastX, yRel, frame.up(hChild + (hParent - hChild) * hFrac) - eye.z)
+                    let distToCut = simd_length(target - origin)
+                    let dir = (target - origin) / distToCut
+                    tested += 1
+                    if !rayHits(origin, dir, withoutInner, maxT: distToCut + 0.5) { leakWithout += 1 }
+                    if rayHits(origin, dir, withInner, maxT: distToCut + 0.5) { blockedWith += 1 }
+                }
+            }
+            for frac in [0.15, 0.5, 0.85] {
+                let xWorld = z17Rect.west + frac * z17Rect.width
+                let xRel = (xWorld - anchor.x) / anchor.metre - eye.x
+                let hParent = Double(try #require(z15Sheet.spot(mercator: xWorld, z17Rect.south)).height)
+                let hChild = Double(try #require(z17Data.slot.sheet?.spot(mercator: xWorld, z17Rect.south - 1e-10)).height)
+                let origin = SIMD3<Double>(xRel, cutSouthY + 35.0, frame.up(hChild + 3.0) - eye.z)
+                for hFrac in [0.1, 0.5, 0.9] {
+                    let target = SIMD3<Double>(xRel, cutSouthY, frame.up(hChild + (hParent - hChild) * hFrac) - eye.z)
+                    let distToCut = simd_length(target - origin)
+                    let dir = (target - origin) / distToCut
+                    tested += 1
+                    if !rayHits(origin, dir, withoutInner, maxT: distToCut + 0.5) { leakWithout += 1 }
+                    if rayHits(origin, dir, withInner, maxT: distToCut + 0.5) { blockedWith += 1 }
+                }
+            }
+            #expect(leakWithout == tested, "sixteenth cut baseline without inner skirts must leak every ray past the cut (leaked=\(leakWithout)/\(tested))")
+            #expect(blockedWith == tested, "sixteenth inner-cut skirts must seal 100% of rays at the seam (blocked=\(blockedWith)/\(tested))")
+        }
+
+        // MARK: Case 3 — Non-zero morph `step` during fade-in & zero skirt poke-above parent surface
+        do {
+            let parentSurface: (Double, Double) -> Double = { u, v in 1300 + 80 * u + 40 * v }
+            var (slots, byPlace) = try loadAncestors(downTo: z16, worldHeight: { _, _ in 1340 })
+            // Rebuild z16 with `born = 99.9` (`frame.time = 100` -> `shown = 0.4` -> active morph `m > 0`) against flat 1340 m z15!
+            let z15Sheet = try #require(slots[z15]?.sheet)
+            let z16Place = try #require(slots[z16]?.place)
+            let morphedZ16 = try makeTile(z16, place: z16Place, serial: UInt64(z16Place), grid: 8, low: 1200, high: 1500, born: 99.9, above: z15Sheet, parentSurface)
+            slots[z16] = morphedZ16.slot; byPlace[z16Place] = morphedZ16
+            let z16Sheet = try #require(morphedZ16.slot.sheet)
+            let z17Place = byPlace.count + 1
+            let z17Data = try makeTile(z17, place: z17Place, serial: UInt64(z17Place), grid: 8, low: 1200, high: 1500, born: 0, above: z16Sheet) { u, v in
+                parentSurface(u * 0.5, 0.5 + v * 0.5) - 12.0
+            }
+            slots[z17] = z17Data.slot; byPlace[z17Place] = z17Data
+
+            let at = CLLocationCoordinate2D(latitude: 46.58101, longitude: 7.94815)
+            let cam = MapCamera(middle: at, zoom: 16.9, pitch: 64, bearing: 75, size: CGSize(width: 402, height: 874))
+            let frame = WorldFrame(cam, anchor: LocalFrame(at), shift: 1330, rise: 1, time: 100)
+            var tree = LandTree()
+            tree.choose(frame, error: 0.5, slots: slots, empty: [], allowPredict: false)
+            let cut = try #require(tree.innerCuts.first { $0.key == z16 && $0.isVertical })
+            let skirtVerts: [LandVertex] = morphedZ16.vertices.withUnsafeBufferPointer { vBuf in
+                morphedZ16.indices.withUnsafeBytes { iBuf in
+                    LandMesh.innerSkirt(vertices: vBuf, indices: iBuf, short: morphedZ16.short, indexCount: morphedZ16.corners,
+                                        parts: morphedZ16.slot.parts, isVertical: cut.isVertical, cut: cut.cut, span0: cut.span0, span1: cut.span1)
+                }
+            }
+            #expect(!skirtVerts.isEmpty)
+            let hTolerance = Double(z16Sheet.range) / 65535.0 + 0.02
+            for v in skirtVerts where (v.x & LandMesh.hang) == 0 {
+                let ux = Double(v.x) / 32767.0, vy = Double(v.y) / 32767.0
+                let vHeight = Double(z16Sheet.low) + Double(v.h) / 65535.0 * Double(z16Sheet.range)
+                let surf = try #require(z16Sheet.spot(ux, vy))
+                #expect(abs(vHeight - Double(surf.height)) <= hTolerance, "skirt top must lie on parent surface (got \(vHeight) vs \(surf.height))")
+                // Verify interpolated `step` matches parent morph step at the cut too.
+                let z15Surf = try #require(z15Sheet.spot(mercator: z16Rect.west + ux * z16Rect.width, z16Rect.north + vy * z16Rect.height))
+                let expectedStep = Double(z15Surf.height) - Double(surf.height)
+                #expect(abs(Double(Float(v.step)) - expectedStep) < 0.3, "skirt top step must match parent morph (got \(v.step) vs \(expectedStep))")
+            }
+        }
+
+        // MARK: Case 4 — All 16 combinations of loaded children emit inner cuts along every uncovered/loaded sibling boundary
+        do {
+            let target = z16
+            let midLat = atan(sinh(.pi * (1 - (z16Rect.north + z16Rect.south)))) * 180 / .pi
+            let midLon = (z16Rect.west + z16Rect.east) * 180 - 180
+            let center = CLLocationCoordinate2D(latitude: midLat, longitude: midLon)
+            let cam = MapCamera(middle: center, zoom: 16.0, pitch: 0, bearing: 0, size: CGSize(width: 900, height: 900))
+            let frame = WorldFrame(cam, anchor: LocalFrame(center), shift: 1340, rise: 1, time: 100)
+            let (baseSlots, baseByPlace) = try loadAncestors(downTo: target, worldHeight: { _, _ in 1340 })
+            let targetSlot = try #require(baseSlots[target])
+            let waistQ = Int((targetSlot.waist * Double(LandMesh.full)).rounded())
+            for mask in 1..<15 {
+                var slots = baseSlots
+                var nextPlace = baseByPlace.count + 1
+                for q in 0..<4 where (mask & (1 << q)) != 0 {
+                    let c = LandGrid.child(target, q)
+                    nextPlace += 1
+                    slots[c] = try makeTile(c, place: nextPlace, serial: UInt64(nextPlace), grid: 4, low: 1200, high: 1500) { _, _ in 1330 }.slot
+                }
+                var tree = LandTree()
+                tree.choose(frame, error: 0.5, slots: slots, empty: [], allowPredict: false)
+                let cuts = tree.innerCuts.filter { $0.key == target }
+                // For every uncovered quadrant `q` adjacent to a loaded sibling `sib`, verify an inner cut seals that shared half-edge.
+                for q in 0..<4 where (mask & (1 << q)) == 0 {
+                    let hSib = q ^ 1 // east/west neighbour across `u = 0.5`
+                    if (mask & (1 << hSib)) != 0 {
+                        let vMid = (q >> 1) == 0 ? waistQ / 2 : (waistQ + 32767) / 2
+                        let hasV = cuts.contains { c in
+                            c.isVertical && abs(Int(c.cut) - 16384) <= 2 && Int(c.span0) <= vMid && Int(c.span1) >= vMid
+                        }
+                        #expect(hasV, "mask=\(mask) q\(q)/q\(hSib): missing vertical inner cut along u=0.5")
+                    }
+                    let vSib = q ^ 2 // north/south neighbour across `v = waist`
+                    if (mask & (1 << vSib)) != 0 {
+                        let uMid = (q & 1) == 0 ? 8192 : 24575
+                        let hasH = cuts.contains { c in
+                            !c.isVertical && abs(Int(c.cut) - waistQ) <= 2 && Int(c.span0) <= uMid && Int(c.span1) >= uMid
+                        }
+                        #expect(hasH, "mask=\(mask) q\(q)/q\(vSib): missing horizontal inner cut along v=waist")
+                    }
+                }
+            }
+        }
+
+        // MARK: Case 5 — Budget & build speed on a realistic 64×64 mountain tile (~8,192 surface triangles)
+        do {
+            let td = try makeTile(z16, place: 1, serial: 1, grid: 64, low: 1200, high: 2000) { u, v in
+                1500 + 250 * u + 150 * sin(u * 6) * cos(v * 5)
+            }
+            let began = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+            let vVerts: [LandVertex] = td.vertices.withUnsafeBufferPointer { vBuf in
+                td.indices.withUnsafeBytes { iBuf in
+                    LandMesh.innerSkirt(vertices: vBuf, indices: iBuf, short: td.short, indexCount: td.corners,
+                                        parts: td.slot.parts, isVertical: true, cut: 16383, span0: 0, span1: 32767)
+                }
+            }
+            let hVerts: [LandVertex] = td.vertices.withUnsafeBufferPointer { vBuf in
+                td.indices.withUnsafeBytes { iBuf in
+                    LandMesh.innerSkirt(vertices: vBuf, indices: iBuf, short: td.short, indexCount: td.corners,
+                                        parts: td.slot.parts, isVertical: false, cut: 16383, span0: 0, span1: 32767)
+                }
+            }
+            let tookMs = Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - began) / 1e6
+            let vTris = vVerts.count / 3, hTris = hVerts.count / 3
+            print("innerSkirt 64x64 mountain tile: vTris=\(vTris) hTris=\(hTris) both=\(String(format: "%.3f", tookMs)) ms")
+            #expect(vTris >= 64 && vTris <= 400, "vertical inner skirt triangles should be compact (got \(vTris))")
+            #expect(hTris >= 64 && hTris <= 400, "horizontal inner skirt triangles should be compact (got \(hTris))")
+            #expect(tookMs < 20.0, "building two full-span inner skirts must be fast even in debug (took \(tookMs) ms)")
+        }
+    }
 }

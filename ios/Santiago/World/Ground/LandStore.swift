@@ -6,7 +6,7 @@ import os
 /// The tiles of the land on the graphics chip, in parts of the world's big buffers.
 final class LandStore {
     /// Where a tile's vertices and triangles are.
-    struct Place { var slice: WorldArena.Slice, triangles: Int, short: Bool, bytes: Int }
+    struct Place { var slice: WorldArena.Slice, triangles: Int, corners: Int, short: Bool, bytes: Int }
     /// The frame each place was last of use, by the place. (Not in the slots: to change one of a dictionary's values takes memory.)
     private var uses: [Int] = []
 
@@ -273,7 +273,7 @@ final class LandStore {
                                 let born = max(now(), (mountedAncestor?.born ?? 0) + LandTree.fade * 0.5)
                                 let place = places.firstIndex { $0 == nil } ?? places.count
                                 if place == places.count { places.append(nil); uses.append(0) }
-                                places[place] = Place(slice: slice, triangles: verticesBytes, short: meta.short, bytes: slice.bytes)
+                                places[place] = Place(slice: slice, triangles: verticesBytes, corners: meta.corners, short: meta.short, bytes: slice.bytes)
                                 uses[place] = gpu.ring.frame
                                 let serial = takeSerial()
                                 var slot = LandSlot(key: key, low: meta.low, range: meta.range, parts: meta.parts, steps: meta.steps, place: place, born: key.level == LandTree.first ? 0 : born, serial: serial, aboveLevel: meta.aboveLevel)
@@ -377,7 +377,7 @@ final class LandStore {
             let born = max(now(), (mountedAncestor?.born ?? 0) + LandTree.fade * 0.5)
             let place = places.firstIndex { $0 == nil } ?? places.count
             if place == places.count { places.append(nil); uses.append(0) }
-            places[place] = Place(slice: slice, triangles: vertices, short: sheet.short, bytes: slice.bytes + own)
+            places[place] = Place(slice: slice, triangles: vertices, corners: sheet.corners, short: sheet.short, bytes: slice.bytes + own)
             uses[place] = gpu.ring.frame
             insertSlot(LandSlot(sheet, steps: steps, place: place, born: key.level == LandTree.first ? 0 : born, serial: takeSerial(), aboveLevel: aboveLevel))
             if bytes > limit { drop(to: limit, gpu) }

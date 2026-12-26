@@ -10,6 +10,14 @@ final class LandPart: WorldPart, WorldGround {
     private var pipeline: (any MTLRenderPipelineState)?
     private var source: Int?
     private var uniforms = 0
+    private struct InnerSkirtKey: Hashable {
+        var serial: UInt64, isVertical: Bool, cut: UInt16, span0: UInt16, span1: UInt16
+    }
+    private struct InnerSkirtRun { var uniform: Int, vertexOffset: Int, vertexCount: Int }
+    private var innerSkirtCache: [InnerSkirtKey: [LandVertex]] = [:]
+    private var innerSkirtRuns: [InnerSkirtRun] = []
+    private var innerSkirtBufferOffset = 0
+    private var innerSkirtTriangles = 0
     private var landGPUVersion: Int?
     private var wanted: Set<TileKey> = [], wantedAncestors: Set<TileKey> = [], told = 0.0
     private var asked = 0.0, seen = -1, seenEmpty = -1
@@ -155,8 +163,67 @@ final class LandPart: WorldPart, WorldGround {
         guard let room = gpu.ring.room(tree.places.count, of: LandPlace.self) else { return false }
         tree.places.withUnsafeBufferPointer { if let from = $0.baseAddress { room.values.update(from: from, count: $0.count) } }
         uniforms = room.offset
-        world.triangles += tree.triangles
-        world.calls += tree.runs.count
+        innerSkirtRuns.removeAll(keepingCapacity: true)
+        innerSkirtTriangles = 0
+        if !tree.innerCuts.isEmpty {
+            if innerSkirtCache.count > 256 {
+                let live = Set(store.slots.values.map(\.serial))
+                innerSkirtCache = innerSkirtCache.filter { live.contains($0.key.serial) }
+                if innerSkirtCache.count > 256 { innerSkirtCache.removeAll(keepingCapacity: true) }
+            }
+            var grouped: [(uniform: Int, slices: [[LandVertex]])] = []
+            grouped.reserveCapacity(tree.innerCuts.count)
+            var totalVerts = 0
+            for cut in tree.innerCuts {
+                guard cut.place < store.places.count, let place = store.places[cut.place],
+                      let slot = store.slots[cut.key], slot.serial == cut.serial else { continue }
+                let cacheKey = InnerSkirtKey(serial: cut.serial, isVertical: cut.isVertical, cut: cut.cut, span0: cut.span0, span1: cut.span1)
+                let verts: [LandVertex]
+                if let cached = innerSkirtCache[cacheKey] {
+                    verts = cached
+                } else {
+                    let vertexCount = place.triangles / MemoryLayout<LandVertex>.stride
+                    let indexBytes = place.corners * (place.short ? 2 : 4)
+                    if vertexCount >= 3, place.corners >= 3, place.triangles + indexBytes <= place.slice.bytes {
+                        let vBuf = UnsafeBufferPointer(start: place.slice.contents.assumingMemoryBound(to: LandVertex.self), count: vertexCount)
+                        let iBuf = UnsafeRawBufferPointer(start: place.slice.contents + place.triangles, count: indexBytes)
+                        verts = LandMesh.innerSkirt(vertices: vBuf, indices: iBuf, short: place.short, indexCount: place.corners, parts: slot.parts,
+                                                    isVertical: cut.isVertical, cut: cut.cut, span0: cut.span0, span1: cut.span1)
+                    } else {
+                        verts = []
+                    }
+                    innerSkirtCache[cacheKey] = verts
+                }
+                guard !verts.isEmpty else { continue }
+                totalVerts += verts.count
+                if let last = grouped.indices.last, grouped[last].uniform == cut.uniform {
+                    grouped[last].slices.append(verts)
+                } else {
+                    grouped.append((cut.uniform, [verts]))
+                }
+            }
+            if totalVerts > 0, let vRoom = gpu.ring.room(totalVerts, of: LandVertex.self) {
+                innerSkirtBufferOffset = vRoom.offset
+                var cursor = 0
+                for group in grouped {
+                    let start = cursor
+                    for slice in group.slices {
+                        slice.withUnsafeBufferPointer { buf in
+                            if let src = buf.baseAddress, !buf.isEmpty {
+                                (vRoom.values + cursor).update(from: src, count: buf.count)
+                                cursor += buf.count
+                            }
+                        }
+                    }
+                    if cursor > start {
+                        innerSkirtRuns.append(InnerSkirtRun(uniform: group.uniform, vertexOffset: start, vertexCount: cursor - start))
+                    }
+                }
+                innerSkirtTriangles = cursor / 3
+            }
+        }
+        world.triangles += tree.triangles + innerSkirtTriangles
+        world.calls += tree.runs.count + innerSkirtRuns.count
         // (only for what was not asked for yet, or after moving since the last ask—including pans within the same coarse ancestor tile)
         let movedSinceAsk = !askedEye.x.isNaN && (simd_distance(askedEye, frame.eye) > 1 || simd_dot(askedLook, frame.look) < 0.9999)
         if !due, !isFull, !tree.wishes.isEmpty, movedSinceAsk || tree.wishes.contains(where: { !wanted.contains($0.key) && !wantedAncestors.contains($0.key) && !store.isComing($0.key) }) { world.soon(0.11) }
@@ -169,7 +236,7 @@ final class LandPart: WorldPart, WorldGround {
     func before(_ commands: any MTLCommandBuffer, _ frame: WorldFrame, _ world: WorldContext) { picture.before(commands, frame, world) }
 
     func encode(_ pass: WorldPass, _ e: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ world: WorldContext) {
-        guard pass == .solid, let pipeline, !tree.runs.isEmpty else { return }
+        guard pass == .solid, let pipeline, !tree.runs.isEmpty || !innerSkirtRuns.isEmpty else { return }
         e.setRenderPipelineState(pipeline)
         e.setVertexBuffer(world.gpu.ring.buffer, offset: uniforms, index: 2)
         var last = -1
@@ -183,10 +250,18 @@ final class LandPart: WorldPart, WorldGround {
             e.drawIndexedPrimitives(type: .triangle, indexCount: r.count, indexType: place.short ? .uint16 : .uint32, indexBuffer: place.slice.buffer,
                                     indexBufferOffset: place.slice.offset + place.triangles + r.first * (place.short ? 2 : 4))
         }
+        if !innerSkirtRuns.isEmpty {
+            e.setVertexBuffer(world.gpu.ring.buffer, offset: innerSkirtBufferOffset, index: 3)
+            for r in innerSkirtRuns {
+                e.setVertexBufferOffset(uniforms + r.uniform * MemoryLayout<LandPlace>.stride, index: 2)
+                e.drawPrimitives(type: .triangle, vertexStart: r.vertexOffset, vertexCount: r.vertexCount)
+            }
+        }
     }
 
     /// What is on the screen stays, and half of the rest; when nobody sees the world only what the app has itself: with that it begins again.
     func shrink() {
+        innerSkirtCache.removeAll(keepingCapacity: false)
         if let gpu { if world?.isSeen == false { store.clear(gpu) } else { store.shrink(to: store.limit / 2, gpu) } }
         picture.shrink()
     }
@@ -196,5 +271,5 @@ final class LandPart: WorldPart, WorldGround {
     var isBare: Bool { picture.isBare }
     func makeRoom(_ bytes: Int) { if let gpu { store.makeRoom(bytes, gpu) } }
 
-    var numbers: (tiles: Int, triangles: Int, draws: Int, bytes: Int, strain: Double) { (tree.tiles, tree.triangles, tree.runs.count, store.bytes, tree.strain) }
+    var numbers: (tiles: Int, triangles: Int, draws: Int, bytes: Int, strain: Double) { (tree.tiles, tree.triangles + innerSkirtTriangles, tree.runs.count + innerSkirtRuns.count, store.bytes, tree.strain) }
 }

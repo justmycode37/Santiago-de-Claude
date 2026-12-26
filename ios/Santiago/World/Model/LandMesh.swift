@@ -244,6 +244,221 @@ nonisolated struct LandMesh: Sendable {
         if points.count <= Self.narrow { w.add(triangles.map { UInt16($0) }) } else { w.add(triangles) }
         return try w.blob()
     }
+
+    /// Builds downward skirt triangles (`x |= LandMesh.hang` on bottom vertices) along an interior cut of a tile so a
+    /// clipped parent sub-rectangle seals seamlessly against any finer neighbour.
+    /// - Parameters:
+    ///   - vertices: tile's `LandVertex` buffer (surface + outer skirt)
+    ///   - indices: raw bytes of the tile's index buffer (`UInt16` when `short`, `UInt32` otherwise)
+    ///   - short: `true` for 2-byte indices, `false` for 4-byte indices
+    ///   - indexCount: exact valid index count in `indices`
+    ///   - parts: tile's 17 `Part` entries (first 16 are the 4×4 surface grid)
+    ///   - isVertical: `true` for a vertical line `x == cut` spanning `y in span0...span1`; `false` for horizontal `y == cut` spanning `x in span0...span1`
+    ///   - cut: quantized cut coordinate in `1...32766` (strictly inside the clipped sub-rectangle's kept side)
+    ///   - span0, span1: quantized span endpoints (`span0 < span1`) covering the clipped sub-rectangle's range along the cut
+    static func innerSkirt(
+        vertices: UnsafeBufferPointer<LandVertex>,
+        indices: UnsafeRawBufferPointer,
+        short: Bool,
+        indexCount: Int,
+        parts: [Part],
+        isVertical: Bool,
+        cut: UInt16,
+        span0: UInt16,
+        span1: UInt16
+    ) -> [LandVertex] {
+        let vertexCount = vertices.count
+        let stride = short ? 2 : 4
+        guard vertexCount >= 3, indexCount >= 3, indices.count >= indexCount * stride,
+              span0 < span1, cut >= 1, cut <= 32766 else { return [] }
+        let cutF = Float(cut), s0F = Float(span0), s1F = Float(span1)
+
+        struct Sample {
+            var s: Float, h: Float, step: Float
+            var lx: Float, ly: Float, ax: Float, ay: Float
+        }
+        struct Segment { var a: Sample, b: Sample }
+
+        @inline(__always) func sampleOf(_ v: LandVertex) -> Sample {
+            Sample(
+                s: isVertical ? Float(v.y) : Float(v.x & 0x7fff),
+                h: Float(v.h),
+                step: Float(v.step),
+                lx: Float(v.lean.x), ly: Float(v.lean.y),
+                ax: Float(v.leanAbove.x), ay: Float(v.leanAbove.y)
+            )
+        }
+        @inline(__always) func lerp(_ a: Sample, _ b: Sample, _ t: Float) -> Sample {
+            let u = 1 - t
+            return Sample(
+                s: a.s * u + b.s * t,
+                h: a.h * u + b.h * t,
+                step: a.step * u + b.step * t,
+                lx: a.lx * u + b.lx * t, ly: a.ly * u + b.ly * t,
+                ax: a.ax * u + b.ax * t, ay: a.ay * u + b.ay * t
+            )
+        }
+        @inline(__always) func clampByte(_ v: Float) -> Int8 {
+            v > -127 ? (v < 127 ? Int8(v.rounded()) : 127) : (v.isNaN ? 0 : -127)
+        }
+        @inline(__always) func makeVertex(_ q: UInt16, _ sample: Sample, hanging: Bool) -> LandVertex {
+            let rawX = isVertical ? cut : q
+            let rawY = isVertical ? q : cut
+            let h = UInt16(max(0, min(65535, Int((sample.h - 1e-4).rounded(.up)))))
+            return LandVertex(
+                x: hanging ? (rawX | Self.hang) : rawX,
+                y: rawY,
+                h: h,
+                lean: SIMD2(clampByte(sample.lx), clampByte(sample.ly)),
+                step: Float16(sample.step),
+                leanAbove: SIMD2(clampByte(sample.ax), clampByte(sample.ay))
+            )
+        }
+
+        var segs: [Segment] = []
+        segs.reserveCapacity(64)
+        let surfaceParts = min(16, parts.count)
+        for pIdx in 0..<surfaceParts {
+            let part = parts[pIdx]
+            guard part.count >= 3 else { continue }
+            if isVertical {
+                guard part.west <= cutF && part.east >= cutF && part.north <= s1F && part.south >= s0F else { continue }
+            } else {
+                guard part.north <= cutF && part.south >= cutF && part.west <= s1F && part.east >= s0F else { continue }
+            }
+            let first = Int(part.first), end = min(indexCount, first + Int(part.count))
+            guard first >= 0, first + 2 < end else { continue }
+            var idx = first
+            while idx + 2 < end {
+                let i0: Int, i1: Int, i2: Int
+                if short {
+                    i0 = Int(indices.loadUnaligned(fromByteOffset: idx * 2, as: UInt16.self))
+                    i1 = Int(indices.loadUnaligned(fromByteOffset: (idx + 1) * 2, as: UInt16.self))
+                    i2 = Int(indices.loadUnaligned(fromByteOffset: (idx + 2) * 2, as: UInt16.self))
+                } else {
+                    i0 = Int(indices.loadUnaligned(fromByteOffset: idx * 4, as: UInt32.self))
+                    i1 = Int(indices.loadUnaligned(fromByteOffset: (idx + 1) * 4, as: UInt32.self))
+                    i2 = Int(indices.loadUnaligned(fromByteOffset: (idx + 2) * 4, as: UInt32.self))
+                }
+                idx += 3
+                guard i0 < vertexCount, i1 < vertexCount, i2 < vertexCount else { continue }
+                let v0 = vertices[i0], v1 = vertices[i1], v2 = vertices[i2]
+                let d0 = (isVertical ? Float(v0.x & 0x7fff) : Float(v0.y)) - cutF
+                let d1 = (isVertical ? Float(v1.x & 0x7fff) : Float(v1.y)) - cutF
+                let d2 = (isVertical ? Float(v2.x & 0x7fff) : Float(v2.y)) - cutF
+                if (d0 < 0 && d1 < 0 && d2 < 0) || (d0 > 0 && d1 > 0 && d2 > 0) { continue }
+                if d0 == 0 && d1 == 0 && d2 == 0 { continue }
+
+                var h0: Sample?, h1: Sample?
+                @inline(__always) func push(_ s: Sample) {
+                    if h0 == nil { h0 = s } else if h1 == nil { h1 = s }
+                }
+                if d0 == 0 && d1 == 0 {
+                    h0 = sampleOf(v0); h1 = sampleOf(v1)
+                } else if d1 == 0 && d2 == 0 {
+                    h0 = sampleOf(v1); h1 = sampleOf(v2)
+                } else if d2 == 0 && d0 == 0 {
+                    h0 = sampleOf(v2); h1 = sampleOf(v0)
+                } else {
+                    if d0 == 0 { push(sampleOf(v0)) }
+                    if d1 == 0 { push(sampleOf(v1)) }
+                    if d2 == 0 { push(sampleOf(v2)) }
+                    @inline(__always) func cross(_ a: LandVertex, _ da: Float, _ b: LandVertex, _ db: Float) {
+                        guard (da < 0 && db > 0) || (da > 0 && db < 0) else { return }
+                        // Canonicalize edge order so shared edges produce bit-identical intersections.
+                        let (lo, dlo, hi, dhi) = da < db ? (a, da, b, db) : (b, db, a, da)
+                        let t = -dlo / (dhi - dlo)
+                        push(lerp(sampleOf(lo), sampleOf(hi), t))
+                    }
+                    cross(v0, d0, v1, d1)
+                    cross(v1, d1, v2, d2)
+                    cross(v2, d2, v0, d0)
+                }
+                guard var a = h0, var b = h1 else { continue }
+                if a.s > b.s { swap(&a, &b) }
+                guard b.s > a.s + 1e-5, b.s > s0F, a.s < s1F else { continue }
+                if a.s < s0F {
+                    let t = (s0F - a.s) / (b.s - a.s)
+                    a = lerp(a, b, t); a.s = s0F
+                }
+                if b.s > s1F {
+                    let t = (s1F - a.s) / (b.s - a.s)
+                    b = lerp(a, b, t); b.s = s1F
+                }
+                guard b.s > a.s + 1e-5 else { continue }
+                segs.append(Segment(a: a, b: b))
+            }
+        }
+        guard !segs.isEmpty else { return [] }
+
+        segs.sort { $0.a.s == $1.a.s ? $0.b.s > $1.b.s : $0.a.s < $1.a.s }
+        var clean: [Segment] = []
+        clean.reserveCapacity(segs.count)
+        for seg in segs {
+            if let prev = clean.last, seg.b.s <= prev.b.s + 1e-4 { continue }
+            if let prev = clean.last, seg.a.s < prev.b.s - 1e-4 {
+                let t = (prev.b.s - seg.a.s) / (seg.b.s - seg.a.s)
+                var trimmed = seg
+                trimmed.a = lerp(seg.a, seg.b, t)
+                trimmed.a.s = prev.b.s
+                if trimmed.b.s > trimmed.a.s + 1e-4 { clean.append(trimmed) }
+            } else {
+                clean.append(seg)
+            }
+        }
+        guard !clean.isEmpty else { return [] }
+
+        var out: [LandVertex] = []
+        out.reserveCapacity(clean.count * 12)
+        var runStart = 0
+        while runStart < clean.count {
+            var runEnd = runStart + 1
+            while runEnd < clean.count, clean[runEnd].a.s <= clean[runEnd - 1].b.s + 1.5 { runEnd += 1 }
+            let loBound = Int(max(s0F, floor(clean[runStart].a.s)))
+            let hiBound = Int(min(s1F, ceil(clean[runEnd - 1].b.s)))
+            var qs: [UInt16] = []
+            qs.reserveCapacity((runEnd - runStart) * 2 + 4)
+            @inline(__always) func addQ(_ v: Float) {
+                let f = UInt16(max(loBound, min(hiBound, Int(floor(v)))))
+                let c = UInt16(max(loBound, min(hiBound, Int(ceil(v)))))
+                qs.append(f)
+                if c != f { qs.append(c) }
+            }
+            for k in runStart..<runEnd {
+                addQ(clean[k].a.s)
+                addQ(clean[k].b.s)
+            }
+            qs.sort()
+            var unique: [UInt16] = []
+            unique.reserveCapacity(qs.count)
+            for q in qs where unique.last != q { unique.append(q) }
+            if unique.count >= 2 {
+                var c = runStart
+                var prevTop = LandVertex(x: 0, y: 0, h: 0, lean: .zero, step: 0, leanAbove: .zero)
+                var prevBot = prevTop
+                for i in 0..<unique.count {
+                    let q = unique[i], qF = Float(q)
+                    while c + 1 < runEnd, clean[c].b.s < qF { c += 1 }
+                    let seg = clean[c]
+                    let t = max(0, min(1, (qF - seg.a.s) / max(1e-6, seg.b.s - seg.a.s)))
+                    let sample = lerp(seg.a, seg.b, t)
+                    let top = makeVertex(q, sample, hanging: false)
+                    let bot = makeVertex(q, sample, hanging: true)
+                    if i > 0 {
+                        out.append(prevTop)
+                        out.append(prevBot)
+                        out.append(top)
+                        out.append(top)
+                        out.append(prevBot)
+                        out.append(bot)
+                    }
+                    (prevTop, prevBot) = (top, bot)
+                }
+            }
+            runStart = runEnd
+        }
+        return out
+    }
 }
 
 /// A tile of the land in memory, mapped from the disk: its heights can be asked for, on the mesh itself.
