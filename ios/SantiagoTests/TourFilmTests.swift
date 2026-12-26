@@ -36,6 +36,8 @@ struct TourFilmTests {
         var bare: [[Double]]?
         /// Where no houses are drawn, which would stand before all else: `[along from, to, right from, to]`.
         var gone: [[Double]]?
+        /// A square without its dents: `[along from, to, right from, to]`, with `sea` only.
+        var level: [Double]?
         /// Metres round the camera, wherever it comes along, without trees; 60 if it is not said.
         var clear: Double?
         /// How much of `forward` there is (`WorldUniforms`).
@@ -103,7 +105,7 @@ struct TourFilmTests {
     private static var free: Int { ((try? FileManager.default.attributesOfFileSystem(forPath: NSHomeDirectory())[.systemFreeSize] as? Int) ?? 0) >> 30 }
 
     /// The world with its vehicles, looked at from one place: there are two, the camera's and the sun's.
-    @MainActor private struct Side { var picture: WorldPicture, land: LandPart, traffic: TrafficPart, trees: TreePart, stations: StationPart, set: FilmSetPart }
+    @MainActor private struct Side { var picture: WorldPicture, land: LandPart, traffic: TrafficPart, trees: TreePart, stations: StationPart, set: FilmSetPart, level: FilmLevel }
 
     @Test @MainActor func film() async throws {
         guard let path = Self.environment["TOUR_FILM"], let folder = Self.environment["TOUR_FILM_OUT"] else { return }
@@ -133,7 +135,7 @@ struct TourFilmTests {
             traffic.isFilm = true
             let trees = TreePart()
             trees.isFilm = true
-            let land = LandPart(pictures: room), large = StationPart(file: { stations }), set = FilmSetPart()
+            let land = LandPart(pictures: room, shader: FilmLevel.source), level = FilmLevel(land), large = StationPart(file: { stations }), set = FilmSetPart()
             large.isFilm = true
             if let s = walked, let w = s.walk { large.cut = FilmWalk.clears(w.clear, axis: FilmAxis(toward: s.toward), origin: LocalFrame(CLLocationCoordinate2D(latitude: s.at[0], longitude: s.at[1]))) }
             // (all of the land at its finest needs more memory than a phone may give)
@@ -152,7 +154,7 @@ struct TourFilmTests {
                 $0.add(set)
                 $0.add(trees)
                 $0.add(traffic)
-            }.map { Side(picture: $0, land: land, traffic: traffic, trees: trees, stations: large, set: set) }
+            }.map { Side(picture: $0, land: land, traffic: traffic, trees: trees, stations: large, set: set, level: level) }
         }
         // (a little wider than the film: a lake at its side mirrors what stands beside it, and the soft shade there comes from things beside it, too)
         let aside = ((plan.width ?? 880) * 0.036).rounded(), size = CGSize(width: (plan.width ?? 880) + 2 * aside, height: plan.height ?? 1912), scale = plan.scale ?? 3, down = plan.down ?? 2, across = plan.sun ?? 4096
@@ -170,7 +172,7 @@ struct TourFilmTests {
             look.sun = SIMD3<Float>(toSun)
             // (the sun sees all where it is: moved towards it, as it is towards the camera, a train would stand in its own shade)
             for (i, s) in sides.enumerated() { (s.picture.renderer.context.look, s.picture.renderer.plane, s.picture.renderer.forward) = (look, way.sea(0), i == 0 ? Float(shot.forward ?? 0.25) : 0) }
-            for s in sides { (s.picture.renderer.sink, s.picture.renderer.bareCliffs) = (Float(shot.sink ?? 0), Float(shot.bareCliffs ?? 0)); s.set.build(shot.set, on: way) }
+            for s in sides { (s.picture.renderer.sink, s.picture.renderer.bareCliffs) = (Float(shot.sink ?? 0), Float(shot.bareCliffs ?? 0)); s.set.build(shot.set, on: way); s.level.set(shot.level, axis: FilmAxis(toward: shot.toward), frame: way.zero) }
             if let c = shot.clock { for s in sides { s.stations.clock = (c[0], c[1]) } }
             for s in sides { s.stations.hasWires = shot.wires ?? true }
             // (and none close to the camera: there they stand before all else, and one sees the steps in their shade)

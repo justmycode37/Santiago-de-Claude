@@ -85,12 +85,26 @@ jobs:
         if: always()
         with: { name: stills, path: shots, retention-days: 3 }
   # Whole shots, each look on a Mac of its own: the films as `scripts/tour-film.sh` has them before they are joined.
+  # ("[film 60 bern bern-dark]" in the commit's message: frames a second, and the shots)
+  which:
+    if: ${{ contains(github.event.head_commit.message, '[film ') }}
+    runs-on: ubuntu-latest
+    outputs: { shots: "${{ steps.read.outputs.shots }}", fps: "${{ steps.read.outputs.fps }}" }
+    steps:
+      - id: read
+        env: { MESSAGE: "${{ github.event.head_commit.message }}" }
+        run: |
+          python3 - >> "$GITHUB_OUTPUT" <<'PY'
+          import json, os, re
+          fps, *shots = re.search(r"\[film (\d+(?: [a-z-]+)+)\]", os.environ["MESSAGE"]).group(1).split()
+          print(f"fps={fps}\nshots={json.dumps(shots)}")
+          PY
   film:
-    if: ${{ contains(github.event.head_commit.message, '[film]') }}
+    needs: which
     strategy:
       fail-fast: false
       matrix:
-        shot: [arrival, arrival-dark, walk, walk-dark]
+        shot: ${{ fromJSON(needs.which.outputs.shots) }}
     runs-on: macos-26
     timeout-minutes: 120
     steps:
@@ -112,12 +126,12 @@ jobs:
       - name: Frames
         run: |
           mkdir -p shots
-          python3 - "${{ matrix.shot }}" <<'PY'
+          python3 - "${{ matrix.shot }}" "${{ needs.which.outputs.fps }}" <<'PY'
           import json, sys
           plan = json.load(open("ios/scripts/tour-film.json")); name = sys.argv[1]
           plan.pop("pace", None)
           plan["shots"] = [dict(next(s for s in plan["shots"] if s["name"] == name.removesuffix("-dark")), dark=name.endswith("-dark"))]
-          json.dump(dict(plan, fps=30), open("shots/plan.json", "w"))
+          json.dump(dict(plan, fps=int(sys.argv[2])), open("shots/plan.json", "w"))
           PY
           export SANTIAGO_RESOURCES="$PWD/ios/Santiago/Resources/Data" TOUR_FILM_OUT="$PWD/shots" TOUR_FILM="$PWD/shots/plan.json"
           cd ~/film/santiago-logic-*; set -o pipefail

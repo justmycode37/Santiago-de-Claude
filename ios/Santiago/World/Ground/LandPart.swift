@@ -27,7 +27,10 @@ final class LandPart: WorldPart, WorldGround {
     private weak var gpu: WorldGPU?
 
     /// - Parameter pictures: bytes for the ground's pictures: 64 MB on phones with 6 GB or more (they say a little less), 48 on others
-    init(pictures: Int = ProcessInfo.processInfo.physicalMemory > 5_300_000_000 ? 64 << 20 : 48 << 20) { picture = GroundPicture(memory: pictures) }
+    init(pictures: Int = ProcessInfo.processInfo.physicalMemory > 5_300_000_000 ? 64 << 20 : 48 << 20, shader: String = LandShader.source) { (picture, self.shader) = (GroundPicture(memory: pictures), shader) }
+    private let shader: String
+    /// What the tour's film gives its own shader with each frame (`SantiagoTests/TourFilmLevel.swift`); nothing in the app.
+    var film: ((any MTLRenderCommandEncoder, WorldFrame) -> Void)?
 
     var isThere: Bool { !tree.runs.isEmpty }
     /// Whether `build(_:)` precomputed both `land-gpu` and `ground-page` cache versions off-main (exposed for tests).
@@ -63,7 +66,7 @@ final class LandPart: WorldPart, WorldGround {
         async let indexWarm: ()? = WorldIndex.app?.warm()
         async let gpuVersion = LandStore.resolvedGPUVersion()
         async let styleHashes = GroundMaker.resolvedStyleHashes()
-        let library = try await gpu.library(GroundShader.source + LandShader.source)
+        let library = try await gpu.library(GroundShader.source + shader)
         async let program = gpu.pipeline(library, "landVertex", "landFragment")
         try picture.build(gpu)
         pipeline = try await program
@@ -141,6 +144,7 @@ final class LandPart: WorldPart, WorldGround {
         guard pass == .solid, let pipeline, !tree.runs.isEmpty else { return }
         e.setRenderPipelineState(pipeline)
         e.setVertexBuffer(world.gpu.ring.buffer, offset: uniforms, index: 2)
+        film?(e, frame)
         var last = -1
         for r in tree.runs {
             guard let place = store.places[r.place] else { continue }
