@@ -23,7 +23,7 @@ import { popupLayer } from '../layers.ts';
 import { engineNow as vehNow, nowMs } from '../now.ts';
 import { segDist } from '../geom2d.ts';
 import { lookIs13 } from '../shell/look.ts';
-import { Kept, isCovered } from './map13-pace.ts';
+import { Kept, isCovered, when3dWanted } from './map13-pace.ts';
 import { load } from '../lazy.ts';
 import type { Rect, Rooms, Sought, Tunnels } from './traffic.ts';
 
@@ -582,12 +582,12 @@ export function splitPlatform(p: string | null | undefined): { num: string; sect
   return m ? { num: m[1], sectors: !s.includes('–') && s.length > 1 ? `${s[0]}–${s[s.length - 1]}` : s } : { num: p || '', sectors: '' };
 }
 export function start() {
-  if (look13) void load(import.meta.url, () => import('./model-layer.ts')).then((layer) => {
+  if (look13) when3dWanted(() => void load(import.meta.url, () => import('./model-layer.ts')).then((layer) => {
     solid = { layer, tunnels: new layer.Tunnels(), rooms: new layer.Rooms() };
     layout = new layer.MeetingLayout(layout);
     layout.makes = (v, at) => layer.fleet()?.make(v.line, at, vehKey(v)) ?? makeOf(v.line);
     layer.start(drive);
-  }).catch((e: unknown) => console.warn(e));
+  }).catch((e: unknown) => console.warn(e)));
   platformsReady.then(() => { boardingPointsReady = true; });
   KANTE_LIVE.setTramMarks((p, line) => tramStopMark(platformDetail.tramMarks, p, line));
   addMapTap((p) => {

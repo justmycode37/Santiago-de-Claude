@@ -27,6 +27,20 @@ page: who closes the first visit after an update sooner, and next starts without
 that visit, whole. A copy kept without the look's files is answered all the same, marked `data-look-lost`, which means
 the old look (`markCopy()` in `src/sw/sw.ts`). `tools/look-offline.mjs` tests it in WebKit and Chrome: a first visit, an update in place, phone and desktop.
 
+## How it starts
+
+What the first page needs comes first; the rest waits until it is seen or the page rests.
+
+- `src/inline/look.ts` stands before the first stylesheet of `index.html` (a script waits for the stylesheets before it) and
+  asks at once for the look's styles, the frame, the map's part and the engine's (`LOOK_FIRST` in `scripts/build.mts`).
+- On a phone Now lies over the map: the stops (`platforms.bin`), which its departures need, come before the map's tiles
+  (`src/inline/early.ts`), and the engine's part does not wait for the map's first picture (`src/main.ts`).
+- **What stands on the map in 3D** (land, houses, trees, landmarks, vehicles) is asked for once the map is seen, or a second
+  after Now has its departures, so that it is there when the map is opened; after ten seconds in any case. Whoever adds to it
+  asks `when3dWanted()` (`src/app/map13-pace.ts`).
+
+`tools/perf/look13-start.mjs` measures it, both looks in turns on recorded answers.
+
 ## The frame
 
 - **One map.** `#map` fills the window and is made once. The pages Now and Explore lie over it and only show and hide.

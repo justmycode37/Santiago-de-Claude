@@ -9,7 +9,7 @@ import { tripHere } from './tracking.ts';
 import { currentTheme } from '../theme.ts';
 import { SETTINGS } from '../settings.ts';
 import { lookIs13 } from '../shell/look.ts';
-import { HOUSES, level, onLevel } from './map13-pace.ts';
+import { HOUSES, is3dWanted, level, onLevel, when3dWanted } from './map13-pace.ts';
 import { clamp, distM, metresPerPixel, type LngLat } from '../geo.ts';
 import {
   BUILDINGS_BASE, EmptyCells, FOOT, FOOT_POINTS, PART_BUILDINGS, behindEye, boxDistance, cellsAround, cellsUnder,
@@ -162,7 +162,7 @@ export function eye(): { east: number; north: number; up: number; focal: number 
 function pick() {
   if (S.broken || transitView || !on() || map.getPitch() <= FLAT || map.getZoom() < MIN_ZOOM - 0.5)
     return (S.wanted.length && ((S.wanted = []), syncShown()), void (!on() && resetWorker(false)));
-  if (document.hidden) return;
+  if (document.hidden || !is3dWanted()) return;
   loadOnce(loaders.ds, !!S.datasets, 30000, 'no tilesets', async () => {
     const known = (await Promise.all(datasetTilesets(await fetchJson(BUILDINGS_BASE + 'tileset.json'))
       .map(async ({ name, url }) => datasetOf(name, url, await fetchJson(url))))).filter((d): d is Dataset => !!d);
@@ -632,5 +632,6 @@ export function start() {
   onLevel(() => (schedule(), map.triggerRepaint()));
   addEventListener('online', () => decoderAgain() && (pick(), map.triggerRepaint()));
   document.addEventListener('visibilitychange', () => !document.hidden && pick());
-  return (addLayer(), pick());
+  when3dWanted(pick);
+  return void addLayer();
 }
