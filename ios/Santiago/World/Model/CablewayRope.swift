@@ -142,11 +142,13 @@ nonisolated struct CablewayIndex: Sendable {
     let boxes: [(rect: MercatorRect, low: Double, high: Double)]
     /// Which lines go over a square, or right beside it.
     let cells: [SIMD2<Int32>: [Int32]]
+    /// What stands over some of their ends, and the land under their towers' legs.
+    let halls: [CablewayHall], feet: CablewayFeet
     /// (some 600 m)
     static func key(_ x: Double, _ y: Double) -> SIMD2<Int32> { SIMD2(Int32(x * 45_000), Int32(y * 45_000)) }
 
-    init(_ file: CablewayFile) {
-        self.file = file
+    init(_ file: CablewayFile, halls: [CablewayHall] = [], feet: CablewayFeet = CablewayFeet()) {
+        (self.file, self.halls, self.feet) = (file, halls, feet)
         ropes = file.lines.map { CablewayRope($0, of: file) }
         boxes = ropes.map { r in
             guard let r else { return (MercatorRect(west: 2, north: 2, east: 2, south: 2), 0, 0) }
@@ -207,8 +209,8 @@ nonisolated extension CablewayIndex {
         }
         return hits.count > 2 ? hits[hits.count / 2] : nil
     }
-    /// How high the floor of a cabin hangs there that is only a mark, seen from far away: its place is the timetable's, which may be beside the rope.
-    func floor(at c: CLLocationCoordinate2D, toward: SIMD2<Double>) -> Double? { rope(at: c, toward: toward, room: 40).map { $0 - CablewayArm.plain } }
+    /// How high the floor of a cabin hangs there that is only a mark, seen from far away, and on which line: its place is the timetable's, which may be beside the rope.
+    func floor(at c: CLLocationCoordinate2D, toward: SIMD2<Double>) -> (line: Int, sea: Double)? { nearest(c, toward, 40).flatMap { n in ropes[n.line].map { (n.line, $0.at(n.along).z - CablewayArm.plain) } } }
 }
 
 /// How far below its rope a cabin's floor hangs.

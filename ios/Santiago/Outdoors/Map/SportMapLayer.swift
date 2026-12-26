@@ -98,7 +98,7 @@ final class SportMapLayer: MapLayer {
                 let lines = a.lifts.indices.filter { closed.contains($0) == isClosed }.map { a.lifts[$0].path.map(\.coordinate) }
                 guard !lines.isEmpty else { continue }
                 out.append(MapShape(id: "\(a.id)|lifts\(isClosed ? "-closed" : "")", geometry: .lines(lines), stroke: .init(.lift, night: night),
-                                    width: .init([(10, 0.8), (15, 2)]), alpha: (isClosed ? 0.3 : 1) * dim, band: .lines, on: .rope, zooms: from, order: 20))
+                                    width: .init([(10, 0.8), (15, 2)]), alpha: (isClosed ? 0.3 : 1) * dim, band: .lines, on: .rope, isClosed: isClosed, zooms: from, order: 20))
             }
             if case .lift(sport, a.id, let i) = shown.open, a.lifts.indices.contains(i) {
                 out.append(MapShape(id: "\(a.id)|open", geometry: .line(a.lifts[i].path.map(\.coordinate)), stroke: UIColor(Palette.accent),
