@@ -7,15 +7,15 @@ import { choose, isGone, isSoon, keyOf, minutesOf, morning, MOST, question, when
 /** When to leave for a suggestion from a point, and how long it takes. Throws while nobody can say. */
 export type Ask = (to: Suggestion, from: LngLat, at: When) => Promise<Travel>;
 /** What the choice depends on besides the time. `isPosition`: the traveller's own; else the middle of the map. `options`: what journeys are planned with, in a word.
- * `pictured`: the day trips that have a photo for that day, as far as one knows by now. */
+ * `pictured`: the day trips that have a photo for that day, as far as one knows by now; `own`: everything that has one of its very own. */
 export interface Circumstances {
-  here: LngLat; isPosition: boolean; kinds: Set<Kind>; isFree: boolean; tags: Set<string>; events: Happening[]; options: string; pictured: ((day: number) => Set<string>) | null;
+  here: LngLat; isPosition: boolean; kinds: Set<Kind>; isFree: boolean; tags: Set<string>; events: Happening[]; options: string; pictured: ((day: number) => Set<string>) | null; own?: ((day: number) => Set<string>) | null;
 }
 export interface Asking { ask: Ask; signal?: AbortSignal; openLifts?: (id: string) => Promise<number | null>; isRefused?: (e: unknown) => boolean }
 /** Questions to the engine each time the page is looked at; so many of them today's leave for the days to come. */
 export const MOST_ASKS = 14, ASKS_FOR_LATER = 4;
 const MINUTE = 60_000, HOLDS = 60 * MINUTE, SOON_HOLDS = 4 * MINUTE, MOVED_HOLDS = MINUTE, MOVED_M = 100, SAME_M = 300, SAME_MS = 5 * MINUTE, BESIDE_KM = 1, ELSEWHERE_M = 5000, OF_A_DAY = 2, OF_THE_ONLY_DAY = 3;
-const MOST_AREAS = 4, LIFT_HOUR = '09:00', FEW = 3, LATE = '14:00', FEW_TODAY = 1, OF_PLAIN = 2, FEW_PHOTOS = 2, AWAY = 5 * MINUTE;
+const MOST_AREAS = 4, LIFT_HOUR = '09:00', FEW = 3, LATE = '14:00', FEW_TODAY = 1, ROW = 3, FEW_PHOTOS = 2, AWAY = 5 * MINUTE;
 export type Lack = 'ideas' | 'photos';
 /** `isLate`: it would take away a row of the days to come that can be read: that one stays as it is while the page is in front. */
 interface Answer { travel: Travel | null; at: number; from: LngLat; isLate: boolean }
@@ -67,6 +67,9 @@ export class ExploreStore {
   onChange: () => void = () => {};
   private ofToday: Suggestion[] = [];
   private ofTomorrow: Suggestion[] = [];
+  /** With a photo too, but not on the cover: further down, before those without. */
+  private moreToday: Suggestion[] = [];
+  private moreTomorrow: Suggestion[] = [];
   private plainToday: Suggestion[] = [];
   private plainTomorrow: Suggestion[] = [];
   private guest: string | null = null;
@@ -93,19 +96,19 @@ export class ExploreStore {
 
   /** What the cover shows: of today's, and where hardly anything is left, tomorrow's after it, all with a photo. Where that is a single one, one without a photo behind it. */
   get cover(): Suggestion[] {
-    const list = this.withPhoto, plain = this.plain.find((s) => s.id === this.guest);
+    const list = this.withPhoto, plain = this.below.find((s) => s.id === this.guest);
     return !list.length || !plain || !isPromised(plain) || list.some((s) => s.id === plain.id) ? list : [...list.slice(0, MOST - 1), plain];
   }
   private get withPhoto(): Suggestion[] {
     if (this.ofToday.length > FEW_TODAY) return this.ofToday;
     return [...this.ofToday, ...this.ofTomorrow.filter((s) => !this.ofToday.some((t) => t.id === s.id)).slice(0, MOST - this.ofToday.length)];
   }
-  /** Those without a photo that are not on the cover, further down. */
-  get more(): Suggestion[] { return ((above) => this.plain.filter((s) => !above.includes(s.id)))(ids(this.cover)); }
-  private get plain(): Suggestion[] { return [...this.plainToday, ...this.plainTomorrow.filter((s) => !this.plainToday.some((t) => t.id === s.id))]; }
+  /** What is not on the cover, further down: a row of them, those with a photo first. */
+  get more(): Suggestion[] { return ((above) => this.below.filter((s) => !above.includes(s.id)))(ids(this.cover)); }
+  private get below(): Suggestion[] { return [...this.moreToday, ...this.moreTomorrow, ...this.plainToday, ...this.plainTomorrow].filter((s, i, all) => all.findIndex((t) => t.id === s.id) === i); }
   /** The weekend to come, what is left of it, without the day on the cover and the places further up; on a Sunday afternoon, tomorrow. */
   get later(): Suggestion[] {
-    const above = ids([...this.cover, ...this.plain]);
+    const above = ids([...this.cover, ...this.below]);
     return this.laterDays.flatMap((d) => this.byDay.get(dayKey(d)) ?? []).filter((s) => !above.includes(s.id));
   }
   get isLaterWeekend(): boolean { return this.laterDays.some((d) => [0, 6].includes(swissParts(d).weekday)); }
@@ -123,9 +126,9 @@ export class ExploreStore {
     this.chosenOn = day;
     if (was === null || was === day) return;
     const turned = (list: Suggestion[]) => list.filter((s) => minutesOf(s) !== undefined && !isGone(s.travel, now) && s.day !== undefined && dayKey(s.day) === day && now < s.day).map(({ day: _, ...s }): Suggestion => s);
-    [this.ofToday, this.plainToday, this.ofTomorrow, this.plainTomorrow] = [turned(this.ofTomorrow), turned(this.plainTomorrow), [], []];
-    [this.today, this.isReady, this.isTodayOver] = [this.ofToday, this.ofToday.length + this.plainToday.length > 0, false];
-    this.lack = !this.ofToday.length && this.plainToday.length ? 'photos' : null;
+    [this.ofToday, this.moreToday, this.plainToday, this.ofTomorrow, this.moreTomorrow, this.plainTomorrow] = [turned(this.ofTomorrow), turned(this.moreTomorrow), turned(this.plainTomorrow), [], [], []];
+    [this.today, this.isReady, this.isTodayOver] = [this.ofToday, this.ofToday.length + this.below.length > 0, false];
+    this.lack = !this.ofToday.length && this.below.length ? 'photos' : null;
     this.reviewGuest(true);
     for (const k of this.hadPhoto.keys()) if (!k.startsWith(day + '|')) this.hadPhoto.delete(k);
     this.failures.clear();
@@ -158,18 +161,27 @@ export class ExploreStore {
     let without = new Set(ids(list)), beside = places(list), kinds = new Set<Kind>();
     const add = (more: Suggestion[]) => { without = new Set([...without, ...ids(more)]); beside = [...beside, ...places(more)]; };
     if (photos) {
-      const more = await this.fill(c, start, { ...base, leaving, count: Math.max(OF_PLAIN, MOST - list.length), without, beside, pictured: photos, isPlain: true }, (found) => {
+      // (a cover that has too few itself gets none taken away by what is below it)
+      const next = list.length < FEW_PHOTOS ? [] : await this.fill(c, start, { ...base, leaving, count: ROW - this.standing(this.plainToday, start), without, beside, pictured: photos, isMore: true }, (found) => {
+        this.moreToday = found;
+        this.remember(found, start, true);
+        this.reviewGuest();
+      });
+      if (!next) return;
+      this.moreToday = next;
+      add(next);
+      const more = await this.fill(c, start, { ...base, leaving, count: list.length < FEW_PHOTOS ? MOST : ROW - next.length, without, beside, pictured: photos, isPlain: true }, (found) => {
         this.plainToday = found;
         this.remember(found, start, false);
         this.reviewGuest();
       });
       if (!more) return;
       add(more);
-    } else this.plainToday = [];
+    } else [this.moreToday, this.plainToday] = [[], []];
     if (!asks.isClosed) asks.left += ASKS_FOR_LATER;
     // (one that nobody has said the way to yet is not on the cover, and still something for today; no longer once that has failed twice)
     const open = list.filter((s) => this.isOpen(s, start) && (this.failures.get(s.id) ?? 0) < 2 && !this.ofToday.some((t) => t.id === s.id)).length;
-    const tomorrow = morning(1, now), left = this.ofToday.length + this.plainToday.length + open, isLittle = left <= FEW_TODAY;
+    const tomorrow = morning(1, now), left = this.ofToday.length + this.moreToday.length + this.plainToday.length + open, isLittle = left <= FEW_TODAY;
     let isAsking = false;
     this.isTodayOver = left === 0;
     if (isLittle) {
@@ -185,7 +197,17 @@ export class ExploreStore {
       this.keepPromised();
       add(this.ofTomorrow);
       if (pics) {
-        const more = await this.fill(c, tomorrow, { ...base, leaving: tomorrow, count: Math.max(OF_PLAIN, MOST - this.ofToday.length - found.length), without, beside, pictured: pics, isPlain: true }, (f) => {
+        const few = this.withPhoto.length < FEW_PHOTOS, room = ROW - this.moreToday.length - this.plainToday.length, next = few ? [] : await this.fill(c, tomorrow, { ...base, leaving: tomorrow, count: Math.max(0, room - this.standing(this.plainTomorrow, tomorrow)), without, beside, pictured: pics, isMore: true }, (f) => {
+          this.moreTomorrow = shown(f);
+          this.remember(this.moreTomorrow, tomorrow, true);
+          this.reviewGuest();
+        });
+        if (!next) return;
+        if (few) this.moreTomorrow = [];
+        isAsking ||= next.some((s) => this.isOpen(s, tomorrow));
+        this.keepPromised();
+        add(this.moreTomorrow);
+        const more = await this.fill(c, tomorrow, { ...base, leaving: tomorrow, count: few ? MOST - this.plainToday.length : room - this.moreTomorrow.length, without, beside, pictured: pics, isPlain: true }, (f) => {
           this.plainTomorrow = shown(f);
           this.remember(this.plainTomorrow, tomorrow, false);
           this.reviewGuest();
@@ -197,15 +219,15 @@ export class ExploreStore {
       }
     }
     if (!isLittle) this.ofTomorrow = [];
-    if (!isLittle || !photos) this.plainTomorrow = [];
+    if (!isLittle || !photos) [this.moreTomorrow, this.plainTomorrow] = [[], []];
     this.reviewGuest(true);
     // (where the questions did not suffice, nobody says that there is nothing: they are asked the next time)
     this.lack = this.cover.length ? null : this.more.length ? 'photos' : isAsking && !this.isUnanswered ? null : 'ideas';
     let days = weekend(now);
-    if (this.ofTomorrow.length + this.plainTomorrow.length) {
+    if (this.ofTomorrow.length + this.moreTomorrow.length + this.plainTomorrow.length) {
       // (Sunday after a Saturday on the cover: other kinds first)
       if (days.includes(tomorrow)) [days, kinds] = [days.filter((d) => d !== tomorrow), new Set(this.ofTomorrow.map((s) => s.kind))];
-    } else if (!days.length && this.ofToday.length + this.plainToday.length < FEW && now >= clock(LATE, now)) days = [tomorrow];
+    } else if (!days.length && this.ofToday.length + this.moreToday.length + this.plainToday.length < FEW && now >= clock(LATE, now)) days = [tomorrow];
     this.laterDays = days;
     this.onChange();
     for (const day of days) {
@@ -219,14 +241,14 @@ export class ExploreStore {
   /** With a single photo on the cover, one without comes behind it, never before it and never alone, and only with a time. It goes as soon as it is not needed any more,
    * unless one looks at it just then. One is invited only when the choice is made: until then a photo may still come. */
   private reviewGuest(invites = false): void {
-    const photos = this.withPhoto, isSingle = photos.length > 0 && photos.length < FEW_PHOTOS, can = this.plain.filter((s) => isPromised(s) && !photos.some((p) => p.id === s.id));
+    const photos = this.withPhoto, isSingle = photos.length > 0 && photos.length < FEW_PHOTOS, can = this.below.filter((s) => isPromised(s) && !photos.some((p) => p.id === s.id));
     const stays = this.guest !== null && can.some((s) => s.id === this.guest) && (isSingle || (this.inFront === this.guest && photos.length > 0));
     this.guest = stays ? this.guest : invites && isSingle ? can[0]?.id ?? null : null;
   }
   /** "29 km away" is nothing to look forward to in the evening. */
   private keepPromised(opened: string | null = null): void {
     const stays = (s: Suggestion) => isPromised(s) || s.id === opened;
-    [this.ofTomorrow, this.plainTomorrow] = [this.ofTomorrow.filter(stays), this.plainTomorrow.filter(stays)];
+    [this.ofTomorrow, this.moreTomorrow, this.plainTomorrow] = [this.ofTomorrow.filter(stays), this.moreTomorrow.filter(stays), this.plainTomorrow.filter(stays)];
   }
   /** Nobody has been asked yet how long it takes, or nobody could answer. */
   private isOpen(s: Suggestion, day: number): boolean { return s.travel === null && !this.answers.has(`${dayKey(day)}|${s.id}`); }
@@ -236,6 +258,8 @@ export class ExploreStore {
     if (all) for (const [k, has] of this.hadPhoto) if (k.startsWith(front)) all[has ? 'add' : 'delete'](k.slice(front.length));
     return all;
   }
+  /** So many without a photo are on show and keep their places, though others may have got one since. */
+  private standing(list: Suggestion[], day: number): number { return list.filter((s) => this.hadPhoto.get(`${dayKey(day)}|${s.id}`) === false).length; }
   private remember(list: Suggestion[], day: number, has: boolean): void { for (const s of list) this.hadPhoto.set(`${dayKey(day)}|${s.id}`, has); }
   /** To be asked, or asked again: it has left, or it leaves soon and the answer is some minutes old or from somewhere else. */
   private isDue(key: string, now: number, here: LngLat): boolean {
@@ -258,18 +282,18 @@ export class ExploreStore {
     this.isAroundMap = !c.isPosition;
   }
 
-  /** The suggestions of a day; each choice is on show while the next one is worked out, those that may still go as grey rows for a while. null: cancelled.
+  /** The suggestions of a day (`isMore`: those below the cover that have a photo); each choice is on show while the next one is worked out, those that may still go as grey rows for a while. null: cancelled.
    * `isCover`: there one without a way goes, late or not. */
   private async fill(c: Circumstances, start: number, o: { asked: number; asks: Asks; io: Asking; leaving: number | null; count: number; without?: Set<string>; beside?: LngLat[]; last?: Set<Kind>;
-    pictured?: Set<string> | null; isPlain?: boolean; isCover?: boolean; lifts?: boolean }, show: (list: Suggestion[]) => void): Promise<Suggestion[] | null> {
-    const { asked, asks, io } = o, day = dayKey(start), slot = o.isPlain ? day + '|plain' : day, here = this.place!.at, gone = () => !!io.signal?.aborted, openLifts = o.lifts ? io.openLifts : undefined;
+    pictured?: Set<string> | null; isPlain?: boolean; isMore?: boolean; isCover?: boolean; lifts?: boolean }, show: (list: Suggestion[]) => void): Promise<Suggestion[] | null> {
+    const { asked, asks, io } = o, day = dayKey(start), slot = o.isPlain ? day + '|plain' : o.isMore ? day + '|more' : day, here = this.place!.at, gone = () => !!io.signal?.aborted, openLifts = o.lifts ? io.openLifts : undefined;
     let answered: string[] = [], isEnough = false, isPatient = true;
     const enough = new AbortController(), stop = () => enough.abort(), put = (list: Suggestion[]) => (show(list), (this.isReady = true), this.onChange());
     let whenOver: (() => void) | null = null;
     io.signal?.addEventListener('abort', stop, { once: true });
     void this.wait(this.patience, enough.signal).then(() => { if (!enough.signal.aborted) ((isPatient = false), whenOver?.()); });
     // (one of the weekend that has come up to the cover)
-    if (o.isCover) for (const [k, a] of this.answers) if (k.startsWith(day + '|') && !this.plain.some((s) => k.endsWith('|' + s.id))) a.isLate = false;
+    if (o.isCover) for (const [k, a] of this.answers) if (k.startsWith(day + '|') && !this.below.some((s) => k.endsWith('|' + s.id))) a.isLate = false;
     const known = () => {
       const travel = new Map<string, Travel>();
       for (const [k, a] of this.answers) if (k.startsWith(day + '|') && !a.isLate && a.travel) travel.set(k.slice(day.length + 1), isGone(a.travel, asked) ? withoutTime(a.travel) : a.travel);
@@ -279,7 +303,8 @@ export class ExploreStore {
       for (;;) {
         const q: Question = question({
           now: start, here, data: this.data, kinds: c.kinds, events: c.events, tags: c.tags, isFree: c.isFree, travel: known(), kept: this.kept.get(slot) ?? [], without: o.without ?? new Set(), beside: o.beside ?? [],
-          openLifts: new Map(openLifts ? [...this.lifts].flatMap(([id, l]) => (l.open === null ? [] : [[id, l.open] as const])) : []), last: o.last ?? new Set(), pictured: o.pictured ?? null, isPlain: !!o.isPlain,
+          openLifts: new Map(openLifts ? [...this.lifts].flatMap(([id, l]) => (l.open === null ? [] : [[id, l.open] as const])) : []), last: o.last ?? new Set(), pictured: o.pictured ?? null, isPlain: !!o.isPlain, isFar: !!o.isMore,
+          own: o.isCover || o.isPlain ? null : c.own?.(start) ?? null,
         });
         const list = inPlace(choose(q, o.count), q.kept), front = this.front.get(day) ?? this.front.set(day, new Set()).get(day)!;
         // (a photo over the whole screen that promises nothing is worse than another one)

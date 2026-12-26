@@ -16,7 +16,7 @@ import { LISTS, type List } from './find.ts';
 import { ideaScreen } from './idea.ts';
 import { HIKES_BY, listScreen, NAME, PLACES_BY } from './list.ts';
 import { ADDON, ask, eventsOn, happenings, isRefused, locate, openEvents, ready, settingsWord } from './open.ts';
-import { credits, ofKind, ofTile, pageOf, picks, picturedTrips, SHELF, titleOf, underSidebar, type Photo, type Photos, type Pick } from './photos.ts';
+import { credits, ofKind, ofTile, ownPhotos, pageOf, picks, picturedTrips, SHELF, titleOf, underSidebar, type Photo, type Photos, type Pick } from './photos.ts';
 import { Card, fitName, LOST, named, Poster } from './poster.ts';
 import { isSkiSeason, type Kind, type Suggestion } from './rules.ts';
 import { ExploreStore } from './store.ts';
@@ -180,7 +180,8 @@ export function start(host: HTMLElement) {
     if (signal.aborted) return;
     const at = hereLately(), prefs = SETTINGS.prefs(), kinds = new Set<Kind>(['trip', ...(Object.entries(ADDON) as [Kind, string][]).filter(([, id]) => EXTENSIONS.isOn(id)).map(([k]) => k)]);
     SHELF.isOnline = navigator.onLine && !(navigator as { connection?: { saveData?: boolean } }).connection?.saveData;
-    await store.update({ here: at ?? here(), isPosition: !!at, kinds, isFree: !!(prefs.stepFree || prefs.wheelchair), tags: new Set(SETTINGS.eventTags()), events, options: settingsWord(), pictured: (day) => picturedTrips(photos, store.data.trips, day) },
+    await store.update({ here: at ?? here(), isPosition: !!at, kinds, isFree: !!(prefs.stepFree || prefs.wheelchair), tags: new Set(SETTINGS.eventTags()), events, options: settingsWord(), pictured: (day) => picturedTrips(photos, store.data.trips, day),
+      own: (day) => ownPhotos(photos, store.data.trips, day) },
       nowMs(), { ask, signal, isRefused });
     if (signal.aborted) return;
     redraw();

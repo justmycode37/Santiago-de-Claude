@@ -7,6 +7,7 @@ import type { Data } from './data.ts';
 import { isExample, SHELF, sourcesOf, type Photo, type Pick } from './photos.ts';
 import type { Suggestion } from './rules.ts';
 import { crop, css, hazeOf, hueOf, luminance, ofHex, pixelsIn, shadeFor, step, STRONG, times, WORDS, type Ground, type Rgb } from './shade.ts';
+import { symbolOf, toneOf } from './symbols.ts';
 import { kicker, lineOf, nameOf, noteOf, plainText, promise, type Line } from './words.ts';
 const KEY = textKey(LANGUAGE);
 export const language = () => window.APP_LANG?.code ?? KEY.get() ?? 'en';
@@ -14,8 +15,8 @@ export const nodes = (line: Line) => line.map((p) => (typeof p === 'string' ? do
 export const named = <T extends HTMLElement>(el: T) => Object.assign(el, { translate: false });
 /** Told when a photo could not be had: the page chooses anew. */
 export const LOST = { on: () => {} };
-/** `height`: how far down what one is to see comes to lie, 0…1. */
-export interface PosterOptions { sizes: string; isWide?: boolean; isFirst?: boolean; height?: number }
+/** `height`: how far down what one is to see comes to lie, 0…1; `kind`: of the place, whose symbol and colour stand there without a photo. */
+export interface PosterOptions { sizes: string; isWide?: boolean; isFirst?: boolean; height?: number; kind?: string }
 const SIDE = 96;
 /** The photo in few pixels; null: the browser does not let one read it. */
 function groundOf(img: HTMLImageElement): Ground | null {
@@ -43,13 +44,14 @@ export class Poster {
     sizes.observe(words, { box: 'border-box' });
   }
   show(photo: Photo | null, tone: Photo | null, o: PosterOptions): void {
-    const name = photo?.name ?? null, own = ofHex((photo ?? tone)?.tone ?? '#4d5c66'), plain = times(own, shadeFor([own], asked()) ?? [1, 1, 1]);
+    const name = photo?.name ?? null, own = ofHex((photo ?? tone)?.tone ?? (o.kind ? toneOf(o.kind) : '#4d5c66')), plain = times(own, shadeFor([own], asked()) ?? [1, 1, 1]);
     this.el.style.setProperty('--plain', css(plain));
     this.el.style.setProperty('--plain-foot', css(plain.map((v) => v * 0.62) as Rgb));
-    if (name === this.shown && (photo || !this.el.firstChild)) return;
+    if (name === this.shown && (photo || this.el.dataset.kind === (o.kind ?? ''))) return;
     const isChange = this.shown !== null;
     this.shown = name;
-    if (!photo) return ((this.seen = null), this.tint(), this.el.replaceChildren());
+    if (!photo) return ((this.seen = null), this.tint(), (this.el.dataset.kind = o.kind ?? ''), this.el.replaceChildren(...(o.kind ? [symbolOf(o.kind)] : [])));
+    delete this.el.dataset.kind;
     const { sources, src, isRemote } = sourcesOf(photo, !!o.isWide), img = Object.assign(h('img'), { alt: '', decoding: 'async', loading: o.isFirst ? 'eager' : 'lazy', draggable: false });
     if (o.isFirst) img.fetchPriority = 'high';
     // (without cookies, and so that its light may be read)
@@ -121,6 +123,8 @@ export function wordsOf(s: Suggestion, pick: Pick | undefined, data: Data, now: 
     ...(isExample(pick) && !s.isAsked ? [h('small', 'ex-example', 'Example photo')] : []),
   ];
 }
+/** The kind of what has no photo: a place's own; of what one does, the mountains. */
+export const symbolKind = (s: Suggestion) => ('kind' in s.why ? s.why.kind : s.kind === 'event' ? 'other' : 'mountain');
 /** The name on one line where it can be, a little smaller for that; else on up to three. */
 export function fitName(card: HTMLElement): void {
   const name = card.querySelector<HTMLElement>('.ex-name'), promised = card.querySelector<HTMLElement>('.ex-promise');
@@ -153,7 +157,7 @@ export class Card {
   }
   show(s: Suggestion, pick: Pick | undefined, data: Data, now: number, o: PosterOptions): void {
     this.s = s;
-    this.poster.show(pick?.photo ?? null, pick?.tone ?? null, o);
+    this.poster.show(pick?.photo ?? null, pick?.tone ?? null, { ...o, kind: symbolKind(s) });
     const words = wordsOf(s, pick, data, now), said = words.map((w) => w.outerHTML).join('') + !!s.isAsked;
     if (said === this.said) return;
     this.said = said;
