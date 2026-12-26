@@ -758,6 +758,22 @@ struct TunnelTests {
         #expect(LandCut.apply(index.cuts(in: r, level: 17), to: blob, away).data == blob.data)
     }
 
+    @Test(arguments: ["old", "tunnels"]) func measureCuts(name: String) throws {
+        let file = try #require(TunnelFile(try Data(contentsOf: URL(fileURLWithPath: "data/\(name).bin")))), index = TunnelIndex(file)
+        let data = LandTests.tile(60, low: 400, high: 1500, normals: true) { x, y in 700 + 300 * x + 200 * sin(y * 20) }
+        for level in 14...17 {
+            var cuts = 0, more = 0, before = 0, tiles = 0, seen: Set<TileKey> = []
+            for i in stride(from: 5, to: file.fronts.count, by: 97) {
+                let key = LandGrid.key(level, file.fronts[i].place)
+                guard seen.insert(key).inserted else { continue }
+                let blob = try LandMesh(QuantizedMesh(data), key).blob(), c = index.changes(in: LandGrid.rect(key), level: level)
+                let a = try #require(LandSheet(key, blob)), b = try #require(LandSheet(key, LandCut.apply(c.0, tubes: c.1, to: blob, key)))
+                cuts += c.0.count; more += (b.corners - a.corners) / 3; before += a.corners / 3; tiles += 1
+            }
+            print("tunnels: \(name) level \(level): \(tiles) tiles, \(cuts) cuts, \(more) more of \(before), \(Double(more) / Double(cuts)) for each cut, \(Double(more) / Double(before)) of the tile")
+        }
+    }
+
     /// Tiles with mouths take hardly longer from their bytes to their heights than the same without. What is counted is the work, which is the same on every machine: how many triangles come of the cuts, beside those the tile has (125 for each). The time is told, and only bounded where it
     /// would be another way of working (measured: 1.06 to 1.14 times on average, 1.4 to 2.4 for the fullest).
     @Test func aTileWithMouthsOpensQuickly() throws {
