@@ -51,7 +51,7 @@ def goes_on(l, id, p, z, d, own):
 
 
 def ends(l):
-    """[{piece, end, on, deck, way, rise}]: `on`: metres the deck goes on beyond the survey's line; `rise`: how much higher than the line's end it is at its left edge, at the way's, in the middle, at the way's right edge, and at its own."""
+    """[{piece, end, on, deck, way, rise}]: `on`: metres the deck goes on beyond the survey's line; `rise`: how much higher than the line's end it is at its left edge, at the way's, in the middle, at the way's right edge, at its own; `back`: that in the middle 8 m before the end, if it is another there."""
     deck, out = Deck(l['id']), []; pieces = bridge.pieces({**l, 'bridge': {'pieces': own(l)}}); lines = [bridge.Line(p[4]) for p in pieces]; bends = json.loads(BENDS.read_text()).get(l['id'], {}) if BENDS.exists() else {}
     for n, ((id, kind, width, joined, _), line) in enumerate(zip(pieces, lines)):
         for e in (0, 1):
@@ -98,6 +98,9 @@ def ends(l):
             up = [rise(-half[0], True), rise(-ways[0], True) if ways[0] else 0.0, 0.0, rise(ways[1], True) if ways[1] else 0.0, rise(half[1], True)]; up = [round(u + z - line.z(s), 2) for u in up]; row = {'piece': id, 'end': e, 'deck': [round(x, 1) for x in half], 'way': [round(x, 1) for x in ways]}
             if max(map(abs, up)) > 0.05 or max(up) - min(up) > 0.03: row['rise'] = up
             if on > 0.3 or on < 0: row['on'] = round(on, 2)
+            if line.length > 16:
+                b = 8.0 if e == 0 else line.length - 8; q, side = line.at(b); h, _ = deck.at(q + np.multiply.outer(X[mid], side), line.z(b) + up[2], 1.0)
+                if np.isfinite(h).any() and abs(np.nanmedian(h)) > 0.03: row['back'] = round(float(np.nanmedian(h)) + up[2], 2)
             if f'{id}/{e}' in bends: row['bend'] = bends[f'{id}/{e}']
             out.append(row)
     return out
