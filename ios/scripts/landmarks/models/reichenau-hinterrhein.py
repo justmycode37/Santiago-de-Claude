@@ -63,7 +63,8 @@ def old(b, m):
                 m.beam(b, (u[i], W[0][0], z(u[i]) - 6.45), (u[i], W[1][0], z(u[i]) - 6.45), 0.2, 0.3, IRON, caps=False)
                 if b.lod == 0: m.beam(b, (u[i], W[0][0], z(u[i]) - 0.95), (u[i], W[1][0], z(u[i]) - 0.95), 0.2, 0.5, IRON, caps=False)
     with b.part('gangway'):
-        if b.lod < 2: m.bar(b, FIRST - 0.95, LAST + 0.55, -0.72, 0.48, -6.38, -6.28, 'concrete')
+        way = m.ways[2][3]; at = lambda p, line: float(line.to(*p[:2])[0].item()); floor = lambda s: float(way.z(min(max(at(m.line.P(s, 0, 0), way), 0.0), way.length)))   # (its own line: at its western end it comes to the ground)
+        if b.lod < 2: m.bar(b, FIRST - 0.95, LAST + 0.55, -0.72, 0.48, -0.1, 0.0, 'concrete', z=floor, more=[at(way.P(s, 0, 0), m.line) for s in way.s] if b.lod == 0 else ())
     with b.part('old piers'):
         for s in PIERS:
             m.pier(b, s, z(s) - 7.0, 2.5, 7.0, STONE, lean=(0.04, 0.04), o=-0.1, head=(0.5, 0.12))
@@ -73,4 +74,4 @@ def old(b, m):
     with b.part('railings'):
         for o in (-2.5, 2.35): m.rail(b, FIRST - 1.4, LAST + 0.4, o, 1.1, P, base=-0.38)
         if b.lod == 0:
-            for o in (-0.68, 0.44): m.rail(b, FIRST, LAST, o, 1.0, 2 * P, base=-6.33)
+            for o in (-0.68, 0.44): m.rail(b, FIRST, LAST, o, 1.0, 2 * P, base=-0.05, z=floor)
