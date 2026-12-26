@@ -289,8 +289,12 @@ import Testing
         }()
         func isPureWater(_ x: Int, _ y: Int) -> Bool {
             // (a step beside it along a seam: nobody sees that, but it has to count as water)
-            let v = px[y * full + x], isNear = [0, 8, 16].allSatisfy { abs(Int(v >> $0 & 0xff) - Int(waterRGB >> $0 & 0xff)) <= 1 }
-            return isNear && (v >> 24) == 0xff
+            let v = px[y * full + x]
+            for shift: UInt32 in [0, 8, 16] {
+                let own = Int((v >> shift) & 0xff), water = Int((waterRGB >> shift) & 0xff)
+                if abs(own - water) > 1 { return false }
+            }
+            return (v >> 24) == 0xff
         }
 
         // Check entire 3-way confluence interior box (`x in 360..680`, `y in 320..700`) — covers `(512, 512)` and all 3 radiating shared seams!

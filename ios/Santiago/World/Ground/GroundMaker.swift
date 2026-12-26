@@ -45,7 +45,8 @@ final class GroundMaker {
     /// Shared `370 KB` ASTC 4×4 staging buffers (4.0× smaller than BGRA8) for fast warm cache unpacks and GPU encode output.
     private var astcFree: [any MTLBuffer] = [], astcLeaving: [(buffer: any MTLBuffer, frame: Int)] = []
     private let returnedASTC = OSAllocatedUnfairLock<[SendableBuffer]>(initialState: [])
-    private var device: (any MTLDevice)?
+    /// Where a page is encoded that is not kept on the disk: only the graphics chip reads it, in the same frame, so one is enough for all of them.
+    private var astcPassing: (any MTLBuffer)?
     private(set) var useASTC = false
     private struct ReadyItem {
         var key: TileKey, buffer: any MTLBuffer, rank: Float
@@ -140,16 +141,16 @@ final class GroundMaker {
     }()
 
     func build(_ gpu: WorldGPU, astc: Bool = false) -> Bool {
-        device = gpu.device
         useASTC = astc
         if astc {
             // 18 ASTC buffers (370 KB each = 6.7 MB) for fast warm bursts + 8 BGRA8 buffers (8.8 MB) so 4 draw workers never stall behind 6-page hidden batches.
             free = (0..<8).compactMap { _ in gpu.device.makeBuffer(length: Self.rawPageBytes, options: .storageModeShared) }
             astcFree = (0..<18).compactMap { _ in gpu.device.makeBuffer(length: GroundASTC.pageBytes, options: .storageModeShared) }
-            return free.count == 8 && astcFree.count == 18
+            astcPassing = gpu.device.makeBuffer(length: GroundASTC.pageBytes, options: .storageModePrivate)
+            return free.count == 8 && astcFree.count == 18 && astcPassing != nil
         }
         free = (0..<10).compactMap { _ in gpu.device.makeBuffer(length: Self.rawPageBytes, options: .storageModeShared) }
-        astcFree = []
+        (astcFree, astcPassing) = ([], nil)
         return free.count == 10
     }
 
@@ -174,14 +175,15 @@ final class GroundMaker {
         returnedASTC.withLock { $0.append(wrapped) }
     }
 
-    /// Claims an ASTC staging buffer for GPU compute encode output; if `deferredReturn` is true, caller must return it via `recycleASTCBuffer(_:)`.
-    func takeASTCBuffer(frame: Int, deferredReturn: Bool) -> (any MTLBuffer)? {
+    /// Where a page is encoded to. No more memory is ever taken for it: when all buffers are out, as while many pages come and the chip is behind, the page is shown and not kept on the disk.
+    /// - Returns: `isKept`: it is the caller's until `recycleASTCBuffer(_:)`, and can be read once the chip is done; otherwise its content lasts until the next page is encoded
+    func takeASTCBuffer(toKeep: Bool) -> (buffer: any MTLBuffer, isKept: Bool)? {
         drainReturnedASTC()
-        let buf = astcFree.popLast() ?? device?.makeBuffer(length: GroundASTC.pageBytes, options: .storageModeShared)
-        guard let buf else { return nil }
-        if !deferredReturn { astcLeaving.append((buf, frame)) }
-        return buf
+        if toKeep, let own = astcFree.popLast() { return (own, true) }
+        return astcPassing.map { ($0, false) }
     }
+    /// How many buffers wait for a page (for the tests).
+    var idleASTCBuffers: Int { drainReturnedASTC(); return astcFree.count }
 
     /// Persists a GPU-encoded 4-mip ASTC page to its LZ4 disk shelf on a background utility task.
     func saveCompressedPage(_ data: Data, into shelf: TileShelf, key: TileKey, turn expectedTurn: Int) {

@@ -1,6 +1,7 @@
 import CoreLocation
 import Foundation
 import Metal
+import os
 import QuartzCore
 import simd
 
@@ -64,6 +65,8 @@ final class GroundPicture {
 
     func build(_ gpu: WorldGPU) async throws {
         try build(gpu, astc: await GroundASTC.build(gpu))
+        // (a picture proves nothing about the encoder where the graphics chip cannot read its pages)
+        Logger(subsystem: "app.omniroute.santiago", category: "World").notice("GROUND \(self.isASTC ? "ASTC" : "BGRA", privacy: .public), \(self.pages.layers.count) pages")
         await warmASTC(gpu)
     }
 
@@ -280,13 +283,12 @@ final class GroundPicture {
                     pages.leave(item.key)
                     continue
                 }
-                let willSave = take.cacheShelf != nil
-                guard let astcBuf = maker.takeASTCBuffer(frame: count, deferredReturn: willSave) else {
+                guard let (astcBuf, isKept) = maker.takeASTCBuffer(toKeep: take.cacheShelf != nil) else {
                     pages.leave(item.key)
                     continue
                 }
                 guard let blit1 = commands.makeBlitCommandEncoder() else {
-                    if willSave { maker.recycleASTCBuffer(GroundMaker.SendableBuffer(buffer: astcBuf)) }
+                    if isKept { maker.recycleASTCBuffer(GroundMaker.SendableBuffer(buffer: astcBuf)) }
                     pages.leave(item.key)
                     continue
                 }
@@ -300,7 +302,7 @@ final class GroundPicture {
                     GroundASTC.blit(astcBuf, to: texture, layer: item.layer, encoder: blit2)
                     blit2.endEncoding()
                 }
-                if let shelf = take.cacheShelf {
+                if isKept, let shelf = take.cacheShelf {
                     pendingSaves.append((item.key, GroundMaker.SendableBuffer(buffer: astcBuf), shelf, take.turn))
                 }
                 pages.made(item.key, at: frame.time, count: count, immediate: hidden, isInterim: take.isInterim)
