@@ -171,7 +171,8 @@ struct RootView: View {
         // Mount the Map early in small slices (right after frame 1 on cold start; ~+250 ms on warm start),
         // waiting briefly if the user is actively dragging/scrolling Now.
         if !mapMounted {
-            await waitForEarlyMapSlice(immediate: cold)
+            // (without the preparation, in Low Power Mode or heat, MapLibre makes its programs on the main thread: then Now stands first)
+            await waitForEarlyMapSlice(immediate: cold && MapWarmUp.isPrewarming)
             if !Task.isCancelled, !mapMounted, app.map.usesMap || app.map.wantsBackgroundMount {
                 app.map.prepareInSlices = true
                 mapMounted = true

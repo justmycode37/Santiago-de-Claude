@@ -1048,9 +1048,10 @@ final class MapHost: NSObject {
     /// It draws nothing. (`MapModel.isAsleep` is for the layers: that one also stays while the map is woken for one picture.)
     private var sleeps = false
     private func hideOrShow() {
-        let now = sleeps || isScrolled || bootDeferDraw || model.isBehind && model.isAway
+        let rests = sleeps || bootDeferDraw || model.isBehind && model.isAway, now = rests || isScrolled
         if map.isHidden != now { map.isHidden = now }
-        let drawingBehind = !now && model.away == .page
+        // (not told of a scroll, for which it only pauses: the whole shell would be laid out anew at every stroke of a finger)
+        let drawingBehind = !rests && model.away == .page
         if model.isDrawingBehind != drawingBehind { model.isDrawingBehind = drawingBehind }
     }
 

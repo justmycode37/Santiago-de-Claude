@@ -819,8 +819,10 @@ struct MapHostTests {
             while look.wasHidden == nil { RunLoop.main.run(mode: .tracking, before: Date().addingTimeInterval(1)) }
             return look.wasHidden == true
         }
+        let shown = s.model.isDrawingBehind
         #expect(drag())
         #expect(!s.model.isAsleep)
+        #expect(shown && s.model.isDrawingBehind, "it only pauses: the shell is not laid out anew at every stroke")
         #expect(await until { !s.host.view.map.isHidden } && !s.model.isAsleep)
         s.model.isAway = false
         #expect(!drag(), "the map itself is not a page behind")
