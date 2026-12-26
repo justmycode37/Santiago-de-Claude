@@ -413,7 +413,7 @@ export const setVisible = (id: string, visible: boolean) => {
 export function ensureLayer(id: string, layerSpec: maplibregl.LayerSpecification | maplibregl.CustomLayerInterface, before: string | undefined) {
   try {
     if (!map.getSource('route')) return false;
-    !map.getLayer(id) ? map.addLayer(layerSpec, before) : before && ((order) => order[order.indexOf(before) - 1] !== id)(orderButModels()) && map.moveLayer(id, before);
+    !map.getLayer(id) ? map.addLayer(layerSpec, before) : before && ((order) => order[order.indexOf(before) - 1] !== id)(orderButModels(id)) && map.moveLayer(id, before);
     return true;
   } catch { return false; }
 }

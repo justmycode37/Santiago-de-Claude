@@ -3,16 +3,19 @@
 import type * as maplibregl from 'maplibre-gl';
 import { map } from './map.ts';
 import { currentTheme } from '../theme.ts';
-import { clamp, EQUATOR_M, mercX, mercY } from '../geo.ts';
+import type { Bridge } from '../bridge-decks.ts';
+import { clamp, EQUATOR_M, mercX, mercY, pointAtKm } from '../geo.ts';
 import { buildingKey } from '../building-tiles.ts';
-import { MODEL_LAYERS, overDraped, ramp } from './terrain.ts';
+import { MODEL_LAYERS, drawnLand, overDraped, ramp } from './terrain.ts';
 import { LAYER as HOUSES, LOOKS, makeBuf, program, replaceHouses, setUniforms, type Program } from './buildings.ts';
-import { LAYER as BRIDGES } from './bridge-layer.ts';
+import { LAYER as BRIDGES, bridgesGiveWay } from './bridge-layer.ts';
 import { LAYER as XRAY_LAYER } from './xray.ts';
 import { groundAt, view3D } from './vehicle-3d.ts';
+import { MeetingLayout } from './vehicle-meet.ts';
+import { level } from './map13-pace.ts';
 import { Fleet, type FleetCar, type FleetTable } from './fleet.ts';
 import { LANDMARK_CORNER, VEHICLE_CORNER, type LandmarkEntry, type LandmarkIndex, type LandmarkMaterial, type LandmarkFile, type Shape, type VehicleCar, type VehicleIndex } from './model-format.ts';
-import { Badges, Tunnels, coachesOf, drawnWidth, round, type Coach, type Traffic } from './traffic.ts';
+import { Rooms, Tunnels, coachesOf, drawnWidth, round, type Coach, type Traffic } from './traffic.ts';
 import type { Deck, ModelAnswer, ModelAsk } from './models-worker.ts';
 import * as GL from './model-shaders.ts';
 import { Reach, mixture } from './model-levels.ts';
@@ -41,7 +44,7 @@ const S = {
   boxVao: null as WebGLVertexArrayObject | null, instances: null as WebGLBuffer | null, blank: null as WebGLTexture | null, fine: null as EXT_texture_filter_anisotropic | null,
   fleet: null as Fleet | null, index: null as VehicleIndex | null, kinds: [] as Kind[], cars: [] as Car[],
   standing: [] as Standing[], materials: [] as LandmarkMaterial[], tones: null as { dark: boolean; values: Float32Array } | null, bytes: 0, version: 0,
-  drive: (() => null) as () => Traffic | null, last: 0, slow: 1,
+  drive: (() => null) as () => Traffic | null, slow: 1,
 };
 const waiting = new Map<number, (a: ModelAnswer) => void>(), local = new Float64Array(16);
 const href = (path: string, hash: string) => new URL(`${path}?v=${hash.slice(0, 8)}`, document.baseURI).href;
@@ -440,7 +443,7 @@ function offOf(s: Standing): number {
   const key = `${Math.floor(performance.now() / 1500)}`;
   if (s.offFor === key || !map.terrain) return s.off;
   s.offFor = key;
-  const e = s.entry, view = view3D(), land = view ? groundAt(view, [e.lon, e.lat]) : 0;
+  const e = s.entry, view = view3D(), land = view ? drawnLand()?.(mercX(e.lon), mercY(e.lat)) ?? groundAt(view, [e.lon, e.lat]) : 0;
   return (s.off = e.bridge || !land ? 0 : clamp(land - e.foot, -4, 4));
 }
 function prepareLandmarks(g: WebGL2RenderingContext, main: ArrayLike<number>, now: number) {
@@ -511,14 +514,20 @@ export function landmarkDeck(p: LngLat): number | null {
   return null;
 }
 
-// ---- The two layers --------------------------------------------------------------------------------------------------
-/** Where frames take too long while the map moves there are fewer shapes, and as many as before once there is clearly time. */
-function pace(now: number) {
-  const took = now - S.last;
-  S.last = now;
-  if (!map.isMoving() || took > 200) return;
-  S.slow = clamp(took > 21 ? S.slow * 0.97 : S.slow * 1.004, 0.25, 1);
+const given = new WeakMap<Bridge, { version: number; gone: boolean }>();
+/** Whether a landmark stands for this bridge of the map's own: most of its way goes over it. */
+function standsFor(b: Bridge): boolean {
+  const had = given.get(b);
+  if (had?.version === S.version) return had.gone;
+  const len = b.along[b.along.length - 1], n = Math.max(4, Math.min(24, Math.round(len / 10)));
+  let on = 0;
+  for (let i = 0; i < n; i++) if (landmarkDeck(pointAtKm(b.pts, b.along, (len * (i + 0.5)) / n)) !== null) on++;
+  return (given.set(b, { version: S.version, gone: on > n * 0.5 }), on > n * 0.5);
 }
+
+// ---- The two layers --------------------------------------------------------------------------------------------------
+/** Of what there may be at each level of the look's one rule for slow frames (map13-pace.ts). */
+const SHARES = [1, 0.7, 0.45, 0.25];
 const gone = () => {
   for (const k of S.kinds) if (k.state === 'there' || k.state === 'copying') leave(k);
   for (const s of S.standing) (s.stands && replaceHouses(s.keys, false), Object.assign(s, { stands: false, meshes: [], level: -1, before: -1, head: null, deck: null }));
@@ -530,7 +539,7 @@ const layers: maplibregl.CustomLayerInterface[] = [
     prerender: (g, args) => {
       const now = performance.now();
       F.moving = false;
-      pace(now);
+      S.slow = SHARES[level()];
       if (!setup(g as WebGL2RenderingContext)) return;
       readIndex();
       if (S.fleet && copy(g as WebGL2RenderingContext, now)) F.moving = true;
@@ -544,9 +553,11 @@ const layers: maplibregl.CustomLayerInterface[] = [
 ];
 /** How much of their height vehicles have at this tilt. */
 export const riseAt = (pitch: number) => ramp(pitch, 3, 16);
-export { Badges, Tunnels, coachesOf, drawnWidth, round };
+export { drawnLand, MeetingLayout, Rooms, Tunnels, coachesOf, drawnWidth, round };
 /** Whether the vehicles are this layer's to draw. */
 export const canDraw = () => !S.broken && !!S.box && !!map.getLayer(VEHICLES);
+/** Names that lie on the ground (map-style.ts), the lowest ones: vehicles drive over them. */
+const GROUND_NAMES = ['tunnel-portals', 'contour_line_pt', 'spot_elevation', 'transportation_label'];
 /** The landmarks come before the bridges and houses (which move by themselves: buildings.ts, bridge-layer.ts), the vehicles after all that is solid, and after the lines seen through houses. */
 function addLayers() {
   try {
@@ -554,13 +565,15 @@ function addLayers() {
     const order = map.getLayersOrder(), solid = order.find((id) => id === BRIDGES || id === HOUSES) ?? overDraped();
     if (!map.getLayer(LANDMARKS)) map.addLayer(layers[0], solid);
     else if (solid && order.indexOf(LANDMARKS) > order.indexOf(solid)) map.moveLayer(LANDMARKS, solid);
-    const last = Math.max(...[XRAY_LAYER, HOUSES, BRIDGES].map((id) => order.indexOf(id))), next = last < 0 ? overDraped() : order.slice(last + 1).find((id) => id !== VEHICLES && id !== LANDMARKS);
+    // (`next`: what is above the houses, the lines seen through them and the names on the ground)
+    const last = Math.max(...[XRAY_LAYER, HOUSES, BRIDGES, ...GROUND_NAMES].map((id) => order.indexOf(id))), next = last < 0 ? overDraped() : order.slice(last + 1).find((id) => id !== VEHICLES);
     if (!map.getLayer(VEHICLES)) map.addLayer(layers[1], next);
-    else if (last > order.indexOf(VEHICLES)) map.moveLayer(VEHICLES, next);
+    else if (order.indexOf(VEHICLES) < last || (next && order.indexOf(VEHICLES) > order.indexOf(next))) map.moveLayer(VEHICLES, next);
   } catch {}
 }
 export function start(drive: () => Traffic | null) {
   S.drive = drive;
+  bridgesGiveWay(standsFor);
   map.on('styledata', addLayers);
   addLayers();
   readIndex();

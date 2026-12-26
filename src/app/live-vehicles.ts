@@ -17,13 +17,14 @@ import { tileLines } from '../live-lines.ts';
 import type { LinesAnswer, LinesAsk } from './lines-worker.ts';
 import { SETTINGS } from '../settings.ts';
 import { currentTheme, onThemeChange } from '../theme.ts';
-import { BRIDGE_ZOOM, carBody, drawBodies, fillPath, hiddenTone, project3D, roofLine, strokePath, TILTED, view3D, wayHeight, type Body, type CarLook } from './vehicle-3d.ts';
+import { BRIDGE_ZOOM, carBody, drawBodies, fillPath, hiddenTone, project3D, roofLine, strokePath, TILTED, groundAt, view3D, wayHeight, type Body, type CarLook, type View3D } from './vehicle-3d.ts';
+import type { TunnelSpot } from '../bridge-decks.ts';
 import { popupLayer } from '../layers.ts';
 import { engineNow as vehNow, nowMs } from '../now.ts';
 import { segDist } from '../geom2d.ts';
 import { lookIs13 } from '../shell/look.ts';
 import { load } from '../lazy.ts';
-import type { Tunnels, Badges } from './traffic.ts';
+import type { Rect, Rooms, Sought, Tunnels } from './traffic.ts';
 
 export interface LiveVehicle extends Vehicle { line: Line; t: number; j: KanteJourneyLike; info: LiveInfo | null; missed?: number }
 type Pt = { x: number; y: number };
@@ -35,7 +36,8 @@ const VEH_MIN_ZOOM = 14, BODY_MIN_ZOOM = 15, VEH_DIM_MS = 45000;
 const LINE_CLASSES = new Set([...ROAD_CLASSES, ...RAIL_CLASSES]), COMPASS8 = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
 const NO_LINE: Line = { $typeName: 'kante.v1.Line', name: '', category: '', mode: Mode.UNSPECIFIED, operator: '' };
 const NOSES = { train: { len: 2.6, tipW: 0.7, tipTop: 0.45 }, tram: { len: 1.1, tipW: 0.8, tipTop: 0.72 }, bus: { len: 0.45, tipW: 0.9, tipTop: 0.9 } };
-const layout = new VehicleLayout<LiveVehicle>(), vehKey = VehicleLayout.key, tileState = new Map<string, number>();
+let layout = new VehicleLayout<LiveVehicle>();
+const vehKey = VehicleLayout.key, tileState = new Map<string, number>();
 const laid = { road: new Map<string, Laid | 'asked'>(), rail: new Map<string, Laid | 'asked'>() }, shades = new Map<string, string>();
 const headsigns = new Map<string, { img: HTMLCanvasElement; w: number; h: number }>(), vehProps = new WeakMap<LiveVehicle, LiveVehicleProps>();
 const modelLines = new WeakMap<StationModel, Map<string, LngLat[][]>>(), models = new Map<string, StationModel | null>();
@@ -46,7 +48,7 @@ let focusKey: string | null = null, focusAt: LngLat | null = null, focusSample: 
 let followHandler: ((v: LiveVehicle) => void) | null = null, drawnTrips = new Set<string>(), bodies = new Set<string>(), vcv: HTMLCanvasElement | null = null, vctx: CanvasRenderingContext2D | null = null;
 let drawnAny = false, sized = false, boardingPointsReady = false, mapDrewAt: CSSNumberish | null = null, vehHits: { i: number; cars: [Pt, Pt, number][] }[] = [];
 /** The new look's vehicles as they are (?look=13): from zoom 15 on that layer draws them, and this canvas only their badges, signs and rings. */
-let solid: { layer: typeof import('./model-layer.ts'); tunnels: Tunnels; badges: Badges } | null = null;
+let solid: { layer: typeof import('./model-layer.ts'); tunnels: Tunnels; rooms: Rooms } | null = null;
 let drove: { at: number; placed: ReturnType<typeof layout.place>; heights: [number, number][][] } | null = null, zero: LngLat | null = null;
 let tramStops: Map<string, { uic: string; ref: string }> | undefined;
 function idler(step: (until: number) => boolean, minMs = 4) {
@@ -262,7 +264,7 @@ function loopFrame(t: number) {
 }
 /** Half a point further, or thirty times a second at most: the map is drawn anew for it. */
 function driveOn(t: number) {
-  const px = (fastest / metresPerPixel(map.getCenter().lat, map.getZoom())) * (map.getPitch() > TILTED ? 2 : 1), soon = !!focusKey || !!solid?.tunnels.moving || !!solid?.badges.moving;
+  const px = (fastest / metresPerPixel(map.getCenter().lat, map.getZoom())) * (map.getPitch() > TILTED ? 2 : 1), soon = !!focusKey || !!solid?.tunnels.moving || !!solid?.rooms.moving;
   if (t - paintedAt >= (soon ? 0 : px <= 0 ? 1000 : clamp(500 / px, 1000 / 30, 250)) - 4) (paintedAt = t), map.triggerRepaint();
 }
 const isSolid = () => !!solid?.layer.canDraw() && map.getZoom() >= BODY_MIN_ZOOM;
@@ -319,7 +321,11 @@ function drive() {
     layout.step(vehList, tNow, now, (p) => inRect(project(p), cssW, cssH));
     placed = layout.place(vehList, now, inViewOf(project, pxPerM));
   } finally { if (KANTE_LIVE.layBudget(Infinity)) layLater(); }
-  const heights = placed.map((P) => (v3 ? (P.cars ?? [[P.s.ll, P.s.ll] as [LngLat, LngLat]]).map(([p, q], j): [number, number] => [wayHeight(v3, p, P.ends?.[2 * j]), wayHeight(v3, q, P.ends?.[2 * j + 1])]) : []));
+  // (over a landmark's bridge as high as its way, not as our own bridge would have it there)
+  // (and on the ground exactly on the land as it is drawn, or it would sink into it)
+  const land = v3 ? layer.drawnLand() : null;
+  const high = (view: View3D, p: LngLat, spot?: TunnelSpot | null) => (spot ? (spot.bridge ? layer.landmarkDeck(p) : null) : land?.(mercX(p[0]), mercY(p[1]))) ?? wayHeight(view, p, spot);
+  const heights = placed.map((P) => (v3 ? (P.cars ?? [[P.s.ll, P.s.ll] as [LngLat, LngLat]]).map(([p, q], j): [number, number] => [high(v3, p, P.ends?.[2 * j]), high(v3, q, P.ends?.[2 * j + 1])]) : []));
   if (!zero || distKm(zero, c) > 2) zero = c;
   tunnels.begin(now, new Set(placed.map((P) => P.k)));
   const place = layer.round(zero), coaches = placed.flatMap((P, i) => {
@@ -334,9 +340,8 @@ function drive() {
 function paintSolid(ctx: CanvasRenderingContext2D, zoom: number, now: number, project: (p: LngLat) => Pt) {
   if (!drove) return;
   const { placed, heights } = drove, dark = currentTheme() === 'dark', v3 = view3D(), pxPerM = 1 / metresPerPixel(map.getCenter().lat, zoom), old = Date.now() - vehAt > VEH_DIM_MS;
-  const journeyKeys = zoom >= 17 ? journeyTrips() : null, middle = v3 ? project3D(v3, map.getCenter().toArray() as LngLat, map.getCenterElevation())?.w ?? 1 : 1, { badges, layer } = solid!;
-  const at = (p: LngLat, z: number) => (v3 ? project3D(v3, p, z) : { ...project(p), w: 1 }), labels: { v: LiveVehicle; x: number; y: number }[] = [];
-  badges.begin(now, new Set(placed.map((P) => P.k)));
+  const journeyKeys = zoom >= 17 ? journeyTrips() : null, middle = v3 ? project3D(v3, map.getCenter().toArray() as LngLat, map.getCenterElevation())?.w ?? 1 : 1, { rooms, layer } = solid!;
+  const at = (p: LngLat, z: number) => (v3 ? project3D(v3, p, z) : { ...project(p), w: 1 }), sought: (Sought & { v: LiveVehicle; up: number; ring: string; wide: number })[] = [];
   placed.forEach((P, n) => {
     const { v, s, make, i, k } = P, lc = lineColor(v.j), fill = dark ? lc.dline : lc.bg, widthM = layer.drawnWidth(make, zoom, pxPerM), up = v3 ? (make.looks?.[0].height ?? 3.6) * Math.min(2, widthM / make.width) : 0;
     drawnTrips.add(k);
@@ -345,19 +350,30 @@ function paintSolid(ctx: CanvasRenderingContext2D, zoom: number, now: number, pr
     const roofs = (P.cars ?? [[s.ll, s.ll] as [LngLat, LngLat]]).map(([p, q], j) => [at(p, (heights[n][j]?.[0] ?? 0) + up), at(q, (heights[n][j]?.[1] ?? 0) + up)] as const);
     const mids = roofs.map(([a, b]) => (a && b ? { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } : null));
     vehHits.push({ i, cars: roofs.flatMap(([a, b]) => (a && b ? [[a, b, ((widthM * pxPerM) / 2) * (middle / ((a.w + b.w) / 2)) + 2] as [Pt, Pt, number]] : [])) });
-    if (!mids.some(Boolean)) return;
-    const j = badges.of(k, mids.map((m) => !!m && inRect(m, 0))), a = mids[Math.floor(j)], b = mids[Math.ceil(j)] ?? a;
-    if (!a || !b) return;
-    const f = j - Math.floor(j), c = { x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f };
     if (k === focusKey) {
       const [p, q] = P.cars?.[P.cars.length >> 1] ?? [s.ll, s.ll];
       focusDrawn = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
-      focusRing(ctx, c, Math.max(16, widthM * pxPerM * 1.6), fill);
-    }
-    if (!focusKey || k === focusKey) labels.push({ v, x: c.x, y: c.y - 2 - (v3 ? 0 : (widthM * pxPerM) / 2) });
+    } else if (focusKey) return;
+    const spots = mids.filter((m) => !!m), inside = spots.filter((m) => inRect(m, 0)), img = spriteImage(dark ? propsOf(v).pillD : propsOf(v).pill), sc = zoom >= 16 ? 1 : 0.85;
+    const t = zoom >= 17 && v.headsign ? headsignImage(`→ ${v.headsign}`, dark, labelsLeft > 0) : null;
+    if (img && spots.length) sought.push({ key: k, v, marked: k === focusKey, up: v3 ? 0 : (widthM * pxPerM) / 2, ring: fill, wide: widthM * pxPerM, sign: t && [t.w, t.h],
+      spots: inside.length ? inside : spots, size: [(img.img.width / img.ratio - 2 * SIGN_EDGE) * sc, (img.img.height / img.ratio - 2 * SIGN_EDGE) * sc] });
   });
   bodies = drawnTrips;
-  for (const L of labels) drawBadge(ctx, L.v, L.x, L.y, zoom, dark, old || !propsOf(L.v).live);
+  const names = stationNames.flatMap(({ at: p, wide }): Rect[] => { const q = at(p, v3 ? groundAt(v3, p) : 0); return q ? [[q.x - 7, q.y - 9, q.x + 12 + wide, q.y + 9]] : []; });
+  const room = rooms.make(sought, names, now);
+  for (const { v, key, marked, up, ring, wide } of sought.reverse()) {
+    const r = room.get(key)!;
+    if (marked) focusRing(ctx, r, Math.max(16, wide * 1.6), ring);
+    const img = r.there > 0 && spriteImage(dark ? propsOf(v).pillD : propsOf(v).pill);
+    if (img) drawSign(ctx, v, img, r.x, r.y - up, zoom, dark, r.there, r.signed);
+  }
+}
+/** The railway stations' names in the picture, which badges leave free: asked for whenever the map has come to rest. */
+let stationNames: { at: LngLat; wide: number }[] = [];
+function askStations() {
+  if (!solid || !map.getLayer('stations')) return;
+  stationNames = map.queryRenderedFeatures(undefined, { layers: ['stations'] }).flatMap((f) => (f.geometry.type === 'Point' ? [{ at: f.geometry.coordinates as LngLat, wide: String(f.properties.name ?? '').length * 7.5 }] : []));
 }
 function paintVehicles(ctx: CanvasRenderingContext2D, zoom: number, now: number, project: (p: LngLat) => Pt) {
   const drawn = drawnTrips, old = Date.now() - vehAt > VEH_DIM_MS, dark = currentTheme() === 'dark', v3 = view3D(), pad = 60;
@@ -497,12 +513,13 @@ function drawBadge(ctx: CanvasRenderingContext2D, v: LiveVehicle, x: number, y: 
   if (t) ctx.drawImage(t.img, x - t.w / 2, bottom - t.h, t.w, t.h);
   ctx.globalAlpha = a0;
 }
+const SIGN_EDGE = 4;
 /** The new look's: 3 px above the roof, and from 17 where it goes above it (VehicleLayer.swift). `EDGE`: the room for the shadow in the picture. */
-function drawSign(ctx: CanvasRenderingContext2D, v: LiveVehicle, { img, ratio: r }: { img: HTMLCanvasElement; ratio: number }, x: number, y: number, zoom: number, dark: boolean) {
-  const EDGE = 4, sc = zoom >= 16 ? 1 : 0.85, w = (img.width / r) * sc, hh = (img.height / r) * sc, top = y - 3 + EDGE * sc - hh, a0 = ctx.globalAlpha;
-  ctx.globalAlpha = Date.now() - vehAt > VEH_DIM_MS ? 0.7 : 1;
+function drawSign(ctx: CanvasRenderingContext2D, v: LiveVehicle, { img, ratio: r }: { img: HTMLCanvasElement; ratio: number }, x: number, y: number, zoom: number, dark: boolean, there = 1, signed = true) {
+  const EDGE = SIGN_EDGE, sc = zoom >= 16 ? 1 : 0.85, w = (img.width / r) * sc, hh = (img.height / r) * sc, top = y - 3 + EDGE * sc - hh, a0 = ctx.globalAlpha;
+  ctx.globalAlpha = (Date.now() - vehAt > VEH_DIM_MS ? 0.7 : 1) * there;
   ctx.drawImage(img, x - w / 2, top, w, hh);
-  const t = zoom >= 17 && v.headsign ? headsignImage(`→ ${v.headsign}`, dark, labelsLeft > 0) : null;
+  const t = signed && zoom >= 17 && v.headsign ? headsignImage(`→ ${v.headsign}`, dark, labelsLeft > 0) : null;
   if (t) ctx.drawImage(t.img, x - t.w / 2, top + EDGE * sc - 1 - t.h, t.w, t.h);
   ctx.globalAlpha = a0;
 }
@@ -549,7 +566,8 @@ export function splitPlatform(p: string | null | undefined): { num: string; sect
 }
 export function start() {
   if (look13) void load(import.meta.url, () => import('./model-layer.ts')).then((layer) => {
-    solid = { layer, tunnels: new layer.Tunnels(), badges: new layer.Badges() };
+    solid = { layer, tunnels: new layer.Tunnels(), rooms: new layer.Rooms() };
+    layout = new layer.MeetingLayout(layout);
     layout.makes = (v, at) => layer.fleet()?.make(v.line, at, vehKey(v)) ?? makeOf(v.line);
     layer.start(drive);
   }).catch((e: unknown) => console.warn(e));
@@ -577,7 +595,7 @@ export function start() {
   });
   const unsized = () => { sized = false; };
   for (const [ev, fn] of [
-    ['moveend', () => [vehUpdate, linesForView, () => vehList.length && badgesLater()].forEach((f) => f())], ['render', paintWithMap], ['resize', unsized],
+    ['moveend', () => [vehUpdate, linesForView, () => vehList.length && badgesLater()].forEach((f) => f())], ['render', paintWithMap], ['resize', unsized], ['idle', askStations],
   ] as const) map.on(ev as never, fn as never);
   onThemeChange(() => { if (vehList.length) badgesLater(); });
   window.addEventListener('resize', unsized);
