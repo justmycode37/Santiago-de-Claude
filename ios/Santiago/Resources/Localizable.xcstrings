@@ -23083,29 +23083,7 @@
         }
       }
     },
-    "Later": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Später"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Plus tard"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dopo"
-          }
-        }
-      }
-    },
-    "Later departures": {
+        "Later departures": {
       "localizations": {
         "de": {
           "stringUnit": {

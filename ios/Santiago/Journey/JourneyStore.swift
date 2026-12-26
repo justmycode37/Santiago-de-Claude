@@ -80,6 +80,8 @@ final class JourneyStore {
     var canEarlier: Bool { result?.earlier != nil }
     var canLater: Bool { result?.later != nil }
     private(set) var loadingMore = false
+    /// Which of the two pages is under way.
+    private(set) var isLoadingEarlier = false
 
     /// The ends the journeys were planned for (the pins of the map, what a share says).
     private(set) var plannedFrom: AppPlace?
@@ -588,7 +590,7 @@ final class JourneyStore {
 
     private func dropPage() {
         page += 1
-        loadingMore = false
+        (loadingMore, isLoadingEarlier) = (false, false)
     }
 
     /// Forgets the journeys (the trip has no end), and the copy kept of the one that was on show.
@@ -811,9 +813,9 @@ final class JourneyStore {
     func loadMore(earlier: Bool) async {
         guard phase == .loaded, !loadingMore, let old = result, earlier ? canEarlier : canLater else { return }
         page += 1
-        loadingMore = true
+        (loadingMore, isLoadingEarlier) = (true, earlier)
         let mine = page, settings = app.settings.settings
-        defer { if mine == page { loadingMore = false } }
+        defer { if mine == page { (loadingMore, isLoadingEarlier) = (false, false) } }
         do {
             let planner = JourneyPlanner(plan: engine.plan, shelter: shelter())
             guard let (r, moved) = try await planner.more(old, earlier: earlier, chosen: selected, lessOutside: settings.lessOutside) else { return }
