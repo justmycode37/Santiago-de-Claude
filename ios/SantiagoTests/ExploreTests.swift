@@ -1245,6 +1245,22 @@ final class ExploreTests: XCTestCase {
         XCTAssertEqual(got, ["Mosesbrunnen"])
     }
 
+    /// Davos has five areas and none of its name; and nobody types the hyphens.
+    func testAreasByVillageAndWithoutHyphens() async {
+        func names(_ q: String, _ l: ExploreList = .ski) async -> Set<String> { Set(await ExploreRow.find(l, in: Self.real, query: q, here: bern).map(\.id)) }
+        let davos = await names("davos")
+        XCTAssertTrue(davos.isSuperset(of: ["parsenn", "jakobshorn", "pischa", "rinerhorn", "schatzalp-strela-davos-klosters"]), "\(davos)")
+        for (q, id) in [("hochybrig", "hoch-ybrig"), ("Hoch Ybrig", "hoch-ybrig"), ("st moritz", "st-moritz-zuoz"), ("Engadin", "scuol-motta-naluns"), ("pontresina", "diavolezza-lagalb"),
+                        ("Nendaz", "4-vallees-verbier-la-tzoumaz-nendaz-veysonnaz-thyon"), ("verbier 4", "4-vallees-verbier-la-tzoumaz-nendaz-veysonnaz-thyon"), ("Zürs", "")] {
+            let found = await names(q, .skiDay)
+            XCTAssertTrue(id.isEmpty ? found.isEmpty : found.contains(id), "\(q): \(found)")
+        }
+        let none = await names("..."), short = await names("da"), all = await names("")
+        XCTAssertTrue(none.isEmpty)
+        XCTAssertFalse(short.contains("jakobshorn"), "two letters say little of a village")
+        XCTAssertEqual(all.count, Self.real.ski.count)
+    }
+
     /// Who wants a day on skis looks for a large area, not for the village lift around the corner.
     func testSkiAreasWorthADay() async {
         var d = ExploreData()

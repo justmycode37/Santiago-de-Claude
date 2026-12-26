@@ -525,6 +525,8 @@ final class JourneyStore {
         return FollowedTrip(from: from.map { JourneyEnd($0) }, startsHere: from.map { $0.kind == .currentLocation } ?? true, to: JourneyEnd(to),
                             via: plannedOwn.map { $0.via } ?? (join == nil ? via : nil))
     }
+    /// The time asked for on the page, where that is on this trip.
+    func asked(for t: FollowedTrip) -> TimeQuery? { isOnPage(t) ? query : nil }
     /// The page is on this trip: the journeys it shows, or is asking for, go there from the same start.
     private func isOnPage(_ t: FollowedTrip) -> Bool {
         app.to.map { JourneyEnd($0) } == t.to && (t.startsHere ? app.from == nil : app.from.map { JourneyEnd($0) } == t.from)
@@ -1233,6 +1235,8 @@ final class JourneyStore {
         clear()
         trip(k.journey)
         if let own = k.trip { put(own) }
+        // (the time they picked, not when this one leaves: it is one of the list for that)
+        if let asked = k.asked { query = asked }
         // (nothing is planned as its page opens)
         (planKey, phase) = (wantedKey, .loading)
         app.path = [.journeys]
@@ -1261,13 +1265,13 @@ final class JourneyStore {
             r.list = JourneyPlanning.keeping(j, in: r).list
             show(r, timelines: timelines.merging([j.id: t]) { $1 }, selected: j.id)
         } else {
-            (plannedFrom, plannedTo, plannedOwn, plannedVia, plannedArriveBy) = (from, own, (from, own, via), via, s.arriveBy)
+            (plannedFrom, plannedTo, plannedOwn, plannedVia, plannedArriveBy) = (from, own, (from, own, via), via, query.arriveBy)
             // (the list says from when it is, and is asked for as soon as they come to it, however short they were away)
             (answers, answeredAt, isListKept, isPaged) = (answers + 1, kept.at, true, false)
             copy = nil
             let request = Kante_V1_PlanRequest.with {
-                ($0.options, $0.arriveBy) = (walkOptions, s.arriveBy)
-                if s.arriveBy { $0.time = UInt32(clamping: s.at) }
+                ($0.options, $0.arriveBy) = (walkOptions, query.arriveBy)
+                if query.arriveBy, let by = query.date { $0.time = by.kanteSeconds }
             }
             show(PlanResult(list: [j], best: j, request: request), timelines: [j.id: t], selected: j.id)
             phase = .loaded

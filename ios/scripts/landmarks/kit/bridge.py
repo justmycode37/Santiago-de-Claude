@@ -15,6 +15,7 @@ KINDS = ('rail', 'narrow', 'motorway', 'road', 'lane', 'path', 'stairs', 'tram')
 MARGIN = dict(rail=0.8, narrow=0.6, motorway=0.5, road=0.45, lane=0.35, path=0.15, stairs=0.1, tram=0.3)   # as BridgeMesh: a deck is drawn this much wider than it was measured
 GAUGE = dict(rail=0.7175, narrow=0.5, tram=0.5)
 PAINT = 51                                                       # the tone of 'road' and 'motorway': with it they have in the drawn map's light the colour of the ground's picture
+ZERO = {'taminabruecke': 13.015, 'kander-viadukt': 7.497}       # at how many metres of a bridge's axis its measures begin to count: what was added in front of them has negative ones
 PAST = 0.02                                                      # metres a deck goes on beyond an end where another piece begins: no hair's breadth between them
 MOST = 2.5                                                       # as BridgeMesh: an end where no other piece goes on comes to the land if it is not further off than so many metres …
 ease = lambda gap: min(24.0, max(9.0, abs(gap) * 14))             # … over so many
@@ -144,7 +145,7 @@ class Bridge:
                 q, r = m.line.at(s); c = [m.ways[k][3].cross(q, r) for k in a]; rows.append((*(q + r * np.mean([o for o, _ in c])), np.mean([z for _, z in c])))
             m.line = Line(rows)
         if id in AXES: m.line = measured(np.stack(fr.frame(m.l).from_lonlat(*np.array(AXES[id]).T), 1), [m.ways[i][3] for i in a], not join and len(a) > 1)
-        ends = sorted((float(s), j) for w in m.ways for s, j in zip(m.line.to(*w[3].p[[0, -1], :2].T)[0], w[2])); m.s0, m.s1 = ends[0][0] - PAST * ends[0][1], ends[-1][0] + PAST * ends[-1][1]
+        ends = sorted((float(s), j) for w in m.ways for s, j in zip(m.line.to(*w[3].p[[0, -1], :2].T)[0], w[2])); zero = ZERO.get(id, 0.0); m.s0, m.s1 = ends[0][0] - PAST * ends[0][1] - zero, ends[-1][0] + PAST * ends[-1][1] - zero; m.line.s = m.line.s - zero
 
     # -- the land
 
@@ -315,10 +316,10 @@ class Bridge:
 
     def beam(m, b, p, q, w, h, mat, caps=True): b.beam(m.line.P(*p), m.line.P(*q), w, h, mat, caps=caps)
 
-    def rail(m, b, s0, s1, o, h=1.05, step=2.5, mat='steel', base=0.0, rows=(1.0, 0.5), w=0.07, z=None):
-        """A railing `base` metres over the deck: near all of it, further away its upper bar."""
+    def rail(m, b, s0, s1, o, h=1.05, step=2.5, mat='steel', base=0.0, rows=(1.0, 0.5), w=0.07, z=None, more=()):
+        """A railing `base` metres over the deck: near all of it, further away its upper bar. more: places where it follows a height of its own."""
         if b.lod == 2: return
-        z0, f0 = z or m.z, o if callable(o) else (lambda s: o); ss = m.stations(b, s0, s1); F, H = [f0(s) for s in ss], [z0(s) for s in ss]; f, z = (lambda s: float(np.interp(s, ss, F))), (lambda s: float(np.interp(s, ss, H)))  # (the posts stand where the bars run, straight from station to station)
+        z0, f0 = z or m.z, o if callable(o) else (lambda s: o); ss = m.stations(b, s0, s1, more=[s for s in more if s0 < s < s1]); F, H = [f0(s) for s in ss], [z0(s) for s in ss]; f, z = (lambda s: float(np.interp(s, ss, F))), (lambda s: float(np.interp(s, ss, H)))  # (the posts stand where the bars run, straight from station to station)
         for r in rows if b.lod == 0 else rows[:1]:
             e = w / 2 if b.lod == 0 else 0.07; m.run(b, ss, lambda s: [(f(s) - e, z(s) + base + h * r - 2 * e), (f(s) + e, z(s) + base + h * r - 2 * e), (f(s), z(s) + base + h * r)], mat, ends=False, crease=0)
         if b.lod == 0:
