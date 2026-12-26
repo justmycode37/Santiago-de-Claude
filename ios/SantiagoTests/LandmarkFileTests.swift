@@ -96,7 +96,7 @@ struct LandmarkFileTests {
         0xFD11A0FB: (0.36, "Felsenau: the end of a slip road, which begins under the lanes it crosses"), 0xF37FFCD4: (0.3, "Schwarzwald: a lane that crosses over with a step"),
         0x5C66E135: (0.12, "Schwarzwald: a crossing on the street"), 0x1D03AEEC: (0.08, "Schwarzwald: the footbridge's first metres lie on the street")]
     /// What a bridge's model stands for beside pieces of `bridges.bin`.
-    private nonisolated static let noWay: [UInt32: String] = [0x1CE42FD2: "Mittlere Brücke: the chapel, a house"]
+    private nonisolated static let noWay: [UInt32: String] = [0x1CE42FD2: "Mittlere Brücke: the chapel, a house", 0x62E48E33: "Bad Säckingen: the roof, a house"]
 
     /// What of a model looks up, by squares of 4 m.
     private struct Top {
