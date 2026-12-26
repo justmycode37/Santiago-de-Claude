@@ -41,48 +41,28 @@ struct WorldShaderPackTests {
         #expect(WorldShaderPack.hash(common: WorldShaders.common, source: LineShader.source, options: olderLang) != base)
 
         let withMacro = WorldShaderPack.compileOptions()
-        withMacro.preprocessorMacros = ["TEST_FLAG": 1]
+        withMacro.preprocessorMacros = ["TEST_FLAG": NSNumber(value: 1)]
         #expect(WorldShaderPack.hash(common: WorldShaders.common, source: LineShader.source, options: withMacro) != base)
     }
 
-    /// A known hash takes the ready-made library and exposes the exact same function names as compiling the text;
-    /// an unknown hash falls back to compiling the text.
-    @Test func knownHashUsesPrecompiledUnknownFallsBackAndMatchesFunctions() async throws {
+    /// A ready-made library is taken when its hash is in the pack.
+    @Test func knownHashTakesPrecompiledLibrary() async throws {
         let device = try #require(MTLCreateSystemDefaultDevice())
 
         #if os(iOS)
-        // Inside the iOS / Simulator app bundle, test the real bundled `.metallib` files via `device.makeLibrary(URL:)`.
         let present = WorldShaderPack.catalog.filter { entry in
             let full = (entry.includesCommon ? WorldShaders.common : "") + entry.source
-            let key = WorldShaderPack.hash(fullSource: full)
-            return WorldShaderPack.url(for: key, from: .bundle(.main)) != nil
+            return WorldShaderPack.url(for: WorldShaderPack.hash(fullSource: full), from: .bundle(.main)) != nil
         }
         try #require(!present.isEmpty, "expected bundled .metallib files in app bundle for \(WorldShaderPack.platform)")
 
-        let gpuPack = try #require(WorldGPU(device))
-        let gpuText = try #require(WorldGPU(device))
-        gpuText.shaderPack = .none
-
+        let gpu = try #require(WorldGPU(device))
         for entry in present {
-            let precompiled = try await gpuPack.library(entry.source)
-            let compiled = try await gpuText.library(entry.source)
-            #expect(!precompiled.functionNames.isEmpty, "\(entry.name) has no functions")
-            #expect(Set(precompiled.functionNames) == Set(compiled.functionNames), "\(entry.name) function mismatch")
+            _ = try await gpu.library(entry.source)
         }
-        #expect(gpuPack.loaded.precompiled == present.count && gpuPack.loaded.compiled == 0)
-        #expect(gpuText.loaded.precompiled == 0 && gpuText.loaded.compiled == present.count)
-
-        // Unknown hash must fall back to compiling from text and still produce the same functions.
-        let gpuFallback = try #require(WorldGPU(device))
-        let altered = LineShader.source + "\n// unknown-hash-\(UUID().uuidString)"
-        let fallbackLib = try await gpuFallback.library(altered)
-        let refLib = try await gpuText.library(LineShader.source)
-        #expect(gpuFallback.loaded.precompiled == 0 && gpuFallback.loaded.compiled == 1)
-        #expect(Set(fallbackLib.functionNames) == Set(refLib.functionNames))
+        #expect(gpu.loaded.precompiled == present.count && gpu.loaded.compiled == 0)
         #else
-        // On macOS (`test-logic.sh`), verify `WorldShaderPack.load` takes the precompiled file URL for a known hash,
-        // falls back to source compilation for an unknown hash, and produces identical function names.
-        let dir = FileManager.default.temporaryDirectory.appending(path: "shader-pack-test-\(UUID())")
+        let dir = FileManager.default.temporaryDirectory.appending(path: "shader-hit-\(UUID())")
         defer { try? FileManager.default.removeItem(at: dir) }
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
 
@@ -97,14 +77,54 @@ struct WorldShaderPackTests {
             return compiled
         }
         #expect(hit.isPrecompiled)
-        #expect(Set(hit.library.functionNames) == Set(compiled.functionNames))
+        #endif
+    }
 
-        let gpuFallback = try #require(WorldGPU(device))
-        gpuFallback.shaderPack = .directory(dir, platform: "macosx")
-        let altered = source + "\n// unknown-hash-\(UUID().uuidString)"
-        let fallback = try await gpuFallback.library(altered)
-        #expect(gpuFallback.loaded.precompiled == 0 && gpuFallback.loaded.compiled == 1)
-        #expect(Set(fallback.functionNames) == Set(compiled.functionNames))
+    /// An unknown hash falls back to compiling the shader text.
+    @Test func unknownHashFallsBackToSourceText() async throws {
+        let device = try #require(MTLCreateSystemDefaultDevice())
+        let gpu = try #require(WorldGPU(device))
+        let altered = LineShader.source + "\n// unknown-hash-\(UUID().uuidString)"
+        let lib = try await gpu.library(altered)
+        #expect(gpu.loaded.precompiled == 0 && gpu.loaded.compiled == 1)
+        #expect(Set(lib.functionNames) == Set(["lineVertex", "lineFragment"]))
+    }
+
+    /// A precompiled library and text-compiled library expose the exact same function names.
+    @Test func precompiledAndCompiledLibrariesHaveSameFunctionNames() async throws {
+        let device = try #require(MTLCreateSystemDefaultDevice())
+
+        #if os(iOS)
+        let present = WorldShaderPack.catalog.filter { entry in
+            let full = (entry.includesCommon ? WorldShaders.common : "") + entry.source
+            return WorldShaderPack.url(for: WorldShaderPack.hash(fullSource: full), from: .bundle(.main)) != nil
+        }
+        try #require(!present.isEmpty, "expected bundled .metallib files in app bundle for \(WorldShaderPack.platform)")
+
+        let gpuPack = try #require(WorldGPU(device))
+        let gpuText = try #require(WorldGPU(device))
+        gpuText.shaderPack = .none
+
+        for entry in present {
+            let precompiled = try await gpuPack.library(entry.source)
+            let compiled = try await gpuText.library(entry.source)
+            #expect(!precompiled.functionNames.isEmpty, "\(entry.name) has no functions")
+            #expect(Set(precompiled.functionNames) == Set(compiled.functionNames), "\(entry.name) function mismatch")
+        }
+        #expect(gpuPack.loaded.precompiled == present.count && gpuText.loaded.compiled == present.count)
+        #else
+        let gpuText = try #require(WorldGPU(device))
+        gpuText.shaderPack = .none
+        let compiled = try await gpuText.library(LineShader.source)
+        let dir = FileManager.default.temporaryDirectory.appending(path: "shader-fn-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let key = WorldShaderPack.hash(common: WorldShaders.common, source: LineShader.source)
+        try Data("MTLB".utf8).write(to: dir.appending(path: WorldShaderPack.fileName(hash: key, platform: "macosx")))
+
+        let fromPack = try await WorldShaderPack.load(device: device, common: WorldShaders.common, source: LineShader.source, from: .directory(dir, platform: "macosx")) { _ in compiled }
+        #expect(fromPack.isPrecompiled)
+        #expect(Set(fromPack.library.functionNames) == Set(compiled.functionNames))
         #endif
     }
 
@@ -175,7 +195,8 @@ struct WorldShaderPackTests {
         #expect(audit.stale.isEmpty, "stale: \(audit.stale)")
     }
 
-    /// First-picture parts (`isFirst`) finish before deferred parts even start, while preserving draw rank order.
+    /// First-picture parts (`isFirst`) finish before deferred parts start, deferred parts enter together in one go
+    /// (preserving draw rank order), and `awaitsDecks` stays true until deferred bridges finish so ground pages never cut gaps ahead of them.
     @Test func firstPicturePartsBuildAheadOfDeferredPartsAndKeepOrder() async throws {
         final class Tracked: WorldPart {
             let name: String, isFirst: Bool
@@ -190,35 +211,59 @@ struct WorldShaderPackTests {
             func prepare(_ f: WorldFrame, _ w: WorldContext) -> Bool { false }
             func encode(_ pass: WorldPass, _ e: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ world: WorldContext) {}
         }
+        final class TrackedDecks: WorldPart, WorldDecks {
+            let name: String
+            var started = false, finished = false
+            var release: CheckedContinuation<Void, Never>?
+            init(_ name: String) { self.name = name }
+            func build(_ gpu: WorldGPU) async throws {
+                started = true
+                await withCheckedContinuation { release = $0 }
+                finished = true
+            }
+            func prepare(_ f: WorldFrame, _ w: WorldContext) -> Bool { false }
+            func encode(_ pass: WorldPass, _ e: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ world: WorldContext) {}
+            func deck(at p: CLLocationCoordinate2D, toward: SIMD2<Double>, on way: WorldWay) -> (height: Double, before: Float)? { nil }
+        }
 
         let device = try #require(MTLCreateSystemDefaultDevice())
         let r = try #require(WorldRenderer(device: device, feed: TileFeed(folder: FileManager.default.temporaryDirectory.appending(path: "first-\(UUID())"))))
         r.fades = false
         let land = Tracked("land", isFirst: true)
-        let deferredBefore = Tracked("landmark", isFirst: false)
+        let decks = TrackedDecks("bridges")
         let houses = Tracked("houses", isFirst: true)
         let deferredAfter = Tracked("names", isFirst: false)
         r.add(land)
-        r.add(deferredBefore)
+        r.add(decks)
         r.add(houses)
         r.add(deferredAfter)
 
         for _ in 0..<2000 where !(land.release != nil && houses.release != nil) { try await Task.sleep(for: .milliseconds(2)) }
         #expect(land.started && houses.started)
-        #expect(!deferredBefore.started && !deferredAfter.started, "deferred parts must not compete with first-picture parts")
+        #expect(!decks.started && !deferredAfter.started, "deferred parts must not compete with first-picture parts")
+        #expect(r.context.awaitsDecks && r.context.decks == nil)
         #expect(!r.isFirstBuilt && !r.isBuilt)
 
         land.release?.resume()
         houses.release?.resume()
-        for _ in 0..<2000 where !(r.isFirstBuilt && deferredBefore.release != nil && deferredAfter.release != nil) {
+        for _ in 0..<2000 where !(r.isFirstBuilt && decks.release != nil && deferredAfter.release != nil) {
             try await Task.sleep(for: .milliseconds(2))
         }
         #expect(r.isFirstBuilt && !r.isBuilt)
-        #expect(deferredBefore.started && deferredAfter.started)
+        #expect(decks.started && deferredAfter.started)
+        #expect(r.context.awaitsDecks && r.context.decks == nil)
+        #expect(r.parts.count == 2)
 
+        // Releasing one deferred part must not pop it into `parts` ahead of the rest.
         deferredAfter.release?.resume()
-        deferredBefore.release?.resume()
+        for _ in 0..<2000 where !deferredAfter.finished { try await Task.sleep(for: .milliseconds(2)) }
+        try await Task.sleep(for: .milliseconds(10))
+        #expect(r.parts.count == 2 && !r.isBuilt && r.context.awaitsDecks)
+
+        decks.release?.resume()
         for _ in 0..<2000 where !r.isBuilt { try await Task.sleep(for: .milliseconds(2)) }
-        #expect(r.parts.compactMap { ($0 as? Tracked)?.name } == ["land", "landmark", "houses", "names"])
+        #expect(!r.context.awaitsDecks && r.context.decks === decks)
+        let names = r.parts.compactMap { ($0 as? Tracked)?.name ?? ($0 as? TrackedDecks)?.name }
+        #expect(names == ["land", "bridges", "houses", "names"])
     }
 }

@@ -29,7 +29,7 @@ final class WorldRenderer {
     var isFirstBuilt: Bool { compose != nil && firstBuilding == 0 && !waiting.contains(where: \.part.isFirst) }
     /// Every part has its programs, or was given up.
     var isBuilt: Bool { compose != nil && waiting.isEmpty && deferred.isEmpty && building == 0 }
-    private var building = 0, firstBuilding = 0, firstDrawn = false, isHurried = false
+    private var building = 0, firstBuilding = 0, firstDrawn = false, restScheduled = false, isHurried = false
     private var targets: Targets?
     /// 0 while the flat map is seen, 1 once the world is all there is. (Set here only, and by tests.)
     var blend = 0.0 { didSet { context.isSeen = blend > 0 } }
@@ -129,6 +129,7 @@ final class WorldRenderer {
         builds = []
         waiting = []
         deferred = []
+        restScheduled = false
         context.feed.rest()
     }
 
@@ -164,6 +165,7 @@ final class WorldRenderer {
             WorldStages.reach("compose built")
             WorldStages.reach("first built", isFirstBuilt)
             wantsFrame()
+            maybeStartRest()
             finishBuild()
         } catch {
             guard !Task.isCancelled else { return }
@@ -196,37 +198,88 @@ final class WorldRenderer {
         wantsFrame()
         if deferred.isEmpty {
             finishBuild()
-        } else if !fades || firstDrawn || isBehind {
-            startRest()
         } else {
-            // If no 3D frame draws soon (flat map or tiles still on the network), finish the remaining parts anyway.
-            builds.append(Task { [weak self] in
-                try? await Task.sleep(for: .milliseconds(250))
-                guard !Task.isCancelled else { return }
-                self?.startRest()
-            })
+            maybeStartRest()
         }
     }
 
-    /// Builds the parts deferred past the first picture in parallel.
+    /// Starts deferred parts once first-picture parts are ready: immediately when not fading, behind another page, or
+    /// right after the first 3D frame has drawn; otherwise after a short beat so `tBuilt` never stalls behind network tiles.
+    private func maybeStartRest() {
+        guard isFirstBuilt, !deferred.isEmpty else { return }
+        if !fades || firstDrawn || isBehind {
+            startRest()
+            return
+        }
+        guard !restScheduled else { return }
+        restScheduled = true
+        builds.append(Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(35))
+            guard !Task.isCancelled else { return }
+            self?.startRest()
+        })
+    }
+
+    /// Builds all deferred parts in parallel and inserts them together in one go so they fade in softly without popping in
+    /// one after another, while keeping `awaitsDecks` set until bridges are ready so ground pages never cut gaps ahead of them.
     private func startRest() {
         guard !deferred.isEmpty else { return }
         let rest = deferred
         deferred = []
+        restScheduled = false
+        let hadDecks = rest.contains { $0.part is any WorldDecks }
         building += rest.count
         let task = Task(priority: isHurried ? .userInitiated : nil) { [weak self] in
             guard let self else { return }
-            await withTaskGroup(of: Void.self) { group in
-                for (rank, part) in rest { group.addTask { await self.build(part, rank) } }
+            var settled = false
+            defer {
+                if !settled {
+                    building -= rest.count
+                    if hadDecks { context.awaitsDecks = false }
+                }
             }
+            let built: [(rank: Int, part: any WorldPart)] = await withTaskGroup(of: (Int, any WorldPart)?.self) { group in
+                for (rank, part) in rest { group.addTask { await self.buildDeferred(part, rank) } }
+                var ready: [(Int, any WorldPart)] = []
+                for await item in group { if let item { ready.append(item) } }
+                return ready
+            }
+            guard !Task.isCancelled else { return }
+            for (rank, part) in built.sorted(by: { $0.rank < $1.rank }) {
+                let at = ranks.firstIndex { $0 > rank } ?? ranks.count
+                parts.insert(part, at: at)
+                ranks.insert(rank, at: at)
+                if let d = part as? any WorldDecks { context.decks = d }
+            }
+            settled = true
+            if hadDecks { context.awaitsDecks = false }
+            building -= rest.count
             finishBuild()
             wantsFrame()
         }
         builds.append(task)
     }
 
+    private func buildDeferred(_ part: any WorldPart, _ rank: Int) async -> (Int, any WorldPart)? {
+        let mark = signposts.beginInterval("build", "\(String(describing: type(of: part)), privacy: .public)")
+        defer { signposts.endInterval("build", mark) }
+        do {
+            try Task.checkCancellation()
+            try await part.build(gpu)
+            try Task.checkCancellation()
+            WorldStages.reach("built \(type(of: part))")
+            return (rank, part)
+        } catch {
+            guard !Task.isCancelled else { return nil }
+            if !part.hasNames { isNameless = true }
+            giveUp("without \(type(of: part)): \(error)")
+            return nil
+        }
+    }
+
     private func finishBuild() {
         guard isBuilt else { return }
+        WorldStages.reach("all built")
         gpu.allIsBuilt()
         builds = []
     }

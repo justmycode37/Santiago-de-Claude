@@ -58,6 +58,13 @@ enum WorldShaderPack {
         ]
     }
 
+    #if DEBUG
+    /// Catalog name for a shader source string, for debug startup logging only.
+    static func name(for source: String) -> String? {
+        catalog.first { $0.source == source }?.name
+    }
+    #endif
+
     /// Compile options used identically by offline precompilation and runtime fallback.
     nonisolated static func compileOptions() -> MTLCompileOptions {
         let options = MTLCompileOptions()

@@ -139,13 +139,15 @@ jobs:
         if: always()
         with: { name: vehicles, path: ios/Santiago/Resources/Vehicles, retention-days: 5 }
 
-  # Compiles the 3D map's shaders into platform `.metallib` packs (ios/scripts/shaders/README.md):
-  # `gh run download <id> -n shaders -D ios/Santiago/Resources/Shaders`
+  # Compiles the 3D map's shaders into platform `.metallib` packs (ios/scripts/shaders/README.md).
+  # Dispatched on native-ios-dev or a feature branch, it commits the updated pack to that branch and also uploads it as an artifact.
   shaders:
     name: Shaders
     if: ${{ inputs.only == 'shaders' }}
     runs-on: macos-26
     timeout-minutes: 30
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v7
       - name: Metal toolchain
@@ -162,3 +164,17 @@ jobs:
           { echo '### Shaders'; echo '```'; cat shaders.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with: { name: shaders, path: ios/Santiago/Resources/Shaders, retention-days: 5 }
+      - name: Commit updated shader pack
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A ios/Santiago/Resources/Shaders
+          if git diff --cached --quiet; then
+            echo "Shader pack already up to date."
+            exit 0
+          fi
+          git commit -m "iOS 3D shaders: update precompiled metallib pack"
+          git fetch --no-tags --depth=20 origin "${GITHUB_REF_NAME}"
+          git rebase "origin/${GITHUB_REF_NAME}"
+          git push origin "HEAD:refs/heads/${GITHUB_REF_NAME}"

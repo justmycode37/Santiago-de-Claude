@@ -19,9 +19,11 @@ something new.
 3. In Xcode choose *Any iOS Device (arm64)*, then *Product* › *Archive*, then *Distribute App* › *App Store Connect*.
 4. Raise `CURRENT_PROJECT_VERSION` in `project.yml` for every upload (`MARKETING_VERSION` for a new version), then
    `scripts/dev.sh gen`.
+5. Run `ios/scripts/shaders/check.sh` (exit 0 when every current 3D shader is in the pack with matching options and no stale files; also called by `scripts/dev.sh archive`). If any library is missing or stale, rebuild on GitHub with one dispatch on `native-ios-dev` — it compiles both `iphoneos` and `iphonesimulator` packs for iOS 26.0, commits the new pack back to the branch, and uploads it as an artifact:
+   `gh workflow run iOS --ref native-ios-dev -f only=shaders` (`ios/scripts/shaders/README.md`).
 
 `scripts/dev.sh archive` builds the same release archive without signing and checks that the privacy manifest, the icon
-and the version keys are in it. It warns while the contact is missing ([below](#still-needs-a-person)) and if the testing tools are in it.
+and the version keys are in it. It warns while the contact is missing ([below](#still-needs-a-person)), if the testing tools are in it, or if the 3D shader pack is out of date.
 
 A mail **ITMS-90683** may come after the upload, about a missing `NSLocationAlwaysAndWhenInUseUsageDescription`: MapLibre contains the call that asks for "Always", the app
 never makes it. As a warning it can be left. Only if the upload is refused for it, add the key to `Santiago/Info.plist` with the text of `NSLocationWhenInUseUsageDescription`.

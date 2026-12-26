@@ -15,8 +15,10 @@ text at runtime, so a stale pack can only be slower, never wrong.
 # Check which libraries are missing or stale in the pack (needs no Metal toolchain):
 ios/scripts/shaders/check.sh
 
-# Rebuild the pack on GitHub Actions (the local Mac does not need MetalToolchain):
-gh workflow run iOS --ref <branch> -f only=shaders
+# Rebuild the pack on GitHub Actions (commits the updated pack to the dispatched branch and uploads a `shaders` artifact):
+gh workflow run iOS --ref native-ios-dev -f only=shaders
+
+# Or download the artifact into a local branch manually:
 rm -rf ios/Santiago/Resources/Shaders && gh run download <run-id> -n shaders -D ios/Santiago/Resources/Shaders
 
 # Or locally on a Mac that has the Xcode Metal toolchain installed:

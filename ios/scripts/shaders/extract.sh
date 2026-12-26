@@ -66,7 +66,7 @@ key="$(shasum -a 256 "${files[@]}" | shasum -a 256 | awk '{print $1}')"
 bin="$cache/dump-$key"
 if [ ! -x "$bin" ]; then
   tmp="$bin.$$"
-  swiftc -wmo -swift-version 5 -default-isolation MainActor \
+  swiftc -swift-version 5 -default-isolation MainActor \
     -enable-upcoming-feature NonisolatedNonsendingByDefault \
     -enable-upcoming-feature InferIsolatedConformances \
     -parse-as-library -target arm64-apple-macosx15.0 \
