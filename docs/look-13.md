@@ -51,6 +51,22 @@ well. A piece with its own stylesheet loads it from that entry, and puts `:root[
 `explore/` and `src/explore/photos.ts` are made by `node tools/explore-from-ios.mts` (macOS) from the iPhone app's
 lists and photos. Each photo's author and licence are in `photos.ts` and at the end of the page.
 
+## A journey, and following it
+
+The app's own sheet, engine and steps (`src/app/sheet*.ts`) with another head, foot and place. They meet in one object,
+`TRIP.look` (`src/shell/trip-seam.ts`), which is empty without the switch.
+
+- **To open one**: `openJourney(journey, from)` in `src/shell/trip.ts`, from the list (`'timetable'`) or from Now (`'now'`):
+  Back leads there again. It is a layer like the rest (`src/layers.ts`), so a reload and the browser's Back keep it.
+- **`data-trip` on `<html>`**: `page` (phone and in between: a page of its own with Back and "Show on the map"), `open`
+  (half a sheet over the map, or the desktop's column), `follow`.
+- **Followed**: the trip on one line at the top, below it what to do now, below that the whole journey, which goes along
+  until a finger moves it and again half a minute later. The half sheet is the lowest (`trip-heights.ts`).
+- **The foot** (`trip-foot.ts`): one filled button with what to do next, the rest as round ones and under •••.
+- **On the map** (`src/app/map13-route.ts`, see The map): rides without a dark outline, walks as grey dots, below the
+  ground too (`xray.ts`); lines without a colour of their own are petrol (`lineColor`).
+- **Sizes** are the iPhone's: 54 px for the time, 40 px for the strip with its middle at 14, a line of 10 px.
+
 ## Now
 
 `now.ts` is the page and its one timer (just after each minute, when something shown goes, every second for half a minute

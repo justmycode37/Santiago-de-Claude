@@ -3,7 +3,6 @@ import type * as maplibregl from 'maplibre-gl';
 import { CHECK_STYLES, map, transportSource } from './map.ts';
 import { KIND, KINDS, MeshBuilder, nearLines, sloped, stairTreads, tunnelLine, tunnelPortals, type LineMesh } from '../bridge-decks.ts';
 import { mercatorLngLat, mercatorMetres } from '../building-tiles.ts';
-import { lookIs13 } from '../shell/look.ts';
 import { currentTheme } from '../theme.ts';
 import { overDraped, ramp } from './terrain.ts';
 import * as buildings from './buildings.ts';
@@ -15,23 +14,24 @@ import { colorsOnMap, journeyRailParts, lineColor } from './journey-steps.ts';
 import { TILTED } from './vehicle-3d.ts';
 import { startBridgeLayer } from './bridge-layer.ts';
 import { clamp, metresPerPixel } from '../geo.ts';
+import { lookIs13 } from '../shell/look.ts';
 
 export type Rgba = [number, number, number, number];
-type Drawable = { origin: LngLat; base: () => number; mesh: LineMesh; tint?: [kind: number, color: Rgba][] };
+type Drawable = { origin: LngLat; base: () => number; mesh: LineMesh; tint?: [kind: number, color: Rgba][]; dots?: boolean };
 type Held = Drawable & { gpu: { vao: WebGLVertexArrayObject; buffer: WebGLBuffer } | null; matrix: Float32Array };
 export const LAYER = 'xray';
 const FLAT = 3, FADE_END = 12, SOFT = 0.6, WIDTH = [8, 8, 2.4, 10.5, 1.4], held = new Map<string, Held>();
 const PORTAL_ID = 'tunnel-portals', ICON_ZOOM = 14, MINOR_LENGTH = 150, NEAR_TRACK = 8, STOREY = 4.5, LIFT = 0.4;
 const ROADS = new Set(['motorway', 'trunk', 'primary', 'secondary', 'tertiary']), ARROW_COS = Math.cos(Math.PI - 0.62), ARROW_SIN = Math.sin(Math.PI - 0.62);
 const COLORS = new Float32Array([255, 211, 75, 255, 255, 225, 153, 255, 20, 22, 26, 255, 20, 22, 26, 191.25, 20, 22, 26, 204].map((v) => v / 255));
-/** The new look: a walk is one grey line on its deck, without an edge, and a ride has one only where its colour needs it (`colorsOnMap`). */
-const look13 = lookIs13(), quiet = (ink: number, sheet: number) => new Float32Array([ink, ink, ink, 255, ink, ink, ink, 160, sheet, sheet, sheet, 255, 0, 0, 0, 0, ink, ink, ink, 160].map((v) => v / 255));
+/** The new look: a walk is dots of one grey, half as strong as those above the ground, and a ride has one only where its colour needs it (`colorsOnMap`). */
+const look13 = lookIs13(), quiet = (ink: number, sheet: number) => new Float32Array([ink, ink, ink, 255, ink, ink, ink, 127.5, sheet, sheet, sheet, 255, 0, 0, 0, 0, ink, ink, ink, 160].map((v) => v / 255));
 const COLORS13 = { light: quiet(0x44, 0xFF), dark: quiet(0xE5, 0x21) }, colorsNow = () => (look13 ? COLORS13[currentTheme() === 'dark' ? 'dark' : 'light'] : COLORS);
 const lerp = (zoom: number, z0: number, v0: number, z1: number, v1: number) => v0 + (v1 - v0) * clamp((zoom - z0) / (z1 - z0), 0, 1);
 const LINE_VS = `#version 300 es
 precision highp float; uniform mat4 u_matrix; uniform vec2 u_half; uniform float u_near, u_fade, u_px, u_width[${KINDS}], u_soft[${KINDS}]; uniform vec4 u_color[${KINDS}];
 layout(location = 0) in vec2 a_corner; layout(location = 1) in vec3 a_prev; layout(location = 2) in vec3 a_a;
-layout(location = 3) in vec3 a_b; layout(location = 4) in vec3 a_next; layout(location = 5) in float a_kind; out float v_across, v_core; out vec4 v_color;
+layout(location = 3) in vec3 a_b; layout(location = 4) in vec3 a_next; layout(location = 5) in float a_kind; out float v_across, v_core, v_along; out vec4 v_color;
 vec2 screen(vec4 c) { return c.xy / c.w * u_half; }
 void main() { vec4 ca = u_matrix * vec4(a_a, 1.0), cb = u_matrix * vec4(a_b, 1.0), cp = u_matrix * vec4(a_prev, 1.0), cn = u_matrix * vec4(a_next, 1.0);
   if (ca.w < u_near && cb.w < u_near) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
@@ -44,10 +44,10 @@ void main() { vec4 ca = u_matrix * vec4(a_a, 1.0), cb = u_matrix * vec4(a_b, 1.0
   if (mitre > 2.0) { normal = vec2(-dir.y, dir.x); mitre = 1.0; }
   int k = int(a_kind + 0.5); float half_w = 0.5 * u_width[k] * u_px, total = half_w + u_soft[k] * u_px; vec4 c = atA ? ca : cb;
   gl_Position = vec4(c.xy + (normal * a_corner.y * total * mitre) / u_half * c.w, 0.0, c.w);
-  v_across = a_corner.y; v_core = half_w / total; v_color = u_color[k]; v_color.a *= u_fade; }`;
+  v_along = a_corner.x * 2.0 - 1.0; v_across = a_corner.y; v_core = half_w / total; v_color = u_color[k]; v_color.a *= u_fade; }`;
 const LINE_FS = `#version 300 es
-precision mediump float; in float v_across, v_core; in vec4 v_color; out vec4 fragColor;
-void main() { float d = abs(v_across), a = v_color.a * max(1.0 - smoothstep(v_core - 0.08, v_core + 0.08, d), 0.25 * (1.0 - smoothstep(v_core, 1.0, d)));
+precision mediump float; uniform float u_round; in float v_across, v_core, v_along; in vec4 v_color; out vec4 fragColor;
+void main() { float d = u_round > 0.5 ? length(vec2(v_across, v_along)) : abs(v_across), a = v_color.a * max(1.0 - smoothstep(v_core - 0.08, v_core + 0.08, d), 0.25 * (1.0 - smoothstep(v_core, 1.0, d)));
   fragColor = vec4(v_color.rgb * a, a); }`;
 let gl: WebGL2RenderingContext | null = null, lineProg: buildings.Program | null = null, corners: WebGLBuffer | null = null, broken: string | null = null;
 const widths = new Float32Array(KINDS), softs = new Float32Array(KINDS), tinted = new Float32Array(KINDS * 4);
@@ -58,7 +58,7 @@ export const setDrawable = (id: string, d: Drawable | null) =>
 function setup(g: WebGL2RenderingContext): boolean {
   if (lineProg || broken || g.isContextLost()) return !!lineProg;
   try {
-    lineProg = buildings.program(g, LINE_VS, LINE_FS, ['u_matrix', 'u_near', 'u_color', 'u_fade', 'u_half', 'u_px', 'u_width', 'u_soft']);
+    lineProg = buildings.program(g, LINE_VS, LINE_FS, ['u_matrix', 'u_near', 'u_color', 'u_fade', 'u_half', 'u_px', 'u_width', 'u_soft', 'u_round']);
     corners = buildings.makeBuf(g, new Float32Array([0, -1, 0, 1, 1, -1, 1, 1]));
     return true;
   } catch (e) {
@@ -85,7 +85,7 @@ const xrayCustomLayer: maplibregl.CustomLayerInterface = {
     const fade = ramp(map.getPitch(), FLAT, FADE_END), zoom = map.getZoom();
     if (fade < 0.01) return;
     widths.set(WIDTH);
-    widths[KIND.walk] = widths[KIND.walkUnder] = look13 ? lerp(zoom, 10, 3.5, 17, 6) : lerp(zoom, 10, 3.5, 17, 8);
+    widths[KIND.walk] = widths[KIND.walkUnder] = lerp(zoom, 10, 3.5, 17, look13 ? 6 : 8);
     widths[KIND.walkCasing] = lerp(zoom, 10, 5, 17, 10.5);
     widths[KIND.walkArrow] = WIDTH[KIND.walkArrow] * lerp(zoom, 14.5, 0.6, 17, 1);
     softs.fill(SOFT * (0.55 + 0.45 * ramp(zoom, 15, 16.5)));
@@ -106,6 +106,7 @@ const xrayCustomLayer: maplibregl.CustomLayerInterface = {
         g.uniform1fv(u.u_soft, softs);
       }
       g.uniformMatrix4fv(u.u_matrix, false, d.matrix);
+      g.uniform1f(u.u_round, d.dots ? 1 : 0);
       if (d.tint) (tinted.set(colorsNow()), d.tint.forEach(([k, [r, gr, bl, a]]) => tinted.set([r / 255, gr / 255, bl / 255, a], k * 4)));
       g.uniform4fv(u.u_color, d.tint ? tinted : colorsNow());
       g.bindVertexArray(d.gpu!.vao);
@@ -174,6 +175,16 @@ function levelZ(level: number, model: StationModel | undefined): number {
   const z = (id: number) => table.find((l) => l.id === id)?.z ?? (id < table[0].id ? table[0].z - (table[0].id - id) * STOREY : last.z + (id - last.id) * STOREY);
   return lo === hi ? z(lo) : z(lo) + (z(hi) - z(lo)) * (level - lo);
 }
+/** The new look's way below the ground: round dots, as the map's own above it. */
+function dotted(b: MeshBuilder, pts: number[][], under: boolean[], size: number): LineMesh {
+  for (let j = 1, next = size, d = 0; j < pts.length; j++) {
+    const p = pts[j - 1], q = pts[j], len = Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]);
+    const on = (t: number) => p.map((v, k) => v + (q[k] - v) * (t / len));
+    for (; len && next <= d + len; next += size * 1.76) if (under[j - 1]) b.path([on(next - d - size * 0.6), on(next - d + size * 0.6)], false, KIND.walkUnder);
+    d += len;
+  }
+  return b.build();
+}
 function buildWalk() {
   const steps = journey.steps, on = SETTINGS.prefs().stations3dMap, zoom = Math.round(map.getZoom() * 2) / 2;
   const key = [on, zoom, ...steps.flatMap((st) => (st.type === 'walk' || st.type === 'change' ? [st.lines, st.walks] : []))];
@@ -203,7 +214,8 @@ function buildWalk() {
   }
   walkDrawn = clearExtra('walk-depth:', stretches.length, walkDrawn);
   stretches.forEach(({ origin, pts, under }, i) => {
-    const b = new MeshBuilder(), mpp = metresPerPixel(origin[1], zoom), half = lerp(zoom, 10, 3.5, 17, 8) * mpp * 0.5;
+    const b = new MeshBuilder(), mpp = metresPerPixel(origin[1], zoom), half = lerp(zoom, 10, 3.5, 17, 8) * mpp * 0.5, base = () => map.queryTerrainElevation(origin) ?? 0;
+    if (look13) return setDrawable('walk-depth:' + i, { origin, base, mesh: dotted(b, pts, under, lerp(zoom, 10, 3.5, 17, 6) * mpp), dots: true });
     b.path(pts, false, KIND.walkCasing);
     for (let a = 0, e = 0; a < under.length; a = e + 1) {
       for (e = a; e + 1 < under.length && under[e + 1] === under[a]; e++);
@@ -226,7 +238,7 @@ function buildWalk() {
       }
       d += len;
     }
-    setDrawable('walk-depth:' + i, { origin, base: () => map.queryTerrainElevation(origin) ?? 0, mesh: b.build() });
+    setDrawable('walk-depth:' + i, { origin, base, mesh: b.build() });
   });
 }
 function buildRide() {

@@ -116,7 +116,7 @@ export function shownJourney(): SharedJourney | null {
     options: journey.sharedBySender || journey.options?.request.body.options || KanteJourney.options(), ...(journey.via && { via: journey.via }) } : null;
 }
 /** The journey on show for a link: not from where you are but from the stop it boards at, a minute before (and to the stop, likewise), unless its via is on that walk. */
-function journeyForAll(s: SharedJourney): SharedJourney {
+export function journeyForAll(s: SharedJourney): SharedJourney {
   const rides = rideSteps(), first = rides[0], last = rides.at(-1), vias = viasOf(s.via), at = (v?: JourneyVia) => (v ? viaStep(journey.steps, v.kanteId, viasOf(v).length)?.i : undefined);
   const v0 = at(vias[0]), v1 = at(vias.at(-1));
   const stop = (c: StopCall | undefined, viaThere: boolean) =>

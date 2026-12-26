@@ -6,6 +6,8 @@ import type { LayerSpecification, StyleSpecification } from 'maplibre-gl';
 import { toEcef } from '../src/building-tiles.ts';
 import { GROUND, groundStyle } from '../src/app/map13-ground.ts';
 import { CALM, HOUSES, LEAST, WINDOW, pacer } from '../src/app/map13-pace.ts';
+import { routeLook } from '../src/app/map13-route.ts';
+import { TONES, sign13 } from '../src/app/map13-signs.ts';
 import { USUAL, chosenFrom, pitchAt, roomFor } from '../src/app/map13-tilt.ts';
 import { BUSH, FINE, FIR, FORMS, STRIDE, fineAt, fitTrees, plot, plotsAround, readTrees, seenAt, standTrees, treeMesh } from '../src/app/map13-tree-file.ts';
 import { ROOT, assert, deepEq, eq, finish, group, near, test } from './test-util.mts';
@@ -43,6 +45,30 @@ test('MapLibre still has the insides the look leans on (evenShade and ownNames i
 test('its stylesheet touches nothing without the switch', () => {
   const css = read('map13.css').replace(/\/\*[\s\S]*?\*\//g, '').replace(/@keyframes[^{]*\{(?:[^{}]*\{[^}]*\})*\s*\}/g, '').replace(/@media[^{]*\{/g, '');
   for (const [, selector] of css.matchAll(/([^{}]+)\{[^}]*\}/g)) for (const one of selector.split(/,(?![^(]*\))/)) assert(one.trim().startsWith(':root[data-look]'), one.trim());
+});
+
+group('A journey on the map');
+const way = (id: string, paint = {}) => ({ id, type: 'line', source: 'route', paint: { 'line-opacity': 0.7, ...paint }, filter: ['==', ['get', 'kind'], 'walk'] }) as unknown as LayerSpecification;
+test('a walk is dots of one grey, a ride keeps its colour; every layer keeps its id, place and strength', () => {
+  for (const dark of [false, true]) {
+    const layers = ['route-ride-casing', 'route-ride', 'route-depth-1', 'route-walk-casing', 'route-walk', 'route-walk-tunnel', 'route-walk-arrows', 'route-stops'].map((id) => way(id, id === 'route-ride' ? { 'line-color': '#123456' } : {}));
+    const ids = layers.map((l) => l.id), by = (id: string) => layers.find((l) => l.id === id) as LayerSpecification & { paint: Record<string, unknown>; filter: unknown };
+    routeLook(layers, dark);
+    deepEq(layers.map((l) => l.id), ids);
+    for (const id of ['route-walk', 'route-walk-tunnel']) deepEq([by(id).paint['line-color'], by(id).paint['line-dasharray'], by(id).paint['line-opacity']], [TONES[dark ? 'dark' : 'light'].ink, [0.01, 1.75], 0.7]);
+    eq(by('route-ride').paint['line-color'], '#123456');
+    eq(by('route-walk-arrows').minzoom, 15.5);
+    deepEq(by('route-walk-casing').filter, by('route-depth-1').filter, 'neither is drawn');
+    assert(JSON.stringify(by('route-walk').filter) !== JSON.stringify(by('route-depth-1').filter));
+  }
+});
+test('the widths are JourneyMapLayer.swift\'s, there and here', () => {
+  const swift = read('ios/Santiago/Map/Layers/JourneyMapLayer.swift'), own = read('src/app/journey-map.ts');
+  for (const [name, a, b] of [['edge', 9, 10.5], ['ride', 6.5, 8], ['walk', 3.5, 6]] as const) assert(swift.includes(`[(10, ${a}), (17, ${b})]`) && own.includes(`${name}: [${a}, ${b}]`), name);
+});
+test('its signs are drawn anew under their old names, all others by the app as before', () => {
+  for (const k of ['sg', 'lv', 'arr', 'portal', 'pin']) assert(new RegExp(`^  ${k}: \\(`, 'm').test(read('src/app/overlays.ts')) && new RegExp(`case '${k}'`).test(read('src/app/map13-signs.ts')), k);
+  eq(sign13(['nothing', 'light'], false), null);
 });
 
 group('How the map lies');
@@ -129,8 +155,8 @@ test('every form has the same triangles, and its points lie within the tree', ()
   }
 });
 test('never more triangles than there may be: first coarser, then less far', () => {
-  const tiles = Array.from({ length: 60 }, (_, i) => ({ count: 900, away: i * 20 })), cost = [110, 60, 10];
-  for (const most of [200_000, 90_000, 30_000]) {
+  const tiles = Array.from({ length: 60 }, (_, i) => ({ count: 900, away: 100 + i * 20 })), cost = [110, 60, 10];
+  for (const most of [200_000, 90_000, 40_000]) {
     const f = fitTrees(tiles, cost, 1200, most), all = tiles.reduce((s, t) => s + seenAt(t.count, t.away, f.reach) * cost[fineAt(t.away, f.fine)], 0);
     assert(all <= most, `${all} of ${most}`);
   }

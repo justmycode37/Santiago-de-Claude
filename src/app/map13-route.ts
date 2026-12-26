@@ -2,9 +2,11 @@
 import type { LayerSpecification } from 'maplibre-gl';
 import { NAMES } from './map13-ground.ts';
 import { TONES } from './map13-signs.ts';
-type Layer = { id: string; paint?: Record<string, unknown>; layout?: Record<string, unknown> };
+type Layer = { id: string; minzoom?: number; filter?: unknown; paint?: Record<string, unknown>; layout?: Record<string, unknown> };
 const zoom = (...stops: unknown[]) => ['interpolate', ['linear'], ['zoom'], ...stops], end = (a: number, b: number) => ['case', ['get', 'end'], a, b];
 const DOTS = { 'line-dasharray': [0.01, 1.75] }, ROUND = { 'line-cap': 'round', 'line-join': 'round' };
+/** What says how deep a way lies, and a walk's edge: here its dots are fainter below the ground, that is all. */
+const NOTHING = ['==', ['get', 'kind'], '-'];
 /** Changes the layers of journey-map.ts (`routeLayers`) that are about to be drawn. */
 export function routeLook(layers: LayerSpecification[], dark: boolean) {
   const t = TONES[dark ? 'dark' : 'light'], walk = { 'line-color': t.ink }, change: Record<string, Pick<Layer, 'paint' | 'layout'>> = {
@@ -26,6 +28,7 @@ export function routeLook(layers: LayerSpecification[], dark: boolean) {
     const c = change[l.id];
     if (c?.paint) l.paint = { ...l.paint, ...c.paint };
     if (c?.layout) l.layout = { ...l.layout, ...c.layout };
-    if (/^route-depth-/.test(l.id)) l.paint = { ...l.paint, 'line-color': dark ? '#666666' : '#A0A0A0' };
+    if (/^route-walk-arrows/.test(l.id)) l.minzoom = 15.5; // (once there is room between the dots)
+    if (/^route-(depth-|walk-casing)/.test(l.id)) l.filter = NOTHING;
   }
 }
