@@ -2,16 +2,16 @@ import AVFoundation
 import Observation
 import SwiftUI
 
-/// The tour's film as it plays: the shots lie one after the other in one file, light or dark, without a sound (docs/tour.md). The first page plays its best one,
-/// the page of the guide all of it, and other pages rest on a picture out of it. With Reduce Motion and in Low Power Mode each shot is a picture, for as long as
-/// it would play.
+/// The tour's film as it plays: the shots lie one after the other in one file, light or dark, without a sound (docs/tour.md). A page of the trip plays its own part of it
+/// (`TourReel.span`) and stays on its last picture; the others rest on one. With Reduce Motion and in Low Power Mode each shot is a picture, for as long as it would play.
 @Observable
 final class TourFilm {
-    /// What the guide says now, and the shot it says it over.
-    private(set) var card = TourCard.platform
-    private(set) var shot = TourShot.landwasser
+    /// What the guide says now, and how many metres it still is.
+    private(set) var card = TourCard.way
+    private(set) var metres = TourReel.way.from
+    private(set) var shot = TourShot.bern
     private(set) var isPlaying = false
-    /// It has come to its end.
+    /// The page's part of it has come to its end.
     private(set) var isOver = false
     /// The picture that lies over the film; nil: the film itself is seen.
     private(set) var picture: String?
@@ -64,10 +64,10 @@ final class TourFilm {
         let plays = isPlaying
         stop()
         isStill = true
-        if !rests, page != nil { go(to: clock, thenPlays: plays) }
+        if span != nil { go(to: clock, thenPlays: plays) }
     }
 
-    /// The iPhone goes over to the other appearance while the tour is up.
+    /// The iPhone, or whoever chooses it in the tour, goes over to the other appearance.
     func wear(isDark now: Bool) {
         guard now != isDark else { return }
         isDark = now
@@ -75,42 +75,30 @@ final class TourFilm {
         guard !isStill else { return }
         load()
         // (a page that rests on a picture keeps it)
-        if !rests { go(to: clock, thenPlays: isPlaying) }
+        if span != nil { go(to: clock, thenPlays: isPlaying) }
     }
 
     // MARK: The pages
 
-    /// The page has a picture out of the film, and does not play it.
-    private var rests: Bool { switch page { case .explore, .places, .travel, .location: true; case .hello, .search, .guide, nil: false } }
-
-    /// The seconds of it a page plays.
-    private func span(_ p: TourPage?) -> ClosedRange<Double> {
-        p == .hello ? TourReel.start(of: .landwasser)...TourReel.end(of: .landwasser) : 0...TourReel.end
-    }
+    /// The seconds of it the page plays; nil: it rests.
+    private var span: ClosedRange<Double>? { page.flatMap(TourReel.span) }
 
     func show(_ to: TourPage) {
         guard to != page else { return }
         page = to
         stop()
-        switch to {
-        case .hello, .guide:
-            begin()
-        case .search:
-            // (behind the paper: the first moment of what comes next is there when it opens)
-            isOver = false
-            go(to: 0, thenPlays: false)
-        case .explore:
-            shot = .stmoritz
-            picture = TourStill.name(.stmoritz, isDark: isDark)
-        case .places, .travel, .location:
-            shot = .zurich
-            picture = TourStill.platform(isDark: isDark)
-        }
+        guard span == nil else { return begin() }
+        isOver = false
+        shot = TourReel.rest(of: to)
+        picture = TourStill.name(shot, isDark: isDark)
+        // (behind it the film goes to the first moment of what comes next)
+        if to == .search || to == .leave { go(to: TourReel.start(of: .walk), thenPlays: false, keepsPicture: true) }
     }
 
+    /// From the page's first moment on. Until that is there the picture before stays, and goes over into it.
     private func begin() {
         isOver = false
-        go(to: span(page).lowerBound, thenPlays: true)
+        if let s = span { go(to: s.lowerBound, thenPlays: true) }
     }
 
     /// The button on the film: nothing moves that cannot be stopped.
@@ -120,22 +108,22 @@ final class TourFilm {
 
     // MARK: What moves
 
-    private func go(to t: Double, thenPlays plays: Bool) {
+    private func go(to t: Double, thenPlays plays: Bool, keepsPicture: Bool = false) {
         clock = t
-        read(t)
+        if !keepsPicture { read(t) }
         if isStill { if plays { play() }; return }
         if plays { isPlaying = true }
         if player.currentItem?.status == .failed { return giveUp() }
         seeks += 1
         isSeeking = true
         let mine = seeks
-        player.currentItem?.forwardPlaybackEndTime = CMTime(seconds: span(page).upperBound - 1.0 / 60, preferredTimescale: 600)
+        player.currentItem?.forwardPlaybackEndTime = CMTime(seconds: (span?.upperBound ?? TourReel.end) - 1.0 / 60, preferredTimescale: 600)
         player.seek(to: CMTime(seconds: t, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
             Task { @MainActor [weak self] in
                 guard let self, self.seeks == mine else { return }
                 self.isSeeking = false
                 if self.player.currentItem?.status == .failed { return self.giveUp() }
-                self.picture = nil
+                if !keepsPicture { self.picture = nil }
                 if plays, !self.isAsleep { self.play() }
             }
         }
@@ -143,8 +131,8 @@ final class TourFilm {
 
     /// A call or Siri stopped it: the button says so, and it goes on with that. (Its own end stops it too, before the clock has quite told so.)
     private func pausedByItself() {
-        guard !isStill, isPlaying, !isSeeking, !isAsleep, player.timeControlStatus == .paused else { return }
-        if player.currentTime().seconds >= span(page).upperBound - 0.1 { came(to: span(page).upperBound) } else { stop() }
+        guard !isStill, isPlaying, !isSeeking, !isAsleep, player.timeControlStatus == .paused, let end = span?.upperBound else { return }
+        if player.currentTime().seconds >= end - 0.1 { came(to: end) } else { stop() }
     }
 
     private func play() {
@@ -177,19 +165,26 @@ final class TourFilm {
     }
 
     private func came(to t: Double) {
-        guard isPlaying, t >= span(page).lowerBound - 0.1 else { return }
+        guard isPlaying, let s = span, t >= s.lowerBound - 0.1 else { return }
         clock = t
-        read(min(t, span(page).upperBound - 0.05))
-        if t >= span(page).upperBound - 0.05 { stop(); isOver = true }
+        read(min(t, s.upperBound - 0.05))
+        guard t >= s.upperBound - 0.05 else { return }
+        stop()
+        isOver = true
+        // (the same picture once more, over the film: the next page's part goes over out of it while the film is there already)
+        picture = TourStill.name(shot, isDark: isDark)
     }
 
     private func read(_ t: Double) {
-        let s = TourReel.shot(at: t), c = TourReel.card(at: t)
+        let s = TourReel.shot(at: t)
         if shot != s { shot = s }
         if isStill, picture != TourStill.name(s, isDark: isDark) { picture = TourStill.name(s, isDark: isDark) }
+        guard s == .walk else { return }
+        let c = TourReel.card(at: t), m = TourReel.metres(at: t)
+        if metres != m { metres = m }
         if card != c {
             card = c
-            if c == .getOff, page == .guide, isPlaying { Haptics.play(.getOff) }
+            if c == .platform, page == .walk, isPlaying { Haptics.play(.next) }
         }
     }
 
@@ -201,8 +196,12 @@ final class TourFilm {
     }
 
     #if DEBUG
-    /// A scene: this second of it, and it stands.
-    func hold(at t: Double) { stop(); go(to: span(page).lowerBound + t, thenPlays: false) }
+    /// A scene: this second of the page's part, and it stands.
+    func hold(at t: Double) {
+        guard let s = span else { return }
+        stop()
+        go(to: min(s.lowerBound + t, s.upperBound - 0.05), thenPlays: false)
+    }
     #endif
 }
 
@@ -224,7 +223,7 @@ struct TourFilmView: View {
             .frame(width: g.size.width, height: high)
             .offset(y: (g.size.height - high) * 0.88)
         }
-        .animation(.easeInOut(duration: 0.35), value: film.picture)
+        .animation(.easeInOut(duration: 0.45), value: film.picture)
         .onChange(of: phase) { _, now in if now != .inactive { film.sleeps(now == .background) } }
         .onChange(of: scheme) { _, now in film.wear(isDark: now == .dark) }
     }

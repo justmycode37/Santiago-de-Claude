@@ -2405,6 +2405,28 @@
         }
       }
     },
+    "%lld min on foot, for the train at %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld min zu Fuss, für den Zug um %2$@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld min à pied, pour le train de %2$@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld min a piedi, per il treno delle %2$@"
+          }
+        }
+      }
+    },
     "%lld min outside": {
       "localizations": {
         "de": {
@@ -4393,28 +4415,6 @@
         }
       }
     },
-    "A castle in the lake, the Alps behind it": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ein Schloss im See, dahinter die Alpen"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Un château dans le lac, les Alpes derrière"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Un castello nel lago, dietro le Alpi"
-          }
-        }
-      }
-    },
     "A light tap when you choose or change something. The vibration before your stop has its own switch.": {
       "localizations": {
         "de": {
@@ -4500,6 +4500,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Un passaggio lungo il percorso"
+          }
+        }
+      }
+    },
+    "A place, a stop or an address.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ein Ort, eine Haltestelle oder eine Adresse."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un lieu, un arrêt ou une adresse."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un luogo, una fermata o un indirizzo."
           }
         }
       }
@@ -5521,28 +5543,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tutte le lingue"
-          }
-        }
-      }
-    },
-    "All of it can wait. It is in Settings too.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Das hat alles Zeit. Es steht auch in den Einstellungen."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Rien ne presse. Tout est aussi dans les réglages."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Non c’è fretta. Trovi tutto anche nelle impostazioni."
           }
         }
       }
@@ -7546,6 +7546,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tra le 17:00 e le 4:00, finché l’app è aperta e la Sua casa è salvata: la Sua posizione esatta insieme alla casa, circa ogni dieci minuti, e ogni minuto quando l’ultimo rientro è vicino. Nella pagina di un viaggio che arriva di sera, anche la sua destinazione insieme alla casa."
+          }
+        }
+      }
+    },
+    "Big and clear, on foot and on board.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gross und klar, zu Fuss und an Bord."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En grand et clair, à pied comme à bord."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Grande e chiaro, a piedi e a bordo."
           }
         }
       }
@@ -13973,6 +13995,28 @@
         }
       }
     },
+    "Do you have a travelcard?": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Haben Sie ein Abo?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Avez-vous un abonnement ?"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hai un abbonamento?"
+          }
+        }
+      }
+    },
     "Doctor": {
       "extractionState": "manual",
       "localizations": {
@@ -18071,6 +18115,28 @@
         }
       }
     },
+    "From Bern to Zürich, with Santiago.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Von Bern nach Zürich, mit Santiago."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De Berne à Zurich, avec Santiago."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Da Berna a Zurigo, con Santiago."
+          }
+        }
+      }
+    },
     "From here": {
       "localizations": {
         "de": {
@@ -20876,24 +20942,24 @@
         }
       }
     },
-    "How do you travel?": {
+    "How do you walk?": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Wie sind Sie unterwegs?"
+            "value": "Wie gehen Sie?"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Comment voyagez-vous ?"
+            "value": "Comment marchez-vous ?"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Come viaggi?"
+            "value": "Come cammini?"
           }
         }
       }
@@ -21769,6 +21835,28 @@
         }
       }
     },
+    "It decides when you have to leave.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Danach richtet sich, wann Sie losmüssen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre heure de départ en dépend."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Da questo dipende quando devi partire."
+          }
+        }
+      }
+    },
     "It leaves at %@": {
       "localizations": {
         "de": {
@@ -21809,28 +21897,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "È partito alle %@"
-          }
-        }
-      }
-    },
-    "It takes you there.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Santiago führt Sie hin."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Santiago vous y conduit."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Santiago ti porta lì."
           }
         }
       }
@@ -22528,24 +22594,24 @@
         }
       }
     },
-    "Knows when to leave, and takes you there.": {
+    "Know when to leave.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Weiss, wann es losgeht, und bringt Sie hin."
+            "value": "Wissen, wann es losgeht."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sait quand partir et vous y conduit."
+            "value": "Sachez quand partir."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sa quando partire e ti porta a destinazione."
+            "value": "Sai quando partire."
           }
         }
       }
@@ -23014,28 +23080,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Partenza %@"
-          }
-        }
-      }
-    },
-    "Leave Zürich %@ · there %@": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Zürich ab %@ · dort %@"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Zurich %@ · arrivée %@"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Zurigo %@ · arrivo %@"
           }
         }
       }
@@ -23747,6 +23791,28 @@
         }
       }
     },
+    "Let’s take a trip.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Machen wir eine Reise."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Partons en voyage."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Facciamo un viaggio."
+          }
+        }
+      }
+    },
     "Level %@": {
       "localizations": {
         "de": {
@@ -24188,6 +24254,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Chiaro"
+          }
+        }
+      }
+    },
+    "Light or dark?": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hell oder dunkel?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clair ou sombre ?"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chiaro o scuro?"
           }
         }
       }
@@ -25449,6 +25537,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sottopassaggio principale"
+          }
+        }
+      }
+    },
+    "Make it yours": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Persönlich einrichten"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Personnaliser"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Personalizza"
           }
         }
       }
@@ -27664,6 +27774,28 @@
         }
       }
     },
+    "Never miss your stop.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ihren Halt verpassen Sie nie."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ne manquez jamais votre arrêt."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non perdere mai la tua fermata."
+          }
+        }
+      }
+    },
     "New departures": {
       "localizations": {
         "de": {
@@ -29004,28 +29136,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Nessun luogo trovato in ciò che è stato condiviso."
-          }
-        }
-      }
-    },
-    "No plan yet?": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Noch nichts vor?"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pas encore de projet ?"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ancora nessun programma?"
           }
         }
       }
@@ -31830,6 +31940,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Un passo"
+          }
+        }
+      }
+    },
+    "One step at a time.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schritt für Schritt."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un pas après l’autre."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un passo alla volta."
           }
         }
       }
@@ -40642,28 +40774,6 @@
         }
       }
     },
-    "Show me": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Zeigen Sie es mir"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Montrez-moi"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Fammi vedere"
-          }
-        }
-      }
-    },
     "Show more…": {
       "localizations": {
         "de": {
@@ -42153,28 +42263,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Vagone letto"
-          }
-        }
-      }
-    },
-    "Slide along the tabs to the signposts for ideas.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Schieben Sie die Leiste unten bis zu den Wegweisern: Dort finden Sie Ideen."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Glissez sur les onglets jusqu’aux panneaux : des idées vous y attendent."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Scorri sulle schede fino ai cartelli: lì trovi delle idee."
           }
         }
       }
@@ -46819,6 +46907,28 @@
         }
       }
     },
+    "The map changes with it.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Karte wechselt mit."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La carte suit votre choix."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La mappa cambia insieme."
+          }
+        }
+      }
+    },
     "The map, search, journeys and live departures work without any add-on.": {
       "localizations": {
         "de": {
@@ -47123,28 +47233,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "La foto è un esempio."
-          }
-        }
-      }
-    },
-    "The photo of Château de Chillon in the tour.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Das Foto von Schloss Chillon in der Einführung."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "La photo du château de Chillon dans la présentation."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "La foto del castello di Chillon nella presentazione."
           }
         }
       }
@@ -48138,6 +48226,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Poi ferma a %@"
+          }
+        }
+      }
+    },
+    "Then you see your own prices.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dann sehen Sie Ihre eigenen Preise."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vous voyez alors vos propres prix."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Così vedi i tuoi prezzi."
           }
         }
       }
@@ -53076,28 +53186,6 @@
         }
       }
     },
-    "Walking pace": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Gehtempo"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Allure de marche"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Passo"
-          }
-        }
-      }
-    },
     "Walking speed": {
       "localizations": {
         "de": {
@@ -55639,6 +55727,28 @@
         }
       }
     },
+    "You get a message before it.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vorher kommt eine Mitteilung."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un message vous prévient avant."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ti arriva un messaggio prima."
+          }
+        }
+      }
+    },
     "You get off here": {
       "localizations": {
         "de": {
@@ -55679,6 +55789,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sei arrivato"
+          }
+        }
+      }
+    },
+    "You have arrived.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sie sind angekommen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vous êtes arrivé(e)."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sei arrivato."
           }
         }
       }
@@ -56867,6 +56999,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Il tuo percorso abituale"
+          }
+        }
+      }
+    },
+    "Your walk is already included.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ihr Fussweg ist schon eingerechnet."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre trajet à pied est déjà compté."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il tuo tragitto a piedi è già compreso."
           }
         }
       }

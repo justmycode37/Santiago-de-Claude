@@ -36,7 +36,7 @@ extension DebugScene {
         "addons": { app, _ in app.openSettings(at: .addons) },
         "addon-detail": { app, id in app.openSettings(at: .addon(Addon(rawValue: id) ?? .events)) },
         "tour": { app, _ in app.wantsOnboarding = true },
-        // tour-page:places; tour-page:hello/3.5, tour-page:guide/12: that second of the film there; tour-page:explore/done: the tabs are slid;
+        // tour-page:places; tour-page:hello/3.5, tour-page:walk/4: that second of the film there; tour-page:ride/3/done, tour-page:search/done: what the page does by itself is done
         "tour-page": { app, text in
             let parts = text.split(separator: "/").map(String.init)
             TourScreen.firstPage = parts.first.flatMap(TourPage.init) ?? .hello

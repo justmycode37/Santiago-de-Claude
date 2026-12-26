@@ -38,12 +38,12 @@ import XCTest
     func testAPageAtRestKeepsItsPictureInTheDark() async throws {
         let film = TourFilm(isCalm: false, isDark: false)
         defer { film.strike() }
-        film.show(.guide)
-        film.show(.location)
-        XCTAssertEqual(film.picture, TourStill.platform(isDark: false))
+        film.show(.arrived)
+        film.show(.look)
+        XCTAssertEqual(film.picture, TourStill.name(.arrival, isDark: false))
         film.wear(isDark: true)
         try await Task.sleep(for: .seconds(1))
-        XCTAssertEqual(film.picture, TourStill.platform(isDark: true))
+        XCTAssertEqual(film.picture, TourStill.name(.arrival, isDark: true))
         XCTAssertFalse(film.isPlaying)
     }
 
@@ -55,12 +55,12 @@ import XCTest
         for file in [broken, nil] {
             let film = TourFilm(isCalm: false, isDark: false) { _ in file }
             defer { film.strike() }
-            film.show(.guide)
-            for _ in 0..<100 where film.picture != TourStill.name(.zurich, isDark: false) { try await Task.sleep(for: .milliseconds(50)) }
-            XCTAssertEqual(film.picture, TourStill.name(.zurich, isDark: false))
+            film.show(.hello)
+            for _ in 0..<100 where film.picture != TourStill.name(.bern, isDark: false) { try await Task.sleep(for: .milliseconds(50)) }
+            XCTAssertEqual(film.picture, TourStill.name(.bern, isDark: false))
             XCTAssertTrue(film.isPlaying)
-            for _ in 0..<200 where film.shot == .zurich { try await Task.sleep(for: .milliseconds(50)) }
-            XCTAssertEqual(film.shot, .walensee, "it goes on")
+            for _ in 0..<200 where film.shot == .bern { try await Task.sleep(for: .milliseconds(50)) }
+            XCTAssertEqual(film.shot, .aare, "it goes on")
             film.toggle()
             XCTAssertFalse(film.isPlaying)
         }
