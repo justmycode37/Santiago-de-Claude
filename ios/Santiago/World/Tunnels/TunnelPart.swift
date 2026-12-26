@@ -33,6 +33,8 @@ final class TunnelPart: WorldPart {
         var land = (fronts: false, others: false), asked: (version: Int, eye: SIMD2<Int32>)?
         /// Which of its fronts are all there and drawn: the land is open at them.
         var open = (tunnels: false, underpasses: false)
+        /// Its underpasses are drawn, too (`TunnelPart.near`).
+        var isNear = false
         var isGone = false, isMaking = false, isEmpty = false, used = 0
         init(_ f: LocalFrame) { frame = f }
     }
@@ -42,8 +44,8 @@ final class TunnelPart: WorldPart {
     private(set) var index: TunnelIndex?
     private var solid: (any MTLRenderPipelineState)?, fading: (any MTLRenderPipelineState)?
     private var standing: [TileKey: Standing] = [:], draws: [Draw] = [], near: [(key: TileKey, away: Double)] = []
-    /// Squares that are near enough, but were never in the picture: nobody sees that their fronts are not there.
-    private var unseen: [TileKey] = []
+    /// Squares that are not in the picture, but leave something out of a tile that is: they are made, too, or that tile would never open.
+    private var wished: [TileKey] = []
     /// Whose openings the land's tiles have (`TunnelIndex.openings`), as they were asked for.
     private var openings: [TileKey: [TunnelIndex.Opening]] = [:]
     private var making = 0, turn = 0
@@ -57,6 +59,9 @@ final class TunnelPart: WorldPart {
     static let far = (all: 4500.0, light: 3000.0)
     /// Metres to a square whose underpasses are drawn, too.
     static let near = 2000.0
+    /// What share of these a square has to be near to come; it goes at the whole. On a border that is one and the same it would come and go, and the land close and open, with every step to and fro.
+    static let come = 0.9
+    static func isWithin(_ away: Double, _ reach: Double, was: Bool) -> Bool { away < (was ? reach : reach * come) }
     /// Metres the land may be off before a square's fronts come, and before its galleries and underpasses do: on coarser land, which is not cut for them (`TunnelIndex.from`, `fineFrom`), they would hang in the air or stand in the slope.
     static let rough = (fronts: 5.0, others: 2.0)
     /// Seconds one takes to come or go.
@@ -111,13 +116,16 @@ final class TunnelPart: WorldPart {
             }
             let at = SIMD2(s.frame.x - frame.anchor.x, frame.anchor.y - s.frame.y) / frame.anchor.metre, k = s.frame.metre / frame.anchor.metre
             let low = SIMD3(at.x + s.low.x * k, at.y + s.low.y * k, frame.up(s.low.z)), high = SIMD3(at.x + s.high.x * k, at.y + s.high.y * k, frame.up(s.high.z))
-            // (the land hears of it in the next frame)
-            let open = (tunnels: s.fronts.shown == 1, underpasses: s.others.shown == 1 && Self.isNear(low: low, high: high, frame))
+            // (the land hears of it in the next frame: what it is still open for is drawn in full in this one)
+            let was = s.open
+            s.isNear = Self.isNear(low: low, high: high, frame, was: s.isNear)
+            let open = (tunnels: s.fronts.shown == 1, underpasses: s.others.shown == 1 && s.isNear)
             if open != s.open { (s.open, moving) = (open, true) }
             guard s.fronts.shown > 0 || s.others.shown > 0, s.count > 0 else { continue }
-            let count = Self.count(s.count, few: s.few, low: low, high: high, frame), plain = min(count, s.plain)
+            let some = Self.count(s.count, few: s.few, low: low, high: high, frame, wasNear: s.isNear), count = some > 0 && was.underpasses ? s.count : some, plain = min(count, s.plain)
+            let shown = (fronts: was.tunnels ? 1 : s.fronts.shown, others: was.underpasses ? 1 : s.others.shown)
             // (in one call once all of it is there)
-            let parts = s.fronts.shown == s.others.shown ? [(0, count, s.fronts.shown)] : [(0, plain, s.fronts.shown), (plain, count, s.others.shown)]
+            let parts = shown.fronts == shown.others ? [(0, count, shown.fronts)] : [(0, plain, shown.fronts), (plain, count, shown.others)]
             for (first, end, shown) in parts where shown > 0 && end > first {
                 draws.append(Draw(it: s, shown: Float(shown), first: first, count: end - first))
                 world.triangles += (end - first) / 3
@@ -128,11 +136,11 @@ final class TunnelPart: WorldPart {
     }
 
     /// How many of a square's indices are drawn, which lies in this box: none, those without underpasses, or all.
-    static func count(_ all: Int, few: Int, low: SIMD3<Double>, high: SIMD3<Double>, _ frame: WorldFrame) -> Int {
+    static func count(_ all: Int, few: Int, low: SIMD3<Double>, high: SIMD3<Double>, _ frame: WorldFrame, wasNear: Bool = false) -> Int {
         guard frame.sees(low: low, high: high) else { return 0 }
-        return isNear(low: low, high: high, frame) ? all : few
+        return isNear(low: low, high: high, frame, was: wasNear) ? all : few
     }
-    private static func isNear(low: SIMD3<Double>, high: SIMD3<Double>, _ frame: WorldFrame) -> Bool { simd_length(simd_max(.zero, simd_max(low - frame.eye, frame.eye - high))) < near }
+    private static func isNear(low: SIMD3<Double>, high: SIMD3<Double>, _ frame: WorldFrame, was: Bool) -> Bool { isWithin(simd_length(simd_max(.zero, simd_max(low - frame.eye, frame.eye - high))), near, was: was) }
 
     /// Whether all that a tile of the land is left open for is drawn. Else the tile has to be closed there: through its openings one would see the sky, or the land's back.
     func isOpen(_ tile: TileKey) -> Bool {
@@ -144,7 +152,10 @@ final class TunnelPart: WorldPart {
             return some
         }()
         for o in some {
-            guard let s = standing[o.square] else { if unseen.contains(o.square) { continue } else { return false } }
+            guard let s = standing[o.square] else {
+                if !wished.contains(o.square) { wished.append(o.square) }
+                return false
+            }
             if o.tunnels && !s.open.tunnels || o.underpasses && !s.open.underpasses { return false }
         }
         return true
@@ -167,7 +178,7 @@ final class TunnelPart: WorldPart {
     /// The squares there should be, the nearest first.
     private func choose(_ frame: WorldFrame, _ index: TunnelIndex, far: Double) {
         near.removeAll(keepingCapacity: true)
-        unseen.removeAll(keepingCapacity: true)
+        defer { wished.removeAll(keepingCapacity: true) }
         let n = Double(1 << TunnelIndex.level), a = frame.anchor, side = 1 / n / a.metre
         let x = (a.x + frame.eye.x * a.metre) * n, y = (a.y - frame.eye.y * a.metre) * n, reach = far / side
         guard reach < 6 else { return }
@@ -179,10 +190,10 @@ final class TunnelPart: WorldPart {
             // (what is in it may reach beyond its edges)
             let room = TunnelIndex.beside, dx = max(0, max(Double(i) - x, x - Double(i + 1)) * side - room), dy = max(0, max(Double(j) - y, y - Double(j + 1)) * side - room)
             let away = (dx * dx + dy * dy + down * down).squareRoot()
-            guard away < far else { continue }
+            guard Self.isWithin(away, far, was: standing[k] != nil) else { continue }
             let west = (Double(i) / n - a.x) / a.metre, north = (a.y - Double(j) / n) / a.metre
             // (what is behind the camera stays, but is not made for it)
-            if standing[k] != nil || frame.sees(low: SIMD3(west - room, north - side - room, frame.up(c.low)), high: SIMD3(west + side + room, north + room, frame.up(c.high))) { near.append((k, away)) } else { unseen.append(k) }
+            if standing[k] != nil || wished.contains(k) || frame.sees(low: SIMD3(west - room, north - side - room, frame.up(c.low)), high: SIMD3(west + side + room, north + room, frame.up(c.high))) { near.append((k, away)) }
         } }
         near.sort { $0.away < $1.away }
     }

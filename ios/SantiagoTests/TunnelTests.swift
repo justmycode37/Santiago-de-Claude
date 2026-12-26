@@ -556,16 +556,27 @@ struct TunnelTests {
         let roots = LandGrid.bounds(LandTree.first)
         for y in roots.y { for x in roots.x { let k = TileKey(LandTree.first, x, y); slots[k] = LandSlot(try LandTests.sheet(k, high: 3000) { _, _ in f.sea }, steps: .init(), place: slots.count, born: 0) } }
         while Int(key.level) > LandTree.first + 1 { key = LandGrid.parent(key); slots[key] = LandSlot(try LandTests.sheet(key, high: 3000) { _, _ in f.sea }, steps: .init(), place: slots.count, born: 0) }
-        let camera = MapCamera(middle: f.place, zoom: 16.5, pitch: 0, bearing: 0, size: CGSize(width: 402, height: 874)), end = Int(b.mesh.parts[16].first + b.mesh.parts[16].count)
-        var asked: Set<TileKey> = []
-        func runs(_ isOpen: Bool) -> [Range<Int>] {
-            tree.choose(WorldFrame(camera, anchor: LocalFrame(f.place), shift: f.sea, rise: 1, time: 100), error: 1, slots: slots, empty: []) { asked.insert($0); return isOpen }
-            return tree.runs.filter { $0.place == 99 }.map { $0.first..<$0.first + $0.count }
+        let end = Int(b.mesh.parts[16].first + b.mesh.parts[16].count)
+        let skirt = Int(b.mesh.parts[16].first)
+        /// What is drawn of the tile, which tiles were asked for, one by one, and which were walked over in all.
+        func look(_ isOpen: Bool?, zoom: Double = 16.5) -> (runs: [Range<Int>], asked: [TileKey], visited: [Int], places: Int) {
+            let camera = MapCamera(middle: f.place, zoom: zoom, pitch: 0, bearing: 0, size: CGSize(width: 402, height: 874)), frame = WorldFrame(camera, anchor: LocalFrame(f.place), shift: f.sea, rise: 1, time: 100)
+            var asked: [TileKey] = []
+            if let isOpen { tree.choose(frame, error: 1, slots: slots, empty: []) { asked.append($0); return isOpen } } else { tree.choose(frame, error: 1, slots: slots, empty: []) }
+            return (tree.runs.filter { $0.place == 99 }.map { $0.first..<$0.first + $0.count }, asked, tree.visited, tree.places.count)
         }
-        let closed = runs(false), open = runs(true), skirt = Int(b.mesh.parts[16].first)
-        #expect(closed == [0..<end], "closed: \(closed) of \(end)")
-        #expect(open == [0..<b.mesh.drawn, skirt..<end], "open: \(open), up to \(b.mesh.drawn)")
-        #expect(asked == [b.sheet.key], "only a tile with an opening is asked for")
+        let closed = look(false), open = look(true), before = look(nil)
+        #expect(closed.runs == [0..<end], "closed: \(closed.runs) of \(end)")
+        #expect(open.runs == [0..<b.mesh.drawn, skirt..<end], "open: \(open.runs), up to \(b.mesh.drawn)")
+        // It walks over the same tiles as without the question, each of them once, and asks once, for the one that has an opening.
+        #expect(closed.asked == [b.sheet.key] && open.asked == [b.sheet.key])
+        #expect(before.visited.count > 11 && closed.visited == before.visited && open.visited == before.visited && Set(before.visited).count == before.visited.count, "\(before.visited.count) tiles")
+        #expect(closed.places == before.places && open.places == before.places)
+        // Where a finer tile has come for a quarter, each of the others is closed, too, and it is still asked for once.
+        slots[LandGrid.child(b.sheet.key, 0)] = LandSlot(try LandTests.sheet(LandGrid.child(b.sheet.key, 0), high: 3000) { _, _ in f.sea }, steps: .init(), place: 100, born: 0)
+        let some = look(false, zoom: 17.2), none = look(true, zoom: 17.2)
+        #expect(some.runs.filter { $0.contains(b.mesh.drawn) }.count == 3 && some.runs.allSatisfy { !$0.contains(b.mesh.drawn) || $0.contains(skirt - 1) } && some.asked.count == 1, "\(some.runs)")
+        #expect(none.runs.allSatisfy { !$0.overlaps(b.mesh.drawn..<skirt) } && some.visited == none.visited && some.visited.count == before.visited.count + 1, "\(none.runs)")
     }
 
     /// At every level it is cut at the mesh stays closed, and a tile without a mouth is not touched.
@@ -778,10 +789,12 @@ struct TunnelTests {
         let k = try #require(i.cells.keys.first), m = TunnelMesh(i, k)
         #expect(i.cells.count == 1 && m.few == TunnelMesh(only, k).indices.count && m.few < m.indices.count && m.few % 3 == 0)
         let at = LocalFrame(f.fronts[0].place), frame = WorldFrame(MapCamera(middle: f.fronts[0].place, zoom: 16, pitch: 60, bearing: 0, size: CGSize(width: 402, height: 874)), anchor: at, shift: 700, rise: 1)
-        func count(_ y: Double) -> Int { TunnelPart.count(m.indices.count, few: m.few, low: SIMD3(-50, y, 0), high: SIMD3(50, y + 50, 20), frame) }
+        func count(_ y: Double, wasNear: Bool = false) -> Int { TunnelPart.count(m.indices.count, few: m.few, low: SIMD3(-50, y, 0), high: SIMD3(50, y + 50, 20), frame, wasNear: wasNear) }
         // (the picture ends 1,700 m behind its middle; 1,300 m behind it is 2,300 m from the eye)
         #expect(count(0) == m.indices.count, "near")
         #expect(count(1300) == m.few, "\(count(1300)) of \(m.indices.count), without underpasses \(m.few)")
+        // (900 m behind it is 1,900 m from the eye: what is there stays, and what is not does not come yet)
+        #expect(count(900) == m.few && count(900, wasNear: true) == m.indices.count && count(1300, wasNear: true) == m.few, "on the border")
         #expect(count(3500) == 0 && count(-9000) == 0, "out of the picture")
     }
 
@@ -839,9 +852,8 @@ struct TunnelTests {
     @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func aTubeIsNotSeenThroughTheLand() async throws {
         let index = TunnelIndex(try #require(TunnelFile(try Self.file([Front()])))), folder = FileManager.default.temporaryDirectory.appending(path: "tunnel-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
-        // (the land behind the front is lower than the tube is high)
-        let level = LandTests.tile(4, low: 690, high: 710) { _, _ in 703 }
-        let feed = TileFeed(folder: folder, fetch: { url in url.path.hasSuffix(".terrain") ? (level, 200) : (Data(), url.path.hasSuffix(".json") ? 200 : 404) })
+        // (the land behind the front lies 20 cm lower than the tube is high: more than that the app's own is never, `TunnelIndex.changes`)
+        let feed = TileFeed(folder: folder, fetch: { url in url.path.hasSuffix(".terrain") ? (await Self.land(url) { $0.y < 0.4 ? 700 : 705.7 }, 200) : (Data(), url.path.hasSuffix(".json") ? 200 : 404) })
         let part = TunnelPart { index }, land = LandPart()
         let p = try #require(await WorldPicture(feed: feed) { r in r.add(land); r.add(part) })
         p.renderer.context.isSeen = true
@@ -852,7 +864,7 @@ struct TunnelTests {
             #expect(isThere)
             // (until it is there for good)
             for _ in 0..<40 { await p.draw(camera); try await Task.sleep(for: .milliseconds(20)) }
-            let some = (0..<70).flatMap { i in (0..<80).map { j in CGPoint(x: 60 + 4 * i, y: 200 + 6 * j) } }
+            let some = (0..<140).flatMap { i in (0..<160).map { j in CGPoint(x: 60 + 2 * i, y: 200 + 3 * j) } }
             return p.colours(some).count { simd_reduce_max($0) < 0.5 }
         }
         let (behind, before) = (try await dark(180), try await dark(0))
@@ -860,6 +872,13 @@ struct TunnelTests {
     }
 
     /// The part builds, draws a square once it is made, in one call, and gives its memory back.
+    /// The tile of an address, as high as metres round (46.8, 8.2) say; the finest there with a point every metre.
+    @MainActor static func land(_ url: URL, _ height: @Sendable (SIMD2<Double>) -> Double) -> Data {
+        let k = url.path.split(separator: "/").suffix(3).map { Int($0.prefix { $0.isNumber }) ?? 0 }
+        let r = LandGrid.rect(TileKey(k[0], k[1], k[2])), own = LocalFrame(CLLocationCoordinate2D(latitude: 46.8, longitude: 8.2))
+        let beside = SIMD2(max(0, r.west - own.x, own.x - r.east), max(0, r.north - own.y, own.y - r.south)) / own.metre
+        return LandTests.tile(k[0] > 16 && simd_length(beside) < 30 ? 64 : 4, low: 690, high: 710) { x, y in height(SIMD2(r.west + x * r.width - own.x, own.y - (r.south - y * r.height)) / own.metre) }
+    }
     @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func aMouthIsDrawn() async throws {
         let index = TunnelIndex(try #require(TunnelFile(try Self.file([Front()])))), folder = FileManager.default.temporaryDirectory.appending(path: "tunnel-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -880,6 +899,28 @@ struct TunnelTests {
     }
 
     /// A gallery is drawn where no tunnel's front is far and wide. And without room for it nothing is made again and again: what is made waits, and comes once there is room.
+    /// To and fro over the border of what is far away nothing comes and goes: a square comes some way before the place where it goes.
+    @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func nothingFlickersOnTheBorder() async throws {
+        #expect(!TunnelPart.isWithin(4200, 4500, was: false) && TunnelPart.isWithin(4200, 4500, was: true) && TunnelPart.isWithin(4000, 4500, was: false) && !TunnelPart.isWithin(4600, 4500, was: true))
+        let index = TunnelIndex(try #require(TunnelFile(try Self.file([Front()])))), folder = FileManager.default.temporaryDirectory.appending(path: "tunnel-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let part = TunnelPart { index }, p = try #require(await WorldPicture(feed: TileFeed(folder: folder, fetch: { _ in (Data(), 404) })) { r in r.add(LandPart()); r.add(part) })
+        p.renderer.context.isSeen = true
+        // (the camera looks north, over the southern edge of the front's square: so many metres before that is the picture's middle)
+        let square = GroundPages.rect(try #require(index.cells.keys.first)), edge = atan(sinh(.pi * (1 - 2 * square.south))) * 180 / .pi
+        func isThere(_ away: Double) -> Bool { p.prepare(p.camera(edge - away / 111_200, 8.2, 14, 60)); return part.numbers.squares == 1 }
+        #expect(isThere(-1000), "near")
+        let steps = Array(stride(from: -1000.0, through: 2000, by: 50)), gone = try #require(steps.first { !isThere($0) }), back = try #require(steps.reversed().first { isThere($0) })
+        #expect(gone - back > 300, "goes \(gone) m before the edge, comes \(back) m before it")
+        // And round each of the two places it stays as it is.
+        var changes = 0, last = isThere(back)
+        for i in 0..<40 { let now = isThere(back + (i % 2 == 0 ? 60 : -60)); if now != last { changes += 1 }; last = now }
+        #expect(last && changes == 0, "\(changes) changes where it comes")
+        _ = isThere(gone)
+        last = isThere(gone)
+        for i in 0..<40 { let now = isThere(gone + (i % 2 == 0 ? 60 : -60)); if now != last { changes += 1 }; last = now }
+        #expect(!last && changes == 0, "\(changes) changes where it goes")
+    }
     /// The tunnels' part is built after the first picture, and may take its time: until its front stands there in full no tile is open for it. The app's own land is, at a front of its own.
     @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func theLandWaitsForTheFront() async throws {
         let index = try #require(TunnelIndex.app), all = index.file.fronts.map { Self.number(0, index.file, $0) }, n = all.indices.min { all[$0] < all[$1] }!, f = index.file.fronts[n], folder = FileManager.default.temporaryDirectory.appending(path: "tunnel-\(UUID().uuidString)")
