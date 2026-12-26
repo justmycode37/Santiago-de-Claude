@@ -917,6 +917,7 @@ final class MapHost: NSObject {
     }
 
     private func refreshTheme(comingBack: Bool = false) {
+        guard !isClosed else { return }
         let now = readTheme()
         view.credit.show(now)
         placeCredit()

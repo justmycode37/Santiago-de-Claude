@@ -318,14 +318,16 @@ struct MapHostTests {
         }
         // Size change lifts curtain.
         do {
-            let (_, h, container) = makeHost()
+            let (m, h, container) = makeHost()
             defer { h.close() }
-            #expect(h.view.curtain is UIImageView)
-            container.frame = CGRect(x: 0, y: 0, width: 852, height: 393)
-            h.view.frame = container.bounds
-            h.view.setNeedsLayout()
-            h.view.layoutIfNeeded()
-            #expect(!(h.view.curtain is UIImageView))
+            withExtendedLifetime(m) {
+                #expect(h.view.curtain is UIImageView)
+                container.frame = CGRect(x: 0, y: 0, width: 852, height: 393)
+                h.view.frame = container.bounds
+                h.view.setNeedsLayout()
+                h.view.layoutIfNeeded()
+                #expect(!(h.view.curtain is UIImageView))
+            }
         }
         // Style change while !styleApplied replaces curtain with ground colour, not stale picture.
         do {
