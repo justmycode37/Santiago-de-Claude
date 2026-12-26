@@ -100,17 +100,16 @@ nonisolated struct TunnelMesh {
 
     /// Metres beside a lower way in the land is as low as that.
     private static let beside = 3.0
-    /// A part of a wall, as shares of it from its one end to the other, how far down it goes at both, and whether no tube is under it.
+    /// A part of a wall, as shares of it from its one end to the other, and how far down it goes at both.
     private struct Foot { var from: Double, to: Double, low: SIMD2<Double>, isUsual: Bool }
     /// How far down the wall of a front goes between two places, where it is `foot` below its floor elsewhere: as far below a way that goes in lower right beside it, since the land there is as low as that (under the walls beside the
-    /// road at Zürich's Langstrasse one saw the sky). And not down into a tube that passes under it: there it would hang from the ceiling. That only as far as the tube reaches, for beside it the land before the wall may lie lower;
-    /// but for a lower way all of it goes down: nobody sees what is too deep, and the land beside such a way rises as it likes.
+    /// road at Zürich's Langstrasse one saw the sky). And not down into a tube that passes under it: there it would hang from the ceiling. Each only as far as it is so: beside a tube the land before the wall may lie lower.
     /// - Parameter floor: at the two places
     private func feet(_ i: Int, _ a: SIMD2<Double>, _ b: SIMD2<Double>, floor: SIMD2<Double>) -> [Foot] {
-        let floor = floor + origin.z, p = SIMD2(origin.x, origin.y) + a * scale, way = (b - a) * scale, corner = simd_min(p, p + way), other = simd_max(p, p + way)
+        let floor = floor + origin.z, p = SIMD2(origin.x, origin.y) + a * scale, way = (b - a) * scale, least = simd_min(p, p + way), most = simd_max(p, p + way)
         /// What passes there, piece by piece: how far along that and to its right a share of the wall is, and how high it is there: at the wall's first place, and how much more at the other.
         var some: [(along: SIMD2<Double>, beside: SIMD2<Double>, z: SIMD2<Double>, long: Double, half: Double, high: Double, isBefore: Bool)] = [], cuts = [0.0, 1]
-        for w in ways where w.front != i && w.from.x <= other.x && w.from.y <= other.y && w.to.x >= corner.x && w.to.y >= corner.y {
+        for w in ways where w.front != i && w.from.x <= most.x && w.from.y <= most.y && w.to.x >= least.x && w.to.y >= least.y {
             for (k, (s, e)) in zip(w.line, w.line.dropFirst()).enumerated() {
                 let long = simd_distance(SIMD2(s.x, s.y), SIMD2(e.x, e.y))
                 guard long > 0.01 else { continue }
@@ -121,22 +120,22 @@ nonisolated struct TunnelMesh {
             }
         }
         let shortest = 0.02 / max(0.02, simd_length(way))
-        var out: [Foot] = [], from = 0.0, least = Double.infinity
+        var out: [Foot] = [], from = 0.0
         for to in cuts.sorted() where to == 1 || to > from + shortest && to < 1 - shortest {
             let middle = (from + to) / 2, ends = SIMD2(from, to), own = floor.x + (floor.y - floor.x) * ends, there = (own.x + own.y) / 2
-            var ceiling: SIMD2<Double>?
+            var low = own - Self.foot, ceiling: SIMD2<Double>?, isUsual = true
             for w in some where (0...w.long).contains(w.along.x + w.along.y * middle) {
                 let beside = abs(w.beside.x + w.beside.y * middle), z = w.z.x + w.z.y * ends, high = (z.x + z.y) / 2
-                if w.isBefore { if beside > w.half, beside < w.half + Self.beside, high > there - 6 { least = min(least, z.x - Self.foot, z.y - Self.foot) } }
-                else if beside < w.half + 0.1, high + w.high < there + 0.3 { ceiling = simd_max(ceiling ?? z + (w.high + 0.05), z + (w.high + 0.05)) }
+                if w.isBefore { if beside > w.half, beside < w.half + Self.beside, high > there - 6 { (low, isUsual) = (simd_min(low, z - Self.foot), false) } }
+                else if beside < w.half + 0.1, high + w.high < there + 0.3 { (ceiling, isUsual) = (simd_max(ceiling ?? z + (w.high + 0.05), z + (w.high + 0.05)), false) }
             }
             // (no higher than right below its own floor, where a crown comes up to that)
-            let low = ceiling.map { simd_max(own - Self.foot, simd_min($0, own - 0.1)) } ?? own - Self.foot
-            if ceiling == nil, let last = out.last, last.isUsual { (out[out.count - 1].to, out[out.count - 1].low.y) = (to, low.y) } else { out.append(Foot(from: from, to: to, low: low, isUsual: ceiling == nil)) }
+            if let ceiling { low = simd_max(low, simd_min(ceiling, own - 0.1)) }
+            low -= origin.z
+            if isUsual, let last = out.last, last.isUsual { (out[out.count - 1].to, out[out.count - 1].low.y) = (to, low.y) } else { out.append(Foot(from: from, to: to, low: low, isUsual: isUsual)) }
             from = to
             if to == 1 { break }
         }
-        for k in out.indices { out[k].low = (out[k].isUsual ? simd_min(out[k].low, SIMD2(least, least)) : out[k].low) - origin.z }
         return out
     }
 
@@ -165,15 +164,15 @@ nonisolated struct TunnelMesh {
         let floor = mouths.map { $0.line[0].z }.min()!
         /// Of each opening on the wall: its outline, from left to right.
         let holes = mouths.map { m in Self.opening(m.hole).map { SIMD2(m.middle + $0.x / m.share, m.line[0].z + $0.y) } }
-        var strips: [(from: Double, to: Double, low: SIMD2<Double>, isOver: Bool)] = [], at = line[0].x
+        var strips: [(from: Double, to: Double, low: SIMD2<Double>)] = [], at = line[0].x
         func solid(_ to: Double) {
             let cuts = [at] + line.map(\.x).filter { $0 > at + 0.01 && $0 < to - 0.01 } + [to]
-            for (p, q) in zip(cuts, cuts.dropFirst()) where q > p + 0.01 { strips += feet(i, f.right * p, f.right * q, floor: SIMD2(floor, floor)).map { (p + (q - p) * $0.from, p + (q - p) * $0.to, $0.low, false) } }
+            for (p, q) in zip(cuts, cuts.dropFirst()) where q > p + 0.01 { strips += feet(i, f.right * p, f.right * q, floor: SIMD2(floor, floor)).map { (p + (q - p) * $0.from, p + (q - p) * $0.to, $0.low) } }
             at = max(at, to)
         }
         for h in holes {
             solid(h[0].x)
-            for (p, q) in zip(h, h.dropFirst()) where q.x > p.x + 0.001 { strips.append((p.x, q.x, SIMD2(p.y, q.y), true)) }
+            for (p, q) in zip(h, h.dropFirst()) where q.x > p.x + 0.001 { strips.append((p.x, q.x, SIMD2(p.y, q.y))) }
             at = max(at, h[h.count - 1].x)
         }
         solid(line[line.count - 1].x)
@@ -192,8 +191,7 @@ nonisolated struct TunnelMesh {
             quad([place(p.x, -brim, p.y - thick), place(q.x, -brim, q.y - thick), place(q.x, 0, q.y - thick), place(p.x, 0, p.y - thick)], -up)
             quad([place(p.x, -brim, p.y), place(q.x, -brim, q.y), place(q.x, wall, q.y), place(p.x, wall, p.y)], up)
         }
-        // (as far down as the wall there; where it ends at an opening's edge that is over the opening)
-        for (e, n, foot) in [(line[0], -side, strips.first.map { $0.isOver ? floor - Self.foot : $0.low.x }), (line[line.count - 1], side, strips.last.map { $0.isOver ? floor - Self.foot : $0.low.y })] {
+        for (e, n, foot) in [(line[0], -side, strips.first?.low.x), (line[line.count - 1], side, strips.last?.low.y)] {
             let foot = foot ?? floor - Self.foot
             quad([place(e.x, 0, foot), place(e.x, wall, foot), place(e.x, wall, e.y), place(e.x, 0, e.y)], n)
             quad([place(e.x, -brim, e.y - thick), place(e.x, 0, e.y - thick), place(e.x, 0, e.y), place(e.x, -brim, e.y)], n)
