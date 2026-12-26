@@ -211,10 +211,13 @@ final class WorldRenderer {
             startRest()
             return
         }
+        // If land is already ready, `prepare()` will draw the first 3D frame on the next tick and call `startRest()`.
+        // If `prepare()` sees no land yet, it calls `startRest()` right after `LandPart.prepare()` queues tile fetches.
+        // This short fallback covers flat maps or headless callers where `prepare()` is not invoked.
         guard !restScheduled else { return }
         restScheduled = true
         builds.append(Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(35))
+            try? await Task.sleep(for: .milliseconds(50))
             guard !Task.isCancelled else { return }
             self?.startRest()
         })
@@ -412,7 +415,11 @@ final class WorldRenderer {
         sight.before(commands)
         // (also while the flat map waits for them: only what is copied is there, and without that the wait would always be the longest)
         for p in parts { p.before(commands, frame, context) }
-        guard blend > 0, let targets = targets(pixels) else { follow(again || !settled); return }
+        guard blend > 0, let targets = targets(pixels) else {
+            if isFirstBuilt, !deferred.isEmpty { startRest() }
+            follow(again || !settled)
+            return
+        }
 
         let q = Float(context.quality.resolution), used = SIMD2<Float>((SIMD2<Float>(pixels) * q).rounded(.up))
         part = used / SIMD2<Float>(pixels)
