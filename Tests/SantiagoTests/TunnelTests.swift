@@ -485,7 +485,7 @@ struct TunnelTests {
             let data = LandTests.tile(level == 17 ? 60 : 120, low: 680, high: 1200, normals: true) { _, y in let n = north(1 - y); return n < 1 ? 700 + n * climb : min(1199, 708 + (n - 1) * 3) }
             let raw = try LandMesh(QuantizedMesh(data), key)
             var points = raw.points
-            for i in points.indices { let n = north(Double(points[i].y & 0x7fff) / 32767); points[i].lean = SIMD2(0, n < 1 ? -Int8(climb * 127) : -120) }
+            for i in points.indices { let n = north(Double(points[i].y & 0x7fff) / 32767); points[i].lean = LandMesh.Point.lean(SIMD2(0, n < 1 ? -Float(climb) : -0.95), wall: 0) }
             let land = LandMesh(low: raw.low, range: raw.range, Array(points[..<(points.firstIndex { $0.x & LandMesh.hang != 0 } ?? points.count)]), Array(raw.triangles[..<Int(raw.parts[16].first)]))
             return (key, try LandCut.apply(index.cuts(in: r, level: level), to: land.blob(), key), { x, y in SIMD2((r.west + Double(x & 0x7fff) / 32767 * r.width - own.x) / own.metre, north(Double(y & 0x7fff) / 32767)) })
         }
@@ -1052,7 +1052,7 @@ struct TunnelTests {
         let close = try walls(Front(lat: 46.8 - 10 * north, lon: 8.2 + 4 * east, sea: 694.2, side: 3, wings: []))
         #expect(abs(close.at(2.6...6.05) - 699.9) < 0.06, "\(close.at(2.6...6.05))")
         // A wall beside the way in that crosses a tube is up only over that.
-        let way = Front(wings: [[4, -0.5, 4, -14, 7, 2]]), index = TunnelIndex(try #require(TunnelFile(try Self.file([way, Front(lat: 46.8 - 8 * north, lon: 8.2 + 10 * east, sea: 693, turn: 90, side: 3, wings: [])]))))
+        let way = Front(wings: [[4, -0.5, 4, -14, 7, 2]]), index = TunnelIndex(try #require(TunnelFile(try Self.file([way, Front(lat: 46.8 - 8 * north, lon: 8.2 + 10 * east, sea: 693, turn: 90, side: 3, wings: [], holes: [Hole(before: SIMD3(8, 0, 0), line: [SIMD3(0, 0, 0), SIMD3(-20, 0, 0.2), SIMD3(-36, 0, 0.4)])])]))))
         let wing = index.cells.keys.flatMap { triangles(TunnelMesh(index, $0), round: index.file.fronts[0].place) }.filter { t in t.v[0].tone == TunnelMesh.wall && t.p.allSatisfy { abs($0.x - 4) < 0.03 && $0.y < -0.4 && $0.y > -14.1 } }
         func foot(_ y: ClosedRange<Double>) -> Double { wing.filter { $0.p.allSatisfy { y.contains($0.y) } }.flatMap { $0.p.map(\.z) }.min() ?? .nan }
         #expect(abs(foot(-5.25 ... -0.4) - 698.4) < 0.1 && foot(-10.85 ... -5.15) > 698.9 && abs(foot(-14.1 ... -10.75) - 698.4) < 0.1, "\(foot(-5.25 ... -0.4)), \(foot(-10.85 ... -5.15)), \(foot(-14.1 ... -10.75))")
