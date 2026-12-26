@@ -166,8 +166,7 @@ final class HikeStore {
 
     /// Opens a hike of yours at once, a signed route once it is loaded.
     func open(_ id: String) {
-        opening?.cancel()
-        isLoading = false
+        stopOpening()
         if let own = mine.first(where: { $0.id == id }) { return show(own) }
         guard id.hasPrefix("s:") else { return }
         isLoading = true
@@ -194,11 +193,17 @@ final class HikeStore {
         setOut(on: hike)
     }
 
+    /// The list was left: a route still on its way is not opened any more.
+    func stopOpening() {
+        opening?.cancel()
+        isLoading = false
+    }
+
     /// Back to the list, and off the map.
     func close() {
-        opening?.cancel()
+        stopOpening()
         measuring?.cancel()
-        (shown, isLoading, heights, touched, underway, isAround) = (nil, false, .loading, nil, nil, false)
+        (shown, heights, touched, underway, isAround) = (nil, .loading, nil, nil, false)
         look()
     }
 

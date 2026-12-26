@@ -521,8 +521,8 @@ final class SportStore {
     }
 
     /// "Lifts are usually closed now.", under a way on skis asked for now.
-    var closedNote: String? {
-        sport == .ski && way?.trip == nil && way?.route != nil && !SportTrip.areLiftHours(now()) ? String(localized: "Lifts are usually closed now.") : nil
+    func closedNote(_ way: Way) -> String? {
+        sport == .ski && way.trip == nil && way.route != nil && !SportTrip.areLiftHours(now()) ? String(localized: "Lifts are usually closed now.") : nil
     }
 
     // MARK: On the map

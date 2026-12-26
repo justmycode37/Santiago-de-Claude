@@ -8,18 +8,20 @@ struct SportWayScreen: View {
     @Environment(Outdoors.self) private var outdoors
     @Environment(\.accessibilityReduceMotion) private var still
     @State private var showsSteps = false
+    /// What is on it, also while it slides away: the store has none any more then.
+    @State private var last: SportStore.Way?
     /// How many options stand side by side.
     @State private var columns = 3
     @ScaledMetric(relativeTo: .body) private var narrow = 84.0
 
     var body: some View {
-        let store = outdoors.store(sport), way = store.way
+        let store = outdoors.store(sport), way = store.way ?? last
         MapPanel {
             head(way)
             if let way {
                 if let route = way.route {
                     options(store, way)
-                    if let closed = store.closedNote { note(closed) }
+                    if let closed = store.closedNote(way) { note(closed) }
                     if sport == .mtb { Text(verbatim: SportText.summary(route)).type(14).foregroundStyle(Palette.barText).padding(.top, 8) }
                     pace(store)
                     steps(store, route)
@@ -33,6 +35,7 @@ struct SportWayScreen: View {
         .accessibilityLabel(Text(verbatim: sport.routeTitle))
         // (the map shows the whole way over the card, however high that is)
         .onChange(of: showsSteps) { _, _ in store.showWhole() }
+        .onChange(of: store.way, initial: true) { _, now in if let now { last = now } }
         // (another way chosen, or another speed: the card may grow or shrink, the map stays)
         .onChange(of: way) { was, now in if now?.leavesMap(after: was) == true { app.map.letGo() } }
     }

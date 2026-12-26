@@ -170,7 +170,9 @@ struct OutdoorStores: ViewModifier {
             .onChange(of: way(outdoors.bike)) { _, _ in outdoors.bikeTrip.follow() }
             .onChange(of: app.map.visibleBounds, initial: true) { _, _ in showRegion() }
             .onChange(of: app.path) { old, new in follow(old, new) }
-            .onChange(of: app.to?.id) { _, _ in follow(app.path, app.path) }
+            // (once the sheet is gone, so that it does not empty on its way out)
+            .onChange(of: app.stillOpen) { _, _ in followHikes() }
+            .onChange(of: app.to?.id) { _, _ in followHikes() }
             .onChange(of: outdoors.ski.isShown) { _, _ in showWay(outdoors.ski) }
             .onChange(of: outdoors.bike.isShown) { _, _ in showWay(outdoors.bike) }
             .onChange(of: outdoors.hikes.fit) { _, _ in showHike() }
@@ -190,19 +192,23 @@ struct OutdoorStores: ViewModifier {
 
     // MARK: The sheet and the map in step
 
-    /// A way or a hike goes from the map with its screen.
+    /// A way goes from the map with its card, and what was closed looks for nothing more.
     private func follow(_ old: [SheetRoute], _ new: [SheetRoute]) {
         func left(_ route: OutdoorRoute) -> Bool { old.contains(.outdoor(route)) && !new.contains(.outdoor(route)) }
         for s in outdoors.sports.map(\.store) where left(.way(s.sport)) && s.isShown {
             if s.way?.trip == nil { s.close() } else { s.isShown = false }
         }
-        let hikes = outdoors.hikes, isList = new.contains(.outdoor(.hikes))
+        if !new.contains(.outdoor(.hikes)) { outdoors.hikes.stopOpening() }
+        if let day = outdoors.skiDays.day, !new.contains(.outdoor(.skiDay(day.areaID))) { day.close() }
+    }
+
+    /// A hike goes from the map with its card, and the routes in view are looked for as long as the list is there.
+    private func followHikes() {
+        let hikes = outdoors.hikes, open = app.stillOpen, isList = open.contains(.outdoor(.hikes))
         if !isList { hikes.closeList() }
         // (the trail stays under the way to its start)
-        let isWanted = hikes.shown.map { new.contains(.outdoor(.hike($0.id))) || app.showsJourney && app.to?.id == hikes.start(of: $0).id }
-        if isWanted == false || hikes.isLoading && !isList { hikes.close() }
+        if let hike = hikes.shown, !open.contains(.outdoor(.hike(hike.id))), !(app.showsJourney && app.to?.id == hikes.start(of: hike).id) { hikes.close() }
         if isList, !hikes.isListOpen { hikes.openList() }
-        if let day = outdoors.skiDays.day, !new.contains(.outdoor(.skiDay(day.areaID))) { day.close() }
     }
 
     /// The part of a journey that was tapped, or a way that is over.

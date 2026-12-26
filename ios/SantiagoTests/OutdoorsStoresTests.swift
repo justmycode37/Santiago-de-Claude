@@ -142,7 +142,7 @@ final class OutdoorsStoresTests: XCTestCase {
         XCTAssertEqual(w?.options.count, 2)
         XCTAssertEqual(w?.chosen, 1)
         XCTAssertNil(w?.message)
-        XCTAssertNil(s.closedNote)
+        XCTAssertNil(w.flatMap(s.closedNote))
         // another pace keeps the difficulty chosen
         s.choose(0)
         let easier = s.way?.route?.hardest, fit = s.way?.fit, slow = s.way?.route?.seconds ?? 0
@@ -1055,9 +1055,13 @@ final class OutdoorsStoresTests: XCTestCase {
         await wait("no heights") { s.heights == .none }
         XCTAssertEqual(s.minutes, Hike.minutes(km: s.shown?.km ?? 0, up: 0, down: 0))
         s.close()
+        s.open("s:38.01")
+        s.stopOpening()
+        XCTAssertFalse(s.isLoading)
         s.open("s:1.01")
         await wait("the failure") { s.message != nil }
         XCTAssertEqual(s.message, "Could not load that route from swisstopo.")
+        XCTAssertNil(s.shown, "the list was left before it was there")
 
         let offline = hikes()
         offline.query = "x"
