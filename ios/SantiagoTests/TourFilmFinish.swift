@@ -331,7 +331,7 @@ import simd
     inline float bar(float2 p, float2 a, float2 b) { float2 d = b - a; return length(p - a - d * saturate(dot(p - a, d) / dot(d, d))); }
     inline float3 over(float3 c, float3 on, float a) { return mix(c, on, saturate(a)); }
     inline float3 signs(float3 c, float2 at, float away, constant int& count, device const Sign* marks, bool night, texture2d<float> plate) {
-        float3 line = night ? float3(0.898) : float3(0.267), card = night ? float3(0.129) : float3(1), accent = night ? float3(0.396, 0.710, 0.808) : float3(0.090, 0.420, 0.529);
+        float3 card = night ? float3(0.129) : float3(1), accent = night ? float3(0.396, 0.710, 0.808) : float3(0.090, 0.420, 0.529), line = accent;
         for (int i = 0; i < count; i++) {
             Sign s = marks[i];
             float2 d = at - s.at.xy;
@@ -339,7 +339,7 @@ import simd
             if (max(abs(d.x), abs(d.y)) > r + 16) continue;
             int kind = int(s.at.w);
             // (as the app does it, a line is seen faintly through what stands before it)
-            float shown = kind < 2 && away > 0 && 1 / away < 1 / s.more.z - 0.8 ? 0.36 : 1, l = length(d);
+            float shown = (kind < 2 && away > 0 && 1 / away < 1 / s.more.z - 0.8 ? 0.36 : 1) * s.more.w, l = length(d);
             if (kind == 0) c = over(c, line, (r + 0.5 - l) * shown);
             else if (kind == 1) {
                 float2 u = s.more.xy, q = float2(dot(d, float2(-u.y, u.x)), -dot(d, u)) / 3;

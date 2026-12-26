@@ -34,6 +34,8 @@ struct TourFilmTests {
         var sun: [Double]?, lit: [Double]?, shade: Double?
         /// Where no trees are drawn: `[along, right, metres round it]`.
         var bare: [[Double]]?
+        /// Where no houses are drawn, which would stand before all else: `[along from, to, right from, to]`.
+        var gone: [[Double]]?
         /// Metres round the camera, wherever it comes along, without trees; 60 if it is not said.
         var clear: Double?
         /// How much of `forward` there is (`WorldUniforms`).
@@ -177,13 +179,15 @@ struct TourFilmTests {
                 let own = t.at.flatMap { FilmTrack(tracks, at: $0, toward: (t.toward ?? shot.toward) + (t.against == true ? 180 : 0)) } ?? way
                 return (t, own, make)
             }
-            // (the houses over what is cut open: by their place, with a number none of them has)
-            var cut: FilmCut?
-            if let w = shot.walk {
-                cut = try FilmCut(w, toward: shot.toward, main.picture.renderer.gpu.device)
-                let axis = FilmAxis(toward: shot.toward), c = [[0, 2], [1, 2], [1, 3], [0, 3]].map { axis.back(SIMD2(w.clear[$0[0]], w.clear[$0[1]])) }
-                for s in sides { s.picture.renderer.context.replace(["ID_00000000-F11D"], by: Footprint(LocalFrame(CLLocationCoordinate2D(latitude: shot.at[0], longitude: shot.at[1])), [(c[0], c[1], c[2]), (c[0], c[2], c[3])])) }
+            // (houses are left out by their place, with a number none of them has)
+            func corner(_ a: Double, _ r: Double) -> SIMD2<Double> { LocalFrame(way.place(0, right: 0, up: 0).at).metres(way.place(a, right: r, up: 0).at) }
+            let gone = ((shot.gone ?? []) + (shot.walk.map { [$0.clear] } ?? [])).flatMap { g in
+                let c = shot.sea == nil ? [corner(g[0], g[2]), corner(g[1], g[2]), corner(g[1], g[3]), corner(g[0], g[3])] : [SIMD2(g[0], g[2]), SIMD2(g[1], g[2]), SIMD2(g[1], g[3]), SIMD2(g[0], g[3])].map { FilmAxis(toward: shot.toward).back($0) }
+                return [(c[0], c[1], c[2]), (c[0], c[2], c[3])]
             }
+            for s in sides { s.picture.renderer.context.replace(["ID_00000000-F11D"], !gone.isEmpty, by: Footprint(LocalFrame(way.place(0, right: 0, up: 0).at), gone)) }
+            var cut: FilmCut?
+            if let w = shot.walk { cut = try FilmCut(w, toward: shot.toward, main.picture.renderer.gpu.device) }
             /// Where all is at a moment: both cameras, and the lamps.
             func stage(_ t: Double) -> (cameras: [MapCamera], eyes: [(at: CLLocationCoordinate2D, sea: Double)], lamps: () -> [TourFilmFinish.Lamp]) {
                 let front = shot.rides == true ? trains.first.map { FilmTrack.key($0.0.front, t, isEven: true)[0] } ?? 0 : 0

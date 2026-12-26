@@ -30,7 +30,7 @@ nonisolated struct FilmAxis: Sendable {
 }
 
 @MainActor final class FilmCut {
-    enum Tone: Float { case floor, wall, shop, slab, tread, riser, rim, block, roof, dark }
+    enum Tone: Float { case floor, wall, shop, slab, tread, riser, rim, hall, room }
     let frame: LocalFrame, walk: FilmWalk, route: StationRouter.Route, line: [SIMD3<Double>], lengths: [Double]
     private let corners: any MTLBuffer, count: Int, mask: any MTLBuffer, masked: Int
     private let axis: FilmAxis, device: any MTLDevice
@@ -169,13 +169,29 @@ nonisolated struct FilmAxis: Sendable {
                 }
             }
         }
-        // The rooms of the hall, cut at the height of a door.
+        // The hall and its rooms, cut a little over the height of a table, open where the way goes through.
+        let steps = zip(line, line.dropFirst()).flatMap { a, b in stride(from: 0, to: 1, by: 0.7 / max(0.7, simd_distance(a, b))).map { SIMD2(a.x, a.y) + SIMD2(b.x - a.x, b.y - a.y) * $0 } }
+        func fence(_ ring: Ring, _ high: Double) {
+            for (a, b) in zip(ring, ring.dropFirst() + [ring[0]]) {
+                let long = simd_distance(a, b), n = max(1, Int((long / 0.5).rounded())), side = long > 0 ? SIMD2(-(b - a).y, (b - a).x) / long * 0.17 : .zero
+                for i in 0..<n {
+                    let p = a + (b - a) * (Double(i) / Double(n)), q = a + (b - a) * (Double(i + 1) / Double(n)), mid = (p + q) / 2
+                    if steps.contains(where: { simd_distance($0, mid) < 2.6 }) || open.contains(where: { isIn(mid, $0) }) { continue }
+                    let z = top(mid), h = z + high
+                    for s in [side, -side] { quad(at(p + s, z - 0.4), at(q + s, z - 0.4), at(q + s, h), at(p + s, h), .wall) }
+                    quad(at(p + side, h), at(q + side, h), at(q - side, h), at(p - side, h), .rim)
+                }
+            }
+        }
+        for a in m.areas where a.level == 0 && a.kind == .floor && a.ring.count > 2 && isNear(a.ring) {
+            for t in ears(a.ring) { for p in t { put(at(p, top(p) + 0.1), .hall) } }
+            fence(a.ring, 1.2)
+        }
         for a in m.areas where a.level == 0 && a.kind == .room && a.ring.count > 2 && isNear(a.ring) {
             let mid = a.ring.reduce(SIMD2<Double>(), +) / Double(a.ring.count)
             guard axis(mid).x < 0, !open.contains(where: { o in isIn(mid, o) || a.ring.contains { isIn($0, o) } }) else { continue }
-            let z = top(mid)
-            for (p, q) in zip(a.ring, a.ring.dropFirst() + [a.ring[0]]) { quad(at(p, z - 0.5), at(q, z - 0.5), at(q, z + 2.6), at(p, z + 2.6), .block) }
-            for t in ears(a.ring) { for p in t { put(at(p, z + 2.6), .roof) } }
+            for t in ears(a.ring) { for p in t { put(at(p, top(p) + 0.16), .room) } }
+            fence(a.ring, 1.2)
         }
         (count, masked) = (out.count, hole.count)
         guard let c = device.makeBuffer(bytes: out, length: out.count * 16, options: .storageModeShared), let h = device.makeBuffer(bytes: hole, length: hole.count * 16, options: .storageModeShared), let s = Self.sign(w.platform, device) else { return nil }
@@ -244,14 +260,14 @@ nonisolated struct FilmAxis: Sendable {
             return simd_normalize(q.at - p.at + SIMD2(1e-9, 0))
         }
         var out: [Sign] = []
-        func add(_ s: Double, _ kind: Float, _ size: Double, _ way: SIMD2<Double> = SIMD2(0, -1), up: Double = 0.12) {
+        func add(_ s: Double, _ kind: Float, _ size: Double, _ way: SIMD2<Double> = SIMD2(0, -1), up: Double = 0.18) {
             guard let p = see(place(s) + SIMD3(0, 0, up)), p.at.x > -200, p.at.x < pixels.x / down + 200, p.at.y > -200, p.at.y < pixels.y / down + 200 else { return }
-            out.append(Sign(at: SIMD4(Float(p.at.x), Float(p.at.y), Float(size * point * (kind == 0 ? min(1.25, max(0.55, middle / p.away)) : 1)), kind), more: SIMD4(Float(way.x), Float(way.y), Float(1 / p.away), 1)))
+            out.append(Sign(at: SIMD4(Float(p.at.x), Float(p.at.y), Float(size * point * (kind == 0 ? min(1.25, max(0.55, middle / p.away)) : 1)), kind), more: SIMD4(Float(way.x), Float(way.y), Float(1 / p.away), kind < 2 && s < here ? 0.35 : 1)))
         }
         // (as far from each other as in the app, but the same all along the shot: they do not wander)
         let period = Self.period, each = Self.period * 6
-        for s in stride(from: 0, through: whole, by: period) { add(s, 0, 3) }
-        for s in stride(from: each * 0.75, through: whole - 1, by: each) where abs(s - here) * metre > 22 * point { add(s, 1, 6.5, toward(s, 0.6)) }
+        for s in stride(from: 0, through: whole, by: period) { add(s, 0, 4.2) }
+        for s in stride(from: each * 0.75, through: whole - 1, by: each) where abs(s - here) * metre > 22 * point { add(s, 1, 8, toward(s, 0.6)) }
         add(here, 2, 48, toward(here, 2.5))
         if let p = see(SIMD3(axis.back(SIMD2(walk.sign[0], walk.sign[1])), walk.top + walk.sign[2])) { out.append(Sign(at: SIMD4(Float(p.at.x), Float(p.at.y), 72, 4), more: SIMD4(0, -1, Float(1 / p.away), 1))) }
         add(here, 3, 11)
@@ -291,13 +307,13 @@ nonisolated struct FilmAxis: Sendable {
             body(e)
             e.endEncoding()
         }
-        pass(t.colour, t.depth) { e in
-            e.setRenderPipelineState(draws); e.setDepthStencilState(nearest); e.setVertexBuffer(corners, offset: 0, index: 1)
-            e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: count)
-        }
         pass(nil, t.mask) { e in
             e.setRenderPipelineState(hides); e.setDepthStencilState(nearest); e.setVertexBuffer(mask, offset: 0, index: 1)
             e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: masked)
+        }
+        pass(t.colour, t.depth) { e in
+            e.setRenderPipelineState(draws); e.setDepthStencilState(nearest); e.setVertexBuffer(corners, offset: 0, index: 1); e.setFragmentTexture(t.mask, index: 0)
+            e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: count)
         }
         pass(t.whole, t.away) { e in
             e.setRenderPipelineState(joins); e.setDepthStencilState(always)
@@ -320,10 +336,12 @@ nonisolated struct FilmAxis: Sendable {
         o.tone = int(c.w + 0.5);
         return o;
     }
-    fragment float4 cutFragment(Out in [[stage_in]], constant View& v [[buffer(0)]]) {
-        // floor, wall, shop, slab, tread, riser, rim, block, roof, dark
-        const float3 day[] = {float3(0.93, 0.925, 0.91), float3(0.965), float3(0.76, 0.81, 0.84), float3(0.74, 0.75, 0.76), float3(0.95), float3(0.80), float3(0.50, 0.52, 0.54), float3(0.93), float3(0.70, 0.72, 0.74), float3(0.35)};
-        const float3 night[] = {float3(0.375, 0.365, 0.345), float3(0.33, 0.325, 0.31), float3(0.42, 0.37, 0.31), float3(0.17, 0.175, 0.18), float3(0.42, 0.41, 0.39), float3(0.27, 0.265, 0.26), float3(0.46, 0.48, 0.50), float3(0.20, 0.205, 0.21), float3(0.27, 0.28, 0.29), float3(0.03)};
+    fragment float4 cutFragment(Out in [[stage_in]], constant View& v [[buffer(0)]], depth2d<float> mask [[texture(0)]]) {
+        // (the floor of the street has a hole where one looks down)
+        if (in.tone >= 7 && mask.read(uint2(in.at.xy)) > 0) discard_fragment();
+        // floor, wall, shop, slab, tread, riser, rim, hall, room
+        const float3 day[] = {float3(0.93, 0.925, 0.91), float3(0.965), float3(0.76, 0.81, 0.84), float3(0.74, 0.75, 0.76), float3(0.95), float3(0.80), float3(0.42, 0.46, 0.49), float3(0.885, 0.915, 0.925), float3(0.80, 0.84, 0.86)};
+        const float3 night[] = {float3(0.375, 0.365, 0.345), float3(0.33, 0.325, 0.31), float3(0.42, 0.37, 0.31), float3(0.17, 0.175, 0.18), float3(0.42, 0.41, 0.39), float3(0.27, 0.265, 0.26), float3(0.52, 0.55, 0.57), float3(0.215, 0.235, 0.245), float3(0.27, 0.285, 0.295)};
         float3 n = normalize(cross(dfdx(in.p), dfdy(in.p)));
         if (dot(n, in.p) > 0) n = -n;
         float3 c = v.sun.w > 0 ? night[in.tone] : day[in.tone];
