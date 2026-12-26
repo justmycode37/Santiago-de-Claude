@@ -50,8 +50,7 @@ loaded (`src/inline/look.ts` sets `<html data-look="13">` and adds `shell.css`; 
 Each page's file has one entry, `start(host)`, called once by the frame; `strip`, `keys` and `trip` have `start()` as
 well. A piece with its own stylesheet loads it from that entry, and puts `:root[data-look]` before every rule.
 
-`explore/` and `src/explore/photos.ts` are made by `node tools/explore-from-ios.mts` (macOS) from the iPhone app's
-lists and photos. Each photo's author and licence are in `photos.ts` and at the end of the page.
+`explore/` is made by `node tools/explore-from-ios.mts` (macOS) from the iPhone app's lists and photos; how the page works: [explore.md](explore.md).
 
 ## A journey, and following it
 
