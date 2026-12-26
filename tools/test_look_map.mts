@@ -5,7 +5,7 @@ import path from 'node:path';
 import type { LayerSpecification, StyleSpecification } from 'maplibre-gl';
 import { toEcef } from '../src/building-tiles.ts';
 import { GROUND, groundStyle } from '../src/app/map13-ground.ts';
-import { CALM, HOUSES, LEAST, WINDOW, pacer } from '../src/app/map13-pace.ts';
+import { CALM, HOUSES, LEAST, WINDOW, isCovered, pacer } from '../src/app/map13-pace.ts';
 import { routeLook } from '../src/app/map13-route.ts';
 import { TONES, sign13 } from '../src/app/map13-signs.ts';
 import { areaSigns13, isStreet, placeProps13, sportLayers13, sportStrength } from '../src/app/map13-sport.ts';
@@ -118,6 +118,12 @@ test('a long calm stretch brings one level back, once a visit; a pause is no slo
 });
 test('fewer houses with each level, all of them without the switch', () => { eq(HOUSES[0], 1); eq(HOUSES.length, LEAST + 1); assert(HOUSES.every((v, i) => !i || v < HOUSES[i - 1])); });
 
+test('behind Now and Explore the map is not drawn on, unless it is seen: beside them on a desktop, or while something needs it', () => {
+  deepEq([{ page: 'now', size: 'phone' }, { page: 'explore', size: 'between' }].map(isCovered), [true, true]);
+  deepEq([{ page: 'map', size: 'phone' }, { page: 'now', size: 'phone', busy: '' }, { page: 'now', size: 'desktop' }, {}].map(isCovered), [false, false, false, false]);
+  const loop = /function loopFrame[\s\S]*?\n}/.exec(read('src/app/live-vehicles.ts'))![0];
+  assert(loop.indexOf('isCovered(') > 0 && loop.indexOf('isCovered(') < loop.indexOf('driveOn('), 'the vehicles ask first');
+});
 group('Trees');
 const BERN: LngLat = [7.4391, 46.949];
 function i3dm(trees: [lng: number, lat: number, ground: number, tall: number][]): Uint8Array {
