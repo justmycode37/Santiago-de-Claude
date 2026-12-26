@@ -686,9 +686,17 @@ class Under:
             a, b, of = l.pieces(some, 4.0)
             if not len(a): continue
             half = np.zeros(len(l.first), float); half[some] = wide / 2 + (1.0 if what != "water" else 0.0)
-            far, k = cKDTree(((a + b) / 2)[:, :2]).query(P[:, :2], 10, distance_upper_bound=9.0)
-            ok = np.isfinite(far)
-            x, y = np.repeat(np.arange(len(P)), 10)[ok.ravel()], k[ok]
+            tree, x, y = cKDTree(((a + b) / 2)[:, :2]), [], []
+            # (a way drawn in short steps, as the bridge's own, may be all of the nearest ones: there more are asked for)
+            rest = np.arange(len(P))
+            for many in (10, 40):
+                far, k = tree.query(P[rest, :2], many, distance_upper_bound=9.0)
+                ok, full = np.isfinite(far), np.isfinite(far[:, -1]) & (many == 10)
+                ok[full] = False
+                x.append(np.repeat(rest, many)[ok.ravel()]); y.append(k[ok])
+                rest = rest[full]
+                if not len(rest): break
+            x, y = np.concatenate(x), np.concatenate(y)
             d = b[y] - a[y]
             on = ((P[x] - a[y])[:, :2] * d[:, :2]).sum(1) / np.maximum((d[:, :2] ** 2).sum(1), 1e-9)
             t = np.clip(on, 0, 1)
