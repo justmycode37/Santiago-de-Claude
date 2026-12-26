@@ -758,24 +758,8 @@ struct TunnelTests {
         #expect(LandCut.apply(index.cuts(in: r, level: 17), to: blob, away).data == blob.data)
     }
 
-    @Test(arguments: ["old", "tunnels"]) func measureCuts(name: String) throws {
-        let file = try #require(TunnelFile(try Data(contentsOf: URL(fileURLWithPath: "data/\(name).bin")))), index = TunnelIndex(file)
-        let data = LandTests.tile(60, low: 400, high: 1500, normals: true) { x, y in 700 + 300 * x + 200 * sin(y * 20) }
-        for level in 14...17 {
-            var cuts = 0, more = 0, before = 0, tiles = 0, seen: Set<TileKey> = []
-            for i in stride(from: 5, to: file.fronts.count, by: 97) {
-                let key = LandGrid.key(level, file.fronts[i].place)
-                guard seen.insert(key).inserted else { continue }
-                let blob = try LandMesh(QuantizedMesh(data), key).blob(), c = index.changes(in: LandGrid.rect(key), level: level)
-                let a = try #require(LandSheet(key, blob)), b = try #require(LandSheet(key, LandCut.apply(c.0, tubes: c.1, to: blob, key)))
-                cuts += c.0.count; more += (b.corners - a.corners) / 3; before += a.corners / 3; tiles += 1
-            }
-            print("tunnels: \(name) level \(level): \(tiles) tiles, \(cuts) cuts, \(more) more of \(before), \(Double(more) / Double(cuts)) for each cut, \(Double(more) / Double(before)) of the tile")
-        }
-    }
-
-    /// Tiles with mouths take hardly longer from their bytes to their heights than the same without. What is counted is the work, which is the same on every machine: how many triangles come of the cuts, beside those the tile has (125 for each). The time is told, and only bounded where it
-    /// would be another way of working (measured: 1.06 to 1.14 times on average, 1.4 to 2.4 for the fullest).
+    /// Tiles with mouths take hardly longer from their bytes to their heights than the same without. What is counted is the work, which is the same on every machine: how many triangles come of the cuts, beside those the tile has (some 120 for each). The time is told, and only bounded where it
+    /// would be another way of working (measured: 1.06 to 1.18 times on average, 1.4 to 2.4 for the fullest).
     @Test func aTileWithMouthsOpensQuickly() throws {
         let index = try #require(Self.whole), data = LandTests.tile(60, low: 400, high: 1500, normals: true) { x, y in 700 + 300 * x + 200 * sin(y * 20) }
         /// The shortest of some times, milliseconds, without and with its cuts; and how many triangles it has.
@@ -797,9 +781,12 @@ struct TunnelTests {
         }
         // Those of fronts all over the country, and of galleries.
         let places = stride(from: 100, to: index.file.fronts.count, by: 420).map { index.file.fronts[$0].place } + stride(from: 50, to: index.file.roofs.count, by: 180).map { index.file.roofs[$0].place }
-        let some = try places.enumerated().map { i, p in try open(14 + i % 4, p, 3) }, without = some.reduce(0) { $0 + $1.without }, with = some.reduce(0) { $0 + $1.with }, cuts = some.reduce(0) { $0 + $1.cuts }, more = some.reduce(0) { $0 + $1.after - $1.before }
-        print("tunnels: \(some.count) tiles of 7,200 triangles open in \(without) ms, with \(cuts) cuts and \(more) triangles more in \(with) ms, \(with / without) times that, at most \(some.map { $0.with / $0.without }.max()!)")
-        #expect(some.count > 16 && cuts > 40 && more < 160 * cuts && Double(more) < 0.2 * Double(some.reduce(0) { $0 + $1.before }), "\(more) triangles for \(cuts) cuts")
+        let some = try places.enumerated().map { i, p in try open(14 + i % 4, p, 3) }, without = some.reduce(0) { $0 + $1.without }, with = some.reduce(0) { $0 + $1.with }
+        // (the work is counted on more of them: on twenty it is 90 to 170 triangles for each cut, by which twenty they are)
+        let all = try some + stride(from: 5, to: index.file.fronts.count, by: 97).enumerated().map { i, n in try open(14 + i % 4, index.file.fronts[n].place, 1) }
+        let cuts = all.reduce(0) { $0 + $1.cuts }, more = all.reduce(0) { $0 + $1.after - $1.before }, before = all.reduce(0) { $0 + $1.before }
+        print("tunnels: \(some.count) tiles of 7,200 triangles open in \(without) ms, with their cuts in \(with) ms, \(with / without) times that, at most \(some.map { $0.with / $0.without }.max()!); \(cuts) cuts in \(all.count) are \(more) triangles more, \(more / max(1, cuts)) each")
+        #expect(some.count > 16 && all.count > 80 && cuts > 300 && more < 145 * cuts && Double(more) < 0.2 * Double(before), "\(more) triangles for \(cuts) cuts")
         #expect(with < without * 3, "\(with) ms instead of \(without)")
         // One of the fullest.
         let full = try open(14, CLLocationCoordinate2D(latitude: 46.7632, longitude: 8.6594), 4)
