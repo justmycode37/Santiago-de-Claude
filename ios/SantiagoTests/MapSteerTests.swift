@@ -118,7 +118,7 @@ struct MapSteerTests {
     /// A journey from Paris to Lyon: the map has all of it while journeys may be abroad, also where it was on its way there before, and is back at home after.
     @Test func theMapGoesAbroadWithAJourney() throws {
         let size = SIMD2(402.0, 874), edges = SIMD4(60.0, 0, 300, 0), ends = [Self.at(2.3735, 48.8443), Self.at(4.8594, 45.7606)]
-        let box = try #require(GeoBox(ends.map(MapEye.coordinate))), to = MapFit.camera(for: box, free: CGSize(width: size.x, height: size.y - 400), maxZoom: 14)
+        let box = try #require(GeoBox(ends.map(MapEye.coordinate))), to = MapFit.camera(for: box, width: size.x - 96, height: size.y - 400, maxZoom: 14)
         func isWhole(_ e: MapEye) -> Bool { ends.map(e.point).allSatisfy { $0.x > 0 && $0.x < size.x && $0.y > 60 && $0.y < size.y - 300 } }
         for late in [false, true] {
             var s = MapSteer(Self.eye([7.4474, 46.948, 8, 0, 0], [60, 0, 300, 0], size))
