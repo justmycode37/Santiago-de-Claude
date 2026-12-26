@@ -142,7 +142,7 @@ final class ShellHostTests: XCTestCase {
     func testTheTripEndsAfterItsSheetHasGone() async throws {
         let app = AppModel(), scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
-        window.rootViewController = UIHostingController(rootView: Color.clear.journeyLinks().environment(app).environment(app.journeys))
+        window.rootViewController = UIHostingController(rootView: Color.clear.journeyLinks().environment(app).environment(app.journeys).environment(SearchStore()).environment(OnboardStore(app: app)))
         window.isHidden = false
         defer { window.isHidden = true }
         func open() async throws {
@@ -176,7 +176,7 @@ final class ShellHostTests: XCTestCase {
     func testATripWaitsForATapOnTheMap() async throws {
         let app = AppModel(), search = SearchStore(), scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
-        window.rootViewController = UIHostingController(rootView: Color.clear.journeyLinks().environment(app).environment(app.journeys))
+        window.rootViewController = UIHostingController(rootView: Color.clear.journeyLinks().environment(app).environment(app.journeys).environment(search).environment(OnboardStore(app: app)))
         window.isHidden = false
         defer { window.isHidden = true }
         search.attach(app)

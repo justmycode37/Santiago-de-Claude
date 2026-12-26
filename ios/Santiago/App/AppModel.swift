@@ -59,13 +59,16 @@ enum SheetRoute: Hashable {
     var isPage: Bool { if case .page = spot { true } else { false } }
     var isPinMenu: Bool { if case .pinMenu = self { true } else { false } }
 
-    /// The trip's: its journeys, or one of them.
+    /// The planner's: its journeys, or one of them.
     nonisolated var isTrip: Bool {
         switch self {
         case .journeys, .journeyDetail: return true
         default: return false
         }
     }
+    /// The guide of the trip under way.
+    nonisolated var isGuide: Bool { if case .tracking = self { true } else { false } }
+    nonisolated var isJourney: Bool { if case .journeyDetail = self { true } else { false } }
 }
 
 /// What opens from the trip's card.
@@ -89,7 +92,12 @@ final class AppModel {
 
     /// What is open over the map, the last on top: screens of its sheet, and pages over it. With nothing open the home sheet is there.
     /// There is one trip at a time.
-    var path: [SheetRoute] = [] { didSet { if path.count > oldValue.count { Haptics.answer(.open) } } }
+    var path: [SheetRoute] = [] {
+        didSet {
+            if path.count > oldValue.count { Haptics.answer(.open) }
+            if path.last == .journeys, oldValue.contains(where: \.isJourney) { journeys.listIsWanted() }
+        }
+    }
     /// How far the sheet is pulled up, and the home sheet: that one stays as it was left.
     var detent = SheetDetent.mid
     var homeDetent = SheetDetent.mid
@@ -193,7 +201,8 @@ final class AppModel {
             showSettings = false
             freeMap(ofList: false)
         }
-        if path.last != route { path.append(route) }
+        // (the planner is there once, in front of the place its new trip was asked from: a journey of the trip before is not gone back to)
+        if path.last != route { path = (route == .journeys ? path.filter { !$0.isTrip } : path) + [route] }
         searching = false
         menu = .closed
     }
@@ -223,6 +232,15 @@ final class AppModel {
 
     /// Journeys, or one of them, are open: the trip's fields are at the top.
     var showsTrip: Bool { path.last { $0.mapCard == nil }?.isTrip == true }
+
+    /// The planner is in front, with another trip than the one under way: its fields are at the top, whatever goes on behind it.
+    var showsPlanner: Bool {
+        switch path.last(where: { $0.mapCard == nil }) {
+        case .journeys: true
+        case .journeyDetail(let id): journeys.journey(id: id).map { journeys.isFollowed($0) } != true
+        default: false
+        }
+    }
 
     /// The trip is over, with all that is open; the ski day its journey was looked up for is there again.
     func closeTrip() {
@@ -331,10 +349,24 @@ extension AppModel {
 extension AppModel {
     /// The trip on show is the one under way: it goes on by other stops as soon as they are changed.
     private var underWay: TrackingStore? {
-        guard let tracking, tracking.isTracking, case .tracking? = path.last(where: \.isTrip) else { return nil }
+        guard let tracking, tracking.isTracking, path.last(where: { $0.isTrip || $0.isGuide })?.isGuide == true else { return nil }
         return tracking
     }
     var isTripUnderWay: Bool { underWay != nil }
+    /// The card at the top has the fields of a trip: of the planner's, or of the one under way.
+    var hasTripFields: Bool { isTripOpen || tripWaits || isTripUnderWay }
+    /// The two ends of the trip on show; nil for its start: where they are.
+    var shownFrom: AppPlace? {
+        guard let own = underWay?.own else { return from }
+        return own.startsHere ? nil : own.from?.place
+    }
+    var shownTo: AppPlace? { underWay?.own?.to.place ?? to }
+    /// The ends or the time of the trip under way are changed: that is another trip. It is planned in front of the guide, which goes on.
+    func planFromGuide() {
+        guard let own = underWay?.own else { return }
+        journeys.takeUp(own)
+        open(.journeys)
+    }
     /// The stops on the way of the trip on show.
     var vias: [JourneyVia] { underWay?.vias ?? journeys.vias }
     func change(vias: [JourneyVia]) {
@@ -360,8 +392,8 @@ extension AppModel {
     /// From a journey back to the list it is of.
     func showJourneyList() {
         closeMapCard()
-        guard case .journeyDetail = path.last else { return }
-        path.removeAll { if case .journeyDetail = $0 { true } else { false } }
-        if path.last != .journeys { path.append(.journeys) }
+        guard path.last?.isJourney == true else { return }
+        let rest = path.filter { !$0.isJourney }
+        path = rest.last == .journeys ? rest : rest + [.journeys]
     }
 }

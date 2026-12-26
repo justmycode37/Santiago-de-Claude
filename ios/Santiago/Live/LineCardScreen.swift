@@ -9,14 +9,14 @@ struct LineCardScreen: View {
 
     var body: some View {
         ScrollView {
-            TimelineView(.periodic(from: .now, by: 3)) { _ in
+            Ticking(every: 3) { _ in
                 if let line = live.line { content(line) }
             }
             .padding(.horizontal, 14)
             .padding(.bottom, 24)
         }
         .sheetFoot {
-            TimelineView(.periodic(from: .now, by: 3)) { _ in nearest }
+            Ticking(every: 3) { _ in nearest }
         }
         .sheetHead { SheetHeader(Text(verbatim: live.line?.title ?? ""), onClose: close) }
         .accessibilityAction(.escape, close)
@@ -24,7 +24,6 @@ struct LineCardScreen: View {
             guard live.followedKey == nil, let all = live.line?.vehicles, !all.isEmpty else { return }
             app.map.fit(all.map(NearVehicles.at), maxZoom: 15.5)
         }
-        .onDisappear { if !app.path.contains(.line) { live.show(line: nil) } }
     }
 
     private func close() { app.path.removeAll { $0 == .line } }

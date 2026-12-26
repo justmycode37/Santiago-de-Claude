@@ -195,7 +195,7 @@ struct PinMenu: View {
     @Environment(PlaceAddons.self) private var addons: PlaceAddons?
 
     private var items: [PlaceAction] {
-        let hasVia = app.to != nil && app.journeys.features.contains("via_place") && app.journeys.vias.count < JourneyVia.most
+        let hasVia = app.shownTo != nil && app.journeys.features.contains("via_place") && app.vias.count < JourneyVia.most
         return [end(.from, "From here")] + (hasVia ? [end(.via, "Via here")] : []) + [end(.to, "To here")] + (addons?.actions(pressedAt: place) ?? [])
     }
     private func end(_ end: SearchField, _ title: LocalizedStringKey) -> PlaceAction {

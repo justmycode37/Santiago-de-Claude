@@ -60,25 +60,16 @@ struct JourneyDetailScreen: View {
             if focus == nil { focus = JourneyScenes.step }
             showsMore = JourneyScenes.showsMore
             #endif
-            takeStep()
             // (back from a screen on top of this one: the step is still the one looked at)
             showAgain()
         }
         .refitsMap(showAgain)
-        .onChange(of: store.stepWanted) { _, _ in takeStep() }
         // (its live times stand still meanwhile)
         .onChange(of: app.isLookedAt(route, search)) { _, isBack in if isBack { Task { await store.poll() } } }
         .onDisappear { store.focusedPart = nil }
     }
 
     private static let top = "top"
-
-    /// The step it was opened at is the one the map looks at.
-    private func takeStep() {
-        guard let step = store.stepWanted else { return }
-        store.stepWanted = nil
-        (focus, sought) = (step, step.step)
-    }
 
     private func context(_ j: Journey) -> SheetContext {
         var c = SheetContext(app: app, store: store, journey: j, now: AppClock.now)
@@ -486,7 +477,7 @@ private struct JourneyMore: View {
                     }
                 }
                 if isSelected, store.canJoin, store.shared == nil { JoinButton() }
-                Button { share = .init { await store.share(journey) } } label: { HStack(spacing: 8) { Icon(WebIcon.K.share, size: 18); Text("Share") } }
+                Button { share = .init { await (isFollowed ? store.share(timeline, of: tracking.own) : store.share(journey)) } } label: { HStack(spacing: 8) { Icon(WebIcon.K.share, size: 18); Text("Share") } }
                     .buttonStyle(.pill)
                     .disabled(share != nil)
                     .accessibilityLabel("Share journey")

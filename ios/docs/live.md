@@ -117,6 +117,8 @@ A tap on the Live Activity goes on without asking. "Find another way" on a notif
 Without a network (a tunnel), or when no live times have come for 75 s, the page says so under what to do now, and the Live Activity too: "Offline · check times at the stop",
 "Live times unavailable" (`JourneyTimeline.stale`, as on a journey's page). Once the network is back they are asked for at once.
 A journey planned on from another one has answers of its own: what was asked for the one before is dropped (`round` in `TrackingStore`).
+Other ends or another time in the guide's fields are another trip: it is planned in front of the guide (`AppModel.planFromGuide`), which goes on; the planner's fields then have the
+place of the bar. A vehicle's card and a line end with their place in the path, also under something else (`LiveVehiclesStore.left`).
 "Replan" goes on from the vehicle they are on, unless that is cancelled (`rideOn`), else from where they are. A journey that is opened or followed ends "Already on board?" and its search (`OnboardStore.end`).
 "Replan" and "Update route" take each other's place (`OneByOne`): the later choice wins. Both plan from the trip as it was at "Start"
 (`FollowedTrip`: its ends, the vias still ahead with what is left of the stay at the first), never from the fields of the timetable page, which may be closed or on another

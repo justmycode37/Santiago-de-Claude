@@ -6,10 +6,6 @@ struct FollowCard: View {
     let ride: LiveVehiclesStore.FollowedRide
     @Environment(AppModel.self) private var app
     @Environment(LiveVehiclesStore.self) private var vehicles
-    @Environment(TrackingStore.self) private var tracking
-
-    /// The journey is still there.
-    private var hasJourney: Bool { app.showsTrip || tracking.isTracking }
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 18, style: .circular)
@@ -19,9 +15,11 @@ struct FollowCard: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("to \(Text(verbatim: ride.headsign))").type(15, 600, line: 19)
                     // (what is said of it moves on by the clock)
-                    TimelineView(.periodic(from: .now, by: 1)) { _ in
+                    Ticking(every: 1) { _ in
                         Text(verbatim: vehicles.status(of: ride.key, board: ride.board).text).type(13, line: 17).foregroundStyle(Palette.ink2)
                     }
+                    // (it stands over whatever is in the sheet: only a page hides it)
+                    .environment(\.route, app.path.last { !$0.isPage && $0.mapCard == nil })
                 }
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -39,6 +37,5 @@ struct FollowCard: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Following a vehicle")
         .onAppear { AccessibilityNotification.ScreenChanged().post() }
-        .onChange(of: hasJourney) { _, has in if !has { vehicles.stopFollowing() } }
     }
 }

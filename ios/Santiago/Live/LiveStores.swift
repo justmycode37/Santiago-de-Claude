@@ -32,6 +32,11 @@ struct LiveStores: ViewModifier {
             .environment(live.onboard)
             .environment(reminders)
             .onChange(of: wanted) { _, _ in vehicles.update() }
+            // (with the sheet too once that is gone, so that it does not empty on its way out)
+            .onChange(of: app.path) { old, now in
+                let gone = old.filter { !now.contains($0) }
+                if app.inSheet != nil { vehicles.left(gone) } else if !gone.isEmpty { Task { try? await Task.sleep(for: .milliseconds(450)); vehicles.left(gone) } }
+            }
             // (.inactive is a call, a pulled-down centre or the app switcher: the vehicles go on; only the background stops them)
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active {

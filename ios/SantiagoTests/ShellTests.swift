@@ -26,6 +26,35 @@ final class ShellTests: XCTestCase {
         XCTAssertEqual(app.path.count, 2, "nothing is laid over itself")
     }
 
+    /// Directions to a place, a journey, another destination: the way back goes to the place, not to a journey of the trip before.
+    func testThePlannerIsOpenOnce() {
+        app.path = [place, .journeys, .journeyDetail("a")]
+        app.open(.journeys)
+        XCTAssertEqual(app.path, [place, .journeys])
+        app.path = [.journeys, .journeyDetail("a"), place]
+        app.open(.journeys)
+        XCTAssertEqual(app.path, [place, .journeys], "asked from a place of the journey")
+        app.path = [.journeys, .journeyDetail("a"), .tracking("a")]
+        app.open(.journeys)
+        XCTAssertEqual(app.path, [.tracking("a"), .journeys], "the guide waits under it")
+    }
+
+    /// The one journey of a trip opens by itself, but not over the list they have gone back to.
+    func testTheListThatIsWantedStays() {
+        XCTAssertTrue(app.journeys.opensAlone)
+        app.path = [.journeys, .journeyDetail("a")]
+        XCTAssertTrue(app.journeys.opensAlone)
+        app.showJourneyList()
+        XCTAssertEqual(app.path, [.journeys])
+        XCTAssertFalse(app.journeys.opensAlone, "\"Other journeys\"")
+        app.journeys.clear()
+        XCTAssertTrue(app.journeys.opensAlone, "another trip")
+        app.path = [.journeyDetail("b")]
+        app.showJourneyList()
+        XCTAssertEqual(app.path, [.journeys])
+        XCTAssertFalse(app.journeys.opensAlone)
+    }
+
     func testWhatOpensInTheSheetIsSeen() {
         app.showSettings = true
         app.searching = true

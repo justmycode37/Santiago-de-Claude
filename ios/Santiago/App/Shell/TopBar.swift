@@ -16,11 +16,12 @@ struct TopBar: View {
         if app.askingLocation || app.isHomeOpen(search), !tracking.isTracking { return .nothing }
         if app.searching || app.editsVia { return .form }
         if app.isGuiding(tracking) { return app.detent == .full ? .trip : .nothing }
-        // (the trip under way is a tap away from everywhere)
-        return tracking.isTracking ? .trip : .form
+        // (the trip under way is a tap away from everywhere but where another one is planned)
+        return tracking.isTracking && !app.showsPlanner ? .trip : .form
     }
-    /// The vehicle the map goes along with has its card there, and the trip's makes way.
-    private var ride: LiveVehiclesStore.FollowedRide? { app.searching || app.editsVia ? nil : vehicles.ride }
+    /// The vehicle the map goes along with has its card there, and the trip's, or its bar, makes way. A journey or the guide pulled all the way up
+    /// lies over that card.
+    private var ride: LiveVehiclesStore.FollowedRide? { app.searching || app.editsVia || isUnderSheet || app.isGuiding(tracking) && app.detent == .full ? nil : vehicles.ride }
     /// A single journey pulled all the way up lies over the card (`sheet-over-search`).
     private var isUnderSheet: Bool { if case .journeyDetail = app.inSheet { app.detent == .full && !app.searching } else { false } }
 
@@ -29,7 +30,7 @@ struct TopBar: View {
             LocationCard()
             switch shown {
             case .nothing, .ride: EmptyView()
-            case .form where ride != nil: EmptyView()
+            case .form where ride != nil, .trip where ride != nil: EmptyView()
             case .form:
                 TripForm()
                     .modifier(EndsAt(.form, $ends))
@@ -64,6 +65,8 @@ struct TopBar: View {
         // (a tap elsewhere: the stop stays as it is)
         .background { if app.editsVia { Color.clear.contentShape(Rectangle()).onTapGesture { app.editsVia = false }.accessibilityHidden(true) } }
         .onChange(of: app.inSheet) { _, _ in app.editsVia = false }
+        // (the map goes along with a ride of a journey as long as that is there)
+        .onChange(of: app.showsTrip || tracking.isTracking) { _, hasJourney in if !hasJourney, vehicles.ride != nil { vehicles.stopFollowing() } }
         .animation(WebCurve.spring.animation(0.2), value: app.searching)
         .animation(WebCurve.spring.animation(0.32), value: shown)
         // (the sheet stops below it)

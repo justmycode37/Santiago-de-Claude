@@ -250,7 +250,7 @@ extension SearchStore {
         isMoreVia = end == .via
         guard set(end, to: pin) else { return }
         clearPins()
-        if app?.isTripOpen == true { app?.planTripAgain() } else { app?.open(.journeys) }
+        planned(end)
         Task { [weak self, places] in
             if let name = try? await places.reverse(LatLon(pin.coordinate)) { self?.rename(pin, title: name) }
         }

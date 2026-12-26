@@ -209,8 +209,8 @@ final class SearchStore {
         startPlaces = nil
         turn(to: new)
         setQuery("")
-        if assigning == nil, app.isTripOpen || app.tripWaits {
-            query = switch new { case .from: app.from?.name ?? ""; case .via: isMore ? "" : app.vias.first?.place.title ?? ""; case .to: app.to?.name ?? "" }
+        if assigning == nil, app.hasTripFields {
+            query = switch new { case .from: app.shownFrom?.name ?? ""; case .via: isMore ? "" : app.vias.first?.place.title ?? ""; case .to: app.shownTo?.name ?? "" }
             isUntouched = !query.isEmpty
         } else if assigning == nil, new == .to, let openName {
             // (what was typed for a list has its results there again)
@@ -242,7 +242,8 @@ final class SearchStore {
             app.path.removeAll { $0 == .languageCourses }
             begin(.to)
         case .to:
-            if app.isTripOpen || app.tripWaits {
+            if app.hasTripFields {
+                app.planFromGuide()
                 app.to = nil
                 app.showJourneyList()
                 app.journeys.clear()
@@ -256,7 +257,7 @@ final class SearchStore {
 
     /// The traveller types, or empties the field: what it named goes, with its pins (`clearPlacePins`).
     func type(_ text: String) {
-        if let app, assigning == nil, !app.isTripOpen, !app.tripWaits, openName != nil {
+        if let app, assigning == nil, !app.hasTripFields, openName != nil {
             closeList()
             app.popToRoot()
         }
@@ -448,6 +449,7 @@ final class SearchStore {
 
     /// The way back, on the trip's card; nil, and said so, where both ends would be one spot.
     func swapEnds() -> TripEnds.Swapped? {
+        app?.planFromGuide()
         guard let swapped = ends?.swap(here: app?.location.location.map { .currentLocation($0.coordinate) }) else { return nil }
         if swapped == .sameSpot { flash(Self.sameEnds); return nil }
         if swapped == .trip { app?.journeys.vias.reverse() } // (the way back goes by the stops the other way round)

@@ -63,7 +63,6 @@ struct JourneysScreen: View {
         }
         .sharesJourney($share)
         .task(id: tripKey) { store.planIfNeeded() }
-        .background { PositionWatch() }
         .onAppear {
             onFoot = store.selected?.isWalkOnly == true
             if isNew {
@@ -89,7 +88,7 @@ struct JourneysScreen: View {
     }
 
     /// There is nothing to choose: the one journey opens by itself.
-    private var onlyOne: String? { store.phase == .loaded && !store.isSharedMissing && store.join == nil && store.allOpen.count == 1 && app.path.last == .journeys ? store.all.first?.id : nil }
+    private var onlyOne: String? { store.phase == .loaded && !store.isSharedMissing && store.join == nil && store.opensAlone && store.allOpen.count == 1 && app.path.last == .journeys ? store.all.first?.id : nil }
 
     // MARK: The head
 
@@ -298,7 +297,7 @@ struct JourneysScreen: View {
     /// What can be done with a journey without opening it.
     @ViewBuilder private func menu(_ row: JourneyRowModel) -> some View {
         if let j = store.journey(id: row.id) {
-            if !row.gone {
+            if offersStart(j) {
                 Button("Start journey", systemImage: "location") {
                     store.select(j)
                     if !store.isFollowed(j) { app.open(.journeyDetail(j.id)) }
@@ -307,6 +306,14 @@ struct JourneysScreen: View {
             }
             JourneyKeepItems(journey: j, share: $share)
         }
+    }
+
+    /// As at the foot of its own page.
+    private func offersStart(_ j: Journey) -> Bool {
+        guard let t = store.timelines[j.id] else { return false }
+        var c = SheetContext(app: app, store: store, journey: j, now: AppClock.now)
+        c.span = tripAddons?.times(of: j) ?? TripSpan()
+        return t.offersStart(c, isFollowed: store.isFollowed(j))
     }
 
     /// `.walkcard`
@@ -361,14 +368,6 @@ struct JourneysScreen: View {
         guard JourneyFit.moves(aimed: aimed, now: app.map.moves, isSeen: JourneyMapLayer.shows(j, app: app)) else { return }
         JourneyMapLayer.fit(j, app: app)
     }
-}
-
-/// Tells the store of each new position. A view of its own: read in the list's, each fix would draw every row again.
-private struct PositionWatch: View {
-    @Environment(LocationService.self) private var location
-    @Environment(JourneyStore.self) private var store
-
-    var body: some View { Color.clear.onChange(of: location.location, initial: true) { store.positionCame() } }
 }
 
 /// A journey's row, for the list to go to.

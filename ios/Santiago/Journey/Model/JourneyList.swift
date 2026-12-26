@@ -143,6 +143,8 @@ nonisolated extension JourneyTimeline {
     func needsAnother(_ c: SheetContext, isFollowed: Bool) -> Bool { !isFollowed && !isUnderWay(now: c.now) && !canBeMade(c) }
     /// Whether it can be followed: also on the way, where a later ride is cancelled.
     func canStart(_ c: SheetContext, isFollowed: Bool) -> Bool { isFollowed || isUnderWay(now: c.now) || !isCancelled(c) }
+    /// Whether "Start" is offered for it at all: it is not over, and nothing takes Start's place.
+    func offersStart(_ c: SheetContext, isFollowed: Bool) -> Bool { !hasEnded(now: c.now, c.span) && canStart(c, isFollowed: isFollowed) && !needsAnother(c, isFollowed: isFollowed) }
 
     func row(_ c: SheetContext) -> JourneyRowModel {
         let first = rides.first, t0 = c.span.start ?? start, t1 = max(c.span.end ?? end, t0 + 60), onFoot = c.span.start != nil || steps.first?.kind == .walk, dep = first?.from.live(arrival: false)

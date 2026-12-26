@@ -8,7 +8,7 @@ struct TripForm: View {
     @Environment(JourneyStore.self) private var store
     @Environment(SearchStore.self) private var search
 
-    private var isPlan: Bool { !isHome && (app.isTripOpen || app.tripWaits) && search.assigning == nil }
+    private var isPlan: Bool { !isHome && app.hasTripFields && search.assigning == nil }
 
     /// `stop`: one of several stops on the way.
     private enum Line: Hashable { case end(SearchField), stop(Int) }
@@ -63,9 +63,9 @@ struct TripForm: View {
     private func name(_ end: SearchField) -> String? {
         guard isPlan else { return isHome || end != .to || search.assigning != nil ? nil : search.openName }
         switch end {
-        case .from: return app.from?.shownName
+        case .from: return app.shownFrom?.shownName
         case .via: return app.vias.first?.place.title
-        case .to: return app.to?.shownName
+        case .to: return app.shownTo?.shownName
         }
     }
 
@@ -282,11 +282,16 @@ private struct TripChips: View {
     @Environment(SearchStore.self) private var search
 
     var body: some View {
+        // (what is changed under way leaves now, whatever was picked for another trip)
+        let time = (app.isTripUnderWay ? JourneyTimeQuery() : store.query).title
         HStack(alignment: .bottom, spacing: 6) {
-            if app.to != nil {
+            if app.shownTo != nil {
                 WrapLayout(spacing: 6, lineSpacing: 14) {
-                    chip(Text(verbatim: store.query.title), opens: true) { app.tripSheet = .time }
-                        .accessibilityLabel(Text("Change the time: \(store.query.title)"))
+                    chip(Text(verbatim: time), opens: true) {
+                        app.planFromGuide()
+                        app.tripSheet = .time
+                    }
+                    .accessibilityLabel(Text("Change the time: \(time)"))
                     if app.vias.count < JourneyVia.most, !app.editsVia, store.features.contains("via"), store.join == nil {
                         chip(Text("Via"), WebIcon.Bar.plus, size: 16) { search.begin(.via, isMore: !app.vias.isEmpty) }.accessibilityLabel("Add a via stop")
                     }
@@ -297,7 +302,7 @@ private struct TripChips: View {
                 }
             }
             Spacer(minLength: 0)
-            if app.to == nil {
+            if app.shownTo == nil {
                 Button { app.closeTrip() } label: { Text("Close").type(14, 600).foregroundStyle(Palette.accentInk).padding(.horizontal, 7).frame(minHeight: 30).contentShape(Rectangle().inset(by: -7)) }
                     .buttonStyle(PressFade())
             }

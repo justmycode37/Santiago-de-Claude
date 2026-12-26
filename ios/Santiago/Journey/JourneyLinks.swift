@@ -14,12 +14,13 @@ private struct JourneyLinks: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            .background { if app.isTripOpen { PositionWatch() } }
             .onChange(of: scene) { _, phase in
                 if phase == .active { Task { await store.returned() } } else if phase == .background { store.keepCopy() }
             }
             .onChange(of: app.path) { old, now in
                 if old.contains(where: \.isTrip), !now.contains(where: \.isTrip) { left() }
-                if now.contains(where: { $0.isOneJourney && !old.contains($0) }) { onboard.end() }
+                if now.contains(where: { ($0.isJourney || $0.isGuide) && !old.contains($0) }) { onboard.end() }
             }
             .onChange(of: isLooking) { _, looks in if !looks, store.isPutAside { left() } }
     }
@@ -38,7 +39,10 @@ private struct JourneyLinks: ViewModifier {
     }
 }
 
-private extension SheetRoute {
-    var isOneJourney: Bool { switch self { case .journeyDetail, .tracking: true; default: false } }
+/// Tells the store of each new position while the planner is open, whatever lies over its list. A view of its own: each fix is read by nothing else.
+private struct PositionWatch: View {
+    @Environment(AppModel.self) private var app
+
+    var body: some View { Color.clear.onChange(of: app.location.location, initial: true) { app.journeys.positionCame() } }
 }
 

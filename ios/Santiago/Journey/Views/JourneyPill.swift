@@ -8,7 +8,8 @@ struct JourneyPill: View {
     let line: TripLine
     /// Where you are, as a time on the trip (Unix seconds).
     let at: Double
-    let onBack: () -> Void
+    /// nil: there is nothing to go back to.
+    let onBack: (() -> Void)?
     let onOpen: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var still
@@ -18,11 +19,13 @@ struct JourneyPill: View {
 
     var body: some View {
         HStack(spacing: 2) {
-            Button(action: onBack) {
-                Image(systemName: "chevron.backward").font(.system(size: 18, weight: .medium)).foregroundStyle(.primary).frame(width: 44, height: 44).contentShape(Circle())
+            if let onBack {
+                Button(action: onBack) {
+                    Image(systemName: "chevron.backward").font(.system(size: 18, weight: .medium)).foregroundStyle(.primary).frame(width: 44, height: 44).contentShape(Circle())
+                }
+                .buttonStyle(PressFade())
+                .accessibilityLabel("Back")
             }
-            .buttonStyle(PressFade())
-            .accessibilityLabel("Back")
             Button(action: onOpen) {
                 HStack(spacing: 10) {
                     time(line.departure)
@@ -43,7 +46,7 @@ struct JourneyPill: View {
             .accessibilityValue(Text(verbatim: spoken))
             .accessibilityHint("Shows the whole journey")
         }
-        .padding(.leading, 5)
+        .padding(.leading, onBack == nil ? 18 : 5)
         .padding(.trailing, 18)
         .glassEffect(.regular, in: .rect(cornerRadius: 27, style: .circular))
         .dynamicTypeSize(...DynamicTypeSize.xxLarge) // (one line; the times are large in the sheet as well)

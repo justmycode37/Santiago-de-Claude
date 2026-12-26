@@ -148,6 +148,7 @@ extension SearchStore {
     /// so. A trip that is open over the map makes way until then.
     func pickOnMap(_ pick: MapPick) {
         stopPicking()
+        if case .trip(let end) = pick, end != .via { app?.planFromGuide() }
         assigning = if case .saved(let role) = pick { role } else { nil }
         pickingOnMap = pick
         guard let app else { return }
@@ -178,16 +179,23 @@ extension SearchStore {
                 if end == .via { stopPicking() } // (it is put on the trip that waited)
                 guard set(end, to: place) else { return isNamingSpot = false }
                 stopPicking()
-                if app?.isTripOpen != true { app?.open(.journeys) } else if end != .via { app?.planTripAgain() }
+                planned(end)
             }
             app?.detent = .mid
         }
+    }
+
+    /// The trip has another place, set on the map: it is planned, as it is by itself for a stop on the way.
+    func planned(_ end: SearchField) {
+        guard let app else { return }
+        if !app.hasTripFields { app.open(.journeys) } else if end != .via { app.planTripAgain() }
     }
 
     /// A place of the trip that was picked; nil is where you are, and no stop on the way (with another stop it is planned at once). False, and said so, where both ends would be
     /// one spot.
     func set(_ end: SearchField, to place: AppPlace?) -> Bool {
         guard let app else { return false }
+        if end != .via { app.planFromGuide() }
         switch end {
         case .from:
             if let place { guard fill(start: true, with: place) else { return false } } else { app.from = nil }

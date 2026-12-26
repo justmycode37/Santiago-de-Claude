@@ -870,6 +870,71 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertEqual(tracking.own?.startsHere, true, "the page still says that")
     }
 
+    /// "Add a via stop" of the guide, which is open by itself: with another trip in the planner, or none.
+    func testAStopAddedInTheGuideIsOfTheTripUnderWay() async throws {
+        try await underWay(in: 60)
+        Wire.journey = journey("on", in: 60)
+        let search = SearchStore(), olten = AppPlace(id: "o", name: "Olten", coordinate: .init(latitude: 47.35, longitude: 7.9), kind: .address)
+        search.attach(app)
+        app.tracking = tracking
+        app.journeys.end()
+        app.path = [.tracking("old")]
+        XCTAssertTrue(app.isTripUnderWay)
+        XCTAssertEqual([app.shownFrom?.name, app.shownTo?.name], [nil, "Zug"])
+        search.begin(.via)
+        XCTAssertTrue(app.hasTripFields)
+        search.pickEnd(rosengarten.place.place)
+        XCTAssertEqual(tracking.vias.map(\.place.title), ["Rosengarten"])
+        XCTAssertEqual(app.path, [.tracking("old")], "the guide stays open")
+        await until("it is planned") { !tracking.isReplanning }
+        XCTAssertEqual(tracking.own?.via?.place.title, "Rosengarten")
+        // over it the planner has fields of its own, and what is changed there is the other trip's
+        app.path = [.tracking("on")]
+        app.to = olten
+        app.open(.journeys)
+        XCTAssertTrue(app.showsPlanner)
+        XCTAssertFalse(app.isTripUnderWay)
+        XCTAssertEqual(app.shownTo?.name, "Olten")
+        app.path = [.tracking("on")]
+        XCTAssertFalse(app.showsPlanner)
+        XCTAssertEqual(app.shownTo?.name, "Zug")
+    }
+
+    /// Another start in the guide's fields is another trip: planned in front of it, to where the one under way goes.
+    func testTheGuidesEndsAreChangedInThePlanner() async throws {
+        try await underWay(in: 60)
+        let search = SearchStore()
+        search.attach(app)
+        app.tracking = tracking
+        app.journeys.end()
+        app.to = AppPlace(id: "o", name: "Olten", coordinate: .init(latitude: 47.35, longitude: 7.9), kind: .address)
+        app.path = [.tracking("old")]
+        search.pickOnMap(.trip(.from))
+        XCTAssertEqual(search.pickingOnMap, .trip(.from))
+        search.leavePicking()
+        XCTAssertEqual(app.path, [.tracking("old"), .journeys])
+        app.back()
+        app.path = [.tracking("old")]
+        search.begin(.from)
+        search.pickEnd(rosengarten.place.place)
+        XCTAssertEqual([app.from?.name, app.to?.name], ["Rosengarten", "Zug"])
+        XCTAssertEqual(app.path, [.tracking("old"), .journeys])
+        XCTAssertEqual(tracking.journeyID, "old", "it goes on")
+        XCTAssertNil(tracking.own?.from.flatMap { $0.title == "Rosengarten" ? $0 : nil })
+    }
+
+    /// The planner has another trip by now: what is shared is the one under way, to its own destination.
+    func testTheTripUnderWayIsSharedWhateverIsPlanned() async throws {
+        try await underWay(in: 5)
+        app.journeys.end()
+        app.to = AppPlace(id: "o", name: "Olten", coordinate: .init(latitude: 47.35, longitude: 7.9), kind: .address)
+        let t = try XCTUnwrap(tracking.trip)
+        XCTAssertNil(app.journeys.journey(id: t.journey.id))
+        XCTAssertEqual(app.journeys.keepable(t, of: tracking.own).to.title, "Zug")
+        let link = await app.journeys.share(t, of: tracking.own)
+        XCTAssertNotNil(link, "without the engine a long one")
+    }
+
     /// "Replan" on board (28s and 28t of tools/test_via_plan.mts), also without a way on.
     func testReplanOnBoardGoesOnFromTheVehicle() async throws {
         try await underWay(in: -10)
@@ -1314,6 +1379,32 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertTrue(vehicles.isBusy)
         vehicles.setActive(false)
         vehicles.close("trip|2026-12-08")
+    }
+
+    /// A vehicle's card and a line end where they leave the path, also under something else: no screen tells of that.
+    func testAVehicleAndALineEndWhereverTheyWere() {
+        let vehicles = LiveVehiclesStore(app: app, kante: KanteClient(baseURL: nil)), key = "trip|2026-12-08", p = Town.at(0, 0)
+        func open() {
+            app.path = [.line, .vehicle(key), .journeyDetail("a")]
+            vehicles.show(line: .init(id: "l", line: Kante_V1_Line(), vehicles: [], box: .init(west: p.longitude - 0.02, south: p.latitude - 0.02, east: p.longitude + 0.02, north: p.latitude + 0.02)))
+            vehicles.open(key)
+        }
+        open()
+        app.path = [.line]
+        vehicles.left([.vehicle(key), .journeyDetail("a")])
+        XCTAssertNil(vehicles.selectedKey)
+        XCTAssertNil(vehicles.trip)
+        XCTAssertNotNil(vehicles.line, "still open")
+        app.path = [.journeys]
+        vehicles.left([.line])
+        XCTAssertNil(vehicles.line)
+        // open again by the time the sheet has gone
+        open()
+        vehicles.left([.vehicle(key), .line])
+        XCTAssertEqual(vehicles.selectedKey, key)
+        XCTAssertNotNil(vehicles.line)
+        vehicles.stop()
+        vehicles.close(key)
     }
 
     /// A tap on a ride of the journey: the map goes along, the sheet makes room; a second tap or a finger on the map ends all of it.

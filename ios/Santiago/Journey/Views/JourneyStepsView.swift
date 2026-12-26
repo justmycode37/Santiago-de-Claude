@@ -445,6 +445,7 @@ private struct LadderStep: View {
         }
         .stroke(b, lineWidth: Rail.width)
         .frame(width: LadderRail.width, height: 24)
+        .flipsForRightToLeftLayoutDirection(true)
         .padding(.leading, size.isAccessibilitySize ? 0 : TimeColumn.width * unit)
         .accessibilityHidden(true)
     }

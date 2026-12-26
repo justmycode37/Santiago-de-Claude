@@ -370,6 +370,8 @@ final class JourneySheetTests: XCTestCase {
         XCTAssertTrue(late.needsAnother(ctx(9), isFollowed: false))
         XCTAssertFalse(late.needsAnother(ctx(9), isFollowed: true), "followed already on the way to the stop")
         XCTAssertFalse(late.needsAnother(ctx(10), isFollowed: false), "it has left")
+        XCTAssertEqual([0, 9, 10, 90].map { late.offersStart(ctx($0), isFollowed: false) }, [false, false, true, false], "nor from the list, by a long press")
+        XCTAssertTrue(timeline().offersStart(ctx(0), isFollowed: false))
         XCTAssertTrue(late.canStart(ctx(10), isFollowed: false))
         let off = timeline { $0.legs[3].ride.cancelled = true }
         XCTAssertEqual([9, 10].map { off.canStart(ctx($0), isFollowed: false) }, [false, true], "on the way it is started to be planned again")

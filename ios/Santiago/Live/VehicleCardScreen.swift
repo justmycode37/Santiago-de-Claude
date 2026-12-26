@@ -19,7 +19,7 @@ struct VehicleCardScreen: View {
     var body: some View {
         ScrollView {
             // (what is said of it moves on by the clock)
-            TimelineView(.periodic(from: .now, by: 1)) { _ in content }
+            Ticking(every: 1) { _ in content }
                 .padding(.horizontal, 14)
                 .padding(.bottom, 24)
         }
@@ -31,10 +31,7 @@ struct VehicleCardScreen: View {
             if !wasFollowed, vehicles.followedKey != key { vehicles.follow(key) }
             wasFollowed = true
         }
-        .onDisappear {
-            if !app.path.contains(.vehicle(key)) { vehicles.close(key) }
-            onboard.leave(vehicle: key)
-        }
+        .onDisappear { onboard.leave(vehicle: key) }
         .onChange(of: said) { _, now in if let now { AccessibilityNotification.Announcement(now).post() } }
     }
 

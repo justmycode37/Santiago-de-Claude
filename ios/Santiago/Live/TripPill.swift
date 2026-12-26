@@ -16,7 +16,7 @@ struct TripPill: View {
         if let trip = tracking.trip {
             let line = TripLine(trip)
             JourneyPill(line: line, at: tracking.now > trip.start || tracking.isByPosition ? line.time(at: tracking.share) : line.departure,
-                        onBack: { if !app.path.isEmpty { app.path.removeLast() } }, onOpen: { open(trip) })
+                        onBack: app.path.isEmpty ? nil : { if !app.path.isEmpty { app.path.removeLast() } }, onOpen: { open(trip) })
         }
     }
 }

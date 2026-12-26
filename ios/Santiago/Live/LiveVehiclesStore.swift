@@ -411,6 +411,16 @@ final class LiveVehiclesStore {
             }
         }
     }
+    /// These are not open any more, seen or under something else: a vehicle's card and a line end with that, unless they are open again.
+    func left(_ gone: [SheetRoute]) {
+        for route in gone where !app.path.contains(route) {
+            switch route {
+            case .vehicle(let key) where ride?.key != key: close(key)
+            case .line: show(line: nil)
+            default: break
+            }
+        }
+    }
     func close(_ key: String) {
         if tappedKey == key { tappedKey = nil }
         guard selectedKey == key else { return }
