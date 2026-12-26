@@ -203,7 +203,7 @@ of land, tiles cut into 4 × 4 parts for culling. The meshes stay irregular (Lau
 - **A solid without a wall stays at its height** (`hasWall`): open roofs above all (`Offenes Gebaeude`, `Flugdach`), and a few houses' roofs that are solids of their own (six in Moudon). Where swisstopo's table has no ground for them, as in its older set, they were taken to stand on it, and their lowest corners
   went 12 m down: a flat roof was gone, one with a slope twisted. In 880 tiles (four town centres, and round all covered bridges) that was so with 126 and 116 of 367 open roofs outside stations, and with 16 and 10 other solids of 15,289. What has an upright edge of more than half a metre has a wall;
   faces do not tell it, for a silo's are narrower than a roof is thick. Open kinds never have feet, not even with such an edge: of the 20 there 17 begin 2.3 to 5.8 m over the land (the band round a roof, a storey over a passage), and three 3 to 5 m under it. A leaning wall counts as none: feet go straight down and would only bend it.
-  Left as they are: a roof whose ground is not known has no shadow, and two lie 0.1 m over the land (Renens). (Tiles a phone has kept from before show the old roofs until they are made anew: the version stayed.)
+  Left as they are: a roof whose ground is not known has no shadow, and two lie 0.1 m over the land (Renens).
 - **Known, left as it is**: swisstopo's buildings have some that lie in the ground (two water reservoirs behind Montebello); their roofs show as pale, ragged patches. Of 1,553 buildings round the landmarks 13 stand less than 1 m out of it.
   Under Stadelhofen's promenade its path is painted on the lowered land, a pale strip beside track 3.
 
