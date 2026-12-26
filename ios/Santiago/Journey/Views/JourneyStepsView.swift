@@ -8,9 +8,6 @@ struct StepFocus: Equatable {
     var platform = false
 }
 
-/// Where a list goes to show a step.
-nonisolated struct StepAnchor: Hashable { var step: Int }
-
 /// The journey from top to bottom (`buildBody` of src/app/sheet-content.ts): places, walks, changes and rides on one rail, with their
 /// live times and platforms. What is long is folded.
 struct JourneyStepsView: View {
@@ -38,7 +35,7 @@ struct JourneyStepsView: View {
         let ladders = Set(timeline.steps.indices.filter { open.contains("change-\($0)") }), items = timeline.items(context, open: ladders)
         VStack(alignment: .leading, spacing: 0) {
             if let before { TripPartRows(part: before, side: .start) }
-            ForEach(Array(items.enumerated()), id: \.offset) { n, item in
+            ForEach(Array(items.enumerated()), id: \.offset) { _, item in
                 let step = step(item), isActive = step != nil && step == (focus?.step ?? current)
                 VStack(alignment: .leading, spacing: 0) {
                     switch item {
@@ -48,7 +45,6 @@ struct JourneyStepsView: View {
                     case .ride(let r): RideStep(item: r, vehicle: timeline.vehicle(ofRide: r.ride, now: context.now), from: timeline.rides[r.ride].from.seq, coaches: CoachQuery(timeline.rides[r.ride]), focus: $focus, open: $open)
                     }
                 }
-                .background(alignment: .top) { if let step, !items[..<n].contains(where: { self.step($0) == step }) { Color.clear.frame(height: 1).id(StepAnchor(step: step)) } } // (behind it: an id of its own would make the row anew)
                 .accessibilityAddTraits(isActive ? .isSelected : [])
             }
             if let after { TripPartRows(part: after, side: .end) }
@@ -312,6 +308,7 @@ private struct WalkExtras: View {
                         Button { focus = StepFocus(step: step, direction: n) } label: { DirectionRow(direction: d, isOn: isOn) }
                             .buttonStyle(PressFade())
                             .accessibilityAddTraits(isOn ? .isSelected : [])
+                            .inSight(isOn)
                     }
                 }
                 .padding(.leading, -8).padding(.top, 2).padding(.bottom, 6)

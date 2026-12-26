@@ -884,6 +884,138 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertEqual(tracking.own?.startsHere, true, "the page still says that")
     }
 
+    /// "Add a via stop" of the guide, which is open by itself: with another trip in the planner, or none.
+    func testAStopAddedInTheGuideIsOfTheTripUnderWay() async throws {
+        try await underWay(in: 60)
+        Wire.journey = journey("on", in: 60)
+        let search = SearchStore(), olten = AppPlace(id: "o", name: "Olten", coordinate: .init(latitude: 47.35, longitude: 7.9), kind: .address)
+        search.attach(app)
+        app.tracking = tracking
+        app.journeys.end()
+        app.path = [.tracking("old")]
+        XCTAssertTrue(app.isTripUnderWay)
+        XCTAssertEqual([app.shownFrom?.name, app.shownTo?.name], [nil, "Zug"])
+        search.begin(.via)
+        XCTAssertTrue(app.hasTripFields)
+        search.pickEnd(rosengarten.place.place)
+        XCTAssertEqual(tracking.vias.map(\.place.title), ["Rosengarten"])
+        XCTAssertEqual(app.path, [.tracking("old")], "the guide stays open")
+        await until("it is planned") { !tracking.isReplanning }
+        XCTAssertEqual(tracking.own?.via?.place.title, "Rosengarten")
+        // over it the planner has fields of its own, and what is changed there is the other trip's
+        app.path = [.tracking("on")]
+        app.to = olten
+        app.open(.journeys)
+        XCTAssertTrue(app.showsPlanner)
+        XCTAssertFalse(app.isTripUnderWay)
+        XCTAssertEqual(app.shownTo?.name, "Olten")
+        app.path = [.tracking("on")]
+        XCTAssertFalse(app.showsPlanner)
+        XCTAssertEqual(app.shownTo?.name, "Zug")
+    }
+
+    /// `nameVia` of src/app/pins.ts: what stands at a pin is known while the way by it is planned, or after.
+    func testAPinOnTheWayGetsItsNameWithoutAnotherPlan() async throws {
+        try await underWay(in: 60)
+        Wire.journey = journey("on", in: 60)
+        app.tracking = tracking
+        let (first, second) = (via("Dropped pin", 5000), via("Dropped pin", 9000))
+        func name(_ v: JourneyVia, _ title: String) {
+            app.journeys.nameVia(v.place, title)
+            tracking.nameVias()
+        }
+        tracking.addVia(first.place)
+        name(first, "Kramgasse 1")
+        XCTAssertEqual(tracking.vias.map(\.place.title), ["Kramgasse 1"], "at once, before it is planned")
+        await until("it is planned") { !tracking.isReplanning }
+        XCTAssertEqual(tracking.own?.via?.place.title, "Kramgasse 1")
+        XCTAssertEqual(tracking.trip?.via?.place.title, "Kramgasse 1")
+        tracking.addVia(second.place)
+        await until("it is planned") { !tracking.isReplanning }
+        XCTAssertEqual(tracking.vias.map(\.place.title), ["Kramgasse 1", "Dropped pin"])
+        let plans = Wire.plans.count
+        name(second, "Lauben 3")
+        let names = ["Kramgasse 1", "Lauben 3"]
+        XCTAssertEqual(tracking.vias.map(\.place.title), names)
+        XCTAssertEqual(tracking.trip?.via?.all.map(\.place.title), names)
+        XCTAssertEqual(app.journeys.vias.map(\.place.title), names)
+        XCTAssertEqual(app.journeys.timelines["on"]?.via?.all.map(\.place.title), names)
+        let kept = try XCTUnwrap(KeptTrip(defaults))
+        XCTAssertEqual(kept.trip?.via?.all.map(\.place.title), names)
+        XCTAssertEqual(kept.journey.via?.all.map(\.place.title), names)
+        app.journeys.planIfNeeded()
+        XCTAssertFalse(tracking.isReplanning)
+        XCTAssertEqual(app.journeys.phase, .loaded, "a name is no other trip")
+        XCTAssertEqual(Wire.plans.count, plans)
+    }
+
+    /// Another start in the guide's fields is another trip: planned in front of it, to where the one under way goes.
+    func testTheGuidesEndsAreChangedInThePlanner() async throws {
+        try await underWay(in: 60)
+        let search = SearchStore()
+        search.attach(app)
+        app.tracking = tracking
+        app.journeys.end()
+        app.to = AppPlace(id: "o", name: "Olten", coordinate: .init(latitude: 47.35, longitude: 7.9), kind: .address)
+        app.path = [.tracking("old")]
+        search.pickOnMap(.trip(.from))
+        XCTAssertEqual(search.pickingOnMap, .trip(.from))
+        search.leavePicking()
+        XCTAssertEqual(app.path, [.tracking("old"), .journeys])
+        app.back()
+        app.path = [.tracking("old")]
+        search.begin(.from)
+        search.pickEnd(rosengarten.place.place)
+        XCTAssertEqual([app.from?.name, app.to?.name], ["Rosengarten", "Zug"])
+        XCTAssertEqual(app.path, [.tracking("old"), .journeys])
+        XCTAssertEqual(tracking.journeyID, "old", "it goes on")
+        XCTAssertNil(tracking.own?.from.flatMap { $0.title == "Rosengarten" ? $0 : nil })
+    }
+
+    /// The bar over the guide (`toggleRide`, `goToStep` of the web): a ride's vehicle, a step, and another time.
+    func testTheTripsBarIsUsedAsOnTheWeb() async throws {
+        try await underWay(in: 60)
+        app.tracking = tracking
+        app.path = [.tracking("old")]
+        let trip = try XCTUnwrap(tracking.trip), ride = try XCTUnwrap(trip.lineRides.first)
+        app.detent = .full
+        tracking.tapped(.ride(step: ride))
+        XCTAssertEqual(vehicles.ride?.key, trip.vehicle(ofRide: 0, now: tracking.now))
+        XCTAssertNotNil(vehicles.ride)
+        XCTAssertEqual([tracking.focus?.step, app.detent == .low ? 1 : 0], [ride, 1], "the map is free for it")
+        app.detent = .full
+        tracking.tapped(.ride(step: ride))
+        XCTAssertNil(vehicles.ride, "again, and it is let go")
+        XCTAssertEqual(app.detent, .full)
+        tracking.tapped(.ride(step: ride))
+        app.detent = .full
+        tracking.tapped(.step(0))
+        XCTAssertNil(vehicles.ride)
+        XCTAssertEqual(tracking.focus, StepFocus(step: 0))
+        XCTAssertEqual(app.detent, .mid)
+        // another time is another trip, planned in front of the guide
+        app.tripSheet = .arrival
+        XCTAssertEqual(app.path, [.tracking("old")], "not before it is chosen")
+        let query = JourneyTimeQuery(arriveBy: true, date: Date(timeIntervalSinceNow: 7200))
+        app.planTrip(at: query)
+        XCTAssertNil(app.tripSheet)
+        XCTAssertEqual(app.path, [.tracking("old"), .journeys])
+        XCTAssertEqual(app.journeys.query, query)
+        XCTAssertEqual(tracking.journeyID, "old", "it goes on")
+    }
+
+    /// The planner has another trip by now: what is shared is the one under way, to its own destination.
+    func testTheTripUnderWayIsSharedWhateverIsPlanned() async throws {
+        try await underWay(in: 5)
+        app.journeys.end()
+        app.to = AppPlace(id: "o", name: "Olten", coordinate: .init(latitude: 47.35, longitude: 7.9), kind: .address)
+        let t = try XCTUnwrap(tracking.trip)
+        XCTAssertNil(app.journeys.journey(id: t.journey.id))
+        XCTAssertEqual(app.journeys.keepable(t, of: tracking.own).to.title, "Zug")
+        let link = await app.journeys.share(t, of: tracking.own)
+        XCTAssertNotNil(link, "without the engine a long one")
+    }
+
     /// The next stop of a train is where another way can begin, not the open track they are on.
     func testReplanOnBoardPlansOnFromTheVehicle() async throws {
         try await underWay(in: -10)
@@ -1588,23 +1720,95 @@ final class LiveSessionTests: XCTestCase {
     }
 
     /// The sheet of a journey of seven trains, in a window of its own: they are on the sixth, from Dietikon.
-    private func sheetUnderWay() async throws -> (window: UIWindow, live: LiveServices) {
+    /// - Parameters:
+    ///   - left: seconds until it is over
+    ///   - iPhone: in the app's own sheet, on a screen of this size
+    private func sheetUnderWay(left: Double = 300, on iPhone: CGSize? = nil) async throws -> (window: UIWindow, live: LiveServices) {
         let names = ["Olten", "Aarau", "Lenzburg", "Baden", "Wettingen", "Dietikon", "Altstetten", "Zug"]
         // (ten minutes each)
-        let stops = names.indices.map { Town.stop(UInt32($0 + 1), names[$0], names[$0], Town.at(Double($0) * 5000, 0), at: now + (Double($0) - 5.5) * 600) }
+        let stops = names.indices.map { Town.stop(UInt32($0 + 1), names[$0], names[$0], Town.at(Double($0) * 5000, 0), at: now + Double($0 - 6) * 600 + left) }
         app.journeys.showOnboard(.init(journey: Journey(Fx.journey("a", (0..<7).map { Town.ride("r\($0)", stops[$0], stops[$0 + 1]) })), via: nil))
-        return try await guide()
+        return try await guide(on: iPhone)
     }
     /// The guide of journey "a", in a window of its own.
-    private func guide() async throws -> (window: UIWindow, live: LiveServices) {
+    private func guide(on iPhone: CGSize? = nil) async throws -> (window: UIWindow, live: LiveServices) {
         let live = LiveServices(app: app, notices: notices, defaults: defaults), search = SearchStore()
         app.open(.tracking("a"))
         let window = UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first))
-        window.rootViewController = UIHostingController(rootView: TrackingScreen(journeyID: "a").environment(app!).environment(app.settings).environment(app.location)
+        let screen = iPhone.map { AnyView(sheet(TrackingScreen(journeyID: "a"), on: $0)) } ?? AnyView(TrackingScreen(journeyID: "a"))
+        if let iPhone { window.frame = CGRect(origin: .zero, size: iPhone) }
+        window.rootViewController = UIHostingController(rootView: screen.environment(app!).environment(app.settings).environment(app.location)
             .environment(search).environment(app.journeys).outdoorStores(app).addonStores(app, search).liveStores(live))
         window.isHidden = false
         await until("it is followed") { live.tracking.currentStep != nil }
         return (window, live)
+    }
+
+    private func sheet(_ screen: some View, on iPhone: CGSize) -> some View {
+        app.screen.size = iPhone
+        return BottomSheet(kind: .journey(isOne: false), space: SheetSpace(screen: iPhone, safeTop: 20), detent: Bindable(app!).detent, onCover: { [app = app!] in app.sheetHeight = $0 }) { screen }.ignoresSafeArea()
+    }
+    private static let small = CGSize(width: 375, height: 667)
+    /// The list in the sheet, and the part of the window it is seen in: under the head, and over the foot.
+    private func steps(in window: UIWindow) -> (list: UIScrollView, seen: CGRect)? {
+        func views(_ v: UIView) -> [UIView] { [v] + v.subviews.flatMap(views) }
+        guard let list = views(window).compactMap({ $0 as? UIScrollView }).max(by: { $0.contentSize.height < $1.contentSize.height }) else { return nil }
+        let stop = VoiceOverTree.frames(in: window).first { $0.name == "Stop following the trip" }?.frame.minY ?? 0, all = list.convert(list.bounds, to: nil)
+        return (list, CGRect(x: 0, y: all.minY, width: all.width, height: min(all.maxY, stop) - all.minY))
+    }
+
+    /// On a small iPhone at half height too the list begins right under what to do now, and stays where it was scrolled to as the trip goes on: nothing but the
+    /// traveller moves it. A step that is tapped brings the sheet to half height, where the list begins at its top again (`placeSheet`).
+    func testTheListUnderWayStaysWhereItIs() async throws {
+        VoiceOverTree.read(true)
+        defer { VoiceOverTree.read(false) }
+        let (window, live) = try await sheetUnderWay(left: 20, on: Self.small)
+        defer { live.tracking.stop(); window.isHidden = true }
+        func scrolled() -> CGFloat { steps(in: window).map { $0.list.contentOffset.y } ?? -1 }
+        func first() -> CGRect? { VoiceOverTree.frames(in: window).first { $0.name == "Show full journey" }?.frame }
+        app.detent = .mid
+        await until("its first line is seen") {
+            guard let seen = steps(in: window)?.seen, let first = first() else { return false }
+            return scrolled() == 0 && first.minY >= seen.minY && first.maxY <= seen.maxY
+        }
+        app.detent = .full
+        await until("it is all the way up") { app.sheetHeight > 550 }
+        let before = try XCTUnwrap(live.tracking.currentStep)
+        try XCTUnwrap(steps(in: window)).list.contentOffset.y = 100
+        await until("the next train is under way") { live.tracking.currentStep.map { $0 > before } == true }
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertEqual(scrolled(), 100, accuracy: 1, "they had scrolled there")
+        live.tracking.look(at: StepFocus(step: 1))
+        XCTAssertEqual(app.detent, .mid)
+        await until("the list begins at its top") { scrolled() == 0 }
+        XCTAssertTrue(VoiceOverTree.labels(in: window).contains { $0.contains("Zug") }, "the rest is there")
+    }
+
+    /// Turn by turn on a small iPhone: the direction looked at is seen between the head and the foot, the last one of the list too (`scrollActiveStep`).
+    func testTheDirectionLookedAtIsSeen() async throws {
+        VoiceOverTree.read(true)
+        defer { VoiceOverTree.read(false) }
+        let start = now + 1800, a = Town.stop(1, "a", "Bern", Town.at(0, 0), at: start - 1800), b = Town.stop(2, "b", "Zug", Town.at(20_000, 0), at: start)
+        // (a corner every 100 m)
+        let corners = (0..<12).map { Town.at(20_000 + Double(($0 + 1) / 2) * 100, Double($0 / 2) * 100) }
+        var home = Town.walk(.egress, corners, dep: start, seconds: 900, from: b)
+        home.walk.steps = corners.indices.dropLast().map { n in .with { ($0.kind, $0.text, $0.distM, $0.from, $0.to) = (n == 0 ? .depart : .walk, "Street \(n + 1)", 100, UInt32(n), UInt32(n + 1)) } }
+        app.journeys.showOnboard(.init(journey: Journey(Fx.journey("a", [Town.ride("a", a, b, category: "IC", mode: .rail), home])), via: nil))
+        let (window, live) = try await guide(on: Self.small)
+        defer { live.tracking.stop(); window.isHidden = true }
+        let trip = try XCTUnwrap(live.tracking.trip), step = try XCTUnwrap(trip.steps.indices.last { trip.directions($0).count > 1 }), all = trip.directions(step)
+        XCTAssertGreaterThan(all.count, 8)
+        app.detent = .full
+        await until("it is all the way up") { app.sheetHeight > 550 }
+        for n in [4, all.count - 1, 1] {
+            live.tracking.look(at: StepFocus(step: step, direction: n))
+            XCTAssertEqual(app.detent, .mid)
+            await until("direction \(n) is seen") {
+                guard let seen = steps(in: window)?.seen, seen.height > 48 else { return false }
+                // (the head names it too)
+                return VoiceOverTree.frames(in: window).contains { $0.name.contains(WalkWords.local(all[n].text)) && $0.frame.minY >= seen.minY + 7 && $0.frame.maxY <= seen.maxY - 7 }
+            }
+        }
     }
 
     /// The whole journey is there, with what to do now over it and what can be done at its foot.
@@ -1887,6 +2091,64 @@ final class LiveSessionTests: XCTestCase {
         onboard.leave(vehicle: key)
         XCTAssertNil(onboard.asked)
         XCTAssertNil(onboard.state.said)
+    }
+
+    /// The vehicle chosen, and one still looked for, are for the trip on the page: neither outlives it.
+    func testAChosenVehicleGoesWithItsTrip() async throws {
+        wire()
+        restart()
+        (Wire.hasNoPlan, Wire.knowsNoWay) = (false, false)
+        let onboard = OnboardStore(app: app), on = journey("on", in: -10), leg = on.legs[0].ride
+        var trip = Kante_V1_Trip()
+        (trip.tripID, trip.serviceDate, trip.line, trip.calls) = (leg.tripID, leg.serviceDate, leg.line, [leg.from, leg.to])
+        let pick = OnboardStore.Pick(trip: trip, at: now, match: RideMatch(key: "", score: 1, boardSeq: 1, lastSeq: 1, nextSeq: 2, km: 1), track: true)
+        func choose() async throws {
+            Wire.journey = on
+            await onboard.choose(pick)
+            guard case .chosen = onboard.state else { return XCTFail("not chosen") }
+            XCTAssertNotNil(app.journeys.onboardJourney)
+        }
+        func isIdle() -> Bool { if case .idle = onboard.state { true } else { false } }
+        try await choose()
+        app.journeys.close()
+        (app.from, app.to) = (AppPlace(id: "b", name: "Bern", coordinate: Town.at(0, 0), kind: .address), AppPlace(id: "c", name: "Chur", coordinate: Town.at(20_000, 0), kind: .address))
+        XCTAssertTrue(isIdle(), "with its trip")
+        app.journeys.plan()
+        await app.journeys.settled()
+        XCTAssertTrue(isIdle())
+        // the same trip at another time
+        try await choose()
+        app.journeys.query = JourneyTimeQuery(date: Date(timeIntervalSince1970: now + 3600))
+        app.journeys.plan()
+        XCTAssertTrue(isIdle(), "planned anew")
+        await app.journeys.settled()
+        // still looked for as the trip changes
+        async let late: Void = onboard.choose(pick)
+        for _ in 0..<10_000 where !onboard.state.isBusy { await Task.yield() } // (the answer may be quick)
+        XCTAssertTrue(onboard.state.isBusy)
+        app.journeys.clear()
+        await late
+        XCTAssertTrue(isIdle())
+        XCTAssertNil(app.journeys.onboardJourney)
+    }
+
+    /// It is offered for a trip from here, now, and not while a journey is followed (`canOnboard` of src/app/sheet-content.ts).
+    func testBeingOnBoardIsAskedOnlyWhereItHelps() {
+        let onboard = OnboardStore(app: app)
+        app.tracking = tracking
+        app.location.changed(.authorizedWhenInUse, isPrecise: true)
+        XCTAssertTrue(onboard.available)
+        app.journeys.query = JourneyTimeQuery(date: Date(timeIntervalSince1970: now + 3600))
+        XCTAssertFalse(onboard.available, "at another time")
+        app.journeys.query = JourneyTimeQuery()
+        app.from = AppPlace(id: "b", name: "Bern", coordinate: Town.at(0, 0), kind: .address)
+        XCTAssertFalse(onboard.available, "from elsewhere")
+        app.from = nil
+        list("a", in: 5)
+        tracking.start(journeyID: "a")
+        XCTAssertFalse(onboard.available, "one is followed")
+        tracking.stop()
+        XCTAssertTrue(onboard.available)
     }
 
     /// "Already on board?" still looks as another journey is opened: that one is not covered, and nothing is said any more.

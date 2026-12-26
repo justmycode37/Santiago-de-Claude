@@ -66,7 +66,7 @@ final class LiveServices {
     /// journeys were left meanwhile was only kept for this: it is over too, with its way on the map and the precise position.
     func hasEnded() {
         app.path.removeAll { if case .tracking = $0 { true } else { false } }
-        if !app.path.contains(where: \.isTrip) { app.journeys.close() }
+        if !app.isTripOpen { app.endsTrip = true }
     }
 
     /// A notification was tapped, or one of its buttons: to the journey it is about.

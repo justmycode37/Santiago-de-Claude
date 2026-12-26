@@ -12,11 +12,8 @@ struct JourneyDetailScreen: View {
     @Environment(SearchStore.self) private var search
     @Environment(TripAddons.self) private var tripAddons: TripAddons?
     @Environment(\.route) private var route
-    @Environment(\.accessibilityReduceMotion) private var still
 
     @State private var focus: StepFocus?
-    /// The step the list goes to: the map opened at it, and half a sheet would show the first ones.
-    @State private var sought: Int?
     /// What else can be done with it, above its steps.
     @State private var showsMore = false
 
@@ -32,12 +29,6 @@ struct JourneyDetailScreen: View {
                             .padding(.horizontal, 8)
                             .padding(.bottom, 16)
                             .id(Self.top)
-                    }
-                    .task(id: sought) {
-                        // (once the sheet has its height)
-                        guard let step = sought, (try? await Task.sleep(for: .milliseconds(350))) != nil else { return }
-                        withAnimation(still ? nil : .snappy) { scroll.scrollTo(StepAnchor(step: step), anchor: .top) }
-                        sought = nil
                     }
                     .onChange(of: showsMore) { _, shows in if shows { scroll.scrollTo(Self.top, anchor: .top) } }
                 }
@@ -125,7 +116,7 @@ struct JourneyDetailScreen: View {
             return
         }
         store.focusedPart = t.part(ofStep: f.step)
-        if app.detent == .full { (app.detent, sought) = (.mid, f.step) }
+        if app.detent == .full { app.detent = .mid }
         if let n = f.direction, case let all = t.directions(f.step), all.indices.contains(n), !all[n].coordinates.isEmpty {
             app.map.fit(all[n].coordinates, maxZoom: 18.5)
         } else if f.platform, let at = t.steps[f.step].depAt?.coordinate {
@@ -192,6 +183,7 @@ struct JourneyBody: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .roomForSight(focus?.direction != nil)
         .animation(.snappy(duration: 0.25), value: showsMore)
         .task(id: scene == .active && isShown ? j.id : nil) {
             if scene == .active, isShown { await lastWay?.watchThere { [store, id = j.id] in store.journey(id: id).map { ($0.id, store.timelines[$0.id]?.end) } } }

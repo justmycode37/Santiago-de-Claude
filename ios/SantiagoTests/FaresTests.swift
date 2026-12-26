@@ -162,6 +162,26 @@ final class FaresTests: XCTestCase {
         XCTAssertEqual(s.trips[0].date, "2026-12-07")
     }
 
+    /// The Half Fare Travelcard is switched while a price is typed, or while the fare is asked for: each price stays with its rate.
+    func testAPriceTypedStaysWithItsRate() {
+        var typed = TypedFares(), known = TicketFare(fare: 56, halfFare: 28)
+        XCTAssertEqual(typed.text(half: false, known: known), "56.00")
+        typed.type("56.00", half: false, known: known)
+        XCTAssertEqual(typed, TypedFares(), "nobody typed that")
+        typed.type("41,5", half: false, known: known)
+        XCTAssertEqual(typed.text(half: false, known: known), "41,5")
+        XCTAssertEqual(typed.text(half: true, known: known), "28.00")
+        XCTAssertEqual(typed.fare(known: known), TicketFare(fare: 41.5, halfFare: 28))
+        XCTAssertFalse(typed.isComplete)
+        // (known only once it is answered)
+        XCTAssertEqual(typed.fare(known: TicketFare()), TicketFare(fare: 41.5, halfFare: nil))
+        typed.type("", half: true, known: known)
+        XCTAssertTrue(typed.isComplete)
+        known.halfFare = 30
+        XCTAssertEqual(typed.text(half: true, known: known), "")
+        XCTAssertEqual(typed.fare(known: known), TicketFare(fare: 41.5, halfFare: nil), "emptied: no price")
+    }
+
     func testNothingIsKeptWhileTripHistoryIsOff() {
         let s = store(keeping: false)
         XCTAssertEqual(s.confirm(from: "Bern", to: "Zürich HB", departure: now, fare: 56, halfFare: 28), .unavailable)

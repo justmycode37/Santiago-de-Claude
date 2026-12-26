@@ -128,7 +128,7 @@ struct VehicleCardScreen: View {
 
     /// The journey from on board it to the destination chosen, and what comes of it: where it leads, the journey opens.
     @ViewBuilder private var mine: some View {
-        if onboard.available, !tracking.isTracking {
+        if onboard.available {
             Button("I’m on this") { Task { await onboard.choose(vehicle: key) } }
                 .buttonStyle(.chip())
                 .disabled(said != nil && onboard.state.isBusy)

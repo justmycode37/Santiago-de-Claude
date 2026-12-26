@@ -20,6 +20,7 @@ Kante engine's `Plan` and `Departures` calls (`Kante/KanteClient.swift`).
 | `Views/JourneyTimeSheet.swift` | "Leave now", depart at or arrive by, the day and the time (`#tSheet`) |
 | `Views/JourneyPill.swift`, `Model/TripLine.swift` | The bar at the top while a trip is under way (see below) |
 | `OperatorTexts.swift` | Disruption texts in the language of the app |
+| `Views/RowInSight.swift` | The direction of a walk that is looked at is seen between the head and the foot, at half height too |
 | `Views/ShareSheet.swift` | `.sharesJourney($share)`: the link is made, then the system's share sheet |
 | `CoachOrder.swift`, `Views/CoachOrderView.swift` | The coaches at the platform and how full they will be |
 | `JourneyStation.swift` | A walk of a journey as the 3D station view is asked for it |
@@ -63,7 +64,7 @@ The model, by what it answers:
   (`PlanWalk`) when its platform or its time to change moves.
 - `open(link:)` for any link of a shared journey (what is kept for a link has the pace and the limits its journey was found with, never the sender's accessibility settings:
   `SharedJourney.sent`), `open(saved:)` for a saved one, `joinTrip()` / `leaveJoin()`. A link's journey is shown with the others of the time it was found for.
-  A saved one that is found only from another time is put into the list of its own.
+  A saved one that is found only from another time is put into the list of its own, one that was followed into that of the time that was picked.
 - `lastConnection(from:to:on:)`: the last one that still makes sense on the evening of a Swiss day ("2027-01-15", up to 04:00 of the next), with the traveller's settings: for the last way
   home ([live.md](live.md)) and the ski day. No journey is an answer, no engine is an error.
 - `notice`: a sentence to show for a moment; call `noticeShown()` after it.
@@ -81,9 +82,9 @@ The model, by what it answers:
 - `replan(_:isFromHere:leaving:)` for the trip that is followed ("Replan", other stops on the way): leaving now, without the vias that are behind. Without an answer, or where there is no
   way, the journeys stay as they were, and `notice` says so.
 - `planOnboard(…)` and `showOnboard(_:)` for the journey from on board a vehicle; `replan(_:from:)` is "Replan" on one, on the page of a journey that is not followed.
-  ("Already on board?" ends as another journey is opened or followed: `OnboardStore.end`.)
+  ("Already on board?" ends as another journey is opened or followed, `OnboardStore.end`; what it found, the vehicle chosen too, is for the trip as it was planned then.)
 - The start, the vias and the time that was picked stay with another destination, also with one from a category or a place's card, which take only the destination away
-  (`putAside`). After "Close" the next trip leaves now.
+  (`putAside`). After "Close" the next trip leaves now. However a trip is left, it ends once no sheet shows it any more (`JourneyLinks`).
 - A ride whose arrival has passed is still asked for until an answer from two minutes after it: with the phone locked or offline meanwhile it may have become late (`toAsk`, `stale`).
 - While `isReadingLink`, nothing is planned until the link's record is there or the traveller picks a destination.
 - **A journey that cannot be made** says why in the place of "Leave in 5 min", in red and with "Replan": "S3 is cancelled", "S1 no longer stops at Thun", "Not enough time to change at Olten · IC 5 leaves 12:04"

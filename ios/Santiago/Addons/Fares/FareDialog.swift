@@ -274,7 +274,7 @@ private struct FareProfileForm: View {
         }
         .onAppear {
             draft = fares.profile
-            typed = (draft.age.map(String.init) ?? "", String(draft.months ?? 1), String(draft.groupSize ?? 1), FareInput.text(draft.saver?.full), FareInput.text(draft.saver?.half))
+            typed = (draft.age.map(String.init) ?? "", String(draft.months ?? 1), String(draft.groupSize ?? 1), TicketFare.text(draft.saver?.full), TicketFare.text(draft.saver?.half))
         }
     }
 
@@ -310,7 +310,7 @@ private struct FareProfileForm: View {
         if let age = p.age, !(16...130).contains(age) { return say(String(localized: "Enter an age from 16 to 130.")) }
         if !isYoung || group < 2 { p.allUnder25 = false }
         if p.age != 64 { p.seniorEligibility = nil }
-        p.saver = .init(full: FareInput.amount(typed.saverFull), half: FareInput.amount(typed.saverHalf))
+        p.saver = .init(full: TicketFare.amount(typed.saverFull), half: TicketFare.amount(typed.saverHalf))
         guard fares.setProfile(p) else { return say(String(localized: "Could not save your travel profile.")) }
         Haptics.play(.success)
         say(String(localized: "Travel profile saved."))
@@ -357,7 +357,7 @@ private struct TripFares: View {
 
     init(trip: FareTrip, say: @escaping (String, (() -> Void)?) -> Void) {
         (self.trip, self.say) = (trip, say)
-        (_full, _half) = (State(initialValue: FareInput.text(trip.fare)), State(initialValue: FareInput.text(trip.halfFare)))
+        (_full, _half) = (State(initialValue: TicketFare.text(trip.fare)), State(initialValue: TicketFare.text(trip.halfFare)))
     }
 
     var body: some View {
@@ -374,7 +374,7 @@ private struct TripFares: View {
             }
             HStack(spacing: 8) {
                 Button("Save fares") {
-                    let isKept = fares.update(id: trip.id, fare: FareInput.amount(full), halfFare: FareInput.amount(half))
+                    let isKept = fares.update(id: trip.id, fare: TicketFare.amount(full), halfFare: TicketFare.amount(half))
                     if isKept { Haptics.play(.success) }
                     say(isKept ? String(localized: "Fares saved.") : String(localized: "Could not save fares."), nil)
                 }
@@ -432,10 +432,6 @@ struct FareInput: View {
                 .contentShape(Rectangle())
         }
     }
-
-    /// The price typed, with a point or a comma; nil: none.
-    static func amount(_ text: String) -> Double? { Double(text.trimmingCharacters(in: .whitespaces).replacing(",", with: ".")).flatMap { $0 >= 0 ? $0 : nil } }
-    static func text(_ amount: Double?) -> String { amount.map { $0.formatted(.number.precision(.fractionLength(0...2)).grouping(.never).locale(Locale(identifier: "en_CH"))) } ?? "" }
 }
 
 /// A box to tick (`.fare-check`); the whole line is it.

@@ -18,20 +18,23 @@ private struct JourneyLinks: ViewModifier {
                 if phase == .active { Task { await store.returned() } } else if phase == .background { store.keepCopy() }
             }
             // (once the sheet is gone, so that it does not empty on its way out)
-            .onChange(of: app.stillOpen) { old, now in
-                if old.contains(where: \.isTrip), !now.contains(where: \.isTrip) { left() }
-            }
+            .onChange(of: isGone) { _, gone in if gone { left() } }
+            .onChange(of: app.endsTrip) { _, ends in if ends, isGone { left() } }
             .onChange(of: isLooking) { _, looks in if !looks, store.isPutAside { left() } }
     }
+
+    /// Nothing shows the trip, not even a sheet on its way out.
+    private var isGone: Bool { !app.stillOpen.contains(where: \.isTrip) }
 
     /// Something that was found is looked at, or searched for: it may be the trip's next destination.
     private var isLooking: Bool { search.openName != nil || app.searching }
 
-    /// Something else took its place: the trip is over, as with "Close", unless it is being followed or waits for a tap on the map. For a category, a
-    /// place's card or the hikes only its destination goes, until they are left too.
+    /// It was closed, or something else took its place: the trip is over, unless it is being followed or (not closed) waits for a tap on the map.
+    /// For a category, a place's card or the hikes only its destination goes, until they are left too.
     private func left() {
-        guard !app.path.contains(where: \.isTrip), !app.tripWaits else { return }
-        if isLooking { store.putAside() } else { store.close() }
+        guard app.endsTrip || !app.tripWaits else { return }
+        if isLooking, !app.endsTrip { store.putAside() } else { store.close() }
+        app.endsTrip = false
     }
 }
 

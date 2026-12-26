@@ -20,8 +20,7 @@ struct JourneyFare: View {
     @Environment(JourneyStore.self) private var store
     @Environment(FareStore.self) private var fares
     @State private var isOpen: Bool
-    /// What was typed in place of the fare that is known.
-    @State private var typed: String?
+    @State private var typed = TypedFares()
     @State private var isAsking = false
     @State private var status: String?
 
@@ -91,7 +90,7 @@ struct JourneyFare: View {
             VStack(alignment: .leading, spacing: 3) {
                 let name: LocalizedStringKey = half ? "Half Fare (CHF)" : "Full fare (CHF)", field = RoundedRectangle(cornerRadius: 8, style: .circular)
                 Text(name).accessibilityHidden(true)
-                TextField(text: Binding { typed ?? known(kept) } set: { if $0 != typed ?? known(kept) { typed = $0 } }, prompt: nil) { Text(name) }
+                TextField(text: Binding { typed.text(half: half, known: known(kept)) } set: { typed.type($0, half: half, known: known(kept)) }, prompt: nil) { Text(name) }
                     .type(16, line: 20).foregroundStyle(Palette.ink).keyboardType(.decimalPad)
                     .padding(8).background(Palette.tonal, in: field).overlay { field.strokeBorder(Palette.line, lineWidth: 1) }
             }
@@ -112,26 +111,22 @@ struct JourneyFare: View {
         .padding(.top, 5).padding(.bottom, 7)
     }
 
-    /// The price of this trip as far as it is known: the one kept with it, else today's.
-    private func known(_ kept: FareTrip?) -> String {
-        let fare = kept.map { half ? $0.halfFare : $0.fare } ?? (half ? quote?.halfFare : quote?.full)
-        return fare.map { String(format: "%.2f", $0) } ?? ""
+    /// The prices of this trip as far as they are known: those kept with it, else today's.
+    private func known(_ kept: FareTrip?) -> TicketFare {
+        kept.map { TicketFare(fare: $0.fare, halfFare: $0.halfFare) } ?? TicketFare(fare: quote?.full, halfFare: quote?.halfFare)
     }
 
-    /// Keeps the trip with the price shown; the other one stays as it is known.
+    /// Keeps the trip with the prices typed, and what is known where none was.
     private func save(_ trip: FareSubject) {
         Task {
-            if quote == nil, fares.findConfirmed(id: trip.id) == nil {
+            if quote == nil, !typed.isComplete, fares.findConfirmed(id: trip.id) == nil {
                 (isAsking, status) = (true, String(localized: "Checking the fare…"))
                 await store.loadFare(journey)
                 isAsking = false
             }
-            let kept = fares.findConfirmed(id: trip.id)
-            let amount = typed.map { FareInput.amount($0) }
-            func price(_ known: Double?, isShown: Bool) -> Double? { isShown ? amount ?? known : known }
-            let outcome = fares.confirm(from: trip.from, to: trip.to, departure: trip.departure, signature: trip.signature,
-                                        fare: price(kept.map(\.fare) ?? quote?.full, isShown: !half), halfFare: price(kept.map(\.halfFare) ?? quote?.halfFare, isShown: half))
-            if outcome != .unavailable { typed = nil }
+            let fare = typed.fare(known: known(fares.findConfirmed(id: trip.id)))
+            let outcome = fares.confirm(from: trip.from, to: trip.to, departure: trip.departure, signature: trip.signature, fare: fare.fare, halfFare: fare.halfFare)
+            if outcome != .unavailable { typed = TypedFares() }
             let words = switch outcome {
             case .saved: String(localized: "Trip saved to your trip history")
             case .duplicate: String(localized: "Trip already saved")

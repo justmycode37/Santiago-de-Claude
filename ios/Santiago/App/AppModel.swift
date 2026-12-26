@@ -96,6 +96,7 @@ final class AppModel {
         didSet {
             if path.count > oldValue.count { Haptics.answer(.open) }
             if path.last == .journeys, oldValue.contains(where: \.isJourney) { journeys.listIsWanted() }
+            if endsTrip, isTripOpen { endsTrip = false }
         }
     }
     /// How far the sheet is pulled up, and the home sheet: that one stays as it was left.
@@ -248,10 +249,12 @@ final class AppModel {
 
     /// The trip is over, with all that is open; the ski day its journey was looked up for is there again.
     func closeTrip() {
-        journeys.close()
         freeMap(ofList: false)
         path = underTrip
+        endsTrip = true
     }
+    /// The trip was closed, not only left for something else: it ends as soon as nothing shows it any more (`journeyLinks`).
+    var endsTrip = false
     /// From one of the trip's journeys to all of them: at half height, with the whole line on the map above (`showOptions` of src/app/sheet-content.ts).
     func backToJourneys() {
         guard case .journeyDetail = path.last else { return }

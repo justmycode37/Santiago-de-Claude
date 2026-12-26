@@ -774,6 +774,35 @@ final class JourneyStoreTests: XCTestCase {
         }
     }
 
+    /// The same where it has to be looked for (kept without its plan, or that cannot be shown) and is found only at its own time by now: it is in the
+    /// list of the time picked, and the next destination leaves then too.
+    func testAKeptJourneyKeepsTheTimePicked() async throws {
+        let its = Fx.direct("b", dep: 40), at100 = JourneyTimeQuery(arriveBy: true, date: Date(kante: Fx.at(100)))
+        answer(its)
+        await plan()
+        let t = try XCTUnwrap(store.timelines["b"]), own = try XCTUnwrap(store.followed("b")), kept = store.keepable(t)
+        var record = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(XCTUnwrap(KeptJourney(t, at: engine.now)))) as? [String: Any])
+        record["record"] = Data([0xff]).base64EncodedString()
+        let unreadable = try JSONDecoder().decode(KeptJourney.self, from: JSONSerialization.data(withJSONObject: record))
+        XCTAssertNil(unreadable.timeline(to: "Zürich HB"))
+        engine.now = Date(kante: Fx.at(39))
+        engine.plan = { r in .with { $0.journeys = [r.hasTime && !r.arriveBy && r.time <= t.journey.dep ? its : Fx.direct("a", dep: 45)] } }
+        for picked in [JourneyTimeQuery(), at100] {
+            for plan in [nil, unreadable] {
+                store = newStore()
+                (app.from, app.to) = (nil, nil)
+                let k = KeptTrip(journey: kept, end: t.end, trip: own, asked: picked, plan: plan)
+                guard case .found(let j) = await store.goOn(k) else { return XCTFail("not found") }
+                XCTAssertEqual(j.id, "b")
+                XCTAssertEqual(store.query, picked)
+                XCTAssertEqual(store.journeys.map(\.id), ["b", "a"], "in the list of the time picked")
+            }
+            app.to = AppPlace(name: "Chur", coordinate: .init(latitude: 46.85, longitude: 9.53), kind: .pin)
+            await plan()
+            XCTAssertEqual(try XCTUnwrap(engine.plans.last).hasTime, !picked.isNow)
+        }
+    }
+
     /// A position comes just as the plan has been answered, and "Your location" is there from then on: it is still their trip.
     func testAPositionThatComesWithTheAnswerDoesNotLoseTheKeptJourney() async throws {
         func here() { app.location.pretend(CLLocation(coordinate: .init(latitude: 46.9461, longitude: 7.4391), altitude: 0, horizontalAccuracy: 5, verticalAccuracy: 5, timestamp: engine.now)) }

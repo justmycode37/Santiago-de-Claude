@@ -5,20 +5,17 @@ import SwiftUI
 struct OnboardCard: View {
     @Environment(AppModel.self) private var app
     @Environment(OnboardStore.self) private var store
-    @Environment(TrackingStore.self) private var tracking
 
     var body: some View {
-        if isChosen || (store.available && !tracking.isTracking) {
+        if isChosen || store.available {
             content
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .journeyCard()
                 .animation(.snappy(duration: 0.25), value: step)
-                .onChange(of: tripKey) { _, _ in store.reset() }
                 .onChange(of: said) { _, now in if let now { AccessibilityNotification.Announcement(now).post() } }
         }
     }
 
-    private var tripKey: String { "\(app.from?.id ?? "")|\(app.to?.id ?? "")" }
     private var isChosen: Bool { if case .chosen = store.state { return true }; return false }
     private var step: Int {
         switch store.state { case .idle: 0; case .busy: 1; case .pick: 2; case .fail: 3; case .chosen: 4 }
