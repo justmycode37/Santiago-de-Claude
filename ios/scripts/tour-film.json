@@ -1,5 +1,5 @@
 {
-  "width": 880, "height": 1912, "scale": 3, "down": 2, "fps": 60, "within": 240, "sun": 4096,
+  "width": 880, "height": 1912, "scale": 3, "down": 2, "fps": 60, "within": 240, "pace": 30, "sun": 4096,
   "shots": [
     { "name": "bern", "at": [46.9472, 7.4511], "toward": 139, "sea": 540, "seconds": 5, "best": [0, 2.5, 5],
       "eye": [[0, -1420, -120, 300], [5, -930, 20, 205]], "look": [[0, 0, 0, 5], [5, 0, 15, 12]], "lens": [[0, 60], [5, 60]],

@@ -34,6 +34,8 @@ struct TourFilmTests {
         var sun: [Double]?, lit: [Double]?, shade: Double?
         /// Where no trees are drawn: `[along, right, metres round it]`.
         var bare: [[Double]]?
+        /// Metres round the camera, wherever it comes along, without trees; 60 if it is not said.
+        var clear: Double?
         /// How much of `forward` there is (`WorldUniforms`).
         var forward: Double?
         /// Nearer than the first the picture gets soft, from the second on as soft as it gets, by the third: pixels of an iPhone Pro Max. And how high a lake stands, metres above the sea.
@@ -70,6 +72,8 @@ struct TourFilmTests {
     struct Plan: Decodable {
         var width: Double?, height: Double?
         var scale: Int?, down: Int?, fps: Int?, megabits: Double?, within: Double?
+        /// After a shot's stills so many frames of its film, only to see how long one takes.
+        var pace: Int?
         /// Pixels of the sun's picture each way.
         var sun: Int?
         var shots: [Shot]
@@ -165,7 +169,9 @@ struct TourFilmTests {
             for s in sides { (s.picture.renderer.sink, s.picture.renderer.bareCliffs) = (Float(shot.sink ?? 0), Float(shot.bareCliffs ?? 0)); s.set.build(shot.set, on: way) }
             if let c = shot.clock { for s in sides { s.stations.clock = (c[0], c[1]) } }
             for s in sides { s.stations.hasWires = shot.wires ?? true }
-            for s in sides { s.trees.bare = (shot.bare ?? []).map { (way.place($0[0], right: $0[1], up: 0).at, $0[2]) } }
+            // (and none close to the camera: there they stand before all else, and one sees the steps in their shade)
+            let clear = shot.sea == nil ? shot.eye.map { [$0[1], $0[2], shot.clear ?? 60] } : []
+            for s in sides { s.trees.bare = ((shot.bare ?? []) + clear).map { (way.place($0[0], right: $0[1], up: 0).at, $0[2]) } }
             let trains = (shot.trains ?? []).compactMap { t -> (Train, FilmTrack, VehicleMake)? in
                 guard let make = fleet.make(t.formation) else { print("NO FORMATION \(t.formation)"); return nil }
                 let own = t.at.flatMap { FilmTrack(tracks, at: $0, toward: (t.toward ?? shot.toward) + (t.against == true ? 180 : 0)) } ?? way
@@ -256,6 +262,17 @@ struct TourFilmTests {
                     try writer.still(b.pixels, to: "\(folder)/\(name)")
                     print("\(Date.now.formatted(date: .omitted, time: .standard)) STILL \(name) calls \(r.context.calls) triangles \(r.context.triangles) trains \(main.traffic.counts) \(sun.traffic.counts) lost \(r.gpu.ring.failures) track \(way.reach) \(Int(Date().timeIntervalSince(began))) s")
                 }
+            }
+            if let n = plan.pace, shot.still != nil, !isDark, let seconds = shot.seconds {
+                for t in stride(from: 0, through: Double(n) / 60, by: 0.1) { _ = await frame(t, within: 120, calm: 1) }
+                let start = ContinuousClock.now
+                var missing = 0
+                for i in 0..<n {
+                    let t = min(seconds, Double(i) / 60), f = await frame(t, within: 60)
+                    if !f.isWhole { missing += 1 }
+                    if let b = writer.buffer() { await finished(t, f.lamps, b.texture) }
+                }
+                print("FILM pace \(shot.name): \(n) frames in \(start.duration(to: .now)), \(missing) not whole")
             }
             if let seconds = shot.seconds, shot.still == nil {
                 let fps = plan.fps ?? 60, count = Int((seconds * Double(fps)).rounded())
