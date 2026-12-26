@@ -17,6 +17,21 @@ final class SettingsPagesTests: XCTestCase {
         rest(of: search)
     }
 
+    /// (it is not kept: the app ends while it is typed)
+    @MainActor func testANameIsTypedOver() {
+        continueAfterFailure = false
+        app.launchEnvironment["SANTIAGO_SCENE"] = "settings:saved"
+        app.launchArguments = ["-santiago.onboarded", "YES", "-AppleLanguages", "(en)"]
+        app.launch()
+        let rename = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Rename, '")).firstMatch, name = app.textFields["New name"].firstMatch
+        XCTAssertTrue(rename.waitForExistence(timeout: 20))
+        rest(of: rename)
+        rename.tap()
+        XCTAssertTrue(name.waitForExistence(timeout: 10))
+        name.typeText("Uhr")
+        XCTAssertEqual(name.value as? String, "Uhr")
+    }
+
     @MainActor func testAPageGoesBackAndTheSettingsClose() {
         continueAfterFailure = false
         app.launchEnvironment["SANTIAGO_SCENE"] = "settings"

@@ -111,6 +111,7 @@ struct SavedPlaceEditor: View {
             GroupedList {
                 Section {
                     TextField(text: $name, prompt: Text(verbatim: place.p.title)) { Text("Name") }
+                        .selectsAll()
                         .submitLabel(.done)
                         .onSubmit(save)
                         .onChange(of: name) { _, new in if new.count > SavedLog.maxName { name = String(new.prefix(SavedLog.maxName)) } }

@@ -61,7 +61,7 @@ struct TripForm: View {
     private var height: CGFloat { isHome ? 54 : 46 }
 
     private func name(_ end: SearchField) -> String? {
-        guard isPlan else { return isHome || end != .to || search.assigning != nil ? nil : search.openName }
+        guard isPlan else { return end != .to || search.assigning != nil ? nil : isHome ? search.kept : search.openName ?? search.kept }
         switch end {
         case .from: return app.shownFrom?.shownName
         case .via: return app.vias.first?.place.title
@@ -243,11 +243,10 @@ private struct SearchInput: View {
     let prompt: Text, label: Text, weight: Int
     @Environment(AppModel.self) private var app
     @Environment(SearchStore.self) private var search
-    @State private var selection: TextSelection?
     @FocusState private var isTyping: Bool
 
     var body: some View {
-        TextField(text: Binding { search.query } set: { if $0 != search.query { search.type($0) } }, selection: $selection, prompt: prompt.foregroundStyle(Palette.barSecondary)) { label }
+        TextField(text: Binding { search.query } set: { if $0 != search.query { search.type($0) } }, prompt: prompt.foregroundStyle(Palette.barSecondary)) { label }
             .accessibilityLabel(label) // (said here: the field does not pass its own on)
             .type(17, weight).foregroundStyle(Palette.barText).tint(Palette.accentInk)
             .focused($isTyping)
@@ -256,14 +255,7 @@ private struct SearchInput: View {
             .autocorrectionDisabled()
             .onSubmit { search.submitTyped() }
             .onAppear { isTyping = true }
-            // (once it has the keyboard: with that the field sets the cursor itself, after what it says)
-            .onChange(of: isTyping) { _, isTyping in
-                guard isTyping, search.isUntouched else { return }
-                Task {
-                    let text = search.query
-                    if search.isUntouched { selection = TextSelection(range: text.startIndex..<text.endIndex) }
-                }
-            }
+            .selectsAll(search.isUntouched)
             .onChange(of: search.wantsField) { _, _ in isTyping = true }
             // (as Safari has it over the keyboard: beside the results there is little of the map to tap on)
             .toolbar {

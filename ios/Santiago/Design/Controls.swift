@@ -423,6 +423,19 @@ struct FadingRow<Content: View>: View {
     }
 }
 
+// MARK: Fields
+
+extension View {
+    /// On a text field: what it says is chosen as soon as it is typed in, so that the first letter takes its place (`input.select()`).
+    func selectsAll(_ isOn: Bool = true) -> some View {
+        // (said by UIKit once the field has the keyboard and its cursor, and before any letter)
+        onReceive(NotificationCenter.default.publisher(for: UITextField.textDidBeginEditingNotification)) { note in
+            guard isOn, let field = note.object as? UITextField else { return }
+            field.selectedTextRange = field.textRange(from: field.beginningOfDocument, to: field.endOfDocument)
+        }
+    }
+}
+
 // MARK: Small signs
 
 /// The dot before a time that is known live.

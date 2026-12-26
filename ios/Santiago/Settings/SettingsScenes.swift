@@ -11,6 +11,7 @@ extension DebugScene {
         "settings": { app, at in
             stores?.pace.closeNotice() // (the last scene's stays, as it should)
             let sections: [String: SettingsPlace] = ["saved": .saved, "access": .access, "speed": .speed, "transport": .transport, "display": .display, "about": .about]
+            if at == "saved" { SearchScenes.fill() }
             app.openSettings(at: sections[at])
         },
         // settings-language, settings-language:ar (switches to it once the page is up, as a tap does)

@@ -13,9 +13,9 @@ final class SheetMotionTests: XCTestCase {
 
     struct Shown: View {
         @Bindable var state: State
-        @Observable final class State { var detent = SheetDetent.low; var isLeaving = false; var isGone = false; var isOnTop = true; var hasFoot = false; var height = 874.0 }
+        @Observable final class State { var detent = SheetDetent.low; var isLeaving = false; var isGone = false; var isOnTop = true; var hasFoot = false; var height = 874.0; var safeBottom = 34.0 }
         var body: some View {
-            BottomSheet(kind: .home, space: SheetSpace(screen: CGSize(width: 402, height: state.height), safeTop: 62, safeBottom: 34), detent: $state.detent,
+            BottomSheet(kind: .home, space: SheetSpace(screen: CGSize(width: 402, height: state.height), safeTop: 62, safeBottom: state.safeBottom), detent: $state.detent,
                         isLeaving: state.isLeaving, isOnTop: state.isOnTop, onGone: { state.isGone = true }) {
                 if state.hasFoot { Color.clear.sheetFoot { Text(verbatim: "Start").frame(height: 60) } } else { Color.clear }
             }.ignoresSafeArea()
@@ -99,6 +99,18 @@ final class SheetMotionTests: XCTestCase {
         XCTAssertFalse(state.isGone)
         XCTAssertTrue(view.subviews.last === foot)
         XCTAssertEqual(foot.transform, .identity)
+    }
+
+    /// What the system keeps free below changes while the button is there: it goes along with that, and is not left standing in the middle of the screen.
+    func testTheFootKeepsClearOfWhatIsBelowIt() async throws {
+        let state = Shown.State()
+        (state.hasFoot, state.safeBottom) = (true, 342)
+        let view = try await sheet(state), foot = try XCTUnwrap(view.subviews.last)
+        for safeBottom in [342.0, 34, 90] {
+            state.safeBottom = safeBottom
+            for _ in 0..<100 where abs(foot.bounds.height - 60 - safeBottom) > 0.5 { try await Task.sleep(for: .milliseconds(20)) }
+            XCTAssertEqual(foot.bounds.height, 60 + safeBottom, accuracy: 0.5)
+        }
     }
 
     /// VoiceOver reads a row that lies below the edge of the screen: the sheet comes up for it, unless something lies over it.

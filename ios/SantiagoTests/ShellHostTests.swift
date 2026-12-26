@@ -69,6 +69,29 @@ final class ShellHostTests: XCTestCase {
         }
     }
 
+    /// The first letter takes the place of what the field says, however soon it comes after the keyboard.
+    func testAFieldThatIsTypedInHasAllItSaysChosen() async throws {
+        struct Field: View {
+            @State private var text = "Bärengraben"
+            @FocusState private var isTyping: Bool
+            let isOn: Bool
+            var body: some View { TextField("", text: $text).focused($isTyping).selectsAll(isOn).onAppear { isTyping = true } }
+        }
+        func field(_ v: UIView) -> UITextField? { v as? UITextField ?? v.subviews.lazy.compactMap { field($0) }.first }
+        let window = UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first))
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        for (isOn, wait, text) in [(true, 0, "Uhr"), (true, 500, "Uhr"), (false, 0, "BärengrabenUhr")] {
+            window.rootViewController = UIHostingController(rootView: Field(isOn: isOn))
+            for _ in 0..<500 where window.rootViewController.flatMap({ field($0.view) })?.isFirstResponder != true { try await Task.sleep(for: .milliseconds(5)) }
+            let typed = try XCTUnwrap(window.rootViewController.flatMap { field($0.view) })
+            XCTAssertTrue(typed.isFirstResponder)
+            try await Task.sleep(for: .milliseconds(wait))
+            for letter in "Uhr" { typed.insertText(String(letter)) }
+            XCTAssertEqual(typed.text, text, "after \(wait) ms")
+        }
+    }
+
     func testTheWhiteClockGoesWithItsPage() throws {
         let window = UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first))
         let spot = WhiteClock.Spot()

@@ -394,6 +394,41 @@ final class SearchStoreTests: XCTestCase {
         XCTAssertFalse(app.searching)
     }
 
+    /// Left without anything picked, the field goes on saying what was typed: over a stop's departures, and tapped it has its results again.
+    func testTheFieldKeepsWhatWasTyped() {
+        let stop = place("Bern, Zytglogge", 7.4479).appPlace
+        store.begin()
+        store.type("Bern, Zytglogge")
+        store.openDepartures(stop)
+        XCTAssertEqual(app.path, [.departures(stop)])
+        XCTAssertFalse(app.searching)
+        XCTAssertEqual(store.kept, "Bern, Zytglogge")
+        store.begin()
+        XCTAssertEqual([store.query, store.typed], ["Bern, Zytglogge", "Bern, Zytglogge"])
+        store.leaveSearch()
+        XCTAssertEqual(store.kept, "Bern, Zytglogge")
+        store.clear(.to)
+        XCTAssertEqual(store.query, "")
+        store.leaveSearch()
+        XCTAssertNil(store.kept)
+
+        // (once something is picked it is over)
+        for pick in [{ self.store.select(self.place("Zentrum Paul Klee", 7.47)) }, { self.store.plan(to: stop) }] {
+            app.popToRoot()
+            store.begin()
+            store.type("Kle")
+            store.leaveSearch()
+            XCTAssertEqual(store.kept, "Kle")
+            pick()
+            XCTAssertNil(store.kept)
+        }
+        // (a trip's field says where it goes)
+        store.begin()
+        store.type("Kle")
+        store.leaveSearch()
+        XCTAssertNil(store.kept)
+    }
+
     /// The search bar over an open list says which; its cross closes the list.
     func testTheFieldNamesTheOpenList() {
         XCTAssertNil(store.openName)

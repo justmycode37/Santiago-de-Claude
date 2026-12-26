@@ -215,6 +215,7 @@ extension SearchStore {
     }
 
     func openDepartures(_ stop: AppPlace) {
+        if app?.searching == true { leaveSearch() } // (the field keeps what was typed)
         app?.open(.departures(stop))
     }
 

@@ -102,7 +102,6 @@ private struct NameField: View {
     /// nil: it stays as it was.
     let done: (String?) -> Void
     @State private var name: String
-    @State private var selection: TextSelection?
     @State private var isDone = false
     @FocusState private var isFocused: Bool
 
@@ -112,8 +111,9 @@ private struct NameField: View {
     }
 
     var body: some View {
-        TextField(text: $name, selection: $selection) { Text("New name") }
+        TextField(text: $name) { Text("New name") }
             .focused($isFocused)
+            .selectsAll()
             .submitLabel(.done)
             .padding(EdgeInsets(top: 4, leading: 8, bottom: 4, trailing: 8))
             .frame(minWidth: 180, minHeight: 44)
@@ -124,11 +124,7 @@ private struct NameField: View {
             .onChange(of: name) { _, new in if new.count > SavedLog.maxName { name = String(new.prefix(SavedLog.maxName)) } }
             .onSubmit { finish(name) }
             .onKeyPress(.escape) { finish(nil); return .handled }
-            .onChange(of: isFocused) { _, isFocused in
-                guard isFocused else { return finish(name) }
-                // (the field sets the cursor itself as it gets the keyboard, after the name; the first letter is to take its place)
-                Task { selection = TextSelection(range: name.startIndex..<name.endIndex) }
-            }
+            .onChange(of: isFocused) { _, isFocused in if !isFocused { finish(name) } }
     }
 
     private func finish(_ name: String?) {

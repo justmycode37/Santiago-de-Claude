@@ -30,6 +30,28 @@ final class JourneysTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Journeys"].waitForExistence(timeout: 10))
     }
 
+    /// The first letter takes the place of the old destination. A journey opened over the keyboard has its button at the foot of the screen, and its sheet where it always is.
+    @MainActor func testAJourneyIsOpenedWhileSomethingIsTyped() {
+        opened()
+        open("IC 1")
+        let head = app.buttons["All journeys"], foot = app.buttons["More journey options"]
+        rest(of: head, foot)
+        let before = [head.frame, foot.frame]
+        head.tap()
+        XCTAssertTrue(app.staticTexts["Journeys"].waitForExistence(timeout: 10))
+        app.buttons["Destination"].firstMatch.tap()
+        let field = app.textFields["Destination"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        field.typeText("xqzvkw")
+        XCTAssertEqual(field.value as? String, "xqzvkw")
+        // (at its upper edge: the keyboard may lie over its middle)
+        app.buttons.matching(NSPredicate(format: "label CONTAINS 'IC 1'")).firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.15)).tap()
+        XCTAssertTrue(head.waitForExistence(timeout: 10))
+        XCTAssertFalse(field.exists)
+        rest(of: head, foot)
+        XCTAssertEqual([head.frame, foot.frame], before)
+    }
+
     @MainActor func testInPlaceOfACancelledTrainTheNextOneIsOffered() {
         opened()
         open("IC 1")

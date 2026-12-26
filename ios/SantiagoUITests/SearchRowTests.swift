@@ -50,6 +50,7 @@ final class SearchRowTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Zürich HB"].firstMatch.waitForExistence(timeout: 10))
         XCTAssertFalse(field.exists)
         XCTAssertFalse(app.buttons["Starting point"].firstMatch.exists, "a trip was planned")
+        XCTAssertEqual(app.buttons["Destination"].firstMatch.value as? String, "Zürich")
     }
 
     @MainActor func testTheArrowPutsTheNameIntoTheField() {
