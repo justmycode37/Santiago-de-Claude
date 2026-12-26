@@ -141,7 +141,11 @@ const given: Record<string, Record<string, unknown>> = {
   },
   'sheet.ts': { sheetDetent: 'mid', MODE_NAME: {}, openDirs: new Set(), openStops: new Set(), openWays: new Set(), overSearch: () => false, nameSpan: (t: string) => Object.assign(new FEl(), { textContent: t }), h: (_t: string, _c: string | null, ...k: FEl[]) => Object.assign(new FEl(), { children: k }) },
   'sheet-content.ts': { renderSheet: () => { renders++; }, optionCount: () => S.journey.options?.list?.length ?? 1, onboardState: () => ({ kind: onboard }), connStart: (c: { t0: number }) => c.t0, connEnd: (c: { t1: number }) => c.t1 },
-  'routing.ts': { endJourney: () => Object.assign(S.journey, { dest: undefined, via: null }) && (S.searchState.tripStart = null) },
+  // (as the real one: test_walkrefine.mts holds it to that)
+  'routing.ts': { endJourney: (keep?: boolean) => {
+    S.journey.dest = undefined;
+    if (!keep) Object.assign(S.journey, { via: null, query: { mode: 'dep', date: '', time: '' } }) && (S.searchState.tripStart = null);
+  } },
   'live-engine.ts': { rideTrip: () => null },
   'journey-map.ts': { friendPaths: () => [] },
   'live-vehicles.ts': { vehShowsTrip: () => false, levelShort: String, platformOf: () => '–', platformWord: () => 'Platform', splitPlatform: () => ({}) },
@@ -1271,6 +1275,33 @@ group('29: Several vias');
   page.getElementById('tripBtn').fire('click');
   await settle(3);
   deepEq([S.journey.dest?.title, titles(S.journey.via), stays(bodies.at(-1))], ['Start', 'Bern, Wankdorf,Shop,Lunch', '[0,1800,900]'], '29q. ⇅ turns the vias round');
+}
+
+group('30: the time picked, with another destination and after the trip is closed');
+{
+  const morning = { mode: 'arr', date: '2026-12-27', time: '09:00' }, now = { mode: 'dep', date: '', time: '' }, { endJourney } = given['routing.ts'] as { endJourney(keep?: boolean): void };
+  const asked = () => (({ arriveBy, time }) => [!!arriveBy, time])(bodies.at(-1)!), at9 = [true, Date.parse('2026-12-27T08:00:00Z') / 1000];
+  const plannedAt9 = async () => {
+    fresh();
+    await showDest(DEST);
+    S.journey.query = { ...morning };
+  };
+  const other = { title: 'Zentrum Paul Klee', lngLat: at(900, 500) };
+  await plannedAt9();
+  await showDest(other);
+  deepEq([S.journey.query, asked()], [morning, at9], '30a. a station or address as the new destination keeps it');
+  await plannedAt9();
+  endJourney(true);
+  check(!S.journey.dest && S.journey.via?.title === 'Pin', "30b. a place's card or a category takes the destination away, the rest of the plan stays");
+  await showDest(other);
+  deepEq([S.journey.query, asked(), S.journey.via?.title], [morning, at9, 'Pin'], '30c. Directions to the place: at the time picked');
+  for (const card of [false, true]) {
+    await plannedAt9();
+    if (card) endJourney(true);
+    endJourney();
+    await showDest(other);
+    deepEq([S.journey.query, asked()[0]], [now, false], `30d. closed${card ? " with the place's card open" : ''}: the next trip leaves now`);
+  }
 }
 
 finish('via_plan');

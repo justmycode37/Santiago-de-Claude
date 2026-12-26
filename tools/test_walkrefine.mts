@@ -678,4 +678,14 @@ await testAsync('36: a journey opened from its row takes the time of its walk, n
   S.journey.options = null;
 });
 
+await testAsync('37: endJourney() forgets the time picked; endJourney(true), another destination to come, keeps it', async () => {
+  const at9 = { mode: 'arr', date: '2026-12-27', time: '09:00' };
+  for (const [keep, want] of [[true, at9], [undefined, { mode: 'dep', date: '', time: '' }]] as const) {
+    app();
+    Object.assign(S.journey, { dest: { lngLat: B, title: 'Kunsthaus' }, query: { ...at9 } });
+    await withGlobals({ window: { innerHeight: 800 } }, async () => R.endJourney(keep));
+    eq([S.journey.dest, S.journey.query], [null, want], String(keep));
+  }
+});
+
 finish('walkrefine');

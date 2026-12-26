@@ -201,6 +201,40 @@ await testAsync('host lifecycle: new/existing device, install/toggle/uninstall, 
   assert(uOk && gOn && gOff && gRe && gUn && dOk && fBad && fOk && sOk && wOk && kOk && tOk && qOk && pOk && pFail && pWait && pOn && !attached);
 });
 
+await testAsync('back online: an add-on that failed for lack of a connection starts by itself, no other does', async () => {
+  const { LoadError } = await loadMod('../lazy.ts', EXT_URL), why: Record<string, Error | null> = {}, tries: Record<string, number> = {};
+  const add = (id: string) => mkAddon(id, {}, async (ctx) => {
+    tries[id] = (tries[id] || 0) + 1;
+    await settle();
+    if (why[id]) throw why[id];
+    ctx.contribute('search.categories', chip(id));
+  }).manifest;
+  const ids = ['o1', 'o2', 'o3', 'o4', 'o5'], lost = new LoadError('areas.json', 'offline');
+  Object.assign(why, { o1: lost, o2: lost, o3: lost, o4: new TypeError('a bug'), o5: null });
+  await silent(async () => {
+    const { h } = await startH(ids.map(add), { existing: true }), seen = () => ids.map((id) => h.get(id)!.status);
+    eq(seen(), ['failed', 'failed', 'failed', 'failed', 'on']);
+    await h.online();
+    eq([seen()[0], tries.o1, tries.o4, tries.o5], ['failed', 2, 1, 1], 'still no answer: one more try, not a loop');
+    await Promise.all([h.setEnabled('o2', false), h.uninstall('o3')]);
+    Object.assign(why, { o1: null, o2: null, o3: null, o4: null });
+    await h.online();
+    eq([seen(), tries], [['on', 'off', 'available', 'failed', 'on'], { o1: 3, o2: 2, o3: 2, o4: 1, o5: 1 }], 'switched off, removed or broken: left alone');
+    await h.online();
+    eq([tries.o1, chipsOf('o1')], [3, 1], 'on: not started twice');
+    await h.setEnabled('o1', false);
+    why.o1 = lost;
+    const starting = h.setEnabled('o1', true);
+    await Promise.resolve();
+    const again = h.online(); // (the connection comes back while the start that fails for lack of it is still under way)
+    await tick();
+    why.o1 = null;
+    await Promise.all([starting, again]);
+    eq(h.get('o1')!.status, 'on', 'back while it was starting');
+    for (const id of ids) await h.uninstall(id);
+  });
+});
+
 await testAsync('links, SLOTS render/onChange/emit/forget, and start-time.ts', async () => {
   const hl = mkHost([mkAddon('l1', { links: ['#event/'] }).manifest]).h;
   let heard = 0;
@@ -654,12 +688,15 @@ await testAsync('skiSeason, rideEnd & firstIn (sport-core / sport-area)', async 
 
 await testAsync('a ski route from where you are waits for a new position in place of an old one', async () => {
   const here = [7.75, 46.02], dest = { title: 'Hut', ll: [7.76, 46.03] }, area = { n: 'Zermatt', b: [7.7, 46, 7.8, 46.1], lifts: [], places: [] }, any = anyProxy();
-  let lately: number[] | null = here, go: (() => void) | null = null, tap = nothing;
+  let down = true, lately: number[] | null = here, go: (() => void) | null = null, tap = nothing;
   const from: number[][] = [], parts: Record<string, (x: object) => unknown> = {};
   const all = (names: string) => stubExports(names.split(' '));
   await withGlobals({
     document: { baseURI: 'http://localhost/', body: any, documentElement: any, activeElement: null }, ResizeObserver: any, getComputedStyle: any, innerHeight: 800, requestAnimationFrame: nothing, HTMLElement: class {}, HTMLInputElement: class {},
-    fetch: async (url: string) => ({ ok: true, json: async () => (url.endsWith('areas.json') ? [{ id: 'z', n: area.n, b: area.b }] : area) }),
+    fetch: async (url: string) => {
+      if (down) throw new TypeError('Failed to fetch');
+      return { ok: true, json: async () => (url.endsWith('areas.json') ? [{ id: 'z', n: area.n, b: area.b }] : area) };
+    },
   }, () => withMocks([
     ['map.ts', { map: any }], ['platforms.ts', all('addMapTap platformPopup')], ['pill.ts', all('startJourney')], ['terrain.ts', all('overDraped')], ['journey-nav.ts', all('planLayer')],
     ['state.ts', { journey: {}, popup: {}, sameOrigin: nothing, searchState: {} }], ['trip-ends.ts', all('sameEnds showDestinationJourney')],
@@ -670,12 +707,15 @@ await testAsync('a ski route from where you are waits for a new position in plac
     ['toast.ts', all('hideToast showToast'), SRC_URL], ['layers.ts', all('LAYERS'), SRC_URL], ['extensions/host.ts', all('attrs dropMap mapOn section switchRow'), SRC_URL],
   ], async () => {
     const { activateSportArea } = await loadMod('sport-area.ts?here', EXT_URL);
-    await activateSportArea({
+    const start = () => activateSportArea({
       signal: { aborted: false }, storage: { get: () => null }, layer: () => any, listen: nothing, onDispose: nothing, contribute: (slot: string, fn: (x: object) => unknown) => { parts[slot] = fn; },
     }, new Proxy({
       id: 'ski', mainLayersIds: [], dimLines: [], presets: [{ kmh: 20, name: 'Easy' }], defaultSpeed: { kmh: 20 }, track: any, areasAt: (list: object[]) => list, beforePlan: undefined,
       routeOptions: (_: object, p: number[]) => (from.push(p), []),
     } as Record<string, unknown>, { get: (o, k) => (k in o ? o[k as string] : any) }));
+    eq(await start().then(() => null, (e: { failure?: string }) => e.failure), 'offline', 'no connection for the list of areas: the host is told so');
+    down = false;
+    await start();
     parts['place.actions']({ title: dest.title, lngLat: dest.ll, where: 'popup' });
     tap();
     await settle();

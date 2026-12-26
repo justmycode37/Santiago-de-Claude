@@ -297,7 +297,9 @@ export async function activate(ctx: ExtensionContext): Promise<void> {
         areas: a.areas, load: a.load, busy: () => busyOn, liftNames: LIFT_NAMES,
         status: (id, area) => ((dayAsked = true), liftStatus(id, area)),
       });
-      maps = await fetch(atUrl('ski/maps.json'), { cache: 'no-cache', signal: c.signal }).then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
+      const readMaps = (): Promise<void> => fetch(atUrl('ski/maps.json'), { cache: 'no-cache', signal: c.signal }).then((r) => (r.ok ? r.json() : {}))
+        .then((m) => { maps = m; }, () => c.listen(window, 'online', () => void readMaps().then(() => { const p = api?.here(); if (p) updatePisteMap(p); }), { once: true }));
+      await readMaps();
       const busyRow = switchRow({
         id: 'skiBusy', title: 'Lift busyness', note: 'Which lifts are open, and about how long the wait is (an estimate).',
         icon: { path: 'M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18zM12 7v5l3 2', color: 'var(--navy)' },

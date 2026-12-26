@@ -154,7 +154,7 @@ export function showDestinationJourney(
   const first = !journey.dest;
   journey.join = null;
   if (!again) planChanged();
-  journey.query = again ? again.query : shared ? sharedQuery(shared) : first ? emptyQuery() : journey.query;
+  journey.query = again ? again.query : shared ? sharedQuery(shared) : journey.query; // (without a trip: empty, or the time of the plan endJourney(true) kept)
   setField('to', (journey.dest = r).title);
   setMarker(destMarker, r);
   finishEnd(!again);
