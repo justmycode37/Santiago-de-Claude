@@ -2000,7 +2000,8 @@ struct BridgeTests {
                             }
                             run += long
                         }
-                        if run < far { asked.append(Ask(at: flat(a), z: z, id: p.id, place: a, isEnd: last == nil)) }
+                        // (its last point lies on the very edge of the deck, on one side or the other of it by the mesh's rounding: from there on it is asked about as its first one)
+                        if run < far { asked.append(Ask(at: flat(a), z: z, id: p.id, place: a, isEnd: last == nil || k == (e == 0 ? points.count - 1 : 0))) }
                         last = (a, z)
                     }
                 }
