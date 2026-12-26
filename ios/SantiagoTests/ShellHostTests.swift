@@ -228,6 +228,52 @@ final class ShellHostTests: XCTestCase {
         XCTAssertLessThan(OutdoorFacts.least(for: ["12:03", "14:00", "1 h 57 min"], at: .large), 74, "in English all is as it was")
     }
 
+    /// What scrolls in a card over the map: gone behind its head and behind a button that floats at its foot, all there between them, and on a page
+    /// as the system has it.
+    func testNothingIsSeenBehindTheHeadOfACard() async throws {
+        struct Card: View {
+            var foot = false
+            var body: some View {
+                ScrollView { Color(red: 1, green: 0, blue: 0).frame(height: 4000) }
+                    .defaultScrollAnchor(.center)
+                    .cardEdges(foot: foot)
+                    .safeAreaBar(edge: .bottom, spacing: 0) { BarRoom(height: 80) }
+                    .cardHead { BarRoom(height: 100) }
+                    .background(Color.white.ignoresSafeArea())
+            }
+        }
+        let window = UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first))
+        window.overrideUserInterfaceStyle = .light
+        window.isHidden = false
+        defer { window.isHidden = true }
+        /// How red it is at these heights, 0 to 1.
+        func red(_ view: some View, _ heights: [CGFloat]) async throws -> [Double] {
+            window.rootViewController = UIHostingController(rootView: view)
+            try await Task.sleep(for: .milliseconds(600))
+            let format = UIGraphicsImageRendererFormat()
+            (format.scale, format.preferredRange) = (1, .standard)
+            let image = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: true) }
+            let picture = try XCTUnwrap(image.cgImage)
+            return try heights.map { y in
+                var p = [UInt8](repeating: 0, count: 4)
+                let c = try XCTUnwrap(CGContext(data: &p, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+                c.draw(picture, in: CGRect(x: -40, y: y + 1 - CGFloat(picture.height), width: CGFloat(picture.width), height: CGFloat(picture.height)))
+                return 1 - Double(p[1]) / 255
+            }
+        }
+        let height = window.bounds.height, foot = height - window.safeAreaInsets.bottom - 60
+        let plain = try await red(Card(), [80, height / 2])
+        XCTAssertLessThan(plain[0], 0.02, "behind the head")
+        XCTAssertGreaterThan(plain[1], 0.9, "between them")
+        let floating = try await red(Card(foot: true), [80, height / 2, foot])
+        XCTAssertLessThan(floating[0], 0.02)
+        XCTAssertGreaterThan(floating[1], 0.9)
+        XCTAssertLessThan(floating[2], 0.02, "behind the button")
+        let page = try await red(Card().environment(\.page, .now), [height / 2, window.safeAreaInsets.top + 90])
+        XCTAssertGreaterThan(page[0], 0.9)
+        XCTAssertGreaterThan(page[1], 0.05, "a page keeps the system's edge")
+    }
+
     func testThePisteMapComesOnceTheLayersAreGone() {
         let outdoors = Outdoors(app: AppModel())
         let area = SportAreaInfo(id: "a", name: "A", box: SportBox(7, 46, 8, 47))

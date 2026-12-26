@@ -24,7 +24,7 @@ struct VehicleCardScreen: View {
                 .padding(.bottom, 24)
         }
         .sceneScroll()
-        .softEdges()
+        .cardEdges()
         .cardHead { head.padding(.top, 20) }
         .ownHeader()
         .accessibilityAction(.escape, leave)
