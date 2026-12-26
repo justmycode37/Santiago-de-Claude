@@ -2,7 +2,7 @@
 (`BridgeMesh.apron`), which is drawn as wide as a map has it: 6.7 m for a street whose bridge is 21 m wide with its pavements.
 
 Read from the model as it lies in the app, at both ends of each of the survey's pieces it stands for, where no other piece goes on; to the left and to the right of one who walks off the bridge."""
-import json
+import json, math
 import numpy as np
 from . import bridge, frame as fr, slm
 from .materials import MATERIALS
@@ -62,12 +62,16 @@ def ends(l):
             z = line.z(s); h, _ = deck.at(across(-1.0, X[mid]), z, 1.0)
             if not np.isfinite(h).any() or not -2.6 < np.nanmedian(h) < 1: continue
             z += float(np.nanmedian(h)); on = -1.0
-            while on < 25:
-                h, _ = deck.at(across(on + 0.25, X[mid]), z)
-                if np.isfinite(h).sum() < 2 or abs(np.nanmedian(h)) > 0.12: break
-                on += 0.25; z += float(np.nanmedian(h))
+            def go(on, z, step, most):
+                while on < most - 1e-6:
+                    h, _ = deck.at(across(on + step, X[mid]), z)
+                    if np.isfinite(h).sum() < 2 or abs(np.nanmedian(h)) > 0.12: break
+                    on += step; z += float(np.nanmedian(h))
+                return on, z
+            on, z = go(on, z, 0.25, 25)
             if on >= 25 or on < -0.5: continue
-            h, way = deck.at(across(on - 0.3, X), z); more, _ = deck.at(across(on + 1.0, X), z); is_on = np.isfinite(h) & (abs(h) < 0.6); goes = is_on & np.isfinite(more) & (abs(more - h) < 0.15)
+            h, way = deck.at(across(on - 0.3, X), z); more, _ = deck.at(across(on + 1.0, X), z); on, z = go(on, z, 0.05, on + 0.2)      # (its end to within 5 cm: on a slope the way would else begin a finger's breadth over or under the deck)
+            is_on = np.isfinite(h) & (abs(h) < 0.6); goes = is_on & np.isfinite(more) & (abs(more - h) < 0.15)
             def edge(g):
                 """The last place to this side on which it lies without a gap or a step, and beside which nothing goes on. (A path ends at its railing, a pavement lies behind the one of its road.)"""
                 last, was, j = MID, 0.0, MID
@@ -93,11 +97,19 @@ def ends(l):
                     j += g
                 return min(most, abs(X[line_ if line_ and kind in ROADS and abs(last - line_) <= 5 else last]) + 0.05) if way[mid].any() else min(most, width / 2) if kind in ROADS else 0.0
             ways = [bed(-1, half[0]), bed(1, half[1])]
+            # Heights across it against its middle: at the very end, and where it is cut off slantwise there, 30 cm before.
+            last, _ = deck.at(across(on - 0.02, X), z); flat, tip = (q - (np.nanmedian(q[mid]) if np.isfinite(q[mid]).any() else 0) for q in (h, last)); flat = np.where(np.isfinite(tip) & (abs(tip - flat) < 0.1), tip, flat)
             def rise(x, inside):
-                q = is_on & (abs(X - x) < 0.6) & (np.sign(X - x) == (-1 if inside == (x > 0) else 1)) & (X > -half[0]) & (X < half[1]); return round(float(np.nanmedian(h[q])), 2) if q.any() else 0.0
-            up = [rise(-half[0], True), rise(-ways[0], True) if ways[0] else 0.0, 0.0, rise(ways[1], True) if ways[1] else 0.0, rise(half[1], True)]; up = [round(u + z - line.z(s), 2) for u in up]; row = {'piece': id, 'end': e, 'deck': [round(x, 1) for x in half], 'way': [round(x, 1) for x in ways]}
-            if max(map(abs, up)) > 0.05 or max(up) - min(up) > 0.03: row['rise'] = up
-            if on > 0.3 or on < 0: row['on'] = round(on, 2)
+                q = is_on & (abs(X - x) < 0.6) & (np.sign(X - x) == (-1 if inside == (x > 0) else 1)) & (X > -half[0]) & (X < half[1]); return float(np.nanmedian(flat[q])) if q.any() else 0.0
+            up = [rise(-half[0], True), rise(-ways[0], True) if ways[0] else 0.0, 0.0, rise(ways[1], True) if ways[1] else 0.0, rise(half[1], True)]
+            # The strip is straight from its edge to its middle and level along; where the deck is not, or is cut off slantwise, it is lifted over the highest it ends at, by 3 cm at most.
+            tops = np.full(len(X), np.nan)
+            for q in np.arange(on - 0.3, on + 0.5, 0.05): t, _ = deck.at(across(q, X), z, 0.4); k = np.isfinite(t) & (abs(t) < 0.1); tops[k] = t[k]
+            L, R = [w or min(1.0, h) for w, h in zip(ways, half)]; over = [np.median(t) - np.interp(x, (-L, 0, R), (up[1], up[2], up[3])) for x in (-0.9 * L, -0.5 * L, 0, 0.5 * R, 0.9 * R) for t in [tops[(abs(X - x) < 0.16) & np.isfinite(tops)]] if len(t)]
+            lift = min(0.03, max([0.0, *over])); up = [math.ceil((u + lift + z - line.z(s)) * 100 - 0.1) / 100 for u in up]; row = {'piece': id, 'end': e, 'deck': [round(x, 1) for x in half], 'way': [round(x, 1) for x in ways]}
+            # (up to the next centimetre: what goes on lies on the deck's end, whose cut would else show as a hair)
+            if any(up): row['rise'] = up
+            if abs(on) > 0.02: row['on'] = round(on, 2)
             if line.length > 16:
                 b = 8.0 if e == 0 else line.length - 8; q, side = line.at(b); h, _ = deck.at(q + np.multiply.outer(X[mid], side), line.z(b) + up[2], 1.0)
                 if np.isfinite(h).any() and abs(np.nanmedian(h)) > 0.03: row['back'] = round(float(np.nanmedian(h)) + up[2], 2)
