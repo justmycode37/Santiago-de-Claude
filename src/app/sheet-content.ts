@@ -267,6 +267,8 @@ export const canOnboard = () => !!journey.dest && !searchState.tripStart && !jou
 export const onboardState = (): OnboardState => current()?.state || { kind: 'idle' };
 export const chosenOnboard = (): Journey | null => (sameRun(run) && run!.state.kind === 'chosen' ? run!.state.conn : null);
 export const resetOnboard = () => ((r) => r && setOnboard(Object.assign(r, { seq: r.seq + 1 }), { kind: 'idle' }))(current());
+/** A journey opened or followed ends the card, its search too (not its own journey, chosen): a reload cannot open the card again, and would drop all above it. */
+export const endOnboard = () => { if (!['idle', 'chosen'].includes(onboardState().kind)) resetOnboard(); };
 export const walkingOnboard = () => (isOnboard(journey.options?.best) ? void startJourney(journey.dest!, true) : resetOnboard()), lineOf = (trip: Trip) => KANTE_LIVE.journeyLike(trip.line, trip.headsign);
 const walkFirst = (pace: RidePace, picks: OnboardPick[]) =>
   !picks.some((p) => p.track) && (pace === 'walk' || (pace === 'still' && !picks.some((p) => p.distM != null && p.distM <= 150)));
@@ -310,6 +312,7 @@ export async function pickOnboard(p: OnboardPick) {
   if (viaLeftOut(opts)) sayViaLeftOut();
   if (!opts) return setOnboard(r, { kind: 'fail', why: down ? 'down' : 'noroute', line: trip.line });
   r.state = { kind: 'chosen', conn: opts.best, pick: { ...p, trip, at, match } };
+  onboardLayer.closed();
   openJourney(opts.best);
 }
 function walkTarget(st: JourneyStep): { words: string; name?: undefined } | { name: string; words?: undefined } {
@@ -639,7 +642,7 @@ function buildHead(): HTMLDivElement {
     act.append(a.text ? actSpan(a.gone ? 'gone' : a.state || '', a.text, a.gone || !a.delay || a.delay < 2 ? null : kDelay(a.delay)) : a.quay || bell ? sp(null) : '',
       ...endEl(a.quay && kPlat(a.quay, true), bell));
   }
-  const stale = now <= end + 120000 && (following || rideNow) ? liveStale(now) : null;
+  const stale = following || rideNow ? liveStale(now) : null;
   if (following) {
     if (!act.childNodes.length) act.append(actSpan('', nameSpan(journey.dest?.title || 'Journey')));
     head.classList.add('guidance');

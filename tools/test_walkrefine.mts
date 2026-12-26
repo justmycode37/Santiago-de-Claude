@@ -678,4 +678,48 @@ await testAsync('36: a journey opened from its row takes the time of its walk, n
   S.journey.options = null;
 });
 
+await testAsync('37: endJourney() forgets the time picked; endJourney(true), another destination to come, keeps it', async () => {
+  const at9 = { mode: 'arr', date: '2026-12-27', time: '09:00' };
+  for (const [keep, want] of [[true, at9], [undefined, { mode: 'dep', date: '', time: '' }]] as const) {
+    app();
+    Object.assign(S.journey, { dest: { lngLat: B, title: 'Kunsthaus' }, query: { ...at9 } });
+    await withGlobals({ window: { innerHeight: 800 } }, async () => R.endJourney(keep));
+    eq([S.journey.dest, S.journey.query], [null, want], String(keep));
+  }
+});
+
+await testAsync('38: a delay that built up while the phone was locked is asked for, and a ride known to be over no more', async () => {
+  const S1 = east(A, 100), q1 = qSt('q1', S1, '1'), real = Date.now, online = Object.getOwnPropertyDescriptor(globalThis, 'navigator')!;
+  const calls = (late: number): [StopCall, StopCall] => [create(StopCallSchema, { seq: 0, quay: q1, dep: T(-30), aimedDep: T(-30), live: true }),
+    create(StopCallSchema, { seq: 1, quay: Q7, arr: T(-10 + late), aimedArr: T(-10), live: true })];
+  let asked = 0, late = 0, down = false;
+  const poll = async (min: number) => {
+    Date.now = () => Tms(min);
+    asked = 0;
+    await LE.livePoll();
+    await settle();
+    return asked;
+  };
+  try {
+    Date.now = () => Tms(-20);
+    await show([rideLeg('t2', ...calls(0))], B);
+    page.trips = new Proxy({}, { get: () => (asked++, down ? undefined : create(TripSchema, { tripId: 't2', serviceDate: '2026-11-23', calls: calls(late) })) });
+    eq([await poll(-20), LE.liveStale(Tms(-20))], [1, null], 'riding, on time');
+    [late, down] = [15, true];
+    eq([await poll(-5), LE.liveStale(Tms(-5))], [1, 'Live times unavailable'], 'unlocked 5 min after the planned arrival, no answer: said');
+    Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { onLine: false } });
+    eq(LE.liveStale(Tms(-5)), 'Offline · check times at the stop', 'offline: said');
+    Object.defineProperty(globalThis, 'navigator', online);
+    down = false;
+    eq([await poll(-5), JS.journeyEnd(), LE.liveStale(Tms(-5))], [1, Tms(5), null], 'an answer: 15 min late');
+    eq([await poll(6), await poll(7.5), await poll(8)], [1, 1, 0], 'there: asked once more after two minutes, then no more');
+    await show([rideLeg('t2', ...calls(0))], B, false);
+    late = 0;
+    eq([await poll(-5), await poll(-5), LE.liveStale(Tms(-5))], [1, 0, null], 'really over: asked once');
+  } finally {
+    Date.now = real;
+    Object.defineProperty(globalThis, 'navigator', online);
+  }
+});
+
 finish('walkrefine');

@@ -6,7 +6,7 @@ import { gpsOn, recentFixList, takenFix, userLngLat } from './location.ts';
 import { setRoute } from './journey-map.ts';
 import { endAt, fmtTime, hasForecast, lateMin, liveMs, movedOff, spareOf, stopName, stopUic, viaAhead, viaArrival, viaOnward, viaSpareOf, viasAt, viaStayAt,
   type JourneyRideStep, type JourneyStep } from './journey-steps.ts';
-import { askViasDone, gpsPlace, journeyProgress, rideGone, stopKms, tripLayout, walkingGrade } from './tracking.ts';
+import { aboardNow, askViasDone, gpsPlace, journeyProgress, rideGone, stopKms, tripLayout, walkingGrade } from './tracking.ts';
 import { rideTrip } from './live-engine.ts';
 import { rideTrouble } from './ride-trouble.ts';
 import { fmtDist } from '../util.ts';
@@ -19,7 +19,7 @@ import { dropVia } from './trip-ends.ts';
 import { KANTE_LIVE, type KanteRunOrWait } from '../live.ts';
 import { SETTINGS } from '../settings.ts';
 import type { JourneyRide } from '../engine-journey.ts';
-import type { StopCall } from '../kante-api.ts';
+import { ll, type StopCall } from '../kante-api.ts';
 
 type LiveLinePart = string | HTMLElement | null;
 type LiveLine = { kind: 'off' | 'gps' | 'est'; parts: LiveLinePart[]; replan?: boolean; rest?: string;
@@ -138,15 +138,21 @@ export function liveParts(now: number, following = false): LiveLine | null {
   return r && r.t0! - now < 3600000 ? est([kBadge(r.s.line), ...boardIn(r, ' leaves ', ` ${leaves(r.t0!, now)}`), ...depTail(r)]) : null;
 }
 export const renderLive = () => void renderHead();
+/** The vehicle to go on from: not one cancelled, nor, without GPS to show you on it, one that leaves out the stop you get on at. */
+function rideOn() {
+  const on = aboardNow(), st = on && journey.steps.find((x): x is JourneyRideStep => x.type === 'ride' && x.s.legs.includes(on.leg));
+  const what = st && rideTrouble(st.s, (n) => rideTrip(st.s, n, true));
+  return what === 'cancelled' || what === 'from' ? null : on;
+}
 export function replan() {
   if (!journey.dest) return;
   const { req, conn } = journey;
   askViasDone(false, () => journey.req === req && journey.conn === conn && !journey.list, (been) => {
     if (been) dropVia(false, been);
-    const back = keepShown();
+    const back = keepShown(), on = rideOn();
     journey.join = null; // (another way for you, not onto your friend's trip again)
-    leaveFromHere();
-    void startJourney(journey.dest!, true, undefined, undefined, undefined, back);
+    leaveFromHere(!!on);
+    void startJourney(journey.dest!, true, on ? { ll: ll(on.last.quay?.pos), label: stopName(on.last) } : undefined, undefined, undefined, back, on);
   }, true);
 }
 let progressQueued = false;

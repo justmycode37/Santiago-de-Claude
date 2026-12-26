@@ -201,6 +201,40 @@ await testAsync('host lifecycle: new/existing device, install/toggle/uninstall, 
   assert(uOk && gOn && gOff && gRe && gUn && dOk && fBad && fOk && sOk && wOk && kOk && tOk && qOk && pOk && pFail && pWait && pOn && !attached);
 });
 
+await testAsync('back online: an add-on that failed for lack of a connection starts by itself, no other does', async () => {
+  const { LoadError } = await loadMod('../lazy.ts', EXT_URL), why: Record<string, Error | null> = {}, tries: Record<string, number> = {};
+  const add = (id: string) => mkAddon(id, {}, async (ctx) => {
+    tries[id] = (tries[id] || 0) + 1;
+    await settle();
+    if (why[id]) throw why[id];
+    ctx.contribute('search.categories', chip(id));
+  }).manifest;
+  const ids = ['o1', 'o2', 'o3', 'o4', 'o5'], lost = new LoadError('areas.json', 'offline');
+  Object.assign(why, { o1: lost, o2: lost, o3: lost, o4: new TypeError('a bug'), o5: null });
+  await silent(async () => {
+    const { h } = await startH(ids.map(add), { existing: true }), seen = () => ids.map((id) => h.get(id)!.status);
+    eq(seen(), ['failed', 'failed', 'failed', 'failed', 'on']);
+    await h.online();
+    eq([seen()[0], tries.o1, tries.o4, tries.o5], ['failed', 2, 1, 1], 'still no answer: one more try, not a loop');
+    await Promise.all([h.setEnabled('o2', false), h.uninstall('o3')]);
+    Object.assign(why, { o1: null, o2: null, o3: null, o4: null });
+    await h.online();
+    eq([seen(), tries], [['on', 'off', 'available', 'failed', 'on'], { o1: 3, o2: 2, o3: 2, o4: 1, o5: 1 }], 'switched off, removed or broken: left alone');
+    await h.online();
+    eq([tries.o1, chipsOf('o1')], [3, 1], 'on: not started twice');
+    await h.setEnabled('o1', false);
+    why.o1 = lost;
+    const starting = h.setEnabled('o1', true);
+    await Promise.resolve();
+    const again = h.online(); // (the connection comes back while the start that fails for lack of it is still under way)
+    await tick();
+    why.o1 = null;
+    await Promise.all([starting, again]);
+    eq(h.get('o1')!.status, 'on', 'back while it was starting');
+    for (const id of ids) await h.uninstall(id);
+  });
+});
+
 await testAsync('links, SLOTS render/onChange/emit/forget, and start-time.ts', async () => {
   const hl = mkHost([mkAddon('l1', { links: ['#event/'] }).manifest]).h;
   let heard = 0;
@@ -614,6 +648,29 @@ test('Ski day: which valley station, and which journey there', () => {
   // (closed only when no gondola there is open: Le Châble has two)
   const v4a = real('4-vallees-verbier-la-tzoumaz-nendaz-veysonnaz-thyon'), other = v4a.lifts.findIndex((l) => l.n === 'Châble - Verbier'), says = (o: boolean | null) => v4a.lifts.map((_, i) => (i === v4[0].lift ? false : i === other ? o : null));
   eq([true, false, null].map((o) => DAY.shutAt(v4a, v4[0], says(o))), [false, true, true]);
+  // (a lift named as out of service is no station, nor is the short unnamed chair lift beside it, which leads to the runs only by it)
+  const g3 = real('glacier-3000'), reusch = g3.lifts.filter((l) => /Reusch/.test(l.n || ''));
+  assert(reusch.length === 1 && names('glacier-3000', 99).some((n) => /Col du Pillon/.test(n)) && !DAY.valleys(g3, () => null, 99).some((v) => SC.distM(v.ll, reusch[0].c[0]) < SC.REACH_M), 'Reusch, hors service');
+  for (const n of ['Reusch - Hors service', 'Sessellift (ausser Betrieb)', 'Lift außer Betrieb', 'stillgelegte Gondel', 'Funivia fuori servizio'])
+    eq(DAY.valleys({ ...g3, lifts: g3.lifts.map((l) => ({ ...l, n })) }, () => null), [], n);
+  // (from Verbier, its own gondola too, and still five at most)
+  const verbier = [7.2283, 46.0966] as ExtLL, from = (start?: ExtLL) => DAY.valleys(v4a, (p) => ({ m: 50, train: SC.distM(p, chable) < 300 }), DAY.MAX_PLANS, start), near = (v: { ll: ExtLL }) => SC.distM(v.ll, verbier) <= DAY.NEAR_M;
+  assert(!from().some(near) && /Médran/.test(from(verbier).find(near)?.name ?? '') && from(verbier).length === DAY.MAX_PLANS && from(verbier)[0].name === v4[0].name && from([6.1423, 46.2102]).map((v) => v.lift).join() === from().map((v) => v.lift).join(), `from Verbier: ${from(verbier).map((v) => v.name)}`);
+});
+
+test('Ski day: the search finds an area by its name, however typed, and by its villages', () => {
+  const areas = JSON.parse(fs.readFileSync('ski/areas.json', 'utf8')) as { id: string; n: string; b: SC.Box }[];
+  const P = new Function('window', `${fs.readFileSync('platforms.js', 'utf8')};return window.PLATFORM_DATA`)({}) as { stops: Record<string, [string, string, [number, number][]]> };
+  const stops = Object.values(P.stops).map(([n, , e]) => ({ n: DAY.plain(n), at: e.map(([x, y]) => [x / 1e5, y / 1e5] as ExtLL) })), find = (q: string, s = stops) => DAY.findAreas(areas, q, s).map((a) => a.id);
+  for (const [q, ...want] of [
+    ['Davos', 'parsenn', 'jakobshorn', 'rinerhorn', 'pischa'], ['Klosters', 'parsenn', 'madrisa'], ['St. Moritz', 'corviglia-corvatsch-furtschellas', 'st-moritz-zuoz'], ['st moritz', 'corviglia-corvatsch-furtschellas', 'st-moritz-zuoz'],
+    ['Saas-Fee', 'saas-fee'], ['Crans Montana', 'crans-montana'], ['Hoch Ybrig', 'hoch-ybrig'], ['Hochybrig', 'hoch-ybrig'], ['Bettmeralp', 'aletsch-arena'], ['Riederalp', 'aletsch-arena'],
+    ['Engadin', 'corviglia-corvatsch-furtschellas', 'diavolezza-lagalb', 'scuol-motta-naluns', 'st-moritz-zuoz'], ['Pontresina', 'diavolezza-lagalb'],
+  ]) {
+    const got = find(q);
+    assert(want.every((id) => got.includes(id)), `${q}: ${got}`);
+  }
+  eq([find('Interlaken'), find('au').includes('arosa-lenzerheide'), find('Saas-Fee')[0], find('Saas-Fee', []), find('Grächen', []).length], [[], false, 'saas-fee', ['saas-fee'], 1]);
 });
 
 await testAsync('skiSeason, rideEnd & firstIn (sport-core / sport-area)', async () => {
@@ -654,12 +711,15 @@ await testAsync('skiSeason, rideEnd & firstIn (sport-core / sport-area)', async 
 
 await testAsync('a ski route from where you are waits for a new position in place of an old one', async () => {
   const here = [7.75, 46.02], dest = { title: 'Hut', ll: [7.76, 46.03] }, area = { n: 'Zermatt', b: [7.7, 46, 7.8, 46.1], lifts: [], places: [] }, any = anyProxy();
-  let lately: number[] | null = here, go: (() => void) | null = null, tap = nothing;
+  let down = true, lately: number[] | null = here, go: (() => void) | null = null, tap = nothing;
   const from: number[][] = [], parts: Record<string, (x: object) => unknown> = {};
   const all = (names: string) => stubExports(names.split(' '));
   await withGlobals({
     document: { baseURI: 'http://localhost/', body: any, documentElement: any, activeElement: null }, ResizeObserver: any, getComputedStyle: any, innerHeight: 800, requestAnimationFrame: nothing, HTMLElement: class {}, HTMLInputElement: class {},
-    fetch: async (url: string) => ({ ok: true, json: async () => (url.endsWith('areas.json') ? [{ id: 'z', n: area.n, b: area.b }] : area) }),
+    fetch: async (url: string) => {
+      if (down) throw new TypeError('Failed to fetch');
+      return { ok: true, json: async () => (url.endsWith('areas.json') ? [{ id: 'z', n: area.n, b: area.b }] : area) };
+    },
   }, () => withMocks([
     ['map.ts', { map: any }], ['platforms.ts', all('addMapTap platformPopup')], ['pill.ts', all('startJourney')], ['terrain.ts', all('overDraped')], ['journey-nav.ts', all('planLayer')],
     ['state.ts', { journey: {}, popup: {}, sameOrigin: nothing, searchState: {} }], ['trip-ends.ts', all('sameEnds showDestinationJourney')],
@@ -670,12 +730,15 @@ await testAsync('a ski route from where you are waits for a new position in plac
     ['toast.ts', all('hideToast showToast'), SRC_URL], ['layers.ts', all('LAYERS'), SRC_URL], ['extensions/host.ts', all('attrs dropMap mapOn section switchRow'), SRC_URL],
   ], async () => {
     const { activateSportArea } = await loadMod('sport-area.ts?here', EXT_URL);
-    await activateSportArea({
+    const start = () => activateSportArea({
       signal: { aborted: false }, storage: { get: () => null }, layer: () => any, listen: nothing, onDispose: nothing, contribute: (slot: string, fn: (x: object) => unknown) => { parts[slot] = fn; },
     }, new Proxy({
       id: 'ski', mainLayersIds: [], dimLines: [], presets: [{ kmh: 20, name: 'Easy' }], defaultSpeed: { kmh: 20 }, track: any, areasAt: (list: object[]) => list, beforePlan: undefined,
       routeOptions: (_: object, p: number[]) => (from.push(p), []),
     } as Record<string, unknown>, { get: (o, k) => (k in o ? o[k as string] : any) }));
+    eq(await start().then(() => null, (e: { failure?: string }) => e.failure), 'offline', 'no connection for the list of areas: the host is told so');
+    down = false;
+    await start();
     parts['place.actions']({ title: dest.title, lngLat: dest.ll, where: 'popup' });
     tap();
     await settle();
@@ -717,6 +780,15 @@ test('Ski busyness: lift matching, resorts, waits, freshness & TTL', () => {
   SKI.keepUntil(noon, []), SKI.keepUntil(noon, null)],
   [[0, 1, 2, 3, -1, -1], 0, -1, 0, -1, 0, -1, 0, [2, 2, 2], -1, ['adelboden'], ['zermatt', 'near'],
     noon + SKI.RADAR_TTL, Date.parse('2026-12-12T11:30:00Z'), noon + SKI.RADAR_TTL, noon + SKI.RETRY_MS]);
+  // (a lift by its brand, beside one of the same two ends: the first Matterhorn Express, not the ones further up; the old cable car stays closed, the station does not)
+  const real = (JSON.parse(fs.readFileSync('ski/zermatt-breuil-cervinia.json', 'utf8')) as SkiArea), furi = [theirs[0], { ...theirs[1], status: 'closed' }], m = SKI.matchLifts(real.lifts, furi);
+  const nth = (n: string) => real.lifts.findIndex((l) => l.n === n), open = m.map((j) => (j < 0 ? null : furi[j].status === 'open')), old = nth('Zermatt - Furi');
+  eq([['Matterhorn Express 1', 'Matterhorn Express 2', 'Matterhorn Express 3', 'Matterhorn Express 4', 'Zermatt - Furi'].map((n) => m[nth(n)]), DAY.shutAt(real, { lift: old, name: '', ll: real.lifts[old].c[0], km: 1, lifts: [] }, open)],
+    [[0, -1, -1, -1, 1], false], 'Zermatt - Furi');
+  // (no time of its own, as Davos and Engelberg: when it was read)
+  const readAt = '2026-12-12T09:40:00+01:00', none = SKI.reportTime({ updated_at: null, fetched_at: readAt });
+  eq([none, SKI.isFresh(none.at, noon), SKI.reportTime({ updated_at: '2026-12-12T08:00:00+01:00', fetched_at: readAt }), SKI.isFresh(SKI.reportTime({ updated_at: '2026-12-10T08:00:00+01:00', fetched_at: readAt }).at, noon), SKI.isFresh(SKI.reportTime({}).at, noon)],
+    [{ at: readAt, own: false }, true, { at: '2026-12-12T08:00:00+01:00', own: true }, false, false], 'reportTime');
   eq(['06:00', '08:30', '21:30'].map((hm) => SKI.waitS('gondola', new Date(`2027-01-12T${hm}:00Z`))), [120, tue('08:30') * 60, 120], 'no estimate at night: the usual wait');
   assert(!tue('06:00') && !tue('17:00') && sat('08:30') > tue('08:30') && tue('08:30') > tue('11:30') && tue('08:30') > tue('08:30', 'drag_lift')
     && at('2027-02-13T08:30:00Z', 'cable_car') <= 25 && SKI.isFresh('2026-12-12T09:40:00+01:00', noon)

@@ -266,6 +266,7 @@ export function endJourney(keepPlan?: boolean) {
   updateWhenChip();
   if (had) SLOTS.render('journey.ended', (fn) => fn());
   if (!keep) {
+    journey.query = { mode: 'dep', date: '', time: '' };
     setField('from', '');
     setVia(null, false);
   }

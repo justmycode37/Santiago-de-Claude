@@ -8,7 +8,7 @@ import { fitEnds } from '../../app/pill.ts';
 import { engineFailure, engineMessage, PLATFORMS, startPlatforms } from '../../app/platforms.ts';
 import { endJourney } from '../../app/routing.ts';
 import { startMarker } from '../../app/search.ts';
-import { searchKante, fold } from '../../app/search-places.ts';
+import { searchKante } from '../../app/search-places.ts';
 import { connEnd, connStart } from '../../app/sheet-content.ts';
 import { bindSheet, dismissSheet, enterSheet, h, kBtn, kIcon, kSaid, moveSheet, nameSpan, restoreSheet } from '../../app/sheet.ts';
 import { searchState, type JourneyDest } from '../../app/state.ts';
@@ -27,10 +27,10 @@ import type { Detent } from '../../util.ts';
 import { attrs, type ExtensionContext } from '../host.ts';
 import { badges, CLOSE_ICON, fmtMin, type AreaInfo } from '../sport-area.ts';
 import { lastStop, liftHours } from '../sport-core.ts';
-import { pickTrip, rankTrips, shutAt, valleys, type Trip, type Valley } from './day.ts';
+import { findAreas, MAX_PLANS, pickTrip, plain, rankTrips, shutAt, valleys, type Trip, type Valley } from './day.ts';
 import { distM, inBox, type LngLat, type SkiArea } from './route.ts';
-/** By lift of the area. `open`: null: no status for it; `at`: when that was (ms); `updated`: the oldest of them. */
-export interface LiftStatus { open: (boolean | null)[]; at: number[]; updated: string }
+/** By lift of the area. `open`: null: no status for it; `at`: when that was (ms), `own`: by the resort's own time, else when LiftRadar read it; `updated`: the oldest of them. */
+export interface LiftStatus { open: (boolean | null)[]; at: number[]; own: boolean[]; updated: string }
 export interface DayDeps {
   areas: () => AreaInfo[]; load: (id: string) => Promise<SkiArea | null>; liftNames: Record<string, string>;
   /** Whether Lift busyness is on: else lift status is read only once asked for here. */
@@ -91,11 +91,17 @@ export function startDay(ctx: ExtensionContext, deps: DayDeps): void {
   const row = (name: string, line: string | Node | null, run: () => void, icon?: Node) => h('li', 'ps-row', kBtn('ps-row-btn', null, run, icon,
     h('span', 'ps-row-text', mk('b', 'ps-name', name), line && h('span', 'ps-line', line))));
   const areaIcon = () => Object.assign(mk('span', 'sd-row-icon'), { innerHTML: `<svg viewBox="0 0 24 24" aria-hidden="true">${ICON}</svg>` });
+  let stops: { n: string; at: LngLat[] }[] = [];
+  /** The stops' names, for a village's: the areas are found by their own names until the stops are there. */
+  const readStops = () => void startPlatforms().then(() => {
+    if (!stops.length) stops = [...PLATFORMS].map(([, s]) => ({ n: plain(s.name), at: s.edges.map((e) => e.ll) }));
+    if (found.isConnected && plain(find.value)) drawAreas();
+  });
   function drawAreas() {
-    const q = fold(find.value.trim()), here = startAt() ?? map.getCenter().toArray() as LngLat;
-    const list = deps.areas().filter((a) => (q ? fold(a.n).includes(q) : distKm([a.b[0], a.b[1]], [a.b[2], a.b[3]]) > SIZE_KM))
-      .map((a) => ({ a, km: distKm(here, centre(a)) })).sort((x, y) => x.km - y.km).slice(0, q ? 20 : 10);
-    found.replaceChildren(...(list.length ? list.map(({ a, km }) => row(a.n, `${Math.round(km)} km away`, () => openArea(a), areaIcon()))
+    const q = plain(find.value), here = startAt() ?? map.getCenter().toArray() as LngLat;
+    const kmTo = (a: AreaInfo) => distKm(here, centre(a)), all = [...deps.areas()].sort((x, y) => kmTo(x) - kmTo(y));
+    const list = q ? findAreas(all, q, stops).slice(0, 20) : all.filter((a) => distKm([a.b[0], a.b[1]], [a.b[2], a.b[3]]) > SIZE_KM).slice(0, 10);
+    found.replaceChildren(...(list.length ? list.map((a) => row(a.n, `${Math.round(kmTo(a))} km away`, () => openArea(a), areaIcon()))
       : [mk('li', 'ps-empty', 'No ski area by that name.')]));
   }
   find.addEventListener('input', drawAreas);
@@ -155,7 +161,7 @@ export function startDay(ctx: ExtensionContext, deps: DayDeps): void {
     if (!from && !fromIn.value) showFrom();
     if (!data) return say('The ski area could not be loaded. Check your connection.');
     const start = startAt(), day = soonest ? swissDate(nowMs()) : dayIn.value;
-    const stations = valleys(data, stopAt(data));
+    const stations = valleys(data, stopAt(data), MAX_PLANS, start);
     if (!stations.length) return say('No valley station is known here.');
     if ((lost = !start) || !start) return say('Enter where you start from.');
     const now = nowMs() / 1000, by = (soonest ? fromSwiss(nextDay(day, 1), '00:00') : fromSwiss(day, byIn.value)) / 1000, morning = Math.max(now, fromSwiss(day, '03:00') / 1000);
@@ -259,7 +265,8 @@ export function startDay(ctx: ExtensionContext, deps: DayDeps): void {
       });
     }
     if (!s || s.open.every((o) => o === null)) return none();
-    const is = openToday(s), used = s.at.filter((_, i) => is[i] !== null), today = p.day === swissDate(Date.now()), credit = `infosnow via LiftRadar · ${fmtTime(used.length ? Math.min(...used) : Date.parse(s.updated))}`;
+    const is = openToday(s), used = s.at.flatMap((t, i) => (is[i] !== null ? [t] : [])), today = p.day === swissDate(Date.now());
+    const at = used.length ? Math.min(...used) : Date.parse(s.updated), credit = `infosnow via LiftRadar · ${s.at.some((t, i) => t === at && !s.own[i]) ? 'read ' : ''}${fmtTime(at)}`;
     if (!used.length) return info(kIcon('cable'), mk('b', null, 'Which lifts will be open is not known yet'), mk('small', null, credit));
     const names = (open: boolean) => p.data.lifts.flatMap((l, i) => (is[i] === open && l.n && !l.j ? [l.n] : [])), [on, off] = [names(true), names(false)];
     const list = (head: string, ns: string[]) => ns.length ? h('p', null, mk('small', null, head), ' ', attrs(mk('span', null, ns.join(' · ')), { translate: 'no' })) : null;
@@ -292,7 +299,7 @@ export function startDay(ctx: ExtensionContext, deps: DayDeps): void {
           stat(!j ? 'On foot' : trip.changes ? changes(trip.changes) : 'Direct', fmtMin(minutes))),
         j && h('p', 'sd-ride', ...badges(j).flatMap((b, i) => (i ? [kIcon('right', 14), b] : [b]))),
         stop && h('p', 'ps-summary', nameSpan(stopName(stop)), ...(walkS?.type === 'walk' && walkS.durationS >= 60 ? [' · ', mk('span', null, `then ${fmtMin(walkS.durationS)} on foot`)] : [])),
-        shut(p, c) ? mk('p', 'sd-shut', `Closed as of ${fmtTime(statuses.get(area!.id)!.at[v.lift])}.`) : null),
+        shut(p, c) ? ((s) => mk('p', 'sd-shut', `Closed ${s.own[v.lift] ? 'as of' : 'when read at'} ${fmtTime(s.at[v.lift])}.`))(statuses.get(area!.id)!) : null),
       h('div', 'ps-actions', keyed('go', kBtn('ps-action primary', null, () => goTo(startOf(p), stationOf(p, c), j, p.soonest ? 'dep' : 'arr', p.soonest ? nowMs() : p.by * 1000), 'Show the journey'))),
       h('ul', 'ps-info', liftRow(p), homeRow(p, c)),
       p.missed ? mk('p', 'sd-say', 'Not every station could be compared.') : '',
@@ -347,6 +354,7 @@ export function startDay(ctx: ExtensionContext, deps: DayDeps): void {
     sheet.classList.add('open');
     document.body.classList.add('skiday-open');
     showList();
+    readStops();
     settle('mid', true);
   };
   const layer = ctx.layer('skiday', {

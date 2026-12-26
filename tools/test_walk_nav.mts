@@ -124,6 +124,7 @@ class Marker {
 Object.assign(globalThis, {
   window: {}, requestAnimationFrame: (f: () => void) => f(),
   document: {
+    body: { classList: fakeClassList() },
     createElement: () => ({
       className: '', title: '', style: { setProperty: nothing }, classList: fakeClassList(),
       setAttribute: nothing, addEventListener: nothing, appendChild: nothing,
@@ -664,9 +665,10 @@ await testAsync('1-16: noise, parallel street, approxStart, down/cooldown, stale
     to: { ...(q ? { quay: q } : {}), arr: arrS, aimedArr: arrS, live: true },
     line: { name }, legs: [] as object[], stops: [] as object[],
   });
+  const LEGS = { legs: [{}], seqIdx: [new Map([[0, 0], [1, 1], [2, 2]])] };
   const vs = [
-    { type: 'walk' }, { type: 'ride', s: { line: {}, legs: [], stops: [call('st:a'), call('st:v'), call('st:b')] } },
-    { type: 'change', prev: { to: call('st:b') }, next: { from: call('st:b') } }, { type: 'ride', s: { line: {}, legs: [], stops: [call('st:b'), call('st:c')] } },
+    { type: 'walk' }, { type: 'ride', s: { line: {}, ...LEGS, stops: [call('st:a'), call('st:v'), call('st:b')] } },
+    { type: 'change', prev: { to: call('st:b') }, next: { from: call('st:b') } }, { type: 'ride', s: { line: {}, ...LEGS, stops: [call('st:b'), call('st:c')] } },
     { type: 'walk', final: true }, { type: 'arrive' },
   ];
   deepEq([JS.viaStep(vs, 'st:v'), JS.viaStep(vs, 'st:b'), JS.viaStep(vs, 'st:a'), JS.viaStep(vs, 'st:c'), JS.viaStep(vs, 'st:x')],
@@ -917,7 +919,7 @@ await testAsync('1-16: noise, parallel street, approxStart, down/cooldown, stale
   const T3 = T + 300 * MIN, path3 = [at(0, 0), at(0, 1500), at(0, 3000)];
   S.journey.steps = [{
     type: 'ride', stops: path3, stopIdx: [0, 1, 2], pathIdx: [0, 1, 2], t0: T3, t1: T3 + 10 * MIN, path: path3,
-    s: { stops: [call('st:a'), call('st:v'), call('st:b')], from: call('st:a'), to: call('st:b'), line: { name: 'S1' }, legs: [] },
+    s: { stops: [call('st:a'), call('st:v'), call('st:b')], from: call('st:a'), to: call('st:b'), line: { name: 'S1' }, ...LEGS },
   }, { type: 'arrive' }];
   S.tracking.geoVersion++;
   const v3 = { title: 'V', lngLat: at(0, 1500), kanteId: 'st:v', stayS: 0 };
@@ -977,7 +979,7 @@ await testAsync('1-16: noise, parallel street, approxStart, down/cooldown, stale
   clock = Math.max(clock, LOC.fixTime()) + 60000;
   const T19 = Math.floor(clock / 60000) * 60000 - 12 * MIN, s19 = T19 / 1000, qv19 = { stationId: 'st:v', stationName: 'Bahnhof' };
   const s19a = liveS(s19 - 1200, s19, 'S1', qv19), s19b = liveS(s19 + 600, s19 + 1800, 'S2', qv19, { seq: 1 });
-  s19b.legs = [{ from: { seq: 1 } }];
+  Object.assign(s19b, { legs: [{ from: { seq: 1 } }], seqIdx: [new Map([[1, 0], [2, 1]])] });
   s19b.stops = [s19b.from, s19b.to];
   const r19a = { type: 'ride', s: s19a, t0: T19 - 20 * MIN, t1: T19, path: [], got: { at: T19, ll: at(0, 0) } };
   const r19b = { type: 'ride', s: s19b, t0: T19 + 10 * MIN, t1: T19 + 30 * MIN, path: [at(0, 0), at(0, 1000)], stops: [at(0, 0), at(0, 1000)], stopIdx: [0, 1], pathIdx: [0, 1] };

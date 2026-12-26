@@ -514,7 +514,7 @@ function showPlanFail(msg: string, retry: boolean, restore?: boolean, allowCopy 
   if (restore && !retry) restored(false, true);
 }
 let askedStartFor: JourneyDest | null = null;
-export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?: JourneyOrigin, shared?: SharedJourney, restore?: boolean, back?: () => void, on?: Aboard | null) {
+export async function startJourney(r: JourneyDest, replanned?: boolean, origin?: JourneyOrigin, shared?: SharedJourney, restore?: boolean, back?: () => void, on?: Aboard | null) {
   const id = ++journey.req, stale = () => id !== journey.req;
   const setMsg = (msg: string, retry = false) => {
     Object.assign(sheet, { msg, retry });
@@ -522,13 +522,13 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
   };
   closeLine();
   stopFollowing();
-  const prevOrigin = keepQuery ? keptOrigin(journey.origin) : null, centre = map.getCenter().toArray() as LngLat;
+  const prevOrigin = replanned ? keptOrigin(journey.origin) : null, centre = map.getCenter().toArray() as LngLat;
   const here = fixComing() ? null : hereLately(), fromYou = !origin && !searchState.tripStart && !here, centreNow = fromYou && !prevOrigin;
   const noPlace = map.getZoom() < 11 || (openedOnFallback && !viewChosenYet()) || distM(centre, r.lngLat) < 200, waitFix = fromYou && (!prevOrigin || !!userLngLat) && fixComing();
   const asking = !waitFix && fromYou && ((centreNow && noPlace) || askedStartFor === r);
   const pickedOrigin = waitFix || asking ? null : origin || planOrigin(prevOrigin, searchState.tripStart, here, () => centre, fixTime());
   Object.assign(journey, {
-    dest: r, ...(keepQuery ? {} : { query: { mode: 'dep', date: '', time: '' } }), shared: (!restore && shared) || null,
+    dest: r, shared: (!restore && shared) || null,
     sharedBySender: null, conn: null, steps: [], options: null, list: false, more: null,
     origin: pickedOrigin, from: pickedOrigin ? pickedOrigin.label : waitFix ? 'Your location' : '',
   });
@@ -551,7 +551,7 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
   [vehMarker, nowMarker].forEach((m) => m.remove());
   setRoute([]);
   // To the destination only while the start is not known: from the plan on, both are in view
-  if (!keepQuery && !journey.origin) waitFix ? setTimeout(() => !stale() && !journey.origin && flyTo(r.lngLat, 14), LOOK_THERE_MS) : flyTo(r.lngLat, 14);
+  if (!replanned && !journey.origin) waitFix ? setTimeout(() => !stale() && !journey.origin && flyTo(r.lngLat, 14), LOOK_THERE_MS) : flyTo(r.lngLat, 14);
   [journey.progressTimer, journey.liveTimer].forEach(clearInterval);
   Object.assign(journey, { progressTimer: setInterval(tick, 5000), liveTimer: setInterval(livePoll, 30000) });
   vehStop();
@@ -576,7 +576,7 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
     setMsg('Where are you starting from? Pick a start above, or turn on location.');
     inputs.from.placeholder = 'Where from?';
     if (first) {
-      if (keepQuery) flyTo(r.lngLat, Math.max(map.getZoom(), 14));
+      if (replanned) flyTo(r.lngLat, Math.max(map.getZoom(), 14));
       uncoverSearch();
       inputs.from.focus();
       const off = onFix(() => setTimeout(() => {
@@ -591,7 +591,7 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
   }
   askedStartFor = null;
   // Not before the home sheet, which hears of the journey in a microtask, has kept its own view for Back and given its space free
-  if (!keepQuery && !following) ((a) => queueMicrotask(() => !stale() && fitEnds(a, r.lngLat)))(journey.origin.ll);
+  if (!replanned && !following) ((a) => queueMicrotask(() => !stale() && fitEnds(a, r.lngLat)))(journey.origin.ll);
   const join = journey.join;
   if (join) joinPlanned();
   const from = journey.origin.ll, asked = journey.origin.query || journey.query, via0 = journey.via;
@@ -639,7 +639,7 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
         break;
       }
     }
-    if (!opts && back && viaPlan?.req === id) return back();
+    if (!opts && back) return back();
     if (viaLeftOut(opts)) sayViaLeftOut();
     if (!opts) {
       const day = journey.query.date || swissDate(nowMs()), meta = await KANTE.ready(true).catch(() => null);

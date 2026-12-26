@@ -381,10 +381,10 @@ await testAsync('journey-nav: reload restore, follow expiry, openSaved races & v
     }],
     ['routing.ts', { endJourney: nothing }], ['journey-steps.ts', { journeyEnd: () => tripEnd }], ['sheet.ts', { setDetent: nothing }],
     ['journey-actions.ts', {
-      overview: nothing, shownJourney: () => shown, startFollowing: () => (followed++, calls.startFollowing++),
+      overview: nothing, onboardStart: nothing, shownJourney: () => shown, startFollowing: () => (followed++, calls.startFollowing++),
       copyGone: nothing, copyLoaded: nothing, reopening: nothing,
     }],
-    ['sheet-content.ts', { chosenOnboard: () => null, optionCount: () => options, showOptions: () => calls.showOptions++, showPicked: nothing }],
+    ['sheet-content.ts', { chosenOnboard: () => null, endOnboard: nothing, optionCount: () => options, showOptions: () => calls.showOptions++, showPicked: nothing }],
     ['state.ts', { journey: { options: null }, searchState: {}, ownEnds: () => ({}), keptOrigin }],
   ], async () => {
     const nav = await import(new URL('journey-nav.ts?t2', APP_URL).href), d = { rides: 'x' };
