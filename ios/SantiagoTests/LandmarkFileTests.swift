@@ -94,9 +94,7 @@ struct LandmarkFileTests {
         0x9687A6B2: (0.14, "Quaibrücke: the lane on the trams' tracks"), 0x1C110C85: (0.4, "Sitter, SBB: the walk, higher at its ends in the scan"),
         0x5E009CBC: (0.5, "Polybahn: the top of the rails, over the sleepers and the floor"), 0x49A8CAFB: (0.5, "Polybahn: where it divides"), 0x7BF199F1: (0.5, "Polybahn: the other track"),
         0x8316CE16: (1.2, "Bietschtal: flights of stairs over each other"), 0xFD6900E1: (nil, "Grandfey: stairs that reach the walk elsewhere"), 0x25F7D5AE: (nil, "Grandfey: the other ones"),
-        0x19AC93E9: (nil, "Dreirosen: a lane beside the trams, up to 2.7 m under its street"), 0x4A961AB1: (nil, "Dreirosen: the lane on their other side"),
-        0xE15CB8E7: (nil, "Dreirosen: the motorway, level from bank to bank under the lower deck"), 0x53444D98: (nil, "Dreirosen: the motorway's other half"),
-        0x0E33168D: (0.08, "Dreirosen: a crossing on the street"), 0xF37FFCD4: (0.3, "Schwarzwald: a lane that crosses over with a step"),
+        0xF37FFCD4: (0.3, "Schwarzwald: a lane that crosses over with a step"),
         0x5C66E135: (0.12, "Schwarzwald: a crossing on the street"), 0x1D03AEEC: (0.08, "Schwarzwald: the footbridge's first metres lie on the street")]
     /// What a bridge's model stands for beside pieces of `bridges.bin`.
     private nonisolated static let noWay: [UInt32: String] = [0x1CE42FD2: "Mittlere Brücke: the chapel, a house"]

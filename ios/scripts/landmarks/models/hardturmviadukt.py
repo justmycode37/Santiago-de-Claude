@@ -36,7 +36,7 @@ IGNORE = [([(379.9, -519.1), (376.2, -517.6), (378.2, -512.6), (381.9, -514.1)],
 
 def build(b):
     m = Bridge('hardturmviadukt', AXIS); near, far = b.lod == 0, b.lod == 2; of = lambda t: (lambda s: float(np.interp(s, *zip(*t)))); R, L, X = of(RIGHT), of(LEFT), of(BOX); q = m.along(7); last = 638.4
-    second = lambda s: next(i for i, a in ((5, 64.48), (6, 924.3), (9, 1279.77), (10, 1e9)) if s <= a); at = lambda s, i: m.ways[i][3].cross(*m.line.at(s)); G = b.pick((-0.7625, -0.6725, 0.6725, 0.7625), (), ())
+    second = lambda s: next(i for i, a in ((5, 64.48), (6, 924.3), (8, 1279.77), (9, 1e9)) if s <= a); at = lambda s, i: m.ways[i][3].cross(*m.line.at(s)); G = b.pick((-0.7625, -0.6725, 0.6725, 0.7625), (), ())
 
     def deck(m, s0, s1, tracks, l, r, box, more=(), ends=False):
         """A deck from s0 to s1: the ballast at the height of its tracks, a lower walk along both edges, and its body. tracks(s): [(across, height, the rails' places)]; box(s): the sides of the girder below it, None: a slab."""
@@ -50,7 +50,7 @@ def build(b):
 
     z = m.z; mine = lambda s: (0.0, z(s), G); two = lambda s: [mine(s), (*at(s, second(s)), G)]; west = lambda s: (*at(s, 7), G); girder = lambda s: (X(s), 4.95)
     def joining(s): o, h = at(s, 7); return [(min(o, -0.05), h, G[:2]), *two(s)]             # (its right rail ends at the other track's left one)
-    bends = [float(s) for w in b.pick((5, 6, 9, 10), (5,), ()) for s in m.line.to(*np.array([m.ways[w][3].P(s, 0, 0)[:2] for s in m.ways[w][3].corners(b.pick(0.03, 0.15, 0.6))]).T)[0]]; cuts = b.pick([s for s, _ in RIGHT[1:9]] + [s for s, _ in LEFT[3:]], [79.7, 143.4, 200, 910, 933.5, 960], [143.4, 922, 960])
+    bends = [float(s) for w in b.pick((5, 6, 8, 9), (5,), ()) for s in m.line.to(*np.array([m.ways[w][3].P(s, 0, 0)[:2] for s in m.ways[w][3].corners(b.pick(0.03, 0.15, 0.6))]).T)[0]]; cuts = b.pick([s for s, _ in RIGHT[1:9]] + [s for s, _ in LEFT[3:]], [79.7, 143.4, 200, 910, 933.5, 960], [143.4, 922, 960])
     with b.part('deck'):
         deck(m, m.s0, 231.5, two, L, R, None, [*bends, *cuts], ends=CONC); deck(m, 231.5, SPLIT, two, L, R, girder, [*bends, *cuts])
         deck(m, SPLIT, JOINT, lambda s: [west(s), *two(s)], L, R, girder, [*bends, *cuts], ends=CONC); deck(m, JOINT, END, joining, L, R, girder, [*bends, *cuts]); deck(m, END, 1382.9, two, L, R, girder, [*bends, *cuts]); deck(m, 1382.9, m.s1, two, L, R, None, ends=CONC)
