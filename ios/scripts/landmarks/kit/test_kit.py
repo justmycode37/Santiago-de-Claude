@@ -149,6 +149,12 @@ class Kit(unittest.TestCase):
         b.box(-4, 5, 8, 4, 9.1, 8.3, 'wood', bottom=True); under = lambda L: ((L['tris'][..., 2].max(1) < 8.1) & (L['tris'][..., 2].min(1) > 7.9)).sum()
         import make; self.assertEqual(under(slm.level(b, cull=True, foot=0.0)), 2); self.assertLess(make.inside_out(slm.level(b, cull=True, foot=0.0), 0.0)[0], 0.01)
 
+    def test_the_floor_of_a_passage_stays_however_dark_it_is_there(self):
+        for name, up in (('deck', False), ('passage', True)):               # (a closed pipe with a floor in it: nobody sees that from outside)
+            b = build.Builder(0); b.box(0, 0, 0, 40, 4, 5, 'wood', bottom=True)
+            with b.part(name): b.box(5, 1, 1, 30, 2, 0.4, 'wood', bottom=True)
+            L = slm.level(b); inner = np.array([q == name for q in L['part']], bool); self.assertEqual(bool(inner.any()), up); self.assertTrue((L['normals'][inner][:, :, 2] > 0.5).all())
+
     def test_the_drawn_light_tones_are_the_houses_neutral_white(self):
         for m in materials.MATERIALS:
             r, g, b = materials.rgb(m.light); accent = m.name in ('glass', 'glass-green', 'glass-roof', 'dark', 'black', 'door'); self.assertLessEqual(max(r, g, b) - min(r, g, b), 3 if accent else 0, m.name)

@@ -32,6 +32,7 @@
 "teufelsbruecke": {"068C99FE/0": 0.012, "068C99FE/1": -0.007, "7B02EF3C/0": -0.109, "7B02EF3C/1": 0.002},
 "gotteronbruecke": {"45336FC4/0": -0.006},
 "spreuerbruecke": {"560BB44A/0": 0.02, "560BB44A/1": 0.016},
+"holzbruecke-saeckingen": {"A19B58F3/1": -0.028},
 "pont-du-mont-blanc": {"3DACF983/0": 0.021, "3C358315/0": -0.054, "3C358315/1": 0.052, "32FA9781/0": -0.15, "32FA9781/1": 0.087},
 "viaduc-de-chillon": {"28C80D8B/0": 0.005, "28C80D8B/1": -0.005, "048535E2/1": 0.004},
 "lorraineviadukt": {"E4F50C36/0": -0.004},

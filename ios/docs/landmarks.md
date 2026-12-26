@@ -135,7 +135,7 @@ The best known bridges are landmarks, too (group 8), each better than the bridge
 - Many bridges are best made on GitHub's Linux machines, eight at once: a workflow that runs `fetch.py`, `make.py --parts` and `check.py` for each id and keeps `<id>.slm`
   and `passed/<id>.txt` as its result is enough, since all of the data is public.
 - Piers go 2.5 m into the drawn land. The land counts when faces seen from behind are looked for: nobody sees a pier's open foot through the ground, and from below one looks from 1.7 m over the land,
-  as high as that lies there, also in a passage; what shows only from there is not taken out as hidden. A thin thing's hole is lost in the mean of all sides, so the largest single place seen from one side counts, too. On a long bridge the rays are up to 30 cm apart, so each such place is measured again with a ray every 5 cm: else a slit of 3 cm counts for a hole. `make.py` names each place.
+  as high as that lies there, also in a passage; what shows only from there is not taken out as hidden. The floor of a part called `passage` (the inside of a covered bridge) stays however dark it is there: one walks on it. A thin thing's hole is lost in the mean of all sides, so the largest single place seen from one side counts, too. On a long bridge the rays are up to 30 cm apart, so each such place is measured again with a ray every 5 cm: else a slit of 3 cm counts for a hole. `make.py` names each place.
 - A bridge's `foot` in the file is the lowest land under it, not the land at its origin, which may lie far above its piers' feet (Ganter 41 m): by that height
   the app decides from how far it draws the model, and there is the shade near the ground. Whether it is in view the app asks of the box from the model's own lowest point to its top (`LandmarkIndex.Entry.box`). `check.py` wants the model's lowest point at most 10 m under it.
 - The houses under a bridge stay: `make.py` writes `"bridge": true` into the app's list for what stands for bridges, and the app then hides no building by its place, only by its number (`LandmarkIndex.Entry.covers`).
@@ -381,6 +381,7 @@ The station building and a great hall that belongs to it. Platforms, tracks and 
 | `dreirosenbruecke` | Dreirosenbrücke, Basel (2004) | two decks, trams above, the motorway between trusses below, glass towards the city |
 | `schwarzwaldbruecke` | Schwarzwaldbrücke, Basel (1973) | ten lanes on four girders side by side, two rows of four piers |
 | `intschireussbruecke` | Intschireussbrücke, Gurtnellen (Gotthard) | two beams of concrete on two tall piers, 77 m over the Reuss |
+| `holzbruecke-saeckingen` | Holzbrücke Bad Säckingen, Stein (1700) | Europe’s longest covered bridge of wood, in a flat S over the Rhine; its roof has a step, two chapels and a bay stand beside it on the piers |
 
 ★ great budget. Within each group the first are the most important.
 
@@ -480,6 +481,7 @@ The station building and a great hall that belongs to it. Platforms, tracks and 
 | `dreirosenbruecke` | 0.05 / 0.23 m (scan of 2023) | 4 cm | 2 | 12,255 / 3,992 / 992 | 71 kB | passed; the piers are the cadastral survey’s and fit the published spans; the trusses are from photos; how far one sees into the motorway’s tunnel in Grossbasel is as far as the survey’s bridge goes |
 | `schwarzwaldbruecke` | 0.06 / 0.88 m (scan of 2023) | 4 cm | 19 | 12,174 / 3,914 / 1,102 | 94 kB | passed; the piers and columns are the cadastral survey’s; the girders’ depth is from a photo; the slabs’ thickness is a usual one; two lanes and two ways cross over with a step the deck does not have (`OFF_LINE`) |
 | `intschireussbruecke` | 0.20 / 0.40 m (scan of 2020) | 3 cm | 2 | 1,713 / 523 / 200 | 15 kB | passed; how wide each beam is and the gap between them are an estimate; the slab over the beams and the railings are from photos |
+| `holzbruecke-saeckingen` | 0.04 / 0.18 m (scan of 2026) | 1 cm | 6 | 3,705 / 2,422 / 998 | 55 kB | passed; which part of the walls is open is from photos, to some 1.5 m along; the flowers, the painted signs and the struts under the deck are left out; its surveyed roof (`62E48E33`) is replaced with it |
 
 The spans and heights published for each bridge, their sources and the photos looked at are named at the top of its script in `models/`.
 
@@ -503,5 +505,6 @@ For the bridges of the last two groups. What is in neither of the last two colum
 | `dreirosenbruecke` | [Dreirosenbrücke](https://de.wikipedia.org/wiki/Dreirosenbrücke) | the trusses: a V every 7 m, 11, 15 and 12 of them, which are the published spans | the bearings, how thick the bars are (usual); the wall between the two halves of the motorway’s mouth |
 | `schwarzwaldbruecke` | [Schwarzwaldbrücke](https://de.wikipedia.org/wiki/Schwarzwaldbrücke_%28Basel%29) | how deep the girders are and how much narrower the piers are at the water: from one photo, placed by 17 lamps the scan has, too | how thick the carriageways’ slabs are, the girders’ inner faces, that the wall upstream is of glass (usual) |
 | `intschireussbruecke` | [Wikimedia Commons](https://commons.wikimedia.org/wiki/Category:Intschireussbrücke), from Röll’s encyclopedia of 1914 | that a slab stands out over the beams, the railings | how wide each beam is and the gap between them |
+| `holzbruecke-saeckingen` | [Holzbrücke Bad Säckingen](https://de.wikipedia.org/wiki/Holzbrücke_Bad_Säckingen) | which part of the walls is open and how high (to some 1.5 m along), the boards’ lower edge by the piers, the bays’ timber, the gates | the walls between the town and the third pier on the northern side are like the southern ones |
 
 Measured data: © swisstopo (swissSURFACE3D, swissALTI3D, swissBUILDINGS3D, SWISSIMAGE), open government data, free use with the source named.

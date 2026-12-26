@@ -103,7 +103,7 @@ def shade(T, N, ground=None, rays=64):
 def level(b, ground=None, cull=True, foot=None, stand=None):
     """What a Builder made, ready to pack: corners, normals, materials, shade, tones, parts. foot: the height people stand at; stand: the land they stand on, of a bridge."""
     T, N, M, S, Q = b.triangles(); whole = T
-    if cull: k = visible(T, foot=foot, stand=stand); T, N, M, S, Q = T[k], N[k], M[k], S[k], Q[k]
+    if cull: k = visible(T, foot=foot, stand=stand) | np.array([str(q).split('/')[0] == 'passage' for q in Q], bool) & (N[:, :, 2].min(1) > 0.5) & (b.lod < 2); T, N, M, S, Q = T[k], N[k], M[k], S[k], Q[k]  # (the floor of a `passage` stays, however dark it is there: one walks on it)
     if stand is not None and ground is not None: ground = ground - np.array([0, 0, 0.6])  # (at a bridge's ends the land lies as high as its deck, and would shade it as if it were buried)
     return dict(tris=T, normals=N, mat=M, tone=S, part=Q, shade=shade(T, N, ground), whole=whole)   # (whole: with the hidden faces, to tell what is inside a body)
 
