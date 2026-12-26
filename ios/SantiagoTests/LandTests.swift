@@ -586,6 +586,106 @@ import Testing
         #expect(testedCase, "must exercise a camera angle where 1284 m is below the frustum while Chasseral's 1606.6 m summit is visible")
     }
 
+    /// The lowest and the highest of a part of a tile, wherever it is cut: nothing of the land there is beyond them, and some of it is as low and as high; the same from a tile that was kept on the disk.
+    @Test func theHeightsOfAPartAreThoseOfAllOfIt() throws {
+        let k = TileKey(11, 2132, 1562), sheet = try Self.sheet(k, 16, high: 2000) { 1000 + 900 * sin($0 * 23) * cos($1 * 19) }
+        var all = [LandVertex](repeating: LandVertex(x: 0, y: 0, h: 0, lean: .zero, step: 0, leanAbove: .zero), count: sheet.points)
+        let blob = try all.withUnsafeMutableBufferPointer { try LandStore.bake(sheet, $0.baseAddress!, sheet.write(to: $0.baseAddress!, above: nil), aboveLevel: 10) }, kept = try #require(LandStore.unbake(k, blob))
+        var random = Seeded(state: 5)
+        for _ in 0..<40 {
+            let w = Double.random(in: 0.01...0.4, using: &random), x = Double.random(in: 0...1 - w, using: &random), y = Double.random(in: 0...1 - w, using: &random)
+            let found = try #require(sheet.heights(x, y, x + w, y + w)), again = try #require(kept.heights(x, y, x + w, y + w))
+            #expect(abs(found.low - again.low) < 0.1 && abs(found.high - again.high) < 0.1, "\(found), \(again)")
+            var (low, high) = (Float.infinity, -Float.infinity)
+            for i in 0...60 { for j in 0...60 { let h = try #require(sheet.spot(x + w * Double(i) / 60, y + w * Double(j) / 60)).height; (low, high) = (min(low, h), max(high, h)) } }
+            // (between two of the points looked at it may rise by as much as there is of its slope over half their distance)
+            let more = Float(w / 120 * 2 * 900 * 23 * 1.5) + 0.1
+            #expect(found.low <= low + 0.1 && found.high >= high - 0.1 && low - found.low < more && found.high - high < more, "\(found) and \(low)…\(high) in \(w)")
+        }
+        #expect(sheet.heights(0.5, 0.5, 0.5, 0.6) == nil)
+    }
+
+    /// A peak that stands between the points at which a coarse tile is asked for the land of one that is not there (its corners and its middle): the tile below the screen's edge is fetched all the same when the peak reaches onto it.
+    @Test func aPeakBetweenTheSamplesIsNotLeftOut() throws {
+        let place = CLLocationCoordinate2D(latitude: 46.62, longitude: 7.96), k = LandGrid.key(9, place), degrees = 180.0 / 512
+        // (the tile's 64 × 64 squares are two of a tile of level 14 each way: the peak stands in the middle of the edge between two of those)
+        let peak = CLLocationCoordinate2D(latitude: Double(k.y) * degrees - 90 + 32 / 64.0 * degrees, longitude: Double(k.x) * degrees - 180 + 33 / 64.0 * degrees)
+        var slots: [TileKey: LandSlot] = [:]
+        for level in LandTree.first...9 { let b = LandGrid.bounds(level); for y in b.y { for x in b.x where level == LandTree.first || LandGrid.parent(k, up: 9 - level) == TileKey(level, x, y) {
+            let t = TileKey(level, x, y), isIt = level == 9, sheet = try Self.sheet(t, isIt ? 64 : 2, low: 499, high: 1500) { (x: Double, y: Double) -> Double in
+                guard isIt else { return 500 }
+                let away: Double = max(abs(x * 64 - 33), abs(y * 64 - 32))
+                return max(500, 1500 - 1000 * away)
+            }
+            slots[t] = LandSlot(sheet, steps: .init(), place: slots.count, born: 0)
+        } } }
+        let near = LandGrid.key(14, CLLocationCoordinate2D(latitude: peak.latitude - 0.001, longitude: peak.longitude)), sheet = try #require(slots[k]?.sheet), r = LandGrid.rect(near)
+        let mid = SIMD2((r.west + r.east) / 2, (r.north + r.south) / 2), places = [SIMD2(r.west, r.north), SIMD2(r.east, r.north), SIMD2(r.west, r.south), SIMD2(r.east, r.south), mid]
+        let around: [Float] = places.compactMap { sheet.spot(mercator: $0.x, $0.y)?.height }
+        try #require(around.count == 5 && around.allSatisfy { $0 < 510 }, "the peak is seen at one of the points: \(around)")
+        var seen = 0
+        for north in stride(from: 0.012, through: 0.030, by: 0.0005) {
+            let middle = CLLocationCoordinate2D(latitude: peak.latitude + north, longitude: peak.longitude), anchor = LocalFrame(middle)
+            let frame = WorldFrame(MapCamera(middle: middle, zoom: 14.2, pitch: 60, bearing: 0, size: CGSize(width: 402, height: 874)), anchor: anchor, shift: 500, rise: 1, time: 100)
+            // Its land at the points asked, and as much more as the coarse tile may be off, is below the screen; the peak is on it.
+            func at(_ x: Double, _ y: Double, _ h: Double) -> SIMD3<Double> { SIMD3((x - anchor.x) / anchor.metre, (anchor.y - y) / anchor.metre, frame.up(h)) }
+            guard let p = frame.point(frame.metres(peak, height: 1500)), p.y < frame.size.height - 5, p.y > 0, !frame.sees(low: at(r.west, r.south, 340), high: at(r.east, r.north, 670)) else { continue }
+            var tree = LandTree()
+            tree.choose(frame, error: 1, slots: slots, empty: [])
+            #expect(tree.wishes.contains { $0.key.level >= 14 && LandGrid.parent($0.key, up: Int($0.key.level) - 14) == near }, "\(north): \(p), \(tree.wishes.count) wishes")
+            seen += 1
+        }
+        #expect(seen > 0, "no camera shows the peak alone")
+    }
+
+    /// What the tiles that are not there are asked for with, in the mountains and in the plain: with the highest land of a coarse tile's sixteenth many below and beside the screen would come too, with that of the place itself hardly more than with
+    /// five points of it. And a tree that has asked before chooses the same as a new one.
+    @Test(arguments: [
+        ("Lauterbrunnen", 46.5935, 7.9091, 14.2, 60.0, 180.0, 800.0), ("Zermatt", 46.0207, 7.7491, 15.0, 60.0, 200.0, 1600.0), ("Grindelwald", 46.6242, 8.0414, 15.5, 55.0, 150.0, 1050.0),
+        ("Bern", 46.948, 7.447, 15.5, 55.0, 90.0, 540.0), ("Zürich", 47.3779, 8.5402, 15.5, 60.0, 15.0, 408.0),
+    ])
+    func onlyWhatMayBeSeenIsFetched(_ name: String, _ latitude: Double, _ longitude: Double, _ zoom: Double, _ pitch: Double, _ bearing: Double, _ ground: Double) throws {
+        let o = try Self.overview(), middle = CLLocationCoordinate2D(latitude: latitude, longitude: longitude), anchor = LocalFrame(middle)
+        let frame = WorldFrame(MapCamera(middle: middle, zoom: zoom, pitch: pitch, bearing: bearing, size: CGSize(width: 402, height: 874)), anchor: anchor, shift: ground, rise: 1, time: 100)
+        let eye = anchor.place(SIMD2(frame.eye.x, frame.eye.y)), home = LandGrid.key(9, eye)
+        var slots: [TileKey: LandSlot] = [:]
+        for t in o.keys {
+            let over = LandGrid.parent(home, up: 9 - Int(t.level)), east = abs(Int(t.x) - Int(over.x)), north = abs(Int(t.y) - Int(over.y))
+            guard Int(t.level) == LandTree.first || east <= 1 && north <= 1 else { continue }
+            let blob = try LandMesh(QuantizedMesh(try #require(o.tile(t))), t).blob()
+            slots[t] = LandSlot(try #require(LandSheet(t, blob)), steps: .init(), place: slots.count, born: 0, serial: UInt64(slots.count + 1))
+        }
+        // Tiles of level 16 as near as they are fetched, by the three ways to say how high their land may be.
+        let reach = LandTree.reach(16, error: 1, focal: frame.focal), centre = LandGrid.key(16, eye), off = Float(LandGrid.nominal(9))
+        var points = 0, whole = 0, sixteenth = 0, missed = 0
+        for x in Int(centre.x) - 24...Int(centre.x) + 24 { for y in Int(centre.y) - 16...Int(centre.y) + 16 {
+            let t = TileKey(16, x, y), r = LandGrid.rect(t)
+            guard let slot = slots[LandGrid.parent(t, up: 7)], let sheet = slot.sheet else { continue }
+            let from = SIMD2((r.west - slot.rect.west) / slot.rect.width, (r.north - slot.rect.north) / slot.rect.height), to = SIMD2((r.east - slot.rect.west) / slot.rect.width, (r.south - slot.rect.north) / slot.rect.height)
+            let west = (r.west - anchor.x) / anchor.metre, east = (r.east - anchor.x) / anchor.metre, south = (anchor.y - r.south) / anchor.metre, north = (anchor.y - r.north) / anchor.metre
+            func sees(_ low: Float, _ high: Float) -> Bool { frame.sees(low: SIMD3(west, south, frame.up(Double(low))), high: SIMD3(east, north, frame.up(Double(high)))) }
+            let middle = (from + to) / 2, five: [Float] = [from, SIMD2(to.x, from.y), SIMD2(from.x, to.y), to, middle].compactMap { sheet.spot($0.x, $0.y)?.height }
+            let all = try #require(sheet.heights(from.x, from.y, to.x, to.y)), low = try #require(five.min()), high = try #require(five.max())
+            let centre = SIMD3((west + east) / 2, (south + north) / 2, frame.up(Double(five[4])))
+            guard simd_length(centre - frame.eye) < reach + 150 else { continue }
+            let a = SIMD2<Float>(from * 32767), b = SIMD2<Float>(to * 32767), big = slot.parts[..<16].filter { $0.count > 0 && $0.west < b.x && $0.east > a.x && $0.north < b.y && $0.south > a.y }
+            let isIn = sees(all.low - off, all.high + off)
+            let isInByPoints = sees(low - off, high + off), lowest = big.map(\.low).min() ?? slot.low, highest = big.map(\.high).max() ?? slot.low + slot.range
+            points += isInByPoints ? 1 : 0
+            whole += isIn ? 1 : 0
+            sixteenth += sees(lowest - off, highest + off) ? 1 : 0
+            missed += !isInByPoints && sees(all.low, all.high) ? 1 : 0
+        } }
+        var tree = LandTree(), fresh = LandTree()
+        tree.choose(frame, error: 1, slots: slots, empty: [])
+        let first = tree.wishes.map(\.key)
+        tree.choose(frame, error: 1, slots: slots, empty: [])
+        fresh.choose(frame, error: 1, slots: slots, empty: [])
+        #expect(tree.wishes.map(\.key) == first && fresh.wishes.map(\.key) == first && !first.isEmpty)
+        print("TILES \(name): of level 16 \(points) by five points (\(missed) of them wrongly left out), \(whole) by all the land there, \(sixteenth) by the coarse tile's sixteenth; \(first.count) wishes")
+        #expect(whole >= points && whole <= sixteenth && Double(whole) <= Double(points) * 1.15 + 2, "\(points), \(whole), \(sixteenth)")
+    }
+
     /// Neighbouring slots of different levels along interior cuts of a clipped parent (quarter cuts `u = 0.5`/`v = waist`
     /// and sixteenth cuts `u = 0.25`/`v = 0.25`, including the exact `world:46.58101,7.94815,16.9,64,75` scene tiles) must
     /// leave zero sky gap from any eye above the land: surface + outer skirts alone leak sky rays under the clipped edge,
@@ -1056,7 +1156,7 @@ import Testing
 
     /// While a tile is baked anew onto the one above it, that one may be baked anew itself, or the map may go: whatever stays is joined all the same.
     @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func aTileIsJoinedWhateverHappensMeanwhile() async throws {
-        let gpu = try #require(WorldGPU(try #require(MTLCreateSystemDefaultDevice()))), bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
+        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device)), bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
         for goes in [false, true] {
             // The finest, the one above it, and the one above that, in the order they come in; the overview's tiles stay when the map goes.
             let fine = LandGrid.key(goes ? 9 : 14, bern), parent = LandGrid.parent(fine), over = LandGrid.parent(parent), store = LandStore()

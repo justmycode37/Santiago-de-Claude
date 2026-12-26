@@ -9,6 +9,8 @@ import simd
 /// - Solid 4×4 blocks emit an ASTC Void-Extent block (100% bit-exact 8-bit RGBA, preserving exact flat-map background & water).
 /// - Varying blocks emit a 1-partition CEM 12 (LDR RGBA Direct) block with exact 8-bit RGBA endpoints and 6-level (`1 bit + trit`)
 ///   BISE weights chosen along the 4D RGBA principal axis with 1-step closed-form least-squares endpoint refinement.
+/// - Blocks with the water's edge in them, where that is nearer to the picture, keep the water's share (alpha) apart from the colour (`twoPlanes`).
+///   On one line the share, 0 or 255, outweighs every colour, and a road's edge along a shore came out in blots of 4×4 points.
 final class GroundASTC: @unchecked Sendable {
     nonisolated struct MipLayout: Sendable {
         let level: Int, width: Int, height: Int, blocksX: Int, blocksY: Int, offset: Int, bytesPerRow: Int, bytesPerImage: Int
@@ -174,6 +176,9 @@ final class GroundASTC: @unchecked Sendable {
     constant float kWeight6[6] = { 0.0, 12.0 / 64.0, 25.0 / 64.0, 39.0 / 64.0, 52.0 / 64.0, 1.0 };
     constant uint kEnc6[6] = { 0u, 2u, 4u, 5u, 3u, 1u };
 
+    // The same for three levels, whose codes are the trits themselves.
+    constant float kWeight3[3] = { 0.0, 0.5, 1.0 };
+
     inline uint pack5(uint q0, uint q1, uint q2, uint q3, uint q4) {
         uint t0 = q0 >> 1, t1 = q1 >> 1, t2 = q2 >> 1, t3 = q3 >> 1, t4 = q4 >> 1;
         uint T = uint(kTritPack[t0 + 3u * t1 + 9u * t2 + 27u * t3 + 81u * t4]);
@@ -187,6 +192,95 @@ final class GroundASTC: @unchecked Sendable {
              | (((T >> 5) & 3u) << 9)
              | ((q4 & 1u) << 11)
              | (((T >> 7) & 1u) << 12);
+    }
+
+    // The line through the 16 points `c` (only the channels of `mask`), its ends fitted once to weights of `steps` steps.
+    inline void fitLine(thread const float4* c, float4 mean, float4 mask, constant float* weights, uint steps, thread float4& e0, thread float4& e1) {
+        // Principal axis via symmetric covariance matrix + 3 power iterations.
+        float4 s0 = float4(0), s1 = float4(0), s2 = float4(0), s3 = float4(0);
+        for (int i = 0; i < 16; ++i) {
+            float4 d = (c[i] - mean) * mask;
+            s0 += d * d.x; s1 += d * d.y; s2 += d * d.z; s3 += d * d.w;
+        }
+        float4 axis = s0;
+        if (s1.y > axis.x) axis = s1;
+        if (s2.z > max(s0.x, s1.y)) axis = s2;
+        if (s3.w > max(max(s0.x, s1.y), s2.z)) axis = s3;
+        float al = length(axis);
+        axis = al > 1e-6 ? axis / al : float4(0.5);
+        for (int iter = 0; iter < 3; ++iter) {
+            float4 next = float4(dot(s0, axis), dot(s1, axis), dot(s2, axis), dot(s3, axis));
+            float nl = length(next);
+            if (nl > 1e-6) axis = next / nl;
+        }
+
+        float tMin = 1e9, tMax = -1e9;
+        for (int i = 0; i < 16; ++i) {
+            float t = dot((c[i] - mean) * mask, axis);
+            tMin = min(tMin, t);
+            tMax = max(tMax, t);
+        }
+        e0 = clamp(mean + axis * tMin, 0.0, 1.0);
+        e1 = clamp(mean + axis * tMax, 0.0, 1.0);
+
+        // Initial weight projection + 1-step closed-form least-squares endpoint refinement.
+        float4 dir = (e1 - e0) * mask;
+        float denom = max(dot(dir, dir), 1e-8);
+        float aa = 0, ab = 0, bb = 0;
+        float4 ac = float4(0), bc = float4(0);
+        for (int i = 0; i < 16; ++i) {
+            float f = saturate(dot(c[i] - e0, dir) / denom);
+            uint qi = min(steps, uint(floor(f * float(steps) + 0.5)));
+            float w = weights[qi], iw = 1.0 - w;
+            aa += iw * iw; ab += iw * w; bb += w * w;
+            ac += iw * c[i]; bc += w * c[i];
+        }
+        float det = aa * bb - ab * ab;
+        if (det > 1e-5) {
+            float invDet = 1.0 / det;
+            e0 = clamp((bb * ac - ab * bc) * invDet, 0.0, 1.0);
+            e1 = clamp((aa * bc - ab * ac) * invDet, 0.0, 1.0);
+        }
+    }
+
+    // How far a point is off: the water's share only opens and shuts the reflection, a colour is seen as it is.
+    inline float offBy(float4 d) { return dot(d * d, float4(1.0, 1.0, 1.0, 0.1)); }
+
+    // The block with two weights a point, one for the colour and one for the water's share (dual plane, alpha apart): 32 weights of 3 levels
+    // (0, 32, 64 of 64: one trit each, 52 bits), which leaves 7 bits for each end's channel. Returns how far off it is.
+    inline float twoPlanes(thread const float4* c, float4 mean, thread uint4& block) {
+        const float4 colour = float4(1.0, 1.0, 1.0, 0.0), share = float4(0.0, 0.0, 0.0, 1.0);
+        float4 c0, c1, a0, a1;
+        fitLine(c, mean, colour, kWeight3, 2u, c0, c1);
+        fitLine(c, mean, share, kWeight3, 2u, a0, a1);
+        uint4 q0 = uint4(round(float4(c0.rgb, a0.a) * 127.0)), q1 = uint4(round(float4(c1.rgb, a1.a) * 127.0));
+        uint4 u0 = (q0 << 1) | (q0 >> 6), u1 = (q1 << 1) | (q1 >> 6);
+        if (u1.r + u1.g + u1.b < u0.r + u0.g + u0.b) {
+            uint4 t = q0; q0 = q1; q1 = t;
+            t = u0; u0 = u1; u1 = t;
+        }
+        float4 e0 = float4(u0) / 255.0, dir = float4(u1) / 255.0 - e0;
+        float length3 = max(dot(dir.rgb, dir.rgb), 1e-8), off = 0.0;
+        uint t[35];
+        for (int i = 0; i < 16; ++i) {
+            float4 d = c[i] - e0;
+            uint w = uint(floor(saturate(dot(d.rgb, dir.rgb) / length3) * 2.0 + 0.5));
+            uint a = abs(dir.a) < 1e-4 ? 0u : uint(floor(saturate(d.a / dir.a) * 2.0 + 0.5));
+            off += offBy(d - dir * float4(float3(kWeight3[w]), kWeight3[a]));
+            t[2 * i] = w; t[2 * i + 1] = a;
+        }
+        t[32] = 0u; t[33] = 0u; t[34] = 0u;
+        ulong ws = 0;
+        for (uint g = 0; g < 7u; ++g) {
+            uint k = 5u * g;
+            ws |= ulong(kTritPack[t[k] + 3u * t[k + 1u] + 9u * t[k + 2u] + 27u * t[k + 3u] + 81u * t[k + 4u]]) << (8u * g);
+        }
+        ulong ends = 0;
+        for (uint k = 0; k < 4u; ++k) ends |= (ulong(q0[k]) | (ulong(q1[k]) << 7)) << (14u * k);
+        // Header: block_mode = 0x451 (4x4, 2 planes, range 0..2), partitions = 1 (00), CEM = 12; the channel apart (alpha, 3) is right below the weights.
+        ulong low = ulong(0x451u | (12u << 13)) | (ends << 17);
+        block = uint4(uint(low), uint(low >> 32), uint(ends >> 47) | (3u << 10) | reverse_bits(uint(ws >> 32)), reverse_bits(uint(ws)));
+        return off;
     }
 
     kernel void astcEncode4x4(
@@ -227,51 +321,9 @@ final class GroundASTC: @unchecked Sendable {
             return;
         }
 
-        // 2. Principal 4D RGBA axis via symmetric covariance matrix + 3 power iterations.
-        float4 s0 = float4(0), s1 = float4(0), s2 = float4(0), s3 = float4(0);
-        for (int i = 0; i < 16; ++i) {
-            float4 d = c[i] - mean;
-            s0 += d * d.x; s1 += d * d.y; s2 += d * d.z; s3 += d * d.w;
-        }
-        float4 axis = s0;
-        if (s1.y > axis.x) axis = s1;
-        if (s2.z > max(s0.x, s1.y)) axis = s2;
-        if (s3.w > max(max(s0.x, s1.y), s2.z)) axis = s3;
-        float al = length(axis);
-        axis = al > 1e-6 ? axis / al : float4(0.5);
-        for (int iter = 0; iter < 3; ++iter) {
-            float4 next = float4(dot(s0, axis), dot(s1, axis), dot(s2, axis), dot(s3, axis));
-            float nl = length(next);
-            if (nl > 1e-6) axis = next / nl;
-        }
-
-        float tMin = 1e9, tMax = -1e9;
-        for (int i = 0; i < 16; ++i) {
-            float t = dot(c[i] - mean, axis);
-            tMin = min(tMin, t);
-            tMax = max(tMax, t);
-        }
-        float4 e0 = clamp(mean + axis * tMin, 0.0, 1.0);
-        float4 e1 = clamp(mean + axis * tMax, 0.0, 1.0);
-
-        // Initial 6-level weight projection + 1-step closed-form least-squares endpoint refinement.
-        float4 dir = e1 - e0;
-        float denom = max(dot(dir, dir), 1e-8);
-        float aa = 0, ab = 0, bb = 0;
-        float4 ac = float4(0), bc = float4(0);
-        for (int i = 0; i < 16; ++i) {
-            float f = saturate(dot(c[i] - e0, dir) / denom);
-            uint qi = min(5u, uint(floor(f * 5.0 + 0.5)));
-            float w = kWeight6[qi], iw = 1.0 - w;
-            aa += iw * iw; ab += iw * w; bb += w * w;
-            ac += iw * c[i]; bc += w * c[i];
-        }
-        float det = aa * bb - ab * ab;
-        if (det > 1e-5) {
-            float invDet = 1.0 / det;
-            e0 = clamp((bb * ac - ab * bc) * invDet, 0.0, 1.0);
-            e1 = clamp((aa * bc - ab * ac) * invDet, 0.0, 1.0);
-        }
+        // 2. One line through all four channels, 6 weight levels.
+        float4 e0, e1;
+        fitLine(c, mean, float4(1.0), kWeight6, 5u, e0, e1);
 
         // Quantize endpoints to 8-bit UNORM and ensure CEM 12 non-blue-contract order (r1+g1+b1 >= r0+g0+b0).
         uint r0 = uint(clamp(round(e0.r * 255.0), 0.0, 255.0));
@@ -293,8 +345,9 @@ final class GroundASTC: @unchecked Sendable {
         float4 qdir = qe1 - qe0;
         float qdenom = dot(qdir, qdir);
         uint q[16];
+        float wq[16];
         if (qdenom < 1e-8) {
-            for (int i = 0; i < 16; ++i) q[i] = 0u;
+            for (int i = 0; i < 16; ++i) { q[i] = 0u; wq[i] = 0.0; }
         } else {
             for (int i = 0; i < 16; ++i) {
                 float f = saturate(dot(c[i] - qe0, qdir) / qdenom);
@@ -306,6 +359,18 @@ final class GroundASTC: @unchecked Sendable {
                     if (err < bestErr) { bestErr = err; best = k; }
                 }
                 q[i] = kEnc6[best];
+                wq[i] = kWeight6[best];
+            }
+        }
+
+        // 3. The water's edge in it: colour and share apart, where that is nearer.
+        if (span.a >= 0.001) {
+            float off = 0.0;
+            for (int i = 0; i < 16; ++i) off += offBy(c[i] - qe0 - qdir * wq[i]);
+            uint4 apart;
+            if (twoPlanes(c, mean, apart) < off) {
+                dst[outIdx] = apart;
+                return;
             }
         }
 

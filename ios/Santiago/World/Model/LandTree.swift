@@ -124,6 +124,8 @@ nonisolated struct LandTree: Sendable {
     private var panDir = SIMD2<Double>.zero
 
     private var countedTiles: Set<TileKey> = []
+    /// `slotPartBounds` of the tiles that were not there, each with the serial of the tile above it that said so.
+    private var partBounds: [TileKey: (serial: UInt64, bounds: PartBounds)] = [:]
 
     /// How far from the eye tiles of a level are used, metres.
     /// - Parameter error: points the coarser level may be off
@@ -181,6 +183,8 @@ nonisolated struct LandTree: Sendable {
         return max(80, Float(r * 0.85))
     }
 
+    /// Heights above the sea, metres (`slotPartBounds`).
+    private struct PartBounds { var visLow: Float, visHigh: Float, distLow: Float, distHigh: Float }
     private enum DrawState { case offscreen, useAncestor, partial, drawn }
     private struct VisitResult { var state: DrawState; var edgeStep: Float = 0; var needsParent = false }
 
@@ -238,9 +242,16 @@ nonisolated struct LandTree: Sendable {
             return fallbackAncestors?.contains(k) ?? false
         }
 
-        /// Returns conservative visibility bounds (`visLow...visHigh`, full ancestor nominal error so peaks never hide outside `isSeen`)
-        /// and tighter distance bounds (`distLow...distHigh`, anchored to local elevation on coarse ancestors so distant hills do not collapse `away`).
-        @inline(__always) func slotPartBounds(_ slot: LandSlot, _ u0: Double, _ v0: Double, _ u1: Double, _ v1: Double, atLevel level: Int) -> (visLow: Float, visHigh: Float, distLow: Float, distHigh: Float) {
+        /// Between which heights the land of a tile that is not there lies, as far as the tile above it knows: for whether it is seen (`visLow…visHigh`: all of that tile's land there, and as much more as it may be off,
+        /// so that no peak is left out at the edge of the screen), and for how far away it is (`distLow…distHigh`: a coarse one says that at single points, or distant hills would seem near).
+        /// - Parameters:
+        ///   - child: the tile that is not there: it lies in `slot` from `u0`, `v0` to `u1`, `v1`
+        ///   - level: of the tile above it
+        @inline(__always) func slotPartBounds(_ slot: LandSlot, _ child: TileKey, _ u0: Double, _ v0: Double, _ u1: Double, _ v1: Double, atLevel level: Int) -> PartBounds {
+            let ancLevel = Int(slot.key.level), ancNom = LandGrid.nominal(ancLevel)
+            // (asked for in every frame while the tiles come; what a tile says never changes)
+            let isKept = ancLevel <= 11 && slot.serial != 0 && slot.sheet != nil
+            if isKept, let kept = partBounds[child], kept.serial == slot.serial { return kept.bounds }
             let x0 = Float(u0) * LandMesh.full, x1 = Float(u1) * LandMesh.full
             let y0 = Float(v0) * LandMesh.full, y1 = Float(v1) * LandMesh.full
             var low = Float.infinity, high = -Float.infinity
@@ -252,32 +263,32 @@ nonisolated struct LandTree: Sendable {
                 }
             }
             if low > high { (low, high) = (slot.low, slot.low + slot.range) }
-            let ancLevel = Int(slot.key.level), ancNom = LandGrid.nominal(ancLevel)
-            let span = max(0, Double(high - low))
-            let visMore = Float(ancNom)
+            let span = max(0, Double(high - low)), visMore = Float(ancNom), distMore = Float(min(ancNom, LandGrid.nominal(level) + span * 0.25))
+            var bounds = PartBounds(visLow: low - visMore, visHigh: high + visMore, distLow: low - distMore, distHigh: high + distMore)
             if ancLevel <= 11, span > 60, let sheet = slot.sheet {
-                let r = slot.rect
                 var sLow = Float.infinity, sHigh = -Float.infinity
                 @inline(__always) func sample(_ u: Double, _ v: Double) {
-                    if let spot = sheet.spot(mercator: r.west + u * r.width, r.north + v * r.height) {
+                    if let spot = sheet.spot(u, v) {
                         if spot.height < sLow { sLow = spot.height }
                         if spot.height > sHigh { sHigh = spot.height }
                     }
                 }
                 sample((u0 + u1) * 0.5, (v0 + v1) * 0.5)
-                let useLocalVis = level >= ancLevel + 4
-                if useLocalVis {
+                if level >= ancLevel + 4 {
                     sample(u0, v0); sample(u1, v0); sample(u0, v1); sample(u1, v1)
+                    // (its sixteenth is far bigger than the tile then: with the highest of that, all that lies below the screen and beside it would be fetched in the mountains, too)
+                    if let all = sheet.heights(u0, v0, u1, v1) { (bounds.visLow, bounds.visHigh) = (all.low - visMore, all.high + visMore) }
                 }
                 if sLow <= sHigh {
                     let localErr = Float(min(ancNom, max(LandGrid.nominal(level), ancNom * 0.35)))
-                    let vLo = useLocalVis ? max(low, sLow) - visMore : low - visMore
-                    let vHi = useLocalVis ? min(high, sHigh) + visMore : high + visMore
-                    return (vLo, vHi, max(vLo, sLow - localErr), min(vHi, sHigh + localErr))
+                    (bounds.distLow, bounds.distHigh) = (max(bounds.visLow, sLow - localErr), min(bounds.visHigh, sHigh + localErr))
                 }
             }
-            let distMore = Float(min(ancNom, LandGrid.nominal(level) + span * 0.25))
-            return (low - visMore, high + visMore, low - distMore, high + distMore)
+            if isKept {
+                if partBounds.count >= 4096 { partBounds.removeAll(keepingCapacity: true) }
+                partBounds[child] = (slot.serial, bounds)
+            }
+            return bounds
         }
 
         @inline(__always) func makePlace(_ slot: LandSlot, _ square: Square, _ mine: Double, childStep: Float) -> (place: LandPlace, hang: Double) {
@@ -461,7 +472,8 @@ nonisolated struct LandTree: Sendable {
                 if let there = slots[child] {
                     (visLow, visHigh, distLow, distHigh) = (there.low, there.low + there.range, there.low, there.low + there.range)
                 } else {
-                    (visLow, visHigh, distLow, distHigh) = slotPartBounds(ancestor, cU0, cV0, cU1, cV1, atLevel: level)
+                    let b = slotPartBounds(ancestor, child, cU0, cV0, cU1, cV1, atLevel: level)
+                    (visLow, visHigh, distLow, distHigh) = (b.visLow, b.visHigh, b.distLow, b.distHigh)
                 }
                 let qx0 = x == 0 ? 0.0 : 0.5, qx1 = x == 0 ? 0.5 : 1.0, qy0 = y == 0 ? 0.0 : waist, qy1 = y == 0 ? waist : 1.0
                 let visBox = sq.box(frame, qx0, qy0, qx1, qy1, visLow, visHigh)
@@ -536,7 +548,8 @@ nonisolated struct LandTree: Sendable {
                 if let there = slots[child] {
                     (visLow, visHigh, distLow, distHigh) = (there.low, there.low + there.range, there.low, there.low + there.range)
                 } else {
-                    (visLow, visHigh, distLow, distHigh) = slotPartBounds(slot, qU0, qV0, qU1, qV1, atLevel: level)
+                    let b = slotPartBounds(slot, child, qU0, qV0, qU1, qV1, atLevel: level)
+                    (visLow, visHigh, distLow, distHigh) = (b.visLow, b.visHigh, b.distLow, b.distHigh)
                 }
                 let visBox = sq.box(frame, qU0, qV0, qU1, qV1, visLow, visHigh)
                 guard visBox.isSeen(frame, visBox.away(eye)) else { continue }
