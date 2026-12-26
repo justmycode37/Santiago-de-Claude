@@ -132,7 +132,7 @@ trip by then. The options are the settings as they are at that moment: step-free
 answer it stays as it was.
 **Other stops on the way** (`changeVias`, `TripViasSheet`): "Add a via stop" in ••• is the search; with vias there it is "Change the via stops", a list with
 their stays, order and room for one more, applied as a whole by "Done". It plans on from the vehicle they are on (`aboard`: by GPS past the platform they boarded
-at, without a position by the live times), else from where they are, without a position from the stop they got off at last. It leaves now, unless the trip has not begun:
+at, without a position by the live times, and so with one coarser than 150 m unless the last good one had them off the way), else from where they are, without a position from the stop they got off at last. It leaves now, unless the trip has not begun:
 then its time stays. Vias that are behind are not listed; they go from the trip once there is a new way, and that is said. Of one they stand at, and
 want beside others, they are asked "Have you been to …?": the engine plans nothing through it from so near. Without a way on the journey stays as it was, with its vias, on the timetable page too. The list closes when another way is found while it is open.
 A journey from on board starts at the stop passed last (`boarded`): kept, saved and shared it is found again from there, while the page still says where the trip

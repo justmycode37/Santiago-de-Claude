@@ -82,6 +82,9 @@ nonisolated struct TripFollower: Sendable {
     private(set) var arrivedForGood = false
     /// The rides a position has shown them on.
     private(set) var riding: Set<Int> = []
+    /// The last position good enough to tell had them off the way, or where their ride has left without them: a coarser one since does not put them
+    /// on board (`aboard`).
+    private(set) var isOffForSure = false
 
     // MARK: The position
 
@@ -236,7 +239,11 @@ nonisolated struct TripFollower: Sendable {
         let lastOn = s.d <= tol || onPlatform ? s.place : was?.lastOn
         track = TrackState(snap: s, version: version, offCount: offCount, offAt: offAt ?? (wasOff ? was!.offAt : nil), off: off, backCount: back, onRoute: onRoute, lastOn: lastOn,
                            aside: arrival?.snap == nil || s.d <= 30 ? 0 : s.d)
-        if off { if fresh { self.seen(from: lastOn?.i ?? 0, now: now) }; return }
+        if off {
+            if fresh, rawAcc <= T.offAcc { isOffForSure = true }
+            if fresh { self.seen(from: lastOn?.i ?? 0, now: now) }
+            return
+        }
         if fresh {
             if st.kind == .ride { noteRolling(s.i, kmIn: s.kmIn) }
             if s.d <= tol, arrival == nil { noteArrival(s, now: now) }
@@ -253,6 +260,7 @@ nonisolated struct TripFollower: Sendable {
             if there { arrivedForGood = true }
         }
         track!.missed = track!.arrived ? nil : missedRide(track!, now: now)
+        if rawAcc <= T.offAcc { if track!.missed != nil { isOffForSure = true } else if fresh { isOffForSure = false } }
     }
 
     /// Metres to the platform of the ride ahead, from the end of the walk to it: waiting further along it is not off the route.
