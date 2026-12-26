@@ -200,6 +200,9 @@ final class MapHost: NSObject {
     private var creditRemaining: Duration = .seconds(5)
     private var creditStarted: ContinuousClock.Instant?
     private var creditTimer: Task<Void, Never>?
+    #if DEBUG
+    var debugCreditCounting: Bool { creditTimer != nil }
+    #endif
 
     /// Count only time with the credit on screen, even if a sheet covers it partway through.
     private func updateCreditTimer() {

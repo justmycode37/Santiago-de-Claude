@@ -1624,12 +1624,16 @@ struct MapHostTests {
         let window = UIWindow(frame: screen.bounds)
         window.addSubview(screen)
         defer { screen.removeFromSuperview() }
+        #expect(host.debugCreditCounting)
         model.isCovered = true
-        try? await Task.sleep(for: .milliseconds(300))
-        #expect(!host.view.credit.isHidden)
+        #expect(!host.debugCreditCounting)
+        model.covered = 870
         model.isCovered = false
-        #expect(await until { host.view.credit.isHidden })
+        #expect(!host.debugCreditCounting)
         model.covered = 300
+        #expect(host.debugCreditCounting)
+        #expect(await until { host.view.credit.isHidden })
+        model.covered = 0
         #expect(host.view.credit.isHidden)
     }
 
