@@ -352,8 +352,12 @@ console.log('the new look: what the page asks for only as it runs (look-files)')
   answer = () => Promise.reject(new TypeError('Failed to fetch'));
   const css = ask({ url: `${ORIGIN}/${LOOK[0]}`, mode: 'no-cors', from: 'tab-look' });
   check(css.res && (await css.res).ok && await (await css.res).text() === 'x', 'without a connection the styles come from the app\'s store');
+  const start = () => open().res.then((r) => r.text(), () => '');
+  check(/<html data-offline-copy="[^"]+" lang/.test(await start()), 'the copy with all of them: started as it is');
   await (await code()).delete(`${ORIGIN}/${LOOK[1]}`);
-  check(await open().res.then(() => false, () => true), 'a copy that lacks one of them is not whole, and not answered');
+  check(/<html data-offline-copy="[^"]+" data-look-lost lang/.test(await start()), 'a copy that lacks one of them (kept by the worker before an update): started all the same, and told to be the old look');
+  await (await code()).delete(`${ORIGIN}/main-KKKKKKKK.js`);
+  check(await start() === '', "without one of the page's own files it is not whole, and not answered");
 }
 
 console.log('the page tells the worker which one it is (keepPage): a first visit, or an update that brought this worker');

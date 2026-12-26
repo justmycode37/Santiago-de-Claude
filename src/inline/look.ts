@@ -9,8 +9,8 @@ if (look.keep !== undefined) {
   try { localStorage.setItem(LOOK, look.keep); } catch {}
   history.replaceState(history.state, '', location.pathname + look.search + location.hash);
 }
-if (look.on) {
-  const root = document.documentElement;
+const root = document.documentElement;
+if (look.on && root.dataset.lookLost === undefined) { // (said by the service worker, of a copy kept without the look's files)
   root.dataset.look = LOOK_13;
   // (the browser's own bars, until src/theme.ts reads --page-bg: --l-page in shell.css)
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', root.dataset.theme === 'dark' ? '#151515' : '#FFFFFF');

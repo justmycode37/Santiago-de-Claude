@@ -24,7 +24,8 @@ changes no setting.
 scripts the new look starts with. The service worker keeps them with the page, so its copy starts in either look.
 The worker before an update does not know these styles, and Chrome fetches the new one only some ten seconds after the
 page: who closes the first visit after an update sooner, and next starts without a connection, has the old look for
-that visit, whole. `tools/look-offline.mjs` tests it in WebKit and Chrome: a first visit, an update in place, phone and desktop.
+that visit, whole. A copy kept without the look's files is answered all the same, marked `data-look-lost`, which means
+the old look (`markCopy()` in `src/sw/sw.ts`). `tools/look-offline.mjs` tests it in WebKit and Chrome: a first visit, an update in place, phone and desktop.
 
 ## How it starts
 
