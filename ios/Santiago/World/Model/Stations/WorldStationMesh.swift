@@ -62,7 +62,7 @@ nonisolated struct WorldStationMesh: Sendable {
     static let piece: Float = 110
 
     init(_ plan: WorldStationPlan, reach: Float, letters: [Character: StationLetter] = [:], apart: Set<UInt64> = [], carriers: [Carrier] = [], clock: (hour: Int, minute: Int) = (10, 8), isFilm: Bool = false) {
-        step = max(0.02, reach / 32_000)
+        step = max(isFilm ? 0.005 : 0.02, reach / 32_000)
         var b = Builder(step: step, letters: letters)
         (b.apart, b.carriers, b.clock, b.isFilm) = (apart, carriers, clock, isFilm)
         b.build(plan)
@@ -386,43 +386,57 @@ private nonisolated struct Builder {
         }
     }
 
-    /// The same for a film that stands on the platform: where the edge turns a little the line goes round softly, from fifteen metres before to fifteen behind.
-    /// (in few pieces: a corner is only kept to a few centimetres, `step`, and with one each metre the line would tremble) Only the line does: the ribbon still ends where the platform does.
+    /// The same for a film that stands on the platform. Its edge has a small corner every ten metres; the line goes along it softly, at most 30 cm off, and the plain part of the ribbon takes that up: it still ends where the platform does.
     private mutating func softLine(_ p: WorldStationPlan.Platform, _ ring: [P], _ turn: Float, _ broad: Float, _ wide: Float) {
-        let n = ring.count, up = P(0, 0, 1), plain: Float = 0.52
+        // (some centimetres over the platform: that is not quite flat, and would come through)
+        let n = ring.count, up = P(0, 0, 1), over: Float = 0.04, plain: Float = 0.52
         (tone, levels, shade, foot) = (.kerb, Self.near, 1, nil)
         for first in 0..<n where p.kerbs[first] && (!p.kerbs[(first + n - 1) % n] || first == 0 && p.kerbs.prefix(n).allSatisfy { $0 }) {
             var way = [ring[first]], i = first
-            repeat { i = (i + 1) % n; way.append(ring[i]) } while p.kerbs[i] && i != first
-            var soft = [way[0]], edge = [way[0]]
-            for (k, q) in way.enumerated().dropFirst().dropLast() {
-                let a = way[k - 1] - q, b = way[k + 1] - q, la = simd_length(a), lb = simd_length(b)
-                guard la > 0.5, lb > 0.5, simd_dot(a / la, b / lb) < -0.94 else { soft.append(q); edge.append(q); continue }
-                // (30 cm from the corner at most: the plain part between the edge and the line takes that up)
-                let half = max(0.001, simd_length(a / la + b / lb) / 2), reach = min(15, la / 2, lb / 2, 0.6 / half), from = q + a / la * reach, to = q + b / lb * reach
-                for t in stride(from: Float(0), through: 1, by: 0.25) {
-                    soft.append(from * (1 - t) * (1 - t) + q * 2 * t * (1 - t) + to * t * t)
-                    edge.append(t < 0.5 ? from + (q - from) * 2 * t : q + (to - q) * (2 * t - 1))
+            repeat { i = (i + 1) % n; if simd_distance(ring[i], way[way.count - 1]) > 0.02 { way.append(ring[i]) } } while p.kerbs[i] && i != first
+            // From one real corner to the next.
+            var from = 0
+            for k in 1..<max(1, way.count) {
+                let isEnd = k == way.count - 1, isCorner = !isEnd && simd_dot(simd_normalize(way[k] - way[k - 1]), simd_normalize(way[k + 1] - way[k])) < 0.94
+                guard isEnd || isCorner else { continue }
+                let (edge, line) = Self.soft(Array(way[from...k]))
+                from = k
+                let sides: [P] = line.indices.map { j in
+                    let d = line[min(j + 1, line.count - 1)] - line[max(j - 1, 0)], l = max(1e-4, simd_length(SIMD2(d.x, d.y)))
+                    return P(-d.y / l, d.x / l, 0) * turn
+                }
+                for j in 0..<line.count - 1 {
+                    func row(_ j: Int) -> (UInt32, UInt32, UInt32) {
+                        (corner(edge[j] + up * over, up, 0, 0), corner(line[j] + sides[j] * broad * plain + up * over, up, 0, wide * plain * 512), corner(line[j] + sides[j] * broad + up * over, up, 0, wide * 512))
+                    }
+                    // (plain up to 0.6 m, then the line)
+                    let a = row(j), b = row(j + 1)
+                    triangle(a.0, b.0, b.1); triangle(a.0, b.1, a.1); triangle(a.1, b.1, b.2); triangle(a.1, b.2, a.2)
                 }
             }
-            soft.append(way[way.count - 1]); edge.append(way[way.count - 1])
-            var clean: [P] = [], kerb: [P] = []
-            for (q, e) in zip(soft, edge) where clean.last.map({ simd_distance($0, q) > 0.02 }) ?? true { clean.append(q); kerb.append(e) }
-            guard clean.count > 1 else { continue }
-            let sides: [P] = clean.indices.map { k in
-                func across(_ j: Int) -> P { let d = clean[j + 1] - clean[j], l = max(1e-4, simd_length(SIMD2(d.x, d.y))); return P(-d.y / l, d.x / l, 0) * turn }
-                guard k > 0 else { return across(0) }
-                guard k < clean.count - 1 else { return across(k - 1) }
-                let m = across(k - 1) + across(k), l = simd_length(m)
-                return l < 0.5 ? across(k) : m / l / max(0.6, simd_dot(m / l, across(k)))
-            }
-            for k in 0..<clean.count - 1 {
-                let a = clean[k] + up * 0.012, b = clean[k + 1] + up * 0.012
-                // (plain up to 0.6 m, then the line)
-                let c = [corner(kerb[k] + up * 0.012, up, 0, 0), corner(kerb[k + 1] + up * 0.012, up, 0, 0), corner(b + sides[k + 1] * broad * plain, up, 0, wide * plain * 512), corner(a + sides[k] * broad * plain, up, 0, wide * plain * 512),
-                         corner(b + sides[k + 1] * broad, up, 0, wide * 512), corner(a + sides[k] * broad, up, 0, wide * 512)]
-                triangle(c[0], c[1], c[2]); triangle(c[0], c[2], c[3]); triangle(c[3], c[2], c[4]); triangle(c[3], c[4], c[5])
-            }
+        }
+    }
+
+    /// An edge at its corners and every five metres (a corner is only kept to a centimetre or two, `step`: with one each metre the line would tremble), and beside each of these places where a soft line along it is.
+    private static func soft(_ way: [P]) -> (edge: [P], line: [P]) {
+        // Each half metre of it.
+        var even: [P] = [], at: [Int] = []
+        for (a, b) in zip(way, way.dropFirst()) {
+            let m = max(1, Int((simd_distance(a, b) * 2).rounded())), parts = max(1, Int((simd_distance(a, b) / 5).rounded()))
+            at += (0..<parts).map { even.count + $0 * m / parts }
+            even += (0..<m).map { a + (b - a) * Float($0) / Float(m) }
+        }
+        at.append(even.count)
+        even.append(way[way.count - 1])
+        let last = even.count - 1
+        // (beyond its ends it goes on as it came)
+        func there(_ i: Int) -> P { i < 0 ? even[0] * 2 - even[min(last, -i)] : i > last ? even[last] * 2 - even[max(0, 2 * last - i)] : even[i] }
+        var broad: Float = 8
+        while true {
+            let reach = Int(broad * 5), shares = (-reach...reach).map { exp(-pow(Float($0) / 2 / broad, 2) / 2) }, sum = shares.reduce(0, +)
+            let line = at.map { i in zip(-reach...reach, shares).reduce(P.zero) { $0 + there(i + $1.0) * $1.1 } / sum }
+            if broad < 0.5 || zip(at, line).allSatisfy({ simd_distance(even[$0], $1) < 0.3 }) { return (at.map { even[$0] }, line) }
+            broad /= 2
         }
     }
 

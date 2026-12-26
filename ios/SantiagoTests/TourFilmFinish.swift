@@ -165,8 +165,10 @@ import simd
         auto place = [&](float2 at) -> float3 { return (f.from + at.x * f.right + at.y * f.down).xyz / max(depth.sample(one, at), 1e-7); };
         float3 p = place(uv);
         // Where two level pieces of a platform meet a centimetre off, the edge between them would be a thin dark line: it takes what is on both sides of it. (1 / distance is even over a plane)
-        bool isGap = false;
-        for (int k = 0; k < 4 && !isGap && f.ringed.z > 0; k++) {
+        // (only on what lies level: up and down the picture it goes far away and hardly up. On a train's front it goes up)
+        float3 along = place(uv - float2(0, 8 * px.y)) - place(uv + float2(0, 8 * px.y));
+        bool isGap = false, isLevel = abs(along.z) < 0.35 * length(along.xy);
+        for (int k = 0; k < 4 && !isGap && isLevel && f.ringed.z > 0; k++) {
             float2 o = (k == 0 ? float2(0, 3) : k == 1 ? float2(3, 0) : k == 2 ? float2(2, 2) : float2(2, -2)) * px;
             float a = depth.sample(one, uv - o), b = depth.sample(one, uv + o), even_ = (a + b) / 2;
             if (f.ringed.z <= 0 || a <= 1e-7 || b <= 1e-7 || abs(z - even_) > even_ * 0.05) continue;
@@ -232,7 +234,9 @@ import simd
             float d = max(length(v), 0.3), on = dot(v / d, f.lamps[i + 1].xyz);
             float narrow = f.ringed.y > 0 ? (1 - smoothstep(f.ringed.y, f.ringed.y * 2, length(v.xy - f.lamps[i + 1].xy * dot(v.xy, f.lamps[i + 1].xy)))) * (n.z > 0.6 ? smoothstep(0.65, 0.85, -v.z) : 1) : 1;
             float beam = narrow * smoothstep(0.72, 0.985, on) / (1 + d * d * 0.0011) * saturate(0.55 + dot(n, -v / d) * 1.4) * smoothstep(0.0, 3.0, d);
-            c += float3(1.0, 0.93, 0.78) * beam * f.more.z * (0.05 + c * 0.9);
+            float3 more = float3(1.0, 0.93, 0.78) * beam * f.more.z * (0.05 + c * 0.9);
+            // (what is bright already, a rail, shines, but not whiter than the lamps themselves)
+            c += more * (1 - 0.8 * smoothstep(0.10, 0.45, dot(c, float3(0.3, 0.59, 0.11))));
         }
         if (night) c = c * 1.14 + 0.006;
         // The ring on the platform, before the door to get in at.

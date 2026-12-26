@@ -74,6 +74,17 @@ struct TourFilmTests {
     /// A frame some of whose ground or houses never came: no film with a hole in it.
     struct NotWhole: Error {}
     struct NoRoom: Error {}
+    /// Somebody measures on this Mac: they hold this lock as long as that takes, and nothing is drawn.
+    private static var isMeasuring: Bool {
+        let ask = Process(), locks = NSTemporaryDirectory() + "santiago-ios-locks"
+        try? FileManager.default.createDirectory(atPath: locks, withIntermediateDirectories: true)
+        ask.executableURL = URL(filePath: "/usr/bin/lockf")
+        ask.arguments = ["-s", "-k", "-t", "0", locks + "/quiet-lock", "/usr/bin/true"]
+        guard (try? ask.run()) != nil else { return false }
+        ask.waitUntilExit()
+        return ask.terminationStatus != 0
+    }
+
     /// Gigabytes free on the disk.
     private static var free: Int { ((try? FileManager.default.attributesOfFileSystem(forPath: NSHomeDirectory())[.systemFreeSize] as? Int) ?? 0) >> 30 }
 
@@ -133,7 +144,8 @@ struct TourFilmTests {
             var look: WorldLook = isDark ? .dark : .light
             let from = shot.sun ?? [320, 38], h = from[0] * .pi / 180, high = from[1] * .pi / 180, toSun = SIMD3(sin(h) * cos(high), cos(h) * cos(high), sin(high))
             look.sun = SIMD3<Float>(toSun)
-            for s in sides { (s.picture.renderer.context.look, s.picture.renderer.plane, s.picture.renderer.forward) = (look, way.sea(0), Float(shot.forward ?? 0.25)) }
+            // (the sun sees all where it is: moved towards it, as it is towards the camera, a train would stand in its own shade)
+            for (i, s) in sides.enumerated() { (s.picture.renderer.context.look, s.picture.renderer.plane, s.picture.renderer.forward) = (look, way.sea(0), i == 0 ? Float(shot.forward ?? 0.25) : 0) }
             for s in sides { s.picture.renderer.sink = Float(shot.sink ?? 0); s.set.build(shot.set, on: way) }
             if let c = shot.clock { for s in sides { s.stations.clock = (c[0], c[1]) } }
             for s in sides { s.stations.hasWires = shot.wires ?? true }
@@ -184,6 +196,7 @@ struct TourFilmTests {
                 })
             }
             func frame(_ t: Double, within: Double, calm: Double = 0) async -> (isWhole: Bool, lamps: [TourFilmFinish.Lamp], ring: SIMD4<Float>?) {
+                while Self.isMeasuring { try? await Task.sleep(for: .seconds(10)) }
                 let began = ContinuousClock.now
                 // (`calm`: so many seconds nothing of it may change. A station whose file is still being read is not missed by anybody: it comes, with its shade, a moment later)
                 var last: [Int] = [], since = began
@@ -219,7 +232,7 @@ struct TourFilmTests {
                     guard let b = writer.buffer() else { continue }
                     await finished(t, f.lamps, f.ring, b.texture)
                     try writer.still(b.pixels, to: "\(folder)/\(name)")
-                    print("\(Date.now.formatted(date: .omitted, time: .standard)) STILL \(name) calls \(r.context.calls) triangles \(r.context.triangles) trains \(main.traffic.counts) lost \(r.gpu.ring.failures) track \(way.reach) \(Int(Date().timeIntervalSince(began))) s")
+                    print("\(Date.now.formatted(date: .omitted, time: .standard)) STILL \(name) calls \(r.context.calls) triangles \(r.context.triangles) trains \(main.traffic.counts) \(sun.traffic.counts) lost \(r.gpu.ring.failures) track \(way.reach) \(Int(Date().timeIntervalSince(began))) s")
                 }
             }
             if let seconds = shot.seconds, shot.still == nil {
