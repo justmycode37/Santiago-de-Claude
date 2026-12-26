@@ -291,6 +291,25 @@ final class NowStoreTests: XCTestCase {
         XCTAssertNil(UserDefaults.standard.data(forKey: NowKept.key))
     }
 
+    /// The history is cleared while the answers are on their way, and the cards are worked out anew before they come.
+    func testWhatIsClearedWhileItIsAskedForStaysDeleted() async {
+        let s = newStore(), gate = Gate()
+        s.update()
+        answers.gate = gate
+        let asked = Task { await s.refresh() }
+        await eventually { self.answers.asked.count == 2 }
+        NowKept.forget(defaults)
+        s.update()
+        await gate.open()
+        await asked.value
+        XCTAssertNil(defaults.data(forKey: NowKept.key))
+        XCTAssertEqual(s.cards.map(\.asked), [nil, nil])
+        answers.gate = nil
+        await s.refresh()
+        XCTAssertEqual(answers.asked.count, 4, "asked for anew at once")
+        XCTAssertFalse(NowKept.read(defaults).answers.isEmpty)
+    }
+
     /// A card is a trip of its own: from here and now, whatever was planned before.
     func testACardStartsAfresh() {
         search.attach(app)

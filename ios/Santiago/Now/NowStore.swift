@@ -145,7 +145,8 @@ final class NowStore {
             return NowOption.isDue(c.options, asked: c.asked, tried: tried[c.id], moved: c.from.map { from.metres(to: $0) }, now: t)
         }
         self.turn += 1
-        let turn = self.turn
+        // (what is asked for before the history is cleared is not kept, whenever its answer comes: `update` may have taken note of that by then)
+        let turn = self.turn, deletions = deletions
         var open = Set(due.map(\.id))
         await withTaskGroup(of: (String, Result<[NowOption], Error>).self) { group in
             for c in due {

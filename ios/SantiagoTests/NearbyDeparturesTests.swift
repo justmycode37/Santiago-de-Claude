@@ -25,13 +25,27 @@ import XCTest
         }
         func answer() { waiting.forEach { $0.resume(returning: NearbyDeparturesTests.departures) }; waiting = [] }
     }
-    private nonisolated static let departures: [BoardDeparture] = {
+    /// The same with the engine's own answers, which are kept for the next start; the stops in `silent` have none.
+    private actor Answers {
+        private var waiting: [CheckedContinuation<Void, Never>] = [], isHeld = false, silent: Set<String> = []
+        func hold(_ on: Bool) { isHeld = on }
+        func silence(_ ids: Set<String>) { silent = ids }
+        var count: Int { waiting.count }
+        func ask(_ id: String) async throws -> Kante_V1_DeparturesResponse {
+            if silent.contains(id) { throw URLError(.timedOut) }
+            if isHeld { await withCheckedContinuation { waiting.append($0) } }
+            return NearbyDeparturesTests.response
+        }
+        func answer() { waiting.forEach { $0.resume() }; waiting = [] }
+    }
+    private nonisolated static let response: Kante_V1_DeparturesResponse = {
         var d = Kante_V1_Departure(), res = Kante_V1_DeparturesResponse()
         (d.tripID, d.headsign, d.live, d.dep) = ("t", "Thun", true, UInt32(Fx.at(20)))
         d.line = Fx.s3
         res.departures = [d]
-        return DepartureBoard.board(res)
+        return res
     }()
+    private nonisolated static let departures = DepartureBoard.board(response)
 
     private var time = Date(kante: Fx.noon)
     private let stops = Stops(), boards = Boards()
@@ -314,6 +328,56 @@ import XCTest
         time += 300
         let old = await isDrawnAgain(m) { await m.refresh(near: bern, directory: stops, force: true) }
         XCTAssertTrue(old, "it was shown with its age")
+    }
+
+    /// The history is cleared while an answer is on its way: what it says of where you are does not come back with it.
+    func testWhatIsDeletedDuringARefreshStaysDeleted() async throws {
+        let name = "nearby-kept-\(UUID().uuidString)", d = try XCTUnwrap(UserDefaults(suiteName: name)), answers = Answers()
+        defer { d.removePersistentDomain(forName: name) }
+        let m = NearbyDepartures(now: { [unowned self] in time }, defaults: d, answer: { [answers] in try await answers.ask($0.id) })
+        m.mayKeep = { true }
+        await m.refresh(near: bern, directory: stops)
+        await m.saving?.value
+        XCTAssertEqual(NearbyKept.read(d)?.entries.map(\.id), ["a"])
+        await answers.hold(true)
+        let refresh = Task { await m.refresh(near: bern, directory: stops, force: true) }
+        while await answers.count == 0 { await Task.yield() }
+        NearbyKept.forget(d)
+        m.dropKept() // (as the page does at once)
+        await answers.answer()
+        await refresh.value
+        await m.saving?.value
+        XCTAssertEqual(shown(m), "live")
+        XCTAssertNil(NearbyKept.read(d), "it was asked for before")
+        await answers.hold(false)
+        await m.refresh(near: bern, directory: stops, force: true)
+        await m.saving?.value
+        XCTAssertNotNil(NearbyKept.read(d), "what is asked for from then on is kept again")
+    }
+
+    /// One time stands for all that is kept: a stop that did not answer any more is not kept as if it had.
+    func testAStopWithoutAnAnswerIsNotKeptAsNew() async throws {
+        let name = "nearby-kept-\(UUID().uuidString)", d = try XCTUnwrap(UserDefaults(suiteName: name)), answers = Answers()
+        defer { d.removePersistentDomain(forName: name) }
+        let m = NearbyDepartures(now: { [unowned self] in time }, defaults: d, answer: { [answers] in try await answers.ask($0.id) })
+        m.mayKeep = { true }
+        stops.names = ["a", "b"]
+        await m.refresh(near: bern, directory: stops)
+        await m.saving?.value
+        let first = time
+        XCTAssertEqual(NearbyKept.read(d)?.entries.map(\.id), ["a", "b"])
+        await answers.silence(["a"])
+        time += 60
+        await m.refresh(near: bern, directory: stops, force: true)
+        await m.saving?.value
+        XCTAssertEqual(NearbyKept.read(d)?.entries.map(\.id), ["b"])
+        XCTAssertEqual(NearbyKept.read(d)?.at, time.timeIntervalSince1970)
+        // no answer at all: what there was stays, with its time
+        await answers.silence(["a", "b"])
+        time += 60
+        await m.refresh(near: bern, directory: stops, force: true)
+        await m.saving?.value
+        XCTAssertEqual(NearbyKept.read(d)?.at, first.timeIntervalSince1970 + 60)
     }
 
     func testWhatWasKeptIsNeverSaidToBeFromHereAndGoesWithThePlace() throws {
