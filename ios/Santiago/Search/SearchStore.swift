@@ -24,10 +24,10 @@ final class SearchStore {
     // (the ones below are set by the store's own files only)
 
     /// The places on the map as a list (a category, or a search's places); nil when none is on show.
-    var list: PlaceList? { didSet { if list == nil { tripBefore = nil } } }
+    var list: PlaceList? { didSet { if list == nil { tripUnder = nil } } }
     /// The trip that was open as the list took its place: a place chosen from the list is another destination of it.
-    @ObservationIgnored var tripBefore: TripBefore?
-    struct TripBefore { var from: AppPlace?, to: AppPlace, via: JourneyVia?, query: JourneyTimeQuery }
+    @ObservationIgnored var tripUnder: TripUnder?
+    struct TripUnder { var from: AppPlace?, to: AppPlace, via: JourneyVia?, query: JourneyTimeQuery }
     /// The pins on the map, and which one is open.
     var pins: [SearchResult] = []
     var selectedID: String?
@@ -349,9 +349,9 @@ final class SearchStore {
     func plan(to place: AppPlace) {
         guard let app, let ends else { return }
         // (the page is not that trip's any more, and the trip over: it goes on from where it started, at the time and by the stops chosen for it)
-        guard let before = tripBefore, app.page == .map, !app.isTripOpen, app.to == nil || app.to?.id == before.to.id else { return showJourneys(ends.choose(place)) }
+        guard let before = tripUnder, app.page == .map, !app.isTripOpen, app.to == nil || app.to?.id == before.to.id else { return showJourneys(ends.choose(place)) }
         guard !place.isSameEnd(as: before.from) else { return flash(Self.sameEnds) }
-        (app.from, app.to, tripBefore) = (before.from, nil, nil)
+        (app.from, app.to, tripUnder) = (before.from, nil, nil)
         let isTrip = ends.choose(place)
         (app.journeys.query, app.journeys.via) = (before.query, before.via)
         showJourneys(isTrip)
