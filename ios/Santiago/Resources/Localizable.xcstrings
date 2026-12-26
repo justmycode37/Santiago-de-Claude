@@ -12879,28 +12879,6 @@
         }
       }
     },
-    "Cut to size and made smaller, darker where words stand on them, and some blurred towards their lower edge.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Zugeschnitten und verkleinert, unter Texten abgedunkelt und einige zum unteren Rand hin unscharf."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Recadrées et réduites, assombries sous les textes, et certaines floutées vers le bord inférieur."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ritagliate e rimpicciolite, scurite sotto i testi, e alcune sfocate verso il bordo inferiore."
-          }
-        }
-      }
-    },
     "DIY store": {
       "extractionState": "manual",
       "localizations": {
@@ -19426,29 +19404,6 @@
         }
       }
     },
-    "Good for today": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Gut für heute"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bien pour aujourd’hui"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Per oggi"
-          }
-        }
-      },
-      "extractionState": "manual"
-    },
     "Gorge": {
       "extractionState": "manual",
       "localizations": {
@@ -20636,28 +20591,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tieni premuto per il doppio della velocità"
-          }
-        }
-      }
-    },
-    "Holds the photos of places and stops, and part of those in Explore, which are loaded as they are shown. It gets which photos you load, and in Explore that tells what is suggested near you. A few places’ photos are on another website that OpenStreetMap names, and that website then gets the same.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Enthält die Fotos von Orten und Haltestellen und einen Teil der Fotos unter «Entdecken», die beim Anzeigen geladen werden. Erfährt, welche Fotos Sie laden; unter «Entdecken» verrät das, was in Ihrer Nähe vorgeschlagen wird. Einige wenige Fotos liegen auf einer anderen Website, die in OpenStreetMap steht; diese erfährt dann dasselbe."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Contient les photos des lieux et des arrêts, et une partie de celles d’« Explorer », chargées quand elles s’affichent. Il sait quelles photos vous chargez ; dans « Explorer », cela révèle ce qui est proposé près de vous. Quelques photos se trouvent sur un autre site indiqué dans OpenStreetMap, qui reçoit alors la même information."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Contiene le foto di luoghi e fermate e una parte di quelle di «Esplora», caricate quando vengono mostrate. Riceve quali foto carichi; in «Esplora» questo rivela che cosa viene proposto vicino a te. Poche foto si trovano su un altro sito indicato in OpenStreetMap, che riceve allora le stesse informazioni."
           }
         }
       }
@@ -31772,28 +31705,6 @@
         }
       }
     },
-    "Only while Lift busyness is on: the ski areas you look at, have on your way or see suggested in Explore. The data of those suggested is then loaded from GitHub, too. Without it only the area you tap “Check which lifts are open” for in Ski day.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nur wenn «Liftbetrieb» eingeschaltet ist: die Skigebiete, die Sie ansehen, die auf Ihrem Weg liegen oder die «Entdecken» vorschlägt. Die Daten der vorgeschlagenen werden dann auch von GitHub geladen. Sonst nur das Gebiet, für das Sie im «Skitag» auf «Prüfen, welche Lifte offen sind» tippen."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Seulement si « Affluence aux remontées » est activé : les domaines skiables que vous regardez, qui sont sur votre chemin ou qu’« Explorer » propose. Les données des domaines proposés sont alors aussi chargées depuis GitHub. Sinon, uniquement le domaine pour lequel vous touchez « Voir quelles remontées sont ouvertes » dans « Journée de ski »."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Solo se «Affluenza agli impianti» è attivo: i comprensori sciistici che guardi, che sono sul tuo percorso o che «Esplora» propone. I dati di quelli proposti vengono allora caricati anche da GitHub. Altrimenti solo il comprensorio per cui tocchi «Verifica quali impianti sono aperti» in «Giornata sugli sci»."
-          }
-        }
-      }
-    },
     "Open": {
       "localizations": {
         "de": {
@@ -33377,50 +33288,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Foto: %@"
-          }
-        }
-      }
-    },
-    "Photos in Explore": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Fotos unter «Entdecken»"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Photos dans « Explorer »"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Foto in «Esplora»"
-          }
-        }
-      }
-    },
-    "Photos of places and stops. The page of each photo there names its author and licence. Those of Explore are listed below.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Fotos von Orten und Haltestellen. Die Seite jedes Fotos dort nennt Urheber und Lizenz. Die Fotos unter «Entdecken» sind unten aufgeführt."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Photos de lieux et d’arrêts. La page de chaque photo y indique son auteur et sa licence. Celles d’« Explorer » sont énumérées ci-dessous."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Foto di luoghi e fermate. La pagina di ogni foto indica l’autore e la licenza. Quelle di «Esplora» sono elencate qui sotto."
           }
         }
       }
@@ -46270,28 +46137,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "La mappa e le sue immagini satellitari, indirizzi e ingressi degli edifici (Amtliches Gebäudeadressverzeichnis), nomi di località, montagne e laghi, altitudini e, in 3D, il terreno, gli edifici, i ponti, nonché i marciapiedi e i binari delle stazioni."
-          }
-        }
-      }
-    },
-    "The map and its satellite pictures, addresses and building entrances (Amtliches Gebäudeadressverzeichnis), names of towns, mountains and lakes, heights, and in 3D the land, buildings, bridges, cableways, trees, and the platforms and tracks of stations.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Die Karte und ihre Satellitenbilder, Adressen und Gebäudeeingänge (Amtliches Gebäudeadressverzeichnis), Namen von Orten, Bergen und Seen, Höhen und in 3D das Gelände, Gebäude, Brücken, Seilbahnen, Bäume sowie Perrons und Gleise der Bahnhöfe."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "La carte et ses images satellite, les adresses et entrées de bâtiments (Amtliches Gebäudeadressverzeichnis), les noms de localités, de montagnes et de lacs, les altitudes et, en 3D, le terrain, les bâtiments, les ponts, les remontées mécaniques, les arbres ainsi que les quais et les voies des gares."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "La mappa e le sue immagini satellitari, indirizzi e ingressi degli edifici (Amtliches Gebäudeadressverzeichnis), nomi di località, montagne e laghi, altitudini e, in 3D, il terreno, gli edifici, i ponti, gli impianti a fune, gli alberi, nonché i marciapiedi e i binari delle stazioni."
           }
         }
       }
@@ -60987,6 +60832,116 @@
           "stringUnit": {
             "state": "translated",
             "value": "«%@» salvato"
+          }
+        }
+      }
+    },
+    "Get": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laden"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Obtenir"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ottieni"
+          }
+        }
+      }
+    },
+    "Photos of places and stops. The page of each photo there names its author and licence.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fotos von Orten und Haltestellen. Die Seite jedes Fotos dort nennt Urheber und Lizenz."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Photos de lieux et d’arrêts. La page de chaque photo y indique son auteur et sa licence."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Foto di luoghi e fermate. La pagina di ogni foto indica l’autore e la licenza."
+          }
+        }
+      }
+    },
+    "Holds the photos of places and stops. It gets which photos you load. A few places’ photos are on another website that OpenStreetMap names, and that website then gets the same.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enthält die Fotos von Orten und Haltestellen. Erfährt, welche Fotos Sie laden. Einige wenige Fotos liegen auf einer anderen Website, die in OpenStreetMap steht; diese erfährt dann dasselbe."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Contient les photos des lieux et des arrêts. Il sait quelles photos vous chargez. Quelques photos se trouvent sur un autre site indiqué dans OpenStreetMap, qui reçoit alors la même information."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Contiene le foto di luoghi e fermate. Riceve quali foto carichi. Poche foto si trovano su un altro sito indicato in OpenStreetMap, che riceve allora le stesse informazioni."
+          }
+        }
+      }
+    },
+    "Stop following the trip": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reise nicht mehr mitverfolgen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ne plus suivre le trajet"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Smetti di seguire il viaggio"
+          }
+        }
+      }
+    },
+    "The map and its satellite pictures, addresses and building entrances (Amtliches Gebäudeadressverzeichnis), names of towns, mountains and lakes, heights, and in 3D the land, buildings, bridges, cableways, and the platforms and tracks of stations.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Karte und ihre Satellitenbilder, Adressen und Gebäudeeingänge (Amtliches Gebäudeadressverzeichnis), Namen von Orten, Bergen und Seen, Höhen und in 3D das Gelände, Gebäude, Brücken, Seilbahnen sowie Perrons und Gleise der Bahnhöfe."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La carte et ses images satellite, les adresses et entrées de bâtiments (Amtliches Gebäudeadressverzeichnis), les noms de localités, de montagnes et de lacs, les altitudes et, en 3D, le terrain, les bâtiments, les ponts, les remontées mécaniques ainsi que les quais et les voies des gares."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La mappa e le sue immagini satellitari, indirizzi e ingressi degli edifici (Amtliches Gebäudeadressverzeichnis), nomi di località, montagne e laghi, altitudini e, in 3D, il terreno, gli edifici, i ponti, gli impianti a fune, nonché i marciapiedi e i binari delle stazioni."
           }
         }
       }
