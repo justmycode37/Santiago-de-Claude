@@ -223,7 +223,9 @@ nonisolated extension BridgeMesh {
     ///   - isSlab: its own pieces are roads that lie on it, and may leave it over its edge
     ///   - over: metres beside its road, to its left and its right, and whether a piece comes over that to the road at this end of it; nil: none does
     mutating func fences(_ d: Drawn, _ rest: Rest, _ kind: Kind, _ structure: BridgeFile.Structure, after: [[Int]], isSlab: Bool, over: BridgeJoints.Rims?, own: (Int) -> Bool) {
-        guard isWhole, d.line.length > 3, d.left.count > 1 else { return }
+        // (a short one that comes to a road is all mouth but for its last metres on the land: its parapets are those of its mouth)
+        let isMouth = d.line.length < rest.line.length / 2 && (rest.lands[0] || rest.lands[1]), long = isMouth ? rest.line.length : d.line.length
+        guard isWhole, long > 3, d.left.count > 1 else { return }
         let onto = rest.lanes.reduce(into: Set<Int>()) { $0.formUnion($1?.onto ?? []) }
         let fence = kind.isWalled || structure == .arch && kind.isRail ? Fence(high: 0.95, thick: 0.28) : Fence(high: 1.05, thick: 0)
         var edges: [(line: [Edge], ends: [Bool], corner: Double)] = []
@@ -253,7 +255,7 @@ nonisolated extension BridgeMesh {
         for l in edges { for e in l.line { (low, high) = (simd_min(low, e.p), simd_max(high, e.p)) } }
         guard low.x <= high.x else { return }
         let near = beside(low, high, own: { own($0) || after[0].contains($0) || after[1].contains($0) }, over: { isSlab && own($0) }, onto: onto, crosses: over?.crosses)
-        for l in edges { for run in runs(l.line, near, corner: l.corner, ends: l.ends, goesOn: after.map { !$0.isEmpty }) { raise(fence, run) } }
+        for l in edges { for run in runs(l.line, near, corner: l.corner, least: isMouth ? min(5, long * 0.2) : 5, ends: l.ends, goesOn: after.map { !$0.isEmpty }) { raise(fence, run) } }
     }
 
     /// Another deck near an edge, in metres round the square's middle.
@@ -358,9 +360,10 @@ nonisolated extension BridgeMesh {
 
     /// The parts of an edge at which one would fall: not where another deck lies beside it or opens into it, nor where the land is as high.
     /// - Parameters:
+    ///   - least: metres a parapet is long
     ///   - ends: whether its first and its last end is one, and nothing goes on there
     ///   - goesOn: whether the next deck's begins there
-    private func runs(_ edge: [Edge], _ all: [Stretch], corner: Double, ends isCut: [Bool], goesOn: [Bool]) -> [[(e: Edge, isEnd: Bool)]] {
+    private func runs(_ edge: [Edge], _ all: [Stretch], corner: Double, least: Double, ends isCut: [Bool], goesOn: [Bool]) -> [[(e: Edge, isEnd: Bool)]] {
         var along = [0.0]
         for i in edge.indices.dropFirst() { along.append(along[i - 1] + simd_distance(SIMD2(edge[i].p.x, edge[i].p.y), SIMD2(edge[i - 1].p.x, edge[i - 1].p.y))) }
         let whole = along.last!
@@ -393,7 +396,7 @@ nonisolated extension BridgeMesh {
         }
         if let f = from { ends.append((f, whole)) }
         // (what is short is no parapet, unless the bridge is, or it is the last bit of the next one's)
-        for (a, b) in ends where b - a > (a < 0.01 && goesOn[0] || b > whole - 0.01 && goesOn[1] ? 1 : min(5, whole * 0.4)) {
+        for (a, b) in ends where b - a > (a < 0.01 && goesOn[0] || b > whole - 0.01 && goesOn[1] ? 1 : min(least, whole * 0.4)) {
             i = 0
             var run = [(e: at(a).e, isEnd: isCut[0] || a > 0.01)]
             for k in edge.indices where along[k] > a + 0.05 && along[k] < b - 0.05 { run.append((edge[k], false)) }

@@ -197,7 +197,7 @@ nonisolated struct BridgeMesh {
                 let a = given.at(e == 0 ? 0 : given.length)
                 return joints.followers(of: all, at: SIMD2(a.p.x, a.p.y), out: e == 0 ? -a.d : a.d, on: plan.on)
             }
-            whole(rest, b.structure, b.goesOn, kind, build: b.build, tone: Self.body, width: given.widest, margins: .zero, painted: 0, thick: min(1.4, 0.45 + given.length * 0.03), sink: 0.25, after: after, fades: !all.contains { modelled.contains(file.pieces[$0].id) }) { file.pieces[$0].body == i }
+            whole(rest, b.structure, b.goesOn, kind, build: b.build, tone: Self.body, width: given.widest, margins: .zero, painted: 0, thick: min(1.4, 0.45 + given.length * 0.03), sink: Self.lower, after: after, fades: !all.contains { modelled.contains(file.pieces[$0].id) }) { file.pieces[$0].body == i }
         }
         for i in pieces {
             let p = file.pieces[i], on = p.body.flatMap { gone.contains($0) ? nil : $0 }
@@ -211,6 +211,14 @@ nonisolated struct BridgeMesh {
             let ends = [joints.end(i, 0), joints.end(i, 1)]
             if on == nil {
                 whole(rest, p.structure, p.goesOn, Kind([p.way], wide: width), build: p.build, tone: p.way.rawValue, width: width, margins: m, painted: painted, thick: thick, sink: sink, ends: ends, after: isWhole ? [joints.followers(i, 0), joints.followers(i, 1)] : [[], []], fades: !modelled.contains(p.id), over: isWhole ? joints.rims(m) : nil) { $0 == i }
+                for e in 0..<2 where isWhole {
+                    guard let next = joints.slab(after: i, e), !without.contains(file.pieces[next.piece].id) else { continue }
+                    let b = file.bodies[next.body]
+                    var top = settled(Line(b.points.map { point(file.spines[$0]) }, b.points.map { SIMD2(Double(file.sides[$0].x), Double(file.sides[$0].y)) / 100 }), b.goesOn, stays: b.isFunicular).line
+                    guard top.points.count > 1 else { continue }
+                    for k in top.points.indices { top.points[k].z -= Self.lower }
+                    pavements(ends[e], e, onto: top, next.way)
+                }
             } else {
                 // (on a body its edge goes down into that: they are not all of one height)
                 let d = deck(rest, p.goesOn, tone: p.way.rawValue, width: width, margins: m, painted: painted, under: nil, thick: p.way == .tram ? thick : 1.2, sink: sink, ends: ends)
@@ -250,7 +258,16 @@ nonisolated struct BridgeMesh {
         let d = deck(rest, goesOn, tone: tone, width: width, margins: margins, painted: painted, under: stand, thick: thick, sink: sink, ends: ends)
         for e in 0..<2 where fades && (rest.lands[e] && (tone < Self.body || !kind.isRail) || tone == BridgeFile.Way.tram.rawValue) { apron(d, e, tone: tone, width: width, margins: margins, painted: painted, fades: rest.lands[e]) }
         guard structure != .dam else { return walls(rest.line, thick: thick + sink) }
-        for e in 0..<2 where rest.lands[e] { abutment(d.line, e, stand, level: rest.walls[e], isBlock: structure != .arch) }
+        for e in 0..<2 where rest.lands[e] {
+            var line = d.line
+            // (a short one may be all mouth but for its last metres: it is held as if that were still its deck)
+            if case .mouth? = ends[1 - e], line.length < rest.line.length / 2 {
+                let half = width / 2 + (margins.x + margins.y) / 2, own = rest.line, more = own.points.indices.filter { (e == 0 ? own.along[$0] : own.length - own.along[$0]) > line.length + 0.05 }
+                let points = more.map { own.points[$0] - SIMD3(0, 0, sink) }, sides = more.map { _ in SIMD2(half, half) }
+                line = e == 0 ? Line(line.points + points, line.sides + sides) : Line(points + line.points, sides + line.sides)
+            }
+            abutment(line, e, stand, level: rest.walls[e], isBlock: structure != .arch)
+        }
         for e in 0..<2 where rest.hangs[e] { cone(rest.line, e, thick: thick) }
         fences(d, rest, kind, structure, after: after, isSlab: tone == Self.body, over: over, own: own)
         hold(stand, rest.line, kind, sink: sink, own: own)

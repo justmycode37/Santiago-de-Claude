@@ -182,6 +182,11 @@ nonisolated struct BridgeJoints {
         }
         return nil
     }
+    /// The slab on which the road of a deck that lies on none goes on from this end, what goes on there, and which way that runs.
+    func slab(after i: Int, _ e: Int) -> (body: Int, piece: Int, way: SIMD2<Double>)? {
+        guard !isOnBody(i), Self.has(file.pieces[i].way), isOn(i, e), let n = partner(i, e) ?? corner(i, e), let b = file.pieces[n.piece].body, file.bodies[b].points.count > 1 else { return nil }
+        return (b, n.piece, inward(n.piece, n.end).d)
+    }
     /// Where an end lies on the cut of a wider deck that goes on beside it: metres its middle is to the right there, seen in the direction in which that one runs out.
     private func aside(_ i: Int, _ e: Int, _ j: Int, _ f: Int) -> Double? {
         let me = inward(i, e), it = inward(j, f), h = deck(i).half, w = deck(j).half

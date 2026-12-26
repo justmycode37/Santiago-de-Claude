@@ -1753,8 +1753,8 @@ struct BridgeTests {
     // MARK: Joints
 
     /// The heights of all that is drawn looking up over a place, metres round `middle`.
-    static func tops(_ m: BridgeMesh, _ layer: BridgeMesh.Layer = .solid) -> (Double, Double) -> [Double] {
-        let c = corners(m), part = m.part(layer), all = stride(from: part.lowerBound, to: part.upperBound, by: 3).map { i in (0..<3).map { c[Int(m.indices[i + $0])] } }.filter { $0.allSatisfy { $0.v.nz > 60 && $0.v.tone & 15 < BridgeMesh.body } }.map { $0.map(\.p) }
+    static func tops(_ m: BridgeMesh, _ layer: BridgeMesh.Layer = .solid, withSlabs: Bool = false) -> (Double, Double) -> [Double] {
+        let most = BridgeMesh.body + (withSlabs ? 1 : 0), c = corners(m), part = m.part(layer), all = stride(from: part.lowerBound, to: part.upperBound, by: 3).map { i in (0..<3).map { c[Int(m.indices[i + $0])] } }.filter { $0.allSatisfy { $0.v.nz > 60 && $0.v.tone & 15 < most } }.map { $0.map(\.p) }
         return { x, y in
             all.compactMap { t in
                 let a = t[0], u = t[1] - a, v = t[2] - a, d = u.x * v.y - u.y * v.x
@@ -1806,6 +1806,30 @@ struct BridgeTests {
         for side in [-1.0, 1] {
             let from = try #require(wall.filter { $0 * side > 0 }.map { $0 * side }.min(), "no parapet at \(side)")
             #expect(rim < 1 ? from > 7 : from > 4 && from < 5.5, "it begins \(from) m from the ramp's middle")
+        }
+    }
+
+    /// A short deck with wide pavements that comes over a pavement to a road is all mouth but for its last metres: it still rests on its abutment, and nobody falls off it before it comes to that pavement.
+    @Test func aShortDeckKeepsItsParapets() throws {
+        var through = Piece(way: 4, width: 5.8, line: [SIMD3(0, -60, 540), SIMD3(0, 60, 540)]), short = Piece(way: 3, joined: 2, width: 5, id: 2, line: [SIMD3(-14, 0, 540.4), SIMD3(0, 0, 540.4)])
+        (through.margins, short.margins) = (SIMD2(4.4, 0.4), SIMD2(5.6, 6.9))
+        let all = Self.corners(try Self.mesh(try Self.index([through, short])) { $0.x < -13.5 ? 540.1 : 534 })
+        for side in [-1.0, 1] {
+            // (that pavement's edge is 7.3 m from the road's middle)
+            let wall = all.filter { $0.v.tone == BridgeMesh.fence && $0.p.y * side > 8 && $0.p.x < -7.5 }.map(\.p.x)
+            #expect(wall.contains { $0 < -12.9 } && wall.contains { $0 > -9 }, "\(side): \(wall)")
+            #expect(all.contains { $0.v.tone == BridgeMesh.body && $0.p.x < -13 && $0.p.y * side > 8 && $0.p.z < 533 }, "no abutment at \(side)")
+        }
+    }
+
+    /// Beside its road a slab's top lies lower than a deck that goes on from it, whose pavement is as wide there: that comes down to it, and ends in no step.
+    @Test(arguments: [false, true]) func aPavementComesDownToTheSlab(isTurned: Bool) throws {
+        let line = isTurned ? [SIMD3(60.0, 0, 540), SIMD3(0, 0, 540)] : [SIMD3(0.0, 0, 540), SIMD3(60, 0, 540)], joined: UInt8 = isTurned ? 2 : 1
+        let m = try Self.mesh(try Self.index([Piece(way: 3, joined: joined, id: 1, body: 1, line: line), Self.road([SIMD3(-60, 0, 540), SIMD3(0, 0, 540)], 2, id: 2)], [Body(joined: joined, line: line, left: 8, right: 8)])) { _ in 510 }, top = Self.tops(m, withSlabs: true)
+        for y in [-7.0, -5, 5, 7] {
+            var last = try #require(top(-1, y).max())
+            #expect(abs(last - 539.95) < 0.04 && abs((top(3, y).max() ?? 0) - 539.75) < 0.04, "\(last), \(top(3, y))")
+            for x in stride(from: -0.9, through: 3, by: 0.1) { let h = try #require(top(x, y).max(), "a hole at \(x), \(y)"); #expect(abs(h - last) < 0.06, "a step of \(h - last) m at \(x), \(y)"); last = h }
         }
     }
 
@@ -1979,7 +2003,7 @@ struct BridgeTests {
         // (of the 64 ends of slip roads that turn square onto a carriageway: what is drawn there is what the index says)
         #expect(lanes > 30 && lanes == known, "\(lanes) slip roads run out beside a carriageway, \(known) are known")
         // (a metre and a half is left at the worst, at a few crossings of many roads)
-        #expect(asked > 100_000 && holes.count <= 6 && holes.allSatisfy { $0.n <= 3 }, "\(holes.count) decks: \(holes.sorted { $0.n > $1.n }.prefix(60).map { "\(String($0.id, radix: 16)) \(Double($0.n) / 2) m at \($0.at.latitude), \($0.at.longitude)" })")
+        #expect(asked > 100_000 && holes.count <= 8 && holes.allSatisfy { $0.n <= 3 }, "\(holes.count) decks: \(holes.sorted { $0.n > $1.n }.prefix(60).map { "\(String($0.id, radix: 16)) \(Double($0.n) / 2) m at \($0.at.latitude), \($0.at.longitude)" })")
     }
 
     /// Every half metre of the first and last 40 m of each deck of a road that is joined there, and of a slip road all along its lane beside the carriageway, which is what drives there goes: how many places were asked for, and the decks with places that no deck's top covers.

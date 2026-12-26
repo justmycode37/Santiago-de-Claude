@@ -237,6 +237,46 @@ nonisolated extension BridgeMesh {
         return out
     }
 
+    /// Metres a slab's own top is drawn below the survey's height, for what runs on it lies on that.
+    static let lower = 0.25
+    /// The pavements beside a deck's road go on on a slab, whose top is lower than the road: they come down to that within some metres. Else one would see in under the deck's end from there, as a dark line across the pavement.
+    /// - Parameters:
+    ///   - slab: its line, as high as its top is drawn
+    ///   - way: which way the road goes on on that
+    mutating func pavements(_ end: BridgeJoints.End?, _ e: Int, onto slab: Line, _ way: SIMD2<Double>) {
+        guard case .on(let at, let out, let sides, let rims, let bent, _)? = end else { return }
+        let d = e == 0 ? -out : out, right = SIMD2(d.y, -d.x) * bent, p = SIMD2(at.x, at.y), last = slab.points.count - 1
+        /// The slab's top at a place, and how many metres that is inside its edge; nil: before its first end or behind its last one.
+        func top(_ q: SIMD2<Double>) -> (z: Double, deep: Double)? {
+            var best: (z: Double, deep: Double)?, least = Double.infinity
+            for k in 1...last {
+                let a = slab.points[k - 1], v = slab.points[k] - a, f = SIMD2(v.x, v.y), l = slab.along[k] - slab.along[k - 1], u = q - SIMD2(a.x, a.y), s = simd_dot(u, f) / l, t = min(1, max(0, s / l)), away = simd_length(u - f * t)
+                guard away < least else { continue }
+                least = away
+                if k == 1 && s < -0.05 || k == last && s > l + 0.05 { best = nil; continue }
+                let x = (u.x * f.y - u.y * f.x) / l, w = slab.sides[k - 1] + (slab.sides[k] - slab.sides[k - 1]) * t
+                best = (z: a.z + v.z * t, deep: x > 0 ? w.y - x : w.x + x)
+            }
+            return best
+        }
+        for (sign, side, rim) in [(-1.0, sides.x, rims.x), (1, sides.y, rims.y)] where rim > 0.1 {
+            // (from a little inside the road's edge, which is over it)
+            let outer = p + right * sign * side, inner = p + right * sign * (side - rim - 0.1)
+            // (a slab may begin a little further on)
+            for long in [1.5, 2.5, 3.5] {
+                var far = outer + way * long
+                let near = inner + way * long
+                guard let i = top(near), i.deep > 0, let o = top(far), o.deep > -rim else { continue }
+                far += Line.way(near - far) * max(0, -o.deep)
+                guard at.z - o.z > 0.08, at.z - o.z < 1 else { break }
+                // (it ends under the slab's top, by more than the mesh's step)
+                let a = [SIMD3(outer.x, outer.y, at.z), SIMD3(far.x, far.y, o.z - 0.06)], b = [SIMD3(inner.x, inner.y, at.z), SIMD3(near.x, near.y, i.z - 0.06)], isLeft = (sign < 0) == (e == 1), (l, r) = isLeft ? (a, b) : (b, a)
+                face(l[0], r[0], l[1], r[1], SIMD3(0, 0, 1), high: (2, 2, 2, 2))
+                break
+            }
+        }
+    }
+
     /// Which way a line runs at one of its points, and how many times as long a cut across it is there as it is wide.
     private func bend(_ line: Line, _ i: Int, _ ends: [BridgeJoints.End?]) -> (d: SIMD2<Double>, bent: Double) {
         let n = line.points.count
