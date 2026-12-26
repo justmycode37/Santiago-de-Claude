@@ -2,7 +2,7 @@
 import { LAYERS } from '../layers.ts';
 export const PAGES = ['now', 'map', 'explore'] as const;
 export type Page = (typeof PAGES)[number];
-export const BETWEEN = 700, DESKTOP = 1000, SIDEBAR = 232, FOLDED = 76, COLUMN = 420, GAP = 12;
+export const BETWEEN = 700, DESKTOP = 1000, SIDEBAR = 252, FOLDED = 76, COLUMN = 420, GAP = 12;
 export type Size = 'phone' | 'between' | 'desktop';
 export const sizeOf = (width: number): Size => (width >= DESKTOP ? 'desktop' : width >= BETWEEN ? 'between' : 'phone');
 export const pageOf = (v: unknown): Page => PAGES.find((p) => p === v) ?? 'now';
