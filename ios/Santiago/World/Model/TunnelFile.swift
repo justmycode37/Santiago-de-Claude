@@ -323,8 +323,10 @@ nonisolated struct TunnelIndex: Sendable {
         for (i, f) in file.fronts.enumerated() { put(f.place, f.sea, \.near, file.isUnderpass(f) ? \.others : \.plain) { $0.fronts.append(Int32(i)); return Int32(i) } }
         for (i, r) in file.roofs.enumerated() { put(r.place, r.sea, \.nearRoofs, \.others) { $0.roofs.append(Int32(i)); return Int32(i) } }
     }
+    /// The square a point of Mercator's square is in.
+    static func square(of p: SIMD2<Double>) -> TileKey { let n = Double(1 << level); return TileKey(level, Int(p.x * n), Int(p.y * n)) }
     private mutating func put(_ place: CLLocationCoordinate2D, _ sea: Double, _ to: WritableKeyPath<TunnelIndex, [SIMD2<Int32>: [Int32]]>, _ kind: WritableKeyPath<Cell, [(at: SIMD2<Double>, place: CLLocationCoordinate2D)]>, _ add: (inout Cell) -> Int32) {
-        let p = SIMD2(LocalFrame.x(place.longitude), LocalFrame.y(place.latitude)), n = Double(1 << Self.level), k = TileKey(Self.level, Int(p.x * n), Int(p.y * n)), fine = Double(1 << Self.fine)
+        let p = SIMD2(LocalFrame.x(place.longitude), LocalFrame.y(place.latitude)), k = Self.square(of: p), fine = Double(1 << Self.fine)
         var c = cells[k] ?? Cell()
         let i = add(&c)
         c[keyPath: kind].append((p, place))

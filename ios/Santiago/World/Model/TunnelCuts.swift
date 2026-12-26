@@ -122,6 +122,25 @@ nonisolated extension TunnelIndex {
     }
     func cuts(in r: MercatorRect, level: Int) -> [LandCut] { changes(in: r, level: level).cuts }
 
+    /// Whose openings a tile has: a square whose fronts are drawn together (`cells`), and whether it is for tunnels of it, for underpasses, or for both.
+    struct Opening: Equatable, Sendable { let square: TileKey; var tunnels = false, underpasses = false }
+    /// The squares whose fronts leave something out of a tile (`LandCut.mouth`): all that do, and maybe one whose front just touches it.
+    func openings(in key: TileKey) -> [Opening] {
+        guard Int(key.level) >= Self.from else { return [] }
+        let r = LandGrid.rect(key)
+        var out: [Opening] = []
+        for i in fronts(in: r, room: Self.reach) {
+            let f = file.fronts[i], isUnderpass = file.isUnderpass(f), frame = LocalFrame(f.place)
+            guard Int(key.level) >= Self.fineFrom || !isUnderpass else { continue }
+            let beside = SIMD2(max(0, r.west - frame.x, frame.x - r.east), max(0, r.north - frame.y, frame.y - r.south)) / frame.metre
+            guard simd_length(beside) < max(f.left, f.rightEnd) + min(Self.reach, file.holes[f.holes].map(\.deep).max() ?? 0) + 2 else { continue }
+            let square = Self.square(of: SIMD2(frame.x, frame.y)), n = out.firstIndex { $0.square == square } ?? out.count
+            if n == out.count { out.append(Opening(square: square)) }
+            if isUnderpass { out[n].underpasses = true } else { out[n].tunnels = true }
+        }
+        return out
+    }
+
     /// A tube, piece by piece, as rings on Mercator's square.
     private static func rings(_ m: TunnelMouth, _ frame: LocalFrame) -> [[SIMD2<Double>]] {
         let half = m.hole.wide / 2 + 0.1

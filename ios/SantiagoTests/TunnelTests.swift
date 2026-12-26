@@ -333,9 +333,9 @@ struct TunnelTests {
         var bare: [SIMD2<Double>] = []
         let solid = b.land + b.walls, own = LocalFrame(f.place)
         for v in stride(from: -f.left - 1.5, through: f.rightEnd + 1.5, by: 0.07) { for w in [0.1, 0.3, 0.45, 0.6, 0.75, 1.0] {
-            // (as far as the tile goes)
-            let p = own.place(f.right * v + f.inward * w)
-            guard b.sheet.spot(mercator: LocalFrame.x(p.longitude), LocalFrame.y(p.latitude)) != nil else { continue }
+            // (as far as the tile goes: at its edge a look may pass by)
+            let p = own.place(f.right * v + f.inward * w), x = (LocalFrame.x(p.longitude) - b.sheet.rect.west) / b.sheet.rect.width, y = (LocalFrame.y(p.latitude) - b.sheet.rect.north) / b.sheet.rect.height
+            guard min(x, y) > 0.001, max(x, y) < 0.999 else { continue }
             if hit(SIMD3(v, w, 90), SIMD3(v, w, -30), solid) == nil { bare.append(SIMD2(v, w)) }
         } }
         #expect(asked > 0 && bare.isEmpty, "\(name): \(bare.count) bare places, as \(bare.first ?? .zero), the wall from \(-f.left) to \(f.rightEnd)")
@@ -511,6 +511,60 @@ struct TunnelTests {
             return a.x == b.x && (a.x == 0 || a.x == 32767) || a.y == b.y && (a.y == 0 || a.y == 32767)
         }
         return atTheEdge && abs(abs(area) / (32767 * 32767) - 1) < 1e-5
+    }
+
+    /// The land knows whose fronts its openings are for: of a tile that leaves something out the front's square is among them, also when that is another one than the tile's. A tile far from every front has none, and one of the coarser ones none for an underpass.
+    @Test func everyOpeningHasItsFront() throws {
+        func opens(_ i: TunnelIndex, _ key: TileKey) throws -> Bool {
+            let r = LandGrid.rect(key), change = i.changes(in: r, level: Int(key.level)), blob = try LandMesh(QuantizedMesh(LandTests.tile(8, low: 690, high: 710) { _, _ in 700 }), key).blob()
+            let m = try #require(LandMesh(LandCut.apply(change.cuts, tubes: change.tubes, to: blob, key)))
+            return m.drawn < Int(m.parts[16].first)
+        }
+        // At the edge between two squares, some metres before it and behind it.
+        let n = Double(1 << TunnelIndex.level), at = CLLocationCoordinate2D(latitude: 46.8, longitude: 8.2), edge = (LocalFrame.x(at.longitude) * n).rounded() / n, metre = LocalFrame(at).metre
+        var other = 0, open = 0
+        for off in stride(from: -40.0, through: 40, by: 4) {
+            let i = TunnelIndex(try #require(TunnelFile(try Self.file([Front(lon: (edge + off * metre) * 360 - 180)])))), square = try #require(i.cells.keys.first)
+            for level in TunnelIndex.from...17 { for side in [-1.0, 1] {
+                let key = LandGrid.key(level, CLLocationCoordinate2D(latitude: at.latitude, longitude: (edge + side * metre) * 360 - 180)), some = i.openings(in: key)
+                #expect(some.allSatisfy { $0 == TunnelIndex.Opening(square: square, tunnels: true) } && some.count < 2, "\(off), \(key)")
+                guard try opens(i, key) else { continue }
+                open += 1
+                #expect(!some.isEmpty, "\(off), \(key)")
+                let r = LandGrid.rect(key)
+                if TunnelIndex.square(of: SIMD2((r.west + r.east) / 2, (r.north + r.south) / 2)) != square { other += 1 }
+            } }
+            #expect(i.openings(in: LandGrid.key(17, CLLocationCoordinate2D(latitude: 46.81, longitude: 8.2))).isEmpty && i.openings(in: LandGrid.key(TunnelIndex.from - 1, at)).isEmpty)
+        }
+        #expect(open > 60 && other > 0, "\(open) tiles are open, \(other) of them beside the front's square")
+        // And of the app's own fronts, one of each kind.
+        let whole = try #require(Self.whole)
+        for (n, f) in whole.file.fronts.enumerated() where n % 37 == 0 {
+            let small = whole.file.isUnderpass(f), square = TunnelIndex.square(of: SIMD2(LocalFrame.x(f.place.longitude), LocalFrame.y(f.place.latitude)))
+            for level in [TunnelIndex.from, 16] {
+                let one = whole.openings(in: LandGrid.key(level, f.place)).first { $0.square == square }
+                #expect(small ? one?.underpasses ?? false == (level >= TunnelIndex.fineFrom) : one?.tunnels == true, "front \(n), level \(level)")
+            }
+        }
+    }
+
+    /// Until a tunnel's front is there the land is whole: what a tile leaves out for it is drawn with the rest and the skirt, in one run. Then it is left out.
+    @Test func theLandIsClosedUntilTheFrontIsThere() throws {
+        let index = try #require(Self.whole), all = index.file.fronts.map { Self.number(0, index.file, $0) }, n = all.indices.min { all[$0] < all[$1] }!, f = index.file.fronts[n], b = try built(index, n)
+        var slots: [TileKey: LandSlot] = [:], tree = LandTree(), key = b.sheet.key
+        slots[key] = LandSlot(b.sheet, steps: .init(), place: 99, born: 0)
+        let roots = LandGrid.bounds(LandTree.first)
+        for y in roots.y { for x in roots.x { let k = TileKey(LandTree.first, x, y); slots[k] = LandSlot(try LandTests.sheet(k) { _, _ in f.sea }, steps: .init(), place: slots.count, born: 0) } }
+        while Int(key.level) > LandTree.first + 1 { key = LandGrid.parent(key); slots[key] = LandSlot(try LandTests.sheet(key, high: 3000) { _, _ in f.sea }, steps: .init(), place: slots.count, born: 0) }
+        let camera = MapCamera(middle: f.place, zoom: 17, pitch: 0, bearing: 0, size: CGSize(width: 402, height: 874)), end = Int(b.mesh.parts[16].first + b.mesh.parts[16].count)
+        var asked: Set<TileKey> = []
+        func runs(_ isOpen: Bool) -> [Range<Int>] {
+            tree.choose(WorldFrame(camera, anchor: LocalFrame(f.place), shift: f.sea, rise: 1, time: 100), error: 1, slots: slots, empty: []) { asked.insert($0); return isOpen }
+            return tree.runs.filter { $0.place == 99 }.map { $0.first..<$0.first + $0.count }
+        }
+        #expect(runs(false) == [0..<end], "closed: \(runs(false)) of \(end)")
+        #expect(runs(true) == [0..<b.mesh.drawn, Int(b.mesh.parts[16].first)..<end], "open: \(runs(true)), up to \(b.mesh.drawn)")
+        #expect(asked == [b.sheet.key], "only a tile with an opening is asked for")
     }
 
     /// At every level it is cut at the mesh stays closed, and a tile without a mouth is not touched.
@@ -825,6 +879,27 @@ struct TunnelTests {
     }
 
     /// A gallery is drawn where no tunnel's front is far and wide. And without room for it nothing is made again and again: what is made waits, and comes once there is room.
+    /// The tunnels' part is built after the first picture, and may take its time: until its front stands there in full no tile is open for it. The app's own land is, at a front of its own.
+    @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func theLandWaitsForTheFront() async throws {
+        let index = try #require(TunnelIndex.app), all = index.file.fronts.map { Self.number(0, index.file, $0) }, n = all.indices.min { all[$0] < all[$1] }!, f = index.file.fronts[n], folder = FileManager.default.temporaryDirectory.appending(path: "tunnel-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let level = LandTests.tile(4, low: Float(f.sea - 10), high: Float(f.sea + 10)) { _, _ in f.sea }
+        let feed = TileFeed(folder: folder, fetch: { url in url.path.hasSuffix(".terrain") ? (level, 200) : (Data(), url.path.hasSuffix(".json") ? 200 : 404) })
+        let part = TunnelPart { index }, land = LandPart(), tile = LandGrid.key(17, f.place)
+        let p = try #require(await WorldPicture(feed: feed) { r in r.add(land); r.add(part) })
+        p.renderer.context.isSeen = true
+        let camera = p.camera(f.place.latitude, f.place.longitude, 18.6, 45)
+        #expect(!part.isOpen(tile), "nothing is made yet")
+        // (frame by frame: it opens in the one in which the front has come in, and no earlier)
+        var states: [Bool] = []
+        _ = await p.rest(camera, within: 60) { states.append(part.isOpen(tile)); return states.last! && land.store.slots[tile] != nil }
+        #expect(states.last == true && states.first == false && part.numbers.drawn > 0, "\(states.count) frames")
+        #expect(part.isOpen(LandGrid.key(17, CLLocationCoordinate2D(latitude: 46.9, longitude: 7.9))), "there is no front")
+        // And it closes when the front goes.
+        await p.draw(p.camera(47.4, 9.4, 18, 60))
+        part.shrink()
+        #expect(!part.isOpen(tile))
+    }
     @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func aGalleryAloneWaitsForRoomAndIsDrawn() async throws {
         let index = TunnelIndex(try #require(TunnelFile(try Self.file([Front(lat: 46.9)], roofs: [Roof(sea: 120)])))), folder = FileManager.default.temporaryDirectory.appending(path: "tunnel-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }

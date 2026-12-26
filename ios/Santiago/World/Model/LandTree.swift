@@ -157,7 +157,8 @@ nonisolated struct LandTree: Sendable {
     ///   - isLight: fewer triangles, and only the main strokes on rock (`Budget.Quality.isLight`)
     ///   - allowPredict: whether to predict deeper levels whose parents are not yet loaded (false when `LandStore.isEarlyFull`)
     ///   - essential: first-look terrain column under camera middle (`WorldRenderer.isClear`) that keeps direct rank during prediction
-    mutating func choose(_ frame: WorldFrame, error: Double, isLight: Bool = false, slots: [TileKey: LandSlot], empty: Set<TileKey>, allowPredict: Bool = true, essential: Set<TileKey> = []) {
+    ///   - isOpen: whether what a tile leaves out for tunnels (`LandCut.mouth`) is left out: only once the tunnels' fronts are drawn. Until then it is land like the rest. (Asked for tiles with an opening only.)
+    mutating func choose(_ frame: WorldFrame, error: Double, isLight: Bool = false, slots: [TileKey: LandSlot], empty: Set<TileKey>, allowPredict: Bool = true, essential: Set<TileKey> = [], isOpen: (TileKey) -> Bool = { _ in true }) {
         places.removeAll(keepingCapacity: true)
         runs.removeAll(keepingCapacity: true)
         visited.removeAll(keepingCapacity: true)
@@ -228,10 +229,11 @@ nonisolated struct LandTree: Sendable {
             p.heights = SIMD4(Float((Double(slot.low) - frame.shift) * frame.order - eye.z), slot.range * Float(frame.order), Float(frame.order), Float(hang * frame.order))
             p.morph = SIMD4(level == Self.first ? 1e9 : Float(mine * 0.7), Float(1 / (mine * 0.3)), Float(shown * shown * (3 - 2 * shown)), strokes)
 
-            if own == 15 { p.cut = SIMD4(-1, -1, 1, 1); add(p, slot, square, frame, nil) } else {
+            let drawn = Int(slot.parts[15].first + slot.parts[15].count), closed = drawn < Int(slot.parts[16].first) && !isOpen(key) ? drawn..<Int(slot.parts[16].first) : nil
+            if own == 15 { p.cut = SIMD4(-1, -1, 1, 1); add(p, slot, square, frame, nil, closed) } else {
                 for q in 0..<4 where own >> q & 1 == 1 {
                     p.cut = SIMD4(0.5, Float(slot.waist), q & 1 == 0 ? -1 : 1, q >> 1 == 0 ? -1 : 1)
-                    add(p, slot, square, frame, q)
+                    add(p, slot, square, frame, q, closed)
                 }
             }
         }
@@ -272,12 +274,19 @@ nonisolated struct LandTree: Sendable {
     }
 
     /// The triangles of a tile, or of a quarter of it, that may be on the screen.
-    private mutating func add(_ p: LandPlace, _ slot: LandSlot, _ square: Square, _ frame: WorldFrame, _ quarter: Int?) {
+    /// - Parameter closed: those of the openings, between the last part's and the skirt's, when they are drawn, too
+    private mutating func add(_ p: LandPlace, _ slot: LandSlot, _ square: Square, _ frame: WorldFrame, _ quarter: Int?, _ closed: Range<Int>?) {
         let n = places.count, eye = frame.eye
         places.append(p)
         var first = 0, count = 0
         for i in 0...17 {
             let part = i < 17 ? slot.parts[i] : LandMesh.Part()
+            if i == 16, let closed {
+                if count > 0, first + count == closed.lowerBound { count += closed.count } else {
+                    if count > 0 { runs.append(LandRun(place: slot.place, uniform: n, first: first, count: count)); triangles += count / 3 }
+                    (first, count) = (closed.lowerBound, closed.count)
+                }
+            }
             if i < 17 {
                 guard part.count > 0 else { continue }
                 if i < 16 {
