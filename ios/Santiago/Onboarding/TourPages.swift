@@ -497,7 +497,7 @@ struct TourPace: View {
                 }
             }
             .tourEnters(3)
-            Text("Stairs").font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader).padding(.top, 18).tourEnters(4)
+            Text("Stairs and access").font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader).padding(.top, 18).tourEnters(4)
             WrapLayout(spacing: 10, lineSpacing: 10) {
                 ForEach([(LocalizedStringKey("No problem"), AccessChoice.any), ("Fewer", .fewer), ("No stairs", .stepFree), ("Wheelchair", .wheelchair)], id: \.1) { name, access in
                     choice(name, AccessChoice(store.settings) == access) { access.apply(to: &store.settings) }
