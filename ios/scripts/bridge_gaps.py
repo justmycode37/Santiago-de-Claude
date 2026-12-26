@@ -166,9 +166,10 @@ def _heights(places, ask, name=None):
             except OSError:
                 if not again: raise
                 time.sleep(3)
-    with ThreadPoolExecutor(5) as p: out = np.concatenate([np.zeros(0), *p.map(some, range(0, len(places), 2000))])
-    if name: np.savez_compressed(name, land=out.astype(np.float32), of=of)
-    return out
+    # (as they are kept, or what lies on a limit comes out otherwise the next time)
+    with ThreadPoolExecutor(5) as p: out = np.concatenate([np.zeros(0), *p.map(some, range(0, len(places), 2000))]).astype(np.float32)
+    if name: np.savez_compressed(name, land=out, of=of)
+    return out.astype(float)
 
 
 class Places:
