@@ -134,7 +134,7 @@ while your place is looked for, else every 15 s). It rests while the page is not
   where it is on the screen (`steady()` in `now-bits.ts`).
 - A card or a board without an answer waits on and is asked again after 2 s, then after 6 s (`questions()` in `now-rules.ts`);
   the second failure in a row is said. A refusal is said at once. Nothing is asked again while the page is hidden or offline.
-- `now-swipe.ts` (touch), `now-menu.ts` (right click, long press), `P` and Delete on the card under the mouse or the focus.
+- `now-swipe.ts` (touch), `now-menu.ts` (right click, long press), `P` on the card with the focus or under the mouse, Delete only on the one the keyboard is on.
   A swipe that begins within 24 px of either edge of the window is left to the browser, for Back and Forward.
 - `now-way.ts`: on a desktop the card's way on the map beside it, after the mouse has rested on the card.
 
@@ -149,7 +149,7 @@ while your place is looked for, else every 15 s). It rests while the page is not
   sheet has the list, with the same tiles. A connection goes to `openJourney(connection)` in `trip.ts`. On a desktop the connection
   under the mouse or with the focus is the one on the map.
 - **Keys** (`keys.ts`): `/` search, `1` `2` `3` pages, `↑` `↓` through the list, Enter, Escape one step back, `?` all of them; on a
-  card of Now (`now-cards.ts`) `P` pins it, Delete or Backspace removes it. Never
+  card of Now (`now-cards.ts`) `P` pins it (also the one under the mouse), Delete or Backspace removes it. Never
   while someone types or a card is open. Focus rings show for the keys only (`data-touched`). After a choice the focus is on the
   timetable's heading, after Escape back where it was (`focusAim()`).
 - **Browsers**: a page cannot open the phone's keyboard by itself, only within a tap; Safari and Chrome say where the keyboard is only once it stands, so
