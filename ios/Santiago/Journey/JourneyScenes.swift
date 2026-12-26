@@ -292,11 +292,15 @@ enum SceneTrip {
         var first = train("ladder-1", "RE12", (olten, "3", at(20)), (baden, "1", at(52)), via: ["Aarau", "Brugg AG", "Turgi"])
         first.ride.headsign = "Wettingen"
         first.ride.changeStops = [stop("Brugg AG", (3, 40), (2, 50), walk: 120), stop("Turgi", (4, 45), (3, 44)), stop("Baden", (5, 52), (4, 57), planned: true)]
+        // (it comes from Brugg: its stops are counted from there)
+        var second = train("ladder-2", "S12", (baden, "1", at(57)), (zurich, "43", at(83)), via: ["Wettingen", "Dietikon"])
+        (second.ride.from.seq, second.ride.to.seq) = (4, 7)
+        for i in second.ride.intermediate.indices { second.ride.intermediate[i].seq = UInt32(i + 5) }
         return .with {
             $0.journeys = [.with {
                 ($0.id, $0.dep, $0.arr, $0.durationS, $0.transfers) = ("ladder", at(12), at(131), 119 * 60, 2)
                 $0.legs = [walk(.access, olten, 12, 18), first, walk(.transfer, baden, 52, 52),
-                           train("ladder-2", "S12", (baden, "1", at(57)), (zurich, "43", at(83)), via: ["Wettingen", "Dietikon"]), walk(.transfer, zurich, 83, 87),
+                           second, walk(.transfer, zurich, 83, 87),
                            train("ladder-3", "IC81", (zurich, "7", at(95)), (winterthur, "6", at(131)), via: ["Zürich Oerlikon"])]
             }]
         }
