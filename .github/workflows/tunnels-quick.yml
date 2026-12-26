@@ -35,9 +35,9 @@ jobs:
         run: |
           swift build -c release -Xswiftc -enable-testing -Xswiftc -g 2>&1 | grep "error\|Compiling\|Complete" | tail -5
           B=$(swift build -c release -Xswiftc -enable-testing -Xswiftc -g --show-bin-path)
-          PROFILE_ONLY=1 valgrind --tool=callgrind --callgrind-out-file=cg.out $B/Look 2>&1 | tail -4
-          echo "=== functions"; callgrind_annotate cg.out | swift demangle --simplified | cut -c1-230 | head -60
-          echo "=== lines"; callgrind_annotate --auto=yes --threshold=95 cg.out | grep -A100000 "Auto-annotated source: .*Santiago/LandCut" | grep -E "^ *[0-9,]+ \([ 0-9.]+%\)" | sort -t'(' -k2 -rn | cut -c1-210 | head -70
+          PROFILE_ONLY=1 valgrind --tool=callgrind --toggle-collect='$s8Santiago7LandCutV5apply*' --toggle-collect='$s8Santiago11TunnelIndexV7changes*' --callgrind-out-file=cg.out $B/Look 2>&1 | tail -4
+          echo "=== functions"; callgrind_annotate cg.out | swift demangle --simplified | cut -c1-230 | head -60 || true
+          echo "=== lines"; callgrind_annotate --auto=yes --threshold=95 cg.out | grep -E "^ *[0-9,]+ \([ 0-9.]+%\)" | tr -d "," | sort -k1,1 -rn | cut -c1-210 | head -110 || true
   test:
     runs-on: ubuntu-latest
     container: swift:6.2-noble
