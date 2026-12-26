@@ -6,7 +6,7 @@
   --l-quiet: rgba(229,229,229,.6); --l-chosen: #EBEBEB; --l-line: #E5E5E5; /* Cloud */
   --l-ink: #151515; --l-small: #666666;                        /* Midnight */
   --l-alert: #D70015; --l-warn: #C93400;
-  --l-glass: rgba(255,255,255,.72); --l-glass-line: rgba(0,0,0,.05); --l-glass-shadow: 0 6px 24px rgba(0,0,0,.09), 0 1px 3px rgba(0,0,0,.05);
+  --l-glass: rgba(255,255,255,.88); --l-glass-line: rgba(0,0,0,.05); --l-glass-shadow: 0 6px 24px rgba(0,0,0,.09), 0 1px 3px rgba(0,0,0,.05);
   --l-page-0: rgba(255,255,255,0);
 }
 :root[data-look][data-theme="dark"] {
@@ -15,7 +15,7 @@
   --l-quiet: rgba(68,68,68,.55); --l-chosen: #383838; --l-line: #444444; /* Iron */
   --l-ink: #F6F6F6; --l-small: #A0A0A0;
   --l-alert: #FF6961; --l-warn: #FFB340;
-  --l-glass: rgba(28,28,28,.66); --l-glass-line: rgba(255,255,255,.14); --l-glass-shadow: 0 6px 24px rgba(0,0,0,.35);
+  --l-glass: rgba(33,33,33,.84); --l-glass-line: rgba(255,255,255,.14); --l-glass-shadow: 0 6px 24px rgba(0,0,0,.35);
   --l-page-0: rgba(21,21,21,0);
 }
 @media (prefers-contrast: more) {
@@ -28,7 +28,7 @@
 }
 /* The app's own names for its colours */
 :root[data-look], :root[data-look][data-theme] {
-  --navy: var(--l-accent); --rose: var(--l-alert); --sun: var(--l-accent); --tang: var(--l-warn);
+  --navy: var(--l-accent); --rose: var(--l-accent); --sun: var(--l-accent); --tang: var(--l-accent);
   --user-blue: var(--l-accent); --accent-ink: var(--l-accent); --alert: var(--l-alert); --warn: var(--l-warn); --pin-red: var(--l-accent);
   --bar-bg: var(--l-page); --bar-text: var(--l-ink); --bar-secondary: var(--l-small); --icon: var(--l-ink); --pressed: var(--l-chosen); --clear-bg: var(--l-small);
   --page-bg: var(--l-page); --sheet-bg: var(--l-page); --row-bg: var(--l-tile); --card: var(--l-tile); --glass: var(--l-glass); --hair: var(--l-line);
@@ -47,12 +47,12 @@
 
 /* Shared pieces */
 :root[data-look] .look-shell, :root[data-look] .look-menu { font: 400 17px/1.3 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; color: var(--l-ink); }
-:root[data-look] :is(.look-shell, .look-menu) button { font: inherit; color: inherit; border: 0; background: none; padding: 0; margin: 0; cursor: pointer; text-align: start; }
+:root[data-look] :where(.look-shell, .look-menu) :where(button) { font: inherit; color: inherit; border: 0; background: none; padding: 0; margin: 0; cursor: pointer; text-align: start; }
 :root[data-look] :is(.look-shell, .look-menu) :is(h1, h2, p) { margin: 0; }
 :root[data-look] :is(.look-shell, .look-menu) :focus-visible { outline: 3px solid var(--l-accent); outline-offset: 2px; }
 :root[data-look] .look-icon { flex: none; display: block; }
 :root[data-look] .look-glass {
-  background: var(--l-glass); -webkit-backdrop-filter: blur(22px) saturate(1.7); backdrop-filter: blur(22px) saturate(1.7);
+  background: var(--l-glass); -webkit-backdrop-filter: blur(22px); backdrop-filter: blur(22px);
   box-shadow: inset 0 0 0 .5px var(--l-glass-line), var(--l-glass-shadow);
 }
 :root[data-look] .look-round { width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; }
@@ -101,9 +101,9 @@
 
 /* Round buttons */
 :root[data-look] .look-menu-btn { position: fixed; z-index: 19; left: var(--l-side); top: calc(env(safe-area-inset-top, 0px) + 12px); }
-:root[data-look] :is(.locate-btn, .north-btn, .look-layers-btn) { position: fixed; right: var(--l-side); z-index: 19; width: 48px; height: 48px; opacity: 1; }
+:root[data-look] :is(.locate-btn, .north-btn, .look-layers-btn) { position: fixed; right: var(--l-side); z-index: 19; width: 48px; height: 48px; }
 :root[data-look] :is(.locate-btn, .north-btn) {
-  background: var(--l-glass); -webkit-backdrop-filter: blur(22px) saturate(1.7); backdrop-filter: blur(22px) saturate(1.7);
+  background: var(--l-glass); -webkit-backdrop-filter: blur(22px); backdrop-filter: blur(22px);
   box-shadow: inset 0 0 0 .5px var(--l-glass-line), var(--l-glass-shadow);
 }
 :root[data-look] .locate-btn { top: calc(env(safe-area-inset-top, 0px) + 12px); }
@@ -154,7 +154,9 @@
 :root[data-look] .look-stop-in + .look-stop-in { margin-top: 14px; }
 :root[data-look] .look-dep { width: 100%; min-height: 64px; display: flex; align-items: center; gap: 14px; padding: 9px 0 !important; border-top: 1px solid var(--l-line) !important; }
 :root[data-look] .look-dep .badge.lg { min-width: 76px; min-height: 38px; border-radius: 10px; font-size: 18px; flex: none; }
+:root[data-look] .look-dep .badge svg { width: 20px; height: 20px; }
 :root[data-look] .look-dep .look-card-text strong { font-size: 17px; }
+@media (max-width: 359px) { :root[data-look] .look-dep { gap: 10px; } :root[data-look] .look-dep .badge.lg { min-width: 64px; font-size: 16px; } :root[data-look] .look-dep .look-card-text strong { font-size: 15px; } }
 :root[data-look] .look-dep small.changed { color: var(--l-warn); }
 :root[data-look] .look-dep b { flex: none; font-size: 20px; font-weight: 700; letter-spacing: -.4px; font-variant-numeric: tabular-nums; }
 :root[data-look] .look-dep b.off { font-size: 15px; color: var(--l-alert); }
@@ -187,7 +189,7 @@
 :root[data-look] .look-list .far { flex: none; }
 :root[data-look] .look-ideas p { color: var(--l-small); }
 /* (white on dark glass over the photo) */
-:root[data-look][data-page="explore"]:not([data-busy]):not([data-size="desktop"]):not(:has(.look-list:not([hidden]))) .look-menu-btn { color: #FFFFFF; background: rgba(20,30,40,.42); box-shadow: inset 0 0 0 .5px rgba(255,255,255,.22); }
+:root[data-look][data-page="explore"]:not([data-busy]):not([data-size="desktop"]):not(:has(.look-list:not([hidden]))) .look-menu-btn { color: #FFFFFF; background: rgba(33,33,33,.62); box-shadow: inset 0 0 0 .5px rgba(255,255,255,.22); }
 
 /* The menu */
 :root[data-look] .look-menu { position: fixed; inset: 0; z-index: 44; visibility: hidden; transition: visibility 0s .3s; }
@@ -196,7 +198,8 @@
 :root[data-look] .look-menu.open .look-blur { opacity: 1; }
 :root[data-look] .look-blur.soft { -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); }
 :root[data-look] .look-blur.more { -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); -webkit-mask-image: linear-gradient(to right, #000 190px, rgba(0,0,0,.9) 235px, rgba(0,0,0,.5) 315px, rgba(0,0,0,.1) 395px, transparent 440px); mask-image: linear-gradient(to right, #000 190px, rgba(0,0,0,.9) 235px, rgba(0,0,0,.5) 315px, rgba(0,0,0,.1) 395px, transparent 440px); }
-:root[data-look] .look-blur.most { -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); -webkit-mask-image: linear-gradient(to right, #000 130px, rgba(0,0,0,.9) 175px, rgba(0,0,0,.5) 255px, rgba(0,0,0,.1) 335px, transparent 380px); mask-image: linear-gradient(to right, #000 130px, rgba(0,0,0,.9) 175px, rgba(0,0,0,.5) 255px, rgba(0,0,0,.1) 335px, transparent 380px); }
+:root[data-look] .look-blur.most { -webkit-backdrop-filter: blur(34px) saturate(.6); backdrop-filter: blur(34px) saturate(.6); -webkit-mask-image: linear-gradient(to right, #000 130px, rgba(0,0,0,.9) 175px, rgba(0,0,0,.5) 255px, rgba(0,0,0,.1) 335px, transparent 380px); mask-image: linear-gradient(to right, #000 130px, rgba(0,0,0,.9) 175px, rgba(0,0,0,.5) 255px, rgba(0,0,0,.1) 335px, transparent 380px); }
+:root[data-look] .look-blur.most::after { content: ""; position: absolute; inset: 0; background: color-mix(in srgb, var(--l-page) 58%, transparent); }
 :root[data-look] .look-menu-in { position: relative; height: 100%; display: flex; flex-direction: column; max-width: 390px; opacity: 0; transform: translateX(-34px); transition: opacity .2s ease, transform .34s var(--l-spring); }
 :root[data-look] .look-menu.open .look-menu-in { opacity: 1; transform: none; }
 :root[data-look] .look-menu-words { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; padding: calc(env(safe-area-inset-top, 0px) + 44px) 26px 24px; }
@@ -208,6 +211,13 @@
 :root[data-look] .look-new { height: 50px; padding: 0 24px !important; border-radius: 25px; display: flex; align-items: center; gap: 9px; background: var(--l-accent) !important; color: var(--l-on-accent) !important; font-weight: 600 !important; white-space: nowrap; }
 :root[data-look] .look-menu-tools { display: flex; border-radius: 25px; padding: 0 5px; }
 :root[data-look] .look-menu-tools button { width: 46px; height: 50px; border-radius: 23px; display: grid; place-items: center; }
+
+/* The app's own symbols: a quiet disc each, no colours of their own */
+:root[data-look] :is(.cat-icon, .set-ic, .results .icon:not(.line-icon)) { background: var(--l-chosen) !important; color: var(--l-ink) !important; }
+:root[data-look] .cat-chip { background: var(--l-tile); }
+:root[data-look] .cat-chip .cat-icon { background: none !important; margin-inline-end: -6px; }
+:root[data-look] .set-page, :root[data-look][data-theme] .set-page { --sp-bg: var(--l-ground); --sp-card: var(--l-page); --sp-fill: var(--l-quiet); --sp-off: var(--l-chosen); --sp-rail: var(--l-line); }
+:root[data-look][data-theme="dark"] .set-page { --sp-card: var(--l-tile); }
 
 /* The app's own parts in the frame. The search's card stays in the page while the strip stands for it: its field can still be given the focus */
 :root[data-look]:not([data-busy]) .search-wrap { visibility: hidden; pointer-events: none; }
@@ -266,5 +276,5 @@
   :root[data-look][data-page="now"] body > .map-foot, :root[data-look] body:is(.journey-mode, .places-open) > .map-foot { left: 504px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  :root[data-look] :is(.look-page, .look-pill, .look-column, .look-blur, .look-menu-in, .look-strip, .look-tabs), :root[data-look] .look-tabs[data-way] .look-pill { transition: none; }
+  :root[data-look] :is(.look-shell, .look-menu, .look-shell *, .look-menu *) { transition: none !important; animation: none !important; }
 }

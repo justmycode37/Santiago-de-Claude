@@ -6,7 +6,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { inlineScript } from '../scripts/build.mts';
 import { readLook } from '../src/shell/look.ts';
-import { isBusy, pageOf, sizeOf, spaceOf } from '../src/shell/pages.ts';
+import { isBusy, pageOf, shownPage, sizeOf, spaceOf } from '../src/shell/pages.ts';
 import { isWinter, nearestIdeas } from '../src/explore/ideas.ts';
 import { PHOTOS } from '../src/explore/photos.ts';
 import { ROOT, assert, deepEq, eq, finish, group, memStorage, test } from './test-util.mts';
@@ -77,8 +77,9 @@ test('a page steps aside for a journey or the search, and on a phone for a card 
   eq(isBusy(body(), null, 'phone'), false);
   eq(isBusy(body('journey-mode'), 'plan', 'desktop'), true);
   eq(isBusy(body('searching'), 'search', 'phone'), true);
-  eq(isBusy(body(), 'popup', 'phone'), true);
-  eq(isBusy(body(), 'popup', 'desktop'), false);
+  eq(isBusy(body(), 'pins', 'phone'), true);
+  eq(isBusy(body(), 'pins', 'desktop'), false);
+  deepEq([shownPage('now', 'popup', 'phone'), shownPage('now', 'popup', 'desktop'), shownPage('now', 'page', 'phone'), shownPage('explore', null, 'phone')], ['map', 'now', 'now', 'explore']);
   eq(isBusy(body(), 'page', 'phone'), false);
 });
 

@@ -8,9 +8,11 @@ export const sizeOf = (width: number): Size => (width >= DESKTOP ? 'desktop' : w
 export const pageOf = (v: unknown): Page => PAGES.find((p) => p === v) ?? 'now';
 /** Something of the app that needs the map or the whole window is open (a journey, a place, the search…): the page steps aside until it closes. */
 export const BUSY = '.plan-open,.searching,.journey-mode,.places-open,.pin-armed,.vehicle-following,.sim-mode,.hikes-open,.skiday-open';
-/** Cards on the map itself: on a phone the page would hide them. */
-const ON_MAP = new Set(['popup', 'vehicle-popup', 'pin-menu', 'map-pick', 'line', 'track', 'pins', 'category']);
+/** What is drawn on the map itself: on a phone the page would hide it. */
+const ON_MAP = new Set(['line', 'track', 'pins', 'category', 'map-pick']), CARDS = new Set(['popup', 'vehicle-popup', 'pin-menu']);
 export const isBusy = (body: Element, top: string | null, size: Size) => body.matches(BUSY) || (size !== 'desktop' && !!top && ON_MAP.has(top));
+/** The page on show: the map while a stop's or a vehicle's card is open on it, then the one before again. */
+export const shownPage = (page: Page, top: string | null, size: Size): Page => (size !== 'desktop' && !!top && CARDS.has(top) ? 'map' : page);
 /** What the page and an open sheet leave of the map (src/app/map-space.ts). */
 export const spaceOf = (size: Size, page: Page) => (size === 'desktop'
   ? { sheet: RAIL + COLUMN + GAP, side: (page === 'map' ? RAIL : RAIL + COLUMN) + 48, foot: 0 }

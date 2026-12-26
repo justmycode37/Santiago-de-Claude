@@ -5,7 +5,7 @@ const typing = (el: Element | null) => !!el?.closest('input, textarea, select, [
 export function start() {
   addEventListener('keydown', (e) => {
     if (currentSize() !== 'desktop' || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || typing(document.activeElement)
-      || document.querySelector('[aria-modal="true"]:not([hidden], [inert]), .set-page.open')) return;
+      || document.querySelector('[aria-modal="true"]:not([hidden], [inert], [aria-hidden="true"])')) return;
     const page = PAGES[Number(e.key) - 1];
     if (page) go(page);
     else if (e.key === '/') (e.preventDefault(), openSearch());
