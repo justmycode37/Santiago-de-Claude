@@ -23,7 +23,7 @@ import { mk } from '../dom.ts';
 interface PinDrag { id: number; x0: number; y0: number; x: number; y: number; lift: number; on: boolean; raf?: number }
 const FIELD_TEXT: Record<SearchField, [string, string]> = { from: ['start', 'Start here'], via: ['via stop', 'Via here'], to: ['destination', 'Go here'] };
 const ENDS: SearchField[] = ['from', 'via', 'to'], ghost = mk('div', 'pin-ghost'), bodyCls = document.body.classList;
-const inJourney = () => bodyCls.contains('journey-mode'), sheetRect = () => (inJourney() ? journeyEl.getBoundingClientRect() : null);
+const inJourney = () => bodyCls.contains('journey-mode') && !bodyCls.contains('trip-away'), sheetRect = () => (inJourney() ? journeyEl.getBoundingClientRect() : null);
 const [pinHint, pinHintText, pinHintCancel] = ['pinHint', 'pinHintText', 'pinHintCancel'].map((id) => document.getElementById(id)!);
 const S = { armed: null as SearchField | null, pick: null as ((ll: LngLat) => void) | null, menuAt: 0, quiet: 0 };
 const pickLayer = LAYERS.kind('map-pick', { close: () => armPin(null) });

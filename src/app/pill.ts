@@ -472,7 +472,7 @@ export function goToStep(i: number, auto?: boolean, keepCamera?: boolean) {
 export function mapPadding() {
   if (bodyCls.contains('home-open') && !bodyCls.contains('journey-mode')) return { top: 0, bottom: 0, left: 0, right: 0, ...map.getPadding() };
   const hgt = window.innerHeight, top = Math.max(56, topUiBottom()) + 40;
-  const covered = bodyCls.contains('journey-mode') ? Math.max(0, hgt - sheet.y) : placeView.covered;
+  const covered = bodyCls.contains('journey-mode') && !bodyCls.contains('trip-away') ? Math.max(0, hgt - sheet.y) : placeView.covered;
   const bottom = Math.max(40, Math.min(covered + 64, hgt - top - 76)), side = window.innerWidth >= 700 && (covered || placeView.side) ? mapSpace.sheet : mapSpace.side;
   return { top, bottom: Math.max(side > 48 ? 40 : bottom, mapBarSpace() + 12, mapSpace.foot), left: side + (TRIP.look && (TRIP.look.still() || (journey.list && side > 48)) ? 36 : 0), right: 48 };
 }

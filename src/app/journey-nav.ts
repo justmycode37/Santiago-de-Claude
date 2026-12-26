@@ -37,6 +37,8 @@ export const stepLayer = LAYERS.kind('step', { within: ['plan', 'trip'], close: 
 export const followLayer = LAYERS.kind('follow', {
   within: ['plan'], close: () => (setFollowing(false), journey.conn && (setDetent('mid'), overview())), reopen: (p) => reopenJourney(p.d as JourneyData, true),
   back: () => !!TRIP.look?.leave(true),
+  // Another journey's link asks before it ends this one. Anything else opens while this one goes on.
+  address: (hash) => (!TRIP.look ? null : HASH_RE.test(hash) ? TRIP.look.keeps() ? 'kept' : null : TRIP.look.leave() ? 'beside' : null),
 });
 const joinLayer = LAYERS.kind('join', { within: ['plan'], close: () => leaveJoin() });
 function leaveJoin() {
@@ -136,9 +138,10 @@ export function restored(found: boolean, quiet = false) {
   else if (want.saved) { if (optionCount() > 1 && LAYERS.top() === 'plan') tripOpened(); }
   else if (!tripLayer.isOpen() && !followLayer.isOpen()) showOptions();
 }
-export const openSaved = (s: SharedJourney) => void (TRIP.look?.keeps() || (
+/** False: a journey that is followed is kept. */
+export const openSaved = (s: SharedJourney): boolean => !TRIP.look?.keeps() && (
   (link = ''), closeAll(tripLayer, stepLayer),
-  !chooseTrip(s.from, s.to, (wanted = { d: { ...s, rides: ridesKey(s.rides), core: undefined }, follow: false, saved: true }).d, true) && (wanted = null)));
+  chooseTrip(s.from, s.to, (wanted = { d: { ...s, rides: ridesKey(s.rides), core: undefined }, follow: false, saved: true }).d, true) || ((wanted = null), false));
 function openLink(hash: string): boolean {
   const open = (got: SharedJourney) => ((s) => ((link = hash.slice(1)), chooseTrip(s.from, s.to, s), !journey.dest && planLayer.closed()))(namedForAll(got)), id = shareId(hash);
   if (id) {
