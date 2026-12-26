@@ -216,6 +216,18 @@ final class ShellHostTests: XCTestCase {
         XCTAssertGreaterThan(asked.lists, before)
     }
 
+    /// In a tile of an iPhone's width a figure is never cut, however large the text; short ones stay side by side.
+    func testALongFigureHasAColumnWideEnough() {
+        let tile = 322.0, gap = 12.0
+        for size in DynamicTypeSize.allCases {
+            let least = Double(OutdoorFacts.least(for: ["12:03", "14:00", "1 Std. 57 Min."], at: size)), columns = max(1, ((tile + gap) / (least + gap)).rounded(.down))
+            let font = UIFont.monospacedDigitSystemFont(ofSize: UIFont.preferredFont(forTextStyle: .headline, compatibleWith: UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(size))).pointSize, weight: .semibold)
+            let needs = Double(("1 Std. 57 Min." as NSString).size(withAttributes: [.font: font]).width) * OutdoorFacts.smallest
+            XCTAssertLessThanOrEqual(needs, (tile - (columns - 1) * gap) / columns, "\(size)")
+        }
+        XCTAssertLessThan(OutdoorFacts.least(for: ["12:03", "14:00", "1 h 57 min"], at: .large), 74, "in English all is as it was")
+    }
+
     func testThePisteMapComesOnceTheLayersAreGone() {
         let outdoors = Outdoors(app: AppModel())
         let area = SportAreaInfo(id: "a", name: "A", box: SportBox(7, 46, 8, 47))

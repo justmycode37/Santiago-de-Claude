@@ -68,13 +68,13 @@ struct OutdoorFacts: View {
 
     var body: some View {
         // (the figures of a row stay level where one of its labels takes two lines, in the largest text)
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: width), spacing: 12, alignment: .bottomLeading)], alignment: .leading, spacing: 12) {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: max(width, Self.least(for: facts.map(\.value), at: size))), spacing: 12, alignment: .bottomLeading)], alignment: .leading, spacing: 12) {
             ForEach(facts) { f in
                 VStack(alignment: .leading, spacing: 1) {
                     Text(f.label).font(.caption).foregroundStyle(.secondary)
                         .lineLimit(size.isAccessibilitySize ? nil : 1).minimumScaleFactor(size.isAccessibilitySize ? 1 : 0.75)
                     Text(verbatim: f.value).font(.headline).monospacedDigit()
-                        .lineLimit(1).minimumScaleFactor(0.8)
+                        .lineLimit(1).minimumScaleFactor(Self.smallest)
                         .redacted(reason: f.isLoading ? .placeholder : [])
                         .contentTransition(.numericText())
                 }
@@ -82,6 +82,15 @@ struct OutdoorFacts: View {
             }
         }
         .animation(still ? nil : .default, value: facts.map(\.value))
+    }
+
+    /// A figure may get so much smaller, and no more.
+    static let smallest = 0.8
+    /// So wide a column has to be for the longest of them to be read in full: "1 Std. 57 Min." in large text needs more than its share of a row.
+    static func least(for values: [String], at size: DynamicTypeSize) -> CGFloat {
+        let headline = UIFont.preferredFont(forTextStyle: .headline, compatibleWith: UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(size)))
+        let font = UIFont.monospacedDigitSystemFont(ofSize: headline.pointSize, weight: .semibold)
+        return ((values.map { ($0 as NSString).size(withAttributes: [.font: font]).width }.max() ?? 0) * smallest).rounded(.up) + 1
     }
 }
 
