@@ -1796,6 +1796,19 @@ struct BridgeTests {
         #expect(top(20, -3.8 - rim).count == 1)
     }
 
+    /// Where a road comes over a pavement its sides are led round at the road: at the pavement's edge the parapet goes on up to them. (Where there is hardly a pavement it leaves room for the round.)
+    @Test(arguments: [0.4, 1.8, 7.4]) func aParapetGoesOnUpToARamp(rim: Double) throws {
+        var through = Piece(way: 4, line: [SIMD3(-60, 0, 540), SIMD3(60, 0, 540)])
+        through.margins = SIMD2(0.4, rim)
+        let m = try Self.mesh(try Self.index([through, Self.road([SIMD3(0, -60, 541), SIMD3(0, 0, 540.2)], 2, 6, id: 2)])) { _ in 510 }
+        let wall = Self.corners(m).filter { $0.v.tone == BridgeMesh.fence && $0.p.y < -3 && abs($0.p.y + 4 + rim) < 0.5 }.map(\.p.x)
+        // (the ramp is 3.45 m wide to both sides)
+        for side in [-1.0, 1] {
+            let from = try #require(wall.filter { $0 * side > 0 }.map { $0 * side }.min(), "no parapet at \(side)")
+            #expect(rim < 1 ? from > 7 : from > 4 && from < 5.5, "it begins \(from) m from the ramp's middle")
+        }
+    }
+
     /// Where the lines along a road's edges are drawn on a deck, metres to the north of the x axis, at each corner of its top: from how far that is beside the middle of the road, and how far the road reaches there.
     private static func lines(_ m: BridgeMesh, _ tone: UInt8, isTurned: Bool = false) -> [(x: Double, y: Double, line: SIMD2<Double>)] {
         corners(m).filter { $0.v.tone == tone && $0.v.nz > 60 }.map { c in
@@ -1966,7 +1979,7 @@ struct BridgeTests {
         // (of the 64 ends of slip roads that turn square onto a carriageway: what is drawn there is what the index says)
         #expect(lanes > 30 && lanes == known, "\(lanes) slip roads run out beside a carriageway, \(known) are known")
         // (two metres are left at the worst, at a few crossings of many roads)
-        #expect(asked > 100_000 && holes.allSatisfy { $0.n <= 4 }, "\(holes.count) decks: \(holes.sorted { $0.n > $1.n }.prefix(12).map { "\(String($0.id, radix: 16)) \(Double($0.n) / 2) m at \($0.at.latitude), \($0.at.longitude)" })")
+        #expect(asked > 100_000 && holes.count <= 24 && holes.allSatisfy { $0.n <= 4 }, "\(holes.count) decks: \(holes.sorted { $0.n > $1.n }.prefix(60).map { "\(String($0.id, radix: 16)) \(Double($0.n) / 2) m at \($0.at.latitude), \($0.at.longitude)" })")
     }
 
     /// Every half metre of the first and last 40 m of each deck of a road that is joined there, and of a slip road all along its lane beside the carriageway, which is what drives there goes: how many places were asked for, and the decks with places that no deck's top covers.

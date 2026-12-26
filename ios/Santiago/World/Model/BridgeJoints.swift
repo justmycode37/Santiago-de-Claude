@@ -31,6 +31,8 @@ nonisolated struct BridgeJoints {
         var left: [SIMD3<Double>], right: [SIMD3<Double>], edge: [SIMD3<Double>], lip: [SIMD3<Double>]
         /// Where the other one's edge bends away between the two corners, as from a road that forks: its own last edge, straight from one to the other. What lies between the two is its own, too.
         var gap: [SIMD3<Double>]?
+        /// It goes over a pavement or a shoulder up to the road beside that.
+        var isOver = false
     }
 
     /// Metres from the middle of the edge to the end of the round, where they meet at a right angle.
@@ -364,11 +366,28 @@ nonisolated struct BridgeJoints {
     private static let kerb = 0.5
     /// Metres of it from which on it is led over that.
     private static let narrowest = 0.9
+    /// Metres beside a deck's road, to its left and its right, and whether a piece comes over that to the road at this end of it.
+    typealias Rims = (wide: SIMD2<Double>, crosses: (Int, Int) -> Bool)
+    /// … of one with a rim that is wide enough for that.
+    func rims(_ wide: SIMD2<Double>) -> Rims? {
+        guard wide.max() - Self.kerb > Self.narrowest else { return nil }
+        func crosses(_ i: Int, _ e: Int) -> Bool { if case .mouth(let m)? = end(i, e) { return m.isOver }; return false }
+        return (wide, crosses)
+    }
+    /// Metres that the sides of such a road, led round at the road beside the rim, have come away from it at the rim's edge, at the most.
+    static func corner(beyond rim: Double) -> Double {
+        let far = Self.round * 1.5, t = 1 - (min(far, max(0, rim - Self.kerb)) / far).squareRoot()
+        return max(Self.narrow, far * t * t)
+    }
 
     /// - Parameter through: the pieces it opens into
     private func mouth(_ mine: Deck, _ e: Int, _ through: [Int], beside: [Deck], room: Double) -> Mouth? {
         let decks = through.map { drawn($0) }, roads = through.map { drawn($0, rims: Self.kerb) }
-        let isWide = zip(decks, roads).contains { d, r in zip(d.line.sides, r.line.sides).contains { ($0 - $1).max() > Self.narrowest } }
+        // (each has points of its own where it gets wider)
+        let isWide = zip(decks, roads).contains { d, r in
+            let places = d.line.along + r.line.along
+            return places.contains { s in (d.line.at(s).sides - r.line.at(s).sides).max() > Self.narrowest }
+        }
         // (over a pavement up to the road beside that; one too short to come up to its height before it goes on to its end as it is, or it would stop metres before the road)
         if isWide, let m = mouth(mine, e, roads, over: decks, beside: beside, room: room) { return m }
         guard let m = mouth(mine, e, decks, over: nil, beside: beside, room: room) else { return nil }
@@ -465,6 +484,7 @@ nonisolated struct BridgeJoints {
         let edge = strip { -0.5 * sin(Double($0) / Double(steps) * .pi) }
         var out = Mouth(from: from, cut: max(l.cut, r.cut), left: left, right: right, edge: edge, lip: strip { isShort[$0] ? 2 * Self.lip : Self.lip })
         if isShort.contains(true) { out.gap = own.indices.map { isShort[$0] ? own[$0] : edge[$0] } }
+        out.isOver = wide != nil
         return out
     }
 }
