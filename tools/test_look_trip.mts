@@ -7,7 +7,7 @@ import { calendarFile, fold } from '../src/shell/trip-calendar.ts';
 import { tripHeights } from '../src/shell/trip-heights.ts';
 import { nextWay } from '../src/shell/trip-next.ts';
 import { TRIP } from '../src/shell/trip-seam.ts';
-import { ROOT, SRC_URL, anyProxy, assert, deepEq, eq, fakeEl, finish, group, loadMod, test, testAsync, withGlobals, withMocks, type MockSpec } from './test-util.mts';
+import { ROOT, SRC_URL, anyProxy, assert, deepEq, eq, fakeEl, finish, group, loadMod, test, testAsync, tick, withGlobals, withMocks, type MockSpec } from './test-util.mts';
 const read = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8');
 const all = (dir: string): string[] => fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? all(`${dir}/${e.name}`) : e.name.endsWith('.ts') ? [`${dir}/${e.name}`] : []));
 
@@ -125,6 +125,64 @@ await testAsync('another page and Escape leave a followed journey running; one t
     deepEq([ended, LAYERS.top(), busy()], [2, 'follow', true]);
     eq(escapes(null) || !escapes('place'), false);
   });
+});
+
+group('Back from a followed journey, and another one planned');
+await testAsync('Back leaves a followed journey running, the next Back leaves the site, and from the strip it is as before', async () => {
+  const entries: { layers: unknown }[] = [{ layers: undefined }], heard: ((e: object) => void)[] = [], left = { site: false };
+  let i = 0;
+  const history = {
+    get state() { return entries[i].layers === undefined ? null : entries[i]; }, replaceState: (s: { layers: unknown }) => { entries[i] = s; },
+    pushState: (s: { layers: unknown }) => { entries.splice(++i, Infinity, s); },
+    go: (n: number) => { if (i + n < 0) return void (left.site = true); i += n; queueMicrotask(() => heard.forEach((fn) => fn({ state: entries[i] }))); },
+  };
+  const win = { history, location: new URL('https://example.org/'), addEventListener: (k: string, fn: (e: object) => void) => { if (k === 'popstate') heard.push(fn); }, window: globalThis };
+  await withGlobals(win, async () => {
+    const { LAYERS } = await import(new URL('layers.ts?back', SRC_URL).href) as typeof import('../src/layers.ts');
+    let ended = 0;
+    const kinds = ['plan', 'trip'].map((k) => LAYERS.kind(k, { close() {} })), page = LAYERS.kind('page', { close() {} });
+    const away = LAYERS.kind('trip-away', { close() {}, first: (d) => d === 'back' });
+    const follow = LAYERS.kind('follow', { close: () => { ended++; }, back: () => (away.open({ d: 'back' }), true) });
+    const back = async () => { history.go(-1); await tick(5); };
+    LAYERS.start();
+    for (const l of [...kinds, follow]) (l.open(), await tick(5));
+    for (const round of [1, 2]) {
+      eq(i, 3, 'the journey in front, a step for each layer');
+      await back();
+      deepEq([ended, follow.isOpen(), LAYERS.top(), i], [0, true, 'trip-away', 0], `Back ${round}`);
+      page.open();
+      await tick(5);
+      await back();
+      deepEq([ended, LAYERS.top(), i, left.site], [0, 'trip-away', 0, false], 'from another page');
+      if (round === 1) (away.close(), await tick(5));
+    }
+    await back();
+    deepEq([ended, left.site], [0, true], 'no circle');
+  });
+});
+await testAsync('another journey asks before it ends the one that is followed: no changes nothing, and there it is not asked', async () => {
+  const doc = { getElementById: () => fakeEl(), querySelector: () => null, querySelectorAll: () => [], body: fakeEl(), head: fakeEl(), documentElement: fakeEl({ dataset: {} }), createElement: () => fakeEl(), addEventListener() {}, activeElement: null };
+  const journey = { dest: { title: 'A', lngLat: [7, 47] } as object | null, via: null, query: {}, join: null }, asked: string[] = [], planned: object[] = [], tracking = { track: null as object | null };
+  let says = false, keeps = () => true;
+  const seam = { TRIP: { look: { keeps: () => keeps() } } }, own = { 'app/state.ts': { journey, tracking, searchState: {}, searchPage: {}, placeView: {}, sheet: {} }, 'shell/trip-seam.ts': seam };
+  const globals = { document: doc, window: globalThis, HTMLElement: class {}, addEventListener() {}, matchMedia: () => ({ matches: false, addEventListener() {} }), confirm: (q: string) => (asked.push(q), says) };
+  await withGlobals(globals, async () => {
+    await withMocks(standIns(['src/shell/trip.ts'], [], { ...own, 'app/trip-ends.ts': { setFollowing: () => { doc.body.classList.remove('following'); } }, 'layers.ts': { LAYERS: { kind: anyProxy, of: anyProxy, top: () => null, onChange() {} } } }), async () => {
+      const look = seam.TRIP.look;
+      (await loadMod('trip.ts', new URL('shell/', SRC_URL))).start();
+      keeps = seam.TRIP.look.keeps;
+      seam.TRIP.look = look;
+      eq(keeps(), false, 'none is followed');
+      const follow = (says_: boolean, arrived = false) => { doc.body.classList.add('following'); [says, tracking.track] = [says_, { arrived }]; return [keeps(), doc.body.classList.contains('following'), asked.splice(0).length]; };
+      deepEq([follow(false), follow(true), follow(false, true)], [[true, true, 1], [false, false, 1], [false, false, 0]], 'kept, ended, arrived');
+    });
+  });
+  keeps = () => true;
+  await withGlobals(globals, () => withMocks(standIns(['src/app/trip-ends.ts'], [], { ...own, 'app/pill.ts': { startJourney: (r: object) => { planned.push(r); } } }), async () => {
+    const ends = await loadMod('trip-ends.ts'), was = JSON.stringify(journey), b = { title: 'B', lngLat: [8, 47] }, c = { title: 'C', lngLat: [9, 46] };
+    deepEq([ends.showDestinationJourney(b), ends.setStart(b), ends.chooseTrip(b, c), ends.startHere()], [false, false, false, false]);
+    deepEq([JSON.stringify(journey), planned.length], [was, 0], 'nothing has changed');
+  }));
 });
 
 group('In the calendar');
