@@ -241,8 +241,9 @@ export const KANTE_LIVE = {
     return [w, s, e, n];
   },
   vehicleAt: (v: KanteVehicleHop, tNow: number): LngLat => hopPointAt(v, hopFrac(v, tNow)),
-  bodyAt: (v: KanteVehicleHop, f: number, lenM: number, prev?: KanteVehicleHop | null, backM = 0): LngLat[] | null =>
-    ((b) => b && stretch(b.h, b.c - b.half, b.c + b.half, b.next, b.behind))(bodyPlace(v, f, lenM, prev, backM)),
+  /** `aheadM`: so much of its way past its front as well, as far as that is known. */
+  bodyAt: (v: KanteVehicleHop, f: number, lenM: number, prev?: KanteVehicleHop | null, backM = 0, aheadM = 0): LngLat[] | null =>
+    ((b) => b && stretch(b.h, b.c - b.half, aheadM ? Math.max(b.c + b.half, Math.min(b.c + b.half + aheadM / 1000, lineEnd(b.h) + (b.next ? lineEnd(b.next) : 0))) : b.c + b.half, b.next, b.behind))(bodyPlace(v, f, lenM, prev, backM)),
   setTramMarks: (find: ((quay: LngLat, name: string) => LngLat | null) | null) => { stopMark = find; },
   setLineRefiner: (f: LineRefiner | null) => ((refiner = f), refinedLines.clear()),
   setTunneler: (f: Tunneler | null) => ((tunneler = f), railTunnelLines.clear(), staleTunnels.clear()),
@@ -340,7 +341,7 @@ export interface Make { parts: number[]; width: number; cabs: 1 | 2; gap: number
 export interface Look { car: number; turned: boolean; width: number; height: number; joined: boolean }
 export type LayoutVehicle = KanteVehicleHop & { tripId: string; serviceDate: string; line: Partial<Line>; t: number };
 type Base<V extends LayoutVehicle> = { i: number; k: string; v: V; s: KanteShownVehicle<V>; make: Make };
-type Placed<V extends LayoutVehicle> = Base<V> & { cars: [LngLat, LngLat][] | null; tunnel: boolean[]; u: number; ends?: (TunnelSpot | null)[] | null };
+export type Placed<V extends LayoutVehicle> = Base<V> & { cars: [LngLat, LngLat][] | null; tunnel: boolean[]; u: number; ends?: (TunnelSpot | null)[] | null };
 type Item<V extends LayoutVehicle> = Base<V> & { len: number; inset: number; body: LngLat[] | null; dir: [number, number]; c: LngLat; near: boolean };
 const LONG_DISTANCE = /^(IC|ICE|ICN|IR|IRE|EC|EN|NJ|TGV|RJ|RJX|PE|EXT)$/, posKey = (c: Coord | undefined) => ll(c).join();
 const mkMake = (parts: number[], width: number, cabs: 1 | 2, gap: number, rail = true, road = false, doors?: number[]): Make => ({ parts, width, cabs, gap, rail, road, doors });
