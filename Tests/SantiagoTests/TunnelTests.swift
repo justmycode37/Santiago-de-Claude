@@ -288,11 +288,14 @@ struct TunnelTests {
         #expect(open == 0, "\(name): \(open) of \(asked) looks go through")
         // And straight from above there is land right behind the wall and beside both its ends, however askew the way goes in: what is left out of it is all under the wall, or under that of the next front.
         var bare: [SIMD2<Double>] = []
-        let solid = b.land + b.walls
+        let solid = b.land + b.walls, own = LocalFrame(f.place)
         for v in stride(from: -f.left - 1.5, through: f.rightEnd + 1.5, by: 0.07) { for w in [0.1, 0.3, 0.45, 0.6, 0.75, 1.0] {
+            // (as far as the tile goes)
+            let p = own.place(f.right * v + f.inward * w)
+            guard b.sheet.spot(mercator: LocalFrame.x(p.longitude), LocalFrame.y(p.latitude)) != nil else { continue }
             if hit(SIMD3(v, w, 90), SIMD3(v, w, -30), solid) == nil { bare.append(SIMD2(v, w)) }
         } }
-        #expect(bare.isEmpty, "\(name): \(bare.count) bare places, as \(bare.first ?? .zero), the wall from \(-f.left) to \(f.rightEnd)")
+        #expect(asked > 0 && bare.isEmpty, "\(name): \(bare.count) bare places, as \(bare.first ?? .zero), the wall from \(-f.left) to \(f.rightEnd)")
     }
 
     /// The land before a front may lie lower than its floor: one saw the sky below that, in a thin line along the foot of the opening. From wherever one looks at the foot, there is something.
