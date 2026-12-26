@@ -106,7 +106,8 @@ final class Outdoors {
     /// The add-ons' layers, under the journey (MapPage).
     func addLayers(_ app: AppModel) {
         app.map.add(HikeMapLayer(app: app, store: hikes))
-        for s in [ski, bike] { app.map.add(SportMapLayer(app: app, store: s)) }
+        app.map.add(SportMapLayer(app: app, store: ski))
+        app.map.add(SportMapLayer(app: app, store: bike, ski: ski))
         for s in [ski, bike] { app.map.add(SportWayLayer(app: app, store: s)) }
     }
 }
