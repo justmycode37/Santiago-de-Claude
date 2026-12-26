@@ -177,7 +177,7 @@ final class ExploreStore {
         hadPhoto = hadPhoto.filter { $0.key.hasPrefix(day + "|") }
         failures = [:]
         laterDays.removeAll { $0 < now || Self.key($0) == day }
-        let days = Set(laterDays.map(Self.key))
+        let days = Set(laterDays.map { Self.key($0) })
         byDay = byDay.filter { days.contains($0.key) }
         // (and it stays the day's choice)
         front = front.filter { days.contains($0.key) || $0.key == day }
