@@ -80,3 +80,44 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: stills, path: shots, retention-days: 3 }
+  # Whole shots, each look on a Mac of its own: the films as `scripts/tour-film.sh` has them before they are joined.
+  film:
+    if: ${{ contains(github.event.head_commit.message, '[film]') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        shot: [arrival, arrival-dark, walk, walk-dark]
+    runs-on: macos-26
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+        with: { ref: "${{ github.ref_name }}" }
+      - run: mkdir -p "$HOME/film" && echo "TMPDIR=$HOME/film/" >> "$GITHUB_ENV"
+      - id: tool
+        uses: actions/cache@v6
+        with:
+          path: ~/film/santiago-logic-*
+          key: tour-film-tool-ARM64-${{ hashFiles('ios/Santiago/**/*.swift', 'ios/SantiagoShared/**/*.swift', 'ios/SantiagoTests/*.swift', 'ios/scripts/test-logic.sh') }}
+      - if: steps.tool.outputs.cache-hit != 'true'
+        run: time ios/scripts/test-logic.sh --filter TourFilmTests || { tail -60 ~/film/santiago-logic-*/test.log; exit 1; }
+      - uses: actions/cache@v6
+        with:
+          path: ~/Library/Caches/santiago-tour-film/world
+          key: tour-film-world-${{ matrix.shot }}-${{ hashFiles('ios/scripts/tour-film.json') }}
+          restore-keys: tour-film-world-
+      - name: Frames
+        run: |
+          mkdir -p shots
+          python3 - "${{ matrix.shot }}" <<'PY'
+          import json, sys
+          plan = json.load(open("ios/scripts/tour-film.json")); name = sys.argv[1]
+          plan.pop("pace", None)
+          plan["shots"] = [dict(next(s for s in plan["shots"] if s["name"] == name.removesuffix("-dark")), dark=name.endswith("-dark"))]
+          json.dump(dict(plan, fps=30), open("shots/plan.json", "w"))
+          PY
+          export SANTIAGO_RESOURCES="$PWD/ios/Santiago/Resources/Data" TOUR_FILM_OUT="$PWD/shots" TOUR_FILM="$PWD/shots/plan.json"
+          cd ~/film/santiago-logic-*; set -o pipefail
+          time swift test --skip-build --filter TourFilmTests 2>&1 | tee "$TOUR_FILM_OUT/film.txt" | grep --line-buffered -E "STILL|FILM|TROUBLE|NO FORM|rror"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "film-${{ matrix.shot }}", path: shots, retention-days: 3 }

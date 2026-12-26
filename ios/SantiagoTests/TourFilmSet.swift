@@ -12,6 +12,8 @@ struct FilmSet: Decodable {
     var portal: Double?
     /// Snow beside the bed's right edge, so high over the rails: the land's own edge is cut there.
     var bank: Double?
+    /// The street over a hole the land's survey has where stairs go down in it: `[along, right, metres round it, up]`.
+    var cover: [[Double]]?
 }
 
 /// Draws a `FilmSet`: real things with depth, so that light and shade come to them as to all else.
@@ -85,6 +87,10 @@ struct FilmSet: Decodable {
             }
             for s in stride(from: b[0], to: b[1], by: 0.6) { for t in tracks { beam(s, s + 0.26, t - 1.3, t + 1.3, -0.16, top - 0.1, .sleeper, ends: true) } }
         }
+        for c in set.cover ?? [] {
+            func edge(_ i: Int) -> SIMD3<Float> { let a = Double(i) / 12 * .pi; return at(c[0] + c[2] * cos(a), c[1] + c[2] * sin(a), c[3]) }
+            for i in 0..<24 { for p in [at(c[0], c[1], c[3]), edge(i), edge(i + 1)] { out.append(SIMD4(p, Tone.snow.rawValue)) } }
+        }
         if let s = set.portal {
             // An arch of cut stones, a little out of the rock, and the dark behind it.
             let wide = 2.35, high = 3.3, rim = 0.75, back = 14.0, parts = 11
@@ -154,5 +160,21 @@ enum FilmHouses {
 
         """, before: "return softly(hazed(w, c, in.p), 1 - 0.8 * w.satellite * isRoof);")
         return s
+    }()
+}
+
+/// The landmarks' own shader at night: light behind their windows and doors, and lamps on the square before them that shine up their walls. For the film alone.
+enum FilmLandmarks {
+    static let source: String = {
+        let end = "float edge = pow(1 - saturate(dot(n, -view)), 4.0);"
+        precondition(LandmarkShader.source.components(separatedBy: end).count == 2, "the landmarks' shader has changed")
+        return LandmarkShader.source.replacingOccurrences(of: end, with: """
+        if (w.dark > 0 && !in.bridge) {
+            float low = exp(-max(0.0, in.height) / 11);
+            if (in.gloss > 0.5 && in.height < 24) c = float3(0.93, 0.80, 0.56) * (0.50 + 0.40 * low);
+            else c += float3(0.115, 0.098, 0.070) * low * in.open * (1 - isRoof);
+        }
+
+        """ + end)
     }()
 }

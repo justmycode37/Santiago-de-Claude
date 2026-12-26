@@ -33,7 +33,8 @@ final class LandmarkPart: WorldPart {
     private static let smallest = 12.0, off = 0.6
 
     /// - Parameter files: nil: the app's
-    init(files: Files? = nil) { (self.files, isApp) = (files ?? Self.bundled, files == nil) }
+    init(files: Files? = nil, shader: String = LandmarkShader.source) { (self.files, isApp, self.shader) = (files ?? Self.bundled, files == nil, shader) }
+    private let shader: String
     private let isApp: Bool
     /// The list of those in the app: the land, the stations and the landmarks themselves read it once between them, away from the main thread.
     nonisolated static let app = bundled("landmarks.json").flatMap { try? LandmarkIndex($0) }
@@ -51,7 +52,7 @@ final class LandmarkPart: WorldPart {
 
     func build(_ gpu: WorldGPU) async throws {
         async let index = Self.index(isApp ? nil : files)
-        let l = try await gpu.library(LandmarkShader.source)
+        let l = try await gpu.library(shader)
         async let solid = gpu.pipeline(l, "landmarkVertex", "landmarkFragment"), fading = gpu.pipeline(l, "landmarkVertex", "landmarkFading")
         (self.solid, self.fading) = try await (solid, fading)
         guard let index = try await index else { return }
