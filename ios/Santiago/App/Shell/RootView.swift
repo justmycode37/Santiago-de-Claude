@@ -57,6 +57,13 @@ struct RootView: View {
     private var pages: some View {
         ZStack {
             page(.map) { MapPage() }
+            // (over the map that is still drawn behind another page: nothing of it is seen while the pages change)
+            Palette.sheet.ignoresSafeArea()
+                .opacity(app.page == .map ? 0 : 1)
+                .animation(.easeOut(duration: 0.16), value: app.page == .map)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+                .zIndex(0.5)
             page(.now) { PageStack(page: .now) { NowPage() } }
             page(.explore) { PageStack(page: .explore) { ExplorePage() } }.modifier(PhotosOfExplore())
         }
@@ -65,13 +72,24 @@ struct RootView: View {
     private func page(_ p: AppPage, @ViewBuilder content: () -> some View) -> some View {
         let isShown = app.page == p
         return content()
-            .opacity(isShown ? 1 : 0)
+            .modifier(PageOpacity(isShown: isShown, isMap: p == .map))
             .allowsHitTesting(isShown && !app.searching)
             .accessibilityElement(children: .contain) // (one thing to hide, whatever the page is made of)
             .accessibilityHidden(app.isBehind(p)) // (and within the page: PageBehind, MapCanvasView)
             .animation(.easeOut(duration: 0.16), value: isShown)
-            .zIndex(isShown ? 1 : 0) // (what is tapped or read at a point is the front page's, whatever lies behind)
+            // (what is tapped or read at a point is the front page's, whatever lies behind; the map is always under the others: a page that goes fades away over it)
+            .zIndex(p == .map ? 0 : isShown ? 1 : 0.75)
     }
+}
+
+/// The page in front is seen, and so is the map while it still draws behind another one. iOS takes no pictures from a layer that is not in the
+/// screen's picture: after the third MapLibre would wait on the main thread for one to come back, a whole second until it gives up.
+/// (a view of its own: the shell is not laid out anew when the map is done)
+private struct PageOpacity: ViewModifier {
+    @Environment(AppModel.self) private var app
+    let isShown: Bool, isMap: Bool
+
+    func body(content: Content) -> some View { content.opacity(isShown || isMap && app.map.isDrawnBehind ? 1 : 0) }
 }
 
 /// When Explore's photos are made and loaded, and when they have to go (`PhotoStage`, `PhotoShelf`).
