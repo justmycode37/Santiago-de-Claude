@@ -341,9 +341,9 @@ final class SearchStoreTests: XCTestCase {
 
     /// Thun to Bern by Münsingen, tomorrow, and a category opened over it.
     private struct Over {
-        let start = AppPlace(id: "thun", name: "Thun", coordinate: .init(latitude: 46.7548, longitude: 7.6296), kind: .address)
+        var start = AppPlace(id: "thun", name: "Thun", coordinate: .init(latitude: 46.7548, longitude: 7.6296), kind: .address)
         let bern = AppPlace(id: "bern", name: "Bern", coordinate: .init(latitude: 46.949, longitude: 7.439), kind: .address)
-        let via = JourneyVia(place: JourneyEnd(title: "Münsingen", latitude: 46.874, longitude: 7.561), stayS: 600)
+        var via = JourneyVia(place: JourneyEnd(title: "Münsingen", latitude: 46.874, longitude: 7.561), stayS: 600)
         var at = JourneyTimeQuery.picked(arriveBy: false, AppClock.now.addingTimeInterval(86_400))
         func cafe(_ id: String, _ lon: Double = 7.4386) -> AppPlace { AppPlace(id: id, name: id, coordinate: .init(latitude: 46.9512, longitude: lon), kind: .address) }
     }
@@ -399,6 +399,20 @@ final class SearchStoreTests: XCTestCase {
             XCTAssertTrue(app.journeys.query.isNow)
             XCTAssertNil(app.journeys.via)
         }
+    }
+
+    /// A slow network: what stands at the trip's start and at its stop is known once the list is over it.
+    func testTheTripUnderAListGetsItsNamesToo() throws {
+        let start = SearchStore.pin(LatLon(lat: 46.7548, lon: 7.6296)), stop = SearchStore.pin(LatLon(lat: 46.874, lon: 7.561))
+        var t = Over()
+        (t.start, t.via) = (start.appPlace, JourneyVia(place: JourneyEnd(stop.appPlace), stayS: 600))
+        try openList(over: t)
+        store.rename(start, title: "Seestrasse 1")
+        store.rename(stop, title: "Dorfplatz 2")
+        store.plan(to: t.cafe("a"))
+        XCTAssertEqual([app.from?.name, app.to?.name], ["Seestrasse 1", "a"])
+        XCTAssertEqual(app.journeys.via?.place.title, "Dorfplatz 2")
+        XCTAssertEqual(app.journeys.via?.stayS, 600)
     }
 
     /// The list was left open overnight: nobody wants to leave at eight yesterday.

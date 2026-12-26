@@ -228,6 +228,8 @@ extension SearchStore {
         if app?.to?.id == r.id { app?.to = named.appPlace }
         if app?.from?.id == r.id { app?.from = named.appPlace }
         app?.journeys.name(JourneyEnd(r.appPlace), title)
+        // (the trip under a list comes back with it)
+        if let t = tripUnder { tripUnder = .init(from: t.from.map(latest), to: latest(t.to), via: app?.journeys.named(t.via) ?? t.via, query: t.query) }
     }
 
     /// The card's place with its name once it is known.
