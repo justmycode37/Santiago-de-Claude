@@ -59,7 +59,7 @@ final class OnboardingTests: XCTestCase {
         // (in the evening: tomorrow's first ones)
         XCTAssertEqual(TourTrips.departures(after: at("2026-12-28T17:40:00+01:00")).first, at("2026-12-29T07:38:00+01:00"))
         XCTAssertEqual(TourTrips.chillon(after: at("2026-12-28T10:00:00+01:00")).leaves, "11:04")
-        XCTAssertEqual(TourTrips.chillon(after: at("2026-12-28T10:00:00+01:00")).arrives, "13:02")
+        XCTAssertEqual(TourTrips.chillon(after: at("2026-12-28T10:00:00+01:00")).arrives, "14:02")
     }
 
     func testAJourneyIsWhole() throws {

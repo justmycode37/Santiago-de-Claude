@@ -7484,28 +7484,6 @@
         }
       }
     },
-    "Bern main station, main entrance": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bahnhof Bern, Haupteingang"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Gare principale de Berne, entrée principale"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Stazione centrale di Berna, ingresso principale"
-          }
-        }
-      }
-    },
     "Bern, Bahnhof": {
       "extractionState": "manual",
       "localizations": {
@@ -20426,29 +20404,6 @@
         }
       }
     },
-    "Hirschengraben": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hirschengraben"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hirschengraben"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hirschengraben"
-          }
-        }
-      }
-    },
     "Historic building": {
       "extractionState": "manual",
       "localizations": {
@@ -23021,24 +22976,24 @@
         }
       }
     },
-    "Leave Bern %@ · there %@": {
+    "Leave Zürich %@ · there %@": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bern ab %@ · dort %@"
+            "value": "Zürich ab %@ · dort %@"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Berne %@ · arrivée %@"
+            "value": "Zurich %@ · arrivée %@"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Berna %@ · arrivo %@"
+            "value": "Zurigo %@ · arrivo %@"
           }
         }
       }
@@ -48031,28 +47986,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Parco divertimenti"
-          }
-        }
-      }
-    },
-    "Then a short walk to the main entrance of the station": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dann ein kurzer Fussweg zum Haupteingang des Bahnhofs"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Puis un court trajet à pied jusqu’à l’entrée principale de la gare"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Poi un breve tragitto a piedi fino all’ingresso principale della stazione"
           }
         }
       }

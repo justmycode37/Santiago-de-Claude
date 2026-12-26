@@ -5,6 +5,8 @@ import SwiftUI
 enum TourStill {
     static func name(_ shot: TourShot, isDark: Bool) -> String { shot.rawValue + (isDark ? "-dark" : "-light") }
     static func first(isDark: Bool) -> String { "first" + (isDark ? "-dark" : "-light") }
+    /// The beginning of the first shot, where the train is still small and leaves room for words above it.
+    static func platform(isDark: Bool) -> String { "platform" + (isDark ? "-dark" : "-light") }
 
     /// The last few, each some megabytes.
     private static var kept: [(name: String, image: UIImage)] = []

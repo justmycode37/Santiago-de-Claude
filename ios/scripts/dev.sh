@@ -170,6 +170,7 @@ shot)
     xcrun simctl io "$id" recordVideo --codec h264 --force "$out" >/dev/null 2>&1 & camera=$!
     sleep 2
   fi
+  started=$(date +%s)
   # (the default settings, "{}", whatever the last scene left there: another language, for one)
   pid=$(SIMCTL_CHILD_SANTIAGO_SCENE="$scene" xcrun simctl launch --terminate-running-process "$id" $bundle \
     -santiago.onboarded YES -santiago.settings.v1 '<7b7d>' -AppleLanguages "($lang)" ${args[@]+"${args[@]}"} | awk '{print $2}')
@@ -179,6 +180,8 @@ shot)
   if ! kill -0 "$pid" 2>/dev/null; then # crashed: what the system says of it
     echo "THE APP CRASHED" >&2; sleep 3
     ips=$(ls -t ~/Library/Logs/DiagnosticReports/Santiago-*.ips 2>/dev/null | head -1)
+    # (an older one is of another start; without one of its own the app was ended from outside)
+    [ -z "$ips" ] || [ "$(stat -f %m "$ips")" -ge "$started" ] || { ips=; echo "no report of it: it did not crash by itself, something ended it" >&2; }
     [ -n "$ips" ] && python3 -c 'import json,sys
 b=json.loads(open(sys.argv[1]).read().split("\n",1)[1]); print(b.get("exception"),b.get("asi"))
 t=b["threads"][b.get("faultingThread",0)]

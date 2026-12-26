@@ -11,7 +11,7 @@ work="${TMPDIR:-/tmp}/santiago-logic-$(echo "$here" | shasum | cut -c1-8)"
 [ "$(df -g / | awk 'NR==2 { print $4 }')" -ge 14 ] || { echo "less than 14 GB free" >&2; exit 1; }
 # (the trains that stand close to the camera, much finer than the app has them)
 "$("$here/scripts/vehicles/setup.sh")" "$here/scripts/vehicles/film.py" "$kept/vehicles"
-"$here/scripts/test-logic.sh" --filter TourFilmTests >/dev/null # (without a plan it only builds)
+"$here/scripts/test-logic.sh" --filter TourFilmTests >/dev/null || { echo "it does not build: scripts/test-logic.sh --filter TourFilmTests says why" >&2; exit 1; } # (without a plan it only builds)
 # (one run for all that is not there yet as the plan has it now: broken off, it goes on with the first shot that is not finished)
 left=$(python3 - "$here/scripts/tour-film.json" "$masters" "$@" <<'PY'
 import json, os, sys
@@ -56,7 +56,7 @@ import re, sys
 s = open(sys.argv[1] + "/Santiago/Onboarding/Model/TourReel.swift").read().split("var best")[1].split("}")[0]
 for n, at in re.findall(r"case \.(\w+): ([\d.]+)", s): print(n, at)
 PY
-  picture "$masters/landwasser$end.mov" 0 "first-$look"
+  picture "$masters/landwasser$end.mov" 0 "first-$look"; picture "$masters/zurich$end.mov" 0.3 "platform-$look"
 done
 rm -f "$masters/still.png" "$masters/list" "$masters/plan.json"
 du -ch "$out"/tour-*.mov "$out"/tour-*.heic | tail -1

@@ -17,6 +17,13 @@ struct TourTitle: View {
     }
 }
 
+/// Words over a picture: with very large text they can be scrolled.
+struct TourWords<Words: View>: View {
+    @ViewBuilder let words: Words
+
+    var body: some View { ScrollView { words.padding(.bottom, 16) }.scrollBounceBehavior(.basedOnSize).scrollIndicators(.hidden).softEdges() }
+}
+
 /// The name over the city, and in one sentence what the app does.
 struct TourHello: View {
     let place: TourPlace
@@ -121,8 +128,16 @@ struct TourGuide: View {
     @State private var trip = TourTrips.filmed(on: AppClock.now)
 
     var body: some View {
+        // (on a small iPhone with very large text what the guide says counts, not the title)
+        ViewThatFits(in: .vertical) {
+            content(isTitled: true)
+            content(isTitled: false)
+        }
+    }
+
+    private func content(isTitled: Bool) -> some View {
         VStack(spacing: 10) {
-            TourTitle(title: "It takes you there.")
+            if isTitled { TourTitle(title: "It takes you there.") }
             Spacer(minLength: 0)
             if let film {
                 HStack(alignment: .bottom) { TourCredit(); Spacer(minLength: 8); button(film) }.padding(.leading, 24).padding(.trailing, 16)
@@ -170,12 +185,14 @@ struct TourGuide: View {
 /// Whose land and houses the film shows, as on the map (`MapCredit`).
 struct TourCredit: View {
     var body: some View {
-        Text(verbatim: "© swisstopo, OpenStreetMap").font(.caption2).foregroundStyle(.primary.opacity(0.75)).lineLimit(1).minimumScaleFactor(0.7)
+        Text(verbatim: "© swisstopo, OpenStreetMap").font(.caption2).foregroundStyle(.primary.opacity(0.85)).lineLimit(1).minimumScaleFactor(0.7)
             .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+            // (a haze of its own: rails, trees and rock pass under it)
+            .background { Capsule().fill(Palette.sheet.opacity(0.75)).blur(radius: 7).padding(.horizontal, -9).padding(.vertical, -5) }
     }
 }
 
-/// The tabs, learnt by sliding: at the end of them the app suggests where to go. (A journey there leaves Bern each hour at four past, all day and all year.)
+/// The tabs, learnt by sliding: at the end of them the app suggests where to go. (When to leave: `TourTrips.chillon`.)
 struct TourExplore: View {
     let tab: AppPage
     @ScaledMetric(relativeTo: .largeTitle) private var size = 46.0
@@ -183,7 +200,7 @@ struct TourExplore: View {
     var body: some View {
         ZStack(alignment: .topLeading) {
             if tab == .explore { idea.transition(.opacity) } else {
-                TourTitle(title: "No plan yet?", note: "Slide along the tabs to the signposts: ideas for today.").frame(maxHeight: .infinity, alignment: .top).transition(.opacity)
+                TourWords { TourTitle(title: "No plan yet?", note: "Slide along the tabs to the signposts: ideas for today.") }.transition(.opacity)
             }
         }
     }
@@ -193,7 +210,7 @@ struct TourExplore: View {
         VStack(alignment: .leading, spacing: 8) {
             Text(verbatim: "Château de Chillon").font(.system(size: min(size, 62), weight: .bold)).tracking(-0.6).lineLimit(1).minimumScaleFactor(0.5).accessibilityAddTraits(.isHeader)
             Text("A castle in the lake, the Alps behind it").font(.title3).fixedSize(horizontal: false, vertical: true)
-            Text("Leave Bern \(TourTrips.chillon(after: AppClock.now).leaves) · there \(TourTrips.chillon(after: AppClock.now).arrives)").font(.headline)
+            Text("Leave Zürich \(TourTrips.chillon(after: AppClock.now).leaves) · there \(TourTrips.chillon(after: AppClock.now).arrives)").font(.headline)
                 .padding(.horizontal, 18).padding(.vertical, 12)
                 .glassEffect(.regular.tint(.black.opacity(0.35)), in: .capsule)
                 .padding(.top, 8)

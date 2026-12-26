@@ -61,10 +61,10 @@ nonisolated enum TourTrips {
         return (platform(leaving: at), s + Double(rides.change * 60), s + Double(rides.there * 60))
     }
 
-    /// To Château de Chillon it is each hour at four past from Bern, and one is there at two past two hours later.
+    /// To Château de Chillon it is each hour at four past from Zürich HB (IC 5, on in Lausanne and in Vevey), and one is there at two past three hours later.
     static func chillon(after now: Date) -> (leaves: String, arrives: String) {
         let at = departures(after: now, minute: 4, count: 1)[0]
-        return (SwissTime.clock(at), SwissTime.clock(at.addingTimeInterval(118 * 60)))
+        return (SwissTime.clock(at), SwissTime.clock(at.addingTimeInterval(178 * 60)))
     }
 
     static func journeys(now: Date) -> [Journey] { departures(after: now).map { Journey(journey(leaving: $0)) } }

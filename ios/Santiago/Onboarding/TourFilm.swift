@@ -48,7 +48,7 @@ final class TourFilm {
     func wear(isDark now: Bool) {
         guard now != isDark else { return }
         isDark = now
-        if let p = picture, let s = TourShot(rawValue: String(p.prefix { $0 != "-" })) { picture = TourStill.name(s, isDark: now) }
+        if let p = picture { picture = p.prefix { $0 != "-" } + (now ? "-dark" : "-light") }
         guard !isStill else { return }
         load()
         go(to: clock, thenPlays: isPlaying)
@@ -72,14 +72,13 @@ final class TourFilm {
             // (behind the paper: the first moment of what comes next is there when it opens)
             isOver = false
             go(to: 0, thenPlays: false)
-        case .explore: rest(on: .stmoritz)
-        case .places, .travel, .location: rest(on: .zurich)
+        case .explore:
+            shot = .stmoritz
+            picture = TourStill.name(.stmoritz, isDark: isDark)
+        case .places, .travel, .location:
+            shot = .zurich
+            picture = TourStill.platform(isDark: isDark)
         }
-    }
-
-    private func rest(on s: TourShot) {
-        shot = s
-        picture = TourStill.name(s, isDark: isDark)
     }
 
     private func begin() {

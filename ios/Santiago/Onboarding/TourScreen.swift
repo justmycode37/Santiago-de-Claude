@@ -54,7 +54,8 @@ struct TourScreen: View {
             HStack(spacing: 0) {
                 ForEach(pages) { p in
                     content(p)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        // (a page too tall for a small iPhone with large text must not push the head and the button off the screen)
+                        .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: p == .hello || p == .guide ? .bottom : .top)
                         .containerRelativeFrame(.horizontal)
                         .accessibilityHidden(p != now)
                         .id(p)
@@ -77,15 +78,14 @@ struct TourScreen: View {
         case .explore: TourExplore(tab: tab)
         case .places: TourPlaces()
         case .travel: TourTravel()
-        case .location: TourTitle(title: "Start from where you are.", note: "Your location shows the stops around you and starts journeys there. You can also type a start yourself.")
-                .frame(maxHeight: .infinity, alignment: .top)
+        case .location: TourWords { TourTitle(title: "Start from where you are.", note: "Your location shows the stops around you and starts journeys there. You can also type a start yourself.") }
         }
     }
 
     /// How far one is, and the way out: on every page but the last, which has none to skip.
     private var head: some View {
         HStack {
-            TourDots(count: pages.count, at: pages.firstIndex(of: now) ?? 0) { step($0) }
+            TourDots(count: pages.count, at: pages.firstIndex(of: now) ?? 0, isOnPicture: isOnPicture) { step($0) }
             Spacer()
             if now != pages.last {
                 Button { leave() } label: { Text("Skip").font(.body.weight(.medium)).padding(.horizontal, 6) }
@@ -105,6 +105,7 @@ struct TourScreen: View {
     }
     @Environment(\.colorScheme) private var scheme
     private var isOnPhoto: Bool { now == .explore && tab == .explore }
+    private var isOnPicture: Bool { switch now { case .hello, .guide, .explore, .location: true; case .search, .places, .travel: false } }
 
     private var footer: some View {
         VStack(spacing: 14) {
@@ -185,7 +186,8 @@ struct TourScreen: View {
     private func turned(_ to: TourPage) {
         film?.show(to)
         // (what the next page rests on)
-        if let soon: TourShot = to == .guide ? .stmoritz : to == .explore ? .zurich : nil { Task { await TourStill.load(TourStill.name(soon, isDark: scheme == .dark)) } }
+        let isDark = scheme == .dark
+        if let soon = to == .guide ? TourStill.name(.stmoritz, isDark: isDark) : to == .explore ? TourStill.platform(isDark: isDark) : nil { Task { await TourStill.load(soon) } }
         AccessibilityNotification.ScreenChanged().post()
     }
 
@@ -216,12 +218,14 @@ final class TourPlace {
 /// How far one is: a dot for each page, the one on show longer. With VoiceOver it is swiped up and down.
 private struct TourDots: View {
     let count: Int, at: Int
+    /// A picture lies under them, which may be as light or as dark as they are.
+    let isOnPicture: Bool
     let step: (Int) -> Void
 
     var body: some View {
         HStack(spacing: 6) {
             ForEach(0..<count, id: \.self) { i in
-                Capsule().fill(.primary.opacity(i == at ? 0.85 : 0.22)).frame(width: i == at ? 18 : 6, height: 6)
+                Capsule().fill(.primary.opacity(i == at ? 0.85 : isOnPicture ? 0.42 : 0.22)).frame(width: i == at ? 18 : 6, height: 6)
             }
         }
         .animation(.snappy(duration: 0.25), value: at)
@@ -239,7 +243,7 @@ private struct TourGround: View {
     let pages: [TourPage]
     let film: TourFilm?
     let isPhoto: Bool
-    @Environment(\.colorScheme) private var scheme
+    @Environment(\.dynamicTypeSize) private var textSize
 
     private enum Kind { case hello, film, still, paper, explore }
     private func kind(_ p: TourPage) -> Kind {
@@ -256,7 +260,7 @@ private struct TourGround: View {
     private func share(_ k: Kind) -> Double { pages.enumerated().reduce(0) { $0 + (kind($1.element) == k ? max(0, 1 - abs(place.now - Double($1.offset))) : 0) } }
 
     var body: some View {
-        let paper = share(.paper), hello = share(.hello), explore = share(.explore), still = share(.still) + (isPhoto ? 0 : explore)
+        let paper = share(.paper), hello = share(.hello), guide = share(.film), explore = share(.explore), still = share(.still) + (isPhoto ? 0 : explore)
         ZStack {
             if let film { TourFilmView(film: film) }
             if hello > 0 {
@@ -268,9 +272,16 @@ private struct TourGround: View {
                 }
                 .opacity(hello)
             }
+            // (the title over whatever passes under it, forest and rock)
+            if guide > 0 {
+                LinearGradient(stops: [.init(color: Palette.sheet.opacity(0.62), location: 0), .init(color: Palette.sheet.opacity(0.5), location: 0.14), .init(color: Palette.sheet.opacity(0.18), location: 0.22), .init(color: .clear, location: 0.3)], startPoint: .top, endPoint: .bottom)
+                    .opacity(guide)
+            }
             // (a page with words over a picture: its sky goes over into the page's colour)
             if still > 0 {
-                LinearGradient(stops: [.init(color: Palette.sheet.opacity(0.9), location: 0), .init(color: Palette.sheet.opacity(0.75), location: 0.3), .init(color: .clear, location: 0.5)], startPoint: .top, endPoint: .bottom)
+                // (very large words reach down to the button)
+                let reach = textSize.isAccessibilitySize ? 1.0 : 0.5
+                LinearGradient(stops: [.init(color: Palette.sheet.opacity(0.9), location: 0), .init(color: Palette.sheet.opacity(reach == 1 ? 0.88 : 0.75), location: reach - 0.2), .init(color: .clear, location: reach)], startPoint: .top, endPoint: .bottom)
                     .opacity(still)
             }
             if explore > 0, isPhoto { photo.opacity(explore).transition(.opacity) }
