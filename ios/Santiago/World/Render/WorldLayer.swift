@@ -138,6 +138,7 @@ final class WorldMap: MapWorld {
             DispatchQueue.main.async { self?.asksForFrame() }
         }
         r.isHeld = { [weak host] in host?.isHeld ?? false }
+        r.flatCameAt = { [weak host] in host?.tileCameAt.withLock { $0 } ?? -.infinity }
         // (only the world the map has: one that was before it would hide what nobody shows again)
         r.covering = { [weak self, weak host] all in if let host, let self, host.world === self { host.showsFlat = !all } }
         r.naming = { [weak self, weak host] own in if let host, let self, host.world === self { host.showsFlatNames = !own } }

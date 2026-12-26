@@ -731,6 +731,8 @@ final class MapHost: NSObject {
 
     /// (asked from MapLibre's threads)
     private nonisolated let pictures = OSAllocatedUnfairLock(initialState: PictureWatch())
+    /// When the network brought the last tile.
+    nonisolated let tileCameAt = OSAllocatedUnfairLock(initialState: -Double.infinity)
 
     private var ground: MapStyle
     /// The style's own layers are there: ours can go between them.
@@ -1789,8 +1791,10 @@ extension MapHost: MLNMapViewDelegate {
         #if DEBUG
         TileCount.now.withLock { $0[operation.rawValue, default: 0] += 1 }
         #endif
+        let now = CACurrentMediaTime()
+        if operation == .loadFromNetwork { tileCameAt.withLock { $0 = now } }
         guard sourceID == MapStyle.pictures else { return }
-        let tile = PictureWatch.Tile(x: x, y: y, z: z), now = CACurrentMediaTime()
+        let tile = PictureWatch.Tile(x: x, y: y, z: z)
         let isToLook = pictures.withLock { w in
             switch operation {
             case .loadFromCache, .loadFromNetwork:

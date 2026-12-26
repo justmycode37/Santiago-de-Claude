@@ -48,7 +48,8 @@ The whole world has one look: every shape, height and place is true, and every e
   what was drawn there; in debug builds a second map takes the picture (`SightStandIn`), so films there show the look and not the cost. What follows is what holds where there is no such picture.
 - **On a first visit the network brings what is seen first** (`WorldTurns`). The world's own ground is made of the same tiles as the flat map, and loads them a second time from the same servers (0.9 MB in Bern).
   As long as the flat map's picture lies on the land nobody misses it: so it is asked for only once the flat map is whole and none of the houses nearby is still to be loaded, but waits for each of the two for 5 s
-  at most, and not at all where there is no such picture, no network, or the camera has gone elsewhere (`TileFeed.holdsMapTiles`). What is on the disk comes all the same. Until then the houses keep all their
+  at most, for the flat map only until 1.5 s have brought no tile of it, and not at all where there is no such picture, no network, or the camera has gone elsewhere (`TileFeed.holdsMapTiles`). A flat map that stalls
+  is never whole, and 3D then has to come with its own ground. What is on the disk comes all the same. Until then the houses keep all their
   seats, though the ground is bare. `MapWarmUp`, which on a new installation draws five small pictures of other zooms and loads as many tiles again for them, comes after the 3D map is whole, or after 10 s.
 - **Nobody looks at an empty town.** The app opens tilted, and until the world is ready one sees the flat map in that tilt, with its streets, plans of houses, stops and names. The world
   comes in once the land in the middle is right to 12 points, four fifths of the ground's pictures are there and no houses are missing up to a little beyond the middle (`WorldPart.isReady`), or 5 s

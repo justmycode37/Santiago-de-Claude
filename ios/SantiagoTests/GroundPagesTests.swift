@@ -89,8 +89,12 @@ import Testing
     }
 
     /// The seconds after which the world's own ground is asked for, looked at ten times in each.
-    private static func turn(_ turns: inout WorldTurns, from: Double = 100, picture: Double = .infinity, houses: Double = .infinity, isShown: (Double) -> Bool = { _ in false }) -> Double? {
-        (0...600).lazy.map { Double($0) / 10 }.first { turns.groundWaits(from + $0, hasPicture: $0 >= picture, isShown: isShown($0), hasHouses: $0 >= houses) == nil }
+    /// - Parameter tiles: when the network brings the flat map's tiles
+    private static func turn(_ turns: inout WorldTurns, from: Double = 100, picture: Double = .infinity, tiles: [Double] = (0...600).map { Double($0) / 10 }, houses: Double = .infinity,
+                             isShown: (Double) -> Bool = { _ in false }) -> Double? {
+        (0...600).lazy.map { Double($0) / 10 }.first { t in
+            turns.groundWaits(from + t, hasPicture: t >= picture, cameAt: from + (tiles.last { $0 <= t } ?? -.infinity), isShown: isShown(t), hasHouses: t >= houses) == nil
+        }
     }
 
     /// First the flat map, then the houses nearby, then the world's own ground; and none of them waits for ever.
@@ -108,9 +112,29 @@ import Testing
         #expect(Self.turn(&t, isShown: { $0 >= 1 }) == 1, "seen without the flat map's picture")
         // (the map goes elsewhere: that picture is no longer under it)
         t.begin()
-        #expect(t.groundWaits(100, hasPicture: true, isShown: false, hasHouses: false) != nil)
-        #expect(t.groundWaits(101, hasPicture: true, isShown: true, hasHouses: false) != nil)
-        #expect(t.groundWaits(102, hasPicture: false, isShown: true, hasHouses: false) == nil)
+        #expect(t.groundWaits(100, hasPicture: true, cameAt: 100, isShown: false, hasHouses: false) != nil)
+        #expect(t.groundWaits(101, hasPicture: true, cameAt: 100, isShown: true, hasHouses: false) != nil)
+        #expect(t.groundWaits(102, hasPicture: false, cameAt: 100, isShown: true, hasHouses: false) == nil)
+    }
+
+    /// Without the flat map's picture the world comes with its own ground: where the network brings nothing, or hardly anything, that is asked for nearly at once.
+    @Test func theOwnGroundDoesNotWaitForAFlatMapThatStalls() throws {
+        func waits(_ tiles: [Double]) throws -> Double {
+            var t = WorldTurns()
+            return try #require(Self.turn(&t, tiles: tiles))
+        }
+        #expect(try abs(waits([]) - WorldTurns.quiet) < 0.2, "nothing comes")
+        #expect(try abs(waits([-3]) - WorldTurns.quiet) < 0.2, "the last one came long before")
+        #expect(try abs(waits([0.4, 0.8, 1.2]) - 1.2 - WorldTurns.quiet) < 0.2, "one of them hangs")
+        #expect(try abs(waits([1, 4]) - 1 - WorldTurns.quiet) < 0.2, "one every three seconds")
+        #expect(try abs(waits([1, 2, 3, 4, 5, 6, 7]) - WorldTurns.most) < 0.2, "slow, but they come")
+        // A network that answers nothing, and says so at once: the world comes when it would without any order.
+        var t = WorldTurns(), e = WorldEntry()
+        let comes = (0...600).lazy.map { Double($0) / 10 }.first { s in
+            let isHolding = t.groundWaits(100 + s, hasPicture: false, cameAt: -.infinity, isShown: false, hasHouses: false) != nil
+            return e.isTime(100 + s, Self.view(), isReady: false, isBare: true, isLoading: isHolding)
+        }
+        #expect(try abs(#require(comes) - 5) < 0.2)
     }
 
     /// Who moves the flat map on meanwhile gets the world with the pictures of where they are then.
