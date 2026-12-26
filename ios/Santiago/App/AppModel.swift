@@ -116,9 +116,9 @@ final class AppModel {
     var tripSheet: TripSheet? { didSet { if tripSheet != nil, oldValue == nil { Haptics.answer(.open) } } }
     /// The side menu.
     let menu = MenuState()
-    /// How the map looks and what is on it: the small sheet behind the layers button.
-    var showMapLayers = false { didSet { if showMapLayers, !oldValue { Haptics.answer(.open) } } }
-    /// Events and places on the map, switched in that sheet; off at first, as on the web: a quiet map.
+    /// The round menu over the map (Map/MapMenu.swift).
+    var mapMenu = MapMenu.closed { didSet { if mapMenu != .closed, oldValue == .closed { Haptics.answer(.open) } } }
+    /// Events and places on the map, switched in that menu; off at first, as on the web: a quiet map.
     var overlaysOn = UserDefaults.standard.bool(forKey: "santiago.overlaysOn") {
         didSet { UserDefaults.standard.set(overlaysOn, forKey: "santiago.overlaysOn") }
     }
@@ -272,8 +272,8 @@ final class AppModel {
     @discardableResult
     func uncover() -> Bool {
         let hadPage = closeSearchPage()
-        let isCovered = hadPage || showSettings || showAR || showOnboarding || showMapLayers || station3D != nil || pisteMap != nil || tripSheet != nil
-        (showSettings, showAR, showMapLayers, station3D, pisteMap, tripSheet) = (false, false, false, nil, nil, nil)
+        let isCovered = hadPage || showSettings || showAR || showOnboarding || station3D != nil || pisteMap != nil || tripSheet != nil
+        (showSettings, showAR, station3D, pisteMap, tripSheet, mapMenu) = (false, false, nil, nil, nil, .closed)
         menu.close()
         if showOnboarding { endTour() }
         return isCovered

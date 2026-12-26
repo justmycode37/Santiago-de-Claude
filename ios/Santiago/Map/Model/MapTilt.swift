@@ -1,36 +1,27 @@
 import CoreLocation
 import Foundation
 
-/// How the map lies in 3D: across the land from near, and flat once it shows the country, where there is nothing to look across.
-nonisolated struct MapTilt: Equatable, Sendable {
-    /// From which zoom it lies flat, and from which it is tilted as far as was chosen.
+/// How the map lies in 3D where the app takes it: across the land from near, and flat once it shows the country, where there is nothing to look across.
+/// Fingers that zoom change nothing of it, as on the web; two taps tilt it as far as is usual, or lay it flat, at any zoom.
+nonisolated enum MapTilt {
+    /// From which zoom it lies flat, and from which it is tilted all the way.
     static let flat = 11.5, full = 14.0
     static let usual = 45.0
 
-    /// How far the traveller tilted it, or as it comes.
-    var chosen = MapTilt.usual
-
-    func pitch(at zoom: Double) -> Double {
-        let t = min(1, max(0, (zoom - Self.flat) / (Self.full - Self.flat)))
-        return chosen * t * t * (3 - 2 * t)
+    static func pitch(at zoom: Double) -> Double {
+        let t = min(1, max(0, (zoom - flat) / (full - flat)))
+        return usual * t * t * (3 - 2 * t)
     }
 
     /// The tilt a map at rest goes back to, nil when it lies well. `most`: over steep land it cannot be tilted as far as it should lie, and rests there.
-    func right(from pitch: Double, at zoom: Double, most: Double) -> Double? {
-        let to = min(self.pitch(at: zoom), most)
+    static func right(from pitch: Double, to well: Double, most: Double) -> Double? {
+        let to = min(well, most)
         return abs(pitch - to) > 1 ? to : nil
     }
 
     /// The tilt to go along with something in, from the one the map has `now`; `well`: as it should lie in 3D. With 3D off it goes flat, also when it is only
     /// just lying down; where there is no 3D at all it stays as fingers left it.
     static func along(in3D: Bool, has3D: Bool, well: Double, now: Double) -> Double { in3D ? well : has3D ? 0 : now }
-
-    /// The tilt fingers left the map with at a zoom: what they would have chosen from near. nil: they put it flat.
-    static func left(with pitch: Double, at zoom: Double) -> MapTilt? {
-        let share = MapTilt(chosen: 1).pitch(at: zoom)
-        guard pitch > 5 else { return nil }
-        return share < 0.2 ? MapTilt() : MapTilt(chosen: min(70, pitch / share))
-    }
 
     /// How much further away the camera has to be for what fits a flat map to fit the tilted one: a corner that comes nearer
     /// grows, and reaches further out from the middle.

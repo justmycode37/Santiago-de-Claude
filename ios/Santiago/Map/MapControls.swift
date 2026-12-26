@@ -1,11 +1,14 @@
 import SwiftUI
 
-/// The round buttons at the end of the map's top edge: where you are, the layers, and the compass while the map is turned; under the trip's
-/// card those the sheet leaves room for (`MapButtons`).
+/// The round buttons at the end of the map's top edge, as the web app has them: the menu, where you are, and north while the map is turned or tilted; under
+/// the trip's card those the sheet leaves room for (`MapButtons`). While the menu is out it stands alone. They keep the app's own look over the aerial photos.
 struct MapControls: View {
     @Environment(AppModel.self) private var app
     @Environment(SearchStore.self) private var search
+    @Environment(TrackingStore.self) private var tracking
     @Environment(\.accessibilityReduceMotion) private var still
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.ownScheme) private var ownScheme
     @State private var isTurned = false
     /// Where they begin on the screen.
     @State private var top: CGFloat = 0
@@ -16,30 +19,30 @@ struct MapControls: View {
     }
 
     var body: some View {
-        let shown = MapButtons.shown(room: room, isTurned: isTurned)
-        GlassEffectContainer(spacing: 6) {
-            VStack(spacing: MapButtons.gap) {
-                ForEach(shown, id: \.self) { b in
-                    button(b).transition(still ? .opacity : .opacity.combined(with: .scale(scale: 0.8)))
-                }
+        let shown = app.mapMenu == .closed ? MapButtons.shown(room: room, isTurned: isTurned, goesAlong: tracking.isTracking && tracking.camera.isHere) : [.menu]
+        VStack(spacing: MapButtons.gap) {
+            ForEach(shown, id: \.self) { b in
+                button(b).zIndex(b == .menu ? 1 : 0).transition(still ? .opacity : .opacity.combined(with: .scale(scale: 0.8)))
             }
         }
         .frame(width: MapButtons.size, alignment: .top)
         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { top = $0 }
+        .padding(.top, (RoundGlassButton.size - MapButtons.size) / 2) // (in one line with the side menu's two lines)
         .background { MapTurn(map: app.map, isTurned: $isTurned) }
-        .animation(.easeOut(duration: 0.2), value: shown)
+        .animation(.easeOut(duration: 0.15), value: shown)
+        .environment(\.colorScheme, ownScheme ?? scheme)
     }
 
     @ViewBuilder private func button(_ b: MapButtons) -> some View {
         switch b {
+        case .menu: MapMenuButton { needs in if let room, room < needs { app.detent = .peek } }
         case .locate: LocateButton()
-        case .layers: RoundGlassButton("square.3.layers.3d", label: "Map layers") { app.showMapLayers = true }
-        case .compass: MapCompass(map: app.map)
+        case .north: NorthButton(map: app.map)
         }
     }
 }
 
-/// Says whether the map is turned away from north.
+/// Says whether the map is turned away from north, or tilted.
 private struct MapTurn: View {
     let map: MapModel
     @Binding var isTurned: Bool
@@ -47,12 +50,12 @@ private struct MapTurn: View {
 
     private final class Ears {}
 
-    private func hear(_ heading: Double) { if (min(heading, 360 - heading) > 1) != isTurned { isTurned.toggle() } }
+    private func hear(_ heading: Double, _ pitch: Double) { if (min(heading, 360 - heading) > 0.5 || pitch > 0.5) != isTurned { isTurned.toggle() } }
 
     var body: some View {
         Color.clear.onAppear {
-            hear(map.heading)
-            map.onCameraMove(ears) { hear($0.heading) }
+            hear(map.heading, map.pitch)
+            map.onCameraMove(ears) { hear($0.heading, $0.pitch) }
         }
     }
 }
@@ -70,7 +73,7 @@ struct LocateButton: View {
     private var isOnMap: Bool { app.page == .map }
 
     var body: some View {
-        RoundGlassButton(isOnMap ? symbol : "location", label: isOnMap ? label : "Show where I am", isOn: isOnMap && (map.follow != .none || tracking.camera.isHere), action: locate)
+        button
             .onChange(of: app.location.isAuthorized) { _, may in
                 if may, wantsToFollow { map.arrivalIsFelt = true; app.page = .map; map.follow = .location }
                 wantsToFollow = false
@@ -83,12 +86,18 @@ struct LocateButton: View {
             }
     }
 
-    private var symbol: String {
-        if tracking.isTracking { return tracking.camera.isHere ? "location.north.line.fill" : "location" }
-        switch map.follow {
-        case .none: return "location"
-        case .location: return "location.fill"
-        case .heading: return "location.north.line.fill"
+    /// The web's over the map, filled while the map goes with you; on Now one of the app's own.
+    @ViewBuilder private var button: some View {
+        if isOnMap {
+            let isOn = map.follow != .none || tracking.camera.isHere
+            Button(action: locate) {
+                Icon(isOn ? WebIcon.Bar.locate.solid : WebIcon.Bar.locate).foregroundStyle(isOn ? Palette.accentInk : Palette.fabInk)
+            }
+            .buttonStyle(FabStyle(haptic: nil)) // (`locate` is felt)
+            .accessibilityLabel(label)
+            .accessibilityAddTraits(isOn ? .isSelected : [])
+        } else {
+            RoundGlassButton("location", label: "Show where I am", action: locate)
         }
     }
 
@@ -121,8 +130,8 @@ struct LocateButton: View {
     }
 }
 
-/// A tap puts north up again.
-private struct MapCompass: View {
+/// A tap puts north up again, and lays the map flat.
+private struct NorthButton: View {
     let map: MapModel
     /// Degrees from north, while the map moves too.
     @State private var heading = 0.0
@@ -131,20 +140,12 @@ private struct MapCompass: View {
     private final class Ears {}
 
     var body: some View {
-        // (only the needle turns: glass that turns is drawn as large as the square round it)
-        Button { Haptics.play(.select); map.setCamera(heading: 0) } label: {
-            Image(systemName: "location.north.fill")
-                .font(.system(size: 18, weight: .medium)).foregroundStyle(Color.primary)
-                .rotationEffect(.degrees(-heading))
-                .frame(width: RoundGlassButton.size, height: RoundGlassButton.size)
-                .contentShape(Circle())
-                .glassEffect(.regular.interactive(), in: .circle)
-        }
-        .buttonStyle(.feltPlain)
-        .accessibilityLabel("North up")
-        .onAppear {
-            heading = map.heading
-            map.onCameraMove(ears) { if abs($0.heading - heading) > 0.2 { heading = $0.heading } }
-        }
+        Button { map.straighten() } label: { Icon(WebIcon.Bar.north, size: 26).rotationEffect(.degrees(-heading)) }
+            .buttonStyle(FabStyle())
+            .accessibilityLabel("North up")
+            .onAppear {
+                heading = map.heading
+                map.onCameraMove(ears) { if abs($0.heading - heading) > 0.2 { heading = $0.heading } }
+            }
     }
 }

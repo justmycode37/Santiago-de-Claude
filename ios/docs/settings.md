@@ -23,7 +23,7 @@ switch for it and reads a stored one as off.
 
 Not ported, because it only makes sense in a browser: `?intro`, `?clock=` and other address switches; "Data saver"; the engine's
 address and its on/off switch; the experimental alternative settings (a bar to drag in place of the settings button). "Your route in
-3D when tilted" is gone too: the journey's lines lie on the ground ([map.md](map.md)). Satellite is a choice of the map itself (its layers button).
+3D when tilted" is gone too: the journey's lines lie on the ground ([map.md](map.md)). Satellite is a choice of the map itself (its menu, Views).
 
 One switch, **Map in 3D**, stands for the web's two (3D buildings, 3D stations): land, buildings and stations stand up together or not at all.
 

@@ -39,11 +39,11 @@ final class SearchStoreTests: XCTestCase {
     func testEverythingOverTheSheetIsClosed() {
         _ = store
         XCTAssertFalse(app.uncover(), "nothing there")
-        (app.showSettings, app.showAR, app.showMapLayers) = (true, true, true)
+        (app.showSettings, app.showAR, app.mapMenu) = (true, true, .open)
         app.menu.open()
         app.pisteMap = .init(area: .init(id: "a", name: "A", box: SportBox(8, 46, 8.1, 46.1)), map: PisteMap(url: URL(filePath: "/a.jpg")))
         XCTAssertTrue(app.uncover())
-        XCTAssertFalse(app.showSettings || app.showAR || app.showMapLayers || app.menu.isOpen)
+        XCTAssertFalse(app.showSettings || app.showAR || app.mapMenu != .closed || app.menu.isOpen)
         XCTAssertNil(app.pisteMap)
         XCTAssertFalse(app.uncover())
     }

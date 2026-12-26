@@ -1172,7 +1172,7 @@ struct MapHostTests {
         try await run()
     }
 
-    /// Frame by frame with what moves: it stays in the middle of the free part, also with the sheet, and two taps bring it nearer, one with two fingers further.
+    /// Frame by frame with what moves: it stays in the middle of the free part, also with the sheet, and once two fingers have tapped it a step out.
     @Test func whatItGoesAlongWithStaysInTheMiddle() async throws {
         #expect(await until { layer.settled > 0 })
         try await inWindow {
@@ -1185,14 +1185,94 @@ struct MapHostTests {
             #expect(await until { host.leads && isInMiddle() && abs(host.frame.zoom - 16) < 0.01 })
             model.insets.bottom = 450
             #expect(await until { isInMiddle() })
-            host.zoomed(byTaps: 1)
-            host.zoomed(byTaps: 1)
-            #expect(await until { abs(host.frame.zoom - 18) < 0.01 && isInMiddle() })
-            host.zoomed(byTaps: -1)
-            #expect(await until { abs(host.frame.zoom - 17) < 0.01 && isInMiddle() })
+            let t = CACurrentMediaTime(), two = [MapHand.Finger(id: 1, at: SIMD2(150, 300)), .init(id: 2, at: SIMD2(250, 300))]
+            host.touched(.start, two, at: t)
+            host.touched(.end, [], at: t + 0.05)
+            #expect(await until { abs(host.frame.zoom - 15) < 0.01 && host.leads && isInMiddle() })
             #expect(model.isFollowing)
             model.releaseCamera(follower)
             #expect(await until { !host.debugDrives })
+        }
+    }
+
+    /// A finger moves the map while the app is busy, and is gone again before the next frame: the map is theirs all the same, and goes along with nothing any more.
+    @Test func aMoveBetweenTwoFramesTakesTheMap() async throws {
+        #expect(await until { layer.settled > 0 })
+        try await inWindow {
+            let follower = NSObject()
+            var isLost = false
+            model.takeCamera(follower, losesTo: [.pan]) { isLost = true }
+            model.goAlong(zoom: 16, by: follower) { Self.hb }
+            #expect(await until { host.leads && abs(host.frame.zoom - 16) < 0.01 })
+            let t = CACurrentMediaTime()
+            host.touched(.start, [.init(id: 1, at: SIMD2(200, 300))], at: t)
+            for k in 1...4 { host.touched(.move, [.init(id: 1, at: SIMD2(200, 300 + 20 * Double(k)))], at: t + 0.005 * Double(k)) }
+            host.touched(.end, [], at: t + 0.025)
+            #expect(await until { isLost && !model.isFollowing })
+            model.releaseCamera(follower)
+        }
+    }
+
+    private func twoTaps() {
+        for _ in 0..<2 { let t = CACurrentMediaTime(); host.touched(.start, [.init(id: 1, at: SIMD2(200, 300))], at: t); host.touched(.end, [], at: t + 0.04) }
+    }
+
+    /// Two quick taps tilt the map, and lay it down again, from near and over the country; a finger moves it, and stops what is on its way.
+    @Test func fingersMoveTheMap() async throws {
+        #expect(await until { layer.settled > 0 })
+        try await inWindow {
+            for zoom in [15.0, 9] {
+                model.setCamera(center: Self.hb, zoom: zoom, duration: 0)
+                for pitch in [45.0, 0] {
+                    twoTaps()
+                    #expect(await until { host.isAtRest && abs(host.frame.pitch - pitch) < 0.1 }, "\(zoom): \(host.frame.pitch)")
+                    #expect(abs(host.frame.zoom - zoom) < 0.01)
+                    try? await Task.sleep(for: .milliseconds(500))
+                }
+            }
+            model.setCamera(center: Self.hb, zoom: 15, duration: 0)
+            model.setCamera(center: Self.c(7.44, 46.95), duration: 1)
+            #expect(host.debugLands != nil)
+            host.touched(.start, [.init(id: 1, at: SIMD2(200, 300))], at: CACurrentMediaTime())
+            #expect(host.debugLands == nil)
+            let was = host.view.coordinate(at: CGPoint(x: 200, y: 300))
+            for k in 1...10 { host.touched(.move, [.init(id: 1, at: SIMD2(200, 300 + 10 * Double(k)))], at: CACurrentMediaTime()); try? await Task.sleep(for: .milliseconds(16)) }
+            #expect(await until { abs(host.view.point(for: was).y - 400) < 4 } && model.isTouched)
+            host.touched(.cancel, [], at: CACurrentMediaTime())
+            #expect(await until { !host.debugDrives && !model.isTouched })
+        }
+    }
+
+    /// In 3D a pinch leaves the tilt as it is, also out to where the app itself would lay the map flat; two taps switch 3D off, and what goes along with something lies so too. North's button lays it flat.
+    @Test func aPinchKeepsTheTilt() async throws {
+        #expect(await until { layer.settled > 0 })
+        try await inWindow {
+            host.world = World("world")
+            model.in3D = true
+            model.setCamera(center: Self.hb, zoom: 14, duration: 0)
+            func both(_ apart: Double) -> [MapHand.Finger] { [.init(id: 1, at: SIMD2(200 - apart, 300)), .init(id: 2, at: SIMD2(200 + apart, 300))] }
+            host.touched(.start, both(160), at: CACurrentMediaTime())
+            for k in 1...14 { host.touched(.move, both(160 - 10 * Double(k)), at: CACurrentMediaTime()); try? await Task.sleep(for: .milliseconds(16)) }
+            try? await Task.sleep(for: .milliseconds(300))
+            host.touched(.end, [], at: CACurrentMediaTime())
+            #expect(await until { host.isAtRest && host.frame.zoom < 11.5 })
+            try? await Task.sleep(for: .milliseconds(700))
+            #expect(abs(host.frame.pitch - 45) < 0.1 && model.in3D)
+            let follower = NSObject()
+            model.takeCamera(follower) {}
+            model.goAlong(zoom: 16, by: follower) { Self.hb }
+            #expect(await until { host.leads && abs(host.frame.pitch - 45) < 0.1 && abs(host.frame.zoom - 16) < 0.01 })
+            twoTaps()
+            #expect(!model.in3D)
+            #expect(await until { host.leads && host.frame.pitch < 0.1 && abs(host.frame.zoom - 16) < 0.01 })
+            #expect(model.isFollowing)
+            model.releaseCamera(follower)
+            model.in3D = true
+            model.setCamera(heading: 90, duration: 0)
+            #expect(await until { host.isAtRest && host.frame.pitch > 44 })
+            model.straighten()
+            #expect(await until { host.isAtRest && host.frame.pitch < 0.1 && min(host.frame.heading, 360 - host.frame.heading) < 0.1 })
+            #expect(!model.in3D)
         }
     }
 
@@ -1321,40 +1401,44 @@ struct MapHostTests {
     @Test func fingersWhileItIsOutOfTheWay() async throws {
         #expect(await until { layer.settled > 0 })
         try await inWindow {
-            let world = World("world"), map = host.view.map
+            let world = World("world")
             host.world = world
             model.in3D = true
+            // (only then do two fingers tilt the map; who follows sees to the rest)
+            model.onTilt = { _ in true }
+            defer { model.onTilt = nil }
             let follower = NSObject()
             model.takeCamera(follower) {}
             model.goAlong(zoom: 16, by: follower) { Self.hb }
             #expect(await until { host.leads && abs(host.frame.pitch - 45) < 0.1 && abs(host.frame.zoom - 16) < 0.01 })
             // (no nearer than 15 is there room)
             world.mountains = { shot, _ in max(0, shot.zoom - 15) }
-            func hold(_ change: () -> Void) async {
-                host.debugHeld = true
+            /// Two fingers side by side come down, go so far each, rest and leave.
+            func fingers(_ left: SIMD2<Double>, _ right: SIMD2<Double>) async {
+                func both(_ s: Double) -> [MapHand.Finger] { [.init(id: 1, at: SIMD2(100, 350) + left * s), .init(id: 2, at: SIMD2(300, 350) + right * s)] }
+                host.touched(.start, both(0), at: CACurrentMediaTime())
+                for k in 1...10 { try? await Task.sleep(for: .milliseconds(16)); host.touched(.move, both(Double(k) / 10), at: CACurrentMediaTime()) }
                 #expect(await until { !host.leads })
-                change()
                 #expect(world.leads.last == WorldLead.none)
-                host.debugHeld = false
+                try? await Task.sleep(for: .milliseconds(300))
+                host.touched(.end, [], at: CACurrentMediaTime())
                 #expect(await until { host.leads })
             }
             #expect(await until { abs(host.frame.zoom - 15) < 0.01 })
-            await hold {
-                let c = map.camera
-                c.pitch = 30
-                map.setCamera(c, animated: false)
-                map.setZoomLevel(15, animated: false)
-            }
-            #expect(await until { abs(host.frame.pitch - 30) < 0.5 && abs(host.frame.zoom - 15) < 0.01 })
+            // (half a degree a point)
+            await fingers(SIMD2(0, 40), SIMD2(0, 40))
+            #expect(await until { abs(host.frame.pitch - 25) < 0.5 && abs(host.frame.zoom - 15) < 0.01 })
             world.mountains = { _, _ in 0 }
             #expect(await until { abs(host.frame.zoom - 16) < 0.01 })
-            #expect(abs(host.frame.pitch - 30) < 0.5)
+            #expect(abs(host.frame.pitch - 25) < 0.5)
             world.mountains = { shot, _ in max(0, shot.zoom - 15) }
             #expect(await until { abs(host.frame.zoom - 15) < 0.01 })
-            await hold { map.setZoomLevel(14.5, animated: false) }
+            await fingers(SIMD2(40, 0), SIMD2(-40, 0))
+            let near = host.frame.zoom
+            #expect(near < 14.8)
             world.mountains = { _, _ in 0 }
             try? await Task.sleep(for: .milliseconds(300))
-            #expect(abs(host.frame.zoom - 14.5) < 0.02)
+            #expect(abs(host.frame.zoom - near) < 0.02)
             model.releaseCamera(follower)
         }
     }
@@ -1397,8 +1481,7 @@ struct MapHostTests {
         }
     }
 
-    /// How the map lies goes by the zoom that was chosen: a camera that had to go two steps back, past where a free map begins to lie down, keeps its tilt, however often the map comes to rest. Nor do
-    /// fingers that begin to pinch lay it down, or some that tilt it switch 3D off.
+    /// How the map lies goes by the zoom that was chosen: a camera that had to go two steps back, past where the app would lay a free map flat, keeps its tilt, however often the map comes to rest.
     @Test func outOfTheWayItDoesNotLieDown() async throws {
         #expect(await until { layer.settled > 0 })
         try await inWindow {
@@ -1424,22 +1507,10 @@ struct MapHostTests {
             model.takeCamera(follower) {}
             model.goAlong(zoom: 14.6, by: follower) { Self.hb }
             #expect(await until { host.leads && abs(host.frame.zoom - 12.6) < 0.01 && abs(host.frame.pitch - 45) < 0.1 })
-            // (at once, while it is still on its way out of there, and again once it is there)
-            for when in ["at once", "later"] {
-                host.debugHeld = true
-                #expect(await until { !host.leads })
-                host.debugLean()
-                #expect(abs(host.view.map.camera.pitch - 45) < 0.5, "a pinch begins, \(when)")
-                host.debugTilted()
-                #expect(model.in3D)
-                host.debugHeld = false
-                #expect(await until { host.leads })
-                try? await Task.sleep(for: .seconds(2.5))
-                #expect(abs(host.frame.pitch - 45) < 0.5 && abs(host.frame.zoom - 12.6) < 0.05, "\(when): \(host.frame.pitch)°, zoom \(host.frame.zoom)")
-            }
-            // where it is let go it is a map like any other: it may lie down as its zoom has it
+            // where it is let go it keeps its tilt, too
             model.releaseCamera(follower)
-            #expect(await until { host.frame.pitch < 40 })
+            try? await Task.sleep(for: .seconds(1))
+            #expect(abs(host.frame.pitch - 45) < 0.5)
         }
     }
 
@@ -1670,16 +1741,22 @@ struct MapHostTests {
         #expect(host.view.credit.isHidden)
     }
 
-    @Test func whoTheMapIsFromStandsAboveWhateverCoversIt() async {
+    @Test func whoTheMapIsFromStandsAtTheFootOrOnTheSheet() async {
         #expect(await until { layer.settled > 0 })
         model.insets = UIEdgeInsets(top: 60, left: 0, bottom: 400, right: 0)
         let credit = host.view.credit
+        #expect(!credit.isHidden && credit.frame.maxY == 874 - 6 && credit.bounds.width > 20, "the strip and the tabs do not lift it")
         model.covered = 384
-        #expect(!credit.isHidden && credit.frame.maxY == 874 - 404 && credit.bounds.width > 20)
+        #expect(!credit.isHidden && credit.frame.maxY == 874 - 390)
         model.covered = 620
-        #expect(!credit.isHidden && credit.frame.maxY == 874 - 640)
+        #expect(!credit.isHidden && credit.frame.maxY == 874 - 626)
         model.covered = 850
         #expect(credit.isHidden)
+        model.covered = 0
+        #expect(!credit.isHidden && credit.frame.maxY == 874 - 6, "it comes down with the sheet")
+        // (over an iPhone's home indicator, 8 to 13 points from the edge, and under the tabs' pill)
+        let foot = 874 - MapCredit.corner(in: CGSize(width: 402, height: 874), covered: 0, left: 0, safe: 34).y
+        #expect(foot - MapCredit.height > 13 && foot <= ShellSize.foot + (ShellSize.bar - 46) / 2)
     }
 
     @Test func layersMakeRoomForEachOther() {

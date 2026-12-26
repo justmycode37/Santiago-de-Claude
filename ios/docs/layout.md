@@ -50,9 +50,9 @@ from every page, as their list is one with it.
 
 ## Map
 
-The map as it is, 3D included, all the way to the edges, with nothing on it but the two round buttons, the strip and the tabs. **Where to? from the map** is the same search;
-places and ways are shown on the map with the sheet (trip card at the top, connections below), as today. Views (normal, satellite, 3D), events and places on the map
-and the piste map: a small sheet behind the **layers button** under the location button.
+The map as it is, 3D included, all the way to the edges, with nothing on it but the round buttons, the strip and the tabs. **Where to? from the map** is the same search;
+places and ways are shown on the map with the sheet (trip card at the top, connections below), as today. The map's own buttons
+are the web app's: ••• with events and places, add-ons, settings and views (normal, satellite), where I am under it, then north while the map is turned (design.md).
 
 ## Explore
 
@@ -95,5 +95,5 @@ Right to left everything is mirrored, the swipe too.
 - The search (`Strip`, `SearchPageView`) has its field at the foot, on the keyboard: it is where the strip was and where the thumb is.
 - The strip asks `StripContent` (search or trip) and knows nothing of tracking itself.
 - Scenes for pictures: `now`, `now-first`, `timetable` (and `-start`, `-journey`, `-none`), `map`, `explore`, `side-menu`, `side-menu:0.5` (half way),
-  `side-menu-map`, `search-from:explore/Bern`, `strip-trip`, `strip-trip:map`, `map-layers`, `stations`, `notices` and `notices:map` (both kinds at once); `menu-meter` measures the menu's frames. `dev.sh shot … --calm` has
+  `side-menu-map`, `search-from:explore/Bern`, `strip-trip`, `strip-trip:map`, `map-menu` and `map-menu:views`, `stations`, `notices` and `notices:map` (both kinds at once); `menu-meter` measures the menu's frames. `dev.sh shot … --calm` has
   Reduce Motion and Reduce Transparency on, `-- -santiago.width 375` is as narrow as the smallest iPhone.

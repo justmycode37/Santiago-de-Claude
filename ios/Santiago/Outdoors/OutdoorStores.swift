@@ -69,12 +69,6 @@ final class Outdoors {
 
     /// The piste map open over everything.
     var openMap: OpenMap? { get { app.pisteMap } set { app.pisteMap = newValue } }
-    /// Asked for in a sheet that has to go first (the map's layers).
-    @ObservationIgnored var nextMap: OpenMap?
-    func openNextMap() {
-        guard let next = nextMap else { return }
-        (openMap, nextMap) = (next, nil)
-    }
     struct OpenMap: Identifiable {
         var area: SportAreaInfo
         var map: PisteMap

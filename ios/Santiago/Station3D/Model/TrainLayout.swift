@@ -173,7 +173,8 @@ nonisolated struct TrainLayout: Sendable {
                 secs.append((sp.name, s0, s))
             }
             let clean = dedupe(pts)
-            return clean.count >= 2 ? (clean, secs) : nil
+            guard clean.count >= 2 else { return nil }
+            return (clean, secs)
         }
         let marks = model.sectors.filter { StationRouter.platformKey($0.ref) == key && $0.xy != nil }
         guard !marks.isEmpty else { return nil }
@@ -231,7 +232,8 @@ nonisolated struct TrainLayout: Sendable {
         }
         let inner = line.indices.filter { acc[$0] > s0 && acc[$0] < s1 }.map { line[$0] }
         let pts = dedupe([at(s0)] + inner + [at(s1)])
-        return pts.count >= 2 ? (pts, [("", 0, s1 - s0)]) : nil
+        guard pts.count >= 2 else { return nil }
+        return (pts, [(name: "", s0: 0, s1: s1 - s0)])
     }
 
     /// Lays a train along platform `ref`. `coaches`: the formation at this stop (nil: not known, the train fills
