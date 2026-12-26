@@ -62,16 +62,16 @@ def ends(l):
             z = line.z(s); h, _ = deck.at(across(-1.0, X[mid]), z, 1.0)
             if not np.isfinite(h).any() or not -2.6 < np.nanmedian(h) < 1: continue
             z += float(np.nanmedian(h)); on = -1.0
-            def go(on, z, step, most):
+            def go(on, z, step, most, width=()):
                 while on < most - 1e-6:
                     h, _ = deck.at(across(on + step, X[mid]), z)
                     if np.isfinite(h).sum() < 2 or abs(np.nanmedian(h)) > 0.12: break
+                    if len(width) and not np.isfinite(deck.at(across(on + step - 0.02, width), z)[0]).all(): break
                     on += step; z += float(np.nanmedian(h))
                 return on, z
             on, z = go(on, z, 0.25, 25)
             if on >= 25 or on < -0.5: continue
-            h, way = deck.at(across(on - 0.3, X), z); more, _ = deck.at(across(on + 1.0, X), z); on, z = go(on, z, 0.05, on + 0.2)      # (its end to within 5 cm: on a slope the way would else begin a finger's breadth over or under the deck)
-            is_on = np.isfinite(h) & (abs(h) < 0.6); goes = is_on & np.isfinite(more) & (abs(more - h) < 0.15)
+            h, way = deck.at(across(on - 0.3, X), z); more, _ = deck.at(across(on + 1.0, X), z); is_on = np.isfinite(h) & (abs(h) < 0.6); goes = is_on & np.isfinite(more) & (abs(more - h) < 0.15)
             def edge(g):
                 """The last place to this side on which it lies without a gap or a step, and beside which nothing goes on. (A path ends at its railing, a pavement lies behind the one of its road.)"""
                 last, was, j = MID, 0.0, MID
@@ -97,8 +97,13 @@ def ends(l):
                     j += g
                 return min(most, abs(X[line_ if line_ and kind in ROADS and abs(last - line_) <= 5 else last]) + 0.05) if way[mid].any() else min(most, width / 2) if kind in ROADS else 0.0
             ways = [bed(-1, half[0]), bed(1, half[1])]
+            # Its end to within 5 cm, as far as it reaches in its whole width: on a slope the way would else begin a finger's breadth over or under the deck, and beyond a corner cut off slantwise with a hole.
+            whole = X[np.isfinite(h) & (abs(h) < 1) & (X > -half[0]) & (X < half[1])]
+            reaches = lambda a: np.isfinite(deck.at(across(a - 0.02, whole), z)[0]).all(); less = next((a for a in on - np.arange(0, 0.26, 0.05) if reaches(a)), on)
+            if less < on: h_, _ = deck.at(across(less - 0.02, X[mid]), z); on, z = less, z + (float(np.nanmedian(h_)) if np.isfinite(h_).any() else 0)
+            else: on, z = go(on, z, 0.05, on + 0.2, whole)
             # Heights across it against its middle: at the very end, and where it is cut off slantwise there, 30 cm before.
-            last, _ = deck.at(across(on - 0.02, X), z); flat, tip = (q - (np.nanmedian(q[mid]) if np.isfinite(q[mid]).any() else 0) for q in (h, last)); flat = np.where(np.isfinite(tip) & (abs(tip - flat) < 0.1), tip, flat)
+            last, _ = deck.at(across(on - 0.02, X), z); level = lambda q: q - m if np.isfinite(q[mid]).any() and abs(m := np.nanmedian(q[mid])) < 0.12 else q; flat, tip = level(h), level(last); flat = np.where(np.isfinite(tip) & (abs(tip - flat) < 0.1), tip, flat)
             def rise(x, inside):
                 q = is_on & (abs(X - x) < 0.6) & (np.sign(X - x) == (-1 if inside == (x > 0) else 1)) & (X > -half[0]) & (X < half[1]); return float(np.nanmedian(flat[q])) if q.any() else 0.0
             up = [rise(-half[0], True), rise(-ways[0], True) if ways[0] else 0.0, 0.0, rise(ways[1], True) if ways[1] else 0.0, rise(half[1], True)]
