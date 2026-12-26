@@ -47,11 +47,13 @@ import { SEARCH_HISTORY } from './search-history.ts';
 import { SAVED_PLACES, recentOf, recentShortcuts, type RecentShortcut } from './saved-places.ts';
 import * as addonsPage from './extensions/addons-page.ts';
 import { startExtensions } from './extensions/runtime.ts';
+import { TRIP } from './shell/trip-seam.ts';
+import { resumable } from './resume.ts';
 declare global { interface Window { map: maplibregl.Map; showDestinationJourney: typeof tripEnds.showDestinationJourney } }
 type CapGlobal = { Capacitor?: { isNativePlatform?(): boolean; Plugins?: { AppBridge?: { shortcuts?(o: { items: RecentShortcut[] }): Promise<unknown> } } } };
 Object.assign(window, { map, showDestinationJourney: tripEnds.showDestinationJourney });
 const byId = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
-const cap = () => (window as unknown as CapGlobal).Capacitor, RESUME_REOPENS = new Set(['home', 'plan', 'trip', 'follow', 'settings', 'language', 'addons']);
+const cap = () => (window as unknown as CapGlobal).Capacitor;
 const onHide = (fn: () => void) => document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') fn(); });
 const RESUME_KEY = jsonKey<{ layers: LayerEntry[]; at: number } | null>('resume', {
   clean(saved) {
@@ -64,9 +66,7 @@ const RESUME_KEY = jsonKey<{ layers: LayerEntry[]; at: number } | null>('resume'
 function startResume() {
   if (!cap()?.isNativePlatform?.()) return;
   const keep = () => {
-    const raw = (Array.isArray(history.state?.layers?.layers) ? history.state.layers.layers : []) as LayerEntry[];
-    const clean = raw.filter((l) => l.k !== 'step' && l.k !== 'journey-sheet'), stop = clean.findIndex((l) => !RESUME_REOPENS.has(l.k));
-    const out = stop < 0 ? clean : clean.slice(0, stop);
+    const out = resumable((Array.isArray(history.state?.layers?.layers) ? history.state.layers.layers : []) as LayerEntry[]);
     RESUME_KEY.set(out.length ? { layers: out, at: Date.now() } : null);
   };
   LAYERS.onChange(keep);
@@ -223,7 +223,13 @@ LAYERS.readAddress(10, (url) => {
   }
   return [];
 });
-window.__openAppLink = (h: string) => { if (h && h !== '#') (([shortcutHash, shortcutAt] = ['', 0]), LAYERS.replaceAddress(h.startsWith('#') ? h : '#' + h)); };
+window.__openAppLink = (h: string) => {
+  if (!h || h === '#') return;
+  const hash = h.startsWith('#') ? h : '#' + h, isTrip = journeyNav.isTripLink(hash);
+  if (isTrip && TRIP.look?.keeps()) return;
+  [shortcutHash, shortcutAt] = ['', 0];
+  !isTrip && TRIP.look?.leave() ? LAYERS.openAddress(hash) : LAYERS.replaceAddress(hash); // (a journey that is followed goes on)
+};
 const look13 = lookIs13();
 keepLookSettings(look13);
 if (look13) void startFrame();

@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { lineColorOf } from '../src/line-colors.ts';
+import { resumable } from '../src/resume.ts';
 import { calendarFile, fold } from '../src/shell/trip-calendar.ts';
 import { tripHeights } from '../src/shell/trip-heights.ts';
 import { nextWay } from '../src/shell/trip-next.ts';
@@ -134,7 +135,7 @@ await testAsync('Back leaves a followed journey running, the next Back leaves th
   const history = {
     get state() { return entries[i].layers === undefined ? null : entries[i]; }, replaceState: (s: { layers: unknown }) => { entries[i] = s; },
     pushState: (s: { layers: unknown }) => { entries.splice(++i, Infinity, s); },
-    go: (n: number) => { if (i + n < 0) return void (left.site = true); i += n; queueMicrotask(() => heard.forEach((fn) => fn({ state: entries[i] }))); },
+    go: (n: number) => { if (i + n < 0 || i + n >= entries.length) return void (left.site = true); i += n; queueMicrotask(() => heard.forEach((fn) => fn({ state: entries[i] }))); },
   };
   const win = { history, location: new URL('https://example.org/'), addEventListener: (k: string, fn: (e: object) => void) => { if (k === 'popstate') heard.push(fn); }, window: globalThis };
   await withGlobals(win, async () => {
@@ -150,6 +151,9 @@ await testAsync('Back leaves a followed journey running, the next Back leaves th
       eq(i, 3, 'the journey in front, a step for each layer');
       await back();
       deepEq([ended, follow.isOpen(), LAYERS.top(), i], [0, true, 'trip-away', 0], `Back ${round}`);
+      history.go(1);
+      await tick(10);
+      deepEq([ended, LAYERS.top(), i], [0, 'trip-away', 0], 'Forward finds the steps from before, and stays');
       page.open();
       await tick(5);
       await back();
@@ -183,6 +187,32 @@ await testAsync('another journey asks before it ends the one that is followed: n
     deepEq([ends.showDestinationJourney(b), ends.setStart(b), ends.chooseTrip(b, c), ends.startHere()], [false, false, false, false]);
     deepEq([JSON.stringify(journey), planned.length], [was, 0], 'nothing has changed');
   }));
+});
+
+await testAsync('a place or a kind of place opened while a journey is followed does not end it; one that is only open ends', async () => {
+  const doc = { getElementById: () => fakeEl(), querySelector: () => null, querySelectorAll: () => [], body: fakeEl(), documentElement: fakeEl({ dataset: {} }), createElement: () => fakeEl(), addEventListener() {}, activeElement: null };
+  const list = { places: [], field: 'Cafés', text: '' };
+  await withGlobals({ document: doc, window: globalThis, HTMLElement: class {}, innerWidth: 1440, innerHeight: 900, addEventListener() {}, matchMedia: () => ({ matches: false, addEventListener() {} }) }, async () => {
+    for (const [file, open] of [['place-sheet.ts', (m) => m.showResults(list)], ['categories.ts', (m) => m.enterCategory({ key: 'cafe', label: 'Cafés', icon: { color: '', svg: '' } })]] as [string, (m: Record<string, (x: object) => void>) => void][]) {
+      let ended = 0, isFollowed = true;
+      const own = { 'app/state.ts': { journey: { dest: { title: 'A' } }, searchState: {}, placeView: {}, sheet: {} }, 'app/routing.ts': { endJourney: () => { ended++; } }, 'app/search-places.ts': { loadPlaces: () => new Promise(() => {}), searchPlacesOnline: () => new Promise(() => {}) }, 'shell/trip-seam.ts': { TRIP: { look: { goesOn: () => isFollowed } } } };
+      await withMocks(standIns([`src/app/${file}`], [], own), async () => {
+        const m = await loadMod(file);
+        open(m);
+        eq(ended, 0, `${file}: followed`);
+        isFollowed = false;
+        open(m);
+        eq(ended, 1, `${file}: only open`);
+      });
+    }
+  });
+});
+test('what the Android app opens again: the followed journey, wherever it was opened from and whatever page was on show', () => {
+  const kept = (...ks: string[]) => resumable(ks.map((k) => ({ k, id: k }))).map((l) => l.k).join(' ');
+  deepEq([kept('page', 'plan', 'trip', 'follow'), kept('page', 'explore-idea', 'plan', 'trip', 'follow', 'trip-away', 'page'), kept('plan', 'trip', 'follow', 'trip-away', 'page', 'explore-list', 'settings')],
+    ['plan trip follow', 'plan trip follow', 'plan trip follow']);
+  deepEq([kept('home', 'plan', 'trip', 'step', 'journey-sheet'), kept('page', 'settings', 'language'), kept('popup', 'settings'), kept('page'), kept()], ['home plan trip', 'settings language', '', '', '']);
+  eq(/RESUME_KEY\.set/.test(read('src/main.ts')) && /const out = resumable\(/.test(read('src/main.ts')), true);
 });
 
 group('In the calendar');

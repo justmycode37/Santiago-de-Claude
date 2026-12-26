@@ -11,7 +11,7 @@ import { journeyProgress } from '../app/tracking.ts';
 import type { Journey } from '../engine-journey.ts';
 import { LAYERS } from '../layers.ts';
 import type { SharedJourney } from '../shared-journey.ts';
-import { setFollowing } from '../app/trip-ends.ts';
+import { setField, setFollowing } from '../app/trip-ends.ts';
 import { icon } from './icons.ts';
 import { currentPage, currentSize, go, onPage, stepsAside } from './pages.ts';
 import { drawFoot, shutMenu, startFoot } from './trip-foot.ts';
@@ -42,6 +42,7 @@ let sync = () => {};
 function setAway(on: boolean) {
   if (on === isAway()) return;
   body.toggle('trip-away', on);
+  if (!on && journey.dest) setField('to', journey.dest.title); // (a place opened meanwhile had it)
   sync();
 }
 /** What lies above the journey or the page closes, they stay. */
@@ -170,7 +171,7 @@ export function start() {
   document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: 'trip.css' }));
   journeyEl.prepend(bar);
   TRIP.look = {
-    head, still, leave: stepAside, keeps, body: draw,
+    head, still, leave: stepAside, goesOn: () => (isAway() ? followLayer.isOpen() : stepAside()), keeps, body: draw,
     foot: () => { if (last) drawFoot(last); },
     heights: (p) => {
       if (!open()) return p;
