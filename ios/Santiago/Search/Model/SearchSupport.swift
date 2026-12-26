@@ -42,6 +42,9 @@ nonisolated enum Folding {
         return String(out)
     }
 
+    /// Only its letters and digits: "St. Moritz" and "st moritz", "Hoch-Ybrig" and "Hochybrig" are the same.
+    static func plain(_ s: String) -> String { fold(s).filter { $0.isASCII && ($0.isLetter || $0.isNumber) } }
+
     /// The words of a text in any script (letters and digits with their marks, folded).
     static func anyWords(_ s: String) -> [String] {
         fold(s).unicodeScalars.split { u in

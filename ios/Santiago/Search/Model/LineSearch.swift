@@ -77,7 +77,6 @@ nonisolated enum LineSearch {
 
     // MARK: Lines
 
-    private static func plain(_ s: String) -> String { Folding.fold(s).filter { $0.isASCII && ($0.isLetter || $0.isNumber) } }
     private static func withoutZeros(_ s: String) -> String {
         let rest = s.drop { $0 == "0" }
         return rest.first?.isNumber == true ? String(rest) : s.hasSuffix("0") && rest.isEmpty ? "0" : s
@@ -116,13 +115,13 @@ nonisolated enum LineSearch {
 
     static func matches(_ q: Query, _ line: Kante_V1_Line) -> Bool {
         if let m = q.mode, mode(line.mode) != m { return false }
-        let s = shown(line), category = plain(s.category), number = withoutZeros(plain(s.number)), name = plain(line.name)
+        let s = shown(line), category = Folding.plain(s.category), number = withoutZeros(Folding.plain(s.number)), name = Folding.plain(line.name)
         if q.category.isEmpty { return number == q.number && (name == q.number || plainCategories.contains(category) || q.mode != nil) }
         return (category == q.category && number == q.number) || name == q.category + q.number
     }
 
     /// What makes two vehicles run on the same line (`Group.id`).
-    static func key(_ line: Kante_V1_Line) -> String { [String(line.mode.rawValue), plain(line.category), plain(line.name), line.operator].joined(separator: "|") }
+    static func key(_ line: Kante_V1_Line) -> String { [String(line.mode.rawValue), Folding.plain(line.category), Folding.plain(line.name), line.operator].joined(separator: "|") }
 
     /// The lines the vehicles belong to that the text names, the nearest first.
     static func groups(_ q: Query, _ vehicles: [Kante_V1_Vehicle], from: LatLon) -> [Group] {

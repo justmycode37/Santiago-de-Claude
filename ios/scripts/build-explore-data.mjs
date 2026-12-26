@@ -16,6 +16,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { gunzipSync } from 'node:zlib';
 import vm from 'node:vm';
 import { joinParts } from '../../src/extensions/hiking/hikes.ts';
+import { fold } from '../../src/search-history.ts';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const read = (p) => readFileSync(join(root, p));
@@ -50,9 +51,18 @@ const NEAR = 1000;
 
 // The lift to go to: one from a stop of trains, buses or boats before one that starts at a lift's own station (often up the mountain
 // already), and one that carries people up before a drag lift.
+// What an area is also looked for by (`findAreas` of src/extensions/ski/day.ts): the towns with a stop in it, "Davos Platz", and what no stop is named
+// after, by the area's id: a valley, and a village a little way off.
+const plain = (s) => fold(s).replace(/[^a-z0-9]+/g, '');
+const stops = Object.values(window.PLATFORM_DATA.stops).map(([name, , edges]) => ({ town: plain(name.split(',')[0]), at: edges.map(([x, y]) => [x / 1e5, y / 1e5]) }));
+const ENGADIN = ['engadin', 'engadine', 'engadina'], ALSO = {
+  'corviglia-corvatsch-furtschellas': ENGADIN, 'diavolezza-lagalb': [...ENGADIN, 'pontresina'], 'scuol-motta-naluns': ENGADIN, 'st-moritz-zuoz': ENGADIN,
+};
+const townsOf = (id, [w, s, e, n], m = 0.01) => [...new Set([...(ALSO[id] ?? []),
+  ...stops.filter((x) => x.at.some(([a, b]) => a >= w - m && a <= e + m && b >= s - m && b <= n + m)).map((x) => x.town)])].filter(Boolean).sort().join(' ');
 const RANK = { gondola: 0, cable_car: 0, mixed_lift: 0, funicular: 0, chair_lift: 1 };
 function areas(sport) {
-  return json(`${sport}/areas.json`).map(({ id, n }) => {
+  return json(`${sport}/areas.json`).map(({ id, n, b }) => {
     const d = json(`${sport}/${id}.json`), lifts = d.lifts.filter((l) => !l.j), ways = d.pistes ?? d.trails;
     const km = ways.reduce((s, w) => s + length(w.c), 0) / 1000;
     // Trails without a lift (Bern's) are reached at either end of one.
@@ -63,8 +73,8 @@ function areas(sport) {
       return { ...x, up: valley <= NEAR ? 0 : 1, stop: Math.min(valley, toStop(x.at)) };
     }).filter((x) => x.stop <= NEAR);
     const door = near.sort((a, b) => a.up - b.up || a.rank - b.rank || a.stop - b.stop)[0];
-    // [id, name, lifts, km, latitude and longitude of the lift]; without those there is no stop near
-    return [id, n, lifts.length, Math.round(km), ...(door ? [r5(door.at[1]), r5(door.at[0])] : [])];
+    // [id, name, lifts, km, its towns, latitude and longitude of the lift]; without those there is no stop near
+    return [id, n, lifts.length, Math.round(km), townsOf(id, b), ...(door ? [r5(door.at[1]), r5(door.at[0])] : [])];
   });
 }
 
