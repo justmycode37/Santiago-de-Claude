@@ -196,13 +196,13 @@ final class NowStore {
         return cards.contains { NowTargets.isSame($0.target.to, t.to) } ? nil : gone
     }
 
-    /// "Undo": its card is there at once, not with the next turn of `run`, and asked for again.
+    /// "Undo": its card is there at once, where it was, not with the next turn of `run`, and asked for again.
     func cameBack(_ gone: NowPins.Gone = []) {
         if !gone.isEmpty {
             pins.restore(gone)
             pins.write(defaults)
         }
-        update()
+        update(inOrder: true)
         Task { await refresh() }
     }
 

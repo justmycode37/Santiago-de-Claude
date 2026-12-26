@@ -58,7 +58,8 @@ nonisolated enum NowTargets {
         func addRoute(_ source: NowTarget.Source, from: HistoryPlace?, to: HistoryPlace) {
             // at its end already: the way back
             let end = isHere(to) ? from : to
-            if let end, !own.contains(where: { isSame($0, end) }) { add(NowTarget(kind: .route, source: source, to: end)) }
+            // (rounded as a pin is kept: pinned, it is the same card, by its `id`)
+            if let end = end?.rounded, !own.contains(where: { isSame($0, end) }) { add(NowTarget(kind: .route, source: source, to: end)) }
         }
         for j in journeys { addRoute(.savedJourney(j.id), from: j.from, to: j.to) }
 

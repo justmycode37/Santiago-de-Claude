@@ -77,6 +77,17 @@ final class NowSwipeTests: XCTestCase {
         XCTAssertTrue(home.waitForExistence(timeout: 20))
     }
 
+    func testSwipedOnFromTheBinItIsDeletedAndTheOthersTakeATap() {
+        open(pins: Self.zurich)
+        let zurich = card("Zürich HB"), home = card("Home"), bin = app.buttons["Remove"]
+        drag(zurich, by: CGVector(dx: -80, dy: 0)) { bin.exists }
+        rest(of: bin)
+        drag(zurich, by: CGVector(dx: -200, dy: 0)) { !zurich.exists }
+        rest(of: home)
+        home.tap()
+        XCTAssertTrue(app.buttons["Destination"].waitForExistence(timeout: 20), "one tap is enough")
+    }
+
     func testTheMenuComesFromTheEdgeAlsoOverACard() {
         open(pins: "")
         let work = card("Work"), close = app.buttons["Close"]

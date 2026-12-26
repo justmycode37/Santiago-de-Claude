@@ -76,6 +76,23 @@ final class CardSwipes {
         open = nil
         s.rest(open: false, Self.motion(still))
     }
+
+    /// Its card goes: with none open, the others take taps again.
+    func gone(_ s: CardSwipe) { if open === s { open = nil } }
+}
+
+/// `PressFade`, for a card that can be swiped: at the end of a drag it does nothing, and nothing is felt.
+struct CardPress: PrimitiveButtonStyle {
+    let isDragged: () -> Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        Button(role: configuration.role) {
+            guard !isDragged() else { return }
+            configuration.trigger()
+            Haptics.answer(.select)
+        } label: { configuration.label }
+            .buttonStyle(PressFadeLook())
+    }
 }
 
 /// Closes the open card: a tap elsewhere, scrolling, the menu, leaving the page.
@@ -135,6 +152,7 @@ struct SwipeCard: ViewModifier {
                 if let x = NowScenes.swiped(id) { swipe.hold(at: x) }
                 #endif
             }
+            .onDisappear { swipes.gone(swipe) }
     }
 }
 
@@ -250,8 +268,9 @@ final class CardPanRecognizer: UIPanGestureRecognizer {
     private var began = CGPoint.zero
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
-        // (the first finger, counted already or not)
-        if let t = touches.first, numberOfTouches <= touches.count {
+        // (only the first finger begins anew: a second one in the middle of a drag does not make a tap of it)
+        let others = (event.touches(for: self) ?? []).subtracting(touches).filter { $0.phase != .ended && $0.phase != .cancelled }
+        if let t = touches.first, others.isEmpty {
             began = t.location(in: nil)
             swipe?.hasMoved = false
         }

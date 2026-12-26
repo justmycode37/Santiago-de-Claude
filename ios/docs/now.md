@@ -22,7 +22,7 @@ A place within 250 m of you has no card, and each place has one. While the page 
 - **To the left: deleted.** A short swipe leaves the bin standing, a long one or a flick deletes at once; Home and Work, saved addresses, go only with a tap on the bin. The pin goes too, and "Undo" brings both back to the same place.
 - `SwipeRules` has the numbers, `CardSwipe` the movement: an object for each card, so that a frame of it draws nothing else of the page. One card is open at a time; a tap elsewhere, scrolling, the menu and leaving the page close it.
 - The recognizer (`CardPan`) takes only what is clearly across; the page's scrolling and the side menu wait for it, which takes no time. A swipe inwards from the screen's edge (24 pt) is the menu's, over a card too.
-- iOS does not always take the touch from a button when a slow drag begins to scroll. A card therefore opens nothing once its finger has gone 10 pt, or while the page runs (`CardSwipe.isDragged`).
+- iOS does not always take the touch from a button when a slow drag begins to scroll. A card therefore opens nothing once its finger has gone 10 pt, or while the page runs (`CardPress`).
 - Holding a card offers the same, as do VoiceOver's actions.
 
 ## When to leave

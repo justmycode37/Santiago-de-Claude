@@ -69,6 +69,22 @@ final class MenuSwipeTests: XCTestCase {
         XCTAssertFalse(takes(200, -300), "it lies over the cards")
     }
 
+    /// Deleted by a second swipe, or gone by itself, an open card leaves none open: the others would only close it, tap after tap.
+    func testAnOpenCardThatGoesLeavesNoneOpen() {
+        let swipes = CardSwipes(), a = CardSwipe(), b = CardSwipe()
+        swipes.settle(a, open: true, still: true)
+        swipes.close(a, still: true)
+        XCTAssertTrue(swipes.open === a, "a finger that moves it on does not close it")
+        swipes.gone(b)
+        XCTAssertTrue(swipes.open === a)
+        swipes.gone(a)
+        XCTAssertNil(swipes.open)
+        swipes.settle(a, open: true, still: true)
+        swipes.settle(b, open: true, still: true)
+        XCTAssertTrue(swipes.open === b)
+        XCTAssertEqual(a.x, 0, "one at a time")
+    }
+
     func testTheTabsKeepTheFinger() { XCTAssertFalse(begins(100, 760, 300)) }
 
     func testOpenItGoesBackOutFromAnywhere() {

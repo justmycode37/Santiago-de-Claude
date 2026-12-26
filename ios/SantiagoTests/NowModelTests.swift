@@ -83,6 +83,16 @@ final class NowModelTests: XCTestCase {
         }
     }
 
+    /// A saved journey has its ends to more places after the point than a pin keeps: just at the edge of the fourth.
+    func testPinnedItIsTheSameCard() throws {
+        let exact = HistoryPlace(title: "Weg 1", sub: "", kind: "address", origin: "address", lat: 46.7000499, lon: 7.6000451)
+        let was = try XCTUnwrap(targets(saved: [], journeys: [.init(id: "s", from: here, to: exact)]).first)
+        let pinned = try XCTUnwrap(targets(pins: [was], saved: [], journeys: [.init(id: "s", from: here, to: exact)]).first)
+        XCTAssertTrue(pinned.isPinned)
+        XCTAssertEqual(pinned.id, was.id)
+        XCTAssertEqual(pinned.source, .savedJourney("s"))
+    }
+
     func testAPinNeedsNoHistory() {
         XCTAssertEqual(targets(pins: [route(thun)]).map(\.source), [.pin, .savedPlace("w"), .savedPlace("h")])
     }

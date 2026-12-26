@@ -105,9 +105,7 @@ struct LeaveCard: View {
 
     var body: some View {
         let isLarge = typeSize.isAccessibilitySize
-        Button {
-            if !swipe.isDragged, !(swipes.isScrolling && TouchWatch.isHere) { search.planFromHere(to: place) }
-        } label: {
+        Button { search.planFromHere(to: place) } label: {
             // (very large text: how soon stands under the name)
             let layout = isLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 14))
             layout {
@@ -132,7 +130,7 @@ struct LeaveCard: View {
             .background(Palette.tile, in: shape)
             .contentShape(shape)
         }
-        .buttonStyle(PressFade())
+        .buttonStyle(CardPress { [swipe, swipes] in swipe.isDragged || swipes.isScrolling && TouchWatch.isHere })
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: spoken))
         .accessibilityInputLabels([title]) // (Voice Control: "Tap Work", not the whole sentence)
@@ -243,6 +241,7 @@ struct LeaveCard: View {
     /// By a swipe or the bin behind the card: it goes to the side first.
     private func delete() {
         swipes.close(swipe, still: still)
+        swipes.gone(swipe)
         if still { remove() } else { swipe.leave { remove() } }
     }
 

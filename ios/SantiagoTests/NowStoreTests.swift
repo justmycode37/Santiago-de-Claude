@@ -348,7 +348,7 @@ final class NowStoreTests: XCTestCase {
         s.forget("home")
         XCTAssertEqual(s.cards.map(\.id), ["work"])
         search.undo()
-        XCTAssertEqual(Set(s.cards.map(\.id)), ["home", "work"])
+        XCTAssertEqual(s.cards.map(\.id), ["home", "work"], "in its place")
         await eventually { self.answers.asked.count == 3 && s.cards.allSatisfy { !$0.options.isEmpty } }
     }
 
