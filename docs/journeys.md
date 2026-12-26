@@ -96,7 +96,9 @@ recent searches); a tap or Enter takes one, and the trip is planned again throug
 taken, even at an end of the journey: the engine decides whether it is too close (below). Below, in the place of "+ Via", a chip with the **least stay** there ("No stay", 5 min … 3 h:
 the phone's own picker) plans again as it changes. "No stay" lets the journey stay seated through the station; a stay
 makes it get off there and board again at least that much later. The row's ✕ takes the via away (`dropVia()`) and plans without
-it; Close ends it with the trip, while ⇅, another destination and another time keep it. Leaving the field with no
+it; Close ends it with the trip, while ⇅, another destination and another time keep it. The start and the time picked
+(`journey.query`) go the same way: another destination keeps them, also one picked from a place's card or a category, which
+end the trip on show but not its plan (`endJourney(true)`); after Close the next trip leaves now. Leaving the field with no
 station picked closes the row again.
 
 **Up to three vias** (`MAX_VIAS`): "+ Via" stays and adds one more, after those there are, as "Via here" does. With

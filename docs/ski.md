@@ -93,16 +93,22 @@ the map shows it (from zoom 10), and finds the quickest way there on skis.
 which valley station to go to, when to leave, which lifts are open and the last way home. It starts from the trip's
 start, else from you; the day is today before 08:00, else tomorrow; at the lift by 09:00. All three can be changed there.
 
+- **The search** (`findAreas`): by the area's name, hyphens, dots, spaces and accents aside ("St Moritz", "Hochybrig");
+  then, from 3 letters, the areas with a stop in their box (about 1 km round) whose name starts with what is typed:
+  Davos finds Parsenn and Jakobshorn. Only what no stop there is named after is listed by hand (`ALSO`: the Engadin's
+  four areas, and Pontresina for Diavolezza-Lagalb). Other valleys and regions (Goms, Val d'Anniviers) find nothing.
 - **Which station** (`valleys`): the feet of lifts with a stop within 800 m (all, where
   none has one: Braunwald, up its funicular), those that reach at least a quarter of
   the runs that the best one reaches (`skiReach`: every run and lift you can get to on skis and lifts, with up to
   300 m on foot at the top of a gondola or cable car, as in Oberterzen). So a small part on its own never wins by a
-  minute: Tschentenalp reaches 6 km, Oey 88. Feet a run leads on down from (mid stations) are left out. At most 5
-  are planned to, one request each: gondolas and cable cars, then chairs, then drag lifts; those by a railway stop
-  first; then the longest.
+  minute: Tschentenalp reaches 6 km, Oey 88. Feet a run leads on down from (mid stations) are left out, and lifts
+  out of service (below). At most 5 are planned to, one request each: gondolas and cable cars, then chairs, then drag
+  lifts; those by a railway stop first; then the longest. When none of the 5 is within 1.5 km of the start, the last
+  gives way to the first in that order that is (in Verbier, the Médran gondola).
 - **The best one** (`rankTrips`): the one you can leave last for and still be there in time; of those within 10
   minutes of it, one that reaches clearly more, then one with fewer changes. Too late for today, **Plan from now**
-  takes the one you are at first. A lift known to be closed on the day planned comes last.
+  takes the one you are at first. A lift known to be closed on the day planned comes last,
+  unless one as big beside it is known to be open (Zermatt: the old cable car to Furi and the Matterhorn Express).
 - **Which lifts are open**: from LiftRadar, as below. With Lift busyness off, nothing is asked until you tap **Check
   which lifts are open**; the same once an hour per area holds. Where LiftRadar has no resort it says that it is not
   known; for another day, that today's status says nothing about that day.
@@ -159,10 +165,13 @@ data), so what is real and what is guessed are kept apart:
   it asks (sooner only after a read that failed, or once a resort's status turns 12 hours old). An area's resorts are
   those LiftRadar links to it or places in its box (2 km round); their lifts are matched to ours by name: the words
   two names share (Dice ≥ 0.6, the lift's kind and ref left out), never a drag lift to a chair, a carpet or a
-  funicular, never two names whose numbers differ (Plateau Rosa 3 and 1; I is 1). Only `open` and `closed` count;
+  funicular, never two names whose numbers differ (Plateau Rosa 3 and 1; I is 1). One left over that LiftRadar names by its
+  ends and its own name, "Zermatt - Furi (Matterhorn-Express)", is ours of that own name beside our lift of those ends
+  (both ends within 300 m: Matterhorn Express 1, not 2 to 4). Only `open` and `closed` count;
   `unknown`, `preparation` and the like leave the lift as if LiftRadar did not have it. A read that fails is tried
   again at the first ask 5 minutes or more later (not at every pan of the map); a resort that cannot be read leaves
-  the area's others, and has them all read again at the first ask 5 minutes or more later. A resort's status more than 12 hours old
+  the area's others, and has them all read again at the first ask 5 minutes or more later. For a resort that gives no time of its own (`updated_at` null: Davos,
+  Klosters and Engelberg in December 2026), the time LiftRadar read it counts, and is shown as "read 09:41". A resort's status more than 12 hours old
   is not used (LiftRadar went a day without a read in December 2026): its lifts get the estimated wait only, and are
   no longer drawn closed; an area's read is kept no longer than its oldest status is fresh. In December 2026, 83 of
   our 232 areas had a resort, and 710 of their 1,049 named lifts a match.
@@ -187,7 +196,8 @@ Dijkstra over a graph built per request (under 40 ms for the largest area):
   which also go down. Time: `aerialway:duration` where mapped, else the length at a typical line speed (chair 4 m/s,
   gondola 5.5, cable car 8, drag lifts 2.8), plus 2 minutes' wait (with Lift busyness on: the estimated wait, and
   closed lifts left out); none for a piece that goes on from another piece of the same lift (`j`), as from a station
-  on the way.
+  on the way. A lift whose name says it is out of service is never ridden (`outOfService`: "Reusch - Oldenegg -
+  Hors-service", the only one in December 2026; German and Italian too).
 - **On foot** (1 m/s): between vertices of different runs and lifts within 40 m (OpenStreetMap seldom joins a run to
   the lift station it ends at), and from the start and to the end, up to 300 m. One such walk at a time: a walk from a
   vertex leads to a copy of the next one with no walks of its own, so a route never hops on foot from vertex to vertex

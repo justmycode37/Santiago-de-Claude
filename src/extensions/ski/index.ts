@@ -13,7 +13,7 @@ import {
   startWords as makeStartWords, statsCell, zoomW, type AreaInfo, type End, type SportApi, type SportSpeed,
 } from '../sport-area.ts';
 import {
-  areasAt, DEFAULT_PREFS, DIFFICULTIES, estimateWait, isFresh, keepUntil, matchLifts, onMap, pickMap, RADAR_TTL, resortsFor,
+  areasAt, DEFAULT_PREFS, DIFFICULTIES, estimateWait, isFresh, keepUntil, matchLifts, onMap, pickMap, RADAR_TTL, reportTime, resortsFor,
   skiRouteOptions, skiStations, STALE_MS, waitS, type AreaMaps, type Difficulty, type MapLink, type PisteMap, type RadarLift, type RadarResort, type Route, type SkiArea,
 } from './route.ts';
 import { startDay, type LiftStatus as Status } from './day-sheet.ts';
@@ -73,13 +73,13 @@ export async function activate(ctx: ExtensionContext): Promise<void> {
           .then((j) => (typeof j?.details === 'string' ? getJSON(new URL(j.details, RADAR).href) : null))));
       const failed = reads.some((r) => r.status === 'rejected');
       if (failed && reads.every((r) => r.status === 'rejected')) throw new Error('LiftRadar: no resort read');
-      const details: { updated_at: string; lifts: RadarLift[] }[] = reads.flatMap((r) =>
-        (r.status === 'fulfilled' && Array.isArray(r.value?.lifts) && isFresh(r.value.updated_at) ? [r.value] : []));
-      k.until = Math.min(keepUntil(Date.now(), details.map((d) => d.updated_at)), failed ? keepUntil(Date.now(), null) : Infinity);
+      const details: { at: string; own: boolean; lifts: RadarLift[] }[] = reads.flatMap((r) =>
+        (r.status === 'fulfilled' && Array.isArray(r.value?.lifts) && isFresh(reportTime(r.value).at) ? [{ ...reportTime(r.value), lifts: r.value.lifts }] : []));
+      k.until = Math.min(keepUntil(Date.now(), details.map((d) => d.at)), failed ? keepUntil(Date.now(), null) : Infinity);
       if (!details.length) return null;
-      const theirs = details.flatMap((d) => d.lifts.filter((l) => typeof l?.name === 'string').map((l) => ({ ...l, at: Date.parse(d.updated_at) })));
+      const theirs = details.flatMap((d) => d.lifts.filter((l) => typeof l?.name === 'string').map((l) => ({ ...l, at: Date.parse(d.at), own: d.own })));
       const match = matchLifts(a.lifts, theirs), open = match.map((idx) => (idx < 0 ? null : theirs[idx].status === 'open' ? true : theirs[idx].status === 'closed' ? false : null));
-      return { open, at: match.map((idx) => theirs[idx]?.at ?? 0), updated: details.map((d) => d.updated_at).sort((x, y) => Date.parse(x) - Date.parse(y))[0] };
+      return { open, at: match.map((idx) => theirs[idx]?.at ?? 0), own: match.map((idx) => theirs[idx]?.own ?? true), updated: details.map((d) => d.at).sort((x, y) => Date.parse(x) - Date.parse(y))[0] };
     });
     kept.p = kept.p.catch(() => null).then((s) => {
       if (statusOf.get(id) !== kept) return s;
@@ -94,17 +94,17 @@ export async function activate(ctx: ExtensionContext): Promise<void> {
     return statusOf.set(id, kept).get(id)!.p;
   }
   const waits = (a: SkiArea, s: Status | null, now = new Date(nowMs())) => a.lifts.map((l, i) => (s?.open[i] === false ? Infinity : waitS(l.k, now)));
-  const asOf = (iso: string) => ((t) => (Number.isNaN(t) ? '' : new Date(t).toLocaleString(undefined, {
+  const asOf = (t: number) => (Number.isNaN(t) ? '' : new Date(t).toLocaleString(undefined, {
     timeZone: 'Europe/Zurich', hour: '2-digit', minute: '2-digit', ...(swissDate(t) === swissDate(Date.now()) ? {} : { day: 'numeric', month: 'short' }),
-  })))(Date.parse(iso));
+  }));
   function busyLine(id: string, a: SkiArea, i: number) {
     const line = attrs(mk('p', 'ski-busy', 'Checking whether it is open…'), { 'aria-live': 'polite' });
     liftStatus(id, a).then((s) => {
-      const open = s?.open[i] ?? null, wait = estimateWait(a.lifts[i].k, new Date(nowMs())), t = s && asOf(s.updated);
+      const open = s?.open[i] ?? null, wait = estimateWait(a.lifts[i].k, new Date(nowMs())), t = s && asOf(s.at[i]);
       const detail = a.lifts[i].j ? 'no second wait: it goes on from the piece below' : wait ? `about ${wait} min wait (estimate)` : open ? '' : 'outside the usual opening hours';
       const text = open === false ? 'Closed' : [open ? 'Open' : '', detail].filter(Boolean).join(' · ');
       line.textContent = text[0].toUpperCase() + text.slice(1);
-      if (s && open !== null) line.append(' ', mk('small', null, `infosnow via LiftRadar${t ? ` · ${t}` : ''}`));
+      if (s && open !== null) line.append(' ', mk('small', null, `infosnow via LiftRadar${t ? ` · ${s.own[i] ? '' : 'read '}${t}` : ''}`));
     });
     return line;
   }
@@ -297,7 +297,9 @@ export async function activate(ctx: ExtensionContext): Promise<void> {
         areas: a.areas, load: a.load, busy: () => busyOn, liftNames: LIFT_NAMES,
         status: (id, area) => ((dayAsked = true), liftStatus(id, area)),
       });
-      maps = await fetch(atUrl('ski/maps.json'), { cache: 'no-cache', signal: c.signal }).then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
+      const readMaps = (): Promise<void> => fetch(atUrl('ski/maps.json'), { cache: 'no-cache', signal: c.signal }).then((r) => (r.ok ? r.json() : {}))
+        .then((m) => { maps = m; }, () => c.listen(window, 'online', () => void readMaps().then(() => { const p = api?.here(); if (p) updatePisteMap(p); }), { once: true }));
+      await readMaps();
       const busyRow = switchRow({
         id: 'skiBusy', title: 'Lift busyness', note: 'Which lifts are open, and about how long the wait is (an estimate).',
         icon: { path: 'M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18zM12 7v5l3 2', color: 'var(--navy)' },
