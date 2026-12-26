@@ -57,18 +57,14 @@ nonisolated extension BridgeJoints {
         return out
     }
 
-    /// The carriageway from an end on: its line as high as its top, half its width, and the pieces it is made of.
+    /// The carriageway from an end on: its line as high as its top, metres from that to its left and its right edge as they are drawn, and the pieces it is made of.
     private func follow(_ start: (piece: Int, end: Int), _ far: Double, isBank: Bool) -> (points: [SIMD3<Double>], sides: [SIMD2<Double>], pieces: [Int]) {
         var at = start, run = 0.0, out: (points: [SIMD3<Double>], sides: [SIMD2<Double>], pieces: [Int]) = ([], [], [])
         while run < far, !out.pieces.contains(at.piece), file.pieces[at.piece].structure.isBank == isBank {
-            let d = deck(at.piece)
-            var l = d.line
-            // (where two of unlike width meet both come to the same one within some metres)
-            if l.length > 14 { l.add([6, l.length - 6]) }
-            let order = at.end == 0 ? Array(l.points.indices) : l.points.indices.reversed()
-            for (k, j) in order.enumerated() {
-                let p = l.points[j] - SIMD3(0, 0, d.sink), half = d.half
-                if k == 0, !out.points.isEmpty { let n = out.points.count - 1; out.points[n] = (out.points[n] + p) / 2; out.sides[n] = (out.sides[n] + SIMD2(half, half)) / 2 } else { out.points.append(p); out.sides.append(SIMD2(half, half)) }
+            let d = drawn(at.piece), l = d.line, isOnward = at.end == 0
+            for (k, j) in (isOnward ? Array(l.points.indices) : l.points.indices.reversed()).enumerated() {
+                let p = l.points[j] - SIMD3(0, 0, d.sink), s = isOnward ? l.sides[j] : SIMD2(l.sides[j].y, l.sides[j].x)
+                if k == 0, !out.points.isEmpty { let n = out.points.count - 1; out.points[n] = (out.points[n] + p) / 2; out.sides[n] = (out.sides[n] + s) / 2 } else { out.points.append(p); out.sides.append(s) }
             }
             out.pieces.append(at.piece)
             run += l.length
@@ -97,7 +93,7 @@ nonisolated extension BridgeJoints {
         guard let ahead, let back = partner(ahead.piece, ahead.end), back.piece != i else { return nil }
         let on = follow(ahead, Self.runsOut + 5, isBank: isBank), from = follow(back, Self.hook + 5, isBank: isBank)
         guard on.points.count > 1, from.points.count > 1 else { return nil }
-        let axis = BridgeMesh.Line(Array(from.points.reversed()) + Array(on.points.dropFirst()), Array(from.sides.reversed()) + Array(on.sides.dropFirst()))
+        let axis = BridgeMesh.Line(Array(from.points.reversed()) + Array(on.points.dropFirst()), from.sides.reversed().map { SIMD2($0.y, $0.x) } + Array(on.sides.dropFirst()))
         /// Metres along that, and to its right.
         func place(_ q: SIMD2<Double>) -> (a: Double, x: Double) {
             var best = (a: 0.0, x: 0.0), least = Double.infinity
@@ -119,14 +115,16 @@ nonisolated extension BridgeJoints {
         let inner = at.x > 0 ? r.sides.x : r.sides.y, outer = at.x > 0 ? r.sides.y : r.sides.x, onto = Set(on.pieces + from.pieces)
         let slope = min(0, simd_dot(r.d, SIMD2(d.y, -d.x)) * side / max(0.3, simd_dot(r.d, d))), node = place(tip).a, above = r.p.z - mine.sink - axis.at(at.a).p.z - Self.above
         var end = min(node + Self.runsOut, axis.length - 1)
+        /// Metres to the carriageway's edge on that side.
+        func edge(_ a: Double) -> Double { let s = axis.at(a).sides; return at.x > 0 ? s.y : s.x }
         // (what it would run into makes it shorter, or there is no room for one)
         for _ in 0..<3 {
-            let y1 = axis.at(end).sides.x - 0.15 - outer, long = end - at.a, first = max(slope, -3 * (y0 - y1) / max(1, long))
+            let y1 = edge(end) - 0.15 - outer, long = end - at.a, first = max(slope, -3 * (y0 - y1) / max(1, long))
             guard y0 - y1 > 1, long > max(30, (y0 - y1) * 4) else { return nil }
             func off(_ a: Double) -> Double { let t = (a - at.a) / long, u = 1 - t; return (1 + 2 * t) * u * u * y0 + t * u * u * long * first + t * t * (3 - 2 * t) * y1 }
             // (not before it has come to the carriageway's height, no steeper than a deck comes to the land)
             let soonest = at.a + (abs(above) > 0.1 ? abs(above) * 14 : 0)
-            guard let nose = stride(from: soonest, to: end - 8, by: 0.5).first(where: { off($0) - inner - axis.at($0).sides.x <= Self.blunt }) else { return nil }
+            guard let nose = stride(from: soonest, to: end - 8, by: 0.5).first(where: { off($0) - inner - edge($0) <= Self.blunt }) else { return nil }
             var rows: [(a: Double, isOn: Bool)] = [(nose + 0.3, true), (end, true)]
             if nose > at.a + 0.5 { rows.append((nose, false)) }
             for a in stride(from: at.a + 5, to: end - 2, by: 5) where abs(a - nose) > 1.5 { rows.append((a, a > nose)) }
@@ -138,7 +136,7 @@ nonisolated extension BridgeJoints {
                 let z = c.p.z + Self.above + above * (1 - t * t * (3 - 2 * t))
                 for x in [0, outer] { index.each(at: self.place(on: q + right * x)) { s in if s.piece != i, !onto.contains(s.piece), abs(s.height - z) < 3 { wall = min(wall ?? .infinity, row.a) } } }
                 if wall != nil { break }
-                let into = row.isOn ? y - c.sides.x + Self.lip : min(inner, y - c.sides.x)
+                let own = edge(row.a), into = row.isOn ? y - own + Self.lip : min(inner, y - own)
                 out.points.append(SIMD3(q.x, q.y, z + mine.sink))
                 out.sides.append(out.isRight ? SIMD2(outer, into) : SIMD2(into, outer))
             }

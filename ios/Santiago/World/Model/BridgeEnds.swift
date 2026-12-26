@@ -244,8 +244,8 @@ nonisolated extension BridgeMesh {
         return out
     }
     private func other(_ i: Int) -> Beside {
-        let p = index.file.pieces[i], m = Self.margins(p), half = Double(p.width) / 2 + max(m.x, m.y)
-        var out = Beside(Line(p.points.map { point(index.file.points[$0]) }, [SIMD2(half, half)]), room: p.body == nil ? 0.7 : 1.3)
+        let p = index.file.pieces[i], m = Self.margins(p), half = Double(p.width) / 2
+        var out = Beside(Line(p.points.map { point(index.file.points[$0]) }, [SIMD2(half + m.x, half + m.y)]), room: p.body == nil ? 0.7 : 1.3)
         if BridgeJoints.has(p.way) { for (e, isOn) in [p.goesOn.first, p.goesOn.last].enumerated() where isOn { out.open(e) } }
         return out
     }
