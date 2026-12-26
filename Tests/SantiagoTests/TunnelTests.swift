@@ -1051,6 +1051,27 @@ struct TunnelTests {
         }
     }
 
+    /// Where a way goes off from the road in a gallery into the mountain, the step in the land that was taken for its front's was the edge of the roof: a wall stood along the gallery's open side (at the Axenstrasse, 21 m long).
+    @Test func noFrontStandsAlongAGallery() throws {
+        let file = try #require(Self.whole).file
+        for r in file.roofs {
+            let at = LocalFrame(r.place), some = Array(file.corners[r.corners])
+            for f in file.fronts where abs(f.place.latitude - r.place.latitude) < 0.002 && abs(f.place.longitude - r.place.longitude) < 0.003 {
+                let p = at.metres(f.place)
+                func local(_ q: SIMD2<Double>) -> SIMD2<Double> { SIMD2(simd_dot(q - p, f.right), simd_dot(q - p, f.inward)) }
+                var long = 0.0
+                for (a, b) in zip(some, some.dropFirst()) where abs(r.sea + (a.floor + b.floor) / 2 - f.sea) < 2.5 {
+                    for side in [r.isOpenLeft ? (a.left, b.left) : nil, r.isOpenRight ? (a.right, b.right) : nil].compactMap(\.self) {
+                        let u = local(side.0), v = local(side.1), middle = (u.y + v.y) / 2
+                        guard abs(v.y - u.y) < 0.6 * abs(v.x - u.x), middle > -2, middle < 5 else { continue }
+                        long += max(0, min(max(u.x, v.x), f.rightEnd) - max(min(u.x, v.x), -f.left))
+                    }
+                }
+                #expect(long < 0.7 * (f.left + f.rightEnd), "\(f.place): \(long) m")
+            }
+        }
+    }
+
     /// But the Gotthard's road tunnel is one tube for both, and has one wide mouth at Göschenen; so has the Vedeggio–Cassarate.
     @Test func oneTubeForBothHasOneMouth() throws {
         let file = try #require(Self.whole).file
