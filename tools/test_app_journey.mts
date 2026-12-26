@@ -827,7 +827,7 @@ await testAsync('live-engine say, journey-actions copy, journey-map rail tunnels
   await withGlobals({ document: { getElementById: () => ({}) }, window: { setTimeout: (fn: () => void) => ((scheduled = fn), 1) } }, () =>
     withMocks([
       ['map.ts', { map, MAP_BOUNDS: [] }],
-      ['state.ts', { journey: { steps: [{ type: 'ride', path, stops: [], s: { legs: [{ line: { mode: Mode.TRAM } }] } }] } }],
+      ['state.ts', { searchState: {}, journey: { steps: [{ type: 'ride', path, stops: [], s: { legs: [{ line: { mode: Mode.TRAM } }] } }] } }],
       ['journey-steps.ts', { journeyRailParts, stepFeatures: () => [feature] }],
       ['settings.ts', { SETTINGS: { prefs: () => ({ stations3dMap: true }), onChange: () => 0 } }, SRC_URL],
     ], async () => {
@@ -1014,7 +1014,7 @@ await testAsync('trip-ends: Enter opens single place card, Back cancels & ignore
       ['map.ts', stub(['map'])], ['theme.ts', stub(['root']), SRC_URL], ['overlays.ts', stub(['setMenu'])], ['location.ts', { userLngLat: null, hereNow: () => null, hereLately: () => null, fixTime: () => 0, onceHere: (go: () => void) => go() }],
       ['search.ts', stub(['clears', 'destMarker', 'list', 'startMarker', 'toks', 'viaMarkers', 'wrap'], {
         FIELDS: ['from', 'via', 'to'], form, inputs: { from: any, via: any, to: { value: 'cafe federal', blur: nothing, addEventListener: nothing } },
-        isPlaceResult: (r: { origin?: string }) => r.origin === 'place',
+        isPlaceResult: (r: { origin?: string }) => r.origin === 'place', searchPage: { held: null, stays: null, rows: null },
       })],
       ['search-places.ts', stub(['search', 'searchKept', 'typeAhead', 'typeAheadOff'])],
       ['search-pins.ts', stub(['areaChip', 'clearPlacePins', 'filled', 'pins', 'render', 'showPlacesOnMap'], { loadPlaceSheet: () => new Promise((r) => { sheet = r; }) })],
@@ -1520,7 +1520,7 @@ async function withMapStart(early: Promise<unknown>, fn: (r: ReturnType<typeof r
       'slots.ts': { SLOTS: { list: () => [], render: (_s: string, f: (o: { update(): void }) => void) => (f({ update: () => rig.restored++ }), []) } },
       'platforms.ts': { platformLayers: () => [], platformsOnMap: false, startPlatforms: nothing, startPlatformsIfKept: nothing },
       'journey-map.ts': { ROUTE_FC: {}, routeLayers: () => ({ below: [], above: [] }), transitView: false }, 'terrain.ts': { terrainStyle: nothing },
-      'map-layers.ts': { MAP_LAYERS: { GROUPS: [] } }, 'layers.ts': { LAYERS: { kind: () => any } },
+      'map-layers.ts': { MAP_LAYERS: { GROUPS: [] } }, 'layers.ts': { LAYERS: { kind: () => any } }, 'look.ts': { lookIs13: () => false },
     }), async () => {
       rig.O = await import(new URL(`overlays.ts?start${++mapLoads}`, APP_URL).href);
       rig.O.startMapView();

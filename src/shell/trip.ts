@@ -106,6 +106,7 @@ function draw(content: Element) {
   if (following()) content.prepend(arrival);
   // (names stay as they are, but this is a word: in a span of its own it is translated)
   content.querySelectorAll('.tl-place.from strong').forEach((el) => { if (el.textContent === 'Your location') el.replaceChildren(h('span', null, 'Your location')); });
+  content.querySelectorAll('.tl-ride').forEach((li) => { if (li.querySelector('.spare.missed b')?.textContent === 'Cancelled') li.classList.add('off'); });
   // (a change's lane swings back to the middle, where the next ride's line is)
   content.querySelectorAll('.lad-jog svg').forEach((svg) => svg.firstElementChild?.setAttribute('d', 'M29 0C29 24 14 8 14 24'));
   paint();

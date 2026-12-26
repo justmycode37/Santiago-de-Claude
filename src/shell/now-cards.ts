@@ -234,9 +234,9 @@ export function cardsOf(host: HTMLElement, moving: () => Iterable<Element>, wake
       place = where;
       if (!(at && here && distM(at, here) < 10)) here = at;
     },
-    /** When a connection can be reached no more: another one takes its place. */
     /** Seconds until a card that had no answer is asked again. */
     next: () => (here && online() ? plans.next(cards.map((c) => c.target.id)) : Infinity),
+    /** When a connection can be reached no more: another one takes its place. */
     goes: () => cards.flatMap((c) => c.options).filter((o) => !isWalk(o)).map((o) => o.leave + GRACE_S),
   };
 }

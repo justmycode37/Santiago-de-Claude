@@ -3,7 +3,7 @@ import { map } from './map.ts';
 import { root } from '../theme.ts';
 import { setMenu } from './overlays.ts';
 import { fixTime, hereLately, onceHere, userLngLat } from './location.ts';
-import { FIELDS, clears, destMarker, form, inputs, isPlaceResult, list, startMarker, toks, viaMarkers, wrap,
+import { FIELDS, clears, destMarker, form, inputs, isPlaceResult, list, searchPage, startMarker, toks, viaMarkers, wrap,
   type SearchField, type SearchResult, type TripField } from './search.ts';
 import { search, searchKept, typeAhead, typeAheadOff } from './search-places.ts';
 import { areaChip, clearPlacePins, filled, loadPlaceSheet, pins, render, showPlacesOnMap } from './search-pins.ts';
@@ -33,6 +33,7 @@ import { nowMs } from '../now.ts';
 import { defineKey } from '../store.ts';
 import { fromSwiss, swissDate, swissHm } from '../swiss-time.ts';
 import { SETTINGS } from '../settings.ts';
+import { lookIs13 } from '../shell/look.ts';
 export { sameEnds };
 export type TimeMode = 'dep' | 'arr';
 export interface JourneyQuery { mode: TimeMode; date: string; time: string; at?: number }
@@ -61,12 +62,16 @@ const MODE_KEY = defineKey<TimeMode>('timeMode', {
 });
 /** Another via is being entered, below the ones there are. */
 let viaMore = false;
+/** One of several vias is being changed (the new look): its place in the row, else -1. */
+let viaAt = -1;
 let tMode: TimeMode = 'dep', timeOpener: HTMLElement | null = null, madeInert: HTMLElement[] = [], userMove = false, openingId = 0;
 export const dateValue = (ms: number) => swissDate(ms), rememberMode = (mode: TimeMode) => { MODE_KEY.set(mode); };
+export function whenWords({ mode, date, time }: JourneyQuery) {
+  const noon = date ? fromSwiss(date, '12:00') : NaN, day = date && date !== dateValue(nowMs()) && Number.isFinite(noon) ? ' ' + dayLabel(noon) : '';
+  return !date && !time ? 'Leave now' : `${mode === 'arr' ? 'Arrive by' : 'Leave'} ${time || ''}${day}`.replace(/\s+/g, ' ');
+}
 export function updateWhenChip() {
-  const { mode, date, time } = journey.query, noon = date ? fromSwiss(date, '12:00') : NaN;
-  const day = date && date !== dateValue(nowMs()) && Number.isFinite(noon) ? ' ' + dayLabel(noon) : '';
-  byId('whenText').textContent = !date && !time ? 'Leave now' : `${mode === 'arr' ? 'Arrive by' : 'Leave'} ${time || ''}${day}`.replace(/\s+/g, ' ');
+  byId('whenText').textContent = whenWords(journey.query);
   byId('whenChip').hidden = byId('journeyPrefs').hidden = !journey.dest;
   byId('viaChip').hidden = !journey.dest || viasOf(journey.via).length >= MAX_VIAS || (has('via-open') && !pointOf('via')) || !KANTE.has('via');
 }
@@ -75,7 +80,7 @@ const setTMode = (m: TimeMode) => ((tMode = m),
 const setTimeOpen = (open: boolean) => ([tSheet, tDim].forEach((el) => el.classList.toggle('open', open)),
   attr(tSheet, 'aria-hidden', String(!open)), attr(tSheet, 'aria-modal', open ? 'true' : null), (tSheet.inert = !open));
 function openTimeSheet(mode: TimeMode) {
-  if (!journey.dest) return;
+  if (!journey.dest && !lookIs13()) return;
   setTMode(mode);
   const ref = journey.conn ? (mode === 'arr' ? journey.conn.t1 : journey.conn.t0) : nowMs(), sw = journey.query.mode !== mode && !!journey.conn;
   [tDate.value, tTime.value] = [sw ? dateValue(ref) : journey.query.date || dateValue(ref), sw ? swissHm(ref) : journey.query.time || swissHm(ref)];
@@ -97,13 +102,20 @@ export function closeTimeSheet() {
   [madeInert, timeOpener] = [[], null];
 }
 const timeLayer = LAYERS.kind('time', { within: ['plan'], close: closeTimeSheet });
-const applyQuery = (q: JourneyQuery) => (
-  closeTimeSheet(), (journey.join = null), journey.dest && (rememberMode((journey.query = q).mode), planChanged(), startJourney(journey.dest, true)));
+export const applyQuery = (q: JourneyQuery) => (
+  closeTimeSheet(), (journey.join = null), (journey.dest || lookIs13()) && (rememberMode((journey.query = q).mode), planChanged(), updateWhenChip(),
+    journey.dest ? startJourney(journey.dest, true) : renderSheet())); // (the new look: a time before there is a destination)
 /** (the via's field has the only via; with several, each has a row of its own and the field is for one more) */
 export const pointOf = (f: SearchField) => (f === 'from' ? searchState.tripStart : f !== 'via' ? journey.dest : viaMore || journey.via?.next ? null : journey.via);
 export const setField = (f: SearchField, text: string) => void ((inputs[f].value = text), clears[f].classList.toggle('show', !!text));
-export const blurSearch = () => (FIELDS.forEach((f) => inputs[f].blur()),
-  void (document.activeElement instanceof HTMLElement && list.contains(document.activeElement) && document.activeElement.blur()));
+let leave: (f: SearchField) => void = () => {};
+export function blurSearch() {
+  const { held } = searchPage;
+  searchPage.held = null;
+  FIELDS.forEach((f) => inputs[f].blur());
+  if (document.activeElement instanceof HTMLElement && list.contains(document.activeElement)) document.activeElement.blur();
+  if (held && has('searching')) leave(held); // (the page stood without its field in focus)
+}
 export const closeSearch = () => (list.classList.remove('open'), blurSearch());
 const haltSearch = (ta = false, close = false, dropPins = false) => (
   clearTimeout(searchState.debounce), searchState.reqId++, ta && typeAheadOff(), close && closeSearch(), dropPins && clearPlacePins());
@@ -173,6 +185,18 @@ export function setStart(r: JourneyDest | null, fly?: boolean): boolean {
 }
 export const viaPlaces = () => KANTE.has('via_place');
 export const closeEmptyVia = () => void (!pointOf('via') && ((viaMore = false), showVias()));
+/** A field of the new look's search page: `at` changes that via, without it one more is added. */
+export function openField(f: SearchField, at = -1) {
+  bodyCls.add('searching');
+  viaAt = f === 'via' ? at : -1;
+  if (f === 'via') {
+    viaMore = at < 0 && !!journey.via;
+    showVias();
+    bodyCls.add('via-open');
+  }
+  setField(f, '');
+  document.activeElement === inputs[f] ? render() : inputs[f].focus({ preventScroll: true });
+}
 const fillStay = (select: HTMLSelectElement, text: HTMLElement, stayS: number) => {
   select.querySelector('option[data-own]')?.remove();
   select.value = String(stayS);
@@ -220,6 +244,7 @@ export function showVias() {
 /** A via picked in the field or on the map: in place of the one in the field, or after those there are (`more`: after them anyway). */
 export function putVia(v: JourneyVia, more = false) {
   const vias = viasOf(journey.via), at = more ? null : pointOf('via') as JourneyVia | null;
+  if (!more && viaAt >= 0 && vias.length > 1 && vias[viaAt]) return void setVia(chainVias(vias.map((x, i) => (i === viaAt ? { ...v, stayS: x.stayS } : x))));
   if (at) return void setVia({ ...v, stayS: at.stayS });
   let been = 0; // (one you rode past is not gone back to for the new one)
   while (viaDone(false, been)) been++;
@@ -230,7 +255,7 @@ export function putVia(v: JourneyVia, more = false) {
 export function setVia(v: JourneyVia | null, plan = true): true {
   const was = journey.via;
   if (plan) journey.join = null;
-  [journey.via, viaMore] = [v, false];
+  [journey.via, viaMore, viaAt] = [v, false, -1];
   showVias();
   if (plan) bodyCls.remove('via-edit');
   const origin = journey.origin?.query && viasKept(v, was) ? journey.origin : undefined;
@@ -300,7 +325,9 @@ export function start() {
     new ResizeObserver(() => (layoutTop(), has('journey-mode') && placeSheet(sheetDetent, true))));
   layoutTop();
   const viaRow = inputs.via.closest('.trip-row')!, pinning = () => toks.via.classList.contains('armed') || has('pin-dragging');
-  const leaveField = (f: SearchField, to?: EventTarget | null) => {
+  const leaveField = (leave = (f: SearchField, to?: EventTarget | null) => {
+    if (searchPage.held && searchPage.stays?.(f, to ?? null)) return;
+    searchPage.held = null;
     const closed = () => (searchLayer.closed(), (filled.field = null));
     document.hasFocus() ? closed() : on(window, 'focus', () => !FIELDS.some((g) => document.activeElement === inputs[g]) && closed(), { once: true });
     list.classList.remove('open');
@@ -310,7 +337,7 @@ export function start() {
     const p = pointOf(f);
     if (p || (f === 'from' && journey.dest)) setField(f, p ? p.title : '');
     else if (f === 'via' && !inEl(viaRow, to ?? null) && !pinning()) closeEmptyVia();
-  };
+  });
   on<FocusEvent>(list, 'focusout', (e) => !inEl(list, e.relatedTarget) && !FIELDS.some((g) => inputs[g] === e.relatedTarget) && leaveField(searchState.field));
   const clearPopups = () => (setMenu(false), armPin(null), pinMenu.remove());
   for (const f of FIELDS) {
@@ -327,6 +354,7 @@ export function start() {
       searchLayer.open();
       if (journey.join?.asking) journey.join = null; // left without a start: joinTrip() sets it after its own focus
       searchState.field = f;
+      if (searchPage.stays) searchPage.held = f;
       bodyCls.add('searching');
       clearPopups();
       loadPlaces();
