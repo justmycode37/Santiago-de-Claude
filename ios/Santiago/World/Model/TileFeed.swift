@@ -1458,8 +1458,8 @@ nonisolated final class TileShelf: Sendable {
             if let k = Self.parseKey(f.url.lastPathComponent) {
                 total += f.size
                 valid.append((f.url, k, f.size, f.at))
-            } else if !f.url.lastPathComponent.hasPrefix(".") {
-                // Always clean up unparseable files that no TileKey can ever address (skipping dot-prefixed atomic write temp files).
+            } else if Date().timeIntervalSince(f.at) > 3600 {
+                // What no key names is never read. (Not what is new: a tile being written lies here under another name until it is whole, "14-1-1.sb-…", and would be lost.)
                 try? FileManager.default.removeItem(at: f.url)
             }
         }

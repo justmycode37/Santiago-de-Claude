@@ -5418,6 +5418,22 @@ import Testing
         #expect(present == count, "concurrent read misses must never cancel writeAsync (survived \(present)/\(count) on disk)")
     }
 
+    /// The first write in a folder has it tidied. A tile that is being written just then lies there under another name until it is whole: that is no rubbish.
+    @Test func tidyingLeavesWhatIsBeingWritten() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "shelf-tidy-\(UUID().uuidString)"), folder = root.appending(path: "glyphs-2")
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let writing = folder.appending(path: "2-9-0.sb-289b8a9c-NV1CAQ"), rubbish = folder.appending(path: "2-8-0.sb-289b8a9c-CoPvjL")
+        for f in [writing, rubbish] { try Data([1, 2, 3]).write(to: f) }
+        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -7200)], ofItemAtPath: rubbish.path)
+        var w = TileBlob.Writer()
+        w.add([UInt8](repeating: 1, count: 64))
+        let shelf = TileShelf(folder: root, name: "glyphs", version: 2, limit: 20_000_000)
+        shelf.write(TileKey(2, 0, 0), try w.blob())
+        for _ in 0..<2000 where FileManager.default.fileExists(atPath: rubbish.path) { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(!FileManager.default.fileExists(atPath: rubbish.path) && FileManager.default.fileExists(atPath: writing.path))
+    }
+
     /// Item 4b: Warm-start local-settle gates hold transient non-land network requests while on-disk fine terrain finishes mounting
     /// (Gate A) and hold farther remote slow/building requests while closer on-disk cells finish mounting (Gate B) so warm starts
     /// make 0 network requests once parts settle, while cold starts and nearer uncached cells suffer 0 ms delay.
