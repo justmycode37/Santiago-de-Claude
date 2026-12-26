@@ -2,7 +2,7 @@
 import collections, json, math
 import numpy as np
 from scipy.spatial import cKDTree
-import bridge_build, bridge_scan
+import bridge_build, bridge_scan, bridge_walls
 from bridge_file import FOOT, PYLON
 from bridge_gaps import APART, LANE, MOTORWAY, NARROW, PATH, RAIL, ROAD, ROADS, STAIRS, TRAM, _heights, at, loose, run
 from bridge_ends import _near, off_its_way
@@ -21,6 +21,8 @@ TOGETHER = 0.06
 ROOM, ALONG, BENT = 3.6, 16, 1.0
 # Metres a lane may reach over its slab's edge, and for how long: where two part, the edge has to cross one of them.
 IN_LANE, CROSSES = 0.3, 12
+# How much of a covered bridge's length its deck may reach through a wall: a corner of a house, where two meet.
+OUT_FOR = 0.2
 OTHERS = {"rail": "railway", "light_rail": "railway", "subway": "railway", "narrow_gauge": "narrow gauge", "tram": "tram", "funicular": "funicular"}
 WAYS = {**dict.fromkeys(("motorway", "motorway_link", "trunk", "trunk_link"), "motorway"), **dict.fromkeys(("primary", "secondary", "tertiary", "primary_link", "secondary_link", "tertiary_link"), "main road"),
         **dict.fromkeys(("residential", "unclassified", "living_street", "service", "road", "pedestrian"), "street"), **dict.fromkeys(("cycleway", "footway", "steps"), "foot, cycle"), **dict.fromkeys(("track", "path", "bridleway"), "track, path")}
@@ -159,6 +161,26 @@ def edge_in_lane(f):
             w = int(np.where(wrong, beyond, 0).argmax())
             out.append((int(wrong.sum()), int((wrong & (beyond <= f["width"][i])).sum()), float(beyond[w]), f"{f['id'][i]:08X}", *q[w].tolist()))
     return sum(o[1] for o in out), sum(o[0] - o[1] for o in out), sorted(out, reverse=True)
+
+
+def in_walls(f, lines, survey, cache):
+    """Decks of covered bridges that stick out through the walls of their house, for `OUT_FOR` of their length. - Returns: what is wrong"""
+    roofed = bridge_walls.covered(survey)
+    its = [i for i in range(len(lines)) if int(f["id"][i]) in roofed]
+    found, bad, inside, at_all = bridge_walls.houses(cache, survey), [], 0, 0
+    first, alone = f["body_first"], {k for k, n in collections.Counter(f["body"][f["body"] >= 0].tolist()).items() if n == 1}
+    for i in its:
+        k = int(f["body"][i])
+        if k >= 0 and k not in alone: continue
+        q = f["spine"][first[k]:first[k + 1]]
+        l = np.column_stack([*metres(q[:, 0], q[:, 1]), q[:, 2:]]) if k >= 0 else np.column_stack([lines[i], np.broadcast_to(f["width"][i] / 2 + f["margins"][i], (len(lines[i]), 2))])
+        if (r := bridge_walls.room(l[:, :3], found)) is None: continue
+        s, *wall = r
+        out = np.maximum(*(np.interp(s, run(l), l[:, c]) - w for c, w in zip((3, 4), wall)))
+        inside, at_all = inside + 1, at_all + (out > 0.05).any()
+        if (out > 0.05).mean() > OUT_FOR: bad.append((float(np.median(out[out > 0.05])), f"{f['id'][i]:08X} ({NAMES[f['way'][i]]}, {run(l)[-1]:.0f} m) sticks out of its house by {np.median(out[out > 0.05]):.1f} m, over {(out > 0.05).mean() * 100:.0f} % of its length"))
+    print(f"  {len(its)} covered bridges, {inside} of them between the walls of a house: {at_all} decks go through a wall somewhere, {len(bad)} for more than a {round(1 / OUT_FOR)}th of their length")
+    return [w for _, w in sorted(bad, reverse=True)]
 
 
 def doubled(f, lines):
