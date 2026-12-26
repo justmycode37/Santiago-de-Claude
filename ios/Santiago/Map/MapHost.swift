@@ -764,7 +764,7 @@ final class MapHost: NSObject {
         room.again(in: s)
         tunnels.again(in: s, theme)
         if let world { enter(world, s) }
-        if !showsFlat || !plans.isEmpty { hideGround() }
+        if !showsFlat || !showsFlatNames || !plans.isEmpty { hideGround() }
     }
 
     /// The world in 3D, once there is one.
@@ -774,17 +774,18 @@ final class MapHost: NSObject {
             if let style { for l in worldLayers { style.removeLayer(l) } }
             worldLayers = []
             if let style, let world { enter(world, style) }
-            if world == nil { showsFlat = true; hideBehindLand(for: 0) } else { namesSoon() }
+            if world == nil { (showsFlat, showsFlatNames) = (true, true); hideBehindLand(for: 0) } else { namesSoon() }
         }
     }
 
     private var worldLayers: [MLNStyleLayer] = []
-    /// Over everything of the map's own; what looks at the ground lies right on it, under the lines and shapes.
+    /// Over everything of the map's own but its names: those are seen until the world has written its own. What looks at the ground lies right on it, under the lines and shapes.
     private func enter(_ world: MapWorld, _ s: MLNStyle) {
         let top = world.layer(), over = MapStyle.overGround(s.layers, ours: Set(shapes.flatMap { $0.layers.map(\.identifier) } + [Self.veil]))
-        s.addLayer(top)
         worldLayers = [top]
+        // (the ground's first: without shapes what lies over it may be the first name)
         if let over, let ground = world.ground() { s.insertLayer(ground, below: over); worldLayers.append(ground) }
+        if let name = s.layers.first(where: { Self.isName($0) }) { s.insertLayer(top, below: name) } else { s.addLayer(top) }
     }
 
     /// Whether the flat map and the layers' shapes are drawn: the world hides them where it covers them.
@@ -792,10 +793,13 @@ final class MapHost: NSObject {
         didSet {
             guard showsFlat != oldValue else { return }
             hideGround()
-            if showsFlat { namesSoon() }
             for s in surfaces { s.layer?.groundChanged() }
         }
     }
+    /// Whether the flat map's names are drawn, over the world too: until its own stand.
+    var showsFlatNames = true { didSet { if showsFlatNames != oldValue { hideGround(); if showsFlatNames { namesSoon() } } } }
+    /// (the signs of the tunnels lie on the ground, and go with it)
+    private static func isName(_ l: MLNStyleLayer) -> Bool { l is MLNSymbolStyleLayer && l.identifier != TunnelSigns.id }
     /// Who draws as on a plan, on a ground that steps back.
     private var plans: Set<ObjectIdentifier> = []
     /// Where each layer of the ground begins that is not drawn now.
@@ -813,7 +817,7 @@ final class MapHost: NSObject {
         guard let style else { return }
         let ours = Set(shapes.flatMap { $0.layers.map(\.identifier) } + [world?.identifier, Self.veil].compactMap(\.self)), hides = plans.isEmpty ? [] : MapStyle(theme).hides.union([TunnelSigns.id])
         for l in style.layers where !ours.contains(l.identifier) {
-            if !showsFlat || hides.contains(l.identifier) {
+            if !(Self.isName(l) ? showsFlatNames : showsFlat) || hides.contains(l.identifier) {
                 if began[l.identifier] == nil { (began[l.identifier], l.minimumZoomLevel) = (l.minimumZoomLevel, MapStyle.never) }
             } else if let from = began.removeValue(forKey: l.identifier) { l.minimumZoomLevel = from }
         }
@@ -1205,7 +1209,7 @@ final class MapHost: NSObject {
             a.view?.placeName(theme: theme, animated: true)
         }
         // (hidden, it is not laid out; when it comes back it has its own names in place of the world's)
-        if showsFlat {
+        if showsFlatNames {
             var taken = owners.compactMap { $0.nameRoom(theme) }
             // (its place on the map is another in every frame of a move: only at rest)
             if !isMoving, let c = credit {

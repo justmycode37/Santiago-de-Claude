@@ -146,7 +146,7 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     @ObservationIgnored private var isStarted = false
     @ObservationIgnored private var isSettled = false
     @ObservationIgnored private var unsettledAt = ContinuousClock.now
-    @ObservationIgnored private var plan: LocationPlan?
+    @ObservationIgnored private(set) var plan: LocationPlan?
 
     private func unsettle() { (isSettled, unsettledAt) = (false, .now) }
 
@@ -154,7 +154,7 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         let needs = needs.values.reduce(into: Set<LocationNeed>()) { $0.formUnion($1) }
         goOnUnseen(LocationPlan.goesOnUnseen(tracking: tracking, needs: needs))
         guard isStarted else { return }
-        let next = LocationPlan.of(tracking: tracking, needs: needs, isInFront: isInFront, isSettled: isSettled)
+        let next = LocationPlan.of(tracking: tracking, needs: needs, isInFront: isInFront, isSettled: isSettled || !isPrecise) // (without "Precise Location" no better one is to be had)
         guard next != plan else { return }
         let was = plan
         plan = next
@@ -210,7 +210,7 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         location = CLLocation(coordinate: c, altitude: 0, horizontalAccuracy: 8, verticalAccuracy: -1, timestamp: Date())
     }
 
-    @ObservationIgnored private var isSimulated = false
+    @ObservationIgnored private(set) var isSimulated = false
 
     private func stop() {
         (isStarted, plan) = (false, nil)

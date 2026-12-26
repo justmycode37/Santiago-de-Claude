@@ -33,7 +33,10 @@ final class TrafficModels {
         fileprivate(set) var pages: [Int] = []
         fileprivate var coming: Opened?
         fileprivate(set) var seen = -Double.infinity
+        /// When it was asked for last; endless: never again.
         fileprivate var tried = -Double.infinity
+        /// It could not be read, and has not come since: its cars are plain shapes in their line's colour, also while it is tried again.
+        fileprivate(set) var hasFailed = false
         /// It is being read; and when there was no room for it, how much it needs: it is not read again before there is.
         fileprivate var reading: Task<Void, Never>?
         fileprivate(set) var needs: (pages: Int, bytes: Int)?
@@ -69,6 +72,8 @@ final class TrafficModels {
     /// Seconds after which what nobody sees goes when its room is wanted; and in which one that has come takes the plain shape's place.
     var idle = 6.0
     private static let comes = 0.25
+    /// Seconds after which a file that could not be read is tried once more.
+    var again = 30.0
 
     init(files: @escaping Files = TrafficModels.bundled) { self.files = files }
 
@@ -121,7 +126,9 @@ final class TrafficModels {
     var isMoving: Bool { isStale || kinds.contains { $0.state == .copying || $0.born != nil } }
 
     /// Whether there is a model of this car, or will be: without one it stays a plain shape in its line's colour.
-    func has(_ car: Int) -> Bool { !tables.isEmpty && kindOf.indices.contains(car) && kinds[kindOf[car]].state != .broken }
+    func has(_ car: Int) -> Bool { !tables.isEmpty && kindOf.indices.contains(car) && !kinds[kindOf[car]].hasFailed }
+    /// Whether some file could not be read: its cars have to be told to `want` all the same.
+    var hasFailed: Bool { kinds.contains(where: \.hasFailed) }
 
     /// How much of a car's own shape is there, 0…1: it takes the plain one's place little by little.
     func share(_ car: Int) -> Float { kinds[kindOf[car]].born.map { Float(min(1, max(0, (now - $0) / Self.comes))) } ?? 1 }
@@ -136,7 +143,7 @@ final class TrafficModels {
     /// Cars of these kinds are in the picture. (All are marked before anybody asks for room: none of them makes any.)
     func want(_ isSeen: [Bool], _ world: WorldContext) {
         for (k, is_) in zip(kinds, isSeen) where is_ { k.seen = now }
-        for (k, is_) in zip(kinds, isSeen) where is_ && k.state == .none { read(k, world) }
+        for (k, is_) in zip(kinds, isSeen) where is_ && (k.state == .none || k.state == .broken && now - k.tried > again) { read(k, world) }
     }
 
     private func read(_ k: Kind, _ world: WorldContext) {
@@ -146,15 +153,21 @@ final class TrafficModels {
         guard kinds.count(where: { $0.state == .loading }) < 2, hasRoom(k, world) else { return }
         (k.state, k.tried) = (.loading, now)
         k.reads += 1
-        k.reading = Task { [weak self, weak world, files, file = k.file, device = world.gpu.device] in
+        let files: Files = files // (with its type: the compiler forgets that it may go to another thread)
+        k.reading = Task { [weak self, weak world, file = k.file, device = world.gpu.device] in
             let out = await Self.open(file, files, device)
             // (nobody waits for it any more: `stop`)
             guard !Task.isCancelled, let self, let world else { return }
-            if let out { await arrived(k, out, world) } else { k.state = .broken }
+            if let out { await arrived(k, out, world) } else { fails(k) }
             guard !Task.isCancelled else { return }
             k.reading = nil
             world.feed.arrived()
         }
+    }
+
+    private func fails(_ k: Kind, forever: Bool = false) {
+        (k.state, k.hasFailed) = (.broken, true)
+        if forever { k.tried = .infinity }
     }
 
     /// Whether what found no room before has some now. If not, who has not been seen for a while goes, and a frame follows when its room is free, or when the next one may go;
@@ -213,17 +226,18 @@ final class TrafficModels {
 
     private func arrived(_ k: Kind, _ o: Opened, _ world: WorldContext) async {
         // (a list and a file that do not belong together: nothing of it is drawn)
-        guard Set(o.head.cars.map(\.name)) == Set(k.names), o.head.cars.count == k.cars.count, o.head.pages.count <= taken.count else { k.state = .broken; return }
+        guard Set(o.head.cars.map(\.name)) == Set(k.names), o.head.cars.count == k.cars.count, o.head.pages.count <= taken.count else { fails(k, forever: true); return }
         // (made while nobody waits; the other file that comes may need one, too)
+        var isShort = false
         while free(world).count < o.head.pages.count, pieces.contains(where: { $0 == nil }) {
-            guard let t = await Self.piece(world.gpu.device), !Task.isCancelled else { break }
+            guard let t = await Self.piece(world.gpu.device), !Task.isCancelled else { isShort = true; break }
             if let i = pieces.firstIndex(where: { $0 == nil }) { pieces[i] = t }
         }
         guard !Task.isCancelled else { return }
         let layers = free(world).prefix(o.head.pages.count)
         guard layers.count == o.head.pages.count, let slice = world.gpu.arena.take(o.shapes.count) else {
-            // (no room: `hasRoom` sees to it, in the next frame that shows one)
-            (k.needs, k.state, k.tried) = ((o.head.pages.count, o.shapes.count), .none, -.infinity)
+            // (no room: `hasRoom` sees to it, in the next frame that shows one; has the system none for a piece, nobody can say when: after a while, as with a file that cannot be read)
+            if isShort { fails(k) } else { (k.needs, k.state, k.tried) = ((o.head.pages.count, o.shapes.count), .none, -.infinity) }
             return
         }
         o.shapes.withUnsafeBytes { slice.contents.copyMemory(from: $0.baseAddress!, byteCount: $0.count) }
@@ -283,7 +297,7 @@ final class TrafficModels {
             cars[n] = Car(side: four(f.side), left: four(f.left ?? f.side), front: four(f.front), rear: four(f.rear), roof: four(f.roof), size: SIMD4(c.length, c.width, c.height, c.floor),
                           join: SIMD4(c.join[0], c.join[1], c.join[2], c.lean), turns: SIMD4(c.turns.map { $0.x + Array(repeating: 0, count: 4 - $0.x.count) } ?? [0, 0, 0, 0]), page: Float(k.pages[c.page]), born: born, turnsAt: c.turns?.z ?? 0)
         }
-        (k.state, k.coming, k.born, isStale) = (.there, nil, now, true)
+        (k.state, k.coming, k.born, k.hasFailed, isStale) = (.there, nil, now, false, true)
     }
 
     /// Another part needs memory: what has not been seen for a while goes.
@@ -300,6 +314,6 @@ final class TrafficModels {
             leaving.removeAll { own.contains($0.layer) }
         }
         // (one that could not be read may be the next time)
-        if !world.isSeen { for k in kinds where k.state == .broken { k.state = .none } }
+        if !world.isSeen { for k in kinds where k.state == .broken && k.tried < .infinity { k.tried = -.infinity } }
     }
 }

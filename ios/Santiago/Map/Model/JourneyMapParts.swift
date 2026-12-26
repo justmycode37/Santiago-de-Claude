@@ -312,9 +312,10 @@ nonisolated struct JourneyMapParts: Sendable {
         private(set) var cum = [0.0]
         private var lengths = [0.0]
 
-        init(_ c: [CLLocationCoordinate2D]) {
+        /// - Parameter cum: how far along each point is, where that is measured as another way (`LiveLine`)
+        init(_ c: [CLLocationCoordinate2D], cum own: [Double]? = nil) {
             guard c.count > 1 else { return }
-            cum = LiveGeo.cumKm(c)
+            cum = own ?? LiveGeo.cumKm(c)
             lengths.reserveCapacity(c.count)
             var y = MapFit.mercatorY(c[0].latitude)
             for (a, b) in zip(c, c.dropFirst()) {
@@ -338,6 +339,7 @@ nonisolated struct JourneyMapParts: Sendable {
         var coordinates: [CLLocationCoordinate2D]
         var measure: Measure
         init(_ c: [CLLocationCoordinate2D]) { (coordinates, measure) = (c, Measure(c)) }
+        init(_ l: LiveLine) { (coordinates, measure) = (l.points, Measure(l.points, cum: l.cum)) }
     }
 
     /// The ways of a journey's rides and walks as they were read from what the engine sent: read again only where that is another one. (The journey
@@ -352,7 +354,17 @@ nonisolated struct JourneyMapParts: Sendable {
             reads += 1
             let way = Way(JourneyGeometry.ridePath(r))
             rides[step] = (r.legs, way)
+            led.remove(step)
             return way
+        }
+        /// Those that are led.
+        private var led: Set<Int> = []
+        /// A train's as it is led over the points to its platforms (`TrackWays`); nil: the engine's again. False: it was that already.
+        mutating func lay(_ line: LiveLine?, _ r: JourneyRide, step: Int) -> Bool {
+            guard line != nil || led.contains(step) else { return false }
+            if line == nil { led.remove(step) } else { led.insert(step) }
+            rides[step] = (r.legs, line.map(Way.init) ?? Way(JourneyGeometry.ridePath(r)))
+            return true
         }
         /// (their times are others with every answer; one without a way goes straight through its stops)
         static func isSame(_ a: [Kante_V1_RideLeg], _ b: [Kante_V1_RideLeg]) -> Bool {

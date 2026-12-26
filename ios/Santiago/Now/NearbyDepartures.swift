@@ -92,12 +92,12 @@ final class NearbyDepartures {
         let hasMoved = anchor.map { here.distance(from: CLLocation(latitude: $0.latitude, longitude: $0.longitude)) > Self.moved } ?? true
         if !hasMoved, !force, let refreshed, refreshed.duration(to: .now) < .seconds(after) { return }
         version += 1
-        let request = version
+        let request = version, was = anchor
         if anchor?.latitude != c.latitude || anchor?.longitude != c.longitude { anchor = c }
         if stops.isEmpty, phase != .loading, hasMoved { phase = .loading }
         let near = await directory.nearestStops(to: c, count: 3)
         guard request == version else { return }
-        guard !Task.isCancelled else { return anchor = nil } // (left while it was looked up: anew when the page is back)
+        guard !Task.isCancelled else { return (anchor, refreshed) = (was, nil) } // (left while it was looked up: anew when the page is back)
         guard !near.isEmpty else { stops = []; phase = .noStops; refreshed = .now; return }
         if !near.elementsEqual(stops, by: { $0.looksLike($1.stop) }) {
             stops = near.map { s in Stop(stop: s, failed: stops.first { $0.id == s.id }?.failed ?? false) }

@@ -190,7 +190,11 @@ struct MapHostTests {
         world.sight = MLNBackgroundStyleLayer(identifier: "one-sight")
         host.world = world
         let all = (host.view.map.style?.layers ?? []).map(\.identifier), at = try #require(all.firstIndex(of: "one-sight")), first = try #require(all.firstIndex(of: way))
-        #expect(at < first && all.last == "one")
+        #expect(at < first)
+        // (the world over that, and under the flat map's names)
+        let one = try #require(all.firstIndex(of: "one"))
+        #expect(one > first && all[(one + 1)...].count > 5 && one > all.firstIndex(of: MapStyle.shapes) ?? all.count)
+        #expect(host.view.map.style?.layers.enumerated().allSatisfy { ($0.element is MLNSymbolStyleLayer && $0.element.identifier != TunnelSigns.id) == ($0.offset > one) } == true)
         #expect(at < (all.firstIndex(of: MapStyle.shapes) ?? all.count))
         host.world = nil
         #expect(host.view.map.style?.layers.contains { $0.identifier == "one-sight" } == false)
@@ -336,7 +340,12 @@ struct MapHostTests {
         let way = try #require(layer.surface.shapes["way"]?.layers.first?.identifier), before = seen()
         host.world = World("one")
         host.showsFlat = false
-        #expect(seen().allSatisfy { ["one", "veil"].contains($0.key) || $0.value == MapStyle.never })
+        // (its names are seen until the world has its own)
+        let names = Set((host.view.map.style?.layers ?? []).filter { $0 is MLNSymbolStyleLayer && $0.identifier != TunnelSigns.id }.map(\.identifier)), others = ["one", "veil"]
+        #expect(names.count > 5 && seen().allSatisfy { others.contains($0.key) || ($0.value == MapStyle.never) != names.contains($0.key) })
+        #expect(seen().filter { names.contains($0.key) } == before.filter { names.contains($0.key) })
+        host.showsFlatNames = false
+        #expect(seen().allSatisfy { others.contains($0.key) || $0.value == MapStyle.never })
         layer.surface.setShapes([line("way", .journey) { $0.zooms = ZoomSpan(from: 9) }, line("new", .journey)])
         #expect(layer.surface.shapes["new"]?.layers.first?.minimumZoomLevel == MapStyle.never)
         model.style = .satellite
@@ -347,7 +356,7 @@ struct MapHostTests {
         #expect(seen()["one"] == nil && seen()["two"] != nil)
         layer.surface.setShapes([])
         host.world = nil
-        #expect(host.showsFlat && seen() == before.filter { $0.key != way })
+        #expect(host.showsFlat && host.showsFlatNames && seen() == before.filter { $0.key != way })
     }
 
     /// Under the world in 3D the way behind a traveller goes on every second: the flat map gets it when it is seen again.
@@ -770,6 +779,22 @@ struct MapHostTests {
         }
     }
 
+    /// Looks at a sign in each frame the map draws, once all that lies over it has its place for that frame, until its place has gone 60 points and the map is at rest.
+    /// (Not every few milliseconds: a slow Mac draws the whole way in a frame or two, and between two looks it was over.)
+    /// - Returns: how far the sign was from its place at most; nil: it never got there
+    private func farthest(_ sign: PlacedMarker, from place: CLLocationCoordinate2D, since start: CGFloat) async -> CGFloat? {
+        let map = host.view.map, own = map.onFrame
+        var off = 0.0 as CGFloat, way = start - host.view.point(for: place).y
+        map.onFrame = {
+            own?()
+            let now = host.view.point(for: place).y
+            way = start - now
+            off = max(off, abs((sign.view?.center.y ?? .infinity) - now))
+        }
+        defer { map.onFrame = own }
+        return await until { way > 60 && host.isAtRest } ? off : nil
+    }
+
     /// The sheet comes up right after the map was sent to a place: only the edge moves, and a sign goes with its place, not only once all is at rest.
     @Test(arguments: [0.0, 50]) func signsGoWithTheMapWhileOnlyTheSheetMoves(pitch: Double) async throws {
         #expect(await until { layer.settled > 0 })
@@ -780,16 +805,11 @@ struct MapHostTests {
             let sign = try #require(layer.surface.markers["place"])
             #expect(await until { sign.view != nil })
             #expect(await until { host.isAtRest })
-            let start = host.view.point(for: Self.hb).y, settled = layer.settled
+            let start = host.view.point(for: Self.hb).y
             model.setCamera(center: Self.hb, zoom: 16, pitch: pitch, duration: 0) // (sent there: it goes with the sheet)
             model.insets.bottom = 450
-            var goes = false
-            #expect(await until {
-                let now = host.view.point(for: Self.hb).y
-                if layer.settled == settled, start - now > 60, let v = sign.view, abs(v.center.y - now) < 20 { goes = true }
-                return goes || layer.settled > settled
-            })
-            #expect(goes, "it stands where it was until the map is at rest")
+            let off = try #require(await farthest(sign, from: Self.hb, since: start))
+            #expect(off < 20, "it stands where it was until the map is at rest")
         }
     }
 
@@ -800,15 +820,16 @@ struct MapHostTests {
         try await inWindow {
             let far = Self.c(7.44, 46.95)
             layer.surface.setMarkers([marker("goal", far)])
+            let landing = host.freeRect.midY // (the flight ends in the middle of what is free as it begins)
             model.setCamera(center: far, zoom: 15, duration: 1.2, curve: .flight())
             let lands = host.debugLands
             #expect(lands != nil)
             for foot in [300.0, 350, 400, 450] { model.insets.bottom = foot; #expect(host.debugLands == lands) }
             #expect(await until { host.debugLands == nil })
-            let now = host.view.point(for: far)
-            #expect(abs(now.y - host.freeRect.midY) < 2 && abs(host.frame.zoom - 15) < 0.01)
-            let sign = try #require(layer.surface.markers["goal"])
-            #expect(await until { sign.view.map { abs($0.center.y - now.y) < 20 } == true })
+            // (it has landed, and only the edge moves now: until the map is at rest again)
+            let sign = try #require(layer.surface.markers["goal"]), off = try #require(await farthest(sign, from: far, since: landing))
+            #expect(off < 20, "it stands where it was until the map is at rest")
+            #expect(await until { abs(host.view.point(for: far).y - host.freeRect.midY) < 2 && abs(host.frame.zoom - 15) < 0.01 })
         }
     }
 

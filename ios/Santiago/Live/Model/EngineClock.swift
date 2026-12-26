@@ -45,4 +45,9 @@ nonisolated enum StreamWatch {
     static func stalled(lastStream: Date?, started: Date, now: Date) -> Bool {
         now.timeIntervalSince(max(lastStream ?? started, started)) > stallAfter
     }
+
+    /// How long until the engine is asked again (s): `usual` after an answer; after failures 2 s, then twice as long each time, up to `usual`.
+    static func pause(afterFails fails: Int, usual: Double) -> Double {
+        fails > 0 ? min(usual, pow(2, Double(min(fails, 6)))) : usual
+    }
 }

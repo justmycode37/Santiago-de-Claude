@@ -48,6 +48,7 @@ final class LiveSessionTests: XCTestCase {
         nonisolated(unsafe) static var plan: () -> Kante_V1_PlanResponse? = { nil } // (nil: no internet)
         nonisolated(unsafe) static var trip: Kante_V1_Trip? // (nil: no internet for that either)
         nonisolated(unsafe) static var vehicles: Kante_V1_VehiclesResponse?
+        nonisolated(unsafe) static var vehiclesFailed = 0 // (so many questions for them)
 
         override class func canInit(with request: URLRequest) -> Bool { true }
         override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
@@ -60,6 +61,7 @@ final class LiveSessionTests: XCTestCase {
             default: nil
             }
             guard let answer else {
+                if request.url?.lastPathComponent == "Vehicles" { Self.vehiclesFailed += 1 }
                 client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
                 return
             }
@@ -131,9 +133,9 @@ final class LiveSessionTests: XCTestCase {
         return Fx.journey(id, [there, Town.ride(id, a, b, category: "IC", mode: .rail)].compactMap { $0 })
     }
     /// Until `is` holds, a few seconds at most.
-    private func until(_ what: String, _ holds: () async -> Bool) async {
+    private func until(_ what: @autoclosure () -> String, _ holds: () async -> Bool) async {
         for _ in 0..<500 { if await holds() { return }; try? await Task.sleep(for: .milliseconds(10)) }
-        XCTFail("never: \(what)")
+        XCTFail("never: \(what())") // (as it is by then)
     }
 
     func testAnAnswerForTheJourneyBeforeIsNotForTheNewOne() async throws {
@@ -969,7 +971,6 @@ final class LiveSessionTests: XCTestCase {
         window.rootViewController = UIHostingController(rootView: TrackingScreen(journeyID: "a").environment(app!).environment(app.settings).environment(app.location)
             .environment(search).environment(app.journeys).outdoorStores(app).addonStores(app, search).liveStores(live))
         window.isHidden = false
-        defer { window.isHidden = true }
         await until("it is followed") { live.tracking.currentStep != nil }
         live.tracking.camera.pause()
         app.journeys.focusedPart = 1
@@ -1022,6 +1023,39 @@ final class LiveSessionTests: XCTestCase {
         vehicles.show(line: nil)
     }
 
+    /// A train waits for the way over the points to its platform, a tram for nothing; and what was still being laid when another view or none is looked at is dropped.
+    func testATrainWaitsForItsTracks() async throws {
+        func vehicle(_ id: String, _ mode: Kante_V1_Mode) -> Kante_V1_Vehicle {
+            .with {
+                ($0.tripID, $0.serviceDate, $0.line, $0.from, $0.to) = (id, "2026-12-08", Fx.line("6", category: "S", mode: mode), Kante_V1_Coord(Town.at(0, 0)), Kante_V1_Coord(Town.at(500, 0)))
+                $0.way.path = Polyline.encode([Town.at(0, 0), Town.at(500, 0)], precision: Polyline.hopPrecision)
+            }
+        }
+        defer { Wire.vehicles = nil }
+        wire()
+        let p = Town.at(0, 0), trips: Set = ["tram|2026-12-08", "train|2026-12-08"]
+        func box(_ east: Double) -> LiveBox { LiveBox(south: p.latitude - 0.02, west: p.longitude + east - 0.02, north: p.latitude + 0.02, east: p.longitude + east + 0.02) }
+        /// What is done while the train's way is looked for, and what is on the map after that.
+        func shown(_ meanwhile: (LiveVehiclesStore) -> Void) async -> [String] {
+            Wire.vehicles = .with { $0.vehicles = [vehicle("tram", .tram), vehicle("train", .rail)] }
+            let (opened, open) = AsyncStream.makeStream(of: Void.self)
+            let vehicles = LiveVehiclesStore(app: app, kante: wired, ways: TrackWays { for await _ in opened { break }; return nil })
+            vehicles.watch(trips: trips, view: box(0))
+            await until("the tram is there") { vehicles.vehicles.map(\.id) == ["tram|2026-12-08"] }
+            meanwhile(vehicles)
+            open.yield()
+            for _ in 0..<30 where vehicles.vehicles.count < 2 { try? await Task.sleep(for: .milliseconds(10)) }
+            defer { vehicles.watch(trips: nil); vehicles.stop() }
+            return vehicles.vehicles.map(\.id).sorted()
+        }
+        let both = await shown { _ in }
+        XCTAssertEqual(both, trips.sorted())
+        let none = await shown { $0.stop() }
+        XCTAssertEqual(none, [])
+        let other = await shown { Wire.vehicles = .with { $0.vehicles = [vehicle("tram", .tram)] }; $0.watch(trips: trips, view: box(1)) }
+        XCTAssertEqual(other, ["tram|2026-12-08"])
+    }
+
     /// Turned on, a map near enough shows them, and asks the app's engine for them (in a test never the real one).
     func testTheMapsVehiclesComeFromTheAppsEngine() async {
         defer { Wire.vehicles = nil }
@@ -1043,6 +1077,45 @@ final class LiveSessionTests: XCTestCase {
         app.settings.settings.liveVehicles = false
         vehicles.update()
         XCTAssertTrue(vehicles.vehicles.isEmpty, "turned off")
+    }
+
+    /// The first question gets lost, as in a tunnel, and the map does not move: they are there a moment later, not with the next turn (15 s).
+    func testAFirstQuestionThatGotLostIsSoonAskedAgain() async {
+        defer { Wire.vehicles = nil }
+        (Wire.vehicles, Wire.vehiclesFailed) = (nil, 0)
+        wire()
+        app.settings.settings.liveVehicles = true
+        let map = mapOnScreen()
+        defer { map.host.view.removeFromSuperview() }
+        app.map.setCamera(center: Town.at(0, 0), zoom: 15, duration: 0)
+        let vehicles = LiveVehiclesStore(app: app, kante: wired)
+        await until("it is lost") {
+            vehicles.update()
+            return Wire.vehiclesFailed == 1
+        }
+        XCTAssertTrue(vehicles.vehicles.isEmpty)
+        Wire.vehicles = .with { $0.vehicles = [.with { ($0.tripID, $0.serviceDate, $0.from, $0.to) = ("tram", "2026-12-08", Kante_V1_Coord(Town.at(0, 0)), Kante_V1_Coord(Town.at(500, 0))) }] }
+        await until("they are there") { vehicles.vehicles.map(\.id) == ["tram|2026-12-08"] }
+        vehicles.stop()
+    }
+
+    /// At another time there is no stream, only questions. When the map opens in the same moment as the time is changed, it is begun, given up and begun again before anything has run: still somebody asks.
+    func testAtAnotherTimeTheyAreAskedForAlsoWhenItBeginsTwiceAtOnce() async {
+        defer { AppClock.shared.stop(); Wire.vehicles = nil }
+        AppClock.shared.start(at: AppClock.now.addingTimeInterval(86_400))
+        Wire.vehicles = .with { $0.vehicles = [.with { ($0.tripID, $0.serviceDate, $0.from, $0.to) = ("tram", "2026-12-08", Kante_V1_Coord(Town.at(0, 0)), Kante_V1_Coord(Town.at(500, 0))) }] }
+        wire()
+        app.settings.settings.liveVehicles = true
+        let map = mapOnScreen()
+        defer { map.host.view.removeFromSuperview() }
+        app.map.setCamera(center: Town.at(0, 0), zoom: 15, duration: 0)
+        await until("the map is there") { app.map.region != nil && app.map.zoom > 14.9 }
+        let vehicles = LiveVehiclesStore(app: app, kante: wired)
+        vehicles.update()
+        vehicles.stop()
+        vehicles.update()
+        await until("they are there") { vehicles.vehicles.map(\.id) == ["tram|2026-12-08"] }
+        vehicles.stop()
     }
 
     /// No vehicles are asked for until somebody sees the map. A short look at another page does not end them, a map that sleeps does.

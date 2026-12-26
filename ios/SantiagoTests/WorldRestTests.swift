@@ -73,7 +73,8 @@ import Testing
             await p.draw(c)
             if n % 10 == 0, land.isThere, p.renderer.blend == 1 {
                 let now = seen()
-                same = now == last ? same + 1 : 0
+                // (a picture that stays the same is not at rest yet: finer land may still be being copied, and would be in the first frame after the sleep)
+                same = now == last && p.renderer.hasWhatThereIs ? same + 1 : 0
                 last = now
             }
             try await Task.sleep(for: .milliseconds(4))

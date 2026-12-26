@@ -6,7 +6,7 @@ import MapLibre
 protocol MapWorld: AnyObject {
     /// The name of its layer: the one that is not hidden with the flat map.
     var identifier: String { get }
-    /// What draws it, made anew for each style: the map puts it over everything of its own.
+    /// What draws it, made anew for each style: the map puts it over its ground, lines and shapes, and under its names.
     func layer() -> MLNStyleLayer
     /// What looks at the flat map's ground, made anew for each style: the map puts it right above the ground, under its shapes and names. nil: nothing does.
     func ground() -> MLNStyleLayer?

@@ -132,6 +132,21 @@ import XCTest
         XCTAssertEqual(shown(m), "unavailable", "no answer again")
     }
 
+    func testLeftWhileStopsAreLookedUpNothingStaysGrey() async {
+        let m = NearbyDepartures(now: { [unowned self] in time }, ask: { [boards] _ in try await boards.ask() })
+        await boards.fail(true)
+        await m.refresh(near: bern, directory: stops)
+        XCTAssertEqual(shown(m), "unavailable")
+        let left = Task { withUnsafeCurrentTask { $0?.cancel() }; await m.refresh(near: away, directory: stops) }
+        await left.value
+        XCTAssertEqual(shown(m), "unavailable")
+        XCTAssertEqual(m.anchor?.latitude, bern.latitude, "the stops are still those of before")
+        await boards.fail(false)
+        await m.refresh(near: away, directory: stops)
+        XCTAssertEqual(shown(m), "live")
+        XCTAssertEqual(m.anchor?.latitude, away.latitude)
+    }
+
     /// Whether the page is drawn again while `body` runs.
     private func isDrawnAgain(_ m: NearbyDepartures, _ body: () async -> Void) async -> Bool {
         nonisolated final class Flag: @unchecked Sendable { var on = false }

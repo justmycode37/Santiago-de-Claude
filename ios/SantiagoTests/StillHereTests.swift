@@ -69,4 +69,12 @@ struct StillHereTests {
         var still = StillHere()
         #expect((0..<20).filter { still.step(nil, now: Double($0)) == .ask(anew: true) } == [0, 15])
     }
+    /// Without "Precise Location": at most every five minutes, also where no place comes at all.
+    @Test func aRoughPlaceIsAskedForAFewTimesAnHour() {
+        var asked: [Double] = [], last = -Double.infinity
+        for now in stride(from: 0.0, to: 3600, by: 15) where StillHere.isRoughOld(age: nil, asked: now - last) { asked.append(now); last = now }
+        #expect(asked.count == 12)
+        #expect(!StillHere.isRoughOld(age: 200, asked: .infinity))
+        #expect(StillHere.isRoughOld(age: 400, asked: 300))
+    }
 }
