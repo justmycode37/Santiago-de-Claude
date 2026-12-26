@@ -1954,6 +1954,28 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertNil(onboard.state.said)
     }
 
+    /// The same by the app itself: `LiveStores` tells of the page that opens, and of a journey that is followed. When that is over, its page goes.
+    func testTheAppEndsTheLookForTheVehicle() async throws {
+        let live = LiveServices(app: app, notices: notices, defaults: defaults), window = try onScreen(live), key = "trip|2026-12-08"
+        defer { window.isHidden = true }
+        list("a", in: 5)
+        await live.onboard.choose(vehicle: key)
+        XCTAssertEqual(live.onboard.asked, key)
+        app.open(.journeyDetail("a"))
+        await until("a journey is opened") { live.onboard.asked == nil }
+        XCTAssertNil(live.onboard.state.said)
+        await live.onboard.choose(vehicle: key)
+        XCTAssertEqual(live.onboard.asked, key)
+        list("b", in: 5)
+        live.tracking.start(journeyID: "b")
+        XCTAssertTrue(live.tracking.isTracking)
+        await until("a journey is followed") { live.onboard.asked == nil }
+        XCTAssertNil(live.onboard.state.said)
+        app.paths[.map].append(.tracking("b"))
+        live.tracking.stop()
+        await until("its page is gone") { !app.paths[.map].contains(.tracking("b")) }
+    }
+
     /// "Remind me" for the way home, set while the way to work is followed.
     func testTheReminderForAnotherTripStays() async throws {
         list("home", in: 300)

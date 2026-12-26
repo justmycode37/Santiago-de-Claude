@@ -190,6 +190,32 @@ final class ShellHostTests: XCTestCase {
         XCTAssertNil(search.notice)
     }
 
+    /// The runs could not be read without a network. Once it is back they are asked for again, with the app in front all the time.
+    func testTheRunsAreAskedForAgainOnceTheNetworkIsBack() async throws {
+        nonisolated final class Asked: @unchecked Sendable { var lists = 0 }
+        let suite = "shell-network", defaults = try XCTUnwrap(UserDefaults(suiteName: suite)), asked = Asked()
+        defaults.removePersistentDomain(forName: suite)
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let app = AppModel(kante: KanteClient(baseURL: nil)), addons = Addons(defaults: defaults, existingDevice: false), connection = try XCTUnwrap(app.journeys.connection)
+        addons.install(.ski)
+        let files = SiteFiles { path in
+            if path == "ski/areas.json" { await MainActor.run { asked.lists += 1 } }
+            return nil
+        }
+        let window = UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first))
+        window.rootViewController = UIHostingController(rootView: Color.clear.outdoorStores(app, files: files).environment(addons).environment(app))
+        window.isHidden = false
+        defer { window.isHidden = true }
+        for _ in 0..<500 where asked.lists == 0 { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertGreaterThan(asked.lists, 0, "the add-on is on")
+        connection.changed(false, false)
+        try await Task.sleep(for: .milliseconds(300)) // (SwiftUI has seen it)
+        let before = asked.lists
+        connection.changed(true, false)
+        for _ in 0..<500 where asked.lists == before { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertGreaterThan(asked.lists, before)
+    }
+
     func testThePisteMapComesOnceTheLayersAreGone() {
         let outdoors = Outdoors(app: AppModel())
         let area = SportAreaInfo(id: "a", name: "A", box: SportBox(7, 46, 8, 47))

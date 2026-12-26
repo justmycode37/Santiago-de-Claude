@@ -255,7 +255,7 @@ final class JourneyStore {
     @ObservationIgnored private let engine: JourneyEngine
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let now: () -> Date
-    @ObservationIgnored private let connection: ConnectionWatch?
+    @ObservationIgnored let connection: ConnectionWatch?
     @ObservationIgnored private let online: () -> Bool
     @ObservationIgnored private let fetch: @Sendable (URLRequest) async throws -> Data?
 
@@ -529,7 +529,8 @@ final class JourneyStore {
     func asked(for t: FollowedTrip) -> TimeQuery? { isOnPage(t) ? query : nil }
     /// The page is on this trip: the journeys it shows, or is asking for, go there from the same start.
     private func isOnPage(_ t: FollowedTrip) -> Bool {
-        app.to.map { JourneyEnd($0) } == t.to && (t.startsHere ? app.from == nil : app.from.map { JourneyEnd($0) } == t.from)
+        // (one from where they are starts, until that is known, where they were: `put`)
+        app.to.map { JourneyEnd($0) } == t.to && (t.startsHere && app.from == nil || app.from.map { JourneyEnd($0) } == t.from)
     }
     /// The page's trip goes somewhere else than the followed one, or there from another place than that or where they are. By its ends: the followed
     /// journey itself may be missing from the list (it has left, a setting has changed), or still be on it while another trip is asked for.
