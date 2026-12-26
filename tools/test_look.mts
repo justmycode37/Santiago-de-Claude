@@ -6,7 +6,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { inlineScript } from '../scripts/build.mts';
 import { readLook } from '../src/shell/look.ts';
-import { isBusy, pageOf, shownPage, sizeOf, spaceOf } from '../src/shell/pages.ts';
+import { contentLeft, foldsAtFirst, isBusy, pageOf, shownPage, sizeOf, spaceOf } from '../src/shell/pages.ts';
 import { inMinutes, planIsOld } from '../src/shell/now-times.ts';
 import { isWinter, nearestIdeas } from '../src/explore/ideas.ts';
 import { PHOTOS } from '../src/explore/photos.ts';
@@ -69,8 +69,13 @@ group('The frame');
 test('sizes, pages and the room they leave of the map', () => {
   deepEq([390, 699, 700, 999, 1000, 1440].map(sizeOf), ['phone', 'phone', 'between', 'between', 'desktop', 'desktop']);
   deepEq(['map', 'explore', 'now', 'trips', undefined].map(pageOf), ['map', 'explore', 'now', 'now', 'now']);
-  deepEq(spaceOf('desktop', 'now'), { sheet: 504, side: 540, foot: 0 });
-  deepEq(spaceOf('desktop', 'map'), { sheet: 504, side: 120, foot: 0 });
+  deepEq(spaceOf('desktop', 'now'), { sheet: 664, side: 700, foot: 0 });
+  deepEq(spaceOf('desktop', 'map'), { sheet: 664, side: 280, foot: 0 });
+  deepEq(spaceOf('desktop', 'now', true), { sheet: 508, side: 544, foot: 0 });
+  deepEq(spaceOf('desktop', 'map', true), { sheet: 508, side: 48, foot: 0 });
+  deepEq([1000, 1063, 1064, 1440].map(foldsAtFirst), [true, true, false, false]);
+  const css = read('shell.css');
+  for (const [folded, side] of [[false, 'open'], [true, 'folded']] as const) assert(css.includes(`[data-look][data-sidebar="${side}"] { --content-left: ${contentLeft('desktop', folded)}px; }`), side);
   deepEq(spaceOf('phone', 'map'), { sheet: 444, side: 48, foot: 160 });
 });
 test('a page steps aside for a journey or the search, and on a phone for a card on the map', () => {
