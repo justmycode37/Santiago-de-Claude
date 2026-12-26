@@ -363,6 +363,13 @@ The station building and a great hall that belongs to it. Platforms, tracks and 
 | `felsenauviadukt` | Felsenauviadukt, Bern (1974) | the motorway in one box 26 m wide, deep over its three double piers |
 | `spreuerbruecke` | Spreuerbrücke, Luzern (1566) | the covered bridge of wood with its bend, the red chapel on a pier |
 | `pont-du-mont-blanc` | Pont du Mont-Blanc, Genève (1862, 1965) | the wide road on twelve low spans, flags that lean out over the water at every pier |
+| `viaduc-de-chillon` | Viaduc de Chillon, Veytaux (1969) | the motorway above the castle: two haunched boxes, 2 km long, on 22 pairs of walls each |
+| `lorraineviadukt` | Lorraineviadukt, Bern (1941) | the four tracks into the station, one arch of 150 m over the Aare |
+| `hardturmviadukt` | Hardturmviadukt, Zürich (1969) | 1.1 km of railway on a low box over streets, the river and a second line that joins |
+| `grand-pont` | Grand-Pont, Lausanne (1844) | the row of stone arches in the middle of the town, flags over every pier |
+| `dreirosenbruecke` | Dreirosenbrücke, Basel (2004) | two decks, trams above, the motorway between trusses below, glass towards the city |
+| `schwarzwaldbruecke` | Schwarzwaldbrücke, Basel (1973) | ten lanes on four girders side by side, two rows of four piers |
+| `intschireussbruecke` | Intschireussbrücke, Gurtnellen (Gotthard) | two beams of concrete on two tall piers, 77 m over the Reuss |
 
 ★ great budget. Within each group the first are the most important.
 
@@ -455,6 +462,13 @@ The station building and a great hall that belongs to it. Platforms, tracks and 
 | `felsenauviadukt` | 0.15 / 0.66 m (scan of 2023) | 1 cm | 19 | 8,706 / 2,846 / 1,031 | 71 kB | passed; the box’s width and depth and the piers’ width are from the published figures and photos; the piers’ thickness and those under the first 87 m are usual ones; the glass on the parapets is measured |
 | `spreuerbruecke` | 0.04 / 0.16 m (scan of 2020) | 3 cm | 6 | 2,711 / 950 / 463 | 30 kB | passed; posts, boards, the timber arch and two of the piers (to some 0.7 m) are from photos; the willow and the weirs are left out |
 | `pont-du-mont-blanc` | 0.19 / 0.32 m (scan of 2025) | 1 cm | 11 | 6,856 / 2,519 / 789 | 36 kB | passed; the survey has the deck 17 cm higher than the scan, and so has the model; the girders’ haunches and the plinths are from photos, how many girders there are is an estimate |
+| `viaduc-de-chillon` | 0.03 / 0.26 m (scan of 2025) | 4 cm | 88 | 11,320 / 3,918 / 1,255 | 85 kB | passed; the pairs of walls the forest hides (three below, five above) stand after the published spans, a few metres either way; the underside’s curve and the cut-out webs are from photos; signs and gantries are left out |
+| `lorraineviadukt` | 0.07 / 0.67 m (scan of 2023) | 4 cm | 46 | 12,257 / 3,701 / 1,150 | 79 kB | passed; the beams’ haunches are from photos, their depth and the supports of the slab are usual ones; the trains in the scan are left out |
+| `hardturmviadukt` | 0.10 / 0.50 m (scan of 2024) | 4 cm | 39 | 12,015 / 4,186 / 1,238 | 92 kB | passed; the piers are the cadastral survey’s; that they stand in pairs under the edges and grow narrower is from photos; the beam between the two columns beside the box is an estimate; the bridge and roofs of the station Hardbrücke are left out |
+| `grand-pont` | 0.05 / 0.26 m (scan of 2025) | 1 cm | 9 | 3,330 / 1,182 / 676 | 22 kB | passed; how far the arches’ crowns lie under the road and the bands on the piers are from photos; that the stone lies in the middle under the deck is a usual one |
+| `dreirosenbruecke` | 0.06 / 0.25 m (scan of 2023) | 5 cm | 2 | 10,561 / 3,942 / 823 | 62 kB | passed; the piers are the cadastral survey’s and fit the published spans; the trusses are from photos; the survey’s lines of the motorway and of the lanes beside the trams are wrong in height and left out (E15CB8E7, 53444D98, 19AC93E9, 4A961AB1) |
+| `schwarzwaldbruecke` | 0.06 / 0.88 m (scan of 2023) | 4 cm | 19 | 12,174 / 3,914 / 1,102 | 94 kB | passed; the piers and columns are the cadastral survey’s; the girders’ depth is from a photo; the slabs’ thickness is a usual one; two lanes and two ways cross over with a step the deck does not have (`OFF_LINE`) |
+| `intschireussbruecke` | 0.20 / 0.40 m (scan of 2020) | 3 cm | 2 | 1,713 / 523 / 200 | 15 kB | passed; how wide each beam is and the gap between them are an estimate; the slab over the beams and the railings are from photos |
 
 The spans and heights published for each bridge, their sources and the photos looked at are named at the top of its script in `models/`.
 
