@@ -115,7 +115,7 @@ struct MapMenuButton: View {
 
     private func title(_ item: Item) -> LocalizedStringKey {
         switch item {
-        case .events: "Events and places"
+        case .events: !addons.isEnabled(.places) ? "Events" : !addons.isEnabled(.events) ? "Places" : "Events and places"
         case .addons: "Add-ons"
         case .settings: "Settings"
         case .views: "Views"
