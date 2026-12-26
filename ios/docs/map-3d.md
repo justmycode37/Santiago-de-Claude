@@ -177,14 +177,17 @@ of land, tiles cut into 4 × 4 parts for culling. The meshes stay irregular (Lau
 - Each vertex carries its parent's height and slope there. Between levels they are blended **by distance**; a tile that has just come in also starts on its parent and
   leaves it **within 0.25 s**. By distance alone, a tile that arrives late would jump.
 - Within a level the edges fit (≤ 0.12 m); between levels there are steps of up to 27 m, so skirts are as deep as the measured step.
-- **On walls steeper than 50° the shade comes from the heights, smoothed over some 8 m**, not from the mesh: there swisstopo's points alternate between the upper and the lower edge, each
-  looks another way, and a cliff was a comb. swissALTI3D (2 m grid, Lauterbrunnen's western wall) has no such teeth. The shape is left alone. The picture of the ground is taken
-  up to 24 times softer there, or every line of the flat rock drawing would be a stripe from the top of the wall to its foot. In its place there is one plain tone with
-  strokes as a draughtsman has them, layers and short clefts, near by only. These strokes are **drawn, not measured**: they say "rock", not which rock.
-  Beyond 900 m the tone is a light grey (in the dark a lighter grey than the plain); from there to 400 m it goes over to the ground's own tone, for near by most walls stand among houses. In the dark it goes only halfway, or a cliff would be as black as the plain.
-- **Low walls**: nearer than 900 m, and in full within 400 m, the slope of the triangle itself counts as well. At a retaining wall's upper edge the smoothed slope is only half as steep, and
-  the kerb above it ran down the wall in zigzags (Spiez, behind the tracks). So the ragged edge the land has at such walls (22 of the 70 largest stations have 40 m or more of it) needs no cuts. Water stays water, however
-  steep, and has one colour there as on a lake (a weir, the Rhine Falls), a wall beside it does not mirror the sky, a tile's skirt is no wall, and satellite pictures are left as they are.
+- **On walls the shade comes from the heights, smoothed over some 8 m**, not from the mesh (steeper than 50°): there swisstopo's points alternate between the upper and the lower edge, each
+  looks another way, and a cliff was a comb. swissALTI3D (2 m grid, Lauterbrunnen's western wall) has no such teeth. The shape is left alone. The picture of the ground is from above: on a wall every line of it
+  would be a stripe from the top to the foot. So it is not drawn there. In its place there is one plain tone with strokes as a draughtsman has them, layers and short clefts, near by only. These strokes are
+  **drawn, not measured**: they say "rock", not which rock. Beyond 900 m the tone is a light grey (in the dark a lighter grey than the plain); from there to 400 m it goes over to the ground's own tone, for near by most
+  walls stand among houses. In the dark it goes only halfway, or a cliff would be as black as the plain.
+- **What is a wall near by, the land's points say** (`LandMesh.Point.wall`): the smoothed slope alone is too soft for a retaining wall, and going by each triangle's own slope a street had the saw teeth of the
+  mesh where it ends at a wall (Casinoplatz in Bern). Each point has a share of 0 to 3 thirds. It counts from 1.6 m of height within 2.5 m to each side, more than the slope round it gives, and is full from 3 m on. The upper edge has
+  none, so the street goes up to it whole, and its tone fades out on the top of the wall. The share is kept in the lowest bit of the two numbers of the way up (at most 1/127 off), so a point stays at 8 bytes. A point on a
+  tile's edge goes by the heights along that edge alone: both tiles have those, and no seam shows. In the pixel two thirds are enough where the triangle is steep; a ledge counts only where the share is full all round it. Beyond 900 m
+  this is gone, and within 400 m it counts in full. A cut's step (`LandCut`) is a wall, too. Water stays water, however steep, and has one colour there as on a lake (a weir, the Rhine Falls), a wall beside it does not
+  mirror the sky, a tile's skirt is no wall, and satellite pictures are left as they are.
 - **Paths, trails and the dashes of tunnels are at most 1.5 m wide on the ground** (`GroundStyle.Layer.widest`). The flat map gives them points, which from close by were as wide as a road. From afar they are as the flat map has them, never under some 1.8 pixels of a page.
 - **Softer than the flat map** (`GroundStyle.soften`): roads and tracks bend within 12 m of a corner, streams within 10, shores and woods within 4, with round joins. The edge lines of roads are
   fine and fade away the further off a page is. From zoom 13.4 on a track is what the stations' modelled ones are, a pale bed of 3.5 m, nearer by with two rails, so there is no step where a station begins.
