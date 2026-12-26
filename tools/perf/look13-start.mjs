@@ -33,14 +33,14 @@ function probe({ clock, look }) {
   localStorage.setItem('look', look);
   if (!localStorage.getItem('lastLocation')) localStorage.setItem('lastLocation', '[7.4391,46.949]');
   performance.setResourceTimingBufferSize(5000);
-  const B = (window.__b = { at: {}, blocked: 0, shift: 0 }), root = document.documentElement, now = () => Math.round(performance.now());
+  const B = (window.__b = { at: {}, blocked: 0, shift: 0 }), now = () => Math.round(performance.now());
   new PerformanceObserver((l) => l.getEntries().forEach((e) => { if (e.name === 'first-contentful-paint') B.at.picture = Math.round(e.startTime); })).observe({ type: 'paint', buffered: true });
   new PerformanceObserver((l) => l.getEntries().forEach((e) => (B.at.largest = Math.round(e.startTime)))).observe({ type: 'largest-contentful-paint', buffered: true });
   new PerformanceObserver((l) => l.getEntries().forEach((e) => (B.blocked += Math.max(0, e.duration - 50)))).observe({ type: 'longtask', buffered: true });
   new PerformanceObserver((l) => l.getEntries().forEach((e) => (B.shift += e.value))).observe({ type: 'layout-shift', buffered: true });
   const tests = {
     usable: () => {
-      const el = look === '13' ? root.hasAttribute('data-shell') && document.querySelector('.look-strip') : root.hasAttribute('data-started') && document.querySelector('#q');
+      const el = look === '13' ? document.documentElement.hasAttribute('data-shell') && document.querySelector('.look-strip') : document.documentElement.hasAttribute('data-started') && document.querySelector('#q');
       if (!el) return false;
       const r = el.getBoundingClientRect(), hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
       return !!hit && (el.contains(hit) || hit.contains(el));

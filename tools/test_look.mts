@@ -31,7 +31,7 @@ test('with the one line changed back, everyone who never chose has the old look,
   deepEq(readLook('', '13', 'old'), { on: true, search: '' });
   deepEq(readLook('?look=13', null, 'old'), { on: true, keep: '13', search: '' });
 });
-const STYLES = { __LOOK_SHELL__: '"look-shell-0123456789.css"', __LOOK_PAGES__: '"look-pages-0123456789.css"' }, FILES = ['look-shell-0123456789.css', 'look-pages-0123456789.css'];
+const STYLES = { __LOOK_SHELL__: '"look-shell-0123456789.css"', __LOOK_PAGES__: '"look-pages-0123456789.css"', __LOOK_FIRST__: '["chunks/frame-ABCDEFGH.js"]' }, FILES = ['look-shell-0123456789.css', 'look-pages-0123456789.css', 'chunks/frame-ABCDEFGH.js'];
 const code = inlineScript(true, 'src/inline/look.ts', STYLES);
 function open(search: string, storage: ReturnType<typeof memStorage> | null, theme = 'light') {
   const added: Record<string, unknown>[] = [], replaced: string[] = [], dataset: Record<string, string> = { theme }, bar: string[] = [];
@@ -79,9 +79,10 @@ test('its styles are written into the page where they belong, before anything is
       createElement: () => ({ setAttribute() {}, get outerHTML() { return `<link rel="${(this as unknown as { rel: string }).rel}" href="${(this as unknown as { href: string }).href}">`; } }) } });
     return out;
   };
-  deepEq([written('13', 'lookShell'), written('13', 'lookPages')], FILES.map((f) => [`<link rel="stylesheet" href="${f}">`]));
+  deepEq([written('13', 'lookShell'), written('13', 'lookPages')], FILES.slice(0, 2).map((f) => [`<link rel="stylesheet" href="${f}">`]));
   deepEq([written(undefined, 'lookShell'), written(undefined, 'lookPages')], [[], []]);
   const html = read('index.html'), at = (s: string) => { const i = html.indexOf(s); assert(i > 0, s); return i; };
+  assert(at('src/inline/look.ts') < at('rel="stylesheet"') && at('src/inline/look.ts') < at('rel="modulepreload"'), 'the look before the first stylesheet, which its script would wait for');
   assert(at('look-css.ts id="lookShell"') < at('<style>') && at('href="travel.css"') < at('look-css.ts id="lookPages"') && at('look-css.ts id="lookPages"') < at('<body>'), 'the frame before the page\'s own rules, the pages after them');
   const late = fs.readdirSync(path.join(ROOT, 'src/shell')).map((f) => `src/shell/${f}`).concat('src/explore/index.ts').filter((f) => /rel: 'stylesheet'/.test(read(f)));
   deepEq(late, [], 'no part brings its styles after its content');
@@ -92,6 +93,9 @@ test('the release names them by content, and lists for the service worker what a
   eq(styles.length, 2);
   for (const f of styles) assert(listed.includes(f), f);
   for (const f of listed) assert(names.includes(f), `${f} is published`);
+  const look = page.split('<script>').map((x) => x.split('</script>')[0]).find((x) => x.includes('modulepreload') && x.includes('theme-color'))!, first = [...look.matchAll(/chunks\/[\w.-]+\.js/g)].map(([f]) => f);
+  for (const part of ['frame', 'map13', 'engine-rpc']) assert(first.some((f) => f.startsWith(`chunks/${part}-`)), `${part} is asked for as the page is read`);
+  for (const f of first) assert(names.includes(f) && !page.includes(`rel="modulepreload" href="${f}"`), `${f}: published, and only with the new look`);
   for (const part of ['frame', 'map13', 'model-layer']) assert(listed.some((f) => f.startsWith(`chunks/${part}-`)), part);
   const text = (n: string) => String(new TextDecoder().decode(made.find((m) => m.file.startsWith(n))!.content as Uint8Array));
   for (const rule of ['.look-shell', '.look-strip']) assert(text('look-shell-').includes(rule), rule);
