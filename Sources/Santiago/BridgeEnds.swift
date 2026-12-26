@@ -30,8 +30,8 @@ nonisolated extension BridgeMesh {
         // (a road is as high at its edges as in its middle, also where the land beside it has fallen away: the walls hold it there, `abutment`)
         let lifts = goals.map { max(0, middling + 0.05 - $0) }
         for (k, (s, there)) in columns.enumerated() {
-            // (a tunnel begins there: it went up over the hill)
-            if s > 0, let land = ground(on(s).p), land > at.p.z + 1 + s * 0.15 { break }
+            // (a tunnel begins there: it went up over the hill; a bank that covers the deck's end already is no hill)
+            if s > 0, let land = ground(on(s).p), land > max(at.p.z, ground(on(0).p) ?? at.p.z) + 1 + s * 0.15 { break }
             guard s >= 0 else {
                 let a = d.line.at(e == 0 ? -s : whole + s), side = SIMD2(a.d.y, -a.d.x) * sign
                 for x in across { let q = SIMD2(a.p.x, a.p.y) + side * x; corners.append(Corner(p: SIMD3(q.x, q.y, max(a.p.z + 0.01, (ground(q) ?? a.p.z) + 0.05)), n: SIMD3(0, 0, 1), tone: tone | Self.laid, beside: (x + middle) * sign, edge: paint, high: there)) }

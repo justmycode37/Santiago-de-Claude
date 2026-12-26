@@ -66,6 +66,18 @@ struct BridgeTests {
     nonisolated static func valley(_ p: SIMD2<Double>) -> Double { abs(p.x) < 50 ? 510 : abs(p.x) > 60 ? 540 : 510 + (abs(p.x) - 50) * 3 }
     static let across = Piece(way: 3, line: [SIMD3(-60, 0, 540.5), SIMD3(0, 0, 541), SIMD3(60, 0, 540.5)])
 
+    /// A bank higher than the deck covers its end: the road does not leap up before it, and what drives there is on the bank.
+    @Test func aBankCoversAnEnd() throws {
+        let i = try Self.index([Self.across]), land = { (p: SIMD2<Double>) in Self.valley(p) + (p.x > 0 ? 2.4 : 0) }
+        let top = Self.corners(try Self.mesh(i, land)).filter { $0.v.nz > 120 && $0.v.tone == 3 && $0.p.x > 59 }.map(\.p.z)
+        #expect(!top.isEmpty && top.allSatisfy { abs($0 - 541.1) < 0.1 })
+        // (and it goes on behind that end, on the bank, until it has faded out)
+        let laid = Self.corners(try Self.mesh(i, land)).filter { $0.v.tone == 3 | BridgeMesh.laid && $0.p.x > 60.5 }
+        #expect((laid.map(\.p.x).max() ?? 0) > 68.5 && laid.allSatisfy { abs($0.p.z - land(SIMD2($0.p.x, $0.p.y))) < 0.2 }, "\(laid.map(\.p))")
+        let p = Self.frame.place(SIMD2(59.9, 0)), s = try #require(i.on(.roads, at: p, toward: SIMD2(1, 0)))
+        #expect(abs(i.height(s, at: p) { land(Self.frame.metres($0)) } - land(SIMD2(59.9, 0))) < 0.05)
+    }
+
     /// What of a mesh is in a layer, by its triangles' corners.
     static func layer(_ m: BridgeMesh, _ l: BridgeMesh.Layer) -> [(p: SIMD3<Double>, v: BridgeMesh.Vertex)] { let c = corners(m); return m.part(l).map { c[Int(m.indices[$0])] } }
 

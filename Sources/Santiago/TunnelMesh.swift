@@ -165,15 +165,15 @@ nonisolated struct TunnelMesh {
         let floor = mouths.map { $0.line[0].z }.min()!
         /// Of each opening on the wall: its outline, from left to right.
         let holes = mouths.map { m in Self.opening(m.hole).map { SIMD2(m.middle + $0.x / m.share, m.line[0].z + $0.y) } }
-        var strips: [(from: Double, to: Double, low: SIMD2<Double>)] = [], at = line[0].x
+        var strips: [(from: Double, to: Double, low: SIMD2<Double>, isOver: Bool)] = [], at = line[0].x
         func solid(_ to: Double) {
             let cuts = [at] + line.map(\.x).filter { $0 > at + 0.01 && $0 < to - 0.01 } + [to]
-            for (p, q) in zip(cuts, cuts.dropFirst()) where q > p + 0.01 { strips += feet(i, f.right * p, f.right * q, floor: SIMD2(floor, floor)).map { (p + (q - p) * $0.from, p + (q - p) * $0.to, $0.low) } }
+            for (p, q) in zip(cuts, cuts.dropFirst()) where q > p + 0.01 { strips += feet(i, f.right * p, f.right * q, floor: SIMD2(floor, floor)).map { (p + (q - p) * $0.from, p + (q - p) * $0.to, $0.low, false) } }
             at = max(at, to)
         }
         for h in holes {
             solid(h[0].x)
-            for (p, q) in zip(h, h.dropFirst()) where q.x > p.x + 0.001 { strips.append((p.x, q.x, SIMD2(p.y, q.y))) }
+            for (p, q) in zip(h, h.dropFirst()) where q.x > p.x + 0.001 { strips.append((p.x, q.x, SIMD2(p.y, q.y), true)) }
             at = max(at, h[h.count - 1].x)
         }
         solid(line[line.count - 1].x)
@@ -192,7 +192,8 @@ nonisolated struct TunnelMesh {
             quad([place(p.x, -brim, p.y - thick), place(q.x, -brim, q.y - thick), place(q.x, 0, q.y - thick), place(p.x, 0, p.y - thick)], -up)
             quad([place(p.x, -brim, p.y), place(q.x, -brim, q.y), place(q.x, wall, q.y), place(p.x, wall, p.y)], up)
         }
-        for (e, n, foot) in [(line[0], -side, strips.first?.low.x), (line[line.count - 1], side, strips.last?.low.y)] {
+        // (as far down as the wall there; where it ends at an opening's edge that is over the opening)
+        for (e, n, foot) in [(line[0], -side, strips.first.map { $0.isOver ? floor - Self.foot : $0.low.x }), (line[line.count - 1], side, strips.last.map { $0.isOver ? floor - Self.foot : $0.low.y })] {
             let foot = foot ?? floor - Self.foot
             quad([place(e.x, 0, foot), place(e.x, wall, foot), place(e.x, wall, e.y), place(e.x, 0, e.y)], n)
             quad([place(e.x, -brim, e.y - thick), place(e.x, 0, e.y - thick), place(e.x, 0, e.y), place(e.x, -brim, e.y)], n)
