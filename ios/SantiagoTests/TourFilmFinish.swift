@@ -30,8 +30,8 @@ import simd
         var water = SIMD4<Float>()
         /// Nearer than x it gets softer, from y on by z pixels. w: how much paler what is far off is.
         var lens = SIMD4<Float>()
-        /// The ring before a door, from the eye, w: metres wide; x: how much of it there is, y: metres to each side a lamp lights up, z: 1 on a platform, whose joints are closed.
-        var ring = SIMD4<Float>(), ringed = SIMD4<Float>()
+        /// y: metres to each side a lamp lights up, z: 1 on a platform, whose joints are closed.
+        var bed = SIMD4<Float>()
         /// Where one sees each lamp.
         var glass = simd_float4x4()
     }
@@ -52,7 +52,7 @@ import simd
     }
 
     /// - Parameter out: smaller by a whole number
-    func draw(_ main: WorldPicture, sun: WorldPicture?, lamps: [Lamp], shade: Float, lamplight: Float, lens: Lens = Lens(), water: Double? = nil, mirror: Float = 0, beam: Float = 0, isPlatform: Bool = false, isBank: Bool = false, pale: Float = 0, ring: SIMD4<Float>? = nil, ringed: Float = 1, time: Double = 0, into out: any MTLTexture, down: Int) async {
+    func draw(_ main: WorldPicture, sun: WorldPicture?, lamps: [Lamp], shade: Float, lamplight: Float, lens: Lens = Lens(), water: Double? = nil, mirror: Float = 0, beam: Float = 0, isPlatform: Bool = false, isBank: Bool = false, pale: Float = 0, time: Double = 0, into out: any MTLTexture, down: Int) async {
         guard let (_, away) = main.renderer.drawing, let f = main.renderer.frame, let c = main.queue.makeCommandBuffer() else { return }
         let look = main.renderer.context.look, picture = main.picture
         if full?.width != picture.width || full?.height != picture.height {
@@ -84,13 +84,12 @@ import simd
         }
         v.lens = SIMD4(lens.from, lens.to, lens.wide * Float(picture.height) / 5736, pale)
         if let water { v.water = SIMD4(Float(water - f.shift - f.eye.z), 1, Float(time), mirror) }
-        (v.ringed.y, v.ringed.z, v.ringed.w) = (beam, isPlatform ? 1 : 0, isBank ? 1 : 0)
+        (v.bed.y, v.bed.z, v.bed.w) = (beam, isPlatform ? 1 : 0, isBank ? 1 : 0)
         for (i, l) in lamps.prefix(4).enumerated() {
             let k = i % 2 * 2
             v.glass[i] = SIMD4(l.glass, 0)
             if i < 2 { (v.lamps[k], v.lamps[k + 1]) = (SIMD4(l.at, l.cab), SIMD4(l.toward, 0)) } else { (v.others[k], v.others[k + 1]) = (SIMD4(l.at, l.cab), SIMD4(l.toward, 0)) }
         }
-        if let ring { (v.ring, v.ringed.x) = (ring, ringed) }
         func run(_ p: any MTLComputePipelineState, _ size: any MTLTexture, _ textures: [(any MTLTexture)?]) {
             guard let e = c.makeComputeCommandEncoder() else { return }
             e.setComputePipelineState(p)
@@ -118,7 +117,7 @@ import simd
     private static let source = """
     #include <metal_stdlib>
     using namespace metal;
-    struct Finish { float4 from, right, down; float4x4 sun; float4 toSun, low, high, more; float4 lamps[8]; float4x4 clip; float4 water, lens, ring, ringed; float4 glass[4]; };
+    struct Finish { float4 from, right, down; float4x4 sun; float4 toSun, low, high, more; float4 lamps[8]; float4x4 clip; float4 water, lens, bed; float4 glass[4]; };
     constexpr sampler one(filter::nearest, address::clamp_to_edge), even(filter::linear, address::clamp_to_edge);
     inline float2 seed(int i, float of, float turn) { float a = 2.39996 * i + turn; return float2(cos(a), sin(a)) * sqrt((i + 0.5) / of); }
     // (evenly over the picture, and no pattern the eye finds)
@@ -137,7 +136,7 @@ import simd
         float one_ = 1 / (texel * map.get_width()), before = 0, count = 0;
         // Beside the place the surface itself is nearer to the sun or further from it: a wall the sun only touches would have stripes of its own shade. (Metres of depth for a metre over the map.)
         float2 leans = float2(dot(n, normalize(float3(f.sun[0].x, f.sun[1].x, f.sun[2].x))), -dot(n, normalize(float3(f.sun[0].y, f.sun[1].y, f.sun[2].y)))) / max(faces, 0.12);
-        leans = faces > 0 ? leans * min(1.0, 5 / max(length(leans), 1e-3)) * max(far, f.ringed.w * smoothstep(0.6, 0.75, n.z)) : 0; // (and on snow beside a track, close by)
+        leans = faces > 0 ? leans * min(1.0, 5 / max(length(leans), 1e-3)) * max(far, f.bed.w * smoothstep(0.6, 0.75, n.z)) : 0; // (and on snow beside a track, close by)
         // (and it goes over softly into what looks away from the sun)
         float turned = mix(1.0, smoothstep(0.0, 0.16, faces), far);
         // What stands before it, and how far: from further up the shade is softer.
@@ -177,10 +176,10 @@ import simd
         // (only on what lies level: up and down the picture it goes far away and hardly up. On a train's front it goes up)
         float3 over = place(uv - float2(0, 8 * px.y)) - p, under = p - place(uv + float2(0, 8 * px.y));
         bool isGap = false, isLevel = abs(over.z) < 0.35 * length(over.xy) && abs(under.z) < 0.35 * length(under.xy);
-        for (int k = 0; k < 4 && !isGap && isLevel && f.ringed.z > 0; k++) {
+        for (int k = 0; k < 4 && !isGap && isLevel && f.bed.z > 0; k++) {
             float2 o = (k == 0 ? float2(0, 3) : k == 1 ? float2(3, 0) : k == 2 ? float2(2, 2) : float2(2, -2)) * px;
             float a = depth.sample(one, uv - o), b = depth.sample(one, uv + o), even_ = (a + b) / 2;
-            if (f.ringed.z <= 0 || a <= 1e-7 || b <= 1e-7 || abs(z - even_) > even_ * 0.05) continue;
+            if (f.bed.z <= 0 || a <= 1e-7 || b <= 1e-7 || abs(z - even_) > even_ * 0.05) continue;
             float3 l = place(uv - o), m = place(uv + o), x = picture.sample(one, uv - o).rgb, y = picture.sample(one, uv + o).rgb;
             float darker = min(x.g, y.g) - c.g;
             if (abs(l.z - m.z) > 0.04 || l.z > -0.5 || distance(x, y) > 0.012 || darker < -0.004 || darker > 0.2) continue;
@@ -242,22 +241,13 @@ import simd
         for (int i = 0; i < 8; i += 2) if (f.lamps[i].w > 0 && f.more.z > 0) {
             float3 v = p - f.lamps[i].xyz;
             float d = max(length(v), 0.3), on = dot(v / d, f.lamps[i + 1].xyz);
-            float narrow = f.ringed.y > 0 ? (1 - smoothstep(f.ringed.y, f.ringed.y * 2, length(v.xy - f.lamps[i + 1].xy * dot(v.xy, f.lamps[i + 1].xy)))) * (n.z > 0.6 ? smoothstep(0.65, 0.85, -v.z) : 1) : 1;
+            float narrow = f.bed.y > 0 ? (1 - smoothstep(f.bed.y, f.bed.y * 2, length(v.xy - f.lamps[i + 1].xy * dot(v.xy, f.lamps[i + 1].xy)))) * (n.z > 0.6 ? smoothstep(0.65, 0.85, -v.z) : 1) : 1;
             float beam = narrow * smoothstep(0.72, 0.985, on) / (1 + d * d * 0.0011) * saturate(0.55 + dot(n, -v / d) * 1.4) * smoothstep(0.0, 3.0, d);
             float3 more = float3(1.0, 0.93, 0.78) * beam * f.more.z * (0.05 + c * 0.9);
             // (what is bright already, a rail, shines, but not whiter than the lamps themselves)
             c += more * (1 - 0.8 * smoothstep(0.10, 0.45, dot(c, float3(0.3, 0.59, 0.11))));
         }
         if (night) c = c * 1.14 + 0.006;
-        // The ring on the platform, before the door to get in at.
-        // (where the ray meets its plane: `forward` draws the platform nearer than it is, as if it were a good metre higher)
-        float3 q = ray * (f.ring.z / min(ray.z, -1e-4));
-        if (f.ringed.x > 0 && ray.z < 0 && n.z > 0.6 && away > length(q) * 0.3) {
-            float d = distance(q.xy, f.ring.xy) / (f.ring.w / 2), edge = 0.02 + away * 0.0006;
-            float line = smoothstep(0.80 - edge, 0.80 + edge, d) * (1 - smoothstep(1 - edge, 1 + edge, d)), in = 1 - smoothstep(0.80 - edge, 0.80 + edge, d);
-            float3 petrol = night ? float3(0.40, 0.71, 0.81) : float3(0.09, 0.42, 0.53);
-            c = mix(c, petrol, (line + in * 0.18) * f.ringed.x);
-        }
         out.write(float4(c, lamp), g);
     }
 

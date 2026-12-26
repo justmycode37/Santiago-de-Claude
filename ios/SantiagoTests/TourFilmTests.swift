@@ -46,8 +46,6 @@ struct TourFilmTests {
         var sink: Double?
         /// Nothing of the map's lines on land that looks up less than this: 0.8, steeper than some 40°.
         var bareCliffs: Double?
-        /// A ring on the platform before a door: `[along, right, up, metres wide]`, and `[second, how much of it there is]`.
-        var ring: [Double]?, rings: [[Double]]?
         /// What the clocks show: `[hour, minute]`. And how much paler what is far off is, 0…1.
         var clock: [Int]?, pale: Double?
         /// false: no wires over the tracks of a station.
@@ -162,7 +160,7 @@ struct TourFilmTests {
                 return (t, own, make)
             }
             /// Where all is at a moment: both cameras, and the lamps.
-            func stage(_ t: Double) -> (cameras: [MapCamera], eyes: [(at: CLLocationCoordinate2D, sea: Double)], lamps: () -> [TourFilmFinish.Lamp], ring: () -> SIMD4<Float>?) {
+            func stage(_ t: Double) -> (cameras: [MapCamera], eyes: [(at: CLLocationCoordinate2D, sea: Double)], lamps: () -> [TourFilmFinish.Lamp]) {
                 let front = shot.rides == true ? trains.first.map { FilmTrack.key($0.0.front, t, isEven: true)[0] } ?? 0 : 0
                 func place(_ k: [Double], _ from: Double) -> (at: CLLocationCoordinate2D, sea: Double) { way.place(from + k[0], right: k[1], up: k[2]) }
                 let eye = place(FilmTrack.key(shot.eye, t), front), to = place(FilmTrack.key(shot.look, t), front)
@@ -195,16 +193,12 @@ struct TourFilmTests {
                 return (cameras, [eye, up], {
                     guard isDark, let f = main.picture.renderer.frame else { return [] }
                     return fronts.map { TourFilmFinish.Lamp(at: SIMD3<Float>(f.metres($0.at, height: $0.sea) - f.eye), toward: $0.toward, cab: $0.cab, glass: SIMD3<Float>(f.metres($0.at, height: $0.sea) - f.eye) + $0.glass) }
-                }, {
-                    guard let k = shot.ring, let f = main.picture.renderer.frame else { return nil }
-                    let p = way.place(k[0], right: k[1], up: k[2])
-                    return SIMD4(SIMD3<Float>(f.metres(p.at, height: p.sea) - f.eye), Float(k[3]))
                 })
             }
             // (the land is one and the same in the whole shot)
             let path = stride(from: 0, through: shot.seconds ?? 0, by: 0.25).map { stage($0).eyes }
             for (i, s) in sides.enumerated() { s.land.path = path.map { let p = LocalFrame($0[i].at); return (p.x, p.y, $0[i].sea) } }
-            func frame(_ t: Double, within: Double, calm: Double = 0) async -> (isWhole: Bool, lamps: [TourFilmFinish.Lamp], ring: SIMD4<Float>?) {
+            func frame(_ t: Double, within: Double, calm: Double = 0) async -> (isWhole: Bool, lamps: [TourFilmFinish.Lamp]) {
                 while Self.isMeasuring { try? await Task.sleep(for: .seconds(10)) }
                 let began = ContinuousClock.now
                 // (`calm`: so many seconds nothing of it may change. A station whose file is still being read is not missed by anybody: it comes, with its shade, a moment later)
@@ -222,15 +216,15 @@ struct TourFilmTests {
                     let drawn = sides.flatMap { [$0.picture.renderer.context.calls, $0.picture.renderer.context.triangles] }
                     if !isWhole || drawn != last { (last, since) = (drawn, .now) }
                     if isWhole, since.duration(to: .now) < .seconds(calm) { try? await Task.sleep(for: .milliseconds(50)); continue }
-                    if isWhole || began.duration(to: .now) > .seconds(within) { return (isWhole, now.lamps(), now.ring()) }
+                    if isWhole || began.duration(to: .now) > .seconds(within) { return (isWhole, now.lamps()) }
                 }
             }
             func why() -> String {
                 sides.map { s in let r = s.picture.renderer; return "ground \(r.context.ground?.pictures ?? .few) busy \(r.context.feed.isBusy) all there is \(r.hasWhatThereIs) not ready \(r.parts.filter { !$0.isReady }.map { "\(type(of: $0))" })" }.joined(separator: " | ")
             }
-            func finished(_ t: Double, _ lamps: [TourFilmFinish.Lamp], _ ring: SIMD4<Float>?, _ out: any MTLTexture) async {
+            func finished(_ t: Double, _ lamps: [TourFilmFinish.Lamp], _ out: any MTLTexture) async {
                 await finish.draw(main.picture, sun: sun.picture, lamps: lamps, shade: Float(shot.shade ?? (isDark ? 0.62 : 0.5)), lamplight: isDark ? 1 : 0,
-                                  lens: shot.blur.map { .init(from: Float($0[0]), to: Float($0[1]), wide: Float($0[2] * 2)) } ?? .init(), water: shot.water, mirror: Float(shot.mirror ?? 0), beam: Float(shot.beam ?? 0), isPlatform: shot.clock != nil, isBank: shot.set?.bank != nil, pale: Float(shot.pale ?? 0), ring: ring, ringed: Float(shot.rings.map { FilmTrack.key($0, t)[0] } ?? 1), time: t, into: out, down: down)
+                                  lens: shot.blur.map { .init(from: Float($0[0]), to: Float($0[1]), wide: Float($0[2] * 2)) } ?? .init(), water: shot.water, mirror: Float(shot.mirror ?? 0), beam: Float(shot.beam ?? 0), isPlatform: shot.clock != nil, isBank: shot.set?.bank != nil, pale: Float(shot.pale ?? 0), time: t, into: out, down: down)
             }
             let r = main.picture.renderer, end = "\(isDark ? "-dark" : "")"
             if let stills = shot.still ?? (shot.seconds == nil ? [0] : nil) {
@@ -239,7 +233,7 @@ struct TourFilmTests {
                     let name = "\(shot.name)\(stills.count > 1 ? "-\(Int(t * 10))" : "")\(end).png"
                     guard f.isWhole else { print("TROUBLE \(name) is not whole, and not made: \(why())"); continue }
                     guard let b = writer.buffer() else { continue }
-                    await finished(t, f.lamps, f.ring, b.texture)
+                    await finished(t, f.lamps, b.texture)
                     try writer.still(b.pixels, to: "\(folder)/\(name)")
                     print("\(Date.now.formatted(date: .omitted, time: .standard)) STILL \(name) calls \(r.context.calls) triangles \(r.context.triangles) trains \(main.traffic.counts) \(sun.traffic.counts) lost \(r.gpu.ring.failures) track \(way.reach) \(Int(Date().timeIntervalSince(began))) s")
                 }
@@ -255,7 +249,7 @@ struct TourFilmTests {
                     let t = Double(i) / Double(fps), f = await frame(t, within: 300)
                     guard f.isWhole else { print("TROUBLE \(shot.name)\(end) at \(t) s is not whole: \(why())"); throw NotWhole() }
                     guard let b = writer.buffer() else { print("TROUBLE no buffer"); break }
-                    await finished(t, f.lamps, f.ring, b.texture)
+                    await finished(t, f.lamps, b.texture)
                     if i == 0 { try writer.still(b.pixels, to: "\(folder)/\(shot.name)\(end).png") }
                     try await writer.add(b.pixels, i)
                     if i % 60 == 59 {

@@ -37,7 +37,7 @@ colours="-color_primaries bt709 -color_trc iec61966-2-1 -colorspace bt709"
 # (somebody who measures on this Mac holds this lock: it waits as long as that)
 quiet() { until lockf -s -k -t 0 "${TMPDIR:-/tmp}/santiago-ios-locks/quiet-lock" true; do sleep 10; done; }
 picture() { # film second name
-  ffmpeg -v error -y -ss "$2" -i "$1" -frames:v 1 -sws_dither ed -vf "scale=in_color_matrix=bt709:out_range=pc,format=rgb24" "$masters/still.png"
+  ffmpeg -nostdin -v error -y -ss "$2" -i "$1" -frames:v 1 -sws_dither ed -vf "scale=in_color_matrix=bt709:out_range=pc,format=rgb24" "$masters/still.png"
   sips -s format heic -s formatOptions 70 "$masters/still.png" --out "$out/tour-$3.heic" >/dev/null
 }
 for look in light dark; do
