@@ -1644,6 +1644,32 @@ struct MapHostTests {
         #expect(await until { isInMiddle(next) })
     }
 
+    @Test func mapCreditFadesOnce() async {
+        #expect(!host.view.credit.isHidden)
+        let window = UIWindow(frame: screen.bounds)
+        window.addSubview(screen)
+        defer { screen.removeFromSuperview() }
+        #expect(host.debugCreditCounting)
+        model.isCovered = true
+        #expect(!host.debugCreditCounting)
+        model.covered = 870
+        model.isCovered = false
+        #expect(!host.debugCreditCounting)
+        model.covered = 300
+        #expect(host.debugCreditCounting)
+        #expect(await until { host.view.credit.isHidden })
+        model.covered = 0
+        #expect(host.view.credit.isHidden)
+    }
+
+    @Test func accessibleZoomDismissesCreditImmediately() {
+        #expect(!host.view.credit.isHidden)
+        host.view.handle.accessibilityIncrement()
+        #expect(host.view.credit.isHidden)
+        host.placeCredit()
+        #expect(host.view.credit.isHidden)
+    }
+
     @Test func whoTheMapIsFromStandsAboveWhateverCoversIt() async {
         #expect(await until { layer.settled > 0 })
         model.insets = UIEdgeInsets(top: 60, left: 0, bottom: 400, right: 0)
