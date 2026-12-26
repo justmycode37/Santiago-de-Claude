@@ -61,6 +61,11 @@ class Bridges(unittest.TestCase):
         m, T = built(lambda m, b: (m.deck(b, 3, 3, 1), m.tower(b, 22.13, [(None, 0.16, 2.3), (99.5, 0.16, 2.3)], 'concrete'))); self.assertEqual(len(check.supports(m, T, [30.0])), 0)
         q = check.supports(m, T, [22.0]); self.assertEqual(len(q), 1); self.assertTrue(abs(sum(q[0]) / 2 - 22.13) < 0.06, q)
 
+    def test_an_end_that_lies_on_the_ground_is_a_support(self):
+        import check
+        low = dict(points=((0, 0, 81.0), (30, 0, 95.0), (60, 6, 81.2))); block = lambda foot: (lambda m, b: (m.deck(b, 1, 1, 0.2), m.shaft(b, [(foot, -1.5, 0.5, -1, 1), (80.95, -1.5, 0.5, -1, 1)], 'concrete')))
+        for foot, n in ((None, 1), (80.2, 0)): m, T = built(block(foot), **low); self.assertEqual(len(check.supports(m, T, [0.0])), n, foot)  # (its block has to reach into the ground)
+
     def test_the_check_names_what_is_wrong_with_a_bridge(self):
         import check
         class mod: OFF_LINE = {'9FC3B7C5': (None, ''), 'DEE0E08F': (0.17, 'the road over its tracks'), '8316CE16': (1.2, 'stairs')}

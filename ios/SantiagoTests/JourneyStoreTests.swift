@@ -701,6 +701,35 @@ final class JourneyStoreTests: XCTestCase {
         XCTAssertNil(store.asOf)
     }
 
+    /// The time they picked stays, and the followed journey is one of the list for it, also where the planner has it there no more.
+    func testAFollowedJourneyGoesOnWithTheTimeThatWasPicked() async throws {
+        let picked: [JourneyStore.TimeQuery] = [.init(date: Date(kante: Fx.at(5))), .init(arriveBy: true, date: Date(kante: Fx.at(180))), .init()]
+        for asked in picked {
+            store = newStore()
+            (app.from, app.to, store.query) = (bern, zurich, asked)
+            answer(Fx.direct("a", dep: 10), Fx.direct("b", dep: 40))
+            await plan()
+            let t = try XCTUnwrap(store.timelines["b"]), own = try XCTUnwrap(store.followed("b"))
+            XCTAssertEqual(store.asked(for: own), asked)
+            let deadline = store.deadline
+            let k = KeptTrip(journey: store.keepable(t, of: own), end: t.end, trip: own, asked: asked, plan: KeptJourney(t, at: engine.now, withLive: true))
+            store = newStore()
+            (app.from, app.to) = (nil, nil)
+            guard case .found = await store.goOn(k) else { return XCTFail("not there") }
+            XCTAssertEqual(store.query, asked)
+            XCTAssertEqual(store.deadline, deadline)
+            answer(Fx.direct("a", dep: 10))
+            app.path = [.journeys]
+            await store.returned()
+            await store.settled()
+            XCTAssertEqual(engine.plans.last?.hasTime, asked.date != nil)
+            XCTAssertEqual(engine.plans.last?.time, asked.date?.kanteSeconds ?? 0)
+            XCTAssertEqual(engine.plans.last?.arriveBy, asked.arriveBy)
+            XCTAssertEqual(store.journeys.map(\.id), ["a", "b"])
+            XCTAssertEqual(store.query, asked)
+        }
+    }
+
     /// A position comes just as the plan has been answered, and "Your location" is there from then on: it is still their trip.
     func testAPositionThatComesWithTheAnswerDoesNotLoseTheKeptJourney() async throws {
         func here() { app.location.pretend(CLLocation(coordinate: .init(latitude: 46.9461, longitude: 7.4391), altitude: 0, horizontalAccuracy: 5, verticalAccuracy: 5, timestamp: engine.now)) }

@@ -118,6 +118,8 @@ final class MapModel {
     }
     /// It has been away for a moment: it draws nothing, and nothing is fetched for it. `MapHost` says so.
     var isAsleep = false { didSet { if isAsleep != oldValue { host?.sightChanged() } } }
+    /// It still draws behind another page, or only pauses while that one is scrolled: it stays in the screen's picture (`RootView`). `MapHost` says so.
+    var isDrawnBehind = false
     /// The app is in the background (a followed trip goes on there). `MapHost` says so.
     var isBehind = false { didSet { if isBehind != oldValue { host?.sightChanged() } } }
     var isSeen: Bool { !isCovered && !isAsleep && !isBehind }
