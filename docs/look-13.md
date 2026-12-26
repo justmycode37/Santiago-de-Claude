@@ -36,4 +36,20 @@ well. A piece with its own stylesheet loads it from that entry, and puts `:root[
 `explore/` and `src/explore/photos.ts` are made by `node tools/explore-from-ios.mts` (macOS) from the iPhone app's
 lists and photos. Each photo's author and licence are in `photos.ts` and at the end of the page.
 
-New texts are English in the code and go into all three files of `src/i18n/`.
+## New texts without conflicts
+
+New texts are English in the code and go into all three files of `src/i18n/` (`de.json` with "Sie", `fr.json`, `it.json`).
+Never at the end of the file: every piece would meet there. Each piece puts its lines directly **after its own line**,
+which is in all three files, and leaves that line as it is:
+
+| Piece | after the line |
+| --- | --- |
+| Frame, menu, Now | `"Map"` |
+| Connections and journeys | `"New trip"` |
+| Explore | `"Day trips"` |
+| Models, stations in 3D | `"Follow a train"` |
+| Search and keys | `"Menu"` |
+| The map's look | `"Photo credits"` |
+
+A text that is there already is used as it is (search the file first: a key may be there only once). Tests go into a file
+of the piece's own, `tools/test_look_<piece>.mts`, not into `tools/test_look.mts`.
