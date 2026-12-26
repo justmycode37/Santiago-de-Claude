@@ -1,12 +1,12 @@
 // The symbols of the new look, drawn for it: 24 × 24, lines of 1.6 in the text's colour. A tab's symbol has a second, filled drawing for the page on show.
 const HOUSE = 'M3.5 12.9Q3.5 11.43 4.6 10.45L10.7 5Q12 3.84 13.3 5L19.4 10.45Q20.5 11.43 20.5 12.9V18Q20.5 20 18.5 20H5.5Q3.5 20 3.5 18Z';
-const DOOR = 'M9.7 20V16A2.3 2.3 0 0 1 14.3 16V20', BOARDS = 'M6 4.9H15.9L18.7 7.55 15.9 10.2H6Q5 10.2 5 9.2V5.9Q5 4.9 6 4.9ZM18 12.2H8.1L5.3 14.85 8.1 17.5H18Q19 17.5 19 16.5V13.2Q19 12.2 18 12.2Z';
-const line = (d: string) => `<path d="${d}"/>`, solid = (d: string) => `<path d="${d}" fill="currentColor" fill-rule="evenodd"/>`;
+const DOOR = 'M9.7 20V16A2.3 2.3 0 0 1 14.3 16V20', BOARDS = 'M6.5 4.6H16.3L19.4 7 16.3 9.4H6.5Q5.5 9.4 5.5 8.4V5.6Q5.5 4.6 6.5 4.6ZM17.5 12.2H7.7L4.6 14.6 7.7 17H17.5Q18.5 17 18.5 16V13.2Q18.5 12.2 17.5 12.2Z';
+const line = (d: string) => `<path d="${d}"/>`, solid = (d: string) => `<path d="${d}" fill="currentColor" fill-rule="evenodd" stroke-width=".5"/>`;
 export const ICONS = {
   now: line(HOUSE) + line(DOOR), 'now-on': `<path d="${HOUSE}${DOOR}Z" fill="currentColor" fill-rule="evenodd" stroke-width="1"/>`,
   map: line('M3.5 7.3Q3.5 6.4 4.3 6.1L8.9 4.3 15.1 6.9 19.2 5.2Q20.5 4.7 20.5 6V16.7Q20.5 17.6 19.7 17.9L15.1 19.7 8.9 17.1 4.8 18.8Q3.5 19.3 3.5 18Z') + line('M8.9 4.3V17.1M15.1 6.9V19.7'),
   'map-on': solid('M3.2 7.3Q3.2 6.2 4.2 5.8L8 4.3V17.1L4.8 18.9Q3.2 19.6 3.2 18ZM9.7 4.2 14.3 6.2V19.7L9.7 17.7ZM16 6.9 19.2 5.1Q20.8 4.4 20.8 6V16.7Q20.8 17.8 19.8 18.2L16 19.7Z'),
-  explore: line(BOARDS) + line('M12 2.6V4.9M12 10.2V12.2M12 17.5V21.4M9 21.4H15'), 'explore-on': solid(BOARDS) + line('M12 2.6V4.9M12 10.2V12.2M12 17.5V21.4M9 21.4H15'),
+  explore: line(BOARDS) + line('M12 2.4V4.6M12 9.4V12.2M12 17V21.4M9 21.4H15'), 'explore-on': solid(BOARDS) + line('M12 2.4V4.6M12 9.4V12.2M12 17V21.4M9 21.4H15'),
   menu: line('M4.5 9H19.5M4.5 15H14'), locate: line('M20 4 4 11 11 13 13 20Z'), turn: line('M5 18.5V14Q5 10 9 10H19M15 5.8 19.2 10 15 14.2'),
   pin: '<path d="M12 22C10 17 4.8 14.6 4.8 9.2A7.2 7.2 0 0 1 19.2 9.2C19.2 14.6 14 17 12 22ZM12 6.6A2.7 2.7 0 1 0 12 12 2.7 2.7 0 1 0 12 6.6Z" fill="currentColor" fill-rule="evenodd" stroke="none"/>',
   search: line('M10.5 4A6.5 6.5 0 1 0 10.5 17 6.5 6.5 0 1 0 10.5 4ZM15.3 15.3 20 20'), plus: line('M12 5V19M5 12H19'), right: line('M9.5 6 15.5 12 9.5 18'), back: line('M14.5 5 7.5 12 14.5 19'),
