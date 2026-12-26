@@ -362,7 +362,7 @@ export const LOOKS = look13 ? CLAY_LOOKS : {
   dark: { wall: [0.25, 0.275, 0.335], roof: [0.17, 0.185, 0.225], ground: [0.12, 0.13, 0.16], station: 1.5 },
 } as const;
 /** Over the photo in the new look: plaster and roofs of the tone the photos have in the middle of a village, in both themes (the iPhone takes each roof's from the photo itself). */
-const ON_PHOTO = { wall: [0.71, 0.7, 0.67], roof: [0.63, 0.6, 0.57], ground: [0.45, 0.46, 0.41], station: 1.05 } as const;
+export const ON_PHOTO = { wall: [0.71, 0.7, 0.67], roof: [0.63, 0.6, 0.57], ground: [0.45, 0.46, 0.41], station: 1.05 } as const;
 export const lookNow = () => (look13 && document.documentElement.dataset.mapView === 'satellite' ? ON_PHOTO : LOOKS[currentTheme()]);
 export function program(g: WebGL2RenderingContext, vs: string, fs: string, uniforms: string[]): Program {
   const p = g.createProgram()!;

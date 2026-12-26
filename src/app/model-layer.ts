@@ -7,7 +7,7 @@ import type { Bridge } from '../bridge-decks.ts';
 import { clamp, EQUATOR_M, mercX, mercY, pointAtKm } from '../geo.ts';
 import { buildingKey } from '../building-tiles.ts';
 import { MODEL_LAYERS, drawnLand, overDraped, ramp } from './terrain.ts';
-import { LAYER as HOUSES, LOOKS, makeBuf, program, replaceHouses, setUniforms, type Program } from './buildings.ts';
+import { LAYER as HOUSES, ON_PHOTO, lookNow, makeBuf, program, replaceHouses, setUniforms, type Program } from './buildings.ts';
 import { LAYER as BRIDGES, bridgesGiveWay } from './bridge-layer.ts';
 import { LAYER as XRAY_LAYER } from './xray.ts';
 import { groundAt, view3D } from './vehicle-3d.ts';
@@ -43,7 +43,7 @@ const S = {
   model: null as Program | null, box: null as Program | null, shade: null as Program | null, landmark: null as Program | null,
   boxVao: null as WebGLVertexArrayObject | null, instances: null as WebGLBuffer | null, blank: null as WebGLTexture | null, fine: null as EXT_texture_filter_anisotropic | null,
   fleet: null as Fleet | null, index: null as VehicleIndex | null, kinds: [] as Kind[], cars: [] as Car[],
-  standing: [] as Standing[], materials: [] as LandmarkMaterial[], tones: null as { dark: boolean; values: Float32Array } | null, bytes: 0, version: 0,
+  standing: [] as Standing[], materials: [] as LandmarkMaterial[], tones: null as { look: Look; values: Float32Array } | null, bytes: 0, version: 0,
   drive: (() => null) as () => Traffic | null, slow: 1,
 };
 const waiting = new Map<number, (a: ModelAnswer) => void>(), local = new Float64Array(16);
@@ -409,15 +409,18 @@ function stretch(lat: number): [number, number] {
   const e2 = 0.0066943799901413165, w = 1 - e2 * Math.sin((lat * Math.PI) / 180) ** 2;
   return [Math.sqrt(w), (w * Math.sqrt(w)) / (1 - e2)];
 }
-function tones(dark: boolean): Float32Array {
-  if (S.tones?.dark === dark) return S.tones.values;
+type Look = ReturnType<typeof lookNow>;
+/** Asphalt and ballast as the photo has them, of the light map's. */
+const WAY_ON_PHOTO = 0.58;
+function tones(look: Look, dark: boolean): Float32Array {
+  if (S.tones?.look === look) return S.tones.values;
   const values = new Float32Array(GL.MATERIALS * 4), grey = (hex: string) => [0.3, 0.59, 0.11].reduce((s, k, i) => s + (k * parseInt(hex.slice(1 + 2 * i, 3 + 2 * i), 16)) / 255, 0);
   // A landmark is built of what its neighbours are built of: stone and roofs take the houses' two tones, a joint or a frame a little lighter or darker.
   S.materials.forEach((m, i) => {
-    const way = WAYS[m.name]?.[+dark], light = grey(m.light), plain = light > 0.86, c = way ?? (plain ? Math.min(1.03, 1 + (light - 0.935) * 0.6) : grey(dark ? m.dark : m.light));
+    const own = WAYS[m.name]?.[+dark], way = own && look === ON_PHOTO ? own * WAY_ON_PHOTO : own, light = grey(m.light), plain = light > 0.86, c = way ?? (plain ? Math.min(1.03, 1 + (light - 0.935) * 0.6) : grey(dark ? m.dark : m.light));
     values.set([c, c, c, way !== undefined ? -1 : +plain], i * 4);
   });
-  return (S.tones = { dark, values }).values;
+  return (S.tones = { look, values }).values;
 }
 function goes(s: Standing) {
   if (s.stands) (replaceHouses(s.keys, false), (S.version++));
@@ -483,7 +486,7 @@ function prepareLandmarks(g: WebGL2RenderingContext, main: ArrayLike<number>, no
 }
 function drawLandmarks(g: WebGL2RenderingContext) {
   if (!F.land.length || !S.landmark) return;
-  const dark = currentTheme() === 'dark', look = LOOKS[dark ? 'dark' : 'light'], u = S.landmark.u;
+  const look = lookNow(), dark = look.roof[0] < 0.5, u = S.landmark.u; // (over the satellite map they are light in both themes, as the houses are)
   g.enable(g.DEPTH_TEST);
   g.depthFunc(g.LEQUAL);
   g.depthMask(true);
@@ -493,7 +496,7 @@ function drawLandmarks(g: WebGL2RenderingContext) {
   [g.BLEND, g.STENCIL_TEST, g.SCISSOR_TEST].forEach((c) => g.disable(c));
   g.useProgram(S.landmark.p);
   setUniforms(g, u, { u_sun: [...SUN, dark ? 0.44 : 0.29], u_dark: +dark, u_wall: look.wall, u_roof: look.roof });
-  g.uniform4fv(u.u_tones, tones(dark));
+  g.uniform4fv(u.u_tones, tones(look, dark));
   for (const { s, level, shown, matrix, eye } of F.land) {
     const h = s.head!, m = s.meshes[level]!;
     setUniforms(g, u, { u_matrix: matrix, u_eye: eye, u_middle: [...h.middle, h.step], u_stretch: [...stretch(h.lat), s.entry.bridge ? 0.00002 : 0], u_lift: [h.foot, F.lift, s.off], u_shown: shown, u_bridge: +!!s.entry.bridge });
