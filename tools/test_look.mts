@@ -1,11 +1,11 @@
-// The new look's switch (?look=13) and its frame: without the switch nothing of it is there; pages, sizes, the room for
-// the map, and the colours in one place.
+// Which look the page has, and the new one's frame: it is on for everyone, and with ?look=old nothing of it is there;
+// pages, sizes, the room for the map, and the colours in one place.
 //   node tools/test_look.mts
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { inlineScript } from '../scripts/build.mts';
-import { readLook } from '../src/shell/look.ts';
+import { DEFAULT_LOOK, readLook, vehiclesFor } from '../src/shell/look.ts';
 import { contentLeft, foldsAtFirst, isBusy, pageOf, shownPage, sideOf, sizeOf, spaceOf } from '../src/shell/pages.ts';
 import { BESIDE, COLUMN, ICONS, STEP, parts, reaches, share } from '../src/shell/menu-veil.ts';
 import { LEAVE, REST, sideOver } from '../src/shell/side-over.ts';
@@ -13,42 +13,66 @@ import { ROOT, assert, deepEq, eq, finish, group, memStorage, test } from './tes
 const read = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8');
 
 group('The switch');
-test('readLook: only ?look=13 turns it on, it is remembered, ?look=old goes back, no link carries it', () => {
-  deepEq(readLook('', null), { on: false, search: '' });
-  deepEq(readLook('?walk=zurich-hb', null), { on: false, search: '?walk=zurich-hb' });
-  deepEq(readLook('?look=13', null), { on: true, keep: '13', search: '' });
-  deepEq(readLook('?a=1&look=13&b=%20x', null), { on: true, keep: '13', search: '?a=1&b=%20x' });
-  deepEq(readLook('', '13'), { on: true, search: '' });
-  deepEq(readLook('?look=old', '13'), { on: false, keep: '', search: '' });
-  deepEq(readLook('?look=12&a', '13'), { on: true, search: '?look=12&a' });
-  deepEq(readLook('?outlook=13', null), { on: false, search: '?outlook=13' });
+test('readLook: the new look is on without anything, ?look=old goes back and is remembered, no link carries it', () => {
+  eq(DEFAULT_LOOK, '13', 'on for everyone');
+  deepEq(readLook('', null), { on: true, search: '' });
+  deepEq(readLook('?walk=zurich-hb', null), { on: true, search: '?walk=zurich-hb' });
+  deepEq(readLook('?look=old', null), { on: false, keep: 'old', search: '' });
+  deepEq(readLook('?a=1&look=old&b=%20x', '13'), { on: false, keep: 'old', search: '?a=1&b=%20x' });
+  deepEq(readLook('', 'old'), { on: false, search: '' });
+  deepEq(readLook('?look=13', 'old'), { on: true, keep: '13', search: '' });
+  deepEq(readLook('?look=12&a', 'old'), { on: false, search: '?look=12&a' });
+  deepEq(readLook('?outlook=old', null), { on: true, search: '?outlook=old' });
+  deepEq(readLook('', 'something else'), { on: true, search: '' });
+});
+test('with the one line changed back, everyone who never chose has the old look, and who chose keeps it', () => {
+  deepEq(readLook('', null, 'old'), { on: false, search: '' });
+  deepEq(readLook('', '13', 'old'), { on: true, search: '' });
+  deepEq(readLook('?look=13', null, 'old'), { on: true, keep: '13', search: '' });
 });
 const code = inlineScript(true, 'src/inline/look.ts', {});
-function open(search: string, storage: ReturnType<typeof memStorage> | null) {
-  const added: Record<string, unknown>[] = [], replaced: string[] = [], dataset: Record<string, string> = {};
+function open(search: string, storage: ReturnType<typeof memStorage> | null, theme = 'light') {
+  const added: Record<string, unknown>[] = [], replaced: string[] = [], dataset: Record<string, string> = { theme }, bar: string[] = [];
   vm.runInNewContext(code, {
     location: { search, pathname: '/app/', hash: '#go=home' }, history: { state: null, replaceState: (_s: unknown, _t: string, url: string) => replaced.push(url) },
     get localStorage() { if (!storage) throw new Error('blocked'); return storage; },
-    document: { documentElement: { dataset }, createElement: () => ({ setAttribute() {} }), head: { append: (el: Record<string, unknown>) => added.push(el) } },
+    document: {
+      documentElement: { dataset }, createElement: () => ({ setAttribute() {} }), head: { append: (el: Record<string, unknown>) => added.push(el) },
+      querySelector: (sel: string) => (sel === 'meta[name="theme-color"]' ? { setAttribute: (_n: string, v: string) => bar.push(v) } : null),
+    },
   });
-  return { look: dataset.look, css: added.map((el) => el.href), replaced };
+  return { look: dataset.look, css: added.map((el) => el.href), replaced, bar };
 }
-test('src/inline/look.ts: without the switch the page is the one before: no attribute, no stylesheet, the address as it was', () => {
-  const storage = memStorage(), none = { look: undefined, css: [], replaced: [] };
-  deepEq(open('', storage), none);
-  deepEq(open('', null), none);
-  deepEq(open('?look=13', storage), { look: '13', css: ['shell.css'], replaced: ['/app/#go=home'] });
-  eq(storage.getItem('look'), '13');
-  deepEq(open('', storage), { look: '13', css: ['shell.css'], replaced: [] });
+test('src/inline/look.ts: with ?look=old the page is the one before: no attribute, no stylesheet, its own colour', () => {
+  const storage = memStorage(), none = { look: undefined, css: [], replaced: [], bar: [] }, there = { look: '13', css: ['shell.css'], replaced: [], bar: ['#FFFFFF'] };
+  deepEq(open('', storage), there);
+  eq(storage.getItem('look'), null, 'nothing is written for who never chose');
+  deepEq(open('', null), there, 'storage blocked');
   deepEq(open('?look=old', storage), { ...none, replaced: ['/app/#go=home'] });
-  eq(storage.getItem('look'), null);
+  eq(storage.getItem('look'), 'old');
   deepEq(open('', storage), none);
-  eq(open('?look=13', null).look, '13', 'storage blocked: for this visit');
+  deepEq(open('?look=13', storage), { ...there, replaced: ['/app/#go=home'] });
+  eq(storage.getItem('look'), '13');
+  deepEq(open('', storage), there);
+  eq(open('?look=old', null).look, undefined, 'storage blocked: for this visit');
+});
+test("the browser's bars have the page's own colour from the first moment, light and dark", () => {
+  const css = read('shell.css'), pages = [...css.matchAll(/--l-page: (#\w+);/g)].map((m) => m[1]);
+  deepEq([open('', null).bar[0], open('', null, 'dark').bar[0]], pages);
+});
+test('the live vehicles: on for who is new, as they were for who has settings, and back with the old look', () => {
+  deepEq(vehiclesFor(true, null, false, false), { keep: 'on', show: true }, 'new');
+  deepEq(vehiclesFor(true, null, false, true), { keep: 'own' }, 'has settings: left alone');
+  deepEq(vehiclesFor(true, null, true, true), { keep: 'own' });
+  deepEq([vehiclesFor(true, 'on', false, true), vehiclesFor(true, 'own', false, true)], [{}, {}], 'switched off in the new look: stays off');
+  deepEq(vehiclesFor(false, 'on', true, true), { keep: null, show: false });
+  deepEq([vehiclesFor(false, 'on', false, true), vehiclesFor(false, 'own', true, true)], [{ keep: null }, { keep: null }]);
+  deepEq(vehiclesFor(false, null, true, true), {});
 });
 test('the page itself names nothing of the new look but the switch, and main.ts starts the frame only with it', () => {
   const html = read('index.html');
   assert(!/data-look|shell\.css|look-shell/.test(html), 'index.html');
-  assert(/look13 \? undefined : home\.start\(\)/.test(read('src/main.ts')) && /if \(look13\) load\(import\.meta\.url, \(\) => import\('\.\/shell\/frame\.ts'\)\)/.test(read('src/main.ts')), 'main.ts');
+  assert(/look13 \? undefined : home\.start\(\)/.test(read('src/main.ts')) && /if \(look13\) void startFrame\(\)/.test(read('src/main.ts')), 'main.ts');
 });
 test('shell.css: each rule needs the switch, and the colours are in the first blocks only', () => {
   const css = read('shell.css').replace(/\/\*[\s\S]*?\*\//g, ''), selectors = [...css.matchAll(/(?:^|[{}])\s*([^{}@]+)\{/g)].map((m) => m[1].trim());

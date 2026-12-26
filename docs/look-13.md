@@ -1,9 +1,18 @@
-# The new look (`?look=13`)
+# The new look (the web app after version 13 of the iPhone app)
 
-The web app after version 13 of the iPhone app. It is there only with the switch: `?look=13` turns it on and is
-remembered on the device, `?look=old` goes back. Without it the page is the one it was: no file of the new look is
-loaded (`src/inline/look.ts` sets `<html data-look="13">` and adds `shell.css`; `src/main.ts` then starts
-`src/shell/frame.ts` in place of the home sheet, `src/app/home.ts`).
+It is what everyone has. `?look=old` goes back to the look before it, which is still there whole, and `?look=13` returns;
+either is remembered on the device (`look` in [storage.md](storage.md)) and taken off the address, so no shared link carries it.
+`src/inline/look.ts` sets `<html data-look="13">`, adds `shell.css` and gives the browser's bars their colour before the page
+is drawn; `src/main.ts` then starts `src/shell/frame.ts` in place of the home sheet (`src/app/home.ts`),
+through `src/shell/start.ts`: if the frame does not load, a message stays with Try again (or Reload after an update) until it is there. With the old look no
+file of the new one is loaded.
+
+**To go back for everyone**, change one line, `DEFAULT_LOOK` in `src/shell/look.ts`, to `LOOK_OLD`, and publish. Who chose a
+look with `?look=…` keeps it. `tools/test_look.mts` says what the default is and has to be changed with it.
+
+**What people had stays theirs.** Both looks read the same storage. Only one setting depends on the look: the live vehicles
+are on from the start for someone without saved settings, as in the iPhone app (`src/shell/look-settings.ts`); saved settings are left
+alone, and with the old look they are as they were.
 
 ## The frame
 

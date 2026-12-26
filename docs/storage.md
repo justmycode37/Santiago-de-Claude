@@ -46,8 +46,8 @@ speed set in one tab and an access need set in the other are both kept. `tools/t
 | `app-settings` | `settings-store.ts` | The settings (JSON; `walkChanges: true` marks the current meaning of the change minutes) |
 | `event-preferences` | `settings-store.ts` | Event tags from before the settings had them; read once, when no settings are kept |
 | `theme` | `theme.ts` | `light` or `dark` picked in Settings; none: the system's. Reset removes it |
-| `look` | `src/inline/look.ts` | `13` after `?look=13`; `?look=old` removes it ([look-13.md](look-13.md)) |
-| `look-vehicles` | `src/shell/look-settings.ts` | `on` while the new look switched the live vehicles on (they go off again with the old look), `own` if they were on already |
+| `look` | `src/inline/look.ts` | `old` after `?look=old`, `13` after `?look=13`; without it the default of `src/shell/look.ts` ([look-13.md](look-13.md)) |
+| `look-vehicles` | `src/shell/look-settings.ts` | `on` if the new look switched the live vehicles on (they go off again with the old look), `own` if there were saved settings, which it leaves alone |
 | `look-sidebar` | `src/shell/frame.ts` | `folded` while the new look's sidebar is folded away on a wide window |
 | `look-flat` | `src/app/map13-camera.ts` | Set while "Look across in 3D" is off in the new look (`flagKey`) |
 | `look-map-hint` | `src/shell/map-hint.ts` | Set once the new look has shown how the map is moved (`flagKey`) |
