@@ -95,9 +95,11 @@ function firstButton(f: ReturnType<typeof firstOf>): HTMLElement | null {
     default: return null;
   }
 }
+/** While a button is pressed it stays: one put in its place meanwhile (the fare has come) would swallow the tap. */
+let pressed = false;
 export function drawFoot(s: TripState) {
   const conn = journey.conn;
-  if (!conn || journey.list) return;
+  if (!conn || journey.list || (pressed && shown?.conn === conn)) return;
   const whole = journey.overview || onPageOfItsOwn(); // (there is no map there that looks at one step)
   const f = firstOf(s), key = [s.following, f.kind, f.at, gpsOn(), SLOTS.version, viaName(), canJoin(), PRICING_HISTORY.keeping(), whole].join('|');
   if (shown?.key === key && shown.conn === conn && jFoot.firstElementChild?.classList.contains('trip-foot')) return refreshSave();
@@ -120,4 +122,9 @@ export function drawFoot(s: TripState) {
   }
   if (had && !jFoot.contains(document.activeElement)) jFoot.querySelector<HTMLElement>('.trip-foot button')?.focus({ preventScroll: true });
 }
-export const startFoot = (redraw: () => void) => PRICING_HISTORY.onChange(() => ((shown = null), redraw()));
+export function startFoot(redraw: () => void) {
+  const release = () => { if (pressed) setTimeout(() => ((pressed = false), redraw())); }; // (after its click)
+  jFoot.addEventListener('pointerdown', () => { pressed = true; });
+  for (const t of ['pointerup', 'pointercancel']) addEventListener(t, release);
+  PRICING_HISTORY.onChange(() => { if (shown) shown.key = ''; redraw(); });
+}
