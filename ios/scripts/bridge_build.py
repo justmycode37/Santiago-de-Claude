@@ -277,8 +277,9 @@ def builds(c, kinds, structure, survey, pillars, supports, known, name):
                 # (one a hand before its piece's end stays that piece's: the one before may be narrower)
                 on = min(max(p.at, 0.01), c.long[i] - 0.01)
                 p = p._replace(at=before + (c.long[i] - on if back else on), beside=-p.beside if back else p.beside)
-                # (one where two of them meet is under both)
-                if not any(abs(p.at - q.at) < 2 and abs(p.beside - q.beside) < 0.6 and before - 1 < p.at < before + 1 for q in mine): mine.append(p)
+                # (one where two of them meet is under both, and two walls with a joint between them are one there)
+                at_joint = min(p.at - before, before + c.long[i] - p.at) < 1
+                if not any(abs(p.at - q.at) < 2 and abs(p.beside - q.beside) < 0.6 and at_joint for q in mine): mine.append(p)
             lent += [before + (c.long[i] - a if back else a) for a in beside.get(i, ())]
             before += c.long[i]
         # (the decks on both sides of it may lend the same one)
@@ -435,7 +436,9 @@ def _filled(mine, lent, long, fill, crosses, span, word, high, over, s, fact, ro
     most, middle = widest([b - a for a, b in was if not is_one or (a, b) not in main], span, word, high, {} if is_one else fact)
     # (over nothing at all nobody builds that wide)
     few = most if word == "arch" or word in ROPES or wide and not is_one else min(most, max(60.0, 4 * span, 1.6 * high))
-    def at_most(a, b): return most if crosses[int(a) + 1:int(b)].any() else few
+    # (before and after a row of openings that are all published it is a bridge like others)
+    def is_outside(a, b): return row[2] > row[1] and not is_known(a, b)
+    def at_most(a, b): return min(most, 2.2 * span) if is_outside(a, b) else most if crosses[int(a) + 1:int(b)].any() else few
     def is_arch(a, b):
         """One great arch, though nobody says so: not much wider than six times as high as the deck is there."""
         return word == "arch" and ((a, b) in main if wide > 40 else abs(b - a - wide) < 4 + 0.1 * wide if wide else not n and b - a <= min(WIDEST, 6 * deep(a, b).max()))
@@ -457,7 +460,7 @@ def _filled(mine, lent, long, fill, crosses, span, word, high, over, s, fact, ro
         more += there
         for u, v in zip(parts, parts[1:]):
             # (up to one it does not have itself it opens as it does elsewhere)
-            if v - u > (min(at_most(u, v), 1.6 * middle) if own and there else 1.45 * span if lacks(u, v) else at_most(u, v) if own else 1.45 * span) and (not is_arch(u, v) or lacks(u, v)): worked += fill(u, v, min(far, v - u))
+            if v - u > (min(at_most(u, v), 1.6 * middle) if own and there else 1.45 * span if lacks(u, v) else at_most(u, v) if own else 1.45 * span) and (not is_arch(u, v) or lacks(u, v)): worked += fill(u, v, min(span if is_outside(a, b) else far, v - u))
     return sorted(mine + [Support(PIER, a) for a in more] + worked, key=lambda p: p.at), own and not more and not worked
 
 
@@ -682,7 +685,7 @@ class Under:
             if what == "road":
                 wide = np.array([ROADS.get(a, (0, 0))[1] for a in l.kinds["OBJEKTART"][some]])
                 some, wide = some[wide > 0], wide[wide > 0]
-            else: wide = np.full(len(some), 4.0 if what == "rail" else 5.0)
+            else: wide = np.full(len(some), 3.6 if what == "rail" else 5.0)
             a, b, of = l.pieces(some, 4.0)
             if not len(a): continue
             half = np.zeros(len(l.first), float); half[some] = wide / 2 + (1.0 if what != "water" else 0.0)

@@ -446,7 +446,7 @@ def opened(held, old, words, table, but, by=1.5, least=40.0):
             if b - a <= by * widest: continue
             fact = facts.get(k, {})
             fits = any(0.6 * w < b - a <= 1.25 * w + 4 for w in as_wide_as(fact, long)) or fact.get("openings") == len(_openings(held, k)[0]) or "openings" in fact and "span" not in fact and b - a <= 3 * fact.get("length", long) / fact["openings"]
-            say = ("between two measured piers" if is_real[n] and is_real[n + 1] else "of a bridge measured whole" if held.supports(k)[1] and is_real.any() else "beside a measured pier" if (is_real[n] or is_real[n + 1]) and b - a <= 62 else
+            say = ("between two measured piers" if is_real[n] and is_real[n + 1] else "of a bridge measured whole" if held.supports(k)[1] and any(p.long for _, p in held.supports(k)[0]) else "beside a measured pier" if (is_real[n] or is_real[n + 1]) and b - a <= 62 else
                    "as is published" if fits else "hang from ropes" if kind[i] in bridge_build.ROPES else "of a kind nobody knew before" if kind[i] != before.get(i) else None)
             if say: why[say] += 1
             else: wide.append((b - a, i, k, l, a, b, widest))
