@@ -10,8 +10,8 @@ let new = Santiago.TunnelIndex(Santiago.TunnelFile(try Data(contentsOf: URL(file
 // The fullest, again and again, for the profile.
 if ProcessInfo.processInfo.environment["PROFILE_ONLY"] != nil {
     let data = LandTests.tile(60, low: 400, high: 1500, normals: true) { x, y in 700 + 300 * x + 200 * sin(y * 20) }
-    let k = Santiago.LandGrid.key(14, CLLocationCoordinate2D(latitude: 46.7632, longitude: 8.6594)), r = Santiago.LandGrid.rect(k), blob = try Santiago.LandMesh(Santiago.QuantizedMesh(data), k).blob()
-    for _ in 0..<40 { let c = new.changes(in: r, level: 14); _ = Santiago.LandCut.apply(c.cuts, tubes: c.tubes, to: blob, k) }
+    let k = Santiago.LandGrid.key(17, CLLocationCoordinate2D(latitude: 46.7159, longitude: 8.6140)), r = Santiago.LandGrid.rect(k), blob = try Santiago.LandMesh(Santiago.QuantizedMesh(data), k).blob()
+    for _ in 0..<40 { let c = new.changes(in: r, level: 17); _ = Santiago.LandCut.apply(c.cuts, tubes: c.tubes, to: blob, k) }
     exit(0)
 }
 
@@ -56,7 +56,10 @@ if CommandLine.arguments.count > 2 {
             cuts = c.cuts.count
         }
         let c = new.changes(in: r, level: level).cuts, was = old.cuts(in: Old.LandGrid.rect(Old.TileKey(level, Int(k.x), Int(k.y))), level: level).count
-        full.append((b / a, "level \(level) at \(String(format: "%.4f %.4f", atan(sinh(.pi * (1 - r.north - r.south))) * 180 / .pi, (r.west + r.east) * 180 - 180)): \(String(format: "%.2f", a)) → \(String(format: "%.2f", b)) ms, \(was) → \(c.count) cuts: \(c.filter { $0.least != nil }.count) behind and over, \(c.filter { $0.most != nil && !$0.mouth.isEmpty }.count) ways in, \(c.filter { $0.most != nil && $0.mouth.isEmpty }.count) pieces of galleries and tubes"))
+        let raw = try Santiago.LandMesh(Santiago.QuantizedMesh(data), k).blob(), mesh = Santiago.LandMesh(raw)!
+        var steps: [String] = [], counts = [mesh.drawn / 3]
+        if b / a > 1.7 { for i in c.indices { let d = Santiago.LandMesh(Santiago.LandCut.apply(Array(c[...i]), to: raw, k))!; counts.append(Int(d.parts[16].first) / 3); let s = c[i].rect; steps.append("\(c[i].inner.count)c \(Int(s.width * 4e7 * 0.69))x\(Int(s.height * 4e7 * 0.69)) +\(counts[i + 1] - counts[i])") } }
+        full.append((b / a, "level \(level) at \(String(format: "%.4f %.4f", atan(sinh(.pi * (1 - r.north - r.south))) * 180 / .pi, (r.west + r.east) * 180 - 180)): \(String(format: "%.2f", a)) → \(String(format: "%.2f", b)) ms, \(was) → \(c.count) cuts: \(c.filter { $0.least != nil }.count) behind and over, \(c.filter { $0.most != nil && !$0.mouth.isEmpty }.count) ways in, \(c.filter { $0.most != nil && $0.mouth.isEmpty }.count) pieces of galleries and tubes; triangles \(counts[0]) → \(counts.last!): \(steps.joined(separator: ", "))"))
         all[level, default: []].append((b / a, cuts))
     }
     for f in full.sorted(by: { $0.0 > $1.0 }).prefix(8) { print("tiles: \(String(format: "%.2f", f.0)) times, \(f.1)") }
