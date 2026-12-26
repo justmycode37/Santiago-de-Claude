@@ -131,6 +131,11 @@ final class NowModelTests: XCTestCase {
             read.restore(gone)
             read.restore(gone)
             XCTAssertEqual(read.list, pins.list, "back in its place, and once")
+            // the same place under another name, pinned again before "Undo"
+            let old = read.remove(route(thun))
+            read.add(route(HistoryPlace(title: "Thun, Bahnhof", sub: "", kind: "station", origin: "kante", lat: thun.lat, lon: thun.lon)))
+            read.restore(old)
+            XCTAssertEqual(read.list.compactMap(\.p?.title), ["Thun, Bahnhof", "Zürich HB"], "one place, one pin")
             // what is none is left out, and the others stay
             d.set(Data(#"{"v":1,"items":[{"kind":"route"},{"kind":"work"},{"kind":"moon"},{"kind":"route","p":{"title":"X","sub":"","kind":"station","origin":"kante","lat":999,"lon":7}}]}"#.utf8), forKey: NowPins.key)
             XCTAssertEqual(NowPins.read(d).list.map(\.kind), [.work])

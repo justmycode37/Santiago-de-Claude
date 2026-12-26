@@ -65,7 +65,7 @@ struct NowPage: View {
                 } else if let note = HereNote.of(isKnown: store.here != nil, finder.place, stopsAreRough: nearby.isRough, stopsAreSought: nearby.phase == .loading, isOnline: store.isOnline) {
                     QuietLine(text: note.text, symbol: note == .missing ? "location.slash" : "location").padding(.bottom, 4)
                 }
-                ForEach(store.cards) { c in LeaveCard(card: c, shown: store.shown(c, now: now), now: now, store: store, swipes: swipes).zIndex(c.target.isPinned ? 1 : 0) }
+                ForEach(store.cards) { c in LeaveCard(card: c, shown: store.shown(c, now: now), now: now, store: store, swipes: swipes, swipe: swipes.of(c.id)).zIndex(c.target.isPinned ? 1 : 0) }
             }
             LeaveReminders(now: now)
             LastWayRow(now: now)
@@ -95,11 +95,11 @@ struct LeaveCard: View {
     let now: Double
     let store: NowStore
     let swipes: CardSwipes
+    let swipe: CardSwipe
     @Environment(AppModel.self) private var app
     @Environment(SearchStore.self) private var search
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var still
-    @State private var swipe = CardSwipe()
 
     private var place: AppPlace { card.target.to.searchResult.appPlace }
 
@@ -249,6 +249,7 @@ struct LeaveCard: View {
 
     private func takeAway() {
         let gone = store.forget(card.id)
+        swipes.forget(card.id)
         let place = card.target.to, isBack = { [store, motion] in withAnimation(motion) { store.cameBack(gone) } }
         switch card.target.source {
         case .savedPlace(let id): if let s = search.saved.list.first(where: { $0.id == id }) { search.removeSaved(s, isBack: isBack) }
@@ -256,7 +257,9 @@ struct LeaveCard: View {
             // (out of the history too, else the card would be back at once, from there)
             if let t = search.savedTrips?.list().first(where: { $0.id == id }) { search.removeTrip(t, andRecent: place, isBack: isBack) }
             else { search.removeRecent(place: place, isBack: isBack) }
-        case .history, .pin: search.removeRecent(place: place, isBack: isBack)
+        case .history: search.removeRecent(place: place, isBack: isBack)
+        // (what the history may have of it, perhaps switched off, had no part in this card)
+        case .pin: search.flash(String(localized: "“\(place.title)” removed"), .done, undo: isBack)
         }
     }
 }

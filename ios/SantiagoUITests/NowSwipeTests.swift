@@ -72,14 +72,29 @@ final class NowSwipeTests: XCTestCase {
         XCTAssertTrue(card("Zürich HB. Pinned").waitForExistence(timeout: 20))
         rest(of: zurich, home)
         XCTAssertLessThan(zurich.frame.minY, home.frame.minY)
-        // a saved address goes only with the bin
-        drag(home, by: CGVector(dx: -300, dy: 0)) { bin.exists }
-        XCTAssertTrue(home.exists)
-        rest(of: bin)
-        bin.tap()
-        XCTAssertTrue(until { !home.exists })
-        undo.tap()
-        XCTAssertTrue(home.waitForExistence(timeout: 20))
+    }
+
+    /// The only way to delete Home or Work. "Undo" follows at once, while the card may still be on its way out.
+    func testASavedAddressGoesOnlyWithTheBin() {
+        open(pins: "")
+        let bin = app.buttons["Remove"], undo = app.buttons["Undo"]
+        for name in ["Home", "Work", "Home", "Work"] {
+            let one = card(name)
+            drag(one, by: CGVector(dx: -300, dy: 0)) { bin.exists }
+            XCTAssertTrue(one.exists)
+            rest(of: bin)
+            bin.tap()
+            XCTAssertTrue(undo.waitForExistence(timeout: 20), "the bin deletes")
+            undo.tap()
+            XCTAssertTrue(one.waitForExistence(timeout: 20))
+            rest(of: one)
+            XCTAssertTrue(one.isHittable, "back in sight, at \(one.frame)")
+        }
+        // with one open, another opens and the first closes
+        drag(card("Home"), by: CGVector(dx: -80, dy: 0)) { bin.exists }
+        let was = bin.frame.midY
+        drag(card("Work"), by: CGVector(dx: -80, dy: 0)) { bin.exists && abs(bin.frame.midY - was) > 40 }
+        XCTAssertEqual(app.buttons.matching(identifier: "Remove").count, 1)
     }
 
     func testSwipedOnFromTheBinItIsDeletedAndTheOthersTakeATap() {

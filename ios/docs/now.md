@@ -73,7 +73,7 @@ switched on for good. Without it the place is asked for at most every five minut
 
 The plan requests carry the exact position and the places of the cards; Settings › Privacy says so, with how often; the last way home sends your position and Home, and has its own line there. The last answers are kept on the device
 (`NowKept`, `santiago.now.v1`) until their last connection has gone, twelve hours at most: looked at whenever they are written, and the connections also at each start. One with times that are none is not read. Clearing the search history or switching off "Remember searches" deletes
-them. "Remove" on a card removes every history entry of that place, and its pin. Pinned places stay on the device until then (Settings › Privacy says so).
+them. "Remove" on a card removes every history entry of that place, and its pin; where only the pin kept it here, the pin alone. Pinned places stay on the device until then (Settings › Privacy says so).
 
 ## First day, no position
 

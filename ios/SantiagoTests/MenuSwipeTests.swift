@@ -85,6 +85,21 @@ final class MenuSwipeTests: XCTestCase {
         XCTAssertEqual(a.x, 0, "one at a time")
     }
 
+    /// "Undo" while the card is still on its way out: it must not come back out of sight, and deaf.
+    func testACardThatComesBackBeginsAnew() {
+        let swipes = CardSwipes(), old = swipes.of("home")
+        XCTAssertTrue(swipes.of("home") === old)
+        swipes.settle(old, open: true, still: true)
+        old.leave {}
+        XCTAssertTrue(old.isLeaving)
+        swipes.forget("home")
+        XCTAssertNil(swipes.open)
+        let new = swipes.of("home")
+        XCTAssertFalse(new === old)
+        XCTAssertFalse(new.isLeaving)
+        XCTAssertEqual(new.x, 0)
+    }
+
     func testTheTabsKeepTheFinger() { XCTAssertFalse(begins(100, 760, 300)) }
 
     func testOpenItGoesBackOutFromAnywhere() {

@@ -47,7 +47,7 @@ final class CardSwipe {
         withAnimation(.easeOut(duration: 0.18), completionCriteria: .logicallyComplete) { x = -rules.width - 24 } completion: { then() }
     }
 
-    /// The card is there (again).
+    /// In its place.
     func begin() { (x, isPast, isLeaving) = (0, false, false) }
 
     #if DEBUG
@@ -60,6 +60,7 @@ final class CardSwipe {
 @Observable
 final class CardSwipes {
     private(set) var open: CardSwipe?
+    @ObservationIgnored private var all: [String: CardSwipe] = [:]
     /// The page is being scrolled, or still runs on: a finger lifted now has tapped nothing.
     @ObservationIgnored var isScrolling = false
 
@@ -79,6 +80,18 @@ final class CardSwipes {
 
     /// Its card goes: with none open, the others take taps again.
     func gone(_ s: CardSwipe) { if open === s { open = nil } }
+
+    /// The card's own.
+    func of(_ id: String) -> CardSwipe {
+        if let s = all[id] { return s }
+        let s = CardSwipe()
+        all[id] = s
+        return s
+    }
+    /// It was deleted. Back with "Undo", perhaps while the old one is still on its way out, it begins anew.
+    func forget(_ id: String) {
+        if let s = all.removeValue(forKey: id) { gone(s) }
+    }
 }
 
 /// `PressFade`, for a card that can be swiped: at the end of a drag it does nothing, and nothing is felt.
@@ -108,7 +121,8 @@ struct ClosesCards: ViewModifier {
                 swipes.isScrolling = phase == .interacting || phase == .decelerating // (`tracking` is a finger that only rests on it, as in a tap)
                 if phase == .interacting { swipes.close(still: still) }
             }
-            .simultaneousGesture(TapGesture().onEnded { swipes.close(still: still) }, isEnabled: swipes.open != nil)
+            // (after the buttons: the bin's tap is the bin's, and a card has a cover of its own for this)
+            .gesture(TapGesture().onEnded { swipes.close(still: still) }, isEnabled: swipes.open != nil)
             .onChange(of: app.menu.isOpen) { _, isOpen in if isOpen { swipes.close(still: still) } }
             .onChange(of: isOnShow) { _, on in if !on { swipes.close(still: true) } }
     }
@@ -152,7 +166,10 @@ struct SwipeCard: ViewModifier {
                 if let x = NowScenes.swiped(id) { swipe.hold(at: x) }
                 #endif
             }
-            .onDisappear { swipes.gone(swipe) }
+            .onDisappear {
+                swipes.gone(swipe)
+                swipe.begin()
+            }
     }
 }
 

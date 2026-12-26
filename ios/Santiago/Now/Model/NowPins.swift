@@ -17,6 +17,12 @@ nonisolated struct NowPin: Codable, Hashable, Sendable {
 
     /// Whether it is this card's. (A pinned place that has become your Home since is Home's.)
     func isOf(_ t: NowTarget) -> Bool { p.map { NowTargets.isSame($0, t.to) } ?? (kind == t.kind) }
+
+    /// For one place, perhaps under two names.
+    func isSame(_ o: NowPin) -> Bool {
+        guard let p, let q = o.p else { return kind == o.kind }
+        return NowTargets.isSame(p, q)
+    }
 }
 
 /// The pinned cards, the last one pinned first: kept on the device by themselves. You put them there, so neither the history's order nor
@@ -31,7 +37,7 @@ nonisolated struct NowPins: Sendable {
 
     static func read(_ defaults: UserDefaults) -> NowPins {
         var pins = NowPins()
-        for p in Stored.read(NowPin.self, defaults: defaults, key: key).compactMap(\.sanitized) where !pins.list.contains(p) { pins.list.append(p) }
+        for p in Stored.read(NowPin.self, defaults: defaults, key: key).compactMap(\.sanitized) where !pins.list.contains(where: p.isSame) { pins.list.append(p) }
         return pins
     }
     func write(_ defaults: UserDefaults) { Stored.write(list, defaults: defaults, key: Self.key) }
@@ -50,6 +56,6 @@ nonisolated struct NowPins: Sendable {
 
     /// Back where they were.
     mutating func restore(_ gone: Gone) {
-        for g in gone where !list.contains(g.pin) { list.insert(g.pin, at: min(g.at, list.count)) }
+        for g in gone where !list.contains(where: g.pin.isSame) { list.insert(g.pin, at: min(g.at, list.count)) }
     }
 }
