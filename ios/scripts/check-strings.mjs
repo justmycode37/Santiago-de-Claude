@@ -2,7 +2,8 @@
 //
 //   node scripts/check-strings.mjs [file]      lists what breaks one, with the text; fails if anything does
 //
-//   new             a text of the code that is not in the catalog yet (build, then build-string-catalog.mjs)
+//   new             a text of the code that is not in the catalog yet (build, then build-string-catalog.mjs); also one with values and one
+//                   handed on by a function of the app's (swift-texts.mjs). Whether a value is "%@" or "%lld", only the compiler knows.
 //   list            app-strings.json (what the other languages are made from) has other texts than the catalog
 //   order           a line of parts ("IC 1 · Platform 7", "7 → 5") in Text(verbatim:): Text(line:) or PartsText keeps its order in Arabic
 //   kind            what a place on the map is called (src/map-layers.ts) is not in the catalog
@@ -17,6 +18,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { LANGS, same, values } from "./strings.mjs";
+import { shape, texts, VALUE } from "./swift-texts.mjs";
 
 const word = (...w) => new RegExp(`(?<!\\p{L})(?:${w.join("|")})(?!\\p{L})`, "u");
 const start = "(?:^|[.!?:;–·«(] ?|, |(?<!\\p{L})(?:oder|und|dann|jetzt) )";
@@ -76,13 +78,14 @@ if (!process.argv[2]) {
   const kinds = [...layers.matchAll(/\w=\d:([^|']+)/g), ...more.matchAll(/: '([^']+)'/g)].map((m) => m[1]);
   if (kinds.length < 100) found.add("kind: src/map-layers.ts is written in another way than this script reads");
   for (const k of kinds) if (!strings[k]) found.add(`kind: ${JSON.stringify(k)}`);
-  // (those without a value filled in: how the others are written in the catalog, only the compiler knows)
-  for (const f of readdirSync(app, { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".swift"))) {
-    const code = readFileSync(join(app, f), "utf8").replace(/^[ \t]*\/\/.*$/gm, "");
-    for (const [, s] of code.matchAll(/(?:\blocalized: |\bnote: |\bSetting(?:Label|Value)\(title: |\b(?:SheetHeading|SheetNote|OutdoorMain|Text|Button|Label|Toggle|Section|Picker|LabeledContent|LocalizedStringKey|accessibility(?:Label|Hint|Value))\()("(?:[^"\\\n]|\\["nu\\])+")(?=[,)])/g)) {
-      const key = JSON.parse(s.replace(/\\u\{(\w+)\}/g, (m, x) => String.fromCodePoint(parseInt(x, 16))));
-      if (!strings[key] && !same(key)) found.add(`new: ${s} (${f})`);
-    }
+  // (what stands outside the app has its texts in the app's catalog too)
+  const known = new Set(Object.keys(strings).map(shape)), sources = ["Santiago", "SantiagoShared", "SantiagoWidgets", "SantiagoShare"].flatMap((d) =>
+    readdirSync(join(app, "..", d), { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".swift") && !/\bGenerated\b/.test(f))
+      .map((f) => ({ file: `${d}/${f.replaceAll("\\", "/")}`, code: readFileSync(join(app, "..", d, f), "utf8").replaceAll("\r\n", "\n") })));
+  for (const { text, file, line } of texts(sources))
+    if (!known.has(text) && !same(text.replaceAll(VALUE, "%@"))) found.add(`new: ${JSON.stringify(text).replaceAll("\\u0001", "\\(…)")} (${file}:${line})`);
+  for (const { file: f, code: swift } of sources.filter((s) => s.file.startsWith("Santiago/"))) {
+    const code = swift.replace(/^[ \t]*\/\/.*$/gm, "");
     // (only what is put together on the spot; a dot alone is no line, and VoiceOver reads without an order on the screen)
     for (const m of code.matchAll(/(?<!\baccessibility\w*\()\bText\(verbatim: /g)) {
       const s = argument(code, m.index + m[0].length);

@@ -2823,6 +2823,28 @@
         }
       }
     },
+    "%lld of %lld lifts open": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld von %2$lld Liften offen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld remontées ouvertes sur %2$lld"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld impianti aperti su %2$lld"
+          }
+        }
+      }
+    },
     "%lld of %lld lifts open today": {
       "localizations": {
         "de": {
@@ -2863,28 +2885,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "%lld impianti aperti su %lld segnalati"
-          }
-        }
-      }
-    },
-    "%lld of %lld reported lifts open today": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Heute %lld von %lld gemeldeten Liften offen"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld remontées ouvertes sur %lld signalées aujourd’hui"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Oggi %lld impianti aperti su %lld segnalati"
           }
         }
       }
@@ -20706,6 +20706,28 @@
         }
       }
     },
+    "Home, Work and the places you star.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zuhause, Arbeit und die mit Stern markierten Orte."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Domicile, Travail et les lieux que vous mettez en favoris."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Casa, Lavoro e i luoghi contrassegnati con la stella."
+          }
+        }
+      }
+    },
     "Home, Work and the places you star. Kept on this device; clearing the search history keeps them.": {
       "localizations": {
         "de": {
@@ -22924,6 +22946,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ultimo rientro: partire entro le %@"
+          }
+        }
+      }
+    },
+    "Later": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Später"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plus tard"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dopo"
           }
         }
       }

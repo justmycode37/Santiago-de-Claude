@@ -80,6 +80,8 @@ German says Sie, in Swiss spelling (ss) with the web's Billett, Velo, Lift and G
 and Event). French says vous and has a space (one that does not break the line) before ? ! : ; and inside « ». Italian says tu ("Tocca la mappa"), also where the web has the
 infinitive; the directions of a walk ("Svoltare a destra") and questions ("Eliminare …?") keep it. `scripts/check-strings.mjs` lists every text that breaks
 one of these rules, has no translation or lost a value on the way ("%@"); `scripts/test-logic.sh` fails if there is one.
+It also finds a text of the code that is not in the catalog, without a build (`scripts/swift-texts.mjs`): with values filled in, and handed on by
+a function or a view of our own that takes a `LocalizedStringKey`. It cannot see a text that stands in a table, nor whether a value is "%@" or "%lld": those only the build tells.
 
 Where a text is also the web's, a new one takes the web's translation. These stay apart from it, as they do not read right with what the
 app fills in or stand elsewhere here: "Arrive at %@" (a place, a platform or "your destination", so "Ankunft: …"), "your destination",
