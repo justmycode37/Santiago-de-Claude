@@ -785,7 +785,7 @@ final class ExploreTests: XCTestCase {
         c.kinds = [.trip, .ski]
         await ski.update(c, now: winter) { _, _, q in self.train(q, self.winter) }
         XCTAssertEqual(Set(ski.cover.map(\.kind)), [.ski])
-        XCTAssertEqual(Set(ski.more.map(\.kind)), [.trip])
+        XCTAssertEqual(Set(ski.more.map(\.kind)), [.ski], "an example is better than none")
     }
 
     /// More photos than the cover has room for: they come first further down, and plain ones fill the row.
