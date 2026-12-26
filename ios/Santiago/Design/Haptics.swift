@@ -21,7 +21,7 @@ extension View {
 extension PrimitiveButtonStyleConfiguration {
     /// The button of a style of ours: it answers the finger, with what its action plays if that says more. nil: what comes of the tap is
     /// felt, a moment later.
-    /// While a finger moves the list it lies in it does nothing (`softEdges`).
+    /// While a finger moves the list or row it lies in it does nothing (`softEdges`, `knowsItsDrag`).
     func felt(_ h: Haptic? = .select) -> some View { FeltButton(configuration: self, haptic: h) }
 }
 
