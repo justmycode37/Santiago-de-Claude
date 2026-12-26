@@ -108,10 +108,10 @@ struct JourneysScreen: View {
     /// Public transport or on foot (`.tabs`), each with how long it takes.
     private func tabs(_ walk: Journey) -> some View {
         // (as the rows and the walk's card say it)
-        func minutes(_ j: Journey) -> Int { store.timelines[j.id].map { SwissTime.shownMinutes(from: $0.start, to: $0.end) } ?? j.durationS / 60 }
+        func seconds(_ j: Journey) -> Int { store.timelines[j.id].map { SwissTime.shownSeconds(from: $0.start, to: $0.end) } ?? j.durationS }
         return HStack(spacing: 4) {
-            tab(WebIcon.K.rail, SwissTime.shortDuration((store.journeys.map(minutes).min() ?? 0) * 60), "Public transport", isFoot: false)
-            tab(WebIcon.K.walk, SwissTime.shortDuration(minutes(walk) * 60), "On foot", isFoot: true)
+            tab(WebIcon.K.rail, SwissTime.shortDuration(store.journeys.map(seconds).min() ?? 0), "Public transport", isFoot: false)
+            tab(WebIcon.K.walk, SwissTime.shortDuration(seconds(walk)), "On foot", isFoot: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(alignment: .bottom) { Palette.line.frame(height: 1) }
@@ -340,6 +340,7 @@ struct JourneysScreen: View {
     private func open(_ id: String) {
         withAnimation(still ? nil : .snappy) { store.select(id: id) }
         app.open(.journeyDetail(id))
+        app.detent = .mid // (from the list pulled all the way up too: its line is on the map, `showPicked` of src/app/sheet-content.ts)
     }
 
     // MARK: The map

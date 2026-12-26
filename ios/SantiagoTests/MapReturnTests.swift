@@ -86,7 +86,14 @@ final class MapReturnTests: XCTestCase {
         back.cameHome(me: me)
         XCTAssertEqual(back.middle.latitude, me.latitude)
         map.settled(Self.view(46.95, 7.45))
-        XCTAssertEqual(back.middle.latitude, 46.95, "there, or moved by a finger")
+        XCTAssertEqual(back.middle.latitude, me.latitude, "at rest for a moment on its way, as the sheets change")
+        map.gesture(.pan)
+        map.settled(Self.view(46.96, 7.45))
+        XCTAssertEqual(back.middle.latitude, 46.96, "moved by a finger")
+        back.cameHome(me: me)
+        map.setCamera(center: CLLocationCoordinate2D(latitude: 47.1, longitude: 7.4))
+        map.settled(Self.view(47.1, 7.4))
+        XCTAssertEqual(back.middle.latitude, 47.1, "sent elsewhere")
     }
 
     func testFollowingYouGoesOn() {

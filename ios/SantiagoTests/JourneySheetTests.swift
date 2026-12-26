@@ -75,6 +75,7 @@ final class JourneySheetTests: XCTestCase {
         XCTAssertEqual(SwissTime.shortDuration(from: from + 50, to: from + 91 * 60 + 10), "1 h 31 min")
         XCTAssertEqual(SwissTime.shortDuration(from: from + 10, to: from + 62 * 60 + 50), "1 h 02 min", "nor a minute too many")
         XCTAssertEqual(SwissTime.shortDuration(from: from + 10, to: from + 50), "< 1 min")
+        XCTAssertEqual([SwissTime.shownSeconds(from: from + 10, to: from + 50), SwissTime.shownSeconds(from: from + 50, to: from + 91 * 60 + 10)], [40, 91 * 60], "the tabs over the list too")
         var c = ctx(0)
         c.span = TripSpan(start: from + 50, end: from + 91 * 60 + 10)
         XCTAssertEqual([t.head(c).times, t.head(c).summary, t.row(c).duration], ["12:00 – 13:31", "1 h 31 min · Direct", "1 h 31 min"])

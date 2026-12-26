@@ -100,11 +100,13 @@ nonisolated extension SwissTime {
 
     /// The length beside its two times: the difference of the minutes they show, so that it adds up ("04:35 – 06:06" is 1 h 31 min, whatever the seconds).
     static func shortDuration(from start: Double, to end: Double) -> String {
-        let m = shownMinutes(from: start, to: end)
-        return shortDuration(m > 0 ? m * 60 : min(59, max(0, Int((end - start).rounded(.up)))))
+        shortDuration(shownSeconds(from: start, to: end))
     }
-    /// (a clock leaves its seconds out)
-    static func shownMinutes(from start: Double, to end: Double) -> Int { max(0, Int((end / 60).rounded(.down)) - Int((start / 60).rounded(.down))) }
+    /// That length in seconds: whole minutes (a clock leaves its seconds out), and what there is where it shows none.
+    static func shownSeconds(from start: Double, to end: Double) -> Int {
+        let m = Int((end / 60).rounded(.down)) - Int((start / 60).rounded(.down))
+        return m > 0 ? m * 60 : min(59, max(0, Int((end - start).rounded(.up))))
+    }
 
     /// Where seconds decide: "45 s", "1 min 15 s", then whole minutes rounded down.
     static func exactDuration(_ seconds: Int) -> String {

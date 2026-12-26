@@ -425,6 +425,21 @@ final class JourneyStoreTests: XCTestCase {
         XCTAssertEqual(app.detent, .mid, "what was asked for is seen")
     }
 
+    /// "All journeys" has the whole line on the map above it, however high the journey was pulled up or how low it lay.
+    func testBackToAllJourneysIsAtHalfHeight() {
+        for isKey in [false, true] {
+            app.path = [.journeys, .journeyDetail("a")]
+            app.detent = isKey ? .low : .full
+            if isKey { app.back() } else { app.backToJourneys() }
+            XCTAssertEqual(app.path, [.journeys])
+            XCTAssertEqual(app.detent, .mid)
+        }
+        app.detent = .full
+        app.backToJourneys()
+        XCTAssertEqual(app.path, [.journeys], "it is there already")
+        XCTAssertEqual(app.detent, .full)
+    }
+
     /// The way through a 3D station comes beside the list, onto the journey the map and the followed trip take, and is there at once after a new plan.
     func testAWalkThroughA3DStation() async throws {
         let gate = Gate()

@@ -95,7 +95,7 @@ struct JourneyDetailScreen: View {
     }
 
     private var back: (label: LocalizedStringKey, action: () -> Void)? {
-        store.allOpen.count > 1 || store.journey(id: journeyID) == nil ? ("All journeys", { if case .journeyDetail = app.path.last { app.path.removeLast() } }) : nil
+        store.allOpen.count > 1 || store.journey(id: journeyID) == nil ? ("All journeys", { app.backToJourneys() }) : nil
     }
 
     // MARK: The foot

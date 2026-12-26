@@ -248,6 +248,12 @@ final class AppModel {
         freeMap(ofList: false)
         path = underTrip
     }
+    /// From one of the trip's journeys to all of them: at half height, with the whole line on the map above (`showOptions` of src/app/sheet-content.ts).
+    func backToJourneys() {
+        guard case .journeyDetail = path.last else { return }
+        detent = .mid
+        path.removeLast()
+    }
     /// What waits under a trip (the web keeps the sheet of its Ski day so).
     var underTrip: [SheetRoute] { Array(path.prefix(while: \.isSkiDay)) }
 
@@ -268,6 +274,7 @@ final class AppModel {
         else if searching { leaveSearch() }
         else if path.last?.sheet != nil, detent == .full { detent = .mid }
         else if path.last == .journeys { closeTrip() }
+        else if case .journeyDetail = path.last { backToJourneys() }
         else if !path.isEmpty { path.removeLast() }
         else if homeDetent != .low { homeDetent = .low } else { return false }
         return true
