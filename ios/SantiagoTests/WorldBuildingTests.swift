@@ -55,12 +55,12 @@ import Testing
         #expect(blob.read(BuildingMesh.Block.vertices.rawValue, as: BuildingVertex.self) { Array($0) } == m.vertices)
     }
 
-    /// Six houses near Broc whose roofs are solids of their own, in a tile without a single height of the ground: the lowest corners of the roofs went down into the ground, and twisted three of them. What has a wall does go down,
-    /// a silo too, whose faces are no wider than a roof is thick.
+    /// Open roofs whose ground nobody knows, or that lie on it by the table: a flat one went down as a whole and was gone, one with a slope was twisted, for only its lowest corners went. So did the roofs of six houses in Moudon that are solids of
+    /// their own, in a tile without a single height of the ground. What has a wall does go down, a silo too, whose faces are no wider than a roof is thick.
     @Test func aRoofWithoutWallsStaysUpAndASiloStands() throws {
         let set = BuildingSets.built.sets[0]
-        var roofs = 0, walls = 0, silos = 0
-        for (name, x, y) in [("roofs-of-their-own", 221, 878), ("silos", 1236, 1123)] {
+        var open = 0, roofs = 0, walls = 0, silos = 0
+        for (name, x, y) in [("open-roof-flat", 620, 1122), ("open-roof-gable", 635, 1163), ("roofs-of-their-own", 221, 878), ("silos", 1236, 1123)] {
             let file = try BuildingFile(RepoFiles.data("ios/SantiagoTests/Fixtures/\(name).b3dm")), table = file.table
             let m = try #require(try BuildingMesh(file, origin: BuildingCell(set, x, y).middle)), p = try #require(m.parts.first)
             try #require(m.parts.count == 1 && m.infos.count == table.kind.count)
@@ -72,13 +72,13 @@ import Testing
             }
             for i in m.infos.indices where table.kind[i] != "Bruecke gedeckt" {
                 // (swisstopo writes the name of such a roof in braces, that of what stands under it without)
-                let isRoof = table.name[i]?.hasPrefix("ID_{") == true, reach = m.infos[i].top - low[i]
+                let isOpen = table.kind[i] == "Offenes Gebaeude", isRoof = isOpen || table.name[i]?.hasPrefix("ID_{") == true, reach = m.infos[i].top - low[i]
                 #expect((feet[i] == 0) == isRoof && (isRoof ? reach < 9 : reach > 12), "\(name) \(i): \(feet[i]) feet, \(reach) m from its top to its lowest point")
                 #expect((m.infos[i].flags & BuildingInfo.floats != 0) == isRoof)
-                if isRoof { roofs += 1 } else if table.kind[i] == "Lagertank" { silos += 1 } else { walls += 1 }
+                if isOpen { open += 1 } else if isRoof { roofs += 1 } else if table.kind[i] == "Lagertank" { silos += 1 } else { walls += 1 }
             }
         }
-        #expect(roofs == 6 && walls == 7 && silos == 1)
+        #expect(open == 5 && roofs == 6 && walls == 8 && silos == 1)
     }
 
     @Test func itComesBackFromTheDiskAsItWas() throws {

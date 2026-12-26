@@ -468,7 +468,7 @@ private nonisolated struct Builder {
 
         // It begins above the ground where its highest point, less its own height, is above that: a roof on posts, an upper storey.
         let gap = top.flatMap { t in ground.map { t - (high.z - low.z) - $0 } } ?? 0
-        // (A covered bridge has nothing that goes down into the ground, whatever is known of that: its lowest corners alone would be pulled into the river, and its roof with them. Nor has a roof on posts, or any other solid without a wall: a house's roof may be one of its own.)
+        // (A covered bridge has nothing that goes down into the ground, whatever is known of that: its lowest corners alone would be pulled into the river, and its roof with them. Nor has any solid without a wall, such as a house's roof that is one of its own, nor a roof on posts, wall or not: its upright edges are the band round it, or a storey over a passage.)
         let floats = isBridge || isCanopy || !hasWall || gap > BuildingMesh.foot, foot = gap > BuildingMesh.foot ? low.z - min(gap, 40) : low.z
         let info = BuildingInfo(foot: Float(foot - lvl), top: Float(high.z - lvl), key: UInt32(truncatingIfNeeded: key >> 16), flags: (floats ? BuildingInfo.floats : 0) | (isCanopy ? BuildingInfo.canopy : 0))
         let middle = SIMD2(Float((low.x + high.x) / 2), Float((low.y + high.y) / 2))
