@@ -65,6 +65,8 @@ final class BridgePart: WorldPart, WorldDecks {
     /// Seconds one takes to come or go.
     private static let fade = 0.3
 
+    /// For films made frame by frame: arches as round as one sees from near.
+    var isFilm = false
     /// - Parameter stands: what the landmarks stand for (`BuildingMesh.key` of the ids)
     init(file: @escaping @Sendable () -> BridgeFile? = { BridgeFile.app() }, stands: @escaping @Sendable () -> Set<UInt64> = { Set(LandmarkPart.app?.landmarks.flatMap(\.replaces).map(BuildingMesh.key) ?? []) }) { (self.file, self.stands) = (file, stands) }
 
@@ -210,7 +212,7 @@ final class BridgePart: WorldPart, WorldDecks {
         let hook = beforeMesh
         Task {
             if let hook { await hook() }
-            let mesh = await Self.mesh(index, name.key, isLong: name.isLong, swaps, isWhole: isWhole, sheets)
+            let mesh = await Self.mesh(index, name.key, isLong: name.isLong, swaps, isWhole: isWhole, sheets, arcs: isFilm ? 48 : nil)
             s.isMaking = false
             making -= 1
             if s.isGone {} else if write(mesh, s, gpu) { s.upkeep.made(version, keys, swaps, isWhole: isWhole) } else { s.upkeep.failed(now: ProcessInfo.processInfo.systemUptime) }
@@ -218,8 +220,8 @@ final class BridgePart: WorldPart, WorldDecks {
         }
         return true
     }
-    @concurrent private nonisolated static func mesh(_ index: BridgeIndex, _ key: TileKey, isLong: Bool, _ swaps: Set<UInt32>, isWhole: Bool, _ sheets: [LandSheet]) async -> BridgeMesh {
-        BridgeMesh(index, key, isLong: isLong, swaps: swaps, isWhole: isWhole, land: BridgeLand(sheets).reader())
+    @concurrent private nonisolated static func mesh(_ index: BridgeIndex, _ key: TileKey, isLong: Bool, _ swaps: Set<UInt32>, isWhole: Bool, _ sheets: [LandSheet], arcs: Int?) async -> BridgeMesh {
+        BridgeMesh(index, key, isLong: isLong, swaps: swaps, isWhole: isWhole, arcs: arcs, land: BridgeLand(sheets).reader())
     }
 
     /// - Returns: false when there is no room: then what was there stays
