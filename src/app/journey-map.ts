@@ -236,6 +236,15 @@ function syncTransitView() {
   if (!transitView) refreshRails();
 }
 export const friendPaths = (): LngLat[][] => (journey.join && !journey.join.asking ? journey.join.paths : []);
+const AT_START_M = 60;
+let youAt: LngLat | null = null;
+/** The new look has no pin for the start while you stand at it: your own dot is there (JourneyMapLayer's `atStart`). */
+export function startPin(you: LngLat | null = youAt) {
+  youAt = you;
+  if (!look13 || !map.getLayer('route-pins')) return;
+  const at = ROUTE_FC.features.find((f) => f.properties.kind === 'pin')?.geometry.coordinates as LngLat | undefined, seen = you && at && distM(you, at) <= AT_START_M ? 0 : 1;
+  if ((map.getPaintProperty('route-pins', 'icon-opacity') ?? 1) !== seen) setP('route-pins', 'icon-opacity', seen);
+}
 export function setRoute(steps: JourneyStep[]) {
   hasRides = steps.some((step) => step.type === 'ride');
   updateTransitView();
@@ -258,7 +267,7 @@ export function setRoute(steps: JourneyStep[]) {
       tiltRoute();
       if ((all || (S.hasDepth && !S.tilted)) && map.getLayer('route-depth-1')) syncDepth();
     };
-    for (const [ev, fn] of [['zoomend', syncTransitView], ['moveend', refreshRails], ['styledata', () => tiltRoute(true)], ['pitch', () => onPitch()]] as const) map.on(ev, fn);
+    for (const [ev, fn] of [['zoomend', syncTransitView], ['moveend', refreshRails], ['styledata', () => (tiltRoute(true), startPin())], ['pitch', () => onPitch()]] as const) map.on(ev, fn);
     map.on('sourcedata', (e) => e.sourceId === BASE_SOURCE && (e.tile || e.sourceDataType === 'content') && refreshRails());
     SETTINGS.onChange((patch) => 'stations3dMap' in patch && map.getLayer('route-depth-1') && onPitch(true));
   }
@@ -267,5 +276,6 @@ export function setRoute(steps: JourneyStep[]) {
     ({ type: 'Feature', geometry: { type: 'LineString', coordinates }, properties: { kind: 'friend', step: -1 } })));
   ROUTE_FC.features = features;
   map.getSource<maplibregl.GeoJSONSource>('route')?.setData(ROUTE_FC);
+  startPin();
   features.length ? handOver() : endQuickLine();
 }

@@ -75,6 +75,7 @@ last touch (`finish`); without the switch none of the `map13-*.ts` files changes
 - **Ground** (`map13-ground.ts`): swisstopo's tiles in the iPhone's greys, its sizes for names and stops, the houses' soft shade.
   The shade is one layer with one strength (`line-layer-opacity`), and `evenShade()` takes the darkest of its lines where they
   meet; added up they made a grey star at each corner. Names are drawn with the device's own typeface (`ownNames`).
+- **Stops** are swisstopo's points. Of like-named ones within 250 m only one keeps its name (`map13-twins.ts`, a feature state, so no tile is made anew).
 - **Signs** (`map13-signs.ts`): places, stops, badges, platforms and pins, in the sizes of the iPhone's `MapDraw.swift`.
 - **The camera** (`map13-tilt.ts`, `map13-camera.ts`): `pitch: 0` in the app's code means "as the map lies": 45° from zoom 14, flat
   up to 11.5. `cameraForBounds` and `fitBounds` make room for the tilt and keep to what the sheet or the column leaves free.
@@ -82,7 +83,7 @@ last touch (`finish`); without the switch none of the `map13-*.ts` files changes
   hides of a way shines through it at 0.36, whole and even (`FAINTLY`); the old look leaves out pixels instead.
 - **Trees** (`map13-trees.ts`; `map13-tree-file.ts` is without the page): swisstopo's own trees as clay, loaded once the map and
   its first houses stand, fewer and simpler the further away. Not over the satellite map. Unlike the iPhone's, crowns are not moved out of houses.
-- **A journey** (`map13-route.ts`): the only drawing of it.
+- **A journey** (`map13-route.ts`): the only drawing of it. No pin at the start while you stand within 60 m of it (`startPin`).
 - **Ski and bike add-ons** (`map13-sport.ts`): small white signs from zoom 13.2, no streets, at 0.35 to 0.45 while a journey lies over them.
 - **The credit** (`map13-credit.ts`) fades after 5 s or with the first touch; the sources stay in Settings, "Map sources & licences".
 - **Slow frames** (`map13-pace.ts`): when 30 % of the last 45 frames took over 28 ms, it goes down a level, up to three times:

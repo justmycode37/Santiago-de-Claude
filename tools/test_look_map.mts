@@ -10,6 +10,7 @@ import { routeLook } from '../src/app/map13-route.ts';
 import { TONES, sign13 } from '../src/app/map13-signs.ts';
 import { isStreet, placeProps13, sportLayers13, sportStrength } from '../src/app/map13-sport.ts';
 import { MAP_LAYERS } from '../src/map-layers.ts';
+import { markable, twins } from '../src/app/map13-twins.ts';
 import { USUAL, asideOf, chosenFrom, pitchAt, roomFor } from '../src/app/map13-tilt.ts';
 import { BUSH, FINE, FIR, FORMS, STRIDE, fineAt, fitTrees, plot, plotsAround, readTrees, seenAt, standTrees, treeMesh } from '../src/app/map13-tree-file.ts';
 import { ROOT, assert, deepEq, eq, finish, group, near, test } from './test-util.mts';
@@ -183,5 +184,15 @@ test('they step back while a journey lies over them, unless their own sheet is o
   const of = (...a: Parameters<typeof sportStrength>) => Object.fromEntries(sportStrength(...a).map(([l, p, v]) => [l + ' ' + p, v]));
   deepEq([of('mtb', 'nothing', false), of('mtb', 'journey', false), of('mtb', 'journey', true), of('mtb', 'way', true)].map((o) => [o['mtb-trails line-opacity'], (o['mtb-places icon-opacity'] as unknown[]).at(-1), o['mtb-places text-opacity'], o['mtb-line-names text-opacity']]),
     [[1, 1, 1, 1], [0.35, 0.45, 0, 0], [1, 1, 1, 1], [0.25, 0.45, 0.45, 0]]);
+});
+group('One name for a stop');
+test('of like-named points near each other one keeps its name, whatever order they come in; far apart both do', () => {
+  const all = [{ id: 'b', name: 'Bern', at: [7.4397, 46.9497] }, { id: 'a', name: 'Bern', at: [7.4382, 46.9492] }, { id: 'c', name: 'Dorf', at: [7.44, 46.95] }, { id: 'd', name: 'Dorf', at: [7.6, 46.9] }] as Parameters<typeof twins>[0];
+  deepEq([twins(all), twins([...all].reverse()), twins([all[0], all[0]])], [['b'], ['b'], []]);
+});
+test('the style knows the stops by their number', () => {
+  const style = { version: 8, sources: { base: { type: 'vector' } }, layers: [{ id: 'stations', type: 'symbol', source: 'base', 'source-layer': 'poi' }, { id: 'stops_near', type: 'symbol', source: 'base', 'source-layer': 'poi' }] } as StyleSpecification;
+  markable(style);
+  deepEq([(style.sources.base as { promoteId?: unknown }).promoteId, style.layers.map((l) => Object.keys(l.paint ?? {}).join())], [{ poi: 'feature_id' }, ['text-opacity,icon-opacity', 'text-opacity']]);
 });
 finish();
