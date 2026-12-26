@@ -1,6 +1,6 @@
 /* A journey and following it in the new look (src/shell/trip.ts, docs/look-13.md). Loaded by trip.ts; every rule starts with :root[data-look]. The sizes are
    the iPhone app's (JourneyStepsView, TimelineRail, JourneyHeader, NowHead, JourneyPill), colours, type and corners shell.css's. */
-:root[data-look] { --trip-side: 20px; --trip-in: 8px; --trip-gap: 8px; --trip-under: 0px; --trip-walk: color-mix(in srgb, var(--l-ink) 80%, var(--l-page)); --trip-white: #FFFFFF; }
+:root[data-look] { --trip-side: 20px; --trip-in: 8px; --trip-gap: 8px; --trip-under: 0px; --trip-walk: color-mix(in srgb, var(--l-ink) 80%, var(--l-page)); --trip-off: color-mix(in srgb, var(--l-ink) 50%, var(--l-page)); --trip-white: #FFFFFF; }
 :root[data-look][data-theme="dark"] { --trip-walk: var(--l-ink); }
 :root[data-look][data-trip="follow"] { --trip-side: 24px; }
 :root[data-look][data-trip] #journey, :root[data-look] #jFoot, :root[data-look] .trip-menu { font: 400 var(--type-17); letter-spacing: 0; }
@@ -99,6 +99,7 @@
 :root[data-look][data-trip] #journey .od-pin { position: absolute; left: 5.5px; top: 8.5px; width: 17px; height: 23px; transform: none; border-radius: 0; box-shadow: none; background: var(--l-ink); -webkit-mask: var(--trip-pin) center / contain no-repeat; mask: var(--trip-pin) center / contain no-repeat;
   --trip-pin: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='4.8 2 14.4 20'%3E%3Cpath fill-rule='evenodd' d='M12 22C10 17 4.8 14.6 4.8 9.2A7.2 7.2 0 0 1 19.2 9.2C19.2 14.6 14 17 12 22ZM12 6.6A2.7 2.7 0 1 0 12 12 2.7 2.7 0 1 0 12 6.6Z'/%3E%3C/svg%3E"); }
 :root[data-look][data-trip] #journey .tl-name small { color: var(--l-small); }
+:root[data-look][data-trip] #journey .tl > .off { --Lbar: var(--trip-off); }
 /* A walk */
 :root[data-look][data-trip] #journey .tl-rail.walk::before { left: 11.5px; top: 39px; bottom: 5px; width: 5px; background: radial-gradient(circle, color-mix(in srgb, var(--trip-walk) 45%, transparent) 2.4px, transparent 2.6px) 0 0 / 5px 12px repeat-y; -webkit-mask: none; mask: none; }
 :root[data-look][data-trip] #journey .tl-rail.walk .icon { left: 3px; top: 9px; width: 22px; height: 22px; padding: 0; background: none; border-radius: 0; stroke-width: 2; }
@@ -117,6 +118,11 @@
 :root[data-look][data-trip] #journey .view3d { position: relative; align-self: flex-start; min-height: 36px; margin: 3px 0; padding: 0 14px; border-radius: 18px; background: var(--l-quiet); color: var(--l-ink); font: 500 var(--type-15); }
 :root[data-look][data-trip] #journey .view3d::after { content: ""; position: absolute; inset: -4px; }
 :root[data-look][data-trip] #journey .view3d .icon { width: 15px; height: 15px; }
+:root[data-look][data-trip] #journey .spare { gap: 6px; margin: 0; padding: 0; background: none; color: var(--l-small); }
+:root[data-look][data-trip] #journey .spare :is(b, strong) { font-weight: 600; }
+:root[data-look][data-trip] #journey .spare small { font-size: inherit; }
+:root[data-look][data-trip] #journey .spare.tight { color: var(--l-warn); }
+:root[data-look][data-trip] #journey .spare.missed { color: var(--l-alert); }
 /* A ride's card */
 :root[data-look][data-trip] #journey .ride-line.follow { flex-wrap: wrap; align-items: center; gap: 6px 8px; min-height: 0; margin: 0; padding: 12px; border-radius: var(--corner-14); corner-shape: var(--corner); background: var(--l-fill-soft); }
 :root[data-look][data-trip] #journey .ride-line.follow.on { box-shadow: inset 0 0 0 1.5px var(--l-accent); }
@@ -224,6 +230,7 @@
 :root[data-look][data-trip="follow"] #journey .jrow-act .badge { align-self: auto; }
 :root[data-look][data-trip="follow"] #journey .guide-title { font: 700 var(--type-34); overflow-wrap: anywhere; }
 :root[data-look] #journey .trip-way { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font: 400 var(--type-20); }
+:root[data-look] #journey .trip-sign { white-space: nowrap; }
 :root[data-look] #journey .trip-way b { font-variant-numeric: tabular-nums; }
 :root[data-look] #journey .trip-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; font: 400 var(--type-17); color: var(--l-small); font-variant-numeric: tabular-nums; }
 :root[data-look] #journey .trip-meta b { display: inline-block; color: var(--l-ink); }

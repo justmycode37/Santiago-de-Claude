@@ -30,8 +30,6 @@ loaded (`src/inline/look.ts` sets `<html data-look="13">` and adds `shell.css`; 
   18, 20, 22, 24, 26, 28, 30). The curve lies within 0.1 px on the iPhone's; without `corner-shape` it is the plain radius.
   Capsules and circles keep their `border-radius`.
 - **Type**: `font: 600 var(--type-20);` gives the iPhone's size and line height (34, 28, 22, 20, 17, 15, 13, 12).
-- **Keys** on a desktop (`keys.ts`): 1, 2, 3 for the pages, `/` for the search; on a card of Now (`now-cards.ts`) P pins it, Delete
-  or Backspace removes it.
 - **Greys**: `--l-tile`, `--l-quiet`, `--l-chosen`, `--l-line`, `--l-small` (second text), `--l-faint` (third), `--l-fill`,
   `--l-fill-soft`. Red `--l-alert` and orange `--l-warn` only for late, cancelled, tight.
 - **Symbols**: `src/shell/icons.ts`, drawn for the web. Apple's own may not be used here.
@@ -50,8 +48,7 @@ loaded (`src/inline/look.ts` sets `<html data-look="13">` and adds `shell.css`; 
 Each page's file has one entry, `start(host)`, called once by the frame; `strip`, `keys` and `trip` have `start()` as
 well. A piece with its own stylesheet loads it from that entry, and puts `:root[data-look]` before every rule.
 
-`explore/` and `src/explore/photos.ts` are made by `node tools/explore-from-ios.mts` (macOS) from the iPhone app's
-lists and photos. Each photo's author and licence are in `photos.ts` and at the end of the page.
+`explore/` is made by `node tools/explore-from-ios.mts` (macOS) from the iPhone app's lists and photos; how the page works: [explore.md](explore.md).
 
 ## A journey, and following it
 
@@ -112,6 +109,22 @@ while your place is looked for, else every 15 s). It rests while the page is not
 - `now-swipe.ts` (touch), `now-menu.ts` (right click, long press), `P` and Delete on the card under the mouse or the focus.
   A swipe that begins within 24 px of either edge of the window is left to the browser, for Back and Forward.
 - `now-way.ts`: on a desktop the card's way on the map beside it, after the mouse has rested on the card.
+
+## Search, timetable and keys
+
+- **The search** (`src/shell/search-page.ts`) is the app's own fields and list (`src/app/search*.ts`) as a page. Opened from the
+  strip, the strip is its field: on a phone and in between at the foot, on the keyboard (`--s-vt`, `--s-vh` from `visualViewport`),
+  the list over it; on a desktop in the row, the panel with the list below it. A place of the trip (start, via, destination) has its field at the top.
+  `<html data-list>` and `#searchWrap[data-as]` tell the styles which page is there.
+- **The timetable** (`search-trip.ts`, a connection's tile in `search-row.ts`) draws what the planner has (`src/app/state.ts`) in place
+  of the app's sheet: `sheetPage.draw` in `src/app/sheet-content.ts` asks it first. Over the map (page Map, or its map button) the
+  sheet has the list, with the same tiles. A connection goes to `openJourney(connection)` in `trip.ts`. On a desktop the connection
+  under the mouse or with the focus is the one on the map.
+- **Keys** (`keys.ts`): `/` search, `1` `2` `3` pages, `↑` `↓` through the list, Enter, Escape one step back, `?` all of them; on a
+  card of Now (`now-cards.ts`) `P` pins it, Delete or Backspace removes it. Never
+  while someone types or a card is open. Focus rings show for the keys only (`data-touched`).
+- **Browsers**: a page cannot open the phone's keyboard by itself, only within a tap; Safari and Chrome say where the keyboard is only once it stands, so
+  the field does not ride up with it as in the app.
 
 ## New texts without conflicts
 

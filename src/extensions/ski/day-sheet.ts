@@ -378,6 +378,11 @@ export function startDay(ctx: ExtensionContext, deps: DayDeps): void {
       return (showArea(a), true);
     },
   });
+  // (#skiday/<area>, or with a day of its own: #skiday/<area>/2027-01-16)
+  ctx.readAddress(30, (url) => {
+    const [, id, day = ''] = /^#skiday\/([^/]+)(?:\/(\d{4}-\d\d-\d\d))?$/.exec(url.hash) ?? [];
+    return id ? [{ k: 'skiday', part: {} }, { k: 'skiday-area', part: { d: { id: decodeURIComponent(id), from: searchState.tripStart, day, by: '09:00' } satisfies Kept } }] : [];
+  });
   /** What a reload opens again. */
   const note = () => { if (area) areaLayer.open({ d: { id: area.id, from, day: dayIn.value, by: byIn.value } satisfies Kept }); };
   ctx.contribute('search.categories', {

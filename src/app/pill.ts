@@ -11,7 +11,7 @@ import { makesRides, sharedQuery, viasOf, type SharedJourney, type SharedOptions
 import { showToast } from '../toast.ts';
 import { fixComing, gpsOn, fixAge, fixTime, hereLately, hereNow, onFix, onPosition, recentFixList, userLngLat, viewChosenYet, whenLocated } from './location.ts';
 import { speedOf } from '../gps-filter.ts';
-import { buildSteps, dayLabel, fmtTime, isOnboard, isRide, journeyEnd, journeyStart, lineColor, lineLabel, liveMs, modeOf, stepCoords, stopName, type JourneyRideStep, stepFeatures } from './journey-steps.ts';
+import { arrivesLate, buildSteps, dayLabel, fmtTime, isOnboard, isRide, journeyEnd, journeyStart, lineColor, lineLabel, liveMs, modeOf, stepCoords, stopName, type JourneyRideStep, stepFeatures } from './journey-steps.ts';
 import { currentTheme } from '../theme.ts';
 import { painted, quickLine } from './quick-line.ts';
 import { askViasDone, notOnItYet, nowMarker, placeUserDot, progressTime, sayViaLeftOut, stopKms, trackJourney, tripLive, updateNowMarker, vehMarker, aboardNow, gotOffAt, type Aboard } from './tracking.ts';
@@ -397,7 +397,7 @@ export function updatePillTimes() {
   const live = journeyEnd(), el = byId('jArr');
   byId('jDep').textContent = fmtTime(journeyStart());
   el.textContent = fmtTime(live);
-  el.classList.toggle('late', live - journey.conn!.t1 >= 60000);
+  el.classList.toggle('late', TRIP.look ? arrivesLate(journey.steps) > 0 : live - journey.conn!.t1 >= 60000);
 }
 function paceOf(s: SharedOptions | undefined): RoutingOptions | null {
   if (!s) return null;
@@ -474,7 +474,7 @@ export function mapPadding() {
   const hgt = window.innerHeight, top = Math.max(56, topUiBottom()) + 40;
   const covered = bodyCls.contains('journey-mode') ? Math.max(0, hgt - sheet.y) : placeView.covered;
   const bottom = Math.max(40, Math.min(covered + 64, hgt - top - 76)), side = window.innerWidth >= 700 && (covered || placeView.side) ? mapSpace.sheet : mapSpace.side;
-  return { top, bottom: Math.max(side > 48 ? 40 : bottom, mapBarSpace() + 12, mapSpace.foot), left: side + (TRIP.look?.still() ? 36 : 0), right: 48 };
+  return { top, bottom: Math.max(side > 48 ? 40 : bottom, mapBarSpace() + 12, mapSpace.foot), left: side + (TRIP.look && (TRIP.look.still() || (journey.list && side > 48)) ? 36 : 0), right: 48 };
 }
 const FLIGHT_ZOOMS = 3, LOOK_THERE_MS = 500, NEAR_PX = 28, CLEAR_PX = 16;
 const boundsOf = (coords: LngLat[]) => coords.reduce((bb, c) => bb.extend(c), new maplibregl.LngLatBounds(coords[0], coords[0]));

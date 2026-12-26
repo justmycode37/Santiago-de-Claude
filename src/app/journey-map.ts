@@ -1,18 +1,19 @@
 import { MAP_BOUNDS, map } from './map.ts';
+import { lookIs13 } from '../shell/look.ts';
 import { journeyRailParts, stepFeatures, type JourneyStep } from './journey-steps.ts';
 import { distM, lengthKm, tileLat, tileLng } from '../geo.ts';
 import { DrawnLines, FILL_KM, railPortals, rideTunnelParts, type TileLine } from '../live-lines.ts';
-import { journey } from './state.ts';
+import { journey, searchState } from './state.ts';
+import { viasOf } from '../shared-journey.ts';
 import { SETTINGS } from '../settings.ts';
 import type { Theme } from '../theme.ts';
 import { Mode } from '../kante-api.ts';
 import { endQuickLine, handOver } from './quick-line.ts';
-import { lookIs13 } from '../shell/look.ts';
 
 export interface RouteFeatureProps {
   name?: string; next?: boolean; showAt?: number; alighting?: boolean; transfer?: boolean; edge?: string; dedge?: string;
   kind: 'ride' | 'walk' | 'stop' | 'sign' | 'lvl' | 'pin' | 'wcov' | 'door' | 'depth' | 'portal' | 'friend';
-  under?: boolean; band?: number; step: number; done?: boolean; color?: string; end?: boolean; img?: string; sort?: number; approx?: boolean;
+  under?: boolean; band?: number; step: number; done?: boolean; color?: string; end?: boolean; img?: string; sort?: number; approx?: boolean; pinned?: boolean;
 }
 export type RouteFeature = GeoJSON.Feature<GeoJSON.LineString | GeoJSON.Point, RouteFeatureProps>;
 type Expr = maplibregl.ExpressionSpecification;
@@ -24,6 +25,7 @@ export const ROUTE_FC: GeoJSON.FeatureCollection<GeoJSON.LineString | GeoJSON.Po
 export const [journeyEl, jHead, jBody, jFoot, jHandle] = ['journey', 'jHead', 'jBody', 'jFoot', 'jHandle'].map((id) => document.getElementById(id)!);
 export const WALK = '#FFD34B';
 const WALK_EDGE = '#14161A', DEPTH_BANDS = [1, 2, 3, 4, 5, 6, 7, 8], AWAY: [number, number] = [0, 1e5], BASE_SOURCE = 'base_v1.0.0';
+const PINNED_M = 150, AT_STATION_M = 700; // (a station's pin may be far from the platform)
 const RAIL_MODES = new Set<Mode | undefined>([Mode.RAIL, Mode.RACK, Mode.TRAM, Mode.METRO, Mode.FUNICULAR]);
 const look13 = lookIs13();
 /** Widths at zoom 10 and 17; the new look's are JourneyMapLayer.swift's, where a walk is dots without an edge (map13-route.ts). */
@@ -80,9 +82,9 @@ export function routeLayers(theme: Theme): { below: maplibregl.LayerSpecificatio
         ...fixed, 'symbol-placement': 'line', 'symbol-spacing': interp(14.5, 18, 18, 30), 'icon-image': 'arr|k|' + theme,
         'icon-size': interp(14.5, 0.6, 17, 1), 'icon-rotation-alignment': 'map', 'icon-padding': 0,
       }, { 'icon-opacity': op4, ...(u && { 'icon-translate-anchor': 'viewport' as const, 'icon-translate': S.tilted ? AWAY : [0, 0] }) }, 14.5)),
-      { id: 'route-interchange', type: 'circle', source: 'route', filter: ['all', stopVisible, ['any', eq('transfer', true), eq('next', true)]],
+      { id: 'route-interchange', type: 'circle', source: 'route', filter: ['all', stopVisible, ['!=', ['get', 'pinned'], true], ['any', eq('transfer', true), eq('next', true)]],
         layout: { visibility: schematic }, paint: { 'circle-radius': 10, 'circle-color': casing, 'circle-stroke-color': names, 'circle-stroke-width': 2 } },
-      circle('route-stops', ['all', kind('stop'), stopVisible], { 'circle-color': edge, 'circle-stroke-color': ink, 'circle-stroke-width': endCase(3, 2.5),
+      circle('route-stops', ['all', kind('stop'), stopVisible, ['!=', ['get', 'pinned'], true]], { 'circle-color': edge, 'circle-stroke-color': ink, 'circle-stroke-width': endCase(3, 2.5),
         'circle-radius': interp(9, endCase(5, 2.5), 14, endCase(6, 4), 17, endCase(7, 4.5)) }),
       sym('route-labels', ['all', stopVisible, ['has', 'name'], ['!=', ['get', 'done'], true], ['any', ['>=', ['zoom'], 14], eq('end', true), eq('next', true)]], {
         visibility: schematic, 'text-field': ['get', 'name'], 'text-font': ['Frutiger Neue Bold'], 'text-max-width': 11, 'text-padding': 6,
@@ -239,6 +241,15 @@ export function setRoute(steps: JourneyStep[]) {
   updateTransitView();
   const features = stepFeatures(steps, !transitView), depth = features.some((f) => f.properties.band);
   if (S.active !== (features.length > 0)) map.setMaxBounds((S.active = features.length > 0) ? [[0, 40], [17, 53]] : MAP_BOUNDS);
+  // (the new look has one mark for an end: under the trip's pin no ring of the line; its name stays)
+  if (lookIs13()) {
+    const from = searchState.tripStart?.lngLat, to = journey.dest?.lngLat, vias = viasOf(journey.via).map((v) => v.lngLat);
+    const near = (p: LngLat | undefined, at: LngLat, m: number) => !!p && distM(p, at) < m;
+    for (const { geometry: g, properties: p } of features) if (p.kind === 'stop' && p.end && g.type === 'Point') {
+      const at = g.coordinates as LngLat;
+      p.pinned = near(from, at, p.step ? PINNED_M : AT_STATION_M) || near(to, at, steps[p.step + 1]?.type === 'arrive' ? AT_STATION_M : PINNED_M) || vias.some((v) => near(v, at, AT_STATION_M));
+    }
+  }
   if (depth && !S.hasDepth && map.getLayer('route-depth-1')) syncDepth();
   S.hasDepth = depth;
   if (!S.listening) {
