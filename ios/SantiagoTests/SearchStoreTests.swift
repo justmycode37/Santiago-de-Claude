@@ -264,6 +264,57 @@ final class SearchStoreTests: XCTestCase {
         XCTAssertEqual(app.mapPath, [.journeys])
     }
 
+    /// A category is looked for, and they go elsewhere meanwhile: its places come into the list, and nothing else moves.
+    func testALateListLeavesThemWhereTheyWent() async throws {
+        let bars = try XCTUnwrap(SearchCategories.byKey("bars")), board = SheetRoute.departures(AppPlace.currentLocation(spot))
+        engine.features = ["search-tags"]
+        for inView in [false, true] {
+            let ways: [(String, () -> Void)] = [("a stop", { self.app.open(board) }), ("another page", { self.app.show(.now) }), ("the search", { self.app.searching = true }),
+                                                ("a tap on the map", { self.store.pickOnMap(.saved(.home)) }), ("nowhere", {})]
+            for (what, leave) in ways {
+                let gate = Gate()
+                engine.answers { r in await gate.wait(); return r.tags.isEmpty ? [] : [enginePlace("poi:3", "Bar A", "Bar", lon: 7.449) { $0.tag = "amenity:bar" }] }
+                store.leaveSearch()
+                app.page = .map
+                app.popToRoot()
+                if inView { _ = showList() }
+                store.load(bars, inView: inView)
+                XCTAssertEqual(store.list?.loading, true)
+                app.detent = .full
+                leave()
+                let (page, path, isTyping, detent, moves) = (app.page, app.mapPath, app.searching, app.detent, app.map.moves)
+                await gate.open()
+                await eventually { self.store.list?.loading == false }
+                XCTAssertEqual(store.list?.places.map(\.title), ["Bar A"], what)
+                XCTAssertEqual(store.pins.map(\.title), ["Bar A"], what)
+                XCTAssertEqual(app.page, page, what)
+                XCTAssertEqual(app.mapPath, path, what)
+                XCTAssertEqual(app.searching, isTyping, what)
+                XCTAssertEqual(app.detent, what == "nowhere" ? .half : detent, what)
+                if what != "nowhere" { XCTAssertEqual(app.map.moves, moves, what) }
+                store.closeList()
+            }
+        }
+    }
+
+    /// The place opened from the list of before keeps its pin alone.
+    func testALateListLeavesTheOpenCardItsPin() async throws {
+        engine.features = ["search-tags"]
+        let gate = Gate(), bars = try XCTUnwrap(SearchCategories.byKey("bars"))
+        engine.answers { r in await gate.wait(); return r.tags.isEmpty ? [] : [enginePlace("poi:3", "Bar A", "Bar", lon: 7.449) { $0.tag = "amenity:bar" }] }
+        app.page = .map
+        store.load(bars)
+        let other = place("Other", 7.46)
+        app.open(.place(other.appPlace))
+        store.cardOpened(other)
+        await gate.open()
+        await eventually { self.store.list?.loading == false }
+        XCTAssertEqual(store.selectedID, other.id)
+        XCTAssertEqual(store.pins.map(\.id), [other.id])
+        store.cardClosed(id: other.id)
+        XCTAssertEqual(store.pins.map(\.title), ["Bar A"])
+    }
+
     /// Thun to Bern by Münsingen, tomorrow, and a category opened over it.
     private struct Over {
         let start = AppPlace(id: "thun", name: "Thun", coordinate: .init(latitude: 46.7548, longitude: 7.6296), kind: .address)
