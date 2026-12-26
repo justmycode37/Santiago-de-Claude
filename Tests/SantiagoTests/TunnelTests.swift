@@ -1054,8 +1054,8 @@ struct TunnelTests {
         // A wall beside the way in that crosses a tube is up only over that.
         let way = Front(wings: [[4, -0.5, 4, -14, 7, 2]]), index = TunnelIndex(try #require(TunnelFile(try Self.file([way, Front(lat: 46.8 - 8 * north, lon: 8.2 + 10 * east, sea: 693, turn: 90, side: 3, wings: [])]))))
         let wing = index.cells.keys.flatMap { triangles(TunnelMesh(index, $0), round: index.file.fronts[0].place) }.filter { t in t.v[0].tone == TunnelMesh.wall && t.p.allSatisfy { abs($0.x - 4) < 0.03 && $0.y < -0.4 && $0.y > -14.1 } }
-        func deep(_ y: ClosedRange<Double>) -> Double { wing.filter { $0.p.allSatisfy { y.contains($0.y) } }.flatMap { $0.p.map(\.z) }.min() ?? .nan }
-        #expect(abs(deep(-5.25 ... -0.4) - 698.4) < 0.1 && deep(-10.85 ... -5.15) > 698.9 && abs(deep(-14.1 ... -10.75) - 698.4) < 0.1, "\(deep(-5.25 ... -0.4)), \(deep(-10.85 ... -5.15)), \(deep(-14.1 ... -10.75))")
+        func foot(_ y: ClosedRange<Double>) -> Double { wing.filter { $0.p.allSatisfy { y.contains($0.y) } }.flatMap { $0.p.map(\.z) }.min() ?? .nan }
+        #expect(abs(foot(-5.25 ... -0.4) - 698.4) < 0.1 && foot(-10.85 ... -5.15) > 698.9 && abs(foot(-14.1 ... -10.75) - 698.4) < 0.1, "\(foot(-5.25 ... -0.4)), \(foot(-10.85 ... -5.15)), \(foot(-14.1 ... -10.75))")
     }
 
     /// Whether a place is beside a line's pieces by less than so much, from so many metres along the first on; and how high the line is there.

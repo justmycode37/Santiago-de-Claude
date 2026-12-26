@@ -19,8 +19,6 @@ struct BridgeTests {
         var left = 6.0, right = 6.0, build: Build? = nil
     }
     struct Build { var isMeasured = true, isAbove = false, depth = 0.0, supports: [BridgeFile.Support] = [] }
-    /// All of Switzerland, read once.
-    static let whole = BridgeFile.whole.map { BridgeIndex($0) }
     /// (in the middle of a square: some 850 m to its edges)
     static let middle = CLLocationCoordinate2D(latitude: 46.9427, longitude: 7.4597), frame = LocalFrame(middle)
 
@@ -33,17 +31,24 @@ struct BridgeTests {
             let p = l.map { frame.place(SIMD2($0.x, $0.y)) }
             return [steps(p.map { Int(($0.longitude * 4e6).rounded()) }), steps(p.map { Int(($0.latitude * 4e6).rounded()) }), steps(l.map { Int(($0.z * 100).rounded()) })]
         }
-        var all: [[UInt8]] = [pieces.flatMap { number($0.line.count) }, pieces.map { $0.way | $0.joined << 4 | ($0.isCut ? 64 : 0) | ($0.isOpenBelow ? 128 : 0) }, pieces.map { $0.structure | ($0.isFunicular ? 128 : 0) }, pieces.flatMap { number(Int($0.width * 100)) }, pieces.flatMap { word($0.id) }, pieces.flatMap { number($0.body) }]
-        all += columns(pieces.flatMap(\.line)) + [bodies.flatMap { number($0.line.count) }, bodies.map { $0.structure | $0.joined << 4 | ($0.isFunicular ? 128 : 0) }] + columns(bodies.flatMap(\.line))
-        all += [steps(bodies.flatMap { b in b.line.map { _ in Int(b.left * 100) } }), steps(bodies.flatMap { b in b.line.map { _ in Int(b.right * 100) } })]
+        var all: [[UInt8]] = []
+        var counts: [UInt8] = [], ways: [UInt8] = [], kinds: [UInt8] = [], widths: [UInt8] = [], ids: [UInt8] = [], on: [UInt8] = [], line: [SIMD3<Double>] = []
+        for p in pieces {
+            let a: UInt8 = p.isCut ? 64 : 0, b: UInt8 = p.isOpenBelow ? 128 : 0, c: UInt8 = p.isFunicular ? 128 : 0
+            counts += number(p.line.count); ways.append(p.way | (p.joined << 4) | a | b); kinds.append(p.structure | c); widths += number(Int(p.width * 100)); ids += word(p.id); on += number(p.body); line += p.line
+        }
+        all += [counts, ways, kinds, widths, ids, on]
+        all += columns(line)
+        all += [[], []]
+        all += columns([])
+        all += [[], []]
         func tenths(_ v: Double) -> Int { Int((v * 10).rounded()) }
-        func signed(_ v: Int) -> [UInt8] { number(v << 1 ^ v >> 63) }
-        all += [pieces.map { UInt8(tenths($0.margins.x)) }, pieces.map { UInt8(tenths($0.margins.y)) }, pieces.map { UInt8(tenths($0.painted)) }]
-        let owned = (bodies.enumerated().map { ($0 * 2, $1.build) } + pieces.enumerated().map { ($0 * 2 + 1, $1.build) }).compactMap { o, b in b.map { (o, $0) } }.sorted { $0.0 < $1.0 }, builds = owned.map(\.1), stand = builds.flatMap(\.supports)
-        all += [number(owned.count) + zip(owned.map(\.0), [-1] + owned.map(\.0)).flatMap { number($0 - $1) }, builds.map { ($0.isMeasured ? 1 : 0) | ($0.isAbove ? 2 : 0) }, builds.flatMap { number(tenths($0.depth)) }, builds.flatMap { number($0.supports.count) }]
-        all += [stand.map { $0.kind.rawValue | ($0.isRound ? 16 : 0) }, builds.flatMap { b in zip(b.supports, [0] + b.supports.map(\.at)).flatMap { number(tenths(Double($0.at)) - tenths(Double($1))) } }, stand.flatMap { signed(tenths(Double($0.beside))) }]
-        all += [stand.flatMap { number(tenths(Double($0.long))) }, stand.flatMap { number(tenths(Double($0.wide))) }, stand.flatMap { signed(Int(($0.turn * 90 / .pi).rounded())) }, stand.flatMap { number(tenths(Double($0.high))) }]
-        let raw = Data(word(UInt32(pieces.count)) + word(UInt32(bodies.count)) + all.flatMap { word(UInt32($0.count)) + $0 } + after)
+        all.append(pieces.map { UInt8(tenths($0.margins.x)) }); all.append(pieces.map { UInt8(tenths($0.margins.y)) }); all.append(pieces.map { UInt8(tenths($0.painted)) })
+        all.append(number(0))
+        for _ in 0..<10 { all.append([]) }
+        var bytes: [UInt8] = word(UInt32(pieces.count)); bytes += word(UInt32(0))
+        for a in all { bytes += word(UInt32(a.count)); bytes += a }
+        let raw = Data(bytes + after)
         return Data("SNBR".utf8) + Data(word(UInt32(version)) + word(UInt32(raw.count))) + (try (raw as NSData).compressed(using: .zlib) as Data)
     }
     static func index(_ pieces: [Piece], _ bodies: [Body] = []) throws -> BridgeIndex { BridgeIndex(try #require(BridgeFile(try file(pieces, bodies)))) }
