@@ -63,6 +63,14 @@ class Kit(unittest.TestCase):
         for a, c in zip(levels, r['levels']):
             key = lambda T: np.sort(np.round(np.asarray(T, float).mean(1), 1).view('f8,f8,f8').ravel()); self.assertEqual(len(a['tris']), len(c['tris'])); self.assertLess(np.abs(np.asarray(a['tris']).reshape(-1, 3).min(0) - np.asarray(c['tris']).reshape(-1, 3).min(0)).max(), 0.01)
 
+    def test_a_file_keeps_every_corner_as_it_was(self):
+        rng = np.random.default_rng(4); levels = []
+        for n, m in ((900, 700), (90, 60), (4, 2)):                          # (corners that share places and looks, and some no triangle uses)
+            V = np.c_[rng.integers(-32767, 32768, (n // 3 + 1, 3))[rng.integers(0, n // 3 + 1, n)], rng.integers(0, 40, n) // 9, rng.integers(0, 64, n) * 255 // 63, rng.integers(-127, 128, (5, 3))[np.sort(rng.integers(0, 5, n))], rng.integers(28, 229, 3)[rng.integers(0, 3, n)]]
+            I = np.array([rng.choice(n, 3, replace=False) for _ in range(m)]); levels.append((V, I[[len({tuple(V[i]) for i in t}) == 3 for t in I]], 0.5))
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / 'a.slm'; p.write_bytes(slm.pack((8.0, 47.0, 1.0, 2.0, 3.0, 0, 0, 0, 0.01, 0, 0, 0, 1, 1, 1, [bytes(16)]), levels)[0]); h, ids, back = slm.raw(p); self.assertEqual((h[3], h[4], ids), (8.0, 47.0, [bytes(16)]))
+            for (V, I, e), (W, J, f) in zip(levels, back): np.testing.assert_array_equal(V[I], W[J]); self.assertEqual(e, f); self.assertEqual(len(W), len(np.unique(V[I].reshape(-1, 9), axis=0)))
 
     def test_a_closed_body_shows_no_backs(self):
         import make
