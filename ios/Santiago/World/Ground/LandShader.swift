@@ -12,6 +12,7 @@ nonisolated enum LandShader {
         float2 lean;               // of the way up, to the east and to the north
         float fine [[flat]];       // how much there is of the fine strokes on rock
         float skirt;               // more than 0: on the strip that hangs from a tile's edge
+        float part;                // how much of a wall it is a part of
     };
     struct LandPoint { LandOut out; float cut [[clip_distance]] [2]; };
 
@@ -32,6 +33,8 @@ nonisolated enum LandShader {
         o.fine = t.morph.w;
         o.at = clipOf(w, p - float3(0, 0, w.sink));
         o.lean = mix(float2(v.lean), float2(v.above), m) / 127 * t.heights.z;
+        // (`LandMesh.Point.wall`)
+        o.part = mix(float((v.lean[0] & 1) * 2 + (v.lean[1] & 1)), float((v.above[0] & 1) * 2 + (v.above[1] & 1)), m) / 3;
         float2 cut = t.cut.x < 0 ? float2(1) : (f - t.cut.xy) * t.cut.zw;
         all.cut[0] = cut.x;
         all.cut[1] = cut.y;
@@ -102,10 +105,11 @@ nonisolated enum LandShader {
     fragment float4 landFragment(LandOut in [[stage_in]], constant World& w [[buffer(0)]], const device Ground& g [[buffer(1)]], texture2d_array<float> pages [[texture(0)]], texture2d<float> sight [[texture(1)]]) {
         float3 up = float3(in.lean, sqrt(max(0.0, 1 - dot(in.lean, in.lean))));
         float away = length(in.p), near = 1 - smoothstep(400.0, 900.0, away), wall = (1 - smoothstep(0.34, 0.72, up.z)) * w.rise;
-        // (at the top and the foot of a wall `lean` is half that of the flat land beside it, and a kerb there ran down the wall in zigzags: near by the triangle's own slope counts too,
-        // but not on a tile's skirt, which has the ground's colour to hide a gap)
+        // (at the top and the foot of a wall `lean` is half that of the flat land beside it, and a kerb there ran down the wall in zigzags: near by it also counts what the land's points say is a wall. Of that only what is steep,
+        // or the street above it would have a rim, but ledges in the middle of a wall too. Not on a tile's skirt, which has the ground's colour to hide a gap)
         float3 face = cross(dfdx(in.p), dfdy(in.p));
-        float edge = w.satellite > 0 || in.skirt > 1e-4 ? 0 : near * (1 - smoothstep(0.2, 0.5, abs(face.z) / max(1e-12, length(face)))) * w.rise;
+        float edge = w.satellite > 0 || in.skirt > 1e-4 || in.part <= 0 ? 0
+            : near * smoothstep(0.0, 0.6, in.part) * max(1 - smoothstep(0.8, 0.97, abs(face.z) / max(1e-12, length(face))), smoothstep(0.8, 1.0, in.part)) * w.rise;
         // (the picture is from above: on a wall every line of it would be a stripe from the top to the foot)
         float4 ground = groundPicture(g, pages, sight, in.p, 1 + 23 * max(wall, edge));
         if (w.bareCliffs > 0) {

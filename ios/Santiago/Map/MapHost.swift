@@ -24,6 +24,7 @@ final class MapHost: NSObject {
     private var isClosed: Bool { wasClosed || own == nil }
     func close() {
         wasClosed = true
+        creditTimer?.cancel()
         settling?.cancel()
         hiding?.cancel()
         creditStays?.cancel()
@@ -52,6 +53,7 @@ final class MapHost: NSObject {
         super.init()
         configure()
         view.cover(ground.ground)
+        view.onWindowChange = { [weak self] in self?.updateCreditTimer() }
         view.onLayout = { [weak self] in self?.laidOut() }
         map.onFrame = { [weak self] in self?.drawing() }
         view.registerForTraitChanges([UITraitUserInterfaceStyle.self, UITraitPreferredContentSizeCategory.self, UITraitAccessibilityContrast.self]) { [weak self] (_: MapCanvasView, _) in
@@ -180,6 +182,7 @@ final class MapHost: NSObject {
     /// A finger comes down: what was on its way somewhere stops where it is, whatever comes of the touch. What goes along with something goes on until
     /// the finger moves the map.
     private func touched() {
+        dismissCredit()
         (move, lastFit) = (nil, nil)
         if along == nil { stopDolly() }
         world?.stop()
@@ -192,11 +195,49 @@ final class MapHost: NSObject {
         return CGRect(x: i.left, y: i.top, width: max(0, view.bounds.width - i.left - i.right), height: max(0, view.bounds.height - i.top - i.bottom))
     }
 
+    private var creditDismissed = false
+
+    private var creditRemaining: Duration = .seconds(5)
+    private var creditStarted: ContinuousClock.Instant?
+    private var creditTimer: Task<Void, Never>?
+    #if DEBUG
+    var debugCreditCounting: Bool { creditTimer != nil }
+    #endif
+
+    /// Count only time with the credit on screen, even if a sheet covers it partway through.
+    private func updateCreditTimer() {
+        guard !isClosed else { return }
+        let visible = !view.credit.isHidden && view.window != nil && model.isSeen && !view.credit.bounds.isEmpty
+        if !visible {
+            if let start = creditStarted { creditRemaining -= start.duration(to: .now) }
+            creditStarted = nil
+            creditTimer?.cancel()
+            creditTimer = nil
+        } else if creditTimer == nil {
+            creditStarted = .now
+            creditTimer = Task { [weak self, creditRemaining] in
+                guard (try? await Task.sleep(for: creditRemaining)) != nil, !Task.isCancelled, let self, !isClosed else { return }
+                UIView.animate(withDuration: 0.2, delay: 0, options: .allowUserInteraction) {
+                    self.view.credit.alpha = 0
+                } completion: { [weak self] _ in self?.dismissCredit() }
+            }
+        }
+    }
+
+    private func dismissCredit() {
+        guard !isClosed, !creditDismissed else { return }
+        creditDismissed = true
+        view.credit.isHidden = true
+        updateCreditTimer()
+        // Let the next ordinary label layout reclaim the space without interrupting the first drag.
+    }
+
     func placeCredit() {
         let r = seenRect, size = view.credit.bounds.size
         let before = view.credit.frame, wasHidden = view.credit.isHidden
         view.credit.frame.origin = CGPoint(x: r.minX + 16, y: r.maxY - size.height - 4)
-        view.credit.isHidden = r.height < size.height + 8
+        view.credit.isHidden = creditDismissed || r.height < size.height + 8
+        updateCreditTimer()
         view.handle.frame = r
         guard isReady, view.credit.frame != before || view.credit.isHidden != wasHidden else { return }
         // (not in every frame in which a finger pulls the sheet)
@@ -480,6 +521,7 @@ final class MapHost: NSObject {
 
     /// Nobody sees the map, or somebody does again: what goes along with something stands still meanwhile, and is where it belongs at once.
     func sightChanged() {
+        updateCreditTimer()
         if model.isSeen, lastFit?.until == .infinity { settleSoon() }
         guard along != nil else { return }
         if model.isSeen { if driver?.isPaused == true { startDriver() }; return }
@@ -800,6 +842,7 @@ final class MapHost: NSObject {
             return
         }
         if isReady { makeWorldAhead() }
+        hideOrShow()
         // (from another page to the camera or back)
         guard !sleeps else { return }
         world?.behind(true)
@@ -841,8 +884,10 @@ final class MapHost: NSObject {
     /// It draws nothing. (`MapModel.isAsleep` is for the layers: that one also stays while the map is woken for one picture.)
     private var sleeps = false
     private func hideOrShow() {
-        let now = sleeps || isScrolled || model.isBehind && model.isAway
+        let rests = sleeps || model.isBehind && model.isAway, now = rests || isScrolled
         if map.isHidden != now { map.isHidden = now }
+        let isDrawnBehind = !rests && !isClosed && model.away == .page
+        if model.isDrawnBehind != isDrawnBehind { model.isDrawnBehind = isDrawnBehind }
     }
 
     // While another page is scrolled the map behind it draws nothing: MapLibre waits for the graphics chip on the main thread, and that page would stutter.
@@ -1583,6 +1628,7 @@ final class MapHost: NSObject {
 
     /// (as a pinch does: what is followed is followed on)
     private func zoom(by steps: Double) {
+        dismissCredit()
         model.gesture(.zoom)
         step(zoom: steps)
     }
@@ -1597,6 +1643,7 @@ final class MapHost: NSObject {
     /// Two thirds of what is seen on, that way on the screen.
     private func pan(_ way: CGVector) -> Bool {
         guard isReady else { return false }
+        dismissCredit()
         endFollow(.none)
         model.gesture(.pan)
         lastFit = nil

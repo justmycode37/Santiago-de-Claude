@@ -1478,6 +1478,9 @@ struct BridgeTests {
         let next = try Self.index([p]), there = Self.layer(try Self.mesh(next, without: [1], ends: model, land), .laid)
         #expect(abs(there.map(\.p.x).max()! - road.map(\.p.x).max()!) < 0.05 && abs(there.map(\.p.x).min()! - road.map(\.p.x).min()!) < 0.05)
         #expect(try Self.mesh(next, without: [1], ends: model) { _ in 510 }.part(.laid).isEmpty && Self.mesh(next, without: [1], land).part(.laid).isEmpty)
+        // Before a tunnel's mouth it lies on the land for as far as that covers the tracks, and goes no further than the mouth.
+        let mouth = Self.layer(try Self.mesh(next, without: [1], ends: model) { p in abs(p.x) > 61.5 ? 560 : abs(p.x) > 40 ? 540.5 : 510 }, .laid).filter { $0.p.x < 0 }
+        #expect(abs(mouth.map(\.p.x).max()! + 40) < 1.05 && mouth.map(\.p.x).min()! > -61.6 && mouth.filter { $0.p.x < -40.1 }.allSatisfy { abs($0.p.z - 540.55) < 0.02 })
     }
 
     /// The land comes over the edge of a landmark's road sooner than over the rails in its middle. The road's strip begins there and lies on the model's rails, too: theirs does by then, or there would be a gap in them.

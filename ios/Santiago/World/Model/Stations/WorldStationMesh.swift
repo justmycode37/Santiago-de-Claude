@@ -54,6 +54,8 @@ nonisolated struct WorldStationMesh: Sendable {
     var wells = 0..<0, tails = 0..<0, letters = 0..<0, glass = 0..<0, wires = 0..<0
     /// Roofs that are sheets, from anywhere.
     var panes = 0..<0
+    /// Where those roofs, the wells, the letters and the glass are. They may lie beside all pieces: Bern's Baldachin and the stairs under it, on the square.
+    var aside = Piece()
     var low = SIMD3<Float>(repeating: .infinity), high = SIMD3<Float>(repeating: -.infinity)
 
     var bytes: Int { vertices.count * MemoryLayout<StationVertex>.stride + indices.count * 4 + mouths.count * MemoryLayout<StationMouth>.stride }
@@ -82,6 +84,7 @@ nonisolated struct WorldStationMesh: Sendable {
         func put(_ list: [UInt32]) -> Range<Int> { let s = indices.count; indices += list; return s..<indices.count }
         (wells, tails, self.letters, glass, wires, panes) = (put(b.wells), put(b.tails), put(b.text), put(b.glass), put(b.wires), put(b.panes))
         (vertices, mouths) = (b.vertices, b.mouths)
+        for r in [wells, self.letters, glass, panes] { for i in indices[r] { let v = vertices[Int(i)], p = SIMD3(Float(v.x), Float(v.y), Float(v.z)) * step; aside.low = simd_min(aside.low, p); aside.high = simd_max(aside.high, p) } }
         for v in vertices { let p = SIMD3(Float(v.x), Float(v.y), Float(v.z)) * step; low = simd_min(low, p); high = simd_max(high, p) }
     }
 
