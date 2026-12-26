@@ -45,21 +45,6 @@ private struct TourEnters: ViewModifier {
 extension View {
     /// It comes into focus as its page opens, one thing after the other.
     func tourEnters(_ order: Int) -> some View { modifier(TourEnters(order: order)) }
-
-    /// The credit at the foot of a page that lies over a picture out of the film.
-    func tourCredit() -> some View {
-        safeAreaInset(edge: .bottom, alignment: .leading, spacing: 0) { TourCredit().padding(.leading, 24).padding(.bottom, 12) }
-    }
-}
-
-/// Whose land and houses the film shows, as on the map (`MapCredit`).
-struct TourCredit: View {
-    var body: some View {
-        Text(verbatim: "© swisstopo, OpenStreetMap").font(.caption2).foregroundStyle(.primary.opacity(0.85)).lineLimit(1).minimumScaleFactor(0.7)
-            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
-            // (a haze of its own: rails, trees and rock pass under it)
-            .background { Capsule().fill(Palette.sheet.opacity(0.75)).blur(radius: 7).padding(.horizontal, -9).padding(.vertical, -5) }
-    }
 }
 
 /// A page of the trip: its thought at the top, the film in the middle, and at the foot what the app shows there. On a small iPhone with very large text that counts, not the note.
@@ -82,7 +67,7 @@ private struct TourScene<Card: View>: View {
         VStack(spacing: 12) {
             if let title { TourTitle(title: title, note: note, size: size) }
             Spacer(minLength: 0)
-            if let film { HStack(alignment: .bottom) { TourCredit(); Spacer(minLength: 8); FilmButton(film: film) }.padding(.leading, 24).padding(.trailing, 16) }
+            if let film { FilmButton(film: film).frame(maxWidth: .infinity, alignment: .trailing).padding(.trailing, 16) }
             card
         }
         .padding(.bottom, 10)

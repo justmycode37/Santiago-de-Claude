@@ -38,7 +38,7 @@ covers neither. With very large text on a small iPhone the words scroll (`TourWo
 | `arrival` | up over Zürich: the station, the Limmat, the lake, the Alps |
 
 An `AVPlayer` without a sound (the film has no audio track, so music goes on) plays it; what the guide says follows from the film's second (`TourReel.card`), in the reader's language. It stands in the background, and
-nothing plays that cannot be stopped. With Reduce Motion, in Low Power Mode and where the film cannot be opened each shot is a picture for as long as it would play. "© swisstopo, OpenStreetMap" is on every page that shows a sharp picture out of the film (`TourCredit`).
+nothing plays that cannot be stopped. With Reduce Motion, in Low Power Mode and where the film cannot be opened each shot is a picture for as long as it would play. Whose land and houses it shows is said in Settings, with the map's sources, and not over the film.
 
 **Making it again**, when the world, the vehicles or the look of the map have changed:
 

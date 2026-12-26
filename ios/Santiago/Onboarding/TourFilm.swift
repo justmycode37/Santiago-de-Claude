@@ -205,7 +205,7 @@ final class TourFilm {
     #endif
 }
 
-/// The film, all over the screen, with whose land it shows.
+/// The film, all over the screen.
 struct TourFilmView: View {
     let film: TourFilm
     @Environment(\.scenePhase) private var phase

@@ -30,7 +30,8 @@ final class TourUITests: XCTestCase {
 
     @MainActor func testTheButtonGoesThroughAllOfItToTheSearch() {
         app.resetAuthorizationStatus(for: .location)
-        open("tour", ["-santiago.onboarded", "NO"])
+        // (nothing saved, whatever another test has left: with Home and Work known the tour has no "Where are you often?")
+        open("tour", ["-santiago.onboarded", "NO", "-santiago.saved-places.v1", "none"])
         XCTAssertTrue(next.waitForExistence(timeout: 30))
         for title in ["Say where to.", "Know when to leave.", "One step at a time.", "Never miss your stop.", "You have arrived.", "Where are you often?", "How do you walk?", "Do you have a travelcard?",
                       "Light or dark?", "Start from where you are."] {
@@ -74,6 +75,10 @@ final class TourUITests: XCTestCase {
         dark.tap()
         XCTAssertTrue(until { dark.isSelected })
         XCTAssertTrue(next.isHittable)
+        // (it is kept: the tests after this one have the app as it was)
+        let same = app.buttons["Same as the iPhone"]
+        same.tap()
+        XCTAssertTrue(until { same.isSelected })
     }
 
     /// Whoever opens the app with a link gets what the link is for, on the very first start too.
