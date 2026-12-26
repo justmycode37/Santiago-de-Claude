@@ -93,7 +93,6 @@ nonisolated struct LandCut: Sendable {
         for cut in here { c.cut(cut, rect) }
         for cut in here where !cut.mouth.isEmpty { c.open(cut, rect) }
         c.shade()
-        c.wall()
         return (try? c.mesh(mesh, bare).blob()) ?? blob
     }
 }
@@ -112,7 +111,7 @@ nonisolated struct LandTube: Sendable {
 /// The part of a tile's mesh that lies near its cuts, while it is cut: in metres from the north-west, x to the east and y to the south. A tile has up to some ten thousand triangles and a cut a hundred near it: the others are neither
 /// looked at one by one nor sorted anew, they go back into the tile as they lie. (Some sixty triangles are split for each cut: so all of one lies together.)
 private nonisolated struct Cutter {
-    private struct Corner { var at: SIMD2<Double>, lean: SIMD2<Double>, height: Double, wall: Double, seen: Int32 = 0, isChanged = false, isMoved = false, isFoot = false }
+    private struct Corner { var at: SIMD2<Double>, lean: SIMD2<Double>, height: Double, seen: Int32 = 0, isChanged = false, isMoved = false, isFoot = false }
     /// One of the tile's own triangles, or a piece of one.
     private struct Piece {
         var a: Int32, b: Int32, c: Int32
@@ -202,7 +201,7 @@ private nonisolated struct Cutter {
             let p = m.points[Int(i)], n = Int32(corners.count)
             own[Int(i)] = n
             number.append(i)
-            corners.append(Corner(at: SIMD2(Double(p.x), Double(p.y)) * scale, lean: SIMD2(Double(p.lean.x), Double(p.lean.y)) / 127, height: low + Double(p.h) / 65535 * range, wall: Double(p.wall)))
+            corners.append(Corner(at: SIMD2(Double(p.x), Double(p.y)) * scale, lean: SIMD2(Double(p.lean.x), Double(p.lean.y)) / 127, height: low + Double(p.h) / 65535 * range))
             return n
         }
         for f in found {
@@ -221,6 +220,7 @@ private nonisolated struct Cutter {
         for c in lid.corners { low = min(low, c.height); high = max(high, c.height) }
         let isSame = low == old.low && high == old.low + old.range, range = isSame ? old.range : max(0.01, high - low)
         func whole(_ v: Double, _ most: Double) -> UInt16 { UInt16(max(0, min(most, v.rounded()))) }
+        func byte(_ v: Double) -> Int8 { Int8(max(-127, min(127, (v * 127).rounded()))) }
         var points: [LandMesh.Point] = []
         points.reserveCapacity(m.points.count + 2 * (corners.count - number.count))
         points += m.points[..<n]
@@ -228,7 +228,7 @@ private nonisolated struct Cutter {
             let k = old.range / range, up = (old.low - low) / range * 65535
             for i in points.indices { points[i].h = whole(Double(points[i].h) * k + up, 65535) }
         }
-        func point(_ c: Corner) -> LandMesh.Point { LandMesh.Point(x: whole(c.at.x / scale.x, 32767), y: whole(c.at.y / scale.y, 32767), h: whole((c.height - low) / range * 65535, 65535), lean: LandMesh.Point.lean(SIMD2<Float>(c.lean), wall: Int(c.wall.rounded()))) }
+        func point(_ c: Corner) -> LandMesh.Point { LandMesh.Point(x: whole(c.at.x / scale.x, 32767), y: whole(c.at.y / scale.y, 32767), h: whole((c.height - low) / range * 65535, 65535), lean: SIMD2(byte(c.lean.x), byte(c.lean.y))) }
         for (i, c) in corners.enumerated() where i >= number.count || c.isChanged {
             let p = point(c)
             if i < number.count { points[Int(number[i])].h = p.h; points[Int(number[i])].lean = p.lean } else { points.append(p) }
@@ -342,7 +342,7 @@ private nonisolated struct Cutter {
             guard p.x >= low.x, p.x <= high.x, p.y >= low.y, p.y <= high.y, Self.holds(inner, p) else { return }
             let h = c.height(corners[i].height, corner + p * metre)
             guard h != corners[i].height else { return }
-            (corners[i].height, corners[i].lean, corners[i].wall, corners[i].isChanged, corners[i].isMoved) = (h, c.lean(corners[i].lean), 0, true, true)
+            (corners[i].height, corners[i].lean, corners[i].isChanged, corners[i].isMoved) = (h, c.lean(corners[i].lean), true, true)
             if c.keeps > 0 { corners[i].isFoot = true }
         }
         for j in near {
@@ -398,19 +398,6 @@ private nonisolated struct Cutter {
         }
     }
 
-    /// Once all is cut: a step is a wall (`LandMesh.Point.wall`), from its foot to its head. Two thirds are enough for all of it, and not for the flat land beside it.
-    mutating func wall() {
-        var steps: [Int] = []
-        for (n, t) in pieces.enumerated() where !t.isHidden {
-            let (a, b, c) = (corners[Int(t.a)], corners[Int(t.b)], corners[Int(t.c)])
-            guard a.isChanged || b.isChanged || c.isChanged, max(a.height, b.height, c.height) - min(a.height, b.height, c.height) > 1 else { continue }
-            let p = b.at - a.at, q = c.at - a.at, h = SIMD2(b.height - a.height, c.height - a.height), flat = Self.cross(p, q)
-            // (steeper than 60°)
-            if simd_length_squared(h.x * q - h.y * p) > 3 * flat * flat { steps.append(n) }
-        }
-        for n in steps { for i in [pieces[n].a, pieces[n].b, pieces[n].c] { (corners[Int(i)].wall, corners[Int(i)].isChanged) = (2, true) } }
-    }
-
     /// The part of a polygon on the tile.
     static func clip(_ ring: [SIMD2<Double>], _ size: SIMD2<Double>) -> [SIMD2<Double>] {
         guard ring.contains(where: { $0.x < 0 || $0.y < 0 || $0.x > size.x || $0.y > size.y }) else { return ring }
@@ -448,7 +435,7 @@ private nonisolated struct Cutter {
 
     private mutating func between(_ i: Int32, _ j: Int32, _ t: Double) -> Int32 {
         let a = corners[Int(i)], b = corners[Int(j)]
-        corners.append(Corner(at: a.at + (b.at - a.at) * t, lean: a.lean + (b.lean - a.lean) * t, height: a.height + (b.height - a.height) * t, wall: a.wall + (b.wall - a.wall) * t, isFoot: a.isFoot || b.isFoot))
+        corners.append(Corner(at: a.at + (b.at - a.at) * t, lean: a.lean + (b.lean - a.lean) * t, height: a.height + (b.height - a.height) * t, isFoot: a.isFoot || b.isFoot))
         return Int32(corners.count - 1)
     }
     /// A new piece of one of the tile's triangles.
@@ -496,7 +483,7 @@ private nonisolated struct Cutter {
             return m
         }
         let m = Int32(corners.count)
-        corners.append(Corner(at: p, lean: a.lean * share.0 + b.lean * share.1 + c.lean * share.2, height: share.0 * a.height + share.1 * b.height + share.2 * c.height, wall: share.0 * a.wall + share.1 * b.wall + share.2 * c.wall, isFoot: a.isFoot || b.isFoot || c.isFoot))
+        corners.append(Corner(at: p, lean: a.lean * share.0 + b.lean * share.1 + c.lean * share.2, height: share.0 * a.height + share.1 * b.height + share.2 * c.height, isFoot: a.isFoot || b.isFoot || c.isFoot))
         set(inside, t.a, t.b, m)
         add(t.b, t.c, m, t)
         add(t.c, t.a, m, t)
