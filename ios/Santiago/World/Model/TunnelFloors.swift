@@ -94,7 +94,7 @@ nonisolated struct TunnelFloors: Sendable {
         let p = Self.frame.metres(c), square = Self.square(p)
         guard let near = cells[square] else { return }
         let above = above(p, toward, way, square)
-        for f in near { if let a = Self.away(f, p, toward, way), a.metres <= above { add(f.sea + f.rise * a.along, a.beside) } }
+        for f in near { if let a = Self.away(f, p, toward, way) { add(f.sea + f.rise * a.along, a.beside) } }
     }
 
     /// Metres a ride's way may pass beside the middle of a mouth it goes into.
