@@ -1212,12 +1212,16 @@ struct TunnelTests {
         // Only as far as it is so: a tube is under the outer part of its right side, and beside that the wall goes down as elsewhere.
         let part = try walls(Front(lat: 46.8 - 10 * north, lon: 8.2 + 6.5 * east, sea: 693.2, side: 3, wings: []))
         #expect(abs(part.at(2.6...3.75) - 698.4) < 0.06 && abs(part.at(3.65...6.05) - 699.25) < 0.08 && abs(part.end(6) - 699.25) < 0.08, "\(part.at(2.6...3.75)), \(part.at(3.65...6.05)), \(part.end(6))")
-        // Nor does that keep it up beside a lower way on the same side (which is lower from 3 m beside it on).
+        // Nor does that keep it up beside a lower way on the same side: that part goes down for it, and to its end, also what is further than 3 m from it: at the Langstrasse the land was still low there, and one saw the sky in a corner.
         let both = try walls(Front(lat: 46.8 - 10 * north, lon: 8.2 + 0.5 * east, sea: 693.2, side: 3, wings: []), Front(lon: 8.2 + 10 * east, sea: 698, side: 3, wings: []))
-        #expect(abs(both.at(2.6...3.35) - 699.25) < 0.08 && abs(both.at(3.25...4.35) - 698.4) < 0.06 && abs(both.at(4.25...6.05) - 696.4) < 0.06, "\(both.at(2.6...3.35)), \(both.at(3.25...4.35)), \(both.at(4.25...6.05))")
+        #expect(abs(both.at(2.6...3.35) - 699.25) < 0.08 && abs(both.at(3.25...3.65) - 698.4) < 0.06 && abs(both.at(3.55...6.05) - 696.4) < 0.06, "\(both.at(2.6...3.35)), \(both.at(3.25...3.65)), \(both.at(3.55...6.05))")
+        #expect(abs(try walls(Front(lon: 8.2 + 11.5 * east, sea: 698, side: 3, wings: [])).side(3.6) - 696.4) < 0.06)
         // A crown that comes up to the floor does not lift it over that.
         let close = try walls(Front(lat: 46.8 - 10 * north, lon: 8.2 + 4 * east, sea: 694.2, side: 3, wings: []))
         #expect(abs(close.at(2.6...6.05) - 699.9) < 0.06, "\(close.at(2.6...6.05))")
+        // Where the front ends at its opening's edge its end goes down as elsewhere, not to the arch only.
+        let narrow = TunnelIndex(try #require(TunnelFile(try Self.file([Front(side: 2.7, wings: [])])))), ends = narrow.cells.keys.flatMap { triangles(TunnelMesh(narrow, $0), round: narrow.file.fronts[0].place) }.filter { t in t.v[0].tone == TunnelMesh.wall && t.p.allSatisfy { abs($0.x - 2.7) < 0.03 } }
+        #expect(abs((ends.flatMap { $0.p.map(\.z) }.min() ?? .nan) - 698.4) < 0.06)
         // A wall beside the way in that crosses a tube is up only over that.
         let way = Front(wings: [[4, -0.5, 4, -14, 7, 2]]), index = TunnelIndex(try #require(TunnelFile(try Self.file([way, Front(lat: 46.8 - 8 * north, lon: 8.2 + 10 * east, sea: 693, turn: 90, side: 3, wings: [], holes: [Hole(before: SIMD3(8, 0, 0), line: [SIMD3(0, 0, 0), SIMD3(-20, 0, 0.2), SIMD3(-36, 0, 0.4)])])]))))
         let wing = index.cells.keys.flatMap { triangles(TunnelMesh(index, $0), round: index.file.fronts[0].place) }.filter { t in t.v[0].tone == TunnelMesh.wall && t.p.allSatisfy { abs($0.x - 4) < 0.03 && $0.y < -0.4 && $0.y > -14.1 } }
