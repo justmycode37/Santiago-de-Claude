@@ -31,6 +31,8 @@ nonisolated extension BridgeMesh {
         var lands = [false, false]
         /// … or it is far above it, and nothing goes on.
         var hangs = [false, false]
+        /// Metres the walls to its left and its right, as the line runs, stay as high as the deck behind each end: as far as what they hold goes on there (`apron`).
+        var walls = [SIMD2(repeating: BridgeMesh.beyond), SIMD2(repeating: BridgeMesh.beyond)]
 
         /// A slip road that runs out beside a carriageway there (`BridgeJoints.Lane`).
         struct Lane {

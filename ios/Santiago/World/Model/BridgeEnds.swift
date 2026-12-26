@@ -47,13 +47,31 @@ nonisolated extension BridgeMesh {
         }
     }
 
-    /// Metres a parapet goes on beyond the deck's end, on the walls beside its road.
-    private static let beyond = 4.0
+    /// Metres a parapet goes on beyond the deck's end, on the walls beside its road; and beside a path, which fades into the land sooner.
+    static let beyond = 4.0, shortly = 2.0
+    /// How far the walls behind a slab's ends go on: beside a road or a track that runs there within 2 m of its edge as far as beside any.
+    func walls(_ line: Line, _ pieces: [Int]) -> [SIMD2<Double>] {
+        (0..<2).map { e in
+            let a = line.at(e == 0 ? 0 : line.length), right = SIMD2(a.d.y, -a.d.x)
+            var out = SIMD2(repeating: Self.shortly)
+            for i in pieces where ![.path, .stairs].contains(index.file.pieces[i].way) {
+                let p = index.file.pieces[i], half = Double(p.width) / 2
+                for k in [p.points.lowerBound, p.points.upperBound - 1] {
+                    let q = point(index.file.points[k]), v = SIMD2(q.x - a.p.x, q.y - a.p.y), x = simd_dot(v, right)
+                    guard abs(simd_dot(v, a.d)) < 6 else { continue }
+                    if half - x > a.sides.x - 2 { out.x = Self.beyond }
+                    if half + x > a.sides.y - 2 { out.y = Self.beyond }
+                }
+            }
+            return out
+        }
+    }
     /// The deck's end rests on a block with a wall to what is below, and two that hold the ground at its sides, as far as that falls away there: as high as the road under the parapets, then down to the land.
     /// - Parameters:
     ///   - line: as the deck was drawn
+    ///   - level: metres its walls stay that high to its left and its right (`Rest.walls`)
     ///   - isBlock: false: only the walls beside its road, for it has others below
-    mutating func abutment(_ line: Line, _ e: Int, _ stand: Stand, isBlock: Bool) {
+    mutating func abutment(_ line: Line, _ e: Int, _ stand: Stand, level: SIMD2<Double>, isBlock: Bool) {
         let whole = line.length, sign = e == 0 ? 1.0 : -1
         func at(_ s: Double) -> (p: SIMD3<Double>, d: SIMD2<Double>, sides: SIMD2<Double>) { line.at(e == 0 ? s : whole - s) }
         /// A place under its left or its right edge, and how far below its top the land is there.
@@ -77,10 +95,10 @@ nonisolated extension BridgeMesh {
             guard isWhole, end.p.z - end.floor > 0.5 else { continue }
             var far = 1.0
             while far < 6, case let o = edge(-far, isRight), o.p.z - o.floor > 0.25 { far += 1 }
-            let thick = near.out * 0.35
+            let thick = near.out * 0.35, level = isRight ? level.y : level.x
             var a = end, high = end.p
-            for s in far > Self.beyond ? [Self.beyond, far] : [far] {
-                let o = edge(-s, isRight), top = SIMD3(o.p.x, o.p.y, min(o.p.z, s <= Self.beyond ? o.p.z : max(o.floor + 0.15, o.p.z - (s - Self.beyond) * 0.9)))
+            for s in far > level ? [level, far] : [far] {
+                let o = edge(-s, isRight), top = SIMD3(o.p.x, o.p.y, min(o.p.z, s <= level ? o.p.z : max(o.floor + 0.15, o.p.z - (s - level) * 0.9)))
                 face(high, top, down(a), down(o), end.out, high: (high.z - a.floor, top.z - o.floor, -1.5, -1.5))
                 face(high - thick, top - thick, down(a) - thick, down(o) - thick, -end.out, high: (high.z - a.floor, top.z - o.floor, -1.5, -1.5))
                 face(high, top, high - thick, top - thick, up, high: (2, 2, 2, 2))
@@ -168,7 +186,7 @@ nonisolated extension BridgeMesh {
             guard line.count > 1 else { continue }
             // (on over the walls beside the road)
             for e in 0..<2 where rest.lands[e] {
-                let at = d.line.at(e == 0 ? 0 : d.line.length), out = at.d * (e == 0 ? -1 : 1) * Self.beyond, a = e == 0 ? line.first! : line.last!, new = Edge(p: a.p + SIMD3(out.x, out.y, 0), out: a.out)
+                let at = d.line.at(e == 0 ? 0 : d.line.length), out = at.d * (e == 0 ? -1 : 1) * (sign == 1 ? rest.walls[e].y : rest.walls[e].x), a = e == 0 ? line.first! : line.last!, new = Edge(p: a.p + SIMD3(out.x, out.y, 0), out: a.out)
                 if e == 0 { line.insert(new, at: 0) } else { line.append(new) }
             }
             edges.append((line, ends))
