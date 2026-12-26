@@ -42,8 +42,10 @@ export function terrainStyle(style: maplibregl.StyleSpecification, dark: boolean
   style.layers = [...style.layers.filter((l) => DRAPED.has(l.type)), ...style.layers.filter((l) => !DRAPED.has(l.type))];
   tilted ? (style.terrain = { source: DEM, exaggeration: EXAGGERATION }) : delete style.terrain;
 }
+/** The new look's landmarks and vehicles (model-layer.ts): they find their own place among the others, which go by an order without them. */
+export const MODEL_LAYERS = ['landmarks', 'vehicles'], orderButModels = () => map.getLayersOrder().filter((id) => !MODEL_LAYERS.includes(id));
 export const overDraped = (...skip: string[]): string | undefined =>
-  ((rest) => rest[rest.findLastIndex((id) => DRAPED.has(map.getLayer(id)?.type ?? '')) + 1])(map.getLayersOrder().filter((id) => !skip.includes(id)));
+  ((rest) => rest[rest.findLastIndex((id) => DRAPED.has(map.getLayer(id)?.type ?? '')) + 1])(orderButModels().filter((id) => !skip.includes(id)));
 type Sampler = (x: number, y: number, extent: number) => number;
 type ProgramVariant = { name: string; programConfiguration?: unknown; projectionShaderVariant: unknown; showOverdrawInspector: boolean; useTerrain: boolean; defines?: string[] };
 type ProgramCache = { getProgram(v: ProgramVariant): object };
