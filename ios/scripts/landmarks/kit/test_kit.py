@@ -55,6 +55,12 @@ class Kit(unittest.TestCase):
         z = np.full((40, 40), 10.0); z[:, 20:26] = 12.0; z[:, 26:] = np.nan  # (a parapet at the rim, nothing beyond it)
         for x, h in ((2.6, 12.0), (1.6, 12.0), (0.5, 10.0), (3.7, 0.0)): self.assertEqual(check.highest(z, 0, 0, 0.1, x, 2.0), h)
 
+    def test_a_rail_too_thin_for_the_grid_is_a_top_all_along(self):
+        import check
+        rail = np.array([[(0, 0, 5), (40, 0, 9), (0, 0.05, 5)]], float)      # it rises from 5 to 9 m
+        self.assertAlmostEqual(check.crest(rail, 20.0, 0.6), 7.0 + 0.1 * np.sqrt(0.8 ** 2 - 0.6 ** 2), delta=0.01)
+        self.assertEqual(check.crest(rail, 20.0, 1.0), 0.0); self.assertEqual(check.crest(rail, 43.0, 0.0), 0.0)
+
     def test_file(self):
         def L(lod): b = build.Builder(lod); b.box(-3, -2, 500, 3, 2, 510, 'bern', top='slate'); b.lathe(0, 0, [(1, 510), (0, 512)], 'copper'); return slm.level(b)
         levels = [L(0), L(1), L(2)]
@@ -141,6 +147,7 @@ class Kit(unittest.TestCase):
         import check
         def level(lod, top): b = build.Builder(lod); b.box(0, 0, 0, 10, 10, top, 'plaster'); return b.triangles()[0]
         self.assertEqual(check.sticks_out([level(0, 8), level(1, 8), level(2, 7)]), [0, 0]); self.assertAlmostEqual(check.sticks_out([level(0, 8), level(1, 8), level(2, 18)])[1], 10, places=3)
+        self.assertAlmostEqual(check.higher([level(0, 8), level(0, 8.3), level(0, 7)]), 0.3, places=3); self.assertEqual(check.higher([level(0, 8), level(0, 7)]), 0)   # (the Poyabrücke's pylons)
         l = dict(id='eth', replaces=['ch.1'])
         with tempfile.TemporaryDirectory() as d: self.assertTrue([q for q in check.verdict(dict(out=[0.0, 9.7]), None, l, Path(d)) if 'beyond level 0' in q]); self.assertFalse([q for q in check.verdict(dict(out=[0.17, 0.0]), None, l, Path(d)) if 'beyond level 0' in q])
 
@@ -149,6 +156,12 @@ class Kit(unittest.TestCase):
         for x0, y0, x1, y1 in ((-10, -10, 10, -9), (-10, 9, 10, 10), (-10, -9, -9, 9), (9, -9, 10, 9)): b.box(x0, y0, 0, x1, y1, 20, 'plaster', bottom=False)
         b.box(-4, 5, 8, 4, 9.1, 8.3, 'wood', bottom=True); under = lambda L: ((L['tris'][..., 2].max(1) < 8.1) & (L['tris'][..., 2].min(1) > 7.9)).sum()
         import make; self.assertEqual(under(slm.level(b, cull=True, foot=0.0)), 2); self.assertLess(make.inside_out(slm.level(b, cull=True, foot=0.0), 0.0)[0], 0.01)
+
+    def test_the_floor_of_a_passage_stays_however_dark_it_is_there(self):
+        for name, up in (('deck', False), ('passage', True)):               # (a closed pipe with a floor in it: nobody sees that from outside)
+            b = build.Builder(0); b.box(0, 0, 0, 40, 4, 5, 'wood', bottom=True)
+            with b.part(name): b.box(5, 1, 1, 30, 2, 0.4, 'wood', bottom=True)
+            L = slm.level(b); inner = np.array([q == name for q in L['part']], bool); self.assertEqual(bool(inner.any()), up); self.assertTrue((L['normals'][inner][:, :, 2] > 0.5).all())
 
     def test_the_drawn_light_tones_are_the_houses_neutral_white(self):
         for m in materials.MATERIALS:

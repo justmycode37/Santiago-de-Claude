@@ -1,14 +1,14 @@
 """Wettsteinbrücke, Basel: two piers of the first bridge (1877 – 1879) in the Rhine, since the 1990s under three new arches of steel with four ribs each; the road falls all the way to Kleinbasel.
 
 Published (de.wikipedia.org/wiki/Wettsteinbrücke): the piers of Laufen limestone, a slope of 2.67 %, the bridge's history.
-Measured: swissSURFACE3D: both edges of the deck (they run up to 3.6 m off the survey's middle), railings, all lamp posts and poles, the piers' upstream ends with their tops, the walls on both banks.
+Measured: swissSURFACE3D: both edges of the deck (they run up to 3.6 m off the survey's middle), those of its pavements, railings, all lamp posts and poles, the piers' upstream ends with their tops, the walls on both banks.
 From a photo whose camera was found by nineteen lamp posts in it: the ribs' upper and lower edges in the middle arch and in half of the first one, the columns' places, the ribs' distances, the edge of the deck (all to some 0.2 – 0.3 m).
 Estimates: the third arch (like the others, between the pier and the abutment the scan has), the opening in the wall on the side of Grossbasel, the girders' depth.
 Looked at, Wikimedia Commons, category "Wettsteinbrücke".
 Along the bridge: metres from Grossbasel to Kleinbasel; across: to the right (up the river)."""
 import math
 import numpy as np
-from kit.bridge import PAINT, Bridge, Line
+from kit.bridge import Bridge, Line
 
 AXIS = 2                                                           # (the height of the tram's track, which lies in the road: the survey has the road 0.1 – 0.2 m lower than the scan, the tracks within 0.08 m)
 OFF_LINE = {k: (0.13, 'in the survey the road lies up to 0.12 m under the tram\'s tracks, which lie in it in reality: the deck is at the height of the tracks') for k in ('E9625E97', '82E8C3DD')}
@@ -21,6 +21,7 @@ ARCHES = ((40.6, 254.0, 104.4, 253.7, 261.5), (107.2, 253.4, 170.4, 252.75, 260.
 IGNORE = [(62.1, 137.4, 64.5, 139.8, 'twigs of the trees beside the railing')]
 RIBS = (-9.3, -3.9, 3.9, 9.3)
 HALF = 12.03
+KERB = 6.7                                                         # the pavements' edges lie that far from the middle, on both sides and all the way (scan)
 LAMPS = ((39.6, -16.0, 7.8), (55.9, -16.2, 7.5), (72.1, -16.3, 7.5), (88.6, -15.9, 8.1), (104.6, -15.2, 8.7), (120.8, -14.6, 9.4), (137.0, -14.1, 9.8), (153.2, -13.6, 10.3), (169.5, -13.2, 10.8), (185.6, -12.9, 11.0), (201.8, -12.6, 11.2), (218.0, -12.7, 11.2), (234.2, -12.6, 11.3))
 POLES = ((38.9, -4.9), (61.5, -4.4), (84.2, -4.0), (106.8, -3.9), (129.4, -2.8), (151.2, -2.0), (173.1, -1.5), (194.2, -1.5), (214.8, -1.1), (236.8, -0.9))
 
@@ -29,9 +30,9 @@ def mid(s): return float(np.interp(s, *zip(*MID)))
 
 
 def build(b):
-    m = Bridge('wettsteinbruecke', AXIS); z = m.z; m.ways = [(*m.ways[0][:3], m.line), *m.ways[2:4]]; q = m.aside(mid); under = lambda s: z(s) - 0.45
+    m = Bridge('wettsteinbruecke', AXIS); z = m.z; m.ways = [m.ways[0], *m.ways[2:4]]; q = m.aside(mid); q.ways = [('road', 2 * KERB, m.ways[0][2], q.line), *m.ways[1:]]; under = lambda s: z(s) - 0.45
     with b.part('deck'):
-        q.deck(b, HALF, HALF, 0.55, EDGE, kerb=(0.38, 0.32), between=('road', PAINT), more=[s for s, _ in MID[1:-1]])
+        q.deck(b, HALF, HALF, 0.55, EDGE, kerb=(0.38, 0.32), between='paving', more=[s for s, _ in MID[1:-1]])
     with b.part('arches'):
         for u, zu, v, zv, crown in ARCHES:
             h = crown - (zu + zv) / 2; ss = np.linspace(0, 1, b.pick(17, 9, 5)); low = [(u + (v - u) * t, zu + (zv - zu) * t + 4 * h * t * (1 - t)) for t in ss]

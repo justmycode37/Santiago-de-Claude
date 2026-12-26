@@ -5,9 +5,10 @@ Measured: swissSURFACE3D 2022: both decks with their edges, the middles of the o
 From photos: how thick the old piers are (4.5 m, 5 m at the river), how far under the rails the arches' crowns lie (2.3 m), and that the arch beside the river's is a little wider than 20 m.
 A usual value: the girder's depth in the middle of a span (2.6 m); the scan sees it only near the piers.
 Looked at, Wikimedia Commons: "Kanderviadukt", "Kanderviadukt I über die Kander, Frutigen BE", "Old and new Kander viadict".
-Along the bridge: metres from the old track's lower end (Frutigen); across: to the right, where the new bridge is."""
+Along the bridge: metres from the old track's lower end (Frutigen; the deck begins 7 m before it, where the survey's line has come down to the land); across: to the right, where the new bridge is."""
 from kit.bridge import Bridge
 
+AXIS = '2+0'
 OLD = ((21.2, 4.4), (45.5, 4.4), (69.9, 4.5), (97.8, 5.0), (127.7, 5.0), (152.0, 4.5), (176.2, 4.4), (200.7, 4.4), (225.0, 4.4), (249.9, 4.4), (274.4, 4.4), (298.8, 4.4))   # middle and thickness at the springing; the first and the last are the dams
 NEW = (49.0, 73.3, 97.6, 127.4, 151.9, 176.1, 200.6, 224.7, 249.3, 273.8)
 SUPPORTS = tuple(sorted([s for s, _ in OLD[1:-1]] + list(NEW)))
@@ -15,7 +16,7 @@ STONE, C, HALF, LEAN, TOP, CROWN = 'rubble', -0.35, 2.0, 0.014, 0.75, 2.3
 
 
 def build(b):
-    m = Bridge('kander-viadukt'); z = m.z; s0, s1 = m.ends(0); top = lambda s: z(s) - TOP
+    m = Bridge('kander-viadukt', AXIS); z = m.z; s0, s1 = m.s0, m.ends(0)[1]; m.ways[0] = (*m.ways[0][:3], m.line); top = lambda s: z(s) - TOP
     with b.part('deck'): m.deck(b, 3.72, 3.05, TOP + 0.02, 'concrete', kerb=(0.0, 0.3), only=(0,), between='ballast', s0=s0, s1=s1, soffit=(lambda s: [(-3.72, 0.35), (-2.5, 0.77), (1.8, 0.77), (3.05, 0.35)]) if b.lod < 2 else None)
     arches = [(p + a / 2, q - c / 2) for (p, a), (q, c) in zip(OLD, OLD[1:])]; first, last = arches[0][0], arches[-1][1]
     with b.part('arches'):
