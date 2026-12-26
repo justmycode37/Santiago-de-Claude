@@ -30,6 +30,10 @@ final class WorldGPU {
     private struct Program: Hashable { var library: ObjectIdentifier, vertex: String, fragment: String, blend: Blend, into: Picture, isSilent: Bool }
     /// How many libraries and programs were made, for the tests.
     private(set) var made = (libraries: 0, pipelines: 0)
+    /// How many libraries came from the bundled `.metallib` pack versus runtime text compilation, for the tests.
+    private(set) var loaded = (precompiled: 0, compiled: 0)
+    /// Where `library(_:)` looks for precompiled `.metallib` files; overridden in tests.
+    var shaderPack: WorldShaderPack.Location = .bundle(.main)
     /// Nobody asks for a program again: the text and what was read from it go.
     func allIsBuilt() { (libraries, pipelines) = ([:], [:]) }
 
@@ -39,10 +43,11 @@ final class WorldGPU {
         try Task.checkCancellation()
         if let l = libraries[source] { return try await l.value }
         made.libraries += 1
-        let task = Task { [device] in
-            let options = MTLCompileOptions()
-            options.mathMode = .fast
-            return try await device.makeLibrary(source: WorldShaders.common + source, options: options)
+        let device = self.device, common = WorldShaders.common, pack = shaderPack
+        let task = Task { [weak self] in
+            let result = try await WorldShaderPack.load(device: device, common: common, source: source, from: pack)
+            if result.isPrecompiled { self?.loaded.precompiled += 1 } else { self?.loaded.compiled += 1 }
+            return result.library
         }
         libraries[source] = task
         return try await task.value

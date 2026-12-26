@@ -11,7 +11,7 @@ on:
   workflow_dispatch: # by hand: gh workflow run iOS --ref <branch> -f only=logic
     inputs:
       only:
-        description: "all, logic, app, pictures or vehicles"
+        description: "all, logic, app, pictures, vehicles or shaders"
         default: all
       scenes:
         description: "pictures, one per ';': what follows `dev.sh shot`, with a bare name for the file (now now.png --dark; explore explore.png)"
@@ -138,3 +138,26 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: vehicles, path: ios/Santiago/Resources/Vehicles, retention-days: 5 }
+
+  # Compiles the 3D map's shaders into platform `.metallib` packs (ios/scripts/shaders/README.md):
+  # `gh run download <id> -n shaders -D ios/Santiago/Resources/Shaders`
+  shaders:
+    name: Shaders
+    if: ${{ inputs.only == 'shaders' }}
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Metal toolchain
+        run: |
+          if ! xcrun -sdk iphoneos metal --version 2>/dev/null; then
+            xcodebuild -downloadComponent MetalToolchain
+          fi
+          xcrun -sdk iphoneos metal --version
+      - name: Build shader packs
+        run: |
+          ios/scripts/shaders/build.sh | tee shaders.txt
+          ios/scripts/shaders/check.sh | tee -a shaders.txt
+          { echo '### Shaders'; echo '```'; cat shaders.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with: { name: shaders, path: ios/Santiago/Resources/Shaders, retention-days: 5 }
