@@ -247,7 +247,7 @@ def with_lines(found, rail, road):
 def of_osm(all_, known, cache):
     """`known`, and how those are built the web's `bridges/` do not have, as OpenStreetMap says (`bridge:structure`)."""
     ways = []
-    for e in bridge_sources.kept(pathlib.Path(cache) / "osm.pickle", OSM, lambda: json.loads(tool_lib.http_get("https://overpass-api.de/api/interpreter?data=" + urllib.parse.quote(OSM), timeout=200))["elements"]):
+    for e in bridge_sources.kept(pathlib.Path(cache) / "osm.pickle", OSM, lambda: bridge_sources.ask(bridge_sources.OVERPASS, urllib.parse.urlencode({"data": OSM}).encode())["elements"]):
         if (s := structure(e["tags"].get("bridge:structure"))) and len(e.get("geometry", [])) > 1:
             g = np.array([(p["lon"], p["lat"]) for p in e["geometry"] if p])
             ways.append({"s": s, "kind": "area" if e["tags"].get("man_made") == "bridge" else "rail" if "railway" in e["tags"] else "road", "pts": g, "low": g.min(0) - 0.0002, "high": g.max(0) + 0.0002})
@@ -282,7 +282,7 @@ STONE = """SELECT DISTINCT ?bridge ?place ?length WHERE { ?bridge wdt:P17 wd:Q39
 
 def of_stone(all_, known, cache):
     """`known`, and the bridges of stone: Wikidata's place (CC0) is on one of the pieces, and one as long as it says."""
-    stone = bridge_sources.kept(pathlib.Path(cache) / "stone.pickle", STONE, lambda: json.loads(tool_lib.http_get("https://query.wikidata.org/sparql?format=json&query=" + urllib.parse.quote(STONE)))["results"]["bindings"])
+    stone = bridge_sources.kept(pathlib.Path(cache) / "stone.pickle", STONE, lambda: bridge_sources.ask("https://query.wikidata.org/sparql?format=json&query=" + urllib.parse.quote(STONE))["results"]["bindings"])
     known, n = dict(known), 0
     wide = [p for p in all_ if p[2] not in (PATH, STAIRS)]
     lines = [np.column_stack(metres(p[5][:, 0], p[5][:, 1])) for p in wide]
