@@ -20871,28 +20871,6 @@
         }
       }
     },
-    "Home, Work and the places you star.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Zuhause, Arbeit und die Orte mit Stern."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Domicile, Travail et vos lieux favoris."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Casa, Lavoro e i luoghi con la stella."
-          }
-        }
-      }
-    },
     "Home, Work and the places you starred. A tap plans the trip there.": {
       "localizations": {
         "de": {
@@ -20911,6 +20889,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Casa, Lavoro e i luoghi con la stella. Un tocco pianifica il viaggio."
+          }
+        }
+      }
+    },
+    "Home, Work, the places you star, and the ones you pin on the Now page.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zuhause, Arbeit, die Orte mit Stern und die, die Sie auf der Seite «Jetzt» anheften."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Domicile, Travail, vos lieux favoris et ceux que vous épinglez sur la page « Maintenant »."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Casa, Lavoro, i luoghi con la stella e quelli che fissi nella pagina «Adesso»."
           }
         }
       }
@@ -23079,28 +23079,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ultimo rientro: partire entro le %@"
-          }
-        }
-      }
-    },
-    "Later": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Später"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Plus tard"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dopo"
           }
         }
       }
@@ -34084,6 +34062,50 @@
         }
       }
     },
+    "Pin": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anheften"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Épingler"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fissa"
+          }
+        }
+      }
+    },
+    "Pinned": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Angeheftet"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Épinglé"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fissato"
+          }
+        }
+      }
+    },
     "Pins can only be placed in Switzerland.": {
       "localizations": {
         "de": {
@@ -34463,24 +34485,24 @@
         }
       }
     },
-    "Places, walking routes with their stairs and entrances, railway tunnels, how bridges are built, cableways in 3D (how many people they carry, which ones no longer run, and two new lines), stations in 3D, shelter at stops, and part of the stop positions and line colours.": {
+    "Places, walking routes with their stairs and entrances, railway tunnels, how bridges are built, cableways in 3D (how many people they carry, which ones no longer run, two new lines, and the halls of new stations), stations in 3D, shelter at stops, and part of the stop positions and line colours.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Orte, Fusswege mit Treppen und Eingängen, Bahntunnel, Bauweise der Brücken, Seilbahnen in 3D (wie viele Personen sie fassen, welche nicht mehr fahren, und zwei neue Linien), Bahnhöfe in 3D, Unterstände an Haltestellen und ein Teil der Haltestellenpositionen und Linienfarben."
+            "value": "Orte, Fusswege mit Treppen und Eingängen, Bahntunnel, Bauweise der Brücken, Seilbahnen in 3D (wie viele Personen sie fassen, welche nicht mehr fahren, zwei neue Linien und die Hallen neuer Stationen), Bahnhöfe in 3D, Unterstände an Haltestellen und ein Teil der Haltestellenpositionen und Linienfarben."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Lieux, itinéraires à pied avec escaliers et entrées, tunnels ferroviaires, construction des ponts, remontées mécaniques en 3D (combien de personnes elles transportent, lesquelles ne circulent plus, et deux nouvelles lignes), gares en 3D, abris aux arrêts, et une partie des positions d’arrêts et des couleurs de lignes."
+            "value": "Lieux, itinéraires à pied avec escaliers et entrées, tunnels ferroviaires, construction des ponts, remontées mécaniques en 3D (combien de personnes elles transportent, lesquelles ne circulent plus, deux nouvelles lignes et les halles des nouvelles stations), gares en 3D, abris aux arrêts, et une partie des positions d’arrêts et des couleurs de lignes."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Luoghi, percorsi a piedi con scale e ingressi, gallerie ferroviarie, struttura dei ponti, impianti a fune in 3D (quante persone trasportano, quali non sono più in servizio e due nuove linee), stazioni in 3D, ripari alle fermate e una parte delle posizioni delle fermate e dei colori delle linee."
+            "value": "Luoghi, percorsi a piedi con scale e ingressi, gallerie ferroviarie, struttura dei ponti, impianti a fune in 3D (quante persone trasportano, quali non sono più in servizio, due nuove linee e i padiglioni delle nuove stazioni), stazioni in 3D, ripari alle fermate e una parte delle posizioni delle fermate e dei colori delle linee."
           }
         }
       }
@@ -51625,6 +51647,28 @@
         }
       }
     },
+    "Unpin": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nicht mehr anheften"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ne plus épingler"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non fissare più"
+          }
+        }
+      }
+    },
     "Up": {
       "localizations": {
         "de": {
@@ -54803,24 +54847,24 @@
         }
       }
     },
-    "While the Now page is open: your exact position together with where you go, which is Home, Work and the places you saved a journey to or search for most, four at most. It asks for each about every minute and a half, up to four times a minute while you are moving, and stops when you leave the page. That is how it can say when to leave.": {
+    "While the Now page is open: your exact position together with where you go, which is Home, Work, the places you pinned there and those you saved a journey to or search for most: four at most, or as many as you pinned. It asks for each about every minute and a half, up to four times a minute while you are moving, and stops when you leave the page. That is how it can say when to leave.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Solange die Seite «Jetzt» offen ist: Ihre genaue Position zusammen mit Ihren Zielen, also Zuhause, Arbeit und die Orte, zu denen Sie eine Reise gespeichert haben oder die Sie am häufigsten suchen, höchstens vier. Gefragt wird für jeden etwa alle anderthalb Minuten, unterwegs bis zu viermal pro Minute, und nicht mehr, sobald Sie die Seite verlassen. Nur so kann sie sagen, wann Sie losmüssen."
+            "value": "Solange die Seite «Jetzt» offen ist: Ihre genaue Position zusammen mit Ihren Zielen, also Zuhause, Arbeit, die Orte, die Sie dort angeheftet haben, und die, zu denen Sie eine Reise gespeichert haben oder die Sie am häufigsten suchen: höchstens vier oder so viele, wie Sie angeheftet haben. Gefragt wird für jeden etwa alle anderthalb Minuten, unterwegs bis zu viermal pro Minute, und nicht mehr, sobald Sie die Seite verlassen. Nur so kann sie sagen, wann Sie losmüssen."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tant que la page « Maintenant » est ouverte : votre position exacte avec vos destinations, c’est-à-dire le domicile, le travail et les lieux vers lesquels vous avez enregistré un trajet ou que vous cherchez le plus, quatre au maximum. La demande part pour chacun environ toutes les minutes et demie, jusqu’à quatre fois par minute quand vous vous déplacez, et s’arrête quand vous quittez la page. C’est ainsi qu’elle peut dire quand partir."
+            "value": "Tant que la page « Maintenant » est ouverte : votre position exacte avec vos destinations, c’est-à-dire le domicile, le travail, les lieux que vous y avez épinglés et ceux vers lesquels vous avez enregistré un trajet ou que vous cherchez le plus : quatre au maximum, ou autant que vous en avez épinglé. La demande part pour chacun environ toutes les minutes et demie, jusqu’à quatre fois par minute quand vous vous déplacez, et s’arrête quand vous quittez la page. C’est ainsi qu’elle peut dire quand partir."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Finché la pagina «Adesso» è aperta: la tua posizione esatta insieme alle tue destinazioni, cioè casa, lavoro e i luoghi verso cui hai salvato un viaggio o che cerchi di più, al massimo quattro. La richiesta parte per ognuno circa ogni minuto e mezzo, fino a quattro volte al minuto mentre ti sposti, e si ferma quando lasci la pagina. Così può dire quando partire."
+            "value": "Finché la pagina «Adesso» è aperta: la tua posizione esatta insieme alle tue destinazioni, cioè casa, lavoro, i luoghi che hai fissato lì e quelli verso cui hai salvato un viaggio o che cerchi di più: al massimo quattro, o quanti ne hai fissati. La richiesta parte per ognuno circa ogni minuto e mezzo, fino a quattro volte al minuto mentre ti sposti, e si ferma quando lasci la pagina. Così può dire quando partire."
           }
         }
       }
@@ -61650,6 +61694,28 @@
     },
     "–": {
       "extractionState": "manual"
+    },
+    "“%@” is no longer pinned": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«%@» ist nicht mehr angeheftet"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "« %@ » n’est plus épinglé"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«%@» non è più fissato"
+          }
+        }
+      }
     },
     "“%@” removed": {
       "localizations": {

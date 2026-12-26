@@ -9,18 +9,24 @@ import simd
 /// The map view itself: the one place that talks to MapLibre. `MapModel` tells it where to go, layers what to draw; it
 /// tells them what the map shows and what the traveller did to it.
 final class MapHost: NSObject {
-    unowned let model: MapModel
+    /// Whom the map belongs to. Once that one has gone it is nobody's: what still comes late finds a model nothing hangs on, and `isReady` says no.
+    /// (The last to hold it may be on another thread, and until `close` has its turn on this one, all that waited here goes first: `MapModel.deinit`.)
+    var model: MapModel { own ?? Self.nobody }
+    private weak var own: MapModel?
+    private static let nobody = MapModel(defaults: UserDefaults(suiteName: "santiago.map.nobody") ?? .standard)
     let view: MapCanvasView
     private(set) var theme: MapTheme
     private(set) var frame: MapCameraFrame
-    private(set) var isReady = false
+    /// It has a size, and somebody it belongs to.
+    var isReady: Bool { isLaid && !isClosed }
+    private var isLaid = false, wasClosed = false
     /// Its model has gone: what is still on its way ends here.
-    private var isClosed = false
+    private var isClosed: Bool { wasClosed || own == nil }
     func close() {
-        (isReady, isClosed) = (false, true)
+        wasClosed = true
         settling?.cancel()
         hiding?.cancel()
-        // (each of them would ask the model that has gone)
+        creditStays?.cancel()
         ahead?.cancel()
         fallingAsleep?.cancel()
         scrolledOut?.cancel()
@@ -38,7 +44,7 @@ final class MapHost: NSObject {
     private var stops: [ObjectIdentifier: MapStops] = [:]
 
     init(model: MapModel) {
-        self.model = model
+        own = model
         theme = MapTheme(dark: UITraitCollection.current.userInterfaceStyle == .dark, satellite: model.style == .satellite, textScale: 1)
         frame = MapCameraFrame(center: model.start.center, zoom: model.start.zoom, heading: 0, pitch: 0, metresPerPoint: 1)
         ground = MapStyle(theme)
@@ -119,7 +125,7 @@ final class MapHost: NSObject {
         place(Camera(center: keep, zoom: zoom, heading: 0, pitch: lie(at: zoom)))
         // (what covers the map is still being laid out: until something else is asked for this place is the middle of what is free)
         lastFit = ({ [unowned self] in Camera(center: keep, zoom: zoom, heading: 0, pitch: lie(at: zoom)) }, .infinity)
-        isReady = true
+        isLaid = true
         wasFree = freeRect
         readFrame()
         model.ready()
