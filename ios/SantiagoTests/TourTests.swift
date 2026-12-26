@@ -46,4 +46,34 @@ import XCTest
         XCTAssertEqual(film.picture, TourStill.platform(isDark: true))
         XCTAssertFalse(film.isPlaying)
     }
+
+    /// A file that is no film, and none at all: the pictures take its place, and what the guide says goes on.
+    func testWhereTheFilmCannotBeOpenedItsPicturesAreShown() async throws {
+        let broken = URL.temporaryDirectory.appending(path: "tour-broken.mov")
+        try Data("no film".utf8).write(to: broken)
+        defer { try? FileManager.default.removeItem(at: broken) }
+        for file in [broken, nil] {
+            let film = TourFilm(isCalm: false, isDark: false) { _ in file }
+            defer { film.strike() }
+            film.show(.guide)
+            for _ in 0..<100 where film.picture != TourStill.name(.zurich, isDark: false) { try await Task.sleep(for: .milliseconds(50)) }
+            XCTAssertEqual(film.picture, TourStill.name(.zurich, isDark: false))
+            XCTAssertTrue(film.isPlaying)
+            for _ in 0..<200 where film.shot == .zurich { try await Task.sleep(for: .milliseconds(50)) }
+            XCTAssertEqual(film.shot, .walensee, "it goes on")
+            film.toggle()
+            XCTAssertFalse(film.isPlaying)
+        }
+    }
+
+    /// The tour comes over the page that is there: the map is not opened for it, so it stays asleep.
+    func testTheTourDoesNotOpenTheMap() {
+        let app = AppModel()
+        app.wantsOnboarding = true
+        XCTAssertTrue(app.isTouring)
+        app.makeRoomForTour()
+        XCTAssertEqual(app.page, .now, "the page stays")
+        app.endTour()
+        XCTAssertFalse(app.isTouring)
+    }
 }

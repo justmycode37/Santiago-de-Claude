@@ -98,6 +98,7 @@ final class TreePart: WorldPart {
     private static func form(_ away: Double, _ fine: Double) -> Int { forms.firstIndex { away < $0 * fine } ?? forms.count }
 
     private func bareNow(_ f: WorldFrame) -> (SIMD4<Float>, SIMD4<Float>, SIMD4<Float>, SIMD4<Float>) {
+        guard !bare.isEmpty else { return (.zero, .zero, .zero, .zero) }
         let all = bare.map { b in let m = f.metres(b.at, height: 0) - f.eye; return SIMD4(Float(m.x), Float(m.y), Float(b.metres), 0) } + Array(repeating: .zero, count: 4)
         return (all[0], all[1], all[2], all[3])
     }

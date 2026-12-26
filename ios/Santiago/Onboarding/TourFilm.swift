@@ -24,11 +24,16 @@ final class TourFilm {
     @ObservationIgnored private var clock = 0.0
     @ObservationIgnored private var beat: Any?
     @ObservationIgnored private var watch: NSKeyValueObservation?
+    @ObservationIgnored private var stops: NSKeyValueObservation?
+    /// On the way to another second of it; the app is in the background.
+    @ObservationIgnored private var isSeeking = false, isAsleep = false
+    @ObservationIgnored private let file: (_ isDark: Bool) -> URL?
     @ObservationIgnored private var stills: Task<Void, Never>?
     @ObservationIgnored private var seeks = 0
 
-    init(isCalm: Bool, isDark: Bool) {
+    init(isCalm: Bool, isDark: Bool, file: @escaping (_ isDark: Bool) -> URL? = { Bundle.main.url(forResource: $0 ? "tour-dark" : "tour-light", withExtension: "mov") }) {
         self.isDark = isDark
+        self.file = file
         isStill = isCalm || ProcessInfo.processInfo.isLowPowerModeEnabled
         guard !isStill else { return }
         player.isMuted = true
@@ -39,10 +44,11 @@ final class TourFilm {
         beat = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 30), queue: .main) { [weak self] t in
             MainActor.assumeIsolated { self?.came(to: t.seconds) }
         }
+        stops = player.observe(\.timeControlStatus) { [weak self] _, _ in Task { @MainActor [weak self] in self?.pausedByItself() } }
     }
 
     private func load() {
-        guard let file = Bundle.main.url(forResource: isDark ? "tour-dark" : "tour-light", withExtension: "mov") else { return giveUp() }
+        guard let file = file(isDark) else { return giveUp() }
         let item = AVPlayerItem(url: file)
         watch = item.observe(\.status) { [weak self] item, _ in
             if item.status == .failed { Task { @MainActor [weak self] in self?.giveUp() } }
@@ -116,22 +122,33 @@ final class TourFilm {
         clock = t
         read(t)
         if isStill { if plays { play() }; return }
+        if plays { isPlaying = true }
+        if player.currentItem?.status == .failed { return giveUp() }
         seeks += 1
+        isSeeking = true
         let mine = seeks
         player.currentItem?.forwardPlaybackEndTime = CMTime(seconds: span(page).upperBound - 1.0 / 60, preferredTimescale: 600)
         player.seek(to: CMTime(seconds: t, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
             Task { @MainActor [weak self] in
                 guard let self, self.seeks == mine else { return }
+                self.isSeeking = false
+                if self.player.currentItem?.status == .failed { return self.giveUp() }
                 self.picture = nil
-                if plays { self.play() }
+                if plays, !self.isAsleep { self.play() }
             }
         }
-        if plays { isPlaying = true }
+    }
+
+    /// A call or Siri stopped it: the button says so, and it goes on with that. (Its own end stops it too, before the clock has quite told so.)
+    private func pausedByItself() {
+        guard !isStill, isPlaying, !isSeeking, !isAsleep, player.timeControlStatus == .paused else { return }
+        if player.currentTime().seconds >= span(page).upperBound - 0.1 { came(to: span(page).upperBound) } else { stop() }
     }
 
     private func play() {
         isPlaying = true
         guard isStill else { return player.play() }
+        stills?.cancel()
         stills = Task { [weak self] in
             while let self, !Task.isCancelled, self.isPlaying {
                 guard (try? await Task.sleep(for: .milliseconds(100))) != nil else { return }
@@ -144,14 +161,17 @@ final class TourFilm {
         stills?.cancel()
         stills = nil
         seeks += 1
+        isSeeking = false
         player.pause()
         if isPlaying { isPlaying = false }
     }
 
     /// Behind the app's back it stands, and goes on where it was.
     func sleeps(_ now: Bool) {
-        guard isPlaying, !isStill else { return }
-        now ? player.pause() : player.play()
+        guard now != isAsleep else { return }
+        isAsleep = now
+        guard isPlaying, !isSeeking else { return }
+        if !now { play() } else if isStill { stills?.cancel() } else { player.pause() }
     }
 
     private func came(to t: Double) {
@@ -174,7 +194,7 @@ final class TourFilm {
     func strike() {
         stop()
         if let beat { player.removeTimeObserver(beat) }
-        (beat, watch) = (nil, nil)
+        (beat, watch, stops) = (nil, nil, nil)
         player.replaceCurrentItem(with: nil)
     }
 

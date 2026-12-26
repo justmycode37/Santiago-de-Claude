@@ -219,10 +219,11 @@ struct TourExplore: View {
 
     /// As the page has it: a photo, a name, one line, when to leave.
     private var idea: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let trip = TourTrips.chillon(after: AppClock.now)
+        return VStack(alignment: .leading, spacing: 8) {
             Text(verbatim: "Château de Chillon").font(.system(size: min(size, 62), weight: .bold)).tracking(-0.6).lineLimit(1).minimumScaleFactor(0.5).accessibilityAddTraits(.isHeader)
             Text("A castle in the lake, the Alps behind it").font(.title3).fixedSize(horizontal: false, vertical: true)
-            Text("Leave Zürich \(TourTrips.chillon(after: AppClock.now).leaves) · there \(TourTrips.chillon(after: AppClock.now).arrives)").font(.headline)
+            Text("Leave Zürich \(trip.leaves) · there \(trip.arrives)").font(.headline)
                 .padding(.horizontal, 18).padding(.vertical, 12)
                 .glassEffect(.regular.tint(.black.opacity(0.35)), in: .capsule)
                 .padding(.top, 8)

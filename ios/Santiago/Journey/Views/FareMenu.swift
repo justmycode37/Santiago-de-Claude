@@ -23,7 +23,7 @@ struct FarePrice: View {
         let card = fares.profile.travelcard
         if let shown = FareQuote.shown(quote, saved: saved(half: card == .halfFare), card: card) {
             Button { isOpen = true } label: {
-                Text("\(Text(verbatim: shown.price).fontWeight(shown.isSaved ? .regular : .semibold).monospacedDigit())  \(Text(verbatim: shown.rate).foregroundStyle(shown.isSaved ? AnyShapeStyle(Palette.small) : AnyShapeStyle(.secondary)))")
+                Text("\(Text(verbatim: shown.price).fontWeight(shown.isSaved ? .regular : .semibold).monospacedDigit())\(Text(verbatim: shown.rate.isEmpty ? "" : "  " + shown.rate).foregroundStyle(shown.isSaved ? AnyShapeStyle(Palette.small) : AnyShapeStyle(.secondary)))")
                     // (two lines with large text: what it is reduced by is always read)
                     .font(.footnote).multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.8).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 4).padding(.vertical, 2)
             }
@@ -119,7 +119,7 @@ private struct FareSheet: View {
             ForEach([false, true], id: \.self) { reduced in
                 if let fare = quote?.text(halfFare: reduced) {
                     LabeledContent { Text(verbatim: fare.price).monospacedDigit().foregroundStyle(.primary) } label: { Text(verbatim: fare.rate) }
-                        .fontWeight(reduced == half ? .semibold : .regular)
+                        .fontWeight(fares.profile.travelcard == (reduced ? Travelcard.halfFare : Travelcard.none) ? .semibold : .regular)
                 }
             }
             TravelcardPicker(card: Binding(get: { fares.profile.travelcard }, set: { fares.setTravelcard($0) }))

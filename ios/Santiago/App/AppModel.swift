@@ -132,12 +132,12 @@ final class AppModel {
     /// Asks for the tour (from Settings): Settings go down first and the tour opens once they have gone, so that the two never overlap
     /// (App/Shell/Covers.swift).
     var wantsOnboarding = false
-    /// The tour is up or about to come: over the map there is nothing of the app's own.
+    /// The tour is up or about to come: the map sleeps (`MapPage`), and there is nothing of the app's own over the page.
     var isTouring: Bool { showOnboarding || wantsOnboarding }
     /// The tour's last button: the search is open once it has gone.
     @ObservationIgnored var searchesAfterTour = false
-    /// The page the tour was opened from, and what was open over the map: it needs that for itself.
-    @ObservationIgnored private var beforeTour: (page: AppPage, map: [SheetRoute], tripFrom: AppPage?)?
+    /// What was open over the map as the tour was asked for.
+    @ObservationIgnored private var beforeTour: (map: [SheetRoute], tripFrom: AppPage?)?
     var showAR = false { didSet { if showAR, !oldValue { Haptics.answer(.open) } } }
     /// The journey the AR camera guides through (set before `showAR`); nil opens it in Scan mode.
     var arContext: ARGuidanceContext?
@@ -280,15 +280,14 @@ final class AppModel {
     /// The same, and waits until it has gone: iOS presents the next screen, an alert or the keyboard only then.
     func uncovered() async { if uncover() { try? await Task.sleep(for: .milliseconds(600)) } }
 
-    /// The tour comes: the map behind it sleeps, with nothing over it. (Twice, where it comes from Settings.)
+    /// The tour comes over the page that is there. A sheet over the map has to go first: it would present the tour, and go with it. (Asked twice where one was up.)
     func makeRoomForTour() {
-        if beforeTour == nil { beforeTour = (page, mapPath, tripCameFrom) }
+        if beforeTour == nil { beforeTour = (mapPath, tripCameFrom) }
         freeMap(ofList: true)
         if !mapPath.isEmpty { paths[.map] = [] }
         // (a trip that was open there comes back: it is not over, `JourneyLinks`)
         tripWaits = beforeTour?.map.contains(where: \.isTrip) == true
         searching = false
-        page = .map
     }
 
     /// The tour is over, or left: the app is where it was. Who has not answered yet is asked for the position by the card.
@@ -297,7 +296,6 @@ final class AppModel {
         showOnboarding = false
         if let was = beforeTour {
             if !was.map.isEmpty { putBack(was.map, tripFrom: was.tripFrom) }
-            page = was.page
             tripWaits = false
         }
         beforeTour = nil

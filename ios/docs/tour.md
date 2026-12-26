@@ -1,10 +1,10 @@
 # The tour and the first start
 
-Code: `Santiago/Onboarding`. The tour is a full-screen cover: a **film made beforehand with the app's own renderer**, with the app's own words over it. No map, no 3D world and no request while it is up; the map behind it sleeps.
+Code: `Santiago/Onboarding`. The tour is a full-screen cover: a **film made beforehand with the app's own renderer**, with the app's own words over it. No map, no 3D world and no request while it is up; the map behind it sleeps (`MapPage.away`), and on the first start it is only made afterwards.
 
-**When it comes** (`TourPlan.comesByItself`): by itself once, on the very first start after the installation, if the app was opened for itself. A link, a widget, a shortcut or
-a share opened it: they get what they asked for, `LocationCard` asks for the location, and the tour stays in Settings › Take a tour. Who has the app already never sees it
-unasked, nor does a scene for a picture.
+**When it comes** (`TourPlan.comesByItself`): by itself once, on the first start after the installation in which the app was opened for itself. A link, a widget, a shortcut or
+a share opened it: they get what they asked for, and `LocationCard` asks for the location. Whoever answers that has no tour any more, but in Settings › Take a tour; whoever leaves it open gets the tour the next time.
+Who has the app already never sees it unasked, nor does a scene for a picture.
 
 **The pages** (`TourPlan.pages`) are swiped, or gone through with the button at their foot. What is answered already does not come.
 
@@ -18,7 +18,7 @@ unasked, nor does a scene for a picture.
 | `travel` | travelcard, walking pace, stairs; nothing is filled in that nobody said | paper |
 | `location` | what the location is for; "Continue" asks the system's question (no "Skip" here, App Store rule 5.1.1) | a picture out of the film |
 
-The picture under `explore` (until the tabs are slid) and `location` is the film's first moment in Zürich (`TourStill.platform`). With very large text on a small iPhone a page's words scroll (`TourWords`), the guide's
+The picture under `explore` (until the tabs are slid) is St. Moritz, the film's last shot; the one under `location` its first moment in Zürich (`TourStill.platform`). With very large text on a small iPhone a page's words scroll (`TourWords`), the guide's
 card leaves its title out if there is no room (`TourGuide`), and "Skip" and the button stay where they are.
 
 **Skip** on every page but the last, and VoiceOver's scrub, lead into the app at once. The last button opens "Where to?". Whoever was not asked for the location gets `LocationCard`. What was open before the tour is there again after it, a trip over the map too (`AppModel.makeRoomForTour`, `tripWaits`).

@@ -11,11 +11,17 @@ final class TourMeter: NSObject {
     private var times: [Double] = [], cpu: [Double] = [], memory: UInt64 = 0, graphics = 0
     private var last: CFTimeInterval?, worked = 0.0, every = 1 / 60.0
     private var link: CADisplayLink?
+    private var place: (() -> Double)?, drawn = 0
+    private weak var app: AppModel?
+    /// The map's own 3D, if it has any.
+    private var world: WorldRenderer? { (app?.map.hostView().world as? WorldMap)?.renderer }
     private let device = MTLCreateSystemDefaultDevice()
 
-    static func run(_ app: AppModel) async {
+    /// - Parameter isFirst: as on the very first start, without the map before it
+    static func run(_ app: AppModel, isFirst: Bool = false) async {
         let m = TourMeter()
-        now = m
+        (now, m.app) = (m, app)
+        if isFirst { (TourScreen.plays, app.wantsOnboarding) = (true, true); return }
         app.settings.settings.liveVehicles = false
         app.page = .map
         app.map.setCamera(center: CLLocationCoordinate2D(latitude: 47.3782, longitude: 8.5392), zoom: 15.5, heading: 0, pitch: 60, duration: 0)
@@ -30,9 +36,11 @@ final class TourMeter: NSObject {
         app.wantsOnboarding = true
     }
 
-    func begin(_ page: String) {
+    /// - Parameter place: how far the pages are swiped, in pages from the first: where one really is, also from right to left
+    func begin(_ page: String, place: (() -> Double)? = nil) {
         end()
-        (name, times, cpu, last, memory, graphics) = (page, [], [], nil, 0, 0)
+        self.place = place
+        (drawn, name, times, cpu, last, memory, graphics) = (world?.gpu.ring.frame ?? 0, page, [], [], nil, 0, 0)
         let l = CADisplayLink(target: self, selector: #selector(tick))
         l.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
         l.add(to: .main, forMode: .common)
@@ -47,7 +55,8 @@ final class TourMeter: NSObject {
             let s = list.sorted().map { $0 * 1000 }
             return s.isEmpty ? "–" : String(format: "%.1f / %.1f / %.1f", s[s.count / 2], s[Int(Double(s.count - 1) * 0.95)], s.last ?? 0)
         }
-        lines.append("\(name): \(times.count) frames, late \(times.count { $0 > every * 1.5 }) · \(text(times)) ms · main \(text(cpu)) · \(memory >> 20) MB, graphics \(graphics >> 20)")
+        lines.append("\(name): \(times.count) frames, late \(times.count { $0 > every * 1.5 }) · \(text(times)) ms · main \(text(cpu)) · \(memory >> 20) MB, graphics \(graphics >> 20)" + (place.map { String(format: " · at %.2f", $0()) } ?? "")
+            + " · map: " + (world.map { "\($0.gpu.ring.frame - drawn) frames" } ?? "no 3D") + (app?.map.isAsleep == true ? ", asleep" : ""))
     }
 
     /// The tour is over: what it was.

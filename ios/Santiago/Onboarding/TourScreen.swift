@@ -32,7 +32,9 @@ struct TourScreen: View {
             TourGround(place: place, pages: pages, film: film, isPhoto: tab == .explore)
             sideBySide
         }
-        .overlay(alignment: .top) { head }
+        // (VoiceOver goes from the top down: how far one is and the way out come before the page)
+        .overlay(alignment: .top) { head.accessibilityElement(children: .contain).accessibilitySortPriority(1) }
+        .accessibilityElement(children: .contain)
         .opacity(isIn ? 1 : 0)
         .presentationBackground(.clear)
         .interactiveDismissDisabled()
@@ -157,7 +159,7 @@ struct TourScreen: View {
     /// Each page for as long as one looks at it, with the slide along the tabs.
     private func playThrough() async {
         for p in pages {
-            TourMeter.now?.begin(p.rawValue)
+            TourMeter.now?.begin(p.rawValue) { place.now }
             func wait(_ s: Double) async { try? await Task.sleep(for: .seconds(s)) }
             switch p {
             case .hello: await wait(TourShot.landwasser.seconds + 1.5)
