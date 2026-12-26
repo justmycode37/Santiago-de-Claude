@@ -27,6 +27,10 @@ export const FIELDS: SearchField[] = ['from', 'via', 'to'];
 const qBtn = (a: string) => Object.fromEntries(FIELDS.map((f) => [f, form.querySelector<HTMLButtonElement>(`[data-${a}="${f}"]`)!])) as Record<SearchField, HTMLButtonElement>;
 export const inputs = { from: el('qFrom') as HTMLInputElement, via: el('qVia') as HTMLInputElement, to: el('q') as HTMLInputElement };
 export const clears = qBtn('clear'), toks = qBtn('pin');
+/** The new look's search is a page (src/shell/search-page.ts): it `stays` when the phone's keyboard goes (`held`: its field), until it is closed, and has `rows` of its own while nothing is typed. */
+export const searchPage: { held: SearchField | null; stays: ((f: SearchField, to: EventTarget | null) => boolean) | null; rows: ((f: SearchField) => HTMLElement[]) | null } = { held: null, stays: null, rows: null };
+/** The field typed in, or whose page is open. */
+export const inField = (f: SearchField) => document.activeElement === inputs[f] || searchPage.held === f;
 export const PIN_ART = (kind: SearchField) => `<svg class="pin-art ${kind}" viewBox="-2 -2 30 38" aria-hidden="true">`
   + '<path d="M13 34C10 25 0 20 0 13A13 13 0 0 1 26 13C26 20 16 25 13 34Z"/><circle cx="13" cy="13" r="5"/></svg>';
 const tripPin = (kind: SearchField, draggable = true) => {
