@@ -38,6 +38,8 @@ final class LinePart: WorldPart {
     /// The drawn corners are those of the lines there are now.
     var isSettled: Bool { !isChoosing && coming == nil && (lines.isEmpty ? drawn == nil : made?.version == version) }
 
+    var isFirst: Bool { !lines.isEmpty }
+
     func build(_ gpu: WorldGPU) async throws {
         let l = try await gpu.library(LineShader.source)
         program = try await gpu.pipeline(l, "lineVertex", "lineFragment", blend: .over)

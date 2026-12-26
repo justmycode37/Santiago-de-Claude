@@ -46,11 +46,11 @@ final class LandmarkPart: WorldPart {
     }
 
     func build(_ gpu: WorldGPU) async throws {
-        async let library = gpu.library(LandmarkShader.source)
-        guard let index = try await Self.index(isApp ? nil : files) else { return }
-        let l = try await library
+        async let index = Self.index(isApp ? nil : files)
+        let l = try await gpu.library(LandmarkShader.source)
         async let solid = gpu.pipeline(l, "landmarkVertex", "landmarkFragment"), fading = gpu.pipeline(l, "landmarkVertex", "landmarkFading")
         (self.solid, self.fading) = try await (solid, fading)
+        guard let index = try await index else { return }
         materials = Array(index.materials.prefix(128))
         list = index.landmarks.map(Standing.init)
     }

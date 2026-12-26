@@ -105,8 +105,7 @@ final class StationPart: WorldPart, WorldRails {
 
     func build(_ gpu: WorldGPU) async throws {
         async let library = gpu.library(GroundShader.source + StationShader.source), drawn: Void = alphabet.make(gpu.device)
-        read = await Self.open(source, landmarks)
-        guard read != nil else { return }
+        async let opened = Self.open(source, landmarks)
         let l = try await library
         async let solid = gpu.pipeline(l, "stationVertex", "stationFragment"), fading = gpu.pipeline(l, "stationVertex", "stationFading")
         async let tail = gpu.pipeline(l, "stationVertex", "stationTail", blend: .over), well = gpu.pipeline(l, "wellVertex", "wellFragment")
@@ -115,6 +114,8 @@ final class StationPart: WorldPart, WorldRails {
         async let cover = gpu.pipeline(l, "stationVertex", "sheetCover", blend: .unseen), shadow = gpu.pipeline(l, "sheetShadowVertex", "sheetShadowFragment", blend: .over)
         (self.solid, self.fading, self.tail, self.well) = try await (solid, fading, tail, well)
         (self.letter, self.glass, self.wire, self.sheet, self.cover, self.shadow) = try await (letter, glass, wire, sheet, cover, shadow)
+        read = await opened
+        guard read != nil else { return }
         await drawn
         self.gpu = gpu
         draws.reserveCapacity(256); near.reserveCapacity(64); measured.reserveCapacity(256)

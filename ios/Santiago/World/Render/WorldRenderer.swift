@@ -13,7 +13,9 @@ final class WorldRenderer {
     private(set) var parts: [any WorldPart] = []
     /// Of each of `parts`: as the how manieth it was added, by which they are drawn.
     private var ranks: [Int] = [], added = 0
-    private var waiting: [(rank: Int, part: any WorldPart)] = []
+    private var waiting: [(rank: Int, part: any WorldPart, isFirst: Bool)] = []
+    /// Parts that are not needed for the first picture: built in parallel right after first-picture parts finish.
+    private var deferred: [(rank: Int, part: any WorldPart)] = []
     private var anchor = WorldAnchor()
     private(set) var budget = Budget()
     private(set) var frame: WorldFrame?
@@ -23,9 +25,11 @@ final class WorldRenderer {
     var raised: Double { anchor.raised }
     private var last = 0.0
     private var compose: (any MTLRenderPipelineState)?
+    /// The parts needed for the first picture (`compose`, land, houses) have their programs.
+    var isFirstBuilt: Bool { compose != nil && firstBuilding == 0 && waiting.isEmpty }
     /// Every part has its programs, or was given up.
-    var isBuilt: Bool { compose != nil && waiting.isEmpty && building == 0 }
-    private var building = 0
+    var isBuilt: Bool { compose != nil && waiting.isEmpty && deferred.isEmpty && building == 0 }
+    private var building = 0, firstBuilding = 0, isHurried = false
     private var targets: Targets?
     /// 0 while the flat map is seen, 1 once the world is all there is. (Set here only, and by tests.)
     var blend = 0.0 { didSet { context.isSeen = blend > 0 } }
@@ -114,12 +118,17 @@ final class WorldRenderer {
     /// Begun behind another page they are not in a hurry, and all they begin is not either.
     private var builds: [Task<Void, Never>] = []
     /// The map is asked for: what is being built, and what that waits for, comes first from now on. (Swift lifts what somebody in a hurry waits for.)
-    func hurry() { for t in builds { Task(priority: .userInitiated) { await t.value } } }
+    func hurry() {
+        isHurried = true
+        for t in builds { Task(priority: .userInitiated) { await t.value } }
+    }
 
     /// Nobody needs it any more. (What is being built would keep it, and all it has, until the last of it is there.)
     func end() {
         builds.forEach { $0.cancel() }
         builds = []
+        waiting = []
+        deferred = []
         context.feed.rest()
     }
 
@@ -140,7 +149,7 @@ final class WorldRenderer {
     func start(room: Int) { let s = budget.strain; budget = Budget(room: room); budget.strain = s }
 
     func add(_ part: any WorldPart) {
-        waiting.append((added, part))
+        waiting.append((added, part, part.isFirst))
         added += 1
         if let g = part as? any WorldGround { context.ground = g }
         if part is any WorldDecks { context.awaitsDecks = true }
@@ -150,19 +159,13 @@ final class WorldRenderer {
 
     private func build() async {
         do {
-            let library = try await gpu.library(WorldShaders.compose), d = MTLRenderPipelineDescriptor()
-            d.vertexFunction = library.makeFunction(name: "composeVertex")
-            d.fragmentFunction = library.makeFunction(name: "composeFragment")
-            // (as MapLibre's pass is)
-            d.colorAttachments[0].pixelFormat = .bgra8Unorm
-            d.depthAttachmentPixelFormat = .depth32Float_stencil8
-            d.stencilAttachmentPixelFormat = .depth32Float_stencil8
-            let c = d.colorAttachments[0]!
-            c.isBlendingEnabled = true
-            (c.sourceRGBBlendFactor, c.destinationRGBBlendFactor, c.sourceAlphaBlendFactor, c.destinationAlphaBlendFactor) = (.one, .oneMinusSourceAlpha, .one, .oneMinusSourceAlpha)
-            compose = try await gpu.device.makeRenderPipelineState(descriptor: d)
+            let library = try await gpu.library(WorldShaders.compose)
+            compose = try await gpu.pipeline(library, "composeVertex", "composeFragment", blend: .over, into: .map)
             WorldStages.reach("compose built")
+            WorldStages.reach("first built", isFirstBuilt)
             wantsFrame()
+            maybeStartRest()
+            finishBuild()
         } catch {
             guard !Task.isCancelled else { return }
             giveUp("no world: \(error)")
@@ -177,21 +180,106 @@ final class WorldRenderer {
         Logger(subsystem: "app.omniroute.santiago", category: "World").error("\(why, privacy: .public)")
     }
 
-    /// All at once: each waits for the graphics chip's compiler or the disk most of the time. They are drawn in the order they were added in, whichever is there first.
+    /// First-picture parts (`isFirst`) build ahead of the rest so the first 3D frame does not wait behind non-essential
+    /// pipelines and indexes. When no added part marks `isFirst` (such as unit-test stand-ins), all build together.
     private func buildParts() async {
         let all = waiting
         waiting = []
-        building += all.count
+        let first = all.filter(\.isFirst), rest = all.filter { !$0.isFirst }
+        let now = first.isEmpty ? all : first
+        if !first.isEmpty { deferred.append(contentsOf: rest.map { ($0.rank, $0.part) }) }
+        building += now.count
+        firstBuilding += now.count
         await withTaskGroup(of: Void.self) { group in
-            for (rank, part) in all { group.addTask { await self.build(part, rank) } }
+            for entry in now { group.addTask { await self.build(entry.part, entry.rank, isFirst: true) } }
         }
-        if building == 0 { gpu.allIsBuilt(); builds = [] }
-        // (none came: the frame that would close the diary)
+        guard !Task.isCancelled else { return }
+        WorldStages.reach("first built", isFirstBuilt)
         wantsFrame()
+        if deferred.isEmpty {
+            finishBuild()
+        } else {
+            maybeStartRest()
+        }
     }
-    private func build(_ part: any WorldPart, _ rank: Int) async {
+
+    /// Starts deferred parts in parallel as soon as first-picture parts (`compose` + `isFirst`) are ready.
+    private func maybeStartRest() {
+        guard isFirstBuilt, !deferred.isEmpty else { return }
+        startRest()
+    }
+
+    /// Builds all deferred parts in parallel and inserts them together in one go so they fade in softly without popping in
+    /// one after another, while keeping `awaitsDecks` set until bridges are ready so ground pages never cut gaps ahead of them.
+    private func startRest() {
+        guard !deferred.isEmpty else { return }
+        let rest = deferred
+        deferred = []
+        let hadDecks = rest.contains { $0.part is any WorldDecks }
+        building += rest.count
+        let task = Task(priority: isHurried ? .userInitiated : nil) { [weak self] in
+            guard let self else { return }
+            var settled = false
+            defer {
+                if !settled {
+                    building -= rest.count
+                    if hadDecks { context.awaitsDecks = false }
+                }
+            }
+            let built: [(rank: Int, part: any WorldPart)] = await withTaskGroup(of: (Int, any WorldPart)?.self) { group in
+                for (rank, part) in rest { group.addTask { await self.buildDeferred(part, rank) } }
+                var ready: [(Int, any WorldPart)] = []
+                for await item in group { if let item { ready.append(item) } }
+                return ready
+            }
+            guard !Task.isCancelled else { return }
+            for (rank, part) in built.sorted(by: { $0.rank < $1.rank }) {
+                let at = ranks.firstIndex { $0 > rank } ?? ranks.count
+                parts.insert(part, at: at)
+                ranks.insert(rank, at: at)
+                if let d = part as? any WorldDecks { context.decks = d }
+            }
+            settled = true
+            if hadDecks { context.awaitsDecks = false }
+            building -= rest.count
+            finishBuild()
+            wantsFrame()
+        }
+        builds.append(task)
+    }
+
+    private func buildDeferred(_ part: any WorldPart, _ rank: Int) async -> (Int, any WorldPart)? {
         let mark = signposts.beginInterval("build", "\(String(describing: type(of: part)), privacy: .public)")
-        defer { building -= 1; if part is any WorldDecks { context.awaitsDecks = false }; signposts.endInterval("build", mark) }
+        defer { signposts.endInterval("build", mark) }
+        do {
+            try Task.checkCancellation()
+            try await part.build(gpu)
+            try Task.checkCancellation()
+            WorldStages.reach("built \(type(of: part))")
+            return (rank, part)
+        } catch {
+            guard !Task.isCancelled else { return nil }
+            if !part.hasNames { isNameless = true }
+            giveUp("without \(type(of: part)): \(error)")
+            return nil
+        }
+    }
+
+    private func finishBuild() {
+        guard isBuilt else { return }
+        WorldStages.reach("all built")
+        gpu.allIsBuilt()
+        builds = []
+    }
+
+    private func build(_ part: any WorldPart, _ rank: Int, isFirst: Bool) async {
+        let mark = signposts.beginInterval("build", "\(String(describing: type(of: part)), privacy: .public)")
+        defer {
+            building -= 1
+            if isFirst { firstBuilding -= 1 }
+            if part is any WorldDecks { context.awaitsDecks = false }
+            signposts.endInterval("build", mark)
+        }
         do {
             try Task.checkCancellation()
             try await part.build(gpu)
@@ -210,7 +298,7 @@ final class WorldRenderer {
         }
     }
     /// Programs, textures and packs are being made still.
-    private var isLoading: Bool { troubles.isEmpty && (compose == nil || building > 0 || !waiting.isEmpty) }
+    private var isLoading: Bool { troubles.isEmpty && (compose == nil || building > 0 || !waiting.isEmpty || !deferred.isEmpty) }
 
     // MARK: A frame
 
@@ -266,8 +354,8 @@ final class WorldRenderer {
         for p in parts where p.prepare(frame, context) { again = true }
         makeRoom(began, isStill: isStill)
         // (with the flat map's picture on the land it is there as soon as there is land, however coarse: finer land and the ground's own pictures come in then)
-        // (and all parts are built: without its lines, names and stations the map would lose them for a moment)
-        let isShown = wanted && context.ground?.isThere == true && (blend > 0 || isBuilt) && (blend > 0 || isClear && (isComing || comes(began, camera)) || hasSight), goal = isShown ? 1.0 : 0.0
+        // (first-picture parts are enough to draw; the flat map's names and underlay stay until all parts are built)
+        let isShown = wanted && context.ground?.isThere == true && (blend > 0 || isFirstBuilt) && (blend > 0 || isClear && (isComing || comes(began, camera)) || hasSight), goal = isShown ? 1.0 : 0.0
         if blend == 0 {
             // (from a map that is just being tilted it grows with that; else it begins flat, from the next frame on. Behind another page nobody sees it grow: it stands)
             if isShown, !isComing { growing = fades && isTilted && !context.isCalm && !isBehind ? 0.02 : 1; if growing < 1 { wait = max(wait, 1) } }
@@ -288,7 +376,7 @@ final class WorldRenderer {
             again = again || blend != goal
             if blend == 0 { left() }
         }
-        comesIn = blend == 0 ? wanted && isBuilt && isClear && context.ground?.isThere == true : blend != goal || growing < 1
+        comesIn = blend == 0 ? wanted && isFirstBuilt && isClear && context.ground?.isThere == true : blend != goal || growing < 1
         reach(isClear: isClear)
         // (the flat map's names lie over the world: they come back at the same tilt as the rest of it, before it is seen)
         let ours = names.isOurs
@@ -297,12 +385,12 @@ final class WorldRenderer {
             let left = returns - (began - at)
             if left <= 0 { flatNamesAreThere() } else { context.soon(left) }
         }
-        if names.frame(isWanted: goal == 1 && blend == 1 && hides && !isNameless, hasNames: parts.allSatisfy(\.hasNames), step: fades && !isBehind ? min(step, 0.05) / Double(NameShader.fade) : 1) { again = true }
+        if names.frame(isWanted: goal == 1 && blend == 1 && hides && !isNameless, hasNames: isBuilt && parts.allSatisfy(\.hasNames), step: fades && !isBehind ? min(step, 0.05) / Double(NameShader.fade) : 1) { again = true }
         if names.isOurs != ours { name(!ours) }
         if blend == 0 { names = NameShift() }
-        // (as long as its picture is needed the flat map goes on under the world)
+        // (as long as its picture is needed, or non-first parts are still building, the flat map goes on under the world)
         let pictures = context.ground?.pictures ?? .all, sight = context.sight
-        if blend == 1, goal == 1, hides, !covers, pictures != .few || !sight.isPossible { cover(true) }
+        if blend == 1, goal == 1, hides, !covers, isBuilt, pictures != .few || !sight.isPossible { cover(true) }
         // (far from where one was: until something of the ground is there the flat map comes back under the world)
         if covers, goal == 1, fades, sight.isPossible, pictures == .few, parts.contains(where: \.isBare) { wait = 2; sight.end(); cover(false) }
         takesSight = asks && fades && sight.isPossible && !covers && wait == 0 && pictures != .all

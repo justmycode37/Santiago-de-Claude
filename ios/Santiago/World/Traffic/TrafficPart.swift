@@ -82,12 +82,23 @@ final class TrafficPart: WorldPart {
     func build(_ gpu: WorldGPU) async throws {
         let roster = roster
         async let read = Task.detached { roster() }.value
-        async let plain = gpu.library(TrafficShader.source), real = gpu.library(ModelShader.source)
-        let l = try await plain, m = try await real
-        async let coach = gpu.pipeline(l, "coachVertex", "coachFragment"), body = gpu.pipeline(m, "modelVertex", "modelFragment"), shade = gpu.pipeline(m, "shadeVertex", "shadeFragment", blend: .over)
-        (bodies, shades) = (try await body, try await shade)
+        async let coach = Self.makeCoach(gpu)
+        async let real = Self.makeModels(gpu)
+        let (body, shade) = try await real
+        (bodies, shades) = (body, shade)
         models.build(gpu, roster: await read)
         program = try await coach
+    }
+
+    private static func makeCoach(_ gpu: WorldGPU) async throws -> any MTLRenderPipelineState {
+        try await gpu.pipeline(try await gpu.library(TrafficShader.source), "coachVertex", "coachFragment")
+    }
+
+    private static func makeModels(_ gpu: WorldGPU) async throws -> (any MTLRenderPipelineState, any MTLRenderPipelineState) {
+        let m = try await gpu.library(ModelShader.source)
+        async let body = gpu.pipeline(m, "modelVertex", "modelFragment")
+        async let shade = gpu.pipeline(m, "shadeVertex", "shadeFragment", blend: .over)
+        return try await (body, shade)
     }
 
     // What `prepare` works with, kept from frame to frame. For each coach: which level of which car it is drawn as, and which other one that takes the place of (below 0: none);
