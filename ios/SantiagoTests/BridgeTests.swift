@@ -1813,7 +1813,8 @@ struct BridgeTests {
     @Test func aShortDeckKeepsItsParapets() throws {
         var through = Piece(way: 4, width: 5.8, line: [SIMD3(0, -60, 540), SIMD3(0, 60, 540)]), short = Piece(way: 3, joined: 2, width: 5, id: 2, line: [SIMD3(-14, 0, 540.4), SIMD3(0, 0, 540.4)])
         (through.margins, short.margins) = (SIMD2(4.4, 0.4), SIMD2(5.6, 6.9))
-        let all = Self.corners(try Self.mesh(try Self.index([through, short])) { $0.x < -13.5 ? 540.1 : 534 })
+        // (the long ones are in a mesh of their own)
+        let all = Self.corners(try Self.mesh(try Self.index([through, short]), isLong: false) { $0.x < -13.5 ? 540.1 : 534 })
         for side in [-1.0, 1] {
             // (that pavement's edge is 7.3 m from the road's middle)
             let wall = all.filter { $0.v.tone == BridgeMesh.fence && $0.p.y * side > 8 && $0.p.x < -7.5 }.map(\.p.x)
