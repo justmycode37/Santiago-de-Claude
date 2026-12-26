@@ -142,6 +142,7 @@ function moving() {
 const xray = () => (xrayP ||= load(import.meta.url, () => import('./xray.ts')).then((m) => m.start()).catch((e: unknown) => ((xrayP = null), console.warn(e))));
 function syncTerrain() {
   const on = map.getPitch() > 0;
+  if (look13 && on) xray(); // (3D from the start: the houses need not wait for the map's first rest)
   if (on === !!map.getTerrain() || !map.getSource(DEM)) return;
   if (on && !demWarm) warmDem();
   if (on && demHeld) holdDem(false);

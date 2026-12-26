@@ -9,6 +9,7 @@ import { tripHere } from './tracking.ts';
 import { currentTheme } from '../theme.ts';
 import { SETTINGS } from '../settings.ts';
 import { lookIs13 } from '../shell/look.ts';
+import { HOUSES, level, onLevel } from './map13-pace.ts';
 import { clamp, distM, metresPerPixel, type LngLat } from '../geo.ts';
 import {
   BUILDINGS_BASE, EmptyCells, FOOT, FOOT_POINTS, PART_BUILDINGS, behindEye, boxDistance, cellsAround, cellsUnder,
@@ -146,7 +147,9 @@ function ready(t: Tile, data: BuildingTile) {
 const isEmpty = (c: Cell, t = tiles.get(c.key)) => t?.state !== 'ready' && (t?.state === 'none' || empty.has(c.url) || covered.has(c.key));
 const lean = () => ((c) => (!!c && (!!c.saveData || /^(slow-2g|2g|3g)$/.test(c.effectiveType ?? ''))) || (stats.ride ?? (followCamOn() && !!tripHere()?.onRide)))(
   (navigator as { connection?: { saveData?: boolean; effectiveType?: string } }).connection);
-const on = () => SETTINGS.prefs().buildings3d, radius = () => (lean() ? SAVE_RADIUS : clamp(RADIUS * 2 ** (16 - map.getZoom()), RADIUS_MIN, RADIUS_MAX));
+const on = () => SETTINGS.prefs().buildings3d, radius = () => (lean() ? SAVE_RADIUS : clamp(RADIUS * 2 ** (16 - map.getZoom()), RADIUS_MIN, RADIUS_MAX) * share());
+/** Less than all of it where the new look's pictures come too slowly (without the switch nothing counts them: always 1). */
+const share = () => HOUSES[level()];
 export function eye(): { east: number; north: number; up: number; focal: number } {
   const focal = map.getCanvas().clientHeight / 2 / Math.tan((map.getVerticalFieldOfView() * Math.PI) / 360);
   const pitch = (map.getPitch() * Math.PI) / 180, bearing = (map.getBearing() * Math.PI) / 180;
@@ -479,13 +482,13 @@ function prepare(g: WebGL2RenderingContext, args: maplibregl.CustomRenderMethodI
   }
   if (refetch) setTimeout(pump);
   if (lift < 0.01) return;
-  const middle = centerLL(), r = radius(), main = args.defaultProjectionData.mainMatrix;
+  const middle = centerLL(), r = radius(), most = MAX_TRIANGLES * share(), main = args.defaultProjectionData.mainMatrix;
   for (const t of S.wanted) {
     if (!t.gpu || !t.basesFor) continue;
     placeAt(matrix, main, t.cell.center);
     const half = t.cell.size / 2 + 30, sink = 1 - ramp(boxDistance(t.cell, middle), r * 0.85, r * 1.1);
     if (sink < 0.01 || !boxOnScreen(matrix, -half, -half, t.low - SKIRT, half, half, t.high + t.top, 1, screenBox)) continue;
-    if (triangles + t.triangles > MAX_TRIANGLES) break;
+    if (triangles + t.triangles > most) break;
     triangles += t.triangles;
     (t.m ??= new Float32Array(16)).set(matrix);
     (t.box ??= new Float64Array(4)).set(screenBox);
@@ -608,6 +611,7 @@ export function start() {
       S.wanted.some((t) => t.state === 'ready' && urgent(t)) && syncBases(false))],
   ] as const) map.on(ev as never, fn as never);
   SETTINGS.onChange((patch) => 'buildings3d' in patch && (on() && decoderAgain(), pick(), map.triggerRepaint()));
+  onLevel(() => (schedule(), map.triggerRepaint()));
   addEventListener('online', () => decoderAgain() && (pick(), map.triggerRepaint()));
   document.addEventListener('visibilitychange', () => !document.hidden && pick());
   return (addLayer(), pick());

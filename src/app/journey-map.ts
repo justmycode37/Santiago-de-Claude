@@ -7,6 +7,7 @@ import { SETTINGS } from '../settings.ts';
 import type { Theme } from '../theme.ts';
 import { Mode } from '../kante-api.ts';
 import { endQuickLine, handOver } from './quick-line.ts';
+import { lookIs13 } from '../shell/look.ts';
 
 export interface RouteFeatureProps {
   name?: string; next?: boolean; showAt?: number; alighting?: boolean; transfer?: boolean; edge?: string; dedge?: string;
@@ -24,6 +25,9 @@ export const [journeyEl, jHead, jBody, jFoot, jHandle] = ['journey', 'jHead', 'j
 export const WALK = '#FFD34B';
 const WALK_EDGE = '#14161A', DEPTH_BANDS = [1, 2, 3, 4, 5, 6, 7, 8], AWAY: [number, number] = [0, 1e5], BASE_SOURCE = 'base_v1.0.0';
 const RAIL_MODES = new Set<Mode | undefined>([Mode.RAIL, Mode.RACK, Mode.TRAM, Mode.METRO, Mode.FUNICULAR]);
+const look13 = lookIs13();
+/** Widths at zoom 10 and 17; the new look's are JourneyMapLayer.swift's, where a walk is dots without an edge (map13-route.ts). */
+const W: Record<'edge' | 'ride' | 'walk' | 'walkEdge', [number, number]> = look13 ? { edge: [9, 10.5], ride: [6.5, 8], walk: [3.5, 6], walkEdge: [0, 0] } : { edge: [12, 13], ride: [7, 8], walk: [3.5, 8], walkEdge: [5, 10.5] };
 const S = { tilted: false, listening: false, active: false, hasDepth: false, timer: 0, lastPaths: [] as LngLat[][], lastCoverage: '', lastManager: undefined as unknown };
 const chunks = new WeakMap<LngLat[], Chunk[]>(), tracksByTile = new WeakMap<object, { lines: TileLine[]; index: DrawnLines }>();
 const setP = (...a: Parameters<typeof map.setPaintProperty>) => map.setPaintProperty(...a);
@@ -59,16 +63,16 @@ export function routeLayers(theme: Theme): { below: maplibregl.LayerSpecificatio
       { id: 'route-veil', type: 'background', paint: { 'background-color': dark ? '#141a24' : '#f6f8fa', 'background-opacity-transition': { duration: 180 },
         'background-opacity': interp(8, veil(dark ? 0.38 : 0.44), 12, veil(dark ? 0.58 : 0.6), 14, veil(dark ? 0.78 : 0.7), 15.5, veil(dark ? 0.8 : 0.68), 16.6, 0) } },
       ln('route-friend', kind('friend'), { 'line-color': dark ? '#8997A8' : '#717784', 'line-width': zoomW(4, 6), 'line-dasharray': [1.6, 1.4] }),
-      ...pair('route-ride-casing', kind('ride'), edge, 12, 13, 0.5),
-      ln('route-ride', surf(kind('ride')), { 'line-color': ink, 'line-width': zoomW(7, 8), 'line-opacity': op4 }, round),
-      ln('route-ride-tunnel', und(kind('ride')), { 'line-color': ink, 'line-width': wOr0(7, 8, true), 'line-dasharray': [2, 1], 'line-opacity': routeOpacity(0.32, 0.76) }, join),
+      ...pair('route-ride-casing', kind('ride'), edge, ...W.edge, 0.5),
+      ln('route-ride', surf(kind('ride')), { 'line-color': ink, 'line-width': zoomW(...W.ride), 'line-opacity': op4 }, round),
+      ln('route-ride-tunnel', und(kind('ride')), { 'line-color': ink, 'line-width': wOr0(...W.ride, true), 'line-dasharray': [2, 1], 'line-opacity': routeOpacity(0.32, 0.76) }, join),
       ...DEPTH_BANDS.map((band) => ln('route-depth-' + band, eq('band', band), { 'line-width': wOr0(4, 9, true), 'line-translate-anchor': 'viewport',
         'line-color': ['case', ['get', 'under'], dark ? '#8997A8' : '#384151', '#717784'], 'line-translate-transition': { duration: 0 },
         'line-translate': depthOffset(band, map.getPitch()), 'line-opacity': routeOpacity(0.15, 0.45) }, round, 15)),
-      ...pair('route-walk-casing', walkRouted, WALK_EDGE, 5, 10.5, 0.3, 0.75),
-      ln('route-walk', surf(walkRouted), { 'line-color': WALK, 'line-width': zoomW(3.5, 8), 'line-opacity': op4 }, round),
-      ln('route-walk-tunnel', und(walkRouted), { 'line-color': '#FFE199', 'line-width': wOr0(3.5, 8, true), 'line-dasharray': [2.5, 0.85], 'line-opacity': op4 }, join),
-      ln('route-walk-approx', ['all', kind('walk'), ['has', 'approx']], { 'line-color': WALK, 'line-width': zoomW(3.5, 8), 'line-dasharray': [1, 1.2], 'line-opacity': op4 }),
+      ...pair('route-walk-casing', walkRouted, WALK_EDGE, ...W.walkEdge, 0.3, 0.75),
+      ln('route-walk', surf(walkRouted), { 'line-color': WALK, 'line-width': zoomW(...W.walk), 'line-opacity': op4 }, round),
+      ln('route-walk-tunnel', und(walkRouted), { 'line-color': '#FFE199', 'line-width': wOr0(...W.walk, true), 'line-dasharray': [2.5, 0.85], 'line-opacity': op4 }, join),
+      ln('route-walk-approx', ['all', kind('walk'), ['has', 'approx']], { 'line-color': WALK, 'line-width': zoomW(...W.walk), 'line-dasharray': [1, 1.2], 'line-opacity': op4 }),
       ln('route-walk-covered', kind('wcov'), { 'line-color': WALK_EDGE, 'line-width': zoomW(1, 2.2), 'line-dasharray': [2, 2], 'line-opacity': routeOpacity(0.3, 0.8) }, join, 15),
     ],
     above: [
@@ -95,12 +99,15 @@ export function routeLayers(theme: Theme): { below: maplibregl.LayerSpecificatio
     ],
   };
 }
-const LINE_OPACITIES: [string, number, number?][] = [
+const LINE_OPACITIES: [string, number, number?][] = look13 ? [
+  ['route-ride-tunnel', 0.4, 0.75], ['route-walk-tunnel', 0.4, 0.5], ['route-ride-casing', 0.5], ['route-ride-casing-under', 0.5], ['route-ride', 0.4],
+  ['route-walk', 0.4], ['route-walk-approx', 0.4, 0.6], ['route-walk-covered', 0.4, 0.6],
+] : [
   ['route-ride-tunnel', 0.32, 0.76], ['route-walk-tunnel', 0.4], ['route-ride-casing', 0.5], ['route-ride-casing-under', 0.5], ['route-ride', 0.4],
   ['route-walk-casing', 0.3, 0.75], ['route-walk-casing-under', 0.3, 0.75], ['route-walk', 0.4], ['route-walk-approx', 0.4], ['route-walk-covered', 0.3, 0.8],
 ];
 const TILT_WIDTHS: [string, number, number][] = [
-  ['route-walk-tunnel', 3.5, 8], ['route-ride-tunnel', 7, 8], ['route-ride-casing-under', 12, 13], ['route-walk-casing-under', 5, 10.5],
+  ['route-walk-tunnel', ...W.walk], ['route-ride-tunnel', ...W.ride], ['route-ride-casing-under', ...W.edge], ['route-walk-casing-under', ...W.walkEdge],
 ];
 export function refreshRouteHighlight() {
   syncTransitView();

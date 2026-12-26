@@ -2,6 +2,7 @@ import * as maplibregl from 'maplibre-gl';
 import type { PlaceKind } from '../places.ts';
 import type { PlaceInfo } from '../kante-api.ts';
 import { mk } from '../dom.ts';
+import { lookIs13 } from '../shell/look.ts';
 
 export type TripField = 'from' | 'to';
 export type SearchField = TripField | 'via';
@@ -27,8 +28,9 @@ export const FIELDS: SearchField[] = ['from', 'via', 'to'];
 const qBtn = (a: string) => Object.fromEntries(FIELDS.map((f) => [f, form.querySelector<HTMLButtonElement>(`[data-${a}="${f}"]`)!])) as Record<SearchField, HTMLButtonElement>;
 export const inputs = { from: el('qFrom') as HTMLInputElement, via: el('qVia') as HTMLInputElement, to: el('q') as HTMLInputElement };
 export const clears = qBtn('clear'), toks = qBtn('pin');
-export const PIN_ART = (kind: SearchField) => `<svg class="pin-art ${kind}" viewBox="-2 -2 30 38" aria-hidden="true">`
-  + '<path d="M13 34C10 25 0 20 0 13A13 13 0 0 1 26 13C26 20 16 25 13 34Z"/><circle cx="13" cy="13" r="5"/></svg>';
+export const PIN_ART = (kind: SearchField) => (lookIs13() // (the iPhone's drop: DROP in map13-signs.ts)
+  ? `<svg class="pin-art ${kind}" viewBox="-9 -1 18 22" aria-hidden="true"><path d="M-8 8A8 8 0 0 1 8 8C8 13 2.6 18.2 .9 19.7Q0 20.3 -.9 19.7C-2.6 18.2 -8 13 -8 8Z"/><circle cx="0" cy="8" r="3"/></svg>` : `<svg class="pin-art ${kind}" viewBox="-2 -2 30 38" aria-hidden="true">`
+  + '<path d="M13 34C10 25 0 20 0 13A13 13 0 0 1 26 13C26 20 16 25 13 34Z"/><circle cx="13" cy="13" r="5"/></svg>');
 const tripPin = (kind: SearchField, draggable = true) => {
   const n = Object.assign(mk('div', `trip-pin ${kind}`), { innerHTML: PIN_ART(kind) });
   n.setAttribute('aria-hidden', 'true');

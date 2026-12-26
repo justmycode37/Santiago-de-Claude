@@ -10,7 +10,13 @@ loaded (`src/inline/look.ts` sets `<html data-look="13">` and adds `shell.css`; 
 - **One map.** `#map` fills the window and is made once. The pages Now and Explore lie over it and only show and hide.
 - **Pages** (`src/shell/pages.ts`): `go('now' | 'map' | 'explore')`, `currentPage()`, `onPage(fn)`. Back leads to Now.
 - **Three sizes**: `phone` up to 699 px and `between` up to 999 px have the symbols at the foot with the strip above
-  them; `desktop` has a rail (72 px), a column (420 px) and the map beside it.
+  them, and the menu slides over the page. On a `desktop` that menu is the sidebar (`src/shell/menu.ts`): no bar, no edge,
+  the page runs on under it and is blurred more the further left (`menu-veil.ts` makes the shape from where the words
+  stand). The two lines fold it away (`data-sidebar="open|folded"`, remembered; below 1064 px it starts folded).
+- **The desktop's row**: strip, where I am, layers, 54 px high, 420 px wide in all, at `--content-left`; the compass beside
+  it. It stands still between Now and the map. Below it (`--l-below`) is what is open, `--l-column` wide. The buttons'
+  places are in `shell.css`; what they do is in `map-buttons.ts`.
+- **Over a photo** the sidebar's words are white: what a page shows as `.look-cover`, and the satellite map.
 - **On `<html>`** for the styles: `data-look`, `data-page`, `data-size`, and `data-busy` while something of the app
   needs the map or the window (a journey, a place, the search: `BUSY`). The page steps aside until it closes.
 - **Room for the map**: `src/app/map-space.ts` says how much a sheet or the column covers. The frame sets it; the

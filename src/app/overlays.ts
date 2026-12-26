@@ -226,14 +226,6 @@ const CONN_PATH: Record<string, string> = {
 export const vehicleGlyph = (mode: string) => GLYPH_MAP[mode] || 'bus';
 const DRAW: Record<string, (p: string[], dark: boolean) => Sprite | null> = {
   vh: ([, glyph, bgH, fgH, label = '', ex], dark) => {
-    if (look13 && label) { // (the line's sign as the iPhone has it: a plate with the line alone)
-      const font = `700 13px ${FONT}`, h = 21, m = 4, w = Math.max(h + 3, textW(label, font) + 12), rim = ex === 'x' ? WALK : dark ? '#F6F6F6' : '#FFFFFF';
-      return makeSprite(w + m * 2, h + m * 2, (c) => {
-        pill(c, m - 1.25, m - 1.25, w + 2.5, h + 2.5, 7, rim, 0, SH);
-        pill(c, m, m, w, h, 5.75, '#' + bgH);
-        drawText(c, label, m + (w - textW(label, font)) / 2, m + h / 2 + 0.5, font, '#' + fgH);
-      });
-    }
     const bg = '#' + bgH, fg = '#' + fgH, extra = ex === 'x', h = 26, g = 18, m = 4, font = `800 14px ${FONT}`, plain = dark ? '#0B0D10' : '#FFFFFF';
     const w = label ? Math.max(h, 18 + g + textW(label, font)) : h, rim = extra ? WALK : contrast(bg, plain) < 1.25 ? fg : plain, e = extra ? 2.2 : 1.5;
     return makeSprite(w + m * 2, h + m * 2, (c) => {
@@ -286,7 +278,7 @@ const DRAW: Record<string, (p: string[], dark: boolean) => Sprite | null> = {
   pin: () => makeSprite(26, 26, (c) => ([[9, '#FFFFFF', 0, SH], [5.5, INK, 4]] as const).forEach(([r, col, lw, sh]) => disc(c, 13, 13, r, col, lw, sh))),
   portal: (_, dark) => makeSprite(16, 15, (c) => [dark ? INK : '#fff', dark ? '#F2F3F5' : INK].forEach((col, i) => stroke(c, 'M3 12V8A5 5 0 0 1 13 8V12', col, i ? 2 : 4))),
 };
-const drawCanvasSprite = (id: string, p = id.split('|')) => DRAW[p[0]]?.(p, p[p.length - 1] === 'dark') ?? null;
+const drawCanvasSprite = (id: string, p = id.split('|'), dark = p[p.length - 1] === 'dark') => own13?.sign13(p, dark) ?? DRAW[p[0]]?.(p, dark) ?? null;
 const canvases = new Map<string, Sprite | null>();
 export function spriteImage(id: string): Sprite | null {
   if (canvases.has(id)) return canvases.get(id)!;
@@ -367,6 +359,6 @@ export function start() {
     refreshOverlays();
   });
   map.setMissingStyleImageResolver((id) => void (!map.hasImage(id) && ((img) => img && map.addImage(id, img.data, { pixelRatio: img.ratio }))(
-    id.startsWith('rn|') ? roadNumberPlate(id) : /^(dark|s13)\|/.test(id) ? own13?.sign13(id) ?? null
+    id.startsWith('rn|') ? roadNumberPlate(id) : id.startsWith('dark|') ? own13?.darkSign(id.slice(5)) ?? null
       : ((s) => s && { data: s.img.getContext('2d')!.getImageData(0, 0, s.img.width, s.img.height), ratio: s.ratio })(drawCanvasSprite(id)))));
 }

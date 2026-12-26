@@ -65,17 +65,20 @@ function places(l: Symbols): Symbols[] {
     filter: ['all', ['has', 'name:latin'], z === CHURCH ? ['any', ['==', ['get', 'class'], 'place_of_worship'], ['match', ['get', 'subclass'], kinds, true, false]]
       : ['match', ['get', 'subclass'], kinds, true, false]] as FilterSpecification }));
 }
-/** The stops, as the app draws them: a square for a station, a dot for the others, their names in petrol. They are swisstopo's own (with the stop's number, for its departures). */
+/** The app's own names are in the system's typeface, drawn on the device (`ownNames` in map13.ts); the weight is read from the first name, which no device has. */
+export const NAMES = { semibold: ['Santiago Semibold,-apple-system,BlinkMacSystemFont,system-ui'], medium: ['Santiago Medium,-apple-system,BlinkMacSystemFont,system-ui'] };
+/** The stops, as the app draws them (StopsMapLayer.swift): a square for a station, a dot for the others, their names in petrol. They are swisstopo's own (with the stop's number, for its departures). */
 function stops(l: Symbols, dark: boolean): Symbols[] {
-  const ink = { 'text-color': dark ? '#65B5CE' : '#176B87', 'text-halo-color': dark ? 'rgba(21,21,21,0.95)' : 'rgba(255,255,255,0.95)', 'text-halo-width': 1.6 };
-  const layer = (id: string, minzoom: number, filter: unknown[], icon: string, size: number, anchor: Symbols['layout']): Symbols => ({
-    id, type: 'symbol', source: l.source, 'source-layer': l['source-layer'], minzoom, filter: filter as FilterSpecification,
-    layout: { 'icon-image': `s13|${icon}|${dark ? 'dark' : 'light'}`, 'icon-allow-overlap': true, 'text-field': ['get', 'name:latin'], 'text-size': size, 'text-max-width': 9,
-      'text-optional': true, 'text-padding': 4, 'text-justify': 'auto', 'text-radial-offset': 0.75, 'text-variable-anchor': ['left', 'top', 'right', 'bottom'], ...anchor }, paint: ink });
-  const rail = ['==', ['get', 'subclass'], 'railway_station'], other = ['match', ['get', 'subclass'], STOPS, true, false], bold = { 'text-font': ['Frutiger Neue Bold'] };
+  const theme = dark ? 'dark' : 'light', ink = { 'text-color': dark ? '#65B5CE' : '#176B87', 'text-halo-color': dark ? 'rgba(21,21,21,0.85)' : 'rgba(255,255,255,0.9)', 'text-halo-width': 2 };
+  const base = { type: 'symbol' as const, source: l.source, 'source-layer': l['source-layer'] };
+  const named = (id: string, minzoom: number, filter: unknown[], icon: unknown, size: number, weight: keyof typeof NAMES, out: number): Symbols => ({
+    ...base, id, minzoom, filter: filter as FilterSpecification, paint: ink,
+    layout: { 'icon-image': icon as string, 'icon-allow-overlap': true, 'text-field': ['get', 'name:latin'], 'text-font': NAMES[weight], 'text-size': size, 'text-max-width': 130 / size, 'text-line-height': 1.2,
+      'text-optional': true, 'text-padding': 2, 'text-justify': 'auto', 'text-radial-offset': out / size, 'text-variable-anchor': ['left', 'top', 'right', 'bottom'] } });
+  const rail = ['==', ['get', 'subclass'], 'railway_station'], other = ['match', ['get', 'subclass'], STOPS, true, false];
   return [
-    { ...layer('stops_far', 14, other, 'dot', 11, {}), maxzoom: 15.5, layout: { 'icon-image': `s13|dot|${dark ? 'dark' : 'light'}`, 'icon-allow-overlap': true, 'icon-size': 0.78 }, paint: {} },
-    layer('stops_near', 15.5, other, 'dot', 12, { 'text-font': ['Frutiger Neue Regular'] }), layer('stations', 11, rail, 'station', 14, bold),
+    { ...base, id: 'stops_far', minzoom: 14, maxzoom: 15.5, filter: other as FilterSpecification, layout: { 'icon-image': `s13|small|${theme}`, 'icon-allow-overlap': true }, paint: {} },
+    named('stops_near', 15.5, other, `s13|dot|${theme}`, 11, 'medium', 8.5), named('stations', 11, rail, ['step', ['zoom'], `s13|station_far|${theme}`, 14, `s13|station|${theme}`], 13, 'semibold', 10),
   ];
 }
 // Tracks, as GroundStyle.swift has them: from `BEDS` on a pale bed, from 15 on two rails on it. Widths are metres, but never thinner than what is seen.
@@ -138,22 +141,15 @@ export function photoStyle(base: StyleSpecification): StyleSpecification {
   style.layers = [...style.layers.flatMap((l): LayerSpecification[] => (l.type === 'symbol' ? places(l) : [l])), ...(poi ? stops(poi, false) : [])];
   return style;
 }
-/** What the style asks for by a name that is not swisstopo's: its rings and signs for the dark map, and the app's own stops. */
-export function sign13(id: string): { data: ImageData; ratio: number } | null {
-  const [kind, name, theme] = id.split('|');
-  if (kind !== 'dark' && kind !== 's13') return null;
-  const ratio = Math.min(3, Math.max(2, Math.ceil(window.devicePixelRatio || 1))), n = Number(name.split('_').pop());
-  const box = kind === 'dark' && name.startsWith('box'), size = kind === 's13' ? 16 : n + 2, w = box ? 6 + 6 * n : size, h = box ? 15 : size;
+/** swisstopo's rings of the towns and signs of the roads, which are made for light ground, for the dark map. */
+export function darkSign(name: string): { data: ImageData; ratio: number } | null {
+  const ratio = Math.min(3, Math.max(2, Math.ceil(window.devicePixelRatio || 1))), n = Number(name.split('_').pop()), box = name.startsWith('box'), w = box ? 6 + 6 * n : n + 2, h = box ? 15 : w;
   if (!(w > 0 && w < 200)) return null;
   const c = Object.assign(document.createElement('canvas'), { width: Math.ceil(w * ratio), height: Math.ceil(h * ratio) }), ctx = c.getContext('2d')!;
   ctx.scale(ratio, ratio);
   const disc = (d: number, fill: string) => { ctx.beginPath(); ctx.arc(w / 2, h / 2, d / 2, 0, Math.PI * 2); ctx.fillStyle = fill; ctx.fill(); };
   const plate = (inset: number, r: number, fill: string) => { ctx.beginPath(); ctx.roundRect(inset, inset, w - 2 * inset, h - 2 * inset, r); ctx.fillStyle = fill; ctx.fill(); };
-  if (kind === 's13') {
-    const [rim, fill] = theme === 'dark' ? ['#151515', '#65B5CE'] : ['#FFFFFF', '#176B87'];
-    if (name === 'station') (plate(0.5, 3.4, rim), plate(2, 2, fill));
-    else (disc(11, rim), disc(8, fill));
-  } else if (box) {
+  if (box) {
     plate(0.25, 2.5, '#767676');
     plate(1.25, 1.75, '#151515');
   } else {
