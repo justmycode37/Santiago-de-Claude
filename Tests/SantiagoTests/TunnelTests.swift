@@ -590,10 +590,12 @@ struct TunnelTests {
     @Test func movedLandKeepsItsLight() throws {
         let frame = LocalFrame(CLLocationCoordinate2D(latitude: 46.8, longitude: 8.2)), square = [SIMD2(0.0, 0), SIMD2(10, 0), SIMD2(10, 10), SIMD2(0, 10)]
         func lean(_ was: SIMD2<Double>, _ keeps: Double, _ slope: SIMD2<Double> = .zero) throws -> SIMD2<Double> { try #require(LandCut(most: nil, least: 700, frame, square, slope: slope, keeps: keeps)).lean(was) }
-        #expect(try lean(SIMD2(0.3, 0.2), 0) == .zero && lean(SIMD2(0.3, 0.2), 0.6) == SIMD2(0.3, 0.2))
-        #expect(simd_length(try lean(SIMD2(0.9, 0), 0.15)) < 0.03 && simd_length(try lean(SIMD2(0.9, 0), 0.6)) < 0.41)
+        let level = try lean(SIMD2(0.3, 0.2), 0), kept = try lean(SIMD2(0.3, 0.2), 0.6), under = try lean(SIMD2(0.9, 0), 0.15), over = try lean(SIMD2(0.9, 0), 0.6)
+        #expect(level == .zero && kept == SIMD2(0.3, 0.2))
+        #expect(simd_length(under) < 0.03 && simd_length(over) < 0.41)
         // (a way in that climbs to the north looks to the south)
-        #expect(simd_distance(try lean(.zero, 0, SIMD2(0, 0.1)), SIMD2(0, -0.0995)) < 1e-3 && simd_distance(try lean(SIMD2(0, -0.1), 0.15, SIMD2(0, 0.1)), SIMD2(0, -0.1)) < 1e-9)
+        let climbs = try lean(.zero, 0, SIMD2(0, 0.1)), same = try lean(SIMD2(0, -0.1), 0.15, SIMD2(0, 0.1))
+        #expect(simd_distance(climbs, SIMD2(0, -0.0995)) < 1e-3 && simd_distance(same, SIMD2(0, -0.1)) < 1e-9)
     }
 }
 
