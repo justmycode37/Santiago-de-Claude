@@ -3,6 +3,9 @@
  *  So a full station gets simpler without anything changing its shape at once. */
 export class Reach {
   by = 1;
+  /** Finer shapes came back and were too many at once: so much is drawn without them, and until that is another number they stay away. (Else they would come and go for ever.) */
+  private without: number | null = null;
+  private tried: 'no' | 'coming' | 'too many' = 'no';
   /** Over so much of its size the finer shape takes the place of the simpler one. */
   static readonly BLEND = 0.15;
   /** How much of the finer shape there is, 0…1. */
@@ -10,8 +13,14 @@ export class Reach {
   /** `used`: how much of what there may be would be drawn. Whether it is still on its way. */
   next(used: number): boolean {
     const was = this.by;
-    if (used > 0.92) this.by = Math.min(8, was * 1.03);
-    else if (used < 0.7 && was > 1) this.by = Math.max(1, was / 1.01);
+    if (used > 0.92) {
+      this.by = Math.min(8, was * 1.03);
+      if (this.tried === 'coming') this.tried = 'too many';
+    } else if (used >= 0.7) this.tried = 'no';
+    else if (was > 1) {
+      if (this.tried === 'too many') this.without ??= used;
+      if (this.without === null || Math.abs(used - this.without) > 0.1) [this.by, this.without, this.tried] = [Math.max(1, was / 1.01), null, 'coming'];
+    }
     return this.by !== was;
   }
 }

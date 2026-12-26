@@ -55,6 +55,16 @@ test('with too many of them the finer shapes begin nearer, little by little, and
   deepEq([r.by, r.next(0.3)], [1, false]);
   eq((r.next(0.8), r.by), 1); // (neither too many nor clearly room: it stays)
 });
+test('finer shapes that are too many as soon as they come back stay away, until something else is to be drawn', () => {
+  // (three cars change their shape together: 0.6 of what there may be without the finer ones, 1.2 with them)
+  const r = new Reach(), use = () => (r.share(20, 17) > 0 ? 1.2 : 0.6);
+  let turns = 0, was = use();
+  for (let i = 0; i < 3000; i++) { r.next(use()); if (use() !== was) (turns++, (was = use())); }
+  assert(turns <= 3, `${turns} changes`);
+  deepEq([use(), r.next(0.6)], [0.6, false], 'and the map may rest');
+  for (let i = 0; i < 400; i++) r.next(0.3);
+  eq(r.by, 1, 'with less to draw they are back');
+});
 
 group('Where its parts are');
 test('a tram: its parts from the rear to the front, joined, the cab at its head', () => {

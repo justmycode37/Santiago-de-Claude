@@ -108,7 +108,10 @@ last touch (`finish`); without the switch none of the `map13-*.ts` files changes
 - **The credit** (`map13-credit.ts`) fades after 5 s or with the first touch; the sources stay in Settings, "Map sources & licences".
 - **Slow frames** (`map13-pace.ts`): when 30 % of the last 45 frames took over 28 ms, it goes down a level, up to three times:
   fewer houses (1, 0.75, 0.55, 0.4 of the most), fewer trees and, from the second, at most 1.5 pixels a point. After 600 calm
-  frames one level comes back, once a visit. `level()` and `onLevel(fn)` are for every layer that can do with less.
+  frames one level comes back, once a visit. A phone that saves power gives 30 pictures a second and is not taken for slow. `level()` and `onLevel(fn)` are for every layer that can do with less.
+
+**When something fails:** without its chunk the look goes on with swisstopo's plain map and offers the reload (`orWithout` in `lazy.ts`); an error among
+the vehicles or landmarks turns their layers off for the visit (`safely` in `model-layer.ts`). Behind a page that covers the map nothing is drawn (`isCovered`).
 
 **For models on the map:** layers stand in the order `trees`, `bridges`, `buildings`, `xray`; landmarks go before `trees`, vehicles
 after `xray`. All of them share MapLibre's depth and one light, from (-0.3807, 0.4568, 0.8037) in east, north, up (`SUN` in `CLAY`).
@@ -179,6 +182,14 @@ which is in all three files, and leaves that line as it is:
 | Search and keys | `"Menu"` |
 | The map's look | `"Photo credits"` |
 | Vehicles and landmarks | `src/app/model-*.ts`, `models-worker.ts`, `fleet.ts`, `traffic.ts`, `vehicle-track.ts`, `vehicle-meet.ts` (`docs/models-3d.md`) |
+
+- **A key with a letter in braces** says what stands around a thing that has words of its own or a name: `"Change to {a}"`,
+  `"{a} is cancelled."`. Numbers keep `{1}`. `src/phrases.ts` puts longer texts together from what is there ("Change to
+  Platform 7, 3 min, 12 steps down. Show on map", the walking directions, days, a place with its canton) and leaves a text
+  alone when one of its parts has no words, so nothing is half translated.
+- **A key that starts with `look:`** is the iPhone app's word where the old look says something else (`"look:Add-ons"`); it counts
+  in the new look only and needs the plain key too.
+- `tools/test_look_texts.mts` checks all of this: every key once, no name lost, parts put together in three languages.
 
 A text that is there already is used as it is (search the file first: a key may be there only once). Tests go into a file
 of the piece's own, `tools/test_look_<piece>.mts`, not into `tools/test_look.mts`.
