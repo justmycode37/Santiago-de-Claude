@@ -1,4 +1,5 @@
 // LOGIC_TEST
+import CoreLocation
 import XCTest
 @testable import Santiago
 
