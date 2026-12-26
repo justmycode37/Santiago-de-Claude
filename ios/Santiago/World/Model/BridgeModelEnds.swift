@@ -9,7 +9,7 @@ nonisolated extension BridgeMesh {
     /// - Parameter line: the survey's, on which the model was made
     mutating func apron(_ line: Line, _ e: Int, _ model: LandmarkIndex.End, _ way: BridgeFile.Way, painted: Double) {
         let whole = line.length, at = line.at(e == 0 ? 0 : whole), back = min(8, whole), sign = e == 0 ? -1.0 : 1, out = at.d * sign, was = line.at(e == 0 ? back : whole - back).d * sign
-        let turn = model.bend ?? max(-0.02, min(0.02, atan2(was.x * out.y - was.y * out.x, simd_dot(was, out)) / max(4, back))), on = model.on ?? 0, rise = model.rise ?? Array(repeating: 0, count: 5), z = at.p.z + rise[2]
+        let turn = model.bend ?? max(-0.02, min(0.02, atan2(was.x * out.y - was.y * out.x, simd_dot(was, out)) / max(4, back))), on = model.on ?? 0, rise = model.rise.flatMap { $0.count == 5 ? $0 : nil } ?? Array(repeating: 0, count: 5), z = at.p.z + rise[2]
         // (half as wide as the ground has it: a road between its two lines, a track without the stones beside its sleepers; one of two tramways beside each other as far as to the middle between them)
         let own: Double = painted > 0 ? painted / 2 : way == .rail ? 1.5 : way == .narrow ? 1 : way == .tram ? 1.2 : 0
         let least = SIMD2<Double>(repeating: own), half = way == .tram ? simd_max(least, simd_min(model.deck, SIMD2<Double>(repeating: 2.2))) : least
