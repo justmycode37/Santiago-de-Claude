@@ -12,6 +12,23 @@ nonisolated struct RailFade: Equatable, Sendable {
     var above = 1.0, below = 1.0
 }
 
+nonisolated extension RailFade {
+    /// The strip of the item `n` of a list. One that is not shown, or not there, is nothing to go over into.
+    /// - Parameters:
+    ///   - strengths: how strong each item is by itself
+    ///   - shown: the first one that is shown
+    ///   - before: an add-on's part over the list (-1); it is there only while the list is shown from its start
+    ///   - after: and one under it (the count)
+    init(_ n: Int, of strengths: [Double], from shown: Int, before: Double?, after: Double?) {
+        func own(_ n: Int) -> Double? {
+            if n == -1 { return shown == 0 ? before : nil }
+            return n == strengths.count ? after : n >= shown && n < strengths.count ? strengths[n] : nil
+        }
+        let it = own(n) ?? 1
+        self.init(own: it, above: own(n - 1) ?? it, below: own(n + 1) ?? it)
+    }
+}
+
 /// The same along one row of the step.
 nonisolated struct RailStrength: Equatable, Sendable {
     var own: Double, top: Double, bottom: Double

@@ -49,23 +49,26 @@ struct JourneyStepsView: View {
             if let current, current > 0, passed > 0, !showsPassed {
                 Expander(key: "passed", text: Text(open.contains("passed") ? "Hide what is behind you" : "Show what is behind you"), open: $open).padding(.bottom, 6)
             }
-            if let before, shown == 0 { TripPartRows(part: before, side: .start).environment(\.railFade, fade(-1, items)) }
+            let strengths = items.map { isAside($0) ? RailFade.aside : 1 }, isLooking = focus != nil
+            let fade = { RailFade($0, of: strengths, from: shown, before: before.map { _ in isLooking || current ?? 0 > 0 ? RailFade.aside : 1 }, after: after.map { _ in isLooking ? RailFade.aside : 1 }) }
+            if let before, shown == 0 { TripPartRows(part: before, side: .start).environment(\.railFade, fade(-1)) }
             ForEach(Array(items.enumerated().dropFirst(shown)), id: \.offset) { n, item in
                 // (what is behind them is not shown: the line begins at the first row's mark)
-                let above = n > shown ? rail(items[n - 1], leaving: true) : nil, below = n + 1 < items.count ? rail(items[n + 1], leaving: false) : nil
+                let above = n > shown ? rail(items[n - 1], leaving: true) : n == 0 && before != nil ? TripPartRows.rail : nil
+                let below = n + 1 < items.count ? rail(items[n + 1], leaving: false) : after != nil ? TripPartRows.rail : nil
                 Group {
                     switch item {
-                    case .place(let p): PlaceStep(place: p, isEnd: p.kind == .from ? before == nil : p.kind == .to ? after == nil : false, above: p.kind == .from ? before.map { _ in TripPartRows.rail } : above, below: p.kind == .to ? after.map { _ in TripPartRows.rail } : below)
+                    case .place(let p): PlaceStep(place: p, isEnd: p.kind == .from ? before == nil : p.kind == .to ? after == nil : false, above: above, below: below)
                     case .walk(let w): WalkStep(item: w, focus: $focus, open: $open)
                     case .ladder(let l): LadderStep(item: l, begins: n == shown, focus: $focus, open: $open)
                     case .ride(let r): RideStep(item: r, vehicle: timeline.vehicle(ofRide: r.ride, now: context.now), coaches: CoachQuery(timeline.rides[r.ride]), above: above, below: below, focus: $focus, open: $open)
                     }
                 }
-                .environment(\.railFade, fade(n, items))
+                .environment(\.railFade, fade(n))
                 .background(alignment: .top) { if let a = anchor(n, in: items) { place(a) } } // (behind it: an id of its own would make the row anew)
                 .accessibilityAddTraits(step(item) != nil && step(item) == current ? .isSelected : [])
             }
-            if let after { TripPartRows(part: after, side: .end).environment(\.railFade, fade(items.count, items)) }
+            if let after { TripPartRows(part: after, side: .end).environment(\.railFade, fade(items.count)) }
         }
         .animation(.snappy(duration: 0.25), value: open)
     }
@@ -85,14 +88,6 @@ struct JourneyStepsView: View {
         if let focus { return i != focus.step }
         guard let current else { return false }
         return i.map { $0 < current } ?? (item.isStart && current > 0)
-    }
-    /// How strongly an item is drawn, and over its edges the ones beside it; -1 and the one after the last are the add-ons' parts.
-    private func fade(_ n: Int, _ items: [SheetItem]) -> RailFade {
-        func own(_ n: Int) -> Double {
-            let isAside = items.indices.contains(n) ? isAside(items[n]) : focus != nil || (n < 0 && current ?? 0 > 0)
-            return isAside ? RailFade.aside : 1
-        }
-        return RailFade(own: own(n), above: own(n - 1), below: own(n + 1))
     }
     private func step(_ item: SheetItem) -> Int? {
         switch item {
@@ -123,7 +118,7 @@ private extension SheetItem {
 // MARK: - Pieces
 
 /// An add-on's part of the trip ("Ski down to Furi") as a step, with the trip's own end.
-private struct TripPartRows: View {
+struct TripPartRows: View {
     let part: TripPart
     let side: TripSide
 
@@ -163,7 +158,7 @@ private struct TripPartRows: View {
     }
 
     @ViewBuilder private func place(_ kind: SheetPlace.Kind, above: Rail?, below: Rail?) -> some View {
-        if let p = part.place { PlaceStep(place: SheetPlace(kind: kind, clock: SwissTime.clock(UInt32(max(0, p.time.timeIntervalSince1970))), name: p.name), isEnd: true, above: above, below: below) }
+        if let p = part.place { PlaceStep(place: SheetPlace(kind: kind, clock: SwissTime.clock(UInt32(max(0, p.time.timeIntervalSince1970))), name: p.name), isEnd: true, above: above, below: below, isFirst: kind == .from, isLast: kind == .to) }
     }
 }
 
@@ -173,6 +168,8 @@ private struct PlaceStep: View {
     let isEnd: Bool
     let above: Rail?
     let below: Rail?
+    /// (in an add-on's part it is one of the part's rows)
+    var isFirst = true, isLast = true
 
     private var ring: RailRing {
         switch isEnd ? place.kind : .via {
@@ -183,7 +180,7 @@ private struct PlaceStep: View {
     }
 
     var body: some View {
-        RailRow(above: above, below: below, ring: ring, isFirst: true, isLast: true) {
+        RailRow(above: above, below: below, ring: ring, isFirst: isFirst, isLast: isLast) {
             RailTime(clock: place.clock, strong: true)
         } mark: {
             if isEnd, place.kind == .to { SantiagoPin().frame(width: 17, height: 23) }

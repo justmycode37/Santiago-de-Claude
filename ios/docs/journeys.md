@@ -105,7 +105,8 @@ The model, by what it answers:
 - **The strip** (`RailLines`) is drawn in full first, with its ring, and then made weaker as one (`RailFade`): a step the map does not look at, or that is behind the
   traveller, has half of it, and over the edge it goes softly from one to the other within 36 pt of the weaker step. Weak rows end at their edge, full ones reach a point
   into the next: two weak ones over each other would be a bright line, two full ones side by side a gap. Under a ring (`RailRing`) the strip is cut out; aside, a ring is
-  only a line of the ride's colour. No blur and no layer of its own: nothing is drawn again while the list scrolls. Scene `journey-strip:<step>[,open]`.
+  only a line of the ride's colour. No blur and no layer of its own: nothing is drawn again while the list scrolls. Scenes `journey-strip:<step>[,open]`,
+  `journey-strip-offer:<step>[,ride]` (an add-on's way before it).
 - **The way home from there**: a journey that arrives in the evening has a line below its last stop, "Last way home from there · Leave by 00:06", or above the steps that it arrives after it. Asked while its page is on show (`LastWayStore.watchThere`, [now.md](now.md)).
 - **Start** opens `.tracking(id)`. The **leave reminder** (`Live/LeaveBell`, [live.md](live.md)) stands at the end of the first-action row. "Options" on the
   trip's card has the stops on the way with their stays, Less outside and the way to the walking settings.

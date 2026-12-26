@@ -131,16 +131,17 @@ enum JourneyScenes {
         "journey-step": { app, trip in step = StepFocus(step: 1); await one(app, trip); app.detent = .half },
         "journey-half": { app, trip in await one(app, trip); app.detent = .half },
         // the strip beside the steps: a change that works at several stops and one with a walk, always the same (`SceneTrip.ladder`). "journey-strip:2" looks at
-        // step 2 (1, 3, 5 rides, 2 and 4 changes), "2,open" with everything unfolded; journey-strip-offer: an add-on's way before it
+        // step 2 (1, 3, 5 rides, 2 and 4 changes), "2,open" with everything unfolded; journey-strip-offer: an add-on's way before it, "0,ride" without
+        // the first walk (0, 2, 4 rides), at half height
         "journey-strip": { app, how in
             let parts = how.split(separator: ",").map(String.init)
             step = parts.first.flatMap { Int($0) }.map { StepFocus(step: $0) }
             if parts.contains("open") { for i in 0..<6 { unfolded.formUnion(["stops-\(i)-0", "change-\(i)"]) } }
             (app.from, app.to) = (SceneTrip.olten, SceneTrip.winterthur)
-            await app.journeys.pretend(SceneTrip.ladder(now: AppClock.now), ago: 0)
+            await app.journeys.pretend(SceneTrip.ladder(now: AppClock.now, walksThere: !parts.contains("ride")), ago: 0)
             app.open(.journeys)
             app.open(.journeyDetail("ladder"))
-            app.detent = .large
+            app.detent = parts.contains("ride") ? .half : .large
         },
         "journey-strip-offer": { app, how in await all["journey-strip"]!(app, how) },
         "journey-shared": { app, trip in
@@ -265,7 +266,7 @@ enum SceneTrip {
     static let baden = AppPlace(id: "scene-baden", name: "Baden", coordinate: .init(latitude: 47.4764, longitude: 8.3077), kind: .stop)
 
     /// A walk, a train, a change that works at three stops, a train, a change with a walk, a train.
-    static func ladder(now: Date) -> Kante_V1_PlanResponse {
+    static func ladder(now: Date, walksThere: Bool = true) -> Kante_V1_PlanResponse {
         let minute = now.kanteSeconds / 60 * 60
         func at(_ m: Int) -> UInt32 { minute + UInt32(m * 60) }
         func call(_ seq: Int, _ name: String, _ time: Int, arrives: Bool) -> Kante_V1_StopCall {
@@ -298,10 +299,11 @@ enum SceneTrip {
         for i in second.ride.intermediate.indices { second.ride.intermediate[i].seq = UInt32(i + 5) }
         return .with {
             $0.journeys = [.with {
-                ($0.id, $0.dep, $0.arr, $0.durationS, $0.transfers) = ("ladder", at(12), at(131), 119 * 60, 2)
+                ($0.id, $0.dep, $0.arr, $0.durationS, $0.transfers) = ("ladder", at(walksThere ? 12 : 20), at(131), walksThere ? 119 * 60 : 111 * 60, 2)
                 $0.legs = [walk(.access, olten, 12, 18), first, walk(.transfer, baden, 52, 52),
                            second, walk(.transfer, zurich, 83, 87),
                            train("ladder-3", "IC81", (zurich, "7", at(95)), (winterthur, "6", at(131)), via: ["Zürich Oerlikon"])]
+                if !walksThere { $0.legs.removeFirst() }
             }]
         }
     }
