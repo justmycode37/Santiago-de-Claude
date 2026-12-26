@@ -167,7 +167,7 @@ final class LiftStates {
         guard isOn, let s = fresh(area.id) else { return nil }
         let states = SportLiftRow.rows(area, .ski).compactMap { s.open.indices.contains($0.index) ? s.open[$0.index] : nil }
         guard !states.isEmpty else { return nil }
-        return (String(localized: "\(states.count(where: \.self)) of \(states.count) reported lifts open"), "infosnow via LiftRadar · \(LiftRadar.asOf(s.updated, now: now()))")
+        return (String(localized: "\(states.count(where: \.self)) of \(states.count) reported lifts open"), LiftRadar.credit(s.time(s.updated), now: now()))
     }
 
     /// How many are open; nil: nothing is known.
@@ -190,7 +190,7 @@ final class LiftStates {
     func line(_ area: SportArea, _ lift: Int) -> (text: String, source: String?)? {
         guard isOn, area.lifts.indices.contains(lift) else { return nil }
         let s = fresh(area.id)
-        return LiftRadar.line(area.lifts[lift], open: s.flatMap { $0.open.indices.contains(lift) ? $0.open[lift] : nil }, updated: s?.updated, now: now())
+        return LiftRadar.line(area.lifts[lift], open: s.flatMap { $0.open.indices.contains(lift) ? $0.open[lift] : nil }, updated: s?.time(ofLift: lift), now: now())
     }
     /// While a lift's state is on its way.
     static var checking: String { String(localized: "Checking whether it is open…") }
