@@ -3,8 +3,9 @@ import simd
 
 /// Where the deck of a landmark's model ends: how its street, path or track goes over into the ground's own picture of it.
 nonisolated extension BridgeMesh {
-    /// `apron` behind the deck of a landmark's model. That is as wide as the real one, with its pavements, and the ground's picture has a street as wide as a map does: from the one it goes over into the other within a quarter more metres than the two differ,
-    /// and at least 8. Its kerbs run together there and come down to it, the pavements fade into the land beside them, and at the end the way itself. A track does the same with its bed.
+    /// `apron` behind the deck of a landmark's model. That is as wide as the real one, with its pavements, and the ground's picture has a street as wide as a map does: from the one it goes over into the other straight, half a metre narrower on its wider side with every metre,
+    /// within 8 to 16. Its kerbs run together there and come down to it, the pavements fade into the land beside them, and at the end the way itself. A track does the same with its bed.
+    /// Where the land beside it falls away its rim stays on what is flat: from the paint down to a rim on the slope it would go through the land's edge.
     /// Where the land is higher than the deck before its end already it begins there, on the land. Where that is a slope beside the way, or a wall, it goes into it.
     /// - Parameter line: the survey's, on which the model was made
     mutating func apron(_ line: Line, _ e: Int, _ model: LandmarkIndex.End, _ way: BridgeFile.Way, painted: Double) {
@@ -13,7 +14,9 @@ nonisolated extension BridgeMesh {
         // (half as wide as the ground has it: a road between its two lines, a track without the stones beside its sleepers; one of two tramways beside each other as far as to the middle between them)
         let own: Double = painted > 0 ? painted / 2 : way == .rail ? 1.5 : way == .narrow ? 1 : way == .tram ? 1.2 : 0
         let least = SIMD2<Double>(repeating: own), half = way == .tram ? simd_max(least, simd_min(model.deck, SIMD2<Double>(repeating: 2.2))) : least
-        let stones = way == .rail || way == .narrow ? 0.25 : 0, rim: SIMD2<Double> = own > 0 ? half + (stones + 0.1) : SIMD2(repeating: 0.75), paint: SIMD2<Double> = model.way.x > 0 ? model.way - stones : half, long = max(8, 1.25 * abs(model.deck.x + model.deck.y - 2 * own)), one = max(1.25, long / 12)
+        let stones = way == .rail || way == .narrow ? 0.25 : 0, rim: SIMD2<Double> = own > 0 ? half + (stones + 0.1) : SIMD2(repeating: 0.75), paint: SIMD2<Double> = model.way.x > 0 ? model.way - stones : half, long = min(16, max(8, 2 * (model.deck - rim).max())), one = max(1.25, long / 12)
+        // (what is wider than that gets one more corner in its middle, for land that is not flat across)
+        let more = own > 0 ? model.deck - paint - stones : model.deck, isWide = (left: more.x > 1.5, right: more.y > 1.5)
         /// The way's middle so many metres behind the deck's end, or before it, to the right from there, and the deck's height.
         func along(_ s: Double) -> (p: SIMD2<Double>, side: SIMD2<Double>, z: Double) {
             if s < 0, on + s < 0 { let a = line.at(e == 0 ? -on - s : whole + on + s); return (SIMD2(a.p.x, a.p.y), SIMD2(a.d.y, -a.d.x) * sign, a.p.z + rise[2] + ((model.back ?? rise[2]) - rise[2]) * min(1, -s / 8)) }
@@ -32,13 +35,30 @@ nonisolated extension BridgeMesh {
         let from = way == .tram ? min(8, middle) : stride(from: min(far, middle), to: 0, by: -1).first { isUnder(-$0) } ?? 0
         layer = .laid
         defer { layer = .solid }
-        var before: Int?
+        var before: Int?, held = SIMD2<Double>(repeating: .infinity)
         let places: [Double] = Array(stride(from: -from, to: 0, by: 1)) + Array(stride(from: 0, to: long - one / 2, by: one)) + [long, long + 2.5]
         for s in places {
-            let c = along(s), t = min(1, max(0, s / long)), wide = 1 - t * t * (3 - 2 * t), low = max(0, 1 - s / 3)
+            let c = along(s), t = min(1, max(0, s / long)), wide = 1 - t, low = max(0, 1 - s / 3)
             // (a tunnel begins there)
             if s >= 0, let land = ground(c.p), land > z + 1 + s * 0.15 { break }
-            let edge = half + (paint - half) * wide, rims = simd_max(rim + (model.deck - rim) * wide, edge + stones), there = s > long ? 0 : min(1, (1.03 - t) * 5), beside = there * (1 - t * t)
+            let edge = half + (paint - half) * wide, there = s > long ? 0 : min(1, (1.03 - t) * 5), beside = there * (1 - t * t)
+            /// The last place to one side up to which the land has not fallen by more than 20 cm since the paint's edge.
+            func flat(_ from: Double, _ to: Double, _ sign: Double) -> Double {
+                guard let high = ground(c.p + c.side * from * sign) else { return to }
+                var x = from
+                while x < to {
+                    let next = min(to, x + 0.5)
+                    if let land = ground(c.p + c.side * next * sign), land < high - 0.2 { return max(from + 0.1, x) }
+                    x = next
+                }
+                return to
+            }
+            var rims = simd_max(rim + (model.deck - rim) * wide, edge + stones)
+            if s > 0 {
+                let from = own > 0 ? edge + stones : .zero
+                rims = simd_max(simd_min(SIMD2(flat(from.x, rims.x, -1), flat(from.y, rims.y, 1)), held), edge + stones)
+                held = rims
+            }
             /// A place across, how high the deck is there, how much of it there is, and how wide what is painted.
             func add(_ x: Double, _ up: Double, _ share: Double, _ paint: Double) {
                 let q = c.p + c.side * x, deck = c.z + (up - rise[2]) * min(1, max(0, 1 - s / 2)), land = ground(q) ?? deck - 0.05
@@ -50,6 +70,7 @@ nonisolated extension BridgeMesh {
             if own > 0 {
                 let l = edge.x + stones, r = edge.y + stones
                 add(-rims.x, rise[0], beside, edge.x)
+                if isWide.left { add(-(rims.x + l) / 2, rise[0], (beside + there) / 2, edge.x) }
                 add(-l, rise[0], there, edge.x)
                 add(-l, rise[1], there, edge.x)
                 add(-l / 2, (rise[1] + rise[2]) / 2, there, edge.x)
@@ -57,10 +78,13 @@ nonisolated extension BridgeMesh {
                 add(r / 2, (rise[2] + rise[3]) / 2, there, edge.y)
                 add(r, rise[3], there, edge.y)
                 add(r, rise[4], there, edge.y)
+                if isWide.right { add((rims.y + r) / 2, rise[4], (beside + there) / 2, edge.y) }
                 add(rims.y, rise[4], beside, edge.y)
             } else {
                 add(-rims.x, rise[0], 1 - t, 0)
+                if isWide.left { add(-rims.x / 2, (rise[0] + rise[2]) / 2, 1 - t, 0) }
                 add(0, rise[2], 1 - t, 0)
+                if isWide.right { add(rims.y / 2, (rise[2] + rise[4]) / 2, 1 - t, 0) }
                 add(rims.y, rise[4], 1 - t, 0)
             }
             if let before { for c in 0..<corners.count - first - 1 { quad(before + c, before + c + 1, first + c, first + c + 1) } }
