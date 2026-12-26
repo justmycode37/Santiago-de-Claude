@@ -1,19 +1,26 @@
-// The search strip "Where to?". P3 (the new search) goes on from here; until then it opens the search the app has.
-import { wrap, inputs } from '../app/search.ts';
+// The search strip "Where to?" at the foot of the pages, and what it opens: the search (search-page.ts) and the timetable (search-trip.ts), with search13.css.
+import { wrap } from '../app/search.ts';
 import { uncoverSearch, h, kBtn } from '../app/sheet.ts';
+import { openField } from '../app/trip-ends.ts';
 import { LAYERS } from '../layers.ts';
 import { icon } from './icons.ts';
+import * as page from './search-page.ts';
+import * as timetable from './search-trip.ts';
 export function openSearch() {
+  page.openedFrom(document.activeElement);
   uncoverSearch();
-  inputs.to.focus();
+  openField('to');
 }
-/** With the start's field open as well: another start than where you are. */
+/** The timetable with nothing in it yet: another start than where you are, or a time first. */
 export function openSearchFrom() {
   wrap.querySelector<HTMLButtonElement>('#tripBtn')!.click();
 }
 export function start(host: HTMLElement) {
-  wrap.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !e.isComposing) (e.preventDefault(), LAYERS.of('search').close(), setTimeout(() => document.activeElement === document.body && document.querySelector<HTMLElement>('.look-strip-go')?.focus({ preventScroll: true }), 80)); });
+  document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: 'search13.css' }));
+  wrap.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !e.isComposing) (e.preventDefault(), LAYERS.of('search').close()); });
   host.append(h('div', 'look-strip look-glass',
     kBtn('look-strip-go', null, openSearch, icon('pin', 26), h('span', null, 'Where to?')),
     kBtn('look-strip-from', 'Choose where the trip starts', openSearchFrom, icon('turn', 24))));
+  page.start(openSearchFrom);
+  timetable.start(host);
 }
