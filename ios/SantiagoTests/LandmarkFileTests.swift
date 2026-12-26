@@ -100,12 +100,16 @@ struct LandmarkFileTests {
         }
     }
 
+    /// Bridges with no end on the land.
+    private nonisolated static let noEnds = ["taminabruecke": "the survey has other bridges go on at both ends"]
+
     /// Where a bridge's deck ends on the land its street, path or track goes on from edge to edge of it, as high as it is, and becomes as wide there as the ground's picture has it: measured in the app's own mesh, against the model.
     /// (On flat land: how that lies there the app only knows when it has it.)
     @Test func aBridgesDeckGoesOverIntoItsWay() throws {
         let bridges = try #require(BridgeTests.whole), list = try #require(Self.index), ends = list.ends, pieces = Dictionary(bridges.file.pieces.indices.map { (bridges.file.pieces[$0].id, $0) }) { a, _ in a }
         var before = SIMD2<Double>.zero, after = SIMD2<Double>.zero, count = 0, none = 0, with: Set<String> = []
         for e in list.landmarks where e.bridge == true {
+            #expect(e.ends?.isEmpty == false || Self.noEnds[e.id] != nil, "\(e.id): the app does not know where its deck ends, which would be a straight cut: make the list anew (`make.index()`, ios/docs/landmarks.md)")
             let f = try LandmarkFile(file(e.id)), s = LandmarkFile.stretch(latitude: f.origin.latitude), frame = LocalFrame(f.origin), top = try Top(f)
             for end in e.ends ?? [] {
                 let id = try #require(UInt32(end.piece, radix: 16)), n = try #require(pieces[id]), p = bridges.file.pieces[n]
@@ -117,10 +121,10 @@ struct LandmarkFileTests {
                 func deck(_ x: Double, _ inside: Double) -> Double? { let q = (at + out * ((end.on ?? 0) - inside) + right * x) / s; return top.under(SIMD3(q.x, q.y, z), 1) }
                 guard let middle = deck(0, 0.4) else { Issue.record("\(e.id) \(end.piece)/\(end.end): no deck there"); continue }
                 /// Metres from the deck's two corners to the nearest of what goes on there, and up or down to that.
-                func gap(_ ends: [UInt64: LandmarkIndex.End]) -> SIMD2<Double> {
+                func gap(_ ends: [UInt64: LandmarkIndex.End], _ land: Double) -> SIMD2<Double> {
                     var laid: [(q: SIMD2<Double>, z: Double)] = [], worst = SIMD2<Double>.zero
                     for isLong in [true, false] {
-                        let m = BridgeMesh(bridges, key, isLong: isLong, without: Set(e.replaces.map { UInt32(truncatingIfNeeded: BuildingMesh.key($0) >> 16) }), ends: ends) { _, _ in middle - 0.06 }
+                        let m = BridgeMesh(bridges, key, isLong: isLong, without: Set(e.replaces.map { UInt32(truncatingIfNeeded: BuildingMesh.key($0) >> 16) }), ends: ends) { _, _ in land }
                         for k in Set(m.part(.laid).map { m.indices[$0] }) {
                             let v = m.vertices[Int(k)], q = SIMD2(Double(v.x), Double(v.y)) * (m.step * m.frame.metre)
                             if v.tone == p.way.rawValue | BridgeMesh.laid { laid.append((SIMD2(m.frame.x - frame.x + q.x, frame.y - m.frame.y + q.y) / frame.metre, m.base + Double(v.z) * m.step)) }
@@ -133,7 +137,7 @@ struct LandmarkFileTests {
                     }
                     return worst
                 }
-                let was = gap([:]), now = gap(ends)
+                let was = gap([:], middle - 0.06), now = gap(ends, z + (end.rise?.min() ?? 0) - 0.06)
                 before = simd_max(before, was.x < 20 ? was : .zero); none += was.x < 20 ? 0 : 1; after = simd_max(after, now); count += 1; with.insert(e.id)
                 #expect(now.x < 0.15 && now.y < 0.05, "\(e.id) \(end.piece)/\(end.end): \(now), without the model's numbers \(was)")
                 // What the list says of the deck is so in the model: it reaches as far as that. (A parapet on its edge is looked past, and a slit beside a rail.)

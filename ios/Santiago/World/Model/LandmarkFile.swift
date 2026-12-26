@@ -157,6 +157,8 @@ nonisolated struct LandmarkIndex: Decodable, Sendable {
         let deck: SIMD2<Double>, way: SIMD2<Double>
         /// How much higher than the end of the survey's line it is at its left edge, at the way's, in the middle, at the way's right edge, and at its own.
         var rise: [Double]? = nil
+        /// That in the middle 8 m before the end, if it is another there.
+        var back: Double? = nil
         /// Metres the deck goes on beyond the line; how much the way behind it turns to the left in a metre (nil: as the line does).
         var on: Double? = nil, bend: Double? = nil
         /// By this it is found: the piece, and which of its ends.

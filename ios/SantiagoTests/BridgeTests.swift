@@ -1427,6 +1427,10 @@ struct BridgeTests {
             let rows = Dictionary(grouping: all) { ($0.s * 5).rounded() }.sorted { $0.key < $1.key }.map { r in (s: r.value[0].s, wide: r.value.map(\.x).max()! - r.value.map(\.x).min()!) }
             #expect(zip(rows, rows.dropFirst()).allSatisfy { $1.wide < $0.wide + 0.01 && $0.wide - $1.wide < ($1.s - $0.s) * 1.3 }, "\(rows)")
         }
+        // Where the land covers the deck's last metres it begins there, a hand's breadth over the land; a slope beside the way it does not climb.
+        let high = { (p: SIMD2<Double>) in abs(p.x) > 55 ? 540.35 + max(0, abs(p.y) - 9) * 2 : 510 }, over = Self.layer(try Self.mesh(i, without: [1], ends: model, high), .laid).filter { $0.p.x < 0 }
+        #expect(abs(over.map(\.p.x).max()! + 55) < 1.05 && over.filter { $0.p.x < -55.1 && abs($0.p.y) < 9 }.allSatisfy { abs($0.p.z - 540.4) < 0.02 })
+        #expect(over.contains { abs($0.p.y) > 9.8 && high(SIMD2($0.p.x, $0.p.y)) > 541 } && over.allSatisfy { $0.p.z < 541 + max(0, -60 - $0.p.x) * 0.15 })
         // A tunnel right behind the bridge has none over its mouth.
         let rock = Self.layer(try Self.mesh(i, without: [1], ends: model) { abs($0.x) > 62 ? 560 : Self.valley($0) }, .laid)
         #expect(rock.allSatisfy { $0.p.z < 541 })
