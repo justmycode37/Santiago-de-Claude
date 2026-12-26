@@ -110,6 +110,7 @@ enum JourneyScenes {
             app.open(.journeys)
             if !which.isEmpty { app.open(.journeyDetail(which)) }
         },
+        "timetable-more": { app, trip in app.page = .now; await list(app, trip); app.journeys.pretendMore() }, // later ones are on their way (at the list's end)
         "timetable-map": { app, trip in // "Show on map" on the page: the sheet comes up with the journeys in it
             app.page = .now
             await list(app, trip)
