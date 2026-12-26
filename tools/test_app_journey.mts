@@ -358,7 +358,7 @@ await testAsync('journey-nav: reload restore, follow expiry, openSaved races & v
   await withMocks([
     ['layers.ts', {
       LAYERS: {
-        top, of: () => ({ out: nothing }),
+        top,
         kind: (name: string, spec: { reopen?: (p: { d?: unknown }) => boolean }) => {
           const l: FakeLayer = (layers[name] = { open: false, at: 0, opens: 0, reopen: spec.reopen });
           return {
@@ -384,7 +384,7 @@ await testAsync('journey-nav: reload restore, follow expiry, openSaved races & v
       overview: nothing, onboardStart: nothing, shownJourney: () => shown, startFollowing: () => (followed++, calls.startFollowing++),
       copyGone: nothing, copyLoaded: nothing, reopening: nothing,
     }],
-    ['sheet-content.ts', { chosenOnboard: () => null, optionCount: () => options, showOptions: () => calls.showOptions++, showPicked: nothing }],
+    ['sheet-content.ts', { chosenOnboard: () => null, endOnboard: nothing, optionCount: () => options, showOptions: () => calls.showOptions++, showPicked: nothing }],
     ['state.ts', { journey: { options: null }, searchState: {}, ownEnds: () => ({}), keptOrigin }],
   ], async () => {
     const nav = await import(new URL('journey-nav.ts?t2', APP_URL).href), d = { rides: 'x' };

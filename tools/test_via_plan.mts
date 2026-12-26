@@ -110,7 +110,7 @@ function atEnd(b: { via?: { place?: End; station?: string }[]; to?: End; start?:
 }
 const prefs = { walkKmh: 4.68, stepFree: false, fewerStairs: false, noEscalators: false, wheelchair: false, extraChangeMin: 0, maxWalkMin: 20, lessOutside: false };
 const mkMarker = () => ({ setLngLat: () => ({ addTo: nothing }), remove: nothing, _map: null });
-let joined: object | null = null, vehiclesAsked = 0, onboard = 'idle', trip: object | null = null;
+let joined: object | null = null, vehiclesAsked = 0, onboard = 'idle', cardsEnded = 0, trip: object | null = null;
 const given: Record<string, Record<string, unknown>> = {
   '../engine.ts': {
     KANTE: { onMeta: nothing,
@@ -140,7 +140,7 @@ const given: Record<string, Record<string, unknown>> = {
     openedOnFallback: false, CH_BOUNDS: [[5.9, 45.8], [10.5, 47.9]], LAST_LOCATION_KEY: { set: nothing }, dropPadding: nothing,
   },
   'sheet.ts': { sheetDetent: 'mid', MODE_NAME: {}, openDirs: new Set(), openStops: new Set(), openWays: new Set(), overSearch: () => false, nameSpan: (t: string) => Object.assign(new FEl(), { textContent: t }), h: (_t: string, _c: string | null, ...k: FEl[]) => Object.assign(new FEl(), { children: k }) },
-  'sheet-content.ts': { renderSheet: () => { renders++; }, optionCount: () => S.journey.options?.list?.length ?? 1, onboardState: () => ({ kind: onboard }), connStart: (c: { t0: number }) => c.t0, connEnd: (c: { t1: number }) => c.t1 },
+  'sheet-content.ts': { endOnboard: () => { cardsEnded++; }, renderSheet: () => { renders++; }, optionCount: () => S.journey.options?.list?.length ?? 1, onboardState: () => ({ kind: onboard }), connStart: (c: { t0: number }) => c.t0, connEnd: (c: { t1: number }) => c.t1 },
   'routing.ts': { endJourney: () => Object.assign(S.journey, { dest: undefined, via: null }) && (S.searchState.tripStart = null) },
   'live-engine.ts': { rideTrip: () => null },
   'journey-map.ts': { friendPaths: () => [] },
@@ -1130,27 +1130,25 @@ group('28: A via added on board: on from the vehicle, not from the middle of its
   check(start()?.case === 'from', '28v. it is cancelled: from where you are');
 
   // "Already on board?" and "Update route" leave the trip's own start, which the vehicle has long left
-  const card = LAYERS.kind('onboard', { close: nothing }), layer = (k: string) => (histLayers() as { k: string; d?: { from?: { title: string; lngLat?: LngLat } | null; origin?: { label: string } } }[]).find((l) => l.k === k)?.d;
+  const layer = (k: string) => (histLayers() as { k: string; d?: { from?: { title: string; lngLat?: LngLat } | null; origin?: { label: string } } }[]).find((l) => l.k === k)?.d;
   await board(250);
   await replan();
   S.journey.origin = { ll: O, label: 'Your location' };
   S.searchState.tripStart = picked;
-  card.open();
+  cardsEnded = 0;
   NAV.tripOpened();
   await settle(2);
-  deepEq([histLayers().some((l) => l.k === 'onboard'), layer('trip')?.from?.title, layer('plan')?.origin?.label, layer('plan')?.from], [false, 'Bern, Zytglogge', 'Bern, Zytglogge', null], '28w. a reload finds a journey from on board: from the stop passed last, no card under it');
+  deepEq([cardsEnded, layer('trip')?.from?.title, layer('plan')?.origin?.label, layer('plan')?.from], [1, 'Bern, Zytglogge', 'Bern, Zytglogge', null], '28w. a reload finds a journey from on board: from the stop passed last; the card ends as it opens');
   check(Math.abs(layer('trip')!.from!.lngLat![1] - Q[1]) < 1e-6, '28w. where that stop is');
-  card.open();
   NAV.followOpened();
   await settle(2);
-  check(!histLayers().some((l) => l.k === 'onboard') && histLayers().some((l) => l.k === 'follow'), '28x. nor under a trip followed');
+  check(cardsEnded === 2 && histLayers().some((l) => l.k === 'follow'), '28x. and as it is followed');
   S.journey.list = true;
   NAV.tripClosed();
   await settle(2);
   deepEq([layer('plan')?.from?.title, layer('plan')?.origin?.label], ['Start', 'Your location'], '28y. back at the list: the trip has its own start');
   S.journey.list = false;
   S.searchState.tripStart = null;
-  LAYERS.drop('onboard');
 }
 
 group('29: Several vias');

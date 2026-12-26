@@ -33,7 +33,7 @@ export function installSheetMocks(
     'live-vehicles.ts': { vehShowsTrip: () => false, levelShort: String, platformOf: (c: { quay?: Quay }) => c.quay?.label || '–', platformWord: () => 'Platform',
       splitPlatform: (s: string) => ({ num: s }), vehUpdate: nothing, cap: (s: string) => s, compassWord: () => 'north' },
     'station-walk.ts': { s3Plan: () => null, s3Prefs: () => ({}), trainAtRide: () => null },
-    'journey-nav.ts': { joinTrip: nothing, joinPlanned: nothing, planClosed: nothing, tripClosed: nothing, tripOpened: nothing,
+    'journey-nav.ts': { joinTrip: nothing, joinPlanned: nothing, planClosed: nothing, tripClosed: nothing, tripOpened: () => tripOpened(),
       followLayer: { isOpen: () => false, close: nothing }, planLayer: { isOpen: () => false } },
     'journey-actions.ts': { fareRow: () => null, focusDir: nothing, journeyHeadline: () => '', overview: nothing, shareJourney: nothing, sharedWhen: () => '',
       showQuay: nothing, startFollowing: nothing, ticketLink: () => null, copyFor: () => null, planChanged: nothing },
@@ -58,6 +58,7 @@ export function installSheetMocks(
   return { journeyEl, srSay, marker };
 }
 
+let tripOpened = nothing;
 export type PointInit = MessageInitShape<typeof WalkPointSchema>;
 export const mkQuay = (id: string, ll: LngLat, name: string, label = ''): Quay => create(QuaySchema, {
   id, sloid: id, stationId: `st:${id}`, stationName: name, label, noun: QuayNoun.STOP, pos: coord(ll), precision: QuayPrecision.STATION, level: 0, modes: [Mode.BUS],
@@ -78,7 +79,7 @@ if (isEntry(import.meta.url)) {
   const at = (e: number, n: number): LngLat => [O[0] + e / KX, O[1] + n / KY];
   const dest = { _map: {} as object | null, at: O, getLngLat: () => ({ toArray: () => dest.at }), remove: nothing };
   let follow = nothing, near: object | null = null, ranking: object = { ranked: [], pace: 'still' };
-  let planned: object | null = null, downNext = false, meta: object | null = null;
+  let cardLayer = false, planned: object | null = null, downNext = false, meta: object | null = null;
   const toasts: string[] = [], plansAsked: { via?: { stayS: number }[] }[] = [];
   const { journeyEl, srSay } = installSheetMocks(body, el, {
     'map.ts': { map: { flyTo: nothing, jumpTo: nothing, getZoom: () => 16, isZooming: () => false, on: nothing }, dropPadding: nothing,
@@ -92,7 +93,7 @@ if (isEntry(import.meta.url)) {
       renderJourney: (conn: object, title: string) => Object.assign(S.journey, { conn, steps: JS.buildSteps(conn, title) }), retryJourney: nothing,
       startJourney: nothing, tripKey: (t?: { tripId?: string }) => t?.tripId ?? '', updatePillTimes: nothing, updateProgress: () => follow() },
     'ride-detect.ts': { RIDE_DETECT: { rank: () => ranking, recentFixes: () => [], headingOf: () => null, snapshot: () => null } },
-    '../layers.ts': { LAYERS: { kind: () => ({ isOpen: () => false, open: nothing, opened: nothing, close: nothing, closed: nothing, out: nothing }) } },
+    '../layers.ts': { LAYERS: { kind: (k: string) => ({ isOpen: () => false, open: () => void (k === 'onboard' && (cardLayer = true)), opened: nothing, close: nothing, closed: () => void (k === 'onboard' && (cardLayer = false)), out: nothing }) } },
     '../toast.ts': { showToast: (m: unknown) => { toasts.push(typeof m === 'string' ? m : JSON.stringify(m)); }, appSettingsAction: () => null },
     '../engine.ts': { KANTE: { base: '', available: () => true, has: () => true, uicOf: () => null, failure: () => null, ok: () => true, ready: async () => meta,
       plan: async (body: (typeof plansAsked)[number]) => {
@@ -113,7 +114,7 @@ if (isEntry(import.meta.url)) {
   const TR: { trackJourney(): void } = await loadMod('tracking.ts');
   const SH: { openDirs: Set<number>; openWays: Set<string> } = await loadMod('sheet.ts');
   const SC: { start(): void; refreshList(): void; renderSheet(): void; renderHead(force?: boolean): void; walkDirections(st: object): { text: string; name?: string }[]; findOnboard(): Promise<void>;
-    pickOnboard(p: object): Promise<void>; onboardState(): { kind: string; picks?: object[] }; loadMoreJourneys(dir: string): Promise<void> } = await loadMod('sheet-content.ts');
+    endOnboard(): void; pickOnboard(p: object): Promise<void>; onboardState(): { kind: string; picks?: object[] }; loadMoreJourneys(dir: string): Promise<void> } = await loadMod('sheet-content.ts');
   const G: { lengthKm(cs: LngLat[]): number } = await loadMod('../geo.ts');
   const S: { journey: { tab: string; steps: object[]; conn: object | null; list: boolean; from: string; dest: object | null; via: object | null; options: object | null; req: number };
     tracking: { track: { i: number } | null; geoVersion: number }; sheet: { focus: { step: number; dir: number } | null } } = await loadMod('state.ts');
@@ -410,12 +411,30 @@ if (isEntry(import.meta.url)) {
     await SC.pickOnboard(picks[0]);
     check(plansAsked.at(-1)?.via?.[0]?.stayS === STAY,
       `the journey from on board goes through the via, all of its stay (${JSON.stringify(plansAsked.at(-1)?.via?.map((v) => v.stayS))})`);
+    check(!cardLayer, 'the card has no layer left under its journey');
     const viaWas = S.journey.via;
     check(SC.onboardState().kind === 'chosen', `chosen (${SC.onboardState().kind})`);
     S.journey.via = { ...via, stayS: STAY + 300 };
     check(SC.onboardState().kind === 'idle', `the via's stay changed: the choice not kept, asked afresh (${SC.onboardState().kind})`);
     S.journey.via = viaWas;
+    const card = () => `${SC.onboardState().kind} ${cardLayer}`;
+    const finding = SC.findOnboard();
+    const searching = card();
+    SC.endOnboard();
+    await finding;
+    check(searching === 'busy true' && card() === 'idle false', `a journey opened while it looks for the vehicle: the search ends (${searching}, ${card()})`);
+    await SC.findOnboard();
+    const asking = card();
+    SC.endOnboard();
+    check(asking === 'pick true' && card() === 'idle false', `or while it asks which one: the card closes (${asking}, ${card()})`);
+    const planning = SC.pickOnboard(picks[0]), connWas = S.journey.conn;
+    SC.endOnboard();
+    await planning;
+    check(card() === 'idle false' && S.journey.conn === connWas, `or while it plans on: the way on is not shown over it (${card()})`);
+    tripOpened = SC.endOnboard;
     await SC.pickOnboard(picks[0]);
+    tripOpened = nothing;
+    check(card() === 'chosen false', `its own journey opened: kept (${card()})`);
     await wait();
     SC.renderSheet();
     await wait();

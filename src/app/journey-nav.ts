@@ -16,7 +16,7 @@ import { distM } from '../geo.ts';
 import { setDetent } from './sheet.ts';
 import { endJourney } from './routing.ts';
 import { copyGone, copyLoaded, onboardStart, overview, reopening, shownJourney, startFollowing } from './journey-actions.ts';
-import { chosenOnboard, optionCount, showOptions, showPicked } from './sheet-content.ts';
+import { chosenOnboard, endOnboard, optionCount, showOptions, showPicked } from './sheet-content.ts';
 import { journey, keptOrigin, ownEnds, searchState, type JourneyDest, type JourneyOrigin, type JourneyVia } from './state.ts';
 interface PlanData {
   to?: JourneyDest; from?: JourneyDest | null; origin?: JourneyOrigin | null;
@@ -89,11 +89,9 @@ export function viaDropped(rest?: JourneyVia | null) {
   entriesNoted();
 }
 export const planClosed = (keepPlan = false) => (([wanted, reading, link] = [null, null, '']), copyGone(), planLayer.closed(), keepPlan && planLayer.open());
-/** The "Already on board?" card under a journey: a reload cannot open it again, and would drop all above it. */
-const cardGone = () => LAYERS.of('onboard').out();
-export const tripOpened = () => (cardGone(), ((p) => p && tripLayer.open(p))(journeyPart()), syncPlan());
+export const tripOpened = () => (endOnboard(), ((p) => p && tripLayer.open(p))(journeyPart()), syncPlan());
 export const tripClosed = () => (tripLayer.closed(), syncPlan());
-export const followOpened = () => ((p) => p && (stepLayer.closed(), cardGone(), followLayer.open(p)))(journeyPart());
+export const followOpened = () => ((p) => p && (stepLayer.closed(), endOnboard(), followLayer.open(p)))(journeyPart());
 export const journeyShown = () => (stepLayer.closed(), copyLoaded(), entriesNoted());
 const reopenPlan = (d: PlanData) => (d.to ? (queueMicrotask(() => replan(d)), true) : d.link ? openLink(d.link) : (setPlanOpen(true), true));
 function replan(d: PlanData) {
