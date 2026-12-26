@@ -1383,6 +1383,8 @@ final class JourneyStore {
         show(r, timelines: lines, selected: r.best.id)
         phase = .loaded
     }
+    /// "More" as long as it loads (scenes).
+    func pretendMore() { (loadingMore, isLoadingEarlier) = (true, false) }
     #endif
 
     // MARK: Sharing and the fare
