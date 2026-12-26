@@ -1,5 +1,6 @@
 // The new look's ground (?look=13): swisstopo's light base map in the iPhone app's colours, as ios/scripts/build-map-style.mjs makes it,
 // but made here from the style that was fetched anyway. Its table is ios/…/ground-colours.json; tools/test_look_map.mts compares the two.
+import { markable } from './map13-twins.ts';
 import type { FilterSpecification, LayerSpecification, StyleSpecification } from 'maplibre-gl';
 import { remapColors } from '../map-style.ts';
 
@@ -128,6 +129,7 @@ export function groundStyle(base: StyleSpecification, dark: boolean): StyleSpeci
     layout: { 'line-join': 'round' }, paint: { 'line-color': '#000000', 'line-layer-opacity': ['interpolate', ['linear'], ['zoom'], 14.5, 0, 16, dark ? 0.5 : 0.12],
       'line-width': ['interpolate', ['exponential', 2], ['zoom'], 14, 1.8, 20, 84], 'line-blur': ['interpolate', ['exponential', 2], ['zoom'], 14, 1.6, 20, 76] } });
   style.layers = [...ground, ...names, ...(poi ? stops(poi, dark) : [])];
+  markable(style);
   return style;
 }
 /** The photos: swisstopo's own colours for what lies on them, but red (that is trouble here), and the app's places and stops. */
@@ -139,6 +141,7 @@ export function photoStyle(base: StyleSpecification): StyleSpecification {
   const style = structuredClone(base), poi = style.layers.find((l) => l.id === 'poi_rank1') as Symbols | undefined;
   for (const l of style.layers) if (ON_PHOTOS[l.id]) l.paint = { ...l.paint, [ON_PHOTOS[l.id][0]]: ON_PHOTOS[l.id][1] } as never;
   style.layers = [...style.layers.flatMap((l): LayerSpecification[] => (l.type === 'symbol' ? places(l) : [l])), ...(poi ? stops(poi, false) : [])];
+  markable(style);
   return style;
 }
 /** swisstopo's rings of the towns and signs of the roads, which are made for light ground, for the dark map. */

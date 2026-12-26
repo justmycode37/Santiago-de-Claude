@@ -7,6 +7,7 @@ import * as credit from './map13-credit.ts';
 import * as pace from './map13-pace.ts';
 import { routeLook } from './map13-route.ts';
 import { TONES } from './map13-signs.ts';
+import * as twins from './map13-twins.ts';
 export { darkSign, groundStyle, photoStyle } from './map13-ground.ts';
 export { sign13 } from './map13-signs.ts';
 let started = false;
@@ -16,6 +17,7 @@ export function start() {
   camera.start();
   credit.start();
   pace.start(map);
+  twins.start(map);
   map.on('terrain', plans);
   map.on('style.load', ownNames);
   evenShade();
