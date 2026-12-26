@@ -15,13 +15,14 @@ import UniformTypeIdentifiers
     var flat: ((any MTLRenderCommandEncoder, MapCamera) -> Void)?, flatIsWhole = true
     /// Which ground it shows, when it is not the one that is wanted (`WorldLook.ground`).
     var flatGround: Int?
-    private let queue: any MTLCommandQueue, picture: any MTLTexture, depth: any MTLTexture
+    let queue: any MTLCommandQueue, picture: any MTLTexture
+    private let depth: any MTLTexture
 
     init?(size: CGSize = CGSize(width: 402, height: 874), scale: Int = 2, feed: TileFeed, _ parts: (WorldRenderer) -> Void) async {
         guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue(), let r = WorldRenderer(device: device, feed: feed) else { return nil }
         func texture(_ format: MTLPixelFormat, _ mode: MTLStorageMode) -> (any MTLTexture)? {
             let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format, width: Int(size.width) * scale, height: Int(size.height) * scale, mipmapped: false)
-            (d.usage, d.storageMode) = (.renderTarget, mode)
+            (d.usage, d.storageMode) = (format == .bgra8Unorm ? [.renderTarget, .shaderRead] : .renderTarget, mode)
             return device.makeTexture(descriptor: d)
         }
         guard let p = texture(.bgra8Unorm, .shared), let z = texture(.depth32Float_stencil8, .private) else { return nil }

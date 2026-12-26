@@ -13,6 +13,8 @@ final class AppRouter {
     private(set) var forAddon: AppLink?
     /// A GPX file opened before the unlock (`BeforeUnlockScreen`): Outdoors takes it as it appears.
     @ObservationIgnored var file: URL?
+    /// The app was started for something: a link, a widget, a shortcut, a file, a place that was shared. (Known before the first screen is there.)
+    @ObservationIgnored var wasOpenedFor = false
     @ObservationIgnored private var count = 0
     @ObservationIgnored private var task: Task<Void, Never>?
 

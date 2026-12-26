@@ -14,6 +14,8 @@ nonisolated enum TreeShader {
         var shade: Float = 0
         /// Where this fineness has its points, and how many each form has.
         var points: UInt32 = 0, each: UInt32 = 0, pad = SIMD2<UInt32>.zero
+        /// Where no trees are drawn, for films: metres round the eye to the east and north, and how far from there.
+        var bare = (SIMD4<Float>.zero, SIMD4<Float>.zero, SIMD4<Float>.zero, SIMD4<Float>.zero)
     }
     /// Sides of the round lid that is a tree far away.
     static let lid = 12
@@ -21,7 +23,7 @@ nonisolated enum TreeShader {
     static let source = """
     struct Tree { ushort x, y, foot, before; uchar tall, broad, form, turn, seed, hemmed; packed_char2 lean; };
     struct TreePoint { float4 at, up; };
-    struct Grove { float4 place, heights; float shown, settled, slack, shade; uint points, each; uint2 pad; };
+    struct Grove { float4 place, heights; float shown, settled, slack, shade; uint points, each; uint2 pad; float4 bare[4]; };
     static_assert(sizeof(Tree) == \(MemoryLayout<TreeStand>.stride) && sizeof(Grove) == \(MemoryLayout<Grove>.stride) && sizeof(TreePoint) == \(MemoryLayout<TreeShape.Point>.stride), "as in Swift");
     struct TreeOut { float4 at [[position]]; float3 p; float3 colour; float3 up; };
 
@@ -36,6 +38,7 @@ nonisolated enum TreeShader {
         // (seen from 0.3 to all of the way, by chance; and there it grows over a tenth of it)
         float g = saturate((0.3 + 0.7 * float(tree.seed) / 255 - far) * 10);
         o.grown = g * g * (3 - 2 * g) * t.shown;
+        for (int i = 0; i < 4 && t.bare[i].z > 0; i++) if (distance(o.foot.xy, t.bare[i].xy) < t.bare[i].z) o.grown = 0;
         o.isFir = tree.form >= \(TreeShape.firs.lowerBound) && tree.form < \(TreeShape.firs.upperBound);
         o.isBush = tree.form >= \(TreeShape.bushes.lowerBound);
         // (no two are alike: the heights are measured, so they differ less than the crowns, and those only get smaller, or one would grow into a house)

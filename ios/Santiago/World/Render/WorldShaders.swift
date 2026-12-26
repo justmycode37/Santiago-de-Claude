@@ -20,8 +20,12 @@ struct WorldUniforms {
     var shade: Float = 0
     /// How far the heights have grown, 0…1.
     var rise: Float = 0
-    /// Explicit tail padding so `size == stride == sizeof(World)` in Metal (208 B).
-    var pad0: Float = 0, pad1: Float = 0, pad2: Float = 0
+    /// How much of what `forward` gives it does give: less in films made frame by frame, whose land is as fine as it comes.
+    var forward: Float = 1
+    /// Metres the land is drawn lower there, so that none of it pokes through a station.
+    var sink: Float = 0
+    /// Nothing of the ground's picture is on land that looks up less than this, the cosine of its slope (a film's: the map's paths and lines would be grey bands across a cliff), and none of its lines on a lake. 0: all of it is there.
+    var bareCliffs: Float = 0
 }
 
 /// What the picture is put into the map with (`WorldShaders.compose`): `Soft` there.
@@ -62,7 +66,7 @@ enum WorldShaders {
         float4x4 clip;
         float4 sun, sky, haze, wall, roof, edge;
         float2 pixels;
-        float time, eyeHeight, focal, dark, satellite, shade, rise;
+        float time, eyeHeight, focal, dark, satellite, shade, rise, forward, sink, bareCliffs;
     };
 
     /// `WorldPlace`: how a tile's own metres get to the eye.
@@ -98,7 +102,7 @@ enum WorldShaders {
     /// platforms and tracks, and would poke through. The way a ray saves by that depends on the ray alone: so a station's own things, and
     /// the vehicles on it, keep their order. On flatter land it is off by less: by as much less as the heights are. (`Place.c`: `StationPart.before`, more where the land is still coarse)
     inline float4 forward(constant World& w, float4 at, float3 p, float by) {
-        by *= orderOf(w);
+        by *= orderOf(w) * w.forward;
         float d = max(length(p), 0.01), nearer = min(by * d / max(-p.z, 0.02 * d), 4 * by);
         at.z *= d / max(d - nearer, d * 0.5);
         return at;
