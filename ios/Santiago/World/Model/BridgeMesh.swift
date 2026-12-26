@@ -152,7 +152,14 @@ nonisolated struct BridgeMesh {
         let far = SIMD2(repeating: 10.0)
         for i in index.lanes(from: frame.place(low - far), to: frame.place(high + far)) where (0..<2).contains(where: { joints.lane(i, $0) != nil }) {
             let r = joints.led(i), p = index.file.pieces[i]
-            var b = Beside(r.line, room: 0)
+            // (up to its nose nobody falls between the two where they are that near; beyond it only its outer edge matters)
+            var line = r.line
+            for (e, lane) in r.lanes.enumerated() {
+                guard let lane else { continue }
+                var last = line
+                if last.cut(last.length - lane.tip, atEnd: e == 0), line.cut(lane.tip, atEnd: e == 1) { laned.append((i, Beside(last, room: 0))) }
+            }
+            var b = Beside(line, room: BridgeJoints.narrow)
             for (e, isOn) in [p.goesOn.first, p.goesOn.last].enumerated() where isOn && r.lanes[e] == nil { b.open(e) }
             laned.append((i, b))
         }
@@ -185,7 +192,7 @@ nonisolated struct BridgeMesh {
             // (where two of them meet they overlap: never at one height, or they would flicker; rails in a road stay on top)
             let ends = [joints.end(i, 0), joints.end(i, 1)]
             if on == nil {
-                whole(rest, p.structure, p.goesOn, Kind([p.way], wide: width), build: p.build, tone: p.way.rawValue, width: width, margins: m, painted: painted, thick: thick, sink: sink, ends: ends, fades: !modelled.contains(p.id)) { $0 == i }
+                whole(rest, p.structure, p.goesOn, Kind([p.way], wide: width), build: p.build, tone: p.way.rawValue, width: width, margins: m, painted: painted, thick: thick, sink: sink, ends: ends, after: isWhole ? [joints.followers(i, 0), joints.followers(i, 1)] : [[], []], fades: !modelled.contains(p.id)) { $0 == i }
             } else {
                 // (on a body its edge goes down into that: they are not all of one height)
                 let d = deck(rest, p.goesOn, tone: p.way.rawValue, width: width, margins: m, painted: painted, under: nil, thick: p.way == .tram ? thick : 1.2, sink: sink, ends: ends)
@@ -205,7 +212,7 @@ nonisolated struct BridgeMesh {
 
     /// What one bridge is made of, from its deck to the land: a body, or a piece on its own.
     private mutating func whole(_ rest: Rest, _ structure: BridgeFile.Structure, _ goesOn: BridgeFile.Ends, _ kind: Kind, build: Int?, tone: UInt8, width: Double, margins: SIMD2<Double>, painted: Double, thick: Double, sink: Double,
-                                ends: [BridgeJoints.End?] = [nil, nil], fades: Bool = true, own: (Int) -> Bool) {
+                                ends: [BridgeJoints.End?] = [nil, nil], after: [[Int]] = [[], []], fades: Bool = true, own: (Int) -> Bool) {
         if structure == .ramp { return ramp(rest, goesOn, tone: tone, width: width, margins: margins, painted: painted, sink: sink, ends: ends) }
         let stand = plan(rest, structure, build, kind, thick: thick, own: own)
         let d = deck(rest, goesOn, tone: tone, width: width, margins: margins, painted: painted, under: stand, thick: thick, sink: sink, ends: ends)
@@ -213,7 +220,7 @@ nonisolated struct BridgeMesh {
         guard structure != .dam else { return walls(rest.line, thick: thick + sink) }
         for e in 0..<2 where rest.lands[e] { abutment(d.line, e, stand, isBlock: structure != .arch) }
         for e in 0..<2 where rest.hangs[e] { cone(rest.line, e, thick: thick) }
-        fences(d, rest, kind, structure, own: own)
+        fences(d, rest, kind, structure, after: after, own: own)
         hold(stand, rest.line, kind, sink: sink, own: own)
         contact(rest.line, stand)
     }

@@ -205,6 +205,16 @@ nonisolated struct BridgeJoints {
         return n
     }
 
+    /// The decks that go on from an end almost straight and share its cut: their parapets go on there, too.
+    func followers(_ i: Int, _ e: Int) -> [Int] {
+        guard isOn(i, e), Self.has(file.pieces[i].way), lane(i, e) == nil else { return [] }
+        func isStraight(_ n: (piece: Int, end: Int)) -> Bool { simd_dot(inward(i, e).d, inward(n.piece, n.end).d) < -0.97 }
+        if let n = partner(i, e) { return isStraight(n) ? [n.piece] : [] }
+        guard opening(i, e) == nil, corner(i, e) == nil else { return [] }
+        if let w = wider(i, e) { return isStraight(w) ? [w.piece] : [] }
+        return beside(i, e, Self.near).filter { j in (0..<2).contains { f in aside(j, f, i, e) != nil && wider(j, f).map { $0 == (i, e) } == true && isStraight((j, f)) } }
+    }
+
     func end(_ i: Int, _ e: Int) -> End? {
         guard isOn(i, e), Self.has(file.pieces[i].way) else { return nil }
         let mine = deck(i), me = inward(i, e)

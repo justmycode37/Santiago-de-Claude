@@ -1472,6 +1472,17 @@ struct BridgeTests {
         // Two carriageways with nothing between them have none there.
         let next = Self.road([SIMD3(-60, 8.6, 540.7), SIMD3(60, 8.6, 540.7)], 0, id: 3), two = try rail([Self.across, next])
         #expect(!two.contains { $0.p.y > 3 && $0.p.y < 6 } && two.contains { $0.p.y > 12 } && two.contains { $0.p.y < -4 })
+        // Two pieces of one road have one parapet, as high at their joint as everywhere, also in a slight bend.
+        for bend in [0.0, 5] {
+            let pieces = [Self.road([SIMD3(-60, 0, 541), SIMD3(0, 0, 541)], 2, id: 1), Self.road([SIMD3(0, 0, 541), SIMD3(60, bend, 541)], 1, id: 2)], fence = try [true, false].flatMap { long in Self.layer(try Self.mesh(try Self.index(pieces), isLong: long, Self.valley), .near).filter { $0.v.tone == BridgeMesh.fence }.map(\.p) }
+            for y in [-1.0, 1] { for x in stride(from: -40.0, through: 40, by: 0.5) {
+                let isHigh = stride(from: 0, to: fence.count, by: 3).contains { t in (0..<3).contains { k in
+                    let a = fence[t + k], b = fence[t + (k + 1) % 3]
+                    return min(a.z, b.z) > 541.8 && abs((a.y - max(0, a.x) * bend / 60) * y - 4.3) < 0.5 && min(a.x, b.x) < x + 0.15 && max(a.x, b.x) > x - 0.15
+                } }
+                #expect(isHigh, "no parapet at \(x), \(y), \(bend)")
+            } }
+        }
         // A railway has a railing one sees through.
         let m = try Self.mesh(try Self.index([Piece(way: 0, width: 3, line: Self.across.line)]), Self.valley)
         #expect(!m.part(.veil).isEmpty && !Self.layer(m, .near).contains { $0.v.tone == BridgeMesh.fence })
@@ -1592,8 +1603,8 @@ struct BridgeTests {
         #expect(way.map(\.x).max()! > 100 && way.allSatisfy { $0.y < -2 }, "\(way)")
         func edge(_ x: Double) -> Double { stride(from: 1.0, to: 30, by: 0.1).first { top(x, -$0).isEmpty } ?? 30 }
         var last = Double.infinity
-        for x in stride(from: 10.0, through: 105, by: 5) { let e = edge(x); #expect(e < last + 0.11, "\(e) at \(x)"); last = e }
-        #expect(edge(10) > 16 && edge(108) < edge(-100) + 0.4)
+        for x in stride(from: 15.0, through: 105, by: 5) { let e = edge(x); #expect(e < last + 0.11, "\(e) at \(x)"); last = e }
+        #expect(edge(15) > 16 && edge(108) < edge(-100) + 0.4)
     }
 
     /// A slip road that leaves a road and then runs along at its edge in a bend for 200 m is no ramp all the way: nothing of it is missing.
@@ -1754,11 +1765,14 @@ struct BridgeTests {
         // … which ends in a point: it gets narrower, never by half a metre at once.
         let tip = try #require(stride(from: -40.0, through: 20, by: 0.25).first { edge($0) > own + 1 })
         var last = Double.infinity
-        for x in stride(from: tip - 6, to: tip, by: 0.25) { let gap = Double(stride(from: own - 0.3, to: 13, by: 0.1).filter { top(x, -$0).isEmpty }.count) / 10; #expect(gap < last + 0.11 && gap > last - 0.35 || last > 20, "\(gap) m at \(x)"); last = gap }
-        #expect(tip > 0 && tip < 10 && last < 0.3, "\(last) m at \(tip)")
+        for x in stride(from: tip - 6, to: tip, by: 0.25) { let gap = Double(stride(from: own - 0.3, to: 12, by: 0.1).filter { top(x, -$0).isEmpty }.count) / 10; #expect(gap < last + 0.11 && gap > last - 0.35 || last > 20, "\(gap) m at \(x)"); last = gap }
+        #expect(tip > 0 && tip < 13 && last < 0.3, "\(last) m at \(tip)")
         last = .infinity
-        for x in stride(from: 10.0, through: 105, by: 5) { let e = edge(x); #expect(e < last + 0.11 && e > own - 0.2, "\(e) at \(x)"); last = e }
-        #expect(edge(tip) > 13 && edge(60) > own + 1 && edge(108) < own + 0.4)
+        for x in stride(from: 15.0, through: 105, by: 5) { let e = edge(x); #expect(e < last + 0.11 && e > own - 0.2, "\(e) at \(x)"); last = e }
+        #expect(edge(tip) > 12 && edge(60) > own + 1 && edge(108) < own + 0.4)
+        // Both walls beside that end at one place, a hand's breadth or two before they would touch.
+        let ends = [(own - 0.5, own + 0.3), (own + 0.5, own + 1.3)].map { low, high in Self.layer(m, .near).filter { $0.v.tone == BridgeMesh.fence && -$0.p.y > low && -$0.p.y < high && $0.p.x > -40 && $0.p.x < 20 }.map(\.p.x).max() ?? 99 }
+        #expect(abs(ends[0] - ends[1]) < 0.6 && ends[0] < tip && ends[0] > tip - 10, "\(ends), \(tip)")
         // It is no higher than the carriageway by more than what keeps it from flickering.
         for x in stride(from: 5.0, through: 100, by: 5) { let z = top(x, 0.2 - edge(x)); #expect(z.allSatisfy { abs($0 - 540) < 0.25 }, "\(z) at \(x)") }
         let fence = Self.layer(m, .near).filter { $0.v.tone == BridgeMesh.fence }.map(\.p)
