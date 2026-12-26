@@ -28,10 +28,12 @@ nonisolated struct LandMesh: Sendable {
     var low: Float, range: Float
     var points: [Point]
     var triangles: [UInt32]
-    /// Row by row from the north-west, and after them the skirt. (Between the two, in no part, what of the surface is not drawn: `LandCut.mouth`.)
+    /// Row by row from the north-west, and after them the skirt. (Between the two, in no part, what of the surface is not drawn: `LandCut.mouth`. And behind the skirt, in no part either, `lids`.)
     var parts: [Part]
     /// Indices of the surface that are drawn.
     var drawn: Int { Int(parts[15].first + parts[15].count) }
+    /// Those of the land as it was where a cut has taken some away that is not to be missed yet (`LandCut.hasLid`): it lies over what is there now, and is no part of the surface whose height one asks for.
+    var lids: Range<Int> { Int(parts[16].first + parts[16].count)..<triangles.count }
 
     init(_ mesh: QuantizedMesh, _ key: TileKey) {
         let n = mesh.u.count, rect = LandGrid.rect(key)
@@ -102,8 +104,9 @@ nonisolated struct LandMesh: Sendable {
     /// Of a surface that is sorted: hangs the skirt round it. Behind the triangles of the parts may be others, which are not drawn.
     /// - Parameters:
     ///   - parts: 17; the last, the skirt, is set here
-    ///   - bare: rings, x and y as of the points, in which no skirt hangs: it would be a wall across a tunnel that goes on in the next tile
-    init(low: Float, range: Float, _ surface: [Point], _ sorted: [UInt32], parts own: [Part], bare: [[SIMD2<Double>]] = []) {
+    ///   - tubes: x and y as of the points: over them the skirt ends at their ceiling, or it would be a wall across a tunnel that goes on in the next tile
+    ///   - lid: `lids`, with points of its own
+    init(low: Float, range: Float, _ surface: [Point], _ sorted: [UInt32], parts own: [Part], tubes: [LandTube] = [], lid: (points: [Point], triangles: [UInt32]) = ([], [])) {
         var points = surface, triangles = sorted, parts = own, lines = [[Int]](repeating: [], count: 4)
         surface.withUnsafeBufferPointer { p in
             var i = 0
@@ -121,19 +124,21 @@ nonisolated struct LandMesh: Sendable {
             guard line.count > 1 else { continue }
             let from = points.count
             for i in line { var p = points[i]; p.x |= Self.hang; points.append(p) }
-            let gaps = Self.gaps(bare, edge)
+            let gaps = Self.gaps(tubes, edge)
             for i in 0..<line.count - 1 {
                 let (a, b, c, d) = (UInt32(line[i]), UInt32(line[i + 1]), UInt32(from + i), UInt32(from + i + 1))
                 if !gaps.isEmpty {
-                    let (p, q) = (points[line[i]], points[line[i + 1]]), u = Double(edge < 2 ? p.x : p.y), v = Double(edge < 2 ? q.x : q.y)
-                    if gaps.contains(where: { $0.lowerBound < v && $0.upperBound > u }) {
-                        // What is left of it gets points of its own.
-                        for r in TunnelGround.without([u...v], gaps) where r.upperBound - r.lowerBound >= 1 {
-                            let n = UInt32(points.count)
-                            for t in [(r.lowerBound - u) / (v - u), (r.upperBound - u) / (v - u)] {
-                                let m = Self.between(p, q, t)
+                    let (p, q) = (points[line[i]], points[line[i + 1]]), u = Double(edge < 2 ? p.x : p.y), v = Double(edge < 2 ? q.x : q.y), here = gaps.filter { $0.from < v && $0.to > u }
+                    if !here.isEmpty {
+                        // In pieces, over the tubes and beside them, each with points of its own: always one of the edge, and then what hangs from that.
+                        let ends = ([u, v] + here.flatMap { [$0.from, $0.to] }.filter { $0 > u && $0 < v }).sorted()
+                        for (s, t) in zip(ends, ends.dropFirst()) where t - s >= 1 {
+                            let n = UInt32(points.count), over = here.filter { $0.from < (s + t) / 2 && $0.to > (s + t) / 2 }
+                            for at in [s, t] {
+                                let m = Self.between(p, q, (at - u) / (v - u))
                                 points.append(m)
-                                points.append(Point(x: m.x | Self.hang, y: m.y, h: m.h, lean: m.lean))
+                                guard let top = over.map({ $0.top(at) }).max() else { points.append(Point(x: m.x | Self.hang, y: m.y, h: m.h, lean: m.lean)); continue }
+                                points.append(Point(x: m.x, y: m.y, h: UInt16(max(0, min(Double(m.h), ((top - Double(low)) / Double(range) * 65535).rounded()))), lean: m.lean))
                             }
                             triangles += [n, n + 1, n + 2, n + 2, n + 1, n + 3]
                         }
@@ -144,19 +149,28 @@ nonisolated struct LandMesh: Sendable {
             }
         }
         parts[16] = Part(first: UInt32(first), count: UInt32(triangles.count - first), west: 0, north: 0, east: Self.full, south: Self.full, low: low, high: low + range)
+        let own = UInt32(points.count)
+        points += lid.points
+        triangles += lid.triangles.map { $0 + own }
         (self.low, self.range, self.points, self.triangles, self.parts) = (low, range, points, triangles, parts)
     }
-    /// Where some rings lie over an edge of the tile (north, south, west, east), in order along it.
-    private static func gaps(_ rings: [[SIMD2<Double>]], _ edge: Int) -> [ClosedRange<Double>] {
+    /// Where a tube lies under an edge of the tile: from where to where along that, and how high its ceiling is there.
+    private struct Gap {
+        var from: Double, to: Double, tops: (Double, Double)
+        func top(_ at: Double) -> Double { tops.0 + (tops.1 - tops.0) * (at - from) / max(1e-9, to - from) }
+    }
+    /// Those of an edge (north, south, west, east).
+    private static func gaps(_ tubes: [LandTube], _ edge: Int) -> [Gap] {
         let at = edge % 2 == 0 ? 0 : Double(full), (along, across) = edge < 2 ? (0, 1) : (1, 0)
-        return TunnelGround.joined(rings.flatMap { ring -> [ClosedRange<Double>] in
-            let hits = ring.indices.compactMap { i -> Double? in
+        func place(_ v: Double) -> SIMD2<Double> { edge < 2 ? SIMD2(v, at) : SIMD2(at, v) }
+        return tubes.flatMap { tube -> [Gap] in
+            let ring = tube.ring, hits = ring.indices.compactMap { i -> Double? in
                 let a = ring[i], b = ring[(i + 1) % ring.count]
                 return (a[across] > at) == (b[across] > at) ? nil : a[along] + (b[along] - a[along]) * (at - a[across]) / (b[across] - a[across])
             }.sorted()
             // (a ring with a corner that is nowhere hangs over no edge)
-            return hits.allSatisfy(\.isFinite) ? stride(from: 0, to: hits.count - 1, by: 2).map { hits[$0]...hits[$0 + 1] } : []
-        })
+            return hits.allSatisfy(\.isFinite) ? stride(from: 0, to: hits.count - 1, by: 2).map { Gap(from: hits[$0], to: hits[$0 + 1], tops: (tube.top(at: place(hits[$0])), tube.top(at: place(hits[$0 + 1])))) } : []
+        }.filter { $0.tops.0.isFinite && $0.tops.1.isFinite }
     }
     private static func between(_ p: Point, _ q: Point, _ t: Double) -> Point {
         func mix(_ a: Double, _ b: Double) -> Double { (a + (b - a) * t).rounded() }
@@ -279,7 +293,7 @@ nonisolated struct LandMesh: Sendable {
             at += Int(p.count)
         }
         let first = Int(parts[16].first), short = n <= Self.narrow
-        guard n == Int(head[2]), blob.size(3) == count * (short ? 2 : 4), at <= first, first % 3 == 0, first + Int(parts[16].count) == count else { return nil }
+        guard n == Int(head[2]), blob.size(3) == count * (short ? 2 : 4), at <= first, first % 3 == 0, case let end = first + Int(parts[16].count), end <= count, (count - end) % 3 == 0 else { return nil }
         // (no more than that is asked of each number, all of it in one go: thousands of tiles are read)
         func corners<T: FixedWidthInteger & UnsignedInteger & BitwiseCopyable>(_ type: T.Type) -> (all: [UInt32], surface: UInt32, skirt: UInt32) {
             blob.read(3, as: type) { t in
@@ -289,8 +303,9 @@ nonisolated struct LandMesh: Sendable {
                 return (all, surface, skirt)
             }
         }
-        let c = short ? corners(UInt16.self) : corners(UInt32.self), surface = points.firstIndex { $0.x >= Self.hang } ?? n
-        guard c.surface < surface, c.skirt < n, points[..<surface].allSatisfy({ $0.y <= 32767 }) else { return nil }
+        let c = short ? corners(UInt16.self) : corners(UInt32.self), own = points, surface = points.firstIndex { $0.x >= Self.hang } ?? n
+        // (nothing of a lid hangs)
+        guard c.surface < surface, c.skirt < n, points[..<surface].allSatisfy({ $0.y <= 32767 }), c.all[end...].allSatisfy({ own[Int($0)].x < Self.hang }) else { return nil }
         triangles = c.all
     }
 
@@ -312,7 +327,11 @@ nonisolated final class LandSheet: Sendable {
     /// Whether an index is of 2 bytes.
     let short: Bool
     /// Which triangles touch which square of a grid over the tile: for square i those from `starts[i]` to `starts[i + 1]`.
-    private let squares: Int, starts: [UInt32], touching: [UInt32]
+    private struct Net: Sendable { let squares: Int, starts: [UInt32], touching: [UInt32] }
+    /// Of the surface; and of what lies over it as it was (`LandMesh.lids`).
+    private let net: Net, lids: Net?
+    /// The first of the lids' points: they are the last ones.
+    private let lidPoint: Int
     /// As many entries as that grid may have, 16 MB. (The app's own tiles have 33,000 at most, for 18,500 triangles; only triangles that lie on each other need this many.)
     static let most = 4_000_000
 
@@ -330,14 +349,24 @@ nonisolated final class LandSheet: Sendable {
         }
         guard isWhole else { return nil }
         (self.key, self.blob, rect, low, range, self.parts, points, corners, self.short) = (key, blob, LandGrid.rect(key), head[0], head[1], parts, n, t, short)
+        let end = Int(parts[16].first) + Int(parts[16].count)
+        guard let net = Self.net(blob, short, 0..<Int(parts[16].first) / 3) else { return nil }
+        self.net = net
+        guard end < t else { (lids, lidPoint) = (nil, n); return }
+        guard let own = Self.net(blob, short, end / 3..<t / 3) else { return nil }
+        var least = n
+        Self.read(blob, short) { corner in for i in end..<t { least = min(least, corner(i)) } }
+        (lids, lidPoint) = (own, least)
+    }
 
-        let surface = Int(parts[16].first) / 3, side = max(4, min(64, Int(Double(surface).squareRoot() / 3)))
-        squares = side
+    /// The grid of some of a tile's triangles; nil: it would have too many entries.
+    private static func net(_ blob: TileBlob, _ short: Bool, _ some: Range<Int>) -> Net? {
+        let side = max(4, min(64, Int(Double(some.count).squareRoot() / 3)))
         var entries = 0
         func each(isFirst: Bool = false, _ body: (Int, Int) -> Void) {
             blob.read(2, as: LandMesh.Point.self) { p in
                 Self.read(blob, short) { corner in
-                    for i in 0..<surface {
+                    for i in some {
                         let (a, b, c) = (p[corner(i * 3)], p[corner(i * 3 + 1)], p[corner(i * 3 + 2)])
                         let x0 = (Int(min(a.x, b.x, c.x)) * side) >> 15, x1 = (Int(max(a.x, b.x, c.x)) * side) >> 15
                         let y0 = (Int(min(a.y, b.y, c.y)) * side) >> 15, y1 = (Int(max(a.y, b.y, c.y)) * side) >> 15
@@ -356,11 +385,11 @@ nonisolated final class LandSheet: Sendable {
         for i in 0..<side * side { starts[i + 1] += starts[i] }
         var at = starts, touching = [UInt32](repeating: 0, count: Int(starts[side * side]))
         each { s, i in touching[Int(at[s])] = UInt32(i); at[s] += 1 }
-        (self.starts, self.touching) = (starts, touching)
+        return Net(squares: side, starts: starts, touching: touching)
     }
 
-    /// Bytes of its own, beside the file's: the grid's.
-    var bytes: Int { (starts.count + touching.count) * 4 }
+    /// Bytes of its own, beside the file's: the grids'.
+    var bytes: Int { [net, lids].reduce(0) { $0 + ($1.map { ($0.starts.count + $0.touching.count) * 4 } ?? 0) } }
 
     @inline(__always) private static func read(_ blob: TileBlob, _ short: Bool, _ body: ((Int) -> Int) -> Void) {
         if short { blob.read(3, as: UInt16.self) { t in body { Int(t[$0]) } } } else { blob.read(3, as: UInt32.self) { t in body { Int(t[$0]) } } }
@@ -378,14 +407,17 @@ nonisolated final class LandSheet: Sendable {
     }
 
     /// (Plain numbers and pointers: it is asked for each point of a tile, and has to be quick in a build that is not optimised too.)
-    fileprivate func find(_ x: Double, _ y: Double, _ p: UnsafePointer<LandMesh.Point>, _ small: UnsafePointer<UInt16>?, _ big: UnsafePointer<UInt32>?) -> Spot? {
+    /// - Parameter isLid: on the land as it was; nil where there is no lid
+    fileprivate func find(_ x: Double, _ y: Double, _ p: UnsafePointer<LandMesh.Point>, _ small: UnsafePointer<UInt16>?, _ big: UnsafePointer<UInt32>?, isLid: Bool = false) -> Spot? {
+        guard let net = isLid ? lids : net else { return nil }
+        let squares = net.squares
         let px = Float(x < 0 ? 0 : x > 1 ? 1 : x) * 32767, py = Float(y < 0 ? 0 : y > 1 ? 1 : y) * 32767
         var column = (Int(px) * squares) >> 15, row = (Int(py) * squares) >> 15
         if column >= squares { column = squares - 1 }
         if row >= squares { row = squares - 1 }
         let s = row * squares + column
-        return starts.withUnsafeBufferPointer { starts in
-            touching.withUnsafeBufferPointer { touching in
+        return net.starts.withUnsafeBufferPointer { starts in
+            net.touching.withUnsafeBufferPointer { touching in
                 var nearest: Float = -1, a = p, b = p, c = p, ku: Float = 0, kv: Float = 0
                 var i = Int(starts[s])
                 let end = Int(starts[s + 1])
@@ -408,7 +440,7 @@ nonisolated final class LandSheet: Sendable {
                         if inside >= 0 { break }
                     }
                 }
-                guard nearest > -1 else { return nil }
+                guard nearest > (isLid ? -0.01 : -1) else { return nil }
                 let kw = 1 - ku - kv
                 let h = ku * Float(a.pointee.h) + kv * Float(b.pointee.h) + kw * Float(c.pointee.h)
                 let east = ku * Float(a.pointee.lean.x) + kv * Float(b.pointee.lean.x) + kw * Float(c.pointee.lean.x), up = ku * Float(a.pointee.lean.y) + kv * Float(b.pointee.lean.y) + kw * Float(c.pointee.lean.y)
@@ -457,11 +489,22 @@ nonisolated extension LandSheet {
         let toMetres = range / 65535
         blob.read(2, as: LandMesh.Point.self) { all16 in
             guard let p = all16.baseAddress else { return }
-            var i = 0
+            var i = 0, isBehind = false
             while i < points {
-                let q = p[i], x = q.x & 0x7fff
+                let q = p[i], x = q.x & 0x7fff, u = bx + Double(x) * ax, w = by + Double(q.y) * ay
                 var v = LandVertex(x: q.x, y: q.y, h: q.h, lean: q.lean, step: 0, leanAbove: q.lean)
-                if let s = above.find(bx + Double(x) * ax, by + Double(q.y) * ay, over, small, big) {
+                if q.x >= LandMesh.hang { isBehind = true } else if isBehind {
+                    // Of the skirt over a tube the lower end, which comes right after the upper one, stays at the tube's ceiling. A lid goes to the lid of the coarser tile, or to its land where that has none. (Neither says how well the two tiles fit.)
+                    let isEnd = i < lidPoint && p[i - 1].x == q.x && p[i - 1].y == q.y
+                    if !isEnd, let s = (i < lidPoint ? nil : above.find(u, w, over, small, big, isLid: true)) ?? above.find(u, w, over, small, big) {
+                        v.step = Float16(s.height - (low + Float(q.h) * toMetres))
+                        v.leanAbove = SIMD2(Self.byte(s.lean.x * 127), Self.byte(s.lean.y * 127))
+                    }
+                    out[i] = v
+                    i += 1
+                    continue
+                }
+                if let s = above.find(u, w, over, small, big) {
                     let step = s.height - (low + Float(q.h) * toMetres), away = step < 0 ? -step : step
                     v.step = Float16(step)
                     v.leanAbove = SIMD2(Self.byte(s.lean.x * 127), Self.byte(s.lean.y * 127))

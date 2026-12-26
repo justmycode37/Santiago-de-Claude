@@ -30,9 +30,9 @@ final class TunnelPart: WorldPart {
         /// The tunnels' fronts; and the galleries and underpasses, for which the land opens later.
         var fronts = Fade(), others = Fade()
         /// What of it the land is ready for, and of which land and from where that was asked.
-        var land = (fronts: false, others: false), asked: (version: Int, eye: SIMD2<Int32>)?
-        /// Which of its fronts are all there and drawn: the land is open at them.
-        var open = (tunnels: false, underpasses: false)
+        var land = (fronts: Ready.nowhere, others: Ready.nowhere), asked: (version: Int, eye: SIMD2<Int32>)?
+        /// What of it is all there and drawn: the land is open for that.
+        var open = (tunnels: false, galleries: false, underpasses: false)
         /// Its underpasses are drawn, too (`TunnelPart.near`).
         var isNear = false
         var isGone = false, isMaking = false, isEmpty = false, used = 0
@@ -64,6 +64,8 @@ final class TunnelPart: WorldPart {
     static func isWithin(_ away: Double, _ reach: Double, was: Bool) -> Bool { away < (was ? reach : reach * come) }
     /// Metres the land may be off before a square's fronts come, and before its galleries and underpasses do: on coarser land, which is not cut for them (`TunnelIndex.from`, `fineFrom`), they would hang in the air or stand in the slope.
     static let rough = (fronts: 5.0, others: 2.0)
+    /// Metres round the eye within which the land has to be as good at each of them, not only at the nearest: a square is 3.3 km wide, and further off its land may still be on its way. (So near it comes to that at every quality, if it is in the picture.)
+    static let sure = (fronts: 1000.0, others: 500.0)
     /// Seconds one takes to come or go.
     private static let fade = 0.3
     private static let parallel = 2
@@ -101,14 +103,17 @@ final class TunnelPart: WorldPart {
         let from = SIMD2(frame.anchor.x + frame.eye.x * frame.anchor.metre, frame.anchor.y - frame.eye.y * frame.anchor.metre), eye = SIMD2<Int32>((from * Double(1 << 18)).rounded(.down))
         for (key, s) in standing {
             let isThere = s.used == turn && s.slice != nil
-            // (asked again once there is other land, or the eye is some hundred metres on)
-            if isThere, let ground = world.ground, s.asked?.version != ground.version || s.asked?.eye != eye {
-                if let c = index.cells[key] { s.land = Self.ready(c, from) { ground.off(at: $0) } }
-                s.asked = (ground.version, eye)
+            // (asked again once there is other land, or the eye is some hundred metres on; and as long as it is not ready, since others come into the picture as one turns)
+            if isThere, let ground = world.ground, let c = index.cells[key], s.asked?.version != ground.version || s.asked?.eye != eye || s.land.fronts != .everywhere && !c.plain.isEmpty || s.land.others != .everywhere && !c.others.isEmpty {
+                let now = Self.ready(c, from, sees: { spot, room in
+                    let p = SIMD3((spot.at.x - frame.anchor.x) / frame.anchor.metre, (frame.anchor.y - spot.at.y) / frame.anchor.metre, frame.up(spot.sea))
+                    return frame.sees(low: p - room, high: p + room)
+                }) { ground.off(at: $0) }
+                (s.land, s.asked) = ((now.fronts ?? s.land.fronts, now.others ?? s.land.others), (ground.version, eye))
             }
-            // (a front that is there stays; a gallery is a part of coarser land)
-            if s.fronts.go(isThere && (s.fronts.shown > 0 || s.land.fronts), frame.time, step) { moving = true }
-            if s.others.go(isThere && s.land.others, frame.time, step) { moving = true }
+            // (a front that is there stays; a gallery is a part of coarser land, and goes when that is all there is)
+            if s.fronts.go(isThere && (s.fronts.shown > 0 || s.land.fronts == .everywhere), frame.time, step) { moving = true }
+            if s.others.go(isThere && (s.land.others == .everywhere || s.others.shown > 0 && s.land.others == .partly), frame.time, step) { moving = true }
             if s.used != turn, s.fronts.shown == 0, s.others.shown == 0 {
                 give(s, world)
                 standing[key] = nil
@@ -119,11 +124,11 @@ final class TunnelPart: WorldPart {
             // (the land hears of it in the next frame: what it is still open for is drawn in full in this one)
             let was = s.open
             s.isNear = Self.isNear(low: low, high: high, frame, was: s.isNear)
-            let open = (tunnels: s.fronts.shown == 1, underpasses: s.others.shown == 1 && s.isNear)
+            let open = (tunnels: s.fronts.shown == 1, galleries: s.others.shown == 1, underpasses: s.others.shown == 1 && s.isNear)
             if open != s.open { (s.open, moving) = (open, true) }
             guard s.fronts.shown > 0 || s.others.shown > 0, s.count > 0 else { continue }
             let some = Self.count(s.count, few: s.few, low: low, high: high, frame, wasNear: s.isNear), count = some > 0 && was.underpasses ? s.count : some, plain = min(count, s.plain)
-            let shown = (fronts: was.tunnels ? 1 : s.fronts.shown, others: was.underpasses ? 1 : s.others.shown)
+            let shown = (fronts: was.tunnels ? 1 : s.fronts.shown, others: was.galleries ? 1 : s.others.shown)
             // (in one call once all of it is there)
             let parts = shown.fronts == shown.others ? [(0, count, shown.fronts)] : [(0, plain, shown.fronts), (plain, count, shown.others)]
             for (first, end, shown) in parts where shown > 0 && end > first {
@@ -156,18 +161,36 @@ final class TunnelPart: WorldPart {
                 if !wished.contains(o.square) { wished.append(o.square) }
                 return false
             }
-            if o.tunnels && !s.open.tunnels || o.underpasses && !s.open.underpasses { return false }
+            if o.tunnels && !s.open.tunnels || o.galleries && !s.open.galleries || o.underpasses && !s.open.underpasses { return false }
         }
         return true
     }
 
-    /// What of a square the land is ready for: it is known finely enough at the front that is nearest to the eye, and at the gallery or the underpass that is.
+    /// How ready the land is for some of a square: not at any of them that count, at some, or at all.
+    enum Ready { case nowhere, partly, everywhere }
+    /// What of a square the land is ready for: it has to be known finely enough at the fronts in the picture that are near the eye (`sure`), or at the nearest if none is; and so at the galleries and underpasses. nil: there is none in the picture.
+    /// (Land that is not in the picture is not loaded any finer: whoever waits for that waits for ever.)
     /// - Parameters:
     ///   - eye: on Mercator's square
+    ///   - sees: whether a place is in the picture, or so many metres beside it
     ///   - off: how far the land may be off at a place, metres; nil: there is none yet
-    static func ready(_ c: TunnelIndex.Cell, _ eye: SIMD2<Double>, _ off: (CLLocationCoordinate2D) -> Double?) -> (fronts: Bool, others: Bool) {
-        let near = c.nearest(to: eye)
-        return (near.front.flatMap(off) ?? .infinity < rough.fronts, near.other.flatMap(off) ?? .infinity < rough.others)
+    static func ready(_ c: TunnelIndex.Cell, _ eye: SIMD2<Double>, sees: (TunnelIndex.Cell.Spot, Double) -> Bool = { _, _ in true }, _ off: (CLLocationCoordinate2D) -> Double?) -> (fronts: Ready?, others: Ready?) {
+        let metre = cosh(.pi * (1 - 2 * eye.y)) / LocalFrame.equatorM
+        func ask(_ some: [TunnelIndex.Cell.Spot], _ sure: Double, _ rough: Double) -> Ready? {
+            let far = sure * sure * metre * metre
+            var isGood = false, isBad = false, next: (away: Double, at: TunnelIndex.Cell.Spot)?, beside: (away: Double, at: TunnelIndex.Cell.Spot)?
+            func look(_ s: TunnelIndex.Cell.Spot) { if off(s.place) ?? .infinity < rough { isGood = true } else if sees(s, 0) { isBad = true } }
+            for s in some {
+                let away = simd_distance_squared(s.at, eye)
+                // (what has its middle just beside the picture may reach into it, and comes, too; but nothing waits for it)
+                if away <= far { if sees(s, TunnelIndex.beside) { look(s) }; continue }
+                if away < next?.away ?? .infinity, sees(s, 0) { next = (away, s) }
+                if away < beside?.away ?? .infinity, sees(s, TunnelIndex.beside) { beside = (away, s) }
+            }
+            if !isGood, !isBad { for s in [next, beside] { if let s { look(s.at) } } }
+            return isBad ? (isGood ? .partly : .nowhere) : isGood ? .everywhere : nil
+        }
+        return (ask(c.plain, sure.fronts, rough.fronts), ask(c.others, sure.others, rough.others))
     }
 
     private static func middle(_ k: TileKey) -> CLLocationCoordinate2D {

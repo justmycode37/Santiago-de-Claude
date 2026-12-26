@@ -219,7 +219,7 @@ final class LandStore {
                         places[place] = Place(slice: slice, triangles: verticesBytes, short: meta.short, bytes: slice.bytes + extraOwn)
                         uses[place] = gpu.ring.frame
                         let serial = takeSerial()
-                        var slot = LandSlot(key: key, low: meta.low, range: meta.range, parts: meta.parts, steps: meta.steps, place: place, born: key.level == LandTree.first ? 0 : born, serial: serial)
+                        var slot = LandSlot(key: key, low: meta.low, range: meta.range, parts: meta.parts, corners: meta.corners, steps: meta.steps, place: place, born: key.level == LandTree.first ? 0 : born, serial: serial)
                         if let preopened { slot.sheet = preopened.sheet }
                         slots[key] = slot
                         bumpVersion(in: slot.rect)
