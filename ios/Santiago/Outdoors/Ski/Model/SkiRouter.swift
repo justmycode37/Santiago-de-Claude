@@ -12,6 +12,14 @@ nonisolated struct SkiPrefs: Hashable, Sendable {
     var skisDown = false
 }
 
+nonisolated extension SportLift {
+    /// Said in its name in OpenStreetMap ("Reusch - Oldenegg - Hors-service"): never ridden, and no station to go to.
+    var isOutOfService: Bool {
+        guard let name = name.map(Folding.fold) else { return false }
+        return ["hors service", "hors-service", "ausser betrieb", "stillgelegt", "ehemalig", "fuori servizio", "dismessa", "dismesso"].contains { name.contains($0) }
+    }
+}
+
 /// The quickest way on skis through one area, down its runs and up its lifts (src/extensions/ski/route.ts).
 nonisolated enum SkiRouter {
     /// The usual wait at a lift (s).
@@ -41,7 +49,7 @@ nonisolated enum SkiRouter {
         let goneOn = Set(area.lifts.filter(\.goesOn).map { LiftEnd(name: $0.name, kind: $0.kind, at: $0.bottom) })
         for (f, l) in area.lifts.enumerated() {
             let wait = prefs.waits.flatMap { f < $0.count ? $0[f] : nil } ?? usualWait
-            if wait == .infinity { continue }
+            if wait == .infinity || l.isOutOfService { continue }
             let a = vertex(l.bottom, f), b = vertex(l.top, f), m = SportGeo.lengthM(l.path), ride = l.rideSeconds(length: m)
             out[a].append(SportEdge(to: b, s: ride + (l.goesOn ? 0 : wait), m: m, f: f, path: .lift(reversed: false)))
             if l.ridesDown, !prefs.skisDown {

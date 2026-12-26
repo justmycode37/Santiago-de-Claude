@@ -89,6 +89,7 @@ final class OutdoorsLiftBusynessTests: XCTestCase {
                           .init(name: "U1 • Furgg - Sandiger Boden", type: "chairlift", status: "closed"), .init(name: "3S • Matterhorn Glacier Ride II", type: "gondola", status: "open")]
     private func lift(_ name: String?, _ kind: String) -> SportLift { Out.lift(name, kind, [Out.p(7.75, 46), Out.p(7.76, 46.01)]) }
     private func date(_ s: String) -> Date { LiftRadar.date(s)! }
+    private func told(_ s: String) -> LiftRadar.Told { .init(at: date(s)) }
 
     func testMatchesTheLiftsByName() {
         XCTAssertEqual(LiftRadar.match([lift("Zermatt - Furi", "gondola"), lift("Zermatt - Furi", "cable_car"), lift("Furgg - Sandiger Boden", "chair_lift"),
@@ -113,12 +114,12 @@ final class OutdoorsLiftBusynessTests: XCTestCase {
 
     func testHowLongAnAnswerIsKept() {
         let noon = date("2026-12-12T11:00:00Z")
-        XCTAssertEqual(LiftRadar.keepUntil(noon, [date("2026-12-12T09:40:00+01:00")]), noon + 3600)
-        XCTAssertEqual(LiftRadar.keepUntil(noon, [date("2026-12-12T09:40:00+01:00"), date("2026-12-11T23:30:00Z")]), date("2026-12-12T11:30:00Z"))
+        XCTAssertEqual(LiftRadar.keepUntil(noon, [told("2026-12-12T09:40:00+01:00")]), noon + 3600)
+        XCTAssertEqual(LiftRadar.keepUntil(noon, [told("2026-12-12T09:40:00+01:00"), told("2026-12-11T23:30:00Z")]), date("2026-12-12T11:30:00Z"))
         XCTAssertEqual(LiftRadar.keepUntil(noon, []), noon + 3600)
         XCTAssertEqual(LiftRadar.keepUntil(noon, nil), noon + 300)
-        XCTAssertTrue(LiftRadar.isFresh(date("2026-12-12T09:40:00+01:00"), now: noon))
-        XCTAssertFalse(LiftRadar.isFresh(date("2026-12-11T13:40:00+01:00"), now: noon))
+        XCTAssertTrue(LiftRadar.isFresh(told("2026-12-12T09:40:00+01:00"), now: noon))
+        XCTAssertFalse(LiftRadar.isFresh(told("2026-12-11T13:40:00+01:00"), now: noon))
         XCTAssertNil(LiftRadar.date("soon"))
         XCTAssertNotNil(LiftRadar.date("2026-12-23T09:41:05.093871+01:00"))
     }
@@ -133,7 +134,7 @@ final class OutdoorsLiftBusynessTests: XCTestCase {
         XCTAssertLessThanOrEqual(wait("2027-02-13T08:30:00Z", "cable_car"), 25)
         let l = [lift("A", "gondola"), lift("B", "gondola")]
         XCTAssertEqual(["06:00", "08:30", "21:30"].map { LiftRadar.waits(l, nil, at: date("2027-01-12T\($0):00Z"))[0] }, [120, Double(tuesday("08:30")) * 60, 120], "the usual wait at night, not none")
-        XCTAssertEqual(LiftRadar.waits(l, .init(open: [true, false], at: [.now, .now], updated: .now), at: date("2027-01-12T06:00:00Z")), [120, .infinity])
+        XCTAssertEqual(LiftRadar.waits(l, .init(open: [true, false], at: [.init(at: .now), .init(at: .now)], updated: .init(at: .now)), at: date("2027-01-12T06:00:00Z")), [120, .infinity])
     }
 
     func testReadsItsFilesAndAsksNoOneElse() throws {
@@ -147,16 +148,42 @@ final class OutdoorsLiftBusynessTests: XCTestCase {
         }
         let report = try XCTUnwrap(LiftRadar.report(Data(#"{"updated_at":"2026-12-12T09:40:00+01:00","lifts":[{"name":"U1 • Furgg - Sandiger Boden","type":"chairlift","status":"closed"},{"type":"x"}]}"#.utf8)))
         let ours = [lift("Furgg - Sandiger Boden", "chair_lift"), lift("Other", "gondola")], noon = date("2026-12-12T11:00:00Z")
-        XCTAssertEqual(LiftRadar.status(ours, [report], now: noon), .init(open: [false, nil], at: [date("2026-12-12T09:40:00+01:00"), nil], updated: date("2026-12-12T09:40:00+01:00")))
+        XCTAssertEqual(LiftRadar.status(ours, [report], now: noon), .init(open: [false, nil], at: [told("2026-12-12T09:40:00+01:00"), nil], updated: told("2026-12-12T09:40:00+01:00")))
         XCTAssertNil(LiftRadar.status(ours, [report], now: noon + 86400), "too old")
+    }
+
+    /// A resort without a time of its own (Davos, Engelberg): when LiftRadar read it.
+    func testWhenAReportIsFrom() throws {
+        func when(_ times: String) throws -> LiftRadar.Told? { try LiftRadar.report(Data("{\(times)\"lifts\":[]}".utf8))?.updated }
+        let read = #""fetched_at":"2026-12-12T09:40:00+01:00","#
+        XCTAssertEqual(try when(#""updated_at":null,"# + read), .init(at: date("2026-12-12T09:40:00+01:00"), isRead: true))
+        XCTAssertEqual(try when(#""updated_at":"2026-12-12T08:00:00+01:00","# + read), told("2026-12-12T08:00:00+01:00"))
+        XCTAssertNil(try when(#""updated_at":"soon","# + read))
+        XCTAssertNil(try when(""))
+        let same = date("2026-12-12T09:40:00+01:00")
+        XCTAssertEqual([LiftRadar.Told(at: same), .init(at: same, isRead: true)].min()?.isRead, true, "of the same time, the one that is not the resort's is said to be so")
+    }
+
+    /// A lift by its brand, beside one of the same two ends: the first Matterhorn Express, not the ones further up.
+    func testMatchesALiftByItsBrand() throws {
+        let area = try SportParsing.area(RepoFiles.data("ski/zermatt-breuil-cervinia.json"), id: "zermatt-breuil-cervinia", sport: .ski)
+        var furi = Array(theirs.prefix(2))
+        furi[1].status = "closed"
+        let match = LiftRadar.match(area.lifts, furi), open = match.map { $0.map { furi[$0].status == "open" } }
+        func nth(_ name: String) throws -> Int { try XCTUnwrap(area.lifts.firstIndex { $0.name == name }, name) }
+        XCTAssertEqual(try ["Matterhorn Express 1", "Matterhorn Express 2", "Matterhorn Express 3", "Matterhorn Express 4", "Zermatt - Furi"].map { match[try nth($0)] }, [0, nil, nil, nil, 1])
+        // the old cable car stays closed, the station does not
+        let i = try nth("Zermatt - Furi"), old = area.lifts[i]
+        XCTAssertFalse(SkiDay.isShut(area, .init(lift: i, name: old.name, kind: old.kind, at: old.bottom, km: 1), open: open))
     }
 
     func testTheLineOfALift() {
         let at = date("2027-01-12T08:30:00Z"), night = date("2027-01-12T21:30:00Z"), m = LiftRadar.wait("gondola", at: at), l = lift("A", "gondola")
-        func line(_ open: Bool?, _ now: Date, _ l: SportLift) -> [String?] { let x = LiftRadar.line(l, open: open, updated: at - 600, now: now); return [x.text, x.source] }
+        func line(_ open: Bool?, _ now: Date, _ l: SportLift) -> [String?] { let x = LiftRadar.line(l, open: open, told: .init(at: at - 600), now: now); return [x.text, x.source] }
         XCTAssertEqual(line(true, at, l), ["Open · about \(m) min wait (estimate)", "infosnow via LiftRadar · 09:20"])
         XCTAssertEqual(line(nil, at, l), ["About \(m) min wait (estimate)", nil])
         XCTAssertEqual(line(false, at, l)[0], "Closed")
+        XCTAssertEqual(LiftRadar.line(l, open: false, told: .init(at: at - 600, isRead: true), now: at).source, "infosnow via LiftRadar · read 09:20")
         XCTAssertEqual(line(true, night, l)[0], "Open")
         XCTAssertEqual(line(nil, night, l)[0], "Outside the usual opening hours")
         XCTAssertEqual(LiftRadar.asOf(at, now: at + 86400), "12 Jan, 09:30")

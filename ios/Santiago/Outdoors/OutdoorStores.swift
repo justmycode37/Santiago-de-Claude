@@ -141,6 +141,9 @@ struct OutdoorStores: ViewModifier {
             }
             .onChange(of: outdoors.locationNeeds(isPrecise: app.location.isPrecise), initial: true) { _, needs in app.location.want(needs, for: "outdoors") }
             .onChange(of: app.location.isAuthorized && app.location.isPrecise, initial: true) { _, may in outdoors.hikes.know(may) }
+            .onChange(of: app.journeys.isOnline) { _, isOnline in
+                if isOnline { for s in [outdoors.ski, outdoors.bike] { Task { await s.cameOnline() } } }
+            }
             .onChange(of: outdoors.ski.recorder.isOn) { _, _ in outdoors.ski.wake() }
             .onChange(of: outdoors.bike.recorder.isOn) { _, _ in outdoors.bike.wake() }
             .onChange(of: scenePhase) { _, phase in
@@ -301,6 +304,7 @@ extension SkiDayStore.Services {
                     return SkiDay.Stop(metres: near.first?.distance ?? .infinity, hasTrain: near.contains { $0.stop.mode == .train })
                 }
             },
+            named: { await Self.named() },
             here: here,
             awaitHere: {
                 guard app.location.isAuthorized, !app.location.isCurrent else { return }
@@ -318,5 +322,9 @@ extension SkiDayStore.Services {
             },
             maxWalkMin: { app.settings.settings.effective.maxWalkMin },
             trouble: { app.journeys.reason($0) })
+    }
+
+    @concurrent private nonisolated static func named() async -> [SkiDay.NamedStop] {
+        await PlatformStore.shared.pack().map(SkiDay.named) ?? []
     }
 }

@@ -90,9 +90,9 @@ foot of the map over the sheet it came from (`SportWayScreen`, `Design/MapPanel.
   Privacy, and stops it for the day (`SportRecorder.stoppedOn`). These numbers are in the privacy text and in app-store.md too.
 - `LiftStates`: "Lift busyness", off until switched on. Only then LiftRadar is asked, about the areas in view or on the way, once
   an hour each; or, off, about the one area whose lifts were asked for by a tap in Ski day (`allow`), and only Ski day shows that answer.
-  Requests carry nothing of the traveller.
+  Requests carry nothing of the traveller. A state's time is the resort's own, else (`Told.isRead`) when LiftRadar read it, and is said to be that.
 - `SiteFiles`: the areas come from the web app's site, one file at a time. A copy under a day old is used as it is, an older one when
-  the site does not answer.
+  the site does not answer. What could not be read, the list of areas or the piste maps, is read again back online (`SportStore.cameOnline`).
 
 ## Ski day
 
@@ -101,6 +101,7 @@ The rules and their numbers are in the website's docs/ski.md, "Ski day"; here th
 (`SkiAreasScreen`) and where from and when, which go along from one area to the next; `SkiDayStore` is the day in one area (`SkiDayScreen`).
 
 - **Opened** by `Outdoors.openSkiDay(from:)` (`SearchStore.openSkiDay`), which opens `.outdoor(.skiDay(nil))`, the list; `.skiDay(areaID)` is an area. Skiing has to be on.
+- **The search** (`SkiDay.areas`) goes by the areas' names, and by the stops in them once those are read (`SkiDays.stops`).
 - **Asked**: one plan for each of at most five stations, "arrive by" the time at the lift; then the last connection for the station on show, and for
   another one once it is tapped. A changed time waits 0.6 s for the wheels to come to rest.
 - **The start** is the trip's (not while a journey is followed), else where you are now: up to 5 s are waited for a new position, and one

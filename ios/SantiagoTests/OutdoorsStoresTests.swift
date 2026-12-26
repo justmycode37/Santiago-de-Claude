@@ -442,6 +442,32 @@ final class OutdoorsStoresTests: XCTestCase {
         await wait("the day") { s.watching == .measure }
     }
 
+    /// Back online, what could not be read is read: the piste maps alone too, and nothing twice.
+    func testBackOnline() async {
+        nonisolated final class Net: @unchecked Sendable { var isUp = false, list = false, asked: [String] = [] }
+        let net = Net(), all = Self.ski
+        let s = SportStore(.ski, recorder: SportRecorder(.ski, defaults: defaults, folder: folder), lifts: LiftStates(defaults: defaults, fetch: { _ in throw URLError(.notConnectedToInternet) }),
+                           files: SiteFiles { path in
+                               await MainActor.run { net.asked.append(path) }
+                               return net.isUp || (net.list && path != "ski/maps.json") ? all[path].map { Data($0.utf8) } : nil
+                           }, now: { Self.noon }, you: { Self.hut })
+        await s.cameOnline()
+        XCTAssertEqual(net.asked, [], "the add-on is off")
+        s.setOn(true)
+        await s.ready()
+        XCTAssertTrue(s.areas.isEmpty)
+        net.list = true
+        await s.cameOnline()
+        XCTAssertEqual(s.areas.count, 1)
+        XCTAssertNil(s.pisteMap)
+        net.isUp = true
+        await s.cameOnline()
+        XCTAssertEqual(s.pisteMap?.area, "test")
+        let maps = net.asked.count(where: { $0 == "ski/maps.json" })
+        await s.cameOnline()
+        XCTAssertEqual(net.asked.count(where: { $0 == "ski/maps.json" }), maps)
+    }
+
     /// Not on a train past the runs, nor at night beside one; but what goes on goes on, and what is asked for begins.
     func testWhenItMayBegin() async {
         final class Clock { var now = Date(); var isAboard = false }

@@ -8,9 +8,9 @@ nonisolated enum SkiDayLifts: Hashable, Sendable {
     /// LiftRadar does not know the area, or gave no answer.
     case unknown
     /// Its reports are of yesterday, or of before the lifts run in the morning, when all are closed.
-    case notYet(Date)
+    case notYet(LiftRadar.Told)
     /// The names of those that are open and closed right now. `isToday`: the day that is planned is today.
-    case known(open: [String], closed: [String], isToday: Bool, asOf: Date)
+    case known(open: [String], closed: [String], isToday: Bool, asOf: LiftRadar.Told)
 
     /// - Parameters:
     ///   - isAnswered: LiftRadar was asked and has answered; `status` nil then: it knows nothing

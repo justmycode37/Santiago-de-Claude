@@ -40,7 +40,8 @@ final class SportStore {
     /// Further out than this the map shows no runs and trails.
     static let minZoom = 9.5
 
-    private var maps: [String: [PisteMap]] = [:]
+    /// nil: not read, or not to be had.
+    private var maps: [String: [PisteMap]]?
     @ObservationIgnored private var starting: Task<Void, Never>?
     @ObservationIgnored private var loading: [String: Task<SportArea?, Never>] = [:]
     /// Areas asked for because you are there: once, and again when the app is started anew.
@@ -88,11 +89,11 @@ final class SportStore {
     private func start() {
         starting = Task { [weak self, files, sport] in
             async let list = Self.read(files, "\(sport.rawValue)/areas.json") { try SportParsing.areas($0) }
-            async let maps = sport == .ski ? Self.read(files, "ski/maps.json") { try PisteMap.parse($0) } : nil
+            async let maps = Self.maps(files, sport)
             let (areas, pictures) = await (list, maps)
             guard let self, !Task.isCancelled else { return }
             self.areas = areas ?? []
-            self.maps = pictures ?? [:]
+            self.maps = pictures
             // (while little is asked for, the next fix can be long in coming)
             if let p = place { arrive(around(p)) }
             look()
@@ -106,7 +107,7 @@ final class SportStore {
         recorder.save()
         recorder.reset()
         lifts?.forget()
-        (starting, loading, areas, loaded, inView, maps) = (nil, [:], [], [:], [], [:])
+        (starting, loading, areas, loaded, inView, maps) = (nil, [:], [], [:], [], nil)
         (asked, tried, welcomed) = ([], [], [])
         (welcome, way, picked, pisteMap, isShown) = (nil, nil, nil, nil, false)
         (here, seen, watch, showsYou) = (nil, nil, SportWatch(patience: patience), false)
@@ -123,6 +124,18 @@ final class SportStore {
             start()
             await starting?.value
         }
+    }
+
+    /// There is a network again: what could not be read without one is read now, the list of areas and the piste maps.
+    func cameOnline() async {
+        await ready()
+        guard isOn, sport == .ski, maps == nil, let read = await Self.maps(files, sport), isOn else { return }
+        maps = read
+        if let p = place { arrive(around(p)) }
+    }
+
+    private static func maps(_ files: SiteFiles, _ sport: Sport) async -> [String: [PisteMap]]? {
+        sport == .ski ? await read(files, "ski/maps.json") { try PisteMap.parse($0) } : nil
     }
 
     @concurrent
@@ -176,7 +189,7 @@ final class SportStore {
     }
 
     /// The lift company's piste maps of an area.
-    func pisteMaps(_ area: String) -> [PisteMap] { maps[area] ?? [] }
+    func pisteMaps(_ area: String) -> [PisteMap] { maps?[area] ?? [] }
 
     // MARK: Where you are
 
@@ -303,7 +316,7 @@ final class SportStore {
         let near = around.at(margin: SportGeo.margin)
         _ = ask(near)
         greet(around)
-        let picked = PisteMap.pick(maps, areas: near.map(\.id), at: around.point)
+        let picked = PisteMap.pick(maps ?? [:], areas: near.map(\.id), at: around.point)
         if picked?.area != pisteMap?.area || picked?.map != pisteMap?.map { pisteMap = picked }
     }
 

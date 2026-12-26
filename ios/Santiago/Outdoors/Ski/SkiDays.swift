@@ -13,6 +13,8 @@ final class SkiDays {
     private var start: JourneyEnd?
     /// When, from the day before this one.
     @ObservationIgnored private var at: Date?
+    /// Until they are there, the areas are found by their own names.
+    private var stops: [SkiDay.NamedStop] = []
     private let ski: SportStore
     private let services: SkiDayStore.Services
 
@@ -22,6 +24,7 @@ final class SkiDays {
     func open(from place: JourneyEnd?) {
         day?.close()
         (start, at, query, day) = (place, day?.at ?? at, "", nil)
+        if stops.isEmpty { Task { stops = await services.named() } }
     }
 
     /// The day in an area.
@@ -38,6 +41,6 @@ final class SkiDays {
 
     /// The areas to choose from, the nearest to the start, to you or to the middle of the map first.
     func areas(mapCentre: SportPoint) -> [(area: SportAreaInfo, km: Double)] {
-        SkiDay.areas(ski.areas, named: query, near: from.map { SportPoint($0.coordinate) } ?? ski.position ?? mapCentre)
+        SkiDay.areas(ski.areas, named: query, near: from.map { SportPoint($0.coordinate) } ?? ski.position ?? mapCentre, stops: stops)
     }
 }

@@ -270,12 +270,14 @@ private struct SkiDayPlan: View {
                 let walk = last.flatMap { $0.durationS >= 60 ? String(localized: "then \(SportText.minutes(Double($0.durationS))) on foot") : nil }
                 Text(line: [stop.stopName, walk].compactMap { $0 }.joined(separator: " · ")).type(14, line: 19).foregroundStyle(Palette.ink2).padding(.top, 4)
             }
-            if let since = day.closedAsOf(choice) { Text("Closed as of \(SwissTime.clock(since)).").type(16, 600).foregroundStyle(Palette.alarm).padding(.top, 8) }
+            if let told = day.closedAsOf(choice) { closed(SwissTime.clock(told.at), isRead: told.isRead).type(16, 600).foregroundStyle(Palette.alarm).padding(.top, 8) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.top, 8)
         .padding(.horizontal, 16)
     }
+
+    private func closed(_ clock: String, isRead: Bool) -> Text { isRead ? Text("Closed when read at \(clock).") : Text("Closed as of \(clock).") }
 
     private func figure(_ label: LocalizedStringKey, _ value: String) -> some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -300,7 +302,7 @@ private struct SkiDayPlan: View {
         }
     }
 
-    private func credit(_ at: Date) -> Text { Text(line: "infosnow via LiftRadar · \(SwissTime.clock(at))") }
+    private func credit(_ t: LiftRadar.Told) -> Text { Text(line: LiftRadar.credit(t, SwissTime.clock(t.at))) }
 
     private func both(_ name: Text, _ line: Text) -> some View {
         Group { name.type(14.5, 700, line: 20); line.type(12, line: 16).foregroundStyle(Palette.ink3) }
