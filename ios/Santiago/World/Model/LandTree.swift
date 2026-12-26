@@ -94,6 +94,9 @@ nonisolated struct LandTree: Sendable {
     private(set) var haste = 0.0
     /// How much there is of the fine strokes on rock: they go and come within half a second.
     private(set) var strokes: Float = 1
+    /// For films made frame by frame: where the eye comes past in the whole shot, on Mercator's map and metres above the sea. The land is then as fine from the first
+    /// frame to the last as the nearest of these places asks for, and never changes its shape: a level that gives way to the next shows on a cliff.
+    var path: [(x: Double, y: Double, sea: Double)] = []
     private var last = (x: 0.0, y: 0.0, time: -1.0)
     private var panDir = SIMD2<Double>.zero
 
@@ -171,6 +174,7 @@ nonisolated struct LandTree: Sendable {
         if strokes != fine { strokes += max(-0.04, min(0.04, fine - strokes)); moving = true }
         let off = max(0.25, error * strain), eye = frame.eye, anchor = frame.anchor
         let land = DatedSet.land.now, landTable = WorldIndex.app?.landTable(day: land.day, version: land.version)
+        let stands = path.map { SIMD3(($0.x - anchor.x) / anchor.metre, (anchor.y - $0.y) / anchor.metre, frame.up($0.sea)) }
         let roots = LandGrid.bounds(Self.first)
         for y in roots.y { for x in roots.x {
             let k = TileKey(Self.first, x, y)
@@ -208,7 +212,7 @@ nonisolated struct LandTree: Sendable {
                 }
                 let b = square.box(frame, x == 0 ? 0 : 0.5, y == 0 ? 0 : slot.waist, x == 0 ? 0.5 : 1, y == 0 ? slot.waist : 1, low, high), d = b.away(eye)
                 guard b.isSeen(frame, d) else { continue }
-                if level < Self.last, d < next, !empty.contains(child), LandGrid.exists(child), (child.level < 10 || landTable?.contains(child) != false) {
+                if level < Self.last, stands.isEmpty ? d < next : stands.contains(where: { b.away($0) < next }), !empty.contains(child), LandGrid.exists(child), (child.level < 10 || landTable?.contains(child) != false) {
                     if there != nil { stack.append(child); continue }
                     wishes.append(TileQueue.Wish(key: child, rank: landRank(level + 1, away: d, box: b, frame: frame)))
                     if level + 1 < Self.last {
@@ -227,7 +231,7 @@ nonisolated struct LandTree: Sendable {
             p.place = SIMD4(Float(west - eye.x), Float(north - eye.y), Float(wide), Float(tall))
             let hang = max(0.5, Double(slot.steps.edge) * 1.5, LandGrid.nominal(level) * 1.5)
             p.heights = SIMD4(Float((Double(slot.low) - frame.shift) * frame.order - eye.z), slot.range * Float(frame.order), Float(frame.order), Float(hang * frame.order))
-            p.morph = SIMD4(level == Self.first ? 1e9 : Float(mine * 0.7), Float(1 / (mine * 0.3)), Float(shown * shown * (3 - 2 * shown)), strokes)
+            p.morph = SIMD4(level == Self.first || !path.isEmpty ? 1e9 : Float(mine * 0.7), Float(1 / (mine * 0.3)), Float(shown * shown * (3 - 2 * shown)), strokes)
 
             let drawn = Int(slot.parts[15].first + slot.parts[15].count), closed = drawn < Int(slot.parts[16].first) && !isOpen(key) ? drawn..<Int(slot.parts[16].first) : nil
             if own == 15 { p.cut = SIMD4(-1, -1, 1, 1); add(p, slot, square, frame, nil, closed) } else {
@@ -268,7 +272,7 @@ nonisolated struct LandTree: Sendable {
 
         // Slowly up, before there are too many, and more slowly down: it must not swing, and as the levels blend by distance nothing jumps.
         let before = strain, load = Double(triangles) / Double(isLight ? Budget.light.land : Self.most), least = Self.strain(haste: haste)
-        if load > 0.86 { strain = min(4, strain * (load > 0.95 ? 1.06 : 1.03)) } else if strain < least { strain = min(least, strain * 1.03) } else if load < 0.72, strain > least { strain = max(least, strain * 0.99) }
+        if !path.isEmpty { strain = 1 } else if load > 0.86 { strain = min(4, strain * (load > 0.95 ? 1.06 : 1.03)) } else if strain < least { strain = min(least, strain * 1.03) } else if load < 0.72, strain > least { strain = max(least, strain * 0.99) }
         // (it goes on when the map has stopped: at rest there is nothing left to change)
         if strain != before { moving = true }
     }

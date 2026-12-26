@@ -225,7 +225,8 @@ final class CablewayPart: WorldPart {
 
 /// The app's cableways, read once: for what is drawn of them, and for what hangs on them.
 final class CablewayRopes {
-    static let shared = CablewayRopes()
+    /// (another one only where no app is round this: the tour's film)
+    static var shared = CablewayRopes()
     private(set) var index: CablewayIndex?
     /// The cableways the ski map draws a line for, by their numbers, and whether they are closed; and another number whenever these are others.
     var lifts: [Int: Bool] = [:] { didSet { if lifts != oldValue { version += 1 } } }

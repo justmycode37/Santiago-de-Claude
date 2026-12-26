@@ -60,11 +60,11 @@ struct MapPage: View {
 
     /// (while the sheet is pulled down again, the map behind it moves)
     private var isCovered: Bool {
-        app.page != .map || app.searching || app.menu.isOpen || app.showAR || app.station3D != nil || outdoors.openMap != nil || app.showSettings || app.showOnboarding || (app.detent == .large && app.sheetIsUp(search) && app.sheetHeight >= screen.height - screen.top - 24)
+        app.page != .map || app.searching || app.menu.isOpen || app.showAR || app.station3D != nil || outdoors.openMap != nil || app.showSettings || app.isTouring || (app.detent == .large && app.sheetIsUp(search) && app.sheetHeight >= screen.height - screen.top - 24)
     }
 
-    /// (not under a sheet: over its upper edge a strip of the map is seen)
-    private var away: MapModel.Away { app.showAR || app.station3D != nil || outdoors.openMap != nil ? .under : app.page != .map ? .page : .no }
+    /// (not under a sheet: over its upper edge a strip of the map is seen. The tour has the phone for its film: nothing of the map is made or fetched before it is over)
+    private var away: MapModel.Away { app.isTouring || app.showAR || app.station3D != nil || outdoors.openMap != nil ? .under : app.page != .map ? .page : .no }
 
     private func addLayers() {
         guard app.map.layers.isEmpty else { return }
