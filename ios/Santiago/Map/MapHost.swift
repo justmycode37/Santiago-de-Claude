@@ -70,8 +70,9 @@ final class MapHost: NSObject {
         map.minimumZoomLevel = MapZoom.min
         map.maximumZoomLevel = MapZoom.max
         map.maximumPitch = MapZoom.pitch
-        // Switzerland and round it, wide enough for a journey from abroad
-        map.maximumScreenBounds = MLNCoordinateBounds(sw: CLLocationCoordinate2D(latitude: 40, longitude: 0), ne: CLLocationCoordinate2D(latitude: 53, longitude: 17))
+        // (as far as it may ever go: `MapEye.land` says how far that is now)
+        let all = MapEye.abroad
+        map.maximumScreenBounds = MLNCoordinateBounds(sw: CLLocationCoordinate2D(latitude: all.south, longitude: all.west), ne: CLLocationCoordinate2D(latitude: all.north, longitude: all.east))
         map.preferredFramesPerSecond = .maximum
         map.isUserInteractionEnabled = false // (`MapTouches` has the fingers, and `MapSteer` the camera)
         map.showsLogoView = false // (`MapCredit` says who it is from, MapControls has the compass)
@@ -153,6 +154,25 @@ final class MapHost: NSObject {
         settleSoon()
     }
     private static let withSheet = 0.5
+
+    /// A journey is shown, or none any more, and the map ends elsewhere (`setMaxBounds` in src/app/journey-map.ts): it goes on to a journey abroad it was sent to
+    /// before it might go so far, and is back at home at once.
+    func landChanged() {
+        steer.set(land: model.land)
+        guard isReady, along == nil, !isHeld else { return }
+        let coming = move.flatMap { $0.end > CACurrentMediaTime() ? $0.make : nil }
+        if let coming, steer.glide != nil { steer.aim(goal(coming())); return }
+        func eye(_ c: Camera, _ land: GeoBox) -> MapEye { MapEye(c, size: size, edges: model.insets.vector, land: land) }
+        if model.showsJourney {
+            guard coming == nil, let make = lastFit?.make, !eye(make(), model.land).sees(as: eye(seen, model.land)) else { return }
+            perform(make, duration: Self.fitTakes, curve: .flight())
+        } else {
+            let to = coming?() ?? Camera(center: frame.center, zoom: chosenZoom, heading: frame.heading, pitch: frame.pitch)
+            if !eye(to, model.land).sees(as: eye(to, MapEye.abroad)) { place(to) }
+        }
+    }
+    /// Seconds of the way to a box.
+    static let fitTakes = 0.7
     private var wasFree = CGRect.zero
     var isAtRest: Bool { !isMoving && move == nil }
 
@@ -238,7 +258,7 @@ final class MapHost: NSObject {
     private func place(_ c: Camera, over: CLLocationCoordinate2D? = nil) {
         if c.pitch > 0 { makeWorld(); world?.fly(to: over ?? c.center, takes: 0, evenly: over != nil) }
         stopDolly()
-        steer.put(MapEye(outOfTheWay(c), size: size, edges: model.insets.vector))
+        steer.put(MapEye(outOfTheWay(c), size: size, edges: model.insets.vector, land: model.land))
         lay(steer.eye.shot, model.insets.vector)
         guard isReady else { return }
         moved()
@@ -346,7 +366,7 @@ final class MapHost: NSObject {
     /// `steer` goes on from where the camera is.
     private func takeOver() {
         steer.isCalm = UIAccessibility.isReduceMotionEnabled
-        if !steer.isMoving { steer.put(MapEye(seen, size: size, edges: map.contentInset.vector)) }
+        if !steer.isMoving { steer.put(MapEye(seen, size: size, edges: map.contentInset.vector, land: model.land)) }
     }
 
     private func drive(_ d: MapDolly) {

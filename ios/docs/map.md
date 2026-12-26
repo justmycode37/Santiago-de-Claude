@@ -68,6 +68,8 @@ app.map.follow = .location                     // .none, .location, .heading
   things move with every sheet: what the camera goes along with, what it was sent to, and a stop or place that is chosen and would be under the sheet
   (`MapHost.keepInSight`). What it was sent to holds until a finger moves the map or the sheet (`sheetPulled`), it is sent elsewhere, or something else
   is open (`MapModel.page`); never for a time, which a busy phone would let pass before the sheet has found its height. MapLibre's content inset is therefore that of the camera, which may be an older one than `insets`.
+- The map ends a little way round Switzerland (`MapEye.home`), and far abroad while a journey is shown (`MapModel.showsJourney`, `MapEye.abroad`), as on the web. One it was sent to a moment
+  before it goes on to (`MapHost.landChanged`); without a journey it is back at once.
 - Moves are `MapSteer`'s (pure, tested), a frame at a time and with the web's curves: `.smooth` is `easeTo`, `.flight` is `flyTo` at 1.4 times its speed. What goes
   on steadily (`.linear`), goes along with something or with the sheet is `MapDolly`'s: from the place and at the pace the camera has.
 - Before the map has a size, moves are kept and made then.

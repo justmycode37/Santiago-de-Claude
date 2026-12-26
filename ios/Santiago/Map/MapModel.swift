@@ -113,8 +113,9 @@ final class MapModel {
     /// Something lies over the whole map (the sheet pulled all the way up, the AR camera): what moves on it stands still
     /// meanwhile. The shell sets it.
     var isCovered = false { didSet { if isCovered != oldValue { host?.sightChanged() } } }
-    /// Connections, or the trip that is followed, are drawn: other lines keep quiet. `JourneyMapLayer` sets it.
-    var showsJourney = false
+    /// Connections, or the trip that is followed, are drawn: other lines keep quiet, and the map goes as far as they may. `JourneyMapLayer` sets it.
+    var showsJourney = false { didSet { if showsJourney != oldValue { host?.landChanged() } } }
+    var land: GeoBox { showsJourney ? MapEye.abroad : MapEye.home }
     /// Nothing of the map can be seen: the camera, a station in 3D or a piste map lies over the whole screen, which need the phone for themselves. The shell
     /// sets it.
     var isAway = false { didSet { if isAway != oldValue { host?.awayChanged() } } }
@@ -321,7 +322,7 @@ final class MapModel {
         viewChosen = true
         moves += 1
         endFollowing()
-        run { $0.fit(box, maxZoom: maxZoom, room: room, duration: animated ? 0.7 : 0) }
+        run { $0.fit(box, maxZoom: maxZoom, room: room, duration: animated ? MapHost.fitTakes : 0) }
     }
 
     /// `fit` would change nothing worth a move: all the points are seen, about as large as they could be.

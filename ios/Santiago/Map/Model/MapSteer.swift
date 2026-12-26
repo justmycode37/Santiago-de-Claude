@@ -173,10 +173,13 @@ nonisolated struct MapSteer: Sendable {
     }
 
     /// What it is on its way to is somewhere else now (the sheet moved meanwhile): there at the same moment.
-    mutating func aim(_ goal: MapGlide.Goal) { glide = glide?.aimed(goal) }
+    mutating func aim(_ goal: MapGlide.Goal) { glide = glide?.aimed(goal, land: eye.land) }
 
     /// It stands where it is.
     mutating func stop() { glide = nil }
+
+    /// The map ends elsewhere: it is inside of that at once.
+    mutating func set(land: GeoBox) { eye.set(land: land) }
 
     /// Somewhere else at once, or on another screen.
     mutating func put(_ e: MapEye) { (eye, glide) = (e, nil) }

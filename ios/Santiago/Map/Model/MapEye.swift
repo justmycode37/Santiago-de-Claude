@@ -13,8 +13,11 @@ nonisolated struct MapEye: Equatable, Sendable {
     /// −180…180.
     private(set) var heading: Double
     private(set) var pitch: Double
+    /// Where the map ends.
+    private(set) var land: GeoBox
 
-    init(_ shot: MapShot, size: SIMD2<Double>, edges: SIMD4<Double> = .zero) {
+    init(_ shot: MapShot, size: SIMD2<Double>, edges: SIMD4<Double> = .zero, land: GeoBox = home) {
+        self.land = land
         (self.size, self.edges, place, zoom, heading, pitch) = (size, edges, Self.square(shot.center), shot.zoom, Self.turned(shot.heading), min(max(shot.pitch, 0), MapZoom.pitch))
         hold()
     }
@@ -77,12 +80,15 @@ nonisolated struct MapEye: Equatable, Sendable {
     }
 
     mutating func set(size s: SIMD2<Double>) { size = s; hold() }
+    mutating func set(land l: GeoBox) { land = l; hold() }
+
+    /// The same is seen, as far as one can tell.
+    func sees(as o: MapEye) -> Bool { let d = point(of: o.place) - middle; return abs(zoom - o.zoom) < 0.01 && d.x * d.x + d.y * d.y < 1 }
 
     // MARK: Its limits
 
-    /// Where the map ends (the web's `maxBounds`): what is free never shows more.
-    static let land = GeoBox(west: 4.5, south: 44.9, east: 12.2, north: 48.6)
-    private static let from = square(.init(latitude: land.north, longitude: land.west)), to = square(.init(latitude: land.south, longitude: land.east))
+    /// Where the map ends (the web's `maxBounds`), and where while a journey is shown, which may be one abroad: what is free never shows more.
+    static let home = GeoBox(west: 4.5, south: 44.9, east: 12.2, north: 48.6), abroad = GeoBox(west: 0, south: 40, east: 17, north: 53)
 
     private mutating func hold() {
         guard size.x > 0, size.y > 0 else { return }
@@ -91,14 +97,15 @@ nonisolated struct MapEye: Equatable, Sendable {
 
     /// The nearest a camera may be to a place and a zoom.
     func held(_ p: SIMD2<Double>, _ z: Double) -> (place: SIMD2<Double>, zoom: Double) {
-        let zoom = min(max(z, MapZoom.min), MapZoom.max), land = Self.to - Self.from
+        let from = Self.square(.init(latitude: land.north, longitude: land.west)), to = Self.square(.init(latitude: land.south, longitude: land.east))
+        let zoom = min(max(z, MapZoom.min), MapZoom.max)
         let half = SIMD2(size.x - edges[1] - edges[3], size.y - edges[0] - edges[2]) / 2 / (MapZoom.tile * exp2(zoom))
         // (less land than screen: nearer, over the middle of it)
-        let scale = 2 * half / land
+        let scale = 2 * half / (to - from)
         if scale.max() > 1 {
-            let mid = (Self.from + Self.to) / 2
+            let mid = (from + to) / 2
             return (SIMD2(scale.x > 1 ? mid.x : p.x, scale.y > 1 ? mid.y : p.y), zoom + log2(scale.max()))
         }
-        return (SIMD2(min(max(p.x, Self.from.x + half.x), Self.to.x - half.x), min(max(p.y, Self.from.y + half.y), Self.to.y - half.y)), zoom)
+        return (SIMD2(min(max(p.x, from.x + half.x), to.x - half.x), min(max(p.y, from.y + half.y), to.y - half.y)), zoom)
     }
 }

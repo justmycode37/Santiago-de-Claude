@@ -1069,6 +1069,22 @@ struct MapHostTests {
         }
     }
 
+    /// It is fitted to a journey abroad before that is on the map, at once or on the way: it goes there, and is at home again as the journey goes.
+    @Test(arguments: [true, false]) func theMapGoesAbroadWithAJourney(_ isAnimated: Bool) async throws {
+        #expect(await until { layer.settled > 0 })
+        try await inWindow {
+            let ends = [Self.c(2.3735, 48.8443), Self.c(4.8594, 45.7606)]
+            func isWhole() -> Bool { ends.allSatisfy { host.freeRect.contains(host.view.point(for: $0)) } }
+            model.setCamera(center: Self.hb, zoom: 8, duration: 0)
+            model.fit(ends, maxZoom: 14, animated: isAnimated)
+            #expect(!isWhole())
+            model.showsJourney = true
+            #expect(await until { host.isAtRest && host.debugLands == nil && isWhole() })
+            model.showsJourney = false
+            #expect(!isWhole() && host.view.coordinate(at: CGPoint(x: 0, y: host.freeRect.midY)).longitude > MapEye.home.west - 0.01)
+        }
+    }
+
     private func twoTaps() {
         for _ in 0..<2 { let t = CACurrentMediaTime(); host.touched(.start, [.init(id: 1, at: SIMD2(200, 300))], at: t); host.touched(.end, [], at: t + 0.04) }
     }

@@ -111,8 +111,11 @@ nonisolated struct MapGlide: Sendable {
 
     var end: Double { start + takes }
 
-    func aimed(_ goal: Goal) -> MapGlide {
-        switch way {
+    /// - Parameter land: where the map ends now
+    func aimed(_ goal: Goal, land: GeoBox) -> MapGlide {
+        var from = from
+        from.set(land: land)
+        return switch way {
         case .flight, .dive: MapGlide(flying: from, to: goal, at: start, takes: takes)
         case .still, .straight: MapGlide(from, to: goal, at: start, takes: takes, pace: pace)
         }

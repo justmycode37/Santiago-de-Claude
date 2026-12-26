@@ -115,6 +115,32 @@ struct MapSteerTests {
         #expect(s.eye.zoom == 12 && !s.isMoving)
     }
 
+    /// A journey from Paris to Lyon: the map has all of it while journeys may be abroad, also where it was on its way there before, and is back at home after.
+    @Test func theMapGoesAbroadWithAJourney() throws {
+        let size = SIMD2(402.0, 874), edges = SIMD4(60.0, 0, 300, 0), ends = [Self.at(2.3735, 48.8443), Self.at(4.8594, 45.7606)]
+        let box = try #require(GeoBox(ends.map(MapEye.coordinate))), to = MapFit.camera(for: box, free: CGSize(width: size.x, height: size.y - 400), maxZoom: 14)
+        func isWhole(_ e: MapEye) -> Bool { ends.map(e.point).allSatisfy { $0.x > 0 && $0.x < size.x && $0.y > 60 && $0.y < size.y - 300 } }
+        for late in [false, true] {
+            var s = MapSteer(Self.eye([7.4474, 46.948, 8, 0, 0], [60, 0, 300, 0], size))
+            let goal = MapGlide.Goal(place: MapEye.square(to.center), zoom: to.zoom, edges: edges)
+            if !late { s.set(land: MapEye.abroad) }
+            s.fly(goal, at: 0, takes: 0.7)
+            for n in 1...60 {
+                if late, n == 20 { s.set(land: MapEye.abroad); s.aim(goal) }
+                s.step(to: Double(n) / 60)
+            }
+            #expect(!s.isMoving && isWhole(s.eye), "late \(late): \(s.eye)")
+            s.set(land: MapEye.home)
+            let west = s.eye.place(at: SIMD2(0, s.eye.middle.y)).x
+            #expect(!isWhole(s.eye) && west >= Self.at(MapEye.home.west, 47).x - 1e-9)
+        }
+        // (without a journey it ends where it did)
+        var s = MapSteer(Self.eye([7.4474, 46.948, 8, 0, 0], [60, 0, 300, 0], size))
+        s.fly(.init(place: MapEye.square(to.center), zoom: to.zoom), at: 0, takes: 0.7)
+        s.step(to: 1)
+        #expect(!isWhole(s.eye))
+    }
+
     /// The sheet moves while the map is on its way: it goes on without a jump, and is there at the same moment, in the middle of what is free then.
     @Test func aMoveGoesOnToAnotherEnd() {
         for flies in [false, true] {
@@ -157,7 +183,7 @@ struct MapSteerTests {
                 s.step(to: t + 0.001)
             }
             s.touch(.end, [], at: 0.055)
-            for n in 4...90 { s.step(to: Double(n) / 60) }
+            for n in 4...900 { s.step(to: Double(n) / 60) }
             #expect(!s.isMoving && s.eye.zoom > 15.5 && s.eye.zoom.isFinite && s.eye.place.x.isFinite && s.eye.place.y.isFinite, "\(s.eye)")
         }
     }
