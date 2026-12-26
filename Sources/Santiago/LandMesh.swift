@@ -606,13 +606,11 @@ nonisolated extension LandSheet {
         blob.read(2, as: LandMesh.Point.self) { all16 in
             guard let p = all16.baseAddress else { return }
             // The foot of a step (`LandCut`) lies on the line between the flat way and the step, on the coarser tile too, and there it was chance which of the two was found: white teeth stood in the rock behind a gallery. What counts is the step,
-            // so it is also asked a little further up the slope, eight of the coarser tile's smallest steps: 10 cm on level 16. And the way before it is no step: where one was found for that, it is asked as far down from it, or a dark seam lay along the foot.
-            func sure(_ s: LandSheet.Spot, _ q: LandMesh.Point, _ u: Double, _ w: Double) -> LandSheet.Spot {
-                let isStep = q.wall == 2
-                guard isStep || q.wall == 0 && s.wall > 1 else { return s }
-                let down = isStep ? SIMD2(Double(q.lean.x), Double(q.lean.y)) : SIMD2(Double(s.lean.x), Double(s.lean.y)) * 127, long = (down.x * down.x + down.y * down.y).squareRoot(), far = (isStep ? -8.0 : 8) / 32767
-                guard long > 13, let t = above.find(u + down.x / long * far, w - down.y / long * far, over, small, big) else { return s }
-                return (t.lean.x * t.lean.x + t.lean.y * t.lean.y > s.lean.x * s.lean.x + s.lean.y * s.lean.y) == isStep ? t : s
+            // so it is also asked a little further up the slope, eight of the coarser tile's smallest steps: 10 cm on level 16.
+            func stepped(_ s: LandSheet.Spot, _ q: LandMesh.Point, _ u: Double, _ w: Double) -> LandSheet.Spot {
+                let down = SIMD2(Double(q.lean.x), Double(q.lean.y)), long = (down.x * down.x + down.y * down.y).squareRoot()
+                guard long > 13, let t = above.find(u - down.x / long * 8 / 32767, w + down.y / long * 8 / 32767, over, small, big) else { return s }
+                return t.lean.x * t.lean.x + t.lean.y * t.lean.y > s.lean.x * s.lean.x + s.lean.y * s.lean.y ? t : s
             }
             var i = 0, isBehind = false
             while i < points {
@@ -633,7 +631,7 @@ nonisolated extension LandSheet {
                     let step = s.height - (low + Float(q.h) * toMetres), away = step < 0 ? -step : step
                     v.step = Float16(step)
                     // (between three points: beside them it goes on without end)
-                    v.leanAbove = Self.lean(sure(s, q, u, w))
+                    v.leanAbove = Self.lean(q.wall == 2 ? stepped(s, q, u, w) : s)
                     if away > steps.most { steps.most = away }
                     if x == 0 || x == 32767 || q.y == 0 || q.y == 32767, away > steps.edge { steps.edge = away }
                     if i & 3 == 0 { all.append(away) }
