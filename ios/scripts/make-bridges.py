@@ -351,6 +351,14 @@ def over(points, body):
     return np.where((beyond < 0.5) & (side < here[:, 3] + 0.3) & (-side < here[:, 4] + 0.3), points[:, 2] - here[:, 2], np.nan)
 
 
+def on_middle(points, line):
+    """How far along a body's middle the place beside each point is: metres from its start."""
+    a, v = line[:-1, :2], np.diff(line[:, :2], axis=0)
+    t = np.clip(((points[:, None, :2] - a) * v).sum(2) / np.maximum((v ** 2).sum(1), 1e-9), 0, 1)
+    j = np.hypot(*np.moveaxis(points[:, None, :2] - a - v * t[:, :, None], 2, 0)).argmin(1)
+    return along(line)[j] + t[np.arange(len(points)), j] * np.hypot(*v[j].T)
+
+
 def reaching(points, line, half):
     """Where a way is beside a body.
     - Parameters: points: along its middle; line: the body's stations; half: from its middle to its edge
@@ -696,12 +704,22 @@ def held(all_, body, joined, bods, struct_of, carriers, survey, cache):
     return as_one(all_, body, joined, bods, carriers, whole, [named.get(n) or s for n, s in enumerate(structure)], {carriers.keys[n]: b for n, b in found.items()})
 
 
+def seam(a, b):
+    """Two parts of a deck (longitude, latitude, height, left, right) that meet in one point, which has the wider one's width: the other one has its own again half a metre on, and not only at its far end.
+    - Returns: both, with that point"""
+    wide = np.maximum(a[-1, 3:], b[0, 3:])
+    def own(line):
+        long = float(np.hypot(*np.diff(np.column_stack(metres(line[:2, 0], line[:2, 1])), axis=0)[0]))
+        return [line[0] + (line[1] - line[0]) * 0.5 / long] if (wide - line[0, 3:]).max() > 0.05 and long > 1 else []
+    return np.array([*a[:-1], *own(a[::-1]), [*a[-1, :3], *wide]]), np.array([[*b[0, :3], *wide], *own(b), *b[1:]])
+
+
 def as_one(all_, body, joined, bods, carriers, whole, words, builds):
     """One body for the parts the survey cuts a bridge into that has one great arch or hangs from ropes, so that it is built as the one it is. `body` and `bods` are changed.
     - Parameters: whole: {carrier: the parts one after the other, and whether each runs the other way}; words: the structure of each carrier; builds: what holds them, that of such a one under its first part's key
     - Returns: `builds`, by the new numbers of the bodies"""
     for n, parts in whole.items():
-        lines, bits, word = [], [], next(words[m] for m, _ in parts if words[m])
+        lines, again, bits, word = [], [], [], next(words[m] for m, _ in parts if words[m])
         for m, back in parts:
             what, i = carriers.keys[m]
             u = carriers.first[m]
@@ -709,12 +727,14 @@ def as_one(all_, body, joined, bods, carriers, whole, words, builds):
             else: line, bit, on = np.column_stack([all_[i][5], np.full(len(all_[i][5]), carriers.left[u]), np.full(len(all_[i][5]), carriers.right[u])]), joined[i], [i]
             if back: line, bit = line[::-1][:, [0, 1, 2, 4, 3]], bit >> 1 | (bit & 1) << 1
             # (they meet in one point)
-            lines.append(line if not lines or bridge_gaps.run(np.column_stack(metres(*np.array([lines[-1][-1], line[0]])[:, :2].T)))[-1] > 0.3 else line[1:])
+            again.append(int(bool(lines) and bridge_gaps.run(np.column_stack(metres(*np.array([lines[-1][-1], line[0]])[:, :2].T)))[-1] <= 0.3))
+            if again[-1]: lines[-1], line = seam(lines[-1], line)
+            lines.append(line)
             bits.append(bit)
             for j in on: body[j] = len(bods)
         build = builds.pop(carriers.keys[parts[0][0]], None)
         if build: builds["body", len(bods)] = build
-        bods.append((np.concatenate(lines), STRUCTURES.index(word) | (bits[0] & 1 | bits[-1] & 2) << 4))
+        bods.append((np.concatenate([l[n:] for l, n in zip(lines, again)]), STRUCTURES.index(word) | (bits[0] & 1 | bits[-1] & 2) << 4))
     used = sorted({b for b in body if b >= 0})
     to = {b: n for n, b in enumerate(used)}
     body[:], bods[:] = [to.get(b, -1) for b in body], [bods[b] for b in used]
@@ -803,16 +823,24 @@ def behind(all_, flat, kinds, widths, joined, struct_of, survey, cache):
 
 
 def sunk(bods, flat):
-    """Takes the bodies down where something that runs on them lies in them. - Returns: how many"""
+    """Takes the bodies down where something that runs on them lies in them, but not so far that something else on them would hang in the air. - Returns: how many"""
     n = 0
     for line, mine in bods:
-        low = np.zeros(len(line))
+        low, own = np.zeros(len(line)), along(line)
         for j in mine if len(mine) > 1 else ():
             p = stations(flat[j], 1.0)[0]
             d = over(p, line)
-            for q, u in zip(p[d < -0.2], d[d < -0.2]):
-                # (as much on both sides of it, and ever less further on)
-                low = np.maximum(low, (-0.1 - u) * np.clip(2.5 - np.hypot(*(line[:, :2] - q[:2]).T) / STEP, 0, 1))
+            # (what lies deeper is on its way down beside it: the body would sag for it, and hide it all the same)
+            deep = (d < -0.2) & (d > 2 * LOW)
+            for at, u in zip(on_middle(p[deep], line) if deep.any() else (), d[deep]):
+                # (as much on both sides of it, and ever less further on: along the body's middle, for on a wide one the way is far from it)
+                low = np.maximum(low, (-0.1 - u) * np.clip(2.5 - np.abs(own - at) / STEP, 0, 1))
+        for j in mine if low.any() else ():
+            p = stations(flat[j], 1.0)[0]
+            d = over(p, line)
+            for at, u in zip(on_middle(p, line)[d > 0], d[d > 0]):
+                near = np.abs(own - at) <= STEP
+                low[near] = np.minimum(low[near], max(0.0, HIGHEST + 0.1 - u))
         n += low.any()
         line[:, 2] -= low
     return n
