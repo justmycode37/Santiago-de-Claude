@@ -303,9 +303,9 @@ nonisolated struct LandMesh: Sendable {
                 return (all, surface, skirt)
             }
         }
-        let c = short ? corners(UInt16.self) : corners(UInt32.self), surface = points.firstIndex { $0.x >= Self.hang } ?? n
+        let c = short ? corners(UInt16.self) : corners(UInt32.self), own = points, surface = points.firstIndex { $0.x >= Self.hang } ?? n
         // (nothing of a lid hangs)
-        guard c.surface < surface, c.skirt < n, points[..<surface].allSatisfy({ $0.y <= 32767 }), c.all[end...].allSatisfy({ points[Int($0)].x < Self.hang }) else { return nil }
+        guard c.surface < surface, c.skirt < n, points[..<surface].allSatisfy({ $0.y <= 32767 }), c.all[end...].allSatisfy({ own[Int($0)].x < Self.hang }) else { return nil }
         triangles = c.all
     }
 
