@@ -150,8 +150,11 @@ const lean = () => ((c) => (!!c && (!!c.saveData || /^(slow-2g|2g|3g)$/.test(c.e
 const on = () => SETTINGS.prefs().buildings3d, radius = () => (lean() ? SAVE_RADIUS : clamp(RADIUS * 2 ** (16 - map.getZoom()), RADIUS_MIN, RADIUS_MAX) * share());
 /** Less than all of it where the new look's pictures come too slowly (without the switch nothing counts them: always 1). */
 const share = () => HOUSES[level()];
+/** The map's height in points: asked of the page in every picture it would have it laid out each time. */
+let tall = 0;
+map.on('resize', () => (tall = 0));
 export function eye(): { east: number; north: number; up: number; focal: number } {
-  const focal = map.getCanvas().clientHeight / 2 / Math.tan((map.getVerticalFieldOfView() * Math.PI) / 360);
+  const focal = (tall ||= map.getCanvas().clientHeight) / 2 / Math.tan((map.getVerticalFieldOfView() * Math.PI) / 360);
   const pitch = (map.getPitch() * Math.PI) / 180, bearing = (map.getBearing() * Math.PI) / 180;
   const d = focal * metresPerPixel(map.getCenter().lat, map.getZoom()), sp = Math.sin(pitch);
   return { east: -Math.sin(bearing) * d * sp, north: -Math.cos(bearing) * d * sp, up: map.getCenterElevation() + d * Math.cos(pitch), focal };

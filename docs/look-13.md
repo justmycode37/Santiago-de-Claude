@@ -44,7 +44,7 @@ loaded (`src/inline/look.ts` sets `<html data-look="13">` and adds `shell.css`; 
 | Explore | `src/explore/`, `explore/` (photos and lists), `explore.css` |
 | Search and keys | `src/shell/strip.ts`, `src/shell/keys.ts`, `src/shell/search*.ts` |
 | Connections and journeys | `src/shell/trip.ts`, `trip.css`, `src/app/sheet*.ts`, `src/app/pill.ts` |
-| The map's look | `src/app/map-style.ts`, `terrain.ts`, `buildings.ts`, `overlays.ts`, `src/shell/map-buttons.ts` |
+| The map's look | `src/app/map13*.ts`, `map13.css`, `terrain.ts`, `buildings.ts`, `overlays.ts`, `xray.ts`, `src/shell/map-buttons.ts` |
 | Shared: ask first | `index.html`, `shell.css`, `src/main.ts`, `src/shell/frame.ts`, `pages.ts`, `menu.ts`, `icons.ts` |
 
 Each page's file has one entry, `start(host)`, called once by the frame; `strip`, `keys` and `trip` have `start()` as
@@ -68,6 +68,32 @@ The app's own sheet, engine and steps (`src/app/sheet*.ts`) with another head, f
 - **On the map** (`src/app/map13-route.ts`, see The map): rides without a dark outline, walks as grey dots, below the
   ground too (`xray.ts`); lines without a colour of their own are petrol (`lineColor`).
 - **Sizes** are the iPhone's: 54 px for the time, 40 px for the strip with its middle at 14, a line of 10 px.
+
+## The map
+
+After the iPhone's map: whitish by day, grey-black by night, in 3D from the start. `map13.ts` starts it and gives the style its
+last touch (`finish`); without the switch none of the `map13-*.ts` files changes anything.
+
+- **Ground** (`map13-ground.ts`): swisstopo's tiles in the iPhone's greys, its sizes for names and stops, the houses' soft shade.
+  The shade is one layer with one strength (`line-layer-opacity`), and `evenShade()` takes the darkest of its lines where they
+  meet; added up they made a grey star at each corner. Names are drawn with the device's own typeface (`ownNames`).
+- **Signs** (`map13-signs.ts`): places, stops, badges, platforms and pins, in the sizes of the iPhone's `MapDraw.swift`.
+- **The camera** (`map13-tilt.ts`, `map13-camera.ts`): `pitch: 0` in the app's code means "as the map lies": 45° from zoom 14, flat
+  up to 11.5. `cameraForBounds` and `fitBounds` make room for the tilt and keep to what the sheet or the column leaves free.
+- **Houses** (`buildings.ts`, `CLAY`): their true height, one tone for walls and one for roofs, darker at the foot. What a house
+  hides of a way shines through it at 0.36, whole and even (`FAINTLY`); the old look leaves out pixels instead.
+- **Trees** (`map13-trees.ts`; `map13-tree-file.ts` is without the page): swisstopo's own trees as clay, loaded once the map and
+  its first houses stand, fewer and simpler the further away. Not over the satellite map. Unlike the iPhone's, crowns are not moved out of houses.
+- **A journey** (`map13-route.ts`): the only drawing of it.
+- **Ski and bike add-ons** (`map13-sport.ts`): small white signs from zoom 13.2, no streets, at 0.35 to 0.45 while a journey lies over them.
+- **The credit** (`map13-credit.ts`) fades after 5 s or with the first touch; the sources stay in Settings, "Map sources & licences".
+- **Slow frames** (`map13-pace.ts`): when 30 % of the last 45 frames took over 28 ms, it goes down a level, up to three times:
+  fewer houses (1, 0.75, 0.55, 0.4 of the most), fewer trees and, from the second, at most 1.5 pixels a point. After 600 calm
+  frames one level comes back, once a visit. `level()` and `onLevel(fn)` are for every layer that can do with less.
+
+**For models on the map:** layers stand in the order `trees`, `bridges`, `buildings`, `xray`; landmarks go before `trees`, vehicles
+after `xray`. All of them share MapLibre's depth and one light, from (-0.3807, 0.4568, 0.8037) in east, north, up (`SUN` in `CLAY`).
+
 
 ## Now
 
