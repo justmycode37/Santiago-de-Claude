@@ -13,6 +13,7 @@ final class LandPart: WorldPart, WorldGround {
     private var landGPUVersion: Int?
     private var wanted: Set<TileKey> = [], wantedAncestors: Set<TileKey> = [], told = 0.0
     private var asked = 0.0, seen = -1, seenEmpty = -1
+    private var askedEye = SIMD3<Double>(repeating: .nan), askedLook = SIMD3<Double>.zero
     private var lastPredicted = false, lastBlocked = false
     private var groundDeferred = false
     /// Cached `(key, rect)` pairs for `tree.wishes` in the current frame, populated lazily on first `isSettled` call.
@@ -76,11 +77,15 @@ final class LandPart: WorldPart, WorldGround {
     func build(_ gpu: WorldGPU) async throws {
         self.gpu = gpu
         async let indexWarm: ()? = WorldIndex.app?.warm()
+        async let groundWarm: () = GroundOverview.warm()
+        async let landWarm: () = LandOverview.warm()
         async let gpuVersion = LandStore.resolvedGPUVersion()
         async let styleHashes = GroundMaker.resolvedStyleHashes()
-        try picture.build(gpu)
-        pipeline = try await gpu.pipeline(try await gpu.library(GroundShader.source + LandShader.source), "landVertex", "landFragment")
-        _ = await indexWarm
+        async let astc = GroundASTC.build(gpu)
+        async let landPipeline = gpu.pipeline(try await gpu.library(GroundShader.source + LandShader.source), "landVertex", "landFragment")
+        try picture.build(gpu, astc: await astc)
+        pipeline = try await landPipeline
+        _ = await (indexWarm, groundWarm, landWarm)
         landGPUVersion = await gpuVersion
         picture.configure(styleHashes: await styleHashes)
     }
@@ -96,7 +101,8 @@ final class LandPart: WorldPart, WorldGround {
                 if let blob { store.put(key, blob, gpu, now: { ProcessInfo.processInfo.systemUptime }) { feed.arrived() } } else { store.nothing(at: key) }
             }
         }
-        // Update the first-look `isClear` terrain column under `frame.middle` down to `LandTree.last` so whichever leaf level direct-to-target requests gets top priority.
+        // Update the single first-look `isClear` terrain column under `frame.middle` so whichever target leaf covers
+        // screen center gets top priority (never pulling other `z16+` polish tiles ahead of near houses).
         let leaf = LandGrid.key(LandTree.last, frame.middle)
         if leaf != clearColumnLeaf {
             clearColumnLeaf = leaf
@@ -121,6 +127,7 @@ final class LandPart: WorldPart, WorldGround {
         var landAsked = false
         if let source, due {
             (asked, seen, seenEmpty) = (frame.time, store.version, store.empty.count)
+            (askedEye, askedLook) = (frame.eye, frame.look)
             let list = isFull ? [] : tree.wishes.filter { !store.isComing($0.key) }, keys = Set(list.map(\.key))
             if keys != wanted || frame.time - told > 1 {
                 store.pruneEarly(keeping: Set(tree.wishes.map(\.key)))
@@ -147,8 +154,9 @@ final class LandPart: WorldPart, WorldGround {
         uniforms = room.offset
         world.triangles += tree.triangles
         world.calls += tree.runs.count
-        // (only for what was not asked for yet: what is on its way wakes the map when it comes, and what cannot be had lets it rest)
-        if !due, !isFull, tree.wishes.contains(where: { !wanted.contains($0.key) && !wantedAncestors.contains($0.key) && !store.isComing($0.key) }) { world.soon(0.11) }
+        // (only for what was not asked for yet, or after moving since the last ask—including pans within the same coarse ancestor tile)
+        let movedSinceAsk = !askedEye.x.isNaN && (simd_distance(askedEye, frame.eye) > 1 || simd_dot(askedLook, frame.look) < 0.9999)
+        if !due, !isFull, !tree.wishes.isEmpty, movedSinceAsk || tree.wishes.contains(where: { !wanted.contains($0.key) && !wantedAncestors.contains($0.key) && !store.isComing($0.key) }) { world.soon(0.11) }
         return paints || tree.moving
     }
 

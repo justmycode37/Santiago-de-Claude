@@ -350,4 +350,127 @@ import Testing
         #expect(!nonEssential.isEmpty && nonEssential.allSatisfy { $0.rank > targetWith.rank }, "non-essential leaves must rank behind essential isClear column")
         #expect(Set(withEss.wishes.map(\.key)) == Set(withoutEss.wishes.map(\.key)), "essential priority must not change which tiles are wished")
     }
+
+    /// For all 16 combinations of loaded children, every outer edge of every uncovered quadrant must be covered by a skirt run (`parts[16]`).
+    @Test func clippedSubRectanglesEmitSkirtsForAllUncoveredOuterEdges() throws {
+        let bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
+        let target = LandGrid.key(11, bern)
+        let rect = LandGrid.rect(target)
+        let midLat = atan(sinh(.pi * (1 - (rect.north + rect.south)))) * 180 / .pi
+        let midLon = (rect.west + rect.east) * 180 - 180
+        let center = CLLocationCoordinate2D(latitude: midLat, longitude: midLon)
+        // Overhead view covering all four quadrants of `target` while requesting its z12 children.
+        let camera = MapCamera(middle: center, zoom: 11.2, pitch: 0, bearing: 0, size: CGSize(width: 900, height: 900))
+        let frame = WorldFrame(camera, anchor: LocalFrame(center), shift: 540, rise: 1, time: 100)
+
+        let first = TileKey(LandTree.first, 0, 0)
+        let blob = try LandMesh(QuantizedMesh(Self.tile(4, low: 500, high: 580) { _, _ in 540 }), first).blob()
+        let baseSheet = try #require(LandSheet(target, blob))
+        let skirt = baseSheet.parts[16]
+        #expect(skirt.count > 0, "test tile must include a skirt part")
+
+        // Load roots and ancestor chain down to `target`.
+        var baseSlots: [TileKey: LandSlot] = [:]
+        let roots = LandGrid.bounds(LandTree.first)
+        for y in roots.y { for x in roots.x {
+            let k = TileKey(LandTree.first, x, y)
+            baseSlots[k] = LandSlot(try #require(LandSheet(k, blob)), steps: .init(), place: baseSlots.count, born: 0)
+        } }
+        var chain: [TileKey] = []
+        var cur = target
+        while cur.level > LandTree.first { chain.append(cur); cur = LandGrid.parent(cur) }
+        for k in chain.reversed() {
+            if baseSlots[k] == nil {
+                baseSlots[k] = LandSlot(try #require(LandSheet(k, blob)), steps: .init(), place: baseSlots.count, born: 0)
+            }
+        }
+        let targetSlot = try #require(baseSlots[target])
+        let targetPlace = targetSlot.place
+        let waist = Float(targetSlot.waist)
+
+        for mask in 0..<16 {
+            var slots = baseSlots
+            for q in 0..<4 where (mask & (1 << q)) != 0 {
+                let c = LandGrid.child(target, q)
+                slots[c] = LandSlot(try #require(LandSheet(c, blob)), steps: .init(), place: slots.count, born: 0)
+            }
+            var tree = LandTree()
+            tree.choose(frame, error: 0.5, slots: slots, empty: [], allowPredict: false)
+            // Collect every LandPlace.cut of `target` whose draw runs include the skirt index range (`parts[16]`).
+            let skirtStart = Int(skirt.first), skirtEnd = skirtStart + Int(skirt.count)
+            let skirtCuts: [SIMD4<Float>] = tree.runs.compactMap { run in
+                guard run.place == targetPlace, run.first <= skirtStart, run.first + run.count >= skirtEnd else { return nil }
+                return tree.places[run.uniform].cut
+            }
+            if mask == 15 {
+                #expect(skirtCuts.isEmpty, "when all 4 children are loaded, ancestor emits no runs")
+                continue
+            }
+            for q in 0..<4 where (mask & (1 << q)) == 0 {
+                let uMid: Float = (q & 1) == 0 ? 0.25 : 0.75
+                let vMid: Float = (q >> 1) == 0 ? waist * 0.5 : (waist + 1) * 0.5
+                let hasSkirt = skirtCuts.contains { c in
+                    let coversU = uMid >= c.x && uMid <= c.z
+                    let coversV = vMid >= c.y && vMid <= c.w
+                    let touchesHorizOuter = (q & 1) == 0 ? c.x <= 0 : c.z >= 1
+                    let touchesVertOuter = (q >> 1) == 0 ? c.y <= 0 : c.w >= 1
+                    return coversU && coversV && touchesHorizOuter && touchesVertOuter
+                }
+                #expect(hasSkirt, "mask=\(mask) quadrant q\(q): uncovered quadrant must have a skirt run covering both of its outer edges (cuts=\(skirtCuts))")
+            }
+        }
+    }
+
+    /// Real Chasseral z9 overview tile `(9, 532, 390)` (summit 1606.6 m vs tighter box ~1284 m): visibility culling must use
+    /// full ancestor nominal error so a peak reaching into the bottom of the view is never hidden from `wishes`.
+    @Test func peakReachingIntoViewFromCoarseOverviewIsNotCulled() throws {
+        let overview = try Self.overview()
+        let chasseralKey = TileKey(9, 532, 390)
+        let raw = try #require(overview.tile(chasseralKey))
+        let blob = try LandMesh(QuantizedMesh(raw), chasseralKey).blob()
+        let chasseralSheet = try #require(LandSheet(chasseralKey, blob))
+
+        // Build slots with z6 roots + z7..z9 chain down to `(9, 532, 390)` using real overview data.
+        var slots: [TileKey: LandSlot] = [:]
+        for lvl in LandTree.first...9 {
+            let b = LandGrid.bounds(lvl)
+            for y in b.y { for x in b.x {
+                let k = TileKey(lvl, x, y)
+                if k == chasseralKey {
+                    slots[k] = LandSlot(chasseralSheet, steps: .init(), place: slots.count, born: 0)
+                } else if lvl == LandTree.first || (lvl < 9 && LandGrid.parent(chasseralKey, up: 9 - lvl) == k) {
+                    if let d = overview.tile(k), let b2 = try? LandMesh(QuantizedMesh(d), k).blob(), let s2 = LandSheet(k, b2) {
+                        slots[k] = LandSlot(s2, steps: .init(), place: slots.count, born: 0)
+                    }
+                }
+            } }
+        }
+        // Position camera looking south so Chasseral (47.133° N, 7.059° E) lies in the foreground near the bottom of the screen:
+        // its coarse z9 part top (~1284 m) drops below the bottom frustum edge (`y > height`) while the real summit (1606.6 m) reaches into view (`0 <= y <= height`).
+        let peak = CLLocationCoordinate2D(latitude: 47.133, longitude: 7.059)
+        var testedCase = false
+        for latOff in stride(from: -0.025, through: 0.025, by: 0.005) where !testedCase {
+            let mid = CLLocationCoordinate2D(latitude: peak.latitude + latOff, longitude: peak.longitude)
+            let anchor = LocalFrame(mid)
+            let pM = anchor.metres(peak)
+            for shift in stride(from: 1000.0, through: 2400.0, by: 100.0) {
+                let cam = MapCamera(middle: mid, zoom: 14.2, pitch: 60, bearing: 180, size: CGSize(width: 402, height: 874))
+                let frame = WorldFrame(cam, anchor: anchor, shift: shift, rise: 1, time: 100)
+                let pLow = frame.point(SIMD3(pM.x, pM.y, frame.up(1284.0)))
+                let pHigh = frame.point(SIMD3(pM.x, pM.y, frame.up(1606.6)))
+                // Require 1284 m to lie below the bottom of the screen (or behind near plane) while 1606.6 m sits cleanly inside the screen.
+                guard let pHigh, pHigh.y >= 0, pHigh.y <= frame.size.height, pHigh.x >= 0, pHigh.x <= frame.size.width else { continue }
+                if let pLow, pLow.y <= frame.size.height { continue }
+                var tree = LandTree()
+                tree.choose(frame, error: 0.5, slots: slots, empty: [], allowPredict: true)
+                let chasseralWishes = tree.wishes.filter { w in
+                    w.key.level > 9 && LandGrid.parent(w.key, up: Int(w.key.level) - 9) == chasseralKey
+                }
+                #expect(!chasseralWishes.isEmpty, "latOff=\(latOff) shift=\(shift): Chasseral peak (1606.6 m) is in view and must wish fine descendants under (9,532,390)")
+                testedCase = true
+                break
+            }
+        }
+        #expect(testedCase, "must exercise a camera angle where 1284 m is below the frustum while Chasseral's 1606.6 m summit is visible")
+    }
 }

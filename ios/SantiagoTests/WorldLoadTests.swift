@@ -995,6 +995,7 @@ import Testing
         for _ in 0..<200 where cold.slots[parent]?.sheet == nil { try await Task.sleep(for: .milliseconds(5)) }
         cold.put(child, lakeBlob, gpu, now: { 2 }) {}
         for _ in 0..<200 where cold.slots[child]?.sheet == nil { try await Task.sleep(for: .milliseconds(5)) }
+        cold.flushCache()
 
         var bakedFile: URL?
         for _ in 0..<200 where bakedFile == nil {
@@ -1731,7 +1732,7 @@ import Testing
         let ctx = WorldContext(gpu: gpu, feed: feed)
         let store = LandStore()
         let picture = GroundPicture(memory: 48 << 20)
-        try picture.build(gpu)
+        try await picture.build(gpu)
         picture.configure(styleHashes: await GroundMaker.resolvedStyleHashes())
         picture.copyPrepBudget = 1.0
         picture.fixedBatchLimit = GroundPicture.startBatch
@@ -1793,7 +1794,7 @@ import Testing
         let ctx = WorldContext(gpu: gpu, feed: feed)
         let store = LandStore()
         let picture = GroundPicture(memory: 64 << 20)
-        try picture.build(gpu)
+        try await picture.build(gpu)
         picture.configure(styleHashes: await GroundMaker.resolvedStyleHashes())
 
         let lauterbrunnen = CLLocationCoordinate2D(latitude: 46.5935, longitude: 7.9091)
@@ -1846,7 +1847,7 @@ import Testing
         let ctx = WorldContext(gpu: gpu, feed: feed)
         let store = LandStore()
         let picture = GroundPicture(memory: 48 << 20)
-        try picture.build(gpu)
+        try await picture.build(gpu)
         picture.configure(styleHashes: await GroundMaker.resolvedStyleHashes())
         picture.heightPrepBudget = 0 // Simulate every frame already past the burst time budget.
 
@@ -1937,7 +1938,7 @@ import Testing
         let feed = TileFeed(folder: folder, fetch: { _ in (Data(), 500) })
         let ctx = WorldContext(gpu: gpu, feed: feed)
         let picture = GroundPicture(memory: 64 << 20)
-        try picture.build(gpu)
+        try await picture.build(gpu)
         picture.configure(styleHashes: await GroundMaker.resolvedStyleHashes())
         picture.heightPrepBudget = 1.0
 
@@ -1987,7 +1988,7 @@ import Testing
         let feed = TileFeed(folder: folder, fetch: { _ in (Data(), 404) })
         let ctx = WorldContext(gpu: gpu, feed: feed)
         let picture = GroundPicture(memory: 64 << 20)
-        try picture.build(gpu)
+        try await picture.build(gpu)
         picture.configure(styleHashes: await GroundMaker.resolvedStyleHashes())
         picture.heightPrepBudget = 1.0
 
@@ -2048,7 +2049,7 @@ import Testing
         let feed = TileFeed(folder: folder, fetch: { _ in (Data(), 500) })
         let ctx = WorldContext(gpu: gpu, feed: feed)
         let picture = GroundPicture(memory: 64 << 20)
-        try picture.build(gpu)
+        try await picture.build(gpu)
         picture.configure(styleHashes: await GroundMaker.resolvedStyleHashes())
         picture.heightPrepBudget = 1.0
 
@@ -2101,7 +2102,7 @@ import Testing
         ctx.isSeen = true
         let store = LandStore()
         let picture = GroundPicture(memory: 48 << 20)
-        try picture.build(gpu)
+        try await picture.build(gpu)
         picture.configure(styleHashes: await GroundMaker.resolvedStyleHashes())
         picture.copyPrepBudget = 1.0
 
@@ -3837,8 +3838,8 @@ import Testing
     @Test(.enabled(if: MTLCreateSystemDefaultDevice().map(GroundASTC.isSupported) == true, "no GPU with hardware ASTC support")) @MainActor func groundASTCRoundTripQualityAndExpandedPool() async throws {
         let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
         let picture = GroundPicture(memory: 48 << 20)
-        try picture.build(gpu)
-        let encoder = try #require(GroundASTC(device))
+        try await picture.build(gpu)
+        let encoder = try #require(await GroundASTC.build(gpu))
         #expect(picture.isASTC && picture.pages.layers.count >= 130, "48 MB ASTC pool must hold >= 130 pages (got \(picture.pages.layers.count))")
         #expect(GroundASTC.pageBytes == GroundPages.astcBytes && GroundASTC.pageBytes == 370_528)
 
@@ -4200,7 +4201,7 @@ import Testing
         let ctx = WorldContext(gpu: gpu, feed: feed)
         let store = LandStore()
         let picture = GroundPicture(memory: 64 << 20)
-        try picture.build(gpu)
+        try await picture.build(gpu)
         picture.configure(styleHashes: await GroundMaker.resolvedStyleHashes())
         picture.copyPrepBudget = 1.0
         picture.fixedBatchLimit = 6
@@ -4219,9 +4220,10 @@ import Testing
         var camStill = cam0
         for i in 0..<15 {
             feed.deliver()
-            let camMove = MapCamera(middle: CLLocationCoordinate2D(latitude: bern.latitude + Double(i + 1) * 0.0005, longitude: bern.longitude), zoom: 15.5, pitch: 50, bearing: 90, size: CGSize(width: 402, height: 874))
+            let camMove = MapCamera(middle: CLLocationCoordinate2D(latitude: bern.latitude + Double(i + 1) * 0.002, longitude: bern.longitude), zoom: 15.5, pitch: 50, bearing: 90, size: CGSize(width: 402, height: 874))
             camStill = camMove
             let fm = WorldFrame(camMove, anchor: anchor, shift: 540, rise: 1, scale: 3, time: 1.0 + Double(i + 1) * 0.02)
+            ctx.begin()
             let cmd = try #require(queue.makeCommandBuffer())
             gpu.ring.begin(cmd)
             _ = picture.prepare(fm, ctx, store, isBusy: false)
@@ -4231,6 +4233,9 @@ import Testing
         }
         let nonRootPaintedWhileMoving = picture.pages.layers.compactMap { $0 }.filter { $0.born != nil && $0.key.level >= 10 }
         #expect(nonRootPaintedWhileMoving.isEmpty, "moving camera must never draw interim base-only pages before relief arrives")
+        // Second-review fix: the final moving frame with bare ground MUST schedule a short wake-up without needing external frames.
+        #expect(picture.pages.bare > 0, "bare pages must remain after moving with relief held back")
+        #expect(ctx.pause != nil && ctx.pause! <= 0.1, "moving frame with bare ground must schedule a short wake-up so the next still frame paints base (pause=\(String(describing: ctx.pause)))")
 
         // 2. Camera comes to rest at `camStill` while `relief` is still held back: bare pages paint immediately with `base` only, clearing `isBare` and reaching `isReady` while `isWhole` stays false and nothing interim is written to disk!
         for i in 0..<400 {
@@ -4247,11 +4252,34 @@ import Testing
         #expect(!picture.isBare && picture.isReady, "still bare pages must paint immediately from base before relief arrives (bare=\(picture.pages.bare), lacking=\(picture.pages.lacking), wanted=\(picture.pages.wanted), interim=\(picture.pages.interim))")
         #expect(!picture.isWhole && picture.pages.interim > 0, "isWhole must wait until relief upgrades all interim pages")
 
+        // 2b. Pan back to `cam0` while `relief` is still held back: the moving frame wakes up bare pages, and resting back at `cam0` paints them too!
+        ctx.begin()
+        let cmdBack = try #require(queue.makeCommandBuffer())
+        gpu.ring.begin(cmdBack)
+        let fBackMove = WorldFrame(cam0, anchor: anchor, shift: 540, rise: 1, scale: 3, time: 5.0)
+        _ = picture.prepare(fBackMove, ctx, store, isBusy: false)
+        picture.before(cmdBack, fBackMove, ctx)
+        cmdBack.commit(); await cmdBack.completed()
+        #expect(picture.pages.bare > 0, "panning back to cam0 must expose bare pages")
+        #expect(ctx.pause != nil && ctx.pause! <= 0.1, "moving frame back to cam0 with bare ground must schedule wake-up (pause=\(String(describing: ctx.pause)))")
+        for i in 0..<400 {
+            feed.deliver()
+            let fs = WorldFrame(cam0, anchor: anchor, shift: 540, rise: 1, scale: 3, time: 5.1 + Double(i) * 0.02)
+            let cmd = try #require(queue.makeCommandBuffer())
+            gpu.ring.begin(cmd)
+            _ = picture.prepare(fs, ctx, store, isBusy: false)
+            picture.before(cmd, fs, ctx)
+            cmd.commit(); await cmd.completed()
+            if !picture.isBare && picture.isReady { break }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(!picture.isBare && picture.isReady, "resting back at cam0 must paint bare pages from base before relief arrives")
+
         // 3. Release `relief`: all interim pages upgrade to final `base + relief`, `interim` drops to 0, and `isWhole` becomes true!
         releaseRelief.withLock { $0 = true }
         for i in 0..<500 {
             feed.deliver()
-            let fs = WorldFrame(camStill, anchor: anchor, shift: 540, rise: 1, scale: 3, time: 6.0 + Double(i) * 0.02)
+            let fs = WorldFrame(cam0, anchor: anchor, shift: 540, rise: 1, scale: 3, time: 6.0 + Double(i) * 0.02)
             let cmd = try #require(queue.makeCommandBuffer())
             gpu.ring.begin(cmd)
             _ = picture.prepare(fs, ctx, store, isBusy: false)
@@ -4338,14 +4366,22 @@ import Testing
         #expect(!part.isSettled(in: LandGrid.rect(LandGrid.key(9, zurich)), feed: feed), "isSettled must be false between asks while finer tiles are missing")
         #expect(ctx.pause != nil && ctx.pause! <= 0.15, "camera stopping within 0.1 s of last ask must schedule a wake-up (ctx.pause=\(String(describing: ctx.pause)))")
 
+        // 2b. Pan within the SAME z10 tile < 0.1 s after a `due` ask at Zürich: must still schedule wake-up even though `wantedAncestors` contains the coarse z10 child!
+        try await runPrepare(WorldFrame(zurichCam, anchor: LocalFrame(zurich), shift: 410, rise: 1, time: 10.15))
+        let zurichPanned = CLLocationCoordinate2D(latitude: zurich.latitude + 0.001, longitude: zurich.longitude + 0.001)
+        #expect(LandGrid.key(10, zurichPanned) == LandGrid.key(10, zurich))
+        let zurichPannedCam = MapCamera(middle: zurichPanned, zoom: 15.5, pitch: 55, bearing: 15, size: CGSize(width: 402, height: 874))
+        try await runPrepare(WorldFrame(zurichPannedCam, anchor: LocalFrame(zurich), shift: 410, rise: 1, time: 10.18))
+        #expect(ctx.pause != nil && ctx.pause! <= 0.15, "pan within the same z10 tile < 0.1 s after an ask must schedule a wake-up (ctx.pause=\(String(describing: ctx.pause)))")
+
         // 3. While `store.isEarlyFull == true` (on a `due` frame), `isSettled` MUST still be false over loaded coarse tiles!
         let z13Base = TileKey(13, 100, 100)
         let orphanBlob = try LandMesh(QuantizedMesh(LandTests.tile(2, low: 400, high: 450) { _, _ in 420 }), z13Base).blob()
         for dx in 0..<LandStore.maxEarly {
-            part.store.put(TileKey(13, Int(z13Base.x) + dx, Int(z13Base.y)), orphanBlob, gpu, now: { 10.1 }) {}
+            part.store.put(TileKey(13, Int(z13Base.x) + dx, Int(z13Base.y)), orphanBlob, gpu, now: { 10.2 }) {}
         }
         #expect(part.store.isEarlyFull)
-        try await runPrepare(WorldFrame(zurichCam, anchor: LocalFrame(zurich), shift: 410, rise: 1, time: 10.2))
+        try await runPrepare(WorldFrame(zurichCam, anchor: LocalFrame(zurich), shift: 410, rise: 1, time: 10.35))
         #expect(!part.isSettled(in: LandGrid.rect(LandGrid.key(9, zurich)), feed: feed), "isSettled must stay false while store.isEarlyFull")
 
         // 4. While `isFull == true` (GPU arena refused a recent terrain tile), `isSettled` MUST still be false!
@@ -4359,12 +4395,12 @@ import Testing
         let z10Zurich = LandGrid.key(10, zurich)
         let b10 = try LandMesh(QuantizedMesh(LandTests.tile(4, low: 400, high: 500) { _, _ in 410 }), z10Zurich).blob()
         let fullDone = OSAllocatedUnfairLock(initialState: false)
-        part.store.put(z10Zurich, b10, gpu, now: { 10.5 }) { fullDone.withLock { $0 = true } }
+        part.store.put(z10Zurich, b10, gpu, now: { 10.6 }) { fullDone.withLock { $0 = true } }
         for _ in 0..<200 where !fullDone.withLock({ $0 }) { try await Task.sleep(for: .milliseconds(5)) }
         gpu.arena.limit = savedLimit
         for s in heldSlices { gpu.arena.give(s, after: gpu.ring.frame) }
-        #expect(part.store.full >= 10.5, "arena exhaustion must set store.full")
-        try await runPrepare(WorldFrame(zurichCam, anchor: LocalFrame(zurich), shift: 410, rise: 1, time: 10.7))
+        #expect(part.store.full >= 10.6, "arena exhaustion must set store.full")
+        try await runPrepare(WorldFrame(zurichCam, anchor: LocalFrame(zurich), shift: 410, rise: 1, time: 10.8))
         #expect(!part.isSettled(in: LandGrid.rect(LandGrid.key(9, zurich)), feed: feed), "isSettled must stay false while arena isFull")
         feed.rest()
     }
@@ -4623,6 +4659,366 @@ import Testing
         step += 1
         p.choose(frame, sharp: 2, count: step, bounds: bounds, covers: false) { _ in (540, 540) }
         #expect(p.interim == 0 && p.wishes.isEmpty, "every interim page must finish upgrading cleanly")
+    }
+
+    /// Second-review MUST: `LandStore.put` must never evict the incoming tile's own parent during pre-`drop`,
+    /// and must always invoke `done()` when superseded by `clear(gpu)` mid-flight (both standard and warm baked paths).
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) @MainActor func landStorePutProtectsParentOnDropAndCallsDoneOnStaleGeneration() async throws {
+        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
+        let queue = try #require(device.makeCommandQueue())
+        let folder = FileManager.default.temporaryDirectory.appending(path: "land-put-safety-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        let bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
+        let z6 = LandGrid.key(6, bern), z9 = LandGrid.key(9, bern)
+        let z9Other = TileKey(9, Int(z9.x) + 1, Int(z9.y))
+        let z14 = LandGrid.key(14, bern)
+        let b6 = try LandMesh(QuantizedMesh(LandTests.tile(4, low: 500, high: 650) { _, _ in 530 }), z6).blob()
+        let b9 = try LandMesh(QuantizedMesh(LandTests.tile(6, low: 500, high: 650) { _, _ in 540 }), z9).blob()
+        let b9Other = try LandMesh(QuantizedMesh(LandTests.tile(6, low: 500, high: 650) { _, _ in 545 }), z9Other).blob()
+        let b14 = try LandMesh(QuantizedMesh(LandTests.tile(6, low: 500, high: 650) { x, y in 550 + 5 * x + 3 * y }), z14).blob()
+
+        func advanceFrames(_ n: Int) async throws {
+            for _ in 0..<n {
+                let cmd = try #require(queue.makeCommandBuffer())
+                gpu.ring.begin(cmd)
+                cmd.commit(); await cmd.completed()
+            }
+        }
+        func loadSync(_ store: LandStore, _ key: TileKey, _ blob: TileBlob, at t: Double) async throws {
+            store.put(key, blob, gpu, now: { t }) {}
+            for _ in 0..<200 where store.slots[key]?.sheet == nil { try await Task.sleep(for: .milliseconds(5)) }
+            #expect(store.slots[key]?.sheet != nil)
+        }
+
+        // 1. Pre-drop parent protection: load `z9` earlier than `z9Other` so `z9` is strictly older in `uses`, advance 12 frames so both are evictable,
+        //    tighten `limit` so `put(z14)` must evict something before inserting `z14`. `z9Other` must be evicted while `z9` (ancestor of `z14`) survives!
+        let store = LandStore()
+        store.configureCache(folder: folder)
+        try await loadSync(store, z6, b6, at: 1)
+        try await loadSync(store, z9, b9, at: 2)
+        try await advanceFrames(2)
+        try await loadSync(store, z9Other, b9Other, at: 3)
+        try await advanceFrames(12)
+        let bytesBefore = store.bytes
+        store.limit = bytesBefore // Adding z14 forces pre-`drop(to: limit - size - own, keeping: z14)`.
+        try await loadSync(store, z14, b14, at: 4)
+        #expect(store.slots[z14] != nil && store.slots[z14]?.aboveLevel == 9, "z14 must mount onto its preserved z9 ancestor")
+        #expect(store.slots[z9] != nil, "z9 ancestor of incoming z14 must NEVER be evicted during pre-drop")
+        #expect(store.slots[z9Other] == nil, "older unrelated z9Other must be evicted to make room")
+
+        // Wait until `z14` baked `land-gpu` file lands on disk for the warm-path tests below.
+        var bakedReady = false
+        for _ in 0..<200 where !bakedReady {
+            let subs = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+            if let dir = subs.first(where: { $0.lastPathComponent.hasPrefix("land-gpu-") }),
+               FileManager.default.fileExists(atPath: dir.appending(path: "\(z14.level)-\(z14.x)-\(z14.y)").path) {
+                bakedReady = true
+            }
+            if !bakedReady { try await Task.sleep(for: .milliseconds(5)) }
+        }
+        #expect(bakedReady)
+
+        // 2. Warm baked path parent protection: repeat under tight `limit` with `z14` loaded from `land-gpu`!
+        let warm = LandStore()
+        warm.configureCache(folder: folder)
+        try await loadSync(warm, z6, b6, at: 1)
+        try await loadSync(warm, z9, b9, at: 2)
+        try await advanceFrames(2)
+        try await loadSync(warm, z9Other, b9Other, at: 3)
+        try await advanceFrames(12)
+        warm.limit = warm.bytes
+        try await loadSync(warm, z14, b14, at: 4)
+        #expect(warm.slots[z14] != nil && warm.slots[z9] != nil && warm.slots[z9Other] == nil, "warm baked path must also protect z9 while evicting z9Other")
+
+        // 3. Stale-generation `done()` on standard cold path: `clear(gpu)` mid-flight must still call `done()` and clear `isBusy`.
+        let coldCancel = LandStore()
+        try await loadSync(coldCancel, z6, b6, at: 1)
+        try await loadSync(coldCancel, z9, b9, at: 2)
+        var coldDone = 0
+        coldCancel.put(z14, b14, gpu, now: { 5 }) { coldDone += 1 }
+        #expect(coldCancel.isBusy)
+        coldCancel.clear(gpu)
+        for _ in 0..<400 where coldCancel.isBusy || coldDone == 0 { try await Task.sleep(for: .milliseconds(2)) }
+        #expect(coldDone == 1 && !coldCancel.isBusy, "standard LandStore.put cancelled by clear() must still invoke done() (done=\(coldDone))")
+
+        // 4. Stale-generation `done()` on warm baked path: `clear(gpu)` mid-flight must still call `done()` and clear `isBusy`.
+        let warmCancel = LandStore()
+        warmCancel.configureCache(folder: folder)
+        try await loadSync(warmCancel, z6, b6, at: 1)
+        try await loadSync(warmCancel, z9, b9, at: 2)
+        var warmDone = 0
+        warmCancel.put(z14, b14, gpu, now: { 6 }) { warmDone += 1 }
+        #expect(warmCancel.isBusy)
+        warmCancel.clear(gpu)
+        for _ in 0..<400 where warmCancel.isBusy || warmDone == 0 { try await Task.sleep(for: .milliseconds(2)) }
+        #expect(warmDone == 1 && !warmCancel.isBusy, "warm baked LandStore.put cancelled by clear() must still invoke done() (done=\(warmDone))")
+    }
+
+    /// Cure 1 (source check): no synchronous Metal library or pipeline compilation (`makeLibrary`, `makeComputePipelineState`,
+    /// `makeRenderPipelineState`) may exist anywhere in `ios/Santiago/` — every call must be `await`ed off the main actor.
+    @Test func noSynchronousMetalCompilationInAppSources() throws {
+        let appRoot = RepoFiles.root.appending(path: "ios/Santiago")
+        let fm = FileManager.default
+        let enumerator = try #require(fm.enumerator(at: appRoot, includingPropertiesForKeys: [.isRegularFileKey]))
+        let patterns = ["makeLibrary(", "makeComputePipelineState(", "makeRenderPipelineState("]
+        var violations: [String] = []
+        var asyncCallCount = 0
+        for case let url as URL in enumerator where url.pathExtension == "swift" {
+            let text = try String(contentsOf: url, encoding: .utf8)
+            for (idx, rawLine) in text.split(separator: "\n", omittingEmptySubsequences: false).enumerated() {
+                let code = rawLine.split(separator: "//", maxSplits: 1, omittingEmptySubsequences: false).first.map(String.init) ?? ""
+                for pat in patterns where code.contains(pat) {
+                    if code.contains("await ") {
+                        asyncCallCount += 1
+                    } else {
+                        let rel = url.path.replacingOccurrences(of: RepoFiles.root.path + "/", with: "")
+                        violations.append("\(rel):\(idx + 1): \(code.trimmingCharacters(in: .whitespaces))")
+                    }
+                }
+            }
+        }
+        #expect(asyncCallCount >= 4, "expected to find the app's async Metal compilation sites (found \(asyncCallCount))")
+        #expect(violations.isEmpty, "synchronous Metal compilation found in app sources:\n\(violations.joined(separator: "\n"))")
+    }
+
+    /// Cure 2: from coarse ancestors (`< z15`), `LandTree.visitVirtual` caps virtual descent at `z16` so real `z15+` local heights
+    /// decide `z17..z18` without bogus overshoot, `z16+` fine polish ranks behind near houses, cold descent asks for settled leaves
+    /// plus at most a handful of extra tiles, and warm reloads in any shuffled arrival order never wish tiles outside the cold set
+    /// and leave zero holes while descending.
+    @Test @MainActor func landTreeCoarseCapPreventsOvershootRanksFineBehindNearHousesAndWarmMatchesColdShuffled() async throws {
+        await WorldIndex.app?.warm()
+        let overview = try LandTests.overview()
+
+        let places: [(String, CLLocationCoordinate2D, Double, Double, Double, Double)] = [
+            ("Bern", CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391), 15.5, 55, 90, 540),
+            ("Zürich", CLLocationCoordinate2D(latitude: 47.3779, longitude: 8.5402), 15.5, 55, 15, 408),
+            ("Lauterbrunnen", CLLocationCoordinate2D(latitude: 46.5935, longitude: 7.9091), 14.2, 60, 180, 800),
+        ]
+
+        func makeOverviewSlots() throws -> [TileKey: LandSlot] {
+            var slots: [TileKey: LandSlot] = [:]
+            for k in overview.keys.sorted(by: { ($0.level, $0.x, $0.y) < ($1.level, $1.x, $1.y) }) where k.level == LandTree.first || k.level == LandSource.inside {
+                guard let raw = overview.tile(k),
+                      let blob = try? LandMesh(QuantizedMesh(raw), k).blob(),
+                      let sheet = LandSheet(k, blob) else { continue }
+                slots[k] = LandSlot(sheet, steps: .init(), place: slots.count, born: 0, aboveLevel: k.level == LandTree.first ? Int(k.level) - 1 : LandTree.first)
+            }
+            return slots
+        }
+        let baseOverview = try makeOverviewSlots()
+
+        // Synthesizes a local tile whose elevation comes from the real z9 overview mesh at that tile's footprint.
+        func synthSlot(_ key: TileKey, place: Int, aboveLevel: Int) throws -> LandSlot {
+            let r = LandGrid.rect(key)
+            let z9 = LandGrid.parent(key, up: max(0, Int(key.level) - 9))
+            let z9Sheet = baseOverview[z9]?.sheet
+            var minH = Double.infinity, maxH = -Double.infinity
+            var samples: [Double] = []
+            for iy in 0...4 {
+                for ix in 0...4 {
+                    let mx = r.west + Double(ix) / 4.0 * r.width
+                    let my = r.north + Double(iy) / 4.0 * r.height
+                    let h = z9Sheet?.spot(mercator: mx, my).map { Double($0.height) } ?? 550.0
+                    samples.append(h)
+                    if h < minH { minH = h }
+                    if h > maxH { maxH = h }
+                }
+            }
+            let lo = Float(minH - 5), hi = Float(max(minH + 5, maxH + 5))
+            let sheet = try LandTests.sheet(key, 4, low: lo, high: hi) { u, v in
+                let ix = min(4, max(0, Int((u * 4).rounded())))
+                let iy = min(4, max(0, Int((v * 4).rounded())))
+                return samples[iy * 5 + ix]
+            }
+            return LandSlot(sheet, steps: .init(), place: place, born: 0, aboveLevel: aboveLevel)
+        }
+
+        let landError = 0.5 * Budget.Quality().error / 2
+        for (name, coord, zoom, pitch, bearing, shift) in places {
+            let cam = MapCamera(middle: coord, zoom: zoom, pitch: pitch, bearing: bearing, size: CGSize(width: 402, height: 874))
+            let frame = WorldFrame(cam, anchor: LocalFrame(coord), shift: shift, rise: 1, time: 100)
+            let nearCutoff = min(2500.0, simd_length(frame.eye - SIMD3(frame.anchor.metres(frame.middle), 0)) * 1.4)
+            let nearHouseMaxRank = TileQueue.rank(away: nearCutoff)
+
+            // 1. Cold start from bundled z6 + z9 overview: Round 1 MUST NOT wish any z17/z18 tile directly from coarse z9!
+            var coldSlots = baseOverview
+            var coldTree = LandTree()
+            var coldRequested: Set<TileKey> = []
+            var round1Checked = false
+            var sawFineRank = false
+            for _ in 0..<8 {
+                coldTree.choose(frame, error: landError, slots: coldSlots, empty: [], allowPredict: true)
+                #expect(!coldTree.runs.isEmpty, "\(name): runs must stay non-empty while descending (no holes)")
+                let netWishes = coldTree.wishes.filter { $0.key.level >= 10 && coldSlots[$0.key] == nil }
+                if !round1Checked {
+                    round1Checked = true
+                    #expect(!netWishes.isEmpty, "\(name): expected round-1 wishes")
+                    #expect(netWishes.allSatisfy { $0.key.level <= 16 }, "\(name): coarse z9 must cap virtual descent at z16 (got max z\(netWishes.map(\.key.level).max() ?? 0))")
+                }
+                // Any z16+ wish must rank strictly behind near houses!
+                for w in netWishes where w.key.level >= 16 {
+                    sawFineRank = true
+                    #expect(w.rank > nearHouseMaxRank, "\(name): fine land \(w.key) rank \(w.rank) must sit behind near houses (\(nearHouseMaxRank))")
+                }
+                if netWishes.isEmpty { break }
+                for w in netWishes {
+                    coldRequested.insert(w.key)
+                    var p = LandGrid.parent(w.key)
+                    while p.level > LandTree.first, coldSlots[p] == nil { p = LandGrid.parent(p) }
+                    coldSlots[w.key] = try synthSlot(w.key, place: coldSlots.count, aboveLevel: Int(p.level))
+                }
+            }
+            #expect(coldTree.wishes.filter { $0.key.level >= 10 }.isEmpty, "\(name): cold descent must settle")
+            if name != "Lauterbrunnen" {
+                #expect(sawFineRank, "\(name): expected z16+ wishes once z15 local heights load")
+            }
+
+            // Compute exact settled drawn leaf set (`level >= 10` tiles actually emitted in `coldTree.runs` at rest).
+            let drawnPlaces = Set(coldTree.runs.map(\.place))
+            let settledLeaves = Set(coldSlots.values.filter { $0.key.level >= 10 && drawnPlaces.contains($0.place) }.map(\.key))
+            let extraTiles = coldRequested.subtracting(settledLeaves)
+            #expect(settledLeaves.isSubset(of: coldRequested), "\(name): cold requests must cover every settled leaf")
+            #expect(extraTiles.allSatisfy { $0.level <= 16 }, "\(name): any extra cold tile beyond settled leaves must only be a <= z16 parent (got \(extraTiles.sorted { $0.level > $1.level }))")
+            let extraParents = extraTiles.filter { k in settledLeaves.contains { s in s.level > k.level && LandGrid.parent(s, up: Int(s.level - k.level)) == k } }
+            let extraOffscreen = extraTiles.subtracting(extraParents)
+            let extraByLevel = Dictionary(grouping: extraTiles, by: \.level).mapValues(\.count).sorted { $0.key < $1.key }
+            #expect(extraTiles.count <= 12, "\(name): cold overhead too large: \(extraTiles.count) extra (\(extraParents.count) parents, \(extraOffscreen.count) offscreen, levels \(extraByLevel)) over \(settledLeaves.count) settled leaves")
+
+            // 2. Shuffled warm arrivals (3 deterministic orders: coarsest-first, deepest-first, deterministic hash shuffle):
+            //    Every tile wished during warm load must already be inside `coldRequested`, zero holes on every step, and final drawn leaves == `settledLeaves`.
+            let orderedCold = Array(coldRequested).sorted { ($0.level, $0.x, $0.y) < ($1.level, $1.x, $1.y) }
+            let orders: [(String, [TileKey])] = [
+                ("coarsest-first", orderedCold),
+                ("deepest-first", orderedCold.reversed()),
+                ("shuffled", orderedCold.sorted {
+                    let ha = UInt64($0.level) &* 0x9e3779b97f4a7c15 ^ UInt64($0.x) &* 0xbf58476d1ce4e5b9 ^ UInt64($0.y) &* 0x94d049bb133111eb
+                    let hb = UInt64($1.level) &* 0x9e3779b97f4a7c15 ^ UInt64($1.x) &* 0xbf58476d1ce4e5b9 ^ UInt64($1.y) &* 0x94d049bb133111eb
+                    return ha < hb
+                }),
+            ]
+            for (orderName, arrivalOrder) in orders {
+                var warmSlots = baseOverview
+                var warmTree = LandTree()
+                // Pre-deliver tiles in chunks of 5 in `arrivalOrder`, verifying no holes and zero uncached wishes at every step!
+                var delivered = 0
+                while delivered < arrivalOrder.count {
+                    warmTree.choose(frame, error: landError, slots: warmSlots, empty: [], allowPredict: true)
+                    #expect(!warmTree.runs.isEmpty, "\(name)/\(orderName): empty runs (hole) at step \(delivered)")
+                    for r in warmTree.runs {
+                        let cut = warmTree.places[r.uniform].cut
+                        #expect(cut.x < cut.z && cut.y < cut.w, "\(name)/\(orderName): inverted clip rect \(cut)")
+                    }
+                    let uncached = warmTree.wishes.filter { $0.key.level >= 10 && !coldRequested.contains($0.key) }
+                    #expect(uncached.isEmpty, "\(name)/\(orderName) step \(delivered): warm load wished uncached tile(s) not in cold set: \(uncached.map(\.key))")
+                    let end = min(arrivalOrder.count, delivered + 5)
+                    for k in arrivalOrder[delivered..<end] {
+                        var p = LandGrid.parent(k)
+                        while p.level > LandTree.first, warmSlots[p] == nil { p = LandGrid.parent(p) }
+                        warmSlots[k] = try synthSlot(k, place: warmSlots.count, aboveLevel: Int(p.level))
+                    }
+                    delivered = end
+                }
+                warmTree.choose(frame, error: landError, slots: warmSlots, empty: [], allowPredict: true)
+                let warmMissing = warmTree.wishes.filter { $0.key.level >= 10 }
+                #expect(warmMissing.isEmpty, "\(name)/\(orderName): warm load must settle with zero remaining wishes (left: \(warmMissing.map(\.key)))")
+                let warmDrawnPlaces = Set(warmTree.runs.map(\.place))
+                let warmLeaves = Set(warmSlots.values.filter { $0.key.level >= 10 && warmDrawnPlaces.contains($0.place) }.map(\.key))
+                #expect(warmLeaves == settledLeaves, "\(name)/\(orderName): warm resting leaves must exactly match cold resting leaves")
+            }
+        }
+    }
+
+    /// Cure 3 property test: O(1) `LandStore.heightRange` encloses every triangle overlapping the query rectangle
+    /// across flat, steep Alpine slopes, ridges, gorges, and 2-tile / 4-tile boundary-straddling cells.
+    @Test @MainActor func landStoreHeightRangePropertyEnclosesEveryMeshTriangle() throws {
+        let bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
+        let baseKey = LandGrid.key(14, bern)
+        // Build a 2×2 block of z14 tiles with varied topography (ridge, cliff, gorge, flat) plus a coarse z9 ancestor.
+        var slots: [TileKey: LandSlot] = [:]
+        var sheets: [(key: TileKey, sheet: LandSheet, points: [LandMesh.Point], tris: [UInt32], low: Float, range: Float)] = []
+        let z9 = LandGrid.parent(baseKey, up: 5)
+        let z9Sheet = try LandTests.sheet(z9, 4, low: 400, high: 2200) { u, v in 500 + 1200 * u + 400 * v }
+        slots[z9] = LandSlot(z9Sheet, steps: .init(), place: 0, born: 0)
+
+        for dy in 0...1 {
+            for dx in 0...1 {
+                let k = TileKey(14, Int(baseKey.x) + dx, Int(baseKey.y) + dy)
+                let raw = LandTests.tile(16, low: 500, high: 1900) { u, v in
+                    // Combine steep slope, sharp ridge peak at (0.37, 0.61), and deep gorge at (0.72, 0.28).
+                    let slope = 600 + 700 * u + 300 * v
+                    let ridge = 450 * exp(-((u - 0.37) * (u - 0.37) + (v - 0.61) * (v - 0.61)) * 40)
+                    let gorge = -320 * exp(-((u - 0.72) * (u - 0.72) + (v - 0.28) * (v - 0.28)) * 50)
+                    return max(500, min(1900, slope + ridge + gorge))
+                }
+                let mesh = try LandMesh(QuantizedMesh(raw), k)
+                let blob = try mesh.blob()
+                let sheet = try #require(LandSheet(k, blob))
+                slots[k] = LandSlot(sheet, steps: .init(), place: slots.count, born: 0)
+                let surfCount = Int(mesh.parts[16].first)
+                sheets.append((k, sheet, mesh.points, Array(mesh.triangles[0..<surfCount]), mesh.low, mesh.range))
+            }
+        }
+
+        // Compute bounds of the 2×2 z14 block in degrees.
+        let count14 = Double(1 << 14), deg14 = 180.0 / count14
+        let blockWest = Double(baseKey.x) / count14 * 180.0 - 180.0
+        let blockSouth = Double(baseKey.y) / count14 * 180.0 - 90.0
+
+        // Test 80 cells: interior cells, tiny 30 m cells, 350 m building-sized cells, 2-tile vertical/horizontal straddlers, and 4-tile corner straddlers!
+        var state: UInt64 = 0x1234_5678_9abc_def0
+        func nextUnit() -> Double {
+            state = state &* 6364136223846793005 &+ 1442695040888963407
+            return Double((state >> 11) & ((1 << 53) - 1)) / Double(1 << 53)
+        }
+        var checkedCells = 0
+        for i in 0..<80 {
+            let w: Double, s: Double, e: Double, n: Double
+            if i < 10 {
+                // Straddle the 4-tile center corner!
+                let half = deg14 * (0.05 + 0.25 * Double(i) / 10.0)
+                w = blockWest + deg14 - half; e = blockWest + deg14 + half
+                s = blockSouth + deg14 - half; n = blockSouth + deg14 + half
+            } else {
+                let u0 = nextUnit() * 1.7, v0 = nextUnit() * 1.7
+                let spanU = 0.04 + nextUnit() * 0.45, spanV = 0.04 + nextUnit() * 0.45
+                w = blockWest + u0 * deg14; e = min(blockWest + 1.99 * deg14, w + spanU * deg14)
+                s = blockSouth + v0 * deg14; n = min(blockSouth + 1.99 * deg14, s + spanV * deg14)
+            }
+            let got = try #require(LandStore.heightRange(west: w, south: s, east: e, north: n, slots))
+            let mW = LocalFrame.x(w), mE = LocalFrame.x(e), mN = LocalFrame.y(n), mS = LocalFrame.y(s)
+
+            // Exact ground-truth walk over EVERY surface triangle of all 4 tiles whose 2D AABB overlaps the cell!
+            var exactLo = Double.infinity, exactHi = -Double.infinity
+            for item in sheets {
+                let r = item.sheet.rect
+                guard r.west <= mE && r.east >= mW && r.north <= mS && r.south >= mN else { continue }
+                let x0 = Float(max(0, min(Double(LandMesh.full), (mW - r.west) / r.width * Double(LandMesh.full))))
+                let x1 = Float(max(0, min(Double(LandMesh.full), (mE - r.west) / r.width * Double(LandMesh.full))))
+                let y0 = Float(max(0, min(Double(LandMesh.full), (mN - r.north) / r.height * Double(LandMesh.full))))
+                let y1 = Float(max(0, min(Double(LandMesh.full), (mS - r.north) / r.height * Double(LandMesh.full))))
+                let toMetres = Double(item.range) / 65535.0
+                var ti = 0
+                while ti + 2 < item.tris.count {
+                    let a = item.points[Int(item.tris[ti])], b = item.points[Int(item.tris[ti + 1])], c = item.points[Int(item.tris[ti + 2])]
+                    ti += 3
+                    let tMinX = Float(min(a.x, min(b.x, c.x))), tMaxX = Float(max(a.x, max(b.x, c.x)))
+                    let tMinY = Float(min(a.y, min(b.y, c.y))), tMaxY = Float(max(a.y, max(b.y, c.y)))
+                    guard tMaxX >= x0 && tMinX <= x1 && tMaxY >= y0 && tMinY <= y1 else { continue }
+                    for pt in [a, b, c] {
+                        let h = Double(item.low) + Double(pt.h) * toMetres
+                        if h < exactLo { exactLo = h }
+                        if h > exactHi { exactHi = h }
+                    }
+                }
+            }
+            if exactLo <= exactHi {
+                checkedCells += 1
+                #expect(got.low <= exactLo + 1e-4 && got.high >= exactHi - 1e-4,
+                        "cell #\(i): heightRange \(got) failed to enclose exact triangle range (\(exactLo)...\(exactHi))")
+            }
+        }
+        #expect(checkedCells == 80, "every property-test cell must overlap mesh triangles (checked \(checkedCells))")
     }
 }
 

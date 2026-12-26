@@ -151,6 +151,9 @@ final class LandStore {
         gpuShelf = TileShelf(folder: folder, name: "land-gpu", version: version ?? Self.gpuVersion, limit: 120_000_000)
     }
 
+    /// Waits for pending asynchronous baked-mesh writes to finish on disk.
+    func flushCache() { gpuShelf?.flush() }
+
     func used(_ places: [Int], _ frame: Int) { for p in places { uses[p] = frame } }
     func nothing(at k: TileKey) {
         empty.insert(k)
@@ -237,27 +240,30 @@ final class LandStore {
             Task {
                 if case let .tile(baked) = await Self.readBaked(shelf, key) {
                     if let meta = await Self.validateBaked(key, baked) {
-                        guard self.generation == gen, slots[key] == nil else { busy.remove(key); return }
+                        guard self.generation == gen, slots[key] == nil else { busy.remove(key); done(); return }
                         let currentAncestor = key.level == LandTree.first ? nil : nearestAncestor(of: key)
-                        guard key.level == LandTree.first || currentAncestor != nil else { busy.remove(key); return }
+                        guard key.level == LandTree.first || currentAncestor != nil else { busy.remove(key); done(); return }
                         let expectedAbove = currentAncestor.map { Int($0.key.level) } ?? (Int(key.level) - 1)
                         if meta.aboveLevel == expectedAbove {
                             let verticesBytes = meta.points * MemoryLayout<LandVertex>.stride
                             let indexBytes = meta.corners * (meta.short ? 2 : 4)
                             let size = verticesBytes + indexBytes
-                            drop(to: limit - size, gpu)
+                            // Protect `key`'s ancestor chain so pre-eviction never drops the ancestor this tile is mounting onto.
+                            drop(to: limit - size, gpu, keeping: key)
                             guard let slice = gpu.arena.take(size) else { busy.remove(key); full = now(); done(); return }
                             let to = Memory(vertices: slice.contents.bindMemory(to: LandVertex.self, capacity: meta.points), triangles: slice.contents + verticesBytes)
                             await Self.copyBaked(baked, to, verticesBytes: verticesBytes, indexBytes: indexBytes)
                             guard self.generation == gen, slots[key] == nil else {
                                 busy.remove(key)
                                 gpu.arena.give(slice, after: gpu.ring.frame)
+                                done()
                                 return
                             }
                             let mountedAncestor = key.level == LandTree.first ? nil : nearestAncestor(of: key)
                             guard key.level == LandTree.first || mountedAncestor != nil else {
                                 busy.remove(key)
                                 gpu.arena.give(slice, after: gpu.ring.frame)
+                                done()
                                 return
                             }
                             let mountedAbove = mountedAncestor.map { Int($0.key.level) } ?? (Int(key.level) - 1)
@@ -269,19 +275,20 @@ final class LandStore {
                                 if place == places.count { places.append(nil); uses.append(0) }
                                 places[place] = Place(slice: slice, triangles: verticesBytes, short: meta.short, bytes: slice.bytes)
                                 uses[place] = gpu.ring.frame
-                                if bytes > limit { drop(to: limit, gpu) }
                                 let serial = takeSerial()
                                 var slot = LandSlot(key: key, low: meta.low, range: meta.range, parts: meta.parts, steps: meta.steps, place: place, born: key.level == LandTree.first ? 0 : born, serial: serial, aboveLevel: meta.aboveLevel)
                                 if beforeWarmSheetAttach == nil {
                                     // Zero-copy `LandSheet` backed directly by the validated mapped `land-gpu` blob: ready in the very same frame!
                                     slot.sheet = meta.sheet
                                     insertSlot(slot)
+                                    if bytes > limit { drop(to: limit, gpu) }
                                     bumpVersion(in: slot.rect)
                                     cascadeDescendants(of: key, gpu: gpu, now: now, done: done)
                                     done()
                                 } else {
                                     // Test hook path: defer attaching the zero-copy sheet until `beforeWarmSheetAttach` resumes.
                                     insertSlot(slot)
+                                    if bytes > limit { drop(to: limit, gpu) }
                                     bumpVersion(in: slot.rect)
                                     cascadeDescendants(of: key, gpu: gpu, now: now, done: done)
                                     done()
@@ -309,7 +316,7 @@ final class LandStore {
                     }
                 }
                 busy.remove(key)
-                guard self.generation == gen else { return }
+                guard self.generation == gen else { done(); return }
                 if let preopened, earlySheets[key] == nil { earlySheets[key] = preopened }
                 putStandard(key, blob, gpu, now: now, done: done)
             }
@@ -336,20 +343,6 @@ final class LandStore {
         }
     }
 
-    private func evictSubtree(_ key: TileKey, _ gpu: WorldGPU) {
-        let victims = slots.keys.filter { $0 == key || ($0.level > key.level && LandGrid.parent($0, up: Int($0.level - key.level)) == key) }
-            .sorted { $0.level > $1.level }
-        for v in victims {
-            guard let current = removeSlot(v) else { continue }
-            pendingSheets[v] = nil
-            if let p = places[current.place] {
-                gpu.arena.give(p.slice, after: gpu.ring.frame)
-                bytes -= p.bytes
-                places[current.place] = nil
-            }
-        }
-    }
-
     private func putStandard(_ key: TileKey, _ blob: TileBlob, _ gpu: WorldGPU, now: @escaping () -> Double, done: @escaping () -> Void) {
         guard slots[key] == nil, !busy.contains(key) else { return }
         let aboveSlot = key.level == LandTree.first ? nil : nearestAncestor(of: key, requireSheet: true)
@@ -366,7 +359,7 @@ final class LandStore {
             defer { busy.remove(key) }
             let opened: (sheet: LandSheet, own: Int)?
             if let preopened { opened = preopened } else { opened = await Self.open(key, blob) }
-            guard self.generation == gen else { return }
+            guard self.generation == gen else { done(); return }
             guard let (sheet, own) = opened else {
                 // (it is damaged: until the app starts again the coarser one stands for it)
                 nothing(at: key)
@@ -374,7 +367,7 @@ final class LandStore {
                 return
             }
             let vertices = sheet.points * MemoryLayout<LandVertex>.stride, size = vertices + sheet.corners * (sheet.short ? 2 : 4)
-            drop(to: limit - size - own, gpu)
+            drop(to: limit - size - own, gpu, keeping: key)
             guard let slice = gpu.arena.take(size) else { full = now(); done(); return }
             let to = Memory(vertices: slice.contents.bindMemory(to: LandVertex.self, capacity: sheet.points), triangles: slice.contents + vertices)
             let steps = await Self.copy(sheet, aboveSlot, to, shelf: shelf, key: key, aboveLevel: aboveLevel)
@@ -386,8 +379,8 @@ final class LandStore {
             if place == places.count { places.append(nil); uses.append(0) }
             places[place] = Place(slice: slice, triangles: vertices, short: sheet.short, bytes: slice.bytes + own)
             uses[place] = gpu.ring.frame
-            if bytes > limit { drop(to: limit, gpu) }
             insertSlot(LandSlot(sheet, steps: steps, place: place, born: key.level == LandTree.first ? 0 : born, serial: takeSerial(), aboveLevel: aboveLevel))
+            if bytes > limit { drop(to: limit, gpu) }
             bumpVersion(in: sheet.rect)
             cascadeDescendants(of: key, gpu: gpu, now: now, done: done)
             done()
@@ -494,9 +487,9 @@ final class LandStore {
         return steps
     }
 
-    /// Gives back the tiles that were of no use for longest, down to so many bytes: never one of the last frames, never one with a loaded descendant.
+    /// Gives back the tiles that were of no use for longest, down to so many bytes: never one of the last frames, never one with a loaded descendant (or an ancestor of `keeping`).
     /// - Parameter all: also the last frames', but for the overview in the app
-    private func drop(to size: Int, _ gpu: WorldGPU, all: Bool = false) {
+    private func drop(to size: Int, _ gpu: WorldGPU, all: Bool = false, keeping keepKey: TileKey? = nil) {
         let earlyBytes = earlySheets.values.reduce(0) { $0 + $1.own }
         if bytes + earlyBytes > size, !earlySheets.isEmpty { earlySheets = [:] }
         guard bytes > size else { return }
@@ -504,6 +497,7 @@ final class LandStore {
         // (one is of use whenever its descendants are, so finest go first)
         let old = slots.filter { $0.key.level > first && uses[$0.value.place] < last }.sorted { (uses[$0.value.place], -$0.key.level) < (uses[$1.value.place], -$1.key.level) }
         for (key, slot) in old where bytes > size && !hasDescendant(key) {
+            if let keepKey, keepKey == key || (keepKey.level > key.level && LandGrid.parent(keepKey, up: Int(keepKey.level - key.level)) == key) { continue }
             _ = removeSlot(key)
             pendingSheets[key] = nil
             recordChange(version: version + 1, rect: slot.rect)
@@ -545,21 +539,22 @@ final class LandStore {
         return nil
     }
 
-    /// Conservative terrain elevation bounds `(low, high)` in metres above sea level over a degree rectangle,
-    /// using the finest loaded `LandSlot` without heap allocations. Flat tiles resolve in O(1) from `parts`;
-    /// coarse or steep tiles sample midpoint + 4 corners and add mesh approximation and intra-cell relief margins.
+    /// O(1) conservative terrain elevation bounds `(low, high)` in metres above sea level over a degree rectangle.
+    /// Unions exact 1/16th triangle-part AABBs across the 1–4 finest covering slots (zero `LandSheet.spot` mesh walks)
+    /// and widens each by its slot's nominal quantization error so every triangle inside the cell is guaranteed enclosed.
     func heightRange(west: Double, south: Double, east: Double, north: Double) -> (low: Double, high: Double)? {
         Self.heightRange(west: west, south: south, east: east, north: north, slots)
     }
 
     nonisolated static func heightRange(west: Double, south: Double, east: Double, north: Double, _ slots: [TileKey: LandSlot]) -> (low: Double, high: Double)? {
         guard !slots.isEmpty else { return nil }
-        let midLon = (west + east) * 0.5, midLat = (south + north) * 0.5
-        let mWest = LocalFrame.x(west), mEast = LocalFrame.x(east)
-        let mNorth = LocalFrame.y(north), mSouth = LocalFrame.y(south)
+        let wLon = min(west, east), eLon = max(west, east), sLat = min(south, north), nLat = max(south, north)
+        let mWest = LocalFrame.x(wLon), mEast = LocalFrame.x(eLon)
+        let mNorth = LocalFrame.y(nLat), mSouth = LocalFrame.y(sLat)
 
-        func slotPartRange(_ s: LandSlot, _ xWest: Double, _ xEast: Double, _ yNorth: Double, _ ySouth: Double) -> (low: Double, high: Double, span: Double) {
-            let invW = Double(LandMesh.full) / s.rect.width, invH = Double(LandMesh.full) / s.rect.height
+        @inline(__always) func slotPartRange(_ s: LandSlot, _ xWest: Double, _ xEast: Double, _ yNorth: Double, _ ySouth: Double) -> (low: Double, high: Double) {
+            let invW = Double(LandMesh.full) / max(s.rect.width, 1e-12)
+            let invH = Double(LandMesh.full) / max(s.rect.height, 1e-12)
             let x0 = Float(max(0, min(Double(LandMesh.full), (xWest - s.rect.west) * invW)))
             let x1 = Float(max(0, min(Double(LandMesh.full), (xEast - s.rect.west) * invW)))
             let y0 = Float(max(0, min(Double(LandMesh.full), (yNorth - s.rect.north) * invH)))
@@ -574,88 +569,43 @@ final class LandStore {
             }
             if lo > hi { (lo, hi) = (s.low, s.low + s.range) }
             let err = LandGrid.nominal(Int(s.key.level))
-            return (Double(lo) - err, Double(hi) + err, Double(hi - lo))
+            return (Double(lo) - err, Double(hi) + err)
         }
 
-        // Locate the finest loaded slot covering the midpoint (preferring one with a ready LandSheet,
-        // while keeping the finest baked slot whose `parts` may already tighten warm starts).
-        var k = LandGrid.key(LandTree.last, CLLocationCoordinate2D(latitude: midLat, longitude: midLon))
-        var bestSlot: LandSlot?, sheetSlot: LandSlot?
-        while k.level >= LandTree.first {
-            if let s = slots[k] {
-                if bestSlot == nil { bestSlot = s }
-                if s.sheet != nil { sheetSlot = s; break }
-            }
-            k = LandGrid.parent(k)
+        // Finest level at which `[wLon..eLon] × [sLat..nLat]` fits inside at most 2×2 tiles: covers every square metre with 1–4 slots and zero interior gaps.
+        var level = LandTree.last
+        var kSW = LandGrid.key(level, CLLocationCoordinate2D(latitude: sLat, longitude: wLon))
+        var kNE = LandGrid.key(level, CLLocationCoordinate2D(latitude: nLat, longitude: eLon))
+        while level > LandTree.first, abs(Int(kNE.x) - Int(kSW.x)) > 1 || abs(Int(kNE.y) - Int(kSW.y)) > 1 {
+            level -= 1
+            kSW = LandGrid.parent(kSW)
+            kNE = LandGrid.parent(kNE)
         }
-        guard let finest = bestSlot else { return nil }
+        let xMin = min(Int(kSW.x), Int(kNE.x)), xMax = max(Int(kSW.x), Int(kNE.x))
+        let yMin = min(Int(kSW.y), Int(kNE.y)), yMax = max(Int(kSW.y), Int(kNE.y))
 
-        // Fast path: if the finest loaded slot fully contains the rectangle and its overlapping 1/16th parts
-        // have small vertical relief (<= 40 m), `parts` already give exact triangle min/max with zero `spot` lookups.
-        let finestContains = mWest >= finest.rect.west && mEast <= finest.rect.east && mNorth >= finest.rect.north && mSouth <= finest.rect.south
-        let finestParts = finestContains ? slotPartRange(finest, mWest, mEast, mNorth, mSouth) : nil
-        if let fp = finestParts, fp.span <= 40 || sheetSlot == nil {
-            return (fp.low, fp.high)
-        }
-
-        // Sample midpoint + 4 corners on the finest available LandSheet at each point (falling back to part bounds
-        // per corner when a warm baked slot's sheet has not attached yet).
         var lo = Double.infinity, hi = -Double.infinity
-        var coarsestLevel = LandTree.last
-        var usedSheet = false
-        @inline(__always) func sample(_ lon: Double, _ lat: Double, _ mx: Double, _ my: Double) {
-            if let s = sheetSlot, s.rect.holds(mx, my), let sh = s.sheet, let spot = sh.spot(mercator: mx, my) {
-                let h = Double(spot.height)
-                if h < lo { lo = h }
-                if h > hi { hi = h }
-                if Int(s.key.level) < coarsestLevel { coarsestLevel = Int(s.key.level) }
-                usedSheet = true
-                return
-            }
-            var ck = LandGrid.key(LandTree.last, CLLocationCoordinate2D(latitude: lat, longitude: lon))
-            var fallback: LandSlot?
-            while ck.level >= LandTree.first {
-                if let s = slots[ck] {
-                    if fallback == nil { fallback = s }
-                    if let sh = s.sheet, let spot = sh.spot(mercator: mx, my) {
-                        let h = Double(spot.height)
-                        if h < lo { lo = h }
-                        if h > hi { hi = h }
-                        if Int(ck.level) < coarsestLevel { coarsestLevel = Int(ck.level) }
-                        usedSheet = true
-                        return
+        var s0: TileKey?, s1: TileKey?, s2: TileKey?
+        for ty in yMin...yMax {
+            for tx in xMin...xMax {
+                var k = TileKey(level, tx, ty)
+                while k.level >= LandTree.first {
+                    if let slot = slots[k] {
+                        if k != s0 && k != s1 && k != s2 {
+                            if s0 == nil { s0 = k } else if s1 == nil { s1 = k } else if s2 == nil { s2 = k }
+                            let cw = max(mWest, slot.rect.west), ce = max(cw, min(mEast, slot.rect.east))
+                            let cn = max(mNorth, slot.rect.north), cs = max(cn, min(mSouth, slot.rect.south))
+                            let r = slotPartRange(slot, cw, ce, cn, cs)
+                            if r.low < lo { lo = r.low }
+                            if r.high > hi { hi = r.high }
+                        }
+                        break
                     }
+                    k = LandGrid.parent(k)
                 }
-                ck = LandGrid.parent(ck)
-            }
-            if let fb = fallback {
-                let r = slotPartRange(fb, mx, mx, my, my)
-                if r.low < lo { lo = r.low }
-                if r.high > hi { hi = r.high }
-                if Int(fb.key.level) < coarsestLevel { coarsestLevel = Int(fb.key.level) }
             }
         }
-        let mMidX = (mWest + mEast) * 0.5, mMidY = (mNorth + mSouth) * 0.5
-        sample(midLon, midLat, mMidX, mMidY)
-        sample(west, south, mWest, mSouth)
-        sample(east, south, mEast, mSouth)
-        sample(west, north, mWest, mNorth)
-        sample(east, north, mEast, mNorth)
-        guard lo <= hi else { return finestParts.map { ($0.low, $0.high) } }
-
-        let err = usedSheet ? LandGrid.nominal(coarsestLevel) : 0
-        // Cover ridge/gorge relief between the 5 sample points inside the cell.
-        let intraCell = usedSheet ? (hi - lo) * 0.25 + 15.0 : 0
-        var low = lo - err - intraCell
-        var high = hi + err + intraCell
-        if let fp = finestParts {
-            // Intersect with the exact triangle bounds of the containing finest tile so warm baked slots
-            // and bounded tiles tighten the sampled error margin without clipping any triangle vertex.
-            low = max(low, fp.low)
-            high = min(high, fp.high)
-            if low > high { (low, high) = (fp.low, fp.high) }
-        }
-        return (low, high)
+        return lo <= hi ? (lo, hi) : nil
     }
 
     /// The land slots within a square, the finest first, skipping parents fully covered by four direct children that already have height sheets.

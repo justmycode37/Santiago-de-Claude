@@ -32,4 +32,7 @@ nonisolated struct LandOverview: Sendable {
     /// The app's, mapped into memory; nil without an app round this.
     static let app: LandOverview? = (Bundle.main.url(forResource: "land-overview", withExtension: "bin", subdirectory: "Data/Map") ?? Bundle.main.url(forResource: "land-overview", withExtension: "bin"))
         .flatMap { try? Data(contentsOf: $0, options: .alwaysMapped) }.flatMap(LandOverview.init)
+
+    /// Maps and indexes `land-overview.bin` off the main actor before Frame 1.
+    @concurrent static func warm() async { _ = app }
 }

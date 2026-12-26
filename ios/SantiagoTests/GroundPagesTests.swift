@@ -737,7 +737,7 @@ import Testing
         let feed = TileFeed(folder: folder, fetch: { _ in (Data(), 404) })
         let ctx = WorldContext(gpu: gpu, feed: feed)
         let picture = GroundPicture(memory: 64 << 20)
-        try picture.build(gpu)
+        try await picture.build(gpu)
         picture.configure(styleHashes: await GroundMaker.resolvedStyleHashes())
         picture.heightPrepBudget = 1.0
 
@@ -790,7 +790,7 @@ import Testing
             let ctx = WorldContext(gpu: gpu, feed: subFeed)
             ctx.isSeen = isSeen
             let picture = GroundPicture(memory: 64 << 20)
-            try picture.build(gpu)
+            try await picture.build(gpu)
             picture.configure(styleHashes: styleHashes)
             picture.copyPrepBudget = copyBudget
             let frame = WorldFrame(cam, anchor: anchor, shift: 540, rise: 1, scale: 3, time: 1.0)
@@ -909,7 +909,7 @@ import Testing
         let ctx = WorldContext(gpu: gpu, feed: feed)
         ctx.isSeen = false
         let picture = GroundPicture(memory: 64 << 20)
-        try picture.build(gpu)
+        try await picture.build(gpu)
         picture.configure(styleHashes: await GroundMaker.resolvedStyleHashes())
         picture.copyPrepBudget = 1.0
 

@@ -47,4 +47,7 @@ nonisolated struct GroundOverview: Sendable {
         ?? Bundle.main.url(forResource: "ground-overview", withExtension: "bin")
         ?? ProcessInfo.processInfo.environment["SANTIAGO_RESOURCES"].map { URL(filePath: $0 + "/Map/ground-overview.bin") })
         .flatMap { try? Data(contentsOf: $0, options: .alwaysMapped) }.flatMap(GroundOverview.init)
+
+    /// Maps and indexes `ground-overview.bin` off the main actor before Frame 1.
+    @concurrent static func warm() async { _ = app }
 }

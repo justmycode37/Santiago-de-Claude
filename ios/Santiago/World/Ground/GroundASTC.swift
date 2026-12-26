@@ -52,18 +52,21 @@ final class GroundASTC {
     /// Reusable `528×528` 4-mip BGRA8 texture for GPU mipmap generation + ASTC encoding of freshly drawn cold pages (1.48 MB).
     let scratch: any MTLTexture
 
-    init?(_ device: any MTLDevice) {
-        guard Self.isSupported(device) else { return nil }
-        let key = ObjectIdentifier(device)
+    private init(pipeline: any MTLComputePipelineState, scratch: any MTLTexture) {
+        (self.pipeline, self.scratch) = (pipeline, scratch)
+    }
+
+    /// Asynchronously compiles the ASTC 4×4 compute pipeline through `gpu.library(...)` off the main actor.
+    static func build(_ gpu: WorldGPU) async -> GroundASTC? {
+        guard Self.isSupported(gpu.device) else { return nil }
+        let key = ObjectIdentifier(gpu.device)
         let pso: any MTLComputePipelineState
         if let cached = Self.pipelineCache.withLock({ $0[key] }) {
             pso = cached
         } else {
-            let options = MTLCompileOptions()
-            options.mathMode = .fast
-            guard let lib = try? device.makeLibrary(source: Self.shaderSource, options: options),
+            guard let lib = try? await gpu.library(Self.shaderSource),
                   let fn = lib.makeFunction(name: "astcEncode4x4"),
-                  let made = try? device.makeComputePipelineState(function: fn) else { return nil }
+                  let made = try? await gpu.device.makeComputePipelineState(function: fn) else { return nil }
             Self.pipelineCache.withLock { $0[key] = made }
             pso = made
         }
@@ -71,9 +74,9 @@ final class GroundASTC {
         d.mipmapLevelCount = 4
         d.usage = [.shaderRead, .renderTarget]
         d.storageMode = .private
-        guard let scratch = device.makeTexture(descriptor: d) else { return nil }
+        guard let scratch = gpu.device.makeTexture(descriptor: d) else { return nil }
         scratch.label = "GroundASTCScratch"
-        (self.pipeline, self.scratch) = (pso, scratch)
+        return GroundASTC(pipeline: pso, scratch: scratch)
     }
 
     private struct Params {
@@ -108,10 +111,7 @@ final class GroundASTC {
         }
     }
 
-    private nonisolated static let shaderSource = """
-    #include <metal_stdlib>
-    using namespace metal;
-
+    nonisolated static let shaderSource = """
     struct ASTCParams { uint width, height, blocksX, mipLevel; };
 
     // Exact Khronos ASTC Section C.2.12 5-trit -> 8-bit byte packing LUT (verified 243/243 bijective).

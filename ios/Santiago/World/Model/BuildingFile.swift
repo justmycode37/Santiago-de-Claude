@@ -547,7 +547,7 @@ nonisolated struct BuildingFile {
             }
         }
         let v = rtc ?? [0, 0, 0]
-        guard v.count == 3, v.allSatisfy({ $0.isFinite && abs($0) <= Self.maxCenterValue }) else { throw Failure.notAFile }
+        guard v.count == 3, v.allSatisfy({ $0.isFinite && abs($0) <= Self.maxTransformValue }) else { throw Failure.notAFile }
         return SIMD3(v[0], v[1], v[2])
     }
 
@@ -575,10 +575,8 @@ nonisolated struct BuildingFile {
     private static let most = 65_536
     /// At most 4,096 node/primitive visits or child-index entries per scene or node.
     private static let maxVisits = 4096
-    /// Largest magnitude allowed in a glTF node transform (`matrix`/`translation`/`rotation`/`scale`).
+    /// Largest magnitude allowed in a glTF node transform or `RTC_CENTER` (Earth radius in ECEF is ~6.4e6 m).
     private static let maxTransformValue = 1e9
-    /// Largest finite magnitude allowed in `RTC_CENTER` (keeps extreme exponents rejected while preserving >=18-digit JSON coordinates).
-    private static let maxCenterValue = 1e25
 
     private static func parseGLTF(_ buf: UnsafeRawBufferPointer) throws -> GLTFData {
         var c = JSONCursor(buf)

@@ -58,8 +58,12 @@ final class GroundPicture {
         pages = GroundPages(count: memory / GroundPages.bytes)
     }
 
-    func build(_ gpu: WorldGPU) throws {
-        if let encoder = GroundASTC(gpu.device) {
+    func build(_ gpu: WorldGPU) async throws {
+        try build(gpu, astc: await GroundASTC.build(gpu))
+    }
+
+    func build(_ gpu: WorldGPU, astc encoder: GroundASTC?) throws {
+        if let encoder {
             let astcPages = GroundPages(count: memory / GroundPages.astcBytes)
             let d = MTLTextureDescriptor()
             d.textureType = .type2DArray
@@ -188,6 +192,8 @@ final class GroundPicture {
         }
         let cameraStill = lastEye.x.isNaN || (simd_distance(lastEye, frame.eye) < 1 && simd_dot(lastLook, frame.look) > 0.9999)
         (lastEye, lastLook) = (frame.eye, frame.look)
+        // Wake shortly after a pan stops while bare vector pages remain so `base`-only interim pages paint without waiting for `relief`.
+        if !cameraStill, kind != .photo, pages.bare > 0 { world.soon(0.05) }
         var again = maker.prepare(kind, Self.due(pages.wishes, kind, awaitsDecks: world.awaitsDecks), frame, world, isBusy: isBusy, interimAllowed: { [pages] in cameraStill && pages.isBarePage($0) }) || pages.moving || late
         if late { known = nil } else if known != version { known = version; if pages.landIsKnown() { again = true } }
         // (each layer is taken before the table is written, so this frame never reads a layer while it is being copied)

@@ -760,22 +760,28 @@ import Testing
         let tri1Raw: [UInt8] = [0, 0, 0, 10, 0, 0, 0, 10, 0].flatMap { le32(UInt32($0)) }
         let draco = makeWalk0Draco(written: 3, faces: 1, steps: [7], posCoding: 0, posType: 5, posPayload: tri1Raw)
 
-        // 1. \u escapes in keys, 16-digit exact decimals (0 ULP), >= 18-digit numbers, and table.kind / table.name populated.
-        let ft = #"{"\u0052TC_CENTER":[4301234.123456789, 12345678901234567890, 4600000.987654321]}"#
-        let bt = #"{"DACH_\u004dAX":[540.1234567890123,"612.9876543210987"],"GELAENDE\u0050UNKT":[420.1111111111111,430.5],"OBJEKT\u0041RT":["Gebaeude Einzelhaus","Offenes Gebaeude"],"gml\u003aid":["ID_12345678-1234-5678-9abc-def012345678","ID_abcdef01-2345-6789-abcd-ef0123456789"]}"#
+        // 1. \u escapes in keys, 16-digit exact decimals (0 ULP), >= 18-digit numbers in JSON (exercising Double(String) fallback while keeping `maxTransformValue` and metre bounds), and table.kind / table.name populated.
+        let ft = #"{"\u0052TC_CENTER":[4301234.123456789012, 612345.678901234, 4600000.987654321]}"#
+        let bt = #"{"DACH_\u004dAX":[540.1234567890123,"612.9876543210987",540.12345678901234567],"GELAENDE\u0050UNKT":[420.1111111111111,430.5,440.25],"OBJEKT\u0041RT":["Gebaeude Einzelhaus","Offenes Gebaeude","Nebengebaeude"],"gml\u003aid":["ID_12345678-1234-5678-9abc-def012345678","ID_abcdef01-2345-6789-abcd-ef0123456789","ID_00000000-0000-0000-0000-000000000001"]}"#
         let gltf = """
         {"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0}],"meshes":[{"primitives":[{"mode":4,"extensions":{"KHR_draco_mesh_compression":{"buffer\\u0056iew":0,"attributes":{"\\u0050OSITION":0}}}}]}],"bufferViews":[{"byteOffset":0,"byteLength":\(draco.count)}]}
         """
         let file = try BuildingFile(wrapB3DM(ft: ft, bt: bt, gltf: gltf, bin: draco))
-        #expect(file.middle.x.bitPattern == Double("4301234.123456789")!.bitPattern)
-        #expect(file.middle.y.bitPattern == Double("12345678901234567890")!.bitPattern)
+        #expect(file.middle.x.bitPattern == Double("4301234.123456789012")!.bitPattern)
+        #expect(file.middle.y.bitPattern == Double("612345.678901234")!.bitPattern)
         #expect(file.middle.z.bitPattern == Double("4600000.987654321")!.bitPattern)
-        #expect(file.table.top.count == 2)
+        #expect(file.table.top.count == 3)
         #expect(file.table.top[0]?.bitPattern == Double("540.1234567890123")!.bitPattern)
         #expect(file.table.top[1]?.bitPattern == Double("612.9876543210987")!.bitPattern)
+        #expect(file.table.top[2]?.bitPattern == Double("540.12345678901234567")!.bitPattern)
+        // Out-of-range RTC_CENTER (> maxTransformValue) must still be refused.
+        let hugeCenter = #"{"RTC_CENTER":[4301234, 12345678901234567890, 4600000]}"#
+        #expect(throws: BuildingFile.Failure.notAFile) {
+            _ = try BuildingFile(wrapB3DM(ft: hugeCenter, bt: bt, gltf: gltf, bin: draco))
+        }
         #expect(file.table.ground[0]?.bitPattern == Double("420.1111111111111")!.bitPattern)
-        #expect(file.table.kind == ["Gebaeude Einzelhaus", "Offenes Gebaeude"])
-        #expect(file.table.name == ["ID_12345678-1234-5678-9abc-def012345678", "ID_abcdef01-2345-6789-abcd-ef0123456789"])
+        #expect(file.table.kind == ["Gebaeude Einzelhaus", "Offenes Gebaeude", "Nebengebaeude"])
+        #expect(file.table.name == ["ID_12345678-1234-5678-9abc-def012345678", "ID_abcdef01-2345-6789-abcd-ef0123456789", "ID_00000000-0000-0000-0000-000000000001"])
 
         // 2. Node cycle in glTF must throw `BuildingFile.Failure.damaged`, never loop forever.
         let cyclicGLTF = #"{"scenes":[{"nodes":[0]}],"nodes":[{"children":[1,1]},{"children":[0,0]}],"meshes":[],"bufferViews":[]}"#
