@@ -70,6 +70,13 @@ struct LandmarkFileTests {
         #expect(over > 10)
     }
 
+    /// What runs over a bridge is painted by name, in the tones of all bridges: a name nobody has would leave a road in those of a wall.
+    @Test func whatRunsOverABridgeHasItsTone() throws {
+        let names = try #require(Self.index).materials.map(\.name)
+        for w in LandmarkIndex.ways { #expect(names.contains(w), "\(w)") }
+        #expect(WorldShaders.common.contains("kBed = 1, kRail = 2, kRoad = 3, kRoadEdge = 4, kMotorway = 5") && LandmarkIndex.ways == ["ballast", "rail", "road", "road-edge", "motorway"])
+    }
+
     @Test func aDamagedFileIsRefused() throws {
         let id = try #require(Self.ids.first), data = try file(id)
         #expect(throws: LandmarkFile.Failure.self) { try LandmarkFile(Data()) }

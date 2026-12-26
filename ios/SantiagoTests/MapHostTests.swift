@@ -420,21 +420,50 @@ struct MapHostTests {
         #expect(await until { let p = host.view.point(for: there); return abs(p.y - host.freeRect.midY) < 2 && abs(p.x - host.freeRect.midX) < 2 })
     }
 
-    /// The map's model goes while the map waits to fall asleep: nothing asks it any more.
-    @Test func aMapWhoseModelHasGoneEndsQuietly() async {
-        weak var gone: MapModel?
-        var host: MapHost?
-        do {
-            let model = MapModel(defaults: UserDefaults(suiteName: "map-host-tests-gone")!)
-            gone = model
-            host = model.hostView()
-            host?.dozes = .milliseconds(20)
-            model.isAway = true
+    /// Holds a map's model as the last one, and lets it go here or on another thread, while this one waits.
+    private nonisolated final class Last: @unchecked Sendable {
+        var model: MapModel?
+        func letGo(elsewhere: Bool) {
+            guard elsewhere else { model = nil; return }
+            let done = DispatchSemaphore(value: 0)
+            Thread.detachNewThread { self.model = nil; done.signal() }
+            done.wait()
         }
-        #expect(await until { gone == nil })
-        try? await Task.sleep(for: .milliseconds(400))
-        #expect(host?.view.map.isHidden == false)
-        host = nil
+    }
+
+    /// The map's model goes while the map waits to fall asleep, and right after all was asked for that comes a little later: signs and names, the credit's new place, the traveller's dot.
+    /// Nothing asks it any more. Goes it on another thread, as with a test that ends, the map is only told once all that waits on this one has had its turn.
+    @Test(arguments: [false, true]) func aMapWhoseModelHasGoneEndsQuietly(elsewhere: Bool) async throws {
+        UserDefaults(suiteName: "map-host-tests-gone")!.removePersistentDomain(forName: "map-host-tests-gone")
+        weak var gone: MapModel?
+        let last = Last(), layer = Layer(), screen = UIView(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
+        last.model = MapModel(defaults: UserDefaults(suiteName: "map-host-tests-gone")!)
+        gone = last.model
+        let host = try #require(last.model?.hostView())
+        host.dozes = .milliseconds(20)
+        host.view.frame = screen.bounds
+        last.model?.add(layer)
+        last.model?.showsUser = true
+        screen.addSubview(host.view)
+        screen.layoutIfNeeded()
+        #expect(await until { layer.settled > 0 } && host.isReady)
+        layer.surface.setMarkers([marker("one") { $0.name = "Zürich HB" }, marker("two", Self.c(8.5412, 47.3779)) { $0.name = "Central" }])
+        last.model?.located(Self.c(8.5405, 47.3780), accuracy: 40)
+        last.model?.insets.bottom = 200
+        last.model?.covered = 320
+        last.model?.isAway = true
+        last.letGo(elsewhere: elsewhere)
+        #expect(gone == nil && !host.isReady)
+        // (what is told to it now comes too late as well)
+        host.insetsChanged()
+        host.placeCredit()
+        host.travellerChanged()
+        host.followChanged()
+        host.optionsChanged()
+        layer.surface.setMarkers([marker("one") { $0.name = "Bern" }])
+        try await Task.sleep(for: .milliseconds(600))
+        #expect(!host.isReady && !host.view.map.isHidden, "it fell asleep after its model had gone")
+        #expect(layer.surface.isCovered == false)
     }
 
     /// The app starts on Now, and the map may be laid out before anybody says so.
@@ -582,6 +611,21 @@ struct MapHostTests {
         #expect(await all() == [0, 0, 0, 0, 0, 0, 0])
         model.isBehind = false
         #expect(await all() == [1, 1, 1, 1, 1, 1, 1])
+    }
+    /// The ski map's lifts are known by their ropes, and which of them are closed: of two on one rope an open one counts, a line without a rope is none, and with the ski map they go.
+    @Test func theWorldKnowsWhichLiftsAreClosed() async throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { return }
+        await CablewayRopes.shared.load()
+        let world = try #require(WorldMap(host, device: device)), index = try #require(CablewayRopes.shared.index)
+        func way(_ i: Int) -> [CLLocationCoordinate2D] { index.ropes[i].map { r in r.spots.map { r.frame.place($0.p) } } ?? [] }
+        let all = Array(index.ropes.indices.lazy.filter { index.file.lines[$0].kind == .gondola && index.line(along: way($0)) == $0 && index.line(along: way($0).reversed()) == $0 }.prefix(3))
+        #expect(all.count == 3)
+        func shape(_ id: String, _ ways: [[CLLocationCoordinate2D]], isClosed: Bool) -> MapShape { MapShape(id: id, geometry: .lines(ways), stroke: .gray, width: .init([(10, 1), (15, 2)]), band: .lines, on: .rope, isClosed: isClosed, order: 1) }
+        layer.surface.setShapes([shape("open", [way(all[1]).reversed(), way(all[2]), [Self.hb, Self.c(8.55, 47.38)]], isClosed: false), shape("shut", [way(all[0]), way(all[1])], isClosed: true)])
+        // (asked for again each time: another map of another test may have had its say)
+        #expect(await until { world.shapesChanged(); return CablewayRopes.shared.lifts == [all[0]: true, all[1]: false, all[2]: false] }, "\(all) \(CablewayRopes.shared.lifts)")
+        layer.surface.setShapes([])
+        #expect(await until { world.shapesChanged(); return CablewayRopes.shared.lifts.isEmpty })
     }
     private static func train() -> Traffic {
         let t = Traffic()
