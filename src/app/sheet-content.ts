@@ -47,6 +47,8 @@ import { AlertSeverity, Mode, WalkKind, type ChangeStop, type Line, type OtherWa
 import { LAYERS } from '../layers.ts';
 import { TRIP } from '../shell/trip-seam.ts';
 
+/** The new look's page of connections (src/shell/search-trip.ts): it draws in place of the sheet and has rows of its own. Nobody sets this without the switch. */
+export const sheetPage: { draw: (() => boolean) | null; row: ((conn: Journey, now: number) => HTMLElement) | null } = { draw: null, row: null };
 type Kid = Node | string | false | null | undefined;
 type Kids = Kid | Kids[];
 const attrs = <T extends HTMLElement>(el: T, map: Record<string, string>): T => (Object.entries(map).forEach(([k, v]) => el.setAttribute(k, v)), el);
@@ -418,6 +420,7 @@ function joinRow(m: Meeting): Kid[] {
       sp(null, bold(kDur(m.togetherS)), ' together', m.extraS >= 60 ? ` · +${kDur(m.extraS)}` : null))];
 }
 function optionRow(conn: Journey, now: number) {
+  if (sheetPage.row) return sheetPage.row(conn, now);
   const rides = conn.parts.filter(isRide), first = rides[0], steps = stepsOf(conn);
   const span = spanOf(conn, startOf(steps, conn), endOf(steps, conn)), t0 = span.t0, t1 = Math.max(span.t1, t0 + 60000);
   const out = SETTINGS.prefs().lessOutside ? outside(conn) : null, wf = span.own || steps[0]?.type === 'walk';
@@ -497,7 +500,7 @@ function listBody() {
   if (ob && !idle) frag.append(ob);
   if (journey.tab === 'walk' && o.walk) return (frag.append(idle ? ob : '', walkCard(o.walk), dv('list-end')), frag);
   const more = (dir: JourneyMoreDir) => Object.assign(
-    kBtn('more', null, () => loadMoreJourneys(dir), kIcon(dir === 'earlier' ? 'up' : 'down', 16), journey.more === dir ? `Loading ${dir} journeys…` : cap(dir)),
+    withData(kBtn('more', null, () => loadMoreJourneys(dir), kIcon(dir === 'earlier' ? 'up' : 'down', 16), journey.more === dir ? `Loading ${dir} journeys…` : cap(dir)), 'dir', dir),
     { disabled: !!journey.more });
   if (journey.origin && journey.dest)
     frag.append(...SLOTS.render('journey.optionRows', (row) => row({ origin: journey.origin!, dest: journey.dest!, query: journey.query, options: o })));
@@ -965,6 +968,7 @@ function release() {
   if (owed) setTimeout(refreshList);
 }
 function renderBody(): void {
+  if (sheetPage.draw?.()) return jBody.replaceChildren();
   const options = journey.list ? journey.options : null, shown = jBody.querySelector('.sheet-content');
   // A finger down on the list: replacing its row now would lose the tap.
   if (options && pressed && [...(shown?.children || [])].some((el) => builtFrom.get(el)?.options === options)) {
@@ -1037,6 +1041,7 @@ export function queueSheet(times?: boolean) {
     for (const fn of [updatePillTimes, renderBar, renderFoot]) fn();
   });
 }
+export { buildBody, buildChain, buildHead, changesText, connSecs, joinRow, leavePhrase, outside, rowConn, rowSpares, setJourneyTab, spanOf, stepsOf, updateItems }; // for the new look's page
 export function start() {
   jBody.addEventListener('pointerdown', (e) => {
     if (e.button) return;

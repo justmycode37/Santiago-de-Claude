@@ -178,6 +178,7 @@ export function renderSettings() {
   setList.replaceChildren(...(['home', 'work'] as const).map((r) => settingsRow(r, saved.find((e) => e.role === r) || null)),
     ...saved.filter((e) => e.role === 'fav').map((e) => settingsRow('fav', e)));
 }
+export const savedResult = asResult;
 export const shortcutOf = (hash: string): Role | null => (/^#go=(home|work)$/.exec(hash)?.[1] as Role) ?? null;
 export const openShortcut = (role: Role) => ((e) => (e ? (startHere(), use(e, 'to')) : setRole(role)))(SAVED_PLACES.get(role));
 function toKeep(s: SharedJourney) {

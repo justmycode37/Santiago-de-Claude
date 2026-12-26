@@ -94,5 +94,6 @@ export function renderTypedHistory(): boolean {
 }
 export const pickTypedHistory = (): boolean =>
   !!typedTop && typedTop.li.isConnected && list.classList.contains('open') && typedTop.field === searchState.field && (typedTop.open(), true);
+export const historyResult = asResult;
 export const openRecent = (id: string): boolean => ((e) => !!e && (e.k === 'p' || e.k === 'j')
   && (e.k === 'p' ? (startHere(), choose(asResult(e.p), 'to')) : chooseTrip(asResult(e.from), asResult(e.to)), true))(isOn() ? historyList().find((x) => x.id === id) : undefined);
