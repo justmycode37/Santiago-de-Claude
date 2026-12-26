@@ -122,6 +122,8 @@ import Testing
     }
 
     private static func saturation(_ c: SIMD3<Double>) -> Double { c.max() - c.min() }
+    /// The side of a red train that these pictures look at, from the south: turned from the light, and as dark as in the web (`carBody` in src/app/vehicle-3d.ts).
+    private static let shaded = SIMD3<Double>(0xE3, 0, 0x0F) / 255 * 0.42
 
     /// A post stands before a train: there the train is seen, but pale, and no stronger where two lie behind each other. Beside it, it has its line's colour, and nothing shines
     /// through between two coaches.
@@ -149,12 +151,12 @@ import Testing
         let post = try colour(0, 12, 1), ground = try colour(-20, 12, 1)
         await look([Self.train(4, east: -51.8, north: 12, sea: 540)])
         let hidden = try colour(0, 12, 1), open = try colour(-20, 10.4, 1)
-        #expect(Self.saturation(open) > 0.5 && simd_distance(open, ground) > 0.2)
+        #expect(simd_distance(open, Self.shaded) < 0.04 && simd_distance(open, ground) > 0.2, "\(open) \(ground)")
         // (half of the pixel is the post's, which is red itself)
         let pale = Self.saturation(2 * hidden - post)
         #expect(simd_distance(hidden, post) > 0.03 && pale < 0.3 * Self.saturation(open), "\(post) \(hidden) \(open)")
         // where two coaches meet there is a joint, and no ground
-        #expect(Self.saturation(try colour(-26.3, 10.4, 1)) > 0.25)
+        #expect(Self.saturation(try colour(-26.3, 10.4, 1)) > 0.45 * Self.saturation(open))
         await look([Self.train(4, east: -51.8, north: 12, sea: 540), Self.train(4, east: -51.8, north: 12.5, sea: 540), Self.train(4, east: -51.8, north: 13, sea: 540)])
         #expect(simd_distance(try colour(0, 12, 1), hidden) < 0.06)
         // one that is only half there in the open (not heard of) is as strong as the others behind something; with Increase Contrast all are stronger
@@ -239,7 +241,7 @@ import Testing
         }
         let live = try await colours(isLive: true), planned = try await colours(isLive: false), unheard = try await colours(isLive: true, isStale: true)
         #expect(simd_distance(planned.open, live.open) < 0.02 && simd_distance(planned.hidden, live.hidden) < 0.02, "\(planned) \(live)")
-        #expect(Self.saturation(planned.open) > 0.5 && simd_distance(planned.open, planned.hidden) > 0.2, "\(planned)")
+        #expect(simd_distance(planned.open, Self.shaded) < 0.04 && simd_distance(planned.open, planned.hidden) > 0.2, "\(planned)")
         // (while nothing is heard of any they fade, before they go)
         #expect(simd_distance(unheard.open, live.open) > 0.1 && simd_distance(unheard.hidden, live.hidden) < 0.02)
     }
@@ -336,7 +338,7 @@ import Testing
             // (red, whatever the colour of the ground under it)
             reds.append(c.x - max(c.y, c.z))
         }
-        #expect(reds.min()! > 0.35, "\(reds)")
+        #expect(reds.min()! > 0.9 * (Self.shaded.x - Self.shaded.z), "\(reds)")
     }
 
     /// Whichever of two stations is asked first; of tracks above each other only the first counts.
@@ -401,7 +403,7 @@ import Testing
             if let folder = ProcessInfo.processInfo.environment["WORLD_PICTURES"] { s.picture.write("\(folder)/traffic-two-\(isSecond)-\(n).png") }
             reds.append(c.x - max(c.y, c.z))
         }
-        #expect(reds.count == 3 && reds.min()! > 0.35, "\(reds)")
+        #expect(reds.count == 3 && reds.min()! > 0.9 * (Self.shaded.x - Self.shaded.z), "\(reds)")
     }
 
     /// A platform's roof is a sheet through which a quarter of what is under it is seen: a train there is as pale as behind a wall.

@@ -136,7 +136,8 @@ struct WorldLineTests {
         func land(_ s: Double) -> Double { s < 100 ? 500 : s > 700 ? 510 : 530 }
         let z = try l.heights(l.corners.map { land($0.along) }) { c, _, _ in LocalFrame(Self.bern).metres(c).x < 400 ? 500 : 510 }.map { try #require($0) }
         for (i, (c, h)) in zip(l.corners, z).enumerated() {
-            if abs(c.along - 400) != 300 { #expect(l.isOnFloors(i) == (abs(c.along - 400) < 300), "all of it is inside of the building") }
+            // (at the doors themselves it is either)
+            if abs(abs(c.along - 400) - 300) > 0.1 { #expect(l.isOnFloors(i) == (abs(c.along - 400) < 300), "all of it is inside of the building") }
             if c.along < 99 || c.along > 701 { #expect(h == land(c.along) && !l.isUnder(i)); continue }
             let flat = 500 + (c.along - 100) / 60
             if c.along > 155, c.along < 645 { #expect(abs(h - (flat - 4.5)) < 0.01 && l.isUnder(i), "\(c.along): \(h)") }
