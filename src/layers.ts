@@ -1,9 +1,11 @@
 export interface LayerEntry { k: string; id: string; d?: unknown; q?: Record<string, string>; h?: string }
-export interface HistoryMark { pos: number; floor: number; layers: LayerEntry[] }
+/** `flat`: its layers up to `floor` are one step, the first of the site. */
+export interface HistoryMark { pos: number; floor: number; layers: LayerEntry[]; flat?: boolean }
 export type HistoryOp = { op: 'back'; n: number } | { op: 'replace'; mark: HistoryMark } | { op: 'push'; mark: HistoryMark };
 export type Arrival = { kind: 'close'; close: number } | { kind: 'reopen'; open: LayerEntry[] } | { kind: 'stale'; n: number } | { kind: 'same' };
 export interface LayerPart { d?: unknown; h?: string }
-export interface LayerKind { close(): void; reopen?(part: LayerPart): boolean; within?: readonly string[]; stays?: boolean }
+export interface LayerKind { close(): void; reopen?(part: LayerPart): boolean; /** Back while it is on top: true, it stays (and is behind another now). */ back?(): boolean;
+  /** Back from here leaves the site: it and all below it are the first step. */ first?(d: unknown): boolean; within?: readonly string[]; stays?: boolean }
 export interface Layer { readonly kind: string; open(part?: LayerPart): void; close(): void; closed(): void; out(): void; isOpen(): boolean }
 export type AddressLayers = { k: string; part: LayerPart }[];
 export function sharedDepth(a: readonly LayerEntry[], b: readonly LayerEntry[]): number {
@@ -13,15 +15,20 @@ export function sharedDepth(a: readonly LayerEntry[], b: readonly LayerEntry[]):
 }
 const sameEntry = (a: LayerEntry, b: LayerEntry) => a.id === b.id && a.k === b.k && JSON.stringify([a.d, a.q, a.h]) === JSON.stringify([b.d, b.q, b.h]);
 const sameStack = (a: readonly LayerEntry[], b: readonly LayerEntry[]) => a.length === b.length && a.every((e, i) => sameEntry(e, b[i]));
-export function planHistory(atMark: HistoryMark, want: readonly LayerEntry[]): HistoryOp[] {
-  const ops: HistoryOp[] = [], shared = sharedDepth(atMark.layers, want);
+export function planHistory(atMark: HistoryMark, want: readonly LayerEntry[], first = 0): HistoryOp[] {
+  const ops: HistoryOp[] = [], shared = sharedDepth(atMark.layers, want), flat = first ? { flat: true } : {};
+  if (first ? !atMark.flat || atMark.floor !== first || shared < first : atMark.flat) {
+    if (atMark.pos > 0) return [{ op: 'back', n: atMark.pos }]; // (and from there on again)
+    const steps = want.slice(first).map((_, i): HistoryOp => ({ op: 'push', mark: { pos: i + 1, floor: first, layers: want.slice(0, first + i + 1), ...flat } }));
+    return [{ op: 'replace', mark: { pos: 0, floor: first, layers: want.slice(0, first), ...flat } }, ...steps];
+  }
   let back = atMark.layers.length - Math.max(shared, atMark.floor), pos = atMark.pos - back, floor = atMark.floor, have = shared;
   if (back > 0 && want.length > shared && shared >= atMark.floor) [back, pos, have] = [back - 1, pos + 1, shared + 1];
   else if (shared < atMark.floor) floor = shared;
   if (back > 0) ops.push({ op: 'back', n: back });
   const entryNow = back > 0 ? atMark.layers.slice(0, atMark.layers.length - back) : atMark.layers, rewritten = want.slice(0, have);
-  if (!sameStack(entryNow, rewritten) || floor !== atMark.floor) ops.push({ op: 'replace', mark: { pos, floor, layers: rewritten } });
-  for (let i = have; i < want.length; i++) ops.push({ op: 'push', mark: { pos: ++pos, floor, layers: want.slice(0, i + 1) } });
+  if (!sameStack(entryNow, rewritten) || floor !== atMark.floor) ops.push({ op: 'replace', mark: { pos, floor, layers: rewritten, ...flat } });
+  for (let i = have; i < want.length; i++) ops.push({ op: 'push', mark: { pos: ++pos, floor, layers: want.slice(0, i + 1), ...flat } });
   return ops;
 }
 export function arrive(onScreen: readonly LayerEntry[], wasAt: HistoryMark | null, to: HistoryMark): Arrival {
@@ -76,7 +83,7 @@ const watchTouches = () => ([
 ] as const).forEach(([ev, fn]) => addEventListener(ev, fn as EventListener, { capture: true, passive: true }));
 function sync() {
   if (S.pending) return;
-  for (const op of planHistory(S.at, S.stack)) {
+  for (const op of planHistory(S.at, S.stack, S.stack.findIndex((e) => kinds.get(e.k)?.first?.(e.d)) + 1)) {
     if (op.op === 'back') return holding() ? undefined : goBack(op.n);
     write(op.op, op.mark);
   }
@@ -123,6 +130,8 @@ function onPop(ev: PopStateEvent) {
     write('replace', { pos: S.at.pos + 1, floor: S.stack.length, layers: S.stack.slice() });
     return listeners.forEach((fn) => fn());
   }
+  const under = sharedDepth(S.stack, s.layers) === s.layers.length && S.stack.length > s.layers.length;
+  if (under && kinds.get(S.stack.at(-1)!.k)?.back?.()) return ((S.at = s), sync());
   const a = arrive(S.stack, S.at, (S.at = s));
   if (a.kind === 'stale') return goBack(a.n);
   if (a.kind === 'close') closeTo(S.stack.length - a.close);

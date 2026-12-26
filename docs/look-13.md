@@ -103,8 +103,11 @@ last touch (`finish`); without the switch none of the `map13-*.ts` files changes
 - **A journey** (`map13-route.ts`): the only drawing of it. No pin at the start while you stand within 60 m of it (`startPin`).
 - **Ski and bike add-ons** (`map13-sport.ts`): small white signs from zoom 13.2, no streets, at 0.35 to 0.45 while a journey lies over them.
   From 8.5 to 12.5 each area is one sign with its name, the larger first and 58 points apart (`areaSigns13`); a tap goes there.
-- **Keys and calm**: on the map the arrows move it, + and - zoom, Shift with the arrows turns and tilts. With reduced motion it jumps
-  instead of flying, and houses stand at once.
+- **Keys and calm**: on the map the arrows move it, + and - zoom, Shift with the arrows turns and tilts. Scrolling sideways, two fingers
+  on a trackpad, turns it (`map13-turn.ts`; one movement turns or zooms, never both), also while a vehicle is followed. With reduced
+  motion it jumps instead of flying, and houses stand at once.
+- **How to move it** (`src/shell/map-hint.ts`): four lines at the top right with the first touch, click or scroll on the map, once in
+  a lifetime, for nine seconds. They also stand in the keyboard's overview (`?`).
 - **The credit** (`map13-credit.ts`) fades after 5 s or with the first touch; the sources stay in Settings, "Map sources & licences".
 - **Slow frames** (`map13-pace.ts`): when 30 % of the last 45 frames took over 28 ms, it goes down a level, up to three times:
   fewer houses (1, 0.75, 0.55, 0.4 of the most), fewer trees and, from the second, at most 1.5 pixels a point. After 600 calm

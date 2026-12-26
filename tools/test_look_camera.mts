@@ -9,6 +9,7 @@ const go = (to: To, data?: Moved['data']) => { moved.push({ to, data }); Object.
 const map = {
   easeTo: go, flyTo: go, jumpTo: go, cameraForBounds: () => ({ zoom: 13, center: [8, 47] }), getMinZoom: () => 6, getZoom: () => at.zoom, getPitch: () => at.pitch, isMoving: () => at.moving,
   getContainer: () => ({ clientWidth: 390, clientHeight: 844 }), getVerticalFieldOfView: () => 36.87, touchPitch: {}, keyboard: { enableRotation() {} },
+  getBearing: () => 0, getCanvasContainer: () => ({ addEventListener() {} }),
   on: (type: string, fn: (e: object) => void) => void on.set(type, [...(on.get(type) ?? []), fn]),
 };
 Object.assign(globalThis, { matchMedia: () => ({ matches: false }) });

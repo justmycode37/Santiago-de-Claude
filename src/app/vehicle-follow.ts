@@ -230,7 +230,7 @@ export function start() {
   const wait = (e: { originalEvent?: Event }) => cur && e.originalEvent && (cam.gesture = true), multi = (e: Event) => 'touches' in e && (e as TouchEvent).touches.length > 1;
   for (const [ev, fn] of [
     ['dragstart', (e: { originalEvent?: Event }) => cur && e.originalEvent && (multi(e.originalEvent) ? (cam.gesture = true) : stopFollowing())],
-    ['zoomstart', wait], ['pitchstart', wait], ['rotatestart', (e: { originalEvent?: Event }) => cur && e.originalEvent && stopFollowing()],
+    ['zoomstart', wait], ['pitchstart', wait], ['rotatestart', (e: { originalEvent?: Event }) => cur && e.originalEvent && (lookIs13() ? wait(e) : stopFollowing())],
     ['moveend', () => cam.gesture && ([cam.gesture, cam.nextAt] = [false, 0])], ['resize', () => (resizedAt = performance.now())],
     ['movestart', (e: { originalEvent?: Event; vehicleFollow?: boolean }) =>
       cur && !e.originalEvent && !e.vehicleFollow && ((at) => setTimeout(() => resizedAt < at && stopFollowing(), 0))(performance.now())],
