@@ -900,6 +900,41 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertEqual(app.shownTo?.name, "Zug")
     }
 
+    /// `nameVia` of src/app/pins.ts: what stands at a pin is known while the way by it is planned, or after.
+    func testAPinOnTheWayGetsItsNameWithoutAnotherPlan() async throws {
+        try await underWay(in: 60)
+        Wire.journey = journey("on", in: 60)
+        app.tracking = tracking
+        let (first, second) = (via("Dropped pin", 5000), via("Dropped pin", 9000))
+        func name(_ v: JourneyVia, _ title: String) {
+            app.journeys.nameVia(v.place, title)
+            tracking.nameVias()
+        }
+        tracking.addVia(first.place)
+        name(first, "Kramgasse 1")
+        XCTAssertEqual(tracking.vias.map(\.place.title), ["Kramgasse 1"], "at once, before it is planned")
+        await until("it is planned") { !tracking.isReplanning }
+        XCTAssertEqual(tracking.own?.via?.place.title, "Kramgasse 1")
+        XCTAssertEqual(tracking.trip?.via?.place.title, "Kramgasse 1")
+        tracking.addVia(second.place)
+        await until("it is planned") { !tracking.isReplanning }
+        XCTAssertEqual(tracking.vias.map(\.place.title), ["Kramgasse 1", "Dropped pin"])
+        let plans = Wire.plans.count
+        name(second, "Lauben 3")
+        let names = ["Kramgasse 1", "Lauben 3"]
+        XCTAssertEqual(tracking.vias.map(\.place.title), names)
+        XCTAssertEqual(tracking.trip?.via?.all.map(\.place.title), names)
+        XCTAssertEqual(app.journeys.vias.map(\.place.title), names)
+        XCTAssertEqual(app.journeys.timelines["on"]?.via?.all.map(\.place.title), names)
+        let kept = try XCTUnwrap(KeptTrip(defaults))
+        XCTAssertEqual(kept.trip?.via?.all.map(\.place.title), names)
+        XCTAssertEqual(kept.journey.via?.all.map(\.place.title), names)
+        app.journeys.planIfNeeded()
+        XCTAssertFalse(tracking.isReplanning)
+        XCTAssertEqual(app.journeys.phase, .loaded, "a name is no other trip")
+        XCTAssertEqual(Wire.plans.count, plans)
+    }
+
     /// Another start in the guide's fields is another trip: planned in front of it, to where the one under way goes.
     func testTheGuidesEndsAreChangedInThePlanner() async throws {
         try await underWay(in: 60)
@@ -2020,7 +2055,7 @@ final class LiveSessionTests: XCTestCase {
     /// - Parameter isActive: said to be in front, whatever the simulator makes of a second window
     private func onScreen(_ live: LiveServices, isActive: Bool = false) throws -> UIWindow {
         let window = UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first))
-        window.rootViewController = UIHostingController(rootView: Color.clear.journeyLinks().liveStores(live).environment(app!).environment(app.journeys).transformEnvironment(\.scenePhase) { if isActive { $0 = .active } })
+        window.rootViewController = UIHostingController(rootView: Color.clear.journeyLinks().liveStores(live).environment(app!).environment(app.journeys).environment(SearchStore()).transformEnvironment(\.scenePhase) { if isActive { $0 = .active } })
         window.isHidden = false
         window.layoutIfNeeded()
         return window

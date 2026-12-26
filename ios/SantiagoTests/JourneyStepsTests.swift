@@ -207,6 +207,11 @@ final class JourneyStepsTests: XCTestCase {
         XCTAssertEqual(l.viaArrival(now: past)?.t, t(6))
         XCTAssertEqual(l.viaSpare(at: 1, now: past)?.seconds, 120)
         XCTAssertEqual(l.viaOnward(1), 0)
+        // what stands at the pin is known: the walk to it says so too, and nothing else is another
+        var named = l
+        named.nameVias { JourneyEnd(title: "Kramgasse 1", at: $0.coordinate) }
+        XCTAssertEqual(named.via?.place.title, "Kramgasse 1")
+        XCTAssertEqual(named.steps.map(\.toName), ["Kramgasse 1"] + l.steps.dropFirst().map(\.toName))
     }
 
     func testAViaStationWithinAChangeTakesItsStayOfTheSpareTime() {

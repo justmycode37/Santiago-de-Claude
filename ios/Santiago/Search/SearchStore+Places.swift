@@ -260,6 +260,7 @@ extension SearchStore {
         guard let app else { return }
         if app.to?.id == pin.id { app.to?.name = title }
         if app.from?.id == pin.id { app.from?.name = title }
-        if let i = app.journeys.vias.firstIndex(where: { $0.place == JourneyEnd(pin) }) { app.journeys.vias[i].place.title = title }
+        app.journeys.nameVia(JourneyEnd(pin), title)
+        app.tracking?.nameVias()
     }
 }
