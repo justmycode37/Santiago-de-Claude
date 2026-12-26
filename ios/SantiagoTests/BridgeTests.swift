@@ -1822,13 +1822,13 @@ struct BridgeTests {
         }
     }
 
-    /// Beside its road a slab's top lies lower than a deck that goes on from it, whose pavement is as wide there: that comes down to it, and ends in no step.
-    @Test(arguments: [false, true]) func aPavementComesDownToTheSlab(isTurned: Bool) throws {
-        let line = isTurned ? [SIMD3(60.0, 0, 540), SIMD3(0, 0, 540)] : [SIMD3(0.0, 0, 540), SIMD3(60, 0, 540)], joined: UInt8 = isTurned ? 2 : 1
+    /// Beside its road a slab's top lies lower than a deck that goes on from it, whose pavement is as wide there: that comes down to it, and ends in no step; also where the slab climbs from there.
+    @Test(arguments: [false, true], [0.0, 0.1]) func aPavementComesDownToTheSlab(isTurned: Bool, climb: Double) throws {
+        let far = SIMD3(60, 0, 540 + 60 * climb), near = SIMD3(0.0, 0, 540), line = isTurned ? [far, near] : [near, far], joined: UInt8 = isTurned ? 2 : 1
         let m = try Self.mesh(try Self.index([Piece(way: 3, joined: joined, id: 1, body: 1, line: line), Self.road([SIMD3(-60, 0, 540), SIMD3(0, 0, 540)], 2, id: 2)], [Body(joined: joined, line: line, left: 8, right: 8)])) { _ in 510 }, top = Self.tops(m, withSlabs: true)
         for y in [-7.0, -5, 5, 7] {
             var last = try #require(top(-1, y).max())
-            #expect(abs(last - 539.95) < 0.04 && abs((top(3, y).max() ?? 0) - 539.75) < 0.04, "\(last), \(top(3, y))")
+            #expect(abs(last - 539.95) < 0.04 && abs((top(3, y).max() ?? 0) - 539.75 - 3 * climb) < 0.04, "\(last), \(top(3, y))")
             for x in stride(from: -0.9, through: 3, by: 0.1) { let h = try #require(top(x, y).max(), "a hole at \(x), \(y)"); #expect(abs(h - last) < 0.06, "a step of \(h - last) m at \(x), \(y)"); last = h }
         }
     }

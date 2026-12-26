@@ -262,13 +262,15 @@ nonisolated extension BridgeMesh {
         for (sign, side, rim) in [(-1.0, sides.x, rims.x), (1, sides.y, rims.y)] where rim > 0.1 {
             // (from a little inside the road's edge, which is over it)
             let outer = p + right * sign * side, inner = p + right * sign * (side - rim - 0.1)
-            // (a slab may begin a little further on)
+            // (one that climbs is as high as the joint a little further on: what counts is how low it is there)
+            if let here = top(inner + way * 0.06), at.z - here.z < 0.08 { continue }
+            // (it may begin a little further on)
             for long in [1.5, 2.5, 3.5] {
                 var far = outer + way * long
                 let near = inner + way * long
                 guard let i = top(near), i.deep > 0, let o = top(far), o.deep > -rim else { continue }
                 far += Line.way(near - far) * max(0, -o.deep)
-                guard at.z - o.z > 0.08, at.z - o.z < 1 else { break }
+                guard abs(at.z - o.z) < 1 else { break }
                 // (it ends under the slab's top, by more than the mesh's step)
                 let a = [SIMD3(outer.x, outer.y, at.z), SIMD3(far.x, far.y, o.z - 0.06)], b = [SIMD3(inner.x, inner.y, at.z), SIMD3(near.x, near.y, i.z - 0.06)], isLeft = (sign < 0) == (e == 1), (l, r) = isLeft ? (a, b) : (b, a)
                 face(l[0], r[0], l[1], r[1], SIMD3(0, 0, 1), high: (2, 2, 2, 2))
