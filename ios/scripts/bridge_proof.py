@@ -19,6 +19,8 @@ STEP = 0.3
 TOGETHER = 0.06
 # Metres of room under a deck for a car, for how long two may have less, and how far the deck above may bend away from a straight one below.
 ROOM, ALONG, BENT = 3.6, 16, 1.0
+# Metres a lane may reach over its slab's edge, and for how long: where two part, the edge has to cross one of them.
+IN_LANE, CROSSES = 0.3, 12
 OTHERS = {"rail": "railway", "light_rail": "railway", "subway": "railway", "narrow_gauge": "narrow gauge", "tram": "tram", "funicular": "funicular"}
 WAYS = {**dict.fromkeys(("motorway", "motorway_link", "trunk", "trunk_link"), "motorway"), **dict.fromkeys(("primary", "secondary", "tertiary", "primary_link", "secondary_link", "tertiary_link"), "main road"),
         **dict.fromkeys(("residential", "unclassified", "living_street", "service", "road", "pedestrian"), "street"), **dict.fromkeys(("cycleway", "footway", "steps"), "foot, cycle"), **dict.fromkeys(("track", "path", "bridleway"), "track, path")}
@@ -127,6 +129,36 @@ def buried(f, lines, road, rail, kept):
     for i in np.flatnonzero(deep):
         if under[i] >= most[of[i]]: worst[of[i]] = i
     return [(WEIGHT[int(f["way"][i])] * min(most[i], 6) * min(1, n[i] / 20), f"lies up to {most[i]:.1f} m under the land for {n[i]} m", i, P[worst[i]]) for i in np.flatnonzero((n > 7) & (most > 0.6))]
+
+
+def edge_in_lane(f):
+    """Where a slab's edge lies inside a way it carries, or short of it: its parapet would stand on the lane, and the lane hangs in the air.
+    - Returns: metres with the edge in the lane, metres of lanes wholly beside the slab, and the places [(metres, of them with the edge in the lane, the farthest, the way's number, x, y)]"""
+    first, spines, slabs = f["body_first"], f["spine"], {}
+    flat = lambda l: np.column_stack([*metres(l[:, 0], l[:, 1]), l[:, 2]])
+    begins = np.concatenate([[0], np.cumsum(f["counts"])])
+    out = []
+    for i in np.flatnonzero((f["body"] >= 0) & (f["way"] != STAIRS)):
+        k = int(f["body"][i])
+        if k not in slabs:
+            s = spines[first[k]:first[k + 1]]
+            slabs[k] = flat(s)[:, :2], s[:, 3:5]
+        (m, edges), l = slabs[k], flat(f["line"][begins[i]:begins[i + 1]])
+        q = at(l, np.arange(0.5, max(run(l)[-1], 0.6), 1.0))[:, :2]
+        d = np.diff(m, axis=0); long = np.maximum(np.hypot(*d.T), 1e-9); d = d / long[:, None]
+        u = q[:, None] - m[:-1]
+        ahead, off = (u * d).sum(2), u[:, :, 0] * d[:, 1] - u[:, :, 1] * d[:, 0]
+        within = np.clip(ahead, 0, long)
+        j, n = np.hypot(off, ahead - within).argmin(1), np.arange(len(q))
+        t, off, there = within[n, j] / long[j], off[n, j], np.abs(ahead - within)[n, j] < 0.05
+        side = np.where(off > 0, edges[j, 1] * (1 - t) + edges[j + 1, 1] * t, edges[j, 0] * (1 - t) + edges[j + 1, 0] * t)
+        # (how far the lane's outer edge is beyond the slab's; its inner one, where that is beyond it, too)
+        beyond = np.abs(off) + f["width"][i] / 2 - side
+        wrong = there & (beyond > IN_LANE)
+        if wrong.any():
+            w = int(np.where(wrong, beyond, 0).argmax())
+            out.append((int(wrong.sum()), int((wrong & (beyond <= f["width"][i])).sum()), float(beyond[w]), f"{f['id'][i]:08X}", *q[w].tolist()))
+    return sum(o[1] for o in out), sum(o[0] - o[1] for o in out), sorted(out, reverse=True)
 
 
 def doubled(f, lines):

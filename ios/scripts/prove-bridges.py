@@ -395,6 +395,13 @@ if __name__ == "__main__":
     wrong = proof.crowded(held)
     for w in wrong[:40]: print("   ", w)
     if wrong: bad.append(f"{len(wrong)} worked-out piers up against another one")
+    inside, beside, places = proof.edge_in_lane(f)
+    was = proof.edge_in_lane(read(a.before.read_bytes())) if a.before else None
+    print(f"  the edge of a slab lies in one of its own lanes for {inside} m, and {beside} m of lanes are beside their slab, at {len(places)} places" + (f" (in the older file {was[0]} m and {was[1]} m, at {len(was[2])})" if was else ""))
+    wrong = [f"{i} is up to {far:.1f} m beyond the edge of its slab for {n} m at {x:.0f}, {y:.0f}" for n, _, far, i, x, y in places if n > proof.CROSSES]
+    for w in wrong[:40]: print("   ", w)
+    if wrong: bad.append(f"{len(wrong)} lanes beside their slab")
+    if was and inside + beside > was[0] + was[1]: bad.append("more of the lanes beside their slab than in the older file")
     if a.before:
         wrong = proof.lost(f, read(a.before.read_bytes()), FEWER)
         for w in wrong[:40]: print("   ", w)

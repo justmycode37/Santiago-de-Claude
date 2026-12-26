@@ -59,6 +59,8 @@ GAPS = ROOT / "ios/scripts/bridge-gaps.json"
 # What is published of how some three hundred of them are built (`make-known-bridges.py`).
 KNOWN = ROOT / "ios/scripts/bridges-known.json"
 GAP, GAP_ON_DAM, STEP, HIGH, TURN = 3.0, 6.0, 4.0, 2.0, math.cos(math.radians(30))
+# One that lies on a body stays on it over a slot of up to so many metres, and leaves it when it is further away for longer than so many.
+LEAVES, AWAY = 5.0, 12
 
 
 def what(a):
@@ -349,6 +351,31 @@ def over(points, body):
     return np.where((beyond < 0.5) & (side < here[:, 3] + 0.3) & (-side < here[:, 4] + 0.3), points[:, 2] - here[:, 2], np.nan)
 
 
+def reaching(points, line, half):
+    """Where a way is beside a body.
+    - Parameters: points: along its middle; line: the body's stations; half: from its middle to its edge
+    - Returns: the station before each point, how far it is on to the next one (0 to 1; not a number beside no part of the body), whether it is to the left, and how far its outer edge is from the body's middle"""
+    a, v = line[:-1, :2], np.diff(line[:, :2], axis=0)
+    long = np.maximum((v ** 2).sum(1), 1e-9)
+    t = ((points[:, None, :2] - a) * v).sum(2) / long
+    u = points[:, None, :2] - a - v * np.clip(t, 0, 1)[:, :, None]
+    i, j = np.arange(len(points)), np.hypot(u[:, :, 0], u[:, :, 1]).argmin(1)
+    side = (v[j, 0] * u[i, j, 1] - v[j, 1] * u[i, j, 0]) / np.sqrt(long[j])
+    return j, np.where(np.abs(t[i, j] - np.clip(t[i, j], 0, 1)) * np.sqrt(long[j]) < 0.05, np.clip(t[i, j], 0, 1), np.nan), side > 0, np.abs(side) + half
+
+
+def off_slab(points, line, half, room):
+    """How many of the points along a way are beside the body, but not on it, and so far away or so much higher or lower that it cannot be made wider for them; and those stations' edges that it has to have for the others: [(station, column, metres)]."""
+    j, on, left, outer = reaching(points, line, half)
+    col = np.where(left, 3, 4)
+    edge = line[j, col] + (line[j + 1, col] - line[j, col]) * np.nan_to_num(on)
+    high = points[:, 2] - line[j, 2] - (line[j + 1, 2] - line[j, 2]) * np.nan_to_num(on)
+    out = np.isfinite(on) & (outer > edge + 0.05)
+    away = out & ((outer - 2 * half > edge + room) | (high < LOW) | (high > HIGHEST)) & (outer > edge + 0.3)
+    k = np.flatnonzero(out & ~away)
+    return int(away.sum()), [(s, c, w) for q in k for s, c, w in ((j[q], col[q], outer[q]), (j[q] + 1, col[q], outer[q]))]
+
+
 def bodies(kinds, widths, lines, dams=()):
     """- Parameter dams: those that are no bridge but a bank: they lie on one with each other only
     - Returns: for each piece its body (or -1: its own), and the bodies: middle line (x, y, height, left, right), pieces."""
@@ -386,7 +413,7 @@ def bodies(kinds, widths, lines, dams=()):
     for x, y, o in zip(a.tolist(), b.tolist(), off.tolist()):
         beside[x].append((of[y], o, y))
     first = np.concatenate([[0], np.cumsum(count)])
-    body, out, apart = [-1] * len(lines), [], 0
+    body, out, apart, left_it = [-1] * len(lines), [], 0, 0
     dense = functools.lru_cache(None)(lambda j: stations(lines[j], 1.0)[0])
     for members in groups.values():
         if len(members) == 1:
@@ -419,6 +446,16 @@ def bodies(kinds, widths, lines, dams=()):
                 worst = [(max(LOW - np.nanmin(d), np.nanmax(d) - HIGHEST) if np.isfinite(d).any() else 0, j) for j in mine for d in [over(dense(j), line)]]
                 bad = max(worst)
                 if bad[0] <= 0 or len(mine) == 1:
+                    # Nor does it carry one that leaves it: a carriageway that goes its own way from there, a ramp that climbs beside it.
+                    leave = [off_slab(dense(j), line, half[j], max(LEAVES, gap(j, j))) for j in mine]
+                    far = max((n, j) for (n, _), j in zip(leave, mine) if j != spine) if len(mine) > 1 else (0, 0)
+                    if far[0] > AWAY:
+                        mine.remove(far[1])
+                        left_it += 1
+                        continue
+                    # (and what is a little beside it gets it under itself, to its outer edge: a parapet would stand on the lane)
+                    for _, more in leave:
+                        for s, c, w in more: line[s, c] = max(line[s, c], w)
                     break
                 if bad[1] == spine:  # (too high over one of the others: the lowest one goes)
                     lowest = min((P[y, 2] - P[x, 2], j) for x in range(first[spine], first[spine + 1]) for j, _, y in beside.get(x, ()) if j in there and j != spine)
@@ -430,7 +467,7 @@ def bodies(kinds, widths, lines, dams=()):
                     body[j] = len(out)
                 out.append((line, mine))
             left -= set(mine)
-    print(f"{apart} pieces beside others are too much higher or lower for one body")
+    print(f"{apart} pieces beside others are too much higher or lower for one body, {left_it} leave it")
     # Two carriageways cut at different places: the one goes on beside the other, but on the next body, and there both would be as narrow as themselves, with a slot between them. So where each of two
     # bodies has what goes on from the other one's, one of them stays as wide as up to the other's edge. (Nothing else is widened: a gap between two bridges is one, and on a turntable dozens of tracks meet in one point.)
     tips = np.array([l[e, :3] for l in lines for e in (0, -1)])
