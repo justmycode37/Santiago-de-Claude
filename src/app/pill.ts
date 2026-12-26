@@ -628,7 +628,7 @@ export async function startJourney(r: JourneyDest, replanned?: boolean, origin?:
         if (!again || !found) continue;
         journey.sharedBySender = (routing && shared.options) || null;
         if (!routing) {
-          [opts, journey.query] = [again, query];
+          [opts, journey.query] = [again, restore ? journey.query : query]; // (opened again: that time only finds it, the one picked stays)
           updateWhenChip();
         } else {
           const isWalk = found === again.walk;

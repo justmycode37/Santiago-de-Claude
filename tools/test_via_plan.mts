@@ -1339,5 +1339,32 @@ group('30: the time picked, with another destination and after the trip is close
   }
 }
 
+group('31: a journey that has left, opened again: found from an earlier time, which is not taken for one picked');
+{
+  const now = { mode: 'dep', date: '', time: '' }, at10 = { mode: 'arr', date: '2026-12-27', time: '10:00' }, other = { title: 'Zentrum Paul Klee', lngLat: at(900, 500) };
+  for (const [query, restore] of [[now, true], [at10, true], [now, false]] as const) {
+    const left = fresh(null);
+    // from its departure on the engine has it, later another one
+    answer = (b: PlanBody) => {
+      const t = Number(b.time ?? nowSec()), p = fromHere(O, [t <= left ? left : nowSec() + 60]);
+      if (t > left) (p.journeys[0].legs[1].kind.value as { tripId: string }).tripId = '11-1';
+      return p;
+    };
+    await PILL.startJourney(DEST, false, { ll: O, label: 'Start' });
+    const was = JA.shownJourney()!, rides = RIDES(S.journey.conn);
+    clock += 16 * 60000;
+    resetLogs();
+    S.journey.query = restore ? { ...query } : SJ.sharedQuery(was);
+    await PILL.startJourney(DEST, true, { ll: O, label: 'Start' }, was, restore);
+    check(RIDES(S.journey.conn) === rides, `31a. found again (${rides})`);
+    if (restore) deepEq(S.journey.query, query, `31b. reloaded: ${query.time ? 'the time picked stays' : 'still "Leave now"'}`);
+    else check(S.journey.query.time === SJ.sharedQuery(was).time, "31c. a shared link: at its sender's time");
+    resetLogs();
+    TE.showDestinationJourney(other);
+    await settle(2);
+    if (restore && !query.time) check(!bodies.at(-1)!.time, `31d. the next destination leaves now (${bodies.at(-1)!.time})`);
+  }
+}
+
 finish('via_plan');
 process.exit(process.exitCode || 0);
