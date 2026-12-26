@@ -105,7 +105,7 @@ final class NearbyDepartures {
     func showKept(here: LatLon? = nil) {
         guard !AppClock.shared.isSimulated, stops.isEmpty else { return }
         let at = now()
-        guard let snap = NearbyKept.read(defaults), snap.isValid(at: at.timeIntervalSince1970) else { return }
+        guard let snap = NearbyKept.current(defaults, now: at.timeIntervalSince1970) else { return }
         let origin = LatLon(lat: snap.lat, lon: snap.lon)
         if let here, here.metres(to: origin) > NowShown.farM { return }
         let savedDate = Date(timeIntervalSince1970: snap.at)

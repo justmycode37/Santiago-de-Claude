@@ -23,7 +23,7 @@ nonisolated struct NearbyKept: Codable, Sendable {
     var entries: [Entry]
 
     static let key = "santiago.nearby.v1"
-    /// Older ones are not shown.
+    /// Older ones are not shown, and go from the device as the app is opened (`current`).
     static let maxS = NowKept.maxS
     /// Of each stop.
     static let maxDepartures = 48
@@ -39,6 +39,15 @@ nonisolated struct NearbyKept: Codable, Sendable {
               kept.at.isFinite, kept.lat.isFinite, kept.lon.isFinite,
               !kept.entries.isEmpty else { return nil }
         return kept
+    }
+
+    /// Those to be shown at `now`, in Unix seconds. What is too old, or cannot be read, is deleted.
+    static func current(_ defaults: UserDefaults = .standard, now: Double) -> NearbyKept? {
+        guard defaults.object(forKey: key) != nil else { return nil }
+        if let kept = read(defaults), kept.isValid(at: now) { return kept }
+        nonisolated(unsafe) let defaults = defaults
+        writeLock.withLock { _ in defaults.removeObject(forKey: key) }
+        return nil
     }
 
     /// The next departures of an answer, with the platforms they leave from.

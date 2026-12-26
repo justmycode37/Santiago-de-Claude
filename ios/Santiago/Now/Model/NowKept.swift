@@ -1,7 +1,7 @@
 import Foundation
 
-/// The last answers for the cards, kept on the device for when there is no connection. They tell where you go: they are deleted with the
-/// search history.
+/// The last answers for the cards, kept on the device for when there is no connection. They tell where you go and where you were: they are deleted with the
+/// search history and with the permission to know where you are.
 nonisolated struct NowKept: Codable, Sendable {
     struct Answer: Codable, Sendable {
         var options: [NowOption]

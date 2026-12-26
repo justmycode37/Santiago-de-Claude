@@ -49,6 +49,17 @@ struct NearbyKeptTests {
         #expect(!read.isValid(at: base + NearbyKept.maxS + 1))
     }
 
+    /// Settings › Privacy says so.
+    @Test func afterTwelveHoursTheyGoFromTheDevice() throws {
+        let d = defaults(), base = 1_800_000_000.0, packed = try #require(NearbyKept.pack(response([5], base: base), now: base))
+        let snap = NearbyKept(lat: 46.949, lon: 7.439, isRough: false, at: base, entries: [.init(id: "8507000", name: "Bern", lat: 46.949, lon: 7.439, board: packed)])
+        #expect(snap.writeIfCurrent(generation: NearbyKept.currentGeneration, d))
+        #expect(NearbyKept.current(d, now: base + 11.9 * 3600) != nil && d.data(forKey: NearbyKept.key) != nil)
+        #expect(NearbyKept.current(d, now: base + 12 * 3600) == nil && d.data(forKey: NearbyKept.key) == nil)
+        d.set(Data("{}".utf8), forKey: NearbyKept.key)
+        #expect(NearbyKept.current(d, now: base) == nil && d.data(forKey: NearbyKept.key) == nil, "nor does what cannot be read stay")
+    }
+
     @Test func sortsByDepartureBeforeCappingAndPreservesReferencedQuays() throws {
         let base = 1_800_000_000.0
         var usedQuay = Kante_V1_Quay()

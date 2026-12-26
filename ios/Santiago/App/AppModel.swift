@@ -164,7 +164,7 @@ final class AppModel {
         // (until there is a `MapPage` to say so)
         map.away = page == .map ? .no : .page
         map.isCovered = page != .map
-        if !location.isAuthorized { map.forgetPlace(); NearbyKept.forget() } // ("Allow Once" ran out, or it was taken away, while the app was closed)
+        if !location.isAuthorized { map.forgetPlace(); NowKept.forget(); NearbyKept.forget() } // ("Allow Once" ran out, or it was taken away, while the app was closed)
     }
 
     /// Where searches and plans count as "here": the traveller's position, else the map's centre.

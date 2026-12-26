@@ -93,7 +93,7 @@ struct MapTraveller: View {
             .onChange(of: phase) { _, now in if now == .active { hand(app.location.location) } }
             .onChange(of: app.location.isAuthorized, initial: true) { _, may in
                 app.map.showsUser = may
-                if !may, app.location.location == nil { app.map.forgetPlace(); NearbyKept.forget() }
+                if !may, app.location.location == nil { app.map.forgetPlace(); NowKept.forget(); NearbyKept.forget() }
             }
             .onChange(of: app.locationNeeds, initial: true) { _, needs in app.location.want(needs, for: "app") }
             // (not at first: after a fall the map begins flat although 3D is on, `MapModel.startAgain`)

@@ -291,6 +291,19 @@ final class NowStoreTests: XCTestCase {
         XCTAssertNil(UserDefaults.standard.data(forKey: NowKept.key))
     }
 
+    /// What is kept for Now tells where you were: the app that may not know that any more does not keep it either (Settings › Privacy says so).
+    func testWithoutTheLocationNothingIsKept() {
+        let keys = [NowKept.key, NearbyKept.key], was = keys.map { UserDefaults.standard.data(forKey: $0) }
+        defer { for (k, v) in zip(keys, was) { UserDefaults.standard.set(v, forKey: k) } }
+        for (status, stays) in [(CLAuthorizationStatus.authorizedWhenInUse, true), (.denied, false)] {
+            for k in keys { UserDefaults.standard.set(Data("{}".utf8), forKey: k) }
+            let l = LocationService()
+            l.changed(status, isPrecise: true)
+            _ = AppModel(settings: SettingsStore(defaults: defaults), location: l, kante: KanteClient(baseURL: nil))
+            for k in keys { XCTAssertEqual(UserDefaults.standard.data(forKey: k) != nil, stays, "\(k), \(status.rawValue)") }
+        }
+    }
+
     /// The history is cleared while the answers are on their way, and the cards are worked out anew before they come.
     func testWhatIsClearedWhileItIsAskedForStaysDeleted() async {
         let s = newStore(), gate = Gate()

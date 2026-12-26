@@ -46643,6 +46643,28 @@
         }
       }
     },
+    "The departures near you that the Now page last loaded, and where that was, to about 10 metres, so that they are there at once when you open the app. They are kept only while your search history is on and the app may use your location, and deleted when you clear the history or open the app more than 12 hours later.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Abfahrten in Ihrer Nähe, die die Seite «Jetzt» zuletzt geladen hat, und wo das war, auf etwa 10 Meter genau, damit sie beim Öffnen der App gleich da sind. Sie bleiben nur, solange der Suchverlauf eingeschaltet ist und die App Ihren Standort verwenden darf, und werden gelöscht, wenn Sie den Verlauf löschen oder die App mehr als 12 Stunden später öffnen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les départs près de vous que la page « Maintenant » a chargés en dernier, et l’endroit où c’était, à environ 10 mètres près, pour qu’ils soient là dès que vous ouvrez l’app. Ils ne sont conservés que tant que l’historique de recherche est activé et que l’app peut utiliser votre position, et sont effacés quand vous effacez l’historique ou que vous ouvrez l’app plus de 12 heures après."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le partenze vicino a te che la pagina «Adesso» ha caricato per ultime, e dove eri, con una precisione di circa 10 metri, perché siano subito lì quando apri l’app. Vengono conservate solo finché la cronologia delle ricerche è attiva e l’app può usare la tua posizione, e cancellate quando cancelli la cronologia o apri l’app più di 12 ore dopo."
+          }
+        }
+      }
+    },
     "The entrance %@": {
       "localizations": {
         "de": {
@@ -46837,6 +46859,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Il pianificatore di viaggi è disattivato: impossibile aprire il viaggio condiviso."
+          }
+        }
+      }
+    },
+    "The journeys the Now page last showed, with your exact position then, for when there is no network. The page keeps them until it finds new ones, also while your search history is off. They are deleted when you clear or switch off the history, or turn off location for the app.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Verbindungen, die die Seite «Jetzt» zuletzt gezeigt hat, mit Ihrer genauen Position in diesem Moment, für den Fall, dass kein Netz da ist. Die Seite behält sie, bis sie neue findet, auch bei ausgeschaltetem Suchverlauf. Sie werden gelöscht, wenn Sie den Verlauf löschen oder ausschalten oder den Standort für die App ausschalten."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les trajets que la page « Maintenant » a affichés en dernier, avec votre position exacte à ce moment-là, pour quand il n’y a pas de réseau. La page les garde jusqu’à ce qu’elle en trouve de nouveaux, même si l’historique de recherche est désactivé. Ils sont effacés quand vous effacez ou désactivez l’historique, ou que vous désactivez la position pour l’app."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "I viaggi che la pagina «Adesso» ha mostrato per ultimi, con la tua posizione esatta in quel momento, per quando non c’è rete. La pagina li conserva finché non ne trova di nuovi, anche se la cronologia delle ricerche è disattivata. Vengono cancellati quando cancelli o disattivi la cronologia, o disattivi la posizione per l’app."
           }
         }
       }
