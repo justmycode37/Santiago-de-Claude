@@ -32,7 +32,7 @@ const place = (name: string) => Object.assign(h('span', 'stop-name', name), { tr
 const guide = (title: string | LiveLinePart[], ...detail: LiveLinePart[]) => [h('span', 'guide-title', title), h('span', 'guide-detail', detail)];
 /** The same for the new look, in lines: what to do, where and with what, when, and what else to know. */
 const steer = (title: string | LiveLinePart[], row: LiveLinePart[], meta: LiveLinePart[], ...below: LiveLinePart[]) => [h('span', 'guide-title', title),
-  ...([['trip-row', row], ['trip-meta', meta]] as const).flatMap(([cls, l]) => (l.some(Boolean) ? [h('span', cls, l)] : [])), ...below.filter(Boolean).map((p) => h('span', 'trip-below', p))];
+  ...([['trip-way', row], ['trip-meta', meta]] as const).flatMap(([cls, l]) => (l.some(Boolean) ? [h('span', cls, l)] : [])), ...below.filter(Boolean).map((p) => h('span', 'trip-below', p))];
 const strong = (text: string | null) => (text ? h('b', null, text) : null);
 const lateTag = (m: number) => (m >= 2 ? kDelay(m) : '');
 const boardingSign = (r: JourneyRideStep, q = quayOf(r, 'dep')) => (q?.label ? [q.word, q.label, q.sectors].filter(Boolean).join(' ') : null);

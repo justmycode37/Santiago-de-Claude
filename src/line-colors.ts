@@ -1,5 +1,6 @@
 import { LINE_COLOR_DATA } from './line-color-data.ts';
 import { Mode } from './kante-api.ts';
+import { lookIs13 } from './shell/look.ts';
 export interface LineColor { bg: string; fg: string; line: string; dline: string; edge: string; dedge: string }
 type LineKind = 'sbb' | 'plain';
 const WHITE = '#FFFFFF', INK = '#14161A', NIGHT = '#16191E', SBB_RED = '#EB0000', PLAIN = '#5B6370';
@@ -41,7 +42,9 @@ export function colorsOf(bg: string, text?: string | null): LineColor {
     edge: contrast(bg, WHITE) < 1.25 ? mix(bg, fg, 0.45) : '', dedge: contrast(bg, NIGHT) < 1.6 ? mix(bg, fg, 0.45) : '',
   };
 }
-const FALLBACK: Record<LineKind, LineColor> = { sbb: colorsOf(SBB_RED), plain: colorsOf(PLAIN) };
+/** The new look's, as in the iPhone app: one calm petrol for every line without a colour of its own. */
+const PETROL: LineColor = { bg: '#176B87', fg: WHITE, line: '#176B87', dline: '#65B5CE', edge: '', dedge: '' };
+const FALLBACK: Record<LineKind, LineColor> = lookIs13() ? { sbb: PETROL, plain: PETROL } : { sbb: colorsOf(SBB_RED), plain: colorsOf(PLAIN) };
 const refOf = (s: string) => s.replace(/\s+/g, '').toUpperCase().replace(/^0+(?=\d)/, '');
 const known = new Map<string, LineColor>();
 function zurichTramColor(operator: string, ref: string) {

@@ -341,7 +341,7 @@ export function renderBar() {
     return jBar.replaceChildren();
   }
   const geo = barLayout(), pt = progressTime(), now = pt.t, H = jBar.clientHeight;
-  const live = pt.gps ? now < geo.t1 : now > geo.t0 && now < geo.t1, nx = now <= geo.t0 ? 0 : now >= geo.t1 ? geo.W : geo.x(now);
+  const live = pt.gps && !TRIP.look ? now < geo.t1 : now > geo.t0 && now < geo.t1, nx = now <= geo.t0 ? 0 : now >= geo.t1 ? geo.W : geo.x(now);
   const key = [geo.W, H, document.fonts?.status || '', ...geo.segs.map((s) =>
     `${s.kind} ${s.x0} ${s.x1}` + (s.kind === 'ride' ? ` ${s.label} ${lineColor(s.ride.line).bg} ${followsRide(s.ride)}` : ''))].join('|');
   if (!barDrawn || barDrawn.key !== key || !barDrawn.svg.isConnected) {
@@ -365,7 +365,7 @@ export function renderBar() {
   setA(d.done, { x: -10, width: Math.max(0, nx + 10) });
   for (const [text, i] of d.names) setA(text, { opacity: now >= geo.segs[i].b ? '.32' : '1' });
   if (live && !d.now.length) {
-    d.now = [svgEl('circle', { cy: BAR.lineY, r: 9, opacity: '.18', class: 'j-bar-halo' }), svgEl('circle', { cy: BAR.lineY, r: 5, class: 'j-bar-now', 'stroke-width': 2.5 })];
+    d.now = [svgEl('circle', { cy: BAR.lineY, r: TRIP.look ? 10 : 9, opacity: TRIP.look ? '.22' : '.18', class: 'j-bar-halo' }), svgEl('circle', { cy: BAR.lineY, r: 5, class: 'j-bar-now', 'stroke-width': 2.5 })];
     d.svg.append(...d.now);
   } else if (!live && d.now.length) {
     d.now.forEach((c) => c.remove());

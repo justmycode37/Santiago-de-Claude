@@ -8,7 +8,7 @@ import type { Theme } from '../theme.ts';
 import { Mode } from '../kante-api.ts';
 import { endQuickLine, handOver } from './quick-line.ts';
 import { lookIs13 } from '../shell/look.ts';
-import { calmRoute } from './route13.ts';
+import { calmRoute, CALM_WIDTHS } from './route13.ts';
 
 export interface RouteFeatureProps {
   name?: string; next?: boolean; showAt?: number; alighting?: boolean; transfer?: boolean; edge?: string; dedge?: string;
@@ -208,10 +208,10 @@ function matchLoadedRails() {
 }
 const syncDepth = () => DEPTH_BANDS.forEach((b) => setP('route-depth-' + b, 'line-translate', depthOffset(b, map.getPitch())));
 function tiltRoute(force = false) {
-  const tilted = !look13 && map.getPitch() > 3 && SETTINGS.prefs().stations3dMap;
+  const tilted = map.getPitch() > 3 && SETTINGS.prefs().stations3dMap;
   if ((tilted === S.tilted && !force) || !map.getLayer('route-walk-tunnel')) return;
   S.tilted = tilted;
-  for (const [id, a, b] of look13 ? [] : TILT_WIDTHS) setP(id, 'line-width', tilted ? 0 : zoomW(a, b));
+  for (const [id, a, b] of look13 ? CALM_WIDTHS : TILT_WIDTHS) setP(id, 'line-width', tilted ? 0 : zoomW(a, b));
   for (const b of look13 ? [] : DEPTH_BANDS) setP('route-depth-' + b, 'line-width', tilted ? 0 : zoomW(4, 9));
   setP('route-walk-arrows-under', 'icon-translate', tilted ? AWAY : [0, 0]);
   if (!tilted && S.hasDepth) syncDepth();

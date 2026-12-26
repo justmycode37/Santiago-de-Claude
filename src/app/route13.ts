@@ -15,10 +15,12 @@ interface Tools {
   FONT: string;
 }
 const INK = '#151515', CLOUD = '#E5E5E5', PAPER = '#FFFFFF', COAL = '#212121';
-const walkInk = (dark: boolean) => (dark ? CLOUD : '#444444'), byZoom = (...stops: number[]) => ['interpolate', ['linear'], ['zoom'], ...stops] as unknown as maplibregl.ExpressionSpecification;
+export const walkInk = (dark: boolean) => (dark ? CLOUD : '#444444'), byZoom = (...stops: number[]) => ['interpolate', ['linear'], ['zoom'], ...stops] as unknown as maplibregl.ExpressionSpecification;
 const NONE = ['==', ['get', 'kind'], '-'] as unknown as maplibregl.FilterSpecification;
 /** Replaced by the lines and dots of this look, or not drawn in it. */
 const GONE = /^route-(depth-\d|walk-casing|walk-casing-under|walk-arrows-under|ride-casing-under)$/;
+/** Below the ground these lie flat only on a flat map; tilted, xray.ts draws them at their depth. */
+export const CALM_WIDTHS: [string, number, number][] = [['route-walk-tunnel', 3.5, 6], ['route-ride-tunnel', 6, 8]];
 export function calmRoute({ below, above }: Layers, dark: boolean): Layers {
   const ground = dark ? INK : PAPER, dots = { 'line-width': byZoom(10, 3.5, 17, 6), 'line-dasharray': [0.01, 1.75] }, round = { 'line-cap': 'round', 'line-join': 'round' };
   const faint = (share: number) => `rgba(${dark ? '229,229,229' : '68,68,68'},${share})`;

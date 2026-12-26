@@ -229,7 +229,7 @@ export function start() {
   const inJourney = () => has('journey-mode'), pulled = () => inJourney() && !TRIP.look?.still();
   motion = bindSheet({
     el: journeyEl, grip: jHandle, scroll: () => journeyEl, enabled: pulled, scrolls: (t) => !!TRIP.look?.scrolls(t), current: () => sheetDetent, positions: sheetPositions,
-    drag: (y) => moveSheet(journeyEl, (sheet.y = y), false), settle: snapJourneySheet, hideAt: () => Math.max(176, topUiBottom() + 56),
+    drag: (y) => (TRIP.look?.held(), moveSheet(journeyEl, (sheet.y = y), false)), settle: snapJourneySheet, hideAt: () => Math.max(176, topUiBottom() + 56),
   });
   on(jHandle, 'click', () => ((pos) => snapJourneySheet(sheetDetent === 'full' ? 'low' : sheetDetent === 'low' && pos.mid < pos.low ? 'mid' : 'full'))(sheetPositions()));
   on(window, 'resize', () => inJourney() && placeSheet(sheetDetent, false));

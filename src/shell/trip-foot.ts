@@ -1,6 +1,6 @@
 // The foot of a journey: what to do next as the one filled button, the rest as round ones, and what is seldom needed under •••.
 import { askForCompass, gpsOn } from '../app/location.ts';
-import { fareRow, journeyDescription, journeyForAll, journeyHeadline, shareJourney, shownJourney, startFollowing, ticketLink } from '../app/journey-actions.ts';
+import { fareRow, journeyDescription, journeyForAll, journeyHeadline, overview, shareJourney, shownJourney, startFollowing, ticketLink } from '../app/journey-actions.ts';
 import { jFoot } from '../app/journey-map.ts';
 import { followLayer, joinTrip } from '../app/journey-nav.ts';
 import { fmtTime, isRide } from '../app/journey-steps.ts';
@@ -20,11 +20,12 @@ import { linkPage, sharedJourneyUrl } from '../shared-journey.ts';
 import { icon } from './icons.ts';
 import { calendarFile } from './trip-calendar.ts';
 import type { TripState } from './trip-seam.ts';
+import { listWanted } from './trip.ts';
 
 type Item = [Node, string, () => void];
 let shown: { key: string; conn: Journey } | null = null, menu: HTMLElement | null = null, menuBtn: HTMLButtonElement | null = null;
 const menuLayer = LAYERS.kind('trip-menu', { close: () => shutMenu() });
-const round = (cls: string, label: string, name: KIconName, run: () => void) => kBtn('trip-round ' + cls, label, run, kIcon(name, 22));
+const round = (cls: string, label: string, name: KIconName, run: () => void) => kBtn('trip-round ' + cls, label, run, kIcon(name, 20));
 const filled = (label: string, run: () => void, ...before: Node[]) => kBtn('trip-go', null, run, ...before, h('span', null, label));
 export const stopTrip = () => (followLayer.isOpen() ? followLayer.close() : setFollowing(false));
 /** The next journey of the list that runs, for one that does not. */
@@ -88,7 +89,7 @@ function firstButton(f: ReturnType<typeof firstOf>): HTMLElement | null {
     case 'done': return filled('Done', stopTrip);
     case 'another': return filled('Find another way', replan);
     case 'next': return filled(`Next at ${fmtTime(f.at!)}`, () => openJourney(f.next!));
-    case 'others': return filled('Other journeys', showOptions);
+    case 'others': return filled('Other journeys', () => (listWanted(), showOptions()));
     case 'join': return filled('Join this trip', joinTrip, kIcon('join', 20));
     case 'start': return filled('Start', startFollowing);
     default: return null;
@@ -97,7 +98,7 @@ function firstButton(f: ReturnType<typeof firstOf>): HTMLElement | null {
 export function drawFoot(s: TripState) {
   const conn = journey.conn;
   if (!conn || journey.list) return;
-  const f = firstOf(s), key = [s.following, f.kind, f.at, gpsOn(), SLOTS.version, viaName(), canJoin(), PRICING_HISTORY.keeping()].join('|');
+  const f = firstOf(s), key = [s.following, f.kind, f.at, gpsOn(), SLOTS.version, viaName(), canJoin(), PRICING_HISTORY.keeping(), journey.overview].join('|');
   if (shown?.key === key && shown.conn === conn && jFoot.firstElementChild?.classList.contains('trip-foot')) return refreshSave();
   const had = jFoot.contains(document.activeElement), wasMenu = menu && shown?.conn === conn;
   if (!wasMenu && menu) menuLayer.close();
@@ -110,10 +111,10 @@ export function drawFoot(s: TripState) {
     const back = f.kind === 'none' && gpsOn() ? kBtn('trip-soft trip-back', 'Back to where you are', () => (void askForCompass(false), startFollowing()), icon('locate', 19), h('span', null, 'Recenter')) : null;
     jFoot.replaceChildren(h('div', 'trip-foot', end, first, back, menuBtn));
   } else {
-    const link = ticketLink(), fare = fareRow(!!link), save = saveButton();
-    if (link) (link.className = 'trip-round ticket', link.replaceChildren(kIcon('ticket', 22)));
+    const link = ticketLink(), fare = journey.overview ? fareRow(!!link) : null, save = saveButton();
+    if (link) (link.className = 'trip-round ticket', link.replaceChildren(kIcon('ticket', 20)));
     if (save) (save.classList.replace('round-btn', 'trip-round'), save.classList.add('save'));
-    jFoot.replaceChildren(...(fare ? [h('div', 'trip-fare', fare.row, fare.form)] : []),
+    jFoot.replaceChildren(...(fare ? [h('div', 'trip-fare', fare.row, fare.form)] : journey.overview ? [] : [kBtn('trip-whole', null, overview, 'Show full journey')]),
       h('div', 'trip-foot', first, link, round('share', 'Share journey', 'share', () => void shareJourney()), save, menuBtn));
   }
   if (had && !jFoot.contains(document.activeElement)) jFoot.querySelector<HTMLElement>('.trip-foot button')?.focus({ preventScroll: true });

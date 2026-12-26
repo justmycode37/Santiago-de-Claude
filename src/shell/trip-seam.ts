@@ -9,6 +9,8 @@ export interface TripLook {
   /** Where the sheet stops, from where the app would have it. */
   heights<P extends Positions>(p: P): P;
   placed(d: Detent): void;
+  /** A finger pulls it. */
+  held(): void;
   /** Nothing to pull: the sheet is the column. */
   still(): boolean;
   /** A part of the sheet that scrolls by itself while the sheet is low. */
