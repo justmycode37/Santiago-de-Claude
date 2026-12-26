@@ -280,13 +280,12 @@ final class GroundPicture {
                     pages.leave(item.key)
                     continue
                 }
-                let willSave = take.cacheShelf != nil
-                guard let astcBuf = maker.takeASTCBuffer(frame: count, deferredReturn: willSave) else {
+                guard let (astcBuf, isKept) = maker.takeASTCBuffer(toKeep: take.cacheShelf != nil) else {
                     pages.leave(item.key)
                     continue
                 }
                 guard let blit1 = commands.makeBlitCommandEncoder() else {
-                    if willSave { maker.recycleASTCBuffer(GroundMaker.SendableBuffer(buffer: astcBuf)) }
+                    if isKept { maker.recycleASTCBuffer(GroundMaker.SendableBuffer(buffer: astcBuf)) }
                     pages.leave(item.key)
                     continue
                 }
@@ -300,7 +299,7 @@ final class GroundPicture {
                     GroundASTC.blit(astcBuf, to: texture, layer: item.layer, encoder: blit2)
                     blit2.endEncoding()
                 }
-                if let shelf = take.cacheShelf {
+                if isKept, let shelf = take.cacheShelf {
                     pendingSaves.append((item.key, GroundMaker.SendableBuffer(buffer: astcBuf), shelf, take.turn))
                 }
                 pages.made(item.key, at: frame.time, count: count, immediate: hidden, isInterim: take.isInterim)
