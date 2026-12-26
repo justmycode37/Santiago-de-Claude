@@ -4,7 +4,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { BoardDeparture } from '../src/engine-departures.ts';
-import type { Journey } from '../src/engine-journey.ts';
 import { SAVED_JOURNEYS, SAVED_PLACES, type SavedPlace } from '../src/saved-places.ts';
 import { SEARCH_HISTORY, type HistoryEntry, type HistoryItem, type HistoryPlace } from '../src/search-history.ts';
 import {
@@ -238,11 +237,11 @@ await testAsync('when to leave, with what and from where; none that cannot be ma
   let steps: Record<string, unknown>[] = [], level = 'ok', trouble: string | null = null, going = true;
   await withMocks([
     ['engine-journey.ts', { runs: () => going }, SRC_URL], ['ride-trouble.ts', { rideTrouble: () => trouble }],
-    ['journey-steps.ts', { buildSteps: () => steps, isRide: (p: { type: string }) => p.type === 'ride', startOf: (s: { t0?: number }[], j: Journey) => s[0]?.t0 ?? j.t0, endOf: (_: unknown, j: Journey) => j.t1,
+    ['journey-steps.ts', { buildSteps: () => steps, isRide: (p: { type: string }) => p.type === 'ride', startOf: (s: { t0?: number }[], j: { t0: number }) => s[0]?.t0 ?? j.t0, endOf: (_: unknown, j: { t1: number }) => j.t1,
       spareOf: () => ({ level }), lateMin: (c: { dep: number; aimedDep: number }) => Math.round((c.dep - c.aimedDep) / 60) }],
   ], async () => {
-    const { optionOf } = await import(`${new URL('../src/shell/now-option.ts', import.meta.url).href}`) as typeof import('../src/shell/now-option.ts');
-    const j = { t0: 600_000, t1: 1_900_000, parts: [{ type: 'walk' }, ride(call('A', 600, 420, 'U', 'T')), ride(call('B', 900))] } as unknown as Journey;
+    const { optionOf } = await import(`${new URL('../src/shell/now-option.ts', import.meta.url).href}`) as { optionOf(j: unknown): NowOption | null };
+    const j = { t0: 600_000, t1: 1_900_000, parts: [{ type: 'walk' }, ride(call('A', 600, 420, 'U', 'T')), ride(call('B', 900))] };
     steps = [{ type: 'walk', t0: 300_000 }, { type: 'ride' }, { type: 'change' }, { type: 'ride' }];
     deepEq(optionOf(j), { leave: 300, arrive: 1900, line: { category: 'B', number: '107', operator: 'x', to: 'Y' }, quay: { label: 'U', planned: 'T' }, late: 3, changes: 1 });
     level = 'tight';
@@ -254,7 +253,7 @@ await testAsync('when to leave, with what and from where; none that cannot be ma
     [trouble, going] = [null, false];
     eq(optionOf(j), null);
     going = true;
-    deepEq(optionOf({ ...j, parts: [{ type: 'walk' }] } as unknown as Journey), { leave: 300, arrive: 1900, late: 0, changes: 0 });
+    deepEq(optionOf({ ...j, parts: [{ type: 'walk' }] }), { leave: 300, arrive: 1900, late: 0, changes: 0 });
   });
 });
 
@@ -267,7 +266,7 @@ test('now.css: every rule only with the switch, and its colours are the frame\'s
   deepEq([...new Set(css.match(/#[0-9a-f]{3,8}\b/gi)!.filter((c) => c !== '#000'))].sort(), ['#D70015', '#FFFFFF'], 'the bin\'s red and what stands on it are the same in light and dark');
 });
 test('its words are in all three languages', () => {
-  const words = ['Pin', 'Unpin', 'Pinned', 'Set off', 'not', '1 change', 'As of {1}', 'No internet · as of {1}', 'Not updated · as of {1}', 'No internet connection', 'No location found', 'Your location is only approximate',
+  const words = ['Pin', 'Unpin', 'Pinned', 'Set off', 'not', '{1} change', '{1} changes', 'As of {1}', 'No internet · as of {1}', 'Not updated · as of {1}', 'No internet connection', 'No location found', 'Your location is only approximate',
     'Show what leaves near you', 'Your location shows the stops around you and starts journeys there.', 'Choose where from', 'Search for a stop or a place instead.', 'Add Home and Work', 'Don’t show this again', 'No stops near you', 'No connection',
     'removed', 'is no longer pinned', 'Leave in {1} min', 'Time to leave', 'Last way home', 'From here', 'Departures as of {1}', 'No connection · departures as of {1}'];
   for (const l of ['de', 'fr', 'it']) {

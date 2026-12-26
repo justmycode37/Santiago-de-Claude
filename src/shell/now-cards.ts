@@ -25,6 +25,8 @@ import { NOW_PINS, isSame, keepingOrder, pinList, routeOf, takeAway, targets, ty
 import { hideWay, showOnMap, showWay } from './now-way.ts';
 interface Card { target: NowTarget; options: NowOption[]; ways: Journey[]; asked: number | null; from: LngLat | null; failed: boolean }
 export const ANSWERS_KEY = jsonKey<Record<string, Answer>>('now-answers-v1', { clean: cleanAnswers, default: () => ({}), empty: (v) => !Object.keys(v).length });
+/** "Leave" is a departure's time in the other languages' words of this app; here it is "set off". */
+const goWord = () => (/^en\b/.test(document.documentElement.lang || 'en') ? 'Leave' : 'Set off');
 export const online = () => navigator.onLine !== false;
 export const clock = (s: number) => swissParts(s * 1000).time;
 const nowS = () => nowMs() / 1000, hourOf = (ms: number) => swissParts(ms).hour;
@@ -111,9 +113,9 @@ export function cardsOf(host: HTMLElement, moving: () => Iterable<Element>) {
     const { option: o, note } = s, label = o.line && lineLabel(o.line), noun = o.line && nounOf(modeOf(o.line.category)), out: Node[] = [];
     // (a number alone says too little: "Bus 107"; "IC 1" says it all)
     if (o.line) out.push(line(/^\d/.test(label!) && [h('span', null, MODE_NAME[modeOf(o.line.category)]), ' '], plain(h('span', null, label)),
-      o.quay && !o.quay.planned && [' · ', h('span', 'now-keep', h('span', null, noun), ' ', plain(h('span', null, o.quay.label)))], !!o.late && [' ', kDelay(o.late)]));
+      o.quay && !o.quay.planned && ['\u00A0· ', h('span', 'now-keep', h('span', null, noun), ' ', plain(h('span', null, o.quay.label)))], !!o.late && [' ', kDelay(o.late)]));
     if (o.quay?.planned) out.push(h('small', 'now-alert', nowIcon('warning', 16), h('span', null, h('span', null, noun), ' ', plain(h('span', null, o.quay.label)), ', ', h('span', 'now-keep', h('span', null, 'not'), ' ', plain(h('span', null, o.quay.planned))))));
-    out.push(line(h('span', 'now-keep', `there ${clock(o.arrive)}`), o.changes > 0 && [' · ', h('span', 'now-keep', o.changes === 1 ? '1 change' : `${o.changes} changes`)]));
+    out.push(line(h('span', 'now-keep', `there ${clock(o.arrive)}`), o.changes > 0 && ['\u00A0· ', h('span', 'now-keep', o.changes === 1 ? '1 change' : `${o.changes} changes`)]));
     if (note) out.push(h('small', 'now-note', `${NOTE[note.why]} ${clock(note.asked)}`));
     return out;
   }
@@ -122,15 +124,15 @@ export function cardsOf(host: HTMLElement, moving: () => Iterable<Element>) {
     if (s.says === 'searching') return h('span', 'now-busy', kSaid('Searching…'));
     if (s.says !== 'option') return null;
     const o = s.option, min = isWalk(o) ? Math.max(1, Math.ceil((o.arrive - o.leave) / 60)) : minutesTo(o.leave, now);
-    return h('span', 'look-when', h('small', null, isWalk(o) ? 'On foot' : min == null ? 'Leave at' : min ? 'Leave in' : 'Set off'), h('b', null, min == null ? clock(o.leave) : !min ? 'Now' : min < 60 ? `${min} min` : kDur(min * 60)));
+    return h('span', 'look-when', h('small', null, isWalk(o) ? 'On foot' : min == null ? 'Leave at' : min ? 'Leave in' : goWord()), h('b', null, min == null ? clock(o.leave) : !min ? 'Now' : min < 60 ? `${min} min` : kDur(min * 60)));
   }
   function paint(el: ReturnType<typeof elementOf>, now: number) {
-    const { target: t } = el.card, s = shown(el.card, now), key = JSON.stringify([t.to.title, t.kind, t.pinned, s, s.says === 'option' && minutesTo(s.option.leave, now)]);
+    const { target: t } = el.card, s = shown(el.card, now), key = JSON.stringify([t.to.title, t.kind, t.pinned, s, s.says === 'option' && minutesTo(s.option.leave, now), document.documentElement.lang]);
     if (el.drawn === key) return;
     el.drawn = key;
     el.root.classList.toggle('dim', s.says === 'option' && s.dim);
-    const name = h('span', 'now-name', titleOf(t), t.pinned && [' ', nowIcon('pinned', 15), kSaid('Pinned')]);
-    el.face.replaceChildren(h('span', 'now-sign', t.kind === 'home' ? icon('now', 24) : t.kind === 'work' ? icon('work', 24) : nowIcon('route', 24)), h('span', 'look-card-text', name, ...details(s)), ...[when(s, now)].filter((x) => !!x));
+    const name = h('span', 'now-name', titleOf(t), t.pinned && [' ', nowIcon('pinned', 16), kSaid('Pinned')]);
+    el.face.replaceChildren(h('span', 'now-sign', nowIcon(t.kind === 'home' ? 'house' : t.kind, 30)), h('span', 'look-card-text', name, ...details(s)), ...[when(s, now)].filter((x) => !!x));
     const act = (what: string, sign: SVGSVGElement, run: () => void) => { const b = kBtn('now-act', what, run, sign); b.title = what; b.dataset.do = what; return b; };
     const held = el.acts.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.do : null;
     el.acts.replaceChildren(act(t.pinned ? 'Unpin' : 'Pin', nowIcon(t.pinned ? 'unpin' : 'pinned', 20), () => pin(el.card.target)), act('Remove', nowIcon('bin', 20), () => remove(el.card.target)));
@@ -215,7 +217,7 @@ export function cardsOf(host: HTMLElement, moving: () => Iterable<Element>) {
     if (card) (e.preventDefault(), what(card.target));
   });
   return {
-    box, update, refresh, draw, close: () => swipes.close(),
+    box, update, refresh, draw, close: () => (swipes.close(), hideWay()),
     count: () => cards.length,
     /** `here`: known well enough to say when to leave. */
     look(at: LngLat | null, where: Place) {

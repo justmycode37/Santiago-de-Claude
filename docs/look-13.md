@@ -44,6 +44,22 @@ well. A piece with its own stylesheet loads it from that entry, and puts `:root[
 `explore/` and `src/explore/photos.ts` are made by `node tools/explore-from-ios.mts` (macOS) from the iPhone app's
 lists and photos. Each photo's author and licence are in `photos.ts` and at the end of the page.
 
+## Now
+
+`now.ts` is the page and its one timer (just after each minute, when something shown goes, every second for half a minute
+while your place is looked for, else every 15 s). It rests while the page is not on show.
+
+- `now-rules.ts`, `now-targets.ts`: the iPhone app's rules without the page: which card comes first, what it says, when it is
+  asked again, pins, "Remove" and its way back. `tools/test_look_now.mts` has the app's own test cases; a rule that changes
+  there changes here too.
+- `now-option.ts`: from a journey of the engine to what a card shows. One that is cancelled or misses a change is none.
+- `now-cards.ts`: the cards. One plan a card, side by side, again after 90 s, when all of them have gone or 200 m further on.
+- `now-here.ts`: the boards of the three stops nearest to you, every 30 s. Rows are kept by service, and what is read stays
+  where it is on the screen (`steady()` in `now-bits.ts`).
+- `now-swipe.ts` (touch), `now-menu.ts` (right click, long press), `P` and Delete on the card under the mouse or the focus.
+  A swipe that begins within 24 px of either edge of the window is left to the browser, for Back and Forward.
+- `now-way.ts`: on a desktop the card's way on the map beside it, after the mouse has rested on the card.
+
 ## New texts without conflicts
 
 New texts are English in the code and go into all three files of `src/i18n/` (`de.json` with "Sie", `fr.json`, `it.json`).

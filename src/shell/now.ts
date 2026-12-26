@@ -9,6 +9,7 @@ import { h } from '../app/sheet.ts';
 import { icon } from './icons.ts';
 import { glide, putKeyed, quietLine, quietRow } from './now-bits.ts';
 import { cardsOf, clock, online } from './now-cards.ts';
+import { nowIcon } from './now-icons.ts';
 import { departuresOf } from './now-here.ts';
 import { LOOK_REST_S, LOOK_S, hereLook, hereNote, isGoodFix, lastWaySays, nextTick, type Fix, type Place } from './now-rules.ts';
 import { currentPage, onPage } from './pages.ts';
@@ -44,10 +45,10 @@ export function start(host: HTMLElement) {
     here.box.hidden = asks;
     const last = lastWayHome(), says = last && lastWaySays(last.leave, last.ride, now), missing = (['home', 'work'] as const).filter((r) => !SAVED_PLACES.get(r));
     putKeyed(below, [
-      ...(says ? [keyed('last', quietRow(icon('now', 22), 'Last way home',
+      ...(says ? [keyed('last', quietRow(nowIcon('house', 28.5), 'Last way home',
         says.says === 'by' ? `Leave by ${clock(says.t)}` : says.says === 'left' ? `Left at ${clock(says.t)}` : says.says === 'in' ? `Leave in ${says.min} min` : 'Time to leave', openLastWay))] : []),
-      ...(missing.length === 2 ? [keyed('both', quietRow(icon('now', 22), 'Add Home and Work', null, () => setRole('home')))]
-        : missing.length && !ENOUGH.get() ? [keyed(missing[0], quietRow(icon(missing[0] === 'home' ? 'now' : 'work', 22), missing[0] === 'home' ? 'Set home' : 'Set work', null, () => setRole(missing[0]),
+      ...(missing.length === 2 ? [keyed('both', quietRow(nowIcon('house', 28.5), 'Add Home and Work', null, () => setRole('home')))]
+        : missing.length && !ENOUGH.get() ? [keyed(missing[0], quietRow(nowIcon(missing[0] === 'home' ? 'house' : 'work', 28.5), missing[0] === 'home' ? 'Set home' : 'Set work', null, () => setRole(missing[0]),
           () => glide(parts, () => { ENOUGH.set(true); drawRows(); })))] : []),
     ]);
   }
