@@ -546,7 +546,20 @@ final class LandStore {
         Self.heightRange(west: west, south: south, east: east, north: north, slots)
     }
 
+    /// Same as `heightRange`, plus `isCoarse == true` whenever any covering tile is still coarse (`<= z10`, error `>= 75 m`).
+    func cellHeights(west: Double, south: Double, east: Double, north: Double) -> (low: Double, high: Double, isCoarse: Bool)? {
+        Self.cellHeights(west: west, south: south, east: east, north: north, slots)
+    }
+
     nonisolated static func heightRange(west: Double, south: Double, east: Double, north: Double, _ slots: [TileKey: LandSlot]) -> (low: Double, high: Double)? {
+        rangeBounds(west: west, south: south, east: east, north: north, slots, tightenCoarse: false).map { ($0.low, $0.high) }
+    }
+
+    nonisolated static func cellHeights(west: Double, south: Double, east: Double, north: Double, _ slots: [TileKey: LandSlot]) -> (low: Double, high: Double, isCoarse: Bool)? {
+        rangeBounds(west: west, south: south, east: east, north: north, slots, tightenCoarse: true)
+    }
+
+    private nonisolated static func rangeBounds(west: Double, south: Double, east: Double, north: Double, _ slots: [TileKey: LandSlot], tightenCoarse: Bool) -> (low: Double, high: Double, isCoarse: Bool)? {
         guard !slots.isEmpty else { return nil }
         let wLon = min(west, east), eLon = max(west, east), sLat = min(south, north), nLat = max(south, north)
         let mWest = LocalFrame.x(wLon), mEast = LocalFrame.x(eLon)
@@ -569,6 +582,25 @@ final class LandStore {
             }
             if lo > hi { (lo, hi) = (s.low, s.low + s.range) }
             let err = LandGrid.nominal(Int(s.key.level))
+            // On coarse/mid terrain (<= z11, where a sixteenth is >= 2.4 km), tighten steep Alpine/hill boxes to the 5-point local cell surface ± nominal error
+            // so a valley cell does not inherit a 2 km mountain wall beside it before fine terrain arrives.
+            if tightenCoarse, s.key.level <= 11, Double(hi - lo) > 120, let sheet = s.sheet {
+                let xMid = (xWest + xEast) * 0.5, yMid = (yNorth + ySouth) * 0.5
+                var sLo = Double.infinity, sHi = -Double.infinity
+                @inline(__always) func probe(_ x: Double, _ y: Double) {
+                    if let spot = sheet.spot(mercator: x, y) {
+                        let h = Double(spot.height)
+                        if h < sLo { sLo = h }
+                        if h > sHi { sHi = h }
+                    }
+                }
+                probe(xMid, yMid)
+                probe(xWest, yNorth); probe(xEast, yNorth)
+                probe(xWest, ySouth); probe(xEast, ySouth)
+                if sLo <= sHi {
+                    return (max(Double(lo), sLo) - err, min(Double(hi), sHi) + err)
+                }
+            }
             return (Double(lo) - err, Double(hi) + err)
         }
 
@@ -585,12 +617,14 @@ final class LandStore {
         let yMin = min(Int(kSW.y), Int(kNE.y)), yMax = max(Int(kSW.y), Int(kNE.y))
 
         var lo = Double.infinity, hi = -Double.infinity
+        var isCoarse = false
         var s0: TileKey?, s1: TileKey?, s2: TileKey?
         for ty in yMin...yMax {
             for tx in xMin...xMax {
                 var k = TileKey(level, tx, ty)
                 while k.level >= LandTree.first {
                     if let slot = slots[k] {
+                        if slot.key.level <= 10 { isCoarse = true }
                         if k != s0 && k != s1 && k != s2 {
                             if s0 == nil { s0 = k } else if s1 == nil { s1 = k } else if s2 == nil { s2 = k }
                             let cw = max(mWest, slot.rect.west), ce = max(cw, min(mEast, slot.rect.east))
@@ -605,7 +639,7 @@ final class LandStore {
                 }
             }
         }
-        return lo <= hi ? (lo, hi) : nil
+        return lo <= hi ? (lo, hi, isCoarse) : nil
     }
 
     /// The land slots within a square, the finest first, skipping parents fully covered by four direct children that already have height sheets.

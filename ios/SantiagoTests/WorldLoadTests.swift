@@ -5020,6 +5020,244 @@ import Testing
         }
         #expect(checkedCells == 80, "every property-test cell must overlap mesh triangles (checked \(checkedCells))")
     }
+
+    /// Item 1: `BuildingChoice.wishes` gates coarse `<= z9` cells by the box's lower bound, `BuildingPart` waits for bundled terrain
+    /// instead of wishing at sea level (`shift = 0`) and converts draw-call budget to a cell budget, cold requests stay within settled cells
+    /// plus at most a few, and warm reloads under any shuffled terrain arrival order wish ZERO uncached building cells.
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) @MainActor func buildingChoiceCoarseLowerBoundGateCellBudgetAndWarmMatchesColdShuffled() async throws {
+        await WorldIndex.app?.warm()
+        let overview = try LandTests.overview()
+        let sets = BuildingSets.built.sets
+        let limits = BuildingChoice.Limits()
+        let landError = 0.5 * Budget.Quality().error / 2
+
+        let places: [(String, CLLocationCoordinate2D, Double, Double, Double, Double)] = [
+            ("Bern", CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391), 15.5, 55, 90, 540),
+            ("Zürich", CLLocationCoordinate2D(latitude: 47.3779, longitude: 8.5402), 15.5, 55, 15, 408),
+            ("Lauterbrunnen", CLLocationCoordinate2D(latitude: 46.5935, longitude: 7.9091), 14.2, 60, 180, 800),
+        ]
+
+        var baseOverview: [TileKey: LandSlot] = [:]
+        for k in overview.keys.sorted(by: { ($0.level, $0.x, $0.y) < ($1.level, $1.x, $1.y) }) where k.level == LandTree.first || k.level == LandSource.inside {
+            guard let raw = overview.tile(k),
+                  let blob = try? LandMesh(QuantizedMesh(raw), k).blob(),
+                  let sheet = LandSheet(k, blob) else { continue }
+            baseOverview[k] = LandSlot(sheet, steps: .init(), place: baseOverview.count, born: 0, aboveLevel: k.level == LandTree.first ? Int(k.level) - 1 : LandTree.first)
+        }
+
+        func synthSlot(_ key: TileKey, place: Int, aboveLevel: Int) throws -> LandSlot {
+            let r = LandGrid.rect(key)
+            let z9 = LandGrid.parent(key, up: max(0, Int(key.level) - 9))
+            let z9Sheet = baseOverview[z9]?.sheet
+            var minH = Double.infinity, maxH = -Double.infinity
+            var samples: [Double] = []
+            for iy in 0...4 {
+                for ix in 0...4 {
+                    let mx = r.west + Double(ix) / 4.0 * r.width
+                    let my = r.north + Double(iy) / 4.0 * r.height
+                    let h = z9Sheet?.spot(mercator: mx, my).map { Double($0.height) } ?? 550.0
+                    samples.append(h)
+                    if h < minH { minH = h }
+                    if h > maxH { maxH = h }
+                }
+            }
+            let lo = Float(minH - 5), hi = Float(max(minH + 5, maxH + 5))
+            let sheet = try LandTests.sheet(key, 4, low: lo, high: hi) { u, v in
+                let ix = min(4, max(0, Int((u * 4).rounded())))
+                let iy = min(4, max(0, Int((v * 4).rounded())))
+                return samples[iy * 5 + ix]
+            }
+            return LandSlot(sheet, steps: .init(), place: place, born: 0, aboveLevel: aboveLevel)
+        }
+
+        for (name, coord, zoom, pitch, bearing, shift) in places {
+            let cam = MapCamera(middle: coord, zoom: zoom, pitch: pitch, bearing: bearing, size: CGSize(width: 402, height: 874))
+            let frame = WorldFrame(cam, anchor: LocalFrame(coord), shift: shift, rise: 1, time: 100)
+            let near = TileQueue.rank(away: min(2500, simd_length(frame.eye - SIMD3(frame.anchor.metres(frame.middle), 0)) * 1.4))
+
+            // 1. Cold start: start with z6+z9 overview (coarse), then refine terrain round by round to settled leaves,
+            //    accumulating every building wish just as `BuildingPart` does when `landVersion` advances.
+            var coldLand = baseOverview
+            var landTree = LandTree()
+            var coldBuildings: Set<TileKey> = []
+            var landTilesAdded: [TileKey] = []
+
+            let coarseWishes = BuildingChoice.wishes(
+                frame, sets, limits, reach: BuildingChoice.reach, land: shift,
+                cellHeights: { LandStore.cellHeights(west: $0, south: $1, east: $2, north: $3, coldLand) },
+                nearRank: near, isKnown: coldBuildings.contains
+            )
+            let coarseVisible = coarseWishes.filter { $0.rank < TileQueue.offscreenRank }
+            #expect(!coarseVisible.isEmpty, "\(name): coarse z9 convexity gate must still admit visible cells immediately (got \(coarseVisible.count) visible, \(coarseWishes.count) total)")
+            for w in coarseWishes { coldBuildings.insert(w.key) }
+
+            for _ in 0..<8 {
+                landTree.choose(frame, error: landError, slots: coldLand, empty: [], allowPredict: true)
+                let netLand = landTree.wishes.filter { $0.key.level >= 10 && coldLand[$0.key] == nil }
+                if netLand.isEmpty { break }
+                for w in netLand {
+                    var p = LandGrid.parent(w.key)
+                    while p.level > LandTree.first, coldLand[p] == nil { p = LandGrid.parent(p) }
+                    coldLand[w.key] = try synthSlot(w.key, place: coldLand.count, aboveLevel: Int(p.level))
+                    landTilesAdded.append(w.key)
+                }
+                let stepWishes = BuildingChoice.wishes(
+                    frame, sets, limits, reach: BuildingChoice.reach, land: shift,
+                    cellHeights: { LandStore.cellHeights(west: $0, south: $1, east: $2, north: $3, coldLand) },
+                    nearRank: near, isKnown: coldBuildings.contains
+                )
+                for w in stepWishes { coldBuildings.insert(w.key) }
+            }
+
+            // Exact settled building set with final real terrain heights.
+            let settledSet = Set(BuildingChoice.wishes(
+                frame, sets, limits, reach: BuildingChoice.reach, land: shift,
+                cellHeights: { LandStore.cellHeights(west: $0, south: $1, east: $2, north: $3, coldLand) },
+                nearRank: near, isKnown: { _ in false }
+            ).map(\.key))
+            let extraCold = coldBuildings.subtracting(settledSet)
+            #expect(settledSet.isSubset(of: coldBuildings), "\(name): cold wishes must cover every settled building cell")
+            #expect(extraCold.count <= 8, "\(name): cold building overshoot too large: \(extraCold.count) extra over \(settledSet.count) settled")
+
+            // 2. Shuffled warm terrain arrivals: assuming `coldBuildings` is cached on disk, ZERO uncached building cells may be wished at any step!
+            let ordered = landTilesAdded.sorted { ($0.level, $0.x, $0.y) < ($1.level, $1.x, $1.y) }
+            let orders: [(String, [TileKey])] = [
+                ("coarsest-first", ordered),
+                ("deepest-first", ordered.reversed()),
+                ("shuffled", ordered.sorted {
+                    let ha = UInt64($0.level) &* 0x9e3779b97f4a7c15 ^ UInt64($0.x) &* 0xbf58476d1ce4e5b9 ^ UInt64($0.y) &* 0x94d049bb133111eb
+                    let hb = UInt64($1.level) &* 0x9e3779b97f4a7c15 ^ UInt64($1.x) &* 0xbf58476d1ce4e5b9 ^ UInt64($1.y) &* 0x94d049bb133111eb
+                    return ha < hb
+                }),
+            ]
+            for (orderName, order) in orders {
+                var warmLand = baseOverview
+                var delivered = 0
+                while delivered <= order.count {
+                    let uncached = BuildingChoice.wishes(
+                        frame, sets, limits, reach: BuildingChoice.reach, land: shift,
+                        cellHeights: { LandStore.cellHeights(west: $0, south: $1, east: $2, north: $3, warmLand) },
+                        nearRank: near, isKnown: coldBuildings.contains
+                    )
+                    #expect(uncached.isEmpty, "\(name)/\(orderName) step \(delivered): warm reload wished \(uncached.count) uncached building cell(s)")
+                    if delivered == order.count { break }
+                    let end = min(order.count, delivered + 4)
+                    for k in order[delivered..<end] {
+                        var p = LandGrid.parent(k)
+                        while p.level > LandTree.first, warmLand[p] == nil { p = LandGrid.parent(p) }
+                        warmLand[k] = try synthSlot(k, place: warmLand.count, aboveLevel: Int(p.level))
+                    }
+                    delivered = end
+                }
+            }
+
+            // 2b. Transient 0.7 s grow-in animation (`anchor.grown` -> `rise` 0.0012..1.0): must NEVER flatten distant hill cells into view or wish uncached cells.
+            for growRise in [0.0012, 0.08, 0.30, 0.70, 1.0] {
+                let growFrame = WorldFrame(cam, anchor: LocalFrame(coord), shift: shift, rise: growRise, time: 100)
+                let growUncached = BuildingChoice.wishes(
+                    growFrame, sets, limits, reach: BuildingChoice.reach, land: shift,
+                    cellHeights: { LandStore.cellHeights(west: $0, south: $1, east: $2, north: $3, coldLand) },
+                    nearRank: near, isKnown: coldBuildings.contains
+                )
+                #expect(growUncached.isEmpty, "\(name) grow-in rise=\(growRise): wished \(growUncached.count) flattened off-screen building cell(s)")
+            }
+        }
+
+        // 3. `BuildingPart` waits for bundled terrain when `world.ground != nil` and `height == nil` (never wishes at sea level shift = 0),
+        //    and converts the draw-call budget into a cell budget (never passing raw draw calls as a cell count).
+        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
+        let queue = try #require(device.makeCommandQueue())
+        let folder = FileManager.default.temporaryDirectory.appending(path: "bld-wait-ground-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        final class EmptyGround: WorldGround {
+            var heightValue: Double? = nil
+            var version = 0
+            var isThere: Bool { heightValue != nil }
+            func height(at p: CLLocationCoordinate2D) -> Double? { heightValue }
+            var heights: WorldHeights { WorldHeights { [h = heightValue] _ in h } }
+            func heightRange(west: Double, south: Double, east: Double, north: Double) -> (low: Double, high: Double)? {
+                heightValue.map { ($0 - 5, $0 + 5) }
+            }
+            func bind(_ encoder: any MTLRenderCommandEncoder) {}
+        }
+        let ground = EmptyGround()
+        let feed = TileFeed(folder: folder, fetch: { _ in (Data(), 404) })
+        let ctx = WorldContext(gpu: gpu, feed: feed)
+        ctx.ground = ground
+        let part = BuildingPart(sets: .built)
+        let bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
+        let cam = MapCamera(middle: bern, zoom: 15.5, pitch: 55, bearing: 90, size: CGSize(width: 402, height: 874))
+        let anchor = LocalFrame(bern)
+
+        let cmd1 = try #require(queue.makeCommandBuffer())
+        gpu.ring.begin(cmd1)
+        let again1 = part.prepare(WorldFrame(cam, anchor: anchor, shift: 0, rise: 1, time: 1.0), ctx)
+        cmd1.commit(); await cmd1.completed()
+        #expect(again1 && part.lastWishes.isEmpty && !part.isReady, "BuildingPart must not emit sea-level wishes before terrain arrives")
+
+        ground.heightValue = 540
+        ground.version = 1
+        let cmd2 = try #require(queue.makeCommandBuffer())
+        gpu.ring.begin(cmd2)
+        _ = part.prepare(WorldFrame(cam, anchor: anchor, shift: 540, rise: 1, time: 1.02), ctx)
+        cmd2.commit(); await cmd2.completed()
+        #expect(!part.lastWishes.isEmpty, "BuildingPart must immediately emit wishes on the first frame terrain arrives (no 0.1 s delay)")
+        let rawCallBudget = ctx.quality.calls - 60
+        #expect(part.visibleCellBudget < rawCallBudget && part.visibleCellBudget <= Int((Double(rawCallBudget) / 1.5).rounded(.down)),
+                "BuildingPart must convert draw-call budget (\(rawCallBudget)) into cell budget, got \(part.visibleCellBudget)")
+        feed.rest()
+    }
+
+    /// Item 2: `GroundPicture.before` enforces `encodeBudget` after at least 1 page, deferring remaining ready pages cleanly
+    /// without dropping or leaking buffers so subsequent frames upload every page without spiking `prepare()`.
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) @MainActor func groundPictureBeforeRespectsEncodeBudgetAndDefersRemainingReadyPages() async throws {
+        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
+        let queue = try #require(device.makeCommandQueue())
+        GroundDrawing.folder = RepoFiles.root.appending(path: "ios/Santiago/Resources/Data/Map")
+        let folder = FileManager.default.temporaryDirectory.appending(path: "ground-enc-budget-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        let minimalPbf = Data([0x1a, 0x0b, 0x0a, 0x09]) + Data("landcover".utf8)
+        let feed = TileFeed(folder: folder, fetch: { _ in (minimalPbf, 200) })
+        let ctx = WorldContext(gpu: gpu, feed: feed)
+        ctx.isSeen = false
+        let store = LandStore()
+        let picture = GroundPicture(memory: 64 << 20)
+        try await picture.build(gpu)
+        picture.configure(styleHashes: await GroundMaker.resolvedStyleHashes())
+        picture.fixedBatchLimit = 4
+        picture.copyPrepBudget = 0.04 // below the 0.05 test-lift threshold so `encodeBudget` stays active
+        picture.encodeBudget = 0.0
+
+        let bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
+        let cam = MapCamera(middle: bern, zoom: 15.5, pitch: 30, bearing: 90, size: CGSize(width: 402, height: 874))
+        let frame = WorldFrame(cam, anchor: LocalFrame(bern), shift: 540, rise: 1, scale: 3, time: 1.0)
+        for _ in 0..<250 where picture.took.count < 4 {
+            feed.deliver()
+            let cmd = try #require(queue.makeCommandBuffer())
+            gpu.ring.begin(cmd)
+            _ = picture.prepare(frame, ctx, store, isBusy: false)
+            cmd.commit(); await cmd.completed()
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(picture.took.count >= 4)
+
+        // Frame 1 with encodeBudget = 0: must encode exactly 1 page and leave the other 3 intact in `maker.ready` for subsequent frames.
+        var totalCopied = 0
+        for step in 0..<4 {
+            let f = WorldFrame(cam, anchor: LocalFrame(bern), shift: 540, rise: 1, scale: 3, time: 10.0 + Double(step) * 0.02)
+            let cmd = try #require(queue.makeCommandBuffer())
+            gpu.ring.begin(cmd)
+            let again = picture.prepare(f, ctx, store, isBusy: false)
+            picture.before(cmd, f, ctx)
+            cmd.commit(); await cmd.completed()
+            #expect(again, "frame \(step) must request follow-up while ready pages remain")
+            #expect(picture.lastCopied == 1, "encodeBudget = 0 must copy exactly 1 page on frame \(step), got \(picture.lastCopied)")
+            totalCopied += picture.lastCopied
+        }
+        #expect(totalCopied == 4, "all 4 queued pages must complete across 4 frames with zero drops or leaked buffers")
+        feed.rest()
+    }
 }
 
 private nonisolated final class StreamingStubProtocol: URLProtocol, @unchecked Sendable {

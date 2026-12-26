@@ -241,7 +241,7 @@ nonisolated enum BuildingChoice {
             let p = f.middle, d = 0.01, a = f.anchor.metres(p), b = f.anchor.metres(CLLocationCoordinate2D(latitude: p.latitude + d, longitude: p.longitude + d)), degree = (b - a) / d
             step = SIMD2(s.width, s.height) * degree
             corner = a + SIMD2(s.west - p.longitude, s.south - p.latitude) * degree
-            let z = f.up(land)
+            let z = (land - f.shift) * max(f.rise, WorldFrame.rise(pitch: f.pitch))
             (eye, middle, down, groundZ) = (SIMD2(f.eye.x, f.eye.y), a, f.eye.z - z, z)
         }
 
@@ -285,10 +285,38 @@ nonisolated enum BuildingChoice {
         nearRank: Float? = nil,
         isKnown: (TileKey) -> Bool
     ) -> [TileQueue.Wish] {
+        wishes(
+            f, sets, limits, reach: reach, land: land,
+            cellHeights: { w, s, e, n in heights(w, s, e, n).map { ($0.low, $0.high, false) } },
+            lookAhead: lookAhead, maxVisible: maxVisible, knownVisibleDistances: knownVisibleDistances,
+            nearRank: nearRank, isKnown: isKnown
+        )
+    }
+
+    /// Same as `wishes(...)`, distinguishing coarse overview terrain (`isCoarse == true`, `<= z9`) from real local terrain (`>= z10`).
+    /// While a cell's height only comes from a coarse overview box, it is only wished if its lower bound is already inside the view;
+    /// any remaining cells settle once real `z10+` heights arrive, preventing coarse box overshoot and warm cache misses.
+    static func wishes(
+        _ f: WorldFrame,
+        _ sets: [BuildingSet],
+        _ limits: Limits,
+        reach: Double,
+        land: Double,
+        cellHeights: (_ west: Double, _ south: Double, _ east: Double, _ north: Double) -> (low: Double, high: Double, isCoarse: Bool)?,
+        lookAhead: CLLocationCoordinate2D? = nil,
+        maxVisible: Int? = nil,
+        knownVisibleDistances: [Double] = [],
+        nearRank: Float? = nil,
+        isKnown: (TileKey) -> Bool
+    ) -> [TileQueue.Wish] {
         guard reach > 0, f.size.width > 0, f.size.height > 0 else { return [] }
+        // Project cell elevation at the settled rise for this pitch (ignoring transient 0.7 s grow-in animation `anchor.grown`)
+        // so flattened hill cells never slide into the frustum during grow-in and cause warm cache misses or extra cold downloads.
+        let targetRise = max(f.rise, WorldFrame.rise(pitch: f.pitch))
+        @inline(__always) func up(_ h: Double) -> Double { (h - f.shift) * targetRise }
         let pad = Self.overhang
-        let globalLowZ = f.up(min(150.0, land - 150.0))
-        let globalHighZ = f.up(max(4700.0 + Self.headroom, land + Self.headroom))
+        let globalLowZ = up(min(150.0, land - 150.0))
+        let globalHighZ = up(max(4700.0 + Self.headroom, land + Self.headroom))
         let corners = frustumHull(f, reach: reach, lowZ: globalLowZ, pad: pad)
         let index = WorldIndex.app
         let eye2 = SIMD2(f.eye.x, f.eye.y)
@@ -311,15 +339,23 @@ nonisolated enum BuildingChoice {
 
                 let cWest = s.west + Double(x) * s.width
                 let cSouth = s.south + Double(y) * s.height
-                let (terrainLow, terrainHigh) = heights(cWest, cSouth, cWest + s.width, cSouth + s.height) ?? (land - 150.0, land)
-                let lowZ = f.up(terrainLow - BuildingMesh.below)
-                let highZ = f.up(terrainHigh + Self.headroom)
+                let (terrainLow, terrainHigh, isCoarse) = cellHeights(cWest, cSouth, cWest + s.width, cSouth + s.height) ?? (land - 150.0, land, true)
+                let lowZ = up(terrainLow - BuildingMesh.below)
+                let highZ = up(terrainHigh + Self.headroom)
                 let boxLow = SIMD3(padLo2.x, padLo2.y, lowZ)
                 let boxHigh = SIMD3(padHi2.x, padHi2.y, highZ)
                 guard f.sees(low: boxLow, high: boxHigh) else { return }
+                if isCoarse {
+                    // While terrain only comes from a coarse <= z10 box, require BOTH lower and upper bounds to lie in view
+                    // (by frustum convexity, every real height in [terrainLow, terrainHigh] is then guaranteed visible — zero bottom- or top-edge overshoot;
+                    // edge/horizon cells settle cleanly once real z11+ terrain arrives).
+                    let coarseLowZ = up(terrainLow), coarseHighZ = up(terrainHigh)
+                    guard f.sees(low: SIMD3(padLo2.x, padLo2.y, coarseLowZ), high: SIMD3(padHi2.x, padHi2.y, coarseLowZ)),
+                          f.sees(low: SIMD3(padLo2.x, padLo2.y, coarseHighZ), high: SIMD3(padHi2.x, padHi2.y, coarseHighZ)) else { return }
+                }
                 guard simd_distance(simd_clamp(f.eye, boxLow, boxHigh), f.eye) <= reach else { return }
 
-                let midZ = f.up((terrainLow + terrainHigh) * 0.5)
+                let midZ = isCoarse ? up(terrainLow) : up((terrainLow + terrainHigh) * 0.5)
                 let cl2 = simd_clamp(eye2, lo2, hi2)
                 let dz = f.eye.z - midZ
                 let away = (simd_length_squared(cl2 - eye2) + dz * dz).squareRoot()

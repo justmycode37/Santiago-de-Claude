@@ -43,9 +43,9 @@ final class BuildingPart: WorldPart {
     private var landVersion = -1, lastPlane = SIMD2<Double>(.nan, .nan)
     private var motion = WorldPrefetch.Motion()
     private var lookAheadPoint: CLLocationCoordinate2D?
-    /// Distances of already-loaded visible cells from the latest `choose` pass so `wish` applies the exact `crowd` draw-call ceiling before downloading.
+    /// Distances of already-loaded visible cells from the latest `choose` pass so `wish` applies the exact `crowd` cell ceiling before downloading.
     private var knownVisibleDistances: [Double] = []
-    private var visibleCallBudget = Budget.calls
+    private(set) var visibleCellBudget = Budget.calls
     private var tight = 1.0, full = -Double.infinity
     /// Farther away nothing is drawn: there are too many cells in view to draw each. And whether the choice made is still to be asked for.
     private var crowd = Double.infinity, isWishing = false
@@ -86,7 +86,7 @@ final class BuildingPart: WorldPart {
         // Refresh frustum wishes as terrain refines or tilt/plane settles (throttled to 0.1 s, zero wakeups at rest).
         let groundVersion = world.ground?.version ?? -1
         if groundVersion != landVersion { (landVersion, isStale) = (groundVersion, true) }
-        let plane = SIMD2(frame.shift, frame.rise)
+        let plane = SIMD2(frame.shift, max(frame.rise, WorldFrame.rise(pitch: frame.pitch)))
         if !(abs(plane.x - lastPlane.x) <= 1 && abs(plane.y - lastPlane.y) <= 0.05 && (plane.y != 1 || lastPlane.y == 1)) {
             (lastPlane, isStale) = (plane, true)
         }
@@ -98,6 +98,12 @@ final class BuildingPart: WorldPart {
         if cameraMoved { needsWish = true }
         let has = cameraMoved || quality != world.quality || reserve != after(world)
         var waits = has || isStale
+        // Wait for bundled z6/z9 terrain (~10 ms locally) before the very first building wish so Frame 1 never projects the frustum at sea level (shift = 0).
+        if world.ground != nil, store.cells.isEmpty, world.height(at: frame.middle) == nil {
+            needsWish = true
+            misses = true
+            return true
+        }
         // (ten times a second is often enough; on the very first empty-store frame, wish immediately instead of wasting a frame)
         let wishNow = chosen == nil && store.cells.isEmpty
         if waits, now - (chosen?.at ?? -1) >= 0.1 {
@@ -164,17 +170,24 @@ final class BuildingPart: WorldPart {
         let reach = limits.reach * world.quality.radius
         let isLoading = world.feed.isBusy
         var seen: [(away: Double, triangles: SIMD4<Int32>)] = [], near: [Double] = []
+        var nearCalls = 0
         for c in store.cells.values {
             let box = c.box(frame)
             c.away = simd_distance(simd_clamp(frame.eye, box.low, box.high), frame.eye)
             // (also those that are left out for being too many: there may be room for them again)
             guard frame.sees(low: box.low, high: box.high) else { continue }
-            if c.away <= reach { near.append(c.away) }
+            if c.away <= reach {
+                near.append(c.away)
+                nearCalls += c.canopies.reduce(c.parts.count) { $0 + ($1 ? 3 : 0) }
+            }
             if !c.fade.isGone(now) { seen.append((c.away, c.triangles)) }
         }
-        visibleCallBudget = max(80, world.quality.calls - world.calls - reserve)
+        // Count cells as cells (converting remaining draw-call budget by measured calls-per-cell, defaulting to 1.5 before cells load).
+        let callBudget = max(80, world.quality.calls - world.calls - reserve)
+        let callsPerCell = near.isEmpty ? 1.5 : max(1.0, Double(nearCalls) / Double(near.count))
+        visibleCellBudget = max(60, Int((Double(callBudget) / callsPerCell).rounded(.down)))
         knownVisibleDistances = near
-        crowd = BuildingDetail.within(near, most: visibleCallBudget, now: crowd)
+        crowd = BuildingDetail.within(near, most: visibleCellBudget, now: crowd)
         // (the land and the landmarks are counted by now; the trees come after)
         let most = max(100_000, min(Budget.triangles.buildings, Budget.triangles.all - Budget.triangles.trees - world.triangles))
         tight = BuildingDetail.tight(seen, focal: frame.focal, most: most, now: tight)
@@ -205,9 +218,9 @@ final class BuildingPart: WorldPart {
             frame, store.sets.sets, limits,
             reach: min(crowd, limits.reach * world.quality.radius),
             land: world.height(at: frame.middle) ?? frame.shift,
-            heights: { world.ground?.heightRange(west: $0, south: $1, east: $2, north: $3) },
+            cellHeights: { world.ground?.cellHeights(west: $0, south: $1, east: $2, north: $3) },
             lookAhead: world.lean ? nil : lookAheadPoint,
-            maxVisible: visibleCallBudget,
+            maxVisible: visibleCellBudget,
             knownVisibleDistances: knownVisibleDistances,
             nearRank: near,
             isKnown: store.isKnown

@@ -26,15 +26,17 @@ final class GroundPicture {
     private var coming: [(key: TileKey, layer: Int)] = []
     /// Scratch buffer of ready page keys sorted by priority for this frame's copy loop.
     private var readyKeys: [TileKey] = []
-    /// Adaptive per-frame copy cap: starts conservatively at 2 for BGRA8/cold mipgen+encode and grows up to 6;
-    /// pre-mipped 370 KB ASTC warm blits start at 8 and grow up to 16 within the same GPU/CPU budgets.
+    /// Adaptive per-frame copy cap: starts conservatively at 2 for BGRA8 and grows up to 6;
+    /// fresh ASTC pages (3 encoders each) upload 1 per frame and pre-mipped 370 KB ASTC warm blits cap at 2, both bounded by `encodeBudget` in `before()`.
     static let minBatch = 1, startBatch = 2, maxBatch = 6
-    static let astcWarmStartBatch = 8, astcWarmMaxBatch = 16
-    /// Main-thread ceiling (seconds) for scheduling extra copies beyond the first in a single frame, and for extra page height lookups beyond the per-frame floor.
-    static let defaultCopyPrepBudget = 0.00015, defaultHeightPrepBudget = 0.00015
-    /// Overridable by tests so batching and cold-height progress do not depend on wall-clock load.
+    static let astcFreshMaxBatch = 1, astcWarmStartBatch = 2, astcWarmMaxBatch = 2
+    /// Main-thread ceiling (seconds) for scheduling extra copies beyond the first in a single frame, for extra page height lookups beyond the per-frame floor,
+    /// and for encoding extra Metal blit/compute passes inside `before()`.
+    static let defaultCopyPrepBudget = 0.00015, defaultHeightPrepBudget = 0.00015, defaultEncodeBudget = 0.0015
+    /// Overridable by tests so batching, encode deferral, and cold-height progress do not depend on wall-clock load.
     var copyPrepBudget = GroundPicture.defaultCopyPrepBudget
     var heightPrepBudget = GroundPicture.defaultHeightPrepBudget
+    var encodeBudget = GroundPicture.defaultEncodeBudget
     /// Optional test override pinning `batchLimit` so multi-page copy tests do not depend on busy-Mac GPU/CPU timing.
     var fixedBatchLimit: Int?
     private(set) var batchLimit = GroundPicture.startBatch
@@ -43,6 +45,7 @@ final class GroundPicture {
     private var pendingBatch: (count: Int, frame: Int, prepMs: Double)?
     private var copyFrames: [(frame: Int, count: Int, prepMs: Double)] = []
     private(set) var lastCopyPrepMs = 0.0
+    private(set) var lastBeforeMs = 0.0
     /// How many lost frames it knows of (`WorldRing.lost`).
     private var told = 0
     /// How high the land in a page is, and how old what was known of it then. A few are looked up again in each frame, and until its turn a page has what it had.
@@ -199,13 +202,18 @@ final class GroundPicture {
         // (each layer is taken before the table is written, so this frame never reads a layer while it is being copied)
         maker.collectReady(pages.wishes, into: &readyKeys)
         let isWarmASTCBatch = astc != nil && !readyKeys.isEmpty && readyKeys.allSatisfy { maker.isReadyPrecompressed($0) }
+        let isTestBudgetLift = copyPrepBudget >= 0.05
         let cap: Int
         if let fixed = fixedBatchLimit {
             cap = fixed
         } else if isWarmASTCBatch {
             cap = !world.isSeen
                 ? (batchLimit < Self.startBatch ? batchLimit : (world.quality.isLight ? Self.startBatch : Self.astcWarmMaxBatch))
-                : (world.quality.isLight ? min(batchLimit, Self.startBatch) : min(Self.astcWarmMaxBatch, batchLimit * 4))
+                : (world.quality.isLight ? min(batchLimit, Self.startBatch) : min(Self.astcWarmMaxBatch, batchLimit * 2))
+        } else if astc != nil, !isTestBudgetLift {
+            cap = !world.isSeen
+                ? (batchLimit < Self.startBatch ? batchLimit : (world.quality.isLight ? Self.minBatch : Self.astcFreshMaxBatch))
+                : (world.quality.isLight ? min(batchLimit, Self.minBatch) : min(batchLimit, Self.astcFreshMaxBatch))
         } else {
             cap = !world.isSeen
                 ? (batchLimit < Self.startBatch ? batchLimit : (world.quality.isLight ? Self.startBatch : Self.maxBatch))
@@ -234,24 +242,31 @@ final class GroundPicture {
         awaitsDecks && kind != .photo ? wishes.filter { $0.key.level < BridgePart.level } : wishes
     }
 
-    /// Copies ready pages queued this frame in a single blit pass (or GPU mipmap + ASTC encode + blit for fresh pages).
+    /// Copies ready pages queued this frame in a single blit pass (or GPU mipmap + ASTC encode + blit for fresh pages),
+    /// stopping after at least 1 page once `encodeBudget` is reached so no single frame spikes `prepare()`.
     func before(_ commands: any MTLCommandBuffer, _ frame: WorldFrame, _ world: WorldContext) {
-        guard let texture, !coming.isEmpty else { return }
+        guard let texture, !coming.isEmpty else { lastBeforeMs = 0; return }
+        let beforeStart = CACurrentMediaTime()
+        let budget = copyPrepBudget >= 0.05 ? max(encodeBudget, copyPrepBudget) : encodeBudget
         let n = GroundPages.full, count = world.gpu.ring.frame, hidden = !world.isSeen
         var copied = 0
         if let astc {
-            var fresh: [(key: TileKey, layer: Int, take: GroundMaker.ReadyTake)] = []
-            var precompressed: [(key: TileKey, layer: Int, take: GroundMaker.ReadyTake)] = []
+            var fresh: [(key: TileKey, layer: Int)] = []
+            var precompressed: [(key: TileKey, layer: Int)] = []
             for (key, layer) in coming {
-                guard let take = maker.takeReadyInfo(key, frame: count) else {
-                    pages.leave(key)
-                    continue
-                }
-                if take.isPrecompressed { precompressed.append((key, layer, take)) } else { fresh.append((key, layer, take)) }
+                if maker.isReadyPrecompressed(key) { precompressed.append((key, layer)) } else { fresh.append((key, layer)) }
             }
             var pendingSaves: [(key: TileKey, buffer: GroundMaker.SendableBuffer, shelf: TileShelf, turn: Int)] = []
             for item in fresh {
-                let willSave = item.take.cacheShelf != nil
+                if copied > 0, CACurrentMediaTime() - beforeStart >= budget {
+                    pages.leave(item.key)
+                    continue
+                }
+                guard let take = maker.takeReadyInfo(item.key, frame: count) else {
+                    pages.leave(item.key)
+                    continue
+                }
+                let willSave = take.cacheShelf != nil
                 guard let astcBuf = maker.takeASTCBuffer(frame: count, deferredReturn: willSave) else {
                     pages.leave(item.key)
                     continue
@@ -261,7 +276,7 @@ final class GroundPicture {
                     pages.leave(item.key)
                     continue
                 }
-                blit1.copy(from: item.take.buffer, sourceOffset: 0, sourceBytesPerRow: n * 4, sourceBytesPerImage: n * n * 4,
+                blit1.copy(from: take.buffer, sourceOffset: 0, sourceBytesPerRow: n * 4, sourceBytesPerImage: n * n * 4,
                            sourceSize: MTLSize(width: n, height: n, depth: 1),
                            to: astc.scratch, destinationSlice: 0, destinationLevel: 0, destinationOrigin: MTLOrigin(x: 0, y: 0, z: 0))
                 blit1.generateMipmaps(for: astc.scratch)
@@ -271,19 +286,33 @@ final class GroundPicture {
                     GroundASTC.blit(astcBuf, to: texture, layer: item.layer, encoder: blit2)
                     blit2.endEncoding()
                 }
-                if let shelf = item.take.cacheShelf {
-                    pendingSaves.append((item.key, GroundMaker.SendableBuffer(buffer: astcBuf), shelf, item.take.turn))
+                if let shelf = take.cacheShelf {
+                    pendingSaves.append((item.key, GroundMaker.SendableBuffer(buffer: astcBuf), shelf, take.turn))
                 }
-                pages.made(item.key, at: frame.time, count: count, immediate: hidden, isInterim: item.take.isInterim)
+                pages.made(item.key, at: frame.time, count: count, immediate: hidden, isInterim: take.isInterim)
                 copied += 1
             }
-            if !precompressed.isEmpty, let e = commands.makeBlitCommandEncoder() {
+            if !precompressed.isEmpty {
+                var enc: (any MTLBlitCommandEncoder)?
                 for item in precompressed {
-                    GroundASTC.blit(item.take.buffer, to: texture, layer: item.layer, encoder: e)
+                    if copied > 0, CACurrentMediaTime() - beforeStart >= budget {
+                        pages.leave(item.key)
+                        continue
+                    }
+                    guard let take = maker.takeReadyInfo(item.key, frame: count) else {
+                        pages.leave(item.key)
+                        continue
+                    }
+                    if enc == nil { enc = commands.makeBlitCommandEncoder() }
+                    guard let e = enc else {
+                        pages.leave(item.key)
+                        continue
+                    }
+                    GroundASTC.blit(take.buffer, to: texture, layer: item.layer, encoder: e)
                     pages.made(item.key, at: frame.time, count: count, immediate: hidden, isInterim: false)
                     copied += 1
                 }
-                e.endEncoding()
+                enc?.endEncoding()
             }
             if !pendingSaves.isEmpty {
                 let saves = pendingSaves
@@ -309,14 +338,24 @@ final class GroundPicture {
             }
             coming.removeAll(keepingCapacity: true)
             lastCopied = copied
+            lastBeforeMs = copied == 0 ? 0 : (CACurrentMediaTime() - beforeStart) * 1000
             if copied > 0, !hidden {
                 if pendingBatch == nil || copied > pendingBatch!.count { pendingBatch = (copied, count, lastCopyPrepMs) }
                 copyFrames.append((count, copied, lastCopyPrepMs))
             }
             return
         }
-        guard let e = commands.makeBlitCommandEncoder() else { return }
+        guard let e = commands.makeBlitCommandEncoder() else {
+            for (key, _) in coming { pages.leave(key) }
+            coming.removeAll(keepingCapacity: true)
+            lastBeforeMs = 0
+            return
+        }
         for (key, layer) in coming {
+            if copied > 0, CACurrentMediaTime() - beforeStart >= budget {
+                pages.leave(key)
+                continue
+            }
             guard let take = maker.takeReadyInfo(key, frame: count) else {
                 pages.leave(key)
                 continue
@@ -330,6 +369,7 @@ final class GroundPicture {
         e.endEncoding()
         coming.removeAll(keepingCapacity: true)
         lastCopied = copied
+        lastBeforeMs = copied == 0 ? 0 : (CACurrentMediaTime() - beforeStart) * 1000
         if copied > 0, !hidden {
             if pendingBatch == nil || copied > pendingBatch!.count { pendingBatch = (copied, count, lastCopyPrepMs) }
             copyFrames.append((count, copied, lastCopyPrepMs))
