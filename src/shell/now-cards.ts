@@ -179,8 +179,8 @@ export function cardsOf(host: HTMLElement, moving: () => Iterable<Element>, wake
 
   // What is done with a card
   function open({ to }: NowTarget) {
+    if (!startHere()) return;
     hideWay();
-    startHere();
     showDestinationJourney({ title: to.title, subtitle: to.sub, lngLat: to.ll, kanteId: to.kanteId, origin: to.origin });
   }
   const moved = (change: () => void) => (glide(moving, () => { change(); draw(); }), void refresh());

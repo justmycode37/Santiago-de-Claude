@@ -11,6 +11,7 @@ import { journeyProgress } from '../app/tracking.ts';
 import type { Journey } from '../engine-journey.ts';
 import { LAYERS } from '../layers.ts';
 import type { SharedJourney } from '../shared-journey.ts';
+import { setFollowing } from '../app/trip-ends.ts';
 import { icon } from './icons.ts';
 import { currentPage, currentSize, go, onPage, stepsAside } from './pages.ts';
 import { drawFoot, shutMenu, startFoot } from './trip-foot.ts';
@@ -35,7 +36,7 @@ const desktop = () => currentSize() === 'desktop';
 /** The journey over the map, from its page ("Show on the map") or a step of it that was tapped. Back is the page again. */
 const mapLayer = LAYERS.kind('journey-map', { within: ['plan', 'trip', 'follow'], close: () => (setDetent('mid'), renderSheet()), reopen: () => true });
 /** Followed, and another page is on show: the journey goes on out of sight, and the strip leads back to it. Back does too. */
-const awayLayer = LAYERS.kind('trip-away', { close: () => setAway(false), reopen: () => (setAway(true), true) });
+const awayLayer = LAYERS.kind('trip-away', { close: () => setAway(false), reopen: () => (setAway(true), true), first: (d) => d === 'back' });
 const isAway = () => body.contains('trip-away');
 let sync = () => {};
 function setAway(on: boolean) {
@@ -44,17 +45,25 @@ function setAway(on: boolean) {
   sync();
 }
 /** What lies above the journey or the page closes, they stay. */
-function stepAside(): boolean {
+function stepAside(byBack?: boolean): boolean {
   if (!followLayer.isOpen()) return false;
   for (let top = LAYERS.top(); top && !['follow', 'trip-away', 'page'].includes(top); top = LAYERS.top()) LAYERS.of(top).close();
-  awayLayer.open();
+  if (!awayLayer.isOpen()) awayLayer.open(byBack ? { d: 'back' } : undefined); // (two Backs in a row leave the site, and never turn in a circle)
   setAway(true);
   return true;
 }
 /** Instead of "Where to?" meanwhile, as in the iPhone app: what to do next, and when they are there. The cross ends it, after a question. */
 const goOn = kBtn('look-strip-go', null, () => awayLayer.close()), strip = h('div', 'look-strip look-glass trip-strip', goOn, kBtn('look-strip-from', 'End following', endAway, icon('close', 20)));
+const goesOn = () => !tracking.track?.arrived && !window.confirm('End following this journey?');
+/** Another journey is planned: the one that is followed ends for it, if they say so. */
+function keeps(): boolean {
+  if (!body.contains('following')) return false;
+  if (goesOn()) return true;
+  setFollowing(false);
+  return false;
+}
 function endAway() {
-  if (!last?.arrived && !window.confirm('End following this journey?')) return;
+  if (goesOn()) return;
   const page = currentPage();
   planLayer.isOpen() ? planLayer.close() : endJourney();
   go(page);
@@ -161,7 +170,7 @@ export function start() {
   document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: 'trip.css' }));
   journeyEl.prepend(bar);
   TRIP.look = {
-    head, still, body: draw,
+    head, still, leave: stepAside, keeps, body: draw,
     foot: () => { if (last) drawFoot(last); },
     heights: (p) => {
       if (!open()) return p;
@@ -184,7 +193,8 @@ export function start() {
   startFoot(() => TRIP.look!.foot());
   search = document.querySelector<HTMLElement>('.look-strip');
   search?.after(strip);
-  stepsAside(stepAside);
+  stepsAside(() => stepAside());
+  document.getElementById('jEdit')?.setAttribute('aria-label', 'Back');
   sync = () => {
     const was = root.dataset.trip;
     // (opened from Now, the browser's Back leads there too, not to a list nobody asked for)
