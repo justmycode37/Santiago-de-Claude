@@ -4,12 +4,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
-import { inlineScript } from '../scripts/build.mts';
+import { inlineScript, makeScripts, published } from '../scripts/build.mts';
+import { LOOK_FILES, LOOK_STYLES } from '../src/sw/names.ts';
 import { DEFAULT_LOOK, readLook, vehiclesFor } from '../src/shell/look.ts';
 import { contentLeft, foldsAtFirst, isBusy, pageOf, shownPage, sideOf, sizeOf, spaceOf } from '../src/shell/pages.ts';
 import { BESIDE, COLUMN, ICONS, STEP, parts, reaches, share } from '../src/shell/menu-veil.ts';
 import { LEAVE, REST, sideOver } from '../src/shell/side-over.ts';
-import { ROOT, assert, deepEq, eq, finish, group, memStorage, test } from './test-util.mts';
+import { ROOT, assert, deepEq, eq, finish, group, memStorage, test, testAsync } from './test-util.mts';
 const read = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8');
 
 group('The switch');
@@ -30,7 +31,8 @@ test('with the one line changed back, everyone who never chose has the old look,
   deepEq(readLook('', '13', 'old'), { on: true, search: '' });
   deepEq(readLook('?look=13', null, 'old'), { on: true, keep: '13', search: '' });
 });
-const code = inlineScript(true, 'src/inline/look.ts', {});
+const STYLES = { __LOOK_SHELL__: '"look-shell-0123456789.css"', __LOOK_PAGES__: '"look-pages-0123456789.css"' }, FILES = ['look-shell-0123456789.css', 'look-pages-0123456789.css'];
+const code = inlineScript(true, 'src/inline/look.ts', STYLES);
 function open(search: string, storage: ReturnType<typeof memStorage> | null, theme = 'light') {
   const added: Record<string, unknown>[] = [], replaced: string[] = [], dataset: Record<string, string> = { theme }, bar: string[] = [];
   vm.runInNewContext(code, {
@@ -44,7 +46,7 @@ function open(search: string, storage: ReturnType<typeof memStorage> | null, the
   return { look: dataset.look, css: added.map((el) => el.href), replaced, bar };
 }
 test('src/inline/look.ts: with ?look=old the page is the one before: no attribute, no stylesheet, its own colour', () => {
-  const storage = memStorage(), none = { look: undefined, css: [], replaced: [], bar: [] }, there = { look: '13', css: ['shell.css'], replaced: [], bar: ['#FFFFFF'] };
+  const storage = memStorage(), none = { look: undefined, css: [], replaced: [], bar: [] }, there = { look: '13', css: FILES, replaced: [], bar: ['#FFFFFF'] };
   deepEq(open('', storage), there);
   eq(storage.getItem('look'), null, 'nothing is written for who never chose');
   deepEq(open('', null), there, 'storage blocked');
@@ -68,6 +70,44 @@ test('the live vehicles: on for who is new, as they were for who has settings, a
   deepEq(vehiclesFor(false, 'on', true, true), { keep: null, show: false });
   deepEq([vehiclesFor(false, 'on', false, true), vehiclesFor(false, 'own', true, true)], [{ keep: null }, { keep: null }]);
   deepEq(vehiclesFor(false, null, true, true), {});
+});
+test('its styles are written into the page where they belong, before anything is drawn, and only with the switch', () => {
+  const css = inlineScript(true, 'src/inline/look-css.ts', STYLES);
+  const written = (look: string | undefined, id: string) => {
+    const out: string[] = [];
+    vm.runInNewContext(css, { document: { documentElement: { dataset: { look } }, currentScript: { id }, write: (html: string) => out.push(html),
+      createElement: () => ({ setAttribute() {}, get outerHTML() { return `<link rel="${(this as unknown as { rel: string }).rel}" href="${(this as unknown as { href: string }).href}">`; } }) } });
+    return out;
+  };
+  deepEq([written('13', 'lookShell'), written('13', 'lookPages')], FILES.map((f) => [`<link rel="stylesheet" href="${f}">`]));
+  deepEq([written(undefined, 'lookShell'), written(undefined, 'lookPages')], [[], []]);
+  const html = read('index.html'), at = (s: string) => { const i = html.indexOf(s); assert(i > 0, s); return i; };
+  assert(at('look-css.ts id="lookShell"') < at('<style>') && at('href="travel.css"') < at('look-css.ts id="lookPages"') && at('look-css.ts id="lookPages"') < at('<body>'), 'the frame before the page\'s own rules, the pages after them');
+  const late = fs.readdirSync(path.join(ROOT, 'src/shell')).map((f) => `src/shell/${f}`).concat('src/explore/index.ts').filter((f) => /rel: 'stylesheet'/.test(read(f)));
+  deepEq(late, [], 'no part brings its styles after its content');
+});
+test('the release names them by content, and lists for the service worker what a start without a connection needs', () => {
+  const made = makeScripts(true, false), page = String(made.find((m) => m.file === 'index.html')!.content), names = made.map((m) => m.file), listed = JSON.parse(LOOK_FILES.exec(page)![1]) as string[];
+  const styles = names.filter((f) => LOOK_STYLES.test(f));
+  eq(styles.length, 2);
+  for (const f of styles) assert(listed.includes(f), f);
+  for (const f of listed) assert(names.includes(f), `${f} is published`);
+  for (const part of ['frame', 'map13', 'model-layer']) assert(listed.some((f) => f.startsWith(`chunks/${part}-`)), part);
+  const text = (n: string) => String(new TextDecoder().decode(made.find((m) => m.file.startsWith(n))!.content as Uint8Array));
+  for (const rule of ['.look-shell', '.look-strip']) assert(text('look-shell-').includes(rule), rule);
+  for (const rule of ['.now-card', '.ex-page', '.look-end', '.map-sheet']) assert(text('look-pages-').includes(rule), rule);
+  for (const f of ['shell.css', 'now.css', 'trip.css']) assert(!published(f, new Set(names)), `${f}: only by its content's name`);
+});
+await testAsync('without its styles the page is the old one for the visit, not half of the new', async () => {
+  const page = (sheets: unknown[]) => { const dataset: Record<string, string> = { look: '13' }; return { dataset, document: { documentElement: { dataset }, querySelectorAll: () => sheets.map((sheet) => ({ sheet })) } }; };
+  let n = 0;
+  const asks = async (p: ReturnType<typeof page>) => {
+    (globalThis as { document?: unknown }).document = p.document;
+    try { const m = ((await import(`../src/shell/look.ts?${n++}`)) as { lookIs13(): boolean; lookLost(): boolean }); return [m.lookIs13(), m.lookLost()]; } finally { delete (globalThis as { document?: unknown }).document; }
+  };
+  const sheet = { cssRules: [{}] }, whole = page([sheet, sheet]), chrome = page([sheet, null]), safari = page([sheet, { cssRules: [] }]);
+  deepEq([await asks(whole), whole.dataset.look], [[true, false], '13']);
+  for (const half of [chrome, safari]) deepEq([await asks(half), half.dataset.look], [[false, true], undefined]);
 });
 test('the page itself names nothing of the new look but the switch, and main.ts starts the frame only with it', () => {
   const html = read('index.html');

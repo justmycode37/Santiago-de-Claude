@@ -11,7 +11,6 @@ const NEEDLE = '<path d="M12 3.6Q12.5 3.6 12.8 4.3L18.6 18.7Q19.1 20.2 17.7 19.6
 const drawing = (paths: string, size: number) => Object.assign(document.createElement('span'), { className: 'map-sheet-glyph',
   innerHTML: `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>` });
 export function start(host: HTMLElement) {
-  document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: 'map13.css' }));
   document.querySelector('#northBtn svg')!.innerHTML = NEEDLE;
   const card = Object.assign(h('div', 'look-layers map-sheet'), { hidden: true, id: 'lookLayers', tabIndex: -1 }), title = Object.assign(h('h2', null, 'Map'), { id: 'lookLayersT' });
   const rows = h('div', 'map-sheet-in'), layer = LAYERS.kind('look-layers', { close: () => set(false) });

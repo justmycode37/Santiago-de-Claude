@@ -11,7 +11,7 @@ import * as esbuild from 'esbuild';
 import { cached as cachedModel, models } from './models.mts';
 import { hfFile } from '../src/util.ts';
 import { buildingKey } from '../src/building-tiles.ts';
-import { STATION_INDEX } from '../src/sw/names.ts';
+import { LOOK_FILES, LOOK_STYLES, STATION_INDEX } from '../src/sw/names.ts';
 export const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 export const DIST = path.join(ROOT, 'dist');
 export const SRC = path.join(ROOT, 'src');
@@ -48,7 +48,10 @@ const MARKER = /^([ \t]*)<!-- build: (src\/[\w./-]+)((?: [a-z]+="[^"]*")*) -->[ 
 const DEMO = ['demo/opening.jpg', 'demo/santiago.mp4', 'demo/play-1e5ef0e1b62a.mp4'];
 const notReleased = (file: string) => /-dev\.html$/.test(file) || file === 'config.example.js' || file === 'config.js';
 // (the last: the address the pages name it by, which buildPage() replaces by its name by content)
-const NAMED_DATA: [string, string, string[], (() => Buffer)?, string?][] = [
+const NAMED_DATA: [string, string, string[], ((release: boolean) => Buffer)?, string?][] = [
+  // The new look's stylesheets, in the order in which their rules count (src/inline/look-css.ts)
+  ...([['look-shell.css', '__LOOK_SHELL__', ['shell.css']], ['look-pages.css', '__LOOK_PAGES__', ['search13.css', 'map13.css', 'now.css', 'explore.css', 'trip.css']]] as const)
+    .map(([name, def, from]): [string, string, string[], (release: boolean) => Buffer] => [name, def, [...from], (release) => ((css) => Buffer.from(release ? minifyCss(css) : css))(from.map(readText).join('\n'))]),
   ['platforms.bin', '__PLATFORMS__', ['platforms.js', 'src/platform-pack.ts'], platformsBin],
   ['shelter.js', '__SHELTER__', ['shelter.js']],
   ['draco-decoder.js', '__DRACO_JS__', ['node_modules/draco3d/draco_decoder_nodejs.js']],
@@ -57,6 +60,8 @@ const NAMED_DATA: [string, string, string[], (() => Buffer)?, string?][] = [
   ['station-index.js', '__STATION_INDEX__', ['stations3d/index.js'], undefined, 'stations3d/index.js'],
   ['station-layout-index.js', '__STATION_LAYOUT_INDEX__', ['stations3d/layouts/index.js'], undefined, 'stations3d/layouts/index.js'],
 ];
+/** The new look's parts that a start without a connection needs as well (docs/look-13.md): the service worker keeps them with the page's own files. */
+const LOOK_PARTS = ['src/shell/frame.ts', 'src/app/map13.ts', 'src/app/xray.ts', 'src/app/model-layer.ts', 'src/app/map13-trees.ts'];
 const fromNamed = (file: string) => NAMED_DATA.some(([, , from]) => from.includes(file));
 const dirFiles = (rel: string, re: RegExp) =>
   (fs.existsSync(at(rel)) ? fs.readdirSync(at(rel)).filter((f) => re.test(f)).sort().map((f) => `${rel}/${f}`) : []);
@@ -247,14 +252,25 @@ function buildPage(
     if (ENTRIES.includes(source)) {
       const graph = Object.fromEntries(Object.entries(b!.graph || {}).map(([f, i]) => [up + f, i.map((x) => up + x)]));
       return [`${indent}<script type="application/json" id="bundle-files">${JSON.stringify(graph)}</script>`,
+        ...(source === 'src/main.ts' ? [`${indent}<script type="application/json" id="look-files">${JSON.stringify(lookFiles(built, define))}</script>`] : []),
         ...b!.imports.map((f) => `${indent}<link rel="modulepreload" href="${up}${f}" />`),
         `${indent}<script${attributes} src="${up}${b!.file}"></script>`].join('\n');
     }
     if (SCRIPTS.includes(source)) return `${indent}<script${attributes} src="${up}${b!.file}"></script>`;
     return `${indent}<script${attributes}>\n${inlineScript(release, source, define)}${indent}</script>`;
   });
-  if (page === 'index.html') checkOfflineMarks(page, made);
+  if (page === 'index.html') {
+    checkOfflineMarks(page, made);
+    if (!LOOK_FILES.test(made)) throw new Error(`${page}: the service worker does not find the list look-files (src/sw/names.ts)`);
+  }
   return { file: page, content: made };
+}
+function lookFiles(built: Built, define: Record<string, string>): string[] {
+  const files = LOOK_PARTS.flatMap((p) => { const b = built.get(p); if (!b) throw new Error(`${p} is not a part of its own: LOOK_PARTS`); return [b.file, ...b.imports]; });
+  const styles = ['__LOOK_SHELL__', '__LOOK_PAGES__'].map((d) => JSON.parse(define[d]) as string), own = new Set(built.get('src/main.ts')!.imports);
+  const bad = styles.find((f) => !LOOK_STYLES.test(f));
+  if (bad) throw new Error(`${bad}: src/sw/names.ts LOOK_STYLES does not match it`);
+  return [...new Set([...styles, ...files])].filter((f) => !own.has(f));
 }
 function checkOfflineMarks(page: string, html: string): void {
   for (const [tag] of html.matchAll(/<(?:script|link)\b[^>]*>/gi)) {
@@ -302,14 +318,14 @@ export function stationBuildingsBin(): Buffer {
   const keys = [...new Set(ids.map((id) => buildingKey(id)).filter((k) => k > 0))].sort((a, b) => a - b);
   return Buffer.from(new Float64Array(keys).buffer);
 }
-function namedData(): { made: Made[]; define: Record<string, string> } {
+function namedData(release: boolean): { made: Made[]; define: Record<string, string> } {
   const made: Made[] = [], define: Record<string, string> = {};
   const add = (def: string, res: { key: string; made: Made[] }) => {
     made.push(...res.made);
     define[def] = JSON.stringify(res.key);
   };
   for (const [name, def, from, make] of NAMED_DATA) add(def, cachedHashed(`file:${name}`, mtimes(from), () => {
-    const content = make ? make() : readBin(from[0]), file = name.replace(/(\.[a-z]+)$/, `-${sha10(content)}$1`);
+    const content = make ? make(release) : readBin(from[0]), file = name.replace(/(\.[a-z]+)$/, `-${sha10(content)}$1`);
     return { key: file, made: [{ file, content }] };
   }));
   for (const [dir, def, from, make] of NAMED_DIRS) {
@@ -323,7 +339,7 @@ export function makeScripts(release: boolean, config = true): Made[] {
   const built: Built = new Map(), addons = new Set<string>(), dirs: Record<string, string> = {}, libs: Made[] = [];
   const wk = Object.fromEntries(Object.entries(WORKERS).map(([k, s]) => [k, scriptFile(release, s)])) as Record<keyof typeof WORKERS, BuiltScript>;
   const wkFiles = Object.fromEntries(Object.entries(wk).map(([k, w]) => [k, w.file])) as Record<keyof typeof WORKERS, string>;
-  const sw = scriptFile(release, SERVICE_WORKER, 'sw'), data = namedData();
+  const sw = scriptFile(release, SERVICE_WORKER, 'sw'), data = namedData(release);
   const library = (l: (typeof LIBRARIES)[number]) => {
     const files = l.files(addons);
     const sources = files.map(([f, from]) => `${f}:${fs.statSync(at(`node_modules/${from}`)).mtimeMs}`).join();
