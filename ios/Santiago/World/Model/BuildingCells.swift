@@ -377,9 +377,9 @@ nonisolated enum BuildingChoice {
         let w = Double(f.size.width), h = Double(f.size.height)
         let eye2 = SIMD2(f.eye.x, f.eye.y)
         var pts: [SIMD2<Double>] = []
-        pts.reserveCapacity(33)
+        pts.reserveCapacity(65)
         pts.append(eye2)
-        let steps = 8
+        let steps = 16
         let down = max(0.0, f.eye.z - lowZ)
         let maxR = reach + pad
         @inline(__always) func addEdge(_ cx: Double, _ cy: Double) {
@@ -389,7 +389,7 @@ nonisolated enum BuildingChoice {
             let t = d.z < 0 ? min(down / -d.z, most) : most
             pts.append(eye2 + flat * t)
         }
-        // Sample all four frustum edges in eighths so wide landscape/iPad horizontal arcs never bow outside the chord.
+        // Sample all four frustum edges in sixteenths so wide landscape/iPad horizontal arcs never bow outside the chord at max reach.
         for i in 0..<steps {
             let u = Double(i) / Double(steps)
             addEdge(u, 0)
@@ -398,8 +398,8 @@ nonisolated enum BuildingChoice {
             addEdge(0, 1 - u)
         }
         let base = convexHull(pts)
-        // Exact Minkowski sum with an axis-aligned square of half-width `pad + 40 m` (perimeter discretization slack).
-        let margin = pad + 40.0
+        // Exact Minkowski sum with an axis-aligned square of half-width `pad + 80 m` (perimeter discretization slack).
+        let margin = pad + 80.0
         var expanded: [SIMD2<Double>] = []
         expanded.reserveCapacity(base.count * 4)
         for p in base {

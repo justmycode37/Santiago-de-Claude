@@ -1257,23 +1257,29 @@ nonisolated final class TileShelf: Sendable {
             let v = try? url.resourceValues(forKeys: keys)
             return (url: url, size: v?.fileSize ?? 0, at: v?.contentModificationDate ?? .distantPast)
         }
-        var total = files.reduce(0) { $0 + $1.size }
-        guard total > limit else { return }
-        for f in files.sorted(by: { $0.at < $1.at }) where total > limit / 5 * 4 {
+        var total = 0
+        var valid: [(url: URL, key: TileKey, size: Int, at: Date)] = []
+        valid.reserveCapacity(files.count)
+        for f in files {
             if let k = Self.parseKey(f.url.lastPathComponent) {
-                guard let gen = journal.claimEviction(k, before: scanGen) else { continue }
-                var evicted = false
-                journal.syncIO {
-                    guard journal.isCurrent(k, gen: gen) else { return }
-                    try? FileManager.default.removeItem(at: f.url)
-                    _ = state.withLock { $0.index.remove(k) }
-                    evicted = true
-                }
-                if evicted { total -= f.size }
-            } else {
+                total += f.size
+                valid.append((f.url, k, f.size, f.at))
+            } else if !f.url.lastPathComponent.hasPrefix(".") {
+                // Always clean up unparseable files that no TileKey can ever address (skipping dot-prefixed atomic write temp files).
                 try? FileManager.default.removeItem(at: f.url)
-                total -= f.size
             }
+        }
+        guard total > limit else { return }
+        for f in valid.sorted(by: { $0.at < $1.at }) where total > limit / 5 * 4 {
+            guard let gen = journal.claimEviction(f.key, before: scanGen) else { continue }
+            var evicted = false
+            journal.syncIO {
+                guard journal.isCurrent(f.key, gen: gen) else { return }
+                try? FileManager.default.removeItem(at: f.url)
+                _ = state.withLock { $0.index.remove(f.key) }
+                evicted = true
+            }
+            if evicted { total -= f.size }
         }
     }
 }

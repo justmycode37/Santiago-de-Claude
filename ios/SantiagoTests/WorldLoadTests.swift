@@ -709,7 +709,7 @@ import Testing
         } }
         let s9 = try LandTests.sheet(z9Bern, 2, low: 500, high: 600) { _, _ in 540 }
         slots[z9Bern] = LandSlot(s9, steps: .init(), place: slots.count, born: 0, aboveLevel: 6)
-        tree.choose(f, error: 0.5, slots: slots, empty: [])
+        tree.choose(f, error: Budget.Quality().error, slots: slots, empty: [])
         let wishedKeys = Set(tree.wishes.map(\.key))
         let deepLevels = Set(tree.wishes.map { Int($0.key.level) })
         #expect(deepLevels.contains(14) && deepLevels.contains(15))
@@ -719,36 +719,89 @@ import Testing
         #expect(!wishedKeys.contains(LandGrid.key(13, bern)), "covered z13 ancestor directly under Bern must be skipped")
     }
 
-    /// Direct-to-target skips covered Alpine ancestors under Lauterbrunnen, ranks the `essential` leaf ahead of near buildings,
-    /// and keeps non-essential off-center `z14+` leaves behind first near buildings so terrain never starves first houses.
+    /// Direct-to-target skips covered Alpine ancestors under Lauterbrunnen and orders wishes strictly near-before-far
+    /// and land-before-houses-before-names (both tilted urban and mountain cameras), so the first N wishes cover the
+    /// lower half of the screen while far `z14+` terrain stays behind near buildings.
     @Test @MainActor func predictedTerrainRanksBehindNearBuildings() async throws {
         await WorldIndex.app?.warm()
-        let lauter = CLLocationCoordinate2D(latitude: 46.5935, longitude: 7.9091)
-        let cam = MapCamera(middle: lauter, zoom: 14.2, pitch: 60, bearing: 180, size: CGSize(width: 402, height: 874))
-        let f = WorldFrame(cam, anchor: LocalFrame(lauter), shift: 800, rise: 1, time: 10)
-        var slots: [TileKey: LandSlot] = [:]
-        for y in LandGrid.bounds(LandTree.first).y { for x in LandGrid.bounds(LandTree.first).x {
-            let rk = TileKey(LandTree.first, x, y)
-            let s = try LandTests.sheet(rk, 2, low: 700, high: 900) { _, _ in 800 }
-            slots[rk] = LandSlot(s, steps: .init(), place: slots.count, born: 0)
-        } }
-        let z9Laut = LandGrid.key(9, lauter)
-        let s9 = try LandTests.sheet(z9Laut, 2, low: 700, high: 900) { _, _ in 800 }
-        slots[z9Laut] = LandSlot(s9, steps: .init(), place: slots.count, born: 0, aboveLevel: 6)
-        var essential: Set<TileKey> = []
-        var col = LandGrid.key(LandTree.last, lauter)
-        while col.level >= LandTree.first { essential.insert(col); col = LandGrid.parent(col) }
+        func checkOrder(name: String, at place: CLLocationCoordinate2D, zoom: Double, pitch: Double, bearing: Double, landH: Double) throws {
+            let cam = MapCamera(middle: place, zoom: zoom, pitch: pitch, bearing: bearing, size: CGSize(width: 402, height: 874))
+            let f = WorldFrame(cam, anchor: LocalFrame(place), shift: landH, rise: 1, time: 10)
+            var slots: [TileKey: LandSlot] = [:]
+            for y in LandGrid.bounds(LandTree.first).y { for x in LandGrid.bounds(LandTree.first).x {
+                let rk = TileKey(LandTree.first, x, y)
+                let s = try LandTests.sheet(rk, 2, low: Float(landH - 100), high: Float(landH + 100)) { _, _ in landH }
+                slots[rk] = LandSlot(s, steps: .init(), place: slots.count, born: 0)
+            } }
+            let z9 = LandGrid.key(9, place)
+            let s9 = try LandTests.sheet(z9, 2, low: Float(landH - 100), high: Float(landH + 100)) { _, _ in landH }
+            slots[z9] = LandSlot(s9, steps: .init(), place: slots.count, born: 0, aboveLevel: 6)
+            var essential: Set<TileKey> = []
+            var col = LandGrid.key(LandTree.last, place)
+            while col.level >= LandTree.first { essential.insert(col); col = LandGrid.parent(col) }
 
-        var tree = LandTree()
-        tree.choose(f, error: 0.5, slots: slots, empty: [], essential: essential)
-        let nearBuildingRank = try #require(BuildingChoice.wishes(f, BuildingSets.built.sets, .init(most: 300), reach: BuildingChoice.reach, land: 800) { _ in false }.map(\.rank).min())
-        let essentialWish = try #require(tree.wishes.first { essential.contains($0.key) && $0.key.level >= 10 })
-        let nonEssFineMin = try #require(tree.wishes.filter { $0.key.level >= 14 && !essential.contains($0.key) }.map(\.rank).min())
-        #expect(essentialWish.rank < nearBuildingRank, "essential isClear leaf (\(essentialWish.rank)) should precede near buildings (\(nearBuildingRank))")
-        #expect(nonEssFineMin > nearBuildingRank, "non-essential fine z14+ terrain (\(nonEssFineMin)) must rank behind first near buildings (\(nearBuildingRank))")
-        let wishedKeys = Set(tree.wishes.map(\.key))
-        #expect(!wishedKeys.contains(LandGrid.key(10, lauter)) && !wishedKeys.contains(LandGrid.key(11, lauter)) && !wishedKeys.contains(LandGrid.key(12, lauter)),
-                "covered z10..z12 ancestors under Lauterbrunnen must be skipped")
+            var tree = LandTree()
+            tree.choose(f, error: 0.5, slots: slots, empty: [], essential: essential)
+            let wishes = tree.wishes.sorted { $0.rank < $1.rank }
+            let networkWishes = wishes.filter { $0.key.level >= 10 }
+            #expect(!networkWishes.isEmpty, "\(name): expected network land wishes")
+
+            // 1. Covered intermediate ancestors directly under `place` are skipped.
+            let wishedKeys = Set(wishes.map(\.key))
+            #expect(!wishedKeys.contains(LandGrid.key(10, place)) && !wishedKeys.contains(LandGrid.key(11, place)) && !wishedKeys.contains(LandGrid.key(12, place)),
+                    "\(name): covered z10..z12 ancestors must be skipped")
+
+            // 2. Essential `isClear` column precedes near buildings.
+            let bWishes = BuildingChoice.wishes(f, BuildingSets.built.sets, .init(most: 300), reach: BuildingChoice.reach, land: landH) { _ in false }
+            let nearBuildingRank = try #require(bWishes.map(\.rank).min())
+            let essentialWish = try #require(networkWishes.first { essential.contains($0.key) })
+            #expect(essentialWish.rank < nearBuildingRank, "\(name): essential leaf (\(essentialWish.rank)) must precede near buildings (\(nearBuildingRank))")
+
+            // 3. Land < Houses < Names at equal distance, and far `z14+` terrain stays strictly behind near buildings.
+            for away in [400.0, 1200.0, 2500.0] {
+                let houseRank = TileQueue.rank(away: away)
+                let nameRank = NamePart.rank(away)
+                #expect(houseRank < nameRank, "\(name): houses (\(houseRank)) must precede names (\(nameRank)) at \(away) m")
+            }
+            let farCutoff = Double(nearBuildingRank) * 1.4
+            let farFine = networkWishes.filter { w in
+                guard w.key.level >= 14, !essential.contains(w.key) else { return false }
+                let r = LandGrid.rect(w.key)
+                let mid = SIMD3((r.west + r.width * 0.5 - f.anchor.x) / f.anchor.metre, (f.anchor.y - (r.north + r.height * 0.5)) / f.anchor.metre, f.up(landH))
+                return simd_length(mid - f.eye) > farCutoff
+            }
+            if let minFarFine = farFine.map(\.rank).min() {
+                #expect(minFarFine > nearBuildingRank, "\(name): far z14+ terrain (\(minFarFine)) must rank behind near buildings (\(nearBuildingRank))")
+            }
+
+            // 4. Lower-half-of-screen rule: the first N wishes cover every network wish whose center projects into the lower half of the screen
+            //    (allowing at most a small margin for side-by-side boundary tiles at identical distance).
+            let lowerHalf = networkWishes.filter { w in
+                let r = LandGrid.rect(w.key)
+                let mid = SIMD3((r.west + r.width * 0.5 - f.anchor.x) / f.anchor.metre, (f.anchor.y - (r.north + r.height * 0.5)) / f.anchor.metre, f.up(landH))
+                guard let pt = f.point(mid) else { return false }
+                return pt.x >= 0 && pt.x <= f.size.width && pt.y >= f.size.height * 0.5 && pt.y <= f.size.height
+            }
+            #expect(!lowerHalf.isEmpty, "\(name): expected target wishes in lower half of screen")
+            let upperHalf = networkWishes.filter { w in
+                let r = LandGrid.rect(w.key)
+                let mid = SIMD3((r.west + r.width * 0.5 - f.anchor.x) / f.anchor.metre, (f.anchor.y - (r.north + r.height * 0.5)) / f.anchor.metre, f.up(landH))
+                guard let pt = f.point(mid) else { return false }
+                return pt.x >= 0 && pt.x <= f.size.width && pt.y >= 0 && pt.y < f.size.height * 0.35
+            }
+            if !upperHalf.isEmpty {
+                let lowerMedian = lowerHalf[lowerHalf.count / 2].rank
+                let upperMedian = upperHalf[upperHalf.count / 2].rank
+                #expect(lowerMedian < upperMedian, "\(name): lower-half land median (\(lowerMedian)) must strictly precede upper-horizon median (\(upperMedian))")
+            }
+            let prefixN = min(networkWishes.count, max(lowerHalf.count * 2, lowerHalf.count + 12))
+            let firstNKeys = Set(networkWishes.prefix(prefixN).map(\.key))
+            let coveredLower = lowerHalf.filter { firstNKeys.contains($0.key) }.count
+            #expect(coveredLower == lowerHalf.count, "\(name): first \(prefixN) wishes must cover all \(lowerHalf.count) lower-half tiles (covered \(coveredLower))")
+        }
+
+        try checkOrder(name: "Bern", at: CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391), zoom: 15.5, pitch: 55, bearing: 90, landH: 540)
+        try checkOrder(name: "Lauterbrunnen", at: CLLocationCoordinate2D(latitude: 46.5935, longitude: 7.9091), zoom: 14.2, pitch: 60, bearing: 180, landH: 800)
     }
 
     /// `LandStore` persists pre-baked GPU-layout meshes on disk, holds baked children until their parent is in `slots`, opens `LandSheet` off-main, enforces `limit` after warm sheet attach, and renders through `LandTree.choose`.
@@ -1521,8 +1574,10 @@ import Testing
         var bakedReady = false
         for _ in 0..<200 where !bakedReady {
             let subs = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
-            if let dir = subs.first(where: { $0.lastPathComponent.hasPrefix("land-gpu-") }) {
-                bakedReady = FileManager.default.fileExists(atPath: dir.appending(path: "\(c1.level)-\(c1.x)-\(c1.y)").path)
+            if let dir = subs.first(where: { $0.lastPathComponent.hasPrefix("land-gpu-") }),
+               FileManager.default.fileExists(atPath: dir.appending(path: "\(c0.level)-\(c0.x)-\(c0.y)").path),
+               FileManager.default.fileExists(atPath: dir.appending(path: "\(c1.level)-\(c1.x)-\(c1.y)").path) {
+                bakedReady = true
             }
             if !bakedReady { try await Task.sleep(for: .milliseconds(10)) }
         }
@@ -3751,7 +3806,7 @@ import Testing
         store.putAsync(key, blob, gpu, now: { 1.0 }, onFull: { Issue.record("unexpected full") }) { doneCount += 1 }
         #expect(store.isBusy && store.isKnown(key))
         for _ in 0..<400 where store.isBusy { try await Task.sleep(for: .milliseconds(2)) }
-        #expect(!store.isBusy && doneCount == 1 && store.cells[key] != nil && store.bytes == blob.bytes)
+        #expect(!store.isBusy && doneCount == 1 && store.cells[key] != nil && store.bytes == store.cells[key]?.slice.bytes && store.bytes >= blob.bytes)
 
         // 3. Damaged blob passed to `putAsync` marks `empty` and never leaks arena bytes.
         let badKey = TileKey(cell.level, Int(cell.key.x) + 1, Int(cell.key.y))

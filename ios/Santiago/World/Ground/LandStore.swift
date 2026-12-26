@@ -269,6 +269,7 @@ final class LandStore {
                                 if place == places.count { places.append(nil); uses.append(0) }
                                 places[place] = Place(slice: slice, triangles: verticesBytes, short: meta.short, bytes: slice.bytes)
                                 uses[place] = gpu.ring.frame
+                                if bytes > limit { drop(to: limit, gpu) }
                                 let serial = takeSerial()
                                 var slot = LandSlot(key: key, low: meta.low, range: meta.range, parts: meta.parts, steps: meta.steps, place: place, born: key.level == LandTree.first ? 0 : born, serial: serial, aboveLevel: meta.aboveLevel)
                                 if beforeWarmSheetAttach == nil {
@@ -385,6 +386,7 @@ final class LandStore {
             if place == places.count { places.append(nil); uses.append(0) }
             places[place] = Place(slice: slice, triangles: vertices, short: sheet.short, bytes: slice.bytes + own)
             uses[place] = gpu.ring.frame
+            if bytes > limit { drop(to: limit, gpu) }
             insertSlot(LandSlot(sheet, steps: steps, place: place, born: key.level == LandTree.first ? 0 : born, serial: takeSerial(), aboveLevel: aboveLevel))
             bumpVersion(in: sheet.rect)
             cascadeDescendants(of: key, gpu: gpu, now: now, done: done)

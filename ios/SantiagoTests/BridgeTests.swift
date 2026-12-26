@@ -303,17 +303,24 @@ struct BridgeTests {
 
         let coarseTile = LandTests.tile(4, low: 500, high: 540) { _, _ in 510 }
         let fineTile = LandTests.tile(4, low: 500, high: 540) { _, _ in 530 }
-        let gate = OSAllocatedUnfairLock(initialState: 9)
+        // Gate modes: 0 = hold all z10..z12 (seed z6..z9 only); 1 = allow z10..z12 except one held key under b2 so land streams without settling; 2 = release all.
+        let heldKey = LandGrid.key(12, Self.frame.place(SIMD2(0, 3500)))
+        let gate = OSAllocatedUnfairLock(initialState: 0)
         let feed = TileFeed(folder: folder, fetch: { url in
             guard url.path.hasSuffix(".terrain") else { return (Data(), url.path.hasSuffix(".json") ? 200 : 404) }
-            let level = url.pathComponents.dropLast(2).last.flatMap(Int.init) ?? 99
-            while level > gate.withLock({ $0 }) {
+            let comps = url.pathComponents
+            let level = comps.count >= 3 ? (Int(comps[comps.count - 3]) ?? 99) : 99
+            let x = comps.count >= 2 ? (Int(comps[comps.count - 2]) ?? -1) : -1
+            let y = comps.last.flatMap { Int($0.replacingOccurrences(of: ".terrain", with: "")) } ?? -1
+            if level > 12 { return (Data(), 403) }
+            let k = TileKey(level, x, y)
+            while true {
+                let mode = gate.withLock { $0 }
+                if level <= 9 || mode == 2 || (mode == 1 && k != heldKey) { break }
                 if Task.isCancelled { return (Data(), 404) }
                 try? await Task.sleep(for: .milliseconds(2))
             }
-            if level <= 9 { return (coarseTile, 200) }
-            if level <= 12 { return (fineTile, 200) }
-            return (Data(), 403)
+            return (level <= 9 ? coarseTile : fineTile, 200)
         })
         let ctx = WorldContext(gpu: gpu, feed: feed)
         let land = LandPart(pictures: 24 << 20)
@@ -337,7 +344,7 @@ struct BridgeTests {
             return makingNow
         }
 
-        // 1. Seed coarse z6..z9 land (holding z10+ in flight) so both squares have land.
+        // 1. Seed coarse z6..z9 land (holding z10..z12 in flight) so both squares have land.
         for i in 0..<200 {
             _ = try await step(1.0 + Double(i) * 0.01, runBridges: false)
             if land.store.slots.keys.contains(where: { $0.level == 9 }), !land.store.isBusy { break }
@@ -351,26 +358,26 @@ struct BridgeTests {
         for _ in 0..<1000 where bridges.numbers.making > 0 { try await Task.sleep(for: .milliseconds(2)) }
         #expect(bridges.numbers.making == 0 && bridges.builds == 2 && bridges.numbers.squares == 2)
 
-        // 2. Stream z10..z11 while z12 stays held in flight: bridges must NOT re-mesh early while land keeps streaming.
-        gate.withLock { $0 = 11 }
+        // 2. Release all z12 tiles EXCEPT `heldKey` under the second square: land streams in under the bridges while remaining unsettled, so bridges keep their 1 s debounce.
+        gate.withLock { $0 = 1 }
         var t = 10.1
         for _ in 0..<200 {
             _ = try await step(t, runBridges: true)
             t = min(10.35, t + 0.005)
-            if land.store.slots.keys.contains(where: { $0.level == 11 }), !land.store.isBusy { break }
+            if land.store.slots.keys.contains(where: { $0.level == 12 }), !land.store.isBusy { break }
             try await Task.sleep(for: .milliseconds(5))
         }
-        #expect(land.store.slots.keys.contains(where: { $0.level == 11 }))
+        #expect(land.store.slots.keys.contains(where: { $0.level == 12 }) && land.store.slots[heldKey] == nil)
         #expect(bridges.numbers.making == 0 && bridges.builds == 2 && bridges.numbers.squares == 2, "must keep 1 s debounce while land under the squares is still streaming (builds=\(bridges.builds))")
 
-        // 3. Release z12 and let z13+ return 403 -> store.empty so land settles at t = 10.4 (< 11.0, 0.6 s before old 1 s wait).
-        gate.withLock { $0 = 99 }
+        // 3. Release `heldKey` so land settles at t = 10.4 (< 11.0, 0.6 s before old 1 s wait).
+        gate.withLock { $0 = 2 }
         for _ in 0..<400 {
             _ = try await step(10.4, runBridges: false)
-            if land.store.slots.keys.contains(where: { $0.level == 12 }), !land.store.isBusy, land.lastWishes.isEmpty { break }
+            if land.store.slots[heldKey] != nil, !land.store.isBusy, land.lastWishes.isEmpty { break }
             try await Task.sleep(for: .milliseconds(5))
         }
-        #expect(land.lastWishes.isEmpty && land.store.slots.keys.contains(where: { $0.level == 12 }))
+        #expect(land.lastWishes.isEmpty && land.store.slots[heldKey] != nil)
         let makingSettled = try await step(10.4, runBridges: true)
         #expect(makingSettled == 2, "once land settles, both squares must start re-meshing immediately without waiting 1 s (making=\(makingSettled))")
         for _ in 0..<1000 where bridges.numbers.making > 0 { try await Task.sleep(for: .milliseconds(2)) }

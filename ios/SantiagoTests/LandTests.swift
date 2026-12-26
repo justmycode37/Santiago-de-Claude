@@ -345,10 +345,9 @@ import Testing
 
         let targetWithout = try #require(withoutEss.wishes.first { essential.contains($0.key) && $0.key.level >= 14 })
         let targetWith = try #require(withEss.wishes.first { $0.key == targetWithout.key })
-        #expect(targetWithout.rank >= 800, "without essential, fine z14+ target must rank behind near buildings (got \(targetWithout.rank))")
-        #expect(targetWith.rank < 400, "with essential, target leaf in isClear column must get top direct rank (got \(targetWith.rank))")
-        let nonEssentialFine = withEss.wishes.filter { $0.key.level >= 14 && !essential.contains($0.key) }
-        #expect(!nonEssentialFine.isEmpty && nonEssentialFine.allSatisfy { $0.rank >= 800 }, "non-essential fine leaves must keep rank >= 800")
+        #expect(targetWith.rank < 100 && targetWith.rank < targetWithout.rank, "with essential, target leaf in isClear column must get top direct rank (with=\(targetWith.rank) without=\(targetWithout.rank))")
+        let nonEssential = withEss.wishes.filter { $0.key.level >= 10 && !essential.contains($0.key) }
+        #expect(!nonEssential.isEmpty && nonEssential.allSatisfy { $0.rank > targetWith.rank }, "non-essential leaves must rank behind essential isClear column")
         #expect(Set(withEss.wishes.map(\.key)) == Set(withoutEss.wishes.map(\.key)), "essential priority must not change which tiles are wished")
     }
 }

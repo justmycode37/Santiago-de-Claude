@@ -60,8 +60,8 @@ final class NamePart: WorldPart {
     /// Seconds names wait at most for a frame in which no tile arrives.
     private static let waits = 0.1
 
-    /// The land goes first, without it there is no world to write on; a name is worth more than the ground further away.
-    nonisolated static func rank(_ away: Double) -> Float { max(100, TileQueue.rank(away: away) * 0.7) }
+    /// Land (`0.85×`) and houses (`1.0×`) come before names (`1.25×`) at equal distance so the 3D scene stands before labels arrive.
+    nonisolated static func rank(_ away: Double) -> Float { max(150, TileQueue.rank(away: away) * 1.25) }
 
     #if DEBUG
     /// None is shown (`WorldScenes`).
@@ -206,7 +206,7 @@ final class NamePart: WorldPart {
     /// Core ASCII/Latin-1 (`0-255`) glyph ranges for swisstopo's four used map fonts, pre-warmed at low priority behind ground `base` tiles
     /// on first start and retained on disk (`GlyphSource.limit = 20 MB`) so only a brand-new install waits on fonts (never bundled in repo).
     static let coreGlyphs: [TileKey] = (0..<4).map { TileKey($0, 0, 0) }
-    private static let coreGlyphRank: Float = TileQueue.urgentGroundRank + 100
+    private static let coreGlyphRank: Float = TileQueue.urgentGroundRank + 1500
 
     private func load(_ feed: TileFeed) {
         guard tiles == nil else { return }
