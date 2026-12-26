@@ -96,6 +96,8 @@ final class AppModel {
     var detent: PresentationDetent = .half
     /// How much of the screen the sheet covers from below, in points; the map keeps clear of it.
     var sheetHeight: CGFloat = 0
+    /// So much of that the system adds to the height it is asked for, to keep it free at the foot: 34 points over a home indicator, none at the very lowest.
+    var sheetFoot: CGFloat = 0
     /// How high the screen is.
     var screenHeight: CGFloat = 0
     /// How much of the screen the system keeps at its foot; none on an iPhone with a home button.

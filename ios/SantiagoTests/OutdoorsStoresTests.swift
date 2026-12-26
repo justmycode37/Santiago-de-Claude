@@ -548,6 +548,36 @@ final class OutdoorsStoresTests: XCTestCase {
         XCTAssertEqual(asked.urls.count, 3)
     }
 
+    /// A lift that is on both maps is closed on both, though its number and its area are others there; what the ski map does not know stays as it is.
+    func testTheBikeMapKnowsTheSkiMapsClosedLifts() async throws {
+        let answers = [
+            "json/index.json": #"{"resorts":[{"id":"r1","country":"ch","location":{"lat":46.01,"lon":8.0}}]}"#,
+            "json/ch/r1.json": #"{"details":"details/r1.json"}"#,
+            "details/r1.json": #"{"updated_at":"2026-12-08T10:00:00Z","lifts":[{"name":"Furi","type":"gondola","status":"closed"}]}"#,
+        ]
+        let lifts = LiftStates(defaults: defaults, now: { Self.noon }) { url in
+            guard let a = answers[String(url.absoluteString.dropFirst(LiftRadar.home.absoluteString.count))] else { throw URLError(.badServerResponse) }
+            return Data(a.utf8)
+        }
+        let s = await store(here: Here(nil), lifts: lifts), loaded = await s.load("test"), area = try XCTUnwrap(loaded), furi = area.lifts[0]
+        func bikes(_ box: SportBox = SportBox(7.98, 45.99, 8.01, 46.03)) -> SportArea {
+            var back = furi, other = furi
+            back.path.reverse()
+            other.path[1].lon += 0.001
+            return SportArea(id: "bikes", name: "Bikes", box: box, lifts: [other, back, furi], ways: [])
+        }
+        func closed(_ a: SportArea) -> Set<Int> { lifts.closed(in: a, asOf: s.loaded.values) }
+        XCTAssertEqual(closed(bikes()), [], "off: nothing is known")
+        lifts.isOn = true
+        XCTAssertEqual(closed(bikes()), [], "nothing is known yet")
+        await lifts.status(of: area)
+        XCTAssertTrue(lifts.isClosed("test", 0))
+        XCTAssertEqual(closed(bikes()), [2], "the one that goes the same way")
+        XCTAssertEqual(closed(bikes(SportBox(9, 46, 9.1, 46.1))), [], "an area elsewhere")
+        s.setOn(false)
+        XCTAssertEqual(closed(bikes()), [], "the ski map is off")
+    }
+
     /// Switched off while the first question is on its way, and on again: what was cut short is not taken for an answer.
     func testOffAndOnAsksAgain() async throws {
         nonisolated final class Site: @unchecked Sendable { var asked = 0 }

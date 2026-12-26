@@ -118,6 +118,7 @@ struct SportWayScreen: View {
                 }
             }
             .scrollClipDisabled()
+            .knowsItsDrag()
             Text(verbatim: store.pace.label(sport)).font(.footnote).foregroundStyle(.secondary).accessibilityHidden(true)
         }
     }

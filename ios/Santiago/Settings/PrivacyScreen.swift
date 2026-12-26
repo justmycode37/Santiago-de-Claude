@@ -20,7 +20,7 @@ struct PrivacyScreen: View {
             if AppContact.ours.isReachable { responsible(.ours) }
             Section {
                 paragraph("Your settings and language. The walking and accessibility settings are also sent with every journey request, as listed below.")
-                paragraph("Home, Work and the places you star.")
+                paragraph("Home, Work, the places you star, and the ones you pin on the Now page.")
                 paragraph("Your search history. You can switch it off or clear it in Settings.")
                 paragraph("The last place you were at, to about 10 metres, so that the map opens there. It goes when you turn off location for the app.")
                 paragraph("The measurements behind “Adjust to how I walk”, while it is on. The walking speed they set is sent like any walking speed.")
@@ -34,7 +34,7 @@ struct PrivacyScreen: View {
                 paragraph("Journeys, walks, search and live vehicles come from our own server, \(PrivacyNotice.server). It is reached through Cloudflare, which carries the requests. The server gets:")
                 paragraph("What you type in the search, with your position or the middle of the map so that places near you come first. This happens without planning a journey.")
                 paragraph("The start and end of every journey and walk, exactly. When the start is your location, that is your GPS position.")
-                paragraph("While the Now page is open: your exact position together with where you go, which is Home, Work and the places you saved a journey to or search for most, four at most. It asks for each about every minute and a half, up to four times a minute while you are moving, and stops when you leave the page. That is how it can say when to leave.")
+                paragraph("While the Now page is open: your exact position together with where you go, which is Home, Work, the places you pinned there and those you saved a journey to or search for most: four at most, or as many as you pinned. It asks for each about every minute and a half, up to four times a minute while you are moving, and stops when you leave the page. That is how it can say when to leave.")
                 paragraph("Between 17:00 and 4:00, while the app is open and Home is set: your exact position together with Home, about every ten minutes, and every minute when the last way home is near. On the page of a journey that arrives in the evening, also the place it goes to together with Home.")
                 paragraph("With every journey request, the settings it is planned with: walking speed, stairs, escalators and wheelchair access, hills, extra change time, the longest walk and the transport types.")
                 paragraph("While you follow a journey: your exact position again when you leave the walking route.")

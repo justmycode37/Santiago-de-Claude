@@ -38,7 +38,7 @@ Not another maps app and not another timetable form: the app **answers first**. 
 
 Large heading. A card each for **Work, Home and the usual routes** (saved trips, then the ones searched most; at most four, chosen on the phone;
 while the page is on show your position goes to our server with each of them, as for any journey, and Settings › Privacy says so): name, first line and platform, and large at the end *in how many minutes to leave*, with the arrival below. The next one if the first cannot
-be reached any more; "from here" is where you are. A tap opens its connections, holding it changes or removes it. A place that is where you are already has no card.
+be reached any more; "from here" is where you are. A tap opens its connections, a swipe to the right pins it on top, one to the left deletes it, holding it offers the same and more ([now.md](now.md), "Swiped"). A place that is where you are already has no card.
 Below: **From here**, the departures of the nearest stops as they are today. First day: one quiet row "Add Home and Work", then the departures.
 Pull to refresh; minutes go on by themselves; offline what is known, and said so.
 
@@ -63,7 +63,7 @@ turns it on and opens its list. What needs a map opens it on the Map page.
 
 ## The side menu
 
-As in the ChatGPT app: on **Now and Explore a swipe from left to right** anywhere brings it in with the finger; on the map only the two lines do (a swipe moves the map). The page
+As in the ChatGPT app: on **Now and Explore a swipe from left to right** anywhere brings it in with the finger, but on a card of Now, which is pinned that way: there it begins at the edge of the screen; on the map only the two lines do (a swipe moves the map). The page
 **stays where it is and blurs** the further the menu is in: softly all over, and strongly along the whole side the menu comes from, from the top of the screen to its foot. Where words stand
 it reaches as far as they do, elsewhere much less far; the contour is so calm that no single line is to be seen in it, and it ends in one long fade (250 pt). The page keeps its colours, and gets no
 grey or white layer; over a photo the words have a soft shade close to them instead, so that they are readable over snow (`MenuVeil` has the numbers). The menu's texts slide in over it. Not a

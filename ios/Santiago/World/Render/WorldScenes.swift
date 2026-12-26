@@ -127,8 +127,8 @@ enum WorldScenes {
             await show(app, at)
             await CablewayRopes.shared.load()
             guard let index = CablewayRopes.shared.index else { return }
-            // (the ski map has the same lifts, all of them open, and of two on one rope an open one is enough)
-            OutdoorScenes.outdoors?.ski.setOn(false)
+            // (the ski map and the bike map have the same lifts, all of them open, and of two on one rope an open one is enough)
+            OutdoorScenes.outdoors?.sports.forEach { $0.store.setOn(false) }
             app.map.add(LiftLines(index, round: camera(at).center))
         },
         // Whether MapLibre keeps its tiles while the world covers them: hides the flat map for 2 s and shows it again, by the zoom its

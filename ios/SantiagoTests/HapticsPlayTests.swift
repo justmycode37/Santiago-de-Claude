@@ -11,4 +11,20 @@ import UIKit
             #expect(!Haptics.play(h, state: .background), "\(h)")
         }
     }
+
+    /// What a list remembers of a drag counts only with a finger there, or just gone: with VoiceOver, a switch or a keyboard its buttons always answer.
+    @Test func aDragBlocksNothingWithoutAFinger() {
+        let list = ListDrag(), row = ListDrag(), glass = TouchWatch(), finger: Set = [UITouch()]
+        row.outer = list
+        list.isMoved = true
+        #expect(TouchWatch.isHere || !row.isDragged && !list.isDragged)
+        glass.touchesBegan(finger, with: UIEvent())
+        #expect(list.isDragged && row.isDragged) // (what is in a row lies in the list too)
+        (list.isMoved, row.isMoved) = (false, true)
+        #expect(!list.isDragged && row.isDragged)
+        glass.touchesEnded(finger, with: UIEvent())
+        #expect(row.isDragged) // (iOS has the button act a moment before the list hears of it)
+        row.isMoved = false
+        #expect(!row.isDragged)
+    }
 }

@@ -14,8 +14,8 @@ final class NowModelTests: XCTestCase {
                               SavedPlace(id: "f", role: .fav, p: thun, name: nil, t: 1)]
     private func entry(_ id: String, _ item: HistoryItem, uses: Double, hoursAgo: Double = 1) -> HistoryEntry { HistoryEntry(item: item, id: id, t: now - hoursAgo * 3_600_000, s: uses) }
 
-    private func targets(saved: [SavedPlace]? = nil, journeys: [NowTargets.Route] = [], history: [HistoryEntry] = [], at: LatLon? = nil, hour: Int = 9) -> [NowTarget] {
-        NowTargets.targets(saved: saved ?? self.saved, journeys: journeys, history: history, here: at ?? bern, hour: hour, now: now) { [now] t in ((9 - Int((now - t) / 3_600_000)) % 24 + 24) % 24 }
+    private func targets(pins: [NowTarget] = [], saved: [SavedPlace]? = nil, journeys: [NowTargets.Route] = [], history: [HistoryEntry] = [], at: LatLon? = nil, hour: Int = 9) -> [NowTarget] {
+        NowTargets.targets(pins: pins.map(NowPin.init), saved: saved ?? self.saved, journeys: journeys, history: history, here: at ?? bern, hour: hour, now: now) { [now] t in ((9 - Int((now - t) / 3_600_000)) % 24 + 24) % 24 }
     }
 
     // MARK: Places
@@ -67,6 +67,106 @@ final class NowModelTests: XCTestCase {
         XCTAssertEqual(later.map(\.id), ["home", "work", "route:st:Thun"])
         XCTAssertEqual(NowTargets.keepingOrder(morning, later).map(\.id), ["work", "home", "route:st:Thun"])
         XCTAssertEqual(NowTargets.keepingOrder(later, targets(saved: [saved[0]])).map(\.id), ["home"])
+    }
+
+    // MARK: Pinned
+
+    private func route(_ p: HistoryPlace) -> NowTarget { NowTarget(kind: .route, source: .history("1"), to: p) }
+    private var homeCard: NowTarget { NowTarget(kind: .home, source: .savedPlace("h"), to: home) }
+
+    func testPinnedCardsStandAboveAllOthersAtAnyHour() {
+        for hour in [8, 17] {
+            let t = targets(pins: [route(thun), homeCard], history: [entry("1", .place(thun), uses: 5), entry("2", .place(zurich), uses: 9)], hour: hour)
+            XCTAssertEqual(t.map(\.id), ["route:st:Thun", "home", "work", "route:st:Zürich HB"])
+            XCTAssertEqual(t.map(\.isPinned), [true, true, false, false])
+            XCTAssertEqual(t[0].source, .history("1"))
+        }
+    }
+
+    /// A saved journey has its ends to more places after the point than a pin keeps: just at the edge of the fourth.
+    func testPinnedItIsTheSameCard() throws {
+        let exact = HistoryPlace(title: "Weg 1", sub: "", kind: "address", origin: "address", lat: 46.7000499, lon: 7.6000451)
+        let was = try XCTUnwrap(targets(saved: [], journeys: [.init(id: "s", from: here, to: exact)]).first)
+        let pinned = try XCTUnwrap(targets(pins: [was], saved: [], journeys: [.init(id: "s", from: here, to: exact)]).first)
+        XCTAssertTrue(pinned.isPinned)
+        XCTAssertEqual(pinned.id, was.id)
+        XCTAssertEqual(pinned.source, .savedJourney("s"))
+    }
+
+    func testAPinNeedsNoHistory() {
+        XCTAssertEqual(targets(pins: [route(thun)]).map(\.source), [.pin, .savedPlace("w"), .savedPlace("h")])
+    }
+
+    func testPinnedOnesCountButAreNeverLeftOut() {
+        let places = (0..<6).map { Self.place("P\($0)", 47, 8 + Double($0) / 10) }
+        XCTAssertEqual(targets(pins: places.prefix(3).map(route)).map(\.id), ["route:st:P0", "route:st:P1", "route:st:P2", "work"])
+        XCTAssertEqual(targets(pins: places.map(route)).map(\.to), places)
+    }
+
+    func testNoPinnedCardForWhereYouAre() {
+        XCTAssertEqual(targets(pins: [route(thun), homeCard], at: thun.position).map(\.id), ["home", "work"])
+        XCTAssertEqual(targets(pins: [route(thun), homeCard], at: home.position).map(\.id), ["route:st:Thun", "work"])
+    }
+
+    func testAPinnedPlaceThatIsHomeByNowIsHomesPin() {
+        XCTAssertEqual(targets(pins: [route(home)], hour: 8).map(\.id), ["home", "work"])
+        XCTAssertEqual(targets(pins: [route(home)], at: home.position).map(\.id), ["work"])
+        XCTAssertEqual(targets(pins: [homeCard], saved: []).count, 0, "no Home: nothing to show")
+    }
+
+    func testAPinMovesItsCardUpAlsoWhileLookedAt() {
+        let was = targets(hour: 11), now = targets(pins: [homeCard], hour: 11)
+        XCTAssertEqual(NowTargets.keepingOrder(was, now).map(\.id), ["home", "work"])
+    }
+
+    func testPinsAreKeptInTheirOrder() throws {
+        try withDefaults { d in
+            var pins = NowPins()
+            for t in [route(thun), homeCard, route(zurich)] { pins.add(t) }
+            pins.write(d)
+            var read = NowPins.read(d)
+            XCTAssertEqual(read.list, [NowPin(route(zurich)), NowPin(homeCard), NowPin(route(thun))], "the last one first")
+            let gone = read.remove(homeCard)
+            XCTAssertEqual(read.list.count, 2)
+            read.restore(gone)
+            read.restore(gone)
+            XCTAssertEqual(read.list, pins.list, "back in its place, and once")
+            // the same place under another name, pinned again before "Undo"
+            let old = read.remove(route(thun))
+            read.add(route(HistoryPlace(title: "Thun, Bahnhof", sub: "", kind: "station", origin: "kante", lat: thun.lat, lon: thun.lon)))
+            read.restore(old)
+            XCTAssertEqual(read.list.compactMap(\.p?.title), ["Thun, Bahnhof", "Zürich HB"], "one place, one pin")
+            // what is none is left out, and the others stay
+            d.set(Data(#"{"v":1,"items":[{"kind":"route"},{"kind":"work"},{"kind":"moon"},{"kind":"route","p":{"title":"X","sub":"","kind":"station","origin":"kante","lat":999,"lon":7}}]}"#.utf8), forKey: NowPins.key)
+            XCTAssertEqual(NowPins.read(d).list.map(\.kind), [.work])
+        }
+    }
+
+    // MARK: Swiped
+
+    func testWhatComesOfASwipe() {
+        let route = SwipeRules(width: 350, goesAtOnce: true), home = SwipeRules(width: 350, goesAtOnce: false)
+        func end(_ r: SwipeRules, _ start: CGFloat = 0, _ moved: CGFloat, _ speed: CGFloat = 0) -> SwipeRules.Rest { r.rest(r.at(start, moved: moved), speed: speed, isPast: false) }
+        XCTAssertEqual([end(route, 0, -20), end(route, 0, -60), end(route, 0, -220)], [.closed, .open, .deleted])
+        XCTAssertEqual([end(route, 0, -60, -700), end(route, 0, -60, -1600)], [.open, .deleted], "a flick, not every quick swipe")
+        XCTAssertEqual([end(home, 0, -60), end(home, 0, -340), end(home, 0, -60, -3000)], [.open, .open, .open], "a saved address goes only with the bin")
+        XCTAssertEqual([end(route, 0, 40), end(route, 0, 90), end(route, 0, 40, 700)], [.closed, .pinned, .pinned])
+        XCTAssertEqual([end(route, 0, 90, -500), end(route, 0, -220, 900)], [.closed, .open], "taken back at the last moment")
+        // an open one closes first, and goes on to be deleted
+        XCTAssertEqual([end(route, -84, 10), end(route, -84, 60), end(route, -84, 300, 900), end(route, -84, -130)], [.open, .closed, .closed, .deleted])
+        XCTAssertLessThanOrEqual(-home.at(0, moved: -340), 150, "it gets heavy")
+    }
+
+    func testWhichMovementsAreTheCards() {
+        func begins(_ dx: CGFloat, _ dy: CGFloat = 0, from: CGFloat = 200, isOpen: Bool = false, rtl: Bool = false) -> Bool {
+            SwipeRules.begins(CGPoint(x: dx, y: dy), from: from, screen: 400, isOpen: isOpen, isRightToLeft: rtl)
+        }
+        XCTAssertTrue(begins(60) && begins(-60) && begins(-300, 100))
+        XCTAssertFalse(begins(60, 60) || begins(10, 300), "the page scrolls")
+        XCTAssertFalse(begins(300, from: 23), "from the edge it is the menu's")
+        XCTAssertTrue(begins(-300, from: 23) && begins(300, from: 25))
+        XCTAssertFalse(begins(-300, from: 380, rtl: true))
+        XCTAssertTrue(begins(300, from: 380, rtl: true) && begins(-300, from: 20, rtl: true))
     }
 
     // MARK: Connections

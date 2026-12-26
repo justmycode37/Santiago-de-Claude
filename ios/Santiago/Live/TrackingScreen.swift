@@ -196,8 +196,8 @@ private struct UnderNow: ViewModifier {
     @Environment(AppModel.self) private var app
 
     func body(content: Content) -> some View {
-        // (a sheet is 18 points taller than it is asked to be: `PresentationDetent.below`. At rest anywhere but at the lowest height all of it is seen)
-        content.opacity(isUnseen ? low.map { TripList.share(above: app.sheetHeight - $0 - 18) } ?? 1 : 1).allowsHitTesting(!isUnseen).accessibilityHidden(isUnseen)
+        // (over the lowest height, without what the system adds at the foot. At rest anywhere but at the lowest height all of it is seen)
+        content.opacity(isUnseen ? low.map { TripList.share(above: app.sheetHeight - app.sheetFoot - $0) } ?? 1 : 1).allowsHitTesting(!isUnseen).accessibilityHidden(isUnseen)
     }
 }
 

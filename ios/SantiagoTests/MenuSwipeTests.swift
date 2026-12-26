@@ -50,6 +50,56 @@ final class MenuSwipeTests: XCTestCase {
         XCTAssertTrue(begins(200, 120, 300), "it is at its beginning")
     }
 
+    /// A card of the Now page: a swipe on it is its own, but for one from the edge of the screen. (Its rules: NowModelTests.)
+    func testACardGoesFirstButNotFromTheEdge() {
+        let card = CardFinger(), swipe = CardSwipe()
+        (card.swipe, card.menu) = (swipe, menu)
+        func takes(_ x: CGFloat, _ dx: CGFloat, _ dy: CGFloat = 0) -> Bool {
+            (finger.at, finger.speed) = (CGPoint(x: x, y: 300), CGPoint(x: dx, y: dy))
+            return card.gestureRecognizerShouldBegin(finger)
+        }
+        XCTAssertTrue(card.gestureRecognizer(finger, shouldBeRequiredToFailBy: MenuPan()), "the menu waits for it")
+        XCTAssertTrue(card.gestureRecognizer(finger, shouldBeRequiredToFailBy: chips.panGestureRecognizer))
+        XCTAssertTrue(takes(200, 300) && takes(200, -300))
+        XCTAssertFalse(takes(10, 300))
+        XCTAssertTrue(begins(10, 300, 300), "the menu's")
+        XCTAssertFalse(takes(200, 40, 300), "the page scrolls")
+        XCTAssertTrue(swipe.hasMoved, "and nothing is tapped as it ends")
+        menu.open()
+        XCTAssertFalse(takes(200, -300), "it lies over the cards")
+    }
+
+    /// Deleted by a second swipe, or gone by itself, an open card leaves none open: the others would only close it, tap after tap.
+    func testAnOpenCardThatGoesLeavesNoneOpen() {
+        let swipes = CardSwipes(), a = CardSwipe(), b = CardSwipe()
+        swipes.settle(a, open: true, still: true)
+        swipes.close(a, still: true)
+        XCTAssertTrue(swipes.open === a, "a finger that moves it on does not close it")
+        swipes.gone(b)
+        XCTAssertTrue(swipes.open === a)
+        swipes.gone(a)
+        XCTAssertNil(swipes.open)
+        swipes.settle(a, open: true, still: true)
+        swipes.settle(b, open: true, still: true)
+        XCTAssertTrue(swipes.open === b)
+        XCTAssertEqual(a.x, 0, "one at a time")
+    }
+
+    /// "Undo" while the card is still on its way out: it must not come back out of sight, and deaf.
+    func testACardThatComesBackBeginsAnew() {
+        let swipes = CardSwipes(), old = swipes.of("home")
+        XCTAssertTrue(swipes.of("home") === old)
+        swipes.settle(old, open: true, still: true)
+        old.leave {}
+        XCTAssertTrue(old.isLeaving)
+        swipes.forget("home")
+        XCTAssertNil(swipes.open)
+        let new = swipes.of("home")
+        XCTAssertFalse(new === old)
+        XCTAssertFalse(new.isLeaving)
+        XCTAssertEqual(new.x, 0)
+    }
+
     func testTheTabsKeepTheFinger() { XCTAssertFalse(begins(100, 760, 300)) }
 
     func testOpenItGoesBackOutFromAnywhere() {

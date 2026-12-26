@@ -4,20 +4,26 @@ import Foundation
 nonisolated struct NowTarget: Identifiable, Hashable, Sendable {
     enum Kind: String, Codable, Sendable { case home, work, route }
     /// What it was made of: what "Remove" takes away.
-    enum Source: Hashable, Sendable { case savedPlace(String), savedJourney(String), history(String) }
+    enum Source: Hashable, Sendable {
+        case savedPlace(String), savedJourney(String), history(String)
+        /// Nothing else but the pin: it is no usual place (any more).
+        case pin
+    }
 
     var kind: Kind
     var source: Source
     var to: HistoryPlace
+    /// It stands above the others until it is unpinned.
+    var isPinned = false
 
     /// The same place keeps its card, whatever put it there.
     var id: String { kind == .route ? "route:\(to.kanteID ?? String(format: "%.4f,%.4f", to.lat, to.lon))" : kind.rawValue }
 }
 
 /// Which places get a card, and in what order. All of it is worked out on the phone from what is kept there: Home and Work, the saved
-/// journeys, and the search history.
+/// journeys, the search history, and what you pinned.
 nonisolated enum NowTargets {
-    /// At most this many cards.
+    /// At most this many cards; more only where more are pinned.
     static let most = 4
     /// Nearer than this you are there: no card.
     static let hereM = 250.0
@@ -30,15 +36,16 @@ nonisolated enum NowTargets {
     struct Route: Hashable, Sendable { var id: String; var from: HistoryPlace; var to: HistoryPlace }
 
     /// - Parameters:
+    ///   - pins: they come first, whatever the time of day
     ///   - here: where you are; nil while nobody knows
     ///   - hour: of the day in Switzerland, 0 … 23
     ///   - hourOf: the hour a time (Unix milliseconds) was in
-    static func targets(saved: [SavedPlace], journeys: [Route], history: [HistoryEntry], here: LatLon?, hour: Int, now: Double,
+    static func targets(pins: [NowPin] = [], saved: [SavedPlace], journeys: [Route], history: [HistoryEntry], here: LatLon?, hour: Int, now: Double,
                         hourOf: (Double) -> Int) -> [NowTarget] {
         func isHere(_ p: HistoryPlace) -> Bool { here.map { $0.metres(to: p.position) < hereM } ?? false }
         var out: [NowTarget] = []
         func add(_ t: NowTarget) {
-            guard out.count < most, !isHere(t.to), !out.contains(where: { isSame($0.to, t.to) }) else { return }
+            guard !isHere(t.to), !out.contains(where: { isSame($0.to, t.to) }) else { return }
             out.append(t)
         }
 
@@ -51,7 +58,8 @@ nonisolated enum NowTargets {
         func addRoute(_ source: NowTarget.Source, from: HistoryPlace?, to: HistoryPlace) {
             // at its end already: the way back
             let end = isHere(to) ? from : to
-            if let end, !own.contains(where: { isSame($0, end) }) { add(NowTarget(kind: .route, source: source, to: end)) }
+            // (rounded as a pin is kept: pinned, it is the same card, by its `id`)
+            if let end = end?.rounded, !own.contains(where: { isSame($0, end) }) { add(NowTarget(kind: .route, source: source, to: end)) }
         }
         for j in journeys { addRoute(.savedJourney(j.id), from: j.from, to: j.to) }
 
@@ -64,12 +72,26 @@ nonisolated enum NowTargets {
             case .category: break
             }
         }
-        return out
+
+        var top: [NowTarget] = []
+        for pin in pins {
+            var card = out.first(where: pin.isOf)
+            if let p = pin.p, card?.kind ?? .route == .route {
+                // (it stays the place that was pinned, under its name; Home or Work by now, it has no card where you are)
+                guard !isHere(p), !own.contains(where: { isSame($0, p) }) else { continue }
+                card = NowTarget(kind: .route, source: card?.source ?? .pin, to: p)
+            }
+            guard var card, !top.contains(where: { isSame($0.to, card.to) }) else { continue }
+            card.isPinned = true
+            top.append(card)
+        }
+        return top + out.filter { o in !top.contains { isSame($0.to, o.to) } }.prefix(max(0, most - top.count))
     }
 
-    /// While the page is looked at the cards keep their places: those still there first, as they stood, then the new ones.
+    /// While the page is looked at the cards keep their places: the pinned ones, then those still there, as they stood, then the new ones.
     static func keepingOrder(_ old: [NowTarget], _ new: [NowTarget]) -> [NowTarget] {
-        old.compactMap { o in new.first { $0.id == o.id } } + new.filter { n in !old.contains { $0.id == n.id } }
+        let rest = new.filter { !$0.isPinned }
+        return new.filter(\.isPinned) + old.compactMap { o in rest.first { $0.id == o.id } } + rest.filter { n in !old.contains { $0.id == n.id } }
     }
 
     /// One place, perhaps under two names.

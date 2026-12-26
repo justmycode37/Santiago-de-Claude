@@ -98,6 +98,7 @@ struct ExplorePage: View {
                 .contentMargins(.horizontal, 20, for: .scrollContent)
                 .scrollTargetBehavior(.viewAligned)
                 .scrollIndicators(.hidden)
+                .knowsItsDrag()
                 .modifier(MeetsClock(name: name, list: underClock))
             }
             .animation(still ? nil : .smooth, value: list)
