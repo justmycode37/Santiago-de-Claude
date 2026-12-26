@@ -20,7 +20,7 @@ import { linkPage, sharedJourneyUrl } from '../shared-journey.ts';
 import { icon } from './icons.ts';
 import { calendarFile } from './trip-calendar.ts';
 import type { TripState } from './trip-seam.ts';
-import { listWanted } from './trip.ts';
+import { listWanted, onPageOfItsOwn } from './trip.ts';
 
 type Item = [Node, string, () => void];
 let shown: { key: string; conn: Journey } | null = null, menu: HTMLElement | null = null, menuBtn: HTMLButtonElement | null = null;
@@ -98,7 +98,8 @@ function firstButton(f: ReturnType<typeof firstOf>): HTMLElement | null {
 export function drawFoot(s: TripState) {
   const conn = journey.conn;
   if (!conn || journey.list) return;
-  const f = firstOf(s), key = [s.following, f.kind, f.at, gpsOn(), SLOTS.version, viaName(), canJoin(), PRICING_HISTORY.keeping(), journey.overview].join('|');
+  const whole = journey.overview || onPageOfItsOwn(); // (there is no map there that looks at one step)
+  const f = firstOf(s), key = [s.following, f.kind, f.at, gpsOn(), SLOTS.version, viaName(), canJoin(), PRICING_HISTORY.keeping(), whole].join('|');
   if (shown?.key === key && shown.conn === conn && jFoot.firstElementChild?.classList.contains('trip-foot')) return refreshSave();
   const had = jFoot.contains(document.activeElement), wasMenu = menu && shown?.conn === conn;
   if (!wasMenu && menu) menuLayer.close();
@@ -111,10 +112,10 @@ export function drawFoot(s: TripState) {
     const back = f.kind === 'none' && gpsOn() ? kBtn('trip-soft trip-back', 'Back to where you are', () => (void askForCompass(false), startFollowing()), icon('locate', 19), h('span', null, 'Recenter')) : null;
     jFoot.replaceChildren(h('div', 'trip-foot', end, first, back, menuBtn));
   } else {
-    const link = ticketLink(), fare = journey.overview ? fareRow(!!link) : null, save = saveButton();
+    const link = ticketLink(), fare = whole ? fareRow(!!link) : null, save = saveButton();
     if (link) (link.className = 'trip-round ticket', link.replaceChildren(kIcon('ticket', 20)));
     if (save) (save.classList.replace('round-btn', 'trip-round'), save.classList.add('save'));
-    jFoot.replaceChildren(...(fare ? [h('div', 'trip-fare', fare.row, fare.form)] : journey.overview ? [] : [kBtn('trip-whole', null, overview, 'Show full journey')]),
+    jFoot.replaceChildren(...(fare ? [h('div', 'trip-fare', fare.row, fare.form)] : whole ? [] : [kBtn('trip-whole', null, overview, 'Show full journey')]),
       h('div', 'trip-foot', first, link, round('share', 'Share journey', 'share', () => void shareJourney()), save, menuBtn));
   }
   if (had && !jFoot.contains(document.activeElement)) jFoot.querySelector<HTMLElement>('.trip-foot button')?.focus({ preventScroll: true });

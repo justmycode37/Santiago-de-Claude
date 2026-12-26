@@ -63,6 +63,7 @@ const arrival = h('div', 'trip-left');
 function drawArrival(s: TripState) {
   const start = journey.conn ? startOf(journey.steps, journey.conn) : s.start, ahead = start - s.now > 60000;
   const left = s.arrived ? 'You have arrived' : ahead ? `Starts at ${fmtTime(start)}` : `${kDur(Math.max(60, Math.ceil((s.end - Math.max(s.now, start)) / 60000) * 60))} to go`;
+  arrival.classList.toggle('there', s.arrived);
   const next = [h('b', null, left), h('span', null, `${fmtTime(s.end)} · `, nameSpan(journey.dest?.title || 'Journey'))];
   if (arrival.textContent !== next.map((x) => x.textContent).join('')) arrival.replaceChildren(...next);
 }
@@ -95,7 +96,7 @@ function head(el: HTMLElement, s: TripState) {
 }
 /** What lies behind, or beside the step the map looks at, is weaker; the step under way is marked for the eye and for a screen reader. */
 function paint() {
-  const on = following() && !tracking.track?.arrived, looks = !following() && !journey.overview && journey.step >= 0;
+  const on = following() && !tracking.track?.arrived, looks = mode() === 'open' && !journey.overview && journey.step >= 0;
   jBody.querySelectorAll<HTMLElement>('.tl > li').forEach((li) => {
     const i = li.dataset.at === undefined ? -1 : Number(li.dataset.at);
     li.classList.toggle('behind', looks ? i !== journey.step : on && i < at && (i >= 0 || at > 0) && !li.matches('.to'));
@@ -104,6 +105,8 @@ function paint() {
 }
 function draw(content: Element) {
   if (following()) content.prepend(arrival);
+  // (names stay as they are, but this is a word: in a span of its own it is translated)
+  content.querySelectorAll('.tl-place.from strong').forEach((el) => { if (el.textContent === 'Your location') el.replaceChildren(h('span', null, 'Your location')); });
   // (a change's lane swings back to the middle, where the next ride's line is)
   content.querySelectorAll('.lad-jog svg').forEach((svg) => svg.firstElementChild?.setAttribute('d', 'M29 0C29 24 14 8 14 24'));
   paint();
@@ -158,3 +161,4 @@ export function start() {
 const DESK = { foot: 12, top: (isFollowed: boolean) => (isFollowed ? 12 + 54 + 10 : 12) };
 /** "Other journeys" is a wish for the list, wherever the journey was opened. */
 export const listWanted = () => { from = 'timetable'; };
+export const onPageOfItsOwn = () => mode() === 'page';

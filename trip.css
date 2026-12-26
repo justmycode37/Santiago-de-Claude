@@ -21,6 +21,7 @@
 :root[data-look]:is([data-trip="open"], [data-trip="follow"]) #journey[data-detent="full"]::before { display: none; }
 /* (while a finger pulls it, it goes on past the foot of the screen) */
 :root[data-look][data-trip] #journey[data-held]::before { bottom: -40px; }
+:root[data-look][data-trip] #journey[data-held]:not([data-detent="full"]) .sheet-body { margin-bottom: 0; -webkit-mask-image: linear-gradient(transparent, #000 10px); mask-image: linear-gradient(transparent, #000 10px); }
 :root[data-look][data-trip] #journey .sheet-head { padding: 0 var(--trip-side) 6px; }
 :root[data-look][data-trip] #journey .sheet-body { padding: 0; }
 :root[data-look]:is([data-trip="open"], [data-trip="follow"]) #journey:not([data-detent="full"]) .sheet-body {
@@ -112,6 +113,10 @@
 :root[data-look][data-trip] #journey .tag { min-height: 0; padding: 0; background: none; font-weight: 500; color: var(--l-small); }
 :root[data-look][data-trip] #journey .tag.ok { color: var(--l-accent); }
 :root[data-look][data-trip] #journey .tag.warn { color: var(--l-warn); }
+:root[data-look][data-trip] #journey .step-views { margin: 0; }
+:root[data-look][data-trip] #journey .view3d { position: relative; align-self: flex-start; min-height: 36px; margin: 3px 0; padding: 0 14px; border-radius: 18px; background: var(--l-quiet); color: var(--l-ink); font: 500 var(--type-15); }
+:root[data-look][data-trip] #journey .view3d::after { content: ""; position: absolute; inset: -4px; }
+:root[data-look][data-trip] #journey .view3d .icon { width: 15px; height: 15px; }
 /* A ride's card */
 :root[data-look][data-trip] #journey .ride-line.follow { flex-wrap: wrap; align-items: center; gap: 6px 8px; min-height: 0; margin: 0; padding: 12px; border-radius: var(--corner-14); corner-shape: var(--corner); background: var(--l-fill-soft); }
 :root[data-look][data-trip] #journey .ride-line.follow.on { box-shadow: inset 0 0 0 1.5px var(--l-accent); }
@@ -234,6 +239,7 @@
 :root[data-look][data-trip="follow"] #journey .jhead-stale { order: 3; margin-top: 8px; font: 400 var(--type-15); }
 :root[data-look][data-trip="follow"] #journey:not([data-detent="full"]) .sheet-body { overflow-y: auto; scrollbar-width: none; }
 :root[data-look] .trip-left { display: flex; flex-direction: column; gap: 2px; margin: 12px var(--trip-side) 14px; color: var(--l-small); }
+:root[data-look]:is([data-size="desktop"], :has(#journey:not([data-detent="full"]))) .trip-left.there b { display: none; }
 :root[data-look] .trip-left b { color: var(--l-ink); font: 700 var(--type-22); }
 /* (pulled up: the journey alone) */
 :root[data-look][data-trip="follow"]:not([data-size="desktop"]) #journey[data-detent="full"] .guidance:not(.trouble) { display: none; }
@@ -267,6 +273,7 @@
 @media (min-width: 700px) {
   :root[data-look][data-size="between"]:not([data-trip="page"]) { --trip-in: 0px; --trip-gap: 12px; }
   :root[data-look][data-size="between"]:not([data-trip="page"]) :is(#journey, #jFoot) { left: 16px; width: 420px; }
+  :root[data-look][data-size="between"]:is([data-trip="open"], [data-trip="follow"]) body > .map-foot { left: 448px; }
   :root[data-look][data-size="between"][data-trip="follow"] .j-pill.j-pill.j-pill { right: auto; width: 420px; }
 }
 /* On a desktop the journey is a column of its own over the map: nothing to pull, the map beside it goes along */

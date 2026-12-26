@@ -117,7 +117,7 @@ export function liveParts(now: number, following = false): LiveLine | null {
       kBadge(broken.next.line), ` ${gone ? 'left' : dep <= now ? 'was due' : 'leaves'} ${fmtTime(dep)}`);
   }
   if (t) {
-    if (t.arrived) return gps(['You have arrived']);
+    if (t.arrived) return gps(following && TRIP.look ? steer('You have arrived', [], []) : ['You have arrived']);
     const p = journeyProgress(), st = steps[t.i], left = Math.max(0, tripLayout().lens[t.i] - t.kmIn) * 1000;
     if (st.type === 'ride') return waitingToBoard(st, t.kmIn, now)
       ? gps(following ? boarding(st, now) : [...boardIn(st, 'At ', ' · '), kBadge(st.s.line), ` ${leaves(st.t0!, now, st.s)}`, ...depTail(st)])
