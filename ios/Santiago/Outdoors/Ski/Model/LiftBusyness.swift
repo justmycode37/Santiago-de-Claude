@@ -109,6 +109,9 @@ nonisolated enum LiftRadar {
     }
     private static func isNumber(_ w: String) -> Bool { w.allSatisfy { $0.isASCII && $0.isNumber } }
 
+    /// How much of two names is the same: 0 … 1.
+    private static func alike(_ a: Set<String>, _ b: Set<String>) -> Double { a.isEmpty && b.isEmpty ? 0 : 2 * Double(a.intersection(b).count) / Double(a.count + b.count) }
+
     /// For each of the area's lifts, the one of LiftRadar's with its name; nil: none.
     static func match(_ ours: [SportLift], _ theirs: [Lift]) -> [Int?] {
         struct Pair { var i: Int, j: Int, key: (Double, Double, Double) }
@@ -121,7 +124,7 @@ nonisolated enum LiftRadar {
             for (j, w) in their.enumerated() {
                 let tn = numbers(w)
                 if !mn.isEmpty, !tn.isEmpty, mn != tn { continue }
-                let both = Double(mine.intersection(w).count), dice = 2 * both / Double(mine.count + w.count)
+                let both = Double(mine.intersection(w).count), dice = alike(mine, w)
                 let a = family[o.kind], b = family[theirs[j].type]
                 guard dice >= 0.6, a == nil || b == nil || a == b else { continue }
                 let same = kinds[theirs[j].type]?.contains(o.kind) == true
@@ -132,6 +135,22 @@ nonisolated enum LiftRadar {
         for (_, p) in pairs.enumerated().sorted(by: { ($1.element.key.0, $1.element.key.1, $1.element.key.2, $0.offset) < ($0.element.key.0, $0.element.key.1, $0.element.key.2, $1.offset) }) where out[p.i] == nil && !used.contains(p.j) {
             out[p.i] = p.j
             used.insert(p.j)
+        }
+        // "Zermatt - Furi (Matterhorn-Express)" is the Matterhorn Express 1, which stands beside the cable car Zermatt - Furi (2 to 4 go on from there).
+        for (j, t) in theirs.enumerated() where !used.contains(j) {
+            guard let m = t.name.firstMatch(of: #/^(.+?)\s*\(([^)]+)\)/#) else { continue }
+            let ends = words(String(m.1)), own = words(String(m.2)), number = numbers(own)
+            func isIts(_ o: SportLift) -> Bool {
+                guard let name = o.name, !o.goesOn, kinds[t.type]?.contains(o.kind) == true else { return false }
+                let mine = words(name)
+                return alike(mine, own) >= 0.6 && (number.isEmpty || number == numbers(mine)) && ours.contains { q in
+                    q != o && q.name.map { alike(words($0), ends) == 1 } == true && SportGeo.distM(q.bottom, o.bottom) <= SportGeo.reachM && SportGeo.distM(q.top, o.top) <= SportGeo.reachM
+                }
+            }
+            if let i = ours.indices.first(where: { out[$0] == nil && isIts(ours[$0]) }) {
+                out[i] = j
+                used.insert(j)
+            }
         }
         // A piece that goes on from another is that lift too.
         var again = true

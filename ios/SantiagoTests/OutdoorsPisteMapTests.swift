@@ -93,6 +93,18 @@ final class OutdoorsLiftBusynessTests: XCTestCase {
                                         Out.lift(name, "chair_lift", [Out.p(7.7, 46), Out.p(7.7, 46.01)])], theirs), [2, 2, 2], "the pieces of one lift")
     }
 
+    /// LiftRadar names a gondola by its ends, with its own name behind; the map by that one only.
+    func testMatchesALiftByItsOwnNameBesideTheOneOfItsEnds() {
+        func up(_ name: String, _ kind: String, _ lon: Double, _ top: Double = 46.03) -> SportLift { Out.lift(name, kind, [Out.p(lon, 46), Out.p(lon, top)]) }
+        let cable = up("Zermatt - Furi", "cable_car", 7.75), express = up("Matterhorn Express 1", "gondola", 7.751)
+        XCTAssertEqual(LiftRadar.match([cable, express], theirs), [1, 0])
+        XCTAssertEqual(LiftRadar.match([express, cable], theirs), [0, 1])
+        XCTAssertEqual(LiftRadar.match([cable, up("Matterhorn Express 2", "gondola", 7.8)], theirs), [1, nil], "elsewhere")
+        XCTAssertEqual(LiftRadar.match([cable, up("Matterhorn Express 1", "gondola", 7.751, 46.05)], theirs), [1, nil], "it goes further")
+        XCTAssertEqual(LiftRadar.match([cable, up("Matterhorn Express 1", "chair_lift", 7.751)], theirs), [1, nil])
+        XCTAssertEqual(LiftRadar.match([express], theirs), [nil], "nothing says that it goes to Furi")
+    }
+
     func testTheResortsOfAnArea() {
         func resort(_ id: String, _ lat: Double, _ lon: Double, area: String? = nil, country: String = "ch") -> LiftRadar.Resort { .init(id: id, country: country, at: Out.p(lon, lat), area: area) }
         let all = [resort("adelboden", 46.49, 7.56, area: "adelboden-lenk"), resort("zermatt", 46.02, 7.75), resort("saas-fee", 46.11, 7.93), resort("cervinia", 45.94, 7.63, country: "it"), resort("near", 45.99, 7.85)]
