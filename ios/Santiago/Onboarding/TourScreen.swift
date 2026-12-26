@@ -157,6 +157,7 @@ struct TourScreen: View {
     /// Each page for as long as one looks at it, with the slide along the tabs.
     private func playThrough() async {
         for p in pages {
+            TourMeter.now?.begin(p.rawValue)
             func wait(_ s: Double) async { try? await Task.sleep(for: .seconds(s)) }
             switch p {
             case .hello: await wait(TourShot.landwasser.seconds + 1.5)
@@ -170,6 +171,7 @@ struct TourScreen: View {
             }
             p == pages.last ? leave(toSearch: true) : step(1)
         }
+        TourMeter.now?.finish()
     }
     #endif
 

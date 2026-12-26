@@ -18,6 +18,9 @@ unasked, nor does a scene for a picture.
 | `travel` | travelcard, walking pace, stairs; nothing is filled in that nobody said | paper |
 | `location` | what the location is for; "Continue" asks the system's question (no "Skip" here, App Store rule 5.1.1) | a picture out of the film |
 
+The picture under `explore` (until the tabs are slid) and `location` is the film's first moment in Zürich (`TourStill.platform`). With very large text on a small iPhone a page's words scroll (`TourWords`), the guide's
+card leaves its title out if there is no room (`TourGuide`), and "Skip" and the button stay where they are.
+
 **Skip** on every page but the last, and VoiceOver's scrub, lead into the app at once. The last button opens "Where to?". Whoever was not asked for the location gets `LocationCard`.
 
 **The film** (`TourFilm`, `Resources/Tour/tour-light.mov` and `tour-dark.mov`). One journey, the one of page 2, in five shots (`TourShot`):
@@ -54,6 +57,7 @@ timetable's: Zürich HB at 38 past, 07 to 17 h, from the platform of that hour, 
 the timetable changes in December. The photo is by Giles Laurent, CC BY-SA 4.0 (Settings › Acknowledgements).
 
 Scenes: `tour`, `tour-page:<page>`, `tour-page:hello/3.5` and `tour-page:guide/12` (that second of the film there), `tour-page:explore/done`, `tour-play` (all of it by itself, for a recording:
-`dev.sh shot tour-play tour.mp4 --film 60`).
+`dev.sh shot tour-play tour.mp4 --film 62`), `tour-meter` (the same, and before it the map in 3D turned round once: frame times, the main thread's work and
+the most memory of each page, in the log and on the screen).
 
 Tests: `OnboardingTests` (logic), `TourUITests`.

@@ -76,6 +76,7 @@ struct TourFilmTests {
     struct NoRoom: Error {}
     /// Somebody measures on this Mac: they hold this lock as long as that takes, and nothing is drawn.
     private static var isMeasuring: Bool {
+        #if os(macOS)
         let ask = Process(), locks = NSTemporaryDirectory() + "santiago-ios-locks"
         try? FileManager.default.createDirectory(atPath: locks, withIntermediateDirectories: true)
         ask.executableURL = URL(filePath: "/usr/bin/lockf")
@@ -83,6 +84,9 @@ struct TourFilmTests {
         guard (try? ask.run()) != nil else { return false }
         ask.waitUntilExit()
         return ask.terminationStatus != 0
+        #else
+        return false
+        #endif
     }
 
     /// Gigabytes free on the disk.

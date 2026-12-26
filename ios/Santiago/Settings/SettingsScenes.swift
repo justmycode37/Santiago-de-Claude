@@ -45,6 +45,8 @@ extension DebugScene {
         },
         // all of it, one page after the other, as a hand would go through it: for a recording
         "tour-play": { app, _ in TourScreen.plays = true; app.wantsOnboarding = true },
+        // the same, with what the frames took and the memory of each page, beside the map's own (picture after 110 s)
+        "tour-meter": { app, _ in await TourMeter.run(app) },
         "events": { app, _ in app.open(.events); app.detent = .large },
         "event": { app, id in app.open(.event(id.isEmpty ? "witikon-language-cafe" : id)); app.detent = .large },
         "language-courses": { app, _ in app.open(.languageCourses); app.detent = .large },
