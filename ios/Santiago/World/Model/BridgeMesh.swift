@@ -61,6 +61,8 @@ nonisolated struct BridgeMesh {
 
     let index: BridgeIndex
     private let land: Land
+    /// Straight pieces an arch is made of; nil: as many as the map needs.
+    let arcs: Int?
     /// (28 bytes, to a tenth of a millimetre: there are ten thousands of them, and they are copied as their list grows)
     struct Corner {
         private var x: Float, y: Float, z: Float
@@ -102,10 +104,11 @@ nonisolated struct BridgeMesh {
     ///   - without: what it stands for from the beginning
     ///   - ends: where the decks of the models that do so end, by `LandmarkIndex.End.key`
     ///   - isWhole: false: only its first layer, which is all there is to see from afar, and in that all is as plain as it looks there
-    init(_ index: BridgeIndex, _ key: TileKey, isLong: Bool, swaps: Set<UInt32> = [], without: Set<UInt32> = [], ends: [UInt64: LandmarkIndex.End] = [:], isWhole: Bool = true, land: @escaping Land) {
+    ///   - arcs: how many straight pieces an arch is made of (a film comes nearer than the map)
+    init(_ index: BridgeIndex, _ key: TileKey, isLong: Bool, swaps: Set<UInt32> = [], without: Set<UInt32> = [], ends: [UInt64: LandmarkIndex.End] = [:], isWhole: Bool = true, arcs: Int? = nil, land: @escaping Land) {
         let n = Double(1 << Int(key.level)), y = (Double(key.y) + 0.5) / n
         frame = LocalFrame(CLLocationCoordinate2D(latitude: atan(sinh(.pi * (1 - 2 * y))) * 180 / .pi, longitude: (Double(key.x) + 0.5) / n * 360 - 180))
-        (self.index, self.land, self.isWhole) = (index, land, isWhole)
+        (self.index, self.land, self.isWhole, self.arcs) = (index, land, isWhole, arcs)
         guard let cell = index.cells[key] else { return }
         let file = index.file
         modelled = swaps.union(without)

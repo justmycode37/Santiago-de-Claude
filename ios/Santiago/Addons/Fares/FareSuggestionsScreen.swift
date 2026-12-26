@@ -13,10 +13,12 @@ struct FareSuggestionsScreen: View {
                 bestOffer(best, r)
                 if r.ranked.count > 1 { others(r) }
                 spending(r)
+            } else if hasGA {
+                Section { Text("The GA includes most lines. Some mountain railways cost extra.").foregroundStyle(.secondary) }
             } else {
                 nothingYet(r)
             }
-            if let route = r.repeatedRoute, let url = URL(string: FareRecommender.regionalURL) {
+            if !hasGA, let route = r.repeatedRoute, let url = URL(string: FareRecommender.regionalURL) {
                 Section {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(verbatim: "\(route.from) ↔ \(route.to)").font(.headline)
@@ -28,7 +30,7 @@ struct FareSuggestionsScreen: View {
             }
             Section {
                 NavigationLink { FareProfileScreen() } label: {
-                    SettingValue(title: "Travel profile", value: fares.profile.hasHalfFare == true ? Text("Half Fare") : Text("Full fare"),
+                    SettingValue(title: "Travel profile", value: Text(fares.profile.travelcard == .ga ? "GA" : fares.profile.travelcard == .halfFare ? "Half Fare" : "Full fare"),
                                  symbol: "person.text.rectangle")
                 }
                 NavigationLink { TripHistoryScreen() } label: {
@@ -42,6 +44,7 @@ struct FareSuggestionsScreen: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 
+    private var hasGA: Bool { fares.profile.travelcard == .ga }
     private var months: Int { fares.profile.months ?? 1 }
     private var period: String { String(localized: "\(months) months") }
 
@@ -147,7 +150,7 @@ struct FareSuggestionsScreen: View {
                      : fares.trips.isEmpty ? "Open the fare on a journey, then choose Confirm trip."
                      : "Suggestions use confirmed rides that departed within the last 30 days.")
                     .foregroundStyle(.secondary)
-                if r.tripCount > 0, fares.profile.hasHalfFare != true, fares.trips.contains(where: { $0.fare == nil && $0.halfFare != nil }) {
+                if r.tripCount > 0, (fares.profile.travelcard ?? Travelcard.none) == Travelcard.none, fares.trips.contains(where: { $0.fare == nil && $0.halfFare != nil }) {
                     Text("If you already have Half Fare, select it in your travel profile to use saved reduced fares.").foregroundStyle(.secondary)
                 }
             }
@@ -238,8 +241,8 @@ struct FareProfileScreen: View {
     var body: some View {
         GroupedList {
             Section {
-                Toggle("I have a valid Half Fare Travelcard for this period", isOn: flag(\.hasHalfFare))
-            } footer: { Text("On: journeys show Half Fare ticket prices. Off: full fares.") }
+                TravelcardPicker(card: Binding(get: { draft.travelcard }, set: { Haptics.play(.select); draft.travelcard = $0 }))
+            } footer: { Text("Journeys show what a ticket costs with it.") }
             Section {
                 LabeledContent("Age (16+)") { number($draft.age, "Age (16+)").focused($typingAge) }
                 Stepper(value: Binding(get: { draft.months ?? 1 }, set: { Haptics.play(.select); draft.months = $0 }), in: 1...12) {

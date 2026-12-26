@@ -39,7 +39,8 @@ struct RootView: View {
             search.attach(app)
             search.hasEvents = { [addons] in addons.isEnabled(.events) }
             app.journeys.isCovered = { [weak app, weak search] in search.map { app?.hasCover($0) ?? false } ?? false }
-            app.started()
+            // (Siri and Shortcuts only leave what they want done)
+            app.started(isOpenedFor: AppRouter.shared.wasOpenedFor || AppRouter.shared.waiting != nil)
         }
         // (VoiceOver stays on the tab that was chosen, and leaves what went with the other page)
         .onChange(of: app.page) { _, _ in Task { AccessibilityNotification.LayoutChanged().post() } }
@@ -135,15 +136,15 @@ struct ShellFoot: View {
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { app.stripHeight = $0 }
                     .transition(still ? .opacity : .opacity.combined(with: .offset(y: 24)))
             }
-            if !app.searching { PageTabs().transition(.opacity) }
+            if !app.searching { PageTabs(page: app.page, isOnPhoto: app.isOnPhoto) { app.show($0) }.transition(.opacity) }
         }
         .padding(.horizontal, ShellSize.side)
         .padding(.bottom, app.searching ? 10 : ShellSize.foot)
         .frame(maxWidth: .infinity)
         .animation(.smooth(duration: 0.28), value: showsStrip)
-        .opacity(isAway || app.askingLocation ? 0 : 1)
+        .opacity(isAway || app.askingLocation || app.isTouring ? 0 : 1)
         .offset(y: isAway && !still ? 40 : 0)
-        .allowsHitTesting(!isAway && !app.askingLocation)
+        .allowsHitTesting(!isAway && !app.askingLocation && !app.isTouring)
         .accessibilityHidden(isAway || app.askingLocation)
     }
 }
@@ -155,7 +156,7 @@ struct ShellTop: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            if !app.askingLocation {
+            if !app.askingLocation, !app.isTouring {
                 HStack(alignment: .top, spacing: 10) {
                     if !sheetIsUp, app.page == .map || app.path.isEmpty {
                         MenuButton()

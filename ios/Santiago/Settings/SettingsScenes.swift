@@ -36,9 +36,17 @@ extension DebugScene {
         "addons": { app, _ in app.openSettings(at: .addons) },
         "addon-detail": { app, id in app.openSettings(at: .addon(Addon(rawValue: id) ?? .events)) },
         "tour": { app, _ in app.wantsOnboarding = true },
-        "tour-demo": { app, _ in OnboardingScreen.firstPage = .demo; app.wantsOnboarding = true },
-        "tour-speed": { app, _ in OnboardingScreen.firstPage = .speed; app.wantsOnboarding = true },
-        "tour-access": { app, _ in OnboardingScreen.firstPage = .access; app.wantsOnboarding = true },
+        // tour-page:places; tour-page:hello/3.5, tour-page:guide/12: that second of the film there; tour-page:explore/done: the tabs are slid;
+        "tour-page": { app, text in
+            let parts = text.split(separator: "/").map(String.init)
+            TourScreen.firstPage = parts.first.flatMap(TourPage.init) ?? .hello
+            (TourScreen.moment, TourScreen.isDone) = (parts.count > 1 ? Double(parts[1]) : nil, parts.last == "done")
+            app.wantsOnboarding = true
+        },
+        // all of it, one page after the other, as a hand would go through it: for a recording
+        "tour-play": { app, _ in TourScreen.plays = true; app.wantsOnboarding = true },
+        // the same, with what the frames took and the memory of each page, beside the map's own (picture after 110 s); tour-meter:first without the map before it, as on the very first start (after 75 s)
+        "tour-meter": { app, how in await TourMeter.run(app, isFirst: how == "first") },
         "events": { app, _ in app.open(.events); app.detent = .large },
         "event": { app, id in app.open(.event(id.isEmpty ? "witikon-language-cafe" : id)); app.detent = .large },
         "language-courses": { app, _ in app.open(.languageCourses); app.detent = .large },
