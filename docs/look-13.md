@@ -17,6 +17,14 @@ loaded (`src/inline/look.ts` sets `<html data-look="13">` and adds `shell.css`; 
   camera reads it.
 - **Colours**: the two blocks at the top of `shell.css`, light and dark, and nowhere else. The app's older names
   (`--navy`, `--sun`, `--surface` …) point to them, so its sheets, the settings and the station view follow.
+- **Where content begins at the left**: `--content-left`, on `<html>`: 0 on a phone and in between; on a desktop 232 px beside
+  the sidebar, 76 px while that is folded. Everything that stands on a page starts there.
+- **Corners** are Apple's continuous ones: `border-radius: var(--corner-24); corner-shape: var(--corner);` (6, 8, 10, 14, 16,
+  18, 20, 22, 24, 26, 28, 30). The curve lies within 0.1 px on the iPhone's; without `corner-shape` it is the plain radius.
+  Capsules and circles keep their `border-radius`.
+- **Type**: `font: 600 var(--type-20);` gives the iPhone's size and line height (34, 28, 22, 20, 17, 15, 13, 12).
+- **Greys**: `--l-tile`, `--l-quiet`, `--l-chosen`, `--l-line`, `--l-small` (second text), `--l-faint` (third), `--l-fill`,
+  `--l-fill-soft`. Red `--l-alert` and orange `--l-warn` only for late, cancelled, tight.
 - **Symbols**: `src/shell/icons.ts`, drawn for the web. Apple's own may not be used here.
 
 ## Which file belongs to which piece
