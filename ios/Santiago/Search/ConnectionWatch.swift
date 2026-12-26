@@ -14,12 +14,19 @@ final class ConnectionWatch {
     init() {
         monitor.pathUpdateHandler = { [weak self] path in
             let online = path.status != .unsatisfied, constrained = path.isConstrained
-            Task { @MainActor in self?.changed(online, constrained) }
+            Task { @MainActor in if let self, !isTold { changed(online, constrained) } }
         }
         monitor.start(queue: DispatchQueue(label: "santiago.connection"))
     }
 
-    /// What the system says of it. (A test says it in its place.)
+    @ObservationIgnored private var isTold = false
+    /// From now on the system is not listened to: a test says it in its place (`changed`).
+    func stopListening() {
+        isTold = true
+        monitor.cancel()
+    }
+
+    /// What the system says of it.
     func changed(_ online: Bool, _ constrained: Bool) {
         if isConstrained != constrained { isConstrained = constrained }
         let was = isOnline

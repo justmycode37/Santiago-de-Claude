@@ -193,27 +193,34 @@ final class ShellHostTests: XCTestCase {
     /// The runs could not be read without a network. Once it is back they are asked for again, with the app in front all the time.
     func testTheRunsAreAskedForAgainOnceTheNetworkIsBack() async throws {
         nonisolated final class Asked: @unchecked Sendable { var lists = 0 }
+        final class Seen { var isOnline: Bool? }
+        /// Hears of the network with the stores around it.
+        struct Page: View {
+            let app: AppModel, seen: Seen
+            var body: some View { Color.clear.onChange(of: app.journeys.isOnline, initial: true) { seen.isOnline = $1 } }
+        }
         let suite = "shell-network", defaults = try XCTUnwrap(UserDefaults(suiteName: suite)), asked = Asked()
         defaults.removePersistentDomain(forName: suite)
         defer { defaults.removePersistentDomain(forName: suite) }
-        let app = AppModel(kante: KanteClient(baseURL: nil)), addons = Addons(defaults: defaults, existingDevice: false), connection = try XCTUnwrap(app.journeys.connection)
+        let app = AppModel(kante: KanteClient(baseURL: nil)), addons = Addons(defaults: defaults, existingDevice: false), connection = try XCTUnwrap(app.journeys.connection), seen = Seen()
+        // (the simulator's own network is none of this test's)
+        connection.stopListening()
+        connection.changed(true, false)
         addons.install(.ski)
         let files = SiteFiles { path in
             if path == "ski/areas.json" { await MainActor.run { asked.lists += 1 } }
             return nil
         }
         let window = UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first))
-        window.rootViewController = UIHostingController(rootView: Color.clear.outdoorStores(app, files: files).environment(addons).environment(app))
+        window.rootViewController = UIHostingController(rootView: Page(app: app, seen: seen).outdoorStores(app, files: files).environment(addons).environment(app))
         window.isHidden = false
         defer { window.isHidden = true }
-        for _ in 0..<500 where asked.lists == 0 { try await Task.sleep(for: .milliseconds(20)) }
-        XCTAssertGreaterThan(asked.lists, 0, "the add-on is on")
+        await eventually("the add-on is on") { asked.lists > 0 && seen.isOnline == true }
         connection.changed(false, false)
-        try await Task.sleep(for: .milliseconds(300)) // (SwiftUI has seen it)
+        await eventually("the page has seen that it is gone") { seen.isOnline == false }
         let before = asked.lists
         connection.changed(true, false)
-        for _ in 0..<500 where asked.lists == before { try await Task.sleep(for: .milliseconds(20)) }
-        XCTAssertGreaterThan(asked.lists, before)
+        await eventually("they are asked for again") { asked.lists > before }
     }
 
     /// In a tile of an iPhone's width a figure is never cut, however large the text; short ones stay side by side.
@@ -246,10 +253,17 @@ final class ShellHostTests: XCTestCase {
         window.overrideUserInterfaceStyle = .light
         window.isHidden = false
         defer { window.isHidden = true }
-        /// How red it is at these heights, 0 to 1.
-        func red(_ view: some View, _ heights: [CGFloat]) async throws -> [Double] {
+        /// How red it is at these heights, 0 to 1, as soon as it is as it should be, or after ten seconds as it is.
+        func red(_ view: some View, _ heights: [CGFloat], _ isRight: ([Double]) -> Bool) async throws -> [Double] {
             window.rootViewController = UIHostingController(rootView: view)
-            try await Task.sleep(for: .milliseconds(600))
+            let end = ContinuousClock.now + .seconds(10)
+            while true {
+                try await Task.sleep(for: .milliseconds(50))
+                let now = try redNow(heights)
+                if isRight(now) || ContinuousClock.now > end { return now }
+            }
+        }
+        func redNow(_ heights: [CGFloat]) throws -> [Double] {
             let format = UIGraphicsImageRendererFormat()
             (format.scale, format.preferredRange) = (1, .standard)
             let image = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: true) }
@@ -262,14 +276,14 @@ final class ShellHostTests: XCTestCase {
             }
         }
         let height = window.bounds.height, foot = height - window.safeAreaInsets.bottom - 60
-        let plain = try await red(Card(), [80, height / 2])
+        let plain = try await red(Card(), [80, height / 2]) { $0[0] < 0.02 && $0[1] > 0.9 }
         XCTAssertLessThan(plain[0], 0.02, "behind the head")
         XCTAssertGreaterThan(plain[1], 0.9, "between them")
-        let floating = try await red(Card(foot: true), [80, height / 2, foot])
+        let floating = try await red(Card(foot: true), [80, height / 2, foot]) { $0[0] < 0.02 && $0[1] > 0.9 && $0[2] < 0.02 }
         XCTAssertLessThan(floating[0], 0.02)
         XCTAssertGreaterThan(floating[1], 0.9)
         XCTAssertLessThan(floating[2], 0.02, "behind the button")
-        let page = try await red(Card().environment(\.page, .now), [height / 2, window.safeAreaInsets.top + 90])
+        let page = try await red(Card().environment(\.page, .now), [height / 2, window.safeAreaInsets.top + 90]) { $0[0] > 0.9 && $0[1] > 0.05 }
         XCTAssertGreaterThan(page[0], 0.9)
         XCTAssertGreaterThan(page[1], 0.05, "a page keeps the system's edge")
     }
