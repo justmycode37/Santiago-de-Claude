@@ -63,6 +63,8 @@ app.map.follow = .location                     // .none, .location, .heading
 ```
 
 - Nothing has to allow for the sheet: the middle, `fit` and the map's source keep clear of `insets` (set by `MapPage` from `app.sheetHeight`).
+- `fit` leaves the web's 48 pt at both sides. Where the web has other margins, `room:` says them (`MapFit.Room`, as hikes and the ski day do), within the free part; less than nothing
+  reaches beyond it.
 - **The home sheet moves the map, another sheet does not.** As on the web, what is in the middle of the free part stays there while the home sheet goes up or
   down (`MapModel.keepsMiddle`); the web's map jumps there, ours goes as softly as the sheet. Under a journey, a stop or a place the ground stays, tilted too. Three
   things move with every sheet: what the camera goes along with, what it was sent to, and a stop or place that is chosen and would be under the sheet
