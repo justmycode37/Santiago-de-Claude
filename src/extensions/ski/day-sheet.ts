@@ -29,6 +29,7 @@ import { badges, CLOSE_ICON, fmtMin, type AreaInfo } from '../sport-area.ts';
 import { lastStop, liftHours } from '../sport-core.ts';
 import { findAreas, MAX_PLANS, pickTrip, plain, rankTrips, shutAt, valleys, type Trip, type Valley } from './day.ts';
 import { distM, inBox, type LngLat, type SkiArea } from './route.ts';
+import { TRIP } from '../../shell/trip-seam.ts';
 /** By lift of the area. `open`: null: no status for it; `at`: when that was (ms), `own`: by the resort's own time, else when LiftRadar read it; `updated`: the oldest of them. */
 export interface LiftStatus { open: (boolean | null)[]; at: number[]; own: boolean[]; updated: string }
 export interface DayDeps {
@@ -205,8 +206,7 @@ export function startDay(ctx: ExtensionContext, deps: DayDeps): void {
     showFrom();
     if (sameEnds(to, from)) return void showToast("Start and destination can't be the same");
     const s = { from, to, mode, at: atMs / 1000, rides: j ? ridesOf(j) : '', core: (j && KanteJourney.coreOf(j)) || undefined };
-    if (j) openSaved(s);
-    else (setStart(from), showDestinationJourney(to, false, undefined, { query: sharedQuery(s) }));
+    if (!(j ? openSaved(s) : setStart(from) && showDestinationJourney(to, false, undefined, { query: sharedQuery(s) }))) return; // (one that is followed is kept)
     if (from.title === 'Your location') { // (no start picked: the field stays empty and says so in your language)
       searchState.tripStart = null;
       setField('from', '');
@@ -392,7 +392,7 @@ export function startDay(ctx: ExtensionContext, deps: DayDeps): void {
       exitCategory();
       from = searchState.tripStart;
       if (layer.isOpen()) layer.close(); // (and opened again, on top of Hikes)
-      if (planLayer.isOpen()) endJourney(); // (its layer would stay under this one: Back from a journey opened here comes back here)
+      if (planLayer.isOpen() && !TRIP.look?.goesOn()) endJourney(); // (its layer would stay under this one: Back from a journey opened here comes back here)
       show();
       layer.open();
     },

@@ -32,7 +32,7 @@ const AWAY = '.searching,.pin-armed,.pin-dragging,.following,.places-open,.vehic
 export const STAYS = [0, 300, 600, 900, 1200, 1800, 2700, 3600, 5400, 7200, 10800];
 let onMap = false, shown = false, opened: Journey | null = null, said: JourneyOptions | null = null, pressed = false, owed = false, lastField: string | null = null;
 const page = h('main', 'look-trip kj'), content = h('div', 'look-trip-list');
-const mapLayer = LAYERS.kind('trip-map', { within: ['plan'], close: () => setOnMap(false) });
+const mapLayer = LAYERS.kind('trip-map', { within: ['plan'], close: () => setOnMap(false), reopen: () => ((onMap = true), sync(), true) });
 /** The page is there from "Where to?" to a connection opened. Over the map (the page Map, or the button at its top) the app's sheet has the list. */
 const wanted = () => body.matches('.plan-open') && !body.matches(AWAY) && !journey.shared && !(journey.conn && !journey.list)
   && (currentSize() === 'desktop' || (currentPage() !== 'map' && !onMap));
@@ -101,7 +101,7 @@ function openOptions() {
 function segments(): HTMLElement | null {
   const o = journey.options;
   if (!journey.list || !o?.walk || !o.list.length) return null;
-  const tab = (key: JourneyTab, text: string, secs: number) => attrs(kBtn('', null, () => setJourneyTab(key), h('span', null, text), ` · ${kDur(secs)}`), { role: 'tab', 'aria-selected': String(journey.tab === key) });
+  const tab = (key: JourneyTab, text: string, secs: number) => attrs(kBtn('', null, () => setJourneyTab(key), h('span', null, text), h('b', null, ` · ${kDur(secs)}`)), { role: 'tab', 'aria-selected': String(journey.tab === key) });
   return attrs(h('div', 'look-segments', tab('pt', 'Public transport', Math.min(...o.list.map((c) => connSecs(c)))), tab('walk', 'On foot', connSecs(o.walk))), { role: 'tablist', 'aria-label': 'How to travel' });
 }
 const symbol = (ic: SearchIcon | IconName) => (typeof ic === 'string' ? icon(ic, 26) : drawing(ic.svg, 26));
@@ -217,7 +217,7 @@ function draw(): boolean {
   return on;
 }
 function sync() {
-  if (onMap && !body.matches('.plan-open')) onMap = false;
+  if (onMap && !body.matches('.plan-open') && !planLayer.isOpen()) onMap = false; // (reopened, the plan's own class comes a moment later)
   const was = shown, on = wanted();
   if (!on && !was) return tabStops();
   if (on === was) return tabStops();

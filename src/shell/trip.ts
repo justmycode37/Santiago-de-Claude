@@ -1,5 +1,6 @@
 // A journey and following it in the new look (docs/look-13.md): the app's own sheet, engine and steps, with this head, foot and place on the screen.
-import { jBody, journeyEl } from '../app/journey-map.ts';
+import { focusOn } from '../announce.ts';
+import { jBody, jFoot, jHead, journeyEl } from '../app/journey-map.ts';
 import { followLayer, openSaved, planLayer, tripLayer } from '../app/journey-nav.ts';
 import { fmtTime, kDur, startOf } from '../app/journey-steps.ts';
 import { stopFollowCam } from '../app/follow-cam.ts';
@@ -11,7 +12,7 @@ import { journeyProgress } from '../app/tracking.ts';
 import type { Journey } from '../engine-journey.ts';
 import { LAYERS } from '../layers.ts';
 import type { SharedJourney } from '../shared-journey.ts';
-import { setFollowing } from '../app/trip-ends.ts';
+import { setField, setFollowing } from '../app/trip-ends.ts';
 import { icon } from './icons.ts';
 import { currentPage, currentSize, go, onPage, stepsAside } from './pages.ts';
 import { drawFoot, shutMenu, startFoot } from './trip-foot.ts';
@@ -42,6 +43,7 @@ let sync = () => {};
 function setAway(on: boolean) {
   if (on === isAway()) return;
   body.toggle('trip-away', on);
+  if (!on && journey.dest) setField('to', journey.dest.title); // (a place opened meanwhile had it)
   sync();
 }
 /** What lies above the journey or the page closes, they stay. */
@@ -70,9 +72,10 @@ function endAway() {
 }
 let search: HTMLElement | null = null;
 function drawStrip(title = journeyEl.querySelector('.guide-title')) {
-  const on = isAway() && following();
+  const finding = isAway() && !journey.conn && followLayer.isOpen(), on = finding || (isAway() && following()); // (opened again, it is planned anew first)
   if (search) search.hidden = on;
   strip.hidden = !on;
+  if (finding) return void goOn.replaceChildren(h('span', null, h('b', null, sheet.msg || 'Finding a connection…'), h('small', null, nameSpan(journey.dest?.title || 'Journey'))));
   if (!on || !last) return;
   const kids = [...(title ?? arrival.firstElementChild)?.childNodes ?? []].map((n) => n.cloneNode(true));
   const next = h('span', null, h('b', last.trouble ? 'alert' : null, ...kids), h('small', null, `${fmtTime(last.end)} · `, nameSpan(journey.dest?.title || 'Journey')));
@@ -89,6 +92,17 @@ function mark() {
   if (now !== 'follow') at = -1;
   if (now === 'page' || !now) journeyEl.scrollTop = 0;
   shutMenu();
+  if (now) requestAnimationFrame(() => settle(was === 'follow' && now !== 'follow'));
+}
+/** The keyboard goes on where the journey does: at its heading as it opens or is followed (what had the focus is gone by then), at the first button once it ended.
+    Tried again for a moment: the page before gives the focus up, and the column can take it, only once both are drawn. */
+function settle(ended: boolean, tries = 12) {
+  const a = document.activeElement, gone = !a || a === document.body || !!a.closest('[inert]');
+  if (!open() || (!gone && (!ended || !journeyEl.contains(a)))) return;
+  const aim = ended ? jFoot.querySelector<HTMLElement>('.trip-foot button') : jHead.querySelector<HTMLElement>('h1, h2, [role="heading"]');
+  if (gone && a instanceof HTMLElement) a.blur();
+  ended ? aim?.focus({ preventScroll: true }) : focusOn(aim);
+  if (tries && (!aim || document.activeElement !== aim)) setTimeout(() => settle(ended, tries - 1), 80);
 }
 function back() {
   if (from === 'timetable' && optionCount() > 1 && tripLayer.isOpen()) tripLayer.close();
@@ -134,6 +148,7 @@ function head(el: HTMLElement, s: TripState) {
     }
     list?.replaceChildren(icon('back', 18));
     list?.setAttribute('aria-label', 'Back');
+    list?.classList.add('trip-list');
     el.querySelector('[data-act="close"]')?.replaceChildren(icon('close', 17));
     if (mode() === 'page') el.querySelectorAll('.sheet-title .round-btn').forEach((b) => b.remove());
   }
@@ -149,6 +164,7 @@ function paint() {
   });
 }
 function draw(content: Element) {
+  if (!journey.conn) return drawStrip();
   if (following()) content.prepend(arrival);
   // (names stay as they are, but this is a word: in a span of its own it is translated)
   content.querySelectorAll('.tl-place.from strong').forEach((el) => { if (el.textContent === 'Your location') el.replaceChildren(h('span', null, 'Your location')); });
@@ -169,8 +185,9 @@ function toNow(atOnce = false) {
 export function start() {
   document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: 'trip.css' }));
   journeyEl.prepend(bar);
+  journeyEl.setAttribute('role', 'main'); // (the page's subject while it is open, as the timetable and Now are)
   TRIP.look = {
-    head, still, leave: stepAside, keeps, body: draw,
+    head, still, leave: stepAside, goesOn: () => (isAway() ? followLayer.isOpen() : stepAside()), keeps, body: draw,
     foot: () => { if (last) drawFoot(last); },
     heights: (p) => {
       if (!open()) return p;
@@ -212,7 +229,7 @@ export function start() {
   if (journey.conn) renderSheet();
 }
 /** The desktop's floating column: its edges, and where it begins under the trip's bar. */
-const DESK = { foot: 12, top: (isFollowed: boolean) => (isFollowed ? 12 + 54 + 10 : 12) };
+const DESK = { foot: 14, top: (isFollowed: boolean) => (isFollowed ? 14 + 54 + 10 : 14) };
 /** "Other journeys" is a wish for the list, wherever the journey was opened. */
 export const listWanted = () => { from = 'timetable'; };
 export const onPageOfItsOwn = () => mode() === 'page';

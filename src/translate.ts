@@ -65,7 +65,7 @@ declare const __I18N__: string | undefined;
 const ownBase = (document.currentScript as HTMLScriptElement | null)?.src || location.href;
 let lang = fromTag(KEY.get()) || 'en', gen = 0, flushTimer = 0, saveTimer = 0, retryTimer = 0, failed = false, listIn: string | null = null, pickerOpen = false, closeTimer = 0;
 let observer: MutationObserver | null = null, ownLoading: Promise<void> | null = null, ownFailed = false, kept: (() => void)[] = [];
-let own = new Map<string, string>(), composed: ReturnType<typeof phrases> | null = null, cache = new Map<string, string>(), waiting = new Map<string, ((t: string) => void)[]>(), queue: string[] = [];
+let own = new Map<string, string>(), composed: ReturnType<typeof phrases> | null = null, ownSaid: Set<string> | null = null, cache = new Map<string, string>(), waiting = new Map<string, ((t: string) => void)[]>(), queue: string[] = [];
 const texts = new WeakMap<Text, Shown>(), attrs = new WeakMap<Element, Record<string, Shown>>(), namers = new Map<string, Intl.DisplayNames | null>();
 const fixed = (t: string) => (FIXES[lang] || []).reduce((s, [re, to]) => s.replace(re, to), t);
 
@@ -145,6 +145,8 @@ function translate(src: string, cb: (t: string) => void, keep = false) {
   if (isNew && ownLoading) return void ownLoading.then(() => translate(src, cb, keep));
   const whole = isNew && own.size ? (composed ??= phrases(own, lang))(core) : null;
   if (whole !== null) return done(whole);
+  // (a text the app read back from its own page, as the names of the map's layers are, is said already)
+  if (isNew && own.size && (ownSaid ??= new Set(own.values())).has(core)) return done(core);
   ask(masked, (t) => {
     const out = !nums.length ? t : nums.every((_, i) => t.split(`{${i + 1}}`).length === 2) ? t.replace(/\{(\d+)\}/g, (m, i) => nums[i - 1] ?? m) : null;
     if (out != null) done(out);
@@ -152,7 +154,7 @@ function translate(src: string, cb: (t: string) => void, keep = false) {
   }, keep);
 }
 function loadOwn() {
-  [own, composed, ownLoading, ownFailed] = [new Map(), null, null, false];
+  [own, composed, ownSaid, ownLoading, ownFailed] = [new Map(), null, null, null, false];
   if (!OWN.has(lang)) return;
   const want = lang, dir = typeof __I18N__ === 'string' ? __I18N__ : 'src/i18n';
   // (gone, after a deploy: asking again does not bring it, so Google translates; any other failure is tried again in retry())
@@ -165,7 +167,7 @@ function loadOwn() {
       if (lang !== want || ownLoading !== p) return;
       // (a word the new look has as the iPhone app says it, with "look:" before its key; the old look keeps its own)
       const all = Object.entries(o || {}), isLook = ([k]: [string, string]) => k.startsWith('look:');
-      [own, composed, ownLoading, ownFailed] = [new Map([...all.filter((e) => !isLook(e)), ...(isNew ? all.filter(isLook).map(([k, t]): [string, string] => [k.slice(5), t]) : [])]), null, null, !o];
+      [own, composed, ownSaid, ownLoading, ownFailed] = [new Map([...all.filter((e) => !isLook(e)), ...(isNew ? all.filter(isLook).map(([k, t]): [string, string] => [k.slice(5), t]) : [])]), null, null, null, !o];
       if (ownFailed) setFailed(true);
       else kept.splice(0).forEach((again) => again());
     });

@@ -19,6 +19,7 @@ import { hereLately, onceHere } from './location.ts';
 import { mk } from '../dom.ts';
 import { nowMs } from '../now.ts';
 import { swissParts } from '../swiss-time.ts';
+import { TRIP } from '../shell/trip-seam.ts';
 
 export interface SearchCategory {
   key: string; label: string; icon: SearchIcon; query?: string; enter?: () => void; subtitle?: string; words?: string[]; newcomer?: boolean;
@@ -95,7 +96,7 @@ const categoryLayer = LAYERS.kind('category', { close: () => clearPlacePins() })
 export function enterCategory(c: SearchCategory) {
   rememberCategory(c);
   clearTimeout(searchState.debounce);
-  if (!c.enter && journey.dest) endJourney(true);
+  if (!c.enter && journey.dest && !TRIP.look?.goesOn()) endJourney(true);
   clearPlacePins();
   Object.assign(searchState, { category: c, results: [], partial: false, last: null, reqId: searchState.reqId + 1 });
   setField('to', c.label);

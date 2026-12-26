@@ -398,8 +398,10 @@ function tone(hex: string, ground: string, enough: number, f: number): string {
   const n = parseInt(hex.slice(1), 16), of = (v: number) => Math.round(f <= 1 ? v * f : v + (255 - v) * (f - 1)).toString(16).padStart(2, '0');
   return '#' + [n >> 16, (n >> 8) & 255, n & 255].map(of).join('') + (contrast(hex, ground) >= enough ? '00' : '');
 }
+/** A word drawn on the map, where nothing translates it afterwards (the new look). */
+const inWords = (word: string) => { let said = word; if (lookIs13()) window.APP_LANG?.say(word, (t) => { said = t; }); return said; };
 const signId = (st: JourneyRideStep, raw = platformOf(st.s.from), label = splitPlatform(raw === '–' ? '' : raw).num || st.depAt?.edge?.ref || '') =>
-  `sg|l|${label}|${label ? platformWord(st.s.line) : ''}`;
+  `sg|l|${label}|${label ? inWords(platformWord(st.s.line)) : ''}`;
 export const routedSpan = (w: RoutedWalk, n: number, a = w.approxTo != null && w.approxTo < n - 1 ? w.approxTo : 0): [number, number] =>
   [a, w.approxFrom != null && w.approxFrom >= a ? w.approxFrom : n - 1];
 type RideParts = ReturnType<typeof import('../live-lines.ts').rideTunnelParts>;

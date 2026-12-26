@@ -18,6 +18,7 @@ import { PlaceSearch, firstValue, openFirst, telHref, type PlaceDetails, type Pl
 import { LAYERS } from '../layers.ts';
 import { SLOTS } from '../extensions/slots.ts';
 import { focusOn } from '../announce.ts';
+import { TRIP } from '../shell/trip-seam.ts';
 export interface PlaceList { title: string; text: string; places: SearchResult[]; openNow?: boolean; field?: string }
 const bodyCls = document.body.classList, asWritten = (text: string) => Object.assign(mk('span', null, text), { translate: false });
 const svg = (inner: string) => `<svg viewBox="0 0 24 24" aria-hidden="true">${inner}</svg>`;
@@ -69,7 +70,7 @@ function setDetent(d: Detent, enter = false) {
   handleLabel();
 }
 function openPanel(fieldText?: string) {
-  if (journey.dest) {
+  if (journey.dest && !TRIP.look?.goesOn()) {
     const category = searchState.category, text = fieldText ?? inputs.to.value;
     endJourney(true);
     searchState.category = category;
