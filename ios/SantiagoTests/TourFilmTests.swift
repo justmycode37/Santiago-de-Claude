@@ -150,7 +150,9 @@ struct TourFilmTests {
                 $0.add(CablewayPart())
                 $0.add(large)
                 if let stops { $0.add(StationPart(file: { stops }, apart: { [] }, onLand: true)) }
-                $0.add(BuildingPart(shader: FilmHouses.source))
+                let houses = BuildingPart(shader: FilmHouses.source)
+                houses.isFilm = true
+                $0.add(houses)
                 $0.add(set)
                 $0.add(trees)
                 $0.add(traffic)
