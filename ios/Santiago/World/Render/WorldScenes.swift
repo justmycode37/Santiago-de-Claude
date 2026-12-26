@@ -99,6 +99,12 @@ enum WorldScenes {
         // A made-up vehicle climbs and the camera goes along with it, with the numbers on the map: `world-climb:stoos,16` (the funicular, 700 m up in two minutes) or
         // `world-climb:goeschenen,16` (the railway through the Schöllenen gorge, 330 m up in five minutes, through tunnels). It stands for 15 s first; a third number: seconds that are over already.
         "world-climb": { app, at in await climb(app, at) },
+        // A made-up bus stands on the slip road nearest to there that runs out beside a carriageway, so many metres (sixth number) before its lane has run out: `world-bus:46.4530,6.8970,18.8,60,150,60`.
+        "world-bus": { app, at in
+            let place = camera(at).center, before = at.split(separator: ",").dropFirst(5).first.flatMap { Double($0) } ?? 60
+            if let bus = SlipRide(nearest: place, before: before) { app.map.add(VehicleLayer(source: bus)) }
+            await show(app, at)
+        },
         "world-traffic-meter": { app, at in await trafficMeter(app, at) },
         // Every cableway within 5 km of there has two cabins on its way, one up and one down, which stand still 35 % along it: `world-cabins:46.77,8.42,15,65,180,Titlis` (last: who runs them, for the right cabins, `_` for a space).
         // With `follow` after that the cabins go, and the camera goes along with the one nearest to there: `world-cabins:46.5568,7.8963,16,60,330,_,follow`.
@@ -377,6 +383,33 @@ private final class ClimbingRide: VehicleSource {
         return layout.middle(of: vehicles[0])
     }
     func engineNow() -> Double { min(last, Self.zero + over + Date().timeIntervalSince(began)) }
+    func sectors(at edge: CLLocationCoordinate2D) -> [(letter: String, coordinate: CLLocationCoordinate2D)] { [] }
+    func vehicleTapped(_ id: String) {}
+}
+
+/// A bus that stands on a slip road, for `world-bus`.
+private final class SlipRide: VehicleSource {
+    let vehicles: [MapVehicle], layout = VehicleLayout()
+    let isStale = false, openVehicle: String? = nil, showsAtAnyZoom = true
+    var focusedVehicle: String? { nil }
+    private let now: Double
+
+    init?(nearest place: CLLocationCoordinate2D, before: Double) {
+        guard let file = BridgeFile.app() else { return nil }
+        let index = BridgeIndex(file)
+        // (each as one drives down it, its lane last)
+        let all = index.led.values.map { l in let p = l.points.map { BridgeFile.place($0) }; return l.lanes.y > 0 ? p : p.reversed() }
+        guard let points = all.min(by: { a, b in a.map { LiveGeo.distM($0, place) }.min()! < b.map { LiveGeo.distM($0, place) }.min()! }) else { return nil }
+        let metres = LiveLine(points).lengthKm * 1000, speed = 8.0
+        var line = Kante_V1_Line()
+        (line.mode, line.category, line.name) = (.bus, "B", "1")
+        var hop = VehicleHop(from: points[0], to: points[points.count - 1], dep: 0, arr: metres / speed + speed, nextSeq: 2, frac: 0, t: 0,
+                             way: HopWayData(path: Polyline.encode(points, precision: Polyline.hopPrecision), motion: HopMotion(accel: 1, brake: 1, cruise: speed, lenM: metres)), point: nil, onward: nil, mode: .bus)
+        hop.lineName = line.name
+        vehicles = [MapVehicle(id: "slip", hop: hop, make: .of(mode: .bus, category: "B", operator: "PostAuto AG", name: "1"), line: ShownLine(line, to: ""), headsign: "", live: true, extra: false)]
+        now = max(0, metres - before) / speed + speed / 2
+    }
+    func engineNow() -> Double { now }
     func sectors(at edge: CLLocationCoordinate2D) -> [(letter: String, coordinate: CLLocationCoordinate2D)] { [] }
     func vehicleTapped(_ id: String) {}
 }
