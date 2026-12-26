@@ -14,8 +14,6 @@ async function page(look: string | undefined) {
     MutationObserver: class { constructor(fn: () => void) { told = fn; } observe() {} disconnect() { told = null; } },
     setTimeout: (fn: () => void, ms: number) => (timers.push([fn, ms]), 0),
   });
-  const { lookIs13 } = await import('../src/shell/look.ts');
-  void lookIs13;
   const m = (await import(`../src/app/map13-pace.ts?${n++}`)) as Pace;
   const asked: string[] = [];
   m.when3dWanted(() => asked.push('3d'));
@@ -36,7 +34,7 @@ await testAsync('on a phone it waits behind Now, until Now has its departures an
   p.done();
 });
 await testAsync('at once when the map is opened, on the desktop, and, whatever comes, after ten seconds', async () => {
-  for (const seen of [{ size: 'phone', page: 'map' }, { size: 'desktop', page: 'now' }, { size: 'phone', page: 'now', busy: '' }]) {
+  for (const seen of [{ size: 'phone', page: 'map' }, { size: 'desktop', page: 'now' }, { size: 'phone', page: 'now', busy: '' }] as Record<string, string>[]) {
     const p = await page('13');
     eq(p.asked.length, 0, 'the page is not there yet');
     p.set(seen);
