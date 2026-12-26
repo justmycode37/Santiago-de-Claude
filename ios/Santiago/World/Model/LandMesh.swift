@@ -864,6 +864,48 @@ nonisolated final class LandSheet: Sendable {
 
     /// A point of Mercator's square on this tile.
     func spot(mercator x: Double, _ y: Double) -> Spot? { spot((x - rect.west) / rect.width, (y - rect.north) / rect.height) }
+
+    /// The lowest and the highest of the land in a part of the tile (0…1 from the west and from the north), also between any points one would look at: on a plane these are at its corners,
+    /// so of each triangle the ends of its edges count, cut where the part ends, and the land at the part's own corners. Nil: the tile cannot be read.
+    func heights(_ x0: Double, _ y0: Double, _ x1: Double, _ y1: Double) -> (low: Float, high: Float)? {
+        guard x0 < x1, y0 < y1, let a = spot(x0, y0), let b = spot(x1, y0), let c = spot(x0, y1), let d = spot(x1, y1) else { return nil }
+        var least = min(a.height, b.height, c.height, d.height), most = max(a.height, b.height, c.height, d.height)
+        let from = SIMD2(Float(x0), Float(y0)) * 32767, to = SIMD2(Float(x1), Float(y1)) * 32767
+        /// - Parameter p, q: an edge's ends, x, y and height
+        func add(_ p: SIMD3<Float>, _ q: SIMD3<Float>) {
+            var t0: Float = 0, t1: Float = 1
+            for i in 0..<2 {
+                let way = q[i] - p[i]
+                if way == 0 { if p[i] < from[i] || p[i] > to[i] { return } else { continue } }
+                let s = (from[i] - p[i]) / way, e = (to[i] - p[i]) / way
+                (t0, t1) = (max(t0, min(s, e)), min(t1, max(s, e)))
+            }
+            guard t0 <= t1 else { return }
+            let s = low + (p.z + (q.z - p.z) * t0) / 65535 * range, e = low + (p.z + (q.z - p.z) * t1) / 65535 * range
+            (least, most) = (min(least, s, e), max(most, s, e))
+        }
+        func read(_ point: (Int) -> SIMD3<Float>) {
+            withGrid(isLid: false) { net in
+                guard let net else { return }
+                func square(_ v: Float) -> Int { min(net.squares - 1, max(0, (Int(v) * net.squares) >> 15)) }
+                Self.read(blob, short) { corner in
+                    for row in square(from.y)...square(to.y) { for column in square(from.x)...square(to.x) {
+                        let s = row * net.squares + column
+                        for i in Int(net.starts[s])..<Int(net.starts[s + 1]) {
+                            let t = Int(net.touching[i]) * 3, (a, b, c) = (point(corner(t)), point(corner(t + 1)), point(corner(t + 2)))
+                            add(a, b); add(b, c); add(c, a)
+                        }
+                    } }
+                }
+            }
+        }
+        if isBaked {
+            blob.read(2, as: LandVertex.self) { p in read { SIMD3(Float(p[$0].x), Float(p[$0].y), Float(p[$0].h)) } }
+        } else {
+            blob.read(2, as: LandMesh.Point.self) { p in read { SIMD3(Float(p[$0].x), Float(p[$0].y), Float(p[$0].h)) } }
+        }
+        return (least, most)
+    }
 }
 
 /// A point of the land on the graphics chip, 12 bytes: `LandMesh.Point`, and the same place on the next coarser level. `LandShader` reads it.
