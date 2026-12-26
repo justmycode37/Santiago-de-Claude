@@ -4,17 +4,30 @@ import type { Journey } from '../engine-journey.ts';
 import type { HistoryPlace } from '../search-history.ts';
 import { buildSteps, stepCoords, stepFeatures } from '../app/journey-steps.ts';
 import { fitCoords } from '../app/pill.ts';
-import { endQuickLine, quickLine } from '../app/quick-line.ts';
 import type { SearchResult } from '../app/search.ts';
 import { journey } from '../app/state.ts';
 import { openPlaceResult } from '../app/trip-ends.ts';
-import { currentTheme } from '../theme.ts';
 import { currentSize, go } from './pages.ts';
-const REST_MS = 160;
-let shown: Journey | null = null, timer = 0, was: { center: LngLat; zoom: number; bearing: number; pitch: number } | null = null, again = 0;
+const REST_MS = 160, WAY = 'now-way', NOTHING: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] };
+let shown: Journey | null = null, timer = 0, was: { center: LngLat; zoom: number; bearing: number; pitch: number } | null = null;
 const free = () => !journey.conn && !journey.dest;
-function line(j: Journey) {
-  try { quickLine(stepFeatures(buildSteps(j, ''), false), currentTheme() === 'dark'); } catch (e) { console.warn(e); }
+/** The rides in their lines' colours and the walks as petrol dots, under the map's names. (A new style, as for dark, has lost the layers: they are made as they are needed.) */
+function draw(data: GeoJSON.FeatureCollection) {
+  const source = map.getSource(WAY) as maplibregl.GeoJSONSource | undefined, petrol = getComputedStyle(document.documentElement).getPropertyValue('--l-accent').trim() || '#176B87';
+  if (source) {
+    source.setData(data);
+    if (map.getLayer(`${WAY}-walk`)) map.setPaintProperty(`${WAY}-walk`, 'line-color', petrol);
+    return;
+  }
+  if (!data.features.length) return;
+  map.addSource(WAY, { type: 'geojson', data });
+  const names = map.getStyle().layers.find((l) => l.type === 'symbol')?.id, layout = { 'line-cap': 'round', 'line-join': 'round' } as const;
+  map.addLayer({ id: `${WAY}-ride`, type: 'line', source: WAY, filter: ['==', ['get', 'kind'], 'ride'], layout, paint: { 'line-color': ['coalesce', ['get', 'color'], petrol], 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 4, 15, 7] } }, names);
+  map.addLayer({ id: `${WAY}-walk`, type: 'line', source: WAY, filter: ['==', ['get', 'kind'], 'walk'], layout, paint: { 'line-color': petrol, 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 3.5, 15, 6], 'line-dasharray': [0, 1.8] } }, names);
+}
+function line(j: Journey | null) {
+  const features = j ? stepFeatures(buildSteps(j, ''), false).filter((f) => f.properties.kind === 'ride' || f.properties.kind === 'walk') : [];
+  try { draw(features.length ? { type: 'FeatureCollection', features } : NOTHING); } catch (e) { console.warn(e); } // (the map's style is not there yet)
 }
 export function showWay(j: Journey) {
   clearTimeout(timer);
@@ -27,8 +40,6 @@ export function showWay(j: Journey) {
     shown = j;
     line(j);
     fitCoords(buildSteps(j, '').flatMap(stepCoords), 16);
-    clearInterval(again);
-    again = window.setInterval(() => shown && free() && line(shown), 7000); // (the line is a passing one, gone after 8 s)
   }, REST_MS);
 }
 /** The map goes back to where it was, unless a journey has it now. */
@@ -36,12 +47,10 @@ export function hideWay() {
   clearTimeout(timer);
   if (!shown) return;
   timer = window.setTimeout(() => {
-    clearInterval(again);
     const back = was;
     [shown, was] = [null, null];
-    if (!free()) return;
-    endQuickLine();
-    if (back) map.easeTo({ ...back, duration: 420 }, { look: true });
+    line(null);
+    if (back && free()) map.easeTo({ ...back, duration: 900 }, { look: true });
   }, REST_MS);
 }
 export function showOnMap(p: HistoryPlace) {

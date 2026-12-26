@@ -33,15 +33,17 @@
 :root[data-look] .now-card.bin .now-pin, :root[data-look] .now-card:not(.bin) .now-bin { visibility: hidden; }
 :root[data-look] .now-card.past :is(.now-pin, .now-bin) { transform: scale(1.22); }
 
-/* Pin and bin for a mouse and the keyboard */
-:root[data-look] .now-acts { position: absolute; z-index: 2; top: -13px; inset-inline-end: 14px; height: 36px; padding: 0 4px; border-radius: 18px; display: flex; opacity: 0; pointer-events: none; transition: opacity .14s ease; }
+/* Pin and bin for a mouse and the keyboard: in the place of the small line over the time */
+:root[data-look] .now-acts { position: absolute; z-index: 2; top: 7px; inset-inline-end: 10px; height: 36px; padding: 0 3px; border-radius: 18px; display: flex; opacity: 0; pointer-events: none; transition: opacity .16s ease; }
 :root[data-look] .now-act { width: 38px; height: 36px; display: grid !important; place-items: center; border-radius: 18px; }
 :root[data-look] .now-act:hover { color: var(--l-accent); }
 :root[data-look] .now-act:last-child:hover { color: var(--l-alert); }
+:root[data-look] .now-card .look-when small { transition: opacity .16s ease; }
 :root[data-look] .now-card:has(:focus-visible) .now-acts { opacity: 1; pointer-events: auto; }
+:root[data-look] .now-card:has(:focus-visible) .look-when small { opacity: 0; }
 @media (hover: hover) {
-  :root[data-look] .now-card:hover { z-index: 1; }
-  :root[data-look] .now-card:not(.bin):hover .now-acts { opacity: 1; pointer-events: auto; transition-delay: .12s; }
+  :root[data-look] .now-card:not(.bin):hover .now-acts { opacity: 1; pointer-events: auto; transition-delay: .1s; }
+  :root[data-look] .now-card:not(.bin):hover .look-when small { opacity: 0; transition-delay: .1s; }
   :root[data-look] .now-card:hover .now-face { background: color-mix(in srgb, var(--l-chosen) 55%, var(--l-tile)) !important; }
 }
 
@@ -78,6 +80,12 @@
 
 @media (min-width: 700px) and (max-width: 999.98px) {
   :root[data-look] .now-above, :root[data-look] .now-below { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; }
+  /* (the strip is narrower than the rows here: they are gone before they reach it) */
+  :root[data-look][data-page="now"] .look-edge.foot {
+    height: calc(var(--l-foot) + var(--l-tabs) + 104px);
+    background: linear-gradient(var(--l-page-0), color-mix(in srgb, var(--l-page) 70%, transparent) 16%, var(--l-page) 32%);
+    -webkit-mask-image: linear-gradient(transparent, #000 30%); mask-image: linear-gradient(transparent, #000 30%);
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   :root[data-look] :is(.now-card.settles .now-face, .now-pin, .now-bin, .now-menu) { transition: none; animation: none; }

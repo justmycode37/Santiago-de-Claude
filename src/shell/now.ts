@@ -44,7 +44,7 @@ export function start(host: HTMLElement) {
     here.box.hidden = asks;
     const last = lastWayHome(), says = last && lastWaySays(last.leave, last.ride, now), missing = (['home', 'work'] as const).filter((r) => !SAVED_PLACES.get(r));
     putKeyed(below, [
-      ...(says ? [keyed('last', quietRow(icon('night', 22), 'Last way home',
+      ...(says ? [keyed('last', quietRow(icon('now', 22), 'Last way home',
         says.says === 'by' ? `Leave by ${clock(says.t)}` : says.says === 'left' ? `Left at ${clock(says.t)}` : says.says === 'in' ? `Leave in ${says.min} min` : 'Time to leave', openLastWay))] : []),
       ...(missing.length === 2 ? [keyed('both', quietRow(icon('now', 22), 'Add Home and Work', null, () => setRole('home')))]
         : missing.length && !ENOUGH.get() ? [keyed(missing[0], quietRow(icon(missing[0] === 'home' ? 'now' : 'work', 22), missing[0] === 'home' ? 'Set home' : 'Set work', null, () => setRole(missing[0]),

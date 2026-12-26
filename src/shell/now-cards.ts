@@ -1,6 +1,6 @@
 // The cards of the page Now: for Home, Work and the usual routes, when to leave for them from here (NowStore.swift, LeaveCard). One plan a card, only while
 // the page is on show, and again when the answer is a minute or two old, when none of it can be reached any more, or when you are somewhere else.
-import { KanteJourney, runs, type Journey } from '../engine-journey.ts';
+import { KanteJourney, type Journey } from '../engine-journey.ts';
 import { distM } from '../geo.ts';
 import { nowMs } from '../now.ts';
 import { SAVED_JOURNEYS, SAVED_PLACES, addFav } from '../saved-places.ts';
@@ -9,15 +9,15 @@ import { SETTINGS } from '../settings.ts';
 import { jsonKey } from '../store.ts';
 import { swissParts } from '../swiss-time.ts';
 import { hideToast, showToast } from '../toast.ts';
-import { buildSteps, endOf, isRide, kDur, lateMin, lineLabel, modeOf, spareOf, startOf } from '../app/journey-steps.ts';
+import { kDur, lineLabel, modeOf } from '../app/journey-steps.ts';
 import { nounOf } from '../app/live-vehicles.ts';
-import { rideTrouble } from '../app/ride-trouble.ts';
 import { setRole } from '../app/saved-places-ui.ts';
 import { MODE_NAME, h, kBtn, kDelay, kSaid } from '../app/sheet.ts';
 import { showDestinationJourney, startHere } from '../app/trip-ends.ts';
 import { icon } from './icons.ts';
 import { glide, plain, quoted, steady } from './now-bits.ts';
 import { nowIcon } from './now-icons.ts';
+import { optionOf } from './now-option.ts';
 import { cardMenu } from './now-menu.ts';
 import { cleanAnswers, GRACE_S, isDue, isWalk, minutesTo, shownOf, stillGood, type Answer, type NowOption, type NowShown, type Place } from './now-rules.ts';
 import { swipesOf, type Swipe } from './now-swipe.ts';
@@ -28,19 +28,6 @@ export const ANSWERS_KEY = jsonKey<Record<string, Answer>>('now-answers-v1', { c
 export const online = () => navigator.onLine !== false;
 export const clock = (s: number) => swissParts(s * 1000).time;
 const nowS = () => nowMs() / 1000, hourOf = (ms: number) => swissParts(ms).hour;
-
-/** A journey of the engine; null for one that cannot be made (cancelled, a stop that is left out, a change that is missed). */
-export function optionOf(j: Journey): NowOption | null {
-  const rides = j.parts.filter(isRide), first = rides[0];
-  if (!runs(j) || rides.some((r) => rideTrouble(r))) return null;
-  const steps = buildSteps(j, '');
-  if (steps.some((st) => st.type === 'change' && spareOf(st).level === 'missed')) return null;
-  const o = { leave: startOf(steps, j) / 1000, arrive: endOf(steps, j) / 1000, late: 0, changes: 0 };
-  if (!first) return o;
-  const { label = '', plannedLabel } = first.from.quay ? { ...first.from.quay, plannedLabel: first.from.plannedLabel } : {}, { category, number, operator, to } = first.line;
-  return { ...o, line: { category, number, operator, to: to ?? '' }, ...(label && { quay: { label, ...(plannedLabel && plannedLabel !== label && { planned: plannedLabel }) } }),
-    late: Math.max(0, lateMin(first.from, 'dep')), changes: rides.length - 1 };
-}
 
 export function cardsOf(host: HTMLElement, moving: () => Iterable<Element>) {
   const box = h('div', 'look-cards'), made = new Map<string, ReturnType<typeof elementOf>>(), swipes = swipesOf(host);
@@ -221,7 +208,7 @@ export function cardsOf(host: HTMLElement, moving: () => Iterable<Element>) {
   ];
   // P pins and Delete deletes the card with the focus, else the one under the mouse
   addEventListener('keydown', (e) => {
-    if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || host.inert || document.querySelector('[aria-modal="true"]:not([hidden], [inert]), .set-page.open, .now-menu')) return;
+    if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || host.inert || document.querySelector('[aria-modal="true"]:not([hidden], [inert], [aria-hidden="true"]), .now-menu')) return;
     const what = e.key === 'p' || e.key === 'P' ? pin : e.key === 'Delete' || e.key === 'Backspace' ? remove : null, at = document.activeElement;
     if (!what || at?.closest('input, textarea, select, [contenteditable]')) return;
     const root = at?.closest<HTMLElement>('.now-card') ?? box.querySelector<HTMLElement>('.now-card:hover'), card = root && cards.find((c) => c.target.id === root.dataset.key);
