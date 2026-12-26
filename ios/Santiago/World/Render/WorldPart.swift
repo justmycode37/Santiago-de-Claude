@@ -82,7 +82,7 @@ protocol WorldGround: AnyObject {
     /// Conservative terrain elevation bounds `(low, high)` in metres above sea level over a degree rectangle,
     /// including approximation error of the finest loaded mesh; `nil` where no terrain covers the rectangle yet.
     func heightRange(west: Double, south: Double, east: Double, north: Double) -> (low: Double, high: Double)?
-    /// Same as `heightRange`, plus `isCoarse == true` when any covering tile is still at overview detail (`<= z9`).
+    /// Same as `heightRange`, plus `isCoarse == true` when any covering tile is still coarse (`<= z10`).
     func cellHeights(west: Double, south: Double, east: Double, north: Double) -> (low: Double, high: Double, isCoarse: Bool)?
     /// Whether it covers the picture: then the sky is drawn behind it, and the flat map gives way.
     var isThere: Bool { get }

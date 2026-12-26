@@ -98,8 +98,10 @@ final class BuildingPart: WorldPart {
         if cameraMoved { needsWish = true }
         let has = cameraMoved || quality != world.quality || reserve != after(world)
         var waits = has || isStale
-        // Wait for bundled z6/z9 terrain (~10 ms locally) before the very first building wish so Frame 1 never projects the frustum at sea level (shift = 0).
-        if world.ground != nil, store.cells.isEmpty, world.height(at: frame.middle) == nil {
+        // Wait for bundled z6/z9 terrain (~10 ms locally) while land is loading before the very first building wish so Frame 1 never projects the frustum at sea level (shift = 0).
+        if frame.zoom >= BuildingChoice.zoom, world.ground != nil, store.cells.isEmpty,
+           world.height(at: frame.middle) == nil,
+           world.ground?.isAtWork == true || world.feed.isBusy {
             needsWish = true
             misses = true
             return true

@@ -5172,6 +5172,7 @@ import Testing
         final class EmptyGround: WorldGround {
             var heightValue: Double? = nil
             var version = 0
+            var isAtWork = true
             var isThere: Bool { heightValue != nil }
             func height(at p: CLLocationCoordinate2D) -> Double? { heightValue }
             var heights: WorldHeights { WorldHeights { [h = heightValue] _ in h } }
@@ -5193,7 +5194,7 @@ import Testing
         gpu.ring.begin(cmd1)
         let again1 = part.prepare(WorldFrame(cam, anchor: anchor, shift: 0, rise: 1, time: 1.0), ctx)
         cmd1.commit(); await cmd1.completed()
-        #expect(again1 && part.lastWishes.isEmpty && !part.isReady, "BuildingPart must not emit sea-level wishes before terrain arrives")
+        #expect(again1 && part.lastWishes.isEmpty && !part.isReady, "BuildingPart must not emit sea-level wishes while terrain is still loading")
 
         ground.heightValue = 540
         ground.version = 1
@@ -5205,6 +5206,20 @@ import Testing
         let rawCallBudget = ctx.quality.calls - 60
         #expect(part.visibleCellBudget < rawCallBudget && part.visibleCellBudget <= Int((Double(rawCallBudget) / 1.5).rounded(.down)),
                 "BuildingPart must convert draw-call budget (\(rawCallBudget)) into cell budget, got \(part.visibleCellBudget)")
+
+        // Offline / outside terrain (`isAtWork == false` and `feed.isBusy == false`): must not spin awake forever waiting for nil height.
+        let offlineFeed = TileFeed(folder: folder.appending(path: "offline"), fetch: { _ in (Data(), 404) })
+        let offlineCtx = WorldContext(gpu: gpu, feed: offlineFeed)
+        let deadGround = EmptyGround()
+        deadGround.isAtWork = false
+        offlineCtx.ground = deadGround
+        let offlinePart = BuildingPart(sets: .built)
+        let cmd3 = try #require(queue.makeCommandBuffer())
+        gpu.ring.begin(cmd3)
+        _ = offlinePart.prepare(WorldFrame(cam, anchor: anchor, shift: 0, rise: 1, time: 2.0), offlineCtx)
+        cmd3.commit(); await cmd3.completed()
+        #expect(!offlinePart.lastWishes.isEmpty, "BuildingPart must not deadlock when ground is idle with nil height")
+        offlineFeed.rest()
         feed.rest()
     }
 
