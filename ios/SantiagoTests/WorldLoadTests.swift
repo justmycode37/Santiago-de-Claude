@@ -413,7 +413,8 @@ import Testing
         for _ in 0..<200 where got2 < 6 { try await Task.sleep(for: .milliseconds(5)); feed2.deliver() }
         #expect(got2 == 6 && feed2.counts.disk == 6 && feed2.counts.failed == 0)
 
-        // Wait until all 6 files actually exist on disk, copy the folder to a new URL (empty ShelfJournal), and verify offline reads from real disk files.
+        // Flush all queued async disk writes for this folder, copy the folder to a new URL (empty ShelfJournal), and verify offline reads from real disk files.
+        TileShelf(folder: folder, name: "journal-test", version: 1, limit: 10_000_000).flush()
         let sub = folder.appending(path: "journal-test-1")
         // (each by its name: a file that is still being written lies beside them under another)
         func areThere() -> Bool { (0..<6).allSatisfy { FileManager.default.fileExists(atPath: sub.appending(path: "10-\($0)-0").path) } }
@@ -826,7 +827,8 @@ import Testing
         for _ in 0..<200 where cold.slots[child] == nil { try await Task.sleep(for: .milliseconds(5)) }
         #expect(cold.slots[child] != nil && coldDone == 2)
 
-        // Wait until the baked file physically exists on disk.
+        // Flush the baked cache shelf so the baked file physically exists on disk even under heavy CPU load.
+        cold.flushCache()
         var bakedFile: URL?
         for _ in 0..<200 where bakedFile == nil {
             let subs = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
@@ -1572,6 +1574,7 @@ import Testing
         cold.put(c0, c0Blob, gpu, now: { 2 }) {}
         cold.put(c1, c1Blob, gpu, now: { 2 }) {}
         for _ in 0..<200 where cold.slots[c0]?.sheet == nil || cold.slots[c1]?.sheet == nil { try await Task.sleep(for: .milliseconds(5)) }
+        cold.flushCache()
         var bakedReady = false
         for _ in 0..<200 where !bakedReady {
             let subs = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
@@ -3655,15 +3658,28 @@ import Testing
         let atRest = await step(1.40, rise: 1.0)
         #expect(!atRest, "BuildingPart must rest with zero wakeups once terrain and plane settle")
 
-        // Also verify `rise` growing from 0.2 -> 1.0 triggers a refresh on the same stationary camera.
-        _ = await step(1.60, rise: 0.2)
-        _ = await step(1.62, rise: 0.2)
+        // Transient grow-in (`rise = 0.2` at stationary `pitch = 55°`) must NOT flatten hills into view or re-wish: wishes stay at target pitch rise (`== fineVisible`).
+        let growWake = await step(1.60, rise: 0.2)
+        #expect(!growWake, "transient grow-in rise must not wake BuildingPart on a stationary camera")
         let lowRiseVisible = part.lastWishes.filter { $0.rank < TileQueue.offscreenRank }.count
-        #expect(lowRiseVisible > 0 && lowRiseVisible < fineVisible, "low rise (0.2) shrinks headroom and must refresh wishes (\(lowRiseVisible) vs \(fineVisible))")
-        _ = await step(1.80, rise: 1.0)
-        _ = await step(1.82, rise: 1.0)
-        let fullRiseVisible = part.lastWishes.filter { $0.rank < TileQueue.offscreenRank }.count
-        #expect(fullRiseVisible == fineVisible, "completing rise (1.0) must refresh wishes back to full headroom (\(fullRiseVisible) vs \(fineVisible))")
+        #expect(lowRiseVisible == fineVisible, "grow-in rise (0.2) at pitch 55° must keep target-rise wishes (\(lowRiseVisible) vs \(fineVisible))")
+
+        // Real plane `shift` settling on the same stationary camera DOES trigger a frustum refresh.
+        func stepShift(_ t: Double, shift: Double) async {
+            guard let cmd = queue.makeCommandBuffer() else { Issue.record("no command buffer"); return }
+            gpu.ring.begin(cmd)
+            let f = WorldFrame(cam, anchor: anchor, shift: shift, rise: 1.0, time: t)
+            _ = part.prepare(f, ctx)
+            cmd.commit(); await cmd.completed()
+        }
+        await stepShift(1.80, shift: 520)
+        await stepShift(1.82, shift: 520)
+        let shiftedVisible = part.lastWishes.filter { $0.rank < TileQueue.offscreenRank }.count
+        #expect(shiftedVisible != fineVisible, "plane shift change must refresh wishes (\(shiftedVisible) vs \(fineVisible))")
+        await stepShift(2.00, shift: 408)
+        await stepShift(2.02, shift: 408)
+        let restoredVisible = part.lastWishes.filter { $0.rank < TileQueue.offscreenRank }.count
+        #expect(restoredVisible == fineVisible, "restoring shift must refresh wishes back to settled set (\(restoredVisible) vs \(fineVisible))")
         feed.rest()
     }
 
