@@ -1,10 +1,18 @@
-// Which look the page has: the new one ("13") only when asked for with ?look=13, until ?look=old. Imports nothing: src/inline/look.ts runs it before the page is drawn.
-export const LOOK_13 = '13';
-/** `keep`: what storage gets ('' removes it, undefined leaves it); `search`: the address without the switch, so that no shared link carries it. */
-export function readLook(search: string, saved: string | null): { on: boolean; keep?: string; search: string } {
+// Which look the page has: the new one ("13", after the iPhone app) or the one before it ("old"). Imports nothing: src/inline/look.ts runs it before the page is drawn.
+export const LOOK_13 = '13', LOOK_OLD = 'old';
+/** What everyone has who never chose with ?look=… : the one line to change to go back to the old look for all (docs/look-13.md). */
+export const DEFAULT_LOOK: string = LOOK_13;
+/** `keep`: the choice storage gets (undefined leaves it as it is); `search`: the address without the switch, so that no shared link carries it. */
+export function readLook(search: string, saved: string | null, standard = DEFAULT_LOOK): { on: boolean; keep?: string; search: string } {
+  const known = (v?: string | null) => v === LOOK_13 || v === LOOK_OLD;
   const parts = search.replace(/^\?/, '').split('&'), asked = parts.filter((p) => p.startsWith('look=')).pop()?.slice(5);
-  if (asked !== LOOK_13 && asked !== 'old') return { on: saved === LOOK_13, search };
+  if (!known(asked)) return { on: (known(saved) ? saved : standard) === LOOK_13, search };
   const rest = parts.filter((p) => p && !p.startsWith('look=')).join('&');
-  return { on: asked === LOOK_13, keep: asked === LOOK_13 ? LOOK_13 : '', search: rest && '?' + rest };
+  return { on: asked === LOOK_13, keep: asked, search: rest && '?' + rest };
 }
 export const lookIs13 = () => typeof document !== 'undefined' && document.documentElement?.dataset?.look === LOOK_13;
+/** `was`: what `look-vehicles` says, `on` when the new look switched them on itself; `shown`, `saved`: the settings, and whether there are any. */
+export function vehiclesFor(look13: boolean, was: string | null, shown: boolean, saved: boolean): { keep?: string | null; show?: boolean } {
+  if (look13) return was ? {} : saved || shown ? { keep: 'own' } : { keep: 'on', show: true };
+  return was ? { keep: null, ...(was === 'on' && shown && { show: false }) } : {};
+}

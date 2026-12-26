@@ -1,4 +1,4 @@
-// The frame of the new look (?look=13): pages, tabs or sidebar, strip, menu, soft edges. What is on each page is in the page's own file. docs/look-13.md
+// The frame of the new look: pages, tabs or sidebar, strip, menu, soft edges. What is on each page is in the page's own file. docs/look-13.md
 import { map } from '../app/map.ts';
 import { mapSpace } from '../app/map-space.ts';
 import { inputs } from '../app/search.ts';
@@ -10,6 +10,7 @@ import * as explore from '../explore/index.ts';
 import { icon } from './icons.ts';
 import * as keys from './keys.ts';
 import * as mapButtons from './map-buttons.ts';
+import * as mapHint from './map-hint.ts';
 import * as menu from './menu.ts';
 import * as now from './now.ts';
 import { PAGES, currentPage, currentSize, foldsAtFirst, go, isBusy, onPage, shownPage, sideOf, spaceOf, startPages, type Page } from './pages.ts';
@@ -28,6 +29,7 @@ export function start() {
   strip.start(shell);
   nav.after(shell.querySelector('.look-strip')!); // (the keyboard meets it before the page)
   mapButtons.start(shell);
+  mapHint.start(shell);
   body.prepend(shell);
   let busy = false, at = -1, started = false, soon = 0;
   // The sidebar as it was left; in a narrow window it starts folded, and what is chosen there counts for this visit only
@@ -80,7 +82,7 @@ export function start() {
     layoutTop();
   }
   // (from Now the button first shows the map it moves; it does so before the map's own click)
-  locate.addEventListener('click', () => { if (currentPage() !== 'map' && currentSize() !== 'desktop') go('map'); }, true);
+  locate.addEventListener('click', () => { if (!busy && currentPage() !== 'map' && currentSize() !== 'desktop') go('map'); }, true);
   onPage(sync);
   LAYERS.onChange(sync);
   new MutationObserver(sync).observe(body, { attributes: true, attributeFilter: ['class'] });

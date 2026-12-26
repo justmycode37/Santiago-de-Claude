@@ -297,3 +297,17 @@
 }
 @media (hover: hover) { :root[data-look] :is(.trip-round, .trip-soft, .trip-whole):hover { background: var(--l-chosen); } }
 @media (prefers-reduced-motion: reduce) { :root[data-look][data-trip] #journey .tl > li, :root[data-look][data-trip] #journey::before { transition: none; } }
+
+/* Followed while another page is on show: the journey is out of sight, the strip says how it goes */
+:root[data-look] body.trip-away :is(#journey, #jFoot, .j-pill).kj, :root[data-look] body.trip-away #jFoot.sheet-foot:not(:empty), :root[data-look] body.trip-away .j-pill.j-pill { display: none; }
+:root[data-look] body.trip-away .kj.psheet:is(.open, .sheet-leaving) { display: flex; }
+:root[data-look] body.trip-away .locate-btn { display: grid; }
+:root[data-look][data-page="explore"]:not([data-busy]) body.trip-away .locate-btn { display: none; }
+:root[data-look] body.trip-away:not(.places-open) > .map-foot { display: flex; }
+:root[data-look] .look-strip[hidden] { display: none; }
+:root[data-look] .trip-strip .look-strip-go > span { display: grid; min-width: 0; }
+:root[data-look] .trip-strip :is(b, small) { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: start; }
+:root[data-look] .trip-strip b { font: 600 var(--type-17); }
+:root[data-look] .trip-strip b.alert { color: var(--l-alert); }
+:root[data-look] .trip-strip small { font: 400 var(--type-15); color: var(--l-small); }
+:root[data-look] .trip-strip .look-strip-from { color: var(--l-small); }

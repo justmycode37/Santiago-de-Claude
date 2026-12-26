@@ -1,4 +1,4 @@
-/* The look after the iPhone app, behind ?look=13 (docs/look-13.md). Loaded only with the switch (src/inline/look.ts); every rule starts with :root[data-look].
+/* The look after the iPhone app, the one everyone has (docs/look-13.md). Not loaded with ?look=old (src/inline/look.ts); every rule starts with :root[data-look].
    The colours are in the two blocks below and nowhere else. */
 :root[data-look] {
   --l-accent: #176B87; --l-on-accent: #FFFFFF;                 /* petrol, the only accent */
@@ -386,3 +386,23 @@
   :root[data-look] :is(.look-shell, .look-menu, .look-shell *, .look-menu *), :root[data-look][data-size="desktop"] :is(.locate-btn, .north-btn, .search-wrap, .map-foot) { transition: none !important; animation: none !important; }
   :root[data-look] .look-shell .look-plus::before { transition: opacity .2s ease !important; }
 }
+
+/* Over a place, the hikes and the ski day a phone has the search field at the top: it leaves the button beside it free */
+@media (max-width: 699px) {
+  :root[data-look] body:is(.places-open, .hikes-open, .skiday-open):not(.searching, .journey-mode) .search-wrap .trip { margin-right: 60px; margin-top: -5px; }
+}
+
+/* Settings: what only the old look has */
+:root[data-look] .set-row:has([data-setting="alternativeSettings"]) { display: none; }
+
+/* The tour (onboarding.css) and the message that the page did not come (index.html), in the same colours */
+:root[data-look][data-theme] .ob { --sp-bg: var(--l-page); --sp-card: var(--l-tile); --ob-dim: var(--l-small); --ob-art: var(--l-tile); --ob-art-2: var(--l-chosen); --you: var(--l-accent); }
+:root[data-look] .ob :is(.a-case, .a-stop, .a-chev) { stroke: var(--l-page); }
+:root[data-look] .ob .a-stop { stroke: var(--l-ink); }
+:root[data-look] .ob .a-bay { fill: var(--l-ink); }
+:root[data-look] .ob .a-bay + .a-bay-t { fill: var(--l-page); }
+:root[data-look][data-theme] .ob .ob-card { background: var(--l-panel); color: var(--l-ink); box-shadow: inset 0 0 0 .5px var(--l-glass-line), var(--l-glass-shadow); border-radius: var(--corner-20); corner-shape: var(--corner); }
+:root[data-look] .ob .ob-card[data-kind="walk"] .ob-card-ic, :root[data-look] .ob .ob-card[data-kind="off"] .ob-card-ic { background: var(--l-accent); color: var(--l-on-accent); }
+:root[data-look] :is(.ob .ob-btn.primary, .ob-legs li:not(.tram) i, .start-failure button) { color: var(--l-on-accent); }
+:root[data-look] .start-failure > div { border-top: 0; box-shadow: none; background: var(--l-tile); border-radius: var(--corner-20); corner-shape: var(--corner); }
+:root[data-look] .start-failure p { color: var(--l-ink); }

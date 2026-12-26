@@ -82,7 +82,7 @@ function open() {
   if (!home) return;
   SETTINGS.close();
   closeBoard();
-  startHere();
+  if (!startHere()) return;
   const { title, sub, ll, kanteId } = home.p;
   // (a few streets further on since: that much earlier, at a slow 1 m/s, or it would be missed)
   const at = known?.last ? known.last.t0 - (here ? distM(known.from, here) * 1000 : 0) : 0, { date, time } = swissParts(at);
