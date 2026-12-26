@@ -164,6 +164,17 @@ final class SearchHistoryTests: XCTestCase {
         XCTAssertEqual(s.find(named)?.role, .fav, "the star it had")
     }
 
+    /// Home was picked on the map and has no name yet; so has another spot 100 m on, whose name comes.
+    func testALateNameIsForItsOwnSpotOnly() {
+        let s = SavedPlaces(defaults: defaults()), home = place("Dropped pin", (7.438612, 46.951234), kind: "address", origin: "pin")
+        let other = place("Dropped pin", (7.438612, 46.952134), kind: "address", origin: "pin")
+        s.setRole(.home, home)
+        XCTAssertFalse(s.retitle(other, "Lauben 3"))
+        XCTAssertEqual(s.list.map(\.p.title), ["Dropped pin"])
+        XCTAssertTrue(s.retitle(home, "Kramgasse 1"))
+        XCTAssertEqual(s.list.map(\.p.title), ["Kramgasse 1"])
+    }
+
     func testStoredDataThatIsNotRight() {
         let d = defaults()
         let bad = """
