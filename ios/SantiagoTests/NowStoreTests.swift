@@ -352,6 +352,59 @@ final class NowStoreTests: XCTestCase {
         await eventually { self.answers.asked.count == 3 && s.cards.allSatisfy { !$0.options.isEmpty } }
     }
 
+    // MARK: Pinned
+
+    func testAPinnedCardStaysOnTopAfterAStartAndWithoutTheHistory() async throws {
+        for hours in [3, 2, 1] as [Double] { search.history.record(place: place("Hauptgasse 1", 46.757, 7.63), now: (answers.now.timeIntervalSince1970 - hours * 3600) * 1000) }
+        let s = newStore()
+        s.update()
+        XCTAssertEqual(s.cards.count, 3)
+        let thun = try XCTUnwrap(s.cards.last)
+        XCTAssertEqual(thun.target.kind, .route)
+        s.pin(thun.target)
+        XCTAssertEqual(s.cards.map(\.id), [thun.id, "home", "work"])
+        search.history.clear()
+        NowKept.forget(defaults)
+        s.update()
+        XCTAssertEqual(s.cards.map(\.id), [thun.id, "home", "work"])
+        let again = newStore()
+        again.update()
+        XCTAssertEqual(again.cards.map(\.id), [thun.id, "home", "work"])
+        // nothing but the pin keeps it by now
+        let gone = try XCTUnwrap(again.unpin(try XCTUnwrap(again.cards.first).target))
+        XCTAssertEqual(again.cards.map(\.id), ["home", "work"])
+        again.cameBack(gone)
+        XCTAssertEqual(again.cards.map(\.id), [thun.id, "home", "work"])
+        await eventually { again.cards.allSatisfy { !$0.options.isEmpty } } // (what is still asked for would be kept for the next test)
+    }
+
+    func testUnpinnedItGoesBackAmongTheOthers() {
+        let s = newStore()
+        s.update()
+        s.pin(s.cards[1].target)
+        XCTAssertEqual(s.cards.map(\.id), ["work", "home"])
+        XCTAssertNil(s.unpin(s.cards[0].target))
+        XCTAssertEqual(s.cards.map(\.id), ["home", "work"])
+        XCTAssertFalse(s.cards.contains { $0.target.isPinned })
+    }
+
+    func testDeletingTakesThePinAndUndoBringsBothBack() async {
+        let s = newStore()
+        s.update()
+        for id in ["home", "work"] { s.pin(s.cards.first { $0.id == id }!.target) }
+        XCTAssertEqual(s.cards.map(\.id), ["work", "home"])
+        let gone = s.forget("home")
+        search.removeSaved(search.saved.list[0]) { s.cameBack(gone) }
+        s.update()
+        XCTAssertEqual(s.cards.map(\.id), ["work"])
+        XCTAssertEqual(NowPins.read(defaults).list.map(\.kind), [.work])
+        search.undo()
+        XCTAssertEqual(s.cards.map(\.id), ["work", "home"])
+        XCTAssertEqual(s.cards.map(\.target.isPinned), [true, true])
+        XCTAssertEqual(NowPins.read(defaults).list.map(\.kind), [.work, .home])
+        await eventually { s.cards.allSatisfy { !$0.options.isEmpty } } // (what is still asked for would be kept for the next test)
+    }
+
     func testAPlaceOfTheHistoryComesBackWithItsTrips() {
         let bern = place("Kramgasse 1", 46.948, 7.45), thun = place("Hauptgasse 1", 46.757, 7.63)
         search.history.record(place: thun, now: 1e12)

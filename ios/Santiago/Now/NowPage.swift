@@ -8,9 +8,11 @@ struct NowPage: View {
     @Environment(LiveVehiclesStore.self) private var vehicles
     @Environment(LastWayStore.self) private var lastWay: LastWayStore?
     @Environment(\.scenePhase) private var scene
+    @Environment(\.accessibilityReduceMotion) private var still
     @State private var store: NowStore?
     @State private var nearby = NearbyDepartures()
     @State private var finder = HereFinder()
+    @State private var swipes = CardSwipes()
 
     /// A missing Home or Work is not asked for any more.
     @AppStorage("santiago.now.enough-places") private var hasEnough = false
@@ -28,6 +30,7 @@ struct NowPage: View {
             PaceNotice()
             if !needsLocation { NearbyDeparturesView(model: nearby, finder: finder, isOnShow: isOnShow).padding(.top, 10) }
         }
+        .modifier(ClosesCards(swipes: swipes, isOnShow: isOnShow))
         .onChange(of: isOnShow, initial: true) { _, on in if on { finder.begin(app.location) } }
         .refreshable {
             if finder.place != .exact { finder.begin(app.location); app.location.renew() }
@@ -62,7 +65,7 @@ struct NowPage: View {
                 } else if let note = HereNote.of(isKnown: store.here != nil, finder.place, stopsAreRough: nearby.isRough, stopsAreSought: nearby.phase == .loading, isOnline: store.isOnline) {
                     QuietLine(text: note.text, symbol: note == .missing ? "location.slash" : "location").padding(.bottom, 4)
                 }
-                ForEach(store.cards) { c in LeaveCard(card: c, shown: store.shown(c, now: now), now: now, store: store) }
+                ForEach(store.cards) { c in LeaveCard(card: c, shown: store.shown(c, now: now), now: now, store: store, swipes: swipes).zIndex(c.target.isPinned ? 1 : 0) }
             }
             LeaveReminders(now: now)
             LastWayRow(now: now)
@@ -75,7 +78,7 @@ struct NowPage: View {
             }
         }
         .padding(.top, needsLocation || store.cards.isEmpty ? 8 : 0) // (a row without a card's edge, right under the heading)
-        .animation(.smooth, value: store.cards.map(\.id))
+        .animation(still ? nil : .smooth, value: store.cards.map(\.id))
     }
 
     /// The question of the system; once it was answered with no, only the iPhone's Settings can change that.
@@ -91,21 +94,29 @@ struct LeaveCard: View {
     let shown: NowShown
     let now: Double
     let store: NowStore
+    let swipes: CardSwipes
     @Environment(AppModel.self) private var app
     @Environment(SearchStore.self) private var search
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var still
+    @State private var swipe = CardSwipe()
 
     private var place: AppPlace { card.target.to.searchResult.appPlace }
 
     var body: some View {
         let isLarge = typeSize.isAccessibilitySize
-        Button { search.planFromHere(to: place) } label: {
+        Button {
+            if !swipe.isDragged, !(swipes.isScrolling && TouchWatch.isHere) { search.planFromHere(to: place) }
+        } label: {
             // (very large text: how soon stands under the name)
             let layout = isLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 14))
             layout {
                 Image(symbol: symbol).font(.system(size: 21)).frame(width: 30).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
-                    name.font(.title3.weight(.semibold)).lineLimit(isLarge ? 4 : 2)
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        name.font(.title3.weight(.semibold)).lineLimit(isLarge ? 4 : 2)
+                        if card.target.isPinned { Image(systemName: "pin").font(.footnote.weight(.medium)).foregroundStyle(.secondary) }
+                    }
                     detail
                 }
                 .multilineTextAlignment(.leading)
@@ -130,6 +141,8 @@ struct LeaveCard: View {
         .accessibilityActions { actions }
         .contextMenu { actions }
         .contentShape(.contextMenuPreview, shape)
+        .modifier(SwipeCard(swipe: swipe, swipes: swipes, shape: shape, goesAtOnce: card.target.kind == .route, isPinned: card.target.isPinned, id: card.id,
+                            delete: delete, pin: pin))
     }
 
     private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: 24, style: .continuous) }
@@ -194,10 +207,11 @@ struct LeaveCard: View {
         case .noInternet: [String(localized: "No internet connection")]
         case .failed: [String(localized: "Connections could not be loaded")]
         }
-        return ([title] + says).compactMap(\.self).filter { !$0.isEmpty }.joined(separator: ". ")
+        return ([title, card.target.isPinned ? String(localized: "Pinned") : nil] + says).compactMap(\.self).filter { !$0.isEmpty }.joined(separator: ". ")
     }
 
     @ViewBuilder private var actions: some View {
+        Button(card.target.isPinned ? "Unpin" : "Pin", systemImage: card.target.isPinned ? "pin.slash" : "pin", action: pin)
         Button("Show on map", systemImage: "map") {
             app.page = .map
             search.select(card.target.to.searchResult)
@@ -209,20 +223,42 @@ struct LeaveCard: View {
         case .route:
             Button("Save", systemImage: "star") { if search.role(of: place) == nil { search.toggleStar(place) } }
         }
-        Button("Remove", systemImage: "trash", role: .destructive) { withAnimation(.smooth) { remove() } }
+        Button("Remove", systemImage: "trash", role: .destructive) { remove() }
     }
 
-    private func remove() {
-        let place = card.target.to, isBack = { [store] in withAnimation(.smooth) { store.cameBack() } }
+    private var motion: Animation? { still ? nil : .smooth }
+
+    /// Up above the others, or back among them.
+    private func pin() {
+        let t = card.target
+        Haptics.play(.toggle(!t.isPinned))
+        withAnimation(motion) {
+            guard t.isPinned else { return store.pin(t) }
+            // (nothing but the pin kept it here: that is said, with a way back)
+            guard let gone = store.unpin(t) else { return }
+            search.flash(String(localized: "“\(title)” is no longer pinned"), .done) { [store, motion] in withAnimation(motion) { store.cameBack(gone) } }
+        }
+    }
+
+    /// By a swipe or the bin behind the card: it goes to the side first.
+    private func delete() {
+        swipes.close(swipe, still: still)
+        if still { remove() } else { swipe.leave { remove() } }
+    }
+
+    private func remove() { withAnimation(motion) { takeAway() } }
+
+    private func takeAway() {
+        let gone = store.forget(card.id)
+        let place = card.target.to, isBack = { [store, motion] in withAnimation(motion) { store.cameBack(gone) } }
         switch card.target.source {
         case .savedPlace(let id): if let s = search.saved.list.first(where: { $0.id == id }) { search.removeSaved(s, isBack: isBack) }
         case .savedJourney(let id):
             // (out of the history too, else the card would be back at once, from there)
             if let t = search.savedTrips?.list().first(where: { $0.id == id }) { search.removeTrip(t, andRecent: place, isBack: isBack) }
             else { search.removeRecent(place: place, isBack: isBack) }
-        case .history: search.removeRecent(place: place, isBack: isBack)
+        case .history, .pin: search.removeRecent(place: place, isBack: isBack)
         }
-        store.forget(card.id)
     }
 }
 

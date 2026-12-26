@@ -7,12 +7,23 @@ The first page: when to leave for work, for home and for the usual places, and w
 
 `NowTargets` works them out on the phone, at most four, from what is kept there; only the plan requests leave it (see Privacy).
 
+0. **What you pinned** (below), the last one first, at any time of day. They count towards the four but are never left out: more than four pinned, all of them show.
 1. **Work and Home**: Work first from 3 to 12 o'clock, else Home first.
 2. **Saved journeys**: where they go; at their end already, the way back.
 3. **What is searched most** (`HistoryLog.score`, used more than once lately): what was last used within two hours of this time of day goes first.
    Only while "Remember searches" is on.
 
 A place within 250 m of you has no card, and each place has one. While the page is looked at the cards keep their order; coming back works it out anew, and what is known of each stays on it.
+
+## Swiped
+
+- **To the right: pinned** on top, or unpinned. `NowPins` keeps places and order by themselves (`santiago.now-pins.v1`), whatever the history says, and also once it is cleared or off: you put them there. A pin of Home
+  or Work is that card's, wherever Home is by then. Unpinned, a card goes back to where it belongs; one that nothing else keeps here goes, which is said with "Undo".
+- **To the left: deleted.** A short swipe leaves the bin standing, a long one or a flick deletes at once; Home and Work, saved addresses, go only with a tap on the bin. The pin goes too, and "Undo" brings both back to the same place.
+- `SwipeRules` has the numbers, `CardSwipe` the movement: an object for each card, so that a frame of it draws nothing else of the page. One card is open at a time; a tap elsewhere, scrolling, the menu and leaving the page close it.
+- The recognizer (`CardPan`) takes only what is clearly across; the page's scrolling and the side menu wait for it, which takes no time. A swipe inwards from the screen's edge (24 pt) is the menu's, over a card too.
+- iOS does not always take the touch from a button when a slow drag begins to scroll. A card therefore opens nothing once its finger has gone 10 pt, or while the page runs (`CardSwipe.isDragged`).
+- Holding a card offers the same, as do VoiceOver's actions.
 
 ## When to leave
 
@@ -62,7 +73,7 @@ switched on for good. Without it the place is asked for at most every five minut
 
 The plan requests carry the exact position and the places of the cards; Settings › Privacy says so, with how often; the last way home sends your position and Home, and has its own line there. The last answers are kept on the device
 (`NowKept`, `santiago.now.v1`) until their last connection has gone, twelve hours at most: looked at whenever they are written, and the connections also at each start. One with times that are none is not read. Clearing the search history or switching off "Remember searches" deletes
-them. "Remove" on a card removes every history entry of that place.
+them. "Remove" on a card removes every history entry of that place, and its pin. Pinned places stay on the device until then (Settings › Privacy says so).
 
 ## First day, no position
 
@@ -83,10 +94,9 @@ that they all step together, countdowns count to the minute something leaves in,
 
 ## Scenes
 
-`now`, `now-first` (App/Shell/ShellScenes.swift), `now-no-location`, `now-offline`, `now-late`, `now-finding`, `now-old`, `now-walk`, `now-reminder`, `now-last-way`, `now-last-way-near`, `now-rough`, `now-missing` (`NowScenes`; the last one says so after half a minute): cards with times counted from now, so that nothing
+`now`, `now-first` (App/Shell/ShellScenes.swift), `now-no-location`, `now-offline`, `now-late`, `now-finding`, `now-old`, `now-walk`, `now-reminder`, `now-last-way`, `now-last-way-near`, `now-swipe:-84` and `now-pinned:70` (a card so many points to the side, `now-pinned` for one at rest), `now-rough`, `now-missing` (`NowScenes`; the last one says so after half a minute): cards with times counted from now, so that nothing
 is asked for them. The departures below are real.
 
 ## Tests
 
-`NowModelTests` (which cards, which connection, when to ask, what a card says) and `NearbyBoardTests` (what is shown of a board), `HereLookTests` (a rough place, or none), `MinuteTicksTests` (when it is drawn), `LastConnectionTests` and `LastWayTests` (which one is the last, when it is asked for and told, its reminder) with `scripts/test-logic.sh`; `NowStoreTests` (one plan a card, offline, moved, late, removed, cancelled, a rough or old fix)
-, `LastWayStoreTests` (asked, said, booked, moved, opened) and `NearbyDeparturesTests` (slow, missing and unchanged answers) in the simulator.
+`NowModelTests` (which cards, pins, what comes of a swipe, which connection, when to ask, what a card says) and `NearbyBoardTests` (what is shown of a board), `HereLookTests` (a rough place, or none), `MinuteTicksTests` (when it is drawn), `LastConnectionTests` and `LastWayTests` (which one is the last, when it is asked for and told, its reminder) with `scripts/test-logic.sh`; `NowStoreTests` (one plan a card, offline, moved, late, removed, pinned, cancelled, a rough or old fix), `LastWayStoreTests` (asked, said, booked, moved, opened) and `NearbyDeparturesTests` (slow, missing and unchanged answers) in the simulator. `NowSwipeTests` (SantiagoUITests) has the finger: pin and bin, the menu from the edge, and that no slow drag opens a journey.

@@ -94,6 +94,9 @@ private struct MenuSlide: GeometryEffect {
     func effectValue(size: CGSize) -> ProjectionTransform { ProjectionTransform(CGAffineTransform(translationX: x, y: 0)) }
 }
 
+/// Known by its class: a card of the Now page goes before it (`CardFinger`).
+final class MenuPan: UIPanGestureRecognizer {}
+
 /// The finger that brings the menu in from anywhere on the page, and out again. UIKit's own recognizer: it lets lists scroll, and a row
 /// of chips that can still go back, before it takes a movement for the menu's.
 struct MenuSwipe: UIGestureRecognizerRepresentable {
@@ -104,19 +107,19 @@ struct MenuSwipe: UIGestureRecognizerRepresentable {
 
     func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
 
-    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
-        let pan = UIPanGestureRecognizer()
+    func makeUIGestureRecognizer(context: Context) -> MenuPan {
+        let pan = MenuPan()
         pan.maximumNumberOfTouches = 1
         pan.delegate = context.coordinator
         update(context.coordinator)
         return pan
     }
 
-    func updateUIGestureRecognizer(_ pan: UIPanGestureRecognizer, context: Context) { update(context.coordinator) }
+    func updateUIGestureRecognizer(_ pan: MenuPan, context: Context) { update(context.coordinator) }
 
     private func update(_ c: Coordinator) { (c.menu, c.isAllowed, c.isRightToLeft) = (menu, isAllowed, direction == .rightToLeft) }
 
-    func handleUIGestureRecognizerAction(_ pan: UIPanGestureRecognizer, context: Context) {
+    func handleUIGestureRecognizerAction(_ pan: MenuPan, context: Context) {
         let mirrored = direction == .rightToLeft
         switch pan.state {
         case .began: menu.fingerDown()

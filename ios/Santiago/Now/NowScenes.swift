@@ -8,7 +8,7 @@ enum NowScenes {
         #if DEBUG
         // (before the simulator's own place is there)
         if let scene = DebugScene.requested?.name, let accuracy = ["now-rough": 3000.0, "now-missing": -1][scene] { place(app, accuracy: accuracy, isPrecise: scene != "now-rough") }
-        guard let scene = DebugScene.requested?.name, ["now", "now-first", "now-offline", "now-late", "now-finding", "now-old", "now-walk", "now-reminder", "now-last-way", "now-last-way-near"].contains(scene) else { return nil }
+        guard let scene = DebugScene.requested?.name, ["now", "now-first", "now-offline", "now-late", "now-finding", "now-old", "now-walk", "now-reminder", "now-last-way", "now-last-way-near", "now-swipe", "now-pinned"].contains(scene) else { return nil }
         if scene.hasPrefix("now-last-way") { evening() }
         let store = NowStore(app: app, search: search, online: { scene != "now-offline" })
         let here = LatLon(lat: 46.9490, lon: 7.4390)
@@ -29,6 +29,12 @@ enum NowScenes {
     }
 
     #if DEBUG
+    /// How far a card is to the side in the scene.
+    static func swiped(_ id: String) -> CGFloat? {
+        guard let s = DebugScene.requested, ["now-swipe", "now-pinned"].contains(s.name), id.hasPrefix("route:"), let x = Double(s.argument) else { return nil }
+        return x
+    }
+
     /// ("now" and "now-first" are the shell's: App/Shell/ShellScenes.swift)
     static let all: [String: DebugScene.Run] = [
         "now-offline": { app, _ in SearchScenes.fill(); app.page = .now },
@@ -43,6 +49,9 @@ enum NowScenes {
         "now-missing": { app, _ in SearchScenes.fill(); app.page = .now },
         // the exact place is lost, as in a station's hall (what that changes is there after 45 s)
         "now-lost": { app, _ in SearchScenes.fill(); app.page = .now; try? await Task.sleep(for: .seconds(6)); place(app, accuracy: 800) },
+        // the usual place's card as a finger has it, so many points to the side: now-swipe:-84 the bin, now-swipe:70 the pin; the same, pinned
+        "now-swipe": { app, _ in SearchScenes.fill(); app.page = .now },
+        "now-pinned": { app, _ in SearchScenes.fill(); app.page = .now },
         // a reminder set for a trip whose page is closed
         "now-reminder": { app, _ in SearchScenes.fill(); app.page = .now; await LiveScenes.remind() },
         // the last way home, two hours ahead and with a quarter of an hour to go
@@ -78,9 +87,12 @@ enum NowScenes {
                 : NowOption(leave: now + leave * 60 + 20, arrive: now + (leave + minutes) * 60, line: l, quay: quay, late: late, changes: changes)
             return NowStore.Card(target: target, options: [o], asked: asked)
         }
-        return [card(.work, "Bundesplatz 3", 46.9466, 7.4441, 6, 14, ("B", "107", "PostAuto"), .init(kind: .bay, label: isLate ? "U" : "T", planned: isLate ? "T" : nil), onFoot: isWalk),
+        let all = [card(.work, "Bundesplatz 3", 46.9466, 7.4441, 6, 14, ("B", "107", "PostAuto"), .init(kind: .bay, label: isLate ? "U" : "T", planned: isLate ? "T" : nil), onFoot: isWalk),
                 card(.home, "Länggassstrasse 12", 46.9527, 7.4325, isLate ? 11 : 8, 12, ("B", "101", "PostAuto"), .init(kind: .bay, label: "S"), late: isLate ? 3 : 0, changes: isWalk ? 1 : 0),
                 card(.route, "Zürich HB", 47.3779, 8.5403, 4, 60, ("IC", "1", "SBB"), .init(kind: .platform, label: "7"))]
+        guard scene == "now-pinned", var top = all.last else { return all }
+        top.target.isPinned = true
+        return [top] + all.dropLast()
     }
     #endif
 }

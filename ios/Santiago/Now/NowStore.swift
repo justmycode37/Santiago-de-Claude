@@ -40,6 +40,7 @@ final class NowStore {
     @ObservationIgnored private let online: () -> Bool
     /// The last answers, also of the last time the app was open: what is shown without a connection.
     @ObservationIgnored private var kept: NowKept
+    @ObservationIgnored private var pins: NowPins
     @ObservationIgnored private var deletions = NowKept.deletions
     @ObservationIgnored private var tried: [String: Double] = [:]
     /// The last time each card was asked for, counted: an answer of an earlier one comes too late.
@@ -56,7 +57,7 @@ final class NowStore {
         self.finder = finder ?? HereFinder()
         self.engine = engine ?? JourneyEngine(app.kante)
         self.online = online ?? { [weak app] in app?.journeys.isOnline ?? true }
-        kept = .read(defaults)
+        (kept, pins) = (.read(defaults), .read(defaults))
         NowKept.dropGone(defaults, now: min(now(), Date()).timeIntervalSince1970) // (at a simulated later day none goes)
     }
 
@@ -108,11 +109,11 @@ final class NowStore {
             guard let from = s.j.from.place.historyPlace, let to = s.j.to.place.historyPlace else { return nil }
             return .init(id: s.id, from: from, to: to)
         }
-        let wanted = NowTargets.targets(saved: search.saved.list, journeys: journeys, history: search.history.isOn() ? search.history.log.list : [], here: here,
-                                        hour: Self.hour(t), now: ms) { Self.hour(Date(timeIntervalSince1970: $0 / 1000)) }
+        let wanted = NowTargets.targets(pins: pins.list, saved: search.saved.list, journeys: journeys, history: search.history.isOn() ? search.history.log.list : [],
+                                        here: here, hour: Self.hour(t), now: ms) { Self.hour(Date(timeIntervalSince1970: $0 / 1000)) }
         let targets = inOrder ? wanted : NowTargets.keepingOrder(cards.map(\.target), wanted)
         if targets == cards.map(\.target) { return }
-        cards = targets.prefix(NowTargets.most).map { target in
+        cards = targets.map { target in
             if var old = cards.first(where: { $0.id == target.id }) { old.target = target; return old }
             guard let k = kept.answers[target.id] else { return Card(target: target) }
             return Card(target: target, options: k.options, asked: k.asked, from: k.from)
@@ -168,14 +169,39 @@ final class NowStore {
     }
 
     /// Removed by hand: nothing of it stays here either.
-    func forget(_ id: String) {
+    /// - Returns: its pin, for `cameBack`
+    @discardableResult
+    func forget(_ id: String) -> NowPins.Gone {
+        let gone = cards.first { $0.id == id }.map { pins.remove($0.target) } ?? []
+        if !gone.isEmpty { pins.write(defaults) }
         (kept.answers[id], tried[id]) = (nil, nil)
         cards.removeAll { $0.id == id }
         kept.write(defaults, now: now().timeIntervalSince1970)
+        return gone
+    }
+
+    /// On top of all others, until it is unpinned.
+    func pin(_ t: NowTarget) {
+        pins.add(t)
+        pins.write(defaults)
+        update()
+    }
+
+    /// Back among the others, where it belongs now.
+    /// - Returns: its pin where it has no card without it (nothing but the pin kept it, or there are four others): for `cameBack`
+    func unpin(_ t: NowTarget) -> NowPins.Gone? {
+        let gone = pins.remove(t)
+        pins.write(defaults)
+        update(inOrder: true)
+        return cards.contains { NowTargets.isSame($0.target.to, t.to) } ? nil : gone
     }
 
     /// "Undo": its card is there at once, not with the next turn of `run`, and asked for again.
-    func cameBack() {
+    func cameBack(_ gone: NowPins.Gone = []) {
+        if !gone.isEmpty {
+            pins.restore(gone)
+            pins.write(defaults)
+        }
         update()
         Task { await refresh() }
     }
