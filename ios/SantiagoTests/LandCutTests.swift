@@ -80,6 +80,23 @@ import Testing
         for (p, q) in zip(a, b) { #expect(abs(p.x - q.x) <= 1 && abs(p.y - q.y) < 0.11) }
     }
 
+    /// The step round a cut is a wall, and the ground's picture is not drawn down it; the level land inside is none, nor the land outside.
+    @Test func theStepOfACutIsAWall() throws {
+        let cut = try #require(LandCut(most: 3450, least: nil, polygon: Self.shape.map { Self.place($0.0, $0.1) })), blob = try Self.land()
+        #expect(try #require(LandMesh(blob)).points.allSatisfy { $0.wall == 0 })
+        let m = try #require(LandMesh(LandCut.apply([cut], to: blob, Self.key))), rect = LandGrid.rect(Self.key), metre = LocalFrame(CLLocationCoordinate2D(latitude: 46.5475, longitude: 7.985)).metre
+        func place(_ p: LandMesh.Point) -> SIMD3<Double> { SIMD3(Double(p.x) / 32767 * rect.width / metre, Double(p.y) / 32767 * rect.height / metre, Double(m.low) + Double(p.h) / 65535 * Double(m.range)) }
+        var steps = 0, isAll = true, near: Set<UInt32> = []
+        for t in stride(from: 0, to: Int(m.parts[16].first), by: 3) {
+            let c = [m.triangles[t], m.triangles[t + 1], m.triangles[t + 2]], p = c.map { place(m.points[Int($0)]) }, n = simd_cross(p[1] - p[0], p[2] - p[0]), high = p.map(\.z).max()! - p.map(\.z).min()!, slope = simd_length(SIMD2(n.x, n.y)) / max(1e-9, abs(n.z))
+            // (just at a metre and at 60° it may be either)
+            if slope > 1.6, high > 0.9 { near.formUnion(c) }
+            if slope > 1.9, high > 1.1 { steps += 1; isAll = isAll && c.allSatisfy { m.points[Int($0)].wall == 2 } }
+        }
+        #expect(steps > 20 && isAll)
+        #expect(m.points.indices.allSatisfy { m.points[$0].x >= LandMesh.hang || m.points[$0].wall == 0 || near.contains(UInt32($0)) })
+    }
+
     @Test func otherTilesStayAsTheyAre() throws {
         let blob = try Self.land(), away = LandGrid.key(16, CLLocationCoordinate2D(latitude: 46.6, longitude: 7.985))
         let cut = try #require(LandCut(most: 3450, least: nil, polygon: Self.shape.map { Self.place($0.0, $0.1) }))

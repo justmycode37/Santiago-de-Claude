@@ -11,8 +11,20 @@ nonisolated struct LandMesh: Sendable {
     /// 8 bytes. x and y are 0…32767 from the north-west; the highest bit of x says "skirt". h: 0…65535 of `range`.
     struct Point: BitwiseCopyable, Sendable {
         var x: UInt16, y: UInt16, h: UInt16
-        /// How far the way up leans to the east and to the north, −127…127.
+        /// How far the way up leans to the east and to the north, −127…127. The lowest bit of the two says how much of a wall the point is a part of (`wall`), so a new lean is always made with `lean(_:wall:)`.
         var lean: SIMD2<Int8>
+
+        /// How much of a wall the point is a part of, in thirds: 0…3.
+        var wall: Int { Int(lean.x & 1) << 1 | Int(lean.y & 1) }
+
+        /// The nearest numbers that say that much of a wall, at most 1/127 off. (Beside its triangles a tile's lean goes on beyond all measure, where they do not cover it.)
+        @inline(__always) static func lean(_ way: SIMD2<Float>, wall: Int = 0) -> SIMD2<Int8> {
+            func near(_ v: Float, _ odd: Float) -> Int8 {
+                let x = ((v * 127 - odd) / 2).rounded() * 2 + odd, most = 126 + odd
+                return x > -most ? x < most ? Int8(x) : Int8(most) : x.isNaN ? Int8(odd) : Int8(-most)
+            }
+            return SIMD2(near(way.x, Float(wall >> 1 & 1)), near(way.y, Float(wall & 1)))
+        }
     }
 
     /// A sixteenth of the tile: its triangles, and the box round them (as in `Point`, heights in metres).
@@ -22,7 +34,7 @@ nonisolated struct LandMesh: Sendable {
         var low: Float = 0, high: Float = 0
     }
 
-    static let version = 7
+    static let version = 8
     static let side = 4, full: Float = 32767, hang: UInt16 = 0x8000
 
     var low: Float, range: Float
@@ -61,7 +73,7 @@ nonisolated struct LandMesh: Sendable {
                 lean = SIMD2(simd_dot(ups[i], e), simd_dot(ups[i], o))
             }
             points.append(Point(x: mesh.u[i], y: UInt16(max(0, min(32767, y.rounded()))), h: UInt16((Float(mesh.h[i]) / 32767 * 65535).rounded()),
-                                lean: SIMD2(Int8((lean.x * 127).rounded()), Int8((lean.y * 127).rounded()))))
+                                lean: Point.lean(lean)))
         }
 
         if !ups.isEmpty, key.level >= 10 {
@@ -175,13 +187,16 @@ nonisolated struct LandMesh: Sendable {
     private static func between(_ p: Point, _ q: Point, _ t: Double) -> Point {
         func mix(_ a: Double, _ b: Double) -> Double { (a + (b - a) * t).rounded() }
         return Point(x: UInt16(mix(Double(p.x), Double(q.x))), y: UInt16(mix(Double(p.y), Double(q.y))), h: UInt16(mix(Double(p.h), Double(q.h))),
-                     lean: SIMD2(Int8(mix(Double(p.lean.x), Double(q.lean.x))), Int8(mix(Double(p.lean.y), Double(q.lean.y)))))
+                     lean: Point.lean((SIMD2<Float>(p.lean) + (SIMD2<Float>(q.lean) - SIMD2<Float>(p.lean)) * Float(t)) / 127, wall: Int(mix(Double(p.wall), Double(q.wall)))))
     }
 
     /// The ways up on walls, evened out. There swisstopo's points stand in a zigzag of the wall's upper and its lower edge, and each looks another way: drawn so, a cliff
     /// is a comb. So where the land is steeper than 50° the way up is that of its heights, smoothed over some 8 m. Less steep land takes a good half of it near by, so that
     /// ridges and edges are rounded by the light and slopes are quiet. Short, low slopes in otherwise even land (quays, ramps, dams of up to some 5 m) have next to no light of
     /// their own: they are a few rough triangles, and drew bright streaks along every river in a town. The shape stays as it is. Points at the tile's edge keep theirs, which the neighbour has too.
+    ///
+    /// Near by it also says what is a wall (`Point.wall`): there the ground's picture, which is from above, is not drawn. That is land with more height within 2.5 m to each side than the slope round it gives, from 1.6 m on. The upper edge is
+    /// none of it, or the street there would have the zigzag that edge has in swisstopo's mesh.
     static func calm(_ points: inout [Point], _ triangles: [UInt32], range: Float, wide: Double, tall: Double) {
         let side = 96, n = side + 1, isNear = max(wide, tall) / Double(side) < 7
         guard Double(range) > (isNear ? 1.5 : min(wide, tall) / 40) else { return }
@@ -205,6 +220,7 @@ nonisolated struct LandMesh: Sendable {
         } }
         for i in 1..<n * n where field[i].isNaN { field[i] = field[i - 1] }
         guard !field[0].isNaN else { return }
+        let heights = isNear ? field : []
         // …smoothed, twice each way…
         let (dx, dy) = (Float(wide) / Float(side), Float(tall) / Float(side))
         func smooth(_ field: inout [Float], _ stride: Int, _ across: Int, _ cell: Float, _ metres: Float) {
@@ -253,25 +269,89 @@ nonisolated struct LandMesh: Sendable {
             let (w, e, o, s) = (max(0, x - 1), min(side, x + 1), max(0, y - 1), min(side, y + 1))
             return SIMD2((field[y * n + e] - field[y * n + w]) / (Float(e - w) * dx), (field[o * n + x] - field[s * n + x]) / (Float(s - o) * dy))
         }
+        // (for walls also the land smoothed over some 2 m, and how far round a place they are looked for)
+        let hasWalls = isNear && height.contains { $0 > Walls.from }, round = max(2.5, dx, dy)
+        var crisp = hasWalls ? heights : []
+        if hasWalls { smooth(&crisp, 1, n, dx, 1); smooth(&crisp, n, 1, dy, 1) }
+        /// Of a place in cells, as high as that, with the slope round it, and its own.
+        func wall(_ u: Float, _ v: Float, _ own: Float, _ g: SIMD2<Float>, _ steep: Float) -> Int {
+            var (low, high) = (own, own)
+            for y in max(0, Int((v - round / dy).rounded(.up)))...min(side, Int(v + round / dy)) {
+                let away = (Float(y) - v) * dy, wide = max(0, round * round - away * away).squareRoot() / dx, from = max(0, Int((u - wide).rounded(.up))), to = min(side, Int(u + wide))
+                if from <= to { for x in from...to { let h = heights[y * n + x]; low = min(low, h); high = max(high, h) } }
+            }
+            return Walls.share(high - low, given: 2 * round * min(3, simd_length(g)), below: high - own, steep: steep)
+        }
         for i in points.indices where points[i].x > 0 && points[i].x < 32767 && points[i].y > 0 && points[i].y < 32767 {
             let (u, v) = (Float(points[i].x) / step, Float(points[i].y) / step), x = min(side - 1, Int(u)), y = min(side - 1, Int(v)), (fx, fy) = (u - Float(x), v - Float(y))
             func lie(_ f: [Float]) -> SIMD2<Float> { (slope(f, x, y) * (1 - fx) + slope(f, x + 1, y) * fx) * (1 - fy) + (slope(f, x, y + 1) * (1 - fx) + slope(f, x + 1, y + 1) * fx) * fy }
-            var g = lie(field)
+            var g = lie(field), way = SIMD2<Float>(points[i].lean) / 127, part = 0
+            if hasWalls, height[y * n + x] > Walls.from, case let steep = simd_length(lie(crisp)), steep > Walls.steep { part = wall(u, v, Float(points[i].h) * scale, g, steep) }
             if isNear {
                 let k = max(0, min(1, (10 - height[y * n + x]) / 5))
                 if k > 0 {
                     g += (lie(even) - g) * k
-                    let up = 1 / (1 + simd_length_squared(g)).squareRoot(), new = SIMD2<Float>(Float(points[i].lean.x), Float(points[i].lean.y)) / 127 * (1 - k) - g * up * k
-                    points[i].lean = SIMD2(Int8((new.x * 127).rounded()), Int8((new.y * 127).rounded()))
+                    way = way * (1 - k) - g / (1 + simd_length_squared(g)).squareRoot() * k
                 }
             }
             let up = 1 / (1 + simd_length_squared(g)).squareRoot(), t = max(0, min(1, (0.643 - up) / 0.18)), s = max(0, min(1, (0.998 - up) / 0.03)), much = max(t * t * (3 - 2 * t), soft * s)
-            guard much > 0 else { continue }
-            let old = SIMD2<Float>(Float(points[i].lean.x), Float(points[i].lean.y)) / 127
-            var new = old * (1 - much) - g * up * much
-            let l = simd_length(new)
-            if l > 1 { new /= l }
-            points[i].lean = SIMD2(Int8((new.x * 127).rounded()), Int8((new.y * 127).rounded()))
+            if much > 0 { way = way * (1 - much) - g * up * much }
+            let l = simd_length(way)
+            points[i].lean = Point.lean(l > 1 ? way / l : way, wall: part)
+        }
+        guard isNear else { return }
+        // The points at the tile's edges go by the heights along that edge alone, which the neighbour has too; and what lies in a corner, in four tiles, is no wall.
+        for edge in 0..<4 {
+            let line = points.indices.filter { edge < 2 ? points[$0].y == (edge == 0 ? 0 : 32767) : points[$0].x == (edge == 2 ? 0 : 32767) }.map { (i: $0, at: Float(edge < 2 ? points[$0].x : points[$0].y) / full, height: Float(points[$0].h) * scale) }.sorted { $0.at < $1.at }
+            for (p, wall) in zip(line, Walls.along(line.map { ($0.at, $0.height) }, Float(edge < 2 ? wide : tall))) where p.at > 0 && p.at < 1 { points[p.i].lean = Point.lean(SIMD2<Float>(points[p.i].lean) / 127, wall: wall) }
+        }
+    }
+
+    /// How much of a wall a place is a part of, by the land round it.
+    nonisolated enum Walls {
+        /// Metres a wall is higher than the slope it stands in, at least; and from where on it is one in full.
+        static let from: Float = 1.6, full: Float = 3
+        /// Metres down for each metre at least (32°).
+        static let steep: Float = 0.62
+
+        static func ease(_ a: Float, _ b: Float, _ x: Float) -> Float { let t = max(0, min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t) }
+
+        /// - Parameters:
+        ///   - drop: metres from the lowest to the highest place within 2.5 m
+        ///   - given: how many of them the slope round it gives anyway (of a cliff not all, or it would be none)
+        ///   - below: how far the place itself is below the highest: the upper edge is no part of the wall
+        ///   - steep: metres down for each metre there, over some 2 m
+        /// - Returns: thirds
+        static func share(_ drop: Float, given: Float, below: Float, steep: Float) -> Int {
+            drop <= from ? 0 : Int((ease(from, full, drop - given) * ease(0.05, 0.25, below / drop) * (1 - ease(0.55, 0.85, 1 / (1 + steep * steep).squareRoot())) * 3).rounded())
+        }
+
+        /// The same along one edge of a tile, `long` metres, in order.
+        static func along(_ line: [(at: Float, height: Float)], _ long: Float) -> [Int] {
+            let none = [Int](repeating: 0, count: line.count), count = 192, step = long / Float(count)
+            guard line.count > 1, let low = line.map(\.height).min(), let high = line.map(\.height).max(), high - low > from else { return none }
+            var even: [Float] = [], k = 0
+            for i in 0...count {
+                let t = Float(i) / Float(count)
+                while k < line.count - 2, line[k + 1].at < t { k += 1 }
+                let (a, b) = (line[k], line[k + 1])
+                even.append(a.height + (b.height - a.height) * max(0, min(1, (t - a.at) / max(1e-9, b.at - a.at))))
+            }
+            func window(_ i: Int, _ reach: Int) -> ClosedRange<Int> { max(0, i - reach)...min(count, i + reach) }
+            func cells(_ metres: Float) -> Int { max(1, Int((metres / step).rounded())) }
+            /// Metres up for each metre, of the heights smoothed over so many to each side.
+            func slope(_ i: Int, _ reach: Int) -> Float {
+                func mean(_ i: Int) -> Float { var sum: Float = 0; for j in i - reach...i + reach { sum += even[max(0, min(count, j))] }; return sum / Float(2 * reach + 1) }
+                let (a, b) = (max(0, i - 1), min(count, i + 1))
+                return (mean(b) - mean(a)) / (Float(b - a) * step)
+            }
+            let reach = cells(2.5)
+            return line.map { p in
+                let t = max(0, min(1, p.at)) * Float(count), i = min(count - 1, Int(t)), f = t - Float(i)
+                func between(_ v: (Int) -> Float) -> Float { v(i) * (1 - f) + v(i + 1) * f }
+                let top = between { even[window($0, reach)].max()! }, drop = top - between { even[window($0, reach)].min()! }
+                return share(drop, given: 2 * Float(reach) * step * min(3, abs(between { slope($0, cells(6)) })), below: top - p.height, steep: abs(between { slope($0, cells(1)) }))
+            }
         }
     }
 
@@ -395,7 +475,11 @@ nonisolated final class LandSheet: Sendable {
         if short { blob.read(3, as: UInt16.self) { t in body { Int(t[$0]) } } } else { blob.read(3, as: UInt32.self) { t in body { Int(t[$0]) } } }
     }
 
-    struct Spot { var height: Float, lean: SIMD2<Float> }
+    struct Spot {
+        var height: Float, lean: SIMD2<Float>
+        /// How much of a wall it is a part of, thirds.
+        var wall: Float = 0
+    }
 
     /// The land at a point of the tile, 0…1 from the west and from the north (beyond that its nearest edge).
     func spot(_ x: Double, _ y: Double) -> Spot? {
@@ -444,7 +528,7 @@ nonisolated final class LandSheet: Sendable {
                 let kw = 1 - ku - kv
                 let h = ku * Float(a.pointee.h) + kv * Float(b.pointee.h) + kw * Float(c.pointee.h)
                 let east = ku * Float(a.pointee.lean.x) + kv * Float(b.pointee.lean.x) + kw * Float(c.pointee.lean.x), up = ku * Float(a.pointee.lean.y) + kv * Float(b.pointee.lean.y) + kw * Float(c.pointee.lean.y)
-                return Spot(height: low + h / 65535 * range, lean: SIMD2(east / 127, up / 127))
+                return Spot(height: low + h / 65535 * range, lean: SIMD2(east / 127, up / 127), wall: ku * Float(a.pointee.wall) + kv * Float(b.pointee.wall) + kw * Float(c.pointee.wall))
             }
         }
     }
@@ -456,6 +540,7 @@ nonisolated final class LandSheet: Sendable {
 /// A point of the land on the graphics chip, 12 bytes: `LandMesh.Point`, and the same place on the next coarser level. `LandShader` reads it.
 nonisolated struct LandVertex: BitwiseCopyable, Sendable {
     var x: UInt16, y: UInt16, h: UInt16
+    /// With `LandMesh.Point.wall` in its lowest bits, as the one below.
     var lean: SIMD2<Int8>
     /// Metres the coarser level is above this one here.
     var step: Float16
@@ -478,8 +563,8 @@ nonisolated extension LandSheet {
         }
     }
 
-    /// (beside its triangles a tile's lean goes on beyond all measure, where they do not cover it)
-    @inline(__always) private static func byte(_ v: Float) -> Int8 { v > -127 ? v < 127 ? Int8(v.rounded()) : 127 : v.isNaN ? 0 : -127 }
+    /// The coarser tile's way up at a spot, with how much of a wall it is there.
+    @inline(__always) private static func lean(_ s: LandSheet.Spot) -> SIMD2<Int8> { LandMesh.Point.lean(s.lean, wall: s.wall > 0 ? s.wall < 3 ? Int(s.wall + 0.5) : 3 : 0) }
 
     private func write(_ out: UnsafeMutablePointer<LandVertex>, _ above: LandSheet, _ over: UnsafePointer<LandMesh.Point>, _ small: UnsafePointer<UInt16>?, _ big: UnsafePointer<UInt32>?) -> Steps {
         var steps = Steps(), all: [Float] = []
@@ -498,7 +583,7 @@ nonisolated extension LandSheet {
                     let isEnd = i < lidPoint && p[i - 1].x == q.x && p[i - 1].y == q.y
                     if !isEnd, let s = (i < lidPoint ? nil : above.find(u, w, over, small, big, isLid: true)) ?? above.find(u, w, over, small, big) {
                         v.step = Float16(s.height - (low + Float(q.h) * toMetres))
-                        v.leanAbove = SIMD2(Self.byte(s.lean.x * 127), Self.byte(s.lean.y * 127))
+                        v.leanAbove = Self.lean(s)
                     }
                     out[i] = v
                     i += 1
@@ -507,7 +592,8 @@ nonisolated extension LandSheet {
                 if let s = above.find(u, w, over, small, big) {
                     let step = s.height - (low + Float(q.h) * toMetres), away = step < 0 ? -step : step
                     v.step = Float16(step)
-                    v.leanAbove = SIMD2(Self.byte(s.lean.x * 127), Self.byte(s.lean.y * 127))
+                    // (between three points: beside them it goes on without end)
+                    v.leanAbove = Self.lean(s)
                     if away > steps.most { steps.most = away }
                     if x == 0 || x == 32767 || q.y == 0 || q.y == 32767, away > steps.edge { steps.edge = away }
                     if i & 3 == 0 { all.append(away) }
