@@ -387,6 +387,11 @@
   :root[data-look] .look-shell .look-plus::before { transition: opacity .2s ease !important; }
 }
 
+/* Over a place, the hikes and the ski day a phone has the search field at the top: it leaves the button beside it free */
+@media (max-width: 699px) {
+  :root[data-look] body:is(.places-open, .hikes-open, .skiday-open):not(.searching, .journey-mode) .search-wrap .trip { margin-right: 60px; margin-top: -5px; }
+}
+
 /* Settings: what only the old look has */
 :root[data-look] .set-row:has([data-setting="alternativeSettings"]) { display: none; }
 
