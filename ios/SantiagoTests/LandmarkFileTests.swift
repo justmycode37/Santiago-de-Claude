@@ -128,16 +128,13 @@ struct LandmarkFileTests {
         }
     }
 
-    /// Bridges with no end on the land.
-    private nonisolated static let noEnds = ["taminabruecke": "the survey has other bridges go on at both ends"]
-
     /// Where a bridge's deck ends on the land its street, path or track goes on from edge to edge of it, as high as it is, and becomes as wide there as the ground's picture has it: measured in the app's own mesh, against the model.
     /// (On flat land: how that lies there the app only knows when it has it.)
     @Test func aBridgesDeckGoesOverIntoItsWay() throws {
         let bridges = try #require(BridgeTests.whole), list = try #require(Self.index), ends = list.ends, pieces = Dictionary(bridges.file.pieces.indices.map { (bridges.file.pieces[$0].id, $0) }) { a, _ in a }
         var before = SIMD2<Double>.zero, after = SIMD2<Double>.zero, count = 0, none = 0, with: Set<String> = []
         for e in list.landmarks where e.bridge == true {
-            #expect(e.ends?.isEmpty == false || Self.noEnds[e.id] != nil, "\(e.id): the app does not know where its deck ends, which would be a straight cut: make the list anew (`make.index()`, ios/docs/landmarks.md)")
+            #expect(e.ends?.isEmpty == false, "\(e.id): the app does not know where its deck ends, which would be a straight cut: make the list anew (`make.index()`, ios/docs/landmarks.md)")
             let f = try LandmarkFile(file(e.id)), s = LandmarkFile.stretch(latitude: f.origin.latitude), frame = LocalFrame(f.origin), top = try Top(f)
             for end in e.ends ?? [] {
                 let id = try #require(UInt32(end.piece, radix: 16)), n = try #require(pieces[id]), p = bridges.file.pieces[n]
