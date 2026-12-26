@@ -27,7 +27,7 @@ card leaves its title out if there is no room (`TourGuide`), and "Skip" and the 
 
 | | |
 |---|---|
-| `zurich` | along the platform; the card says the sector of the door to get in at |
+| `zurich` | along the platform; the card says the platform, the train and when it leaves |
 | `walensee` | near Unterterzen the IC 3 comes along the shore, over it and the lake the Churfirsten, and all of them in the water |
 | `chur` | "Get off at Chur", then across the platform to the IR 38 |
 | `landwasser` | the train goes over the viaduct and into the tunnel in the rock face, the camera rises |

@@ -241,7 +241,7 @@ struct TourGuide: View {
         let first = ShownLine(category: "IC", number: "3", operator: "SBB"), second = ShownLine(category: "IR", number: "38", operator: "RhB"), chur = TourTrips.change.name, there = TourTrips.there.name
         return switch card {
         case .platform:
-            g(.walk) { ($0.place, $0.line, $0.toward, $0.leaves, $0.cue) = (Guidance.sign(.platform, trip.platform), first, chur, String(localized: "in \(6) min"), String(localized: "Get on at the nearest door · sector \("D")")) }
+            g(.walk) { ($0.place, $0.line, $0.toward, $0.leaves) = (Guidance.sign(.platform, trip.platform), first, chur, String(localized: "in \(6) min")) }
         case .train: g(.ride) { ($0.place, $0.line, $0.arrivesAt) = (chur, first, trip.change) }
         case .getOff: g(.alight) { ($0.place, $0.line, $0.alight, $0.arrivesAt) = (chur, first, true, trip.change) }
         case .change:
