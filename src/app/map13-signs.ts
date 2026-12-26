@@ -40,6 +40,8 @@ export const DROP = 'M-8 8A8 8 0 0 1 8 8C8 13 2.6 18.2 .9 19.7Q0 20.3 -.9 19.7C-
 const WAYS: Record<string, string> = {
   stairs: 'M-5 4.5h2.6v-3h2.6v-3h2.6v-3h2', escalator: 'M-4.5 4h2l6-7h1.5M1.5 4.5l3-3M4.5 4.5v-3h-3', ramp: 'M-5 4h2l6-7h2', lift: 'M-4-5h8v10h-8zM-2-1l2-2 2 2M-2 1.4l2 2 2-2',
 };
+/** Down a slope, bent forward, a pole behind. */
+const SKIER = 'M2.5 15.5L20.5 21.8M12.4 9L8 11.4L12.6 14.2L10.6 18.2M12.4 9L15.4 11.6L19 11.6M8 11.4L3.4 9.6';
 /** `parts`: the id cut at its bars. null: not one of the look's own, the app draws it as before. */
 export function sign13(parts: string[], dark: boolean): Sign | null {
   const t = TONES[dark ? 'dark' : 'light'], [kind, name = ''] = parts;
@@ -105,6 +107,13 @@ export function sign13(parts: string[], dark: boolean): Sign | null {
         line(c, path, t.ink, 2.3);
       }) : null;
     }
+    case 'area': return sign(28, 28, 6, (c) => { // a ski or bike area from afar
+      sheet(c, 28, 28, 14, t);
+      c.translate(6.5, 6.5);
+      c.scale(15 / 24, 15 / 24);
+      if (name === 'ski') disc(c, 14.8, 4.2, 2.4, t.ink);
+      line(c, name === 'ski' ? SKIER : MAP_LAYERS.GLYPHS.bike, t.ink, 2.2);
+    });
     case 'arr': return sign(14, 14, 0, (c) => (disc(c, 7, 7, 6.5, t.sheet), line(c, 'M5 3.5L9 7 5 10.5', t.ink, 2))); // (points along the way)
     case 'portal': return sign(14, 13, 0, (c) => [[t.sheet, 4], [t.ink, 1.75]].forEach(([colour, w]) => line(c, 'M3 11V6A4 4 0 0 1 11 6V11', colour as string, w as number)));
     case 'pin': { // where the way begins: the drop in outline

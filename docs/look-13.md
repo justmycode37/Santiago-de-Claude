@@ -80,17 +80,22 @@ last touch (`finish`); without the switch none of the `map13-*.ts` files changes
 
 - **Ground** (`map13-ground.ts`): swisstopo's tiles in the iPhone's greys, its sizes for names and stops, the houses' soft shade.
   The shade is one layer with one strength (`line-layer-opacity`), and `evenShade()` takes the darkest of its lines where they
-  meet; added up they made a grey star at each corner. Names are drawn with the device's own typeface (`ownNames`).
+  meet; added up they made a grey star at each corner. By day all of it keeps 97 % of its light (`SUNLIT`), as the sun on level ground
+  has it there, and rock, tunnels and borders are as quiet as in the iPhone's world (`WORLD`). Names are drawn with the device's own typeface (`ownNames`).
 - **Stops** are swisstopo's points. Of like-named ones within 250 m only one keeps its name (`map13-twins.ts`, a feature state, so no tile is made anew).
 - **Signs** (`map13-signs.ts`): places, stops, badges, platforms and pins, in the sizes of the iPhone's `MapDraw.swift`.
 - **The camera** (`map13-tilt.ts`, `map13-camera.ts`): `pitch: 0` in the app's code means "as the map lies": 45° from zoom 14, flat
   up to 11.5. `cameraForBounds` and `fitBounds` make room for the tilt and keep to what the sheet or the column leaves free.
 - **Houses** (`buildings.ts`, `CLAY`): their true height, one tone for walls and one for roofs, darker at the foot. What a house
   hides of a way shines through it at 0.36, whole and even (`FAINTLY`); the old look leaves out pixels instead.
+  Over the satellite map they are plaster with greyish roofs in both themes (`ON_PHOTO`); the iPhone takes each roof's colour from the photo.
 - **Trees** (`map13-trees.ts`; `map13-tree-file.ts` is without the page): swisstopo's own trees as clay, loaded once the map and
   its first houses stand, fewer and simpler the further away. Not over the satellite map. Unlike the iPhone's, crowns are not moved out of houses.
 - **A journey** (`map13-route.ts`): the only drawing of it. No pin at the start while you stand within 60 m of it (`startPin`).
 - **Ski and bike add-ons** (`map13-sport.ts`): small white signs from zoom 13.2, no streets, at 0.35 to 0.45 while a journey lies over them.
+  From 8.5 to 12.5 each area is one sign with its name, the larger first and 58 points apart (`areaSigns13`); a tap goes there.
+- **Keys and calm**: on the map the arrows move it, + and - zoom, Shift with the arrows turns and tilts. With reduced motion it jumps
+  instead of flying, and houses stand at once.
 - **The credit** (`map13-credit.ts`) fades after 5 s or with the first touch; the sources stay in Settings, "Map sources & licences".
 - **Slow frames** (`map13-pace.ts`): when 30 % of the last 45 frames took over 28 ms, it goes down a level, up to three times:
   fewer houses (1, 0.75, 0.55, 0.4 of the most), fewer trees and, from the second, at most 1.5 pixels a point. After 600 calm

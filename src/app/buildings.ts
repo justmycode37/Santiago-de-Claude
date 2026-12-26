@@ -18,7 +18,7 @@ import {
 import type { BuildingsAbort, BuildingsAnswer, BuildingsAsk, BuildingsDecoderAsk } from './buildings-worker.ts';
 declare const __BUILDINGS_WORKER__: string | undefined, __DRACO_JS__: string | undefined, __DRACO_WASM__: string | undefined, __STATION_BUILDINGS__: string | undefined;
 
-export const LAYER = 'buildings', RISE_MS = 450, STATION_MARK = 1e5, GONE_MARK = 4e5;
+export const LAYER = 'buildings', RISE_MS = lookIs13() && matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : 450, STATION_MARK = 1e5, GONE_MARK = 4e5;
 export const ease = (t: number) => t * t * (3 - 2 * t), risen = (from = MIN_ZOOM) => ramp(map.getPitch(), FLAT, RISEN) * ramp(map.getZoom(), from - 0.5, from + 0.5);
 const XRAY_LAYER = 'xray', MIN_ZOOM = 15, FLAT = 3, RISEN = 16, RADIUS = 1100, RADIUS_MIN = 420, RADIUS_MAX = 1500, MAX_CELLS = 64, MIN_CELL_PX = 36;
 const SAVE_RADIUS = 300, SAVE_CELLS = 12, MAX_TRIANGLES = 320_000, KEEP_CELLS = 140, KEEP_BYTES = 28e6, PICK_MS = 300, PARALLEL = 4, UPLOAD_BYTES = 400_000;
@@ -361,6 +361,9 @@ export const LOOKS = look13 ? CLAY_LOOKS : {
   light: { wall: [0.925, 0.918, 0.905], roof: [0.83, 0.815, 0.795], ground: [0.95, 0.945, 0.93], station: 0.84 },
   dark: { wall: [0.25, 0.275, 0.335], roof: [0.17, 0.185, 0.225], ground: [0.12, 0.13, 0.16], station: 1.5 },
 } as const;
+/** Over the photo in the new look: plaster and roofs of the tone the photos have in the middle of a village, in both themes (the iPhone takes each roof's from the photo itself). */
+const ON_PHOTO = { wall: [0.71, 0.7, 0.67], roof: [0.63, 0.6, 0.57], ground: [0.45, 0.46, 0.41], station: 1.05 } as const;
+export const lookNow = () => (look13 && document.documentElement.dataset.mapView === 'satellite' ? ON_PHOTO : LOOKS[currentTheme()]);
 export function program(g: WebGL2RenderingContext, vs: string, fs: string, uniforms: string[]): Program {
   const p = g.createProgram()!;
   let built = false;
@@ -558,7 +561,7 @@ function drawMask(g: WebGL2RenderingContext, args: maplibregl.CustomRenderMethod
 }
 function draw(g: WebGL2RenderingContext) {
   if (!S.prog || !S.seeProg || !S.frame.length) return;
-  const now = performance.now(), look = LOOKS[currentTheme()], middle = centerLL(), r = radius(), cam = eye();
+  const now = performance.now(), look = lookNow(), middle = centerLL(), r = radius(), cam = eye();
   glCaps(g, [g.DEPTH_TEST], [g.BLEND, g.CULL_FACE, g.STENCIL_TEST]);
   g.depthMask(true);
   let rising = false, crossed = 0;
