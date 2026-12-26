@@ -24,11 +24,14 @@ final class SkiDayTests: XCTestCase {
 
         let find = app.searchFields["Search ski areas"]
         XCTAssertTrue(find.waitForExistence(timeout: 20), "the ski areas")
+        XCTAssertTrue(app.staticTexts["Worth a day"].waitForExistence(timeout: 10), "the larger areas first")
         rest(of: find)
         find.tap()
         find.typeText("hoch-ybrig")
         let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Hoch-Ybrig'")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.staticTexts["Worth a day"].exists, "while one types there is one list")
+        keep(app, "typing")
         row.tap()
 
         // its Ski day: from where, and by when
@@ -36,9 +39,7 @@ final class SkiDayTests: XCTestCase {
         XCTAssertTrue(until { self.onTop(app.buttons.matching(from)) != nil }, "Ski day of the area")
         XCTAssertTrue(app.staticTexts["Hoch-Ybrig"].firstMatch.exists)
         XCTAssertNil(onTop(app.navigationBars.buttons), "a ‹ of the system lies over its head")
-        let picture = XCTAttachment(screenshot: app.screenshot())
-        picture.lifetime = .keepAlways
-        add(picture)
+        keep(app, "ski day")
         // another start can be chosen (the first ✕ there ends the typing, the next one the page)
         if let from = onTop(app.buttons.matching(from)) { rest(of: from); from.tap() }
         let start = app.searchFields["Search a start"], cancel = app.buttons.matching(identifier: "Cancel"), close = app.buttons.matching(identifier: "Close")
@@ -58,6 +59,13 @@ final class SkiDayTests: XCTestCase {
             sleep(1)
         }
         XCTAssertFalse(app.searchFields.firstMatch.exists, "the list can be closed")
+    }
+
+    @MainActor private func keep(_ app: XCUIApplication, _ name: String) {
+        let picture = XCTAttachment(screenshot: app.screenshot())
+        picture.name = name
+        picture.lifetime = .keepAlways
+        add(picture)
     }
 
     /// The one that can be tapped: the pages behind have buttons called the same.

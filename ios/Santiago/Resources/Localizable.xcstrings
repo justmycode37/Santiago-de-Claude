@@ -55290,6 +55290,28 @@
         }
       }
     },
+    "Worth a day": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lohnen sich für einen Tag"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Idéal pour une journée"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ideali per una giornata"
+          }
+        }
+      }
+    },
     "Written anew in Swift, and only the part that reads them.": {
       "localizations": {
         "de": {

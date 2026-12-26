@@ -26,6 +26,19 @@ nonisolated struct ExploreRow: Identifiable, Hashable, Sendable {
     var km: Double?
     var place: ExploreData.Trip?
 
+    /// The larger ski areas that can be reached for a day, the best first, as Explore suggests them (`ExploreQuestion.skiScore`; the way is guessed
+    /// from how far it is).
+    @concurrent
+    static func worthADay(in data: ExploreData, here: SportPoint, most: Int = 5) async -> [ExploreRow] {
+        data.ski.compactMap { a -> (row: ExploreRow, score: Double)? in
+            guard a.lifts >= 5, let door = a.door else { return nil }
+            let km = SportGeo.distM(here, door) / 1000, minutes = ExploreQuestion.guess(km: km)
+            guard minutes <= ExploreQuestion.longestWay(toSkiAt: a.lifts) else { return nil }
+            return (ExploreRow(id: a.id, title: a.name, line: ExploreText.area(a, .ski), km: km), ExploreQuestion.skiScore(lifts: a.lifts, minutes: minutes))
+        }
+        .sorted { ($0.score, $0.row.title) < ($1.score, $1.row.title) }.prefix(most).map(\.row)
+    }
+
     /// All of a list that have every word of the search, the nearest first.
     @concurrent
     static func find(_ list: ExploreList, in data: ExploreData, query: String = "", isBarrierFree: Bool = false, here: SportPoint) async -> [ExploreRow] {

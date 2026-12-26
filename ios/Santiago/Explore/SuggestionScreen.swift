@@ -9,6 +9,7 @@ struct SuggestionScreen: View {
     @Environment(Outdoors.self) private var outdoors
     @Environment(\.photoZoom) private var zoom
     @Environment(\.accessibilityReduceMotion) private var still
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var data = ExploreData()
     @State private var now = AppClock.now
     @State private var opened = AppClock.now
@@ -42,7 +43,12 @@ struct SuggestionScreen: View {
                         facts
                     }
                     .padding(.horizontal, 20).padding(.top, -20)
-                    more.padding(.horizontal, 20)
+                    VStack(spacing: 10) {
+                        // (two buttons in very large text would lie over half the page: one stays at its foot)
+                        if suggestion.kind == .ski, typeSize.isAccessibilitySize { row("Plan a ski day", symbol: "calendar", action: planSkiDay) }
+                        row(moreTitle, symbol: suggestion.kind.symbol) { app.open(suggestion, in: data) }
+                    }
+                    .padding(.horizontal, 20)
                     if suggestion.kind != .event { OutdoorAttribution(text: suggestion.kind == .hike ? Wanderland.attribution : ExploreText.attribution).padding(.horizontal, 20) }
                 }
                 .padding(.top, -safe.top)
@@ -50,7 +56,7 @@ struct SuggestionScreen: View {
             }
             .softEdges()
             .scrollEdgeEffectHidden(isUnderClock, for: .top)
-            .safeAreaBar(edge: .bottom, spacing: 0) { FootBar(title: "Directions", stacks: suggestion.kind == .ski) { plan() } others: { if suggestion.kind == .ski { skiDay } } }
+            .safeAreaBar(edge: .bottom, spacing: 0) { FootBar(title: "Directions", stacks: suggestion.kind == .ski) { plan() } others: { if suggestion.kind == .ski, !typeSize.isAccessibilitySize { skiDay } } }
         }
         .navigationTitle(Text(verbatim: ExploreText.name(suggestion)))
         .toolbarTitleDisplayMode(.inline)
@@ -89,11 +95,11 @@ struct SuggestionScreen: View {
         .accessibilityElement(children: .combine)
     }
 
-    private var more: some View {
-        Button { app.open(suggestion, in: data) } label: {
+    private func row(_ title: LocalizedStringKey, symbol: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
             HStack(spacing: 12) {
-                Image(systemName: suggestion.kind.symbol).font(.title3).frame(width: 28).accessibilityHidden(true)
-                Text(moreTitle).multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: symbol).font(.title3).frame(width: 28).accessibilityHidden(true)
+                Text(title).multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
                 Image(systemName: "chevron.forward").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary).accessibilityHidden(true)
             }
             .foregroundStyle(.primary)
@@ -129,12 +135,14 @@ struct SuggestionScreen: View {
     // MARK: On from here
 
     private var skiDay: some View {
-        Button {
-            // (one for Saturday is planned for Saturday)
-            if let day = suggestion.day { outdoors.skiDay(suggestion.key)?.be(on: day) }
-            app.open(.outdoor(.skiDay(suggestion.key)))
-        } label: { Text("Plan a ski day").fontWeight(.semibold).lineLimit(1).minimumScaleFactor(0.6).frame(maxWidth: .infinity) }
+        Button(action: planSkiDay) { Text("Plan a ski day").fontWeight(.semibold).lineLimit(1).minimumScaleFactor(0.6).frame(maxWidth: .infinity) }
             .buttonStyle(.feltGlass).buttonBorderShape(.capsule).controlSize(.large).foregroundStyle(.primary)
+    }
+
+    private func planSkiDay() {
+        // (one for Saturday is planned for Saturday)
+        if let day = suggestion.day { outdoors.skiDay(suggestion.key)?.be(on: day) }
+        app.open(.outdoor(.skiDay(suggestion.key)))
     }
 
     private func plan() {

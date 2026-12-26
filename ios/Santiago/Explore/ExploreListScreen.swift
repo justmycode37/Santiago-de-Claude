@@ -15,6 +15,8 @@ struct ExploreListScreen: View {
     /// Hikes and day trips free of barriers only; at first as the settings say.
     @State private var isBarrierFree: Bool?
     @State private var rows: [ExploreRow] = []
+    /// Of the ski areas for a day the best, over all of them.
+    @State private var best: [ExploreRow] = []
     @State private var isReady = false
     private let gallery = ExploreGallery.shared
 
@@ -39,6 +41,7 @@ struct ExploreListScreen: View {
                     }
                 } header: { heading("Your hikes") }
             }
+            if query.isEmpty, !best.isEmpty { Section { ForEach(best, content: row) } header: { heading("Worth a day") } }
             if !rows.isEmpty {
                 Section { ForEach(rows, content: row) } header: { heading("Nearest first") } footer: { footer }
             }
@@ -87,8 +90,9 @@ struct ExploreListScreen: View {
         #endif
         let data = await ExploreData.bundled.value
         let found = await ExploreRow.find(list, in: data, query: query, isBarrierFree: free, here: SportPoint(app.here))
+        let worth = list == .skiDay ? await ExploreRow.worthADay(in: data, here: SportPoint(app.here)) : []
         guard !Task.isCancelled else { return }
-        withAnimation(isReady ? .snappy : nil) { rows = found }
+        withAnimation(isReady ? .snappy : nil) { (rows, best) = (found, worth) }
         isReady = true
     }
 
