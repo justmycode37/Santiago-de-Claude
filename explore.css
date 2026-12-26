@@ -21,6 +21,10 @@
 :root[data-look] .ex-words::before { inset: -28cqh 0 0; background: linear-gradient(to top, color-mix(in srgb, var(--shade) 100%, #FFFFFF) calc(var(--high) + 0cqh), color-mix(in srgb, var(--shade) 98.4%, #FFFFFF) calc(var(--high) + 3.5cqh), color-mix(in srgb, var(--shade) 89.6%, #FFFFFF) calc(var(--high) + 7cqh), color-mix(in srgb, var(--shade) 72.5%, #FFFFFF) calc(var(--high) + 10.5cqh), color-mix(in srgb, var(--shade) 50%, #FFFFFF) calc(var(--high) + 14cqh), color-mix(in srgb, var(--shade) 27.5%, #FFFFFF) calc(var(--high) + 17.5cqh), color-mix(in srgb, var(--shade) 10.4%, #FFFFFF) calc(var(--high) + 21cqh), color-mix(in srgb, var(--shade) 1.6%, #FFFFFF) calc(var(--high) + 24.5cqh), color-mix(in srgb, var(--shade) 0%, #FFFFFF) calc(var(--high) + 28cqh)); }
 :root[data-look] .ex-tile-name::before { inset: 0 0 -45cqh; background: linear-gradient(to bottom, color-mix(in srgb, var(--shade) 100%, #FFFFFF) calc(var(--high) + 0cqh), color-mix(in srgb, var(--shade) 98.4%, #FFFFFF) calc(var(--high) + 5.6cqh), color-mix(in srgb, var(--shade) 89.6%, #FFFFFF) calc(var(--high) + 11.2cqh), color-mix(in srgb, var(--shade) 72.5%, #FFFFFF) calc(var(--high) + 16.9cqh), color-mix(in srgb, var(--shade) 50%, #FFFFFF) calc(var(--high) + 22.5cqh), color-mix(in srgb, var(--shade) 27.5%, #FFFFFF) calc(var(--high) + 28.1cqh), color-mix(in srgb, var(--shade) 10.4%, #FFFFFF) calc(var(--high) + 33.8cqh), color-mix(in srgb, var(--shade) 1.6%, #FFFFFF) calc(var(--high) + 39.4cqh), color-mix(in srgb, var(--shade) 0%, #FFFFFF) calc(var(--high) + 45cqh)); }
 
+/* Without a photo: a light from above on the kind's colour, and its symbol, large and quiet */
+:root[data-look] .ex-photo[data-kind]:not([data-kind=""]) { background: radial-gradient(130% 110% at 88% -6%, color-mix(in srgb, var(--plain) 74%, #FFE9C9), var(--plain) 52%, transparent 100%), linear-gradient(var(--plain), var(--plain-foot)); }
+:root[data-look] .ex-symbol { position: absolute; top: -4%; right: -5%; height: 68%; width: auto; aspect-ratio: 1; color: #FFFFFF; opacity: .3; -webkit-mask-image: linear-gradient(#000 35%, transparent 96%); mask-image: linear-gradient(#000 35%, transparent 96%); }
+
 /* The words of a card */
 :root[data-look] .ex-kicker { font-size: 15px; line-height: 20px; font-weight: 600; }
 :root[data-look] .ex-name { font-size: calc(var(--name, 28px) * var(--fit, 1)); line-height: 1.12; font-weight: 700; letter-spacing: -.6px; width: 100%; overflow-wrap: anywhere; }
@@ -181,9 +185,8 @@
   :root[data-look] :is(.ex-cover, .ex-hero) .ex-words::before { right: -45vw; -webkit-mask-image: linear-gradient(to right, #000 45%, transparent); mask-image: linear-gradient(to right, #000 45%, transparent); }
 }
 @media (min-width: 1000px) {
-  /* (where the frame's sidebar has a photo under it, and the shade its words need there: above that of the photo's own words) */
-  :root[data-look] .look-explore .look-cover { position: absolute; inset: 0 0 calc(var(--ex-soft) - 60px); z-index: -3; height: auto; min-height: 0; pointer-events: none; }
-  :root[data-look] .ex-hero .look-cover { bottom: 0; }
+  /* (up to where the frame's sidebar has it so dark under it that white is the better ink, a row's middle being what counts, and the shade its words need there: above that of the photo's own words) */
+  :root[data-look] .look-explore .look-cover { position: absolute; inset: 0 0 calc(var(--ex-soft) * .615 - 83px); z-index: -3; height: auto; min-height: 0; pointer-events: none; }
   :root[data-look] .look-explore .look-cover::after { content: none; }
   :root[data-look][data-sidebar="open"] :is(.ex-cover, .ex-hero) .ex-photo::after { content: ""; position: absolute; inset: 0; height: auto; mix-blend-mode: multiply; background: linear-gradient(to right, var(--beside, #FFFFFF) 150px, color-mix(in srgb, var(--beside, #FFFFFF) 72%, #FFFFFF) 215px, color-mix(in srgb, var(--beside, #FFFFFF) 28%, #FFFFFF) 275px, #FFFFFF 340px); -webkit-mask-image: linear-gradient(to top, transparent var(--high, 0px), #000 calc(var(--high, 0px) + 28cqh)); mask-image: linear-gradient(to top, transparent var(--high, 0px), #000 calc(var(--high, 0px) + 28cqh)); }
   /* (the photos go to the window's left edge, under the sidebar; everything else begins beside it) */
@@ -198,6 +201,7 @@
   :root[data-look] .ex-tiles { grid-template-columns: repeat(4, 1fr); }
   :root[data-look] .ex-tile.ex-tile { height: 236px; grid-column: auto; }
   :root[data-look] .ex-shelf-row { display: grid; grid-template-columns: repeat(3, 1fr); overflow: visible; }
+  :root[data-look] .ex-shelf-row:has(> :nth-child(4):last-child) { grid-template-columns: repeat(4, 1fr); }
   :root[data-look] .ex-shelf .ex-card { width: auto; }
   :root[data-look] .ex-list { grid-template-columns: repeat(3, 1fr); grid-auto-rows: minmax(64px, auto); }
   :root[data-look] :is(.ex-list-page, .ex-credits, .ex-idea) { padding-bottom: 48px; }

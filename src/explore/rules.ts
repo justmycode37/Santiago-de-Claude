@@ -68,17 +68,18 @@ export function directions(s: Suggestion, now: number): When {
 export interface Happening { id: string; title: string; at: LngLat; venue: string; tags: string[]; start: number | null; end: number | null; areaOnly: boolean }
 /** `kinds`: those whose add-on is on; `tags`: the kinds of events the traveller chose; `openLifts` by ski area; `isFree`: only ways and places signed as free of barriers; `travel`: what the
  * engine said, by suggestion; `kept`: those shown already today, which stay as long as they are true; `beside`: no day trip beside one of these; `last`: these kinds after the others;
- * `pictured`: the day trips that have a photo, null: that does not matter; only those, or with `isPlain` only the others. */
+ * `pictured`: the day trips that have a photo, null: that does not matter; only those, or with `isPlain` only the others; `own`: what has a photo of its very own, which comes before what
+ * has none or only an example (null: that does not matter); `isFar`: a day trip may be somewhat further away. */
 export interface Question {
   now: number; here: LngLat; kinds: Set<Kind>; data: Data; events: Happening[]; tags: Set<string>; openLifts: Map<string, number>; isFree: boolean; travel: Map<string, Travel>;
-  kept: string[]; without: Set<string>; beside: LngLat[]; last: Set<Kind>; pictured: Set<string> | null; isPlain: boolean;
+  kept: string[]; without: Set<string>; beside: LngLat[]; last: Set<Kind>; pictured: Set<string> | null; isPlain: boolean; own: Set<string> | null; isFar: boolean;
 }
 export const question = (q: Partial<Question> & Pick<Question, 'now' | 'here' | 'data'>): Question => ({
-  kinds: new Set(KINDS), events: [], tags: new Set(), openLifts: new Map(), isFree: false, travel: new Map(), kept: [], without: new Set(), beside: [], last: new Set(), pictured: null, isPlain: false, ...q,
+  kinds: new Set(KINDS), events: [], tags: new Set(), openLifts: new Map(), isFree: false, travel: new Map(), kept: [], without: new Set(), beside: [], last: new Set(), pictured: null, isPlain: false, own: null, isFar: false, ...q,
 });
 /** At most so many, and so many of one kind (where there is no other kind, more). Of so many near ones the day picks (another day, others). A trip is one from here on (km); a town may be nearer. */
 export const MOST = 4, POOL = 8;
-const OF_A_KIND = 2, OF_ONE_KIND = 4, FAR_KM = 80, TRIP_KM = 8, SIGHT_KM = 0.3, BESIDE_M = 300;
+const OF_A_KIND = 2, OF_ONE_KIND = 4, FAR_KM = 80, FURTHER_KM = 110, TRIP_KM = 8, SIGHT_KM = 0.3, BESIDE_M = 300;
 export const isSkiSeason = (ms: number) => [12, 1, 2, 3, 4].includes(swissParts(ms).month);
 const areLiftHours = (ms: number) => ((m) => m >= 510 && m <= 990)(((p) => p.hour * 60 + p.minute)(swissParts(ms)));
 /** A guess at how long it takes, door to door: on foot as far as that is quicker, else what trains and buses usually need. */
@@ -124,12 +125,13 @@ export function choose(q: Question, count = MOST): Suggestion[] {
     const id = `${kind}:${key}`, far = km(p), there = q.without.has(id) ? null : reach(id, far), reason = there && there.minutes <= limit ? why(there.at) : null;
     return reason && { s: { id, kind, name, why: reason, at: p, km: far, travel: q.travel.get(id) ?? null }, minutes: there!.minutes, score: there!.minutes };
   }
+  const isOwn = (id: string) => !q.own || q.own.has(id) || q.kept.includes(id);
   const place = (id: string) => ((i) => (i < 0 ? Infinity : i))(q.kept.indexOf(id));
   /** Those kept from earlier today first, then by `score`. */
   const ranked = (list: Found[]) => list.map((f) => ({ f, at: place(f.s.id) })).sort((a, b) => (a.at === b.at ? 0 : a.at - b.at) || a.f.score - b.f.score || compare(a.f.s.id, b.f.s.id)).map(({ f }) => f.s);
   /** The nearest few that hold, in an order that is the day's: every day another one of them comes first, all day the same one. */
   function ofTheDay<T>(all: T[], where: (x: T) => LngLat, make: (x: T) => Found | null, size = POOL): Suggestion[] {
-    const near = all.map((x) => ({ x, km: km(where(x)) })).filter((n) => n.km <= FAR_KM).sort((a, b) => a.km - b.km), pool: Found[] = [], rest: Found[] = [];
+    const near = all.map((x) => ({ x, km: km(where(x)) })).filter((n) => n.km <= (q.isFar ? FURTHER_KM : FAR_KM)).sort((a, b) => a.km - b.km), pool: Found[] = [], rest: Found[] = [];
     for (const { x } of near) {
       if (pool.length >= size && !q.kept.length) break;
       const f = make(x);
@@ -139,6 +141,9 @@ export function choose(q: Question, count = MOST): Suggestion[] {
     }
     return ranked([...pool, ...rest]);
   }
+  /** The same, those with a photo of their own before the others. */
+  const ownFirst = <T>(all: T[], id: (x: T) => string, where: (x: T) => LngLat, make: (x: T) => Found | null, size = POOL): Suggestion[] =>
+    [true, false].flatMap((own) => ofTheDay(all.filter((x) => isOwn(id(x)) === own), where, make, size));
   /** The day's light, where it lasts from `from` for so many minutes. */
   const lightFrom = (from: number, minutes: number, p: LngLat): Daylight | null => ((l) => (l && from >= l.rise - 30 * MIN && from + minutes * MIN <= l.set ? l : null))(daylight(q.now, p));
 
@@ -172,7 +177,7 @@ export function choose(q: Question, count = MOST): Suggestion[] {
     for (const h of fit) pair.set('hike:' + h.id, [h.from, h.to].sort(compare).join('|'));
     const make = (h: Hike) => found('hike', h.id, invitation(h), h.start, Math.min(90, Math.max(30, h.minutes)), (arrival) =>
       ((light) => light && { is: 'hike' as const, minutes: h.minutes, light: light.set })(lightFrom(arrival, h.minutes + 30, h.start)));
-    return ofTheDay(fit, (h) => h.start, make).filter((s) => {
+    return ownFirst(fit, (h) => 'hike:' + h.id, (h) => h.start, make).filter((s) => {
       const marks = [s.id.split('.')[0], pair.get(s.id) ?? s.id], isNew = !marks.some((m) => seen.has(m));
       marks.forEach((m) => seen.add(m));
       return isNew;
@@ -203,8 +208,8 @@ export function choose(q: Question, count = MOST): Suggestion[] {
       if ((q.isFree && t.wheelchair !== 'yes') || (q.pictured && q.pictured.has(`trip:${t.id}`) === q.isPlain) || q.beside.some((p) => distM(p, t.at) < BESIDE_M)) continue;
       all.set(sortOf(t), [...(all.get(sortOf(t)) ?? []), t]);
     }
-    for (const [sort, these] of all) near.set(sort, ofTheDay(these, (t) => t.at, (t) => (km(t.at) < (t.isOutside ? SIGHT_KM : TRIP_KM) ? null
-      : found('trip', t.id, t.name, t.at, sort === 'stroll' ? 30 : 90, (arrival) => (t.isOutside ? outside : inside)(t, arrival))), Math.max(3, Math.floor(POOL / all.size))));
+    for (const [sort, these] of all) near.set(sort, ownFirst(these, (t) => 'trip:' + t.id, (t) => t.at, (t) => (km(t.at) < (t.isOutside ? SIGHT_KM : TRIP_KM) ? null
+      : found('trip', t.id, t.name, t.at, sort === 'stroll' ? 30 : q.isFar ? 120 : 90, (arrival) => (t.isOutside ? outside : inside)(t, arrival))), Math.max(3, Math.floor(POOL / all.size))));
     const sorts = SORTS.filter((s) => near.get(s)?.length).sort((a, b) => lot(a, day) - lot(b, day)), doors = sorts.filter((s) => !isOpenSort(s)), open = sorts.filter(isOpenSort);
     const mixed = Array.from({ length: Math.max(doors.length, open.length) }, (_, i) => [doors[i], open[i]].filter(Boolean)).flat();
     // (within a turn those that are surely open first)
@@ -217,7 +222,11 @@ export function choose(q: Question, count = MOST): Suggestion[] {
   const of: Record<Kind, () => Suggestion[]> = { event: events, ski: () => (q.isFree ? [] : skiing()), bike: () => (q.isFree ? [] : biking()), hike: hiking, trip: visits };
   const order = [...season.filter((k) => !q.last.has(k)), ...season.filter((k) => q.last.has(k))].filter((k) => q.kinds.has(k) && (!q.isPlain || k === 'trip'));
   const byKind = order.map((k) => of[k]()).filter((l) => l.length), chosen: Suggestion[] = [];
-  for (let turn = 0; turn < (byKind.length > 1 ? OF_A_KIND : OF_ONE_KIND); turn++) for (const list of byKind) if (chosen.length < count && list[turn]) chosen.push(list[turn]);
+  const most = byKind.length > 1 ? OF_A_KIND : OF_ONE_KIND, of1 = (k: Kind) => chosen.filter((s) => s.kind === k).length;
+  for (const own of [true, false]) {
+    const lists = byKind.map((l) => l.filter((s) => isOwn(s.id) === own));
+    for (let turn = 0; turn < most; turn++) for (const list of lists) if (chosen.length < count && list[turn] && of1(list[turn].kind) < most) chosen.push(list[turn]);
+  }
   return [...chosen.filter(isSure), ...chosen.filter((s) => !isSure(s))];
 }
 /** So many days on, at that time. */

@@ -485,17 +485,17 @@ await testAsync('those with a photo are on the cover, the others further down; w
   const store = new ExploreStore(plenty), two = new ExploreStore(plenty), ski = new ExploreStore(plenty);
   await photographed(store, ['t3', 't5', 't7'], winter);
   same(keys(store.cover), ['t3', 't5', 't7']);
-  deepEq([store.more.length, days([...store.cover, ...store.more]), store.lack, new Set(names(all(store))).size], [2, [null, null, null, null, null], null, all(store).length]);
+  deepEq([store.more.length, days([...store.cover, ...store.more]), store.lack, new Set(names(all(store))).size], [3, [null, null, null, null, null, null], null, all(store).length]);
   deepEq(names(store.cover), ids(ask(winter, { trips: plenty.trips.filter((t) => ['t3', 't5', 't7'].includes(t.id)) })), 'in the order it would be without the others');
   await photographed(two, ['t3', 't5'], winter);
-  deepEq([sorted(keys(two.cover)), two.more.length], [['t3', 't5'], 2]);
+  deepEq([sorted(keys(two.cover)), two.more.length], [['t3', 't5'], 3]);
   await ski.update({ ...pictured([]), kinds: new Set(['trip', 'ski']) }, winter, { ask: async (_, __, q) => train(q, winter) });
-  deepEq([[...new Set(ski.cover.map((s) => s.kind))], [...new Set(ski.more.map((s) => s.kind))]], [['ski'], ['trip']]);
+  deepEq([[...new Set(ski.cover.map((s) => s.kind))], [...new Set(ski.more.map((s) => s.kind))]], [['ski'], ['ski']], 'an example is better than none');
 });
 await testAsync('a single photo has one without behind it, and without any the page says where they are', async () => {
   const one = new ExploreStore(plenty), none = new ExploreStore(plenty);
   await photographed(one, ['t5'], winter);
-  deepEq([one.cover.length, keyOf(one.cover[0]), one.more.length], [2, 't5', 2]);
+  deepEq([one.cover.length, keyOf(one.cover[0]), one.more.length], [2, 't5', 3]);
   const was = names(one.cover);
   await photographed(one, ['t5'], winter + MIN);
   deepEq(names(one.cover), was);
@@ -551,6 +551,30 @@ await testAsync('a place with two entries is one way; and something plain for to
   const store = new ExploreStore({ ...plenty, trips: [...plenty.trips, trip('late', 11, 'Mo-Su 10:00-22:00')] }), now = at('2027-01-14T17:30');
   await store.update(pictured(['t3', 't5', 't7']), now, { ask: async (_, __, q) => train(q, now) });
   deepEq([sorted(keys(store.cover)), days(store.cover), keyOf(store.more[0]), days(store.more)[0]], [['t3', 't5', 't7'], [15, 15, 15], 'late', null]);
+});
+
+/** What has a photo of its own: these day trips and these areas. */
+const owned = (trips: string[], others: string[]) => ({ ...pictured(trips), kinds: new Set<Kind>(['trip', 'ski']), own: () => new Set([...trips.map((k) => 'trip:' + k), ...others]) });
+await testAsync('further down too: first what has a photo of its own, a longer way for it, a full row, and one without only where there is nothing else', async () => {
+  const io = (now: number) => ({ ask: (async (_, __, q) => train(q, now)) as Ask }), far = trip('far', 72, 'Mo-Su 10:00-17:00'), night = at('2027-01-14T22:00');
+  for (const now of [winter, night]) {
+    const store = new ExploreStore({ ...plenty, trips: [...plenty.trips, far] }), these = ['t1', 't2', 't3', 'far'];
+    await store.update(owned(these, ['ski:s3']), now, io(now));
+    eq(store.more.length, 3);
+    // (two of the four with one are on the cover, beside two ski areas)
+    deepEq(sorted([...keys(store.cover), ...keys(store.more)].filter((k) => these.includes(k) || k === 's3')), sorted([...these, 's3']), `${names(store.cover)} ${names(store.more)}`);
+    assert(store.more.every((s) => these.includes(keyOf(s)) || s.kind === 'ski'), 'no plain one');
+    if (now === winter) deepEq(new Set(names(all(store))).size, all(store).length);
+  }
+  const few = new ExploreStore(plenty);
+  await few.update({ ...pictured(['t1', 't2', 't3', 't4', 't5']), own: () => new Set(['trip:t1', 'trip:t2', 'trip:t3', 'trip:t4', 'trip:t5']) }, winter, io(winter));
+  deepEq([few.cover.length, few.more.length, ['t1', 't2', 't3', 't4', 't5'].includes(keyOf(few.more[0])), few.more.slice(1).some((s) => ['t1', 't2', 't3', 't4', 't5'].includes(keyOf(s)))], [4, 3, true, false]);
+});
+test('of a day, what has a photo of its own comes first, and stays when it has none any more', () => {
+  const d = { ski: list(5, (i) => area(`a${i}`, 24, 50 + i)), hikes: list(12, (i) => hike(`${i + 1}.01`, i + 1)), trips: list(12, (i) => trip(`t${i}`, 11 + i)) }, own = new Set(['ski:a4', 'hike:12.01', 'trip:t11']);
+  deepEq(ids(ask(winter, d, { own })).slice(0, 3), ['ski:a4', 'hike:12.01', 'trip:t11']);
+  deepEq(sorted(ids(ask(winter, d, { own: new Set(), kept: [...own] })).slice(0, 3)), sorted(own));
+  deepEq([ids(ask(winter, { trips: [trip('t', 95, 'Mo-Su 10:00-17:00')] })), ids(ask(winter, { trips: [trip('t', 74, 'Mo-Su 10:00-17:00')] }, { isFar: true }))], [[], ['trip:t']]);
 });
 
 group('The words');

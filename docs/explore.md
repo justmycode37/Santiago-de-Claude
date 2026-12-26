@@ -14,6 +14,7 @@ changes here too: `tools/test_look_explore.mts` has the app's own cases.
 | `words.ts`, `find.ts` | the lines on a card; the lists and their search |
 | `photos.ts` | which photo, and its files |
 | `poster.ts`, `shade.ts` | a photo in its place, and the shade under white words |
+| `symbols.ts` | the colour and the symbol of a place without a photo |
 | `cover.ts`, `list.ts`, `idea.ts` | the cover, a list, an opened suggestion |
 | `open.ts` | everything the page asks of the rest of the app: the engine, the add-ons, the map |
 
@@ -39,6 +40,10 @@ the arrows and a touchpad turn it. Lists put their rows beside a photo, so "near
 
 ## Not as on the iPhone
 
+- **"More ideas near you"** is a full row of three, and what has a photo of its own comes first (`own`), then what one does with an example photo, at the end places without one. For a day
+  trip with a photo the way there may take two hours here instead of an hour and a half (`isFar`). The iPhone's version 13 shows only places without a photo there. "For the weekend" takes
+  those with a photo of their own first, too. No photo stands for another place.
+- A place without a photo stands on the colour of its kind with a large symbol, not on grey.
 - Which lifts are open is not asked: on the web LiftRadar is asked only with the ski add-on's switch or a tap.
 - No photo grows into the opened page, and the photo does not move slower than its words.
 - Neither app knows the weather: nothing on the page says anything of it.
