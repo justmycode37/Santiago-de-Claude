@@ -37,6 +37,8 @@ export const stepLayer = LAYERS.kind('step', { within: ['plan', 'trip'], close: 
 export const followLayer = LAYERS.kind('follow', {
   within: ['plan'], close: () => (setFollowing(false), journey.conn && (setDetent('mid'), overview())), reopen: (p) => reopenJourney(p.d as JourneyData, true),
   back: () => !!TRIP.look?.leave(true),
+  // Another journey's link asks before it ends this one. Anything else opens while this one goes on.
+  address: (hash) => (!TRIP.look ? null : HASH_RE.test(hash) ? TRIP.look.keeps() ? 'kept' : null : TRIP.look.leave() ? 'beside' : null),
 });
 const joinLayer = LAYERS.kind('join', { within: ['plan'], close: () => leaveJoin() });
 function leaveJoin() {
