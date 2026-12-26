@@ -104,12 +104,18 @@ last touch (`finish`); without the switch none of the `map13-*.ts` files changes
 - **A journey** (`map13-route.ts`): the only drawing of it. No pin at the start while you stand within 60 m of it (`startPin`).
 - **Ski and bike add-ons** (`map13-sport.ts`): small white signs from zoom 13.2, no streets, at 0.35 to 0.45 while a journey lies over them.
   From 8.5 to 12.5 each area is one sign with its name, the larger first and 58 points apart (`areaSigns13`); a tap goes there.
-- **Keys and calm**: on the map the arrows move it, + and - zoom, Shift with the arrows turns and tilts. With reduced motion it jumps
-  instead of flying, and houses stand at once.
+- **Keys and calm**: on the map the arrows move it, + and - zoom, Shift with the arrows turns and tilts. Scrolling sideways, two fingers
+  on a trackpad, turns it (`map13-turn.ts`; one movement turns or zooms, never both), also while a vehicle is followed. With reduced
+  motion it jumps instead of flying, and houses stand at once.
+- **How to move it** (`src/shell/map-hint.ts`): four lines at the top right with the first touch, click or scroll on the map, once in
+  a lifetime, for nine seconds. They also stand in the keyboard's overview (`?`).
 - **The credit** (`map13-credit.ts`) fades after 5 s or with the first touch; the sources stay in Settings, "Map sources & licences".
 - **Slow frames** (`map13-pace.ts`): when 30 % of the last 45 frames took over 28 ms, it goes down a level, up to three times:
   fewer houses (1, 0.75, 0.55, 0.4 of the most), fewer trees and, from the second, at most 1.5 pixels a point. After 600 calm
-  frames one level comes back, once a visit. `level()` and `onLevel(fn)` are for every layer that can do with less.
+  frames one level comes back, once a visit. A phone that saves power gives 30 pictures a second and is not taken for slow. `level()` and `onLevel(fn)` are for every layer that can do with less.
+
+**When something fails:** without its chunk the look goes on with swisstopo's plain map and offers the reload (`orWithout` in `lazy.ts`); an error among
+the vehicles or landmarks turns their layers off for the visit (`safely` in `model-layer.ts`). Behind a page that covers the map nothing is drawn (`isCovered`).
 
 **For models on the map:** layers stand in the order `trees`, `bridges`, `buildings`, `xray`; landmarks go before `trees`, vehicles
 after `xray`. All of them share MapLibre's depth and one light, from (-0.3807, 0.4568, 0.8037) in east, north, up (`SUN` in `CLAY`).
@@ -144,7 +150,7 @@ while your place is looked for, else every 15 s). It rests while the page is not
   where it is on the screen (`steady()` in `now-bits.ts`).
 - A card or a board without an answer waits on and is asked again after 2 s, then after 6 s (`questions()` in `now-rules.ts`);
   the second failure in a row is said. A refusal is said at once. Nothing is asked again while the page is hidden or offline.
-- `now-swipe.ts` (touch), `now-menu.ts` (right click, long press), `P` and Delete on the card under the mouse or the focus.
+- `now-swipe.ts` (touch), `now-menu.ts` (right click, long press), `P` on the card with the focus or under the mouse, Delete only on the one the keyboard is on.
   A swipe that begins within 24 px of either edge of the window is left to the browser, for Back and Forward.
 - `now-way.ts`: on a desktop the card's way on the map beside it, after the mouse has rested on the card.
 
@@ -159,7 +165,7 @@ while your place is looked for, else every 15 s). It rests while the page is not
   sheet has the list, with the same tiles. A connection goes to `openJourney(connection)` in `trip.ts`. On a desktop the connection
   under the mouse or with the focus is the one on the map.
 - **Keys** (`keys.ts`): `/` search, `1` `2` `3` pages, `↑` `↓` through the list, Enter, Escape one step back, `?` all of them; on a
-  card of Now (`now-cards.ts`) `P` pins it, Delete or Backspace removes it. Never
+  card of Now (`now-cards.ts`) `P` pins it (also the one under the mouse), Delete or Backspace removes it. Never
   while someone types or a card is open. Focus rings show for the keys only (`data-touched`). After a choice the focus is on the
   timetable's heading, after Escape back where it was (`focusAim()`).
 - **Browsers**: a page cannot open the phone's keyboard by itself, only within a tap; Safari and Chrome say where the keyboard is only once it stands, so
@@ -180,6 +186,14 @@ which is in all three files, and leaves that line as it is:
 | Search and keys | `"Menu"` |
 | The map's look | `"Photo credits"` |
 | Vehicles and landmarks | `src/app/model-*.ts`, `models-worker.ts`, `fleet.ts`, `traffic.ts`, `vehicle-track.ts`, `vehicle-meet.ts` (`docs/models-3d.md`) |
+
+- **A key with a letter in braces** says what stands around a thing that has words of its own or a name: `"Change to {a}"`,
+  `"{a} is cancelled."`. Numbers keep `{1}`. `src/phrases.ts` puts longer texts together from what is there ("Change to
+  Platform 7, 3 min, 12 steps down. Show on map", the walking directions, days, a place with its canton) and leaves a text
+  alone when one of its parts has no words, so nothing is half translated.
+- **A key that starts with `look:`** is the iPhone app's word where the old look says something else (`"look:Add-ons"`); it counts
+  in the new look only and needs the plain key too.
+- `tools/test_look_texts.mts` checks all of this: every key once, no name lost, parts put together in three languages.
 
 A text that is there already is used as it is (search the file first: a key may be there only once). Tests go into a file
 of the piece's own, `tools/test_look_<piece>.mts`, not into `tools/test_look.mts`.

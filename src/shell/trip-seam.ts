@@ -3,6 +3,10 @@ import type { Detent, Positions } from '../util.ts';
 /** What the sheet's head knows as it is built: the state of the journey on show. */
 export interface TripState { following: boolean; start: number; end: number; now: number; ended: boolean; trouble: boolean; arrived: boolean }
 export interface TripLook {
+  /** Leaves the journey that is followed, which goes on out of sight; `byBack`: with the browser's Back. False: none is followed. */
+  leave(byBack?: boolean): boolean;
+  /** Another journey would end the one that is followed: asks, and true if that one is kept. */
+  keeps(): boolean;
   head(el: HTMLElement, s: TripState): void;
   body(el: Element): void;
   foot(): void;

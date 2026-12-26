@@ -50,6 +50,7 @@ speed set in one tab and an access need set in the other are both kept. `tools/t
 | `look-vehicles` | `src/shell/look-settings.ts` | `on` while the new look switched the live vehicles on (they go off again with the old look), `own` if they were on already |
 | `look-sidebar` | `src/shell/frame.ts` | `folded` while the new look's sidebar is folded away on a wide window |
 | `look-flat` | `src/app/map13-camera.ts` | Set while "Look across in 3D" is off in the new look (`flagKey`) |
+| `look-map-hint` | `src/shell/map-hint.ts` | Set once the new look has shown how the map is moved (`flagKey`) |
 | `timeMode` | `src/app/trip-ends.ts` | `arr` when the time sheet was last used for an arrival. Reset removes it |
 | `app-language` | `translate.ts` | The app's language |
 | `app-translations` | `translate.ts` | Translations fetched, of one language |
@@ -65,7 +66,7 @@ speed set in one tab and an access need set in the other are both kept. `tools/t
 | `saved-places-v1` | `saved-places.ts` | Home, Work and starred places (`storedList`) |
 | `saved-journeys-v1` | `saved-places.ts` | Journeys you saved (`storedList`) |
 | `now-pins-v1` | `src/shell/now-targets.ts` | The new look's page Now: the pinned cards, the last one first (`storedList`) |
-| `now-answers-v1` | `src/shell/now-cards.ts` | The last connections of its cards, for when there is no network: at most 12 hours old, and gone with the search history |
+| `now-answers-v1` | `src/shell/now-cards.ts` | The last connections of its cards and the place they go to, for when there is no network: at most 12 hours old, and gone with the search history |
 | `now-enough-places` | `src/shell/now.ts` | `1`: do not ask for the missing Home or Work any more |
 | `journey-copy` | `src/app/journey-actions.ts` | The journey on show as text (each ride's times, line, stops and platforms), made as the page goes out of sight; shown when it is opened again and cannot be planned (no connection); gone when the journey is closed |
 | `resume` | `src/main.ts` | The Android app: the layers open (a journey, followed or not…) and when, to open them again after Android ended the app in the background and started it again (`?resume=1`) |

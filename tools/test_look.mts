@@ -175,9 +175,10 @@ test('the narrow sidebar opens under the mouse after a rest and at once with the
   assert(seen.every((v, i) => v === !(i % 2)), 'said only when it changes');
 });
 test('a page steps aside for a journey or the search, and on a phone for a card on the map', () => {
-  const body = (...classes: string[]) => ({ matches: (s: string) => classes.some((c) => s.split(',').includes('.' + c)) }) as unknown as Element;
+  const body = (...classes: string[]) => ({ matches: (s: string) => classes.some((c) => s.split(',').some((one) => one.split(':')[0] === '.' + c && !classes.some((not) => one.includes(`:not(.${not})`)))) }) as unknown as Element;
   eq(isBusy(body(), null, 'phone'), false);
   eq(isBusy(body('journey-mode'), 'plan', 'desktop'), true);
+  eq(isBusy(body('journey-mode', 'plan-open', 'trip-away'), 'trip-away', 'desktop'), false, 'followed out of sight');
   eq(isBusy(body('searching'), 'search', 'phone'), true);
   eq(isBusy(body(), 'pins', 'phone'), true);
   eq(isBusy(body(), 'pins', 'desktop'), false);
