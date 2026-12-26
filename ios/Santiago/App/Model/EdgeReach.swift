@@ -14,6 +14,9 @@ nonisolated enum EdgeReach {
             guard end > full else { return distance < end ? 1 : 0 }
             return part((end - distance) / (end - full), from: 0, to: 1)
         }
+
+        /// The span its grain is made for, up to 8 pt further in: while the strip grows or goes not every height on the way needs a picture of its own.
+        var inSteps: Span { Span(end: (end / 8).rounded(.up) * 8, full: full) }
     }
 
     /// What comes in only between two points of another curve, softly itself.

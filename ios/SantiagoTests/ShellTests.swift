@@ -154,6 +154,20 @@ struct EdgeReachTests {
         #expect(grain.suffix(width * 6).count { $0 > 0 } < width * 6 / 20) // (no line where it begins)
     }
 
+    /// While the strip grows from its least to its largest height: a handful of pictures, and still about one shade of what is seen.
+    @Test func grainIsMadeForAFewHeightsOnly() {
+        let spans = stride(from: CGFloat(0), through: 120, by: 0.5).map { EdgeReach.foot(tabs: 80, gap: 10, strip: $0) }
+        #expect(Set(spans.map(\.inSteps)).count < 10)
+        for s in spans {
+            let made = s.inSteps
+            #expect(made.end >= s.end && made.end < s.end + 8 && made.full == s.full)
+            for y in stride(from: CGFloat(0), to: s.end, by: 2) {
+                #expect((1 - s.share(at: y) * EdgeReach.colour) / (1 - made.share(at: y) * EdgeReach.colour) < 1.3)
+            }
+            #expect(made.share(at: s.end) < 0.08) // (no line where it is cut off)
+        }
+    }
+
     /// Over the brightest there can be, snow, white and the tabs that are not chosen stay readable, these also where the edge is not yet all there.
     @Test func whiteIsReadOverAnyPhoto() {
         func light(_ v: Double) -> Double { v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }

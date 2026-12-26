@@ -36,8 +36,11 @@ struct EdgeBlur: View {
 
     /// (under the colour: what lies over it rounds its slow change here up and there down, `EdgeReach.grain`)
     @ViewBuilder private func grain(_ most: CGFloat, isWhite: Bool) -> some View {
-        if let image = EdgeGrain.image(.init(edge: edge, span: span, most: most, isWhite: isWhite, scale: scale)) {
-            Image(decorative: image, scale: scale).resizable(resizingMode: .tile)
+        let made = span.inSteps
+        if let image = EdgeGrain.image(.init(edge: edge, span: made, most: most, isWhite: isWhite, scale: scale)) {
+            // (from the edge of the screen inwards; what is over lies at the inner end, where there is next to none)
+            Image(decorative: image, scale: scale).resizable(resizingMode: .tile).frame(height: made.end)
+                .frame(height: span.end, alignment: edge == .top ? .top : .bottom).clipped()
         }
     }
 
@@ -100,7 +103,7 @@ struct BarRoom: View {
     }
 }
 
-/// The pictures of `EdgeReach.grain`, each made once.
+/// The pictures of `EdgeReach.grain`, each made once: for the edge at the top one, for the one at the foot one for each step of its height.
 private enum EdgeGrain {
     nonisolated struct Kind: Hashable {
         let edge: VerticalEdge
@@ -110,7 +113,7 @@ private enum EdgeGrain {
         let scale: CGFloat
     }
 
-    private static var made: [Kind: CGImage] = [:]
+    private static var made = Limited<Kind, CGImage>(24)
     /// In pixels: beside each other nobody sees it begin again.
     private static let width = 256
 
@@ -133,7 +136,6 @@ private enum EdgeGrain {
               let image = CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4, space: space,
                                   bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue), provider: data, decode: nil,
                                   shouldInterpolate: false, intent: .defaultIntent) else { return nil }
-        if made.count > 11 { made = [:] } // (the strip has had many heights)
         made[kind] = image
         return image
     }
