@@ -130,6 +130,20 @@ enum JourneyScenes {
         },
         "journey-step": { app, trip in step = StepFocus(step: 1); await one(app, trip); app.detent = .half },
         "journey-half": { app, trip in await one(app, trip); app.detent = .half },
+        // the strip beside the steps: a change that works at several stops and one with a walk, always the same (`SceneTrip.ladder`). "journey-strip:2" looks at
+        // step 2 (1, 3, 5 rides, 2 and 4 changes), "2,open" with everything unfolded; journey-strip-offer: an add-on's way before it, "0,ride" without
+        // the first walk (0, 2, 4 rides), at half height
+        "journey-strip": { app, how in
+            let parts = how.split(separator: ",").map(String.init)
+            step = parts.first.flatMap { Int($0) }.map { StepFocus(step: $0) }
+            if parts.contains("open") { for i in 0..<6 { unfolded.formUnion(["stops-\(i)-0", "change-\(i)"]) } }
+            (app.from, app.to) = (SceneTrip.olten, SceneTrip.winterthur)
+            await app.journeys.pretend(SceneTrip.ladder(now: AppClock.now, walksThere: !parts.contains("ride")), ago: 0)
+            app.open(.journeys)
+            app.open(.journeyDetail("ladder"))
+            app.detent = parts.contains("ride") ? .half : .large
+        },
+        "journey-strip-offer": { app, how in await all["journey-strip"]!(app, how) },
         "journey-shared": { app, trip in
             await shared(app, trip)
             await ready(app)
@@ -244,6 +258,52 @@ enum SceneTrip {
                 ($0.id, $0.dep, $0.arr, $0.durationS, $0.transfers) = ("long", at(6), at(131), 125 * 60, 2)
                 $0.legs = [walk(.access, (thun, 0.006), thun, 6, 16), trains[0], walk(.transfer, (bern, 0.001), bern, 36, 39), trains[1],
                            walk(.transfer, (zurich, 0.001), zurich, 99, 103), trains[2]]
+            }]
+        }
+    }
+
+    static let olten = AppPlace(id: "scene-olten", name: "Olten", coordinate: .init(latitude: 47.3520, longitude: 7.9077), kind: .stop)
+    static let baden = AppPlace(id: "scene-baden", name: "Baden", coordinate: .init(latitude: 47.4764, longitude: 8.3077), kind: .stop)
+
+    /// A walk, a train, a change that works at three stops, a train, a change with a walk, a train.
+    static func ladder(now: Date, walksThere: Bool = true) -> Kante_V1_PlanResponse {
+        let minute = now.kanteSeconds / 60 * 60
+        func at(_ m: Int) -> UInt32 { minute + UInt32(m * 60) }
+        func call(_ seq: Int, _ name: String, _ time: Int, arrives: Bool) -> Kante_V1_StopCall {
+            .with {
+                ($0.seq, $0.quay.id, $0.quay.stationID, $0.quay.stationName) = (UInt32(seq), "scene:\(name)", "scene-\(name)", name)
+                if arrives { ($0.arr, $0.aimedArr) = (at(time), at(time)) } else { ($0.dep, $0.aimedDep) = (at(time), at(time)) }
+            }
+        }
+        func stop(_ name: String, _ off: (seq: Int, at: Int), _ on: (seq: Int, at: Int), planned: Bool = false, walk: Int32 = 0) -> Kante_V1_ChangeStop {
+            .with {
+                ($0.alight, $0.board, $0.planned, $0.walkS) = (call(off.seq, name, off.at, arrives: true), call(on.seq, name, on.at, arrives: false), planned, walk)
+                $0.spareS = Int32((on.at - off.at) * 60) - walk
+            }
+        }
+        func walk(_ kind: Kante_V1_WalkKind, _ p: AppPlace, _ dep: Int, _ arr: Int) -> Kante_V1_Leg {
+            .with {
+                $0.walk = .with {
+                    ($0.kind, $0.dep, $0.arr, $0.durationS, $0.distanceM) = (kind, at(dep), at(arr), Int32((arr - dep) * 60), UInt32((arr - dep) * 70))
+                    $0.from.pos = Kante_V1_Coord(CLLocationCoordinate2D(latitude: p.coordinate.latitude - 0.002, longitude: p.coordinate.longitude))
+                    $0.to.pos = Kante_V1_Coord(p.coordinate)
+                }
+            }
+        }
+        var first = train("ladder-1", "RE12", (olten, "3", at(20)), (baden, "1", at(52)), via: ["Aarau", "Brugg AG", "Turgi"])
+        first.ride.headsign = "Wettingen"
+        first.ride.changeStops = [stop("Brugg AG", (3, 40), (2, 50), walk: 120), stop("Turgi", (4, 45), (3, 44)), stop("Baden", (5, 52), (4, 57), planned: true)]
+        // (it comes from Brugg: its stops are counted from there)
+        var second = train("ladder-2", "S12", (baden, "1", at(57)), (zurich, "43", at(83)), via: ["Wettingen", "Dietikon"])
+        (second.ride.from.seq, second.ride.to.seq) = (4, 7)
+        for i in second.ride.intermediate.indices { second.ride.intermediate[i].seq = UInt32(i + 5) }
+        return .with {
+            $0.journeys = [.with {
+                ($0.id, $0.dep, $0.arr, $0.durationS, $0.transfers) = ("ladder", at(walksThere ? 12 : 20), at(131), walksThere ? 119 * 60 : 111 * 60, 2)
+                $0.legs = [walk(.access, olten, 12, 18), first, walk(.transfer, baden, 52, 52),
+                           second, walk(.transfer, zurich, 83, 87),
+                           train("ladder-3", "IC81", (zurich, "7", at(95)), (winterthur, "6", at(131)), via: ["Zürich Oerlikon"])]
+                if !walksThere { $0.legs.removeFirst() }
             }]
         }
     }
