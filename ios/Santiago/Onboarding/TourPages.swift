@@ -245,7 +245,7 @@ struct TourGuide: View {
         case .train: g(.ride) { ($0.place, $0.line, $0.arrivesAt) = (chur, first, trip.change) }
         case .getOff: g(.alight) { ($0.place, $0.line, $0.alight, $0.arrivesAt) = (chur, first, true, trip.change) }
         case .change:
-            g(.walk) { ($0.place, $0.line, $0.toward, $0.leaves, $0.cue) = (Guidance.sign(.platform, "10"), second, there, String(localized: "in \(6) min"), String(localized: "Change at the same platform")) }
+            g(.walk) { ($0.place, $0.line, $0.toward, $0.leaves) = (Guidance.sign(.platform, "10"), second, there, String(localized: "in \(6) min")) }
         case .mountains: g(.ride) { ($0.place, $0.line, $0.arrivesAt) = (there, second, trip.arrives) }
         case .there: g(.arrived) { $0.second = there }
         }
