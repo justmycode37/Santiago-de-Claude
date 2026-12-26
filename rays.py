@@ -4,7 +4,7 @@ from concurrent.futures import ProcessPoolExecutor
 W,H,V=1206,2622,36.86989764584402
 def one(line):
     name,lat,lon,zoom,tilt,bear=line.split(); lat,lon,zoom,tilt,bear=map(float,(lat,lon,zoom,tilt,bear)); tilt=min(tilt,60)
-    L=np.fromfile(f'out/{name}-land.bin','<f4').reshape(-1,3,8).astype(float); U=np.fromfile(f'out/{name}-above.bin','<f4').reshape(-1,3,4).astype(float); F=np.fromfile(f'out/{name}-front.bin','<f4').reshape(-1,3,11).astype(float)
+    L=np.fromfile(f'out/{name}-land.bin','<f4').reshape(-1,3,8).astype(float); U=np.fromfile(f'out/{name}-above.bin','<f4').reshape(-1,3,6).astype(float); F=np.fromfile(f'out/{name}-front.bin','<f4').reshape(-1,3,11).astype(float)
     F=F[(np.abs(F[:,:,:2]).max((1,2))<400)]
     # the land's height in the middle
     G=L[np.isin(L[:,0,6],(0,1))]; A,B,C=(G[:,i,:2] for i in range(3)); cr=lambda a,b:a[:,0]*b[:,1]-a[:,1]*b[:,0]

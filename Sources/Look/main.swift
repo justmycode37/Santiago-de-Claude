@@ -23,6 +23,8 @@ func dump(_ name: String, _ lat: Double, _ lon: Double) throws {
             land += [Float((x - own.x) / own.metre), Float((own.y - y) / own.metre), mesh.low + Float(p.h) / 65535 * mesh.range, Float(p.lean.x) / 127, Float(p.lean.y) / 127, Float(p.wall), t < mesh.drawn ? 0 : t < skirt ? 1 : t < lid ? 2 : 3, Float(p.x & LandMesh.hang != 0 ? 1 : 0)]
             let w = written[Int(mesh.triangles[t])]
             above += [Float(w.step), Float(w.leanAbove.x) / 127, Float(w.leanAbove.y) / 127, Float((Int(w.leanAbove.x) & 1) * 2 + (Int(w.leanAbove.y) & 1))]
+            // (as it was: the coarser tile just at the spot)
+            let was = coarse?.spot(mercator: x, y); above += [was?.lean.x ?? 0, was?.lean.y ?? 0]
         }
     } }
     let n = Double(1 << 13), cx = Int(LocalFrame.x(lon) * n), cy = Int(LocalFrame.y(lat) * n)
