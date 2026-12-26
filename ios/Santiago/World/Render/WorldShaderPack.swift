@@ -51,7 +51,6 @@ enum WorldShaderPack {
             Entry("bridge", GroundShader.source + BridgeShader.source),
             Entry("cableway", CablewayShader.source),
             Entry("landmark", LandmarkShader.source),
-            Entry("tree", GroundShader.source + TreeShader.source),
             Entry("line", LineShader.source),
             Entry("traffic", TrafficShader.source),
             Entry("model", ModelShader.source),

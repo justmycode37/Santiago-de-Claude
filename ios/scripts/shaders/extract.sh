@@ -49,8 +49,6 @@ files=(
   "$S/World/Names/NameShader.swift"
   "$S/World/Names/NamePart.swift"
   "$S/World/Names/NameCost.swift"
-  "$S/World/Nature/TreeShader.swift"
-  "$S/World/Nature/TreePart.swift"
   "$S/World/Traffic/TrafficShader.swift"
   "$S/World/Traffic/ModelShader.swift"
 )

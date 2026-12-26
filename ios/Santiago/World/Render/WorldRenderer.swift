@@ -363,7 +363,6 @@ final class WorldRenderer {
             again = again || blend != goal
             if blend == 0 { left() }
         }
-        comesIn = blend == 0 ? wanted && isFirstBuilt && isClear && context.ground?.isThere == true : blend != goal || growing < 1
         reach(isClear: isClear)
         // (the flat map's names lie over the world: they come back at the same tilt as the rest of it, before it is seen)
         let ours = names.isOurs

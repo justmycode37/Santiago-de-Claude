@@ -754,7 +754,7 @@ final class TrackingStore {
         (isReplanning, ride.isTaking, coming) = (true, false, (vias, gone.count))
         findWay { [weak self] isMine in
             // (the journeys that were asked for before must not come on top of these)
-            if wasReplanning, self?.follower?.aboard(now: now) != nil { await self?.app.journeys.settled() }
+            if wasReplanning, let self, follower?.aboard(now: now) != nil { await app.journeys.settled() }
             guard isMine(), let self, let f = follower else { return }
             let at = f.surePlace(now: now), hasFound: Bool
             var next = changed.ahead(on: f.trip, place: at.place, here: at.here, now: now)

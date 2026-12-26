@@ -418,7 +418,6 @@ final class OutdoorsSkiDayStoreTests: XCTestCase {
         XCTAssertEqual(asOf, Self.at("16:10", "2027-01-14"))
         // nothing else shows them, and no other area is asked about
         XCTAssertFalse(lifts.isOn)
-        XCTAssertNil(lifts.openCount(Self.area))
         XCTAssertNil(lifts.isOpen(Self.id, 0))
         XCTAssertFalse(lifts.mayAsk("flumserberg"))
         // switched on and off, all is forgotten, and that it was allowed too

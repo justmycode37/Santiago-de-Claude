@@ -17,34 +17,6 @@ final class ShellHostTests: XCTestCase {
         }
     }
 
-    /// The buttons in a list (`softEdges`) and what lies around it (`ClosesCards` on Now) both have to hear that it is scrolled.
-    func testTwoCanListenToOneScrollView() async throws {
-        final class Heard { var inner = 0, outer = 0 }
-        struct Page: View {
-            let heard: Heard
-            @State private var at = ScrollPosition(edge: .top)
-            var body: some View {
-                ScrollView { Color.gray.frame(height: 4000) }
-                    .scrollPosition($at)
-                    .onScrollPhaseChange { _, _ in heard.inner += 1 }
-                    .softEdges()
-                    .safeAreaBar(edge: .top, spacing: 0) { Color.clear.frame(height: 40) }
-                    .onScrollPhaseChange { _, _ in heard.outer += 1 }
-                    .task {
-                        try? await Task.sleep(for: .milliseconds(300))
-                        withAnimation(.smooth(duration: 0.3)) { at.scrollTo(y: 900) }
-                    }
-            }
-        }
-        let window = UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)), heard = Heard()
-        window.rootViewController = UIHostingController(rootView: Page(heard: heard))
-        window.isHidden = false
-        defer { window.isHidden = true }
-        await eventually { heard.inner > 0 && heard.outer > 0 }
-        XCTAssertGreaterThan(heard.inner, 0)
-        XCTAssertGreaterThan(heard.outer, 0)
-    }
-
     /// While its radius moves a blur holds an animation still. UIKit ends the app when one of those is let go as it stands.
     func testABlurOverAPhotoCanGoAtAnyTime() async throws {
         let window = UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first))

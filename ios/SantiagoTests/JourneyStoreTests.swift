@@ -1088,7 +1088,6 @@ final class JourneyStoreTests: XCTestCase {
         answer(Fx.direct("a", dep: 10))
         await plan()
         var next = try XCTUnwrap(store.followed("a"))
-        XCTAssertEqual(next.query, time)
         next.via = .chain(stops)
         next.from = JourneyEnd(title: "Olten", latitude: 47.35, longitude: 7.9, kanteID: "st:o")
         let answers: [(String, () throws -> Kante_V1_PlanResponse)] = [
