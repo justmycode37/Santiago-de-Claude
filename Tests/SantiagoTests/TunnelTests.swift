@@ -1033,7 +1033,7 @@ struct TunnelTests {
         #expect(ways > 6000 && wrong.isEmpty, "\(ways) ways in, wrong \(wrong.count): \(wrong.prefix(5))")
     }
 
-    /// The survey's line of a motorway is the inner edge of a carriageway: where two lay three metres apart one opening of 13 m stood in the middle of both.
+    /// The survey's line for one direction of a divided road is the left edge of that carriageway: where two lay three metres apart one opening of 13 m stood in the middle of both.
     @Test func aMotorwayHasTwoTubes() throws {
         let file = try #require(Self.whole).file
         // One front for both (in the Vallée de Tavannes and the Knonaueramt), and one 30 m behind the other (at Saint-Maurice).
