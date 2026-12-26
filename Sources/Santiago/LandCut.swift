@@ -94,13 +94,13 @@ nonisolated struct LandCut: Sendable {
 /// The part of a tile's mesh that lies near its cuts, while it is cut: in metres from the north-west, x to the east and y to the south. A tile has up to some ten thousand triangles and a cut a hundred near it: the others are neither
 /// looked at one by one nor sorted anew, they go back into the tile as they lie. (Some sixty triangles are split for each cut: so all of one lies together.)
 private nonisolated struct Cutter {
-    private struct Corner { var at: SIMD2<Double>, lean: SIMD2<Double>, height: Double, seen: Int32 = 0, isChanged = false, isInside = false, isFoot = false }
+    private struct Corner { var at: SIMD2<Double>, lean: SIMD2<Double>, height: Double, seen: Int32 = 0, isChanged = false, isMoved = false, isFoot = false }
     /// One of the tile's own triangles, or a piece of one.
     private struct Piece {
         var a: Int32, b: Int32, c: Int32
         /// The tile's own it lies in, and the next piece of that.
         var root: Int32, next: Int32 = -1
-        /// Whether it is another one than in the tile, whether it is not drawn, and whether it is a piece of a cut's step.
+        /// Whether it is another one than in the tile, whether it is not drawn, and whether a cut moved one end of it and not the other: where that is steep it is a step.
         var isOther = false, isHidden = false, isStep = false
     }
     private struct Box {
@@ -305,19 +305,20 @@ private nonisolated struct Cutter {
             let p = corners[i].at
             guard corners[i].seen != turn else { return }
             corners[i].seen = turn
-            corners[i].isInside = p.x >= low.x && p.x <= high.x && p.y >= low.y && p.y <= high.y && Self.holds(inner, p)
-            guard corners[i].isInside else { return }
-            if c.keeps > 0 { corners[i].isFoot = true }
+            corners[i].isMoved = false
+            guard p.x >= low.x, p.x <= high.x, p.y >= low.y, p.y <= high.y, Self.holds(inner, p) else { return }
             let h = c.height(corners[i].height, corner + p * metre)
-            if h != corners[i].height { (corners[i].height, corners[i].lean, corners[i].isChanged) = (h, c.lean(corners[i].lean), true) }
+            guard h != corners[i].height else { return }
+            (corners[i].height, corners[i].lean, corners[i].isChanged, corners[i].isMoved) = (h, c.lean(corners[i].lean), true, true)
+            if c.keeps > 0 { corners[i].isFoot = true }
         }
         for j in near {
             let t = pieces[Int(j)]
             change(Int(t.a)); change(Int(t.b)); change(Int(t.c))
             guard c.keeps > 0 else { continue }
-            // (between the two rings one end is inside and the other is not)
-            let (a, b, d) = (corners[Int(t.a)].isInside, corners[Int(t.b)].isInside, corners[Int(t.c)].isInside)
-            if (a || b || d) && !(a && b && d) { pieces[Int(j)].isStep = true }
+            // (between the two rings, and inside where the land goes on up over what is raised)
+            let (a, b, d) = (corners[Int(t.a)].isMoved, corners[Int(t.b)].isMoved, corners[Int(t.c)].isMoved)
+            if a != b || b != d { pieces[Int(j)].isStep = true }
         }
     }
 

@@ -32,6 +32,21 @@ func dumpSantiago(_ index: Santiago.TunnelIndex, _ name: String, _ lat: Double, 
     print("Santiago \(name): \(land.count / 15) triangles of land, \(front.count / 24) of fronts")
 }
 
+func dumpRaw(_ index: Santiago.TunnelIndex, _ name: String, _ lat: Double, _ lon: Double) throws {
+    let middle = CLLocationCoordinate2D(latitude: lat, longitude: lon), own = Santiago.LocalFrame(middle), k = Santiago.LandGrid.key(17, middle)
+    var land: [Float] = [], front: [Float] = []
+    for i in -1...1 { for j in -1...1 {
+        let q = Santiago.TileKey(17, Int(k.x) + i, Int(k.y) + j), r = Santiago.LandGrid.rect(q)
+        guard let data = try? Data(contentsOf: URL(fileURLWithPath: "data/tiles/17-\(q.x)-\(q.y).terrain")) else { continue }
+        let c = (cuts: [Santiago.LandCut](), tubes: [[SIMD2<Double>]]()), mesh = Santiago.LandMesh(Santiago.LandCut.apply(c.cuts, tubes: c.tubes, to: try Santiago.LandMesh(Santiago.QuantizedMesh(data), q).blob(), q))!
+        for t in 0..<mesh.drawn {
+            let p = mesh.points[Int(mesh.triangles[t])], x = r.west + Double(p.x & 0x7fff) / 32767 * r.width, y = r.north + Double(p.y) / 32767 * r.height
+            land += [Float((x - own.x) / own.metre), Float((own.y - y) / own.metre), mesh.low + Float(p.h) / 65535 * mesh.range, Float(p.lean.x) / 127, Float(p.lean.y) / 127]
+        }
+    } }
+    try land.withUnsafeBytes { try Data($0).write(to: URL(fileURLWithPath: "out/\(name)-Raw-land.bin")) }
+}
+
 func dumpOld(_ index: Old.TunnelIndex, _ name: String, _ lat: Double, _ lon: Double) throws {
     let middle = CLLocationCoordinate2D(latitude: lat, longitude: lon), own = Old.LocalFrame(middle), k = Old.LandGrid.key(17, middle)
     var land: [Float] = [], front: [Float] = []
@@ -60,4 +75,4 @@ func dumpOld(_ index: Old.TunnelIndex, _ name: String, _ lat: Double, _ lon: Dou
 }
 
 try FileManager.default.createDirectory(atPath: "out", withIntermediateDirectories: true)
-for (name, lat, lon) in [("gubrist", 47.41581, 8.44220), ("stadelhofen", 47.36759, 8.54769), ("axen", 46.95771, 8.61624)] { try dumpSantiago(new, name, lat, lon); try dumpOld(old, name, lat, lon) }
+for (name, lat, lon) in [("gubrist", 47.41581, 8.44220), ("stadelhofen", 47.36759, 8.54769), ("axen", 46.95771, 8.61624)] { try dumpSantiago(new, name, lat, lon); try dumpRaw(new, name, lat, lon); try dumpOld(old, name, lat, lon) }
