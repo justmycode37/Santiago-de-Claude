@@ -472,4 +472,25 @@ The station building and a great hall that belongs to it. Platforms, tracks and 
 
 The spans and heights published for each bridge, their sources and the photos looked at are named at the top of its script in `models/`.
 
+### What is published, what is from photos, what is an estimate
+
+For the bridges of the last two groups. What is in neither of the last two columns is published or measured: by the laser scan or the cadastral survey (the piers of Felsenau, Lorraineviadukt, Hardturm, Dreirosen and Schwarzwald). "Usual" is what such bridges mostly have.
+
+| Id | Published figures from | From photos | Estimate |
+| --- | --- | --- | --- |
+| `teufelsbruecke` | [Schöllenen](https://de.wikipedia.org/wiki/Schöllenen) | the ring of cut stone, the passage’s arch and height, the window beside the tunnel, the ledge under the second bridge’s pier | – |
+| `gotteronbruecke` | [Pont du Gottéron](https://fr.wikipedia.org/wiki/Pont_du_Gottéron) | the columns’ places (pairs 13.2 m apart, set to the measured lamps), how deep the ribs are, the girders’ lower edge | the last two pairs of columns on the northern slope |
+| `charles-kuonen-bruecke` | [Charles Kuonen Hängebrücke](https://de.wikipedia.org/wiki/Charles_Kuonen_Hängebrücke) | the posts, the beams along the gratings, the blocks at the ends | – |
+| `triftbruecke` | [Triftbrücke](https://de.wikipedia.org/wiki/Triftbrücke) | the planks, the handrails and their posts: the scan has nothing over the walkway | – |
+| `felsenauviadukt` | [Felsenauviadukt](https://de.wikipedia.org/wiki/Felsenauviadukt) | that the box is as wide as the piers, the curve of its underside, the glass over the parapets | the slope behind a wall on which the road lies before the viaduct (usual) |
+| `spreuerbruecke` | [Spreuerbrücke](https://de.wikipedia.org/wiki/Spreuerbrücke) | the posts and boards, the timber arch, the struts, the piers’ width, the places of the two piers the scan does not see (some 0.7 m either way) | – |
+| `pont-du-mont-blanc` | [Pont du Mont-Blanc](https://fr.wikipedia.org/wiki/Pont_du_Mont-Blanc) | the girders’ haunches, the piers’ plinths, which side the flags hang to | how many girders there are |
+| `viaduc-de-chillon` | [structurae](https://structurae.net/en/structures/chillon-viaduct), [Viaduc de Chillon](https://fr.wikipedia.org/wiki/Viaduc_de_Chillon) | that the box is as wide as the walls, the curve of its underside, the V cut into the webs | the places of eight of the 44 pairs of walls, which the forest hides: after the published spans, a few metres either way |
+| `lorraineviadukt` | [Lorraineviadukt](https://de.wikipedia.org/wiki/Lorraineviadukt), structurae 20017323 | the four beams under the deck, their haunches, the beams between them | how deep the beams are (3.5 m), where the slab’s supports stand and how thick they are (usual) |
+| `hardturmviadukt` | [Hardturmviadukt](https://de.wikipedia.org/wiki/Hardturmviadukt) | that the columns stand in pairs under the edges, their cut corners, that the broad piers are solid | the beam between the two columns beside the box, the broad piers a tenth narrower at the top, the box 2.2 m deep all along (published: at most 2.21 m) |
+| `grand-pont` | [Grand-Pont](https://fr.wikipedia.org/wiki/Grand-Pont_%28Lausanne%29) | how far the arches’ crowns lie under the road (1.45 m), the bands and strips on the piers | that the stone lies in the middle under the deck (usual) |
+| `dreirosenbruecke` | [Dreirosenbrücke](https://de.wikipedia.org/wiki/Dreirosenbrücke) | the trusses: a V every 7 m, 11, 15 and 12 of them, which are the published spans | the bearings, how thick the bars and the lower deck are (usual) |
+| `schwarzwaldbruecke` | [Schwarzwaldbrücke](https://de.wikipedia.org/wiki/Schwarzwaldbrücke_%28Basel%29) | how deep the girders are and how much narrower the piers are at the water: from one photo, placed by 17 lamps the scan has, too | how thick the carriageways’ slabs are, the girders’ inner faces, that the wall upstream is of glass (usual) |
+| `intschireussbruecke` | [Wikimedia Commons](https://commons.wikimedia.org/wiki/Category:Intschireussbrücke), from Röll’s encyclopedia of 1914 | that a slab stands out over the beams, the railings | how wide each beam is and the gap between them |
+
 Measured data: © swisstopo (swissSURFACE3D, swissALTI3D, swissBUILDINGS3D, SWISSIMAGE), open government data, free use with the source named.
