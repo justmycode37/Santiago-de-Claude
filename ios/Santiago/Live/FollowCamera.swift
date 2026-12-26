@@ -29,23 +29,14 @@ final class FollowCamera {
     @ObservationIgnored private var aim: FollowCam.Aim?
     @ObservationIgnored private var bearing: Double?
     @ObservationIgnored private var zoomBias = 0.0
-    /// How close it is on this walk, and how much of the map's height was free when that was chosen; nil until the next bend is known and the sheet
-    /// has come to rest.
-    @ObservationIgnored private var walkZoom: (zoom: Double, free: Double)?
-    @ObservationIgnored private var insets = (now: UIEdgeInsets.zero, since: 0.0)
     @ObservationIgnored private var trustsCompass = true
     /// Started, and no position has come since.
     @ObservationIgnored private var isWaiting = false
-    /// Fingers are zooming or tilting: the map is theirs until it rests.
-    @ObservationIgnored private var held: (tiltFrom: Double, tilts: Bool)?
+    /// Fingers are zooming, or (true) tilting: the map is theirs until it rests.
+    @ObservationIgnored private var held: Bool?
     @ObservationIgnored private var movedAt = 0.0
-    @ObservationIgnored private var isFlat: Bool {
-        didSet {
-            UserDefaults.standard.set(isFlat, forKey: Self.flatKey)
-            if isFlat != oldValue { walkZoom = nil } // (tilted, more of the way is seen)
-        }
-    }
-    private static let flatKey = "santiago.follow.flat", tiltSlop = 16.0, restS = 0.25, settledS = 0.6, moreFree = 40.0
+    @ObservationIgnored private var isFlat: Bool { didSet { UserDefaults.standard.set(isFlat, forKey: Self.flatKey) } }
+    private static let flatKey = "santiago.follow.flat", restS = 0.25
 
     init(app: AppModel) {
         self.app = app
@@ -57,9 +48,9 @@ final class FollowCamera {
     func start() {
         if state == .off { (bearing, zoomBias, isWaiting) = (nil, 0, true) }
         state = .on
-        (aim, held, walkZoom, wasUnseen) = (nil, nil, nil, false)
-        insets = (app.map.insets, CACurrentMediaTime()) // (at rest for long already, but Start lets the sheet down)
+        (aim, held, wasUnseen) = (nil, nil, false)
         app.map.takeCamera(self, losesTo: [.pan, .rotate]) { [weak self] in self?.pause() }
+        app.map.onTilt = { [weak self] in self?.tilted($0) ?? false }
         loop?.cancel()
         step(first: true)
         loop = Task { [weak self] in
@@ -91,6 +82,7 @@ final class FollowCamera {
         guard state != .off else { return }
         pause()
         state = .off
+        app.map.onTilt = nil
         let mine = app.map.hasCamera(self)
         app.map.releaseCamera(self)
         if mine { app.map.setCamera(heading: 0, pitch: 0, duration: 0.5) }
@@ -98,19 +90,22 @@ final class FollowCamera {
 
     private func touched(_ g: MapGesture) {
         guard state == .on, g == .zoom || g == .pitch else { return }
-        if held == nil { held = (aim?.pitch ?? app.map.pitch, false) }
-        if g == .pitch { held!.tilts = true }
+        held = held == true || g == .pitch
         movedAt = CACurrentMediaTime()
     }
 
+    /// Two taps, or two fingers up or down: flat or tilted from here on, also while the map is theirs.
+    private func tilted(_ flat: Bool?) -> Bool {
+        if let flat { isFlat = flat }
+        guard state == .on else { return false }
+        if held == nil { step(first: true) }
+        return true
+    }
+
     /// The fingers are off the map, and it rests: what they chose stays.
-    private func release(_ h: (tiltFrom: Double, tilts: Bool), _ zoom: Double) {
-        held = nil
-        if h.tilts {
-            let by = app.map.pitch - h.tiltFrom
-            if abs(by) >= Self.tiltSlop { isFlat = by < 0 }
-        } else { zoomBias = app.map.zoom - zoom }
-        aim = nil
+    private func release(tilted: Bool, _ zoom: Double) {
+        if !tilted { zoomBias = app.map.zoom - zoom }
+        (held, aim) = (nil, nil)
     }
 
     private func step(first: Bool = false) {
@@ -121,13 +116,12 @@ final class FollowCamera {
         // (they are found: as quickly there as if they had been known at once)
         let first = first || wasUnseen || (isWaiting && now != nil)
         guard let here = now ?? (isWaiting ? place() : nil) else { return }
-        if isWaiting, now != nil { (isWaiting, walkZoom) = (false, nil) }
+        if now != nil { isWaiting = false }
         if isHere != (now != nil) { isHere = now != nil }
-        let free = max(0, view.size.height - app.map.insets.top - app.map.insets.bottom), below = free * (FollowCam.dotAt - 0.5)
-        let zoom = zoom(here, free: free, below: below, view)
+        let zoom = FollowCam.zoom(onRide: here.onRide, spanM: here.span?.metres, stops: here.span?.stops ?? .max, width: view.size.width)
         if let held {
             guard !app.map.isTouched, CACurrentMediaTime() - movedAt > Self.restS else { return }
-            release(held, zoom)
+            release(tilted: held, zoom)
         }
         trustsCompass = FollowCam.trusts(spread: app.location.headingSpread, before: trustsCompass)
         let facing = app.location.heading.map { FollowCam.Heading(deg: $0, spread: app.location.headingSpread) }.flatMap { trustsCompass || (here.bearing == nil && !here.isOld) ? $0 : nil }
@@ -139,29 +133,12 @@ final class FollowCamera {
             if first || FollowCam.shouldTurn(current: turn, target: to.deg, deadband: to.deadband) { turn = to.deg }
         } else if first, let bearing { turn = bearing }
         let z = min(MapZoom.max, max(MapZoom.min, zoom + zoomBias)), pitch = isFlat ? 0 : FollowCam.pitch
-        let center = FollowCam.center(for: here.position, below: below, height: view.size.height, zoom: z, bearing: turn, pitch: pitch)
+        let free = max(0, view.size.height - app.map.insets.top - app.map.insets.bottom)
+        let center = FollowCam.center(for: here.position, below: free * (FollowCam.dotAt - 0.5), height: view.size.height, zoom: z, bearing: turn, pitch: pitch)
         let to = FollowCam.Aim(center: center, zoom: z, bearing: turn, pitch: pitch)
         guard first || FollowCam.shouldMove(from: aim, to: to) else { return }
         aim = to
         app.map.setCamera(center: center, zoom: z, heading: turn, pitch: pitch, duration: wasUnseen ? 0 : first ? FollowCam.firstS : FollowCam.easeS, curve: .linear, by: self, over: here.position)
         wasUnseen = false
-    }
-
-    /// On foot as close as shows the next bend of the way, once: it does not go in and out from bend to bend. Not while the sheet is on its way:
-    /// after Start it goes down first, and little of the map is free. Where it begins to only after this was chosen (the phone had much to do), it is
-    /// chosen once more: only for clearly more than was free then (`moreFree`), so that a sheet pulled up and let down again changes nothing.
-    private func zoom(_ here: Here, free: Double, below: Double, _ view: MapViewport) -> Double {
-        guard !here.onRide else {
-            walkZoom = nil
-            return FollowCam.zoom(onRide: true, spanM: here.span?.metres, stops: here.span?.stops ?? .max, width: view.size.width)
-        }
-        let time = CACurrentMediaTime()
-        if insets.now != app.map.insets { insets = (app.map.insets, time) }
-        if let walkZoom, free <= walkZoom.free + Self.moreFree { return walkZoom.zoom }
-        guard let bend = here.bend, time - insets.since >= Self.settledS else { return walkZoom?.zoom ?? FollowCam.walkZoom }
-        let seen = FollowCam.ahead(below: below, above: free * 0.42, height: view.size.height, zoom: FollowCam.walkZoom, latitude: here.position.latitude, pitch: isFlat ? 0 : FollowCam.pitch)
-        let z = FollowCam.walkZoom(bend: bend, seen: seen)
-        walkZoom = (z, free)
-        return z
     }
 }

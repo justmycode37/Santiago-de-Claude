@@ -22,7 +22,7 @@ final class WorldLayer: MLNCustomStyleLayer {
             let began = CACurrentMediaTime()
             defer { WorldStages.took("prepare", since: began); prepared = CACurrentMediaTime() }
             #endif
-            renderer.prepare(MapCamera(context), commands, pixels: SIMD2(Int(size.width), Int(size.height)), due: renderer.isBehind ? 1 / 60 : beat?.due ?? 1 / 60)
+            renderer.prepare(MapCamera(context), commands, pixels: SIMD2(Int(size.width), Int(size.height)), due: beat?.due ?? 1 / 60)
         }
     }
 
@@ -51,7 +51,7 @@ extension MapCamera {
 extension WorldLook {
     init(_ t: MapTheme) {
         self = t.dark ? .dark : .light
-        (satellite, strong) = (t.satellite, t.strong)
+        (satellite, strong, hasHouses) = (t.satellite, t.strong, t.hasHouses)
     }
 }
 
@@ -114,8 +114,7 @@ final class WorldMap: MapWorld {
     private let beat: WorldBeat
     private var watching: [any NSObjectProtocol] = []
     private let path = NWPathMonitor()
-    private var isOffline = false, network: WorldDoor.Path?
-    private let door: WorldDoor
+    private var isOffline = false
     private let names = NamePart(), lines = LinePart(), traffic = TrafficPart()
     /// Nobody sees the map: the world asks for no frames, and for one when it is seen again.
     private var isCovered = false
@@ -124,14 +123,14 @@ final class WorldMap: MapWorld {
         #if DEBUG
         // (`-santiago.map.slow 1.5`: each answer of the network comes so many seconds later)
         let late = UserDefaults.standard.double(forKey: "santiago.map.slow")
-        let door = late > 0 ? WorldDoor { url in try await Task.sleep(for: .seconds(late)); return try await TileFeed.web(url) } : WorldDoor()
+        let feed = late > 0 ? TileFeed(fetch: { url in try await Task.sleep(for: .seconds(late)); return try await TileFeed.web(url) }) : TileFeed()
         #else
-        let door = WorldDoor()
+        let feed = TileFeed()
         #endif
-        guard let device, let r = WorldRenderer(device: device, feed: TileFeed(fetch: door.fetch)) else { return nil }
+        guard let device, let r = WorldRenderer(device: device, feed: feed) else { return nil }
         // (the map may not be in a window yet)
         let screen = UIApplication.shared.connectedScenes.lazy.compactMap { ($0 as? UIWindowScene)?.screen }.first
-        (self.host, renderer, self.door, beat) = (host, r, door, WorldBeat(rate: screen?.maximumFramesPerSecond ?? 60))
+        (self.host, renderer, beat) = (host, r, WorldBeat(rate: screen?.maximumFramesPerSecond ?? 60))
         themeChanged(host.theme)
         r.wantsFrame = { [weak self] in
             // (not from within a frame: the map would take it as part of this one)
@@ -157,8 +156,8 @@ final class WorldMap: MapWorld {
         ]
         // (out of a tunnel: what failed is asked for at once, not after its pause)
         path.pathUpdateHandler = { [weak self] p in
-            let offline = p.status != .satisfied, path = WorldDoor.Path(isConstrained: p.isConstrained, isExpensive: p.isExpensive)
-            Task { @MainActor in self?.heard(offline, path) }
+            let offline = p.status != .satisfied, lean = p.isConstrained
+            Task { @MainActor in self?.network(offline, lean) }
         }
         path.start(queue: .global(qos: .utility))
         strain()
@@ -175,9 +174,7 @@ final class WorldMap: MapWorld {
         }
         // (begun in the background, by a place or a notice, the app is ended without a word)
         watch.isAway = UIApplication.shared.applicationState == .background
-        r.isBehind = host.model.isAway
-        mayFetch()
-        if !host.model.isAsleep { watch.wanted(CACurrentMediaTime()) }
+        if !host.model.isAway, !host.model.isAsleep { watch.wanted(CACurrentMediaTime()) }
         r.context.isCalm = UIAccessibility.isReduceMotionEnabled
         WorldParts.add(to: r)
         // (after the solid things and before the vehicles: seen through houses, not through a train)
@@ -191,8 +188,8 @@ final class WorldMap: MapWorld {
         // (for the next start; not while the map is still being drawn for the first time)
         dated = Task(priority: .background) {
             guard (try? await Task.sleep(for: .seconds(20))) != nil else { return }
-            await BuildingSets.ask(door.fetch)
-            await DatedSet.askAll(door.fetch)
+            await BuildingSets.ask(TileFeed.web)
+            await DatedSet.askAll(TileFeed.web)
         }
     }
 
@@ -218,24 +215,17 @@ final class WorldMap: MapWorld {
     /// The one place for it. (None in the background: iOS ends an app whose graphics chip works there. What came meanwhile is drawn once it is in front again.)
     /// - Parameter always: the map asks, not the world: also while it is covered
     private func asksForFrame(always: Bool = false) {
-        guard let host, !host.model.isBehind, always || !isCovered || renderer.isBehind else { return }
+        guard let host, !host.model.isBehind, always || !isCovered else { return }
         asks += 1
         layerNow?.setNeedsDisplay()
     }
     /// For the tests.
     private(set) var asks = 0
 
-    private func heard(_ offline: Bool, _ path: WorldDoor.Path) {
-        (renderer.context.lean, network) = (path.isConstrained, path)
-        mayFetch()
+    private func network(_ offline: Bool, _ lean: Bool) {
+        renderer.context.lean = lean
         if isOffline, !offline { renderer.context.feed.again() }
         isOffline = offline
-    }
-
-    /// (what failed at the closed door is asked for at once)
-    private func mayFetch() {
-        guard let model = host?.model else { return }
-        if door.open(WorldDoor.isOpen(isAway: model.isAway, path: network, isUsed: model.usesMap)) { renderer.context.feed.again() }
     }
 
     private func strain() {
@@ -329,17 +319,9 @@ final class WorldMap: MapWorld {
     func fly(to c: CLLocationCoordinate2D, takes: Double, evenly: Bool) { renderer.fly(to: c, takes: takes, evenly: evenly) }
     func asleep(_ now: Bool) {
         guard now else { asksForFrame(always: true); return }
-        renderer.isBehind = false
         renderer.sleep()
         rides.clear()
     }
-    func behind(_ now: Bool) {
-        renderer.isBehind = now
-        if !now { renderer.hurry() }
-        mayFetch()
-        asksForFrame(always: true)
-    }
-    var isWhole: Bool { renderer.isDone(alone: isOffline || !door.isOpen) }
     var isBare: Bool { renderer.isBare }
     func stop() { renderer.stop() }
     func goAlong(with lead: WorldLead) { renderer.follow(lead) }
@@ -384,8 +366,9 @@ final class WorldMap: MapWorld {
             if case .line(let all) = s.geometry {
                 var way = all
                 if s.on == .rope, let ropes, case let path = EncodedPath(Polyline.encode(all, precision: Polyline.hopPrecision)), let hung = hangs.way(path, ropes) { way = hung; journeys.formUnion(hangs.lines(path)) }
-                return [line(WorldLine(ways: [way], trim: s.trim, tunnels: s.tunnels, on: s.on))]
+                return [line(WorldLine(ways: [way], trim: s.trim, tunnels: s.tunnels, floors: s.floors, on: s.on))]
             }
+            if case .marks(let all, let marks) = s.geometry { return [line(WorldLine(ways: [all], trim: s.trim, floors: s.floors, marks: marks, on: s.on))] }
             let ways = p.outline.rings.isEmpty ? p.outline.lines : p.outline.rings
             guard s.on == .rope, ropes != nil else { return [line(WorldLine(ways: ways))] }
             return Dictionary(grouping: ways) { way in

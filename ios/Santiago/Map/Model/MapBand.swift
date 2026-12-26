@@ -53,8 +53,8 @@ nonisolated struct MapHit<Target> {
 
 /// Which of the things near a tap is meant.
 nonisolated enum MapTapPicker {
-    /// How far off a thing's edge a tap still means it: half of the 44 pt a finger covers.
-    static let reach = 22.0
+    /// How far off a thing's edge a tap still means it (`TAP_R` in the web's src/app/pins.ts and platforms.ts).
+    static let reach = 16.0
     /// Two things this much apart in distance are as near as each other: the rank decides.
     static let same = 8.0
 
@@ -211,12 +211,20 @@ nonisolated struct MapLabelLayout {
     /// The place the item's name goes to; nil: it has no room. The most important first.
     mutating func fit(_ item: Item, _ owner: Int) -> Int? {
         let places = item.places
-        func fits(_ k: Int) -> Bool { isFree(places[k], owner) && isClear(places[k], item) && (!item.isOne || isFree(item.icon, owner)) }
+        func fits(_ k: Int) -> Bool { isFree(places[k], owner) && (item.isFirst || isClear(places[k], isShown: item.isShown)) && (!item.isOne || isFree(item.icon, owner)) }
         let kept = item.stays.flatMap { places.indices.contains($0) && fits($0) ? $0 : nil }
         guard let k = kept ?? places.indices.first(where: fits) ?? (item.always && !places.isEmpty ? 0 : nil) else { return nil }
         add(places[k], owner)
         if item.isOne { add(item.icon, owner); written += 1 }
         return k
+    }
+
+    /// The same for a name of the ground in pieces, along a street: whether all of them have room.
+    mutating func fit(pieces: [CGRect], isShown: Bool, _ owner: Int) -> Bool {
+        guard pieces.allSatisfy({ isFree($0, owner) && isClear($0, isShown: isShown) }) else { return false }
+        for r in pieces { add(r, owner) }
+        written += 1
+        return true
     }
 
     private static func square(_ v: CGFloat) -> Int { Int(max(0, min(CGFloat(side - 1), (v / cell).rounded(.down)))) }
@@ -231,9 +239,9 @@ nonisolated struct MapLabelLayout {
         return true
     }
 
-    private func isClear(_ r: CGRect, _ item: Item) -> Bool {
-        guard !taken.isEmpty, !item.isFirst else { return true }
-        let q = item.isShown ? r : r.insetBy(dx: -Self.spare.width, dy: -Self.spare.height)
+    private func isClear(_ r: CGRect, isShown: Bool) -> Bool {
+        guard !taken.isEmpty else { return true }
+        let q = isShown ? r : r.insetBy(dx: -Self.spare.width, dy: -Self.spare.height)
         return !taken.contains { $0.intersects(q) }
     }
 }

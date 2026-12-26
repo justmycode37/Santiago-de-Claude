@@ -176,19 +176,6 @@ final class LiveVehicleTests: XCTestCase {
         XCTAssertEqual(FollowCam.zoom(onRide: true, spanM: 1600, stops: 2, width: 400), 13.45, accuracy: 1e-9)
     }
 
-    func testTheNextBendIsSeenFromWhereTheyAre() throws {
-        let line = LiveLine([at(0, 0), at(0, 150), at(200, 150)])
-        XCTAssertEqual(try XCTUnwrap(FollowCam.bend(line, fromKm: 0)), 150, accuracy: 15)
-        XCTAssertNil(FollowCam.bend(LiveLine([at(0, 0), at(0, 900)]), fromKm: 0), "straight on")
-        XCTAssertEqual(FollowCam.walkZoom(bend: nil, seen: 120), 17.6)
-        XCTAssertEqual(FollowCam.walkZoom(bend: 100, seen: 120), 17.6, "seen already")
-        XCTAssertEqual(FollowCam.walkZoom(bend: 170, seen: 120), 17.6 - log2(170 / 120), accuracy: 1e-9)
-        XCTAssertEqual(FollowCam.walkZoom(bend: 390, seen: 120), 17.6, "too far to be near them as well")
-        let flat = FollowCam.ahead(below: 100, above: 200, height: 800, zoom: 17, latitude: 47, pitch: 0)
-        XCTAssertEqual(flat, 300 * MapZoom.metresPerPoint(zoom: 17, latitude: 47), accuracy: 0.5)
-        XCTAssertGreaterThan(FollowCam.ahead(below: 100, above: 200, height: 800, zoom: 17, latitude: 47, pitch: 45), flat * 1.3, "tilted, more ground")
-    }
-
     func testADisturbedCompassLeavesItToTheWay() {
         XCTAssertTrue(FollowCam.trusts(spread: 25, before: false))
         XCTAssertFalse(FollowCam.trusts(spread: 60, before: true))

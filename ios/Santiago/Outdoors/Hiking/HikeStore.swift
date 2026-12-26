@@ -21,9 +21,6 @@ final class HikeStore {
     private(set) var isUnreachable = false
     /// By name, not those in view.
     var isSearch: Bool { !trimmed.isEmpty }
-    /// All signed routes as lines on the map, while the list is open.
-    var showsNetwork: Bool { didSet { if showsNetwork != oldValue { defaults.set(!showsNetwork, forKey: Self.hiddenKey) } } }
-    private static let hiddenKey = "santiago.hiking.networkHidden"
     /// Yours that match what is typed.
     var yours: [Hike] {
         trimmed.isEmpty ? mine : mine.filter { "\($0.name) \($0.stretch)".localizedCaseInsensitiveContains(trimmed) }
@@ -34,10 +31,8 @@ final class HikeStore {
     /// The hike on its page and on the map.
     private(set) var shown: Hike?
     private(set) var isLoading = false
-    /// The signed route that could not be loaded.
-    private(set) var failed: String?
     enum Heights: Equatable { case loading, none, known(HikeProfile) }
-    private(set) var heights = Heights.loading
+    private(set) var heights = Heights.loading { didSet { refresh() } }
     var profile: HikeProfile? { if case .known(let p) = heights { return p } else { return nil } }
     var climb: (up: Int, down: Int)? { profile?.climb }
     /// The walking time; nil while the heights are on their way.
@@ -83,17 +78,13 @@ final class HikeStore {
     /// Yours could not be read: nothing is written over them.
     @ObservationIgnored private var isUnread = false
     private let file: URL
-    private let defaults: UserDefaults
     /// Where the system puts copies of files other apps hand over.
     private let inbox: URL
     private let fetch: ServiceCall<URLRequest>
 
     private var trimmed: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
 
-    init(folder: URL = OutdoorFiles.folder, inbox: URL = .documentsDirectory.appending(path: "Inbox"), defaults: UserDefaults = .standard,
-         fetch: @escaping @Sendable (URLRequest) async throws -> Data = HikeStore.ask) {
-        self.defaults = defaults
-        showsNetwork = !defaults.bool(forKey: Self.hiddenKey)
+    init(folder: URL = OutdoorFiles.folder, inbox: URL = .documentsDirectory.appending(path: "Inbox"), fetch: @escaping @Sendable (URLRequest) async throws -> Data = HikeStore.ask) {
         file = folder.appendingPathComponent("hikes.json")
         self.inbox = inbox
         self.fetch = ServiceCall(ask: fetch)
@@ -176,7 +167,7 @@ final class HikeStore {
     /// Opens a hike of yours at once, a signed route once it is loaded.
     func open(_ id: String) {
         opening?.cancel()
-        (isLoading, failed) = (false, nil)
+        isLoading = false
         if let own = mine.first(where: { $0.id == id }) { return show(own) }
         guard id.hasPrefix("s:") else { return }
         isLoading = true
@@ -184,7 +175,7 @@ final class HikeStore {
             let hike = await Self.route(String(id.dropFirst(2)), fetch)
             guard let self, !Task.isCancelled else { return }
             isLoading = false
-            if let hike { show(hike) } else { failed = id }
+            if let hike { show(hike) } else { message = String(localized: "Could not load that route from swisstopo.") }
         }
     }
 
@@ -286,7 +277,7 @@ final class HikeStore {
 
     /// The start, as a place to go to.
     func start(of hike: Hike) -> AppPlace {
-        AppPlace(id: "hike:\(hike.id)", ownName: .start(hike: hike.isYours ? nil : hike.name), coordinate: hike.start.coordinate, kind: .pin, symbol: "figure.hiking")
+        AppPlace(id: "hike:\(hike.id)", ownName: .start(hike: hike.isYours ? nil : hike.name), coordinate: hike.start.coordinate, kind: .pin)
     }
 
     private func change(_ new: ([Hike]) -> [Hike], of id: String, failing text: String) -> Bool {
@@ -315,8 +306,6 @@ final class HikeStore {
         waiting = nil
         await importFile(url)
     }
-
-    func forgetWaiting() { waiting = nil }
 
     /// Reads a GPX file, keeps the hike and opens it.
     func importFile(_ url: URL) async {

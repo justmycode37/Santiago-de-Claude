@@ -11,10 +11,10 @@ import Testing
 struct BridgeLookTests {
     private static let environment = ProcessInfo.processInfo.environment
 
-    /// `BRIDGE_LOOK`: a file with "name light|dark latitude,longitude,zoom,tilt,direction", one a line; the pictures go into the folder `BRIDGE_SHOTS`. `BRIDGE_BARE`: without houses, stations and trees; if it is `trees`, only without those.
+    /// `BRIDGE_LOOK`: a file with "name light|dark latitude,longitude,zoom,tilt,direction", one a line; the pictures go into the folder `BRIDGE_SHOTS`. `BRIDGE_BARE`: without houses and stations.
     @Test @MainActor func pictures() async throws {
         guard let list = Self.environment["BRIDGE_LOOK"], let folder = Self.environment["BRIDGE_SHOTS"] else { return }
-        let resources = RepoFiles.root.appending(path: "ios/Santiago/Resources"), bare = Self.environment["BRIDGE_BARE"], isBare = bare != nil && bare != "trees"
+        let resources = RepoFiles.root.appending(path: "ios/Santiago/Resources"), isBare = Self.environment["BRIDGE_BARE"] != nil
         GroundDrawing.folder = resources.appending(path: "Data/Map")
         let feed = TileFeed(folder: URL.cachesDirectory.appending(path: "santiago-bridge-look/world"))
         let bridges = BridgePart { (try? Data(contentsOf: resources.appending(path: "Data/Map/bridges.bin"))).flatMap { BridgeFile($0) } }
@@ -24,7 +24,6 @@ struct BridgeLookTests {
             $0.add(LandmarkPart { try? Data(contentsOf: resources.appending(path: "Landmarks/\($0)")) })
             $0.add(bridges)
             if !isBare { $0.add(stations); $0.add(BuildingPart()) }
-            if bare == nil { $0.add(TreePart()) }
         }
         let p = try #require(made)
         for t in p.renderer.troubles { Issue.record("\(t.prefix(1500))") }

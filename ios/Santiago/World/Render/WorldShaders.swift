@@ -122,32 +122,28 @@ enum WorldShaders {
         return (float(m[p.x + p.y * 4]) + 0.5) / 16 >= shown;
     }
 
-    // Stations, whether the houses' part draws them or the stations' own.
-    // A station's walls have a breath of petrol, the colour of the house times this; its roofs are like everybody's.
-    inline float3 petrol(constant World& w) { return w.dark > 0 ? float3(0.97, 1.01, 1.03) : float3(0.97, 0.99, 0.995); }
-    constant float kRoofPetrol = 0;
+    /// A thing in the light, as the web has it (`LIT` in src/app/buildings.ts). `isRoof` 0…1; `light`: `sunOn`.
+    inline float3 lit(float3 colour, float isRoof, float light) { return colour * mix(0.74 + 0.34 * light, 0.88 + 0.16 * light, isRoof); }
+    inline float sunOn(constant World& w, float3 n) { return max(0.0, dot(n, w.sun.xyz)); }
+    /// Darker where it meets the ground: `high` metres above it.
+    inline float atFoot(float high) { return mix(0.84, 1.0, smoothstep(0.0, 7.0, high)); }
+    /// A station, whether the houses' part draws it or the stations' own, stands out from the houses.
+    inline float ofStation(constant World& w) { return w.dark > 0 ? 1.5 : 0.84; }
 
-    /// On a dark map a bridge's walls are so many times as light as a house's: no light roof lies beside them, and they would be all but black.
-    constant float kBridgeWall = 1.45;
-    /// The walls of a bridge, one that is built from the survey and one that has a model of its own. (Over the aerial pictures they have their own colours, whether the phone is dark or not.)
-    inline float3 bridgeWall(constant World& w) { return w.wall.rgb * (w.dark > 0.5 && w.satellite == 0 ? kBridgeWall : 1.0); }
-
-    /// What runs over a bridge, in the colour the ground's picture has it on the land; in the order of `LandmarkIndex.ways`.
+    /// What runs over a bridge, one that is built from the survey and one that has a model of its own; in the order of `LandmarkIndex.ways`. The bed is the deck, its rails
+    /// are the web's (`u_line` in src/app/bridge-layer.ts), and the rest is as the ground's picture has it on the land.
     constant int kBed = 1, kRail = 2, kRoad = 3, kRoadEdge = 4, kMotorway = 5, kMotorwayEdge = 6, kRailInRoad = 7;
-    inline float3 wayTone(int way, bool dark) {
-        const float tones[7][2] = {{0.78, 0.145}, {0.64, 0.55}, {1, 0.22}, {0.808, 0.065}, {1, 0.267}, {0.737, 0.065}, {0.68, 0.45}};
-        return float3(tones[way - 1][dark]);
-    }
-    /// Flat it has the colour it is given, as the land has. `light`: how much a face looks to the sun, 0…1.
-    inline float wayLight(constant World& w, float light) {
-        return (1 - w.sun.w * (1 - light)) / (1 - w.sun.w * (0.5 - 0.5 * w.sun.z)) * (w.dark > 0.5 || w.satellite > 0 ? 1 : 1 - 0.022 * w.rise);
+    inline float3 wayTone(constant World& w, int way) {
+        if (way == kBed) return lit(w.roof.rgb, 1, w.sun.z);
+        if (way == kRail) return w.wall.rgb * 0.65;
+        const float tones[5][2] = {{1, 0.22}, {0.808, 0.065}, {1, 0.267}, {0.737, 0.065}, {0.68, 0.45}};
+        return float3(tones[way - kRoad][w.dark > 0.5]);
     }
 
     /// A roof without walls, one of glass too: a thin sheet, one of four samples of each pixel left open. `n`: towards the eye.
     struct Sheet { float4 colour [[color(0)]]; uint samples [[sample_mask]]; };
     inline Sheet sheetOf(constant World& w, float3 n, float3 p) {
-        // (over the aerial pictures as grey as such roofs are there)
-        float3 c = (w.satellite > 0 ? float3(0.60, 0.60, 0.59) : w.dark > 0 ? float3(0.235, 0.24, 0.245) : float3(0.875, 0.885, 0.89)) * (1 - w.sun.w * (1 - (0.5 + 0.5 * dot(n, w.sun.xyz))));
+        float3 c = lit(w.roof.rgb, 1, sunOn(w, n));
         return { softly(hazed(w, c, p), 0.6), n.z > 0.25 ? 0b0111u : 0b1111u };
     }
 

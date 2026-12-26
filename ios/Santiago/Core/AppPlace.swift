@@ -21,8 +21,6 @@ nonisolated struct AppPlace: Identifiable, Hashable, Codable, Sendable {
     var kind: Kind
     /// The engine's id for a station ("st:Parentch:1:sloid:7000") or place, when it has one.
     var kanteID: String?
-    /// An SF Symbol for the place.
-    var symbol: String?
     /// Category words, e.g. "restaurant".
     var category: String?
     /// What else is known (opening hours, phone, website, photo URL …), keys as the engine's PoiInfo.
@@ -34,12 +32,12 @@ nonisolated struct AppPlace: Identifiable, Hashable, Codable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, given = "name", ownName, subtitle, latitude, longitude, kind, kanteID, symbol, category, info
+        case id, given = "name", ownName, subtitle, latitude, longitude, kind, kanteID, category, info
     }
 
     /// (`ownName`: goes before `name`)
     init(id: String = UUID().uuidString, name: String = "", ownName: OwnName? = nil, subtitle: String? = nil, coordinate: CLLocationCoordinate2D,
-         kind: Kind, kanteID: String? = nil, symbol: String? = nil, category: String? = nil, info: [String: String]? = nil) {
+         kind: Kind, kanteID: String? = nil, category: String? = nil, info: [String: String]? = nil) {
         self.id = id
         given = ownName?.english ?? name
         self.ownName = ownName
@@ -48,14 +46,13 @@ nonisolated struct AppPlace: Identifiable, Hashable, Codable, Sendable {
         self.longitude = coordinate.longitude
         self.kind = kind
         self.kanteID = kanteID
-        self.symbol = symbol
         self.category = category
         self.info = info
     }
 
     static let hereID = "here"
     static func currentLocation(_ c: CLLocationCoordinate2D) -> AppPlace {
-        AppPlace(id: hereID, name: "My location", coordinate: c, kind: .currentLocation, symbol: "location.fill")
+        AppPlace(id: hereID, name: "My location", coordinate: c, kind: .currentLocation)
     }
 
     /// The place as the engine's PlaceRef for planning.

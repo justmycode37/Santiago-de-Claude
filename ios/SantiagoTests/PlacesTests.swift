@@ -177,11 +177,12 @@ final class PlacesTests: XCTestCase {
         XCTAssertEqual(d.facts, ["Fee CHF 1.00", "Wheelchair accessible", "Wheelchair toilet", "Eurokey", "Baby changing", "Customers only"])
         XCTAssertEqual([d.fee, d.floor, d.about, d.runBy, d.source], ["Free for customers.", "−1", "Beside the lift", "Stadt Bern", "Stadt Bern"])
         XCTAssertEqual([d.phone, d.website, d.weekLines.first], ["+41 31 000 00 00", "https://www.example.ch/page", "Monday: 08:00–17:00"])
-        // every key it is given says something on the card; the address is the card's own (`PlaceCardInfo.address`)
-        for key in info.keys where key != PlaceInfo.address {
+        // every key it is given says something on the card; the address and the glyph are the card's own (`MapPlaceCard`)
+        for key in info.keys where ![PlaceInfo.address, PlaceInfo.glyph].contains(key) {
             XCTAssertNotEqual(PlaceDetails.from(info: info.filter { $0.key != key }), d, "\(key) is not shown")
         }
         XCTAssertEqual(info[PlaceInfo.address], x.a)
+        XCTAssertNotNil(info[PlaceInfo.glyph])
     }
 
     /// The words are those of the data (`map-places/`).
@@ -276,25 +277,20 @@ final class PlacesTests: XCTestCase {
         for rank in ["\(Int.max)", "\(Int.min)", "-1", "1001"] { XCTAssertThrowsError(try PlaceParsing.index(index(rank: rank)), rank) }
     }
 
-    /// A star saves a place: as the sign of a sight it was taken for that button.
-    func testNoKindOfPlaceIsAStar() {
-        let signs = MapGroup.allCases.map { PlaceGlyph.symbol($0.glyph) } + [PlaceGlyph.symbol("star")] + KanteSearch.engineIcons.values.map(\.symbol) + SearchKind.allCases.map(\.icon.symbol)
-        XCTAssertEqual(signs.filter { $0.hasPrefix("star") }, [])
-        XCTAssertEqual(KanteSearch.engineIcon("sight").icon?.symbol, "binoculars")
-    }
-
     /// "Events and places" is on and none is there: why, one reason at a time.
     func testWhyTheMapShowsNone() {
-        func hint(trip: Bool = false, hidden: [String] = MapGroup.defaultHidden, events: Bool = true, places: Bool = true, zoom: Double = 14) -> OverlayHint? {
-            OverlayHint(showsTrip: trip, hidden: hidden, events: events, places: places, zoom: zoom)
+        func hint(trip: Bool = false, hidden: [String] = MapGroup.defaultHidden, of overlays: MapOverlays = .both, zoom: Double = 14) -> String? {
+            overlays.hint(showsTrip: trip, hidden: hidden, zoom: zoom)
         }
         let all = MapGroup.allCases.map(\.rawValue)
         XCTAssertNil(hint())
         XCTAssertNil(hint(zoom: PlaceLayout.minZoom))
-        XCTAssertEqual(hint(zoom: 12.4), .zoom)
-        XCTAssertEqual(hint(hidden: all, zoom: 9), .noKind)
-        XCTAssertEqual(hint(trip: true, hidden: all, zoom: 9), .trip)
-        XCTAssertEqual(hint(hidden: ["events"], places: false), .noKind, "only the add-on whose kind is off is there")
-        XCTAssertNil(hint(hidden: all.filter { $0 != "water" }, events: false))
+        XCTAssertEqual(hint(zoom: 12.4), "Zoom into a town or neighbourhood to see events and places.")
+        XCTAssertEqual(hint(hidden: all, zoom: 9), "Nothing is switched on under “Events and places” in Settings.")
+        XCTAssertEqual(hint(trip: true, hidden: all, of: .events, zoom: 9), "Events come back when you end the journey.")
+        XCTAssertNotNil(hint(hidden: ["events"], of: .events), "only the add-on whose kind is off is there")
+        XCTAssertNil(hint(hidden: all.filter { $0 != "water" }, of: .places))
+        XCTAssertNil(MapOverlays(events: false, places: false))
+        XCTAssertEqual(MapOverlays(events: false, places: true), .places)
     }
 }

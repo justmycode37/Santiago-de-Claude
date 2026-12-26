@@ -473,11 +473,11 @@ struct VehicleLayoutTests {
 
     @Test func looks() {
         #expect([13.5, 13.75, 13.875, 14, 17].map(VehicleLook.strength) == [0, 0, 0.5, 1, 1])
-        // a dot grows until the vehicle itself is drawn
-        #expect(VehicleLook.dotScale(13) == 0.6 && VehicleLook.dotScale(14.5) > VehicleLook.dotScale(14) && VehicleLook.dotScale(VehicleLook.bodyZoom) == 1)
+        // a badge grows until the vehicle itself is drawn
+        #expect(abs(VehicleLook.badgeScale(12) - 0.54) < 1e-9 && VehicleLook.badgeScale(14) == 0.62 && abs(VehicleLook.badgeScale(15) - 0.692) < 1e-9)
         let bus = VehicleMake.of(mode: .bus, category: "B", operator: "", name: "10")
-        #expect(VehicleLook.width(bus, zoom: 15, pointsPerMetre: 0.6) == 2.5)
-        #expect(VehicleLook.width(bus, zoom: 17, pointsPerMetre: 2.4) == 3.3 * 2.4, "no wider than its lane")
+        #expect(VehicleLook.width(bus, zoom: 15, pointsPerMetre: 0.6) == 5)
+        #expect(VehicleLook.width(bus, zoom: 17, pointsPerMetre: 2.4) == 8)
         #expect(VehicleLook.width(bus, zoom: 19, pointsPerMetre: 10) == 25.5)
         #expect(!VehicleLook.due(since: 0.1, pointsPerSecond: 3, tilted: false, free: false))
         #expect(VehicleLook.due(since: 0.1, pointsPerSecond: 3, tilted: false, free: true))

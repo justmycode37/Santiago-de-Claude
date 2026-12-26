@@ -109,4 +109,12 @@ nonisolated enum SkiDay {
     static func openToday(_ s: LiftRadar.Status, now: Date) -> [Bool?] {
         zip(s.open, s.at).map { open, at in at.flatMap { SportTrip.areLiftHours($0) && SwissTime.date($0) == SwissTime.date(now) ? open : nil } }
     }
+
+    /// The areas to choose from, with how far they are (km), the nearest first: the larger ones, or those whose name has what is typed.
+    static func areas(_ all: [SportAreaInfo], named text: String, near p: SportPoint) -> [(area: SportAreaInfo, km: Double)] {
+        let q = Folding.fold(text)
+        func km(_ a: SportPoint, _ b: SportPoint) -> Double { LiveGeo.distKm(a.coordinate, b.coordinate) }
+        let found = all.filter { a in q.isEmpty ? km(SportPoint(a.box.west, a.box.south), SportPoint(a.box.east, a.box.north)) > 4 : Folding.fold(a.name).contains(q) }
+        return Array(found.map { a in (area: a, km: km(p, SportPoint((a.box.west + a.box.east) / 2, (a.box.south + a.box.north) / 2))) }.sorted { $0.km < $1.km }.prefix(q.isEmpty ? 10 : 20))
+    }
 }

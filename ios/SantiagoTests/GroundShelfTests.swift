@@ -12,7 +12,7 @@ import Testing
     private static let long = 120.0
     /// A map tile with nothing in it.
     private nonisolated static let tile = Data([0x1a, 0x0b, 0x0a, 0x09]) + Data("landcover".utf8)
-    private static let light = GroundMaker.Kind.map(dark: false, decks: false)
+    private static let light = GroundMaker.Kind.map(.init(), decks: false)
 
     /// What a first visit left on the disk.
     private struct Shelf {
@@ -128,17 +128,15 @@ import Testing
         feed.rest()
     }
 
-    /// Behind another page, with nothing let out to the network: the map falls asleep once all pages are in the picture, not when the last tile is, and is whole in the first frame somebody sees.
-    @Test func aWarmStartIsWholeBeforeItSleeps() async throws {
+    /// Without a network, and all pages on the disk: the world is whole once those are in the picture, and still is when the map wakes up again.
+    @Test func aWarmStartIsWholeWithoutANetwork() async throws {
         let s = try await shelf { $0.camera(46.948, 7.449, 16, 55, 80) }, folder = try s.folder(s.wanted)
         defer { try? FileManager.default.removeItem(at: folder) }
-        let door = WorldDoor { _ in throw URLError(.notConnectedToInternet) }
-        let (p, land) = try await visit(folder, tiles: door.fetch), r = p.renderer, camera = p.camera(46.948, 7.449, 16, 55, 80)
-        (r.isBehind, r.entry.waits) = (true, 0)
-        #expect(await settles(p, camera) { r.isDone(alone: true) })
+        let (p, land) = try await alone(folder), r = p.renderer, camera = p.camera(46.948, 7.449, 16, 55, 80)
+        r.entry.waits = 0
+        #expect(await settles(p, camera) { r.isWhole })
         #expect(!land.isAtWork && land.picture.numbers.missing == 0, "\(land.picture.numbers)")
         r.sleep()
-        r.isBehind = false
         await p.draw(camera)
         #expect(land.pictures == .all, "\(land.picture.numbers), \(r.blend)")
         r.context.feed.rest()
@@ -193,7 +191,7 @@ import Testing
         #expect(maker.build(gpu))
         let camera = MapCamera(middle: Self.bern, zoom: 16, pitch: 55, bearing: 80, size: CGSize(width: 402, height: 874)), frame = WorldFrame(camera, anchor: LocalFrame(Self.bern), shift: 540, rise: 1, time: 1)
         func lacks(_ kind: GroundMaker.Kind) -> [Bool] { wishes.map { maker.lacks(kind, $0.key, feed) } }
-        let decks = GroundMaker.Kind.map(dark: false, decks: true)
+        let decks = GroundMaker.Kind.map(.init(), decks: true)
         #expect(lacks(decks) == [false, false, false, false], "nothing was asked for")
         for _ in 0..<4000 where feed.counts.failed < 2 { _ = maker.prepare(decks, wishes, frame, world, isBusy: false); try await Task.sleep(for: .milliseconds(5)) }
         #expect(lacks(decks) == [true, false, true, false])

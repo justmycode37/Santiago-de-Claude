@@ -7,10 +7,13 @@ nonisolated struct WorldName: Identifiable, Sendable, Equatable {
     var id: String, text: String
     var at: CLLocationCoordinate2D
     var kind: NameStyle.Kind, look: NameLook, stand: NameStand
-    /// Whose name goes first where there is not room for all: smaller first. Rivers and streets come last: upright they take the room that along their line they do not.
+    /// Whose name goes first where there is not room for all: smaller first. Rivers and streets come last, as on the flat map.
     var importance: Double
-    /// What it was read from, and the zoom it was chosen at; whether it is one of a line (a street, a river), which may have it again further on.
-    var tile: TileKey, zoom: Double, isLine: Bool
+    /// What it was read from, and the zoom it was chosen at.
+    var tile: TileKey, zoom: Double
+    /// Of a line (a street, a river), which may have it again further on: which way it runs there, radians from the east to the north. It lies on the ground along it.
+    var along: Double?
+    var isLine: Bool { along != nil }
 
     static func == (a: Self, b: Self) -> Bool { a.id == b.id && a.look == b.look && a.stand == b.stand && a.importance == b.importance && a.at.latitude == b.at.latitude && a.at.longitude == b.at.longitude }
 }
@@ -79,14 +82,14 @@ nonisolated enum WorldNames {
                     guard zoom >= coarsest, let n = style.name(l, GroundStyle.Scene(zoom: zoom, layer: layer, feature: g)) else { continue }
                     let points = f.points(at: p)
                     // (a street has to be about as long as its name)
-                    if l.isLine, spot.length * unit / f.anchor.metre * points < Double(n.text.count) * n.look.size * 0.45 { continue }
+                    if l.isLine, spot.length * unit / f.anchor.metre * points < Double(n.text.count) * n.look.size * 0.5 { continue }
                     // The same name in the next tile, or in a coarser one of the same place: once is enough. A long river has it again further on.
                     let apart = apart(l.isLine) / points
                     let same = "\(l.from)|\(n.text)"
                     if there[same]?.contains(where: { simd_length($0.at - p) < max($0.apart, apart) }) == true { continue }
                     there[same, default: []].append((p, apart))
                     out.append(WorldName(id: "\(same)|\(Int((at.latitude * 200).rounded()))|\(Int((at.longitude * 200).rounded()))", text: n.text, at: at, kind: l.kind, look: n.look, stand: n.stand,
-                                         importance: Double(l.isLine ? order + style.layers.count : order) * 1000 + min(max(n.rank, 0), 999), tile: key, zoom: zoom, isLine: l.isLine))
+                                         importance: Double(l.isLine ? order + style.layers.count : order) * 1000 + min(max(n.rank, 0), 999), tile: key, zoom: zoom, along: spot.along))
                 }
             }
         }
@@ -132,14 +135,14 @@ nonisolated enum WorldNames {
         return nil
     }
 
-    /// Where a feature's name stands, in the tile's numbers: the point itself, or the middle of its longest line.
-    private static func spot(_ g: VectorTile.Feature, _ l: VectorTile.Layer, _ s: NameStyle.Layer) -> (at: SIMD2<Double>, length: Double)? {
+    /// Where a feature's name stands, in the tile's numbers: the point itself, or the middle of its longest line, and which way that runs there.
+    private static func spot(_ g: VectorTile.Feature, _ l: VectorTile.Layer, _ s: NameStyle.Layer) -> (at: SIMD2<Double>, length: Double, along: Double?)? {
         func point(_ i: Int) -> SIMD2<Double> { SIMD2(Double(l.points[i].x), Double(l.points[i].y)) }
         guard g.kind != .area, s.isLine == (g.kind == .line) else { return nil }
         guard g.kind == .line else {
             let p = point(l.lines[g.lines.lowerBound].lowerBound), n = Double(l.extent)
             // (a neighbour's, a little over the edge)
-            return p.x >= 0 && p.y >= 0 && p.x < n && p.y < n ? (p, 0) : nil
+            return p.x >= 0 && p.y >= 0 && p.x < n && p.y < n ? (p, 0, nil) : nil
         }
         var best: (line: Range<Int>, length: Double)?
         for i in g.lines {
@@ -147,13 +150,18 @@ nonisolated enum WorldNames {
             if length > best?.length ?? 0 { best = (r, length) }
         }
         guard let best else { return nil }
-        var rest = best.length / 2
-        for i in best.line.dropFirst() {
-            let a = point(i - 1), b = point(i), d = simd_length(b - a)
-            if rest <= d, d > 0 { return (a + (b - a) * (rest / d), best.length) }
-            rest -= d
+        func at(_ share: Double) -> SIMD2<Double> {
+            var rest = best.length * share
+            for i in best.line.dropFirst() {
+                let a = point(i - 1), b = point(i), d = simd_length(b - a)
+                if rest <= d, d > 0 { return a + (b - a) * (rest / d) }
+                rest -= d
+            }
+            return point(best.line.upperBound - 1)
         }
-        return nil
+        // (over a bend it lies as the piece round it does)
+        let way = at(0.6) - at(0.4)
+        return (at(0.5), best.length, atan2(-way.y, way.x))
     }
 }
 

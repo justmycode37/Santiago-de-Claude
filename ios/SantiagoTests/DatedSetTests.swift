@@ -37,7 +37,7 @@ import Testing
 
     /// A new folder beside the old one: nothing changes now, and the next start has it.
     @Test func aNewDayIsForTheNextStart() async {
-        for make in [DatedSet.land, DatedSet.trees] as [(@escaping @Sendable () -> UserDefaults) -> DatedSet] {
+        for make in [DatedSet.land] as [(@escaping @Sendable () -> UserDefaults) -> DatedSet] {
             let d = Self.defaults(), set = make(d), old = set.now
             let service = Service(days: [old.day, 2027_01_01], names: 2027_01_01)
             await set.ask(service.fetch)
@@ -53,19 +53,17 @@ import Testing
 
     /// What was kept counts only if a list could have named it: a day of eight digits, and a version where there is one. Else the app starts where it was built.
     @Test func onlyAPlaceThatCanBeIsTakenUp() throws {
-        for (name, make, version) in [("land", DatedSet.land, "2.5.0"), ("trees", DatedSet.trees, "")] as [(String, (@escaping @Sendable () -> UserDefaults) -> DatedSet, String)] {
-            func start(_ day: Int, _ version: String) -> DatedSet.Place {
-                let d = Self.defaults()
-                d().set(Data(#"{"place":{"day":\#(day),"version":"\#(version)"},"asked":0}"#.utf8), forKey: "santiago.world.\(name)")
-                return make(d).start
-            }
-            let built = make(Self.defaults()).start
-            #expect(start(2027_01_01, version) == DatedSet.Place(day: 2027_01_01, version: version) && start(built.day, version).version == version && start(9999_12_31, version).day == 9999_12_31)
-            for day in [.max, .min, 100_000_000, built.day - 1, 0, -1] { #expect(start(day, version) == built, "\(name) \(day)") }
-            for other in ["2.5.0&x=/../", "a", " ", version.isEmpty ? "2.5.0" : ""] { #expect(start(2027_01_01, other) == built, "\(name) \(other)") }
+        func start(_ day: Int, _ version: String) -> DatedSet.Place {
+            let d = Self.defaults()
+            d().set(Data(#"{"place":{"day":\#(day),"version":"\#(version)"},"asked":0}"#.utf8), forKey: "santiago.world.land")
+            return DatedSet.land(d).start
         }
+        let built = DatedSet.land(Self.defaults()).start, version = "2.5.0"
+        #expect(start(2027_01_01, version) == DatedSet.Place(day: 2027_01_01, version: version) && start(built.day, version).version == version && start(9999_12_31, version).day == 9999_12_31)
+        for day in [.max, .min, 100_000_000, built.day - 1, 0, -1] { #expect(start(day, version) == built, "\(day)") }
+        for other in ["2.5.0&x=/../", "a", " ", ""] { #expect(start(2027_01_01, other) == built, "\(other)") }
         // (the numbers made of the day have room)
-        #expect(LandSource(dated: .land(Self.defaults())).version > 0 && TreeSource(dated: .trees(Self.defaults())).version > 0)
+        #expect(LandSource(dated: .land(Self.defaults())).version > 0)
     }
 
     /// The old folder is gone: the new one counts at once, and the version with it. The tiles on the disk stay those of the start.
@@ -90,16 +88,12 @@ import Testing
     /// The whole way of a tile through the feed: 403 is only "nothing there" while the service has the file that is always there; else the tile fails, is not kept as nothing, and comes later.
     @Test func aPassingNoIsNotKept() async throws {
         let place = CLLocationCoordinate2D(latitude: 46.9, longitude: 7.4), old = 2025_01_01
-        for name in ["land", "map", "trees"] {
+        for name in ["land", "map"] {
             let service = Service(days: [old, 2025_07_28], names: old)
-            let source: any TileSource = switch name {
-            case "land": LandSource(dated: .land(Self.defaults()), web: service.fetch)
-            case "map": VectorSource(name: "base")
-            default: TreeSource(dated: .trees(Self.defaults()), web: service.fetch)
-            }
+            let source: any TileSource = name == "land" ? LandSource(dated: .land(Self.defaults()), web: service.fetch) : VectorSource(name: "base")
             let folder = FileManager.default.temporaryDirectory.appending(path: "dated-\(UUID().uuidString)")
             defer { try? FileManager.default.removeItem(at: folder) }
-            let feed = TileFeed(folder: folder, fetch: service.fetch), key = name == "trees" ? TileKey(14, 14, 14) : LandGrid.key(14, place)
+            let feed = TileFeed(folder: folder, fetch: service.fetch), key = LandGrid.key(14, place)
             service.state.withLock { $0.isBlocked = true }
             var got: [TileBlob?] = []
             let n = feed.add(source) { got.append($1) }

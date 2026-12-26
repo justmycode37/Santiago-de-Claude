@@ -24,10 +24,10 @@ final class StopStore: StopDirectory {
         return index
     }
 
-    /// The nearest stops, by their nearest edge.
-    func nearestStops(to c: CLLocationCoordinate2D, count: Int, within metres: Double) async -> [NearbyStop] {
+    /// The nearest stops within a kilometre (the web's NEAREST_M), by their nearest edge.
+    func nearestStops(to c: CLLocationCoordinate2D, count: Int) async -> [NearbyStop] {
         guard let pack = await load()?.pack else { return [] }
-        return pack.stops(near: c, within: metres).prefix(count).map { near in
+        return pack.stops(near: c, within: 1000).prefix(count).map { near in
             let e = near.stop.edges[near.edge]
             return NearbyStop(id: String(near.stop.uic), name: near.stop.name, coordinate: e.coordinate, distance: near.distance)
         }
@@ -45,7 +45,7 @@ extension PlatformStop {
     func place(edge: PlatformEdge? = nil) -> AppPlace {
         let c = edge?.coordinate ?? middle
         let platform = edge.flatMap { $0.ref.isEmpty ? nil : ["platform": $0.ref] }
-        return AppPlace(id: "stop:\(uic)", name: name, coordinate: c, kind: .stop, kanteID: Station.id(uic: String(uic)), symbol: mode.symbol, info: platform)
+        return AppPlace(id: "stop:\(uic)", name: name, coordinate: c, kind: .stop, kanteID: Station.id(uic: String(uic)), info: platform)
     }
 }
 

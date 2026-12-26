@@ -27,18 +27,6 @@ extension LocationService {
             try? await Task.sleep(for: .seconds(isAsking ? 1 : 15))
         }
     }
-
-    /// Waits so many seconds; where there is no `goodFix`, only until one comes.
-    func rest(_ seconds: Double) async {
-        lookAtFix()
-        guard !hasGoodFix else { try? await Task.sleep(for: .seconds(seconds)); return }
-        await withTaskGroup(of: Void.self) { group in
-            group.addTask { try? await Task.sleep(for: .seconds(seconds)) }
-            group.addTask { @MainActor in for await isGood in Observations({ self.hasGoodFix }) where isGood { return } }
-            await group.next()
-            group.cancelAll()
-        }
-    }
 }
 
 private nonisolated extension StillHere.Fix {

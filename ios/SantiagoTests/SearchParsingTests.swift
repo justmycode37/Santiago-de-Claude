@@ -219,7 +219,7 @@ final class SearchParsingTests: XCTestCase {
         XCTAssertEqual(r.openNow, true)
         XCTAssertEqual(r.photo, "https://example.org/a.jpg")
         XCTAssertEqual(r.info[PlaceInfo.cuisine], "Italian, Pizza")
-        XCTAssertEqual(r.icon.symbol, "fork.knife")
+        XCTAssertEqual(r.icon, .glyph("fork", on: "tang"))
     }
 
     func testEngineQueryWords() {

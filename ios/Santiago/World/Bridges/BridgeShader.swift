@@ -66,17 +66,13 @@ enum BridgeShader {
         float3 n = normalize(in.n);
         bool isTop = n.z > 0.25;
         if (abs(n.z) < 0.25 && dot(n, in.p) > 0) n = -n;
-        int dark = w.dark > 0.5;
-        float isRoof = smoothstep(0.25, 0.4, n.z), light = 0.5 + 0.5 * dot(n, w.sun.xyz), full = 0.5 + 0.5 * w.sun.z;
-        float3 c = (w.satellite > 0 ? float3(0.62, 0.61, 0.59) : mix(bridgeWall(w), w.roof.rgb, isRoof)) * (1 - w.sun.w * (1 - light));
-        if (in.tone == kEarth) {
-            // A bank is ground: flat it would have the colour of that.
-            c = w.satellite > 0 ? groundPicture(g, pages, sight, in.p).rgb : g.plain.rgb * (1 - w.sun.w * (1 - light)) / (1 - w.sun.w * (1 - full));
-            return softly(hazed(w, c, in.p), 1);
-        }
+        float isRoof = smoothstep(0.25, 0.4, n.z), light = sunOn(w, n);
+        // A bank is ground: flat it would have the colour of that.
+        if (in.tone == kEarth) return softly(hazed(w, w.satellite > 0 ? groundPicture(g, pages, sight, in.p).rgb : g.plain.rgb * lit(float3(1), 1, light) / lit(float3(1), 1, w.sun.z), in.p), 1);
+        float3 c = lit(mix(w.wall.rgb, w.roof.rgb, isRoof), isRoof, light);
         // (what looks down has its light from the ground, and little of it)
         c *= 1 - 0.3 * saturate(-n.z);
-        c *= 1 - w.shade * (1 - isRoof) * exp(-max(0.0, in.high) / 3.5);
+        c *= mix(atFoot(in.high), 1.0, isRoof);
         // Concrete is as soft as a house; what is painted on a deck is as sharp as the ground's picture.
         float soft = 1;
         if (isTop && in.tone < kBody) {
@@ -87,26 +83,23 @@ enum BridgeShader {
                 way = groundPicture(g, pages, sight, in.p).rgb;
                 on = 1;
             } else if (in.tone < 2) {
-                // A pale bed with two rails.
+                // Two rails on the deck (`u_line` in the web's src/app/bridge-layer.ts).
                 float gauge = in.tone == 0 ? 0.7175 : 0.5;
-                way = wayTone(kBed, dark);
                 float rail = lineOf(x - gauge, 0.09, pixel, 1.1) * (1 - 0.75 * smoothstep(0.12, 0.7, pixel));
-                way = mix(way, wayTone(kRail, dark), rail);
-                on = saturate((in.edge + 0.25 - x) / pixel + 0.5);
+                way = mix(way, wayTone(w, kRail), rail);
+                on = 1;
             } else if (in.tone == 7) {
                 // Rails in a road.
-                way = wayTone(kRoad, dark);
-                way = mix(way, wayTone(kRailInRoad, dark), lineOf(x - 0.5, 0.07, pixel, 1.0) * (1 - 0.6 * smoothstep(0.12, 0.7, pixel)));
+                way = wayTone(w, kRoad);
+                way = mix(way, wayTone(w, kRailInRoad), lineOf(x - 0.5, 0.07, pixel, 1.0) * (1 - 0.6 * smoothstep(0.12, 0.7, pixel)));
                 on = 1;
             } else if (in.tone < 5) {
                 // White between two fine grey lines.
-                way = wayTone(in.tone == 2 ? kMotorway : kRoad, dark);
+                way = wayTone(w, in.tone == 2 ? kMotorway : kRoad);
                 float line = lineOf(x - in.edge, 0.12, pixel, 1.0) * (in.tone == 4 ? 0.7 : 1);
-                way = mix(way, wayTone(in.tone == 2 ? kMotorwayEdge : kRoadEdge, dark), line);
+                way = mix(way, wayTone(w, in.tone == 2 ? kMotorwayEdge : kRoadEdge), line);
                 on = saturate((in.edge + 0.06 - x) / pixel + 0.5);
             }
-            // Flat it has the colour it is given, as the land has.
-            way *= wayLight(w, light);
             c = mix(c, way, on);
             soft = 1 - on;
         }
@@ -133,7 +126,7 @@ enum BridgeShader {
     fragment float4 bridgeVeil(Out in [[stage_in]], constant World& w [[buffer(0)]], constant float& shown [[buffer(2)]]) {
         float3 n = normalize(in.n);
         if (dot(n, in.p) > 0) n = -n;
-        float3 c = (w.satellite > 0 ? float3(0.62, 0.61, 0.59) : bridgeWall(w)) * (1 - w.sun.w * (0.5 - 0.5 * dot(n, w.sun.xyz)));
+        float3 c = lit(w.wall.rgb, 0, sunOn(w, n));
         float share = 0.42 * saturate(in.share) * shown;
         return float4(hazed(w, c, in.p) * share, share);
     }

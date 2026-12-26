@@ -222,6 +222,9 @@ final class OutdoorsScreensTests: XCTestCase {
         XCTAssertNotEqual(SearchCategories.forText("wandern")?.key, "hikes")
         XCTAssertTrue(SearchCategories.forYou(newcomer: false, hiking: true).nearby.contains { $0.opensHikes })
         XCTAssertFalse(SearchCategories.forYou(newcomer: false).nearby.contains { $0.opensHikes })
+        XCTAssertEqual(SearchCategories.forText("Skigebiet", skiing: true)?.key, "skiday")
+        XCTAssertNotEqual(SearchCategories.forText("Skigebiet")?.key, "skiday")
+        XCTAssertEqual(SearchCategories.forYou(newcomer: false, hiking: true, skiing: true).nearby.prefix(2).map(\.key), ["hikes", "skiday"])
     }
 
     func testSkiDayIsACategoryWhileTheAddonIsOn() {

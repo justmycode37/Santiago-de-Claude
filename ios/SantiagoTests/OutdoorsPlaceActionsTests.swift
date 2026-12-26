@@ -33,17 +33,18 @@ final class OutdoorsPlaceActionsTests: XCTestCase {
         addons.add(ski)
         let hut = place("Hut", SportPoint(8.012, 46.009)), pin = place(SearchStore.pinName, SportPoint(8.012, 46.009), .pin)
         func ids(_ p: AppPlace) -> [String] { addons.actions(for: p).map(\.id) }
+        func pressed() -> [String] { addons.actions(pressedAt: pin).map(\.id) }
 
         XCTAssertEqual(ids(hut), [], "the add-on is off")
         store.setOn(true)
         await store.ready()
         XCTAssertEqual(ids(hut), ["ski-route"])
         XCTAssertEqual(ids(place("Bern", SportPoint(7.44, 46.95))), [], "no area there")
-        XCTAssertEqual(ids(pin), ["ski-route"], "its runs are not known yet")
+        XCTAssertEqual(pressed(), [], "its runs are not known yet")
         _ = await store.load("test")
-        XCTAssertEqual(ids(pin), ["ski-here", "ski-from"])
+        XCTAssertEqual(pressed(), ["ski-from", "ski-here"])
         here = SportPoint(7.44, 46.95)
-        XCTAssertEqual(ids(pin), ["ski-route"], "from outside the area it is the route alone")
+        XCTAssertEqual(pressed(), [], "not from outside the area")
 
         here = SportPoint(8, 46.0178)
         addons.actions(for: hut).first?.run()
@@ -53,45 +54,58 @@ final class OutdoorsPlaceActionsTests: XCTestCase {
         XCTAssertEqual(ids(hut), [])
     }
 
-    /// While a journey is followed, its start lies behind you: Ski day of another area does not start there.
+    /// It starts where the trip was to; while a journey is followed, that lies behind you.
     func testWhereSkiDayStarts() throws {
-        let app = AppModel(kante: KanteClient(baseURL: nil)), outdoors = Outdoors(app: app)
-        app.from = place("Weglosen", SportPoint(8.79, 47.02))
-        let planned = try XCTUnwrap(outdoors.skiDay("hoch-ybrig"))
-        XCTAssertEqual(planned.from?.title, "Weglosen")
-        XCTAssertTrue(outdoors.skiDay("hoch-ybrig") === planned)
+        let app = AppModel(kante: KanteClient(baseURL: nil)), outdoors = Outdoors(app: app), days = outdoors.skiDays
+        outdoors.openSkiDay(from: place("Weglosen", SportPoint(8.79, 47.02)))
+        XCTAssertEqual(app.path, [.outdoor(.skiDay(nil))])
+        let first = try XCTUnwrap(days.day("hoch-ybrig"))
+        XCTAssertEqual(first.from?.title, "Weglosen")
+        XCTAssertTrue(days.day("hoch-ybrig") === first)
+        // where from and when go along to the next area
+        let other = first.at.addingTimeInterval(86400 + 1800)
+        first.start(from: JourneyEnd(title: "Bern", latitude: 46.95, longitude: 7.44))
+        first.be(at: other)
+        let next = try XCTUnwrap(days.day("flumserberg"))
+        XCTAssertEqual(next.from?.title, "Bern")
+        XCTAssertEqual(next.at, other)
+        // opened anew: the start is the trip's, the time stays
         app.journeys.followedID = "home"
-        XCTAssertNil(try XCTUnwrap(outdoors.skiDay("flumserberg")).from)
+        outdoors.openSkiDay(from: place("Weglosen", SportPoint(8.79, 47.02)))
+        let last = try XCTUnwrap(days.day("flumserberg"))
+        XCTAssertFalse(last === next)
+        XCTAssertNil(last.from)
+        XCTAssertEqual(last.at, other)
         app.journeys.followedID = nil
-        XCTAssertEqual(outdoors.skiDay("zermatt")?.from?.title, "Weglosen")
+        outdoors.openSkiDay(from: .currentLocation(SportPoint(8, 47).coordinate))
+        XCTAssertNil(days.day("flumserberg")?.from, "where you are, not where you were")
+        for day in [first, next, last] { day.close() }
     }
 
-    /// Typed into the search: the ski areas open on the page on show, to choose one.
+    /// Typed into the search: the ski areas open, to choose one.
     func testSkiDayFromTheSearch() throws {
         let suite = "ski-day-search", defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        let app = AppModel(kante: KanteClient(baseURL: nil)), search = SearchStore(history: SearchHistory(defaults: defaults))
+        let app = AppModel(kante: KanteClient(baseURL: nil)), search = SearchStore(history: SearchHistory(defaults: defaults)), outdoors = Outdoors(app: app)
         search.attach(app)
-        app.page = .now
         search.setQuery("Skitag")
         XCTAssertNotEqual(search.typedCategory?.key, "skiday", "Skiing is off")
-        search.offersSkiDay = true
+        search.openSkiDay = { outdoors.openSkiDay(from: $0) }
         search.setQuery("Skitag")
         XCTAssertEqual(search.typedCategory?.key, "skiday")
         search.open(try XCTUnwrap(search.typedCategory))
-        XCTAssertEqual(app.path, [.explore(.skiDay)])
-        XCTAssertEqual(app.page, .now)
+        XCTAssertEqual(app.path, [.outdoor(.skiDay(nil))])
         // (from the history, with the add-on off by then)
-        search.offersSkiDay = false
+        search.openSkiDay = nil
         search.open(SearchCategories.skiDay)
-        XCTAssertEqual(app.path.last, .addons)
+        XCTAssertEqual(app.settingsPlace, .addons)
     }
 
     /// The roads are there while a card of their area is open.
     func testWhoseCardIsOpen() {
         XCTAssertEqual(OutdoorRoute.area(.mtb, "wengen").area(of: .mtb), "wengen")
-        XCTAssertEqual(OutdoorRoute.lift(.mtb, "wengen", 2).area(of: .mtb), "wengen")
-        XCTAssertEqual(OutdoorRoute.place(.mtb, "wengen", 2).area(of: .mtb), "wengen")
+        XCTAssertEqual(OutdoorRoute.lift(.mtb, "wengen", 2, at: SportPoint(8, 46.6)).area(of: .mtb), "wengen")
+        XCTAssertEqual(OutdoorRoute.place(.mtb, "wengen", 2, at: SportPoint(8, 46.6)).area(of: .mtb), "wengen")
         XCTAssertNil(OutdoorRoute.area(.ski, "wengen").area(of: .mtb))
         XCTAssertNil(OutdoorRoute.way(.mtb).area(of: .mtb))
     }

@@ -3,7 +3,7 @@ import SwiftUI
 
 /// What a tap on the map is for ("Pick a spot on the map").
 enum MapPick: Equatable {
-    case saved(SavedRole), trip(TripEnd)
+    case saved(SavedRole), trip(SearchField)
 }
 
 /// The places you keep: stars, and Home and Work being set by a search or a tap on the map (src/app/saved-places-ui.ts).
@@ -94,14 +94,14 @@ extension SearchStore {
         stopPicking()
         page = nil
         assigning = role
-        setQuery("")
-        app?.searching = true
+        begin()
     }
 
     /// The search is put away: nothing is typed or being set any more.
     func leaveSearch() {
         setQuery("")
         cancelAssigning()
+        turnBack()
         app?.searching = false
     }
 
@@ -113,10 +113,8 @@ extension SearchStore {
     /// The map waits for no tap any more, and a name still being looked up is not wanted.
     private func stopPicking() {
         pickingOnMap = nil
-        if let back = pageBefore { app?.page = back }
-        pageBefore = nil
-        if !mapBefore.isEmpty { app?.putBack(mapBefore, tripFrom: tripBefore) }
-        (mapBefore, tripBefore) = ([], nil)
+        if !pathBefore.isEmpty { app?.putBack(pathBefore) }
+        pathBefore = []
         app?.tripWaits = false
         isNamingSpot = false
         spotTask?.cancel()
@@ -125,48 +123,40 @@ extension SearchStore {
 
     /// Something else takes the map (`AppModel.freeMap`).
     func mapIsTaken(ofList: Bool) {
-        if pickingOnMap != nil {
-            pageBefore = nil
-            cancelAssigning()
-        }
-        if ofList, list != nil { closeList() }
+        if pickingOnMap != nil { cancelAssigning() }
+        startPlaces = nil
+        if ofList, list != nil || finding != nil { closeList() }
     }
 
     /// "Cancel" while the map waits for a tap: back to where it was asked for.
     func leavePicking() {
-        cancelAssigning()
-        setQuery("")
-        app?.searching = false
-        app?.detent = .half
+        leaveSearch()
+        app?.detent = .mid
     }
 
-    /// The traveller went elsewhere while the map waited for a tap: to another page, into the search, or something was opened over the map.
+    /// The traveller went elsewhere while the map waited for a tap: into the search, or something was opened over the map.
     var hasLeftPick: Bool {
         guard pickingOnMap != nil, let app else { return false }
-        return app.page != .map || app.searching || !app.mapPath.isEmpty
+        return app.searching || !app.path.isEmpty
     }
 
     /// (they stay where they went)
-    func dropPick() {
-        pageBefore = nil
-        cancelAssigning()
-        if app?.detent == .peek { app?.detent = .half }
-    }
+    func dropPick() { cancelAssigning() }
 
-    /// "Pick a spot on the map": the next tap on the map is Home, Work or the new favourite, or a place of the trip. The map comes up,
-    /// with a low sheet that says so. A trip that is open over the map makes way until then.
+    /// "Pick a spot on the map": the next tap on the map is Home, Work or the new favourite, or a place of the trip; a hint at the top says
+    /// so. A trip that is open over the map makes way until then.
     func pickOnMap(_ pick: MapPick) {
         stopPicking()
-        if case .saved(let role) = pick { assigning = role }
+        assigning = if case .saved(let role) = pick { role } else { nil }
         pickingOnMap = pick
         guard let app else { return }
-        if case .trip = pick { (mapBefore, tripBefore) = (app.mapPath, app.tripCameFrom) }
-        app.tripWaits = mapBefore.contains(where: \.isTrip)
-        if app.page != .map { pageBefore = app.page }
-        app.page = .map
+        if !app.searching { isMoreVia = false }
+        if case .trip = pick { pathBefore = app.path }
+        app.tripWaits = pathBefore.contains(where: \.isTrip)
         app.popToRoot()
+        setQuery("")
+        turnBack()
         app.searching = false
-        app.detent = .peek
     }
 
     func mapTapped(_ c: CLLocationCoordinate2D) {
@@ -184,24 +174,25 @@ extension SearchStore {
             case .saved(let role): assign(role, place)
             case .trip(let end):
                 // (both ends at one spot: that was said, and the map waits for another tap)
+                if end == .via { stopPicking() } // (it is put on the trip that waited)
                 guard set(end, to: place) else { return isNamingSpot = false }
                 stopPicking()
-                app?.planTripAgain()
+                if app?.isTripOpen != true { app?.open(.journeys) } else if end != .via { app?.planTripAgain() }
             }
-            app?.detent = .half
+            app?.detent = .mid
         }
     }
 
-    /// A place of the trip that was picked; nil is where you are, and no stop on the way. False, and said so, where both ends would be
+    /// A place of the trip that was picked; nil is where you are, and no stop on the way (with another stop it is planned at once). False, and said so, where both ends would be
     /// one spot.
-    func set(_ end: TripEnd, to place: AppPlace?) -> Bool {
+    func set(_ end: SearchField, to place: AppPlace?) -> Bool {
         guard let app else { return false }
         switch end {
         case .from:
             if let place { guard fill(start: true, with: place) else { return false } } else { app.from = nil }
             app.journeys.startPicked()
         case .to: guard let place, fill(start: false, with: place) else { return false }
-        case .via(let i): if let place { app.journeys.vias.put(JourneyEnd(place), at: i) } else { app.journeys.vias.drop(at: i) }
+        case .via: if let place { app.put(via: JourneyEnd(place), isMore: isMoreVia) } else { app.change(vias: []) }
         }
         return true
     }
@@ -213,6 +204,6 @@ extension SearchStore {
         app?.searching = false
         guard role == .fav else { return setRole(role, p) }
         if self.role(of: p) == nil { toggleStar(p) }
-        if self.role(of: p) != nil { flash(String(localized: "“\(latest(p).name)” saved"), .done) }
+        if self.role(of: p) != nil { flash(String(localized: "“\(p.name)” saved"), .done) }
     }
 }

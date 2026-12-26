@@ -308,7 +308,7 @@ struct CablewayTests {
             let blob = try #require(try VectorSource(name: "base").decode(GroundStyleTests.tile("class", value), key)), m = GroundMaker.Memory(to: .allocate(byteCount: size, alignment: 16))
             defer { m.to.deallocate() }
             memset(m.to, 0, size)
-            _ = await GroundDrawing([false: s]).map(page, dark: false, ropes: ropes, base: blob, relief: nil, m)
+            _ = await GroundDrawing([.init(): s]).map(page, .init(), ropes: ropes, base: blob, relief: nil, m)
             let px = m.to.bindMemory(to: UInt32.self, capacity: size / 4)
             return (0..<size / 4).contains { px[$0] >> 16 & 0xff > 128 && px[$0] & 0xff < 64 }
         }
@@ -324,7 +324,7 @@ struct CablewayTests {
         #expect(try await isDrawn("rail", near, there))
         // (both styles of the app have the layer under this name)
         for name in ["ground-light", "ground-dark"] {
-            let style = try GroundStyle(Data(contentsOf: RepoFiles.root.appending(path: "ios/Santiago/Resources/Data/Map/\(name).json"))).world(dark: name == "ground-dark")
+            let style = try GroundStyle(Data(contentsOf: RepoFiles.root.appending(path: "ios/Santiago/Resources/Data/Map/\(name).json"))).world
             #expect(style.layers.contains { $0.from == "transportation" && $0.name.contains("aerialway") })
         }
     }
@@ -346,7 +346,7 @@ struct CablewayTests {
             let blob = try #require(try VectorSource(name: "base").decode(tile, key)), m = GroundMaker.Memory(to: .allocate(byteCount: size, alignment: 16))
             defer { m.to.deallocate() }
             memset(m.to, 0, size)
-            _ = await GroundDrawing([false: s]).map(page, dark: false, decks: decks, ropes: ropes, base: blob, relief: nil, m)
+            _ = await GroundDrawing([.init(): s]).map(page, .init(), decks: decks, ropes: ropes, base: blob, relief: nil, m)
             let px = m.to.bindMemory(to: UInt32.self, capacity: size / 4)
             return (0..<size / 4).map { px[$0] >> 16 & 0xff > 128 && px[$0] & 0xff < 64 }
         }

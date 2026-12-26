@@ -3,7 +3,7 @@ import Foundation
 import Testing
 @testable import Santiago
 
-/// The Now page stands still but for the minute, and for what has gone.
+/// The home sheet stands still but for the minute, and for what has gone.
 struct MinuteTicksTests {
     private func date(_ s: Double) -> Date { Date(timeIntervalSince1970: s) }
     private func ticks(_ t: MinuteTicks, from s: Double, _ n: Int) -> [Double] {
@@ -34,15 +34,19 @@ struct MinuteTicksTests {
         #expect(MinuteTicks.now(date(6060.05), offset: 100, clock: date(6093)) == date(6160.05))
     }
 
-    /// Whatever second it is to be left at, the countdown is right from one minute to the next, and never says too much.
-    @Test func everyCountdownStepsOnTheMinute() {
+    @Test func theMinutesAreTheWebs() {
+        #expect([3600, 3570, 3569, 91, 90, 89, 30, 29, 0].map { NearbyBoard.minutes(6000 + $0, now: 6000) } == [nil, nil, 59, 2, 2, 1, 1, 0, 0])
+    }
+
+    /// Whatever second it leaves at, the number that is drawn is right until the next tick.
+    @Test func everyCountdownIsDrawnAsItSteps() {
         for leave in stride(from: 6300.0, to: 6360, by: 7) {
-            for minute in 0..<5 {
-                let start = 6000 + Double(minute) * 60 + MinuteTicks.after, end = start + 59.9
-                let shown = NowOption.minutes(leave, now: start)
-                #expect(shown == NowOption.minutes(leave, now: end))
-                #expect(Double(shown ?? 99) * 60 <= leave - end)
+            let all = ticks(MinuteTicks(goes: [date(leave)], isCounted: true), from: 6010, 16)
+            for (tick, next) in zip(all, all.dropFirst()) where tick <= leave {
+                #expect(NearbyBoard.minutes(leave, now: tick) == NearbyBoard.minutes(leave, now: min(next, leave) - 0.06), "\(leave) at \(tick)")
             }
+            #expect(all.contains(leave + MinuteTicks.after), "it has gone")
         }
+        #expect(ticks(MinuteTicks(goes: [date(6100)], isCounted: true), from: 6005, 5) == [6005, 6010.05, 6060.05, 6070.05, 6100.05])
     }
 }

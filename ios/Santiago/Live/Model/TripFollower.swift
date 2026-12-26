@@ -36,8 +36,9 @@ nonisolated struct TrackState: Sendable, Equatable {
 nonisolated enum TrackTuning {
     /// A position older than this (ms) says nothing any more; nor does one coarser than this (m).
     static let freshMs = 90_000.0, usableAcc = 400.0
-    /// GPS coarser than this (m) needs more fixes, over at least this long (ms), before "Off the route".
-    static let poorAcc = 50.0, offPoorMs = 8000.0
+    /// GPS coarser than this (m) needs more fixes, over at least this long (ms), before "Off the route"; one coarser than `offAcc` says nothing of
+    /// being on a vehicle.
+    static let poorAcc = 50.0, offPoorMs = 8000.0, offAcc = 150.0
     /// When a ride has gone without you: measured leaving; else, not at its stop, after so long with and without a forecast (s).
     static let missedMeasured = 90.0, missedForecast = 180.0, missedTimetable = 480.0
     static let atStopKm = 0.05
@@ -389,18 +390,18 @@ nonisolated struct TripFollower: Sendable {
             // (a phone that lies still tells no new place, nor one underground; whether they ride says the clock: `track` is forgotten by now)
             if let clock, trip.steps[clock.i].kind == .ride { return nil }
             here.isOld = true
-            if clock == nil { here.bearing = wayFrom(p)?.bearing }
+            if clock == nil { here.bearing = wayFrom(p) }
             return here
         }
         // (before it begins they are at most on its first walk: who lives beside its line does not ride yet, nor go where its last walk goes)
         let hasJoined = track.map { $0.onRoute && (clock != nil || ($0.i == 0 && trip.steps[0].isFoot)) } ?? false
         guard hasJoined, let t = track, let h = heading(now: now) else {
             // (long before the trip too: Start goes to where they are)
-            if clock == nil, !hasJoined, let way = wayFrom(p) { (here.bearing, here.bend) = way }
+            if clock == nil, !hasJoined { here.bearing = wayFrom(p) }
             return here
         }
         (here.onRide, here.bearing) = (h.onRide, h.bearing)
-        if h.onRide { here.span = span(t.i) } else if trip.steps[t.i].isFoot { here.bend = FollowCam.bend(layout.steps[t.i].line, fromKm: t.kmIn) }
+        if h.onRide { here.span = span(t.i) }
         return here
     }
 
@@ -409,7 +410,7 @@ nonisolated struct TripFollower: Sendable {
         let at = timeProgress(now: now) ?? (i: 0, kmIn: 0, ended: false)
         guard layout.steps.indices.contains(at.i), case let line = layout.steps[at.i].line, let p = line.point(atKm: at.kmIn) else { return nil }
         var here = FollowCam.Here(position: p, bearing: FollowCam.lineBearing(line, atKm: at.kmIn))
-        if trip.steps[at.i].kind == .ride { if at.kmIn > 0 { (here.onRide, here.span) = (true, span(at.i)) } } else if trip.steps[at.i].isFoot { here.bend = FollowCam.bend(line, fromKm: at.kmIn) }
+        if trip.steps[at.i].kind == .ride, at.kmIn > 0 { (here.onRide, here.span) = (true, span(at.i)) }
         return here
     }
 
@@ -420,15 +421,12 @@ nonisolated struct TripFollower: Sendable {
     }
 
     /// Which way the trip goes for somebody at `p` who is not on it yet: along it where they stand at its first walk, or where its first ride begins, else towards it.
-    private func wayFrom(_ p: CLLocationCoordinate2D) -> (bearing: Double?, bend: Double?)? {
+    private func wayFrom(_ p: CLLocationCoordinate2D) -> Double? {
         guard let first = trip.steps.indices.first else { return nil }
         let line = layout.steps[first].line
         guard let on = line.project(p) else { return nil }
-        let walks = trip.steps[first].isFoot
-        guard on.d > Self.atWayM || (!walks && on.km * 1000 > Self.atWayM) else {
-            return (FollowCam.lineBearing(line, atKm: on.km), walks ? FollowCam.bend(line, fromKm: on.km) : nil)
-        }
-        return line.point(atKm: 0).map { (LiveGeo.bearing(p, $0), nil) }
+        guard on.d > Self.atWayM || (!trip.steps[first].isFoot && on.km * 1000 > Self.atWayM) else { return FollowCam.lineBearing(line, atKm: on.km) }
+        return line.point(atKm: 0).map { LiveGeo.bearing(p, $0) }
     }
     private static let atWayM = 60.0
 
@@ -458,6 +456,15 @@ nonisolated struct TripFollower: Sendable {
     }
 
     // MARK: Live times
+
+    /// The same journey with its times and its walks as they are now.
+    mutating func took(_ t: JourneyTimeline) {
+        var t = t
+        t.rolling = trip.rolling
+        if t.steps.count == trip.steps.count { for i in t.steps.indices { (t.steps[i].seen, t.steps[i].got) = (trip.steps[i].seen, trip.steps[i].got) } }
+        trip = t
+        relaid()
+    }
 
     /// Writes the engine's answers in (nil: none came); true when the trip's lines moved. The walks to route again follow from
     /// `WalkWatch`.

@@ -182,6 +182,7 @@ nonisolated extension TripFollower {
     }
     private func steps(_ i: Int) -> JourneyStep { trip.steps[i] }
 
+    /// Of the stay at the via they are at.
     private func viaStayLeft(_ t: TrackState, now: Double) -> Double {
         let g = surePlace(now: now)
         guard let ahead = trip.viaAhead(place: g.place, here: g.here, now: now), let a = trip.viaArrival(ahead.number, place: t.snap.place, now: now), a.i <= t.i else { return 0 }
@@ -269,7 +270,7 @@ nonisolated extension TripFollower {
         var g = boarding(n, step: i, left: left, now: now)
         if left >= 30 {
             g.cue = cue
-            let stay = trip.via == nil ? 0 : viaStayLeft(t, now: now), s = (trip.rides[n].from.live(arrival: false) ?? now) - now - stay
+            let stay = viaStayLeft(t, now: now), s = (trip.rides[n].from.live(arrival: false) ?? now) - now - stay
             if s > -30, s <= Self.hurryLeadS { g.hurry = LiveText.runOrWait(leftS: s, walkS: st.reroute.map { left * $0.sPerM } ?? left / (options.walkKmh / 3.6)) }
             if g.hurry?.level == .ok { g.hurry = nil }
         }

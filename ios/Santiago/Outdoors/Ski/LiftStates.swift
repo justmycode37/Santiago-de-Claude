@@ -152,6 +152,9 @@ final class LiftStates {
     /// Not older than twelve hours.
     private func fresh(_ area: String) -> LiftRadar.Status? { known[area].flatMap { LiftRadar.isFresh($0.updated, now: now()) ? $0 : nil } }
 
+    /// For Ski day, which looks at when each lift was reported.
+    func dayStatus(_ area: String) -> LiftRadar.Status? { mayAsk(area) ? fresh(area) : nil }
+
     func isClosed(_ area: String, _ lift: Int) -> Bool { isOn && fresh(area).map { $0.open.indices.contains(lift) && $0.open[lift] == false } == true }
 
     /// "12 of 20 reported lifts open", of those whose state is known, and where that is from; nil: nothing is known.
@@ -161,16 +164,6 @@ final class LiftStates {
         guard !states.isEmpty else { return nil }
         return (String(localized: "\(states.count(where: \.self)) of \(states.count) reported lifts open"), "infosnow via LiftRadar · \(LiftRadar.asOf(s.updated, now: now()))")
     }
-
-    /// How many are open; nil: nothing is known.
-    func openCount(_ area: SportArea) -> Int? {
-        guard isOn, let s = fresh(area.id) else { return nil }
-        let states = SportLiftRow.rows(area, .ski).compactMap { s.open.indices.contains($0.index) ? s.open[$0.index] : nil }
-        return states.isEmpty ? nil : states.count(where: \.self)
-    }
-
-    /// For Ski day, which looks at when each lift was reported.
-    func dayStatus(_ area: String) -> LiftRadar.Status? { mayAsk(area) ? fresh(area) : nil }
 
     /// Whether a lift is open; nil: not known.
     func isOpen(_ area: String, _ lift: Int) -> Bool? { isOn ? fresh(area).flatMap { $0.open.indices.contains(lift) ? $0.open[lift] : nil } : nil }

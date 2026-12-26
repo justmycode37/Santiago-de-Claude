@@ -33,6 +33,14 @@ nonisolated struct SportPlans: Sendable {
     var best: Journey
 }
 
+nonisolated extension JourneyEnd {
+    init(_ p: SportTripPlace) { self.init(title: p.title, at: p.point.coordinate, kanteID: p.id) }
+}
+
+nonisolated extension SportVia {
+    init(_ v: JourneyVia) { self.init(place: SportTripPlace(title: v.place.title, point: SportPoint(v.place.coordinate), id: v.place.kanteID), stayS: Double(v.stayS)) }
+}
+
 nonisolated enum SportTrip {
     /// Getting your skis or bike ready before a way down, and at the start of a way there (s).
     static func readyS(_ sport: Sport) -> Double { sport == .ski ? 300 : 120 }
@@ -89,8 +97,8 @@ nonisolated enum SportTrip {
     static func valleyStop(_ o: SportPlans) -> Kante_V1_StopCall? { firstCable(o).flatMap { $0.parts[$0.end].ride?.to } }
 
     /// Whether the stop on the way is up there, on those lifts: skiing down would pass it by.
-    static func isOnLifts(_ via: SportVia?, _ o: SportPlans) -> Bool {
-        guard let via, let c = firstCable(o) else { return false }
+    static func isOnLifts(_ via: SportVia, _ o: SportPlans) -> Bool {
+        guard let c = firstCable(o) else { return false }
         return c.parts[...c.end].enumerated().contains { i, p in
             if let w = p.walk { return w.kind == .toVia }
             guard let id = via.place.id, let stops = p.ride?.stops else { return false }

@@ -15,37 +15,16 @@ private struct JourneyLinks: ViewModifier {
             .onChange(of: scene) { _, phase in
                 if phase == .active { Task { await store.returned() } } else if phase == .background { store.keepCopy() }
             }
-            .onChange(of: app.paths) { old, now in if old.isLeft(in: now, \.isTrip) { left() } }
+            .onChange(of: app.path) { old, now in if old.contains(where: \.isTrip), !now.contains(where: \.isTrip) { left() } }
     }
 
-    /// Back from the timetable, or something else took its place: the trip is over, as with the ✕ over the map, unless it is being followed or
-    /// has only just been given its start, or waits for a tap on the map. (Once the page is gone, so that it does not empty on its way out.)
+    /// Something else took its place: the trip is over, as with "Close", unless it is being followed or waits for a tap on the map. (Once the
+    /// sheet is gone, so that it does not empty on its way out.)
     private func left() {
         Task {
             try? await Task.sleep(for: .milliseconds(450))
-            if !app.paths.everywhere.contains(where: \.isTrip), !app.asksWhereTo, !app.tripWaits { store.close() }
+            if !app.path.contains(where: \.isTrip), !app.tripWaits { store.close() }
         }
     }
 }
 
-/// It stands on the sheet, which is glass itself: filled, not glass. A tap puts it away.
-struct JourneyNoticeBar: View {
-    let text: String
-    let onTap: () -> Void
-
-    var body: some View {
-        Button(action: onTap) {
-            Text(verbatim: text)
-                .font(.subheadline.weight(.medium))
-                .multilineTextAlignment(.leading)
-                .foregroundStyle(Palette.onAccent)
-                .padding(.horizontal, 18)
-                .padding(.vertical, 13)
-                .background(Palette.accent, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        }
-        .buttonStyle(PressFade())
-        .accessibilityHint("Puts the message away")
-    }
-}
-
-#Preview { JourneyNoticeBar(text: SavedJourneyLog.Message.saved) {}.padding() }

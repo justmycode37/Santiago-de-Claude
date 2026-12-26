@@ -23,7 +23,7 @@ import Testing
         check(SIMD2<Float>.self, metalSize: 8, "SIMD2<Float> / float2")
 
         // Ring/buffer structs shared with shaders
-        check(NameShader.Name.self, metalSize: 64, "NameShader.Name / Name")
+        check(NameShader.Name.self, metalSize: 72, "NameShader.Name / Name")
         check(GroundShader.Head.self, metalSize: 96, "GroundShader.Head")
         check(GroundShader.Level.self, metalSize: 24, "GroundShader.Level / GroundLevel")
         check(LandPlace.self, metalSize: 64, "LandPlace")

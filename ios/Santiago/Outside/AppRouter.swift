@@ -26,7 +26,7 @@ final class AppRouter {
 
     /// Whether what waits can be carried out now. (Without anything waiting it reads nothing, so nobody is drawn again for it.)
     func isReady(_ app: AppModel, _ search: SearchStore) -> Bool {
-        guard let link = waiting?.link, app.isUp, !app.wantsOnboarding else { return false }
+        guard let link = waiting?.link, app.isUp, !app.showOnboarding else { return false }
         return !(app.askingLocation && needsPosition(link, search))
     }
 
@@ -38,7 +38,7 @@ final class AppRouter {
     /// The add-on was switched on, or the add-ons were left without it.
     func addonsChanged(_ app: AppModel, _ addons: Addons) {
         guard let link = forAddon, let addon = link.addon else { return }
-        if addons.isEnabled(addon) { open(link) } else if !app.path.contains(.addons) { forAddon = nil }
+        if addons.isEnabled(addon) { open(link) } else if !app.showSettings { forAddon = nil }
     }
 
     func go(_ app: AppModel, _ search: SearchStore, _ addons: Addons, _ outdoors: Outdoors) {
@@ -58,7 +58,7 @@ final class AppRouter {
         makeRoom(app, search)
         app.popToRoot()
         guard addons.isEnabled(addon) else {
-            app.open(.addons)
+            app.openSettings(at: .addons)
             forAddon = link
             search.flash(String(localized: "This link opens with the “\(addon.name)” add-on."))
             return
@@ -67,9 +67,10 @@ final class AppRouter {
         case .event(let id): app.open(.event(id))
         case .hikes: app.open(.outdoor(.hikes))
         case .hike(let id):
-            // (one of somebody else's own hikes is not here: the list, as on the web. A hike opens on the map: no list is left behind on this page)
+            // (one of somebody else's own hikes is not here: the list, as on the web, where a hike opens over the list too)
             let isHere = id.hasPrefix("s:") || hikes.mine.contains { $0.id == id }
-            app.open(.outdoor(isHere ? .hike(id) : .hikes))
+            app.open(.outdoor(.hikes))
+            if isHere { hikes.open(id) }
         case .go, .share, .journey: break
         }
     }
@@ -78,7 +79,7 @@ final class AppRouter {
         search.cancelAssigning()
         search.setQuery("")
         app.searching = false
-        if app.detent == .peek { app.detent = .half }
+        if app.detent == .low { app.detent = .mid }
     }
 
     private func carryOut(_ link: AppLink, _ app: AppModel, _ search: SearchStore) async {
@@ -96,7 +97,7 @@ final class AppRouter {
         case .go(.recent(let id)):
             if !search.openRecent(id) { search.flash(String(localized: "That trip is no longer in your search history.")) }
         case .go(.search(let q)):
-            app.searching = true
+            search.begin()
             search.setQuery(q)
             if q.isEmpty { search.wantsField += 1 }
         case .go(.board(let uic)):

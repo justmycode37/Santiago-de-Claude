@@ -2,14 +2,14 @@
 
 Santiago for iPhone, written in Swift for iOS 26: SwiftUI, MapLibre, SceneKit, ARKit, Vision, Core ML, ActivityKit and
 WidgetKit, over the team's Kante engine. There is no web view. The web app (`src/`, `docs/`) is the specification: the
-same features, words, numbers and thresholds, shown the way an Apple app would show them.
+same features, words, numbers and thresholds, and the same look as on a phone ([design.md](design.md)).
 
 ## Parts
 
 | Folder | What it holds |
 |---|---|
-| `Santiago/App` | Entry point, `AppModel`, the frame (`Shell/`: pages, tabs, strip, side menu, [layout.md](layout.md)), `DebugScene` |
-| `Santiago/Design` | Palette, Liquid Glass controls, rows, headers: every screen is made of these |
+| `Santiago/App` | Entry point, `AppModel`, the frame (`Shell/`: the sheet, the search bar, the menu, cards on the map, pages, [layout.md](layout.md)), `DebugScene` |
+| `Santiago/Design` | The web app's colours, type, icons, controls and sheet: every screen is made of these |
 | `Santiago/Core` | Settings, location, clock, places, networking and disk cache shared by features |
 | `Santiago/Kante` | The engine client; `Generated/` comes from `kante/proto` |
 | `Santiago/Map` | The map (MapLibre), its model, the layer protocol, the base layers |
@@ -51,22 +51,11 @@ opens at.
 
 ## The look
 
-The app should feel as if Apple had made it: the map is the app, and glass floats over it.
+The web app's, on a phone; [design.md](design.md) has its colours, type, icons and controls, [layout.md](layout.md) what lies over the map. Besides:
 
-- **Liquid Glass is for controls and navigation** (map buttons, bars, the sheet, floating chips), never for content
-  rows. Use the system's own first: `.buttonStyle(.glass)` / `.glassProminent`, toolbars, `GlassEffectContainer` for groups
-  that sit together, `glassEffect(_:in:)` for a custom shape. No glass on glass, no custom blur or shadow under it. The
-  sheet has no background of its own at partial height, so it is glass; at full height the system makes it opaque.
-- **Structure**: three pages, one of them the map with a sheet while something is in it, each with a `NavigationStack`, full-screen covers only for the AR
-  camera, 3D stations and the tour. Settings is a sheet of its own. A pushed card has its title and a round close button
-  (`SheetHeader`); swipe back works everywhere.
-- **Type**: the system's text styles with Dynamic Type, up to the accessibility sizes (layouts turn vertical with
-  `ViewThatFits` / `AnyLayout`, nothing is cut). Numbers that change use `.monospacedDigit()` and `.contentTransition(.numericText())`.
-- **Look**: [design.md](design.md). One accent, greys, plain SF Symbols; colours only from `Palette`, lines in their own.
-- **Symbols**: SF Symbols, hierarchical where it helps, `.symbolEffect` for state changes.
-- **Rows** are lists: inset grouped in Settings, plain in the sheet, 44 pt targets, swipe actions and context menus for
-  what the web has as small buttons (forget, star, set as home).
-- **Motion** is the system's springs, short, and gives way to Reduce Motion.
+- **Dynamic Type** up to the accessibility sizes: `.type(…)` grows with the text size, layouts turn vertical with `ViewThatFits` / `AnyLayout`, nothing is cut. Numbers
+  that change use `.monospacedDigit()`.
+- **Motion** has the web's curves (`WebCurve`) and gives way to Reduce Motion.
 - **Haptics** say what a touch has changed, by its meaning: `.haptic(.select, trigger: x)`, `Haptics.play(.success)`
   ([design.md](design.md#haptics)). Never `sensoryFeedback` or a feedback generator directly: `SourcesTests` finds them.
 - **Words** are the web app's: plain English, sentence case, no jargon, and errors that say what to do next. Every string is
@@ -103,7 +92,7 @@ when the map settles or its theme changes. See [map.md](map.md).
 ## Scenes for pictures
 
 In debug builds `DebugScene` reads `SANTIAGO_SCENE` and takes the app to a screen, so `scripts/dev.sh shot <scene> out.png`
-photographs it. Every screen a feature adds gets a scene.
+photographs it. Every screen a feature adds gets a scene. `-- -santiago.at 2026-12-28T17:30` runs it at another time: at night there are few vehicles.
 
 ## Working on it
 

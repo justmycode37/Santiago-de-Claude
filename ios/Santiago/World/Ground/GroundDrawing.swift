@@ -6,12 +6,17 @@ import simd
 
 /// Draws a page of the ground, away from the main thread.
 actor GroundDrawing {
-    /// A tile read, and which of its areas and lines each layer of the style takes: light and dark have layers of their own.
+    /// Whether it is the dark one, and whether houses stand on it (else their plans are drawn).
+    struct Look: Hashable {
+        var isDark = false, hasHouses = true
+        var number: Int { (isDark ? 1 : 0) + (hasHouses ? 0 : 2) }
+    }
+    /// A tile read, and which of its areas and lines each layer of the style takes: every look has layers of its own.
     private final class Read {
         let tile: VectorTile
         /// For the pages with and without open underpasses. `takes` does not key on zoom because no layer filter depends on zoom.
-        struct Kind: Hashable { var dark: Bool, hasOpen: Bool }
-        struct PaintKey: Hashable { var dark: Bool, zoomBits: UInt64, hasOpen: Bool }
+        struct Kind: Hashable { var look: Look, hasOpen: Bool }
+        struct PaintKey: Hashable { var look: Look, zoomBits: UInt64, hasOpen: Bool }
         var takes: [Kind: [Int: [Int32]]] = [:], used = 0
         var paintMemo: [PaintKey: [Int: PaintMemoPair]] = [:]
         var hasBridge: Bool?
@@ -124,13 +129,13 @@ actor GroundDrawing {
     }
     private struct Name: Hashable { var key: TileKey, relief: Bool }
 
-    /// By whether it is the dark one; read when first needed.
-    private var styles: [Bool: GroundStyle]
+    /// Read when first needed.
+    private var styles: [Look: GroundStyle]
     private var read: [Name: Read] = [:]
     private var count = 0
     private static let srgbSpace = CGColorSpace(name: CGColorSpace.sRGB)!
 
-    init(_ styles: [Bool: GroundStyle] = [:]) { self.styles = styles }
+    init(_ styles: [Look: GroundStyle] = [:]) { self.styles = styles }
 
     /// Pixels of a page for a point of the flat map, and how much the map's zoom is below the page's level: a page is seen where one of its pixels covers one or two of
     /// the screen's, this is between the two.
@@ -142,17 +147,18 @@ actor GroundDrawing {
         return url.flatMap { try? Data(contentsOf: $0) }
     }
 
-    private static func style(dark: Bool) -> GroundStyle? {
-        guard let data = file(dark ? "ground-dark" : "ground-light") else { return nil }
-        return try? GroundStyle(data).world(dark: dark)
+    private static func style(_ look: Look) -> GroundStyle? {
+        guard let data = file(look.isDark ? "ground-dark" : "ground-light") else { return nil }
+        let style = try? GroundStyle(data)
+        return look.hasHouses ? style?.world : style
     }
     /// Where the styles are when there is no app round this: tests and tools.
     nonisolated(unsafe) static var folder: URL?
 
-    func map(_ page: TileKey, dark: Bool, decks: BridgeIndex? = nil, ropes: CablewayIndex? = nil, base: TileBlob?, relief: TileBlob?, _ memory: GroundMaker.Memory) -> Double {
+    func map(_ page: TileKey, _ look: Look, decks: BridgeIndex? = nil, ropes: CablewayIndex? = nil, base: TileBlob?, relief: TileBlob?, _ memory: GroundMaker.Memory) -> Double {
         let began = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
-        if styles[dark] == nil { styles[dark] = Self.style(dark: dark) }
-        guard let style = styles[dark] else { memset(memory.to, dark ? 0x15 : 0xF8, GroundPages.full * GroundPages.full * 4); return 0 }
+        if styles[look] == nil { styles[look] = Self.style(look) }
+        guard let style = styles[look] else { memset(memory.to, look.isDark ? 0x13 : 0xFC, GroundPages.full * GroundPages.full * 4); return 0 }
         count += 1
         let up = max(0, Int(page.level) - 14), key = GroundPages.parent(page, up: up)
         func open(_ blob: TileBlob?, _ isRelief: Bool) -> Read? {
@@ -166,7 +172,7 @@ actor GroundDrawing {
         if let decks, page.level >= BridgePart.level { tiles["base"]??.look(decks, key) }
         // 4 parallel workers × 2 tiles = 8 parsed tiles across all workers, matching the original single-worker memory ceiling.
         while read.count > 2, let old = read.min(by: { $0.value.used < $1.value.used })?.key { read[old] = nil }
-        Self.draw(page, up: up, style, dark, decks: page.level >= BridgePart.level ? decks : nil, ropes: page.level > GroundPages.cableways ? ropes : nil, memory.to) { tiles[$0] ?? nil }
+        Self.draw(page, up: up, style, look, decks: page.level >= BridgePart.level ? decks : nil, ropes: page.level > GroundPages.cableways ? ropes : nil, memory.to) { tiles[$0] ?? nil }
         Self.water(memory.to, style.water)
         return Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - began) / 1e9
     }
@@ -204,7 +210,7 @@ actor GroundDrawing {
         lines.filter { r in ropes.line(along: all[r].map { place($0, tile, extent) }) == nil }
     }
 
-    private static func draw(_ page: TileKey, up: Int, _ style: GroundStyle, _ dark: Bool, decks: BridgeIndex?, ropes: CablewayIndex?, _ to: UnsafeMutableRawPointer, _ tile: (String) -> Read?) {
+    private static func draw(_ page: TileKey, up: Int, _ style: GroundStyle, _ look: Look, decks: BridgeIndex?, ropes: CablewayIndex?, _ to: UnsafeMutableRawPointer, _ tile: (String) -> Read?) {
         let n = GroundPages.full, side = Double(GroundPages.side), zoom = Double(page.level) - below, space = Self.srgbSpace
         guard let c = CGContext(data: to, width: n, height: n, bitsPerComponent: 8, bytesPerRow: n * 4, space: space,
                                 bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return }
@@ -226,15 +232,13 @@ actor GroundDrawing {
         var lastFillColor: SIMD4<Float>? = style.ground, lastStrokeColor: SIMD4<Float>? = nil, lastLineWidth = -1.0
         var lastDash: [CGFloat] = [], dashBuf: [CGFloat] = []
         dashBuf.reserveCapacity(8)
-        // (metres of a pixel of this page)
-        let metres = GroundPages.rect(page).width / side * LocalFrame.equatorM / cosh(.pi * (1 - 2 * (Double(page.y) + 0.5) / Double(1 << Int(page.level))))
         let zoomBits = zoom.bitPattern
 
         for (i, l) in style.layers.enumerated() where zoom >= l.least && zoom < l.most {
             if Task.isCancelled { return }
             guard let read = tile(l.source), let layer = read.tile.layers[l.from] else { continue }
             let isWay = decks != nil && l.from == "transportation", hasOpen = isWay && !read.open.isEmpty
-            let kind = Read.Kind(dark: dark, hasOpen: hasOpen)
+            let kind = Read.Kind(look: look, hasOpen: hasOpen)
             let takes = read.takes[kind]?[i] ?? {
                 let built = Self.buildTakes(l, layer: layer, read: read, zoom: zoom, hasOpen: hasOpen)
                 read.takes[kind, default: [:]][i] = built
@@ -242,12 +246,11 @@ actor GroundDrawing {
             }()
             guard !takes.isEmpty else { continue }
             let scale = side * times / Double(layer.extent), room = 40.0
-            let pKey = Read.PaintKey(dark: dark, zoomBits: zoomBits, hasOpen: hasOpen)
+            let pKey = Read.PaintKey(look: look, zoomBits: zoomBits, hasOpen: hasOpen)
             var pair: PaintMemoPair? = read.paintMemo[pKey]?[i]
             if let p = pair, p.isConstantSkip { continue }
 
             var lineStateSet = false
-            let bend = l.bend / metres, tight = 3.0 / metres
             let ropes = l.from == "transportation" && l.name.contains("aerialway") ? ropes : nil
             let brunnelKey: UInt32? = (decks != nil && isWay && read.transportHasBridge(layer)) ? layer.keys["brunnel"] : nil
             @inline(__always) func at(_ p: SIMD2<Int32>) -> CGPoint { CGPoint(x: Double(p.x) * scale - cornerX, y: Double(p.y) * scale - cornerY) }
@@ -298,10 +301,6 @@ actor GroundDrawing {
                         var v = rp.colour, width = 0.0
                         if !l.isArea {
                             width = rp.baseWidth
-                            if let wide = rp.metres { width = max(l.thinnest, wide / metres + l.more) }
-                            if let inner = rp.roundInner { width = inner * points + l.more }
-                            // (never thinner for it than a line that is still seen: from afar it stays as the flat map has it)
-                            if let widest = l.widest { width = min(width, max(widest / metres, 1.8)) }
                             // (a soft line is as much lighter as it is wider)
                             if rp.blur > 1.5 { v.w *= Float(width / (width + rp.blur)) }
                             guard width > 0.05, v.w > 0.01 else { continue }
@@ -315,9 +314,7 @@ actor GroundDrawing {
                             (from, lines) = (short.points, short.lines[...])
                         }
                         c.beginPath()
-                        let soft = bend > 0.7 ? CGMutablePath() : nil
                         for points in lines {
-                            if let soft { Self.bent(points, from, bend, tight: tight, isRing: f.kind == .area, soft, at); if f.kind == .area { soft.closeSubpath() }; continue }
                             c.move(to: at(from[points.lowerBound]))
                             // (what is nearer than a third of a pixel is the same point)
                             var last = from[points.lowerBound]
@@ -329,7 +326,6 @@ actor GroundDrawing {
                             }
                             if f.kind == .area { c.closePath() }
                         }
-                        if let soft { c.addPath(soft) }
                         if l.isArea {
                             if lastFillColor != v { c.setFillColor(colour(v)); lastFillColor = v }
                             c.fillPath()
@@ -393,7 +389,6 @@ actor GroundDrawing {
         var skip = false
         var colour: SIMD4<Float> = .zero
         var baseWidth = 0.0, blur = 0.0
-        var metres: Double? = nil, roundInner: Double? = nil
         var dash: [Double]? = nil
         static let skipped = RawPaint(skip: true)
     }
@@ -410,8 +405,6 @@ actor GroundDrawing {
         if !l.isArea {
             rules.append(l.width); rules.append(l.blur)
             if let d = l.dash { rules.append(d) }
-            if let m = l.metres { rules.append(m) }
-            if let r = l.round { if let f = r.filter { rules.append(f) }; rules.append(r.width) }
         }
         return rules
     }
@@ -422,12 +415,10 @@ actor GroundDrawing {
         guard v.w > 0.01 else { return .skipped }
         if l.isArea { return RawPaint(colour: v) }
         let baseWidth = (l.width.value(scene).number ?? 0) * points
-        let wide = l.metres?.value(scene).number
-        let roundInner: Double? = if let r = l.round, r.filter?.value(scene).isTrue ?? true, let inner = r.width.value(scene).number, inner > 0 { inner } else { nil }
         let blur = (l.blur.value(scene).number ?? 0) * points
         var dash: [Double]? = nil
         if case let .list(d)? = l.dash?.value(scene) { dash = d.compactMap(\.number) }
-        return RawPaint(colour: v, baseWidth: baseWidth, blur: blur, metres: wide, roundInner: roundInner, dash: dash)
+        return RawPaint(colour: v, baseWidth: baseWidth, blur: blur, dash: dash)
     }
 
     /// Memoizes `GroundStyle.Rule.value` by the tag value indices of only the keys the rules read (and `feature.kind` if `$type` is used).
@@ -539,30 +530,6 @@ actor GroundDrawing {
                 let v = compute(); if dictN.count < Self.maxDictEntries { dictN[key] = v }; return v
             }
         }
-    }
-
-    /// A line or a ring whose corners are bends, of at most `bend` pixels before and after each; where it turns by more than some 75° of `tight`: that is a corner, and only its tip goes.
-    nonisolated static func bent(_ range: Range<Int>, _ all: [SIMD2<Int32>], _ bend: Double, tight: Double, isRing: Bool, _ c: CGMutablePath, _ at: (SIMD2<Int32>) -> CGPoint) {
-        guard range.count > (isRing ? 2 : 1) else { return }
-        func point(_ i: Int) -> SIMD2<Double> { let p = at(all[i]); return SIMD2(p.x, p.y) }
-        let first = point(range.lowerBound), n = range.count
-        var a = isRing ? point(range.upperBound - 1) : first, p = isRing ? first : point(range.lowerBound + 1)
-        let start = isRing ? (a + p) / 2 : first
-        c.move(to: CGPoint(x: start.x, y: start.y))
-        for j in (isRing ? 0 : 1)..<(isRing ? n : n - 1) {
-            let b = j + 1 < n ? point(range.lowerBound + j + 1) : first
-            let u = a - p, v = b - p, lu = simd_length(u), lv = simd_length(v)
-            if lu < 0.3 || lv < 0.3 { if lv >= 0.3 || lu >= 0.3, lu >= 0.3 { c.addLine(to: CGPoint(x: p.x, y: p.y)); a = p }; p = b; continue }
-            let turn = -simd_dot(u, v) / (lu * lv), d = min(turn < 0.26 ? min(tight, bend) : bend, lu / 2, lv / 2)
-            // (as good as straight on)
-            if turn > 0.9999 || d < 0.4 { c.addLine(to: CGPoint(x: p.x, y: p.y)) } else {
-                let from = p + u / lu * d, to = p + v / lv * d
-                c.addLine(to: CGPoint(x: from.x, y: from.y))
-                c.addQuadCurve(to: CGPoint(x: to.x, y: to.y), control: CGPoint(x: p.x, y: p.y))
-            }
-            (a, p) = (p, b)
-        }
-        if !isRing { c.addLine(to: CGPoint(x: p.x, y: p.y)) }
     }
 
     /// The fourth byte of each pixel says "water": those that have its colour.

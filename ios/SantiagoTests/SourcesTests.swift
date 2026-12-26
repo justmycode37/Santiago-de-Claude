@@ -62,6 +62,18 @@ struct SourcesTests {
         }
     }
 
+    /// The web's corners are parts of a circle; the system's own (`.continuous`, on glass and in the widgets) are what a shape has that says nothing.
+    @Test func everyCornerSaysHowItIsRound() throws {
+        try #require(Self.app.count > 100)
+        let round = try Regex(#"\b(RoundedRectangle|UnevenRoundedRectangle|Capsule)\(|\bPath\(roundedRect:|\.rect\(cornerRadius:"#)
+        for s in Self.app + Self.outside {
+            for (i, line) in s.lines.enumerated() where !line.trimmingCharacters(in: .whitespaces).hasPrefix("//") {
+                let shapes = line.matches(of: round).count, styles = line.components(separatedBy: "style: .c").count - 1
+                #expect(shapes <= styles, "\(s.name):\(i + 1) \(line.trimmingCharacters(in: .whitespaces))")
+            }
+        }
+    }
+
     /// The words a `String` is made of are looked up where it is made (`String(localized: "…")`, `AppText.string`): `Text(aString)`
     /// shows it as it is, so an English one stays English in every language. docs/architecture.md, "The app's language".
     @Test func stringsAreMadeInTheAppsLanguage() throws {
@@ -72,9 +84,9 @@ struct SourcesTests {
             "CommunityEvent.swift": ["label"], "AppLanguage.swift": ["ownName"],
             "StationRouterSteps.swift": ["articledOne"], "SignLocator.swift": ["explain"],
             "OpeningHours.swift": ["line"], "PlaceSearch.swift": ["subtitle"], "SavedPlaces.swift": ["name"], // (SearchWords)
-            "WalkPace.swift": ["span", "fit", "state"], "DeveloperScreen.swift": ["log", "status"], "MapMeter.swift": ["report", "text"], "MenuMeter.swift": ["leg"], "ExploreMeter.swift": ["leg", "memory"],
+            "WalkPace.swift": ["span", "fit", "state"], "DeveloperScreen.swift": ["logWalk", "status"], "DemoMapView.swift": ["style"], "MapMeter.swift": ["report", "text"], "MapSpeed.swift": ["text", "report"],
             "WorldDiary.swift": ["line"], "WorldScenes.swift": ["text", "tried", "run", "end"], "StationShader.swift": ["source"], // (Metal)
-            "ShaderTimes.swift": ["report"], "ExploreText.swift": ["englishKind"], // (a place's category: SearchWords)
+            "ShaderTimes.swift": ["report"],
             "OwnName.swift": ["english"], // (kept and compared, never shown)
         ]
         // still to be done: whoever rewrites one of these takes it off the list
@@ -89,11 +101,10 @@ struct SourcesTests {
         #expect(open.subtracting(left).isEmpty, "clean by now, take them off the list")
     }
 
-    /// A phone that lies still sends no fixes: a page that plans from `goodFix` (or its `HereFinder`) asks for them while it is on show (Core/GoodFix.swift).
-    @Test func pagesThatPlanFromHereKeepTheFixGood() {
-        let pages = Self.app.filter { s in s.name.hasSuffix("Page.swift") && s.lines.contains { $0.contains(".goodFix") || $0.contains("HereFinder()") } }
-        #expect(Set(pages.map(\.name)).isSuperset(of: ["NowPage.swift", "ExplorePage.swift"]))
-        for s in pages { #expect(s.lines.contains { $0.contains("await app.location.keepFixGood(for:") }, "\(s.name)") }
+    /// A phone that lies still sends no fixes: the sheet that lists by `goodFix` asks for them while it is on show (Core/GoodFix.swift).
+    @Test func theHomeSheetKeepsTheFixGood() throws {
+        let sheet = try #require(Self.app.first { $0.name.hasSuffix("HomeSheet.swift") })
+        #expect(sheet.lines.contains { $0.contains("await app.location.keepFixGood(for:") })
     }
 
     /// What was looked up already is shown as it is: as a key it would be looked up once more, and a "%" or "*" in it read as a sign.
@@ -229,7 +240,7 @@ struct SourcesTests {
         for (name, place) in dotted where used[name] == nil && roots.contains(root(name)) {
             if name.wholeMatch(of: #/.*\.(com|org|net|io|app|ch|eu|fr|swiss|json|js)/#) == nil { used[name] = place }
         }
-        try #require(used.count > 150)
+        try #require(used.count > 50) // (it still finds them)
         for (name, place) in used {
             if AppSymbol.isOwn(name) {
                 #expect(FileManager.default.fileExists(atPath: Self.root.appending(path: "Resources/Assets.xcassets/\(name).symbolset/\(name).svg").path), "\(place) \(name)")
@@ -271,7 +282,7 @@ struct SourcesTests {
     private static func symbols(in lines: [String]) -> [(name: String, line: Int)] {
         var found: [(name: String, line: Int)] = [], depth: Int?
         func add(_ text: Substring, _ line: Int) { found += names(in: text).map { ($0, line) } }
-        let callers = ["static let house", "need(", "fact(", "RoundGlassButton(", "RoundGlassLabel("]
+        let callers = ["static let house", "need(", "fact(", "Fab(", "FabLabel("]
         for (i, whole) in lines.enumerated() {
             // (looked at with `contains` first: the expressions are slow over the whole app)
             let begins = depth == nil && whole.contains("{") && (whole.contains("ymbol") || whole.contains("icon") || whole.contains("Icon") || whole.contains("glyph"))

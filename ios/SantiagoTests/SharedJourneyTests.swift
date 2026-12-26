@@ -30,7 +30,7 @@ final class SharedJourneyTests: XCTestCase {
 
     func testTheEnginesRecordGivesTheSameJourneyBack() throws {
         XCTAssertEqual(try kept(full), full)
-        let via = with(full) { $0.via = olten; $0.core = String(rides.split(separator: " ")[1]); $0.options = .with { $0.walkSpeed = 1.5; $0.modes = [.rail] } }
+        let via = with(full) { $0.vias = [olten]; $0.core = String(rides.split(separator: " ")[1]); $0.options = .with { $0.walkSpeed = 1.5; $0.modes = [.rail] } }
         XCTAssertEqual(try kept(via), via)
         XCTAssertNil(try kept(full)?.options)
         XCTAssertNil(SharedJourney(record: Kante_V1_SharedJourney()))
@@ -64,9 +64,9 @@ final class SharedJourneyTests: XCTestCase {
     }
 
     func testWhatIsNoJourney() {
-        XCTAssertNotNil(with(full) { $0.via = olten }.validated())
-        for stay in [-60, 43_260] { XCTAssertNil(with(full) { $0.via = olten; $0.via!.stayS = stay }.validated()) }
-        XCTAssertNil(with(full) { $0.via = olten; $0.via!.place.title = " " }.validated())
+        XCTAssertNotNil(with(full) { $0.vias = [olten] }.validated())
+        for stay in [-60, 43_260] { XCTAssertNil(with(full) { $0.vias = [olten]; $0.vias[0].stayS = stay }.validated()) }
+        XCTAssertNil(with(full) { $0.vias = [olten]; $0.vias[0].place.title = " " }.validated())
         XCTAssertNil(with(full) { $0.to.latitude = 95 }.validated())
         XCTAssertNil(with(full) { $0.to.longitude = .nan }.validated())
         XCTAssertNil(with(full) { $0.at = -1 }.validated())
@@ -121,20 +121,62 @@ final class SharedJourneyTests: XCTestCase {
     }
 
     func testTheViaInALink() throws {
-        let url = with(full) { $0.via = olten }.link(), f = fields(url)
+        let url = with(full) { $0.vias = [olten] }.link(), f = fields(url)
         XCTAssertEqual(f.count, 16)
-        XCTAssertEqual(read(url)?.via?.stayS, 1800)
-        XCTAssertEqual(read(url)?.via?.place.kanteID, olten.place.kanteID)
-        XCTAssertEqual(read(url)?.via?.place.latitude, 47.351935)
+        XCTAssertEqual(read(url)?.vias.first?.stayS, 1800)
+        XCTAssertEqual(read(url)?.vias.first?.place.kanteID, olten.place.kanteID)
+        XCTAssertEqual(read(url)?.vias.first?.place.latitude, 47.351935)
         var bad = f
         bad[13] = "-1"
         XCTAssertNil(SharedJourney(fragment: bad.joined(separator: "~")))
         XCTAssertNil(SharedJourney(fragment: f.dropLast().joined(separator: "~")))
         // a place that is no station: by its position only
         let pin = JourneyVia(place: JourneyEnd(title: "Dropped pin", latitude: 46.4801, longitude: 7.5602, kanteID: "poi:1"), stayS: 3600)
-        let g = fields(with(full) { $0.via = pin }.link())
+        let g = fields(with(full) { $0.vias = [pin] }.link())
         XCTAssertEqual(g[12], "")
-        XCTAssertNil(SharedJourney(fragment: g.joined(separator: "~"))?.via?.place.kanteID)
+        XCTAssertNil(SharedJourney(fragment: g.joined(separator: "~"))?.vias.first?.place.kanteID)
+    }
+
+    private let pin = JourneyVia(place: JourneyEnd(title: "Pin", latitude: 47.1, longitude: 7.8), stayS: 600)
+
+    /// Up to three, each with its own stay, in their order. An app from before there were several has one, as before.
+    func testSeveralVias() throws {
+        var bern = pin
+        bern.place.title = "Bern ~ Matte"
+        let three = with(full) { $0.vias = [olten, pin, bern] }, url = three.link()
+        XCTAssertEqual(fields(url).count, 26)
+        XCTAssertEqual(read(url)?.vias.map(\.stayS), [1800, 600, 600])
+        XCTAssertEqual(read(url)?.vias.map(\.place.title), ["Olten", "Pin", "Bern ~ Matte"])
+        XCTAssertEqual(try JSONDecoder().decode(SharedJourney.self, from: JSONEncoder().encode(three)), three)
+        XCTAssertNotNil(three.validated())
+        XCTAssertNil(with(three) { $0.vias.append(pin) }.validated(), "a fourth")
+        XCTAssertNotNil(with(three) { $0.vias[1].stayS = 43_200 - 2400 }.validated())
+        XCTAssertNil(with(three) { $0.vias[1].stayS = 43_200 - 2340 }.validated(), "12 h for all together")
+    }
+
+    /// What was kept by the app when a trip had one via.
+    func testOneViaKeptByAnOlderVersion() throws {
+        let s = with(full) { $0.vias = [olten] }
+        var old = try XCTUnwrap(try JSONSerialization.jsonObject(with: JSONEncoder().encode(s)) as? [String: Any])
+        old["via"] = try XCTUnwrap((old["via"] as? [Any])?.first)
+        XCTAssertEqual(try JSONDecoder().decode(SharedJourney.self, from: JSONSerialization.data(withJSONObject: old)), s)
+        old["via"] = nil
+        XCTAssertEqual(try JSONDecoder().decode(SharedJourney.self, from: JSONSerialization.data(withJSONObject: old)), full)
+    }
+
+    func testAViaIsAddedOrTakesThePlaceOfTheOnlyOne() {
+        var vias: [JourneyVia] = []
+        vias.put(olten.place)
+        XCTAssertEqual(vias.map(\.stayS), [0])
+        vias[0].stayS = 300
+        vias.put(pin.place)
+        XCTAssertEqual(vias, [JourneyVia(place: pin.place, stayS: 300)], "the stay is kept")
+        vias.put(olten.place, isMore: true)
+        vias.put(full.from)
+        XCTAssertEqual(vias.map(\.place), [pin.place, olten.place, full.from])
+        XCTAssertEqual(vias.map(\.stayS), [300, 0, 0])
+        vias.put(full.to, isMore: true)
+        XCTAssertEqual(vias.count, 3, "no room")
     }
 
     func testEveryViaInALink() async throws {
@@ -165,12 +207,12 @@ final class SharedJourneyTests: XCTestCase {
         let muenster = JourneyEnd(title: "Bern Münsterplattform", latitude: 46.94648, longitude: 7.45137, kanteID: "st:muenster")
         XCTAssertFalse(matte.isSame(as: muenster))
         XCTAssertTrue({ var m = matte; m.kanteID = nil; return m }().isSame(as: muenster))
-        for (s, n) in [(with(full) { $0.from = matte; $0.via = JourneyVia(place: muenster, stayS: 600) }, 17), (with(full) { $0.from = matte; $0.to = muenster }, 12)] {
+        for (s, n) in [(with(full) { $0.from = matte; $0.vias = [JourneyVia(place: muenster, stayS: 600)] }, 17), (with(full) { $0.from = matte; $0.to = muenster }, 12)] {
             let u = s.link(), f = fields(u), o = try XCTUnwrap(read(u))
             XCTAssertEqual(f.count, n)
             XCTAssertEqual(f[7], "st:matte")
             XCTAssertEqual(o.from.kanteID, "st:matte")
-            XCTAssertFalse((o.via?.place ?? o.to).isSame(as: o.from))
+            XCTAssertFalse((o.vias.first?.place ?? o.to).isSame(as: o.from))
             XCTAssertEqual(o.link(), u)
         }
         XCTAssertEqual(fields(with(full) { $0.from = matte }.link()).count, 11)
@@ -200,7 +242,7 @@ final class SharedJourneyTests: XCTestCase {
     }
 
     func testAJourneyIsKeptOnTheDeviceAsItIs() throws {
-        let s = with(full) { $0.via = olten; $0.options = .with { $0.walkSpeed = 1.2 } }
+        let s = with(full) { $0.vias = [olten]; $0.options = .with { $0.walkSpeed = 1.2 } }
         XCTAssertEqual(try JSONDecoder().decode(SharedJourney.self, from: JSONEncoder().encode(s)), s)
     }
 
@@ -251,13 +293,22 @@ final class SharedJourneyTests: XCTestCase {
     func testAnotherViaIsAnotherJourney() {
         var log = SavedJourneyLog()
         add(&log, "ic|2")
-        let via = { (stay: Int) in self.with(self.trip("ic|2")) { $0.via = self.olten; $0.via!.stayS = stay } }
+        let via = { (stay: Int) in self.with(self.trip("ic|2")) { $0.vias = [self.olten]; $0.vias[0].stayS = stay } }
         XCTAssertNil(log.find(via(300), now: t0))
         XCTAssertTrue(log.add(via(300), dep: s0 + hour, arr: s0 + 2 * hour, now: t0))
-        XCTAssertNotNil(log.find(with(via(300)) { $0.via!.place.latitude += 0.001 }, now: t0), "the same station")
+        XCTAssertNotNil(log.find(with(via(300)) { $0.vias[0].place.latitude += 0.001 }, now: t0), "the same station")
         XCTAssertNil(log.find(via(1800), now: t0))
+<<<<<<< HEAD
         XCTAssertNil(log.find(with(via(300)) { $0.via!.place.kanteID = nil }, now: t0))
         XCTAssertNil(log.find(with(via(300)) { $0.via = .chain([$0.via!, $0.via!]) }, now: t0), "by another one too")
+||||||| parent of 3f1dd4d1c (Our work)
+        XCTAssertNil(log.find(with(via(300)) { $0.via!.place.kanteID = nil }, now: t0))
+=======
+        XCTAssertNil(log.find(with(via(300)) { $0.vias[0].place.kanteID = nil }, now: t0))
+        XCTAssertNil(log.find(with(via(300)) { $0.vias.append(pin) }, now: t0))
+        XCTAssertTrue(log.add(with(via(300)) { $0.vias.append(pin) }, dep: s0 + hour, arr: s0 + 2 * hour, now: t0))
+        XCTAssertNil(log.find(with(via(300)) { $0.vias.insert(pin, at: 0) }, now: t0), "the other way round")
+>>>>>>> 3f1dd4d1c (Our work)
     }
 
     func testSavedJourneysGoTwoHoursAfterTheyArriveAndAtMostTwentyAreKept() {
@@ -296,8 +347,10 @@ final class SharedJourneyTests: XCTestCase {
     }
 
     func testTheRowOfASavedJourney() {
-        let e = SavedJourney(id: "a", j: with(trip("ic|1")) { $0.via = olten }, dep: s0 + hour, arr: s0 + 2 * hour, t: 1)
+        let e = SavedJourney(id: "a", j: with(trip("ic|1")) { $0.vias = [olten] }, dep: s0 + hour, arr: s0 + 2 * hour, t: 1)
         XCTAssertEqual(e.title, "Bern → Olten → Zürich HB")
         XCTAssertEqual(e.subtitle(now: t0), "Today · Stay 30 min · ic|1 · IC 8")
+        let two = SavedJourney(id: "b", j: with(e.j) { $0.vias.append(pin) }, dep: e.dep, arr: e.arr, t: 1)
+        XCTAssertEqual(two.title, "Bern → Olten → Pin → Zürich HB")
     }
 }

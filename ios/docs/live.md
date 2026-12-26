@@ -8,10 +8,11 @@ thresholds, named alike in the Swift tuning enums.
 | --- | --- |
 | `Live/Model/` | Pure and tested. `TripFollower` (where they are on the trip), `Guidance` (what to do now, in words), `GpsMode`, `TripReminders`, `WalkReroute`, `RideWatch` (on another vehicle?), `FollowCam`, `NearVehicles`, `VehicleStatus`, `OnboardModel`, `TripNowMaker` (the Live Activity's words) |
 | `TrackingStore` | One followed journey: fixes and a tick a second go into the `TripFollower`, its `Guidance` goes to the screens, the reminders and the Live Activity |
+| `FollowCard` | A tap on a ride in a journey's steps: the map goes along with its vehicle, the sheet goes low, and this card at the top says where it is, as on the web (`LiveVehiclesStore.toggle`). A vehicle tapped on the map, at a stop or in a list has `VehicleCardScreen` |
 | `FollowCamera`, `ReminderCenter`, `LiveActivityTeller` | The map's camera, iOS's notifications, ActivityKit |
+| `LastWayStore`, `Model/LastWay` | The last way home of the evening (see below) |
 | `LiveVehiclesStore`, `OnboardStore` | The vehicles for the map ([map.md](map.md)), a vehicle's or a line's card; "Already on board?" |
 | `Model/TripFeel` | What is felt and what VoiceOver says by itself on the way, each event once ([design.md](design.md), "Haptics") |
-| `TripStrip`, `Model/TripStripWords` | What the strip over the tabs says on every page while a journey is followed ([layout.md](layout.md)) |
 | `TrackingScreen`, `NowHead`, `TripPill` | The sheet: what to do now, the steps still ahead, the buttons; over the map the trip on one line, and what the app asks |
 | `SantiagoShared/`, `SantiagoWidgets/` | What the app and the extension both compile; the extension |
 
@@ -35,6 +36,7 @@ platform's own length is not known: the known edges are single points.
 
 The map in full, turned the way they go; at its top the trip's bar (back, departure, the lines with their place on them, arrival). The sheet at its
 lowest says what to do now, to be read at arm's length: a very large heading, the platform with the line and where it goes, one grey line with
+<<<<<<< HEAD
 the times, then a hurry, a moved platform, a cue. That height grows with what is said (`AppModel.nowHeight`). At half height that
 stays at the top and the whole journey runs under it, with its live times, from its start to its end; pulled up the journey has the sheet for itself. Nothing
 scrolls at the lowest height: a finger there pulls the sheet, and the journey comes up with it. The notes about what is off come after the journey (that about the
@@ -45,14 +47,27 @@ also stays at its step when the rows over that become higher (a delay comes in, 
 Where what to do now would take more than half of the half sheet (very large text, a small iPhone) it is not pinned but the top of the list, and what is behind them is folded. That is
 decided as the sheet comes to that height: a line more ("Offline") does not shift the list under who reads it. The lowest height scrolls only where it has no room for
 all there is to do now; and on a small iPhone the half stays a height of its own while they are at it. The sheet stops below the bar. End, Recenter (only while the map does not follow them) and ••• (Replan, Share, Ticket, AR camera) float at
+||||||| parent of 3f1dd4d1c (Our work)
+the times, then a hurry, a moved platform, a cue. That height grows with what is said (`AppModel.nowHeight`). At half height come the time still
+to go and the step under way; pulled up it is the whole journey from its start, scrolled to that step, with the note about notifications after it. The sheet stops below the bar. End, Recenter (only while the map does not follow them) and ••• (Replan, Share, Ticket, AR camera) float at
+=======
+the times, then a hurry, a moved platform, a cue. That height grows with what is said (`AppModel.nowHeight`). Pulled up come the time still
+to go and the steps; the sheet stops below the bar. End, Recenter (only while the map does not follow them) and ••• (Replan, Share, Ticket, AR camera) float at
+>>>>>>> 3f1dd4d1c (Our work)
 its foot; where the journey no longer works "Find another way" takes Recenter's place, as the one filled button. A question ("Looks like you're on …") is
-glass under the bar, whatever the sheet shows. Everywhere else the strip says how it goes, and a tap on it leads back.
+glass under the bar, whatever the sheet shows. Everywhere else the bar at the top (`TripPill`) says how it goes, and a tap on it leads back.
 
+<<<<<<< HEAD
 **Start** goes to where they are at once, however long before the trip: as close as one walks (up to one zoom level further out for the next bend to be seen; chosen once the sheet is at rest, and once more only if it comes to rest clearly lower), tilted, turned to where the
+||||||| parent of 3f1dd4d1c (Our work)
+**Start** goes to where they are at once, however long before the trip: as close as one walks (up to one zoom level further out for the next bend to be seen), tilted, turned to where the
+=======
+**Start** goes to where they are at once, however long before the trip: as close as one walks, tilted, turned to where the
+>>>>>>> 3f1dd4d1c (Our work)
 phone points. While the compass is disturbed (`FollowCam.trusts`) the map is turned the way the trip goes. Until a position comes it goes by the timetable: at the trip's first place before it begins, then along the trip; the location button does not say
 that the map follows (`FollowCamera.isHere`). A move by hand ends it, the location button brings it back.
 
-**A vehicle's card** has a way out at every height, whether it is followed or only open: the round ‹ at its top left (the same as in the bar of a trip under way), the ✕ of the small card, a swipe down (`AppModel.leave(vehicle:)`). The map stays
+**A vehicle's card** has a way out at every height, whether it is followed or only open: the ✕ in its head, as on the web, or a swipe down (`AppModel.leave(vehicle:)`). The map stays
 where it is.
 
 ## GPS and the battery
@@ -126,7 +141,13 @@ Without a network (a tunnel), or when no live times have come for 75 s, the page
 "Live times unavailable" (`JourneyTimeline.stale`, as on a journey's page). Once the network is back they are asked for at once.
 A journey planned on from another one has answers of its own: what was asked for the one before is dropped (`round` in `TrackingStore`).
 "Replan" and "Update route" take each other's place (`OneByOne`): the later choice wins. Both plan from the trip as it was at "Start"
+<<<<<<< HEAD
 (`FollowedTrip`: its ends, the vias with what is left of the stay begun), never from the fields of the timetable page, which may be closed or on another
+||||||| parent of 3f1dd4d1c (Our work)
+(`FollowedTrip`: its ends, the via with what is left of the stay), never from the fields of the timetable page, which may be closed or on another
+=======
+(`FollowedTrip`: its ends, the vias still ahead with what is left of the stay at the first), never from the fields of the timetable page, which may be closed or on another
+>>>>>>> 3f1dd4d1c (Our work)
 trip by then. The options are the settings as they are at that moment: step-free chosen on the way counts for the next new way or walk. It is kept on the device with the journey. With the new way the page is on this trip again; without an
 answer it stays as it was.
 **Other stops on the way** (`changeVias`, `TripViasSheet`): "Add a via stop" in ••• is the search; with vias there it is "Change the via stops", a list with
@@ -138,10 +159,29 @@ A journey from on board starts at the stop passed last (`boarded`): kept, saved 
 began. What was said of the stop to get off at is not said again where that stop is the same (`TripFeel.goOn`).
 Spots on the map cannot be picked here: a tap there is for the trip on the timetable.
 
+**Vias under way.** Before "Replan" and "Update route" leave a via out they ask "Have you been to …?", one after the other (`question`, `answerVia`; no answer in 10 s is no). "Replan" asks at a via too
+whose stay is not over, where there are several: the engine plans nothing from so near. `addVia(_:)` and `changeVias(_:)` change those of the trip that is followed (`vias`; `comingVias` until the
+new way is there): on from the vehicle they are on (`TripFollower.aboard`: by GPS, or by the live times without a good position), else from where they are, else from the stop where they got off last,
+leaving now; before they set out, from the trip's own start and at its time. A via already behind them comes off with the next one added, and it is said. A later change wins. Without a way the
+journey stays, with the vias it had.
+
 They are time-sensitive with sound; buttons: Start, 5 more minutes, Find another way. Permission is asked when the first one is wanted.
 **Cannot be promised**: a change that comes up while the app does not run (before following starts, no reception, ended by the traveller); an alarm
 moved by a delay the app has not heard of; anything where notifications are off (the page says so, with a button to the system's Settings). That needs a push server. The App ID needs the Time Sensitive
 Notifications capability; without it they are ordinary notifications. Settings: the alarm to get off comes with "Vibrate before your stop" or "Trip on the lock screen", the other notices with the latter.
+
+## The last way home
+
+As on the web (`src/app/last-way-home.ts`), with a Home saved. `LastWayStore` looks every ten seconds while the app runs, and asks `JourneyStore.lastConnection`
+([journeys.md](journeys.md)) every ten minutes, every minute once the time to leave is near. It has values for the views, no view of its own:
+
+- `line`: from where they are, "Leave by 23:41", "Leave in 9 min", "Time to leave", "Left at 23:50"; nil at home, on a vehicle, on a trip that is followed, with the way
+  home planned already, or without a position. A tap is `open()`: it plans the way home at that time, and asks for the permission for the warning.
+- `back`: from where the open journey ends, or that they arrive there too late for it.
+
+**The warning** comes half an hour before the time to leave (`santiago.home`). It is booked ahead with iOS, so it comes with the app closed too, by what was last known. While the app
+runs it moves with the live times; a last way home that leaves at least five minutes sooner than was said, or has already left, is said at once; it is taken back when none of it holds any more.
+What was said is kept on the device. Where notifications are not allowed the app in front says it itself.
 
 ## The Live Activity
 

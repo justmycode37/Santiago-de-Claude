@@ -9,6 +9,8 @@ struct MapTheme: Equatable, Hashable {
     var textScale: CGFloat
     /// Increase Contrast.
     var strong = false
+    /// "Buildings in 3D": they stand on the tilted map.
+    var hasHouses = true
 
     /// Light text on what is dark: the dark map and the satellite pictures.
     var night: Bool { dark || satellite }
@@ -30,6 +32,8 @@ protocol MapLayer: AnyObject {
     func cameraMoved(_ camera: MapCameraFrame)
     /// The land is drawn higher or lower than before, or has come, on a map that stands still. Markers and shapes go along by themselves.
     func heightsChanged()
+    /// The world in 3D covers the flat map now, or no longer does (`MapHost.showsFlat`).
+    func groundChanged()
     /// The world draws more or less of the vehicles than a frame ago: only what is quick, it is in the middle of a frame.
     func drivesChanged()
     /// Light or dark, map or satellite, text size. Markers and shapes are drawn again by themselves.
@@ -46,6 +50,7 @@ extension MapLayer {
     func cameraSettled(_ viewport: MapViewport) {}
     func cameraMoved(_ camera: MapCameraFrame) {}
     func heightsChanged() {}
+    func groundChanged() {}
     func drivesChanged() {}
     func themeChanged(_ theme: MapTheme) {}
     func tapped(_ id: String, at coordinate: CLLocationCoordinate2D) {}
@@ -104,6 +109,9 @@ final class MapSurface {
     /// left (`.edges`), or nothing (`.none`). Of several layers that ask the one that leaves less counts; nil takes it back.
     func setStops(_ left: MapStops?) { host.setStops(left, by: self) }
 
+    /// The ground steps back under a veil, without its names, rails and houses, while this layer draws its own as on a plan.
+    func setPlan(_ on: Bool) { host.setPlan(on, by: self) }
+
     /// Runs `update` now and again after anything observable it read has changed.
     func observe(_ update: @escaping () -> Void) {
         let loop = ObservationLoop(update)
@@ -117,6 +125,7 @@ final class MapSurface {
         setMarkers([])
         setShapes([])
         setStops(nil)
+        setPlan(false)
     }
 }
 

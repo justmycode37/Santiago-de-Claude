@@ -47,39 +47,21 @@ enum BuildingShader {
         return cornerOut(c, info, info.flags & (hidden | canopy), w, place);
     }
 
-    // Over the aerial pictures: a roof is what the photo has there, a wall is plaster with a little of its own roof's colour, for no photo shows it.
-    // The photo is taken from above the middle of a picture: a high roof lies beside its place there, so it gets only the colour around, the softer the higher.
-    inline float3 trueColour(Out in, constant World& w, const device Ground& g, texture2d_array<float> pages, texture2d<float> sight, float3 n, float isRoof) {
-        float pixel = length(in.p) / w.focal, soft = mix(max(12.0, 3 / pixel), max(1.0, (in.height - 15) * 0.15 / pixel), isRoof);
-        float3 photo = groundPicture(g, pages, sight, in.p - float3(n.xy * 2 * (1 - isRoof), 0), soft).rgb;
-        return mix(mix(float3(0.80, 0.785, 0.75), photo, 0.35), photo, isRoof);
-    }
-
-    inline float4 buildingColour(Out in, constant World& w, const device Ground& g, texture2d_array<float> pages, texture2d<float> sight) {
+    inline float4 buildingColour(Out in, constant World& w) {
         // (a wall's direction is known but for its side: the one that is seen)
         float3 n = normalize(in.n);
         if (n.z < 0.25 && dot(n, in.p) > 0) n = -n;
-        // Light from all of the sky, more from the sun's side: walls in the shade differ from each other too, and the two sides of a roof.
-        float isRoof = smoothstep(0.25, 0.4, n.z), light = 0.5 + 0.5 * dot(n, w.sun.xyz);
-        // Houses of a few pixels would flicker between white roofs and grey walls: far away the two come closer to each other.
+        float isRoof = smoothstep(0.25, 0.4, n.z), light = sunOn(w, n);
+        // Houses of a few pixels would flicker between roofs and walls: far away the two come closer to each other.
         float calm = 0.6 * smoothstep(0.5, 2.0, length(in.p) / w.focal);
         isRoof = mix(isRoof, 0.6, calm);
-        light = mix(light, 0.5 + 0.5 * w.sun.z, calm);
+        light = mix(light, w.sun.z, calm);
         float3 c = mix(w.wall.rgb, w.roof.rgb, isRoof) * (1 + in.tint * 0.02);
-        c *= mix(float3(1), petrol(w), in.isStation * mix(1.0, kRoofPetrol, isRoof));
-        if (w.satellite > 0) {
-            c = trueColour(in, w, g, pages, sight, n, isRoof);
-            // (the sun is in the photo already)
-            light = mix(light, 1, 0.65 * isRoof);
-        }
-        // (what looks straight at the sun has the colour it is given; a flat roof a little less, so that a slope beside it is another tone)
-        c *= 1 - w.sun.w * (1 - light);
-        // It is darker where a wall meets the ground: that is what makes a house stand on it.
-        c *= 1 - w.shade * (1 - isRoof) * exp(-max(0.0, in.height) / 2.8);
-        return softly(hazed(w, c, in.p), 1 - 0.8 * w.satellite * isRoof);
+        c = lit(c, isRoof, light) * atFoot(in.height) * mix(1.0, ofStation(w), in.isStation);
+        return softly(hazed(w, c, in.p), 1);
     }
 
-    fragment float4 buildingFragment(Out in [[stage_in]], constant World& w [[buffer(0)]], const device Ground& g [[buffer(1)]], texture2d_array<float> pages [[texture(0)]], texture2d<float> sight [[texture(1)]]) { return buildingColour(in, w, g, pages, sight); }
+    fragment float4 buildingFragment(Out in [[stage_in]], constant World& w [[buffer(0)]], const device Ground& g [[buffer(1)]], texture2d_array<float> pages [[texture(0)]]) { return buildingColour(in, w); }
 
     // Roofs without walls, those of glass too: a thin sheet of light grey, one of four samples of each pixel left open, on its posts, and a soft shadow under it.
     vertex Out canopyVertex(uint i [[vertex_id]], constant World& w [[buffer(0)]], constant Place& place [[buffer(2)]],
@@ -128,7 +110,7 @@ enum BuildingShader {
 
     fragment float4 buildingFading(Out in [[stage_in]], constant World& w [[buffer(0)]], const device Ground& g [[buffer(1)]], constant float& shown [[buffer(2)]], texture2d_array<float> pages [[texture(0)]], texture2d<float> sight [[texture(1)]]) {
         if (shown >= 0 ? dithered(in.at, shown) : !dithered(in.at, 1 + shown)) discard_fragment();
-        return buildingColour(in, w, g, pages, sight);
+        return buildingColour(in, w);
     }
     """
 }

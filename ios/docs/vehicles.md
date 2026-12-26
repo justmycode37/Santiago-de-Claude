@@ -1,18 +1,17 @@
 # The operators' vehicles
 
-Trains, trams, buses, boats and cabins on the map look like the real ones: their lengths, fronts, windows, doors, roofs and colours. They are drawn by hand from published data (`scripts/vehicles`, whose
+In the map's 3D view trains, trams, buses, boats and cabins look like the real ones: their lengths, fronts, windows, doors, roofs and colours. They are drawn by hand from published data (`scripts/vehicles`, whose
 [README](../scripts/vehicles/README.md) says how to make one), without photographs, logos or lettering. How they lie in the 3D world is in [map-3d.md](map-3d.md#vehicles), where they are and how they move in [map.md](map.md#vehicles).
 
 | File | What it does |
 | --- | --- |
-| `Resources/Vehicles/<id>.svm` | One type or one operator's buses: shapes in two levels, painted pages, the view from above. Read by `World/Model/VehicleModel.swift` |
+| `Resources/Vehicles/<id>.svm` | One type or one operator's buses: shapes in two levels, painted pages. Read by `World/Model/VehicleModel.swift` |
 | `Resources/Vehicles/vehicles.json` | All cars with their sizes and doors. A car's place in the list is its number everywhere in the app |
 | `Resources/Vehicles/fleet.json` | Formations (which cars, which of them turned round), operators, regions, and rules for which formation runs where |
 | `Map/Model/VehicleRoster.swift` | Reads the two lists; finds the formations of a line |
-| `Map/Model/VehicleMake.swift` | `VehicleMakes`: the make of a trip. `VehicleMake.looks`: which model each part is |
+| `Map/Model/VehicleMake.swift` | `VehicleMakes`: the make of a trip. `VehicleMake.looks`: which model each part is. `MapVehicle` has both: `make`, the plain shape of the flat map, and `model` |
 | `World/Traffic/TrafficModels.swift` | Brings models to the graphics chip when one is first seen, and gives them back |
 | `World/Traffic/ModelShader.swift` | How they are lit |
-| `Map/VehicleTops.swift`, `VehicleArt.swift` | Their pictures from above, for the flat map |
 
 ## Which vehicle a trip gets
 
@@ -37,11 +36,10 @@ An operator that is not in the table gets a neutral, light grey vehicle of its k
 - **Giving back.** What nobody has seen for some seconds goes when its room is wanted. After a memory warning, or behind another page, all goes that was not in the last picture, and every piece of texture nothing is left in; when the map is flat for a while, everything.
 - **Joints** between two cars, or the bellows of a tram or bus, are a box of rubber from one into the other, as wide as the smaller of the two says (`join`). Where one of the two ends has a cab there is none: nobody walks from one train through its nose into the next, nor from an engine into its coaches (`VehicleMake.Look.isJoined`).
 - **Lamps** are white at the end that leads and red at the one that trails; where another car follows they are dark.
-- **A funicular's car** has its front uphill, whichever way it goes (`VehicleMake.facesUp`): the Polybahn's open platform is always at the upper end. In the world its heights say which way that is, on the flat map the survey does (`FunicularTracks.climbs`).
+- **A funicular's car** has its front uphill, whichever way it goes (`VehicleMake.facesUp`): the Polybahn's open platform is always at the upper end. Its heights say which way that is, and until they are known the survey (`FunicularTracks.climbs`).
 - **On a slope** nothing is drawn out: the map says where a part begins and ends as seen from above, and `Traffic.closeUp` gives each part and each gap its real length along the slope, from the middle one on. A gap is as steep as the cars it joins; where the heights have a step the next car still stands on its own. What hangs on a rope is level, over the higher one of its ends (`VehicleMake.hangs`).
   The drums of the Stoosbahn turn on their frame: a corner may belong to one of at most four axles about which it stays level (`turns`), worked out in the shader from how steep the car lies.
-- **The flat map** shows the cars from straight above (`top` in the file, a PNG of about 1 kB). They are read two files at a time, unpacked in the background, and those that are not in the picture go when all are more than 12 MB, with a memory warning and in the background (`VehicleTops`); what is drawn already stays (`VehicleArt`). They are drawn a few in each
-  frame; until its turn has come a part is a plain one.
+- **The flat map** draws plain shapes in the lines' colours, as the web does (`VehicleArt`), as long as the web has them. When the world takes them over they get their real lengths (`MapVehicle.modelled`). The files also have each car from straight above (`top`): the app does not read that.
 
 ## The file
 

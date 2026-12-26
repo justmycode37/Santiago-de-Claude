@@ -197,38 +197,48 @@ final class JourneyStepsTests: XCTestCase {
     }
 
     func testAViaOnFoot() {
-        let (j, pin) = viaWalk(), l = JourneyTimeline(j, destination: "Home", via: pin)
+        let (j, pin) = viaWalk(), l = JourneyTimeline(j, destination: "Home", vias: [pin])
         XCTAssertEqual(l.steps.map(\.kind), [.walk, .walk, .ride, .arrive])
         XCTAssertEqual(l.steps[0].toName, "Pin")
         XCTAssertEqual([l.steps[1].t0, l.steps[1].t1], [t(21), t(24)])
         XCTAssertNil(l.steps[0].nextRide)
+<<<<<<< HEAD
         XCTAssertEqual(l.viaSpot, .init(i: 0, walk: .to))
         XCTAssertEqual(l.viaMarks.first?.after, true)
         XCTAssertEqual(l.viaArrival(now: past)?.t, t(6))
+||||||| parent of 3f1dd4d1c (Our work)
+        XCTAssertEqual(l.viaSpot, .init(i: 0, walk: .to))
+        XCTAssertEqual(l.viaMark?.after, true)
+        XCTAssertEqual(l.viaArrival(now: past)?.t, t(6))
+=======
+        XCTAssertEqual(l.viaSpot(0), .init(i: 0, walk: .to))
+        XCTAssertEqual(l.viaMark(0)?.after, true)
+        XCTAssertEqual(l.viaArrival(0, now: past)?.t, t(6))
+>>>>>>> 3f1dd4d1c (Our work)
         XCTAssertEqual(l.viaSpare(at: 1, now: past)?.seconds, 120)
         XCTAssertEqual(l.viaOnward(1), 0)
     }
 
     func testAViaStationWithinAChangeTakesItsStayOfTheSpareTime() {
         let stop = JourneyVia(place: JourneyEnd(title: "Olten", latitude: 0, longitude: 0, kanteID: olten), stayS: 120)
-        let l = JourneyTimeline(twoRides(), destination: "Home", via: stop, extraMin: 1)
-        XCTAssertEqual(l.viaSpot, .init(i: 2))
+        let l = JourneyTimeline(twoRides(), destination: "Home", vias: [stop], extraMin: 1)
+        XCTAssertEqual(l.viaSpot(0), .init(i: 2))
         XCTAssertEqual(l.viaStay(at: 2), 120)
         XCTAssertEqual(l.spare(at: 2, now: past)?.seconds, 180)
         XCTAssertEqual(l.changeRoomS(2), 420)
         let gone = stop, seat = JourneyVia(place: JourneyEnd(title: "Bern", latitude: 0, longitude: 0, kanteID: bern), stayS: 0)
-        XCTAssertEqual(JourneyTimeline(twoRides(), destination: "Home", via: seat).viaSpot, .init(i: 1, stop: 0))
+        XCTAssertEqual(JourneyTimeline(twoRides(), destination: "Home", vias: [seat]).viaSpot(0), .init(i: 1, stop: 0))
         var j = twoRides()
         j.viaLeftOut = true
-        XCTAssertNil(JourneyTimeline(j, destination: "Home", via: gone).viaSpot)
+        XCTAssertNil(JourneyTimeline(j, destination: "Home", vias: [gone]).viaSpot(0))
     }
 
     func testWhatIsLeftOfTheStay() {
         let (j, pin) = viaWalk()
-        var l = JourneyTimeline(j, destination: "Home", via: pin)
-        XCTAssertEqual(l.viaAhead(place: StepPlace(i: 0, kmIn: 0.2), now: t(3))?.stayS, 900, "on the way there")
+        var l = JourneyTimeline(j, destination: "Home", vias: [pin])
+        XCTAssertEqual(l.viaAhead(place: StepPlace(i: 0, kmIn: 0.2), now: t(3))?.via.stayS, 900, "on the way there")
         l.steps[0].got = .init(at: t(5), coordinate: north(500))
-        XCTAssertEqual(l.viaAhead(place: StepPlace(i: 1, kmIn: 0), here: north(505), now: t(10))?.stayS, 600)
+        XCTAssertEqual(l.viaAhead(place: StepPlace(i: 1, kmIn: 0), here: north(505), now: t(10))?.via.stayS, 600)
         XCTAssertNil(l.viaAhead(place: StepPlace(i: 1, kmIn: 0.1), here: north(620), now: t(10)), "walked on")
         XCTAssertNil(l.viaAhead(place: nil, now: t(21)), "the stay is over")
     }

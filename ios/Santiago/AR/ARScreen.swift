@@ -315,7 +315,7 @@ struct ARLiveView: View {
         .controlSize(.small)
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)
-        .glassEffect(.overPicture, in: .rect(cornerRadius: 18))
+        .glassEffect(.overPicture, in: .rect(cornerRadius: 18, style: .continuous))
     }
 
     private var guidance: some View {

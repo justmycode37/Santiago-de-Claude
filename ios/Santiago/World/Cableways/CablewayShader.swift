@@ -74,11 +74,9 @@ enum CablewayShader {
     inline float4 cablewayColour(Out in, constant World& w) {
         float3 n = normalize(in.n);
         bool dark = w.dark > 0.5;
-        float light = 0.5 + 0.5 * dot(n, w.sun.xyz);
         float3 c = in.tone == 1 ? w.wall.rgb * (dark ? 1.0 : 0.96) : in.tone == 2 ? (dark ? float3(0.30, 0.31, 0.32) : float3(0.55, 0.56, 0.57)) : (dark ? float3(0.42, 0.43, 0.44) : float3(0.76, 0.77, 0.78));
         if (w.satellite > 0) c = in.tone == 1 ? float3(0.62, 0.61, 0.59) : in.tone == 2 ? float3(0.35) : float3(0.60, 0.61, 0.62);
-        c *= 1 - w.sun.w * (1 - light);
-        return softly(hazed(w, c, in.p), 0.1);
+        return softly(hazed(w, lit(c, smoothstep(0.25, 0.4, n.z), sunOn(w, n)), in.p), 0.1);
     }
     fragment float4 cablewayFragment(Out in [[stage_in]], constant World& w [[buffer(0)]]) { return cablewayColour(in, w); }
     fragment float4 cablewayFading(Out in [[stage_in]], constant World& w [[buffer(0)]], constant float& shown [[buffer(2)]]) {

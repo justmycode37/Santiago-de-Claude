@@ -59,7 +59,6 @@ final class OutdoorsTripTests: XCTestCase {
         XCTAssertTrue(SportTrip.isOnLifts(station("mid2"), lifts))
         XCTAssertFalse(SportTrip.isOnLifts(station("valley"), lifts))
         XCTAssertFalse(SportTrip.isOnLifts(station("town"), lifts))
-        XCTAssertFalse(SportTrip.isOnLifts(nil, lifts))
         XCTAssertTrue(SportTrip.isOnLifts(pin, plans(journey("PB:top>mid", "v", "w", "GB:mid2>valley"))))
         XCTAssertFalse(SportTrip.isOnLifts(pin, plans(journey("PB:top>mid", "w", "GB:mid2>valley", "v"))))
     }

@@ -37,10 +37,11 @@ nonisolated struct LastWay: Codable, Equatable, Sendable {
     enum Says: Equatable { case leaveBy(Double), leaveIn(Int), leaveNow, left(Double) }
     func says(now: Double) -> Says {
         if ride <= now { return .left(ride) }
-        // (whole minutes as on the cards above it)
-        guard leave - now <= Self.warnS, let m = NowOption.minutes(leave, now: now) else { return .leaveBy(leave) }
-        return m == 0 ? .leaveNow : .leaveIn(m)
+        let left = leave - now
+        return left > Self.warnS ? .leaveBy(leave) : left > 0 ? .leaveIn(Int((left / 60).rounded(.up))) : .leaveNow
     }
+    /// Half an hour or less.
+    func isNear(now: Double) -> Bool { ride > now && leave - now <= Self.warnS }
     /// When it says something else by itself, besides the minutes: its ride has left.
     var goes: Date { Date(timeIntervalSince1970: ride) }
 
@@ -161,12 +162,12 @@ nonisolated struct LastWayTold: Equatable, Sendable {
     }
 }
 
-/// "Remind me" of tonight's last way home: a notification half an hour before it is time to leave, which also comes with the app closed.
-/// The app hears of nothing then: it says from which stop, and as of when that was known. While the app is open it moves with what is heard.
+/// Tonight's last way home told by iOS: a notification half an hour before it is time to leave, booked by the app itself so that it also comes with
+/// the app closed. The app hears of nothing then: it says from which stop, and as of when that was known. While the app is open it moves with what is heard.
 nonisolated struct LastWayReminder: Codable, Equatable, Sendable {
     var way: LastWay
-    /// Offered this long ahead of its time at least (s).
-    static let offerS = 180.0
+    /// Booked this long ahead of its time at least (s): nearer the app says it itself.
+    static let aheadS = 180.0
     static let id = "santiago.lastway"
 
     /// When it comes.
@@ -181,7 +182,7 @@ nonisolated struct LastWayReminder: Codable, Equatable, Sendable {
                          : String(localized: "Leave by \(leave) for the \(way.line) at \(Guidance.clock(way.ride)) from \(way.stop). As of \(asked)."), at: comes)
     }
 
-    static func isOffered(_ l: LastWay, now: Double) -> Bool { l.leave - LastWay.warnS - now > offerS }
+    static func isAhead(_ l: LastWay, now: Double) -> Bool { l.leave - LastWay.warnS - now > aheadS }
 
     /// The reminder once `last` was heard of, and what is to be booked for it. One that has come stays as it is.
     func moved(to last: LastWay, now: Double) -> (reminder: LastWayReminder?, orders: [NoticeOrder]) {

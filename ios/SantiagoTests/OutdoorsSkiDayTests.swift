@@ -79,4 +79,12 @@ final class OutdoorsSkiDayTests: XCTestCase {
         let s = LiftRadar.Status(open: [false, true, true, nil, false], at: [at("2026-12-25", "07:30"), at("2026-12-25", "09:10"), at("2026-12-24", "15:00"), nil, at("2026-12-25", "17:00")], updated: at("2026-12-24", "15:00"))
         XCTAssertEqual(SkiDay.openToday(s, now: at("2026-12-25", "18:00")), [nil, true, nil, nil, nil])
     }
+
+    func testTheAreasToChooseFrom() {
+        func area(_ name: String, _ lon: Double, size: Double) -> SportAreaInfo { SportAreaInfo(id: name, name: name, box: SportBox(lon, 46, lon + size, 46 + size)) }
+        let all = [area("Zermatt", 8, size: 0.1), area("Übungslift", 7, size: 0.01), area("Engelberg", 7.1, size: 0.1)]
+        XCTAssertEqual(SkiDay.areas(all, named: "", near: Out.p(7, 46)).map(\.area.name), ["Engelberg", "Zermatt"], "a lift alone is no area for a day")
+        XCTAssertEqual(SkiDay.areas(all, named: " ubung", near: Out.p(7, 46)).map(\.area.name), ["Übungslift"])
+        XCTAssertEqual(SkiDay.areas(all, named: "x", near: Out.p(7, 46)).count, 0)
+    }
 }

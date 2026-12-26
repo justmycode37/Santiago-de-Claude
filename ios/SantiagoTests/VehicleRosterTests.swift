@@ -170,8 +170,6 @@ nonisolated struct VehicleRosterTests {
                 for l in 0..<2 { #expect(levels[i][l].count == c.lods[l].corners * 16 + c.lods[l].numbers * 2) }
             }
             for (i, c) in m.head.cars.enumerated() {
-                let top = try #require(CGImageSourceCreateWithData(m.top(i) as CFData, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) }, "\(file)/\(c.name)")
-                #expect(abs(Double(top.width) / Double(top.height) / Double((c.length + 0.9) / (c.width + 0.9)) - 1) < 0.05, "\(file)/\(c.name)")
             }
             for (i, p) in m.head.pages.enumerated() { #expect(try m.page(i).count == VehicleModel.bytes(p), "\(file)") }
         }
@@ -180,10 +178,9 @@ nonisolated struct VehicleRosterTests {
     @Test func aDamagedFileIsRefused() throws {
         let fleet = try #require(Self.fleet), data = try #require(Self.file(fleet.cars[0].file))
         for bad in [Data(), Data("SVM2".utf8), data.prefix(100), Data("SVM1".utf8) + data.dropFirst(4)] { #expect(throws: (any Error).self) { try VehicleModel(bad) } }
-        // (the last thing in a file are its shapes, before them is the last car's picture from above)
-        let whole = try VehicleModel(data), last = whole.head.cars.count - 1, end = data.count - whole.head.shapes[1]
+        // (the last thing in a file are its shapes)
+        let whole = try VehicleModel(data), end = data.count - whole.head.shapes[1]
         #expect(throws: VehicleModel.Failure.self) { try VehicleModel(data.prefix(data.count - 20)).levels() }
-        #expect(throws: VehicleModel.Failure.self) { try VehicleModel(data.prefix(end - 20)).top(last) }
         // a page in which a few bytes are others
         var bent = data
         let page = whole.head.pages[0].data, start = end - whole.head.shapes[0] + page[0]

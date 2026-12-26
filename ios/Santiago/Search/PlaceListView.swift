@@ -1,149 +1,115 @@
 import SwiftUI
 
-/// A list of places with their pins on the map: a category's best ones in the part of the map in view, or the places a typed
-/// search found. A row opens the place's card (src/app/place-sheet.ts `renderList`).
+/// A list of places with their pins on the map (`renderList` in src/app/place-sheet.ts): a category's best ones in the part of the map in
+/// view, or the places a typed search found. A row opens the place's card.
 struct PlaceListView: View {
     @Environment(SearchStore.self) private var search
     let list: PlaceList
 
     var body: some View {
-        List {
-            Group {
-                if list.loading, list.places.isEmpty {
-                    ForEach(0..<5, id: \.self) { _ in ListedPlaceSkeleton().sheetRow() }
-                } else if list.places.isEmpty {
-                    empty.sheetRow(separator: .hidden)
+        ScrollView {
+            LazyVStack(spacing: 0) {
+                if list.places.isEmpty {
+                    Text(verbatim: list.emptyText).type(14, line: 19).foregroundStyle(Palette.ink3)
+                        .padding(.horizontal, 16).padding(.vertical, 18).frame(maxWidth: .infinity, alignment: .leading)
                 }
                 ForEach(list.places) { r in
-                    ListedPlaceRow(place: r).sheetRow()
+                    if r.id != list.places.first?.id { Palette.line.frame(height: 1) }
+                    ListedPlaceRow(place: r)
                 }
-                if list.places.contains(where: \.fromOSM) { PlaceAttribution().sheetRow(separator: .hidden) }
-            }
-            .opacity(list.loading && !list.places.isEmpty ? 0.5 : 1)
-        }
-        .sheetList()
-        .animation(.smooth, value: list.places.map(\.id))
-        .cardHead {
-            VStack(spacing: 0) {
-                SheetHeader(Text(verbatim: SearchWords.string(list.title)), subtitle: list.found.isEmpty ? nil : count, onClose: search.closeList)
-                if list.knowsHours || list.openNow { filters }
+                choices
+                PlaceAttribution().foregroundStyle(Palette.ink3).padding(.horizontal, 16).padding(.top, 10).padding(.bottom, 18)
             }
         }
+        .scrollIndicators(.hidden)
+        .sheetHead { SheetHeader(Text(verbatim: SearchWords.string(list.title)), subtitle: Text(verbatim: list.count), onClose: search.closeList) }
         .accessibilityAction(.escape) { search.closeList() }
-        .task(id: list.loading) {
-            guard !list.loading else { return AccessibilityNotification.Announcement(SearchWords.string(list.findingText)).post() }
-            AccessibilityNotification.Announcement(list.places.isEmpty ? SearchWords.string(list.emptyText) : list.count).post()
-        }
+        .task(id: list.count) { AccessibilityNotification.Announcement(list.places.isEmpty ? list.emptyText : list.count).post() }
     }
 
-    private var count: Text {
-        (list.places.count == 1 ? Text("1 place") : Text("\(list.places.count) places")).monospacedDigit()
-    }
-
-    private var filters: some View {
-        HStack(spacing: 8) {
-            Button { Haptics.play(.select); search.showOpenOnly(!list.openNow) } label: { Label("Open now", systemImage: list.openNow ? "checkmark" : "clock") }
-                .buttonStyle(.chip(on: list.openNow))
-                .accessibilityAddTraits(list.openNow ? .isSelected : [])
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, 20)
-        .padding(.bottom, 8)
-    }
-
-    @ViewBuilder private var empty: some View {
-        let isOffline = !search.isOnline && list.message != nil
-        SheetNote("\(list.emptyText)", symbol: isOffline ? "wifi.slash" : list.openNow ? "clock" : "mappin.slash") {
-            if list.openNow, !list.found.isEmpty {
-                Button("Show all places") { search.showOpenOnly(false) }.buttonStyle(.chip())
-            } else if let c = list.category {
-                Button("Try again") { search.load(c) }.buttonStyle(.chip())
-            }
+    /// What else there is to do with it, at its end.
+    @ViewBuilder private var choices: some View {
+        if list.knowsHours || list.openNow {
+            Button("Open now") { search.showOpenOnly(!list.openNow) }.buttonStyle(.chip(on: list.openNow)).accessibilityAddTraits(list.openNow ? .isSelected : [])
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .overlay(alignment: .top) { if !list.places.isEmpty { Palette.line.frame(height: 1) } }
         }
     }
 }
 
-/// A place of the list: name, what and where it is, "Open · Closes 18:30", and its photo.
+/// A place of the list (`.ps-row`): its name, what it is, "Open · Closes 18:30 · 170 m · Bubenbergplatz 8", and its photo or its sign.
 struct ListedPlaceRow: View {
     let place: SearchResult
     @Environment(SearchStore.self) private var search
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        let shared = place.appPlace
+        let shared = place.appPlace, isLarge = typeSize.isAccessibilitySize
         Button { search.select(place) } label: {
-            HStack(spacing: 14) {
-                SearchIconView(icon: place.icon)
+            HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(verbatim: place.title).font(.body.weight(.semibold)).lineLimit(typeSize.isAccessibilitySize ? 4 : 2)
-                    if !about.isEmpty { PartsText(about).font(.subheadline).foregroundStyle(.secondary).lineLimit(typeSize.isAccessibilitySize ? 6 : 1) }
-                    if let open = place.openText, !open.isEmpty { OpenText.text(open, isOpen: place.openNow, stacked: typeSize.isAccessibilitySize).font(.subheadline).foregroundStyle(.secondary) }
+                    Text(verbatim: place.title).type(16, 700, line: 21).foregroundStyle(Palette.ink).lineLimit(isLarge ? 4 : 1)
+                    Group {
+                        Text(verbatim: SearchWords.line(kind))
+                        if let about { about }
+                    }
+                    .type(13.5, line: 18)
+                    .foregroundStyle(Palette.ink2)
+                    .lineLimit(isLarge ? 6 : 1)
                 }
                 .multilineTextAlignment(.leading)
-                Spacer(minLength: 0)
-                if !typeSize.isAccessibilitySize, let url = place.photo.flatMap(URL.init(string:)) { PlaceThumbnail(url: url, isLogo: place.photoIsLogo, size: 60) }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if !isLarge {
+                    if let url = place.photo.flatMap(URL.init(string:)) { PlaceThumbnail(url: url, isLogo: place.photoIsLogo, size: 76, corner: 12, margin: 8) { sign } } else { sign }
+                }
             }
-            .padding(.vertical, 9)
-            .frame(minHeight: 58)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
             .accessibilityElement(children: .combine)
         }
-        .buttonStyle(.row)
+        .buttonStyle(.row(bleed: 0, pressed: Palette.tonal))
         .accessibilityInputLabels([place.title])
         .accessibilityValue(search.role(of: shared).map { Text($0.word) } ?? Text(verbatim: ""))
         .accessibilityActions { PlaceActions(place: shared) }
         .contextMenu { PlaceActions(place: shared) }
-        .modifier(PlaceSwipes(place: shared))
     }
 
-    /// "Italian · 170 m · Bubenbergplatz 8, Bern"
-    private var about: String {
-        let kind = place.category.flatMap { $0.isEmpty ? nil : $0 } ?? place.subtitle.components(separatedBy: " · ")[0]
-        return SearchWords.join([SearchWords.line(kind), place.distance.map(Distance.shown) ?? "", place.address ?? ""].filter { !$0.isEmpty }, stacked: typeSize.isAccessibilitySize)
-    }
-}
+    private var sign: some View { SearchIconView(icon: place.icon, size: 44, glyph: 22).frame(width: 76, height: 76) }
 
-/// A row while the places are looked for.
-private struct ListedPlaceSkeleton: View {
-    var body: some View {
-        HStack(spacing: 12) {
-            Circle().frame(width: 30, height: 30)
-            VStack(alignment: .leading, spacing: 8) {
-                Capsule().frame(width: 170, height: 13)
-                Capsule().frame(width: 90, height: 11)
-                Capsule().frame(width: 210, height: 11)
-            }
-            Spacer(minLength: 0)
-        }
-        .foregroundStyle(.fill.tertiary)
-        .frame(minHeight: 80)
-        .accessibilityHidden(true)
+    /// "Italian"
+    private var kind: String { place.category.flatMap { $0.isEmpty ? nil : $0 } ?? place.subtitle.components(separatedBy: " · ")[0] }
+
+    /// "Open · Closes 18:30 · 170 m · Bubenbergplatz 8, Bern"
+    private var about: Text? {
+        let isLarge = typeSize.isAccessibilitySize, rest = [place.distance.map(Distance.shown) ?? "", place.address ?? ""].filter { !$0.isEmpty }
+        guard let open = place.openText, !open.isEmpty else { return rest.isEmpty ? nil : Text(verbatim: SearchWords.join(rest, stacked: isLarge)) }
+        return Text("\(OpenText.text(open, isOpen: place.openNow, stacked: isLarge))\(Text(verbatim: rest.isEmpty ? "" : SearchWords.join([""] + rest, stacked: isLarge)))")
     }
 }
 
-/// "Search this area" on glass over the map, once the map was moved by hand while a list is on show.
+/// "Search this area" over the map (`.float-chip`), once the map was moved by hand while a list is on show.
 struct SearchAreaButton: View {
     @Environment(AppModel.self) private var app
     @Environment(SearchStore.self) private var search
     @Environment(\.accessibilityReduceMotion) private var still
 
-    private var isLoading: Bool { search.list?.loading == true && !(search.list?.places.isEmpty ?? true) }
-    private var isShown: Bool { search.list != nil && (search.areaOffered || isLoading) && app.mapPath.isEmpty && !app.searching && app.detent != .large }
+    private var isShown: Bool { search.areaOffered && !app.searching && app.detent != .full && (search.startPlaces != nil || showsList) }
+    /// The list, or one of its places.
+    private var showsList: Bool {
+        switch app.inSheet {
+        case nil: search.list != nil
+        case .place(let place): search.list(with: place) != nil
+        default: false
+        }
+    }
 
     var body: some View {
         ZStack {
             if isShown {
-                Button { search.searchArea() } label: {
-                    HStack(spacing: 7) {
-                        if isLoading { ProgressView().controlSize(.small) } else { Image(systemName: "magnifyingglass") }
-                        Text(isLoading ? "Searching…" : "Search this area")
-                    }
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Palette.accentInk)
-                    .frame(minHeight: 32)
-                }
-                .buttonStyle(.feltGlass)
-                .buttonBorderShape(.capsule)
-                .disabled(isLoading)
+                Button("Search this area") { search.searchArea() }
+                .buttonStyle(.floatChip)
                 .dynamicTypeSize(...DynamicTypeSize.accessibility2)
                 .transition(still ? .opacity : .move(edge: .top).combined(with: .opacity))
             }

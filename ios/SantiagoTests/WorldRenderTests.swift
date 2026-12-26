@@ -117,7 +117,7 @@ import Testing
         }
         let all = (14...18).map { GroundPages.Wish(key: TileKey($0, 0, 0), rank: 0) }
         func levels(_ kind: GroundMaker.Kind, _ awaits: Bool) -> [Int] { GroundPicture.due(all, kind, awaitsDecks: awaits).map { Int($0.key.level) } }
-        #expect(levels(.map(dark: false, decks: true), true) == [14, 15, 16] && levels(.map(dark: false, decks: true), false).count == 5 && levels(.photo, true).count == 5)
+        #expect(levels(.map(.init(), decks: true), true) == [14, 15, 16] && levels(.map(.init(), decks: true), false).count == 5 && levels(.photo, true).count == 5)
     }
 
     /// The stations and the stops have the same letters: they are drawn once.

@@ -83,20 +83,18 @@ enum StationShader {
             // (white on white is only seen by the shade beside it)
             if (!dark) c *= 1 - 0.10 * from * (stripe(v, 0.72, 0.78, d) + stripe(v, 0.93, 0.99, d));
         }
-        float isRoof = smoothstep(0.25, 0.4, n.z), light = 0.5 + 0.5 * dot(n, w.sun.xyz);
+        float isRoof = smoothstep(0.25, 0.4, n.z), light = sunOn(w, n);
         // (what is painted, signs and clocks keep their colours; the sun is in the photo already)
         if (w.satellite > 0 && !(in.tone >= kSign && in.tone <= kFace)) {
             // (no photo shows what lies under the ground)
             c = mix(min(c, 1.0) * 0.72, groundPicture(g, pages, sight, in.p).rgb, isAbove ? isRoof : 0);
             light = mix(light, 1, 0.65 * isRoof);
         }
-        c *= 1 - w.sun.w * (1 - light);
+        c = lit(c, isRoof, light);
         // what looks down only gets light from the ground
         c *= 1 - 0.22 * saturate(-n.z);
         c *= 0.45 + 0.55 * in.shade;
-        if (in.tone < 10 && in.tone != kTrack && in.tone != kKerb) c *= 1 - w.shade * (1 - isRoof) * exp(-max(0.0, in.uv.y / 32) / 2.8) * (in.tone == 7 ? 1 : 0.0);
-        // A little petrol, the houses' own: their walls, and as good as nothing of it on roofs. What lies on the ground is as grey as the map.
-        if (in.tone == 6 || in.tone == 7) c *= mix(float3(1), petrol(w), in.tone == 7 ? 1.0 : kRoofPetrol);
+        if (in.tone < 10 && in.tone != kTrack && in.tone != kKerb) c *= in.tone == 7 ? atFoot(in.uv.y / 32) : 1;
         return hazed(w, c, in.p);
     }
 

@@ -33,7 +33,7 @@ struct SavedPlacesScreen: View {
                 Section {
                     ForEach(trips) { t in
                         Button { search.openTrip(t) } label: {
-                            RowLabel(title: Text(verbatim: t.title), subtitle: t.subtitle, icon: SearchIcon(symbol: "bookmark"))
+                            RowLabel(title: Text(verbatim: t.title), subtitle: t.subtitle, icon: .journey)
                         }
                         .buttonStyle(.row)
                         .groupedRow()
@@ -48,7 +48,6 @@ struct SavedPlacesScreen: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { if favs.count + trips.count > 0 { ToolbarItem(placement: .topBarLeading) { EditButton() } } }
         .sheet(item: $edited) { SavedPlaceEditor(place: $0) }
-        .searchNotices()
     }
 
     @ViewBuilder private func role(_ role: SavedRole) -> some View {

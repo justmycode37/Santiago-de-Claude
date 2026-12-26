@@ -4,7 +4,7 @@ import Foundation
 /// The makes of the lines asked for so far: to find one looks through many rules, and an answer has hundreds of vehicles.
 nonisolated final class VehicleMakes {
     private struct Line: Hashable { var mode: Kante_V1_Mode, category: String, owner: String, name: String, regions: Set<String> }
-    private var known: [Line: [VehicleMake]] = [:]
+    private var known: [Line: [VehicleMake]] = [:], shapes: [Line: VehicleMake] = [:]
     /// What each trip got: it keeps that, also where its line's number means another train.
     private var given: [String: VehicleMake] = [:], older: [String: VehicleMake] = [:]
     private let roster: () -> VehicleRoster?
@@ -23,7 +23,7 @@ nonisolated final class VehicleMakes {
         let roster = roster(), line = Line(mode: mode, category: category, owner: owner, name: name, regions: roster?.regions(near) ?? [])
         let all = known[line] ?? {
             let own = roster.map { r in r.names(mode: mode, category: category, operator: owner, name: name, in: line.regions).compactMap(r.make) } ?? []
-            let plain = VehicleMake.of(mode: mode, category: category, operator: owner, name: name)
+            let plain = plain(mode: mode, category: category, operator: owner, name: name)
             return own.isEmpty ? [plain] : own.map { m in
                 var m = m
                 (m.rail, m.road, m.hangs) = (plain.rail, plain.road, plain.hangs)
@@ -36,6 +36,16 @@ nonisolated final class VehicleMakes {
         known[line] = all
         // (its own sum: Swift's hash is another one after each start)
         return keep(all[all.count == 1 ? 0 : Int(trip.utf8.reduce(UInt32(2_166_136_261)) { ($0 ^ UInt32($1)) &* 16_777_619 } >> 8) % all.count], trip)
+    }
+
+    /// The plain shape of a line's vehicles, which the flat map draws.
+    func plain(mode: Kante_V1_Mode, category: String, operator owner: String, name: String) -> VehicleMake {
+        let line = Line(mode: mode, category: category, owner: owner, name: name, regions: [])
+        if let m = shapes[line] { return m }
+        if shapes.count >= 500 { shapes = [:] }
+        let m = VehicleMake.of(mode: mode, category: category, operator: owner, name: name)
+        shapes[line] = m
+        return m
     }
 
     /// (those that have not been asked for while 3000 others were are forgotten)

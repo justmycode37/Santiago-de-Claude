@@ -8,7 +8,7 @@ add-ons (`Addon.ski`, `.mtb`, `.hiking`). Folder: `Santiago/Outdoors`, with `Mod
 
 `.outdoorStores(app)` (one line in `SantiagoApp`, inside `.addonStores`) puts three things into the environment:
 
-- `Outdoors`: `ski` and `bike` (a `SportStore` each) and `hikes` (`HikeStore`).
+- `Outdoors`: `ski` and `bike` (a `SportStore` each), `hikes` (`HikeStore`) and `skiDays` (`SkiDays`).
 - `TripAddons`: what add-ons add to a planned trip (below).
 - `PlaceAddons`: what they put on a place's card ([search.md](search.md)).
 
@@ -19,9 +19,9 @@ It hands them every location fix, the map's region, which add-ons are on, the jo
 | Place | What | Hook |
 |---|---|---|
 | Map | areas, runs, lifts, places, the way; the hiking network, a hike | `Outdoors.addLayers(_:)` (MapPage) |
-| Map's layers, side menu | the piste map of where you are | `Outdoors.mapHere` (`MapLayersSheet`, `SideMenu`) |
+| Map | a button for the piste map of where you are | `Outdoors.mapHere` (`MapControls`) |
 | Sheet | the cards below | `SheetRoute.outdoor(OutdoorRoute)` |
-| Search | the category "Hikes" while Hiking is on | `SearchStore.offersHikes` |
+| Search | the category "Hikes" while Hiking is on, "Ski day" while Skiing is | `SearchStore.offersHikes`, `openSkiDay` |
 | A place's card | "Ski route", "Ski here", "Ski from here" and those for bikes | `PlaceAddons` (Search), filled by `SportPlaceActions` |
 | Journeys | "Ski down to Furi", the way as a journey's first or last step | `TripAddons`, drawn by the journey screens |
 | Over everything | a welcome in an area, a start picked, a GPX file that failed, the piste map | `.outdoorNotices()` (RootView) |
@@ -31,11 +31,9 @@ Each hook shows nothing while its add-on is off.
 
 ## The look
 
-As [design.md](design.md) has it: large headings, space in place of lines and boxes, rows of words with no icon where the words say it.
-A card's head and its one filled button ("Ski here", "Directions") stay; what scrolls between them blurs out at the edges (`OutdoorCard`,
-`cardHead`). Colour is information only: the difficulty of runs and trails, the green field of a signed route's number, closed lifts.
-The accent is for what is chosen or can be tapped, for an open lift, and for a hike's trail and heights. Signs on the map are plain
-symbols on a card's ground, as places are; the open one is in the accent.
+The web's: `ski.css`, `mtb.css`, `hiking.css`. A lift or a place on the map has a card that stands on it (`SportSpotScreens`, `App/Shell/MapCards.swift`), a way a panel at the
+foot of the map over the sheet it came from (`SportWayScreen`, `Design/MapPanel.swift`), hikes and a ski day a sheet made of `Design/CardParts.swift`.
+`OutdoorRoute.spot` says which is which.
 
 ## The map
 
@@ -53,23 +51,21 @@ symbols on a card's ground, as places are; the open one is in the accent.
   The kilometres on the area's card (`SportAreaFigures`; the web has none) leave the roads out by the same rule.
 - `SportWayLayer`: the way chosen, with the others faint: a lift is a whole line, a run or trail without
   a grade dashes, a walk dots, all three grey.
-- `HikeMapLayer`: the network of signed routes while the list is open (its switch is in the list), a hike's trail, its start and end, and
+- `HikeMapLayer`: the network of signed routes while the list is open, a hike's trail, its start and end, and
   the point under the finger on the height profile. That point alone moves (`moveMarkers`), nothing else is drawn again.
 
 ## The cards
 
-- `SportAreaScreen`: "Ski day", season and lift hours, kilometres by difficulty, lifts with the switch "Lift busyness" and how many are open, piste
-  maps, places. `SportLiftScreen`, `SportPlaceScreen`: the way there, a start there. Outside the area "Go there" plans a journey.
+- `SportAreaScreen`: season and lift hours, kilometres by difficulty, lifts with the switch "Lift busyness" and how many are open, piste
+  maps, places. `SportLiftCard`, `SportPlaceCard`: the way there, a start there. Outside the area "Go there" plans a journey.
 - `SportWayScreen`: the quickest way at each difficulty to choose from, your speed, the steps (a tap shows one on the map).
 - `PisteMapScreen`: the lift company's picture, over the whole screen, to zoom, with you on it. A picture whose size changed is not shown,
   as the places marked on it no longer fit. Maps that are PDFs or pages open in the browser.
   Which one (`PisteMap.pick`): of the nearest area whose picture shows you, the one with a mark nearest to you; else the first of the nearest area,
   and none where that one has no map (a practice lift is not on its big neighbour's painting). The maps are in the site's `ski/maps.json`, so new ones need no new app.
-- `HikesScreen`: yours, the routes in view or by name, "Import a GPX file". `HikeScreen`: figures, the height profile (Swift Charts; a
-  finger along it, or VoiceOver's adjusting, reads the height and moves the point on the map), "Directions" to the start, "Reverse",
-  "Delete" and "Export as GPX". The curve is a view of its own that holds the profile only; the finger has a small chart
-  over it. (Measured with 60 moves over 300 heights: the curve built 0 times, before 120 times.) While you walk it, the figures
-  are what is left, a line below them says how far you are, and a dot on the curve is you.
+- `HikesScreen`: yours, the routes in view or by name, "Import GPX". `HikeScreen`: figures, the height profile (a finger along it, or VoiceOver's
+  adjusting, reads the height and moves the point on the map), "Directions" to the start, the other way round, "Delete"; "Export as GPX" is behind a long press.
+  While you walk it, the figures are what is left, a line below them says how far you are, and a dot on the curve is you.
 
 ## Skis and bikes
 
@@ -100,24 +96,24 @@ symbols on a card's ground, as places are; the open one is in the accent.
 
 ## Ski day
 
-To which valley station of an area, when to leave, which lifts are open, the last way home. The rules and their numbers are in the website's
-docs/ski.md, "Ski day"; here they are `SkiDay` and `SkiDayLifts` (pure), `SkiDayStore` and `SkiDayScreen`.
+From the search's category "Ski day": the ski areas, then to which valley station of one, when to leave, which lifts are open, the last way home.
+The rules and their numbers are in the website's docs/ski.md, "Ski day"; here they are `SkiDay` and `SkiDayLifts` (pure). `SkiDays` holds the list
+(`SkiAreasScreen`) and where from and when, which go along from one area to the next; `SkiDayStore` is the day in one area (`SkiDayScreen`).
 
-- **Opened** with `app.open(.outdoor(.skiDay(areaID)))`, from the area's card, from a ski suggestion of Explore ("Plan a ski day", for the day it is suggested for) and from the search, by way of the list of ski areas; Skiing has to be on. It needs no map: it opens on the page
-  on show, or in the map's sheet from there. `Outdoors.skiDay(_:)` keeps the store for as long as the page is open anywhere.
-- **Asked**: one plan for each of at most five stations, "arrive by" the time at the lift; then `lastConnection` for the station on show, and for
+- **Opened** by `Outdoors.openSkiDay(from:)` (`SearchStore.openSkiDay`), which opens `.outdoor(.skiDay(nil))`, the list; `.skiDay(areaID)` is an area. Skiing has to be on.
+- **Asked**: one plan for each of at most five stations, "arrive by" the time at the lift; then the last connection for the station on show, and for
   another one once it is tapped. A changed time waits 0.6 s for the wheels to come to rest.
 - **The start** is the trip's (not while a journey is followed), else where you are now: up to 5 s are waited for a new position, and one
-  older than 15 minutes counts as none (an hour without "Precise Location", which tells one only now and then). Another one is chosen with `PlacePicker`. The day is today before 08:00, else tomorrow, at 09:00.
+  older than 15 minutes counts as none (an hour without "Precise Location", which tells one only now and then). Another one is typed on the page;
+  meanwhile no new position starts a plan. The day is today before 08:00, else tomorrow, at 09:00.
 - **Lifts**: nothing is asked before the tap, unless "Lift busyness" is on. A report counts only for the day it was made, and only from
   while lifts run (before that all are closed); of another day the page says that what opens then is not known. A station whose lift is closed today comes last.
-- **"Show the journey"** and the way home open the very journey the page speaks of (`JourneyStore.open(planned:)`), over the page: back leads to it, also
-  where journeys were open under the page before (those are gone: there is one planner).
+- **"Show the journey"** and the way home open the very journey the page speaks of (`JourneyStore.open(planned:)`), over the page: back leads to it.
 - **Back on the page** it is compared again where it no longer fits (`SkiDay.isOutdated`): you are over a kilometre from where it started before
   it leaves, or still there after it left. Once you are on your way it stays, for the last way home. Closed, nothing more is asked.
 - Left out, as on the web: railways that take skiers up (Parsennbahn, Gornergrat) are no lifts in the data.
 
-Differs: the web's list of ski areas is Explore's here, and the walk to the very platform, which the web adds a moment after the plan, is on the journey only.
+Differs: the walk to the very platform, which the web adds a moment after the plan, is on the journey only.
 
 ## With a journey
 
@@ -150,13 +146,16 @@ says of it: how far is left (with the climb, the descent and the time of arrival
 a little, that you have arrived, that you are off the trail, or that it waits for GPS. `HikeStore.underway` is nil until you are on the trail.
 It listens to the positions the app has anyway and asks for no permission of its own: with the phone locked none come unless
 a journey is followed, and the first ones after that are enough. The exact position (`.measure`) is wanted only while the page is
-open and you are within a kilometre of where the trail runs. The last minutes' fixes (`LocationStore.recentFixes`) tell
+open and you are within a kilometre of where the trail runs. The last minutes' fixes (`LocationService.recentFixes`) tell
 at once where you are when the page is opened. The walk is only in memory, and goes with another hike, and as soon as the app may
 no longer know exactly where you are (`HikeStore.know`).
+
+The heights of swisstopo are measured along the hike's `outline`, whose 300 points cut the bends: each is put back to where it is on the whole way.
 
 ## Differs from the web app
 
 - Bikes: the web app moves speeds kept by its first version to the new form. No native version kept any.
+- A hike whose parts are known keeps its progress whatever the gaps between them; the web app shows none where they make up over 5 % of it.
 - Several tabs that write the same history or hikes at once: there is one app.
 - A limit of two million characters for the hikes kept: the browser's storage has one, a file does not. The limits of a file
   (50 MB) and of a hike (1500 points) are the same.
@@ -180,9 +179,10 @@ On the Mac (`scripts/test-logic.sh`): `OutdoorsSkiRouterTests`, `OutdoorsBikeRou
 
 Scenes (`OutdoorScenes`, for `scripts/dev.sh shot`). Each turns on its own add-on and turns the other two off; they read the site, so give them `--wait 12`:
 
-- Skis: `ski-map`, `ski-map-near`, `ski-signs`, `ski-area[-full]`, `ski-busy`, `ski-lift`, `ski-place`, `ski-pin`, `ski-way[-full]`, `ski-no-start`,
-  `ski-day[:area]`, `ski-day-lifts` (it asks LiftRadar), `ski-day-late`, `piste-map`, `ski-trip`, `ski-trip-down` (in the season and while the lifts run), `ski-settings`
-- Bikes: `mtb-map`, `mtb-area`, `mtb-way`
-- Hikes: `hikes`, `hikes-search`, `hike[-full]`, `hike-touched`, `hike-underway[:arrived|:off|:waiting]`, `hike-opened`
+- Skis: `ski-map`, `ski-map-near`, `ski-signs`, `ski-area[-full]`, `ski-busy`, `ski-lift`, `ski-place`, `ski-pin`, `ski-here`, `ski-way[-full]`, `ski-no-start`,
+  `skiday[:name]`, `skiday-plan[:area]`, `skiday-full`, `skiday-from`, `skiday-lifts` (it asks LiftRadar), `skiday-late`, `piste-map`, `ski-trip`, `ski-trip-down`
+  (in the season and while the lifts run), `ski-settings`
+- Bikes: `mtb-map`, `mtb-area`, `mtb-lift`, `mtb-way`
+- Hikes: `hikes`, `hikes-search`, `hike[-full]`, `hike-touched`, `hike-underway[:arrived|:off|:waiting]`, `hike-opened[:parts|:tall|:walked]`
 
 `--loc 46.0045,7.7900` stands on the slopes above Zermatt.

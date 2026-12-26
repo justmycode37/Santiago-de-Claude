@@ -77,7 +77,7 @@ struct StatusPill: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 7)
         .frame(minHeight: 48)
-        .glassEffect(.overPicture, in: .rect(cornerRadius: 24))
+        .glassEffect(.overPicture, in: .rect(cornerRadius: 24, style: .continuous))
         .accessibilityElement(children: .combine)
     }
 }
@@ -91,7 +91,7 @@ struct NoticePill: View {
             .multilineTextAlignment(.center)
             .padding(.horizontal, 18)
             .padding(.vertical, 12)
-            .glassEffect(.overPicture, in: .rect(cornerRadius: 22))
+            .glassEffect(.overPicture, in: .rect(cornerRadius: 22, style: .continuous))
     }
 }
 
@@ -128,7 +128,7 @@ struct GuidanceCard: View {
         // as tall as its words; the largest text scrolls rather than hide the street
         .containerRelativeFrame(.vertical, alignment: .bottom) { h, _ in min(height, h * 0.45) }
         .clipShape(.rect(cornerRadius: 30, style: .continuous))
-        .glassEffect(.overPicture, in: .rect(cornerRadius: 30))
+        .glassEffect(.overPicture, in: .rect(cornerRadius: 30, style: .continuous))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text([title, subtitle, turn.map(GuidanceMath.turnWords) ?? ""].filter { !$0.isEmpty }.joined(separator: ". ")))
         .accessibilityAddTraits(.updatesFrequently)
@@ -254,7 +254,7 @@ struct SignOutline: View {
             .foregroundStyle(.white)
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
-            .background(.black.opacity(0.74), in: Capsule())
+            .background(.black.opacity(0.74), in: Capsule(style: .continuous))
             .wordsOnPicture()
             .onGeometryChange(for: CGSize.self, of: \.size) { label = $0 }
             .position(MarkLabel.place(label, over: frame, in: screen, up: up, card: card))

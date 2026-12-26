@@ -93,7 +93,7 @@ final class GroundPicture {
     /// - Returns: whether another frame has to follow
     func prepare(_ frame: WorldFrame, _ world: WorldContext, _ store: LandStore, isBusy: Bool = false) -> Bool {
         if maker.decks == nil, let b = world.decks as? BridgePart { maker.decks = b.index }
-        let kind: GroundMaker.Kind = world.look.satellite ? .photo : .map(dark: world.look.isDark, decks: maker.decks != nil || world.awaitsDecks)
+        let kind: GroundMaker.Kind = world.look.satellite ? .photo : .map(.init(isDark: world.look.isDark, hasHouses: world.look.hasHouses), decks: maker.decks != nil || world.awaitsDecks)
         if self.kind != kind {
             self.kind = kind
             // (what is there stays until the new picture has come, page by page)
@@ -219,7 +219,7 @@ final class GroundPicture {
     }
 
     /// The colour of the ground, and of roofs, where there is no picture: the flat map's (`MapStyle.ground`).
-    static func plain(_ l: WorldLook) -> SIMD3<Float> { WorldLook.rgb(l.satellite ? 0x5A6A54 : l.isDark ? 0x151515 : 0xF8F8F8) }
+    static func plain(_ l: WorldLook) -> SIMD3<Float> { WorldLook.rgb(l.satellite ? 0xBBBBBB : l.isDark ? 0x101319 : 0xFCFCFC) }
 
     private func write(_ frame: WorldFrame, _ world: WorldContext) {
         let head = MemoryLayout<GroundShader.Head>.stride, levels = GroundPages.levels * MemoryLayout<GroundShader.Level>.stride, table = pages.table.count * 4

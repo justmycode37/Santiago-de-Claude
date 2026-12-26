@@ -1,23 +1,22 @@
 import CoreLocation
 import UIKit
 
-/// The traveller's dot, which way the phone points, and how far off it may be.
+/// The traveller's dot as on the web (`.user-dot` in index.html, src/app/location.ts): which way the phone points, and how far off it may be.
 final class WhereYouAre: MapLayer {
     /// (the map's own: a late look at it may come when it has gone, as in `MapHost.model`)
     private weak var map: MapModel?
+    private weak var surface: MapSurface?
     /// Fixes come about once a second: it glides from one to the next.
     static let glide = 1.0
     private var last: CLLocationCoordinate2D?
     /// (made once: two colours made anew are not equal, and the circle would be drawn again with each turn of the phone)
-    private static let haze = UIColor(Palette.accent).withAlphaComponent(0.12)
+    private static let edge = UIColor(hex: 0x0A84FF).withAlphaComponent(0.45)
 
     init(map: MapModel) { self.map = map }
 
     func attach(to surface: MapSurface) {
-        surface.observe { [weak self, weak surface] in
-            guard let self, let surface else { return }
-            draw(on: surface)
-        }
+        self.surface = surface
+        surface.observe { [weak self] in if let self, let surface = self.surface { draw(on: surface) } }
     }
 
     /// (far from the last place it is there at once)
@@ -33,36 +32,53 @@ final class WhereYouAre: MapLayer {
         dot.band = .user
         dot.order = 1
         dot.spoken = String(localized: "My location")
-        var list = [dot]
+        var pulse = MapMarker(id: "pulse", coordinate: here.at, icon: .youPulse)
+        pulse.band = .user
+        pulse.beats = true
+        var list = [pulse, dot]
         if let facing = map.facing {
-            var cone = MapMarker(id: "cone", coordinate: here.at, icon: .youFace)
-            cone.band = .user
-            cone.rotation = facing
-            list.append(cone)
+            var beam = MapMarker(id: "beam", coordinate: here.at, icon: .youBeam(spread: facing.spread))
+            beam.band = .user
+            beam.order = 0.5
+            beam.rotation = facing.degrees
+            beam.alpha = min(1, 0.45 + 15 / facing.spread)
+            list.append(beam)
         }
         surface.setMarkers(list, moving: Self.seconds(from: last, to: here.at))
         last = here.at
-        guard let r = here.accuracy, r > 15 else { surface.setShapes([]); return } // (nearer it would hide behind the dot)
-        surface.setShapes([MapShape(id: "accuracy", geometry: .circle(here.at, radius: r), fill: Self.haze, band: .user)])
+        // (a ring that would hide behind the pulse is none)
+        guard let r = here.accuracy, 2 * r / surface.camera.metresPerPoint >= 40 else { surface.setShapes([]); return }
+        surface.setShapes([MapShape(id: "accuracy", geometry: .circle(here.at, radius: r), stroke: Self.edge, width: 1, band: .user)])
     }
+
+    func cameraSettled(_ viewport: MapViewport) { if let surface { draw(on: surface) } }
 }
 
 extension MapIcon {
-    static let you = MapIcon(key: "|you", size: CGSize(width: 22, height: 22), bleed: 5) { g, r, theme in
+    private static let blue = UIColor(hex: 0x0A84FF)
+
+    static let you = MapIcon(key: "|you", size: CGSize(width: 22, height: 22), bleed: 6) { g, r, theme in
         let c = CGPoint(x: r.midX, y: r.midY)
-        MapDraw.shadow(g, blur: 4, y: 1, alpha: 0.3) { MapDraw.disc(g, c, 11, .white) }
-        MapDraw.disc(g, c, 8, theme.accent)
+        MapDraw.shadow(g, blur: 5, y: 1, alpha: 0.3) { MapDraw.disc(g, c, 11, .white) }
+        MapDraw.disc(g, c, 7.5, blue)
     }
 
-    /// (points up, to the north; the map turns it)
-    static let youFace = MapIcon(key: "|face", size: CGSize(width: 96, height: 96)) { g, r, theme in
-        let c = CGPoint(x: r.midX, y: r.midY)
-        g.move(to: c)
-        g.addArc(center: c, radius: r.width / 2, startAngle: -.pi / 2 - 0.5, endAngle: -.pi / 2 + 0.5, clockwise: false)
-        g.closePath()
-        g.clip()
-        let colors = [theme.accent.withAlphaComponent(0.55).cgColor, theme.accent.withAlphaComponent(0).cgColor] as CFArray
-        guard let fade = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: [0.2, 1]) else { return }
-        g.drawRadialGradient(fade, startCenter: c, startRadius: 0, endCenter: c, endRadius: r.width / 2, options: [])
+    static let youPulse = MapIcon(key: "|pulse", size: CGSize(width: 50, height: 50)) { g, r, theme in
+        MapDraw.disc(g, CGPoint(x: r.midX, y: r.midY), 25, blue.withAlphaComponent(0.22))
+    }
+
+    /// The beam, as wide as the compass is unsure: `spread` is half its angle. (Points up, to the north; the map turns it.)
+    static func youBeam(spread: Double) -> MapIcon {
+        let half = min(180, (spread / 2).rounded() * 2)
+        return MapIcon(key: "|beam|\(half)", size: CGSize(width: 120, height: 120)) { g, r, theme in
+            let c = CGPoint(x: r.midX, y: r.midY), space = CGColorSpaceCreateDeviceRGB(), all = 2 * half / 360, soft = 4 / 360.0
+            guard let away = CGGradient(colorsSpace: space, colors: [blue.withAlphaComponent(0.8).cgColor, blue.withAlphaComponent(0).cgColor] as CFArray, locations: [0.15, 1]),
+                  let across = CGGradient(colorsSpace: space, colors: [0, 1, 1, 0].map { UIColor(white: 0, alpha: $0).cgColor } as CFArray, locations: [0, soft, all - soft, all].map { CGFloat($0) }) else { return }
+            g.beginTransparencyLayer(auxiliaryInfo: nil)
+            g.drawRadialGradient(away, startCenter: c, startRadius: 0, endCenter: c, endRadius: 60, options: [])
+            g.setBlendMode(.destinationIn)
+            CGContextDrawConicGradient(g, across, c, -(90 + half) * .pi / 180)
+            g.endTransparencyLayer()
+        }
     }
 }

@@ -9,11 +9,15 @@ nonisolated struct WorldLine: Sendable, Equatable {
     var trim: ClosedRange<Double>?
     /// The parts in a tunnel, in the same shares: they go straight from portal to portal, not over the hill.
     var tunnels: [ClosedRange<Double>] = []
+    /// Where it goes over the floors of a station: so high over the ground at the ends of the stretch, or under it.
+    var floors: [WalkFloors] = []
+    /// Drawn instead of the line itself: these, on its floors.
+    var marks: WalkFloors.Marks?
     /// What it goes on: over a valley the bridges for that carry it.
     var on = WorldWay.path
 
     static func == (a: Self, b: Self) -> Bool {
-        a.trim == b.trim && a.tunnels == b.tunnels && a.on == b.on && a.ways.count == b.ways.count
+        a.trim == b.trim && a.tunnels == b.tunnels && a.floors == b.floors && a.marks == b.marks && a.on == b.on && a.ways.count == b.ways.count
             && zip(a.ways, b.ways).allSatisfy { p, q in p.count == q.count && zip(p, q).allSatisfy { $0.latitude == $1.latitude && $0.longitude == $1.longitude } }
     }
 }
@@ -27,14 +31,26 @@ nonisolated struct WorldLines: Sendable {
         var line: Int
         /// A new way starts here: nothing joins it to the corner before.
         var starts = false
-        /// The tunnel it is in (`tunnels`).
+        /// The tunnel it is in, or the stretch over a station's floors (`tunnels`).
         var tunnel: Int?
     }
     /// From where to where along the line, metres, and its two portals, whether that part of the line is drawn or not.
-    struct Tunnel: Sendable, Equatable { var from: Double, to: Double, line: Int, portals: [Portal] }
+    struct Tunnel: Sendable, Equatable {
+        var from: Double, to: Double, line: Int, portals: [Portal]
+        /// On floors: metres along the line, and those over the straight line between the portals. Empty in a mountain.
+        var floors: [SIMD2<Double>] = []
+
+        func rise(_ s: Double) -> Double {
+            guard let i = floors.firstIndex(where: { $0.x >= s }) else { return floors.last?.y ?? 0 }
+            guard i > 0 else { return floors[0].y }
+            let a = floors[i - 1], b = floors[i]
+            return a.y + (b.y - a.y) * (s - a.x) / max(b.x - a.x, 1e-9)
+        }
+    }
     /// The line a little outside of a portal, on Mercator's square, and where it goes there (`toward`). At the portal itself the land is often the
     /// top of the rock the tunnel begins in, far above the line, and a bridge may lead right up to it.
-    struct Portal: Sendable, Equatable { var outside: SIMD2<Double>, toward: SIMD2<Double> }
+    /// One that is not on the ground says nothing of a height.
+    struct Portal: Sendable, Equatable { var outside: SIMD2<Double>, toward: SIMD2<Double>, isOnGround = true }
 
     private(set) var corners: [Corner] = []
     private(set) var tunnels: [Tunnel] = []
@@ -83,8 +99,17 @@ nonisolated struct WorldLines: Sendable {
             let after = line.tunnels.filter { $0.lowerBound >= t.upperBound && $0 != t }.map { ($0.lowerBound * all - b) / 2 }.min() ?? all - b
             return Tunnel(from: a, to: b, line: index, portals: [portal(a, -1, before), portal(b, 1, after)])
         }
+        tunnels += line.floors.map { f in
+            var ends = [portal(f.range.lowerBound * all, -1, 0), portal(f.range.upperBound * all, 1, 0)]
+            if f.starts || f.ends { (ends[0].isOnGround, ends[1].isOnGround) = (f.starts, f.ends) }
+            return Tunnel(from: f.range.lowerBound * all, to: f.range.upperBound * all, line: index, portals: ends, floors: f.steps.map { SIMD2($0.x * all, $0.y) })
+        }
+        if let marks = line.marks {
+            for (i, t) in tunnels.enumerated().dropFirst(first) { draw(marks, on: t, i, along, metre: frame.metre, drawn: from...to) }
+            return
+        }
         /// Portals and the ends of the drawn part are corners whatever the distance.
-        let fixed = ([from, to] + tunnels[first...].flatMap { [$0.from, $0.to] }).filter { $0 >= from && $0 <= to }.sorted()
+        let fixed = ([from, to] + tunnels[first...].flatMap { [$0.from, $0.to] + $0.floors.map(\.x) }).filter { $0 >= from && $0 <= to }.sorted()
         var next = 0, done = 0.0, last = -Double.infinity, isFirst = true
         func step(_ q: SIMD2<Double>) -> Double {
             let d = simd_length(SIMD2(simd_length(q - eye) / frame.metre, up)) * share
@@ -117,6 +142,25 @@ nonisolated struct WorldLines: Sendable {
         if let e = p.last { put(e, min(all, to)) }
     }
 
+    /// - Parameter t: a stretch over floors, the `tunnel`th
+    private mutating func draw(_ marks: WalkFloors.Marks, on t: Tunnel, _ tunnel: Int, _ along: (Double) -> SIMD2<Double>, metre: Double, drawn: ClosedRange<Double>) {
+        /// Points beside the line, ahead and to the right, metres.
+        let places: [Double], points: [SIMD2<Double>]
+        switch marks {
+        case .treads(let half): (places, points) = (WalkFloors.treads(t.floors), [SIMD2(0, -half), SIMD2(0, half)])
+        case .arrows(let every, let arm):
+            let back = arm * (0.5 - cos(0.62)), side = arm * sin(0.62)
+            (places, points) = (WalkFloors.arrows(t.floors, every: every), [SIMD2(back, -side), SIMD2(arm / 2, 0), SIMD2(back, side)])
+        }
+        for s in places where drawn.contains(s) {
+            let at = along(s), d = along(min(s + 0.05, t.to)) - along(max(s - 0.05, t.from)), l = simd_length(d)
+            guard l > 0 else { continue }
+            for (n, p) in points.enumerated() {
+                corners.append(Corner(at: at + (d * p.x + SIMD2(-d.y, d.x) * p.y) * (metre / l), along: s, line: t.line, starts: n == 0, tunnel: tunnel))
+            }
+        }
+    }
+
     /// How far a corner is off the straight line between its neighbours.
     private static func bend(_ p: [SIMD2<Double>], _ i: Int) -> Double {
         guard i > 0, i + 1 < p.count else { return .infinity }
@@ -138,6 +182,12 @@ nonisolated struct WorldLines: Sendable {
     /// A place on Mercator's square.
     static func place(_ at: SIMD2<Double>) -> CLLocationCoordinate2D { CLLocationCoordinate2D(latitude: atan(sinh(.pi * (1 - 2 * at.y))) * 180 / .pi, longitude: at.x * 360 - 180) }
 
+    /// Whether it is under the ground at a corner.
+    func isUnder(_ i: Int) -> Bool {
+        guard let t = corners[i].tunnel.map({ tunnels[$0] }) else { return false }
+        return t.floors.isEmpty || t.rise(corners[i].along) < -0.5
+    }
+
     /// Metres of rock over a line in a tunnel, and how far from the portal it is that deep.
     static let cover = 4.0, ramp = 60.0
     /// How steeply a line in a tunnel may go down to stay under a valley. Without it the line falls off a bridge's end where the known
@@ -147,7 +197,7 @@ nonisolated struct WorldLines: Sendable {
     static let outside = 10.0
 
     /// The line's heights from the land's: on the land outside, in a tunnel straight from one portal's height to the other's, and under
-    /// whatever valley lies between. nil: the land is not known there.
+    /// whatever valley lies between; on a station's floors so much higher or lower than that. nil: the land is not known there.
     /// - Parameters:
     ///   - land: at the corners
     ///   - way: the height of what a line goes on, outside of a portal: the place, where the line goes there, which line. It may begin or end
@@ -158,12 +208,14 @@ nonisolated struct WorldLines: Sendable {
             guard let t = corners[i].tunnel else { i += 1; continue }
             var e = i
             while e + 1 < corners.count, !corners[e + 1].starts, corners[e + 1].tunnel == t { e += 1 }
-            let tunnel = tunnels[t], ends = tunnel.portals.map { way(Self.place($0.outside), $0.toward, tunnel.line) }, a = ends[0], b = ends[1]
+            let tunnel = tunnels[t], ends = tunnel.portals.map { $0.isOnGround ? way(Self.place($0.outside), $0.toward, tunnel.line) : nil }, a = ends[0], b = ends[1]
             for k in i...e {
                 let s = corners[k].along, share = min(1, max(0, (s - tunnel.from) / max(tunnel.to - tunnel.from, 1e-9)))
                 // (a gap is better than a line over the mountain)
                 guard let from = a ?? b, let to = b ?? a else { out[k] = nil; continue }
-                let straight = from + (to - from) * share, inside = max(0, min(s - tunnel.from, tunnel.to - s)), deep = min(1, inside / Self.ramp) * Self.cover
+                let straight = from + (to - from) * share
+                if !tunnel.floors.isEmpty { out[k] = straight + tunnel.rise(s); continue }
+                let inside = max(0, min(s - tunnel.from, tunnel.to - s)), deep = min(1, inside / Self.ramp) * Self.cover
                 out[k] = min(straight, max((land[k] ?? straight) - deep, straight - inside * Self.dip))
             }
             i = e + 1

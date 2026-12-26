@@ -37,8 +37,6 @@ nonisolated struct VehicleModel: Sendable {
             let join: [Float], faces: Faces, lods: [Level]
             /// What turns to stay level, four at most: how far before the car's middle each axle is, and how high all of them are.
             let turns: Turns?
-            /// The car from straight above, a PNG with its front to the right: `VehicleModel.room` metres of nothing all round it.
-            let top: [Int]
         }
         /// All shapes: every car’s levels, one after the other.
         let id: String, pages: [Page], shapes: [Int], cars: [Car]
@@ -48,7 +46,6 @@ nonisolated struct VehicleModel: Sendable {
     static let page = 1024, block = 6
     /// How many levels a page has, each half as large as the one before.
     static let levels = 8
-    static let room = 0.45
     /// Pages lie on the graphics chip in pieces of so many (3.8 MB each), and there are so many pieces at most. One page holds a whole tram, or some coaches of a train.
     static let layers = 6, pieces = 10
 
@@ -114,11 +111,6 @@ nonisolated struct VehicleModel: Sendable {
             }
             filled = all + m * 2
         }
-    }
-
-    func top(_ car: Int) throws -> Data {
-        let place = try checked(head.cars[car].top), at = data.startIndex + start + place[0]
-        return data.subdata(in: at..<at + place[1])
     }
 
     /// Where a part lies, how long it is, and how long unpacked; what is not in the file is refused.

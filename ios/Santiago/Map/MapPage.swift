@@ -1,7 +1,7 @@
 import CoreLocation
 import SwiftUI
 
-/// The Map page: the map to all four edges, 3D included; what stands over it is the shell's (App/Shell) and `MapTopBar`. Each feature
+/// The map to all four edges, 3D included, always there; what stands over it is the shell's (App/Shell). Each feature
 /// draws its own layer (Map/Layers/): the journey, the live vehicles, places and events, search pins (docs/map.md).
 struct MapPage: View {
     @Environment(AppModel.self) private var app
@@ -11,63 +11,57 @@ struct MapPage: View {
     @Environment(PlacesStore.self) private var places
     @Environment(EventsStore.self) private var events
     @Environment(Outdoors.self) private var outdoors
-    @Environment(\.layoutDirection) private var direction
-    @State private var screen = Screen()
-
-    private nonisolated struct Screen: Equatable, Sendable { var height: CGFloat = 0, top: CGFloat = 0, leading: CGFloat = 0, trailing: CGFloat = 0 }
+    @State private var sides = EdgeInsets()
 
     var body: some View {
-        MapCanvas(map: app.map, isBehind: app.isBehind(.map))
+        MapCanvas(map: app.map, isBehind: app.hasPage || app.showSettings)
+            .overlay { if app.map.awaitsPictures { SatelliteSweep() } }
             .ignoresSafeArea()
             .background { MapTraveller() }
-            .overlay {
-                VStack(spacing: 0) {
-                    EdgeBlur(edge: .top, span: EdgeReach.top(safe: screen.top), isPhoto: app.map.style == .satellite)
-                    Spacer(minLength: 0)
-                    EdgeBlur(edge: .bottom, span: EdgeReach.foot(tabs: ShellSize.tabs, gap: ShellSize.gap, strip: app.stripHeight), isPhoto: app.map.style == .satellite)
-                        .opacity(app.sheetIsUp(search) ? 0 : 1) // (the sheet has the foot of the screen)
-                }
-                .ignoresSafeArea()
+            .onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: { sides = $0 }
+            .onChange(of: room, initial: true) { was, now in
+                app.map.keepsMiddle = was.isHome && now.isHome
+                if let insets = now.insets { app.map.insets = insets }
             }
-            .onGeometryChange(for: Screen.self) {
-                Screen(height: $0.size.height + $0.safeAreaInsets.top + $0.safeAreaInsets.bottom, top: $0.safeAreaInsets.top,
-                       leading: $0.safeAreaInsets.leading, trailing: $0.safeAreaInsets.trailing)
-            } action: { screen = $0 }
-            .onChange(of: insets, initial: true) { _, now in if let now { app.map.insets = now } }
-            .onChange(of: app.sheetHeight, initial: true) { _, now in app.map.covered = now }
+            .onChange(of: app.searching ? 0 : max(app.sheetHeight, app.hasBar ? MapBar.space + app.screen.foot : 0), initial: true) { was, now in cover(now, moves: was != now) }
             .onChange(of: isCovered, initial: true) { _, now in app.map.isCovered = now }
-            .onChange(of: away, initial: true) { _, now in app.map.away = now }
+            .onChange(of: isAway, initial: true) { _, now in app.map.isAway = now }
             .onChange(of: app.locationNeeds, initial: true) { _, needs in app.location.want(needs, for: "app") }
-            // (not at first: after a fall the map begins flat although 3D is on, `MapModel.startAgain`)
-            .onChange(of: app.settings.settings.map3d) { _, on in app.map.in3D = on && MapModel.has3D }
-            .onChange(of: app.map.in3D) { _, on in if MapModel.has3D { app.settings.settings.map3d = on } }
             .onChange(of: app.settings.settings.twoFingerTurn, initial: true) { _, on in app.map.turns = on }
+            .onChange(of: app.settings.settings.buildings3d, initial: true) { _, on in app.map.hasHouses = on }
             // (not on the way: a trip goes through one tunnel after the other)
             .onChange(of: app.map.picturesMissed) { if !tracking.isTracking { app.journeys.say(String(localized: "The satellite view could not be loaded."), nil) } }
             .onAppear(perform: addLayers)
     }
 
-    /// What the sheet, or the strip and the tabs, and the top of the screen cover, with room above for the map's credit. Pulled all the way up the
-    /// sheet hides the map: it stays as it was.
-    private var insets: UIEdgeInsets? {
-        guard screen.height > 0 else { return nil }
-        let foot = app.sheetIsUp(search) ? min(app.sheetHeight, screen.height * 0.52) : ShellSize.tabs + ShellSize.gap + app.stripHeight
-        // (under the trip's card the round buttons stand beside the way, not over its end)
-        let buttons = app.showsTrip ? MapButtons.size + 16 : 0, isMirrored = direction == .rightToLeft
-        return UIEdgeInsets(top: max(screen.top, app.topCard > 0 ? app.topCard + 8 : 0), left: screen.leading + (isMirrored ? buttons : 0),
-                            bottom: foot + 16, right: screen.trailing + (isMirrored ? 0 : buttons))
+    /// What the camera keeps clear of, as the web's (`fit` in home.ts, `mapPadding` in pill.ts): with the home sheet what that covers, else also room
+    /// round what is shown. Pulled up over more than three fifths another sheet hides the map: it stays as it was.
+    private var room: Room {
+        let screen = app.screen, height = screen.size.height, isHome = app.isHomeOpen(search)
+        guard height > 0 else { return Room(insets: nil, isHome: isHome) }
+        guard !isHome else { return Room(insets: UIEdgeInsets(top: 0, left: sides.leading, bottom: app.sheetHeight, right: sides.trailing), isHome: true) }
+        let foot = min(app.sheetHeight, height * 0.6), top = max(56, app.topBar) + 40
+        return Room(insets: UIEdgeInsets(top: top, left: sides.leading, bottom: max(40, min(foot + 64, height - top - 76)), right: sides.trailing), isHome: false)
+    }
+    private struct Room: Equatable { var insets: UIEdgeInsets?, isHome: Bool }
+
+    /// What the map writes at its foot goes along with the sheet.
+    private func cover(_ height: CGFloat, moves: Bool) {
+        guard moves else { return app.map.covered = height }
+        let slide = UIViewPropertyAnimator(duration: WebCurve.sheetSlide.duration ?? 0.32, timingParameters: WebCurve.sheetSlide.timing())
+        slide.addAnimations { app.map.covered = height }
+        slide.startAnimation()
     }
 
     /// (while the sheet is pulled down again, the map behind it moves)
-    private var isCovered: Bool {
-        app.page != .map || app.searching || app.menu.isOpen || app.showAR || app.station3D != nil || outdoors.openMap != nil || app.showSettings || app.showOnboarding || (app.detent == .large && app.sheetIsUp(search) && app.sheetHeight >= screen.height - screen.top - 24)
-    }
+    private var isCovered: Bool { app.isCovered(search) || app.sheetHeight >= app.screen.size.height - app.screen.top - 80 }
 
     /// (not under a sheet: over its upper edge a strip of the map is seen)
-    private var away: MapModel.Away { app.showAR || app.station3D != nil || outdoors.openMap != nil ? .under : app.page != .map ? .page : .no }
+    private var isAway: Bool { app.showAR || app.station3D != nil || outdoors.openMap != nil }
 
     private func addLayers() {
         guard app.map.layers.isEmpty else { return }
+        app.map.page = { [app, search] in [app.path, search.list == nil, app.searching] as [AnyHashable] }
         search.attach(app)
         search.use(places)
         search.openLine = { [live, app] line in
@@ -104,7 +98,7 @@ private struct MapTraveller: View {
     var body: some View {
         Color.clear
             .task { for await fix in Observations({ [location = app.location] in location.location }) where isSeen { hand(fix) } }
-            .task { for await heading in Observations({ [location = app.location] in location.heading }) where isSeen { app.map.facing = heading } }
+            .task { for await facing in Observations({ [location = app.location] in location.heading.map { MapModel.Facing(degrees: $0, spread: location.headingSpread) } }) where isSeen { app.map.facing = facing } }
             .onChange(of: phase) { _, now in if now == .active { hand(app.location.location) } }
             .onChange(of: app.location.isAuthorized, initial: true) { _, may in
                 app.map.showsUser = may
@@ -116,7 +110,7 @@ private struct MapTraveller: View {
 /// The map view in SwiftUI.
 struct MapCanvas: UIViewRepresentable {
     let map: MapModel
-    /// Another page is on show.
+    /// A page lies over it.
     var isBehind = false
 
     func makeUIView(context: Context) -> MapCanvasView { map.hostView().view }

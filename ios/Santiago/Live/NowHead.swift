@@ -1,66 +1,72 @@
 import SwiftUI
 
-/// What to do now, at the top of the sheet: a very large heading, to be read at arm's length, then the platform, the line and where it goes,
-/// one grey line with the times, and below what else counts. Red only where something is wrong or late, orange where time is short, the line
-/// in its own colour: nothing else has one.
+/// What to do now while the journey is followed (`.guidance`, `guide` of src/app/live-line.ts): a large title, to be read at arm's length, under it the
+/// platform, the line and where it goes, the times, and what else counts, one under the other. What is wrong is one line, in red.
 struct NowHead: View {
     let guidance: Guidance
+    let trip: JourneyTimeline?
 
     var body: some View {
         let g = guidance
-        VStack(alignment: .leading, spacing: 6) {
-            Text(verbatim: g.title)
-                .font(.largeTitle.bold()).dynamicTypeSize(...DynamicTypeSize.accessibility2)
-                .foregroundStyle(g.isAlarm ? Palette.alert : .primary)
-                .fixedSize(horizontal: false, vertical: true)
-                .contentTransition(.opacity)
-            if hasWay {
-                WrapLayout(spacing: 8, lineSpacing: 4) {
-                    if let m = g.metres { Text(g.isAlarm ? "\(JourneyTimeline.distance(m)) away" : "\(Text(verbatim: JourneyTimeline.distance(m)))").fontWeight(.semibold).monospacedDigit().contentTransition(.numericText()) }
-                    if let t = g.second { Text(verbatim: t) }
-                    if let line = g.line, !g.isAlarm || g.action == .noTime { LineBadge(line) }
-                    if let t = g.section ? g.towardText : g.toward { Text(verbatim: t) }
-                }
-                .font(.title3)
+        Group {
+            switch g.action {
+            case .walk, .wait, .ride, .alight: guide(g)
+            case .ended: Text(verbatim: g.title).sheetType(22, tracking: -0.45).foregroundStyle(Palette.ink3)
+            default: JourneyLiveLine(g, on: trip, size: 22, tracking: -0.45)
             }
-            if hasTimes {
-                WrapLayout(spacing: 6, lineSpacing: 2) {
-                    if let t = g.departureText { Text(verbatim: t) }
-                    if let t = g.leaves { Text(verbatim: t.prefix(1).uppercased() + t.dropFirst()).foregroundStyle(.primary).fontWeight(.semibold) }
-                    if let t = g.stopsText { Text(verbatim: t).foregroundStyle(.primary).fontWeight(.semibold) }
-                    if let t = g.arrivesAt { Text(verbatim: Guidance.clock(t)) }
-                    if g.late >= 2 { DelayText(minutes: g.late) }
-                    if g.timetable { Text("Timetable") }
-                }
-                .font(.body)
-                .monospacedDigit()
-                .foregroundStyle(.secondary)
-            }
-            // (one under the other, each a thing to do or to know)
-            VStack(alignment: .leading, spacing: 4) {
-                if let t = g.movedText { Text(verbatim: t).foregroundStyle(Palette.alert).fontWeight(.semibold) }
-                if let h = g.hurry { Text(verbatim: h.text).foregroundStyle(h.level == .late ? Palette.alert : Palette.warn).fontWeight(.semibold) }
-                if let t = g.cue { Text(verbatim: t) }
-                if let t = g.changeText { Text(verbatim: t) }
-                if let t = g.nextStop { Text("Next stop \(t)").foregroundStyle(.secondary) }
-            }
-            .font(.body)
         }
-        .multilineTextAlignment(.leading)
-        .frame(maxWidth: .infinity, alignment: .leading)
         .animation(.snappy(duration: 0.3), value: g.key)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: g.spoken))
         .accessibilityAddTraits(.isHeader)
     }
 
-    private var hasWay: Bool { guidance.metres != nil || guidance.second != nil || guidance.toward != nil || (guidance.line != nil && (!guidance.isAlarm || guidance.action == .noTime)) }
-    private var hasTimes: Bool {
-        let g = guidance
-        return g.departure != nil || g.leaves != nil || g.stopsText != nil || g.arrivesAt != nil || g.late >= 2 || g.timetable
+    private func guide(_ g: Guidance) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(verbatim: g.title).sheetType(25, 700, tracking: -0.65).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true).contentTransition(.opacity)
+            VStack(alignment: .leading, spacing: 7) {
+                WrapLayout(spacing: 9, lineSpacing: 7) { details(g) }
+                if let cue = g.cue { Text(verbatim: cue).sheetType(17, 650).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true) }
+                if let stop = g.nextStop { next { Text("Next stop"); name(stop) } }
+                if let c = g.change {
+                    next {
+                        Text("Change to")
+                        LineBadge(c.line, size: .small)
+                        name(c.place)
+                        if let at = c.at { Text(verbatim: Guidance.clock(at)) }
+                    }
+                }
+            }
+            .padding(.top, 5)
+        }
+        .sheetType(16, 500)
+        .monospacedDigit()
+        .foregroundStyle(Palette.ink2)
+        .multilineTextAlignment(.leading)
+        .padding(.horizontal, g.alight ? 8 : 0).padding(.vertical, g.alight ? 2 : 0)
+        .background { if g.alight { RoundedRectangle(cornerRadius: 8, style: .circular).fill(Palette.brandTint) } }
+        .padding(.leading, g.alight ? -8 : 0)
     }
-}
 
-extension Guidance {
-    var isAlarm: Bool { kind == .trouble }
+    @ViewBuilder private func details(_ g: Guidance) -> some View {
+        if let m = g.metres { Text(verbatim: JourneyTimeline.distance(m)).contentTransition(.numericText()) }
+        if let sign = g.second { Text(verbatim: sign) }
+        if let line = g.line { LineBadge(line, size: .large) }
+        if let toward = g.section ? g.towardText : g.toward { Text(verbatim: toward).fixedSize(horizontal: false, vertical: true) }
+        if let t = g.leaves { Text(verbatim: t).fixedSize(horizontal: false, vertical: true) }
+        if let t = g.stopsText { Text(verbatim: t) }
+        if let t = g.arrivesAt { Text(verbatim: Guidance.clock(t)).fontWeight(.semibold).foregroundStyle(Palette.ink) }
+        if g.late >= 2 { DelayText(minutes: g.late) }
+        if let t = g.movedText { Text(verbatim: "· \(t)").fontWeight(.bold).foregroundStyle(Palette.warn) }
+        if g.timetable { Text("Timetable") }
+    }
+
+    /// What comes after it, behind a ring (`.guide-next`).
+    private func next(@ViewBuilder _ words: () -> some View) -> some View {
+        WrapLayout(spacing: 7, lineSpacing: 2) {
+            Circle().strokeBorder(Palette.accentInk, lineWidth: 3).frame(width: 14, height: 14)
+            words()
+        }
+    }
+    private func name(_ s: String) -> some View { Text(verbatim: s).sheetType(17, 700).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true) }
 }

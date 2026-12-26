@@ -35,7 +35,7 @@ struct SantiagoApp: App {
             .environment(app.journeys)
             .outdoorStores(app)
             .environment(search) // (after the add-ons: they ask it for Home)
-            .addonStores(app)
+            .addonStores(app, search)
             .liveStores(live)
             .lastWay(lastWay, app)
             .modifier(AppLanguageRoot(settings: app.settings))

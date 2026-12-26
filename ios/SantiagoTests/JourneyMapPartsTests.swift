@@ -29,14 +29,27 @@ struct JourneyMapPartsTests {
         #expect(JourneyMapParts.stopLabel(from: from, to: to, name: name) == want)
     }
 
-    @Test func onlyALineThatWouldNotStandOutHasAnOutline() throws {
-        #expect(JourneyMapParts.edge(0x344D77, dark: false) == nil)
-        #expect(JourneyMapParts.edge(0xFDC300, dark: true) == nil)
-        // a colour near the ground's has a deeper tone of itself round it, or a lighter one
-        for (color, ground, dark) in [(0xFDC300, 0xFFFFFF, false), (0x1A1A1A, 0x151515, true)] as [(UInt32, UInt32, Bool)] {
-            let edge = try #require(JourneyMapParts.edge(color, dark: dark))
-            #expect(LineColors.contrast(edge, ground) > LineColors.contrast(color, ground))
-        }
+    @Test func aLineThatWouldNotStandOutHasTheOtherOutline() {
+        #expect(JourneyMapParts.edge(0x344D77, dark: false) == 0xFFFFFF && JourneyMapParts.edge(0xFDC300, dark: true) == 0x10151E)
+        #expect(JourneyMapParts.edge(0xFDC300, dark: false) == 0x151C26 && JourneyMapParts.edge(0x1A1A1A, dark: true) == 0xF5F7FC)
+    }
+
+    @Test func aLineIsCutAtItsTunnels() {
+        var l = JourneyMapParts.Line(id: "0.0", kind: .ride, step: 0, coordinates: [])
+        #expect(l.pieces(tunnels: []).map(\.piece) == l.pieces)
+        #expect(l.pieces(tunnels: [0.2...0.4, 0.9...1]).map { "\($0.piece.trim!) \($0.isUnder)" } == ["0.0...0.2 false", "0.2...0.4 true", "0.4...0.9 false", "0.9...1.0 true"])
+        // half-way through the first one
+        l.passed = 0.3
+        let cut = l.pieces(tunnels: [0.2...0.4])
+        #expect(cut.map { "\($0.piece.trim!) \($0.isUnder) \($0.piece.isDone)" } == ["0.0...0.2 false true", "0.2...0.3 true true", "0.3...0.4 true false", "0.4...1.0 false false"])
+        #expect(Set(cut.map(\.piece.id)).count == 4)
+    }
+
+    @Test func fromFurtherAwayItIsAPlan() {
+        let p = JourneyMapParts(train())
+        #expect(p.isPlan(focus: nil, zoom: 16) && !p.isPlan(focus: nil, zoom: 16.5) && p.isPlan(focus: 1, zoom: 16))
+        #expect(!p.isPlan(focus: 0, zoom: 13) && p.isPlan(focus: 0, zoom: 11), "of a walk one looks at one wants the streets")
+        #expect(!walk { _ in }.isPlan(focus: nil, zoom: 10))
     }
 
     @Test func whatIsNotLookedAtFades() {

@@ -13,7 +13,7 @@ nonisolated struct SearchCategory: Identifiable, Hashable, Sendable {
     var opensEvents = false
     /// The hikes, while the hiking add-on is on.
     var opensHikes = false
-    /// The ski areas, to plan a ski day in one, while the ski add-on is on.
+    /// Ski day, while the ski add-on is on.
     var opensSkiDay = false
     var subtitle: String?
     /// Typed words that pick it besides its name.
@@ -39,7 +39,7 @@ nonisolated enum SearchCategories {
 
     /// For newcomers: the offices they deal with, and the language courses (the community events).
     static let newcomer: [SearchCategory] = [
-        .init(key: "language", label: "Language courses", icon: .init(symbol: "character.book.closed"), newcomer: true,
+        .init(key: "language", label: "Language courses", icon: .language, newcomer: true,
               opensEvents: true, subtitle: "Show them on the map", words: [
                 "language course", "language courses", "language cafe", "german course", "german courses", "learn german", "learn french",
                 "deutschkurs", "deutschkurse", "sprachkurs", "sprachkurse", "cours de francais", "corso di italiano", "integration course"]),
@@ -47,13 +47,14 @@ nonisolated enum SearchCategories {
     ]
 
     /// The hiking add-on's (src/extensions/hiking/index.ts).
-    static let hikes = SearchCategory(key: "hikes", label: "Hikes", icon: .init(symbol: "figure.hiking"), opensHikes: true, subtitle: "Hiking routes and your GPX tracks",
+    static let hikes = SearchCategory(key: "hikes", label: "Hikes", icon: .hiking, opensHikes: true, subtitle: "Hiking routes and your GPX tracks",
                                       words: ["hike", "hikes", "hiking", "wandern", "wanderung", "wanderweg", "randonnée", "escursione", "trail", "gpx"])
 
     /// The ski add-on's (src/extensions/ski/day-sheet.ts).
-    static let skiDay = SearchCategory(key: "skiday", label: "Ski day", icon: .init(symbol: "figure.skiing.downhill"), opensSkiDay: true, subtitle: "Where to go up, when to leave, the last way home",
+    static let skiDay = SearchCategory(key: "skiday", label: "Ski day", icon: .skiing, opensSkiDay: true, subtitle: "Where to go up, when to leave, the last way home",
                                        words: ["ski", "skiing", "ski area", "ski areas", "ski resort", "snowboard", "skitag", "skigebiet", "skigebiete", "skifahren", "piste", "pistes", "journée de ski",
                                                "domaine skiable", "giornata sugli sci", "comprensorio sciistico", "sci", "sciare"])
+    private static func ofAddons(hiking: Bool, skiing: Bool) -> [SearchCategory] { (hiking ? [hikes] : []) + (skiing ? [skiDay] : []) }
 
     /// `events`: the add-on "Community events" is on; the language courses are its category.
     static func all(events: Bool = true) -> [SearchCategory] { newcomer.filter { events || !$0.opensEvents } + core }
@@ -73,14 +74,14 @@ nonisolated enum SearchCategories {
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = SwissTime.zone
         let hour = cal.component(.hour, from: date)
-        return (wantsNewcomer ? newcomer.filter { events || !$0.opensEvents } : [], order(hour: hour).compactMap { byKey($0) } + (hiking ? [hikes] : []) + (skiing ? [skiDay] : []))
+        return (wantsNewcomer ? newcomer.filter { events || !$0.opensEvents } : [], ofAddons(hiking: hiking, skiing: skiing) + order(hour: hour).compactMap { byKey($0) })
     }
 
     /// What was typed, as a category: ours by name or word, else any kind of place the place search knows ("dentist").
     static func forText(_ text: String, events: Bool = true, hiking: Bool = false, skiing: Bool = false) -> SearchCategory? {
         let q = PlaceCategory.strippingNearPhrase(Folding.fold(text))
         if q.utf16.count < 3 { return nil }
-        for c in all(events: events) + (hiking ? [hikes] : []) + (skiing ? [skiDay] : []) where Folding.fold(c.label) == q || c.words.contains(where: { Folding.fold($0) == q || (q.utf16.count >= 5 && Folding.fold($0).hasPrefix(q)) }) { return c }
+        for c in all(events: events) + ofAddons(hiking: hiking, skiing: skiing) where Folding.fold(c.label) == q || c.words.contains(where: { Folding.fold($0) == q || (q.utf16.count >= 5 && Folding.fold($0).hasPrefix(q)) }) { return c }
         guard let matched = PlaceCategory.match(text) else { return nil }
         if let ours = all().first(where: { $0.query.flatMap { PlaceCategory.match($0) }?.label == matched.label }) { return ours }
         return SearchCategory(key: "q:" + Folding.fold(matched.label), label: matched.label, icon: SearchKind.other.icon,

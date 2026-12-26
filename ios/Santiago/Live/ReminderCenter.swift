@@ -22,6 +22,8 @@ final class ReminderCenter: NSObject {
     private(set) var lastWay: LastWayReminder? { didSet { defaults.set(lastWay.flatMap { try? JSONEncoder().encode($0) }, forKey: Self.lastWayKey) } }
     /// Notifications are switched off for the app in the system's Settings.
     private(set) var isDenied = false
+    /// They may be shown: it was asked for, and granted.
+    private(set) var isAllowed = false
     @ObservationIgnored var acted: ((Answer) -> Void)?
     /// An alarm for getting off was heard with the app on screen.
     @ObservationIgnored var heard: (() -> Void)?
@@ -53,8 +55,9 @@ final class ReminderCenter: NSObject {
     // MARK: Permission
 
     func readPermission() async {
-        let denied = await center.isDenied()
-        if isDenied != denied { isDenied = denied }
+        let status = await center.status(), isDenied = status == .denied, isAllowed = !isDenied && status != .notDetermined
+        if self.isDenied != isDenied { self.isDenied = isDenied }
+        if self.isAllowed != isAllowed { self.isAllowed = isAllowed }
     }
 
     /// Asks when it is first needed; whether notifications may be shown.
@@ -64,7 +67,7 @@ final class ReminderCenter: NSObject {
         if DebugScene.requested != nil { return true } // (the question would cover the scene)
         #endif
         let may = await center.authorize()
-        isDenied = !may
+        (isDenied, isAllowed) = (!may, may)
         return may
     }
 
@@ -119,13 +122,12 @@ final class ReminderCenter: NSObject {
 
     // MARK: The last way home
 
-    /// "Remind me" of it. False where notifications may not be shown.
-    func remind(of l: LastWay) async -> Bool {
-        guard await allow() else { return false }
+    /// Books its notification, where the app may show any.
+    func remind(of l: LastWay) {
+        guard isAllowed else { return }
         let r = LastWayReminder(way: l)
         lastWay = r
         run([.book(r.notice)])
-        return true
     }
     /// It was asked for again.
     func heard(of l: LastWay) {
@@ -133,7 +135,7 @@ final class ReminderCenter: NSObject {
         lastWay = new
         run(orders)
     }
-    /// Taken back, or they are home.
+    /// They are home, or there is none any more.
     func dropLastWay() {
         guard lastWay != nil else { return }
         lastWay = nil

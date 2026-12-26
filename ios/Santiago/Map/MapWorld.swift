@@ -56,10 +56,6 @@ protocol MapWorld: AnyObject {
     func fly(to c: CLLocationCoordinate2D, takes: Double, evenly: Bool)
     /// The map sleeps behind another page (`MapModel.isAsleep`), or is seen again.
     func asleep(_ now: Bool)
-    /// Another page lies over a map that is awake still: what is missing in its picture comes all the same, until `isWhole`.
-    func behind(_ now: Bool)
-    /// All of the picture is there: the map may sleep, and is there in the first frame again.
-    var isWhole: Bool { get }
     /// It lies over the map, and somewhere its ground has nothing yet, neither a picture of its own nor the flat map's.
     var isBare: Bool { get }
     /// The camera goes along with something that stands so high: said in every frame, and `.none` when it does so no more. What it goes along with stays in the middle of the screen, on a climb too.
@@ -79,8 +75,6 @@ protocol MapWorld: AnyObject {
 }
 
 extension MapWorld {
-    func behind(_ now: Bool) {}
-    var isWhole: Bool { true }
     var isBare: Bool { false }
     func ground() -> MLNStyleLayer? { nil }
     func drawn(whole: Bool) {}

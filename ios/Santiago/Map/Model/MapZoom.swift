@@ -123,42 +123,39 @@ nonisolated struct GeoBox: Hashable, Sendable {
     }
 }
 
-/// Where the camera goes so that a box fits the free part of the map.
+/// Where the camera goes so that a box fits the free part of the map, as in the web's pill.ts (`fitOptions`, `inAim`).
 nonisolated enum MapFit {
+    /// Points the web leaves at the left and right of what it fits, and how much further something may reach that is seen already, to be left there: to
+    /// the sides and up, and down to the sheet, which grows a little with its list.
+    static let side = 48.0
+    private static let near = 28.0, low = 48.0
+
     /// How far down the world a latitude is on the map: 0 at the top, 1 at the bottom.
     static func mercatorY(_ lat: Double) -> Double { 0.5 - log(tan(.pi / 4 + lat * .pi / 360)) / (2 * .pi) }
 
     static func latitude(mercatorY y: Double) -> Double { (2 * atan(exp((0.5 - y) * 2 * .pi)) - .pi / 2) * 180 / .pi }
 
-    /// - Parameters:
-    ///   - width: points free for the box, across and down
-    ///   - maxZoom: never closer than this (one stop would fill the screen otherwise)
-    static func camera(for box: GeoBox, width: Double, height: Double, maxZoom: Double) -> (center: CLLocationCoordinate2D, zoom: Double) {
+    /// - Parameter maxZoom: never closer than this (one stop would fill the screen otherwise)
+    static func camera(for box: GeoBox, free: CGSize, maxZoom: Double) -> (center: CLLocationCoordinate2D, zoom: Double) {
         let top = mercatorY(box.north), bottom = mercatorY(box.south), y = (top + bottom) / 2
         // (the world is 512 · 2^zoom points across)
         let across = (box.east - box.west) / 360, down = bottom - top
-        let zx = across > 0 ? log2(Swift.max(width, 1) / (MapZoom.tile * across)) : MapZoom.max
-        let zy = down > 0 ? log2(Swift.max(height, 1) / (MapZoom.tile * down)) : MapZoom.max
+        let zx = across > 0 ? log2(Swift.max(free.width - 2 * side, 1) / (MapZoom.tile * across)) : MapZoom.max
+        let zy = down > 0 ? log2(Swift.max(free.height, 1) / (MapZoom.tile * down)) : MapZoom.max
         let zoom = Swift.max(MapZoom.min, Swift.min(maxZoom, zx, zy))
         return (CLLocationCoordinate2D(latitude: latitude(mercatorY: y), longitude: (box.west + box.east) / 2), zoom)
     }
 
     /// The box is seen already, about as large as it could be: the camera need not move for it.
-    /// - Parameters:
-    ///   - center: in the middle of the free part, north up and flat
-    ///   - width: of the free part, all of it
-    ///   - padding: what `camera(for:)` would leave free inside it
-    static func holds(_ box: GeoBox, at center: CLLocationCoordinate2D, zoom: Double, width: Double, height: Double, padding: Double, maxZoom: Double) -> Bool {
+    /// - Parameter center: in the middle of the free part, north up and flat
+    static func holds(_ box: GeoBox, at center: CLLocationCoordinate2D, zoom: Double, free: CGSize, maxZoom: Double) -> Bool {
         let world = MapZoom.tile * pow(2, zoom), y = mercatorY(center.latitude)
         let across = Swift.max(center.longitude - box.west, box.east - center.longitude) / 360 * world
-        let down = Swift.max(mercatorY(box.south) - y, y - mercatorY(box.north)) * world
-        guard across <= width / 2 - nearEdge, down <= height / 2 - nearEdge else { return false }
-        return camera(for: box, width: width - 2 * padding, height: height - 2 * padding, maxZoom: maxZoom).zoom - zoom <= 0.6
+        let up = (y - mercatorY(box.north)) * world, down = (mercatorY(box.south) - y) * world
+        guard across <= free.width / 2 - side + near, up <= free.height / 2 + near, down <= free.height / 2 + low else { return false }
+        return camera(for: box, free: free, maxZoom: maxZoom).zoom - zoom <= 0.6
     }
-    /// Points that stay free at the edges of what is seen well.
-    private static let nearEdge = 16.0
 
-    /// So far away that the map is there at once: a flight would ask for tiles of zooms nobody stops at.
     /// - Parameter screens: how many heights of the map away, as it is now
     static func isFar(screens: Double, zooms: Double) -> Bool { screens > 3 || abs(zooms) > 3 }
 }

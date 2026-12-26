@@ -61,39 +61,19 @@ final class SettingsTests: XCTestCase {
         XCTAssertEqual(s.maxWalkMin, 20)
         XCTAssertEqual(s.modes, [.bus])
         XCTAssertEqual(Set(s.mapHidden), ["food", "toilets"])
-        XCTAssertTrue(s.liveVehicles)
+        XCTAssertFalse(s.liveVehicles)
         XCTAssertNil(try read(#"{"modes":[]}"#).modes)
         XCTAssertNil(try read(#"{"modes":["train","tram","bus","ship","cableway"]}"#).modes)
         XCTAssertEqual(try read(#"{"mapHidden":[]}"#).mapHidden, [])
         XCTAssertEqual(try read(#"{"extraChangeMin":15,"maxWalkMin":5}"#).extraChangeMin, 15)
     }
 
-    func testTheDefaultsAreTheWebsButForTheVehicles() {
+    func testTheDefaultsAreTheWebs() {
         let s = Settings()
-        XCTAssertTrue(s.liveVehicles)
-        XCTAssertTrue(s.flatterChanges && s.map3d && s.twoFingerTurn && s.alightBuzz && s.tripNotice && s.haptics && s.searchHistory)
+        XCTAssertTrue(s.flatterChanges && s.twoFingerTurn && s.alightBuzz && s.tripNotice && s.haptics && s.searchHistory)
         XCTAssertFalse(s.stepFree || s.fewerStairs || s.noEscalators || s.wheelchair || s.autoSpeed || s.avoidHills || s.ignoreHills || s.lessOutside)
-        XCTAssertFalse(s.firstPerson || s.newcomer || s.lowVision || s.freeFood || s.women || s.adaptiveSport || s.fareTracking || s.devOptions)
+        XCTAssertFalse(s.liveVehicles || s.firstPerson || s.newcomer || s.lowVision || s.freeFood || s.women || s.adaptiveSport || s.fareTracking || s.devOptions)
         XCTAssertTrue(s.walkKmh == 4.7 && s.extraChangeMin == 0 && s.maxWalkMin == 20 && s.modes == nil && s.language == nil)
-    }
-
-    /// Up to version 5 they were off at first, and every saved setting stored that: whoever comes from there has them on once. Off by choice stays off.
-    func testTheVehiclesAreOnUntilSomebodyTurnsThemOff() {
-        let d = defaults()
-        d.set(Data(#"{"liveVehicles":false,"wheelchair":true}"#.utf8), forKey: SettingsStore.key)
-        let store = SettingsStore(defaults: d)
-        XCTAssertTrue(store.settings.liveVehicles && store.settings.wheelchair)
-        store.settings.liveVehicles = false
-        XCTAssertFalse(SettingsStore(defaults: d).settings.liveVehicles)
-        store.settings.liveVehicles = true
-        XCTAssertTrue(SettingsStore(defaults: d).settings.liveVehicles)
-        // (only a yes says that it was chosen)
-        for no in ["false", "null", "7"] {
-            d.set(Data("{\"liveVehicles\":false,\"liveIsChosen\":\(no)}".utf8), forKey: SettingsStore.key)
-            XCTAssertTrue(SettingsStore(defaults: d).settings.liveVehicles, no)
-        }
-        d.set(Data(#"{"liveVehicles":false,"liveIsChosen":true}"#.utf8), forKey: SettingsStore.key)
-        XCTAssertFalse(SettingsStore(defaults: d).settings.liveVehicles)
     }
 
     func testFirstLayersAreEventsToiletsAndWater() {

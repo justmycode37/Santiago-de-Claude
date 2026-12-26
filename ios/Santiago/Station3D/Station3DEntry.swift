@@ -38,32 +38,27 @@ struct StationStepButton: View {
 
     var body: some View {
         if addons.isEnabled(.station3D), app.plannedStationViews.offers(step: step) {
-            Button { if let r = app.stationViews.request(forStep: step) { app.open(.station3DWalk(r)) } } label: { Label("3D view", systemImage: "cube.transparent") }
-                .buttonStyle(.chip())
-                .padding(.vertical, 3)
+            Button { if let r = app.stationViews.request(forStep: step) { app.open(.station3DWalk(r)) } } label: { HStack(spacing: 6) { Icon(WebIcon.K.cube, size: 16); Text("3D view") } }
+                .buttonStyle(.pill(ground: Palette.tonal))
+                .padding(.top, 8).padding(.bottom, 2)
                 .accessibilityLabel("Show this walk in 3D, inside the station")
         }
     }
 }
 
-/// "3D view" of a stop, or of one of its platforms: among the large buttons of a departure board, or round at the foot of a place's card.
+/// "3D view" of a stop, or of one of its platforms: beside "Directions" on its board on the map.
 struct StationCardAction: View {
     /// The stop's UIC number or the engine's station id.
     let stationID: String
     let name: String
     var platform = ""
     var coordinate: CLLocationCoordinate2D?
-    var isRound = false
     @Environment(AppModel.self) private var app
     @Environment(Addons.self) private var addons
 
     var body: some View {
         if addons.isEnabled(.station3D), let v = view(app.plannedStationViews) {
-            if isRound {
-                RoundGlassButton("cube.transparent", label: "3D view") { open(v) }.accessibilityLabel(v.title)
-            } else {
-                CardAction("3D view", symbol: "cube.transparent") { open(v) }.accessibilityLabel(v.title)
-            }
+            Button { open(v) } label: { Label { Text("3D view") } icon: { Icon(WebIcon.K.cube, size: 16) } }.buttonStyle(.mapCard).accessibilityLabel(v.title)
         }
     }
     private func open(_ v: JourneyStations.PlatformView) { app.open(.station3DWalk((view(app.stationViews) ?? v).request)) }

@@ -1,48 +1,66 @@
 import SwiftUI
 
-/// The app's frame (docs/layout.md): the three pages, each alive while another is on show, and over them what is always there: the two
-/// lines of the side menu, the strip and the tabs. The search lies over the page, the menu over everything.
+/// The app's frame, as the web's (docs/layout.md): one map that is always there, over it the round buttons, the sheet, the search bar or the
+/// trip's card and the menu; what is said for a moment; pages and Settings over everything.
 struct RootView: View {
     @Environment(AppModel.self) private var app
     @Environment(SearchStore.self) private var search
     @Environment(Addons.self) private var addons
+    @Environment(TrackingStore.self) private var tracking
+    @Environment(\.colorScheme) private var scheme
 
-    private var sheetIsUp: Bool { app.sheetIsUp(search) }
+    /// VoiceOver finds only what lies on top.
+    private var isUnderPage: Bool { app.hasPage || app.showSettings }
 
     var body: some View {
-        ZStack(alignment: .bottom) {
-            // (what is typed in is the strip's field, or one of an opened page: then the page ends at the keyboard, which covers strip and tabs)
-            pages.ignoresSafeArea(app.searching || app.page == .map || app.path.isEmpty ? .keyboard : [])
-            if app.searching { SearchPageView().transition(.opacity).zIndex(1) }
-            ShellFoot(isAway: sheetIsUp)
-                .modifier(OnPhoto())
-                .frame(maxHeight: .infinity, alignment: .bottom)
-                .ignoresSafeArea(app.searching ? [] : .all, edges: .bottom) // (from the edge of the screen: right from the first frame on every iPhone)
-                .zIndex(2)
+        ZStack {
+            ZStack {
+                MapPage()
+                PlacePinCard()
+                MapCardHost()
+                MapControls()
+                // (over who the map is from, which goes along with the sheet: `MapPage`)
+                SimulatedTime()
+                    .padding(.leading, 10)
+                    .padding(.bottom, max(app.sheetHeight, app.screen.foot) + 29)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                    .ignoresSafeArea()
+                    .animation(WebCurve.sheetSlide.animation(), value: app.sheetHeight)
+                if app.searching || app.menu != .closed { OutsideTap() }
+                SheetHost()
+                TopBar()
+                if !app.hasBar {
+                    FanMenuButton()
+                        .padding(12)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                        .opacity(hasMenu ? 1 : 0)
+                        .animation(.easeOut(duration: 0.15), value: hasMenu)
+                        .allowsHitTesting(hasMenu)
+                        .accessibilityElement(children: .contain)
+                        .accessibilityHidden(!hasMenu)
+                }
+            }
+            .ignoresSafeArea(app.searching ? [] : .keyboard)
+            .accessibilityElement(children: .contain)
+            .accessibilityHidden(isUnderPage)
+            PageHost()
+            if app.hasBar, !app.searching, !app.askingLocation, !app.hasPage || app.showSettings { MapBar().ignoresSafeArea(.keyboard) }
+            Toasts()
+            StatusEdge()
         }
-        .overlay(alignment: .top) { if !app.searching { ShellTop(sheetIsUp: sheetIsUp).modifier(OnPhoto(isTop: true)).ignoresSafeArea(.keyboard) } }
-        .animation(.smooth(duration: 0.32), value: app.searching)
-        .animation(.smooth(duration: 0.28), value: sheetIsUp)
-        .modifier(ShellNotices(isOn: !sheetIsUp))
-        .background { PageClock() }
-        .modifier(UnderMenu(menu: app.menu))
-        .overlay { SideMenu(menu: app.menu) }
-        .gesture(MenuSwipe(menu: app.menu, isAllowed: letsMenuIn))
-        .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { // (more is the keyboard)
-            if $0 < 60 { app.footInset = $0 }
-            if app.hasKeyboard != ($0 >= 60) { app.hasKeyboard = $0 >= 60 }
-        }
-        .modifier(MapSheetHost(isWanted: sheetIsUp))
+        .background { WhiteClock(isOn: scheme == .light && !app.hasCover(search)) }
+        .background { ScreenSize() }
+        .asksTripTime()
+        .modifier(Covers())
+        .modifier(MapReturns())
         .stationsAhead(app)
         .outdoorNotices()
         .onAppear {
             search.attach(app)
             search.hasEvents = { [addons] in addons.isEnabled(.events) }
-            app.journeys.isCovered = { [weak app, weak search] in search.map { app?.hasCover($0) ?? false } ?? false }
+            app.journeys.isCovered = { [weak app, weak search] in search.map { app?.isCovered($0) ?? false } ?? false }
             app.started()
         }
-        // (VoiceOver stays on the tab that was chosen, and leaves what went with the other page)
-        .onChange(of: app.page) { _, _ in Task { AccessibilityNotification.LayoutChanged().post() } }
         .onReceive(NotificationCenter.default.publisher(for: AppClock.changed)) { _ in app.clockChanged() }
         .onChange(of: search.hasLeftPick) { _, left in if left { search.dropPick() } }
         .onChange(of: AppText.bundle) { _, _ in search.languageChanged(); app.journeys.languageChanged() }
@@ -50,171 +68,72 @@ struct RootView: View {
         .outsideRoot()
     }
 
-    /// (on the map a finger moves the map, and on a page that was opened it goes back)
-    private var letsMenuIn: Bool { app.page != .map && app.path.isEmpty && !app.searching && !app.askingLocation }
-
-    private var pages: some View {
-        ZStack {
-            page(.map) { MapPage() }
-            page(.now) { PageStack(page: .now) { NowPage() } }
-            page(.explore) { PageStack(page: .explore) { ExplorePage() } }.modifier(PhotosOfExplore())
-        }
-    }
-
-    private func page(_ p: AppPage, @ViewBuilder content: () -> some View) -> some View {
-        let isShown = app.page == p
-        return content()
-            .opacity(isShown ? 1 : 0)
-            .allowsHitTesting(isShown && !app.searching)
-            .accessibilityElement(children: .contain) // (one thing to hide, whatever the page is made of)
-            .accessibilityHidden(app.isBehind(p)) // (and within the page: PageBehind, MapCanvasView)
-            .animation(.easeOut(duration: 0.16), value: isShown)
-            .zIndex(isShown ? 1 : 0) // (what is tapped or read at a point is the front page's, whatever lies behind)
+    /// (while you search the results have its place; a single journey, or the guide, pulled all the way up covers it)
+    private var hasMenu: Bool {
+        guard !app.searching, !app.askingLocation else { return false }
+        if case .journeyDetail = app.inSheet, app.detent == .full { return false }
+        return !(app.isGuiding(tracking) && app.detent == .full)
     }
 }
 
-/// When Explore's photos are made and loaded, and when they have to go (`PhotoStage`, `PhotoShelf`).
-private struct PhotosOfExplore: ViewModifier {
+/// A finger on the map while something is typed or the menu is out puts that away, and does nothing else.
+private struct OutsideTap: View {
     @Environment(AppModel.self) private var app
-    @Environment(\.scenePhase) private var scene
-    private let gallery = ExploreGallery.shared
 
-    func body(content: Content) -> some View {
-        content
-            .onChange(of: app.page == .explore && scene != .background, initial: true) { gallery.turn(inFront: $1) }
-            .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in gallery.memoryIsShort() }
-            .onChange(of: app.journeys.takesPhotos) { if $1 { gallery.retry() } }
+    var body: some View {
+        Color.clear.contentShape(Rectangle()).ignoresSafeArea()
+            .gesture(DragGesture(minimumDistance: 0).onChanged { _ in if app.menu != .closed { app.menu = .closed } else { app.leaveSearch() } })
+            .accessibilityHidden(true)
     }
 }
 
-/// Whether the clock is white. (Of its own: as one scrolls through the photos of Explore it changes, and the frame need not be made anew.)
-private struct PageClock: View {
+/// Tells the app how large the screen is. (Without the keyboard, which takes from the safe area as well.)
+private struct ScreenSize: View {
     @Environment(AppModel.self) private var app
-    @Environment(SearchStore.self) private var search
+
+    var body: some View {
+        Color.clear.ignoresSafeArea(.keyboard)
+            .onGeometryChange(for: AppModel.Screen.self) {
+                let i = $0.safeAreaInsets
+                return .init(size: CGSize(width: $0.size.width + i.leading + i.trailing, height: $0.size.height + i.top + i.bottom), top: i.top, foot: i.bottom)
+            } action: { app.screen = $0 }
+    }
+}
+
+/// The strip under the clock (`.edge-top`, `.edge-shade`): what scrolls there is blurred, and by day a little darker under the white clock.
+private struct StatusEdge: View {
+    @Environment(AppModel.self) private var app
     @Environment(\.colorScheme) private var scheme
-    @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.accessibilityReduceTransparency) private var isOpaque
-
-    /// (what lies over the page has the clock on its own ground; a sheet pulled all the way up dims the page and leaves the clock on it)
-    var body: some View { WhiteClock(isOn: scheme == .light && app.isTopDark(isSolid: contrast == .increased || isOpaque) && !app.hasCover(search)) }
-}
-
-extension AppModel {
-    /// The sheet over the map is there only while something is in it.
-    func sheetIsUp(_ search: SearchStore) -> Bool {
-        page == .map && !searching && (!mapPath.isEmpty || search.list != nil || search.pickingOnMap != nil)
-    }
-
-    /// The strip stands over the tabs. (A page that was opened has its own content there; the trip under way is on every one.)
-    func showsStrip(isUnderWay: Bool) -> Bool { searching || path.isEmpty || isUnderWay }
-}
-
-/// How large the things are that are always there, in points from the foot of the screen up.
-enum ShellSize {
-    static let bar: CGFloat = 56, gap: CGFloat = 10, side: CGFloat = 16
-    /// Under the tabs, over the edge of the screen (within what the system keeps for its line).
-    static let foot: CGFloat = 24
-    /// Up to the top of the tabs.
-    static let tabs = foot + bar
-}
-
-/// The strip and the tabs. While the search is open only the strip is left: it is the field then, and stands on the keyboard.
-struct ShellFoot: View {
-    /// The sheet over the map has the foot of the screen.
-    let isAway: Bool
-    @Environment(AppModel.self) private var app
-    @Environment(\.accessibilityReduceMotion) private var still
-    @Environment(TrackingStore.self) private var tracking
-
-    private var showsStrip: Bool { app.showsStrip(isUnderWay: tracking.isTracking) }
+    /// The web's mask, from the top of the screen down.
+    private static let mask: [(at: CGFloat, share: CGFloat)] = [(0, 0.9), (0.29, 0.9), (0.43, 0.57), (0.55, 0.48), (0.67, 0.36), (0.78, 0.22), (0.9, 0.13), (1, 0)]
 
     var body: some View {
-        VStack(spacing: ShellSize.gap) {
-            if showsStrip {
-                Strip(isAway: isAway)
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { app.stripHeight = $0 }
-                    .transition(still ? .opacity : .opacity.combined(with: .offset(y: 24)))
+        ZStack {
+            Blur()
+            if scheme == .light {
+                LinearGradient(stops: [.init(color: .black.opacity(0.3), location: 0), .init(color: .black.opacity(0.24), location: 0.55), .init(color: .clear, location: 1)],
+                               startPoint: .top, endPoint: .bottom)
             }
-            if !app.searching { PageTabs().transition(.opacity) }
         }
-        .padding(.horizontal, ShellSize.side)
-        .padding(.bottom, app.searching ? 10 : ShellSize.foot)
-        .frame(maxWidth: .infinity)
-        .animation(.smooth(duration: 0.28), value: showsStrip)
-        .opacity(isAway || app.askingLocation ? 0 : 1)
-        .offset(y: isAway && !still ? 40 : 0)
-        .allowsHitTesting(!isAway && !app.askingLocation)
-        .accessibilityHidden(isAway || app.askingLocation)
+        .frame(height: app.screen.top)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
-}
 
-/// The top of the screen: the two lines, on the map also what stands over it, and the first question of a new installation.
-struct ShellTop: View {
-    let sheetIsUp: Bool
-    @Environment(AppModel.self) private var app
-
-    var body: some View {
-        VStack(spacing: 8) {
-            if !app.askingLocation {
-                HStack(alignment: .top, spacing: 10) {
-                    if !sheetIsUp, app.page == .map || app.path.isEmpty {
-                        MenuButton()
-                    }
-                    if app.page == .map { MapTopBar() } else {
-                        Spacer(minLength: 0)
-                        if app.page == .now, app.path.isEmpty { LocateButton() }
-                    }
-                }
-            }
-            // (on the map they stand under the trip's bar, MapTopBar, and on a page that was opened over its own bar, PageStack)
-            if app.page != .map, app.path.isEmpty { TripQuestions() }
-            SimulatedTime()
-            LocationCard()
+    private struct Blur: UIViewRepresentable {
+        func makeUIView(context: Context) -> HeldBlur {
+            let blur = HeldBlur(radius: 7)
+            blur.fade(from: CGPoint(x: 0.5, y: 0), to: CGPoint(x: 0.5, y: 1), (0...24).map { StatusEdge.share(at: CGFloat($0) / 24) })
+            return blur
         }
-        .padding(.horizontal, ShellSize.side)
-        .padding(.top, 6)
+        func updateUIView(_ view: HeldBlur, context: Context) {}
     }
-}
 
-/// The two lines that open the side menu.
-private struct MenuButton: View {
-    @Environment(AppModel.self) private var app
-    @AccessibilityFocusState private var isFocused: Bool
-
-    var body: some View {
-        Button { app.menu.open() } label: {
-            VStack(alignment: .leading, spacing: 6) {
-                Capsule().frame(width: 18, height: 2)
-                Capsule().frame(width: 12, height: 2)
-            }
-            .foregroundStyle(Palette.ink)
-            .frame(width: RoundGlassButton.size, height: RoundGlassButton.size)
-            .contentShape(Circle())
-            .glassEffect(.regular.interactive(), in: .circle)
-        }
-        .buttonStyle(.feltPlain)
-        .accessibilityLabel("Menu")
-        .accessibilityFocused($isFocused)
-        .onChange(of: app.menu.isOpen) { _, isOpen in if !isOpen { Task { isFocused = true } } } // (once the page is there for VoiceOver again)
-    }
-}
-
-/// What the search, the journeys and the slopes say for a moment, over the strip.
-private struct ShellNotices: ViewModifier {
-    let isOn: Bool
-    @Environment(AppModel.self) private var app
-    @Environment(TrackingStore.self) private var tracking
-    @Environment(SearchStore.self) private var search
-    @Environment(Addons.self) private var addons
-
-    /// Trips are kept (as `FareStore.keeping`): switched off in the settings, or with its add-on.
-    private var keepsTrips: Bool { addons.isEnabled(.fares) && app.settings.settings.fareTracking }
-
-    func body(content: Content) -> some View {
-        let strip = app.showsStrip(isUnderWay: tracking.isTracking) ? app.stripHeight : 0
-        let foot = app.searching ? strip + 16 : ShellSize.tabs + ShellSize.gap + strip + 10 - app.footInset
-        content
-            .notices(isOn: isOn, foot: foot)
-            .onChange(of: keepsTrips) { _, on in if !on { search.closeNotice() } } // (the "Undo" of a removed trip would bring nothing back)
+    private static func share(at y: CGFloat) -> CGFloat {
+        guard let i = mask.lastIndex(where: { $0.at <= y }), i + 1 < mask.count else { return 0 }
+        let (a, b) = (mask[i], mask[i + 1])
+        return a.share + (b.share - a.share) * (y - a.at) / (b.at - a.at)
     }
 }

@@ -24,9 +24,6 @@ struct Acknowledgement: Identifiable {
     var exception: String?
     let pages: [Page]
     var id: String { name }
-
-    /// Where the photos of Explore are listed.
-    static let photos = "Wikimedia Commons"
 }
 
 /// A licence whose text the app has with it, as its publisher wrote it.
@@ -70,7 +67,7 @@ extension Acknowledgement {
               notice: "Source: opentransportdata.swiss",
               pages: [page("opentransportdata.swiss", "https://opentransportdata.swiss/en/terms-of-use/")]),
         .init(name: "swisstopo",
-              use: "The map and its satellite pictures, addresses and building entrances (Amtliches Gebäudeadressverzeichnis), names of towns, mountains and lakes, heights, and in 3D the land, buildings, bridges, cableways, trees, and the platforms and tracks of stations.",
+              use: "The map and its satellite pictures, addresses and building entrances (Amtliches Gebäudeadressverzeichnis), names of towns, mountains and lakes, heights, and in 3D the land, buildings, bridges, cableways, and the platforms and tracks of stations.",
               notice: "© swisstopo",
               pages: [page("swisstopo.admin.ch", "https://www.swisstopo.admin.ch/"),
                       page("geo.admin.ch", "https://www.geo.admin.ch/en/general-terms-of-use-fsdi")]),
@@ -89,11 +86,6 @@ extension Acknowledgement {
               notice: "SBB · Velospot · Kanton Bern · Kanton Basel-Stadt · Kanton Basel-Landschaft · Stadt Zürich · Ville de Genève · Stadt Luzern · Stadt St.Gallen · Stadt Zug · Stadt Biel",
               licence: "Creative Commons Attribution 4.0 (Kanton Basel-Stadt, Stadt St.Gallen)",
               pages: [page("opendata.swiss", "https://opendata.swiss/en/terms-of-use"), page("CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/")]),
-        .init(name: "ISOS",
-              use: "The historic towns in Explore, from the federal inventory of townscapes worth protecting.",
-              // author, title and link to the data, as its terms ask (docs/explore.md)
-              notice: "© Bundesamt für Kultur BAK, Bern: ISOS - Bundesinventar der schützenswerten Ortsbilder der Schweiz von nationaler Bedeutung ab 2021 - Ortsbildaufnahmen",
-              pages: [page("geocat.ch", "https://www.geocat.ch/datahub/dataset/954451d0-f68a-4785-92e1-60aff077dd91"), page("bak.admin.ch", "https://www.bak.admin.ch/isos")]),
         .init(name: "Opendata.ch",
               use: "Ticket prices, and train details that our server does not have.",
               notice: "transport.opendata.ch",
@@ -102,9 +94,8 @@ extension Acknowledgement {
               use: "Whether ski lifts are open.",
               notice: "infosnow via LiftRadar", licence: "Creative Commons Attribution 4.0",
               pages: [page("liftradar.eu", "https://liftradar.eu/"), page("CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/")]),
-        .init(name: photos,
-              use: "Photos of places and stops. The page of each photo there names its author and licence. Those of Explore are listed below.",
-              change: "Cut to size and made smaller, darker where words stand on them, and some blurred towards their lower edge.",
+        .init(name: "Wikimedia Commons",
+              use: "Photos of places and stops. The page of each photo there names its author and licence.",
               notice: "Wikimedia Commons",
               pages: [page("commons.wikimedia.org", "https://commons.wikimedia.org/")]),
         .init(name: "Panoramax",

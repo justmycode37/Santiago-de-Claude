@@ -71,9 +71,7 @@ final class WorldRenderer {
     /// Seconds the last frame took of the main thread.
     private(set) var cpu = 0.0
     /// Keeps the numbers of this iPhone, and says when it is too much for it.
-    var watch: WorldWatch? { didSet { watch?.isBehind = isBehind } }
-    /// Another page lies over the map, and what is missing is still being got. Such frames are few on purpose: they say nothing about the phone, and the diary is not open.
-    var isBehind = false { didSet { if isBehind != oldValue { watch?.isBehind = isBehind; last = 0; if isBehind { growing = 1 } } } }
+    var watch: WorldWatch?
     /// Nothing of the picture is on its way: the world has taken the flat map's place, whole, or the map lies flat. (With the flat map's picture on the land it may be
     /// shown, but is not whole: some of the ground's own is still to come.)
     var isWhole: Bool {
@@ -90,11 +88,6 @@ final class WorldRenderer {
     private var hasBegun: Bool { !isLoading && building == 0 && camera != nil }
     /// Somewhere the ground has nothing yet, as of the last frame (`MapWorld.isBare`).
     var isBare: Bool { blend > 0 && context.sight.counts == 0 && parts.contains(where: \.isBare) }
-    /// Nothing more happens without somebody who looks. (Without a network it still comes in with what it has where the land is good enough, a few seconds later: `WorldEntry.waits`.)
-    /// - Parameter alone: nothing more comes from the network
-    func isDone(alone: Bool) -> Bool { isWhole || alone && hasWhatThereIs && !comesIn }
-    /// It is on its way into the flat map's place, or will be when it has waited long enough.
-    private var comesIn = false
     /// All of the last frames', for the measuring scene.
     var numbers = WorldNumbers()
     /// Seconds between the last two frames.
@@ -111,10 +104,7 @@ final class WorldRenderer {
         builds = [Task { [weak self, context] in await context.sight.build(); WorldStages.reach("sight built"); self?.wantsFrame() }, Task { await build() }]
     }
 
-    /// Begun behind another page they are not in a hurry, and all they begin is not either.
     private var builds: [Task<Void, Never>] = []
-    /// The map is asked for: what is being built, and what that waits for, comes first from now on. (Swift lifts what somebody in a hurry waits for.)
-    func hurry() { for t in builds { Task(priority: .userInitiated) { await t.value } } }
 
     /// Nobody needs it any more. (What is being built would keep it, and all it has, until the last of it is there.)
     func end() {
@@ -228,7 +218,7 @@ final class WorldRenderer {
         // (before anything big is made: a phone that has no room for it is to know so the next time)
         if wanted || asks && isLoading { watch?.wanted(began) }
         guard wanted || blend > 0, pixels.x > 0, pixels.y > 0, camera.size.width > 0 else {
-            (last, isComing, comesIn, takesSight) = (0, false, false, false)
+            (last, isComing, takesSight) = (0, false, false)
             context.sight.leave()
             entry.ends()
             if blend == 0, !wanted, !isLoading { watch?.close() }
@@ -239,7 +229,7 @@ final class WorldRenderer {
         let step = last == 0 ? 0 : began - last
         last = began
         // (a frame that had time says nothing about whether the phone keeps up, nor does the first second, when all is made new)
-        if keepsUp, !isBehind, step > 0 {
+        if keepsUp, step > 0 {
             if hadTime { if isStill { budget.rest(min(step, 1)) } } else if blend == 1, began - cameAt > 1 { budget.frame(interval: step, due: due, gpu: gpu.ring.gpuTime, draws: context.calls, loads: context.feed.delivered > 0) }
         }
         if blend == 0 || step == 0 { cameAt = began }
@@ -269,8 +259,8 @@ final class WorldRenderer {
         // (and all parts are built: without its lines, names and stations the map would lose them for a moment)
         let isShown = wanted && context.ground?.isThere == true && (blend > 0 || isBuilt) && (blend > 0 || isClear && (isComing || comes(began, camera)) || hasSight), goal = isShown ? 1.0 : 0.0
         if blend == 0 {
-            // (from a map that is just being tilted it grows with that; else it begins flat, from the next frame on. Behind another page nobody sees it grow: it stands)
-            if isShown, !isComing { growing = fades && isTilted && !context.isCalm && !isBehind ? 0.02 : 1; if growing < 1 { wait = max(wait, 1) } }
+            // (from a map that is just being tilted it grows with that; else it begins flat, from the next frame on)
+            if isShown, !isComing { growing = fades && isTilted && !context.isCalm ? 0.02 : 1; if growing < 1 { wait = max(wait, 1) } }
             isComing = isShown
         }
         again = again || isShown && growing < 1
@@ -282,13 +272,12 @@ final class WorldRenderer {
             let left = flatReturns - (began - at)
             if left <= 0 { (flatIsBack, askedForFlat) = (true, nil) } else { context.soon(left) }
         }
-        if wait > 0 { wait -= 1; again = true } else if blend != goal, goal == 1 || flatIsBack || !fades || isBehind {
-            let by = fades && !isBehind ? min(step, 0.05) / Self.fade : 1
+        if wait > 0 { wait -= 1; again = true } else if blend != goal, goal == 1 || flatIsBack || !fades {
+            let by = fades ? min(step, 0.05) / Self.fade : 1
             blend = blend < goal ? min(1, blend + by) : max(0, blend - by)
             again = again || blend != goal
             if blend == 0 { left() }
         }
-        comesIn = blend == 0 ? wanted && isBuilt && isClear && context.ground?.isThere == true : blend != goal || growing < 1
         reach(isClear: isClear)
         // (the flat map's names lie over the world: they come back at the same tilt as the rest of it, before it is seen)
         let ours = names.isOurs
@@ -297,7 +286,7 @@ final class WorldRenderer {
             let left = returns - (began - at)
             if left <= 0 { flatNamesAreThere() } else { context.soon(left) }
         }
-        if names.frame(isWanted: goal == 1 && blend == 1 && hides && !isNameless, hasNames: parts.allSatisfy(\.hasNames), step: fades && !isBehind ? min(step, 0.05) / Double(NameShader.fade) : 1) { again = true }
+        if names.frame(isWanted: goal == 1 && blend == 1 && hides && !isNameless, hasNames: parts.allSatisfy(\.hasNames), step: fades ? min(step, 0.05) / Double(NameShader.fade) : 1) { again = true }
         if names.isOurs != ours { name(!ours) }
         if blend == 0 { names = NameShift() }
         // (as long as its picture is needed the flat map goes on under the world)
@@ -598,7 +587,7 @@ final class WorldRenderer {
         let l = context.look
         var u = WorldUniforms()
         u.clip = f.clip
-        u.sun = SIMD4(l.sun, l.sunlight)
+        u.sun = SIMD4(l.sun, 0)
         u.sky = SIMD4(l.sky, 1)
         // (from high above, all of it is far away: what one looks at stays clear)
         u.haze = SIMD4(l.haze, max(l.hazeAway, Float(f.eye.z / max(0.2, cos(f.pitch * .pi / 180))) * 3.5))

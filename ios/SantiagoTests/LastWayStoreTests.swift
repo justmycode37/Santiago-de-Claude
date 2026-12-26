@@ -24,7 +24,7 @@ final class LastWayStoreTests: XCTestCase {
         var may = true
         func attach(_ d: UNUserNotificationCenterDelegate, categories: Set<UNNotificationCategory>) {}
         func name(_ categories: Set<UNNotificationCategory>) {}
-        func isDenied() async -> Bool { !may }
+        func status() async -> UNAuthorizationStatus { may ? .authorized : .denied }
         func authorize() async -> Bool { may }
         func add(_ r: UNNotificationRequest) { pending[r.identifier] = r }
         func book(_ r: UNNotificationRequest) async { add(r) }
@@ -52,6 +52,7 @@ final class LastWayStoreTests: XCTestCase {
         engine.answer = .success([way("23:47"), way("00:11")])
         store = LastWayStore(app: app, search: search, live: live, engine: engine.engine, shelter: .empty, now: { [unowned self] in now }, online: { [unowned self] in isOnline },
                              place: { [unowned self] in place }, goal: { [unowned self] in goal }, say: { [unowned self] in said.append($0) })
+        await live.reminders.readPermission()
     }
     override func tearDown() async throws {
         run?.cancel()
@@ -74,6 +75,9 @@ final class LastWayStoreTests: XCTestCase {
     private func look() { store.look() }
 
     func testAskedOnceShownAndSaidWhenItIsNear() async {
+        // (with notifications it is one that says it)
+        notices.may = false
+        await live.reminders.readPermission()
         await open()
         await until("it is known") { store.here != nil }
         XCTAssertEqual(store.here?.leave, at("00:01").timeIntervalSince1970)
@@ -123,9 +127,7 @@ final class LastWayStoreTests: XCTestCase {
 
     func testTheReminderIsBookedMovedAndTakenBack() async throws {
         await open()
-        await until("it is known") { store.here != nil }
-        let way = try XCTUnwrap(store.here), isSet = await live.reminders.remind(of: way)
-        XCTAssertTrue(isSet)
+        await until("it is booked") { notices.body != nil }
         XCTAssertEqual(notices.body, "Leave by 00:01 for the S3 at 00:11 from Bern. As of 22:00.")
         XCTAssertNotNil(ReminderCenter(center: notices, defaults: defaults, now: { Date.now.timeIntervalSince1970 }).lastWay, "known after a restart")
         // (the last one is cancelled)
@@ -142,8 +144,7 @@ final class LastWayStoreTests: XCTestCase {
 
     func testTheReminderGoesWhereThereIsNoLastWayAnyMore() async throws {
         await open()
-        await until("it is known") { store.here != nil }
-        _ = await live.reminders.remind(of: try XCTUnwrap(store.here))
+        await until("it is booked") { notices.body != nil }
         // (elsewhere; no answer says nothing)
         engine.answer = .failure(KanteError(reason: .down))
         place.here = LatLon(lat: 46.96, lon: 7.44)
@@ -155,14 +156,11 @@ final class LastWayStoreTests: XCTestCase {
         look()
         await until("it is taken back") { notices.body == nil }
         XCTAssertNil(live.reminders.lastWay)
-        look()
-        XCTAssertEqual(said, ["No way home is found any more tonight. Your reminder is off."], "who counts on it hears of it, once")
     }
 
     func testWhereItsTrainIsCancelledAndTheOneBeforeHasLeftItIsSaid() async throws {
         await open()
-        await until("it is known") { store.here != nil }
-        _ = await live.reminders.remind(of: try XCTUnwrap(store.here))
+        await until("it is booked") { notices.body != nil }
         engine.answer = .success([way("23:20")])
         now = at("23:25")
         look()
@@ -174,8 +172,7 @@ final class LastWayStoreTests: XCTestCase {
 
     func testTheReminderGoesWithTheHomeItWasFor() async throws {
         await open()
-        await until("it is known") { store.here != nil }
-        _ = await live.reminders.remind(of: try XCTUnwrap(store.here))
+        await until("it is booked") { notices.body != nil }
         look()
         XCTAssertNotNil(notices.body)
         // (no answer for the new one)
@@ -209,9 +206,12 @@ final class LastWayStoreTests: XCTestCase {
 
     func testNoReminderWhereNotificationsAreOff() async throws {
         notices.may = false
-        let isSet = await live.reminders.remind(of: LastWay(leave: now.timeIntervalSince1970 + 7200, ride: now.timeIntervalSince1970 + 7800, from: here, asked: now.timeIntervalSince1970))
-        XCTAssertFalse(isSet)
+        await live.reminders.readPermission()
+        await open()
+        await until("it is known") { store.here != nil }
+        look()
         XCTAssertNil(live.reminders.lastWay)
+        XCTAssertNil(notices.body)
     }
 
     func testATapPlansItInTime() async throws {

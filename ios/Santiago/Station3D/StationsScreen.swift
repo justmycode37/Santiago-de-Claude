@@ -21,19 +21,18 @@ struct StationsScreen: View {
             }
         }
         .sheetList()
-        .cardHead {
+        .sheetHead {
             VStack(spacing: 6) {
                 SheetHeader(Text("Stations in 3D"), onClose: close)
                 TextField("Search for a station", text: $query)
                     .autocorrectionDisabled()
                     .padding(.horizontal, 16)
                     .frame(minHeight: 44)
-                    .background(Palette.quiet, in: Capsule())
+                    .background(Palette.quiet, in: Capsule(style: .circular))
                     .padding(.horizontal, 20)
                     .padding(.bottom, 8)
             }
         }
-        .ownHeader()
         .accessibilityAction(.escape, close)
         .task { all = Station3DCatalog.entries.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending } }
     }

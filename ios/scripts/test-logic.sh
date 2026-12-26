@@ -21,7 +21,7 @@ for d in "$S"/*/Model "$S"/*/*/Model "$here"/SantiagoShared/Model; do n=$((n+1))
 # (the world's drawing, but for the one file that knows the map: Metal is on the Mac too)
 for f in "$S"/World/*/*.swift; do case "$f" in */Model/*|*/WorldLayer.swift|*/WorldScenes.swift) ;; *) ln -s "$f" "$work/Sources/Santiago/World-$(basename "$f")" ;; esac; done
 # (stores that need neither the app's model nor a screen)
-for f in Journey/TripAddons Outdoors/SiteFiles Outdoors/SportRecorder Outdoors/SportStore Outdoors/SportTripPlanner Outdoors/Ski/LiftStates Outdoors/Ski/SkiDayStore Outdoors/Hiking/HikeStore Explore/ExploreStore; do
+for f in Journey/TripAddons Outdoors/SiteFiles Outdoors/SportRecorder Outdoors/SportStore Outdoors/SportTripPlanner Outdoors/Ski/LiftStates Outdoors/Ski/SkiDayStore Outdoors/Hiking/HikeStore; do
   ln -s "$S/$f.swift" "$work/Sources/Santiago/$(basename "$f").swift"
 done
 # (the 3D stations' scene: SceneKit and Core Text only, but for the view it is shown in)
@@ -55,21 +55,22 @@ log="$work/test.log"; ok=0
 # Those that draw the world or wait for its tiles run after all the others, one by one. They live on the main thread: all at once each of them only waits for the
 # others, against its own clock (measured: `bridgesGiveTheirMemoryBack` 173 s among 234 others, 7 s alone), and what is too slow then is no fault of the app.
 # (a suite is asked for by its own name too, without a test's after it: skipped there, all of its tests are)
-one='(Bridge|Cableway|FlatSight|GroundPages|GroundShelf|Station|Traffic|TrafficModels|VehicleRoster|World(Ahead|Behind|Door|Line|Load|Names|Render|Rest|Tile))Tests(/|$)'
-xctests() { grep -aEo "Executed [0-9]+ tests?" "$log" | tail -1 | grep -Eo "[0-9]+" || echo 0; }
+one='(Bridge|Cableway|FlatSight|GroundPages|GroundShelf|Station|Traffic|TrafficModels|VehicleRoster|World(Line|Load|Names|Render|Rest|Sleep|Tile))Tests(/|$)'
+# (from that line of the log on: a run without any says nothing)
+xctests() { tail -n "+$1" "$log" | grep -aEo "Executed [0-9]+ tests?" | tail -1 | grep -Eo "[0-9]+" || echo 0; }
 both() {
-  local ok=0 ran all which extra=()
+  local ok=0 ran all which second extra=()
   if [ "${asan:-0}" = 1 ]; then
     extra=(--sanitize=address --scratch-path "$work/.build-asan")
   fi
   swift test ${extra[@]+"${extra[@]}"} "$@" --skip "$one" || ok=$?
   # (it did not build: there is nothing new to run)
   [ $ok = 0 ] || grep -aq "Test run with" "$log" || return $ok
-  ran=$(xctests)
+  ran=$(xctests 1) second=$(($(wc -l < "$log") + 1))
   swift test --skip-build --no-parallel ${extra[@]+"${extra[@]}"} "$@" --skip "^(?!.*$one)" || ok=$?
   # None may be left out by both.
   case $# in 0) which=. ;; 2) [ "$1" = --filter ] || return $ok; which=$2 ;; *) return $ok ;; esac
-  ran=$((ran + $(xctests) + $(grep -aEo "Test run with [0-9]+" "$log" | awk '{ n += $4 } END { print n + 0 }')))
+  ran=$((ran + $(xctests "$second") + $(grep -aEo "Test run with [0-9]+" "$log" | awk '{ n += $4 } END { print n + 0 }')))
   all=$(swift test list --skip-build ${extra[@]+"${extra[@]}"} 2>/dev/null | which="$which" perl -ne '$n++ if /$ENV{which}/; END { print $n + 0 }')
   [ "$ran" = "$all" ] || { echo "error: $ran tests ran, there are $all"; return 1; }
   return $ok

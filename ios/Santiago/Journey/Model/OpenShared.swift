@@ -32,7 +32,7 @@ nonisolated extension JourneyPlanner {
         func plan(_ shift: Int, _ o: Kante_V1_PlanOptions, asSent: Bool) async throws -> PlanResult? {
             let q = shared.query(shiftMin: shift)
             let r = JourneyPlanning.request(from: from ?? shared.from.coordinate, to: shared.to.coordinate, toKanteID: shared.to.kanteID, at: q.date,
-                                            arriveBy: q.arriveBy, options: o, via: shared.via, viaByPlace: viaByPlace)
+                                            arriveBy: q.arriveBy, options: o, vias: shared.vias, viaByPlace: viaByPlace)
             return try await journeys(r, lessOutside: lessOutside, wanted: want, asSent: asSent)
         }
         let own = try await plan(0, options, asSent: false)

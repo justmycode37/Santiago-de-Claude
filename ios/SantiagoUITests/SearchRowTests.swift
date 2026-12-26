@@ -1,66 +1,70 @@
 import XCTest
 
-/// Real taps on a row of the search. A stop's row has two things to tap: the row itself, and "Departures" in its grey line. The answers
-/// come from the app itself (scene "search-stand-in"), not from the network.
+/// Real taps on a row of the search. A stop's row has four things to tap: the row itself, "Departures" in its grey line, its star, and the
+/// arrow that puts its name into the field. The answers come from the app itself (scene "search-stand-in"), not from the network.
 final class SearchRowTests: XCTestCase {
     private let app = XCUIApplication()
 
-    @MainActor private func typed() throws -> XCUIElement {
+    private var field: XCUIElement { app.textFields["Destination"].firstMatch }
+
+    @MainActor private func typed() -> XCUIElement {
         continueAfterFailure = false
         app.launchEnvironment["SANTIAGO_SCENE"] = "search-stand-in"
         app.launchArguments = ["-santiago.onboarded", "YES", "-AppleLanguages", "(en)"]
         app.launch()
-        let strip = app.buttons["Where to?"]
-        XCTAssertTrue(strip.waitForExistence(timeout: 20))
-        strip.tap()
-        let field = app.textFields["Destination: search places, food, shops and addresses"]
+        let home = app.buttons["Destination"].firstMatch
+        XCTAssertTrue(home.waitForExistence(timeout: 20))
+        home.tap()
         XCTAssertTrue(field.waitForExistence(timeout: 20))
-        field.typeText("Zürich HB")
-        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Zürich HB'")).firstMatch
+        field.typeText("Zürich")
+        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Zürich HB, '")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 10))
+        rest(of: row)
         return row
     }
 
-    /// `x` in points from the row's start, `y` as a part of its height.
+    /// `x` in points from the row's start (from its end where it is negative), `y` as a part of its height.
     @MainActor private func tap(_ row: XCUIElement, x: CGFloat, y: CGFloat) {
-        row.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: y)).withOffset(CGVector(dx: x, dy: 0)).tap()
+        row.coordinate(withNormalizedOffset: CGVector(dx: x < 0 ? 1 : 0, dy: y)).withOffset(CGVector(dx: x, dy: 0)).tap()
     }
 
-    /// (the journeys have a head of their own in place of the navigation bar)
-    @MainActor private func opensJourneys() -> Bool {
-        app.buttons["Close journey"].waitForExistence(timeout: 10) && app.staticTexts["Journeys"].exists
+    @MainActor private func planned() -> Bool {
+        let said = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == 'Zürich HB'"), object: app.buttons["Destination"].firstMatch)
+        return XCTWaiter.wait(for: [said], timeout: 10) == .completed && !field.exists
     }
 
-    @MainActor func testATapOnTheNamePlansTheTrip() throws {
-        tap(try typed(), x: 80, y: 0.3)
-        XCTAssertTrue(opensJourneys())
+    @MainActor func testATapOnTheNamePlansTheTrip() {
+        tap(typed(), x: 90, y: 0.3)
+        XCTAssertTrue(planned())
     }
 
-    @MainActor func testATapOnTheSymbolPlansTheTrip() throws {
-        tap(try typed(), x: 14, y: 0.5)
-        XCTAssertTrue(opensJourneys())
+    @MainActor func testATapOnTheSignPlansTheTrip() {
+        tap(typed(), x: 34, y: 0.5)
+        XCTAssertTrue(planned())
     }
 
-    @MainActor func testATapOnTheGreyLinePlansTheTrip() throws {
-        tap(try typed(), x: 60, y: 0.7)
-        XCTAssertTrue(opensJourneys())
+    @MainActor func testDeparturesInTheGreyLineOpensTheBoard() {
+        let row = typed()
+        // ("Train · 95.9 km · Departures": the row is one thing for VoiceOver, so the word is looked for with the finger)
+        tap(row, x: 180, y: 0.72)
+        XCTAssertTrue(app.staticTexts["Zürich HB"].firstMatch.waitForExistence(timeout: 10))
+        XCTAssertFalse(field.exists)
+        XCTAssertFalse(app.buttons["Starting point"].firstMatch.exists, "a trip was planned")
     }
 
-    @MainActor func testDeparturesInTheGreyLineOpensTheBoard() throws {
-        tap(try typed(), x: 190, y: 0.7)
-        XCTAssertTrue(app.navigationBars["Departures"].waitForExistence(timeout: 10))
+    @MainActor func testTheArrowPutsTheNameIntoTheField() {
+        tap(typed(), x: -26, y: 0.5)
+        XCTAssertTrue(until(10) { (field.value as? String)?.hasPrefix("Zürich HB") == true })
     }
 
-    @MainActor func testTheStarSavesThePlaceAndTakesItAway() throws {
-        let row = try typed(), star = app.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0)).withOffset(CGVector(dx: -34, dy: row.frame.midY))
-        func isSaved(_ yes: Bool) -> Bool {
-            let said = XCTNSPredicateExpectation(predicate: NSPredicate(format: yes ? "value == 'Saved'" : "value != 'Saved'"), object: row)
-            return XCTWaiter.wait(for: [said], timeout: 10) == .completed
-        }
-        if row.value as? String == "Saved" { star.tap(); XCTAssertTrue(isSaved(false)) } // (left by a run that broke off)
-        star.tap()
+    @MainActor func testTheStarSavesThePlaceAndTakesItAway() {
+        let row = typed()
+        func isSaved(_ yes: Bool) -> Bool { until(10) { (row.value as? String == "Saved") == yes } }
+        func star() { tap(row, x: -70, y: 0.5) }
+        if row.value as? String == "Saved" { star(); XCTAssertTrue(isSaved(false)) } // (left by a run that broke off)
+        star()
         XCTAssertTrue(isSaved(true))
-        star.tap()
+        star()
         XCTAssertTrue(isSaved(false))
     }
 }

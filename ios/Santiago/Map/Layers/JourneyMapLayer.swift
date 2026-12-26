@@ -1,10 +1,10 @@
 import CoreLocation
 import SwiftUI
 
-/// The chosen journey on the map (src/app/journey-map.ts): rides along their rails and roads in the colour the line is
-/// known by, walks as dots, their stops, the platform where each ride is boarded, a pin at the end. It is drawn while the sheet
-/// shows the journeys, a journey or its tracking; the step the traveller looks at keeps its colour and the others fade, and
-/// so does what lies behind them on the way.
+/// The chosen journey on the map (`routeLayers` in src/app/journey-map.ts): rides along their rails and roads in the colour the line is known by,
+/// walks in yellow, their stops, the platform where each ride is boarded, a pin at the end. From further away it is drawn as on a plan: the ground
+/// steps back under a veil, and the stops have their names. It is there while the sheet shows the journeys, a journey or its tracking; the step the
+/// traveller looks at keeps its colour and the others fade, and so does what lies behind them on the way.
 final class JourneyMapLayer: MapLayer {
     private let app: AppModel, tracking: TrackingStore
     private var surface: MapSurface?
@@ -14,8 +14,16 @@ final class JourneyMapLayer: MapLayer {
     private var isFollowed = false
     /// The rides' tunnels, by their line's id, and the journey they are of.
     private var tunnels: [String: [ClosedRange<Double>]] = [:], tunnelled = "", looks = 0, journeyID = ""
-    /// The world in 3D draws the journey: the flat map knows no tunnels, and its signs are what they were.
-    private var is3D: Bool { surface?.host.world != nil }
+    /// How high the floors are of the stations it goes through, and which were asked for.
+    private var stations: [String: [Station3D.Level]] = [:], asked: Set<String> = []
+    /// The world in 3D draws the journey, and takes its rides through the mountains and its walks over the floors of the stations; on the flat map, or with
+    /// "Your route in 3D when tilted" off, they are dashed there.
+    private var is3D: Bool { goesDeep && surface.map { !$0.host.showsFlat } ?? false }
+    private var goesDeep = true
+    /// It is drawn as on a plan.
+    private var isPlan = false
+    /// How the lines were drawn last.
+    private var drawnPlan = false, drawn3D = false, drawnZoom = 0.0
     private var focus: Int?
     private var endName = ""
     /// The stops on the way that were asked for, and the trip of the friend who is joined.
@@ -53,13 +61,31 @@ final class JourneyMapLayer: MapLayer {
     }
     func cameraSettled(_ viewport: MapViewport) {
         _ = advance() // (from nearer, less of the way can be seen)
-        findTunnels()
+        look()
         drawMarkers()
+    }
+    func groundChanged() {
+        look()
+        drawMarkers()
+    }
+
+    /// As on a plan or not, flat or in 3D: the lines are drawn anew when that is another than it was.
+    private func look() {
+        isPlan = surface?.viewport.flatMap { v in parts?.isPlan(focus: focus, zoom: v.zoom) } ?? false
+        surface?.setPlan(isPlan)
+        findTunnels()
+        findFloors()
+        if (isPlan, is3D) != (drawnPlan, drawn3D) || markZoom != drawnZoom { drawLines() }
+    }
+    /// What the marks on a station's floors are sized for: each half step, as they are metres in size.
+    private var markZoom: Double {
+        guard is3D, parts?.lines.contains(where: { $0.floors != nil }) == true, let z = surface?.viewport?.zoom else { return 0 }
+        return (z * 2).rounded() / 2
     }
 
     /// The chosen journey while the sheet shows journeys; the followed one over its own screen, and whatever else the sheet shows.
     private var shown: Journey? {
-        let selected = app.journeys.selected, path = app.mapPath
+        let selected = app.journeys.selected, path = app.path
         if let followed = tracking.trip?.journey, Self.showsFollowed(path, hasSelected: selected != nil) { return followed }
         return path.contains { route in if case .tracking = route { true } else { route.isTrip } } ? selected : nil
     }
@@ -75,6 +101,7 @@ final class JourneyMapLayer: MapLayer {
 
     private func read() {
         let journey = shown
+        goesDeep = app.settings.settings.stations3dMap
         if isShowing != (journey != nil) {
             isShowing.toggle()
             app.map.showsJourney = isShowing
@@ -101,15 +128,15 @@ final class JourneyMapLayer: MapLayer {
         } else { drawing.show(nil) }
         journeyID = journey?.id ?? ""
         findTracks()
-        findTunnels()
         surface?.setStops(parts != nil ? .edges : nil) // (the journey's own stops have the names)
+        look()
         drawLines()
         drawMarkers()
     }
 
     /// Draws the way behind them up to where they are. True: what stands along it looks different too.
     private func advance() -> Bool {
-        // (behind another page the map would not come to rest, and in the background nothing is drawn)
+        // (behind another page the map would not come to rest)
         let p = tracking.mapProgress, isAway = app.map.isAway, isBehind = app.map.isBehind // (all read each time, or their news would not come)
         guard isFollowed, !isAway, !isBehind, let surface else { return false }
         let was = parts?.lines ?? [], new = drawing.go(to: p, metresPerPoint: surface.camera.metresPerPoint)
@@ -136,7 +163,7 @@ final class JourneyMapLayer: MapLayer {
 
     /// Where the rides go underground: looked up once for each way, away from the main thread. Until it is known where a train's own way does, the tunnels stay where they were.
     private func findTunnels() {
-        guard is3D else { return }
+        guard is3D || !isPlan else { return }
         if tunnelled != journeyID { (tunnels, tunnelled, looks) = ([:], journeyID, looks + 1) }
         let rides = drawing.takeRides()
         guard !rides.isEmpty else { return }
@@ -150,6 +177,27 @@ final class JourneyMapLayer: MapLayer {
         }
     }
 
+    /// How high the floors of its stations are: until that is known, and where there is no model, a floor is as high as most are.
+    private func findFloors() {
+        guard is3D else { return }
+        for key in Set((parts?.lines ?? []).compactMap(\.floors).compactMap(Self.station)) where asked.insert(key).inserted {
+            Task(priority: .utility) { [weak self] in
+                let model = try? await Station3DLoader.shared.model(key)
+                guard let self else { return }
+                // (without a network: again when the map comes to rest next)
+                guard let model else { asked.remove(key); return }
+                stations[key] = model.levels
+                drawLines()
+            }
+        }
+    }
+    private static func station(_ f: JourneyMapParts.Line.Floors) -> String? { f.stops.lazy.compactMap { Station3DCatalog.modelKey(for: $0) }.first }
+    private func floors(of l: JourneyMapParts.Line) -> [WalkFloors] {
+        guard is3D, let f = l.floors else { return [] }
+        let levels = Self.station(f).flatMap { stations[$0] } ?? []
+        return WalkFloors.of(f.levels, l.measure, lifts: f.lifts) { Station3D.height(of: $0, levels: levels) }
+    }
+
     @concurrent private nonisolated static func tunnels(of rides: [JourneyMapParts.Line]) async -> [String: [ClosedRange<Double>]] {
         guard let t = await RailTunnels.load() else { return [:] }
         var out: [String: [ClosedRange<Double>]] = [:]
@@ -158,46 +206,65 @@ final class JourneyMapLayer: MapLayer {
     }
 
     private func drawLines() {
+        (drawnPlan, drawn3D, drawnZoom) = (isPlan, is3D, markZoom)
         guard let parts else { surface?.setShapes([]); return }
         var shapes = friend.enumerated().map { n, line in
-            MapShape(id: "friend\(n)", geometry: .line(line), stroke: Self.friendInk, width: .init([(10, 4), (17, 6)]), alpha: 1, dash: [1.6, 1.4], cap: .butt, band: .journey, order: 0)
+            MapShape(id: "friend\(n)", geometry: .line(line), stroke: Self.friendInk, width: Self.wide(4, 6), alpha: 1, dash: [1.6, 1.4], cap: .butt, band: .journey, order: 0)
         }
         for l in parts.lines {
-            func add(_ name: String, _ color: UIColor, _ width: ZoomCurve, dim: Double = 0.4, on: Double = 1, order: Double, dash: [Double]? = nil, cap: CGLineCap = .round) {
-                shapes += l.pieces.map { p in
-                    MapShape(id: "\(l.id)\(name)\(p.id)", geometry: .line(l.coordinates), stroke: color, width: width,
+            let under = tunnels[l.id] ?? [], cut = l.pieces(tunnels: isPlan || is3D ? [] : under), floors = floors(of: l)
+            /// - Parameter inTunnels: only there, or only elsewhere
+            func add(_ name: String, _ color: UIColor, _ width: ZoomCurve, dim: Double = 0.4, on: Double = 1, order: Double, dash: [Double]? = nil, inTunnels: Bool? = nil, from: Double = 0, marks: WalkFloors.Marks? = nil) {
+                shapes += cut.filter { inTunnels == nil || $0.isUnder == inTunnels }.map { p, _ in
+                    MapShape(id: "\(l.id)\(name)\(p.id)", geometry: marks.map { .marks(l.coordinates, $0) } ?? .line(l.coordinates), stroke: color, width: width,
                              alpha: JourneyMapParts.strength(done: p.isDone, step: l.step, focus: focus, dim: dim, on: on),
-                             dash: dash, cap: cap, band: .journey, trim: p.trim, tunnels: tunnels[l.id] ?? [], on: l.way, order: order)
+                             dash: dash, cap: dash == nil ? .round : .butt, band: .journey, trim: p.trim, tunnels: is3D ? under : [], floors: floors, on: l.way, zooms: ZoomSpan(from: from), order: order)
                 }
             }
             switch l.kind {
             case .ride:
-                let bg = l.color?.bg ?? LineColors.plain.bg
-                if JourneyMapParts.edge(bg, dark: false) != nil || JourneyMapParts.edge(bg, dark: true) != nil {
-                    add("edge", Self.edge(bg), .init([(10, 9), (17, 10.5)]), dim: 0.5, order: 1)
+                let bg = l.color?.bg ?? LineColors.plain.bg, color = UIColor(hex: bg)
+                add("edge", Self.edge(bg), Self.wide(12, 13), dim: 0.5, order: 1)
+                add("line", color, Self.wide(7, 8), order: 2, inTunnels: false)
+                add("tunnel", color, Self.wide(7, 8), dim: 0.32, on: 0.76, order: 2, dash: [2, 1], inTunnels: true)
+            case .walk, .under:
+                add("edge", Self.walkEdge, Self.wide(5, 10.5), dim: 0.3, on: 0.75, order: 3)
+                if l.kind == .walk { add("line", Self.walk, Self.wide(3.5, 8), order: 4) } else { add("line", Self.walkUnder, Self.wide(3.5, 8), order: 5, dash: floors.isEmpty ? [2.5, 0.85] : nil) }
+                if !floors.isEmpty, drawnZoom > 0, let at = l.coordinates.first {
+                    let point = MapZoom.metresPerPoint(zoom: drawnZoom, latitude: at.latitude)
+                    add("treads", Self.walkEdge, 1.4, on: 0.8, order: 5.5, marks: .treads(half: Self.wide(3.5, 8).value(at: drawnZoom) / 2 * point))
+                    add("arrows", Self.walkEdge, ZoomCurve([(14.5, 1.44), (17, 2.4)]), order: 5.6,
+                        marks: .arrows(every: Self.arrowsApart.value(at: drawnZoom) * point, arm: 6 * Self.arrowScale.value(at: drawnZoom) * point))
                 }
-                add("line", UIColor(hex: bg), .init([(10, 6.5), (17, 8)]), order: 2)
-            // walks are dots, fainter below ground and where the way is only a guess
-            case .walk: add("line", Self.walk, Self.dots, order: 4, dash: Self.apart)
-            case .under: add("line", Self.walk, Self.dots, on: 0.5, order: 4, dash: Self.apart)
-            case .guess: add("line", Self.walk, Self.dots, on: 0.6, order: 4, dash: Self.apart)
-            // under a roof a thin line joins them
-            case .covered: add("roof", Self.walk, .init([(14.9, 0), (15, 1), (17, 1.5)]), on: 0.6, order: 3, cap: .butt)
+            case .guess: add("line", Self.walk, Self.wide(3.5, 8), order: 6, dash: [1, 1.2])
+            // (a roof is a thin line on the walk)
+            case .covered: add("roof", Self.walkEdge, Self.wide(1, 2.2), dim: 0.3, on: 0.8, order: 7, dash: [2, 2], from: 15)
             }
         }
         surface?.setShapes(shapes)
     }
+    /// Points between two arrows of a walk, and how large they are.
+    private static let arrowsApart = ZoomCurve([(14.5, 18), (18, 30)]), arrowScale = ZoomCurve([(14.5, 0.6), (17, 1)])
+    private static func wide(_ far: Double, _ near: Double) -> ZoomCurve { ZoomCurve([(10, far), (17, near)]) }
 
-    /// The outline of a line that needs one, light and dark: one colour for each line, so that an unchanged outline is equal to the last one.
+    /// The outline of a line, light and dark: one colour for each line, so that an unchanged outline is equal to the last one.
     private static func edge(_ bg: UInt32) -> UIColor {
         if let hit = edges[bg] { return hit }
-        let c = UIColor { JourneyMapParts.edge(bg, dark: $0.userInterfaceStyle == .dark).map { UIColor(hex: $0) } ?? .clear }
+        let c = UIColor { UIColor(hex: JourneyMapParts.edge(bg, dark: $0.userInterfaceStyle == .dark)) }
         edges[bg] = c
         return c
     }
     private static var edges: [UInt32: UIColor] = [:]
-    private static let walk = UIColor(Palette.walk), dots = ZoomCurve([(10, 3.5), (17, 6)]), apart = [0.01, 1.75]
-    private static let friendInk = UIColor { UIColor(hex: $0.userInterfaceStyle == .dark ? 0x8E8E8E : 0x767676) }
+    private static let walk = UIColor(hex: 0xFFD34B), walkUnder = UIColor(hex: 0xFFE199), walkEdge = UIColor(hex: 0x14161A)
+    private static let friendInk = UIColor { UIColor(hex: $0.userInterfaceStyle == .dark ? 0x8997A8 : 0x717784) }
+
+    /// How a stop is called on the plan, and where: what the traveller gets on or off at, the next one, those between.
+    private static func name(_ s: JourneyMapParts.Stop) -> MapNameStyle {
+        let size: CGFloat = s.end ? 16 : s.next ? 15 : 13
+        let at: [(MapNameStyle.Side, CGFloat)] = s.isAlighting ? [(.above, 2.6), (.below, 1.1)] : s.end ? [(.below, 1.1), (.above, 2.6)]
+            : s.next ? [(.right, 1.2), (.left, 1.2), (.above, 1.3)] : [(.below, 1.1), (.above, 1.1), (.right, 1.1), (.left, 1.1)]
+        return MapNameStyle(size: size, weight: .bold, ink: 0x121A28, maxWidth: 11 * size, lines: 3, sides: at.map(\.0), away: at.map { $0.1 * size }, rim: 2.5, darkRim: 0x0B0D10, isSameOnPhotos: true)
+    }
 
     private func drawMarkers() {
         guard let surface else { return }
@@ -211,105 +278,84 @@ final class JourneyMapLayer: MapLayer {
         func strength(_ step: Int, _ done: Bool = false, dim: Double = 0.4) -> Double { JourneyMapParts.strength(done: done, step: step, focus: focus, dim: dim) }
 
         for (n, s) in parts.stops.enumerated() where (s.next || z >= s.showAt) && box.contains(s.coordinate) {
-            let radius = (ZoomCurve(s.end ? [(9, 4), (14, 5), (17, 5.5)] : [(9, 2), (14, 3), (17, 3.5)]).value(at: z) * 2).rounded() / 2
-            var m = MapMarker(id: "stop\(n)", coordinate: s.coordinate, icon: .rideStop(s.color, radius: radius, stroke: s.end ? 2.5 : 2))
+            if isPlan, s.isChange || s.next {
+                var m = MapMarker(id: "change\(n)", coordinate: s.coordinate, icon: .change)
+                m.band = .stops
+                out.append(m)
+            }
+            let radius = (ZoomCurve(s.end ? [(9, 5), (14, 6), (17, 7)] : [(9, 2.5), (14, 4), (17, 4.5)]).value(at: z) * 2).rounded() / 2
+            var m = MapMarker(id: "stop\(n)", coordinate: s.coordinate, icon: .rideStop(s.color, radius: radius, stroke: s.end ? 3 : 2.5))
             m.band = .stops
-            m.order = s.end ? 0.9 : s.next ? 0.8 : 0.4
+            m.order = s.end ? 0.5 : s.next ? 0.4 : 0.3
             m.alpha = strength(s.step, s.done)
             m.spoken = s.name
-            // (the pin at the end has the name of the stop it stands at)
-            let hasPin = parts.end.map { LiveGeo.distM($0, s.coordinate) < 80 } ?? false
-            if let name = s.name, !hasPin, !s.done, z >= 14 || s.end || s.next {
+            if isPlan, let name = s.name, !s.done, z >= 14 || s.end || s.next {
                 m.name = name
-                m.nameStyle = MapNameStyle(size: s.end ? 14 : s.next ? 13 : 12, weight: s.end || s.next ? .semibold : .medium, maxWidth: 150, lines: 2,
-                                           sides: s.end ? [.below, .above, .right, .left] : s.next ? [.right, .left, .above] : [.below, .above, .right, .left])
-                m.importance = -1000 + (s.end ? 0 : s.next ? 1 : 2) + (focus == nil || focus == s.step ? 0 : 3)
+                m.nameStyle = Self.name(s)
+                m.importance = -1000 + (s.end ? 0 : s.next ? 1 : 2)
             }
             out.append(m)
         }
-        if z >= 13 {
-            for s in parts.signs where !s.label.isEmpty && box.contains(s.coordinate) {
-                var m = MapMarker(id: "sign\(s.step)", coordinate: s.coordinate, icon: .board(s.label, noun: s.noun))
-                m.band = is3D ? .pins : .stops // (in the world no café covers it, and vehicles make room)
-                m.order = 1
-                m.alpha = strength(s.step)
-                m.spoken = "\(s.noun) \(s.label)"
-                out.append(m)
-            }
+        func sign(_ id: String, _ at: CLLocationCoordinate2D, _ icon: MapIcon, order: Double, alpha: Double = 1, spoken: String? = nil) -> MapMarker {
+            var m = MapMarker(id: id, coordinate: at, icon: icon)
+            (m.band, m.order, m.alpha, m.spoken) = (.stops, order, alpha, spoken)
+            return m
         }
-        if z >= 14 {
-            for (n, p) in parts.portals.enumerated() where box.contains(p.coordinate) {
-                var m = MapMarker(id: "portal\(n)", coordinate: p.coordinate, icon: .portal)
-                m.band = .journey
-                m.order = 0.6
-                m.alpha = strength(p.step)
-                out.append(m)
-            }
-            // (a ride's only in the world in 3D, where its line goes into the mountain there)
-            for l in is3D && view.pitch > WorldFrame.flat ? parts.lines : [] {
-                for t in tunnels[l.id] ?? [] {
-                    for (n, s) in [t.lowerBound, t.upperBound].enumerated() where s > 0 && s < 1 {
-                        guard let at = MapOutline.part(of: l.coordinates, 0...s).last, box.contains(at) else { continue }
-                        var m = MapMarker(id: "portal\(l.id).\(t.lowerBound).\(n)", coordinate: at, icon: .portal)
-                        m.band = .journey
-                        m.order = 0.6
-                        m.alpha = strength(l.step, s <= l.passed)
-                        out.append(m)
-                    }
-                }
-            }
-        }
-        if z >= 15.5 {
-            // which way the walk goes, once there is room between its dots
-            let every = 70 * MapZoom.metresPerPoint(zoom: z, latitude: view.center.latitude)
+        if z >= 14.5 {
+            // which way the walk goes, on its line
+            let every = Self.arrowsApart.value(at: z) * MapZoom.metresPerPoint(zoom: z, latitude: view.center.latitude)
             for l in parts.lines where l.kind == .walk || l.kind == .under {
-                for a in JourneyMapParts.arrows(l.coordinates, every: every, in: box) {
-                    var m = MapMarker(id: "arrow\(l.id).\(a.n)", coordinate: a.coordinate, icon: .chevron)
+                // (there they are drawn with the line)
+                let floors = floors(of: l)
+                for a in JourneyMapParts.arrows(l.coordinates, every: every, in: box) where !floors.contains(where: { $0.range.contains(a.share) }) {
+                    var m = MapMarker(id: "arrow\(l.id).\(a.n)", coordinate: a.coordinate, icon: .arrow)
                     m.band = .journey
+                    m.scale = Self.arrowScale
                     m.rotation = a.bearing
                     m.alpha = strength(l.step, a.share <= l.passed)
                     out.append(m)
                 }
             }
         }
-        if z >= 15, let door = parts.door {
-            var m = MapMarker(id: "door", coordinate: door, icon: .door)
-            m.band = .stops
-            out.append(m)
+        if z >= 14, !isPlan {
+            for (n, p) in parts.portals.enumerated() where box.contains(p.coordinate) { out.append(sign("portal\(n)", p.coordinate, .portal, order: 0.6, alpha: strength(p.step))) }
+            for l in parts.lines {
+                for t in tunnels[l.id] ?? [] {
+                    for (n, s) in [t.lowerBound, t.upperBound].enumerated() where s > 0 && s < 1 {
+                        guard let at = MapOutline.part(of: l.coordinates, 0...s).last, box.contains(at) else { continue }
+                        out.append(sign("portal\(l.id).\(t.lowerBound).\(n)", at, .portal, order: 0.6, alpha: strength(l.step, s <= l.passed)))
+                    }
+                }
+            }
         }
         if z >= 16 {
             for (n, l) in parts.levels.enumerated() where box.contains(l.coordinate) {
-                var m = MapMarker(id: "level\(n)", coordinate: l.coordinate, icon: .level(l))
-                m.band = .stops
-                m.order = 0.5
-                m.alpha = strength(l.step, l.done)
-                m.spoken = Self.spoken(l)
+                out.append(sign("level\(n)", l.coordinate, .level(l), order: 0.65, alpha: strength(l.step, l.done), spoken: Self.spoken(l)))
+            }
+        }
+        if let start = parts.start { out.append(sign("from", start, .from, order: 0.7, spoken: String(localized: "Starting point"))) }
+        if z >= 15, let door = parts.door {
+            var m = sign("door", door, .door, order: 0.75)
+            m.scale = ZoomCurve([(15, 0.6), (18, 1)])
+            out.append(m)
+        }
+        if z >= 13, !isPlan {
+            for s in parts.signs where box.contains(s.coordinate) {
+                var m = sign("sign\(s.step)", s.coordinate, .board(s.label, noun: s.noun), order: 0, spoken: s.label.isEmpty ? nil : "\(s.noun) \(s.label)")
+                m.band = .pins // (no café covers it, and vehicles make room)
+                m.scale = ZoomCurve([(14, 0.85), (16.6, 1), (18.5, 1.15)])
                 out.append(m)
             }
         }
         isAtStart = atStart
-        if let start = parts.start, !isAtStart {
-            var m = MapMarker(id: "start", coordinate: start, icon: .start)
-            m.band = .stops
-            m.order = 0.7
-            m.spoken = String(localized: "Starting point")
+        func pin(_ id: String, _ at: CLLocationCoordinate2D, _ icon: MapIcon, _ spoken: String?) {
+            var m = MapMarker(id: id, coordinate: at, icon: icon)
+            (m.order, m.spoken) = (1, spoken)
             out.append(m)
         }
-        for (i, via) in vias.enumerated() {
-            var m = MapMarker(id: "via\(i)", coordinate: via.coordinate, icon: .pin(symbol: "smallcircle.filled.circle"))
-            m.name = via.title
-            m.nameStyle = MapNameStyle(size: 13, weight: .bold, maxWidth: 140, lines: 2, sides: [.below, .right, .left])
-            m.importance = -1500
-            out.append(m)
-        }
-        if let end = parts.end {
-            var m = MapMarker(id: "end", coordinate: end, icon: .end)
-            m.name = endName
-            m.spoken = endName
-            m.nameStyle = MapNameStyle(size: 13, weight: .semibold, maxWidth: 140, lines: 2, sides: [.below, .right, .left])
-            m.importance = -2000
-            out.append(m)
-        }
+        if let start = parts.start, !isAtStart { pin("start", start, .start, nil) }
+        for (n, via) in vias.enumerated() { pin("via\(n)", via.coordinate, .via, via.title) }
+        if let end = parts.end { pin("end", end, .end, endName) }
         surface.setMarkers(out)
     }
 
@@ -328,20 +374,18 @@ final class JourneyMapLayer: MapLayer {
     static func fit(_ journey: Journey, app: AppModel, part: Int? = nil) {
         let segments = JourneyGeometry.segments(of: journey)
         let step = part.map { p in segments.filter { $0.index == p }.flatMap(\.coordinates) } ?? []
-        if step.isEmpty { app.map.fit(segments.flatMap(\.coordinates), maxZoom: 17, padding: padding(app)) } else { app.map.fit(step, maxZoom: 17) }
+        if step.isEmpty { app.map.fit(segments.flatMap(\.coordinates), maxZoom: nearest(journey)) } else { app.map.fit(step, maxZoom: 17) }
     }
 
-    /// A trip that is not planned yet: its ends, with room for a way that goes round.
+    /// A trip that is not planned yet: its ends.
     static func fit(ends: [CLLocationCoordinate2D], app: AppModel) {
-        app.map.fit(ends, maxZoom: 17, padding: padding(app) + 24)
+        app.map.fit(ends, maxZoom: JourneyTimeline.rideZoom)
     }
 
     /// The whole journey is seen well already.
     static func shows(_ journey: Journey, app: AppModel) -> Bool {
-        app.map.shows(JourneyGeometry.segments(of: journey).flatMap(\.coordinates), maxZoom: 17, padding: padding(app))
+        app.map.shows(JourneyGeometry.segments(of: journey).flatMap(\.coordinates), maxZoom: nearest(journey))
     }
 
-    /// Between the trip's card and the sheet the free part is low, and nothing stands in it: the way fills it, with room for the pin and the names.
-    /// Without the card the whole journey stays clear of the buttons at the side.
-    private static func padding(_ app: AppModel) -> CGFloat { app.showsTrip ? 38 : 72 }
+    private static func nearest(_ j: Journey) -> Double { j.parts.contains { $0.ride != nil } ? JourneyTimeline.rideZoom : JourneyTimeline.walkZoom }
 }

@@ -1,6 +1,6 @@
 import XCTest
 
-/// A place found by typing, with real taps: its card opens, and the map shows its pin above the card. The answers come from the app itself (scene
+/// A place found by typing, with real taps: its card opens in the sheet, and the map shows its pin above the card. The answers come from the app itself (scene
 /// "search-stand-in"), not from the network.
 final class OpenPlaceTests: XCTestCase {
     private let app = XCUIApplication()
@@ -13,10 +13,10 @@ final class OpenPlaceTests: XCTestCase {
         app.launchEnvironment["SANTIAGO_SCENE"] = "search-stand-in"
         app.launchArguments = ["-santiago.onboarded", "YES", "-AppleLanguages", "(en)"]
         app.launch()
-        let strip = app.buttons["Where to?"]
-        XCTAssertTrue(strip.waitForExistence(timeout: 20))
-        strip.tap()
-        let field = app.textFields["Destination: search places, food, shops and addresses"]
+        let home = app.buttons["Destination"].firstMatch
+        XCTAssertTrue(home.waitForExistence(timeout: 20))
+        home.tap()
+        let field = app.textFields["Destination"].firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 20))
         field.typeText(name)
         let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@ AND label CONTAINS 'Attraction'", name)).firstMatch
@@ -26,15 +26,16 @@ final class OpenPlaceTests: XCTestCase {
 
     /// The chosen pin, whole between the top of the screen and the card.
     @MainActor private func pinIsAboveTheCard(_ name: String) {
-        // (in the card's head, beside the name: the name itself may be on Now too, behind the map)
-        let share = app.buttons["Share"].firstMatch
-        XCTAssertTrue(share.waitForExistence(timeout: 10))
+        let names = app.staticTexts.matching(identifier: name)
+        XCTAssertTrue(names.firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Directions"].firstMatch.waitForExistence(timeout: 10))
         let pin = app.buttons.matching(NSPredicate(format: "label == %@ AND selected == YES", name)).firstMatch
         XCTAssertTrue(pin.waitForExistence(timeout: 10), "no pin on the map")
-        rest(of: pin, share)
-        XCTAssertNotNil(find(name, in: app.staticTexts, beside: share), "another card")
-        let screen = app.frame, at = pin.frame, card = share.frame
-        XCTAssertTrue(at.minY > 50 && at.maxY < card.minY - 10 && at.minX >= 0 && at.maxX <= screen.maxX, "the pin is at \(at), the card's head at \(card)")
+        rest(of: pin)
+        // (the lower one is the sheet's: over the pin stands a small card with the name)
+        let at = pin.frame, sheet = names.allElementsBoundByIndex.map(\.frame.minY).max() ?? 0
+        XCTAssertTrue(at.minY > 126 + 170 - 40 && at.maxY < sheet - 10, "the pin is at \(at), the sheet's head at \(sheet)")
+        XCTAssertEqual(at.midX, app.frame.midX, accuracy: 2)
         let picture = XCTAttachment(screenshot: app.screenshot())
         picture.lifetime = .keepAlways
         add(picture)

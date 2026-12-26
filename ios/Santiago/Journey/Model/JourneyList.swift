@@ -3,7 +3,7 @@ import Foundation
 // The list of journeys and the sheet's head (`optionRow`, `buildChain`, `firstAction`, `listBody` of
 // src/app/sheet-content.ts).
 
-/// A journey's rides, longer walks and via, one after the other.
+/// A journey's rides, longer walks and vias, one after the other.
 nonisolated struct JourneyChain: Hashable, Sendable {
     enum Item: Hashable, Sendable {
         /// `over`: longer than the maximum walk.
@@ -46,24 +46,13 @@ nonisolated struct JourneyRowModel: Identifiable, Sendable {
     var meeting: Meeting?
     /// "Tomorrow", above the first row of another day.
     var day: String?
-    /// How full its fullest train is expected to be, where that is worth a word (`Crowding.row`).
-    var crowd: Int?
-
-    /// How strong a row is drawn that is `gone`; never the word "Cancelled".
-    static let pale = 0.55
-
-    /// "Leaves in 5 min", "On board": what the times do not say yet.
-    var state: String? { title == leave || cancelled ? nil : title }
-    /// When the first ride leaves, where the way to it comes before.
-    var boards: String? { board.flatMap { $0.clock == leave ? nil : $0.clock } }
 
     var flagText: String? { flag.map { $0 == .tight ? String(localized: "Tight connection") : String(localized: "Missed connection") } }
 }
 
 /// "Leave in 5 min": what to do first, on the sheet's head.
 nonisolated struct FirstAction: Sendable {
-    /// `lost`: the journey runs, and cannot be made any more.
-    enum State: Sendable { case plain, onTime, late, gone, cancelled, lost }
+    enum State: Sendable { case plain, onTime, late, gone }
     var text: String
     /// The stop after "On board · get off at".
     var stop: String?
@@ -103,7 +92,7 @@ nonisolated extension JourneyTimeline {
         return limit < .max && items.count > limit + 1 ? JourneyChain(items: Array(items.prefix(limit)), more: items.count - limit) : JourneyChain(items: items)
     }
 
-    /// The spares a row warns of: every change, and the ride after the via once it is missed.
+    /// The spares a row warns of: every change, and the ride after a via once it is missed.
     func rowSpares(now: Double) -> [ChangeSpare] {
         steps.indices.compactMap { i in
             let s = steps[i].kind == .change ? spare(at: i, now: now) : viaSpare(at: i, now: now)
@@ -111,7 +100,7 @@ nonisolated extension JourneyTimeline {
             return ChangeSpare(seconds: Int(s.seconds.rounded(.down)), level: s.level, short: s.short)
         }
     }
-    /// The first ride ahead that cannot be reached in time, by its change or after the via, as while the trip is followed (`TripFollower.brokenChange`):
+    /// The first ride ahead that cannot be reached in time, by its change or after a via, as while the trip is followed (`TripFollower.brokenChange`):
     /// the engine offered the change, so by the timetable alone it is never lost.
     func lostChange(now: Double) -> Int? {
         for i in steps.indices {
@@ -155,18 +144,6 @@ nonisolated extension JourneyTimeline {
     /// Whether it can be followed: also on the way, where a later ride is cancelled.
     func canStart(_ c: SheetContext, isFollowed: Bool) -> Bool { isFollowed || isUnderWay(now: c.now) || !isCancelled(c) }
 
-    /// Why a journey whose rides all run cannot be made: "S1 no longer stops at Thun", "Not enough time to change at Olten · IC 5 leaves at 12:04".
-    private func lostText(_ c: SheetContext) -> String? {
-        guard !c.onboard else { return nil }
-        if let t = trouble(c) {
-            return t.what == .cancelled ? nil : String(localized: "\(LiveNews.name(t.ride.line)) no longer stops at \((t.what == .from ? t.ride.from : t.ride.to).stopName)")
-        }
-        guard let n = lostChange(now: c.now), case let r = rides[n] else { return nil }
-        let text = String(localized: "Not enough time to change at \(r.from.stopName)")
-        guard let dep = r.from.live(arrival: false), dep > c.now else { return text }
-        return "\(text) · \(String(localized: "\(LiveNews.name(r.line)) leaves at \(SwissTime.clock(UInt32(dep)))"))"
-    }
-
     func row(_ c: SheetContext) -> JourneyRowModel {
         let first = rides.first, t0 = c.span.start ?? start, t1 = max(c.span.end ?? end, t0 + 60), onFoot = c.span.start != nil || steps.first?.kind == .walk, dep = first?.from.live(arrival: false)
         let secs = (onFoot ? t0 : dep ?? t0) - c.now, notes = JourneyNotes.rowNotes(journey, extraMin: extraMin, shown: rowSpares(now: c.now))
@@ -183,17 +160,15 @@ nonisolated extension JourneyTimeline {
             duration: SwissTime.shortDuration(from: t0, to: t1), changes: Self.changesText(rides.count), board: board, flag: notes.flag,
             skipped: cancelled ? nil : trouble.map { $0.ride.words($0.what) },
             alert: notes.alert.map { ($0.text, $0.severity) },
-            outside: c.lessOutside ? outsideText(c) : nil, meeting: c.meeting, crowd: c.onboard ? nil : Crowding.row(rides))
+            outside: c.lessOutside ? outsideText(c) : nil, meeting: c.meeting)
     }
 
-    /// "Leave in 5 min" and the platform of the first ride; for a journey that cannot be made, why.
+    /// "Leave in 5 min" and the platform of the first ride.
     func firstAction(_ c: SheetContext) -> FirstAction {
         let i = steps.firstIndex { $0.kind == .ride }, ride = i.map { rides[steps[$0].ride!] }, platform = ride.map { QuayInfo($0, arrival: false) }
         if c.onboard, let i, let t1 = steps[i].t1, c.now <= t1 + 60 {
             return FirstAction(text: String(localized: "On board · get off at"), stop: ride!.to.stopName, state: .plain, late: 0)
         }
-        if isCancelled(c) { return FirstAction(text: String(localized: "Cancelled"), state: .cancelled, late: 0) }
-        if let lost = lostText(c) { return FirstAction(text: lost, state: .lost, late: 0) }
         let onFoot = c.span.start != nil || steps.first?.kind == .walk
         guard let when = c.span.start ?? (onFoot ? steps[0].t0 : i.flatMap({ steps[$0].t0 })) else { return FirstAction(text: "", state: .plain, late: 0, platform: platform) }
         let s = when - c.now, late = ride?.from.lateMinutes(arrival: false) ?? 0, forecast = ride?.from.hasForecast(arrival: false) ?? false
@@ -201,13 +176,12 @@ nonisolated extension JourneyTimeline {
                            late: s >= -45 && late >= 2 ? late : 0, platform: platform)
     }
 
-    /// "12:04 – 13:10", "1 h 06 min · 2 changes · 9 min outside", and the day it starts, where that is not today.
-    func head(_ c: SheetContext) -> (day: String?, times: String, summary: String) {
+    /// "12:04 – 13:10", "1 h 06 min · 2 changes · 9 min outside".
+    func head(_ c: SheetContext) -> (times: String, summary: String) {
         let metres = rides.isEmpty ? walkMetres(0) ?? 0 : 0, start = c.span.start ?? start, end = c.span.end ?? end
         var summary = "\(SwissTime.shortDuration(from: start, to: end)) · \(Self.changesText(rides.count, onFoot: metres > 0 ? String(localized: "\(Self.distance(Double(metres))) on foot") : String(localized: "On foot")))"
         if c.lessOutside { summary += " · \(outsideText(c))" }
-        let now = Date(timeIntervalSince1970: c.now), day = SwissTime.dayLabel(Date(timeIntervalSince1970: start), now: now)
-        return (day == SwissTime.dayLabel(now, now: now) ? nil : day, "\(SwissTime.clock(UInt32(max(0, start)))) – \(SwissTime.clock(UInt32(max(0, end))))", summary)
+        return ("\(SwissTime.clock(UInt32(max(0, start)))) – \(SwissTime.clock(UInt32(max(0, end))))", summary)
     }
     private func outsideText(_ c: SheetContext) -> String { String(localized: "\(outside(c).minutes) min outside") }
     /// (the planner has worked it out where Less outside was on)
@@ -311,7 +285,6 @@ nonisolated extension JourneyRowModel {
         if let skipped { out.append(skipped) }
         if let flagText { out.append(flagText) }
         if let alert { out.append(isAlertTranslated ? "\(alert.text) (\(String(localized: "Translated")))" : alert.text) }
-        if let crowd { out.append(Crowding.text(crowd)) }
         if let outside { out.append(outside) }
         if let meeting { out.append("\(String(localized: "Meet at \(meeting.stop)")), \(SwissTime.clock(UInt32(max(0, meeting.at)))), \(meeting.text)") }
         return out.filter { !$0.isEmpty }.joined(separator: ". ")

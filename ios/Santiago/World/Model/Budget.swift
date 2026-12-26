@@ -6,7 +6,7 @@ nonisolated struct Budget: Sendable {
     struct Quality: Equatable, Sendable {
         /// Of the screen's pixels each way.
         var resolution = 1.0
-        /// Lighter land: fewer triangles of it, no trees far away, and of the strokes on rock only the main ones.
+        /// Lighter land: fewer triangles of it.
         var isLight = false
         /// How far there are buildings, of what there would be.
         var radius = 1.0
@@ -29,12 +29,12 @@ nonisolated struct Budget: Sendable {
 
     /// Triangles in one frame: of all parts, of the land and the buildings, and of the vehicles (whose bodies are drawn twice: what is hidden, and what is not). Beyond the first the chip's own memory may
     /// not hold them, and a frame would be lost.
-    static let triangles = (all: 700_000, land: 380_000, buildings: 260_000, trees: 160_000, vehicles: 120_000)
+    static let triangles = (all: 700_000, land: 380_000, buildings: 260_000, vehicles: 120_000)
     /// How often the graphics chip is told to draw something in one frame, over all passes: all of Zürich at zoom 14 takes 800,
     /// half a millisecond of the main thread. With less the town ends at a line half-way up the picture.
     static let calls = 900
     /// The same where less is drawn.
-    static let light = (land: 220_000, trees: 80_000, calls: 450)
+    static let light = (land: 220_000, calls: 450)
 
     /// What the phone asks for by itself: a warm one or one that saves power starts further down, with fewer frames.
     enum Strain: Int, Sendable { case none, some, much }

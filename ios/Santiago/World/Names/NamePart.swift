@@ -229,7 +229,7 @@ final class NamePart: WorldPart {
         guard share.stay > 0 || share.leave > 0 || share.gone > 0 else { return }
         NameCost.time {
             var place = frame.place(d.batch.middle)
-            var now = NameShader.Now(pixels: map.pixels, scale: map.scale, blend: map.names, time: Float(frame.time - d.batch.since), began: Float(d.at - d.batch.since), stay: Float(share.stay), leave: Float(share.leave), gone: Float(share.gone))
+            var now = NameShader.Now(pixels: map.pixels, scale: map.scale, focal: Float(frame.focal), blend: map.names, time: Float(frame.time - d.batch.since), began: Float(d.at - d.batch.since), stay: Float(share.stay), leave: Float(share.leave), gone: Float(share.gone))
             e.setRenderPipelineState(program)
             e.setDepthStencilState(world.gpu.always)
             e.setVertexBytes(&place, length: MemoryLayout<WorldPlace>.stride, index: 2)
@@ -477,7 +477,7 @@ actor NameMaker {
         func seen(at now: Double) -> Double { off == 0 ? height : height + off * SignGround.left(after: now - moved) }
     }
     private var standing: [String: Standing] = [:]
-    private struct Shape: Equatable { var id: String, key: NamePicture.Key, side: Int, height: Double, isLeaving: Bool }
+    private struct Shape: Equatable { var id: String, key: NamePicture.Key, side: Int, height: Double, along: Double?, isLeaving: Bool }
     private var last: [Shape] = [], number = 0, generation = 0
 
     private var all: (any MTLTexture)?, atlas: NameAtlas
@@ -557,7 +557,7 @@ actor NameMaker {
         out.isAll = gaps.isEmpty && out.missing.isEmpty
         settle(f.time, shownAt: a.shownAt)
         let places = NameBoard.place(names.map { n in
-            NameBoard.Name(at: n.name.at, sign: n.picture.sign, places: n.picture.places, stays: standing[n.name.id].flatMap { $0.left == nil ? $0.side : nil })
+            NameBoard.Name(at: n.name.at, sign: n.picture.sign, places: n.picture.places, along: n.name.along, stays: standing[n.name.id].flatMap { $0.left == nil ? $0.side : nil })
         }, beside: a.signs, labels: a.labels, reserved: a.reserved, f, land: a.land)
 
         // Who comes, stays and goes. (First who goes: for their room others may wait.)
@@ -613,7 +613,7 @@ actor NameMaker {
 
     private func batch(_ f: WorldFrame) -> NameBatch? {
         let list = standing.values.filter { spots[$0.key] != nil && pictures[$0.key] != nil }.sorted { ($0.name.importance, $0.name.id) > ($1.name.importance, $1.name.id) }
-        let shapes = list.map { Shape(id: $0.name.id, key: $0.key, side: $0.side, height: $0.height, isLeaving: $0.left != nil) }
+        let shapes = list.map { Shape(id: $0.name.id, key: $0.key, side: $0.side, height: $0.height, along: $0.name.along, isLeaving: $0.left != nil) }
         guard shapes != last, let all else { return nil }
         last = shapes
         number += 1
@@ -625,7 +625,7 @@ actor NameMaker {
             func time(_ t: Double) -> Float { t < 0 ? -1 : Float(max(0, t - began)) }
             return NameShader.Name(corner: SIMD2(Float(p.corner.x), Float(p.corner.y + aside)), size: SIMD2<Float>(p.size),
                                    from: SIMD2(Float(spot.x), Float(spot.y)) / whole, part: SIMD2(Float(spot.width), Float(spot.height)) / whole,
-                                   x: Float(m.x), y: Float(m.y), z: Float(s.height), came: time(s.came), left: s.left.map(time) ?? NameShader.Name.stays,
+                                   x: Float(m.x), y: Float(m.y), z: Float(s.height), came: time(s.came), left: s.left.map(time) ?? NameShader.Name.stays, along: s.name.along.map { Float($0) } ?? NameShader.Name.upright,
                                    off: Float(s.off), moved: s.off == 0 ? 0 : time(s.moved), aside: Float(aside))
         }
         // (never of no bytes; of nothing but numbers, so it is copied as it is)

@@ -80,24 +80,28 @@ struct PlaceImage<Content: View, Placeholder: View>: View {
     }
 }
 
-/// A place's photo (or its brand's logo) as a small square at the end of a row; nothing takes its place when it does not load.
-struct PlaceThumbnail: View {
+/// A place's photo (or its brand's logo) as a small square in a row; `without` is in its place when it does not load.
+struct PlaceThumbnail<Without: View>: View {
     let url: URL
     var isLogo = false
-    var size: CGFloat = 52
+    var size: CGFloat = 48
+    var corner: CGFloat = 10
+    /// Round a logo, which is drawn for white.
+    var margin: CGFloat = 5
+    @ViewBuilder var without: Without
 
-    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: 10, style: .continuous) }
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: corner, style: .circular) }
 
     var body: some View {
         PlaceImage(url: url, points: size) { image in
             image.resizable().aspectRatio(contentMode: isLogo ? .fit : .fill)
-                .padding(isLogo ? 6 : 0)
+                .padding(isLogo ? margin : 0)
                 .frame(width: size, height: size)
-                .background(isLogo ? AnyShapeStyle(Color.white) : AnyShapeStyle(.fill.tertiary)) // (logos are drawn for white)
+                .background(isLogo ? .white : Palette.pressed)
                 .clipShape(shape)
-                .overlay { shape.strokeBorder(.separator, lineWidth: 0.5) }
+                .overlay { if isLogo { shape.strokeBorder(Palette.pressed, lineWidth: 1) } }
         } placeholder: { failed in
-            if !failed { shape.fill(.fill.quaternary).frame(width: size, height: size) }
+            if failed { without } else { shape.fill(Palette.pressed).frame(width: size, height: size) }
         }
         .accessibilityHidden(true)
     }

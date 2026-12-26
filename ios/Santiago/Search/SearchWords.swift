@@ -25,6 +25,12 @@ nonisolated enum SearchWords {
     /// No line starts with a "·"; in very large text (`stacked`) each part has a line of its own.
     static func join(_ parts: [String], stacked: Bool = false) -> String { parts.joined(separator: stacked ? "\n" : "\u{A0}· ") }
 
+    /// A day of the opening hours, "Monday: 08:00–12:00, 13:30–18:00".
+    static func hours(_ line: String) -> (day: String, times: String) {
+        let parts = line.split(separator: ": ", maxSplits: 1).map(String.init)
+        return (string(parts[0]), parts.count > 1 ? parts[1].components(separatedBy: ", ").map(string).joined(separator: ", ") : "")
+    }
+
     /// The short facts of a place on the map, "Fee CHF 1.00 · Eurokey" (the price is the data's own).
     static func facts(_ facts: [String]) -> String {
         join(facts.map { $0.hasPrefix("Fee ") ? String(localized: "Fee \(String($0.dropFirst(4)))") : string($0) })
@@ -47,30 +53,17 @@ nonisolated enum SearchWords {
 }
 
 /// "Open · Closes 18:30": the state in its colour, the rest as the line it stands in.
-struct OpenText: View {
-    let text: String
-    let isOpen: Bool?
-
+enum OpenText {
     static func text(_ text: String, isOpen: Bool?, stacked: Bool = false) -> Text {
-        let parts = SearchWords.parts(text)
-        let state = Text(verbatim: parts[0]).fontWeight(.semibold)
-            .foregroundStyle(isOpen.map { $0 ? AnyShapeStyle(Palette.live) : AnyShapeStyle(Palette.alert) } ?? AnyShapeStyle(Color(uiColor: .label)))
+        let parts = SearchWords.parts(text).flatMap { $0.components(separatedBy: " · ") }, word = Text(verbatim: parts[0])
+        // (nobody knows on a public holiday: the word is strong in the line's own colour)
+        let state = isOpen.map { word.fontWeight(.semibold).foregroundStyle($0 ? Palette.open : Palette.alarm) } ?? word.fontWeight(.bold)
         return parts.count == 1 ? state : Text("\(state)\(Text(verbatim: SearchWords.join([""] + parts.dropFirst(), stacked: stacked)))")
     }
-
-    var body: some View { Self.text(text, isOpen: isOpen) }
 }
 
 extension SavedRole {
-    /// What is being set, as the head of the search and its field say it.
-    var setTitle: LocalizedStringKey {
-        switch self {
-        case .home: "Set your home"
-        case .work: "Set your work"
-        case .fav: "Save a place"
-        }
-    }
-
+    /// What is being set, as the search field says it.
     var searchPrompt: LocalizedStringKey {
         switch self {
         case .home: "Search for your home"
@@ -81,9 +74,9 @@ extension SavedRole {
 
     var icon: SearchIcon {
         switch self {
-        case .home: SearchIcon(symbol: AppSymbol.house)
-        case .work: SearchIcon(symbol: "briefcase")
-        case .fav: SearchIcon(symbol: SavedIcon.star)
+        case .home: .home
+        case .work: .work
+        case .fav: .star(symbol: nil)
         }
     }
 
@@ -98,7 +91,15 @@ extension SavedRole {
 
 extension SavedPlace {
     /// Home and Work have theirs; a starred place the one you gave it.
-    var searchIcon: SearchIcon { SearchIcon(symbol: role == .fav ? SavedIcon.outline(icon ?? SavedIcon.star) : role.icon.symbol) } // (thin outlines)
+    var searchIcon: SearchIcon { role == .fav ? .star(symbol: icon == SavedIcon.star ? nil : icon.map(SavedIcon.outline)) : role.icon }
+    /// The system's symbol for it, for a widget.
+    var symbol: String {
+        switch role {
+        case .home: AppSymbol.house
+        case .work: "briefcase"
+        case .fav: SavedIcon.outline(icon ?? SavedIcon.star)
+        }
+    }
 
     /// "Home", "Work", or what you call it.
     var title: Text { role == .fav ? Text(verbatim: label) : Text(role.word) }

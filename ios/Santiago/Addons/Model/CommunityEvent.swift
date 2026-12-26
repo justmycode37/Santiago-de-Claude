@@ -67,7 +67,7 @@ nonisolated struct CommunityEvent: Codable, Identifiable, Hashable, Sendable {
     /// The place as the app's shared type, to travel there.
     @MainActor var place: AppPlace {
         AppPlace(id: "event:\(id)", name: areaOnly == true ? "\(title) (\(city) area)" : title, subtitle: venue,
-                 coordinate: .init(latitude: lat, longitude: lon), kind: .event, symbol: cat.symbol, category: cat.label)
+                 coordinate: .init(latitude: lat, longitude: lon), kind: .event, category: cat.label)
     }
 
     var pinKey: String { "\(lon),\(lat)" }
@@ -83,9 +83,6 @@ nonisolated struct CommunityEvent: Codable, Identifiable, Hashable, Sendable {
     var isOneDate: Bool { start != nil || EventDates.span(when).map { $0.start == $0.end } == true }
 
     func isOver(at now: Date) -> Bool { end.map { $0 < now } ?? false }
-
-    /// "21 Nov 2026 · 13:00" → "21 Nov · 13:00" in the current year; a range across years keeps both.
-    func shortWhen(now: Date = AppClock.now) -> String { EventDates.short(when, now: now) }
 
     /// Where the picture is: the site's own copy, or an address.
     var imageURL: URL? {

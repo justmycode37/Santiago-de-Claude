@@ -39,7 +39,7 @@ final class BuildingPart: WorldPart {
 
     /// The camera the choice was last made for, and when. New tiles: it is made again.
     private var chosen: (eye: SIMD3<Double>, look: SIMD3<Double>, anchor: SIMD2<Double>, at: Double)?, isStale = true
-    private var quality = Budget.Quality(), moved: Int?
+    private var quality = Budget.Quality(), hasHouses = true, moved: Int?
     private var tight = 1.0, full = -Double.infinity
     /// Farther away nothing is drawn: there are too many cells in view to draw each. And whether the choice made is still to be asked for.
     private var crowd = Double.infinity, isWishing = false
@@ -70,8 +70,8 @@ final class BuildingPart: WorldPart {
         if full > -.infinity, now - full > gpu.arena.pause { (full, isStale) = (-.infinity, true) }
         let anchor = SIMD2(frame.anchor.x, frame.anchor.y)
         let cameraMoved = chosen.map { simd_distance($0.eye, frame.eye) > 2 || simd_dot($0.look, frame.look) < 0.99995 || $0.anchor != anchor } ?? true
-        if cameraMoved { needsWish = true }
-        let has = cameraMoved || quality != world.quality || reserve != after(world)
+        if cameraMoved || hasHouses != world.look.hasHouses { needsWish = true }
+        let has = cameraMoved || quality != world.quality || hasHouses != world.look.hasHouses || reserve != reserve(world)
         var waits = has || isStale
         // (ten times a second is often enough; in between the same cells are drawn from where the camera is)
         if waits, now - (chosen?.at ?? -1) >= 0.1 { choose(frame, world); waits = true } else {
@@ -117,20 +117,22 @@ final class BuildingPart: WorldPart {
         store.move(to: new, gpu)
     }
 
-    /// What the trees need of the draws, who come after; and what the vehicles do, in steps, and fewer only when it is well below, or the houses at the edge would come and go with every bus.
-    private static let after = 60
-    private var reserve = 0
-    private func after(_ world: WorldContext) -> Int {
-        let needs = Self.after + (world.vehicleCalls + 19) / 20 * 20
-        return needs > reserve || needs < reserve - 20 || world.vehicleCalls == 0 ? needs : reserve
+    /// What the vehicles, who come after, need of the draws and the triangles; in steps, and fewer only when it is well below, or the houses at the edge would come and go with every bus.
+    private var reserve = (calls: 0, triangles: 0)
+    private func reserve(_ world: WorldContext) -> (calls: Int, triangles: Int) {
+        func held(_ now: Int, _ was: Int, step: Int) -> Int {
+            let needs = (now + step - 1) / step * step
+            return needs > was || needs < was - step || now == 0 ? needs : was
+        }
+        return (held(world.vehicleCalls, reserve.calls, step: 20), held(world.vehicles, reserve.triangles, step: 20_000))
     }
 
     private func choose(_ frame: WorldFrame, _ world: WorldContext) {
         let now = frame.time
         chosen = (frame.eye, frame.look, SIMD2(frame.anchor.x, frame.anchor.y), now)
         isStale = false
-        (quality, reserve) = (world.quality, after(world))
-        let isOn = frame.zoom >= BuildingChoice.zoom, limits = world.lean ? BuildingChoice.Limits.lean : BuildingChoice.Limits()
+        (quality, hasHouses, reserve) = (world.quality, world.look.hasHouses, reserve(world))
+        let isOn = hasHouses && frame.zoom >= BuildingChoice.zoom, limits = world.lean ? BuildingChoice.Limits.lean : BuildingChoice.Limits()
         let reach = limits.reach * world.quality.radius
         let isLoading = world.feed.isBusy
         var seen: [(away: Double, triangles: SIMD4<Int32>)] = [], near: [Double] = []
@@ -142,9 +144,9 @@ final class BuildingPart: WorldPart {
             if c.away <= reach { near.append(c.away) }
             if !c.fade.isGone(now) { seen.append((c.away, c.triangles)) }
         }
-        crowd = BuildingDetail.within(near, most: max(80, world.quality.calls - world.calls - reserve), now: crowd)
-        // (the land and the landmarks are counted by now; the trees come after)
-        let most = max(100_000, min(Budget.triangles.buildings, Budget.triangles.all - Budget.triangles.trees - world.triangles))
+        crowd = BuildingDetail.within(near, most: max(80, world.quality.calls - world.calls - reserve.calls), now: crowd)
+        // (the land and the landmarks are counted by now)
+        let most = max(100_000, min(Budget.triangles.buildings, Budget.triangles.all - world.triangles - reserve.triangles))
         tight = BuildingDetail.tight(seen, focal: frame.focal, most: most, now: tight)
         for c in store.cells.values {
             let stands = c.fade.level != nil
@@ -165,7 +167,7 @@ final class BuildingPart: WorldPart {
         guard let source else { return }
         // No room a moment ago: nothing new until some of it is free again.
         misses = false
-        guard frame.zoom >= BuildingChoice.zoom, full == -.infinity else { world.feed.want(source, []); return }
+        guard hasHouses, frame.zoom >= BuildingChoice.zoom, full == -.infinity else { world.feed.want(source, []); return }
         let limits = world.lean ? BuildingChoice.Limits.lean : BuildingChoice.Limits()
         let list = BuildingChoice.wishes(frame, store.sets.sets, limits, reach: min(crowd, limits.reach * world.quality.radius), land: world.height(at: frame.middle) ?? frame.shift, isKnown: store.isKnown)
         // (from where one stands to a little beyond the middle of the picture)

@@ -1,230 +1,270 @@
-import AVFoundation
 import SwiftUI
 
-/// Settings › Add-ons: what is on this iPhone with its switch, and what there is more of with a plus. A tap opens the
-/// add-on's page (src/extensions/addons-page.ts).
+/// Settings › Add-ons: a card for each one, with its switch or "Get", what it is about and its own settings
+/// (src/extensions/addons-page.ts, `#addonsPage` in index.html).
 struct AddonsScreen: View {
+    /// The one the page opens at.
+    var first: Addon?
     @Environment(Addons.self) private var addons
-    @State private var removing: Addon?
+    /// The map's layers are open from the start: for a picture.
+    static var opensMapLayers = false
 
     var body: some View {
-        GroupedList {
-            if !addons.installed.isEmpty {
-                Section {
-                    ForEach(addons.installed) { addon in
-                        row(addon)
-                            .swipeActions { Button("Remove", role: .destructive) { removing = addon }.tint(Palette.alertGround) }
-                            .contextMenu { Button("Remove", systemImage: "trash", role: .destructive) { removing = addon } }
-                    }
-                } header: { Text("On this iPhone") }
+        ScrollViewReader { scroll in
+            SetPage(Text("Add-ons")) {
+                SetFoot("Removing an add-on keeps its saved data on this device.").padding(.top, -8).padding(.bottom, 16)
+                group("Installed", addons.installed)
+                group("Available", addons.available)
             }
-            if !addons.available.isEmpty {
-                Section {
-                    ForEach(addons.available) { row($0) }
-                } header: { Text("More") } footer: {
-                    if addons.installed.isEmpty { Text("The map, search, journeys and live departures work without any add-on.") }
+            .task {
+                guard let first else { return }
+                await Task.yield() // (the cards are there)
+                scroll.scrollTo(first, anchor: .top)
+            }
+        }
+        .animation(.easeInOut(duration: 0.2), value: addons.on)
+    }
+
+    @ViewBuilder
+    private func group(_ title: LocalizedStringKey, _ all: [Addon]) -> some View {
+        if !all.isEmpty {
+            SetHead(title)
+            SetGroup {
+                ForEach(all) { addon in
+                    AddonCard(addon: addon).id(addon)
+                        .overlay(alignment: .top) { if addon != all.first { Palette.hair.frame(height: 0.5) } }
                 }
             }
         }
-        .animation(.snappy, value: addons.on)
-        .navigationTitle(Text("Add-ons"))
-        .navigationBarTitleDisplayMode(.inline)
-        .removeAddon($removing)
-    }
-
-    private func row(_ addon: Addon) -> some View {
-        NavigationLink(value: SettingsPlace.addon(addon)) {
-            AddonHead(addon: addon) { AddonControl(addon: addon) }
-        }
-        .navigationLinkIndicatorVisibility(.hidden)
-        .padding(.vertical, 4)
     }
 }
 
-/// The page of an add-on: its switch or the plus, what it does, what it needs, its own settings, and Remove.
-struct AddonDetailScreen: View {
+/// One add-on (`.addon`).
+private struct AddonCard: View {
     let addon: Addon
     @Environment(Addons.self) private var addons
     @Environment(SettingsStore.self) private var store
-    @State private var removing: Addon?
+    @State private var asksToRemove = false
+    @State private var isAboutOpen = false
 
     var body: some View {
-        GroupedList {
-            Section {
-                AddonHead(addon: addon, large: true) { AddonControl(addon: addon) }
-                    .padding(.vertical, 4)
-                if let problem = addon.problem {
-                    Label { Text(problem) } icon: { Image(systemName: "exclamationmark.circle") }
-                        .font(.footnote).foregroundStyle(Palette.alert)
+        VStack(alignment: .leading, spacing: 0) {
+            head
+            VStack(alignment: .leading, spacing: 0) {
+                about
+                if store.settings.devOptions, let use = addon.engineUse {
+                    Text(verbatim: "● Kante engine: \(use)").type(13, line: 18.2).foregroundStyle(Palette.barSecondary).padding(.top, 8)
                 }
+                if let problem = addon.problem { Text(problem).type(13, line: 18.2).foregroundStyle(Color(hex: 0xE5484D)).padding(.top, 8) }
+                if addons.isInstalled(addon) { remove }
             }
+            .padding(.leading, 46)
             if addons.isEnabled(addon) { AddonPreferences(addon: addon) }
-            Section {
-                Text(addon.details).wholeText()
-            } header: { Text("About this add-on") }
-            if !addon.needs.isEmpty {
-                Section {
-                    ForEach(addon.needs, id: \.self) { need in
-                        SettingLabel(title: need.title, note: need.note(addon), symbol: need.symbol)
-                    }
-                } header: { Text("What it needs") }
-            }
-            if store.settings.devOptions, let use = addon.engineUse {
-                Section { Text(verbatim: "Kante engine: \(use)").font(.footnote).foregroundStyle(.secondary) }
-            }
-            if addons.isInstalled(addon) {
-                Section {
-                    Button("Remove add-on", role: .destructive) { removing = addon }
-                } footer: { Text("Removing an add-on keeps its saved data on this device.") }
-            }
         }
-        .animation(.snappy, value: addons.on)
-        .navigationTitle(Text(verbatim: addon.name))
-        .navigationBarTitleDisplayMode(.inline)
-        .removeAddon($removing)
+        .padding(.vertical, 14)
+        .padding(.horizontal, 16)
     }
-}
 
-/// An add-on's icon, name and line, with its switch or the plus at the end (below, at the largest text sizes, where the icon goes).
-private struct AddonHead<Control: View>: View {
-    let addon: Addon
-    var large = false
-    @ViewBuilder var control: () -> Control
-    @ScaledMetric(relativeTo: .body) private var column = 28.0
-    @Environment(\.dynamicTypeSize) private var typeSize
-
-    var body: some View {
-        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(spacing: 12))
-        layout {
-            if !typeSize.isAccessibilitySize {
-                if large { Image(systemName: addon.symbol).font(.largeTitle).frame(width: 52).accessibilityHidden(true) } else {
-                    Image(systemName: addon.symbol).font(.title3).foregroundStyle(.primary).frame(width: column).accessibilityHidden(true)
-                }
-            }
+    private var head: some View {
+        HStack(spacing: 14) {
+            IconTile(icon: addon.icon)
             VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: addon.name).font(large ? .title2.bold() : .body)
-                // (what it is for, or why it cannot be had here; its page says both)
-                Text(large ? addon.summary : addon.problem ?? addon.summary).font(large ? .subheadline : .footnote).foregroundStyle(.secondary).wholeText()
+                Text(verbatim: addon.name).type(17, 600, line: 21.25).foregroundStyle(Palette.barText)
+                Text(addon.summary).type(13, line: 17.55).foregroundStyle(Palette.barSecondary)
             }
+            .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
-            control()
+            if addons.isInstalled(addon), addon.problem == nil {
+                Toggle(isOn: Binding(get: { addons.isEnabled(addon) }, set: { addons.setEnabled(addon, $0) })) { EmptyView() }
+                    .toggleStyle(WebSwitch(isAlone: true))
+                    .accessibilityLabel(Text(verbatim: addon.name))
+            } else {
+                Button("Get") { Haptics.play(.success); addons.install(addon) }
+                    .buttonStyle(GetStyle())
+                    .disabled(addon.problem != nil)
+                    .accessibilityLabel("Get \(addon.name)")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var about: some View {
+        AboutAddon(isOpen: $isAboutOpen) {
+            Text(addon.details).type(14, line: 19.6).fixedSize(horizontal: false, vertical: true).padding(.vertical, 14)
+        }
+        .accessibilityHint(Text(verbatim: addon.name))
+    }
+
+    private var remove: some View {
+        Button("Remove") { asksToRemove = true }
+            .type(15)
+            .buttonStyle(.setButton)
+            .frame(minHeight: 44)
+            .padding(.top, 8)
+            .accessibilityLabel("Remove \(addon.name)")
+            .alert(Text("Remove \(addon.name)?"), isPresented: $asksToRemove) {
+                Button("Remove", role: .destructive) { Haptics.play(.success); addons.remove(addon) }
+                Button("Cancel", role: .cancel) {}
+            }
+    }
+}
+
+/// `.addon-get`
+private struct GetStyle: PrimitiveButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { configuration.felt(nil).buttonStyle(Look()) }
+
+    private struct Look: ButtonStyle {
+        @Environment(\.isEnabled) private var isEnabled
+        func makeBody(configuration: Configuration) -> some View {
+            configuration.label.type(15, 600).lineLimit(1).foregroundStyle(Palette.accentInk)
+                .padding(.horizontal, 14).frame(minWidth: 72, minHeight: 32)
+                .background(Palette.spFill, in: Capsule(style: .circular))
+                .contentShape(Rectangle().inset(by: -6))
+                .opacity(configuration.isPressed ? 0.55 : isEnabled ? 1 : 0.5)
         }
     }
 }
 
-/// The switch of an add-on that is there, a plus for one that is not, nothing where this device cannot have it.
-private struct AddonControl: View {
+/// What an add-on that is on adds to the settings, under its card (`.addon-prefs`).
+private struct AddonPreferences: View {
     let addon: Addon
-    @Environment(Addons.self) private var addons
 
     var body: some View {
-        if addon.problem != nil {
-            EmptyView()
-        } else if addons.isInstalled(addon) {
-            Toggle(isOn: Binding(get: { addons.isEnabled(addon) }, set: { addons.setEnabled(addon, $0) })) { Text(verbatim: addon.name) }
-                .labelsHidden()
-        } else {
-            Button { Haptics.play(.success); addons.install(addon) } label: {
-                Image(systemName: "plus")
-                    .font(.system(size: 16, weight: .semibold)).foregroundStyle(Palette.accentInk)
-                    .frame(width: 34, height: 34)
-                    .background(.fill.tertiary, in: Circle())
-                    .padding(5).contentShape(Circle()).padding(-5) // (44 pt to tap)
+        VStack(alignment: .leading, spacing: 0) {
+            switch addon {
+            case .station3D: StationPreferences()
+            case .events: EventPreferences()
+            case .places: MapLayers()
+            case .fares: FarePreferences()
+            case .ski: SportPreferences(sport: .ski)
+            case .mtb: SportPreferences(sport: .mtb)
+            case .ar, .hiking: EmptyView()
             }
-            .buttonStyle(PressFade())
-            .accessibilityLabel("Add \(addon.name)")
         }
+        .padding(.top, addon == .ar || addon == .hiking ? 0 : 12)
     }
 }
 
-private extension View {
-    /// Asks before an add-on is removed.
-    func removeAddon(_ addon: Binding<Addon?>) -> some View { modifier(RemoveAddon(addon: addon)) }
-}
-
-private struct RemoveAddon: ViewModifier {
-    @Binding var addon: Addon?
-    @Environment(Addons.self) private var addons
-
-    func body(content: Content) -> some View {
-        content.alert(addon.map { Text("Remove \($0.name)?") } ?? Text(verbatim: ""),
-                      isPresented: Binding(get: { addon != nil }, set: { if !$0 { addon = nil } }), presenting: addon) { a in
-            Button("Remove", role: .destructive) { Haptics.play(.success); withAnimation { addons.remove(a) } }
-            Button("Cancel", role: .cancel) {}
-        } message: { _ in
-            Text("Everything it added goes. Its saved data stays on this device.")
-        }
-    }
-}
-
-/// What each add-on adds to Settings, as sections of its page.
-struct AddonPreferences: View {
-    let addon: Addon
+private struct StationPreferences: View {
     @Environment(SettingsStore.self) private var store
-    @Environment(FareStore.self) private var fares
-    @Environment(SearchStore.self) private var search
-    @State private var clearTrips = false
 
     var body: some View {
         @Bindable var store = store
-        switch addon {
-        case .station3D:
-            Section {
-                SettingToggle(title: "First-person walk-through", note: "The 3D station view offers a walk-through from your eye level.",
-                              symbol: "eye", isOn: $store.settings.firstPerson)
-            } header: { Text("Settings") }
-        case .ar, .hiking:
-            EmptyView()
-        case .ski:
-            OutdoorSettings(sport: .ski)
-        case .mtb:
-            OutdoorSettings(sport: .mtb)
-        case .events:
-            Section {
-                SettingToggle(title: "Show events on the map", symbol: "calendar", isOn: layerBinding(.events))
-                NavigationLink(value: SettingsPlace.events) { SettingLabel(title: "All events", symbol: "list.bullet") }
-            } header: { Text("Settings") }
-            Section {
-                SettingToggle(title: "Blind or low vision", symbol: "eye", isOn: $store.settings.lowVision)
-                SettingToggle(title: "Free food", symbol: "fork.knife", isOn: $store.settings.freeFood)
-                SettingToggle(title: "Women’s groups", symbol: "person", isOn: $store.settings.women)
-                SettingToggle(title: "Adaptive sport", note: "Sport for disabled people.", symbol: "figure.roll",
-                              isOn: $store.settings.adaptiveSport)
-            } header: { Text("Events for you") } footer: {
-                Text("You see events matching any option you turn on, and language courses with “New to Switzerland”. With all off, you see every event.")
-            }
-        case .places:
-            let shown = MapGroup.placeGroups.filter(store.settings.shows).count
-            Section {
-                NavigationLink(value: SettingsPlace.mapLayers) {
-                    SettingValue(title: "Map layers", value: Text("\(shown) of \(MapGroup.placeGroups.count)"), symbol: "square.3.layers.3d")
-                }
-            } header: { Text("Settings") }
-        case .fares:
-            Section {
-                SettingToggle(title: "Trip history", note: "Save rides you confirm on this device for fare suggestions.", symbol: "ticket",
-                              isOn: $store.settings.fareTracking)
-                if store.settings.fareTracking {
-                    NavigationLink(value: SettingsPlace.fares) {
-                        SettingLabel(title: "Fare suggestions", note: fares.trips.isEmpty ? "See how your saved trips compare" : "\(fares.trips.count) saved trips",
-                                     symbol: "chart.bar")
-                    }
-                } else if !fares.trips.isEmpty { // (trips stay when they are no longer kept: they can be cleared from here)
-                    Button("Clear saved trips", role: .destructive) { clearTrips = true }
-                        .confirmationDialog(Text("Clear all confirmed trips saved on this device?"), isPresented: $clearTrips, titleVisibility: .visible) {
-                            Button("Clear saved trips", role: .destructive) {
-                                fares.clear()
-                                search.closeNotice() // (its "Undo" is of what is erased now)
-                            }
-                        }
-                }
-            } header: { Text("Settings") }
+        SetGroup {
+            SetSwitch(WebIcon.Preference.firstPerson, Text("First-person walk-through"), note: Text("In the 3D station view, a button to walk the way at eye height."),
+                      isOn: $store.settings.firstPerson)
         }
     }
+}
 
-    /// A switch for a map group.
-    private func layerBinding(_ group: MapGroup) -> Binding<Bool> {
-        Binding { store.settings.shows(group) } set: { store.settings.show(group, $0) }
+private struct EventPreferences: View {
+    @Environment(SettingsStore.self) private var store
+
+    var body: some View {
+        @Bindable var store = store
+        SetGroup {
+            SetSwitch(MapGroup.events.icon, Text("Events on the map"), note: MapGroup.events.note.map { Text(LocalizedStringKey($0)) }, isOn: $store.settings.shows(.events))
+            NavigationLink(value: SettingsPlace.events) { SetRow(WebIcon.K.list.on(Palette.navy), Text("All events")) { SetChevron() } }.buttonStyle(.setRow)
+        }
+        SetHead("Events for you")
+        SetGroup {
+            SetSwitch(WebIcon.Preference.lowVision, Text("Blind or low vision"), note: Text("Events and groups for blind and low-vision people."), isOn: $store.settings.lowVision)
+            SetSwitch(WebIcon.Event.food.on(Palette.tang), Text("Free food"), isOn: $store.settings.freeFood)
+            SetSwitch(WebIcon.Preference.women, Text("Women’s groups"), isOn: $store.settings.women)
+            SetSwitch(WebIcon.Event.sport.on(Palette.sun), Text("Adaptive sport"), note: Text("Sport for disabled people."), isOn: $store.settings.adaptiveSport)
+        }
+        SetFoot("You see events matching any option you turn on, and language courses with “New to Switzerland”. With all off, you see every event.")
+    }
+}
+
+private struct FarePreferences: View {
+    @Environment(SettingsStore.self) private var store
+    @Environment(FareStore.self) private var fares
+    @Environment(AppModel.self) private var app
+    @Environment(SearchStore.self) private var search
+    @State private var asksToClear = false
+
+    var body: some View {
+        @Bindable var store = store
+        SetGroup {
+            SetSwitch(WebIcon.Preference.tripHistory, Text("Trip history"), note: Text("Save rides you confirm on this device for fare suggestions."), isOn: $store.settings.fareTracking)
+            if store.settings.fareTracking {
+                Button { app.fareDialog = .suggestions } label: {
+                    SetRow(nil, Text("Fare suggestions"), note: fares.trips.isEmpty ? Text("See how your saved trips compare") : Text("\(fares.trips.count) saved trips")) { SetChevron() }
+                }
+                .buttonStyle(.setRow)
+            } else if !fares.trips.isEmpty { // (trips stay when they are no longer kept: they can be cleared from here)
+                SetAction("Clear saved trips") { asksToClear = true }
+                    .alert(Text("Clear all confirmed trips saved on this device?"), isPresented: $asksToClear) {
+                        Button("Clear saved trips", role: .destructive) {
+                            fares.clear()
+                            search.closeNotice() // (its "Undo" is of what is erased now)
+                        }
+                        Button("Cancel", role: .cancel) {}
+                    }
+            }
+        }
+    }
+}
+
+/// "Map layers": a row that opens the switches of the groups of places under it (`#setMapBox`). What is off is kept in `Settings.mapHidden`.
+private struct MapLayers: View {
+    @Environment(SettingsStore.self) private var store
+    @Environment(PlacesStore.self) private var places
+    @State private var isOpen = AddonsScreen.opensMapLayers
+
+    var body: some View {
+        @Bindable var store = store
+        let groups = MapGroup.placeGroups, shown = groups.filter(store.settings.shows).count
+        SetGroup {
+            Button { isOpen.toggle() } label: {
+                SetRow(WebIcon.Settings.mapLayers, Text("Map layers")) {
+                    SetValue(Text("\(shown) of \(groups.count)"))
+                    SetChevron().rotationEffect(.degrees(isOpen ? 90 : 0))
+                }
+            }
+            .buttonStyle(.setRow)
+            .accessibilityValue(isOpen ? Text("Expanded") : Text("Collapsed"))
+        }
+        if isOpen {
+            SetHead(Text("Shown on the map")) {
+                Button(shown == groups.count ? "Hide all" : "Show all") { store.settings.showPlaces(shown < groups.count) }
+            }
+            SetGroup {
+                ForEach(groups) { group in
+                    SetSwitch(group.icon, Text(LocalizedStringKey(group.label)), note: group.note.map { Text(LocalizedStringKey($0)) }, isOn: $store.settings.shows(group))
+                }
+            }
+            if places.failed { SetFoot(Text("Places could not be loaded.").foregroundStyle(Palette.alert)) }
+            SetFoot("Show these layers from the map menu.")
+            SetFoot("Sources, merged and shortened by us: © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors (ODbL), opentransportdata.swiss, SBB, Velospot, Kanton Bern, the cities of Bern, Zürich, Geneva, Luzern and Zug, Kanton Basel-Stadt and Stadt St.Gallen ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), and swisstopo (Amtliches Gebäudeadressverzeichnis) for addresses.")
+        }
+    }
+}
+
+extension Binding<Settings> {
+    /// The switch of a group on the map.
+    func shows(_ group: MapGroup) -> Binding<Bool> { Binding<Bool> { wrappedValue.shows(group) } set: { wrappedValue.show(group, $0) } }
+}
+
+/// "About this add-on", which opens what is under it (the web's `details`), with its triangle.
+private struct AboutAddon<Content: View>: View {
+    @Binding var isOpen: Bool
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button { isOpen.toggle() } label: {
+                HStack(spacing: 7) {
+                    Path { $0.addLines([CGPoint(x: 0, y: 0), CGPoint(x: 8, y: 4.5), CGPoint(x: 0, y: 9)]) }.fill().frame(width: 8, height: 9).rotationEffect(.degrees(isOpen ? 90 : 0))
+                    Text("About this add-on").type(14, line: 19.6)
+                }
+                .frame(minHeight: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(.feltPlain)
+            .accessibilityValue(isOpen ? Text("Expanded") : Text("Collapsed"))
+            if isOpen { content }
+        }
+        .foregroundStyle(Palette.barText)
     }
 }

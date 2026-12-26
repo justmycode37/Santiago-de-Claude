@@ -133,7 +133,7 @@ enum OutsideMemory {
 extension OutsidePlace {
     init(_ s: SavedPlace) {
         let role: Role = s.role == .home ? .home : s.role == .work ? .work : .star
-        self.init(id: role == .star ? s.id : role.rawValue, role: role, title: role == .star ? s.label : AppText.string(s.role.name), detail: s.detail, symbol: s.searchIcon.symbol)
+        self.init(id: role == .star ? s.id : role.rawValue, role: role, title: role == .star ? s.label : AppText.string(s.role.name), detail: s.detail, symbol: s.symbol)
     }
 }
 

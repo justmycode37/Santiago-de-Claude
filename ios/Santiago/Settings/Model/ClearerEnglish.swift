@@ -101,7 +101,7 @@ nonisolated enum ClearerEnglish {
         "Copy": "Copy text",
         "Delete": "Delete this",
         "Edit": "Edit this",
-        "Explore": "Explore the area",
+        "Get": "Get this add-on",
         "Hold": "Press and hold",
         "On": "Turned on",
         "Off": "Turned off",

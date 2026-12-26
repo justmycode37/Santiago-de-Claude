@@ -37,6 +37,10 @@ final class TrackingStore {
     /// "Have you been to …?", before a new way leaves a via out.
     private(set) var question: ViaQuestion?
     private(set) var isReplanning = false
+    /// The vias they have changed to, until the way by them is there or it stays as it was, and how many behind them that leaves out.
+    private(set) var coming: (vias: [JourneyVia], behind: Int)?
+    /// What the trip goes through, with a change that is still being planned.
+    var vias: [JourneyVia] { coming?.vias ?? own?.via?.all ?? [] }
     /// The journey that was followed when the app was ended: go on with it?
     private(set) var leftOff: KeptTrip?
     /// They wanted to, but it is not offered any more: its alarms are all that is left of it.
@@ -52,6 +56,8 @@ final class TrackingStore {
     var isAsking: Bool { leftOff != nil || question != nil || offer != nil }
     /// GPS is not available (denied or restricted): the trip is followed by its timetable.
     var gpsOff: Bool { !app.location.isAuthorized }
+    /// …and they have said so: they are not being asked.
+    var isRefused: Bool { gpsOff && app.location.authorization != .notDetermined }
     /// The app may know only roughly where they are: a fix says nothing of the way.
     var gpsRough: Bool { app.location.isAuthorized && !app.location.isPrecise }
     let camera: FollowCamera
@@ -147,7 +153,7 @@ final class TrackingStore {
     private(set) var firstUnboarded = 0
     private var settings: Settings { app.settings.settings }
     /// How they walk and change, by the settings as they are now.
-    private var walking: TripFollower.Options { .init(walkKmh: settings.walkKmh, plan: settings.planOptions, extraMin: settings.extraChangeMin) }
+    var walking: TripFollower.Options { .init(walkKmh: settings.walkKmh, plan: settings.planOptions, extraMin: settings.extraChangeMin) }
 
     // MARK: Start and stop
 
@@ -328,7 +334,7 @@ final class TrackingStore {
         (journeyID, trip, guidance, place, offer, question, stale) = (nil, nil, nil, nil, nil, nil, nil)
         (share, isByPosition, isArrived, isReplanning, wantsReplan) = (0, false, false, false, false)
         (currentStep, mapProgress, mapWays, mapFromTraveller) = (nil, nil, [:], [])
-        (riding, firstUnboarded, anotherWayBy, network) = ([], 0, nil, NetworkWatch())
+        (riding, firstUnboarded, anotherWayBy, network, coming) = ([], 0, nil, NetworkWatch(), nil)
         forgetFocus()
         (app.journeys.followedID, app.journeys.followedTrip) = (nil, nil)
         app.location.onFix = nil
@@ -658,7 +664,7 @@ final class TrackingStore {
 
     /// "Update route": plans on from the vehicle they are on.
     func takeOffer() {
-        guard let o = ride.take(), follower != nil else { return }
+        guard coming == nil, let o = ride.take(), follower != nil else { return }
         showOffer()
         askVias(onBoard: true) { [weak self] been in self?.take(o, been: been) }
     }
@@ -709,7 +715,7 @@ final class TrackingStore {
         journeys.replan(next, isFromHere: isFromHere, leaving: leaving)
         await journeys.settled()
         guard isMine() else { return false }
-        isReplanning = false
+        (isReplanning, coming) = (false, nil)
         if journeys.wentBack { return false } // (it has said so)
         guard journeys.phase == .loaded, let id = journeys.selected?.id else { journeys.say(JourneyTrip.Message.stays); return false }
         goOn(id, for: next)
@@ -718,27 +724,23 @@ final class TrackingStore {
 
     // MARK: Other stops on the way
 
-    /// The vias still to come, to be changed, and how many look done with.
-    struct ViasAhead: Identifiable {
-        /// Whose they are: with another journey or other vias they are no longer the ones to change.
-        struct ID: Hashable {
-            let journey: String?
-            let vias: [JourneyVia]
-        }
-        let id: ID
-        var vias: [JourneyVia], behind: Int
-    }
-    var viasID: ViasAhead.ID { .init(journey: journeyID, vias: own?.via?.all ?? []) }
-    func viasAhead() -> ViasAhead {
-        let behind = follower.map { $0.viasBehind(onBoard: $0.aboard(now: now) != nil, now: now) } ?? 0
-        return ViasAhead(id: viasID, vias: own?.after(behind).via?.all ?? [], behind: behind)
+    /// A stop on the way more, after those still ahead (`putVia` of src/app/trip-ends.ts). What they rode past is not gone back to for it.
+    func addVia(_ place: JourneyEnd) {
+        guard let f = follower else { return }
+        let behind = coming?.behind ?? f.viasBehind(onBoard: f.aboard(now: now) != nil, now: now)
+        var ahead = coming?.vias ?? own?.after(behind).via?.all ?? []
+        guard ahead.count < JourneyVia.most else { return }
+        ahead.put(place, isMore: true)
+        changeVias(ahead, behind: behind)
     }
 
     /// The trip goes on by these vias (`replanVia` of src/app/pill.ts): from the vehicle they are on, else from where they are, without a position from the
-    /// stop they got off at; one that has not begun leaves when it did. With no way on the journey stays as it was, with the vias it had.
-    /// - Parameter behind: so many were not offered to be changed (`viasAhead`); one passed since is taken off too
-    func changeVias(_ vias: [JourneyVia], behind: Int) {
-        guard let f = follower, let own, !isReplanning else { return }
+    /// stop they got off at; one that has not begun leaves when it did. With no way on the journey stays as it was, with the vias it had. A later change wins.
+    /// - Parameter behind: so many of the trip's are left out of them already, as they are behind; one passed since is taken off too
+    func changeVias(_ vias: [JourneyVia], behind known: Int? = nil) {
+        guard let f = follower, let own, vias != self.vias, JourneyVia.chain(vias)?.isValid != false else { return }
+        let behind = known ?? coming?.behind ?? 0
+        coming = (vias, behind)
         let old = own.via?.all ?? [], isAboard = f.aboard(now: now) != nil, been = max(behind, f.viasBehind(onBoard: isAboard, now: now))
         let gone = old.prefix(been).map(\.place.title), here = old.indices.contains(been) ? old[been].place : nil
         // (of one they are at, and leave in, they are asked: from so near the engine plans nothing through it)
@@ -747,10 +749,13 @@ final class TrackingStore {
         }
     }
     private func goOn(by vias: [JourneyVia], without gone: [String]) {
-        guard follower != nil, let changed = own?.by(vias), !isReplanning else { return }
-        (isReplanning, ride.isTaking) = (true, false)
+        guard follower != nil, let changed = own?.by(vias) else { return }
+        let wasReplanning = isReplanning
+        (isReplanning, ride.isTaking, coming) = (true, false, (vias, gone.count))
         findWay { [weak self] isMine in
-            guard let self, let f = follower else { return }
+            // (the journeys that were asked for before must not come on top of these)
+            if wasReplanning, self?.follower?.aboard(now: now) != nil { await self?.app.journeys.settled() }
+            guard isMine(), let self, let f = follower else { return }
             let at = f.surePlace(now: now), hasFound: Bool
             var next = changed.ahead(on: f.trip, place: at.place, here: at.here, now: now)
             if let on = f.aboard(now: now) {
@@ -776,7 +781,7 @@ final class TrackingStore {
             offer = try await journeys.planOnboard(t, at: asked, lastSeq: on.lastSeq, nextSeq: on.nextSeq, of: next)
         } catch { refusal = JourneyPlanner.viaRefusal(error) }
         guard isMine() else { return false }
-        isReplanning = false
+        (isReplanning, coming) = (false, nil)
         guard let offer else { journeys.say(refusal ?? JourneyTrip.Message.stays); return false }
         journeys.showOnboard(offer, of: next)
         goOn(offer.journey.id, for: next)
@@ -835,28 +840,28 @@ final class TrackingStore {
 
     // MARK: The map
 
-    /// "Back to where you are" has something to go to.
-    var canGoBack: Bool { isTracking && camera.state != .on && !gpsOff && !gpsRough }
+    /// The map is not where they are ("Recenter").
+    var canGoBack: Bool { isTracking && camera.state != .on }
+    /// "Back to where you are" (`startFollowing` of src/app/journey-actions.ts); without a position where the trip goes on.
+    func goBack() {
+        camera.start()
+        app.detent = .low
+    }
 
     /// The step the map looks at in place of them.
     private(set) var focus: StepFocus?
-    /// A step on the map; nil: the map comes back to the traveller.
-    func look(at f: StepFocus?) {
+    /// A step on the map.
+    func look(at f: StepFocus) {
         guard let trip else { return }
         focus = f
-        guard let f else {
-            app.journeys.focusedPart = nil
-            if camera.state != .on { camera.start() }
-            return
-        }
         app.journeys.focusedPart = trip.part(ofStep: f.step)
         camera.pause()
-        if app.detent == .large { app.detent = .half }
+        if app.detent == .full { app.detent = .mid }
         if let n = f.direction, case let all = trip.directions(f.step), all.indices.contains(n), !all[n].coordinates.isEmpty {
             app.map.fit(all[n].coordinates, maxZoom: 18.5)
         } else if f.platform, let at = trip.steps[f.step].depAt?.coordinate {
-            app.map.show(at, zoom: 18)
-        } else { app.map.fit(trip.coordinates(ofStep: f.step), maxZoom: 17) }
+            app.map.show(at, zoom: 18.5, takes: 0.7)
+        } else { app.map.fit(trip.coordinates(ofStep: f.step), maxZoom: trip.nearest(ofStep: f.step)) }
     }
     /// The trip has gone on, or the map is somebody else's: it stays where it is.
     func forgetFocus() {

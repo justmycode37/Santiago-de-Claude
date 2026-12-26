@@ -9,11 +9,7 @@ enum SearchScenes {
 
     static let all: [String: DebugScene.Run] = [
         // the search with answers of its own, for SantiagoUITests
-        "search-stand-in": { app, addon in
-            app.settings.settings.liveVehicles = false
-            if let addon = Addon(rawValue: addon) { OutdoorScenes.addons?.install(addon) }
-        },
-        "search-start": { app, _ in fill(); start(app) },
+        "search-stand-in": { _, addon in if let addon = Addon(rawValue: addon) { OutdoorScenes.addons?.install(addon) } },
         "search-first": { app, _ in start(app) },
         "search-newcomer": { app, _ in app.settings.settings.newcomer = true; start(app) },
         // search:Bern Gleis 7
@@ -21,23 +17,24 @@ enum SearchScenes {
         "search-place": { app, _ in fill(); type(app, "Migros Marktgasse") },
         "search-category": { app, _ in type(app, "pharmacy") },
         "search-none": { app, _ in type(app, "xqzvkw") },
+        "search-from": { app, _ in fill(); app.open(.journeys); store?.begin(.from) },
         "search-set-home": { app, _ in store?.startAssigning(.home) },
         "search-pick-on-map": { app, _ in store?.startAssigning(.home); store?.pickOnMap(.saved(.home)) },
         // list:restaurants
         "list": { app, key in list(app, key) },
         "list-open-now": { app, key in
             list(app, key)
-            await until { store?.list?.loading == false }
+            await until { store?.list != nil }
             store?.showOpenOnly(true)
         },
         "list-search-area": { app, key in
             list(app, key)
-            await until { store?.list?.loading == false }
+            await until { store?.list != nil }
             store?.mapMovedByHand()
         },
         // place:Zytglogge
         "place": { app, name in await card(app, name.isEmpty ? "Restaurant Kornhauskeller Bern" : name) },
-        "place-full": { app, name in await card(app, name.isEmpty ? "Restaurant Kornhauskeller Bern" : name); app.detent = .large },
+        "place-full": { app, name in await card(app, name.isEmpty ? "Restaurant Kornhauskeller Bern" : name); app.detent = .full },
         // a sight, with no network needed (for SantiagoUITests)
         "place-sight": { app, _ in
             app.settings.settings.liveVehicles = false
@@ -47,27 +44,40 @@ enum SearchScenes {
             store?.openCard(r)
         },
         "place-stop": { app, _ in await card(app, "Bern, Zytglogge", stop: true) },
+        // the card with the list it is from behind it: place-of-list:restaurants
+        "place-of-list": { app, key in
+            list(app, key)
+            await until { store?.list != nil }
+            if let r = store?.list?.places.first { store?.select(r) }
+        },
         "place-map": { app, _ in // one of the add-on "Places on the map", with all it can say
             var x = MapPlaceDetails()
             (x.a, x.h, x.f, x.pr, x.w, x.tw, x.e, x.c) = ("Bahnhofplatz 10, 3011 Bern", "Mo-Su 05:00-24:00", "mixed", "CHF 1.00", "yes", "yes", 1, 1)
             (x.ft, x.l, x.d, x.o) = ("Behinderten-WC Fr. 1.-- oder Eurokey, Multifunktions-WC gratis", "-1", "Shown at the middle of the station, the exact spot is not recorded. · À côté des ascenseurs", "SBB")
             let category = MapPlaceCategory(group: "toilets", glyph: "wc", rank: 2, label: "Public toilet")
-            app.open(.place(MapPlace(tile: "scene", index: 0, row: PlaceRow(lon: 7.4391, lat: 46.9489, cat: 0, name: nil, details: x), category: category).appPlace(sources: ["OpenStreetMap"])))
-            app.detent = .large
+            let place = MapPlace(tile: "scene", index: 0, row: PlaceRow(lon: 7.4391, lat: 46.9489, cat: 0, name: nil, details: x), category: category)
+            app.map.setCamera(center: place.coordinate, zoom: 16.5, duration: 0)
+            app.open(.mapPlace(place.appPlace(sources: ["OpenStreetMap"])))
         },
-        "place-pin": { app, _ in store?.dropPin(at: .init(latitude: 46.9512, longitude: 7.4386)) },
-        "saved-bar": { _, _ in fill() },
+        "place-shop": { app, _ in // one with a name, hours and ways to reach it
+            var x = MapPlaceDetails()
+            (x.a, x.h, x.p, x.u, x.w) = ("Marktgasse 40, 3011 Bern", "Mo-Fr 08:00-18:30; Sa 08:00-17:00", "+41 31 311 00 00", "https://www.sbb.ch/bern", "yes")
+            let category = MapPlaceCategory(group: "health", glyph: "cross", rank: 1, label: "Pharmacy")
+            let place = MapPlace(tile: "scene", index: 1, row: PlaceRow(lon: 7.4448, lat: 46.9480, cat: 0, name: "Rathaus Apotheke", details: x), category: category)
+            app.map.setCamera(center: place.coordinate, zoom: 16.5, duration: 0)
+            app.open(.mapPlace(place.appPlace(sources: ["OpenStreetMap"])))
+        },
+        "pin-menu": { app, _ in store?.pressed(at: .init(latitude: 46.9512, longitude: 7.4386)) },
         "saved-undo": { _, _ in
             fill()
             if let s = store?.saved.favs.first { store?.removeSaved(s) }
         },
         "saved-places": { _, _ in fill(); store?.page = .saved },
-        "search-history": { _, _ in fill(); store?.page = .history },
     ]
 
-    /// In the scenes "search-stand-in" and "timetable-stand-in" the app's place search: two sights, one station for all else, and no network.
+    /// In the scene "search-stand-in" the app's place search: two sights, one station for all else, and no network.
     static var standIn: PlaceSearch? {
-        guard ["search-stand-in", "timetable-stand-in"].contains(DebugScene.requested?.name) else { return nil }
+        guard DebugScene.requested?.name == "search-stand-in" else { return nil }
         return PlaceSearch(engine: FewPlaces(), web: SearchWeb { _, _ in throw URLError(.notConnectedToInternet) }, memory: AnswerMemory(), pictures: WikidataMemory())
     }
 
@@ -95,7 +105,7 @@ enum SearchScenes {
         func reverse(_ r: Kante_V1_ReverseRequest) async throws -> Kante_V1_Place { throw KanteError(reason: .off) }
     }
 
-    private static func start(_ app: AppModel) { app.searching = true }
+    private static func start(_ app: AppModel) { store?.begin() }
 
     private static func type(_ app: AppModel, _ text: String) {
         start(app)
@@ -202,13 +212,11 @@ private struct SearchPreview<Content: View>: View {
 #Preview("Place list, large text") {
     SearchPreview { PlaceListView(list: PlaceList(title: "Restaurants", text: "restaurant", places: SearchScenes.places)) }.dynamicTypeSize(.accessibility5)
 }
-#Preview("Place list, loading") { SearchPreview { PlaceListView(list: PlaceList(title: "Restaurants", text: "restaurant", loading: true)) } }
 #Preview("Place list, none") { SearchPreview { PlaceListView(list: PlaceList(title: "Restaurants", text: "restaurant", openNow: true)) } }
 #Preview("Place card") { SearchPreview { PlaceSheet(place: SearchScenes.places[0].appPlace) } }
 #Preview("Place card, dark, large text") {
     SearchPreview { PlaceSheet(place: SearchScenes.places[0].appPlace) }.dynamicTypeSize(.accessibility3).preferredColorScheme(.dark)
 }
 #Preview("Saved places") { SearchPreview { NavigationStack { SavedPlacesScreen() } } }
-#Preview("Search history") { SearchPreview { NavigationStack { SearchHistoryScreen() } } }
-#Preview("Saved bar") { SearchPreview { SavedPlacesBar() } }
+#Preview("Saved chips") { SearchPreview { SavedChips() } }
 #endif

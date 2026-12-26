@@ -233,7 +233,7 @@ nonisolated struct Journey: Identifiable, Sendable {
     var timetabledArrival: UInt32
     /// Seconds waited before a walk after the last ride (an entrance that opens later), by the walk's place in `parts`.
     var waits: [Int: Int] = [:]
-    /// Planned without the via: it was too close to the start or the destination.
+    /// Planned without its only via: it was too close to the start or the destination.
     var viaLeftOut = false
     /// The engine's walks where the parts have a station's own way in their place (`setWalk`), by part.
     var engineWalks: [Int: Kante_V1_Walk] = [:]

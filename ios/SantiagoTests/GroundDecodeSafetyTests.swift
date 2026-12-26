@@ -47,7 +47,7 @@ import Testing
 
     private static func realStyle(_ dark: Bool) throws -> GroundStyle {
         let data = try RepoFiles.data("ios/Santiago/Resources/Data/Map/\(dark ? "ground-dark" : "ground-light").json")
-        return try GroundStyle(data).world(dark: dark)
+        return try GroundStyle(data).world
     }
 
     private static func sha256(_ ptr: UnsafeRawPointer, count: Int) -> String {
@@ -237,8 +237,8 @@ import Testing
         let raw = UnsafeMutableRawPointer.allocate(byteCount: size, alignment: 16)
         defer { raw.deallocate() }
         let mem = GroundMaker.Memory(to: raw)
-        let drawer = GroundDrawing([false: style])
-        _ = await drawer.map(page, dark: false, base: blob, relief: nil, mem)
+        let drawer = GroundDrawing([.init(): style])
+        _ = await drawer.map(page, .init(), base: blob, relief: nil, mem)
         // Verify `clear()` and `photos()` clear the water alpha byte.
         await drawer.clear()
         _ = await GroundDrawing.photos([], mem)
@@ -264,8 +264,8 @@ import Testing
             let decoded = try VectorSource(name: "base").decode(wrapLayer(layer), TileKey(14, 8551, 5789)), blob = try #require(decoded)
             let size = GroundPages.full * GroundPages.full * 4, raw = UnsafeMutableRawPointer.allocate(byteCount: size, alignment: 16)
             defer { raw.deallocate() }
-            let drawer = GroundDrawing([false: try Self.realStyle(false)])
-            _ = await drawer.map(TileKey(17, 8551 * 8 + 3, 5789 * 8 + 3), dark: false, decks: decks, base: blob, relief: nil, GroundMaker.Memory(to: raw))
+            let drawer = GroundDrawing([.init(): try Self.realStyle(false)])
+            _ = await drawer.map(TileKey(17, 8551 * 8 + 3, 5789 * 8 + 3), .init(), decks: decks, base: blob, relief: nil, GroundMaker.Memory(to: raw))
         }
     }
 
@@ -317,7 +317,7 @@ import Testing
     @Test func fuzzedVectorTilesNeverCrash() async throws {
         let good = GroundStyleTests.tile()
         let style = try Self.realStyle(false)
-        let drawer = GroundDrawing([false: style])
+        let drawer = GroundDrawing([.init(): style])
         let page = TileKey(16, 34321, 22949)
         let size = GroundPages.full * GroundPages.full * 4
         let raw = UnsafeMutableRawPointer.allocate(byteCount: size, alignment: 16)
@@ -343,7 +343,7 @@ import Testing
             _ = try? VectorTile.only(["transportation", "water"], of: mut)
             if let vt = try? VectorTile(mut), !vt.layers.isEmpty,
                let blob = try? VectorSource(name: "base").decode(mut, page) {
-                _ = await drawer.map(page, dark: false, base: blob, relief: nil, mem)
+                _ = await drawer.map(page, .init(), base: blob, relief: nil, mem)
             }
         }
 
@@ -395,7 +395,7 @@ import Testing
         let decks = BridgeIndex(try #require(BridgeFile(bridgeData)))
         let decoded = try VectorSource(name: "base").decode(raw, TileKey(14, 8551, 5789))
         let blob = try #require(decoded)
-        let drawer = GroundDrawing([false: lightStyle, true: darkStyle])
+        let drawer = GroundDrawing([.init(): lightStyle, .init(isDark: true): darkStyle])
         let pxBytes = GroundPages.full * GroundPages.full * 4
         let rawBuf = UnsafeMutableRawPointer.allocate(byteCount: pxBytes, alignment: 16)
         defer { rawBuf.deallocate() }
@@ -403,7 +403,7 @@ import Testing
 
         func drawHash(_ key: TileKey, dark: Bool, decks: BridgeIndex?) async -> String {
             memset(rawBuf, 0, pxBytes)
-            _ = await drawer.map(key, dark: dark, decks: decks, base: blob, relief: nil, mem)
+            _ = await drawer.map(key, .init(isDark: dark), decks: decks, base: blob, relief: nil, mem)
             return Self.sha256(rawBuf, count: pxBytes)
         }
 
@@ -445,9 +445,6 @@ import Testing
                             !l.isArea ? ("width", l.width) : nil,
                             !l.isArea ? ("blur", l.blur) : nil,
                             !l.isArea ? l.dash.map { ("dash", $0) } : nil,
-                            !l.isArea ? l.metres.map { ("metres", $0) } : nil,
-                            !l.isArea ? l.round?.filter.map { ("round.filter", $0) } : nil,
-                            !l.isArea ? l.round.map { ("round.width", $0.width) } : nil,
                         ].compactMap { $0 }
 
                         let memos = namedRules.map { ($0.0, $0.1, GroundDrawing.RuleMemo<MapValue>(rules: [$0.1], zoom: zoom, layer: layer, isOpen: isOpen)) }

@@ -1,14 +1,14 @@
 import CoreLocation
 import SwiftUI
 
-/// Every stop of Switzerland (src/app/platforms.ts, docs/stop-positions.md): large stations from far, all stops from zoom
-/// 14, each platform and bay with its number from zoom 17. A tap on a stop opens its departures, on an edge that edge's.
+/// The stops (src/app/platforms.ts, docs/stop-positions.md): swisstopo's own signs for them on the ground are what one sees and taps, and from zoom 17 each
+/// platform and bay is a dot with its number. In 3D, where the ground is drawn without signs, and for VoiceOver they are ours. A tap on a stop opens its
+/// departures, on an edge that edge's.
 final class StopsMapLayer: MapLayer {
     private let app: AppModel, store: StopStore
     private var surface: MapSurface?
     /// What the other layers leave of them (`MapSurface.setStops`).
     private var left = MapStops.all
-    private var openID: String?
     private var last = StopIndex.Last()
 
     init(app: AppModel, store: StopStore) {
@@ -22,7 +22,6 @@ final class StopsMapLayer: MapLayer {
             guard let self else { return }
             _ = store.index?.pack.count
             left = app.map.shownStops
-            openID = switch app.mapPath.last { case .departures(let p), .place(let p): p.id; default: nil }
             draw()
         }
         Task { await store.load() }
@@ -33,78 +32,62 @@ final class StopsMapLayer: MapLayer {
         last.clear()
     }
     func cameraSettled(_ viewport: MapViewport) { draw() }
+    func groundChanged() { draw() }
 
     private func draw() {
         guard let surface, let view = surface.viewport, let index = store.index else { return }
-        let z = view.zoom, box = view.bounds.padded(0.15), detail = last.detail(zoom: z, in: box), near = detail.edges
-        guard left == .all || (left == .edges && near) else {
+        let z = view.zoom, box = view.bounds.padded(0.15), detail = last.detail(zoom: z, in: box)
+        let signs = left == .all && (!surface.host.showsFlat || UIAccessibility.isVoiceOverRunning), edges = left != .none && detail.edges
+        guard signs || edges else {
             last.clear()
             surface.setMarkers([])
             return
         }
-        let shown = index.select(in: box, zoom: z, detail: detail), perMetre = 1 / MapZoom.metresPerPoint(zoom: z, latitude: view.center.latitude)
         var out: [MapMarker] = []
-        for (n, e) in shown.enumerated() {
-            let stop = index.pack.stop(at: Int(e.stop)), id = "stop:\(stop.uic)", rail = e.mode == .train
-            let named = rail || detail.signs, middle = e.coordinate
-            var name = left == .all && named ? stop.name : nil
-            var style = MapNameStyle(size: rail ? 13 : 11, weight: rail ? .semibold : .medium, ink: 0x176B87, darkInk: 0x65B5CE, maxWidth: 130, lines: 2,
-                                     sides: [.right, .below, .left, .above])
-            // (which stops there are is chosen when the map comes to rest: zoomed out quickly, those that are not there from so far away would lie in a heap until then)
-            let zooms = openID == id ? ZoomSpan.all : ZoomSpan(from: StopIndex.Detail.from(e, isAlone: true))
-            var signShown = true
-            if near {
-                // each edge with its number; the stop's own sign only where it stands clear of them
-                let radius = { (ref: String) -> CGFloat in
-                    let r = ZoomCurve([(17, ref.isEmpty ? 4 : 7), (19, ref.isEmpty ? 6 : 11)]).value(at: z)
-                    return CGFloat((r * 2).rounded() / 2)
-                }
-                let away = stop.edges.map { LiveGeo.distM($0.coordinate, middle) * perMetre }
-                signShown = left == .all && !e.isCrowded && (away.min() ?? .infinity) > 26 && view.bounds.contains(middle)
-                // (the name goes to an edge in view: a large station's middle may be far outside)
-                let closest = away.indices.filter { view.bounds.contains(stop.edges[$0].coordinate) }.min { away[$0] < away[$1] }
+        for (n, e) in index.select(in: box, zoom: z, detail: detail).enumerated() {
+            let stop = index.pack.stop(at: Int(e.stop)), id = "stop:\(stop.uic)"
+            if edges {
                 for (k, edge) in stop.edges.enumerated() where box.contains(edge.coordinate) {
-                    var m = MapMarker(id: "\(id)#\(k)", coordinate: edge.coordinate, icon: .edge(edge.ref, radius: radius(edge.ref)))
+                    var m = MapMarker(id: "\(id)#\(k)", coordinate: edge.coordinate, icon: .edge(edge.ref))
+                    (m.scale, m.fade) = (edge.ref.isEmpty ? Self.plain : Self.numbered, Self.comes)
                     m.band = .stops
                     m.order = 0.3
                     m.rank = .stop
-                    // (a large station's many would lie in a heap: one is enough on the way)
-                    let isAlone = !signShown && k == closest
-                    m.zooms = isAlone ? zooms : ZoomSpan(from: StopIndex.Detail.from(e, isAlone: false))
+                    // (which there are is chosen when the map comes to rest: zoomed out quickly, a large station's many would lie in a heap until then)
+                    m.zooms = ZoomSpan(from: StopIndex.Detail.from(e, isAlone: false))
                     m.spoken = edge.ref.isEmpty ? stop.name : "\(stop.name), \(e.mode.noun) \(edge.ref)"
-                    if isAlone, let name {
-                        style.sides = [.below, .right, .left, .above]
-                        m.name = name
-                        m.isStation = rail
-                        m.nameStyle = style
-                        m.importance = Double(n)
-                    }
                     out.append(m)
                 }
-                if !signShown { name = nil }
             }
-            guard signShown else { continue }
-            var m = MapMarker(id: id, coordinate: middle, icon: rail ? .station(detail.from >= 14 ? 12 : 10) : .stopDot(named ? 9 : 7))
-            m.name = name
-            m.isStation = rail && name != nil
-            m.nameStyle = style
+            guard signs, !(edges && e.isCrowded) else { continue }
+            let rail = e.mode == .train
+            var m = MapMarker(id: id, coordinate: e.coordinate, icon: rail ? .station : .stopDot)
             m.importance = Double(n)
             m.band = .stops
-            m.order = rail ? 0.25 : named ? 0.2 : 0.1
-            m.selected = openID == id
+            m.order = rail ? 0.25 : 0.2
             m.rank = .stop
-            m.zooms = zooms
+            m.zooms = ZoomSpan(from: StopIndex.Detail.from(e, isAlone: true))
             m.spoken = stop.name
             out.append(m)
         }
         surface.setMarkers(out)
     }
+    /// The dots grow from zoom 17 to 19, and fade in as they come.
+    private static let numbered = ZoomCurve([(17, 7 / 11), (19, 1)]), plain = ZoomCurve([(17, 4 / 6), (19, 1)]), comes = ZoomCurve([(17, 0), (17.4, 1)])
+
+    /// Swisstopo's sign for a stop near the finger.
+    func hits(at point: CGPoint) -> [MapHit<String>] {
+        guard left == .all, let index = store.index, let s = surface?.host.groundStop(at: point, within: Self.reach) else { return [] }
+        guard let stop = index.pack.stop(uic: s.uic) ?? index.pack.stops(near: s.at, within: Self.near).first?.stop else { return [] }
+        return [MapHit(rank: .stop, distance: s.distance, target: "stop:\(stop.uic)", centre: s.distance)]
+    }
+    /// Points from the finger; metres to a stop of the timetable where swisstopo's number is none of its.
+    private static let reach = 16.0, near = 150.0
 
     func tapped(_ id: String, at coordinate: CLLocationCoordinate2D) {
         let parts = id.split(separator: "#")
         guard let uic = parts.first.flatMap({ Int($0.dropFirst("stop:".count)) }), let stop = store.index?.pack.stop(uic: uic) else { return }
         let edge = parts.count > 1 ? Int(parts[1]).flatMap { stop.edges.indices.contains($0) ? stop.edges[$0] : nil } : nil
-        if case .departures? = app.path.last { app.path.removeLast() }
         app.open(.departures(stop.place(edge: edge)))
     }
 }

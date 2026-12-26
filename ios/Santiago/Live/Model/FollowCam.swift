@@ -52,8 +52,6 @@ nonisolated enum FollowCam {
         var bearing: Double?
         /// The ride under way: from boarding to getting off (m), and its stops.
         var span: (metres: Double, stops: Int)?
-        /// On foot: how far it is to the next bend of the way (m).
-        var bend: Double?
         /// Nothing newer has come for a while: good enough to stay at, not to go to.
         var isOld = false
     }
@@ -103,29 +101,6 @@ nonisolated enum FollowCam {
     static func lineBearing(_ line: LiveLine, atKm km: Double) -> Double? {
         guard let a = line.point(atKm: km), let b = line.point(atKm: km + 0.025), LiveGeo.distKm(a, b) > 0.008 else { return nil }
         return LiveGeo.bearing(a, b)
-    }
-
-    /// How far along the line from km it is to its first bend (m), nil: it goes straight on for as far as one could see.
-    static func bend(_ line: LiveLine, fromKm km: Double, within: Double = 400) -> Double? {
-        guard let there = lineBearing(line, atKm: km) else { return nil }
-        return stride(from: 10, through: within, by: 10).first { m in lineBearing(line, atKm: km + m / 1000).map { LiveGeo.turn($0, there) >= 35 } == true }
-            .map { $0 + 25 } // (`lineBearing` looks so far on)
-    }
-
-    /// How close on foot, for the next bend to be seen from where they are: a little further away than usual, not so far that the way is no longer
-    /// one to walk by.
-    /// - Parameter seen: how much of the way ahead `walkZoom` shows (m)
-    static func walkZoom(bend: Double?, seen: Double) -> Double {
-        guard let bend, seen > 0, bend > seen else { return walkZoom }
-        let out = log2(bend / seen)
-        return out <= 1 ? walkZoom - out : walkZoom
-    }
-
-    /// How much ground there is from a point `below` points under the middle of a map `height` points high to one `above` points over it (m).
-    static func ahead(below: Double, above: Double, height: Double, zoom: Double, latitude: Double, pitch: Double) -> Double {
-        let away = height / MapZoom.viewPerDistance, tilt = pitch * LiveGeo.rad, m = MapZoom.metresPerPoint(zoom: zoom, latitude: latitude)
-        func ground(_ y: Double) -> Double { m * y * away / max(1, away * cos(tilt) - y * sin(tilt)) } // (up is ahead)
-        return ground(above) - ground(-below)
     }
 
     /// How close: nearer on foot; on a short ride of up to four stops, as close as shows the whole of it. `spanM`: from boarding to getting off.

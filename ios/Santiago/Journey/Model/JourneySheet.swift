@@ -36,6 +36,7 @@ nonisolated struct StepNote: Hashable, Sendable {
     enum Icon: Sendable { case alert, info, clock, shelter, temperature, stay, join }
     var icon: Icon?
     var warning = false
+    var isSevere = false
     var text: String
     /// Written by an operator or the engine, in a language of its own (`OperatorTexts`).
     var isOperators = false
@@ -113,7 +114,7 @@ nonisolated struct WalkItem: Sendable {
     var stepFree: Bool
     /// Said by itself when it is not easy.
     var spare: SpareLine?
-    /// The ride after the via is missed.
+    /// The ride after a via is missed.
     var onward: SpareLine?
     var notes: [StepNote]
     var overMaximum: SpareLine?
@@ -144,8 +145,6 @@ nonisolated struct LadderItem: Sendable {
     var step: Int
     var from: ShownLine
     var to: ShownLine
-    /// The ride left, the ride boarded does not run.
-    var fromCancelled: Bool, toCancelled: Bool
     var headsign: String
     var rows: [Row]
     var features: [String]
@@ -210,7 +209,6 @@ nonisolated struct RideItem: Sendable {
     var headsign: String
     var board: Board
     var trouble: String?
-    var isCancelled: Bool
     var split: StepNote?
     var notes: [StepNote]
     /// No live times: "Timetable".
@@ -366,7 +364,6 @@ nonisolated extension JourneyTimeline {
         let works = stops.filter { $0.planned || $0.spareS >= 0 }, planned = stops.first(where: \.planned) ?? works[0]
         let folds = works.count > 2, ends = stops[stops.count - 1].alight.stopName == leg.headsign
         let spare = spare(at: i, now: c.now), warning = spare.flatMap { $0.easy ? nil : SpareLine($0) }, feats = features(i, c)
-        func isOff(_ r: JourneyRide) -> Bool { r.trouble() == .cancelled }
         func row(_ s: Kante_V1_ChangeStop, last: Bool) -> LadderItem.Row {
             let arr = s.alight.live(arrival: true), dep = s.board.live(arrival: false), works = s.planned || s.spareS >= 0
             let gone = !works && dep != nil && arr != nil && dep! < arr!, here = s.alight.stopName, board = s.board.stopName
@@ -387,7 +384,7 @@ nonisolated extension JourneyTimeline {
             }
             if folds { rows.append(.fold(more: false, text: String(localized: "Fewer stops"))) }
         }
-        return LadderItem(step: i, from: la, to: lb, fromCancelled: isOff(a), toCancelled: isOff(b), headsign: b.headsign, rows: rows, features: feats.text, stepFree: feats.stepFree, warning: warning,
+        return LadderItem(step: i, from: la, to: lb, headsign: b.headsign, rows: rows, features: feats.text, stepFree: feats.stepFree, warning: warning,
                           warnsAtStop: stops.contains(where: \.planned), notes: walkNotes(i, spare: spare, c), directions: directions(i),
                           tail: ends ? String(localized: "\(la.label) ends at") : String(localized: "\(la.label) goes on to"), tailName: leg.headsign, endsHere: ends && !(folds && !open))
     }
@@ -476,7 +473,7 @@ nonisolated extension JourneyTimeline {
         return RideItem(
             step: i, ride: n, line: r.line, headsign: r.headsign,
             board: !before.isEmpty ? .ladder : aboard ? .aboard(since: r.from.stopName) : .stop(SheetTime(r.from, arrival: false), name: r.from.stopName, platform: q),
-            trouble: trouble.map(r.words), isCancelled: trouble == .cancelled,
+            trouble: trouble.map(r.words),
             split: trouble == nil ? split.map { StepNote(icon: .alert, warning: true, text: boarding ? String(localized: "Board the section for \($0.destination). Train splits at \($0.at).")
                 : String(localized: "Stay in the section for \($0.destination). Train splits at \($0.at).")) } : nil,
             notes: notes, timetableOnly: !r.from.hasForecast(arrival: false) && !r.to.hasForecast(arrival: true), parts: (0...shown.count).map(part),
@@ -517,7 +514,7 @@ nonisolated extension JourneyTimeline {
 
     /// What stands above the steps: the engine's warnings, and the vias the live times no longer go through.
     func notices() -> [StepNote] {
-        var out = JourneyNotes.topAlerts(journey).map { StepNote(icon: .alert, warning: true, text: $0.text, isOperators: true) }
+        var out = JourneyNotes.topAlerts(journey).map { StepNote(icon: .alert, warning: true, isSevere: $0.severity == .severe, text: $0.text, isOperators: true) }
         for via in via?.all ?? [] where spot(via.number) == nil { out.append(StepNote(icon: .alert, warning: true, text: String(localized: "No longer goes through"), name: via.place.title)) }
         return out
     }

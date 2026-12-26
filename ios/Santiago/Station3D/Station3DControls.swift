@@ -50,7 +50,7 @@ struct Station3DControls: View {
 
     private var head: some View {
         HStack(alignment: .top, spacing: 10) {
-            RoundGlassButton("xmark", label: "Close the 3D view", action: close)
+            Fab("xmark", label: "Close the 3D view", action: close)
             VStack(spacing: 1) {
                 Text(store.title).font(.headline).lineLimit(1)
                 if let sub { Text(line: sub).font(.caption).foregroundStyle(.secondary).monospacedDigit() }
@@ -61,12 +61,12 @@ struct Station3DControls: View {
             .multilineTextAlignment(.center)
             .padding(.horizontal, 18)
             .padding(.vertical, 7)
-            .frame(minHeight: RoundGlassButton.size)
+            .frame(minHeight: Fab.size)
             .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
             .frame(maxWidth: .infinity)
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isHeader)
-            if hasFloors { floors } else { Color.clear.frame(width: RoundGlassButton.size, height: 1) }
+            if hasFloors { floors } else { Color.clear.frame(width: Fab.size, height: 1) }
         }
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
     }
@@ -81,17 +81,17 @@ struct Station3DControls: View {
     private var tools: some View {
         VStack(spacing: 10) {
             if let r = store.route, !r.same, settings.settings.firstPerson || store.state.firstPerson {
-                RoundGlassButton(store.state.firstPerson ? "eye.fill" : "eye", label: store.state.firstPerson ? "Leave first person" : "Walk it in first person", isOn: store.state.firstPerson) {
+                Fab(store.state.firstPerson ? "eye.fill" : "eye", label: store.state.firstPerson ? "Leave first person" : "Walk it in first person", isOn: store.state.firstPerson) {
                     Haptics.play(.toggle(!store.state.firstPerson))
                     Task { await store.toggleFirstPerson() }
                 }
                 .glassEffectID("eye", in: glass)
             }
             if store.user.visible {
-                RoundGlassButton(store.following ? "location.fill" : "location", label: "Follow my position", isOn: store.following) { Haptics.play(.toggle(!store.following)); store.follow() }
+                Fab(store.following ? "location.fill" : "location", label: "Follow my position", isOn: store.following) { Haptics.play(.toggle(!store.following)); store.follow() }
                     .glassEffectID("follow", in: glass)
             }
-            RoundGlassButton("viewfinder", label: "Recentre") { Haptics.play(.select); store.controller?.recentre() }
+            Fab("viewfinder", label: "Recentre") { Haptics.play(.select); store.controller?.recentre() }
                 .glassEffectID("recentre", in: glass)
         }
     }
@@ -109,7 +109,7 @@ struct Station3DControls: View {
                 }
             }
             .foregroundStyle(Color.primary)
-            .frame(width: RoundGlassButton.size, height: RoundGlassButton.size)
+            .frame(width: Fab.size, height: Fab.size)
             .contentShape(Circle())
         }
         .buttonStyle(.feltPlain)
@@ -139,7 +139,7 @@ struct Station3DControls: View {
                     Button(action: all) {
                         Image(systemName: "square.3.layers.3d").font(.system(size: 18, weight: .medium))
                             .foregroundStyle(store.showsAll ? Palette.accentInk : Color.primary)
-                            .frame(width: RoundGlassButton.size, height: RoundGlassButton.size)
+                            .frame(width: Fab.size, height: Fab.size)
                             .contentShape(Circle())
                     }
                     .buttonStyle(.feltPlain)
@@ -187,7 +187,7 @@ private struct FloorTag: View {
                 if !on, p > 0.03 { Rectangle().fill(Palette.accent.opacity(0.2)).frame(height: 40 * p).frame(maxHeight: .infinity, alignment: .bottom).clipShape(Circle()) }
                 if store.isHere(id) { Circle().strokeBorder(on ? Palette.onAccent : Palette.accent, lineWidth: 1.5).padding(on ? 2 : 0) }
             }
-            .frame(width: RoundGlassButton.size, height: RoundGlassButton.size)
+            .frame(width: Fab.size, height: Fab.size)
             .contentShape(Circle())
     }
 }
@@ -205,7 +205,7 @@ private struct LiftSign: View {
         .font(.title2.bold())
         .padding(.horizontal, 18)
         .padding(.vertical, 8)
-        .glassEffect(.regular, in: Capsule())
+        .glassEffect(.regular, in: Capsule(style: .continuous))
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Lift")
         .accessibilityValue("now at \(lift.now), to \(lift.to)")

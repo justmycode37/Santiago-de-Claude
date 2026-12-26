@@ -58,14 +58,15 @@ final class JourneyLineColorTests: XCTestCase {
     func testLongDistanceTrainsAreNeverLookedUp() {
         let t: LineColors.Table = ["sbb": ["IC8": "00FF00", "8": "00FF00"]]
         let c = LineColors.color(for: ShownLine(category: "IC", number: "8", operator: "SBB"), table: t)
-        XCTAssertEqual(c, LineColors.plain)
+        XCTAssertEqual(c, LineColors.sbb)
     }
 
-    func testLinesWithoutAColourAreBlueWhateverTheirKind() {
-        let empty: LineColors.Table = [:]
-        for (category, number) in [("RE", "5"), ("S", "3"), ("B", "10"), ("R", "")] {
-            XCTAssertEqual(LineColors.color(for: ShownLine(category: category, number: number), table: empty), LineColors.plain)
+    func testLinesWithoutAColourAreRedAsLongDistanceTrainsOrGrey() {
+        for (category, number, isRed) in [("IC", "8", true), ("RE", "5", true), ("R", "", true), ("S", "3", false), ("R", "63", false), ("B", "10", false), ("B", "", false)] {
+            XCTAssertEqual(LineColors.color(for: ShownLine(category: category, number: number), table: [:]), isRed ? LineColors.sbb : LineColors.plain, category + number)
         }
+        XCTAssertEqual(LineColors.sbb.bg, 0xEB0000)
+        XCTAssertEqual(LineColors.plain.bg, 0x5B6370)
         XCTAssertGreaterThanOrEqual(LineColors.contrast(LineColors.plain.bg, LineColors.plain.fg), 4.5)
     }
 
@@ -99,17 +100,6 @@ final class JourneyLineColorTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(LineColors.contrast(black.darkLine, LineColors.night), 2)
         XCTAssertNil(black.edge)
         XCTAssertNotNil(black.darkEdge, "Bern's S8 is outlined on the dark theme only")
-    }
-
-    func testTheOutlineOfABadgeStandsOutWithIncreaseContrast() {
-        for bg: UInt32 in [0xFFFFFF, 0x000000, 0xFFD34B, 0xFFCC00, 0x344D77, 0xE3000F, 0x808080, 0x176B87] {
-            let c = LineColors.colorsOf(bg: bg)
-            XCTAssertEqual(LineColors.outline(c, dark: false, strong: false), c.line)
-            XCTAssertEqual(LineColors.outline(c, dark: true, strong: false), c.darkLine)
-            for (dark, ground) in [(false, 0xFFFFFF as UInt32), (true, 0x333333)] {
-                XCTAssertGreaterThanOrEqual(LineColors.contrast(LineColors.outline(c, dark: dark, strong: true), ground), 3, "\(String(bg, radix: 16)) \(dark)")
-            }
-        }
     }
 
     func testCategoryModes() {

@@ -73,13 +73,13 @@ import Testing
                 #"{"id":"\#($0.name)","type":"\#($0.kind)","source":"base","source-layer":"transportation","filter":["==",["get","class"],"\#($0.name)"],"paint":{"\#($0.kind)-color":"\#($0.colour)"\#($0.kind == "line" ? #","line-width":4"# : "")}}"#
             }.joined(separator: ",") + "]}").utf8))
         }
-        let styles = [false: try style([("line", "motorway", "#ff0000"), ("fill", "path", "#00ff00")]), true: try style([("fill", "path", "#0000ff"), ("line", "motorway", "#ffff00")])]
+        let styles: [GroundDrawing.Look: GroundStyle] = [.init(): try style([("line", "motorway", "#ff0000"), ("fill", "path", "#00ff00")]), .init(isDark: true): try style([("fill", "path", "#0000ff"), ("line", "motorway", "#ffff00")])]
         let page = TileKey(18, 0, 0), blob = try #require(try VectorSource(name: "base").decode(Self.tile(), page)), size = GroundPages.full * GroundPages.full * 4
         func draw(_ d: GroundDrawing, _ dark: Bool) async -> Data {
             let m = GroundMaker.Memory(to: .allocate(byteCount: size, alignment: 16))
             defer { m.to.deallocate() }
             memset(m.to, 0, size)
-            _ = await d.map(page, dark: dark, base: blob, relief: nil, m)
+            _ = await d.map(page, .init(isDark: dark), base: blob, relief: nil, m)
             return Data(bytes: m.to, count: size)
         }
         let light = await draw(GroundDrawing(styles), false), dark = await draw(GroundDrawing(styles), true), both = GroundDrawing(styles)
@@ -88,34 +88,6 @@ import Testing
             #expect(await draw(both, false) == light)
             #expect(await draw(both, true) == dark)
         }
-    }
-
-    /// A path is as wide as a path from close by, however many points the flat map gives it; from afar, and for a road, it stays as the flat map has it.
-    @Test func aPathIsNotAsWideAsARoad() async throws {
-        func style(_ name: String, _ width: Double) throws -> GroundStyle {
-            try GroundStyle(Data(##"{"layers":[{"id":"\##(name)","type":"line","source":"base","source-layer":"transportation","filter":["==",["get","class"],"motorway"],"paint":{"line-width":\##(width),"line-color":"#ff0000"}}]}"##.utf8)).world(dark: false)
-        }
-        let dashed = #"{"layers":[{"id":"tunnel","type":"line","source":"base","source-layer":"transportation","paint":{"line-width":9,"line-dasharray":[2,1]}},{"id":"road","type":"line","source":"base","source-layer":"transportation","paint":{"line-width":9}},{"id":"road_pedestrian","type":"line","source":"base","source-layer":"transportation","paint":{"line-width":9}}]}"#
-        let world = try GroundStyle(Data(dashed.utf8)).world(dark: false)
-        #expect(["tunnel", "road", "road_pedestrian"].map { n in world.layers.first { $0.name == n }?.widest } == [1.5, nil, 1.5])
-
-        let size = GroundPages.full * GroundPages.full * 4, blob = try #require(try VectorSource(name: "base").decode(Self.tile(), TileKey(14, 0, 0)))
-        /// How many pixels are red.
-        func red(_ page: TileKey, _ name: String, _ width: Double) async throws -> Int {
-            let s = try style(name, width)
-            let m = GroundMaker.Memory(to: .allocate(byteCount: size, alignment: 16))
-            defer { m.to.deallocate() }
-            memset(m.to, 0, size)
-            _ = await GroundDrawing([false: s]).map(page, dark: false, base: blob, relief: nil, m)
-            let px = m.to.bindMemory(to: UInt32.self, capacity: size / 4)
-            return (0..<size / 4).count { px[$0] >> 16 & 0xff > 128 && px[$0] & 0xff < 64 }
-        }
-        // (in the middle of Switzerland: a pixel is 0.2 m in the first, 3.3 m in the second)
-        let near = TileKey(18, 16 * 8500, 16 * 5767), far = TileKey(14, 8500, 5767)
-        let wide = try await red(near, "road", 10), narrow = try await red(near, "road_pedestrian", 10), same = try await red(near, "road", 1.5 / 0.2036 / GroundDrawing.points)
-        #expect(narrow * 2 < wide && abs(narrow - same) < 12, "\(wide) \(narrow) \(same)")
-        let afar = try await red(far, "road_pedestrian", 0.8), before = try await red(far, "road", 0.8)
-        #expect(afar == before)
     }
 
     /// The near pages leave out what a bridge carries that is drawn for itself; from afar it stays in the picture, and always what is on the land and a bridge the app has none of.
@@ -136,7 +108,7 @@ import Testing
             let blob = try #require(try VectorSource(name: "base").decode(Self.tile("brunnel", value), key)), m = GroundMaker.Memory(to: .allocate(byteCount: size, alignment: 16))
             defer { m.to.deallocate() }
             memset(m.to, 0, size)
-            _ = await GroundDrawing([false: s]).map(TileKey(level, Int(key.x) << (level - 14), Int(key.y) << (level - 14)), dark: false, decks: decks, base: blob, relief: nil, m)
+            _ = await GroundDrawing([.init(): s]).map(TileKey(level, Int(key.x) << (level - 14), Int(key.y) << (level - 14)), .init(), decks: decks, base: blob, relief: nil, m)
             let px = m.to.bindMemory(to: UInt32.self, capacity: size / 4)
             return (0..<size / 4).contains { px[$0] >> 16 & 0xff > 128 && px[$0] & 0xff < 64 }
         }
@@ -148,11 +120,11 @@ import Testing
         // A page from further away is the same whether a near one of the same tile was drawn before or not: what its bridges cut off is for the near ones only.
         let blob = try #require(try VectorSource(name: "base").decode(Self.tile("brunnel", "ford"), key)), cut = try BridgeTests.index([BridgeTests.Piece(way: 2, width: 12, isCut: true, line: try decks(20).file.points.map { let m = BridgeTests.frame.metres(BridgeFile.place($0)); return SIMD3(m.x, m.y, 500) })])
         func far(after near: Bool) async throws -> Data {
-            let d = GroundDrawing([false: s]), m = GroundMaker.Memory(to: .allocate(byteCount: size, alignment: 16))
+            let d = GroundDrawing([.init(): s]), m = GroundMaker.Memory(to: .allocate(byteCount: size, alignment: 16))
             defer { m.to.deallocate() }
             for level in near ? [BridgePart.level, BridgePart.level - 1] : [BridgePart.level - 1] {
                 memset(m.to, 0, size)
-                _ = await d.map(TileKey(level, Int(key.x) << (level - 14), Int(key.y) << (level - 14)), dark: false, decks: cut, base: blob, relief: nil, m)
+                _ = await d.map(TileKey(level, Int(key.x) << (level - 14), Int(key.y) << (level - 14)), .init(), decks: cut, base: blob, relief: nil, m)
             }
             return Data(bytes: m.to, count: size)
         }
@@ -170,28 +142,11 @@ import Testing
         #expect(ends([3, 0])[0] == [SIMD2(15, 0), SIMD2(85, 0)])
     }
 
-    /// The app's own two styles, softened for the world: a track is a pale bed with rails near by and one line from afar, never both, and the edge of a road is a little wider than the road.
-    @Test(arguments: [false, true]) func tracksAndRoadsAreSoft(_ dark: Bool) throws {
-        let json = #"{"layers":[{"id":"road_casing","type":"line","source":"base","source-layer":"transportation","paint":{"line-width":9}},{"id":"road_fill","type":"line","source":"base","source-layer":"transportation","paint":{"line-width":4}},{"id":"public_transport","type":"line","source":"base","source-layer":"transportation","filter":["in","class","rail","transit"],"paint":{"line-width":2}}]}"#
-        let s = try GroundStyle(Data(json.utf8)).world(dark: dark), names = s.layers.filter { $0.from == "transportation" }.map(\.name)
-        #expect(names == ["road_casing", "road_fill", "public_transport", "public_transport", "public_transport-bed", "public_transport-rails", "public_transport-gap"])
-        let tracks = s.layers.filter { $0.name.hasPrefix("public_transport") }
-        #expect(tracks[0].most == tracks[2].least && tracks[1].least == tracks[2].least && tracks.dropFirst(2).allSatisfy { $0.metres != nil })
-        #expect(s.layers.first { $0.name == "road_casing" }?.round != nil && s.layers.filter { $0.from == "transportation" }.allSatisfy { $0.bend > 0 })
-    }
-
-    /// A line of three points: it begins and ends where it did, cuts the corner by less than the bend is long, and what is straight stays straight.
-    @Test func cornersBecomeBends() {
-        let points: [SIMD2<Int32>] = [SIMD2(0, 0), SIMD2(100, 0), SIMD2(150, 87), SIMD2(200, 174)], path = CGMutablePath()
-        GroundDrawing.bent(0..<4, points, 20, tight: 3, isRing: false, path) { CGPoint(x: Double($0.x), y: Double($0.y)) }
-        #expect(path.boundingBoxOfPath == CGRect(x: 0, y: 0, width: 200, height: 174) && path.currentPoint == CGPoint(x: 200, y: 174))
-        let wide = path.copy(strokingWithWidth: 1, lineCap: .butt, lineJoin: .miter, miterLimit: 10)
-        #expect(!wide.contains(CGPoint(x: 100, y: 0)) && wide.contains(CGPoint(x: 80, y: 0)) && wide.contains(CGPoint(x: 150, y: 87)))
-        // A square stays closed, and only its tips go.
-        let ring = CGMutablePath()
-        GroundDrawing.bent(0..<4, [SIMD2(0, 0), SIMD2(100, 0), SIMD2(100, 100), SIMD2(0, 100)], 20, tight: 3, isRing: true, ring) { CGPoint(x: Double($0.x), y: Double($0.y)) }
-        ring.closeSubpath()
-        #expect(ring.boundingBoxOfPath == CGRect(x: 0, y: 0, width: 100, height: 100) && ring.contains(CGPoint(x: 97, y: 97)) && !ring.contains(CGPoint(x: 99.7, y: 99.7)))
+    /// The world wears the flat map's style: only the houses' outlines are left out, for they stand there themselves.
+    @Test func theWorldHasTheFlatMapsStyle() throws {
+        func line(_ name: String) -> String { #"{"id":"\#(name)","type":"line","source":"base","source-layer":"transportation","paint":{"line-width":9}}"# }
+        let s = try GroundStyle(Data(#"{"layers":[\#(["road_casing", "building_casing", "building", "public_transport"].map(line).joined(separator: ","))]}"#.utf8)).world
+        #expect(s.layers.map(\.name) == ["road_casing", "building", "public_transport"])
     }
 
     @Test func unknownRulesAreSaid() throws {
@@ -201,12 +156,12 @@ import Testing
     }
 
     /// Where swisstopo has no photo the ground is the flat map's green, in light and dark: no white town behind the border.
-    @MainActor @Test func whereThereIsNoPhotoItIsGreen() {
+    @MainActor @Test func whereThereIsNoPhotoItIsGrey() {
         for l in [WorldLook.light, .dark] {
             var l = l
-            #expect(GroundPicture.plain(l) != WorldLook.rgb(0x5A6A54))
+            #expect(GroundPicture.plain(l) != WorldLook.rgb(0xBBBBBB))
             l.satellite = true
-            #expect(GroundPicture.plain(l) == SIMD3<Float>(90, 106, 84) / 255)
+            #expect(GroundPicture.plain(l) == SIMD3<Float>(repeating: 187) / 255)
         }
         // Lyon's side of Geneva and Como have photos, Milan's south has none.
         let b = GroundMaker.Kind.photo.bounds

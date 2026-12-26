@@ -20,66 +20,49 @@ enum JourneyScenes {
         let d = UserDefaults.standard
         return d.object(forKey: "santiago.scene-scroll") == nil ? nil : UnitPoint(x: 0.5, y: d.double(forKey: "santiago.scene-scroll"))
     }
-    /// What the timeline has unfolded from the start, the sheet over the trip, and the step the map looks at.
+    /// What the timeline has unfolded from the start, and the step the map looks at.
     static var unfolded: Set<String> = []
-    static var sheet: Sheet?
     static var step: StepFocus?
+    /// What else can be done with the journey is open.
+    static var showsMore = false
     /// An add-on that offers a way and covers the start, for the scenes "journeys-offer" and "journey-offer".
     static var addons: [any TripAddon] { ProcessInfo.processInfo.environment["SANTIAGO_SCENE"]?.contains("-offer") == true ? [SceneAddon()] : [] }
-    enum Sheet: Equatable { case time, options, pick(TripEnd, String) }
 
     static let all: [String: DebugScene.Run] = [
         // the list
-        "journeys-full": { app, trip in await list(app, trip); app.detent = .large },
-        "journeys-via": { app, trip in
-            let olten = await DebugScene.place("Olten", app)
-            app.journeys.via = olten.map { JourneyVia(place: JourneyEnd($0), stayS: 900) }
-            await list(app, trip)
-            app.detent = .large
-        },
+        "journeys-full": { app, trip in await list(app, trip); app.detent = .full },
+        "journeys-via": { app, trip in await vias(app, ["Olten"]); await list(app, trip); app.detent = .full },
+        "journeys-vias": { app, trip in await vias(app, ["Burgdorf", "Olten", "Aarau"]); await list(app, trip); app.detent = .full },
+        "journey-via": { app, trip in await vias(app, ["Olten"]); await one(app, trip); app.detent = .mid },
         "journeys-arrive": { app, trip in
             app.journeys.query = .picked(arriveBy: true, SwissTime.calendar.date(bySettingHour: 9, minute: 0, second: 0, of: AppClock.now.addingTimeInterval(86400))!)
             await list(app, trip)
-            app.detent = .large
+            app.detent = .full
         },
         "journeys-walk": { app, trip in
             await list(app, trip.isEmpty ? "46.9466,7.4440>46.9480,7.4590" : trip)
             if let w = app.journeys.walkOnly { app.journeys.select(w) }
         },
-        "journeys-start": { app, _ in (app.from, app.to) = (nil, nil); app.open(.journeys); app.detent = .large },
         "journeys-loading": { app, trip in await pretend(app, trip, .loading) },
         "journeys-none": { app, trip in await pretend(app, trip, .noRoute) },
         "journeys-busy": { app, trip in await pretend(app, trip, .failed(JourneyTrip.Message.unavailable)) },
-        "journeys-time": { app, trip in sheet = .time; await list(app, trip) },
-        "journeys-vias": { app, trip in
-            await all["journeys-via"]!(app, trip)
-            let more = [("Aarau", 47.3914, 8.0513, 0), ("Baden", 47.4764, 8.3077, 1800)].map { JourneyVia(place: JourneyEnd(title: $0.0, latitude: $0.1, longitude: $0.2), stayS: $0.3) }
-            app.journeys.via = .chain(app.journeys.vias + more)
-            app.planTripAgain()
-        },
-        "journeys-options": { app, trip in sheet = .options; await all["journeys-via"]!(app, trip) },
-        "journeys-pick": { app, text in sheet = .pick(.to, text); await list(app, "") },
-        "journeys-pick-from": { app, text in sheet = .pick(.from, text); await list(app, "") },
-        "journeys-saved": { app, trip in
-            await list(app, trip)
-            if !app.journeys.isSaved { app.journeys.toggleSaved() }
-            try? await Task.sleep(for: .seconds(1))
-            app.journeys.end()
-            (app.from, app.to) = (nil, nil)
-            app.detent = .large
-        },
+        "journeys-offline": { app, trip in await pretend(app, trip, .failed(JourneyTrip.Message.offline)) },
+        "journeys-time": { app, trip in await list(app, trip); app.tripSheet = .time },
+        "journeys-pick": { app, text in await list(app, ""); pick(.to, text) },
+        "journeys-pick-from": { app, text in await list(app, ""); pick(.from, text) },
+        "journeys-pick-on-map": { app, trip in await all["journeys-via"]!(app, trip); SearchScenes.pickOnMap(.trip(.via)) },
         "journeys-back": { app, stop in // the list, asked for on a stop's board
             await all["board"]!(app, stop)
             app.from = await DebugScene.place("Bern", app)
             app.to = await DebugScene.place("Luzern", app)
             app.open(.journeys)
-            app.detent = .large
+            app.detent = .full
         },
         "journeys-notice": { app, trip in
             await list(app, trip)
             for _ in 0..<2 where app.journeys.notice == nil { app.journeys.toggleSaved() }
         },
-        "journeys-offer": { app, trip in await list(app, trip); app.detent = .large },
+        "journeys-offer": { app, trip in await list(app, trip); app.detent = .full },
         "journey-offer": { app, trip in await one(app, trip) },
         "journeys-link": { app, trip in await shared(app, trip) },
         "journeys-gone": { app, trip in await shared(app, trip) { ($0.rides, $0.core) = ("gone", nil) } },
@@ -89,37 +72,16 @@ enum JourneyScenes {
             app.journeys.joinTrip()
             if let start = await DebugScene.place("Thun", app) { app.from = start; app.journeys.startPicked(); app.journeys.plan() }
             await ready(app)
-            app.detent = .large
+            app.detent = .full
         },
-        // the timetable's page (App/Shell/ShellScenes.swift has "timetable", "timetable-start" and "timetable-journey")
-        "timetable-stand-in": { app, _ in SearchScenes.fill(); app.settings.settings.liveVehicles = false; app.page = .now }, // (for SantiagoUITests)
-        "timetable-none": { app, trip in app.page = .now; await pretend(app, trip, .noRoute) },
-        "timetable-busy": { app, trip in app.page = .now; await pretend(app, trip, .failed(JourneyTrip.Message.unavailable)) },
-        "timetable-first": { app, _ in SearchScenes.empty(); app.page = .now; app.open(.journeys) },
-        "timetable-vias": { app, trip in app.page = .now; await all["journeys-vias"]!(app, trip) },
-        "timetable-vias-options": { app, trip in app.page = .now; sheet = .options; await all["journeys-vias"]!(app, trip) },
-        "timetable-via": { app, trip in app.page = .now; await all["journeys-via"]!(app, trip) },
-        "timetable-pick-on-map": { app, trip in app.page = .now; await all["journeys-via"]!(app, trip); SearchScenes.pickOnMap(.trip(.via(0))) },
         // a cancelled train, one with an operator's notice that is translated, and a list of four minutes ago: always the same (`SceneTrip`).
-        // timetable-disrupted:off and :notice open the cancelled one and the one with the notice
-        "timetable-disrupted": { app, which in
-            app.page = .now
+        // journeys-disrupted:off and :notice open the cancelled one and the one with the notice
+        "journeys-disrupted": { app, which in
             (app.from, app.to) = (SceneTrip.bern, SceneTrip.zurich)
             if AppText.language.tag.hasPrefix("en") { OperatorTexts.shared.pretend(SceneTrip.notice, says: SceneTrip.translated) }
             await app.journeys.pretend(SceneTrip.answer(now: AppClock.now), ago: 240)
             app.open(.journeys)
             if !which.isEmpty { app.open(.journeyDetail(which)) }
-        },
-        "timetable-map": { app, trip in // "Show on map" on the page: the sheet comes up with the journeys in it
-            app.page = .now
-            await list(app, trip)
-            app.showOnMap()
-        },
-        "timetable-step": { app, trip in // a step tapped on the page: over the map
-            app.page = .now
-            await one(app, trip)
-            app.journeys.stepWanted = StepFocus(step: 1)
-            app.showOnMap()
         },
         // a journey
         "journey-full": { app, trip in await one(app, trip) },
@@ -127,12 +89,20 @@ enum JourneyScenes {
             for i in 0..<12 { for k in ["stops-\(i)-0", "stops-\(i)-1", "board-\(i)", "ways-\(i)", "walk-\(i)", "change-\(i)"] { unfolded.insert(k) } }
             await one(app, trip)
         },
-        "journey-step": { app, trip in step = StepFocus(step: 1); await one(app, trip); app.detent = .half },
-        "journey-half": { app, trip in await one(app, trip); app.detent = .half },
+        "journey-step": { app, trip in step = StepFocus(step: 1); await one(app, trip); app.detent = .mid },
+        "journey-more": { app, trip in showsMore = true; await one(app, trip) },
+        "journey-fare": { app, trip in // with trip history on, unfolded
+            DebugScene.stores?.addons.install(.fares)
+            app.settings.settings.fareTracking = true
+            (showsMore, unfolded) = (true, ["fare"])
+            await one(app, trip)
+        },
+        "journey-direction": { app, trip in step = StepFocus(step: 0, direction: 1); await one(app, trip); app.detent = .mid },
+        "journey-half": { app, trip in await one(app, trip); app.detent = .mid },
         "journey-shared": { app, trip in
             await shared(app, trip)
             await ready(app)
-            if let j = app.journeys.selected { app.open(.journeyDetail(j.id)); app.detent = .large }
+            if let j = app.journeys.selected { app.open(.journeyDetail(j.id)); app.detent = .full }
         },
         "journey-track": { app, trip in
             await list(app, trip)
@@ -142,7 +112,7 @@ enum JourneyScenes {
                 app.journeys.select(j)
                 app.open(.journeyDetail(j.id))
                 app.open(.tracking(j.id))
-                app.detent = .half
+                app.detent = .mid
             }
         },
         // the way through a station between two trains, looked at while the journey is followed: "Oberdiessbach>Zug@Luzern", in the world "…@Luzern/3d"
@@ -155,9 +125,15 @@ enum JourneyScenes {
             app.journeys.select(j)
             app.open(.tracking(j.id))
             for _ in 0..<60 where LiveScenes.tracking?.trip?.steps[i].isStations != true { try? await Task.sleep(for: .milliseconds(250)) }
-            app.detent = .half
+            app.detent = .mid
             try? await Task.sleep(for: .seconds(2))
             LiveScenes.tracking?.look(at: StepFocus(step: i))
+        },
+        "journey-track-via": { app, trip in // its stop on the way is being changed
+            await vias(app, ["Olten"])
+            await all["journey-track"]!(app, trip)
+            try? await Task.sleep(for: .seconds(1)) // (what comes up in the sheet puts the trip's card away)
+            app.editsVia = true
         },
         "journey-gone": { app, _ in app.open(.journeyDetail("nothing")) },
         // departures: a stop's number, and a platform after a slash
@@ -166,9 +142,16 @@ enum JourneyScenes {
             guard let s = await (app.stops as? StopStore)?.load()?.pack.stop(uic: uic) else { return }
             app.open(.departures(s.place(edge: parts.count > 1 ? s.edges.first { $0.key == parts[1] } : nil)))
         },
-        "board-full": { app, stop in await all["board"]!(app, stop); app.detent = .large },
     ]
 
+    private static func pick(_ end: SearchField, _ text: String) {
+        SearchScenes.store?.begin(end)
+        if !text.isEmpty { SearchScenes.store?.setQuery(text) }
+    }
+    private static func vias(_ app: AppModel, _ names: [String]) async {
+        app.journeys.vias = []
+        for name in names { if let p = await DebugScene.place(name, app) { app.journeys.vias.append(JourneyVia(place: JourneyEnd(p), stayS: 900)) } }
+    }
     private static func ready(_ app: AppModel) async {
         for _ in 0..<80 where app.journeys.selected == nil || app.journeys.phase != .loaded { try? await Task.sleep(for: .milliseconds(250)) }
     }
@@ -179,12 +162,12 @@ enum JourneyScenes {
     }
     private static func one(_ app: AppModel, _ trip: String) async {
         await list(app, trip)
-        if let j = app.journeys.selected { app.open(.journeyDetail(j.id)); app.detent = .large }
+        if let j = app.journeys.selected { app.open(.journeyDetail(j.id)); app.detent = .full }
     }
     private static func pretend(_ app: AppModel, _ trip: String, _ phase: JourneyStore.Phase) async {
         await list(app, trip)
         app.journeys.pretend(phase)
-        app.detent = .large
+        app.detent = .full
     }
     /// Opens the trip's best journey from its own (long) link, as a friend would.
     private static func shared(_ app: AppModel, _ trip: String, change: (inout SharedJourney) -> Void = { _ in }) async {
@@ -244,11 +227,11 @@ private enum SceneTrip {
 private final class SceneAddon: TripAddon {
     func offers(now: Date) -> [TripOffer] {
         let line = ShownLine(category: "IC", number: "8", operator: "SBB")
-        return [TripOffer(id: "ski-down", title: "Ski down to Furi", symbol: "figure.skiing.downhill", before: "About 18 min on skis, then ", lines: [line], after: " · arrive 14:05") {}]
+        return [TripOffer(id: "ski-down", title: "Ski down to Furi", sport: .ski, before: "About 18 min on skis, then ", lines: [line], after: " · arrive 14:05") {}]
     }
     func time(_ side: TripSide, of journey: Journey) -> Date? { side == .start ? journey.departure - 1080 : nil }
     func part(_ side: TripSide, of journey: Journey) -> TripPart? {
-        side == .end ? nil : TripPart(id: "ski", symbol: "figure.skiing.downhill", title: "Ski down to Furi", detail: "With red · 1 lift", duration: "18 min", steps: [
+        side == .end ? nil : TripPart(id: "ski", sport: .ski, title: "Ski down to Furi", detail: "With red · 1 lift", duration: "18 min", steps: [
             .init(id: 0, kind: .lift, title: "Rothorn", what: "Gondola", detail: "6 min"),
             .init(id: 1, kind: .way, grade: 2, title: "Riffelalp", what: "Red run", detail: "12 min"),
         ], place: (journey.departure - 1080, "Gornergrat")) {}

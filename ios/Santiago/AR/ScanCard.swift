@@ -20,7 +20,7 @@ struct ScanCard: View {
         .scrollBounceBehavior(.basedOnSize)
         .containerRelativeFrame(.vertical, alignment: .bottom) { h, _ in min(height, h * (typeSize.isAccessibilitySize ? 0.62 : 0.5)) }
         .clipShape(.rect(cornerRadius: 30, style: .continuous))
-        .glassEffect(.overPicture, in: .rect(cornerRadius: 30))
+        .glassEffect(.overPicture, in: .rect(cornerRadius: 30, style: .continuous))
         .animation(still ? nil : .snappy, value: height)
     }
 
@@ -64,7 +64,7 @@ struct ScanCard: View {
     }
 
     private var chips: some View {
-        FlowLayout(spacing: 6) {
+        WrapLayout(spacing: 6) {
             ForEach(sheet.chips, id: \.self) { c in
                 Text(c.text)
                     .font(.caption.weight(.medium))

@@ -49,14 +49,16 @@ final class LastWayTests: XCTestCase {
         XCTAssertEqual(said.count, 3, "said once")
     }
 
-    func testTheMinutesAreThoseOfTheCards() {
+    func testWhatTheLineSays() {
         let l = way("00:11")
         XCTAssertEqual(l.says(now: at("23:30")), .leaveBy(at("00:01")), "31 min before")
         XCTAssertEqual(l.says(now: at("23:31")), .leaveIn(30))
-        XCTAssertEqual(l.says(now: at("23:31", 1)), .leaveIn(29), "nobody is told a minute they do not have")
-        XCTAssertEqual(l.says(now: at("00:00", 30)), .leaveNow)
+        XCTAssertEqual(l.says(now: at("23:31", 1)), .leaveIn(30), "as the web counts it")
+        XCTAssertEqual(l.says(now: at("00:00", 30)), .leaveIn(1))
+        XCTAssertEqual(l.says(now: at("00:01")), .leaveNow)
         XCTAssertEqual(l.says(now: at("00:10")), .leaveNow, "until its ride leaves")
         XCTAssertEqual(l.says(now: at("00:11")), .left(at("00:11")))
+        XCTAssertEqual(["23:30", "23:31", "00:10", "00:11"].map { l.isNear(now: at($0)) }, [false, true, true, false])
     }
 
     func testAskedAnewFromAnotherPlaceOrForAnotherHome() {
@@ -210,8 +212,8 @@ final class LastWayTests: XCTestCase {
         XCTAssertNil(none.news(way("23:26"), now: now), "nobody counted on it")
     }
 
-    func testTheReminderIsOfferedWhileThereIsTime() {
-        XCTAssertTrue(LastWayReminder.isOffered(way("00:11"), now: at("23:27")))
-        XCTAssertFalse(LastWayReminder.isOffered(way("00:11"), now: at("23:28")))
+    func testTheReminderIsBookedWhileThereIsTime() {
+        XCTAssertTrue(LastWayReminder.isAhead(way("00:11"), now: at("23:27")))
+        XCTAssertFalse(LastWayReminder.isAhead(way("00:11"), now: at("23:28")))
     }
 }

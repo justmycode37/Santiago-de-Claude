@@ -26,11 +26,12 @@ final class NearbyBoardTests: XCTestCase {
         }
     }
 
-    func testADepartureGoesHalfAMinuteAfterItHasLeft() {
+    func testADepartureGoesAsItLeaves() {
         let b = board(0.5, 1, 2, 3, 4, 5)
         XCTAssertEqual(shown(b), "To 0, To 1, To 2, To 3")
-        XCTAssertEqual(shown(b, after: 59), "To 0, To 1, To 2, To 3", "29 seconds ago")
-        XCTAssertEqual(shown(b, after: 60.5), "To 1, To 2, To 3, To 4 as of then", "the next one moves up, without asking")
+        XCTAssertEqual(shown(b, after: 30), "To 0, To 1, To 2, To 3", "now")
+        XCTAssertEqual(shown(b, after: 59), "To 1, To 2, To 3, To 4")
+        XCTAssertEqual(shown(b, after: 60.5), "To 2, To 3, To 4, To 5 as of then", "the next one moves up, without asking")
     }
 
     func testAnOldBoardSaysSoUntilAFreshOneIsThere() {
@@ -55,7 +56,7 @@ final class NearbyBoardTests: XCTestCase {
         XCTAssertFalse(board(1, 2).looksLike(board(1, 3), now: read))
         XCTAssertFalse(board(1, 2).looksLike(board(1), now: read))
         XCTAssertTrue(board(1, 2, 3, 4, 5).looksLike(board(1, 2, 3, 4, 9), now: read), "the fifth is not on the page")
-        XCTAssertEqual(board(1, 2).goes(after: read.addingTimeInterval(95)).map { $0.timeIntervalSince(read) }, [150])
+        XCTAssertEqual(board(1, 2).leaves(after: read.addingTimeInterval(65)).map { $0.timeIntervalSince(read) }, [120])
     }
 
     func testWithoutADepartureLeft() {

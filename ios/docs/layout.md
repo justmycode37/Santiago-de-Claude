@@ -1,99 +1,56 @@
-# The base layout
+# The layout
 
-Decided by the user on 23 December 2026, from sketches (`images/layout-sketch.png`: the measure for places, sizes and what is on a page; the
-look itself is in [design.md](design.md)). It replaced the map with a sheet that is always there, the ••• fan and the settings button.
-
-Not another maps app and not another timetable form: the app **answers first**. What people open it for, and where the answer is:
-
-| "I have to get to work" | **Now** says when to leave, without typing |
-|---|---|
-| "What leaves here?" | **Now**, just below |
-| "Where is it?" | **Map** |
-| "What can I do today?" | **Explore** |
-| "I'm on my way" | **the strip** above the tabs, on every page |
-| settings, rarely used things | **the side menu** |
+One map that is always there, and everything else over it, as on the web's phone layout. What it looks like: [design.md](design.md).
 
 ## Always there
 
-- **Three tabs** at the bottom: Now, Map (in the middle), Explore. Three symbols that stand free, without a bar, an edge or a word: grey outlines, the chosen one
-  filled: the app's own house (`AppSymbol.house`, drawn by `scripts/build-symbols.mjs`; also Home wherever it shows), the map and a signpost,
-  on a soft pill (74 × 46 pt, `Palette.chosen`). The pill slides to the next tab, its front edge ahead. Under a finger that slides along the tabs it is a lens of
-  clear Liquid Glass that stretches a little and enlarges what is under it, then settles into the pill again. Held long with large text a tab shows its name.
-- **The edges of the screen are soft**, subtly, and only behind what always stands there: under the clock and behind the tabs what scrolls gets a little blurred and sinks
-  into the page's colour, line by line. At the lower edge of the round buttons and above the strip everything is sharp. On
-  what scrolls it is the system's own soft scroll edge (`softEdges()`), by the height of what is in the `safeAreaBar`s; it needs something in them, so room kept free is a
-  `BarRoom`, never `Color.clear`. Over the map, where nothing scrolls, `EdgeBlur` draws the same, shorter still (`EdgeReach`).
-  Over the aerial photos a pale colour would be a fog: there the photo itself goes on to the end of the screen, a little blurred and darker (`HeldBlur` held at a small radius, and black over it),
-  and what stands on it, the clock too, is white (`OnPhoto`, `WhiteClock`); with Increase Contrast or Reduce Transparency it is the page's solid colour as elsewhere. At the start of a list nothing is to be seen
-  of it, nor at its end. The strip is glass with some of the page's colour in it, so that its words stay readable over a badge.
-- **The strip** above it, as wide as the screen but for its margins: "Where to?" with the pin, and the turn arrow, which opens the timetable with both ends.
-  Under way it is the trip instead: line badge, next step in a few words ("Get off at Olten in 4 min"), grey second line, a cross that ends it after a question; a tap
-  opens the guide on the map. "Where to?" is in the side menu then ("New trip" and the search): beside the step there is no room for it.
-  It stays the same view while pages change (as the song in Apple Music does).
-- **Top left** two lines: the side menu. **Top right** one round button at most on Now (where I am), on the map its buttons in a column (design.md).
-- No sheet while there is nothing in it. A card, a search, journeys and the guide come up as the sheet over the map, over the strip and the tabs too; its ✕
-  or pulling it down brings those back.
+- **The map**, to all edges of the screen. A tap beside what is open closes the menu, the search or a card.
+- **The sheet**, one at a time (`App/Shell/SheetHost`). With nothing open it is the **home sheet**: "Where to?", Home, Work and the starred places, in the evening the last way
+  home, below it "Nearby departures". It cannot be closed, only pulled down to its first row.
+- **The round menu** in the top corner (`FanMenu`): Events and places (with an add-on that has some), Add-ons, Settings, Views (Normal, Satellite). Under it north, where the map is turned, and
+  the locate button (`Map/MapControls`). They go while the sheet is pulled up over them.
+- **Under the clock** what lies there is blurred, and by day a little darker: the clock is white (`WhiteClock`).
 
-## Now
+Portrait only.
 
-Large heading. A card each for **Work, Home and the usual routes** (saved trips, then the ones searched most; at most four, chosen on the phone;
-while the page is on show your position goes to our server with each of them, as for any journey, and Settings › Privacy says so): name, first line and platform, and large at the end *in how many minutes to leave*, with the arrival below. The next one if the first cannot
-be reached any more; "from here" is where you are. A tap opens its connections, holding it changes or removes it. A place that is where you are already has no card.
-Below: **From here**, the departures of the nearest stops as they are today. First day: one quiet row "Add Home and Work", then the departures.
-Pull to refresh; minutes go on by themselves; offline what is known, and said so.
+## What comes and goes
 
-**Where to?** is the same search on every page: the strip itself becomes the field and moves up to the keyboard, what is found stands over it. What differs is where it leads.
-On **Now and Explore** a destination opens the **timetable** page: from, to and swap, chips for when, via and options, below them the connections. A connection opens as a
-page; the round map button, a tap on one of its steps and Start go to the map. The arrow at the strip's end opens the timetable with nothing chosen: saved and
-recent places stand under the field then. The arrow back from the timetable ends the trip, unless it is being followed. There is one trip at a time. Places found by kind ("Restaurants") are shown on the map
-from every page, as their list is one with it.
+| | Where | File |
+|---|---|---|
+| the search | "Where to?" becomes a field at the top, what is found lies under it over the map; the tick on the keyboard (Safari has it for the web), or a tap on the map, leaves it. What is open in the sheet stays under it; a list or a place goes with the first letter | `TopBar`, `Search/SearchContent` |
+| the trip's card: from, vias, to, when, options | at the top, while a trip is open | `TripForm` |
+| journeys, one of them, the guide of a trip | the sheet, `SheetKind.journey` | `Journey/`, `Live/` |
+| a place, a list of places, a vehicle, a hike | the sheet, `SheetKind.place` | `Search/PlaceSheet`, `PlaceListView` … |
+| a stop's departures, a place of the map, "From here / To here" of a long press | a card that stands at its spot of the map and moves with it | `MapCards`, `Search/StopBoard`, `MapPlaceCard` |
+| the bar of a trip under way | at the top, on everything but the guide itself | `Live/TripPill` |
+| Events, the 3D stations and other lists | pages over everything, a stack of their own | `PageHost` |
+| Settings | a page over everything | `PageHost` |
+| "Home saved · Undo" and questions | at the foot, above the sheet | `Toasts` |
+| the AR camera, a station in 3D, the tour | full-screen covers | `Covers` |
 
-## Map
+## The sheet
 
-The map as it is, 3D included, all the way to the edges, with nothing on it but the two round buttons, the strip and the tabs. **Where to? from the map** is the same search;
-places and ways are shown on the map with the sheet (trip card at the top, connections below), as today. Views (normal, satellite, 3D), events and places on the map
-and the piste map: a small sheet behind the **layers button** under the location button.
+Three heights: low, half and full; each kind has its own (`Design/Model/SheetPositions.swift`, the numbers of `home.ts`, `sheet.ts`, `place-sheet.ts`). Under a finger it follows it one to one and
+gives way a little beyond its ends. Let go, it goes to the nearest height, or with a flick to the next one. A tap on the grip goes one up, from the full height all the way down. A list in it scrolls only at
+the full height; pulled down at its start it takes the sheet along. For VoiceOver the grip is a button that does the same.
+`SheetPositionsTests` has the web's numbers, `SheetDragTests` (UI) pulls it with a finger.
 
-## Explore
+## A card on the map
 
-No map, and large photos that make one want to go ([explore.md](explore.md)). **What is good for today** is the cover, one photo from edge to edge for each: up to four suggestions that are true now, with when to leave and how long
-the way is: events near you, ski areas, hikes for the season and the light that is left, day trips. Below: large tiles **Skiing, Hiking, Events, Day trips** (Mountain biking in summer in place of skiing), each opening its list, and the weekend.
-Only what the app knows; nothing made up, nobody pays to be in it, and a photo that is not of the place is said to be an example. A tile whose add-on is off
-turns it on and opens its list. What needs a map opens it on the Map page.
+Above its spot, or below it where there is no room, centred as far as the screen allows (`App/Model/MapCardSpot.swift`). When it opens the map moves as far as it takes to see all of it, unless a
+finger has moved the map since. A tap on the map beside it closes it.
 
-## The side menu
+## Opening something
 
-As in the ChatGPT app: on **Now and Explore a swipe from left to right** anywhere brings it in with the finger; on the map only the two lines do (a swipe moves the map). The page
-**stays where it is and blurs** the further the menu is in: softly all over, and strongly along the whole side the menu comes from, from the top of the screen to its foot. Where words stand
-it reaches as far as they do, elsewhere much less far; the contour is so calm that no single line is to be seen in it, and it ends in one long fade (250 pt). The page keeps its colours, and gets no
-grey or white layer; over a photo the words have a soft shade close to them instead, so that they are readable over snow (`MenuVeil` has the numbers). The menu's texts slide in over it. Not a
-panel, no edge, no shadow. The page itself is not touched: three of the system's blurs lie over it (`MenuBackdrop`, `HeldBlur`), two of them with a mask made from the rows' frames, anew only
-when the rows change, never while the finger moves; and nothing goes on once the menu stands still. Over the aerial photos the menu is white on dark, by day too. With Reduce Transparency the
-page's solid colour is there instead.
+`AppModel.open(_:)` is the only way: a `SheetRoute` knows whether it is a sheet, a page (`isPage`) or a card on the map (`mapCard`). `app.path` holds what is open over the home sheet, the last
+in front, `app.pages` the pages. `back()` takes the last away, and the home sheet is there again when none is left; the map then goes back to where it was before the trip (`Now/MapReturn`).
 
-- Now, Map, Explore (large)
-- **More**: Stations in 3D, AR camera, Follow a train, Saved places, Events, the piste map (while you are on the slopes), Add-ons. An add-on that is off
-  opens its page to turn it on; what the phone cannot do is left out.
-- At the bottom, floating: **New trip** (the one filled capsule) and on one piece of glass search, light or dark, settings (a clear gear)
+## The bottom bar
 
-The switch shows what a tap switches **to**: a sun while the app is dark, a moon while it is light. The symbol turns into the other, the whole app fades over and the menu
-stays open. It only changes the setting; `WindowLook` puts that on the window, whoever changed it. Held: Light, Dark, Same as the iPhone. VoiceOver: "Switch to light", "Switch to dark".
+With Settings › "Experimental alternative settings" the round menu gives way to a bar at the foot, as on the web (`MapBar`): satellite, the map, Settings. A finger drawn across it shows each of them
+on the way; the pin, held or pulled up, brings what the map shows, and the row the finger lets go over is switched.
 
-A tap beside it, a swipe back or choosing something closes it. VoiceOver: a page of its own with "Close"; Reduce Motion: it fades; Reduce Transparency: a plain ground.
-Right to left everything is mirrored, the swipe too.
+## Scenes for pictures
 
-## How it is built
-
-- `AppPage` (now, map, explore) in `AppModel.page`; `App/Shell/`: `RootView`, `PageTabs`, `Strip`, `SideMenu`. The pages are `Now/NowPage.swift`, `Map/MapPage.swift`,
-  `Explore/ExplorePage.swift`; each stays alive while another is on show, and the map rests while it is covered.
-- Now and Explore have a `NavigationStack` of their own (`app.paths[.now]`), the map's is the sheet's. `app.open(_:)` is still the only way to open something: a route that needs the
-  map (`SheetRoute.needsMap`: a guide, a vehicle, slopes, a hike's way) goes to the Map page and its sheet, any other opens on the page that is on show.
-- The tabs are a bar of our own, not the system's `TabView`: its bar is a glass capsule with a word under each symbol, and it takes the pages that are not on show out of
-  the window, the Metal map too, which then has to begin again.
-- The map's sheet is `Map/MapSheet.swift`; what opens over everything (settings, the AR camera, 3D stations, the tour, the trip's small sheets) is presented by the page or by
-  that sheet, whichever is on top, one after the other (`App/Shell/Covers.swift`).
-- The search (`Strip`, `SearchPageView`) has its field at the foot, on the keyboard: it is where the strip was and where the thumb is.
-- The strip asks `StripContent` (search or trip) and knows nothing of tracking itself.
-- Scenes for pictures: `now`, `now-first`, `timetable` (and `-start`, `-journey`, `-none`), `map`, `explore`, `side-menu`, `side-menu:0.5` (half way),
-  `side-menu-map`, `search-from:explore/Bern`, `strip-trip`, `strip-trip:map`, `map-layers`, `stations`, `notices` and `notices:map` (both kinds at once); `menu-meter` measures the menu's frames. `dev.sh shot … --calm` has
-  Reduce Motion and Reduce Transparency on, `-- -santiago.width 375` is as narrow as the smallest iPhone.
+`home`, `home-low`, `home-full`, `home-first`, `menu`, `views`, `bar`, `bar:layers`, `search-empty`, `trip-card`, `trip-card:from`, `under-way`, `stations`, `stations-typing`, `notices`,
+`question-on` (`App/Shell/ShellScenes.swift`); the search, a place and a stop: [search.md](search.md).

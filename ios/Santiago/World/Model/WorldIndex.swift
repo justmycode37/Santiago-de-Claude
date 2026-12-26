@@ -3,9 +3,10 @@ import Foundation
 import os
 
 /// Bundled tile-availability index for Switzerland (`Resources/Data/Map/world-index.bin`, built by `ios/scripts/make-world-index.py`).
-/// Tells the 3D world in O(1) which building, tree, and terrain tiles actually exist on swisstopo's servers so missing tiles are never requested.
+/// Tells the 3D world in O(1) which building and terrain tiles actually exist on swisstopo's servers so missing tiles are never requested.
 nonisolated final class WorldIndex: Sendable {
-    private enum Kind: UInt32 { case sb3 = 1, sb2 = 2, trees = 3, land = 4 }
+    /// (3 is the vegetation, which the app does not draw)
+    private enum Kind: UInt32 { case sb3 = 1, sb2 = 2, land = 4 }
 
     private struct Section: Sendable {
         let kind: Kind, tag: Int, level: Int, rawSize: Int, range: Range<Int>
@@ -205,14 +206,6 @@ nonisolated final class WorldIndex: Sendable {
         default: return nil
         }
         guard let (bits, side) = bitmap(kind, expectedTag: day) else { return nil }
-        guard x >= 0, x < side, y >= 0, y < side else { return false }
-        let idx = y * side + x
-        return bits[idx >> 3] & (1 << (idx & 7)) != 0
-    }
-
-    /// Whether a vegetation tile exists in the bundled index.
-    func hasTree(x: Int, y: Int, day: Int = 20250728) -> Bool? {
-        guard let (bits, side) = bitmap(.trees, expectedTag: day) else { return nil }
         guard x >= 0, x < side, y >= 0, y < side else { return false }
         let idx = y * side + x
         return bits[idx >> 3] & (1 << (idx & 7)) != 0

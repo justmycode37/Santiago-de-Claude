@@ -24,7 +24,7 @@ protocol VehicleSource: AnyObject {
 }
 
 /// The vehicles (src/app/live-vehicles.ts): from zoom 14 a badge each, from 15 each part true to size along its way, with
-/// the badge above, from 16 the line's name and from 17 where it goes. Drawn as Core Animation layers that are only moved:
+/// the badge above, from 16 with the line's name and from 17 where it goes. Drawn as Core Animation layers that are only moved:
 /// one display link, which runs while vehicles are known and the map is seen. In 3D the parts are the world's to draw (`Traffic`), and only badges,
 /// signs and rings are layers.
 final class VehicleLayer: MapLayer {
@@ -199,7 +199,7 @@ final class VehicleLayer: MapLayer {
         placed = []
         drawnFor = nil
         // (who comes back later is not laid out by what was seen then)
-        (look, behind, looks, looksAt, roomAt, roomNames, isRoomOld, isSettling) = (nil, [], [], 0, 0, [], true, false)
+        (look, behind, looks, looksAt) = (nil, [], [], 0)
         letters.sublayers = nil
         ground?.close()
         ground = nil
@@ -217,7 +217,7 @@ final class VehicleLayer: MapLayer {
         let now = CACurrentMediaTime()
         // (while the map moves they are drawn with it: in between, they would be a frame ahead of it or behind)
         if now - drawnFrame < l.duration * 2.5 { return }
-        guard VehicleLook.due(since: now - drawnAt, pointsPerSecond: fastest, tilted: surface.camera.pitch > 3, free: source.focusedVehicle != nil && fastest > 0 || isComing || isSettling,
+        guard VehicleLook.due(since: now - drawnAt, pointsPerSecond: fastest, tilted: surface.camera.pitch > 3, free: source.focusedVehicle != nil && fastest > 0 || isComing,
                               least: isDriven ? 1 / 30 : 0) else { return }
         draw()
     }
@@ -240,7 +240,11 @@ final class VehicleLayer: MapLayer {
         drawnAt = start
         (drawnFor, drawnPlace) = (surface.camera, ground.place)
         if !ground.content.affineTransform().isIdentity { ground.content.setAffineTransform(.identity) }
-        let camera = surface.camera, zoom = camera.zoom, screen = surface.bounds, list = source.vehicles
+        let camera = surface.camera, zoom = camera.zoom, screen = surface.bounds
+        let world = surface.host.world, drives = world?.drives ?? 0
+        // (the world knows them before its first picture; in it they are the real ones)
+        let fills = drives > 0 || camera.pitch > WorldFrame.flat && world?.takes == true, list = fills ? source.vehicles.map(\.modelled) : source.vehicles
+        if fills != areModels { (areModels, placed) = (fills, []) }
         let wide = screen.insetBy(dx: -screen.width, dy: -screen.height)
         // (the camera has moved the one it goes along with: a moment later it would be ahead of the camera)
         let led = surface.host.leads ? source.focusedVehicle : nil
@@ -251,11 +255,8 @@ final class VehicleLayer: MapLayer {
         var scene = Scene(theme: surface.theme, camera: camera, project: project, origin: origin, artZoom: artZoom, focus: source.focusedVehicle,
                           open: source.openVehicle, stale: source.isStale)
         // (laid flat the map has them again only once the world has gone)
-        let drives = surface.host.world?.drives ?? 0
-        scene.world = camera.pitch > 0 || drives > 0 ? surface.host.world : nil
-        (scene.drives, share) = (drives, drives)
-        // (it knows them before its first picture)
-        scene.fills = drives > 0 || camera.pitch > WorldFrame.flat && scene.world?.takes == true
+        scene.world = camera.pitch > 0 || drives > 0 ? world : nil
+        (scene.drives, share, scene.fills) = (drives, drives, fills)
         scene.paints = scene.drives < 1 || camera.pitch < Self.nearlyFlat
         if bodies.isHidden == scene.paints { bodies.isHidden = !scene.paints }
         if bodies.opacity != Float(1 - scene.drives) { bodies.opacity = Float(1 - scene.drives) }
@@ -274,7 +275,7 @@ final class VehicleLayer: MapLayer {
         let picture = screen.insetBy(dx: -VehicleLook.edge, dy: -VehicleLook.edge)
         source.layout.drawsBodies = zoom >= VehicleLook.bodyZoom
         if zoom < VehicleLook.bodyZoom {
-            (placed, isSettling) = ([], false)
+            placed = []
             let perMetre = (scene.tilted ? 2 : 1) / camera.metresPerPoint
             for v in list {
                 guard let s = source.layout.shown[v.id] else { continue }
@@ -317,12 +318,11 @@ final class VehicleLayer: MapLayer {
                 // (the world is given all of them in each frame: then nobody waits for a turn)
                 if !scene.fills { turn += 1; scene.turn = turn }
             }
-            scene.art.until = CACurrentMediaTime() + Self.newWork
             MapCost.time("v draw") {
                 for p in placed {
                     seen.insert(p.vehicle.id)
                     let g = glyph(p.vehicle.id)
-                    if behind.contains(p.vehicle.id), !scene.isMarked(p.vehicle.id), !scene.isUnder(p) { isRoomOld = isRoomOld || g.isInPicture; g.hide(); continue }
+                    if behind.contains(p.vehicle.id), !scene.isMarked(p.vehicle.id), !scene.isUnder(p) { g.hide(); continue }
                     // (who is that far from the picture is not laid out before it can be there)
                     if scene.isStill, start < g.awayUntil { continue }
                     if scene.isStill, g.stays(p, scene) {
@@ -332,7 +332,6 @@ final class VehicleLayer: MapLayer {
                         }
                         continue
                     }
-                    let was = g.isInPicture
                     // (what takes making waits for its turn while the map moves: until then it is a badge)
                     if g.hasBody || !scene.paints || scene.hasTime {
                         g.body(p, scene)
@@ -345,9 +344,7 @@ final class VehicleLayer: MapLayer {
                     }
                     isComing = isComing || g.isComing
                     // (who is out of the picture neither asks for a frame nor changes one)
-                    let isIn = g.isIn(picture, origin, speed: p.speed)
-                    if isIn || was { isRoomOld = true }
-                    guard isIn else { g.goes(from: picture, origin, speed: p.speed, now: start); continue }
+                    guard g.isIn(picture, origin, speed: p.speed) else { g.goes(from: picture, origin, speed: p.speed, now: start); continue }
                     fastest = max(fastest, p.speed * g.perMetre)
                     if scene.fills { traffic.add(g.coaches) }
                 }
@@ -356,14 +353,14 @@ final class VehicleLayer: MapLayer {
         for (id, g) in glyphs where !seen.contains(id) {
             g.remove()
             glyphs[id] = nil
-            isRoomOld = true
         }
-        if zoom >= VehicleLook.bodyZoom { MapCost.time("v room") { makeRoom(start, origin, isStill: scene.isStill) } }
         if scene.tilted, scene.paints { MapCost.time("v order") { nearestLast(start) } }
         if scene.fills { isDriven = true; scene.world?.drive(traffic, now: !surface.isMoving) } else if isDriven { park() }
         drawSectors(scene)
     }
 
+    /// Whether they were placed as the world draws them: as long as their models are.
+    private var areModels = false
     /// All that the vehicles are laid out by but themselves: when nothing of it is another, only those are laid out again that have moved.
     private struct Look: Equatable {
         private let numbers: [Double], theme: MapTheme, focus: String?, open: String?, isOn: [Bool], ground: Int, zero: LocalFrame?
@@ -425,41 +422,7 @@ final class VehicleLayer: MapLayer {
         }
     }
 
-    /// Where vehicles are close together their badges move along them until each has room, the open one's first; one without any
-    /// goes. So they do beside the names of railway stations (`MapHost.stationNames`), and of nothing else on the map. Then as many say where they go as have room beside all the badges.
-    private func makeRoom(_ now: CFTimeInterval, _ origin: CGPoint, isStill: Bool) {
-        let names = (surface?.host.stationNames ?? []).map { $0.offsetBy(dx: -origin.x, dy: -origin.y) }
-        if names != roomNames { (roomNames, isRoomOld) = (names, true) }
-        // (where only they move ten times a second, and only after one of them has; and as long as one goes along its vehicle)
-        guard !isStill || isRoomOld && now - roomAt >= 0.1 || now < roomAt || isSettling else { return }
-        isRoomOld = false
-        let seen = glyphs.filter { $0.value.isSeen && $0.value.isInPicture }.sorted { ($0.value.rank, $1.key) > ($1.value.rank, $0.key) }
-        let dt = min(0.1, max(0, now - roomAt))
-        roomAt = now
-        var taken: [(String, CGRect)] = []
-        taken.reserveCapacity(seen.count * 2 + names.count)
-        taken += names.map { ("", $0) }
-        for (id, g) in seen {
-            let at = g.z > 0 ? 0 : g.places.first { p in let box = g.box(at: p); return !taken.contains { $0.1.intersects(box) } }
-            g.settle(at, dt)
-            if at != nil { taken.append((id, g.box)) }
-        }
-        isSettling = seen.contains { $0.value.isSettling }
-        #if DEBUG
-        debugRooms += 1
-        #endif
-        for (id, g) in seen {
-            guard let r = g.signBox else { continue }
-            // (one that went comes back only when there is plenty)
-            let room = g.isSigned ? r : r.insetBy(dx: -10, dy: -5)
-            let free = g.z > 0 || g.hasRoom && !taken.contains { $0.0 != id && $0.1.intersects(room) }
-            g.setSigned(free)
-            if free { taken.append((id, r)) }
-        }
-    }
-    private var roomAt = 0.0, orderedAt = 0.0, isRoomOld = true, roomNames: [CGRect] = []
-    /// A badge is on its way along its vehicle to where there is room: frame by frame.
-    private(set) var isSettling = false
+    private var orderedAt = 0.0
 
     /// On the tilted map what stands nearer covers what is behind it: of two bodies the one lower on the screen where they meet.
     /// A few times a second are enough.
@@ -509,13 +472,6 @@ final class VehicleLayer: MapLayer {
         /// Until when this frame may draw new pictures and add layers.
         var until = CFTimeInterval.infinity
         var hasTime: Bool { CACurrentMediaTime() < until }
-        /// The real vehicles' pictures take longer to draw, and those of a whole train come at once: a few in each frame, also of a map at rest.
-        final class Art {
-            var until = CFTimeInterval.infinity, drawn = 0
-            /// Whether one more may be drawn now: one always may, so that all get their turn.
-            func next() -> Bool { defer { drawn += 1 }; return drawn == 0 || CACurrentMediaTime() < until }
-        }
-        let art = Art()
         /// Counts the frames while the map moves: whose turn it is to be laid out anew.
         var turn: Int?
         /// How much of the parts the world draws, 0…1, what their places in it are measured from, and whether their layers are laid out as well.
@@ -571,15 +527,13 @@ final class VehicleLayer: MapLayer {
         func place(_ p: CGPoint) -> CGPoint { CGPoint(x: p.x - origin.x, y: p.y - origin.y) }
         var tilted: Bool { camera.pitch > 3 }
         func isAside(_ id: String) -> Bool { focus != nil && focus != id }
-        /// How strongly the flat map draws it. (Not fainter without live data: its badge or dot says that, and pale is what is under the ground.)
-        func alpha(_ v: MapVehicle, faded: Double) -> Double { isAside(v.id) ? 0.3 : stale ? faded : 1 }
+        /// How strongly the flat map draws it.
+        func alpha(_ v: MapVehicle, faded: Double) -> Double { isAside(v.id) ? 0.3 : stale || !v.live ? faded : 1 }
     }
 
     #if DEBUG
     /// What is drawn and where its zero lies on the screen, for the tests: nothing is drawn offscreen.
     var debugContent: (CALayer, CGPoint)? { ground.flatMap { g in g.origin.map { (g.content, $0) } } }
-    /// How often room was made for the badges.
-    private(set) var debugRooms = 0
     /// How each part of one is drawn on the flat map.
     func debugArt(_ id: String) -> [VehicleArt.Car] { glyphs[id]?.debugArt ?? [] }
     /// Points between where a vehicle without a way is seen and where the map has its place.
@@ -596,8 +550,6 @@ final class VehicleLayer: MapLayer {
         let p = (g.debugMiddle ?? CGPoint(x: g.box.midX, y: g.box.midY)).applying(ground.content.affineTransform())
         return CGPoint(x: at.x + p.x, y: at.y + p.y)
     }
-    /// Its badge on the map's view; nil: it has no room for one.
-    func debugBox(_ id: String) -> CGRect? { glyphs[id].flatMap { g in g.hasRoom && g.isSeen ? ground?.origin.map { g.box.offsetBy(dx: $0.x, dy: $0.y) } : nil } }
     /// How much of the parts the map itself draws.
     var debugBodies: Float { bodies.isHidden ? 0 : bodies.opacity }
     /// Those that say where they go.
@@ -689,18 +641,7 @@ final class VehicleGlyph {
     /// The badge's frame on the ground's content.
     private(set) var box = CGRect.zero
 
-    /// How far along the vehicle from its middle the badge is (a share of its length), and whether there is room for it.
-    private var along = 0.0, wanted = 0.0
-    private(set) var hasRoom = true
-    /// Where it may be: where it is, else in the middle, else nearer one of the ends.
-    var places: [Double] { spans.count < 2 ? [0] : wanted == 0 ? [0, 0.25, -0.25, 0.42, -0.42] : [wanted, 0, 0.25, -0.25, 0.42, -0.42] }
-    /// Who gets room first: the open one, then the longer, then who had it.
-    var rank: Double { z * 1000 + Double(spans.count) + (hasRoom ? 0.5 : 0) }
-    private var badgeSize = CGSize.zero
-
-    /// Where the sign with its destination is; nil: it has none.
-    private(set) var signBox: CGRect?
-    private(set) var isSigned = false
+    var isSigned: Bool { !sign.isHidden && !top.isHidden }
     /// The parts are there, though maybe unseen: from further away it is only a badge.
     var hasBody: Bool { !cars.isEmpty || dot != nil }
     /// The zoom its parts' pictures are drawn for.
@@ -750,7 +691,7 @@ final class VehicleGlyph {
         self.rings = rings
         Self.slots += 1
         slot = Self.slots % Self.turns
-        sign.opacity = 0
+        sign.isHidden = true
         signs.addSublayer(sign)
         bodies.addSublayer(body)
         for l in [links, walls, roofs] { body.addSublayer(l) }
@@ -766,10 +707,9 @@ final class VehicleGlyph {
 
     /// A mountain is before it.
     func hide() {
-        (laidAs, isInPicture, awayUntil) = (nil, false, 0)
+        (laidAs, awayUntil) = (nil, 0)
         (body.isHidden, top.isHidden) = (true, true)
-        signBox = nil
-        setSigned(false)
+        sign.isHidden = true
         setRing(nil, at: .zero, 0)
     }
 
@@ -793,15 +733,14 @@ final class VehicleGlyph {
     /// - Parameter speed: metres a second: a fast one counts as being in it a moment earlier, or it would come up well inside it (`VehicleLook.ahead`)
     func isIn(_ screen: CGRect, _ origin: CGPoint, speed: Double) -> Bool {
         let more = VehicleLook.ahead(speed * perMetre), screen = screen.insetBy(dx: -more, dy: -more)
-        isInPicture = if spans.isEmpty { !top.isHidden && screen.intersects(box.offsetBy(dx: origin.x, dy: origin.y)) }
+        awayUntil = 0
+        return if spans.isEmpty { !top.isHidden && screen.intersects(box.offsetBy(dx: origin.x, dy: origin.y)) }
             else if isCutByCamera { true }
             else { outline.map { screen.intersects($0.box.offsetBy(dx: origin.x, dy: origin.y)) } ?? false }
-        awayUntil = 0
-        return isInPicture
     }
 
-    /// Whether it was when it was last asked, and until when it cannot be: not before then is it laid out again on the resting map.
-    private(set) var isInPicture = false, awayUntil = 0.0
+    /// Until when it cannot be in the picture: not before then is it laid out again on the resting map.
+    private(set) var awayUntil = 0.0
 
     /// It is out of the picture: how long it takes to come there at least.
     func goes(from screen: CGRect, _ origin: CGPoint, speed: Double, now: Double) {
@@ -834,20 +773,22 @@ final class VehicleGlyph {
     /// What its badge says, in the colours of the map, made when one of them changes: to measure and look up the words costs
     /// more than to move them.
     private struct Words {
-        var line: ShownLine, extra: Bool, live: Bool, headsign: String?, theme: MapTheme
+        var line: ShownLine, mode: Kante_V1_Mode, extra: Bool, named: Bool, headsign: String?, theme: MapTheme
         var fill: UInt32, size: CGSize, badge: UIImage, sign: UIImage?
     }
 
-    private func words(_ v: MapVehicle, signed: Bool, _ s: VehicleLayer.Scene) -> Words {
+    private func words(_ v: MapVehicle, named: Bool, signed: Bool, _ s: VehicleLayer.Scene) -> Words {
         let headsign = signed && !v.headsign.isEmpty ? v.headsign : nil
-        if let w = words, w.line == v.line, w.extra == v.extra, w.live == v.live, w.headsign == headsign, w.theme == s.theme { return w }
+        if let w = words, w.line == v.line, w.extra == v.extra, w.mode == v.hop.mode, w.named == named, w.headsign == headsign, w.theme == s.theme { return w }
         if let w = words, w.line == v.line, w.theme == s.theme, !s.hasTime { return w } // (its turn comes)
-        let c = LineColors.color(for: v.line), icon = MapIcon.vehicle(v.line, extra: v.extra, isLive: v.live)
-        let w = Words(line: v.line, extra: v.extra, live: v.live, headsign: headsign, theme: s.theme, fill: s.theme.dark ? c.darkLine : c.bg, size: icon.size,
-                      badge: icon.image(s.theme), sign: headsign.map { MapNameStyle(size: 11, ink: 0x444444, darkInk: 0xE5E5E5, maxWidth: 160).image("→ \($0)", s.theme) })
+        let c = LineColors.color(for: v.line), icon = MapIcon.vehicle(v.line, v.hop.mode, extra: v.extra, named: named)
+        let w = Words(line: v.line, mode: v.hop.mode, extra: v.extra, named: named, headsign: headsign, theme: s.theme, fill: s.theme.dark ? c.darkLine : c.bg, size: icon.size,
+                      badge: icon.image(s.theme), sign: headsign.map { Self.goes.image("→ \($0)", s.theme) })
         words = w
         return w
     }
+    /// How it says where it goes.
+    private static let goes = MapNameStyle(size: 11, weight: .semibold, ink: 0x1D232C, darkInk: 0xE9ECF1, maxWidth: 320, rim: 1.5, darkRim: 0x0C0E12, isSameOnPhotos: true)
 
     // MARK: From further away
 
@@ -856,45 +797,27 @@ final class VehicleGlyph {
         if !body.isHidden { body.isHidden = true }
         coaches.removeAll(keepingCapacity: true)
         (laidAs, stood) = (nil, nil)
-        let c = s.place(p), marked = s.focus == v.id || s.open == v.id
+        let c = s.place(p), marked = s.isMarked(v.id), w = words(v, named: false, signed: false, s), scale = VehicleLook.badgeScale(s.camera.zoom)
         top.isHidden = false // (from near, those beside the one that is followed have none)
-        // a dot in the line's colour; the followed one says which it is
-        let size: CGSize, fill: UInt32
-        if marked {
-            let w = words(v, signed: false, s)
-            (size, fill) = (w.size, w.fill)
-            Self.show(w.badge, on: badge, at: c)
-        } else {
-            let icon = dotIcon(v, s.theme), scale = VehicleLook.dotScale(s.camera.zoom)
-            (size, fill) = (CGSize(width: icon.size.width * scale, height: icon.size.height * scale), 0)
-            Self.show(icon.image, on: badge, at: c, scale: scale)
-        }
-        signBox = nil
-        setSigned(false)
-        (along, wanted) = (0, 0)
-        settle(0, 0)
+        sign.isHidden = true
+        Self.show(w.badge, on: badge, at: c, scale: scale)
         top.opacity = Float(s.alpha(v, faded: 0.45) * there)
         top.zPosition = marked ? 1 : 0
         (spans, laid) = ([], nil)
-        box = CGRect(x: c.x - size.width / 2, y: c.y - size.height / 2, width: size.width, height: size.height)
-        setRing(marked ? size.width / 2 + 8 : nil, at: c, fill, there)
-    }
-
-    private var far: (line: ShownLine, live: Bool, theme: MapTheme, size: CGSize, image: UIImage)?
-    private func dotIcon(_ v: MapVehicle, _ theme: MapTheme) -> (size: CGSize, image: UIImage) {
-        if let f = far, f.line == v.line, f.live == v.live, f.theme == theme { return (f.size, f.image) }
-        let icon = MapIcon.vehicleDot(LineColors.color(for: v.line), isLive: v.live), image = icon.image(theme)
-        far = (v.line, v.live, theme, icon.size, image)
-        return (icon.size, image)
+        let side = w.size.width * scale
+        box = CGRect(x: c.x - side / 2, y: c.y - side / 2, width: side, height: side)
+        setRing(marked ? side / 2 + 4 * scale + 6 : nil, at: c, w.fill, there)
     }
 
     private func setRing(_ radius: CGFloat?, at c: CGPoint, _ color: UInt32, _ there: Double = 1) {
         guard let radius else { ring?.removeFromSuperlayer(); ring = nil; return }
-        let l = ring ?? { let l = StillLayer(); rings?.addSublayer(l); ring = l; return l }()
-        l.backgroundColor = UIColor(hex: color).withAlphaComponent(0.22).cgColor
+        let l = ring ?? { let l = StillLayer(); rings?.addSublayer(l); ring = l; return l }(), color = UIColor(hex: color), out = radius + 1.25
+        l.backgroundColor = color.withAlphaComponent(0.16).cgColor
+        l.borderColor = color.withAlphaComponent(0.9).cgColor
+        l.borderWidth = 2.5
         l.opacity = Float(there)
-        l.bounds = CGRect(x: 0, y: 0, width: 2 * radius, height: 2 * radius)
-        l.cornerRadius = radius
+        l.bounds = CGRect(x: 0, y: 0, width: 2 * out, height: 2 * out)
+        l.cornerRadius = out
         l.position = c
     }
 
@@ -902,8 +825,8 @@ final class VehicleGlyph {
 
     func body(_ p: VehicleLayout.Placed, _ s: VehicleLayer.Scene) {
         let v = p.vehicle, make = v.make, zoom = s.camera.zoom, perMetre = 1 / s.camera.metresPerPoint
-        let W = CGFloat(VehicleLook.width(make, zoom: zoom, pointsPerMetre: perMetre)), words = words(v, signed: zoom >= VehicleLook.signZoom, s), fill = words.fill
-        let marked = s.focus == v.id || s.open == v.id
+        let W = CGFloat(VehicleLook.width(make, zoom: zoom, pointsPerMetre: perMetre)), words = words(v, named: zoom >= VehicleLook.nameZoom, signed: zoom >= VehicleLook.signZoom, s), fill = words.fill
+        let marked = s.isMarked(v.id)
         let heights = s.heights(p), height = s.height(p, heights), at = p.middle, pose = Pose(at, height: height, s)
         let there = p.shown.strength
         isComing = p.shown.change != nil
@@ -926,8 +849,9 @@ final class VehicleGlyph {
         var middle = s.point(at, height: height), lift = W / 2
         if let parts = p.cars {
             if s.paints, dot != nil || cars.count != parts.count { clearBody() }
-            stand(parts, p, v, heights, W: W, fill: fill, doors: marked && zoom >= 17, s)
-            middle = draw(parts, p, v, W: W, fill: fill, doors: marked && zoom >= 17, pose, s)
+            let doors = marked && zoom >= VehicleLook.signZoom
+            stand(parts, p, v, heights, W: W, fill: fill, doors: doors, s)
+            middle = draw(parts, p, v, W: W, fill: fill, doors: doors, pose, s)
             if s.tilted { lift = 2 }
         } else if !s.paints {
             disc(p, W: W, fill: fill, s)
@@ -940,6 +864,8 @@ final class VehicleGlyph {
             dot?.cornerRadius = r
             dot?.position = centre
             dot?.backgroundColor = UIColor(hex: fill).cgColor
+            dot?.borderColor = UIColor(hex: VehicleLook.shade(fill, 0.55)).cgColor
+            dot?.borderWidth = 1.2
             (spans, half) = (middle.map { [($0, $0)] } ?? [], r)
         }
         self.perMetre = zip(spans, make.parts).reduce(0) { most, x in x.0.map { max(most, hypot($0.1.x - $0.0.x, $0.1.y - $0.0.y) / x.1) } ?? most }
@@ -948,70 +874,27 @@ final class VehicleGlyph {
         laid = pose.flatMap { pose in middle.map { (pose, $0, lift, s.tilted) } }
         guard let centre = middle.map({ CGPoint(x: zero.x + $0.x, y: zero.y + $0.y) }) else { // all of it is behind the camera
             top.isHidden = true
-            signBox = nil
-            setSigned(false)
+            sign.isHidden = true
             setRing(nil, at: .zero, fill)
             return
         }
         setRing(marked ? max(16, W * 1.6) : nil, at: centre, fill, there)
         top.isHidden = s.isAside(v.id)
-        top.opacity = Float((s.stale ? 0.7 : 1) * there)
+        top.opacity = Float((s.stale || !v.live ? 0.7 : 1) * there)
         top.zPosition = marked ? 1 : 0
         label(words, above: CGPoint(x: centre.x, y: centre.y - lift), s)
     }
 
-    /// Above its middle, or a share of its length further along.
+    /// Above its middle.
     private func label(_ w: Words, above middle: CGPoint, _ s: VehicleLayer.Scene) {
-        let scale: CGFloat = s.camera.zoom >= 16 ? 1 : 0.85
-        badgeSize = CGSize(width: w.size.width * scale, height: w.size.height * scale)
-        middlePoint = middle
-        box = box(at: along)
+        let scale: CGFloat = s.camera.zoom >= 18 ? 0.95 : 0.8, size = CGSize(width: w.size.width * scale, height: w.size.height * scale)
+        box = CGRect(x: middle.x - size.width / 2, y: middle.y - 3 - 4 * scale - size.height, width: size.width, height: size.height)
         Self.show(w.badge, on: badge, at: CGPoint(x: box.midX, y: box.midY), scale: scale)
-        guard let image = w.sign, !top.isHidden else { signBox = nil; setSigned(false); return }
-        Self.show(image, on: sign, at: CGPoint(x: box.midX, y: box.minY - 2 - image.size.height / 2))
-        signBox = sign.frame
-        if isSigned { sign.opacity = top.opacity }
-    }
-
-    private var middlePoint = CGPoint.zero
-    /// Its badge is on its way along it to where there is room.
-    var isSettling: Bool { along != wanted }
-
-    /// To where it is along the vehicle now, its sign with it.
-    private func moveBadge() {
-        let was = box
-        box = box(at: along)
-        let by = CGPoint(x: box.minX - was.minX, y: box.minY - was.minY)
-        badge.position = CGPoint(x: badge.position.x + by.x, y: badge.position.y + by.y)
-        guard signBox != nil else { return }
-        sign.position = CGPoint(x: sign.position.x + by.x, y: sign.position.y + by.y)
-        signBox = sign.frame
-    }
-
-    func box(at share: Double) -> CGRect {
-        var p = middlePoint
-        if share != 0, let a = place(share), let m = place(0) { p.x += a.x - m.x; p.y += a.y - m.y }
-        return CGRect(x: p.x - badgeSize.width / 2, y: p.y - 4 - badgeSize.height, width: badgeSize.width, height: badgeSize.height)
-    }
-
-    /// On the body, a share of what is seen of it from its middle.
-    private func place(_ share: Double) -> CGPoint? {
-        guard let first = spans.firstIndex(where: { $0 != nil }), let last = spans.lastIndex(where: { $0 != nil }) else { return nil }
-        let x = (share + 0.5) * Double(last - first + 1), i = min(first + Int(x), last), t = x - Double(i - first)
-        return spans[i].map { CGPoint(x: $0.0.x + ($0.1.x - $0.0.x) * t, y: $0.0.y + ($0.1.y - $0.0.y) * t).applying(body.affineTransform()) }
-    }
-
-    /// Its badge goes along it to where there is room (nil: nowhere).
-    func settle(_ at: Double?, _ dt: Double) {
-        if let at { wanted = at }
-        if along != wanted { along += (wanted - along) * min(1, dt * 8); if abs(along - wanted) < 0.01 { along = wanted }; moveBadge() }
-        guard (at != nil) != hasRoom else { return }
-        hasRoom = at != nil
-        let fade = CABasicAnimation(keyPath: "opacity")
-        fade.fromValue = badge.opacity
-        fade.duration = 0.2
-        badge.opacity = hasRoom ? 1 : 0
-        badge.add(fade, forKey: "room")
+        sign.isHidden = w.sign == nil || top.isHidden
+        guard let image = w.sign, !sign.isHidden else { return }
+        Self.show(image, on: sign, at: CGPoint(x: box.midX, y: box.minY - 4 * scale + 1 + MapNameStyle.halo - image.size.height / 2))
+        sign.opacity = top.opacity
+        sign.zPosition = top.zPosition
     }
 
     /// The seen parts on the ground's content, from its rear to its front.
@@ -1024,16 +907,6 @@ final class VehicleGlyph {
     }
 
     func setDepth(_ z: Int) { if body.zPosition != CGFloat(z) { body.zPosition = CGFloat(z) } }
-
-    func setSigned(_ on: Bool) {
-        guard on != isSigned else { return }
-        isSigned = on
-        let fade = CABasicAnimation(keyPath: "opacity")
-        fade.fromValue = sign.opacity
-        fade.duration = 0.2
-        sign.opacity = on ? top.opacity : 0
-        sign.add(fade, forKey: "come")
-    }
 
     /// How much is seen of a train's front, sides and joints under the ground: less than of its roof, which is see-through there (`VehicleArt`), or they
     /// would stand on the street alone.
@@ -1168,9 +1041,6 @@ final class VehicleGlyph {
         for (i, (a, b)) in parts.enumerated() {
             let length = make.parts[i], isSeen = seen.contains(i), isUnder = i < under.count && under[i]
             defer { start += length + make.gap }
-            var look = i < make.looks.count ? make.looks[i] : nil
-            let own = look?.colour ?? fill
-            if make.facesUp { look?.isTurned = climbs == false }
             let ha = seas[i].rear.flatMap { s.world?.up($0) } ?? 0, hb = seas[i].front.flatMap { s.world?.up($0) } ?? 0
             // (where the world draws it, it needs no more than its roof's line: for its badge, and for taps)
             if !s.paints, s.tilted, let metre {
@@ -1197,14 +1067,14 @@ final class VehicleGlyph {
                 let near: CGFloat = side.dy >= 0 ? 0.5 : -0.5 // the side one sees
                 while sides.count <= i { sides.append(wall()) }
                 let on = i < n - 1 ? 1 + make.gap / length : 1 // (over the joint)
-                Self.stand(sides[i], VehicleArt.side(own), from: CGPoint(x: p.x + side.dx * near, y: p.y + side.dy * near), CGVector(dx: dx * on, dy: dy * on), lift)
+                Self.stand(sides[i], VehicleArt.side(fill), from: CGPoint(x: p.x + side.dx * near, y: p.y + side.dy * near), CGVector(dx: dx * on, dy: dy * on), lift)
                 // its rear or its front, whichever looks this way
                 if sides[i].isHidden == isSeen { sides[i].isHidden = !isSeen }
                 sides[i].opacity = isUnder ? Self.deep : 1
                 if i == (dy >= 0 ? seen.upperBound - 1 : seen.lowerBound) {
                     let l = end ?? wall(), c = dy >= 0 ? q : p
                     end = l
-                    Self.stand(l, VehicleArt.end(own), from: CGPoint(x: c.x - side.dx / 2, y: c.y - side.dy / 2), side, lift)
+                    Self.stand(l, VehicleArt.end(fill), from: CGPoint(x: c.x - side.dx / 2, y: c.y - side.dy / 2), side, lift)
                     l.opacity = isUnder ? Self.deep : 1
                 }
                 p.y -= lift
@@ -1213,28 +1083,14 @@ final class VehicleGlyph {
             spans.append(isSeen ? (p, q) : nil)
             guard s.paints else { continue }
             let artL = max(1, (CGFloat(length * artMetre) * 2).rounded() / 2)
-            var picture = VehicleArt.Car(fill: isUnder ? fill : own, length: artL, width: artW, front: i == seen.upperBound - 1, back: i == seen.lowerBound && make.cabs == 2,
-                                     tunnel: isUnder, doors: doors ? make.doors.filter { $0 >= start && $0 <= start + length }.map { CGFloat(($0 - start) / length) * artL } : [],
-                                     top: look?.car, isTurned: look?.isTurned == true, metre: look == nil ? 0 : artL / CGFloat(max(1, length)))
+            let picture = VehicleArt.Car(fill: fill, length: artL, width: artW, front: i == seen.upperBound - 1, back: i == seen.lowerBound && make.cabs == 2,
+                                     tunnel: isUnder, doors: doors ? make.doors.filter { $0 >= start && $0 <= start + length }.map { CGFloat(($0 - start) / length) * artL } : [], dark: s.theme.dark)
             if i >= cars.count { cars.append((part(), nil)) }
-            // (what is drawn already needs its model's picture no more: that may have gone while the vehicle stood still)
-            let drawn = cars[i].art == picture ? nil : VehicleArt.drawn(picture)
-            if let look {
-                if cars[i].art == picture || drawn != nil { VehicleTops.shared.see(look.car) } else if !VehicleTops.shared.has(look.car) {
-                    picture.top = nil
-                    if VehicleTops.shared.isComing(look.car) { isComing = true }
-                }
-            }
             if cars[i].art != picture {
-                // (until it is this one's turn it stays what it was, or is a plain one)
-                let waits = picture.top != nil && drawn == nil && !s.art.next()
-                if waits { (isComing, picture.top, picture.metre) = (true, nil, 0) }
-                if !waits || cars[i].art == nil {
-                    cars[i].art = picture
-                    set(cars[i].layer, drawn ?? VehicleArt.image(picture))
-                }
+                cars[i].art = picture
+                set(cars[i].layer, VehicleArt.image(picture))
             }
-            let c = cars[i].layer, size = cars[i].art.map { CGSize(width: $0.length, height: $0.width) } ?? CGSize(width: artL, height: artW)
+            let c = cars[i].layer
             if c.isHidden { (c.isHidden, c.opacity) = (false, isSeen ? 1 : 0) }
             if c.opacity != (isSeen ? 1 : 0) {
                 let fade = CABasicAnimation(keyPath: "opacity")
@@ -1244,7 +1100,7 @@ final class VehicleGlyph {
                 c.add(fade, forKey: "seen")
             }
             c.position = CGPoint(x: (p.x + q.x) / 2, y: (p.y + q.y) / 2)
-            c.setAffineTransform(CGAffineTransform(a: (q.x - p.x) / size.width, b: (q.y - p.y) / size.width, c: side.dx / size.height, d: side.dy / size.height, tx: 0, ty: 0))
+            c.setAffineTransform(CGAffineTransform(a: (q.x - p.x) / artL, b: (q.y - p.y) / artL, c: side.dx / artW, d: side.dy / artW, tx: 0, ty: 0))
         }
         if s.paints { for i in 1..<max(n, 1) { // what joins the parts
             if joints.count < i {
@@ -1255,7 +1111,7 @@ final class VehicleGlyph {
             let j = joints[i - 1]
             guard let a = spans[i - 1]?.1, let b = spans[i]?.0, make.looks.isEmpty || make.looks[i - 1].isJoined else { j.isHidden = true; continue }
             if j.isHidden { j.isHidden = false }
-            j.backgroundColor = UIColor(hex: make.looks.isEmpty ? VehicleLook.shade(fill, 0.6) : 0x45484A).cgColor
+            j.backgroundColor = UIColor(hex: s.theme.dark ? 0x3A4049 : 0x59606B).cgColor
             j.opacity = i < under.count && (under[i] || under[i - 1]) ? Self.deep : 1
             j.bounds = CGRect(x: 0, y: 0, width: hypot(b.x - a.x, b.y - a.y) + 1, height: W * 0.74)
             j.position = CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2)

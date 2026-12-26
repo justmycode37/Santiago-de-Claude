@@ -81,15 +81,18 @@ final class SkiDayStore {
     private let services: Services
     private let now: () -> Date
 
-    init(_ areaID: String, from: JourneyEnd? = nil, lifts: LiftStates, services: Services, now: @escaping () -> Date = { AppClock.now }) {
+    /// - Parameter at: when it was to be in the area looked at before; the usual time where that day is over
+    init(_ areaID: String, from: JourneyEnd? = nil, at: Date? = nil, lifts: LiftStates, services: Services, now: @escaping () -> Date = { AppClock.now }) {
         self.areaID = areaID
         self.from = from
         self.lifts = lifts
         self.services = services
         self.now = now
-        at = Self.usual(now())
+        self.at = Self.coming(at, now())
     }
 
+    /// It, or the usual time where its day is over.
+    private static func coming(_ at: Date?, _ now: Date) -> Date { at.flatMap { SwissTime.date($0) < SwissTime.date(now) ? nil : $0 } ?? usual(now) }
     private static func usual(_ now: Date) -> Date {
         let u = SkiDay.usual(now: now)
         return SwissTime.moment(date: u.day, time: u.by) ?? now
@@ -100,6 +103,7 @@ final class SkiDayStore {
     /// Its page is there: compared once, and again where that could not be done.
     func open() {
         guard task == nil else { return returned() }
+        at = Self.coming(at, now())
         compare()
     }
 

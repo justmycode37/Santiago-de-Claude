@@ -150,7 +150,7 @@ final class SportTripPlanner: TripAddon {
     private func downOffer(_ trip: Trip, now: Date) -> TripOffer? {
         guard let down, sport == .mtb || SportTrip.areLiftHours(SportTrip.askedAt(trip.query, now: now)),
               let first = SportTrip.first(down.plans, at: SportTrip.downAt(trip.query, now: now, seconds: down.seconds), where: { SportTrip.suits($0, sport) }) else { return nil }
-        return TripOffer(id: "\(sport.rawValue)-down", title: sport.downTo(down.valley.title), symbol: sport.symbol,
+        return TripOffer(id: "\(sport.rawValue)-down", title: sport.downTo(down.valley.title), sport: sport,
                          before: sport.aboutThen(SportText.minutes(down.ride)), lines: first.journey.rides.map(\.line),
                          after: arrival(first.arrival, first.journey)) { [weak self] in self?.takeDown(down, trip) }
     }
@@ -235,7 +235,7 @@ final class SportTripPlanner: TripAddon {
         }
         guard let best else { return nil }
         if let direct = SportTrip.first(trip.plans, at: at, where: { SportTrip.suits($0, sport) }), direct.arrival.timeIntervalSince(best.arrival) < SportTrip.worthS { return nil }
-        return TripOffer(id: "\(sport.rawValue)-there", title: sport.thereFrom(best.there.stop.title), symbol: sport.symbol,
+        return TripOffer(id: "\(sport.rawValue)-there", title: sport.thereFrom(best.there.stop.title), sport: sport,
                          before: "", lines: best.journey.rides.map(\.line),
                          after: sport.thenAbout(SportText.minutes(best.there.ride)) + arrival(best.arrival, best.journey)) { [weak self] in
             self?.takeThere(best.there, trip)
@@ -263,13 +263,13 @@ final class SportTripPlanner: TripAddon {
 
     func part(_ side: TripSide, of journey: Journey) -> TripPart? {
         guard let taken, taken.side == side, let way = store.way, way.trip == side, onDetour(journey) != nil else { return nil }
-        let id = "\(sport.rawValue)-\(side)", open = { [store] in store.isShown = true }
+        let id = "\(sport.rawValue)-\(side)"
         guard let route = way.route, let time = time(side, of: journey) else {
-            return way.message.map { TripPart(id: id, symbol: sport.symbol, title: sport.noWayNow, detail: $0, open: open) }
+            return way.message.map { TripPart(id: id, sport: sport, title: sport.noWayNow, detail: $0) }
         }
-        return TripPart(id: id, symbol: sport.symbol, title: side == .start ? sport.downTo(way.to.title) : sport.to(way.to.title), detail: SportText.label(route, sport),
+        return TripPart(id: id, sport: sport, title: side == .start ? sport.downTo(way.to.title) : sport.to(way.to.title), detail: SportText.label(route, sport),
                         duration: SportText.minutes(route.seconds), note: sport == .mtb ? SportTrip.bikeNotes(journey) : nil, steps: SportText.steps(route, sport),
-                        place: (time, side == .start ? taken.from : way.to.title), open: open)
+                        place: (time, side == .start ? taken.from : way.to.title)) { [store] in store.isShown = true }
     }
 }
 

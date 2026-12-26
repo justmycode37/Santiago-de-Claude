@@ -6,8 +6,6 @@ nonisolated struct NearbyBoard: Sendable {
     /// When it was read.
     var at: Date
 
-    /// A departure stays this long after it has left: for who is running, and no longer.
-    static let graceS = 30.0
     /// It is asked for this often, and in Low Power Mode.
     static let everyS = 30.0, savingS = 60.0
     /// So long over that it is no live board any more.
@@ -19,11 +17,18 @@ nonisolated struct NearbyBoard: Sendable {
         case departures([BoardDeparture], asOf: Date?)
     }
 
+    /// Whole minutes until something leaves, to the nearest one; 0 is "Now". nil from an hour on, when the time of day says more (`stopRow` in
+    /// src/app/home.ts). The number steps half a minute before each whole one (`MinuteTicks`).
+    static func minutes(_ leave: Double, now: Double) -> Int? {
+        let m = Int(((leave - now) / 60 + 0.5).rounded(.down))
+        return m >= 60 ? nil : max(0, m)
+    }
+
     func isOld(_ now: Date, every: Double) -> Bool { abs(now.timeIntervalSince(at)) > every + Self.lateS } // (the clock can be set back)
 
-    /// When something that is shown of it at `now` goes. (What moves up then goes with the minute, or with the next answer.)
-    func goes(after now: Date) -> [Date] { next(now).map { $0.date.addingTimeInterval(Self.graceS) } }
-    private func next(_ now: Date) -> [BoardDeparture] { DepartureBoard.services(departures, now: now.addingTimeInterval(-Self.graceS)) }
+    /// When what is shown of it at `now` leaves, and is gone. (What moves up then goes with the minute, or with the next answer.)
+    func leaves(after now: Date) -> [Date] { next(now).map(\.date) }
+    private func next(_ now: Date) -> [BoardDeparture] { DepartureBoard.services(departures, now: now) }
 
     /// Whether as much is shown of it at `now` as of another, whenever they were read.
     func looksLike(_ b: NearbyBoard, now: Date) -> Bool {

@@ -3,7 +3,7 @@ import QuartzCore
 
 /// Watches the world on this iPhone: keeps its diary (`WorldDiary`), and says so when the phone cannot keep up with it, however little is drawn.
 final class WorldWatch {
-    /// It is enough: the map goes flat.
+    /// It is enough: the world goes.
     var tooMuch: () -> Void = {}
     private(set) var diary: WorldDiary
     private let defaults: UserDefaults
@@ -15,27 +15,24 @@ final class WorldWatch {
 
     init(_ defaults: UserDefaults = .standard) {
         (self.defaults, diary) = (defaults, WorldDiary(build: WorldDiary.app))
-        if let last = WorldDiary.last(in: defaults), last.build == diary.build { diary.falls = last.falls }
     }
 
     /// The world is asked for: from here on the first picture is waited for, and the diary is open. What takes the most memory comes before anything is seen of it.
     func wanted(_ now: Double) {
-        guard !isAway, !isBehind else { return }
+        guard !isAway else { return }
         if askedAt == nil, diary.loaded == nil { askedAt = now }
         if !isOpen { open(now) }
     }
 
     /// The app is not in front: from here on it may be ended at any time, by the system or by hand, and that says nothing.
     var isAway = false { didSet { if isAway { close() } } }
-    /// Another page is in front of the map: 3D is not on the screen, whatever is made for it (`WorldAhead` keeps an eye on that).
-    var isBehind = false { didSet { if isBehind { close() } } }
 
     /// A frame with the world in it.
     /// - Parameters:
     ///   - interval: seconds since the one before, while the map moves; nil at rest and while the world comes in
     ///   - isWhole: the flat map has given way
     func frame(_ now: Double, interval: Double?, due: Double, budget: Budget, lost: Int, feed: TileFeed, isWhole: Bool) {
-        guard !isAway, !isBehind else { return }
+        guard !isAway else { return }
         if !isOpen { open(now) }
         if let interval {
             diary.frame(interval: interval, due: due)
@@ -77,7 +74,7 @@ final class WorldWatch {
         guard isOpen else { return }
         isOpen = false
         save(CACurrentMediaTime())
-        diary.leave()
+        diary.isOpen = false
         diary.keep(in: defaults)
     }
 
@@ -118,12 +115,11 @@ extension WorldDiary {
     static func last(in defaults: UserDefaults = .standard) -> WorldDiary? { defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(WorldDiary.self, from: $0) } }
     func keep(in defaults: UserDefaults = .standard) { if let d = try? JSONEncoder().encode(self) { defaults.set(d, forKey: Self.key) } }
 
-    /// Asked once at each start: how the map begins, by whether the app went the last time while 3D was on the screen.
-    static func start(in defaults: UserDefaults = .standard, build: String = app) -> Start {
-        guard var d = last(in: defaults) else { return .asChosen }
-        let start = d.start(build: build)
+    /// Once at each start: whether the app went the last time while 3D was on the screen.
+    static func look(in defaults: UserDefaults = .standard, build: String = app) {
+        guard var d = last(in: defaults) else { return }
+        d.look(build: build)
         d.keep(in: defaults)
-        return start
     }
 
     /// The line to copy, with what phone this is.

@@ -1,61 +1,59 @@
 import SwiftUI
 
-/// What runs down beside a row of the timeline: a line in its colour, the dots of a walk, or two lines beside each other where a
-/// change works at several stops.
+/// What runs down beside a row of the timeline (`.tl-rail`): a ride's bar in its colour, the dots of a walk, or the thin line of a way on skis or by bike.
 enum Rail: Equatable {
     case line(Color)
     case walk
-    /// The ride left and the ride boarded; one of them may not be there yet, or any more.
-    case lanes(from: Color?, to: Color?)
-    /// The boarded one swings back to the middle, to go on as the next ride.
-    case swing(from: Color?, to: Color)
+    case sport
 
-    /// A ride's line in its colour; grey where it does not run.
-    static func ink(_ line: ShownLine, isCancelled: Bool) -> Color { isCancelled ? cancelled : LineColors.color(for: line).stroke }
-    private static let cancelled = Color(light: 0x8C8C8C, dark: 0x8E8E8E, strong: (0x5C5C5C, 0xB4B4B4))
+    static func ink(_ line: ShownLine) -> Color { LineColors.color(for: line).stroke }
 
-    static let width = 40.0
-    static let middle = 14.0, second = 29.0
-    /// How thick a line is, half of it.
-    static let half = 5.0
+    static let width = 16.0
+    /// How far a bar goes on past the mark it begins or ends at.
+    static let end = 8.0
 }
 
-/// A row of the timeline: a time, a mark on the rail, and what there is to say. With very large text the time stands above the words. A line has
-/// round ends wherever it begins or ends.
+/// A row of the timeline (`.tl-row`): a time, a mark on the rail, and what there is to say. With very large text the time stands above the words.
+/// A bar has round ends wherever it begins or ends.
 struct RailRow<Time: View, Mark: View, Content: View>: View {
     var above: Rail?
     var below: Rail?
-    var padding = 9.0
+    var padding = 6.0
+    /// A small word stands over the name: the time and the mark keep to the name, so much lower.
+    var cue = 0.0
+    var minHeight = 32.0
     /// What runs into it from above comes out of no other row: it begins at this one's upper edge.
     var begins = false
     @ViewBuilder var time: () -> Time
     @ViewBuilder var mark: () -> Mark
     @ViewBuilder var content: () -> Content
 
-    @ScaledMetric(relativeTo: .subheadline) private var timeWidth = 54.0
-    @ScaledMetric(relativeTo: .body) private var line = 22.0
+    @ScaledMetric(relativeTo: .body) private var unit = 1.0
     @Environment(\.dynamicTypeSize) private var size
 
     var body: some View {
-        let big = size.isAccessibilitySize
+        let big = size.isAccessibilitySize, lower = big ? 0 : cue * unit, line = 20 * unit
         HStack(alignment: .top, spacing: 0) {
             // (the clear views keep the columns where a row has no time or no mark: the frame of an empty view takes no room)
-            if !big { ZStack { Color.clear.frame(height: 0); time() }.frame(width: timeWidth, alignment: .leading).frame(minHeight: line) }
-            ZStack { Color.clear; mark() }.frame(width: Rail.middle * 2, height: line).frame(width: Rail.width, alignment: .leading)
-            VStack(alignment: .leading, spacing: 5) {
+            if !big { ZStack(alignment: .topLeading) { Color.clear.frame(height: 0); time() }.frame(width: TimeColumn.width * unit, alignment: .leading).padding(.top, lower) }
+            ZStack { Color.clear; mark() }.frame(width: Rail.width, height: line).padding(.top, lower)
+            VStack(alignment: .leading, spacing: 0) {
                 if big { time() }
                 content()
             }
-            .frame(maxWidth: .infinity, minHeight: line, alignment: .leading)
-            .padding(.leading, 6)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.leading, 13)
         }
         .padding(.vertical, padding)
+        .frame(minHeight: minHeight, alignment: .top)
         .background(alignment: .leading) {
             // (half a point over the row's edges: no seam where the next one goes on)
-            RailLines(above: above, below: below, begins: begins, at: padding + line / 2 + 0.5).padding(.vertical, -0.5).frame(width: Rail.width).padding(.leading, big ? 0 : timeWidth)
+            RailLines(above: above, below: below, begins: begins, at: padding + lower + line / 2 + 0.5).padding(.vertical, -0.5).frame(width: Rail.width).padding(.leading, big ? 0 : TimeColumn.width * unit)
         }
     }
 }
+
+enum TimeColumn { static let width = 62.0 }
 
 private struct RailLines: View {
     let above: Rail?
@@ -65,76 +63,65 @@ private struct RailLines: View {
 
     var body: some View {
         Canvas { context, size in
-            if let above { draw(above, 0, below == above ? size.height : at, beside: below, context) }
-            if let below, below != above { draw(below, at, size.height, beside: above, context) }
+            if let above { draw(above, begins ? 0 : nil, below == above ? nil : below == nil ? at + Rail.end : at, size, context) }
+            if let below, below != above { draw(below, above == nil ? at - Rail.end : at, nil, size, context) }
         }
-        .flipsForRightToLeftLayoutDirection(true)
         .accessibilityHidden(true)
     }
 
-    /// - Parameter other: what is on the mark's other side
-    private func draw(_ rail: Rail, _ y0: Double, _ y1: Double, beside other: Rail?, _ context: GraphicsContext) {
-        let r = Rail.half
-        /// (at the row's edges the next one goes on, and past the mark the same line)
-        func bar(_ x: Double, _ color: Color, _ a: Double, _ b: Double, goesOn: Bool = false) {
-            let top = a > 0 ? !goesOn : begins, foot = b <= at && !goesOn, rect = CGRect(x: x - r, y: a, width: r * 2, height: max(0, b - a))
-            context.fill(UnevenRoundedRectangle(topLeadingRadius: top ? r : 0, bottomLeadingRadius: foot ? r : 0, bottomTrailingRadius: foot ? r : 0, topTrailingRadius: top ? r : 0,
-                                                style: .circular).path(in: rect), with: .color(color))
-        }
+    /// - Parameter from: nil where it comes from the row before. `to`: nil where the next one goes on.
+    private func draw(_ rail: Rail, _ from: Double?, _ to: Double?, _ size: CGSize, _ context: GraphicsContext) {
+        let y0 = from ?? 0, y1 = min(size.height, to ?? size.height)
         switch rail {
-        case .line(let color): bar(Rail.middle, color, y0, y1)
+        case .line(let color):
+            let top = from == nil || (above != nil && !begins) ? 0 : Rail.end, foot = to == nil || below != nil ? 0 : Rail.end
+            context.fill(UnevenRoundedRectangle(topLeadingRadius: top, bottomLeadingRadius: foot, bottomTrailingRadius: foot, topTrailingRadius: top, style: .circular)
+                .path(in: CGRect(x: 0, y: y0, width: size.width, height: max(0, y1 - y0))), with: .color(color))
+        case .sport:
+            context.fill(Path(roundedRect: CGRect(x: 6, y: y0, width: 4, height: y1 - y0), cornerRadius: 2, style: .circular), with: .color(Palette.ink2))
         case .walk:
-            // (none under the mark: it stands on whatever the sheet is made of)
-            var y = (y0 / 12).rounded(.up) * 12 + 3
-            while y + 5 <= y1 {
-                if abs(y + 2.5 - at) > 15 { context.fill(Path(ellipseIn: CGRect(x: Rail.middle - 2.5, y: y, width: 5, height: 5)), with: .color(Palette.walk.opacity(0.45))) }
-                y += 12
-            }
-        case .lanes(let from, let to):
-            var left: Color?, right: Color?
-            if case .lanes(let a, let b)? = other { (left, right) = (a, b) }
-            if let from { bar(Rail.middle, from, y0, y1, goesOn: left == from) }
-            if let to { bar(Rail.second, to, y0, y1, goesOn: right == to) }
-        case .swing(let from, let to):
-            if let from {
-                let rect = CGRect(x: Rail.middle - r, y: y0, width: r * 2, height: max(r, (y1 - y0) / 2 - 4))
-                context.fill(UnevenRoundedRectangle(bottomLeadingRadius: r, bottomTrailingRadius: r, style: .circular).path(in: rect), with: .color(from))
-            }
-            var p = Path()
-            p.move(to: CGPoint(x: Rail.second, y: y0))
-            p.addCurve(to: CGPoint(x: Rail.middle, y: y1), control1: CGPoint(x: Rail.second, y: y1), control2: CGPoint(x: Rail.middle, y: y0 + (y1 - y0) / 3))
-            context.stroke(p, with: .color(to), lineWidth: r * 2)
+            for y in stride(from: 13.5, to: y1 + 4, by: 18) { context.fill(Path(ellipseIn: CGRect(x: size.width / 2 - 4, y: y - 4, width: 8, height: 8)), with: .color(Palette.dot)) }
         }
     }
 }
 
-/// Where a line is boarded or left: a white ring in its colour, where it is boarded with the vehicle in it.
-struct RailRing: View {
+/// Where a line is boarded (`.tl-node`), or goes on as another one: a white disc with the vehicle, ringed in the line's colour.
+struct RailNode: View {
     let color: Color
-    var symbol: String?
+    let icon: WebIcon
+    var ring = 2.0
 
     var body: some View {
-        let size: CGFloat = symbol == nil ? 18 : 28
-        Circle().fill(.white).overlay { Circle().strokeBorder(color, lineWidth: 3) }.frame(width: size, height: size)
-            .overlay { if let symbol { Image(systemName: symbol).font(.system(size: 12, weight: .medium)).foregroundStyle(Color(hex: 0x212121)) } }
+        Circle().fill(.white).frame(width: 24, height: 24)
+            .overlay { Icon(icon, size: 15).foregroundStyle(Color(hex: 0x14161A)) }
+            .background { Circle().fill(color).padding(-ring).shadow(color: .black.opacity(0.3), radius: 1.5, y: 1) }
             .accessibilityHidden(true)
     }
 }
 
-/// The time at a stop, and under it how late.
+/// A stop on a ride's bar.
+struct RailDot: View {
+    var size = 6.0
+    var color = Color.white
+    var body: some View { Circle().fill(color).frame(width: size, height: size).accessibilityHidden(true) }
+}
+
+/// The time at a stop, and under it how late (`.tl-time`).
 struct RailTime: View {
     var clock = ""
     var late = 0
     var strong = true
+    /// The stop is the end of a ride: strong, and grey.
+    var isQuiet = false
 
-    init(_ time: SheetTime?, strong: Bool = true) { (clock, late, self.strong) = (time?.clock ?? "", time?.late ?? 0, strong) }
+    init(_ time: SheetTime?, strong: Bool = true, isQuiet: Bool = false) { (clock, late, self.strong, self.isQuiet) = (time?.clock ?? "", time?.late ?? 0, strong, isQuiet) }
     init(clock: String, strong: Bool = false) { (self.clock, self.strong) = (clock, strong) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(verbatim: clock).font(.subheadline.weight(strong ? .semibold : .regular).monospacedDigit()).foregroundStyle(strong ? .primary : .secondary)
+            Text(verbatim: clock).sheetType(strong ? 16 : 14, strong ? 700 : 400).monospacedDigit().foregroundStyle(strong && !isQuiet ? Palette.ink : Palette.ink2)
                 .contentTransition(.numericText())
-            DelayText(minutes: late).font(.caption)
+            DelayText(minutes: late).type(12, 700, line: 14.4)
         }
         .fixedSize()
         .accessibilityElement(children: .combine)

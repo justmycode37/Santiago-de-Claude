@@ -1,170 +1,196 @@
 import SwiftUI
 
-/// The symbol of a result, plain. It grows with the text, up to half as large again.
+// The rows of the search's list (index.html `.results li`, src/app/search-pins.ts, search-history-ui.ts, saved-places-ui.ts).
+
+extension SearchIcon {
+    /// Its icon; nil for a symbol of the system's.
+    var web: WebIcon? {
+        switch self {
+        case .kind(let kind): kind.pin
+        case .glyph(let name, _): WebIcon.Glyph.named[name] ?? WebIcon.Kind.other
+        case .home: WebIcon.Saved.home
+        case .work: WebIcon.Saved.work
+        case .star(let symbol): symbol == nil ? WebIcon.Saved.fav : nil
+        case .journey: WebIcon.Saved.journey
+        case .trip: WebIcon.Search.route
+        case .recent: WebIcon.Search.clock
+        case .departures: WebIcon.Search.board
+        case .language: WebIcon.Event.language
+        case .hiking: WebIcon.Addon.hiking
+        case .skiing: WebIcon.Sport.ski
+        case .symbol: nil
+        }
+    }
+    var symbol: String? { switch self { case .star(let symbol): symbol; case .symbol(let symbol): symbol; default: nil } }
+
+    /// Its disc, and what is drawn on it.
+    var disc: (ground: Color, ink: Color) {
+        switch self {
+        case .glyph(_, let name):
+            let ground = Self.disc(name) ?? Palette.navy
+            return (ground, ground == Palette.sun ? Palette.onBrand : .white)
+        case .star: return (Palette.sun, Palette.onBrand)
+        case .language: return (Palette.navy, .white)
+        case .symbol: return (.clear, Palette.barText)
+        default: return (web?.tile ?? Palette.navy, web?.ink ?? .white)
+        }
+    }
+    static func disc(_ name: String) -> Color? {
+        ["navy": Palette.navy, "rose": Palette.rose, "sun": Palette.sun, "tang": Palette.tang][name] ?? MapGroup(rawValue: name)?.color
+    }
+}
+
+/// The sign of a row, a chip or a card on its disc. It grows with the text, up to half as large again.
 struct SearchIconView: View {
     let icon: SearchIcon
-    var size: CGFloat = 30
+    var size: CGFloat = 36
+    var glyph: CGFloat = 18
+    var line: CGFloat = 2.2
+    /// Other colours than its own.
+    var disc: (ground: Color, ink: Color)?
     @ScaledMetric(relativeTo: .body) private var scale = 1.0
 
-    static func width(_ size: CGFloat, _ scale: CGFloat) -> CGFloat { size * min(max(scale, 1), 1.5) }
-
     var body: some View {
-        let d = Self.width(size, scale)
-        Image(symbol: icon.symbol)
-            .font(.system(size: d * 0.67))
-            .foregroundStyle(.primary)
-            .frame(width: d, height: d)
-            .accessibilityHidden(true)
+        let unit = min(max(scale, 1), 1.5), look = disc ?? icon.disc
+        Group {
+            if let web = icon.web { Icon(web, size: glyph * unit, line: line) } else { Image(symbol: icon.symbol ?? "mappin").font(.system(size: glyph * unit * 0.94, weight: .medium)) }
+        }
+        .foregroundStyle(look.ink)
+        .frame(width: size * unit, height: size * unit)
+        .background(look.ground, in: Circle())
+        .accessibilityHidden(true)
     }
 }
 
-extension View {
-    /// A row of a list in the sheet: on the sheet's own glass, in line with its headings. Room holds the rows apart, not lines.
-    func sheetRow(separator: Visibility = .hidden, top: CGFloat = 0, bottom: CGFloat = 0) -> some View {
-        listRowInsets(EdgeInsets(top: top, leading: 20, bottom: bottom, trailing: 20))
-            .listRowBackground(Color.clear)
-            .listRowSeparator(separator)
-    }
-
-    /// A row of a grouped list: a `RowLabel` brings its own space above and below.
-    func groupedRow() -> some View { listRowInsets(EdgeInsets(top: 1, leading: 16, bottom: 1, trailing: 16)) }
-
-    /// A list in the sheet: plain, on the sheet's own glass.
-    func sheetList() -> some View {
-        listStyle(.plain).scrollContentBackground(.hidden).environment(\.defaultMinListRowHeight, 1).contentMargins(.bottom, 24, for: .scrollContent).softEdges()
-    }
-}
-
-/// What a row says: icon, name, a grey line, whether it is open, and a photo at its end.
-struct RowLabel: View {
+/// What a row says: its sign, a name, a grey line, and a photo.
+struct RowLabel<Sign: View>: View {
     let title: Text
-    var subtitle: String = ""
-    let icon: SearchIcon
-    /// How many the grey line may take.
-    var lines = 1
-    var open: (text: String, isOpen: Bool?)?
+    var subtitle: Text?
+    /// How far it is, of a stop with a `board`: the words before it give way first.
+    var distance: Text?
     var photo: URL?
     var photoIsLogo = false
-    /// Something to do that ends the grey line ("Departures").
-    var link: (title: LocalizedStringKey, action: () -> Void)?
+    /// "Departures" at the end of a stop's grey line. (The row's own button lies behind this: a tap on anything but it goes through.)
+    var board: (() -> Void)?
+    @ViewBuilder let sign: Sign
+    @Environment(AppModel.self) private var app
     @Environment(\.dynamicTypeSize) private var typeSize
 
+    /// On a narrow phone the photo takes the sign's place and the name two lines, as on the web; also with larger text.
+    private var isNarrow: Bool { app.screen.size.width <= 400 }
+    private var isTall: Bool { isNarrow || typeSize > .large }
+
     var body: some View {
-        HStack(spacing: 14) {
-            // (with a link the row's button lies behind this: a tap on anything but the link goes through to it)
-            SearchIconView(icon: icon).allowsHitTesting(link == nil)
-            VStack(alignment: .leading, spacing: 2) {
-                title.font(.body.weight(.semibold)).foregroundStyle(.primary).lineLimit(typeSize.isAccessibilitySize ? 4 : 2).allowsHitTesting(link == nil)
-                if let link {
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 0) {
-                            Group { grey; if !subtitle.isEmpty { Text(verbatim: " · ").foregroundStyle(.secondary) } }.allowsHitTesting(false)
-                            button(link)
-                        }
-                        VStack(alignment: .leading, spacing: 2) { grey.allowsHitTesting(false); button(link) }
-                    }
-                    .font(.subheadline)
-                } else if !subtitle.isEmpty {
-                    grey.font(.subheadline).lineLimit(typeSize.isAccessibilitySize ? 6 : photo == nil ? lines : 2) // (a photo leaves little room)
-                }
-                if let open { OpenText.text(open.text, isOpen: open.isOpen, stacked: typeSize.isAccessibilitySize).font(.subheadline).foregroundStyle(.secondary).allowsHitTesting(link == nil) }
+        let image = typeSize.isAccessibilitySize ? nil : photo
+        HStack(spacing: 12) {
+            if isNarrow, let image { thumb(image) { sign } } else { sign.allowsHitTesting(false) }
+            VStack(alignment: .leading, spacing: 1) {
+                title.type(16.5, 600).foregroundStyle(Palette.barText).lineLimit(typeSize.isAccessibilitySize ? 4 : isTall ? 2 : 1).allowsHitTesting(false)
+                if subtitle != nil || board != nil { grey.type(13).foregroundStyle(Palette.barSecondary) }
             }
             .multilineTextAlignment(.leading)
-            Spacer(minLength: 0)
-            if let photo, !typeSize.isAccessibilitySize { PlaceThumbnail(url: photo, isLogo: photoIsLogo, size: 44).allowsHitTesting(link == nil) }
+            .padding(.vertical, 2)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if !isNarrow, let image { thumb(image) { EmptyView() } }
         }
-        .padding(.vertical, 9)
-        .frame(minHeight: 58)
-        .accessibilityElement(children: .combine)
     }
 
-    private var grey: some View { PartsText(SearchWords.line(subtitle, stacked: typeSize.isAccessibilitySize)).foregroundStyle(.secondary) }
+    private var dot: some View { Text(verbatim: "·").allowsHitTesting(false) }
 
-    private func button(_ link: (title: LocalizedStringKey, action: () -> Void)) -> some View {
-        Button(action: link.action) { Text(link.title).fontWeight(.medium).foregroundStyle(Palette.accentInk).contentShape(Rectangle().inset(by: -12)) }.buttonStyle(.words)
+    private func thumb(_ url: URL, @ViewBuilder without: () -> some View) -> some View {
+        PlaceThumbnail(url: url, isLogo: photoIsLogo, without: without).allowsHitTesting(false)
+    }
+
+    @ViewBuilder private var grey: some View {
+        if let board {
+            let layout = isTall ? AnyLayout(WrapLayout(spacing: 5, lineSpacing: 0)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 5))
+            layout {
+                if let subtitle { subtitle.lineLimit(1).allowsHitTesting(false) }
+                if let distance { dot; distance.fixedSize().allowsHitTesting(false) }
+                if !isTall, subtitle != nil || distance != nil { dot }
+                Button(action: board) {
+                    Text("Departures").type(13, 650).foregroundStyle(Palette.accentInk).fixedSize().contentShape(Rectangle().inset(by: -14))
+                }
+                .buttonStyle(.words)
+            }
+        } else { subtitle?.lineLimit(typeSize.isAccessibilitySize ? 6 : 1).allowsHitTesting(false) }
     }
 }
 
-extension RowLabel {
-    init(_ r: SearchResult, link: (title: LocalizedStringKey, action: () -> Void)? = nil) {
-        // (the grey line of some places says already whether they are open)
-        let said = r.subtitle.contains("Open") || r.subtitle.contains("Closed")
-        self.init(title: Text(verbatim: r.title), subtitle: r.subtitle, icon: r.icon,
-                  open: said ? nil : r.openText.flatMap { $0.isEmpty ? nil : ($0, r.openNow) },
-                  photo: r.photo.flatMap(URL.init(string:)), photoIsLogo: r.photoIsLogo, link: link)
+extension RowLabel where Sign == SearchIconView {
+    /// - Parameter subtitle: parts as the search writes them ("Pharmacy · 120 m · Neuengasse 15")
+    init(title: Text, subtitle: String, icon: SearchIcon, photo: URL? = nil, photoIsLogo: Bool = false, board: (() -> Void)? = nil) {
+        var parts = SearchWords.parts(subtitle).filter { !$0.isEmpty }
+        let distance = board != nil && parts.last?.first?.isNumber == true ? parts.removeLast() : nil
+        self.init(title: title, subtitle: parts.isEmpty ? nil : Text(line: SearchWords.join(parts)), distance: distance.map { Text(verbatim: $0) },
+                  photo: photo, photoIsLogo: photoIsLogo, board: board) { SearchIconView(icon: icon) }
     }
 }
 
-/// A small button at the end of a row: star, fill in.
-struct RowIconButton: View {
-    let symbol: String
+/// A row of the list: a tap anywhere on it takes it, but for the small buttons at its end.
+struct ResultRow<Sign: View, Ends: View>: View {
+    let label: RowLabel<Sign>
+    /// What VoiceOver says of it: its name, and what stands beside that.
+    let name: String
+    var about: String = ""
+    /// After its last button.
+    var margin: CGFloat = 4
+    let action: () -> Void
+    @ViewBuilder var ends: Ends
+
+    var body: some View {
+        let hasEnds = Ends.self != EmptyView.self
+        HStack(spacing: hasEnds ? 12 : 0) {
+            label.accessibilityHidden(true)
+            HStack(spacing: 0) { ends }
+        }
+        .padding(.leading, 16)
+        .padding(.trailing, hasEnds ? margin : 16)
+        .padding(.vertical, 10)
+        .background {
+            Button(action: action) { Color.clear }
+                .buttonStyle(.row(bleed: 0))
+                .accessibilityLabel(Text(verbatim: about.isEmpty ? name : "\(name), \(about)"))
+                .accessibilityInputLabels([name])
+        }
+    }
+}
+
+/// A small button at the end of a row: star, fill in, remove. As high as the row.
+struct RowButton: View {
+    let icon: WebIcon
+    var size: CGFloat = 18
+    var line: CGFloat = 2.2
     let label: Text
-    var tint: AnyShapeStyle = AnyShapeStyle(.secondary)
+    var tint = Palette.barSecondary
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
-            Image(symbol: symbol)
-                .font(.system(size: 17, weight: .medium))
-                .foregroundStyle(tint)
-                .contentTransition(.symbolEffect(.replace))
-                .frame(width: 44, height: 44)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.feltPlain)
-        .accessibilityLabel(label)
+        Button(action: action) { Icon(icon, size: size, line: line).foregroundStyle(tint).frame(width: 44).frame(minHeight: 40, maxHeight: .infinity).contentShape(Rectangle()) }
+            .buttonStyle(Pressed())
+            .padding(.vertical, -10)
+            .accessibilityLabel(label)
+    }
+
+    private struct Pressed: PrimitiveButtonStyle {
+        func makeBody(configuration: Configuration) -> some View { configuration.felt().buttonStyle(Look()) }
+    }
+    private struct Look: ButtonStyle {
+        func makeBody(configuration: Configuration) -> some View { configuration.label.background(configuration.isPressed ? Palette.pressed : .clear) }
     }
 }
 
-/// A row the search found for the typed text: a tap takes it, its star keeps it, and a stop has its departures in its grey
-/// line. The rest is in its menu, under a swipe and among VoiceOver's actions: also to put its name into the field.
-struct FoundRow: View {
-    let result: SearchResult
-    @Environment(SearchStore.self) private var search
-    @Environment(\.dynamicTypeSize) private var typeSize
-
-    private var place: AppPlace { result.appPlace }
-    /// While Home or Work is being set a row only sets it.
-    private var isPlain: Bool { search.assigning != nil }
-
-    var body: some View {
-        let role = search.role(of: place), hasBoard = !isPlain && place.kind == .stop
-        HStack(spacing: 0) {
-            Group {
-                if hasBoard {
-                    // (the row's own button lies behind it, so that "Departures" is one beside it and not one inside another)
-                    RowLabel(result, link: ("Departures", { search.openDepartures(place) }))
-                        .accessibilityHidden(true)
-                        .background { Button { search.pick(result) } label: { Color.clear }.buttonStyle(.row).accessibilityLabel(Text(verbatim: spoken)).accessibilityInputLabels([result.title]).modifier(said(role)) }
-                } else {
-                    Button { search.pick(result) } label: { RowLabel(result) }.buttonStyle(.row).accessibilityInputLabels([result.title]).modifier(said(role))
-                }
-            }
-            if !isPlain, !typeSize.isAccessibilitySize {
-                StarButton(place: place, role: role).accessibilityHidden(true) // (an action of the row; the menu fills its name in)
-            }
-        }
-        .padding(.trailing, isPlain ? 0 : -10)
-        .contextMenu { if !isPlain { PlaceActions(place: place, fill: { search.fill(result) }) } }
-        .modifier(PlaceSwipes(place: place, isOn: !isPlain))
-    }
-
-    private var spoken: String { [result.title, SearchWords.line(result.subtitle)].filter { !$0.isEmpty }.joined(separator: ", ") }
-
-    private func said(_ role: SavedRole?) -> some ViewModifier { Said(role: role, actions: isPlain ? nil : PlaceActions(place: place, fill: { search.fill(result) })) }
-
-    /// What VoiceOver says of the row beyond its words, and what it can do there.
-    private struct Said: ViewModifier {
-        let role: SavedRole?
-        let actions: PlaceActions?
-
-        func body(content: Content) -> some View {
-            content.accessibilityValue(role.map { Text($0.word) } ?? Text(verbatim: "")).accessibilityActions { if let actions { actions } }
-        }
-    }
+extension ResultRow where Ends == EmptyView {
+    init(label: RowLabel<Sign>, name: String, about: String = "", action: @escaping () -> Void) { self.init(label: label, name: name, about: about, action: action) { EmptyView() } }
 }
 
-/// The star of a row: filled when the place is saved; the house or the case of your home and work, which are changed elsewhere.
+/// The name of a row goes into the field, to type on.
+struct FillButton: View {
+    let action: () -> Void
+    var body: some View { RowButton(icon: WebIcon.Search.fill, label: Text("Fill in the search box"), action: action) }
+}
+
+/// The star of a row: yellow when the place is saved; the house or the case of your home and work, which are changed elsewhere.
 struct StarButton: View {
     let place: AppPlace
     let role: SavedRole?
@@ -173,13 +199,50 @@ struct StarButton: View {
     var body: some View {
         switch role {
         case .home, .work:
-            RowIconButton(symbol: role == .home ? AppSymbol.houseFilled : "briefcase.fill", label: role == .home ? Text("Saved as Home") : Text("Saved as Work"),
-                          tint: AnyShapeStyle(Palette.accentInk)) {}
+            RowButton(icon: role == .home ? WebIcon.Saved.home : WebIcon.Saved.work, size: 19, line: 2, label: role == .home ? Text("Saved as Home") : Text("Saved as Work"),
+                      tint: Palette.accentInk) {}
                 .disabled(true)
-        case .fav, nil:
-            RowIconButton(symbol: role == nil ? "star" : "star.fill", label: role == nil ? Text("Save this place") : Text("Remove from saved places"),
-                          tint: role == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(Palette.accentInk)) { search.toggleStar(place) }
+        case .fav: RowButton(icon: .starFilled, size: 19, line: 2, label: Text("Remove from saved places"), tint: Palette.sun) { search.toggleStar(place) }
+        case nil: RowButton(icon: WebIcon.Saved.fav, size: 19, line: 2, label: Text("Save this place")) { search.toggleStar(place) }
         }
+    }
+}
+
+extension WebIcon {
+    /// The star of a saved place, filled.
+    static let starFilled: WebIcon = {
+        var star = Saved.fav
+        for i in star.parts.indices { star.parts[i].kind = .both }
+        return star
+    }()
+}
+
+/// A row the search found for the typed text: a tap takes it, its star keeps it, the arrow puts its name into the field, and a stop has its
+/// departures in its grey line. The rest is in its menu and among VoiceOver's actions.
+struct FoundRow: View {
+    let result: SearchResult
+    @Environment(SearchStore.self) private var search
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        let place = result.appPlace, role = search.role(of: place), isSetting = search.assigning != nil, isVia = search.field == .via
+        let board: (() -> Void)? = result.kind == .station && !isSetting && !isVia ? { search.openDepartures(place) } : nil
+        ResultRow(label: RowLabel(title: Text(verbatim: result.title), subtitle: result.subtitle, icon: result.icon, photo: result.photo.flatMap(URL.init(string:)),
+                                  photoIsLogo: result.photoIsLogo, board: board),
+                  name: result.title, about: SearchWords.line(result.subtitle)) { search.pick(result) } ends: {
+            // (actions of the row for VoiceOver; the menu has them where large text needs the room)
+            if !typeSize.isAccessibilitySize {
+                Group {
+                    if !isSetting, !isVia { StarButton(place: place, role: role) }
+                    FillButton { search.fill(result) }
+                }
+                .accessibilityHidden(true)
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityValue(role.map { Text($0.word) } ?? Text(verbatim: ""))
+        .accessibilityActions { if !isSetting { PlaceActions(place: place, fill: { search.fill(result) }) } }
+        .contextMenu { if !isSetting { PlaceActions(place: place, fill: { search.fill(result) }) } }
     }
 }
 
@@ -205,23 +268,13 @@ struct PlaceActions: View {
     }
 }
 
-/// The swipes of a listed place: to the right for directions, to the left for the star.
-struct PlaceSwipes: ViewModifier {
-    let place: AppPlace
-    var isOn = true
-    @Environment(SearchStore.self) private var search
-
-    func body(content: Content) -> some View {
-        let role = search.role(of: place)
-        content
-            .swipeActions(edge: .leading) {
-                if isOn { Button("Directions", systemImage: AppSymbol.directions) { search.plan(to: place) }.tint(Palette.accentGround) }
-            }
-            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                if isOn, role == nil || role == .fav {
-                    Button(role == nil ? "Save" : "Remove", systemImage: role == nil ? "star.fill" : "star.slash.fill") { search.toggleStar(place) }
-                        .tint(role == nil ? Palette.accentGround : Palette.alertGround)
-                }
-            }
+// On its way out: rows of a `List`, for a screen that is not made anew yet.
+extension View {
+    func groupedRow() -> some View { listRowInsets(EdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 16)) }
+    func sheetRow(separator: Visibility = .hidden, top: CGFloat = 0, bottom: CGFloat = 0) -> some View {
+        listRowInsets(EdgeInsets(top: top, leading: 20, bottom: bottom, trailing: 20)).listRowBackground(Color.clear).listRowSeparator(separator)
+    }
+    func sheetList() -> some View {
+        listStyle(.plain).scrollContentBackground(.hidden).environment(\.defaultMinListRowHeight, 1).contentMargins(.bottom, 24, for: .scrollContent)
     }
 }

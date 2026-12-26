@@ -33,7 +33,7 @@ final class PlaceSearchTests: XCTestCase {
         if q.lowercased().contains("bijou") {
             out.append(pharmacy(50, "Café Bijou", 7.447) {
                 ($0.detail, $0.category, $0.tag) = ("Café · Kramgasse 9, Bern", "Café", "amenity:cafe")
-                ($0.info.openingHours, $0.info.phone, $0.info.website) = ("Mo-Su 08:00-20:00", "+41 31 222 22 22", "bijou.ch")
+                ($0.info.openingHours, $0.info.phone, $0.info.website) = ("Mo-Su,PH 08:00-20:00", "+41 31 222 22 22", "bijou.ch")
                 picture(&$0.info)
             })
         }

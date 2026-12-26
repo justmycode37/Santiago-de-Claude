@@ -2,8 +2,8 @@ import CoreLocation
 import Observation
 import SwiftUI
 
-/// The last way home of the evening (`LastWay`): asked for in the background while the app is open, Home is set and it is evening. Now has a
-/// line of it, an open journey one of the way back from where it goes, and it is told half an hour before it is time to leave.
+/// The last way home of the evening (`LastWay`): asked for in the background while the app is open, Home is set and it is evening. The home sheet
+/// has a line of it, an open journey one of the way back from where it goes, and it is told half an hour before it is time to leave.
 @Observable
 final class LastWayStore {
     /// From where they are; nil while there is nothing to say.
@@ -65,7 +65,7 @@ final class LastWayStore {
         self.goal = goal ?? { [weak app] in app?.journeys.plannedTo.map { LatLon($0.coordinate) } }
         // (it opens what it says)
         self.say = say ?? { [weak search, weak live] text in
-            search?.flash(text, .hint, button: String(localized: "Show")) { live?.openLastWay?() }
+            search?.flash(text, .hint, seconds: 10, button: String(localized: "Show")) { live?.openLastWay?() }
         }
         live.openLastWay = { [weak self] in self?.open() }
         #if DEBUG
@@ -86,7 +86,7 @@ final class LastWayStore {
         }
     }
 
-    /// When the line on Now says something else by itself.
+    /// When the line in the home sheet says something else by itself.
     var goes: [Date] { here.map { [$0.goes] } ?? [] }
 
     // MARK: From here
@@ -110,12 +110,9 @@ final class LastWayStore {
         ask(\.asks.here, from: from, home: home, date: date, now: s) { [weak self] in self?.look() }
         let last = asks.here.last
         set(last)
-        // (without its line nothing could take the reminder back; who counts on it hears that nothing goes)
-        if let none = asks.here.none, reminders.lastWay != nil {
-            reminders.dropLastWay()
-            if none == .nothingGoes { say(String(localized: "No way home is found any more tonight. Your reminder is off.")) }
-        }
+        if asks.here.none != nil { reminders.dropLastWay() }
         guard let last else { return }
+        if reminders.lastWay == nil, LastWayReminder.isAhead(last, now: s) { reminders.remind(of: last) }
         let booked = reminders.lastWay.flatMap { $0.comes > s ? $0.way : nil }
         reminders.heard(of: last)
         if let r = reminders.lastWay, r.comes <= s, !reminders.isDenied { told.hasCome(r) }
@@ -201,6 +198,8 @@ final class LastWayStore {
         search.attach(app) // (no page has done it yet where the notification has started the app)
         let s = now().timeIntervalSince1970, from = app.location.goodFix.map { LatLon($0.coordinate) }
         search.planFromHere(to: home.p.searchResult.appPlace, leaving: (here ?? reminders.lastWay?.way)?.departure(from: from, now: s))
+        // (the notification is of use to them)
+        Task { [reminders] in await reminders.allow() }
     }
 
     #if DEBUG

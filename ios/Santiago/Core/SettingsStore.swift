@@ -48,14 +48,14 @@ struct Settings: Codable, Equatable, Sendable {
     var modes: [TransportMode]? = nil
     /// Events and places: the map groups switched off (all but events, toilets and drinking water at first).
     var mapHidden: [String] = MapGroup.defaultHidden
-    /// The vehicles on the map, where it is near enough. On at first (the web has them off).
-    var liveVehicles = true
-    /// Stored since they are on at first. Settings without it are from before, when "off" was stored though nobody had chosen it.
-    private(set) var liveIsChosen = true
-    /// The map lies tilted where it is near enough, with mountains and buildings.
-    var map3d = true
+    var liveVehicles = false
+    /// "Your route in 3D when tilted": through tunnels and over the floors of stations.
+    var stations3dMap = true
+    var buildings3d = true
     /// Two fingers turn the map (else they only zoom and tilt it).
     var twoFingerTurn = true
+    /// "Experimental alternative settings": the bar at the foot of the map in place of the round menu (App/Shell/MapBar.swift).
+    var alternativeSettings = false
     var firstPerson = false
     /// While a trip is followed: the phone buzzes once when your stop is next.
     var alightBuzz = true
@@ -100,8 +100,9 @@ struct Settings: Codable, Equatable, Sendable {
         if let hidden = try? c.decodeIfPresent([String].self, forKey: .mapHidden) {
             mapHidden = MapGroup.allCases.map(\.rawValue).filter(hidden.contains)
         }
-        liveVehicles = v(.liveIsChosen, false) ? v(.liveVehicles, d.liveVehicles) : d.liveVehicles
-        map3d = v(.map3d, d.map3d); twoFingerTurn = v(.twoFingerTurn, d.twoFingerTurn)
+        liveVehicles = v(.liveVehicles, d.liveVehicles)
+        stations3dMap = v(.stations3dMap, d.stations3dMap); buildings3d = v(.buildings3d, d.buildings3d)
+        twoFingerTurn = v(.twoFingerTurn, d.twoFingerTurn); alternativeSettings = v(.alternativeSettings, d.alternativeSettings)
         alightBuzz = v(.alightBuzz, d.alightBuzz); tripNotice = v(.tripNotice, d.tripNotice)
         haptics = v(.haptics, d.haptics)
         firstPerson = v(.firstPerson, d.firstPerson); newcomer = v(.newcomer, d.newcomer); lowVision = v(.lowVision, d.lowVision)

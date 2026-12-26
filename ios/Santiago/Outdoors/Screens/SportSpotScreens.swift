@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// A lift that was tapped: what it is, whether it is open and the wait, and the ways there and from its top.
-struct SportLiftScreen: View {
+/// The card of a lift, on the map: what it is, whether it is open and the wait, and the ways there and from its top
+/// (src/extensions/sport-area.ts `showCard`).
+struct SportLiftCard: View {
     let sport: Sport
     let areaID: String
     let index: Int
@@ -10,40 +11,33 @@ struct SportLiftScreen: View {
     @Environment(SearchStore.self) private var search
 
     var body: some View {
-        let store = outdoors.store(sport), lift = store.loaded[areaID].flatMap { $0.lifts.indices.contains(index) ? $0.lifts[index] : nil }
-        let kind = lift.map { sport.liftName($0.kind) }
-        OutdoorCard(title: Text(verbatim: lift?.name ?? kind ?? ""), subtitle: store.kindLine(lift?.name == nil ? nil : kind, in: areaID),
-                    main: store.lift(index, in: areaID).map { store.wayThere($0, sport == .ski ? "Ski to this lift" : "Ride to this lift", app, search) },
-                    onClose: { app.close(.lift(sport, areaID, index)) }) {
-            SportAreaLoader(store: store, id: areaID) { area in
-                if let lift {
-                    if store.lifts?.isOn == true { state(store, area) }
-                    if lift.unconfirmed { Label("Bikes: check with the operator", systemImage: "questionmark.circle").font(.subheadline).foregroundStyle(.secondary) }
-                    Button("Start at its top") { app.startWay(store, at: SportText.liftTop(lift, sport), lift.top) }.buttonStyle(.chip())
-                    SportAreaLink(sport: sport, area: area)
-                }
+        let store = outdoors.store(sport)
+        if let area = store.loaded[areaID], area.lifts.indices.contains(index) {
+            let lift = area.lifts[index], kind = sport.liftName(lift.kind)
+            SportCard(name: lift.name ?? kind, line: store.kindLine(lift.name == nil ? nil : kind, in: areaID)) {
+                if store.lifts?.isOn == true { state(store, area).padding(.top, 6) }
+                if lift.unconfirmed { Text("Bikes: check with the operator").type(15).foregroundStyle(Palette.barText).padding(.top, 6) }
+                if let end = store.lift(index, in: areaID) { store.wayThere(end, sport == .ski ? "Ski to this lift" : "Ride to this lift", app, search) }
+                Button("Start at its top") { app.startWay(store, at: SportText.liftTop(lift, sport), lift.top) }.buttonStyle(.mapCardWide(isMain: false))
             }
         }
     }
 
     /// "Open · about 6 min wait (estimate)", and where that is from.
     private func state(_ store: SportStore, _ area: SportArea) -> some View {
-        VStack(alignment: .leading, spacing: 1) {
-            if store.lifts?.answered.contains(area.id) != true {
-                HStack(spacing: 8) { ProgressView().controlSize(.small); Text(verbatim: LiftStates.checking) }.foregroundStyle(.secondary)
-            } else if let line = store.lifts?.line(area, index) {
-                Text(verbatim: line.text)
-                if let source = line.source { Text(verbatim: source).font(.footnote).foregroundStyle(.secondary) }
-            }
+        let line = store.lifts?.answered.contains(area.id) == true ? store.lifts?.line(area, index) : (LiftStates.checking, nil)
+        return VStack(alignment: .leading, spacing: 2) {
+            Text(verbatim: line?.text ?? "").type(15).foregroundStyle(Palette.barText)
+            if let source = line?.source { Text(verbatim: source).type(12).foregroundStyle(Palette.barSecondary) }
         }
-        .font(.subheadline)
+        .fixedSize(horizontal: false, vertical: true)
         .accessibilityElement(children: .combine)
         .task { await store.lifts?.status(of: area) }
     }
 }
 
-/// A restaurant or bike shop of an area that was tapped.
-struct SportPlaceScreen: View {
+/// The card of a restaurant or bike shop of an area, on the map.
+struct SportPlaceCard: View {
     let sport: Sport
     let areaID: String
     let index: Int
@@ -52,18 +46,32 @@ struct SportPlaceScreen: View {
     @Environment(SearchStore.self) private var search
 
     var body: some View {
-        let store = outdoors.store(sport), place = store.loaded[areaID].flatMap { $0.places.indices.contains(index) ? $0.places[index] : nil }
-        OutdoorCard(title: Text(verbatim: place?.name ?? ""), subtitle: store.kindLine(place.map { sport.placeName($0.kind) }, in: areaID),
-                    main: store.place(index, in: areaID).map { store.wayThere($0, sport == .ski ? "Ski here" : "Ride here", app, search) },
-                    onClose: { app.close(.place(sport, areaID, index)) }) {
-            SportAreaLoader(store: store, id: areaID) { area in
-                if let place {
-                    Button("Start here") { app.startWay(store, at: place.name, place.point) }.buttonStyle(.chip())
-                    SportAreaLink(sport: sport, area: area)
-                    OutdoorAttribution(text: "© OpenStreetMap contributors")
-                }
+        let store = outdoors.store(sport)
+        if let area = store.loaded[areaID], area.places.indices.contains(index) {
+            let place = area.places[index]
+            SportCard(name: place.name, line: store.kindLine(sport.placeName(place.kind), in: areaID)) {
+                if let end = store.place(index, in: areaID) { store.wayThere(end, sport == .ski ? "Ski here" : "Ride here", app, search) }
+                Button("Start here") { app.startWay(store, at: place.name, place.point) }.buttonStyle(.mapCardWide(isMain: false))
             }
         }
+    }
+}
+
+/// What both look like.
+private struct SportCard<Content: View>: View {
+    let name: String
+    let line: Text?
+    @ViewBuilder let content: Content
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        FittedScroll(most: min(app.screen.size.height * 0.52, 420)) {
+            VStack(alignment: .leading, spacing: 0) {
+                MapCardHead(name: Text(verbatim: name), line: line) {}
+                content
+            }
+        }
+        .mapCardLook()
     }
 }
 
@@ -84,30 +92,16 @@ extension SportStore {
         return End(title: a.places[i].name, point: a.places[i].point, area: area)
     }
 
-    /// The way there. Where no way can start from where you are, "Go there" plans a journey instead.
-    func wayThere(_ end: End, _ title: LocalizedStringKey, _ app: AppModel, _ search: SearchStore) -> OutdoorMain {
-        if canStart(for: end, tripStart: app.from.map { SportPoint($0.coordinate) }) { return OutdoorMain(title) { app.openWay(self, to: end) } }
-        return OutdoorMain("Go there") { [sport] in
-            search.plan(to: AppPlace(id: "\(sport.rawValue):\(end.point.lat),\(end.point.lon)", name: end.title, coordinate: end.point.coordinate, kind: .pin, symbol: sport.symbol))
-        }
-    }
-}
-
-/// The area it is in, a tap away.
-private struct SportAreaLink: View {
-    let sport: Sport
-    let area: SportArea
-    @Environment(AppModel.self) private var app
-
-    var body: some View {
-        // (opened from the area's card, that is one step back)
-        if !app.path.contains(.outdoor(.area(sport, area.id))) {
-            Button { app.open(.outdoor(.area(sport, area.id))) } label: {
-                OutdoorRow(title: area.shortName, detail: sport.areaTitle) {
-                    Image(systemName: "chevron.forward").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
-                }
+    /// The button for the way there. Where no way can start from where you are, "Go there" plans a journey instead.
+    @ViewBuilder
+    func wayThere(_ end: End, _ title: LocalizedStringKey, _ app: AppModel, _ search: SearchStore) -> some View {
+        if canStart(for: end, tripStart: app.from.map { SportPoint($0.coordinate) }) {
+            Button(title) { app.openWay(self, to: end) }.buttonStyle(.mapCardWide())
+        } else {
+            Button("Go there") { [sport] in
+                search.plan(to: AppPlace(id: "\(sport.rawValue):\(end.point.lat),\(end.point.lon)", name: end.title, coordinate: end.point.coordinate, kind: .pin))
             }
-            .buttonStyle(.row)
+            .buttonStyle(.mapCardWide())
         }
     }
 }

@@ -73,10 +73,9 @@ nonisolated final class DatedSet: Sendable {
     /// Asks for all of them, for the next start.
     static func askAll(_ fetch: TileFeed.Fetch) async {
         await land.ask(fetch)
-        await trees.ask(fetch)
     }
 
-    // MARK: The two there are
+    // MARK: Those there are
 
     private static let host = "https://3d.geo.admin.ch/"
 
@@ -91,21 +90,5 @@ nonisolated final class DatedSet: Sendable {
                   path.hasSuffix("/{z}/{x}/{y}.terrain?v={version}"), !l.version.isEmpty, l.version.allSatisfy({ $0.isNumber || $0 == "." }) else { return nil }
             return Place(day: day, version: l.version)
         } file: { URL(string: "\(root)\($0.day)/layer.json") }
-    }
-
-    /// The trees. Their list is 300 KB, so it is asked for once a month, or when the folder is gone; the file that is always there is one small tile.
-    static let trees = trees()
-    static func trees(_ defaults: @escaping @Sendable () -> UserDefaults = { .standard }) -> DatedSet {
-        let root = host + "ch.swisstopo.vegetation.3d/v1/"
-        return DatedSet("trees", built: Place(day: 2025_07_28), list: URL(string: root + "tileset.json")!, patience: 30 * 86400, defaults: defaults) { data in
-            // (the first address in it that begins with a day; all of it is a megabyte and a half of JSON)
-            let mark = Data(#""uri":""#.utf8)
-            var from = data.startIndex
-            while let at = data.range(of: mark, in: from..<data.endIndex) {
-                if let day = DatedSet.day(String(decoding: data[at.upperBound..<min(data.endIndex, at.upperBound + 9)], as: UTF8.self)[...]) { return Place(day: day) }
-                from = at.upperBound
-            }
-            return nil
-        } file: { URL(string: "\(root)\($0.day)/10/220/816.i3dm") }
     }
 }

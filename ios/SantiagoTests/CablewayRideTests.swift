@@ -5,7 +5,7 @@ import simd
 import Testing
 @testable import Santiago
 
-/// What hangs on the ropes: where on them a ride is, how high a journey's line is, and that no tree is in the way.
+/// What hangs on the ropes: where on them a ride is, and how high a journey's line is.
 struct CablewayRideTests {
     private static let frame = CablewayTests.frame
     private static func at(_ x: Double, _ y: Double) -> CLLocationCoordinate2D { frame.place(SIMD2(x, y)) }
@@ -176,19 +176,6 @@ struct CablewayRideTests {
         }
         // (across it there is none, nor where only land is)
         #expect(i.rope(at: Self.at(350, 0), toward: SIMD2(0, 1)) == nil && i.rope(at: Self.at(350, 0), toward: .zero) != nil && i.rope(at: Self.at(350, 100), toward: .zero) == nil)
-    }
-
-    /// A tree under a cabin's way is no higher than leaves it free, and one beside it as high as it is.
-    @Test func noCrownReachesIntoACabin() throws {
-        let i = try Self.index(), corner = Self.at(300, 100), rect = MercatorRect(west: LocalFrame.x(corner.longitude), north: LocalFrame.y(corner.latitude), east: LocalFrame.x(corner.longitude) + 200 * Self.frame.metre, south: LocalFrame.y(corner.latitude) + 200 * Self.frame.metre)
-        func tree(_ east: Double, _ south: Double) -> TreeFile.Tree { TreeFile.Tree(x: UInt16(east / 200 * 65535), y: UInt16(south / 200 * 65535), ground: 32768, tall: 100, seed: 200) }
-        // (the rope goes 100 m south of the tile's edge, 570 m above the sea where the first two stand; the land there is said to be at 540 m)
-        let trees = [tree(50, 100), tree(50, 107), tree(50, 130), tree(3, 100)]
-        let free = TreeStand.place(trees, low: 539.5, range: 1, rect: rect, span: (400, 700), sheets: [], houses: []), stands = TreeStand.place(trees, low: 539.5, range: 1, rect: rect, span: (400, 700), sheets: [], houses: [], ropes: i)
-        let r = try #require(i.ropes[0]), most = r.at(350).z - 4.7 - 540
-        #expect(free.count == 4 && stands.count >= 3)
-        let at = stands.first { abs(Double($0.x) / 65535 * 200 - 50) < 1 && abs(Double($0.y) / 65535 * 200 - 100) < 1 }, beside = stands.first { abs(Double($0.y) / 65535 * 200 - 130) < 1 }
-        #expect(at.map { Double($0.tall) / 4 < most } == true && beside?.tall == free[2].tall)
     }
 
     /// Every cabin that is modelled has its arm, and it reaches over the cabin's roof.

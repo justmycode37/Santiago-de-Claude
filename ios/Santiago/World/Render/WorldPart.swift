@@ -16,7 +16,7 @@ enum WorldPass: Int, CaseIterable {
     case glass
 }
 
-/// One part of the world: the land, the buildings, the trees, the vehicles. Parts do not know each other; what they need of
+/// One part of the world: the land, the buildings, the vehicles. Parts do not know each other; what they need of
 /// each other they find in `WorldContext`.
 protocol WorldPart: AnyObject {
     /// Pipelines and what else takes time. Once, before the first frame the part is in, away from the main thread where it can be.
@@ -107,7 +107,7 @@ final class WorldContext {
     var quality = Budget.Quality()
     /// Triangles the parts have drawn in this frame, for the numbers; each part keeps to its own share of `Budget.triangles`.
     var triangles = 0
-    /// Those of the vehicles in the frame before: they come after the trees, which leave them their room.
+    /// Those of the vehicles in the frame before: they come after the houses, which leave them their room.
     var vehicles = 0
     /// And how often the graphics chip would have to be told to draw for them (0: there are none): the buildings leave them so much of `quality.calls`.
     var vehicleCalls = 0
@@ -195,18 +195,20 @@ protocol WorldDecks: AnyObject {
     func deck(at p: CLLocationCoordinate2D, toward: SIMD2<Double>, on way: WorldWay) -> (height: Double, before: Float)?
 }
 
-/// The colours and the light: `docs/design.md`'s whites and greys, light and dark.
+/// The colours and the light of the web's houses (`LOOKS` and `LIT` in src/app/buildings.ts), light and dark.
 struct WorldLook: Equatable {
     var isDark: Bool, satellite = false
     /// Increase Contrast: what is faint is less so.
     var strong = false
-    /// Towards the sun, and how much of the light comes from it.
-    var sun: SIMD3<Float>, sunlight: Float
+    /// Buildings stand on the land; else their plans lie on it, as on the flat map.
+    var hasHouses = true
+    /// Towards the sun.
+    var sun = SIMD3<Float>(-0.4472, 0.5367, 0.7155)
     var sky: SIMD3<Float>, haze: SIMD3<Float>
     /// Metres at which the haze has taken two thirds.
     var hazeAway: Float
     var wall: SIMD3<Float>, roof: SIMD3<Float>, edge: SIMD3<Float>
-    /// How dark shade is.
+    /// How dark the shadow round a house is.
     var shade: Float
 
     /// Which ground the flat map has with it.
@@ -214,8 +216,8 @@ struct WorldLook: Equatable {
 
     static func rgb(_ hex: UInt32) -> SIMD3<Float> { SIMD3(Float(hex >> 16 & 0xff), Float(hex >> 8 & 0xff), Float(hex & 0xff)) / 255 }
 
-    static let light = WorldLook(isDark: false, sun: simd_normalize(SIMD3(-0.45, 0.54, 0.95)), sunlight: 0.29, sky: rgb(0xE9EFF3), haze: rgb(0xEDF1F3), hazeAway: 38_000,
-                                 wall: rgb(0xE5E5E5), roof: rgb(0xFFFFFF), edge: rgb(0xBDBDBD), shade: 0.19)
-    static let dark = WorldLook(isDark: true, sun: simd_normalize(SIMD3(-0.45, 0.54, 0.95)), sunlight: 0.44, sky: rgb(0x151515), haze: rgb(0x161717), hazeAway: 30_000,
-                                wall: rgb(0x323436), roof: rgb(0x4A4C4E), edge: rgb(0x56585B), shade: 0.4)
+    static let light = WorldLook(isDark: false, sky: rgb(0xE9EFF3), haze: rgb(0xEDF1F3), hazeAway: 38_000,
+                                 wall: SIMD3(0.925, 0.918, 0.905), roof: SIMD3(0.83, 0.815, 0.795), edge: rgb(0xBDBDBD), shade: 0.19)
+    static let dark = WorldLook(isDark: true, sky: rgb(0x151515), haze: rgb(0x161717), hazeAway: 30_000,
+                                wall: SIMD3(0.25, 0.275, 0.335), roof: SIMD3(0.17, 0.185, 0.225), edge: rgb(0x56585B), shade: 0.4)
 }
