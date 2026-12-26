@@ -622,6 +622,24 @@ test('the lists: the nearest first, by words, by village and without hyphens', (
   eq(LISTS.length, 4);
 });
 
+group('In German, French and Italian');
+test('every text of the page is in the app’s own words', () => {
+  // (as src/translate.ts asks for them: numbers as {1}, {2}; what is only a number and a unit stays)
+  const asked = new Set<string>(), add = (t: string) => { let n = 0; const key = t.trim().replace(/(?<![\p{L}\d{])\d+(?:[.,:'’]\d+)*(?![\p{L}\d])/gu, () => `{${++n}}`); if (/\p{L}/u.test(key.replace(/\{\d+\}/g, '').replace(/(?<!\p{L})(?:m|km|min|h)(?!\p{L})/gu, ''))) asked.add(key); };
+  for (const f of ['index', 'cover', 'idea', 'list', 'open', 'poster', 'words']) for (const [, t] of fs.readFileSync(path.join(ROOT, `src/explore/${f}.ts`), 'utf8').replace(/^\s*(\/\/|\/\*).*$/gm, '').matchAll(/'((?:Example photo: |Photo: |[A-Z][a-z]+)[^'\n]*)'/g)) if (!/^(Arrow|Escape|Enter|Sunday )/.test(t)) add(t);
+  for (const now of [winter, summer]) for (const kinds of KINDS) for (const day of [undefined, now + DAY]) for (const s of choose(question({ now, here: bern, data: real, kinds: new Set([kinds]) }), 30))
+    for (const travel of [null, ...[40, 60, 95].flatMap((m) => [took(m, now, 'bus', now), took(m, now), took(m, now, null)])]) for (const line of [kicker({ ...s, day }, now), facts(s, now), nameOf(s), [noteOf(s)], lineOf(s, undefined, real, now, 'de'), ...Object.values(promise({ ...s, travel }, now) ?? {}).map((x) => [x ?? ''])]) for (const p of line) if (typeof p === 'string') add(p);
+  for (let m = 0; m < 12; m++) add(snowNote(Date.UTC(2027, m, 15)) ?? '');
+  for (const by of ['train', 'tram', 'bus', 'boat', 'cable', null] as const) for (const m of [5, 60, 65]) add(way(m, by));
+  for (const n of [1, 2]) for (const p of facts(one({ is: 'lifts', open: n, all: n }), winter)) add(p as string);
+  assert(asked.size > 100, `${asked.size}`);
+  for (const l of ['de', 'fr', 'it']) {
+    const own = JSON.parse(fs.readFileSync(path.join(ROOT, `src/i18n/${l}.json`), 'utf8')) as Record<string, string>;
+    deepEq([...asked].filter((k) => !own[k]), [], l);
+    for (const k of asked) eq(sorted(own[k].match(/\{\d\}/g) ?? []).join(), sorted(k.match(/\{\d\}/g) ?? []).join(), `${l}: ${k}`);
+  }
+});
+
 group('The photos');
 const each = [...Object.values(photos.activities), ...Object.values(photos.places)].flat();
 test('each says whose it is, under a free licence, and its files are here; together at most 12 MB', () => {
