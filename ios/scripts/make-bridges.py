@@ -21,7 +21,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 import numpy as np
 import tool_lib
 tool_lib.http_get = functools.partial(tool_lib.http_get, ua="MapClient/1.0")
-import bridge_build, bridge_ends, bridge_file, bridge_gaps, bridge_sources, bridge_widths, swiss_lines
+import bridge_build, bridge_ends, bridge_file, bridge_gaps, bridge_sources, bridge_walls, bridge_widths, swiss_lines
 from bridge_file import deltas, varints
 from swiss_land import crossed, degrees, heading, land, metres, strip, surface, things
 from build_bridges import BASE, KEEP, TileFetch, deck_line, features, kind, local_proj, match_structure, nearest_on, simplify, structure, tile_leaves, top_surface, trim, width
@@ -883,6 +883,39 @@ def wide_as(all_, flat, body, bods, banks, cache):
     return all_, margins, c
 
 
+def indoors(all_, flat, bods, margins, c, survey, cache):
+    """A covered bridge's deck ends at the walls of its house, not under the eaves (`bridge_walls.py`). `bods`, `margins` and `c`, the carriers, are changed.
+    - Returns: the pieces, the ways narrower where they have to be, and which bodies are in a house"""
+    roofed, all_ = bridge_walls.covered(survey), list(all_)
+    its = [i for i, p in enumerate(all_) if int(p[1].strip("{")[:8], 16) in roofed]
+    # (what lies on one body with a way in the open is left alone)
+    one = [n for n, (what, i) in enumerate(c.keys) if set(bods[i][1] if what == "body" else [i]) <= set(its)]
+    found, less, narrow, inside = bridge_walls.houses(cache, survey), 0, 0, set()
+    for n in one:
+        (what, i), u, v = c.keys[n], c.first[n], c.first[n + 1]
+        if (r := bridge_walls.room(c.lines[n][:, :3], found)) is None: continue
+        s, left, right = r[0], r[1] - bridge_walls.AIR, r[2] - bridge_walls.AIR
+        was = c.left[u:v].copy(), c.right[u:v].copy()
+        if what == "body":
+            line = bods[i][0]
+            at = bridge_gaps.run(line)
+            inside.add(i)
+            for col, new in ((3, left), (4, right)):
+                line[:, col] = np.minimum(line[:, col], [new[np.abs(s - a) <= STEP].min(initial=np.inf) for a in at])
+            c.left[u:v], c.right[u:v] = (np.interp(c.s[u:v], at, line[:, col]) for col in (3, 4))
+        else:
+            # (the narrowest place but for a corner or two)
+            (l, r), p = (float(np.quantile(x, 0.05)) for x in (left, right)), all_[i]
+            w = p[3] if p[2] in (RAIL, NARROW, TRAM) else min(p[3], round(max(0.8, 2 * min(l, r)), 2))
+            narrow += w < p[3]
+            all_[i] = (*p[:3], w, *p[4:])
+            margins[i] = [math.floor(10 * max(0.0, min(x, m + p[3] / 2) - w / 2)) / 10 for x, m in zip((l, r), margins[i])]
+            c.left[u:v], c.right[u:v] = margins[i][0] + w / 2, margins[i][1] + w / 2
+        less += (c.left[u:v] < was[0] - 0.05).any() or (c.right[u:v] < was[1] - 0.05).any()
+    print(f"{len(its)} covered bridges, {len(found)} houses of theirs: {less} decks are narrower than they were, up to the walls, {narrow} ways with them")
+    return all_, inside
+
+
 def fixed(ids, joined):
     """`joined`, as if other pieces went on at both ends of those that keep their line (`MODELLED`)."""
     return [j | 3 * (int(i[:8], 16) in MODELLED) for i, j in zip(ids, joined)]
@@ -982,12 +1015,13 @@ def make(all_, struct_of, survey, cache):
     banks = {i for i, p in enumerate(all_) if p[0] in banks} | set(dams)
     body, bods = bodies(kinds, widths, flat, banks)
     all_, margins, carriers = wide_as(all_, flat, body, bods, banks, cache)
+    all_, inside = indoors(all_, flat, bods, margins, carriers, survey, cache)
     print(f"{sunk(bods, flat)} bodies are taken down a little where, now wider, they would hide what runs on them")
     out = []
-    for line, mine in bods:
+    for n, (line, mine) in enumerate(bods):
         spine = mine[0]
         s, own = along(flat[spine]), along(line)
-        keep = thin(line, np.array([0.1, 0.1, 0.05, 0.25, 0.25]))
+        keep = thin(line, np.array([0.1, 0.1, 0.05, *([0.05 if n in inside else 0.25] * 2)]))
         at = own[keep] * s[-1] / max(own[-1], 1e-9)
         lonlat = np.stack([np.interp(at, s, all_[spine][5][:, i]) for i in (0, 1)], axis=1)
         votes = collections.Counter(filter(None, (struct_of.get(-all_[j][0] if all_[j][2] in (RAIL, NARROW, TRAM) else all_[j][0]) for j in mine)))
