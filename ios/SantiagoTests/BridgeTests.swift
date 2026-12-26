@@ -225,12 +225,20 @@ struct BridgeTests {
     /// On a slab with a road and, at its other edge, a path: that one has faded into the land 3 m behind the end, and by then its wall is down as well. The road's stays up for 4 m.
     @Test func aWallEndsWithWhatItHolds() throws {
         let line = [SIMD3(-60.0, 0, 540), SIMD3(60, 0, 540)], path = line.map { $0 + SIMD3(0, 4.5, 0) }, road = line.map { $0 - SIMD3(0, 2, 0) }
-        let m = try Self.mesh(try Self.index([Piece(way: 3, width: 7, id: 1, body: 1, line: road), Piece(way: 5, width: 2.5, id: 2, body: 1, line: path)], [Body(line: line, left: 6, right: 6)])) { Self.valley($0) - (abs($0.x) > 58 && abs($0.y) > 3 ? 1.5 : 0) }, c = Self.corners(m)
+        let m = try Self.mesh(try Self.index([Piece(way: 3, width: 7, id: 1, body: 1, line: road), Piece(way: 5, width: 2.5, id: 2, body: 1, line: path)], [Body(line: line, left: 6, right: 6)])) { Self.valley($0) - (abs($0.x) > 58 && abs($0.y) > 3 ? 1.5 : 0) }, faces = Self.layer(m, .solid).map { $0.v.tone == BridgeMesh.body ? $0.p : .zero }
         for e in [-1.0, 1] { for y in [-1.0, 1] {
-            func top(_ from: Double, _ to: Double) -> Double { c.filter { $0.v.tone == BridgeMesh.body && $0.p.y * y > 5 && $0.p.x * e > from && $0.p.x * e < to }.map(\.p.z).max() ?? 0 }
+            // (how high it is so far behind the end, not only at its corners)
+            func top(_ s: Double) -> Double {
+                (0..<faces.count / 3).flatMap { t in (0..<3).compactMap { k -> Double? in
+                    let a = faces[t * 3 + k], b = faces[t * 3 + (k + 1) % 3], u = (60 + s - a.x * e) / ((b.x - a.x) * e)
+                    return a.y * y > 5 && b.y * y > 5 && u >= 0 && u <= 1 ? a.z + (b.z - a.z) * u : nil
+                } }.max() ?? 0
+            }
             let parapet = Self.layer(m, .near).filter { $0.v.tone == BridgeMesh.fence && $0.p.y * y > 0 }.map { $0.p.x * e }.max() ?? 0
             // (a slab is drawn 0.25 m below the survey's height)
-            #expect(abs(top(y < 0 ? 63.5 : 61.5, y < 0 ? 64.5 : 62.5) - 539.75) < 0.05 && (y < 0 || top(62.9, 70) < 539), "\(e), \(y): \(top(61.5, 62.5)), \(top(63.5, 64.5)), \(top(62.9, 70))")
+            let level = y < 0 ? 4.0 : 2, tops = [0.5, level - 0.1, level + 1, level + 1.7, level + 2.5].map(top)
+            // (0.9 m lower a metre on, and its end is looked for every 25 cm: in one slope to 6 m behind the deck it would be 0.3 to 0.6 m lower there)
+            #expect(tops[0...1].allSatisfy { abs($0 - 539.8) < 0.06 } && tops[2] < 539.15 && tops[3...4].allSatisfy { $0 < 538.8 }, "\(e), \(y): \(tops)")
             #expect(y < 0 ? parapet > 63 && parapet < 64.3 : parapet > 61 && parapet < 62.3, "\(parapet)")
         } }
     }

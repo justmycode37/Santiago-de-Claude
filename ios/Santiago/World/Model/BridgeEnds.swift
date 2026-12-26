@@ -96,9 +96,12 @@ nonisolated extension BridgeMesh {
             var far = 1.0
             while far < 6, case let o = edge(-far, isRight), o.p.z - o.floor > 0.25 { far += 1 }
             let thick = near.out * 0.35, level = isRight ? level.y : level.x
+            // (it ends where it has come down to the land: on to `far` in one slope it stood free on the way)
+            func comesTo(_ s: Double) -> Double { end.p.z - max(0, s - level) * 0.9 }
+            if far > level, let s = stride(from: level + 0.25, to: far, by: 0.25).first(where: { comesTo($0) <= edge(-$0, isRight).floor + 0.15 }) { far = s }
             var a = end, high = end.p
             for s in far > level ? [level, far] : [far] {
-                let o = edge(-s, isRight), top = SIMD3(o.p.x, o.p.y, min(o.p.z, s <= level ? o.p.z : max(o.floor + 0.15, o.p.z - (s - level) * 0.9)))
+                let o = edge(-s, isRight), top = SIMD3(o.p.x, o.p.y, min(o.p.z, max(o.floor + 0.15, comesTo(s))))
                 face(high, top, down(a), down(o), end.out, high: (high.z - a.floor, top.z - o.floor, -1.5, -1.5))
                 face(high - thick, top - thick, down(a) - thick, down(o) - thick, -end.out, high: (high.z - a.floor, top.z - o.floor, -1.5, -1.5))
                 face(high, top, high - thick, top - thick, up, high: (2, 2, 2, 2))
