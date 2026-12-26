@@ -132,6 +132,7 @@ The best known bridges are landmarks, too (group 8), each better than the bridge
 - Look with `look_bridge.py <id>`: the scan unrolled along the bridge from the side, `--plan` from above, `--cross 165,172` a slice of it, `--piers --at 20` what stands 20 m under the deck, `--arch` the back of an arch
   as a curve, `--model` with the model's edges over it.
 - `python3 scripts/prove-bridges.py` fails when the deck of another bridge runs through a landmark's model that does not stand for it.
+  Run it after every change of `pieces` and after every new `bridges.bin`. A piece added later comes last in `m.ways`; `m.deck` without `only=(…)` lays its road over all of them, a short slip road's, too, all along the bridge.
 
 ## The limits
 
@@ -463,10 +464,10 @@ The station building and a great hall that belongs to it. Platforms, tracks and 
 | `spreuerbruecke` | 0.04 / 0.16 m (scan of 2020) | 3 cm | 6 | 2,711 / 950 / 463 | 30 kB | passed; posts, boards, the timber arch and two of the piers (to some 0.7 m) are from photos; the willow and the weirs are left out |
 | `pont-du-mont-blanc` | 0.19 / 0.32 m (scan of 2025) | 1 cm | 11 | 6,856 / 2,519 / 789 | 36 kB | passed; the survey has the deck 17 cm higher than the scan, and so has the model; the girders’ haunches and the plinths are from photos, how many girders there are is an estimate |
 | `viaduc-de-chillon` | 0.03 / 0.26 m (scan of 2025) | 4 cm | 88 | 11,320 / 3,918 / 1,255 | 85 kB | passed; the pairs of walls the forest hides (three below, five above) stand after the published spans, a few metres either way; the underside’s curve and the cut-out webs are from photos; signs and gantries are left out |
-| `lorraineviadukt` | 0.07 / 0.67 m (scan of 2023) | 4 cm | 46 | 12,257 / 3,701 / 1,150 | 79 kB | passed; the beams’ haunches are from photos, their depth and the supports of the slab are usual ones; the trains in the scan are left out |
+| `lorraineviadukt` | 0.07 / 0.67 m (scan of 2023) | 4 cm | 46 | 12,364 / 3,754 / 1,203 | 81 kB | passed; the beams’ haunches are from photos, their depth and the supports of the slab are usual ones; the trains in the scan are left out |
 | `hardturmviadukt` | 0.10 / 0.50 m (scan of 2024) | 4 cm | 39 | 12,015 / 4,186 / 1,238 | 92 kB | passed; the piers are the cadastral survey’s; that they stand in pairs under the edges and grow narrower is from photos; the beam between the two columns beside the box is an estimate; the bridge and roofs of the station Hardbrücke are left out |
 | `grand-pont` | 0.05 / 0.26 m (scan of 2025) | 1 cm | 9 | 3,330 / 1,182 / 676 | 22 kB | passed; how far the arches’ crowns lie under the road and the bands on the piers are from photos; that the stone lies in the middle under the deck is a usual one |
-| `dreirosenbruecke` | 0.05 / 0.23 m (scan of 2023) | 4 cm | 2 | 12,102 / 4,128 / 957 | 70 kB | passed; the piers are the cadastral survey’s and fit the published spans; the trusses are from photos; how far one sees into the motorway’s tunnel in Grossbasel is as far as the survey’s bridge goes |
+| `dreirosenbruecke` | 0.05 / 0.23 m (scan of 2023) | 4 cm | 2 | 12,255 / 3,992 / 992 | 71 kB | passed; the piers are the cadastral survey’s and fit the published spans; the trusses are from photos; how far one sees into the motorway’s tunnel in Grossbasel is as far as the survey’s bridge goes |
 | `schwarzwaldbruecke` | 0.06 / 0.88 m (scan of 2023) | 4 cm | 19 | 12,174 / 3,914 / 1,102 | 94 kB | passed; the piers and columns are the cadastral survey’s; the girders’ depth is from a photo; the slabs’ thickness is a usual one; two lanes and two ways cross over with a step the deck does not have (`OFF_LINE`) |
 | `intschireussbruecke` | 0.20 / 0.40 m (scan of 2020) | 3 cm | 2 | 1,713 / 523 / 200 | 15 kB | passed; how wide each beam is and the gap between them are an estimate; the slab over the beams and the railings are from photos |
 

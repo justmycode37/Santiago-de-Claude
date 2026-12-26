@@ -19,6 +19,7 @@ HALF = 3.75                                                        # half as wid
 # walls against the noise that lean outwards: across at their foot and at their top, their height over the lanes' middle along the bridge
 NOISE = ((-18.0, -18.4, ((76, 3.07), (105, 3.0), (145, 2.85), (195, 2.67), (265, 2.6), (300, 2.53))), (-17.85, -18.55, ((905, 3.3), (915, 3.5), (935, 4.5), (1000, 4.74), (1199, 4.8))),
          (7.7, 8.4, ((46, 3.25), (75, 3.5), (95, 3.75), (125, 3.93), (205, 4.0), (300, 3.9))), (8.0, 8.5, ((905, 3.0), (1000, 3.03), (1199, 2.83))))
+OFF_LINE = {'FD11A0FB': (0.36, 'the end of a slip road: its line crosses the western lanes to their middle and begins 0.3 m under them')}
 IGNORE = [([(226.4, 123.2), (215.8, 124.7), (216.3, 128.4), (226.9, 127.0)], 549.5, 556.1, 'a tree that leans over the wall'), (391, 99, 407, 121, 'a gantry with signs over the lanes'), (393, 119, 405, 134, 'the same one'), (170, 156, 175.5, 162, 'a mast with a camera'), (27, 150, 31.5, 154.5, 'a lorry or a sign on the eastern lanes'), (-53, 136, -44, 143, 'a lorry on the eastern lanes'), (-268, 66.5, -263, 71, 'a lorry on the eastern lanes'), (-450, -17, -444, -11, 'signs over the eastern lanes'), (-605, -113.5, -599, -108.5, 'a sign behind the wall'), (-617, -118.5, -611.5, -113.5, 'a sign behind the wall')]
 
 
@@ -35,11 +36,11 @@ def build(b):
     more = sorted({A, E, *(p + e * d for p in TWIN for e in (-1, 1) for d in b.pick((7, 17, 29, 45, 78), (7, 22, 45, 78), (7, 45)))})
     wall = (1.05, 0.4) if b.lod < 2 else (0.0, 0.0)
     with b.part('deck'):
-        m.deck(b, 18.35, 8.25, 0.9, CONC, kerb=wall, soffit=low, more=more, between=ASPHALT, s0=A - 0.3, s1=E - 0.6)
+        m.deck(b, 18.35, 8.25, 0.9, CONC, kerb=wall, soffit=low, more=more, only=(0, 1), between=ASPHALT, s0=A - 0.3, s1=E - 0.6)
         m.deck(b, 5.1, 8.25, 1.2, CONC, kerb=((0.0, 0.0), wall), only=(0,), between=ASPHALT, s0=first, s1=A - 0.3)
         west = m.ends(1)[0]
         m.deck(b, 18.35, -5.1, 1.2, CONC, kerb=(wall, (0.0, 0.0)), only=(1,), between=ASPHALT, s0=west, s1=A - 0.3)
-        m.deck(b, 18.35, 8.25, 1.2, CONC, kerb=wall, between=ASPHALT, s0=E - 0.6, s1=tail)
+        m.deck(b, 18.35, 8.25, 1.2, CONC, kerb=wall, only=(0, 1), between=ASPHALT, s0=E - 0.6, s1=tail)
     with b.part('barrier'):
         if b.lod < 2: m.bar(b, first, end[1], O - 0.2, O + 0.2, -0.2, 0.75, CONC)
     with b.part('piers'):

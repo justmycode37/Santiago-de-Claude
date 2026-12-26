@@ -12,14 +12,14 @@ import numpy as np
 from kit.bridge import PAINT, Bridge
 
 CONC, STEEL, GLASS, ROAD, WALK = 'concrete', 'steel', 'glass-green', 'road', 'paving'
-MOUTH = 413.1                                                      # so far one sees into the motorway's tunnel in Grossbasel
+MOUTH = 414.9                                                      # so far one sees into the motorway's tunnel in Grossbasel
 L, R = -30.15, 2.95                                                # the upper deck's edges
 PIERS, SKEW = (217.4, 322.4), 0.031                                # at the right truss; they stand a little aslant
 E0, E1, OPEN = 140.1, 406.1, 126.0                                 # the banks; from OPEN on the trusses are seen
 PANEL = 7.0
 SUPPORTS = (217.5, 322.5)
 RAMP = ((-3, 0, 2, 15, 30, 45, 60, 68, 73), (0.6, 0.8, 0.9, 1.55, 2.55, 3.8, 5.2, 5.9, 6.4))   # how deep they lie under the street
-TRAMS, MAIN, CARS = (4, 2), (6, 7, 5, 4, 3, 2, 1, 0), (9, 8)                          # the ways' numbers in landmarks.json: both tracks, all that go over the river, the motorway
+TRAMS, MAIN, CARS = (4, 2), (6, 7, 5, 4, 3, 2, 1, 0), ((9, 17), (8, 18))                          # the ways' numbers in landmarks.json: both tracks, all that go over the river, the motorway's two halves
 
 
 def build(b):
@@ -30,11 +30,13 @@ def build(b):
         c = sorted((*ways[k][3].cross(*m.line.at(s)), k) for k in ([k for k in on if reach[k][0] - 1.3 <= s <= reach[k][1] + 1.3] or on)); c = [q[:2] for q in c] + [(o + e * d, z + 0.2 * float(np.clip((g - 6) / 2, 0, 1))) for i, (o, z, k) in enumerate(c) for q, e, d in ((5, -1, 3.5), (1, 1, 2.6)) if k == q and not far for g in (abs(c[i + e][0] - o) if 0 <= i + e < len(c) else 9.0,) if g > 6] + [(o + d, z) for o, z, k in c for q, d in ((4, -0.8), (2, 0.8)) if k == q and near] + [(-45.5, m.z(s) - 0.2)] * bool(10 in on and 89 < s < 95)   # (there a path crosses it)
         c.sort(); return (lambda o: float(np.interp(o, [p for p, _ in c], [z for _, z in c])))
 
-    under = [(lambda s, o, k: (s[k], o[k], np.array([ways[i][3].z(t) - m.z(v) for t, v in zip(at[k], s[k])])))(s, o, np.argsort(s)) for i in CARS for at in (np.linspace(0, ways[i][3].length, 140),) for s, o in (m.line.to(*np.array([ways[i][3].P(t, 0, 0)[:2] for t in at]).T),)]
+    under = []                                                     # the motorway's two halves: along, across, how high against the street
+    for half in CARS:
+        q = np.concatenate([[ways[i][3].P(t, 0, ways[i][3].z(t)) for t in np.linspace(0, ways[i][3].length, max(2, int(ways[i][3].length / 2)))] for i in half]); s, o = m.line.to(q[:, 0], q[:, 1]); k = np.argsort(s); under.append((s[k], o[k], np.array([h - m.z(x) for h, x in zip(q[k, 2], s[k])])))
 
     def cars(s, o):
-        """The motorway's height on the lower deck: on its two lines, level beside them."""
-        return m.z(s) + float(np.interp(o, [np.interp(s, a, c) for a, c, _ in under], [np.interp(s, a, h) for a, _, h in under]))
+        """The motorway's height on the lower deck: each half level, as high as its line."""
+        return m.z(s) + float(np.interp(o, (-14.0, -13.2), [np.interp(s, a, h) for a, _, h in under]))
 
     def low(s, o): return min(float(m.land(*m.line.P(u, v, 0)[:2])) for u in (s - 4, s, s + 4) for v in (o - 1, o + 1)) - 1.5
 
@@ -64,13 +66,14 @@ def build(b):
         for s, o, w in ((132.3, 1.55, 0.75), (133.0, -13.65, 2.28), (133.9, -28.8, 0.75)): m.shaft(b, [(None, s - 2.7, s + 2.7, o - w, o + w), (m.z(E0) - 7.95, s - 2.7, s + 2.7, o - w, o + w)], CONC, cap=False)
         steps = lambda s: float(np.interp(s, (411.4, 411.5, 436.0, 437.5, 440.9, 440.92, 447.0), (L, -38.2, -38.2, -32.6, -32.6, -28.3, -28.3))); side = lambda s: float(np.interp(s, (436.0, 437.5, 447.0), (11.4, 9.4, 8.2)))
         street(E1, MOUTH, MAIN, steps, side, lambda s, o: high(s, MAIN)(o) - 1.3, more=(411.4, 411.5)); street(MOUTH, 417.4, MAIN, steps, side, low); street(417.4, 421.3, (6, 7, 5, 3, *TRAMS, 1, 12), steps, side, low)
-        roof = lambda s, o: high(s, MAIN)(o) - 1.3; m.run(b, [E1, 411.4, 411.5, MOUTH], lambda s: [(steps(s), low(s, steps(s))), (side(s), low(s, side(s))), (side(s), roof(s, side(s))), (2.3, roof(s, 2.3)), (2.3, cars(s, 2.3)), (-29.5, cars(s, -29.5)), (-29.5, roof(s, -29.5)), (steps(s), roof(s, steps(s)))], [CONC, CONC, CONC, CONC, 'motorway', CONC, CONC, CONC])
+        roof = lambda s, o: high(s, MAIN)(o) - 1.3; foot = lambda s, o: min(low(s, o), cars(s, o) - 1.0)   # (the bank beside the mouth is higher than the motorway in it)
+        m.run(b, [E1, 411.4, 411.5, *b.pick((412.7,), (412.7,), ()), MOUTH], lambda s: [(steps(s), foot(s, steps(s))), (side(s), foot(s, side(s))), (side(s), roof(s, side(s))), (2.3, roof(s, 2.3)), (2.3, cars(s, 2.3)), (-13.2, cars(s, -13.2)), (-14.0, cars(s, -14.0)), (-29.5, cars(s, -29.5)), (-29.5, roof(s, -29.5)), (steps(s), roof(s, steps(s)))], [CONC, CONC, CONC, CONC, 'motorway', CONC, 'motorway', CONC, CONC, CONC])
         m.run(b, [E1, MOUTH], lambda s: [(-14.0, cars(s, -14.0) - 0.1), (-13.2, cars(s, -13.2) - 0.1), (-13.2, roof(s, -13.2) + 0.1), (-14.0, roof(s, -14.0) + 0.1)], CONC); street(421.3, 431.45, (14, 13, *TRAMS, 12), steps, side, low)
         street(431.45, 440.9, (15, *TRAMS, 12), steps, side, low, more=(436.0, 437.5)); street(440.9, 447.0, (*TRAMS, 16), steps, side, low); street(447.0, m.s1, TRAMS, -26.8, -3.2, low)
     y = m.z
     with b.part('lower deck'):
-        bends = [float(s) for i in CARS for s in m.line.to(*np.array([ways[i][3].P(c, 0, 0)[:2] for c in ways[i][3].corners(b.pick(0.02, 0.15, 0.6))]).T)[0] if min(abs(s - c) for c in m.line.corners(b.pick(0.03, 0.15, 0.6))) > 1.5]
-        m.run(b, m.stations(b, OPEN - 0.1, E1 + 0.1, more=bends), lambda s: [(-29.85, y(s) - 8.0), (2.65, y(s) - 8.0), *((o, cars(s, o)) for o in (2.65, 2.3, -29.5, -29.85))], [CONC, CONC, CONC, 'motorway', CONC, CONC]); m.bar(b, OPEN - 0.1, E1 + 0.1, -29.1, -29.0, -6.6, -1.2, GLASS)
+        bends = [float(s) for i in sum(CARS, ()) for s in m.line.to(*np.array([ways[i][3].P(c, 0, 0)[:2] for c in ways[i][3].corners(b.pick(0.02, 0.15, 0.6))]).T)[0] if s < E1 and min(abs(s - c) for c in m.line.corners(b.pick(0.03, 0.15, 0.6))) > 1.5]
+        m.run(b, m.stations(b, OPEN - 0.1, E1 + 0.1, more=bends), lambda s: [(-29.85, y(s) - 8.0), (2.65, y(s) - 8.0), *((o, cars(s, o)) for o in (2.65, 2.3, -13.2, -14.0, -29.5, -29.85))], [CONC, CONC, CONC, 'motorway', CONC, 'motorway', CONC, CONC]); m.bar(b, OPEN - 0.1, E1 + 0.1, -29.1, -29.0, -6.6, -1.2, GLASS)
         if far: m.bar(b, OPEN - 0.1, E1 + 0.1, 1.5, 1.6, -6.6, -1.2, GLASS)
     with b.part('trusses'):
         for o in b.pick((-29.45, -13.6, 2.2), (-29.45, 2.2), ()):
@@ -97,7 +100,7 @@ def build(b):
         m.rail(b, m0 + 0.2, E1, R - 0.25, 1.2, 4.0, rows=(1.0, 0.17)); m.rail(b, OPEN, 411.0, L + 0.3, 1.2, 4.0, rows=(1.0, 0.17)); m.rail(b, m0 + 0.2, 63.9, lambda s: west(s) + 0.25, 1.1, 4.0, base=-0.04, rows=(1.0, 0.27), z=lambda s: high(s, (10,))(west(s)), more=b.pick(tuple(np.arange(8, 63, 11)), (), ()))
         for o in (-2.7, -9.2, -31.3, -37.5): m.rail(b, m0 + 0.2, 73.8, o, 1.1, 4.0, base=-0.04, rows=(1.0, 0.27), z=h, more=b.pick(tuple(np.arange(8, 73, 11)), (), ()))
     with b.part('poles'):
-        def pole(s, o, h): x, v, _ = m.line.P(s, o, 0); foot = min(y(s), high(s, TRAMS)(o)) - 0.3; b.lathe(x, v, [(0.13, foot), (0.104, y(s) + h), (0, y(s) + h + 0.02)], 'steel', b.pick(6, 12), 60)   # (in Kleinbasel the street falls away under the line)
+        def pole(s, o, h): x, v, _ = m.line.P(s, o, 0); foot = min(y(s), high(s, TRAMS)(o)) - 0.3; b.lathe(x, v, [(0.13, foot), (0.104, y(s) + h), (0, y(s) + h + 0.02)], 'steel', 6, 60)   # (in Kleinbasel the street falls away under the line)
         for i in range(11):
             for o in (-18.4, -2.7): s = 123.7 + 27.9 * i; pole(s, o, 10.25)
         for s, o, h in ((10.9, -9.4, 10.35), (38.9, -10.0, 10.25), (66.9, -9.2, 10.3), (96.0, -6.1, 10.2), (99.1, -21.5, 10.1), (430.0, -20.9, 9.85), (430.0, -2.0, 9.85), (458.0, -24.9, 9.0), (458.0, -3.1, 9.0), (486.0, -24.9, 8.0), (486.0, -3.4, 8.0), (514.0, -24.9, 7.5), (514.0, -3.7, 7.5)): pole(s, o, h)

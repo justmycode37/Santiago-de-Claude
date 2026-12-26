@@ -63,7 +63,12 @@ def build(b):
         for only, l, s0, s1 in (((8, 6, 1, 0), L, first, 10.8), ((3, 6, 1, 0), L, 10.8, 25.1), ((3, 2, 1, 0), L, 25.1, e3), ((4, 2, 1, 0), L, e3, e2), ((1, 0), -6.1, e2, e1), ((0,), -1.85, e1, e0)):
             m.deck(b, -l, R, 1.1, CONC, kerb=((0.25, 0.9) if l == L else (0.0, 0.0), (0.27, 1.15)), only=only, between='ballast', s0=s0, s1=s1, soffit=low(l), more=joints)
         q = m.along(4); q.top = lambda b, *a: (lambda s: [(d, q.z(s)) for d in (-1.75, *b.pick((-0.7625, -0.6725, 0.6725, 0.7625), (), ()), 1.75)], ['ballast', 'rail', 'ballast', 'rail', 'ballast'] if near else ['ballast'])
-        end = float(q.line.to(*m.line.P(e2, -12.6, 0)[:2])[0][0]); q.bends = lambda *a: []; q.deck(b, 2.3, 2.3, 1.1, CONC, kerb=((0.0, 0.0), (0.25, 0.4)), only=(4,), between='ballast', s0=q.ends(4)[0], s1=end)
+        end = float(q.line.to(*m.line.P(e2, -12.6, 0)[:2])[0][0]); q.bends = lambda *a: []; fork = q.ends(10)[1]; beside = lambda s: q.ways[10][3].cross(*q.line.at(s))
+        q.deck(b, 2.3, 2.3, 1.1, CONC, kerb=((0.0, 0.0), (0.25, 0.4)), only=(4,), between='ballast', s0=fork, s1=end)
+        def forked(s):                                             # (towards the station a second track leaves this one, on the same slab)
+            o, h = beside(s); g = b.pick((-0.7625, -0.6725, 0.6725, 0.7625), (), ()); return [(min(-1.75, o - 1.65), h), *((min(o + d, -0.7625 - 0.02 * (4 - i)), h) for i, d in enumerate(g)), *((d, q.z(s)) for d in g), (1.75, q.z(s))]
+        q.top = lambda b, *a: (forked, ['ballast', *['rail', 'ballast'] * 4] if near else ['ballast'])
+        q.deck(b, lambda s: max(2.3, 1.7 - beside(s)[0]), 2.3, 1.1, CONC, kerb=((0.0, 0.0), (0.25, 0.4)), only=(4, 10), between='ballast', s0=q.ends(4)[0], s1=fork, more=[float(s) for s in q.line.to(*q.ways[10][3].p[1:-1, :2].T)[0]])
     with b.part('frame'):
         for a, c, legs in FRAMES if not far else ():
             deep = lambda s: 3.5 + 1.2 * max(0.0, min(1.0, 1 - (min(abs(s - p) - t / 2 for p, t in legs) - 0.3) / 4.0)); more = sorted(p + e * (t / 2 + d) for p, t in legs for e in (-1, 1) for d in (0.3, 4.3)); ss = m.stations(b, a, c, more=[s for s in more if a < s < c])
