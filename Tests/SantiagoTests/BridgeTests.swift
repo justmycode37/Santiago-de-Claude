@@ -106,6 +106,9 @@ struct BridgeTests {
     @Test func noRoadGoesUpTheHillOverATunnel() throws {
         let hill = { (p: SIMD2<Double>) in Self.valley(p) + (abs(p.x) > 62.4 ? 8 : 0) }, road = Self.layer(try Self.mesh(try Self.index([Self.across]), hill), .laid).filter { $0.v.tone == 3 + BridgeMesh.laid }
         #expect(road.contains { $0.p.x > 61.9 } && road.contains { $0.p.x < -61.9 } && road.allSatisfy { abs($0.p.x) < 62.4 && $0.p.z < 541 }, "\(road.map { abs($0.p.x) }.max() ?? 0) m, \(road.map(\.p.z).max() ?? 0) m")
+        // Up a slope, steep as it may be, it goes on: that is no mouth.
+        let slope = { (p: SIMD2<Double>) in Self.valley(p) + max(0, abs(p.x) - 61) }, up = Self.layer(try Self.mesh(try Self.index([Self.across]), slope), .laid).filter { $0.v.tone == 3 + BridgeMesh.laid }.map(\.p.x)
+        #expect((up.max() ?? 0) > 68.5 && (up.min() ?? 0) < -68.5, "\(up.min() ?? 0)…\(up.max() ?? 0) m")
     }
 
 }
