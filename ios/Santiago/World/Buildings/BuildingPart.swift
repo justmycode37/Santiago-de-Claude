@@ -57,7 +57,9 @@ final class BuildingPart: WorldPart {
     private var misses = true
     /// The view moved, or all cells were cleared: `misses` is not known for this view until the next `wish`.
     private var needsWish = true
-    var isReady: Bool { hasNear && !store.isBusy }
+    /// Those of the houses nearby that were asked for. (In a big town some house far away is being copied in nearly every frame: only these are waited for.)
+    private var nearby: Set<TileKey> = []
+    var isReady: Bool { hasNear && store.busy.isDisjoint(with: nearby) }
     /// None of the houses nearby is still to be loaded.
     var hasNear: Bool { !misses && !needsWish }
     /// Wishes chosen in the latest `wish` frame (exposed for tests).
@@ -101,7 +103,8 @@ final class BuildingPart: WorldPart {
         lookAheadPoint = world.lean ? nil : motion.lookAhead(for: frame)
         let anchor = SIMD2(frame.anchor.x, frame.anchor.y)
         let cameraMoved = chosen.map { simd_distance($0.eye, frame.eye) > 2 || simd_dot($0.look, frame.look) < 0.99995 || $0.anchor != anchor } ?? true
-        if cameraMoved { needsWish = true }
+        // (what was far away may be near now)
+        if cameraMoved { needsWish = true; nearby.formUnion(store.busy) }
         let has = cameraMoved || quality != world.quality || reserve != after(world)
         var waits = has || isStale
         // Track whether warm on-disk visible building cells are still mounting so farther remote cells wait ~40 ms until `crowd` settles.
@@ -221,7 +224,7 @@ final class BuildingPart: WorldPart {
         guard let source else { return }
         // No room a moment ago: nothing new until some of it is free again.
         misses = false
-        guard frame.zoom >= BuildingChoice.zoom, full == -.infinity else { lastWishes = []; world.feed.want(source, []); return }
+        guard frame.zoom >= BuildingChoice.zoom, full == -.infinity else { (lastWishes, nearby) = ([], []); world.feed.want(source, []); return }
         let limits = world.lean ? BuildingChoice.Limits.lean : BuildingChoice.Limits()
         // (from where one stands to a little beyond the middle of the picture)
         let near = TileQueue.rank(away: min(2500, simd_length(frame.eye - SIMD3(frame.anchor.metres(frame.middle), 0)) * 1.4))
@@ -237,7 +240,9 @@ final class BuildingPart: WorldPart {
             isKnown: store.isKnown
         )
         lastWishes = list
-        misses = list.contains { $0.rank < near }
+        let missing = list.filter { $0.rank < near }.map(\.key)
+        misses = !missing.isEmpty
+        nearby = nearby.intersection(store.busy).union(missing)
         world.feed.want(source, list)
     }
 

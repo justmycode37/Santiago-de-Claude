@@ -470,4 +470,35 @@ import Testing
         #expect(!part.isReady, "jumping < 0.1 s after choose must clear BuildingPart.isReady immediately")
         feed.rest()
     }
+
+    /// In a big town some house far away is copied to the graphics chip in nearly every frame: the world does not wait for that, but it does for one nearby.
+    @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func onlyHousesNearbyAreWaitedFor() throws {
+        let device = try #require(MTLCreateSystemDefaultDevice())
+        let made = try #require(try BuildingMesh(BuildingFile(Self.tile()), origin: Self.cell.middle)), blob = try made.blob()
+        let cam = MapCamera(middle: Self.cell.middle, zoom: 16.0, pitch: 60, bearing: 0, size: CGSize(width: 402, height: 874)), anchor = LocalFrame(Self.cell.middle)
+        func frame(_ time: Double) -> WorldFrame { WorldFrame(cam, anchor: anchor, shift: made.head.level, rise: 1, scale: 3, time: time) }
+
+        for isNear in [false, true] {
+            let gpu = try #require(WorldGPU(device)), folder = FileManager.default.temporaryDirectory.appending(path: "building-near-\(UUID().uuidString)")
+            defer { try? FileManager.default.removeItem(at: folder) }
+            let feed = TileFeed(folder: folder, fetch: { _ in (Data(), 404) }), ctx = WorldContext(gpu: gpu, feed: feed), part = BuildingPart(sets: .built)
+            let all = BuildingChoice.wishes(frame(10), part.store.sets.sets, BuildingChoice.Limits(), reach: BuildingChoice.reach, land: made.head.level, isKnown: part.store.isKnown)
+            let one = try #require(isNear ? all.min { $0.rank < $1.rank } : all.max { $0.rank < $1.rank }).key
+            // (all but this one are known to be empty)
+            for w in all where w.key != one { #expect(part.store.put(w.key, nil, gpu, now: 10)) }
+            _ = part.prepare(frame(10), ctx)
+            _ = part.prepare(frame(10.016), ctx)
+            #expect(part.hasNear == !isNear, "it is still to be loaded")
+
+            // (it is copied beside the main thread, and nothing here lets that come back)
+            part.store.putAsync(one, blob, gpu, now: { 10.1 }, onFull: { Issue.record("no room") }, done: {})
+            #expect(part.store.isBusy)
+            // (what is wished for is chosen anew: that one is not asked for twice)
+            ctx.quality.calls -= 1
+            for t in [10.12, 10.136] { _ = part.prepare(frame(t), ctx) }
+            #expect(part.hasNear)
+            #expect(part.isReady == !isNear)
+            feed.rest()
+        }
+    }
 }
