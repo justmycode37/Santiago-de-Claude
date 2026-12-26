@@ -130,12 +130,26 @@ def way(line, end, step, most=150.0):
     return ropes
 
 
+def posts(ring, ropes):
+    """Where a roof without walls stands on posts: at its corners, and none in a cabin's way: beside that instead."""
+    line = shapely.LineString(ring)
+    at = np.unique(np.concatenate([np.arange(0, line.length, 0.1), corners := np.cumsum([0, *np.hypot(*np.diff(ring, axis=0).T)])[:-1]]))
+    free = np.all([shapely.distance(shapely.line_interpolate_point(line, at), rope) > room for rope, room in ropes], 0)
+    edge = free & ~(np.roll(free, 1) & np.roll(free, -1))
+    out = []
+    for s in at[free & (edge | np.isin(at, corners))]:
+        p = line.interpolate(s).coords[0]
+        if all(math.dist(p, q) > 1.5 for q in out): out.append(p)
+    return out
+
+
 def hall(area, ropes, open_, large):
     """The bars of one: (from, to, half of its width, half of its thickness, tone), in LV95.
     ropes: of each that ends there its kind, its height there and its `way`"""
     ring = np.array(shapely.simplify(area, 0.15).exterior.coords)
     ground = src.land([tuple(p) for p in np.round(ring[:-1], 1)])
-    floor, roof, bars = float(np.nanmin(ground)) - 2, max(max(r[1] + ROOF[key(r[0], large)] for r in ropes), float(np.nanmax(ground)) + 3.5), []
+    if not np.isfinite(ground).all(): raise SystemExit(f"No land is known under the hall at {ring[0]}: it lies beyond the border")
+    floor, roof, bars = float(ground.min()) - 2, max(max(r[1] + ROOF[key(r[0], large)] for r in ropes), float(ground.max()) + 3.5), []
     # Where a wall is open: every 10 cm of it that a cabin would touch on its way out, or an end that lies before its house has behind itself.
     gates, holes = {}, []
     for kind, _, both in ropes:
@@ -152,11 +166,16 @@ def hall(area, ropes, open_, large):
                     if len(run) > 1: gates.setdefault(i, []).append((at[run[0]], at[run[-1]], float(low[run].min()))); found = True
             return found
         for rope in both:
-            back = rope[0] - np.append((rope[1] - rope[0])[:2] / math.dist(rope[0, :2], rope[1, :2]), 0) * np.arange(0, 30, 0.25)[:, None]
-            if not cut(rope): cut(back)
             # (a steep rope leaves through the roof, and the cabin after it)
-            out = rope[(rope[:, 2] > roof - 1) & (rope[:, 2] - PASSES[k] < roof + 0.5)]
-            if len(out) > 1: holes.append(shapely.LineString(out[:, :2]).buffer(CLEAR[k], cap_style="flat"))
+            i = np.flatnonzero((rope[:, 2] > roof - 1) & (rope[:, 2] - PASSES[k] < roof + 0.5))
+            # (a metre more to begin with, and to both sides what a slanted side's steps take away again)
+            out = rope[max(0, i[0] - 4):i[-1] + 1] if len(i) > 1 else []
+            if len(out) > 1: holes.append(shapely.LineString(out[:, :2]).buffer(CLEAR[k] + 0.4, cap_style="flat"))
+            if cut(rope) or len(out) > 1 or area.contains(shapely.Point(rope[0])): continue
+            # (its end lies before the house: the wall right behind that is open, and no other)
+            back = rope[0] - np.append((rope[1] - rope[0])[:2] / math.dist(rope[0, :2], rope[1, :2]), 0) * np.arange(0, NEAR + CLEAR[k], 0.25)[:, None]
+            into = np.flatnonzero(shapely.contains_xy(area, *back[:, :2].T))
+            if len(into): cut(back[:into[0] + 1])
     def wall(a, b, low, high):
         if math.dist(a, b) < 0.4 or high - low < 0.4: return
         n = math.ceil((high - low) / 10)
@@ -166,15 +185,14 @@ def hall(area, ropes, open_, large):
     for k, (a, b) in enumerate(zip(ring, ring[1:])):
         long = math.dist(a, b)
         place = lambda s: tuple(a + (b - a) * s / long)
-        if open_:
-            bars.append(((*a, floor), (*a, roof), 0.2, 0.2, 0))
-            continue
+        if open_: continue
         at = 0.0
         for s, e, low in together(gates.get(k, [])):
             wall(place(at), place(s), floor, roof)
-            wall(place(s), place(e), floor, low if low > np.nanmin(ground) + 1.5 else floor)
+            wall(place(s), place(e), floor, low if low > ground.min() + 1.5 else floor)
             at = e
         wall(place(at), place(long), floor, roof)
+    if open_: bars += [((*p, floor), (*p, roof), 0.2, 0.2, 0) for p in posts(ring, [(shapely.LineString(rope[:, :2]), CLEAR[key(kind, 0)[0]] + 0.3) for kind, _, both in ropes for rope in both])]
     bars += [((*a, roof), (*b, roof), w / 2, 0.25, 1) for a, b, w in strips(area.difference(shapely.union_all(holes)) if holes else area)]
     return bars, floor, roof, sum(len(together(g)) for g in gates.values())
 
@@ -184,11 +202,13 @@ def problems():
     lines, halls, out = cableway_file.read((DATA / "cableways.bin").read_bytes()), [], []
     for t in (DATA / "cableway-halls.txt").read_text().splitlines():
         v = t.split(" ")
-        if v[0] == "hall": halls.append((" ".join(v[6:]), float(v[1]), float(v[2]), []))
-        elif v[0] != "#" and v[7] == "0.25": halls[-1][3].append([float(x) for x in v[:8]])
+        if v[0] == "hall": halls.append((" ".join(v[6:]), float(v[1]), float(v[2]), [])); high = float(v[5])
+        # (its roof: level bars at its full height)
+        elif v[0] != "#" and v[2] == v[5] and abs(float(v[2]) - high) < 0.06: halls[-1][3].append([float(x) for x in v[:8]])
     ends = np.array([s[:2] for l in lines if l["kind"] in (TRAM, GONDOLA, MIXED, FUNITEL) and any(l["stops"]) for s in l["spots"] if int(s[4]) == 0])
     areas = []
     for name, lon, lat, roofs in halls:
+        if not roofs: raise SystemExit(f"{name} has no roof")
         k, y = EARTH * math.cos(math.radians(lat)), math.asinh(math.tan(math.radians(lat))) / (2 * math.pi)
         there = lambda e, n: survey.to_lv95(lon + e / k * 360, math.degrees(math.atan(math.sinh((y + n / k) * 2 * math.pi))))
         areas.append(shapely.union_all([shapely.LineString([there(*r[:2]), there(*r[3:5])]).buffer(r[6], cap_style="flat") for r in roofs]))
@@ -235,7 +255,7 @@ def main():
         print(f"{name}: way {id_}, {part.area:.0f} m², {len(bars)} bars, roof {roof:.1f} ({roof - ropes[0][1]:.1f} over the rope), floor {floor:.1f}, {gates} openings")
     text = ["# Halls of cableway stations that swissBUILDINGS3D does not have, made by scripts/make-cableway-halls.py (docs/cableways.md). Outlines: © OpenStreetMap contributors (ODbL); land: © swisstopo.",
             "# hall: longitude, latitude, metres above the sea, metres it reaches from there, its height, name. Then its bars: from and to in metres east, north and up from there, half of the width, half of the height, tone."]
-    for name, id_, part, bars, floor, roof in sorted(out, key=lambda h: h[0]):
+    for name, id_, part, bars, floor, roof in sorted(out, key=lambda h: (h[0], h[2].centroid.x, h[2].centroid.y)):
         lon, lat = survey.to_lonlat(part.centroid.x, part.centroid.y)
         merc = lambda b: math.asinh(math.tan(math.radians(b))) / (2 * math.pi)
         k = EARTH * math.cos(math.radians(lat))

@@ -16,17 +16,21 @@ nonisolated struct CablewayHall: Sendable {
 
     /// The halls of a text; what is damaged is left out.
     static func read(_ text: String) -> [CablewayHall] {
-        var out: [CablewayHall] = []
-        for line in text.split(separator: "\n") where !line.hasPrefix("#") {
+        var out: [CablewayHall] = [], isGood = false
+        for line in text.split(whereSeparator: \.isNewline) where !line.hasPrefix("#") {
             let parts = line.split(separator: " ")
             if parts.first == "hall" {
                 let n = parts.dropFirst().prefix(5).compactMap { Double($0) }
-                guard n.count == 5, n.allSatisfy(\.isFinite), abs(n[0]) < 180, abs(n[1]) < 85, (0..<500).contains(n[3]), (0..<200).contains(n[4]) else { return out }
+                // (the bars of a damaged one go with it)
+                isGood = n.count == 5 && abs(n[0]) < 180 && abs(n[1]) < 85 && (-500..<10_000).contains(n[2]) && (0..<500).contains(n[3]) && (0..<200).contains(n[4])
+                guard isGood else { continue }
                 out.append(CablewayHall(middle: CLLocationCoordinate2D(latitude: n[1], longitude: n[0]), floor: n[2], wide: n[3], high: n[4], name: parts.dropFirst(6).joined(separator: " ")))
             } else {
                 let n = parts.compactMap { Double($0) }
-                guard !out.isEmpty, n.count == 9, parts.count == 9, n.allSatisfy({ abs($0) < 500 }), let tone = UInt8(exactly: n[8]).flatMap(CablewayMesh.Tone.init) else { continue }
-                out[out.count - 1].bars.append(Bar(a: SIMD3(n[0], n[1], n[2]), b: SIMD3(n[3], n[4], n[5]), half: SIMD2(n[6], n[7]), tone: tone))
+                guard isGood, n.count == 9, parts.count == 9, n.allSatisfy({ abs($0) < 500 }), n[6] > 0, n[7] > 0, let tone = UInt8(exactly: n[8]).flatMap(CablewayMesh.Tone.init) else { continue }
+                let bar = Bar(a: SIMD3(n[0], n[1], n[2]), b: SIMD3(n[3], n[4], n[5]), half: SIMD2(n[6], n[7]), tone: tone)
+                // (one without a length has no direction)
+                if simd_distance(bar.a, bar.b) > 0.01 { out[out.count - 1].bars.append(bar) }
             }
         }
         return out
