@@ -123,10 +123,14 @@ struct SettingsScreen: View {
                     speedSection($store.settings)
                     travelSection($store.settings)
                     displaySection($store.settings)
-                    Section("Map sources & licences") {
+                    Section {
                         ForEach(["swisstopo", "OpenStreetMap", "MapLibre Native"], id: \.self) { name in
                             NavigationLink(value: SettingsPlace.acknowledgement(name)) { Text(verbatim: name) }
                         }
+                    } header: {
+                        Text("Map sources & licences")
+                    } footer: {
+                        Text("Map and tour film: © swisstopo, © OpenStreetMap contributors.")
                     }
                     aboutSection
                     resetSection

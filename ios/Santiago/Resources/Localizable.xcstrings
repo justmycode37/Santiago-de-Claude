@@ -25520,6 +25520,28 @@
         }
       }
     },
+    "Map and tour film: © swisstopo, © OpenStreetMap contributors.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Karte und Film der Einführung: © swisstopo, © OpenStreetMap-Mitwirkende."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Carte et film de présentation : © swisstopo, © contributeurs d’OpenStreetMap."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mappa e filmato del tour: © swisstopo, © collaboratori di OpenStreetMap."
+          }
+        }
+      }
+    },
     "Map centre": {
       "localizations": {
         "de": {
