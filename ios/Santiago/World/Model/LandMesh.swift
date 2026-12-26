@@ -202,7 +202,7 @@ nonisolated struct LandMesh: Sendable {
     /// The ways up on walls, evened out. There swisstopo's points stand in a zigzag of the wall's upper and its lower edge, and each looks another way: drawn so, a cliff
     /// is a comb. So where the land is steeper than 50° the way up is that of its heights, smoothed over some 8 m. Less steep land takes a good half of it near by, so that
     /// ridges and edges are rounded by the light and slopes are quiet. Short, low slopes in otherwise even land (quays, ramps, dams of up to some 5 m) have next to no light of
-    /// their own: they are a few rough triangles, and drew bright streaks along every river in a town. The shape stays as it is. Points at the tile's edge keep theirs, which the neighbour has too.
+    /// their own: they are a few rough triangles, and drew bright streaks along every river in a town. The shape stays as it is. Points at the tile's edge go by those along that edge alone (`Walls.even`), which the neighbour has too.
     ///
     /// Near by it also says what is a wall (`Point.wall`): there the ground's picture, which is from above, is not drawn. That is land with more height within 2.5 m to each side than the slope round it gives, from 1.6 m on. The upper edge is
     /// none of it, or the street there would have the zigzag that edge has in swisstopo's mesh.
@@ -312,7 +312,8 @@ nonisolated struct LandMesh: Sendable {
         // The points at the tile's edges go by the heights along that edge alone, which the neighbour has too; and what lies in a corner, in four tiles, is no wall.
         for edge in 0..<4 {
             let line = points.indices.filter { edge < 2 ? points[$0].y == (edge == 0 ? 0 : 32767) : points[$0].x == (edge == 2 ? 0 : 32767) }.map { (i: $0, at: Float(edge < 2 ? points[$0].x : points[$0].y) / full, height: Float(points[$0].h) * scale) }.sorted { $0.at < $1.at }
-            for (p, wall) in zip(line, Walls.along(line.map { ($0.at, $0.height) }, Float(edge < 2 ? wide : tall))) where p.at > 0 && p.at < 1 { points[p.i].lean = Point.lean(SIMD2<Float>(points[p.i].lean) / 127, wall: wall) }
+            let long = Float(edge < 2 ? wide : tall), ways = Walls.even(line.map { ($0.at, SIMD2<Float>(points[$0.i].lean) / 127) }, long)
+            for ((p, wall), way) in zip(zip(line, Walls.along(line.map { ($0.at, $0.height) }, long)), ways) where p.at > 0 && p.at < 1 { points[p.i].lean = Point.lean(way, wall: wall) }
         }
     }
 
@@ -335,7 +336,28 @@ nonisolated struct LandMesh: Sendable {
             drop <= from ? 0 : Int((ease(from, full, drop - given) * ease(0.05, 0.25, below / drop) * (1 - ease(0.55, 0.85, 1 / (1 + steep * steep).squareRoot())) * 3).rounded())
         }
 
-        /// The same along one edge of a tile, `long` metres, in order.
+        /// The ways up along one edge of a tile, `long` metres, in order. On a cliff each goes by those within 6 m of it, the nearer the more: a single ledge between two rocks was a light notch there, one above the other as if the
+        /// rock had a crack from tile to tile, while beside the edge all is even. What is less steep than 50° there keeps its own.
+        static func even(_ line: [(at: Float, way: SIMD2<Float>)], _ long: Float) -> [SIMD2<Float>] {
+            let reach = 6 / max(1, long)
+            var first = 0
+            return line.indices.map { i in
+                while line[i].at - line[first].at > reach { first += 1 }
+                var sum = SIMD2<Float>.zero, all: Float = 0, j = first
+                while j < line.count, line[j].at - line[i].at < reach {
+                    // (each stands for the stretch to half way to the next ones, however close they are)
+                    let share = (1 - abs(line[j].at - line[i].at) / reach) * (line[min(line.count - 1, j + 1)].at - line[max(0, j - 1)].at)
+                    sum += line[j].way * share
+                    all += share
+                    j += 1
+                }
+                guard all > 0 else { return line[i].way }
+                let way = sum / all, up = max(0, 1 - simd_length_squared(way)).squareRoot(), t = max(0, min(1, (0.643 - up) / 0.18))
+                return line[i].way + (way - line[i].way) * (t * t * (3 - 2 * t))
+            }
+        }
+
+        /// How much of a wall the places along one edge of a tile are, `long` metres, in order.
         static func along(_ line: [(at: Float, height: Float)], _ long: Float) -> [Int] {
             let none = [Int](repeating: 0, count: line.count), count = 192, step = long / Float(count)
             guard line.count > 1, let low = line.map(\.height).min(), let high = line.map(\.height).max(), high - low > from else { return none }
@@ -583,6 +605,13 @@ nonisolated extension LandSheet {
         let toMetres = range / 65535
         blob.read(2, as: LandMesh.Point.self) { all16 in
             guard let p = all16.baseAddress else { return }
+            // The foot of a step (`LandCut`) lies on the line between the flat way and the step, on the coarser tile too, and there it was chance which of the two was found: white teeth stood in the rock behind a gallery. What counts is the step,
+            // so it is also asked a little further up the slope, eight of the coarser tile's smallest steps: 10 cm on level 16.
+            func stepped(_ s: LandSheet.Spot, _ q: LandMesh.Point, _ u: Double, _ w: Double) -> LandSheet.Spot {
+                let down = SIMD2(Double(q.lean.x), Double(q.lean.y)), long = (down.x * down.x + down.y * down.y).squareRoot()
+                guard long > 13, let t = above.find(u - down.x / long * 8 / 32767, w + down.y / long * 8 / 32767, over, small, big) else { return s }
+                return t.lean.x * t.lean.x + t.lean.y * t.lean.y > s.lean.x * s.lean.x + s.lean.y * s.lean.y ? t : s
+            }
             var i = 0, isBehind = false
             while i < points {
                 let q = p[i], x = q.x & 0x7fff, u = bx + Double(x) * ax, w = by + Double(q.y) * ay
@@ -602,7 +631,7 @@ nonisolated extension LandSheet {
                     let step = s.height - (low + Float(q.h) * toMetres), away = step < 0 ? -step : step
                     v.step = Float16(step)
                     // (between three points: beside them it goes on without end)
-                    v.leanAbove = Self.lean(s)
+                    v.leanAbove = Self.lean(q.wall == 2 ? stepped(s, q, u, w) : s)
                     if away > steps.most { steps.most = away }
                     if x == 0 || x == 32767 || q.y == 0 || q.y == 32767, away > steps.edge { steps.edge = away }
                     if i & 3 == 0 { all.append(away) }
