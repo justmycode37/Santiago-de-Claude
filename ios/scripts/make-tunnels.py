@@ -823,6 +823,7 @@ def apart(some):
 def unblocked(some, roofs):
     """No front stands along the open side of a gallery, as high as that lies: where a way goes off from the road in it into the mountain, or out of it, the step in the land that was taken for the front's is the edge of the roof."""
     lines = [(g["rows"][k:k + 2, 2 * side:2 * side + 2], g["rows"][k:k + 2, 5].mean()) for g in roofs for side in (0, 1) if g["open"] >> side & 1 for k in range(len(g["rows"]) - 1)]
+    if not lines: return some
     ends, floor = np.array([q for q, _ in lines]), np.array([z for _, z in lines])
     tree, stay, gone = cKDTree(ends.mean(1)), [], []
     for g in some:
@@ -969,8 +970,9 @@ def clear(some):
         out = []
         for h in g["holes"]:
             q, d = h["path"], h["first"][:2] - h["path"][0][:2]
-            long = math.hypot(*d)
-            d = d / long if long > 1 else (q[0] - q[1])[:2] / math.dist(q[0][:2], q[1][:2])
+            # (two of its points may be the same)
+            if math.hypot(*d) <= 1: d = next((d for d in q[0][:2] - q[1:, :2] if math.hypot(*d) > 0.01), np.array([g["u"][1], -g["u"][0]]))
+            d = d / math.hypot(*d)
             run = run_of(q)
             inside = np.concatenate([q[run < INSIDE], along(q, min(INSIDE, run[-1]))[None]])
             out.append((np.concatenate([[[*(q[0][:2] + d * 8), q[0][2]]], inside]), h["wide"] / 2, h["high"]))
