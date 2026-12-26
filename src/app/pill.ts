@@ -33,7 +33,7 @@ import { redrawRoute, renderLive } from './live-line.ts';
 import { vehStop, vehUpdate } from './live-vehicles.ts';
 import { onboardState, optionCount, refreshList, renderSheet } from './sheet-content.ts';
 import { TRIP } from '../shell/trip-seam.ts';
-import { followCamOn, pauseFollowCam, restPitch } from './follow-cam.ts';
+import { followCamOn, pauseFollowCam } from './follow-cam.ts';
 import { closeLine, followsRide, stopFollowing, toggleRide, vehicleFollowing } from './vehicle-follow.ts';
 import { barTargets } from '../geom2d.ts';
 import { entriesNoted, joinPlanned, journeyShown, planOpened, restoreDropped, restored, restoring, stepLayer, tripLayer, tripOpened } from './journey-nav.ts';
@@ -301,7 +301,22 @@ function barLayout() {
     g[t0k] + (g[t1k] - g[t0k]) * (g[f1] > g[f0] ? Math.min(1, Math.max(0, (v - g[f0]) / (g[f1] - g[f0]))) : empty);
   return { segs, t0, t1, W, x: (t: number) => (t <= t0 ? BAR.pad : lerpSeg(t, 'a', 'b', 'x0', 'x1', 1)), tAt: (p: number) => lerpSeg(p, 'x0', 'x1', 'a', 'b', 0) };
 }
+/** The new look's: the rides as lines in their colours, small dots for the ways between them, nothing at the ends. */
+function drawCalmBar(g: SVGGElement, segs: BarSeg[]) {
+  for (const s of segs) {
+    if (s.kind === 'ride') {
+      const xa = s === segs[0] ? s.x0 : s.x0 + 3, xb = Math.max(xa + 3, s === segs.at(-1) ? s.x1 : s.x1 - 3), color = lineColor(s.ride.line);
+      const line = svgEl('line', { x1: xa, y1: BAR.lineY, x2: xb, y2: BAR.lineY, 'stroke-width': 6, 'stroke-linecap': 'round' });
+      [['--line-day', color.line], ['--line-night', color.dline]].forEach(([k, v]) => line.style.setProperty(k, v));
+      g.appendChild(line);
+    } else {
+      const xa = s.x0 + 5, xb = s.x1 - 5, n = Math.max(1, Math.floor(Math.max(0, xb - xa) / BAR.dot) + 1), start = (xa + xb) / 2 - ((n - 1) * BAR.dot) / 2;
+      for (let k = 0; k < n; k++) g.appendChild(svgEl('circle', { cx: start + k * BAR.dot, cy: BAR.lineY, r: 2, class: 'j-bar-way' }));
+    }
+  }
+}
 function drawBarArt(g: SVGGElement, segs: BarSeg[]) {
+  if (TRIP.look) return drawCalmBar(g, segs);
   const first = segs[0], last = segs.at(-1)!, dot = (cx: number, r: number) => g.appendChild(svgEl('circle', { cx, cy: BAR.lineY, r, fill: 'currentColor' }));
   for (const s of segs) {
     if (s.kind === 'ride') {
@@ -463,7 +478,7 @@ export function mapPadding() {
 }
 const FLIGHT_ZOOMS = 3, LOOK_THERE_MS = 500, NEAR_PX = 28, CLEAR_PX = 16;
 const boundsOf = (coords: LngLat[]) => coords.reduce((bb, c) => bb.extend(c), new maplibregl.LngLatBounds(coords[0], coords[0]));
-const fitOptions = (maxZoom: number) => ({ padding: mapPadding(), absolutePadding: true, maxZoom, bearing: 0, pitch: restPitch() });
+const fitOptions = (maxZoom: number) => ({ padding: mapPadding(), absolutePadding: true, maxZoom, bearing: 0, pitch: 0 });
 export function fitCoords(coords: LngLat[], maxZoom = 17) {
   if (!coords.length) return;
   const box = boundsOf(coords), options = fitOptions(maxZoom), zoom = map.cameraForBounds?.(box, options)?.zoom ?? map.getZoom();

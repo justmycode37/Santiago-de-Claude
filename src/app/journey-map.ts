@@ -7,6 +7,8 @@ import { SETTINGS } from '../settings.ts';
 import type { Theme } from '../theme.ts';
 import { Mode } from '../kante-api.ts';
 import { endQuickLine, handOver } from './quick-line.ts';
+import { lookIs13 } from '../shell/look.ts';
+import { calmRoute } from './route13.ts';
 
 export interface RouteFeatureProps {
   name?: string; next?: boolean; showAt?: number; alighting?: boolean; transfer?: boolean; edge?: string; dedge?: string;
@@ -22,6 +24,7 @@ type Chunk = { path: LngLat[]; box: number[]; coverage: string; parts: Parts; st
 export const ROUTE_FC: GeoJSON.FeatureCollection<GeoJSON.LineString | GeoJSON.Point, RouteFeatureProps> = { type: 'FeatureCollection', features: [] };
 export const [journeyEl, jHead, jBody, jFoot, jHandle] = ['journey', 'jHead', 'jBody', 'jFoot', 'jHandle'].map((id) => document.getElementById(id)!);
 export const WALK = '#FFD34B';
+const look13 = lookIs13();
 const WALK_EDGE = '#14161A', DEPTH_BANDS = [1, 2, 3, 4, 5, 6, 7, 8], AWAY: [number, number] = [0, 1e5], BASE_SOURCE = 'base_v1.0.0';
 const RAIL_MODES = new Set<Mode | undefined>([Mode.RAIL, Mode.RACK, Mode.TRAM, Mode.METRO, Mode.FUNICULAR]);
 const S = { tilted: false, listening: false, active: false, hasDepth: false, timer: 0, lastPaths: [] as LngLat[][], lastCoverage: '', lastManager: undefined as unknown };
@@ -54,7 +57,7 @@ export function routeLayers(theme: Theme): { below: maplibregl.LayerSpecificatio
   const circle = (id: string, filter: Filt, paint: maplibregl.CircleLayerSpecification['paint'], minzoom?: number): maplibregl.CircleLayerSpecification =>
     ({ id, type: 'circle', source: 'route', filter, ...(minzoom && { minzoom }), paint: { ...paint, 'circle-opacity': op4, 'circle-stroke-opacity': op4 } });
   const lit = (v: unknown): Expr => ['literal', v] as Expr;
-  return {
+  const layers: ReturnType<typeof routeLayers> = {
     below: [
       { id: 'route-veil', type: 'background', paint: { 'background-color': dark ? '#141a24' : '#f6f8fa', 'background-opacity-transition': { duration: 180 },
         'background-opacity': interp(8, veil(dark ? 0.38 : 0.44), 12, veil(dark ? 0.58 : 0.6), 14, veil(dark ? 0.78 : 0.7), 15.5, veil(dark ? 0.8 : 0.68), 16.6, 0) } },
@@ -94,6 +97,7 @@ export function routeLayers(theme: Theme): { below: maplibregl.LayerSpecificatio
         'icon-size': interp(14, 0.85, 16.6, 1, 18.5, 1.15) }, undefined, 13),
     ],
   };
+  return look13 ? calmRoute(layers, dark) : layers;
 }
 const LINE_OPACITIES: [string, number, number?][] = [
   ['route-ride-tunnel', 0.32, 0.76], ['route-walk-tunnel', 0.4], ['route-ride-casing', 0.5], ['route-ride-casing-under', 0.5], ['route-ride', 0.4],
@@ -204,11 +208,11 @@ function matchLoadedRails() {
 }
 const syncDepth = () => DEPTH_BANDS.forEach((b) => setP('route-depth-' + b, 'line-translate', depthOffset(b, map.getPitch())));
 function tiltRoute(force = false) {
-  const tilted = map.getPitch() > 3 && SETTINGS.prefs().stations3dMap;
+  const tilted = !look13 && map.getPitch() > 3 && SETTINGS.prefs().stations3dMap;
   if ((tilted === S.tilted && !force) || !map.getLayer('route-walk-tunnel')) return;
   S.tilted = tilted;
-  for (const [id, a, b] of TILT_WIDTHS) setP(id, 'line-width', tilted ? 0 : zoomW(a, b));
-  for (const b of DEPTH_BANDS) setP('route-depth-' + b, 'line-width', tilted ? 0 : zoomW(4, 9));
+  for (const [id, a, b] of look13 ? [] : TILT_WIDTHS) setP(id, 'line-width', tilted ? 0 : zoomW(a, b));
+  for (const b of look13 ? [] : DEPTH_BANDS) setP('route-depth-' + b, 'line-width', tilted ? 0 : zoomW(4, 9));
   setP('route-walk-arrows-under', 'icon-translate', tilted ? AWAY : [0, 0]);
   if (!tilted && S.hasDepth) syncDepth();
 }

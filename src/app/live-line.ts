@@ -69,7 +69,7 @@ function boardingDestination(r: JourneyRideStep) {
   const split = trainSplit(r.s.legs);
   return split ? h('span', null, 'Board the section for ', place(split.destination)) : place(r.s.headsign);
 }
-const boardingTo = (r: JourneyRideStep) => (trainSplit(r.s.legs) ? boardingDestination(r) : h('span', null, 'to ', place(r.s.headsign)));
+const boardingTo = (r: JourneyRideStep) => (trainSplit(r.s.legs) ? boardingDestination(r) : place(r.s.headsign));
 const platMove = (r: JourneyRideStep, q = quayOf(r, 'dep')) => (q?.planned ? h('b', 'plat-move', `${q.word} ${q.planned} → ${q.label}`) : null);
 function boarding(r: JourneyRideStep, now: number, distance?: number, cue?: HTMLElement | null, grade?: HillCue | null) {
   const waiting = distance == null || distance < 30, sign = boardingSign(r), far = distance != null && distance > 400;
