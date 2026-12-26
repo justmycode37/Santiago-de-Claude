@@ -255,7 +255,7 @@ nonisolated enum LiftRadar {
     /// "infosnow via LiftRadar · 09:40", or "… · read 09:41".
     static func credit(_ t: Time, now: Date) -> String {
         let at = asOf(t.at, now: now)
-        return t.isRead ? String(localized: "infosnow via LiftRadar · read \(at)") : "infosnow via LiftRadar · \(at)"
+        return t.isRead ? String(localized: "infosnow via LiftRadar · read \(at)") : ["infosnow via LiftRadar", at].joined(separator: " · ") // (names only)
     }
 
     /// "08:12", or "22 Dec, 18:40" when that is not today.
