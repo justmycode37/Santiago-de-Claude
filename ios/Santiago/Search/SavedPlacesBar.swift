@@ -31,6 +31,7 @@ struct SavedPlacesBar: View {
             .padding(.horizontal, 20)
             .padding(.vertical, 4)
         }
+        .knowsItsDrag()
     }
 
     private func item(_ s: SavedPlace) -> some View {

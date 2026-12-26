@@ -1,8 +1,8 @@
 import XCTest
 
 /// The sheet of a followed journey under a real finger: from its lowest height a swipe on what to do now leads into the journey; at half height the list
-/// scrolls to the last step, above the buttons, and the sheet stays; pulled up by its top it has the journey at the step under way. The journey comes from the
-/// engine; without it the test is left out.
+/// scrolls to the last step, above the buttons, and the sheet stays; pulled up by its top it has the journey at the step under way. The journey is the same
+/// at every hour (`SceneTrip.long`). A slow finger on a train only scrolls.
 final class SheetPullTests: XCTestCase {
     private let app = XCUIApplication()
 
@@ -22,10 +22,27 @@ final class SheetPullTests: XCTestCase {
         app.launchArguments = ["-santiago.onboarded", "YES", "-AppleLanguages", "(en)", "-santiago.list-pause", "2"]
         app.launch()
     }
-    /// - Parameter hold: seconds the finger rests before it lets go: then nothing runs on from it
-    @MainActor private func drag(_ from: CGFloat, _ to: CGFloat, hold: TimeInterval = 0) {
+    @MainActor private func drag(_ from: CGFloat, _ to: CGFloat) {
         let origin = app.coordinate(withNormalizedOffset: .zero), x = app.frame.midX
-        origin.withOffset(CGVector(dx: x, dy: from)).press(forDuration: 0.05, thenDragTo: origin.withOffset(CGVector(dx: x, dy: to)), withVelocity: .default, thenHoldForDuration: hold)
+        origin.withOffset(CGVector(dx: x, dy: from)).press(forDuration: 0.05, thenDragTo: origin.withOffset(CGVector(dx: x, dy: to)), withVelocity: .default, thenHoldForDuration: 0)
+    }
+    /// Moves the list with the finger and no further. (Quicker, it runs on, 220 points after 70, however long the finger rests: its last speed counts.)
+    @MainActor private func scroll(_ from: CGFloat, by way: CGFloat, speed: XCUIGestureVelocity = 200) {
+        let origin = app.coordinate(withNormalizedOffset: .zero), x = app.frame.midX
+        origin.withOffset(CGVector(dx: x, dy: from)).press(forDuration: 0.05, thenDragTo: origin.withOffset(CGVector(dx: x, dy: from + way)), withVelocity: speed, thenHoldForDuration: 0.2)
+    }
+    /// Goes on until it is there or the list moves no more, however long the journey is. (A busy simulator can lose a finger: three in a row have to move nothing.)
+    @MainActor private func whileItMoves(_ row: XCUIElement, until isThere: () -> Bool, _ move: () -> Void) {
+        var still = 0
+        while still < 3, row.exists, !isThere() {
+            let was = row.frame.minY
+            move()
+            still = row.exists && row.frame.minY == was ? still + 1 : 0
+        }
+    }
+    /// The card of a train in the open part of the list.
+    @MainActor private var train: CGRect? {
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Follow '")).allElementsBoundByIndex.map(\.frame).first { $0.midY > app.frame.height * 0.64 && $0.midY < end.frame.minY }
     }
     /// (by its grabber. A busy simulator can lose a finger: then once more)
     @MainActor private func pullUp() {
@@ -42,13 +59,12 @@ final class SheetPullTests: XCTestCase {
     }
 
     @MainActor func testPulledUpItIsAtTheStepUnderWay() throws {
-        open("tracking-pull:Thun>Winterthur")
-        try XCTSkipUnless(step.waitForExistence(timeout: 90), "no journey came")
+        open("tracking-pull:long")
+        XCTAssertTrue(step.waitForExistence(timeout: 90), "no journey came")
         rest(of: step)
         let screen = app.frame
         XCTAssertTrue((screen.height * 0.5..<end.frame.minY).contains(step.frame.minY), "it opens at the step under way, which is at \(step.frame)")
-        // (the first line is not under what to do now, also when the live times have made the rows over it higher. The gap is not the same for every
-        // journey: once it was 14.7 points, and the line was free)
+        // (the first line is not under what to do now. The gap depends on the journey: once it was 14.7 points, and the line was free)
         let now = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Get off at Winterthur' AND label CONTAINS ' · '")).firstMatch
         XCTAssertGreaterThan(step.frame.minY, now.frame.maxY + 12, "its first line is covered")
 
@@ -61,14 +77,14 @@ final class SheetPullTests: XCTestCase {
 
     /// Scrolled back to the start of the journey, they are on its last ride: pulled up long after that, the sheet has the start still, and so it does at half height again.
     @MainActor func testPulledUpItStaysWhereTheyRead() throws {
-        open("tracking-pull:Thun>Winterthur")
-        try XCTSkipUnless(step.waitForExistence(timeout: 90), "no journey came")
+        open("tracking-pull:long")
+        XCTAssertTrue(step.waitForExistence(timeout: 90), "no journey came")
         rest(of: step)
         // (the finger begins well inside the list. What to do now covers the first points of the step under way: on that a finger pulls the sheet)
         let foot = end.frame.minY, top = step.frame.minY, from = top + 45
         func isSeen() -> Bool { start.exists && (top - 8..<foot).contains(start.frame.midY) }
         // (step by step: thrown, the list runs past the place where its start is looked for, and at its end the next finger pulls the sheet down)
-        for _ in 0..<25 where !isSeen() { drag(from, from + 70, hold: 0.2) }
+        whileItMoves(start, until: isSeen) { scroll(from, by: 130) }
         XCTAssertTrue(isSeen(), "the list does not come to its start")
         rest(of: start)
         RunLoop.current.run(until: Date(timeIntervalSinceNow: 4))
@@ -79,13 +95,16 @@ final class SheetPullTests: XCTestCase {
     }
 
     @MainActor func testAtHalfHeightItScrollsToTheLastStep() throws {
-        open("tracking-half:Thun>Winterthur")
-        try XCTSkipUnless(step.waitForExistence(timeout: 90) || start.waitForExistence(timeout: 5), "no journey came")
+        open("tracking-half:long")
+        XCTAssertTrue(start.waitForExistence(timeout: 90), "no journey came")
         let head = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Winterthur'")), buttons = end
         rest(of: buttons)
         let screen = app.frame, foot = buttons.frame, last = head.allElementsBoundByIndex.last
         let goal = try XCTUnwrap(last, "no last step")
-        for _ in 0..<12 where !(goal.exists && goal.frame.maxY < foot.minY) { drag(foot.minY - 20, foot.minY - 170) }
+        whileItMoves(goal, until: { goal.frame.maxY < foot.minY }) {
+            drag(foot.minY - 20, foot.minY - 170)
+            rest(of: goal)
+        }
         rest(of: goal)
         XCTAssertLessThan(goal.frame.maxY, foot.minY, "the last step is seen above the buttons")
         XCTAssertGreaterThan(goal.frame.minY, screen.height * 0.5)
@@ -101,15 +120,39 @@ final class SheetPullTests: XCTestCase {
     }
 
     @MainActor func testASwipeOnTheLowestHeightLeadsIntoTheJourney() throws {
-        open("tracking-ride:Thun>Winterthur")
-        try XCTSkipUnless(end.waitForExistence(timeout: 90), "no journey came")
+        open("tracking-ride:long")
+        XCTAssertTrue(end.waitForExistence(timeout: 90), "no journey came")
         rest(of: end)
         XCTAssertFalse(step.exists, "at the lowest height only what to do now")
-        let from = end.frame.minY - 60
-        drag(from, from - 190)
+        let low = edge
+        for _ in 0..<3 where abs(edge - low) < 20 { // (a busy simulator can lose a finger: the sheet has not moved at all)
+            let from = end.frame.minY - 60
+            drag(from, from - 190)
+            _ = until(5) { abs(edge - low) >= 20 }
+        }
         XCTAssertTrue(step.waitForExistence(timeout: 20), "the journey does not come")
         rest(of: step)
         XCTAssertLessThan(step.frame.minY, end.frame.minY, "the step under way is at \(step.frame)")
         keepPicture("swiped")
+    }
+
+    /// A slow finger that begins on a train scrolls the list and opens nothing: iOS can leave it on the button though the list goes along.
+    @MainActor func testASlowFingerOnATrainOnlyScrolls() throws {
+        open("tracking-pull:long")
+        XCTAssertTrue(step.waitForExistence(timeout: 90), "no journey came")
+        rest(of: step)
+        for way in [-60.0, 60, -60, 60] {
+            let was = try XCTUnwrap(train, "no train to begin on")
+            var moved: CGFloat = 0
+            for _ in 0..<3 where moved <= 20 { // (a busy simulator can lose a finger)
+                scroll(was.midY, by: way, speed: 80)
+                XCTAssertFalse(until(1) { !end.exists }, "the train's page has opened")
+                moved = abs(try XCTUnwrap(train, "the train is gone").minY - was.minY)
+            }
+            XCTAssertGreaterThan(moved, 20, "the list has not moved")
+        }
+        let card = try XCTUnwrap(train)
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: card.midX, dy: card.midY)).tap()
+        XCTAssertTrue(until(20) { !end.exists }, "a tap opens it still")
     }
 }

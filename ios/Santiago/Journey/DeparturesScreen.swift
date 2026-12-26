@@ -220,6 +220,7 @@ struct DeparturesScreen: View {
                 }
                 .padding(.horizontal, 20)
             }
+            .knowsItsDrag()
             .padding(.horizontal, -20)
             .padding(.bottom, 8)
         }
