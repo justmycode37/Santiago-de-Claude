@@ -837,6 +837,79 @@ def walled(some):
     return some
 
 
+def clear(some):
+    """No wall of a front stands in the way into another, or in its tube, nor one beside a road in that: each front was found by itself, and where one stands behind another, or askew to it, its wall reached into the other's opening. Of a
+    wall beside the way in stays what is outside from its front on, if that is a metre or more; the front itself ends before it. (What lies over a tube stays: the app lets it end above the ceiling.)"""
+    cut = gone = ends = 0
+
+    def ways(g):
+        """What has to be free: each a line, its middle, half as wide as the way; its first piece goes from up to 8 m before the front to that."""
+        out = []
+        for h in g["holes"]:
+            q, d = h["path"], h["first"][:2] - h["path"][0][:2]
+            long = math.hypot(*d)
+            d = d / long if long > 1 else (q[0] - q[1])[:2] / math.dist(q[0][:2], q[1][:2])
+            run = run_of(q)
+            inside = np.concatenate([q[run < INSIDE], along(q, min(INSIDE, run[-1]))[None]])
+            out.append((np.concatenate([[[*(q[0][:2] + d * 8), q[0][2]]], inside]), h["wide"] / 2, h["high"]))
+        return out
+    way = [ways(g) for g in some]
+
+    def free(p, up, floor, some_):
+        """Which of some places on a wall, that is so high there and stands on a floor of that height, are in none of these ways."""
+        ok = np.ones(len(p), bool)
+        for q, half, high in some_:
+            for a, b in zip(q, q[1:]):
+                d = (b - a)[:2]
+                long = math.hypot(*d)
+                if long < 0.01: continue
+                v = p - a[:2]
+                s, x = v @ d / long, np.abs(v @ [d[1], -d[0]]) / long
+                z = a[2] + (b[2] - a[2]) * np.clip(s / long, 0, 1)
+                ok &= ~((s > 0) & (s < long) & (x < half + 0.1) & (up > z + 0.3) & (floor < z + high - 0.3))
+        return ok
+
+    p = np.array([g["o"] for g in some])
+    beside = [[] for _ in some]
+    for i, j in cKDTree(p).query_pairs(60): beside[i].append(j); beside[j].append(i)
+    for i, g in enumerate(some):
+        r, stay = g["u"] / math.hypot(*g["u"]), []
+        others = [w for j in beside[i] for w in way[j]]
+        for w in g["wings"]:
+            n = max(2, int(math.dist(w[0][:2], w[1][:2]) / 0.1))
+            q = w[0] + (w[1] - w[0]) * ((np.arange(n) + 0.5) / n)[:, None]
+            ok = free(q[:, :2], q[:, 2] + g["z"], g["z"], others)
+            # (across its own way it ends, too. That may bend before the front, and is only known to a metre: a wall at its edge stays)
+            across = ~free(q[:, :2], q[:, 2] + g["z"], g["z"], [(line[:2], half - 1.3, high) for line, half, high in way[i]])
+            if across.any(): ok[int(np.argmax(across)):] = False
+            if ok.all(): stay.append(w); continue
+            # (a wall that only begins further out would stand there by itself)
+            a = int(np.argmax(ok)) if ok[:6].any() else n
+            b = a + int(np.argmin(np.concatenate([ok[a:], [False]])))
+            if (b - a) * 0.1 < 1: gone += 1; continue
+            stay.append(np.array([w[0] + (w[1] - w[0]) * a / n, w[0] + (w[1] - w[0]) * b / n]))
+            cut += 1
+        g["wings"] = stay
+        if not beside[i]: continue
+        d = [(h["path"][1] - h["path"][0])[:2] for h in g["holes"]]
+        half = [h["wide"] / 2 / max(0.3, float(e @ [-r[1], r[0]]) / math.hypot(*e)) for h, e in zip(g["holes"], d)]
+        t = [float((h["path"][0][:2] - g["o"]) @ r) for h in g["holes"]]
+        for side, sign, own in ((0, -1, -min(a - b for a, b in zip(t, half))), (1, 1, max(a + b for a, b in zip(t, half)))):
+            far, up = g["ends"][side]
+            x = np.arange(own + 0.2, far, 0.05)
+            # (its top goes down from a little beside the opening to its end)
+            begin = min(far, own + 0.9)
+            high = np.interp(x, [begin, max(far, begin + 0.01)], [g["top"], up])
+            ok = free(g["o"] + r * (sign * x)[:, None], high + g["z"], g["z"], others) if len(x) else np.ones(0, bool)
+            if ok.all(): continue
+            k = int(np.argmin(ok))
+            new = max(own + 0.2, float(x[k]) - 0.1)
+            g["ends"][side] = (new, float(np.interp(new, [begin, max(far, begin + 0.01)], [g["top"], up])))
+            ends += 1
+    print(f"walls in the way of another front or their own: {gone} left out, {cut} shorter, and {ends} ends of fronts", flush=True)
+    return some
+
+
 # What of the survey's roads goes over a floor besides those of `sort_of`: on foot; and where one of its squares or links does.
 SMALL = {"1m Weg": PATH, "1m Wegfragment": PATH, "2m Wegfragment": PATH, "Klettersteig": PATH, "Platz": LANE, "Verbindung": LANE}
 
@@ -1105,7 +1178,7 @@ def main():
         out += shaped(fits)
     if len(names) < 2: print("measured, and nothing written: that takes rail and road"); return
     roofs = single(roofs)
-    out = walled(indoors(apart(out), roofs))
+    out = clear(walled(indoors(apart(out), roofs)))
     write(out, roofs, through, above(out, o.cache), o.out)
 
 
