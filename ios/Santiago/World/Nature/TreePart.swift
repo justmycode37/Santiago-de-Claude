@@ -59,7 +59,9 @@ final class TreePart: WorldPart {
     private(set) var fine = 1.0, thin = 1.0
     var limit = 24 << 20
     /// For films made frame by frame: round from as near as one goes.
-    var isFilm = false
+    var isFilm = false { didSet { if isFilm { (limit, most, maps) = (512 << 20, 12_000, 2000) } } }
+    /// Tiles whose houses are kept, to leave out the trees in them.
+    private var maps = 60
     /// Four places at most that are kept clear of them, and how far round.
     var bare: [(at: CLLocationCoordinate2D, metres: Double)] = []
     /// Tiles that are kept, whether they are seen or not: above it those not in the picture go.
@@ -122,7 +124,7 @@ final class TreePart: WorldPart {
         wishes.removeAll(keepingCapacity: true)
         mapWishes.removeAll(keepingCapacity: true)
         triangles = 0
-        let full = Self.reach, top = world.quality.isLight ? 0.6 : 1, land = world.ground as? LandPart
+        let full = isFilm ? 5000 : Self.reach, top = world.quality.isLight ? 0.6 : 1, land = world.ground as? LandPart
         updateMotion(frame)
         // Wait for land before queuing trees so Frame 1 does not grab slow seats ahead of terrain/buildings,
         // and fall back to `frame.shift` when the middle height is nil (matches BuildingPart) so drawn groves never vanish.
@@ -329,7 +331,7 @@ final class TreePart: WorldPart {
         while bytes + trees.count * MemoryLayout<TreeStand>.stride > limit, let old = groves.min(by: { $0.value.used < $1.value.used }), old.value.used < gpu.ring.frame - 8 { drop(old.key, gpu) }
         groves[key] = Grove(trees, head, TreeGrid.rect(key), used: gpu.ring.frame, asked: ProcessInfo.processInfo.systemUptime)
         if groves.count > most { dropUnused(gpu) }
-        if houses.count > 60 { houses.removeAll() }
+        if houses.count > maps { houses.removeAll() }
     }
 
     /// Those that were not in the picture in the last frames.
