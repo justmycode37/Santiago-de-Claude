@@ -213,4 +213,110 @@ import Testing
         func has(_ lat: Double, _ lon: Double) -> Bool { let x = LocalFrame.x(lon), y = LocalFrame.y(lat); return x > b.west && x < b.east && y > b.north && y < b.south }
         #expect(has(46.2, 5.0) && has(45.81, 9.08) && has(48.7, 11.5) && !has(45.1, 9.2) && !has(48.8, 9.2))
     }
+
+    /// Encodes a vector tile containing a single area layer (`layerName`) with the given clockwise polygon rings (extent 4096).
+    private static func areaTile(layerName: String, polygons: [[(Int, Int)]]) -> Data {
+        func number(_ v: UInt64) -> [UInt8] { var v = v, out: [UInt8] = []; repeat { out.append(UInt8(v & 0x7f) | (v > 0x7f ? 0x80 : 0)); v >>= 7 } while v > 0; return out }
+        func field(_ n: UInt64, _ b: [UInt8]) -> [UInt8] { number(n << 3 | 2) + number(UInt64(b.count)) + b }
+        func zig(_ v: Int) -> [UInt8] { number(UInt64(bitPattern: Int64(v << 1 ^ v >> 63))) }
+        var layerBytes = field(1, Array(layerName.utf8))
+        for ring in polygons {
+            guard ring.count >= 3 else { continue }
+            var geom = number(9) + zig(ring[0].0) + zig(ring[0].1)
+            geom += number(UInt64(ring.count - 1) << 3 | 2)
+            for i in 1..<ring.count {
+                geom += zig(ring[i].0 - ring[i - 1].0) + zig(ring[i].1 - ring[i - 1].1)
+            }
+            geom += number(15)
+            let feat: [UInt8] = [0x18, 3] + field(4, geom)
+            layerBytes += field(2, feat)
+        }
+        layerBytes += [0x28] + number(4096) + [0x78, 2]
+        return Data(field(3, layerBytes))
+    }
+
+    /// Adjacent water polygons meeting at a 3-way river confluence (like Vorderrhein / Hinterrhein / Rhein at Reichenau) or a T-junction
+    /// must leave zero background-colored slivers or anti-aliased seam hairlines in light and dark styles, while free shoreline corners still bend smoothly.
+    @Test(arguments: [false, true]) func adjacentWaterPolygonsLeaveNoSliversOrHairlines(_ dark: Bool) async throws {
+        // Three adjacent water polygons meeting at a 3-way confluence `(512, 512)` (quadrant (0,0) of z14 -> z16 page center (264, 264)):
+        // - Upper-left river (`A`): turns ~107° at `(512, 512)`
+        // - Upper-right river (`B`): turns ~66° at `(512, 512)`
+        // - Lower river (`C`): passes nearly straight (173°) across `(512, 512)`
+        // Plus a T-junction tributary (`D`) meeting `C`'s straight southern bank at `y = 740` with no shared vertex on `C`.
+        // Also an isolated pond (`E`) at `(100..250, 100..250)` with free 90° outer corners to verify shoreline rounding stays active.
+        let polyA: [(Int, Int)] = [(320, 280), (540, 280), (512, 512), (320, 490)]
+        let polyB: [(Int, Int)] = [(540, 280), (720, 280), (720, 540), (512, 512)]
+        let polyC: [(Int, Int)] = [(320, 490), (512, 512), (720, 540), (720, 740), (320, 740)]
+        let polyD: [(Int, Int)] = [(430, 740), (590, 740), (590, 890), (430, 890)]
+        let polyE: [(Int, Int)] = [(100, 100), (250, 100), (250, 250), (100, 250)]
+        let raw = Self.areaTile(layerName: "water", polygons: [polyA, polyB, polyC, polyD, polyE])
+
+        // 1. Direct verification of `pinnedAreaVertices`: shared confluence/seam + T-junction vertices pinned; free pond corners unpinned.
+        let vt = try #require(VectorTile(raw).layers["water"])
+        let pinned = GroundDrawing.pinnedAreaVertices(layer: vt, features: [0, 1, 2, 3, 4])
+        #expect(pinned.contains(SIMD2(512, 512)), "3-way confluence vertex must be pinned")
+        #expect(pinned.contains(SIMD2(540, 280)) && pinned.contains(SIMD2(320, 490)) && pinned.contains(SIMD2(720, 540)), "shared seam vertices must be pinned")
+        #expect(pinned.contains(SIMD2(430, 740)) && pinned.contains(SIMD2(590, 740)), "T-junction vertices touching another water edge must be pinned")
+        #expect(!pinned.contains(SIMD2(100, 100)) && !pinned.contains(SIMD2(250, 250)), "free shoreline corners must stay unpinned so bending softens them")
+
+        // 2. Render full z16 page (Reichenau latitude, `bend = 4 m / 0.83 m/px ≈ 4.8 px > 0.7`, `scale = 0.5`) through `GroundDrawing.map` + `GroundDrawing.water`.
+        let bg = dark ? "#151515" : "#F8F8F8"
+        let waterHex = dark ? "#1A2B33" : "#D9E7ED"
+        let styleJSON = """
+        {"layers":[
+          {"id":"bg","type":"background","paint":{"background-color":"\(bg)"}},
+          {"id":"water","type":"fill","source":"base","source-layer":"water","paint":{"fill-color":"\(waterHex)"}}
+        ]}
+        """
+        let style = try GroundStyle(Data(styleJSON.utf8)).world(dark: dark)
+        let page = TileKey(16, 8620 << 2, 5774 << 2) // quadrant (0, 0) of z14 (8620, 5774) -> MVT 0..1024 maps to page 0..512 (scale = 0.5)
+        let blob = try #require(try VectorSource(name: "base").decode(raw, GroundPages.parent(page, up: 2)))
+        let full = GroundPages.full, size = full * full * 4
+        let mem = GroundMaker.Memory(to: .allocate(byteCount: size, alignment: 16))
+        defer { mem.to.deallocate() }
+        memset(mem.to, 0, size)
+        _ = await GroundDrawing([dark: style]).map(page, dark: dark, base: blob, relief: nil, mem)
+        let px = mem.to.bindMemory(to: UInt32.self, capacity: full * full)
+
+        // Convert MVT coords (0..1024) to page buffer pixels (`scale = 0.5`, `GroundPages.margin = 8`).
+        let m = GroundPages.margin
+        func toPixel(_ mx: Int, _ my: Int) -> (Int, Int) {
+            (m + mx / 2, m + my / 2)
+        }
+        let waterRGB: UInt32 = {
+            let c = SIMD3<UInt32>(SIMD3<Float>(style.water.x, style.water.y, style.water.z) * 255 + 0.5)
+            return c.x << 16 | c.y << 8 | c.z
+        }()
+        func isPureWater(_ x: Int, _ y: Int) -> Bool {
+            let v = px[y * full + x]
+            return (v & 0xffffff) == waterRGB && (v >> 24) == 0xff
+        }
+
+        // Check entire 3-way confluence interior box (`x in 360..680`, `y in 320..700`) — covers `(512, 512)` and all 3 radiating shared seams!
+        let (x0, y0) = toPixel(360, 320), (x1, y1) = toPixel(680, 700)
+        var nonWaterConfluence = 0
+        for y in y0...y1 {
+            for x in x0...x1 {
+                if !isPureWater(x, y) { nonWaterConfluence += 1 }
+            }
+        }
+        #expect(nonWaterConfluence == 0, "dark=\(dark): 3-way river confluence and shared seams must have 0 non-water pixels, got \(nonWaterConfluence)")
+
+        // Check T-junction seam (`x in 460..560`, `y in 700..840` crossing `y = 740`) plus right inside the pinned T-junction corners.
+        let (tx0, ty0) = toPixel(460, 700), (tx1, ty1) = toPixel(560, 840)
+        var nonWaterTJunction = 0
+        for y in ty0...ty1 {
+            for x in tx0...tx1 {
+                if !isPureWater(x, y) { nonWaterTJunction += 1 }
+            }
+        }
+        #expect(nonWaterTJunction == 0, "dark=\(dark): water T-junction seam must have 0 non-water pixels, got \(nonWaterTJunction)")
+        let (tcx, tcy) = toPixel(430, 740)
+        #expect(isPureWater(tcx + 2, tcy + 1), "dark=\(dark): corner interior right beside T-junction must stay sharp water (no rounding notch)")
+
+        // Verify free pond corner `(100, 100)` still rounds smoothly (exact tip pixel is ground, interior 10 px in is pure water).
+        let (ex, ey) = toPixel(100, 100)
+        #expect(!isPureWater(ex, ey), "free outer shoreline corner tip should stay rounded")
+        #expect(isPureWater(ex + 10, ey + 10), "interior of free pond should be pure water")
+    }
 }
