@@ -235,15 +235,15 @@ nonisolated struct TunnelMesh {
                 add([corner(a, k - 1), corner(last, k - 1), corner(last, k), corner(a, k)])
             }
         }
-        // Where it goes into the slope the land is left out across its whole width: the slope between that and the tube.
+        // Where it goes into the slope the land is left out across its whole width: the slope between that and the tube. (Straight across the tube, as the land is cut, however askew its front is.)
         guard m.step <= TunnelMouth.inside, let end = Self.cut(Self.sections(m), at: m.step).last else { return }
-        let wide = m.hole.wide / 2 + TunnelIndex.room + LandCut.ramp + 0.15, top = m.crown + 0.2, n = -Self.unit(SIMD3(-end.right.y, end.right.x, 0)), first = ring[0], last = ring[ring.count - 1]
+        let wide = m.hole.wide / 2 + TunnelIndex.room + LandCut.ramp + 0.15, top = m.crown + 0.2, n = -Self.unit(SIMD3(-end.across.y, end.across.x, 0)), first = ring[0], last = ring[ring.count - 1]
         for (p, q) in [(SIMD2(-wide, -0.7), SIMD2(first.x, -0.7))] + Array(zip(ring, ring.dropFirst())) + [(SIMD2(last.x, -0.7), SIMD2(wide, -0.7))] where q.x > p.x + 0.001 {
-            add([p, q, SIMD2(q.x, max(q.y, top)), SIMD2(p.x, max(p.y, top))].map { Corner(p: end.p + end.right * $0.x + up * $0.y, n: n, tone: Self.earth, beside: 0, edge: 0, high: 5) })
+            add([p, q, SIMD2(q.x, max(q.y, top)), SIMD2(p.x, max(p.y, top))].map { Corner(p: end.p + end.across * $0.x + up * $0.y, n: n, tone: Self.earth, beside: 0, edge: 0, high: 5) })
         }
         // And over it to where the land goes on: from above one looked through between the two.
         let deep = LandCut.ramp + LandCut.brim.head + Self.lap
-        add([(-wide, 0), (wide, 0), (wide, deep), (-wide, deep)].map { Corner(p: end.p + end.right * $0.0 - n * $0.1 + up * top, n: up, tone: Self.earth, beside: 0, edge: 0, high: 5) })
+        add([(-wide, 0), (wide, 0), (wide, deep), (-wide, deep)].map { Corner(p: end.p + end.across * $0.0 - n * $0.1 + up * top, n: up, tone: Self.earth, beside: 0, edge: 0, high: 5) })
     }
 
     // MARK: A gallery

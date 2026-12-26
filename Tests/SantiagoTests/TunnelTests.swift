@@ -359,9 +359,10 @@ struct TunnelTests {
             try look(plain[k], f.right * m.middle, f.inward, m.half + 0.5, 0.5...0.8)
         }
         let before = open.count
+        var tubes = 0
         for k in stride(from: 0, to: free.count, by: free.count / 14) {
             let f = file.fronts[free[k]], m = try #require(TunnelMouth(file, f, file.holes[f.holes.lowerBound]))
-            // (along its line to where the slope takes it in)
+            // (along its line to where the slope takes it in, if that is in the same tile)
             var at = SIMD2<Double>(m.line[0].x, m.line[0].y), way = m.way, left = m.step
             for (p, q) in zip(m.line, m.line.dropFirst()) where left > 0 {
                 let d = SIMD2<Double>(q.x - p.x, q.y - p.y), long = simd_length(d)
@@ -369,10 +370,13 @@ struct TunnelTests {
                 at += way * min(left, long)
                 left -= long
             }
+            let end = LocalFrame(f.place).place(at), key = LandGrid.key(17, f.place)
+            guard [SIMD2(-15.0, -15), SIMD2(15, 15)].allSatisfy({ LandGrid.key(17, LocalFrame(end).place($0)) == key }) else { continue }
+            tubes += 1
             try look(free[k], at, way, m.hole.wide / 2 * 1.3 + 0.8, -0.05...0.5)
         }
         print("tunnels: from above \(before) fronts and \(open.count - before) collars of \(asked) places are open: \(open.joined(separator: "; "))")
-        #expect(asked > 20_000 && open.isEmpty, "\(open)")
+        #expect(asked > 20_000 && tubes > 8 && open.isEmpty, "\(tubes) tubes, \(open)")
     }
 
     /// What is left out of the land is a little wider than what is cut. On the finest tiles that may be more than a triangle further: those are cut with it, wherever in the tile it lies, and the mesh stays closed.
@@ -381,7 +385,15 @@ struct TunnelTests {
             let b = try built(TunnelIndex(try #require(TunnelFile(try Self.file([f])))), 0, level: level, points: points)
             #expect(isWhole(b.mesh) && b.mesh.drawn < Int(b.mesh.parts[16].first), "level \(level), \(name)")
         }
-        for step in 0..<20 { try look(Front(lon: 8.2 + Double(step) * 0.12 / 76_200, side: 10), 18, 100, "\(step) steps to the east") }
+        // The side of its mouth, 3.6 m to the right, just behind one of the lines a tile is looked through by (64 squares to a side), and the cut itself before it: beyond that line it is left out, too, and no further than to there.
+        let place = CLLocationCoordinate2D(latitude: 46.8, longitude: 8.2), r = LandGrid.rect(LandGrid.key(18, place)), own = LocalFrame(place)
+        for line in [14.0, 20, 26] {
+            let there = own.place(SIMD2((r.west + r.width * line / 64 - own.x) / own.metre - 3.52, 0)), front = Front(lon: there.longitude, side: 10)
+            try look(front, 18, 128, "line \(line)")
+            let b = try built(TunnelIndex(try #require(TunnelFile(try Self.file([front])))), 0, level: 18, points: 128)
+            func isLand(_ v: Double) -> Bool { hit(SIMD3<Double>(v, 0.47, 90), SIMD3<Double>(v, 0.47, -30), b.land) != nil }
+            #expect(!isLand(3.4) && !isLand(3.57) && isLand(3.66), "line \(line)")
+        }
         // (and where a tube that stands free goes into the slope)
         for (turn, wide) in [(0.0, 5.4), (0, 16), (45, 9.8), (90, 16)] {
             let way = SIMD2(-sin(turn * .pi / 180), cos(turn * .pi / 180)) * 36, hole = Hole(wide: wide, deep: 9, line: [SIMD3(0, 0, 0), SIMD3(way.x, way.y, 0)])
