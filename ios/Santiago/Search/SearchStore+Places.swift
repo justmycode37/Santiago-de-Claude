@@ -217,7 +217,7 @@ extension SearchStore {
         }
     }
 
-    private func rename(_ r: SearchResult, title: String) {
+    func rename(_ r: SearchResult, title: String) {
         var named = r
         named.title = title
         renamed[r.id] = named.appPlace
@@ -227,6 +227,7 @@ extension SearchStore {
         pins = pins.map { $0.id == r.id ? named : $0 }
         if app?.to?.id == r.id { app?.to = named.appPlace }
         if app?.from?.id == r.id { app?.from = named.appPlace }
+        app?.journeys.name(JourneyEnd(r.appPlace), title)
     }
 
     /// The card's place with its name once it is known.

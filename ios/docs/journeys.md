@@ -90,6 +90,8 @@ The model, by what it answers:
   are moved by dragging, from the menu of a long press or with VoiceOver's actions, and in "Options" as a list with the stays (drag, swipe).
   The way back turns their order round. One alone that is too close to an end is left out and the app says so; of several none is: the list
   says which rule it is (`JourneyPlanner.viaRefusal`), without "Try again". A plan with several may take 30 s.
+- **A pin's name comes later** (`JourneyStore.name`): its spot is set at once, after two seconds at the latest, and planned. The name goes to the page, a plan still under way and the followed
+  trip, and is no other trip: nothing is planned again. A journey planned before goes on calling its *destination* "Dropped pin": its reminder is known by that.
 - `replan(_:place:here:been:)` from under way: leaving now, without the vias that are behind (`been`, from the first). Like a refresh it leaves the journeys as
   they were where no answer comes, and says so in `notice`.
 - On the way they are changed from the followed journey ([live.md](live.md)).

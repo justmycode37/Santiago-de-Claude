@@ -135,6 +135,7 @@ final class TrackingStore {
         self.online = online ?? { app.journeys.isOnline }
         camera = FollowCamera(app: app)
         reminders.heard = { [weak self] in self?.heard() }
+        app.journeys.pinNamed = { [weak self] in self?.namePins() }
         camera.here = { [weak self] in self.flatMap { s in s.follower?.here(now: s.now) } }
         camera.place = { [weak self] in self.flatMap { s in s.follower?.hereByClock(now: s.now) } }
         camera.course = { [weak self] in self.flatMap { s in s.follower?.course.fresh(now: s.now * 1000) } }
@@ -734,10 +735,27 @@ final class TrackingStore {
         let id: ID
         var vias: [JourneyVia], behind: Int
     }
-    var viasID: ViasAhead.ID { .init(journey: journeyID, vias: own?.via?.all ?? []) }
+    var viasID: ViasAhead.ID { .init(journey: journeyID, vias: own?.via?.unnamed.all ?? []) }
     func viasAhead() -> ViasAhead {
         let behind = follower.map { $0.viasBehind(onBoard: $0.aboard(now: now) != nil, now: now) } ?? 0
         return ViasAhead(id: viasID, vias: own?.after(behind).via?.all ?? [], behind: behind)
+    }
+
+    /// What stands where a pin was set is known by now (`JourneyStore.name`): the trip says so, and nothing is planned again for that.
+    private func namePins() {
+        guard let own, follower != nil else { return }
+        let journeys = app.journeys, new = journeys.named(own)
+        guard new != own else { return }
+        (self.own, journeys.followedTrip) = (new, new)
+        planned?.nameVias { journeys.named($0) }
+        follower!.trip.nameVias { journeys.named($0) }
+        trip = follower!.trip
+        if let k = kept {
+            kept!.trip = new
+            (kept!.journey.from, kept!.journey.to, kept!.journey.via) = (journeys.named(k.journey.from), journeys.named(k.journey.to), journeys.named(k.journey.via))
+            keep(follower!)
+        }
+        update()
     }
 
     /// The trip goes on by these vias (`replanVia` of src/app/pill.ts): from the vehicle they are on, else from where they are, without a position from the
@@ -745,6 +763,8 @@ final class TrackingStore {
     /// - Parameter behind: so many were not offered to be changed (`viasAhead`); one passed since is taken off too
     func changeVias(_ vias: [JourneyVia], behind: Int) {
         guard let f = follower, let own, !isReplanning else { return }
+        // (a pin may have got its name while the list was open)
+        let vias = vias.map { v in v.renamed { app.journeys.named($0) } }
         let old = own.via?.all ?? [], isAboard = f.aboard(now: now) != nil, been = max(behind, f.viasBehind(onBoard: isAboard, now: now))
         let gone = old.prefix(been).map(\.place.title), here = old.indices.contains(been) ? old[been].place : nil
         // (of one they are at, and leave in, they are asked: from so near the engine plans nothing through it)
@@ -798,7 +818,7 @@ final class TrackingStore {
     /// - Parameter trip: what is left of the trip; nil: as it was
     func goOn(_ id: String, for trip: FollowedTrip? = nil) {
         guard let f = follower, let t = app.journeys.timelines[id] else { return }
-        if let trip { own = trip }
+        if let trip { own = app.journeys.named(trip) }
         feel.goOn(from: f.trip, to: t)
         reminders.run(reminders.rules.dropLeave(of: f.trip))
         begin(f.on(t), id: id)

@@ -122,6 +122,30 @@ final class SearchStoreTests: XCTestCase {
         await never.open()
     }
 
+    /// A slow network: the spot is set after two seconds, and is called by its name once that is there.
+    func testASpotGetsItsNameLater() async {
+        engine.features = []
+        let answer = #"{"features":[{"geometry":{"coordinates":[7.4386,46.9512]},"properties":{"name":"Grosse Schanze","osm_key":"leisure","osm_value":"park"}}]}"#
+        let app = app
+        let ways: [(MapPick, (SearchStore) -> String?)] = [(.saved(.home), { $0.saved.get(.home)?.p.title }), (.trip(.from), { _ in app.from?.name }),
+                                                           (.trip(.to), { _ in app.to?.name }), (.trip(.via(0)), { _ in app.journeys.via?.place.title })]
+        for (pick, name) in ways {
+            let gate = Gate()
+            (app.from, app.to) = (nil, nil)
+            let s = SearchStore(history: SearchHistory(defaults: defaults), saved: SavedPlaces(defaults: defaults),
+                                places: PlaceSearch(engine: engine, web: SearchWeb { _, _ in await gate.wait(); return Data(answer.utf8) }, memory: AnswerMemory(), pictures: WikidataMemory()))
+            s.attach(app)
+            s.pickOnMap(pick)
+            s.mapTapped(spot)
+            await clock.pass(2)
+            await eventually { name(s) != nil }
+            XCTAssertEqual(name(s), SearchStore.pinName, "\(pick)")
+            await gate.open()
+            await eventually { name(s) != SearchStore.pinName }
+            XCTAssertEqual(name(s)?.contains("Grosse Schanze"), true, "\(pick)")
+        }
+    }
+
     // MARK: A place of the trip by a tap on the map
 
     func testASpotBecomesTheStopOnTheWay() async {

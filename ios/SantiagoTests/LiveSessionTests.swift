@@ -884,6 +884,48 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertEqual(tracking.own?.startsHere, true, "the page still says that")
     }
 
+    /// What stands at a pin is known while the way by it is planned, or after.
+    func testAPinOnTheWayGetsItsNameWithoutAnotherPlan() async throws {
+        func pin(_ east: Double) -> JourneyVia { JourneyVia(place: JourneyEnd(title: "Dropped pin", at: Town.at(east, 0)), stayS: 0) }
+        try await underWay(in: 60)
+        let (first, second) = (pin(5000), pin(9000))
+        tracking.changeVias([first], behind: 0)
+        app.journeys.name(first.place, "Kramgasse 1")
+        await until("it is planned") { !tracking.isReplanning }
+        XCTAssertEqual(tracking.own?.via?.place.title, "Kramgasse 1")
+        XCTAssertEqual(tracking.trip?.via?.place.title, "Kramgasse 1")
+        tracking.changeVias(tracking.viasAhead().vias + [second], behind: 0)
+        await until("it is planned") { !tracking.isReplanning }
+        XCTAssertEqual(tracking.own?.via?.all.map(\.place.title), ["Kramgasse 1", "Dropped pin"])
+        let plans = Wire.plans.count, open = tracking.viasID
+        app.journeys.name(second.place, "Lauben 3")
+        let names = ["Kramgasse 1", "Lauben 3"]
+        XCTAssertEqual(tracking.own?.via?.all.map(\.place.title), names)
+        XCTAssertEqual(tracking.trip?.via?.all.map(\.place.title), names)
+        XCTAssertEqual(app.journeys.vias.map(\.place.title), names)
+        XCTAssertEqual(app.journeys.timelines["on"]?.via?.all.map(\.place.title), names)
+        XCTAssertEqual(tracking.viasID, open, "a list that is open stays")
+        let kept = try XCTUnwrap(KeptTrip(defaults))
+        XCTAssertEqual(kept.trip?.via?.all.map(\.place.title), names)
+        XCTAssertEqual(kept.journey.via?.all.map(\.place.title), names)
+        app.journeys.planIfNeeded()
+        XCTAssertFalse(tracking.isReplanning)
+        XCTAssertEqual(app.journeys.phase, .loaded, "a name is no other trip")
+        XCTAssertEqual(Wire.plans.count, plans)
+    }
+
+    /// The destination was a pin without a name yet as they left: the page and the trip are still one.
+    func testAPinThatIsTheDestinationIsNamedInTheTripToo() async throws {
+        try await underWay(in: 60)
+        let zug = JourneyEnd(try XCTUnwrap(app.to))
+        app.to?.name = "Kramgasse 1"
+        app.journeys.name(zug, "Kramgasse 1")
+        XCTAssertEqual(tracking.own?.to.title, "Kramgasse 1")
+        XCTAssertEqual(app.journeys.followedTrip, tracking.own)
+        XCTAssertEqual(KeptTrip(defaults)?.journey.to.title, "Kramgasse 1")
+        XCTAssertNotNil(app.journeys.asked(for: try XCTUnwrap(tracking.own)))
+    }
+
     /// The planner has another trip by now: what is shared is the one under way, to its own destination.
     func testTheTripUnderWayIsSharedWhateverIsPlanned() async throws {
         try await underWay(in: 5)
