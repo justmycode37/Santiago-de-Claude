@@ -49,6 +49,7 @@ export function start() {
     return !to ? map : options.linear ? map.easeTo({ ...rest, ...to }, data) : map.flyTo({ ...rest, ...to }, data);
   };
   map.touchPitch.disable = () => {}; // (following a trip turns it on and off again: here it is always on)
+  map.keyboard.enableRotation(); // (Shift and the arrows turn and tilt it, as two fingers do)
   map.on('pitchend', (e) => {
     if (!(e as { originalEvent?: Event }).originalEvent || followCamOn()) return;
     const left = chosenFrom(map.getPitch(), map.getZoom());

@@ -18,7 +18,7 @@ import {
 import type { BuildingsAbort, BuildingsAnswer, BuildingsAsk, BuildingsDecoderAsk } from './buildings-worker.ts';
 declare const __BUILDINGS_WORKER__: string | undefined, __DRACO_JS__: string | undefined, __DRACO_WASM__: string | undefined, __STATION_BUILDINGS__: string | undefined;
 
-export const LAYER = 'buildings', RISE_MS = 450, STATION_MARK = 1e5;
+export const LAYER = 'buildings', RISE_MS = lookIs13() && matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : 450, STATION_MARK = 1e5;
 export const ease = (t: number) => t * t * (3 - 2 * t), risen = (from = MIN_ZOOM) => ramp(map.getPitch(), FLAT, RISEN) * ramp(map.getZoom(), from - 0.5, from + 0.5);
 const XRAY_LAYER = 'xray', MIN_ZOOM = 15, FLAT = 3, RISEN = 16, RADIUS = 1100, RADIUS_MIN = 420, RADIUS_MAX = 1500, MAX_CELLS = 64, MIN_CELL_PX = 36;
 const SAVE_RADIUS = 300, SAVE_CELLS = 12, MAX_TRIANGLES = 320_000, KEEP_CELLS = 140, KEEP_BYTES = 28e6, PICK_MS = 300, PARALLEL = 4, UPLOAD_BYTES = 400_000;
