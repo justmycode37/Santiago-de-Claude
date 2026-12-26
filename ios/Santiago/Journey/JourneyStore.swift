@@ -274,6 +274,8 @@ final class JourneyStore {
     }
 
     var isOnline: Bool { online() }
+    /// Whether photos are loaded just now: not in Low Data Mode.
+    var takesPhotos: Bool { isOnline && connection?.isConstrained != true }
 
     /// - Parameter haptic: nil where something else is felt for it
     func say(_ text: String, _ haptic: Haptic? = .warning) {

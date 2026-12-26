@@ -500,12 +500,46 @@ final class ExplorePhotosTests: XCTestCase {
         XCTAssertNil(PhotoCrop.cut(wall, focus: centre, to: place))
     }
 
-    // MARK: The words on it
-
-    func testWhatWasOpenedYesterdayIsOver() {
-        XCTAssertFalse(ExploreText.isOver(at("2027-01-14T00:01"), now: at("2027-01-14T23:59")))
-        XCTAssertTrue(ExploreText.isOver(at("2027-01-14T23:59"), now: at("2027-01-15T00:00")), "\u{201C}today\u{201D} would be yesterday")
+    func testWhichPlacesHaveAPhoto() throws {
+        func place(_ id: String, _ kind: String = "town") -> ExploreData.Trip { .init(id: id, kind: kind, name: id, town: "", hours: "", website: "", wheelchair: "", at: SportPoint(7.4, 46.9), isOutside: true) }
+        let p = try photos(places: ["trips/own": photo("own.jpg"), "sights/web": photo("web.jpg", ["bundled": false]), "sights/green": photo("green.jpg", ["season": "summer"])])
+        let all = [place("own"), place("web"), place("green", "viewpoint"), place("none")], july = at("2027-07-15T09:00")
+        var shelf = PhotoShelf()
+        func with(_ day: Date, isOnline: Bool = true) -> Set<String> { p.pictured(all, day, shelf: shelf, isOnline: isOnline) }
+        XCTAssertEqual(with(winter), ["trip:own", "trip:web"], "no green meadow in the snow")
+        XCTAssertEqual(with(july), ["trip:own", "trip:web", "trip:green"])
+        XCTAssertEqual(with(winter, isOnline: false), ["trip:own"])
+        shelf.failed("web.jpg", isClosed: true, era: 0)
+        XCTAssertEqual(with(winter), ["trip:own", "trip:web"], "not asked for yet")
+        shelf.failed("web.jpg", isClosed: false, era: 0)
+        XCTAssertEqual(with(winter), ["trip:own"])
+        shelf.retry()
+        XCTAssertEqual(with(winter), ["trip:own"], "Low Data Mode: another try is no photo yet")
+        shelf.came("web.jpg", era: 0)
+        XCTAssertEqual(with(winter, isOnline: false), ["trip:own", "trip:web"], "on this device")
     }
+
+    /// Of a place's two photos one could not be had: the other one counts, and is the one that is shown.
+    func testTheOtherPhotoOfAPlace() throws {
+        let p = try photos(places: ["trips/a": [photo("one.jpg", ["bundled": false]), photo("two.jpg", ["bundled": false])]]), s = suggestion("trip:a", .visit(kind: "castle", from: nil, until: nil))
+        let all = [ExploreData.Trip(id: "a", kind: "castle", name: "a", town: "", hours: "", website: "", wheelchair: "", at: SportPoint(7.4, 46.9))]
+        var shelf = PhotoShelf()
+        func next() -> String? { p.picks(for: [s], now: winter, missing: shelf.missing, doubtful: shelf.doubtful, there: shelf.there)[s.id]?.next?.file }
+        XCTAssertEqual(next(), "one.jpg")
+        shelf.failed("one.jpg", isClosed: false, era: 0)
+        shelf.retry()
+        XCTAssertEqual(p.pictured(all, winter, shelf: shelf, isOnline: true), ["trip:a"])
+        XCTAssertEqual(next(), "two.jpg")
+        shelf.failed("two.jpg", isClosed: false, era: 0)
+        shelf.retry()
+        XCTAssertEqual(p.pictured(all, winter, shelf: shelf, isOnline: true), [])
+        XCTAssertEqual(next(), "one.jpg", "another try all the same")
+        // offline, or in Low Data Mode, the one on this device
+        shelf.came("two.jpg", era: 0)
+        XCTAssertEqual(p.pictured(all, winter, shelf: shelf, isOnline: false), ["trip:a"])
+    }
+
+    // MARK: The words on it
 
     func testKicker() {
         let now = at("2027-01-14T09:00") // (a Thursday)
@@ -530,7 +564,7 @@ final class ExplorePhotosTests: XCTestCase {
 
     func testThePromise() {
         func promise(_ t: ExploreTravel?, day: Date? = nil) -> [String?] {
-            let p = ExploreText.promise(suggestion("ski:a", .lifts(open: nil, all: 4), day: day, travel: t))
+            let p = ExploreText.promise(suggestion("ski:a", .lifts(open: nil, all: 4), day: day, travel: t), now: winter)
             return [p?.leave, p?.there]
         }
         XCTAssertEqual(promise(.takes(minutes: 86, arrival: winter, by: .train, leave: at("2027-01-14T13:01"))), ["Leave 13:01", "there in 1 h 26 min"])

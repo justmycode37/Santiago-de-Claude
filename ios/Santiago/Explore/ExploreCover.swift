@@ -1,15 +1,17 @@
 import SwiftUI
 
-/// The head of Explore: what is good for today, each on a photo from edge to edge, one beside the other. While nothing is chosen, or where
-/// there is nothing more, one photo of what the season is best for.
+/// The head of Explore: what is good for today, and in the evening for tomorrow, each on a photo from edge to edge, one beside the other. While
+/// nothing is chosen, or where there is nothing at all, one photo of what the season is best for.
 struct ExploreCover: View {
     let list: [Suggestion]
     let picks: [String: ExplorePhotos.Pick]
     /// Behind everything while there is nothing else.
     let opening: ExplorePhoto?
     let data: ExploreData
-    /// The choice is made: what is not there is not to come.
-    let isReady: Bool
+    /// The choice is made, and that is why there is nothing here.
+    let lack: ExploreStore.Lack?
+    /// What is further down, or still being asked about, is tomorrow's.
+    var isTodayOver = false
     let size: CGSize
     /// What the system keeps for the clock.
     let clock: CGFloat
@@ -46,8 +48,12 @@ struct ExploreCover: View {
     private var empty: some View {
         PhotoPoster(photo: opening, isFirst: true, clock: clock, meetsClock: true, softEnd: softEnd) {
             VStack(alignment: .leading, spacing: 8) {
-                Text("Today").font(.system(size: 46 * min(scale, 1.3), weight: .bold)).tracking(-0.6)
-                if isReady { Text("Nothing more near you today. The lists below have more.").font(.title3).wholeText() }
+                Text(isTodayOver && lack != .ideas ? "Tomorrow" : "Today").font(.system(size: 46 * min(scale, 1.3), weight: .bold)).tracking(-0.6)
+                switch lack {
+                case .ideas?: Text("Nothing more near you today. The lists below have more.").font(.title3).wholeText()
+                case .photos?: Text("The ideas near you are further down.").font(.title3).wholeText()
+                case nil: EmptyView()
+                }
             }
             .foregroundStyle(.white)
             .dynamicTypeSize(...DynamicTypeSize.accessibility2)
@@ -77,12 +83,12 @@ struct ExploreCover: View {
         .onScrollPhaseChange { _, phase in if phase == .tracking || phase == .interacting { isTouched = true } }
         .haptic(.select, trigger: page) { old, _ in old != nil }
         .overlay(alignment: .bottom) { if list.count > 1 { dots.padding(.bottom, below + 4) } }
-        .onChange(of: InFront(isShown: isShown, ids: list.map(\.id))) { _, now in if now.isShown, let page, !now.ids.contains(page) { self.page = now.ids.first } }
+        .onChange(of: InFront(isShown: isShown, ids: list.map(\.id)), initial: true) { _, now in if now.isShown, let page, !now.ids.contains(page) { self.page = now.ids.first } }
         .onChange(of: page, initial: true) { looksAt(page) }
         .task(id: Turn(isShown: isShown, isTouched: isTouched, next: next)) { await turn() }
     }
 
-    /// Where the one in front is no more, the first one is: at once, or as soon as the page is on show again. (Set while the page is being left, the
+    /// Where the one in front is no more, the first one is: at once, or as soon as the page is on show again; also where the cover was empty in between. (Set while the page is being left, the
     /// change of page can stand still half-way.)
     private struct InFront: Equatable { var isShown: Bool, ids: [String] }
 
@@ -248,7 +254,7 @@ private struct SuggestionPromise: View {
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        if let promise = ExploreText.promise(suggestion) {
+        if let promise = ExploreText.promise(suggestion, now: AppClock.now) {
             let layout = typeSize >= .xxLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 10))
             layout {
                 if let leave = promise.leave { Text(verbatim: leave).fontWeight(.semibold) }

@@ -18,12 +18,16 @@ TAGS = ("railway", "highway", "bridge", "layer", "name", "indoor", "location", "
 
 
 def ask(url, data=None, timeout=200):
-    for again in (20, 10, 5, 0):
+    for wait in (5, 15, 40, 90, 180, 0):
         try:
-            with urllib.request.urlopen(urllib.request.Request(url, data=data, headers=AGENT), timeout=timeout) as r: return json.load(r)
-        except (OSError, ValueError):
-            if not again: raise
-            time.sleep(25 - again)
+            with urllib.request.urlopen(urllib.request.Request(url, data=data, headers=AGENT), timeout=timeout) as r: got = json.load(r)
+            # (one whose time was up before all was found says so, and nothing else)
+            if isinstance(got, dict) and "remark" in got: raise ValueError(got["remark"])
+            return got
+        except (OSError, ValueError) as e:
+            if not wait: raise
+            print(f"{urllib.parse.urlparse(url).netloc}: {e}; once more in {wait} s", flush=True)
+            time.sleep(wait)
 
 
 def kept(file, of, make):

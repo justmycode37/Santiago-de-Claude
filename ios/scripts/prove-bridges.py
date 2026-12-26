@@ -4,9 +4,9 @@ length, that the ends where no other piece goes on lie on swisstopo's land (its 
 bridges a landmark stands for are there and none of the others lies in its model. With the folder `make-bridges.py` keeps its sources in it also looks at every railway, and at every road and path where it crosses something: what hangs more than
 2.5 m over the land has a deck, or a word in `bridge-gaps.json`; and that no bridge ends in the air where its way goes on to the land; and that OpenStreetMap knows no railway bridge which is missing.
 
-Usage: python ios/scripts/prove-bridges.py [--ends] [--gaps folder] [--worst folder]        (with the Python of `landmarks/`, which reads the models; some seconds, or some minutes with the ends or the gaps)
+Usage: python ios/scripts/prove-bridges.py [--ends] [--gaps folder] [--worst folder] [--before file] [--last file]        (with the Python of `landmarks/`, which reads the models; some seconds, or some minutes with the ends or the gaps)
 """
-import argparse, collections, json, math, pathlib, sys
+import argparse, collections, json, math, pathlib, pickle, sys
 import numpy as np
 import bridge_file, bridge_gaps
 import bridge_proof as proof
@@ -35,15 +35,16 @@ STEEP = set("7354D3A0 5693064A 1A829DC3 8316CE16 516B6D6E 0FC482B1 1909625C 14CE
 # What is published of some three hundred bridges (`make-known-bridges.py`), and those of them that are otherwise here, by their name there.
 PUBLISHED = ROOT / "ios/scripts/bridges-known.json"
 OTHERWISE = {
-    "Eisenbahnbrücke Wettingen–Baden": "its measured piers stand 52 and 41 m apart, and none is measured nearer to its end than 61 m",
-    "Holzbrücke Bad Säckingen": "its three measured piers stand 25 to 31 m apart: that makes seven",
     "Rudolf-Brun-Brücke": "its measured piers stand 15 m apart: that makes six",
     "SBB-Reussbrücke Turgi": "its measured piers stand 25 m apart; the survey's deck begins some twelve metres before its first arch"}
 # Bridges that have less than half of the measured piers they had, by their first eight digits.
 FEWER = {"7CD4C867": "it had those of both roadways' decks; its own three are there"}
+# Openings that are more than half as wide again as in the file before, though nothing of the data says why.
+OPENED = {}
 # Openings that are as wide as they are though nothing of the data says so.
 WIDE = {"EB8283A6": "a walk beside the Pont de Lancy, with that one's piers", "73503C2E": "the footbridge over the tracks west of Zürich's main station: its piers are measured",
-        "DFB73F41": "a ramp that winds over itself"}
+        "DFB73F41": "a ramp that winds over itself", "39BE2C4B": "a walk over a road and a track that goes through the station's building between them, which holds it",
+        "D81C1EEB": "a road along a slope: the piers on both sides of it are measured"}
 KINDS, STRUCTURES = ["rail", "narrow", "motorway", "road", "lane", "path", "stairs", "tram"], ["-", "beam", "arch", "truss", "suspension", "cable-stayed", "dam", "ramp"]
 # Name, place, kind, structure, metres above the sea of the deck there (swissTLM3D as the web app's bridges have it), and how far that may be off.
 KNOWN = [("Kornhausbrücke, Bern", 7.44848, 46.95061, (3,), 2, 545, 5), ("rails over the Aare, Bern", 7.44119, 46.95257, (0,), 2, 540, 2), ("Landwasserviadukt", 9.67598, 46.68095, (1,), 2, 1052.5, 2.5),
@@ -327,7 +328,7 @@ def gaps(f, cache):
     bad += [f"{f['id'][i]:08X} is a known bridge and opens what is below" for i in np.flatnonzero(f["opens"] & ~f["cut"] & 1)]
     # OpenStreetMap's: another survey, drawn by other people, so without heights: the land falls below the line from one end to the other.
     P, of = [], []
-    ways = [e for e in json.loads((pathlib.Path(cache) / "osm.json").read_bytes())["elements"] if e["tags"].get("railway") in ("rail", "light_rail", "subway", "tram", "narrow_gauge", "funicular") and e["tags"].get("bridge", "no") != "no"]
+    ways = [e for e in pickle.loads((pathlib.Path(cache) / "osm.pickle").read_bytes()) if e["tags"].get("railway") in ("rail", "light_rail", "subway", "tram", "narrow_gauge", "funicular") and e["tags"].get("bridge", "no") != "no"]
     for n, e in enumerate(ways):
         q = np.array([(p["lon"], p["lat"]) for p in e["geometry"] if p])
         q = np.column_stack([*metres(q[:, 0], q[:, 1]), np.zeros(len(q))])
@@ -356,7 +357,8 @@ if __name__ == "__main__":
     a.add_argument("--gaps", metavar="folder", help="the folder of make-bridges.py's --cache")
     a.add_argument("--worst", metavar="folder", help="the same: how the ends meet the land and their way, what holds the bridges, and the 30 places still worst")
     a.add_argument("--file", type=pathlib.Path, default=FILE, help="another one, to compare with")
-    a.add_argument("--before", type=pathlib.Path, metavar="file", help="the one before: which bridges have lost their measured piers since")
+    a.add_argument("--before", type=pathlib.Path, metavar="file", help="an older one: which bridges have lost their measured piers since")
+    a.add_argument("--last", type=pathlib.Path, metavar="file", help="the one before: where a bridge opens far wider since, for a pier nobody has measured has gone")
     a = a.parse_args()
     f, bad = read(a.file.read_bytes()), []
     first, line = f["first"], f["line"]
@@ -384,16 +386,30 @@ if __name__ == "__main__":
     for w in odd[:20]: print("   ", w)
     if odd: bad.append(f"{len(odd)} supports nobody could build")
     held, table = proof.Held(f, [None, *STRUCTURES[1:]]), json.loads(PUBLISHED.read_text())
-    wrong = proof.as_published(held, table, pathlib.Path(folder) / f"proof-{a.file.stem}-known.npz" if (folder := a.worst or a.gaps) else None, OTHERWISE)
+    wrong = proof.as_published(held, table, pathlib.Path(folder) / f"proof-{a.file.stem}-known-{'worst' if a.worst else 'gaps'}.npz" if (folder := a.worst or a.gaps) else None, OTHERWISE)
     for w in wrong[:40]: print("   ", w)
     if wrong: bad.append(f"{len(wrong)} well-known bridges not as they are published")
+    wrong = proof.aside(f)
+    for w in wrong[:40]: print("   ", w)
+    if wrong: bad.append(f"{len(wrong)} measured piers beside their deck")
     wrong = proof.crowded(held)
     for w in wrong[:40]: print("   ", w)
     if wrong: bad.append(f"{len(wrong)} worked-out piers up against another one")
+    inside, beside, places = proof.edge_in_lane(f)
+    was = proof.edge_in_lane(read(a.before.read_bytes())) if a.before else None
+    print(f"  the edge of a slab lies in one of its own lanes for {inside} m, and {beside} m of lanes are beside their slab, at {len(places)} places" + (f" (in the older file {was[0]} m and {was[1]} m, at {len(was[2])})" if was else ""))
+    wrong = [f"{i} is up to {far:.1f} m beyond the edge of its slab for {n} m at {x:.0f}, {y:.0f}" for n, _, far, i, x, y in places if n > proof.CROSSES]
+    for w in wrong[:40]: print("   ", w)
+    if wrong: bad.append(f"{len(wrong)} lanes beside their slab")
+    if was and inside + beside > was[0] + was[1]: bad.append("more of the lanes beside their slab than in the older file")
     if a.before:
         wrong = proof.lost(f, read(a.before.read_bytes()), FEWER)
         for w in wrong[:40]: print("   ", w)
         if wrong: bad.append(f"{len(wrong)} bridges have lost their measured piers")
+    if a.last:
+        wrong = proof.opened(held, read(a.last.read_bytes()), [None, *STRUCTURES[1:]], table, OPENED)
+        for w in wrong[:60]: print("   ", w)
+        if wrong: bad.append(f"{len(wrong)} openings have become far wider")
     of = np.repeat(np.arange(len(f["way"])), f["counts"])
     # (between two points a piece is straight: the nearest point of a line, not of its corners)
     for name, x, y, ways, structure, height, off in KNOWN:
@@ -451,7 +467,7 @@ if __name__ == "__main__":
         rail, road, water = bridge_gaps.survey(a.worst)
         rows, wrong = proof.standing(f, lines, road, rail)
         rows += proof.steps(f, lines, road, rail, kept("ends")) + proof.beside(f, lines, road, rail) + proof.buried(f, lines, road, rail, kept("decks")) + proof.others(f, lines, road, rail, a.worst, kept("others"))
-        bad += wrong[:20] + proof.parted(f, lines, bridge_gaps.survey(a.worst, by_scan=False)[:2])[:20]
+        bad += wrong[:20] + proof.doubled(f, lines)[:20] + proof.parted(f, lines, bridge_gaps.survey(a.worst, by_scan=False)[:2])[:20]
         wrong = proof.too_wide(held, table, kept("spans"), (rail, road, water), WIDE)
         for w in wrong[:40]: print("   ", w)
         if wrong: bad.append(f"{len(wrong)} openings without a pier that should have one")

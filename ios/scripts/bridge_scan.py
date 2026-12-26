@@ -4,7 +4,7 @@
 The survey's lines (swissTLM3D) are measured to some decimetres; a few of its bridges lie half a metre to two metres off, or have a height at their two ends only and run straight below a road that rises between them.
 swissSURFACE3D Raster has the top of everything every half metre, from the laser scan. A bridge is compared with it every two metres, at three places across. It is moved where the two differ by more than `MOVES` along 8 m or more
 and the difference is calm: not a car, a tree, a railing or a roof over it, no other bridge above, and the scan has the bridge at all (it may be newer than the scan). What joins it, stairs and ramps included, is led there (`led`); an end that lies on the land stays there.
-Where a railway above hides a path from the raster the heights are read from the scan's points, by hand (`BY_HAND`).
+Where another deck above hides a way from the raster the heights are read from the scan's points, by hand (`BY_HAND`).
 
 Usage: bridge_scan.py --cache folder        (numpy, scipy, imagecodecs; some 20 GB pass through, of which 10 MB stay)"""
 import argparse, collections, json, pathlib, re, struct, sys, time, urllib.request, zlib
@@ -18,6 +18,8 @@ ITEMS = "https://data.geo.admin.ch/api/stac/v0.9/collections/ch.swisstopo.swisss
 TILE = "https://data.geo.admin.ch/ch.swisstopo.swisssurface3d-raster/{0}/{0}_0.5_2056_5728.tif"
 # Metres: between two places along a bridge, how much it has to be off for how long, and at most (more is a roof or another bridge); and so far along what joins it is led to it.
 STEP, MOVES, LONG, FARTHEST, TAPER = 2.0, 0.5, 8.0, 2.1, 30.0
+# A lane of a wide bridge may be off by more, up to so much: where another line of that bridge, so near beside it, is as high as the scan says, and the lane's own ends are nearly right.
+ON_ONE_DECK, BESIDE = 4.5, 12.0
 # Metres an end may be from the land to lie on it, and how steep a stair is, which takes all of it: its foot stays.
 ON_LAND, STEEP = 0.3, 0.3
 # A walk's railing, and how much the difference may change with each metre along a rail, a motorway, a road, a lane, a path, stairs (`bridge_gaps`: its kinds): the old stone bridges of paths are bent, the survey has two points of them.
@@ -26,8 +28,10 @@ RAILING, SLOPES = 1.1, collections.defaultdict(lambda: 0.05, {2: 0.08, 3: 0.08, 
 ACROSS, CALM, ROUGH = 0.45, 0.12, 0.3
 # A footbridge that hangs from ropes, of so many metres and more: how much of it the scan has to have, and how deep it hangs at the most, as a part of its length.
 HANGS, SEEN, DEEP = 60.0, 0.5, 0.08
-# The scan's points under a railway bridge, where the raster has the railway: the walk's height there.
-BY_HAND = {0x9FC3B7C5: 592.9, 0x1C110C85: 649.4}
+# The scan's points under another deck, where the raster has that one: the way's height there, or its heights at these places from west to east.
+# (The Dreirosenbrücke's motorway in Basel: the survey has its two ends only. The points are on the lower deck's rim, left and right within 0.2 m of each other, 6.4 m below the street; the two decks were designed 6.5 m apart.)
+LOWER = [(2610000 + e, z) for e, z in ((885, 254.05), (905, 254.57), (925, 255.0), (945, 255.34), (965, 255.64), (985, 255.83), (1005, 255.94), (1025, 255.94), (1045, 255.9), (1065, 255.75), (1085, 255.56), (1105, 255.27), (1125, 254.93), (1145, 254.48), (1155, 254.24))]
+BY_HAND = {0x9FC3B7C5: 592.9, 0x1C110C85: 649.4, 0xE15CB8E7: LOWER, 0x53444D98: LOWER}
 
 
 def get(url, first=None, last=None):
@@ -217,7 +221,9 @@ def compared(lines, some, kinds, cache, name):
         k = np.arange(first[j], first[j + 1])
         g = np.array([low[i] for i in k.tolist()])
         if ((P[k, 2] + d[k] - g < 0.4) & (d[k] < 0)).mean() > 0.3: words["not in the scan"] += 1; del out[j]; continue
-        if np.abs(out[j]).max() > FARTHEST: words["too far off"] += 1; del out[j]; continue
+        if np.abs(out[j]).max() > FARTHEST:
+            if not of_one_deck(P, of, j, k, out[j], tree): words["too far off"] += 1; del out[j]; continue
+            words["far off, but on one deck with the line beside it"] += 1
         moved.add(j)
     # (what is left of the paths: one that hangs is nowhere near its straight line)
     ask = [j for j in range(len(S)) if j not in out and kinds[j][0] == 5 and S[j][-1] >= HANGS]
@@ -226,6 +232,20 @@ def compared(lines, some, kinds, cache, name):
         c = hangs(S[j], P[k, 2], v[k, 1], land(P[k, :2]))
         if c is not None: out[j] = c; moved.add(j); words["hang from their ropes"] += 1
     return {some[j]: (S[j], c) for j, c in out.items()}, {some[j] for j in moved}, words
+
+
+def of_one_deck(P, of, j, k, c, tree):
+    """Whether a line that is far off lies on the deck of the one beside it: that one is as high as the scan has this one, nearly everywhere where it is off, and its two ends are nearly right. (A lane that runs below the rim of another bridge is not at that one's height at its ends.)
+    - Parameters: P: all the places; of: whose they are; j, k: this line and its places; c: what the scan says is to be added there; tree: of the places"""
+    if np.abs(c).max() > ON_ONE_DECK or max(np.abs(np.median(c[:4])), np.abs(np.median(c[-4:]))) > 2 * MOVES: return False
+    far = np.flatnonzero(np.abs(c) > MOVES)
+    near = tree.query_ball_point(P[k[far], :2], BESIDE)
+    return np.mean([(np.abs(P[(o := np.array(n))[of[o] != j], 2] - P[k[i], 2] - c[i]) < MOVES).any() for i, n in zip(far, near)]) > 0.8
+
+
+def reach(by):
+    """How far along what joins it a line that is moved by so much leads it there: 30 m, and where it is moved by more than most, so far that it is one in twenty."""
+    return TAPER if abs(by) <= FARTHEST else abs(by) * 20
 
 
 def led(raw, moved, some, still={}):
@@ -276,13 +296,13 @@ def led(raw, moved, some, still={}):
             known = {s: at[k] for s, k in m.items() if k in at}
             said = dict(known)
             nearest = lambda x: min(said, key=lambda q: abs(x - q))
-            less = lambda x: said[nearest(x)] * max(0.0, 1 - abs(x - nearest(x)) / TAPER)
+            less = lambda x: said[nearest(x)] * max(0.0, 1 - abs(x - nearest(x)) / reach(said[nearest(x)]))
             steep = abs(l[-1][2] - l[0][2]) > STEEP * r
             for (s, k), o in zip(m.items(), lies(list(m.values()))):
                 if s in known: continue
                 known[s] = at[k] = 0.0 if o or steep and s in (0, r) else less(s)
                 if abs(at[k]) > 0.03: queue.append(k)
-            s = np.unique(np.concatenate([list(known), [x for q in said for x in (q - TAPER, q + TAPER) if 0 < x < r]]))
+            s = np.unique(np.concatenate([list(known), [x for q in said for x in (q - reach(said[q]), q + reach(said[q])) if 0 < x < r]]))
             out[i] = s, np.array([known[x] if x in known else less(x) for x in s.tolist()])
         queue.popleft()
     for i, (s, c) in moved.items():
@@ -343,8 +363,10 @@ if __name__ == "__main__":
         found, off, words = compared(lambda i: l[i], some, [kind(l, i) for i in some], cache, name)
         moved = {i: found[i] for i in off}
         for i in np.flatnonzero(np.isin(l.t["id"], list(BY_HAND))):
-            s = bridge_gaps.run(l[i])
-            moved[int(i)] = s, BY_HAND[int(l.t["id"][i])] - l[i][:, 2]
+            z = BY_HAND[int(l.t["id"][i])]
+            s = bridge_gaps.run(l[i]) if isinstance(z, float) else np.linspace(0, bridge_gaps.run(l[i])[-1], len(z))
+            q = bridge_gaps.at(l[i], s)
+            moved[int(i)] = s, (z if isinstance(z, float) else np.interp(q[:, 0], *np.array(z).T)) - q[:, 2]
         # What lies beside a moved one at its height moves with it, if the scan says so too: two tracks, or a road and its pavement, are one bridge.
         ends = [e for e in (0, -1)]
         near = {(round(l[i][e, 0] / 25) + a, round(l[i][e, 1] / 25) + b) for i in moved for e in ends for a in (-1, 0, 1) for b in (-1, 0, 1)}

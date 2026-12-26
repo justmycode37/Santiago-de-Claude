@@ -103,7 +103,7 @@ symbols on a card's ground, as places are; the open one is in the accent.
 To which valley station of an area, when to leave, which lifts are open, the last way home. The rules and their numbers are in the website's
 docs/ski.md, "Ski day"; here they are `SkiDay` and `SkiDayLifts` (pure), `SkiDayStore` and `SkiDayScreen`.
 
-- **Opened** with `app.open(.outdoor(.skiDay(areaID)))`, from the area's card and from Explore; Skiing has to be on. It needs no map: it opens on the page
+- **Opened** with `app.open(.outdoor(.skiDay(areaID)))`, from the area's card, from a ski suggestion of Explore ("Plan a ski day", for the day it is suggested for) and from the search, by way of the list of ski areas; Skiing has to be on. It needs no map: it opens on the page
   on show, or in the map's sheet from there. `Outdoors.skiDay(_:)` keeps the store for as long as the page is open anywhere.
 - **Asked**: one plan for each of at most five stations, "arrive by" the time at the lift; then `lastConnection` for the station on show, and for
   another one once it is tapped. A changed time waits 0.6 s for the wheels to come to rest.

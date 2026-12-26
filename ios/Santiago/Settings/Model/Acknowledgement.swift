@@ -82,7 +82,7 @@ extension Acknowledgement {
         .init(name: "Wikipedia, Wikidata",
               use: "In 3D, how some three hundred well-known bridges are built: their kind, spans and height.",
               notice: "Wikipedia, Wikidata",
-              pages: [page("de.wikipedia.org", "https://de.wikipedia.org/"), page("wikidata.org", "https://www.wikidata.org/")]),
+              pages: [page("de.wikipedia.org", "https://de.wikipedia.org/"), page("fr.wikipedia.org", "https://fr.wikipedia.org/"), page("wikidata.org", "https://www.wikidata.org/")]),
         .init(name: "Bundesamt für Verkehr BAV",
               use: "Cableways with a federal licence in 3D: their stations and supports.",
               change: "Merged with other sources, shortened and converted.",

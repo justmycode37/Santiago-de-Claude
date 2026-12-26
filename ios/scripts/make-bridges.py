@@ -59,6 +59,8 @@ GAPS = ROOT / "ios/scripts/bridge-gaps.json"
 # What is published of how some three hundred of them are built (`make-known-bridges.py`).
 KNOWN = ROOT / "ios/scripts/bridges-known.json"
 GAP, GAP_ON_DAM, STEP, HIGH, TURN = 3.0, 6.0, 4.0, 2.0, math.cos(math.radians(30))
+# One that lies on a body stays on it over a slot of up to so many metres, and leaves it when it is further away for longer than so many.
+LEAVES, AWAY = 5.0, 12
 
 
 def what(a):
@@ -223,6 +225,12 @@ def lonlat(lines):
     return np.split(np.column_stack([*degrees(p[:, 0], p[:, 1]), p[:, 2]]), np.cumsum([len(l) for l in lines])[:-1])
 
 
+def nearest(line, mesh):
+    """Metres between the survey's line and a mesh's (in degrees) where they are nearest, by their points."""
+    q = np.column_stack(metres(*np.asarray(mesh)[:, :2].T))
+    return np.hypot(*(line[None, :, :2] - q[:, None]).transpose(2, 0, 1)).min()
+
+
 def with_lines(found, rail, road):
     """The pieces on the survey's own lines, and those the tiles lack. A mesh gives the same line where it is a plain strip, to the millimetre; where several ways or tracks are in one, or its end is not square, the line threaded through it is metres beside, too short, or has a hook.
     (`bridge_gaps.survey` has moved each roadway of a road whose directions are apart to where the ground's picture has it.) A mesh's line stays only where the survey has none."""
@@ -230,8 +238,8 @@ def with_lines(found, rail, road):
     middle, out, done, own = np.column_stack(metres(*np.array([p[5][:, :2].mean(0) for p in found]).T)), [], set(), {}
     for p, m in zip(found, middle):
         l, i = lines.get(int(p[1].strip("{")[:8], 16), (None, 0))
-        # (the same eight digits may be another thing somewhere else)
-        if l is not None and len(l[i]) > 1 and np.hypot(*(l[i][:, :2].mean(0) - m)) < 500:
+        # (the same eight digits may be another thing somewhere else. But a long bridge the survey has in parts since then keeps the number for one of them, far from the middle of the whole: the mesh's line of all of it would lie on the other parts a second time.)
+        if l is not None and len(l[i]) > 1 and (np.hypot(*(l[i][:, :2].mean(0) - m)) < 500 or nearest(l[i], p[5]) < 500):
             if p[1] in done: continue
             done.add(p[1])
             own[len(out)] = l[i]
@@ -246,10 +254,8 @@ def with_lines(found, rail, road):
 
 def of_osm(all_, known, cache):
     """`known`, and how those are built the web's `bridges/` do not have, as OpenStreetMap says (`bridge:structure`)."""
-    kept = pathlib.Path(cache) / "osm.json"
-    if not kept.exists(): kept.write_bytes(tool_lib.http_get("https://overpass-api.de/api/interpreter?data=" + urllib.parse.quote(OSM), timeout=200))
     ways = []
-    for e in json.loads(kept.read_bytes())["elements"]:
+    for e in bridge_sources.kept(pathlib.Path(cache) / "osm.pickle", OSM, lambda: bridge_sources.ask(bridge_sources.OVERPASS, urllib.parse.urlencode({"data": OSM}).encode())["elements"]):
         if (s := structure(e["tags"].get("bridge:structure"))) and len(e.get("geometry", [])) > 1:
             g = np.array([(p["lon"], p["lat"]) for p in e["geometry"] if p])
             ways.append({"s": s, "kind": "area" if e["tags"].get("man_made") == "bridge" else "rail" if "railway" in e["tags"] else "road", "pts": g, "low": g.min(0) - 0.0002, "high": g.max(0) + 0.0002})
@@ -284,14 +290,12 @@ STONE = """SELECT DISTINCT ?bridge ?place ?length WHERE { ?bridge wdt:P17 wd:Q39
 
 def of_stone(all_, known, cache):
     """`known`, and the bridges of stone: Wikidata's place (CC0) is on one of the pieces, and one as long as it says."""
-    kept = pathlib.Path(cache) / "stone.json"
-    if not kept.exists():
-        kept.write_bytes(tool_lib.http_get("https://query.wikidata.org/sparql?format=json&query=" + urllib.parse.quote(STONE)))
+    stone = bridge_sources.kept(pathlib.Path(cache) / "stone.pickle", STONE, lambda: bridge_sources.ask("https://query.wikidata.org/sparql?format=json&query=" + urllib.parse.quote(STONE))["results"]["bindings"])
     known, n = dict(known), 0
     wide = [p for p in all_ if p[2] not in (PATH, STAIRS)]
     lines = [np.column_stack(metres(p[5][:, 0], p[5][:, 1])) for p in wide]
     longs = np.array([np.hypot(*np.diff(l, axis=0).T).sum() for l in lines])
-    for b in json.loads(kept.read_bytes())["results"]["bindings"]:
+    for b in stone:
         at = np.array(metres(*map(float, b["place"]["value"][6:-1].split())))
         given = float(b["length"]["value"]) if "length" in b else None
         best = None
@@ -347,6 +351,39 @@ def over(points, body):
     return np.where((beyond < 0.5) & (side < here[:, 3] + 0.3) & (-side < here[:, 4] + 0.3), points[:, 2] - here[:, 2], np.nan)
 
 
+def on_middle(points, line):
+    """How far along a body's middle the place beside each point is: metres from its start."""
+    a, v = line[:-1, :2], np.diff(line[:, :2], axis=0)
+    t = np.clip(((points[:, None, :2] - a) * v).sum(2) / np.maximum((v ** 2).sum(1), 1e-9), 0, 1)
+    j = np.hypot(*np.moveaxis(points[:, None, :2] - a - v * t[:, :, None], 2, 0)).argmin(1)
+    return along(line)[j] + t[np.arange(len(points)), j] * np.hypot(*v[j].T)
+
+
+def reaching(points, line, half):
+    """Where a way is beside a body.
+    - Parameters: points: along its middle; line: the body's stations; half: from its middle to its edge
+    - Returns: the station before each point, how far it is on to the next one (0 to 1; not a number beside no part of the body), whether it is to the left, and how far its outer edge is from the body's middle"""
+    a, v = line[:-1, :2], np.diff(line[:, :2], axis=0)
+    long = np.maximum((v ** 2).sum(1), 1e-9)
+    t = ((points[:, None, :2] - a) * v).sum(2) / long
+    u = points[:, None, :2] - a - v * np.clip(t, 0, 1)[:, :, None]
+    i, j = np.arange(len(points)), np.hypot(u[:, :, 0], u[:, :, 1]).argmin(1)
+    side = (v[j, 0] * u[i, j, 1] - v[j, 1] * u[i, j, 0]) / np.sqrt(long[j])
+    return j, np.where(np.abs(t[i, j] - np.clip(t[i, j], 0, 1)) * np.sqrt(long[j]) < 0.05, np.clip(t[i, j], 0, 1), np.nan), side > 0, np.abs(side) + half
+
+
+def off_slab(points, line, half, room):
+    """How many of the points along a way are beside the body, but not on it, and so far away or so much higher or lower that it cannot be made wider for them; and those stations' edges that it has to have for the others: [(station, column, metres)]."""
+    j, on, left, outer = reaching(points, line, half)
+    col = np.where(left, 3, 4)
+    edge = line[j, col] + (line[j + 1, col] - line[j, col]) * np.nan_to_num(on)
+    high = points[:, 2] - line[j, 2] - (line[j + 1, 2] - line[j, 2]) * np.nan_to_num(on)
+    out = np.isfinite(on) & (outer > edge + 0.05)
+    away = out & ((outer - 2 * half > edge + room) | (high < LOW) | (high > HIGHEST)) & (outer > edge + 0.3)
+    k = np.flatnonzero(out & ~away)
+    return int(away.sum()), [(s, c, w) for q in k for s, c, w in ((j[q], col[q], outer[q]), (j[q] + 1, col[q], outer[q]))]
+
+
 def bodies(kinds, widths, lines, dams=()):
     """- Parameter dams: those that are no bridge but a bank: they lie on one with each other only
     - Returns: for each piece its body (or -1: its own), and the bodies: middle line (x, y, height, left, right), pieces."""
@@ -384,14 +421,15 @@ def bodies(kinds, widths, lines, dams=()):
     for x, y, o in zip(a.tolist(), b.tolist(), off.tolist()):
         beside[x].append((of[y], o, y))
     first = np.concatenate([[0], np.cumsum(count)])
-    body, out, apart = [-1] * len(lines), [], 0
+    body, out, apart, left_it = [-1] * len(lines), [], 0, 0
     dense = functools.lru_cache(None)(lambda j: stations(lines[j], 1.0)[0])
     for members in groups.values():
         if len(members) == 1:
             continue
         left = set(members)
         while left:
-            spine = max(left, key=lambda i: count[i])
+            # (of two as long the first one: else it is another one whenever a piece comes to the list or goes)
+            spine = max(left, key=lambda i: (count[i], -i))
             # (those it carries for most of their length need none of their own)
             on = collections.defaultdict(set)
             for x in range(first[spine], first[spine + 1]):
@@ -417,6 +455,16 @@ def bodies(kinds, widths, lines, dams=()):
                 worst = [(max(LOW - np.nanmin(d), np.nanmax(d) - HIGHEST) if np.isfinite(d).any() else 0, j) for j in mine for d in [over(dense(j), line)]]
                 bad = max(worst)
                 if bad[0] <= 0 or len(mine) == 1:
+                    # Nor does it carry one that leaves it: a carriageway that goes its own way from there, a ramp that climbs beside it.
+                    leave = [off_slab(dense(j), line, half[j], max(LEAVES, gap(j, j))) for j in mine]
+                    far = max((n, j) for (n, _), j in zip(leave, mine) if j != spine) if len(mine) > 1 else (0, 0)
+                    if far[0] > AWAY:
+                        mine.remove(far[1])
+                        left_it += 1
+                        continue
+                    # (and what is a little beside it gets it under itself, to its outer edge: a parapet would stand on the lane)
+                    for _, more in leave:
+                        for s, c, w in more: line[s, c] = max(line[s, c], w)
                     break
                 if bad[1] == spine:  # (too high over one of the others: the lowest one goes)
                     lowest = min((P[y, 2] - P[x, 2], j) for x in range(first[spine], first[spine + 1]) for j, _, y in beside.get(x, ()) if j in there and j != spine)
@@ -428,7 +476,7 @@ def bodies(kinds, widths, lines, dams=()):
                     body[j] = len(out)
                 out.append((line, mine))
             left -= set(mine)
-    print(f"{apart} pieces beside others are too much higher or lower for one body")
+    print(f"{apart} pieces beside others are too much higher or lower for one body, {left_it} leave it")
     # Two carriageways cut at different places: the one goes on beside the other, but on the next body, and there both would be as narrow as themselves, with a slot between them. So where each of two
     # bodies has what goes on from the other one's, one of them stays as wide as up to the other's edge. (Nothing else is widened: a gap between two bridges is one, and on a turntable dozens of tracks meet in one point.)
     tips = np.array([l[e, :3] for l in lines for e in (0, -1)])
@@ -656,12 +704,22 @@ def held(all_, body, joined, bods, struct_of, carriers, survey, cache):
     return as_one(all_, body, joined, bods, carriers, whole, [named.get(n) or s for n, s in enumerate(structure)], {carriers.keys[n]: b for n, b in found.items()})
 
 
+def seam(a, b):
+    """Two parts of a deck (longitude, latitude, height, left, right) that meet in one point, which has the wider one's width: the other one has its own again half a metre on, and not only at its far end.
+    - Returns: both, with that point"""
+    wide = np.maximum(a[-1, 3:], b[0, 3:])
+    def own(line):
+        long = float(np.hypot(*np.diff(np.column_stack(metres(line[:2, 0], line[:2, 1])), axis=0)[0]))
+        return [line[0] + (line[1] - line[0]) * 0.5 / long] if (wide - line[0, 3:]).max() > 0.05 and long > 1 else []
+    return np.array([*a[:-1], *own(a[::-1]), [*a[-1, :3], *wide]]), np.array([[*b[0, :3], *wide], *own(b), *b[1:]])
+
+
 def as_one(all_, body, joined, bods, carriers, whole, words, builds):
     """One body for the parts the survey cuts a bridge into that has one great arch or hangs from ropes, so that it is built as the one it is. `body` and `bods` are changed.
     - Parameters: whole: {carrier: the parts one after the other, and whether each runs the other way}; words: the structure of each carrier; builds: what holds them, that of such a one under its first part's key
     - Returns: `builds`, by the new numbers of the bodies"""
     for n, parts in whole.items():
-        lines, bits, word = [], [], next(words[m] for m, _ in parts if words[m])
+        lines, again, bits, word = [], [], [], next(words[m] for m, _ in parts if words[m])
         for m, back in parts:
             what, i = carriers.keys[m]
             u = carriers.first[m]
@@ -669,12 +727,14 @@ def as_one(all_, body, joined, bods, carriers, whole, words, builds):
             else: line, bit, on = np.column_stack([all_[i][5], np.full(len(all_[i][5]), carriers.left[u]), np.full(len(all_[i][5]), carriers.right[u])]), joined[i], [i]
             if back: line, bit = line[::-1][:, [0, 1, 2, 4, 3]], bit >> 1 | (bit & 1) << 1
             # (they meet in one point)
-            lines.append(line if not lines or bridge_gaps.run(np.column_stack(metres(*np.array([lines[-1][-1], line[0]])[:, :2].T)))[-1] > 0.3 else line[1:])
+            again.append(int(bool(lines) and bridge_gaps.run(np.column_stack(metres(*np.array([lines[-1][-1], line[0]])[:, :2].T)))[-1] <= 0.3))
+            if again[-1]: lines[-1], line = seam(lines[-1], line)
+            lines.append(line)
             bits.append(bit)
             for j in on: body[j] = len(bods)
         build = builds.pop(carriers.keys[parts[0][0]], None)
         if build: builds["body", len(bods)] = build
-        bods.append((np.concatenate(lines), STRUCTURES.index(word) | (bits[0] & 1 | bits[-1] & 2) << 4))
+        bods.append((np.concatenate([l[n:] for l, n in zip(lines, again)]), STRUCTURES.index(word) | (bits[0] & 1 | bits[-1] & 2) << 4))
     used = sorted({b for b in body if b >= 0})
     to = {b: n for n, b in enumerate(used)}
     body[:], bods[:] = [to.get(b, -1) for b in body], [bods[b] for b in used]
@@ -763,16 +823,24 @@ def behind(all_, flat, kinds, widths, joined, struct_of, survey, cache):
 
 
 def sunk(bods, flat):
-    """Takes the bodies down where something that runs on them lies in them. - Returns: how many"""
+    """Takes the bodies down where something that runs on them lies in them, but not so far that something else on them would hang in the air. - Returns: how many"""
     n = 0
     for line, mine in bods:
-        low = np.zeros(len(line))
+        low, own = np.zeros(len(line)), along(line)
         for j in mine if len(mine) > 1 else ():
             p = stations(flat[j], 1.0)[0]
             d = over(p, line)
-            for q, u in zip(p[d < -0.2], d[d < -0.2]):
-                # (as much on both sides of it, and ever less further on)
-                low = np.maximum(low, (-0.1 - u) * np.clip(2.5 - np.hypot(*(line[:, :2] - q[:2]).T) / STEP, 0, 1))
+            # (what lies deeper is on its way down beside it: the body would sag for it, and hide it all the same)
+            deep = (d < -0.2) & (d > 2 * LOW)
+            for at, u in zip(on_middle(p[deep], line) if deep.any() else (), d[deep]):
+                # (as much on both sides of it, and ever less further on: along the body's middle, for on a wide one the way is far from it)
+                low = np.maximum(low, (-0.1 - u) * np.clip(2.5 - np.abs(own - at) / STEP, 0, 1))
+        for j in mine if low.any() else ():
+            p = stations(flat[j], 1.0)[0]
+            d = over(p, line)
+            for at, u in zip(on_middle(p, line)[d > 0], d[d > 0]):
+                near = np.abs(own - at) <= STEP
+                low[near] = np.minimum(low[near], max(0.0, HIGHEST + 0.1 - u))
         n += low.any()
         line[:, 2] -= low
     return n
