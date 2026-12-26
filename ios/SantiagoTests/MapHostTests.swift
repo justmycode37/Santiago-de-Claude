@@ -576,6 +576,18 @@ struct MapHostTests {
         #expect(ink(false, false) == UIColor(hex: 0x176B87) && ink(true, false) == UIColor(hex: 0x65B5CE))
     }
 
+    /// The start's name stays below the dot as long as its letters end above who the map is from, as after each fit over the sheet at half height.
+    @Test func aNameReachesUpToTheCredit() async throws {
+        #expect(await until { layer.settled > 0 && !host.view.credit.isHidden })
+        let credit = host.view.credit.frame
+        for (above, side) in [(40.0, 0), (28, 1)] {
+            let at = host.view.coordinate(at: CGPoint(x: credit.midX, y: credit.minY - above))
+            layer.surface.setMarkers([marker("start", at) { ($0.icon, $0.name, $0.nameStyle) = (.you, "Bern", MapNameStyle(size: 16, weight: .bold, sides: [.below, .above], away: [17.6, 41.6])) }])
+            let start = try #require(layer.surface.markers["start"])
+            #expect(await until { start.nameSide == side }, "\(above) points above it")
+        }
+    }
+
     /// Names that look on pictures as they do on the map change with light and dark there too.
     @Test func namesOnPicturesFollowLightAndDark() {
         let name = MapNameStyle(ink: 0x176B87, darkInk: 0x65B5CE, isSameOnPhotos: true)

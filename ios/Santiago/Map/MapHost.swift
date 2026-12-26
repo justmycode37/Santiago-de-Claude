@@ -1301,7 +1301,9 @@ final class MapHost: NSObject {
             }
         }
         let credit = view.credit.isHidden ? nil : view.credit.frame, reserved = credit.map { [$0] } ?? []
-        let sides = MapLabelLayout.place(items, taken: world?.labels ?? [], reserved: reserved)
+        // (the letters may reach up to it: round them is room for their halo, and what lies between two names)
+        let edge = MapNameStyle.halo + MapLabelLayout.apart
+        let sides = MapLabelLayout.place(items, taken: world?.labels ?? [], reserved: reserved.map { $0.insetBy(dx: edge, dy: edge) })
         placed = (items, sides, reserved)
         for (a, side) in zip(owners, sides) where a.nameSide != side {
             if side != nil {

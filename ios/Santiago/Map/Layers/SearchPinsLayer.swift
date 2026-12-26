@@ -21,9 +21,9 @@ final class SearchPinsLayer: MapLayer {
             surface.setMarkers(pins.enumerated().map { n, r in
                 var m = MapMarker(id: r.id, coordinate: r.coordinate, icon: .found(r.icon))
                 m.name = r.title
-                m.nameStyle = MapNameStyle(weight: .semibold, ink: 0x1C1C1E, lines: 3)
+                m.nameStyle = MapNameStyle(weight: .semibold, ink: 0x1C1C1E)
                 m.importance = Double(n)
-                m.order = 1 - Double(n) / Double(max(pins.count, 1))
+                m.order = Double(n) / Double(max(pins.count, 1))
                 m.selected = r.id == open
                 m.rank = .pin
                 return m

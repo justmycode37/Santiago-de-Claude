@@ -173,13 +173,16 @@ nonisolated struct MapLabelLayout {
     /// Between a name that comes and a vehicle's label: vehicles move, and a name must not come and go at every step.
     static let spare = CGSize(width: 8, height: 4)
 
+    /// Points between two names.
+    static let apart: CGFloat = 2
+
     /// Names of the ground (`isOne`) shown at once at most: what a person reads at a glance, and what a city would fill the screen with otherwise.
     static let most = 40
 
     /// For each item the index of the place its name goes to, nil where it has no room.
     /// - Parameter taken: what the vehicles' labels cover: names give way to it, except the first
     /// - Parameter reserved: room that no name gets
-    static func place(_ items: [Item], taken: [CGRect] = [], reserved: [CGRect] = [], padding: CGFloat = 2) -> [Int?] {
+    static func place(_ items: [Item], taken: [CGRect] = [], reserved: [CGRect] = [], padding: CGFloat = apart) -> [Int?] {
         var out = [Int?](repeating: nil, count: items.count)
         var l = MapLabelLayout(from: CGPoint(x: items.reduce(.infinity) { min($0, $1.icon.minX) }, y: items.reduce(.infinity) { min($0, $1.icon.minY) }), taken: taken, padding: padding)
         for r in reserved { l.stands(r, -1) }
@@ -197,7 +200,7 @@ nonisolated struct MapLabelLayout {
     private static let cell: CGFloat = 80, side = 24
 
     /// - Parameter from: the upper left corner of where the most are
-    init(from: CGPoint, taken: [CGRect] = [], padding: CGFloat = 2) {
+    init(from: CGPoint, taken: [CGRect] = [], padding: CGFloat = apart) {
         (west, north, self.taken, self.padding) = (from.x - Self.cell, from.y - Self.cell, taken, padding)
         grid = [[(rect: CGRect, owner: Int)]](repeating: [], count: Self.side * Self.side)
     }
