@@ -11,8 +11,7 @@ import { journey } from './state.ts';
 import { s3Plan } from './station-walk.ts';
 import { SETTINGS } from '../settings.ts';
 import { transitView } from './journey-map.ts';
-import { routeColors } from '../line-colors.ts';
-import { journeyRailParts, lineColor } from './journey-steps.ts';
+import { colorsOnMap, journeyRailParts, lineColor } from './journey-steps.ts';
 import { TILTED } from './vehicle-3d.ts';
 import { startBridgeLayer } from './bridge-layer.ts';
 import { clamp, metresPerPixel } from '../geo.ts';
@@ -25,6 +24,9 @@ const FLAT = 3, FADE_END = 12, SOFT = 0.6, WIDTH = [8, 8, 2.4, 10.5, 1.4], held 
 const PORTAL_ID = 'tunnel-portals', ICON_ZOOM = 14, MINOR_LENGTH = 150, NEAR_TRACK = 8, STOREY = 4.5, LIFT = 0.4;
 const ROADS = new Set(['motorway', 'trunk', 'primary', 'secondary', 'tertiary']), ARROW_COS = Math.cos(Math.PI - 0.62), ARROW_SIN = Math.sin(Math.PI - 0.62);
 const COLORS = new Float32Array([255, 211, 75, 255, 255, 225, 153, 255, 20, 22, 26, 255, 20, 22, 26, 191.25, 20, 22, 26, 204].map((v) => v / 255));
+/** The new look: a walk is one grey line on its deck, without an edge, and a ride has one only where its colour needs it (`colorsOnMap`). */
+const look13 = lookIs13(), quiet = (ink: number, sheet: number) => new Float32Array([ink, ink, ink, 255, ink, ink, ink, 160, sheet, sheet, sheet, 255, 0, 0, 0, 0, ink, ink, ink, 160].map((v) => v / 255));
+const COLORS13 = { light: quiet(0x44, 0xFF), dark: quiet(0xE5, 0x21) }, colorsNow = () => (look13 ? COLORS13[currentTheme() === 'dark' ? 'dark' : 'light'] : COLORS);
 const lerp = (zoom: number, z0: number, v0: number, z1: number, v1: number) => v0 + (v1 - v0) * clamp((zoom - z0) / (z1 - z0), 0, 1);
 const LINE_VS = `#version 300 es
 precision highp float; uniform mat4 u_matrix; uniform vec2 u_half; uniform float u_near, u_fade, u_px, u_width[${KINDS}], u_soft[${KINDS}]; uniform vec4 u_color[${KINDS}];
@@ -83,7 +85,7 @@ const xrayCustomLayer: maplibregl.CustomLayerInterface = {
     const fade = ramp(map.getPitch(), FLAT, FADE_END), zoom = map.getZoom();
     if (fade < 0.01) return;
     widths.set(WIDTH);
-    widths[KIND.walk] = widths[KIND.walkUnder] = lerp(zoom, 10, 3.5, 17, 8);
+    widths[KIND.walk] = widths[KIND.walkUnder] = look13 ? lerp(zoom, 10, 3.5, 17, 6) : lerp(zoom, 10, 3.5, 17, 8);
     widths[KIND.walkCasing] = lerp(zoom, 10, 5, 17, 10.5);
     widths[KIND.walkArrow] = WIDTH[KIND.walkArrow] * lerp(zoom, 14.5, 0.6, 17, 1);
     softs.fill(SOFT * (0.55 + 0.45 * ramp(zoom, 15, 16.5)));
@@ -104,8 +106,8 @@ const xrayCustomLayer: maplibregl.CustomLayerInterface = {
         g.uniform1fv(u.u_soft, softs);
       }
       g.uniformMatrix4fv(u.u_matrix, false, d.matrix);
-      if (d.tint) (tinted.set(COLORS), d.tint.forEach(([k, [r, gr, bl, a]]) => tinted.set([r / 255, gr / 255, bl / 255, a], k * 4)));
-      g.uniform4fv(u.u_color, d.tint ? tinted : COLORS);
+      if (d.tint) (tinted.set(colorsNow()), d.tint.forEach(([k, [r, gr, bl, a]]) => tinted.set([r / 255, gr / 255, bl / 255, a], k * 4)));
+      g.uniform4fv(u.u_color, d.tint ? tinted : colorsNow());
       g.bindVertexArray(d.gpu!.vao);
       g.drawArraysInstanced(g.TRIANGLE_STRIP, 0, 4, d.mesh.lines.length / 13);
     }
@@ -240,13 +242,13 @@ function buildRide() {
   rideKey = key;
   rideDrawn = clearExtra('ride-depth:', stretches.length, rideDrawn);
   stretches.forEach((s, i) => {
-    const outline = routeColors(s.color), [er, eg, eb] = rgb(dark ? outline.dedge : outline.edge), [r, g, bl] = rgb(s.color);
+    const outline = colorsOnMap(s.color), edge = dark ? outline.dedge : outline.edge, bare = edge.length > 7 ? 0 : 0.8, [er, eg, eb] = rgb(edge.slice(0, 7)), [r, g, bl] = rgb(s.color);
     const { pts, z } = tunnelLine(s.coords, s.openStart, s.openEnd, ground, 40), origin = s.coords[0];
     const base = ground(origin) ?? z.find((v) => v != null) ?? 0, xyz = pts.map((p, j) => [...mercatorMetres(origin, p), (z[j] ?? base) - base]);
     const b = new MeshBuilder(), dim = journey.overview || journey.step === s.step ? 1 : 0.45;
     [KIND.walkCasing, KIND.walkUnder].forEach((k) => b.path(xyz, false, k));
     setDrawable('ride-depth:' + i, { origin, base: () => base, mesh: b.build(),
-      tint: [[KIND.walkCasing, [er, eg, eb, 0.8 * dim]], [KIND.walkUnder, [r, g, bl, 0.85 * dim]]] });
+      tint: [[KIND.walkCasing, [er, eg, eb, bare * dim]], [KIND.walkUnder, [r, g, bl, 0.85 * dim]]] });
   });
 }
 export function start() {
