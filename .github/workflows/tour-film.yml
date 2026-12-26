@@ -17,10 +17,30 @@ env:
   DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
 
 jobs:
-  stills:
-    # (Intel's have a queue of their own, a shorter one)
+  # Intel's Macs have a queue of their own, a shorter one. They cannot draw this (no Float16 there), but build it for the others: whether it builds is known soon, and a job that draws finds the tool made.
+  tool:
     runs-on: macos-26-intel
-    timeout-minutes: 90
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with: { ref: "${{ github.ref_name }}" }
+      - run: mkdir -p "$HOME/film" && echo "TMPDIR=$HOME/film/" >> "$GITHUB_ENV"
+      - uses: actions/cache@v6
+        with:
+          path: ~/film/santiago-logic-*
+          key: tour-film-tool-ARM64-${{ hashFiles('ios/Santiago/**/*.swift', 'ios/SantiagoShared/**/*.swift', 'ios/SantiagoTests/*.swift', 'ios/scripts/test-logic.sh') }}
+      - name: Build
+        run: |
+          # (the script lays out the package; what it would run cannot run here)
+          mkdir -p stub && printf '#!/bin/sh\nexit 1\n' > stub/swift && chmod +x stub/swift
+          PATH="$PWD/stub:$PATH" ios/scripts/test-logic.sh --filter TourFilmTests > /dev/null 2>&1 || true
+          cd ~/film/santiago-logic-*
+          swift build --build-tests --arch arm64 > build.txt 2>&1 || { grep -E "error:" build.txt | grep -v '^ ' | sort -u | head -60; exit 1; }
+          tail -3 build.txt; ls -la .build
+  stills:
+    if: ${{ contains(github.event.head_commit.message, '[pictures]') }}
+    runs-on: macos-26
+    timeout-minutes: 60
     steps:
       # (the Macs are often busy for long: what is drawn is the branch as it is once it is this run's turn)
       - uses: actions/checkout@v7
@@ -31,7 +51,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ~/film/santiago-logic-*
-          key: tour-film-tool-${{ runner.arch }}-${{ hashFiles('ios/Santiago/**/*.swift', 'ios/SantiagoShared/**/*.swift', 'ios/SantiagoTests/*.swift', 'ios/scripts/test-logic.sh') }}
+          key: tour-film-tool-ARM64-${{ hashFiles('ios/Santiago/**/*.swift', 'ios/SantiagoShared/**/*.swift', 'ios/SantiagoTests/*.swift', 'ios/scripts/test-logic.sh') }}
       - if: steps.tool.outputs.cache-hit != 'true'
         run: time ios/scripts/test-logic.sh --filter TourFilmTests || { tail -60 ~/film/santiago-logic-*/test.log; exit 1; }
       - uses: actions/cache@v6
