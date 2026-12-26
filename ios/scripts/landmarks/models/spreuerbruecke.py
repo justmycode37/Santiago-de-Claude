@@ -16,7 +16,7 @@ HEAD, KNEE, END = 17.9, 52.78, 105.6                                # where the 
 EAST = ((17.9, -0.12, 441.22), (23, -0.05, 441.39), (30, 0.12, 441.43), (38, 0.35, 441.63), (44, 0.47, 441.96), (50, 0.65, 442.18), (53.6, 0.72, 442.30))   # the ridges: along, across, height
 WEST = ((50.4, 0.78, 440.80), (56, 0.78, 440.80), (59.5, 0.78, 440.97), (65, 0.78, 441.17), (80, 0.75, 441.16), (92, 0.68, 441.13), (END, 0.72, 441.19))
 CHAPEL = (86.0, -1.9)
-INSIDE = -90                                                       # the floor under the roofs lies in the dark
+INSIDE = -90                                                       # the floor under the roofs lies in the dark, but for the last 1.5 m before the museum
 
 
 def build(b):
@@ -33,7 +33,8 @@ def build(b):
             b.rings([r[::-1] for r in rings], TILE, 10, cap0=TIMBER, cap1=TIMBER)   # (a tone each for the slope and for its flatter eaves)
     with b.part('deck'):
         m.deck(b, 1.95, 1.75, 0.42, 'steel', kerb=(0.1, 0.08), s1=HEAD - 0.02)
-        m.deck(b, lambda s: 2.6 - east(s), lambda s: 2.6 + east(s), 0.6, TIMBER, between=BOARD, s0=HEAD, s1=KNEE, shade=INSIDE); m.deck(b, lambda s: 1.9 - west(s), lambda s: 1.9 + west(s), 0.6, TIMBER, between=BOARD, s0=KNEE, shade=INSIDE)
+        m.deck(b, lambda s: 2.6 - east(s), lambda s: 2.6 + east(s), 0.6, TIMBER, between=BOARD, s0=HEAD, s1=KNEE, shade=INSIDE)
+        for s0, s1, shade in ((KNEE, m.s1 - 1.5, INSIDE), (m.s1 - 1.5, m.s1, 0)): m.deck(b, lambda s: 1.9 - west(s), lambda s: 1.9 + west(s), 0.6, TIMBER, between=BOARD, s0=s0, s1=s1, shade=shade)
     with b.part('walls'):
         for q, o, half, s0, s1 in bodies:
             for e in (-1, 1):

@@ -267,8 +267,8 @@ class Bridges(unittest.TestCase):
             own = {p[0]: p for p in kb.pieces({**fr.landmark(l['id']), 'bridge': {'pieces': ends.own(l)}})}; deck = ends.Deck(l['id'])
             for r in l['ends']:
                 _, kind, _, _, p = own[r['piece']]; line = Line(p)
-                if kind in ('path', 'stairs') or (l['id'], r['end']) == ('spreuerbruecke', 1): continue   # (under its roof that one is dark up to the museum's wall, where no road goes on)
-                for back in (6, 3, 1):
+                if kind in ('path', 'stairs'): continue
+                for back in (1,) if (l['id'], r['end']) == ('spreuerbruecke', 1) else (6, 3, 1):      # (further in that one lies in the dark of its roof)
                     s = min(back, line.length / 2) - min(0, r.get('on', 0)); s = line.length - s if r['end'] else s; w = line.way(s); up = r.get('rise', [0] * 5)[2]
                     _, way = deck.at(line.at(s)[0] + np.multiply.outer(np.arange(-15, 16) * 0.1, [w[1], -w[0]]), line.z(s) + up, 1.0)
                     if (way > 0).mean() < 0.6: found.add((l['id'], r['piece']))
