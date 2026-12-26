@@ -1,6 +1,7 @@
 // The cards of the page Now: for Home, Work and the usual routes, when to leave for them from here (NowStore.swift, LeaveCard). One plan a card, only while
 // the page is on show, and again when the answer is a minute or two old, when none of it can be reached any more, or when you are somewhere else.
 import { KanteJourney, type Journey } from '../engine-journey.ts';
+import { KANTE } from '../engine.ts';
 import { distM } from '../geo.ts';
 import { nowMs } from '../now.ts';
 import { SAVED_JOURNEYS, SAVED_PLACES, addFav } from '../saved-places.ts';
@@ -19,22 +20,26 @@ import { glide, plain, quoted, steady } from './now-bits.ts';
 import { nowIcon } from './now-icons.ts';
 import { optionOf } from './now-option.ts';
 import { cardMenu } from './now-menu.ts';
-import { cleanAnswers, GRACE_S, isDue, isWalk, minutesTo, shownOf, stillGood, type Answer, type NowOption, type NowShown, type Place } from './now-rules.ts';
+import { cleanAnswers, GRACE_S, isDue, isWalk, minutesTo, questions, shownOf, stillGood, type Answer, type NowOption, type NowShown, type Place } from './now-rules.ts';
 import { swipesOf, type Swipe } from './now-swipe.ts';
 import { NOW_PINS, isSame, keepingOrder, pinList, routeOf, takeAway, targets, type GonePins, type NowTarget } from './now-targets.ts';
 import { hideWay, showOnMap, showWay } from './now-way.ts';
-interface Card { target: NowTarget; options: NowOption[]; ways: Journey[]; asked: number | null; from: LngLat | null; failed: boolean }
+interface Card { target: NowTarget; options: NowOption[]; ways: Journey[]; asked: number | null; from: LngLat | null }
 export const ANSWERS_KEY = jsonKey<Record<string, Answer>>('now-answers-v1', { clean: cleanAnswers, default: () => ({}), empty: (v) => !Object.keys(v).length });
 /** "Leave" is a departure's time in the other languages' words of this app; here it is "set off". */
 const goWord = () => (/^en\b/.test(document.documentElement.lang || 'en') ? 'Leave' : 'Set off');
 export const online = () => navigator.onLine !== false;
+/** Whether asking again may help: not where the engine refuses, or is switched off. */
+export const passes = (e: unknown) => !['refused', 'off'].includes(KANTE.failure(e) ?? '');
+export const secs = () => performance.now() / 1000;
 export const clock = (s: number) => swissParts(s * 1000).time;
 const nowS = () => nowMs() / 1000, hourOf = (ms: number) => swissParts(ms).hour;
 
-export function cardsOf(host: HTMLElement, moving: () => Iterable<Element>) {
+/** `wake`: a card had no answer, and `next()` says when it is asked again. */
+export function cardsOf(host: HTMLElement, moving: () => Iterable<Element>, wake: () => void) {
   const box = h('div', 'look-cards'), made = new Map<string, ReturnType<typeof elementOf>>(), swipes = swipesOf(host);
   let cards: Card[] = [], here: LngLat | null = null, place: Place = { is: 'looking' }, kept = stillGood(ANSWERS_KEY.get(), Math.min(nowMs(), Date.now()) / 1000, false);
-  const tried = new Map<string, number>(), turns = new Map<string, number>();
+  const plans = questions({ secs, passes }), tried = new Map<string, number>(), turns = new Map<string, number>();
   let turn = 0, askedWith = '', mine = false, undoToast = 0;
   ANSWERS_KEY.set(kept);
   const keep = () => ANSWERS_KEY.set((kept = stillGood(kept, nowS())));
@@ -44,7 +49,8 @@ export function cardsOf(host: HTMLElement, moving: () => Iterable<Element>) {
     ANSWERS_KEY.remove();
     hideToast(undoToast);
     tried.clear();
-    for (const c of cards) (Object.assign(c, { options: [], ways: [], asked: null, from: null, failed: false }), turns.delete(c.target.id));
+    plans.forget();
+    for (const c of cards) (Object.assign(c, { options: [], ways: [], asked: null, from: null }), turns.delete(c.target.id));
   }
   SEARCH_HISTORY.KEY.onChange(() => { if (!mine && !SEARCH_HISTORY.count()) forgetAll(); if (!mine) changed(); });
   SETTINGS.onChange((patch) => { if ('searchHistory' in patch) (patch.searchHistory === false && forgetAll(), changed()); });
@@ -59,7 +65,7 @@ export function cardsOf(host: HTMLElement, moving: () => Iterable<Element>) {
     });
     cards = (inOrder ? wanted : keepingOrder(cards.map((c) => c.target), wanted)).map((target): Card => {
       const old = cards.find((c) => c.target.id === target.id), k = kept[target.id];
-      return old ? Object.assign(old, { target }) : { target, options: k?.options ?? [], ways: [], asked: k?.asked ?? null, from: k?.from ?? null, failed: false };
+      return old ? Object.assign(old, { target }) : { target, options: k?.options ?? [], ways: [], asked: k?.asked ?? null, from: k?.from ?? null };
     });
   }
   /** Asks for the cards that need it, side by side. */
@@ -68,25 +74,25 @@ export function cardsOf(host: HTMLElement, moving: () => Iterable<Element>) {
     if (!from || !online()) return;
     const asks = JSON.stringify([KanteJourney.options(), SETTINGS.prefs().lessOutside]), other = !!askedWith && askedWith !== asks, own = ++turn;
     askedWith = asks;
-    await Promise.all(cards.filter((c) => other || isDue(c.options, { asked: c.asked, tried: tried.get(c.target.id), moved: c.from && distM(from, c.from), now })).map(async (c) => {
+    await Promise.all(cards.filter((c) => other || plans.isDue(c.target.id) || isDue(c.options, { asked: c.asked, tried: tried.get(c.target.id), moved: c.from && distM(from, c.from), now })).map(async (c) => {
       const { id, to } = c.target;
       tried.set(id, now);
       turns.set(id, own);
-      const o = await KanteJourney.plans(from, { lngLat: to.ll, kanteId: to.kanteId }).catch(() => undefined);
+      const got = await plans.ask(id, () => KanteJourney.plans(from, { lngLat: to.ll, kanteId: to.kanteId }));
       if (turns.get(id) !== own) return; // (a newer question, or it was removed or forgotten meanwhile)
       const card = cards.find((x) => x.target.id === id);
       if (!card) return;
-      if (o === undefined) card.failed = true;
-      else {
-        const all = [...(o?.list ?? []), ...(o?.walk ? [o.walk] : [])].flatMap((j) => { const option = optionOf(j); return option ? [{ j, option }] : []; });
-        Object.assign(card, { options: all.map((x) => x.option), ways: all.map((x) => x.j), asked: now, from, failed: false });
+      if (got) {
+        const o = got.answer, all = [...(o?.list ?? []), ...(o?.walk ? [o.walk] : [])].flatMap((j) => { const option = optionOf(j); return option ? [{ j, option }] : []; });
+        Object.assign(card, { options: all.map((x) => x.option), ways: all.map((x) => x.j), asked: now, from });
         kept[id] = { options: card.options, asked: now, from };
         keep();
       }
       draw();
+      if (!got) wake();
     }));
   }
-  const shown = (c: Card, now: number): NowShown => shownOf(c.options, { asked: c.asked, from: c.from, failed: c.failed, here, place, online: online(), now });
+  const shown = (c: Card, now: number): NowShown => shownOf(c.options, { asked: c.asked, from: c.from, failed: plans.isSaid(c.target.id), here, place, online: online(), now });
 
   update(true);
   // (the history may have been cleared where this page was not there to hear it)
@@ -229,6 +235,8 @@ export function cardsOf(host: HTMLElement, moving: () => Iterable<Element>) {
       if (!(at && here && distM(at, here) < 10)) here = at;
     },
     /** When a connection can be reached no more: another one takes its place. */
+    /** Seconds until a card that had no answer is asked again. */
+    next: () => (here && online() ? plans.next(cards.map((c) => c.target.id)) : Infinity),
     goes: () => cards.flatMap((c) => c.options).filter((o) => !isWalk(o)).map((o) => o.leave + GRACE_S),
   };
 }
