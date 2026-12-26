@@ -1,27 +1,29 @@
 import * as maplibregl from 'maplibre-gl';
 import { KANTE } from '../engine.ts';
 import { KANTE_LIVE } from '../live.ts';
-import { bearingDeg, boxAround, cumKm, distM, projectOnto } from '../geo.ts';
+import { bearingDeg, boxAround, cumKm, distM, mercX, mercY, projectOnto } from '../geo.ts';
 import { ll, lls, modeOf as engineMode, type Line, type StopCall, type Trip } from '../kante-api.ts';
 import { RIDE_DETECT, RIDE, type RideCandidate, type RideDecision, type RideFix, type RideMatch, type RideSeen } from './ride-detect.ts';
 import { developerMode } from '../dom.ts';
-import { KanteJourney, noTimetable, ridesOf, viaLeftOut, type Journey, type JourneyOptions, type JourneyRide, type JourneyWalk, type RoutingOptions } from '../engine-journey.ts';
+import { KanteJourney, noTimetable, ridesOf, viaLeftOut, viaRefusal, type Journey, type JourneyOptions, type JourneyRide, type JourneyWalk, type RoutingOptions } from '../engine-journey.ts';
 import { joinPlans, meetingOf } from '../join-trip.ts';
-import { makesRides, sharedQuery, type SharedJourney, type SharedOptions } from '../shared-journey.ts';
+import { makesRides, sharedQuery, viasOf, type SharedJourney, type SharedOptions } from '../shared-journey.ts';
 import { showToast } from '../toast.ts';
 import { fixComing, gpsOn, fixAge, fixTime, hereLately, hereNow, onFix, onPosition, recentFixList, userLngLat, viewChosenYet, whenLocated } from './location.ts';
 import { speedOf } from '../gps-filter.ts';
-import { buildSteps, dayLabel, fmtTime, isRide, journeyEnd, journeyStart, lineColor, lineLabel, liveMs, modeOf, stepCoords, type JourneyRideStep } from './journey-steps.ts';
-import { askViaDone, notOnItYet, nowMarker, placeUserDot, progressTime, sayViaLeftOut, stopKms, trackJourney, tripLive, updateNowMarker, vehMarker, viaDone } from './tracking.ts';
+import { buildSteps, dayLabel, fmtTime, isOnboard, isRide, journeyEnd, journeyStart, lineColor, lineLabel, liveMs, modeOf, stepCoords, stopName, type JourneyRideStep, stepFeatures } from './journey-steps.ts';
+import { currentTheme } from '../theme.ts';
+import { painted, quickLine } from './quick-line.ts';
+import { askViasDone, notOnItYet, nowMarker, placeUserDot, progressTime, sayViaLeftOut, stopKms, trackJourney, tripLive, updateNowMarker, vehMarker, aboardNow, gotOffAt, type Aboard } from './tracking.ts';
 import { refineJourney, rowTimesInto } from './routing.ts';
 import { livePoll, platSig } from './live-engine.ts';
 import { MODE_NAME, h, kBadge, kIcon, nameSpan, openDirs, openStops, openWays, openSheet, overSearch, placeSheet, setDetent, sheetDetent, uncoverSearch } from './sheet.ts';
-import { journey, keptOrigin, placeView, planOrigin, searchState, sheet, tracking, type JourneyDest, type JourneyOrigin } from './state.ts';
+import { journey, keptOrigin, placeView, planOrigin, searchState, sheet, tracking, type JourneyDest, type JourneyOrigin, type JourneyVia } from './state.ts';
 import { map, openedOnFallback } from './map.ts';
 import { refreshOverlays, setMenu } from './overlays.ts';
 import { mapBarSpace } from './map-bar.ts';
 import { SLOTS } from '../extensions/slots.ts';
-import { dropVia, keepScreenOn, setField, setPlanOpen, topUiBottom, updateWhenChip } from './trip-ends.ts';
+import { dropVia, keepScreenOn, setField, setPlanOpen, setVia, topUiBottom, updateWhenChip } from './trip-ends.ts';
 import { inputs, startMarker } from './search.ts';
 import { engineFailure, engineMessage, startPlatforms } from './platforms.ts';
 import { warmStations } from './station-walk.ts';
@@ -29,11 +31,11 @@ import { jBody, jHandle, jHead, journeyEl, refreshRouteHighlight, setRoute, frie
 import { focusOn } from '../announce.ts';
 import { redrawRoute, renderLive } from './live-line.ts';
 import { vehStop, vehUpdate } from './live-vehicles.ts';
-import { isOnboard, onboardState, optionCount, refreshList, renderSheet } from './sheet-content.ts';
+import { onboardState, optionCount, refreshList, renderSheet } from './sheet-content.ts';
 import { followCamOn, pauseFollowCam } from './follow-cam.ts';
 import { closeLine, followsRide, stopFollowing, toggleRide, vehicleFollowing } from './vehicle-follow.ts';
 import { barTargets } from '../geom2d.ts';
-import { joinPlanned, journeyShown, planOpened, restoreDropped, restored, restoring, stepLayer, tripLayer, tripOpened } from './journey-nav.ts';
+import { entriesNoted, joinPlanned, journeyShown, planOpened, restoreDropped, restored, restoring, stepLayer, tripLayer, tripOpened } from './journey-nav.ts';
 import { nowMs, toNow } from '../now.ts';
 import { fromSwiss, swissDate } from '../swiss-time.ts';
 import type { Meta } from '../gen/kante/v1/engine_pb.js';
@@ -96,7 +98,7 @@ export async function nearTrips(here: LngLat, heading: number | null, half: numb
   const trips = got.filter((x): x is { trip: Trip; at: number } => !!x);
   return { trips, crowded: picks.filter((x) => x.d <= 150).length > max, missing: got.length - trips.length };
 }
-const { decide, confirm, headingOf, motion, recentFixes } = RIDE_DETECT;
+const { fitsOf, choose, confirm, headingOf, motion, recentFixes } = RIDE_DETECT;
 const secs = (ms: number | null | undefined) => (ms == null ? null : ms / 1000);
 interface RideOffer { key: string; trip: Trip; tripAt: number; req: number; dest: JourneyDest; match: RideMatch; heldAt: number; opts: JourneyOptions }
 const R = {
@@ -110,8 +112,12 @@ const near = { cands: [] as RideCandidate[], busy: false, next: 0, idle: 0, hit:
 const isFollowing = () => !!journey.conn && !!journey.dest && !journey.list && tripLive() && gpsOn()
   && !tracking.track?.arrived && !notOnItYet();
 const sameOffer = (o: RideOffer | null) => !!o && o.req === journey.req && o.dest === journey.dest;
-const planOnboard = (trip: Trip, at: number, m: RideMatch, dest: JourneyDest, via: typeof journey.via) =>
+const planOnboard = (trip: Trip, at: number, m: Pick<RideMatch, 'lastSeq' | 'nextSeq'>, dest: JourneyDest, via: typeof journey.via) =>
   KanteJourney.onboard(trip, at, m.lastSeq, m.nextSeq, dest, nowMs() / 1000, via);
+async function planAboard(on: Aboard, dest: JourneyDest, via: JourneyVia | null) {
+  const trip = await tripOf(on.leg);
+  return trip && planOnboard(trip, tripCache.get(tripKey(on.leg))?.at ?? Date.now(), on, dest, via);
+}
 const plannedCands = (): RideCandidate[] => journey.steps.filter((st): st is JourneyRideStep => st.type === 'ride').flatMap((st) => {
   const kms = stopKms(st), list = st.s.stops;
   const stops = (st.stopIdx || [])
@@ -204,12 +210,11 @@ async function accept() {
   const o = R.offer;
   hideNote();
   if (!sameOffer(o) || !KANTE || R.accepting) return;
-  if (!viaDone(true)) return void take(o!, false);
-  askViaDone(journey.via!, () => sameOffer(o) && isFollowing(), (a) => void take(o!, !!a));
+  askViasDone(true, () => sameOffer(o) && isFollowing(), (been) => void take(o!, been));
 }
-async function take(o: RideOffer, gone: boolean) {
+async function take(o: RideOffer, been: number) {
   if (!sameOffer(o) || R.accepting) return;
-  if (gone) dropVia(false);
+  if (been) dropVia(false, been);
   Object.assign(R, { accepting: true, seen: null });
   let opts: JourneyOptions | null = null, down = false, trip = o.trip;
   try {
@@ -246,12 +251,12 @@ export function checkRide() {
   R.lastFixAt = at;
   const now = nowMs(), fx = fixes.map((f) => ({ ...f, t: toNow(f.t) })), win = recentFixes(fx, now);
   if (!motion(win, now)) return void (R.seen = null);
-  const planned = plannedCands(), local = decide(fx, planned, now);
+  const planned = plannedCands(), fits = fitsOf(win, planned, now), local = choose(fits);
   if ((local.kind === 'planned' && local.score < RIDE.rivalS) || local.kind === 'unsure') return void ((R.seen = null), R.offer && hideNote());
   if (!R.offer) lookAround(win);
   const curRides = ridesOfConn(journey.conn), firstKeys = new Set(planned.map((c) => c.key)), legKeys = new Set(curRides.flatMap((s) => s.legs.map(tripKey)));
   const others = near.req === journey.req ? near.cands.filter((c) => !legKeys.has(c.key) || firstKeys.has(c.key)) : [];
-  const d: RideDecision = near.crowded && near.req === journey.req ? { kind: 'unsure' } : decide(fx, [...planned, ...others], now);
+  const d: RideDecision = near.crowded && near.req === journey.req ? { kind: 'unsure' } : choose([...fits, ...fitsOf(win, others, now)]);
   if (d.kind === 'unsure' || (d.kind === 'ride' && !dismissed.has(d.cand.key) && !((failed.get(d.cand.key) || 0) > Date.now()))) near.hit = true;
   const c = confirm(R.seen, d, at);
   R.seen = c.seen;
@@ -421,6 +426,7 @@ export function keepShown() {
     updateWhenChip();
     drawJourney();
     if (opened && !tripLayer.isOpen()) tripOpened();
+    entriesNoted();
     refineJourney(journey.req);
     livePoll();
     globalThis.dispatchEvent?.(new Event('app:live-changed')); // (the screen gone off meanwhile: its stop alarms)
@@ -447,19 +453,52 @@ export function goToStep(i: number, auto?: boolean, keepCamera?: boolean) {
   }
 }
 export function mapPadding() {
-  if (bodyCls.contains('home-open')) return { top: 0, bottom: 0, left: 0, right: 0, ...map.getPadding() };
+  if (bodyCls.contains('home-open') && !bodyCls.contains('journey-mode')) return { top: 0, bottom: 0, left: 0, right: 0, ...map.getPadding() };
   const hgt = window.innerHeight, top = Math.max(56, topUiBottom()) + 40;
   const covered = bodyCls.contains('journey-mode') ? Math.max(0, hgt - sheet.y) : placeView.covered;
   const bottom = Math.max(40, Math.min(covered + 64, hgt - top - 76)), side = window.innerWidth >= 700 && (covered || placeView.side) ? 444 : 48;
   return { top, bottom: Math.max(side > 48 ? 40 : bottom, mapBarSpace() + 12), left: side, right: 48 };
 }
+const FLIGHT_ZOOMS = 3, LOOK_THERE_MS = 500, NEAR_PX = 28, CLEAR_PX = 16;
+const boundsOf = (coords: LngLat[]) => coords.reduce((bb, c) => bb.extend(c), new maplibregl.LngLatBounds(coords[0], coords[0]));
+const fitOptions = (maxZoom: number) => ({ padding: mapPadding(), absolutePadding: true, maxZoom, bearing: 0, pitch: 0 });
 export function fitCoords(coords: LngLat[], maxZoom = 17) {
-  if (coords.length) map.fitBounds(coords.reduce((bb, c) => bb.extend(c), new maplibregl.LngLatBounds(coords[0], coords[0])),
-    { padding: mapPadding(), absolutePadding: true, maxZoom, bearing: 0, pitch: 0, duration: 700 });
+  if (!coords.length) return;
+  const box = boundsOf(coords), options = fitOptions(maxZoom), zoom = map.cameraForBounds?.(box, options)?.zoom ?? map.getZoom();
+  // Far out or in it cuts: a flight asks for the tiles of every zoom it passes, megabytes nobody gets to see, before those it ends at
+  map.fitBounds(box, { ...options, duration: Math.abs(zoom - map.getZoom()) > FLIGHT_ZOOMS ? 0 : 700 });
+}
+type Aim = { center?: maplibregl.LngLatLike; zoom?: number; padding?: Partial<maplibregl.PaddingOptions> };
+/** Where the camera went as this journey was asked for: both its ends in view, whose tiles then come while the engine plans. */
+let aimed: { req: number; at: Aim } | null = null;
+export function fitEnds(from: LngLat, to: LngLat) {
+  const at = map.cameraForBounds?.(boundsOf([from, to]), fitOptions(15.5));
+  aimed = at ? { req: journey.req, at } : null;
+  fitCoords([from, to], 15.5);
+}
+/** Whether that camera shows all of `coords`, about as large as it could and clear of the sheet as it now lies: no second flight then. */
+function inAim(coords: LngLat[], maxZoom: number): boolean {
+  const at = aimed?.req === journey.req && coords.length ? aimed.at : null;
+  aimed = null;
+  const box = at && boundsOf(coords), want = box && map.cameraForBounds(box, fitOptions(maxZoom));
+  if (!at || !box || !want || want.zoom! - at.zoom! > 0.6) return false;
+  // In px from the middle of the view it ends at, flat and north up, wherever the camera is on its way there
+  const middle = maplibregl.LngLat.convert(at.center!), world = 512 * 2 ** at.zoom!;
+  const away = ({ lng, lat }: maplibregl.LngLat) => ({ x: (mercX(lng) - mercX(middle.lng)) * world, y: (mercY(lat) - mercY(middle.lat)) * world });
+  const off = away(map.getCenter());
+  if (!map.isMoving() && (Math.abs(map.getZoom() - at.zoom!) > 0.05 || Math.hypot(off.x, off.y) > 4 || map.getPitch() || map.getBearing())) return false; // moved by hand meanwhile
+  const p = mapPadding(), is = { top: 0, bottom: 0, left: 0, right: 0, ...((map.isMoving() && at.padding) || map.getPadding()) }; // (where the middle lies)
+  const x = (innerWidth + is.left - is.right) / 2, y = (innerHeight + is.top - is.bottom) / 2;
+  const low = innerWidth < 700 ? sheet.y - CLEAR_PX : innerHeight - p.bottom + NEAR_PX; // (the sheet grows a little with its list: no reason to move)
+  return [box.getNorthWest(), box.getSouthEast()].map(away).every((q) => x + q.x >= p.left - NEAR_PX && x + q.x <= innerWidth - p.right + NEAR_PX
+    && y + q.y >= p.top - NEAR_PX && y + q.y <= low);
 }
 export function fitJourney() {
   const steps = journey.steps, all = [...steps.flatMap(stepCoords), ...(journey.list ? friendPaths().flat() : [])];
-  requestAnimationFrame(() => { if (journey.steps === steps && journey.overview && !sheet.focus) fitCoords(all, steps.some((st) => st.type === 'ride') ? 15.5 : 17); });
+  requestAnimationFrame(() => {
+    const zoom = steps.some((st) => st.type === 'ride') ? 15.5 : 17;
+    if (journey.steps === steps && journey.overview && !sheet.focus && !inAim(all, zoom)) fitCoords(all, zoom);
+  });
 }
 export const fitStep = (i: number) => ((st) => st && fitCoords(stepCoords(st), st.type === 'ride' ? 15.5 : 17))(journey.steps[i]);
 function timetableMessage(meta: Meta | null) {
@@ -475,7 +514,7 @@ function showPlanFail(msg: string, retry: boolean, restore?: boolean, allowCopy 
   if (restore && !retry) restored(false, true);
 }
 let askedStartFor: JourneyDest | null = null;
-export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?: JourneyOrigin, shared?: SharedJourney, restore?: boolean, back?: () => void) {
+export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?: JourneyOrigin, shared?: SharedJourney, restore?: boolean, back?: () => void, on?: Aboard | null) {
   const id = ++journey.req, stale = () => id !== journey.req;
   const setMsg = (msg: string, retry = false) => {
     Object.assign(sheet, { msg, retry });
@@ -511,7 +550,8 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
   else if (showResults && sheetDetent === 'low') placeSheet('mid', true);
   [vehMarker, nowMarker].forEach((m) => m.remove());
   setRoute([]);
-  if (!keepQuery) flyTo(r.lngLat, 14);
+  // To the destination only while the start is not known: from the plan on, both are in view
+  if (!keepQuery && !journey.origin) waitFix ? setTimeout(() => !stale() && !journey.origin && flyTo(r.lngLat, 14), LOOK_THERE_MS) : flyTo(r.lngLat, 14);
   [journey.progressTimer, journey.liveTimer].forEach(clearInterval);
   Object.assign(journey, { progressTimer: setInterval(tick, 5000), liveTimer: setInterval(livePoll, 30000) });
   vehStop();
@@ -527,6 +567,7 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
     if (journey.origin) {
       planOpened();
       setMsg('Finding a connection…');
+      if (sheetDetent === 'low' && !restore && !following && innerHeight >= 520) placeSheet('mid', true); // as with a start known at once
     }
   }
   if (!journey.origin) {
@@ -549,23 +590,25 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
     return;
   }
   askedStartFor = null;
+  // Not before the home sheet, which hears of the journey in a microtask, has kept its own view for Back and given its space free
+  if (!keepQuery && !following) ((a) => queueMicrotask(() => !stale() && fitEnds(a, r.lngLat)))(journey.origin.ll);
   const join = journey.join;
   if (join) joinPlanned();
   const from = journey.origin.ll, asked = journey.origin.query || journey.query, via0 = journey.via;
-  const planVia = (v: typeof via0) => join ? joinPlans(from, r, join.friend) : KanteJourney.plans(from, r, asked, shared && { rides: shared.rides, core: shared.core }, v);
+  const planVia = (v: typeof via0) => join ? joinPlans(from, r, join.friend) : on ? planAboard(on, r, v) : KanteJourney.plans(from, r, asked, shared && { rides: shared.rides, core: shared.core }, v);
   const early = via0 && !KANTE.ok() ? planVia(via0) : null; // beside GetMeta, not after it; kept unless the engine turns out not to take a via place
   if (early) {
     early.catch(() => {});
     await KANTE.ready(true);
     if (stale()) return;
   }
-  const noVia = !!journey.via && KANTE.ok() && (!KANTE.has('via') || !(KANTE.has('via_place') || !!journey.via.kanteId?.startsWith('st:')));
+  const noVia = !!journey.via && KANTE.ok() && (!KANTE.has('via') || !(KANTE.has('via_place') || viasOf(journey.via).every((v) => !!v.kanteId?.startsWith('st:'))));
   if (noVia) showToast("Via stops aren't available right now");
   const via = noVia ? null : journey.via;
   try {
     startPlatforms();
     const planned = early && via === via0 && (KANTE.has('via_place') || !KANTE.ok()) ? early : planVia(via);
-    warmStations(via ? [from, via.lngLat, r.lngLat] : [from, r.lngLat], asked.date);
+    warmStations([from, ...viasOf(via).map((v) => v.lngLat), r.lngLat], asked.date, planned);
     let opts = await planned;
     if (stale()) return;
     if (shared && !opts?.shared) {
@@ -596,6 +639,7 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
         break;
       }
     }
+    if (!opts && back && viaPlan?.req === id) return back();
     if (viaLeftOut(opts)) sayViaLeftOut();
     if (!opts) {
       const day = journey.query.date || swissDate(nowMs()), meta = await KANTE.ready(true).catch(() => null);
@@ -603,12 +647,17 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
       const outOfRange = !!(meta && ((meta.validFrom && day < meta.validFrom) || (meta.validTo && day > meta.validTo)));
       return showPlanFail(outOfRange ? timetableMessage(meta) : 'No public transport connection found for this trip.', false, restore);
     }
+    const found = !!(shared && opts.shared), selected = shared && !restore ? opts.shared : found ? opts.shared : opts.best;
+    if (selected) { // its line first: the list and MapLibre's own line take far longer
+      try { quickLine(stepFeatures(buildSteps(selected, r.title), false), currentTheme() === 'dark'); } catch (e) { console.warn(e); }
+      await painted();
+      if (stale()) return;
+    }
     journey.options = opts;
     if (join) {
       journey.query = opts.request.body.arriveBy ? join.query : { mode: 'dep', date: '', time: '' };
       updateWhenChip();
     }
-    const found = !!(shared && opts.shared), selected = shared && !restore ? opts.shared : found ? opts.shared : opts.best;
     if (!selected) return setMsg('The shared connection is no longer offered.');
     const nowFollowing = bodyCls.contains('following');
     Object.assign(journey, { tab: selected === opts.walk ? 'walk' : 'pt', list: !found && !(shared && !restore) && (optionCount() > 1 || !!join) && !nowFollowing });
@@ -621,15 +670,37 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
     livePoll();
   } catch (e) {
     if (stale()) return;
-    const why = engineFailure(e), days = noTimetable(e), ours = !days && !why && !KANTE?.failure(e);
+    const refusal = viaRefusal(e), why = engineFailure(e), days = noTimetable(e), ours = !days && !why && !KANTE?.failure(e);
     if (ours) console.error('Planning the journey failed:', e);
-    if (back && !days) return back();
+    if (back && !days) return (back(), void (refusal && showToast(refusal, 8000)));
     const meta = days ? await KANTE.ready(true) : null;
     if (stale()) return;
-    const msg = days ? timetableMessage(meta) : why ? engineMessage(why, 'Journeys')
+    const msg = days ? timetableMessage(meta) : refusal ? refusal : why ? engineMessage(why, 'Journeys')
       : ours ? 'Something went wrong while looking for connections.' : 'No public transport connection found for this trip.';
-    showPlanFail(msg, why !== 'off' && !days, restore, true);
+    showPlanFail(msg, why !== 'off' && !days && !refusal, restore, true);
   }
+}
+/** What is planned next leaves now, and from where you are once you are on the trip, whatever start and time were picked. */
+export function leaveFromHere(atStop = false) {
+  journey.query = { mode: 'dep', date: '', time: '' };
+  if (!searchState.tripStart || !(atStop || (tracking.track && gpsOn() && userLngLat))) return;
+  searchState.tripStart = null;
+  setField('from', '');
+  startMarker.remove();
+}
+let viaPlan: { req: number; on: Aboard | null; stop: StopCall | null; back: () => void } | null = null;
+/** Under way, plans again as the via changed from `was`: on from the vehicle you are on, else from where you are (without GPS: where you got off). With no way on, the journey
+ *  stays as it was. False when you are neither on a vehicle nor following the trip. */
+export function replanVia(was: JourneyVia | null, origin?: JourneyOrigin): boolean {
+  // (changed again before the last such plan is there: no journey is on show to tell the vehicle by)
+  const last = !journey.conn && viaPlan?.req === journey.req ? viaPlan : null, on = last ? last.on : aboardNow();
+  if (!last && !on && !(journey.conn && bodyCls.contains('following'))) return false;
+  const back = last?.back ?? ((kept) => () => (setVia(was, false), kept()))(keepShown());
+  const begun = !last && (!!on || nowMs() >= journeyStart()), stop = last ? last.stop : on?.last ?? (begun ? gotOffAt() : null);
+  if (begun) leaveFromHere(!!stop);
+  void startJourney(journey.dest!, true, stop ? { ll: ll(stop.quay?.pos), label: stopName(stop) } : origin, undefined, undefined, back, on);
+  viaPlan = { req: journey.req, on, stop, back };
+  return true;
 }
 export function retryJourney() {
   if (!journey.dest) return;

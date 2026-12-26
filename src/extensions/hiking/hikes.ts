@@ -1,4 +1,4 @@
-import { distKm, lengthKm, type LngLat } from '../../geo.ts';
+import { cumKm, distKm, lengthKm, segAt, type LngLat } from '../../geo.ts';
 export type HikePoint = [lng: number, lat: number, ele?: number];
 const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
 const unescapeXml = (s: string) => s.replace(/&(#x[0-9a-f]+|#\d+|\w+);/gi, (m, e: string) => {
@@ -76,8 +76,19 @@ export function thinHike(pts: readonly HikePoint[], max: number): HikePoint[] {
     return ele == null ? [pts[j][0], pts[j][1]] : [pts[j][0], pts[j][1], ele];
   });
 }
+export const PROFILE_POINTS = 300;
+/** Where along the trail (km) the points of its height profile are, measured (`dists`, m) along its thinned line, which cuts the bends. */
+export function profileKms(pts: readonly HikePoint[], dists: readonly number[]): number[] {
+  const at = thin(cumKm(pts), PROFILE_POINTS), short = cumKm(thin(pts, PROFILE_POINTS)), scale = short.at(-1)! / (dists.at(-1) || 1);
+  return dists.map((m) => {
+    const i = segAt(short, m * scale), span = short[i] - short[i - 1];
+    return at[i - 1] + (at[i] - at[i - 1]) * (span > 0 ? Math.min(1, (m * scale - short[i - 1]) / span) : 0);
+  });
+}
+/** Where along the trail (km) the heights of `ownHeights` are. */
+export const ownKms = (pts: readonly HikePoint[]): number[] => ((cum) => thin(cum.filter((_, i) => Number.isFinite(pts[i][2])), PROFILE_POINTS))(cumKm(pts));
 /** A file's own heights; none when they are all the same (planners write 0 for "unknown"). */
-export const ownHeights = (pts: readonly HikePoint[], max = 300): number[] =>
+export const ownHeights = (pts: readonly HikePoint[], max = PROFILE_POINTS): number[] =>
   ((hs) => (hs.some((v) => v !== hs[0]) ? thin(hs, max) : []))(pts.map((p) => p[2] ?? NaN).filter(Number.isFinite));
 export function joinParts(parts: readonly (readonly LngLat[])[]): LngLat[] {
   const left = parts.filter((p) => p.length);

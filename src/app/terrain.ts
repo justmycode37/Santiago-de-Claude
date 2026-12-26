@@ -45,7 +45,7 @@ type Internals = {
     programCache?: ProgramCache; renderToTexture: { rttSize: number } | null; context: { extTextureFilterAnisotropicMax?: number };
     _rttObjectRecyclePool?: { texture: { destroy(): void } }[]; clearRTTPool(): void; releaseRTT?(obj: { texture: { context: unknown } }): void;
   };
-  style: null | { tileManagers: Record<string, { reload(): void; getIds(): string[] } | undefined> };
+  style: null | { tileManagers: Record<string, { reload(): void; getIds(): string[]; pause?(): void; resume?(): void } | undefined> };
 };
 type TerrainInternals = {
   meshSize?: number; _meshCache?: object; exaggeration: number; qualityFactor?: number;
@@ -113,18 +113,36 @@ function drapeLean() {
 }
 export const fewerTiles = () => safely(() => map.setSourceTileLodParams(9.314, TILT_TILES));
 const warmDem = () => ((demWarm = true), safely(() => map.getLayer(SHADE) && map.setLayoutProperty(SHADE, 'visibility', 'visible')));
+// The flat map's relief is not seen, only kept for the next tilt: while the flat map zooms it asks for no tiles (a flight across the
+// country asked for those of every zoom it passed, megabytes of them), only once it rests somewhere near enough to tilt.
+let restTimer = 0, demHeld = false;
+const dem = () => internals().style?.tileManagers[DEM];
+const holdDem = (on: boolean) => void (demHeld = on, safely(() => (on ? dem()?.pause?.() : dem()?.resume?.())));
+function resting() {
+  if (map.isMoving() || map.getPitch() > 0 || map.getZoom() < FROM_ZOOM) return;
+  if (!demWarm) warmDem();
+  if (demHeld) (holdDem(false), fewerTiles()); // (`resume()` asks for the tiles of where it was held; the latter makes the map ask for those here)
+  warmArea();
+}
+const rested = () => (clearTimeout(restTimer), void (restTimer = window.setTimeout(resting, WARM_AFTER)));
+function moving() {
+  clearTimeout(restTimer);
+  queue.splice(0).forEach((u) => done.delete(u)); // what the new view needs comes first
+  [lastArea, lastPlace] = ['', ''];
+}
 const xray = () => (xrayP ||= load(import.meta.url, () => import('./xray.ts')).then((m) => m.start()).catch((e: unknown) => ((xrayP = null), console.warn(e))));
 function syncTerrain() {
   const on = map.getPitch() > 0;
   if (on === !!map.getTerrain() || !map.getSource(DEM)) return;
   if (on && !demWarm) warmDem();
-  const dem = on ? internals().style?.tileManagers[DEM] : undefined, reload = dem?.reload;
+  if (on && demHeld) holdDem(false);
+  const tiles = on ? dem() : undefined, reload = tiles?.reload;
   try {
-    if (dem && reload && dem.getIds().length) dem.reload = () => {};
+    if (tiles && reload && tiles.getIds().length) tiles.reload = () => {};
     map.setTerrain(on ? { source: DEM, exaggeration: EXAGGERATION } : null);
     if (tiltedRelief) map.setPaintProperty(SHADE, 'hillshade-exaggeration', on ? tiltedRelief : 0);
     if (on) xray();
-  } catch {} finally { if (dem && reload) dem.reload = reload; }
+  } catch {} finally { if (tiles && reload) tiles.reload = reload; }
 }
 let shaderCache: ProgramCache | null = null, shaderCompile: ((v: ProgramVariant) => object) | null = null;
 let shaderQueue: ProgramVariant[] = [], shadersWarm = false, shaderWaiting = false, lastInput = 0;
@@ -203,13 +221,15 @@ function warmArea() {
 export function start() {
   for (const [ev, fn] of [
     ['pitch', syncTerrain], ['terrain', drapeLean], ['zoomend', meshDetail],
-    ['webglcontextrestored', () => (leanPainter(), watchShaders())], ['style.load', () => (fewerTiles(), syncTerrain())],
+    ['webglcontextrestored', () => (leanPainter(), watchShaders())], ['style.load', () => (demHeld && holdDem(false), fewerTiles(), syncTerrain())],
   ] as const) map.on(ev as never, fn as never);
   leanPainter();
   watchShaders();
   const settle = () => map.getSource(DEM) && (map.off('idle', settle), fewerTiles(), setTimeout(() => {
-    [warmDem, xray, syncTerrain, () => ((shadersWarm = true), nextShader()), () => map.triggerRepaint()].forEach((f) => f());
-    map.once('idle', () => (map.on('styledata', () => styles++), map.on('idle', warmArea), warmArea()));
+    [xray, syncTerrain, () => ((shadersWarm = true), nextShader()), () => map.triggerRepaint()].forEach((f) => f());
+    map.on('styledata', () => styles++);
+    for (const [ev, fn] of [['movestart', moving], ['zoomstart', () => demWarm && !demHeld && map.getPitch() === 0 && holdDem(true)], ['moveend', rested]] as const) map.on(ev, fn);
+    resting();
   }, WARM_AFTER));
   map.on('idle', settle);
 }

@@ -38,7 +38,7 @@ function open(e: HistoryEntry, field: TripField) {
   c ? enterCategory(c) : (remove(e.id), render());
 }
 const filterFor = (field: TripField): HistoryFilter => ((unsaved) =>
-  (e) => (e.k === 'p' ? unsaved(e) : !settingRole() && field === 'to' && (e.k === 'j' || (e.k === 'c' && !journey.dest))))(notSaved());
+  (e) => (e.k === 'p' ? unsaved(e) : !settingRole() && field === 'to' && (e.k === 'j' || (e.k === 'c' && !journey.dest && !!categoryFromHistory(e.key, e.label, e.query)))))(notSaved()); // (none: its add-on is off)
 const iconOf = (e: HistoryEntry): SearchIcon =>
   (e.k === 'p' ? (Object.hasOwn(KIND, e.p.kind) && KIND[e.p.kind as SearchKind]) || KIND.other
     : e.k === 'j' ? TRIP_ICON : categoryFromHistory(e.key, e.label, e.query)?.icon || KIND.other);

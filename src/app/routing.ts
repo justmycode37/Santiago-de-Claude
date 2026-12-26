@@ -1,4 +1,5 @@
 import { dropPadding } from './map.ts';
+import { lineDrawn } from './quick-line.ts';
 import { refreshOverlays } from './overlays.ts';
 import { destMarker, startMarker } from './search.ts';
 import { clearPlacePins, render } from './search-pins.ts';
@@ -94,6 +95,7 @@ export function stationWalk(st: FootStep, plan: StationWalkPlan, asPlanned?: boo
 }
 async function routeStationWalk(st: FootStep, plan: StationWalkPlan, asPlanned?: boolean): Promise<StationWalkParts | null> {
   const lines = st.lines.map((l) => l.slice()), ends = st.ends || [], model = await Station3D.loadData(plan.key).catch(() => null);
+  if (model) await lineDrawn();
   if (model) await new Promise((done) => (document.hidden ? setTimeout(done, 0) : requestAnimationFrame(() => setTimeout(done, 0))));
   let route = null;
   if (model) try { route = stationRouter()!.route(model, plan.from, plan.to, s3Prefs(st)); } catch { route = null; }
@@ -203,7 +205,8 @@ export function rowSteps(conn: Journey, destTitle: string): JourneyStep[] {
   for (const st of own) {
     const plan = isFoot(st) && st.lines?.length ? s3Plan(st) : null;
     if (plan) void stationWalk(st as FootStep, plan, true).then((res) => {
-      if (!res || journey.options !== options) return;
+      if (!res) return;
+      if (journey.options !== options) return void rowsOf.delete(conn); // (built anew, and timed, when shown again)
       Object.assign(st, { lines: res.lines, walks: res.walks, floors: res.floors, _rowTimed: true });
       timeWalk(st as FootStep, res.walks, own);
       rowsQueued ||= requestAnimationFrame(() => {

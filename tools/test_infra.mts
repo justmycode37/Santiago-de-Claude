@@ -128,6 +128,19 @@ await testAsync('engine call(), NaN refusal, retry window, lazy load failures & 
         kOld.load();
         assert(reused && (await readyOk(kOld)) && st.sent === b + 1, 'reused & stale startup meta');
       }, 30000);
+      const planEnds = async (vias: number, ms: number) => {
+        const p = reason(kOld.plan({ via: Array.from({ length: vias }, () => ({ stayS: 0 })) })).then((r) => (/too slow/.test(r) ? 'too slow' : r));
+        for (let i = 0, was = st.sent; i < 50 && st.sent === was; i++) await drain();
+        mock.timers.tick(ms - 1);
+        const early = await Promise.race([p, new Promise((go) => setImmediate(go, 'waiting'))]);
+        mock.timers.tick(1);
+        return [early, await p];
+      };
+      await withTimers(['setTimeout'], async () => {
+        st.hang = true;
+        deepEq([await planEnds(0, 15000), await planEnds(1, 15000), await planEnds(2, 30000)], Array(3).fill(['waiting', 'too slow']), 'a plan through several vias may take 30 s');
+        st.hang = false;
+      });
       const bOff = (st.up = false, st.sent), kStartOff = await fresh('started-offline');
       await tick(10);
       st.up = true;
@@ -320,7 +333,7 @@ await testAsync('dev server safety & bundle MapLibre hash sensitivity', async ()
     server.close();
     fs.rmSync(parent, { recursive: true, force: true });
   }
-  const names = (ml: string) => bundle(false, new Map(), { lines: 'l.js', buildings: 'b.js', platforms: 'p.js', ppocr: 'o.js' }, {}, ml, new Set())
+  const names = (ml: string) => bundle(false, new Map(), { lines: 'l.js', buildings: 'b.js', platforms: 'p.js', ppocr: 'o.js', yolox: 'y.js' }, {}, ml, new Set())
     .filter((m) => m.file.endsWith('.js')).map((m) => ({
       file: m.file, ml: (typeof m.content === 'string' ? m.content : Buffer.from(m.content).toString('utf8')).includes(`${ml}/maplibre-gl.mjs`),
     }));

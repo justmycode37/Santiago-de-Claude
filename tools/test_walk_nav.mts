@@ -91,7 +91,7 @@ const stubs: [string, string[], Record<string, unknown>?][] = [
     vehShowsTrip: () => false, levelShort: String, platformOf: () => '–', platformWord: () => 'Platform', splitPlatform: () => ({}),
   }],
   ['sheet-content.ts', ['queueSheet', 'refreshList', 'renderHead'], { connStart: (c: { t0: number }) => c.t0, connEnd: (c: { t1: number }) => c.t1 }],
-  ['pill.ts', ['goToStep', 'updatePillTimes', 'keepShown'], { updateProgress: () => follow(), startJourney: () => replans.push(S.searchState.tripStart) }],
+  ['pill.ts', ['goToStep', 'updatePillTimes', 'keepShown'], { updateProgress: () => follow(), leaveFromHere: () => { if (S.tracking.track) S.searchState.tripStart = null; }, startJourney: () => replans.push(S.searchState.tripStart) }],
   ['../settings.ts', [], { SETTINGS: { prefs: () => prefs, transportations: () => [], journey: () => ({}) } }],
   ['../station3d.ts', [], {
     Station3D: { loadData: () => Promise.resolve({}), preload: nothing, setUser: nothing },
@@ -191,6 +191,8 @@ function showWalkOnly(dep: number, durationS: number, g: LngLat[], pin: LngLat, 
     walkOnly: { id: 'w', dep, arr: dep + durationS, durationS, transfers: 0, walkS: durationS, walkM: (leg.kind.value as Walk).distanceM, legs: [leg] },
   }, pin, title);
 }
+const wholeLines = () => (JS.stepFeatures(S.journey.steps, false) as Feat[]).filter((f) => f.properties.kind === 'walk' || f.properties.kind === 'ride')
+  .map((f) => JS.uncut.get(f.geometry.coordinates) ?? f.geometry.coordinates).filter((l: LngLat[]) => l.length);
 const doneLen = (stepIdx: number) => Math.round(
   (JS.stepFeatures(S.journey.steps, false) as Feat[])
     .filter((f) => f.properties.kind === 'walk' && f.properties.step === stepIdx && f.properties.done)
@@ -443,7 +445,11 @@ await testAsync('1-16: noise, parallel street, approxStart, down/cooldown, stale
   const step0 = () => S.journey.steps[0];
 
   await show(); // 1-5: noise, parallel street, approxStart/lastOn, engine down retry, cooldown
+  const whole = wholeLines();
   const sh1 = await runN(16, (k) => fix(k * 6.5, 0, NOW + (k * 6.5) / 1.3));
+  assert(sh1.at(-1)!.done > 50 && whole.length > 1, '1 walked');
+  const again = wholeLines();
+  assert(again.length === whole.length && again.every((l, i) => l.length === whole[i].length && l.every((p: LngLat, j: number) => p === whole[i][j])), '1 the lines cut where you are, whole again, of the same points');
   let t = NOW + 100 / 1.3;
   for (const [e, n] of [[105, 40], [106, 1], [110, 50], [111, 52]]) sh1.push(await fix(e, n, ++t));
   sh1.push(...await runN(22, (k) => fix(112 + k * 1.3, 0, ++t)));

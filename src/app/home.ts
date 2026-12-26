@@ -13,12 +13,13 @@ import { gpsOn, userLngLat } from './location.ts';
 import { PLATFORMS, nearestStops, openBoardById, startPlatforms } from './platforms.ts';
 import { fmtTime } from './journey-steps.ts';
 import { shortcuts } from './saved-places-ui.ts';
+import { lastWay } from './last-way-home.ts';
 import { bindSheet, chainIcon, enterSheet, h, kBadge, kBtn, kIcon, kSaid, moveSheet } from './sheet.ts';
 import { wrap } from './search.ts';
 import { layoutTop } from './trip-ends.ts';
 type Stop = { id: string; name: string; distance: number; board: BoardDeparture[] | null | undefined; asOf?: number };
 type CloseWatcherCtor = new () => EventTarget & { destroy(): void };
-const HOME_HIDE = '.plan-open,.searching,.journey-mode,.places-open,.pin-armed,.vehicle-following,.sim-mode,.hikes-open';
+const HOME_HIDE = '.plan-open,.searching,.journey-mode,.places-open,.pin-armed,.vehicle-following,.sim-mode,.hikes-open,.skiday-open';
 const noTr = <T extends HTMLElement>(el: T) => Object.assign(el, { translate: false });
 const svcBtn = (cls: string, svc: string, fn: () => void, ...kids: Parameters<typeof kBtn>[3][]) =>
   ((b) => ((b.dataset.service = svc), b))(kBtn(cls, null, fn, ...kids));
@@ -40,9 +41,9 @@ function stopRow(stop: Stop, now: number) {
   return section;
 }
 export function start() {
-  const body = document.body, list = h('div', 'home-list kj'), saved = h('div', 'home-saved', shortcuts('to', true)), wide = () => innerWidth >= 700;
+  const body = document.body, list = h('div', 'home-list kj'), saved = h('div', 'home-saved', shortcuts('to', true), lastWay), wide = () => innerWidth >= 700;
   const grip = kBtn('home-grip', null, () => settle(S.detent === 'full' ? 'low' : S.detent === 'mid' ? 'full' : 'mid'), h('span'));
-  SAVED_PLACES.KEY.onChange(() => saved.replaceChildren(shortcuts('to', true)));
+  SAVED_PLACES.KEY.onChange(() => saved.replaceChildren(shortcuts('to', true), lastWay));
   wrap.prepend(grip);
   wrap.append(saved, list);
   const Watcher = (window as Window & { CloseWatcher?: CloseWatcherCtor }).CloseWatcher;

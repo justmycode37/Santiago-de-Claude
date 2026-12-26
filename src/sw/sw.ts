@@ -80,7 +80,7 @@ async function respond(e: FetchEvent, req: Request, s: Store, key: string): Prom
   const cache = await open(s).catch(() => null), hit = cache && !FROM_SERVER.has(req.cache) ? await cache.match(key).catch(() => undefined) : undefined;
   if (hit) {
     const stored = Number(hit.headers.get(STORED_AT));
-    if (FIXED.has(s)) bg(e, touch(cache!, key, hit));
+    if (FIXED.has(s)) bg(e, touch(cache!, s, key, hit));
     else if ((stored > 0 ? Date.now() - stored : Infinity) >= s.maxAgeMs)
       bg(e, fetch(req.url, { mode: 'cors', credentials: 'omit' }).then((r) => (storable(r, s) ? put(cache!, s, key, r) : undefined)));
     return hit;
@@ -244,10 +244,17 @@ async function put(cache: Cache, s: Store, key: string, res: Response): Promise<
   sinceTrim.set(s.name, n >= TRIM_EVERY ? 0 : n);
   if (n >= TRIM_EVERY) await trim(cache, s.max, s === CODE ? await safePageFiles() : undefined).catch(noop);
 }
-async function touch(cache: Cache, key: string, hit: Response): Promise<void> {
+// The files stored last, half as many as the store may hold: its limit is far from them, so touch() leaves them where they are.
+// shortcut: with the device's storage full, put() trims a store below its limit too, by when a file was stored; it is then fetched again.
+const newest = new Map<string, Promise<Set<string>>>();
+const newestIn = (cache: Cache, s: Store) => newest.get(s.name)
+  ?? newest.set(s.name, cache.keys().then((ks) => new Set(ks.slice(-s.max / 2).map((k) => k.url)))).get(s.name)!;
+// Moves a file in use to the store's end, away from trim(). Until it is stored again it is missing: a page asking for it then
+// goes to the server, and keepPage() takes its copy for one that is not whole.
+async function touch(cache: Cache, s: Store, key: string, hit: Response): Promise<void> {
   if (touched.has(key)) return;
   touched.add(key);
-  if (Date.now() - Number(hit.headers.get(USED_AT) || hit.headers.get(STORED_AT) || 0) < TOUCH_EVERY) return;
+  if (Date.now() - Number(hit.headers.get(USED_AT) || hit.headers.get(STORED_AT) || 0) < TOUCH_EVERY || (await newestIn(cache, s)).has(key)) return;
   const now = await cache.match(key);
   if (!now || now.headers.get(STORED_AT) !== hit.headers.get(STORED_AT)) return;
   await cache.delete(key);

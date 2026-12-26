@@ -4,11 +4,12 @@
 //   node --experimental-test-module-mocks tools/test_translate_sweep.mts
 import fs from 'node:fs';
 import path from 'node:path';
+import { mock } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { PositionState } from '../src/kante-api.ts';
 import { useBackend } from '../src/store.ts';
 import { LANGUAGE } from '../src/storage-names.ts';
-import { APP_URL, SRC_URL, check, fakeModule, fakePkg, finish, group, loadMod, memStorage, namesKept, nothing, tick } from './test-util.mts';
+import { APP_URL, SRC_URL, check, fakeModule, fakePkg, finish, group, loadMod, memStorage, namesKept, nothing } from './test-util.mts';
 
 type MutRec = { type: 'childList'; addedNodes: FNode[] } | { type: 'characterData'; target: FNode } | { type: 'attributes'; target: FEl; attributeName: string };
 type Handler = (e: object) => void;
@@ -207,7 +208,17 @@ export function setupTranslateDom(extra: Record<string, unknown> = {}) {
     MutationObserver: Observer, HTMLElement: FEl, HTMLButtonElement: FButton, Element: FEl, fetch: fetched, addEventListener: nothing, removeEventListener: nothing,
     innerHeight: 800, requestAnimationFrame: (f: () => void) => f(), ...extra,
   });
-  return { body, el, asked, DE, tr, files, wait: () => tick(250) };
+  // The app's timers go by a clock that only wait() moves on, 10 ms at a time; what each step set off is done before the next.
+  mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  const mocked = setTimeout;
+  globalThis.setTimeout = ((fn: () => void, ms = 0, ...args: []) => mocked(fn, ms, ...args)) as typeof setTimeout; // (the mock never fires one set without a delay)
+  const wait = async (ms = 250) => {
+    for (let t = 0; t < ms; t += 10) {
+      mock.timers.tick(10);
+      await new Promise(setImmediate);
+    }
+  };
+  return { body, el, asked, DE, tr, files, wait };
 }
 
 export const isEntry = (url: string) => !!process.argv[1] && path.resolve(process.argv[1]).toLowerCase() === fileURLToPath(url).toLowerCase();
@@ -350,7 +361,7 @@ if (isEntry(import.meta.url)) {
   await wait();
   check(toastEl.textContent.includes(TYPED) && toastEl.querySelectorAll('[translate="no"]').some((k) => k.textContent === TYPED),
     `it shows what was typed, as written (${toastEl.textContent})`);
-  await tick(300);
+  await wait(300);
   check(srSay.textContent.includes(TYPED), `and says it (${srSay.textContent})`);
   noName('the toast', [TYPED]);
   check(/showToast\(\['Nothing found in this part of the map for', \{ asIs: `“\$\{text\}”` \}\]\)/.test(src('app/search-pins.ts')),
@@ -361,7 +372,7 @@ if (isEntry(import.meta.url)) {
   const buttons = toastEl.querySelectorAll('button').map((b) => b.textContent);
   check(toastEl.querySelectorAll('[translate="no"]').some((k) => k.textContent === VIA) && buttons.length === 2 && buttons.join() !== 'Yes,No',
     `the via asked about, as written, with Yes and No in the language picked (${toastEl.textContent})`);
-  await tick(300);
+  await wait(300);
   check(srSay.textContent === `Waren Sie schon bei ${VIA} Ja Nein Schaltflächen in der Meldung.`, `and says it, and its buttons (${srSay.textContent})`);
   noName('the via asked about', [VIA]);
   check(/showToast\(\['Have you been to', \{ asIs: `\$\{via\.title\}\?` \}\]/.test(src('app/tracking.ts')), "tracking.ts: the via's name, in the toast as it is");

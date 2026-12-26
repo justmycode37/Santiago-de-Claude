@@ -4,6 +4,7 @@ import { nowMs } from './now.ts';
 import { swissDate } from './swiss-time.ts';
 import { clamp, stationFrame, type Frame } from './geo.ts';
 import { cumLength, inRing, lineDist, segAt, segT } from './geom2d.ts';
+import { isRailLayout } from './station-layout.ts';
 export type StationRouteXY = XY | XYL;
 export type StationRouteDate = string | Date;
 export interface StationRouteStopRef { uic?: string | number | null; ref?: string | number | null; sector?: string | null; at?: XY | null }
@@ -163,9 +164,11 @@ function prepare(model: StationModel): Prepared {
       ? Math.sign(rise) * (hasInc ? Math.abs(ed.incline!) : len > 0.5 ? Math.abs(rise) / len : 1) : hasInc ? +ed.incline! : NaN;
     const vm = (k === STAIRS ? V_STAIRS : 0) | (k === ESC ? V_ESC : 0) | (ed.wheelchair === false ? V_WCF : 0)
       | ((k === RAMP || k === WALK) && isFinite(s) && Math.abs(s) > TIME.steepIncline + 1e-9 ? V_STEEP : 0);
-    [EA[e], EB[e], kind[e], L[e], dz[e], incl[e], vmask[e]] = [a, b, k, len, rise, s, vm];
+    // (one by one: destructuring is slow until the loop is compiled, and a page prepares only a station or two)
+    EA[e] = a; EB[e] = b; kind[e] = k; L[e] = len; dz[e] = rise; incl[e] = s; vmask[e] = vm;
     hd[e] = geo > 0.3 ? Math.atan2(nodes[b][1] - nodes[a][1], nodes[b][0] - nodes[a][0]) : NaN;
-    for (const [u, v, id] of ed.oneway ? [[a, b, 2 * e]] : [[a, b, 2 * e], [b, a, 2 * e + 1]]) outs[u].push(id) && ins[v].push(id);
+    outs[a].push(2 * e) && ins[b].push(2 * e);
+    if (!ed.oneway) outs[b].push(2 * e + 1) && ins[a].push(2 * e + 1);
     if (k === STAIRS || k === ESC) nodeMask[a] |= nodeMask[b] |= vm;
     parent[find(a)] = find(b);
   }
@@ -182,11 +185,12 @@ function prepare(model: StationModel): Prepared {
     box: [Math.min(...a.ring.map((p) => p[0])), Math.min(...a.ring.map((p) => p[1])), Math.max(...a.ring.map((p) => p[0])), Math.max(...a.ring.map((p) => p[1]))],
   }));
   const platforms = areas.filter((A) => A.a.kind === 'platform'), edgesOf = (test: (e: number) => boolean) => edges.flatMap((_, e) => (EA[e] !== EB[e] && test(e) ? [e] : []));
+  const areaRefs = new Map(platforms.map((A) => [A.a, platformRefs(A.a)]));
   const platKeys = edges.map((_, e) => {
     if (EA[e] === EB[e]) return null;
     const pa = nodes[EA[e]], pb = nodes[EB[e]], lv = ((pa[2] || 0) + (pb[2] || 0)) / 2, lr = Math.round(lv);
     const A = Math.abs(lv - lr) <= 0.3 ? platforms.find((X) => X.level === lr && inArea(X, (pa[0] + pb[0]) / 2, (pa[1] + pb[1]) / 2))?.a : undefined;
-    return A ? platformRefs(A) : null;
+    return A ? areaRefs.get(A)! : null;
   });
   const connEdges = (c: { kind: StationRouteConnectorKind; xy?: XY; levels?: number[]; line?: XYL[] }) => {
     if (c.kind === 'elevator' && c.xy) {
@@ -409,8 +413,8 @@ function dijkstra(Q: Query, rev: boolean) {
   const push = (key: number, val: number) => {
     let i = hk.push(key) - 1;
     hv.push(val);
-    for (let p = (i - 1) >> 1; i > 0 && hk[p] > key; i = p, p = (i - 1) >> 1) [hk[i], hv[i]] = [hk[p], hv[p]];
-    [hk[i], hv[i]] = [key, val];
+    for (let p = (i - 1) >> 1; i > 0 && hk[p] > key; i = p, p = (i - 1) >> 1) { hk[i] = hk[p]; hv[i] = hv[p]; }
+    hk[i] = key; hv[i] = val;
   };
   for (const a of rev ? Q.tIn : Q.sOut) {
     const d = (rev ? 0 : Q.trans(-1, a)) + costOf(a);
@@ -423,9 +427,9 @@ function dijkstra(Q: Query, rev: boolean) {
       for (let c = 1; c < n; i = c, c = 2 * i + 1) {
         if (c + 1 < n && hk[c + 1] < hk[c]) c++;
         if (hk[c] >= lk) break;
-        [hk[i], hv[i]] = [hk[c], hv[c]];
+        hk[i] = hk[c]; hv[i] = hv[c];
       }
-      [hk[i], hv[i]] = [lk, lv];
+      hk[i] = lk; hv[i] = lv;
     }
     if (d > dist[a]) continue;
     const v = nodeOf(a, !rev);
@@ -892,7 +896,6 @@ type LayoutPack = {
     evidence: string[]; officialSlabs?: number[]; outlineSources?: string[];
   }>;
 };
-export const isRailLayout = (key: string) => /^rail-85\d{5}$/.test(key);
 declare const __STATION_LAYOUTS__: string | undefined;
 const LAYOUTS = typeof __STATION_LAYOUTS__ === 'string' ? __STATION_LAYOUTS__ : 'stations3d/layouts', layoutPacks = new Map<string, Promise<LayoutPack>>();
 const EVIDENCE_NOTES: [string, string][] = [
@@ -940,7 +943,7 @@ export async function loadRailLayout(key: string) {
     if (kind === 'room') solid.rooms.push({ level, ring, name, height, z: zAt(level), kind });
     else solid.shell.push({ kind, ring, holes, name, base: kind === 'roof' ? zAt(level) + height - 0.35 : zAt(level), top: zAt(level) + height });
   (win.STATION3D ||= {})[key] = {
-    ...common, bbox: data.bbox, uics: [uic], areas: [], tracks: [], connectors: [], shell: [], stops: [], entrances: [], pois: [], graph: { nodes: [], edges: [] },
+    ...common, bbox: data.bbox, uics: [uic], areas: [], tracks: [], connectors: [], stops: [], entrances: [], pois: [], graph: { nodes: [], edges: [] },
     layoutNote: [EVIDENCE_NOTES.find(([tag]) => hasEv(tag))?.[1] ?? 'Platform outlines unavailable · Boarding locations shown',
       ...(data.outlineSources?.some((s) => s.includes('swissTLM3D')) ? ['Includes swissTLM3D'] : []),
       'Heights are schematic', ...(hasEv('construction') ? ['Includes track mapped under construction'] : [])].join(' · '),

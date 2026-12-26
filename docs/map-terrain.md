@@ -15,7 +15,9 @@ each end, flat or tilted.
   terrain mesh. Directional hillshading reveals slopes on the tilted vector map. Satellite imagery carries its own
   shadows. At zero pitch, hillshading switches off while the elevation source stays loaded for the next tilt: from
   1.5 s after the map first settles (`warmDem()`), not before, so its tiles (some 200 kB for a phone's screen) do not
-  hold up the first map. A tilt before that loads them at once.
+  hold up the first map. A tilt before that loads them at once. While the flat map zooms the source is held (`holdDem()`)
+  and asks for nothing: a flight across the country fetched megabytes of terrain at every zoom it passed. 1.5 s after the
+  map comes to rest, from zoom 12, it goes on.
 - **A coarser terrain grid.** MapLibre draws each terrain tile as a 128 × 128 grid (33,000 triangles). The terrain
   model is coarser than that at street level, so the grid is 16 from zoom 15 and 32 further out, on the 512 px drape
   tiles below: about 50 m a square at zoom 15 (its `Terrain.meshSize`; MapLibre has no option for it, and the app pins
@@ -65,7 +67,7 @@ each end, flat or tilted.
   shading, casing, arrows) is put away while tilted. That is done by layers with fixed filters whose width (or, for
   the arrows, a screen shift) is set to nothing: a change of a layer's filter, visibility or of a paint value read
   from the features would make MapLibre lay the whole route out again in its worker (`journey-map.ts tiltRoute`).
-- **The local terrain, fetched ahead:** whenever the map settles somewhere new (from zoom 12), `terrain.ts`
+- **The local terrain, fetched ahead:** 1.5 s after the map settles somewhere new (from zoom 12; what is still waiting is dropped when it moves on), `terrain.ts`
   (`areaTiles()`) quietly fetches the terrain tiles the first tilted view of that place draws, two at a time:
   MapLibre's coarse tile (zoom 5, which it asks for at every first tilt), the 3 × 3 round the middle at the zoom it
   draws the terrain at near (one coarser than the map), and one zoom lower the tiles under those and two tiles
@@ -168,7 +170,8 @@ streamed at runtime from swisstopo's 3D Tiles. Nothing of them is shipped with t
   before the frame; a building's pixels over it are left out in a 4 × 4 pattern (up to 70%), so the route shows as
   through frosted glass. Only the route within 1.43 loading radii of the middle of the map goes in (as far as buildings
   stand, and the third of a radius the middle may move before it is worked out again), worked out off the frame (in
-  `pick()`) when the route or the land changes, the middle moves a third of the radius or the radius grows. Its
+  `pick()`) when the route or the land changes, the middle moves a third of the radius or the radius grows. A route drawn
+  again only because you are further along it keeps the mask: the lines are compared whole (`uncut`), not cut where you are. Its
   heights are put in the scale of its origin's latitude. With Zürich–Lausanne (224 km) shown, tilted over Bern at
   4× CPU slowdown, the mask's worst frame took 134–229 ms (the whole journey, again for every tile of the land); now
   1–5 ms, 0.1–0.2 ms a frame on average, and a rebuild 3–5 ms off the frame. The mask is one byte a pixel (R8), and is

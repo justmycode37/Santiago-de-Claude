@@ -1,6 +1,6 @@
 import {
   addWalkJoins, askedAt, beside, buildLegs, cosLat, dedupPoints, dijkstra, distM, downAt, inBox, JOIN_M, lengthM, liftRide,
-  makeVertices, mergeLegs, pickRouteOptions, REACH_M, RIDE_DOWN, SKI_DIFFICULTIES, SKI_PACE, sortAreas, spatialGrid, swissParts,
+  makeVertices, mergeLegs, pickRouteOptions, REACH_M, RIDE_DOWN, SKI_DIFFICULTIES, SKI_PACE, sortAreas, spatialGrid, STATION_M, swissParts,
   valleyStop, viaOnLifts, type Box, type LngLat, type SkiArea, type SkiDifficulty, type SkiLift, type SkiPiste, type SkiPlace,
 } from '../sport-core.ts';
 export {
@@ -82,6 +82,27 @@ export function skiTimes(area: SkiArea, froms: LngLat[], to: LngLat, prefs: Pref
     return s;
   });
 }
+/** How much of the area each start gets to on skis and lifts: its runs in km, its lifts, and the km skied from there with no lift (a valley: about none). */
+export function skiReach(area: SkiArea, froms: LngLat[], prefs: Prefs): { km: number; lifts: number[]; downKm: number }[] {
+  const { pts, out, nl, S, within } = graph(area, area.b.slice(0, 2) as LngLat, prefs), n = pts.length, FOOT = n + 2;
+  // At the top of a gondola or cable car, the next lift can be a short walk through the village away (Unterterzen, Weglosen, Betten).
+  for (const l of area.lifts) if (RIDE_DOWN.has(l.k) && l.c.length > 1) {
+    const top = l.c.at(-1)!;
+    within(top, 1, (i) => within(top, REACH_M, (j, m) => out[i].push({ to: FOOT + j, s: m, m, f: -1, c: [pts[i], pts[j]] })));
+  }
+  const reached = (allow?: (e: Edge) => boolean) => ((best) => {
+    const lifts = new Set<number>();
+    let m = 0;
+    for (let v = 0; v < n; v++) if (Math.min(best[v], best[FOOT + v]) < Infinity)
+      for (const e of out[v]) if (e.f >= nl) m += e.m; else if (e.f >= 0) lifts.add(e.f);
+    return { km: m / 1000, lifts: [...lifts] };
+  })(dijkstra(out, S, -1, allow).best);
+  return froms.map((from) => {
+    out[S] = [];
+    within(from, STATION_M, (i, m) => out[S].push({ to: i, s: m, m, f: -1, c: [from, pts[i]] }));
+    return { ...reached(), downKm: reached((e) => e.f < 0 || e.f >= nl).km };
+  });
+}
 export const areasAt = <A extends { id: string; b: Box }>(list: A[], loaded: Map<string, SkiArea>, p: LngLat, m = 0): A[] =>
   ((k) => sortAreas(list, p, m, (a) => ((d) => Math.min(Infinity, ...(d ? [...d.lifts, ...d.pistes] : [])
     .flatMap((w) => w.c.map((c) => ((c[0] - p[0]) * k) ** 2 + (c[1] - p[1]) ** 2))))(loaded.get(a.id))))(cosLat(p[1]));
@@ -112,13 +133,13 @@ export function onMap(m: PisteMap, p: LngLat): [number, number] | null {
   return x >= 0 && x <= m.w && y >= 0 && y <= m.h ? [x, y] : null;
 }
 export function pickMap(maps: Record<string, AreaMaps>, ids: string[], p: LngLat): { id: string; m: PisteMap | MapLink } | null {
+  if (!maps[ids[0]]) return null; // a practice lift (Bünda) is not on the big neighbour's painting
   let first: { id: string; m: PisteMap | MapLink } | null = null, best: { id: string; m: PisteMap | MapLink } | null = null, bd = Infinity;
   const k = cosLat(p[1]);
-  for (const id of ids) for (const m of [maps[id] ?? []].flat()) {
+  for (const id of ids) if (!best) for (const m of [maps[id] ?? []].flat()) {
     if (id === ids[0]) first ??= { id, m };
     if (!('p' in m) || !onMap(m, p)) continue;
-    const avg = (i: number) => m.p.reduce((s, q) => s + q[i], 0) / m.p.length;
-    const d = ((avg(0) - p[0]) * k) ** 2 + (avg(1) - p[1]) ** 2;
+    const d = Math.min(...m.p.map((q) => ((q[0] - p[0]) * k) ** 2 + (q[1] - p[1]) ** 2));
     if (d < bd) [bd, best] = [d, { id, m }];
   }
   return best ?? first;

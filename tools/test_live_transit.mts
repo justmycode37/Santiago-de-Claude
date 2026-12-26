@@ -1,6 +1,6 @@
 // Live transit tests: ride detection, live vehicle glide/layout/roads/tunnels/MVT, GPS filter, vehicle picker, single-flight fetch, line colors & alight buzz.
 import { create } from '@bufbuild/protobuf';
-import { RIDE_DETECT, RIDE, type RideCandidate, type RideFix, type RideSeen } from '../src/app/ride-detect.ts';
+import { RIDE_DETECT, RIDE, passes, type RideCandidate, type RideFix, type RideSeen } from '../src/app/ride-detect.ts';
 import {
   KANTE_LIVE, VehicleLayout, groupLines, legNow, lengthOf, lineMatches, lineQuery, makeOf, mergeAnswer,
   nearestVehicle, oneAtATime, repaintDue, tripPoint, type LayoutVehicle,
@@ -127,6 +127,18 @@ test('vehicleTimeAt, stillness, off-plan rides, planned/ambiguous rides, confirm
     && pace60((t) => east(0.2 + 0.0013 * (t - T0))) === 'walk' && pace60(() => east(0.2)) === 'still' && rnk(tenTr, [ten], now).pace === 'vehicle'
     && vehicleKmAt(ten.stops, T0 - 60) === 0 && Math.abs(vehicleKmAt(ten.stops, T0 + hopS / 2)! - 0.25) < 1e-9 && vehicleKmAt(ten.stops, T0 + hopS + 5) === 0.5
     && vehicleKmAt(ten.stops, T0 + 8 * (hopS + DWELL) + 600) === null && rnk(tenTr, [trip('x', 'B 10', T0 + 600)], now).ranked.length === 0);
+  // Planned rides matched on their own, the others later: decided as all at once
+  for (const [fs, plan, others, t] of [[ride80, [plan80], [run], now], [fxPlan, [p0], [trip('c', 'B 10', T0 + 20)], now], [track(T0 - 20, now, onTrip(whole)), [slice], [whole], now], [fxC, [pC], [oC], T0 + 160]] as const) {
+    const ms = t * 1000, win = recentFixes(fs, ms), { fitsOf, choose } = RIDE_DETECT;
+    eq([choose(fitsOf(win, [...plan], ms)), choose([...fitsOf(win, [...plan], ms), ...fitsOf(win, [...others], ms)])], [decide(fs, [...plan], ms), decide(fs, [...plan, ...others], ms)]);
+  }
+  // Beside the end of a way, as far as it may be, is still on it
+  const kms = ten.path.map((_, i) => i * 0.05);
+  for (const p of [east(-0.0395), east(2, 0.0395), east(4.0395)]) eq([passes(ten.path, kms, p, 40).length, passes(ten.path, kms, p, 35).length], [1, 0]);
+  eq(['planned', 'none'], [0.0395, 0.045].map((n) => dk(track(T0 - 20, now, (t) => east(kmAt(p0, t), n), 0, 10), [p0], now)));
+  // Out and back past the middle of pieces 31 and 96: two passes, though nothing between (blocks 1 and 2) is measured
+  const out = Array.from({ length: 129 }, (_, i) => east(6.4 - Math.abs(64 - i) * 0.1)), outKm = out.map((_, i) => i * 0.1);
+  eq(passes(out, outKm, east(3.15), 40).map((x) => Math.round(x.km * 100) / 100), [3.15, 9.65]);
 });
 
 group('Live vehicles: glide, layout, roads & vector tiles');

@@ -6,7 +6,7 @@ A Swiss community event map and public transport journey planner. Team project f
 
 ## Features
 
-- **Journey planner & live tracking**: Plans Swiss public transport and walking trips via the team's [Kante engine](kante/README.md) ([details](docs/journeys.md)) with route alternatives, a route from the tram or bus you are already on ([details](docs/journeys.md#already-on-board-srcapponboardts)), exact train platforms (Gleis) and bus/tram stop edges (Kante), live vehicle tracking, delay/platform updates, GPS route following with the map turned the way you face ([details](docs/journeys.md#which-way-you-face-and-the-map-following-you)), and SBB ticket links.
+- **Journey planner & live tracking**: Plans Swiss public transport and walking trips via the team's [Kante engine](kante/README.md) ([details](docs/journeys.md)) with route alternatives, a route from the tram or bus you are already on ([details](docs/journeys.md#already-on-board-srcappsheet-contentts)), exact train platforms (Gleis) and bus/tram stop edges (Kante), live vehicle tracking, delay/platform updates, GPS route following with the map turned the way you face ([details](docs/journeys.md#which-way-you-face-and-the-map-following-you)), and SBB ticket links.
 - **Less outside**: a switch for cold or wet days that picks the journey with the least time waiting and walking outside, for little more time, and says how many minutes each journey keeps you outside ([details](docs/less-outside.md)).
 - **3D station navigation** (add-on): Interactive 3D models of 235 stations (the largest in Switzerland and most of canton Zürich; listed in [docs/station3d-solid.md](docs/station3d-solid.md)) shown as one building at true heights, with the indoor transfer route step by step, a play-through of the walk and the step following your position ([details](docs/station3d-solid.md)), and the trains, trams and buses you board or leave as holograms at the platform: the coach chosen for the shortest walk at both ends, its classes, and how full it will be ([details](docs/train-formation.md)).
 - **Tilted map**: Double-tap to tilt: the land in 3D (hills, valleys, mountains), every building with its real roof (train stations among them), your walk through stations at its floors' heights, live vehicles in 3D on the land and trains and rides under it in tunnels, and an icon at each end of road tunnels ([details](docs/map-terrain.md)).
@@ -72,7 +72,7 @@ Copy `config.example.js` to `config.js` (gitignored) to point `kanteUrl` at a lo
 
 ## Other components
 
-- [`ios/`](ios/README.md) — Santiago, the app rewritten natively in Swift (SwiftUI, MapKit) as an Xcode project.
+- [`ios/`](ios/README.md) — Santiago, the app rewritten natively for iPhone in Swift (SwiftUI, MapLibre, Metal) as an Xcode project.
 - [`kante/`](kante/README.md) & [`deploy/`](deploy/README.md) — Rust journey planner and live-tracking engine ([live API docs](kante/docs/LIVE-API.md)) and server deployment setup.
 - [`docs/`](docs/places-data.md) — Detailed documentation for place and amenity datasets.
 - [`archive/`](archive/README.md) — Earlier experiments, benchmarks, research notes, the pitch film and slides, with links to older snapshots.
