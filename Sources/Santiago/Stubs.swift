@@ -6,8 +6,22 @@ nonisolated enum GroundPages {
     static func rect(_ k: TileKey) -> MercatorRect { let n = Double(1 << Int(k.level)); return MercatorRect(west: Double(k.x) / n, north: Double(k.y) / n, east: Double(k.x + 1) / n, south: Double(k.y + 1) / n) }
 }
 nonisolated enum WorldWay: Sendable { case rail, road, path, rope }
-nonisolated enum BridgeIndex {
-    static func key(_ p: CLLocationCoordinate2D, _ level: Int) -> TileKey { let n = Double(1 << level); return TileKey(level, Int(LocalFrame.x(p.longitude) * n), Int(LocalFrame.y(p.latitude) * n)) }
+nonisolated enum LandmarkIndex {
+    struct End: Decodable, Sendable, Equatable {
+        /// The first eight digits of the piece's id; whether it is the beginning of its line (0) or its end.
+        let piece: String, end: Int
+        /// To the edges of the deck, and to those of the street or the track on it (0: a path is as wide as its deck).
+        let deck: SIMD2<Double>, way: SIMD2<Double>
+        /// How much higher than the end of the survey's line it is at its left edge, at the way's, in the middle, at the way's right edge, and at its own.
+        var rise: [Double]? = nil
+        /// That in the middle 8 m before the end, if it is another there.
+        var back: Double? = nil
+        /// Metres the deck goes on beyond the line; how much the way behind it turns to the left in a metre (nil: as the line does).
+        var on: Double? = nil, bend: Double? = nil
+        /// By this it is found: the piece, and which of its ends.
+        static func key(_ piece: UInt32, _ end: Int) -> UInt64 { UInt64(piece) << 1 | UInt64(end) }
+        var key: UInt64? { UInt32(piece, radix: 16).map { Self.key($0, end) } }
+    }
 }
 nonisolated enum LandTree { static let share = 0.7, fade = 0.25 }
 nonisolated struct TileKey: Hashable, Sendable { var level: Int32, x: Int32, y: Int32; init(_ level: Int, _ x: Int, _ y: Int) { (self.level, self.x, self.y) = (Int32(level), Int32(x), Int32(y)) } }
