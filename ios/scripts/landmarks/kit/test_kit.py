@@ -55,6 +55,12 @@ class Kit(unittest.TestCase):
         z = np.full((40, 40), 10.0); z[:, 20:26] = 12.0; z[:, 26:] = np.nan  # (a parapet at the rim, nothing beyond it)
         for x, h in ((2.6, 12.0), (1.6, 12.0), (0.5, 10.0), (3.7, 0.0)): self.assertEqual(check.highest(z, 0, 0, 0.1, x, 2.0), h)
 
+    def test_a_rail_too_thin_for_the_grid_is_a_top_all_along(self):
+        import check
+        rail = np.array([[(0, 0, 5), (40, 0, 9), (0, 0.05, 5)]], float)      # it rises from 5 to 9 m
+        self.assertAlmostEqual(check.crest(rail, 20.0, 0.6), 7.0 + 0.1 * np.sqrt(0.8 ** 2 - 0.6 ** 2), delta=0.01)
+        self.assertEqual(check.crest(rail, 20.0, 1.0), 0.0); self.assertEqual(check.crest(rail, 43.0, 0.0), 0.0)
+
     def test_file(self):
         def L(lod): b = build.Builder(lod); b.box(-3, -2, 500, 3, 2, 510, 'bern', top='slate'); b.lathe(0, 0, [(1, 510), (0, 512)], 'copper'); return slm.level(b)
         levels = [L(0), L(1), L(2)]

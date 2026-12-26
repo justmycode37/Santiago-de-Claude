@@ -315,10 +315,10 @@ class Bridge:
 
     def beam(m, b, p, q, w, h, mat, caps=True): b.beam(m.line.P(*p), m.line.P(*q), w, h, mat, caps=caps)
 
-    def rail(m, b, s0, s1, o, h=1.05, step=2.5, mat='steel', base=0.0, rows=(1.0, 0.5), w=0.07, z=None):
-        """A railing `base` metres over the deck: near all of it, further away its upper bar."""
+    def rail(m, b, s0, s1, o, h=1.05, step=2.5, mat='steel', base=0.0, rows=(1.0, 0.5), w=0.07, z=None, more=()):
+        """A railing `base` metres over the deck: near all of it, further away its upper bar. more: places where it follows a height of its own."""
         if b.lod == 2: return
-        z0, f0 = z or m.z, o if callable(o) else (lambda s: o); ss = m.stations(b, s0, s1); F, H = [f0(s) for s in ss], [z0(s) for s in ss]; f, z = (lambda s: float(np.interp(s, ss, F))), (lambda s: float(np.interp(s, ss, H)))  # (the posts stand where the bars run, straight from station to station)
+        z0, f0 = z or m.z, o if callable(o) else (lambda s: o); ss = m.stations(b, s0, s1, more=[s for s in more if s0 < s < s1]); F, H = [f0(s) for s in ss], [z0(s) for s in ss]; f, z = (lambda s: float(np.interp(s, ss, F))), (lambda s: float(np.interp(s, ss, H)))  # (the posts stand where the bars run, straight from station to station)
         for r in rows if b.lod == 0 else rows[:1]:
             e = w / 2 if b.lod == 0 else 0.07; m.run(b, ss, lambda s: [(f(s) - e, z(s) + base + h * r - 2 * e), (f(s) + e, z(s) + base + h * r - 2 * e), (f(s), z(s) + base + h * r)], mat, ends=False, crease=0)
         if b.lod == 0:

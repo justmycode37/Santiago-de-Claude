@@ -51,7 +51,7 @@ def build(b):
             m.shaft(b, [(None, p - a, p + a, c - 4.72, c + 4.72), (d - 13.6, p - a, p + a, c - 4.72, c + 4.72), (d - 10.6, p - a, p + a, c - 6.05, c + 6.05)] if b.lod < 2 else [(None, p - a, p + a, c - 4.72, c + 4.72), (d - 11, p - a, p + a, c - 5.8, c + 5.8)], STONE)
             for e in (-1, 1):
                 m.shaft(b, [(d - 11.6, p - a, p + a, *side(e, 0.05, 5.6)), (d - 2.4, p - a, p + a, *side(e, 6.3, 10.35)), (d - 0.6, p - a, p + a, *side(e, 6.95, 10.95)), (d + 1.0, p - a, p + a, *side(e, 6.9, 10.75)), (d + 22.4, p - a, p + a, *side(e, 0.0, 3.05))], STONE, cap=False)
-            m.shaft(b, [(d + 20.6, p - a, p + a, c - 3.7, c + 3.7), (d + 22.4, p - a, p + a, c - 3.05, c + 3.05), (d + 26.2, p - a, p + a, c - 2.6, c + 2.6), (d + 38.3 + (0 if p < 400 else -0.9), p - a, p + a, c - 1.72, c + 1.72)] if b.lod < 2 else [(d + 20.6, p - a, p + a, c - 3.6, c + 3.6), (d + 38, p - a, p + a, c - 1.72, c + 1.72)], STONE, bottom=True)
+            m.shaft(b, [(d + 20.6, p - a, p + a, c - 3.7, c + 3.7), (d + 22.4, p - a, p + a, c - 3.05, c + 3.05), (d + 26.2, p - a, p + a, c - 2.6, c + 2.6), (d + (37.7 if p < 400 else 37.4), p - a, p + a, c - 1.72, c + 1.72)] if b.lod < 2 else [(d + 20.6, p - a, p + a, c - 3.6, c + 3.6), (d + 38, p - a, p + a, c - 1.72, c + 1.72)], STONE, bottom=True)
     with b.part('stays'):
         for p, c in PYLONS:
             for i in range(7) if b.lod < 2 else (0, 2, 4, 6):
@@ -60,7 +60,7 @@ def build(b):
                     for o, q in ((-left(s) + 1.15, c - 1.3), (right(s) - 1.15, c + 1.3)): e = 0.17 if b.lod < 2 else 0.3; m.beam(b, (p + k * 1.9, q, z(p) + h), (s, o, z(s) + 0.1), e, e, 'white-metal', caps=False)
     with b.part('windscreens'):
         for s0, s1 in ((46.0, 322.4), (326.7, 518.4), (522.8, 697.0)):
-            for e in (-1, 1): m.rail(b, 5.0 if e < 0 and s0 < 50 else s0, s1, (lambda s: -left(s) + SCREEN) if e < 0 else (lambda s: right(s) - SCREEN), 2.75, 6.0, rows=(1.0, 0.66, 0.33), w=0.09)
+            for e in (-1, 1): m.rail(b, 5.0 if s0 < 50 else s0, s1, (lambda s: -left(s) + SCREEN) if e < 0 else (lambda s: right(s) - SCREEN), 2.75, 6.0, rows=(1.0, 0.66, 0.33), w=0.09)
     with b.part('roof'):
         o0, o1 = -9.6, 9.05; t = lambda s: z(s) + roof(s)
         m.run(b, m.stations(b, 697.2, 858.0, None, [s for s, _ in ROOF[1:-1]]), lambda s: [(o0, t(s) - 0.3), (o0 + 0.6, t(s) - 0.5), (o1 - 0.6, t(s) - 0.4), (o1, t(s) - 0.15), (o1 - 0.2, t(s) + 0.13), (0.0, t(s)), (o0 + 0.2, t(s) - 0.05)], 'aluminium')   # (not 'steel': from above so dark a tone looks like a road)

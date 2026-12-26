@@ -205,7 +205,11 @@ def supports(m, tris, given=(), high=3.0, step=0.25, low=0.2, reach=2.5):
         return out
     found = [q for q in rows(inside(np.arange(m.s0, m.s1, step), high), 0.6) if q[1] - q[0] > 0.2 and len(inside(np.arange(q[0] - reach, q[1] + reach, step), low))]
     for x in given:
-        if not any(a <= x <= b for a, b in found): near = x + np.arange(-0.75, 0.76, 0.05); found += rows(inside(near, high / 3), 0.6) if len(inside(near, low)) else []
+        if any(a <= x <= b for a, b in found): continue
+        near = x + np.arange(-0.75, 0.76, 0.05); found += rows(inside(near, high / 3), 0.6) if len(inside(near, low)) else []; soil = float(m.land(*m.line.P(x, 0, 0)[:2]))
+        if m.z(x) - soil <= 1.5:                                    # (an end that lies on the ground, too low to look through under it: its block has to reach into the ground)
+            v = tris.reshape(-1, 3); s, o = map(np.asarray, m.line.to(v[:, 0], v[:, 1])); k = (abs(s - x) < 3) & (abs(o) < 3)
+            if k.any() and v[k, 2].min() < soil - 0.5: found.append([x, x])
     return sorted(found)
 
 
@@ -241,6 +245,14 @@ def highest(z, x0, y0, step, x, y, within=0.5):
     return float(np.nanmax(part)) if np.isfinite(part).any() else 0.0
 
 
+def crest(tris, x, y, within=0.8):
+    """The highest place of the model's edges within so many metres of (x, y): on a long bridge the grid is too coarse for a rail, and its corners lie far apart."""
+    p = tris[(tris[:, :, 0].min(1) < x + within) & (tris[:, :, 0].max(1) > x - within) & (tris[:, :, 1].min(1) < y + within) & (tris[:, :, 1].max(1) > y - within)]
+    a = p.reshape(-1, 3) - (x, y, 0); d = np.roll(p, -1, 1).reshape(-1, 3) - (x, y, 0) - a; A, B, C = (d[:, :2] ** 2).sum(1), (a[:, :2] * d[:, :2]).sum(1), (a[:, :2] ** 2).sum(1) - within ** 2
+    flat = A < 1e-12; r = np.sqrt(np.maximum(0, B * B - A * C)); t0, t1 = np.where(flat, 0, np.clip((-B - r) / np.where(flat, 1, A), 0, 1)), np.where(flat, 1, np.clip((-B + r) / np.where(flat, 1, A), 0, 1)); on = np.where(flat, C <= 0, (B * B >= A * C) & (t1 > t0))
+    return float(np.maximum(a[:, 2] + t0 * d[:, 2], a[:, 2] + t1 * d[:, 2])[on].max()) if on.any() else 0.0
+
+
 def main():
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); a.add_argument('id'); a.add_argument('--out'); a = a.parse_args(); t = Truth(a.id); T = slm.read(fr.OUT / f'{a.id}.slm')['levels'][0]['tris'].astype(np.float64); r = t.l['radius']; mod = module(a.id); res = {}
     lo, hi = T.reshape(-1, 3).min(0), T.reshape(-1, 3).max(0); step = max(0.1, math.sqrt((hi[0] - lo[0] + 4) * (hi[1] - lo[1] + 4) / 9e6)); nx, ny = int((hi[0] - lo[0] + 4) / step), int((hi[1] - lo[1] + 4) / step); gx, gy = np.meshgrid(lo[0] - 2 + np.arange(nx) * step, lo[1] - 2 + np.arange(ny) * step); land = t.height(gx.ravel(), gy.ravel()).reshape(gx.shape)
@@ -250,7 +262,7 @@ def main():
     zm = above(T); mask = np.isfinite(zm) & (zm > land + 1.5); mask = ndimage.binary_opening(mask, iterations=2); ax, ay, tr = t.l.get('axis') or (0, 0, 0); c, s = math.cos(math.radians(tr)), math.sin(math.radians(tr)); own = lambda P: ((P[:, 0] - ax) * c + (P[:, 1] - ay) * s, -(P[:, 0] - ax) * s + (P[:, 1] - ay) * c)
     pt = t.points
     if pt:
-        P, cl = pt['xyz'].astype(np.float64), pt['cls']; roofs = P[np.isin(cl, (6, 17))]; ix, iy = ((P[:, 0] - gx[0, 0]) / step).round().astype(int), ((P[:, 1] - gy[0, 0]) / step).round().astype(int); ok = (ix >= 0) & (iy >= 0) & (ix < nx) & (iy < ny) & np.isin(cl, (1, 6, 17, 0, 9)); ix, iy, P = ix[ok], iy[ok], P[ok]; grown = ndimage.binary_dilation(mask, iterations=6); k = grown[iy, ix] & (P[:, 2] > land[iy, ix] + 1); P, ix, iy = P[k], ix[k], iy[k]; ox, oy = own(P)
+        P, cl = pt['xyz'].astype(np.float64), pt['cls']; roofs = P[np.isin(cl, (6, 17))]; ix, iy = ((P[:, 0] - gx[0, 0]) / step).round().astype(int), ((P[:, 1] - gy[0, 0]) / step).round().astype(int); ok = (ix >= 0) & (iy >= 0) & (ix < nx) & (iy < ny) & np.isin(cl, (0, 1, 6, 9, 17, *((15, 27) if 'bridge' in t.l else ()))); ix, iy, P = ix[ok], iy[ok], P[ok]; grown = ndimage.binary_dilation(mask, iterations=6); k = grown[iy, ix] & (P[:, 2] > land[iy, ix] + 1); P, ix, iy = P[k], ix[k], iy[k]; ox, oy = own(P)
         for i in getattr(mod, 'IGNORE', []): out, why = ignored(i, ox, oy, P[:, 2]); k = ~out; P, ix, iy, ox, oy = P[k], ix[k], iy[k], ox[k], oy[k]; print(f"  left out: {out.sum()} points, {why or 'NO REASON GIVEN'}"); roofs = roofs[~ignored(i, *own(roofs), roofs[:, 2])[0]]
         if hasattr(mod, 'WIRES'):
             from kit.bridge import Bridge
@@ -269,6 +281,7 @@ def main():
             if Z[y, x] - low < 2.0: continue
             i = np.nonzero((jy == y) & (jx == x))[0]; q = P[i[np.argmax(P[i, 2])]];  near = np.hypot(V[:, 0] - q[0], V[:, 1] - q[1]) < 1.3
             zz = max([highest(zt, gx[0, 0], gy[0, 0], step, q[0], q[1])] + ([V[near, 2].max()] if near.any() else []))
+            if 'bridge' in t.l and zz < q[2] - LIMITS['top']: zz = max(zz, crest(T[counted(ign, *own(T.mean(1)), T[:, :, 2].max(1))].astype(np.float64), q[0], q[1]))
             if 'bridge' in t.l and abs(zz - q[2]) > LIMITS['top']:
                 k = np.hypot(P[:, 0] - q[0], P[:, 1] - q[1]) < 0.9; high = max(0.8, q[2] - max(low, bridge.z(float(bridge.line.to(q[:1], q[1:2])[0][0])) + 1.0)); thin = (k & (P[:, 2] > q[2] - 0.6 * high)).sum() < 8  # (it begins at the parapet)
                 why = 'on its stays, and not further than that from the model\'s' if stays is not None and stays.query(q)[0] < LIMITS['top'] else passing(bridge, q, P, hasattr(mod, 'WIRES')) or (
