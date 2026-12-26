@@ -105,6 +105,9 @@ enum WorldScenes {
             if let bus = SlipRide(nearest: place, before: before) { app.map.add(VehicleLayer(source: bus)) }
             await show(app, at)
         },
+        // Many places in one start of the app, for pictures from outside: `world-tour:20;46.45258,6.89738,19,58,130,75;47.5566,7.6147,18.2,52,0,,dark`. After so many seconds at a place its number is in the
+        // file `tour` in the app's temporary folder, and once that is taken away it goes on to the next one. A sixth number as in `world-bus`, `dark` as the last word.
+        "world-tour": { app, at in await tour(app, at) },
         "world-traffic-meter": { app, at in await trafficMeter(app, at) },
         // Every cableway within 5 km of there has two cabins on its way, one up and one down, which stand still 35 % along it: `world-cabins:46.77,8.42,15,65,180,Titlis` (last: who runs them, for the right cabins, `_` for a space).
         // With `follow` after that the cabins go, and the camera goes along with the one nearest to there: `world-cabins:46.5568,7.8963,16,60,330,_,follow`.
@@ -217,6 +220,24 @@ enum WorldScenes {
         count(app)
         app.map.takeCamera(ride) {}
         app.map.goAlong(zoom: zoom, by: ride) { ride.place() }
+    }
+
+    private static func tour(_ app: AppModel, _ at: String) async {
+        let parts = at.split(separator: ";").map(String.init), seconds = parts.first.flatMap { Double($0) } ?? 20, file = FileManager.default.temporaryDirectory.appending(path: "tour")
+        try? FileManager.default.removeItem(at: file)
+        var hasBus = false
+        for (n, place) in parts.dropFirst().enumerated() {
+            let words = place.split(separator: ",", omittingEmptySubsequences: false)
+            app.settings.settings.appearance = words.last == "dark" ? "dark" : "light"
+            if !hasBus, words.count > 5, let before = Double(words[5]), let bus = SlipRide(nearest: camera(place).center, before: before) {
+                app.map.add(VehicleLayer(source: bus))
+                hasBus = true
+            }
+            await show(app, place)
+            try? await Task.sleep(for: .seconds(seconds))
+            try? Data("\(n)".utf8).write(to: file)
+            while FileManager.default.fileExists(atPath: file.path) { try? await Task.sleep(for: .milliseconds(200)) }
+        }
     }
 
     private static func trafficMeter(_ app: AppModel, _ at: String) async {
