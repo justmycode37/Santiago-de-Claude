@@ -51,7 +51,7 @@ nonisolated struct TunnelMesh {
     init(_ index: TunnelIndex, _ key: TileKey) {
         let n = Double(1 << Int(key.level)), y = (Double(key.y) + 0.5) / n
         frame = LocalFrame(CLLocationCoordinate2D(latitude: atan(sinh(.pi * (1 - 2 * y))) * 180 / .pi, longitude: (Double(key.x) + 0.5) / n * 360 - 180))
-        let fronts = (index.cells[key]?.fronts ?? []).map(Int.init), isSmall = fronts.map { index.file.isUnderpass(index.file.fronts[$0]) }
+        let fronts = (index.cells[key]?.fronts ?? []).map { Int($0) }, isSmall = fronts.map { index.file.isUnderpass(index.file.fronts[$0]) }
         for i in fronts.isEmpty ? [] : index.fronts(in: GroundPages.rect(key), room: 60) { ways += ways(index.file, i) }
         for (i, small) in zip(fronts, isSmall) where !small { front(index.file, i) }
         plain = indices.count
