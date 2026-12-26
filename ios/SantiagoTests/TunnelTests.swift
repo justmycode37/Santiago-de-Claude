@@ -1118,6 +1118,63 @@ struct TunnelTests {
             #expect(isInwards(p, n), "\(p): \(n)")
             some += 1
         }
+    /// The triangles of a square, in metres round a place, above the sea; with what they are.
+    private func triangles(_ m: TunnelMesh, round place: CLLocationCoordinate2D) -> [(p: [SIMD3<Double>], v: [TunnelMesh.Vertex])] {
+        let own = LocalFrame(place)
+        return stride(from: 0, to: m.indices.count, by: 3).map { t in
+            let v = (0..<3).map { m.vertices[Int(m.indices[t + $0])] }
+            return (v.map { SIMD3((m.frame.x + Double($0.x) * m.step * m.frame.metre - own.x) / own.metre, (own.y - m.frame.y + Double($0.y) * m.step * m.frame.metre) / own.metre, m.base + Double($0.z) * m.step) }, v)
+        }
+    }
+
+    /// It is dusk from the front on, and before it day. What is in between is neither: a pixel at a triangle's edge may be a little outside of it, and one that came out into the day was a bright line across the way. What goes down at the front
+    /// is drawn before the land up to half a metre before it: as the way there, in daylight. And rails lie in ballast from wall to wall.
+    @Test func dayEndsAtTheFront() throws {
+        let index = TunnelIndex(try #require(TunnelFile(try Self.file([Front(), Front(lat: 46.801, holes: [Hole(kind: 2, wide: 10, tracks: [])])])))), all = index.cells.keys.map { TunnelMesh(index, $0) }
+        var day = 0, dusk = 0
+        for (p, v) in all.flatMap({ triangles($0, round: index.file.fronts[0].place) }) where v[0].tone & TunnelMesh.inside != 0 {
+            #expect(v.allSatisfy { $0.high <= -3 } || v.allSatisfy { $0.high >= 3 }, "\(v.map(\.high))")
+            let isFloor = v[0].tone != TunnelMesh.lining | TunnelMesh.inside, isUpright = p.map(\.z).max()! - p.map(\.z).min()! > 1
+            if v[0].high < 0 { day += 1; #expect(isFloor && isUpright) } else { dusk += 1; #expect(!isFloor || !isUpright) }
+            if v[0].tone == TunnelFile.Way.rail.rawValue | TunnelMesh.inside, v[0].high > 0 { #expect(v.allSatisfy { abs(Int($0.beside)) <= Int($0.edge) }) }
+        }
+        #expect(day == 4 && dusk > 40, "\(day), \(dusk)")
+    }
+
+    /// Beside a way that goes in lower the land is as low as that, and the wall goes down as far, on that side only. And over a tube the wall ends above its ceiling.
+    @Test func aWallGoesDownToTheLand() throws {
+        func lows(_ other: Front) throws -> (left: Double, right: Double) {
+            let index = TunnelIndex(try #require(TunnelFile(try Self.file([Front(wings: []), other])))), all = index.cells.keys.flatMap { triangles(TunnelMesh(index, $0), round: index.file.fronts[0].place) }
+            // (the front's wall itself, on both sides of its opening)
+            func low(_ x: ClosedRange<Double>) -> Double { all.filter { t in t.v[0].tone == TunnelMesh.wall && t.p.allSatisfy { x.contains($0.x) && abs($0.y) < 0.02 } }.flatMap { $0.p.map(\.z) }.min() ?? .nan }
+            return (low(-6.05 ... -2.6), low(2.6...6.05))
+        }
+        let east = 1 / (111_320 * cos(46.8 * .pi / 180)), north = 1 / 111_190.0
+        // Far away, beside it on the right 2 m lower, so much lower that it is another road's, and under it.
+        let alone = try lows(Front(lat: 46.803)), beside = try lows(Front(lon: 8.2 + 10 * east, sea: 698, side: 3, wings: [])), deep = try lows(Front(lon: 8.2 + 10 * east, sea: 690, side: 3, wings: []))
+        let under = try lows(Front(lat: 46.8 - 10 * north, lon: 8.2 + 4 * east, sea: 693.2, side: 3, wings: []))
+        #expect(abs(alone.left - 698.4) < 0.06 && abs(alone.right - 698.4) < 0.06, "\(alone)")
+        #expect(abs(beside.left - 698.4) < 0.06 && abs(beside.right - 696.4) < 0.06, "\(beside)")
+        #expect(abs(deep.left - 698.4) < 0.06 && abs(deep.right - 698.4) < 0.06, "\(deep)")
+        // (its ceiling is at 699.1, and 0.1 m higher ten metres in)
+        #expect(abs(under.left - 698.4) < 0.06 && abs(under.right - 699.25) < 0.08, "\(under)")
+    }
+
+    /// Between the road and the paths beside it at Zürich's Langstrasse the walls of the paths ended above the road's: one saw the sky under them.
+    @Test func underTheWallsOfTheLangstrasseIsNoSky() throws {
+        let index = try #require(Self.whole), place = CLLocationCoordinate2D(latitude: 47.38073, longitude: 8.52840), f = index.file.fronts
+        let near = f.indices.filter { simd_length(LocalFrame(place).metres(f[$0].place)) < 14 }, road = try #require(near.min { f[$0].sea < f[$1].sea }), square = try #require(index.cells.first { $0.value.fronts.contains(Int32(road)) }?.key)
+        #expect(near.count == 3)
+        let all = triangles(TunnelMesh(index, square), round: f[road].place).filter { $0.v[0].tone == TunnelMesh.wall }
+        for i in near where i != road {
+            let at = LocalFrame(f[road].place).metres(f[i].place), isRight = simd_dot(at, f[road].right) > 0, end = isRight ? -f[i].left : f[i].rightEnd
+            // (at the end of its wall that is beside the road)
+            let some = all.filter { t in t.p.allSatisfy { p in let q = SIMD2(p.x, p.y) - at; return abs(simd_dot(q, f[i].inward)) < 0.03 && abs(simd_dot(q, f[i].right) - end) < 1.4 } }
+            let low = try #require(some.flatMap { $0.p.map(\.z) }.min())
+            #expect(low < f[road].sea - 1.5, "down to \(low - f[road].sea) over the road")
+        }
+    }
+
         #expect(some > 100)
         // Each flat piece of it knows where it looks itself, however askew the front is: whether it is drawn hangs on that, and one that was wrong was a hole in the wall.
         for t in stride(from: 0, to: m.indices.count, by: 3) {
