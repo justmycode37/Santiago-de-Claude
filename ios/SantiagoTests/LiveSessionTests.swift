@@ -212,6 +212,19 @@ final class LiveSessionTests: XCTestCase {
         app.map.remove(layer)
     }
 
+    /// The time that was picked is kept with the journey, also with another one of the same trip; not that of a trip the page is on meanwhile.
+    func testThePickedTimeIsKeptWithTheJourney() async throws {
+        let picked = JourneyTimeQuery.picked(arriveBy: true, Date(timeIntervalSince1970: now + 7200))
+        app.journeys.query = picked
+        list("old", in: 5)
+        tracking.start(journeyID: "old")
+        XCTAssertEqual(KeptTrip(defaults)?.asked, picked)
+        list("new", in: 10)
+        (app.to, app.journeys.query) = (AppPlace(id: "c", name: "Chur", coordinate: Town.at(0, 9000), kind: .address), .init())
+        tracking.goOn("new")
+        XCTAssertEqual(KeptTrip(defaults)?.asked, picked)
+    }
+
     func testAlarmsOfATripFromBeforeAreTakenBack() async throws {
         func addStray() { notices.add(UNNotificationRequest(identifier: TripReminders.stopPrefix + "stray", content: UNNotificationContent(), trigger: nil)) }
         addStray()

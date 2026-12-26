@@ -104,6 +104,11 @@ final class LiveKeptTripTests: XCTestCase {
         let journey = SharedJourney(from: pin, to: home, arriveBy: false, at: Int(start), rides: "a@b")
         let k = KeptTrip(journey: journey, end: start + 900, trip: trip), data = try JSONEncoder().encode(k)
         XCTAssertEqual(try JSONDecoder().decode(KeptTrip.self, from: data), k)
+        for asked in [JourneyTimeQuery(), JourneyTimeQuery(arriveBy: true, date: Date(timeIntervalSince1970: start))] {
+            var timed = k
+            timed.asked = asked
+            XCTAssertEqual(try JSONDecoder().decode(KeptTrip.self, from: JSONEncoder().encode(timed)).asked, asked)
+        }
         // one kept by the app before there was the trip with it
         var old = try XCTUnwrap(try JSONSerialization.jsonObject(with: data) as? [String: Any])
         old["trip"] = nil
