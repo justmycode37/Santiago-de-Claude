@@ -34,7 +34,7 @@ card leaves its title out if there is no room (`TourGuide`), and "Skip" and the 
 | `stmoritz` | there: up and away over the lake, the town and the mountains above it, and both in the water |
 
 An `AVPlayer` without a sound (the film has no audio track, so music goes on) plays it; what the guide says follows from the film's second (`TourReel.card`), in the reader's language. It stands in the background, and
-nothing plays that cannot be stopped; only the first page's shot has no button, as it ends by itself after five seconds and a half. With Reduce Motion, in Low Power Mode and where the film cannot be opened each shot is a picture for as long as it would play. "© swisstopo, OpenStreetMap" is on every shot, and on every page that lies over a picture out of the film (`tourCredit`).
+nothing plays that cannot be stopped; only the first page's shot has no button, as it ends by itself after five seconds and a half. With Reduce Motion, in Low Power Mode and where the film cannot be opened each shot is a picture for as long as it would play. The film and stills have no credit overlay. Map sources and licences are listed in Settings.
 
 **Making it again**, when the world, the vehicles or the look of the map have changed:
 

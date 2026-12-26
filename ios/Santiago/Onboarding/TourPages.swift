@@ -32,7 +32,6 @@ struct TourHello: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            TourCredit().padding(.bottom, 2)
             Text(verbatim: "Santiago").font(.system(size: min(size, 84), weight: .bold)).tracking(-1.2).lineLimit(1).minimumScaleFactor(0.5).accessibilityAddTraits(.isHeader)
             Text("Knows when to leave, and takes you there.").font(.title2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             LanguageOfferLine { picksLanguage = true }
@@ -210,7 +209,7 @@ struct TourGuide: View {
             if isTitled { TourTitle(title: "It takes you there.") }
             Spacer(minLength: 0)
             if let film {
-                HStack(alignment: .bottom) { TourCredit(); Spacer(minLength: 8); button(film) }.padding(.leading, 24).padding(.trailing, 16)
+                button(film).frame(maxWidth: .infinity, alignment: .trailing).padding(.trailing, 16)
                 NowHead(guidance: guidance(film.card))
                     .dynamicTypeSize(...DynamicTypeSize.accessibility2)
                     .padding(20)
@@ -252,23 +251,6 @@ struct TourGuide: View {
     }
 }
 
-/// Whose land and houses the film shows, as on the map (`MapCredit`).
-struct TourCredit: View {
-    var body: some View {
-        Text(verbatim: "© swisstopo, OpenStreetMap").font(.caption2).foregroundStyle(.primary.opacity(0.85)).lineLimit(1).minimumScaleFactor(0.7)
-            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
-            // (a haze of its own: rails, trees and rock pass under it)
-            .background { Capsule().fill(Palette.sheet.opacity(0.75)).blur(radius: 7).padding(.horizontal, -9).padding(.vertical, -5) }
-    }
-}
-
-extension View {
-    /// The credit at the foot of a page that lies over a picture out of the film.
-    func tourCredit() -> some View {
-        safeAreaInset(edge: .bottom, alignment: .leading, spacing: 0) { TourCredit().padding(.leading, 24).padding(.bottom, 12) }
-    }
-}
-
 /// The tabs, learnt by sliding: at the end of them the app suggests where to go. (When to leave: `TourTrips.chillon`.)
 struct TourExplore: View {
     let tab: AppPage
@@ -277,7 +259,7 @@ struct TourExplore: View {
     var body: some View {
         ZStack(alignment: .topLeading) {
             if tab == .explore { idea.transition(.opacity) } else {
-                TourWords { TourTitle(title: "No plan yet?", note: "Slide along the tabs to the signposts for ideas.") }.tourCredit().transition(.opacity)
+                TourWords { TourTitle(title: "No plan yet?", note: "Slide along the tabs to the signposts for ideas.") }.transition(.opacity)
             }
         }
     }
