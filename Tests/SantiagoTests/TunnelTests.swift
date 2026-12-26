@@ -290,9 +290,9 @@ struct TunnelTests {
         var bare: [SIMD2<Double>] = []
         let solid = b.land + b.walls, own = LocalFrame(f.place)
         for v in stride(from: -f.left - 1.5, through: f.rightEnd + 1.5, by: 0.07) { for w in [0.1, 0.3, 0.45, 0.6, 0.75, 1.0] {
-            // (as far as the tile goes)
-            let p = own.place(f.right * v + f.inward * w)
-            guard b.sheet.spot(mercator: LocalFrame.x(p.longitude), LocalFrame.y(p.latitude)) != nil else { continue }
+            // (as far as the tile goes: at its edge a look may pass by)
+            let p = own.place(f.right * v + f.inward * w), x = (LocalFrame.x(p.longitude) - b.sheet.rect.west) / b.sheet.rect.width, y = (LocalFrame.y(p.latitude) - b.sheet.rect.north) / b.sheet.rect.height
+            guard min(x, y) > 0.001, max(x, y) < 0.999 else { continue }
             if hit(SIMD3(v, w, 90), SIMD3(v, w, -30), solid) == nil { bare.append(SIMD2(v, w)) }
         } }
         #expect(asked > 0 && bare.isEmpty, "\(name): \(bare.count) bare places, as \(bare.first ?? .zero), the wall from \(-f.left) to \(f.rightEnd)")
@@ -468,6 +468,41 @@ struct TunnelTests {
             return a.x == b.x && (a.x == 0 || a.x == 32767) || a.y == b.y && (a.y == 0 || a.y == 32767)
         }
         return atTheEdge && abs(abs(area) / (32767 * 32767) - 1) < 1e-5
+    }
+
+    /// The land knows whose fronts its openings are for: of a tile that leaves something out the front's square is among them, also when that is another one than the tile's. A tile far from every front has none, and one of the coarser ones none for an underpass.
+    @Test func everyOpeningHasItsFront() throws {
+        func opens(_ i: TunnelIndex, _ key: TileKey) throws -> Bool {
+            let r = LandGrid.rect(key), change = i.changes(in: r, level: Int(key.level)), blob = try LandMesh(QuantizedMesh(LandTests.tile(8, low: 690, high: 710) { _, _ in 700 }), key).blob()
+            let m = try #require(LandMesh(LandCut.apply(change.cuts, tubes: change.tubes, to: blob, key)))
+            return m.drawn < Int(m.parts[16].first)
+        }
+        // At the edge between two squares, some metres before it and behind it.
+        let n = Double(1 << TunnelIndex.level), at = CLLocationCoordinate2D(latitude: 46.8, longitude: 8.2), edge = (LocalFrame.x(at.longitude) * n).rounded() / n, metre = LocalFrame(at).metre
+        var other = 0, open = 0
+        for off in stride(from: -40.0, through: 40, by: 4) {
+            let i = TunnelIndex(try #require(TunnelFile(try Self.file([Front(lon: (edge + off * metre) * 360 - 180)])))), square = try #require(i.cells.keys.first)
+            for level in TunnelIndex.from...17 { for side in [-1.0, 1] {
+                let key = LandGrid.key(level, CLLocationCoordinate2D(latitude: at.latitude, longitude: (edge + side * metre) * 360 - 180)), some = i.openings(in: key)
+                #expect(some.allSatisfy { $0 == TunnelIndex.Opening(square: square, tunnels: true) } && some.count < 2, "\(off), \(key)")
+                guard try opens(i, key) else { continue }
+                open += 1
+                #expect(!some.isEmpty, "\(off), \(key)")
+                let r = LandGrid.rect(key)
+                if TunnelIndex.square(of: SIMD2((r.west + r.east) / 2, (r.north + r.south) / 2)) != square { other += 1 }
+            } }
+            #expect(i.openings(in: LandGrid.key(17, CLLocationCoordinate2D(latitude: 46.81, longitude: 8.2))).isEmpty && i.openings(in: LandGrid.key(TunnelIndex.from - 1, at)).isEmpty)
+        }
+        #expect(open > 60 && other > 0, "\(open) tiles are open, \(other) of them beside the front's square")
+        // And of the app's own fronts, one of each kind.
+        let whole = try #require(Self.whole)
+        for (n, f) in whole.file.fronts.enumerated() where n % 37 == 0 {
+            let small = whole.file.isUnderpass(f), square = TunnelIndex.square(of: SIMD2(LocalFrame.x(f.place.longitude), LocalFrame.y(f.place.latitude)))
+            for level in [TunnelIndex.from, 16] {
+                let one = whole.openings(in: LandGrid.key(level, f.place)).first { $0.square == square }
+                #expect(small ? one?.underpasses ?? false == (level >= TunnelIndex.fineFrom) : one?.tunnels == true, "front \(n), level \(level)")
+            }
+        }
     }
 
     /// At every level it is cut at the mesh stays closed, and a tile without a mouth is not touched.
