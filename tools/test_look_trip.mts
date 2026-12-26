@@ -92,6 +92,41 @@ test('"Platform 3 A–C" is never broken: the guide shows it in one piece, and o
   eq(looks.length > 0 && looks.every((l) => l.includes('whole(')), true);
 });
 
+group('A followed journey and the pages');
+await testAsync('another page and Escape leave a followed journey running; one that is only open closes, and its page is on show', async () => {
+  const classes = new Set<string>(), body = { matches: (list: string) => list.split(',').some((one) => { const [has, not] = one.split(':not('); return classes.has(has.slice(1)) && !classes.has((not ?? '').replace(/[.)]/g, '')); }) };
+  await withGlobals({ document: { body }, innerWidth: 1440, addEventListener() {}, location: new URL('https://example.org/'), history: { state: null, pushState() {}, replaceState() {}, go() {} } }, async () => {
+    const { LAYERS } = await import('../src/layers.ts'), pages = await import('../src/shell/pages.ts'), { escapes } = pages;
+    let ended = 0;
+    const plan = LAYERS.kind('plan', { close: () => { ended++; classes.clear(); } }), follow = LAYERS.kind('follow', { close: () => { ended++; } });
+    const away = LAYERS.kind('trip-away', { close: () => classes.delete('trip-away') }), begin = () => { plan.open(); classes.add('plan-open').add('journey-mode'); };
+    pages.startPages();
+    pages.stepsAside(() => follow.isOpen() && (away.open(), classes.add('trip-away'), true));
+    const busy = () => pages.isBusy(body as unknown as Element, LAYERS.top(), 'desktop');
+    // merely open, with Explore's mark set under it
+    pages.go('explore');
+    begin();
+    eq(busy(), true);
+    pages.go('map');
+    deepEq([ended, plan.isOpen(), pages.currentPage(), LAYERS.top(), busy()], [1, false, 'map', 'page', false], 'the map is on show and nothing unseen is left');
+    begin();
+    pages.go('map');
+    deepEq([ended, pages.currentPage(), LAYERS.top()], [2, 'map', 'page'], 'the page it was opened from');
+    // followed
+    begin();
+    follow.open();
+    eq(escapes(LAYERS.top()), false, 'Escape');
+    for (const p of ['now', 'explore', 'map', 'now'] as const) {
+      pages.go(p);
+      deepEq([ended, follow.isOpen(), pages.currentPage(), LAYERS.top(), busy()], [2, true, p, p === 'now' ? 'trip-away' : 'page', false], p);
+    }
+    eq(escapes(LAYERS.top()), true, 'back to the journey');
+    away.close();
+    deepEq([ended, LAYERS.top(), busy()], [2, 'follow', true]);
+    eq(escapes(null) || !escapes('place'), false);
+  });
+});
+
 group('In the calendar');
 test('one entry in UTC with its text made safe; long lines go on after a space and no character is cut', () => {
   const file = calendarFile({ title: 'Bern → Zürich; HB, 1', start: Date.UTC(2026, 11, 28, 8, 33), end: Date.UTC(2026, 11, 28, 9, 57), place: 'Bern', notes: `a\nb\\c ${'ü'.repeat(80)}`, url: 'https://x.test/#r=1', id: '1@santiago', made: 0 });

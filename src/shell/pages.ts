@@ -7,7 +7,7 @@ export type Size = 'phone' | 'between' | 'desktop';
 export const sizeOf = (width: number): Size => (width >= DESKTOP ? 'desktop' : width >= BETWEEN ? 'between' : 'phone');
 export const pageOf = (v: unknown): Page => PAGES.find((p) => p === v) ?? 'now';
 /** Something of the app that needs the map or the whole window is open (a journey, a place, the search…): the page steps aside until it closes. */
-export const BUSY = '.plan-open,.searching,.journey-mode,.places-open,.pin-armed,.vehicle-following,.sim-mode,.hikes-open,.skiday-open';
+export const BUSY = '.plan-open:not(.trip-away),.searching,.journey-mode:not(.trip-away),.places-open,.pin-armed,.vehicle-following,.sim-mode,.hikes-open,.skiday-open';
 /** What is drawn on the map itself: on a phone the page would hide it. */
 const ON_MAP = new Set(['line', 'track', 'pins', 'category', 'map-pick']), CARDS = new Set(['popup', 'vehicle-popup', 'pin-menu']);
 export const isBusy = (body: Element, top: string | null, size: Size) => body.matches(BUSY) || (size !== 'desktop' && !!top && ON_MAP.has(top));
@@ -40,8 +40,18 @@ let layer: ReturnType<typeof LAYERS.kind> | null = null;
 export function startPages() {
   layer = LAYERS.kind('page', { close: () => show('now'), reopen: ({ d }) => (show(pageOf(d)), page !== 'now') });
 }
+/** A journey that is followed is not ended by another page: it steps aside and goes on (trip.ts). False: there is none. */
+let aside: () => boolean = () => false;
+export const stepsAside = (fn: () => boolean) => { aside = fn; };
+/** Shows a page. What is open in front of it closes, but for a journey that is followed. */
 export function go(next: Page) {
-  if (next !== 'now') layer?.open({ d: next });
-  else if (LAYERS.top()) LAYERS.replaceAddress('');
+  const top = LAYERS.top(), covered = !!top && (isBusy(document.body, top, currentSize()) || (next !== page && top !== 'page'));
+  if (aside()) next === 'now' ? layer?.out() : layer?.open({ d: next });
+  else {
+    if (next === 'now' ? top : covered) LAYERS.replaceAddress('');
+    if (next !== 'now') layer?.open({ d: next });
+  }
   show(next);
 }
+/** Escape is one step back, but never the end of a journey that is followed: that has a button of its own. */
+export const escapes = (top: string | null): top is string => !!top && top !== 'follow';
