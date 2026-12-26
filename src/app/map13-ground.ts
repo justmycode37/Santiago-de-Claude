@@ -1,0 +1,138 @@
+// The new look's ground (?look=13): swisstopo's light base map in the iPhone app's colours, as ios/scripts/build-map-style.mjs makes it,
+// but made here from the style that was fetched anyway. Its table is ios/…/ground-colours.json; tools/test_map13.mts compares the two.
+import type { FilterSpecification, LayerSpecification, StyleSpecification } from 'maplibre-gl';
+import { remapColors } from '../map-style.ts';
+
+/** name: [light, dark] */
+export const GROUND = {
+  ground: ['#F8F8F8', '#151515'], clear: ['rgba(248,248,248,0)', 'rgba(21,21,21,0)'], green: ['#E9EFE6', '#1A201B'], pitch: ['#E3EBE0', '#1E251F'],
+  greenEdge: ['#DCE5D8', '#222A23'], ice: ['#EAF2F5', '#1C2428'], bare: ['#EFEDE8', '#1D1C1A'], water: ['#D9E7ED', '#18262D'], waterEdge: ['#C4D7DF', '#22353E'],
+  waterInk: ['#5C8596', '#6F97A8'], house: ['#EAEAEA', '#212121'], houseNear: ['#E2E2E2', '#262626'], houseEdge: ['#CDCDCD', '#3A3A3A'], road: ['#FFFFFF', '#383838'],
+  main: ['#FFFFFF', '#444444'], roadEdge: ['#C6C6C6', '#101010'], mainEdge: ['#B0B0B0', '#0C0C0C'], path: ['#ABABAB', '#4C4C4C'], tunnel: ['#C4C4C4', '#3A3A3A'],
+  rail: ['#7A7A7A', '#8E8E8E'], tram: ['#A8A8A8', '#606060'], border: ['#C2C2C2', '#4A4A4A'], contour: ['#DCDCDC', '#242424'], rock: ['#8A8A8A', '#3A3A3A'],
+  ink: ['#444444', '#D0D0D0'], soft: ['#767676', '#9A9A9A'], halo: ['rgba(255,255,255,0.9)', 'rgba(21,21,21,0.9)'],
+} as const satisfies Record<string, readonly [string, string]>;
+type Tone = keyof typeof GROUND;
+type Paint = Record<string, unknown>;
+const FAST = ['motorway', 'trunk', 'primary'], FERRY = ['ferry', 'car_ferry'];
+/** What each of swisstopo's layers is painted with. A layer that is not here (a new version of the style) loses its colour and keeps its light. */
+function paints(c: (t: Tone) => string): Record<string, Paint> {
+  const by = (key: string, cases: [string | string[], unknown][], other: unknown) => ['match', ['get', key], ...cases.flat(1), other];
+  const line = (t: Tone) => ({ 'line-color': c(t) }), fill = (t: Tone) => ({ 'fill-color': c(t) });
+  const casing = { 'line-color': by('class', [[FAST, c('mainEdge')]], c('roadEdge')) }, rail = { 'line-color': by('class', [['transit', c('tram')]], c('rail')) };
+  const bridge = { 'line-color': by('class', [[['rail', 'path', 'track', 'footway'], by('subclass', [['funicular', c('clear')]], c('ground'))], [FAST, c('main')]], c('road')) };
+  const name = (t: Tone) => ({ 'text-color': c(t), 'text-halo-color': c('halo') }), peak = { ...name('ink'), 'icon-color': c('ink'), 'icon-halo-color': c('halo') };
+  return {
+    background: { 'background-color': c('ground') },
+    scree_z17: {}, scree_z15: {}, scree_z13: {}, scree_z11: {}, pattern_landcover: {},
+    contour_line: { 'line-color': by('class', [[['ice', 'water'], c('waterEdge')]], c('contour')) }, contour_line_blue: line('waterEdge'), hachure: fill('rock'),
+    landcover: { 'fill-color': by('class', [[['ice', 'glacier', 'wetland'], c('ice')], ['sand', c('bare')]], c('green')) }, landcover_casing: line('greenEdge'),
+    landuse: { 'fill-color': by('class', [['pitch', c('pitch')], [['landfill', 'quarry'], c('bare')], ['parking', c('road')]], c('green')) },
+    landuse_outline: line('greenEdge'), landuse_parking: fill('road'), landuse_parking_outline: line('roadEdge'),
+    water: fill('water'), water_line: line('waterEdge'), water_line_intermittent: line('waterEdge'), water_outline: line('waterEdge'),
+    park: line('greenEdge'), boundary: line('border'), boundary_disputed: line('border'), hazard: fill('bare'),
+    tunnel_public_transport: rail, tunnel_road: line('tunnel'), tunnel_pedestrian: line('tunnel'),
+    construct_line: line('houseEdge'), construct: fill('house'), building_ln: line('houseEdge'),
+    building: { 'fill-color': ['interpolate', ['linear'], ['zoom'], 13, c('house'), 17, c('houseNear')] },
+    building_casing: { ...line('houseEdge'), 'line-width': ['interpolate', ['linear'], ['zoom'], 14, 0.4, 18, 1.2], 'line-opacity': ['interpolate', ['linear'], ['zoom'], 14, 0, 15, 0.8] },
+    aeroway_polygon_casing: line('roadEdge'), aeroway_polygon_fill: { 'fill-color': by('class', [['runway_grass', c('green')]], c('road')) },
+    road_via_ferrata_trail: line('path'), road_path_footway_ferry: { 'line-color': by('class', [[FERRY, c('waterEdge')]], c('path')) },
+    road_casing: casing, l1_road_casing: casing, l2_road_casing: casing, road_fill: { 'line-color': by('class', [[FAST, c('main')]], c('road')) },
+    l1_fill: bridge, l2_fill: bridge, l1_2_pedestrian: line('path'), public_transport: rail, l1_public_transport: rail, l2_public_transport_aerialway: rail,
+    contour_line_pt: name('soft'), spot_elevation: name('soft'), transportation_label: { ...name('soft'), 'text-color': by('class', [[FERRY, c('waterInk')]], c('soft')) },
+    road_number: { 'text-color': c('ink'), 'text-halo-color': c('clear') },
+    area_name_glacier_point_label: name('waterInk'), area_name_glacier_line_label: name('waterInk'), waterway_line_label: name('waterInk'), water_name_point_label: name('waterInk'),
+    poi_rank1: name('soft'), poi_rank2: name('soft'), peaks_rank1: peak, peaks_rank2: peak, place_other: name('soft'), aerodrome_label: name('ink'),
+    place_town_village: name('ink'), place_city: name('ink'), park_label: name('soft'), area_name_massif_label: name('soft'), place_country: name('soft'),
+  };
+}
+const DAY_ONLY = /^(scree|hachure|pattern_landcover|contour_line)/;
+// swisstopo's rings of the towns and signs of the roads are made for light ground: for the dark they are drawn here (`darkSign`)
+const DRAWN = /"((?:(?:dot|circle)_)*circle_dark_grey_\d+|dot_dark_grey_\d+|box_white_grey_casing_\{ref_length\})"/g;
+// Of swisstopo's many places those a traveller looks for or finds the way by: no offices, no firms, no masts
+const PLACES: [number, string[]][] = [
+  [16.5, ['school', 'college', 'historic_government', 'historic_fortification', 'historic_library', 'historic_casino']],
+  [15.5, ['university', 'monument', 'observatory', 'arts_centre', 'bridge', 'golf_course', 'swimming_pool', 'sports_centre', 'dam']],
+  [14, ['attraction', 'castle', 'ruins', 'monastery', 'zoo', 'stadium', 'park', 'garden', 'cemetery', 'hospital', 'camp_site', 'waterfall', 'cave', 'observation_tower']],
+];
+const CHURCH = 15.5;
+const STOPS = ['aerialway_station', 'bus_stop', 'cable_car_station', 'chair_lift_station', 'funicular_stop', 'gondola_station', 'halt', 'subway_stop', 'tram_stop', 'ferry_terminal', 'ferry'];
+type Symbols = Extract<LayerSpecification, { type: 'symbol' }>;
+function places(l: Symbols): Symbols[] {
+  if (l.id === 'poi_rank1') return [];
+  if (l.id !== 'poi_rank2') return [l];
+  return PLACES.map(([z, kinds]) => ({ ...l, id: `places_${z}`, minzoom: z, paint: { ...l.paint, 'text-opacity': 1, 'icon-opacity': 1 },
+    filter: ['all', ['has', 'name:latin'], z === CHURCH ? ['any', ['==', ['get', 'class'], 'place_of_worship'], ['match', ['get', 'subclass'], kinds, true, false]]
+      : ['match', ['get', 'subclass'], kinds, true, false]] as FilterSpecification }));
+}
+/** The stops, as the app draws them: a square for a station, a dot for the others, their names in petrol. They are swisstopo's own (with the stop's number, for its departures). */
+function stops(l: Symbols, dark: boolean): Symbols[] {
+  const ink = { 'text-color': dark ? '#65B5CE' : '#176B87', 'text-halo-color': dark ? 'rgba(21,21,21,0.95)' : 'rgba(255,255,255,0.95)', 'text-halo-width': 1.6 };
+  const layer = (id: string, minzoom: number, filter: unknown[], icon: string, size: number, anchor: Symbols['layout']): Symbols => ({
+    id, type: 'symbol', source: l.source, 'source-layer': l['source-layer'], minzoom, filter: filter as FilterSpecification,
+    layout: { 'icon-image': `s13|${icon}|${dark ? 'dark' : 'light'}`, 'icon-allow-overlap': true, 'text-field': ['get', 'name:latin'], 'text-size': size, 'text-max-width': 9,
+      'text-optional': true, 'text-padding': 4, 'text-justify': 'auto', 'text-radial-offset': 0.75, 'text-variable-anchor': ['left', 'top', 'right', 'bottom'], ...anchor }, paint: ink });
+  const rail = ['==', ['get', 'subclass'], 'railway_station'], other = ['match', ['get', 'subclass'], STOPS, true, false], bold = { 'text-font': ['Frutiger Neue Bold'] };
+  return [
+    { ...layer('stops_far', 14, other, 'dot', 11, {}), maxzoom: 15.5, layout: { 'icon-image': `s13|dot|${dark ? 'dark' : 'light'}`, 'icon-allow-overlap': true, 'icon-size': 0.78 }, paint: {} },
+    layer('stops_near', 15.5, other, 'dot', 12, { 'text-font': ['Frutiger Neue Regular'] }), layer('stations', 11, rail, 'station', 14, bold),
+  ];
+}
+export function groundStyle(base: StyleSpecification, dark: boolean): StyleSpecification {
+  const style = structuredClone(base), table = paints((t) => GROUND[t][dark ? 1 : 0]), names: LayerSpecification[] = [], ground: LayerSpecification[] = [];
+  let poi: Symbols | null = null;
+  for (const l of style.layers) {
+    if (/^hillshade_/.test(l.id) || (dark && DAY_ONLY.test(l.id))) continue;
+    const own = table[l.id], paint = l.paint as Paint | undefined;
+    if (own) l.paint = { ...paint, ...own } as never;
+    else if (paint) for (const k of Object.keys(paint)) if (k.endsWith('-color'))
+      paint[k] = remapColors(paint[k], (_h, _s, v) => [0, 0, !dark ? v : /^text|^icon/.test(k) ? 1 - v * 0.8 : 0.08 + (1 - v) * 0.5]);
+    if (l.id === 'building_casing') l.minzoom = 14;
+    if (l.type !== 'symbol') { ground.push(l); continue; }
+    if (l.id === 'poi_rank1') poi = l;
+    if (dark && l.layout) l.layout = JSON.parse(JSON.stringify(l.layout).replace(DRAWN, '"dark|$1"')) as Symbols['layout'];
+    names.push(...places(l));
+  }
+  // The soft shadow at the houses' feet: a wide blurred line under their plans, so it costs one more line in a picture that is kept
+  const plans = ground.findIndex((l) => l.id === 'building'), of = ground[plans] as Extract<LayerSpecification, { type: 'fill' }> | undefined;
+  if (of) ground.splice(plans, 0, { id: 'building_shadow', type: 'line', source: of.source, 'source-layer': of['source-layer'], minzoom: 14.5,
+    layout: { 'line-join': 'round' }, paint: { 'line-color': '#000000', 'line-opacity': ['interpolate', ['linear'], ['zoom'], 14.5, 0, 16, dark ? 0.5 : 0.13],
+      'line-width': ['interpolate', ['exponential', 2], ['zoom'], 14, 1.8, 20, 115], 'line-blur': ['interpolate', ['exponential', 2], ['zoom'], 14, 1.6, 20, 100] } });
+  style.layers = [...ground, ...names, ...(poi ? stops(poi, dark) : [])];
+  return style;
+}
+/** The photos: swisstopo's own colours for what lies on them, but red (that is trouble here), and the app's places and stops. */
+const ON_PHOTOS: Record<string, [string, string]> = {
+  public_transport: ['line-color', 'rgba(255,255,255,0.9)'], tunnel_public_transport: ['line-color', 'rgba(255,255,255,0.6)'], aerialway: ['line-color', 'rgba(255,255,255,0.9)'],
+  boundary: ['line-color', 'rgba(255,255,255,0.6)'], boundary_disputed: ['line-color', 'rgba(255,255,255,0.6)'],
+};
+export function photoStyle(base: StyleSpecification): StyleSpecification {
+  const style = structuredClone(base), poi = style.layers.find((l) => l.id === 'poi_rank1') as Symbols | undefined;
+  for (const l of style.layers) if (ON_PHOTOS[l.id]) l.paint = { ...l.paint, [ON_PHOTOS[l.id][0]]: ON_PHOTOS[l.id][1] } as never;
+  style.layers = [...style.layers.flatMap((l): LayerSpecification[] => (l.type === 'symbol' ? places(l) : [l])), ...(poi ? stops(poi, false) : [])];
+  return style;
+}
+/** What the style asks for by a name that is not swisstopo's: its rings and signs for the dark map, and the app's own stops. */
+export function sign13(id: string): { data: ImageData; ratio: number } | null {
+  const [kind, name, theme] = id.split('|');
+  if (kind !== 'dark' && kind !== 's13') return null;
+  const ratio = Math.min(3, Math.max(2, Math.ceil(window.devicePixelRatio || 1))), n = Number(name.split('_').pop());
+  const box = kind === 'dark' && name.startsWith('box'), size = kind === 's13' ? 16 : n + 2, w = box ? 6 + 6 * n : size, h = box ? 15 : size;
+  if (!(w > 0 && w < 200)) return null;
+  const c = Object.assign(document.createElement('canvas'), { width: Math.ceil(w * ratio), height: Math.ceil(h * ratio) }), ctx = c.getContext('2d')!;
+  ctx.scale(ratio, ratio);
+  const disc = (d: number, fill: string) => { ctx.beginPath(); ctx.arc(w / 2, h / 2, d / 2, 0, Math.PI * 2); ctx.fillStyle = fill; ctx.fill(); };
+  const plate = (inset: number, r: number, fill: string) => { ctx.beginPath(); ctx.roundRect(inset, inset, w - 2 * inset, h - 2 * inset, r); ctx.fillStyle = fill; ctx.fill(); };
+  if (kind === 's13') {
+    const [rim, fill] = theme === 'dark' ? ['#151515', '#65B5CE'] : ['#FFFFFF', '#176B87'];
+    if (name === 'station') (plate(0.5, 3.4, rim), plate(2, 2, fill));
+    else (disc(11, rim), disc(8, fill));
+  } else if (box) {
+    plate(0.25, 2.5, '#767676');
+    plate(1.25, 1.75, '#151515');
+  } else {
+    const rings = !name.includes('circle') ? [n] : name.startsWith('circle_circle') ? [n, n - 2.5, n - 5, n - 7.5] : name.startsWith('dot_circle') ? [n, n - 2.5, n - 5.5] : [n, n - 2.5];
+    rings.forEach((d, i) => d > 0 && disc(d, i % 2 ? '#151515' : '#BDBDBD'));
+  }
+  return { data: ctx.getImageData(0, 0, c.width, c.height), ratio };
+}

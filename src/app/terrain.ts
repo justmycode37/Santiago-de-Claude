@@ -2,6 +2,7 @@
 import type * as maplibregl from 'maplibre-gl';
 import { map } from './map.ts';
 import { load } from '../lazy.ts';
+import { lookIs13 } from '../shell/look.ts';
 import { clamp, tileKey, tileOf } from '../geo.ts';
 
 const DEM = 'terrain-dem', SHADE = 'terrain-shade', TILT_TILES = 1.6, WARM_AFTER = 1500, DRAPE_TILE = 512, KEEP_DRAPES = 6, ANISOTROPY = 4;
@@ -12,7 +13,10 @@ const DEM_SOURCE: maplibregl.RasterDEMSourceSpecification = {
   type: 'raster-dem', tiles: ['https://tiles.mapterhorn.com/{z}/{x}/{y}.webp'], encoding: 'terrarium',
   tileSize: 512, maxzoom: 13, attribution: '<a href="https://mapterhorn.com/attribution">© Mapterhorn</a> · swissALTI3D © swisstopo',
 };
-export const EXAGGERATION = 1.3;
+/** The new look has true heights, and shades the land in greys without a colour (its relief from the iPhone's: `RELIEF13`). */
+const look13 = lookIs13();
+export const EXAGGERATION = look13 ? 1 : 1.3;
+const RELIEF13 = { light: { much: 0.3, shadow: '#5B5F61', highlight: '#FFFFFF', accent: '#6E7274' }, dark: { much: 0.42, shadow: '#000000', highlight: '#77797B', accent: '#0A0A0A' } };
 let tiltedRelief = 0.38, demWarm = false, lastIndex: WeakRef<object> | null = null, lastMesh = 0, landVersion = 0, xrayP: Promise<unknown> | null = null;
 const safely = (fn: () => void) => { try { fn(); } catch {} };
 export const ramp = (value: number, from: number, to: number, t = clamp((value - from) / (to - from), 0, 1)) => t * t * (3 - 2 * t);
@@ -22,14 +26,15 @@ export function terrainStyle(style: maplibregl.StyleSpecification, dark: boolean
   style.sources[DEM] = DEM_SOURCE;
   delete style.sky;
   style.layers = style.layers.filter((l) => !/^hillshade_(grey|yellow)$/.test(l.id));
-  tiltedRelief = satellite ? 0 : 0.38;
+  const own = look13 ? RELIEF13[dark ? 'dark' : 'light'] : null;
+  tiltedRelief = satellite ? 0 : own?.much ?? 0.38;
   const before = style.layers.findIndex((l) => l.id === 'landuse_outline' || l.type === 'symbol');
   style.layers.splice(before < 0 ? style.layers.length : before, 0, {
     id: SHADE, type: 'hillshade', source: DEM, layout: { visibility: demWarm ? 'visible' : 'none' },
     paint: {
       'hillshade-exaggeration': tilted ? tiltedRelief : 0, 'hillshade-exaggeration-transition': { duration: 0, delay: 0 },
-      'hillshade-shadow-color': dark ? '#000006' : '#554e49', 'hillshade-highlight-color': dark ? '#55627e' : '#ffffff',
-      'hillshade-accent-color': dark ? '#0b0f18' : '#625c52', 'hillshade-illumination-anchor': 'map',
+      'hillshade-shadow-color': own?.shadow ?? (dark ? '#000006' : '#554e49'), 'hillshade-highlight-color': own?.highlight ?? (dark ? '#55627e' : '#ffffff'),
+      'hillshade-accent-color': own?.accent ?? (dark ? '#0b0f18' : '#625c52'), 'hillshade-illumination-anchor': 'map',
     },
   });
   style.layers = [...style.layers.filter((l) => DRAPED.has(l.type)), ...style.layers.filter((l) => !DRAPED.has(l.type))];
