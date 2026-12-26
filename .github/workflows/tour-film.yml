@@ -106,6 +106,8 @@ jobs:
     needs: which
     strategy:
       fail-fast: false
+      # (the others' runs need Macs too)
+      max-parallel: 2
       matrix:
         shot: ${{ fromJSON(needs.which.outputs.shots) }}
     runs-on: macos-26
@@ -126,6 +128,9 @@ jobs:
           path: ~/Library/Caches/santiago-tour-film/world
           key: tour-film-world-${{ matrix.shot }}-${{ hashFiles('ios/scripts/tour-film.json') }}
           restore-keys: tour-film-world-
+      # (the trains that stand close to the camera are made finer for the film: `ios/scripts/tour-film.sh`)
+      - if: ${{ !startsWith(matrix.shot, 'bern') && !startsWith(matrix.shot, 'arrival') }}
+        run: "\"$(ios/scripts/vehicles/setup.sh)\" ios/scripts/vehicles/film.py \"$HOME/film/vehicles\" && ls -la \"$HOME/film/vehicles\""
       - name: Frames
         run: |
           mkdir -p shots
@@ -136,7 +141,7 @@ jobs:
           plan["shots"] = [dict(next(s for s in plan["shots"] if s["name"] == name.removesuffix("-dark")), dark=name.endswith("-dark"))]
           json.dump(dict(plan, fps=int(sys.argv[2])), open("shots/plan.json", "w"))
           PY
-          export SANTIAGO_RESOURCES="$PWD/ios/Santiago/Resources/Data" TOUR_FILM_OUT="$PWD/shots" TOUR_FILM="$PWD/shots/plan.json"
+          export SANTIAGO_RESOURCES="$PWD/ios/Santiago/Resources/Data" TOUR_FILM_OUT="$PWD/shots" TOUR_FILM="$PWD/shots/plan.json" TOUR_FILM_VEHICLES="$HOME/film/vehicles"
           cd ~/film/santiago-logic-*; set -o pipefail
           time swift test --skip-build --filter TourFilmTests 2>&1 | tee "$TOUR_FILM_OUT/film.txt" | grep --line-buffered -E "STILL|FILM|TROUBLE|NO FORM|rror"
       - uses: actions/upload-artifact@v4
