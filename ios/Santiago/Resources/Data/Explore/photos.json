@@ -364,10 +364,10 @@
    "licence": "CC BY-SA 4.0",
    "licenceURL": "https://creativecommons.org/licenses/by-sa/4.0",
    "focus": [
-    0.432,
-    0.5
+    0.49,
+    0.36
    ],
-   "tone": "#5f788b",
+   "tone": "#596c76",
    "line": {
     "en": "Medieval castle on its own island in Lake Geneva",
     "de": "Mittelalterliche Burg auf einer Insel im Genfersee",
@@ -508,17 +508,17 @@
    "bundled": true
   },
   "hikes/74.01": {
-   "file": "hikes-74-01.heic",
-   "commons": "File:Roman era stone arch bridge, Ticino, Switzerland.JPG",
-   "source": "https://commons.wikimedia.org/wiki/File:Roman_era_stone_arch_bridge,_Ticino,_Switzerland.JPG",
-   "author": "Glcastellanos99",
-   "licence": "CC BY-SA 3.0",
-   "licenceURL": "https://creativecommons.org/licenses/by-sa/3.0",
+   "file": "Lavertezzo._Ponte_dei_salti._2019-06-23_17-45-00.jpg",
+   "commons": "File:Lavertezzo. Ponte dei salti. 2019-06-23 17-45-00.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Lavertezzo._Ponte_dei_salti._2019-06-23_17-45-00.jpg",
+   "author": "Shesmax",
+   "licence": "CC BY-SA 4.0",
+   "licenceURL": "https://creativecommons.org/licenses/by-sa/4.0",
    "focus": [
-    0.5,
-    0.5
+    0.47,
+    0.42
    ],
-   "tone": "#576541",
+   "tone": "#616f5f",
    "line": {
     "en": "Along emerald water to the old double-arched bridge",
     "de": "Dem smaragdgrünen Fluss entlang zur Doppelbogenbrücke",
@@ -526,7 +526,11 @@
     "it": "Lungo l'acqua color smeraldo fino al ponte a due arcate"
    },
    "season": "summer",
-   "bundled": true
+   "bundled": false,
+   "size": [
+    3840,
+    5760
+   ]
   },
   "sights/isos/3975": {
    "file": "sights-isos-3975.heic",
@@ -640,10 +644,10 @@
    "licence": "CC BY-SA 3.0",
    "licenceURL": "https://creativecommons.org/licenses/by-sa/3.0",
    "focus": [
-    0.53,
+    0.5,
     0.5
    ],
-   "tone": "#5b5f5e",
+   "tone": "#5d6161",
    "line": {
     "en": "Trains, ships and aircraft to look at and climb aboard",
     "de": "Züge, Schiffe und Flugzeuge zum Anschauen und Einsteigen",
@@ -809,10 +813,10 @@
     "licence": "CC BY-SA 4.0",
     "licenceURL": "https://creativecommons.org/licenses/by-sa/4.0",
     "focus": [
-     0.6,
+     0.78,
      0.5
     ],
-    "tone": "#4b616e",
+    "tone": "#4c626e",
     "line": {
      "en": "Medieval covered bridge and Water Tower on the Reuss",
      "de": "Mittelalterliche Holzbrücke und Wasserturm in der Reuss",
@@ -932,10 +936,10 @@
    "licence": "CC BY-SA 4.0",
    "licenceURL": "https://creativecommons.org/licenses/by-sa/4.0",
    "focus": [
-    0.5,
+    0.58,
     0.5
    ],
-   "tone": "#8e9cac",
+   "tone": "#8091a4",
    "line": {
     "en": "Winter up to 3,238 metres, in Central Switzerland",
     "de": "Winter bis auf 3238 Meter, mitten in der Zentralschweiz",
@@ -949,28 +953,24 @@
    ]
   },
   "ski/stoos": {
-   "file": "CH.SZ.Stoos_Mount-Klingenstock_2010-12-27_217_16x9-R_5120x2880.jpg",
+   "file": "ski-stoos.heic",
    "commons": "File:CH.SZ.Stoos Mount-Klingenstock 2010-12-27 217 16x9-R 5120x2880.jpg",
    "source": "https://commons.wikimedia.org/wiki/File:CH.SZ.Stoos_Mount-Klingenstock_2010-12-27_217_16x9-R_5120x2880.jpg",
    "author": "Roy Egloff",
    "licence": "CC BY-SA 4.0",
    "licenceURL": "https://creativecommons.org/licenses/by-sa/4.0",
    "focus": [
-    0.27,
-    0.5
+    0.484,
+    0.355
    ],
-   "tone": "#93a4c7",
+   "tone": "#92a1c3",
    "line": {
     "en": "Up by the steepest funicular in the world",
     "de": "Hinauf mit der steilsten Standseilbahn der Welt",
     "fr": "On y monte par le funiculaire le plus raide du monde",
     "it": "Si sale con la funicolare più ripida del mondo"
    },
-   "bundled": false,
-   "size": [
-    5120,
-    2880
-   ]
+   "bundled": true
   },
   "ski/schonried-saanenmoser-zweisimmen-st-stephan": {
    "file": "Saanenmöser_-_panoramio_(12).jpg",
@@ -980,10 +980,10 @@
    "licence": "CC BY-SA 3.0",
    "licenceURL": "https://creativecommons.org/licenses/by-sa/3.0",
    "focus": [
-    0.5,
+    0.57,
     0.5
    ],
-   "tone": "#8ba6bf",
+   "tone": "#8fa8bf",
    "line": {
     "en": "Sunny slopes above the chalets of the Saanenland",
     "de": "Sonnige Hänge über den Chalets im Saanenland",
@@ -1028,10 +1028,10 @@
    "licence": "CC BY-SA 4.0",
    "licenceURL": "https://creativecommons.org/licenses/by-sa/4.0",
    "focus": [
-    0.5,
+    0.53,
     0.5
    ],
-   "tone": "#657e7e",
+   "tone": "#647e7f",
    "line": {
     "en": "Vineyards and water at the foot of the Jura",
     "de": "Reben und Wasser am Fuss des Juras",
@@ -1076,7 +1076,7 @@
    "licence": "CC BY-SA 4.0",
    "licenceURL": "https://creativecommons.org/licenses/by-sa/4.0",
    "focus": [
-    0.5,
+    0.47,
     0.5
    ],
    "tone": "#697b8b",
@@ -1172,10 +1172,10 @@
    "licence": "CC BY-SA 3.0",
    "licenceURL": "https://creativecommons.org/licenses/by-sa/3.0",
    "focus": [
-    0.45,
+    0.4,
     0.5
    ],
-   "tone": "#807b74",
+   "tone": "#7e7972",
    "line": {
     "en": "On the castle hill, with the lake on three sides",
     "de": "Auf dem Schlosshügel, auf drei Seiten der See",
@@ -1244,10 +1244,10 @@
    "licence": "CC BY-SA 4.0",
    "licenceURL": "https://creativecommons.org/licenses/by-sa/4.0",
    "focus": [
-    0.5,
+    0.4,
     0.5
    ],
-   "tone": "#52819e",
+   "tone": "#53809c",
    "line": {
     "en": "A castle above the vines, near Lake Neuchâtel",
     "de": "Ein Schloss über den Reben, nahe am Neuenburgersee",
@@ -1268,10 +1268,10 @@
    "licence": "CC BY-SA 4.0",
    "licenceURL": "https://creativecommons.org/licenses/by-sa/4.0",
    "focus": [
-    0.5,
+    0.395,
     0.5
    ],
-   "tone": "#454f5a",
+   "tone": "#454b52",
    "line": {
     "en": "Where the Habsburgs' rise began around 1030",
     "de": "Hier begann um 1030 der Aufstieg der Habsburger",
@@ -1316,10 +1316,10 @@
    "licence": "CC BY-SA 3.0",
    "licenceURL": "https://creativecommons.org/licenses/by-sa/3.0",
    "focus": [
-    0.5,
+    0.455,
     0.5
    ],
-   "tone": "#94853c",
+   "tone": "#92803c",
    "line": {
     "en": "Golden roofs and red columns by Lake Zurich",
     "de": "Goldene Dächer und rote Säulen beim Zürichhorn",
@@ -1364,10 +1364,10 @@
    "licence": "CC BY-SA 4.0",
    "licenceURL": "https://creativecommons.org/licenses/by-sa/4.0",
    "focus": [
-    0.5,
+    0.37,
     0.5
    ],
-   "tone": "#596f71",
+   "tone": "#576a6b",
    "line": {
     "en": "Below the Rochers de Naye, high above Montreux",
     "de": "Unter den Rochers de Naye, hoch über Montreux",
@@ -1438,10 +1438,10 @@
    "licence": "CC BY-SA 4.0",
    "licenceURL": "https://creativecommons.org/licenses/by-sa/4.0",
    "focus": [
-    0.62,
+    0.7,
     0.5
    ],
-   "tone": "#6c6a55",
+   "tone": "#6f715c",
    "line": {
     "en": "Bern's bears, on the slope by the river Aare",
     "de": "Die Berner Bären, am Hang über der Aare",
@@ -1575,28 +1575,24 @@
    ]
   },
   "trips/node/2314702789": {
-   "file": "Hammentschwand.jpg",
+   "file": "trips-node-2314702789.heic",
    "commons": "File:Hammentschwand.jpg",
    "source": "https://commons.wikimedia.org/wiki/File:Hammentschwand.jpg",
    "author": "Gindegg",
    "licence": "CC BY-SA 4.0",
    "licenceURL": "https://creativecommons.org/licenses/by-sa/4.0",
    "focus": [
-    0.3,
-    0.5
+    0.476,
+    0.286
    ],
-   "tone": "#968c7e",
+   "tone": "#776e61",
    "line": {
     "en": "Europe's highest free-standing open-air lift",
     "de": "Der höchste freistehende Freiluft-Aufzug Europas",
     "fr": "Le plus haut ascenseur en plein air d'Europe",
     "it": "Il più alto ascensore all'aperto d'Europa"
    },
-   "bundled": false,
-   "size": [
-    3992,
-    2242
-   ]
+   "bundled": true
   },
   "sights/node/454093040": {
    "file": "Chaux_Ronde.jpg",
@@ -1630,10 +1626,10 @@
    "licence": "CC BY-SA 4.0",
    "licenceURL": "https://creativecommons.org/licenses/by-sa/4.0",
    "focus": [
-    0.6,
+    0.37,
     0.5
    ],
-   "tone": "#4b616e",
+   "tone": "#4b6474",
    "line": {
     "en": "Across the Reuss, with the old town reflected in it",
     "de": "Über die Reuss, in der sich die Altstadt spiegelt",
@@ -1654,10 +1650,10 @@
    "licence": "CC BY-SA 2.0",
    "licenceURL": "https://creativecommons.org/licenses/by-sa/2.0",
    "focus": [
-    0.5,
+    0.43,
     0.5
    ],
-   "tone": "#789595",
+   "tone": "#799696",
    "line": {
     "en": "A small town right by Lake Geneva",
     "de": "Kleines Städtchen direkt am Genfersee",
@@ -1671,28 +1667,24 @@
    ]
   },
   "trips/way/313876050": {
-   "file": "Bern_Bärenpark_Bär-20120807-RM-191003.jpg",
+   "file": "trips-way-313876050.heic",
    "commons": "File:Bern Bärenpark Bär-20120807-RM-191003.jpg",
    "source": "https://commons.wikimedia.org/wiki/File:Bern_B%C3%A4renpark_B%C3%A4r-20120807-RM-191003.jpg",
    "author": "Ermell",
    "licence": "CC BY-SA 4.0",
    "licenceURL": "https://creativecommons.org/licenses/by-sa/4.0",
    "focus": [
-    0.5,
-    0.5
+    0.427,
+    0.338
    ],
-   "tone": "#716f4d",
+   "tone": "#687142",
    "line": {
     "en": "Bern's bears, on the slope by the river Aare",
     "de": "Die Berner Bären, am Hang über der Aare",
     "fr": "Les ours de Berne, sur la pente au bord de l'Aar",
     "it": "Gli orsi di Berna, sul pendio lungo l'Aare"
    },
-   "bundled": false,
-   "size": [
-    4608,
-    3456
-   ]
+   "bundled": true
   },
   "sights/node/262497471": {
    "file": "Peak_Walk,_Ormont-Dessus,_Switzerland.jpg",
@@ -1751,10 +1743,10 @@
    "licence": "CC BY-SA 2.0",
    "licenceURL": "https://creativecommons.org/licenses/by-sa/2.0",
    "focus": [
-    0.5,
+    0.55,
     0.5
    ],
-   "tone": "#757880",
+   "tone": "#787981",
    "line": {
     "en": "The highest of Bellinzona's three World Heritage castles",
     "de": "Die höchste der drei Welterbe-Burgen von Bellinzona",
@@ -1895,10 +1887,10 @@
    "licence": "CC0",
    "licenceURL": "https://creativecommons.org/publicdomain/zero/1.0/deed.en",
    "focus": [
-    0.5,
+    0.6,
     0.5
    ],
-   "tone": "#68777c",
+   "tone": "#6a7a7d",
    "line": {
     "en": "Towers and a church on a cliff in Domleschg",
     "de": "Türme und eine Kirche auf dem Felsen im Domleschg",
@@ -1919,7 +1911,7 @@
    "licence": "CC BY-SA 4.0",
    "licenceURL": "https://creativecommons.org/licenses/by-sa/4.0",
    "focus": [
-    0.5,
+    0.345,
     0.5
    ],
    "tone": "#a9b3c7",
@@ -1967,10 +1959,10 @@
    "licence": "CC BY-SA 3.0",
    "licenceURL": "https://creativecommons.org/licenses/by-sa/3.0",
    "focus": [
-    0.5,
+    0.7,
     0.5
    ],
-   "tone": "#919ca7",
+   "tone": "#878782",
    "line": {
     "en": "Along Lake Zurich to the lawns of the Zürichhorn",
     "de": "Dem Zürichsee entlang zu den Wiesen am Zürichhorn",
@@ -2105,28 +2097,24 @@
    ]
   },
   "hikes/566.00": {
-   "file": "Hammentschwand.jpg",
+   "file": "trips-node-2314702789.heic",
    "commons": "File:Hammentschwand.jpg",
    "source": "https://commons.wikimedia.org/wiki/File:Hammentschwand.jpg",
    "author": "Gindegg",
    "licence": "CC BY-SA 4.0",
    "licenceURL": "https://creativecommons.org/licenses/by-sa/4.0",
    "focus": [
-    0.3,
-    0.5
+    0.476,
+    0.286
    ],
-   "tone": "#968c7e",
+   "tone": "#776e61",
    "line": {
     "en": "A path cut into the rock, and a lift into the sky",
     "de": "Ein Weg im Fels und ein Lift, der in den Himmel führt",
     "fr": "Un sentier dans la roche et un ascenseur vers le ciel",
     "it": "Un sentiero nella roccia e un ascensore verso il cielo"
    },
-   "bundled": false,
-   "size": [
-    3992,
-    2242
-   ]
+   "bundled": true
   },
   "hikes/98.07": {
    "file": "Rütli_Wiese.jpg",
@@ -2202,17 +2190,17 @@
    ]
   },
   "hikes/261.03": {
-   "file": "Ogoz_island.jpg",
+   "file": "hikes-261-03.heic",
    "commons": "File:Ogoz island.jpg",
    "source": "https://commons.wikimedia.org/wiki/File:Ogoz_island.jpg",
    "author": "Satorimarti",
    "licence": "CC BY-SA 3.0",
    "licenceURL": "https://creativecommons.org/licenses/by-sa/3.0",
    "focus": [
-    0.5,
-    0.5
+    0.569,
+    0.367
    ],
-   "tone": "#6e7f80",
+   "tone": "#5a675c",
    "line": {
     "en": "Along the lake with two castle ruins on an island",
     "de": "Dem See entlang, in dem zwei Burgruinen stehen",
@@ -2220,11 +2208,7 @@
     "it": "Lungo il lago con due rovine su un'isola"
    },
    "season": "summer",
-   "bundled": false,
-   "size": [
-    4000,
-    3000
-   ]
+   "bundled": true
   },
   "hikes/3.02": {
    "file": "Sitter_in_Appenzell_20210528.jpg",
@@ -2284,10 +2268,10 @@
    "licence": "CC BY-SA 3.0",
    "licenceURL": "https://creativecommons.org/licenses/by-sa/3.0",
    "focus": [
-    0.5,
+    0.39,
     0.5
    ],
-   "tone": "#5d6e77",
+   "tone": "#60737d",
    "line": {
     "en": "A house on top of the larger of two rock pyramids",
     "de": "Ein Berghaus auf der grösseren der zwei Felspyramiden",
@@ -2406,10 +2390,10 @@
    "licence": "CC BY-SA 3.0",
    "licenceURL": "https://creativecommons.org/licenses/by-sa/3.0",
    "focus": [
-    0.5,
+    0.57,
     0.5
    ],
-   "tone": "#627485",
+   "tone": "#657685",
    "line": {
     "en": "A world of fantastic creatures, built by one artist",
     "de": "Eine Welt voller Fabelwesen, gebaut von einem Künstler",
@@ -2478,7 +2462,7 @@
    "licence": "CC BY-SA 4.0",
    "licenceURL": "https://creativecommons.org/licenses/by-sa/4.0",
    "focus": [
-    0.5,
+    0.47,
     0.5
    ],
    "tone": "#697b8b",
@@ -2543,7 +2527,7 @@
    ]
   },
   "ski/zermatt-breuil-cervinia": {
-   "file": "Matterhorn,_March_2019_(01).jpg",
+   "file": "ski-zermatt-breuil-cervinia.heic",
    "commons": "File:Matterhorn, March 2019 (01).jpg",
    "source": "https://commons.wikimedia.org/wiki/File:Matterhorn,_March_2019_(01).jpg",
    "author": "Liridon",
@@ -2551,44 +2535,36 @@
    "licenceURL": "https://creativecommons.org/licenses/by-sa/4.0",
    "focus": [
     0.5,
-    0.5
+    0.375
    ],
-   "tone": "#8798b6",
+   "tone": "#7b8ba9",
    "line": {
     "en": "Skiing all day with the Matterhorn in view",
     "de": "Skifahren, das Matterhorn immer im Blick",
     "fr": "Skier toute la journée face au Cervin",
     "it": "Sciare tutto il giorno con vista sul Cervino"
    },
-   "bundled": false,
-   "size": [
-    5827,
-    3885
-   ]
+   "bundled": true
   },
   "ski/4-vallees-verbier-la-tzoumaz-nendaz-veysonnaz-thyon": {
-   "file": "Verbier_Telecabine_066.JPG",
+   "file": "ski-4-vallees-verbier-la-tzoumaz-nendaz-veysonnaz-thyon.heic",
    "commons": "File:Verbier Telecabine 066.JPG",
    "source": "https://commons.wikimedia.org/wiki/File:Verbier_Telecabine_066.JPG",
    "author": "Norbert Aepli, Switzerland",
    "licence": "CC BY 2.5",
    "licenceURL": "https://creativecommons.org/licenses/by/2.5",
    "focus": [
-    0.5,
-    0.5
+    0.499,
+    0.522
    ],
-   "tone": "#7c8bae",
+   "tone": "#8794b3",
    "line": {
     "en": "Six villages and four valleys, one huge ski area",
     "de": "Sechs Dörfer, vier Täler, ein riesiges Skigebiet",
     "fr": "Six villages, quatre vallées, un immense domaine",
     "it": "Sei villaggi, quattro valli, un immenso comprensorio"
    },
-   "bundled": false,
-   "size": [
-    1536,
-    2048
-   ]
+   "bundled": true
   },
   "ski/arosa-lenzerheide": {
    "file": "Parpaner_Rothorn_02.jpg",
@@ -2759,28 +2735,24 @@
    ]
   },
   "ski/skiarena-andermatt-sedrun-gemsstockandermatt": {
-   "file": "MGB_HGe_4-4_II_mit_Glacier_Express_kurz_vor_Oberalp_Passhöhe.jpg",
-   "commons": "File:MGB HGe 4-4 II mit Glacier Express kurz vor Oberalp Passhöhe.jpg",
-   "source": "https://commons.wikimedia.org/wiki/File:MGB_HGe_4-4_II_mit_Glacier_Express_kurz_vor_Oberalp_Passh%C3%B6he.jpg",
-   "author": "Kabelleger / David Gubler",
-   "licence": "CC BY-SA 3.0",
-   "licenceURL": "https://creativecommons.org/licenses/by-sa/3.0",
+   "file": "ski-skiarena-andermatt-sedrun-gemsstockandermatt.heic",
+   "commons": "File:MGB - Oberalp Pass - 32028826130.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:MGB_-_Oberalp_Pass_-_32028826130.jpg",
+   "author": "Kecko",
+   "licence": "CC BY 2.0",
+   "licenceURL": "https://creativecommons.org/licenses/by/2.0",
    "focus": [
-    0.3,
-    0.5
+    0.515,
+    0.375
    ],
-   "tone": "#acc1d9",
+   "tone": "#9a9198",
    "line": {
     "en": "The red train runs right through the ski area",
     "de": "Der rote Zug fährt mitten durchs Skigebiet",
     "fr": "Le train rouge traverse le domaine skiable",
     "it": "Il treno rosso passa in mezzo al comprensorio"
    },
-   "bundled": false,
-   "size": [
-    4752,
-    2696
-   ]
+   "bundled": true
   },
   "ski/murren-schilthorn": {
    "file": "ski-murren-schilthorn.heic",
@@ -2954,10 +2926,10 @@
    "licence": "CC BY-SA 4.0",
    "licenceURL": "https://creativecommons.org/licenses/by-sa/4.0",
    "focus": [
-    0.5,
+    0.42,
     0.5
    ],
-   "tone": "#818976",
+   "tone": "#878d7c",
    "line": {
     "en": "A small place at the western end of Lake Walen",
     "de": "Kleiner Ort am westlichen Ende des Walensees",
@@ -2978,10 +2950,10 @@
    "licence": "CC BY-SA 3.0",
    "licenceURL": "https://creativecommons.org/licenses/by-sa/3.0",
    "focus": [
-    0.5,
+    0.36,
     0.5
    ],
-   "tone": "#889aa2",
+   "tone": "#808d93",
    "line": {
     "en": "A small old town on the Rhine, among sunny vineyards",
     "de": "Altes Städtchen am Rhein, mitten in sonnigen Reben",
@@ -3002,10 +2974,10 @@
    "licence": "CC BY 4.0",
    "licenceURL": "https://creativecommons.org/licenses/by/4.0",
    "focus": [
-    0.5,
+    0.55,
     0.5
    ],
-   "tone": "#7e8078",
+   "tone": "#7a7d74",
    "line": {
     "en": "A great medieval castle at the gate to the Emmental",
     "de": "Eine grosse Burg aus dem Mittelalter, am Tor zum Emmental",
@@ -3098,7 +3070,7 @@
    "licence": "CC BY-SA 4.0",
    "licenceURL": "https://creativecommons.org/licenses/by-sa/4.0",
    "focus": [
-    0.5,
+    0.6,
     0.5
    ],
    "tone": "#858c8d",
@@ -3163,7 +3135,7 @@
    ]
   },
   "mtb/laax-flims-falera": {
-   "file": "Caumasee_from_above_20210614.jpg",
+   "file": "mtb-laax-flims-falera.heic",
    "commons": "File:Caumasee from above 20210614.jpg",
    "source": "https://commons.wikimedia.org/wiki/File:Caumasee_from_above_20210614.jpg",
    "author": "Daniel Kraft",
@@ -3171,20 +3143,16 @@
    "licenceURL": "https://creativecommons.org/licenses/by-sa/3.0",
    "focus": [
     0.5,
-    0.5
+    0.57
    ],
-   "tone": "#43665a",
+   "tone": "#395939",
    "line": {
     "en": "Forest trails and a turquoise lake among the trees",
     "de": "Waldtrails und ein türkisfarbener See unter Bäumen",
     "fr": "Des sentiers en forêt et un lac turquoise",
     "it": "Sentieri nel bosco e un lago turchese tra gli alberi"
    },
-   "bundled": false,
-   "size": [
-    4600,
-    3456
-   ]
+   "bundled": true
   },
   "mtb/corvatsch-furtschellas": {
    "file": "2011-08-01_10-31-42_Switzerland_Segl-Maria.jpg",
@@ -3194,10 +3162,10 @@
    "licence": "CC BY-SA 3.0",
    "licenceURL": "https://creativecommons.org/licenses/by-sa/3.0",
    "focus": [
-    0.42,
+    0.24,
     0.5
    ],
-   "tone": "#798a9f",
+   "tone": "#6c7c90",
    "line": {
     "en": "Trails above the lakes of the Upper Engadine",
     "de": "Trails über den Seen des Oberengadins",
@@ -3266,10 +3234,10 @@
    "licence": "CC BY-SA 3.0",
    "licenceURL": "https://creativecommons.org/licenses/by-sa/3.0",
    "focus": [
-    0.5,
+    0.44,
     0.5
    ],
-   "tone": "#abb7a2",
+   "tone": "#a7b39e",
    "line": {
     "en": "The house where Charlie Chaplin lived until 1977",
     "de": "Das Haus, in dem Charlie Chaplin bis 1977 lebte",
@@ -3331,28 +3299,24 @@
    ]
   },
   "hikes/98.06": {
-   "file": "Hammentschwand.jpg",
+   "file": "trips-node-2314702789.heic",
    "commons": "File:Hammentschwand.jpg",
    "source": "https://commons.wikimedia.org/wiki/File:Hammentschwand.jpg",
    "author": "Gindegg",
    "licence": "CC BY-SA 4.0",
    "licenceURL": "https://creativecommons.org/licenses/by-sa/4.0",
    "focus": [
-    0.3,
-    0.5
+    0.476,
+    0.286
    ],
-   "tone": "#968c7e",
+   "tone": "#776e61",
    "line": {
     "en": "From the Bürgenstock down to Lake Lucerne",
     "de": "Vom Bürgenstock hinunter an den Vierwaldstättersee",
     "fr": "Du Bürgenstock au bord du lac des Quatre-Cantons",
     "it": "Dal Bürgenstock fino al lago dei Quattro Cantoni"
    },
-   "bundled": false,
-   "size": [
-    3992,
-    2242
-   ]
+   "bundled": true
   },
   "hikes/3.25": {
    "file": "Château_d'Ouchy_-_Lausanne_-_Switzerland.JPG",
@@ -3362,10 +3326,10 @@
    "licence": "CC BY-SA 3.0",
    "licenceURL": "https://creativecommons.org/licenses/by-sa/3.0",
    "focus": [
-    0.5,
+    0.38,
     0.5
    ],
-   "tone": "#757677",
+   "tone": "#767674",
    "line": {
     "en": "Always along the lake, from Ouchy to Morges",
     "de": "Immer am See entlang, von Ouchy bis Morges",
@@ -3557,10 +3521,10 @@
    "licence": "Public domain",
    "licenceURL": "https://creativecommons.org/publicdomain/mark/1.0/",
    "focus": [
-    0.5,
+    0.55,
     0.5
    ],
-   "tone": "#78909a",
+   "tone": "#78929a",
    "line": {
     "en": "A small castle and half-timbered houses by the lake",
     "de": "Kleines Schloss und Riegelhäuser nahe am See",
@@ -3622,28 +3586,24 @@
    ]
   },
   "mtb/pizol-bad-ragaz": {
-   "file": "Pizol,_St._Gallen,_Switzerland15.jpg",
+   "file": "mtb-pizol-bad-ragaz.heic",
    "commons": "File:Pizol, St. Gallen, Switzerland15.jpg",
    "source": "https://commons.wikimedia.org/wiki/File:Pizol,_St._Gallen,_Switzerland15.jpg",
    "author": "dconvertini",
    "licence": "CC BY-SA 2.0",
    "licenceURL": "https://creativecommons.org/licenses/by-sa/2.0",
    "focus": [
-    0.5,
-    0.5
+    0.501,
+    0.462
    ],
-   "tone": "#578f89",
+   "tone": "#57a299",
    "line": {
     "en": "Turquoise mountain lakes below the Pizol",
     "de": "Türkisfarbene Bergseen unter dem Pizol",
     "fr": "Des lacs de montagne turquoise sous le Pizol",
     "it": "Laghi di montagna turchesi sotto il Pizol"
    },
-   "bundled": false,
-   "size": [
-    6000,
-    4000
-   ]
+   "bundled": true
   },
   "ski/zinal-grimentz": {
    "file": "Espace_Weisshorn.jpg",
@@ -3653,7 +3613,7 @@
    "licence": "CC BY-SA 4.0",
    "licenceURL": "https://creativecommons.org/licenses/by-sa/4.0",
    "focus": [
-    0.5,
+    0.345,
     0.5
    ],
    "tone": "#a9b3c7",
@@ -3749,10 +3709,10 @@
    "licence": "CC BY-SA 3.0",
    "licenceURL": "https://creativecommons.org/licenses/by-sa/3.0",
    "focus": [
-    0.5,
+    0.38,
     0.5
    ],
-   "tone": "#757677",
+   "tone": "#767674",
    "line": {
     "en": "Down to the lake, where the castle of Ouchy stands",
     "de": "Hinunter an den See, wo das Schloss Ouchy steht",
@@ -3773,10 +3733,10 @@
    "licence": "CC BY-SA 3.0",
    "licenceURL": "https://creativecommons.org/licenses/by-sa/3.0",
    "focus": [
-    0.5,
+    0.38,
     0.5
    ],
-   "tone": "#757677",
+   "tone": "#767674",
    "line": {
     "en": "From the lakeside at Ouchy around Lausanne and back",
     "de": "Vom Seeufer in Ouchy rund um Lausanne und zurück",
@@ -3797,10 +3757,10 @@
    "licence": "CC BY-SA 4.0",
    "licenceURL": "https://creativecommons.org/licenses/by-sa/4.0",
    "focus": [
-    0.5,
+    0.4,
     0.5
    ],
-   "tone": "#52819e",
+   "tone": "#53809c",
    "line": {
     "en": "A small wine town with a castle above the vines",
     "de": "Weinstädtchen mit einem Schloss über den Reben",
@@ -3847,10 +3807,10 @@
     "licence": "CC BY-SA 4.0",
     "licenceURL": "https://creativecommons.org/licenses/by-sa/4.0",
     "focus": [
-     0.62,
+     0.72,
      0.5
     ],
-    "tone": "#909498",
+    "tone": "#8d9193",
     "line": {
      "en": "A medieval covered bridge, with its Water Tower",
      "de": "Gedeckte Holzbrücke aus dem Mittelalter mit Wasserturm",
@@ -3873,10 +3833,10 @@
    "licence": "CC BY-SA 3.0",
    "licenceURL": "https://creativecommons.org/licenses/by-sa/3.0",
    "focus": [
-    0.45,
+    0.4,
     0.5
    ],
-   "tone": "#807b74",
+   "tone": "#7e7972",
    "line": {
     "en": "Harbour, old town and castle right by Lake Zurich",
     "de": "Hafen, Altstadt und Schloss direkt am Zürichsee",
@@ -3897,10 +3857,10 @@
    "licence": "CC BY 2.0",
    "licenceURL": "https://creativecommons.org/licenses/by/2.0",
    "focus": [
-    0.55,
+    0.37,
     0.4
    ],
-   "tone": "#5b6f4d",
+   "tone": "#647f42",
    "line": {
     "en": "Elephants, giraffes and a rainforest under a roof",
     "de": "Elefanten, Giraffen und ein Regenwald unter Dach",
@@ -3921,10 +3881,10 @@
    "licence": "CC BY 4.0",
    "licenceURL": "https://creativecommons.org/licenses/by/4.0",
    "focus": [
-    0.5,
+    0.44,
     0.5
    ],
-   "tone": "#727e90",
+   "tone": "#768498",
    "line": {
     "en": "A Baroque cathedral in a World Heritage abbey precinct",
     "de": "Barocke Kathedrale mitten im UNESCO-Stiftsbezirk",
@@ -3945,10 +3905,10 @@
    "licence": "CC BY-SA 2.0 fr",
    "licenceURL": "https://creativecommons.org/licenses/by-sa/2.0/fr/deed.en",
    "focus": [
-    0.5,
+    0.62,
     0.5
    ],
-   "tone": "#6b6a6c",
+   "tone": "#77797c",
    "line": {
     "en": "A castle and collegiate church above the town",
     "de": "Schloss und Stiftskirche hoch über der Stadt",
@@ -3969,10 +3929,10 @@
    "licence": "CC BY-SA 4.0",
    "licenceURL": "https://creativecommons.org/licenses/by-sa/4.0",
    "focus": [
-    0.5,
+    0.39,
     0.5
    ],
-   "tone": "#41494d",
+   "tone": "#3c4447",
    "line": {
     "en": "Two hills, a castle ruin and a fortified church",
     "de": "Zwei Hügel, eine Burgruine und eine Wehrkirche",
@@ -4041,10 +4001,10 @@
    "licence": "CC BY-SA 2.5",
    "licenceURL": "https://creativecommons.org/licenses/by-sa/2.5",
    "focus": [
-    0.5,
+    0.385,
     0.5
    ],
-   "tone": "#868f9f",
+   "tone": "#818791",
    "line": {
     "en": "More than 120 species in the hills above Gossau",
     "de": "Über 120 Tierarten in den Hügeln über Gossau",

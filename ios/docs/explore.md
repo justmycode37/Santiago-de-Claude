@@ -40,7 +40,7 @@ sight, its tone, its season and, where checked, one line in each of the app's la
   colour of what lies there. `ExplorePhotosTests` looks at every photo in the app at every crop.
 - **All of that is in the picture** (`PhotoFinish`): shades and soft end are worked into it once, beside the main thread, for its place, its words and the page's colour. Nothing is blurred or blended while the page moves. A little noise in the rounding keeps slow changes of colour without steps.
 - **New ones**: somebody looks at a photo, chooses it, and writes it into `scripts/explore-photos/choice.json` (its line into `lines.json`). `build.py` there loads it from Commons, checks its licence and its width, cuts and shrinks it, and makes sheets
-  to look at; `take.py` brings what was made into the app. Nothing is chosen by a machine.
+  to look at; `take.py` brings what was made into the app, and `cover.py` shows each as the cover crops it, with the words' area on it: there no face, tower or train is cut off or under the words. Nothing is chosen by a machine.
 - **Whose**: "Photo: author, licence" on the opened suggestion, a link to its page; "Photo credits" at the end of the page and of its lists opens Settings › Acknowledgements › Wikimedia Commons, where each has its page and its licence.
 
 ## Where the suggestions come from

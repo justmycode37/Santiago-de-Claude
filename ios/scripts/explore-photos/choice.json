@@ -318,13 +318,13 @@
   "trips/relation/6501627": {
    "commons": "Château de Chillon and the snow-capped Dents du Midi, Veytaux, Vaud.jpg",
    "at": [
-    0.4,
-    0.5
+    0.375,
+    0.45
    ],
    "crop": [
-    0.17,
-    0.0,
-    0.533
+    0.15,
+    0.14,
+    0.459
    ],
    "bundled": true,
    "season": null
@@ -347,7 +347,7 @@
    "winter": {
     "commons": "WAB Bhe 4-8 149 with BDt 254 Kleine Scheidegg - Wengernalp.jpg",
     "at": [
-     0.6,
+     0.64,
      0.5
     ],
     "bundled": true
@@ -403,13 +403,13 @@
    "bundled": true
   },
   "hikes/74.01": {
-   "commons": "Roman era stone arch bridge, Ticino, Switzerland.JPG",
+   "commons": "Lavertezzo. Ponte dei salti. 2019-06-23 17-45-00.jpg",
    "at": [
-    0.36,
-    0.5
+    0.47,
+    0.42
    ],
    "season": "summer",
-   "bundled": true
+   "bundled": false
   },
   "sights/isos/3975": {
    "commons": "Lugano from Sighignola.jpg",
@@ -485,11 +485,6 @@
    "at": [
     0.4,
     0.5
-   ],
-   "crop": [
-    0.08,
-    0,
-    0.6038
    ],
    "bundled": true
   },
@@ -577,7 +572,7 @@
    "summer": {
     "commons": "Rathaussteg Reuss Luzern LU 20190320-jag9889.jpg",
     "at": [
-     0.6,
+     0.78,
      0.5
     ],
     "bundled": false
@@ -627,7 +622,7 @@
   "ski/engelberg-titlis": {
    "commons": "View of Mount Titlis from Engelberg.jpg",
    "at": [
-    0.5,
+    0.58,
     0.5
    ],
    "bundled": false,
@@ -636,16 +631,21 @@
   "ski/stoos": {
    "commons": "CH.SZ.Stoos Mount-Klingenstock 2010-12-27 217 16x9-R 5120x2880.jpg",
    "at": [
-    0.27,
-    0.5
+    0.215,
+    0.6
    ],
-   "bundled": false,
-   "auto": true
+   "bundled": true,
+   "auto": true,
+   "crop": [
+    0.08,
+    0.38,
+    0.279
+   ]
   },
   "ski/schonried-saanenmoser-zweisimmen-st-stephan": {
    "commons": "Saanenmöser - panoramio (12).jpg",
    "at": [
-    0.5,
+    0.57,
     0.5
    ],
    "bundled": false,
@@ -663,7 +663,7 @@
   "mtb/biel-bienne": {
    "commons": "SBB DOMINO Twann - Ligerz.jpg",
    "at": [
-    0.5,
+    0.53,
     0.5
    ],
    "bundled": false,
@@ -681,7 +681,7 @@
   "trips/way/27644714": {
    "commons": "Aarau Altstadt 2015-03-12 01.jpg",
    "at": [
-    0.5,
+    0.47,
     0.5
    ],
    "bundled": false,
@@ -717,7 +717,7 @@
   "sights/node/268134047": {
    "commons": "Rapperswil - Hafen IMG 0963.JPG",
    "at": [
-    0.45,
+    0.4,
     0.5
    ],
    "bundled": false,
@@ -744,7 +744,7 @@
   "trips/way/31730851": {
    "commons": "Château de Boudry.jpg",
    "at": [
-    0.5,
+    0.4,
     0.5
    ],
    "bundled": false,
@@ -753,7 +753,7 @@
   "trips/relation/8463676": {
    "commons": "KGS 117 Habsburg 2.jpg",
    "at": [
-    0.5,
+    0.395,
     0.5
    ],
    "bundled": false,
@@ -771,7 +771,7 @@
   "trips/way/29995256": {
    "commons": "Chinagarten Zürich 2010-10-08 16-01-08.JPG",
    "at": [
-    0.5,
+    0.455,
     0.5
    ],
    "bundled": false,
@@ -789,7 +789,7 @@
   "sights/node/766711594": {
    "commons": "Rochers de Naye et Le Merdasson depuis Dent de Jaman, Montreux, Vaud.jpg",
    "at": [
-    0.5,
+    0.37,
     0.5
    ],
    "season": "summer",
@@ -818,7 +818,7 @@
   "trips/way/523340227": {
    "commons": "Ours qui court.jpg",
    "at": [
-    0.62,
+    0.7,
     0.5
    ],
    "bundled": false,
@@ -872,11 +872,16 @@
   "trips/node/2314702789": {
    "commons": "Hammentschwand.jpg",
    "at": [
-    0.3,
+    0.25,
     0.5
    ],
-   "bundled": false,
-   "auto": true
+   "bundled": true,
+   "auto": true,
+   "crop": [
+    0.1,
+    0.3,
+    0.315
+   ]
   },
   "sights/node/454093040": {
    "commons": "Chaux Ronde.jpg",
@@ -890,7 +895,7 @@
   "sights/way/28278689": {
    "commons": "Rathaussteg Reuss Luzern LU 20190320-jag9889.jpg",
    "at": [
-    0.6,
+    0.37,
     0.5
    ],
    "bundled": false,
@@ -899,7 +904,7 @@
   "sights/isos/4593": {
    "commons": "Switzerland-02840 - Coppet (23275050891).jpg",
    "at": [
-    0.5,
+    0.43,
     0.5
    ],
    "bundled": false,
@@ -908,11 +913,16 @@
   "trips/way/313876050": {
    "commons": "Bern Bärenpark Bär-20120807-RM-191003.jpg",
    "at": [
-    0.5,
-    0.5
+    0.245,
+    0.47
    ],
-   "bundled": false,
-   "auto": true
+   "bundled": true,
+   "auto": true,
+   "crop": [
+    0.04,
+    0.2,
+    0.48
+   ]
   },
   "sights/node/262497471": {
    "commons": "Peak Walk, Ormont-Dessus, Switzerland.jpg",
@@ -936,7 +946,7 @@
   "trips/node/3256443038": {
    "commons": "Bellinzona (35642533222).jpg",
    "at": [
-    0.5,
+    0.55,
     0.5
    ],
    "bundled": false,
@@ -990,7 +1000,7 @@
   "trips/way/210291944": {
    "commons": "Hohenrätien2022.jpg",
    "at": [
-    0.5,
+    0.6,
     0.5
    ],
    "bundled": false,
@@ -999,7 +1009,7 @@
   "sights/node/381026879": {
    "commons": "Espace Weisshorn.jpg",
    "at": [
-    0.5,
+    0.345,
     0.5
    ],
    "bundled": false,
@@ -1017,7 +1027,7 @@
   "hikes/84.10": {
    "commons": "Zürichhorn 2011-10-26 14-35-44.JPG",
    "at": [
-    0.5,
+    0.7,
     0.5
    ],
    "bundled": false,
@@ -1071,11 +1081,16 @@
   "hikes/566.00": {
    "commons": "Hammentschwand.jpg",
    "at": [
-    0.3,
+    0.25,
     0.5
    ],
-   "bundled": false,
-   "auto": true
+   "bundled": true,
+   "auto": true,
+   "crop": [
+    0.1,
+    0.3,
+    0.315
+   ]
   },
   "hikes/98.07": {
    "commons": "Rütli Wiese.jpg",
@@ -1108,12 +1123,17 @@
   "hikes/261.03": {
    "commons": "Ogoz island.jpg",
    "at": [
-    0.5,
-    0.5
+    0.655,
+    0.62
    ],
    "season": "summer",
-   "bundled": false,
-   "auto": true
+   "bundled": true,
+   "auto": true,
+   "crop": [
+    0.45,
+    0.4,
+    0.36
+   ]
   },
   "hikes/3.02": {
    "commons": "Sitter in Appenzell 20210528.jpg",
@@ -1138,7 +1158,7 @@
   "sights/node/440302682": {
    "commons": "Berghaus Grosser Mythen.jpg",
    "at": [
-    0.5,
+    0.39,
     0.5
    ],
    "season": "summer",
@@ -1185,7 +1205,7 @@
   "trips/way/328748807": {
    "commons": "2014 Bruno Weber Park - Wassergarten, Wassergartenhaus und Flügelhund ... hoffentlich mit Wiedereröffnung nach Oktober 2014-10-17 15-15-50.JPG",
    "at": [
-    0.5,
+    0.57,
     0.5
    ],
    "bundled": false,
@@ -1212,7 +1232,7 @@
   "sights/isos/1": {
    "commons": "Aarau Altstadt 2015-03-12 01.jpg",
    "at": [
-    0.5,
+    0.47,
     0.5
    ],
    "bundled": false,
@@ -1239,20 +1259,30 @@
   "ski/zermatt-breuil-cervinia": {
    "commons": "Matterhorn, March 2019 (01).jpg",
    "at": [
-    0.5,
-    0.5
+    0.485,
+    0.55
    ],
-   "bundled": false,
-   "auto": true
+   "bundled": true,
+   "auto": true,
+   "crop": [
+    0.293,
+    0.28,
+    0.384
+   ]
   },
   "ski/4-vallees-verbier-la-tzoumaz-nendaz-veysonnaz-thyon": {
    "commons": "Verbier Telecabine 066.JPG",
    "at": [
-    0.5,
-    0.5
+    0.45,
+    0.65
    ],
-   "bundled": false,
-   "auto": true
+   "bundled": true,
+   "auto": true,
+   "crop": [
+    0.06,
+    0.2676,
+    0.7813
+   ]
   },
   "ski/arosa-lenzerheide": {
    "commons": "Parpaner Rothorn 02.jpg",
@@ -1318,18 +1348,23 @@
    "auto": true
   },
   "ski/skiarena-andermatt-sedrun-gemsstockandermatt": {
-   "commons": "MGB HGe 4-4 II mit Glacier Express kurz vor Oberalp Passhöhe.jpg",
+   "commons": "MGB - Oberalp Pass - 32028826130.jpg",
    "at": [
-    0.3,
+    0.43,
     0.5
    ],
-   "bundled": false,
-   "auto": true
+   "bundled": true,
+   "auto": true,
+   "crop": [
+    0.21,
+    0.2,
+    0.427
+   ]
   },
   "ski/murren-schilthorn": {
    "commons": "BLM BDe 4-4 Grütschalp - Winteregg.jpg",
    "at": [
-    0.55,
+    0.44,
     0.55
    ],
    "bundled": true
@@ -1391,7 +1426,7 @@
   "sights/isos/2819": {
    "commons": "Weesen 2011-08-04a.jpg",
    "at": [
-    0.5,
+    0.42,
     0.5
    ],
    "bundled": false,
@@ -1400,7 +1435,7 @@
   "sights/isos/5367": {
    "commons": "Eglisau - Rhein 2011-09-21 12-18-22.jpg",
    "at": [
-    0.5,
+    0.36,
     0.5
    ],
    "bundled": false,
@@ -1409,7 +1444,7 @@
   "sights/isos/552": {
    "commons": "Aerial view of Schloss Burgdorf (5).jpg",
    "at": [
-    0.5,
+    0.55,
     0.5
    ],
    "bundled": false,
@@ -1445,7 +1480,7 @@
   "mtb/interlaken": {
    "commons": "Harder Kulm Unterseen (1).jpg",
    "at": [
-    0.5,
+    0.6,
     0.5
    ],
    "bundled": false,
@@ -1472,16 +1507,21 @@
   "mtb/laax-flims-falera": {
    "commons": "Caumasee from above 20210614.jpg",
    "at": [
-    0.5,
-    0.5
+    0.62,
+    0.75
    ],
-   "bundled": false,
-   "auto": true
+   "bundled": true,
+   "auto": true,
+   "crop": [
+    0.446,
+    0.42,
+    0.348
+   ]
   },
   "mtb/corvatsch-furtschellas": {
    "commons": "2011-08-01 10-31-42 Switzerland Segl-Maria.jpg",
    "at": [
-    0.42,
+    0.24,
     0.5
    ],
    "bundled": false,
@@ -1508,7 +1548,7 @@
   "trips/way/201332111": {
    "commons": "Manoir de Ban - Corsier-sur-Vevey 02.jpg",
    "at": [
-    0.5,
+    0.44,
     0.5
    ],
    "bundled": false,
@@ -1535,16 +1575,21 @@
   "hikes/98.06": {
    "commons": "Hammentschwand.jpg",
    "at": [
-    0.3,
+    0.25,
     0.5
    ],
-   "bundled": false,
-   "auto": true
+   "bundled": true,
+   "auto": true,
+   "crop": [
+    0.1,
+    0.3,
+    0.315
+   ]
   },
   "hikes/3.25": {
    "commons": "Château d'Ouchy - Lausanne - Switzerland.JPG",
    "at": [
-    0.5,
+    0.38,
     0.5
    ],
    "bundled": false,
@@ -1619,7 +1664,7 @@
   "sights/isos/5422": {
    "commons": "Greifensee-schloss12.jpg",
    "at": [
-    0.5,
+    0.55,
     0.5
    ],
    "bundled": false,
@@ -1646,16 +1691,21 @@
   "mtb/pizol-bad-ragaz": {
    "commons": "Pizol, St. Gallen, Switzerland15.jpg",
    "at": [
-    0.5,
-    0.5
+    0.52,
+    0.65
    ],
-   "bundled": false,
-   "auto": true
+   "bundled": true,
+   "auto": true,
+   "crop": [
+    0.346,
+    0.35,
+    0.347
+   ]
   },
   "ski/zinal-grimentz": {
    "commons": "Espace Weisshorn.jpg",
    "at": [
-    0.5,
+    0.345,
     0.5
    ],
    "bundled": false,
@@ -1689,7 +1739,7 @@
   "sights/isos/4397": {
    "commons": "Château d'Ouchy - Lausanne - Switzerland.JPG",
    "at": [
-    0.5,
+    0.38,
     0.5
    ],
    "bundled": false,
@@ -1698,7 +1748,7 @@
   "hikes/138.00": {
    "commons": "Château d'Ouchy - Lausanne - Switzerland.JPG",
    "at": [
-    0.5,
+    0.38,
     0.5
    ],
    "bundled": false,
@@ -1707,7 +1757,7 @@
   "sights/isos/2644": {
    "commons": "Château de Boudry.jpg",
    "at": [
-    0.5,
+    0.4,
     0.5
    ],
    "bundled": false,
@@ -1731,7 +1781,7 @@
    "summer": {
     "commons": "Chapel Bridge (Kapellbrücke), Lucerne, Switzerland 02.jpg",
     "at": [
-     0.62,
+     0.72,
      0.5
     ],
     "bundled": false
@@ -1740,7 +1790,7 @@
   "sights/isos/2929": {
    "commons": "Rapperswil - Hafen IMG 0963.JPG",
    "at": [
-    0.45,
+    0.4,
     0.5
    ],
    "bundled": false,
@@ -1749,7 +1799,7 @@
   "trips/relation/9344765": {
    "commons": "Zürich Zoo Panther Chameleon (17245993971).jpg",
    "at": [
-    0.55,
+    0.37,
     0.4
    ],
    "bundled": false
@@ -1757,7 +1807,7 @@
   "sights/isos/5824": {
    "commons": "Abbey of Saint Gall, St. Gallen in Switzerland, 20250502 1512 8632.jpg",
    "at": [
-    0.5,
+    0.44,
     0.5
    ],
    "bundled": false,
@@ -1766,7 +1816,7 @@
   "sights/isos/2700": {
    "commons": "Collegiale Neuchatel mg 2450.jpg",
    "at": [
-    0.5,
+    0.62,
     0.5
    ],
    "bundled": false,
@@ -1775,7 +1825,7 @@
   "sights/isos/5131": {
    "commons": "Château de Tourbillon, Sion.jpg",
    "at": [
-    0.5,
+    0.39,
     0.5
    ],
    "bundled": false,
@@ -1802,7 +1852,7 @@
   "trips/way/94381932": {
    "commons": "Schimpanse, Pan troglodytes 3.JPG",
    "at": [
-    0.5,
+    0.385,
     0.5
    ],
    "bundled": false,
