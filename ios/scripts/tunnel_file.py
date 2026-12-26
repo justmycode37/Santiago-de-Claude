@@ -96,6 +96,7 @@ def refused(c, n):
         limits("a gallery's step", long, 0.06, near)
         # (its edges go on, too, and it is no slit: what is built of it needs a direction everywhere)
         for name, e in (("left", q[:, :2]), ("right", q[:, 2:])): limits(f"a gallery's step on the {name}", np.hypot(*(e[i] - e[i - 1]).T), 0.007, near)
+        limits("how a gallery's corner lies to the one before", (across[i] * across[i - 1]).sum(1) / np.maximum(1e-9, wide[i] * wide[i - 1]), 0.02, 1.01)
         for k in (i, i - 1): limits("how straight a gallery goes across", np.abs(go[:, 0] * across[k, 1] - go[:, 1] * across[k, 0]) / np.maximum(1e-9, long * wide[k]), 0.25, 1.01)
         turns(limits, "a gallery", np.where(inner[:, None], middle - np.roll(middle, 1, 0), 0), many, 0.06)
     # Who goes through, and who goes over it.
