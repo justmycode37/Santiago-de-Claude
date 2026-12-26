@@ -482,7 +482,8 @@ import Testing
             let gpu = try #require(WorldGPU(device)), folder = FileManager.default.temporaryDirectory.appending(path: "building-near-\(UUID().uuidString)")
             defer { try? FileManager.default.removeItem(at: folder) }
             let feed = TileFeed(folder: folder, fetch: { _ in (Data(), 404) }), ctx = WorldContext(gpu: gpu, feed: feed), part = BuildingPart(sets: .built)
-            let all = BuildingChoice.wishes(frame(10), part.store.sets.sets, BuildingChoice.Limits(), reach: BuildingChoice.reach, land: made.head.level, isKnown: part.store.isKnown)
+            // (as the part sees them without any land)
+            let all = BuildingChoice.wishes(frame(10), part.store.sets.sets, BuildingChoice.Limits(), reach: BuildingChoice.reach, land: made.head.level, cellHeights: { _, _, _, _ in nil }, isKnown: part.store.isKnown)
             let one = try #require(isNear ? all.min { $0.rank < $1.rank } : all.max { $0.rank < $1.rank }).key
             // (all but this one are known to be empty)
             for w in all where w.key != one { #expect(part.store.put(w.key, nil, gpu, now: 10)) }

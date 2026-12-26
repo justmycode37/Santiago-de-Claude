@@ -362,9 +362,9 @@ final class WorldRenderer {
         if !isOnlyLed, lastHeights != SIMD2(frame.shift, frame.rise) { lastHeights = SIMD2(frame.shift, frame.rise); heightsMoved() }
         if isStill, blend == 1, !anchor.isLoose, anchor.lead == .none, let h = context.height(at: camera.middle), abs(h - frame.shift) > 0.5, h != restedAt { restedAt = h; middleMoved() }
         context.sight.frame(camera, ground: context.look.ground)
-        let left = takeTurns(began)
+        let held = takeTurns(began)
         for p in parts where p.prepare(frame, context) { again = true }
-        if let left, context.feed.isHolding { context.soon(left) }
+        if let held, context.feed.isHolding { context.soon(held) }
         makeRoom(began, isStill: isStill)
         // (with the flat map's picture on the land it is there as soon as there is land, however coarse: finer land and the ground's own pictures come in then)
         // (first-picture parts are enough to draw; the flat map's names and underlay stay until all parts are built)

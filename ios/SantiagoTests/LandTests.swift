@@ -316,8 +316,9 @@ import Testing
     @Test func lighterLandGoesAndComesBySmallSteps() throws {
         let at = CLLocationCoordinate2D(latitude: 46.6, longitude: 7.9), camera = MapCamera(middle: at, zoom: 12.5, pitch: 60, bearing: 0, size: CGSize(width: 402, height: 874))
         var slots: [TileKey: LandSlot] = [:], tree = LandTree(), time = 100.0
-        // (every tile the view asks for, with so many triangles that they are too many for lighter land and not for the full one)
-        let first = TileKey(LandTree.first, 0, 0), blob = try LandMesh(QuantizedMesh(Self.tile(64, low: 0, high: 1) { _, _ in 0 }), first).blob()
+        // (every tile the view asks for, with so many triangles that they are too many for lighter land, and so few for the full one that it is as fine as it can be: from
+        // 72 to 86 of 100 it stays as it is, wherever it comes from)
+        let first = TileKey(LandTree.first, 0, 0), blob = try LandMesh(QuantizedMesh(Self.tile(44, low: 0, high: 1) { _, _ in 0 }), first).blob()
         func add(_ k: TileKey) throws { slots[k] = LandSlot(try #require(LandSheet(k, blob)), steps: .init(), place: slots.count, born: 0) }
         let roots = LandGrid.bounds(LandTree.first)
         for y in roots.y { for x in roots.x { try add(TileKey(LandTree.first, x, y)) } }
@@ -325,13 +326,13 @@ import Testing
         for _ in 0..<14 { frame(false); if tree.wishes.isEmpty { break }; for w in tree.wishes { try add(w.key) } }
         for _ in 0..<60 { frame(false) }
         let full = tree.triangles
-        #expect(full > Budget.light.land && full < LandTree.most && tree.strokes == 1, "\(full) in \(tree.tiles) tiles, \(slots.count) there, \(tree.strain)")
+        #expect(full > Budget.light.land && Double(full) < 0.72 * Double(LandTree.most) && tree.strokes == 1, "\(full) in \(tree.tiles) tiles, \(slots.count) there, \(tree.strain)")
         frame(true)
         #expect(tree.strokes > 0.9 && tree.strokes < 1 && tree.moving)
         for _ in 0..<200 { frame(true) }
         #expect(tree.triangles <= Budget.light.land && tree.strokes == 0 && tree.places.allSatisfy { $0.morph.w == 0 }, "\(tree.triangles)")
         for _ in 0..<300 { frame(false) }
-        #expect(tree.triangles == full && tree.strokes == 1 && !tree.moving)
+        #expect(tree.triangles == full && tree.strokes == 1 && !tree.moving, "\(tree.triangles) of \(full), \(tree.strain), \(tree.wishes.count) wished for")
     }
 
     struct Seeded: RandomNumberGenerator { var state: UInt64; mutating func next() -> UInt64 { state = state &* 6364136223846793005 &+ 1442695040888963407; return state ^ state >> 29 } }
