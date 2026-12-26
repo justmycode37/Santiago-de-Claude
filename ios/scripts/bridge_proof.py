@@ -147,7 +147,8 @@ def standing(f, lines, road, rail):
     builds = list(f["builds"].values())
     print(f"  what holds {len(builds)} bridges is in the file: {sum(b.measured for b in builds)} measured whole, {sum(any(p.long for p in b.supports) and not b.measured for b in builds)} in part, {sum(not b.supports for b in builds)} span from end to end; {len(P)} supports, {given.sum()} of them measured")
     on = np.zeros(len(P), bool)
-    for l, width in ((road, None), (rail, 2.6)):
+    # (a train needs 2.2 m to either side of its track's middle; 0.4 m of a way's edge are left out below)
+    for l, width in ((road, None), (rail, 5.2)):
         some = _near((l,), P)[0]
         some = some[l.kinds["KUNSTBAUTE"][some] != "Tunnel"]
         wide = np.array([ROADS.get(a, (0, 0))[1] for a in l.kinds["OBJEKTART"][some]]) if width is None else np.full(len(some), width)
@@ -161,7 +162,9 @@ def standing(f, lines, road, rail):
         walk = np.array([width is None and ROADS.get(a, (0, 0))[0] == PATH for a in l.kinds["OBJEKTART"]], bool) & np.isin(l.kinds["KUNSTBAUTE"], ("Bruecke", "Bruecke mit Galerie"))
         e = (b - a)[k, :2]
         walk = walk[of[k]] & (np.abs((e * D[:, None]).sum(2)) > 0.96 * np.hypot(*np.moveaxis(e, 2, 0)))
-        on |= (ok & ~walk & (far < half[of[k]] - 0.4) & (P[:, 2:3] - a[k, 2] > 2.5)).any(1)
+        # (and a steep funicular's own track, two metres lower a little further on, is as high as the deck beside the pier)
+        beside = a[k, 2] + (b - a)[k, 2] * ((P[:, None, :2] - a[k, :2]) * e).sum(2) / np.maximum((e ** 2).sum(2), 1e-9)
+        on |= (ok & ~walk & (far < half[of[k]] - 0.4) & (P[:, 2:3] - a[k, 2] > 2.5) & (P[:, 2:3] - beside > 1.0)).any(1)
     print(f"  {on[~given].sum()} of those worked out stand on a road or a track, and {on[given].sum()} of the measured ones (a pavement, a wide verge, a road newer than the survey)")
     bad += [f"{f['id'][n]:08X}: a pier nobody has measured stands on a road or a track at {p[0]:.0f}, {p[1]:.0f}" for n, p, o, g in zip(who, P, on, given) if o and not g]
     return [(WEIGHT[int(f["way"][n])], "a pier on a road or a track", n, p) for n, p, o, g in zip(who, P, on, given) if o and not g], bad
@@ -189,6 +192,10 @@ class Held:
     def published(self, table):
         """Which of its chains each of the well-known bridges is."""
         return bridge_build.published(self.c, self.chains, self.word, table, {n for n, k in enumerate(self.c.keys) if k in self.f["builds"] and any(p.long for p in self.f["builds"][k].supports)})
+
+    def rows(self, table):
+        """Of its chains those of which the width of every opening is published."""
+        return {k: {"spans": spans} for k, spans in bridge_build.in_rows(self.c, self.chains, table).items()}
 
     def supports(self, k):
         """Of one of the chains: [(metres along it, support)], whether each of its carriers is measured whole, and its length."""
@@ -238,6 +245,7 @@ def as_published(held, table, kept, but):
         if x.get("structure") and x["structure"] not in words: say.append(f"{' and '.join(str(w) for w in words)}, not {x['structure']}")
         if x.get("span") and widest > bridge_build.as_wide(x["span"]): say.append(f"opens {widest:.0f} m wide, not {x['span']:.0f}")
         if x.get("span") and not whole and near and widest < 0.8 * x["span"] - 4: say.append(f"opens {widest:.0f} m wide only, not {x['span']:.0f}")
+        if x.get("span") and len(arches) > (m := len(as_wide_as(x, long))): say.append(f"opens in {len(arches)} great arches, not {m}")
         if near and len(spans) < x.get("openings", 0): say.append(f"has {len(spans)} openings, not {x['openings']}")
         for w in say: count["openings" if w.startswith("has") else "span" if w.startswith("opens") else "structure"] += 1
         if say and x["name"] in but: used.add(x["name"])
@@ -246,23 +254,66 @@ def as_published(held, table, kept, but):
     return bad + [f"{n}: is as published by now, so it needs no word" for n in but if n not in used and any(x["name"] == n for x in of.values())]
 
 
-def is_main(real, a, b):
-    """Whether from `a` to `b` metres is a main span between measured piers, or the one beside it (`bridge_build.main_spans`). - Parameter real: where the measured ones stand, with both ends"""
-    return any(abs(real[k] - a) < 3 and abs(real[k + 1] - b) < 3 for k in bridge_build.main_spans(np.diff(real)))
+def aside(f):
+    """Measured supports that stand beside their deck and hold another one: farther out than a cap or a drawn edge explains, or a wall with no more than its very edge under it. - Returns: what is wrong"""
+    first, spine_first, bad, many = np.r_[f["first"], len(f["line"])], np.r_[f["body_first"], len(f["spine"])], [], 0
+    for (what, i), b in f["builds"].items():
+        mine = [p for p in b.supports if p.long]
+        if not mine: continue
+        l = f["spine"][spine_first[i]:spine_first[i + 1]] if what == "body" else f["line"][first[i]:first[i + 1]]
+        r = run(np.column_stack([*metres(l[:, 0], l[:, 1]), l[:, 2]]))
+        name = f"{int(f['id'][np.flatnonzero(f['body'] == i)[0] if what == 'body' else i]):08X}"
+        for p in mine:
+            left, right = (np.interp(p.at, r, l[:, 3]), np.interp(p.at, r, l[:, 4])) if what == "body" else f["width"][i] / 2 + f["margins"][i]
+            many += 1
+            over, out = min(p.beside + p.wide / 2, right) - max(p.beside - p.wide / 2, -left), max(-left - p.beside, p.beside - right)
+            # (the file has decimetres)
+            if over < 0.45 and out > (0.05 if p.wide > 3 else 1.1): bad.append(f"{name}: a measured pier {p.at:.0f} m along stands {out:.1f} m beside its deck")
+    print(f"  {len(bad)} of {many} measured supports stand beside the deck they are said to hold")
+    return bad
+
+
+# No bridge in the country without an arch or ropes opens wider than the Biaschina viaduct's 160 m: a wider one lacks a pier, or somebody has published it.
+GIRDER = 165.0
+
+
+def as_wide_as(fact, long):
+    """Of the openings of a well-known bridge those whose width is published, in metres, each of them once: the widest one, or all if so many as it has are as wide as that together."""
+    if "spans" in fact: return list(fact["spans"])
+    if "span" not in fact: return []
+    n = fact.get("openings", 1)
+    return [fact["span"]] * (n if n * fact["span"] <= 1.1 * fact.get("length", long) else 1)
+
+
+def is_surveyed(real, a, b, high):
+    """Whether the survey has an opening as it is, by limits that are the prover's own and not those of `bridge_build.py`. - Parameters: real: where the measured piers stand, with both ends; high: metres over the land
+    - Returns: why, or None"""
+    on = [min(range(len(real)), key=lambda n: abs(real[n] - x)) for x in (a, b)]
+    is_pier = [0 < n < len(real) - 1 and abs(real[n] - x) < 3 for n, x in zip(on, (a, b))]
+    if not any(is_pier) or b - a > GIRDER: return None
+    gaps = np.diff(real)
+    if on[1] - on[0] == 1 and all(abs(real[n] - x) < 3 for n, x in zip(on, (a, b))):
+        # (the widest one between two that are not much narrower, or one of those)
+        is_main = lambda k: 0 < k < len(gaps) - 1 and min(gaps[k - 1], gaps[k + 1]) >= 0.35 * gaps[k] and max(gaps[k - 1], gaps[k + 1]) <= 1.5 * gaps[k]
+        if is_main(on[0]) or any(is_main(k) and gaps[on[0]] <= 1.2 * gaps[k] for k in (on[0] - 1, on[0] + 1)): return "a main span between measured piers"
+    others = np.delete(gaps, on[0]) if on[0] < len(gaps) and len(gaps) > 1 else gaps
+    return "beside a measured pier" if b - a <= max(60.0, 2.5 * float(np.median(others)), 1.6 * high) else None
 
 
 def too_wide(held, table, kept, survey, but, most=2.5):
     """Openings more than so many times as wide as is usual where the deck is over the land: a pier lacks there, unless it is as wide as is published, hangs from ropes, is one arch or lies beside a measured pier of a bridge where
-    others are not much narrower or is a main span (`make-bridges.py` takes them for right by the same words), or no pier can help at all, for a road or a track as wide as the deck runs along below.
+    others are not much narrower or is a main span (`is_surveyed`), or no pier can help at all, for a road or a track as wide as the deck runs along below. What is published counts for as many openings as it says, the others are
+    as wide as is usual.
     - Parameters: table: the well-known bridges; kept: a file for heights; survey: rails, roads, waters; but: {number: why it is so}
     - Returns: what is wrong"""
-    c, rows, of = held.c, [], held.published(table)
+    c, rows, of = held.c, [], {**held.published(table), **held.rows(table)}
     for k, chain in enumerate(held.chains.all):
         if chain[0][0] in held.banks or not any(held.c.keys[i] in held.f["builds"] for i, _ in chain): continue
         rows += [(k, a, b) for a, b, _ in _openings(held, k)[0] if b - a > most * 10]
     over = _over(held, {r[0] for r in rows}, kept)
-    wide, why = [], collections.Counter()
-    for k, a, b in rows:
+    wide, why, left = [], collections.Counter(), {}
+    # (the widest one first: what is published of a bridge is for that one)
+    for k, a, b in sorted(rows, key=lambda r: r[1] - r[2]):
         chain, fact, (at_, _, long), (s, o) = held.chains.all[k], of.get(k, {}), held.supports(k), over[k]
         word = fact.get("structure") or next((held.word[i] for i, _ in chain if held.word[i]), None)
         high = float(np.percentile(o, 90))
@@ -274,11 +325,15 @@ def too_wide(held, table, kept, survey, but, most=2.5):
         if v - u <= most * span: continue
         real = bridge_build._places([p._replace(at=x) for x, p in at_ if p.long], long)
         tops = float(o[(s >= u) & (s <= v)].max(initial=0))
-        if "span" in fact and b - a <= bridge_build.as_wide(fact["span"]) or fact.get("openings", 99) < len(bridge_build._places([p._replace(at=x) for x, p in at_], long)): why["as is published"] += 1
+        if k not in left: left[k] = as_wide_as(fact, long)
+        fits = min((w for w in left[k] if 0.6 * w < b - a <= 1.25 * w + 4), default=None)
+        # (where only their number is published: none is much wider than they are on average)
+        alike = 3 * fact.get("length", long) / fact["openings"] if "openings" in fact and "span" not in fact and long < 1.3 * fact.get("length", long) and len(_openings(held, k)[0]) >= fact["openings"] else 0
+        if fits: left[k].remove(fits)
+        if fits or b - a <= alike: why["as is published"] += 1
         elif word in bridge_build.ROPES: why["hang from ropes"] += 1
-        elif word == "arch" and len(real) > 2 and b - a <= 6 * tops: why["one arch between two measured supports"] += 1
-        elif len(real) > 2 and any(0 < x < long and min(abs(x - y) for y in real) < 3 for x in (a, b)) and b - a <= bridge_build.widest(np.diff(real), span, word, high, {})[0]: why["beside a measured pier"] += 1
-        elif word != "arch" and is_main(real, a, b): why["a main span between measured piers"] += 1
+        elif word == "arch" and len(real) > 2 and b - a <= min(GIRDER, 8 * tops) and all(min(abs(x - y) for y in real) < 3 for x in (a, b)): why["one arch between two measured supports"] += 1
+        elif (say := is_surveyed(real, a, b, high)) and (word != "arch" or say.startswith("a main")): why[say] += 1
         else: wide.append(((v - u) / span, k, u, v, span, tops))
     total, bad = sum(why.values()) + len(wide), []
     if wide:
@@ -288,7 +343,9 @@ def too_wide(held, table, kept, survey, but, most=2.5):
             chain, (idx, s, long) = held.chains.all[k], ways[k]
             hard, _, _, sides = under.on(idx, s, long, np.concatenate([np.full(c.first[i + 1] - c.first[i], back) for i, back in chain]))
             free = [a, *(x for x in range(int(a) + 4, int(b) - 3) if not hard[min(x, len(hard) - 1)] or sides(x)), b]
-            if max(np.diff(free)) > most * span: why["over a road or a track as wide as the deck"] += 1; continue
+            n = int(np.diff(free).argmax())
+            # (and none that could stand right before or after it is missing)
+            if free[n + 1] - free[n] > most * span and max(free[n] - a, b - free[n + 1]) < 0.6 * span: why["over a road or a track as wide as the deck"] += 1; continue
             name, p = held.name(k), c.p[idx[min(len(idx) - 1, np.searchsorted(s, (a + b) / 2))]]
             if name in but: why["looked at"] += 1; continue
             bad.append(f"{name} opens {b - a:.0f} m wide at {p[0]:.0f}, {p[1]:.0f}, {tops:.0f} m over the land, where {span:.0f} is usual")
@@ -310,44 +367,48 @@ def crowded(held):
     return bad
 
 
+def _along(l, p):
+    """Metres along a line at which these places are, and how far beside it."""
+    a, d = l[:-1, :2], np.diff(l[:, :2], axis=0)
+    t = np.clip(((p[:, None] - a) * d).sum(2) / np.maximum((d ** 2).sum(1), 1e-9), 0, 1)
+    far = np.hypot(*np.moveaxis(p[:, None] - a - d * t[..., None], 2, 0))
+    k, n = far.argmin(1), np.arange(len(p))
+    return run(l)[k] + t[n, k] * np.hypot(*d[k].T), far[n, k]
+
+
+def _piers(f, is_measured, only=None):
+    """Of each piece the piers near it (east, north, whether measured), and its line. (Of two parts of one number the one with more of them.) - Parameters: is_measured: those only; only: the numbers that are asked for"""
+    out, first, there, none = {}, f["body_first"], {}, np.zeros((0, 3))
+    lines, spines = (np.column_stack([*metres(l[:, 0], l[:, 1]), l[:, 2]]) for l in (f["line"], f["spine"]))
+    for (what, i), b in f["builds"].items():
+        mine = [p for p in b.supports if p.long or b.measured or not is_measured]
+        if not mine: continue
+        l = spines[first[i]:first[i + 1]] if what == "body" else lines[f["first"][i]:f["first"][i + 1]]
+        s = np.array([p.at for p in mine])
+        d = (at(l, np.minimum(s + 0.5, run(l)[-1])) - at(l, np.maximum(s - 0.5, 0)))[:, :2]
+        q = at(l, s)[:, :2] + np.column_stack([d[:, 1], -d[:, 0]]) / np.maximum(np.hypot(*d.T), 1e-9)[:, None] * np.array([[p.beside] for p in mine])
+        there[what, i] = np.column_stack([q, [p.long > 0 for p in mine]])
+    for n in np.flatnonzero(f["cut"] == 0).tolist():
+        l, i = lines[f["first"][n]:f["first"][n + 1]], int(f["id"][n])
+        p = there.get(("body", int(f["body"][n])) if f["body"][n] >= 0 else ("piece", n)) if only is None or i in only else none
+        p = none if p is None else p[_along(l, p[:, :2])[1] < 20] if len(p) else p
+        if len(p) >= len(out.get(i, (none,))[0]): out[i] = p, l
+    return out
+
+
 def lost(f, old, but, near=4.0):
     """Pieces that had three measured piers and more in another file, and have one at less than half of those places here.
     - Parameters: old: that file; but: {number: why}
     - Returns: what is wrong"""
-    none = np.zeros((0, 2))
-
-    def piers(f, is_measured, only=None):
-        """Of each piece the piers near it, and its line. (Of two parts of one number the one with more of them.)"""
-        out, first, there = {}, f["body_first"], {}
-        lines, spines = (np.column_stack([*metres(l[:, 0], l[:, 1]), l[:, 2]]) for l in (f["line"], f["spine"]))
-        for (what, i), b in f["builds"].items():
-            mine = [p for p in b.supports if p.long or b.measured or not is_measured]
-            if not mine: continue
-            l = spines[first[i]:first[i + 1]] if what == "body" else lines[f["first"][i]:f["first"][i + 1]]
-            s = np.array([p.at for p in mine])
-            d = (at(l, np.minimum(s + 0.5, run(l)[-1])) - at(l, np.maximum(s - 0.5, 0)))[:, :2]
-            there[what, i] = at(l, s)[:, :2] + np.column_stack([d[:, 1], -d[:, 0]]) / np.maximum(np.hypot(*d.T), 1e-9)[:, None] * np.array([[p.beside] for p in mine])
-        for n in np.flatnonzero(f["cut"] == 0).tolist():
-            l, i = lines[f["first"][n]:f["first"][n + 1]], int(f["id"][n])
-            p = there.get(("body", int(f["body"][n])) if f["body"][n] >= 0 else ("piece", n)) if only is None or i in only else none
-            p = none if p is None else p[along(l, p)[1] < 20] if len(p) else p
-            if len(p) >= len(out.get(i, (none,))[0]): out[i] = p, l
-        return out
-
-    def along(l, p):
-        """Metres along a line at which these places are, and how far beside it."""
-        a, d = l[:-1, :2], np.diff(l[:, :2], axis=0)
-        t = np.clip(((p[:, None] - a) * d).sum(2) / np.maximum((d ** 2).sum(1), 1e-9), 0, 1)
-        far = np.hypot(*np.moveaxis(p[:, None] - a - d * t[..., None], 2, 0))
-        k, n = far.argmin(1), np.arange(len(p))
-        return run(l)[k] + t[n, k] * np.hypot(*d[k].T), far[n, k]
-    was = {i: v for i, v in piers(old, True).items() if len(v[0]) > 2}
-    now, bad, many = piers(f, False, was), [], 0
+    was = {i: v for i, v in _piers(old, True).items() if len(v[0]) > 2}
+    # (a file without any would say that all is well)
+    if len(was) < 100: return [f"the file before has {len(was)} pieces with measured piers: nothing to compare with"]
+    now, bad, many = _piers(f, False, was), [], 0
     for i, (p, _) in was.items():
         if i not in now: continue
         # (both along the line it has now: that of a motorway lies elsewhere than it did; columns side by side are one)
         q, l = now[i]
-        s, r = np.sort(along(l, p)[0]), along(l, q)[0]
+        s, r = np.sort(_along(l, p[:, :2])[0]), _along(l, q[:, :2])[0]
         s = s[np.r_[True, np.diff(s) > 3]]
         if len(s) < 3: continue
         many += 1
@@ -355,6 +416,52 @@ def lost(f, old, but, near=4.0):
         if kept < len(s) / 2: bad.append((len(s) - kept, f"{i:08X}", f"{i:08X} had {len(s)} measured piers and has one at {kept} of those places"))
     print(f"  {many} pieces had three measured piers and more in the file before; {len(bad)} have one at less than half of those places now, {sum(n in but for _, n, _ in bad)} for a reason")
     return [w for _, n, w in sorted(bad, reverse=True) if n not in but]
+
+
+def opened(held, old, words, table, but, by=1.5, least=40.0):
+    """Openings that are more than so many times as wide as the widest one was there in another file, for a pier nobody has measured has gone from there. It may if the survey or somebody else says how wide it is, if the bridge is
+    known to be of another kind by now, if it is no wider than is usual, or if the land comes up to the deck.
+    - Parameters: old: that file; words: the names of the structures; table: the well-known bridges; but: {number: why}; least: metres from which on one is looked at
+    - Returns: what is wrong"""
+    f = held.f
+    was = {i: v for i, v in _piers(old, False).items() if len(v[0])}
+    if len(was) < 1000: return [f"the last file has {len(was)} pieces with piers: nothing to compare with"]
+    now, bad, why, wide = _piers(f, False), [], collections.Counter(), []
+    word = lambda g: {i: words[int(g["body_structure"][b] if b >= 0 else s)] for i, b, s in zip(g["id"].tolist(), g["body"].tolist(), g["structure"].tolist())}
+    kind, before = word(f), word(old)
+    of = {key: k for k, chain in enumerate(held.chains.all) for i, _ in chain for key in (held.c.keys[i],)}
+    chain = {i: of.get(("body", b) if b >= 0 else ("piece", n)) for n, (i, b) in enumerate(zip(f["id"].tolist(), f["body"].tolist()))}
+    facts = {**held.published(table), **held.rows(table)}
+    for i, (p, _) in was.items():
+        if i not in now or chain[i] is None: continue
+        q, l = now[i]
+        long, k = float(run(l)[-1]), chain[i]
+        s = np.sort(np.r_[0, np.clip(_along(l, p[:, :2])[0], 0, long), long])
+        r, is_real = np.r_[0, np.clip(_along(l, q[:, :2])[0], 0, long), long], np.r_[False, q[:, 2] > 0, False]
+        order = np.argsort(r); r, is_real = r[order], is_real[order]
+        for n in np.flatnonzero(np.diff(r) > least):
+            a, b = float(r[n]), float(r[n + 1])
+            if not ((s > a + 4) & (s < b - 4)).any(): continue
+            widest = float(np.diff(s)[max(0, np.searchsorted(s, a + 4) - 1):np.searchsorted(s, b - 4) + 1].max())
+            if b - a <= by * widest: continue
+            fact = facts.get(k, {})
+            fits = any(0.6 * w < b - a <= 1.25 * w + 4 for w in as_wide_as(fact, long)) or "openings" in fact and "span" not in fact and b - a <= 3 * fact.get("length", long) / fact["openings"]
+            say = ("between two measured piers" if is_real[n] and is_real[n + 1] else "of a bridge measured whole" if held.supports(k)[1] and is_real.any() else "beside a measured pier" if (is_real[n] or is_real[n + 1]) and b - a <= 62 else
+                   "as is published" if fits else "hang from ropes" if kind[i] in bridge_build.ROPES else "of a kind nobody knew before" if kind[i] != before.get(i) else None)
+            if say: why[say] += 1
+            else: wide.append((b - a, i, k, l, a, b, widest))
+    over = _over(held, {w[2] for w in wide}, None)
+    for far, i, k, l, a, b, widest in sorted(wide, key=lambda w: -w[0]):
+        way = int(f["way"][held.piece[max((j for j, _ in held.chains.all[k]), key=lambda j: held.c.long[j])]])
+        if far <= 1.6 * bridge_build.usual(way, kind[i], float(np.percentile(over[k][1], 90))): why["no wider than is usual"] += 1; continue
+        x = np.arange(a, b, 2.0)
+        p = at(l, x)
+        low = np.nan_to_num(p[:, 2] - land(p[:, :2])) <= bridge_build.LOW
+        if np.diff(np.r_[a, x[low], b]).max() <= by * widest: why["where the land comes up to the deck"] += 1; continue
+        m = at(l, [(a + b) / 2])[0]
+        bad.append((far, f"{i:08X}", f"{i:08X} opens {far:.0f} m wide at {m[0]:.0f}, {m[1]:.0f}, where the widest had {widest:.0f}"))
+    print(f"  {sum(why.values()) + len(bad)} openings are more than {by} times as wide as in the last file: " + ", ".join(f"{n} {w}" for w, n in why.most_common()) + f"; {len(bad)} others, {sum(n in but for _, n, _ in bad)} for a reason")
+    return [w for _, n, w in bad if n not in but]
 
 
 def others(f, lines, road, rail, cache, kept):
