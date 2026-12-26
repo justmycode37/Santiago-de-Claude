@@ -385,7 +385,7 @@ struct TunnelTests {
         // (and where a tube that stands free goes into the slope)
         for (turn, wide) in [(0.0, 5.4), (0, 16), (45, 9.8), (90, 16)] {
             let way = SIMD2(-sin(turn * .pi / 180), cos(turn * .pi / 180)) * 36, hole = Hole(wide: wide, deep: 9, line: [SIMD3(0, 0, 0), SIMD3(way.x, way.y, 0)])
-            for level in [17, 18] { try look(Front(turn: turn, side: 10, holes: [hole]), level, 100, "\(turn)°, \(wide) m") }
+            for level in [17, 18] { try look(Front(lon: 8.2004, turn: turn, side: 10, holes: [hole]), level, 100, "\(turn)°, \(wide) m") }
         }
     }
 
@@ -951,6 +951,23 @@ struct TunnelTests {
         let r = LandGrid.rect(TileKey(k[0], k[1], k[2])), own = LocalFrame(CLLocationCoordinate2D(latitude: 46.8, longitude: 8.2))
         let beside = SIMD2(max(0, r.west - own.x, own.x - r.east), max(0, r.north - own.y, own.y - r.south)) / own.metre
         return LandTests.tile(k[0] > 16 && simd_length(beside) < 30 ? 64 : 4, low: 690, high: 710) { x, y in height(SIMD2(r.west + x * r.width - own.x, own.y - (r.south - y * r.height)) / own.metre) }
+    }
+    /// (Only on the throwaway branch.)
+    @Test func probe() throws {
+        let index = try #require(Self.whole), file = index.file
+        let free = file.fronts.indices.filter { Self.number(9, file, file.fronts[$0]) < 99 }.filter { i in let h = file.holes[file.fronts[i].holes]; return h.count == 1 && h.allSatisfy { $0.deep > 3 && $0.deep < 30 } }
+        for k in stride(from: 0, to: free.count, by: free.count / 14) {
+            let n = free[k], f = file.fronts[n], b = try built(index, n), m = try #require(TunnelMouth(file, f, file.holes[f.holes.lowerBound])), all = b.land + b.front
+            var at = SIMD2<Double>(m.line[0].x, m.line[0].y), way = m.way, left = m.step
+            for (p, q) in zip(m.line, m.line.dropFirst()) where left > 0 { let d = SIMD2<Double>(q.x - p.x, q.y - p.y), long = simd_length(d); way = d / long; at += way * min(left, long); left -= long }
+            let side = SIMD2<Double>(way.y, -way.x), half = m.hole.wide / 2
+            var bare: [String] = [], count = 0
+            for v in stride(from: -half * 1.3 - 0.8, through: half * 1.3 + 0.8, by: 0.05) { for w in stride(from: -0.05, through: 0.5, by: 0.01) {
+                let q = at + side * v + way * w, p = SIMD2<Double>(simd_dot(q, f.right), simd_dot(q, f.inward))
+                if hit(SIMD3<Double>(p.x, p.y, 90), SIMD3<Double>(p.x, p.y, -30), all) == nil { count += 1; if count % 9 == 1, bare.count < 14 { bare.append("(\((v * 100).rounded() / 100) \((w * 100).rounded() / 100))") } }
+            } }
+            print("tunnels: front \(n) \(m.hole.way) \(m.hole.isArch ? "arch" : "box") wide \(m.hole.wide) high \(m.hole.high) step \(m.step) line \(m.line.count) lean \(m.lean) hidden \(b.mesh.drawn < Int(b.mesh.parts[16].first)): \(count) \(bare.joined(separator: " "))")
+        }
     }
 }
 
