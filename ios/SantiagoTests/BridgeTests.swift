@@ -366,7 +366,8 @@ struct BridgeTests {
         ctx.ground = land
         try await bridges.build(gpu)
         let at = Self.frame.place(SIMD2(0, 500)), cam = MapCamera(middle: at, zoom: 14.5, pitch: 60, bearing: 0, size: CGSize(width: 402, height: 874))
-        /// The triangles of the bridges in a frame.
+        var making = 0
+        /// The triangles of the bridges in a frame, as it is prepared, and how many meshes are being made then. (Asked for after the graphics chip was done, a mesh as small as this one may be there already.)
         func step(_ time: Double, bridgesToo: Bool = true) async throws -> Int {
             feed.deliver()
             let cmd = try #require(queue.makeCommandBuffer())
@@ -374,8 +375,10 @@ struct BridgeTests {
             let f = WorldFrame(cam, anchor: LocalFrame(at), shift: 520, rise: 1, scale: 3, time: time, step: 0.02)
             _ = land.prepare(f, ctx)
             if bridgesToo { _ = bridges.prepare(f, ctx) }
+            let triangles = bridges.numbers.triangles
+            making = bridges.numbers.making
             cmd.commit(); await cmd.completed()
-            return bridges.numbers.triangles
+            return triangles
         }
         for i in 0..<400 {
             _ = try await step(1 + Double(i) * 0.01, bridgesToo: false)
@@ -390,7 +393,7 @@ struct BridgeTests {
         ctx.replace([id])
         var gone = try await step(10.12)
         if !isKnown {
-            #expect(gone == there && bridges.numbers.making == 1)
+            #expect(gone == there && making == 1)
             try await made()
             gone = try await step(10.14)
         }
@@ -401,7 +404,7 @@ struct BridgeTests {
         #expect(back == there)
         ctx.replace([id])
         let again = try await step(10.18)
-        #expect(again == gone && bridges.numbers.making == 0 && bridges.builds == (isKnown ? builds : 2))
+        #expect(again == gone && making == 0 && bridges.builds == (isKnown ? builds : 2))
         feed.rest()
     }
 
