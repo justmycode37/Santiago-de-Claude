@@ -160,6 +160,39 @@ await testAsync('Back leaves a followed journey running, the next Back leaves th
     deepEq([ended, left.site], [0, true], 'no circle');
   });
 });
+await testAsync('an address opened meanwhile: beside the followed journey, not at all, or instead of it', async () => {
+  const entries: { layers: unknown }[] = [{ layers: undefined }], heard: ((e: object) => void)[] = [], on = globalThis as unknown as { location: URL };
+  let i = 0;
+  const history = {
+    get state() { return entries[i].layers === undefined ? null : entries[i]; }, replaceState: (s: { layers: unknown }) => { entries[i] = s; },
+    pushState: (s: { layers: unknown }) => { entries.splice(++i, Infinity, s); }, go: (n: number) => { i += n; queueMicrotask(() => heard.forEach((fn) => fn({ state: entries[i] }))); },
+  };
+  await withGlobals({ history, location: new URL('https://example.org/'), addEventListener: (k: string, fn: (e: object) => void) => { if (k === 'popstate') heard.push(fn); }, window: globalThis }, async () => {
+    const { LAYERS } = await import(new URL('layers.ts?address', SRC_URL).href) as typeof import('../src/layers.ts');
+    let how: 'beside' | 'kept' | null = 'kept', ended = 0;
+    const plan = LAYERS.kind('plan', { close() {} }), follow = LAYERS.kind('follow', { close: () => { ended++; }, address: () => how }), other = LAYERS.kind('other', { close() {}, reopen: () => true });
+    LAYERS.readAddress(0, (url) => (url.hash === '#other' ? [{ k: 'other', part: { h: 'other' } }] : []));
+    LAYERS.start();
+    for (const l of [plan, follow]) (l.open(), await tick(5));
+    const now = () => [ended, follow.isOpen(), other.isOpen(), i];
+    /** As the browser does with a link: a step of its own, without a state. */
+    const link = async () => { entries.splice(++i, Infinity, { layers: undefined }); on.location = new URL('https://example.org/#other'); heard.forEach((fn) => fn({ state: null })); await tick(5); };
+    await link();
+    deepEq(now(), [0, true, false, 2], 'kept: the step of the link is gone again');
+    LAYERS.replaceAddress('#other');
+    await tick(5);
+    deepEq(now(), [0, true, false, 2], 'kept');
+    how = 'beside';
+    LAYERS.replaceAddress('#other');
+    await tick(5);
+    deepEq(now(), [0, true, true, 3], 'beside');
+    other.close();
+    await tick(5);
+    how = null;
+    await link();
+    deepEq(now().slice(0, 3), [1, false, true], 'instead');
+  });
+});
 await testAsync('another journey asks before it ends the one that is followed: no changes nothing, and there it is not asked', async () => {
   const doc = { getElementById: () => fakeEl(), querySelector: () => null, querySelectorAll: () => [], body: fakeEl(), head: fakeEl(), documentElement: fakeEl({ dataset: {} }), createElement: () => fakeEl(), addEventListener() {}, activeElement: null };
   const journey = { dest: { title: 'A', lngLat: [7, 47] } as object | null, via: null, query: {}, join: null }, asked: string[] = [], planned: object[] = [], tracking = { track: null as object | null };
