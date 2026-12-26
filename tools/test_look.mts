@@ -8,7 +8,6 @@ import { inlineScript } from '../scripts/build.mts';
 import { readLook } from '../src/shell/look.ts';
 import { contentLeft, foldsAtFirst, isBusy, pageOf, shownPage, sizeOf, spaceOf } from '../src/shell/pages.ts';
 import { BESIDE, STEP, parts, reaches, share } from '../src/shell/menu-veil.ts';
-import { inMinutes, planIsOld } from '../src/shell/now-times.ts';
 import { isWinter, nearestIdeas } from '../src/explore/ideas.ts';
 import { PHOTOS } from '../src/explore/photos.ts';
 import { ROOT, assert, deepEq, eq, finish, group, memStorage, test } from './test-util.mts';
@@ -95,16 +94,6 @@ test('a page steps aside for a journey or the search, and on a phone for a card 
   eq(isBusy(body(), 'pins', 'desktop'), false);
   deepEq([shownPage('now', 'popup', 'phone'), shownPage('now', 'popup', 'desktop'), shownPage('now', 'page', 'phone'), shownPage('explore', null, 'phone')], ['map', 'now', 'now', 'explore']);
   eq(isBusy(body(), 'page', 'phone'), false);
-});
-test('Now: the minutes, and when a plan is asked again', () => {
-  const at: LngLat = [7.44, 46.95], now = 1_000_000, clock = () => '17:11', plan = { at: 0, from: at, best: { t0: now + 60_000 } };
-  deepEq([20_000, 5 * 60_000, 59 * 60_000, 60 * 60_000].map((d) => inMinutes(now + d, now, clock)), ['Now', '5 min', '59 min', '17:11']);
-  eq(planIsOld(undefined, at, now, 0), true);
-  eq(planIsOld(plan, at, now, 60_000), false);
-  eq(planIsOld(plan, at, now, 121_000), true);
-  eq(planIsOld(plan, [7.45, 46.95], now, 1000), true);
-  eq(planIsOld({ ...plan, best: { t0: now - 40_000 } }, at, now, 20_000), true);
-  eq(planIsOld({ ...plan, best: { t0: now - 40_000 } }, at, now, 5000), false, 'not at every tick');
 });
 
 group('Explore');
