@@ -34,4 +34,5 @@ jobs:
       - run: set -o pipefail; swift run Look 2>&1 | grep "error:\|triangles\|no tile" | cut -c1-900; python3 rays.py
         shell: bash
       - uses: actions/upload-artifact@v4
+        if: always()
         with: { name: look, path: out, retention-days: 2 }

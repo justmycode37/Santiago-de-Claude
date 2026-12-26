@@ -276,6 +276,22 @@ struct TunnelTests {
         }
     }
 
+    /// The step in a mouth is left out once the front is there; until then it is drawn, and it is a wall as any other step is.
+    @Test(arguments: 0..<7) func aClosedMouthIsAWall(which: Int) throws {
+        let index = try #require(Self.whole), file = index.file, n = file.fronts.indices.min { Self.number(which, file, file.fronts[$0]) < Self.number(which, file, file.fronts[$1]) }!
+        let m = try built(index, n, over: 6).mesh, r = LandGrid.rect(LandGrid.key(17, file.fronts[n].place)), metre = LocalFrame(file.fronts[n].place).metre
+        var steps = 0
+        for t in stride(from: m.drawn, to: Int(m.parts[16].first), by: 3) {
+            let c = (0..<3).map { m.points[Int(m.triangles[t + $0])] }, p = c.map { SIMD3(Double($0.x) / 32767 * r.width / metre, Double($0.y) / 32767 * r.height / metre, Double($0.h) / 65535 * Double(m.range)) }
+            let n = simd_cross(p[1] - p[0], p[2] - p[0]), high = p.map(\.z).max()! - p.map(\.z).min()!
+            // (just at a metre and at 60° it may be either)
+            guard simd_length(SIMD2(n.x, n.y)) > 2 * abs(n.z), high > 1.2 else { continue }
+            steps += 1
+            #expect(c.allSatisfy { $0.wall == 2 }, "\(which): \(c.map(\.wall)), \(high) m high")
+        }
+        #expect(steps > 1, "\(which)")
+    }
+
     /// One looks in: nothing of the land is in the opening, neither before it nor behind it, and the way in is no higher than its floor. All round it nothing is open, under a rock neither.
     @Test(arguments: 0..<7, [0.3, 25]) func theLandOpens(which: Int, over: Double) throws {
         let index = try #require(Self.whole), file = index.file, all = file.fronts.map { Self.number(which, file, $0) }

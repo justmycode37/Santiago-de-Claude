@@ -6,11 +6,11 @@ def one(line):
     name,lat,lon,zoom,tilt,bear=line.split(); lat,lon,zoom,tilt,bear=map(float,(lat,lon,zoom,tilt,bear)); tilt=min(tilt,60)
     L=np.fromfile(f'out/{name}-land.bin','<f4').reshape(-1,3,8).astype(float); F=np.fromfile(f'out/{name}-front.bin','<f4').reshape(-1,3,11).astype(float)
     F=F[(np.abs(F[:,:,:2]).max((1,2))<400)]
-    keep=np.isin(L[:,0,6],(0,2)); L=L[keep]
     # the land's height in the middle
-    A,B,C=(L[:,i,:2] for i in range(3)); cr=lambda a,b:a[:,0]*b[:,1]-a[:,1]*b[:,0]
-    d=cr(B-A,C-A); u=cr(-A,C-A)/np.where(d==0,1,d); v=cr(B-A,-A)/np.where(d==0,1,d); i=np.flatnonzero((d!=0)&(u>=0)&(v>=0)&(u+v<=1)&(L[:,0,6]==0))
-    z0=max(L[k,0,2]*(1-u[k]-v[k])+L[k,1,2]*u[k]+L[k,2,2]*v[k] for k in i)
+    G=L[np.isin(L[:,0,6],(0,1))]; A,B,C=(G[:,i,:2] for i in range(3)); cr=lambda a,b:a[:,0]*b[:,1]-a[:,1]*b[:,0]
+    d=cr(B-A,C-A); u=cr(-A,C-A)/np.where(d==0,1,d); v=cr(B-A,-A)/np.where(d==0,1,d); i=np.flatnonzero((d!=0)&(u>=0)&(v>=0)&(u+v<=1))
+    z0=max([G[k,0,2]*(1-u[k]-v[k])+G[k,1,2]*u[k]+G[k,2,2]*v[k] for k in i] or [G[np.abs(G[:,:,:2]).sum((1,2)).argmin(),0,2]]); print(name,len(G),len(i),G[:,:,:2].min((0,1)),G[:,:,:2].max((0,1)),z0)
+    L=L[np.isin(L[:,0,6],(0,2))]
     ppm=512*2**zoom/(40075016.686*math.cos(math.radians(lat))); away=H/3/2/math.tan(math.radians(V/2))/ppm
     p,b=math.radians(tilt),math.radians(bear); fwd=np.array([math.sin(p)*math.sin(b),math.sin(p)*math.cos(b),-math.cos(p)]); right=np.array([math.cos(b),-math.sin(b),0]); up=np.cross(right,fwd)
     eye=np.array([0,0,z0])-fwd*away; foc=H/2/math.tan(math.radians(V/2))
