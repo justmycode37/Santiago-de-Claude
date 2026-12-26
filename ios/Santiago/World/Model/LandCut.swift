@@ -404,7 +404,7 @@ private nonisolated struct Cutter {
         var steps: [Int] = []
         for (n, t) in pieces.enumerated() {
             let (a, b, c) = (corners[Int(t.a)], corners[Int(t.b)], corners[Int(t.c)])
-            guard t.isStep || a.isChanged || b.isChanged || c.isChanged, max(a.height, b.height, c.height) - min(a.height, b.height, c.height) > 1 else { continue }
+            guard t.isStep || t.isHidden || a.isChanged || b.isChanged || c.isChanged, max(a.height, b.height, c.height) - min(a.height, b.height, c.height) > 1 else { continue }
             let p = b.at - a.at, q = c.at - a.at, h = SIMD2(b.height - a.height, c.height - a.height), flat = Self.cross(p, q)
             // (steeper than 60°)
             if simd_length_squared(h.x * q - h.y * p) > 3 * flat * flat { steps.append(n) }
