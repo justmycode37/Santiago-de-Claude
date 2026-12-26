@@ -163,8 +163,9 @@ jobs:
       - name: Build shader packs
         run: |
           set -o pipefail
-          # An Intel Mac has no Float16; the shaders' texts, all that is taken from these sources, don't use it.
-          sed -i '' 's/Float16/Float/g' ios/Santiago/World/Model/LandMesh.swift
+          # An Intel Mac has no Float16. Of these sources only the shaders' texts are taken, and those only need its size.
+          sed -i '' 's/Float16/Half/g' ios/Santiago/World/Model/LandMesh.swift
+          echo 'nonisolated struct Half: BitwiseCopyable, Sendable, ExpressibleByIntegerLiteral { var bits: UInt16 = 0; init(_ value: Float) {}; init(integerLiteral value: Int) {} }' >> ios/Santiago/World/Model/LandMesh.swift
           sed -i '' 's/arm64-apple-macosx/x86_64-apple-macosx/' ios/scripts/shaders/extract.sh
           ios/scripts/shaders/build.sh | tee shaders.txt
           ios/scripts/shaders/check.sh | tee -a shaders.txt
