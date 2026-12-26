@@ -47,7 +47,19 @@ function paints(c: (t: Tone) => string): Record<string, Paint> {
     place_town_village: name('ink'), place_city: name('ink'), park_label: name('soft'), area_name_massif_label: name('soft'), place_country: name('soft'),
   };
 }
-const DAY_ONLY = /^(scree|hachure|pattern_landcover|contour_line)/;
+const DAY_ONLY = /^(scree|pattern_landcover|contour_line)/;
+// What the iPhone's world does with the flat map's style (`world` in GroundStyle.swift, `landShaded` in LandShader.swift)
+const curve = (...stops: [number, number][]) => ['interpolate', ['linear'], ['zoom'], ...stops.flat()];
+/** Light falls on the ground there: what is flat keeps 97 to 98 % of its colour, so that houses stand out from it. */
+const SUNLIT = 0.97;
+const sunlit = (v: unknown): unknown => (Array.isArray(v) ? v.map(sunlit) : typeof v !== 'string' || !/^#[0-9A-F]{6}$/i.test(v) ? v
+  : '#' + [1, 3, 5].map((i) => Math.round(parseInt(v.slice(i, i + 2), 16) * SUNLIT).toString(16).padStart(2, '0')).join(''));
+/** Rock is quiet, and quieter still near by, where it would lie as stripes over meadows and paths; where a tunnel goes is a hint, not a line across houses. */
+const WORLD = (dark: boolean): [RegExp, Paint][] => [
+  [/^hachure$/, { ...(dark && { 'fill-color': '#545454' }), 'fill-opacity': dark ? curve([10, 0], [12, 0.1], [15, 0.2], [16.5, 0.08]) : curve([10, 0.05], [12, 0.15], [14, 0.25], [15.2, 0.16], [16.5, 0.07]) }],
+  [/^tunnel_(?!ped)/, { 'line-opacity': curve([11, 0.7], [13, 0.5], [15, 0.3], [16.5, 0.2]) }], [/^tunnel_ped/, { 'line-opacity': curve([14, 0], [15, 0.35], [16.5, 0.2]) }],
+  [/^boundary/, { 'line-width': 1.4 }],
+];
 // swisstopo's rings of the towns and signs of the roads are made for light ground: for the dark they are drawn here (`darkSign`)
 const DRAWN = /"((?:(?:dot|circle)_)*circle_dark_grey_\d+|dot_dark_grey_\d+|box_white_grey_casing_\{ref_length\})"/g;
 // Of swisstopo's many places those a traveller looks for or finds the way by: no offices, no firms, no masts
@@ -107,7 +119,7 @@ function tracks(l: Line, dark: boolean): LayerSpecification[] {
   ];
 }
 export function groundStyle(base: StyleSpecification, dark: boolean): StyleSpecification {
-  const style = structuredClone(base), table = paints((t) => GROUND[t][dark ? 1 : 0]), names: LayerSpecification[] = [], ground: LayerSpecification[] = [];
+  const style = structuredClone(base), table = paints((t) => GROUND[t][dark ? 1 : 0]), names: LayerSpecification[] = [], ground: LayerSpecification[] = [], world = WORLD(dark);
   let poi: Symbols | null = null;
   for (const l of style.layers) {
     if (/^hillshade_/.test(l.id) || (dark && DAY_ONLY.test(l.id))) continue;
@@ -115,6 +127,8 @@ export function groundStyle(base: StyleSpecification, dark: boolean): StyleSpeci
     if (own) l.paint = { ...paint, ...own } as never;
     else if (paint) for (const k of Object.keys(paint)) if (k.endsWith('-color'))
       paint[k] = remapColors(paint[k], (_h, _s, v) => [0, 0, !dark ? v : /^text|^icon/.test(k) ? 1 - v * 0.8 : 0.08 + (1 - v) * 0.5]);
+    for (const [of, more] of world) if (of.test(l.id)) l.paint = { ...l.paint, ...more } as never;
+    if (!dark && l.type !== 'symbol') for (const [k, v] of Object.entries((l.paint ?? {}) as Paint)) if (k.endsWith('-color')) (l.paint as Paint)[k] = sunlit(v);
     if (l.id === 'building_casing') l.minzoom = 14;
     if (l.type === 'line' && RAILS.test(l.id)) { ground.push(...tracks(l, dark)); continue; }
     if (l.type !== 'symbol') { ground.push(l); continue; }

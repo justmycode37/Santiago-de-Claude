@@ -5,10 +5,10 @@ import path from 'node:path';
 import type { LayerSpecification, StyleSpecification } from 'maplibre-gl';
 import { toEcef } from '../src/building-tiles.ts';
 import { GROUND, groundStyle } from '../src/app/map13-ground.ts';
-import { CALM, HOUSES, LEAST, WINDOW, pacer } from '../src/app/map13-pace.ts';
+import { CALM, HOUSES, LEAST, WINDOW, isCovered, pacer } from '../src/app/map13-pace.ts';
 import { routeLook } from '../src/app/map13-route.ts';
 import { TONES, sign13 } from '../src/app/map13-signs.ts';
-import { isStreet, placeProps13, sportLayers13, sportStrength } from '../src/app/map13-sport.ts';
+import { areaSigns13, isStreet, placeProps13, sportLayers13, sportStrength } from '../src/app/map13-sport.ts';
 import { MAP_LAYERS } from '../src/map-layers.ts';
 import { markable, twins } from '../src/app/map13-twins.ts';
 import { USUAL, asideOf, chosenFrom, pitchAt, roomFor } from '../src/app/map13-tilt.ts';
@@ -27,14 +27,23 @@ const BASE = { version: 8, sources: { s: { type: 'vector', tiles: ['x'] } }, lay
 test('leaves no colour of its own: no red railways, no lilac houses, and what is new keeps only its light', () => {
   for (const dark of [false, true]) {
     const layers = groundStyle(BASE, dark).layers, of = (id: string) => layers.find((l) => l.id === id)!.paint as Record<string, unknown>;
-    eq(of('background')['background-color'], GROUND.ground[dark ? 1 : 0]);
-    assert(JSON.stringify(of('building')).includes(GROUND.house[dark ? 1 : 0]) && !/ff0000|c0a0ff/.test(JSON.stringify(layers)), JSON.stringify(layers));
+    eq(of('background')['background-color'], dark ? GROUND.ground[1] : '#f1f1f1', 'light: the colour, a little sunlit');
+    assert(JSON.stringify(of('building')).includes(dark ? GROUND.house[1] : '#e3e3e3') && !/ff0000|c0a0ff/.test(JSON.stringify(layers)), JSON.stringify(layers));
   }
 });
 test('tracks are beds with rails near by; a filter of the old form stays one (the two forms may not be mixed)', () => {
   const layers = groundStyle(BASE, false).layers, bed = layers.find((l) => l.id === 'public_transport-bed') as { filter?: unknown[] };
   deepEq(bed.filter, ['all', ['in', 'class', 'rail', 'transit'], ['==', 'class', 'rail']]);
   assert(['-rails', '-gap', '-other'].every((e) => layers.some((l) => l.id === 'public_transport' + e)));
+});
+test("rock, tunnels and borders are as quiet as in the iPhone's world", () => {
+  const swift = read('ios/Santiago/World/Model/GroundStyle.swift'), more = [layer('hachure', 'fill', 'hachure', { 'fill-color': '#ff0000', 'fill-opacity': 1 }), layer('tunnel_road', 'line', 'x', { 'line-color': '#ff0000' })];
+  assert(swift.includes('[(10, 0), (12, 0.1), (15, 0.2)] : [(10, 0.05), (12, 0.15), (14, 0.25)]') && swift.includes('[(11, 0.7), (13, 0.5), (15, 0.3), (16.5, 0.2)]'), 'the iPhone has other numbers now');
+  for (const dark of [false, true]) {
+    const [rock, tunnel] = ['hachure', 'tunnel_road'].map((id) => groundStyle({ ...BASE, layers: [...BASE.layers, ...more] }, dark).layers.find((l) => l.id === id)!.paint as Record<string, unknown[]>);
+    deepEq(rock['fill-opacity'].slice(3, 9), dark ? [10, 0, 12, 0.1, 15, 0.2] : [10, 0.05, 12, 0.15, 14, 0.25]);
+    deepEq(tunnel['line-opacity'].slice(3), [11, 0.7, 13, 0.5, 15, 0.3, 16.5, 0.2]);
+  }
 });
 test("the shade at the houses' feet lies under them and has one opacity for all of its lines", () => {
   const layers = groundStyle(BASE, false).layers, at = layers.findIndex((l) => l.id === 'building_shadow'), paint = layers[at].paint as Record<string, unknown>;
@@ -109,6 +118,12 @@ test('a long calm stretch brings one level back, once a visit; a pause is no slo
 });
 test('fewer houses with each level, all of them without the switch', () => { eq(HOUSES[0], 1); eq(HOUSES.length, LEAST + 1); assert(HOUSES.every((v, i) => !i || v < HOUSES[i - 1])); });
 
+test('behind Now and Explore the map is not drawn on, unless it is seen: beside them on a desktop, or while something needs it', () => {
+  deepEq([{ page: 'now', size: 'phone' }, { page: 'explore', size: 'between' }].map(isCovered), [true, true]);
+  deepEq([{ page: 'map', size: 'phone' }, { page: 'now', size: 'phone', busy: '' }, { page: 'now', size: 'desktop' }, {}].map(isCovered), [false, false, false, false]);
+  const loop = /function loopFrame[\s\S]*?\n}/.exec(read('src/app/live-vehicles.ts'))![0];
+  assert(loop.indexOf('isCovered(') > 0 && loop.indexOf('isCovered(') < loop.indexOf('driveOn('), 'the vehicles ask first');
+});
 group('Trees');
 const BERN: LngLat = [7.4391, 46.949];
 function i3dm(trees: [lng: number, lat: number, ground: number, tall: number][]): Uint8Array {
@@ -173,7 +188,7 @@ test('never more triangles than there may be: first coarser, then less far', () 
 group('the ski and bike add-ons');
 test('their places are the small signs of all places, the one bike shop before the many cafés, and no coloured dots', () => {
   const [places, ...rest] = sportLayers13('mtb', [{ id: 'mtb-places', type: 'circle', source: 'mtb' }, { id: 'mtb-place-names', type: 'symbol', source: 'mtb' }], false) as { type: string; minzoom: number; layout: Record<string, unknown> }[];
-  deepEq([places.type, places.minzoom, rest.length, places.layout['icon-allow-overlap']], ['symbol', 13.2, 0, undefined]);
+  deepEq([places.type, places.minzoom, rest.map((l) => (l as unknown as { id: string }).id), places.layout['icon-allow-overlap']], ['symbol', 13.2, ['mtb-area-signs'], undefined]);
   for (const k of ['restaurant', 'cafe', 'bar', 'pub', 'fast_food', 'alpine_hut', 'bicycle', 'bicycle_rental', 'bicycle_repair_station', 'kiosk']) assert(MAP_LAYERS.GLYPHS[placeProps13(k).gl], k);
   assert(placeProps13('bicycle').o < placeProps13('restaurant').o && placeProps13('restaurant').o < placeProps13('cafe').o && placeProps13('cafe').o < placeProps13('bar').o);
 });
@@ -185,6 +200,18 @@ test('they step back while a journey lies over them, unless their own sheet is o
   deepEq([of('mtb', 'nothing', false), of('mtb', 'journey', false), of('mtb', 'journey', true), of('mtb', 'way', true)].map((o) => [o['mtb-trails line-opacity'], (o['mtb-places icon-opacity'] as unknown[]).at(-1), o['mtb-places text-opacity'], o['mtb-line-names text-opacity']]),
     [[1, 1, 1, 1], [0.35, 0.45, 0, 0], [1, 1, 1, 1], [0.25, 0.45, 0.45, 0]]);
 });
+test('from afar an area is one sign: the largest first, none nearer than 58 points to another', () => {
+  const areas = JSON.parse(read('ski/areas.json')) as { id: string; n: string; b: [number, number, number, number] }[], swift = read('ios/Santiago/Outdoors/Model/SportMapParts.swift');
+  assert(swift.includes('gap: Double = 58'), 'the iPhone has another gap now');
+  const far = areaSigns13(areas, 8.5), near2 = areaSigns13(areas, 12), px = 512 * 2 ** 8.5 / 360;
+  assert(far.length > 10 && far.length < near2.length && near2.length <= areas.length, `${far.length}, ${near2.length} of ${areas.length}`);
+  for (const [i, a] of far.entries()) for (const b of far.slice(i + 1)) assert(Math.hypot((a.at[0] - b.at[0]) * px, ((a.at[1] - b.at[1]) * px) / Math.cos((46.8 * Math.PI) / 180)) > 56, `${a.area.id}, ${b.area.id}`);
+  eq(areaSigns13(areas, 9.4).length, areaSigns13(areas, 9.1).length, 'in steps of half a zoom');
+  deepEq([areaSigns13([], 9), areaSigns13(areas.slice(0, 1), 9).map((s) => s.area.id)], [[], [areas[0].id]]);
+  const signs = (over: 'nothing' | 'journey' | 'way') => sportStrength('ski', over, false).filter(([l]) => l === 'ski-area-signs').map(([, , v]) => v);
+  deepEq([signs('nothing'), signs('journey'), signs('way')], [[1, 1], [0.45, 0], [0, 0]]);
+});
+
 group('One name for a stop');
 test('of like-named points near each other one keeps its name, whatever order they come in; far apart both do', () => {
   const all = [{ id: 'b', name: 'Bern', at: [7.4397, 46.9497] }, { id: 'a', name: 'Bern', at: [7.4382, 46.9492] }, { id: 'c', name: 'Dorf', at: [7.44, 46.95] }, { id: 'd', name: 'Dorf', at: [7.6, 46.9] }] as Parameters<typeof twins>[0];

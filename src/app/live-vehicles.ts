@@ -23,6 +23,7 @@ import { popupLayer } from '../layers.ts';
 import { engineNow as vehNow, nowMs } from '../now.ts';
 import { segDist } from '../geom2d.ts';
 import { lookIs13 } from '../shell/look.ts';
+import { isCovered } from './map13-pace.ts';
 import { load } from '../lazy.ts';
 import type { Rect, Rooms, Sought, Tunnels } from './traffic.ts';
 
@@ -258,6 +259,7 @@ const paintLoop = () => { if (!vehRaf) vehRaf = requestAnimationFrame(loopFrame)
 function loopFrame(t: number) {
   vehRaf = vehList.length || drawnAny ? requestAnimationFrame(loopFrame) : 0;
   if (!vehRaf || mapFrame._frameRequest != null || (mapDrewAt != null && mapDrewAt === frameTime())) return;
+  if (look13 && isCovered(document.documentElement.dataset)) return; // (it goes on with the first frame in which the map is seen again)
   if (isSolid()) return driveOn(t);
   const pxPerS = fastest / metresPerPixel(map.getCenter().lat, map.getZoom());
   if (repaintDue(t - paintedAt, { free: !!focusKey || map.isMoving(), pxPerS, tilted: map.getPitch() > TILTED }) && ((paintedAt = t) || true)) paint();
