@@ -50,6 +50,15 @@ export const ofPlace = (all: Photos, keys: string[], day: number, isSeasonal: bo
 /** The day trips that have a photo of their own to be had on that day. (What one does somewhere always has one: an example.) */
 export const picturedTrips = (all: Photos, trips: Trip[], day: number, shelf = SHELF) =>
   new Set(trips.filter((t) => allOfPlace(all, [`trips/${t.id}`, `sights/${t.id}`], day, t.kind === 'viewpoint', shelf.missing).some((p) => canBeHad(p, shelf))).map((t) => `trip:${t.id}`));
+/** Everything that has a photo of its very own on that day, not only an example, by suggestion. */
+export function ownPhotos(all: Photos, trips: Trip[], day: number, shelf = SHELF): Set<string> {
+  const own = picturedTrips(all, trips, day, shelf);
+  for (const key of Object.keys(all.places)) {
+    const [file, id] = [key.slice(0, key.indexOf('/')), key.slice(key.indexOf('/') + 1)], kind = ({ ski: 'ski', mtb: 'bike', hikes: 'hike' } as Record<string, string>)[file];
+    if (kind && allOfPlace(all, [key], day, kind === 'hike', shelf.missing).some((p) => canBeHad(p, shelf))) own.add(`${kind}:${id}`);
+  }
+  return own;
+}
 /** A photo for a kind; `turn` takes another one of the season's. One that is on the screen already is not taken again while there are others. */
 export function ofKind(all: Photos, kind: string, day: number, turn = 0, used: Set<string> = new Set(), missing: Set<string> = SHELF.missing): Photo | null {
   const season = seasonOf(day), some = (all.activities[kind] ?? []).filter((p) => !missing.has(p.name)), right = some.filter((p) => !p.season || p.season === season);
