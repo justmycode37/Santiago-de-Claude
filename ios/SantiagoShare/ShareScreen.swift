@@ -64,8 +64,8 @@ struct ShareScreen: View {
                     case .reading: ProgressView { Text(verbatim: w.reading) }.frame(maxWidth: .infinity)
                     case .place(let title, let detail, let isSearch): place(title, detail, isSearch ? w.search : nil)
                     case .waiting(let title): note(WebIcon.K.check, title, w.waits)
-                    case .nothing: note(WebIcon.Step.pin, w.none, nil)
-                    case .abroad: note(WebIcon.Step.pin, w.abroad, nil)
+                    case .nothing: note(WebIcon.Card.pin, w.none, nil)
+                    case .abroad: note(WebIcon.Card.pin, w.abroad, nil)
                     case .unavailable: note(WebIcon.K.alert, w.unavailable, nil)
                     }
                 }
@@ -80,7 +80,7 @@ struct ShareScreen: View {
         .sensoryFeedback(.success, trigger: model.phase) { _, now in if case .waiting = now { true } else { false } }
     }
 
-    private func place(_ title: String, _ detail: String?, _ hint: String?) -> some View { note(WebIcon.Step.pin, title, detail, hint) }
+    private func place(_ title: String, _ detail: String?, _ hint: String?) -> some View { note(WebIcon.Card.pin, title, detail, hint) }
 
     private func note(_ icon: WebIcon, _ title: String, _ detail: String?, _ hint: String? = nil) -> some View {
         VStack(alignment: .leading, spacing: 10) {

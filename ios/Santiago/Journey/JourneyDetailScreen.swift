@@ -295,7 +295,7 @@ private struct JourneyHead: View {
         guard let own = store.followed(timeline.journey.id) else { return }
         let f = follower, at = f.surePlace(now: context.now), been = f.viasBehind(now: context.now)
         var next = own.ahead(on: f.trip, place: at.place, here: at.here, been: been, now: context.now)
-        if let on = f.rideOn(now: context.now) {
+        if let on = f.ridesOn(now: context.now) {
             (next.from, next.startsHere) = (own.from, own.startsHere)
             isReplanning = true
             let shown = SheetRoute.journeyDetail(timeline.journey.id)
