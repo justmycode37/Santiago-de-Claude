@@ -113,6 +113,13 @@ enum WorldScenes {
             app.map.takeCamera(fleet) {}
             app.map.goAlong(zoom: c.zoom, by: fleet) { fleet.place() }
         },
+        // The cableways within 5 km of there as the ski map has its lifts, every second one closed (what runs now is another thing each day): `world-lifts:45.99053,7.76402,15.8,60,60`.
+        "world-lifts": { app, at in
+            await show(app, at)
+            await CablewayRopes.shared.load()
+            guard let index = CablewayRopes.shared.index else { return }
+            app.map.add(LiftLines(index, round: camera(at).center))
+        },
         // Whether MapLibre keeps its tiles while the world covers them: hides the flat map for 2 s and shows it again, by the zoom its
         // layers begin at as the app does, then by their visibility. What it loads and parses anew for that (picture after 20 s).
         "world-hide": { app, at in
@@ -305,6 +312,20 @@ enum WorldScenes {
             lines += r.troubles.map { String($0.prefix(200)) }
             note.text = lines.joined(separator: "\n")
         } }
+    }
+}
+
+/// The lines of the ski map's lifts (`SportMapLayer`), where the cableways are.
+private final class LiftLines: MapLayer {
+    private let open: [[CLLocationCoordinate2D]], closed: [[CLLocationCoordinate2D]]
+    init(_ index: CablewayIndex, round c: CLLocationCoordinate2D) {
+        let all = index.near(c, 5000).filter { index.file.lines[$0].kind != .goods }.compactMap { i in index.ropes[i].map { r in r.spots.map { r.frame.place($0.p) } } }
+        (open, closed) = (all.indices.filter { $0 % 2 == 0 }.map { all[$0] }, all.indices.filter { $0 % 2 == 1 }.map { all[$0] })
+    }
+    func attach(to surface: MapSurface) {
+        surface.setShapes([false, true].map { isClosed in
+            MapShape(id: "lifts\(isClosed)", geometry: .lines(isClosed ? closed : open), stroke: .gray, width: .init([(10, 0.8), (15, 2)]), alpha: isClosed ? 0.3 : 1, band: .lines, on: .rope, isClosed: isClosed, order: 20)
+        })
     }
 }
 
