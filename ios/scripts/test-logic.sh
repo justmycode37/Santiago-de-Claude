@@ -58,18 +58,24 @@ log="$work/test.log"; ok=0
 one='(Bridge|Cableway|FlatSight|GroundPages|GroundShelf|Station|Traffic|TrafficModels|Tunnel|VehicleRoster|World(Ahead|Behind|Door|Line|Load|Names|Render|Rest|Tile))Tests(/|$)'
 xctests() { grep -aEo "Executed [0-9]+ tests?" "$log" | tail -1 | grep -Eo "[0-9]+" || echo 0; }
 # A test that never ends is named, and the run goes on without it: once nothing has been written for QUIET minutes while tests run (the longest one takes 3), those that began and did not end.
-unfinished() {
+# And how much memory the tests take at most, looked at every 3 s, with those that were running then.
+running() {
   perl -ne 'next if /^\W*Test (run|case passing) /; if (/^\W*Test (?:Case )?(.+?) started\.?$/) { $on{$1} = 1 } elsif (/^\W*Test (?:Case )?(.+?)(?: with \d+ test cases?)? (?:passed|failed|skipped)\b/) { delete $on{$1} }
-    END { print "error: it began and did not end: $_\n" for sort keys %on }' "$log"
+    END { print "$_\n" for sort keys %on }' "$log"
 }
 watched() { # swift test …
-  local ok=0 eye
-  while sleep 15; do
-    grep -aq "Build complete" "$log" && [ $(($(date +%s) - $(stat -f %m "$log"))) -ge $((${QUIET:-10} * 60)) ] || continue
-    unfinished; pkill -f "$(basename "$work")/"; break
+  local ok=0 eye most=0 now
+  rm -f "$work/most"
+  while sleep 3; do
+    grep -aq "Build complete" "$log" || continue
+    now=$(ps -axo rss=,command= | awk -v w="$(basename "$work")/" 'index($0, w) && !/awk -v w=/ && $1 > m { m = $1 } END { print int(m / 1024) }')
+    if [ "$now" -gt $((most + most / 20)) ]; then most=$now; echo "MEMORY at most $now MB, with $(running | paste -sd, - | cut -c1-600)" > "$work/most"; fi
+    [ $(($(date +%s) - $(stat -f %m "$log"))) -ge $((${QUIET:-10} * 60)) ] || continue
+    running | sed 's/^/error: it began and did not end: /'; pkill -f "$(basename "$work")/"; break
   done & eye=$!
   swift test "$@" || ok=$?
   kill $eye 2>/dev/null; wait $eye 2>/dev/null
+  cat "$work/most" 2>/dev/null
   return $ok
 }
 both() {
@@ -89,7 +95,7 @@ both() {
   [ "$ran" = "$all" ] || { echo "error: $ran tests ran, there are $all"; return 1; }
   return $ok
 }
-export -f both xctests unfinished watched; export one log asan work
+export -f both xctests running watched; export one log asan work
 # Several checkouts test at once on one Mac: two run at a time, after the app's builds (scripts/dev.sh) in priority.
 locks="${TMPDIR:-/tmp}/santiago-ios-locks"; mkdir -p "$locks"
 # (whichever place is free first; 75 is lockf's word for a taken one)
@@ -108,6 +114,7 @@ grep -aE "Executed [0-9]+ tests?" "$log" | grep -av "Executed 0 tests" | tail -1
 grep -aE "Test run with" "$log" || true
 # (a test that this Mac cannot do passes without having looked at anything: it says so)
 grep -aE "^NOT TESTED" "$log" | sort | uniq -c || true
+grep -a "^MEMORY" "$log" || true
 [ $ok = 0 ] || echo "FAILED ($ok), all of it: $log"
 [ $strings = 0 ] || echo "FAILED: the texts listed at the top"
 [ $ok$strings = 00 ] && echo "PASSED"
