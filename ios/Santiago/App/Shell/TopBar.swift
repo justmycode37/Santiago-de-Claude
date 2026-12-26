@@ -3,6 +3,8 @@ import SwiftUI
 /// What stands over the map at the top of the screen (index.html `#searchWrap`): the search bar or the trip's card, under it what is found, a
 /// hint, or "Search this area"; under way the bar of the trip. With the home sheet the search bar is in that.
 struct TopBar: View {
+    /// `AppModel.isJourneyOnTop`, from where the menu has it too: both go and come back together.
+    let isUnderSheet: Bool
     @Environment(AppModel.self) private var app
     @Environment(SearchStore.self) private var search
     @Environment(TrackingStore.self) private var tracking
@@ -22,8 +24,6 @@ struct TopBar: View {
     /// The vehicle the map goes along with has its card there, and the trip's, or its bar, makes way. A journey or the guide pulled all the way up
     /// lies over that card.
     private var ride: LiveVehiclesStore.FollowedRide? { app.searching || app.editsVia || isUnderSheet || app.isGuiding(tracking) && app.detent == .full ? nil : vehicles.ride }
-    /// A single journey pulled all the way up lies over the card (`sheet-over-search`).
-    private var isUnderSheet: Bool { if case .journeyDetail = app.inSheet { app.detent == .full && !app.searching } else { false } }
 
     var body: some View {
         VStack(spacing: 8) {
@@ -109,6 +109,8 @@ private struct TripAsks: ViewModifier {
 extension AppModel {
     /// The home sheet is up: nothing else is in the sheet or stands on the map, and nothing is typed or picked.
     func isHomeOpen(_ search: SearchStore) -> Bool { inSheet == nil && panel == nil && mapCard?.isPinMenu != false && !showsCourses && !searching && search.list == nil && search.finding == nil && search.pickingOnMap == nil && !askingLocation }
+    /// A single journey pulled all the way up lies over the trip's card (`sheet-over-search`) and the menu.
+    var isJourneyOnTop: Bool { !searching && detent == .full && inSheet?.isJourney == true }
     /// The guide of the trip under way is what the sheet shows.
     func isGuiding(_ tracking: TrackingStore) -> Bool { if case .tracking = inSheet { tracking.isTracking } else { false } }
 }

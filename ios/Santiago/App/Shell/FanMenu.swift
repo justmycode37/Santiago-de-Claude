@@ -46,13 +46,14 @@ struct FanMenuButton: View {
             .animation(WebCurve.spring.animation(0.25), value: isOpen)
         }
         .buttonStyle(FabStyle(haptic: isOpen ? .select : nil)) // (that it opens is felt by `AppModel.menu`)
-        .accessibilityLabel(isOpen ? "Close" : "Menu")
+        .accessibilityLabel(isOpen ? "Close" : "More")
         .accessibilityFocused($isFocused)
         .onChange(of: isOpen) { _, isOpen in if !isOpen { isFocused = true } }
     }
 
     private func button(_ item: Item) -> some View {
-        Fab(icon(item), label: title(item), isOn: item == .events && app.overlaysOn) { act(item) }
+        // (Views: another one than the normal one is chosen)
+        Fab(icon(item), label: title(item), isOn: item == .events && app.overlaysOn || item == .views && app.map.style == .satellite) { act(item) }
     }
 
     /// What each button is, beside it, and as much the button as the round part. (VoiceOver has it from that.)

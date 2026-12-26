@@ -50,7 +50,7 @@ final class ShellTests: XCTestCase {
     /// A finger beside it puts the menu away, and does nothing else.
     @MainActor func testTheMenuOpensAndATapBesideItClosesIt() {
         open("home")
-        let menu = app.buttons["Menu"].firstMatch, settings = app.buttons["Settings"].firstMatch
+        let menu = app.buttons["More"].firstMatch, settings = app.buttons["Settings"].firstMatch
         XCTAssertTrue(menu.waitForExistence(timeout: 20))
         menu.tap()
         XCTAssertTrue(settings.waitForExistence(timeout: 10))
@@ -73,7 +73,7 @@ final class ShellTests: XCTestCase {
     @MainActor func testStaysUprightWhenTheIPhoneIsTurned() {
         open("home")
         addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = .portrait }
-        XCTAssertTrue(app.buttons["Menu"].firstMatch.waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["More"].firstMatch.waitForExistence(timeout: 20))
         XCUIDevice.shared.orientation = .landscapeLeft
         sleep(2)
         XCTAssertGreaterThan(app.frame.height, app.frame.width)

@@ -28,7 +28,7 @@ struct RootView: View {
                     .animation(WebCurve.sheetSlide.animation(), value: app.sheetHeight)
                 if app.searching || app.menu != .closed { OutsideTap() }
                 SheetHost()
-                TopBar()
+                TopBar(isUnderSheet: app.isJourneyOnTop)
                 if !app.hasBar {
                     FanMenuButton()
                         .padding(12)
@@ -70,9 +70,7 @@ struct RootView: View {
 
     /// (while you search the results have its place; a single journey, or the guide, pulled all the way up covers it)
     private var hasMenu: Bool {
-        guard !app.searching, !app.askingLocation else { return false }
-        if case .journeyDetail = app.inSheet, app.detent == .full { return false }
-        return !(app.isGuiding(tracking) && app.detent == .full)
+        !app.searching && !app.askingLocation && !app.isJourneyOnTop && !(app.isGuiding(tracking) && app.detent == .full)
     }
 }
 

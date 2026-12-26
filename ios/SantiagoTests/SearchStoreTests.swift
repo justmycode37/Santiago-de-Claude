@@ -298,6 +298,23 @@ final class SearchStoreTests: XCTestCase {
         XCTAssertEqual(app.path, [.journeys])
     }
 
+    /// A list and its cards are one sheet: back from a card it is as high as it was, unless the card was pulled down.
+    func testTheListIsAsHighAsItWas() {
+        let all = showList(), ways: [(SheetDetent, SheetDetent, SheetDetent)] = [(.mid, .full, .mid), (.mid, .low, .low), (.full, .full, .full), (.full, .mid, .mid), (.low, .full, .mid)]
+        for (list, card, back) in ways {
+            app.detent = list
+            store.select(all[0])
+            XCTAssertEqual(app.detent, list == .full ? .full : .mid)
+            app.detent = card
+            store.select(all[1])
+            XCTAssertEqual(app.detent, card == .full ? .full : .mid, "another one in its place")
+            app.detent = card
+            store.closeCard(of: all[1].appPlace)
+            XCTAssertTrue(app.path.isEmpty)
+            XCTAssertEqual(app.detent, back)
+        }
+    }
+
     // MARK: The fields at the top
 
     /// A field that is tapped says what it said, to be replaced or corrected, and nothing is searched for yet.

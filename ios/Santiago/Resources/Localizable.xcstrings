@@ -26171,28 +26171,6 @@
         }
       }
     },
-    "Menu": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Menü"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Menu"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Menu"
-          }
-        }
-      }
-    },
     "Merged with other sources, shortened and converted.": {
       "localizations": {
         "de": {

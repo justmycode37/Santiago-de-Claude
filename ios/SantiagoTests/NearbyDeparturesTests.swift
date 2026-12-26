@@ -64,6 +64,17 @@ import XCTest
         XCTAssertEqual(shown(m), "live")
     }
 
+    /// Lifts and small stops: there is nothing to try again.
+    func testAStopTheEngineDoesNotKnowHasNoDepartures() async {
+        let unknown = DepartureBoardLoader { _ in throw KanteError(reason: .refused, code: 5) }, down = DepartureBoardLoader { _ in throw KanteError(reason: .down) }
+        for (boards, says) in [(unknown, "none"), (down, "unavailable")] {
+            let m = NearbyDepartures(now: { [unowned self] in time }, ask: NearbyDepartures.asking(boards))
+            await m.refresh(near: bern, directory: stops)
+            XCTAssertEqual(shown(m), says)
+            XCTAssertEqual(m.stops.first?.failed, says == "unavailable")
+        }
+    }
+
     func testWithoutAnAnswerTheLastBoardStaysWithItsTime() async {
         let m = NearbyDepartures(now: { [unowned self] in time }, ask: { [boards] _ in try await boards.ask() })
         await m.refresh(near: bern, directory: stops)

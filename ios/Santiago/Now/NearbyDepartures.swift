@@ -63,7 +63,7 @@ final class NearbyDepartures {
 
     init(now: @escaping () -> Date = { AppClock.now }, ask: (@Sendable (NearbyStop) async throws -> [BoardDeparture])? = nil) {
         self.now = now
-        self.ask = ask ?? { try await Self.board($0, .shared) }
+        self.ask = ask ?? Self.asking(DeparturesModel.shared)
     }
 
     /// Something is shown, or was looked for.
@@ -121,11 +121,9 @@ final class NearbyDepartures {
         if kept.count > 20 { kept = kept.filter { k, _ in stops.contains { $0.id == k } } }
     }
 
-    private nonisolated static func board(_ s: NearbyStop, _ kante: KanteClient) async throws -> [BoardDeparture] {
-        var r = Kante_V1_DeparturesRequest()
-        r.station = s.place.kanteID ?? s.id
-        r.limit = 200
-        return DepartureBoard.board(try await kante.departures(r))
+    /// As a stop's own board: one the engine does not know has no departures, and is not asked for again.
+    nonisolated static func asking(_ boards: DepartureBoardLoader) -> @Sendable (NearbyStop) async throws -> [BoardDeparture] {
+        { try await boards.load($0.place.kanteID ?? $0.id) }
     }
 }
 

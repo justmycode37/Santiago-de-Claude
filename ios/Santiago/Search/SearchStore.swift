@@ -71,6 +71,8 @@ final class SearchStore {
     @ObservationIgnored weak var app: AppModel?
     /// The map before a departure's vehicle was opened.
     @ObservationIgnored private(set) var mapReturn: MapReturn?
+    /// The list was pulled all the way up when a card was opened from it.
+    @ObservationIgnored private var isListFull = false
     /// Looks for a list; nil once it is there.
     @ObservationIgnored var listTask: Task<Void, Never>?
     @ObservationIgnored var listID = 0
@@ -488,8 +490,19 @@ final class SearchStore {
         guard let app else { return }
         cardOpened(r)
         reveal(r.position)
-        if case .place = app.path.last { app.path.removeLast() }
-        app.open(.place(r.appPlace))
+        let place = r.appPlace, isFull = app.detent == .full, isInPlaceOfCard = if case .place = app.path.last { true } else { false }
+        if isInPlaceOfCard { app.path.removeLast() } else { isListFull = isFull }
+        // (it is one sheet with the list, which is as high as it was)
+        let staysFull = isFull && app.inSheet == nil && (isInPlaceOfCard || list(with: place) != nil)
+        app.open(.place(place))
+        if staysFull { app.detent = .full }
+    }
+
+    /// Back from a place's card. One that was pulled all the way up leaves its list as high as that was.
+    func closeCard(of place: AppPlace) {
+        guard let app else { return }
+        if app.detent == .full, !isListFull, list(with: place) != nil { app.detent = .mid }
+        app.path.removeAll { $0 == .place(place) }
     }
 
     /// Fills a place's card, and again when more is known.

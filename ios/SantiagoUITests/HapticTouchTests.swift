@@ -51,7 +51,7 @@ final class HapticTouchTests: XCTestCase {
     /// What opens is felt softly, what closes ticks, one each.
     @MainActor func testAButtonHasOneAnswer() throws {
         try open("home")
-        let menu = app.buttons["Menu"].firstMatch
+        let menu = app.buttons["More"].firstMatch
         XCTAssertTrue(menu.waitForExistence(timeout: 20))
         feels([], "nothing by itself")
         menu.tap()

@@ -26,6 +26,19 @@ final class ShellTests: XCTestCase {
         XCTAssertEqual(app.path.count, 2, "nothing is laid over itself")
     }
 
+    /// One journey, all the way up, covers the trip's card and the menu; the list and the search do not.
+    func testAJourneyPulledUpLiesOverTheCard() {
+        app.path = [.journeys]
+        app.detent = .full
+        XCTAssertFalse(app.isJourneyOnTop)
+        app.path.append(.journeyDetail("a"))
+        XCTAssertTrue(app.isJourneyOnTop)
+        app.searching = true
+        XCTAssertFalse(app.isJourneyOnTop)
+        (app.searching, app.detent) = (false, .mid)
+        XCTAssertFalse(app.isJourneyOnTop)
+    }
+
     /// Directions to a place, a journey, another destination: the way back goes to the place, not to a journey of the trip before.
     func testThePlannerIsOpenOnce() {
         app.path = [place, .journeys, .journeyDetail("a")]

@@ -34,7 +34,7 @@ struct PlaceSheet: View {
         }
         .sheetHead {
             if let list {
-                SheetHeader(Text(verbatim: SearchWords.string(list.title)), back: SheetBack("Back to the list", action: close), onClose: { close(); search.closeList() })
+                SheetHeader(Text(verbatim: SearchWords.string(list.title)), back: SheetBack("Back to the list", action: close), onClose: { search.closeList(); close() })
             }
         }
         .accessibilityAction(.escape) { app.back() }
@@ -80,7 +80,7 @@ struct PlaceSheet: View {
         return a.isEmpty || a == kind ? nil : a
     }
 
-    private func close() { app.path.removeAll { $0 == .place(place) } }
+    private func close() { search.closeCard(of: place) }
 }
 
 extension SearchStore {
