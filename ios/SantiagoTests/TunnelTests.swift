@@ -509,7 +509,10 @@ struct TunnelTests {
         #expect(i.cells.count == 1 && m.few == TunnelMesh(only, k).indices.count && m.few < m.indices.count && m.few % 3 == 0)
         let at = LocalFrame(f.fronts[0].place), frame = WorldFrame(MapCamera(middle: f.fronts[0].place, zoom: 16, pitch: 60, bearing: 0, size: CGSize(width: 402, height: 874)), anchor: at, shift: 700, rise: 1)
         func count(_ y: Double) -> Int { TunnelPart.count(m.indices.count, few: m.few, low: SIMD3(-50, y, 0), high: SIMD3(50, y + 50, 20), frame) }
-        #expect(count(0) == m.indices.count && count(3500) == m.few && count(-9000) == 0)
+        // (the picture ends 1,700 m behind its middle; 1,300 m behind it is 2,300 m from the eye)
+        #expect(count(0) == m.indices.count, "near")
+        #expect(count(1300) == m.few, "\(count(1300)) of \(m.indices.count), without underpasses \(m.few)")
+        #expect(count(3500) == 0 && count(-9000) == 0, "out of the picture")
     }
 
     // MARK: The picture
