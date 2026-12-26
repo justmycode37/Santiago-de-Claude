@@ -168,11 +168,14 @@ enum FilmLandmarks {
     static let source: String = {
         let end = "float edge = pow(1 - saturate(dot(n, -view)), 4.0);"
         precondition(LandmarkShader.source.components(separatedBy: end).count == 2, "the landmarks' shader has changed")
-        return LandmarkShader.source.replacingOccurrences(of: end, with: """
+        let gloss = "o.gloss = m.gloss;"
+        precondition(LandmarkShader.source.components(separatedBy: gloss).count == 2, "the landmarks' shader has changed")
+        // (32 is what lies in the dark behind an open door or arch: `landmarks.json`)
+        return LandmarkShader.source.replacingOccurrences(of: gloss, with: "o.gloss = c.material == 32 ? 0.6 : m.gloss;").replacingOccurrences(of: end, with: """
         if (w.dark > 0 && !in.bridge) {
-            float low = exp(-max(0.0, in.height) / 11);
-            if (in.gloss > 0.5 && in.height < 24) c = float3(0.93, 0.80, 0.56) * (0.50 + 0.40 * low);
-            else c += float3(0.115, 0.098, 0.070) * low * in.open * (1 - isRoof);
+            float low = exp(-max(0.0, in.height) / 14);
+            if (in.gloss > 0.5 && in.height < 24 && abs(n.z) < 0.5) c = float3(0.93, 0.80, 0.56) * (0.46 + 0.42 * low);
+            else c += float3(0.25, 0.215, 0.155) * low * in.open * (1 - isRoof);
         }
 
         """ + end)
