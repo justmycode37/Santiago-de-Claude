@@ -17,10 +17,11 @@ import { tileLines } from '../live-lines.ts';
 import type { LinesAnswer, LinesAsk } from './lines-worker.ts';
 import { SETTINGS } from '../settings.ts';
 import { currentTheme, onThemeChange } from '../theme.ts';
-import { BRIDGE_ZOOM, carBody, drawBodies, fillPath, project3D, roofLine, strokePath, TILTED, view3D, wayHeight, type Body, type CarLook } from './vehicle-3d.ts';
+import { BRIDGE_ZOOM, carBody, drawBodies, fillPath, hiddenTone, project3D, roofLine, strokePath, TILTED, view3D, wayHeight, type Body, type CarLook } from './vehicle-3d.ts';
 import { popupLayer } from '../layers.ts';
 import { engineNow as vehNow, nowMs } from '../now.ts';
 import { segDist } from '../geom2d.ts';
+import { lookIs13 } from '../shell/look.ts';
 
 export interface LiveVehicle extends Vehicle { line: Line; t: number; j: KanteJourneyLike; info: LiveInfo | null; missed?: number }
 type Pt = { x: number; y: number };
@@ -216,6 +217,7 @@ function vehSet(data: VehiclesResponse) {
     ({ ...v, line: v.line || NO_LINE, t, j: KANTE_LIVE.journeyLike(v.line, v.headsign), info: KANTE_LIVE.liveInfoOf(v) })));
   for (const fn of [() => layout.forget(new Set(vehList.map(vehKey))), layLater, badgesLater, paintLoop]) fn();
 }
+const look13 = lookIs13();
 function shade(hex: string, f: number) {
   const key = hex + f, hit = shades.get(key), m = hit ? null : /^#?([0-9a-f]{6})$/i.exec(hex);
   if (hit || !m) return hit || hex;
@@ -283,7 +285,7 @@ function paintVehicles(ctx: CanvasRenderingContext2D, zoom: number, now: number,
   const drawn = drawnTrips, old = Date.now() - vehAt > VEH_DIM_MS, dark = currentTheme() === 'dark', v3 = view3D(), pad = 60;
   const aside = (k: string) => !!focusKey && k !== focusKey, alphaOf = (k: string, live: boolean, dimA: number) => (aside(k) ? 0.3 : old || !live ? dimA : 1);
   if (zoom < BODY_MIN_ZOOM) {
-    const size = Math.max(0.5, 0.62 + (0.18 * (1.5 ** (zoom - VEH_MIN_ZOOM) - 1)) / 1.25);
+    const size = look13 ? clamp(1 - 0.3 * (BODY_MIN_ZOOM - zoom), 0.6, 1) : Math.max(0.5, 0.62 + (0.18 * (1.5 ** (zoom - VEH_MIN_ZOOM) - 1)) / 1.25);
     vehList.forEach((v, i) => {
       const k = vehKey(v), s = layout.shown.get(k), p = propsOf(v), img = s && spriteImage(dark ? p.iconD : p.icon), q0 = s && img ? project(s.ll) : null;
       const spot = s && img && q0 && inRect(q0, 3 * pad) && v3 ? KANTE_LIVE.bodyDepths(s.rec, s.f, 0, s.prev, 0, [0])[0] : null;
@@ -327,7 +329,7 @@ function paintVehicles(ctx: CanvasRenderingContext2D, zoom: number, now: number,
       const widthM = Math.max(make.width, W / pxPerM), heightM = (make.road ? 3.1 : v.line.mode === Mode.TRAM ? 3.4 : 4.1) * Math.min(2, widthM / make.width);
       const n = P.cars.length, alpha = ctx.globalAlpha, edge = shade(fill, 0.55), nose = NOSES[make.road ? 'bus' : v.line.mode === Mode.TRAM ? 'tram' : 'train'];
       const built = P.cars.flatMap(([p, q], j) => {
-        const look: CarLook = { fill, edge, glass, front: j === n - 1 ? nose : null, back: j === 0 && make.cabs === 2 ? nose : null };
+        const tone = look13 && P.tunnel[j] ? hiddenTone(fill, dark) : fill, look: CarLook = { fill: tone, edge: tone === fill ? edge : shade(tone, 0.8), glass, front: j === n - 1 ? nose : null, back: j === 0 && make.cabs === 2 ? nose : null };
         const b = carBody(v3, p, q, wayHeight(v3, p, P.ends?.[2 * j]), wayHeight(v3, q, P.ends?.[2 * j + 1]), widthM, heightM, look, !!P.tunnel[j]);
         return b ? [{ b, alpha, look, j }] : [];
       });
@@ -357,8 +359,8 @@ function focusRing(ctx: CanvasRenderingContext2D, c: Pt, r: number, color: strin
   const a0 = ctx.globalAlpha;
   ctx.beginPath();
   ctx.arc(c.x, c.y, r, 0, Math.PI * 2);
-  fillPath(Object.assign(ctx, { globalAlpha: 0.16 }), color);
-  strokePath(Object.assign(ctx, { globalAlpha: 0.9 }), color, 2.5);
+  fillPath(Object.assign(ctx, { globalAlpha: look13 ? 0.22 : 0.16 }), color);
+  if (!look13) strokePath(Object.assign(ctx, { globalAlpha: 0.9 }), color, 2.5);
   ctx.globalAlpha = a0;
 }
 function drawVehicle(ctx: CanvasRenderingContext2D, cars: [Pt, Pt][], W: number, fill: string, make: Make, tunnel: boolean[], dark: boolean, detail: boolean) {
@@ -384,7 +386,9 @@ function drawVehicle(ctx: CanvasRenderingContext2D, cars: [Pt, Pt][], W: number,
   ctx.lineJoin = 'round';
   pass(false, (g) => body(g, Math.min(1.5, W * 0.08)), 'rgba(10,14,20,.24)', ['rgba(10,14,20,.12)', Math.min(3, W * 0.25)]);
   for (const under of [false, true]) if (geo.some((g) => g.under === under && g.L >= 0.5)) {
-    pass(under, body, fill, undefined, a0 * (under ? 0.5 : 1));
+    const quiet = under && look13;
+    pass(under, body, quiet ? hiddenTone(fill, dark) : fill, undefined, a0 * (under ? 0.5 : 1));
+    if (quiet) continue;
     if (W >= 6) pass(under, (g) => {
       const x0 = (g.backCab ? nose : corner) * 0.6 + ins * 0.5, x1 = g.L - (g.front ? nose + W * 0.32 : corner * 0.6 + ins * 0.5), r = Math.max(0.5, W * 0.08);
       if (x1 > x0) carPath(ctx, g.p.x + g.ux * x0, g.p.y + g.uy * x0, g.ux, g.uy, x1 - x0, W - ins * 2, r, r);
@@ -412,7 +416,8 @@ function carPath(ctx: CanvasRenderingContext2D, px: number, py: number, ux: numb
   ctx.closePath();
 }
 function drawBadge(ctx: CanvasRenderingContext2D, v: LiveVehicle, x: number, y: number, zoom: number, dark: boolean, dim: boolean) {
-  const p = propsOf(v), img = spriteImage(zoom >= 16 ? (dark ? p.pillD : p.pill) : (dark ? p.iconD : p.icon)), a0 = ctx.globalAlpha;
+  const p = propsOf(v), img = spriteImage(look13 || zoom >= 16 ? (dark ? p.pillD : p.pill) : (dark ? p.iconD : p.icon)), a0 = ctx.globalAlpha;
+  if (look13 && img) return drawSign(ctx, v, img, x, y, zoom, dark);
   const sc = img ? (zoom >= 18 ? 0.95 : 0.8) / img.ratio : 0, w = img ? img.img.width * sc : 0, hh = img ? img.img.height * sc : 0, bottom = y - 3 - (img ? hh - 2 : 0);
   ctx.globalAlpha = dim ? 0.7 : 1;
   if (img) ctx.drawImage(img.img, x - w / 2, y - 3 - hh, w, hh);
@@ -420,15 +425,24 @@ function drawBadge(ctx: CanvasRenderingContext2D, v: LiveVehicle, x: number, y: 
   if (t) ctx.drawImage(t.img, x - t.w / 2, bottom - t.h, t.w, t.h);
   ctx.globalAlpha = a0;
 }
+/** The new look's: 3 px above the roof, and from 17 where it goes above it (VehicleLayer.swift). `EDGE`: the room for the shadow in the picture. */
+function drawSign(ctx: CanvasRenderingContext2D, v: LiveVehicle, { img, ratio: r }: { img: HTMLCanvasElement; ratio: number }, x: number, y: number, zoom: number, dark: boolean) {
+  const EDGE = 4, sc = zoom >= 16 ? 1 : 0.85, w = (img.width / r) * sc, hh = (img.height / r) * sc, top = y - 3 + EDGE * sc - hh, a0 = ctx.globalAlpha;
+  ctx.globalAlpha = Date.now() - vehAt > VEH_DIM_MS ? 0.7 : 1;
+  ctx.drawImage(img, x - w / 2, top, w, hh);
+  const t = zoom >= 17 && v.headsign ? headsignImage(`→ ${v.headsign}`, dark, labelsLeft > 0) : null;
+  if (t) ctx.drawImage(t.img, x - t.w / 2, top + EDGE * sc - 1 - t.h, t.w, t.h);
+  ctx.globalAlpha = a0;
+}
 function headsignImage(text: string, dark: boolean, make = true) {
   const key = text + (dark ? '\u0001' : ''), hit = headsigns.get(key);
   if (hit || !make) return hit || null;
-  const r = ratio(), font = '600 11px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif', c = document.createElement('canvas'), g = c.getContext('2d')!, hh = 16;
+  const r = ratio(), font = `${look13 ? 500 : 600} 11px ` + 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif', c = document.createElement('canvas'), g = c.getContext('2d')!, hh = 16;
   const w = Math.ceil(Object.assign(g, { font }).measureText(text).width) + 6;
   [labelsLeft, c.width, c.height] = [labelsLeft - 1, w * r, hh * r];
   g.scale(r, r);
   Object.assign(g, { font, textAlign: 'center', textBaseline: 'bottom', lineJoin: 'round', lineWidth: 3,
-    strokeStyle: dark ? 'rgba(12,14,18,.92)' : 'rgba(255,255,255,.95)', fillStyle: dark ? '#e9ecf1' : '#1d232c' });
+    strokeStyle: dark ? 'rgba(12,14,18,.92)' : 'rgba(255,255,255,.95)', fillStyle: look13 ? (dark ? '#E5E5E5' : '#444444') : dark ? '#e9ecf1' : '#1d232c' });
   for (const m of ['strokeText', 'fillText'] as const) g[m](text, w / 2, hh - 1);
   if (headsigns.size > 400) headsigns.clear();
   return headsigns.set(key, { img: c, w, h: hh }).get(key)!;
@@ -445,8 +459,9 @@ function vehicleAt(p: Pt): { i: number; d: number } | null {
 function propsOf(v: LiveVehicle): LiveVehicleProps {
   if (vehProps.has(v)) return vehProps.get(v)!;
   const c = lineColor(v.j), st = v.info?.state, glyph = vehicleGlyph(modeWord(v.line.mode)), x = v.extra ? 'x' : '', label = lineLabel(v.j);
-  const id = (text: string, theme: string) => ['vh', glyph, c.bg.slice(1), c.fg.slice(1), text, x, theme].join('|');
-  return vehProps.set(v, { label, extra: !!v.extra, live: st !== LiveState.STALE && st !== LiveState.TIMETABLE,
+  const live = st !== LiveState.STALE && st !== LiveState.TIMETABLE, open = look13 && !live; // (without live data: outlined, not filled)
+  const id = (text: string, theme: string) => [open ? 'vo' : 'vh', glyph, (open ? (theme === 'dark' ? c.dline : c.line) : c.bg).slice(1), c.fg.slice(1), text, x, theme].join('|');
+  return vehProps.set(v, { label, extra: !!v.extra, live,
     icon: id('', 'light'), pill: id(label, 'light'), iconD: id('', 'dark'), pillD: id(label, 'dark') }).get(v)!;
 }
 const vehPopup = new maplibregl.Popup({ closeButton: false, className: 'pf-pop vh-pop', maxWidth: 'none', offset: 12 });

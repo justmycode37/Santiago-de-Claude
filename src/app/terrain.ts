@@ -2,6 +2,7 @@
 import type * as maplibregl from 'maplibre-gl';
 import { map } from './map.ts';
 import { load } from '../lazy.ts';
+import { lookIs13 } from '../shell/look.ts';
 import { clamp, tileKey, tileOf } from '../geo.ts';
 
 const DEM = 'terrain-dem', SHADE = 'terrain-shade', TILT_TILES = 1.6, WARM_AFTER = 1500, DRAPE_TILE = 512, KEEP_DRAPES = 6, ANISOTROPY = 4;
@@ -12,7 +13,12 @@ const DEM_SOURCE: maplibregl.RasterDEMSourceSpecification = {
   type: 'raster-dem', tiles: ['https://tiles.mapterhorn.com/{z}/{x}/{y}.webp'], encoding: 'terrarium',
   tileSize: 512, maxzoom: 13, attribution: '<a href="https://mapterhorn.com/attribution">© Mapterhorn</a> · swissALTI3D © swisstopo',
 };
-export const EXAGGERATION = 1.3;
+/** The new look has true heights, and shades the land in greys without a colour (its relief from the iPhone's: `RELIEF13`). */
+const look13 = lookIs13();
+export const EXAGGERATION = look13 ? 1 : 1.3;
+const RELIEF13 = { light: { much: 0.3, shadow: '#5B5F61', highlight: '#FFFFFF', accent: '#6E7274' }, dark: { much: 0.42, shadow: '#000000', highlight: '#77797B', accent: '#0A0A0A' } };
+/** Near by the relief steps back: in the land's model a cutting or an underpass is a pit, which a strong relief makes a black smudge among the houses. */
+const relief13 = (much: number) => ['interpolate', ['linear'], ['zoom'], 13, much, 15, much * 0.55, 16.5, much * 0.22] as unknown as number;
 let tiltedRelief = 0.38, demWarm = false, lastIndex: WeakRef<object> | null = null, lastMesh = 0, landVersion = 0, xrayP: Promise<unknown> | null = null;
 const safely = (fn: () => void) => { try { fn(); } catch {} };
 export const ramp = (value: number, from: number, to: number, t = clamp((value - from) / (to - from), 0, 1)) => t * t * (3 - 2 * t);
@@ -22,21 +28,24 @@ export function terrainStyle(style: maplibregl.StyleSpecification, dark: boolean
   style.sources[DEM] = DEM_SOURCE;
   delete style.sky;
   style.layers = style.layers.filter((l) => !/^hillshade_(grey|yellow)$/.test(l.id));
-  tiltedRelief = satellite ? 0 : 0.38;
+  const own = look13 ? RELIEF13[dark ? 'dark' : 'light'] : null;
+  tiltedRelief = satellite ? 0 : own ? relief13(own.much) : 0.38;
   const before = style.layers.findIndex((l) => l.id === 'landuse_outline' || l.type === 'symbol');
   style.layers.splice(before < 0 ? style.layers.length : before, 0, {
     id: SHADE, type: 'hillshade', source: DEM, layout: { visibility: demWarm ? 'visible' : 'none' },
     paint: {
       'hillshade-exaggeration': tilted ? tiltedRelief : 0, 'hillshade-exaggeration-transition': { duration: 0, delay: 0 },
-      'hillshade-shadow-color': dark ? '#000006' : '#554e49', 'hillshade-highlight-color': dark ? '#55627e' : '#ffffff',
-      'hillshade-accent-color': dark ? '#0b0f18' : '#625c52', 'hillshade-illumination-anchor': 'map',
+      'hillshade-shadow-color': own?.shadow ?? (dark ? '#000006' : '#554e49'), 'hillshade-highlight-color': own?.highlight ?? (dark ? '#55627e' : '#ffffff'),
+      'hillshade-accent-color': own?.accent ?? (dark ? '#0b0f18' : '#625c52'), 'hillshade-illumination-anchor': 'map',
     },
   });
   style.layers = [...style.layers.filter((l) => DRAPED.has(l.type)), ...style.layers.filter((l) => !DRAPED.has(l.type))];
   tilted ? (style.terrain = { source: DEM, exaggeration: EXAGGERATION }) : delete style.terrain;
 }
+/** The new look's trees: they place themselves under the bridges and houses, which must not take their place by them. */
+const UNDER = ['trees'];
 export const overDraped = (...skip: string[]): string | undefined =>
-  ((rest) => rest[rest.findLastIndex((id) => DRAPED.has(map.getLayer(id)?.type ?? '')) + 1])(map.getLayersOrder().filter((id) => !skip.includes(id)));
+  ((rest) => rest[rest.findLastIndex((id) => DRAPED.has(map.getLayer(id)?.type ?? '')) + 1])(map.getLayersOrder().filter((id) => !skip.includes(id) && !UNDER.includes(id)));
 type Sampler = (x: number, y: number, extent: number) => number;
 type ProgramVariant = { name: string; programConfiguration?: unknown; projectionShaderVariant: unknown; showOverdrawInspector: boolean; useTerrain: boolean; defines?: string[] };
 type ProgramCache = { getProgram(v: ProgramVariant): object };
@@ -133,6 +142,7 @@ function moving() {
 const xray = () => (xrayP ||= load(import.meta.url, () => import('./xray.ts')).then((m) => m.start()).catch((e: unknown) => ((xrayP = null), console.warn(e))));
 function syncTerrain() {
   const on = map.getPitch() > 0;
+  if (look13 && on) xray(); // (3D from the start: the houses need not wait for the map's first rest)
   if (on === !!map.getTerrain() || !map.getSource(DEM)) return;
   if (on && !demWarm) warmDem();
   if (on && demHeld) holdDem(false);

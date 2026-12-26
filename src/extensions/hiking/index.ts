@@ -4,6 +4,8 @@ import { h, kBtn } from '../../app/sheet.ts';
 import { map } from '../../app/map.ts';
 import { mapBarSpace } from '../../app/map-bar.ts';
 import { mapSpace } from '../../app/map-space.ts';
+import { overDraped } from '../../app/terrain.ts';
+import { lookIs13 } from '../../shell/look.ts';
 import { setField, showDestinationJourney, topUiBottom } from '../../app/trip-ends.ts';
 import { clears, inputs } from '../../app/search.ts';
 import { endJourney } from '../../app/routing.ts';
@@ -117,7 +119,8 @@ function ensureLayers() {
         'text-field': ['get', 'label'], 'text-font': ['Frutiger Neue Regular'], 'text-size': 13, 'text-anchor': 'top', 'text-offset': [0, 1], 'text-allow-overlap': true,
       }, paint: { 'text-color': '#C55A82', 'text-halo-color': '#ffffff', 'text-halo-width': 1.6 } },
     ];
-    for (const s of specs) if (!map.getLayer(s.id)) map.addLayer(s, before);
+    // (new look: what is no line stands over all that lies on the land; between two such layers it would have the land drawn twice in every picture)
+    for (const s of specs) if (!map.getLayer(s.id)) map.addLayer(s, lookIs13() && s.type !== 'line' ? overDraped() : before);
   } catch { /* style loading */ }
 }
 const drawTrail = (hk: Hike | null) => {

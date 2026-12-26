@@ -11,6 +11,8 @@ import { AlertKind, WalkKind, ll, type StopCall } from '../kante-api.ts';
 import { nowMs } from '../now.ts';
 import { hereLately, onceHere } from '../app/location.ts';
 import { overDraped } from '../app/terrain.ts';
+import { placeProps13, sportLayers13, sportStrength, type SportOver } from '../app/map13-sport.ts';
+import { lookIs13 } from '../shell/look.ts';
 import { currentTheme } from '../theme.ts';
 import { mk } from '../dom.ts';
 import { hideToast, showToast } from '../toast.ts';
@@ -210,7 +212,7 @@ export async function activateSportArea<A extends BaseArea, R extends BaseRoute>
   const featuresOf = (aid: string, a: A): GeoJSON.Feature[] => [
     ...cfg.mainFeatures(a),
     ...a.lifts.map((l, i) => feat({ type: 'LineString', coordinates: l.c }, { t: 'l', a: aid, i, n: l.n || '', ...(cfg.liftClosed ? { x: cfg.liftClosed(aid, i) } : {}) })),
-    ...a.places.map((p, i) => feat({ type: 'Point', coordinates: p.c }, { t: 'h', a: aid, i, n: p.n, ...(cfg.placeProps?.(p) || {}) })),
+    ...a.places.map((p, i) => feat({ type: 'Point', coordinates: p.c }, { t: 'h', a: aid, i, n: p.n, ...(look13 ? placeProps13(p.k) : cfg.placeProps?.(p) || {}) })),
   ];
   const loadArea = (areaId: string): Promise<A | null> => loaded.has(areaId) ? Promise.resolve(loaded.get(areaId)!) : loading.get(areaId) ?? (() => {
     const p = fetch(atUrl(`${id}/${areaId}.json`), { cache: 'no-cache', signal: sig }).then((r) => (r.ok ? r.json() : null))
@@ -231,7 +233,17 @@ export async function activateSportArea<A extends BaseArea, R extends BaseRoute>
     Object.assign(s, { shownIds: have.join(), areaFC: fc(have.flatMap((x) => featuresOf(x, loaded.get(x)!))) });
     setSrc(id, s.areaFC);
   }
+  const look13 = lookIs13();
+  let strong = '';
+  /** What lies over the add-on's map in the new look, and whether its own sheet is open. */
+  const over13 = (): SportOver => (s.routeFC.features.length ? 'way' : bodyCls.contains('journey-mode') ? 'journey' : 'nothing'), now13 = () => `${over13()} ${isOpen()}`;
+  const step13 = () => { if (look13 && strong !== now13()) dim(); };
   const dim = () => {
+    if (look13) {
+      strong = now13();
+      for (const [lid, p, v] of sportStrength(id, over13(), isOpen())) if (map.getLayer(lid)) map.setPaintProperty(lid, p as PaintProp, v as number);
+      return;
+    }
     const k = s.routeFC.features.length ? .25 : 1;
     for (const [lid, props, o] of dimLayers) if (map.getLayer(lid)) for (const p of props) map.setPaintProperty(lid, p, cfg.dimOverride?.(lid, p, k) ?? k * o);
   };
@@ -241,7 +253,7 @@ export async function activateSportArea<A extends BaseArea, R extends BaseRoute>
       for (const [src, data] of [[id, s.areaFC], [ROUTE_SRC, s.routeFC]] as const) if (!map.getSource(src)) map.addSource(src, { type: 'geojson', data });
       if (map.getLayer(layerIds[0])) return;
       const route = map.getLayersOrder().find((x) => x.startsWith('route-')), before = overDraped(...layerIds);
-      for (const l of cfg.layers(currentTheme() === 'dark')) map.addLayer(l, underRoute.includes(l.id) && route ? route : before);
+      for (const l of look13 ? sportLayers13(id, cfg.layers(currentTheme() === 'dark'), currentTheme() === 'dark') : cfg.layers(currentTheme() === 'dark')) map.addLayer(l, underRoute.includes(l.id) && route ? route : before);
       dim();
     } catch { /* style loading */ }
   }
@@ -461,6 +473,7 @@ export async function activateSportArea<A extends BaseArea, R extends BaseRoute>
     }
     const opening = !isOpen();
     s.panel.classList.add('open');
+    step13();
     clearGone();
     hideToast(s.startToast);
     s.layer?.open();
@@ -634,6 +647,7 @@ export async function activateSportArea<A extends BaseArea, R extends BaseRoute>
   function hidePanel() {
     const was = isOpen(), focus = document.activeElement;
     s.panel?.classList.remove('open');
+    step13();
     if (was && (!focus || focus === document.body || s.panel!.contains(focus)))
       (s.trigger instanceof HTMLElement && s.trigger.isConnected ? s.trigger : map.getCanvas()).focus({ preventScroll: true });
     if (s.padBefore) map.easeTo({ padding: s.padBefore, duration: 300 });
@@ -683,6 +697,11 @@ export async function activateSportArea<A extends BaseArea, R extends BaseRoute>
   const removeTap = addMapTap(tap);
   mapOn(ctx, map, [['styledata', ensure], ['moveend', () => void showAreasInView()]]);
   ctx.listen(document, 'focusin', (e) => { if (e.target instanceof HTMLInputElement && !s.panel?.contains(e.target)) bodyCls.remove(OVER); });
+  if (look13) {
+    const seen = new MutationObserver(step13);
+    seen.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+    ctx.onDispose(() => seen.disconnect());
+  }
   ctx.onDispose(() => {
     if (s.dest?.trip) dropTrip();
     cfg.onDispose?.();

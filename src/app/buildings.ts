@@ -8,6 +8,8 @@ import { followCamOn } from './follow-cam.ts';
 import { tripHere } from './tracking.ts';
 import { currentTheme } from '../theme.ts';
 import { SETTINGS } from '../settings.ts';
+import { lookIs13 } from '../shell/look.ts';
+import { HOUSES, level, onLevel } from './map13-pace.ts';
 import { clamp, distM, metresPerPixel, type LngLat } from '../geo.ts';
 import {
   BUILDINGS_BASE, EmptyCells, FOOT, FOOT_POINTS, PART_BUILDINGS, behindEye, boxDistance, cellsAround, cellsUnder,
@@ -21,7 +23,7 @@ export const ease = (t: number) => t * t * (3 - 2 * t), risen = (from = MIN_ZOOM
 const XRAY_LAYER = 'xray', MIN_ZOOM = 15, FLAT = 3, RISEN = 16, RADIUS = 1100, RADIUS_MIN = 420, RADIUS_MAX = 1500, MAX_CELLS = 64, MIN_CELL_PX = 36;
 const SAVE_RADIUS = 300, SAVE_CELLS = 12, MAX_TRIANGLES = 320_000, KEEP_CELLS = 140, KEEP_BYTES = 28e6, PICK_MS = 300, PARALLEL = 4, UPLOAD_BYTES = 400_000;
 const RETRY_MS = 20000, TILESET_TIMEOUT = 20000, DECODER_TRIES = 3, SKIRT = 15, GROUND_STEP = 40, BASES_MS = 2, PLACING_MS = 2000, ROUTE_REACH = 1.1 + 1 / 3;
-const SEE_THROUGH = 0.7, MASK_WIDTH = 22;
+const SEE_THROUGH = 0.7, HIDDEN = 0.36, MASK_WIDTH = 22;
 type PartMeta = { centers: Float32Array; lowest: Float32Array; bases: Float32Array; keys: Float64Array };
 type GpuPart = { vao: WebGLVertexArrayObject; vb: WebGLBuffer; ib: WebGLBuffer; count: number };
 type RouteSegs = { origin: LngLat; data: Float32Array; features: unknown; lines: LngLat[][]; terrain: number; radius: number };
@@ -145,9 +147,14 @@ function ready(t: Tile, data: BuildingTile) {
 const isEmpty = (c: Cell, t = tiles.get(c.key)) => t?.state !== 'ready' && (t?.state === 'none' || empty.has(c.url) || covered.has(c.key));
 const lean = () => ((c) => (!!c && (!!c.saveData || /^(slow-2g|2g|3g)$/.test(c.effectiveType ?? ''))) || (stats.ride ?? (followCamOn() && !!tripHere()?.onRide)))(
   (navigator as { connection?: { saveData?: boolean; effectiveType?: string } }).connection);
-const on = () => SETTINGS.prefs().buildings3d, radius = () => (lean() ? SAVE_RADIUS : clamp(RADIUS * 2 ** (16 - map.getZoom()), RADIUS_MIN, RADIUS_MAX));
+const on = () => SETTINGS.prefs().buildings3d, radius = () => (lean() ? SAVE_RADIUS : clamp(RADIUS * 2 ** (16 - map.getZoom()), RADIUS_MIN, RADIUS_MAX) * share());
+/** Less than all of it where the new look's pictures come too slowly (without the switch nothing counts them: always 1). */
+const share = () => HOUSES[level()];
+/** The map's height in points: asked of the page in every picture it would have it laid out each time. */
+let tall = 0;
+map.on('resize', () => (tall = 0));
 export function eye(): { east: number; north: number; up: number; focal: number } {
-  const focal = map.getCanvas().clientHeight / 2 / Math.tan((map.getVerticalFieldOfView() * Math.PI) / 360);
+  const focal = (tall ||= map.getCanvas().clientHeight) / 2 / Math.tan((map.getVerticalFieldOfView() * Math.PI) / 360);
   const pitch = (map.getPitch() * Math.PI) / 180, bearing = (map.getBearing() * Math.PI) / 180;
   const d = focal * metresPerPixel(map.getCenter().lat, map.getZoom()), sp = Math.sin(pitch);
   return { east: -Math.sin(bearing) * d * sp, north: -Math.cos(bearing) * d * sp, up: map.getCenterElevation() + d * Math.cos(pitch), focal };
@@ -296,14 +303,22 @@ layout(location = 0) in vec4 a_pos; out vec3 v_pos; out float v_h; flat out floa
 void main() { bool foot = a_pos.w >= ${FOOT}.0; int b = int(a_pos.w + 0.5) - (foot ? ${FOOT} : 0);
   float base = u_base[b >> 2][b & 3]; v_station = base > ${STATION_MARK / 2}.0 ? 1.0 : 0.0; base -= v_station * ${STATION_MARK}.0; float h = a_pos.z * 0.1 * u_lift;
   v_pos = vec3(a_pos.xy * 0.1, foot ? base - u_skirt : base + h); v_h = foot ? -u_skirt : h; gl_Position = u_matrix * vec4(v_pos, 1.0); }`;
-export const LIT = `uniform vec3 u_eye, u_wall, u_roof; const vec3 LIGHT = vec3(-0.4472, 0.5367, 0.7155);
+/** As if of clay (?look=13), after the iPhone's BuildingShader, a little softer, as the edges are not softened here afterwards: one calm tone for walls and one for roofs, light from all of the sky and more from the sun's side,
+ * darker where a wall meets the ground, and the two tones closer to each other far away, where houses of a few pixels would flicker. */
+const CLAY = `uniform vec3 u_eye, u_wall, u_roof; const vec3 SUN = vec3(-0.3807, 0.4568, 0.8037);
+vec3 shade(vec3 pos, float h) { vec3 d = cross(dFdx(pos), dFdy(pos)), away = u_eye - pos; float l = length(d); vec3 n = l > 1e-10 ? d / l : vec3(0.0, 0.0, 1.0);
+  if (dot(n, away) < 0.0) n = -n; bool dark = u_roof.r < 0.5; float roof = smoothstep(0.2, 0.7, n.z), light = 0.5 + 0.5 * dot(n, SUN);
+  float calm = 0.6 * smoothstep(0.5, 2.0, length(away) / 1300.0); roof = mix(roof, 0.6, calm); light = mix(light, 0.5 + 0.5 * SUN.z, calm);
+  return mix(u_wall, u_roof, roof) * (1.0 - (dark ? 0.4 : 0.21) * (1.0 - light)) * (1.0 - (dark ? 0.34 : 0.15) * (1.0 - roof) * exp(-max(h, 0.0) / 5.0)); }`;
+const look13 = lookIs13();
+export const LIT = look13 ? CLAY : `uniform vec3 u_eye, u_wall, u_roof; const vec3 LIGHT = vec3(-0.4472, 0.5367, 0.7155);
 vec3 shade(vec3 pos, float h) { vec3 d = cross(dFdx(pos), dFdy(pos)); float l = length(d); vec3 n = l > 1e-10 ? d / l : vec3(0.0, 0.0, 1.0);
   if (dot(n, u_eye - pos) < 0.0) n = -n; float lit = max(dot(n, LIGHT), 0.0);
   return (n.z > 0.5 ? u_roof * (0.88 + 0.16 * lit) : u_wall * (0.74 + 0.34 * lit)) * mix(0.84, 1.0, smoothstep(0.0, 7.0, h)); }`;
 const FS = `#version 300 es
 precision highp float;
 ${LIT}
-uniform vec3 u_ground; uniform vec2 u_middle, u_screen; uniform float u_radius, u_see, u_station; uniform sampler2D u_mask;
+uniform vec3 u_ground; uniform vec2 u_middle, u_screen; uniform vec3 u_behind; uniform float u_radius, u_see, u_station; uniform sampler2D u_mask;
 in vec3 v_pos; in float v_h; flat in float v_station; out vec4 fragColor;
 float bayer(ivec2 p) { int[16] m = int[16](0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5); return (float(m[(p.x & 3) + (p.y & 3) * 4]) + 0.5) / 16.0; }
 void main() {
@@ -311,7 +326,12 @@ void main() {
   if (texture(u_mask, gl_FragCoord.xy / u_screen).r * u_see > bayer(ivec2(gl_FragCoord.xy))) discard;
 #endif
   vec3 c = shade(v_pos, v_h) * mix(1.0, u_station, v_station);
-  fragColor = vec4(mix(c, u_ground, 0.65 * smoothstep(0.5, 1.0, length(v_pos.xy - u_middle) / u_radius)), 1.0); }`;
+  fragColor = vec4(mix(c, u_ground, 0.65 * smoothstep(0.5, 1.0, length(v_pos.xy - u_middle) / u_radius)), 1.0);
+#ifdef FAINTLY
+  // What is behind comes on top by as much as it differs from the bare ground: the way, and nothing of the wall is lost
+  float a = texture(u_mask, gl_FragCoord.xy / u_screen).r * u_see; fragColor = vec4(fragColor.rgb - a * u_behind, a);
+#endif
+}`;
 const MASK_VS = `#version 300 es
 precision highp float; uniform mat4 u_matrix; uniform vec2 u_half; uniform float u_width, u_near;
 layout(location = 0) in vec2 a_corner; layout(location = 1) in vec3 a_a; layout(location = 2) in vec3 a_b; out float v_across;
@@ -324,8 +344,12 @@ void main() { vec4 ca = u_matrix * vec4(a_a, 1.0), cb = u_matrix * vec4(a_b, 1.0
 const MASK_FS = `#version 300 es
 precision mediump float; in float v_across; out vec4 fragColor; void main() { fragColor = vec4(1.0 - smoothstep(0.6, 1.0, abs(v_across))); }`;
 export type Program = { p: WebGLProgram; u: Record<string, WebGLUniformLocation | null> };
-const UNIFORMS = ['u_matrix', 'u_base', 'u_lift', 'u_skirt', 'u_eye', 'u_wall', 'u_roof', 'u_ground', 'u_middle', 'u_radius', 'u_mask', 'u_screen', 'u_see', 'u_station'];
-export const LOOKS = {
+const UNIFORMS = ['u_matrix', 'u_base', 'u_lift', 'u_skirt', 'u_eye', 'u_wall', 'u_roof', 'u_ground', 'u_middle', 'u_radius', 'u_mask', 'u_screen', 'u_see', 'u_station', 'u_behind'];
+const grey = (hex: number): [number, number, number] => [(hex >> 16) / 255, ((hex >> 8) & 255) / 255, (hex & 255) / 255];
+const CLAY_LOOKS = {
+  light: { wall: grey(0xE5E5E5), roof: grey(0xFFFFFF), ground: grey(0xF8F8F8), station: 0.985 }, dark: { wall: grey(0x323436), roof: grey(0x4A4C4E), ground: grey(0x151515), station: 1.01 },
+};
+export const LOOKS = look13 ? CLAY_LOOKS : {
   light: { wall: [0.925, 0.918, 0.905], roof: [0.83, 0.815, 0.795], ground: [0.95, 0.945, 0.93], station: 0.84 },
   dark: { wall: [0.25, 0.275, 0.335], roof: [0.17, 0.185, 0.225], ground: [0.12, 0.13, 0.16], station: 1.5 },
 } as const;
@@ -418,7 +442,7 @@ function setup(g: WebGL2RenderingContext): boolean {
   try {
     // one at a time, so releaseOwn() frees those made before a failing one
     S.prog = program(g, VS, FS, UNIFORMS);
-    S.seeProg = program(g, VS, FS.replace('\n', '\n#define SEE_THROUGH\n'), UNIFORMS);
+    S.seeProg = program(g, VS, FS.replace('\n', `\n#define ${look13 ? 'FAINTLY' : 'SEE_THROUGH'}\n`), UNIFORMS);
     S.maskProg = program(g, MASK_VS, MASK_FS, ['u_matrix', 'u_half', 'u_width', 'u_near']);
     S.corners = makeBuf(g, new Float32Array([0, -1, 0, 1, 1, -1, 1, 1]));
     return true;
@@ -458,13 +482,13 @@ function prepare(g: WebGL2RenderingContext, args: maplibregl.CustomRenderMethodI
   }
   if (refetch) setTimeout(pump);
   if (lift < 0.01) return;
-  const middle = centerLL(), r = radius(), main = args.defaultProjectionData.mainMatrix;
+  const middle = centerLL(), r = radius(), most = MAX_TRIANGLES * share(), main = args.defaultProjectionData.mainMatrix;
   for (const t of S.wanted) {
     if (!t.gpu || !t.basesFor) continue;
     placeAt(matrix, main, t.cell.center);
     const half = t.cell.size / 2 + 30, sink = 1 - ramp(boxDistance(t.cell, middle), r * 0.85, r * 1.1);
     if (sink < 0.01 || !boxOnScreen(matrix, -half, -half, t.low - SKIRT, half, half, t.high + t.top, 1, screenBox)) continue;
-    if (triangles + t.triangles > MAX_TRIANGLES) break;
+    if (triangles + t.triangles > most) break;
     triangles += t.triangles;
     (t.m ??= new Float32Array(16)).set(matrix);
     (t.box ??= new Float64Array(4)).set(screenBox);
@@ -530,21 +554,28 @@ function draw(g: WebGL2RenderingContext) {
   glCaps(g, [g.DEPTH_TEST], [g.BLEND, g.CULL_FACE, g.STENCIL_TEST]);
   g.depthMask(true);
   let rising = false, crossed = 0;
-  for (const see of [false, true]) {
-    if (see && !(S.masked && S.mask)) break;
+  // (the houses before the way come first where it shines through them: only the ground is behind them then)
+  for (const see of look13 ? [true, false] : [false, true]) {
+    if (see && !(S.masked && S.mask)) continue;
     const p = see ? S.seeProg : S.prog, { u } = p;
     useProg(g, p, {
       u_skirt: SKIRT, u_wall: look.wall, u_roof: look.roof, u_station: look.station, u_ground: look.ground, u_radius: r,
-      ...(see ? { u_see: SEE_THROUGH, u_screen: [g.drawingBufferWidth, g.drawingBufferHeight] } : {}),
+      ...(see ? { u_see: look13 ? HIDDEN : SEE_THROUGH, u_behind: look.ground, u_screen: [g.drawingBufferWidth, g.drawingBufferHeight] } : {}),
     });
     if (see) (g.activeTexture(g.TEXTURE0), g.bindTexture(g.TEXTURE_2D, S.mask!.tex), g.uniform1i(u.u_mask, 0));
-    for (const t of S.frame) if ((S.masked && !!t.crossed) === see) {
-      if (see) crossed++;
-      if (now - t.born < RISE_MS) rising = true;
-      const [mx, my] = mercatorMetres(t.cell.center, middle);
-      setUniforms(g, u, { u_matrix: t.m!, u_lift: t.lift!, u_middle: [mx, my], u_eye: [mx + cam.east, my + cam.north, cam.up] });
-      t.gpu!.forEach((part, k) => (g.uniform4fv(u.u_base, t.parts[k].bases), g.bindVertexArray(part.vao), g.drawElements(g.TRIANGLES, part.count, g.UNSIGNED_SHORT, 0)));
+    const faintly = see && look13;
+    for (const depth of faintly ? [true, false] : [false]) {
+      // (their depth alone, then their nearest walls once each)
+      if (faintly) (g.colorMask(!depth, !depth, !depth, !depth), depth || (g.enable(g.BLEND), g.blendFuncSeparate(g.ONE, g.SRC_ALPHA, g.ZERO, g.ONE)));
+      for (const t of S.frame) if ((S.masked && !!t.crossed) === see) {
+        if (see && !depth) crossed++;
+        if (now - t.born < RISE_MS) rising = true;
+        const [mx, my] = mercatorMetres(t.cell.center, middle);
+        setUniforms(g, u, { u_matrix: t.m!, u_lift: t.lift!, u_middle: [mx, my], u_eye: [mx + cam.east, my + cam.north, cam.up] });
+        t.gpu!.forEach((part, k) => (g.uniform4fv(u.u_base, t.parts[k].bases), g.bindVertexArray(part.vao), g.drawElements(g.TRIANGLES, part.count, g.UNSIGNED_SHORT, 0)));
+      }
     }
+    if (faintly) g.disable(g.BLEND);
   }
   g.bindVertexArray(null);
   stats.crossed = crossed;
@@ -587,6 +618,7 @@ export function start() {
       S.wanted.some((t) => t.state === 'ready' && urgent(t)) && syncBases(false))],
   ] as const) map.on(ev as never, fn as never);
   SETTINGS.onChange((patch) => 'buildings3d' in patch && (on() && decoderAgain(), pick(), map.triggerRepaint()));
+  onLevel(() => (schedule(), map.triggerRepaint()));
   addEventListener('online', () => decoderAgain() && (pick(), map.triggerRepaint()));
   document.addEventListener('visibilitychange', () => !document.hidden && pick());
   return (addLayer(), pick());
