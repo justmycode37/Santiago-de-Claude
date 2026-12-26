@@ -57,16 +57,31 @@ log="$work/test.log"; ok=0
 # (a suite is asked for by its own name too, without a test's after it: skipped there, all of its tests are)
 one='(Bridge|Cableway|FlatSight|GroundPages|GroundShelf|Station|Traffic|TrafficModels|Tunnel|VehicleRoster|World(Ahead|Behind|Door|Line|Load|Names|Render|Rest|Tile))Tests(/|$)'
 xctests() { grep -aEo "Executed [0-9]+ tests?" "$log" | tail -1 | grep -Eo "[0-9]+" || echo 0; }
+# A test that never ends is named, and the run goes on without it: once nothing has been written for QUIET minutes while tests run (the longest one takes 3), those that began and did not end.
+unfinished() {
+  perl -ne 'next if /^\W*Test (run|case passing) /; if (/^\W*Test (?:Case )?(.+?) started\.?$/) { $on{$1} = 1 } elsif (/^\W*Test (?:Case )?(.+?)(?: with \d+ test cases?)? (?:passed|failed|skipped)\b/) { delete $on{$1} }
+    END { print "error: it began and did not end: $_\n" for sort keys %on }' "$log"
+}
+watched() { # swift test …
+  local ok=0 eye
+  while sleep 15; do
+    grep -aq "Build complete" "$log" && [ $(($(date +%s) - $(stat -f %m "$log"))) -ge $((${QUIET:-10} * 60)) ] || continue
+    unfinished; pkill -f "$(basename "$work")/"; break
+  done & eye=$!
+  swift test "$@" || ok=$?
+  kill $eye 2>/dev/null; wait $eye 2>/dev/null
+  return $ok
+}
 both() {
   local ok=0 ran all which extra=()
   if [ "${asan:-0}" = 1 ]; then
     extra=(--sanitize=address --scratch-path "$work/.build-asan")
   fi
-  swift test ${extra[@]+"${extra[@]}"} "$@" --skip "$one" || ok=$?
+  watched ${extra[@]+"${extra[@]}"} "$@" --skip "$one" || ok=$?
   # (it did not build: there is nothing new to run)
-  [ $ok = 0 ] || grep -aq "Test run with" "$log" || return $ok
+  [ $ok = 0 ] || grep -aq "Build complete" "$log" || return $ok
   ran=$(xctests)
-  swift test --skip-build --no-parallel ${extra[@]+"${extra[@]}"} "$@" --skip "^(?!.*$one)" || ok=$?
+  watched --skip-build --no-parallel ${extra[@]+"${extra[@]}"} "$@" --skip "^(?!.*$one)" || ok=$?
   # None may be left out by both.
   case $# in 0) which=. ;; 2) [ "$1" = --filter ] || return $ok; which=$2 ;; *) return $ok ;; esac
   ran=$((ran + $(xctests) + $(grep -aEo "Test run with [0-9]+" "$log" | awk '{ n += $4 } END { print n + 0 }')))
@@ -74,7 +89,7 @@ both() {
   [ "$ran" = "$all" ] || { echo "error: $ran tests ran, there are $all"; return 1; }
   return $ok
 }
-export -f both xctests; export one log asan work
+export -f both xctests unfinished watched; export one log asan work
 # Several checkouts test at once on one Mac: two run at a time, after the app's builds (scripts/dev.sh) in priority.
 locks="${TMPDIR:-/tmp}/santiago-ios-locks"; mkdir -p "$locks"
 # (whichever place is free first; 75 is lockf's word for a taken one)

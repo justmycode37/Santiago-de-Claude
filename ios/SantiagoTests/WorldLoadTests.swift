@@ -436,7 +436,9 @@ import Testing
         func inside(_ k: TileKey) -> Data? { Data([1]) }
         func url(_ k: TileKey) -> URL? { nil }
         func decode(_ data: Data, _ k: TileKey) throws -> TileBlob? {
-            while isHeld.withLock({ $0 }) { usleep(1000) }
+            // (not for ever: should all threads be held like that, the one that lets go has none)
+            let until = ContinuousClock.now + .seconds(60)
+            while isHeld.withLock({ $0 }), .now < until { usleep(1000) }
             var w = TileBlob.Writer()
             w.add([UInt8](data))
             return try w.blob()
@@ -4008,9 +4010,11 @@ import Testing
         let s3 = DecodePool.sizing(cores: 3)
         let s6 = DecodePool.sizing(cores: 6)
         let s8 = DecodePool.sizing(cores: 8)
-        #expect(s3.total == 3 && s3.maxSlow == 2)
+        #expect(s3.total == 2 && s3.maxSlow == 1)
         #expect(s6.total == 5 && s6.maxSlow == 4)
         #expect(s8.total == 6 && s8.maxSlow == 4)
+        // (with a decode on every thread there is, the test that is to end them never comes to it: `whatIsFoundBetweenTheLanesIsLoaded` stood for 40 minutes on a Mac of 3 cores)
+        for cores in 3...24 { let s = DecodePool.sizing(cores: cores); #expect(s.total < cores && s.maxSlow < s.total, "\(cores) cores: \(s)") }
 
         let pool = DecodePool(total: 3, maxSlow: 2)
         let activeSlow = OSAllocatedUnfairLock(initialState: 0)

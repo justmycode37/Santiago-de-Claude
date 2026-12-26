@@ -954,10 +954,10 @@ actor DecodePool {
         self.maxSlow = max(1, min(self.total - 1, maxSlow))
     }
 
-    /// Sizing by active CPU core count: uses up to `cores` on 2..4-core machines and leaves 1 core free on 6+ cores,
-    /// always keeping at least `1` fast slot free when slow decoders are busy.
+    /// By the number of cores: one is always left. All of Swift's tasks share as many threads as there are cores, and a decode holds its thread from its first to its last byte:
+    /// with one on each of them nothing else goes on, not even a timer. One slot is always kept for the fast ones while the slow ones are busy.
     nonisolated static func sizing(cores: Int) -> (total: Int, maxSlow: Int) {
-        let total = cores <= 4 ? max(2, cores) : min(6, cores - 1)
+        let total = max(2, min(6, cores - 1))
         let maxSlow = max(1, min(4, total - max(1, total / 3)))
         return (total, maxSlow)
     }
