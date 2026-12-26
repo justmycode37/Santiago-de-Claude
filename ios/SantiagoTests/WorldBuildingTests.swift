@@ -55,6 +55,32 @@ import Testing
         #expect(blob.read(BuildingMesh.Block.vertices.rawValue, as: BuildingVertex.self) { Array($0) } == m.vertices)
     }
 
+    /// Six houses near Broc whose roofs are solids of their own, in a tile without a single height of the ground: the lowest corners of the roofs went down into the ground, and twisted three of them. What has a wall does go down,
+    /// a silo too, whose faces are no wider than a roof is thick.
+    @Test func aRoofWithoutWallsStaysUpAndASiloStands() throws {
+        let set = BuildingSets.built.sets[0]
+        var roofs = 0, walls = 0, silos = 0
+        for (name, x, y) in [("roofs-of-their-own", 221, 878), ("silos", 1236, 1123)] {
+            let file = try BuildingFile(RepoFiles.data("ios/SantiagoTests/Fixtures/\(name).b3dm")), table = file.table
+            let m = try #require(try BuildingMesh(file, origin: BuildingCell(set, x, y).middle)), p = try #require(m.parts.first)
+            try #require(m.parts.count == 1 && m.infos.count == table.kind.count)
+            var feet = [Int](repeating: 0, count: m.infos.count), low = [Float](repeating: .infinity, count: m.infos.count)
+            for v in m.vertices[p.vertices.range] {
+                let i = Int(v.building & ~BuildingVertex.foot)
+                feet[i] += v.building & BuildingVertex.foot == 0 ? 0 : 1
+                low[i] = min(low[i], Float(v.z) / 10)
+            }
+            for i in m.infos.indices where table.kind[i] != "Bruecke gedeckt" {
+                // (swisstopo writes the name of such a roof in braces, that of what stands under it without)
+                let isRoof = table.name[i]?.hasPrefix("ID_{") == true, reach = m.infos[i].top - low[i]
+                #expect((feet[i] == 0) == isRoof && (isRoof ? reach < 9 : reach > 12), "\(name) \(i): \(feet[i]) feet, \(reach) m from its top to its lowest point")
+                #expect((m.infos[i].flags & BuildingInfo.floats != 0) == isRoof)
+                if isRoof { roofs += 1 } else if table.kind[i] == "Lagertank" { silos += 1 } else { walls += 1 }
+            }
+        }
+        #expect(roofs == 6 && walls == 7 && silos == 1)
+    }
+
     @Test func itComesBackFromTheDiskAsItWas() throws {
         let made = try BuildingMesh(BuildingFile(Self.tile()), origin: Self.cell.middle)
         let m = try #require(made)

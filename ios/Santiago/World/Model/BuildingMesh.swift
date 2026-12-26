@@ -426,6 +426,12 @@ private nonisolated struct Builder {
     @inline(__always) private static func whole(_ v: Double) -> Int32 {
         Int32(max(-32_767.0, min(32_767.0, (v * 10).rounded())))
     }
+    /// Whether this is the edge of a wall: upright, and longer than any roof is thick (0.2 to 0.5 m). Faces do not tell it: those of a silo are high, but no wider than a roof is thick.
+    @inline(__always) private static func isUpright(_ a: Corner, _ b: Corner) -> Bool {
+        let d = a &- b
+        return abs(d.z) > 5 && 16 &* (Int64(d.x) * Int64(d.x) + Int64(d.y) * Int64(d.y)) <= Int64(d.z) * Int64(d.z)
+    }
+
     @inline(__always) private static func key(_ c: Corner) -> UInt64 {
         UInt64(UInt16(bitPattern: Int16(c.x))) << 32 | UInt64(UInt16(bitPattern: Int16(c.y))) << 16 | UInt64(UInt16(bitPattern: Int16(c.z)))
     }
@@ -448,26 +454,29 @@ private nonisolated struct Builder {
         var low = SIMD3<Double>(repeating: .infinity), high = -low
         trisBuf.removeAll(keepingCapacity: true); trisBuf.reserveCapacity(triCount)
         let lvl = level
+        var hasWall = false
         for i in 0..<triCount {
             let t = Int(sorted[i]) * 3
             let c0 = Int(corP[t]), c1 = Int(corP[t + 1]), c2 = Int(corP[t + 2])
             let p0 = xyz[c0], p1 = xyz[c1], p2 = xyz[c2]
             low = simd_min(low, simd_min(p0, simd_min(p1, p2)))
             high = simd_max(high, simd_max(p0, simd_max(p1, p2)))
-            trisBuf.append((xyzQ[c0], xyzQ[c1], xyzQ[c2]))
+            let q0 = xyzQ[c0], q1 = xyzQ[c1], q2 = xyzQ[c2]
+            trisBuf.append((q0, q1, q2))
+            if !hasWall && !isCanopy { hasWall = Self.isUpright(q0, q1) || Self.isUpright(q1, q2) || Self.isUpright(q2, q0) }
         }
 
         // It begins above the ground where its highest point, less its own height, is above that: a roof on posts, an upper storey.
         let gap = top.flatMap { t in ground.map { t - (high.z - low.z) - $0 } } ?? 0
-        // (A covered bridge has nothing that goes down into the ground, whatever is known of that: its lowest corners alone would be pulled into the river, and its roof with them.)
-        let floats = isBridge || gap > BuildingMesh.foot, foot = gap > BuildingMesh.foot ? low.z - min(gap, 40) : low.z
-        let info = BuildingInfo(foot: Float(foot - lvl), top: Float(high.z - lvl), key: UInt32(truncatingIfNeeded: key >> 16), flags: (floats || isCanopy ? BuildingInfo.floats : 0) | (isCanopy ? BuildingInfo.canopy : 0))
+        // (A covered bridge has nothing that goes down into the ground, whatever is known of that: its lowest corners alone would be pulled into the river, and its roof with them. Nor has a roof on posts, or any other solid without a wall: a house's roof may be one of its own.)
+        let floats = isBridge || isCanopy || !hasWall || gap > BuildingMesh.foot, foot = gap > BuildingMesh.foot ? low.z - min(gap, 40) : low.z
+        let info = BuildingInfo(foot: Float(foot - lvl), top: Float(high.z - lvl), key: UInt32(truncatingIfNeeded: key >> 16), flags: (floats ? BuildingInfo.floats : 0) | (isCanopy ? BuildingInfo.canopy : 0))
         let middle = SIMD2(Float((low.x + high.x) / 2), Float((low.y + high.y) / 2))
 
         guard let roofs else { boxed(info, key, middle, into: &m); return }
 
         let footZ = Self.whole(foot + BuildingMesh.foot - lvl)
-        let hasFeet = !isCanopy && !floats && computeWallFeet(footZ: footZ)
+        let hasFeet = !floats && computeWallFeet(footZ: footZ)
 
         // Walls that nobody can see go, and those of which one sees a part stand back a little.
         placesMap.reset(minCapacity: triCount)
