@@ -91,6 +91,21 @@ last touch (`finish`); without the switch none of the `map13-*.ts` files changes
 **For models on the map:** layers stand in the order `trees`, `bridges`, `buildings`, `xray`; landmarks go before `trees`, vehicles
 after `xray`. All of them share MapLibre's depth and one light, from (-0.3807, 0.4568, 0.8037) in east, north, up (`SUN` in `CLAY`).
 
+**What it costs** (M-series Mac, `tools/perf/look13.mjs`; the phone's size at three pixels a point with the processor slowed four times).
+One whole picture at zoom 16, 45°, trees and houses in, vehicles left out in both, the two looks drawn in turns so that they
+have the same load: middle value and, in brackets, 95 % in ms.
+
+| | old look, tilted | `?look=13` |
+| --- | --- | --- |
+| Phone, Bern | 9.6 (16.8) | 12.7 (16.1) |
+| Phone, Zürich | 14.5 (27.4) | 15.0 (25.5) |
+| Desktop, Bern | 11.5 (18.3) | 10.7 (14.7) |
+| Desktop, Zürich | 9.8 (15.9) | 9.8 (16.5) |
+| Desktop: first houses stand after | 5.5 s | 2.1 s |
+
+The live vehicles cost the processor about 1.3 ms a picture on top (not slowed), in either look. Compare only what was measured in
+turns: on a busy computer the same page took twice as long a few minutes later. Two things to keep: no layer that is not a line, area or picture
+may stand between those that are, or the land is drawn twice in every picture; and nothing in a frame may ask the page for a size.
 
 ## Now
 
