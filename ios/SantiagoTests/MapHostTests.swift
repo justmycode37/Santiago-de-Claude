@@ -1101,6 +1101,27 @@ struct MapHostTests {
         }
     }
 
+    /// A finger moves the sheet while the map flies somewhere, or goes along with the sheet: the map ends where it would have, and the ground stays. Only what is
+    /// chosen comes out from under the sheet once it is there.
+    @Test(arguments: [true, false], [true, false]) func aPulledSheetLeavesTheMapOnItsWay(flies: Bool, isChosen: Bool) async throws {
+        #expect(await until { layer.settled > 0 })
+        try await inWindow {
+            let far = Self.c(7.44, 46.95)
+            layer.surface.setMarkers([marker("goal", far) { $0.selected = isChosen }])
+            model.insets = UIEdgeInsets(top: 60, left: 0, bottom: 100, right: 0)
+            model.setCamera(center: far, zoom: 15, duration: flies ? 0.6 : 0, curve: .flight())
+            if !flies { model.insets.bottom = 200 }
+            let goal = host.freeRect.midY
+            #expect(!host.isAtRest)
+            model.letGo()
+            for foot in [350.0, 500] { model.insets.bottom = foot }
+            #expect(host.freeRect.maxY < goal + 10)
+            let ends = isChosen ? host.freeRect.midY : goal
+            #expect(await until { host.isAtRest && abs(host.view.point(for: far).y - ends) < 2 })
+            #expect(abs(host.frame.zoom - 15) < 0.01)
+        }
+    }
+
     /// It is fitted to a journey abroad before that is on the map, at once or on the way: it goes there, and is at home again as the journey goes.
     @Test(arguments: [true, false]) func theMapGoesAbroadWithAJourney(_ isAnimated: Bool) async throws {
         #expect(await until { layer.settled > 0 })

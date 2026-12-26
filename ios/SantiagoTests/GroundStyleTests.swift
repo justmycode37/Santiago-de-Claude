@@ -142,11 +142,15 @@ import Testing
         #expect(ends([3, 0])[0] == [SIMD2(15, 0), SIMD2(85, 0)])
     }
 
-    /// The world wears the flat map's style: only the houses' outlines are left out, for they stand there themselves.
-    @Test func theWorldHasTheFlatMapsStyle() throws {
+    /// The world wears the flat map's style: only the houses' outlines are left out where they stand there themselves, and the tunnels, whose fronts stand there, fade as one comes nearer.
+    @Test(arguments: [true, false]) func theWorldHasTheFlatMapsStyle(hasHouses: Bool) throws {
         func line(_ name: String) -> String { #"{"id":"\#(name)","type":"line","source":"base","source-layer":"transportation","paint":{"line-width":9}}"# }
-        let s = try GroundStyle(Data(#"{"layers":[\#(["road_casing", "building_casing", "building", "public_transport"].map(line).joined(separator: ","))]}"#.utf8)).world
-        #expect(s.layers.map(\.name) == ["road_casing", "building", "public_transport"])
+        let names = ["tunnel_road", "tunnel_pedestrian", "road_casing", "building_casing", "building", "public_transport"]
+        let s = try GroundStyle(Data(#"{"layers":[\#(names.map(line).joined(separator: ","))]}"#.utf8)).world(hasHouses: hasHouses)
+        #expect(s.layers.map(\.name) == names.filter { !hasHouses || $0 != "building_casing" })
+        func fades(_ name: String) throws -> Bool { if case .curve = try #require(s.layers.first { $0.name == name }).opacity { true } else { false } }
+        #expect(try fades("tunnel_road") && fades("tunnel_pedestrian") && !fades("road_casing") && !fades("public_transport"))
+        #expect(try fades("building") == hasHouses)
     }
 
     @Test func unknownRulesAreSaid() throws {

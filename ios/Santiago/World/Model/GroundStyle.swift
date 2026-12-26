@@ -61,13 +61,18 @@ nonisolated struct GroundStyle: Sendable {
 
     // MARK: For the world
 
-    /// The style as the land of the world wears it: the flat map's, as the web lays it over its land. Houses stand there themselves: of their
-    /// plans only a breath is left, for where none has come yet.
-    var world: GroundStyle {
+    /// The style as the land of the world wears it: the flat map's, as the web lays it over its land. Houses stand there themselves, unless they are switched
+    /// off: of their plans only a breath is left, for where none has come yet.
+    func world(hasHouses: Bool) -> GroundStyle {
         var s = self
-        s.layers.removeAll { $0.name == "building_casing" }
-        for i in s.layers.indices where s.layers[i].name == "building" {
-            s.layers[i].opacity = .curve(.zoom, 1, [(13, 0), (13.5, 1), (14.2, 1), (14.8, 0.35)].map { ($0.0, .value(.number($0.1))) })
+        func curve(_ stops: [(Double, Double)]) -> Rule { .curve(.zoom, 1, stops.map { ($0.0, .value(.number($0.1))) }) }
+        if hasHouses {
+            s.layers.removeAll { $0.name == "building_casing" }
+            for i in s.layers.indices where s.layers[i].name == "building" { s.layers[i].opacity = curve([(13, 0), (13.5, 1), (14.2, 1), (14.8, 0.35)]) }
+        }
+        // Where a tunnel goes is a hint, not a line across meadows and houses: the closer, the fainter, as its front is seen then.
+        for i in s.layers.indices where s.layers[i].name.hasPrefix("tunnel") {
+            s.layers[i].opacity = curve(s.layers[i].name.hasSuffix("pedestrian") ? [(14, 0), (15, 0.35), (16.5, 0.2)] : [(11, 0.7), (13, 0.5), (15, 0.3), (16.5, 0.2)])
         }
         return s
     }

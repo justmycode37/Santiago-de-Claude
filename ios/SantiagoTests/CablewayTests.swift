@@ -324,7 +324,7 @@ struct CablewayTests {
         #expect(try await isDrawn("rail", near, there))
         // (both styles of the app have the layer under this name)
         for name in ["ground-light", "ground-dark"] {
-            let style = try GroundStyle(Data(contentsOf: RepoFiles.root.appending(path: "ios/Santiago/Resources/Data/Map/\(name).json"))).world
+            let style = try GroundStyle(Data(contentsOf: RepoFiles.root.appending(path: "ios/Santiago/Resources/Data/Map/\(name).json"))).world(hasHouses: true)
             #expect(style.layers.contains { $0.from == "transportation" && $0.name.contains("aerialway") })
         }
     }

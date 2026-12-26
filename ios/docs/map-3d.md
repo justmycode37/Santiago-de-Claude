@@ -221,7 +221,7 @@ The normal map in it is **drawn from the flat map's own style**: `ground-light.j
 is seen at, painted with CoreGraphics in parallel across four background workers (at most two parsed vector tiles each, eight in all), given up when the page is no longer wanted.
 Finished pages are kept on disk compressed with LZ4 (`ground-page`, 15 MB per look: light and dark, with and without bridges, within the 140 MB base map disk limit; who switches the houses in 3D off or on has them drawn anew in the same place; keyed by precomputed hashes of the style files, `bridges.bin` and the app build;
 levels below 17 share the bridge-free coarse shelf so warm starts read them before bridges are open). So there is one place for colours and widths, and the ground
-does not change as the map tilts. Names, icons and patterns are left out. `GroundStyle.world` takes only the outlines of houses back to a breath, for where no building has come yet.
+does not change as the map tilts. Names, icons and patterns are left out. `GroundStyle.world` takes only the outlines of houses back to a breath, for where no building has come yet, and the lines of tunnels, the closer the fainter: their fronts are seen then.
 Water is marked in the page's fourth channel; the land under it is lit as level. Satellite comes from SWISSIMAGE tiles, four to a page.
 Names are ours too in the world ([below](#names)).
 

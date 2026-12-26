@@ -138,6 +138,8 @@ final class MapHost: NSObject {
         defer { placeCredit(); wasFree = freeRect }
         if let page = lastFit?.page, page != model.page() { lastFit = nil }
         if let move, move.end > CACurrentMediaTime() + 0.05 {
+            // (it ends where it would have: `settle` looks after what is chosen)
+            if move.wasFree != nil, !model.isFollowing, !model.keepsMiddle { return }
             if steer.glide != nil { steer.aim(goal(move.make())) } else if move.curve == .linear {
                 perform(move.make, duration: move.end - CACurrentMediaTime(), curve: .linear, over: move.over)
             } else { goWithSheet(over: move.over, move.make) }
@@ -149,7 +151,7 @@ final class MapHost: NSObject {
             let was = frame, zoom = chosenZoom
             goWithSheet(over: standing) { Camera(center: was.center, zoom: zoom, heading: was.heading, pitch: was.pitch) }
         } else {
-            keepInSight()
+            keepInSight(from: wasFree)
         }
         settleSoon()
     }
@@ -177,12 +179,12 @@ final class MapHost: NSObject {
     var isAtRest: Bool { !isMoving && move == nil }
 
     /// What is chosen on the map (a stop, a place) and is under the sheet now comes to the middle of the free part, up or down only.
-    /// - Parameter isNew: chosen this moment; else only what the sheet has come over: what the traveller has moved away from stays there
-    private func keepInSight(isNew: Bool = false) {
+    /// - Parameter was: what was free until now: only what the sheet has come over, as what the traveller has moved away from stays there
+    private func keepInSight(from was: CGRect = .infinite) {
         guard isReady, !isHeld, move == nil, !model.isFollowing, let project, freeRect.height > 80 else { return }
         for s in surfaces {
             for a in s.markers.values where a.marker.selected {
-                guard let p = project.point(a.seenAt, height: height(a)), view.bounds.contains(p), !freeRect.insetBy(dx: 0, dy: 30).contains(p), isNew || wasFree.contains(p) else { continue }
+                guard let p = project.point(a.seenAt, height: height(a)), view.bounds.contains(p), !freeRect.insetBy(dx: 0, dy: 30).contains(p), was.contains(p) else { continue }
                 let to = view.coordinate(at: CGPoint(x: freeRect.midX, y: p.y)), now = frame
                 guard CLLocationCoordinate2DIsValid(to) else { return }
                 goWithSheet { Camera(center: to, zoom: now.zoom, heading: now.heading, pitch: now.pitch) }
@@ -222,7 +224,11 @@ final class MapHost: NSObject {
     typealias Camera = MapShot
 
     /// (`over`: where that stands which the camera follows, if it does not look right at it)
-    private struct Move { var make: () -> Camera; var end: CFTimeInterval; var curve: MapModel.Curve; var over: CLLocationCoordinate2D? }
+    private struct Move {
+        var make: () -> Camera, end: CFTimeInterval, curve: MapModel.Curve, over: CLLocationCoordinate2D?
+        /// What was free as it was let go (`letGo`): it goes on to there, and no longer by the sheet.
+        var wasFree: CGRect?
+    }
     private var move: Move?
     /// Where the camera was last sent. It holds, however long the sheet takes to come up, until a finger moves the map or the sheet, the camera is sent
     /// elsewhere, or something else is open.
@@ -246,8 +252,12 @@ final class MapHost: NSObject {
     }
     private var fits = 0
 
-    /// What the map was sent to holds no longer: the ground stays where it is, whatever the sheet does.
-    func letGo() { lastFit = nil }
+    /// What the map was sent to holds no longer: the ground stays where it is, whatever the sheet does. Still on its way, it ends where it would have.
+    func letGo() {
+        lastFit = nil
+        guard let to = move?.make() else { return }
+        (move!.make, move!.wasFree) = ({ to }, move!.wasFree ?? freeRect)
+    }
 
     private func send(_ c: Camera) {
         map.setCamera(MLNMapCamera(lookingAtCenter: c.center, altitude: MLNAltitudeForZoomLevel(c.zoom, c.pitch, c.center.latitude, map.bounds.size), pitch: c.pitch, heading: c.heading),
@@ -448,7 +458,7 @@ final class MapHost: NSObject {
         lay(d.shot, d.insets)
         pace()
         if along == nil, d.isThere {
-            if move?.curve != .linear { move = nil }
+            if move?.wasFree != nil { move!.end = now } else if move?.curve != .linear { move = nil }
             stopDolly()
             // (let go of something that stood, nothing has moved: the map comes to rest all the same)
             settleSoon()
@@ -1047,7 +1057,7 @@ final class MapHost: NSObject {
         if let now = list.first(where: \.selected)?.id, now != s.chosen {
             s.chosen = now
             if lastFit?.isStart == true { lastFit = nil } // (it is what the map shows now, not the start)
-            keepInSight(isNew: true)
+            keepInSight()
         } else if !list.contains(where: \.selected) { s.chosen = nil }
         namesSoon()
     }
@@ -1523,7 +1533,8 @@ final class MapHost: NSObject {
 
     private func settle() {
         guard isReady else { return }
-        if let was = move, was.end <= CACurrentMediaTime() { move = nil }
+        var letGo: CGRect?
+        if let was = move, was.end <= CACurrentMediaTime() { (move, letGo) = (nil, was.wasFree) }
         // (the start is laid out now: from here on the ground stays under the sheet)
         if model.isSeen, lastFit?.isStart == true, let make = lastFit?.make { hold(make) }
         isMoving = false
@@ -1545,6 +1556,8 @@ final class MapHost: NSObject {
         placeNames()
         hideSoon()
         if isDrawn { keepStart() }
+        // (the sheet may have come over it on the way)
+        if let letGo { keepInSight(from: letGo) }
     }
 
     /// What a part of the screen shows.

@@ -167,8 +167,7 @@ actor GroundDrawing {
 
     private static func style(_ look: Look) -> GroundStyle? {
         guard let data = file(look.isDark ? "ground-dark" : "ground-light") else { return nil }
-        let style = try? GroundStyle(data)
-        return look.hasHouses ? style?.world : style
+        return try? GroundStyle(data).world(hasHouses: look.hasHouses)
     }
     /// Where the styles are when there is no app round this: tests and tools.
     nonisolated(unsafe) static var folder: URL?

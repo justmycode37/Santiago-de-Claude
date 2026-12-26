@@ -47,7 +47,7 @@ import Testing
 
     private static func realStyle(_ dark: Bool) throws -> GroundStyle {
         let data = try RepoFiles.data("ios/Santiago/Resources/Data/Map/\(dark ? "ground-dark" : "ground-light").json")
-        return try GroundStyle(data).world
+        return try GroundStyle(data).world(hasHouses: true)
     }
 
     private static func sha256(_ ptr: UnsafeRawPointer, count: Int) -> String {
