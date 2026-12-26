@@ -55,12 +55,13 @@ final class CablewayPart: WorldPart {
     init(_ ropes: CablewayRopes = .shared) { self.ropes = ropes }
 
     func build(_ gpu: WorldGPU) async throws {
+        async let loaded: Void = ropes.load()
         let l = try await gpu.library(CablewayShader.source)
         async let box = gpu.pipeline(l, "cablewayBox", "cablewayFragment"), tube = gpu.pipeline(l, "cablewayTube", "cablewayFragment")
         async let boxFading = gpu.pipeline(l, "cablewayBox", "cablewayFading"), tubeFading = gpu.pipeline(l, "cablewayTube", "cablewayFading")
         async let rope = gpu.pipeline(l, "ropeVertex", "ropeFragment", blend: .over)
         (solid, fading, self.rope) = try await ([box, tube], [boxFading, tubeFading], rope)
-        await ropes.load()
+        await loaded
     }
 
     func prepare(_ frame: WorldFrame, _ world: WorldContext) -> Bool {

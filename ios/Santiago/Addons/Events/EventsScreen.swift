@@ -189,6 +189,7 @@ struct EventsScreen: View {
             .padding(.vertical, 4)
         }
         .contentMargins(.horizontal, 20, for: .scrollContent)
+        .knowsItsDrag()
         .haptic(.select, trigger: store.settings.eventTags)
         .haptic(.select, trigger: date)
     }
