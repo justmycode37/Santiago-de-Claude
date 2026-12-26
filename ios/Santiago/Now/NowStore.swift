@@ -65,6 +65,14 @@ final class NowStore {
     /// Neither, or which of the two is still to be set.
     var missing: [SavedRole] { [.home, .work].filter { search.saved.get($0) == nil } }
 
+    /// The cards with what is kept of the last time, for the app's first picture.
+    func showKept() {
+        #if DEBUG
+        if isStandIn { return }
+        #endif
+        update(inOrder: true)
+    }
+
     /// The page is on show: until the task ends the cards follow what is saved, where you are and the time.
     func run() async {
         #if DEBUG
@@ -109,7 +117,8 @@ final class NowStore {
             guard let from = s.j.from.place.historyPlace, let to = s.j.to.place.historyPlace else { return nil }
             return .init(id: s.id, from: from, to: to)
         }
-        let wanted = NowTargets.targets(pins: pins.list, saved: search.saved.list, journeys: journeys, history: search.history.isOn() ? search.history.log.list : [],
+        let useHistory = app.settings.settings.searchHistory && search.history.isOn()
+        let wanted = NowTargets.targets(pins: pins.list, saved: search.saved.list, journeys: journeys, history: useHistory ? search.history.log.list : [],
                                         here: here, hour: Self.hour(t), now: ms) { Self.hour(Date(timeIntervalSince1970: $0 / 1000)) }
         let targets = inOrder ? wanted : NowTargets.keepingOrder(cards.map(\.target), wanted)
         if targets == cards.map(\.target) { return }
@@ -136,7 +145,8 @@ final class NowStore {
             return NowOption.isDue(c.options, asked: c.asked, tried: tried[c.id], moved: c.from.map { from.metres(to: $0) }, now: t)
         }
         self.turn += 1
-        let turn = self.turn
+        // (what is asked for before the history is cleared is not kept, whenever its answer comes: `update` may have taken note of that by then)
+        let turn = self.turn, deletions = deletions
         var open = Set(due.map(\.id))
         await withTaskGroup(of: (String, Result<[NowOption], Error>).self) { group in
             for c in due {

@@ -5,6 +5,11 @@ import UserNotifications
 import XCTest
 @testable import Santiago
 
+private extension MapModel {
+    /// The map is open, as its page says it. (The app itself starts on Now, and nobody sees the map before there is such a page.)
+    func opened() { (isAway, isCovered) = (false, false) }
+}
+
 /// Following a journey with its reminders, from one journey to the next and over the end of the app; the engine and iOS's notifications
 /// answer from the test.
 @MainActor
@@ -103,7 +108,7 @@ final class LiveSessionTests: XCTestCase {
         defaults = UserDefaults(suiteName: suite)
         defaults.removePersistentDomain(forName: suite)
         app = made()
-        app.map.isAway = false // (the map is open; the app itself starts on Now)
+        app.map.opened()
         fromHereToZug()
         (notices, rides) = (Notices(), Rides())
         restart()
@@ -388,7 +393,7 @@ final class LiveSessionTests: XCTestCase {
     /// The app was ended and is opened again: nothing is left but what the device keeps.
     private func openAgain(here: CLLocationCoordinate2D? = nil, _ start: (() -> Void)? = nil) {
         app = made()
-        app.map.isAway = false
+        app.map.opened()
         if let here { app.location.pretend(CLLocation(coordinate: here, altitude: 0, horizontalAccuracy: 5, verticalAccuracy: 5, timestamp: AppClock.now)) }
         if let start { start() } else { restart() }
         tracking.lookBack()
@@ -643,7 +648,7 @@ final class LiveSessionTests: XCTestCase {
                 EngineClock.ahead = 0
                 rides = Rides()
                 app = made()
-                app.map.isAway = false
+                app.map.opened()
                 app.settings.settings.tripNotice = isHidden // (in front no Live Activity: the simulator can take 3 s to refuse one, again and again. The alarms are on by the buzz)
                 fromHereToZug()
                 restart(online: { said != .noNetwork }, isDown: said == .noNetwork, knowsNone: said == .unknown)
@@ -850,7 +855,7 @@ final class LiveSessionTests: XCTestCase {
     /// - Parameter to: so far east is the destination; the ride ends at 20 km
     private func underWay(in minutes: Double, from id: String = "old", to: Double = 20_000) async throws {
         app = AppModel(settings: SettingsStore(defaults: defaults), kante: wired)
-        app.map.isAway = false
+        app.map.opened()
         fromHereToZug(to)
         restart()
         (Wire.plans, Wire.hasNoPlan, Wire.knowsNoWay) = ([], false, false)
@@ -2174,7 +2179,7 @@ final class LiveSessionTests: XCTestCase {
     /// An app that asks its engine over the `Wire`.
     private func wire() {
         app = AppModel(settings: SettingsStore(defaults: defaults), kante: wired)
-        app.map.isAway = false
+        app.map.opened()
         app.from = AppPlace(id: "b", name: "Bern", coordinate: Town.at(0, 0), kind: .address)
         app.to = AppPlace(id: "z", name: "Zug", coordinate: Town.at(20_000, 0), kind: .address)
     }
