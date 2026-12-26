@@ -17,7 +17,7 @@ async function visit(ctx, look, size, first) {
   await page.goto(`${url}?look=${look}`, { waitUntil: 'commit' });
   await page.waitForFunction(() => window.map?.loaded?.() && map.getStyle().layers.length > 5, null, { polling: 30, timeout: 60000 });
   const out = { map: await page.evaluate(() => performance.now()) };
-  if (look === '13') await page.waitForFunction(() => document.querySelectorAll('.look-tab').length > 1), await page.evaluate(() => document.querySelectorAll('.look-tab')[1].click());
+  if (look === '13') await page.waitForFunction(() => document.documentElement.hasAttribute('data-shell')), await page.evaluate(() => document.querySelectorAll('.look-tab')[1].click());
   else await page.evaluate(() => map.jumpTo({ pitch: 45 }));
   await page.waitForFunction(stands, null, { polling: 30, timeout: 60000 }).catch(() => (out.late = true));
   out.houses = await page.evaluate(() => performance.now());

@@ -11,6 +11,7 @@ import * as esbuild from 'esbuild';
 import { cached as cachedModel, models } from './models.mts';
 import { hfFile } from '../src/util.ts';
 import { buildingKey } from '../src/building-tiles.ts';
+import { stillHtml, stillWords } from '../src/shell/still.ts';
 import { LOOK_FILES, LOOK_STYLES, STATION_INDEX } from '../src/sw/names.ts';
 export const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 export const DIST = path.join(ROOT, 'dist');
@@ -259,7 +260,7 @@ function buildPage(
         `${indent}<script${attributes} src="${up}${b!.file}"></script>`].join('\n');
     }
     if (SCRIPTS.includes(source)) return `${indent}<script${attributes} src="${up}${b!.file}"></script>`;
-    const own = source === 'src/inline/look.ts' ? { ...define, __LOOK_FIRST__: JSON.stringify(partFiles(built, LOOK_FIRST)) } : define;
+    const own = source === 'src/inline/look.ts' ? { ...define, __LOOK_FIRST__: JSON.stringify(partFiles(built, LOOK_FIRST)) } : source === 'src/inline/still.ts' ? { ...define, ...stillParts() } : define;
     return `${indent}<script${attributes}>\n${inlineScript(release, source, own)}${indent}</script>`;
   });
   if (page === 'index.html') {
@@ -268,6 +269,9 @@ function buildPage(
   }
   return { file: page, content: made };
 }
+/** The new look's first picture and its words (src/inline/still.ts). */
+const stillParts = () => ({ __LOOK_STILL__: JSON.stringify(stillHtml()),
+  __LOOK_STILL_WORDS__: JSON.stringify({ en: stillWords({}), ...Object.fromEntries(['de', 'fr', 'it'].map((l) => [l, stillWords(JSON.parse(readText(`src/i18n/${l}.json`)))])) }) });
 /** The files of these parts that the page itself does not name. */
 function partFiles(built: Built, parts: string[]): string[] {
   const own = new Set(built.get('src/main.ts')!.imports);

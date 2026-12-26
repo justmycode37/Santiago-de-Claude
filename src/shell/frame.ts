@@ -32,6 +32,7 @@ export function start() {
   nav.after(shell.querySelector('.look-strip')!); // (the keyboard meets it before the page)
   mapButtons.start(shell);
   mapHint.start(shell);
+  document.querySelector('.look-still')?.remove();
   body.prepend(shell);
   let busy = false, at = -1, started = false, soon = 0;
   // The sidebar as it was left; in a narrow window it starts folded, and what is chosen there counts for this visit only
