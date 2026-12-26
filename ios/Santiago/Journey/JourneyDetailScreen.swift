@@ -10,6 +10,7 @@ struct JourneyDetailScreen: View {
     @Environment(AppModel.self) private var app
     @Environment(JourneyStore.self) private var store
     @Environment(SearchStore.self) private var search
+    @Environment(LiveVehiclesStore.self) private var vehicles
     @Environment(TripAddons.self) private var tripAddons: TripAddons?
     @Environment(\.route) private var route
 
@@ -116,14 +117,7 @@ struct JourneyDetailScreen: View {
             return
         }
         store.focusedPart = t.part(ofStep: f.step)
-        if app.detent == .full { app.detent = .mid }
-        if let n = f.direction, case let all = t.directions(f.step), all.indices.contains(n), !all[n].coordinates.isEmpty {
-            app.map.fit(all[n].coordinates, maxZoom: 18.5)
-        } else if f.platform, let at = t.steps[f.step].depAt?.coordinate {
-            app.map.show(at, zoom: 18.5, takes: 0.7)
-        } else {
-            app.map.fit(t.coordinates(ofStep: f.step), maxZoom: t.nearest(ofStep: f.step))
-        }
+        f.show(in: t, app: app, vehicles: vehicles)
     }
 }
 

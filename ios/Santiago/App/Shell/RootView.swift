@@ -90,11 +90,12 @@ private struct ScreenSize: View {
     @Environment(AppModel.self) private var app
 
     var body: some View {
-        Color.clear.ignoresSafeArea(.keyboard)
+        Color.clear
             .onGeometryChange(for: AppModel.Screen.self) {
                 let i = $0.safeAreaInsets
                 return .init(size: CGSize(width: $0.size.width + i.leading + i.trailing, height: $0.size.height + i.top + i.bottom), top: i.top, foot: i.bottom)
             } action: { app.screen = $0 }
+            .ignoresSafeArea(.keyboard)
     }
 }
 

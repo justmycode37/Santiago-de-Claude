@@ -215,6 +215,7 @@ extension SearchStore {
     }
 
     func openDepartures(_ stop: AppPlace) {
+        leaveSearch()
         app?.open(.departures(stop))
     }
 

@@ -1004,6 +1004,46 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertEqual(tracking.journeyID, "old", "it goes on")
     }
 
+    /// The vehicle of a ride has the map (`keepCamera` of the web's `goToStep`): its step is chosen, and the map goes to the vehicle as it lies, tilted and turned.
+    func testTheMapStaysTiltedOnItsWayToARidesVehicle() async throws {
+        try await underWay(in: 60)
+        Wire.trip = try said()
+        defer { Wire.trip = nil }
+        let map = mapOnScreen()
+        defer { map.host.view.removeFromSuperview() }
+        app.map.setCamera(zoom: 16, heading: 40, pitch: 50, duration: 0)
+        let ride = try XCTUnwrap(tracking.trip?.lineRides.first), moves = app.map.moves
+        tracking.tapped(.ride(step: ride))
+        XCTAssertEqual(tracking.focus, StepFocus(step: ride))
+        XCTAssertTrue(app.map.hasCamera(vehicles))
+        await until("the map is where it will leave") { off(Town.at(0, 0)) < 150 }
+        XCTAssertEqual(map.host.frame.pitch, 50, accuracy: 0.5)
+        XCTAssertEqual(map.host.frame.heading, 40, accuracy: 0.5)
+        XCTAssertEqual(app.map.moves, moves, "nothing else has moved it")
+        tracking.look(at: StepFocus(step: ride, platform: true))
+        XCTAssertNil(vehicles.ride, "another look at the step takes the map")
+    }
+
+    /// The page of a journey shows the step of the ride that is tapped after the map has gone to its vehicle: it stays with that.
+    func testAJourneysPageLeavesTheMapToTheRidesVehicle() async throws {
+        list("a", in: 60)
+        let live = LiveServices(app: app, notices: notices, defaults: defaults), t = try XCTUnwrap(app.journeys.timelines["a"]), ride = try XCTUnwrap(t.lineRides.first)
+        let key = try XCTUnwrap(t.vehicle(ofRide: 0, now: now))
+        app.open(.journeyDetail("a"))
+        app.detent = .full
+        live.vehicles.toggle(.init(key: key, line: t.rides[0].line, headsign: t.rides[0].headsign, board: t.rides[0].from.seq))
+        XCTAssertEqual(app.detent, .low)
+        JourneyScenes.step = StepFocus(step: ride)
+        defer { JourneyScenes.step = nil }
+        let window = try shown(JourneyDetailScreen(journeyID: "a"), live)
+        defer { window.isHidden = true }
+        await until("the step stands out on the map") { app.journeys.focusedPart == t.part(ofStep: ride) }
+        try await Task.sleep(for: .milliseconds(500)) // (SwiftUI has seen it, and the sheet is at rest)
+        XCTAssertEqual(live.vehicles.ride?.key, key)
+        XCTAssertTrue(app.map.hasCamera(live.vehicles))
+        XCTAssertEqual(app.detent, .low)
+    }
+
     /// The planner has another trip by now: what is shared is the one under way, to its own destination.
     func testTheTripUnderWayIsSharedWhateverIsPlanned() async throws {
         try await underWay(in: 5)
@@ -1732,16 +1772,20 @@ final class LiveSessionTests: XCTestCase {
     }
     /// The guide of journey "a", in a window of its own.
     private func guide(on iPhone: CGSize? = nil) async throws -> (window: UIWindow, live: LiveServices) {
-        let live = LiveServices(app: app, notices: notices, defaults: defaults), search = SearchStore()
+        let live = LiveServices(app: app, notices: notices, defaults: defaults)
         app.open(.tracking("a"))
-        let window = UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first))
-        let screen = iPhone.map { AnyView(sheet(TrackingScreen(journeyID: "a"), on: $0)) } ?? AnyView(TrackingScreen(journeyID: "a"))
+        let window = try shown(iPhone.map { AnyView(sheet(TrackingScreen(journeyID: "a"), on: $0)) } ?? AnyView(TrackingScreen(journeyID: "a")), live, on: iPhone)
+        await until("it is followed") { live.tracking.currentStep != nil }
+        return (window, live)
+    }
+    /// A screen in a window of its own, with all it reads.
+    private func shown(_ screen: some View, _ live: LiveServices, on iPhone: CGSize? = nil) throws -> UIWindow {
+        let window = UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)), search = SearchStore()
         if let iPhone { window.frame = CGRect(origin: .zero, size: iPhone) }
         window.rootViewController = UIHostingController(rootView: screen.environment(app!).environment(app.settings).environment(app.location)
             .environment(search).environment(app.journeys).outdoorStores(app).addonStores(app, search).liveStores(live))
         window.isHidden = false
-        await until("it is followed") { live.tracking.currentStep != nil }
-        return (window, live)
+        return window
     }
 
     private func sheet(_ screen: some View, on iPhone: CGSize) -> some View {

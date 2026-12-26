@@ -31,6 +31,12 @@ nonisolated extension JourneyTimeline {
         return leg.tripID.isEmpty ? nil : "\(leg.tripID)|\(leg.serviceDate)"
     }
 
+    /// A step is the ride this vehicle makes, with any of its legs.
+    func isRide(_ i: Int, of vehicle: String) -> Bool {
+        guard steps.indices.contains(i), let n = steps[i].ride else { return false }
+        return rides[n].legs.contains { "\($0.tripID)|\($0.serviceDate)" == vehicle }
+    }
+
     /// The journey for the calendar: from the first departure (or the walk to it) to the arrival.
     func event(from start: String) -> JourneyEvent {
         let lines = rides.map { r in

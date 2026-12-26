@@ -103,6 +103,7 @@ The model, by what it answers:
   their times (`SheetContext.span`).
 - `JourneyPill`, the web's bar under way: `TripLine(timeline)` makes its line, `line.time(at: tracking.share)` says where on it the
   traveller is, and `line.controls(on:…)` what a tap there does: a step on the map or a ride's vehicle, on stretches as wide as a finger (`Live/TripPill`).
+  The step is chosen for a ride's vehicle too, but the map is the vehicle's: `StepFocus.show`, for the page and the guide alike, leaves it as it lies.
   Its times open the time picker. Away from the guide all of it is one button that leads there.
 - Opened from a place, a board or an event the list has an arrow back to it, and the trip stays as it is; ✕ ends the trip.
 - `app.planTripAgain()` after anything the trip's card changed: from a journey it goes back to the list, whose journeys are other ones now.

@@ -19,6 +19,8 @@ final class SearchStore {
     private(set) var query = ""
     /// The field still says what it said before it was tapped: nothing is searched for.
     private(set) var isUntouched = false
+    /// What the destination's field was left with, nothing picked: it goes on saying that, until something is typed or opened.
+    var kept: String?
     private(set) var typedCategory: SearchCategory?
     /// Enter was pressed before there were rows: the best one is taken once it is certain.
     private(set) var isSubmitting = false
@@ -210,6 +212,7 @@ final class SearchStore {
         isMoreVia = isMore
         startPlaces = nil
         turn(to: new)
+        let kept = kept
         setQuery("")
         if assigning == nil, app.hasTripFields {
             query = switch new { case .from: app.shownFrom?.name ?? ""; case .via: isMore ? "" : app.vias.first?.place.title ?? ""; case .to: app.shownTo?.name ?? "" }
@@ -217,6 +220,8 @@ final class SearchStore {
         } else if assigning == nil, new == .to, let openName {
             // (what was typed for a list has its results there again)
             if let list, list.category == nil { setQuery(list.text) } else { (query, isUntouched) = (openName, true) }
+        } else if assigning == nil, new == .to, let kept {
+            setQuery(kept)
         }
         if listTask != nil { startList() }
         app.menu = .closed
@@ -252,6 +257,7 @@ final class SearchStore {
             } else {
                 closeList()
                 app.popToRoot()
+                kept = nil
             }
             begin(.to)
         }
@@ -267,7 +273,7 @@ final class SearchStore {
     }
 
     func setQuery(_ text: String) {
-        isUntouched = false
+        (isUntouched, kept) = (false, nil)
         query = text
         typedCategory = typed.isEmpty || field != .to ? nil : SearchCategories.forText(typed, events: hasEvents(), hiking: offersHikes, skiing: openSkiDay != nil)
         session.type(text)
@@ -465,6 +471,7 @@ final class SearchStore {
 
     private func showJourneys(_ isTrip: Bool) {
         guard isTrip else { return flash(Self.sameEnds) }
+        kept = nil
         clearPins()
         app?.open(.journeys)
     }
@@ -488,6 +495,7 @@ final class SearchStore {
     /// A card for a place, on the map and in the sheet.
     func openCard(_ r: SearchResult) {
         guard let app else { return }
+        kept = nil
         cardOpened(r)
         reveal(r.position)
         let place = r.appPlace, isFull = app.detent == .full, isInPlaceOfCard = if case .place = app.path.last { true } else { false }

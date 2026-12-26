@@ -6,6 +6,18 @@ struct StepFocus: Equatable {
     var direction: Int?
     /// The boarding point rather than the whole ride.
     var platform = false
+
+    /// The map goes to it (`goToStep` of src/app/pill.ts). It stays as it lies for the ride whose vehicle it goes along with.
+    @MainActor func show(in t: JourneyTimeline, app: AppModel, vehicles: LiveVehiclesStore) {
+        if app.detent == .full { app.detent = .mid }
+        if let n = direction, case let all = t.directions(step), all.indices.contains(n), !all[n].coordinates.isEmpty {
+            app.map.fit(all[n].coordinates, maxZoom: 18.5)
+        } else if platform, let at = t.steps[step].depAt?.coordinate {
+            app.map.show(at, zoom: 18.5, takes: 0.7)
+        } else if vehicles.ride.map({ t.isRide(step, of: $0.key) }) != true {
+            app.map.fit(t.coordinates(ofStep: step), maxZoom: t.nearest(ofStep: step))
+        }
+    }
 }
 
 /// The journey from top to bottom (`buildBody` of src/app/sheet-content.ts): places, walks, changes and rides on one rail, with their
@@ -608,8 +620,8 @@ private struct RideStep: View {
         if let vehicle, item.trouble == nil {
             let isOn = vehicles.ride?.key == vehicle
             Button {
-                if !isOn { focus = StepFocus(step: item.step) }
                 vehicles.toggle(followed(vehicle))
+                if !isOn { focus = StepFocus(step: item.step) } // (only now: the map is the vehicle's already)
             } label: { RideLine(line: item.line, headsign: item.headsign, isTracked: true, isOn: isOn) }
                 .buttonStyle(PressFade())
                 .onChange(of: vehicle) { was, now in if vehicles.ride?.key == was { vehicles.go(with: followed(now)) } }

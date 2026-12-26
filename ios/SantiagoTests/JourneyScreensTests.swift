@@ -86,6 +86,9 @@ final class JourneyScreensTests: XCTestCase {
         XCTAssertEqual(t.vehicle(ofRide: 0, now: now)?.hasPrefix("ic|"), true)
         XCTAssertNil(t.vehicle(ofRide: 5, now: now))
         XCTAssertNil(timeline { $0.legs[1].ride.tripID = "" }.vehicle(ofRide: 0, now: now))
+        let key = t.vehicle(ofRide: 0, now: now) ?? ""
+        XCTAssertEqual((0..<99).filter { t.isRide($0, of: key) }, [t.lineRides.first ?? -1])
+        XCTAssertFalse(t.steps.indices.contains { t.isRide($0, of: "another|2026-12-08") })
     }
 
     func testTheCalendarEntry() {

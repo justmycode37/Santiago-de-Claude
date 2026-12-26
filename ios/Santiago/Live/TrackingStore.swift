@@ -881,12 +881,7 @@ final class TrackingStore {
         focus = f
         app.journeys.focusedPart = trip.part(ofStep: f.step)
         camera.pause()
-        if app.detent == .full { app.detent = .mid }
-        if let n = f.direction, case let all = trip.directions(f.step), all.indices.contains(n), !all[n].coordinates.isEmpty {
-            app.map.fit(all[n].coordinates, maxZoom: 18.5)
-        } else if f.platform, let at = trip.steps[f.step].depAt?.coordinate {
-            app.map.show(at, zoom: 18.5, takes: 0.7)
-        } else { app.map.fit(trip.coordinates(ofStep: f.step), maxZoom: trip.nearest(ofStep: f.step)) }
+        f.show(in: trip, app: app, vehicles: live)
     }
     /// The trip's line was tapped: a step is shown (`goToStep` of src/app/pill.ts), or the map goes along with a ride's vehicle, and stops doing so
     /// (`toggleRide` of src/app/vehicle-follow.ts).
@@ -899,8 +894,8 @@ final class TrackingStore {
         case .ride(let i):
             let n = trip.steps[i].ride!, r = trip.rides[n]
             guard let key = trip.vehicle(ofRide: n, now: now) else { return tapped(.step(i)) }
-            if live.ride?.key != key { look(at: StepFocus(step: i)) }
             live.toggle(.init(key: key, line: r.line, headsign: r.headsign, board: r.from.seq))
+            if live.ride != nil { look(at: StepFocus(step: i)) }
         }
     }
     /// The trip has gone on, or the map is somebody else's: it stays where it is.
