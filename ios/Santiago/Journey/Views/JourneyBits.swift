@@ -7,6 +7,30 @@ extension View {
     func sheetType(_ size: CGFloat, _ weight: Int = 400, tracking: CGFloat = 0) -> some View { type(size, weight, line: size * 1.25, tracking: tracking) }
 }
 
+extension View {
+    /// The map is fitted again once the sheet has come to rest at another height that leaves some of it free (`setDetent` of src/app/sheet.ts), unless
+    /// something else has the map by then.
+    func refitsMap(_ fit: @escaping () -> Void) -> some View { modifier(MapRefit(fit: fit)) }
+}
+
+private struct MapRefit: ViewModifier {
+    let fit: () -> Void
+    @Environment(AppModel.self) private var app
+    @Environment(SearchStore.self) private var search
+    @Environment(LiveVehiclesStore.self) private var vehicles: LiveVehiclesStore?
+    @Environment(\.route) private var route
+
+    func body(content: Content) -> some View {
+        content.onChange(of: app.detent) { _, d in
+            guard d != .full, app.isLookedAt(route, search) else { return }
+            Task {
+                try? await Task.sleep(for: .milliseconds(320))
+                if app.detent == d, vehicles?.ride == nil, app.isLookedAt(route, search) { fit() }
+            }
+        }
+    }
+}
+
 /// Puts its views side by side and goes on in the next line where one is full, as words do.
 struct WrapLayout: Layout {
     var spacing: CGFloat = 6
@@ -97,14 +121,6 @@ struct WalkMinutes: View {
             .frame(minHeight: isQuiet ? 25 : 20)
             .background(isQuiet ? .clear : isOver ? Palette.warnBg : Palette.tonal2, in: RoundedRectangle(cornerRadius: 4, style: .circular))
             .lineLimit(1).fixedSize()
-    }
-}
-
-/// Icon and words closer together than the system's label.
-struct TightLabel: LabelStyle {
-    var spacing: CGFloat = 4
-    func makeBody(configuration: Configuration) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: spacing) { configuration.icon.imageScale(.small); configuration.title }
     }
 }
 

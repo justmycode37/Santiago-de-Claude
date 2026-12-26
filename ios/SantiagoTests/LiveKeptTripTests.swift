@@ -100,38 +100,26 @@ final class LiveKeptTripTests: XCTestCase {
 
     func testTheTripIsKeptWithItsVia() throws {
         let home = JourneyEnd(title: "Home", latitude: 47, longitude: 7.5), pin = JourneyEnd(title: "Pin", latitude: 46.9, longitude: 7.4)
-        let trip = FollowedTrip(from: pin, startsHere: true, to: home, vias: [JourneyVia(place: pin, stayS: 900)])
+        let trip = FollowedTrip(from: pin, startsHere: true, to: home, via: JourneyVia(place: pin, stayS: 900))
         let journey = SharedJourney(from: pin, to: home, arriveBy: false, at: Int(start), rides: "a@b")
         let k = KeptTrip(journey: journey, end: start + 900, trip: trip), data = try JSONEncoder().encode(k)
         XCTAssertEqual(try JSONDecoder().decode(KeptTrip.self, from: data), k)
-        var old = try XCTUnwrap(try JSONSerialization.jsonObject(with: data) as? [String: Any])
-        // one kept when a trip had one via
-        var single = try XCTUnwrap(old["trip"] as? [String: Any])
-        single["via"] = try XCTUnwrap((single["via"] as? [Any])?.first)
-        old["trip"] = single
-        XCTAssertEqual(try JSONDecoder().decode(KeptTrip.self, from: JSONSerialization.data(withJSONObject: old)), k)
         // one kept by the app before there was the trip with it
+        var old = try XCTUnwrap(try JSONSerialization.jsonObject(with: data) as? [String: Any])
         old["trip"] = nil
         XCTAssertEqual(try JSONDecoder().decode(KeptTrip.self, from: JSONSerialization.data(withJSONObject: old)), KeptTrip(journey: journey, end: start + 900))
     }
 
     func testTheWayAheadStartsWhereTheyAre() {
         let m = traveller("10"), home = JourneyEnd(title: "Home", latitude: 47, longitude: 7.5), pin = JourneyVia(place: home, stayS: 600)
-        let trip = FollowedTrip(from: home, to: home, vias: [pin])
+        let trip = FollowedTrip(from: home, to: home, via: pin)
         // without a position it starts where it did
-<<<<<<< HEAD
         XCTAssertEqual(trip.ahead(on: m.f.trip, place: nil, here: nil, now: m.now), trip)
-||||||| parent of 3f1dd4d1c (Our work)
-        XCTAssertEqual(trip.ahead(on: m.f.trip, place: nil, here: nil, isViaDone: false, now: m.now), trip)
-        let on = trip.ahead(on: m.f.trip, place: StepPlace(i: 0, kmIn: 0), here: T.at(100, 0), isViaDone: true, now: m.now)
-=======
-        XCTAssertEqual(trip.ahead(on: m.f.trip, place: nil, here: nil, been: 0, now: m.now), trip)
->>>>>>> 3f1dd4d1c (Our work)
         let on = trip.ahead(on: m.f.trip, place: StepPlace(i: 0, kmIn: 0), here: T.at(100, 0), been: 1, now: m.now)
         XCTAssertTrue(on.startsHere)
         XCTAssertEqual(on.from?.latitude, T.at(100, 0).latitude)
         XCTAssertEqual(on.to, home)
-        XCTAssertEqual(on.vias, [], "they have been there")
+        XCTAssertNil(on.via, "they have been there")
     }
 
     func testLiveTimesOfAnotherJourneyAreNotTaken() {

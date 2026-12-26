@@ -75,8 +75,11 @@ struct JourneysScreen: View {
         }
         .onChange(of: store.tripNumber) { _, _ in
             showOthers = false
+            // (what was asked for is to be seen)
+            if app.detent == .low, app.path.last == .journeys { app.detent = .mid }
             aim()
         }
+        .refitsMap { if store.phase == .loaded, let j = store.selected { JourneyMapLayer.fit(j, app: app) } }
         .onChange(of: onlyOne, initial: true) { _, only in if let only { app.open(.journeyDetail(only)) } }
         .onChange(of: store.selected?.isWalkOnly) { _, walk in onFoot = walk == true }
         .onChange(of: fitKey) { _, _ in fitSelected() }

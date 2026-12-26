@@ -62,8 +62,9 @@ struct JourneyDetailScreen: View {
             #endif
             takeStep()
             // (back from a screen on top of this one: the step is still the one looked at)
-            if let j = store.journey(id: journeyID), let t = store.timelines[j.id] { show(focus, j, t) }
+            showAgain()
         }
+        .refitsMap(showAgain)
         .onChange(of: store.stepWanted) { _, _ in takeStep() }
         // (its live times stand still meanwhile)
         .onChange(of: app.isLookedAt(route, search)) { _, isBack in if isBack { Task { await store.poll() } } }
@@ -125,6 +126,7 @@ struct JourneyDetailScreen: View {
 
     // MARK: The map
 
+    private func showAgain() { if let j = store.journey(id: journeyID), let t = store.timelines[j.id] { show(focus, j, t) } }
     private func show(_ f: StepFocus?, _ j: Journey, _ t: JourneyTimeline) {
         guard let f else {
             store.focusedPart = nil

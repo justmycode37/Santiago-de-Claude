@@ -274,8 +274,6 @@ final class JourneyStore {
     }
 
     var isOnline: Bool { online() }
-    /// Whether photos are loaded just now: not in Low Data Mode.
-    var takesPhotos: Bool { isOnline && connection?.isConstrained != true }
 
     /// - Parameter haptic: nil where something else is felt for it
     func say(_ text: String, _ haptic: Haptic? = .warning) {
@@ -1199,7 +1197,7 @@ final class JourneyStore {
         if !s.rides.isEmpty { restoring = s }
         linkKey = tripKey
         // (journeys that were open under the page are gone from the planner now)
-        app.path = app.underTrip + [.journeys]
+        app.path = app.path.filter(\.isSkiDay) + [.journeys]
         plan()
         // (from where they are: it goes on from there, not from where they were)
         let started = generation

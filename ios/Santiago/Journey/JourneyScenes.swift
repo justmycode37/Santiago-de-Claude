@@ -118,7 +118,6 @@ enum JourneyScenes {
         // the way through a station between two trains, looked at while the journey is followed: "Oberdiessbach>Zug@Luzern", in the world "…@Luzern/3d"
         "journey-change": { app, text in
             let parts = text.split(separator: "@").map(String.init), at = (parts.last ?? "").split(separator: "/").map(String.init)
-            app.settings.settings.map3d = at.last == "3d"
             await list(app, parts.first ?? "")
             func change(_ t: JourneyTimeline?) -> Int? { t?.steps.firstIndex { s in s.kind == .change && s.from.map { t!.rides[$0].to.stopName == at.first } ?? false } }
             guard let j = app.journeys.journeys.first(where: { change(app.journeys.timelines[$0.id]) != nil }), let i = change(app.journeys.timelines[j.id]) else { return }
@@ -127,6 +126,7 @@ enum JourneyScenes {
             for _ in 0..<60 where LiveScenes.tracking?.trip?.steps[i].isStations != true { try? await Task.sleep(for: .milliseconds(250)) }
             app.detent = .mid
             try? await Task.sleep(for: .seconds(2))
+            if at.last == "3d", !app.map.is3D { app.map.toggle3D() }
             LiveScenes.tracking?.look(at: StepFocus(step: i))
         },
         "journey-track-via": { app, trip in // its stop on the way is being changed

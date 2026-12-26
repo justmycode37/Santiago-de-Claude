@@ -44,7 +44,7 @@ struct LiveStores: ViewModifier {
             // (a tap on the Live Activity)
             .onContinueUserActivity(NSUserActivityTypeLiveActivity) { _ in live.openTracking() }
             // the time to leave moves with the live times; that of a followed trip is the tracking's. (Closing its page, or planning another trip,
-            // leaves it: Now shows it, `LeaveReminders`.)
+            // leaves it: the home sheet shows it, `LeaveReminders`.)
             .onChange(of: leaveTrip.map(TripReminders.LeaveNews.init)) { _, _ in syncLeave() }
             .task(id: awaitedKey) { if let l = awaited, isMoving { await app.journeys.startAwaiting(l) } }
             // (they come wherever in the app the traveller is and whatever they have open, with the app in front)

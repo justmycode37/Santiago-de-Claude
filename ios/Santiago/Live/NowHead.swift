@@ -57,7 +57,7 @@ struct NowHead: View {
         if let t = g.stopsText { Text(verbatim: t) }
         if let t = g.arrivesAt { Text(verbatim: Guidance.clock(t)).fontWeight(.semibold).foregroundStyle(Palette.ink) }
         if g.late >= 2 { DelayText(minutes: g.late) }
-        if let t = g.movedText { Text(verbatim: "· \(t)").fontWeight(.bold).foregroundStyle(Palette.warn) }
+        if let t = g.movedText { Text(line: "· \(t)").fontWeight(.bold).foregroundStyle(Palette.warn) }
         if g.timetable { Text("Timetable") }
     }
 

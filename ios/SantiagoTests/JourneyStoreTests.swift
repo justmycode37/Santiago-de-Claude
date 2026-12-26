@@ -388,11 +388,41 @@ final class JourneyStoreTests: XCTestCase {
         let live = LiveServices(app: app, defaults: defaults), window = UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first))
         window.rootViewController = UIHostingController(rootView: JourneyDetailScreen(journeyID: "a").environment(\.route, .journeyDetail("a"))
             .environment(app!).environment(store!).environment(app.settings).environment(SearchStore()).environment(FareStore(defaults: defaults))
-            .environment(Addons(defaults: defaults, existingDevice: false)).environment(live.vehicles).environment(live.onboard).environment(live.tracking).environment(live.reminders).environment(live.lastWay))
+            .environment(Addons(defaults: defaults, existingDevice: false)).environment(live.vehicles).environment(live.onboard).environment(live.tracking).environment(live.reminders))
         window.isHidden = false
         defer { window.isHidden = true }
         for _ in 0..<500 where store.timeline?.rides.first?.trouble() == nil { try await Task.sleep(for: .milliseconds(10)) }
         XCTAssertEqual(store.timeline?.rides.first?.trouble(), .cancelled)
+    }
+
+    /// The map follows the sheet over the list: another height fits the journey again, and what is searched is not kept behind a lowered sheet.
+    func testTheListsSheetAndTheMapGoTogether() async throws {
+        answer(Fx.direct("a", dep: 10), Fx.direct("b", dep: 40))
+        await plan()
+        app.path = [.journeys]
+        app.detent = .mid
+        let live = LiveServices(app: app, defaults: defaults), window = UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first))
+        window.rootViewController = UIHostingController(rootView: JourneysScreen().environment(\.route, .journeys)
+            .environment(app!).environment(store!).environment(app.settings).environment(app.location).environment(SearchStore()).environment(FareStore(defaults: defaults))
+            .environment(Addons(defaults: defaults, existingDevice: false)).environment(live.vehicles).environment(live.onboard).environment(live.tracking).environment(live.reminders))
+        window.isHidden = false
+        defer { window.isHidden = true }
+        try await Task.sleep(for: .milliseconds(500)) // (SwiftUI has seen it)
+
+        var moves = app.map.moves
+        app.detent = .low
+        for _ in 0..<200 where app.map.moves == moves { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(app.map.moves, moves + 1, "fitted into the larger room")
+        moves = app.map.moves
+        app.detent = .full
+        try await Task.sleep(for: .milliseconds(600))
+        XCTAssertEqual(app.map.moves, moves, "nothing of the map is seen")
+
+        app.detent = .low
+        try await Task.sleep(for: .milliseconds(600))
+        store.plan()
+        for _ in 0..<200 where app.detent == .low { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(app.detent, .mid, "what was asked for is seen")
     }
 
     /// The way through a 3D station comes beside the list, onto the journey the map and the followed trip take, and is there at once after a new plan.
@@ -943,7 +973,7 @@ final class JourneyStoreTests: XCTestCase {
         await plan()
         var aboard = Journey(Fx.direct("x", dep: 5))
         aboard.viaLeftOut = false
-        store.showOnboard(.init(journey: aboard, vias: []))
+        store.showOnboard(.init(journey: aboard, via: nil))
         XCTAssertEqual(store.selected?.id, "x")
         await store.refresh()
         XCTAssertEqual(store.selected?.id, "x")
@@ -1028,13 +1058,13 @@ final class JourneyStoreTests: XCTestCase {
         await plan()
         XCTAssertEqual(store.notice?.text, "Via stops aren't available right now")
         XCTAssertEqual(engine.plans.last?.via.count, 0)
-        XCTAssertEqual(store.timeline?.vias, [])
+        XCTAssertNil(store.timeline?.via)
         engine.plan = { _ in .with { $0.journeys = [Fx.direct("a", dep: 10)]; $0.later = "p" } }
         await plan()
         answer(Fx.direct("b", dep: 40))
         await store.loadMore(earlier: false)
         XCTAssertNotNil(store.timelines["b"])
-        XCTAssertEqual(store.timelines["b"]?.vias, [], "a page of journeys that never went by it")
+        XCTAssertNil(store.timelines["b"]?.via, "a page of journeys that never went by it")
         engine.meta?.features = ["via", "via_place"]
         let js = [Fx.direct("a", dep: 10)]
         engine.plan = { r in
@@ -1043,44 +1073,22 @@ final class JourneyStoreTests: XCTestCase {
         }
         await plan()
         XCTAssertEqual(store.notice?.text, "Pin is too close to the start or destination to route through it. Planned without it this time.")
-        XCTAssertEqual(store.timeline?.vias, [])
+        XCTAssertNil(store.timeline?.via)
     }
 
     private let stops = [JourneyVia(place: JourneyEnd(title: "Pin", latitude: 47, longitude: 7.5), stayS: 600),
                          JourneyVia(place: JourneyEnd(title: "Olten", latitude: 47.35, longitude: 7.9, kanteID: "st:o"), stayS: 1200)]
 
-    /// The engine says which of its rules they break: it is said, and none is left out (29h).
-    func testSeveralViasArePlannedInOrderOrRefusedTogether() async {
-        store.vias = stops
-        answer(Fx.direct("a", dep: 10))
-        await plan()
-        XCTAssertEqual(engine.plans.last?.via.map(\.stayS), [600, 1200])
-        XCTAssertEqual(store.timeline?.vias, stops)
-        XCTAssertEqual(store.followed("a")?.vias, stops)
-        for (message, said) in [("two via places in a row are within walking distance of each other: give them as one via", "Two via stops in a row"),
-                                ("a via station or place is an end of the journey", "A via stop is too close")] {
-            engine.plan = { _ in throw KanteError(reason: .refused, code: 3, message: message) }
-            let asked = engine.plans.count
-            store.clear()
-            await plan()
-            guard case .failed(let text) = store.phase else { return XCTFail("refused") }
-            XCTAssertTrue(text.hasPrefix(said), text)
-            XCTAssertEqual(engine.plans.count, asked + 1)
-            XCTAssertEqual(store.vias, stops)
-            XCTAssertFalse(store.canRetry)
-        }
-    }
-
     /// Another via under way (28d, 28e, 28l): without a way through it the journey stays, with its vias, its start and its time.
     func testAChangedViaWithoutAWayLeavesAllAsItWas() async throws {
         let time = JourneyTimeQuery(arriveBy: false, date: Date(kante: Fx.at(5)))
-        store.vias = [stops[0]]
+        store.via = stops[0]
         store.query = time
         answer(Fx.direct("a", dep: 10))
         await plan()
         var next = try XCTUnwrap(store.followed("a"))
         XCTAssertEqual(next.query, time)
-        next.vias = stops
+        next.via = .chain(stops)
         next.from = JourneyEnd(title: "Olten", latitude: 47.35, longitude: 7.9, kanteID: "st:o")
         let answers: [(String, () throws -> Kante_V1_PlanResponse)] = [
             (JourneyTrip.Message.stays, { throw KanteError(reason: .down) }), (JourneyTrip.Message.stays, { .init() }),
@@ -1088,21 +1096,21 @@ final class JourneyStoreTests: XCTestCase {
         ]
         for (said, answer) in answers {
             engine.plan = { _ in try answer() }
-            store.replan(next, isFromHere: false, staysWithoutWay: true)
+            store.replan(next, isFromHere: false)
             await store.settled()
             XCTAssertTrue(store.wentBack)
             XCTAssertEqual(store.notice?.text, said)
             XCTAssertEqual(store.selected?.id, "a")
-            XCTAssertEqual(store.vias, [stops[0]])
+            XCTAssertEqual(store.via, stops[0])
             XCTAssertEqual(app.from, bern)
             XCTAssertEqual(store.query, time)
         }
         answer(Fx.direct("b", dep: 20))
-        store.replan(next, isFromHere: false, at: time, staysWithoutWay: true)
+        store.replan(next, isFromHere: false, leaving: time.date?.timeIntervalSince1970)
         await store.settled()
         XCTAssertFalse(store.wentBack)
         XCTAssertEqual(store.selected?.id, "b")
-        XCTAssertEqual(store.vias, stops)
+        XCTAssertEqual(store.via, .chain(stops))
         XCTAssertEqual(store.query, time, "not under way yet: the time stays")
     }
 
@@ -1129,6 +1137,8 @@ final class JourneyStoreTests: XCTestCase {
         answer(Fx.direct("a", dep: 10))
         await plan()
         XCTAssertEqual(engine.plans.last?.via.count, 2)
+        XCTAssertEqual(store.timeline?.via, store.via)
+        XCTAssertEqual(store.followed("a")?.via, store.via)
         let asked = engine.plans.count
         engine.plan = { _ in throw KanteError(reason: .refused, code: 3, message: "a via station or place is an end of the journey") }
         await plan()
@@ -1427,13 +1437,12 @@ final class JourneyStoreTests: XCTestCase {
         XCTAssertTrue(SavedJourneyStore(defaults: defaults).list(now: engine.now).isEmpty)
     }
 
-    /// Ski day opens the very journey it speaks of over its page, and back from it leads there, on whichever page and under whatever card that is.
+    /// Ski day opens the very journey it speaks of over its page, and back from it leads there, also from over the guide of a trip.
     func testAJourneyOfSkiDayIsOpenedOverIt() async {
         let bern = JourneyEnd(title: "Bern", latitude: 46.949, longitude: 7.439), lift = JourneyEnd(title: "Weglosen", latitude: 47.02, longitude: 8.79)
-        let under: [SheetRoute] = [.outdoor(.area(.ski, "hoch-ybrig")), .outdoor(.skiDay("hoch-ybrig"))]
+        let under: [SheetRoute] = [.outdoor(.skiDay(nil)), .outdoor(.skiDay("hoch-ybrig"))]
         let b = Journey(Fx.direct("b", dep: 40))
         answer(Fx.direct("a", dep: 10), Fx.direct("b", dep: 40))
-        app.page = .explore
         app.path = under
         store.open(planned: SharedJourney(from: bern, to: lift, arriveBy: true, at: Int(b.arr), rides: b.ridesKey))
         XCTAssertEqual(app.path, under + [.journeys])
@@ -1446,16 +1455,11 @@ final class JourneyStoreTests: XCTestCase {
         await store.settled()
         XCTAssertEqual(app.path, under + [.journeys])
         XCTAssertNotEqual(store.notice?.text, SharedJourney.Message.gone)
-        // with journeys open under Ski day, back from this one leads to Ski day all the same; the guide of a trip stays where it was
-        app.path = [.tracking("a"), .journeys, .journeyDetail("a")] + under
+        // with journeys open under Ski day, back from this one leads to Ski day all the same (the strip leads to a trip under way)
+        app.path = [.tracking("a")] + under
         store.open(planned: SharedJourney(from: bern, to: lift, arriveBy: true, at: Int(b.arr), rides: b.ridesKey))
         await store.settled()
-        XCTAssertEqual(app.path, [.tracking("a")] + under + [.journeys, .journeyDetail("b")])
-        // a saved one has nothing under it
-        app.showJourneys([.journeys])
-        app.path = [.outdoor(.area(.ski, "hoch-ybrig")), .journeys]
-        app.showJourneys([.journeys, .journeyDetail("b")])
-        XCTAssertEqual(app.path, [.journeys, .journeyDetail("b")])
+        XCTAssertEqual(app.path, under + [.journeys, .journeyDetail("b")])
     }
 
     /// What is over leaves the device at the next start; what is under way, or may be by a clock that is wrong, never does.
@@ -1875,7 +1879,7 @@ final class JourneyStoreTests: XCTestCase {
         let trip = try XCTUnwrap(store.followed("a"))
         XCTAssertEqual(trip.from, JourneyEnd(bern))
         XCTAssertFalse(trip.startsHere)
-        XCTAssertEqual(trip.vias, [stay])
+        XCTAssertEqual(trip.via, stay)
         app.location.locationManager(CLLocationManager(), didUpdateLocations: [CLLocation(latitude: 47.1, longitude: 7.6)])
         await turns()
         var next = trip
@@ -1938,7 +1942,7 @@ final class JourneyStoreTests: XCTestCase {
         let trip = try XCTUnwrap(store.followed("a"))
         app.to = AppPlace(id: "o", name: "Olten", coordinate: .init(latitude: 47.35, longitude: 7.9), kind: .address)
         await plan()
-        store.showOnboard(.init(journey: Journey(Fx.direct("x", dep: 5)), vias: []), of: trip)
+        store.showOnboard(.init(journey: Journey(Fx.direct("x", dep: 5)), via: nil), of: trip)
         XCTAssertEqual(app.to.map { JourneyEnd($0) }, trip.to)
         XCTAssertEqual(store.all.map(\.id), [])
         let t = try XCTUnwrap(store.timelines["x"])

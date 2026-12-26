@@ -257,10 +257,10 @@ nonisolated extension URLSession {
     /// (`bytes(for:)` hands over one byte at a time)
     /// - Parameter within: the request ends after this long, however much still comes; nil for a stream, which has no end. (`timeoutInterval` counts
     ///   anew with every byte, and `timeoutIntervalForResource` is for the whole session.)
-    func parts(for request: URLRequest, within: Duration? = nil, follows: (@Sendable (URL) -> Bool)? = nil) -> AsyncThrowingStream<AnswerPart, Error> {
+    func parts(for request: URLRequest, within: Duration? = nil) -> AsyncThrowingStream<AnswerPart, Error> {
         AsyncThrowingStream { continuation in
             let task = dataTask(with: request)
-            task.delegate = PartsReader(continuation, follows)
+            task.delegate = PartsReader(continuation)
             let timer = within.map { limit in
                 Task { if (try? await Task.sleep(for: limit, clock: .suspending)) != nil { continuation.finish(throwing: URLError(.timedOut)) } }
             }
@@ -275,13 +275,7 @@ nonisolated extension URLSession {
 
 private nonisolated final class PartsReader: NSObject, URLSessionDataDelegate, Sendable {
     private let continuation: AsyncThrowingStream<AnswerPart, Error>.Continuation
-    private let follows: (@Sendable (URL) -> Bool)?
-    init(_ continuation: AsyncThrowingStream<AnswerPart, Error>.Continuation, _ follows: (@Sendable (URL) -> Bool)?) { (self.continuation, self.follows) = (continuation, follows) }
-
-    /// (One that is not followed is itself the answer: 301, 302 … With a handler, as Swift 6.3's compiler ends on the `async` form.)
-    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
-        completionHandler(follows.map { may in request.url.map(may) == true } ?? true ? request : nil)
-    }
+    init(_ continuation: AsyncThrowingStream<AnswerPart, Error>.Continuation) { self.continuation = continuation }
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse) async -> URLSession.ResponseDisposition {
         continuation.yield(.response(response))

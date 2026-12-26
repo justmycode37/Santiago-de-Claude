@@ -738,7 +738,7 @@ final class TrackingStore {
     /// stop they got off at; one that has not begun leaves when it did. With no way on the journey stays as it was, with the vias it had. A later change wins.
     /// - Parameter behind: so many of the trip's are left out of them already, as they are behind; one passed since is taken off too
     func changeVias(_ vias: [JourneyVia], behind known: Int? = nil) {
-        guard let f = follower, let own, vias != self.vias, JourneyVia.chain(vias)?.isValid != false else { return }
+        guard let f = follower, let own, JourneyVia.chain(vias) != .chain(self.vias), JourneyVia.chain(vias)?.isValid != false else { return }
         let behind = known ?? coming?.behind ?? 0
         coming = (vias, behind)
         let old = own.via?.all ?? [], isAboard = f.aboard(now: now) != nil, been = max(behind, f.viasBehind(onBoard: isAboard, now: now))

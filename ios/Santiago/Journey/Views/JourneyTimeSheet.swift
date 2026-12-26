@@ -15,7 +15,6 @@ struct JourneyTimeSheet: View {
     @AppStorage(Self.arriveByKey) private var lastArriveBy = false
     @State private var arriveBy = false
     @State private var date = AppClock.now
-    @State private var isTouched = false
     @Environment(\.dynamicTypeSize) private var size
 
     /// The app's language with a day of 24 hours, as every other time in the app is written.
@@ -35,8 +34,8 @@ struct JourneyTimeSheet: View {
                 .padding(3)
                 .background(Palette.rowBg, in: RoundedRectangle(cornerRadius: 12, style: .circular))
                 .padding(.bottom, 14)
-            field("Date") { DatePicker("Date", selection: picked, in: covered, displayedComponents: .date) }
-            field("Time") { DatePicker("Time", selection: picked, displayedComponents: .hourAndMinute) }
+            MomentField(title: "Date", date: $date, days: covered)
+            MomentField(title: "Time", date: $date)
             actions.padding(.top, 6)
         }
         .environment(\.timeZone, SwissTime.zone)
@@ -50,11 +49,11 @@ struct JourneyTimeSheet: View {
         .accessibilityLabel("Choose travel time")
         .accessibilityAddTraits(.isModal)
         .accessibilityAction(.escape, onClose)
+        // (another way of asking leaves the time as it is)
         .onAppear {
             arriveBy = query.isNow ? lastArriveBy : query.arriveBy
-            propose()
+            date = JourneyTimeQuery.proposal(arriveBy: arriveBy, asked: query, start: journey?.start, end: journey?.end, now: AppClock.now)
         }
-        .onChange(of: arriveBy) { _, _ in if !isTouched { propose() } }
     }
 
     private func mode(_ title: LocalizedStringKey, _ value: Bool) -> some View {
@@ -65,16 +64,6 @@ struct JourneyTimeSheet: View {
         }
         .buttonStyle(PressFade())
         .accessibilityAddTraits(arriveBy == value ? .isSelected : [])
-    }
-
-    private func field(_ title: LocalizedStringKey, @ViewBuilder _ picker: () -> some View) -> some View {
-        WrapLayout(spacing: 10, lineSpacing: 6, isSpread: true, endsLast: true) {
-            Text(title).type(16)
-            picker().labelsHidden().datePickerStyle(.compact).tint(Palette.userBlue).fixedSize()
-        }
-        .padding(.vertical, 7).padding(.leading, 14).padding(.trailing, 8)
-        .background(Palette.rowBg, in: RoundedRectangle(cornerRadius: 12, style: .circular))
-        .padding(.bottom, 8)
     }
 
     private var actions: some View {
@@ -89,10 +78,42 @@ struct JourneyTimeSheet: View {
         }
     }
 
-    private var picked: Binding<Date> { Binding(get: { date }, set: { date = $0; isTouched = true }) }
+}
 
-    private func propose() {
-        date = JourneyTimeQuery.proposal(arriveBy: arriveBy, asked: query, start: journey?.start, end: journey?.end, now: AppClock.now)
+/// `.t-field`: its name, and at its end what is chosen, in a box; tapped, the system's picker.
+private struct MomentField: View {
+    let title: LocalizedStringKey
+    @Binding var date: Date
+    /// It is for the day, and these can be chosen; nil: for the time.
+    var days: ClosedRange<Date>?
+    @State private var isOpen = false
+
+    private var said: String {
+        days == nil ? SwissTime.clock(date) : date.formatted(Date.FormatStyle(locale: AppText.locale, calendar: SwissTime.calendar, timeZone: SwissTime.zone).day().month(.abbreviated).year())
+    }
+
+    var body: some View {
+        Button { isOpen = true } label: {
+            WrapLayout(spacing: 10, lineSpacing: 6, isSpread: true, endsLast: true) {
+                Text(title).type(16)
+                Text(verbatim: said).type(17, 600).monospacedDigit().padding(.vertical, 6).padding(.horizontal, 12.5).frame(minHeight: 42)
+                    .background(Palette.barBg, in: RoundedRectangle(cornerRadius: 8, style: .circular))
+                    .popover(isPresented: $isOpen) { picker.labelsHidden().tint(Palette.userBlue).padding(8).presentationCompactAdaptation(.popover) }
+            }
+            .padding(.vertical, 7).padding(.leading, 14).padding(.trailing, 8)
+            .background(Palette.rowBg, in: RoundedRectangle(cornerRadius: 12, style: .circular))
+        }
+        .buttonStyle(PressFade())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
+        .accessibilityValue(Text(verbatim: said))
+        .accessibilityAddTraits(.isButton)
+        .padding(.bottom, 8)
+    }
+
+    @ViewBuilder private var picker: some View {
+        if let days { DatePicker(title, selection: $date, in: days, displayedComponents: .date).datePickerStyle(.graphical).frame(width: 320) }
+        else { DatePicker(title, selection: $date, displayedComponents: .hourAndMinute).datePickerStyle(.wheel).frame(width: 240) }
     }
 }
 

@@ -11,13 +11,13 @@ final class LiveTripRerouteTests: XCTestCase {
     private let NOW = Town.noon + 3600
     private var DEP: Double { NOW + 600 }
 
-    private func town(live: Bool = true, vias: [JourneyVia] = [], category: String = "B", answer: ((WalkAsk) -> Traveller.Answer)? = nil) -> Traveller {
+    private func town(live: Bool = true, via: JourneyVia? = nil, category: String = "B", answer: ((WalkAsk) -> Traveller.Answer)? = nil) -> Traveller {
         let q = T.stop(1, "q", "Bern, Zytglogge", at(300, 0), at: DEP, live: live), r = T.stop(2, "r", "Bern, Kornhausplatz", at(300, -500), at: DEP + 300, live: live)
         var m = Traveller([
             T.walk(.access, [at(0, 0), at(100, 0), at(200, 0), at(300, 0)], dep: NOW, seconds: 230, to: q),
             T.ride("10", q, r, category: category, mode: category == "S" ? .rail : .bus),
             T.walk(.egress, [at(300, -500), at(300, -520)], dep: DEP + 300, seconds: 20, from: r),
-        ], to: "Kunsthaus", pin: at(300, -520), vias: vias)
+        ], to: "Kunsthaus", pin: at(300, -520), via: via)
         if let answer { m.answer = answer }
         return m
     }
@@ -160,6 +160,24 @@ final class LiveTripRerouteTests: XCTestCase {
         let there = try XCTUnwrap(m.f.trip.steps[1].got?.at)
         XCTAssertTrue(there >= t - 60 && there <= t, "\(t - there)")
 
+        // the via is where they change: its stay counts from when they got there
+        m.f.trip.via = JourneyVia(place: .init(title: "J", latitude: at(300, 40).latitude, longitude: at(300, 40).longitude, kanteID: "st:j"), stayS: 900)
+        t += 240; m.fix(300, 41, t)
+        let stayed = try spare()
+        XCTAssertEqual(stayed, dep + 120 - there - 900, accuracy: 1)
+        t += 5; m.fix(270, 60, t)
+        XCTAssertFalse(m.f.isViaDone(now: m.now) || m.f.isViaDone(onBoard: true, now: m.now))
+        for p in [(280.0, 75.0), (300, 200), (300, 41)] { t += 5; m.fix(p.0, p.1, t) }
+        XCTAssertEqual(m.f.trip.steps[1].got?.at, there)
+        XCTAssertEqual(try spare(), stayed, accuracy: 1)
+        for n in [200.0, 205, 210, 215] { t += 10; m.fix(300, n, t) }
+        XCTAssertEqual(m.f.trip.steps[1].got?.at, there)
+        for p in [(340.0, 40.0), (300, 41)] { t += 30; m.fix(p.0, p.1, t) }
+        XCTAssertEqual(try spare(), stayed, accuracy: 1)
+        m.wait(until: m.now + 120)
+        XCTAssertFalse(m.f.isViaDone(now: m.now), "GPS is gone")
+        m.f.trip.via = nil
+
         // boarded: when they got to the end of the walk stays as it was
         let eta = m.f.trip.steps[1].reroute?.eta
         m.fix(300, 10, dep + 140)
@@ -167,38 +185,6 @@ final class LiveTripRerouteTests: XCTestCase {
         m.live(1) { $0.calls[0].dep = UInt32(dep + 180); $0.calls[0].quay.id = "j2"; $0.calls[0].quay.pos = Kante_V1_Coord(self.at(300, 40)) }
         XCTAssertEqual(m.f.track?.i, 2)
         XCTAssertEqual(m.f.trip.steps[1].reroute?.eta, eta)
-    }
-
-    /// The via is where they change: its stay counts from when they got there.
-    func testAStayAtAChangeCountsFromWhenTheyGotThere() throws {
-        let arr = NOW + 300, dep = arr + 1500
-        let i = T.stop(2, "i", "Bern, Rathaus", at(0, 0), at: arr, live: true), j = T.stop(1, "j", "Bern, Theaterplatz", at(300, 0), at: dep, live: true)
-        var m = Traveller([
-            T.ride("a", T.stop(1, "q", "Bern, Zytglogge", at(300, 0), at: NOW, live: true), i),
-            T.walk(.transfer, [at(0, 0), at(100, 0), at(200, 0), at(300, 0)], dep: arr, seconds: 230, from: i, to: j),
-            T.ride("b", j, T.stop(2, "r", "Bern, Kornhausplatz", at(300, -500), at: dep + 300, live: true)),
-        ], to: "Kornhausplatz", pin: at(300, -500), vias: [JourneyVia(place: .init(title: "J", latitude: at(300, 0).latitude, longitude: at(300, 0).longitude, kanteID: "st:j"), stayS: 900)])
-        func spare() throws -> Double { try XCTUnwrap(m.f.trip.spare(at: 1, place: m.f.track?.snap.place, now: m.now)).seconds }
-        var t = arr + 5
-        m.fix(0, 0, t)
-        for k in 1...46 { t += 5; m.fix(Double(k) * 6.5, 0, t) }
-        t += 5; m.fix(300, 0, t)
-        let there = try XCTUnwrap(m.f.trip.steps[1].got?.at)
-        XCTAssertTrue(there >= t - 60 && there <= t, "\(t - there)")
-        t += 240; m.fix(300, 1, t)
-        let stayed = try spare()
-        XCTAssertEqual(stayed, dep - there - 900, accuracy: 1)
-        t += 5; m.fix(270, 0, t)
-        XCTAssertFalse(m.f.isViaDone(0, now: m.now) || m.f.isViaDone(0, onBoard: true, now: m.now))
-        for p in [(280.0, 15.0), (300, 160), (300, 1)] { t += 5; m.fix(p.0, p.1, t) }
-        XCTAssertEqual(m.f.trip.steps[1].got?.at, there)
-        XCTAssertEqual(try spare(), stayed, accuracy: 1)
-        for n in [160.0, 165, 170, 175] { t += 10; m.fix(300, n, t) }
-        XCTAssertEqual(m.f.trip.steps[1].got?.at, there)
-        for p in [(340.0, 0.0), (300, 1)] { t += 30; m.fix(p.0, p.1, t) }
-        XCTAssertEqual(try spare(), stayed, accuracy: 1)
-        m.wait(until: m.now + 120)
-        XCTAssertFalse(m.f.isViaDone(0, now: m.now), "GPS is gone")
     }
 
     func testSparseFixesOffTheWayAreOffTheRoute() {
@@ -302,7 +288,7 @@ final class LiveTripRerouteTests: XCTestCase {
 
     func testTheViaIsBehindOnlyOnceItsStayIsOver() throws {
         let q = JourneyVia(place: .init(title: "Zytglogge", latitude: at(300, 0).latitude, longitude: at(300, 0).longitude, kanteID: "st:q"), stayS: 600)
-        var m = town(vias: [q])
+        var m = town(via: q)
         for k in 0...30 { m.fix(Double(k) * 6.5, 0, NOW + Double(k) * 5) }
         let t1 = try XCTUnwrap(m.f.trip.steps[0].t1)
         m.fix(300, 0, t1 + 300)
@@ -310,22 +296,22 @@ final class LiveTripRerouteTests: XCTestCase {
         for k in 1...4 { m.fix(300, 100, t1 + 300 + 10 * Double(k)) }
         m.fix(300, 2, t1 + 350)
         XCTAssertEqual(m.f.trip.steps[0].got?.at, t1)
-        XCTAssertFalse(m.f.isViaDone(0, now: m.now))
+        XCTAssertFalse(m.f.isViaDone(now: m.now))
         m.fix(300, 300, t1 + 420)
         m.fix(305, 300, t1 + 425)
-        XCTAssertFalse(m.f.isViaDone(0, now: m.now))
+        XCTAssertFalse(m.f.isViaDone(now: m.now))
         m.fix(310, 300, t1 + 610)
         XCTAssertEqual(m.f.track?.off, true)
-        XCTAssertTrue(m.f.isViaDone(0, now: m.now), "off the way, and the stay is over")
+        XCTAssertTrue(m.f.isViaDone(now: m.now), "off the way, and the stay is over")
 
         for train in [true, false] {
             let r = JourneyVia(place: .init(title: "Kornhausplatz", latitude: at(300, -500).latitude, longitude: at(300, -500).longitude, kanteID: "st:r"), stayS: 600)
-            m = town(vias: [r], category: train ? "S" : "B")
+            m = town(via: r, category: train ? "S" : "B")
             for k in 0...6 { m.fix(300, -60 * Double(k), DEP + 30 * Double(k)) }
             m.fix(300, -420, DEP + 300)
             m.fix(301, -420, DEP + 360)
             XCTAssertEqual(m.f.trip.steps[1].got?.at, train ? m.f.trip.steps[1].t1 : nil, "train: \(train)")
-            XCTAssertFalse(m.f.isViaDone(0, now: m.now))
+            XCTAssertFalse(m.f.isViaDone(now: m.now))
         }
     }
 
@@ -336,7 +322,7 @@ final class LiveTripRerouteTests: XCTestCase {
             [T.walk(.toVia, [at(0, 0), at(100, 0), v], dep: NOW, seconds: 154), T.walk(.fromVia, [v, at(200, 100), at(200, 200)], dep: NOW + 1054, seconds: 154, to: q),
              T.ride("10", q, T.stop(2, "r", "Bern, Kornhausplatz", pin, at: NOW + 1700))]
         }
-        var m = Traveller(legs(), to: "Kornhausplatz", pin: pin, vias: [via])
+        var m = Traveller(legs(), to: "Kornhausplatz", pin: pin, via: via)
         m.answer = { _ in .down }
         for k in 0...25 { m.fix(Double(k) * 6.5, 0, NOW + Double(k) * 5) }
         var t = NOW + 150
@@ -345,11 +331,11 @@ final class LiveTripRerouteTests: XCTestCase {
         for k in 1...20 { t += 7.7; m.fix(200, 10 * Double(k), t) }
         let got = try XCTUnwrap(m.f.trip.steps[0].got)
         XCTAssertTrue(got.at >= seen && got.at <= seen + 25)
-        XCTAssertTrue(m.f.isViaDone(0, now: m.now))
+        XCTAssertTrue(m.f.isViaDone(now: m.now))
 
-        m = Traveller(legs(), to: "Kornhausplatz", pin: pin, vias: [via])
+        m = Traveller(legs(), to: "Kornhausplatz", pin: pin, via: via)
         m.fix(0, 0, NOW)
         m.wait(until: NOW + 274)
-        XCTAssertFalse(m.f.isViaDone(0, now: m.now), "GPS lost: not known")
+        XCTAssertFalse(m.f.isViaDone(now: m.now), "GPS lost: not known")
     }
 }

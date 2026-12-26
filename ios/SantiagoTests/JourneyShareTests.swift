@@ -8,8 +8,8 @@ import XCTest
 final class JourneyShareTests: XCTestCase {
     private let me = JourneyEnd(title: "Your location", latitude: 46.94, longitude: 7.43), home = JourneyEnd(title: "Home", latitude: 47.38, longitude: 8.55)
 
-    private func timeline(_ j: Kante_V1_Journey? = nil, vias: [JourneyVia] = []) -> JourneyTimeline {
-        JourneyTimeline(Journey(j ?? Fx.direct("a", dep: 10, late: 3)), destination: "Home", vias: vias)
+    private func timeline(_ j: Kante_V1_Journey? = nil, via: JourneyVia? = nil) -> JourneyTimeline {
+        JourneyTimeline(Journey(j ?? Fx.direct("a", dep: 10, late: 3)), destination: "Home", via: via)
     }
 
     // MARK: Words
@@ -61,7 +61,7 @@ final class JourneyShareTests: XCTestCase {
 
     func testAViaAtTheFirstStopKeepsTheStart() {
         let via = JourneyVia(place: JourneyEnd(title: "Bern", latitude: 46.96, longitude: 7.44, kanteID: "st:Parentch:1:sloid:7000"), stayS: 0)
-        let t = timeline(vias: [via]), s = t.shown(from: me, to: home, arriveBy: false, options: nil)
+        let t = timeline(via: via), s = t.shown(from: me, to: home, arriveBy: false, options: nil)
         XCTAssertEqual(t.forAll(s).from.title, "Shared start")
         XCTAssertEqual(t.toKeep(s, bySender: false).journey.from.title, "Your location")
     }
@@ -237,32 +237,12 @@ final class JourneyShareTests: XCTestCase {
         XCTAssertEqual(f.text(halfFare: false)?.rate, "Full fare · 2nd class")
         XCTAssertNil(FareQuote(full: 9, halfFare: nil).text(halfFare: true))
         // over the ticket button: live before saved
-<<<<<<< HEAD
-        func shown(_ q: FareQuote?, _ saved: Double?, _ half: Bool?) -> [String] { FareQuote.shown(q, saved: saved, halfFare: half).map { [$0.price, $0.rate, "\($0.isSaved)"] } ?? [] }
-        XCTAssertEqual(shown(f, 20, true), ["CHF 25.50", "Half Fare · 2nd class", "false"])
-        XCTAssertEqual(shown(nil, 28, true), ["CHF 28", "Half Fare · Saved price", "true"])
-        XCTAssertEqual(shown(nil, 56, false), ["CHF 56", "Full fare · Saved price", "true"])
-||||||| parent of 3f1dd4d1c (Our work)
-        func shown(_ q: FareQuote?, _ saved: Double?, _ half: Bool) -> [String] { FareQuote.shown(q, saved: saved, halfFare: half).map { [$0.price, $0.rate, "\($0.isSaved)"] } ?? [] }
-        XCTAssertEqual(shown(f, 20, true), ["CHF 25.50", "Half Fare · 2nd class", "false"])
-        XCTAssertEqual(shown(nil, 28, true), ["CHF 28", "Half Fare · Saved price", "true"])
-        XCTAssertEqual(shown(nil, 56, false), ["CHF 56", "Full fare · Saved price", "true"])
-=======
         func shown(_ q: FareQuote?, _ saved: Double?, _ half: Bool) -> [String] { FareQuote.shown(q, saved: saved, halfFare: half).map { [$0.price, $0.rate, "\($0.isLive)"] } ?? [] }
         XCTAssertEqual(shown(f, 20, true), ["CHF 25.50", "Half Fare · 2nd class", "true"])
         XCTAssertEqual(shown(nil, 28, true), ["CHF 28", "Half Fare · Saved price", "false"])
         XCTAssertEqual(shown(nil, 56, false), ["CHF 56", "Full fare · Saved price", "false"])
->>>>>>> 3f1dd4d1c (Our work)
         XCTAssertEqual(shown(nil, nil, true), [])
-<<<<<<< HEAD
-        // whether they have a Half Fare Travelcard nobody has said yet: both
-        XCTAssertEqual(shown(f, 20, nil), ["CHF 51", "2nd class · CHF 25.50 with Half Fare", "false"])
-        XCTAssertEqual(shown(FareQuote(full: 9, halfFare: nil), nil, nil), ["CHF 9", "Full fare · 2nd class", "false"])
-        XCTAssertEqual(shown(nil, 56, nil), ["CHF 56", "Full fare · Saved price", "true"])
-||||||| parent of 3f1dd4d1c (Our work)
-=======
         XCTAssertEqual(shown(FareQuote(full: 9, halfFare: nil), nil, true), [], "the other fare is not theirs")
->>>>>>> 3f1dd4d1c (Our work)
         for bad in [#"{"currency":"EUR","fares":{"2nd":{"full":5}}}"#, #"{"currency":"CHF","fares":{"2nd":{"full":-5}}}"#, "x"] { XCTAssertNil(FareQuote(answer: Data(bad.utf8))) }
     }
 

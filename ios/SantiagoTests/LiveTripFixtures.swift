@@ -60,8 +60,8 @@ struct Traveller {
     var asked: [(ask: WalkAsk, at: Double)] = []
     var answer: (WalkAsk) -> Answer = { .walk(Town.way($0.request)) }
 
-    init(_ legs: [Kante_V1_Leg], to name: String, pin: CLLocationCoordinate2D? = nil, vias: [JourneyVia] = [], extraMin: Int = 0, elsewhere: Bool = false) {
-        let t = JourneyTimeline(Journey(Fx.journey("j", legs)), destination: name, vias: vias, extraMin: extraMin)
+    init(_ legs: [Kante_V1_Leg], to name: String, pin: CLLocationCoordinate2D? = nil, via: JourneyVia? = nil, extraMin: Int = 0, elsewhere: Bool = false) {
+        let t = JourneyTimeline(Journey(Fx.journey("j", legs)), destination: name, via: via, extraMin: extraMin)
         var options = TripFollower.Options(walkKmh: 4.68, extraMin: extraMin)
         options.plan.walkSpeed = 1.3
         f = TripFollower(t, options: options, destination: pin, startsElsewhere: elsewhere)

@@ -55,6 +55,9 @@ struct TrackingScreen: View {
         // (the map is theirs again)
         .onChange(of: tracking.camera.state) { _, s in if s == .on { tracking.showWhole(); isWhole = false } }
         .onChange(of: tracking.focus) { _, f in if f != nil { isWhole = false } }
+        .refitsMap {
+            if isWhole, let trip = tracking.trip { JourneyMapLayer.fit(trip.journey, app: app) } else if let f = tracking.focus { tracking.look(at: f) }
+        }
         .onChange(of: tracking.currentStep) { _, _ in isWhole = false }
         .onChange(of: app.detent) { _, d in if d != .full { showsMore = false } }
         #if DEBUG

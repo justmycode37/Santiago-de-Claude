@@ -32,7 +32,7 @@ final class HikeStore {
     private(set) var shown: Hike?
     private(set) var isLoading = false
     enum Heights: Equatable { case loading, none, known(HikeProfile) }
-    private(set) var heights = Heights.loading { didSet { refresh() } }
+    private(set) var heights = Heights.loading
     var profile: HikeProfile? { if case .known(let p) = heights { return p } else { return nil } }
     var climb: (up: Int, down: Int)? { profile?.climb }
     /// The walking time; nil while the heights are on their way.

@@ -39,7 +39,8 @@ enum LiveScenes {
         },
         // on its last ride in a tunnel; with a long name ("Bern>Oberdiessbach") there is most to say
         "tracking-offline": { app, trip in
-            (tracking?.isPretendingOffline, sheet) = (true, .mid)
+            tracking?.isPretendingOffline = true
+            sheet = .mid
             await follow(app, trip) { t in t.steps.lastIndex { $0.kind == .ride }.map { ($0, 0.4) } }
         },
         // (following goes on for ever: what comes on top of it, comes of itself)

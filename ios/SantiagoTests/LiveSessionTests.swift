@@ -154,7 +154,7 @@ final class LiveSessionTests: XCTestCase {
     private func turns() async { for _ in 0..<50 { await Task.yield() }; try? await Task.sleep(for: .milliseconds(50)) }
     /// A train in `minutes`, half an hour long, on the list as journey `id`; with `walk` metres to its stop before it.
     private func list(_ id: String, in minutes: Double, walk: Double? = nil) {
-        app.journeys.showOnboard(.init(journey: Journey(journey(id, in: minutes, walk: walk)), vias: []))
+        app.journeys.showOnboard(.init(journey: Journey(journey(id, in: minutes, walk: walk)), via: nil))
     }
     private func journey(_ id: String, in minutes: Double, walk: Double? = nil) -> Kante_V1_Journey {
         let t = now + minutes * 60, a = Town.stop(1, "a", "Bern", Town.at(0, 0), at: t), b = Town.stop(2, "b", "Zug", Town.at(20_000, 0), at: t + 1800)
@@ -190,7 +190,7 @@ final class LiveSessionTests: XCTestCase {
         let lines = try String(contentsOf: url, encoding: .utf8).split(separator: "\n").prefix(200).map { Polyline.decode(String($0), precision: 5) }
         let way = try XCTUnwrap(lines.max { LiveGeo.lengthKm($0) < LiveGeo.lengthKm($1) }), t = now + 300
         let a = Town.stop(1, "a", "Bern", way[0], at: t, label: "7"), b = Town.stop(2, "b", "Zug", way[way.count - 1], at: t + 1800)
-        app.journeys.showOnboard(.init(journey: Journey(Fx.journey("under", [Town.ride("under", a, b, category: "IC", mode: .rail, path: way, pathAt: [0, UInt32(way.count - 1)])])), vias: []))
+        app.journeys.showOnboard(.init(journey: Journey(Fx.journey("under", [Town.ride("under", a, b, category: "IC", mode: .rail, path: way, pathAt: [0, UInt32(way.count - 1)])])), via: nil))
         tracking.start(journeyID: "under")
         let host = app.map.hostView(), layer = JourneyMapLayer(app: app, tracking: tracking), screen = UIView(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
         host.view.frame = screen.bounds
@@ -399,7 +399,7 @@ final class LiveSessionTests: XCTestCase {
             openAgain(here: here)
             XCTAssertNotNil(tracking.leftOff, what)
             tracking.resume()
-            await until("it is opened, \(what)") { app.mapPath.last == .tracking("old") }
+            await until("it is opened, \(what)") { app.path.last == .tracking("old") }
             map = showMap(in3D: in3D)
             tracking.start(journeyID: "old") // (as its screen does)
             await until("its line is drawn, \(what)") { !drawn(map.host).isEmpty }
@@ -439,14 +439,13 @@ final class LiveSessionTests: XCTestCase {
                 XCTAssertEqual(drawn(map.host), before, "after \(away) s, 3D: \(in3D)")
                 XCTAssertEqual(tracking.camera.state, .on)
             }
-            app.paths[.map].removeLast()
+            app.path.removeLast()
             app.journeys.close() // (as its page does once it is gone)
-            app.page = .now
             await turns()
             app.showGuide("old")
             tracking.start(journeyID: "old")
             await turns()
-            XCTAssertEqual(app.mapPath.last, .tracking("old"))
+            XCTAssertEqual(app.path.last, .tracking("old"))
             XCTAssertEqual(drawn(map.host), before, "in again, 3D: \(in3D)")
             app.map.remove(map.layer)
             tracking.stop()
@@ -496,7 +495,7 @@ final class LiveSessionTests: XCTestCase {
     }
     private func goOn(_ id: String = "old") async {
         tracking.resume()
-        await until("it is opened") { app.mapPath.last == .tracking(id) }
+        await until("it is opened") { app.path.last == .tracking(id) }
         tracking.start(journeyID: id) // (as its screen does)
         XCTAssertTrue(tracking.isTracking)
     }
@@ -683,7 +682,7 @@ final class LiveSessionTests: XCTestCase {
         await until("it is asked for by going on") { await rides.asked.count == 2 }
         await rides.tell(later)
         await rides.answerLast()
-        await until("it is opened") { app.mapPath.last == .tracking("old") }
+        await until("it is opened") { app.path.last == .tracking("old") }
         await rides.tell(over)
         await rides.answer()
         await turns()
@@ -1122,7 +1121,7 @@ final class LiveSessionTests: XCTestCase {
                            to: Fx.call(5, "Nowhere", id: "st:Parentch:1:sloid:99999", arr: UInt32(t + 3000), pos: Town.at(90_000, 0)))
         app.journeys.showOnboard(.init(journey: Journey(Fx.journey("a", [
             Fx.walk(.access, dep: UInt32(t - 600), arr: UInt32(t - 60), metres: 340, geometry: Polyline.encode([start, bern]), from: start, to: bern), ride,
-        ])), vias: []))
+        ])), via: nil))
         tracking.start(journeyID: "a")
         await until("it is asked for") { await gate.asked == ["ways"] }
         XCTAssertEqual(tracking.trip?.steps[0].isStations, false)
@@ -1169,7 +1168,7 @@ final class LiveSessionTests: XCTestCase {
                            to: Fx.call(5, "Nowhere", id: "st:Parentch:1:sloid:99999", arr: UInt32(t + 3000), pos: Town.at(90_000, 0)))
         app.journeys.showOnboard(.init(journey: Journey(Fx.journey("a", [
             Fx.walk(.access, dep: UInt32(t - 600), arr: UInt32(t - 60), metres: 340, geometry: Polyline.encode([start, bern]), from: start, to: bern), ride,
-        ])), vias: []))
+        ])), via: nil))
         tracking.start(journeyID: "a")
         let leg = try XCTUnwrap(tracking.trip?.rides[0].legs[0])
         return .with { r in
@@ -1271,7 +1270,7 @@ final class LiveSessionTests: XCTestCase {
         live.appeared()
         XCTAssertNil(live.tracking.leftOff)
         // (the app has no engine here: it goes on as it was kept)
-        await until("it is opened") { app.mapPath.last == .tracking("old") }
+        await until("it is opened") { app.path.last == .tracking("old") }
         XCTAssertFalse(live.tracking.isGone)
     }
 
@@ -1500,7 +1499,7 @@ final class LiveSessionTests: XCTestCase {
         tracking.start(journeyID: "b")
         XCTAssertFalse(tracking.canGoBack)
         tracking.camera.pause()
-        XCTAssertEqual(tracking.canGoBack, app.location.isAuthorized && app.location.isPrecise)
+        XCTAssertTrue(tracking.canGoBack, "also without a position: the map goes to where the trip is")
 
         list("a", in: 3.0 / 60, walk: 200)
         tracking.start(journeyID: "a")
@@ -1514,154 +1513,59 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertEqual(tracking.camera.state, .paused, "the map is still theirs")
     }
 
-<<<<<<< HEAD
-    /// The sheet of a journey, in a window of its own.
-    /// - Parameters:
-    ///   - ride: the one they are on: the sixth of seven, from Dietikon
-    ///   - left: seconds until it is over
-    private func sheetUnderWay(rides: Int = 7, on ride: Int = 5, left: Double = 300) async throws -> (window: UIWindow, live: LiveServices) {
-        let towns = ["Olten", "Aarau", "Lenzburg", "Baden", "Wettingen", "Dietikon", "Altstetten"], names = (0..<rides).map { towns[$0 % 7] + ($0 < 7 ? "" : " \($0)") } + ["Zug"]
-        // (ten minutes each)
-        let stops = names.indices.map { Town.stop(UInt32($0 + 1), names[$0], names[$0], Town.at(Double($0) * 5000, 0), at: now + Double($0 - ride - 1) * 600 + left) }
-        app.journeys.showOnboard(.init(journey: Journey(Fx.journey("a", (0..<rides).map { Town.ride("r\($0)", stops[$0], stops[$0 + 1]) })), via: nil))
-        app.page = .map
-||||||| parent of 3f1dd4d1c (Our work)
     /// The sheet of a journey of seven trains, in a window of its own: they are on the sixth, from Dietikon.
     private func sheetUnderWay() async throws -> (window: UIWindow, live: LiveServices) {
         let names = ["Olten", "Aarau", "Lenzburg", "Baden", "Wettingen", "Dietikon", "Altstetten", "Zug"]
-        // (ten minutes each, they are on the sixth)
+        // (ten minutes each)
         let stops = names.indices.map { Town.stop(UInt32($0 + 1), names[$0], names[$0], Town.at(Double($0) * 5000, 0), at: now + (Double($0) - 5.5) * 600) }
         app.journeys.showOnboard(.init(journey: Journey(Fx.journey("a", (0..<7).map { Town.ride("r\($0)", stops[$0], stops[$0 + 1]) })), via: nil))
-        app.page = .map
-=======
-    /// A part that a station's 3D view has chosen ("Done"): over with the way back to where they are, and with the guide.
-    func testAChosenPartIsOverWithTheWayBackAndWithTheGuide() async throws {
-        list("a", in: 3.0 / 60, walk: 200)
+        return try await guide()
+    }
+    /// The guide of journey "a", in a window of its own.
+    private func guide() async throws -> (window: UIWindow, live: LiveServices) {
         let live = LiveServices(app: app, notices: notices, defaults: defaults), search = SearchStore()
-        defer { live.tracking.stop() }
->>>>>>> 3f1dd4d1c (Our work)
         app.open(.tracking("a"))
-<<<<<<< HEAD
-        app.sheetHeight = 460 // (there is no sheet around it here, and the steps come up with its height)
-        let live = LiveServices(app: app, notices: notices, defaults: defaults)
-||||||| parent of 3f1dd4d1c (Our work)
-        let live = LiveServices(app: app, notices: notices, defaults: defaults)
-=======
->>>>>>> 3f1dd4d1c (Our work)
         let window = UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first))
         window.rootViewController = UIHostingController(rootView: TrackingScreen(journeyID: "a").environment(app!).environment(app.settings).environment(app.location)
             .environment(search).environment(app.journeys).outdoorStores(app).addonStores(app, search).liveStores(live))
         window.isHidden = false
         await until("it is followed") { live.tracking.currentStep != nil }
-<<<<<<< HEAD
         return (window, live)
     }
-    private func lists(in window: UIWindow) -> [UIScrollView] {
-        func all(_ v: UIView) -> [UIView] { [v] + v.subviews.flatMap(all) }
-        return all(window).compactMap { $0 as? UIScrollView }
-    }
-    /// How far the list in it is scrolled down.
-    private func scrolled(in window: UIWindow) -> CGFloat { lists(in: window).map { $0.contentOffset.y + $0.adjustedContentInset.top }.max() ?? 0 }
 
-    /// At half height too the whole journey is there, at the step under way, and it scrolls to its end; what to do now stays over it.
+    /// The whole journey is there, with what to do now over it and what can be done at its foot.
     func testWhatTheSheetShowsUnderWay() async throws {
         VoiceOverTree.read(true)
         defer { VoiceOverTree.read(false) }
         let (window, live) = try await sheetUnderWay()
         defer { live.tracking.stop(); window.isHidden = true }
-        func shows(_ name: String) -> Bool { VoiceOverTree.labels(in: window).contains { $0.contains(name) } }
-        await until("the lowest height is there") { !lists(in: window).isEmpty && lists(in: window).allSatisfy { !$0.isScrollEnabled } }
-        XCTAssertFalse(shows("Aarau"), "at the lowest height only what to do now")
-        await until("the list waits at the step under way") { scrolled(in: window) > 200 }
-
-        app.detent = .half
-        await until("the whole journey is there") { shows("Aarau") && shows("Zug") }
-        await until("it scrolls") { lists(in: window).contains { $0.isScrollEnabled } }
-        try await Task.sleep(for: .seconds(1))
-        let half = scrolled(in: window)
-        XCTAssertGreaterThan(half, 200, "it is at the step under way")
-        app.detent = .large
-        try await Task.sleep(for: .seconds(1.5))
-        XCTAssertEqual(scrolled(in: window), half, accuracy: 40, "and there at full height too")
-
-        // a part that a station's 3D view has chosen ("Done"): over with the way back to where they are, and with the guide
-||||||| parent of 3f1dd4d1c (Our work)
-        return (window, live)
+        func labels() -> [String] { VoiceOverTree.labels(in: window) }
+        await until("the whole journey is there") { ["Olten", "Aarau", "Zug"].allSatisfy { name in labels().contains { $0.contains(name) } } }
+        await until("what to do now is there") { live.tracking.guidance.map { labels().contains($0.spoken) } == true }
+        XCTAssertTrue(labels().contains("Stop following the trip"))
+        XCTAssertFalse(labels().contains("Back to where you are"), "the map is there")
+        live.tracking.camera.pause()
+        await until("the way back is offered") { labels().contains("Back to where you are") }
     }
-    private func lists(in window: UIWindow) -> [UIScrollView] {
-        func all(_ v: UIView) -> [UIView] { [v] + v.subviews.flatMap(all) }
-        return all(window).compactMap { $0 as? UIScrollView }
-    }
-    /// How far the list in it is scrolled down.
-    private func scrolled(in window: UIWindow) -> CGFloat { lists(in: window).map { $0.contentOffset.y + $0.adjustedContentInset.top }.max() ?? 0 }
 
-    /// Pulled up, the list glides to the step under way. Made small before that, on the way or just after it, the sheet has the step alone from its top,
-    /// and it stays there.
-    func testTheSheetMadeSmallWhileItsListGlides() async throws {
+    /// With the location off that is said once, over the steps, with the way to change it.
+    func testThatTheLocationIsOffIsSaidOverTheSteps() async throws {
         VoiceOverTree.read(true)
         defer { VoiceOverTree.read(false) }
         let (window, live) = try await sheetUnderWay()
         defer { live.tracking.stop(); window.isHidden = true }
-        func isRight() -> Bool { abs(scrolled(in: window)) < 5 && !VoiceOverTree.labels(in: window).contains { $0.contains("Aarau") } }
-        app.detent = .half
-        await until("the step under way is there") { isRight() }
-        var wrong: [String] = []
-        // (milliseconds after it was pulled up, and after the list has begun to glide)
-        for (glides, ms) in [(false, 0), (false, 150), (false, 330), (false, 350), (true, 0), (true, 30), (true, 80), (true, 150), (true, 250), (true, 400), (true, 620), (true, 660), (true, 700), (true, 740), (true, 780),
-                             (true, 1500)] {
-            app.detent = .large
-            if glides { await until("the list glides") { scrolled(in: window) > 1 } }
-            try await Task.sleep(for: .milliseconds(ms))
-            let from = scrolled(in: window)
-            app.detent = .half
-            for _ in 0..<150 where !isRight() { try await Task.sleep(for: .milliseconds(10)) }
-            try await Task.sleep(for: .milliseconds(500))
-            if !isRight() { wrong.append("\(ms) ms after it \(glides ? "glides" : "is up"), at \(Int(from)): now at \(Int(scrolled(in: window)))") }
-        }
-        XCTAssertEqual(wrong, [])
+        app.location.changed(.denied, isPrecise: true)
+        func at(_ text: String) -> [Int] { let all = VoiceOverTree.labels(in: window); return all.indices.filter { all[$0].contains(text) } }
+        await until("it is told") { !at("Location is off").isEmpty && !at("Turn it on in Settings").isEmpty }
+        XCTAssertEqual(at("Location is off").count, 1)
+        XCTAssertLessThan(try XCTUnwrap(at("Turn it on in Settings").first), try XCTUnwrap(at("Zug").last))
     }
 
-    /// The list goes to its top by itself, but not out of the hand of who takes it meanwhile; let go, it does so again the next time.
-    func testTheListStaysInTheHandThatTookIt() async throws {
-        let (window, live) = try await sheetUnderWay()
+    /// A part that a station's 3D view has chosen ("Done"): over with the way back to where they are, and with the guide.
+    func testAChosenPartIsOverWithTheWayBackAndWithTheGuide() async throws {
+        list("a", in: 3.0 / 60, walk: 200)
+        let (window, live) = try await guide()
         defer { live.tracking.stop(); window.isHidden = true }
-        for isTaken in [true, false] {
-            app.detent = .large
-            await until("the list is at the step under way") { scrolled(in: window) > 500 }
-            try await Task.sleep(for: .seconds(1))
-            app.detent = .half
-            await until("it is at its top") { abs(scrolled(in: window)) < 5 }
-            try await Task.sleep(for: .milliseconds(100)) // (a finger from before it moved does not count: that one pulled the sheet)
-            let list = try XCTUnwrap(lists(in: window).max { $0.contentSize.height < $1.contentSize.height })
-            if isTaken { list.delegate?.scrollViewWillBeginDragging?(list) }
-            list.contentOffset.y += 60
-            try await Task.sleep(for: .milliseconds(700))
-            XCTAssertEqual(scrolled(in: window), isTaken ? 60 : 0, accuracy: 5, isTaken ? "it was taken" : "nobody took it")
-            if isTaken { list.delegate?.scrollViewDidEndDragging?(list, willDecelerate: false) }
-        }
-    }
-
-    /// At half height the sheet has the step under way alone; pulled up the whole journey, at that step.
-    func testWhatTheSheetShowsUnderWay() async throws {
-        VoiceOverTree.read(true)
-        defer { VoiceOverTree.read(false) }
-        let (window, live) = try await sheetUnderWay()
-        defer { live.tracking.stop(); window.isHidden = true }
-        func shows(_ name: String) -> Bool { VoiceOverTree.labels(in: window).contains { $0.contains(name) } }
-        app.detent = .half
-        await until("the step under way is there") { shows("Dietikon") }
-        XCTAssertFalse(shows("Aarau"))
-        app.detent = .large
-        await until("the whole journey is there") { shows("Aarau") && shows("Dietikon") }
-        await until("it is at the step under way") { scrolled(in: window) > 200 }
-        app.detent = .half
-        await until("that step alone again") { !shows("Aarau") }
-        // (made small while the list still glides to the step under way)
-        await until("it is seen from its top, not from \(scrolled(in: window))") { scrolled(in: window) < 5 }
-
-        // a part that a station's 3D view has chosen ("Done"): over with the way back to where they are, and with the guide
-=======
->>>>>>> 3f1dd4d1c (Our work)
         live.tracking.camera.pause()
         app.journeys.focusedPart = 1
         try await Task.sleep(for: .milliseconds(200))
@@ -1671,106 +1575,6 @@ final class LiveSessionTests: XCTestCase {
         app.journeys.focusedPart = 1
         window.rootViewController = UIViewController()
         await until("and after the guide") { app.journeys.focusedPart == nil }
-    }
-
-    /// At rest the step under way is seen from its first line on: the ring and the time in it begin under what to do now, and under the list's fading edge.
-    /// The rows over it become higher and lower with the text here, as they do when a delay comes in.
-    func testTheStepUnderWayIsSeenFromItsFirstLine() async throws { try await firstLines() }
-    func testTheStepUnderWayIsSeenFromItsFirstLineOnASmallIPhone() async throws { try await firstLines(CGRect(x: 0, y: 0, width: 375, height: 667)) }
-
-    private func firstLines(_ screen: CGRect? = nil) async throws {
-        VoiceOverTree.read(true)
-        defer { VoiceOverTree.read(false) }
-        let (window, live) = try await sheetUnderWay(rides: 14, on: 4)
-        defer { live.tracking.stop(); window.isHidden = true }
-        if let screen { window.frame = screen }
-        app.detent = .half
-        await stands("Wettingen", in: window, "at half height")
-        window.traitOverrides.preferredContentSizeCategory = .extraExtraExtraLarge
-        await stands("Wettingen", in: window, "at half height with large text")
-        live.tracking.look(at: StepFocus(step: 12))
-        await stands("Altstetten", in: window, "the one that was tapped")
-        live.tracking.look(at: nil)
-        window.traitOverrides.preferredContentSizeCategory = .large
-        await stands("Wettingen", in: window, "with the text as it was")
-        app.detent = .large
-        await stands("Wettingen", in: window, "as far up as it goes")
-        for size in [UIContentSizeCategory.accessibilityLarge, .large] {
-            window.traitOverrides.preferredContentSizeCategory = size
-            await stands("Wettingen", in: window, "\(size.rawValue)")
-        }
-        app.detent = .half
-        await stands("Wettingen", in: window, "at half height again")
-    }
-
-    /// The next one too, once the trip has come to it.
-    func testAStepReachedOnTheWayIsSeenFromItsFirstLine() async throws {
-        VoiceOverTree.read(true)
-        defer { VoiceOverTree.read(false) }
-        let (window, live) = try await sheetUnderWay(rides: 14, on: 4, left: 15)
-        defer { live.tracking.stop(); window.isHidden = true }
-        app.detent = .half
-        await until("the list is at the one before") { scrolled(in: window) > 200 }
-        for _ in 0..<300 where live.tracking.currentStep != 10 { try await Task.sleep(for: .milliseconds(100)) }
-        XCTAssertEqual(live.tracking.currentStep, 10, "the next train is under way")
-        await stands("Dietikon", in: window, "after")
-    }
-
-    /// The ring of the ride from `station` comes to stand right under the list's fading edge, and stays there.
-    private func stands(_ station: String, in window: UIWindow, _ what: String, line: UInt = #line) async {
-        /// From the lower edge of what stands over the list.
-        func gap() -> CGFloat? {
-            guard let list = lists(in: window).max(by: { $0.contentSize.height < $1.contentSize.height }) else { return nil }
-            let edge = list.convert(list.bounds, to: nil).minY + list.adjustedContentInset.top, all = VoiceOverTree.frames(in: window)
-            guard let row = all.first(where: { $0.name == station || $0.name.hasPrefix(station + ",") })?.frame else { return nil }
-            return all.filter { $0.name == "Bus" }.map(\.frame.minY).min { abs($0 - row.minY) < abs($1 - row.minY) }.map { $0 - edge }
-        }
-        var last: CGFloat?, same = 0
-        for _ in 0..<100 where same < 6 {
-            try? await Task.sleep(for: .milliseconds(200))
-            let now = gap()
-            same = now != nil && now == last && (10...24).contains(now!) ? same + 1 : 0
-            last = now
-        }
-        XCTAssertGreaterThanOrEqual(last ?? -1000, 10, "\(what): under the edge", line: line)
-        XCTAssertLessThanOrEqual(last ?? 1000, 24, "\(what): too far down", line: line)
-    }
-
-    /// With the location off that is told with what to do now at the lowest height, which has room for both; at half height all of it after the journey.
-    func testThatTheLocationIsOffFitsTheLowestHeight() async throws {
-        VoiceOverTree.read(true)
-        defer { VoiceOverTree.read(false) }
-        let (window, live) = try await sheetUnderWay()
-        defer { live.tracking.stop(); window.isHidden = true }
-        app.location.changed(.denied, isPrecise: true)
-        func says(_ text: String) -> Bool { VoiceOverTree.labels(in: window).contains { $0.contains(text) } }
-        await until("it is told") { says("Location is off") && says("Turn it on in Settings") }
-        XCTAssertFalse(says("While your iPhone is locked"))
-        await until("the lowest height has grown for it") { app.nowHeight > 150 }
-        XCTAssertLessThanOrEqual(app.nowHeight + PresentationDetent.nowFoot, PresentationDetent.nowMost)
-        app.detent = .half
-        await until("all of it after the journey") { says("While your iPhone is locked") && says("Zug") }
-        let labels = VoiceOverTree.labels(in: window)
-        XCTAssertEqual(labels.filter { $0.contains("Location is off") }.count, 1)
-        XCTAssertGreaterThan(try XCTUnwrap(labels.firstIndex { $0.contains("Location is off") }), try XCTUnwrap(labels.lastIndex { $0.contains("Zug") }))
-    }
-
-    /// A tapped step is the one the list goes to, with all the others still there.
-    func testATappedStepIsInView() async throws {
-        VoiceOverTree.read(true)
-        defer { VoiceOverTree.read(false) }
-        let (window, live) = try await sheetUnderWay()
-        defer { live.tracking.stop(); window.isHidden = true }
-        app.detent = .large
-        await until("the list is at the step under way") { scrolled(in: window) > 200 }
-        try await Task.sleep(for: .seconds(1))
-        let there = scrolled(in: window)
-        live.tracking.look(at: StepFocus(step: 1))
-        XCTAssertEqual(app.detent, .half)
-        await until("it goes to the one tapped") { scrolled(in: window) < there - 100 }
-        XCTAssertTrue(VoiceOverTree.labels(in: window).contains { $0.contains("Zug") }, "the rest is there")
-        live.tracking.look(at: nil)
-        await until("and back") { abs(scrolled(in: window) - there) < 40 }
     }
 
     /// Nobody knows yet where they are: the map waits at the trip's first place, never over the whole of it, and goes once a position comes.

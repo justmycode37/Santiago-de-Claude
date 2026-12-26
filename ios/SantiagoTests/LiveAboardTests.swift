@@ -55,6 +55,8 @@ final class LiveAboardTests: XCTestCase {
         var m = board(250)
         m.wait(until: dep + 200)
         XCTAssertEqual(seqs(m), [2, 3])
+        for _ in 0..<4 { m.fix(900, -300, m.now + 5, acc: 300) }
+        XCTAssertEqual(seqs(m), [2, 3], "GPS too coarse to tell: by the live times")
         m.wait(until: dep + 700)
         XCTAssertNil(seqs(m))
         XCTAssertEqual(m.f.gotOff(now: m.now)?.stopName, "Ostring")
