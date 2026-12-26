@@ -43,6 +43,7 @@ loaded (`src/inline/look.ts` sets `<html data-look="13">` and adds `shell.css`; 
 | Search and keys | `src/shell/strip.ts`, `src/shell/keys.ts`, `src/shell/search*.ts` |
 | Connections and journeys | `src/shell/trip.ts`, `trip.css`, `src/app/sheet*.ts`, `src/app/pill.ts` |
 | The map's look | `src/app/map13*.ts`, `map13.css`, `terrain.ts`, `buildings.ts`, `overlays.ts`, `xray.ts`, `src/shell/map-buttons.ts` |
+| Vehicles and landmarks | `src/app/model-*.ts`, `models-worker.ts`, `fleet.ts`, `traffic.ts`, `vehicle-track.ts`, `vehicle-meet.ts` (`docs/models-3d.md`) |
 | Shared: ask first | `index.html`, `shell.css`, `src/main.ts`, `src/shell/frame.ts`, `pages.ts`, `menu.ts`, `icons.ts` |
 
 Each page's file has one entry, `start(host)`, called once by the frame; `strip`, `keys` and `trip` have `start()` as
@@ -156,6 +157,7 @@ which is in all three files, and leaves that line as it is:
 | Models, stations in 3D | `"Follow a train"` |
 | Search and keys | `"Menu"` |
 | The map's look | `"Photo credits"` |
+| Vehicles and landmarks | `src/app/model-*.ts`, `models-worker.ts`, `fleet.ts`, `traffic.ts`, `vehicle-track.ts`, `vehicle-meet.ts` (`docs/models-3d.md`) |
 
 A text that is there already is used as it is (search the file first: a key may be there only once). Tests go into a file
 of the piece's own, `tools/test_look_<piece>.mts`, not into `tools/test_look.mts`.
