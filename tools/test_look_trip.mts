@@ -7,6 +7,7 @@ import { calmRoute, calmSigns, walkInk } from '../src/app/route13.ts';
 import { lineColorOf } from '../src/line-colors.ts';
 import { calendarFile, fold } from '../src/shell/trip-calendar.ts';
 import { tripHeights } from '../src/shell/trip-heights.ts';
+import { nextWay } from '../src/shell/trip-next.ts';
 import { TRIP } from '../src/shell/trip-seam.ts';
 import { ROOT, SRC_URL, anyProxy, assert, deepEq, eq, fakeEl, finish, group, loadMod, test, testAsync, withGlobals, withMocks, type MockSpec } from './test-util.mts';
 const read = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8');
@@ -90,6 +91,25 @@ await testAsync('the arrival is red only where the last ride is forecast late, n
     eq(show(4, true, 180, 180), true, 'late already as it was planned');
     eq(show(4, true, -120), false, 'early');
   }));
+});
+
+group('In the place of a train that does not run');
+test('the first journey after it; else the last before it; what is there too late comes last', () => {
+  const way = (start: number, end = start + 80, runs = true) => ({ start, end, runs }), at = (...a: Parameters<typeof nextWay>) => nextWay(...a)?.start ?? null;
+  const list = [way(50), way(20), way(28), way(33, 97, false), way(40, 120, false), way(5)];
+  eq(at(list, 33, 10), 50, 'not the one before it, though that still runs');
+  eq(at(list.slice(1), 33, 10), 28, 'none after it: the last before');
+  eq(at(list, 33, 10, 110), 28, 'the one after it is there too late');
+  eq(at(list, 33, 10, 60), 50, 'all too late: as without a time');
+  eq(at(list, 33, 60), null, 'all have left');
+});
+
+group('Signs');
+test('"Platform 3 A–C" is never broken: the guide shows it in one piece, and only in the new look', () => {
+  const css = read('trip.css'), line = read('src/app/live-line.ts');
+  eq(/\.trip-sign \{[^}]*white-space: nowrap/.test(css), true);
+  const looks = line.split('\n').filter((l) => l.includes('TRIP.look') && l.includes('steer(') && /boardingSign\(|\bsign\b/.test(l));
+  eq(looks.length > 0 && looks.every((l) => l.includes('whole(')), true);
 });
 
 group('In the calendar');
