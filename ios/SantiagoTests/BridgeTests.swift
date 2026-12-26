@@ -1496,9 +1496,10 @@ struct BridgeTests {
     }
 
     /// The land comes over the edge of a landmark's road sooner than over the rails in its middle. The road's strip begins there and lies on the model's rails, too: theirs does by then, or there would be a gap in them.
-    @Test func railsGoOnWhereTheRoadsStripBegins() throws {
+    /// At its other end that strip lies over the rails the ground's picture has: they go on as far, and fade with it. A wide road's is longer than a track's own would be.
+    @Test(arguments: [7.0, 12]) func railsGoOnWhereTheRoadsStripBegins(half: Double) throws {
         let i = try Self.index([Self.across, Piece(way: 7, width: 2.4, id: 2, line: Self.across.line)]), deck = 540.5
-        let model = (0..<2).flatMap { [LandmarkIndex.End(piece: "00000001", end: $0, deck: SIMD2(7, 7), way: SIMD2(5, 5)), LandmarkIndex.End(piece: "00000002", end: $0, deck: SIMD2(1.2, 1.2), way: SIMD2(1.2, 1.2))] }
+        let model = (0..<2).flatMap { [LandmarkIndex.End(piece: "00000001", end: $0, deck: SIMD2(half, half), way: SIMD2(5, 5)), LandmarkIndex.End(piece: "00000002", end: $0, deck: SIMD2(1.2, 1.2), way: SIMD2(1.2, 1.2), on: 0.4)] }
         // (on one side from 5 m before the end on, in the middle only from the end on)
         let all = Self.layer(try Self.mesh(i, without: [1, 2], ends: model) { p in abs(p.x) > 60 ? 540.4 : abs(p.x) > 54.9 && p.y > 4 ? 540.7 : 540.2 }, .laid)
         for e in [-1.0, 1] {
@@ -1507,6 +1508,9 @@ struct BridgeTests {
             #expect(first(7) < first(3) + 0.01, "the rails' only at \(first(7))")
             let rails = all.filter { $0.v.tone == 7 + BridgeMesh.laid && $0.p.x * e > 50 && $0.p.x * e < 59.9 }
             #expect(!rails.isEmpty && rails.allSatisfy { abs($0.p.z - deck) < 0.08 }, "on the deck, not under it")
+            func last(_ way: UInt8) -> Double { all.filter { $0.v.tone == way + BridgeMesh.laid }.map { $0.p.x * e }.max()! }
+            #expect(abs(last(7) - last(3)) < 0.05 && last(3) > (half > 10 ? 78 : 70), "the road's strip ends at \(last(3)), the rails at \(last(7))")
+            #expect(all.filter { $0.v.tone == 7 + BridgeMesh.laid && abs($0.p.y) < 1.25 && $0.p.x * e > 60 && $0.p.x * e < 60 + (last(3) - 62.5) * 0.8 }.allSatisfy { $0.v.high > 95 }, "not less of them before that")
         }
     }
 

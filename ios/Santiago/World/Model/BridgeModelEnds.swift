@@ -7,14 +7,16 @@ nonisolated extension BridgeMesh {
     /// within 8 to 16. Its kerbs run together there and come down to it, the pavements fade into the land beside them, and at the end the way itself. A track does the same with its bed.
     /// Where the land beside it falls away its rim stays on what is flat: from the paint down to a rim on the slope it would go through the land's edge.
     /// Where the land is higher than the deck before its end already it begins there, on the land. Where that is a slope beside the way, or a wall, it goes into it.
-    /// - Parameter line: the survey's, on which the model was made
-    mutating func apron(_ line: Line, _ e: Int, _ model: LandmarkIndex.End, _ way: BridgeFile.Way, painted: Double) {
+    /// - Parameters:
+    ///   - line: the survey's, on which the model was made
+    ///   - under: metres a road goes over into its street there with these rails in it (`road(over:_:_:_:)`)
+    mutating func apron(_ line: Line, _ e: Int, _ model: LandmarkIndex.End, _ way: BridgeFile.Way, painted: Double, under: Double = 0) {
         let whole = line.length, at = line.at(e == 0 ? 0 : whole), back = min(8, whole), sign = e == 0 ? -1.0 : 1, out = at.d * sign, was = line.at(e == 0 ? back : whole - back).d * sign
         let turn = model.bend ?? max(-0.02, min(0.02, atan2(was.x * out.y - was.y * out.x, simd_dot(was, out)) / max(4, back))), on = model.on ?? 0, rise = model.rise.flatMap { $0.count == 5 ? $0 : nil } ?? Array(repeating: 0, count: 5), z = at.p.z + rise[2]
         // (half as wide as the ground has it: a road between its two lines, a track without the stones beside its sleepers; one of two tramways beside each other as far as to the middle between them)
         let own: Double = painted > 0 ? painted / 2 : way == .rail ? 1.5 : way == .narrow ? 1 : way == .tram ? 1.2 : 0
         let least = SIMD2<Double>(repeating: own), half = way == .tram ? simd_max(least, simd_min(model.deck, SIMD2<Double>(repeating: 2.2))) : least
-        let stones = way == .rail || way == .narrow ? 0.25 : 0, rim: SIMD2<Double> = own > 0 ? half + (stones + 0.1) : SIMD2(repeating: 0.75), paint: SIMD2<Double> = model.way.x > 0 ? model.way - stones : half, long = min(16, max(8, 2 * (model.deck - rim).max())), one = max(1.25, long / 12)
+        let stones = way == .rail || way == .narrow ? 0.25 : 0, rim: SIMD2<Double> = own > 0 ? half + (stones + 0.1) : SIMD2(repeating: 0.75), paint: SIMD2<Double> = model.way.x > 0 ? model.way - stones : half, long = max(under, Self.narrowing(model, rim)), one = max(1.25, long / 12)
         // (what is wider than that gets one more corner in its middle, for land that is not flat across)
         let more = own > 0 ? model.deck - paint - stones : model.deck, isWide = (left: more.x > 1.5, right: more.y > 1.5)
         /// The way's middle so many metres behind the deck's end, or before it, to the right from there, and the deck's height.
@@ -90,5 +92,26 @@ nonisolated extension BridgeMesh {
             if let before { for c in 0..<corners.count - first - 1 { quad(before + c, before + c + 1, first + c, first + c + 1) } }
             before = first
         }
+    }
+
+    /// Metres within which a deck becomes as wide as what goes on behind it, `rim` from its middle.
+    private static func narrowing(_ model: LandmarkIndex.End, _ rim: SIMD2<Double>) -> Double { min(16, max(8, 2 * (model.deck - rim).max())) }
+
+    /// Metres from the end of a landmark's rails to that of the strip of a road they lie in: it covers the rails the ground's picture has there, and only where it fades are they seen. So these go on as far, and fade with it.
+    func road(over p: BridgeFile.Piece, _ e: Int, _ model: LandmarkIndex.End, _ ends: [UInt64: LandmarkIndex.End]) -> Double {
+        guard p.way == .tram else { return 0 }
+        let file = index.file, k = file.points[e == 0 ? p.points.lowerBound : p.points.upperBound - 1], tip = SIMD2(point(k).x, point(k).y), far = SIMD2(repeating: 12.0)
+        var most = 0.0
+        index.pieces(from: frame.place(tip - far), to: frame.place(tip + far)) { i in
+            let r = file.pieces[i], painted = Self.painted(r)
+            guard painted > 0 else { return }
+            for g in 0..<2 {
+                guard let end = ends[LandmarkIndex.End.key(r.id, g)] else { continue }
+                let line = Line(r.points.map { point(file.points[$0]) }, [.zero]), at = line.at(g == 0 ? 0 : line.length), out = at.d * (g == 0 ? -1 : 1), off = tip - SIMD2(at.p.x, at.p.y), along = simd_dot(off, out), right = simd_dot(off, SIMD2(out.y, -out.x))
+                guard abs(along) < 6, right > -end.deck.x, right < end.deck.y else { continue }
+                most = max(most, Self.narrowing(end, SIMD2(repeating: painted / 2 + 0.1)) + (end.on ?? 0) - along - (model.on ?? 0))
+            }
+        }
+        return most
     }
 }

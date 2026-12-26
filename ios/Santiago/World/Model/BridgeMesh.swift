@@ -220,7 +220,7 @@ nonisolated struct BridgeMesh {
         guard (rest.line.length >= Self.long) == plan.isLong else { return }
         for e in 0..<2 {
             if let model = ends[LandmarkIndex.End.key(p.id, e)], rest.lands[e] || isNear(rest.line, e) {
-                apron(Line(p.points.map { point(index.file.points[$0]) }, [.zero]), e, model, p.way, painted: painted)
+                apron(Line(p.points.map { point(index.file.points[$0]) }, [.zero]), e, model, p.way, painted: painted, under: road(over: p, e, model, ends))
                 continue
             }
             guard rest.lands[e] else { continue }
