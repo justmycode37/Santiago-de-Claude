@@ -177,12 +177,12 @@ struct TourFilmTests {
                 let own = t.at.flatMap { FilmTrack(tracks, at: $0, toward: (t.toward ?? shot.toward) + (t.against == true ? 180 : 0)) } ?? way
                 return (t, own, make)
             }
-            // (the houses over what is cut open)
+            // (the houses over what is cut open: by their place, with a number none of them has)
             var cut: FilmCut?
             if let w = shot.walk {
                 cut = try FilmCut(w, toward: shot.toward, main.picture.renderer.gpu.device)
                 let axis = FilmAxis(toward: shot.toward), c = [[0, 2], [1, 2], [1, 3], [0, 3]].map { axis.back(SIMD2(w.clear[$0[0]], w.clear[$0[1]])) }
-                for s in sides { s.picture.renderer.context.replace(["film"], by: Footprint(LocalFrame(CLLocationCoordinate2D(latitude: shot.at[0], longitude: shot.at[1])), [(c[0], c[1], c[2]), (c[0], c[2], c[3])])) }
+                for s in sides { s.picture.renderer.context.replace(["ID_00000000-F11D"], by: Footprint(LocalFrame(CLLocationCoordinate2D(latitude: shot.at[0], longitude: shot.at[1])), [(c[0], c[1], c[2]), (c[0], c[2], c[3])])) }
             }
             /// Where all is at a moment: both cameras, and the lamps.
             func stage(_ t: Double) -> (cameras: [MapCamera], eyes: [(at: CLLocationCoordinate2D, sea: Double)], lamps: () -> [TourFilmFinish.Lamp]) {
