@@ -22,6 +22,8 @@ protocol WorldPart: AnyObject {
     /// Pipelines and what else takes time. Once, before the first frame the part is in, away from the main thread where it can be.
     /// One that throws is left out, and the rest of the world goes on.
     func build(_ gpu: WorldGPU) async throws
+    /// Needed for the first picture of the world: built ahead of the rest (`WorldRenderer`).
+    var isFirst: Bool { get }
     /// Chooses what is drawn, at the start of each frame: at most 0.3 ms, and nothing allocated.
     /// - Returns: whether another frame has to follow although the map stands still (something is still arriving or moving)
     func prepare(_ frame: WorldFrame, _ world: WorldContext) -> Bool
@@ -47,6 +49,7 @@ protocol WorldPart: AnyObject {
 
 extension WorldPart {
     func build(_ gpu: WorldGPU) async throws {}
+    var isFirst: Bool { false }
     func before(_ commands: any MTLCommandBuffer, _ frame: WorldFrame, _ world: WorldContext) {}
     func over(_ encoder: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ world: WorldContext, _ map: WorldOver) {}
     func shrink() {}

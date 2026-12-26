@@ -35,7 +35,7 @@ def build(b):
                 w = next((w for c, w in BROAD.items() if u < c < v), None) if b.lod < 2 else None
                 if w: r = lambda d: 3.0 + 0.026 * d; m.shaft(b, [(k, w[0] - 0.02 * (z(s) - k), w[1] + 0.02 * (z(s) - k), -r(z(s) - k), r(z(s) - k)) for k in (g, z(s) - 0.3)], STONE)
     with b.part('ends'):
-        m.dam(b, m.s0, SOUTH[0][0], HALF, HALF, top, STONE); m.dam(b, NORTH[-1][1], m.s1, HALF, HALF, top, STONE)
+        m.dam(b, m.s0 + 0.05, SOUTH[0][0], HALF, HALF, top, STONE); m.dam(b, NORTH[-1][1], m.s1 - 0.05, HALF, HALF, top, STONE)
     with b.part('river piers'):
         for back, seat, d, k in ((166.1, 171.05, 8.4, 1), (262.9, 257.95, 9.5, -1)):
             s = (back + seat) / 2; t = z(s) - d; g = m.ground(s, 0, 6, 10) - 2.5; f = lambda h: 3.75 + 0.035 * (t - h)

@@ -1,6 +1,7 @@
 // LOGIC_TEST
 import CoreLocation
 import Foundation
+import Metal
 import simd
 import Testing
 @testable import Santiago
@@ -57,6 +58,21 @@ struct LandmarkFileTests {
         }
     }
 
+    /// A model is left out when its box is out of the picture: the box holds all of it, so that no castle goes while its lower walls are still seen.
+    @Test(arguments: ids) func theBoxHoldsTheWholeModel(id: String) throws {
+        let e = try #require(Self.index?.landmarks.first { $0.id == id }), f = try LandmarkFile(file(id)), box = e.box(f), s = LandmarkFile.stretch(latitude: e.lat)
+        var low = SIMD3<Double>(repeating: .infinity), high = -low
+        for k in f.levels.indices {
+            for c in try f.level(k).vertices {
+                let p = SIMD3<Double>(f.middle + f.step * SIMD3<Float>(Float(c.x), Float(c.y), Float(c.z))) * SIMD3(s.x, s.y, 1)
+                (low, high) = (simd_min(low, p), simd_max(high, p))
+            }
+        }
+        for i in 0..<3 { #expect(low[i] >= box.low[i] - 0.02 && high[i] <= box.high[i] + 0.02, "\(i): \(low[i]) – \(high[i]) in \(box.low[i]) – \(box.high[i])") }
+        // Before its file is read it is only asked how far away it is.
+        #expect(e.box(nil).low.z == Double(e.foot) - 15)
+    }
+
     /// The houses under a viaduct stay: whatever stands for pieces of the bridges' file alone covers nothing.
     @Test func aBridgeHidesNoHouses() throws {
         let i = try #require(Self.index), place = Footprint(LocalFrame(CLLocationCoordinate2D(latitude: 47, longitude: 8)), [(SIMD2(0, 0), SIMD2(20, 0), SIMD2(0, 20))]), bridges = Set(try #require(BridgeFile.whole).pieces.map(\.id))
@@ -70,11 +86,174 @@ struct LandmarkFileTests {
         #expect(over > 10)
     }
 
+    /// Ways that do not lie on their model's deck: how far off they may be (nil: not compared), and why. The scripts say more (`OFF_LINE` in `ios/scripts/landmarks/models/`).
+    private nonisolated static let offTheirDeck: [UInt32: (most: Double?, why: String)] = [
+        0xDEE0E08F: (0.17, "Kornhaus: the road, over the tracks that lie in it"), 0xE2464736: (0.07, "Mittlere Brücke: a track, over its road"), 0x908B9B19: (0.07, "Mittlere Brücke: the other one"),
+        0xE9625E97: (0.13, "Wettstein: the road, under the tracks that lie in it"), 0x82E8C3DD: (0.13, "Wettstein: its second piece"),
+        0xD27EE25F: (0.26, "Wettstein: a way across to the stairs, as high as the pavement"), 0x2BF47BBF: (0.26, "Wettstein: the other one"),
+        0x9687A6B2: (0.14, "Quaibrücke: the lane on the trams' tracks"), 0x1C110C85: (0.4, "Sitter, SBB: the walk, higher at its ends in the scan"),
+        0x5E009CBC: (0.5, "Polybahn: the top of the rails, over the sleepers and the floor"), 0x49A8CAFB: (0.5, "Polybahn: where it divides"), 0x7BF199F1: (0.5, "Polybahn: the other track"),
+        0x8316CE16: (1.2, "Bietschtal: flights of stairs over each other"), 0xFD6900E1: (nil, "Grandfey: stairs that reach the walk elsewhere"), 0x25F7D5AE: (nil, "Grandfey: the other ones")]
+    /// What a bridge's model stands for beside pieces of `bridges.bin`.
+    private nonisolated static let noWay: [UInt32: String] = [0x1CE42FD2: "Mittlere Brücke: the chapel, a house"]
+
+    /// What of a model looks up, by squares of 4 m.
+    private struct Top {
+        private var up: [SIMD2<Int>: [[SIMD3<Double>]]] = [:]
+        private static let cell = 4.0
+
+        init(_ f: LandmarkFile) throws {
+            let (v, n) = try f.level(0)
+            func corner(_ k: Int) -> SIMD3<Double> { let c = v[Int(n[k])]; return SIMD3<Double>(f.middle + f.step * SIMD3<Float>(Float(c.x), Float(c.y), Float(c.z))) }
+            for t in stride(from: 0, to: n.count, by: 3) {
+                let c = [corner(t), corner(t + 1), corner(t + 2)], across = simd_cross(c[1] - c[0], c[2] - c[0])
+                guard across.z > 0.5 * simd_length(across), across.z > 1e-9 else { continue }
+                let low = simd_min(simd_min(c[0], c[1]), c[2]) / Self.cell, high = simd_max(simd_max(c[0], c[1]), c[2]) / Self.cell
+                for x in Int(low.x.rounded(.down))...Int(high.x.rounded(.down)) { for y in Int(low.y.rounded(.down))...Int(high.y.rounded(.down)) { up[SIMD2(x, y), default: []].append(c) } }
+            }
+        }
+        /// The highest face at a place that is no more than so much over it.
+        func under(_ p: SIMD3<Double>, _ over: Double) -> Double? {
+            var best: Double?
+            for c in up[SIMD2(Int((p.x / Self.cell).rounded(.down)), Int((p.y / Self.cell).rounded(.down)))] ?? [] {
+                let a = c[1] - c[0], b = c[2] - c[0], q = p - c[0], whole: Double = a.x * b.y - a.y * b.x
+                let i: Double = (q.x * b.y - q.y * b.x) / whole, j: Double = (a.x * q.y - a.y * q.x) / whole
+                guard i > -1e-6, j > -1e-6, i + j < 1 + 1e-6 else { continue }
+                let z: Double = c[0].z + i * a.z + j * b.z
+                if z < p.z + over { best = max(best ?? z, z) }
+            }
+            return best
+        }
+    }
+
+    /// Bridges with no end on the land.
+    private nonisolated static let noEnds = ["taminabruecke": "the survey has other bridges go on at both ends"]
+
+    /// Where a bridge's deck ends on the land its street, path or track goes on from edge to edge of it, as high as it is, and becomes as wide there as the ground's picture has it: measured in the app's own mesh, against the model.
+    /// (On flat land: how that lies there the app only knows when it has it.)
+    @Test func aBridgesDeckGoesOverIntoItsWay() throws {
+        let bridges = try #require(BridgeTests.whole), list = try #require(Self.index), ends = list.ends, pieces = Dictionary(bridges.file.pieces.indices.map { (bridges.file.pieces[$0].id, $0) }) { a, _ in a }
+        var before = SIMD2<Double>.zero, after = SIMD2<Double>.zero, count = 0, none = 0, with: Set<String> = []
+        for e in list.landmarks where e.bridge == true {
+            #expect(e.ends?.isEmpty == false || Self.noEnds[e.id] != nil, "\(e.id): the app does not know where its deck ends, which would be a straight cut: make the list anew (`make.index()`, ios/docs/landmarks.md)")
+            let f = try LandmarkFile(file(e.id)), s = LandmarkFile.stretch(latitude: f.origin.latitude), frame = LocalFrame(f.origin), top = try Top(f)
+            for end in e.ends ?? [] {
+                let id = try #require(UInt32(end.piece, radix: 16)), n = try #require(pieces[id]), p = bridges.file.pieces[n]
+                // (a funicular's deck stays as steep and as high as it was measured, and ends in its station)
+                guard !p.isFunicular else { continue }
+                let key = try #require(bridges.cells.first { $0.value.pieces.contains { Int($0) == n } }?.key), points = bridges.file.points[p.points]
+                func place(_ q: BridgeFile.Point) -> SIMD2<Double> { frame.metres(BridgeFile.place(q)) }
+                let at = place(end.end == 0 ? points.first! : points.last!), back = place(end.end == 0 ? points[points.startIndex + 1] : points[points.endIndex - 2]), out = simd_normalize(at - back), right = SIMD2(out.y, -out.x), z = Double((end.end == 0 ? points.first! : points.last!).z) / 100
+                func deck(_ x: Double, _ inside: Double) -> Double? { let q = (at + out * ((end.on ?? 0) - inside) + right * x) / s; return top.under(SIMD3(q.x, q.y, z), 1) }
+                guard let middle = deck(0, 0.4) else { Issue.record("\(e.id) \(end.piece)/\(end.end): no deck there"); continue }
+                /// Metres from the deck's two corners to the nearest of what goes on there, and up or down to that.
+                func gap(_ ends: [UInt64: LandmarkIndex.End], _ land: Double) -> SIMD2<Double> {
+                    var laid: [(q: SIMD2<Double>, z: Double)] = [], worst = SIMD2<Double>.zero
+                    for isLong in [true, false] {
+                        let m = BridgeMesh(bridges, key, isLong: isLong, without: Set(e.replaces.map { UInt32(truncatingIfNeeded: BuildingMesh.key($0) >> 16) }), ends: ends) { _, _ in land }
+                        for k in Set(m.part(.laid).map { m.indices[$0] }) {
+                            let v = m.vertices[Int(k)], q = SIMD2(Double(v.x), Double(v.y)) * (m.step * m.frame.metre)
+                            if v.tone == p.way.rawValue | BridgeMesh.laid { laid.append((SIMD2(m.frame.x - frame.x + q.x, frame.y - m.frame.y + q.y) / frame.metre, m.base + Double(v.z) * m.step)) }
+                        }
+                    }
+                    for (x, up) in [(-end.deck.x, end.rise?[0] ?? 0), (end.deck.y, end.rise?[4] ?? 0)] {
+                        let q = at + out * (end.on ?? 0) + right * x
+                        guard let near = laid.min(by: { simd_distance($0.q, q) < simd_distance($1.q, q) }) else { return SIMD2(repeating: 999) }
+                        worst = simd_max(worst, SIMD2(simd_distance(near.q, q), abs(near.z - z - up)))
+                    }
+                    return worst
+                }
+                let was = gap([:], middle - 0.06), now = gap(ends, z + (end.rise?.min() ?? 0) - 0.06)
+                before = simd_max(before, was.x < 20 ? was : .zero); none += was.x < 20 ? 0 : 1; after = simd_max(after, now); count += 1; with.insert(e.id)
+                #expect(now.x < 0.15 && now.y < 0.05, "\(e.id) \(end.piece)/\(end.end): \(now), without the model's numbers \(was)")
+                // What the list says of the deck is so in the model: it reaches as far as that. (A parapet on its edge is looked past, and a slit beside a rail.)
+                for (x, up) in [(-end.deck.x, end.rise?[0] ?? 0), (end.deck.y, end.rise?[4] ?? 0)] {
+                    let off = [0.2, 0.4].map { inside -> Double in
+                        let q = (at + out * ((end.on ?? 0) - 0.4) + right * (x < 0 ? x + inside : x - inside)) / s
+                        return abs((top.under(SIMD3(q.x, q.y, middle), 0.45) ?? -99) - z - up)
+                    }
+                    #expect(off.min()! < 0.3, "\(e.id) \(end.piece)/\(end.end): \(off) m off \(up), beside its edge \(x) m to the right")
+                }
+            }
+        }
+        print("ENDS \(count) of \(with.count) bridges: at most \(before.x) m beside a deck's corner and \(before.y) m over or under it before, and nothing at \(none); \(after.x) m and \(after.y) m now")
+        #expect(count > 30)
+    }
+
+    /// Trains, buses and walkers take their height from `bridges.bin`, a model has its deck in its own file: made on another day, the two would lie apart, and a tram would run in the air or in the stone.
+    /// Every 2 m along each way a model stands for, the first face that looks up from 2.5 m over the way downwards lies within 5 cm of it, as `check.py` had it when the model was made.
+    /// (Not the last 24 m before an end where nothing goes on: there both come to the land, which is not in the app. Of a piece no longer than that its middle counts, where they do not yet.)
+    @Test func aBridgesDeckLiesOnItsLine() throws {
+        let bridges = try #require(BridgeFile.whole), pieces = Dictionary(grouping: bridges.pieces.indices) { bridges.pieces[$0].id }
+        var compared = 0
+        for e in try #require(Self.index).landmarks where e.bridge == true {
+            let f = try LandmarkFile(file(e.id)), s = LandmarkFile.stretch(latitude: f.origin.latitude), frame = LocalFrame(f.origin), top = try Top(f)
+            func deck(_ p: SIMD3<Double>) -> Double? { top.under(p, 2.5) }
+            for id in e.replaces.map({ UInt32(truncatingIfNeeded: BuildingMesh.key($0) >> 16) }) where Self.noWay[id] == nil {
+                let name = String(id, radix: 16, uppercase: true), other = Self.offTheirDeck[id]
+                #expect(pieces[id] != nil, "\(e.id): \(name) is no piece of bridges.bin any more")
+                guard let most = other == nil ? 0.05 : other?.most else { continue }
+                for k in pieces[id] ?? [] {
+                    let piece = bridges.pieces[k], first: Double = piece.goesOn.first ? 0.1 : 24, last: Double = piece.goesOn.last ? 0.1 : 24
+                    var line: [SIMD3<Double>] = [], along: [Double] = []
+                    for p in bridges.points[piece.points] {
+                        let q = frame.metres(BridgeFile.place(p)) / s
+                        along.append(line.last.map { along[along.count - 1] + simd_distance(SIMD2($0.x, $0.y), q) } ?? 0)
+                        line.append(SIMD3(q.x, q.y, Double(p.z) / 100))
+                    }
+                    var worst = (off: 0.0, at: 0.0)
+                    let whole = along[along.count - 1], places = whole - last > first ? Array(stride(from: first, through: whole - last, by: 2)) : [whole / 2]
+                    for at in places {
+                        let i = max(1, along.firstIndex { $0 >= at } ?? line.count - 1), t: Double = (at - along[i - 1]) / (along[i] - along[i - 1])
+                        let p = line[i - 1] + (line[i] - line[i - 1]) * t, off: Double = (deck(p) ?? p.z - 99) - p.z
+                        if abs(off) > abs(worst.off) { worst = (off, at) }
+                        compared += 1
+                    }
+                    #expect(abs(worst.off) <= most, "\(e.id): the deck lies \(worst.off) m over \(name), \(Int(worst.at)) m along it, at most \(most): make the model anew (ios/docs/landmarks.md, Bridges)")
+                }
+            }
+        }
+        #expect(compared > 3000)
+    }
+
     /// What runs over a bridge is painted by name, in the tones of all bridges: a name nobody has would leave a road in those of a wall.
-    @Test func whatRunsOverABridgeHasItsTone() throws {
+    @Test func whatRunsOverABridgeHasItsTone() async throws {
         let names = try #require(Self.index).materials.map(\.name)
-        for w in LandmarkIndex.ways { #expect(names.contains(w), "\(w)") }
-        #expect(WorldShaders.common.contains("kBed = 1, kRail = 2, kRoad = 3, kRoadEdge = 4, kMotorway = 5") && LandmarkIndex.ways == ["ballast", "rail", "road", "road-edge", "motorway"])
+        // The name in a model, the one in the shader of the bridges built from the survey, and what that paints there on a light and on a dark map.
+        let rows: [(String, String, Float, Float)] = [("ballast", "kBed", 0.78, 0.145), ("rail", "kRail", 0.64, 0.55), ("road", "kRoad", 1, 0.22), ("road-edge", "kRoadEdge", 0.808, 0.065), ("motorway", "kMotorway", 1, 0.267),
+                                                      ("motorway-edge", "kMotorwayEdge", 0.737, 0.065), ("rail-in-road", "kRailInRoad", 0.68, 0.45)]
+        #expect(LandmarkIndex.ways == rows.map(\.0))
+        for r in rows { #expect(names.contains(r.0) && BridgeShader.source.contains(r.1), "\(r.0)") }
+        let ours = rows.indices.map { "wayTone(\($0 + 1), false).x, wayTone(\($0 + 1), true).x" }, theirs = rows.map { "wayTone(\($0.1), false).x, wayTone(\($0.1), true).x" }
+        let tones = try await shaded((ours + theirs).joined(separator: ", "), count: rows.count * 4), wanted = rows.flatMap { [$0.2, $0.3] }
+        #expect(tones == wanted + wanted)
+    }
+
+    /// A bridge's walls are lighter than a house's on a dark map only: over the aerial pictures it has its own colours, with a dark phone too.
+    @Test func aBridgesWallsAreLighterOnADarkMapOnly() async throws {
+        for (dark, satellite, times) in [(0, 0, 1), (1, 0, 1.45), (0, 1, 1), (1, 1, 1)] as [(Float, Float, Float)] {
+            var u = WorldUniforms()
+            (u.dark, u.satellite, u.wall) = (dark, satellite, SIMD4(0.2, 0.2, 0.2, 1))
+            let wall = try await shaded("bridgeWall(w).x", count: 1, u)
+            #expect(abs(wall[0] - 0.2 * times) < 1e-5, "dark \(dark), satellite \(satellite)")
+        }
+    }
+
+    /// Numbers as the shaders have them. - Parameter values: Metal, with commas between them
+    private func shaded(_ values: String, count: Int, _ uniforms: WorldUniforms = WorldUniforms()) async throws -> [Float] {
+        let device = try #require(MTLCreateSystemDefaultDevice())
+        let l = try await device.makeLibrary(source: WorldShaders.common + "kernel void values(device float* out [[buffer(0)]], constant World& w [[buffer(1)]]) { const float v[] = {\(values)}; for (int i = 0; i < \(count); i++) out[i] = v[i]; }", options: nil)
+        let state = try await device.makeComputePipelineState(function: try #require(l.makeFunction(name: "values")))
+        let c = try #require(device.makeCommandQueue()?.makeCommandBuffer()), e = try #require(c.makeComputeCommandEncoder()), out = try #require(device.makeBuffer(length: count * 4, options: .storageModeShared))
+        var u = uniforms
+        e.setComputePipelineState(state)
+        e.setBuffer(out, offset: 0, index: 0)
+        e.setBytes(&u, length: MemoryLayout<WorldUniforms>.stride, index: 1)
+        e.dispatchThreadgroups(MTLSize(width: 1, height: 1, depth: 1), threadsPerThreadgroup: MTLSize(width: 1, height: 1, depth: 1))
+        e.endEncoding()
+        await withCheckedContinuation { done in c.addCompletedHandler { _ in done.resume() }; c.commit() }
+        let v = out.contents().bindMemory(to: Float.self, capacity: count)
+        return (0..<count).map { v[$0] }
     }
 
     @Test func aDamagedFileIsRefused() throws {

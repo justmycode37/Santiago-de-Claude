@@ -111,6 +111,9 @@ nonisolated struct LandTree: Sendable {
     private(set) var haste = 0.0
     /// How much there is of the fine strokes on rock: they go and come within half a second.
     private(set) var strokes: Float = 1
+    /// For films made frame by frame: where the eye comes past in the whole shot, on Mercator's map and metres above the sea. The land is then as fine from the first
+    /// frame to the last as the nearest of these places asks for, and never changes its shape: a level that gives way to the next shows on a cliff.
+    var path: [(x: Double, y: Double, sea: Double)] = []
     private var last = (x: 0.0, y: 0.0, time: -1.0)
     private var panDir = SIMD2<Double>.zero
 
@@ -202,6 +205,11 @@ nonisolated struct LandTree: Sendable {
         let off = max(0.25, error * strain), eye = frame.eye, anchor = frame.anchor
         let land = DatedSet.land.now, landTable = WorldIndex.app?.landTable(day: land.day, version: land.version)
         var morphParentWishes: Set<TileKey> = []
+        let stands = path.map { SIMD3(($0.x - anchor.x) / anchor.metre, (anchor.y - $0.y) / anchor.metre, frame.up($0.sea)) }
+        /// (in a film levels do not go over into each other: no parent is needed for that)
+        let blends = path.isEmpty
+        /// Something of it is nearer than `reach`: to the eye, or in a film to any place the eye comes past.
+        @inline(__always) func isWithin(_ reach: Double, _ box: Box, _ away: Double) -> Bool { stands.isEmpty ? away < reach : stands.contains { box.away($0) < reach } }
 
         // Fallback ancestor set when callers (unit tests) don't pass `LandStore.hasDescendant`.
         var fallbackAncestors: Set<TileKey>?
@@ -273,7 +281,7 @@ nonisolated struct LandTree: Sendable {
             p.place = SIMD4(Float(square.west - eye.x), Float(square.north - eye.y), Float(square.wide), Float(square.tall))
             let hang = max(0.5, Double(slot.steps.edge) * 1.5, (Double(slot.steps.most) + Double(childStep)) * 1.25, LandGrid.nominal(level) * 2.5)
             p.heights = SIMD4(Float((Double(slot.low) - frame.shift) * frame.order - eye.z), slot.range * Float(frame.order), Float(frame.order), Float(hang * frame.order))
-            let noDistanceMorph = level == Self.first || slot.aboveLevel != level - 1 || slots[LandGrid.parent(slot.key)] == nil
+            let noDistanceMorph = !blends || level == Self.first || slot.aboveLevel != level - 1 || slots[LandGrid.parent(slot.key)] == nil
             // (baked anew while it was seen, the band where it goes over grows inwards from the end of its reach: nothing jumps)
             let joined = min(1, max(0, (frame.time - slot.joined) / Self.fade))
             if joined < 1, !noDistanceMorph { moving = true }
@@ -414,7 +422,7 @@ nonisolated struct LandTree: Sendable {
             let maxVirtual = ancLevel < 15 ? 16 : Self.last
             if level >= Self.last {
                 if level <= maxVirtual {
-                    if allowPredict, level > Self.first, ancLevel != level - 1, far > Self.morphParentMargin * mine {
+                    if allowPredict, blends, level > Self.first, ancLevel != level - 1, far > Self.morphParentMargin * mine {
                         return VisitResult(state: .useAncestor, needsParent: true)
                     }
                     wishes.append(TileQueue.Wish(key: key, rank: landRank(level, away: d, box: box, frame: frame, isEssential: essential.contains(key))))
@@ -446,7 +454,7 @@ nonisolated struct LandTree: Sendable {
                 let cd = cb.away(eye)
                 let cFar = max(visBox.farAway(eye), cb.farAway(eye))
                 let st: DrawState
-                if cd < next, childExists(child) {
+                if isWithin(next, cb, cd), childExists(child) {
                     if let there = slots[child] {
                         let res = visitLoaded(there)
                         st = res.state
@@ -482,7 +490,7 @@ nonisolated struct LandTree: Sendable {
             if childNeedsParent { needsSelf = true }
             // If this tile itself will be drawn inside its distance-morph band (> 0.68 × mine), load its direct `level - 1` parent first
             // so this tile bakes once with exact morph deltas against `level - 1` (never leaving hard seams along level borders).
-            let drawnInMorphBand = needsSelf && !childNeedsParent && level <= maxVirtual && far > Self.morphParentMargin * mine
+            let drawnInMorphBand = blends && needsSelf && !childNeedsParent && level <= maxVirtual && far > Self.morphParentMargin * mine
             let deferForParent = allowPredict && drawnInMorphBand && level > Self.first && ancLevel != level - 1
             // Wish this tile if it is needed at rest (`needsSelf`) or it is an uncovered bundled z9 overview tile (0 network bytes),
             // still deferring when this tile itself is drawn in its morph band without its direct `level - 1` parent (e.g. bundled z8 before z9).
@@ -519,7 +527,7 @@ nonisolated struct LandTree: Sendable {
                 let b = sq.box(frame, qU0, qV0, qU1, qV1, distLow, distHigh), d = b.away(eye)
                 let cFar = max(visBox.farAway(eye), b.farAway(eye))
                 let st: DrawState
-                if level < Self.last, d < next, childExists(child) {
+                if level < Self.last, isWithin(next, b, d), childExists(child) {
                     if let there = slots[child] {
                         let res = visitLoaded(there)
                         st = res.state
@@ -547,7 +555,7 @@ nonisolated struct LandTree: Sendable {
             // If this tile itself has a settled leaf quadrant reaching into its distance-morph band without its direct `level - 1` parent
             // (e.g. after zooming out or out-of-order arrival), wish the missing parent so `LandStore` re-bakes its morph deltas against it.
             // Temporary ancestors waiting for finer children (`!anyOwnLeaf`) never pull extra coarse parents.
-            if anyOwnLeaf, level > Self.first {
+            if anyOwnLeaf, blends, level > Self.first {
                 let slotBox = sq.box(frame, 0, 0, 1, 1, slot.low, slot.low + slot.range)
                 if slotBox.farAway(eye) > Self.morphParentMargin * mine {
                     let parentKey = LandGrid.parent(key)
@@ -584,7 +592,7 @@ nonisolated struct LandTree: Sendable {
 
         // Slowly up, before there are too many, and more slowly down: it must not swing, and as the levels blend by distance nothing jumps.
         let before = strain, load = Double(triangles) / Double(isLight ? Budget.light.land : Self.most), least = Self.strain(haste: haste)
-        if load > 0.86 { strain = min(4, strain * (load > 0.95 ? 1.06 : 1.03)) } else if strain < least { strain = min(least, strain * 1.03) } else if load < 0.72, strain > least { strain = max(least, strain * 0.99) }
+        if !path.isEmpty { strain = 1 } else if load > 0.86 { strain = min(4, strain * (load > 0.95 ? 1.06 : 1.03)) } else if strain < least { strain = min(least, strain * 1.03) } else if load < 0.72, strain > least { strain = max(least, strain * 0.99) }
         // (it goes on when the map has stopped: at rest there is nothing left to change)
         if strain != before { moving = true }
     }

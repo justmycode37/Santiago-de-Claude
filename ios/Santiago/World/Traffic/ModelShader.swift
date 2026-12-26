@@ -80,7 +80,9 @@ enum ModelShader {
         o.gloss = q.material == 1 ? (q.v >> 8) / 255.0 : 0;
         // (as long as its page is not there what is painted is plain grey)
         o.plain = q.material == 0 ? unpainted(w) : float3(q.u & 255, q.u >> 8, q.v & 255) / 255;
-        if (q.material >= 2) {
+        // (4 and 5 only in the tour's film: a windscreen, and paint that shines)
+        if (q.material >= 4) o.gloss = q.material;
+        else if (q.material >= 2) {
             bool isAhead = (q.material == 2) == (turn > 0);
             o.plain = lamp(c.flags & (isAhead ? kCabFront : kTail), isAhead);
             o.gloss = 2;
@@ -93,6 +95,18 @@ enum ModelShader {
         return o;
     }
 
+    /// For the film, close by. A windscreen has the sky in it and the edge of a roof; at night a little of the light on the driver's desk. `up`: how high on the pane, 0…1.
+    /// Paint gets some of the sky where one looks along it.
+    inline float3 shining(constant World& w, float3 c, float3 n, float3 p, bool isPane, float up) {
+        float3 v = normalize(p), r = reflect(v, n);
+        float edge = pow(1 - saturate(dot(n, -v)), 4.0);
+        if (!isPane) return w.dark > 0 ? c + 0.07 * edge : mix(c, float3(0.97, 0.98, 0.99), 0.5 * edge) + 0.10 * pow(saturate(dot(r, w.sun.xyz)), 30.0);
+        if (w.dark > 0) return float3(0.020, 0.023, 0.028) + float3(0.17, 0.17, 0.165) * pow(1 - up, 2.0) + 0.05 * edge;
+        // (the roof is over the platform on the left: where the mirrored ray gets to, for each metre it rises)
+        float aside = dot(r.xy, normalize(float2(v.y, -v.x))) / max(r.z, 0.1), sky = smoothstep(-0.30, -0.22, aside + 0.10 * up);
+        return mix(mix(float3(0.13, 0.145, 0.16), float3(0.19, 0.21, 0.23), up), mix(float3(0.27, 0.32, 0.36), float3(0.68, 0.75, 0.80), up), sky) + 0.25 * edge;
+    }
+
     struct Drawn { float4 colour [[color(0)]]; uint samples [[sample_mask]]; };
 
     fragment Drawn modelFragment(Seen in [[stage_in]], constant World& w [[buffer(0)]], Pages pages [[texture(4)]]) {
@@ -102,7 +116,8 @@ enum ModelShader {
         uint page = uint(max(in.page, 0));
         float4 t = pages[page / kLayers].sample(paints, in.uv, page % kLayers);
         if (in.page >= 0) { c = t.rgb; glass = t.a; }
-        c = in.gloss > 1 ? c : painted(w, mix(unpainted(w), c, in.fresh), glass, n, in.p, in.open);
+        c = in.gloss > 1 && in.gloss < 4 ? c : painted(w, mix(unpainted(w), c, in.fresh), glass, n, in.p, in.open);
+        if (in.gloss > 3) c = shining(w, c, n, in.p, in.gloss < 4.5, in.open);
         return { float4(hazed(w, c, in.p), 1), samplesOf(in.there, in.at) & partOf(in.mix, in.at) };
     }
 

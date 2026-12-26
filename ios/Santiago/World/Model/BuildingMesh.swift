@@ -57,7 +57,7 @@ nonisolated struct BuildingMesh: Sendable {
     var keys: [UInt64] = [], middles: [SIMD2<Float>] = []
 
     /// A new number makes the phone decode its tiles again.
-    static let version = 13
+    static let version = 14
     static let foot = 0.3
     /// Walls go on this far under the ground, metres: the land is drawn a little higher or lower than it is.
     static let below = 12.0
@@ -204,8 +204,8 @@ nonisolated struct BuildingMesh: Sendable {
                                 let s0 = starts[b], s1 = starts[b + 1]
                                 guard s0 < s1 else { continue }
                                 let kind = b < kindArr.count ? kindArr[b] : nil
-                                let stands = kind.map { !Self.onPosts.contains($0) } ?? true
                                 let isCanopy = kind.map { Self.canopies.contains($0) } ?? false
+                                let isBridge = kind.map { Self.bridges.contains($0) } ?? false
                                 let top = b < topArr.count ? topArr[b] : nil
                                 let keyVal = Self.key(b < nameArr.count ? nameArr[b] : nil)
                                 let triCount = s1 - s0
@@ -213,7 +213,7 @@ nonisolated struct BuildingMesh: Sendable {
                                 try build.add(
                                     xyz: xp.baseAddress!, xyzQ: xqp.baseAddress!, corners: cp.baseAddress!, sorted: sp.baseAddress! + s0, triCount: triCount,
                                     under: triCount * 3 < 60_000 ? roofs : nil, roofsPtr: roofsPtr,
-                                    key: keyVal, stands: stands, isCanopy: isCanopy, top: top, ground: grounds(b), into: &self
+                                    key: keyVal, isBridge: isBridge, isCanopy: isCanopy, top: top, ground: grounds(b), into: &self
                                 )
                             }
                         }
@@ -240,9 +240,9 @@ nonisolated struct BuildingMesh: Sendable {
         head.high = Float(highZ) / 10
     }
 
-    /// Roofs on posts, covered bridges: they do not reach the ground.
+    /// Roofs on posts, and covered bridges, of a river or between two houses: they do not reach the ground.
     private static let canopies: Set<String> = ["Offenes Gebaeude", "Flugdach"]
-    private static let onPosts: Set<String> = ["Offenes Gebaeude", "Flugdach", "Verbindungsbrücke", "Verbindungsbruecke", "Bruecke gedeckt", "Brücke gedeckt"]
+    private static let bridges: Set<String> = ["Verbindungsbrücke", "Verbindungsbruecke", "Bruecke gedeckt", "Brücke gedeckt"]
 
     /// The first 48 bits of "ID_XXXXXXXX-XXXX-…"; 0: none. Zero-allocation UTF-8 hex scan.
     static func key(_ name: String?) -> UInt64 {
@@ -442,7 +442,7 @@ private nonisolated struct Builder {
         under roofs: BuildingRoofs?,
         roofsPtr: UnsafePointer<Float>,
         key: UInt64,
-        stands: Bool,
+        isBridge: Bool,
         isCanopy: Bool,
         top: Double?,
         ground: Double?,
@@ -462,14 +462,15 @@ private nonisolated struct Builder {
 
         // It begins above the ground where its highest point, less its own height, is above that: a roof on posts, an upper storey.
         let gap = top.flatMap { t in ground.map { t - (high.z - low.z) - $0 } } ?? 0
-        let floats = gap > BuildingMesh.foot, foot = floats ? low.z - min(gap, 40) : low.z
-        let info = BuildingInfo(foot: Float(foot - lvl), top: Float(high.z - lvl), key: UInt32(truncatingIfNeeded: key >> 16), flags: (floats || !stands ? BuildingInfo.floats : 0) | (isCanopy ? BuildingInfo.canopy : 0))
+        // (A covered bridge has nothing that goes down into the ground, whatever is known of that: its lowest corners alone would be pulled into the river, and its roof with them.)
+        let floats = isBridge || gap > BuildingMesh.foot, foot = gap > BuildingMesh.foot ? low.z - min(gap, 40) : low.z
+        let info = BuildingInfo(foot: Float(foot - lvl), top: Float(high.z - lvl), key: UInt32(truncatingIfNeeded: key >> 16), flags: (floats || isCanopy ? BuildingInfo.floats : 0) | (isCanopy ? BuildingInfo.canopy : 0))
         let middle = SIMD2(Float((low.x + high.x) / 2), Float((low.y + high.y) / 2))
 
         guard let roofs else { boxed(info, key, middle, into: &m); return }
 
         let footZ = Self.whole(foot + BuildingMesh.foot - lvl)
-        let hasFeet = try (stands && !floats && computeWallFeet(footZ: footZ))
+        let hasFeet = try !isCanopy && !floats && computeWallFeet(footZ: footZ)
 
         // Walls that nobody can see go, and those of which one sees a part stand back a little.
         placesMap.reset(minCapacity: triCount)

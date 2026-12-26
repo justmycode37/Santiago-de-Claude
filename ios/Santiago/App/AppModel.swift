@@ -96,6 +96,8 @@ final class AppModel {
     var detent: PresentationDetent = .half
     /// How much of the screen the sheet covers from below, in points; the map keeps clear of it.
     var sheetHeight: CGFloat = 0
+    /// So much of that the system adds to the height it is asked for, to keep it free at the foot: 34 points over a home indicator, none at the very lowest.
+    var sheetFoot: CGFloat = 0
     /// How high the screen is.
     var screenHeight: CGFloat = 0
     /// How much of the screen the system keeps at its foot; none on an iPhone with a home button.
@@ -132,6 +134,12 @@ final class AppModel {
     /// Asks for the tour (from Settings): Settings go down first and the tour opens once they have gone, so that the two never overlap
     /// (App/Shell/Covers.swift).
     var wantsOnboarding = false
+    /// The tour is up or about to come: the map sleeps (`MapPage`), and there is nothing of the app's own over the page.
+    var isTouring: Bool { showOnboarding || wantsOnboarding }
+    /// The tour's last button: the search is open once it has gone.
+    @ObservationIgnored var searchesAfterTour = false
+    /// What was open over the map as the tour was asked for.
+    @ObservationIgnored private var beforeTour: (map: [SheetRoute], tripFrom: AppPage?)?
     var showAR = false { didSet { if showAR, !oldValue { Haptics.answer(.open) } } }
     /// The journey the AR camera guides through (set before `showAR`); nil opens it in Scan mode.
     var arContext: ARGuidanceContext?
@@ -267,15 +275,40 @@ final class AppModel {
         let isCovered = hadPage || showSettings || showAR || showOnboarding || showMapLayers || station3D != nil || pisteMap != nil || tripSheet != nil
         (showSettings, showAR, showMapLayers, station3D, pisteMap, tripSheet) = (false, false, false, nil, nil, nil)
         menu.close()
-        if showOnboarding {
-            showOnboarding = false
-            if location.authorization == .notDetermined { askingLocation = true }
-        }
+        if showOnboarding { endTour() }
         return isCovered
     }
 
     /// The same, and waits until it has gone: iOS presents the next screen, an alert or the keyboard only then.
     func uncovered() async { if uncover() { try? await Task.sleep(for: .milliseconds(600)) } }
+
+    /// The tour comes over the page that is there. A sheet over the map has to go first: it would present the tour, and go with it. (Asked twice where one was up.)
+    func makeRoomForTour() {
+        if beforeTour == nil { beforeTour = (mapPath, tripCameFrom) }
+        freeMap(ofList: true)
+        if !mapPath.isEmpty { paths[.map] = [] }
+        // (a trip that was open there comes back: it is not over, `JourneyLinks`)
+        tripWaits = beforeTour?.map.contains(where: \.isTrip) == true
+        searching = false
+    }
+
+    /// The tour is over, or left: the app is where it was. Who has not answered yet is asked for the position by the card.
+    func endTour() {
+        wantsOnboarding = false
+        showOnboarding = false
+        if let was = beforeTour {
+            if !was.map.isEmpty { putBack(was.map, tripFrom: was.tripFrom) }
+            tripWaits = false
+        }
+        beforeTour = nil
+        if location.authorization == .notDetermined { askingLocation = true }
+    }
+
+    /// Nothing of the tour is on the screen any more.
+    func tourHasGone() {
+        if searchesAfterTour, !askingLocation { searching = true }
+        searchesAfterTour = false
+    }
 
     func openSettings(at place: SettingsPlace? = nil) {
         settingsPlace = place
@@ -288,14 +321,31 @@ final class AppModel {
     /// The first start's card about the location is up (Onboarding/LocationCard.swift).
     var askingLocation = false
 
-    /// The app is on the screen. The very first time it asks for the location with a card of its own.
-    func started() {
+    private static let tourKey = "santiago.tour.came"
+
+    /// The app is on the screen. The very first time it takes them on the tour, which asks for the location at its end; a card of its own does where something
+    /// else is wanted first.
+    /// - Parameter isOpenedFor: a link, a widget or a shortcut opened it
+    func started(isOpenedFor something: Bool = false) {
         isUp = true
         if location.isAuthorized {
             location.start()
+        } else if !Self.isTest, TourPlan.comesByItself(isUsed: UserDefaults.standard.bool(forKey: "santiago.onboarded") || UserDefaults.standard.bool(forKey: Self.tourKey),
+                                                       asksLocation: location.authorization == .notDetermined, isOpenedFor: something) {
+            UserDefaults.standard.set(true, forKey: Self.tourKey)
+            wantsOnboarding = true
         } else if location.authorization == .notDetermined, !UserDefaults.standard.bool(forKey: "santiago.onboarded") {
             askingLocation = true
         }
+    }
+
+    /// A scene for a picture, or the tests' own app: the tour comes only if they ask for it.
+    private static var isTest: Bool {
+        #if DEBUG
+        DebugScene.requested != nil || NSClassFromString("XCTestCase") != nil
+        #else
+        false
+        #endif
     }
 
     func answeredLocation() {

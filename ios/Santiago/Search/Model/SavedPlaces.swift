@@ -2,8 +2,9 @@ import Foundation
 import Observation
 
 /// What a saved place is to you: your home, your work, or one you starred.
-nonisolated enum SavedRole: String, Codable, Sendable, CaseIterable {
+nonisolated enum SavedRole: String, Codable, Sendable, CaseIterable, Identifiable {
     case home, work, fav
+    var id: String { rawValue }
     var name: String { self == .home ? "Home" : self == .work ? "Work" : "Saved" }
 }
 

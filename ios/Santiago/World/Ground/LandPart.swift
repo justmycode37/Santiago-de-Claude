@@ -31,6 +31,8 @@ final class LandPart: WorldPart, WorldGround {
     private var essentialLand: Set<TileKey> = []
     /// Points the land may be off when there is room for all of it.
     var finest = 0.5
+    /// Where the eye comes past in a shot of a film (`LandTree.path`).
+    var path: [(x: Double, y: Double, sea: Double)] { get { tree.path } set { tree.path = newValue } }
 
     private weak var gpu: WorldGPU?
 
@@ -84,6 +86,8 @@ final class LandPart: WorldPart, WorldGround {
     func cellHeights(west: Double, south: Double, east: Double, north: Double) -> (low: Double, high: Double, isCoarse: Bool)? {
         store.cellHeights(west: west, south: south, east: east, north: north)
     }
+
+    var isFirst: Bool { true }
 
     func build(_ gpu: WorldGPU) async throws {
         self.gpu = gpu

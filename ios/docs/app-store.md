@@ -19,9 +19,11 @@ something new.
 3. In Xcode choose *Any iOS Device (arm64)*, then *Product* › *Archive*, then *Distribute App* › *App Store Connect*.
 4. Raise `CURRENT_PROJECT_VERSION` in `project.yml` for every upload (`MARKETING_VERSION` for a new version), then
    `scripts/dev.sh gen`.
+5. Run `ios/scripts/shaders/check.sh` (exit 0 when every current 3D shader is in the pack with matching options and no stale files; also called by `scripts/dev.sh archive`). If any library is missing or stale, rebuild on GitHub with one dispatch on `native-ios-dev` — it compiles both `iphoneos` and `iphonesimulator` packs for iOS 26.0, commits the new pack back to the branch, and uploads it as an artifact:
+   `gh workflow run iOS --ref native-ios-dev -f only=shaders` (`ios/scripts/shaders/README.md`).
 
 `scripts/dev.sh archive` builds the same release archive without signing and checks that the privacy manifest, the icon
-and the version keys are in it. It warns while the contact is missing ([below](#still-needs-a-person)) and if the testing tools are in it.
+and the version keys are in it. It warns while the contact is missing ([below](#still-needs-a-person)) or if the testing tools are in it, and fails if the 3D shader pack is missing, corrupt, or out of date.
 
 A mail **ITMS-90683** may come after the upload, about a missing `NSLocationAlwaysAndWhenInUseUsageDescription`: MapLibre contains the call that asks for "Always", the app
 never makes it. As a warning it can be left. Only if the upload is refused for it, add the key to `Santiago/Info.plist` with the text of `NSLocationWhenInUseUsageDescription`.
@@ -80,7 +82,7 @@ To be pasted into *App Review Information* › *Notes*, with the link filled in:
 Santiago plans and follows journeys by public transport in Switzerland. No account is needed. The timetable covers Switzerland only, so please use these places, wherever you are.
 Screen recording from a real iPhone: <link>
 
-1. Plan a journey. On the first start tap "Continue" and allow the location (you may also decline). Tap "Where to?", type "Zürich HB", tap the first result, then "Directions". Tap "Your location" at the top of the journeys and choose "Bern".
+1. Plan a journey. The first start opens with a short tour: swipe through it, or tap "Skip" at any time. It ends with the location: tap "Continue" and allow it (you may also decline). Tap "Where to?", type "Zürich HB", tap the first result, then "Directions". Tap "Your location" at the top of the journeys and choose "Bern".
 
 2. Background location and Live Activity. Tap the first journey, then "Start". The trip is now followed and the Live Activity appears on the Lock Screen and in the Dynamic Island. The app asks for notifications: they say when to get off.
 Why in the background: the phone is in a pocket while people walk and ride. The position tells which step of the trip they are on, when to get off, and that they missed a ride. The blue indicator is on. It ends with "End", ten minutes after arriving, or half an hour after the trip's end. The app asks for "While Using the App" only.

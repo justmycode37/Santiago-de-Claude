@@ -61,6 +61,8 @@ nonisolated struct BridgeMesh {
 
     let index: BridgeIndex
     private let land: Land
+    /// Straight pieces an arch is made of; nil: as many as the map needs.
+    let arcs: Int?
     /// (28 bytes, to a tenth of a millimetre: there are ten thousands of them, and they are copied as their list grows)
     struct Corner {
         private var x: Float, y: Float, z: Float
@@ -100,11 +102,13 @@ nonisolated struct BridgeMesh {
     ///   - isLong: the long ones, or the others
     ///   - swaps: what something else may stand for, the first eight digits of the ids: these are there both ways (`Swap`)
     ///   - without: what it stands for from the beginning
+    ///   - ends: where the decks of the models that do so end, by `LandmarkIndex.End.key`
     ///   - isWhole: false: only its first layer, which is all there is to see from afar, and in that all is as plain as it looks there
-    init(_ index: BridgeIndex, _ key: TileKey, isLong: Bool, swaps: Set<UInt32> = [], without: Set<UInt32> = [], isWhole: Bool = true, land: @escaping Land) {
+    ///   - arcs: how many straight pieces an arch is made of (a film comes nearer than the map)
+    init(_ index: BridgeIndex, _ key: TileKey, isLong: Bool, swaps: Set<UInt32> = [], without: Set<UInt32> = [], ends: [UInt64: LandmarkIndex.End] = [:], isWhole: Bool = true, arcs: Int? = nil, land: @escaping Land) {
         let n = Double(1 << Int(key.level)), y = (Double(key.y) + 0.5) / n
         frame = LocalFrame(CLLocationCoordinate2D(latitude: atan(sinh(.pi * (1 - 2 * y))) * 180 / .pi, longitude: (Double(key.x) + 0.5) / n * 360 - 180))
-        (self.index, self.land, self.isWhole) = (index, land, isWhole)
+        (self.index, self.land, self.isWhole, self.arcs) = (index, land, isWhole, arcs)
         guard let cell = index.cells[key] else { return }
         let file = index.file
         modelled = swaps.union(without)
@@ -131,7 +135,7 @@ nonisolated struct BridgeMesh {
             isIn.formUnion(all)
         }
         add(cell.bodies.map(Int.init).filter { !bodies.contains($0) }, order.filter { !isIn.contains($0) }, plan, without: without)
-        if isWhole, !modelled.isEmpty { for i in order where modelled.contains(file.pieces[i].id) { onTheLand(i, plan) } }
+        if isWhole, !modelled.isEmpty { for i in order where modelled.contains(file.pieces[i].id) { onTheLand(i, plan, ends) } }
         close()
         for g in groups {
             let first = runs.count, body = g.body.map { [$0] } ?? []
@@ -180,7 +184,9 @@ nonisolated struct BridgeMesh {
             let given = Line(b.points.map { point(file.spines[$0]) }, b.points.map { SIMD2(Double(file.sides[$0].x), Double(file.sides[$0].y)) / 100 })
             lengths[i] = given.length
             guard (given.length >= Self.long) == plan.isLong else { continue }
-            let kind = Kind(all.map { file.pieces[$0].way }, wide: given.widest), rest = settled(given, b.goesOn, stays: b.isFunicular)
+            let kind = Kind(all.map { file.pieces[$0].way }, wide: given.widest)
+            var rest = settled(given, b.goesOn, stays: b.isFunicular)
+            if isWhole { rest.walls = walls(rest.line, all) }
             let after: [[Int]] = !isWhole ? [[], []] : (0..<2).map { e -> [Int] in
                 let a = given.at(e == 0 ? 0 : given.length)
                 return joints.followers(of: all, at: SIMD2(a.p.x, a.p.y), out: e == 0 ? -a.d : a.d, on: plan.on)
@@ -190,7 +196,9 @@ nonisolated struct BridgeMesh {
         for i in pieces {
             let p = file.pieces[i], on = p.body.flatMap { gone.contains($0) ? nil : $0 }
             guard !without.contains(p.id), ((on.map { lengths[$0] ?? 0 } ?? joints.deck(i).line.length) >= Self.long) == plan.isLong else { continue }
-            let rest = joints.led(i), m = Self.margins(p), painted = Self.painted(p), width = Double(p.width)
+            var rest = joints.led(i)
+            if p.way == .path || p.way == .stairs { rest.walls = walls(rest.line, []) }
+            let m = Self.margins(p), painted = Self.painted(p), width = Double(p.width)
             for e in 0..<2 { if let l = joints.lane(i, e) { hooks.append((i, e, l.from)) } }
             let thick = min(Self.thick(p.way), 0.25 + rest.line.length * 0.04), sink = self.sink(i, p)
             // (where two of them meet they overlap: never at one height, or they would flicker; rails in a road stay on top)
@@ -205,13 +213,26 @@ nonisolated struct BridgeMesh {
         }
     }
 
-    /// How the road of a bridge that a landmark stands for, or may, goes over into the land: from the end of the survey's line, on which the model's deck lies too. Where another piece goes on there is none.
-    private mutating func onTheLand(_ i: Int, _ plan: Plan) {
+    /// How the road of a bridge that a landmark stands for, or may, goes over into the land: from the end of the survey's line, on which the model's deck lies too, and as wide as that is. Where another piece goes on there is none:
+    /// but often that is one of two metres, up to where the survey cuts the road, and the land is right behind it.
+    private mutating func onTheLand(_ i: Int, _ plan: Plan, _ ends: [UInt64: LandmarkIndex.End]) {
         let p = index.file.pieces[i], rest = plan.joints.deck(i).rest, m = Self.margins(p), painted = Self.painted(p), width = Double(p.width)
-        guard rest.lands.contains(true), (rest.line.length >= Self.long) == plan.isLong else { return }
-        var d = Drawn(line: rest.line)
-        fit(&d.line, rest, painted: painted, width: width)
-        for e in 0..<2 where rest.lands[e] { apron(d, e, tone: p.way.rawValue, width: width, margins: m, painted: painted) }
+        guard (rest.line.length >= Self.long) == plan.isLong else { return }
+        for e in 0..<2 {
+            if let model = ends[LandmarkIndex.End.key(p.id, e)], rest.lands[e] || isNear(rest.line, e) {
+                apron(Line(p.points.map { point(index.file.points[$0]) }, [.zero]), e, model, p.way, painted: painted)
+                continue
+            }
+            guard rest.lands[e] else { continue }
+            var d = Drawn(line: rest.line)
+            fit(&d.line, rest, painted: painted, width: width)
+            apron(d, e, tone: p.way.rawValue, width: width, margins: m, painted: painted)
+        }
+    }
+    /// The land is as high as the deck behind an end where another piece goes on.
+    private func isNear(_ line: Line, _ e: Int) -> Bool {
+        let at = line.at(e == 0 ? 0 : line.length)
+        return [3.0, 6].allSatisfy { s in ground(SIMD2(at.p.x, at.p.y) + at.d * (e == 0 ? -s : s)).map { abs($0 - at.p.z) < 0.7 } ?? false }
     }
 
     /// What one bridge is made of, from its deck to the land: a body, or a piece on its own.
@@ -222,9 +243,9 @@ nonisolated struct BridgeMesh {
         let d = deck(rest, goesOn, tone: tone, width: width, margins: margins, painted: painted, under: stand, thick: thick, sink: sink, ends: ends)
         for e in 0..<2 where fades && rest.lands[e] && (tone < Self.body || !kind.isRail) { apron(d, e, tone: tone, width: width, margins: margins, painted: painted) }
         guard structure != .dam else { return walls(rest.line, thick: thick + sink) }
-        for e in 0..<2 where rest.lands[e] { abutment(d.line, e, stand, isBlock: structure != .arch) }
+        for e in 0..<2 where rest.lands[e] { abutment(d.line, e, stand, level: rest.walls[e], isBlock: structure != .arch) }
         for e in 0..<2 where rest.hangs[e] { cone(rest.line, e, thick: thick) }
-        fences(d, rest, kind, structure, after: after, own: own)
+        fences(d, rest, kind, structure, after: after, isSlab: tone == Self.body, own: own)
         hold(stand, rest.line, kind, sink: sink, own: own)
         contact(rest.line, stand)
     }
