@@ -181,7 +181,9 @@ nonisolated struct BridgeMesh {
             let given = Line(b.points.map { point(file.spines[$0]) }, b.points.map { SIMD2(Double(file.sides[$0].x), Double(file.sides[$0].y)) / 100 })
             lengths[i] = given.length
             guard (given.length >= Self.long) == plan.isLong else { continue }
-            let kind = Kind(all.map { file.pieces[$0].way }, wide: given.widest), rest = settled(given, b.goesOn, stays: b.isFunicular)
+            let kind = Kind(all.map { file.pieces[$0].way }, wide: given.widest)
+            var rest = settled(given, b.goesOn, stays: b.isFunicular)
+            if isWhole { rest.walls = walls(rest.line, all) }
             let after: [[Int]] = !isWhole ? [[], []] : (0..<2).map { e -> [Int] in
                 let a = given.at(e == 0 ? 0 : given.length)
                 return joints.followers(of: all, at: SIMD2(a.p.x, a.p.y), out: e == 0 ? -a.d : a.d, on: plan.on)
@@ -191,7 +193,9 @@ nonisolated struct BridgeMesh {
         for i in pieces {
             let p = file.pieces[i], on = p.body.flatMap { gone.contains($0) ? nil : $0 }
             guard !without.contains(p.id), ((on.map { lengths[$0] ?? 0 } ?? joints.deck(i).line.length) >= Self.long) == plan.isLong else { continue }
-            let rest = joints.led(i), m = Self.margins(p), painted = Self.painted(p), width = Double(p.width)
+            var rest = joints.led(i)
+            if p.way == .path || p.way == .stairs { rest.walls = walls(rest.line, []) }
+            let m = Self.margins(p), painted = Self.painted(p), width = Double(p.width)
             for e in 0..<2 { if let l = joints.lane(i, e) { hooks.append((i, e, l.from)) } }
             let thick = min(Self.thick(p.way), 0.25 + rest.line.length * 0.04), sink = self.sink(i, p)
             // (where two of them meet they overlap: never at one height, or they would flicker; rails in a road stay on top)
@@ -236,9 +240,9 @@ nonisolated struct BridgeMesh {
         let d = deck(rest, goesOn, tone: tone, width: width, margins: margins, painted: painted, under: stand, thick: thick, sink: sink, ends: ends)
         for e in 0..<2 where fades && rest.lands[e] && (tone < Self.body || !kind.isRail) { apron(d, e, tone: tone, width: width, margins: margins, painted: painted) }
         guard structure != .dam else { return walls(rest.line, thick: thick + sink) }
-        for e in 0..<2 where rest.lands[e] { abutment(d.line, e, stand, isBlock: structure != .arch) }
+        for e in 0..<2 where rest.lands[e] { abutment(d.line, e, stand, level: rest.walls[e], isBlock: structure != .arch) }
         for e in 0..<2 where rest.hangs[e] { cone(rest.line, e, thick: thick) }
-        fences(d, rest, kind, structure, after: after, own: own)
+        fences(d, rest, kind, structure, after: after, isSlab: tone == Self.body, own: own)
         hold(stand, rest.line, kind, sink: sink, own: own)
         contact(rest.line, stand)
     }
