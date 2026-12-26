@@ -37,7 +37,8 @@ over the map (`JourneyLinks`, `PagePaths.isLeft`, `JourneyStore.close`); a trip 
 a page with the round map button goes back there when it is closed over the map (`AppModel.closeTrip`).
 
 **One trip at a time.** Where a trip opens on a page it leaves the others (`PagePaths.keepOne`). A destination searched on another page than the trip's begins a new
-one: from where the traveller is, leaving now, by no stop on the way (`TripHost.isElsewhere`).
+one: from where the traveller is, leaving now, by no stop on the way (`TripHost.isElsewhere`). Not so one from a list of places that was opened over the
+trip: that is another destination of the same trip, with its start, its stops on the way and its time (`SearchStore.tripUnder`), until the list is closed.
 
 **How old the list is.** Only the chosen journey is kept up to date live. Back on a list older than three minutes (from a journey, another page or another app) the
 journeys are asked for again without a word; until then, without an answer, or where pages were added to it, it says "As of 14:05" (`asOf`).
@@ -91,7 +92,7 @@ The model, by what it answers:
 - `replan(_:place:here:been:)` from under way: leaving now, without the vias that are behind (`been`, from the first). Like a refresh it leaves the journeys as
   they were where no answer comes, and says so in `notice`.
 - On the way they are changed from the followed journey ([live.md](live.md)).
-- `planOnboard(…)` and `showOnboard(_:)` for the journey from on board a vehicle.
+- `planOnboard(…)` and `showOnboard(_:)` for the journey from on board a vehicle. ("Already on board?" ends as another journey is opened or followed: `OnboardStore.end`.)
 - While `isReadingLink`, nothing is planned until the link's record is there or the traveller picks a destination.
 - **A journey that cannot be made** says why in the place of "Leave in 5 min", in red: "Cancelled", "S1 no longer stops at Thun", "Not enough time to change at Olten · IC 5 leaves at 12:04"
   (`firstAction`, `JourneyTimeline.lostChange`; the web says it in its head too, src/app/live-line.ts). Its row has the time in place of "Leave in 5 min" beside the red reason, no card of Now

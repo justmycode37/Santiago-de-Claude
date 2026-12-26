@@ -192,7 +192,7 @@ private struct BesideOrAbove: Layout {
 private struct SkiDayTile: View {
     let choice: SkiDayStore.Choice
     let isBest: Bool
-    let closedAsOf: Date?
+    let closedAsOf: LiftRadar.Time?
 
     var body: some View {
         let rides = choice.journey?.rides.count ?? 0
@@ -214,7 +214,8 @@ private struct SkiDayTile: View {
                 if let line = Self.getOff(journey.journey) { Text(line: line).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
             }
             if let closedAsOf {
-                Text("Closed as of \(SwissTime.clock(closedAsOf)).").font(.subheadline.weight(.medium)).foregroundStyle(Palette.warn)
+                let at = SwissTime.clock(closedAsOf.at)
+                (closedAsOf.isRead ? Text("Closed when read at \(at).") : Text("Closed as of \(at).")).font(.subheadline.weight(.medium)).foregroundStyle(Palette.warn)
             }
         }
         .journeyTile()
@@ -263,7 +264,7 @@ private struct SkiDayLiftsRow: View {
         }
     }
 
-    private static func credit(_ at: Date) -> Text { Text(line: "infosnow via LiftRadar · \(LiftRadar.asOf(at, now: AppClock.now))") }
+    private static func credit(_ at: LiftRadar.Time) -> Text { Text(line: LiftRadar.credit(at, now: AppClock.now)) }
 
     @ViewBuilder private func names(_ title: LocalizedStringKey, _ list: [String]) -> some View {
         if !list.isEmpty {

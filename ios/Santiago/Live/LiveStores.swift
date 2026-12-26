@@ -50,7 +50,8 @@ struct LiveStores: ViewModifier {
             // (they come wherever in the app the traveller is and whatever they have open, with the app in front)
             .task(id: scenePhase == .active ? awaitedKey : nil) { if let l = awaited { await app.journeys.keepAwaited(l) { isMoving } } }
             .onChange(of: reminders.rules.leave == nil) { _, isGone in if isGone { app.journeys.forgetAwaited() } }
-            .onChange(of: tracking.isTracking) { _, on in if !on { live.hasEnded() } }
+            .onChange(of: tracking.isTracking) { _, on in if on { live.onboard.end() } else { live.hasEnded() } }
+            .onChange(of: app.paths) { old, new in live.onboard.opened(new, since: old) }
             .onChange(of: ReminderCenter.words) { _, _ in
                 tracking.relabel()
                 syncLeave()

@@ -212,6 +212,19 @@ final class LiveSessionTests: XCTestCase {
         app.map.remove(layer)
     }
 
+    /// The time that was picked is kept with the journey, also with another one of the same trip; not that of a trip the page is on meanwhile.
+    func testThePickedTimeIsKeptWithTheJourney() async throws {
+        let picked = JourneyTimeQuery.picked(arriveBy: true, Date(timeIntervalSince1970: now + 7200))
+        app.journeys.query = picked
+        list("old", in: 5)
+        tracking.start(journeyID: "old")
+        XCTAssertEqual(KeptTrip(defaults)?.asked, picked)
+        list("new", in: 10)
+        (app.to, app.journeys.query) = (AppPlace(id: "c", name: "Chur", coordinate: Town.at(0, 9000), kind: .address), .init())
+        tracking.goOn("new")
+        XCTAssertEqual(KeptTrip(defaults)?.asked, picked)
+    }
+
     func testAlarmsOfATripFromBeforeAreTakenBack() async throws {
         func addStray() { notices.add(UNNotificationRequest(identifier: TripReminders.stopPrefix + "stray", content: UNNotificationContent(), trigger: nil)) }
         addStray()
@@ -869,6 +882,23 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertEqual(kept.trip?.via, rosengarten, "and after the app was ended")
         XCTAssertEqual(kept.journey.from, JourneyEnd(ride.from), "found again from the stop passed last, not from where the trip began")
         XCTAssertEqual(tracking.own?.startsHere, true, "the page still says that")
+    }
+
+    /// The next stop of a train is where another way can begin, not the open track they are on.
+    func testReplanOnBoardPlansOnFromTheVehicle() async throws {
+        try await underWay(in: -10)
+        let before = try XCTUnwrap(tracking.own)
+        tracking.replan()
+        await until("the way on is there") { !tracking.isReplanning }
+        XCTAssertEqual(try XCTUnwrap(Wire.plans.last).onboard.tripID, "trip-old")
+        XCTAssertEqual(tracking.journeyID, "on")
+        XCTAssertEqual(tracking.own, before, "the same trip")
+        Wire.hasNoPlan = true
+        defer { Wire.hasNoPlan = false }
+        tracking.replan()
+        await until("there is no answer") { !tracking.isReplanning }
+        XCTAssertEqual(tracking.journeyID, "on")
+        XCTAssertEqual(app.journeys.notice?.text, "Couldn’t replan. Your journey stays as it was.")
     }
 
     func testWithoutAWayOnTheJourneyStaysWithItsStops() async throws {
@@ -1894,6 +1924,33 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertEqual(onboard.asked, key)
         onboard.leave(vehicle: key)
         XCTAssertNil(onboard.asked)
+        XCTAssertNil(onboard.state.said)
+    }
+
+    /// "Already on board?" still looks as another journey is opened: that one is not covered, and nothing is said any more.
+    func testAnotherJourneyEndsTheLookForTheVehicle() async {
+        let onboard = OnboardStore(app: app), key = "trip|2026-12-08"
+        async let choice: Void = onboard.choose(vehicle: key)
+        await until("it is waited for") { onboard.asked == key }
+        var old = PagePaths<SheetRoute>()
+        old[.map] = [.journeys]
+        var new = old
+        new[.map].append(.tracking("a"))
+        onboard.opened(new, since: old)
+        XCTAssertEqual(onboard.asked, key, "that is no journey opened")
+        new[.map].append(.journeyDetail("a"))
+        onboard.opened(new, since: old)
+        XCTAssertNil(onboard.asked)
+        await choice
+        XCTAssertNil(onboard.state.said)
+        // (closed again, or another page on top, is none opened)
+        async let again: Void = onboard.choose(vehicle: key)
+        await until("it is waited for") { onboard.asked == key }
+        onboard.opened(old, since: new)
+        XCTAssertEqual(onboard.asked, key)
+        onboard.end()
+        await again
+        XCTAssertNil(onboard.asked, "followed")
         XCTAssertNil(onboard.state.said)
     }
 

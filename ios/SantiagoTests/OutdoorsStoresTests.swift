@@ -59,6 +59,32 @@ final class OutdoorsStoresTests: XCTestCase {
         return s.way
     }
 
+    /// Switched on without a network, with a mountain on the map: once that is back it starts by itself, with the app in front all the time.
+    func testItStartsOnceTheNetworkIsBack() async throws {
+        nonisolated final class Net: @unchecked Sendable { var gone: Set<String> = [] }
+        let net = Net(), all = Self.ski, here = Here(Self.valley)
+        net.gone = Set(all.keys)
+        let s = SportStore(.ski, recorder: SportRecorder(.ski, defaults: defaults, folder: folder), lifts: LiftStates(defaults: defaults, fetch: { _ in throw URLError(.notConnectedToInternet) }),
+                           files: SiteFiles { path in net.gone.contains(path) ? nil : all[path].map { Data($0.utf8) } }, now: { Self.noon }, you: { here.at })
+        s.setOn(true)
+        s.show(SportBox(7.99, 46, 8.02, 46.02), zoom: 13)
+        await s.ready()
+        XCTAssertTrue(s.areas.isEmpty)
+        // it comes back, but not for every file
+        net.gone = ["ski/maps.json", "ski/test.json"]
+        await s.readAgain()
+        XCTAssertEqual(s.areas.map(\.id), ["test"])
+        XCTAssertTrue(s.inView.isEmpty && s.pisteMaps("test").isEmpty)
+        net.gone = []
+        await s.readAgain()
+        XCTAssertEqual(s.inView.map(\.id), ["test"])
+        XCTAssertEqual(s.pisteMaps("test").count, 1)
+        XCTAssertEqual(s.pisteMap?.area, "test")
+        s.setOn(false)
+        await s.readAgain()
+        XCTAssertTrue(s.areas.isEmpty, "switched off it asks for nothing")
+    }
+
     // MARK: Files
 
     func testFilesAreKept() async throws {
