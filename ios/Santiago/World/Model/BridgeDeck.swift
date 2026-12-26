@@ -112,7 +112,7 @@ nonisolated extension BridgeMesh {
         let into = 0.04
         for (e, end) in ends.enumerated() { switch end {
         case .mouth(let m): if !line.cut(m.from - into, atEnd: e == 1) { ends[e] = nil }
-        case .on(let at, let out, _, _, _):
+        case .on(let at, let out, _, _, _, _):
             let end = e == 0 ? line.points.first! : line.points.last!
             guard line.cut(simd_dot(SIMD2(end.x - at.x, end.y - at.y), out), atEnd: e == 1) else { ends[e] = nil; continue }
             line.move(at + SIMD3(out.x * into, out.y * into, sink), atEnd: e == 1)
@@ -120,11 +120,19 @@ nonisolated extension BridgeMesh {
         } }
         if !isDense { thin(&line) }
         fit(&line, rest, painted: painted, width: width)
-        for (e, end) in ends.enumerated() { switch end {
-        case .mouth: line.widen(SIMD2(half, half), over: 6, atEnd: e == 1)
-        case .on(_, _, let sides, _, let over): line.widen(sides, over: over, atEnd: e == 1)
-        case nil: break
-        } }
+        // (a pavement beside the road gets wider or narrower there by itself: the road goes on as it is)
+        var rims: [(to: SIMD2<Double>, from: Double)?] = [nil, nil]
+        for (e, end) in ends.enumerated() {
+            let sides: SIMD2<Double>, rim: SIMD2<Double>, over: Double
+            switch end {
+            case .mouth: (sides, rim, over) = (SIMD2(half, half), SIMD2(half, half) - width / 2, 6)
+            case .on(_, _, let s, let r, _, let o): (sides, rim, over) = (s, r, o)
+            case nil: continue
+            }
+            let from = min(over, line.length / 2)
+            if simd_length(rim - margins) > 0.05 { line.add([e == 1 ? line.length - from : from]); rims[e] = (rim, from) }
+            line.widen(sides, over: over, atEnd: e == 1)
+        }
         if let under, under.isDeep { line.add(under.places(in: line.length, parts: isWhole ? 10 : 4)) }
         for i in line.points.indices { line.points[i].z -= sink }
         let n = line.points.count, whole = line.length, first = corners.count
@@ -140,7 +148,10 @@ nonisolated extension BridgeMesh {
             let left = line.sides[i].x, right = line.sides[i].y, round = min(0.3, (left + right) / 6)
             // What is painted along its edge stays there also where one side gets wider: it is as far from the middle of both sides.
             // (a line beside the carriageway would be another one next to that one's: it falls out)
-            let open = rest.open(line.along[i], whole), bare = rest.open(line.along[i], whole, isLine: true), ways = SIMD2(left - (bare < 0 ? -1 : margins.x), right - (bare > 0 ? -1 : margins.y)), middle = (ways.x - ways.y) / 2
+            let open = rest.open(line.along[i], whole), bare = rest.open(line.along[i], whole, isLine: true)
+            var rim = margins
+            for e in 0..<2 { if let r = rims[e] { rim += (r.to - margins) * max(0, 1 - (e == 0 ? line.along[i] : whole - line.along[i]) / r.from) } }
+            let ways = SIMD2(left - (bare < 0 ? -1 : rim.x), right - (bare > 0 ? -1 : rim.y)), middle = (ways.x - ways.y) / 2
             var paint = max(0.1, (ways.x + ways.y) / 2)
             if isPainted, !isWider {
                 for e in 0..<2 where rest.lands[e] {
@@ -230,7 +241,7 @@ nonisolated extension BridgeMesh {
     private func bend(_ line: Line, _ i: Int, _ ends: [BridgeJoints.End?]) -> (d: SIMD2<Double>, bent: Double) {
         let n = line.points.count
         // (cut as the one that goes on there is)
-        if i == 0 || i == n - 1, case .on(_, let out, _, let far, _)? = ends[i == 0 ? 0 : 1] { return (i == 0 ? -out : out, far) }
+        if i == 0 || i == n - 1, case .on(_, let out, _, _, let far, _)? = ends[i == 0 ? 0 : 1] { return (i == 0 ? -out : out, far) }
         let p = line.points[i], a = line.points[max(0, i - 1)], b = line.points[min(n - 1, i + 1)]
         if i == 0 { return (Line.way(SIMD2(b.x - p.x, b.y - p.y)), 1) }
         let da = Line.way(SIMD2(p.x - a.x, p.y - a.y))

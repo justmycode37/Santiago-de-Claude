@@ -9,13 +9,17 @@ nonisolated struct BridgeJoints {
     /// `rest`: the same line as it comes to the land, for the mesh.
     struct Deck {
         var line: BridgeMesh.Line, half: Double, sink: Double, rest: BridgeMesh.Rest
+        /// Metres from what runs on it to its edges, to its left and its right: those are part of `half`.
+        var rims = SIMD2<Double>.zero
         /// Where it is cut at its two ends, and which way that is out of it: as far as that it goes on in the one that follows. (Of `drawn` only.)
         var cuts: [(at: SIMD2<Double>, out: SIMD2<Double>)?] = [nil, nil]
+        /// Metres from its middle to the edge of what runs on it.
+        var road: Double { half - (rims.x + rims.y) / 2 }
     }
     enum End {
-        /// The place it ends at, the direction across which it is cut (out of the deck), and metres to its left and right edge there, as its line runs, over so many metres. Along the cut they are `bent` times as long, for that
-        /// may lie aslant: the same for all that meet there, or one would see between them.
-        case on(SIMD3<Double>, out: SIMD2<Double>, sides: SIMD2<Double>, bent: Double, over: Double)
+        /// The place it ends at, the direction across which it is cut (out of the deck), and metres to its left and right edge there, as its line runs, and of those the `rims` beside its road, over so many metres.
+        /// Along the cut they are `bent` times as long, for that may lie aslant: the same for all that meet there, or one would see between them.
+        case on(SIMD3<Double>, out: SIMD2<Double>, sides: SIMD2<Double>, rims: SIMD2<Double>, bent: Double, over: Double)
         case mouth(Mouth)
     }
     /// The last part of a deck: its two edges, from where the deck is still as wide as ever to the other one's edge, and a strip over that one's own edge, from a little before it to a little further in.
@@ -86,13 +90,13 @@ nonisolated struct BridgeJoints {
             guard let n = partner(i, e) ?? partner(i, e, 0.35) else { continue }
             let c = cut(i, e, n)
             d.cuts[e] = (SIMD2(c.at.x, c.at.y), c.out)
-            if partner(i, e) != nil { d.line.widen(SIMD2(c.half, c.half), over: Self.evens, atEnd: e == 1) }
+            if partner(i, e) != nil { d.line.widen(Self.turned(c.sides, e), over: c.over, atEnd: e == 1) }
         }
         return d
     }
 
-    /// Metres within which two of unlike width come to the same one.
-    static let evens = 6.0
+    /// Metres within which two of unlike width come to the same one, at the least; and for each metre that an edge moves to its side.
+    static let evens = 6.0, slant = 2.5
 
     static func has(_ w: BridgeFile.Way) -> Bool { w == .motorway || w == .road || w == .lane }
     func isOn(_ i: Int, _ e: Int) -> Bool { e == 0 ? file.pieces[i].goesOn.first : file.pieces[i].goesOn.last }
@@ -131,12 +135,46 @@ nonisolated struct BridgeJoints {
     }
     /// Whether it lies on a wider slab with others: where it got narrower one would see that, and it has another colour.
     private func isOnBody(_ i: Int) -> Bool { file.pieces[i].body != nil }
-    /// The cut at the end of a deck: the place, the direction out of it, and half its width there.
-    private func cut(_ i: Int, _ e: Int, _ n: (piece: Int, end: Int)?) -> (at: SIMD3<Double>, out: SIMD2<Double>, half: Double) {
-        let mine = deck(i), me = inward(i, e), a = e == 0 ? mine.line.points.first! : mine.line.points.last!, down = SIMD3(0, 0, Self.sink)
-        guard let n else { return (a - down, -me.d, mine.half) }
+    /// The cut at the end of a deck: the place, the direction out of it, metres to its edges there, to the left and the right as it runs out, of those its rims, and metres before it from which on it comes to that.
+    private struct Cut {
+        var at: SIMD3<Double>, out: SIMD2<Double>, sides: SIMD2<Double>, rims: SIMD2<Double>, over = BridgeJoints.evens
+    }
+    /// Left and right as a deck runs out at this end, from those of its line; or the other way round.
+    private static func turned(_ s: SIMD2<Double>, _ e: Int) -> SIMD2<Double> { e == 1 ? s : SIMD2(s.y, s.x) }
+    /// Two that go on in each other have one road there, and beside it the same rims, each for itself: a wide pavement of the one is none of the other's road.
+    private func cut(_ i: Int, _ e: Int, _ n: (piece: Int, end: Int)?) -> Cut {
+        let mine = deck(i), me = inward(i, e), a = e == 0 ? mine.line.points.first! : mine.line.points.last!, down = SIMD3(0, 0, Self.sink), own = Self.turned(mine.rims, e)
+        guard let n else { return Cut(at: a - down, out: -me.d, sides: own + mine.road, rims: own) }
         let other = deck(n.piece), b = n.end == 0 ? other.line.points.first! : other.line.points.last!
-        return ((a + b) / 2 - down, simd_normalize(inward(n.piece, n.end).d - me.d), isOnBody(i) || isOnBody(n.piece) ? max(mine.half, other.half) : (mine.half + other.half) / 2)
+        var road = mine.road, rims = own
+        switch (isOnBody(i), isOnBody(n.piece)) {
+        // (that one runs out the other way: its left is on this one's right)
+        case (false, false): (road, rims) = ((mine.road + other.road) / 2, (own + Self.turned(other.rims, 1 - n.end)) / 2)
+        // (a road on a slab stays as it is: where it got narrower one would see that, and where it got wider it would hang over the slab's edge)
+        case (true, false): break
+        case (false, true): road = other.road; if let edges = slab(n.piece, n.end) { rims = simd_max(edges - road, .zero) }
+        case (true, true): road = max(mine.road, other.road)
+        }
+        let sides = rims + road, more = simd_abs(sides - own - mine.road)
+        return Cut(at: (a + b) / 2 - down, out: simd_normalize(inward(n.piece, n.end).d - me.d), sides: sides, rims: rims, over: max(Self.evens, max(more.x, more.y) * Self.slant))
+    }
+    /// Metres from the middle of a road to the edges of the slab it lies on, where that ends with it, to the left and the right as one comes onto it there. nil: that goes on, or has others beside this one.
+    private func slab(_ i: Int, _ e: Int) -> SIMD2<Double>? {
+        guard let b = file.pieces[i].body, file.bodies[b].points.count > 1 else { return nil }
+        let me = inward(i, e), r = file.bodies[b].points, right = SIMD2(me.d.y, -me.d.x)
+        func spine(_ k: Int) -> SIMD2<Double> { frame.metres(BridgeFile.place(file.spines[k])) }
+        for (k, after) in [(r.lowerBound, r.lowerBound + 1), (r.upperBound - 1, r.upperBound - 2)] {
+            let p = spine(k), v = p - me.at, x = simd_dot(v, right)
+            guard abs(simd_dot(v, me.d)) < 2, simd_dot(BridgeMesh.Line.way(spine(after) - p), me.d) > 0.9 else { continue }
+            let given = SIMD2(Double(file.sides[k].x), Double(file.sides[k].y)) / 100, s = k == r.lowerBound ? given : SIMD2(given.y, given.x), sides = SIMD2(s.x - x, s.y + x)
+            guard min(sides.x, sides.y) > 0 else { return nil }
+            // (rails in it are part of it, and so is what it goes on in at its other end)
+            let onward = partner(i, 1 - e)?.piece
+            var isAlone = true
+            index.each(at: place(on: me.at), room: max(sides.x, sides.y)) { q in if q.piece != i, q.piece != onward, file.pieces[q.piece].body == b, file.pieces[q.piece].way != .tram { isAlone = false } }
+            return isAlone ? sides : nil
+        }
+        return nil
     }
     /// Where an end lies on the cut of a wider deck that goes on beside it: metres its middle is to the right there, seen in the direction in which that one runs out.
     private func aside(_ i: Int, _ e: Int, _ j: Int, _ f: Int) -> Double? {
@@ -241,7 +279,7 @@ nonisolated struct BridgeJoints {
     func end(_ i: Int, _ e: Int) -> End? {
         guard isOn(i, e), Self.has(file.pieces[i].way) else { return nil }
         let mine = deck(i), me = inward(i, e)
-        func on(_ n: (piece: Int, end: Int)?) -> End { let c = cut(i, e, n); return .on(c.at, out: c.out, sides: SIMD2(c.half, c.half), bent: Self.bent(c.out, -me.d), over: Self.evens) }
+        func on(_ n: (piece: Int, end: Int)?) -> End { let c = cut(i, e, n); return .on(c.at, out: c.out, sides: Self.turned(c.sides, e), rims: Self.turned(c.rims, e), bent: Self.bent(c.out, -me.d), over: c.over) }
         if let n = partner(i, e) { return on(n) }
         // (that one is in its line already: `led`)
         if lane(i, e) != nil { return nil }
@@ -250,8 +288,8 @@ nonisolated struct BridgeJoints {
         // One of several that share the width of a wider one: each has its part of that one's cut, up to the next one's.
         if let w = wider(i, e), let m = aside(i, e, w.piece, w.end) {
             let n = partner(w.piece, w.end), c = cut(w.piece, w.end, n), right = SIMD2(c.out.y, -c.out.x), x = simd_dot(me.at - SIMD2(c.at.x, c.at.y), right)
-            var low = isOnBody(i) ? min(-c.half, x - mine.half) : -c.half, up = isOnBody(i) ? max(c.half, x + mine.half) : c.half
-            if n != nil { (low, up) = (max(low, min(x - mine.half, c.half - 1)), min(up, max(x + mine.half, 1 - c.half))) } else {
+            var low = isOnBody(i) ? min(-c.sides.x, x - mine.half) : -c.sides.x, up = isOnBody(i) ? max(c.sides.y, x + mine.half) : c.sides.y
+            if n != nil { (low, up) = (max(low, min(x - mine.half, c.sides.y - 1)), min(up, max(x + mine.half, 1 - c.sides.x))) } else {
                 for k in beside(w.piece, w.end, Self.near) where k != i { for g in 0..<2 {
                     guard let o = wider(k, g), o == w, let y = aside(k, g, w.piece, w.end), y != m else { continue }
                     let h = deck(k).half
@@ -261,7 +299,11 @@ nonisolated struct BridgeJoints {
             guard up - low > 0.8 else { return on(nil) }
             // (it is cut across that one's direction: a little wider there than across its own; and its line may run the other way)
             let p = c.at + SIMD3(right.x, right.y, 0) * x, bent = Self.bent(c.out, me.d), l = (x - low) / bent, r = (up - x) / bent
-            return .on(p, out: -c.out, sides: e == 0 ? SIMD2(l, r) : SIMD2(r, l), bent: bent, over: 15)
+            // (at that one's edge it has that one's rim, as far as there is room for one beside its road)
+            var rims = e == 0 ? mine.rims : SIMD2(mine.rims.y, mine.rims.x)
+            if low < 0.01 - c.sides.x { rims.x = min(c.rims.x, max(rims.x, l - mine.road)) }
+            if up > c.sides.y - 0.01 { rims.y = min(c.rims.y, max(rims.y, r - mine.road)) }
+            return .on(p, out: -c.out, sides: e == 0 ? SIMD2(l, r) : SIMD2(r, l), rims: e == 0 ? rims : SIMD2(rims.y, rims.x), bent: bent, over: 15)
         }
         // The wider one itself.
         for j in beside(i, e, Self.near) { for f in 0..<2 where aside(j, f, i, e) != nil { if let w = wider(j, f), w == (i, e) { return on(nil) } } }

@@ -189,7 +189,7 @@ nonisolated extension BridgeJoints {
                 let p = file.pieces[i], m = BridgeMesh.margins(p), half = Double(p.width) / 2
                 let points = file.points[p.points].map { q -> SIMD3<Double> in let at = frame.metres(BridgeFile.place(q)); return SIMD3(at.x, at.y, Double(q.z) / 100) }
                 let line = BridgeMesh.Line(points, [SIMD2(half + m.x, half + m.y)])
-                return Deck(line: line, half: half + (m.x + m.y) / 2, sink: 0, rest: BridgeMesh.Rest(line: line))
+                return Deck(line: line, half: half + (m.x + m.y) / 2, sink: 0, rest: BridgeMesh.Rest(line: line), rims: m)
             }
         }
         guard let any = file.points.first else { return out }

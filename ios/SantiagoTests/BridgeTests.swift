@@ -1769,6 +1769,41 @@ struct BridgeTests {
         }
     }
 
+    /// Where the lines along a road's edges are drawn on a deck, metres to the north of the x axis, at each corner of its top: from how far that is beside the middle of the road, and how far the road reaches there.
+    private static func lines(_ m: BridgeMesh, _ tone: UInt8, isTurned: Bool = false) -> [(x: Double, y: Double, line: SIMD2<Double>)] {
+        corners(m).filter { $0.v.tone == tone && $0.v.nz > 60 }.map { c in
+            // (its right is the south; of one that runs the other way the north)
+            let right = isTurned ? c.p.y : -c.p.y, off = right - Double(c.v.beside) / 100, wide = Double(c.v.edge) / 100, a = SIMD2(off - wide, off + wide)
+            return (c.p.x, c.p.y, isTurned ? a : SIMD2(-a.y, -a.x))
+        }
+    }
+    /// A deck with a wide pavement beside its road goes on in one without: the pavement ends within some metres, and the road stays where it is and as wide as it is.
+    @Test(arguments: [false, true]) func aRoadGoesOnBesideAPavement(isTurned: Bool) throws {
+        let plain = Self.road([SIMD3(-60, 0, 540), SIMD3(0, 0, 540)], 2, 6.6, id: 1)
+        var wide = Piece(way: 4, joined: isTurned ? 2 : 1, width: 6.6, id: 2, line: isTurned ? [SIMD3(60, 0, 540), SIMD3(0, 0, 540)] : [SIMD3(0, 0, 540), SIMD3(60, 0, 540)])
+        // (4.6 m on the north side, 2.9 m on the south side)
+        wide.margins = isTurned ? SIMD2(2.9, 4.6) : SIMD2(4.6, 2.9)
+        let m = try Self.mesh(try Self.index([plain, wide])) { _ in 510 }, one = Self.lines(m, 3), other = Self.lines(m, 4, isTurned: isTurned)
+        for c in one + other { #expect(abs(c.line.x + 3.3) < 0.06 && abs(c.line.y - 3.3) < 0.06, "the road is from \(c.line.x) to \(c.line.y) at \(c.x)") }
+        // Their edges meet halfway, and are their own further on.
+        for all in [one, other] {
+            let there = all.filter { abs($0.x) < 0.2 }.map(\.y)
+            #expect(abs(try #require(there.max()) - 5.8) < 0.1 && abs(try #require(there.min()) + 4.95) < 0.1, "\(there)")
+        }
+        #expect(one.filter { $0.x < -8 }.allSatisfy { abs($0.y) < 3.8 } && other.contains { $0.x > 50 && $0.y > 7.8 })
+    }
+    /// A road on a slab stays on that where a wider deck goes on: it does not hang over its edge, with the parapet standing in the road. (The wider one comes to the slab's edges, and to the road's.)
+    @Test func aRoadStaysOnItsSlab() throws {
+        let road = Piece(way: 3, joined: 2, width: 8, id: 1, body: 1, line: [SIMD3(-60, 0, 540), SIMD3(0, 0, 540)])
+        var wide = Piece(way: 4, joined: 1, width: 6.6, id: 2, line: [SIMD3(0, 0, 540), SIMD3(60, 0, 540)])
+        wide.margins = SIMD2(4.6, 2.9)
+        let m = try Self.mesh(try Self.index([road, wide], [Body(joined: 2, line: road.line, left: 4.45, right: 4.45)])) { _ in 510 }, on = Self.lines(m, 3), next = Self.lines(m, 4)
+        #expect(!on.isEmpty && on.allSatisfy { abs($0.y) < 4.35 && abs($0.line.x + 4) < 0.06 && abs($0.line.y - 4) < 0.06 }, "\(on)")
+        let there = next.filter { abs($0.x) < 0.2 }
+        #expect(!there.isEmpty && there.allSatisfy { abs($0.y) < 4.5 && abs($0.line.x + 4) < 0.06 && abs($0.line.y - 4) < 0.06 } && there.contains { $0.y > 4.05 }, "\(there)")
+        #expect(next.contains { $0.x > 50 && $0.y > 7.8 && abs($0.line.y - 3.3) < 0.06 })
+    }
+
     /// A short part of a road that is far wider than the rest reaches no further along it than it is long: a ramp that comes to the narrow part beside it goes on to that one's edge.
     @Test(arguments: [-9.0, 9]) func aWidePartEndsWhereItIsCut(x: Double) throws {
         let road = [(-60.0, -2.5, 8.0), (-2.5, 2.5, 20), (2.5, 60, 8)].enumerated().map { n, r in Self.road([SIMD3(r.0, 0, 540), SIMD3(r.1, 0, 540)], n == 0 ? 2 : n == 1 ? 3 : 1, r.2, id: UInt32(n + 1)) }
