@@ -27,14 +27,14 @@ card leaves its title out if there is no room (`TourGuide`), and "Skip" and the 
 
 | | |
 |---|---|
-| `zurich` | along the platform; the card says the sector of the door to get in at |
+| `zurich` | along the platform; the card says the platform, the train and when it leaves |
 | `walensee` | near Unterterzen the IC 3 comes along the shore, over it and the lake the Churfirsten, and all of them in the water |
 | `chur` | "Get off at Chur", then across the platform to the IR 38 |
 | `landwasser` | the train goes over the viaduct and into the tunnel in the rock face, the camera rises |
 | `stmoritz` | there: up and away over the lake, the town and the mountains above it, and both in the water |
 
 An `AVPlayer` without a sound (the film has no audio track, so music goes on) plays it; what the guide says follows from the film's second (`TourReel.card`), in the reader's language. It stands in the background, and
-nothing plays that cannot be stopped; only the first page's shot has no button, as it ends by itself after five seconds and a half. With Reduce Motion, in Low Power Mode and where the film cannot be opened each shot is a picture for as long as it would play. "© swisstopo, OpenStreetMap" is on every shot, and on every page that lies over a picture out of the film (`tourCredit`).
+nothing plays that cannot be stopped; only the first page's shot has no button, as it ends by itself after five seconds and a half. With Reduce Motion, in Low Power Mode and where the film cannot be opened each shot is a picture for as long as it would play. Whose land and houses the film shows stands in Settings, under the credits, not on the pages.
 
 **Making it again**, when the world, the vehicles or the look of the map have changed:
 

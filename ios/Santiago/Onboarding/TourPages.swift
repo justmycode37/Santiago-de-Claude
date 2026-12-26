@@ -32,7 +32,6 @@ struct TourHello: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            TourCredit().padding(.bottom, 2)
             Text(verbatim: "Santiago").font(.system(size: min(size, 84), weight: .bold)).tracking(-1.2).lineLimit(1).minimumScaleFactor(0.5).accessibilityAddTraits(.isHeader)
             Text("Knows when to leave, and takes you there.").font(.title2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             LanguageOfferLine { picksLanguage = true }
@@ -210,7 +209,7 @@ struct TourGuide: View {
             if isTitled { TourTitle(title: "It takes you there.") }
             Spacer(minLength: 0)
             if let film {
-                HStack(alignment: .bottom) { TourCredit(); Spacer(minLength: 8); button(film) }.padding(.leading, 24).padding(.trailing, 16)
+                button(film).frame(maxWidth: .infinity, alignment: .trailing).padding(.trailing, 16)
                 NowHead(guidance: guidance(film.card))
                     .dynamicTypeSize(...DynamicTypeSize.accessibility2)
                     .padding(20)
@@ -241,31 +240,14 @@ struct TourGuide: View {
         let first = ShownLine(category: "IC", number: "3", operator: "SBB"), second = ShownLine(category: "IR", number: "38", operator: "RhB"), chur = TourTrips.change.name, there = TourTrips.there.name
         return switch card {
         case .platform:
-            g(.walk) { ($0.place, $0.line, $0.toward, $0.leaves, $0.cue) = (Guidance.sign(.platform, trip.platform), first, chur, String(localized: "in \(6) min"), String(localized: "Get on at the nearest door · sector \("D")")) }
+            g(.walk) { ($0.place, $0.line, $0.toward, $0.leaves) = (Guidance.sign(.platform, trip.platform), first, chur, String(localized: "in \(6) min")) }
         case .train: g(.ride) { ($0.place, $0.line, $0.arrivesAt) = (chur, first, trip.change) }
         case .getOff: g(.alight) { ($0.place, $0.line, $0.alight, $0.arrivesAt) = (chur, first, true, trip.change) }
         case .change:
-            g(.walk) { ($0.place, $0.line, $0.toward, $0.leaves, $0.cue) = (Guidance.sign(.platform, "10"), second, there, String(localized: "in \(6) min"), String(localized: "Change at the same platform")) }
+            g(.walk) { ($0.place, $0.line, $0.toward, $0.leaves) = (Guidance.sign(.platform, "10"), second, there, String(localized: "in \(6) min")) }
         case .mountains: g(.ride) { ($0.place, $0.line, $0.arrivesAt) = (there, second, trip.arrives) }
         case .there: g(.arrived) { $0.second = there }
         }
-    }
-}
-
-/// Whose land and houses the film shows, as on the map (`MapCredit`).
-struct TourCredit: View {
-    var body: some View {
-        Text(verbatim: "© swisstopo, OpenStreetMap").font(.caption2).foregroundStyle(.primary.opacity(0.85)).lineLimit(1).minimumScaleFactor(0.7)
-            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
-            // (a haze of its own: rails, trees and rock pass under it)
-            .background { Capsule().fill(Palette.sheet.opacity(0.75)).blur(radius: 7).padding(.horizontal, -9).padding(.vertical, -5) }
-    }
-}
-
-extension View {
-    /// The credit at the foot of a page that lies over a picture out of the film.
-    func tourCredit() -> some View {
-        safeAreaInset(edge: .bottom, alignment: .leading, spacing: 0) { TourCredit().padding(.leading, 24).padding(.bottom, 12) }
     }
 }
 
@@ -277,7 +259,7 @@ struct TourExplore: View {
     var body: some View {
         ZStack(alignment: .topLeading) {
             if tab == .explore { idea.transition(.opacity) } else {
-                TourWords { TourTitle(title: "No plan yet?", note: "Slide along the tabs to the signposts for ideas.") }.tourCredit().transition(.opacity)
+                TourWords { TourTitle(title: "No plan yet?", note: "Slide along the tabs to the signposts for ideas.") }.transition(.opacity)
             }
         }
     }
