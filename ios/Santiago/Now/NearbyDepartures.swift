@@ -89,19 +89,19 @@ final class NearbyDepartures {
 
     /// - Parameters:
     ///   - ask: the departures of a stop, which are not kept
-    ///   - answer: the engine's answer for one, which is
-    init(now: @escaping () -> Date = { AppClock.now }, defaults: UserDefaults = .standard, ask: (@Sendable (NearbyStop) async throws -> [BoardDeparture])? = nil,
-         answer: (@Sendable (NearbyStop) async throws -> Kante_V1_DeparturesResponse)? = nil) {
+    ///   - boards: where they are asked for else, and those are
+    init(now: @escaping () -> Date = { AppClock.now }, defaults: UserDefaults = .standard, boards: DepartureBoardLoader? = nil, ask: (@Sendable (NearbyStop) async throws -> [BoardDeparture])? = nil) {
         self.now = now
         self.defaults = defaults
         deletions = NearbyKept.deletions(of: defaults)
         if let ask {
             self.ask = { (try await ask($0), nil) }
         } else {
-            let answer = answer ?? { try await Self.answer($0, .shared) }
+            // (as a stop's own board: one the engine does not know has no departures, and is not asked for again)
+            let boards = boards ?? DeparturesModel.shared
             self.ask = { stop in
-                let raw = try await answer(stop)
-                return (DepartureBoard.board(raw), raw)
+                let station = stop.place.kanteID ?? stop.id, departures = try await boards.load(station)
+                return (departures, await boards.answer(station))
             }
         }
     }
@@ -285,15 +285,8 @@ final class NearbyDepartures {
                 guard let data = NearbyKept.pack(answer, now: t) else { return nil }
                 return NearbyKept.Entry(id: stop.id, name: stop.name, lat: stop.coordinate.latitude, lon: stop.coordinate.longitude, board: data)
             }
-            if !entries.isEmpty { NearbyKept(isRough: new.isRough, at: t, entries: entries).writeIfCurrent(generation: new.generation, defaults) }
+            NearbyKept(isRough: new.isRough, at: t, entries: entries).writeIfCurrent(generation: new.generation, defaults)
         }
-    }
-
-    private nonisolated static func answer(_ s: NearbyStop, _ kante: KanteClient) async throws -> Kante_V1_DeparturesResponse {
-        var r = Kante_V1_DeparturesRequest()
-        r.station = s.place.kanteID ?? s.id
-        r.limit = 200
-        return try await kante.departures(r)
     }
 }
 

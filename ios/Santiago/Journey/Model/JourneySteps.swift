@@ -422,6 +422,12 @@ nonisolated struct JourneyTimeline: Sendable {
         guard let via else { return [] }
         return st.vias?.compactMap { via.numbered($0.n) } ?? [via]
     }
+    /// The vias, and the walks to them, with every name through `named`.
+    mutating func nameVias(_ named: (JourneyEnd) -> JourneyEnd) {
+        guard let new = via?.renamed(named), new != via else { return }
+        via = new
+        for i in steps.indices where steps[i].via == .to { if let v = vias(at: steps[i]).last { steps[i].toName = v.place.title } }
+    }
     /// The stay is where you get off, before the walk of the change.
     func isOnGettingOff(_ st: JourneyStep, _ via: JourneyVia?) -> Bool { rides[st.from!].to.quay.stationID == via?.place.kanteID || st.minutes == 0 }
 

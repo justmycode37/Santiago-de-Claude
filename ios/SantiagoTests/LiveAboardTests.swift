@@ -55,6 +55,8 @@ final class LiveAboardTests: XCTestCase {
         var m = board(250)
         m.wait(until: dep + 200)
         XCTAssertEqual(seqs(m), [2, 3])
+        for _ in 0..<4 { m.fix(900, -300, m.now + 5, acc: 300) }
+        XCTAssertEqual(seqs(m), [2, 3], "GPS too coarse to tell: by the live times")
         m.wait(until: dep + 700)
         XCTAssertNil(seqs(m))
         XCTAssertEqual(m.f.gotOff(now: m.now)?.stopName, "Ostring")
@@ -62,6 +64,54 @@ final class LiveAboardTests: XCTestCase {
         before.wait(until: t0 + 60)
         XCTAssertNil(seqs(before))
         XCTAssertNil(before.f.gotOff(now: before.now), "on no vehicle yet")
+    }
+
+    /// So many fixes of 250 m, ten seconds apart.
+    private func coarse(_ m: inout Traveller, _ n: Int, _ e: Double, _ north: Double) { for _ in 0..<n { m.fix(e, north, m.now + 10, acc: 250) } }
+
+    /// The bus has left without them and they walk away from its line, or they wait on at the stop: a coarse position since is no reason to plan on
+    /// from that bus.
+    func testACoarsePositionDoesNotPutThemOnABusTheyMissed() {
+        var away = traveller()
+        for k in 0...30 { away.fix(400 * Double(k) / 30, 0, t0 + 10 * Double(k)) }
+        for k in 1...12 { away.fix(400 + 50 * Double(k), 0, dep + 10 * Double(k)) }
+        XCTAssertEqual(away.f.track?.off, true)
+        coarse(&away, 1, 1000, 0)
+        XCTAssertNil(away.f.ridesOn(now: away.now))
+        coarse(&away, 4, 1000, 0)
+        XCTAssertLessThan(away.now, dep + 300, "the bus is still under way")
+        XCTAssertNil(away.f.ridesOn(now: away.now))
+
+        var waiting = traveller()
+        for k in 0...30 { waiting.fix(400 * Double(k) / 30, 0, t0 + 10 * Double(k)) }
+        waiting.fix(400, -100, dep - 5)
+        waiting.now = dep + 100
+        waiting.live(state: .observed, observed: 1)
+        waiting.fix(400, -100, dep + 100)
+        XCTAssertNotNil(waiting.f.track?.missed)
+        coarse(&waiting, 6, 1000, -100)
+        XCTAssertLessThan(waiting.now, dep + 300)
+        XCTAssertNil(waiting.f.ridesOn(now: waiting.now))
+    }
+
+    func testACoarsePositionDoesNotPutThemBackOnABusTheyLeft() {
+        var m = board(250)
+        XCTAssertNotNil(m.f.ridesOn(now: m.now))
+        for k in 1...10 { m.fix(400 + 50 * Double(k), -350, dep + 50 + 10 * Double(k)) }
+        XCTAssertEqual(m.f.track?.off, true)
+        coarse(&m, 5, 900, -350)
+        XCTAssertLessThan(m.now, dep + 300)
+        XCTAssertNil(m.f.ridesOn(now: m.now))
+    }
+
+    /// Below ground from the start: nothing ever said that they are not on it.
+    func testOnTheBusWithCoarsePositionsAlone() {
+        var m = traveller()
+        for k in 0...30 { m.fix(400 * Double(k) / 30, 0, t0 + 10 * Double(k)) }
+        m.fix(400, -100, dep - 5)
+        m.now = dep + 30
+        coarse(&m, 6, 900, -300)
+        XCTAssertEqual(m.f.ridesOn(now: m.now).map { [$0.lastSeq, $0.nextSeq] }, [1, 2])
     }
 
     /// "Replan" goes on from the vehicle they are on, unless they cannot be on it.
@@ -72,8 +122,12 @@ final class LiveAboardTests: XCTestCase {
         m.live { $0.calls[0].skipped = true }
         XCTAssertEqual(on(m), [1, 2], "they are seen on it")
         m.wait(until: dep + 200)
-        XCTAssertEqual(seqs(m), [2, 3])
-        XCTAssertNil(on(m), "it did not stop for them")
+        XCTAssertEqual(on(m), [2, 3], "and were, before the signal went")
+        var unseen = traveller()
+        unseen.wait(until: dep + 60)
+        XCTAssertNotNil(on(unseen), "by the live times")
+        unseen.live { $0.calls[0].skipped = true }
+        XCTAssertNil(on(unseen), "it did not stop for them")
         var off = board(250)
         off.live { $0.cancelled = true }
         XCTAssertNil(on(off))

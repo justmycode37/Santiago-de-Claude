@@ -25,14 +25,16 @@ import XCTest
         }
         func answer() { waiting.forEach { $0.resume(returning: NearbyDeparturesTests.departures) }; waiting = [] }
     }
-    /// The same with the engine's own answers, which are kept for the next start; the stops in `silent` have none.
+    /// The same with the engine's own answers, which are kept for the next start; the stops in `silent` have none, and those in `unknown` it does not know.
     private actor Answers {
-        private var waiting: [CheckedContinuation<Void, Never>] = [], isHeld = false, silent: Set<String> = []
+        private var waiting: [CheckedContinuation<Void, Never>] = [], isHeld = false, silent: Set<String> = [], unknown: Set<String> = []
         func hold(_ on: Bool) { isHeld = on }
         func silence(_ ids: Set<String>) { silent = ids }
+        func forget(_ ids: Set<String>) { unknown = ids }
         var count: Int { waiting.count }
         func ask(_ id: String) async throws -> Kante_V1_DeparturesResponse {
             if silent.contains(id) { throw URLError(.timedOut) }
+            if unknown.contains(id) { throw KanteError(reason: .refused, code: 5) }
             if isHeld { await withCheckedContinuation { waiting.append($0) } }
             return NearbyDeparturesTests.response
         }
@@ -79,6 +81,17 @@ import XCTest
         await boards.answer()
         await refresh.value
         XCTAssertEqual(shown(m), "live")
+    }
+
+    /// Lifts and small stops: there is nothing to try again.
+    func testAStopTheEngineDoesNotKnowHasNoDepartures() async {
+        let unknown = DepartureBoardLoader { _ in throw KanteError(reason: .refused, code: 5) }, down = DepartureBoardLoader { _ in throw KanteError(reason: .down) }
+        for (boards, says) in [(unknown, "none"), (down, "unavailable")] {
+            let m = NearbyDepartures(now: { [unowned self] in time }, boards: boards)
+            await m.refresh(near: bern, directory: stops)
+            XCTAssertEqual(shown(m), says)
+            XCTAssertEqual(m.stops.first?.failed, says == "unavailable")
+        }
     }
 
     func testWithoutAnAnswerTheLastBoardStaysWithItsTime() async {
@@ -331,7 +344,7 @@ import XCTest
     }
 
     private func keeping(_ d: UserDefaults, _ answers: Answers) -> NearbyDepartures {
-        let m = NearbyDepartures(now: { [unowned self] in time }, defaults: d, answer: { [answers] in try await answers.ask($0.id) })
+        let m = NearbyDepartures(now: { [unowned self] in time }, defaults: d, boards: DepartureBoardLoader { [answers] in try await answers.ask($0.station) })
         m.mayKeep = { true }
         return m
     }
@@ -392,6 +405,29 @@ import XCTest
             await m.saving?.value
             XCTAssertEqual(NearbyKept.read(d)?.entries.map(\.id), ["b"])
             XCTAssertEqual(NearbyKept.read(d)?.at, first + 60)
+        }
+    }
+
+    /// It had departures the last time, and the engine does not know it any more: they go from the page, and do not come back with the next start.
+    func testWhatWasKeptOfAStopTheEngineDoesNotKnowDoesNotComeBack() async throws {
+        for (names, left) in [(["a"], []), (["a", "b"], ["b"])] {
+            let d = try emptyDefaults(), answers = Answers(), before = keeping(d, answers)
+            stops.names = names
+            await before.refresh(near: bern, directory: stops)
+            await before.saving?.value
+            XCTAssertEqual(NearbyKept.read(d)?.entries.map(\.id), names)
+            await answers.forget(["a"])
+            let m = keeping(d, answers)
+            m.showKept()
+            XCTAssertEqual(shown(m), "old")
+            await m.refresh(near: bern, directory: stops)
+            XCTAssertEqual(shown(m), "none")
+            XCTAssertEqual(m.stops.first?.failed, false)
+            await m.saving?.value
+            XCTAssertEqual(NearbyKept.read(d)?.entries.map(\.id) ?? [], left)
+            let next = keeping(d, answers)
+            next.showKept()
+            XCTAssertEqual(next.stops.map(\.id), left)
         }
     }
 

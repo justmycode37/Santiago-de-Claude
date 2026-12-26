@@ -43,7 +43,7 @@ struct TripBanner: View {
                 HStack(spacing: 8) {
                     StepSign(now: now, size: 20)
                     VStack(alignment: .leading, spacing: 0) {
-                        Text(verbatim: now.title).font(.headline).lineLimit(2).minimumScaleFactor(0.7)
+                        Text(verbatim: words.line(now.title)).font(.headline).lineLimit(2).minimumScaleFactor(0.7)
                         Countdown(now: now).font(.subheadline).foregroundStyle(.secondary)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -87,7 +87,7 @@ private struct StepWords: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(verbatim: [now.distance, now.title].compactMap { $0 }.joined(separator: " · ")).font(.headline).lineLimit(2).minimumScaleFactor(0.8)
+            Text(verbatim: words.line([now.distance, now.title].compactMap { $0 }.joined(separator: " · "))).font(.headline).lineLimit(2).minimumScaleFactor(0.8)
             if isStale { line(words.stale) } else {
                 if now.badge != nil || now.detail != nil {
                     HStack(spacing: 6) {
@@ -101,7 +101,7 @@ private struct StepWords: View {
     }
 
     private func line(_ s: String, color: Color? = nil) -> some View {
-        Text(verbatim: s).font(.subheadline).foregroundStyle(color.map(AnyShapeStyle.init) ?? AnyShapeStyle(.secondary)).lineLimit(1).minimumScaleFactor(0.8)
+        Text(verbatim: words.line(s)).font(.subheadline).foregroundStyle(color.map(AnyShapeStyle.init) ?? AnyShapeStyle(.secondary)).lineLimit(1).minimumScaleFactor(0.8)
     }
 }
 

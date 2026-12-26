@@ -139,6 +139,35 @@ struct EdgeReachTests {
         #expect(EdgeReach.Span(end: 0, full: 0).share(at: 0) == 0)
     }
 
+    /// The grain breaks up the lines between two shades, and is itself about one of what is seen.
+    @Test func hasNoBands() {
+        var random = SystemRandomNumberGenerator()
+        let span = EdgeReach.top(safe: 62), height = 270, width = 256
+        let grain = EdgeReach.grain(span, most: EdgeReach.colour, width: width, height: height, using: &random)
+        #expect(grain.count == width * height)
+        for y in 0..<height {
+            let row = grain[y * width..<(y + 1) * width], share = span.share(at: span.end * (CGFloat(y) + 0.5) / CGFloat(height))
+            #expect(CGFloat(row.max()!) * (1 - share * EdgeReach.colour) < 2)
+            #expect(row.reduce(0) { $0 + Double($1) } / Double(width) * (1 - share * EdgeReach.colour) < 0.75)
+            if share > 0.2 { #expect(Set(row).count > 1) }
+        }
+        #expect(grain.suffix(width * 6).count { $0 > 0 } < width * 6 / 20) // (no line where it begins)
+    }
+
+    /// While the strip grows from its least to its largest height: a handful of pictures, and still about one shade of what is seen.
+    @Test func grainIsMadeForAFewHeightsOnly() {
+        let spans = stride(from: CGFloat(0), through: 120, by: 0.5).map { EdgeReach.foot(tabs: 80, gap: 10, strip: $0) }
+        #expect(Set(spans.map(\.inSteps)).count < 10)
+        for s in spans {
+            let made = s.inSteps
+            #expect(made.end >= s.end && made.end < s.end + 8 && made.full == s.full)
+            for y in stride(from: CGFloat(0), to: s.end, by: 2) {
+                #expect((1 - s.share(at: y) * EdgeReach.colour) / (1 - made.share(at: y) * EdgeReach.colour) < 1.3)
+            }
+            #expect(made.share(at: s.end) < 0.08) // (no line where it is cut off)
+        }
+    }
+
     /// Over the brightest there can be, snow, white and the tabs that are not chosen stay readable, these also where the edge is not yet all there.
     @Test func whiteIsReadOverAnyPhoto() {
         func light(_ v: Double) -> Double { v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }

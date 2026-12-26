@@ -65,14 +65,15 @@ nonisolated struct NearbyKept: Codable, Sendable {
         return try? trimmed.serializedData()
     }
 
-    /// Not once they were deleted since `generation` was asked for.
+    /// In place of what there was, which goes also where no stop has any departures now. Not once they were deleted since `generation` was asked for.
     @discardableResult
     func writeIfCurrent(generation: Int, _ defaults: UserDefaults = .standard) -> Bool {
-        guard !entries.isEmpty, let data = try? JSONEncoder().encode(self) else { return false }
+        let data = entries.isEmpty ? nil : try? JSONEncoder().encode(self)
+        guard entries.isEmpty || data != nil else { return false }
         nonisolated(unsafe) let defaults = defaults
         return Self.writeLock.withLock { times in
             guard times[ObjectIdentifier(defaults)] ?? 0 == generation else { return false }
-            defaults.set(data, forKey: Self.key)
+            if let data { defaults.set(data, forKey: Self.key) } else { defaults.removeObject(forKey: Self.key) }
             return true
         }
     }

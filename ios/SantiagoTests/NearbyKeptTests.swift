@@ -60,6 +60,14 @@ import Testing
         #expect(NearbyKept.current(d, now: base) == nil && d.data(forKey: NearbyKept.key) == nil, "nor does what cannot be read stay")
     }
 
+    @Test func whereNoStopHasDeparturesTheOldOnesGo() throws {
+        let d = defaults(), base = 1_800_000_000.0, packed = try #require(NearbyKept.pack(response([5], base: base), now: base)), g = NearbyKept.generation(of: d)
+        #expect(NearbyKept.pack(response([], base: base), now: base) == nil)
+        NearbyKept(isRough: false, at: base, entries: [.init(id: "8507000", name: "Bern", lat: 46.949, lon: 7.439, board: packed)]).writeIfCurrent(generation: g, d)
+        #expect(!NearbyKept(isRough: false, at: base + 60, entries: []).writeIfCurrent(generation: g - 1, d) && NearbyKept.read(d) != nil)
+        #expect(NearbyKept(isRough: false, at: base + 60, entries: []).writeIfCurrent(generation: g, d) && d.data(forKey: NearbyKept.key) == nil)
+    }
+
     @Test func sortsByDepartureBeforeCappingAndPreservesReferencedQuays() throws {
         let base = 1_800_000_000.0
         var usedQuay = Kante_V1_Quay()

@@ -21,7 +21,7 @@ struct PlaceListView: View {
             }
             .opacity(list.loading && !list.places.isEmpty ? 0.5 : 1)
         }
-        .sheetList()
+        .sheetList(hasHead: true)
         .animation(.smooth, value: list.places.map(\.id))
         .cardHead {
             VStack(spacing: 0) {

@@ -320,6 +320,7 @@ enum WorldScenes {
         let host = app.map.hostView()
         let c = camera(at)
         if host.world == nil { host.world = WorldMap(host, device: MTLCreateSystemDefaultDevice()) }
+        host.debugTilt(c.pitch, at: c.zoom)
         app.map.setCamera(center: c.center, zoom: c.zoom, heading: c.heading, pitch: 0, duration: 0)
         try? await Task.sleep(for: .seconds(1.5))
         app.map.setCamera(pitch: c.pitch, duration: 0.8)

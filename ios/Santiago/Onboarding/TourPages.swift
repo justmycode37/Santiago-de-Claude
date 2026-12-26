@@ -25,7 +25,7 @@ struct TourTitle: View {
 struct TourWords<Words: View>: View {
     @ViewBuilder let words: Words
 
-    var body: some View { ScrollView { words.padding(.bottom, 16) }.scrollBounceBehavior(.basedOnSize).scrollIndicators(.hidden).softEdges() }
+    var body: some View { ScrollView { words.padding(.bottom, 16) }.scrollBounceBehavior(.basedOnSize).scrollIndicators(.hidden).tourEdges() }
 }
 
 private struct TourEnters: ViewModifier {
@@ -40,6 +40,11 @@ private struct TourEnters: ViewModifier {
             .offset(y: isOn || still ? 0 : 20)
             .animation(isOn ? .smooth(duration: 0.6).delay(0.08 + Double(order) * 0.09) : .easeOut(duration: 0.2), value: isOn)
     }
+}
+
+private extension View {
+    /// What does not fit gets softer over the dots and the button, and is nowhere in their way. (They stand under all pages, and are none of this list's bars: `BarRoom`.)
+    func tourEdges() -> some View { softEdges().safeAreaBar(edge: .bottom, spacing: 0) { BarRoom(height: 1) } }
 }
 
 extension View {
@@ -416,7 +421,7 @@ private struct TourChoice<Choices: View>: View {
         .onGeometryChange(for: Double.self) { $0.size.height } action: { height = $0 }
         .scrollBounceBehavior(.basedOnSize)
         .scrollIndicators(.hidden)
-        .softEdges()
+        .tourEdges()
     }
 }
 

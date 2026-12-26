@@ -30,8 +30,8 @@ extension View {
     func groupedRow() -> some View { listRowInsets(EdgeInsets(top: 1, leading: 16, bottom: 1, trailing: 16)) }
 
     /// A list in the sheet: plain, on the sheet's own glass.
-    func sheetList() -> some View {
-        listStyle(.plain).scrollContentBackground(.hidden).environment(\.defaultMinListRowHeight, 1).contentMargins(.bottom, 24, for: .scrollContent).softEdges()
+    func sheetList(hasHead: Bool = false) -> some View {
+        listStyle(.plain).scrollContentBackground(.hidden).environment(\.defaultMinListRowHeight, 1).contentMargins(.bottom, 24, for: .scrollContent).cardEdges(head: hasHead)
     }
 }
 

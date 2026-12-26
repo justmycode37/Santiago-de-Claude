@@ -73,6 +73,40 @@ extension View {
     func cardHead(@ViewBuilder _ head: () -> some View) -> some View { modifier(CardHead(head: head())) }
 }
 
+extension View {
+    /// On what scrolls in a card, in place of `softEdges()`: over the map nothing of it is seen behind the card's head, where the system's soft edge alone
+    /// leaves large words standing in others. It goes within the head's own lower edge, so that nothing is paler at the start.
+    /// - Parameters:
+    ///   - head: whether it has one (`cardHead`)
+    ///   - foot: nor behind the bar at the foot, where a button floats in it without a ground of its own
+    func cardEdges(head: Bool = true, foot: Bool = false) -> some View { modifier(CardEdges(hasHead: head, foot: foot)) }
+}
+
+/// (on what scrolls alone, not on the bars: glass has nothing to show in a mask)
+private struct CardEdges: ViewModifier {
+    let hasHead: Bool
+    let foot: Bool
+    @Environment(\.page) private var page
+
+    func body(content: Content) -> some View {
+        content.softEdges().mask {
+            let head = hasHead && page == .map
+            Color.black
+                .overlay(alignment: .top) { fade(from: .bottom, to: .top).offset(y: -Self.fade).opacity(head ? 1 : 0) }
+                .overlay(alignment: .bottom) { fade(from: .top, to: .bottom).offset(y: Self.fade).opacity(foot ? 1 : 0) }
+                .background { Color.black.ignoresSafeArea(edges: .horizontal) }
+                .background { if !head { Color.black.ignoresSafeArea(edges: .top) } }
+                .background { if !foot { Color.black.ignoresSafeArea(edges: .bottom) } }
+        }
+    }
+
+    /// (as high as the least room under the words of a head)
+    static let fade: CGFloat = 8
+    private func fade(from start: UnitPoint, to end: UnitPoint) -> some View {
+        LinearGradient(colors: [.black, .clear], startPoint: start, endPoint: end).frame(height: Self.fade)
+    }
+}
+
 private struct CardHead<Head: View>: ViewModifier {
     let head: Head
     @Environment(\.page) private var page

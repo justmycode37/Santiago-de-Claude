@@ -248,7 +248,8 @@ struct ExplorePage: View {
             for (addon, kind) in [(Addon.events, Suggestion.Kind.event), (.ski, .ski), (.mtb, .bike), (.hiking, .hike)] where addons.isEnabled(addon) { kinds.insert(kind) }
             let c = ExploreStore.Circumstances(here: SportPoint(here ?? app.map.center), isPosition: here != nil, kinds: kinds, isBarrierFree: isBarrierFree, tags: Set(settings.settings.eventTags),
                                                events: kinds.contains(.event) ? events.visible(for: settings.settings, now: now) : [], options: options,
-                                               pictured: { day in gallery.photos.pictured(store.data.trips, day, shelf: gallery.shelf, isOnline: app.journeys.takesPhotos) })
+                                               pictured: { day in gallery.photos.pictured(store.data.trips, day, shelf: gallery.shelf, isOnline: app.journeys.takesPhotos) },
+                                               own: { day in gallery.photos.own(store.data.trips, day, shelf: gallery.shelf, isOnline: app.journeys.takesPhotos) })
             await store.update(c, now: now, openLifts: openLifts, ask: ask)
             #if DEBUG
             if let i = ExploreScenes.opens, store.cover.indices.contains(i) { ExploreScenes.opens = nil; app.open(.suggestion(store.cover[i])); return }

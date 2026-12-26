@@ -889,6 +889,60 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertEqual(tracking.own?.startsHere, true, "the page still says that")
     }
 
+    /// What stands at a pin is known while the way by it is planned, or after.
+    func testAPinOnTheWayGetsItsNameWithoutAnotherPlan() async throws {
+        func pin(_ east: Double) -> JourneyVia { JourneyVia(place: JourneyEnd(title: "Dropped pin", at: Town.at(east, 0)), stayS: 0) }
+        try await underWay(in: 60)
+        let (first, second) = (pin(5000), pin(9000))
+        tracking.changeVias([first], behind: 0)
+        app.journeys.name(first.place, "Kramgasse 1")
+        await until("it is planned") { !tracking.isReplanning }
+        XCTAssertEqual(tracking.own?.via?.place.title, "Kramgasse 1")
+        XCTAssertEqual(tracking.trip?.via?.place.title, "Kramgasse 1")
+        tracking.changeVias(tracking.viasAhead().vias + [second], behind: 0)
+        await until("it is planned") { !tracking.isReplanning }
+        XCTAssertEqual(tracking.own?.via?.all.map(\.place.title), ["Kramgasse 1", "Dropped pin"])
+        let plans = Wire.plans.count, open = tracking.viasID
+        app.journeys.name(second.place, "Lauben 3")
+        let names = ["Kramgasse 1", "Lauben 3"]
+        XCTAssertEqual(tracking.own?.via?.all.map(\.place.title), names)
+        XCTAssertEqual(tracking.trip?.via?.all.map(\.place.title), names)
+        XCTAssertEqual(app.journeys.vias.map(\.place.title), names)
+        XCTAssertEqual(app.journeys.timelines["on"]?.via?.all.map(\.place.title), names)
+        XCTAssertEqual(tracking.viasID, open, "a list that is open stays")
+        let kept = try XCTUnwrap(KeptTrip(defaults))
+        XCTAssertEqual(kept.trip?.via?.all.map(\.place.title), names)
+        XCTAssertEqual(kept.journey.via?.all.map(\.place.title), names)
+        app.journeys.planIfNeeded()
+        XCTAssertFalse(tracking.isReplanning)
+        XCTAssertEqual(app.journeys.phase, .loaded, "a name is no other trip")
+        XCTAssertEqual(Wire.plans.count, plans)
+    }
+
+    /// The destination was a pin without a name yet as they left: the page and the trip are still one.
+    func testAPinThatIsTheDestinationIsNamedInTheTripToo() async throws {
+        try await underWay(in: 60)
+        let zug = JourneyEnd(try XCTUnwrap(app.to))
+        app.to?.name = "Kramgasse 1"
+        app.journeys.name(zug, "Kramgasse 1")
+        XCTAssertEqual(tracking.own?.to.title, "Kramgasse 1")
+        XCTAssertEqual(app.journeys.followedTrip, tracking.own)
+        XCTAssertEqual(KeptTrip(defaults)?.journey.to.title, "Kramgasse 1")
+        XCTAssertNotNil(app.journeys.asked(for: try XCTUnwrap(tracking.own)))
+    }
+
+    /// The planner has another trip by now: what is shared is the one under way, to its own destination.
+    func testTheTripUnderWayIsSharedWhateverIsPlanned() async throws {
+        try await underWay(in: 5)
+        app.journeys.end()
+        app.to = AppPlace(id: "o", name: "Olten", coordinate: .init(latitude: 47.35, longitude: 7.9), kind: .address)
+        let t = try XCTUnwrap(tracking.trip)
+        XCTAssertNil(app.journeys.journey(id: t.journey.id))
+        XCTAssertEqual(app.journeys.keepable(t, of: tracking.own).to.title, "Zug")
+        let link = await app.journeys.share(t, of: tracking.own)
+        XCTAssertEqual(link?.text.contains("Zug"), true, "without the engine a long one")
+    }
+
     /// The next stop of a train is where another way can begin, not the open track they are on.
     func testReplanOnBoardPlansOnFromTheVehicle() async throws {
         try await underWay(in: -10)
@@ -940,6 +994,22 @@ final class LiveSessionTests: XCTestCase {
     func testATripNotBegunKeepsItsTime() async throws { try await keepsItsTime(isClosed: true) }
     /// The page is on this trip and "Leave now": it was a later one of its list.
     func testATripNotBegunKeepsItsTimeWithItsPageOnLeaveNow() async throws { try await keepsItsTime(isClosed: false) }
+
+    /// From a start they chose, while they are somewhere else: with another stop it still leaves them alone until they are there.
+    func testAnotherStopOnATripFromElsewhereLeavesItsStartElsewhere() async throws {
+        try await underWay(in: 60)
+        tracking.stop()
+        app.from = AppPlace(id: "b", name: "Bern", coordinate: Town.at(0, 0), kind: .address)
+        list("old", in: 60)
+        tracking.start(journeyID: "old")
+        XCTAssertEqual(tracking.own?.startsHere, false)
+        XCTAssertEqual(tracking.follower?.startsElsewhere, true)
+        tracking.changeVias([rosengarten], behind: 0)
+        await until("it is planned") { !tracking.isReplanning }
+        XCTAssertEqual(tracking.journeyID, "on")
+        XCTAssertEqual(tracking.own?.via, rosengarten)
+        XCTAssertEqual(tracking.follower?.startsElsewhere, true)
+    }
 
     func testWithNoWayThroughTheNewStopThePageStaysToo() async throws {
         try await underWay(in: 60)
@@ -1932,6 +2002,21 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertNil(onboard.state.said)
     }
 
+    /// Asked while a journey is followed, a vehicle's journey would open over that one.
+    func testBeingOnBoardIsAskedOnlyWhereItHelps() {
+        let onboard = OnboardStore(app: app) { [tracking] in tracking!.isTracking }
+        app.location.changed(.authorizedWhenInUse, isPrecise: true)
+        XCTAssertTrue(onboard.available)
+        app.from = AppPlace(id: "b", name: "Bern", coordinate: Town.at(0, 0), kind: .address)
+        XCTAssertFalse(onboard.available, "from elsewhere")
+        app.from = nil
+        list("a", in: 5)
+        tracking.start(journeyID: "a")
+        XCTAssertFalse(onboard.available, "one is followed")
+        tracking.stop()
+        XCTAssertTrue(onboard.available)
+    }
+
     /// "Already on board?" still looks as another journey is opened: that one is not covered, and nothing is said any more.
     func testAnotherJourneyEndsTheLookForTheVehicle() async {
         let onboard = OnboardStore(app: app), key = "trip|2026-12-08"
@@ -1959,6 +2044,28 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertNil(onboard.state.said)
     }
 
+    /// The same by the app itself: `LiveStores` tells of the page that opens, and of a journey that is followed. When that is over, its page goes.
+    func testTheAppEndsTheLookForTheVehicle() async throws {
+        let live = LiveServices(app: app, notices: notices, defaults: defaults), window = try onScreen(live), key = "trip|2026-12-08"
+        defer { window.isHidden = true }
+        list("a", in: 5)
+        await live.onboard.choose(vehicle: key)
+        XCTAssertEqual(live.onboard.asked, key)
+        app.open(.journeyDetail("a"))
+        await until("a journey is opened") { live.onboard.asked == nil }
+        XCTAssertNil(live.onboard.state.said)
+        await live.onboard.choose(vehicle: key)
+        XCTAssertEqual(live.onboard.asked, key)
+        list("b", in: 5)
+        live.tracking.start(journeyID: "b")
+        XCTAssertTrue(live.tracking.isTracking)
+        await until("a journey is followed") { live.onboard.asked == nil }
+        XCTAssertNil(live.onboard.state.said)
+        app.paths[.map].append(.tracking("b"))
+        live.tracking.stop()
+        await until("its page is gone") { !app.paths[.map].contains(.tracking("b")) }
+    }
+
     /// "Remind me" for the way home, set while the way to work is followed.
     func testTheReminderForAnotherTripStays() async throws {
         list("home", in: 300)
@@ -1984,6 +2091,20 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertTrue(reminders.rules.isLeaveSet(t))
         reminders.takeBack(try XCTUnwrap(reminders.rules.leave))
         XCTAssertNil(notices.pending[TripReminders.leaveID])
+    }
+
+    /// No trip is followed as the name of the pin comes.
+    func testAReminderToLeaveTakesTheNameOfItsPin() async throws {
+        list("a", in: 60)
+        let t = try XCTUnwrap(app.journeys.timelines["a"]), journey = app.journeys.keepable(t)
+        _ = await reminders.toggleLeave(t, journey: journey)
+        app.journeys.name(journey.to, "Kramgasse 1")
+        XCTAssertFalse(tracking.isTracking)
+        XCTAssertEqual(reminders.rules.leave?.destination, "Kramgasse 1")
+        XCTAssertEqual(Array(notices.pending.keys), [TripReminders.leaveID])
+        restart()
+        XCTAssertEqual(reminders.rules.leave?.destination, "Kramgasse 1", "and after the app was ended")
+        XCTAssertTrue(reminders.rules.isLeaveSet(t))
     }
 
     /// "5 more minutes" pressed before the first unlock: only the time that is left is waited.

@@ -244,6 +244,19 @@ class Bridges(unittest.TestCase):
             return max([r[5] for r in make.inside_out(slm.level(b), -20.0, step=0.3, land=land)[1]] or [0])
         self.assertLess(worst(0.03), 0.16); self.assertGreater(worst(0.4), 0.8)
 
+    def test_what_goes_on_begins_where_the_whole_deck_ends(self):
+        # At the Kirchenfeldbrücke two ends are cut off slantwise: beyond the deck's corner there would be a hole. And what goes on lies on the deck's end, never under it: the end's cut would show as a hair.
+        import kit.bridge as kb
+        from kit import ends, frame as fr
+        l = fr.landmark('kirchenfeldbruecke'); deck, own = ends.Deck(l['id']), {p[0]: Line(p[4]) for p in kb.pieces({**l, 'bridge': {'pieces': ends.own(l)}})}; rows = ends.ends(l); self.assertEqual(len(rows), 6)
+        for r in rows:
+            line = own[r['piece']]; s = line.length * r['end']; d = line.way(s) * (1 if r['end'] else -1); (left, right), on, up = r['deck'], r.get('on', 0), r.get('rise', [0] * 5)[2]
+            high = lambda x, back=0.02: deck.at(line.at(s)[0] + d * (on - back) + np.multiply.outer(x, [d[1], -d[0]]), line.z(s) + up, 0.6)[0]
+            with self.subTest(piece=r['piece'], end=r['end']):
+                self.assertGreaterEqual(on, -0.5); self.assertLess(np.nanmedian(high(np.arange(-2, 3) * 0.1)), 0.001, 'under the deck')
+                for x in (np.array([0.2, 0.4]) - left, right - np.array([0.2, 0.4])): self.assertTrue(np.isfinite(high(x, 0.4)).any(), 'its corner lies behind the deck')
+                if (r['piece'], r['end']) == ('F99F2593', 0): self.assertTrue(np.isfinite(high(np.arange(0.1 - left, right - 0.05, 0.1))).all(), 'not in its whole width')
+
     def test_a_way_is_painted_up_to_the_end_of_its_deck(self):
         # The app's own picture of a road or a track begins there: on a bare deck it would be a dark rectangle.
         import json
@@ -254,7 +267,7 @@ class Bridges(unittest.TestCase):
             own = {p[0]: p for p in kb.pieces({**fr.landmark(l['id']), 'bridge': {'pieces': ends.own(l)}})}; deck = ends.Deck(l['id'])
             for r in l['ends']:
                 _, kind, _, _, p = own[r['piece']]; line = Line(p)
-                if kind in ('path', 'stairs'): continue
+                if kind in ('path', 'stairs') or (l['id'], r['end']) == ('spreuerbruecke', 1): continue   # (under its roof that one is dark up to the museum's wall, where no road goes on)
                 for back in (6, 3, 1):
                     s = min(back, line.length / 2) - min(0, r.get('on', 0)); s = line.length - s if r['end'] else s; w = line.way(s); up = r.get('rise', [0] * 5)[2]
                     _, way = deck.at(line.at(s)[0] + np.multiply.outer(np.arange(-15, 16) * 0.1, [w[1], -w[0]]), line.z(s) + up, 1.0)
