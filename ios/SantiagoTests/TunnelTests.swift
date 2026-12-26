@@ -656,16 +656,18 @@ struct TunnelTests {
 
     /// A gallery is drawn where no tunnel's front is far and wide. And without room for it nothing is made again and again: what is made waits, and comes once there is room.
     @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func aGalleryAloneWaitsForRoomAndIsDrawn() async throws {
-        let index = TunnelIndex(try #require(TunnelFile(try Self.file([Front(lat: 46.9)], roofs: [Roof()])))), folder = FileManager.default.temporaryDirectory.appending(path: "tunnel-\(UUID().uuidString)")
+        let index = TunnelIndex(try #require(TunnelFile(try Self.file([Front(lat: 46.9)], roofs: [Roof(sea: 120)])))), folder = FileManager.default.temporaryDirectory.appending(path: "tunnel-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
-        let level = LandTests.tile(4, low: 690, high: 710) { _, _ in 700 }
+        let level = LandTests.tile(4, low: 110, high: 130) { _, _ in 120 }
         let feed = TileFeed(folder: folder, fetch: { url in url.path.hasSuffix(".terrain") ? (level, 200) : (Data(), url.path.hasSuffix(".json") ? 200 : 404) })
         let part = TunnelPart { index }, land = LandPart()
         let p = try #require(await WorldPicture(feed: feed) { r in r.add(land); r.add(part) })
         p.renderer.context.isSeen = true
-        let camera = p.camera(46.8, 8.2, 18.6, 60), arena = p.renderer.context.gpu.arena, room = arena.limit
+        let arena = p.renderer.context.gpu.arena, room = arena.limit, far = p.camera(46.8, 8.2, 16, 60), camera = p.camera(46.8, 8.2, 18.6, 60)
+        // (without room there is no land either, and the camera stands on the sea: so it is a low gallery, seen from some way off)
         arena.limit = 0
-        for _ in 0..<40 { await p.draw(camera); try await Task.sleep(for: .milliseconds(20)) }
+        _ = await p.rest(far, within: 30) { part.made > 0 }
+        for _ in 0..<40 { await p.draw(far); try await Task.sleep(for: .milliseconds(20)) }
         #expect(part.made == 1 && part.numbers.drawn == 0 && part.numbers.bytes == 0, "made \(part.made) times")
         arena.limit = room
         _ = await p.rest(camera, within: 60) { part.numbers.drawn == 1 && land.isThere }
