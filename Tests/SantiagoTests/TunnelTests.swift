@@ -53,7 +53,11 @@ struct TunnelTests {
         all += [passages.flatMap { number($0.kind | $0.places.count << 3) }, places.indices.flatMap { step(lon, $0) + step(lat, $0) }, steps(places.map { cm($0.z) })]
         let ends = overs.flatMap(\.places).map { LocalFrame(CLLocationCoordinate2D(latitude: 46.8, longitude: 8.2)).place($0) }, x = ends.map { Int(($0.longitude * 4e6).rounded()) }, y = ends.map { Int(($0.latitude * 4e6).rounded()) }
         all += [overs.flatMap { number($0.kind | $0.places.count << 3) }, ends.indices.flatMap { step(x, $0) + step(y, $0) }]
-        let raw = Data([fronts.count, wings.count, holes.count, holes.reduce(0) { $0 + $1.tracks.count }, lines.count, roofs.count, roofs.reduce(0) { $0 + $1.corners.count }, roofs.reduce(0) { $0 + $1.ways.count }, passages.count, places.count, overs.count, ends.count].flatMap(word) + all.flatMap { word($0.count) + $0 } + after)
+        let tracks = holes.reduce(0) { $0 + $1.tracks.count }, edges = roofs.reduce(0) { $0 + $1.corners.count }, ways = roofs.reduce(0) { $0 + $1.ways.count }
+        let head: [Int] = [fronts.count, wings.count, holes.count, tracks, lines.count, roofs.count, edges, ways, passages.count, places.count, overs.count, ends.count]
+        var bytes: [UInt8] = head.flatMap(word)
+        for a in all { bytes += word(a.count) + a }
+        let raw = Data(bytes + after)
         return Data("SNTN".utf8) + Data(word(version) + word(raw.count)) + (try (raw as NSData).compressed(using: .zlib) as Data)
     }
 

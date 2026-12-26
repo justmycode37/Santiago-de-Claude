@@ -7,6 +7,14 @@ import simd
 func now() -> Double { var t = timespec(); clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t); return Double(t.tv_sec) * 1e3 + Double(t.tv_nsec) / 1e6 }
 let new = Santiago.TunnelIndex(Santiago.TunnelFile(try Data(contentsOf: URL(fileURLWithPath: "data/tunnels.bin")))!), old = Old.TunnelIndex(Old.TunnelFile(try Data(contentsOf: URL(fileURLWithPath: "data/old.bin")))!)
 
+// The fullest, again and again, for the profile.
+if ProcessInfo.processInfo.environment["PROFILE_ONLY"] != nil {
+    let data = LandTests.tile(60, low: 400, high: 1500, normals: true) { x, y in 700 + 300 * x + 200 * sin(y * 20) }
+    let k = Santiago.LandGrid.key(14, CLLocationCoordinate2D(latitude: 46.7632, longitude: 8.6594)), r = Santiago.LandGrid.rect(k), blob = try Santiago.LandMesh(Santiago.QuantizedMesh(data), k).blob()
+    for _ in 0..<40 { let c = new.changes(in: r, level: 14); _ = Santiago.LandCut.apply(c.cuts, tubes: c.tubes, to: blob, k) }
+    exit(0)
+}
+
 // The land after the cuts: the same as before?
 var asked = 0, other = 0, most = 0.0, tiles = 0, triangles = (0, 0), hidden = (0, 0), skirts = 0.0
 for i in stride(from: 0, to: new.file.fronts.count, by: CommandLine.arguments.count > 1 ? Int(CommandLine.arguments[1])! : 40) {
@@ -32,6 +40,28 @@ for i in stride(from: 0, to: new.file.fronts.count, by: CommandLine.arguments.co
     }
 }
 print("\(tiles) tiles: \(other) of \(asked) heights are more than 5 cm other than before, at most \(most) m; triangles \(triangles), corners left out \(hidden), skirts at most \(skirts) corners other")
+
+/// How much longer all tiles with cuts take at their first opening than without: every so many of them.
+if CommandLine.arguments.count > 2 {
+    var keys: [Santiago.TileKey: Int] = [:]
+    for f in new.file.fronts { for level in 14...17 { keys[Santiago.LandGrid.key(level, f.place)] = level } }
+    let data = LandTests.tile(60, low: 400, high: 1500, normals: true) { x, y in 700 + 300 * x + 200 * sin(y * 20) }
+    var all: [Int: [(ratio: Double, cuts: Int)]] = [:]
+    for (n, (k, level)) in keys.sorted(by: { ($0.value, $0.key.x, $0.key.y) < ($1.value, $1.key.x, $1.key.y) }).enumerated() where n % 12 == 0 {
+        let r = Santiago.LandGrid.rect(k)
+        var a = Double.infinity, b = a, cuts = 0
+        for _ in 0..<6 {
+            var t = now(); _ = Santiago.LandSheet(k, try Santiago.LandMesh(Santiago.QuantizedMesh(data), k).blob()); a = min(a, now() - t)
+            t = now(); let blob = try Santiago.LandMesh(Santiago.QuantizedMesh(data), k).blob(), c = new.changes(in: r, level: level); _ = Santiago.LandSheet(k, Santiago.LandCut.apply(c.cuts, tubes: c.tubes, to: blob, k)); b = min(b, now() - t)
+            cuts = c.cuts.count
+        }
+        all[level, default: []].append((b / a, cuts))
+    }
+    for (level, v) in all.sorted(by: { $0.key < $1.key }) {
+        let r = v.map(\.ratio).sorted(), c = v.map(\.cuts).sorted()
+        print("tiles: level \(level), \(v.count) of them with \(c[c.count / 2]) cuts in the middle and up to \(c[c.count - 1]): \(String(format: "%.2f in the middle, %.2f at nine of ten, %.2f at most", r[r.count / 2], r[r.count * 9 / 10], r[r.count - 1])) times")
+    }
+}
 
 // How long a tile takes from its bytes to its heights, and from the disk.
 for (name, level, lat, lon) in [("Erstfeld to Amsteg", 14, 46.7632, 8.6594), ("Zürich, Milchbuck", 14, 47.3925, 8.5405), ("Zürich, main station", 15, 47.3780, 8.5360), ("Göschenen", 15, 46.6665, 8.5890), ("Göschenen", 17, 46.6717, 8.5924), ("Bern", 16, 46.9490, 7.4370)] {
