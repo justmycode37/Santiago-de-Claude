@@ -437,7 +437,7 @@ struct TunnelTests {
         var points = raw.points
         for i in points.indices { points[i].lean = SIMD2(east(Double(points[i].x & 0x7fff) / 32767) < 3 ? 0 : -120, 0) }
         let land = LandMesh(low: raw.low, range: raw.range, Array(points[..<(points.firstIndex { $0.x & LandMesh.hang != 0 } ?? points.count)]), Array(raw.triangles[..<Int(raw.parts[16].first)]))
-        return (key, LandCut.apply(index.cuts(in: r, level: level), to: land.blob(), key), { p in SIMD2(east(Double(p.x & 0x7fff) / 32767), (own.y - r.north - Double(p.y) / 32767 * r.height) / own.metre) })
+        return (key, try LandCut.apply(index.cuts(in: r, level: level), to: land.blob(), key), { p in SIMD2(east(Double(p.x & 0x7fff) / 32767), (own.y - r.north - Double(p.y) / 32767 * r.height) / own.metre) })
     }
 
     /// Behind a gallery the land steps up from the way to the rock, higher than the roof. That step has the rock's light from its foot on: half the way's, and white teeth stood in the dark over the roof. The way itself stays light.
