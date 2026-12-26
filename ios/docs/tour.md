@@ -61,3 +61,5 @@ Scenes: `tour`, `tour-page:<page>`, `tour-page:hello/3.5` and `tour-page:guide/1
 the most memory of each page, in the log and on the screen).
 
 Tests: `OnboardingTests` (logic), `TourUITests`.
+
+**Smooth.** What a page needs is there before it opens. The journeys of "Say where to." are laid one after the other from 0.9 s into the first page on, as many rows as fit (`WhatFits`), and a letter that types itself draws only the field again: when each letter drew the rows too, the first entering had frames of up to 0.7 s. `tour-meter:search` enters that page twice (picture after 24 s) and says how many frames took over 33 ms, when the three longest came and how much of them the main thread worked. Measure while nobody builds.
