@@ -65,7 +65,7 @@ if CommandLine.arguments.count > 2 {
     for f in full.sorted(by: { $0.0 > $1.0 }).prefix(8) { print("tiles: \(String(format: "%.2f", f.0)) times, \(f.1)") }
     for (level, v) in all.sorted(by: { $0.key < $1.key }) {
         let r = v.map(\.ratio).sorted(), c = v.map(\.cuts).sorted()
-        print("tiles: level \(level), \(v.count) of them with \(c[c.count / 2]) cuts in the middle and up to \(c[c.count - 1]): \(String(format: "%.2f in the middle, %.2f at nine of ten, %.2f at most", r[r.count / 2], r[r.count * 9 / 10], r[r.count - 1])) times")
+        print("tiles: level \(level), \(r.filter { $0 > 1.3 }.count) over 1.3, \(String(format: "%.3f", r.reduce(0, +) / Double(r.count))) on average, \(v.count) of them with \(c[c.count / 2]) cuts in the middle and up to \(c[c.count - 1]): \(String(format: "%.2f in the middle, %.2f at nine of ten, %.2f at most", r[r.count / 2], r[r.count * 9 / 10], r[r.count - 1])) times")
     }
 }
 

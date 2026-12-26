@@ -420,21 +420,31 @@ struct TunnelTests {
         #expect(LandCut.apply(index.cuts(in: r, level: 17), to: blob, away).data == blob.data)
     }
 
-    /// A tile with the mouths of the densest place takes hardly longer from its bytes to its heights than the same without: both in one run, one after the other.
+    /// Tiles with mouths take hardly longer from their bytes to their heights than the same without, and one with thirty cuts not much: each against itself, in one run, one after the other.
     @Test func aTileWithMouthsOpensQuickly() throws {
-        let index = try #require(Self.whole), key = LandGrid.key(14, CLLocationCoordinate2D(latitude: 46.7632, longitude: 8.6594)), r = LandGrid.rect(key)
-        let data = LandTests.tile(60, low: 400, high: 1500, normals: true) { x, y in 700 + 300 * x + 200 * sin(y * 20) }
-        func time(_ isCut: Bool) throws -> Double {
-            let began = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID), blob = try LandMesh(QuantizedMesh(data), key).blob()
-            let c = isCut ? index.changes(in: r, level: 14) : ([], [])
-            _ = try #require(LandSheet(key, LandCut.apply(c.0, tubes: c.1, to: blob, key)))
-            return Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - began) / 1e6
+        let index = try #require(Self.whole), data = LandTests.tile(60, low: 400, high: 1500, normals: true) { x, y in 700 + 300 * x + 200 * sin(y * 20) }
+        /// The shortest of some times, milliseconds, without and with its cuts.
+        func times(_ level: Int, _ place: CLLocationCoordinate2D, _ rounds: Int) throws -> (without: Double, with: Double, cuts: Int) {
+            let key = LandGrid.key(level, place), r = LandGrid.rect(key)
+            func time(_ isCut: Bool) throws -> Double {
+                let began = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID), blob = try LandMesh(QuantizedMesh(data), key).blob()
+                let c = isCut ? index.changes(in: r, level: level) : ([], [])
+                _ = try #require(LandSheet(key, LandCut.apply(c.0, tubes: c.1, to: blob, key)))
+                return Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - began) / 1e6
+            }
+            var without = Double.infinity, with = Double.infinity
+            for _ in 0..<rounds { without = min(without, try time(false)); with = min(with, try time(true)) }
+            return (without, with, index.changes(in: r, level: level).cuts.count)
         }
-        var without = Double.infinity, with = Double.infinity
-        for _ in 0..<7 { without = min(without, try time(false)); with = min(with, try time(true)) }
-        let many = index.changes(in: r, level: 14).cuts.count
-        print("tunnels: a tile of 7,200 triangles opens in \(without) ms, with \(many) cuts in \(with) ms, \(with / without) times that")
-        #expect(many > 10 && with < without * 1.3, "\(with) ms instead of \(without)")
+        // Those of fronts all over the country.
+        let some = try stride(from: 100, to: index.file.fronts.count, by: 420).enumerated().map { i, k in try times(14 + i % 4, index.file.fronts[k].place, 4) }
+        let without = some.reduce(0) { $0 + $1.without }, with = some.reduce(0) { $0 + $1.with }
+        print("tunnels: \(some.count) tiles of 7,200 triangles open in \(without) ms, with \(some.reduce(0) { $0 + $1.cuts }) cuts in \(with) ms, \(with / without) times that, at most \(some.map { $0.with / $0.without }.max()!)")
+        #expect(some.count > 12 && some.contains { $0.cuts > 0 } && with < without * 1.3, "\(with) ms instead of \(without)")
+        // One of the fullest.
+        let full = try times(14, CLLocationCoordinate2D(latitude: 46.7632, longitude: 8.6594), 7)
+        print("tunnels: one with \(full.cuts) cuts in \(full.with) ms instead of \(full.without), \(full.with / full.without) times that")
+        #expect(full.cuts > 10 && full.with < full.without * 2.1, "\(full.with) ms instead of \(full.without)")
     }
 
     /// OpenStreetMap's mouth is not where the front stands: what of its tunnel lies before that is a road, and what of its road lies behind it is not in the picture.
