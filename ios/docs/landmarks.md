@@ -356,6 +356,13 @@ The station building and a great hall that belongs to it. Platforms, tracks and 
 | `wettsteinbruecke` | Wettsteinbrücke, Basel (1995) | three flat arches of four ribs of steel on the two piers of 1879; the road falls all the way |
 | `pont-bessieres` | Pont Bessières, Lausanne (1910) | ribs of steel between two piers of stone, four obelisks; the metro runs through both piers |
 | `quaibruecke` | Quaibrücke, Zürich (1984) | five spans of haunched girders of steel on four low plinths, where the lake becomes the Limmat |
+| `teufelsbruecke` | Teufelsbrücken, Schöllenen (1830, 1958) | the old round arch over the Reuss, the wide one of the road above and beside it |
+| `gotteronbruecke` | Pont du Gottéron, Fribourg (1960) | a slim arch of concrete high over the gorge |
+| `charles-kuonen-bruecke` | Charles Kuonen Hängebrücke, Randa (2017) | 494 m on ropes, which hang 20 m lower than a straight line |
+| `triftbruecke` | Triftbrücke, Gadmen (2009) | a footbridge on ropes over the gorge, one end 14 m higher |
+| `felsenauviadukt` | Felsenauviadukt, Bern (1974) | the motorway in one box 26 m wide, deep over its three double piers |
+| `spreuerbruecke` | Spreuerbrücke, Luzern (1566) | the covered bridge of wood with its bend, the red chapel on a pier |
+| `pont-du-mont-blanc` | Pont du Mont-Blanc, Genève (1862, 1965) | the wide road on twelve low spans, flags that lean out over the water at every pier |
 
 ★ great budget. Within each group the first are the most important.
 
@@ -441,6 +448,13 @@ The station building and a great hall that belongs to it. Platforms, tracks and 
 | `wettsteinbruecke` | 0.09 / 0.30 m (scan of 2023) | 1 cm | 3 | 7,950 / 3,364 / 1,208 | 48 kB | passed; ribs and columns are from a photo, to some 0.3 m; the third arch is taken to be like the others; the road lies at its tram tracks’ height, up to 0.12 m over its own line |
 | `pont-bessieres` | 0.13 / 0.62 m (scan of 2025) | 2 cm | 3 | 4,611 / 2,031 / 993 | 45 kB | passed; the ribs are from a photo, to some 0.2 m; the number of the ribs, the metro’s trough and its pier are from photos |
 | `quaibruecke` | 0.04 / 0.15 m (scan of 2024) | 2 cm | 4 | 11,080 / 1,672 / 792 | 43 kB | passed; the girders’ lower edge and the plinths’ height are from photos, to some 0.3 m; how many girders there are and how far they stand back is an estimate; the bastions on both banks are the land’s |
+| `teufelsbruecke` | 0.07 / 0.24 m (scan of 2019) | 2 cm | 4 | 2,503 / 785 / 318 | 23 kB | passed; the passage’s arch, the window beside the tunnel and the ledge under the old bridge are from photos; the two small arches and the wall by which the footpath goes on lie behind the survey’s end and are left out |
+| `gotteronbruecke` | 0.08 / 0.31 m (scan of 2024) | 2 cm | 3 | 3,389 / 1,339 / 666 | 33 kB | passed; the columns’ places, the ribs’ depth and the beams between them are from photos; the last two pairs of columns on the northern slope are an estimate |
+| `charles-kuonen-bruecke` | 0.06 / 0.24 m (scan of 2021) | 3 cm | 2 | 3,692 / 523 / 104 | 14 kB | passed; the ropes, the handrails and how the walkway hangs are measured, and its line in `bridges.bin` (62B29EBC) with them; posts and gratings are from photos; the net and the wind ropes are left out |
+| `triftbruecke` | 0.04 / 0.20 m (scan of 2023) | 3 cm | 2 | 3,308 / 796 / 112 | 19 kB | passed; its line in `bridges.bin` (ED6A4412) is measured, too; the scan shows nothing over the walkway: handrails and posts are from photos; the net and the wind ropes are left out |
+| `felsenauviadukt` | 0.15 / 0.66 m (scan of 2023) | 1 cm | 19 | 8,706 / 2,846 / 1,031 | 71 kB | passed; the box’s width and depth and the piers’ width are from the published figures and photos; the piers’ thickness and those under the first 87 m are usual ones; the glass on the parapets is measured |
+| `spreuerbruecke` | 0.04 / 0.16 m (scan of 2020) | 3 cm | 6 | 2,711 / 950 / 463 | 30 kB | passed; posts, boards, the timber arch and two of the piers (to some 0.7 m) are from photos; the willow and the weirs are left out |
+| `pont-du-mont-blanc` | 0.19 / 0.32 m (scan of 2025) | 1 cm | 11 | 6,856 / 2,519 / 789 | 36 kB | passed; the survey has the deck 17 cm higher than the scan, and so has the model; the girders’ haunches and the plinths are from photos, how many girders there are is an estimate |
 
 The spans and heights published for each bridge, their sources and the photos looked at are named at the top of its script in `models/`.
 
