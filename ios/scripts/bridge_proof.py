@@ -290,6 +290,20 @@ def too_wide(held, table, kept, survey, but, most=2.5):
     return bad
 
 
+def crowded(held):
+    """Worked-out piers that stand up against another one (`bridge_build.crowds`), from one end of a bridge to the other. (Two that are measured may: a joint stands on two.) - Returns: what is wrong"""
+    bad = []
+    for k in range(len(held.chains.all)):
+        s = held.supports(k)[0]
+        for n, (x, p) in enumerate(s):
+            for y, q in s[n + 1:]:
+                if y - x > 60: break
+                # (the file has decimetres)
+                if bridge_build.crowds(p, q, y - x, 2.7): bad.append(f"{held.name(k)}: a pier nobody has measured stands {y - x:.1f} m from the next one, {min(x, y):.0f} m along")
+    print(f"  {len(bad)} worked-out piers stand up against another one")
+    return bad
+
+
 def lost(f, old, but, near=4.0):
     """Pieces that had three measured piers and more in another file, and have one at less than half of those places here.
     - Parameters: old: that file; but: {number: why}

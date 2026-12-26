@@ -387,6 +387,9 @@ if __name__ == "__main__":
     wrong = proof.as_published(held, table, pathlib.Path(folder) / f"proof-{a.file.stem}-known.npz" if (folder := a.worst or a.gaps) else None, OTHERWISE)
     for w in wrong[:40]: print("   ", w)
     if wrong: bad.append(f"{len(wrong)} well-known bridges not as they are published")
+    wrong = proof.crowded(held)
+    for w in wrong[:40]: print("   ", w)
+    if wrong: bad.append(f"{len(wrong)} worked-out piers up against another one")
     if a.before:
         wrong = proof.lost(f, read(a.before.read_bytes()), FEWER)
         for w in wrong[:40]: print("   ", w)

@@ -304,7 +304,7 @@ def builds(c, kinds, structure, survey, pillars, supports, known, name):
         # (a pier that would not be seen is none; low over a river one is seen, where it is known that there are some)
         least = LOW / 2 if fact or any(p.long for p in mine) else LOW
         mine = [p for p in mine if p.kind != PIER or np.interp(p.at, s, o) > least and ABUTMENT < p.at < long - ABUTMENT]
-        mine = [p if p.wide or p.turn or p.kind != PIER else p._replace(turn=slant(p.at)) for p in mine]
+        mine = _with_room([p if p.wide or p.turn or p.kind != PIER else p._replace(turn=slant(p.at)) for p in mine])
         before = 0.0
         for part in _wholes(chain, c.long, [named.get(j) or structure[j] for j, _ in chain], [p.at for p in mine if p.kind == FOOT]):
             l, (i, back) = sum(c.long[j] for j, _ in part), part[0]
@@ -504,6 +504,20 @@ def _beside_the_road(mine, blocked, sides, most):
             p = p._replace(at=float(to))
         out.append(p)
     return out
+
+
+def crowds(p, q, off, room=3.0):
+    """Whether of two piers `off` metres from each other along the bridge one is too many: nobody has measured one of them, and between them is less than the longer one's own length and `room`. Two columns side by side are one pier."""
+    if p.kind != PIER or q.kind != PIER or p.long and q.long or not (p.long or q.long) and off < 0.6 and p.beside != q.beside: return False
+    return off < max(p.long, q.long) + room
+
+
+def _with_room(mine):
+    """Those that are measured, and of the others what has room beside them and beside each other."""
+    out = [p for p in mine if p.long or p.kind != PIER]
+    for p in mine:
+        if not p.long and p.kind == PIER and not any(crowds(p, q, abs(p.at - q.at)) for q in out): out.append(p)
+    return sorted(out, key=lambda p: p.at)
 
 
 def _foot(fact): return min(150.0, fact["rise"] + 2) if "rise" in fact else 0.0
