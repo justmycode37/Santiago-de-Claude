@@ -6,6 +6,7 @@ enum WorldParts {
         r.add(LandmarkPart())
         r.add(BridgePart())
         r.add(TunnelPart())
+        r.add(CablewayPart())
         let alphabet = StationAlphabet()
         r.add(StationPart(alphabet: alphabet))
         r.add(StationPart.stops(alphabet))

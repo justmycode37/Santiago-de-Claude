@@ -1,3 +1,4 @@
+import CoreLocation
 import Foundation
 
 /// Photon (photon.komoot.io, OpenStreetMap): the places the search falls back on while the engine has no search by kind
@@ -77,12 +78,13 @@ nonisolated enum PhotonSearch {
 
     // MARK: Reading
 
-    /// A Photon feature as a place, nil when it is not a destination.
+    /// A Photon feature as a place, nil when it is not a destination, or nowhere on earth.
     static func place(_ f: Answer.Feature, origin: LatLon?) -> SearchResult? {
         guard let p = f.properties, let name = p.name, !name.isEmpty, countries.contains(p.countrycode ?? ""), !skipKeys.contains(p.osm_key ?? ""),
               f.geometry.coordinates.count >= 2 else { return nil }
         if p.osm_key == "railway" && p.osm_value != "station" && p.osm_value != "halt" { return nil }
         let pos = LatLon(lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0])
+        guard CLLocationCoordinate2DIsValid(pos.coordinate) else { return nil }
         let street = [p.street, p.housenumber].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " ")
         let town = [p.city, p.town, p.village, p.locality, p.district].compactMap { $0 }.first { !$0.isEmpty } ?? ""
         let address = [street, town].filter { !$0.isEmpty }.joined(separator: ", ")

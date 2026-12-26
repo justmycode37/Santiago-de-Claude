@@ -71,7 +71,8 @@ nonisolated struct LandMesh: Sendable {
     }
 
     /// Of the surface's points and triangles: sorts them into parts and hangs the skirt round it. The last `hidden` triangles are not drawn.
-    init(low: Float, range: Float, _ surface: [Point], _ corners: [UInt32], hidden: Int = 0) {
+    /// - Parameter bare: rings, x and y as of the points, in which no skirt hangs: it would be a wall across a tunnel that goes on in the next tile
+    init(low: Float, range: Float, _ surface: [Point], _ corners: [UInt32], hidden: Int = 0, bare: [[SIMD2<Double>]] = []) {
         var points = surface
         let n = points.count
         (self.low, self.range) = (low, range)
@@ -109,13 +110,46 @@ nonisolated struct LandMesh: Sendable {
             guard line.count > 1 else { continue }
             let from = points.count
             for i in line { var p = points[i]; p.x |= Self.hang; points.append(p) }
+            let gaps = Self.gaps(bare, edge)
             for i in 0..<line.count - 1 {
                 let (a, b, c, d) = (UInt32(line[i]), UInt32(line[i + 1]), UInt32(from + i), UInt32(from + i + 1))
+                if !gaps.isEmpty {
+                    let (p, q) = (points[line[i]], points[line[i + 1]]), u = Double(edge < 2 ? p.x : p.y), v = Double(edge < 2 ? q.x : q.y)
+                    if gaps.contains(where: { $0.lowerBound < v && $0.upperBound > u }) {
+                        // What is left of it gets points of its own.
+                        for r in TunnelGround.without([u...v], gaps) where r.upperBound - r.lowerBound >= 1 {
+                            let n = UInt32(points.count)
+                            for t in [(r.lowerBound - u) / (v - u), (r.upperBound - u) / (v - u)] {
+                                let m = Self.between(p, q, t)
+                                points.append(m)
+                                points.append(Point(x: m.x | Self.hang, y: m.y, h: m.h, lean: m.lean))
+                            }
+                            triangles += [n, n + 1, n + 2, n + 2, n + 1, n + 3]
+                        }
+                        continue
+                    }
+                }
                 triangles += [a, c, b, b, c, d]
             }
         }
         parts[16] = Part(first: UInt32(first), count: UInt32(triangles.count - first), west: 0, north: 0, east: Self.full, south: Self.full, low: low, high: low + range)
         (self.points, self.triangles, self.parts) = (points, triangles, parts)
+    }
+    /// Where some rings lie over an edge of the tile (north, south, west, east), in order along it.
+    private static func gaps(_ rings: [[SIMD2<Double>]], _ edge: Int) -> [ClosedRange<Double>] {
+        let at = edge % 2 == 0 ? 0 : Double(full), (along, across) = edge < 2 ? (0, 1) : (1, 0)
+        return TunnelGround.joined(rings.flatMap { ring -> [ClosedRange<Double>] in
+            let hits = ring.indices.compactMap { i -> Double? in
+                let a = ring[i], b = ring[(i + 1) % ring.count]
+                return (a[across] > at) == (b[across] > at) ? nil : a[along] + (b[along] - a[along]) * (at - a[across]) / (b[across] - a[across])
+            }.sorted()
+            return stride(from: 0, to: hits.count - 1, by: 2).map { hits[$0]...hits[$0 + 1] }
+        })
+    }
+    private static func between(_ p: Point, _ q: Point, _ t: Double) -> Point {
+        func mix(_ a: Double, _ b: Double) -> Double { (a + (b - a) * t).rounded() }
+        return Point(x: UInt16(mix(Double(p.x), Double(q.x))), y: UInt16(mix(Double(p.y), Double(q.y))), h: UInt16(mix(Double(p.h), Double(q.h))),
+                     lean: SIMD2(Int8(mix(Double(p.lean.x), Double(q.lean.x))), Int8(mix(Double(p.lean.y), Double(q.lean.y)))))
     }
 
     /// The ways up on walls, evened out. There swisstopo's points stand in a zigzag of the wall's upper and its lower edge, and each looks another way: drawn so, a cliff
@@ -249,6 +283,8 @@ nonisolated final class LandSheet: Sendable {
     let short: Bool
     /// Which triangles touch which square of a grid over the tile: for square i those from `starts[i]` to `starts[i + 1]`.
     private let squares: Int, starts: [UInt32], touching: [UInt32]
+    /// As many entries as that grid may have, 16 MB. (The app's own tiles have 33,000 at most, for 18,500 triangles; only triangles that lie on each other need this many.)
+    static let most = 4_000_000
 
     init?(_ key: TileKey, _ blob: TileBlob) {
         let head = blob.array(0, as: Float.self), parts = blob.array(1, as: LandMesh.Part.self)
@@ -267,20 +303,26 @@ nonisolated final class LandSheet: Sendable {
 
         let surface = Int(parts[16].first) / 3, side = max(4, min(64, Int(Double(surface).squareRoot() / 3)))
         squares = side
-        func each(_ body: (Int, Int) -> Void) {
+        var entries = 0
+        func each(isFirst: Bool = false, _ body: (Int, Int) -> Void) {
             blob.read(2, as: LandMesh.Point.self) { p in
                 Self.read(blob, short) { corner in
                     for i in 0..<surface {
                         let (a, b, c) = (p[corner(i * 3)], p[corner(i * 3 + 1)], p[corner(i * 3 + 2)])
                         let x0 = (Int(min(a.x, b.x, c.x)) * side) >> 15, x1 = (Int(max(a.x, b.x, c.x)) * side) >> 15
                         let y0 = (Int(min(a.y, b.y, c.y)) * side) >> 15, y1 = (Int(max(a.y, b.y, c.y)) * side) >> 15
+                        if isFirst {
+                            entries += (x1 - x0 + 1) * (y1 - y0 + 1)
+                            if entries > Self.most { return }
+                        }
                         for y in min(y0, side - 1)...min(y1, side - 1) { for x in min(x0, side - 1)...min(x1, side - 1) { body(y * side + x, i) } }
                     }
                 }
             }
         }
         var starts = [UInt32](repeating: 0, count: side * side + 1)
-        each { s, _ in starts[s + 1] += 1 }
+        each(isFirst: true) { s, _ in starts[s + 1] += 1 }
+        guard entries <= Self.most else { return nil }
         for i in 0..<side * side { starts[i + 1] += starts[i] }
         var at = starts, touching = [UInt32](repeating: 0, count: Int(starts[side * side]))
         each { s, i in touching[Int(at[s])] = UInt32(i); at[s] += 1 }
@@ -374,6 +416,9 @@ nonisolated extension LandSheet {
         }
     }
 
+    /// (beside its triangles a tile's lean goes on beyond all measure, where they do not cover it)
+    @inline(__always) private static func byte(_ v: Float) -> Int8 { v > -127 ? v < 127 ? Int8(v.rounded()) : 127 : v.isNaN ? 0 : -127 }
+
     private func write(_ out: UnsafeMutablePointer<LandVertex>, _ above: LandSheet, _ over: UnsafePointer<LandMesh.Point>, _ small: UnsafePointer<UInt16>?, _ big: UnsafePointer<UInt32>?) -> Steps {
         var steps = Steps(), all: [Float] = []
         all.reserveCapacity(points / 4 + 1)
@@ -389,7 +434,7 @@ nonisolated extension LandSheet {
                 if let s = above.find(bx + Double(x) * ax, by + Double(q.y) * ay, over, small, big) {
                     let step = s.height - (low + Float(q.h) * toMetres), away = step < 0 ? -step : step
                     v.step = Float16(step)
-                    v.leanAbove = SIMD2(Int8((s.lean.x * 127).rounded()), Int8((s.lean.y * 127).rounded()))
+                    v.leanAbove = SIMD2(Self.byte(s.lean.x * 127), Self.byte(s.lean.y * 127))
                     if away > steps.most { steps.most = away }
                     if x == 0 || x == 32767 || q.y == 0 || q.y == 32767, away > steps.edge { steps.edge = away }
                     if i & 3 == 0 { all.append(away) }

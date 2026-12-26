@@ -50,6 +50,12 @@ MATERIALS = [
     _('black',      '#A4A4A7', '#292A2C', '#2E3033', 0.10, 0,    'black panels and dials'),
     _('door',       '#C4C4C6', '#323335', '#6B4F3A', 0.05, 0,    'doors and gates of dark wood'),
     _('glass-wall', '#EBEBEB', '#404142', '#58807A', 0.55, 0,    'a façade that is glass all over: a wall in the drawn map, one step darker than plaster; greenish glass on the satellite map (Prime Tower)'),
+    # What runs over a bridge, so that it goes on at its ends as the ground's picture has it on the land (BridgeShader): 'road' and 'motorway' with a tone of kit.bridge.PAINT.
+    _('road',       '#DBDBDB', '#303030', '#8E8D8A', 0.00, 0,    'a road on a bridge'),
+    _('motorway',   '#DBDBDB', '#3A3A3A', '#858482', 0.00, 0,    'a motorway on a bridge'),
+    _('road-edge',  '#D5D5D5', '#111111', '#A9A8A4', 0.00, 0,    'the fine line along a road'),
+    _('ballast',    '#CECECE', '#262626', '#8F877C', 0.00, 0,    'the bed of a railway'),
+    _('rail',       '#A9A9A9', '#919191', '#6E6862', 0.00, 0,    'rails'),
 ]
 INDEX = {m.name: i for i, m in enumerate(MATERIALS)}
 

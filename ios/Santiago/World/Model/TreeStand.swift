@@ -103,10 +103,11 @@ nonisolated struct TreeStand: BitwiseCopyable, Sendable {
     /// - Parameters:
     ///   - sheets: the land that is there, the finest first
     ///   - before: the same trees as they stood
+    ///   - ropes: the cableways: under a cabin's way none is higher than leaves it free
     /// - Returns: in the order of `trees`; those that stand in a house or in a wall of rock are left out
-    static func place(_ trees: [TreeFile.Tree], low: Float, range: Float, rect: MercatorRect, span: (low: Double, high: Double), sheets: [LandSheet], houses: [TreeHouses]) -> [TreeStand] {
+    static func place(_ trees: [TreeFile.Tree], low: Float, range: Float, rect: MercatorRect, span: (low: Double, high: Double), sheets: [LandSheet], houses: [TreeHouses], ropes: CablewayIndex? = nil) -> [TreeStand] {
         let middle = CLLocationCoordinate2D(latitude: atan(sinh(.pi * (1 - (rect.north + rect.south)))) * 180 / .pi, longitude: (rect.west + rect.east) * 180 - 180)
-        let metre = LocalFrame(middle).metre, size = SIMD2(rect.width, rect.height) / metre, near = TreeHouses.near(houses, rect, metre)
+        let metre = LocalFrame(middle).metre, size = SIMD2(rect.width, rect.height) / metre, near = TreeHouses.near(houses, rect, metre), lanes = CablewayLanes(ropes, rect, metre)
         var out: [TreeStand] = []
         out.reserveCapacity(trees.count)
         for (i, t) in trees.enumerated() {
@@ -143,6 +144,12 @@ nonisolated struct TreeStand: BitwiseCopyable, Sendable {
             var ground = sea, lean = SIMD2<Double>.zero
             if let s = sheets.first(where: { x >= $0.rect.west && x <= $0.rect.east && y >= $0.rect.north && y <= $0.rect.south })?.spot(mercator: x, y) {
                 (ground, lean) = (Double(s.height), SIMD2(Double(s.lean.x), Double(s.lean.y)))
+            }
+            // Under a cabin.
+            if let most = lanes.highest(p, broad: broad), most - ground < tall {
+                guard most - ground > 1.5 else { continue }
+                tall = most - ground
+                broad = min(broad, tall * 0.6)
             }
             // In a wall of rock (from 60 degrees) none stands, it would hang before it, and on the way there they are smaller.
             let l = simd_length(lean)

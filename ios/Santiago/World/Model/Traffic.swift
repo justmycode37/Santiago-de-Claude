@@ -14,7 +14,7 @@ nonisolated final class Traffic {
         var flags: UInt32
         /// How much nearer to the eye than it is it counts as being, metres (`WorldContext.before`).
         var before: Float
-        /// Metres it goes on past its front, to the next part: what joins the two.
+        /// Metres it goes on past its front, to the next part: what joins the two. Below 0: it hangs in the air, and has no shade under it.
         var link: Float
         /// Metres from its rear to its doors on the right side; below 0: none.
         var doors: SIMD4<Float>
@@ -31,13 +31,15 @@ nonisolated final class Traffic {
             (self.colour, self.flags, self.before, self.link, self.doors) = (colour, flags, before, link, doors)
         }
 
-        /// `turned`: its model's rear is ahead. `joint`: not a part but the rubber between two. `tail`: the last part, also of one that only goes one way: its red lamps are lit. The upper 16 bits: which model it is, counted from 1 (`VehicleRoster.cars`), 0: none.
+        /// `turned`: its model's rear is ahead. `joint`: not a part but the rubber between two, or the bar a cabin hangs on (`isBar`). `tail`: the last part, also of one that only goes one way: its red lamps are lit. The upper 16 bits: which model it is, counted from 1 (`VehicleRoster.cars`), 0: none.
         static let cabFront: UInt32 = 1, cabRear: UInt32 = 2, disc: UInt32 = 4, aside: UInt32 = 8, faded: UInt32 = 16, turned: UInt32 = 32, joint: UInt32 = 64, tail: UInt32 = 128
         static func model(_ look: VehicleMake.Look) -> UInt32 { UInt32(look.car + 1) << 16 | (look.isTurned ? turned : 0) }
         /// While one shape takes the place of another: how much of the finer one is there, 0…255 (bits 8 to 15; `TrafficPart` sets it).
         var mix: UInt32 { get { flags >> 8 & 0xff } set { flags = flags & ~0xff00 | min(255, newValue) << 8 } }
         /// Which model it is; nil: none.
         var model: Int? { flags >> 16 == 0 ? nil : Int(flags >> 16) - 1 }
+        /// From the roof of a cabin to its rope: the last part of its vehicle. (What joins two cars is made in each frame.)
+        var isBar: Bool { flags & Coach.joint != 0 }
     }
     /// What the places are measured from: somewhere near the camera.
     private(set) var zero = LocalFrame(CLLocationCoordinate2D(latitude: 46.8, longitude: 8.2))

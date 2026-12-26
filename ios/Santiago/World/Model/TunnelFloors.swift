@@ -2,12 +2,17 @@ import CoreLocation
 import Foundation
 import simd
 
-/// How high the way lies in short tunnels and underpasses, whose floor is known from one mouth to the other: whoever goes through one stands on that, not on the hill over it. (Of longer ones only the first
-/// metres are known: nobody is to go in and come out on the slope.)
+/// How high the way lies in tunnels: whoever goes through one stands on its floor, not on the hill over it. In short ones and underpasses, whose floor is known from both mouths, that is told by place and
+/// direction (`floor`); in the long ones of roads, which may have streets over them, only to a ride that goes in at one mouth and comes out of the other (`through`).
 nonisolated struct TunnelFloors: Sendable {
     /// A straight piece of a floor: where it begins and where it leads, metres round the country's middle; how long, how high and how steep it is, and how far beside its middle one is still in it.
     private struct Piece: Sendable { var from: SIMD2<Double>, along: SIMD2<Double>, long: Double, sea: Double, rise: Double, half: Double, way: TunnelFile.Way }
     private var cells: [SIMD2<Int32>: [Piece]] = [:]
+    /// An end of a long tunnel, and which way it goes in there.
+    private struct Mouth: Sendable { var at: SIMD2<Double>, inward: SIMD2<Double>, passage: Int, isLast: Bool }
+    private var mouths: [SIMD2<Int32>: [Mouth]] = [:]
+    /// The long tunnels, and how many metres in each of their places is.
+    private var passages: [(line: [SIMD3<Double>], run: [Double])] = []
 
     private static let frame = LocalFrame(CLLocationCoordinate2D(latitude: 46.8, longitude: 8.2)), cell = 64.0
     /// Metres the ways of the maps and the survey's may be apart.
@@ -42,6 +47,28 @@ nonisolated struct TunnelFloors: Sendable {
             for (a, b) in zip(h.line, h.line.dropFirst()) { add(a, b, h.half, h.way) }
             if i < other.i { add(e, some[other.i].line[some[other.i].line.count - 1], h.half, h.way) }
         }
+        for p in file.passages {
+            let line = file.places[p.places].map { q in
+                let at = Self.frame.metres(CLLocationCoordinate2D(latitude: Double(q.y) / 4e6, longitude: Double(q.x) / 4e6))
+                return SIMD3(at.x, at.y, Double(q.z) / 100)
+            }
+            var run = [0.0]
+            for (a, b) in zip(line, line.dropFirst()) { run.append(run[run.count - 1] + simd_distance(SIMD2(a.x, a.y), SIMD2(b.x, b.y))) }
+            guard let long = run.last, long > 50 else { continue }
+            for isLast in [false, true] {
+                // (which way it goes in there, over some metres)
+                let at = Self.place(line, run, isLast ? long : 0), to = Self.place(line, run, isLast ? long - 15 : 15), v = SIMD2(to.x - at.x, to.y - at.y)
+                guard simd_length(v) > 5 else { continue }
+                let m = Mouth(at: SIMD2(at.x, at.y), inward: simd_normalize(v), passage: passages.count, isLast: isLast), low = Self.square(m.at - Self.beside), high = Self.square(m.at + Self.beside)
+                for x in low.x...high.x { for y in low.y...high.y { mouths[SIMD2(x, y), default: []].append(m) } }
+            }
+            passages.append((line, run))
+        }
+    }
+    /// So many metres in.
+    private static func place(_ line: [SIMD3<Double>], _ run: [Double], _ s: Double) -> SIMD3<Double> {
+        let k = max(1, run.firstIndex { $0 >= s } ?? run.count - 1), l = run[k] - run[k - 1]
+        return line[k - 1] + (line[k] - line[k - 1]) * (l > 0 ? min(1, max(0, (s - run[k - 1]) / l)) : 0)
     }
     private mutating func add(_ a: SIMD3<Double>, _ b: SIMD3<Double>, _ half: Double, _ way: TunnelFile.Way) {
         let p = SIMD2(a.x, a.y), q = SIMD2(b.x, b.y), long = simd_distance(p, q)
@@ -66,6 +93,46 @@ nonisolated struct TunnelFloors: Sendable {
         }
     }
 
+    /// Metres a ride's way may pass beside the middle of a mouth it goes into.
+    static let beside = 12.0
+
+    /// The floor, metres above the sea, at each place of a way (latitude, longitude) that is in a long tunnel. It is in one if it goes in at one mouth and comes out of the other after as many metres as the tunnel is long: a street over it does
+    /// neither, and a road over the pass is longer.
+    /// - Parameter places: `step` metres from one to the next
+    func through(_ places: [CLLocationCoordinate2D], _ toward: [SIMD2<Double>], step: Double) -> [SIMD2<Double>: Double] {
+        guard !mouths.isEmpty else { return [:] }
+        /// The place where it passes a mouth, and how far beside that.
+        typealias Pass = (k: Int, away: Double)
+        struct Key: Hashable { var passage: Int, isLast: Bool }
+        // (some places in a row are near a mouth: the nearest one counts)
+        let same = 10
+        var into: [Key: Pass] = [:], found: [(from: Pass, to: Pass, at: Key)] = []
+        for (k, c) in places.enumerated() {
+            let p = Self.frame.metres(c)
+            for m in mouths[Self.square(p)] ?? [] {
+                let away = simd_distance(p, m.at), goes = simd_dot(toward[k], m.inward), key = Key(passage: m.passage, isLast: m.isLast)
+                guard away < Self.beside, abs(goes) > 0.7 * simd_length(toward[k]) else { continue }
+                if goes > 0 {
+                    if let was = into[key], k - was.k <= same, was.away <= away { continue }
+                    into[key] = (k, away)
+                } else if let from = into[Key(passage: m.passage, isLast: !m.isLast)], case let long = passages[m.passage].run.last ?? 0, abs(Double(k - from.k) * step - long) < 40 + 0.05 * long {
+                    let start = Key(passage: m.passage, isLast: !m.isLast)
+                    if let i = found.lastIndex(where: { $0.at == start }), k - found[i].to.k <= same { if away < found[i].to.away { found[i].to = (k, away) } } else { found.append((from, (k, away), start)) }
+                }
+            }
+        }
+        var out: [SIMD2<Double>: Double] = [:]
+        // (of two tubes side by side the one it is nearer to)
+        for f in found.sorted(by: { $0.from.away + $0.to.away > $1.from.away + $1.to.away }) {
+            let (line, run) = passages[f.at.passage], long = run.last ?? 0
+            for k in f.from.k...f.to.k {
+                let s = Double(k - f.from.k) / Double(max(1, f.to.k - f.from.k)) * long
+                out[SIMD2(places[k].latitude, places[k].longitude)] = Self.place(line, run, f.at.isLast ? long - s : s).z
+            }
+        }
+        return out
+    }
+
     /// The one whose middle is nearest.
     func floor(at c: CLLocationCoordinate2D, toward: SIMD2<Double>, on way: WorldWay) -> Double? {
         var best: (sea: Double, beside: Double)?
@@ -81,6 +148,7 @@ nonisolated extension WorldWay {
         case .rail: t.isRail
         case .road: !t.isRail && t != .path
         case .path: !t.isRail
+        case .rope: false
         }
     }
 }

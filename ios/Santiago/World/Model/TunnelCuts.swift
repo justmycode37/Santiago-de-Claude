@@ -92,6 +92,22 @@ nonisolated extension TunnelIndex {
         return over + under
     }
 
+    /// The tubes one looks into in and round a tile, as rings on Mercator's square: a tile's skirt, which hangs down from its edge, would be a wall across them.
+    func tubes(in r: MercatorRect, level: Int) -> [[SIMD2<Double>]] {
+        guard level >= Self.from else { return [] }
+        return fronts(in: r, room: Self.reach).flatMap { i -> [[SIMD2<Double>]] in
+            let f = file.fronts[i], frame = LocalFrame(f.place)
+            return file.holes[f.holes].compactMap { TunnelMouth(file, f, $0) }.flatMap { (m: TunnelMouth) -> [[SIMD2<Double>]] in
+                let half = m.hole.wide / 2 + 0.1
+                return Self.pieces(m.line, TunnelMouth.inside + 1).enumerated().map { (i, p) -> [SIMD2<Double>] in
+                    var s = Self.strip(p, half, before: 0.4, after: 0.4)
+                    if i == 0 { (s.left[0], s.right[0]) = (m.place(0, -half / m.share), m.place(0, half / m.share)) }
+                    return (s.left + s.right.reversed()).map { SIMD2(frame.x + $0.x * frame.metre, frame.y - $0.y * frame.metre) }
+                }
+            }
+        }
+    }
+
     /// A tube's line up to so many metres, in pieces that are straight and even enough to be one cut each.
     private static func pieces(_ line: [SIMD3<Double>], _ far: Double) -> [[SIMD3<Double>]] {
         var some = [line[0]], left = far

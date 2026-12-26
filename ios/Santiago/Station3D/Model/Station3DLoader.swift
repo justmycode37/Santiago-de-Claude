@@ -47,6 +47,8 @@ nonisolated final class Station3DLoader: Sendable {
     private let session: URLSession
     private let directory: URL
     private let maxAge: TimeInterval = 7 * 24 * 3600
+    /// Bytes of one file (the largest, Bern's, has 0.6 MB).
+    static let maxBytes = 16 << 20
     /// Bytes on disk.
     private let limit: Int
     /// Does what nobody waits for, in the background (a test does it when it likes).
@@ -74,7 +76,7 @@ nonisolated final class Station3DLoader: Sendable {
         return try await models.value(key) { [self] in
             try await load("\(key).js", key) { data in
                 let m = try StationScriptPayload.decode(Station3D.Model.self, from: data)
-                return m.key == key ? m : nil
+                return m.key == key && m.isPlausible ? m : nil
             }
         }
     }
@@ -85,7 +87,7 @@ nonisolated final class Station3DLoader: Sendable {
         return try await solids.value(key) { [self] in
             try await load("\(key).solid.js", key) { data in
                 let s = try StationScriptPayload.decode(Station3D.Solid.self, from: data)
-                return s.key == key ? s : nil
+                return s.key == key && s.isPlausible ? s : nil
             }
         }
     }
@@ -95,7 +97,7 @@ nonisolated final class Station3DLoader: Sendable {
         return try await layouts.value(key) { [self] in
             try await load(StationLayout.pack(ofUic: uic), key) { data in
                 let (model, solid) = try StationLayout.decode(data, uic: uic)
-                return Layout(model: model, solid: solid)
+                return model.isPlausible && solid.isPlausible ? Layout(model: model, solid: solid) : nil
             }
         }
     }
@@ -108,8 +110,8 @@ nonisolated final class Station3DLoader: Sendable {
     }
 
     /// A station's file from the disk cache, else the web app. Only what decodes as the station asked for is used and
-    /// kept: a cached file that does not (a page a captive portal served, a cut-off download) is deleted and fetched
-    /// again.
+    /// kept: a cached file that does not (a page a captive portal served, a cut-off download, numbers no station has) is
+    /// deleted and fetched again.
     private func load<T: Sendable>(_ path: String, _ key: String, _ decode: @escaping @Sendable (Data) throws -> T?) async throws -> T {
         guard Station3DCatalog.index.keys.contains(key) || StationLayout.isKey(key) else { throw LoadError.unknownStation }
         let file = directory.appendingPathComponent(path.replacingOccurrences(of: "/", with: "-"))
@@ -134,7 +136,7 @@ nonisolated final class Station3DLoader: Sendable {
 
     private func download<T: Sendable>(_ path: String, _ key: String, to file: URL, _ decode: @Sendable (Data) throws -> T?) async throws -> T {
         let data: Data, response: URLResponse
-        do { (data, response) = try await session.data(from: Station3DCatalog.baseURL.appendingPathComponent(path)) }
+        do { (data, response) = try await session.data(for: URLRequest(url: Station3DCatalog.baseURL.appendingPathComponent(path)), upTo: Self.maxBytes) }
         catch let e as URLError where e.code != .cancelled { throw LoadError.offline }
         if let http = response as? HTTPURLResponse {
             if http.statusCode == 404 { throw LoadError.unknownStation }

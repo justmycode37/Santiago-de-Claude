@@ -31,7 +31,7 @@ app already, so adding downloads nothing: the web's "Downloading…", "Try again
 ## Places on the map
 
 `PlacesStore` loads the web app's `map-places/` tiles for the part of the map in view, keeps them in memory and on disk, and
-`PlaceLayout` thins them by zoom. Groups are switched in `MapLayersScreen` (`settings.mapHidden`).
+`PlaceLayout` thins them by zoom. An index with a rank outside 0 to 1000 (there are 1 to 5) is not used. Groups are switched in `MapLayersScreen` (`settings.mapHidden`).
 
 ## Fare optimizer
 

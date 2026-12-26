@@ -263,4 +263,13 @@ final class JourneyShareTests: XCTestCase {
         XCTAssertEqual(shown(nil, 56, nil), ["CHF 56", "Full fare · Saved price", "true"])
         for bad in [#"{"currency":"EUR","fares":{"2nd":{"full":5}}}"#, #"{"currency":"CHF","fares":{"2nd":{"full":-5}}}"#, "x"] { XCTAssertNil(FareQuote(answer: Data(bad.utf8))) }
     }
+
+    func testAnAmountOfAnySizeIsSaid() {
+        for (amount, text) in [(0, "CHF 0"), (-0.0, "CHF 0"), (12, "CHF 12"), (12.4, "CHF 12.40"), (25.5, "CHF 25.50"), (19.999, "CHF 20.00"), (6520, "CHF 6520")] as [(Double, String)] {
+            XCTAssertEqual(FareQuote.money(amount), text)
+        }
+        for amount in [1e19, 1e300, -1e300, .infinity, .nan] as [Double] { XCTAssertTrue(FareQuote.money(amount).hasPrefix("CHF "), "\(amount)") }
+        let huge = FareQuote(answer: Data(#"{"currency":"CHF","fares":{"2nd":{"full":1e300}}}"#.utf8))
+        XCTAssertEqual(huge?.text(halfFare: false)?.price.hasPrefix("CHF 1"), true)
+    }
 }

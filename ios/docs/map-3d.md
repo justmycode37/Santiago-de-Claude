@@ -66,7 +66,14 @@ The whole world has one look: every shape, height and place is true, and every e
   down or the map glides** (or land above the middle would run away under the finger). At rest the ray through the middle is met with the
   land, that point becomes the map's middle, and zoom and shift are worked out anew: the picture stays the same to the pixel. A flight goes from the start's height to the end's in one curve, not over
   the land between; a camera that jumps has the end's height at once.
-- The eye is kept above the land by lowering the highest pitch allowed, eased, never by moving the world. The last resort, where land comes near faster than the
+- **Along with something the plane goes with that** (`WorldAnchor.follow`): with the height the followed vehicle is drawn at (`VehicleLayer.Scene.lead`: its ride's heights, so rails, deck or tunnel; the land where nothing
+  else is known), in the same frame. It is with it on a steady climb, calm over bumps, and takes some 1.2 s over to a height that is another at once, as when finer land has come. In a tunnel whose heights are not
+  known yet it stays where it is, not up on the mountain. (Up to version 9 it stood still from the moment fine land was there: up the Stoos funicular, 700 m, the car was out of the picture, and in the Gotthard the tilt fell to 15°. The scene `world-climb` shows both rides, `FollowClimbTests` measures them.)
+  A followed trip looks ahead of the traveller: the plane is as high as the land under *them* (`MapModel.setCamera(…, over:)`).
+- **What follows keeps its tilt.** Where land would come in the camera's way (a wall behind it, the mountain over a tunnel) it goes back along its own line of sight until it is 40 m above it (`WorldAnchor.back`), looking
+  four seconds ahead, over 1.5 s, and comes back as near as it was chosen after that (with Reduce Motion too): so what is followed stays in the middle. Seen again after a while, the map is there at once, plane and distance, as soon as
+  the vehicle's height is known (`MapWorld.leap`). `MapDolly.lift` is how far it is back; the zoom that was chosen is not touched.
+- Else the eye is kept above the land by lowering the highest pitch allowed, eased, never by moving the world. The last resort, where land comes near faster than the
   tilt gives way: the eye is lifted to 15 m above it, softly (0.08 s up, 0.4 s back down), and never drawn inside it.
 - Taps, long presses, "pick a spot", markers and names meet the land by ray and height (`MapHost`'s projection), as MapLibre's own conversions only know the plane.
 - `World` lives outside the layer object: a change of style (light, dark) takes custom layers with it, and a new one is put in after `didFinishLoadingStyle`.
@@ -78,9 +85,9 @@ The whole world has one look: every shape, height and place is true, and every e
 | Land | swisstopo terrain, `3d.geo.admin.ch/ch.swisstopo.terrain.3d/v1`, quantized mesh with normals, EPSG:4326 TMS, z 0–18 | heights above sea (LN02): Jungfrau 4158.4 m, Bundesplatz 539.5 m. Triangles where the land bends: 1–6 k in towns, up to 71 k in the high Alps (Matterhorn); 5–560 kB |
 | Buildings | swissBUILDINGS3D 3.0, 3D Tiles, `sb3_0` and `sb2_0`, Draco | real walls and roofs (LoD2), an id, an EGID and a class for each building; see `docs/map-terrain.md` |
 | Bridges | swissTLM3D, read once by `scripts/make-bridges.py`; how they are built from OpenStreetMap | in the app, `bridges.bin` |
-| Tunnels' mouths, galleries | swissTLM3D and swisstopo's terrain tiles, read once by `scripts/make-tunnels.py` | in the app, `tunnels.bin` (0.3 MB) |
+| Tunnels' mouths, galleries | swissTLM3D and swisstopo's terrain tiles, read once by `scripts/make-tunnels.py` | in the app, `tunnels.bin` (0.4 MB) |
 | Tracks | swissTLM3D's railways with their heights, in tunnels too, read once by `scripts/make-rails.py` | in the app, `rails.bin` (1.3 MB) |
-| Cableways | swissTLM3D's ropes with their supports, how far they hang from swissSURFACE3D, read once by `scripts/make-cableways.py` | in the app, `cableways.bin` (148 KB), see `docs/cableways.md`; only the data so far, nothing is drawn from it yet |
+| Cableways | swissTLM3D's ropes with their supports, how far they hang from swissSURFACE3D, read once by `scripts/make-cableways.py` | in the app, `cableways.bin` (148 KB), see `docs/cableways.md` |
 | Trees | `ch.swisstopo.vegetation.3d`, instanced (i3dm) | single trees and woods |
 | Ground, normal | swisstopo vector tiles, the flat map's own style | |
 | Ground, satellite; true roof colours | SWISSIMAGE 10 cm | |
@@ -96,7 +103,11 @@ fades the world into haze, and the finest level is capped by region.
 **403 means "no tile" and "refused" alike**: an empty tile is only remembered while a file of the same folder that is always there answers 200, and not for ever.
 
 **Land and trees lie in folders with a date** (`DatedSet`). The app knows one of each, and at every start asks the service for the newest (`layer.json` of the land names day and version,
-`tileset.json` of the trees the day): it counts from the next start on, once a file in it answers 200, and at once if the old folder is gone. Refused or offline, all stays as it is.
+`tileset.json` of the trees the day): it counts from the next start on, once a file in it answers 200, and at once if the old folder is gone. Refused or offline, all stays as it is. What was kept from the last start counts only if its day and version are such as the list can name.
+
+**The buildings' two sets** are asked for in the same way (`BuildingSets.ask`), and only an answer with both counts. A set counts, as it comes and as it was kept, only on swisstopo's server and at the level the
+app knows, with cells no smaller than 1/2048° and all of it between 3° and 14° east and 43° and 51° north (`BuildingSet.isPlausible`): the older set may shrink as the newer one grows, but not to cells of which a view
+would hold far too many. A list that is said to be on another server is not asked for.
 
 ## Modules (`ios/Santiago/World/`)
 
@@ -108,6 +119,7 @@ World/
   Buildings/   swissBUILDINGS3D, landmarks
   Bridges/     decks from swissTLM3D, and their height for what runs on them
   Tunnels/     the fronts of tunnels, and the first metres one looks into
+  Cableways/   masts and ropes, and the height of what hangs on them
   Nature/      trees, water, sky and haze
   Traffic/     vehicles, the journey's lines and signs
   Names/       the names of the flat map
@@ -256,7 +268,7 @@ Names are ours too in the world ([below](#names)).
 
 ### Landmarks
 The buildings people know, modelled by hand in code, each replacing the ids it stands for (`replaces`), at three levels of detail,
-in the app, so they are there first. `ios/docs/landmarks.md` has the method, the format, the list and each one's measured error.
+in the app, so they are there first. `ios/docs/landmarks.md` has the method, the format, the list and each one's measured error. Well-known bridges are among them (group 8): their decks lie on the lines of `bridges.bin`, so what runs over them stays where it is.
 
 ### Bridges
 The terrain has no bridges: without them roads and rails dive into every valley. `scripts/make-bridges.py` reads the bridges of swissTLM3D once (66,472 pieces) and writes `Data/Map/bridges.bin` (1.5 MB, in the app, so there
@@ -301,26 +313,31 @@ Retaining walls come later, from the same data.
 Over a tunnel the land is closed. At its mouth there is a front one looks into: `scripts/make-tunnels.py` finds where a railway, a road or a path wider than 2 m of swissTLM3D goes from the open into a tunnel or a gallery (tracks and tubes side by side
 share a front; the survey's short links from one tunnel to the next are no mouths), and fits each front into the land. swisstopo's terrain tiles have a step there, from the road to the top of the front, sharp to a metre: that says where the front stands, how far it is askew, how high and how wide it is and where walls hold the slope beside the way in. 4,288 of 4,478 fit (railways 1,531 of 1,585, roads and paths 2,757 of 2,893);
 the others have no step in the land (galleries it leaves open, tunnels newer than it as the Eppenberg's) and stay as they were. Where the land is open over the first of a tunnel and steps up further in, the front stands there (as the Gubrist's and the Vue-des-Alpes').
-`Data/Map/tunnels.bin` (382 kB; `write` in the script tells how) has 6,722 fronts with 6,789 openings, 415 of them of paths and 2,753 of underpasses: without those of galleries, but with one where a gallery ends in the mountain. `scripts/prove-tunnels.py` reads it back, looks for known mouths, and with `--osm` compares it with OpenStreetMap's: of its mouths of tunnels longer than 40 m
+`Data/Map/tunnels.bin` (417 kB; `write` in the script tells how) has 6,722 fronts with 6,789 openings, 415 of them of paths and 2,753 of underpasses: without those of galleries, but with one where a gallery ends in the mountain. `scripts/prove-tunnels.py` reads it back, looks for known mouths, and with `--osm` compares it with OpenStreetMap's: of its mouths of tunnels longer than 40 m
 84 % (rail) and 88 % (road) have a front or a gallery's end within 30 m, 2 and 3 m off in the median, and of its avalanche galleries' 93 % and 96 %; most of the others are stations below the ground, underpasses without a front and passages through houses.
 - **Measured** are place, height, direction, the front's outline, the way in and the way on inside. **Usual** and not measured is how wide and high the opening is, by what goes in: a track 5.4 m wide and 5.9 m high (narrow gauge 4.4 and 5.0), a motorway's tube 10.0 and 5.6, a road 8.4 and 5.0, a small one 5.0 and 4.4, a path 3.0 and 2.8. Railways and roads deep
   in the mountain have round openings, what was dug from above has a box; no map says it. Where the step goes on up as a rock face nothing says where the wall ends: it is 2.0 m higher than the opening, at a path 0.9 m.
 - **The land opens** (`TunnelCuts`, `LandCut`): when a tile is read, from level 14 on, the way in is lowered to its floor up to the front, and behind the front the land is raised to its top where the step is too soft; coarser tiles a little further. From level 16 on it also covers the tube, where the land is lower than its ceiling. The step itself, 0.25 m inside the front's wall, stays in the tile for whoever asks how high the land is, but its triangles are left out of the picture:
   so one looks into the tube. Under a rock face the land behind the wall begins at its top, so nothing is open above it. The mesh stays closed at every level, and two tiles are cut alike. A tile without a mouth is not touched. A tile of level 17 takes 2 to 5 ms from its bytes to its heights, and its cuts 0.4 to 1.5 ms more with one or two fronts, up to 3.3 ms where many tubes meet
-  (Zürich, Milchbuck; optimised, on a busy Mac, away from the main thread).
+  (Zürich, Milchbuck; optimised, on a busy Mac, away from the main thread). A tile's skirt, which hangs from its edge as deep as the land's step, would be a wall across a tube that goes on in the next tile: over the tubes one looks into there is none (`TunnelIndex.tubes`). A front comes 0.25 s after
+  its land, when that has moved to its shape.
 - **What is drawn** (`TunnelMesh`, `TunnelPart`): the wall with its coping, the walls beside the way in, the tube with its road or rails up to 36 m deep, darker the further in, down to a grey of the style. A tube that stands before its slope (as the Gotthard base tunnel's at Erstfeld and Bodio) has an outside too, for up to 220 m, and a collar of earth where the slope takes it in. Short tunnels are open to the other end.
   Out to 4.5 km, where a front is two points high; all within that round the densest place (Göschenen) are 21,000 triangles in 7 draws, one for each square of 3.3 km; `TunnelTests.theyAreLight` fails above 25,000.
 - **The ground's picture** (`TunnelGround`): OpenStreetMap has a mouth up to some 30 m before or behind the step. Before the front there is a road or a track, and no road goes up the slope over the tunnel. The dashes begin 60 m behind the front, and are the fainter the closer one is: they say where a tunnel goes, and do not cross out houses and meadows.
 - **Underpasses**: where the survey has a road or a railway below another way and the land is closed over it, both mouths are there, or none. 2,757 mouths of 4,416 are (railways 138 of 226, roads 2,619 of 4,190); over some 500 of the others the land is open, over 300 it is too low, and the rest have no step in the land where the survey has a mouth, or none at their other end. Their openings are as high as what lies over them leaves them, 0.8 m for that, and at most what is usual. Where swisstopo's land is open the decks are the bridges' ("Bridges no map has"). They
   are drawn within 2 km of a square, and on land from level 15 on.
-- **What goes through**: trains are on the straight line between the portals' heights (`TunnelHeights`), which is the tube's floor. In short tunnels and underpasses, whose floor is known from one mouth to the other, buses, people and the journey's line stand on it (`TunnelFloors`, asked by `WorldContext.way` and for the heights of rides). A bus in a longer road tunnel is not known to be in one, and still goes
-  over the hill behind the front.
+- **What goes through**: trains are on the straight line between the portals' heights (`TunnelHeights`), which is the tube's floor. In short tunnels and underpasses, whose floor is known from one mouth to the other, buses, people and the journey's line stand on it (`TunnelFloors.floor`, asked by `WorldContext.way` and for the heights of rides).
+  Long road tunnels (988 tubes of more than 72 m, 714 km) are in the file as lines from mouth to mouth, as high as the survey has them (the Gotthard's climbs to 1,175 m and falls again): a ride whose way goes in at one mouth and comes out of the other, after as many metres as the tunnel is long, is on that floor all the way (`TunnelFloors.through`, found once for each way by `WorldRides`), and one on a street above it is not. A way that begins or ends inside a
+  long tunnel, or leaves it on a slip road, is not known to be in it and goes over the hill.
 - **Galleries** (`scripts/tunnel_galleries.py`, `TunnelMesh.roof`): swissTLM3D has 89 km of them as lines. The terrain tiles have their roofs as land, closed down to the open edge, sharp to a metre: from that come the back wall, the edge, the roof's height and which side is open, every 4 m. 65 km have one (some 520 galleries, in 755 pieces);
   12 km have a roof but no open side and stay tunnels, over 4 km the land is open to both sides and nothing says what stands there. The roof goes out of the land from tile level 15 on, and the same roof is drawn as a slab with the way, the back wall and pillars below it. **Usual**, not measured: the ceiling (5.0 m over a road, 5.9 m over a railway, up to 2 m more
   under a high roof) and the pillars, one every 5 m. What of a gallery the land has open and the survey says is one (some 8 km) has a roof of usual width.
 
 What goes along on the land asks `WorldContext.way(at:toward:on:)` how high it stands, never the land itself: a station's rails (`WorldRails`), else a deck
 (`WorldDecks`, for trains, buses and paths each their own; the direction tells the deck one is on from the one one goes under), else the land.
+
+### Cableways
+Masts, ropes, and cabins that hang on them: [cableways.md](cableways.md). Four draws, whatever is there. The ground's pages of level 14 and finer leave out the painted lines of those that are drawn.
 
 ### Vehicles
 **In 3D the world draws their bodies** (`World/Traffic/`), with its depth: houses, roofs, bridges, land and trees hide them pixel by pixel. Badges, signs, rings and taps stay the map's (`VehicleLayer`), which also says in each
@@ -375,7 +392,7 @@ One smooth line for each way a vehicle goes on (`MapWorld.heights(of:near:)`, `R
   one line in the engine's data: `FunicularTracks` gives each its own track of the loop half way, the right one in the way it goes, on the flat map as well (`make-funiculars.py`, 43 of them, 11 KB with the upper and the lower end of all 91, by which the flat map knows which way a car faces).
   They hang on one rope, so both are in the middle of that loop at half of their time, wherever it is on the drawn line (`VehicleMotion.onRope`, for a way from one end to the other only). Where a loop is narrower than two
   cars, each goes over to its side by up to 30 cm (`VehicleLayout.pass`).
-- **Not for** cable cars, lifts and ships (`RideProfile.isOnGround`), nor for trains when the survey is missing: they keep the heights of their places.
+- **Not for** ships (`RideProfile.isOnGround`), nor for trains when the survey is missing: they keep the heights of their places. Cable cars hang on their ropes, see [cableways.md](cableways.md).
 - **Made** away from the main thread (`WorldRides`), for each kilometre of a way that somebody is on, 1.5 km to both sides of its middle; again when other land, rails or bridges come under it, and glided to within half a second.
   What nobody asks for goes after 20 s, the survey (12 MB, read with the first ride in 3D) with the last of it. The trains' tracks need it too (`TrackNet`): `RailTracks.load` gives both the same one, so it lies in memory once. `RideHeightsTests` walks real rides over the real land.
 
