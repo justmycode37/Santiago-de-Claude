@@ -130,7 +130,7 @@ def buried(f, lines, road, rail, kept):
 def standing(f, lines, road, rail):
     """What holds them: how many are known, and piers that stand on a road or a track. - Returns: rows, and what is wrong"""
     first, spines = f["body_first"], f["spine"]
-    P, who, given, bad = [], [], [], []
+    P, D, who, given, bad = [], [], [], [], []
     for (what, i), b in f["builds"].items():
         if what == "body":
             s = spines[first[i]:first[i + 1]]
@@ -141,9 +141,9 @@ def standing(f, lines, road, rail):
             if not 0 <= p.at <= r[-1] + 0.3: bad.append(f"{f['id'][n]:08X}: a support {p.at:.0f} m along a deck of {r[-1]:.0f} m")
             q, d = at(l, [p.at])[0], at(l, [min(r[-1], p.at + 0.5)])[0, :2] - at(l, [max(0, p.at - 0.5)])[0, :2]
             d = d / max(1e-9, np.hypot(*d))
-            P.append(q + [d[1] * p.beside, -d[0] * p.beside, 0]); who.append(n); given.append(b.measured or p.long > 0)
+            P.append(q + [d[1] * p.beside, -d[0] * p.beside, 0]); D.append(d); who.append(n); given.append(b.measured or p.long > 0)
     if not P: print("  what holds them is not in the file"); return [], bad
-    P, who, given = np.array(P), np.array(who), np.array(given)
+    P, D, who, given = np.array(P), np.array(D), np.array(who), np.array(given)
     builds = list(f["builds"].values())
     print(f"  what holds {len(builds)} bridges is in the file: {sum(b.measured for b in builds)} measured whole, {sum(any(p.long for p in b.supports) and not b.measured for b in builds)} in part, {sum(not b.supports for b in builds)} span from end to end; {len(P)} supports, {given.sum()} of them measured")
     on = np.zeros(len(P), bool)
@@ -157,8 +157,13 @@ def standing(f, lines, road, rail):
         far, k = cKDTree(((a + b) / 2)[:, :2]).query(P[:, :2], 8, distance_upper_bound=6.0)
         ok = np.isfinite(far)
         k = np.where(ok, k, 0)
-        on |= (ok & (far < half[of[k]] - 0.4) & (P[:, 2:3] - a[k, 2] > 2.5)).any(1)
+        # (a walk on a deck of its own along under this one is held by its piers, or they stand in the middle of it)
+        walk = np.array([width is None and ROADS.get(a, (0, 0))[0] == PATH for a in l.kinds["OBJEKTART"]], bool) & np.isin(l.kinds["KUNSTBAUTE"], ("Bruecke", "Bruecke mit Galerie"))
+        e = (b - a)[k, :2]
+        walk = walk[of[k]] & (np.abs((e * D[:, None]).sum(2)) > 0.96 * np.hypot(*np.moveaxis(e, 2, 0)))
+        on |= (ok & ~walk & (far < half[of[k]] - 0.4) & (P[:, 2:3] - a[k, 2] > 2.5)).any(1)
     print(f"  {on[~given].sum()} of those worked out stand on a road or a track, and {on[given].sum()} of the measured ones (a pavement, a wide verge, a road newer than the survey)")
+    bad += [f"{f['id'][n]:08X}: a pier nobody has measured stands on a road or a track at {p[0]:.0f}, {p[1]:.0f}" for n, p, o, g in zip(who, P, on, given) if o and not g]
     return [(WEIGHT[int(f["way"][n])], "a pier on a road or a track", n, p) for n, p, o, g in zip(who, P, on, given) if o and not g], bad
 
 

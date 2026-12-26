@@ -560,7 +560,7 @@ class Under:
             off, lower = np.hypot(*(q - P[x])[:, :2].T), P[x, 2] - q[:, 2] > 2.0
             hit = lower & (off < half[of[y]])
             # (a walk on a deck of its own that goes along under this one hangs from it, or passes through its piers)
-            if what != "water": hit &= ~(np.isin(l.kinds["KUNSTBAUTE"][of[y]], ("Bruecke", "Bruecke mit Galerie")) & (np.abs((d[:, :2] * c.d[places[x]]).sum(1)) > 0.96 * np.hypot(*d[:, :2].T)))
+            if what == "road": hit &= ~(np.array([ROADS.get(a, (0, 0))[0] == PATH for a in l.kinds["OBJEKTART"][of[y]]], bool) & np.isin(l.kinds["KUNSTBAUTE"][of[y]], ("Bruecke", "Bruecke mit Galerie")) & (np.abs((d[:, :2] * c.d[places[x]]).sum(1)) > 0.96 * np.hypot(*d[:, :2].T)))
             i = places[x[hit]]
             if what == "water": self.soft[i] = True
             else: self.hard[i] = True
