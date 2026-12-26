@@ -148,7 +148,7 @@ jobs:
   shaders:
     name: Shaders
     if: ${{ inputs.only == 'shaders' }}
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 30
     permissions:
       contents: write
@@ -163,8 +163,12 @@ jobs:
       - name: Build shader packs
         run: |
           set -o pipefail
+          # An Intel Mac has no Float16; the shaders' texts, all that is taken from these sources, don't use it.
+          sed -i '' 's/Float16/Float/g' ios/Santiago/World/Model/LandMesh.swift
+          sed -i '' 's/arm64-apple-macosx/x86_64-apple-macosx/' ios/scripts/shaders/extract.sh
           ios/scripts/shaders/build.sh | tee shaders.txt
           ios/scripts/shaders/check.sh | tee -a shaders.txt
+          git checkout -- ios/Santiago/World ios/scripts
           { echo '### Shaders'; echo '```'; cat shaders.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with: { name: shaders, path: ios/Santiago/Resources/Shaders, retention-days: 5 }
