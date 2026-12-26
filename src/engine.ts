@@ -16,7 +16,7 @@ export interface KanteEngineUrl { url: string | null; fromLink: boolean; ignored
 export type KanteFailure = 'off' | 'down' | 'refused';
 export interface KanteError extends Error { reason: KanteFailure; code?: Code }
 export type KanteAsk<S extends DescMessage> = MessageInitShape<S>;
-const DEFAULT_URL = 'https://kante.omniroute.app', RETRY_MS = 30000, LOAD_ANYWAY_MS = 4000, LOAD_MS = 5000;
+const DEFAULT_URL = 'https://kante.omniroute.app', RETRY_MS = 30000, LOAD_ANYWAY_MS = 4000, LOAD_MS = 5000, LATE_MS = 100, UNREAD_MS = 1000;
 const NO = new Set<Code>([CODE.InvalidArgument, CODE.NotFound, CODE.FailedPrecondition, CODE.OutOfRange]);
 const isLocalUrl = (u: string | null | undefined) => /^https?:\/\/(localhost|127\.\d+\.\d+\.\d+|\[::1\])(:\d+)?$/i.test(u || '');
 const originOf = (u: string | null | undefined) => {
@@ -71,20 +71,26 @@ function client(now = true): Promise<EngineRpc> {
     });
 }
 if (BASE) setTimeout(() => client().catch(() => {}), LOAD_ANYWAY_MS);
+/** Calls `up` after `ms`; returns what stops it. Fired late, the page had stood still, and an answer that came meanwhile is not read yet: it gets a moment. */
+function limit(ms: number, up: () => void): () => void {
+  const due = performance.now() + ms;
+  let timer = setTimeout(() => { if (performance.now() - due > LATE_MS) timer = setTimeout(up, UNREAD_MS); else up(); }, ms);
+  return () => clearTimeout(timer);
+}
 type Got = { rpc: EngineRpc } | { failure: 'offline' | 'slow' | 'gone' | 'aborted'; error?: unknown };
 async function clientWithin(now: boolean, ms: number, signal?: AbortSignal): Promise<Got> {
   if (!now) await wanted;
-  let timer: ReturnType<typeof setTimeout> | undefined, onAbort = () => {};
+  let stop = () => {}, onAbort = () => {};
   try {
     return await new Promise<Got>((done) => {
-      timer = setTimeout(() => done({ failure: 'slow' }), ms);
+      stop = limit(ms, () => done({ failure: 'slow' }));
       onAbort = () => done({ failure: 'aborted' });
       if (signal?.aborted) onAbort();
       signal?.addEventListener('abort', onAbort, { once: true });
       client().then((rpc) => done({ rpc }), (error) => done({ failure: error instanceof LoadError && error.failure === 'offline' ? 'offline' : 'gone', error }));
     });
   } finally {
-    clearTimeout(timer);
+    stop();
     signal?.removeEventListener('abort', onAbort);
   }
 }
@@ -138,7 +144,7 @@ async function call<T extends object>(
   { timeout = 8000, pinned = false, quiet = false, early: isEarly = false }: CallOptions = {},
 ): Promise<T> {
   const { rpc, giveBack, era } = (await openRpc(!isEarly, timeout + LOAD_MS, quiet))!;
-  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), timeout);
+  const ctl = new AbortController(), stop = limit(timeout, () => ctl.abort());
   let came = NaN;
   try {
     let data: T;
@@ -150,7 +156,7 @@ async function call<T extends object>(
   } catch (e) {
     finishErr(e, quiet, giveBack);
     throw e;
-  } finally { clearTimeout(timer); }
+  } finally { stop(); }
 }
 function ready(force?: boolean, isEarly = false): Promise<Meta | null> {
   if (!BASE || (meta && !force)) return Promise.resolve(BASE ? meta : null);
