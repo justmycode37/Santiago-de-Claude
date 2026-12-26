@@ -194,10 +194,11 @@ final class SkiDayStore {
             return
         }
         self.area = area
-        let stations = await Self.valleys(area, await services.stops(area))
+        let known = from ?? services.here()
+        let stations = await Self.valleys(area, start: known.map { SportPoint($0.coordinate) }, await services.stops(area))
         guard asked == number else { return }
         guard !stations.isEmpty else { phase = .failed(String(localized: "No valley station is known here."), canRetry: false); return }
-        guard let start = from ?? services.here() else { phase = .noStart; return }
+        guard let start = known ?? services.here() else { phase = .noStart; return }
 
         let now = now(), today = SwissTime.date(now), day = soonest ? today : SwissTime.date(at)
         let by = soonest ? Self.end(of: now) : at, morning = max(now, SwissTime.moment(date: day, time: "03:00") ?? now)
@@ -253,8 +254,8 @@ final class SkiDayStore {
                       isFar: best.index == nil && best.trip.arr - best.trip.dep > longest)
     }
 
-    @concurrent private nonisolated static func valleys(_ area: SportArea, _ stop: @Sendable (SportPoint) -> SkiDay.Stop?) async -> [SkiDay.Valley] {
-        SkiDay.valleys(area, stop: stop)
+    @concurrent private nonisolated static func valleys(_ area: SportArea, start: SportPoint?, _ stop: @Sendable (SportPoint) -> SkiDay.Stop?) async -> [SkiDay.Valley] {
+        SkiDay.valleys(area, start: start, stop: stop)
     }
 
     private static func end(of now: Date) -> Date {

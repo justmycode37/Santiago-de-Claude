@@ -41,7 +41,7 @@ nonisolated enum SkiRouter {
         let goneOn = Set(area.lifts.filter(\.goesOn).map { LiftEnd(name: $0.name, kind: $0.kind, at: $0.bottom) })
         for (f, l) in area.lifts.enumerated() {
             let wait = prefs.waits.flatMap { f < $0.count ? $0[f] : nil } ?? usualWait
-            if wait == .infinity { continue }
+            if wait == .infinity || l.isOutOfService { continue }
             let a = vertex(l.bottom, f), b = vertex(l.top, f), m = SportGeo.lengthM(l.path), ride = l.rideSeconds(length: m)
             out[a].append(SportEdge(to: b, s: ride + (l.goesOn ? 0 : wait), m: m, f: f, path: .lift(reversed: false)))
             if l.ridesDown, !prefs.skisDown {
@@ -121,7 +121,7 @@ nonisolated enum SkiRouter {
     /// The tops of the lifts that bring you up from a valley, from which `to` is quickest on skis: the quickest first, at most n.
     static func stations(_ area: SportArea, to: SportPoint, _ prefs: SkiPrefs, max n: Int = 3) -> [(point: SportPoint, seconds: Double)] {
         let tops = area.lifts.enumerated().filter { f, l in
-            l.ridesDown && prefs.waits.flatMap { f < $0.count ? $0[f] : nil } != .infinity
+            l.ridesDown && !l.isOutOfService && prefs.waits.flatMap { f < $0.count ? $0[f] : nil } != .infinity
         }.map(\.element.top)
         let timed = zip(tops, times(area, from: tops, to: to, prefs)).enumerated().filter { $0.element.1 < .infinity }
             .sorted { ($0.element.1, $0.offset) < ($1.element.1, $1.offset) }
