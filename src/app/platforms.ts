@@ -1,3 +1,4 @@
+import { mapSpace } from './map-space.ts';
 import * as maplibregl from 'maplibre-gl';
 import { map } from './map.ts';
 import { pinTap } from './pins.ts';
@@ -155,7 +156,7 @@ platformPopup.on('open', () => requestAnimationFrame(function fit() {
   if (!platformPopup.isOpen() || document.body.matches('.following, .vehicle-following')) return;
   if (map.isMoving()) return void map.once('moveend', fit);
   const r = platformPopup.getElement()?.getBoundingClientRect();
-  if (r) ((dx, dy) => (dx || dy) && map.panBy([dx, dy]))(panDelta(r.left, r.right, 8, innerWidth - 8), panDelta(r.top, r.bottom, topUiPx(), innerHeight - 8));
+  if (r) ((dx, dy) => (dx || dy) && map.panBy([dx, dy]))(panDelta(r.left, r.right, mapSpace.side - 40, innerWidth - 8), panDelta(r.top, r.bottom, topUiPx(), innerHeight - 8 - mapSpace.foot));
 }));
 let under: { req: number; show: (stay: boolean) => void } | null = null;
 export const closeBoard = () => (([popup.req, popup.place, under] = [popup.req + 1, null, null]), platformPopup.remove());
@@ -210,7 +211,7 @@ export async function openPlatform(f: PlatformTap) {
     if (map.isMoving()) return void map.once('moveend', () => keepOnScreen(asked, done, again));
     const card = platformPopup.getElement()?.getBoundingClientRect();
     if (!card || (!asked && handMoved) || card.bottom <= 0 || card.top >= window.innerHeight) return done?.();
-    const below = card.bottom + BOTTOM_ROOM - window.innerHeight, above = topUiPx() - card.top;
+    const below = card.bottom + BOTTOM_ROOM + mapSpace.foot - window.innerHeight, above = topUiPx() - card.top;
     const want = below > 0 ? below : above > 0 ? above : 0, by = want > 0 ? Math.max(0, Math.min(want, below > 0 ? -above : -below)) : 0;
     if (by > 0) map.panBy([0, below > 0 ? by : -by], { duration: 250 });
     if (want - by > 0) {

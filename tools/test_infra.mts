@@ -339,7 +339,8 @@ await testAsync('dev server safety & bundle MapLibre hash sensitivity', async ()
     }));
   const a = names('maplibre-0000000000'), again = names('maplibre-0000000000'), b = names('maplibre-1111111111');
   const main = (xs: typeof a) => xs.find((f) => /^main-[^/]+\.js$/.test(f.file)), before = new Set(a.map((f) => f.file));
-  assert(main(a)?.ml === true && JSON.stringify(a) === JSON.stringify(again) && main(a)?.file !== main(b)?.file
+  // (which part of the bundle has the library is esbuild's: main.ts itself, or one it shares)
+  assert(a.some((f) => f.ml) && JSON.stringify(a) === JSON.stringify(again) && main(a)?.file !== main(b)?.file
     && b.filter((f) => f.ml).every((f) => !before.has(f.file)) && b.some((f) => !f.ml), 'bundle hashes');
 });
 

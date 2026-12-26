@@ -17,7 +17,7 @@ import { chainIcon, h, kBadge, kBtn, kSaid } from '../app/sheet.ts';
 import { showDestinationJourney, startHere } from '../app/trip-ends.ts';
 import { followDeparture } from '../app/vehicle-follow.ts';
 import { icon } from './icons.ts';
-import { currentPage, currentSize, go, onPage } from './pages.ts';
+import { currentPage, onPage } from './pages.ts';
 const TICK_MS = 10_000, BOARD_MS = 30_000, CARDS = 6;
 interface Plan { at: number; from: LngLat; best: Journey | null; failed?: boolean; busy?: boolean }
 interface Stop { id: string; name: string; dist: number; board: BoardDeparture[] | null | undefined }
@@ -72,7 +72,7 @@ export function start(host: HTMLElement) {
       ).then(() => ((mine.busy = false), drawCards()));
     }
   }
-  const openStop = (id: string) => (currentSize() !== 'desktop' && go('map'), void openBoardById(id));
+  const openStop = (id: string) => void openBoardById(id);
   function stopRows(s: Stop, now: number) {
     const rows = [...nearbyServices(s.board || [], now)].slice(0, 5).map(([, d]) => {
       const live = d.live && !d.cancelled, on = d.cancelled || !d.tripId ? () => openStop(s.id) : () => followDeparture(d);
