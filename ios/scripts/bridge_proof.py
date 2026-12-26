@@ -246,9 +246,14 @@ def as_published(held, table, kept, but):
     return bad + [f"{n}: is as published by now, so it needs no word" for n in but if n not in used and any(x["name"] == n for x in of.values())]
 
 
+def is_main(real, a, b):
+    """Whether from `a` to `b` metres is a main span between measured piers, or the one beside it (`bridge_build.main_spans`). - Parameter real: where the measured ones stand, with both ends"""
+    return any(abs(real[k] - a) < 3 and abs(real[k + 1] - b) < 3 for k in bridge_build.main_spans(np.diff(real)))
+
+
 def too_wide(held, table, kept, survey, but, most=2.5):
     """Openings more than so many times as wide as is usual where the deck is over the land: a pier lacks there, unless it is as wide as is published, hangs from ropes, is one arch or lies beside a measured pier of a bridge where
-    others are not much narrower (`make-bridges.py` takes them for right by the same words), or no pier can help at all, for a road or a track as wide as the deck runs along below.
+    others are not much narrower or is a main span (`make-bridges.py` takes them for right by the same words), or no pier can help at all, for a road or a track as wide as the deck runs along below.
     - Parameters: table: the well-known bridges; kept: a file for heights; survey: rails, roads, waters; but: {number: why it is so}
     - Returns: what is wrong"""
     c, rows, of = held.c, [], held.published(table)
@@ -273,6 +278,7 @@ def too_wide(held, table, kept, survey, but, most=2.5):
         elif word in bridge_build.ROPES: why["hang from ropes"] += 1
         elif word == "arch" and len(real) > 2 and b - a <= 6 * tops: why["one arch between two measured supports"] += 1
         elif len(real) > 2 and any(0 < x < long and min(abs(x - y) for y in real) < 3 for x in (a, b)) and b - a <= bridge_build.widest(np.diff(real), span, word, high, {})[0]: why["beside a measured pier"] += 1
+        elif word != "arch" and is_main(real, a, b): why["a main span between measured piers"] += 1
         else: wide.append(((v - u) / span, k, u, v, span, tops))
     total, bad = sum(why.values()) + len(wide), []
     if wide:
