@@ -3,13 +3,13 @@ import { askForCompass, gpsOn } from '../app/location.ts';
 import { fareRow, journeyDescription, journeyForAll, journeyHeadline, overview, shareJourney, shownJourney, startFollowing, ticketLink } from '../app/journey-actions.ts';
 import { jFoot } from '../app/journey-map.ts';
 import { followLayer, joinTrip } from '../app/journey-nav.ts';
-import { fmtTime, isRide } from '../app/journey-steps.ts';
+import { dayLabel, fmtTime, isRide } from '../app/journey-steps.ts';
 import { replan } from '../app/live-line.ts';
 import { refreshSave, saveButton } from '../app/saved-places-ui.ts';
 import { h, kBtn, kIcon, setDetent, type KIconName } from '../app/sheet.ts';
-import { canJoin, connBroken, connStart, openJourney, optionCount, rideCancelled, showOptions } from '../app/sheet-content.ts';
+import { canJoin, connBroken, connEnd, connStart, openJourney, optionCount, rideCancelled, showOptions } from '../app/sheet-content.ts';
 import { journey } from '../app/state.ts';
-import { openVia, setFollowing } from '../app/trip-ends.ts';
+import { dateValue, openVia, setFollowing } from '../app/trip-ends.ts';
 import { KANTE } from '../engine.ts';
 import type { Journey } from '../engine-journey.ts';
 import { SLOTS } from '../extensions/slots.ts';
@@ -17,8 +17,10 @@ import { LAYERS } from '../layers.ts';
 import { nowMs } from '../now.ts';
 import { PRICING_HISTORY } from '../pricing-history.ts';
 import { linkPage, sharedJourneyUrl } from '../shared-journey.ts';
+import { fromSwiss } from '../swiss-time.ts';
 import { icon } from './icons.ts';
 import { calendarFile } from './trip-calendar.ts';
+import { nextWay } from './trip-next.ts';
 import type { TripState } from './trip-seam.ts';
 import { listWanted, onPageOfItsOwn } from './trip.ts';
 
@@ -26,12 +28,19 @@ type Item = [Node, string, () => void];
 let shown: { key: string; conn: Journey } | null = null, menu: HTMLElement | null = null, menuBtn: HTMLButtonElement | null = null;
 const menuLayer = LAYERS.kind('trip-menu', { close: () => shutMenu() });
 const round = (cls: string, label: string, name: KIconName, run: () => void) => kBtn('trip-round ' + cls, label, run, kIcon(name, 20));
-const filled = (label: string, run: () => void, ...before: Node[]) => kBtn('trip-go', null, run, ...before, h('span', null, label));
+const filled = (label: string | Node, run: () => void, ...before: Node[]) => kBtn('trip-go', null, run, ...before, h('span', null, label));
 export const stopTrip = () => (followLayer.isOpen() ? followLayer.close() : setFollowing(false));
 /** The next journey of the list that runs, for one that does not. */
 function nextOne(): Journey | null {
-  const now = nowMs(), list = journey.options?.list ?? [];
-  return list.filter((c) => c !== journey.conn && connStart(c) > now && c.parts.some(isRide) && !rideCancelled(c) && !connBroken(c)).sort((a, b) => connStart(a) - connStart(b))[0] ?? null;
+  const { mode, date, time } = journey.query, now = nowMs(), by = mode === 'arr' && time ? fromSwiss(date || dateValue(now), time) : NaN;
+  const list = (journey.options?.list ?? []).filter((c) => c !== journey.conn)
+    .map((c) => ({ c, start: connStart(c), end: connEnd(c), runs: c.parts.some(isRide) && !rideCancelled(c) && !connBroken(c) }));
+  return nextWay(list, journey.conn ? connStart(journey.conn) : now, now, Number.isNaN(by) ? undefined : by)?.c ?? null;
+}
+/** "Next at 05:12", and "tomorrow" or the day where that is not today. */
+function nextLabel(at: number): Node {
+  const day = dayLabel(at), other = day === 'Today' ? null : h('span', null, day === 'Tomorrow' ? 'tomorrow' : day);
+  return h('span', null, h('span', null, `Next at ${fmtTime(at)}`), other && ' ', other);
 }
 function saveToCalendar() {
   const shown = shownJourney(), trip = shown && journeyForAll(shown); // (from the stop, not from where you stand)
@@ -43,9 +52,13 @@ function saveToCalendar() {
   setTimeout(() => URL.revokeObjectURL(a.href), 60000);
 }
 const viaName = () => (KANTE.has('via') && !journey.via?.next ? (journey.via ? 'Change the via stop' : 'Add a via stop') : '');
+/** Beside a longer name than "Start" there is no room for sharing and saving: they are in the menu. */
+const keepsInMenu = (first: string) => first !== 'start';
 function items(following: boolean, first: string): Item[] {
-  const via = viaName(), ticket = following && ticketLink(), all: (Item | false | null | '')[] = [
+  const save = !following && keepsInMenu(first) && saveButton(), via = viaName(), ticket = following && ticketLink(), all: (Item | false | null | '')[] = [
     !following && first !== 'start' && [icon('locate', 22), 'Start journey', startFollowing],
+    !following && keepsInMenu(first) && [kIcon('share', 22), 'Share journey', () => void shareJourney()],
+    save && [kIcon('bookmark', 22), save.getAttribute('aria-label') || 'Save journey', () => save.click()],
     canJoin() && first !== 'join' && [kIcon('join', 22), 'Join this trip', joinTrip],
     following && [kIcon('refresh', 22), 'Replan', replan],
     following && via && [icon('plus', 22), via, () => (setDetent('low'), openVia())],
@@ -88,7 +101,7 @@ function firstButton(f: ReturnType<typeof firstOf>): HTMLElement | null {
   switch (f.kind) {
     case 'done': return filled('Done', stopTrip);
     case 'another': return filled('Find another way', replan);
-    case 'next': return filled(`Next at ${fmtTime(f.at!)}`, () => openJourney(f.next!));
+    case 'next': return filled(nextLabel(f.at!), () => openJourney(f.next!));
     case 'others': return filled('Other journeys', () => (listWanted(), showOptions()));
     case 'join': return filled('Join this trip', joinTrip, kIcon('join', 20));
     case 'start': return filled('Start', startFollowing);
@@ -114,11 +127,11 @@ export function drawFoot(s: TripState) {
     const back = f.kind === 'none' && gpsOn() ? kBtn('trip-soft trip-back', 'Back to where you are', () => (void askForCompass(false), startFollowing()), icon('locate', 19), h('span', null, 'Recenter')) : null;
     jFoot.replaceChildren(h('div', 'trip-foot', end, first, back, menuBtn));
   } else {
-    const link = ticketLink(), fare = whole ? fareRow(!!link) : null, save = saveButton();
+    const link = ticketLink(), fare = whole ? fareRow(!!link) : null, kept = keepsInMenu(f.kind), save = kept ? null : saveButton();
     if (link) (link.className = 'trip-round ticket', link.replaceChildren(kIcon('ticket', 20)));
     if (save) (save.classList.replace('round-btn', 'trip-round'), save.classList.add('save'));
     jFoot.replaceChildren(...(fare ? [h('div', 'trip-fare', fare.row, fare.form)] : whole ? [] : [kBtn('trip-whole', null, overview, 'Show full journey')]),
-      h('div', 'trip-foot', first, link, round('share', 'Share journey', 'share', () => void shareJourney()), save, menuBtn));
+      h('div', 'trip-foot', first, link, kept ? null : round('share', 'Share journey', 'share', () => void shareJourney()), save, menuBtn));
   }
   if (had && !jFoot.contains(document.activeElement)) jFoot.querySelector<HTMLElement>('.trip-foot button')?.focus({ preventScroll: true });
 }

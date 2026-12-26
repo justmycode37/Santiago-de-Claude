@@ -149,6 +149,55 @@ await testAsync('engine call(), NaN refusal, retry window, lazy load failures & 
     }));
 });
 
+await testAsync('a time limit that fires late, the page having stood still, leaves a moment to read an answer that has come', async () => {
+  const frame = (f: number, b: Uint8Array) => [f, 0, 0, 0, b.length, ...b];
+  const answer = new Uint8Array([...frame(0, new Uint8Array()), ...frame(0x80, new TextEncoder().encode('grpc-status: 0\r\n'))]);
+  let clock = 0, sent = 0, come = () => {}, loaded = () => {}, isHeld = false;
+  const fetchMock = (_: unknown, init?: RequestInit) => new Promise((ok, no) => {
+    sent++;
+    come = () => ok(new Response(answer, { headers: { 'content-type': 'application/grpc-web+proto' } }));
+    init?.signal?.addEventListener('abort', () => no(new DOMException('aborted', 'AbortError')));
+  });
+  const settled = async () => { for (let i = 0; i < 10; i++) await new Promise((r) => setImmediate(r)); };
+  const pass = (ms: number, by = ms) => { clock += by; mock.timers.tick(ms); };
+  await withGlobals({ location: { search: '?kante=http://localhost:1' }, window: { APP_CONFIG: {} }, fetch: fetchMock, performance: { now: () => clock } }, () =>
+    withMocks([['lazy.ts', {
+      LoadError: class extends Error {}, reloadNote: () => null,
+      load: (_: string, part: () => Promise<unknown>) => (isHeld ? new Promise<void>((ok) => { loaded = ok; }).then(part) : part()),
+    }, SRC_URL]], async () => {
+      const { KANTE } = await import(new URL('engine.ts?late', SRC_URL).href), { KANTE: held } = await import(new URL('engine.ts?late-client', SRC_URL).href);
+      await import(new URL('engine-rpc.ts', SRC_URL).href);
+      const ask = async (K: typeof KANTE = KANTE) => {
+        const said = { is: 'waiting' }, before = sent;
+        void K.search({ q: 'Bern' }).then(() => { said.is = 'answered'; }, (e: Error) => { said.is = e.message; });
+        await settled();
+        eq(sent - before, isHeld ? 0 : 1);
+        return said;
+      };
+      const after = async (said: { is: string }, ...step: [number, number?]) => { pass(...step); await settled(); return said.is; };
+      await withTimers(['setTimeout'], async () => {
+        const had = await ask(); // 3 s, and the page stands still until 3.5 s
+        const late = await after(had, 3000, 3500);
+        come();
+        await settled();
+        deepEq([late, had.is], ['waiting', 'answered'], 'late, the answer there');
+        const none = await ask();
+        deepEq([await after(none, 3000, 9000), await after(none, 999), await after(none, 1)], ['waiting', 'waiting', 'engine: too slow'], 'late, no answer');
+        const usual = await ask();
+        deepEq([await after(usual, 2999), await after(usual, 1)], ['waiting', 'engine: too slow'], 'on time');
+        isHeld = true;
+        const client = await ask(held); // 3 s and 5 s for its client
+        const stood = await after(client, 8000, 9000);
+        isHeld = false;
+        loaded();
+        await settled();
+        come();
+        await settled();
+        deepEq([stood, client.is], ['waiting', 'answered'], 'the same for its client');
+      });
+    }));
+});
+
 await testAsync('announce: part-by-part translation, timeout fallback & missing APP_LANG', async () => {
   const srSay = { textContent: '' }, asked: string[] = [];
   const DE: Record<string, string> = { '3 of 5.': '3 von 5.', 'Turn left': 'Links abbiegen', 'No results': 'Keine Ergebnisse' };
