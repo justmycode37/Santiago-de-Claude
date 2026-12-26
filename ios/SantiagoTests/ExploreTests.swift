@@ -1228,6 +1228,8 @@ final class ExploreTests: XCTestCase {
         XCTAssertEqual(got, ["Near", "Far", "nostop"])
         got = await ids(.ski, " fa ")
         XCTAssertEqual(got, ["Far"])
+        got = await ids(.skiDay)
+        XCTAssertEqual(got, ["Near", "Far", "nostop"])
         got = await ids(.hikes)
         XCTAssertEqual(got, ["s:1.01"])
         got = await ids(.hikes, free: true)
@@ -1241,6 +1243,22 @@ final class ExploreTests: XCTestCase {
         XCTAssertEqual(got, ["Zoo", "Castle", "Murten"], "a fountain is no day trip")
         got = await ids(.trips, "moses")
         XCTAssertEqual(got, ["Mosesbrunnen"])
+    }
+
+    /// Who wants a day on skis looks for a large area, not for the village lift around the corner.
+    func testSkiAreasWorthADay() async {
+        var d = ExploreData()
+        d.ski = [area("Village", 1, km: 20), area("Small", 4, km: 15), area("Middle", 10, km: 38), area("Large", 24, km: 54), area("Larger", 60, km: 56), area("Middle, too far", 10, km: 70),
+                 area("Large, too far", 24, km: 120), .init(id: "nostop", name: "Nostop", lifts: 30, km: 90, door: nil)]
+        var got = await ExploreRow.worthADay(in: d, here: bern)
+        XCTAssertEqual(got.map(\.id), ["Large", "Larger", "Middle"], "size against the way; from twenty lifts on more of them make no difference")
+        XCTAssertEqual(got.first?.km ?? 0, 54, accuracy: 1)
+        d.ski += (1...6).map { area("L\($0)", 24, km: 60 + Double($0)) }
+        got = await ExploreRow.worthADay(in: d, here: bern)
+        XCTAssertEqual(got.map(\.id), ["Large", "Larger", "Middle", "L1", "L2"])
+        // the same order as on Explore, which has a small one close by too
+        let said = ExploreQuestion(now: winter, here: bern, kinds: [.ski], data: d).choose(4).map(\.key)
+        XCTAssertEqual(said, ["Small", "Large", "Larger", "Middle"])
     }
 
     func testTheWords() {

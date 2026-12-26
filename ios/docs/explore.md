@@ -7,7 +7,7 @@ needs one opens it.
 
 - **The cover** (`ExploreCover`): what is good for today, and once hardly anything is left of it for tomorrow ("In the evening", below), one photo from edge to edge under the clock, the next ones beside it. Over the name what it is and when ("Skiing · today"), below it one line, what
   one has to know of today, and on glass when to leave. The photo goes slower than its words as one swipes. After six seconds the second one comes by itself, once, never after a touch, and not with Reduce Motion, VoiceOver or
-  Switch Control. A tap opens the suggestion (`SuggestionScreen`): the same photo grows into its head, and "Directions" plans the journey that was promised.
+  Switch Control. A tap opens the suggestion (`SuggestionScreen`): the same photo grows into its head, and "Directions" plans the journey that was promised. A ski area has "Plan a ski day" beside it (with very large text a row of the page instead), which finds its own times ([outdoors.md](outdoors.md), "Ski day").
 - **With a photo first**: a town, a castle or a museum without a photo of its own (or whose photo cannot be had: offline, in Low Data Mode, or it failed the last time and there is no second one) is not on the cover but in "More ideas near you" below the tiles, on a plain card. The choice is made for each by itself, by the same rules, so the
   cover is full wherever there are enough photos. With a single photo one plain card with a time comes behind it, never first (`reviewGuest`); with none the cover shows what the season is best for and says that the ideas are further down. Decided when a card is put on show (`ExploreStore.hadPhoto`): a photo that fails then, or
   one that can be had later, moves no card until one has been away for five minutes.

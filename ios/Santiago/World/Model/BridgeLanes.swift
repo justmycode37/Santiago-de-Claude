@@ -10,8 +10,8 @@ nonisolated extension BridgeJoints {
         var from: Double
         /// From there on, as it runs out: its middle, and how far it reaches to its left and right. (Beside the carriageway its inner side may be less than none: its middle is over that one already.)
         var points: [SIMD3<Double>], sides: [SIMD2<Double>]
-        /// The first of the points at which its inner side lies on the carriageway: there it has neither edge nor line.
-        var nose: Int
+        /// Which of the points its nose is at: where its parapet ends beside the carriageway's, from where on its inner side lies on that one and has no edge, and where its line meets that one's.
+        var wall: Int, rim: Int, tip: Int
         /// That side is its right one, as it runs out.
         var isRight: Bool
         /// What it runs beside and into.
@@ -20,8 +20,10 @@ nonisolated extension BridgeJoints {
 
     /// Metres on from the survey's end over which a lane runs out, at the most. (What they usually are on a motorway: 150 m with its taper, of which the first part is beside the slip road already.)
     static let runsOut = 110.0
-    /// Metres between the two at which the nose is.
-    private static let blunt = 1.2
+    /// Metres between the two at which the nose begins, over which it runs out into a point, and that this lies inside the carriageway's edge: where its line is.
+    static let blunt = 1.2, point = 12.0, line = 0.4
+    /// Metres between two edges at which nobody falls through any more, and no parapet stands.
+    static let narrow = 0.7
     /// Metres of a deck that are left between its two ends, at the least.
     private static let left = 8.0
     /// Metres a slip road is long, at the least: what is shorter is the way round a corner of a crossing. And metres it may still be beside the carriageway's middle where its hook begins.
@@ -57,18 +59,14 @@ nonisolated extension BridgeJoints {
         return out
     }
 
-    /// The carriageway from an end on: its line as high as its top, half its width, and the pieces it is made of.
+    /// The carriageway from an end on: its line as high as its top, metres from that to its left and its right edge as they are drawn, and the pieces it is made of.
     private func follow(_ start: (piece: Int, end: Int), _ far: Double, isBank: Bool) -> (points: [SIMD3<Double>], sides: [SIMD2<Double>], pieces: [Int]) {
         var at = start, run = 0.0, out: (points: [SIMD3<Double>], sides: [SIMD2<Double>], pieces: [Int]) = ([], [], [])
         while run < far, !out.pieces.contains(at.piece), file.pieces[at.piece].structure.isBank == isBank {
-            let d = deck(at.piece)
-            var l = d.line
-            // (where two of unlike width meet both come to the same one within some metres)
-            if l.length > 14 { l.add([6, l.length - 6]) }
-            let order = at.end == 0 ? Array(l.points.indices) : l.points.indices.reversed()
-            for (k, j) in order.enumerated() {
-                let p = l.points[j] - SIMD3(0, 0, d.sink), half = d.half
-                if k == 0, !out.points.isEmpty { let n = out.points.count - 1; out.points[n] = (out.points[n] + p) / 2; out.sides[n] = (out.sides[n] + SIMD2(half, half)) / 2 } else { out.points.append(p); out.sides.append(SIMD2(half, half)) }
+            let d = drawn(at.piece), l = d.line, isOnward = at.end == 0
+            for (k, j) in (isOnward ? Array(l.points.indices) : l.points.indices.reversed()).enumerated() {
+                let p = l.points[j] - SIMD3(0, 0, d.sink), s = isOnward ? l.sides[j] : SIMD2(l.sides[j].y, l.sides[j].x)
+                if k == 0, !out.points.isEmpty { let n = out.points.count - 1; out.points[n] = (out.points[n] + p) / 2; out.sides[n] = (out.sides[n] + s) / 2 } else { out.points.append(p); out.sides.append(s) }
             }
             out.pieces.append(at.piece)
             run += l.length
@@ -97,7 +95,7 @@ nonisolated extension BridgeJoints {
         guard let ahead, let back = partner(ahead.piece, ahead.end), back.piece != i else { return nil }
         let on = follow(ahead, Self.runsOut + 5, isBank: isBank), from = follow(back, Self.hook + 5, isBank: isBank)
         guard on.points.count > 1, from.points.count > 1 else { return nil }
-        let axis = BridgeMesh.Line(Array(from.points.reversed()) + Array(on.points.dropFirst()), Array(from.sides.reversed()) + Array(on.sides.dropFirst()))
+        let axis = BridgeMesh.Line(Array(from.points.reversed()) + Array(on.points.dropFirst()), from.sides.reversed().map { SIMD2($0.y, $0.x) } + Array(on.sides.dropFirst()))
         /// Metres along that, and to its right.
         func place(_ q: SIMD2<Double>) -> (a: Double, x: Double) {
             var best = (a: 0.0, x: 0.0), least = Double.infinity
@@ -116,34 +114,47 @@ nonisolated extension BridgeJoints {
         let r = run(start.s), at = place(SIMD2(r.p.x, r.p.y))
         guard at.a > 0.5, abs(at.x) < Self.furthest else { return nil }
         let side = at.x > 0 ? 1.0 : -1, y0 = abs(at.x), d = axis.at(at.a).d
-        let inner = at.x > 0 ? r.sides.x : r.sides.y, outer = at.x > 0 ? r.sides.y : r.sides.x, onto = Set(on.pieces + from.pieces)
+        let inner = at.x > 0 ? r.sides.x : r.sides.y, outer = at.x > 0 ? r.sides.y : r.sides.x, onto = Set(on.pieces + from.pieces), slim = min(outer, Double(file.pieces[i].width) / 2 + 0.6)
         let slope = min(0, simd_dot(r.d, SIMD2(d.y, -d.x)) * side / max(0.3, simd_dot(r.d, d))), node = place(tip).a, above = r.p.z - mine.sink - axis.at(at.a).p.z - Self.above
         var end = min(node + Self.runsOut, axis.length - 1)
+        /// Metres to the carriageway's edge on that side.
+        func edge(_ a: Double) -> Double { let s = axis.at(a).sides; return at.x > 0 ? s.y : s.x }
         // (what it would run into makes it shorter, or there is no room for one)
         for _ in 0..<3 {
-            let y1 = axis.at(end).sides.x - 0.15 - outer, long = end - at.a, first = max(slope, -3 * (y0 - y1) / max(1, long))
+            // (its hard shoulder ends on the way: else its middle would come to lie past the carriageway's)
+            let y1 = edge(end) - 0.15 - slim, long = end - at.a, first = max(slope, -3 * (y0 - y1) / max(1, long))
             guard y0 - y1 > 1, long > max(30, (y0 - y1) * 4) else { return nil }
+            func reach(_ a: Double) -> Double { let t = min(1, max(0, (a - at.a) / long)); return outer + (slim - outer) * t * t * (3 - 2 * t) }
             func off(_ a: Double) -> Double { let t = (a - at.a) / long, u = 1 - t; return (1 + 2 * t) * u * u * y0 + t * u * u * long * first + t * t * (3 - 2 * t) * y1 }
             // (not before it has come to the carriageway's height, no steeper than a deck comes to the land)
-            let soonest = at.a + (abs(above) > 0.1 ? abs(above) * 14 : 0)
-            guard let nose = stride(from: soonest, to: end - 8, by: 0.5).first(where: { off($0) - inner - axis.at($0).sides.x <= Self.blunt }) else { return nil }
-            var rows: [(a: Double, isOn: Bool)] = [(nose + 0.3, true), (end, true)]
-            if nose > at.a + 0.5 { rows.append((nose, false)) }
-            for a in stride(from: at.a + 5, to: end - 2, by: 5) where abs(a - nose) > 1.5 { rows.append((a, a > nose)) }
+            let soonest = at.a + max(0.5, abs(above) > 0.1 ? abs(above) * 14 : 0)
+            func gap(_ a: Double) -> Double { off(a) - inner - edge(a) }
+            guard let nose = stride(from: soonest, to: end - 8, by: 0.5).first(where: { gap($0) <= Self.blunt }) else { return nil }
+            // From there on its edge comes nearer than its middle does, in one bend, and on to the line that is painted along the carriageway: so the walls and the lines of both end at one place.
+            let tip = nose + (gap(nose) > 0.3 ? min(Self.point, end - 2 - nose) : 0)
+            func left(_ a: Double) -> Double { let u = a >= tip ? 1 : a > nose ? (a - nose) / (tip - nose) : 0; return max(0, gap(a)) * (1 - u * u) - Self.line * u * u }
+            func reached(_ m: Double) -> Double { stride(from: nose, to: tip, by: 0.1).first { left($0) <= m } ?? tip }
+            // (the walls may come that near before the nose, where it is not yet as high as the carriageway)
+            let low = min(nose, at.a + (abs(above) > 0.9 ? abs(above) * 14 : 0.5)), rim = reached(0), wall = stride(from: low, to: nose, by: 0.1).first { gap($0) <= Self.narrow } ?? reached(Self.narrow)
+            var rows: [(a: Double, isOn: Bool)] = [(tip + 0.3, true), (end, true)]
+            for a in [tip, rim, wall, nose] where !rows.contains(where: { abs($0.a - a) < 0.25 }) { rows.append((a, false)) }
+            for a in stride(from: nose + 2, to: tip - 1, by: 2) where !rows.contains(where: { abs($0.a - a) < 0.7 }) { rows.append((a, false)) }
+            for a in stride(from: at.a + 5, to: end - 2, by: 5) where a < nose - 1.5 || a > tip + 1.8 { rows.append((a, a > nose)) }
             rows.sort { $0.a < $1.a }
-            var out = Lane(from: start.s, points: [], sides: [], nose: rows.firstIndex { $0.isOn }!, isRight: at.x < 0, onto: onto), wall: Double?
+            func row(at a: Double) -> Int { rows.indices.min { abs(rows[$0].a - a) < abs(rows[$1].a - a) }! }
+            var out = Lane(from: start.s, points: [], sides: [], wall: row(at: wall), rim: row(at: rim), tip: row(at: tip), isRight: at.x < 0, onto: onto), stop: Double?
             for row in rows {
-                let c = axis.at(row.a), y = off(row.a), right = SIMD2(c.d.y, -c.d.x) * side, t = min(1, (row.a - at.a) / max(0.5, nose - at.a)), q = SIMD2(c.p.x, c.p.y) + right * y
+                let c = axis.at(row.a), y = off(row.a), right = SIMD2(c.d.y, -c.d.x) * side, t = min(1, (row.a - at.a) / max(0.5, nose - at.a)), outer = reach(row.a), q = SIMD2(c.p.x, c.p.y) + right * y
                 // (it comes to the carriageway's height up to the nose)
                 let z = c.p.z + Self.above + above * (1 - t * t * (3 - 2 * t))
-                for x in [0, outer] { index.each(at: self.place(on: q + right * x)) { s in if s.piece != i, !onto.contains(s.piece), abs(s.height - z) < 3 { wall = min(wall ?? .infinity, row.a) } } }
-                if wall != nil { break }
-                let into = row.isOn ? y - c.sides.x + Self.lip : min(inner, y - c.sides.x)
+                for x in [0, outer] { index.each(at: self.place(on: q + right * x)) { s in if s.piece != i, !onto.contains(s.piece), abs(s.height - z) < 3 { stop = min(stop ?? .infinity, row.a) } } }
+                if stop != nil { break }
+                let own = edge(row.a), into = y - own + (row.isOn ? Self.lip : -left(row.a))
                 out.points.append(SIMD3(q.x, q.y, z + mine.sink))
                 out.sides.append(out.isRight ? SIMD2(outer, into) : SIMD2(into, outer))
             }
-            guard let wall else { return out }
-            end = wall - 6
+            guard let stop else { return out }
+            end = stop - 6
         }
         return nil
     }
@@ -159,8 +170,11 @@ nonisolated extension BridgeJoints {
                 rest.start = rest.line.length - was.length - lane.from
             }
             // (by its place: a line leaves out what lies within 5 cm of the point before)
-            let nose = lane.points[lane.nose], first = rest.line.points.indices.min { simd_distance_squared(rest.line.points[$0], nose) < simd_distance_squared(rest.line.points[$1], nose) } ?? 0
-            rest.lanes[e] = BridgeMesh.Rest.Lane(long: rest.line.length - was.length, over: e == 1 ? rest.line.length - rest.line.along[first] : rest.line.along[first], isRight: lane.isRight == (e == 1), onto: lane.onto)
+            func before(_ k: Int) -> Double {
+                let p = lane.points[k], n = rest.line.points.indices.min { simd_distance_squared(rest.line.points[$0], p) < simd_distance_squared(rest.line.points[$1], p) } ?? 0
+                return e == 1 ? rest.line.length - rest.line.along[n] : rest.line.along[n]
+            }
+            rest.lanes[e] = BridgeMesh.Rest.Lane(long: rest.line.length - was.length, wall: before(lane.wall), over: before(lane.rim), tip: before(lane.tip), isRight: lane.isRight == (e == 1), onto: lane.onto)
         }
         return rest
     }

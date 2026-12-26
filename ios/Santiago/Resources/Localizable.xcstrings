@@ -34529,6 +34529,28 @@
         }
       }
     },
+    "Plan a ski day": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skitag planen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Journée de ski"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Giornata sugli sci"
+          }
+        }
+      }
+    },
     "Plan a trip to ${target}": {
       "localizations": {
         "de": {
@@ -55352,6 +55374,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Lavoro e formazione"
+          }
+        }
+      }
+    },
+    "Worth a day": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lohnen sich für einen Tag"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Idéal pour une journée"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ideali per una giornata"
           }
         }
       }
