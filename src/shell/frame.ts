@@ -1,0 +1,78 @@
+// The frame of the new look (?look=13): pages, tabs or rail, strip, menu, soft edges. What is on each page is in the page's own file. docs/look-13.md
+import { map } from '../app/map.ts';
+import { mapSpace } from '../app/map-space.ts';
+import { inputs } from '../app/search.ts';
+import { h, kBtn } from '../app/sheet.ts';
+import { layoutTop } from '../app/trip-ends.ts';
+import { LAYERS } from '../layers.ts';
+import * as explore from '../explore/index.ts';
+import { icon } from './icons.ts';
+import * as keys from './keys.ts';
+import * as mapButtons from './map-buttons.ts';
+import * as menu from './menu.ts';
+import * as now from './now.ts';
+import { PAGES, currentPage, currentSize, go, isBusy, onPage, spaceOf, startPages, type Page } from './pages.ts';
+import * as strip from './strip.ts';
+import * as trip from './trip.ts';
+const root = document.documentElement, body = document.body;
+export function start() {
+  startPages();
+  const sideMenu = menu.start(), locate = document.getElementById('locateBtn')!;
+  const menuBtn = kBtn('look-round look-glass look-menu-btn', 'Menu', () => sideMenu.open(), icon('menu', 24));
+  menuBtn.setAttribute('aria-haspopup', 'dialog');
+  const tab = (p: Page) => kBtn('look-tab', menu.PAGE_NAME[p], () => tap(p), icon(p, 25), icon(`${p}-on`, 25, 'on'));
+  const tabs = PAGES.map(tab), nav = h('nav', 'look-tabs', h('span', 'look-pill'), ...tabs);
+  nav.setAttribute('aria-label', 'Pages');
+  const rail = h('div', 'look-rail', menu.themeButton('look-tab'), menu.settingsButton('look-tab'));
+  const pages = { now: h('main', 'look-page look-now'), explore: h('main', 'look-page look-explore') };
+  const shell = h('div', 'look-shell', menuBtn, h('div', 'look-column'), pages.now, pages.explore, h('div', 'look-edge top'), h('div', 'look-edge foot'), nav, rail);
+  strip.start(shell);
+  mapButtons.start(shell);
+  body.prepend(shell);
+  let busy = false, at = -1;
+  /** The page on show tapped again: back to its top. */
+  function tap(p: Page) {
+    if (p === currentPage() && !busy && p !== 'map') pages[p].scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    go(p);
+  }
+  function pad() {
+    Object.assign(mapSpace, spaceOf(currentSize(), currentPage()));
+    if (busy || map.isMoving()) return;
+    const left = currentSize() === 'desktop' ? mapSpace.side - 48 : 0, was = map.getPadding();
+    if (was.left !== left || was.bottom || was.top) map.easeTo({ padding: { top: 0, right: 0, bottom: 0, left }, duration: 280 }, { look: true });
+  }
+  function sync() {
+    const page = currentPage(), size = currentSize(), i = PAGES.indexOf(page);
+    busy = isBusy(body, LAYERS.top(), size);
+    root.dataset.page = page;
+    root.dataset.size = size;
+    root.toggleAttribute('data-busy', busy);
+    if (at !== i) {
+      nav.dataset.way = i > at ? 'on' : 'back';
+      nav.style.setProperty('--at', String(i));
+      tabs.forEach((b, k) => (k === i ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current')));
+      at = i;
+    }
+    const hidden = busy && size !== 'desktop';
+    pages.now.inert = page !== 'now' || busy;
+    pages.explore.inert = page !== 'explore' || busy;
+    nav.inert = hidden;
+    // The strip stands for the search's field, which the keyboard then need not meet as well
+    inputs.to.tabIndex = busy ? 0 : -1;
+    pad();
+    layoutTop();
+  }
+  // (from Now the button first shows the map it moves; it does so before the map's own click)
+  locate.addEventListener('click', () => { if (currentPage() !== 'map' && currentSize() !== 'desktop') go('map'); }, true);
+  onPage(sync);
+  LAYERS.onChange(sync);
+  new MutationObserver(sync).observe(body, { attributes: true, attributeFilter: ['class'] });
+  addEventListener('resize', sync);
+  map.on('moveend', () => pad());
+  now.start(pages.now);
+  explore.start(pages.explore);
+  trip.start();
+  keys.start();
+  sync();
+  root.setAttribute('data-shell', '');
+}

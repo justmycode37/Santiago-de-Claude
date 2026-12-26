@@ -31,9 +31,12 @@ import * as tripReminders from './app/trip-reminders.ts';
 import * as journeyActions from './app/journey-actions.ts';
 import { sharedIn, sharedPlace, withoutShare, type Shared } from './shared-journey.ts';
 import * as home from './app/home.ts';
+import { lookIs13 } from './shell/look.ts';
+import { keepLookSettings } from './shell/look-settings.ts';
+import { load } from './lazy.ts';
 import * as lastWayHome from './app/last-way-home.ts';
 import { root } from './theme.ts';
-import { reloadAction, showToast } from './toast.ts';
+import { reloadAction, showLoadFailed, showToast } from './toast.ts';
 import { buildOf, updateWatcher } from './app-update.ts';
 import { inputs } from './app/search.ts';
 import * as journeyNav from './app/journey-nav.ts';
@@ -221,7 +224,10 @@ LAYERS.readAddress(10, (url) => {
   return [];
 });
 window.__openAppLink = (h: string) => { if (h && h !== '#') (([shortcutHash, shortcutAt] = ['', 0]), LAYERS.replaceAddress(h.startsWith('#') ? h : '#' + h)); };
-LAYERS.start(resumedLayers(), home.start());
+const look13 = lookIs13();
+keepLookSettings(look13);
+if (look13) load(import.meta.url, () => import('./shell/frame.ts')).then((m) => m.start(), (e) => showLoadFailed(e, 'to see it', 'The page could not be loaded. Check the connection and try again.'));
+LAYERS.start(resumedLayers(), look13 ? undefined : home.start());
 startResume();
 // The last step: without it src/inline/start-guard.ts says that the page could not start.
 root.setAttribute('data-started', '');

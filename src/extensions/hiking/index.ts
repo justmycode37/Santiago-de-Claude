@@ -3,6 +3,7 @@ import { mk } from '../../dom.ts';
 import { h, kBtn } from '../../app/sheet.ts';
 import { map } from '../../app/map.ts';
 import { mapBarSpace } from '../../app/map-bar.ts';
+import { mapSpace } from '../../app/map-space.ts';
 import { setField, showDestinationJourney, topUiBottom } from '../../app/trip-ends.ts';
 import { clears, inputs } from '../../app/search.ts';
 import { endJourney } from '../../app/routing.ts';
@@ -129,7 +130,7 @@ const showNetwork = (on: boolean) => {
 };
 function fitHike(hk: Hike) {
   const [p0] = hk.points, b = hk.points.reduce((bb, p) => bb.extend([p[0], p[1]]), new maplibregl.LngLatBounds([p0[0], p0[1]], [p0[0], p0[1]]));
-  const padding = window.innerWidth >= 700 ? { top: 90, bottom: 40, left: 460, right: 40 }
+  const padding = window.innerWidth >= 700 ? { top: 90, bottom: 40, left: mapSpace.sheet + 16, right: 40 }
     : { top: 110, bottom: (document.getElementById('hikeSheet')?.offsetHeight ?? 0) + 48, left: 36, right: 36 };
   map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 });
   map.fitBounds(b, { padding, maxZoom: 15, bearing: 0, pitch: 0, duration: 700 });
