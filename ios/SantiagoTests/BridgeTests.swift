@@ -1470,6 +1470,21 @@ struct BridgeTests {
         #expect(try Self.mesh(next, without: [1], ends: model) { _ in 510 }.part(.laid).isEmpty && Self.mesh(next, without: [1], land).part(.laid).isEmpty)
     }
 
+    /// The land comes over the edge of a landmark's road sooner than over the rails in its middle. The road's strip begins there and lies on the model's rails, too: theirs does by then, or there would be a gap in them.
+    @Test func railsGoOnWhereTheRoadsStripBegins() throws {
+        let i = try Self.index([Self.across, Piece(way: 7, width: 2.4, id: 2, line: Self.across.line)]), deck = 540.5
+        let model = (0..<2).flatMap { [LandmarkIndex.End(piece: "00000001", end: $0, deck: SIMD2(7, 7), way: SIMD2(5, 5)), LandmarkIndex.End(piece: "00000002", end: $0, deck: SIMD2(1.2, 1.2), way: SIMD2(1.2, 1.2))] }
+        // (on one side from 5 m before the end on, in the middle only from the end on)
+        let all = Self.layer(try Self.mesh(i, without: [1, 2], ends: model) { p in abs(p.x) > 60 ? 540.4 : abs(p.x) > 54.9 && p.y > 4 ? 540.7 : 540.2 }, .laid)
+        for e in [-1.0, 1] {
+            func first(_ way: UInt8) -> Double { all.filter { $0.v.tone == way + BridgeMesh.laid && $0.p.x * e > 0 }.map { $0.p.x * e }.min()! }
+            #expect(first(3) < 55.6 && first(3) > 54, "the road's strip begins at \(first(3))")
+            #expect(first(7) < first(3) + 0.01, "the rails' only at \(first(7))")
+            let rails = all.filter { $0.v.tone == 7 + BridgeMesh.laid && $0.p.x * e > 50 && $0.p.x * e < 59.9 }
+            #expect(!rails.isEmpty && rails.allSatisfy { abs($0.p.z - deck) < 0.08 }, "on the deck, not under it")
+        }
+    }
+
     /// However far the land is off, what is drawn and what drives there have one height, and neither has a kink.
     @Test(arguments: [-2.4, -1, -0.3, 0.2, 0.55]) func theWayDownIsSoft(gap: Double) throws {
         let i = try Self.index([Self.across]), land = { (p: SIMD2<Double>) in Self.valley(p) + 0.5 + gap }, top = Self.tops(try Self.mesh(i, land))

@@ -27,7 +27,8 @@ nonisolated extension BridgeMesh {
             for (x, up) in zip(across, rise) { if let land = ground(c.p + c.side * x), (-0.02...0.5).contains(land - c.z - up + rise[2]) { return true } }
             return false
         }
-        let from = stride(from: min(8, (whole / 2).rounded(.down)), to: 0, by: -1).first { isUnder(-$0) } ?? 0
+        // (rails in a road begin with the first metre that road can, on the deck's own: it is wider, so the land comes over it sooner, and its strip would lie on theirs up to where they went on)
+        let most = min(8, (whole / 2).rounded(.down)), from = way == .tram ? most : stride(from: most, to: 0, by: -1).first { isUnder(-$0) } ?? 0
         layer = .laid
         defer { layer = .solid }
         var before: Int?
@@ -40,8 +41,8 @@ nonisolated extension BridgeMesh {
             /// A place across, how high the deck is there, how much of it there is, and how wide what is painted.
             func add(_ x: Double, _ up: Double, _ share: Double, _ paint: Double) {
                 let q = c.p + c.side * x, deck = c.z + (up - rise[2]) * min(1, max(0, 1 - s / 2)), land = ground(q) ?? deck - 0.05
-                // (before the end what is not under the land is under the deck)
-                let on = land + 0.05, high = s > 0 ? max(on, on + (deck - on) * low) : land > deck - 0.02 ? on : s < 0 ? deck - 0.1 : deck
+                // (before the end what is not under the land is under the deck, but for rails)
+                let on = land + 0.05, high = s > 0 ? max(on, on + (deck - on) * low) : land > deck - 0.02 ? on : s < 0 && way != .tram ? deck - 0.1 : deck
                 corners.append(Corner(p: SIMD3(q.x, q.y, min(high, deck + 0.55 + max(0, s) * 0.15)), n: SIMD3(0, 0, 1), tone: way.rawValue | Self.laid, beside: x, edge: paint, high: share))
             }
             let first = corners.count
