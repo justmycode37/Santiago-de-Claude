@@ -24,11 +24,11 @@ final class StationPart: WorldPart, WorldRails {
     }
     /// What stays of a mesh once its numbers are in the buffer.
     nonisolated private struct Head: Sendable {
-        let step: Float, pieces: [WorldStationMesh.Piece], triangles: [SIMD3<Int32>]
+        let step: Float, pieces: [WorldStationMesh.Piece], aside: WorldStationMesh.Piece, triangles: [SIMD3<Int32>]
         let wells: Range<Int>, tails: Range<Int>, letters: Range<Int>, glass: Range<Int>, wires: Range<Int>, panes: Range<Int>
         let indices: Int, mouths: Int, bytes: Int
         init(_ m: WorldStationMesh) {
-            (step, pieces, wells, tails, letters, glass, wires, panes) = (m.step, m.pieces, m.wells, m.tails, m.letters, m.glass, m.wires, m.panes)
+            (step, pieces, aside, wells, tails, letters, glass, wires, panes) = (m.step, m.pieces, m.aside, m.wells, m.tails, m.letters, m.glass, m.wires, m.panes)
             triangles = m.pieces.map { SIMD3(Int32($0.spans[0].count / 3), Int32($0.spans[1].count / 3), Int32($0.spans[2].count / 3)) }
             func up(_ v: Int) -> Int { (v + 255) / 256 * 256 }
             indices = up(m.vertices.count * MemoryLayout<StationVertex>.stride)
@@ -168,10 +168,11 @@ final class StationPart: WorldPart, WorldRails {
                 if let l = f.level { add(l, changes ? t : 1) }
                 if changes, let l = f.before { add(l, t - 1) }
             }
-            guard isSeen else { continue }
+            // (what stands on the square is seen also where no platform is)
+            guard isSeen || sees(frame, s, s.mesh.aside) else { continue }
             if let place = file?.rows[s.row].place { s.before = Float(min(5, max(Self.before, 1.3 * (world.ground?.off(at: place) ?? 4)))) }
             let k = min(1.5, frame.focal / StationDetail.focal), comes = Float(min(1, (now - s.began) / StationFade.takes))
-            let detail = comes * Float(min(1, max(0, (300 * k - s.away) / (60 * k)))), tails = comes * Float(min(1, max(0, (1150 * k - s.away) / (200 * k))))
+            let detail = comes * Float(min(1, max(0, (300 * k - s.away) / (60 * k)))), tails = isSeen ? comes * Float(min(1, max(0, (1150 * k - s.away) / (200 * k)))) : 0
             if tails > 0 || !s.mesh.panes.isEmpty { near.append((s, detail, tails)); triangles += ((tails > 0 ? s.mesh.tails.count : 0) + (world.vehicles > 0 ? 2 : 1) * s.mesh.panes.count + (detail > 0 ? s.mesh.wells.count + s.mesh.letters.count + s.mesh.glass.count + s.mesh.wires.count : 0)) / 3 }
         }
         world.triangles += triangles
@@ -388,12 +389,13 @@ final class StationPart: WorldPart, WorldRails {
     var up: [(row: Int, level: Double)] { standing.values.filter(\.isUp).map { ($0.row, $0.level) } }
 
     /// `calls`: how often the graphics chip is told to draw, over all passes.
-    var numbers: (standing: Int, coming: Int, bytes: Int, triangles: Int, calls: Int, tight: Double) {
+    /// `pieces`, `roofs`: how many draws of the platforms and what stands on them there are, and at how many stations the roofs that are sheets are drawn.
+    var numbers: (standing: Int, coming: Int, bytes: Int, triangles: Int, calls: Int, tight: Double, pieces: Int, roofs: Int) {
         let details = near.reduce(0) { n, s in
             let m = s.station.mesh
             return n + (s.tails > 0 && !m.tails.isEmpty ? 1 : 0) + (m.panes.isEmpty ? 0 : 3) + (s.detail > 0 ? [m.wells, m.letters, m.glass, m.wires].count { !$0.isEmpty } : 0)
         }
-        return (standing.count, coming.count, bytes, triangles, draws.count + details, tight)
+        return (standing.count, coming.count, bytes, triangles, draws.count + details, tight, draws.count, near.count { !$0.station.mesh.panes.isEmpty })
     }
 
     // MARK: Drawn
