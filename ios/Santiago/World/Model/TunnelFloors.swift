@@ -82,21 +82,19 @@ nonisolated struct TunnelFloors: Sendable {
         let low = square(simd_min(p, q) - half), high = square(simd_max(p, q) + half), piece = Piece(from: p, along: (q - p) / long, long: long, sea: a.z, rise: (b.z - a.z) / long, half: half, way: way)
         for x in low.x...high.x { for y in low.y...high.y { cells[SIMD2(x, y), default: []].append(piece) } }
     }
-    private static func square(_ p: SIMD2<Double>) -> SIMD2<Int32> { SIMD2(Int32((p.x / cell).rounded(.down)), Int32((p.y / cell).rounded(.down))) }
+    /// (A place that is nowhere, or beyond all measure, is in some square as well, and on nothing in it.)
+    private static func square(_ p: SIMD2<Double>) -> SIMD2<Int32> {
+        func one(_ v: Double) -> Int32 { v.isNaN ? 0 : Int32(max(-1e9, min(1e9, (v / cell).rounded(.down)))) }
+        return SIMD2(one(p.x), one(p.y))
+    }
 
-    /// Calls `add` with the height of each floor one may be on here, metres above the sea, and how far beside its middle it is.
+    /// Calls `add` with the height of each floor one may be on here, metres above the sea, and how far beside its middle it is; with none that a way goes over nearly along it which is nearer still.
     /// - Parameter toward: where one goes, of any length: what only crosses is another way; zero: not known, and so none
-    func each(at c: CLLocationCoordinate2D, toward: SIMD2<Double>, _ goes: (TunnelFile.Way) -> Bool, _ add: (Double, Double) -> Void) {
-        let long = simd_length(toward)
-        guard long > 0, !cells.isEmpty else { return }
-        let p = Self.frame.metres(c)
-        guard let near = cells[Self.square(p)] else { return }
-        for f in near where goes(f.way) {
-            let v = p - f.from, s = simd_dot(v, f.along)
-            guard s >= 0, s <= f.long, abs(simd_dot(toward, f.along)) > 0.85 * long else { continue }
-            let beside = abs(v.x * f.along.y - v.y * f.along.x)
-            if beside < f.half { add(f.sea + f.rise * s, beside) }
-        }
+    func each(at c: CLLocationCoordinate2D, toward: SIMD2<Double>, on way: WorldWay, _ add: (Double, Double) -> Void) {
+        let p = Self.frame.metres(c), square = Self.square(p)
+        guard let near = cells[square] else { return }
+        let above = above(p, toward, way, square)
+        for f in near { if let a = Self.away(f, p, toward, way), a.metres <= above { add(f.sea + f.rise * a.along, a.beside) } }
     }
 
     /// Metres a ride's way may pass beside the middle of a mouth it goes into.
@@ -144,20 +142,26 @@ nonisolated struct TunnelFloors: Sendable {
 
     /// The floor one is on here: the nearest, by place and by direction; nil: there is none, or a way that goes over it nearly along it is nearer still.
     func floor(at c: CLLocationCoordinate2D, toward: SIMD2<Double>, on way: WorldWay) -> Double? {
-        let long = simd_length(toward), p = Self.frame.metres(c), square = Self.square(p)
-        guard long > 0, let near = cells[square] else { return nil }
-        /// How far one is from being on it; and how far along it one is. `more`: metres beyond its ends.
-        func away(_ f: Piece, more: Double) -> (metres: Double, along: Double)? {
-            guard way.goes(in: f.way) else { return nil }
-            let v = p - f.from, s = simd_dot(v, f.along), straight = abs(simd_dot(toward, f.along)) / long, beside = abs(v.x * f.along.y - v.y * f.along.x)
-            guard s >= -more, s <= f.long + more, straight > 0.85, beside < f.half else { return nil }
-            // (on foot one is on the path rather than on the road that lies under it)
-            return (beside + Self.turn * acos(min(1, straight)) - (way == .path && f.way == .path ? 1 : 0), s)
-        }
+        let p = Self.frame.metres(c), square = Self.square(p)
+        guard let near = cells[square] else { return nil }
         var best: (sea: Double, away: Double)?
-        for f in near { if let a = away(f, more: 0), a.metres < best?.away ?? .infinity { best = (f.sea + f.rise * a.along, a.metres) } }
-        guard let best, over[square]?.contains(where: { away($0, more: 1).map { $0.metres < best.away } ?? false }) != true else { return nil }
+        for f in near { if let a = Self.away(f, p, toward, way), a.metres < best?.away ?? .infinity { best = (f.sea + f.rise * a.along, a.metres) } }
+        guard let best, best.away <= above(p, toward, way, square) else { return nil }
         return best.sea
+    }
+    /// How far one is from being on the nearest way that goes over a floor here.
+    private func above(_ p: SIMD2<Double>, _ toward: SIMD2<Double>, _ way: WorldWay, _ square: SIMD2<Int32>) -> Double {
+        (over[square] ?? []).reduce(.infinity) { min($0, Self.away($1, p, toward, way, more: 1)?.metres ?? .infinity) }
+    }
+    /// How far one is from being on a piece, by place and by direction; how far along it one is, and how far beside its middle. nil: not on it.
+    /// - Parameter more: metres beyond its ends
+    private static func away(_ f: Piece, _ p: SIMD2<Double>, _ toward: SIMD2<Double>, _ way: WorldWay, more: Double = 0) -> (metres: Double, along: Double, beside: Double)? {
+        let long = simd_length(toward)
+        guard long > 0, way.goes(in: f.way) else { return nil }
+        let v = p - f.from, s = simd_dot(v, f.along), straight = abs(simd_dot(toward, f.along)) / long, beside = abs(v.x * f.along.y - v.y * f.along.x)
+        guard s >= -more, s <= f.long + more, straight > 0.85, beside < f.half else { return nil }
+        // (on foot one is on the path rather than on the road that lies under it)
+        return (beside + turn * acos(min(1, straight)) - (way == .path && f.way == .path ? 1 : 0), s, beside)
     }
 }
 

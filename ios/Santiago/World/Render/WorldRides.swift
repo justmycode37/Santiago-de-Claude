@@ -222,11 +222,11 @@ final class WorldRides {
     }
 
     /// What is drawn, for `RideProfile`.
-    nonisolated static func ground(_ sheets: [LandSheet], _ stations: [StationRails], _ bridges: BridgeIndex?) -> RideGround {
+    nonisolated static func ground(_ sheets: [LandSheet], _ stations: [StationRails], _ bridges: BridgeIndex?, floors: TunnelFloors? = TunnelIndex.app?.floors) -> RideGround {
         let land = BridgeLand(sheets), there = land.isEmpty ? nil : land
         return RideGround(land: { p in there?.spot(p) }, rails: { p in stations.lazy.compactMap { $0.height(at: p) }.first }, decks: { p, toward, mode, add in
             // (the floor of a short tunnel or an underpass is as good as a deck)
-            if !RideTrack.runsOnRails(mode) { TunnelIndex.app?.floors.each(at: p, toward: toward, { WorldWay.road.goes(in: $0) }, add) }
+            if !RideTrack.runsOnRails(mode) { floors?.each(at: p, toward: toward, on: .road, add) }
             if let bridges { decks(bridges, p, toward, mode, land: { there?.spot($0)?.sea }, add) }
         }, road: { p, toward, sea in bridges?.road(at: p, toward: toward, height: sea) })
     }
