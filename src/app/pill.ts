@@ -11,7 +11,7 @@ import { makesRides, sharedQuery, viasOf, type SharedJourney, type SharedOptions
 import { showToast } from '../toast.ts';
 import { fixComing, gpsOn, fixAge, fixTime, hereLately, hereNow, onFix, onPosition, recentFixList, userLngLat, viewChosenYet, whenLocated } from './location.ts';
 import { speedOf } from '../gps-filter.ts';
-import { buildSteps, dayLabel, fmtTime, isOnboard, isRide, journeyEnd, journeyStart, lineColor, lineLabel, liveMs, modeOf, stepCoords, stopName, type JourneyRideStep, stepFeatures } from './journey-steps.ts';
+import { arrivesLate, buildSteps, dayLabel, fmtTime, isOnboard, isRide, journeyEnd, journeyStart, lineColor, lineLabel, liveMs, modeOf, stepCoords, stopName, type JourneyRideStep, stepFeatures } from './journey-steps.ts';
 import { currentTheme } from '../theme.ts';
 import { painted, quickLine } from './quick-line.ts';
 import { askViasDone, notOnItYet, nowMarker, placeUserDot, progressTime, sayViaLeftOut, stopKms, trackJourney, tripLive, updateNowMarker, vehMarker, aboardNow, gotOffAt, type Aboard } from './tracking.ts';
@@ -397,7 +397,7 @@ export function updatePillTimes() {
   const live = journeyEnd(), el = byId('jArr');
   byId('jDep').textContent = fmtTime(journeyStart());
   el.textContent = fmtTime(live);
-  el.classList.toggle('late', live - journey.conn!.t1 >= 60000);
+  el.classList.toggle('late', TRIP.look ? arrivesLate(journey.steps) > 0 : live - journey.conn!.t1 >= 60000);
 }
 function paceOf(s: SharedOptions | undefined): RoutingOptions | null {
   if (!s) return null;

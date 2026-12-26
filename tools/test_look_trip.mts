@@ -1,5 +1,5 @@
 // The new look's journey (?look=13): its place beside the app's own sheet, heights, the way on the map, a line's colour, the calendar file, its styles.
-//   node tools/test_look_trip.mts
+//   node --experimental-test-module-mocks tools/test_look_trip.mts
 import fs from 'node:fs';
 import path from 'node:path';
 import type * as maplibregl from 'maplibre-gl';
@@ -8,7 +8,7 @@ import { lineColorOf } from '../src/line-colors.ts';
 import { calendarFile, fold } from '../src/shell/trip-calendar.ts';
 import { tripHeights } from '../src/shell/trip-heights.ts';
 import { TRIP } from '../src/shell/trip-seam.ts';
-import { ROOT, assert, deepEq, eq, finish, group, test } from './test-util.mts';
+import { ROOT, SRC_URL, anyProxy, assert, deepEq, eq, fakeEl, finish, group, loadMod, test, testAsync, withGlobals, withMocks, type MockSpec } from './test-util.mts';
 const read = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8');
 const all = (dir: string): string[] => fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? all(`${dir}/${e.name}`) : e.name.endsWith('.ts') ? [`${dir}/${e.name}`] : []));
 
@@ -53,6 +53,43 @@ test('a line without a colour of its own is petrol in the new look, and only the
   deepEq([lineColorOf('x', ['1'], 'calm').bg, lineColorOf('x', ['1'], 'calm').dline], ['#176B87', '#65B5CE']);
   eq(lineColorOf('x', ['1'], 'sbb').bg, '#EB0000');
   assert(read('src/app/journey-steps.ts').includes("lookIs13() ? 'calm' :"), 'only with the switch');
+});
+
+group('The trip on one line');
+/** Everything the given files import, as stand-ins, but for the modules of `real` and what `own` says. */
+function standIns(files: string[], real: string[], own: Record<string, Record<string, unknown>>): MockSpec[] {
+  const names = new Map<string, Record<string, unknown>>();
+  for (const f of files) for (const [, list, from] of read(f).matchAll(/^import \{([^}]*)\} from '(\.[^']*)';/gm)) {
+    const at = path.posix.join(path.posix.dirname(f), from).replace(/^src\//, '');
+    if (real.includes(at)) continue;
+    const m = names.get(at) ?? names.set(at, {}).get(at)!;
+    for (const n of list.split(',').map((x) => x.trim()).filter((x) => x && !x.startsWith('type '))) m[n.split(' as ')[0]] = anyProxy();
+  }
+  return [...names].map(([at, m]) => [at, { ...m, ...own[at] }, SRC_URL]);
+}
+await testAsync('the arrival is red only where the last ride is forecast late, not where our own walk to the door takes a minute more', async () => {
+  const MIN = 60000, els = new Map<string, ReturnType<typeof fakeEl>>(), el = (id: string) => els.get(id) ?? els.set(id, fakeEl()).get(id)!;
+  const journey = { conn: null as object | null, steps: [] as object[], via: null };
+  const doc = { getElementById: el, body: { classList: fakeEl().classList }, documentElement: { dataset: { look: '13' }, style: {} }, createElement: () => fakeEl(), addEventListener() {}, querySelector: () => null };
+  const mocks = standIns(['src/app/pill.ts', 'src/app/journey-steps.ts'], ['app/journey-steps.ts', 'geo.ts', 'line-colors.ts', 'swiss-time.ts', 'shared-journey.ts', 'kante-api.ts'], {
+    'app/state.ts': { journey }, 'shell/trip-seam.ts': { TRIP: { look: {} } },
+  });
+  await withGlobals({ document: doc, window: globalThis, addEventListener() {}, matchMedia: () => ({ matches: false, addEventListener() {} }) }, () => withMocks(mocks, async () => {
+    const { updatePillTimes } = await loadMod('pill.ts'), red = () => el('jArr').classList.contains('late');
+    /** Planned to be there at 9:52 and at the door at 9:56; `lateS`: the train's forecast; `walk`: the minutes of our own way. */
+    const show = (walk: number, live: boolean, lateS: number, plan = 0) => {
+      const aimed = Date.UTC(2026, 11, 28, 8, 52) / 1000, arr = aimed + lateS, there = arr * 1000 + walk * MIN;
+      journey.conn = { t0: aimed * 1000 - 60 * MIN, t1: (aimed + plan) * 1000 + 4 * MIN };
+      journey.steps = [{ type: 'ride', t0: 0, t1: arr * 1000, s: { to: { arr, aimedArr: aimed, live } } }, { type: 'walk', final: true, t0: arr * 1000, t1: there }, { type: 'arrive', time: there }];
+      updatePillTimes();
+      return red();
+    };
+    eq(show(5, false, 0), false, 'the walk is a minute longer on our own paths');
+    eq(show(5, true, 0), false, 'on time by a forecast');
+    eq(show(4, true, 180), true, 'three minutes late by a forecast');
+    eq(show(4, true, 180, 180), true, 'late already as it was planned');
+    eq(show(4, true, -120), false, 'early');
+  }));
 });
 
 group('In the calendar');
