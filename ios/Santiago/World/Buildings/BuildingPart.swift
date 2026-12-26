@@ -25,6 +25,8 @@ final class BuildingPart: WorldPart {
             .flatMap { try? Data(contentsOf: $0) }.map(StationBuildings.init)
     }
 
+    var isFirst: Bool { true }
+
     func build(_ gpu: WorldGPU) async throws {
         async let had = Self.read(stations)
         let l = try await gpu.library(GroundShader.source + shader)

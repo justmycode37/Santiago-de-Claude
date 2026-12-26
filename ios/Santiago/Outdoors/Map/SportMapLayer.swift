@@ -6,6 +6,8 @@ import UIKit
 /// `buildSportLayers`).
 final class SportMapLayer: MapLayer {
     private let app: AppModel, store: SportStore
+    /// The ski map, for the bikes': it knows which of the lifts they share are closed. nil: this is the ski map.
+    private let ski: SportStore?
     private weak var surface: MapSurface?
     /// Of the areas shown, each on its own: worked out once.
     private var parts: [ObjectIdentifier: SportMapParts] = [:]
@@ -14,9 +16,10 @@ final class SportMapLayer: MapLayer {
 
     private var sport: Sport { store.sport }
 
-    init(app: AppModel, store: SportStore) {
+    init(app: AppModel, store: SportStore, ski: SportStore? = nil) {
         self.app = app
         self.store = store
+        self.ski = ski
     }
 
     /// What was read of the stores when something changed; the map's moves draw from it again.
@@ -48,14 +51,14 @@ final class SportMapLayer: MapLayer {
         if store.isOn {
             now.areas = store.inView
             now.list = store.areas
-            if let lifts = store.lifts {
-                for a in now.areas { now.closed[a.id] = Set(a.lifts.indices.filter { lifts.isClosed(a.id, $0) }) }
-            }
             if case .outdoor(let route) = app.mapPath.last { now.open = route }
             now.look = SportMapLook(hasWay: store.isWayOnMap(app) && store.way?.route != nil, hasJourney: app.map.showsJourney, isOpen: now.open?.card == sport)
             now.openArea = now.open?.area(of: sport)
             // (the open area is there however far out the map must go to show it whole, with all its trails: it comes first)
             if case .area(sport, let id) = now.open, let a = store.loaded[id] { now.areas = [a] + now.areas.filter { $0 !== a } }
+            if let lifts = (ski ?? store).lifts {
+                for a in now.areas { now.closed[a.id] = ski.map { lifts.closed(in: a, asOf: $0.loaded.values) } ?? Set(a.lifts.indices.filter { lifts.isClosed(a.id, $0) }) }
+            }
         }
         let ids = Set(now.areas.map(ObjectIdentifier.init))
         parts = parts.filter { ids.contains($0.key) }

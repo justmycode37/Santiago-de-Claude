@@ -110,6 +110,7 @@ enum JourneyScenes {
             app.open(.journeys)
             if !which.isEmpty { app.open(.journeyDetail(which)) }
         },
+        "timetable-more": { app, trip in app.page = .now; await list(app, trip); app.journeys.pretendMore() }, // later ones are on their way (at the list's end)
         "timetable-map": { app, trip in // "Show on map" on the page: the sheet comes up with the journeys in it
             app.page = .now
             await list(app, trip)
@@ -197,8 +198,8 @@ enum JourneyScenes {
 }
 
 /// Bern to Zürich on a bad day. (The trains leave in half an hour and more: until then nobody asks the engine for their live times, which
-/// it does not know.)
-private enum SceneTrip {
+/// it does not know.) And Thun to Winterthur, to be followed.
+enum SceneTrip {
     static let bern = AppPlace(id: "scene-bern", name: "Bern", coordinate: .init(latitude: 46.9488, longitude: 7.4391), kind: .stop)
     static let zurich = AppPlace(id: "scene-zurich", name: "Zürich HB", coordinate: .init(latitude: 47.3782, longitude: 8.5403), kind: .stop)
     static let notice = "Zwischen Bern und Olten ist die Strecke nach einer Stellwerkstörung nur beschränkt befahrbar. Es ist mit Verspätungen zu rechnen."
@@ -216,24 +217,67 @@ private enum SceneTrip {
         }
     }
 
-    private static func journey(_ id: String, _ line: String, _ dep: UInt32, _ arr: UInt32, platform: String, off: Bool = false, notice: String? = nil) -> Kante_V1_Journey {
-        func call(_ seq: UInt32, _ p: AppPlace, _ label: String) -> Kante_V1_StopCall {
+    static let thun = AppPlace(id: "scene-thun", name: "Thun", coordinate: .init(latitude: 46.7548, longitude: 7.6296), kind: .stop)
+    static let winterthur = AppPlace(id: "scene-winterthur", name: "Winterthur", coordinate: .init(latitude: 47.5003, longitude: 8.7238), kind: .stop)
+
+    /// A walk, three trains and two changes, the same at every hour and without the engine: for a list under a finger (SantiagoUITests/SheetPullTests.swift).
+    /// (The first walk is long: a busy Mac takes minutes for a test on it, and the trip goes on by the clock.)
+    static func long(now: Date) -> Kante_V1_PlanResponse {
+        let minute = now.kanteSeconds / 60 * 60
+        func at(_ m: Int) -> UInt32 { minute + UInt32(m * 60) }
+        let trains = [
+            train("long-1", "IC81", (thun, "2", at(17)), (bern, "5", at(36))),
+            train("long-2", "IC8", (bern, "7", at(43)), (zurich, "32", at(99))),
+            train("long-3", "S12", (zurich, "43", at(107)), (winterthur, "6", at(131)), via: ["Zürich Stadelhofen", "Stettbach"]),
+        ]
+        func walk(_ kind: Kante_V1_WalkKind, _ from: (AppPlace, Double), _ to: AppPlace, _ dep: Int, _ arr: Int) -> Kante_V1_Leg {
             .with {
-                $0.seq = seq
-                ($0.quay.id, $0.quay.stationID, $0.quay.stationName) = ("scene:\(p.id):\(label)", p.id, p.name)
-                ($0.quay.label, $0.quay.precision, $0.quay.pos) = (label, .edge, Kante_V1_Coord(p.coordinate))
+                $0.walk = .with {
+                    ($0.kind, $0.dep, $0.arr, $0.durationS, $0.distanceM) = (kind, at(dep), at(arr), Int32((arr - dep) * 60), UInt32((arr - dep) * 70))
+                    $0.from.pos = Kante_V1_Coord(CLLocationCoordinate2D(latitude: from.0.coordinate.latitude - from.1, longitude: from.0.coordinate.longitude))
+                    $0.to.pos = Kante_V1_Coord(to.coordinate)
+                }
             }
         }
-        var from = call(1, bern, platform), to = call(2, zurich, "31")
-        (from.dep, from.aimedDep, to.arr, to.aimedArr) = (dep, dep, arr, arr)
-        let ride = Kante_V1_RideLeg.with {
-            ($0.line.name, $0.line.category, $0.line.mode, $0.line.operator) = (line, String(line.prefix(2)), .rail, "SBB")
-            ($0.headsign, $0.tripID, $0.serviceDate, $0.cancelled) = (zurich.name, "scene-\(id)", SwissTime.date(Date(kante: dep)), off)
-            ($0.from, $0.to) = (from, to)
-        }
         return .with {
+            $0.journeys = [.with {
+                ($0.id, $0.dep, $0.arr, $0.durationS, $0.transfers) = ("long", at(6), at(131), 125 * 60, 2)
+                $0.legs = [walk(.access, (thun, 0.006), thun, 6, 16), trains[0], walk(.transfer, (bern, 0.001), bern, 36, 39), trains[1],
+                           walk(.transfer, (zurich, 0.001), zurich, 99, 103), trains[2]]
+            }]
+        }
+    }
+
+    private static func train(_ id: String, _ line: String, _ from: (place: AppPlace, platform: String, dep: UInt32), _ to: (place: AppPlace, platform: String, arr: UInt32),
+                              via: [String] = [], off: Bool = false) -> Kante_V1_Leg {
+        func call(_ seq: Int, _ p: AppPlace, _ label: String, arr: UInt32? = nil, dep: UInt32? = nil) -> Kante_V1_StopCall {
+            .with {
+                $0.seq = UInt32(seq)
+                ($0.quay.id, $0.quay.stationID, $0.quay.stationName) = ("scene:\(p.id):\(label)", p.id, p.name)
+                ($0.quay.label, $0.quay.precision, $0.quay.pos) = (label, label.isEmpty ? .station : .edge, Kante_V1_Coord(p.coordinate))
+                if let arr { ($0.arr, $0.aimedArr) = (arr, arr) }
+                if let dep { ($0.dep, $0.aimedDep) = (dep, dep) }
+            }
+        }
+        let a = from.place.coordinate, b = to.place.coordinate
+        return .with {
+            $0.ride = .with {
+                ($0.line.name, $0.line.category, $0.line.mode, $0.line.operator) = (line, String(line.prefix { !$0.isNumber }), .rail, "SBB")
+                ($0.headsign, $0.tripID, $0.serviceDate, $0.cancelled) = (to.place.name, "scene-\(id)", SwissTime.date(Date(kante: from.dep)), off)
+                ($0.from, $0.to) = (call(1, from.place, from.platform, dep: from.dep), call(via.count + 2, to.place, to.platform, arr: to.arr))
+                $0.intermediate = via.enumerated().map { i, name in // (evenly between the two)
+                    let share = Double(i + 1) / Double(via.count + 1), t = from.dep + UInt32(Double(to.arr - from.dep) * share)
+                    let place = AppPlace(id: "scene-\(name)", name: name, coordinate: .init(latitude: a.latitude + (b.latitude - a.latitude) * share, longitude: a.longitude + (b.longitude - a.longitude) * share), kind: .stop)
+                    return call(i + 2, place, "", arr: t, dep: t)
+                }
+            }
+        }
+    }
+
+    private static func journey(_ id: String, _ line: String, _ dep: UInt32, _ arr: UInt32, platform: String, off: Bool = false, notice: String? = nil) -> Kante_V1_Journey {
+        .with {
             ($0.id, $0.dep, $0.arr, $0.durationS) = (id, dep, arr, Int32(arr - dep))
-            $0.legs = [.with { $0.ride = ride }]
+            $0.legs = [train(id, line, (bern, platform, dep), (zurich, "31", arr), off: off)]
             if off { $0.alerts = [.with { ($0.kind, $0.severity, $0.leg, $0.text) = (.cancelled, .severe, 0, "\(line) is cancelled") }] }
             if let notice { $0.alerts = [.with { ($0.kind, $0.severity, $0.text) = (.other, .warning, notice) }] }
         }
