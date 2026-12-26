@@ -993,6 +993,50 @@ struct TunnelTests {
         #expect(abs(under.left - 698.4) < 0.06 && abs(under.right - 699.25) < 0.08, "\(under)")
     }
 
+    /// The land goes over the way in to a front. Where another tunnel ends right before it, or lies beside it, that took the land off the other one's tube: 141 did.
+    @Test func noWayInGoesThroughAnothersTube() throws {
+        let file = try #require(Self.whole).file, cell = 0.001
+        func key(_ p: CLLocationCoordinate2D) -> SIMD2<Int> { SIMD2(Int((p.longitude / cell).rounded(.down)), Int((p.latitude / cell).rounded(.down))) }
+        let near = Dictionary(grouping: file.fronts.indices) { key(file.fronts[$0].place) }
+        var ways = 0, wrong: [String] = []
+        for (n, f) in file.fronts.enumerated() {
+            let own = LocalFrame(f.place), k = key(f.place)
+            let others = (-1...1).flatMap { x in (-1...1).flatMap { y in near[k &+ SIMD2(x, y)] ?? [] } }.filter { $0 != n }.map { i in (front: file.fronts[i], at: own.metres(file.fronts[i].place)) }.filter { simd_length($0.at) < 62 }
+            for h in file.holes[f.holes] {
+                let a = file.points[h.line.lowerBound], way = SIMD2(h.before.x - a.x, h.before.y - a.y), long = simd_length(way)
+                guard long > 0.5 else { continue }
+                ways += 1
+                let across = SIMD2(way.y, -way.x) / long, half = max(0.3, h.wide / 2 - 0.6)
+                let isCut = others.contains { o in file.holes[o.front.holes].contains { g in
+                    zip(g.line, g.line.dropFirst()).contains { i, j in
+                        let p = file.points[i], q = file.points[j], d = SIMD2(q.x - p.x, q.y - p.y), l = simd_length(d)
+                        return stride(from: 0.4, to: long, by: 0.5).contains { t in [-half, 0, half].contains { v in
+                            let c = SIMD2(a.x, a.y) + way * (t / long) + across * v - o.at - SIMD2(p.x, p.y), s = simd_dot(c, d) / l, x = abs(c.x * d.y - c.y * d.x) / l
+                            let floor = o.front.sea + p.z + (q.z - p.z) * s / l, up = f.sea + a.z + (h.before.z - a.z) * t / long
+                            return s > (i == g.line.lowerBound ? 0.5 : 0) && s < l && x < g.wide / 2 - 0.3 && up < floor + g.high - 0.5
+                        } }
+                    }
+                } }
+                if isCut { wrong.append(String(format: "%.5f,%.5f", f.place.latitude, f.place.longitude)) }
+            }
+        }
+        #expect(ways > 6000 && wrong.isEmpty, "\(ways) ways in, wrong \(wrong.count): \(wrong.prefix(5))")
+    }
+
+    /// The survey's line of a motorway is the inner edge of a carriageway: where two lay three metres apart one opening of 13 m stood in the middle of both.
+    @Test func aMotorwayHasTwoTubes() throws {
+        let file = try #require(Self.whole).file
+        // One front for both (in the Vallée de Tavannes and the Knonaueramt), and one 30 m behind the other (at Saint-Maurice).
+        for (lat, lon) in [(47.23058, 7.27570), (47.28129, 8.42663), (46.20950, 7.00987)] {
+            let at = LocalFrame(CLLocationCoordinate2D(latitude: lat, longitude: lon))
+            let some = file.fronts.filter { simd_length(at.metres($0.place)) < 40 }.flatMap { f in file.holes[f.holes].filter { $0.way == .motorway }.map { h in (wide: h.wide, at: at.metres(f.place) + SIMD2(file.points[h.line.lowerBound].x, file.points[h.line.lowerBound].y), way: TunnelMouth(file, f, h)?.way ?? .zero) } }
+            #expect(some.count == 2 && some.allSatisfy { $0.wide > 9.5 && $0.wide < 10.1 }, "\(lat), \(lon): \(some.map(\.wide))")
+            guard some.count == 2 else { continue }
+            let off = some[1].at - some[0].at, aside = abs(off.x * some[0].way.y - off.y * some[0].way.x)
+            #expect(aside > 10.3 && aside < 14, "\(lat), \(lon): \(aside) m apart")
+        }
+    }
+
     /// Between the road and the paths beside it at Zürich's Langstrasse the walls of the paths ended above the road's: one saw the sky under them.
     @Test func underTheWallsOfTheLangstrasseIsNoSky() throws {
         let index = try #require(Self.whole), place = CLLocationCoordinate2D(latitude: 47.38073, longitude: 8.52840), f = index.file.fronts
