@@ -34,15 +34,48 @@ final class WorldGPU {
     /// Nobody asks for a program again: the text, per-instance tasks and cached shader libraries go.
     func allIsBuilt() {
         (libraries, pipelines) = ([:], [:])
+        Self.prewarmTask?.cancel()
+        Self.prewarmTask = nil
         Self.libraryCache.withLock { $0.removeAll() }
     }
 
-    /// Pre-compiles the compose shader library off the main thread after launch so the first 3D pass is already warm.
+    private static var prewarmTask: Task<Void, Never>?
+
+    /// Pre-compiles core 3D shader libraries off the main thread after launch so the first 3D build hits warm libraries.
+    /// Bounded to two concurrent compilations at utility priority and cancelled/released automatically in `allIsBuilt()`.
     static func prewarm(device: (any MTLDevice)? = MTLCreateSystemDefaultDevice()) {
-        guard let device else { return }
-        let common = WorldShaders.common, compose = WorldShaders.compose
-        Task.detached(priority: .utility) {
-            _ = try? await Self.compileLibrary(device: device, common: common, source: compose)
+        guard let device, prewarmTask == nil else { return }
+        let common = WorldShaders.common
+        let sources: [String] = [
+            WorldShaders.compose,
+            GroundShader.source + LandShader.source,
+            GroundShader.source + BuildingShader.source,
+            GroundShader.source + StationShader.source,
+            LineShader.source,
+            NameShader.source,
+            GroundShader.source + TreeShader.source,
+            GroundShader.source + BridgeShader.source,
+            CablewayShader.source,
+            LandmarkShader.source,
+            TrafficShader.source,
+            ModelShader.source,
+        ]
+        prewarmTask = Task.detached(priority: .utility) {
+            await withTaskGroup(of: Void.self) { group in
+                var next = 0
+                let maxConcurrent = 2
+                while next < min(maxConcurrent, sources.count) {
+                    let src = sources[next]
+                    next += 1
+                    group.addTask { _ = try? await Self.compileLibrary(device: device, common: common, source: src) }
+                }
+                while await group.next() != nil {
+                    guard !Task.isCancelled, next < sources.count else { break }
+                    let src = sources[next]
+                    next += 1
+                    group.addTask { _ = try? await Self.compileLibrary(device: device, common: common, source: src) }
+                }
+            }
         }
     }
 
@@ -114,6 +147,7 @@ final class WorldGPU {
         let options = MTLCompileOptions()
         options.mathMode = .fast
         let lib = try await device.makeLibrary(source: common + source, options: options)
+        try Task.checkCancellation()
         libraryCache.withLock { $0[key] = lib }
         return lib
     }
