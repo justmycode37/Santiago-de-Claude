@@ -565,6 +565,36 @@ struct TunnelTests {
     }
 
     // MARK: The picture
+
+    /// A tube's lining looks inwards all over: from outside it is not drawn (`TunnelShader`).
+    @Test func theLiningLooksInwards() throws {
+        let index = TunnelIndex(try #require(TunnelFile(try Self.file([Front(), Front(lon: 8.2005, holes: [Hole(kind: 3, wide: 9, high: 4.6)])])))), key = BridgeIndex.key(CLLocationCoordinate2D(latitude: 46.8, longitude: 8.2), TunnelIndex.level)
+        let m = TunnelMesh(index, key), axes: [[SIMD3<Double>]] = index.file.fronts.map { f in
+            let own = LocalFrame(f.place), h = index.file.holes[f.holes.lowerBound]
+            return index.file.points[h.line].map { SIMD3((own.x - m.frame.x) / m.frame.metre + $0.x, (m.frame.y - own.y) / m.frame.metre + $0.y, f.sea + $0.z + h.high / 2) }
+        }
+        func away(_ p: SIMD3<Double>) -> Double {
+            axes.flatMap { line in zip(line, line.dropFirst()).map { a, b in let d = b - a, t = max(0, min(1, simd_dot(p - a, d) / simd_length_squared(d))); return simd_distance(p, a + d * t) } }.min() ?? .infinity
+        }
+        var some = 0
+        for v in m.vertices where v.tone == TunnelMesh.lining | TunnelMesh.inside {
+            let p = SIMD3(Double(v.x), Double(v.y), Double(v.z)) * m.step + SIMD3(0, 0, m.base), n = SIMD3(Double(v.nx), Double(v.ny), Double(v.nz)) / 127
+            // (the dark end looks along the tube, back to the front)
+            #expect(away(p + n * 0.3) < away(p) + 0.01)
+            some += 1
+        }
+        #expect(some > 100)
+    }
+
+    /// Land over a tube has the light of the slope it lies in; where the front's own wall was, that of what is there now.
+    @Test func movedLandKeepsItsLight() throws {
+        let frame = LocalFrame(CLLocationCoordinate2D(latitude: 46.8, longitude: 8.2)), square = [SIMD2(0.0, 0), SIMD2(10, 0), SIMD2(10, 10), SIMD2(0, 10)]
+        func lean(_ was: SIMD2<Double>, _ keeps: Double, _ slope: SIMD2<Double> = .zero) throws -> SIMD2<Double> { try #require(LandCut(most: nil, least: 700, frame, square, slope: slope, keeps: keeps)).lean(was) }
+        #expect(try lean(SIMD2(0.3, 0.2), 0) == .zero && lean(SIMD2(0.3, 0.2), 0.6) == SIMD2(0.3, 0.2))
+        #expect(simd_length(try lean(SIMD2(0.9, 0), 0.15)) < 0.03 && simd_length(try lean(SIMD2(0.9, 0), 0.6)) < 0.41)
+        // (a way in that climbs to the north looks to the south)
+        #expect(simd_distance(try lean(.zero, 0, SIMD2(0, 0.1)), SIMD2(0, -0.0995)) < 1e-3 && simd_distance(try lean(SIMD2(0, -0.1), 0.15, SIMD2(0, 0.1)), SIMD2(0, -0.1)) < 1e-9)
+    }
 }
 
 private extension LocalFrame {

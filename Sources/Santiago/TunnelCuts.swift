@@ -68,7 +68,7 @@ nonisolated extension TunnelIndex {
             var left = edges[from...to].map(\.left), right = edges[from...to].map(\.right)
             let p = TunnelMouth.unit(all[from + 1].middle - a.middle) * (from == 0 ? lap(r.first) : 0.4), q = TunnelMouth.unit(b.middle - all[to - 1].middle) * (to == all.count - 1 ? lap(r.last) : 0.4), n = to - from
             left[0] -= p; right[0] -= p; left[n] += q; right[n] += q
-            if let c = LandCut(most: r.sea + a.floor - deep, least: nil, frame, left.reversed() + right, from: a.middle, slope: slope) { out.append(c) }
+            if let c = LandCut(most: r.sea + a.floor - deep, least: nil, frame, left.reversed() + right, from: a.middle, slope: slope, keeps: Self.keeps.under) { out.append(c) }
             from = to
         }
     }
@@ -87,6 +87,8 @@ nonisolated extension TunnelIndex {
         return high - low < 0.1 ? -low : nil
     }
 
+    /// `LandCut.keeps` of what is raised over a tube, and of the way in.
+    static let keeps = (over: 0.6, under: 0.15)
     /// Metres the land beside a hole goes with it.
     static let room = 0.3
     /// Metres from a front's middle beyond which it changes nothing of the land.
@@ -114,7 +116,7 @@ nonisolated extension TunnelIndex {
             let from = step + LandCut.ramp, to = max(from + 2, f.fill + 0.5) + 2.5 * rough
             func corner(_ v: Double, _ w: Double) -> SIMD2<Double> { f.right * v + f.inward * w }
             let (left, right) = (a + LandCut.ramp, b - LandCut.ramp), back = [corner(left, from), corner(right, from), corner(right, to), corner(left, to)]
-            if let c = LandCut(most: nil, least: f.sea + f.top - 0.35, frame, back) { over.append(c) }
+            if let c = LandCut(most: nil, least: f.sea + f.top - 0.35, frame, back, keeps: Self.keeps.over) { over.append(c) }
         }
         return (over + under, tubes)
     }
@@ -163,7 +165,7 @@ nonisolated extension TunnelIndex {
             var s = strip(p, half, before: 0.4, after: 0.4)
             // (it begins right behind the front, as askew as that)
             if i == 0 { (s.left[0], s.right[0]) = (m.place(begins, -m.half - room), m.place(begins, m.half + room)) }
-            return LandCut(most: nil, least: m.front.sea + p[0].z + m.hole.high + 0.4, frame, s.left + s.right.reversed(), from: SIMD2(p[0].x, p[0].y), slope: s.slope)
+            return LandCut(most: nil, least: m.front.sea + p[0].z + m.hole.high + 0.4, frame, s.left + s.right.reversed(), from: SIMD2(p[0].x, p[0].y), slope: s.slope, keeps: keeps.over)
         }
     }
 
@@ -182,7 +184,7 @@ nonisolated extension TunnelIndex {
             return [m.place(at - 0.02, -l), m.place(at - 0.02, r), m.place(end, r), m.place(end, -l)]
         }
         var out: [LandCut?] = []
-        out.append(LandCut(most: sea + m.line[0].z, least: nil, frame, [before - m.front.right * left, before + m.front.right * right, m.place(near, right), m.place(near, -left)], from: start, slope: slope, mouth: m.isFree ? [] : mouth(near), crown: sea + m.line[0].z + m.crown))
+        out.append(LandCut(most: sea + m.line[0].z, least: nil, frame, [before - m.front.right * left, before + m.front.right * right, m.place(near, right), m.place(near, -left)], from: start, slope: slope, mouth: m.isFree ? [] : mouth(near), crown: sea + m.line[0].z + m.crown, keeps: keeps.under))
         guard m.isFree else { return out.compactMap(\.self) }
         // The tube stands before the slope: no land in it, as far as one looks in, piece by piece along its line.
         let some = pieces(m.line, min(m.step, TunnelMouth.inside + 1)), wide = m.hole.wide / 2 + room
@@ -194,7 +196,7 @@ nonisolated extension TunnelIndex {
             let across = SIMD2(s.last.y, -s.last.x), beside = wide * TunnelMouth.collar, behind = LandCut.ramp + 0.05
             let side = across * beside, deep = s.last * behind, near = q - s.last * 0.02
             let hidden: [SIMD2<Double>] = isLast && m.step <= TunnelMouth.inside ? [near - side, near + side, q + deep + side, q + deep - side] : []
-            out.append(LandCut(most: sea + p[0].z, least: nil, frame, s.left + s.right.reversed(), from: SIMD2(p[0].x, p[0].y), slope: s.slope, mouth: hidden, crown: sea + end.z + m.crown))
+            out.append(LandCut(most: sea + p[0].z, least: nil, frame, s.left + s.right.reversed(), from: SIMD2(p[0].x, p[0].y), slope: s.slope, mouth: hidden, crown: sea + end.z + m.crown, keeps: keeps.under))
         }
         return out.compactMap(\.self)
     }

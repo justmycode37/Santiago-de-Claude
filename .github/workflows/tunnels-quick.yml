@@ -23,21 +23,6 @@ jobs:
       - name: Optimised
         shell: bash
         run: set -o pipefail; swift run -c release -Xswiftc -enable-testing Look 40 all 2>&1 | grep -v "warning\|^ *|\|^ *[0-9]* |" | tail -60
-  profile:
-    runs-on: ubuntu-latest
-    container: swift:6.2-noble
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v7
-      - run: apt-get update -qq && apt-get install -yqq zlib1g-dev valgrind binutils >/dev/null
-      - name: Where the time goes
-        shell: bash
-        run: |
-          swift build -c release -Xswiftc -enable-testing -Xswiftc -g 2>&1 | grep "error\|Compiling\|Complete" | tail -5
-          B=$(swift build -c release -Xswiftc -enable-testing -Xswiftc -g --show-bin-path)
-          PROFILE_ONLY=1 valgrind --tool=callgrind --toggle-collect='$s8Santiago7LandCutV5apply*' --toggle-collect='$s8Santiago11TunnelIndexV7changes*' --callgrind-out-file=cg.out $B/Look 2>&1 | tail -4
-          echo "=== functions"; callgrind_annotate cg.out | swift demangle --simplified | cut -c1-230 | head -60 || true
-          echo "=== lines"; callgrind_annotate --auto=yes --threshold=95 cg.out | grep -E "^ *[0-9,]+ \([ 0-9.]+%\)" | tr -d "," | sort -k1,1 -rn | cut -c1-210 | head -110 || true
   test:
     runs-on: ubuntu-latest
     container: swift:6.2-noble

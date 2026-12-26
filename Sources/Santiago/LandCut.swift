@@ -19,6 +19,9 @@ nonisolated struct LandCut: Sendable {
     let mouth: [SIMD2<Double>]
     /// Metres above the sea of what is built before that: the land behind it begins no higher, so that none is missing over it.
     let crown: Double
+    /// How steep land may have been to keep its light where it is moved (as `LandMesh.Point.lean`, 0…1): earth over a tunnel is as light as the slope it is a part of, or it would be a patch on that. Steeper than that it was the front itself,
+    /// and what is there now has the light of `slope`.
+    let keeps: Double
     private let metre: Double
 
     /// Metres. (Coarser tiles than `first` are only seen from so far that the land may be off by more than a cut.)
@@ -35,7 +38,7 @@ nonisolated struct LandCut: Sendable {
     ///   - polygon: metres round the frame's middle
     ///   - from, slope: `most` and `least` are those at `from`, and rise so much for each metre
     ///   - mouth, crown: what is not drawn, and how high what stands before it is
-    init?(most: Double?, least: Double?, _ frame: LocalFrame, _ polygon: [SIMD2<Double>], from: SIMD2<Double> = .zero, slope: SIMD2<Double> = .zero, mouth: [SIMD2<Double>] = [], crown: Double = .infinity) {
+    init?(most: Double?, least: Double?, _ frame: LocalFrame, _ polygon: [SIMD2<Double>], from: SIMD2<Double> = .zero, slope: SIMD2<Double> = .zero, mouth: [SIMD2<Double>] = [], crown: Double = .infinity, keeps: Double = 0) {
         guard most != nil || least != nil else { return nil }
         var p: [SIMD2<Double>] = []
         for m in polygon where p.isEmpty || simd_distance(p[p.count - 1], m) > 0.05 { p.append(m) }
@@ -50,7 +53,7 @@ nonisolated struct LandCut: Sendable {
         }
         func square(_ m: SIMD2<Double>) -> SIMD2<Double> { SIMD2(frame.x + m.x * frame.metre, frame.y - m.y * frame.metre) }
         (self.most, self.least, inner, outer, self.mouth) = (most, least, p.map(square), wide.map(square), mouth.map(square))
-        (self.from, self.slope, self.crown, metre) = (square(from), slope, crown, frame.metre)
+        (self.from, self.slope, self.crown, self.keeps, metre) = (square(from), slope, crown, keeps, frame.metre)
         rect = MercatorRect(west: outer.map(\.x).min()!, north: outer.map(\.y).min()!, east: outer.map(\.x).max()!, south: outer.map(\.y).max()!)
     }
 
@@ -58,6 +61,13 @@ nonisolated struct LandCut: Sendable {
     func height(_ h: Double, _ x: SIMD2<Double>) -> Double {
         let up = ((x.x - from.x) * slope.x - (x.y - from.y) * slope.y) / metre
         return max(least.map { $0 + up } ?? -.infinity, min(most.map { $0 + up } ?? .infinity, h))
+    }
+
+    /// How the land leans once it is moved, when it leant so before.
+    func lean(_ was: SIMD2<Double>) -> SIMD2<Double> {
+        let long = (1 + simd_length_squared(slope)).squareRoot(), own = SIMD2(-slope.x / long, -slope.y / long), more = was - own, square = simd_length_squared(more), most = keeps * keeps
+        let share: Double = square > most ? most / square : 1
+        return own + more * share
     }
 
     /// The tile with the cuts that touch it, one after the other; most tiles come back as they are.
@@ -296,7 +306,7 @@ private nonisolated struct Cutter {
             corners[i].seen = turn
             guard p.x >= low.x, p.x <= high.x, p.y >= low.y, p.y <= high.y, Self.holds(inner, p) else { return }
             let h = c.height(corners[i].height, corner + p * metre)
-            if h != corners[i].height { (corners[i].height, corners[i].lean, corners[i].isChanged) = (h, .zero, true) }
+            if h != corners[i].height { (corners[i].height, corners[i].lean, corners[i].isChanged) = (h, c.lean(corners[i].lean), true) }
         }
         for j in near { let t = pieces[Int(j)]; change(Int(t.a)); change(Int(t.b)); change(Int(t.c)) }
     }
