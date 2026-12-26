@@ -276,6 +276,41 @@ import Testing
         #expect(tree.strain == 1 && !tree.moving)
     }
 
+    /// In a shot of a film each place is drawn by the same tile from the first frame to the last, and none moves onto a coarser one.
+    @Test func theLandOfAFilmKeepsItsShape() throws {
+        let ends = [7.9, 7.93].map { CLLocationCoordinate2D(latitude: 46.6, longitude: $0) }, anchor = LocalFrame(ends[0])
+        let frames = ends.map { WorldFrame(MapCamera(middle: $0, zoom: 13.5, pitch: 60, bearing: 90, size: CGSize(width: 402, height: 874)), anchor: anchor, shift: 0, rise: 1, time: 100) }
+        /// How many of the places on the ground both see are drawn by tiles of two sizes.
+        func changes(_ path: [(x: Double, y: Double, sea: Double)]) throws -> (changed: Int, of: Int) {
+            var slots: [TileKey: LandSlot] = [:], random = Seeded(state: 11), changed = 0, of = 0
+            let roots = LandGrid.bounds(LandTree.first)
+            func add(_ k: TileKey) throws { slots[k] = LandSlot(try Self.sheet(k) { _, _ in 0 }, steps: .init(), place: slots.count, born: 0) }
+            for y in roots.y { for x in roots.x { try add(TileKey(LandTree.first, x, y)) } }
+            var trees = [LandTree(), LandTree()]
+            for i in 0..<2 {
+                trees[i].path = path
+                for _ in 0..<14 { trees[i].choose(frames[i], error: 1, slots: slots, empty: []); if trees[i].wishes.isEmpty { break }; for w in trees[i].wishes where slots[w.key] == nil { try add(w.key) } }
+            }
+            // (once more, now that what the other one asked for is there as well)
+            for i in 0..<2 { trees[i].choose(frames[i], error: 1, slots: slots, empty: []); if !path.isEmpty { #expect(trees[i].places.allSatisfy { $0.morph.x > 1e8 } && trees[i].strain == 1) } }
+            for _ in 0..<400 {
+                guard let hit = frames[1].meet(CGPoint(x: .random(in: 0..<402, using: &random), y: .random(in: 300..<874, using: &random)), land: { _ in 0 }) else { continue }
+                let wide = (0..<2).compactMap { i -> Float? in
+                    let m = frames[i].metres(hit.place, height: 0) - frames[i].eye, p = SIMD2<Float>(Float(m.x), Float(m.y))
+                    return trees[i].places.first { t in
+                        let q = SIMD2((p.x - t.place.x) / t.place.z, (t.place.y - p.y) / t.place.w)
+                        return q.x >= 0 && q.x < 1 && q.y >= 0 && q.y < 1 && (q.x - t.cut.x) * t.cut.z >= 0 && (q.y - t.cut.y) * t.cut.w >= 0
+                    }?.place.z
+                }
+                if wide.count == 2 { of += 1; if abs(wide[0] / wide[1] - 1) > 0.01 { changed += 1 } }
+            }
+            return (changed, of)
+        }
+        let map = try changes([]), film = try changes(frames.map { (anchor.x + $0.eye.x * anchor.metre, anchor.y - $0.eye.y * anchor.metre, $0.eye.z) })
+        #expect(map.of > 50 && map.changed > 10, "\(map)")
+        #expect(film.of > 50 && film.changed == 0, "\(film)")
+    }
+
     /// Lighter land: under its triangles after a while, and the fine strokes on rock go little by little; then all of it comes back.
     @Test func lighterLandGoesAndComesBySmallSteps() throws {
         let at = CLLocationCoordinate2D(latitude: 46.6, longitude: 7.9), camera = MapCamera(middle: at, zoom: 12.5, pitch: 60, bearing: 0, size: CGSize(width: 402, height: 874))

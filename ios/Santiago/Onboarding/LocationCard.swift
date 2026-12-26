@@ -22,7 +22,7 @@ struct LocationCard: View {
                 }
                 Button { location.start() } label: { Text("Continue").font(.headline).frame(maxWidth: .infinity, minHeight: 30) }
                     .mainButton()
-                LanguageOfferLine { app.openSettings(at: .language) } // (the tour has it too, but is found only in Settings)
+                LanguageOfferLine { app.openSettings(at: .language) } // (the tour has it too, but does not come where something else opened the app)
             }
             .padding(18)
             .glassEffect(.regular, in: .rect(cornerRadius: 30))

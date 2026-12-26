@@ -80,7 +80,7 @@ def ends(l):
             for m, o in enumerate(lines):
                 c = o.cross(p, r); other = pieces[m][1]; by, far = (float(v[0]) for v in o.to(*p)); is_in |= m != n and kind in ROADS and other in ROADS and abs(far) < 10 and abs(float(o.way(by) @ d)) < 0.8
                 if m == n or c is None or abs(c[1] - z) > 1.5 or not -half[0] - 1 < c[0] < half[1] + 1 or not -5 < by < o.length + 5: continue
-                is_in |= kind == 'tram' and other in ROADS
+                if kind == 'tram' and other in ROADS: is_in |= not l.get('tracks'); half = [min(h, 1.2) for h in half]; continue
                 if abs(c[0]) < 0.8 or other == 'tram' and kind != 'tram': continue
                 i = int(c[0] > 0); half[i] = min(half[i], max((abs(c[0]) + (width - pieces[m][2]) / 2) / 2, 0.3 if kind == 'path' else width / 2))
             if is_in or max(half) < 0.2: continue

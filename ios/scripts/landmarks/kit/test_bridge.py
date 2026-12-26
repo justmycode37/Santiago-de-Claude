@@ -244,5 +244,22 @@ class Bridges(unittest.TestCase):
             return max([r[5] for r in make.inside_out(slm.level(b), -20.0, step=0.3, land=land)[1]] or [0])
         self.assertLess(worst(0.03), 0.16); self.assertGreater(worst(0.4), 0.8)
 
+    def test_a_way_is_painted_up_to_the_end_of_its_deck(self):
+        # The app's own picture of a road or a track begins there: on a bare deck it would be a dark rectangle.
+        import json
+        from kit import ends, frame as fr
+        import kit.bridge as kb
+        bare = {('polybahn', '5E009CBC'), ('quaibruecke', 'AF011092')}; found = set()
+        for l in (l for l in json.loads((fr.OUT / 'landmarks.json').read_text())['landmarks'] if l.get('ends')):
+            own = {p[0]: p for p in kb.pieces({**fr.landmark(l['id']), 'bridge': {'pieces': ends.own(l)}})}; deck = ends.Deck(l['id'])
+            for r in l['ends']:
+                _, kind, _, _, p = own[r['piece']]; line = Line(p)
+                if kind in ('path', 'stairs'): continue
+                for back in (6, 3, 1):
+                    s = min(back, line.length / 2) - min(0, r.get('on', 0)); s = line.length - s if r['end'] else s; w = line.way(s); up = r.get('rise', [0] * 5)[2]
+                    _, way = deck.at(line.at(s)[0] + np.multiply.outer(np.arange(-15, 16) * 0.1, [w[1], -w[0]]), line.z(s) + up, 1.0)
+                    if (way > 0).mean() < 0.6: found.add((l['id'], r['piece']))
+        self.assertEqual(found, bare)
+
 
 if __name__ == '__main__': unittest.main()

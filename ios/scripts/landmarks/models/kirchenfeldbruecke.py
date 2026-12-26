@@ -6,10 +6,13 @@ grid: posts every 14.3 m from the middle pier, which are also the places of the 
 Looked at, Wikimedia Commons: "Kirchenfeldbrücke Bern 20230530 0219" (Tilman2007, CC BY-SA 4.0), "Bern-Kirchenfeldbruecke-msu-2024--2834" (Matthias Süßen,
 CC BY-SA 4.0), "Kirchenfeldbrücke-up" (Alexey M., CC BY-SA 4.0), "Kirchenfeldbruecke.20210811 140655" (Rc1959, CC BY-SA 4.0), "Kirchenfeldbrücke Bern
 KGS-Nr- 701" 1 and 2 (Lightshaper, CC BY-SA 3.0), "Bern Kirchenfeldbruecke vom Muenster" (WillYs Fotowerkstatt, CC BY 3.0); more in the views file.
+The carriageway: as wide as the scan has it between the guards at 4.6 m, on the survey's line for it, which leaves the middle at the northern end; both tracks on theirs. So the app's way behind the deck begins just as wide, and its rails go on.
 Left out: the safety nets and their ropes beside the bridge, the tram's wire along it.
 Own frame: y along the bridge to the old town (north), x to the east; the deck falls evenly to the south."""
+import functools
 import math
 import numpy as np
+from kit import bridge, frame as fr
 
 IGNORE = [([(-4.8, 118.5), (2.9, 118.5), (2.9, 136.5), (-4.8, 136.5)], 538.2, 544, 'two trams stood here when the scan was flown: roofs at 540.8 and 541.1, 3.4 m over the rails, pantographs at 543.3 and 543.6'),
           ([(4.6, 133), (6.1, 133), (6.1, 134.2), (4.6, 134.2)], 539.9, 540.8, 'something 1 m wide at 2.4 to 3 m over the road, only here: a sign or the top of a vehicle'),
@@ -27,11 +30,14 @@ IN, OUT = 5.35, 6.58                                             # a rib, from i
 DECK = ((-107.6, 532.195), (-95, 532.45), (-87.4, 532.614), (31.3, 535.25), (56.6, 535.81), (82.7, 536.395), (91.7, 536.595), (117.3, 537.17), (120, 537.25), (126.75, 537.47), (130.5, 537.585), (133.9, 537.655), (136.2, 537.715))
 
 
+ROAD, TRACKS, SIDES = '3191FB09', ('F99F2593', 'D5C9288D'), (4.83, 3.83)   # the ways on it; from the road's line to its left and to its right edge, both inside the guards
+
+
 def deck(y): return float(np.interp(y, *zip(*DECK)))              # between the survey's three lines, the road's and both tracks', of which none lies more than 4 cm off
 
 
 def build(b):
-    way(b); girder(b)
+    way(b); road(b); girder(b)
     for a in (SOUTH, NORTH): arch(b, a)
     for y in PIERS: pier(b, y)
     columns(b)
@@ -60,12 +66,60 @@ def line(b, y0, y1, step, fine=False):
 
 def way(b):
     with b.part('deck'):
-        p = line(b, END_S, END_N, b.pick(14.3, 60, 80), b.lod == 0); bar(b, p, -6.75, 6.75, b.pick(-0.55, -0.55, -3.2), 0.0, 'paving' if b.lod < 2 else IRON); bar(b, line(b, END_N, HEAD, 14.3, b.lod == 0), -6.75, 6.75, -0.55, 0.0, 'paving')
-        if b.lod == 2: bar(b, p, -6.65, 6.65, -0.3, 0.03, 'paving', ends=False); return
-        for s in (-1, 1): bar(b, p, *sorted((s * 6.72, s * 6.85)), -0.6, 0.12)
+        p = line(b, END_S, END_N, b.pick(14.3, 60, 80), b.lod == 0)
+        def trough(y0, y1, h, mat): b.rings([[(6.75, y, deck(y)), (6.75, y, deck(y) - h), (-6.75, y, deck(y) - h), (-6.75, y, deck(y))] for y in rows(b, y0, y1)], mat, closed=False, cap0=mat, cap1=mat)   # (what lies on top: `road`)
+        if b.lod == 2: trough(END_S, END_N, 3.2, IRON); trough(END_N, HEAD, 0.55, 'paving'); return
+        trough(END_S, HEAD, 0.55, 'paving')
+        for s in (-1, 1): bar(b, p, *sorted((s * 6.72, s * 6.85)), b.pick(-0.6, -0.75, -0.6), 0.12)
         if b.lod: return
         for y, z in line(b, END_S + 1.5, END_N - 1.5, BAY / 2): b.box(-6.2, y - 0.12, z - 1.25, 6.2, y + 0.12, z - 0.5, IRON, bottom=True)   # the cross-girders
         for x in (-3.4, 0, 3.4): bar(b, line(b, END_S + 1, END_N - 1, BAY), x - 0.15, x + 0.15, -1.0, -0.5)
+
+
+@functools.cache
+def ways():
+    """The lines of what runs on it as the survey has them, from south to north: {piece: [(x, y), …]}, straight on beyond their ends."""
+    l = fr.landmark('kirchenfeldbruecke'); ax, ay, turn = l['axis']; c, s = math.cos(math.radians(turn)), math.sin(math.radians(turn)); out = {}
+    for i, _, _, _, p in bridge.pieces({**l, 'bridge': {'pieces': [ROAD, *TRACKS]}}):
+        x, y = p[:, 0] - ax, p[:, 1] - ay; q = np.stack([x * c + y * s, y * c - x * s], 1); q = q if q[0, 1] < q[-1, 1] else q[::-1]; d0, d1 = q[0] - q[1], q[-1] - q[-2]
+        out[i] = np.array([q[0] + d0 / np.hypot(*d0) * 9, *q, q[-1] + d1 / np.hypot(*d1) * 9])
+    return out
+
+
+@functools.cache
+def beside(k, o):
+    """A line o metres to the right of a way's: x at a place y."""
+    q = ways()[k]; d = np.diff(q, axis=0); d /= np.hypot(*d.T)[:, None]; e = np.array([d[0], *(d[:-1] + d[1:]), d[-1]]); e /= np.hypot(*e.T)[:, None]; p = q + np.stack([e[:, 1], -e[:, 0]], 1) * o / (e * np.array([d[0], *d])).sum(1)[:, None]
+    return lambda y: float(np.interp(y, p[:, 1], p[:, 0]))
+
+
+def cuts(b, y):
+    """Where one strip of the deck's top ends and the next begins: [x] from the left to the right edge; near, the lines beside the road and the rails are strips too."""
+    lines = [(ROAD, -SIDES[0], 0.06), *((k, o, 0.045) for k in TRACKS for o in (-bridge.GAUGE['tram'], bridge.GAUGE['tram'])), (ROAD, SIDES[1], 0.06)]
+    return [-6.75, *(beside(k, o)(y) + e for k, o, h in lines for e in (-h, h)), 6.75] if b.lod == 0 else [-6.75, beside(ROAD, -SIDES[0])(y), beside(ROAD, SIDES[1])(y), 6.75]
+
+
+def rows(b, y0, y1):
+    """The places along it that the deck's top needs, so that no edge and no height is further off than that."""
+    tight = b.pick(0.015, 0.08, 0.2); must = [y0, *([END_N] if y0 < END_N < y1 else []), y1]; ask = [y for y in sorted({*(y for y, _ in DECK), *(round(float(y), 2) for k in (ROAD, *TRACKS) for y in ways()[k][1:-1, 1])}) if y0 + 0.3 < y < y1 - 0.3]
+    q = {y: np.array([*cuts(b, y), deck(y)]) for y in (*must, *ask)}
+    while True:
+        off = {}
+        for y in ask:
+            i = int(np.searchsorted(must, y)); a, c = must[i - 1], must[min(i, len(must) - 1)]
+            if y not in must: off[y] = abs(q[a] + (q[c] - q[a]) * (y - a) / (c - a) - q[y]).max()
+        if not off or max(off.values()) < tight: return must
+        must = sorted([*must, max(off, key=off.get)])
+
+
+def road(b):
+    """What the deck shows from above: the pavements, the road between its two lines, and the rails of both tracks in it."""
+    asphalt = ('road', bridge.PAINT); mats = ['paving', 'road-edge', *('rail-in-road' if i % 2 else asphalt for i in range(9)), 'road-edge', 'paving'] if b.lod == 0 else ['paving', asphalt, 'paving']
+    ys = rows(b, END_S, HEAD); V = np.array([[(x, y, deck(y)) for x in cuts(b, y)] for y in ys]); n = V.shape[1]; by = {}
+    for j, m in enumerate(mats):
+        for i in range(len(ys) - 1): a = i * n + j; by.setdefault(m, []).extend([(a, a + 1, a + 1 + n), (a, a + 1 + n, a + n)])
+    with b.part('deck'):
+        for m, f in by.items(): b.add(V.reshape(-1, 3), f, *((m[0], 25, m[1]) if isinstance(m, tuple) else (m, 25)))
 
 
 def girder(b):

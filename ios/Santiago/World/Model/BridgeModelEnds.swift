@@ -9,7 +9,7 @@ nonisolated extension BridgeMesh {
     /// - Parameter line: the survey's, on which the model was made
     mutating func apron(_ line: Line, _ e: Int, _ model: LandmarkIndex.End, _ way: BridgeFile.Way, painted: Double) {
         let whole = line.length, at = line.at(e == 0 ? 0 : whole), back = min(8, whole), sign = e == 0 ? -1.0 : 1, out = at.d * sign, was = line.at(e == 0 ? back : whole - back).d * sign
-        let turn = model.bend ?? max(-0.02, min(0.02, atan2(was.x * out.y - was.y * out.x, simd_dot(was, out)) / max(4, back))), on = model.on ?? 0, rise = model.rise ?? Array(repeating: 0, count: 5), z = at.p.z + rise[2]
+        let turn = model.bend ?? max(-0.02, min(0.02, atan2(was.x * out.y - was.y * out.x, simd_dot(was, out)) / max(4, back))), on = model.on ?? 0, rise = model.rise.flatMap { $0.count == 5 ? $0 : nil } ?? Array(repeating: 0, count: 5), z = at.p.z + rise[2]
         // (half as wide as the ground has it: a road between its two lines, a track without the stones beside its sleepers; one of two tramways beside each other as far as to the middle between them)
         let own: Double = painted > 0 ? painted / 2 : way == .rail ? 1.5 : way == .narrow ? 1 : way == .tram ? 1.2 : 0
         let least = SIMD2<Double>(repeating: own), half = way == .tram ? simd_max(least, simd_min(model.deck, SIMD2<Double>(repeating: 2.2))) : least
@@ -27,9 +27,9 @@ nonisolated extension BridgeMesh {
             for (x, up) in zip(across, rise) { if let land = ground(c.p + c.side * x), (-0.02...0.5).contains(land - c.z - up + rise[2]) { return true } }
             return false
         }
-        // (before a tunnel tracks may lie in the land for longer: Hardturmviadukt, 25 m)
-        let isMouth = (ground(along(3).p) ?? z) > z + 1.5, far: Double = isMouth ? 30 : 8
-        let from = stride(from: min(far, (whole / 2).rounded(.down)), to: 0, by: -1).first { isUnder(-$0) } ?? 0
+        // (before a tunnel tracks may lie in the land for longer: Hardturmviadukt, 25 m; rails in a road begin with the first metre that road can, on the deck's own: it is wider, so the land comes over it sooner, and its strip would lie on theirs up to where they went on)
+        let isMouth = (ground(along(3).p) ?? z) > z + 1.5, far: Double = isMouth ? 30 : 8, middle = (whole / 2).rounded(.down)
+        let from = way == .tram ? min(8, middle) : stride(from: min(far, middle), to: 0, by: -1).first { isUnder(-$0) } ?? 0
         layer = .laid
         defer { layer = .solid }
         var before: Int?
@@ -42,8 +42,8 @@ nonisolated extension BridgeMesh {
             /// A place across, how high the deck is there, how much of it there is, and how wide what is painted.
             func add(_ x: Double, _ up: Double, _ share: Double, _ paint: Double) {
                 let q = c.p + c.side * x, deck = c.z + (up - rise[2]) * min(1, max(0, 1 - s / 2)), land = ground(q) ?? deck - 0.05
-                // (before the end what is not under the land is under the deck)
-                let on = land + 0.05, high = s > 0 ? max(on, on + (deck - on) * low) : land > deck - 0.02 ? on : s < 0 ? deck - 0.1 : deck
+                // (before the end what is not under the land is under the deck, but for rails)
+                let on = land + 0.05, high = s > 0 ? max(on, on + (deck - on) * low) : land > deck - 0.02 ? on : s < 0 && way != .tram ? deck - 0.1 : deck
                 corners.append(Corner(p: SIMD3(q.x, q.y, min(high, deck + 0.55 + max(0, s) * 0.15)), n: SIMD3(0, 0, 1), tone: way.rawValue | Self.laid, beside: x, edge: paint, high: share))
             }
             let first = corners.count

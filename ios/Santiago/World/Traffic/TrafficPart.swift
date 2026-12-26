@@ -82,12 +82,23 @@ final class TrafficPart: WorldPart {
     func build(_ gpu: WorldGPU) async throws {
         let roster = roster
         async let read = Task.detached { roster() }.value
-        async let plain = gpu.library(TrafficShader.source), real = gpu.library(ModelShader.source)
-        let l = try await plain, m = try await real
-        async let coach = gpu.pipeline(l, "coachVertex", "coachFragment"), body = gpu.pipeline(m, "modelVertex", "modelFragment"), shade = gpu.pipeline(m, "shadeVertex", "shadeFragment", blend: .over)
-        (bodies, shades) = (try await body, try await shade)
+        async let coach = Self.makeCoach(gpu)
+        async let real = Self.makeModels(gpu)
+        let (body, shade) = try await real
+        (bodies, shades) = (body, shade)
         models.build(gpu, roster: await read)
         program = try await coach
+    }
+
+    private static func makeCoach(_ gpu: WorldGPU) async throws -> any MTLRenderPipelineState {
+        try await gpu.pipeline(try await gpu.library(TrafficShader.source), "coachVertex", "coachFragment")
+    }
+
+    private static func makeModels(_ gpu: WorldGPU) async throws -> (any MTLRenderPipelineState, any MTLRenderPipelineState) {
+        let m = try await gpu.library(ModelShader.source)
+        async let body = gpu.pipeline(m, "modelVertex", "modelFragment")
+        async let shade = gpu.pipeline(m, "shadeVertex", "shadeFragment", blend: .over)
+        return try await (body, shade)
     }
 
     // What `prepare` works with, kept from frame to frame. For each coach: which level of which car it is drawn as, and which other one that takes the place of (below 0: none);
@@ -97,6 +108,9 @@ final class TrafficPart: WorldPart {
     private var lengths: [Int32] = [], kindsSeen: [Bool] = [], touched: [Int] = []
     /// From how many pixels a metre on cars get a shape of their own, and all of it: more while there are too many.
     private var reach = (shaped: ModelReach(), whole: ModelReach())
+
+    /// For films made frame by frame: what is hidden stays so, and each vehicle has all of its shape however far away it is, or the one the camera sees would not fit the shade the sun's picture of it throws.
+    var isFilm = false
 
     func prepare(_ frame: WorldFrame, _ world: WorldContext) -> Bool {
         (draw, isNew, world.vehicles, world.vehicleCalls) = (nil, false, 0, 0)
@@ -145,7 +159,8 @@ final class TrafficPart: WorldPart {
         }
 
         // As what: from the nearest on, as long as there is room. Between two shapes it is some of both, so that nothing jumps.
-        let calls = max(8, min(Self.most.groups, world.quality.calls - world.calls - Self.after)), left = max(1, Self.most.triangles - triangles)
+        let most = isFilm ? .max : Self.most.triangles, from = isFilm ? (shaped: Float(0.01), whole: Float(0.01)) : (shaped: Float(Self.shaped), whole: Float(Self.whole))
+        let calls = isFilm ? Self.most.groups : max(8, min(Self.most.groups, world.quality.calls - world.calls - Self.after)), left = max(1, most - triangles)
         var whole = 0, shaped = 0, wishes = 0
         (counts, isBetween) = ((0, 0, 0), false)
         func group(_ car: Int, _ isWhole: Bool) -> Int32? {
@@ -161,7 +176,7 @@ final class TrafficPart: WorldPart {
             guard let car = room.values[i].model else { continue }
             kindsSeen[models.kindOf[car]] = true
             guard let l = models.levels[car] else { continue }
-            let there = reach.shaped.share(nears[i], Float(Self.shaped)) * models.share(car), all = reach.whole.share(nears[i], Float(Self.whole)), size = (near: l.near.count / 3, middle: l.middle.count / 3)
+            let there = reach.shaped.share(nears[i], from.shaped) * models.share(car), all = reach.whole.share(nears[i], from.whole), size = (near: l.near.count / 3, middle: l.middle.count / 3)
             let mix = UInt32((there < 1 ? there : all) * 255 + 0.5)
             guard there >= 1 || mix > 0 else { continue }
             // (what comes, and what it takes the place of: the plain shape, or the simpler one)
@@ -172,7 +187,7 @@ final class TrafficPart: WorldPart {
             var more = (isWhole ? size.near : size.middle) + (hasBoth ? size.middle : 0) + rest
             shaped += more
             if isWhole { whole += size.near }
-            func shape() -> Int32? { triangles + more <= Self.most.triangles ? group(car, isWhole) : nil }
+            func shape() -> Int32? { triangles + more <= most ? group(car, isWhole) : nil }
             var pick = shape()
             // (no room for all of it: the simpler one, before it is a plain shape; are the draws used up, only if that is drawn already, or it would count as two that want one)
             if pick == nil, isWhole, touched.count < calls || lengths[car * 2] > 0 { (isWhole, hasBoth, more) = (false, false, size.middle + rest); pick = shape() }
@@ -291,7 +306,7 @@ final class TrafficPart: WorldPart {
         }
         // First what is hidden, or one train would shine through another.
         e.setDepthStencilState(world.gpu.behind)
-        boxes(d.hidden, world.look.strong ? TrafficShader.strong : TrafficShader.hidden)
+        if !isFilm { boxes(d.hidden, world.look.strong ? TrafficShader.strong : TrafficShader.hidden) }
         if let shades, frame.rise > 0 {
             e.setDepthStencilState(world.gpu.tested)
             e.setRenderPipelineState(shades)
