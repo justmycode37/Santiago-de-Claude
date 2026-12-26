@@ -12,7 +12,7 @@ from kit.bridge import Bridge, Line
 
 SUPPORTS = (31.0, 42.0, 137.0, 148.5)
 WIRES = 'the portal frame before the tunnel and the wires'
-OFF_LINE = {'8316CE16': 'below the forecourt its flights of stairs lie over each other; on the bridge itself the model has it within 5 cm'}
+OFF_LINE = {'8316CE16': (1.2, 'below the forecourt its flights of stairs lie over each other; on the bridge itself the model has it within 5 cm')}
 IGNORE = [([(57.5, 21.5), (76, 21.5), (76, 27), (57.5, 27)], 993.4, 995.6, 'the roof of a train that came out of the tunnel when the scan was flown'), ([(-65.2, -12.6), (-62.8, -12.6), (-62.8, -10.2), (-65.2, -10.2)], 994.6, 1004, 'a post 8 m high at the edge of the forecourt; only the scan shows it')]
 IRON, STONE = 'steel', 'rubble'
 P = 4.09                                                            # one panel of the arch between its top points

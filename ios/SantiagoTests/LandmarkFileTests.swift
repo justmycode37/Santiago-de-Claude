@@ -86,17 +86,20 @@ struct LandmarkFileTests {
         #expect(over > 10)
     }
 
-    /// Ways that do not lie on their model's deck, and why: the scripts say more (`OFF_LINE` in `ios/scripts/landmarks/models/`).
-    private nonisolated static let offTheirDeck: [UInt32: String] = [
-        0xDEE0E08F: "Kornhaus: the road, up to 0.16 m over the tracks that lie in it", 0xE2464736: "Mittlere Brücke: a track, 5 cm over its road", 0x908B9B19: "Mittlere Brücke: the other one",
-        0xE9625E97: "Wettstein: the road, up to 0.12 m under the tracks that lie in it", 0x82E8C3DD: "Wettstein: its second piece",
-        0x9687A6B2: "Quaibrücke: the lane on the trams' tracks, up to 0.12 m from them",
-        0xFD6900E1: "Grandfey: stairs that reach the walk elsewhere", 0x25F7D5AE: "Grandfey: the other ones", 0x1C110C85: "Sitter, SBB: the walk, up to 0.4 m higher at its ends in the scan",
-        0x72F6C197: "Reichenau: the gangway, level in the scan", 0x8316CE16: "Bietschtal: flights of stairs over each other"]
+    /// Ways that do not lie on their model's deck: how far off they may be (nil: not compared), and why. The scripts say more (`OFF_LINE` in `ios/scripts/landmarks/models/`).
+    private nonisolated static let offTheirDeck: [UInt32: (most: Double?, why: String)] = [
+        0xDEE0E08F: (0.17, "Kornhaus: the road, over the tracks that lie in it"), 0xE2464736: (0.07, "Mittlere Brücke: a track, over its road"), 0x908B9B19: (0.07, "Mittlere Brücke: the other one"),
+        0xE9625E97: (0.13, "Wettstein: the road, under the tracks that lie in it"), 0x82E8C3DD: (0.13, "Wettstein: its second piece"),
+        0xD27EE25F: (0.26, "Wettstein: a way across to the stairs, as high as the pavement"), 0x2BF47BBF: (0.26, "Wettstein: the other one"),
+        0x9687A6B2: (0.14, "Quaibrücke: the lane on the trams' tracks"), 0x1C110C85: (0.4, "Sitter, SBB: the walk, higher at its ends in the scan"),
+        0x5E009CBC: (0.5, "Polybahn: the top of the rails, over the sleepers and the floor"), 0x49A8CAFB: (0.5, "Polybahn: where it divides"), 0x7BF199F1: (0.5, "Polybahn: the other track"),
+        0x8316CE16: (1.2, "Bietschtal: flights of stairs over each other"), 0xFD6900E1: (nil, "Grandfey: stairs that reach the walk elsewhere"), 0x25F7D5AE: (nil, "Grandfey: the other ones")]
+    /// What a bridge's model stands for beside pieces of `bridges.bin`.
+    private nonisolated static let noWay: [UInt32: String] = [0x1CE42FD2: "Mittlere Brücke: the chapel, a house"]
 
     /// Trains, buses and walkers take their height from `bridges.bin`, a model has its deck in its own file: made on another day, the two would lie apart, and a tram would run in the air or in the stone.
     /// Every 2 m along each way a model stands for, the first face that looks up from 2.5 m over the way downwards lies within 5 cm of it, as `check.py` had it when the model was made.
-    /// (Not the last 24 m before an end where nothing goes on: there both come to the land, which is not in the app.)
+    /// (Not the last 24 m before an end where nothing goes on: there both come to the land, which is not in the app. Of a piece no longer than that its middle counts, where they do not yet.)
     @Test func aBridgesDeckLiesOnItsLine() throws {
         let bridges = try #require(BridgeFile.whole), pieces = Dictionary(grouping: bridges.pieces.indices) { bridges.pieces[$0].id }
         var compared = 0
@@ -122,7 +125,10 @@ struct LandmarkFileTests {
                 }
                 return best
             }
-            for id in e.replaces.map({ UInt32(truncatingIfNeeded: BuildingMesh.key($0) >> 16) }) where Self.offTheirDeck[id] == nil {
+            for id in e.replaces.map({ UInt32(truncatingIfNeeded: BuildingMesh.key($0) >> 16) }) where Self.noWay[id] == nil {
+                let name = String(id, radix: 16, uppercase: true), other = Self.offTheirDeck[id]
+                #expect(pieces[id] != nil, "\(e.id): \(name) is no piece of bridges.bin any more")
+                guard let most = other == nil ? 0.05 : other?.most else { continue }
                 for k in pieces[id] ?? [] {
                     let piece = bridges.pieces[k], first: Double = piece.goesOn.first ? 0.1 : 24, last: Double = piece.goesOn.last ? 0.1 : 24
                     var line: [SIMD3<Double>] = [], along: [Double] = []
@@ -132,13 +138,14 @@ struct LandmarkFileTests {
                         line.append(SIMD3(q.x, q.y, Double(p.z) / 100))
                     }
                     var worst = (off: 0.0, at: 0.0)
-                    for at in stride(from: first, through: along[along.count - 1] - last, by: 2) {
+                    let whole = along[along.count - 1], places = whole - last > first ? Array(stride(from: first, through: whole - last, by: 2)) : [whole / 2]
+                    for at in places {
                         let i = max(1, along.firstIndex { $0 >= at } ?? line.count - 1), t: Double = (at - along[i - 1]) / (along[i] - along[i - 1])
                         let p = line[i - 1] + (line[i] - line[i - 1]) * t, off: Double = (deck(p) ?? p.z - 99) - p.z
                         if abs(off) > abs(worst.off) { worst = (off, at) }
                         compared += 1
                     }
-                    #expect(abs(worst.off) <= 0.05, "\(e.id): the deck lies \(worst.off) m over \(String(id, radix: 16, uppercase: true)), \(Int(worst.at)) m along it: make the model anew (ios/docs/landmarks.md, Bridges)")
+                    #expect(abs(worst.off) <= most, "\(e.id): the deck lies \(worst.off) m over \(name), \(Int(worst.at)) m along it, at most \(most): make the model anew (ios/docs/landmarks.md, Bridges)")
                 }
             }
         }

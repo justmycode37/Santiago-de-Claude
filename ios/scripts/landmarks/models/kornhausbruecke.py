@@ -12,7 +12,7 @@ from kit.bridge import Bridge
 STONE, IRON, C = 'limestone', 'steel', 0.15
 SMALL = ((29.6, 1.25), (67.35, 1.3), (105.95, 1.3), (144.3, 1.3), (350.6, 1.3))   # the small piers: where, and half their length at the top
 GREAT = (183.35, 312.15)
-OFF_LINE = {'DEE0E08F': 'in the survey the road lies up to 16 cm over the tram tracks, which lie in it in reality: the deck is at the height of the tracks'}
+OFF_LINE = {'DEE0E08F': (0.17, 'in the survey the road lies up to 16 cm over the tram tracks, which lie in it in reality: the deck is at the height of the tracks')}
 WIRES = 'the trams\' contact lines and what holds them'
 SUPPORTS = (29.6, 67.35, 105.95, 144.3, 183.35, 312.15, 350.6)
 IGNORE = [(x - 1.2, y - 1.2, x + 1.2, y + 1.2, 'the pantograph of a tram that stood here when the scan was flown') for x, y in ((1.4, 8.7),)]

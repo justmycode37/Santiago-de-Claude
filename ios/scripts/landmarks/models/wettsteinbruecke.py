@@ -11,7 +11,8 @@ import numpy as np
 from kit.bridge import PAINT, Bridge, Line
 
 AXIS = 2                                                           # (the height of the tram's track, which lies in the road: the survey has the road 0.1 – 0.2 m lower than the scan, the tracks within 0.08 m)
-OFF_LINE = {k: 'in the survey the road lies up to 0.12 m under the tram\'s tracks, which lie in it in reality: the deck is at the height of the tracks' for k in ('E9625E97', '82E8C3DD')}
+OFF_LINE = {k: (0.13, 'in the survey the road lies up to 0.12 m under the tram\'s tracks, which lie in it in reality: the deck is at the height of the tracks') for k in ('E9625E97', '82E8C3DD')}
+OFF_LINE |= {k: (0.26, 'a way across to the head of the stairs: it lies as high as the pavement, which the scan has up to 0.3 m over the road; the model has both level') for k in ('D27EE25F', '2BF47BBF')}
 STONE, WALL, STEEL, EDGE = 'limestone', 'rubble', 'steel', 'concrete'
 MID = ((0, -4.2), (66, -4.36), (90, -3.78), (114, -2.9), (138, -2.1), (162, -1.5), (186, -0.89), (210, -0.79), (240, -0.6), (356, 0.0))   # how far right of the survey's road the bridge's middle lies
 PIERS = ((105.8, 252.45), (171.8, 251.75))                         # along, their tops
@@ -28,7 +29,7 @@ def mid(s): return float(np.interp(s, *zip(*MID)))
 
 
 def build(b):
-    m = Bridge('wettsteinbruecke', AXIS); z = m.z; m.ways = [(*m.ways[0][:3], m.line), *m.ways[2:]]; q = m.aside(mid); under = lambda s: z(s) - 0.45
+    m = Bridge('wettsteinbruecke', AXIS); z = m.z; m.ways = [(*m.ways[0][:3], m.line), *m.ways[2:4]]; q = m.aside(mid); under = lambda s: z(s) - 0.45
     with b.part('deck'):
         q.deck(b, HALF, HALF, 0.55, EDGE, kerb=(0.38, 0.32), between=('road', PAINT), more=[s for s, _ in MID[1:-1]])
     with b.part('arches'):
@@ -57,11 +58,13 @@ def build(b):
         for u, v in ((14.03, 21.5), (34.5, 39.78)): q.shaft(b, [(None, u, v, -HALF + 0.47, HALF - 0.47), (z(28) - 10.45, u, v, -HALF + 0.47, HALF - 0.47)], STONE)
         q.shaft(b, [(None, 38.0, 42.0, -HALF + 0.9, HALF - 0.9), (253.95, 38.0, 41.6, -HALF + 0.9, HALF - 0.9)], STONE)
         q.shaft(b, [(None, 231.7, 238.3, -HALF + 0.9, HALF - 0.9), (251.95, 232.1, 238.0, -HALF + 0.9, HALF - 0.9)], STONE); q.dam(b, 233.9, 243.2, HALF - 0.47, HALF - 0.47, under, STONE)
+        q.bar(b, 252.3, 255.2, HALF - 0.4, 13.35, -0.5, 0.24, EDGE)   # the head of the stairs
         q.dam(b, 243.1, m.s1 - 0.1, HALF - 0.45, HALF - 0.45, under, STONE, step=6.0)
     if b.lod == 2: return
     with b.part('railings'):
-        for e in (-1, 1): q.rail(b, 3.0, m.s1 - 2, e * (HALF - 0.18), 1.2, 3.0, STEEL, base=0.38, rows=(1.0, 0.55))
+        for e in (-1, 1):                                          # (open where the stairs to the bank begin)
+            for u, v in ((3.0, 252.3), (255.2, m.s1 - 2)): q.rail(b, u, v, e * (HALF - 0.18), 1.2, 3.0, STEEL, base=0.38, rows=(1.0, 0.55))
     with b.part('lamps'):
         for s, *oo in LAMPS:
-            for o in oo: x, y, _ = m.line.P(s, o, 0); b.lathe(x, y, [(0.08, z(s) + 0.3), (0.05, z(s) + 4.15), (0.22, z(s) + 4.2), (0.2, z(s) + 4.35), (0, z(s) + 4.4)], STEEL, b.pick(6, 4))
+            for o in oo: x, y, _ = q.line.P(s, max(-11.88, min(11.88, o - mid(s))), 0); b.lathe(x, y, [(0.08, z(s) + 0.3), (0.05, z(s) + 4.15), (0.22, z(s) + 4.2), (0.2, z(s) + 4.35), (0, z(s) + 4.4)], STEEL, b.pick(6, 4))
         for s, o in POLES: x, y, _ = m.line.P(s, o, 0); b.lathe(x, y, [(0.14, z(s) - 0.05), (0.09, z(s) + 10.6), (0, z(s) + 10.72)], STEEL, b.pick(8, 5)); m.beam(b, (s, o - 3.6, z(s) + 6.55), (s, o + 3.6, z(s) + 6.55), 0.07, 0.07, STEEL)

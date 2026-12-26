@@ -10,7 +10,7 @@ Along the bridge: metres from the survey's eastern end of the southern track; ac
 from kit.bridge import Bridge
 
 SUPPORTS = (22.6, 56.6, 90.7, 124.6, 158.7, 192.8)
-OFF_LINE = {'1C110C85': 'the walk was rebuilt in 2022 – 2023; the scan of 2024 has it up to 0.4 m higher at its ends than the line has'}
+OFF_LINE = {'1C110C85': (0.4, 'the walk was rebuilt in 2022 – 2023; the scan of 2024 has it up to 0.4 m higher at its ends than the line has')}
 STONE, BAR = 'rubble', 'concrete'
 LEFT, RIGHT, LEAN = 4.95, 2.25, 0.0305                             # the walls at their upper edge
 SPRING, CROWN, TOP = 628.8, 646.9, 647.9

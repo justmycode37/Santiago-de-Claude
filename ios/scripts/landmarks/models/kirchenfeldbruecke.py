@@ -11,10 +11,11 @@ Own frame: y along the bridge to the old town (north), x to the east; the deck f
 import math
 import numpy as np
 
-IGNORE = [([(-3.3, 118.5), (2.9, 118.5), (2.9, 131), (-3.3, 131)], 538.2, 544, 'a tram stood here when the scan was flown: roof at 540.8, 3.4 m over the rails, pantograph at 543.3'),
+IGNORE = [([(-4.8, 118.5), (2.9, 118.5), (2.9, 136.5), (-4.8, 136.5)], 538.2, 544, 'two trams stood here when the scan was flown: roofs at 540.8 and 541.1, 3.4 m over the rails, pantographs at 543.3 and 543.6'),
+          ([(4.6, 133), (6.1, 133), (6.1, 134.2), (4.6, 134.2)], 539.9, 540.8, 'something 1 m wide at 2.4 to 3 m over the road, only here: a sign or the top of a vehicle'),
           ([(6.2, -99), (9, -99), (9, -95), (6.2, -95)], 533.75, 535, 'twigs of a tree on the bank: a loose cloud over the railing and beside it')]
 IRON, STONE = 'steel', 'concrete'
-END_S, END_N = -107.6, 127.3
+END_S, END_N, HEAD = -107.6, 127.3, 136.2                          # the girders' ends; the land comes up to the deck at 128 m on one side and at 136 m on the other
 MID, BAY = 18.4, 14.3                                            # the middle pier; posts, columns, masts
 PAN = BAY / 8
 PIERS = (MID - 6 * BAY, MID, MID + 6 * BAY)
@@ -23,7 +24,10 @@ NORTH = ((63.05, 482.98, 49.87), (485.67, 45.65), -59.4, 53.0)
 IN, OUT = 5.35, 6.58                                             # a rib, from its inner to its outer face
 
 
-def deck(y): return 534.64 + 0.02257 * y - 7.4e-7 * y * y
+DECK = ((-107.6, 532.195), (-95, 532.45), (-87.4, 532.614), (31.3, 535.25), (56.6, 535.81), (82.7, 536.395), (91.7, 536.595), (117.3, 537.17), (120, 537.25), (126.75, 537.47), (130.5, 537.585), (133.9, 537.655), (136.2, 537.715))
+
+
+def deck(y): return float(np.interp(y, *zip(*DECK)))              # between the survey's three lines, the road's and both tracks', of which none lies more than 4 cm off
 
 
 def build(b):
@@ -48,15 +52,15 @@ def bar(b, path, x0, x1, h0, h1, mat=IRON, ends=True):
     b.rings([r[::-1] for r in R], mat, cap0=mat if ends else None, cap1=mat if ends else None)
 
 
-def line(b, y0, y1, step):
-    n = max(1, round((y1 - y0) / step)); return [(y0 + (y1 - y0) * i / n, deck(y0 + (y1 - y0) * i / n)) for i in range(n + 1)]
+def line(b, y0, y1, step, fine=False):
+    n = max(1, round((y1 - y0) / step)); ys = sorted({y0, y1, *(y0 + (y1 - y0) * i / n for i in range(1, n)), *(y for y, _ in DECK if y0 < y < y1 and fine)}); return [(y, deck(y)) for i, y in enumerate(ys) if i in (0, len(ys) - 1) or y1 - 0.3 > y > y0 + 0.3]
 
 
 # --- deck and girder
 
 def way(b):
     with b.part('deck'):
-        p = line(b, END_S, END_N, b.pick(14.3, 60, 80)); bar(b, p, -6.75, 6.75, b.pick(-0.55, -0.55, -3.2), 0.0, 'paving' if b.lod < 2 else IRON)
+        p = line(b, END_S, END_N, b.pick(14.3, 60, 80), b.lod == 0); bar(b, p, -6.75, 6.75, b.pick(-0.55, -0.55, -3.2), 0.0, 'paving' if b.lod < 2 else IRON); bar(b, line(b, END_N, HEAD, 14.3, b.lod == 0), -6.75, 6.75, -0.55, 0.0, 'paving')
         if b.lod == 2: bar(b, p, -6.65, 6.65, -0.3, 0.03, 'paving', ends=False); return
         for s in (-1, 1): bar(b, p, *sorted((s * 6.72, s * 6.85)), -0.6, 0.12)
         if b.lod: return
@@ -167,7 +171,7 @@ def pier(b, y):
         x, h, z = foot; b.rings([sq(x + 0.05, h + 0.05, z - 9), sq(x, h, z - 0.35), sq(x - 0.35, h - 0.35, z)][:: b.pick(1, 1, 2)], STONE, cap0=STONE, cap1=STONE)
         if base and b.lod < 2: x, h, z, g = base; b.rings([sq(x, h, g), sq(x, h, z), sq(x - 0.5, h - 0.8, z + 0.35)], STONE, cap0=STONE, cap1=STONE)
         if y == MID and b.lod < 2:                                # the abutments
-            for e, s, g in ((END_S, -1, 526.5), (END_N, 1, 523.0)): b.box(-6.9, *sorted((e - s * 0.6, e + s * 1.6))[:1], g, 6.9, *sorted((e - s * 0.6, e + s * 1.6))[1:], deck(e) - 0.46, STONE, bottom=True)
+            for y0, y1, g in ((END_S - 1.6, END_S + 0.6, 526.5), (END_N - 0.6, HEAD - 0.05, 523.0)): b.box(-6.9, y0, g, 6.9, y1, deck(y1) - 0.46, STONE, bottom=True)
 
 
 # --- railings, masts, lamps
@@ -176,8 +180,10 @@ def things(b):
     p = line(b, END_S, END_N, b.pick(BAY, 60))
     with b.part('railing'):
         for s in (-1, 1):
-            for h, w in (((1.06, 0.09), (0.55, 0.05), (0.2, 0.05)) if b.lod == 0 else ((1.02, 0.12),)): bar(b, p, *sorted((s * 6.64 - w / 2, s * 6.64 + w / 2)), h - w / 2, h + w / 2)
+            on = [] if s < 0 else line(b, END_N, HEAD - 2.8, 14.3)[1:]   # (on the right it goes on beside the abutment)
+            for h, w in (((1.06, 0.09), (0.55, 0.05), (0.2, 0.05)) if b.lod == 0 else ((1.02, 0.12),)): bar(b, p + on, *sorted((s * 6.64 - w / 2, s * 6.64 + w / 2)), h - w / 2, h + w / 2)
             if b.lod: continue
+            for y in np.linspace(END_N, HEAD - 2.9, 4)[1:] if on else (): z = deck(y); stick(b, (6.7, y, z), (6.7, y, z + 1.05), 0.09, (1, 0, 0), 0.09)
             bar(b, p, *sorted((s * 4.6, s * 4.7)), 0.55, 0.72)     # the guard beside the road
             n = round((END_N - END_S) / (BAY / 5))
             for i in range(n + 1): y = END_S + 0.1 + (END_N - END_S - 0.2) * i / n; z = deck(y); stick(b, (s * 6.7, y, z), (s * 6.7, y, z + 1.05), 0.09, (s, 0, 0), 0.09); i % 2 or stick(b, (s * 4.6, y, z), (s * 4.6, y, z + 0.6), 0.1, (-s, 0, 0), 0.1)

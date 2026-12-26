@@ -30,13 +30,13 @@ def build(b):
             m.shaft(b, [(q, s - a, s + a, C - w(q), C + w(q)) for q, a in lv], STONE)
         s = PIERS[1]; m.shaft(b, [(None, s - 3.0, s + 3.0, -8.25, 9.0), (536.8, s - 3.0, s + 3.0, -8.15, 8.9), (538.2, s - 2.85, s + 2.85, C - 6.3, C + 6.3)], STONE)
     with b.part('ends'): m.dam(b, m.s0, 0.1, HALF - C, HALF + C, top, STONE, (LEAN, LEAN)); m.dam(b, 234.0, m.s1, HALF - C, HALF + C, top, STONE, (LEAN, LEAN))
-    low = m.along(2, 1); e = low.line.length; at = lambda s: float(low.line.to(*m.line.P(s, 0, 0)[:2])[0][0]); y = low.z
+    low = m.along(2, 1); a, e = low.s0, low.s1; at = lambda s: float(low.line.to(*m.line.P(s, 0, 0)[:2])[0][0]); y = low.z
     with b.part('lower bridge'):
-        low.run(b, low.stations(b, 0, e), lambda s: [(-1.75, y(s) - 0.55), (1.75, y(s) - 0.55), (1.75, y(s)), (-1.75, y(s))], [STONE, STONE, 'paving', STONE]); q = [at(PIERS[0] + 2.4), *(at(s + k * 2.4) for s in PIERS[1:3] for k in (-1, 1)), min(e, at(131.6))]
-        low.arcade(b, [(u, v, 539.4, 542.35) for u, v in zip(q[::2], q[1::2])], 0.0, e, 1.6, 1.6, lambda s: y(s) - 0.5, STONE, n=(10, 6, 3), ends=True)
+        low.run(b, low.stations(b, a, e), lambda s: [(-1.75, y(s) - 0.55), (1.75, y(s) - 0.55), (1.75, y(s)), (-1.75, y(s))], [STONE, STONE, 'paving', STONE]); q = [at(PIERS[0] + 2.4), *(at(s + k * 2.4) for s in PIERS[1:3] for k in (-1, 1)), min(e, at(131.6))]
+        low.arcade(b, [(u, v, 539.4, 542.35) for u, v in zip(q[::2], q[1::2])], a, e, 1.6, 1.6, lambda s: y(s) - 0.5, STONE, n=(10, 6, 3), ends=True)
     if b.lod == 2: return
     with b.part('lower bridge'):
-        for o in (-1.62, 1.62): low.rail(b, 0.3, e - 0.3, o, 1.0, 2.0)
+        for o in (-1.62, 1.62): low.rail(b, a + 0.3, e - 0.3, o, 1.0, 2.0)
     with b.part('masts'):
         lamps = ((5.1, 7.5), (35.6, 7.35), (69.7, 7.5), (103.7, 7.75), (137.7, 7.7), (171.7, 7.65), (205.7, 7.5), (241.0, 7.35))
         for s, h in lamps:

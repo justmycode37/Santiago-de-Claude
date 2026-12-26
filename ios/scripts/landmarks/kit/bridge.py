@@ -10,7 +10,7 @@ import numpy as np
 from . import frame as fr
 
 FILE = fr.HERE.parent.parent / 'Santiago/Resources/Data/Map/bridges.bin'
-AXES = json.loads((fr.HERE / 'axes.json').read_text())            # {landmark: [[longitude, latitude], …]}
+AXES = json.loads((fr.HERE / 'axes.json').read_text())            # {landmark: [[longitude, latitude], …]}; "landmark/1+0": that of its ways 1 and 0 (Bridge.along)
 KINDS = ('rail', 'narrow', 'motorway', 'road', 'lane', 'path', 'stairs', 'tram')
 MARGIN = dict(rail=0.8, narrow=0.6, motorway=0.5, road=0.45, lane=0.35, path=0.15, stairs=0.1, tram=0.3)   # as BridgeMesh: a deck is drawn this much wider than it was measured
 GAUGE = dict(rail=0.7175, narrow=0.5, tram=0.5)
@@ -118,11 +118,16 @@ def eased(p, joined, land):
 
 
 def measured(xy, ways, mean=False):
-    """The axis a bridge was measured along (places in the model's frame) at the height the ways have today (lines; mean: that between them, else that of the nearest), as far as they reach."""
-    a = Line(np.c_[xy, np.zeros(len(xy))]); ss = [s for w in ways for s in a.to(*w.p[:, :2].T)[0]]; ss = sorted({*ss, *(s for s in a.s if min(ss) < s < max(ss))}); ss = [s for i, s in enumerate(ss) if i == 0 or s - ss[i - 1] > 0.05]; rows = []
-    for s in ss:
-        q, r = a.at(s); c = [w.cross(q, r) for w in ways]; rows.append((*q, np.mean([z for _, z in c]) if mean else min(c, key=lambda k: abs(k[0]))[1]))
-    l = Line(rows); l.s = l.s + ss[0]; return l
+    """The axis a bridge was measured along (places in the model's frame) at the height the ways have today (lines; mean: that between them, else that of the nearest one that reaches so far, beyond all of them that of the nearest end). It keeps all its own bends."""
+    a = Line(np.c_[xy, np.zeros(len(xy))]); own = set(map(float, a.s)); ss = []
+    for s in sorted({*own, *(float(s) for w in ways for s in a.to(*w.p[:, :2].T)[0])}):
+        if not ss or s - ss[-1] > 0.05: ss.append(s)
+        elif s in own and ss[-1] not in own: ss[-1] = s
+    def height(s):
+        q, r = a.at(s); c = []
+        for w in ways: o, z = w.cross(q, r); at = float(w.to(*(q + r * o))[0][0]); past = max(0.0, -at, at - w.length); c.append((past if past > 0.02 else 0.0, abs(o), z))
+        return float(np.mean([z for *_, z in c])) if mean else min(c)[2]
+    l = Line([(*a.at(s)[0], height(s)) for s in ss]); l.s = l.s + ss[0]; return l
 
 
 class Bridge:
@@ -158,11 +163,12 @@ class Bridge:
         (s0, j0), (s1, j1) = sorted((float(s), j) for s, j in zip(m.line.to(*m.ways[i][3].p[[0, -1], :2].T)[0], m.ways[i][2])); return s0 - PAST * j0, s1 + PAST * j1
 
     def along(m, *i, at=0.0):
-        """The same bridge measured along another of its ways (or several that go on into each other), which begins at `at`: a walk below it, a second line that leaves it, a road in two pieces."""
+        """The same bridge measured along another of its ways (or several that go on into each other), which begins at `at`: a walk below it, a second line that leaves it, a road in two pieces. axes.json has it, too."""
         import copy
-        q = copy.copy(m); q.line = m.ways[i[0]][3] if len(i) == 1 else Line(np.concatenate([m.ways[k][3].p for k in i]))
+        q = copy.copy(m); w = [m.ways[k][3] for k in i]; own = AXES.get(f"{m.l.get('id')}/{'+'.join(map(str, i))}"); q.line = measured(np.stack(fr.frame(m.l).from_lonlat(*np.array(own).T), 1), w) if own else w[0] if len(w) == 1 else Line(np.concatenate([l.p for l in w]))
+        s = np.concatenate([q.line.to(*l.p[[0, -1], :2].T)[0] for l in w]); q.s0, q.s1 = float(min(s)) + at, float(max(s)) + at
         if at: q.line = copy.copy(q.line); q.line.s = q.line.s + at
-        q.s0, q.s1 = float(q.line.s[0]), float(q.line.s[-1]); return q
+        return q
 
     def aside(m, o, s0=None, s1=None):
         """The same bridge measured along a line o(s) metres to the right of its own, for a body that does not lie quite as the survey's line does. Its places are still counted along the bridge's own line."""

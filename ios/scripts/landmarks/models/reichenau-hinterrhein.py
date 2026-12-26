@@ -9,7 +9,6 @@ Along the bridges: the new one in metres from its western end (Reichenau), acros
 from kit.bridge import Bridge
 
 SUPPORTS = (9.0, 55.2, 118.2, 159.2, 172.0)
-OFF_LINE = {'72F6C197': 'the gangway hangs level between the walls of the old bridge, 6.3 m under its rails, in the scan and in the photos; the survey has it falling from 5.5 to 7.4 m'}
 IRON, NEW, STONE = 'steel', 'concrete', 'rubble'                    # (the new bridge's paint is as light as concrete)
 C = 0.22                                                            # the new trough's middle beside its track
 VS = ((55.2, 8.5, 12.1, 17.4), (118.2, 8.5, 17.4, 12.1), (159.2, 4.6, 6.6, 6.6))   # middle, foot under the rails, how far the legs reach back and on
@@ -43,10 +42,10 @@ def build(b):
 def old(b, m):
     z = m.z; n = round((LAST - FIRST) / P); u = [FIRST + (LAST - FIRST) * i / n for i in range(n + 1)]; up, low = 0.98, 6.3; W = ((-2.17, -1), (1.97, 1))
     with b.part('old line'):                                        # over the road and on its end walls
-        m.deck(b, 3.3, 3.15, 1.5, NEW, kerb=((0.6, 1.0), (0.6, 0.75)), only=(1,), between='ballast', s0=0.0, s1=FIRST - 1.62)
+        m.deck(b, 3.3, 3.15, 1.5, NEW, kerb=((0.6, 1.0), (0.6, 0.75)), only=(1,), between='ballast', s0=m.ends(1)[0], s1=FIRST - 1.62)
         m.dam(b, 45.0, FIRST - 1.0, 3.2, 3.1, lambda s: z(s) - 0.8, STONE)
         m.dam(b, LAST + 0.64, m.s1 - 0.5, 2.9, 2.5, lambda s: z(s) - 0.4, STONE); m.deck(b, 3.0, 2.6, 0.5, STONE, only=(1,), between='ballast', s0=LAST + 0.62, s1=m.ends(1)[1])
-    with b.part('old deck'): m.deck(b, 2.6, 2.45, 0.7, IRON, kerb=(-0.38, 0.8), only=(1,), between='ballast', s0=FIRST - 1.6, s1=LAST + 0.6)
+    with b.part('old deck'): m.deck(b, 2.6, 2.45, 0.7, IRON, kerb=(-0.38, 0.8), only=(1,), between='ballast', s0=FIRST - 1.625, s1=LAST + 0.625)
     with b.part('lattice'):
         for o, e in W:
             for d, t, w in ((0.6, 0.75, 0.2), (5.95, 0.7, 0.2)): m.bar(b, u[0] - 0.3, u[-1] + 0.3, o - w, o + w, -d - t, -d, IRON)
@@ -64,7 +63,7 @@ def old(b, m):
                 m.beam(b, (u[i], W[0][0], z(u[i]) - 6.45), (u[i], W[1][0], z(u[i]) - 6.45), 0.2, 0.3, IRON, caps=False)
                 if b.lod == 0: m.beam(b, (u[i], W[0][0], z(u[i]) - 0.95), (u[i], W[1][0], z(u[i]) - 0.95), 0.2, 0.5, IRON, caps=False)
     with b.part('gangway'):
-        if b.lod < 2: m.bar(b, FIRST - 0.9, LAST + 0.5, -0.72, 0.48, -6.38, -6.28, 'concrete')
+        if b.lod < 2: m.bar(b, FIRST - 0.95, LAST + 0.55, -0.72, 0.48, -6.38, -6.28, 'concrete')
     with b.part('old piers'):
         for s in PIERS:
             m.pier(b, s, z(s) - 7.0, 2.5, 7.0, STONE, lean=(0.04, 0.04), o=-0.1, head=(0.5, 0.12))
