@@ -264,6 +264,80 @@ final class SearchStoreTests: XCTestCase {
         XCTAssertEqual(app.mapPath, [.journeys])
     }
 
+    /// Thun to Bern by Münsingen, tomorrow, and a category opened over it.
+    private struct Over {
+        let start = AppPlace(id: "thun", name: "Thun", coordinate: .init(latitude: 46.7548, longitude: 7.6296), kind: .address)
+        let bern = AppPlace(id: "bern", name: "Bern", coordinate: .init(latitude: 46.949, longitude: 7.439), kind: .address)
+        let via = JourneyVia(place: JourneyEnd(title: "Münsingen", latitude: 46.874, longitude: 7.561), stayS: 600)
+        var at = JourneyTimeQuery.picked(arriveBy: false, AppClock.now.addingTimeInterval(86_400))
+        func cafe(_ id: String, _ lon: Double = 7.4386) -> AppPlace { AppPlace(id: id, name: id, coordinate: .init(latitude: 46.9512, longitude: lon), kind: .address) }
+    }
+    private func openList(over t: Over) throws {
+        app.page = .map
+        (app.from, app.to) = (t.start, t.bern)
+        (app.journeys.query, app.journeys.via) = (t.at, t.via)
+        app.open(.journeys)
+        store.open(try XCTUnwrap(SearchCategories.core.first { $0.query != nil }))
+        XCTAssertNotNil(store.list)
+        XCTAssertFalse(app.isTripOpen)
+    }
+
+    /// Another destination, from a category opened over the trip: "to Bern at eight tomorrow, but to a café there". And then to another one.
+    func testAPlaceOfAListOpenedOverTheTripIsAnotherDestinationOfIt() throws {
+        let t = Over()
+        // chosen while the trip is still there, or after it has ended with its page (`JourneyLinks`)
+        for hasEnded in [false, true] {
+            try openList(over: t)
+            if hasEnded { app.journeys.end() }
+            for cafe in [t.cafe("a"), t.cafe("b", 7.45), t.cafe("c", 7.46)] {
+                store.plan(to: cafe)
+                XCTAssertEqual([app.from?.id, app.to?.id], ["thun", cafe.id])
+                XCTAssertEqual(app.journeys.query, t.at, cafe.id)
+                XCTAssertEqual(app.journeys.via, t.via, cafe.id)
+                XCTAssertEqual(app.path.last, .journeys)
+                // back to the list
+                app.popToRoot()
+                if hasEnded { app.journeys.end() }
+                XCTAssertNotNil(store.list)
+            }
+        }
+        // the list closed, or on another page: a new trip
+        for closes in [true, false] {
+            try openList(over: t)
+            app.journeys.end()
+            if closes { store.closeList() } else { app.page = .now }
+            store.plan(to: t.cafe("a"))
+            XCTAssertEqual([app.from?.id, app.to?.id], [nil, "a"])
+            XCTAssertTrue(app.journeys.query.isNow)
+            XCTAssertNil(app.journeys.via)
+        }
+    }
+
+    /// Home from the app's icon, a shared place, the last way home: from here and now, though a list is open over a trip.
+    func testFromHereIsNoDestinationOfTheTripUnderAList() throws {
+        let t = Over()
+        for hasEnded in [false, true] {
+            try openList(over: t)
+            if hasEnded { app.journeys.end() }
+            store.planFromHere(to: t.cafe("home"))
+            XCTAssertEqual([app.from?.id, app.to?.id], [nil, "home"])
+            XCTAssertTrue(app.journeys.query.isNow)
+            XCTAssertNil(app.journeys.via)
+        }
+    }
+
+    /// The list was left open overnight: nobody wants to leave at eight yesterday.
+    func testATimeThatIsOverIsNowForAPlaceOfTheList() throws {
+        var t = Over()
+        t.at = .picked(arriveBy: false, AppClock.now.addingTimeInterval(-3600))
+        try openList(over: t)
+        app.journeys.end()
+        store.plan(to: t.cafe("a"))
+        XCTAssertEqual([app.from?.id, app.to?.id], ["thun", "a"])
+        XCTAssertTrue(app.journeys.query.isNow)
+        XCTAssertEqual(app.journeys.via, t.via)
+    }
+
     func testAPlaceOfTheListLeavesTheListUnderIt() {
         _ = showList()
         app.page = .map

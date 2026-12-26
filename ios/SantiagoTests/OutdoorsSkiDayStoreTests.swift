@@ -415,7 +415,7 @@ final class OutdoorsSkiDayStoreTests: XCTestCase {
         guard case .known(let open, let closed, isToday: false, let asOf) = s.liftsNow else { return XCTFail("\(String(describing: s.liftsNow))") }
         XCTAssertGreaterThan(open.count, 5)
         XCTAssertEqual(closed, [])
-        XCTAssertEqual(asOf, Self.at("16:10", "2027-01-14"))
+        XCTAssertEqual(asOf, .init(at: Self.at("16:10", "2027-01-14")))
         // nothing else shows them, and no other area is asked about
         XCTAssertFalse(lifts.isOn)
         XCTAssertNil(lifts.openCount(Self.area))
@@ -435,7 +435,7 @@ final class OutdoorsSkiDayStoreTests: XCTestCase {
         world.reported = "2027-01-15T04:50:00+01:00"
         s.checkLifts()
         await wait("the lifts") { s.liftsNow != .asking }
-        XCTAssertEqual(s.liftsNow, .notYet(Self.at("04:50")))
+        XCTAssertEqual(s.liftsNow, .notYet(.init(at: Self.at("04:50"))))
         // (its lift, and those as good beside it)
         let best = Self.stations[1]
         for l in Self.area.lifts where SportGeo.distM(l.bottom, best.at) <= SportGeo.reachM { if let n = l.name { world.states[n] = "closed" } }
@@ -444,7 +444,7 @@ final class OutdoorsSkiDayStoreTests: XCTestCase {
         world.reported = "2027-01-15T09:10:00+01:00"
         s.returned()
         await wait("today's") { if case .known = s.liftsNow { true } else { false } }
-        XCTAssertEqual(s.closedAsOf(try XCTUnwrap(s.choices.first { $0.valley == best })), Self.at("09:10"))
+        XCTAssertEqual(s.closedAsOf(try XCTUnwrap(s.choices.first { $0.valley == best })), .init(at: Self.at("09:10")))
         XCTAssertEqual(s.ranked.last?.valley, best)
         XCTAssertEqual(s.chosen?.valley, Self.stations[0])
         XCTAssertNil(s.closedAsOf(try XCTUnwrap(s.chosen)))
