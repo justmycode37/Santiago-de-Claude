@@ -84,7 +84,7 @@ private struct StepWords: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(verbatim: [now.distance, now.title].compactMap { $0 }.joined(separator: " · ")).font(.headline).lineLimit(2).minimumScaleFactor(0.8)
+            text([now.distance, now.title].compactMap { $0 }.joined(separator: " · ")).font(.headline).lineLimit(2).minimumScaleFactor(0.8)
             if isStale { line(words.stale) } else {
                 if now.badge != nil || now.detail != nil {
                     HStack(spacing: 6) {
@@ -97,8 +97,10 @@ private struct StepWords: View {
         }
     }
 
+    /// A line of parts, in the order of the app's language.
+    private func text(_ s: String) -> Text { Text(verbatim: LineOrder.line(s, isRightToLeft: words.isRightToLeft == true)) }
     private func line(_ s: String, color: Color? = nil) -> some View {
-        Text(verbatim: s).font(.subheadline).foregroundStyle(color.map(AnyShapeStyle.init) ?? AnyShapeStyle(.secondary)).lineLimit(1).minimumScaleFactor(0.8)
+        text(s).font(.subheadline).foregroundStyle(color.map(AnyShapeStyle.init) ?? AnyShapeStyle(.secondary)).lineLimit(1).minimumScaleFactor(0.8)
     }
 }
 

@@ -48,7 +48,7 @@ are fetched when chosen. A change shows at once, without a restart.
   write `Text("…")`; `SourcesTests` finds the ones forgotten. A word from a table: `AppText.string(key)`. Names, line numbers and
   diagnostics: `Text(verbatim:)`.
 - A line of parts ("IC 1 · Platform 7", "Platform 7 → 5"): `Text(line:)`. In Arabic and Hebrew it keeps the order of its parts, whatever letters it
-  begins with (`Core/Model/LineOrder`); the text itself stays without marks. Where it may need two lines, `PartsText`: no dot is left at the end of one.
+  begins with (`SantiagoShared/Model/LineOrder`); the text itself stays without marks. Where it may need two lines, `PartsText`: no dot is left at the end of one.
   `check-strings.mjs` finds a `Text(verbatim:)` that puts such a line together on the spot; one that comes ready from a model it cannot see.
 - A delay ("+3 min"): `SwissTime.delay` or `shortDelay`, in the widgets `SignedNumber`; a floor ("−1"): `QuayText.level`, `StationLabels.signed`. In Arabic and Hebrew they keep the sign with its number;
   for VoiceOver `SignedNumber.spoken` takes the marks out again.

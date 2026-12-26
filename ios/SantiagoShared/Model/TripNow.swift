@@ -67,4 +67,6 @@ nonisolated struct TripNowWords: Codable, Hashable, Sendable {
     /// Shown once nothing new has come for a while.
     var stale: String
     var arrival: String
+    /// They are of a language written from right to left; nil in an activity begun by an earlier version.
+    var isRightToLeft: Bool?
 }

@@ -5,7 +5,8 @@
 //   new             a text of the code that is not in the catalog yet (build, then build-string-catalog.mjs); also one with values and one
 //                   handed on by a function of the app's (swift-texts.mjs). Whether a value is "%@" or "%lld", only the compiler knows.
 //   list            app-strings.json (what the other languages are made from) has other texts than the catalog
-//   order           a line of parts ("IC 1 · Platform 7", "7 → 5") in Text(verbatim:): Text(line:) or PartsText keeps its order in Arabic
+//   order           a line of parts ("IC 1 · Platform 7", "7 → 5") in Text(verbatim:): Text(line:) or PartsText keeps its order in Arabic,
+//                   outside the app LineOrder.line
 //   kind            what a place on the map is called (src/map-layers.ts) is not in the catalog
 //   untranslated    a text without German, French or Italian (or without its form for one or for many)
 //   values          a value to fill in ("%@", "%lld") missing, one too many, or of another kind at its place
@@ -84,7 +85,7 @@ if (!process.argv[2]) {
       .map((f) => ({ file: `${d}/${f.replaceAll("\\", "/")}`, code: readFileSync(join(app, "..", d, f), "utf8").replaceAll("\r\n", "\n") })));
   for (const { text, file, line } of texts(sources))
     if (!known.has(text) && !same(text.replaceAll(VALUE, "%@"))) found.add(`new: ${JSON.stringify(text).replaceAll("\\u0001", "\\(…)")} (${file}:${line})`);
-  for (const { file: f, code: swift } of sources.filter((s) => s.file.startsWith("Santiago/"))) {
+  for (const { file: f, code: swift } of sources) {
     const code = swift.replace(/^[ \t]*\/\/.*$/gm, "");
     // (only what is put together on the spot; a dot alone is no line, and VoiceOver reads without an order on the screen)
     for (const m of code.matchAll(/(?<!\baccessibility\w*\()\bText\(verbatim: /g)) {

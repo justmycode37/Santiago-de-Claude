@@ -2,10 +2,10 @@ import Foundation
 
 /// The order of a line of parts ("IC 1 · Platform 7") in a language written from right to left. The system takes the direction of a line
 /// from its first letter, so one that began with "IC 1" ran the other way than the line above it, and a change "7 → 5" was read as
-/// from 5 to 7. The invisible marks of Unicode (UAX #9) say what belongs together. `Text(line:)` shows a line this way; the texts themselves
+/// from 5 to 7. The invisible marks of Unicode (UAX #9) say what belongs together. The app's `Text(line:)` shows a line this way; the texts themselves
 /// stay without marks, as they are searched, compared and parted.
 nonisolated enum LineOrder {
-    static func line(_ s: String, isRightToLeft: Bool = AppText.language.isRightToLeft) -> String {
+    static func line(_ s: String, isRightToLeft: Bool) -> String {
         guard isRightToLeft, s.contains("· ") || s.contains(" → ") || s.contains(" – ") else { return s }
         return s.components(separatedBy: "\n").map(row).joined(separator: "\n")
     }

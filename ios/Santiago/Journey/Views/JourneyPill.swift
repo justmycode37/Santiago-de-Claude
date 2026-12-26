@@ -1,13 +1,15 @@
 import SwiftUI
 
 /// The bar at the top while a trip is under way (index.html `#jPill`): back, when it leaves, the trip as a slim line in the colours of
-/// its rides with your place on it, and when it arrives. On glass, where the trip's card was.
+/// its rides with your place on it, and when it arrives. A card where the trip's own was.
 ///
-///     JourneyPill(line: line, at: line.time(at: tracking.share), onBack: { … }, onOpen: { … })
+///     JourneyPill(line: line, at: line.time(at: tracking.share), isByPosition: tracking.isByPosition, onBack: { … }, onOpen: { … })
 struct JourneyPill: View {
     let line: TripLine
-    /// Where you are, as a time on the trip (Unix seconds).
-    let at: Double
+    /// Where you are, as a time on the trip (Unix seconds), and whether GPS says so.
+    let at: Double, isByPosition: Bool
+    /// The ride whose vehicle the map goes along with, counted from the first (0): its line is thicker.
+    var followed: Int?
     /// nil: there is nothing to go back to.
     let onBack: (() -> Void)?
     let onOpen: () -> Void
@@ -18,23 +20,18 @@ struct JourneyPill: View {
     private var shownAt: Double { at >= line.arrival ? at : (at / 10).rounded(.down) * 10 }
 
     var body: some View {
-        HStack(spacing: 2) {
+        HStack(spacing: 8) {
             if let onBack {
-                Button(action: onBack) {
-                    Image(systemName: "chevron.backward").font(.system(size: 18, weight: .medium)).foregroundStyle(.primary).frame(width: 44, height: 44).contentShape(Circle())
-                }
-                .buttonStyle(PressFade())
-                .accessibilityLabel("Back")
+                Button(action: onBack) { Icon(WebIcon.Bar.back, size: 19).frame(width: 44, height: 44).contentShape(Circle()) }
+                    .buttonStyle(PressFade())
+                    .accessibilityLabel("Back")
+                    .padding(.trailing, 4)
             }
             Button(action: onOpen) {
-                HStack(spacing: 10) {
+                HStack(spacing: 8) {
                     time(line.departure)
-                    TripLineView(line: line, at: shownAt).frame(height: 40).animation(still ? nil : .smooth, value: shownAt)
-                    HStack(alignment: .firstTextBaseline, spacing: 3) {
-                        time(line.arrival)
-                        if line.late > 0 { Text(verbatim: SwissTime.shortDelay(line.late)).font(.caption.bold().monospacedDigit()).fixedSize() }
-                    }
-                    .foregroundStyle(line.late > 0 ? Palette.alert : .primary)
+                    TripLineView(line: line, at: shownAt, isByPosition: isByPosition, followed: followed).animation(still ? nil : .smooth, value: shownAt)
+                    time(line.arrival).foregroundStyle(line.late > 0 ? Palette.alert : Palette.barText)
                 }
                 .frame(height: 54)
                 .contentShape(Rectangle())
@@ -46,11 +43,17 @@ struct JourneyPill: View {
             .accessibilityValue(Text(verbatim: spoken))
             .accessibilityHint("Shows the whole journey")
         }
-        .padding(.leading, onBack == nil ? 18 : 5)
-        .padding(.trailing, 18)
-        .glassEffect(.regular, in: .rect(cornerRadius: 27, style: .circular))
+        .foregroundStyle(Palette.barText)
+        .padding(.leading, onBack == nil ? 13 : 5)
+        .padding(.trailing, 5)
+        .surface(Palette.sheetBg, in: RoundedRectangle(cornerRadius: 18, style: .circular), shadow: Self.shadow)
         .dynamicTypeSize(...DynamicTypeSize.xxLarge) // (one line; the times are large in the sheet as well)
     }
+
+    /// 0 8px 30px rgba(0,0,0,.18), 0 0 0 .5px var(--hair)
+    private static let shadow = WebShadow(light: [drop, .init(x: 0, y: 0, blur: 0, spread: 0.5, color: 0x3C3C43, opacity: 0.12)],
+                                          dark: [drop, .init(x: 0, y: 0, blur: 0, spread: 0.5, color: 0xFFFFFF, opacity: 0.1)])
+    private static let drop = WebShadow.Layer(x: 0, y: 8, blur: 30, spread: 0, color: 0x000000, opacity: 0.18)
 
     /// How late it is, and its lines.
     private var spoken: String {
@@ -58,64 +61,67 @@ struct JourneyPill: View {
     }
     private func clock(_ t: Double) -> String { SwissTime.clock(UInt32(max(0, t))) }
     private func time(_ t: Double) -> some View {
-        Text(verbatim: clock(t)).font(.callout.bold().monospacedDigit()).fixedSize().contentTransition(.numericText())
+        Text(verbatim: clock(t)).type(17, 600, tracking: -0.17).monospacedDigit().fixedSize().contentTransition(.numericText()).padding(.horizontal, 4)
     }
 }
 
-/// The slim line: rides in their colours with their names over them, dots for the ways between, what lies behind you pale.
+/// The slim line: rides in their colours with their names over them and a round end at each stop, dots for the ways between, what lies behind you pale.
 private struct TripLineView: View, Animatable {
     let line: TripLine
     var at: Double
+    let isByPosition: Bool, followed: Int?
     var animatableData: Double { get { at } set { at = newValue } }
 
     @Environment(\.layoutDirection) private var direction
+    @ScaledMetric(relativeTo: .body) private var unit = 1.0
 
-    private static let pad: CGFloat = 5, y: CGFloat = 27
+    /// The line's height, that of the names' baseline, and how far the traveller's dot reaches past the ends (a canvas cuts off what is outside).
+    private static let y: CGFloat = 33, nameY: CGFloat = 21, over: CGFloat = 10, pale = 0.32
 
     var body: some View {
         Canvas { screen, size in
             // (from right to left the line is mirrored, its names are not)
-            let isMirrored = direction == .rightToLeft
+            let isMirrored = direction == .rightToLeft, width = max(0, size.width - Self.over * 2)
             var context = screen
             if isMirrored { context.translateBy(x: size.width, y: 0); context.scaleBy(x: -1, y: 1) }
-            let spans = line.spans(width: max(0, size.width - Self.pad * 2)), here = Self.pad + line.place(of: at, in: spans)
-            draw(spans, clip: CGRect(x: here, y: 0, width: size.width, height: size.height), opacity: 1, context)
-            draw(spans, clip: CGRect(x: 0, y: 0, width: here, height: size.height), opacity: 0.35, context)
-            for (p, s) in zip(line.parts, spans) {
+            context.translateBy(x: Self.over, y: 0)
+            let art = line.art(width: width), here = line.here(at: at, in: art, width: width)
+            draw(art, clip: CGRect(x: -Self.over, y: 0, width: here + Self.over, height: size.height), opacity: Self.pale, context)
+            draw(art, clip: CGRect(x: here, y: 0, width: max(0, width + Self.over - here), height: size.height), opacity: 1, context)
+            for (p, s) in zip(line.parts, art.spans) {
                 guard let l = p.line else { continue }
-                let name = screen.resolve(Text(verbatim: l.label).font(.caption2.weight(.semibold)).foregroundStyle(.primary))
+                let name = screen.resolve(Text(verbatim: l.label).font(.web(13 * unit, 700)).tracking(0.13 * unit).foregroundStyle(Palette.barText))
                 guard name.measure(in: size).width <= s.to - s.from + 8 else { continue }
                 var c = screen
-                c.opacity = at >= p.end ? 0.35 : 1
-                let middle = Self.pad + (s.from + s.to) / 2
-                c.draw(name, at: CGPoint(x: isMirrored ? size.width - middle : middle, y: 11))
+                c.opacity = at >= p.end ? Self.pale : 1
+                let middle = Self.over + (s.from + s.to) / 2
+                c.draw(name, at: CGPoint(x: isMirrored ? size.width - middle : middle, y: Self.nameY - name.firstBaseline(in: size)), anchor: .top)
             }
-            if at > line.departure, at < line.arrival {
-                func ball(_ r: CGFloat) -> Path { Path(ellipseIn: CGRect(x: here - r, y: Self.y - r, width: r * 2, height: r * 2)) }
-                context.fill(ball(10), with: .color(Palette.accent.opacity(0.22)))
-                context.fill(ball(6.5), with: .color(.white))
-                context.fill(ball(4.5), with: .color(Palette.accent))
+            if line.showsTraveller(at: at, isByPosition: isByPosition) {
+                context.fill(ring(here, 9), with: .color(Palette.you.opacity(0.18)))
+                context.fill(ring(here, 5), with: .color(Palette.you))
+                context.stroke(ring(here, 5), with: .color(Palette.barBg), lineWidth: 2.5)
             }
         }
+        .padding(.horizontal, -Self.over)
     }
 
-    private func draw(_ spans: [TripLine.Span], clip: CGRect, opacity: Double, _ context: GraphicsContext) {
+    private func ring(_ x: CGFloat, _ r: CGFloat) -> Path { Path(ellipseIn: CGRect(x: x - r, y: Self.y - r, width: r * 2, height: r * 2)) }
+
+    private func draw(_ art: TripLine.Art, clip: CGRect, opacity: Double, _ context: GraphicsContext) {
         var c = context
         c.opacity = opacity
         c.clip(to: Path(clip))
-        for (n, (part, s)) in zip(line.parts, spans).enumerated() {
-            let a = Self.pad + s.from, b = Self.pad + s.to
-            if let l = part.line {
-                var p = Path()
-                p.move(to: CGPoint(x: n == 0 ? a : a + 3, y: Self.y))
-                p.addLine(to: CGPoint(x: max(a + 3, n == line.parts.count - 1 ? b : b - 3), y: Self.y))
-                c.stroke(p, with: .color(LineColors.color(for: l).stroke), style: StrokeStyle(lineWidth: 6, lineCap: .round))
-            } else {
-                let from = a + 5, to = b - 5, count = max(1, Int(max(0, to - from) / 8) + 1), first = (from + to) / 2 - CGFloat(count - 1) * 4
-                for k in 0..<count {
-                    c.fill(Path(ellipseIn: CGRect(x: first + CGFloat(k) * 8 - 2, y: Self.y - 2, width: 4, height: 4)), with: .color(.secondary))
-                }
+        // (one picture made pale: where a stop lies on its line that does not show through)
+        c.drawLayer { c in
+            for (n, r) in art.rides.enumerated() {
+                guard let l = line.parts[r.part].line else { continue }
+                let p = Path { $0.move(to: CGPoint(x: r.from, y: Self.y)); $0.addLine(to: CGPoint(x: r.to, y: Self.y)) }
+                c.stroke(p, with: .color(LineColors.color(for: l).stroke), style: StrokeStyle(lineWidth: n == followed ? 7 : 5, lineCap: .round))
             }
+            for x in art.stops { c.fill(ring(x, 4.2), with: .color(Palette.barText)) }
+            for x in art.dots { c.fill(ring(x, 2.5), with: .color(Palette.barText)) }
+            if let start = art.spans.first { c.stroke(ring(start.from, 3.6), with: .color(Palette.barText), lineWidth: 2) }
         }
     }
 }

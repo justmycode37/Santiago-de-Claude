@@ -22,8 +22,13 @@ nonisolated extension Text {
     init(_ key: LocalizedStringKey, comment: StaticString? = nil) { self.init(key, tableName: nil, bundle: AppText.bundle, comment: comment) }
 }
 
+nonisolated extension LineOrder {
+    /// In the language of the app.
+    static func line(_ s: String) -> String { line(s, isRightToLeft: AppText.language.isRightToLeft) }
+}
+
 nonisolated extension Text {
-    /// A line of parts ("IC 1 · Platform 7"): in Arabic and Hebrew too in the order it was put together (Core/Model/LineOrder.swift).
+    /// A line of parts ("IC 1 · Platform 7"): in Arabic and Hebrew too in the order it was put together (SantiagoShared/Model/LineOrder.swift).
     init(line: String) { self.init(verbatim: LineOrder.line(line)) }
 }
 

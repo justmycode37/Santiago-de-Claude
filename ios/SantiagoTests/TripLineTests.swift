@@ -49,6 +49,33 @@ final class TripLineTests: XCTestCase {
         XCTAssertEqual(walk.place(of: 300, in: walk.spans(width: 100)), 50)
     }
 
+    /// `drawBarArt` of src/app/pill.ts.
+    func testWhatIsDrawnOfIt() {
+        let t = trip, art = t.art(width: 312), s = art.spans
+        XCTAssertEqual([s.first?.from, s.last?.to], [6, 306])
+        XCTAssertEqual(art.rides, [.init(part: 1, from: s[1].from + 4, to: s[1].to - 4), .init(part: 3, from: s[3].from + 4, to: s[3].to - 4)])
+        XCTAssertEqual(art.stops, [s[1].from + 4, s[1].to - 4, s[3].from + 4, s[3].to - 4, 306], "a round end at each stop, and at the end")
+        // each way between has a dot at least, and they are 8 apart around its middle (of the first and the last the free part's)
+        for (n, middle) in [(0, (s[0].from + s[0].to) / 2 + 2), (2, (s[2].from + s[2].to) / 2), (4, (s[4].from + s[4].to) / 2 - 2)] {
+            let dots = art.dots.filter { $0 > s[n].from && $0 < s[n].to }
+            XCTAssertFalse(dots.isEmpty)
+            XCTAssertEqual(Double(dots.reduce(0, +)) / Double(dots.count), Double(middle), accuracy: 0.001)
+            for (a, b) in zip(dots, dots.dropFirst()) { XCTAssertEqual(Double(b - a), 8, accuracy: 0.001) }
+        }
+        // a ride alone fills it
+        let one = TripLine(departure: 0, arrival: 600, rides: [(ic, 0, 600)]).art(width: 100)
+        XCTAssertEqual(one.rides, [.init(part: 0, from: 6, to: 94)])
+        XCTAssertEqual([one.stops, one.dots], [[94], []])
+    }
+
+    func testWhereTheTravellerIsOnIt() {
+        let t = trip, art = t.art(width: 312)
+        XCTAssertEqual([240, 4380].map { t.here(at: $0, in: art, width: 312) }, [0, 312], "at the edge before it, past it afterwards")
+        XCTAssertEqual(Double(t.here(at: 1500, in: art, width: 312)), Double(art.spans[1].from + art.spans[1].to) / 2, accuracy: 0.001)
+        XCTAssertEqual([240, 241, 4379, 4380].map { t.showsTraveller(at: $0, isByPosition: false) }, [false, true, true, false])
+        XCTAssertEqual([240, 4380].map { t.showsTraveller(at: $0, isByPosition: true) }, [true, false], "with a position already at the start")
+    }
+
     func testAShareOfItAsATime() {
         XCTAssertEqual(trip.time(at: 0), 240)
         XCTAssertEqual(trip.time(at: 0.5), 2310)

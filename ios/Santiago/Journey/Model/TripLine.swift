@@ -65,6 +65,43 @@ nonisolated struct TripLine: Equatable, Sendable {
         let p = parts[i], s = spans[i]
         return p.end > p.start ? s.from + (s.to - s.from) * max(0, time - p.start) / (p.end - p.start) : s.to
     }
+
+    // MARK: As it is drawn
+
+    /// So much is free on both sides of the line, for the marks at its ends.
+    static let pad: CGFloat = 6
+    /// What is drawn on `width` points (`drawBarArt`), in points from the leading edge.
+    struct Art: Equatable, Sendable {
+        struct Ride: Equatable, Sendable { var part: Int, from: CGFloat, to: CGFloat }
+        var spans: [Span]
+        /// The rides' lines, a little shorter than their parts where they change.
+        var rides: [Ride] = []
+        /// A round end at each stop where they get on or off, and where the trip ends.
+        var stops: [CGFloat] = []
+        /// The ways between, dotted.
+        var dots: [CGFloat] = []
+    }
+    func art(width: CGFloat) -> Art {
+        var art = Art(spans: spans(width: max(0, width - Self.pad * 2)).map { Span(from: $0.from + Self.pad, to: $0.to + Self.pad) })
+        for (n, s) in art.spans.enumerated() {
+            let isFirst = n == 0, isLast = n == parts.count - 1
+            if parts[n].line != nil {
+                let from = isFirst ? s.from : s.from + 4, to = max(from, isLast ? s.to : s.to - 4)
+                art.rides.append(.init(part: n, from: from, to: to))
+                if !isFirst { art.stops.append(from) }
+                if !isLast { art.stops.append(to) }
+            } else {
+                let from = s.from + (isFirst ? 10 : 6), to = s.to - (isLast ? 10 : 6), count = max(1, Int(max(0, to - from) / 8) + 1)
+                art.dots += (0..<count).map { (from + to) / 2 + (CGFloat($0) - CGFloat(count - 1) / 2) * 8 }
+            }
+        }
+        if let end = art.spans.last { art.stops.append(end.to) }
+        return art
+    }
+    /// Where the traveller is on it: at its edge before the trip, and past it afterwards.
+    func here(at time: Double, in art: Art, width: CGFloat) -> CGFloat { time <= departure ? 0 : time >= arrival ? width : place(of: time, in: art.spans) }
+    /// The dot of where they are is there on the way, and with a position already at its start.
+    func showsTraveller(at time: Double, isByPosition: Bool) -> Bool { time < arrival && (isByPosition || time > departure) }
 }
 
 nonisolated extension TripLine {
