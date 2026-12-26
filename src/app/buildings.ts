@@ -353,6 +353,9 @@ export const LOOKS = look13 ? CLAY_LOOKS : {
   light: { wall: [0.925, 0.918, 0.905], roof: [0.83, 0.815, 0.795], ground: [0.95, 0.945, 0.93], station: 0.84 },
   dark: { wall: [0.25, 0.275, 0.335], roof: [0.17, 0.185, 0.225], ground: [0.12, 0.13, 0.16], station: 1.5 },
 } as const;
+/** Over the photo in the new look: plaster and roofs of the tone the photos have in the middle of a village, in both themes (the iPhone takes each roof's from the photo itself). */
+const ON_PHOTO = { wall: [0.71, 0.7, 0.67], roof: [0.63, 0.6, 0.57], ground: [0.45, 0.46, 0.41], station: 1.05 } as const;
+export const lookNow = () => (look13 && document.documentElement.dataset.mapView === 'satellite' ? ON_PHOTO : LOOKS[currentTheme()]);
 export function program(g: WebGL2RenderingContext, vs: string, fs: string, uniforms: string[]): Program {
   const p = g.createProgram()!;
   let built = false;
@@ -550,7 +553,7 @@ function drawMask(g: WebGL2RenderingContext, args: maplibregl.CustomRenderMethod
 }
 function draw(g: WebGL2RenderingContext) {
   if (!S.prog || !S.seeProg || !S.frame.length) return;
-  const now = performance.now(), look = LOOKS[currentTheme()], middle = centerLL(), r = radius(), cam = eye();
+  const now = performance.now(), look = lookNow(), middle = centerLL(), r = radius(), cam = eye();
   glCaps(g, [g.DEPTH_TEST], [g.BLEND, g.CULL_FACE, g.STENCIL_TEST]);
   g.depthMask(true);
   let rising = false, crossed = 0;

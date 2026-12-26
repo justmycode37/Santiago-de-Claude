@@ -3,9 +3,8 @@ import * as maplibregl from 'maplibre-gl';
 import { map, transportSource } from './map.ts';
 import { overDraped } from './terrain.ts';
 import { LAYER as XRAY_LAYER } from './xray.ts';
-import { LAYER as BUILDINGS_LAYER, LIT, LOOKS, RISE_MS, ease, eye, mul, program, risen, type Program } from './buildings.ts';
+import { LAYER as BUILDINGS_LAYER, LIT, RISE_MS, ease, eye, lookNow, mul, program, risen, type Program } from './buildings.ts';
 import { BRIDGE_ZOOM, TILTED, deckOf, drawBridgesWith, groundAt as ground, setBridges, terrainGen, view3D, type View3D } from './vehicle-3d.ts';
-import { currentTheme } from '../theme.ts';
 import { EQUATOR_M, M_PER_DEG, kxAt, mercX, mercY, pointAtKm, segAt, tileLat, tileLng, tilesInBox } from '../geo.ts';
 import { mercatorLngLat, mercatorMetres } from '../building-tiles.ts';
 import { ROAD_CLASSES } from '../live-lines.ts';
@@ -248,7 +247,7 @@ function prepare(g: WebGL2RenderingContext) {
 }
 function draw(g: WebGL2RenderingContext, args: maplibregl.CustomRenderMethodInput) {
   if (!prog || (!frame.length && !stale.length)) return;
-  const look = LOOKS[currentTheme()], cam = eye(), c = map.getCenter(), cx = mercX(c.lng), cy = mercY(c.lat);
+  const look = lookNow(), cam = eye(), c = map.getCenter(), cx = mercX(c.lng), cy = mercY(c.lat);
   const main = args.defaultProjectionData.mainMatrix, lift = risen(BRIDGE_ZOOM), now = performance.now(), u = prog.u;
   g.enable(g.DEPTH_TEST);
   g.depthMask(true);
