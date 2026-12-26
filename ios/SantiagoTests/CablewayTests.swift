@@ -145,7 +145,7 @@ struct CablewayTests {
         for a in m.beams[Int(mast.boxes.lowerBound)..<Int(mast.boxes.upperBound)].map(Self.ends) where simd_distance(a.a.xy, a.b.xy) > 3 && abs(along(a.a) - along(a.b)) < 0.2 { #expect(abs(a.a.z - a.b.z) < 0.05) }
     }
 
-    /// Each leg of a tower has its own footing, half a metre above the land that was measured under it and 4 m into that: on real land, one tower on a steep slope and one on the rim of a cliff, and that all towers of the file have been measured.
+    /// Each leg of a tower has its own footing, half a metre above the land that was measured under it and 4 m into that: on real land, one tower on a steep slope, and that all towers of the file have been measured. A mast at a cliff stands on its rim (Wolfenschiessen - Brändlen, whose head is over the edge).
     @Test func everyLegOfATowerStandsOnItsOwnLand() throws {
         let file = try #require(CablewayFile.whole), feet = Self.feet, index = CablewayIndex(file, feet: feet)
         var towers = 0, wrong: [String] = []
@@ -175,9 +175,9 @@ struct CablewayTests {
                 tops.append(at.z)
                 offs.append(abs(at.z - land))
             }
-            // (between places 2.5 m apart steep land is known to some 2 m. On the cliff's rim some of them stand over the edge, as high as the others)
+            // (between places 2.5 m apart steep land is known to some 2 m)
             let apart = (tops.max() ?? 0) - (tops.min() ?? 0)
-            #expect(tops.count == 4 && (name == "steep" ? offs.allSatisfy { $0 < 2.6 } && apart > 20 : (offs.min() ?? 9) < 2.6 && apart < 3), "\(name): \(tops) \(offs)")
+            #expect(offs.allSatisfy { $0 < 2.6 } && (name == "steep" ? tops.count == 4 && apart > 20 : tops.count == 1), "\(name): \(tops) \(offs)")
         }
     }
 

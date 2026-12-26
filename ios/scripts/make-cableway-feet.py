@@ -14,7 +14,7 @@ from swiss_land import degrees
 FILE = src.ROOT / "ios/Santiago/Resources/Data/Map/cableway-feet.txt"
 CORNERS = [(-1, -1), (1, -1), (1, 1), (-1, 1)]
 UP, DOWN, STEP = 24, 48, 4  # metres from the land in the middle in which a leg's foot is looked for
-MOST = 22  # metres one leg is longer than another at most: the next to steepest tower's (Gant - Hohtälli)
+MOST = 22  # metres two legs of one tower end apart at most (Gant - Hohtälli: 21.5): more is a tower over the edge of a cliff, whose foot is in the wrong place
 
 
 def towers(lines):
@@ -57,8 +57,7 @@ def meet(all_):
     high, *_ = first(np.tile(np.arange(-UP, DOWN + 1.0, STEP), (len(legs), 1)))
     high, a, b = first(high[:, None] + np.arange(0, STEP + 1.0))
     feet = -(high + a / (a - b)).reshape(-1, 4)
-    # (at the rim of a cliff a place that is known to some metres puts a leg over the edge: it stands on the rim as the others do)
-    for f in feet: f[f < f.max() - MOST] = f[f >= f.max() - MOST].min()
+    if over_ := [t[3] for t, f in zip(all_, feet) if np.ptp(f) > MOST]: raise SystemExit(f"A leg is over the edge of a cliff: {over_}")
     return feet
 
 
