@@ -1614,7 +1614,8 @@ final class LiveSessionTests: XCTestCase {
             guard let list = lists(in: window).max(by: { $0.contentSize.height < $1.contentSize.height }) else { return nil }
             let edge = list.convert(list.bounds, to: nil).minY + list.adjustedContentInset.top, all = VoiceOverTree.frames(in: window)
             guard let row = all.first(where: { $0.name == station || $0.name.hasPrefix(station + ",") })?.frame else { return nil }
-            return all.filter { $0.name == "Bus" }.map(\.frame.minY).min { abs($0 - row.minY) < abs($1 - row.minY) }.map { $0 - edge }
+            // (the ring is drawn with the strip, 28 points round the middle of its sign, which is what has a frame)
+            return all.filter { $0.name == "Bus" }.map { $0.frame.midY - 14 }.min { abs($0 - row.minY) < abs($1 - row.minY) }.map { $0 - edge }
         }
         var last: CGFloat?, same = 0
         for _ in 0..<100 where same < 6 {
