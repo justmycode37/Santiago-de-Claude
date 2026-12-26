@@ -20,8 +20,10 @@ actor GroundDrawing {
         private(set) var left: [Int32: Parts] = [:], open: [Int32: Parts] = [:]
         /// Which ends of a way's lines are at a bridge that is drawn for itself: for each line 1 for its first, 2 for its last, added up.
         private(set) var ends: [Int32: [UInt8]] = [:]
-        /// Where the front of a tunnel cuts a way: it keeps its round end, which lies in the opening.
+        /// Where the front of a tunnel cuts a way: it keeps its round end, of which only the half before the front is painted.
         private var fronts: Set<SIMD2<Int32>> = []
+        /// The fronts a way ends at, by its number; those of its open part by `~` of that.
+        private(set) var walls: [Int32: [TunnelGround.Wall]] = [:]
         private var isLookedAt = false
         init(_ t: VectorTile) { tile = t }
 
@@ -38,6 +40,17 @@ actor GroundDrawing {
             defer { if let layer = tile.layers["transportation"] { lookAtEnds(layer, decks, key) } }
             let cuts = decks.cuts(in: key), mouths = tunnels.map { TunnelGround($0, in: GroundPages.rect(key)) }
             guard let layer = tile.layers["transportation"], !cuts.isEmpty || mouths?.isEmpty == false else { return }
+            let all = mouths?.walls(on: key, layer.extent) ?? []
+            /// The fronts one of these lines ends at.
+            func note(_ k: Int32, _ lines: some Sequence<Range<Int>>, of points: [SIMD2<Int32>]) {
+                guard !all.isEmpty else { return }
+                var some: [TunnelGround.Wall] = []
+                for r in lines where r.count > 1 {
+                    let (a, b) = (r.lowerBound, r.upperBound - 1)
+                    some += all.filter { $0.ends(points[a], from: points[a + 1]) || $0.ends(points[b], from: points[b - 1]) }
+                }
+                if !some.isEmpty { walls[k] = some }
+            }
             for (k, f) in layer.features.enumerated() where f.kind == .line {
                 let kind = layer.value(f, "brunnel")
                 if kind == .text("bridge") { continue }
@@ -68,7 +81,7 @@ actor GroundDrawing {
                         for p in isOpen { add(p, of: r, to: &free) }
                         for p in TunnelGround.without([0...Double(max(0, r.count - 1))], TunnelGround.joined(isOpen + behind)) { add(p, of: r, to: &rest); keep(p, behind, rest) }
                     }
-                    if isCut { (left[Int32(k)], open[Int32(k)]) = (rest, free) }
+                    if isCut { (left[Int32(k)], open[Int32(k)]) = (rest, free); note(~Int32(k), free.lines, of: free.points) }
                     continue
                 }
                 let ways = GroundDrawing.ways(f, layer)
@@ -77,7 +90,7 @@ actor GroundDrawing {
                     isCut = isCut || parts != nil || !inside.isEmpty
                     for p in TunnelGround.without(parts ?? [0...Double(max(0, r.count - 1))], inside) { add(p, of: r, to: &rest); keep(p, inside, rest) }
                 }
-                if isCut { left[Int32(k)] = rest }
+                if isCut { left[Int32(k)] = rest; note(Int32(k), rest.lines, of: rest.points) } else { note(Int32(k), layer.lines[f.lines], of: layer.points) }
             }
         }
 
@@ -319,6 +332,12 @@ actor GroundDrawing {
                             let short = Self.shortened(from, lines, ends, by: width / 2 / scale)
                             (from, lines) = (short.points, short.lines[...])
                         }
+                        // (at a front a way ends as that does: not with a round end on the land behind it)
+                        let walls = isWay && !l.isArea && l.cap == "round" ? read.walls[n] : nil, was = (lineStateSet, lastStrokeColor, lastLineWidth, lastDash)
+                        if let walls {
+                            c.saveGState()
+                            for w in walls { Self.clip(c, SIMD2(w.at.x * scale - cornerX, w.at.y * scale - cornerY), w.inward, width + 2, page: fullD) }
+                        }
                         c.beginPath()
                         let soft = bend > 0.7 ? CGMutablePath() : nil
                         for points in lines {
@@ -350,10 +369,23 @@ actor GroundDrawing {
                             if dashBuf != lastDash { c.setLineDash(phase: 0, lengths: dashBuf); lastDash = dashBuf }
                             c.strokePath()
                         }
+                        if walls != nil { c.restoreGState(); (lineStateSet, lastStrokeColor, lastLineWidth, lastDash) = was }
                     }
                 }
             }
         }
+    }
+
+    /// Nothing is painted right behind a front, over the width of a way: that is a line's round end.
+    /// - Parameters:
+    ///   - at, inward: pixels from the page's north-west corner, and the way in across the front
+    private static func clip(_ c: CGContext, _ at: SIMD2<Double>, _ inward: SIMD2<Double>, _ width: Double, page: Double) {
+        let side = SIMD2(-inward.y, inward.x) * width * 1.5, deep = inward * width
+        c.beginPath()
+        c.addRect(CGRect(x: 0, y: 0, width: page, height: page))
+        c.addLines(between: [at - side, at + side, at + side + deep, at - side + deep].map { CGPoint(x: $0.x, y: $0.y) })
+        c.closePath()
+        c.clip(using: .evenOdd)
     }
 
     private static func buildTakes(_ l: GroundStyle.Layer, layer: VectorTile.Layer, read: Read, zoom: Double, hasOpen: Bool) -> [Int32] {

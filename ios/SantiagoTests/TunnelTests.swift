@@ -511,6 +511,43 @@ struct TunnelTests {
         #expect(TunnelGround.joined([2...3, 0...1, 0.5...1.5]) == [0...1.5, 2...3])
     }
 
+    /// What is painted of a way ends along the front, whether it is cut there or ends some metres before it: a round end lay on the land behind the wall.
+    @Test func aWayEndsFlatAtTheFront() async throws {
+        let json = ##"{"layers":[{"id":"road","type":"line","source":"base","source-layer":"transportation","filter":["==",["geometry-type"],"LineString"],"layout":{"line-cap":"round"},"paint":{"line-width":20,"line-color":"#ff0000"}}]}"##
+        let style = try GroundStyle(Data(json.utf8)), size = GroundPages.full * GroundPages.full * 4, middle = CLLocationCoordinate2D(latitude: 46.8, longitude: 8.2), frame = LocalFrame(middle)
+        let key = BridgeIndex.key(middle, 14), page = BridgeIndex.key(middle, 18), tile = GroundPages.rect(key), r = GroundPages.rect(page)
+        let decks = try BridgeTests.index([BridgeTests.Piece(way: 2, width: 12, line: [SIMD3(5000.0, 5000, 500), SIMD3(5050, 5000, 500)])])
+        let tunnels = TunnelIndex(try #require(TunnelFile(try Self.file([Front()]))))
+        /// Whether the way is painted so many metres to the north of the front and to the east of its middle, when it comes from the south up to `end`.
+        func isPainted(_ end: Double, _ tunnels: TunnelIndex?, _ places: [SIMD2<Double>]) async throws -> [Bool] {
+            func unit(_ m: SIMD2<Double>) -> (Int, Int) {
+                let x = (frame.x + m.x * frame.metre - tile.west) / tile.width * 4096, y = (frame.y - m.y * frame.metre - tile.north) / tile.height * 4096
+                return (Int(x.rounded()), Int(y.rounded()))
+            }
+            let a = unit(SIMD2(0, -60)), b = unit(SIMD2(0, end)), line = [a, (0, (b.1 - a.1) / 2), (0, b.1 - a.1 - (b.1 - a.1) / 2)]
+            let blob = try #require(try VectorSource(name: "base").decode(GroundStyleTests.tile("class", "motorway", line: line), key)), m = GroundMaker.Memory(to: .allocate(byteCount: size, alignment: 16))
+            defer { m.to.deallocate() }
+            memset(m.to, 0, size)
+            _ = await GroundDrawing([false: style]).map(page, dark: false, decks: decks, tunnels: tunnels, base: blob, relief: nil, m)
+            let px = m.to.bindMemory(to: UInt32.self, capacity: size / 4), side = Double(GroundPages.side)
+            return places.map { q in
+                let x = (frame.x + q.x * frame.metre - r.west) / r.width * side + Double(GroundPages.margin), y = (frame.y - q.y * frame.metre - r.north) / r.height * side + Double(GroundPages.margin)
+                let v = px[Int(y) * GroundPages.full + Int(x)]
+                return v >> 16 & 0xff > 128 && v & 0xff < 64
+            }
+        }
+        // (some 8.6 m wide, so its round end reaches 4.3 m further than the way does; the tile knows places to 0.4 m)
+        let places = [SIMD2(0.0, -1.2), SIMD2(3, -1.2), SIMD2(0, 1), SIMD2(0, 3.4)]
+        #expect(try await isPainted(5, nil, places) == [true, true, true, true])
+        #expect(try await isPainted(5, tunnels, places) == [true, true, false, false])
+        #expect(try await isPainted(-1.5, nil, places) == [true, true, true, false])
+        #expect(try await isPainted(-1.5, tunnels, places) == [true, true, false, false])
+        // (what ends there and comes from the other side is another way)
+        let wall = try #require(TunnelGround(tunnels, in: tile).walls(on: key, 4096).first), at = SIMD2<Int32>(wall.at.rounded())
+        #expect(wall.ends(at, from: at &+ SIMD2(0, 40)) && wall.ends(at &+ SIMD2(0, 10), from: at &+ SIMD2(3, 60)))
+        #expect(!wall.ends(at, from: at &- SIMD2(0, 40)) && !wall.ends(at, from: at &+ SIMD2(40, 0)) && !wall.ends(at &+ SIMD2(0, 40), from: at &+ SIMD2(0, 90)) && !wall.ends(at &+ SIMD2(30, 0), from: at &+ SIMD2(30, 40)))
+    }
+
     /// Who goes through a short tunnel or an underpass stands on its floor, and who crosses over it does not.
     @Test func whoGoesThroughIsBelow() throws {
         // From the south 20 m, and from a mouth 48 m further north 20 m back: 8 m between them the file does not have. Another whose other end nobody knows.
@@ -633,6 +670,62 @@ struct TunnelTests {
     }
 
     // MARK: The picture
+
+    /// A tube's lining looks inwards all over: from outside it is not drawn (`TunnelShader`).
+    @Test func theLiningLooksInwards() throws {
+        let index = TunnelIndex(try #require(TunnelFile(try Self.file([Front(), Front(lon: 8.2005, holes: [Hole(kind: 3, wide: 9, high: 4.6)])])))), key = BridgeIndex.key(CLLocationCoordinate2D(latitude: 46.8, longitude: 8.2), TunnelIndex.level)
+        let m = TunnelMesh(index, key), axes: [[SIMD3<Double>]] = index.file.fronts.map { f in
+            let own = LocalFrame(f.place), h = index.file.holes[f.holes.lowerBound]
+            return index.file.points[h.line].map { SIMD3((own.x - m.frame.x) / m.frame.metre + $0.x, (m.frame.y - own.y) / m.frame.metre + $0.y, f.sea + $0.z + h.high / 2) }
+        }
+        func away(_ p: SIMD3<Double>) -> Double {
+            axes.flatMap { line in zip(line, line.dropFirst()).map { a, b in let d = b - a, t = max(0, min(1, simd_dot(p - a, d) / simd_length_squared(d))); return simd_distance(p, a + d * t) } }.min() ?? .infinity
+        }
+        var some = 0
+        for v in m.vertices where v.tone == TunnelMesh.lining | TunnelMesh.inside {
+            let p = SIMD3(Double(v.x), Double(v.y), Double(v.z)) * m.step + SIMD3(0, 0, m.base), n = SIMD3(Double(v.nx), Double(v.ny), Double(v.nz)) / 127
+            // (the dark end looks along the tube, back to the front)
+            #expect(away(p + n * 0.3) < away(p) + 0.01)
+            some += 1
+        }
+        #expect(some > 100)
+    }
+
+    /// Land over a tube has the light of the slope it lies in; where the front's own wall was, that of what is there now.
+    @Test func movedLandKeepsItsLight() throws {
+        let frame = LocalFrame(CLLocationCoordinate2D(latitude: 46.8, longitude: 8.2)), square = [SIMD2(0.0, 0), SIMD2(10, 0), SIMD2(10, 10), SIMD2(0, 10)]
+        func lean(_ was: SIMD2<Double>, _ keeps: Double, _ slope: SIMD2<Double> = .zero) throws -> SIMD2<Double> { try #require(LandCut(most: nil, least: 700, frame, square, slope: slope, keeps: keeps)).lean(was) }
+        let level = try lean(SIMD2(0.3, 0.2), 0), kept = try lean(SIMD2(0.3, 0.2), 0.6), under = try lean(SIMD2(0.9, 0), 0.15), over = try lean(SIMD2(0.9, 0), 0.6)
+        #expect(level == .zero && kept == SIMD2(0.3, 0.2))
+        #expect(simd_length(under) < 0.03 && simd_length(over) < 0.41)
+        // (a way in that climbs to the north looks to the south)
+        let climbs = try lean(.zero, 0, SIMD2(0, 0.1)), same = try lean(SIMD2(0, -0.1), 0.15, SIMD2(0, 0.1))
+        #expect(simd_distance(climbs, SIMD2(0, -0.0995)) < 1e-3 && simd_distance(same, SIMD2(0, -0.1)) < 1e-9)
+    }
+
+    /// From above and behind nothing dark is seen where a tube's crown is higher than the land.
+    @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func aTubeIsNotSeenThroughTheLand() async throws {
+        let index = TunnelIndex(try #require(TunnelFile(try Self.file([Front()])))), folder = FileManager.default.temporaryDirectory.appending(path: "tunnel-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        // (the land behind the front is lower than the tube is high)
+        let level = LandTests.tile(4, low: 690, high: 710) { _, _ in 703 }
+        let feed = TileFeed(folder: folder, fetch: { url in url.path.hasSuffix(".terrain") ? (level, 200) : (Data(), url.path.hasSuffix(".json") ? 200 : 404) })
+        let part = TunnelPart { index }, land = LandPart()
+        let p = try #require(await WorldPicture(feed: feed) { r in r.add(land); r.add(part) })
+        p.renderer.context.isSeen = true
+        /// How many places in the picture's middle are as dark as a tube's inside.
+        func dark(_ bearing: Double) async throws -> Int {
+            let camera = p.camera(46.80006, 8.2, 18.6, 60, bearing)
+            let isThere = await p.rest(camera, within: 60) { part.numbers.drawn == 1 && land.isThere }
+            #expect(isThere)
+            // (until it is there for good)
+            for _ in 0..<40 { await p.draw(camera); try await Task.sleep(for: .milliseconds(20)) }
+            let some = (0..<70).flatMap { i in (0..<80).map { j in CGPoint(x: 60 + 4 * i, y: 200 + 6 * j) } }
+            return p.colours(some).count { simd_reduce_max($0) < 0.5 }
+        }
+        let (behind, before) = (try await dark(180), try await dark(0))
+        #expect(behind == 0 && before > 5, "\(behind) dark places from behind, \(before) from before it")
+    }
 
     /// The part builds, draws a square once it is made, in one call, and gives its memory back.
     @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func aMouthIsDrawn() async throws {

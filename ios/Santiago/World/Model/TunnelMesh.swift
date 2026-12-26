@@ -22,7 +22,8 @@ nonisolated struct TunnelMesh {
         /// Decimetres above the floor; inside, how far in.
         var high: Int16
     }
-    static let wall: UInt8 = 8, earth: UInt8 = 9, inside: UInt8 = 16
+    /// `lining`: a tube's inside, which is only seen from inside: from above its crown would come through the land that lies thinly over it. `roof`: a gallery's.
+    static let wall: UInt8 = 8, earth: UInt8 = 9, lining: UInt8 = 10, roof: UInt8 = 11, inside: UInt8 = 16
 
     let frame: LocalFrame
     /// Metres above the sea of the square's middle, and of a vertex's unit.
@@ -184,7 +185,7 @@ nonisolated struct TunnelMesh {
                 }
                 func corner(_ s: Section, _ i: Int) -> Corner {
                     let r = Self.unit(s.right), n = lie(i)
-                    return Corner(p: s.p + s.right * ring[i].x + up * ring[i].y, n: r * n.x + up * n.y, tone: Self.wall | Self.inside, beside: 0, edge: 0, high: s.along * faster)
+                    return Corner(p: s.p + s.right * ring[i].x + up * ring[i].y, n: r * n.x + up * n.y, tone: Self.lining | Self.inside, beside: 0, edge: 0, high: s.along * faster)
                 }
                 add([corner(a, k - 1), corner(b, k - 1), corner(b, k), corner(a, k)])
             }
@@ -202,7 +203,7 @@ nonisolated struct TunnelMesh {
         // Where it ends, for whoever looks in, it is dark.
         guard !h.isThrough, let end = some.last else { return }
         let n = Self.unit(SIMD3(-end.right.y, end.right.x, 0)), first = corners.count
-        for q in ring { put(Corner(p: end.p + end.right * q.x + up * q.y, n: -n, tone: Self.wall | Self.inside, beside: 0, edge: 0, high: long * faster)) }
+        for q in ring { put(Corner(p: end.p + end.right * q.x + up * q.y, n: -n, tone: Self.lining | Self.inside, beside: 0, edge: 0, high: long * faster)) }
         for k in 1..<ring.count - 1 { indices += [UInt32(first), UInt32(first + k), UInt32(first + k + 1)] }
     }
 
@@ -249,7 +250,7 @@ nonisolated struct TunnelMesh {
         for (a, b) in zip(some, some.dropFirst()) {
             let (al, ar, bl, br) = (edge(a, true), edge(a, false), edge(b, true), edge(b, false)), top = [at(al, a.floor + a.leftUp), at(ar, a.floor + a.rightUp), at(br, b.floor + b.rightUp), at(bl, b.floor + b.leftUp)]
             let n = simd_cross(top[2] - top[0], top[3] - top[1])
-            add(top.map { Corner(p: $0, n: Self.unit(n.z < 0 ? -n : n), tone: Self.earth, beside: 0, edge: 0, high: 5) })
+            add(top.map { Corner(p: $0, n: Self.unit(n.z < 0 ? -n : n), tone: Self.roof, beside: 0, edge: 0, high: 5) })
             func inner(_ p: SIMD3<Double>, _ n: SIMD3<Double>, _ inside: Double) -> Corner { Corner(p: p, n: n, tone: Self.wall | Self.inside, beside: 0, edge: 0, high: inside) }
             add([inner(at(a.left, a.floor + r.high), -up, deep), inner(at(a.right, a.floor + r.high), -up, deep), inner(at(b.right, b.floor + r.high), -up, deep), inner(at(b.left, b.floor + r.high), -up, deep)])
             for isLeft in [true, false] {
