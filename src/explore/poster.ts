@@ -137,9 +137,9 @@ export function fitName(card: HTMLElement): void {
   name.classList.remove('one');
   name.style.setProperty('--fit', '.86');
 }
-/** A suggestion on its photo; a tap opens it. It stays the same element while its words and its photo change, so that nothing flickers. */
 /** Tells the frame up to where a photo lies under its sidebar, whose words are white there. */
 export const photoArea = () => h('i', 'look-cover');
+/** A suggestion on its photo; a tap opens it. It stays the same element while its words and its photo change, so that nothing flickers. */
 export class Card {
   readonly el: HTMLButtonElement;
   readonly words = h('span', 'ex-words');

@@ -191,7 +191,8 @@ export function start(host: HTMLElement) {
   const under = () => {
     underFrame ||= requestAnimationFrame(() => {
       underFrame = 0;
-      if (currentPage() === 'explore') root.dataset.under = document.elementsFromPoint(40, 36).some((e) => e.matches('.look-explore .ex-photo')) ? 'photo' : 'page';
+      const b = document.querySelector('.look-menu-btn')?.getBoundingClientRect();
+      if (currentPage() === 'explore' && b) root.dataset.under = document.elementsFromPoint(b.x + b.width / 2, b.y + b.height / 2).some((e) => e.matches('.look-explore .ex-photo')) ? 'photo' : 'page';
       // (the sidebar asks at every scroll what is under it: here something else has come there)
       host.dispatchEvent(new CustomEvent('scroll', { detail: 'under' }));
     });
@@ -218,6 +219,8 @@ export function start(host: HTMLElement) {
   new MutationObserver(look).observe(root, { attributes: true, attributeFilter: ['data-busy', 'data-page'] });
   new MutationObserver(look).observe(over, { attributes: true, attributeFilter: ['hidden'] });
   document.addEventListener('visibilitychange', look);
+  // (another language comes into the words later: they are fitted once more)
+  new MutationObserver((l) => new Set(l.map((m) => m.target.parentElement?.closest<HTMLElement>('.ex-card, .ex-hero'))).forEach((c) => c && fitName(c))).observe(host, { subtree: true, characterData: true });
   setInterval(() => stack.at(-1)?.over.tick?.(), 20_000);
   host.append(page, over);
 }
