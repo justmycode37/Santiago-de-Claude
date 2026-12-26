@@ -183,8 +183,7 @@ jobs:
           set -o pipefail
           git worktree add --detach base-src "$BASE_REF"
           if [ ! -f base-src/ios/Santiago/App/StartBench.swift ]; then
-            echo "Applying passive StartBench measurement shim to $BASE_REF (zero behavior change)..."
-            git -C base-src apply "$PWD/ios/scripts/bench-base-shim.patch"
+            echo "Base $BASE_REF has no StartBench; cannot be measured." >&2; exit 1
           fi
           mkdir -p dd-base base-app
           cp -R dd/SourcePackages dd-base/SourcePackages

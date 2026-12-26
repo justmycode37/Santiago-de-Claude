@@ -192,7 +192,17 @@ def warmup_launch(sim, timeout_s=15):
     time.sleep(0.2)
 
 
+def require_start_bench(app_path, label):
+    exe = os.path.join(app_path, "Santiago")
+    if not os.path.isfile(exe):
+        sys.exit(f"{label} ({app_path}) has no executable.")
+    with open(exe, "rb") as f:
+        if b"santiago.start-bench" not in f.read():
+            sys.exit(f"{label} has no StartBench and cannot be measured.")
+
+
 def seed_warm_state(sim, app_path, cache_backup_dir, defaults_backup_path, timeout_s=75):
+    require_start_bench(app_path, app_path)
     sh(["xcrun", "simctl", "uninstall", sim, BUNDLE_ID], check=False)
     install_app(sim, app_path)
     data = container_dir(sim)

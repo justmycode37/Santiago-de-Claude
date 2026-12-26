@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs the exact same Release-build iOS Simulator A/B launch & map-open benchmark locally
-# (Base ref with passive StartBench shim vs current HEAD), cleanly separated into:
+# (Base ref vs current HEAD), cleanly separated into:
 #   Phase 1 (--build-only): builds BOTH Release simulator .app bundles first (removing
 #                           DerivedData intermediates afterward to keep disk free).
 #   Phase 2 (--measure-only): boots a fresh simulator and runs alternating A/B Warm, Cold,
@@ -15,7 +15,7 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-BASE_REF="67e5fcf29"
+BASE_REF="native-ios-dev"
 ROUNDS=10
 EARLY_ROUNDS=5
 OUT_DIR="/tmp/santiago-bench-start"
@@ -127,7 +127,7 @@ build_one() {
     -destination 'generic/platform=iOS Simulator' \
     ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=YES \
     COMPILER_INDEX_STORE_ENABLE=NO DEBUG_INFORMATION_FORMAT=dwarf \
-    "${fast_args[@]}" \
+    ${fast_args[@]+"${fast_args[@]}"} \
     'SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) SANTIAGO_START_BENCH' build > "$log_file" 2>&1 \
     || { { grep -E "error:" "$log_file" || true; } | sort -u | sed -n '1,60p' >&2; exit 1; }
   { grep -E "\.swift.*warning:" "$log_file" || true; } | sort -u | sed -n '1,20p'
@@ -152,13 +152,13 @@ if (( DO_BUILD == 1 )); then
     rm -rf "$OUT_DIR/dd-head"
   fi
 
-  # 2) Build Base Release (applying passive StartBench shim when absent)
+  # 2) Build Base Release
   if (( DO_BUILD_BASE == 1 )); then
     rm -rf "$BASE_WT"
     git -C "$REPO_ROOT" worktree add --detach "$BASE_WT" "$BASE_REF"
     if [[ ! -f "$BASE_WT/ios/Santiago/App/StartBench.swift" ]]; then
-      echo "Applying passive StartBench measurement shim to $BASE_REF (zero behavior change)..."
-      git -C "$BASE_WT" apply "$REPO_ROOT/ios/scripts/bench-base-shim.patch"
+      echo "Base $BASE_REF has no StartBench; cannot be measured." >&2
+      exit 1
     fi
     build_one "Base ($BASE_REF)" \
       "$BASE_WT/ios/Santiago.xcodeproj" \
