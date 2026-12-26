@@ -402,7 +402,7 @@ private nonisolated struct Cutter {
     /// - Parameter t: the piece it is a part of
     private mutating func add(_ a: Int32, _ b: Int32, _ c: Int32, _ t: Piece) {
         let i = Int32(pieces.count), box = box(a, b, c)
-        pieces.append(Piece(a: a, b: b, c: c, root: t.root, next: pieces[Int(t.root)].next, isStep: t.isStep))
+        pieces.append(Piece(a: a, b: b, c: c, root: t.root, next: pieces[Int(t.root)].next, isHidden: t.isHidden, isStep: t.isStep))
         pieces[Int(t.root)].next = i
         boxes.append(box)
     }
