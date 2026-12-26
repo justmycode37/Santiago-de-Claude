@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Makes `bridges-known.json`: what Wikipedia's tables on Swiss bridges and Wikidata (CC0) say about how each is built, for `bridge_build.py`. One line for each bridge: its name, the page that says so, place (longitude, latitude),
-then what is given of: structure, whether that stands over the deck, whether it has a roof, metres of length, width, longest span, number of openings, metres of height, of its beams' or truss's depth, of its arch's rise.
+then what is given of: structure, whether that stands over the deck, whether it has a roof, metres of length, width, longest span, number of openings, metres of height, of its beams' or truss's depth, of its arch's rise; of a
+few the width of every opening, one after the other from the western end (`spans`).
 Only figures are taken, no text. A page without a place, or that says nothing of how the bridge is built, is left out.
 
 Usage: python ios/scripts/make-known-bridges.py [--cache folder]        (asks slowly, for Wikipedia refuses quick ones: some 3 minutes)
@@ -13,6 +14,16 @@ BRIDGES = "?b wdt:P17 wd:Q39; wdt:P31/wdt:P279* wd:Q12280"
 PAGES = f"SELECT ?b ?a ?w WHERE {{ {BRIDGES}. ?a schema:about ?b; schema:isPartOf ?w. VALUES ?w {{<https://de.wikipedia.org/> <https://fr.wikipedia.org/>}} }}"
 FACTS = f"SELECT ?b ?name ?place ?length ?height ?width ?spans WHERE {{ {BRIDGES}; wdt:P625 ?place. OPTIONAL{{?b rdfs:label ?name. FILTER(LANG(?name)='de')}} OPTIONAL{{?b wdt:P2043 ?length}} OPTIONAL{{?b wdt:P2048 ?height}} OPTIONAL{{?b wdt:P2049 ?width}} OPTIONAL{{?b wdt:P1314 ?spans}} }}"
 FIELDS = ("structure", "above", "roofed", "length", "width", "span", "openings", "height", "depth", "rise")
+# What the same pages say in their text only, and their tables not at all or otherwise (read on 26 December 2026).
+SAID = {"Holzbrücke Bad Säckingen": {"openings": 7}, "Wiesener Viadukt": {"span": 55.0}, "Soliser Viadukt": {"span": 42.0}, "Sitterviadukt (Südostbahn)": {"openings": 12},
+        "Aarebrücke Felsenau–Koblenz": {"openings": 2, "above": True}, "Jonction-Viadukt": {"openings": 3}, "Pont sur le Rhône (Evouettes)": {"openings": 9}, "Hochrheinbrücke": {"openings": 3},
+        "Rheinbrücke Koblenz–Waldshut": {"openings": 3}, "Rheinbrücke Zurzach–Rheinheim": {"openings": 3}, "Rheinbrücke Kaiserstuhl–Hohentengen": {"openings": 2}, "Viaduc de Grandfey": {"openings": 7},
+        "Gmündertobelbrücke": {"span": 79.0, "openings": 7}, "Halenbrücke": {"openings": 5}, "Hundwilertobelbrücke (1925)": {"openings": 10}, "Rheinbrücke Eglisau": {"openings": 3}, "Rheinbrücke Rüdlingen": {"openings": 4},
+        "Kanderviadukt": {"span": 25.0, "openings": 11}, "Viadukt Combe Maran": {"span": 16.0, "openings": 12}, "Chauderon-Brücke": {"span": 28.75, "openings": 6}, "Eisenbahnbrücke Hemishofen": {"openings": 4},
+        "Rheinfelder Brücke": {"openings": 3}, "Reussbrücke Rottenschwil–Unterlunkhofen": {"openings": 2}, "Passerella della Torretta": {"openings": 4}, "Weiermattbrücke": {"openings": 8}}
+ROWS = [("Biaschina-Viadukt, on the valley's side", "https://de.wikipedia.org/wiki/Biaschina-Viadukt", [8.85816, 46.4201], [62, 140, 160, 140, 85, 58]),
+        ("Biaschina-Viadukt, on the mountain's side", "https://de.wikipedia.org/wiki/Biaschina-Viadukt", [8.85799, 46.42007], [62, 140, 160, 140, 78]),
+        ("Dreirosenbrücke", "https://de.wikipedia.org/wiki/Dreirosenbrücke", [7.584722, 47.570833], [84, 105, 77])]
 WORDS = {"ein": 1, "eine": 1, "zwei": 2, "drei": 3, "vier": 4, "fünf": 5, "sechs": 6, "sieben": 7, "acht": 8, "neun": 9, "zehn": 10, "elf": 11, "zwölf": 12}
 
 
@@ -118,7 +129,9 @@ def main(cache):
             lon, lat = map(float, x["place"]["value"][6:-1].split())
             rows[item] = [x.get("name", {}).get("value", item), f"https://www.wikidata.org/wiki/{item}", round(lon, 6), round(lat, 6), row]
     good = sorted((r for r in rows.values() if r[4][0] or r[4][5] or r[4][6]), key=lambda r: (-(r[4][3] or 0), r[0]))
-    out = [{"name": n, "source": s, "at": [lon, lat], **{k: v for k, v in zip(FIELDS, row) if v not in (None, False)}} for n, s, lon, lat, row in good]
+    out = [{"name": n, "source": s, "at": [lon, lat], **{k: v for k, v in zip(FIELDS, row) if v not in (None, False)}, **SAID.get(n, {})} for n, s, lon, lat, row in good]
+    if lacks := set(SAID) - {r["name"] for r in out}: raise SystemExit(f"no page for {lacks}")
+    out += [{"name": n, "source": s, "at": at, "spans": spans} for n, s, at, spans in ROWS]
     OUT.write_text("[\n" + ",\n".join(json.dumps(r, ensure_ascii=False) for r in out) + "\n]\n")
     print(f"{len(out)} bridges; " + ", ".join(f"{sum(k in r for r in out)} {k}" for k in FIELDS))
     print(collections.Counter(r.get("structure") for r in out).most_common())
