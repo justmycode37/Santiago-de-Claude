@@ -36,6 +36,7 @@ import { followCamOn, pauseFollowCam } from './follow-cam.ts';
 import { closeLine, followsRide, stopFollowing, toggleRide, vehicleFollowing } from './vehicle-follow.ts';
 import { barTargets } from '../geom2d.ts';
 import { entriesNoted, joinPlanned, journeyShown, planOpened, restoreDropped, restored, restoring, stepLayer, tripLayer, tripOpened } from './journey-nav.ts';
+import { mapSpace } from './map-space.ts';
 import { nowMs, toNow } from '../now.ts';
 import { fromSwiss, swissDate } from '../swiss-time.ts';
 import type { Meta } from '../gen/kante/v1/engine_pb.js';
@@ -456,8 +457,8 @@ export function mapPadding() {
   if (bodyCls.contains('home-open') && !bodyCls.contains('journey-mode')) return { top: 0, bottom: 0, left: 0, right: 0, ...map.getPadding() };
   const hgt = window.innerHeight, top = Math.max(56, topUiBottom()) + 40;
   const covered = bodyCls.contains('journey-mode') ? Math.max(0, hgt - sheet.y) : placeView.covered;
-  const bottom = Math.max(40, Math.min(covered + 64, hgt - top - 76)), side = window.innerWidth >= 700 && (covered || placeView.side) ? 444 : 48;
-  return { top, bottom: Math.max(side > 48 ? 40 : bottom, mapBarSpace() + 12), left: side, right: 48 };
+  const bottom = Math.max(40, Math.min(covered + 64, hgt - top - 76)), side = window.innerWidth >= 700 && (covered || placeView.side) ? mapSpace.sheet : mapSpace.side;
+  return { top, bottom: Math.max(side > 48 ? 40 : bottom, mapBarSpace() + 12, mapSpace.foot), left: side, right: 48 };
 }
 const FLIGHT_ZOOMS = 3, LOOK_THERE_MS = 500, NEAR_PX = 28, CLEAR_PX = 16;
 const boundsOf = (coords: LngLat[]) => coords.reduce((bb, c) => bb.extend(c), new maplibregl.LngLatBounds(coords[0], coords[0]));

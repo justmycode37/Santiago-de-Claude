@@ -46,6 +46,8 @@ speed set in one tab and an access need set in the other are both kept. `tools/t
 | `app-settings` | `settings-store.ts` | The settings (JSON; `walkChanges: true` marks the current meaning of the change minutes) |
 | `event-preferences` | `settings-store.ts` | Event tags from before the settings had them; read once, when no settings are kept |
 | `theme` | `theme.ts` | `light` or `dark` picked in Settings; none: the system's. Reset removes it |
+| `look` | `src/inline/look.ts` | `13` after `?look=13`; `?look=old` removes it ([look-13.md](look-13.md)) |
+| `look-vehicles` | `src/shell/look-settings.ts` | `on` while the new look switched the live vehicles on (they go off again with the old look), `own` if they were on already |
 | `timeMode` | `src/app/trip-ends.ts` | `arr` when the time sheet was last used for an arrival. Reset removes it |
 | `app-language` | `translate.ts` | The app's language |
 | `app-translations` | `translate.ts` | Translations fetched, of one language |
