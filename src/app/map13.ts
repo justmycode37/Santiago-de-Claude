@@ -1,5 +1,6 @@
 // What the map gets with the new look (?look=13), loaded beside its style: the ground's colours, the signs, the camera in 3D, the credit that fades.
 import type { LayerSpecification, StyleSpecification } from 'maplibre-gl';
+import { load } from '../lazy.ts';
 import { map } from './map.ts';
 import * as camera from './map13-camera.ts';
 import * as credit from './map13-credit.ts';
@@ -17,6 +18,13 @@ export function start() {
   pace.start(map);
   map.on('terrain', plans);
   map.on('style.load', ownNames);
+  map.on('idle', trees);
+}
+/** Trees come last, once the map and its first houses stand. */
+function trees() {
+  if (!map.getTerrain() || !map.getLayer('buildings')) return;
+  map.off('idle', trees);
+  load(import.meta.url, () => import('./map13-trees.ts')).then((m) => m.start()).catch((e: unknown) => console.warn(e));
 }
 type Glyphs = { entries: Record<string, { glyphs: Record<string, Record<string, unknown>> } | undefined>; _getAndCacheGlyphsPromise?(stack: string, id: string, variant: string): Promise<unknown>; _drawGlyph?(entry: unknown, stack: string, id: string): Promise<unknown> };
 /** The app's own names are drawn with the device's typeface, as MapLibre draws Chinese: without this it would first ask swisstopo for a font of that name, and then do the same. */
