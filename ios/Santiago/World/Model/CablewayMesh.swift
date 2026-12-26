@@ -23,12 +23,17 @@ nonisolated struct CablewayMesh: Sendable {
         static let near: UInt8 = 128, tall: UInt8 = 64
         /// Of a drag lift or a ropeway for goods: from nearer still.
         static let slim: UInt8 = 32
+        /// The corners all of it lies between.
+        var box: (low: SIMD3<Float>, high: SIMD3<Float>) {
+            let a = SIMD3(ax, ay, az), b = SIMD3(bx, by, bz), room = SIMD3<Float>(repeating: Float(Self.fine) * (Float(max(wideA, wideB)) + Float(max(thickA, thickB))))
+            return (simd_min(a, b) - room, simd_max(a, b) + room)
+        }
     }
     enum Tone: UInt8, Sendable { case steel, concrete, dark }
 
     /// One support, or what stands at an end: which beams it is made of.
     struct Mast: Sendable {
-        /// Its middle, its foot and its head as `Beam` has them, and how far it reaches from the middle.
+        /// Its middle, its lowest and its highest place as `Beam` has them, and how far any of its bars reaches to the east, west, north or south.
         var x: Float, y: Float, low: Float, high: Float, wide: Float
         /// Metres it is seen from.
         var reach: Float
@@ -56,6 +61,8 @@ nonisolated struct CablewayMesh: Sendable {
     /// One cableway: all of it lies between two corners, and what of the lists is its own.
     struct Line: Sendable {
         var low: SIMD3<Float>, high: SIMD3<Float>
+        /// Which one of the index it is.
+        var number: Int
         var masts: Range<Int>, ropes: Range<Int>
         /// Chunks of the one line it is from afar, in the middle between its ropes.
         var mark: Range<Int>
@@ -72,36 +79,57 @@ nonisolated struct CablewayMesh: Sendable {
     let base: Double
     private(set) var beams: [Beam] = [], masts: [Mast] = [], corners: [Corner] = [], chunks: [Chunk] = [], lines: [Line] = []
 
-    /// Metres every foot goes into the ground as it was measured: the drawn land is off by less than that wherever one can see it.
-    static let deep = 4.0
+    /// Metres every foot goes into the ground as it was measured: the drawn land is off by less than that wherever one can see it, and on a steep slope the land at a mast's lower side is up to 6 m lower than in its middle.
+    static let deep = 8.0
+    /// The same of a tower's leg, whose own land is known (`CablewayFeet`).
+    static let footing = 4.0
 
     /// - Parameters:
     ///   - lines: those of the index, by their numbers
     ///   - far: others, of which only the line is needed that they are from afar
-    init(_ index: CablewayIndex, _ lines: [Int], far: [Int] = [], round frame: LocalFrame) {
+    ///   - halls: those of the index that stand here
+    init(_ index: CablewayIndex, _ lines: [Int], far: [Int] = [], halls: [CablewayHall] = [], round frame: LocalFrame) {
         self.frame = frame
         base = (lines + far).compactMap { index.ropes[$0]?.spots.first?.ground }.min() ?? 0
         for (n, i) in (lines + far).enumerated() {
             guard let rope = index.ropes[i] else { continue }
             let line = index.file.lines[i], isRound = Self.goesRound(line.kind), isSlim = Self.isSlim(line.kind), from = (masts.count, chunks.count)
             if n < lines.count {
-                for n in rope.spots.indices { stand(rope, n, line) }
+                for n in rope.spots.indices { stand(rope, n, line, index.feet) }
                 for s in Self.strands(line) {
                     for side in rope.half > 0.1 ? [1.0, -1] : [1] { lay(rope, side, s, isRound: isRound, isSlim: isSlim) }
                 }
             }
             let mark = chunks.count
-            // (no map marks a ropeway for goods or a drag lift)
-            if !isSlim { add(Self.points(rope, across: 0) { min(8, max(1, Int(($0.sag / 2).squareRoot().rounded(.up)))) }, rope, up: 0, Corner.mark) }
+            // (no map marks a ropeway for goods, and a drag lift only the ski map)
+            if line.kind != .goods { add(Self.points(rope, across: 0) { min(8, max(1, Int(($0.sag / 2).squareRoot().rounded(.up)))) }, rope, up: 0, Corner.mark | (isSlim ? Corner.slim : 0)) }
             var low = SIMD3<Float>(repeating: .infinity), high = -low
             for s in rope.spots {
-                let p = SIMD3<Float>(SIMD3(place(s.p, rope), s.rope - base)), room = SIMD3<Float>(repeating: Float(rope.half + 6 + abs(s.lean)))
-                (low, high) = (simd_min(low, p - room - SIMD3(0, 0, Float(max(s.sag, s.rope - min(s.ground, s.foot))))), simd_max(high, p + room))
+                let p = SIMD3<Float>(SIMD3(place(s.p, rope), s.rope - base)), room = SIMD3<Float>(repeating: Float(rope.half + 6))
+                (low, high) = (simd_min(low, p - room - SIMD3(0, 0, Float(s.sag))), simd_max(high, p + room))
             }
-            self.lines.append(Line(low: low, high: high, masts: from.0..<masts.count, ropes: from.1..<mark, mark: mark..<chunks.count, isSlim: isSlim))
+            for m in masts[from.0...] { (low, high) = (simd_min(low, SIMD3(m.x - m.wide, m.y - m.wide, m.low)), simd_max(high, SIMD3(m.x + m.wide, m.y + m.wide, m.high))) }
+            self.lines.append(Line(low: low, high: high, number: i, masts: from.0..<masts.count, ropes: from.1..<mark, mark: mark..<chunks.count, isSlim: isSlim))
         }
+        for h in halls { build(h) }
         // (a piece looks at the corner after it, also the last one)
         corners.append(Corner(x: 0, y: 0, z: 0, look: 0))
+    }
+
+    /// A hall is one support more, on a line without ropes.
+    private mutating func build(_ h: CablewayHall) {
+        let there = LocalFrame(h.middle), at = SIMD2(there.x - frame.x, frame.y - there.y) / frame.metre, k = there.metre / frame.metre, first = Int32(beams.count)
+        for b in h.bars {
+            let way = b.b.xy - b.a.xy, m = Maker(middle: at, right: simd_length(way) > 0.01 ? simd_normalize(SIMD2(way.y, -way.x)) : SIMD2(1, 0), base: base - h.floor)
+            // (in the bar's own measure: to the right of its way, and along it)
+            func own(_ p: SIMD3<Double>) -> SIMD3<Double> { SIMD3(simd_dot(p.xy, m.right) * k, simd_dot(p.xy, SIMD2(-m.right.y, m.right.x)) * k, p.z) }
+            var beam = m.beam(own(b.a), own(b.b), b.half, b.half, .across, b.tone, 0)
+            beam.reach = UInt16(CablewayHall.reach)
+            beams.append(beam)
+        }
+        let low = Float(h.floor - base), high = Float(h.floor + h.high + 1 - base), wide = Float(h.wide * k), x = Float(at.x), y = Float(at.y), all = first..<Int32(beams.count)
+        masts.append(Mast(x: x, y: y, low: low, high: high, wide: wide, reach: Float(CablewayHall.reach), boxes: all, rounds: all.upperBound..<all.upperBound, plain: all, near: 1))
+        lines.append(Line(low: SIMD3(x - wide, y - wide, low), high: SIMD3(x + wide, y + wide, high), number: -1, masts: masts.count - 1..<masts.count, ropes: 0..<0, mark: 0..<0, isSlim: false))
     }
 
     /// Whether its rope goes round a wheel at both ends, with all that hangs on it.
@@ -200,9 +228,9 @@ nonisolated struct CablewayMesh: Sendable {
         }
     }
 
-    private mutating func stand(_ r: CablewayRope, _ n: Int, _ line: CablewayFile.Line) {
+    private mutating func stand(_ r: CablewayRope, _ n: Int, _ line: CablewayFile.Line, _ feet: CablewayFeet) {
         let s = r.spots[n], kind = line.kind, steep = r.slopes(at: n), isSlim = Self.isSlim(kind), over = max(1, s.rope - s.foot), high = hypot(over, s.lean), half = max(r.half, 0.3)
-        var m = Maker(middle: place(s.p, r), right: simd_normalize(s.right), base: base, tilt: s.lean / over, head: s.rope, isSlim: isSlim), wide = half + 1
+        var m = Maker(middle: place(s.p, r), right: simd_normalize(s.right), base: base, tilt: s.lean / over, head: s.rope, isSlim: isSlim)
         // (what carries large cabins on several ropes stands on four legs, never on one)
         let isLarge = s.kind == .lattice || s.kind == .tube && kind == .gondola && line.ropes > 1 && high > 14
         switch isLarge ? .lattice : s.kind {
@@ -215,7 +243,6 @@ nonisolated struct CablewayMesh: Sendable {
         case .tube: tube(&m, s, high, half, steep, isSlim)
         case .portal:
             let out = half + (isSlim ? 0.9 : 2.1), head = s.rope + (isSlim ? 0.55 : 1.5), thick = min(0.6, (isSlim ? 0.09 : 0.2) + 0.008 * high)
-            wide = out + 1
             for side in [-1.0, 1] {
                 m.box(SIMD3(out * side, 0, s.foot - Self.deep), SIMD3(out * side, 0, s.foot + 0.35), SIMD2(thick + 0.35, thick + 0.35), .across, .concrete)
                 m.tube(SIMD3(out * side, 0, s.foot - 0.5), SIMD3(out * side, 0, head), thick, to: thick * 0.75)
@@ -223,7 +250,7 @@ nonisolated struct CablewayMesh: Sendable {
             }
             m.box(SIMD3(-out - 0.3, 0, head), SIMD3(out + 0.3, 0, head), SIMD2(thick * 0.7, thick * 0.9), .along, .steel, .always)
             trains(&m, s, half, steep, isSlim ? 0.7 : 1.5)
-        case .lattice: wide = lattice(&m, s, high, half, steep)
+        case .lattice: lattice(&m, s, high, half, steep, feet.under(r.frame.place(s.p)) ?? .zero)
         case .rock:
             let body = half + 0.8
             m.box(SIMD3(0, 0, s.foot - Self.deep), SIMD3(0, 0, max(s.foot + 0.4, s.rope - 0.5)), SIMD2(body, 1.1), to: SIMD2(body * 0.94, 0.7), .across, .concrete, .always)
@@ -231,9 +258,15 @@ nonisolated struct CablewayMesh: Sendable {
         }
         let first = Int32(beams.count), boxes = first..<first + Int32(m.boxes.count), rounds = boxes.upperBound..<boxes.upperBound + Int32(m.rounds.count), plain = rounds.upperBound..<rounds.upperBound + Int32(m.plain.count)
         let reach = Float(isSlim ? min(7000 * Self.slim, 700 + high * 120) : min(7000, 900 + high * (isLarge ? 300 : 180)))
-        beams += (m.boxes + m.rounds + m.plain).map { var b = $0; (b.reach, b.look) = (UInt16(reach), b.look | (isSlim ? Beam.slim : 0)); return b }
-        masts.append(Mast(x: Float(m.middle.x), y: Float(m.middle.y), low: Float(min(s.ground, s.foot) - 1 - base), high: Float(max(s.rope, s.ground) + 2.5 - base), wide: Float(wide + abs(s.lean)),
-                          reach: reach, boxes: boxes, rounds: rounds, plain: plain, near: isLarge ? Self.near.tall : isSlim ? Self.near.slim : 1))
+        let x = Float(m.middle.x), y = Float(m.middle.y)
+        var low = SIMD3<Float>(x, y, .infinity), top = SIMD3<Float>(x, y, -.infinity)
+        for var b in m.boxes + m.rounds + m.plain {
+            let box = b.box
+            (b.reach, b.look) = (UInt16(reach), b.look | (isSlim ? Beam.slim : 0))
+            beams.append(b)
+            (low, top) = (simd_min(low, box.low), simd_max(top, box.high))
+        }
+        masts.append(Mast(x: x, y: y, low: low.z, high: top.z, wide: max(top.x - x, x - low.x, top.y - y, y - low.y), reach: reach, boxes: boxes, rounds: rounds, plain: plain, near: isLarge ? Self.near.tall : isSlim ? Self.near.slim : 1))
     }
 
     /// One round mast, stouter the higher it is, with a crossarm at its head and a train of sheaves under each rope.
@@ -284,18 +317,21 @@ nonisolated struct CablewayMesh: Sendable {
         }
     }
 
-    /// Four legs that come closer to each other towards the head, crossed bars between them, and an arm over both ropes.
-    /// - Returns: metres it reaches from its middle
-    private func lattice(_ m: inout Maker, _ s: CablewayRope.Spot, _ high: Double, _ half: Double, _ steep: (before: Double, after: Double)) -> Double {
+    /// Four legs that come closer to each other towards the head, each down to its own footing, crossed bars between them, and an arm over both ropes.
+    /// - Parameter feet: how high the land is under each leg, metres above that in the middle (`CablewayFeet`)
+    private func lattice(_ m: inout Maker, _ s: CablewayRope.Spot, _ high: Double, _ half: Double, _ steep: (before: Double, after: Double), _ feet: SIMD4<Double>) {
         let head = s.rope - 0.6, tall = max(1, head - s.foot), top = min(1.5, 0.8 + 0.008 * high), foot = top + 0.062 * tall, leg = min(0.32, 0.1 + 0.0028 * high), bar = leg * 0.5
         func wide(_ z: Double) -> Double { foot + (top - foot) * (z - s.foot) / tall }
-        for (x, y) in [(-1.0, -1.0), (1, -1), (1, 1), (-1, 1)] {
-            m.box(SIMD3(x * foot, y * foot, s.foot - Self.deep), SIMD3(x * foot, y * foot, s.foot + 0.5), SIMD2(leg + 0.5, leg + 0.5), .across, .concrete, .near, isTall: true)
-            m.box(SIMD3(x * wide(s.foot - 1), y * wide(s.foot - 1), s.foot - 1), SIMD3(x * top, y * top, head), SIMD2(leg, leg), to: SIMD2(leg * 0.75, leg * 0.75), .across, .steel, .always)
+        for (n, (x, y)) in [(-1.0, -1.0), (1, -1), (1, 1), (-1, 1)].enumerated() {
+            let land = min(head - 1, s.foot + feet[n]), under = land - Self.footing, block = land + 0.5, stout = leg * (0.75 + 0.25 * (head - land) / tall)
+            // (the concrete leans as its leg does: this stays inside)
+            m.box(SIMD3(x * wide(under), y * wide(under), under), SIMD3(x * wide(block), y * wide(block), block), SIMD2(leg + 0.5, leg + 0.5), .across, .concrete, .near, isTall: true)
+            m.box(SIMD3(x * wide(under), y * wide(under), under), SIMD3(x * top, y * top, head), SIMD2(stout, stout), to: SIMD2(leg * 0.75, leg * 0.75), .across, .steel, .always)
         }
-        // (each field is as high as it is wide, about: they get lower towards the head)
-        let fields = min(9, max(2, Int((log(foot / top) / log(1.28)).rounded()))), less = pow(top / foot, 1 / Double(fields))
-        func field(_ k: Int) -> Double { foot - top < 0.05 ? s.foot + tall * Double(k) / Double(fields) : s.foot + tall * (foot - foot * pow(less, Double(k))) / (foot - top) }
+        // (the bars begin at the lowest leg; on its other side the land hides them. Each field is as high as it is wide, about: they get lower towards the head)
+        let low = min(head - 1, s.foot + feet.min()), broad = wide(low)
+        let fields = min(9, max(2, Int((log(broad / top) / log(1.28)).rounded()))), less = pow(top / broad, 1 / Double(fields))
+        func field(_ k: Int) -> Double { broad - top < 0.05 ? low + (head - low) * Double(k) / Double(fields) : low + (head - low) * (broad - broad * pow(less, Double(k))) / (broad - top) }
         for k in 0..<fields {
             let z = field(k), up = field(k + 1), a = wide(z), b = wide(up)
             for (n, (x, y)) in [((-1.0, 1.0), (-1.0, -1.0)), ((1, 1), (-1, 1)), ((1, -1), (1, 1)), ((-1, -1), (1, -1))].enumerated() {
@@ -325,6 +361,5 @@ nonisolated struct CablewayMesh: Sendable {
         }
         saddles(&m, s, half, steep, min(6, 2 + 0.05 * high))
         frames(&m, s.rope, half, 2.2, head, isTall: true)
-        return max(foot, reach) + 1
     }
 }
