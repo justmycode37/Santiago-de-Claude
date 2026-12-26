@@ -241,9 +241,9 @@ nonisolated struct TunnelMesh {
         for (p, q) in [(SIMD2(-wide, -0.7), SIMD2(first.x, -0.7))] + Array(zip(ring, ring.dropFirst())) + [(SIMD2(last.x, -0.7), SIMD2(wide, -0.7))] where q.x > p.x + 0.001 {
             add([p, q, SIMD2(q.x, max(q.y, top)), SIMD2(p.x, max(p.y, top))].map { Corner(p: end.at + across * $0.x + up * $0.y, n: n, tone: Self.earth, beside: 0, edge: 0, high: 5) })
         }
-        // And over it to where the land goes on: from above one looked through between the two.
+        // And over it to where the land goes on, from a little before it: from above one looked through between the two.
         let deep = LandCut.ramp + LandCut.brim.head + Self.lap
-        add([(-wide, 0), (wide, 0), (wide, deep), (-wide, deep)].map { Corner(p: end.at + across * $0.0 - n * $0.1 + up * top, n: up, tone: Self.earth, beside: 0, edge: 0, high: 5) })
+        add([(-wide, -Self.lap), (wide, -Self.lap), (wide, deep), (-wide, deep)].map { Corner(p: end.at + across * $0.0 - n * $0.1 + up * top, n: up, tone: Self.earth, beside: 0, edge: 0, high: 5) })
     }
 
     // MARK: A gallery
