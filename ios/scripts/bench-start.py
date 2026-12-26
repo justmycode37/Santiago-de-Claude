@@ -326,8 +326,25 @@ def audit_bundle(app_path):
 def extract_metric(run, key):
     if run is None:
         return None
+    marks = run.get("marks_ms", {})
+    if key == "world_prewarm_wait_ms":
+        tap = marks.get("map_tap")
+        if tap is None or "world_prewarm_start" not in marks:
+            return None
+        done = marks.get("world_prewarm_done")
+        if done is None:
+            done = marks.get("world_all_built")
+        if done is None:
+            return None
+        return round(max(0.0, done - tap), 1)
+    if key == "world_all_built_wait_ms":
+        tap = marks.get("map_tap")
+        done = marks.get("world_all_built")
+        if tap is None or done is None:
+            return None
+        return round(max(0.0, done - tap), 1)
     if key.startswith("mark:"):
-        return run.get("marks_ms", {}).get(key[5:])
+        return marks.get(key[5:])
     if key.startswith("total:"):
         return run.get("total_marks_ms", {}).get(key[6:])
     if key.startswith("span:"):
@@ -336,6 +353,20 @@ def extract_metric(run, key):
     if isinstance(v, bool):
         return 1.0 if v else 0.0
     return v
+
+
+def fmt_prewarm(r):
+    marks = r.get("marks_ms", {})
+    s = marks.get("world_prewarm_start")
+    d = marks.get("world_prewarm_done")
+    a = marks.get("world_all_built")
+    w = extract_metric(r, "world_prewarm_wait_ms")
+    if s is None and a is None:
+        return ""
+    s_s = f"{s:.0f}" if s is not None else "-"
+    d_s = f"{d:.0f}" if d is not None else (f"all:{a:.0f}" if a is not None else "-")
+    w_s = f"{w:.0f}" if w is not None else "-"
+    return f" pw={s_s}->{d_s}(wait={w_s}ms)"
 
 
 CORE_METRICS = [
@@ -360,6 +391,11 @@ CORE_METRICS = [
     ("Map open → flat whole", "map_open_flat_whole_ms", " ms", 1),
     ("Map open → 3D seen", "map_open_3d_seen_ms", " ms", 1),
     ("Map open → 3D complete", "map_open_3d_whole_ms", " ms", 1),
+    ("World shader prewarm begun", "mark:world_prewarm_start", " ms", 1),
+    ("World shader prewarm done", "mark:world_prewarm_done", " ms", 1),
+    ("World shaders all built", "mark:world_all_built", " ms", 1),
+    ("Map tap → world prewarm wait", "world_prewarm_wait_ms", " ms", 1),
+    ("Map tap → all world shaders wait", "world_all_built_wait_ms", " ms", 1),
     ("Process CPU at frame 1", "proc_cpu_first_frame_ms", " ms", 1),
     ("Process CPU at 3 s", "proc_cpu_3s_ms", " ms", 1),
     ("RSS at frame 1", "rss_first_frame_mb", " MB", 1),
@@ -529,7 +565,7 @@ def run_ab_warm(sim, app_a, app_b, sp, rounds, max_noise_load=8.0, max_noise_ret
         for tag in ("A", "B"):
             r = pair[tag]
             noise_tag = " [NOISY]" if noisy else ""
-            print(f"  [warm r={len(warm_a)}/{rounds} {tag}{noise_tag}] load={l0}->{l1} pre={r['pre_main_ms']:.1f}ms ff={r['marks_ms'].get('first_frame_commit', -1):.1f}ms inter={r['marks_ms'].get('first_interactive', -1):.1f}ms blk16={r['mt_blocks_over_16ms']} max={r['mt_max_block_ms']:.1f}ms map_c={r.get('map_open_had_content_frame1')} 3d={r.get('map_open_3d_seen_ms', -1)}/{r.get('map_open_3d_whole_ms', -1)}ms", flush=True)
+            print(f"  [warm r={len(warm_a)}/{rounds} {tag}{noise_tag}] load={l0}->{l1} pre={r['pre_main_ms']:.1f}ms ff={r['marks_ms'].get('first_frame_commit', -1):.1f}ms inter={r['marks_ms'].get('first_interactive', -1):.1f}ms blk16={r['mt_blocks_over_16ms']} max={r['mt_max_block_ms']:.1f}ms map_c={r.get('map_open_had_content_frame1')} 3d={r.get('map_open_3d_seen_ms', -1)}/{r.get('map_open_3d_whole_ms', -1)}ms{fmt_prewarm(r)}", flush=True)
     return warm_a, warm_b, {"dropped_noisy_rounds": dropped, "noisy_rounds_kept": kept_noisy, "rounds_log": meta_rounds}
 
 
@@ -570,7 +606,7 @@ def run_ab_cold(sim, app_a, app_b, sp, rounds, max_noise_load=8.0, max_noise_ret
         for tag in ("A", "B"):
             r = pair[tag]
             noise_tag = " [NOISY]" if noisy else ""
-            print(f"  [cold r={len(cold_a)}/{rounds} {tag}{noise_tag}] load={l0}->{l1} pre={r['pre_main_ms']:.1f}ms ff={r['marks_ms'].get('first_frame_commit', -1):.1f}ms inter={r['marks_ms'].get('first_interactive', -1):.1f}ms blk16={r['mt_blocks_over_16ms']} max={r['mt_max_block_ms']:.1f}ms 3d={r.get('map_open_3d_seen_ms', -1)}/{r.get('map_open_3d_whole_ms', -1)}ms", flush=True)
+            print(f"  [cold r={len(cold_a)}/{rounds} {tag}{noise_tag}] load={l0}->{l1} pre={r['pre_main_ms']:.1f}ms ff={r['marks_ms'].get('first_frame_commit', -1):.1f}ms inter={r['marks_ms'].get('first_interactive', -1):.1f}ms blk16={r['mt_blocks_over_16ms']} max={r['mt_max_block_ms']:.1f}ms 3d={r.get('map_open_3d_seen_ms', -1)}/{r.get('map_open_3d_whole_ms', -1)}ms{fmt_prewarm(r)}", flush=True)
     return cold_a, cold_b, {"dropped_noisy_rounds": dropped, "noisy_rounds_kept": kept_noisy, "rounds_log": meta_rounds}
 
 
@@ -615,7 +651,7 @@ def run_ab_early_map(sim, app_a, app_b, sp, early_n, max_noise_load=8.0, max_noi
         for tag in ("A", "B"):
             r = pair[tag]
             noise_tag = " [NOISY]" if noisy else ""
-            print(f"  [early-map r={len(early_a)}/{early_n} {tag}{noise_tag}] load={l0}->{l1} map_commit={r.get('map_open_commit_ms', -1)}ms content={r.get('map_open_had_content_frame1')} snap={r.get('map_snapshot_status')} flat={r.get('map_open_flat_whole_ms', -1)}ms 3d={r.get('map_open_3d_seen_ms', -1)}/{r.get('map_open_3d_whole_ms', -1)}ms", flush=True)
+            print(f"  [early-map r={len(early_a)}/{early_n} {tag}{noise_tag}] load={l0}->{l1} map_commit={r.get('map_open_commit_ms', -1)}ms content={r.get('map_open_had_content_frame1')} snap={r.get('map_snapshot_status')} flat={r.get('map_open_flat_whole_ms', -1)}ms 3d={r.get('map_open_3d_seen_ms', -1)}/{r.get('map_open_3d_whole_ms', -1)}ms{fmt_prewarm(r)}", flush=True)
     return early_a, early_b, {"dropped_noisy_rounds": dropped, "noisy_rounds_kept": kept_noisy, "rounds_log": meta_rounds}
 
 
@@ -669,7 +705,7 @@ def run_ab_map_tap(sim, app_a, app_b, sp, delay_ms, cold, rounds, max_noise_load
         for tag in ("A", "B"):
             r = pair[tag]
             noise_tag = " [NOISY]" if noisy else ""
-            print(f"  [map@{delay_ms}ms {mode_tag} r={len(runs_a)}/{rounds} {tag}{noise_tag}] load={l0}->{l1} commit={r.get('map_open_commit_ms', -1)}ms c1={r.get('map_open_had_content_frame1')} snap={r.get('map_snapshot_status')} blk={r.get('map_open_max_block_ms', -1)}ms flat={r.get('map_open_flat_whole_ms', -1)}ms 3d={r.get('map_open_3d_seen_ms', -1)}/{r.get('map_open_3d_whole_ms', -1)}ms", flush=True)
+            print(f"  [map@{delay_ms}ms {mode_tag} r={len(runs_a)}/{rounds} {tag}{noise_tag}] load={l0}->{l1} commit={r.get('map_open_commit_ms', -1)}ms c1={r.get('map_open_had_content_frame1')} snap={r.get('map_snapshot_status')} blk={r.get('map_open_max_block_ms', -1)}ms flat={r.get('map_open_flat_whole_ms', -1)}ms 3d={r.get('map_open_3d_seen_ms', -1)}/{r.get('map_open_3d_whole_ms', -1)}ms{fmt_prewarm(r)}", flush=True)
     return runs_a, runs_b, {"dropped_noisy_rounds": dropped, "noisy_rounds_kept": kept_noisy, "rounds_log": meta_rounds}
 
 

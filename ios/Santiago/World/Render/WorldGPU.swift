@@ -36,6 +36,9 @@ final class WorldGPU {
     private(set) var made = (libraries: 0, pipelines: 0)
     /// Nobody asks for a program again: the text, per-instance tasks and cached shader libraries go.
     func allIsBuilt() {
+        #if canImport(UIKit)
+        StartBench.mark("world_all_built")
+        #endif
         (libraries, pipelines) = ([:], [:])
         Self.dropPrewarmCache()
     }
@@ -80,6 +83,9 @@ final class WorldGPU {
             TrafficShader.source,
             ModelShader.source,
         ]
+        #if canImport(UIKit)
+        StartBench.mark("world_prewarm_start")
+        #endif
         prewarmTask = Task.detached(priority: .utility) {
             await withTaskGroup(of: Void.self) { group in
                 var next = 0
@@ -96,6 +102,9 @@ final class WorldGPU {
                     group.addTask { _ = try? await Self.compileLibrary(device: device, common: common, source: src) }
                 }
             }
+            #if canImport(UIKit)
+            if !Task.isCancelled { StartBench.mark("world_prewarm_done") }
+            #endif
         }
     }
 
