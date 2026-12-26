@@ -3,7 +3,8 @@ import UIKit
 
 /// The traveller's dot, which way the phone points, and how far off it may be.
 final class WhereYouAre: MapLayer {
-    private unowned let map: MapModel
+    /// (the map's own: a late look at it may come when it has gone, as in `MapHost.model`)
+    private weak var map: MapModel?
     /// Fixes come about once a second: it glides from one to the next.
     static let glide = 1.0
     private var last: CLLocationCoordinate2D?
@@ -26,6 +27,7 @@ final class WhereYouAre: MapLayer {
     }
 
     private func draw(on surface: MapSurface) {
+        guard let map else { return }
         guard map.showsUser, let here = map.here else { surface.setMarkers([]); surface.setShapes([]); return }
         var dot = MapMarker(id: "you", coordinate: here.at, icon: .you)
         dot.band = .user

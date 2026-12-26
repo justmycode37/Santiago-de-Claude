@@ -5,6 +5,8 @@ import simd
 /// A ride, or a part of it, on the rope that carries it: the timetable's way may be a straight line or only roughly the cableway's, so what counts of it is how far along it one is. That share of the rope between the two stations is where a cabin hangs.
 nonisolated struct CablewayRide: Sendable {
     let rope: CablewayRope
+    /// Which cableway of the index that is; nil: none that is known.
+    let line: Int?
     /// Metres along the rope's line where it begins and ends, and of the timetable's way.
     let from: Double, to: Double, length: Double
     /// Which rope of the two: metres to the right of the way up. (Which way round a rope goes is in no open data: it is on the right of the way one goes, as on roads.)
@@ -21,9 +23,9 @@ nonisolated struct CablewayRide: Sendable {
         ends.append(halt(ropes[ropes.count - 1], b))
         let long = zip(points, points.dropFirst()).reduce(0) { $0 + LiveGeo.distM($1.0, $1.1) }, parts = ropes.indices.map { abs(ends[2 * $0 + 1] - ends[2 * $0]) }, all = parts.reduce(0, +)
         guard parts.allSatisfy({ $0 > 1 }) else { return [] }
-        return ropes.indices.map { CablewayRide(rope: ropes[$0], from: ends[2 * $0], to: ends[2 * $0 + 1], length: long * parts[$0] / all) }
+        return ropes.indices.map { CablewayRide(rope: ropes[$0], line: lines[$0], from: ends[2 * $0], to: ends[2 * $0 + 1], length: long * parts[$0] / all) }
     }
-    private init(rope: CablewayRope, from: Double, to: Double, length: Double) { (self.rope, self.from, self.to, self.length) = (rope, from, to, length) }
+    private init(rope: CablewayRope, line: Int, from: Double, to: Double, length: Double) { (self.rope, self.line, self.from, self.to, self.length) = (rope, line, from, to, length) }
 
     /// Where a stop is on the line, by the rule of `CablewayFile.line(near:_:)`: a stop is on the platform, at the door or at the next lift; at a support only where it is right beside that.
     private static func halt(_ r: CablewayRope, _ c: CLLocationCoordinate2D) -> Double {
@@ -48,7 +50,7 @@ nonisolated struct CablewayRide: Sendable {
     /// Where no rope is known: straight from station to station, over the land.
     init?(_ points: [CLLocationCoordinate2D], over land: (CLLocationCoordinate2D) -> Double?) {
         guard let a = points.first, let b = points.last, let rope = CablewayRope(taut: a, b, over: land) else { return nil }
-        (self.rope, from, to, length) = (rope, 0, rope.length, zip(points, points.dropFirst()).reduce(0) { $0 + LiveGeo.distM($1.0, $1.1) })
+        (self.rope, line, from, to, length) = (rope, nil, 0, rope.length, zip(points, points.dropFirst()).reduce(0) { $0 + LiveGeo.distM($1.0, $1.1) })
     }
 
     /// Where the rope is, how high above the sea, and where the ride goes there (one metre, east and north). Before its beginning and beyond its end it goes straight on, level.
@@ -133,6 +135,9 @@ final class CablewayRides {
         guard let all = known[path] else { ask(path, index); return nil }
         return all.isEmpty ? nil : CablewayWay.line(all)
     }
+
+    /// The cableways a way goes on that has been looked for.
+    func lines(_ path: EncodedPath) -> [Int] { known[path]?.compactMap(\.line) ?? [] }
 
     private func ask(_ path: EncodedPath, _ index: CablewayIndex) {
         if !asked.contains(path) { asked.append(path) }
