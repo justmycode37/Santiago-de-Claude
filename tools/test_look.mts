@@ -7,6 +7,7 @@ import vm from 'node:vm';
 import { inlineScript } from '../scripts/build.mts';
 import { readLook } from '../src/shell/look.ts';
 import { contentLeft, foldsAtFirst, isBusy, pageOf, shownPage, sizeOf, spaceOf } from '../src/shell/pages.ts';
+import { BESIDE, STEP, parts, reaches, share } from '../src/shell/menu-veil.ts';
 import { isWinter, nearestIdeas } from '../src/explore/ideas.ts';
 import { PHOTOS } from '../src/explore/photos.ts';
 import { ROOT, assert, deepEq, eq, finish, group, memStorage, test } from './test-util.mts';
@@ -68,14 +69,21 @@ group('The frame');
 test('sizes, pages and the room they leave of the map', () => {
   deepEq([390, 699, 700, 999, 1000, 1440].map(sizeOf), ['phone', 'phone', 'between', 'between', 'desktop', 'desktop']);
   deepEq(['map', 'explore', 'now', 'trips', undefined].map(pageOf), ['map', 'explore', 'now', 'now', 'now']);
-  deepEq(spaceOf('desktop', 'now'), { sheet: 664, side: 700, foot: 0 });
-  deepEq(spaceOf('desktop', 'map'), { sheet: 664, side: 280, foot: 0 });
+  deepEq(spaceOf('desktop', 'now'), { sheet: 684, side: 720, foot: 0 });
+  deepEq(spaceOf('desktop', 'map'), { sheet: 684, side: 300, foot: 0 });
   deepEq(spaceOf('desktop', 'now', true), { sheet: 508, side: 544, foot: 0 });
   deepEq(spaceOf('desktop', 'map', true), { sheet: 508, side: 48, foot: 0 });
-  deepEq([1000, 1063, 1064, 1440].map(foldsAtFirst), [true, true, false, false]);
+  deepEq([1000, 1083, 1084, 1440].map(foldsAtFirst), [true, true, false, false]);
   const css = read('shell.css');
   for (const [folded, side] of [[false, 'open'], [true, 'folded']] as const) assert(css.includes(`[data-look][data-sidebar="${side}"] { --content-left: ${contentLeft('desktop', folded)}px; }`), side);
   deepEq(spaceOf('phone', 'map'), { sheet: 444, side: 48, foot: 160 });
+});
+test("the menu's blur: strong at the left whole, as far as the words reach, and gone where the page beside it begins", () => {
+  const words = [{ right: 165, top: 90, bottom: 110 }, { right: 120, top: 300, bottom: 320 }], rows = reaches(150, words, BESIDE);
+  for (const w of words) assert(share(w.right - 25, rows[Math.floor((w.top + w.bottom) / 2 / STEP)], BESIDE) > 0.9, 'under the words');
+  assert(rows.every((r) => share(0, r, BESIDE) === 1 && share(280, r, BESIDE) === 0), 'at the edge all of it, beside it nothing');
+  assert(rows.every((r, i) => !i || Math.abs(r - rows[i - 1]) < 6), 'a calm contour');
+  deepEq([parts(1), parts(0)], [[1, 1], [0, 0]]);
 });
 test('a page steps aside for a journey or the search, and on a phone for a card on the map', () => {
   const body = (...classes: string[]) => ({ matches: (s: string) => classes.some((c) => s.split(',').includes('.' + c)) }) as unknown as Element;
