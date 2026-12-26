@@ -64,6 +64,21 @@ final class LiveAboardTests: XCTestCase {
         XCTAssertNil(before.f.gotOff(now: before.now), "on no vehicle yet")
     }
 
+    /// "Replan" goes on from the vehicle they are on, unless they cannot be on it.
+    func testAnotherWayStartsOnTheVehicle() {
+        func on(_ m: Traveller) -> [Int]? { m.f.ridesOn(now: m.now).map { [$0.lastSeq, $0.nextSeq] } }
+        var m = board(250)
+        XCTAssertEqual(on(m), [1, 2])
+        m.live { $0.calls[0].skipped = true }
+        XCTAssertEqual(on(m), [1, 2], "they are seen on it")
+        m.wait(until: dep + 200)
+        XCTAssertEqual(seqs(m), [2, 3])
+        XCTAssertNil(on(m), "it did not stop for them")
+        var off = board(250)
+        off.live { $0.cancelled = true }
+        XCTAssertNil(on(off))
+    }
+
     func testAStopItDoesNotServeTodayIsNotTheNext() {
         var m = board(250)
         m.live { $0.calls[1].skipped = true }
