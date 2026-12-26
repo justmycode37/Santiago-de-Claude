@@ -73,8 +73,9 @@ self.addEventListener('fetch', (e) => {
 });
 async function keepTabPage(href: string, build: string): Promise<void> {
   const url = tryUrl(href), at = url && isPageUrl(url) && build ? Object.assign(url, { hash: '' }).href : '';
-  // The browser's cache may lack the page that runs, or after an update still have the one before: then the server's, if it is the same build.
-  if (at) for (const get of [() => sameOriginCache(at), () => fetch(at, { cache: 'no-cache', credentials: 'same-origin' }).catch(() => null)]) {
+  // The browser's cache may lack the page that runs, or after an update still have the one before: then the server's, if it is the same build
+  // (no-store: WebKit would answer the next start without a connection from the cache with this answer, and break off within it).
+  if (at) for (const get of [() => sameOriginCache(at), () => fetch(at, { cache: 'no-store', credentials: 'same-origin' }).catch(() => null)]) {
     const res = await get();
     if (res?.ok && buildOf(await res.clone().text()) === build) return keepPage(res);
   }

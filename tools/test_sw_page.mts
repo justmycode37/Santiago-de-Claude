@@ -372,9 +372,11 @@ console.log('the page tells the worker which one it is (keepPage): a first visit
     check((await keptHtml())?.includes('main-SSSSSSSS.js'), where === 'cache' ? "kept, from the browser's cache" : "not in the browser's cache: kept, from the server");
   }
   await (await pageCache()).delete(SCOPE);
-  answer = (url, cache) => Promise.resolve(url === SCOPE ? served(pageHtml(cache === 'only-if-cached' ? 'RRRRRRRR' : 'SSSSSSSS')) : served('//', 'text/javascript', url));
+  const asked: string[] = [];
+  answer = (url, cache) => (url === SCOPE && asked.push(cache), Promise.resolve(url === SCOPE ? served(pageHtml(cache === 'only-if-cached' ? 'RRRRRRRR' : 'SSSSSSSS')) : served('//', 'text/javascript', url)));
   await say('SSSSSSSS');
   check((await keptHtml())?.includes('main-SSSSSSSS.js'), "the browser's cache still has the page before the update: kept, from the server");
+  check(asked.join() === 'only-if-cached,no-store', "and the server's answer stays out of the browser's cache (WebKit would start from it without a connection, and break off)");
   answer = server(() => Promise.resolve(served(pageHtml('UUUUUUUU'))));
   await say('SSSSSSSS');
   check((await keptHtml())?.includes('main-SSSSSSSS.js'), 'the server has a newer one already: the copy of the page that runs stays');
