@@ -894,6 +894,7 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertEqual(tracking.journeyID, "on")
         XCTAssertEqual(tracking.own, before, "the same trip")
         Wire.hasNoPlan = true
+        defer { Wire.hasNoPlan = false }
         tracking.replan()
         await until("there is no answer") { !tracking.isReplanning }
         XCTAssertEqual(tracking.journeyID, "on")
