@@ -266,3 +266,6 @@
   :root[data-look] .look-trip { transition: none; }
   :root[data-look] .look-dialog[open], :root[data-look] :is(.look-more, .option-tools .more).busy::after { animation: none; }
 }
+:root[data-look] .look-keys + h2.look-keys-map { margin: 24px 0 12px; }
+:root[data-look] .look-keys-map + .look-ways { grid-template-columns: 112px 1fr; font-size: 17px; line-height: 24px; gap: 10px 16px; }
+:root[data-look] .look-keys-map + .look-ways dd { color: inherit; }

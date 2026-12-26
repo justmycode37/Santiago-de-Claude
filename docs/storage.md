@@ -50,6 +50,7 @@ speed set in one tab and an access need set in the other are both kept. `tools/t
 | `look-vehicles` | `src/shell/look-settings.ts` | `on` while the new look switched the live vehicles on (they go off again with the old look), `own` if they were on already |
 | `look-sidebar` | `src/shell/frame.ts` | `folded` while the new look's sidebar is folded away on a wide window |
 | `look-flat` | `src/app/map13-camera.ts` | Set while "Look across in 3D" is off in the new look (`flagKey`) |
+| `look-map-hint` | `src/shell/map-hint.ts` | Set once the new look has shown how the map is moved (`flagKey`) |
 | `timeMode` | `src/app/trip-ends.ts` | `arr` when the time sheet was last used for an arrival. Reset removes it |
 | `app-language` | `translate.ts` | The app's language |
 | `app-translations` | `translate.ts` | Translations fetched, of one language |

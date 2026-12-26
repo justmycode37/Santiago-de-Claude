@@ -5,6 +5,7 @@ import type { Ll } from '../geo.ts';
 import { flagKey } from '../store.ts';
 import { followCamOn } from './follow-cam.ts';
 import { map } from './map.ts';
+import * as TURN from './map13-turn.ts';
 import { USUAL, asideOf, chosenFrom, pitchAt, roomFor } from './map13-tilt.ts';
 const FLAT_KEY = flagKey('look-flat'), listeners: (() => void)[] = [];
 let flat = FLAT_KEY.get(), chosen = USUAL;
@@ -52,6 +53,7 @@ export function start() {
   };
   map.touchPitch.disable = () => {}; // (following a trip turns it on and off again: here it is always on)
   map.keyboard.enableRotation(); // (Shift and the arrows turn and tilt it, as two fingers do)
+  TURN.start(map, calm);
   map.on('pitchend', (e) => {
     if (!(e as { originalEvent?: Event }).originalEvent || followCamOn()) return;
     const left = chosenFrom(map.getPitch(), map.getZoom());
