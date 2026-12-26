@@ -348,17 +348,18 @@
   :root[data-look] .locate-btn { left: calc(var(--content-left) + var(--l-column) - 2 * var(--l-row-h) - 8px); }
   :root[data-look] .look-layers-btn { left: calc(var(--content-left) + var(--l-column) - var(--l-row-h)); }
   :root[data-look] body .north-btn { left: calc(var(--content-left) + var(--l-column) + 8px); }
-  /* (beside a journey's own card, which needs the column's whole width, the row's buttons stand right of it) */
-  :root[data-look][data-busy] .locate-btn { left: calc(var(--content-left) + var(--l-column) + 12px); }
-  :root[data-look][data-busy] .look-layers-btn { left: calc(var(--content-left) + var(--l-column) + 74px); }
-  :root[data-look][data-busy] body .north-btn { left: calc(var(--content-left) + var(--l-column) + 136px); }
-  :root[data-look][data-busy] body.searching .look-layers-btn { opacity: 0; visibility: hidden; }
+  /* What is open reaches the top and takes the strip's place (--l-open wide, a journey a little less): the row's buttons stand right of it, in the same order and as far apart as beside the strip */
+  :root[data-look][data-busy] { --l-open: var(--l-column); }
+  :root[data-look][data-busy][data-trip] { --l-open: var(--trip-w, var(--l-column)); }
+  :root[data-look][data-busy] body :is(#locateBtn, #northBtn:not([hidden]), .look-layers-btn) { display: grid; opacity: 1; visibility: visible !important; pointer-events: auto !important; }
+  :root[data-look][data-busy] .locate-btn { left: calc(var(--content-left) + var(--l-open) + 8px); }
+  :root[data-look][data-busy] .look-layers-btn { left: calc(var(--content-left) + var(--l-open) + 70px); }
+  :root[data-look][data-busy] body .north-btn { left: calc(var(--content-left) + var(--l-open) + 132px); }
   :root[data-look] body.searching .results { background: none; }
   :root[data-look] .look-layers { right: auto; left: calc(var(--content-left) + var(--l-column) - 252px); top: var(--l-below); }
-  :root[data-look][data-busy] .look-layers-btn { opacity: 1; visibility: visible; pointer-events: auto; }
   :root[data-look] .look-layers-btn, :root[data-look][data-page="now"]:not([data-busy]) :is(.look-layers-btn, .north-btn:not([hidden])) { display: grid; }
   :root[data-look] .north-btn[hidden], :root[data-look][data-page="explore"]:not([data-busy]) :is(.look-layers-btn, .north-btn, .locate-btn) { display: none; }
-  :root[data-look][data-busy] .look-layers { left: calc(var(--content-left) + var(--l-column) + 74px); }
+  :root[data-look][data-busy] .look-layers { left: calc(var(--content-left) + var(--l-open) + 8px); }
   :root[data-look] .look-page.look-now { left: var(--content-left); right: auto; top: var(--l-below); bottom: 14px; width: var(--l-column); border-radius: var(--corner-28); corner-shape: var(--corner); background: var(--l-panel); -webkit-backdrop-filter: blur(22px); backdrop-filter: blur(22px); box-shadow: inset 0 0 0 .5px var(--l-glass-line), var(--l-glass-shadow); }
   :root[data-look] .look-now-in { padding: 20px 20px 40px; }
   :root[data-look] .look-now::after { content: ""; display: block; position: sticky; bottom: 0; height: 64px; margin-top: -64px; pointer-events: none; background: linear-gradient(var(--l-page-0), color-mix(in srgb, var(--l-page) 16%, transparent) 25%, color-mix(in srgb, var(--l-page) 50%, transparent) 50%, color-mix(in srgb, var(--l-page) 84%, transparent) 75%, var(--l-page)); }
@@ -374,12 +375,12 @@
   :root[data-look] body > #toast.toast { bottom: 26px; left: calc(var(--content-left) + 12px); right: auto; max-width: calc(var(--l-column) - 24px); }
   /* the app's sheets stand where the column of Now does, and so does the card of a vehicle that is followed; with a journey it stands beside it, below the row's buttons */
   :root[data-look] body .follow-card.follow-card { left: var(--content-left); right: auto; width: var(--l-column); max-width: none; }
-  :root[data-look] body:is(.journey-mode, .places-open) .follow-card.follow-card { left: calc(var(--content-left) + var(--l-column) + 12px); top: var(--l-below); width: 380px; }
+  :root[data-look] body:is(.journey-mode, .places-open) .follow-card.follow-card { left: calc(var(--content-left) + var(--l-open, var(--l-column)) + 8px); top: var(--l-below); width: 380px; }
   :root[data-look] .search-wrap { left: var(--content-left); width: var(--l-column); top: var(--l-row); }
   :root[data-look] body.searching::before { inset: 0 auto 14px var(--content-left); top: var(--l-below); width: var(--l-column); border-radius: var(--corner-28); corner-shape: var(--corner); box-shadow: var(--l-glass-shadow); }
   :root[data-look] :is(.kj.ksheet, .kj.sheet-foot.fixed, .kj.psheet) { left: var(--content-left); width: var(--l-column); }
   :root[data-look] body > .map-foot, :root[data-look][data-busy] body > .map-foot { bottom: 8px; left: var(--content-left); }
-  :root[data-look][data-page="now"] body > .map-foot, :root[data-look] body:is(.journey-mode, .places-open) > .map-foot { left: calc(var(--content-left) + var(--l-column) + 12px); }
+  :root[data-look][data-page="now"] body > .map-foot, :root[data-look] body:is(.journey-mode, .places-open, .searching) > .map-foot { left: calc(var(--content-left) + var(--l-open, var(--l-column)) + 12px); }
 }
 @media (prefers-reduced-motion: reduce) {
   :root[data-look] :is(.look-shell, .look-menu, .look-shell *, .look-menu *), :root[data-look][data-size="desktop"] :is(.locate-btn, .north-btn, .search-wrap, .map-foot) { transition: none !important; animation: none !important; }

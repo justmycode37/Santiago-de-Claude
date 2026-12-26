@@ -19,7 +19,8 @@ loaded (`src/inline/look.ts` sets `<html data-look="13">` and adds `shell.css`; 
   and the map stay as they are. The remembered choice is not touched. The three tools at its foot do not open it: they
   are whole buttons already, and would move away from under the mouse.
 - **The desktop's row**: strip, where I am, layers, 54 px high, 420 px wide in all, at `--content-left`; the compass beside
-  it. It stands still between Now and the map. Below it (`--l-below`) is what is open, `--l-column` wide. The buttons'
+  it. It stands still between Now and the map. Where something is open that reaches the top, its place is taken and the
+  buttons stand right of it, in the same order and as far apart (`--l-open`, its width). Below it (`--l-below`) is what is open, `--l-column` wide. The buttons'
   places are in `shell.css`; what they do is in `map-buttons.ts`.
 - **The sidebar's plus** grows into "New trip" under the mouse or with the keyboard on it; a click opens the trip at once.
 - **Over a photo** the sidebar's words are white: what a page shows as `.look-cover`, and the satellite map.
