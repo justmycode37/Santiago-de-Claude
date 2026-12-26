@@ -333,8 +333,8 @@ colours are ours. A new layer of theirs stops the script until it has been given
   loaded behind a picture of the last one, and all shapes go into it again.
 - Of swisstopo's places only those stay that a traveller looks for or finds the way by (`PLACES` in the script): museums, churches, parks,
   hospitals; schools from near; no offices and firms. Where a name of ours stands theirs give way: an unseen layer on top (`name-room`)
-  takes the room in MapLibre's own search for collisions. "© swisstopo, OpenStreetMap" (`MapCredit`) takes its room there too, but only at rest: in a move its place on the map is another in every frame.
-  Then, and for lines and houses, a still picture under it fades into the ground's colour. In 3D the names of the ground are ours: they keep clear of it in a move, too
+  takes the room in MapLibre's own search for collisions. "© swisstopo · © OpenStreetMap" (`MapCredit`, on a layer of its own over the soft edges) takes its room there too, but only at rest: in a move its place on the map is another in every frame.
+  In 3D the names of the ground are ours: they keep clear of it in a move, too
   (`reserved` in `MapLabelLayout.place`).
 - After every move the map comes to rest once and lays out the names, whether MapLibre tells of it or not (`settleSoon`).
 - `MapHost.world` is the way in for the world in 3D: its layer, the height of its ground for markers, names and taps, and
@@ -352,7 +352,7 @@ source named; "©swisstopo" is [enough](https://www.swisstopo.admin.ch/en/terms-
 ## Your location
 
 A dot in the accent, a cone for the way the phone points, and round it how far off it may be. The locate button goes through off, in the middle, and turned
-the way you face. The compass is there while the map is turned; a tap puts north up. The map opens where you were last; without the permission
+the way you face. The north button is there while the map is turned; a tap puts north up. The map opens where you were last; without the permission
 that place is forgotten, with the map kept round it (`MapKeep.forgetPlace`), and the dot goes.
 
 ## Pictures and measuring

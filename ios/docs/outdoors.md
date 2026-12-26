@@ -19,7 +19,7 @@ It hands them every location fix, the map's region, which add-ons are on, the jo
 | Place | What | Hook |
 |---|---|---|
 | Map | areas, runs, lifts, places, the way; the hiking network, a hike | `Outdoors.addLayers(_:)` (MapPage) |
-| Map's layers, side menu | the piste map of where you are | `Outdoors.mapHere` (`MapLayersSheet`, `SideMenu`) |
+| Side menu | the piste map of where you are | `Outdoors.mapHere` (`SideMenu`) |
 | Sheet | the cards below | `SheetRoute.outdoor(OutdoorRoute)` |
 | Search | the category "Hikes" while Hiking is on | `SearchStore.offersHikes` |
 | A place's card | "Ski route", "Ski here", "Ski from here" and those for bikes | `PlaceAddons` (Search), filled by `SportPlaceActions` |

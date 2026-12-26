@@ -53,7 +53,7 @@ final class MapHost: NSObject {
         super.init()
         configure()
         view.cover(ground.ground)
-        view.onWindowChange = { [weak self] in self?.updateCreditTimer() }
+        view.onWindowChange = { [weak self] in self?.placeCredit() }
         view.onLayout = { [weak self] in self?.laidOut() }
         map.onFrame = { [weak self] in self?.drawing() }
         view.registerForTraitChanges([UITraitUserInterfaceStyle.self, UITraitPreferredContentSizeCategory.self, UITraitAccessibilityContrast.self]) { [weak self] (_: MapCanvasView, _) in
@@ -79,7 +79,7 @@ final class MapHost: NSObject {
         // Switzerland and round it, wide enough for a journey from abroad
         map.maximumScreenBounds = MLNCoordinateBounds(sw: CLLocationCoordinate2D(latitude: 40, longitude: 0), ne: CLLocationCoordinate2D(latitude: 53, longitude: 17))
         map.preferredFramesPerSecond = .maximum
-        map.showsLogoView = false // (`MapCredit` says who it is from, MapControls has the compass)
+        map.showsLogoView = false // (`MapCredit` says who it is from, MapControls has north)
         map.showsAttributionButton = false
         map.showsCompassView = false
         MLNOfflineStorage.shared.setMaximumAmbientCacheSize(MapStyle.kept) { _ in }
@@ -233,10 +233,10 @@ final class MapHost: NSObject {
     }
 
     func placeCredit() {
-        let r = seenRect, size = view.credit.bounds.size
+        let r = seenRect
         let before = view.credit.frame, wasHidden = view.credit.isHidden
-        view.credit.frame.origin = CGPoint(x: r.minX + 16, y: r.maxY - size.height - 4)
-        view.credit.isHidden = creditDismissed || r.height < size.height + 8
+        view.credit.frame.origin = MapCredit.corner(in: view.bounds.size, covered: model.covered, left: r.minX, safe: view.window?.safeAreaInsets.bottom ?? 0)
+        view.credit.isHidden = creditDismissed || view.credit.frame.minY < r.minY
         updateCreditTimer()
         view.handle.frame = r
         guard isReady, view.credit.frame != before || view.credit.isHidden != wasHidden else { return }
@@ -785,7 +785,6 @@ final class MapHost: NSObject {
 
     private func refreshTheme(comingBack: Bool = false) {
         let now = readTheme()
-        view.credit.show(now)
         placeCredit()
         // (in the background iOS looks at the app in light and in dark for its pictures: not worth another map each time. On the way
         // to the front the app is still said to be there)

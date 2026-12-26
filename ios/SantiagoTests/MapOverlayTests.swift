@@ -6,15 +6,17 @@ import Testing
 struct MapOverlayTests {
     @Test func theButtonsThereIsRoomForStay() {
         func height(_ n: Int) -> CGFloat { CGFloat(n) * MapButtons.size + CGFloat(n - 1) * MapButtons.gap }
-        #expect(MapButtons.shown(room: nil, isTurned: false) == [.locate, .layers])
-        #expect(MapButtons.shown(room: nil, isTurned: true) == [.locate, .layers, .compass])
-        #expect(MapButtons.shown(room: height(3), isTurned: true) == [.locate, .layers, .compass])
-        #expect(MapButtons.shown(room: height(3) - 1, isTurned: true) == [.locate, .compass]) // (the way back to north stays)
-        #expect(MapButtons.shown(room: height(2), isTurned: false) == [.locate, .layers])
+        #expect(MapButtons.shown(room: nil, isTurned: false) == [.menu, .locate])
+        #expect(MapButtons.shown(room: nil, isTurned: true) == [.menu, .locate, .north])
+        #expect(MapButtons.shown(room: height(3), isTurned: true) == [.menu, .locate, .north])
+        #expect(MapButtons.shown(room: height(3) - 1, isTurned: true) == [.locate, .north]) // (the way back to north stays)
+        #expect(MapButtons.shown(room: height(2), isTurned: false) == [.menu, .locate])
         #expect(MapButtons.shown(room: height(2) - 1, isTurned: false) == [.locate])
         #expect(MapButtons.shown(room: height(1), isTurned: true) == [.locate])
         #expect(MapButtons.shown(room: height(1) - 1, isTurned: true).isEmpty)
         #expect(MapButtons.shown(room: -200, isTurned: false).isEmpty) // (the sheet lies over where they stand)
+        #expect(MapButtons.shown(room: nil, isTurned: false, goesAlong: true) == [.menu], "the map is where you are")
+        #expect(MapButtons.fan(4) == height(5), "the menu and what comes out of it")
     }
 
     @Test func oneLayoutOfACardGoesBeforeTheOtherComes() {

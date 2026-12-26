@@ -190,25 +190,11 @@ final class ShellHostTests: XCTestCase {
         XCTAssertNil(search.notice)
     }
 
-    func testThePisteMapComesOnceTheLayersAreGone() {
-        let outdoors = Outdoors(app: AppModel())
-        let area = SportAreaInfo(id: "a", name: "A", box: SportBox(7, 46, 8, 47))
-        outdoors.nextMap = .init(area: area, map: PisteMap(url: URL(string: "https://x.ch/a.jpg")!))
-        XCTAssertNil(outdoors.openMap, "not while the sheet is still up")
-        outdoors.openNextMap()
-        XCTAssertEqual(outdoors.openMap?.area.id, "a")
-        XCTAssertNil(outdoors.nextMap)
-        outdoors.openMap = nil
-        outdoors.openNextMap()
-        XCTAssertNil(outdoors.openMap, "only once")
-    }
-
     /// Now and Explore ask for nothing, and send no position, under whatever lies over them.
     func testWhatCoversAPage() throws {
         let app = AppModel(), search = SearchStore()
         let covers: [String: (put: () -> Void, take: () -> Void)] = [
             "showSettings": ({ app.showSettings = true }, { app.showSettings = false }),
-            "showMapLayers": ({ app.showMapLayers = true }, { app.showMapLayers = false }),
             "showAR": ({ app.showAR = true }, { app.showAR = false }),
             "showOnboarding": ({ app.showOnboarding = true }, { app.showOnboarding = false }),
             "station3D": ({ app.station3D = Station3DRequest(stationID: "8507000") }, { app.station3D = nil }),

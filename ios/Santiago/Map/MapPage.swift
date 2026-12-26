@@ -29,12 +29,13 @@ struct MapPage: View {
                 }
                 .ignoresSafeArea()
             }
+            .overlay { MapCredits(map: app.map, isBehind: app.isBehind(.map)).ignoresSafeArea() } // (over the soft edge: it stands in it)
             .onGeometryChange(for: Screen.self) {
                 Screen(height: $0.size.height + $0.safeAreaInsets.top + $0.safeAreaInsets.bottom, top: $0.safeAreaInsets.top,
                        leading: $0.safeAreaInsets.leading, trailing: $0.safeAreaInsets.trailing)
             } action: { screen = $0 }
             .onChange(of: insets, initial: true) { _, now in if let now { app.map.insets = now } }
-            .onChange(of: app.sheetHeight, initial: true) { _, now in app.map.covered = now }
+            .onChange(of: app.sheetIsUp(search) ? app.sheetHeight : 0, initial: true) { _, now in app.map.covered = now } // (a sheet that has gone leaves its height behind)
             .onChange(of: isCovered, initial: true) { _, now in app.map.isCovered = now }
             .onChange(of: away, initial: true) { _, now in app.map.away = now }
             .onChange(of: app.locationNeeds, initial: true) { _, needs in app.location.want(needs, for: "app") }
@@ -47,8 +48,8 @@ struct MapPage: View {
             .onAppear(perform: addLayers)
     }
 
-    /// What the sheet, or the strip and the tabs, and the top of the screen cover, with room above for the map's credit. Pulled all the way up the
-    /// sheet hides the map: it stays as it was.
+    /// What the sheet, or the strip and the tabs, and the top of the screen cover, with room for the map's credit on the sheet's edge.
+    /// Pulled all the way up the sheet hides the map: it stays as it was.
     private var insets: UIEdgeInsets? {
         guard screen.height > 0 else { return nil }
         let foot = app.sheetIsUp(search) ? min(app.sheetHeight, screen.height * 0.52) : ShellSize.tabs + ShellSize.gap + app.stripHeight
@@ -121,4 +122,13 @@ struct MapCanvas: UIViewRepresentable {
 
     func makeUIView(context: Context) -> MapCanvasView { map.hostView().view }
     func updateUIView(_ view: MapCanvasView, context: Context) { view.isBehind = isBehind }
+}
+
+/// Who the map is from, in SwiftUI: a layer of its own, as large as the map.
+private struct MapCredits: UIViewRepresentable {
+    let map: MapModel
+    let isBehind: Bool
+
+    func makeUIView(context: Context) -> MapCreditBoard { MapCreditBoard(map.hostView().view.credit) }
+    func updateUIView(_ view: MapCreditBoard, context: Context) { view.isBehind = isBehind }
 }

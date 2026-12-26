@@ -24986,28 +24986,6 @@
         }
       }
     },
-    "Look across in 3D": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Schräg in 3D blicken"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Vue inclinée en 3D"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Vista inclinata in 3D"
-          }
-        }
-      }
-    },
     "Look again": {
       "localizations": {
         "de": {
@@ -52376,6 +52354,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Punto panoramico"
+          }
+        }
+      }
+    },
+    "Views": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ansichten"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vues"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Viste"
           }
         }
       }

@@ -1670,16 +1670,22 @@ struct MapHostTests {
         #expect(host.view.credit.isHidden)
     }
 
-    @Test func whoTheMapIsFromStandsAboveWhateverCoversIt() async {
+    @Test func whoTheMapIsFromStandsAtTheFootOrOnTheSheet() async {
         #expect(await until { layer.settled > 0 })
         model.insets = UIEdgeInsets(top: 60, left: 0, bottom: 400, right: 0)
         let credit = host.view.credit
+        #expect(!credit.isHidden && credit.frame.maxY == 874 - 6 && credit.bounds.width > 20, "the strip and the tabs do not lift it")
         model.covered = 384
-        #expect(!credit.isHidden && credit.frame.maxY == 874 - 404 && credit.bounds.width > 20)
+        #expect(!credit.isHidden && credit.frame.maxY == 874 - 390)
         model.covered = 620
-        #expect(!credit.isHidden && credit.frame.maxY == 874 - 640)
+        #expect(!credit.isHidden && credit.frame.maxY == 874 - 626)
         model.covered = 850
         #expect(credit.isHidden)
+        model.covered = 0
+        #expect(!credit.isHidden && credit.frame.maxY == 874 - 6, "it comes down with the sheet")
+        // (over an iPhone's home indicator, 8 to 13 points from the edge, and under the tabs' pill)
+        let foot = 874 - MapCredit.corner(in: CGSize(width: 402, height: 874), covered: 0, left: 0, safe: 34).y
+        #expect(foot - MapCredit.height > 13 && foot <= ShellSize.foot + (ShellSize.bar - 46) / 2)
     }
 
     @Test func layersMakeRoomForEachOther() {

@@ -20,6 +20,7 @@ struct RootView: View {
                 .ignoresSafeArea(app.searching ? [] : .all, edges: .bottom) // (from the edge of the screen: right from the first frame on every iPhone)
                 .zIndex(2)
         }
+        .overlay { if app.mapMenu != .closed { OutsideMapMenu() } }
         .overlay(alignment: .top) { if !app.searching { ShellTop(sheetIsUp: sheetIsUp).modifier(OnPhoto(isTop: true)).ignoresSafeArea(.keyboard) } }
         .animation(.smooth(duration: 0.32), value: app.searching)
         .animation(.smooth(duration: 0.28), value: sheetIsUp)
@@ -79,6 +80,17 @@ struct RootView: View {
             .animation(.easeOut(duration: 0.16), value: isShown)
             // (what is tapped or read at a point is the front page's, whatever lies behind; the map is always under the others: a page that goes fades away over it)
             .zIndex(p == .map ? 0 : isShown ? 1 : 0.75)
+    }
+}
+
+/// A finger beside the map's open menu closes it, and does nothing else.
+private struct OutsideMapMenu: View {
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        Color.clear.contentShape(Rectangle()).ignoresSafeArea()
+            .gesture(DragGesture(minimumDistance: 0).onChanged { _ in app.mapMenu = .closed })
+            .accessibilityHidden(true)
     }
 }
 

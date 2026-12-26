@@ -93,7 +93,7 @@ final class MapModel {
         didSet { if insets != oldValue { host?.insetsChanged() } }
     }
 
-    /// How much of the map's lower end is covered this moment, however much that is: who the map is from stands above it. The shell sets it.
+    /// How much of the map's lower end a sheet covers this moment, however much that is; 0 without one: who the map is from stands on it. The shell sets it.
     var covered: CGFloat = 0 { didSet { if covered != oldValue { host?.placeCredit() } } }
 
     /// Something lies over the whole map (the sheet pulled all the way up, the AR camera): what moves on it stands still

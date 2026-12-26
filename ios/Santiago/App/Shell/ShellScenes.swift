@@ -47,7 +47,8 @@ enum ShellScenes {
             try? await Task.sleep(for: .seconds(4))
             await MenuMeter(app.menu).run(at.isEmpty ? "now" : at)
         },
-        "map-layers": { app, _ in app.page = .map; app.showMapLayers = true },
+        // the map's round menu, or map-menu:views with its two looks
+        "map-menu": { app, at in app.page = .map; try? await Task.sleep(for: .milliseconds(300)); app.mapMenu = at == "views" ? .views : .open },
         "stations": { app, _ in app.page = .now; app.open(.stations3D) },
         // what the journeys and the search say at once: over Now, or notices:map over the map's sheet
         "notices": { app, at in
