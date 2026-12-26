@@ -151,7 +151,9 @@ final class TourFilm {
     /// A call or Siri stopped it: the button says so, and it goes on with that. (Its own end stops it too, before the clock has quite told so.)
     private func pausedByItself() {
         guard !isStill, isPlaying, !isSeeking, !isAsleep, player.timeControlStatus == .paused, let end = span?.upperBound else { return }
-        if player.currentTime().seconds >= end - 0.1 { came(to: end) } else { stop() }
+        // (a file shorter than the pages take it for ends there)
+        let last = player.currentItem.map(\.duration.seconds) ?? end
+        if player.currentTime().seconds >= min(end, last.isFinite ? last : end) - 0.1 { came(to: end) } else { stop() }
     }
 
     private func play() {
@@ -184,7 +186,8 @@ final class TourFilm {
     }
 
     private func came(to t: Double) {
-        guard isPlaying, let s = span, t >= s.lowerBound - 0.1 else { return }
+        // (on its way to another second the player still tells the old one: swiped back, that is after the page's end)
+        guard isPlaying, !isSeeking, let s = span, t >= s.lowerBound - 0.1 else { return }
         clock = t
         read(min(t, s.upperBound - 0.05))
         guard t >= s.upperBound - 0.05 else { return }

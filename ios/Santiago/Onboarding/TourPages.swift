@@ -215,6 +215,8 @@ struct TourLeave: View {
             }
         }
         .task(id: isOn) { if isOn { await play() } }
+        // (come back to later: the trip is another train's)
+        .onChange(of: trip) { if !rows.isEmpty { make() } }
     }
 
     private func make() {

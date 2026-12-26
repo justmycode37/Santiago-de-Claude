@@ -227,7 +227,7 @@ struct TourScreen: View {
     #endif
 
     private func next() {
-        if now == .location { return location.start() } // (the system asks; its answer ends the tour)
+        if now == .location, location.authorization == .notDetermined { return location.start() } // (the system asks; its answer ends the tour)
         now == pages.last ? leave(toSearch: true) : step(1)
     }
 

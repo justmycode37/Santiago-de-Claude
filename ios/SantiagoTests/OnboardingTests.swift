@@ -40,11 +40,13 @@ final class OnboardingTests: XCTestCase {
         }
     }
 
-    func testEveryPictureOfTheTourIsThere() {
+    func testEveryPictureOfTheTourIsThere() throws {
+        var pictures: [Data: String] = [:]
         for photo in TourPhoto.allCases {
             for look in ["light", "dark"] {
                 let file = RepoFiles.root.appending(path: "ios/Santiago/Resources/Tour/tour-\(photo.rawValue)-\(look).heic")
-                XCTAssertTrue(FileManager.default.fileExists(atPath: file.path(percentEncoded: false)), file.lastPathComponent)
+                let same = pictures.updateValue(file.lastPathComponent, forKey: try Data(contentsOf: file))
+                XCTAssertNil(same, "\(file.lastPathComponent) shows another place: it is the same picture")
             }
         }
     }
