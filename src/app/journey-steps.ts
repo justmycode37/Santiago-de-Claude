@@ -10,6 +10,7 @@ import { SETTINGS } from '../settings.ts';
 import { viasOf, type JourneyVia } from '../shared-journey.ts';
 import { KANTE, type KanteFloorChange, type KanteWalkDir } from '../engine.ts';
 import { categoryMode as modeOf, lineColorOf, routeColors, type LineColor } from '../line-colors.ts';
+import { lookIs13 } from '../shell/look.ts';
 import { KanteJourney, type Journey, type JourneyPart, type JourneyPlatformAt, type JourneyRide, type JourneyWalk } from '../engine-journey.ts';
 import { WalkKind, ll, type Quay, type StopCall } from '../kante-api.ts';
 import type { RouteFeature, RouteFeatureProps } from './journey-map.ts';
@@ -72,7 +73,7 @@ export function lineColor(j: LineLike): LineColor {
   const cat = (j.category || '').toUpperCase(), num = String(j.number || ''), key = `${j.operator || ''}|${cat}|${num}|${j.to || ''}`;
   const train = modeOf(cat) === 'train', numbered = /[A-Za-z0-9]/.test(num), long = train && LONG_DISTANCE.test(cat);
   return lineColors.get(key) ?? lineColors.set(key, lineColorOf(j.operator, long || !numbered ? [] : [cat + num, num],
-    long || (train && (FAST_REGIONAL.test(cat) || !numbered)) ? 'sbb' : 'plain', j.to)).get(key)!;
+    lookIs13() ? 'calm' : long || (train && (FAST_REGIONAL.test(cat) || !numbered)) ? 'sbb' : 'plain', j.to)).get(key)!;
 }
 export function lineVars<E extends HTMLElement>(el: E, j: LineLike, c = lineColor(j)) {
   ([['--lc', c.bg], ['--lf', c.fg], ['--ll', c.line], ['--ldl', c.dline], ['--le', c.edge], ['--lde', c.dedge]] as const)

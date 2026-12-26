@@ -13,6 +13,7 @@ import type { SharedJourney } from '../shared-journey.ts';
 import { icon } from './icons.ts';
 import { currentPage, currentSize, onPage } from './pages.ts';
 import { drawFoot, shutMenu, startFoot } from './trip-foot.ts';
+import { tripHeights } from './trip-heights.ts';
 import { TRIP, type TripState } from './trip-seam.ts';
 
 /** Where a journey was opened: Back leads there, to the connections or to the page Now. */
@@ -24,7 +25,7 @@ export function openJourney(j: Journey | SharedJourney, cameFrom: TripFrom = 'ti
   'parts' in j ? openListed(j) : openSaved(j);
 }
 type Mode = 'page' | 'open' | 'follow' | '';
-const root = document.documentElement, body = document.body.classList, UNTOUCHED = 30000, HALF = 0.508, calm = matchMedia('(prefers-reduced-motion: reduce)');
+const root = document.documentElement, body = document.body.classList, UNTOUCHED = 30000, calm = matchMedia('(prefers-reduced-motion: reduce)');
 /** What of a step is seen on the map: from the page it leads there. */
 const ON_MAP = '.walk-sum, .step, .stand, .ride-line.follow';
 let last: TripState | null = null, at = -1, touched = 0, held = false;
@@ -106,12 +107,15 @@ function draw(content: Element) {
   // (a change's lane swings back to the middle, where the next ride's line is)
   content.querySelectorAll('.lad-jog svg').forEach((svg) => svg.firstElementChild?.setAttribute('d', 'M29 0C29 24 14 8 14 24'));
   paint();
+  // (the rows above may have grown meanwhile, as a walk's directions do)
+  if (!touched) requestAnimationFrame(() => toNow(true));
 }
 /** The low sheet's list, or the column's, goes to the step under way. */
-function toNow() {
+function toNow(atOnce = false) {
   if (!following() || sheetDetent === 'full') return;
   const row = at > 0 ? jBody.querySelector('.tl > [aria-current]') : null;
-  jBody.scrollTo({ top: row ? jBody.scrollTop + row.getBoundingClientRect().top - jBody.getBoundingClientRect().top - 6 : 0, behavior: calm.matches ? 'auto' : 'smooth' });
+  const top = row ? jBody.scrollTop + row.getBoundingClientRect().top - jBody.getBoundingClientRect().top - 6 : 0;
+  if (Math.abs(top - jBody.scrollTop) > 1) jBody.scrollTo({ top, behavior: atOnce || calm.matches ? 'auto' : 'smooth' });
 }
 export function start() {
   document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: 'trip.css' }));
@@ -122,15 +126,14 @@ export function start() {
     heights: (p) => {
       if (!open()) return p;
       if (still()) return { ...p, full: 0, mid: 0, low: 0, ...(desktop() && { h: innerHeight - DESK.top(following()) - DESK.foot }) };
-      const half = Math.max(p.full + 60, Math.min(p.low, Math.round(innerHeight * HALF)));
-      return following() ? { ...p, mid: Math.min(half, Math.max(p.full + 60, p.low - 120)), low: Math.min(half, Math.max(p.full + 60, p.low - 120)) } : { ...p, mid: half };
+      return tripHeights(p, innerHeight, following());
     },
     placed: (d) => {
       mark();
       held = false;
       delete journeyEl.dataset.held;
       journeyEl.style.setProperty('--trip-under', `${d === 'full' || still() ? 0 : Math.max(0, Math.round(sheet.y - (innerHeight - journeyEl.offsetHeight)))}px`);
-      if (d === 'low') requestAnimationFrame(toNow);
+      if (d === 'low') requestAnimationFrame(() => toNow());
     },
     held: () => { if (!held) ((held = true), (journeyEl.dataset.held = '')); },
     scrolls: (t) => following() && sheetDetent !== 'full' && jBody.contains(t),

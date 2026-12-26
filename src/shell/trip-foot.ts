@@ -107,7 +107,7 @@ export function drawFoot(s: TripState) {
   for (const [k, v] of [['aria-expanded', String(!!menu)], ['aria-controls', 'tripMenu']]) menuBtn.setAttribute(k, v);
   const first = firstButton(f);
   if (s.following) {
-    const end = f.kind === 'done' ? null : kBtn('trip-soft', 'Stop following the trip', stopTrip, 'End');
+    const end = f.kind === 'done' ? null : kBtn('trip-soft', 'Stop following', stopTrip, 'End');
     const back = f.kind === 'none' && gpsOn() ? kBtn('trip-soft trip-back', 'Back to where you are', () => (void askForCompass(false), startFollowing()), icon('locate', 19), h('span', null, 'Recenter')) : null;
     jFoot.replaceChildren(h('div', 'trip-foot', end, first, back, menuBtn));
   } else {

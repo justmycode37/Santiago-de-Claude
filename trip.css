@@ -1,6 +1,6 @@
 /* A journey and following it in the new look (src/shell/trip.ts, docs/look-13.md). Loaded by trip.ts; every rule starts with :root[data-look]. The sizes are
    the iPhone app's (JourneyStepsView, TimelineRail, JourneyHeader, NowHead, JourneyPill), colours, type and corners shell.css's. */
-:root[data-look] { --trip-side: 20px; --trip-in: 8px; --trip-gap: 8px; --trip-under: 0px; --trip-walk: #444444; --trip-white: #FFFFFF; }
+:root[data-look] { --trip-side: 20px; --trip-in: 8px; --trip-gap: 8px; --trip-under: 0px; --trip-walk: color-mix(in srgb, var(--l-ink) 80%, var(--l-page)); --trip-white: #FFFFFF; }
 :root[data-look][data-theme="dark"] { --trip-walk: var(--l-ink); }
 :root[data-look][data-trip="follow"] { --trip-side: 24px; }
 :root[data-look][data-trip] #journey, :root[data-look] #jFoot, :root[data-look] .trip-menu { font: 400 var(--type-17); letter-spacing: 0; }
@@ -215,7 +215,7 @@
 :root[data-look][data-trip="follow"] #journey .guidance { display: flex; flex-direction: column; }
 :root[data-look][data-trip="follow"] #journey .jhead-act { flex-direction: column; flex-wrap: nowrap; align-items: flex-start; margin: 0; padding: 0; }
 :root[data-look][data-trip="follow"] #journey .jhead-act > :not(:first-child) { margin-left: 0; }
-:root[data-look][data-trip="follow"] #journey .jrow-act { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin: 0; padding: 0; background: none; font-weight: 400; }
+:root[data-look][data-trip="follow"] #journey .jrow-act { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; margin: 0; padding: 0; background: none; font-weight: 400; }
 :root[data-look][data-trip="follow"] #journey .jrow-act .badge { align-self: auto; }
 :root[data-look][data-trip="follow"] #journey .guide-title { font: 700 var(--type-34); overflow-wrap: anywhere; }
 :root[data-look] #journey .trip-way { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font: 400 var(--type-20); }
@@ -226,6 +226,8 @@
 :root[data-look] #journey .trip-below { font: 400 var(--type-17); color: var(--l-small); }
 :root[data-look] #journey .trip-below .plat-move { color: var(--l-alert); }
 :root[data-look] #journey .trip-below .guide-next { display: flex; flex-wrap: wrap; align-items: center; gap: 0 5px; }
+:root[data-look] #journey .trip-below .guide-next::before { display: none; }
+:root[data-look] #journey .trip-below .stop-name { font: inherit; color: inherit; }
 :root[data-look][data-trip="follow"] #journey .trouble .jrow-act.late { display: block; font: 700 var(--type-28); color: var(--l-alert); }
 :root[data-look][data-trip="follow"] #journey .trouble .jrow-act .badge { font-size: 19px; padding: 3px 9px; vertical-align: 3px; }
 :root[data-look][data-trip="follow"] #journey .jhead-rest { text-align: start; }
