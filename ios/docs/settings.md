@@ -75,7 +75,8 @@ from `src/i18n/*.json`, and writes `app-strings.json`. `--missing` lists what is
 German says Sie, in Swiss spelling (ss) with the web's Billett, Velo, Lift and Gleis, and with Add-on and Anlass (the web says Erweiterung
 and Event). French says vous and has a space (one that does not break the line) before ? ! : ; and inside « ». Italian says tu ("Tocca la mappa"), also where the web has the
 infinitive; the directions of a walk ("Svoltare a destra") and questions ("Eliminare …?") keep it. `scripts/check-strings.mjs` lists every text that breaks
-one of these rules, has no translation or lost a value on the way ("%@"); `scripts/test-logic.sh` fails if there is one.
+one of these rules, has no translation or lost a value on the way ("%@"), and every text of the code that is not in the catalog yet, also one with values, one handed on by a view of ours
+(`scripts/swift-texts.mjs`) and those of the widgets; `scripts/test-logic.sh` fails if there is one.
 
 Where a text is also the web's, a new one takes the web's translation. These stay apart from it, as they do not read right with what the
 app fills in or stand elsewhere here: "Arrive at %@" (a place, a platform or "your destination", so "Ankunft: …"), "your destination",
