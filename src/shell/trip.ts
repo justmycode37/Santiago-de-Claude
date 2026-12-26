@@ -43,7 +43,6 @@ function mark() {
   now ? (root.dataset.trip = now) : delete root.dataset.trip;
   if (now !== 'follow') at = -1;
   if (now === 'page' || !now) journeyEl.scrollTop = 0;
-  if (!now) from = 'timetable';
   shutMenu();
 }
 function back() {
@@ -149,6 +148,7 @@ export function start() {
     const was = root.dataset.trip;
     // (opened from Now, the browser's Back leads there too, not to a list nobody asked for)
     if (from === 'now' && journey.list && LAYERS.top() === 'plan' && !followLayer.isOpen()) return planLayer.close();
+    if (!body.contains('journey-mode')) from = 'timetable';
     mark();
     if (open() && root.dataset.trip !== was) (placeSheet(sheetDetent, false), renderSheet());
   };
