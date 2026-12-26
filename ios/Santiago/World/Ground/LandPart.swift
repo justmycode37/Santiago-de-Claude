@@ -131,6 +131,7 @@ final class LandPart: WorldPart, WorldGround {
         lastPredicted = predicting
         lastBlocked = isFull || store.isEarlyFull
         tree.choose(frame, error: finest * world.quality.error / 2, isLight: world.quality.isLight, slots: store.slots, empty: store.empty, allowPredict: predicting, essential: essentialLand, hasDescendant: store.hasDescendant)
+        if due, !isFull { store.joinAgain(gpu, now: { ProcessInfo.processInfo.systemUptime }) { feed.arrived() } }
         wishRects = nil
         store.used(tree.visited, gpu.ring.frame)
         slack = finest * world.quality.error / 2 * tree.strain / frame.focal

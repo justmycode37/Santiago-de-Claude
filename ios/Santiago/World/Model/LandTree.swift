@@ -20,6 +20,8 @@ nonisolated struct LandSlot: Sendable {
     var place: Int
     /// When it begins to show, seconds.
     var born: Double
+    /// When it was baked anew onto the tile above it, which came after it, seconds: from then on it goes over to that by distance, little by little.
+    var joined = -Double.infinity
     /// Monotonic identity assigned by `LandStore` so reused places and retained overview slots distinguish stale background work.
     let serial: UInt64
 
@@ -81,7 +83,7 @@ nonisolated struct LandInnerCut: Sendable {
 ///
 /// A tile gives way directly to its settled target descendants without downloading covered intermediate ancestors:
 /// loaded ancestors are clipped with `clip_distance[4]` to any uncovered visible sub-rectangles while fine tiles arrive in parallel.
-/// Tiles baked against their immediate parent blend seamlessly by distance; tiles that skipped intermediate levels morph in by time and seal edges with skirts.
+/// Any drawn tile reaching into its distance-morph band (`> 0.68 × reach`) loads its direct `level - 1` parent so every settled level border blends seamlessly in height and shading.
 nonisolated struct LandTree: Sendable {
     /// Always there, from the overview in the app.
     static let first = 6
@@ -90,6 +92,9 @@ nonisolated struct LandTree: Sendable {
     static let fade = 0.25
     /// How far a level is off, as a share of its nominal error: 95 of 100 points are nearer (0.5 … 0.9, measured in the Alps and in Bern).
     static let share = 0.7
+    /// Distance-morph starts at `0.70 × reach`; load the direct `level - 1` parent whenever a drawn tile's farthest corner exceeds `0.68 × reach`
+    /// so every settled level boundary has its direct parent baked and active (while tiles wholly nearer than that still skip covered ancestors).
+    private static let morphParentMargin = 0.68
     /// Triangles of land at most.
     static let most = Budget.triangles.land
 
@@ -168,7 +173,7 @@ nonisolated struct LandTree: Sendable {
     }
 
     private enum DrawState { case offscreen, useAncestor, partial, drawn }
-    private struct VisitResult { var state: DrawState; var edgeStep: Float = 0 }
+    private struct VisitResult { var state: DrawState; var edgeStep: Float = 0; var needsParent = false }
 
     /// - Parameters:
     ///   - error: points the land may be off (`Budget.Quality.error`)
@@ -196,6 +201,7 @@ nonisolated struct LandTree: Sendable {
         if strokes != fine { strokes += max(-0.04, min(0.04, fine - strokes)); moving = true }
         let off = max(0.25, error * strain), eye = frame.eye, anchor = frame.anchor
         let land = DatedSet.land.now, landTable = WorldIndex.app?.landTable(day: land.day, version: land.version)
+        var morphParentWishes: Set<TileKey> = []
 
         // Fallback ancestor set when callers (unit tests) don't pass `LandStore.hasDescendant`.
         var fallbackAncestors: Set<TileKey>?
@@ -268,7 +274,10 @@ nonisolated struct LandTree: Sendable {
             let hang = max(0.5, Double(slot.steps.edge) * 1.5, (Double(slot.steps.most) + Double(childStep)) * 1.25, LandGrid.nominal(level) * 2.5)
             p.heights = SIMD4(Float((Double(slot.low) - frame.shift) * frame.order - eye.z), slot.range * Float(frame.order), Float(frame.order), Float(hang * frame.order))
             let noDistanceMorph = level == Self.first || slot.aboveLevel != level - 1 || slots[LandGrid.parent(slot.key)] == nil
-            p.morph = SIMD4(noDistanceMorph ? 1e9 : Float(mine * 0.7), Float(1 / (mine * 0.3)), Float(shown * shown * (3 - 2 * shown)), strokes)
+            // (baked anew while it was seen, the band where it goes over grows inwards from the end of its reach: nothing jumps)
+            let joined = min(1, max(0, (frame.time - slot.joined) / Self.fade))
+            if joined < 1, !noDistanceMorph { moving = true }
+            p.morph = SIMD4(noDistanceMorph ? 1e9 : Float(mine * (1 - 0.3 * joined * joined * (3 - 2 * joined))), Float(1 / (mine * 0.3)), Float(shown * shown * (3 - 2 * shown)), strokes)
             return (p, hang)
         }
 
@@ -397,7 +406,7 @@ nonisolated struct LandTree: Sendable {
             }
         }
 
-        func visitVirtual(_ key: TileKey, ancestor: LandSlot, ancSquare: Square, ancMine: Double, u0: Double, v0: Double, u1: Double, v1: Double, box: Box, away d: Double) -> VisitResult {
+        func visitVirtual(_ key: TileKey, ancestor: LandSlot, ancSquare: Square, ancMine: Double, u0: Double, v0: Double, u1: Double, v1: Double, box: Box, away d: Double, far: Double) -> VisitResult {
             let level = Int(key.level), mine = Self.reach(level, error: off, focal: frame.focal), next = mine / 2
             // From a coarse ancestor (< z15), cap virtual descent at z16 so real z15/z16 local heights decide z17/z18
             // without bounding-box overshoot (while still descending to draw already-loaded deeper descendants).
@@ -405,6 +414,9 @@ nonisolated struct LandTree: Sendable {
             let maxVirtual = ancLevel < 15 ? 16 : Self.last
             if level >= Self.last {
                 if level <= maxVirtual {
+                    if allowPredict, level > Self.first, ancLevel != level - 1, far > Self.morphParentMargin * mine {
+                        return VisitResult(state: .useAncestor, needsParent: true)
+                    }
                     wishes.append(TileQueue.Wish(key: key, rank: landRank(level, away: d, box: box, frame: frame, isEssential: essential.contains(key))))
                 }
                 return VisitResult(state: .useAncestor)
@@ -416,6 +428,7 @@ nonisolated struct LandTree: Sendable {
             var states = (DrawState.offscreen, DrawState.offscreen, DrawState.offscreen, DrawState.offscreen)
             var maxChildStep: Float = 0
             var needsSelf = false
+            var childNeedsParent = false
             for q in 0..<4 {
                 let (x, y) = (q & 1, q >> 1), child = LandGrid.child(key, q)
                 let cU0 = x == 0 ? u0 : midU, cU1 = x == 0 ? midU : u1
@@ -431,6 +444,7 @@ nonisolated struct LandTree: Sendable {
                 guard visBox.isSeen(frame, visBox.away(eye)) else { continue }
                 let cb = sq.box(frame, qx0, qy0, qx1, qy1, distLow, distHigh)
                 let cd = cb.away(eye)
+                let cFar = max(visBox.farAway(eye), cb.farAway(eye))
                 let st: DrawState
                 if cd < next, childExists(child) {
                     if let there = slots[child] {
@@ -438,13 +452,15 @@ nonisolated struct LandTree: Sendable {
                         st = res.state
                         maxChildStep = max(maxChildStep, res.edgeStep)
                     } else if hasDesc(child) {
-                        let res = visitVirtual(child, ancestor: ancestor, ancSquare: ancSquare, ancMine: ancMine, u0: cU0, v0: cV0, u1: cU1, v1: cV1, box: cb, away: cd)
+                        let res = visitVirtual(child, ancestor: ancestor, ancSquare: ancSquare, ancMine: ancMine, u0: cU0, v0: cV0, u1: cU1, v1: cV1, box: cb, away: cd, far: cFar)
                         st = res.state
                         maxChildStep = max(maxChildStep, res.edgeStep)
+                        if res.needsParent { childNeedsParent = true }
                     } else if allowPredict, level < maxVirtual {
-                        let res = visitVirtual(child, ancestor: ancestor, ancSquare: ancSquare, ancMine: ancMine, u0: cU0, v0: cV0, u1: cU1, v1: cV1, box: cb, away: cd)
+                        let res = visitVirtual(child, ancestor: ancestor, ancSquare: ancSquare, ancMine: ancMine, u0: cU0, v0: cV0, u1: cU1, v1: cV1, box: cb, away: cd, far: cFar)
                         st = res.state
                         maxChildStep = max(maxChildStep, res.edgeStep)
+                        if res.needsParent { childNeedsParent = true }
                     } else if level >= maxVirtual {
                         if level == maxVirtual { needsSelf = true }
                         st = .useAncestor
@@ -463,15 +479,21 @@ nonisolated struct LandTree: Sendable {
             let anyDrawn = anyPartial || states.0 == .drawn || states.1 == .drawn || states.2 == .drawn || states.3 == .drawn
             let anyAnc = states.0 == .useAncestor || states.1 == .useAncestor || states.2 == .useAncestor || states.3 == .useAncestor
             if anyPartial, level == maxVirtual { needsSelf = true }
-            // Wish this tile if it is needed at rest (`needsSelf`) or it is an uncovered bundled z9 overview tile (0 network bytes).
-            if (needsSelf && level <= maxVirtual) || (allowPredict && level == LandSource.inside && (anyAnc || anyPartial)) {
+            if childNeedsParent { needsSelf = true }
+            // If this tile itself will be drawn inside its distance-morph band (> 0.68 × mine), load its direct `level - 1` parent first
+            // so this tile bakes once with exact morph deltas against `level - 1` (never leaving hard seams along level borders).
+            let drawnInMorphBand = needsSelf && !childNeedsParent && level <= maxVirtual && far > Self.morphParentMargin * mine
+            let deferForParent = allowPredict && drawnInMorphBand && level > Self.first && ancLevel != level - 1
+            // Wish this tile if it is needed at rest (`needsSelf`) or it is an uncovered bundled z9 overview tile (0 network bytes),
+            // still deferring when this tile itself is drawn in its morph band without its direct `level - 1` parent (e.g. bundled z8 before z9).
+            if (needsSelf && level <= maxVirtual && !deferForParent) || (allowPredict && level == LandSource.inside && (anyAnc || anyPartial) && !deferForParent) {
                 wishes.append(TileQueue.Wish(key: key, rank: landRank(level, away: d, box: box, frame: frame, isEssential: essential.contains(key))))
             }
-            if !anyDrawn { return VisitResult(state: anyAnc ? .useAncestor : .offscreen, edgeStep: maxChildStep) }
+            if !anyDrawn { return VisitResult(state: anyAnc ? .useAncestor : .offscreen, edgeStep: maxChildStep, needsParent: deferForParent) }
             if anyAnc {
                 emitUncovered(ancestor, ancSquare, ancMine, u0, v0, midU, midV, u1, v1, states, childStep: maxChildStep)
             }
-            return VisitResult(state: level > maxVirtual && (anyAnc || anyPartial) ? .partial : .drawn, edgeStep: maxChildStep)
+            return VisitResult(state: level > maxVirtual && (anyAnc || anyPartial) ? .partial : .drawn, edgeStep: maxChildStep, needsParent: deferForParent)
         }
 
         func visitLoaded(_ slot: LandSlot) -> VisitResult {
@@ -481,6 +503,7 @@ nonisolated struct LandTree: Sendable {
             let sq = tileSquare(slot.rect)
             var states = (DrawState.offscreen, DrawState.offscreen, DrawState.offscreen, DrawState.offscreen)
             var maxChildStep: Float = 0
+            var anyOwnLeaf = false
             for q in 0..<4 {
                 let (x, y) = (q & 1, q >> 1), child = LandGrid.child(key, q)
                 let qU0 = x == 0 ? 0.0 : 0.5, qU1 = x == 0 ? 0.5 : 1.0
@@ -494,6 +517,7 @@ nonisolated struct LandTree: Sendable {
                 let visBox = sq.box(frame, qU0, qV0, qU1, qV1, visLow, visHigh)
                 guard visBox.isSeen(frame, visBox.away(eye)) else { continue }
                 let b = sq.box(frame, qU0, qV0, qU1, qV1, distLow, distHigh), d = b.away(eye)
+                let cFar = max(visBox.farAway(eye), b.farAway(eye))
                 let st: DrawState
                 if level < Self.last, d < next, childExists(child) {
                     if let there = slots[child] {
@@ -501,7 +525,7 @@ nonisolated struct LandTree: Sendable {
                         st = res.state
                         maxChildStep = max(maxChildStep, res.edgeStep)
                     } else if hasDesc(child) || (allowPredict && level < maxVirtual) {
-                        let res = visitVirtual(child, ancestor: slot, ancSquare: sq, ancMine: mine, u0: qU0, v0: qV0, u1: qU1, v1: qV1, box: b, away: d)
+                        let res = visitVirtual(child, ancestor: slot, ancSquare: sq, ancMine: mine, u0: qU0, v0: qV0, u1: qU1, v1: qV1, box: b, away: d, far: cFar)
                         st = res.state
                         maxChildStep = max(maxChildStep, res.edgeStep)
                     } else {
@@ -510,6 +534,7 @@ nonisolated struct LandTree: Sendable {
                         st = .useAncestor
                     }
                 } else {
+                    anyOwnLeaf = true
                     st = .useAncestor
                 }
                 switch q { case 0: states.0 = st; case 1: states.1 = st; case 2: states.2 = st; default: states.3 = st }
@@ -519,6 +544,18 @@ nonisolated struct LandTree: Sendable {
                 || states.0 == .partial || states.1 == .partial || states.2 == .partial || states.3 == .partial
             let anyAnc = states.0 == .useAncestor || states.1 == .useAncestor || states.2 == .useAncestor || states.3 == .useAncestor
             guard anyAnc else { return VisitResult(state: anyDrawn ? .drawn : .offscreen, edgeStep: ownEdge) }
+            // If this tile itself has a settled leaf quadrant reaching into its distance-morph band without its direct `level - 1` parent
+            // (e.g. after zooming out or out-of-order arrival), wish the missing parent so `LandStore` re-bakes its morph deltas against it.
+            // Temporary ancestors waiting for finer children (`!anyOwnLeaf`) never pull extra coarse parents.
+            if anyOwnLeaf, level > Self.first {
+                let slotBox = sq.box(frame, 0, 0, 1, 1, slot.low, slot.low + slot.range)
+                if slotBox.farAway(eye) > Self.morphParentMargin * mine {
+                    let parentKey = LandGrid.parent(key)
+                    if slots[parentKey] == nil, childExists(parentKey), morphParentWishes.insert(parentKey).inserted {
+                        wishes.append(TileQueue.Wish(key: parentKey, rank: landRank(level - 1, away: slotBox.away(eye), box: slotBox, frame: frame, isEssential: essential.contains(parentKey))))
+                    }
+                }
+            }
             if !anyDrawn {
                 var (p, _) = makePlace(slot, sq, mine, childStep: 0)
                 p.cut = SIMD4(-2, -2, 2, 2)
@@ -604,6 +641,7 @@ nonisolated struct LandTree: Sendable {
     private struct Box {
         var low: SIMD3<Double>, high: SIMD3<Double>
         @inline(__always) func away(_ eye: SIMD3<Double>) -> Double { simd_length(simd_max(simd_max(low - eye, eye - high), .zero)) }
+        @inline(__always) func farAway(_ eye: SIMD3<Double>) -> Double { simd_length(simd_max(simd_abs(low - eye), simd_abs(high - eye))) }
         @inline(__always) func isSeen(_ f: WorldFrame, _ away: Double) -> Bool {
             f.sees(low: away < LandCurve.begin / 2 ? low : low - SIMD3(0, 0, LandCurve.drop(away + simd_length(high - low))), high: high)
         }

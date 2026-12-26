@@ -654,7 +654,11 @@ nonisolated extension LandSheet {
     /// Writes the vertices for the graphics chip and measures.
     func write(to out: UnsafeMutablePointer<LandVertex>, above: LandSheet?) -> Steps {
         guard let above else {
-            blob.read(2, as: LandMesh.Point.self) { p in for i in 0..<points { let q = p[i]; out[i] = LandVertex(x: q.x, y: q.y, h: q.h, lean: q.lean, step: 0, leanAbove: q.lean) } }
+            if isBaked {
+                blob.read(2, as: LandVertex.self) { p in for i in 0..<points { let q = p[i]; out[i] = LandVertex(x: q.x, y: q.y, h: q.h, lean: q.lean, step: 0, leanAbove: q.lean) } }
+            } else {
+                blob.read(2, as: LandMesh.Point.self) { p in for i in 0..<points { let q = p[i]; out[i] = LandVertex(x: q.x, y: q.y, h: q.h, lean: q.lean, step: 0, leanAbove: q.lean) } }
+            }
             return Steps()
         }
         if above.isBaked {
@@ -698,22 +702,38 @@ nonisolated extension LandSheet {
         // (from this tile's numbers to the other's 0…1)
         let ax = rect.width / 32767 / above.rect.width, bx = (rect.west - above.rect.west) / above.rect.width, ay = rect.height / 32767 / above.rect.height, by = (rect.north - above.rect.north) / above.rect.height
         let toMetres = range / 65535
-        blob.read(2, as: LandMesh.Point.self) { all16 in
-            guard let p = all16.baseAddress else { return }
-            var i = 0
-            while i < points {
-                let q = p[i], x = q.x & 0x7fff
-                var v = LandVertex(x: q.x, y: q.y, h: q.h, lean: q.lean, step: 0, leanAbove: q.lean)
-                if let s = sample(bx + Double(x) * ax, by + Double(q.y) * ay) {
-                    let step = s.height - (low + Float(q.h) * toMetres), away = step < 0 ? -step : step
-                    v.step = Float16(step)
-                    v.leanAbove = SIMD2(Self.byte(s.lean.x * 127), Self.byte(s.lean.y * 127))
-                    if away > steps.most { steps.most = away }
-                    if x == 0 || x == 32767 || q.y == 0 || q.y == 32767, away > steps.edge { steps.edge = away }
-                    if i & 3 == 0 { all.append(away) }
+        @inline(__always) func emit(_ i: Int, x rawX: UInt16, y: UInt16, h: UInt16, lean: SIMD2<Int8>) {
+            let x = rawX & 0x7fff
+            var v = LandVertex(x: rawX, y: y, h: h, lean: lean, step: 0, leanAbove: lean)
+            if let s = sample(bx + Double(x) * ax, by + Double(y) * ay) {
+                let step = s.height - (low + Float(h) * toMetres), away = step < 0 ? -step : step
+                v.step = Float16(step)
+                v.leanAbove = SIMD2(Self.byte(s.lean.x * 127), Self.byte(s.lean.y * 127))
+                if away > steps.most { steps.most = away }
+                if x == 0 || x == 32767 || y == 0 || y == 32767, away > steps.edge { steps.edge = away }
+                if i & 3 == 0 { all.append(away) }
+            }
+            out[i] = v
+        }
+        if isBaked {
+            blob.read(2, as: LandVertex.self) { allVerts in
+                guard let p = allVerts.baseAddress else { return }
+                var i = 0
+                while i < points {
+                    let q = p[i]
+                    emit(i, x: q.x, y: q.y, h: q.h, lean: q.lean)
+                    i += 1
                 }
-                out[i] = v
-                i += 1
+            }
+        } else {
+            blob.read(2, as: LandMesh.Point.self) { all16 in
+                guard let p = all16.baseAddress else { return }
+                var i = 0
+                while i < points {
+                    let q = p[i]
+                    emit(i, x: q.x, y: q.y, h: q.h, lean: q.lean)
+                    i += 1
+                }
             }
         }
         all.sort()

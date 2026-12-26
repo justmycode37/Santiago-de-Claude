@@ -26,6 +26,8 @@ final class LandStore {
     private var changeFloor = 0
     private static let maxChanges = 64
     private var busy: Set<TileKey> = []
+    /// Tiles that are there and are being baked anew onto the tile above them, and those above whose children found no room for that: tried again (`joinAgain`).
+    private var joining: Set<TileKey> = [], unjoined: Set<TileKey> = [], triedAt = -Double.infinity
     /// Tiles that came before the one above them; pauses prediction at `maxEarly` and resumes at `resumeEarly` to avoid oscillation.
     private var early: [TileKey: TileBlob] = [:] {
         didSet {
@@ -168,7 +170,7 @@ final class LandStore {
     var earlyCount: Int { early.count + earlySheets.count }
 
     /// Some are being copied.
-    var isBusy: Bool { !busy.isEmpty }
+    var isBusy: Bool { !busy.isEmpty || !joining.isEmpty }
 
     /// Drops buffered children that are no longer wanted (neither the tile nor any missing ancestor is still wished),
     /// so jumping away immediately frees `early` while a stalled parent at the current place does not churn.
@@ -284,6 +286,7 @@ final class LandStore {
                                     if bytes > limit { drop(to: limit, gpu) }
                                     bumpVersion(in: slot.rect)
                                     cascadeDescendants(of: key, gpu: gpu, now: now, done: done)
+                                    rebakeDirectChildren(of: slot, gpu: gpu, now: now, done: done)
                                     done()
                                 } else {
                                     // Test hook path: defer attaching the zero-copy sheet until `beforeWarmSheetAttach` resumes.
@@ -303,6 +306,10 @@ final class LandStore {
                                         self.slots[key] = cur
                                         self.bumpVersion(in: cur.rect)
                                         self.cascadeDescendants(of: key, gpu: gpu, now: now, done: done)
+                                        self.rebakeDirectChildren(of: cur, gpu: gpu, now: now, done: done)
+                                        if key.level > LandTree.first, let directParent = self.slots[LandGrid.parent(key)], directParent.sheet != nil, cur.aboveLevel != Int(directParent.key.level) {
+                                            self.rebakeDirectChildren(of: directParent, gpu: gpu, now: now, done: done)
+                                        }
                                         done()
                                     }
                                 }
@@ -379,12 +386,74 @@ final class LandStore {
             if place == places.count { places.append(nil); uses.append(0) }
             places[place] = Place(slice: slice, triangles: vertices, corners: sheet.corners, short: sheet.short, bytes: slice.bytes + own)
             uses[place] = gpu.ring.frame
-            insertSlot(LandSlot(sheet, steps: steps, place: place, born: key.level == LandTree.first ? 0 : born, serial: takeSerial(), aboveLevel: aboveLevel))
+            let newSlot = LandSlot(sheet, steps: steps, place: place, born: key.level == LandTree.first ? 0 : born, serial: takeSerial(), aboveLevel: aboveLevel)
+            insertSlot(newSlot)
             if bytes > limit { drop(to: limit, gpu) }
             bumpVersion(in: sheet.rect)
             cascadeDescendants(of: key, gpu: gpu, now: now, done: done)
+            rebakeDirectChildren(of: newSlot, gpu: gpu, now: now, done: done)
+            // If this tile's immediate parent arrived while it was baking against a coarser ancestor, re-bake against the immediate parent now.
+            if key.level > LandTree.first, let directParent = slots[LandGrid.parent(key)], directParent.sheet != nil, aboveLevel != Int(directParent.key.level) {
+                rebakeDirectChildren(of: directParent, gpu: gpu, now: now, done: done)
+            }
             done()
         }
+    }
+
+    /// Re-bakes any already-loaded direct child that was previously mounted onto a coarser ancestor (`aboveLevel != parent.key.level`)
+    /// so its distance-morph heights and normals match `parent`. It does not come in again (`born` stays), and goes over to its parent little by little (`joined`).
+    /// Its own heights stay as they are: `version` does not grow, and nothing that stands on it has to look again.
+    private func rebakeDirectChildren(of parent: LandSlot, gpu: WorldGPU, now: @escaping () -> Double, done: @escaping () -> Void) {
+        guard parent.sheet != nil, parent.key.level < LandTree.last else { return }
+        let parentLevel = Int(parent.key.level), parentSerial = parent.serial, gen = generation, shelf = gpuShelf
+        for q in 0..<4 {
+            let cKey = LandGrid.child(parent.key, q)
+            guard let child = slots[cKey], child.aboveLevel != parentLevel, let childSheet = child.sheet, !joining.contains(cKey) else { continue }
+            let childSerial = child.serial
+            joining.insert(cKey)
+            Task {
+                defer { joining.remove(cKey) }
+                let vertices = childSheet.points * MemoryLayout<LandVertex>.stride, size = vertices + childSheet.corners * (childSheet.short ? 2 : 4)
+                drop(to: limit - size, gpu, keeping: cKey)
+                guard let slice = gpu.arena.take(size) else { unjoined.insert(parent.key); return }
+                let to = Memory(vertices: slice.contents.bindMemory(to: LandVertex.self, capacity: childSheet.points), triangles: slice.contents + vertices)
+                let steps = await Self.copy(childSheet, parent, to, shelf: shelf, key: cKey, aboveLevel: parentLevel)
+                guard self.generation == gen,
+                      let curChild = slots[cKey], curChild.serial == childSerial,
+                      let curParent = slots[parent.key], curParent.serial == parentSerial else {
+                    gpu.arena.give(slice, after: gpu.ring.frame)
+                    done()
+                    return
+                }
+                let oldPlaceIndex = curChild.place
+                let oldPlace = places[oldPlaceIndex]
+                let ownBytes = max(0, (oldPlace?.bytes ?? 0) - (oldPlace?.slice.bytes ?? 0))
+                let newPlaceIndex = places.firstIndex { $0 == nil } ?? places.count
+                if newPlaceIndex == places.count { places.append(nil); uses.append(0) }
+                places[newPlaceIndex] = Place(slice: slice, triangles: vertices, corners: childSheet.corners, short: childSheet.short, bytes: slice.bytes + ownBytes)
+                uses[newPlaceIndex] = max(uses[oldPlaceIndex], gpu.ring.frame)
+                bytes += slice.bytes + ownBytes
+                if let oldPlace {
+                    gpu.arena.give(oldPlace.slice, after: gpu.ring.frame)
+                    bytes -= oldPlace.bytes
+                    places[oldPlaceIndex] = nil
+                }
+                var joined = LandSlot(childSheet, steps: steps, place: newPlaceIndex, born: curChild.born, serial: takeSerial(), aboveLevel: parentLevel)
+                joined.joined = now()
+                slots[cKey] = joined
+                if bytes > limit { drop(to: limit, gpu) }
+                done()
+            }
+        }
+    }
+
+    /// Once there may be room again: the children that found none when their parent came. (New land comes first: this never says that the memory is `full`.)
+    func joinAgain(_ gpu: WorldGPU, now: @escaping () -> Double, done: @escaping () -> Void) {
+        guard !unjoined.isEmpty, now() - triedAt >= gpu.arena.pause else { return }
+        triedAt = now()
+        let parents = unjoined
+        unjoined = []
+        for k in parents { if let parent = slots[k] { rebakeDirectChildren(of: parent, gpu: gpu, now: now, done: done) } }
     }
 
     /// Releases any buffered `early` descendants under `key` (coarsest first) once an ancestor enters `slots`.
@@ -480,8 +549,13 @@ final class LandStore {
             w.add(sheet.parts)
             w.add(Array(UnsafeBufferPointer(start: to.vertices, count: sheet.points)))
             sheet.blob.read(3, as: UInt8.self) { w.add(Array($0)) }
-            w.add(sheet.starts)
-            w.add(sheet.touching)
+            if sheet.isBaked {
+                sheet.blob.read(4, as: UInt32.self) { w.add(Array($0)) }
+                sheet.blob.read(5, as: UInt32.self) { w.add(Array($0)) }
+            } else {
+                w.add(sheet.starts)
+                w.add(sheet.touching)
+            }
             if let baked = try? w.blob() { shelf.writeAsync(key, baked) }
         }
         return steps
@@ -513,6 +587,7 @@ final class LandStore {
         generation += 1
         early = [:]
         earlySheets = [:]
+        unjoined = []
         drop(to: 0, gpu, all: true)
         changes.removeAll(keepingCapacity: true)
         changeFloor = version + 1

@@ -1,6 +1,7 @@
 // LOGIC_TEST
 import CoreLocation
 import Foundation
+import Metal
 import simd
 import Testing
 @testable import Santiago
@@ -930,6 +931,256 @@ import Testing
             #expect(vTris >= 64 && vTris <= 400, "vertical inner skirt triangles should be compact (got \(vTris))")
             #expect(hTris >= 64 && hTris <= 400, "horizontal inner skirt triangles should be compact (got \(hTris))")
             #expect(tookMs < 20.0, "building two full-span inner skirts must be fast even in debug (took \(tookMs) ms)")
+        }
+    }
+
+    /// Along a border of two settled neighbour tiles, the light-mode snow shade must differ by no more than within a tile,
+    /// for every adjacent level pair `(L, L-1)` allowed by `LandTree` (`7/6` through `18/17`) — both under direct loading
+    /// (`visitVirtual`) and after out-of-order / zoom-out parent arrival (`LandStore.rebakeDirectChildren`) — while strictly
+    /// foreground tiles inside `0.68 * reach` still skip covered intermediate ancestors.
+    @Test @MainActor func settledNeighborBordersHaveSeamlessShadingAcrossAllAllowedLevelPairs() async throws {
+        struct BuiltTile {
+            var slot: LandSlot
+            var vertices: [LandVertex]
+            var grid: Int
+        }
+        func buildTile(_ key: TileKey, place: Int, serial: UInt64, grid: Int, low: Float, high: Float,
+                       born: Double = 0, above: LandSheet?, _ surface: (Double, Double) -> Double) throws -> BuiltTile {
+            let blob = try LandMesh(QuantizedMesh(Self.tile(grid, low: low, high: high, surface)), key).blob()
+            let sheet = try #require(LandSheet(key, blob))
+            var verts = [LandVertex](repeating: LandVertex(x: 0, y: 0, h: 0, lean: .zero, step: 0, leanAbove: .zero), count: sheet.points)
+            let steps = verts.withUnsafeMutableBufferPointer { buf in sheet.write(to: buf.baseAddress!, above: above) }
+            let slot = LandSlot(sheet, steps: steps, place: place, born: born, serial: serial, aboveLevel: above.map { Int($0.key.level) })
+            return BuiltTile(slot: slot, vertices: verts, grid: grid)
+        }
+
+        // Exact `LandShader.landVertex` + `LandShader.landShaded` light-mode snow luminance evaluator.
+        let sun = simd_normalize(SIMD3<Double>(-0.55, 0.45, 0.70))
+        func snowLuminance(lean: SIMD2<Double>, away: Double) -> Double {
+            let l2 = min(0.9999, simd_dot(lean, lean))
+            var up = SIMD3<Double>(lean.x, lean.y, sqrt(max(0.0, 1.0 - l2)))
+            let smoothFar = max(0.0, min(1.0, (away - 12000.0) / 78000.0))
+            let farT = smoothFar * smoothFar * (3.0 - 2.0 * smoothFar)
+            up = simd_normalize(SIMD3<Double>(up.x * (1.0 + 1.6 * farT), up.y * (1.0 + 1.6 * farT), up.z))
+            let steep = 1.0 - up.z
+            let light = simd_dot(up, sun) - sun.z
+            let shade = max(0.0, min(1.0, max(0.0, -light) * 0.95 + steep * 0.42))
+            let glow = max(0.0, min(1.0, light * 1.6 - steep * 0.5))
+            let steepT = max(0.0, min(1.0, steep / 0.012))
+            let groundScale = 1.0 - (0.022 + 0.028 * steepT * steepT * (3.0 - 2.0 * steepT))
+            let ground = SIMD3<Double>(0.95, 0.96, 0.98) * groundScale
+            let houseT = max(0.0, min(1.0, (away - 600.0) / 3400.0))
+            let house = 1.0 - houseT * houseT * (3.0 - 2.0 * houseT)
+            let coldFar = SIMD3<Double>(0.6, 0.61, 0.62), coldNear = SIMD3<Double>(0.75, 0.755, 0.76)
+            let cold = coldFar + (coldNear - coldFar) * house
+            let c = ground + (ground * cold - ground) * min(1.0, shade)
+            let rgb = c + (SIMD3<Double>(1, 1, 1) - c) * min(0.85, glow * 0.8)
+            return 0.3 * rgb.x + 0.59 * rgb.y + 0.11 * rgb.z
+        }
+
+        // Evaluates shaded luminance on `tile` at tile-local normalized coords `(fx, fy)` (`0...1`) via nearest grid vertex interpolation.
+        func sampleLuminance(_ tile: BuiltTile, _ place: LandPlace, fx: Double, fy: Double) -> Double {
+            let g = tile.grid
+            let ix = min(g, max(0, Int((fx * Double(g)).rounded())))
+            let iy = min(g, max(0, Int((fy * Double(g)).rounded())))
+            let v = tile.vertices[iy * (g + 1) + ix]
+            let vx = Double(v.x & 0x7fff) / 32767.0, vy = Double(v.y) / 32767.0
+            let p = SIMD3<Double>(
+                Double(place.place.x) + vx * Double(place.place.z),
+                Double(place.place.y) - vy * Double(place.place.w),
+                Double(place.heights.x) + Double(v.h) / 65535.0 * Double(place.heights.y)
+            )
+            let away = simd_length(p)
+            let sat = max(0.0, min(1.0, (away - Double(place.morph.x)) * Double(place.morph.y)))
+            let m = 1.0 - (1.0 - sat) * Double(place.morph.z)
+            let lean0 = SIMD2<Double>(Double(v.lean.x), Double(v.lean.y))
+            let leanA = SIMD2<Double>(Double(v.leanAbove.x), Double(v.leanAbove.y))
+            let lean = (lean0 + (leanA - lean0) * m) / 127.0 * Double(place.heights.z)
+            return snowLuminance(lean: lean, away: away)
+        }
+
+        // MARK: Part 1 — Every adjacent level pair (7/6 .. 18/17) under direct loading (`allowPredict: true`)
+        let center = CLLocationCoordinate2D(latitude: 46.58101, longitude: 7.94815)
+        let size = CGSize(width: 402, height: 874)
+        let error = 0.5
+        let grid = 12
+        var verifiedPairs = 0
+
+        for fineLevel in (LandTree.first + 1)...LandTree.last {
+            // Pick a zoom so `LandTree.reach(fineLevel)` crosses the middle of the 64°-tilted screen, guaranteeing a settled `(fineLevel, fineLevel - 1)` border.
+            let probeCam = MapCamera(middle: center, zoom: 12, pitch: 64, bearing: 75, size: size)
+            let probeFrame = WorldFrame(probeCam, anchor: LocalFrame(center), shift: 2100, rise: 1, time: 100)
+            let targetDist = LandTree.reach(fineLevel, error: error, focal: probeFrame.focal) * 1.02
+            let eyeDist12 = simd_length(probeFrame.eye - SIMD3(probeFrame.anchor.metres(center), 0))
+            let zoom = max(5.0, min(19.0, 12.0 + log2(eyeDist12 / targetDist)))
+            let cam = MapCamera(middle: center, zoom: zoom, pitch: 64, bearing: 75, size: size)
+            let frame = WorldFrame(cam, anchor: LocalFrame(center), shift: 2100, rise: 1, time: 100)
+
+            // Smooth alpine snow slope for levels < fineLevel; noisy striped LiDAR ridges ONLY on `fineLevel` (just like real z18 vs z17!).
+            let fineRectSample = LandGrid.rect(LandGrid.key(fineLevel, center))
+            let tileWidthM = fineRectSample.width / frame.anchor.metre
+            let stripeAmp = max(0.3, min(140.0, tileWidthM * 0.045))
+            func tileSurface(_ k: TileKey) -> (Double, Double) -> Double {
+                let n = Double(1 << Int(k.level))
+                let w = Double(k.x) / n * 180 - 180, s = Double(k.y) / n * 180 - 90, deg = 180 / n
+                let isNoisyFine = Int(k.level) == fineLevel
+                return { u, v in
+                    let lon = w + u * deg, lat = s + v * deg
+                    let base = 2100.0 + (lon - center.longitude) * 180.0 + (lat - center.latitude) * 140.0
+                    let ripple = isNoisyFine ? stripeAmp * sin(u * .pi * 6.0 + v * .pi * 2.0) : 0.0
+                    return max(150.0, min(4650.0, base + ripple))
+                }
+            }
+
+            var slots: [TileKey: LandSlot] = [:], built: [Int: BuiltTile] = [:], nextPlace = 0
+            func nearestAnc(_ k: TileKey) -> LandSlot? {
+                var p = k
+                while p.level > LandTree.first {
+                    p = LandGrid.parent(p)
+                    if let s = slots[p] { return s }
+                }
+                return nil
+            }
+            let roots = LandGrid.bounds(LandTree.first)
+            for y in roots.y { for x in roots.x {
+                let k = TileKey(LandTree.first, x, y)
+                nextPlace += 1
+                let b = try buildTile(k, place: nextPlace, serial: UInt64(nextPlace), grid: 4, low: 150, high: 4700, above: nil, tileSurface(k))
+                slots[k] = b.slot; built[nextPlace] = b
+            } }
+
+            var tree = LandTree()
+            for _ in 0..<24 {
+                tree.choose(frame, error: error, slots: slots, empty: [], allowPredict: true)
+                if tree.wishes.isEmpty { break }
+                for w in tree.wishes where slots[w.key] == nil {
+                    nextPlace += 1
+                    let g = Int(w.key.level) >= fineLevel - 1 ? grid : 4
+                    let anc = nearestAnc(w.key)
+                    let b = try buildTile(w.key, place: nextPlace, serial: UInt64(nextPlace), grid: g, low: 150, high: 4700, above: anc?.sheet, tileSurface(w.key))
+                    slots[w.key] = b.slot; built[nextPlace] = b
+                }
+            }
+            tree.choose(frame, error: error, slots: slots, empty: [], allowPredict: true)
+            #expect(tree.wishes.isEmpty, "level pair \(fineLevel)/\(fineLevel - 1) must settle completely (remaining wishes=\(tree.wishes.count))")
+
+            // Map every drawn tile to its `LandPlace` and test every shared border between a settled `fineLevel` tile and a settled `fineLevel - 1` neighbor.
+            var drawnPlaces: [TileKey: (tile: BuiltTile, place: LandPlace)] = [:]
+            for run in tree.runs {
+                guard let td = built[run.place] else { continue }
+                drawnPlaces[td.slot.key] = (td, tree.places[run.uniform])
+            }
+            let drawnFine = drawnPlaces.values.filter { Int($0.tile.slot.key.level) == fineLevel }
+            let drawnCoarse = drawnPlaces.values.filter { Int($0.tile.slot.key.level) == fineLevel - 1 }
+            var pairCount = 0
+            for fine in drawnFine {
+                let fk = fine.tile.slot.key, fRect = fine.tile.slot.rect
+                for coarse in drawnCoarse {
+                    let ck = coarse.tile.slot.key, cRect = coarse.tile.slot.rect
+                    let tol = min(fRect.width, fRect.height) * 1e-4
+                    // Check shared vertical (east/west) or horizontal (north/south) border.
+                    let shareEast = abs(fRect.east - cRect.west) < tol && fRect.north < cRect.south - tol && fRect.south > cRect.north + tol
+                    let shareWest = abs(fRect.west - cRect.east) < tol && fRect.north < cRect.south - tol && fRect.south > cRect.north + tol
+                    let shareNorth = abs(fRect.north - cRect.south) < tol && fRect.west < cRect.east - tol && fRect.east > cRect.west + tol
+                    let shareSouth = abs(fRect.south - cRect.north) < tol && fRect.west < cRect.east - tol && fRect.east > cRect.west + tol
+                    guard shareEast || shareWest || shareNorth || shareSouth else { continue }
+
+                    pairCount += 1
+                    let parentKey = LandGrid.parent(fk)
+                    #expect(slots[parentKey] != nil, "level \(fineLevel)/\(fineLevel - 1): settled fine tile \(fk) bordering \(ck) must have direct parent \(parentKey) loaded")
+                    #expect(fine.tile.slot.aboveLevel == fineLevel - 1, "level \(fineLevel)/\(fineLevel - 1): fine tile \(fk) must be baked against \(fineLevel - 1), got \(fine.tile.slot.aboveLevel)")
+                    #expect(fine.place.morph.x < 1e8, "level \(fineLevel)/\(fineLevel - 1): fine tile \(fk) must have distance morph enabled along border with \(ck)")
+
+                    var maxBorderDiff = 0.0, maxInteriorStep = 0.0
+                    var prevFineLum: Double?
+                    for i in 1..<grid {
+                        let t = Double(i) / Double(grid)
+                        let (ffx, ffy, cfx, cfy): (Double, Double, Double, Double)
+                        if shareEast || shareWest {
+                            let yWorld = fRect.north + t * fRect.height
+                            (ffx, ffy) = (shareEast ? 1.0 : 0.0, t)
+                            (cfx, cfy) = (shareEast ? 0.0 : 1.0, (yWorld - cRect.north) / cRect.height)
+                        } else {
+                            let xWorld = fRect.west + t * fRect.width
+                            (ffx, ffy) = (t, shareSouth ? 1.0 : 0.0)
+                            (cfx, cfy) = ((xWorld - cRect.west) / cRect.width, shareSouth ? 0.0 : 1.0)
+                        }
+                        let lumFine = sampleLuminance(fine.tile, fine.place, fx: ffx, fy: ffy)
+                        let lumCoarse = sampleLuminance(coarse.tile, coarse.place, fx: cfx, fy: cfy)
+                        maxBorderDiff = max(maxBorderDiff, abs(lumFine - lumCoarse))
+                        if let prev = prevFineLum { maxInteriorStep = max(maxInteriorStep, abs(lumFine - prev)) }
+                        prevFineLum = lumFine
+                    }
+                    // Also measure max interior luminance variation across the smooth tile itself.
+                    var maxTileVariation = maxInteriorStep
+                    for iy in 0..<coarse.tile.grid {
+                        let a = sampleLuminance(coarse.tile, coarse.place, fx: 0.5, fy: Double(iy) / Double(coarse.tile.grid))
+                        let b = sampleLuminance(coarse.tile, coarse.place, fx: 0.5, fy: Double(iy + 1) / Double(coarse.tile.grid))
+                        maxTileVariation = max(maxTileVariation, abs(b - a))
+                    }
+                    #expect(maxBorderDiff <= max(0.025, maxTileVariation * 1.5),
+                            "level \(fineLevel)/\(fineLevel - 1) border \(fk) vs \(ck): shade jump \(String(format: "%.4f", maxBorderDiff)) exceeds smooth tile step \(String(format: "%.4f", maxTileVariation))")
+                }
+            }
+            #expect(pairCount > 0, "level pair \(fineLevel)/\(fineLevel - 1) must produce at least one settled neighbour border")
+            verifiedPairs += pairCount
+        }
+        #expect(verifiedPairs >= 12)
+
+        // MARK: Part 2 — Out-of-order / zoom-out parent arrival triggers `LandStore.rebakeDirectChildren` seamlessly
+        if let device = MTLCreateSystemDefaultDevice(), let gpu = WorldGPU(device) {
+            let cam = MapCamera(middle: center, zoom: 16.9, pitch: 64, bearing: 75, size: size)
+            let frame = WorldFrame(cam, anchor: LocalFrame(center), shift: 2133, rise: 1, time: 100)
+            let z18 = LandGrid.key(18, center)
+            let z17 = LandGrid.parent(z18)
+            let z16 = LandGrid.parent(z17)
+            let z6 = LandGrid.parent(z16, up: 10)
+            let store = LandStore()
+
+            func makeBlob(_ k: TileKey, stripe: Bool) throws -> TileBlob {
+                let n = Double(1 << Int(k.level))
+                let w = Double(k.x) / n * 180 - 180, s = Double(k.y) / n * 180 - 90, deg = 180 / n
+                return try LandMesh(QuantizedMesh(Self.tile(8, low: 1800, high: 2500) { u, v in
+                    let lon = w + u * deg, lat = s + v * deg
+                    let base = 2133.0 + (lon - center.longitude) * 200.0 + (lat - center.latitude) * 160.0
+                    return max(1800.0, min(2500.0, base + (stripe ? 3.5 * sin(u * .pi * 6.0) : 0.0)))
+                }), k).blob()
+            }
+            func mount(_ k: TileKey, stripe: Bool) async throws {
+                store.put(k, try makeBlob(k, stripe: stripe), gpu, now: { 10.0 }, done: {})
+                for _ in 0..<200 where store.isBusy { try await Task.sleep(for: .milliseconds(2)) }
+            }
+            // Mount z6 -> z16 -> z18 (skipping z17, simulating zoomed-in foreground arrival before zooming out).
+            try await mount(z6, stripe: false)
+            try await mount(z16, stripe: false)
+            try await mount(z18, stripe: true)
+            let z18Before = try #require(store.slots[z18])
+            #expect(z18Before.aboveLevel == 16, "z18 mounted without z17 starts with aboveLevel == 16")
+            let bornBefore = z18Before.born
+
+            // At `chairlift`, z18 is inside its distance-morph band (`far > 0.68 * reach(18)`): `visitLoaded` must wish z17.
+            var tree = LandTree()
+            tree.choose(frame, error: error, slots: store.slots, empty: [], allowPredict: true)
+            #expect(tree.wishes.contains { $0.key == z17 }, "drawn z18 in its morph band without z17 must wish z17")
+
+            // Mounting z17 must automatically re-bake z18 in place (preserving `born`, updating `aboveLevel` to 17).
+            try await mount(z17, stripe: false)
+            let z18After = try #require(store.slots[z18])
+            #expect(z18After.aboveLevel == 17, "mounting z17 must re-bake already-loaded child z18 against level 17")
+            #expect(z18After.born == bornBefore, "re-baking child z18 must preserve born timestamp so there is no fade flash")
+
+            // Strictly foreground tile well inside `0.68 * reach` must still skip its unloaded direct parent under direct loading.
+            let nearCam = MapCamera(middle: center, zoom: 18.2, pitch: 25, bearing: 0, size: size)
+            let nearFrame = WorldFrame(nearCam, anchor: LocalFrame(center), shift: 2133, rise: 1, time: 100)
+            var nearStore = [TileKey: LandSlot]()
+            let z6Root = try buildTile(z6, place: 1, serial: 1, grid: 4, low: 1800, high: 2500, above: nil) { _, _ in 2133 }
+            let z16Anc = try buildTile(z16, place: 2, serial: 2, grid: 4, low: 1800, high: 2500, above: z6Root.slot.sheet) { _, _ in 2133 }
+            nearStore[z6] = z6Root.slot
+            nearStore[z16] = z16Anc.slot
+            var nearTree = LandTree()
+            nearTree.choose(nearFrame, error: error, slots: nearStore, empty: [], allowPredict: true)
+            #expect(nearTree.wishes.contains { $0.key == z18 }, "foreground z18 well inside 0.68 * reach must still be wished directly from z16")
+            #expect(!nearTree.wishes.contains { $0.key == z17 }, "foreground z18 must not pull unneeded z17 parent")
         }
     }
 }
