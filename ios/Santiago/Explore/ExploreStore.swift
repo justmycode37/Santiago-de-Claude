@@ -38,7 +38,10 @@ final class ExploreStore {
         let above = Set(cover.map(\.id))
         return plain.filter { !above.contains($0.id) }
     }
-    private var ofToday: [Suggestion] = [], ofTomorrow: [Suggestion] = [], plainToday: [Suggestion] = [], plainTomorrow: [Suggestion] = []
+    private var ofToday: [Suggestion] = []
+    private var ofTomorrow: [Suggestion] = []
+    private var plainToday: [Suggestion] = []
+    private var plainTomorrow: [Suggestion] = []
     private var plain: [Suggestion] { plainToday + plainTomorrow.filter { s in !plainToday.contains { $0.id == s.id } } }
     /// The one without a photo that is on the cover.
     private var guest: String?
