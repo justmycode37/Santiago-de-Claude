@@ -49,7 +49,7 @@ nonisolated struct LandmarkFile: Sendable {
     private let data: Data, packed: Range<Int>
 
     private static let head = 84, row = 24
-    /// The most a file may unpack to, bytes: some four times the largest. More than that no head can make the app take memory for.
+    /// The most a file may unpack to, bytes: some four times the largest. No head can make the reader take more memory than that for it.
     static let limit = 1 << 22
 
     init(_ data: Data) throws {
@@ -176,8 +176,8 @@ nonisolated struct LandmarkFile: Sendable {
         return Footprint(LocalFrame(origin), stride(from: 0, to: i.count - 2, by: 3).lazy.map { (at($0), at($0 + 1), at($0 + 2)) })
     }
 
-    /// Whether 16 bits are enough for a level's corners.
-    func isNarrow(_ i: Int) -> Bool { levels.indices.contains(i) && levels[i].vertices <= 1 << 16 }
+    /// Whether 16 bits are enough for a level's corners. The last of their numbers, 0xffff, names none: Metal begins a new strip there.
+    func isNarrow(_ i: Int) -> Bool { levels.indices.contains(i) && levels[i].vertices < 1 << 16 }
 
     /// The model is in true metres; the world's metres are those of Mercator's map, which takes the earth for a ball: 2 ‰ less to the east here
     /// and 1 ‰ more to the north. Models and the surveyed buildings round them only fit when both are stretched the same way.
