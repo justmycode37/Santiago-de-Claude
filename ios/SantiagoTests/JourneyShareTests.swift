@@ -270,16 +270,22 @@ final class JourneyShareTests: XCTestCase {
     /// What was typed is what they paid, whatever comes later.
     func testATypedPriceStays() {
         var e = FareEntry()
-        e.propose(nil)
-        e.type(nil)
-        XCTAssertFalse(e.isTyped, "the empty field was only left again")
-        e.propose(51)
-        XCTAssertEqual(e.amount, 51, "the fare came later")
-        e.propose(25.5)
-        XCTAssertEqual(e.amount, 25.5, "with the Half Fare Travelcard")
-        e.type(19)
-        e.propose(51)
-        XCTAssertEqual(e.amount, 19)
+        e.propose(nil, half: false)
+        e.type(nil, half: false)
+        XCTAssertFalse(e.isTyped(half: false), "the empty field was only left again")
+        e.propose(51, half: false)
+        XCTAssertEqual(e.amount(half: false), 51, "the fare came later")
+        e.type(19, half: false)
+        e.propose(51, half: false)
+        XCTAssertEqual(e.amount(half: false), 19)
+        // it is for the travelcard it was typed for
+        e.propose(25.5, half: true)
+        XCTAssertEqual(e.amount(half: true), 25.5, "with the Half Fare Travelcard")
+        e.type(9.5, half: true)
+        XCTAssertEqual([false, true].map(e.amount(half:)), [19, 9.5])
+        e.type(nil, half: true)
+        e.propose(25.5, half: true)
+        XCTAssertNil(e.amount(half: true), "emptied")
     }
 
     func testAFareAsItIsSaid() {

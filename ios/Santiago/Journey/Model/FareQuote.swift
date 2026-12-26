@@ -1,14 +1,22 @@
 import Foundation
 
-/// The price in the form of a trip: the fare that is known, until the traveller types what they paid.
+/// The prices in the form of a trip, with the Half Fare Travelcard and without: the fare that is known, until the traveller types what they paid. What is
+/// typed is for the travelcard they have said by then.
 nonisolated struct FareEntry: Equatable, Sendable {
-    private(set) var amount: Double?
-    private(set) var isTyped = false
+    private struct Price: Equatable { var amount: Double?, isTyped = false }
+    private var full = Price(), reduced = Price()
+    private subscript(half: Bool) -> Price {
+        get { half ? reduced : full }
+        set { if half { reduced = newValue } else { full = newValue } }
+    }
 
-    /// A fare came, or another rate counts: a number that was typed stays.
-    mutating func propose(_ fare: Double?) { if !isTyped { amount = fare } }
+    func amount(half: Bool) -> Double? { self[half].amount }
+    func isTyped(half: Bool) -> Bool { self[half].isTyped }
+
+    /// A fare came: a number that was typed stays.
+    mutating func propose(_ fare: Double?, half: Bool) { if !self[half].isTyped { self[half].amount = fare } }
     /// (the field says its number again as it is left)
-    mutating func type(_ new: Double?) { if new != amount { (amount, isTyped) = (new, true) } }
+    mutating func type(_ new: Double?, half: Bool) { if new != self[half].amount { self[half] = Price(amount: new, isTyped: true) } }
 }
 
 /// The standard second-class fare of a journey, from transport.opendata.ch (`quoteTicket` of src/app/journey-actions.ts):
