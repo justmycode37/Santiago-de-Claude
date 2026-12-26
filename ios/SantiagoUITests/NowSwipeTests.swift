@@ -60,6 +60,11 @@ final class NowSwipeTests: XCTestCase {
         home.tap()
         XCTAssertTrue(until { !bin.exists })
         XCTAssertTrue(home.isHittable, "no journey was opened")
+        // and so does scrolling
+        drag(zurich, by: CGVector(dx: -80, dy: 0)) { bin.exists }
+        drag(home, by: CGVector(dx: 0, dy: -70)) { !bin.exists }
+        drag(home, by: CGVector(dx: 0, dy: 90))
+        rest(of: zurich)
         // long: gone at once, and back in its place
         drag(zurich, by: CGVector(dx: -300, dy: 0)) { undo.exists }
         XCTAssertTrue(until { !zurich.exists })
