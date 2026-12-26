@@ -326,6 +326,21 @@ struct MapHostTests {
         model.isBehind = false
         #expect(await all() == [1, 1, 1, 1, 1, 1, 1])
     }
+    /// The ski map's lifts are known by their ropes, and which of them are closed: of two on one rope an open one counts, a line without a rope is none, and with the ski map they go.
+    @Test func theWorldKnowsWhichLiftsAreClosed() async throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { return }
+        await CablewayRopes.shared.load()
+        let world = try #require(WorldMap(host, device: device)), index = try #require(CablewayRopes.shared.index)
+        func way(_ i: Int) -> [CLLocationCoordinate2D] { index.ropes[i].map { r in r.spots.map { r.frame.place($0.p) } } ?? [] }
+        let all = Array(index.ropes.indices.lazy.filter { index.file.lines[$0].kind == .gondola && index.line(along: way($0)) == $0 && index.line(along: way($0).reversed()) == $0 }.prefix(3))
+        #expect(all.count == 3)
+        func shape(_ id: String, _ ways: [[CLLocationCoordinate2D]], isClosed: Bool) -> MapShape { MapShape(id: id, geometry: .lines(ways), stroke: .gray, width: .init([(10, 1), (15, 2)]), band: .lines, on: .rope, isClosed: isClosed, order: 1) }
+        layer.surface.setShapes([shape("open", [way(all[1]).reversed(), way(all[2]), [Self.hb, Self.c(8.55, 47.38)]], isClosed: false), shape("shut", [way(all[0]), way(all[1])], isClosed: true)])
+        // (asked for again each time: another map of another test may have had its say)
+        #expect(await until { world.shapesChanged(); return CablewayRopes.shared.lifts == [all[0]: true, all[1]: false, all[2]: false] }, "\(all) \(CablewayRopes.shared.lifts)")
+        layer.surface.setShapes([])
+        #expect(await until { world.shapesChanged(); return CablewayRopes.shared.lifts.isEmpty })
+    }
     private static func train() -> Traffic {
         let t = Traffic()
         t.begin(round: hb)

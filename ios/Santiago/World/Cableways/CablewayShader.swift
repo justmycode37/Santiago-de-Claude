@@ -36,9 +36,12 @@ enum CablewayShader {
         return r;
     }
 
-    vertex Out cablewayBox(uint i [[vertex_id]], uint k [[instance_id]], constant World& w [[buffer(0)]], constant Place& place [[buffer(2)]], device const Beam* beams [[buffer(3)]], device const uint* chosen [[buffer(4)]]) {
+    vertex Out cablewayBox(uint i [[vertex_id]], uint k [[instance_id]], constant World& w [[buffer(0)]], constant Place& place [[buffer(2)]], device const Beam* beams [[buffer(3)]], device const uint* chosen [[buffer(4)]], constant float2& own [[buffer(5)]]) {
         Out o;
-        Bar b = barOf(beams[chosen[k]], w, place, o);
+        Beam beam = beams[chosen[k] & \(CablewayPart.shut - 1)u];
+        Bar b = barOf(beam, w, place, o);
+        // (as much of it as of its ropes; those that are whole have no such mark)
+        if (chosen[k] & \(CablewayPart.own)u) o.share *= beam.look & \(CablewayMesh.Beam.slim) ? own.y : own.x;
         const float2 corner[6] = {float2(0, -1), float2(1, -1), float2(0, 1), float2(0, 1), float2(1, -1), float2(1, 1)};
         uint side = i / 6;
         float2 q = corner[i % 6];
@@ -103,6 +106,7 @@ enum CablewayShader {
         side = length(side) > 1e-4 ? normalize(side) : float3(0, 0, 1);
         float away = length(p), thick = (a.look & 0xffff) * 1e-4, pixel = max(clipOf(w, p).w, 0.2) / w.focal;
         bool isMark = a.look & \(CablewayMesh.Corner.mark)u;
+        float size = a.look & \(CablewayMesh.Corner.slim)u ? \(Float(CablewayMesh.slim)) : 1;
         float wide = isMark ? pixel : max(thick, 0.5 * pixel);
         o.p = p + side * (q.y * (wide + 0.75 * pixel));
         o.at = clipOf(w, o.p);
@@ -112,10 +116,10 @@ enum CablewayShader {
         // (over white land it has to be a little more than over dark)
         // A mark comes as the ropes go, and is gone where the ground's picture has one.
         bool isWhite = w.dark < 0.5 && w.satellite == 0;
-        o.share = isMark ? (isWhite ? 0.75 : 0.6) * smoothstep(\(Float(CablewayPart.marked)), 4500.0, away) * (1 - smoothstep(0.88, 1.0, away / place.a))
-            : pow(thick / wide, isWhite ? 0.45 : 0.6) * (1 - smoothstep(0.5, 1.0, away / (place.b * (a.look & \(CablewayMesh.Corner.slim)u ? \(Float(CablewayMesh.slim)) : 1))));
+        o.share = isMark ? (isWhite ? 0.75 : 0.6) * smoothstep(\(Float(CablewayPart.marked)) * size, 4500 * size, away) * (1 - smoothstep(0.88, 1.0, away / place.a))
+            : pow(thick / wide, isWhite ? 0.45 : 0.6) * (1 - smoothstep(0.5, 1.0, away / (place.b * size)));
         // From afar the ski map's line is there instead, and a closed lift is paler.
-        if (flags & \(CablewayPart.own)u) o.share *= a.look & \(CablewayMesh.Corner.slim)u ? own.y : own.x;
+        if (flags & \(CablewayPart.own)u) o.share *= size < 1 ? own.y : own.x;
         if (flags & \(CablewayPart.shut)u) o.share *= \(Float(CablewayPart.closed));
         return o;
     }

@@ -37,10 +37,11 @@ final class CablewayPart: WorldPart {
     private static let highest = 3500.0
     /// How much is there of the line the ski map has for a lift (`SportMapLayer`), by the map's zoom: from afar it lies on the land and the ropes are not drawn, from near these are there and it is not (`isSlim`: those of drag lifts, seen from nearer only).
     /// Both at once are two lines side by side, so half a step of zoom is all it takes.
-    nonisolated static func line(at zoom: Double, isSlim: Bool) -> Double { let t = min(1, max(0, (zoom - (isSlim ? 15.5 : 13.5)) / 0.5)); return 1 - t * t * (3 - 2 * t) }
+    /// - Parameter rise: how far the land has grown out of the map (`WorldFrame.rise`): right before it is flat, where no cableway is drawn, the line is there again
+    nonisolated static func line(at zoom: Double, isSlim: Bool, rise: Double = 1) -> Double { let t = min(1, max(0, (zoom - (isSlim ? 15.5 : 13.5)) / 0.5)); return max(1 - t * t * (3 - 2 * t), 1 - min(1, rise / 0.05)) }
     /// How much there is of the ropes of a closed lift.
     nonisolated static let closed = 0.3
-    /// Beside the number of a chunk of rope that is drawn: the ski map has a line for it, and the lift is closed.
+    /// Beside the number of a chunk of rope or a beam that is drawn: the ski map has a line for it, and the lift is closed.
     nonisolated static let own: UInt32 = 1 << 31, shut: UInt32 = 1 << 30
     nonisolated static let sides = 8
     /// The share of the way to where a mast ends on which nothing of it fades.
@@ -81,7 +82,7 @@ final class CablewayPart: WorldPart {
             flags = s.mesh.lines.map { l in ropes.lifts[l.number].map { Self.own | ($0 ? Self.shut : 0) } ?? 0 }
             flagged = (written, ropes.version)
         }
-        ropesThere = SIMD2(Float(1 - Self.line(at: frame.zoom, isSlim: false)), Float(1 - Self.line(at: frame.zoom, isSlim: true)))
+        ropesThere = SIMD2(Float(1 - Self.line(at: frame.zoom, isSlim: false, rise: frame.rise)), Float(1 - Self.line(at: frame.zoom, isSlim: true, rise: frame.rise)))
         choose(s.mesh, frame, far: far, marks: marks, near: (world.quality.isLight ? Self.near.light : Self.near.all) * detail)
         var triangles = 0
         for i in chosen.indices where !chosen[i].isEmpty {
@@ -109,20 +110,24 @@ final class CablewayPart: WorldPart {
             // (a line that is out of the picture is one question, however long it is)
             let low = SIMD3(Double(l.low.x) * k, Double(l.low.y) * k, Double(l.low.z) * rise) + at, high = SIMD3(Double(l.high.x) * k, Double(l.high.y) * k, Double(l.high.z) * rise) + at
             let away = simd_length(simd_max(simd_max(low, -high), .zero)), most = l.isSlim ? far * CablewayMesh.slim : far
-            guard away < (l.mark.isEmpty ? most : marks), frame.sees(low: eye + low, high: eye + high) else { continue }
-            let flag = flags[n], hasRopes = flag == 0 || (l.isSlim ? ropesThere.y : ropesThere.x) > 0
+            // (no map marks a drag lift but the ski map)
+            let flag = flags[n], hasMark = !l.mark.isEmpty && (!l.isSlim || flag != 0), there = flag == 0 ? 1 : l.isSlim ? ropesThere.y : ropesThere.x
+            guard there > 0, away < (hasMark ? marks : most), frame.sees(low: eye + low, high: eye + high) else { continue }
             if away < most {
-                for t in m.masts[l.masts] { choose(t, k, at, rise, frame, far: most, near: near) }
-                if hasRopes { for i in l.ropes { choose(m, i, k, at, rise, frame, from: 0, to: most, flag) } }
+                // (they come and go with their ropes)
+                for t in m.masts[l.masts] { choose(t, k, at, rise, frame, far: most, near: near, there < 1 ? Self.own : 0) }
+                for i in l.ropes { choose(m, i, k, at, rise, frame, from: 0, to: most, flag) }
             }
-            if hasRopes { for i in l.mark { choose(m, i, k, at, rise, frame, from: Self.marked, to: marks, flag) } }
+            if hasMark { for i in l.mark { choose(m, i, k, at, rise, frame, from: Self.marked * (l.isSlim ? CablewayMesh.slim : 1), to: marks, flag) } }
         }
     }
-    @inline(__always) private func choose(_ t: CablewayMesh.Mast, _ k: Double, _ at: SIMD3<Double>, _ rise: Double, _ frame: WorldFrame, far: Double, near: Double) {
+    @inline(__always) private func choose(_ t: CablewayMesh.Mast, _ k: Double, _ at: SIMD3<Double>, _ rise: Double, _ frame: WorldFrame, far: Double, near: Double, _ flag: UInt32) {
         let p = SIMD3(Double(t.x) * k + at.x, Double(t.y) * k + at.y, 0), low = Double(t.low) * rise + at.z, high = Double(t.high) * rise + at.z, wide = Double(t.wide) * k, eye = frame.eye
         let up = max(0, low, -high), away = (p.x * p.x + p.y * p.y + up * up).squareRoot(), end = min(far, Double(t.reach))
         guard away < end, frame.sees(low: eye + SIMD3(p.x - wide, p.y - wide, low), high: eye + SIMD3(p.x + wide, p.y + wide, high)) else { return }
-        if away < min(near * t.near, end * Self.solidly) {
+        if flag != 0 {
+            for i in t.plain { chosen[2].append(UInt32(i) | flag) }
+        } else if away < min(near * t.near, end * Self.solidly) {
             chosen[0].append(contentsOf: UInt32(t.boxes.lowerBound)..<UInt32(t.boxes.upperBound))
             chosen[1].append(contentsOf: UInt32(t.rounds.lowerBound)..<UInt32(t.rounds.upperBound))
         } else {
@@ -165,7 +170,7 @@ final class CablewayPart: WorldPart {
     nonisolated static func mesh(_ index: CablewayIndex, _ eye: CLLocationCoordinate2D, near: Double = 9_400, far: Double = 17_400) -> CablewayMesh {
         let all = index.near(eye, far), own = Set(index.near(eye, near)), thin = Set(index.near(eye, near * CablewayMesh.slim + 1_600))
         func isSlim(_ i: Int) -> Bool { CablewayMesh.isSlim(index.file.lines[i].kind) }
-        return CablewayMesh(index, all.filter { own.contains($0) && (!isSlim($0) || thin.contains($0)) }, far: all.filter { !own.contains($0) && !isSlim($0) },
+        return CablewayMesh(index, all.filter { own.contains($0) && (!isSlim($0) || thin.contains($0)) }, far: all.filter { isSlim($0) ? !thin.contains($0) && index.file.lines[$0].kind == .drag : !own.contains($0) },
                             halls: index.halls.filter { simd_length(LocalFrame(eye).metres($0.middle)) < near }, round: LocalFrame(eye))
     }
     /// - Returns: nil when there is no room: then what was there stays, and it is tried again
@@ -190,11 +195,9 @@ final class CablewayPart: WorldPart {
             guard let at = places[list] else { return }
             var place = place, shown = Float(shown)
             // (ropes have no smallest parts, but marks)
-            if list == 3 {
-                place.a = marks
-                e.setVertexBytes(&ropesThere, length: MemoryLayout<SIMD2<Float>>.stride, index: 5)
-            }
+            if list == 3 { place.a = marks }
             e.setRenderPipelineState(pipeline)
+            e.setVertexBytes(&ropesThere, length: MemoryLayout<SIMD2<Float>>.stride, index: 5)
             e.setVertexBytes(&place, length: MemoryLayout<WorldPlace>.stride, index: 2)
             e.setVertexBuffer(s.slice.buffer, offset: s.slice.offset + from, index: 3)
             e.setVertexBuffer(ring, offset: at, index: 4)
@@ -226,15 +229,28 @@ final class CablewayRopes {
     /// The cableways the ski map draws a line for, by their numbers, and whether they are closed; and another number whenever these are others.
     var lifts: [Int: Bool] = [:] { didSet { if lifts != oldValue { version += 1 } } }
     private(set) var version = 0
+    /// These, of the ski map's lifts as they are known by their ropes. Of two on one rope an open one is enough. Where a journey goes the ropes stay from afar too: its own line hangs on them.
+    nonisolated static func lifts(_ all: [(line: Int, isClosed: Bool)], along journeys: Set<Int>) -> [Int: Bool] {
+        var out: [Int: Bool] = [:]
+        for l in all where !journeys.contains(l.line) { out[l.line] = l.isClosed && out[l.line] != false }
+        return out
+    }
+    /// How high a cabin that is only a mark stands there: hung on its rope, or, as far as the ski map's line on the land is there instead of that, on the land; and how much of it is on the rope, 0…1. nil: no rope is known there.
+    func stand(at c: CLLocationCoordinate2D, toward: SIMD2<Double>, zoom: Double, rise: Double, land: () -> Double?) -> (sea: Double, hangs: Double)? {
+        guard let index, let hung = index.floor(at: c, toward: toward) else { return nil }
+        let there = lifts[hung.line] == nil ? 1 : 1 - CablewayPart.line(at: zoom, isSlim: CablewayMesh.isSlim(index.file.lines[hung.line].kind), rise: rise)
+        guard there < 1, let ground = land() else { return (hung.sea, 1) }
+        return (ground + (hung.sea - ground) * there, there)
+    }
     private var reading: Task<CablewayIndex?, Never>?
-    private let file: @Sendable () -> CablewayFile?, halls: @Sendable () -> [CablewayHall]
+    private let file: @Sendable () -> CablewayFile?, halls: @Sendable () -> [CablewayHall], feet: @Sendable () -> CablewayFeet
 
-    init(file: @escaping @Sendable () -> CablewayFile? = { CablewayFile.app() }, halls: @escaping @Sendable () -> [CablewayHall] = { CablewayHall.app() }) { (self.file, self.halls) = (file, halls) }
+    init(file: @escaping @Sendable () -> CablewayFile? = { CablewayFile.app() }, halls: @escaping @Sendable () -> [CablewayHall] = { CablewayHall.app() }, feet: @escaping @Sendable () -> CablewayFeet = { CablewayFeet.app() }) { (self.file, self.halls, self.feet) = (file, halls, feet) }
 
     func load() async {
-        let task = reading ?? Task { await Self.open(file, halls) }
+        let task = reading ?? Task { await Self.open(file, halls, feet) }
         reading = task
         index = await task.value
     }
-    @concurrent private nonisolated static func open(_ file: @Sendable () -> CablewayFile?, _ halls: @Sendable () -> [CablewayHall]) async -> CablewayIndex? { file().map { CablewayIndex($0, halls: halls()) } }
+    @concurrent private nonisolated static func open(_ file: @Sendable () -> CablewayFile?, _ halls: @Sendable () -> [CablewayHall], _ feet: @Sendable () -> CablewayFeet) async -> CablewayIndex? { file().map { CablewayIndex($0, halls: halls(), feet: feet()) } }
 }
