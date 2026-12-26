@@ -222,6 +222,27 @@ struct BridgeTests {
         }
     }
 
+    /// On a slab with a road and, at its other edge, a path: that one has faded into the land 3 m behind the end, and by then its wall is down as well. The road's stays up for 4 m.
+    @Test func aWallEndsWithWhatItHolds() throws {
+        let line = [SIMD3(-60.0, 0, 540), SIMD3(60, 0, 540)], path = line.map { $0 + SIMD3(0, 4.5, 0) }, road = line.map { $0 - SIMD3(0, 2, 0) }
+        let m = try Self.mesh(try Self.index([Piece(way: 3, width: 7, id: 1, body: 1, line: road), Piece(way: 5, width: 2.5, id: 2, body: 1, line: path)], [Body(line: line, left: 6, right: 6)])) { Self.valley($0) - (abs($0.x) > 58 && abs($0.y) > 3 ? 1.5 : 0) }, faces = Self.layer(m, .solid).map { $0.v.tone == BridgeMesh.body ? $0.p : .zero }
+        for e in [-1.0, 1] { for y in [-1.0, 1] {
+            // (how high it is so far behind the end, not only at its corners)
+            func top(_ s: Double) -> Double {
+                (0..<faces.count / 3).flatMap { t in (0..<3).compactMap { k -> Double? in
+                    let a = faces[t * 3 + k], b = faces[t * 3 + (k + 1) % 3], u = (60 + s - a.x * e) / ((b.x - a.x) * e)
+                    return a.y * y > 5 && b.y * y > 5 && u >= 0 && u <= 1 ? a.z + (b.z - a.z) * u : nil
+                } }.max() ?? 0
+            }
+            let parapet = Self.layer(m, .near).filter { $0.v.tone == BridgeMesh.fence && $0.p.y * y > 0 }.map { $0.p.x * e }.max() ?? 0
+            // (a slab is drawn 0.25 m below the survey's height)
+            let level = y < 0 ? 4.0 : 2, tops = [0.5, level - 0.1, level + 1, level + 1.7, level + 2.5].map(top)
+            // (0.9 m lower a metre on, and its end is looked for every 25 cm: in one slope to 6 m behind the deck it would be 0.3 to 0.6 m lower there)
+            #expect(tops[0...1].allSatisfy { abs($0 - 539.8) < 0.06 } && tops[2] < 539.15 && tops[3...4].allSatisfy { $0 < 538.8 }, "\(e), \(y): \(tops)")
+            #expect(y < 0 ? parapet > 63 && parapet < 64.3 : parapet > 61 && parapet < 62.3, "\(parapet)")
+        } }
+    }
+
     /// It stands on something: down to the land, at most as far apart as such bridges are, and not on what runs below.
     @Test func piersReachTheLand() throws {
         let long = Piece(way: 3, line: [SIMD3(-200, 0, 540), SIMD3(200, 0, 540)]), land = { (p: SIMD2<Double>) in abs(p.x) > 199.5 ? 540.0 : 520.0 }
@@ -1507,6 +1528,24 @@ struct BridgeTests {
         } }
     }
 
+    /// A slab's parapet leaves the way free for a road that leaves it over its edge, and goes on right beside that. One that only runs along inside, however near the edge, takes nothing of it.
+    @Test func aSlabsParapetLetsItsRoadsOut() throws {
+        let line = [SIMD3(-60.0, 0, 541), SIMD3(60, 0, 541)], out = [SIMD3(0.0, 0, 541), SIMD3(4, 30, 541)]
+        let m = try Self.mesh(try Self.index([Piece(way: 3, width: 9.8, id: 1, body: 1, line: line), Piece(way: 3, width: 6, id: 2, body: 1, line: out)], [Body(line: line, left: 5, right: 5)]), Self.valley)
+        let all = Self.layer(m, .near).filter { $0.v.tone == BridgeMesh.fence }.map(\.p)
+        func isHeld(_ x: Double, _ side: Double) -> Bool {
+            stride(from: 0, to: all.count, by: 3).contains { t in (0..<3).contains { k in
+                let a = all[t + k], b = all[t + (k + 1) % 3]
+                return a.y * side > 4 && b.y * side > 4 && min(a.x, b.x) < x && max(a.x, b.x) > x
+            } }
+        }
+        // (it crosses the edge at 0.7 m, 6.6 m wide)
+        for x in stride(from: -40.0, through: 40, by: 0.5) {
+            #expect(isHeld(x, -1), "none on the other side at \(x)")
+            if abs(x - 0.7) < 3 { #expect(!isHeld(x, 1), "a wall across the road at \(x)") } else if abs(x - 0.7) > 3.8 { #expect(isHeld(x, 1), "none beside the road at \(x)") }
+        }
+    }
+
     // MARK: What holds it
 
     private static func held(_ s: [BridgeFile.Support], _ structure: UInt8 = 1, depth: Double = 0, isAbove: Bool = false, half: Double = 100) throws -> BridgeMesh {
@@ -1875,28 +1914,33 @@ struct BridgeTests {
             let one = m.step * m.frame.metre, x = m.frame.x + Double(v.x) * one, y = m.frame.y - Double(v.y) * one, z = m.base + Double(v.z) * m.step
             return SIMD3((x - frame.x) / frame.metre, (frame.y - y) / frame.metre, z)
         }
-        var decks: [[SIMD3<Double>]] = [], fence: [(p: SIMD3<Double>, out: SIMD2<Double>)] = []
+        // (the decks by squares of 8 m)
+        var decks: [SIMD2<Int>: [[SIMD3<Double>]]] = [:], fence: [(p: SIMD3<Double>, out: SIMD2<Double>)] = []
+        func square(_ x: Double, _ y: Double) -> SIMD2<Int> { SIMD2(Int((x / 8).rounded(.down)), Int((y / 8).rounded(.down))) }
         for m in made {
             for t in stride(from: 0, to: m.part(.solid).upperBound, by: 3) {
                 let v = (0..<3).map { m.vertices[Int(m.indices[t + $0])] }
                 guard v.allSatisfy({ $0.nz > 60 && $0.tone < BridgeMesh.body }) else { continue }
                 let p = v.map { at(m, $0) }
-                if p.contains(where: { simd_length(SIMD2($0.x, $0.y)) < 160 }) { decks.append(p) }
+                guard p.contains(where: { simd_length(SIMD2($0.x, $0.y)) < 160 }) else { continue }
+                let low = square(p.map(\.x).min()!, p.map(\.y).min()!), high = square(p.map(\.x).max()!, p.map(\.y).max()!)
+                for x in low.x...high.x { for y in low.y...high.y { decks[SIMD2(x, y), default: []].append(p) } }
             }
-            var feet: Set<UInt32> = []
+            // (all along the foot of both its faces, not only at its corners: a wall right across a road has none on it. The face at its end is as wide as a hand.)
             for t in stride(from: m.part(.near).lowerBound, to: m.part(.near).upperBound, by: 3) {
-                let k = (0..<3).map { m.indices[t + $0] }, p = k.map { at(m, m.vertices[Int($0)]) }
-                // (its long sides: the face at its end looks along the road, and is as wide as a hand)
-                let long = max(simd_distance(SIMD2(p[0].x, p[0].y), SIMD2(p[1].x, p[1].y)), simd_distance(SIMD2(p[0].x, p[0].y), SIMD2(p[2].x, p[2].y)))
-                if long > 0.4 { feet.formUnion(k) }
-            }
-            for k in feet {
-                let v = m.vertices[Int(k)], p = at(m, v)
-                if v.tone == BridgeMesh.fence, v.edge == 0, abs(Int(v.nz)) < 10, simd_length(SIMD2(p.x, p.y)) < 140 { fence.append((p, SIMD2(Double(v.nx), Double(v.ny)) / 127)) }
+                let v = (0..<3).map { m.vertices[Int(m.indices[t + $0])] }, p = v.map { at(m, $0) }
+                for (a, b) in [(0, 1), (1, 2), (2, 0)] where [v[a], v[b]].allSatisfy({ $0.tone == BridgeMesh.fence && $0.edge == 0 && abs(Int($0.nz)) < 10 }) {
+                    let long = simd_distance(SIMD2(p[a].x, p[a].y), SIMD2(p[b].x, p[b].y)), n = max(1, Int(long.rounded(.up)))
+                    guard long > 0.4 else { continue }
+                    for k in 0...n {
+                        let t = Double(k) / Double(n), q = p[a] + (p[b] - p[a]) * t, out = SIMD2(Double(v[a].nx), Double(v[a].ny)) * (1 - t) + SIMD2(Double(v[b].nx), Double(v[b].ny)) * t
+                        if simd_length(SIMD2(q.x, q.y)) < 140 { fence.append((q, out / 127)) }
+                    }
+                }
             }
         }
         func isOnRoad(_ q: SIMD2<Double>, _ z: Double) -> Bool {
-            decks.contains { t in
+            (decks[square(q.x, q.y)] ?? []).contains { t in
                 let a = t[0], u = t[1] - a, w = t[2] - a, d = u.x * w.y - u.y * w.x, v = q - SIMD2(a.x, a.y)
                 guard abs(d) > 1e-6 else { return false }
                 let s = (v.x * w.y - v.y * w.x) / d, r = (u.x * v.y - u.y * v.x) / d
