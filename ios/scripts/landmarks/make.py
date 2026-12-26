@@ -135,7 +135,7 @@ def make(id, quick=False, parts=False):
     if foot is None: foot = float(levels[0]['tris'][..., 2].min())
     if land is not None and 'bridge' in l: foot = lowest(t, near.triangles()[0])
     if quick: return levels[0]
-    n, size = slm.write(fr.OUT / f'{id}.slm', l, levels, foot); index(); print(f'  {size / 1000:.0f} kB ({", ".join(f"{z / 1000:.0f}" for _, _, z in n)}), {time.time() - t0:.0f} s')
+    _, size = slm.write(fr.OUT / f'{id}.slm', l, levels, foot); index(); print(f'  {size / 1000:.0f} kB, {time.time() - t0:.0f} s')
     bad = dict(budget=list(most), behind=[], hole=[], flicker=[], triangles=[len(L['tris']) for L in levels])
     for lod, L in enumerate(levels):
         f = flicker(L) if lod < 2 else {}  # (from far nothing flickers that much)

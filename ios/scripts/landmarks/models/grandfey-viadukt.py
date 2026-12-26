@@ -90,4 +90,4 @@ def things(b, m):
     with b.part('railing'):
         for e in (-1, 1): m.rail(b, 1.0, 384.5, e * 4.6, 1.02, 2.7, base=0.3)
     with b.part('masts'):
-        for s in (23.8, *PIERS, 361.3): m.mast(b, s, -4.15, 7.3, -1.9, base=0.2); m.mast(b, s, 4.15, 7.3, 1.9, base=0.2)
+        for s, l, r in zip((24.7, *PIERS, 361.3), (7.4, 7.9, 7.4, 7.8, 7.6, 7.8, 7.75, 7.6), (7.55, 7.9, 7.4, 7.75, 7.6, 7.8, 8.25, 8.2)): m.mast(b, s, -4.15, l, -1.9, base=0.2); m.mast(b, s, 4.15, r, 1.9, base=0.2)   # (measured one by one)

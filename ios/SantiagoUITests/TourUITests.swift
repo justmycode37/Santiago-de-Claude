@@ -30,7 +30,8 @@ final class TourUITests: XCTestCase {
 
     @MainActor func testTheButtonGoesThroughAllOfItToTheSearch() {
         app.resetAuthorizationStatus(for: .location)
-        open("tour", ["-santiago.onboarded", "NO"])
+        // (nothing saved, whatever another test has left: with Home and Work known the tour has no "Where are you often?")
+        open("tour", ["-santiago.onboarded", "NO", "-santiago.saved-places.v1", "none"])
         XCTAssertTrue(next.waitForExistence(timeout: 30))
         for title in ["Say where to.", "It takes you there.", "No plan yet?", "Where are you often?", "How do you travel?", "Start from where you are."] {
             next.tap()
