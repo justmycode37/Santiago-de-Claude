@@ -217,6 +217,9 @@ function setup(g: WebGL2RenderingContext): boolean {
     return false;
   }
 }
+/** Which of them something else stands for: a landmark that is a bridge (model-layer.ts). */
+let standsFor = (_b: Bridge) => false;
+export const bridgesGiveWay = (fn: typeof standsFor) => { standsFor = fn; };
 function prepare(g: WebGL2RenderingContext) {
   frame.length = 0;
   if (bridges !== list) {
@@ -233,7 +236,7 @@ function prepare(g: WebGL2RenderingContext) {
   let left = false, built = false;
   for (const b of list) {
     const [w, s, e, n] = b.box;
-    if (e < W || w > E || n < S || s > N) continue;
+    if (e < W || w > E || n < S || s > N || standsFor(b)) continue;
     const mesh = meshOf(view, b, !built || performance.now() - t0 < BUILD_MS);
     let gpu = gpus.get(b);
     if (mesh === undefined) ((left = true), gpu && frame.push(gpu));

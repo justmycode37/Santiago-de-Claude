@@ -37,6 +37,7 @@
 }
 @media (prefers-reduced-transparency: reduce) {
   :root[data-look] .look-menu.side { width: 252px; background: var(--l-page); }
+  :root[data-look][data-sidebar="narrow"] .look-menu.side:not(.over) { width: 68px; }
   :root[data-look] .look-menu.side .on-photo { color: var(--l-ink); text-shadow: none; }
   :root[data-look] { --l-glass: #FFFFFF; --l-panel: #FFFFFF; }
   :root[data-look][data-theme="dark"] { --l-glass: #212121; --l-panel: #151515; }
@@ -217,7 +218,7 @@
 :root[data-look] .look-blur.more { -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
 :root[data-look] .look-blur.most { -webkit-backdrop-filter: blur(24px); backdrop-filter: blur(24px); }
 /* (what the system's blur does as well on the iPhone: it lifts what lies under the words towards the page's colour) */
-:root[data-look] .look-menu:not(.side) :is(.look-blur.more, .look-blur.most)::after { content: ""; position: absolute; inset: 0; background: color-mix(in srgb, var(--l-page) 58%, transparent); }
+:root[data-look] .look-menu:not(.side) :is(.look-blur.more, .look-blur.most)::after, :root[data-look] .look-menu.side .look-blur.wide::after { content: ""; position: absolute; inset: 0; background: color-mix(in srgb, var(--l-page) 58%, transparent); }
 :root[data-look] .look-menu-in { position: relative; height: 100%; display: flex; flex-direction: column; max-width: 430px; opacity: 0; transform: translateX(-34px); transition: opacity .2s ease, transform .34s var(--l-spring); }
 :root[data-look] .look-menu.open .look-menu-in { opacity: 1; transform: none; }
 :root[data-look] .look-menu-words { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; padding: calc(env(safe-area-inset-top, 0px) + 38px) 26px 24px; }
@@ -233,10 +234,13 @@
 :root[data-look] .look-menu-row .on, :root[data-look] .look-menu.side .look-menu-row[aria-current] .look-icon:not(.on) { display: none; }
 
 /* The menu as the desktop's sidebar: no bar and no edge, the page runs on under it */
-:root[data-look] .look-menu.side { inset: 0 auto 0 0; width: 380px; z-index: 18; visibility: visible; pointer-events: none; transition: none; }
-:root[data-look] .look-menu.side .look-blur { opacity: 1; }
-:root[data-look] .look-menu.side .look-blur.soft { display: none; }
-:root[data-look]:not([data-page="explore"], [data-map-view="satellite"]) .look-menu.side .look-blur.most::after { content: ""; position: absolute; inset: 0; background: color-mix(in srgb, var(--l-page) 60%, transparent); } /* (over the map as on the phone, for its reds and greys) */
+:root[data-look] .look-menu.side { inset: 0 auto 0 0; width: 252px; z-index: 18; visibility: visible; pointer-events: none; transition: none; }
+:root[data-look] .look-menu.side .look-blur { right: auto; width: 380px; visibility: hidden; }
+:root[data-look] .look-menu.side .look-blur.icons { width: 84px; }
+:root[data-look] .look-menu.side .look-blur.wide { width: 440px; }
+:root[data-look][data-sidebar="open"] .look-menu.side .look-blur.whole, :root[data-look][data-sidebar="narrow"] .look-menu.side:not(.over) .look-blur.icons, :root[data-look] .look-menu.side.over .look-blur.wide { opacity: 1; visibility: visible; }
+:root[data-look] .look-menu.side .look-blur.soft, :root[data-look] .look-menu:not(.side) :is(.look-blur.icons, .look-blur.wide, .look-menu-area) { display: none; }
+:root[data-look]:not([data-page="explore"], [data-map-view="satellite"]) .look-menu.side .look-blur.most.whole::after, :root[data-look] .look-menu.side .look-blur.most.icons::after { content: ""; position: absolute; inset: 0; background: color-mix(in srgb, var(--l-page) 60%, transparent); } /* (over the map as on the phone, for its reds and greys) */
 :root[data-look] .look-menu.side .look-menu-in { width: 252px; opacity: 1; transform: none; }
 :root[data-look] .look-menu.side button { pointer-events: auto; }
 :root[data-look] .look-menu.side .look-menu-words { padding: 76px 0 36px 14px; -webkit-mask-image: linear-gradient(transparent 58px, #000 78px, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(transparent 58px, #000 78px, #000 calc(100% - 36px), transparent); }
@@ -248,9 +252,9 @@
 :root[data-look] .look-menu.side .look-menu-foot { padding: 12px 0 18px 12px; }
 :root[data-look] .look-menu:not(.side) .look-menu-tools .look-plus, :root[data-look] .look-menu.side :is(.look-new, .look-menu-tools .look-menu-search) { display: none; }
 :root[data-look] .look-menu.side .look-menu-tools { padding: 0 3px; }
-:root[data-look] .look-menu.side .look-menu-tools button { transition: width .3s var(--l-spring) .15s, opacity .1s; }
+:root[data-look] .look-menu.side .look-menu-tools button { transition: width .3s var(--l-spring) .15s, translate .3s var(--l-spring), opacity .1s; }
 /* The plus: under the mouse it grows to the right into "New trip", and goes back a moment after the mouse has left */
-:root[data-look] .look-menu.side .look-menu-tools .look-plus { position: relative; display: block; overflow: hidden; transition: width .3s var(--l-spring) .15s, color .2s ease .15s; }
+:root[data-look] .look-menu.side .look-menu-tools .look-plus { position: relative; display: block; overflow: hidden; transition: width .3s var(--l-spring) .15s, margin .3s var(--l-spring) .15s, translate .3s var(--l-spring), color .2s ease .15s; }
 :root[data-look] .look-plus::before { content: ""; position: absolute; inset: 3px 0; border-radius: 22px; background: var(--l-accent); opacity: 0; transition: opacity .2s ease .15s; }
 :root[data-look] .look-plus .look-icon { position: absolute; left: 11px; top: 13px; }
 :root[data-look] .look-plus span { position: absolute; left: 38px; top: 15px; font: 600 var(--type-15); white-space: nowrap; opacity: 0; transform: translateX(-10px); transition: opacity .16s ease .15s, transform .3s var(--l-spring) .15s; }
@@ -265,10 +269,31 @@
   :root[data-look] .look-menu.side .look-plus:is(:hover, :focus-visible) { color: var(--l-on-accent); transition-delay: 0s; }
   :root[data-look] .look-plus:is(:hover, :focus-visible)::before { opacity: 1; transition-delay: 0s; }
 }
-:root[data-look][data-sidebar="open"] .look-menu-btn.on-photo, :root[data-look] .look-menu.side .on-photo, :root[data-look][data-map-view="satellite"]:not([data-page="explore"]) .look-menu.side .look-menu-words > *, :root[data-look][data-sidebar="open"][data-map-view="satellite"]:not([data-page="explore"]) .look-menu-btn { color: #FFFFFF; text-shadow: 0 0 14px rgba(0,0,0,.6); }
-:root[data-look][data-sidebar="folded"] .look-menu.side :is(.look-blur, .look-menu-in) { opacity: 0; visibility: hidden; }
+:root[data-look][data-sidebar="open"] .look-menu-btn.on-photo, :root[data-look] .look-menu.side .on-photo, :root[data-look][data-map-view="satellite"]:not([data-page="explore"], [data-sidebar="narrow"]) .look-menu.side .look-menu-words > *, :root[data-look][data-sidebar="open"][data-map-view="satellite"]:not([data-page="explore"]) .look-menu-btn { color: #FFFFFF; text-shadow: 0 0 14px rgba(0,0,0,.6); }
+:root[data-look][data-sidebar="folded"] .look-menu.side .look-menu-in { opacity: 0; visibility: hidden; }
 :root[data-look][data-sidebar="folded"] .look-menu.side .look-menu-in { transform: translateX(-34px); }
-:root[data-look] .look-menu.side :is(.look-blur, .look-menu-in) { transition: opacity .28s ease, transform .34s var(--l-spring), visibility .28s; }
+:root[data-look] .look-menu.side :is(.look-blur, .look-menu-in) { transition: opacity .28s ease, transform .3s var(--l-spring), visibility .28s; }
+
+/* Beside a column the sidebar is only its icons. Under the mouse, or held by the two lines, it opens over the page (.over, src/shell/side-over.ts): nothing under it moves, and its icons stay where they are */
+:root[data-look][data-sidebar="narrow"] .look-menu.side { z-index: 30; }
+:root[data-look][data-sidebar="narrow"] .look-menu-area { position: absolute; inset: 0 auto 0 0; width: 68px; pointer-events: auto; }
+:root[data-look] .look-menu.side.over .look-menu-area { width: 252px; }
+:root[data-look] .look-menu.side .look-menu-row { overflow: hidden; transition: width .3s var(--l-spring); }
+:root[data-look] .look-menu.side .look-menu-row > * { flex: none; }
+:root[data-look] .look-menu.side :is(.look-menu-row span, h2) { transition: opacity .3s var(--l-spring); }
+:root[data-look][data-sidebar="narrow"] .look-menu.side:not(.over) .look-menu-row { width: 44px; }
+:root[data-look][data-sidebar="narrow"] .look-menu.side:not(.over) :is(.look-menu-row span, h2) { opacity: 0; }
+:root[data-look][data-sidebar="narrow"] .look-menu.side .look-menu-words { margin-bottom: 96px; } /* (room for the three tools one over the other, also while it is open: the list must not move) */
+:root[data-look] .look-menu.side .look-menu-tools { transition: background-color .2s ease, box-shadow .2s ease; }
+:root[data-look][data-sidebar="narrow"] .look-menu.side:not(.over) .look-menu-tools { background: none; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+:root[data-look][data-sidebar="narrow"] .look-menu.side:not(.over) .look-menu-tools .look-plus { translate: 0 -96px; margin-right: 0; }
+:root[data-look][data-sidebar="narrow"] .look-menu.side:not(.over) .look-menu-tools .look-plus ~ button:nth-last-child(2) { translate: -46px -48px; }
+:root[data-look][data-sidebar="narrow"] .look-menu.side:not(.over) .look-menu-tools .look-plus ~ button:last-child { translate: -92px 0; }
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  /* (there the plus grows over the page, and the two below it stay) */
+  :root[data-look][data-sidebar="narrow"] .look-menu.side:not(.over) .look-menu-tools .look-plus:is(:hover, :focus-visible) { margin-right: calc(-5px - var(--word, 60px)); }
+  :root[data-look][data-sidebar="narrow"] .look-menu.side:not(.over) .look-menu-tools:has(.look-plus:is(:hover, :focus-visible)) button:not(.look-plus) { width: 46px; }
+}
 
 /* The app's own symbols: a quiet disc each, no colours of their own */
 :root[data-look] :is(.cat-icon, .set-ic, .results .icon:not(.line-icon)) { background: var(--l-chosen) !important; color: var(--l-ink) !important; }
@@ -308,28 +333,33 @@
 /* The desktop: the sidebar, then one row (strip, where I am, layers; the compass beside it) that stands still between Now and the Map, and what is open below it */
 :root[data-look][data-sidebar="open"] { --content-left: 252px; }
 :root[data-look][data-sidebar="folded"] { --content-left: 76px; }
+:root[data-look][data-sidebar="narrow"] { --content-left: 76px; }
 @media (min-width: 1000px) {
   :root[data-look], :root[data-look][data-theme] { --l-row: 14px; --l-row-h: 54px; --l-below: 78px; --l-column: 420px; }
-  :root[data-look] :is(.look-strip, .locate-btn, .look-layers-btn, .north-btn, .look-layers, .look-now, .search-wrap, .map-foot) { transition: left .34s var(--l-spring), opacity .2s ease; }
+  :root[data-look] :is(.look-strip, .locate-btn, .look-layers-btn, .north-btn, .look-layers, .search-wrap, .map-foot) { transition: left .3s var(--l-spring), opacity .2s ease; }
+  :root[data-look] .look-page.look-now { transition: left .3s var(--l-spring), opacity .2s ease, visibility 0s .2s; }
+  :root[data-look][data-page="now"]:not([data-busy]) .look-page.look-now { transition: left .3s var(--l-spring), opacity .2s ease; }
   :root[data-look] .look-tabs, :root[data-look] .look-edge { display: none; }
   :root[data-look] .look-menu-btn, :root[data-look][data-busy] .look-menu-btn { left: 14px; top: 17px; z-index: 20; opacity: 1; visibility: visible; pointer-events: auto; }
-  :root[data-look][data-sidebar="open"] .look-menu-btn { background: none; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+  :root[data-look][data-sidebar="narrow"] .look-menu-btn.look-menu-btn { z-index: 31; }
+  :root[data-look]:is([data-sidebar="open"], [data-sidebar="narrow"]) .look-menu-btn { background: none; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
   :root[data-look] .look-strip { left: var(--content-left); right: auto; width: calc(var(--l-column) - 2 * (var(--l-row-h) + 8px)); bottom: auto; top: var(--l-row); margin: 0; }
   :root[data-look] :is(.locate-btn, .look-layers-btn, .north-btn), :root[data-look] body .north-btn { top: var(--l-row); right: auto; width: var(--l-row-h); height: var(--l-row-h); }
   :root[data-look] .locate-btn { left: calc(var(--content-left) + var(--l-column) - 2 * var(--l-row-h) - 8px); }
   :root[data-look] .look-layers-btn { left: calc(var(--content-left) + var(--l-column) - var(--l-row-h)); }
   :root[data-look] body .north-btn { left: calc(var(--content-left) + var(--l-column) + 8px); }
-  /* (beside a journey's own card, which needs the column's whole width, the row's buttons stand right of it) */
-  :root[data-look][data-busy] .locate-btn { left: calc(var(--content-left) + var(--l-column) + 12px); }
-  :root[data-look][data-busy] .look-layers-btn { left: calc(var(--content-left) + var(--l-column) + 74px); }
-  :root[data-look][data-busy] body .north-btn { left: calc(var(--content-left) + var(--l-column) + 136px); }
-  :root[data-look][data-busy] body.searching .look-layers-btn { opacity: 0; visibility: hidden; }
+  /* What is open reaches the top and takes the strip's place (--l-open wide, a journey a little less): the row's buttons stand right of it, in the same order and as far apart as beside the strip */
+  :root[data-look][data-busy] { --l-open: var(--l-column); }
+  :root[data-look][data-busy][data-trip] { --l-open: var(--trip-w, var(--l-column)); }
+  :root[data-look][data-busy] body :is(#locateBtn, #northBtn:not([hidden]), .look-layers-btn) { display: grid; opacity: 1; visibility: visible !important; pointer-events: auto !important; }
+  :root[data-look][data-busy] .locate-btn { left: calc(var(--content-left) + var(--l-open) + 8px); }
+  :root[data-look][data-busy] .look-layers-btn { left: calc(var(--content-left) + var(--l-open) + 70px); }
+  :root[data-look][data-busy] body .north-btn { left: calc(var(--content-left) + var(--l-open) + 132px); }
   :root[data-look] body.searching .results { background: none; }
   :root[data-look] .look-layers { right: auto; left: calc(var(--content-left) + var(--l-column) - 252px); top: var(--l-below); }
-  :root[data-look][data-busy] .look-layers-btn { opacity: 1; visibility: visible; pointer-events: auto; }
   :root[data-look] .look-layers-btn, :root[data-look][data-page="now"]:not([data-busy]) :is(.look-layers-btn, .north-btn:not([hidden])) { display: grid; }
   :root[data-look] .north-btn[hidden], :root[data-look][data-page="explore"]:not([data-busy]) :is(.look-layers-btn, .north-btn, .locate-btn) { display: none; }
-  :root[data-look][data-busy] .look-layers { left: calc(var(--content-left) + var(--l-column) + 74px); }
+  :root[data-look][data-busy] .look-layers { left: calc(var(--content-left) + var(--l-open) + 8px); }
   :root[data-look] .look-page.look-now { left: var(--content-left); right: auto; top: var(--l-below); bottom: 14px; width: var(--l-column); border-radius: var(--corner-28); corner-shape: var(--corner); background: var(--l-panel); -webkit-backdrop-filter: blur(22px); backdrop-filter: blur(22px); box-shadow: inset 0 0 0 .5px var(--l-glass-line), var(--l-glass-shadow); }
   :root[data-look] .look-now-in { padding: 20px 20px 40px; }
   :root[data-look] .look-now::after { content: ""; display: block; position: sticky; bottom: 0; height: 64px; margin-top: -64px; pointer-events: none; background: linear-gradient(var(--l-page-0), color-mix(in srgb, var(--l-page) 16%, transparent) 25%, color-mix(in srgb, var(--l-page) 50%, transparent) 50%, color-mix(in srgb, var(--l-page) 84%, transparent) 75%, var(--l-page)); }
@@ -343,14 +373,16 @@
   :root[data-look] .look-list { padding-top: 88px; }
   :root[data-look] .look-ideas { grid-template-columns: repeat(3, 1fr); }
   :root[data-look] body > #toast.toast { bottom: 26px; left: calc(var(--content-left) + 12px); right: auto; max-width: calc(var(--l-column) - 24px); }
-  /* the app's sheets stand where the column of Now does */
+  /* the app's sheets stand where the column of Now does, and so does the card of a vehicle that is followed; with a journey it stands beside it, below the row's buttons */
+  :root[data-look] body .follow-card.follow-card { left: var(--content-left); right: auto; width: var(--l-column); max-width: none; }
+  :root[data-look] body:is(.journey-mode, .places-open) .follow-card.follow-card { left: calc(var(--content-left) + var(--l-open, var(--l-column)) + 8px); top: var(--l-below); width: 380px; }
   :root[data-look] .search-wrap { left: var(--content-left); width: var(--l-column); top: var(--l-row); }
   :root[data-look] body.searching::before { inset: 0 auto 14px var(--content-left); top: var(--l-below); width: var(--l-column); border-radius: var(--corner-28); corner-shape: var(--corner); box-shadow: var(--l-glass-shadow); }
   :root[data-look] :is(.kj.ksheet, .kj.sheet-foot.fixed, .kj.psheet) { left: var(--content-left); width: var(--l-column); }
   :root[data-look] body > .map-foot, :root[data-look][data-busy] body > .map-foot { bottom: 8px; left: var(--content-left); }
-  :root[data-look][data-page="now"] body > .map-foot, :root[data-look] body:is(.journey-mode, .places-open) > .map-foot { left: calc(var(--content-left) + var(--l-column) + 12px); }
+  :root[data-look][data-page="now"] body > .map-foot, :root[data-look] body:is(.journey-mode, .places-open, .searching) > .map-foot { left: calc(var(--content-left) + var(--l-open, var(--l-column)) + 12px); }
 }
 @media (prefers-reduced-motion: reduce) {
-  :root[data-look] :is(.look-shell, .look-menu, .look-shell *, .look-menu *) { transition: none !important; animation: none !important; }
+  :root[data-look] :is(.look-shell, .look-menu, .look-shell *, .look-menu *), :root[data-look][data-size="desktop"] :is(.locate-btn, .north-btn, .search-wrap, .map-foot) { transition: none !important; animation: none !important; }
   :root[data-look] .look-shell .look-plus::before { transition: opacity .2s ease !important; }
 }

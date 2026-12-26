@@ -13,8 +13,14 @@ loaded (`src/inline/look.ts` sets `<html data-look="13">` and adds `shell.css`; 
   them, and the menu slides over the page. On a `desktop` that menu is the sidebar (`src/shell/menu.ts`): no bar, no edge,
   the page runs on under it and is blurred more the further left (`menu-veil.ts` makes the shape from where the words
   stand). The two lines fold it away (`data-sidebar="open|folded"`, remembered; below 1084 px it starts folded).
+- **Beside a column the sidebar is only its icons** (`data-sidebar="narrow"`, `sideOf()` in `pages.ts`): on Now, and on any page
+  while something of the app is open (`data-busy`). The column then stands at the window's edge. Under the mouse, with
+  the keyboard on it or held by the two lines the sidebar opens over the page (`src/shell/side-over.ts`): `--content-left`
+  and the map stay as they are. The remembered choice is not touched. The three tools at its foot do not open it: they
+  are whole buttons already, and would move away from under the mouse.
 - **The desktop's row**: strip, where I am, layers, 54 px high, 420 px wide in all, at `--content-left`; the compass beside
-  it. It stands still between Now and the map. Below it (`--l-below`) is what is open, `--l-column` wide. The buttons'
+  it. It stands still between Now and the map. Where something is open that reaches the top, its place is taken and the
+  buttons stand right of it, in the same order and as far apart (`--l-open`, its width). Below it (`--l-below`) is what is open, `--l-column` wide. The buttons'
   places are in `shell.css`; what they do is in `map-buttons.ts`.
 - **The sidebar's plus** grows into "New trip" under the mouse or with the keyboard on it; a click opens the trip at once.
 - **Over a photo** the sidebar's words are white: what a page shows as `.look-cover`, and the satellite map.
@@ -25,7 +31,7 @@ loaded (`src/inline/look.ts` sets `<html data-look="13">` and adds `shell.css`; 
 - **Colours**: the two blocks at the top of `shell.css`, light and dark, and nowhere else. The app's older names
   (`--navy`, `--sun`, `--surface` …) point to them, so its sheets, the settings and the station view follow.
 - **Where content begins at the left**: `--content-left`, on `<html>`: 0 on a phone and in between; on a desktop 252 px beside
-  the sidebar, 76 px while that is folded. Everything that stands on a page starts there.
+  the sidebar, 76 px while that is folded or narrow. Everything that stands on a page starts there.
 - **Corners** are Apple's continuous ones: `border-radius: var(--corner-24); corner-shape: var(--corner);` (6, 8, 10, 14, 16,
   18, 20, 22, 24, 26, 28, 30). The curve lies within 0.1 px on the iPhone's; without `corner-shape` it is the plain radius.
   Capsules and circles keep their `border-radius`.
@@ -43,6 +49,7 @@ loaded (`src/inline/look.ts` sets `<html data-look="13">` and adds `shell.css`; 
 | Search and keys | `src/shell/strip.ts`, `src/shell/keys.ts`, `src/shell/search*.ts` |
 | Connections and journeys | `src/shell/trip.ts`, `trip.css`, `src/app/sheet*.ts`, `src/app/pill.ts` |
 | The map's look | `src/app/map13*.ts`, `map13.css`, `terrain.ts`, `buildings.ts`, `overlays.ts`, `xray.ts`, `src/shell/map-buttons.ts` |
+| Vehicles and landmarks | `src/app/model-*.ts`, `models-worker.ts`, `fleet.ts`, `traffic.ts`, `vehicle-track.ts`, `vehicle-meet.ts` (`docs/models-3d.md`) |
 | Shared: ask first | `index.html`, `shell.css`, `src/main.ts`, `src/shell/frame.ts`, `pages.ts`, `menu.ts`, `icons.ts` |
 
 Each page's file has one entry, `start(host)`, called once by the frame; `strip`, `keys` and `trip` have `start()` as
@@ -73,17 +80,22 @@ last touch (`finish`); without the switch none of the `map13-*.ts` files changes
 
 - **Ground** (`map13-ground.ts`): swisstopo's tiles in the iPhone's greys, its sizes for names and stops, the houses' soft shade.
   The shade is one layer with one strength (`line-layer-opacity`), and `evenShade()` takes the darkest of its lines where they
-  meet; added up they made a grey star at each corner. Names are drawn with the device's own typeface (`ownNames`).
+  meet; added up they made a grey star at each corner. By day all of it keeps 97 % of its light (`SUNLIT`), as the sun on level ground
+  has it there, and rock, tunnels and borders are as quiet as in the iPhone's world (`WORLD`). Names are drawn with the device's own typeface (`ownNames`).
 - **Stops** are swisstopo's points. Of like-named ones within 250 m only one keeps its name (`map13-twins.ts`, a feature state, so no tile is made anew).
 - **Signs** (`map13-signs.ts`): places, stops, badges, platforms and pins, in the sizes of the iPhone's `MapDraw.swift`.
 - **The camera** (`map13-tilt.ts`, `map13-camera.ts`): `pitch: 0` in the app's code means "as the map lies": 45° from zoom 14, flat
   up to 11.5. `cameraForBounds` and `fitBounds` make room for the tilt and keep to what the sheet or the column leaves free.
 - **Houses** (`buildings.ts`, `CLAY`): their true height, one tone for walls and one for roofs, darker at the foot. What a house
   hides of a way shines through it at 0.36, whole and even (`FAINTLY`); the old look leaves out pixels instead.
+  Over the satellite map they are plaster with greyish roofs in both themes (`ON_PHOTO`); the iPhone takes each roof's colour from the photo.
 - **Trees** (`map13-trees.ts`; `map13-tree-file.ts` is without the page): swisstopo's own trees as clay, loaded once the map and
   its first houses stand, fewer and simpler the further away. Not over the satellite map. Unlike the iPhone's, crowns are not moved out of houses.
 - **A journey** (`map13-route.ts`): the only drawing of it. No pin at the start while you stand within 60 m of it (`startPin`).
 - **Ski and bike add-ons** (`map13-sport.ts`): small white signs from zoom 13.2, no streets, at 0.35 to 0.45 while a journey lies over them.
+  From 8.5 to 12.5 each area is one sign with its name, the larger first and 58 points apart (`areaSigns13`); a tap goes there.
+- **Keys and calm**: on the map the arrows move it, + and - zoom, Shift with the arrows turns and tilts. With reduced motion it jumps
+  instead of flying, and houses stand at once.
 - **The credit** (`map13-credit.ts`) fades after 5 s or with the first touch; the sources stay in Settings, "Map sources & licences".
 - **Slow frames** (`map13-pace.ts`): when 30 % of the last 45 frames took over 28 ms, it goes down a level, up to three times:
   fewer houses (1, 0.75, 0.55, 0.4 of the most), fewer trees and, from the second, at most 1.5 pixels a point. After 600 calm
@@ -157,6 +169,7 @@ which is in all three files, and leaves that line as it is:
 | Models, stations in 3D | `"Follow a train"` |
 | Search and keys | `"Menu"` |
 | The map's look | `"Photo credits"` |
+| Vehicles and landmarks | `src/app/model-*.ts`, `models-worker.ts`, `fleet.ts`, `traffic.ts`, `vehicle-track.ts`, `vehicle-meet.ts` (`docs/models-3d.md`) |
 
 A text that is there already is used as it is (search the file first: a key may be there only once). Tests go into a file
 of the piece's own, `tools/test_look_<piece>.mts`, not into `tools/test_look.mts`.

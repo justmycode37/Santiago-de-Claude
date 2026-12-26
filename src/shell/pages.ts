@@ -15,11 +15,15 @@ export const isBusy = (body: Element, top: string | null, size: Size) => body.ma
 export const shownPage = (page: Page, top: string | null, size: Size): Page => (size !== 'desktop' && !!top && CARDS.has(top) ? 'map' : page);
 /** The desktop's sidebar starts folded where the map beside it and the column would get less than this. */
 export const foldsAtFirst = (width: number) => width < SIDEBAR + COLUMN + GAP + 400;
-/** Where what stands on the page begins at the left (`--content-left` in shell.css): right of the sidebar, or of the button it is folded to. */
-export const contentLeft = (size: Size, folded: boolean) => (size !== 'desktop' ? 0 : folded ? FOLDED : SIDEBAR);
-/** What the page and an open sheet leave of the map (src/app/map-space.ts). */
-export const spaceOf = (size: Size, page: Page, folded = false) => (size === 'desktop'
-  ? { sheet: contentLeft(size, folded) + COLUMN + GAP, side: (page !== 'map' ? contentLeft(size, folded) + COLUMN : folded ? 0 : SIDEBAR) + 48, foot: 0 }
+/** The desktop's sidebar: whole, folded away by the two lines, or only its icons, so that a column can stand at the edge of the window. */
+export type Side = 'open' | 'folded' | 'narrow';
+/** A column stands over the map: the page Now, or whatever of the app is open. */
+export const sideOf = (size: Size, page: Page, busy: boolean, folded: boolean): Side | null => (size !== 'desktop' ? null : busy || page === 'now' ? 'narrow' : folded ? 'folded' : 'open');
+/** Where what stands on the page begins at the left (`--content-left` in shell.css): right of the sidebar, its icons, or the button it is folded to. */
+export const contentLeft = (side: Side | null) => (!side ? 0 : side === 'open' ? SIDEBAR : FOLDED);
+/** What the page and an open sheet leave of the map (src/app/map-space.ts). A sheet is a column: the sidebar is narrow beside it. */
+export const spaceOf = (side: Side | null, page: Page) => (side
+  ? { sheet: FOLDED + COLUMN + GAP, side: (page === 'now' ? FOLDED + COLUMN : side === 'folded' ? 0 : contentLeft(side)) + 48, foot: 0 }
   : { sheet: 444, side: 48, foot: 160 });
 
 let page: Page = 'now';

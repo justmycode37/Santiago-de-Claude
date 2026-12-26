@@ -96,7 +96,7 @@ export const icon = (name: keyof typeof MODE_ICON) => `<svg viewBox="0 0 24 24" 
 export { categoryMode as modeOf } from '../line-colors.ts';
 export { kDur, kDurExact };
 export const lineLabel = (j: LineLike, c = (j.category || '').toUpperCase(), n = /[A-Za-z0-9]/.test(j.number || '') ? String(j.number).replace(/^0+(?=\d)/, '') : '') =>
-  (!n ? c : /^(S|SN)$/.test(c) ? c + n : /^(R|RE|IR|IC|EC|ICE)$/.test(c) ? `${c} ${n}` : /^(B|T|BUS|TRAM)$/.test(c) ? n : `${c} ${n}`.trim());
+  (!n || (lookIs13() && n.toUpperCase() === c) ? c : /^(S|SN)$/.test(c) ? c + n : /^(R|RE|IR|IC|EC|ICE)$/.test(c) ? `${c} ${n}` : /^(B|T|BUS|TRAM)$/.test(c) ? n : `${c} ${n}`.trim());
 export const fmtTime = (iso: string | number | null | undefined, t = iso ? new Date(iso).getTime() : NaN) => (Number.isFinite(t) ? swissHm(t) : '--:--');
 export const dayLabel = (iso: string | number) => swissDayLabel(new Date(iso).getTime(), nowMs());
 export const stopName = (c: StopCall) => c.quay?.stationName || '', stopUic = (c: StopCall) => KANTE?.uicOf(c.quay?.stationId) || c.quay?.stationId || '';

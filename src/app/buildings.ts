@@ -1,7 +1,7 @@
 // WebGL2 custom layer streaming swissBUILDINGS3D 3.0 cells with route see-through mask (docs/map-terrain.md)
 import * as maplibregl from 'maplibre-gl';
 import { CHECK_STYLES, map } from './map.ts';
-import { drawnLand, drawnLandVersion, overDraped, ramp } from './terrain.ts';
+import { drawnLand, drawnLandVersion, orderButModels, overDraped, ramp } from './terrain.ts';
 import { ROUTE_FC, transitView } from './journey-map.ts';
 import { uncut } from './journey-steps.ts';
 import { followCamOn } from './follow-cam.ts';
@@ -18,7 +18,7 @@ import {
 import type { BuildingsAbort, BuildingsAnswer, BuildingsAsk, BuildingsDecoderAsk } from './buildings-worker.ts';
 declare const __BUILDINGS_WORKER__: string | undefined, __DRACO_JS__: string | undefined, __DRACO_WASM__: string | undefined, __STATION_BUILDINGS__: string | undefined;
 
-export const LAYER = 'buildings', RISE_MS = lookIs13() && matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : 450, STATION_MARK = 1e5;
+export const LAYER = 'buildings', RISE_MS = lookIs13() && matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : 450, STATION_MARK = 1e5, GONE_MARK = 4e5;
 export const ease = (t: number) => t * t * (3 - 2 * t), risen = (from = MIN_ZOOM) => ramp(map.getPitch(), FLAT, RISEN) * ramp(map.getZoom(), from - 0.5, from + 0.5);
 const XRAY_LAYER = 'xray', MIN_ZOOM = 15, FLAT = 3, RISEN = 16, RADIUS = 1100, RADIUS_MIN = 420, RADIUS_MAX = 1500, MAX_CELLS = 64, MIN_CELL_PX = 36;
 const SAVE_RADIUS = 300, SAVE_CELLS = 12, MAX_TRIANGLES = 320_000, KEEP_CELLS = 140, KEEP_BYTES = 28e6, PICK_MS = 300, PARALLEL = 4, UPLOAD_BYTES = 400_000;
@@ -213,7 +213,15 @@ function glDrop(g: WebGL2RenderingContext | null, r: DropBag) {
 }
 const free = (t: Tile) => (t.gpu && glDrop(S.gl, { vao: t.gpu.map((p) => p.vao), buf: t.gpu.flatMap((p) => [p.vb, p.ib]) }), void (t.gpu = undefined));
 const freeAll = () => (tiles.forEach(free), tiles.clear(), void (S.frame = []));
-const unmarked = (base: number) => (base > STATION_MARK / 2 ? base - STATION_MARK : base);
+const unmarked = (base: number) => ((b) => (b > STATION_MARK / 2 ? b - STATION_MARK : b))(base > GONE_MARK / 2 ? base - GONE_MARK : base);
+/** The houses in whose place something else stands (the landmarks: src/app/model-layer.ts), from the next picture on. */
+const replaced = new Set<number>();
+export function replaceHouses(keys: Iterable<number>, gone: boolean) {
+  const now = new Set([...keys].filter((k) => k && replaced.has(k) !== gone));
+  if (!now.size) return;
+  for (const k of now) gone ? replaced.add(k) : replaced.delete(k);
+  for (const t of tiles.values()) for (const p of t.parts) p.keys.forEach((k, b) => now.has(k) && (p.bases[b] += (gone ? 1 : -1) * GONE_MARK));
+}
 function isStation(key: number): boolean {
   const k = S.stationKeys;
   for (let lo = 0, hi = (k?.length ?? 0) - 1, mid = 0; key && lo <= hi; k![mid] < key ? (lo = mid + 1) : (hi = mid - 1))
@@ -242,7 +250,7 @@ function placeBases(t: Tile, until: number): string | null {
     for (const part = t.parts[at.k], n = part.centers.length / 2; at.b < n; at.b++) {
       if (++done % 16 === 0 && performance.now() > until) return ((at.partial ||= partial), null);
       const base = footGround(part.lowest, at.b, ground);
-      part.bases[at.b] = base + (isStation(part.keys[at.b]) ? STATION_MARK : 0);
+      part.bases[at.b] = base + (isStation(part.keys[at.b]) ? STATION_MARK : 0) + (replaced.has(part.keys[at.b]) ? GONE_MARK : 0);
       [at.low, at.high] = [Math.min(at.low, base), Math.max(at.high, base)];
       if (t.basesFor) [t.low, t.high] = [Math.min(t.low, base), Math.max(t.high, base)];
     }
@@ -301,7 +309,7 @@ const VS = `#version 300 es
 precision highp float; uniform mat4 u_matrix; uniform vec4 u_base[${PART_BUILDINGS / 4}]; uniform float u_lift, u_skirt;
 layout(location = 0) in vec4 a_pos; out vec3 v_pos; out float v_h; flat out float v_station;
 void main() { bool foot = a_pos.w >= ${FOOT}.0; int b = int(a_pos.w + 0.5) - (foot ? ${FOOT} : 0);
-  float base = u_base[b >> 2][b & 3]; v_station = base > ${STATION_MARK / 2}.0 ? 1.0 : 0.0; base -= v_station * ${STATION_MARK}.0; float h = a_pos.z * 0.1 * u_lift;
+  float base = u_base[b >> 2][b & 3]; if (base > ${GONE_MARK / 2}.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; } v_station = base > ${STATION_MARK / 2}.0 ? 1.0 : 0.0; base -= v_station * ${STATION_MARK}.0; float h = a_pos.z * 0.1 * u_lift;
   v_pos = vec3(a_pos.xy * 0.1, foot ? base - u_skirt : base + h); v_h = foot ? -u_skirt : h; gl_Position = u_matrix * vec4(v_pos, 1.0); }`;
 /** As if of clay (?look=13), after the iPhone's BuildingShader, a little softer, as the edges are not softened here afterwards: one calm tone for walls and one for roofs, light from all of the sky and more from the sun's side,
  * darker where a wall meets the ground, and the two tones closer to each other far away, where houses of a few pixels would flicker. */
@@ -416,7 +424,7 @@ export const setVisible = (id: string, visible: boolean) => {
 export function ensureLayer(id: string, layerSpec: maplibregl.LayerSpecification | maplibregl.CustomLayerInterface, before: string | undefined) {
   try {
     if (!map.getSource('route')) return false;
-    !map.getLayer(id) ? map.addLayer(layerSpec, before) : before && map.getLayersOrder()[map.getLayersOrder().indexOf(before) - 1] !== id && map.moveLayer(id, before);
+    !map.getLayer(id) ? map.addLayer(layerSpec, before) : before && ((order) => order[order.indexOf(before) - 1] !== id)(orderButModels(id)) && map.moveLayer(id, before);
     return true;
   } catch { return false; }
 }
@@ -600,7 +608,7 @@ export const stats = {
     })),
     middles: t.parts.flatMap((p) => Array.from({ length: p.centers.length / 2 }, (_, b) => mercatorLngLat(t.cell.center, p.centers[b * 2], p.centers[b * 2 + 1]))),
     bases: t.parts.flatMap((p) => Array.from(partBases(p), unmarked)),
-    stations: t.parts.flatMap((p) => Array.from(partBases(p), (b) => b > STATION_MARK / 2)),
+    stations: t.parts.flatMap((p) => Array.from(partBases(p), (b) => b % GONE_MARK > STATION_MARK / 2)),
   })),
   datasets: () => S.wanted.reduce<Record<string, { cells: number; drawn: number }>>((n, t) => ((d) => (([d.cells, d.drawn] = [d.cells + 1, d.drawn + (t.gpu ? 1 : 0)]), n))(
     n[t.cell.dataset] ??= { cells: 0, drawn: 0 }), {}),
