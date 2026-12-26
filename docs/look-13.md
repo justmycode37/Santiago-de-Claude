@@ -184,7 +184,6 @@ which is in all three files, and leaves that line as it is:
 | Models, stations in 3D | `"Follow a train"` |
 | Search and keys | `"Menu"` |
 | The map's look | `"Photo credits"` |
-| Vehicles and landmarks | `src/app/model-*.ts`, `models-worker.ts`, `fleet.ts`, `traffic.ts`, `vehicle-track.ts`, `vehicle-meet.ts` (`docs/models-3d.md`) |
 
 - **A key with a letter in braces** says what stands around a thing that has words of its own or a name: `"Change to {a}"`,
   `"{a} is cancelled."`. Numbers keep `{1}`. `src/phrases.ts` puts longer texts together from what is there ("Change to
@@ -192,7 +191,14 @@ which is in all three files, and leaves that line as it is:
   alone when one of its parts has no words, so nothing is half translated.
 - **A key that starts with `look:`** is the iPhone app's word where the old look says something else (`"look:Add-ons"`); it counts
   in the new look only and needs the plain key too.
-- `tools/test_look_texts.mts` checks all of this: every key once, no name lost, parts put together in three languages.
+- `tools/test_look_texts.mts` checks all of this: every key once, no name lost, parts put together in three languages, and that no
+  text in quotes in `src/shell` is without words (a file of `src/app` is not searched: too much there is never shown).
+
+**Letters and the keyboard.** Letters are in `rem`, so they grow with the browser's own size; from 115 % the root has `.big-text`, from
+150 % `data-big-text` (`src/inline/text-zoom.ts`), and what has to break then breaks under these, not under a width. `--l-small` keeps
+4.5:1 on every ground (the same test measures it). A journey that opens or is followed gives the focus to its heading, one that ended to
+its first button (`settle()` in `src/shell/trip.ts`); a heading shows its ring to the keyboard only. In forced colours
+`shell.css` gives buttons an edge and what is chosen the system's colour.
 
 A text that is there already is used as it is (search the file first: a key may be there only once). Tests go into a file
 of the piece's own, `tools/test_look_<piece>.mts`, not into `tools/test_look.mts`.
