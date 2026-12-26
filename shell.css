@@ -8,7 +8,7 @@
   --l-fill: rgba(118,118,128,.12); --l-fill-soft: rgba(116,116,128,.08); /* its fills */
   --l-alert: #D70015; --l-warn: #C93400;
   --l-glass: rgba(255,255,255,.88); --l-glass-line: rgba(0,0,0,.05); --l-glass-shadow: 0 6px 24px rgba(0,0,0,.09), 0 1px 3px rgba(0,0,0,.05);
-  --l-page-0: rgba(255,255,255,0);
+  --l-page-0: rgba(255,255,255,0); --l-panel: rgba(255,255,255,.9);
 }
 :root[data-look][data-theme="dark"] {
   --l-accent: #65B5CE; --l-on-accent: #151515;
@@ -18,7 +18,7 @@
   --l-fill: rgba(118,118,128,.24); --l-fill-soft: rgba(116,116,128,.18);
   --l-alert: #FF6961; --l-warn: #FFB340;
   --l-glass: rgba(33,33,33,.84); --l-glass-line: rgba(255,255,255,.14); --l-glass-shadow: 0 6px 24px rgba(0,0,0,.35);
-  --l-page-0: rgba(21,21,21,0);
+  --l-page-0: rgba(21,21,21,0); --l-panel: rgba(21,21,21,.88);
 }
 /* Apple's continuous corners: `border-radius: var(--corner-24); corner-shape: var(--corner);`. The curve below lies within a tenth of a
    pixel on the iPhone's; a browser without corner-shape draws the plain radius. Circles and capsules stay as they are.
@@ -32,12 +32,14 @@
   :root[data-look] { --corner: superellipse(1.39); --corner-6: 7.47px; --corner-8: 9.96px; --corner-10: 12.45px; --corner-14: 17.43px; --corner-16: 19.92px; --corner-18: 22.41px; --corner-20: 24.9px; --corner-22: 27.39px; --corner-24: 29.88px; --corner-26: 32.37px; --corner-28: 34.86px; --corner-30: 37.35px; }
 }
 @media (prefers-contrast: more) {
-  :root[data-look] { --l-small: #444444; --l-glass: #FFFFFF; --l-glass-line: #666666; }
-  :root[data-look][data-theme="dark"] { --l-small: #E5E5E5; --l-glass: #151515; --l-glass-line: #A0A0A0; }
+  :root[data-look] { --l-small: #444444; --l-glass: #FFFFFF; --l-panel: #FFFFFF; --l-glass-line: #666666; }
+  :root[data-look][data-theme="dark"] { --l-small: #E5E5E5; --l-glass: #151515; --l-panel: #151515; --l-glass-line: #A0A0A0; }
 }
 @media (prefers-reduced-transparency: reduce) {
-  :root[data-look] { --l-glass: #FFFFFF; }
-  :root[data-look][data-theme="dark"] { --l-glass: #212121; }
+  :root[data-look] .look-menu.side { width: 232px; background: var(--l-page); }
+  :root[data-look] .look-menu.side .on-photo { color: var(--l-ink); text-shadow: none; }
+  :root[data-look] { --l-glass: #FFFFFF; --l-panel: #FFFFFF; }
+  :root[data-look][data-theme="dark"] { --l-glass: #212121; --l-panel: #151515; }
 }
 /* The app's own names for its colours */
 :root[data-look], :root[data-look][data-theme] {
@@ -89,20 +91,18 @@
 /* (the app's own strip under an iPhone's status bar: the edge above does its work) */
 :root[data-look] :is(.edge-shade, .edge-top) { display: none; }
 
-/* Tabs at the foot, a rail at the left on a desktop */
+/* Tabs at the foot */
 :root[data-look] .look-tabs { position: fixed; z-index: 20; bottom: var(--l-foot); left: 50%; transform: translateX(-50%); display: flex; gap: 22px; height: var(--l-tabs); align-items: center; }
 :root[data-look] .look-tab { width: 74px; height: 46px; border-radius: 23px; display: grid; place-items: center; position: relative; color: var(--l-small) !important; }
 :root[data-look] .look-tab .look-icon { grid-area: 1 / 1; }
 :root[data-look] .look-tab .on, :root[data-look] .look-tab[aria-current] .look-icon:not(.on) { opacity: 0; }
-:root[data-look] .look-tab[aria-current], :root[data-look] .look-rail .look-tab { color: var(--l-ink) !important; }
+:root[data-look] .look-tab[aria-current] { color: var(--l-ink) !important; }
 :root[data-look] .look-tab[aria-current] .on { opacity: 1; }
 :root[data-look] .look-pill {
   position: absolute; top: 8px; height: 46px; border-radius: 23px; background: var(--l-chosen);
   left: calc(var(--at, 0) * 96px); right: calc((2 - var(--at, 0)) * 96px); transition: left .42s var(--l-spring), right .26s var(--l-spring);
 }
 :root[data-look] .look-tabs[data-way="back"] .look-pill { transition: left .26s var(--l-spring), right .42s var(--l-spring); }
-:root[data-look] .look-rail { display: none; }
-:root[data-look] .look-column { display: none; }
 
 /* Strip */
 :root[data-look] .look-strip {
@@ -123,7 +123,7 @@
 :root[data-look] .locate-btn svg { stroke-width: 1.7; }
 :root[data-look] .look-layers-btn { top: calc(env(safe-area-inset-top, 0px) + 70px); }
 :root[data-look] body .north-btn { top: calc(env(safe-area-inset-top, 0px) + 128px); }
-:root[data-look]:not([data-page="map"]):not([data-busy]) :is(.look-layers-btn, .north-btn), :root[data-look][data-page="explore"]:not([data-busy]) .locate-btn, :root[data-look][data-busy] .look-layers { display: none; }
+:root[data-look]:not([data-page="map"]):not([data-busy]) :is(.look-layers-btn, .north-btn), :root[data-look][data-page="explore"]:not([data-busy]) .locate-btn, :root[data-look][data-busy]:not([data-size="desktop"]) .look-layers { display: none; }
 :root[data-look] .menu { display: none; }
 :root[data-look] .look-layers { position: fixed; z-index: 21; right: calc(var(--l-side) + 58px); top: calc(env(safe-area-inset-top, 0px) + 70px); width: 252px; padding: 8px; border-radius: var(--corner-26); corner-shape: var(--corner); }
 :root[data-look] .look-layers[hidden] { display: none; }
@@ -210,9 +210,9 @@
 :root[data-look] .look-blur { position: absolute; inset: 0; opacity: 0; transition: opacity .28s ease; }
 :root[data-look] .look-menu.open .look-blur { opacity: 1; }
 :root[data-look] .look-blur.soft { -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); }
-:root[data-look] .look-blur.more { -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); -webkit-mask-image: linear-gradient(to right, #000 190px, rgba(0,0,0,.9) 235px, rgba(0,0,0,.5) 315px, rgba(0,0,0,.1) 395px, transparent 440px); mask-image: linear-gradient(to right, #000 190px, rgba(0,0,0,.9) 235px, rgba(0,0,0,.5) 315px, rgba(0,0,0,.1) 395px, transparent 440px); }
-:root[data-look] .look-blur.most { -webkit-backdrop-filter: blur(34px) saturate(.6); backdrop-filter: blur(34px) saturate(.6); -webkit-mask-image: linear-gradient(to right, #000 130px, rgba(0,0,0,.9) 175px, rgba(0,0,0,.5) 255px, rgba(0,0,0,.1) 335px, transparent 380px); mask-image: linear-gradient(to right, #000 130px, rgba(0,0,0,.9) 175px, rgba(0,0,0,.5) 255px, rgba(0,0,0,.1) 335px, transparent 380px); }
-:root[data-look] .look-blur.most::after { content: ""; position: absolute; inset: 0; background: color-mix(in srgb, var(--l-page) 58%, transparent); }
+:root[data-look] :is(.look-blur.more, .look-blur.most) { -webkit-mask-size: 100% 100%; mask-size: 100% 100%; } /* (the shape: src/shell/menu-veil.ts) */
+:root[data-look] .look-blur.more { -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+:root[data-look] .look-blur.most { -webkit-backdrop-filter: blur(24px); backdrop-filter: blur(24px); }
 :root[data-look] .look-menu-in { position: relative; height: 100%; display: flex; flex-direction: column; max-width: 390px; opacity: 0; transform: translateX(-34px); transition: opacity .2s ease, transform .34s var(--l-spring); }
 :root[data-look] .look-menu.open .look-menu-in { opacity: 1; transform: none; }
 :root[data-look] .look-menu-words { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; padding: calc(env(safe-area-inset-top, 0px) + 44px) 26px 24px; }
@@ -224,6 +224,26 @@
 :root[data-look] .look-new { height: 50px; padding: 0 24px !important; border-radius: 25px; display: flex; align-items: center; gap: 9px; background: var(--l-accent) !important; color: var(--l-on-accent) !important; font-weight: 600 !important; white-space: nowrap; }
 :root[data-look] .look-menu-tools { display: flex; border-radius: 25px; padding: 0 5px; }
 :root[data-look] .look-menu-tools button { width: 46px; height: 50px; border-radius: 23px; display: grid; place-items: center; }
+
+:root[data-look] .look-menu-row .on, :root[data-look] .look-menu.side .look-menu-row[aria-current] .look-icon:not(.on) { display: none; }
+
+/* The menu as the desktop's sidebar: no bar and no edge, the page runs on under it */
+:root[data-look] .look-menu.side { inset: 0 auto 0 0; width: 380px; z-index: 18; visibility: visible; pointer-events: none; transition: none; }
+:root[data-look] .look-menu.side .look-blur { opacity: 1; }
+:root[data-look] .look-menu.side .look-blur.soft { display: none; }
+:root[data-look] .look-menu.side .look-menu-in { width: 232px; opacity: 1; transform: none; }
+:root[data-look] .look-menu.side button { pointer-events: auto; }
+:root[data-look] .look-menu.side .look-menu-words { padding: 76px 0 20px 14px; }
+:root[data-look] .look-menu.side .look-menu-row { width: 206px; padding-inline: 8px !important; gap: 14px; }
+:root[data-look] .look-menu.side .look-menu-row:hover { background: var(--l-fill-soft); }
+:root[data-look] .look-menu.side .look-menu-row[aria-current] { background: var(--l-fill); }
+:root[data-look] .look-menu.side .look-menu-row[aria-current] .on { display: block; }
+:root[data-look] .look-menu.side h2 { margin-left: 10px; color: inherit; opacity: .7; }
+:root[data-look] .look-menu.side .look-menu-foot { flex-direction: column; align-items: flex-start; gap: 10px; padding: 12px 20px 18px; }
+:root[data-look][data-sidebar="open"] .look-menu-btn.on-photo, :root[data-look] .look-menu.side .on-photo, :root[data-look][data-map-view="satellite"]:not([data-page="explore"]) .look-menu.side .look-menu-words > *, :root[data-look][data-sidebar="open"][data-map-view="satellite"]:not([data-page="explore"]) .look-menu-btn { color: #FFFFFF; text-shadow: 0 0 14px rgba(0,0,0,.6); }
+:root[data-look][data-sidebar="folded"] .look-menu.side :is(.look-blur, .look-menu-in) { opacity: 0; visibility: hidden; }
+:root[data-look][data-sidebar="folded"] .look-menu.side .look-menu-in { transform: translateX(-34px); }
+:root[data-look] .look-menu.side :is(.look-blur, .look-menu-in) { transition: opacity .28s ease, transform .34s var(--l-spring), visibility .28s; }
 
 /* The app's own symbols: a quiet disc each, no colours of their own */
 :root[data-look] :is(.cat-icon, .set-ic, .results .icon:not(.line-icon)) { background: var(--l-chosen) !important; color: var(--l-ink) !important; }
@@ -250,43 +270,48 @@
   :root[data-look] .look-ideas { grid-template-columns: 1fr 1fr; }
   :root[data-look] body.plan-open:not(.searching) .trip { margin-right: 0; }
 }
+/* The desktop: the sidebar, then one row (strip, where I am, layers; the compass beside it) that stands still between Now and the Map, and what is open below it */
+:root[data-look][data-sidebar="open"] { --content-left: 232px; }
+:root[data-look][data-sidebar="folded"] { --content-left: 76px; }
 @media (min-width: 1000px) {
-  :root[data-look], :root[data-look][data-theme] { --l-left: 72px; --content-left: 84px; }
-  :root[data-look] .look-column { display: block; position: fixed; inset: 0 auto 0 72px; width: 420px; z-index: 11; background: var(--l-page); border-inline-end: 1px solid var(--l-line); transform: translateX(-100%); visibility: hidden; transition: transform .28s var(--l-spring), visibility 0s .28s; }
-  :root[data-look][data-page="now"] .look-column { transform: none; visibility: visible; transition: transform .28s var(--l-spring); }
-  :root[data-look] .look-tabs { bottom: auto; top: 76px; left: 0; width: 72px; transform: none; flex-direction: column; gap: 10px; height: auto; z-index: 20; }
-  :root[data-look] .look-shell::before { content: ""; position: fixed; inset: 0 auto 0 0; width: 72px; background: var(--l-page); border-inline-end: 1px solid var(--l-line); z-index: 18; }
-  :root[data-look] .look-tab { width: 52px; height: 46px; }
-  :root[data-look] .look-tab:hover { color: var(--l-ink); }
-  :root[data-look] .look-pill, :root[data-look] .look-tabs[data-way] .look-pill { left: 10px; right: 10px; top: calc(var(--at, 0) * 56px); transition: top .34s var(--l-spring); }
-  :root[data-look] .look-rail { display: grid; gap: 6px; position: fixed; z-index: 20; left: 10px; bottom: 16px; }
-  :root[data-look] .look-menu-btn, :root[data-look][data-busy] .look-menu-btn { left: 12px; top: 14px; z-index: 20; background: none; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
-  :root[data-look][data-busy] :is(.look-tabs, .look-menu-btn, .look-layers-btn) { opacity: 1; visibility: visible; pointer-events: auto; }
-  :root[data-look] .look-strip { left: 84px; right: auto; width: 396px; bottom: auto; top: 14px; margin: 0; }
-  :root[data-look] .look-page.look-now { right: auto; width: 420px; border-inline-end: 1px solid var(--l-line); }
-  :root[data-look] .look-now-in { padding: 88px 20px 40px; }
+  :root[data-look], :root[data-look][data-theme] { --l-row: 14px; --l-row-h: 54px; --l-below: 78px; --l-column: 420px; }
+  :root[data-look] :is(.look-strip, .locate-btn, .look-layers-btn, .north-btn, .look-layers, .look-now, .search-wrap, .map-foot) { transition: left .34s var(--l-spring), opacity .2s ease; }
+  :root[data-look] .look-tabs, :root[data-look] .look-edge { display: none; }
+  :root[data-look] .look-menu-btn, :root[data-look][data-busy] .look-menu-btn { left: 14px; top: 17px; z-index: 20; opacity: 1; visibility: visible; pointer-events: auto; }
+  :root[data-look][data-sidebar="open"] .look-menu-btn { background: none; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+  :root[data-look] .look-strip { left: var(--content-left); right: auto; width: calc(var(--l-column) - 2 * (var(--l-row-h) + 8px)); bottom: auto; top: var(--l-row); margin: 0; }
+  :root[data-look] :is(.locate-btn, .look-layers-btn, .north-btn), :root[data-look] body .north-btn { top: var(--l-row); right: auto; width: var(--l-row-h); height: var(--l-row-h); }
+  :root[data-look] .locate-btn { left: calc(var(--content-left) + var(--l-column) - 2 * var(--l-row-h) - 8px); }
+  :root[data-look] .look-layers-btn { left: calc(var(--content-left) + var(--l-column) - var(--l-row-h)); }
+  :root[data-look] body .north-btn { left: calc(var(--content-left) + var(--l-column) + 8px); }
+  /* (beside a journey's own card, which needs the column's whole width, the row's buttons stand right of it) */
+  :root[data-look][data-busy] .locate-btn { left: calc(var(--content-left) + var(--l-column) + 12px); }
+  :root[data-look][data-busy] .look-layers-btn { left: calc(var(--content-left) + var(--l-column) + 74px); }
+  :root[data-look][data-busy] body .north-btn { left: calc(var(--content-left) + var(--l-column) + 136px); }
+  :root[data-look][data-busy] body.searching .look-layers-btn { opacity: 0; visibility: hidden; }
+  :root[data-look] body.searching .results { background: none; }
+  :root[data-look] .look-layers { right: auto; left: calc(var(--content-left) + var(--l-column) - 252px); top: var(--l-below); }
+  :root[data-look][data-busy] .look-layers-btn { opacity: 1; visibility: visible; pointer-events: auto; }
+  :root[data-look] .look-layers-btn, :root[data-look][data-page="now"]:not([data-busy]) :is(.look-layers-btn, .north-btn:not([hidden])) { display: grid; }
+  :root[data-look] .north-btn[hidden], :root[data-look][data-page="explore"]:not([data-busy]) :is(.look-layers-btn, .north-btn, .locate-btn) { display: none; }
+  :root[data-look][data-busy] .look-layers { left: calc(var(--content-left) + var(--l-column) + 74px); }
+  :root[data-look] .look-page.look-now { left: var(--content-left); right: auto; top: var(--l-below); bottom: 14px; width: var(--l-column); border-radius: var(--corner-28); corner-shape: var(--corner); background: var(--l-panel); -webkit-backdrop-filter: blur(22px); backdrop-filter: blur(22px); box-shadow: inset 0 0 0 .5px var(--l-glass-line), var(--l-glass-shadow); }
+  :root[data-look] .look-now-in { padding: 20px 20px 24px; }
   :root[data-look] .look-cards { grid-template-columns: 1fr; }
-  :root[data-look] .look-edge.foot { display: none; }
-  :root[data-look] .look-edge.top { height: 82px; width: 419px; right: auto; }
-  :root[data-look]:not([data-page="now"]) .look-edge.top { display: none; }
-  :root[data-look] :is(.look-layers-btn, .north-btn), :root[data-look][data-page="now"]:not([data-busy]) .look-layers-btn { display: grid; }
-  :root[data-look][data-page="now"]:not([data-busy]) .north-btn:not([hidden]) { display: grid; }
-  :root[data-look] .north-btn[hidden] { display: none; }
-  :root[data-look][data-page="explore"]:not([data-busy]) :is(.look-layers-btn, .north-btn, .locate-btn) { display: none; }
   :root[data-look] .look-cover { height: calc(100dvh - 190px); max-height: none; }
-  :root[data-look] .look-cover-text { left: 48px; }
+  :root[data-look] .look-cover-text { left: calc(var(--content-left) + 32px); }
   :root[data-look] .look-cover-text h1 { font-size: 64px; }
-  :root[data-look] .look-tiles { grid-template-columns: repeat(4, 1fr); padding: 0 48px; }
+  :root[data-look] .look-tiles { grid-template-columns: repeat(4, 1fr); padding: 0 32px 0 calc(var(--content-left) + 32px); }
   :root[data-look] .look-tile.look-tile { height: 250px; grid-column: auto; }
-  :root[data-look] :is(.look-credits, .look-list) { padding: 32px 48px 48px; }
+  :root[data-look] :is(.look-credits, .look-list) { padding: 32px 32px 48px calc(var(--content-left) + 32px); }
   :root[data-look] .look-list { padding-top: 88px; }
   :root[data-look] .look-ideas { grid-template-columns: repeat(3, 1fr); }
-  /* the app's sheets stand in the column */
-  :root[data-look] .search-wrap { left: 84px; width: 396px; top: 14px; }
-  :root[data-look] body.searching::before { inset: 0 auto 0 72px; width: 420px; border-inline-end: 1px solid var(--l-line); }
-  :root[data-look] :is(.kj.ksheet, .kj.sheet-foot.fixed, .kj.psheet) { left: 84px; width: 396px; }
-  :root[data-look] body > .map-foot, :root[data-look][data-busy] body > .map-foot { bottom: 8px; left: 84px; }
-  :root[data-look][data-page="now"] body > .map-foot, :root[data-look] body:is(.journey-mode, .places-open) > .map-foot { left: 504px; }
+  /* the app's sheets stand where the column of Now does */
+  :root[data-look] .search-wrap { left: var(--content-left); width: var(--l-column); top: var(--l-row); }
+  :root[data-look] body.searching::before { inset: 0 auto 14px var(--content-left); top: var(--l-below); width: var(--l-column); border-radius: var(--corner-28); corner-shape: var(--corner); box-shadow: var(--l-glass-shadow); }
+  :root[data-look] :is(.kj.ksheet, .kj.sheet-foot.fixed, .kj.psheet) { left: var(--content-left); width: var(--l-column); }
+  :root[data-look] body > .map-foot, :root[data-look][data-busy] body > .map-foot { bottom: 8px; left: var(--content-left); }
+  :root[data-look][data-page="now"] body > .map-foot, :root[data-look] body:is(.journey-mode, .places-open) > .map-foot { left: calc(var(--content-left) + var(--l-column) + 12px); }
 }
 @media (prefers-reduced-motion: reduce) {
   :root[data-look] :is(.look-shell, .look-menu, .look-shell *, .look-menu *) { transition: none !important; animation: none !important; }
