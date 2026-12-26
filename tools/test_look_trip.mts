@@ -2,8 +2,6 @@
 //   node --experimental-test-module-mocks tools/test_look_trip.mts
 import fs from 'node:fs';
 import path from 'node:path';
-import type * as maplibregl from 'maplibre-gl';
-import { calmRoute, calmSigns, walkInk } from '../src/app/route13.ts';
 import { lineColorOf } from '../src/line-colors.ts';
 import { calendarFile, fold } from '../src/shell/trip-calendar.ts';
 import { tripHeights } from '../src/shell/trip-heights.ts';
@@ -32,24 +30,6 @@ test('it stops half way and at the top; followed, half way is the lowest', () =>
 });
 
 group('On the map');
-const layer = (id: string, paint = {}) => ({ id, type: 'line', source: 'route', paint: { 'line-opacity': 0.7, ...paint }, filter: ['==', ['get', 'kind'], 'walk'] }) as unknown as maplibregl.LayerSpecification;
-test('a walk is dots of one grey, a ride keeps its colour; every layer keeps its id, place and strength', () => {
-  const below = ['route-ride-casing', 'route-ride', 'route-depth-1', 'route-walk-casing', 'route-walk'].map((id) => layer(id, id === 'route-ride' ? { 'line-color': '#123456' } : {})), above = [layer('route-stops')];
-  for (const dark of [false, true]) {
-    const calm = calmRoute({ below, above }, dark), by = (id: string) => calm.below.find((l) => l.id === id) as maplibregl.LineLayerSpecification;
-    deepEq([calm.below.map((l) => l.id), calm.above.map((l) => l.id)], [below.map((l) => l.id), above.map((l) => l.id)]);
-    eq(by('route-walk').paint!['line-color'], walkInk(dark));
-    eq(by('route-ride').paint!['line-color'], '#123456');
-    eq(by('route-walk').paint!['line-opacity'], 0.7);
-    deepEq(by('route-walk-casing').filter, by('route-depth-1').filter, 'neither is drawn');
-  }
-});
-test('the signs of the way are drawn anew under their old names', () => {
-  const draw: Record<string, never> = {}, none = () => { throw new Error('not yet'); };
-  calmSigns(draw, { makeSprite: none, pill: none, disc: none, stroke: none, drawText: none, textW: none, FONT: 'x' });
-  deepEq(Object.keys(draw).sort(), ['arr', 'lv', 'sg']);
-  for (const k of Object.keys(draw)) assert(new RegExp(`^  ${k}: \\(`, 'm').test(read('src/app/overlays.ts')), k);
-});
 test('a line without a colour of its own is petrol in the new look, and only there', () => {
   deepEq([lineColorOf('x', ['1'], 'calm').bg, lineColorOf('x', ['1'], 'calm').dline], ['#176B87', '#65B5CE']);
   eq(lineColorOf('x', ['1'], 'sbb').bg, '#EB0000');

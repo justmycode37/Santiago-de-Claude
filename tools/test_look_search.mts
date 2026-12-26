@@ -50,6 +50,23 @@ test('pinPath: as wide and as high as asked, its point in the middle at the foot
   }
 });
 
+group('Focus');
+const { focusAim } = await cut<{ focusAim: (o: object) => string }>('src/shell/search-trip.ts', /^export function focusAim[\s\S]*?^}/gm, '{ focusAim }');
+test('focusAim: the heading once something is chosen, never the destination; else back where one was', () => {
+  eq(focusAim({ row: false, field: null, chosen: true }), 'title', 'the first destination');
+  eq(focusAim({ row: false, field: 'to', chosen: true }), 'title', 'another destination');
+  eq(focusAim({ row: false, field: 'to', chosen: false }), 'to', 'the search closed with nothing chosen');
+  eq(focusAim({ row: false, field: 'options', chosen: false }), 'options', 'the options closed');
+  eq(focusAim({ row: false, field: null, chosen: false }), 'title');
+  eq(focusAim({ row: true, field: null, chosen: false }), 'row', 'back from a journey');
+});
+test('a field with the focus: the ring is the whole row’s, inside its own height and the card’s corners', () => {
+  const css = read('search13.css');
+  assert(/\.look-end-go:focus-visible \{ outline: none; \}/.test(css), 'not round the words alone');
+  const ring = css.match(/\.look-end:has\(\.look-end-go:focus-visible\)::after \{([^}]*)\}/)?.[1] ?? '';
+  assert(/inset: [1-9]/.test(ring) && /border-radius: var\(--corner-/.test(ring) && /pointer-events: none/.test(ring), `the row's: ${ring}`);
+});
+
 group('Stylesheet and words');
 test('search13.css: each rule needs the switch, colours are the frame’s, and only the new look loads it', () => {
   const css = read('search13.css').replace(/\/\*[\s\S]*?\*\//g, '').replace(/url\("[^"]*"\)/g, 'url()'), rules = [...css.matchAll(/(?:^|[{}])\s*([^{}@]+)\{/g)].map((m) => m[1].trim()).filter((s) => !/^(from|to|\d)/.test(s));

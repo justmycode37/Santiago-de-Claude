@@ -37,6 +37,8 @@
 :root[data-look] .look-end + .look-end::before { content: ""; position: absolute; top: 0; left: 34px; right: 0; height: .5px; background: var(--s-hair); }
 :root[data-look] .look-end > .look-ring { box-sizing: border-box; height: 12px; width: 12px; margin-inline: 5px; border: 2.5px solid var(--l-small); border-radius: 50%; }
 :root[data-look] .look-end-go { flex: 1; min-width: 0; min-height: 46px; padding-block: 5.1px !important; box-sizing: border-box; display: grid; row-gap: 1.5px; align-content: center; justify-items: start; border-radius: 12px; }
+:root[data-look] .look-trip .look-end-go:focus-visible { outline: none; } /* (the ring is the whole row's, between its lines and in the card's curve) */
+:root[data-look]:not([data-touched]) .look-end:has(.look-end-go:focus-visible)::after { content: ""; position: absolute; inset: 1px 0 1px -8px; border: 3px solid var(--l-accent); border-radius: var(--corner-20); corner-shape: var(--corner); pointer-events: none; }
 :root[data-look] .look-end-go > span:not(.sr-only) { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 :root[data-look] .look-end.to .look-end-go { font-weight: 600; }
 :root[data-look] .look-end.to .look-ask { font-weight: 400; color: var(--l-small); }

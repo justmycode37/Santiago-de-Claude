@@ -48,7 +48,7 @@ loaded (`src/inline/look.ts` sets `<html data-look="13">` and adds `shell.css`; 
 | Explore | `src/explore/`, `explore/` (photos and lists), `explore.css` |
 | Search and keys | `src/shell/strip.ts`, `src/shell/keys.ts`, `src/shell/search*.ts` |
 | Connections and journeys | `src/shell/trip.ts`, `trip.css`, `src/app/sheet*.ts`, `src/app/pill.ts` |
-| The map's look | `src/app/map-style.ts`, `terrain.ts`, `buildings.ts`, `overlays.ts`, `src/shell/map-buttons.ts` |
+| The map's look | `src/app/map13*.ts`, `map13.css`, `terrain.ts`, `buildings.ts`, `overlays.ts`, `xray.ts`, `src/shell/map-buttons.ts` |
 | Shared: ask first | `index.html`, `shell.css`, `src/main.ts`, `src/shell/frame.ts`, `pages.ts`, `menu.ts`, `icons.ts` |
 
 Each page's file has one entry, `start(host)`, called once by the frame; `strip`, `keys` and `trip` have `start()` as
@@ -68,9 +68,50 @@ The app's own sheet, engine and steps (`src/app/sheet*.ts`) with another head, f
 - **Followed**: the trip on one line at the top, below it what to do now, below that the whole journey, which goes along
   until a finger moves it and again half a minute later. The half sheet is the lowest (`trip-heights.ts`).
 - **The foot** (`trip-foot.ts`): one filled button with what to do next, the rest as round ones and under •••.
-- **On the map** (`src/app/route13.ts`): the same layers, calmer: rides without a dark outline, walks as grey dots, below
-  the ground too (`xray.ts`); lines without a colour of their own are petrol (`lineColor`).
+- **On the map** (`src/app/map13-route.ts`, see The map): rides without a dark outline, walks as grey dots, below the
+  ground too (`xray.ts`); lines without a colour of their own are petrol (`lineColor`).
 - **Sizes** are the iPhone's: 54 px for the time, 40 px for the strip with its middle at 14, a line of 10 px.
+
+## The map
+
+After the iPhone's map: whitish by day, grey-black by night, in 3D from the start. `map13.ts` starts it and gives the style its
+last touch (`finish`); without the switch none of the `map13-*.ts` files changes anything.
+
+- **Ground** (`map13-ground.ts`): swisstopo's tiles in the iPhone's greys, its sizes for names and stops, the houses' soft shade.
+  The shade is one layer with one strength (`line-layer-opacity`), and `evenShade()` takes the darkest of its lines where they
+  meet; added up they made a grey star at each corner. Names are drawn with the device's own typeface (`ownNames`).
+- **Signs** (`map13-signs.ts`): places, stops, badges, platforms and pins, in the sizes of the iPhone's `MapDraw.swift`.
+- **The camera** (`map13-tilt.ts`, `map13-camera.ts`): `pitch: 0` in the app's code means "as the map lies": 45° from zoom 14, flat
+  up to 11.5. `cameraForBounds` and `fitBounds` make room for the tilt and keep to what the sheet or the column leaves free.
+- **Houses** (`buildings.ts`, `CLAY`): their true height, one tone for walls and one for roofs, darker at the foot. What a house
+  hides of a way shines through it at 0.36, whole and even (`FAINTLY`); the old look leaves out pixels instead.
+- **Trees** (`map13-trees.ts`; `map13-tree-file.ts` is without the page): swisstopo's own trees as clay, loaded once the map and
+  its first houses stand, fewer and simpler the further away. Not over the satellite map. Unlike the iPhone's, crowns are not moved out of houses.
+- **A journey** (`map13-route.ts`): the only drawing of it.
+- **Ski and bike add-ons** (`map13-sport.ts`): small white signs from zoom 13.2, no streets, at 0.35 to 0.45 while a journey lies over them.
+- **The credit** (`map13-credit.ts`) fades after 5 s or with the first touch; the sources stay in Settings, "Map sources & licences".
+- **Slow frames** (`map13-pace.ts`): when 30 % of the last 45 frames took over 28 ms, it goes down a level, up to three times:
+  fewer houses (1, 0.75, 0.55, 0.4 of the most), fewer trees and, from the second, at most 1.5 pixels a point. After 600 calm
+  frames one level comes back, once a visit. `level()` and `onLevel(fn)` are for every layer that can do with less.
+
+**For models on the map:** layers stand in the order `trees`, `bridges`, `buildings`, `xray`; landmarks go before `trees`, vehicles
+after `xray`. All of them share MapLibre's depth and one light, from (-0.3807, 0.4568, 0.8037) in east, north, up (`SUN` in `CLAY`).
+
+**What it costs** (M-series Mac, `tools/perf/look13.mjs`; the phone's size at three pixels a point with the processor slowed four times).
+One whole picture at zoom 16, 45°, trees and houses in, vehicles left out in both, the two looks drawn in turns so that they
+have the same load: middle value and, in brackets, 95 % in ms.
+
+| | old look, tilted | `?look=13` |
+| --- | --- | --- |
+| Phone, Bern | 9.6 (16.8) | 12.7 (16.1) |
+| Phone, Zürich | 14.5 (27.4) | 15.0 (25.5) |
+| Desktop, Bern | 11.5 (18.3) | 10.7 (14.7) |
+| Desktop, Zürich | 9.8 (15.9) | 9.8 (16.5) |
+| Desktop: first houses stand after | 5.5 s | 2.1 s |
+
+The live vehicles cost the processor about 1.3 ms a picture on top (not slowed), in either look. Compare only what was measured in
+turns: on a busy computer the same page took twice as long a few minutes later. Two things to keep: no layer that is not a line, area or picture
+may stand between those that are, or the land is drawn twice in every picture; and nothing in a frame may ask the page for a size.
 
 ## Now
 
@@ -102,7 +143,8 @@ while your place is looked for, else every 15 s). It rests while the page is not
   under the mouse or with the focus is the one on the map.
 - **Keys** (`keys.ts`): `/` search, `1` `2` `3` pages, `↑` `↓` through the list, Enter, Escape one step back, `?` all of them; on a
   card of Now (`now-cards.ts`) `P` pins it, Delete or Backspace removes it. Never
-  while someone types or a card is open. Focus rings show for the keys only (`data-touched`).
+  while someone types or a card is open. Focus rings show for the keys only (`data-touched`). After a choice the focus is on the
+  timetable's heading, after Escape back where it was (`focusAim()`).
 - **Browsers**: a page cannot open the phone's keyboard by itself, only within a tap; Safari and Chrome say where the keyboard is only once it stands, so
   the field does not ride up with it as in the app.
 

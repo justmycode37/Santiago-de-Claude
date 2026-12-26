@@ -1520,7 +1520,7 @@ async function withMapStart(early: Promise<unknown>, fn: (r: ReturnType<typeof r
       'slots.ts': { SLOTS: { list: () => [], render: (_s: string, f: (o: { update(): void }) => void) => (f({ update: () => rig.restored++ }), []) } },
       'platforms.ts': { platformLayers: () => [], platformsOnMap: false, startPlatforms: nothing, startPlatformsIfKept: nothing },
       'journey-map.ts': { ROUTE_FC: {}, routeLayers: () => ({ below: [], above: [] }), transitView: false }, 'terrain.ts': { terrainStyle: nothing },
-      'map-layers.ts': { MAP_LAYERS: { GROUPS: [] } }, 'layers.ts': { LAYERS: { kind: () => any } },
+      'map-layers.ts': { MAP_LAYERS: { GROUPS: [] } }, 'layers.ts': { LAYERS: { kind: () => any } }, 'look.ts': { lookIs13: () => false },
     }), async () => {
       rig.O = await import(new URL(`overlays.ts?start${++mapLoads}`, APP_URL).href);
       rig.O.startMapView();

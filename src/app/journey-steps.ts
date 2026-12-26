@@ -9,7 +9,7 @@ import { journey, searchState } from './state.ts';
 import { SETTINGS } from '../settings.ts';
 import { viasOf, type JourneyVia } from '../shared-journey.ts';
 import { KANTE, type KanteFloorChange, type KanteWalkDir } from '../engine.ts';
-import { categoryMode as modeOf, lineColorOf, routeColors, type LineColor } from '../line-colors.ts';
+import { categoryMode as modeOf, contrast, lineColorOf, routeColors, type LineColor } from '../line-colors.ts';
 import { lookIs13 } from '../shell/look.ts';
 import { KanteJourney, type Journey, type JourneyPart, type JourneyPlatformAt, type JourneyRide, type JourneyWalk } from '../engine-journey.ts';
 import { WalkKind, ll, type Quay, type StopCall } from '../kante-api.ts';
@@ -392,6 +392,12 @@ export function levelChange(st: JourneyStep): { from: number; to: number; at: Ln
   const at = st.type === 'change' ? (walk.length > 1 ? splitLine(walk, 0.5)[2] : st.points[1]) : pointAlong(walk, toRide ? -0.03 : 0.03);
   return from === to ? null : { from, to, at, text: `Go ${to < from ? 'down' : 'up'} to ${to === 0 ? 'street level' : 'level ' + levelShort(to)}` };
 }
+/** The new look outlines a ride's line only where its colour does not stand out from the map, in a deeper (dark: lighter) tone of its own (JourneyMapParts.swift). */
+export const colorsOnMap = lookIs13() ? (color: string) => ({ color, edge: tone(color, '#FFFFFF', 3, 0.72), dedge: tone(color, '#151515', 2, 1.45) }) : routeColors;
+function tone(hex: string, ground: string, enough: number, f: number): string {
+  const n = parseInt(hex.slice(1), 16), of = (v: number) => Math.round(f <= 1 ? v * f : v + (255 - v) * (f - 1)).toString(16).padStart(2, '0');
+  return '#' + [n >> 16, (n >> 8) & 255, n & 255].map(of).join('') + (contrast(hex, ground) >= enough ? '00' : '');
+}
 const signId = (st: JourneyRideStep, raw = platformOf(st.s.from), label = splitPlatform(raw === '–' ? '' : raw).num || st.depAt?.edge?.ref || '') =>
   `sg|l|${label}|${label ? platformWord(st.s.line) : ''}`;
 export const routedSpan = (w: RoutedWalk, n: number, a = w.approxTo != null && w.approxTo < n - 1 ? w.approxTo : 0): [number, number] =>
@@ -469,7 +475,7 @@ export function stepFeatures(steps: JourneyStep[], showTunnels: boolean) {
       if (w?.door && st.final) pt(w.door.ll, { kind: 'door', step: i, done: doneAt(i) });
     });
     if (st.type === 'ride') {
-      const colors = routeColors(lineColor(st.s.line).bg), tunnels = showTunnels && journeyRailParts.get(st.path);
+      const colors = colorsOnMap(lineColor(st.s.line).bg), tunnels = showTunnels && journeyRailParts.get(st.path);
       if (tunnels) tunnels.reduce((km, part) => {
         doneLine(part.coords, 'ride', i, km, part.under ? { ...colors, under: true } : colors);
         if (part.portal) pt(part.coords[0], { kind: 'portal', step: i, img: 'portal', done: doneAt(i, km) });

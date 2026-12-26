@@ -3,6 +3,8 @@ import { map } from './map.ts';
 import * as BD from '../bridge-decks.ts';
 import { clamp, EQUATOR_M, lerpLL, mercX, mercY, pointAtKm, segAt } from '../geo.ts';
 import { EXAGGERATION } from './terrain.ts';
+import { lookIs13 } from '../shell/look.ts';
+const look13 = lookIs13();
 
 export const TILTED = 3, BRIDGE_ZOOM = 14;
 export interface View3D { m: ArrayLike<number>; ws: number; tileZoom: number }
@@ -150,6 +152,11 @@ function area(c: Pt3[], idx: number[]) {
   for (let i = 0, p = c[idx[idx.length - 1]]; i < idx.length; p = c[idx[i++]]) s += p.x * c[idx[i]].y - c[idx[i]].x * p.y;
   return s;
 }
+/** What is hidden, in the new look: near one of the map's greys, with a fifth of the line's colour, and half seen through (TrafficShader.swift). */
+export function hiddenTone(hex: string, dark: boolean): string {
+  const n = parseInt(/^#?([0-9a-f]{6})$/i.exec(hex)?.[1] ?? '8C8C8C', 16), c = [n >> 16, (n >> 8) & 255, n & 255], grey = (0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2]) * 0.25 + 255 * (dark ? 0.54 : 0.55) * 0.75;
+  return '#' + c.map((v) => Math.round(grey + (v - grey) * 0.2).toString(16).padStart(2, '0')).join('');
+}
 export function drawBodies(ctx: CanvasRenderingContext2D, bodies: { b: Body; look: CarLook; alpha: number }[], shade: (hex: string, f: number) => string) {
   bodies.sort((x, y) => y.b.depth - x.b.depth);
   const a0 = ctx.globalAlpha;
@@ -180,7 +187,7 @@ export function drawBodies(ctx: CanvasRenderingContext2D, bodies: { b: Body; loo
       for (let i = 0; i < n; i++) if (seen[i]) for (const e of faces[i].edges) onEdge[e]++;
       ctx.beginPath();
       for (let e = 0; e < edges.length; e++) if (onEdge[e] === 1) trace(edges[e]);
-      strokePath(ctx, look.edge, 1, b.under ? DASH : undefined);
+      strokePath(ctx, look.edge, 1, b.under && !look13 ? DASH : undefined);
     }
   }
   ctx.globalAlpha = a0;
