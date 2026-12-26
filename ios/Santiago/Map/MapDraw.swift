@@ -128,13 +128,13 @@ extension MapIcon {
         }
     }
 
-    /// Something found (`.place-pin` in the web's index.html): what kind it is, on a disc.
-    static func found(_ kind: SearchKind) -> MapIcon {
-        MapIcon(key: "found|\(kind)", size: CGSize(width: 28, height: 28), bleed: 6) { g, r, theme in
+    /// Something found (`.place-pin` in the web's index.html): its sign on a disc, as in the list.
+    static func found(_ icon: SearchIcon) -> MapIcon {
+        MapIcon(key: "found|\(icon)", size: CGSize(width: 28, height: 28), bleed: 6) { g, r, theme in
             let c = CGPoint(x: r.midX, y: r.midY)
             MapDraw.shadow(g, blur: 5) { MapDraw.disc(g, c, 14, theme.dark ? UIColor(hex: 0x1C1C1E) : .white) }
-            MapDraw.disc(g, c, 12, theme.tone(kind.pin.tile ?? Palette.navy))
-            MapDraw.icon(g, kind.pin, at: c, 2.4, theme.tone(kind.pin.ink))
+            MapDraw.disc(g, c, 12, theme.tone(icon.disc.ground))
+            MapDraw.icon(g, icon.web ?? WebIcon.Kind.other, at: c, 2.4, theme.tone(icon.disc.ink))
         }
     }
 

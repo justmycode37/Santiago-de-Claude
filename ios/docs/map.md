@@ -72,28 +72,15 @@ app.map.follow = .location                     // .none, .location, .heading
   on steadily (`.linear`), goes along with something or with the sheet is `MapDolly`'s: from the place and at the pace the camera has.
 - Before the map has a size, moves are kept and made then.
 - Any move ends `follow`. A pan by the traveller ends it too.
-<<<<<<< HEAD
-- `pitch: 0` is how the map lies at rest: flat, and in 3D (`in3D`, the setting `map3d`) tilted from near and flat over the country
-  (`MapTilt`). `fit` keeps every corner in view on the tilted map too. Two fingers choose another tilt, which is kept; laid flat it is
-  2D again. With the setting "Map in 3D" off no world is made: the map is MapLibre's alone, and "3D" is off until one switches it on again. In debug builds `-santiago.world NO` does without it altogether.
-- `fit` flies a short way. Far away (`MapFit.isFar`) the map is there at once, and what was seen fades into it: a flight would ask for tiles of zooms nobody
-  stops at. For a second after it the same is fitted again when the sheet comes up. The picture of what was seen goes as soon as the flat map has been whole once and, in 3D, the world has something everywhere (`MapWorld.isBare`: a flat map hidden under it is whole at once, and may be at work again when the ground comes), after 0.6 s in any case.
-||||||| parent of 3f1dd4d1c (Our work)
-- `pitch: 0` is how the map lies at rest: flat, and in 3D (`in3D`, the setting `map3d`) tilted from near and flat over the country
-  (`MapTilt`). `fit` keeps every corner in view on the tilted map too. Two fingers choose another tilt, which is kept; laid flat it is
-  2D again. With the setting "Map in 3D" off no world is made: the map is MapLibre's alone, and "3D" is off until one switches it on again. In debug builds `-santiago.world NO` does without it altogether.
-- `fit` flies a short way. Far away (`MapFit.isFar`) the map is there at once, and what was seen fades into it: a flight would ask for tiles of zooms nobody
-  stops at. For a second after it the same is fitted again when the sheet comes up.
-=======
-- The map lies flat until two quick taps tilt it to 45°, and two more lay it down again, as on the web; so does "3D" of the buttons. Only the first tilt makes the world
+- The map lies flat until two quick taps tilt it to 45°, and two more lay it down again, as on the web. Only the first tilt makes the world
   in 3D (`map-3d.md`): who never tilts the map never loads it. In debug builds `-santiago.world NO` does without it altogether.
 - **The fingers** (`MapTouches` → `MapSteer` → `MapHost.lay`): drag, pinch, twist, their momentum and the tap with two fingers are MapLibre GL JS 6's handlers with the numbers the web
   app gives them. `MapSteerTests` hold 33 tracks of the web's own map against ours, point by point (`Fixtures/map-tracks.json`). MapLibre Native's own gestures are off: there
   is one owner of the camera. A finger on the map ends whatever move it is in. Two fingers tilt the map only while the camera follows a vehicle or a trip
   (`MapModel.onTilt`): less than 16° goes back, more lies it down or tilts it.
 - `fit` flies for 0.7 s. More than three zooms away the map is there at once, and what was seen fades into it: a flight would ask for tiles of zooms nobody
-  stops at. For a second after it the same is fitted again when the sheet comes up.
->>>>>>> 3f1dd4d1c (Our work)
+  stops at. The picture of what was seen goes as soon as the flat map has been whole once and, in 3D, the world has something everywhere (`MapWorld.isBare`: a flat map hidden under it is whole at once,
+  and may be at work again when the ground comes), after 0.6 s in any case. With Reduce Motion all that would fly far does so.
 - A trip's ends are fitted as soon as it is asked for (`JourneysScreen.aim`), so that the tiles come while the engine plans; the journey itself only
   where it is not seen well from there (`MapModel.shows`), and not once the traveller has moved the map (`MapModel.moves`).
 - The map draws its first picture behind Now and sleeps then. The first position moves it, and wakes it for one more picture (`MapHost.open`).
@@ -302,22 +289,10 @@ engine's way is used as it is), the platforms' outlines under a train from near,
 Every stop of the timetable with its platforms, bays and piers comes with the app (`Resources/Data/Stops/platforms.bin`,
 made by `scripts/build-platforms.sh` from the web app's data) and is read once, off the main actor.
 
-<<<<<<< HEAD
-- `StopsMapLayer`: large stations from zoom 9, every station from 12, boats and cable cars from 13, trams and buses from
-  14; names from 15.5, each edge with its number from 17 (`StopIndex`), and all of this stays until the map is
-  a tenth further away, because its zoom changes a little as it comes to lie on the land (`StopIndex.Detail`). Zoomed out quickly, small stops and all edges but the one with its stop's name go on the way. Where signs would lie on each other the
-  more important one stays. Edges are drawn wherever the middle of their stop is, also out of view; the name then goes to
-  an edge in view. While a journey is shown only the edges are (`setStops(.edges)`): its own stops have the names. Its limits by zoom hold for a tenth of a zoom, too (`StopIndex.Steady`).
-||||||| parent of 3f1dd4d1c (Our work)
-- `StopsMapLayer`: large stations from zoom 9, every station from 12, boats and cable cars from 13, trams and buses from
-  14; names from 15.5, each edge with its number from 17 (`StopIndex`). Where signs would lie on each other the
-  more important one stays. Edges are drawn wherever the middle of their stop is, also out of view; the name then goes to
-  an edge in view. While a journey is shown only the edges are (`setStops(.edges)`): its own stops have the names.
-=======
 - What one sees of the stops are swisstopo's own signs in the ground, as on the web; a tap finds them there (`MapHost.groundStop`), and the stop of the timetable by
   its number. From zoom 17 `StopsMapLayer` has each platform and bay as a dot with its number. In 3D the ground is drawn without signs, and VoiceOver cannot read
-  a picture: then the stops are markers (`StopIndex` chooses). While a journey is shown only the platforms are (`setStops(.edges)`).
->>>>>>> 3f1dd4d1c (Our work)
+  a picture: then the stops are markers (`StopIndex` chooses). While a journey is shown only the platforms are (`setStops(.edges)`). Every limit by zoom holds until the map is
+  a tenth further away, because its zoom changes a little as it comes to lie on the land (`StopIndex.Detail`, `.Steady`). Zoomed out quickly, small stops and all platforms but the one with its stop's name go on the way.
 - A tap on a stop opens its departures, on an edge that edge's (`stop.place(edge:)` → `app.open(.departures(…))`).
 - `await app.stops?.nearestStops(to: here, count: 5)`: within a kilometre, by their nearest edge.
 - More (an edge's level, bearing, sectors, stops in a box): `await PlatformStore.shared.pack()`, see `PlatformPack.swift`.
@@ -376,19 +351,9 @@ source named; "©swisstopo" is [enough](https://www.swisstopo.admin.ch/en/terms-
 
 ## Your location
 
-<<<<<<< HEAD
-A dot in the accent, a cone for the way the phone points, and round it how far off it may be. The locate button goes through off, in the middle, and turned
-the way you face. The compass is there while the map is turned; a tap puts north up. The map opens where you were last; without the permission
-that place is forgotten, with the map kept round it (`MapKeep.forgetPlace`), and the dot goes.
-||||||| parent of 3f1dd4d1c (Our work)
-A dot in the accent, a cone for the way the phone points, and round it how far off it may be. The locate button goes through off, in the middle, and turned
-the way you face. The compass is there while the map is turned; a tap puts north up. The map opens where you were last; without the permission
-that place is forgotten and the dot goes.
-=======
 The web's blue dot with its pulse, a beam for the way the phone points (as wide as the compass is unsure), and round it how far off it may be. The locate button goes through off,
 in the middle, and turned the way you face. The compass is there while the map is turned; a tap puts north up. The map opens where you were last; without the permission
-that place is forgotten and the dot goes.
->>>>>>> 3f1dd4d1c (Our work)
+that place is forgotten, with the map kept round it (`MapKeep.forgetPlace`), and the dot goes.
 
 ## Pictures and measuring
 

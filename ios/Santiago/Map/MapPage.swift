@@ -39,7 +39,11 @@ struct MapPage: View {
     private var room: Room {
         let screen = app.screen, height = screen.size.height, isHome = app.isHomeOpen(search)
         guard height > 0 else { return Room(insets: nil, isHome: isHome) }
-        guard !isHome else { return Room(insets: UIEdgeInsets(top: 0, left: sides.leading, bottom: app.sheetHeight, right: sides.trailing), isHome: true) }
+        // (the search takes the home sheet away, and its padding with it)
+        let isBare = app.searching && app.inSheet == nil && app.panel == nil && search.list == nil
+        guard !isHome, !isBare else {
+            return Room(insets: UIEdgeInsets(top: 0, left: sides.leading, bottom: isBare ? 0 : app.sheetHeight, right: sides.trailing), isHome: true)
+        }
         let foot = min(app.sheetHeight, height * 0.6), top = max(56, app.topBar) + 40
         return Room(insets: UIEdgeInsets(top: top, left: sides.leading, bottom: max(40, min(foot + 64, height - top - 76)), right: sides.trailing), isHome: false)
     }

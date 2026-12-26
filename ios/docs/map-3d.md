@@ -18,16 +18,8 @@ The whole world has one look: every shape, height and place is true, and every e
   a pixel near an edge takes the mean of the tones on the thing itself within a ball of that size, which is what a rounded edge would show. No triangles, no other shapes; an outline
   stays where it is, and as sharp.
 - **A shader says how much of it a thing gets**: `softly(colour, share)` in place of `float4(colour, 1)`. Houses 1, landmarks 0.4 (their ornaments are finer than a wall), a station's walls and
-<<<<<<< HEAD
-  roofs 1, sheets of glass 0.6, bridges 1 without what is painted on their decks. Ground, tracks, platform edges, letters and trees have none: they are lines, or round already. Nobody has a softening of their own.
-- **One light for all**: landmarks and stations take the walls' and roofs' tones of the houses (`WorldLook`). In the dark lit roofs stand out from their walls; a bridge has none, so its walls are 1.45 times as light there (`bridgeWall`), built from the survey or a landmark. What runs over it has the ground's own tones (`wayTone`).
-||||||| parent of 3f1dd4d1c (Our work)
-  roofs 1, sheets of glass 0.6, bridges 1 without what is painted on their decks. Ground, tracks, platform edges, letters and trees have none: they are lines, or round already. Nobody has a softening of their own.
-- **One light for all**: landmarks and stations take the walls' and roofs' tones of the houses (`WorldLook`). In the dark lit roofs stand out from their walls.
-=======
-  roofs 1, sheets of glass 0.6, bridges 1 without what is painted on their decks. Ground, tracks, platform edges, and letters have none: they are lines. Nobody has a softening of their own.
-- **One light for all**: landmarks and stations take the walls' and roofs' tones of the houses (`WorldLook`). In the dark lit roofs stand out from their walls.
->>>>>>> 3f1dd4d1c (Our work)
+  roofs 1, sheets of glass 0.6, bridges 1 without what is painted on their decks. Ground, tracks, platform edges and letters have none: they are lines. Nobody has a softening of their own.
+- **One light for all**: landmarks, stations and bridges take the walls' and roofs' tones of the houses (`WorldLook`), as on the web. In the dark lit roofs stand out from their walls. What runs over a bridge has the ground's own tones (`wayTone`).
 - Tried and left out: shade drawn from the depth picture (a rim round every outline), corners cut off the houses themselves (many triangles, hardly to be seen), and the same softness for retaining walls and cut edges of the land (hardly to be seen either).
 
 ## One map, two pictures
@@ -61,7 +53,7 @@ The whole world has one look: every shape, height and place is true, and every e
   Over a place nobody has been to, reached in 3D, the ground's picture with streets and plans comes first, and houses grow out of their plans (`Place.b`).
 - After the fade MapLibre's layers are taken out through `minimumZoomLevel`, not `visibility`: a visibility change makes it throw its tiles away
   and parse them again on the way back (`fill_layer_impl.cpp`, `TilePyramid::update`). Measured (scene `world-hide`, 27 tiles, hidden for 2 s): by zoom nothing is loaded
-  again and 6 are parsed, by visibility 9 are loaded and 10 parsed. For those 6 the flat map comes back under the world at 6° already, and goes above 8°. A tile made while a layer is hidden lacks it for good (`geometry_tile.cpp`, `setLayers`). So the names, which share their tiles with the lines, are hidden only together with these, and before that they are put aside (`MapHost.hideFlat`). Known limit: on the way in the lines go up to 0.3 s before the names, and a tile made just then lacks them; closing that would mean drawing both maps for longer. The world only fades once the flat map has drawn a frame with all of itself, or after 8 s with the app in front: until then it lies flat and is the map.
+  again and 6 are parsed, by visibility 9 are loaded and 10 parsed. For those 6 the flat map comes back under the world at 6° already, and goes above 8°. A tile made while a layer is hidden lacks it for good (`geometry_tile.cpp`, `setLayers`). So the names, which share their tiles with the lines, are hidden only together with these, and before that they are put aside (`MapHost.hideGround`). Known limit: on the way in the lines go up to 0.3 s before the names, and a tile made just then lacks them; closing that would mean drawing both maps for longer. The world only fades once the flat map has drawn a frame with all of itself, or after 8 s with the app in front: until then it lies flat and is the map.
 - MapLibre's own 3D terrain is not used: it is on an unreleased branch, adds some 600 MB of memory by its authors' own
   measurement, and does not stand buildings of ours on the land.
 - The world is drawn into its own targets (4× MSAA, reversed-Z float depth, both memoryless) in `preDrawInMapView`, where the command buffer is open and no
@@ -93,15 +85,9 @@ The whole world has one look: every shape, height and place is true, and every e
 | Buildings | swissBUILDINGS3D 3.0, 3D Tiles, `sb3_0` and `sb2_0`, Draco | real walls and roofs (LoD2), an id, an EGID and a class for each building; see `docs/map-terrain.md` |
 | Bridges | swissTLM3D, read once by `scripts/make-bridges.py`; how they are built from OpenStreetMap | in the app, `bridges.bin` |
 | Tracks | swissTLM3D's railways with their heights, in tunnels too, read once by `scripts/make-rails.py` | in the app, `rails.bin` (1.3 MB) |
-<<<<<<< HEAD
 | Cableways | swissTLM3D's ropes with their supports, how far they hang from swissSURFACE3D, read once by `scripts/make-cableways.py` | in the app, `cableways.bin` (148 KB), see `docs/cableways.md` |
 | The land under each leg of a cableway's tower | swisstopo's height service, read once by `scripts/make-cableway-feet.py` | in the app, `cableway-feet.txt` (22 KB, 711 towers), see `docs/cableways.md` |
 | Halls of new cableway stations | outlines from OpenStreetMap, where swissBUILDINGS3D has no house yet, read once by `scripts/make-cableway-halls.py`; **the height of their roofs is assumed**, nobody measured it | in the app, `cableway-halls.txt` (44 KB, 13 halls), see `docs/cableways.md` |
-| Trees | `ch.swisstopo.vegetation.3d`, instanced (i3dm) | single trees and woods |
-||||||| parent of 3f1dd4d1c (Our work)
-| Trees | `ch.swisstopo.vegetation.3d`, instanced (i3dm) | single trees and woods |
-=======
->>>>>>> 3f1dd4d1c (Our work)
 | Ground, normal | swisstopo vector tiles, the flat map's own style | |
 | Ground, satellite; true roof colours | SWISSIMAGE 10 cm | |
 | Landmarks | our own models, shipped with the app | measured against swissSURFACE3D (laser scan), swissBUILDINGS3D, SWISSIMAGE |
@@ -115,20 +101,12 @@ fades the world into haze, and the finest level is capped by region.
 
 **403 means "no tile" and "refused" alike**: an empty tile is only remembered while a file of the same folder that is always there answers 200, and not for ever.
 
-<<<<<<< HEAD
-**Land and trees lie in folders with a date** (`DatedSet`). The app knows one of each, and at every start asks the service for the newest (`layer.json` of the land names day and version,
-`tileset.json` of the trees the day): it counts from the next start on, once a file in it answers 200, and at once if the old folder is gone. Refused or offline, all stays as it is. What was kept from the last start counts only if its day and version are such as the list can name.
+**The land lies in folders with a date** (`DatedSet`). The app knows one, and at every start asks the service for the newest (`layer.json` names day and version):
+it counts from the next start on, once a file in it answers 200, and at once if the old folder is gone. Refused or offline, all stays as it is. What was kept from the last start counts only if its day and version are such as the list can name.
 
 **The buildings' two sets** are asked for in the same way (`BuildingSets.ask`), and only an answer with both counts. A set counts, as it comes and as it was kept, only on swisstopo's server and at the level the
 app knows, with cells no smaller than 1/2048° and all of it between 3° and 14° east and 43° and 51° north (`BuildingSet.isPlausible`): the older set may shrink as the newer one grows, but not to cells of which a view
 would hold far too many. A list that is said to be on another server is not asked for.
-||||||| parent of 3f1dd4d1c (Our work)
-**Land and trees lie in folders with a date** (`DatedSet`). The app knows one of each, and at every start asks the service for the newest (`layer.json` of the land names day and version,
-`tileset.json` of the trees the day): it counts from the next start on, once a file in it answers 200, and at once if the old folder is gone. Refused or offline, all stays as it is.
-=======
-**The land lies in folders with a date** (`DatedSet`). The app knows one of each, and at every start asks the service for the newest (`layer.json` names day and version,
-and its day): it counts from the next start on, once a file in it answers 200, and at once if the old folder is gone. Refused or offline, all stays as it is.
->>>>>>> 3f1dd4d1c (Our work)
 
 ## Modules (`ios/Santiago/World/`)
 
@@ -139,13 +117,7 @@ World/
   Ground/      land and what lies on it
   Buildings/   swissBUILDINGS3D, landmarks
   Bridges/     decks from swissTLM3D, and their height for what runs on them
-<<<<<<< HEAD
   Cableways/   masts and ropes, and the height of what hangs on them
-  Nature/      trees, water, sky and haze
-||||||| parent of 3f1dd4d1c (Our work)
-  Nature/      trees, water, sky and haze
-=======
->>>>>>> 3f1dd4d1c (Our work)
   Traffic/     vehicles, the journey's lines and signs
   Names/       the names of the flat map
   Lines/       the journey and the map's other lines
@@ -158,22 +130,10 @@ World/
   `prepare(frame)` chooses what is drawn (on the main thread, at most 0.3 ms, no allocation), `encode(pass, encoder)` draws it.
   Parts do not know each other. What they need of each other goes through `WorldFrame`: `ground.height(at:)`, `ground.texture`, `look`.
 - **`TileFeed`** (Model + Ground): one scheduler for all sources. Wanted tiles by priority (nearness, middle of the screen, the
-<<<<<<< HEAD
   camera's way), split into a local lane (disk and bundled tiles, up to 24 at once with at most 12 slow, never waiting behind the network or host pauses; a tile found on the disk only after that lane was filled, as when the look into its folder ends just then, sends the feed round once more, or neither lane would load it) and a per-host HTTP/2 network lane
-  (up to 16 on `3d.geo.admin.ch` = 8 fast + 8 slow with 4 reserved for slow sources; while visible ground is bare and urgent `isGround` tiles (`rank < 150`) are fetching on the network, slow buildings/trees trim from 8 to 2 (10 seats = 8 fast + 2 slow, keeping fast/slow reservations intact during overshoot within the 16-stream gate) and non-essential network terrain bytes beyond `remainingGroundTiles × meanGroundWireBytes` wait behind bare ground — comparing wire bytes on both sides (`.pbf` halved for gzip, uncompressed `.terrain` and JPEG unhalved), refilling seats freed by over-budget land in the same pump, crediting a share of arriving urgent ground bytes so pans/flights never stall terrain, exempting coarse roots (`<= z9`), the camera-middle `isClear` column (`WorldRenderer.clear`), and all local/disk reads, and staying open after `groundPriorityTimeout` (2 s) until urgency ends — 8 each on `vectortiles` and `wmts`, 24 at most in all; capped at 6 in Low Data Mode). Equal-rank ties order by `(level, x, y, source)` so `base` and `relief` for the same ground page start paired.
-  Two to four decoders each (by core count) run for fast sources and for houses and trees (`TileSource.isSlow`), given up when no longer wanted, asked again with growing pauses, empty tiles
-  remembered with coalesced 403 proof checks. A bundled availability index (`world-index.bin`, 0.5 MB, `ios/scripts/make-world-index.py`) skips absent building, tree and terrain tiles
-||||||| parent of 3f1dd4d1c (Our work)
-  camera's way), split into a local lane (disk and bundled tiles, up to 24 at once with at most 12 slow, never waiting behind the network or host pauses) and a per-host HTTP/2 network lane
-  (up to 16 on `3d.geo.admin.ch` with 4 reserved and 8 at most for slow sources, 8 each on `vectortiles` and `wmts`, 24 at most in all; capped at 6 in Low Data Mode).
-  Two to four decoders each (by core count) run for fast sources and for houses and trees (`TileSource.isSlow`), given up when no longer wanted, asked again with growing pauses, empty tiles
-  remembered with coalesced 403 proof checks. A bundled availability index (`world-index.bin`, 0.5 MB, `ios/scripts/make-world-index.py`) skips absent building, tree and terrain tiles
-=======
-  camera's way), split into a local lane (disk and bundled tiles, up to 24 at once with at most 12 slow, never waiting behind the network or host pauses) and a per-host HTTP/2 network lane
-  (up to 16 on `3d.geo.admin.ch` with 4 reserved and 8 at most for slow sources, 8 each on `vectortiles` and `wmts`, 24 at most in all; capped at 6 in Low Data Mode).
+  (up to 16 on `3d.geo.admin.ch` = 8 fast + 8 slow with 4 reserved for slow sources; while visible ground is bare and urgent `isGround` tiles (`rank < 150`) are fetching on the network, slow buildings trim from 8 to 2 (10 seats = 8 fast + 2 slow, keeping fast/slow reservations intact during overshoot within the 16-stream gate) and non-essential network terrain bytes beyond `remainingGroundTiles × meanGroundWireBytes` wait behind bare ground — comparing wire bytes on both sides (`.pbf` halved for gzip, uncompressed `.terrain` and JPEG unhalved), refilling seats freed by over-budget land in the same pump, crediting a share of arriving urgent ground bytes so pans/flights never stall terrain, exempting coarse roots (`<= z9`), the camera-middle `isClear` column (`WorldRenderer.clear`), and all local/disk reads, and staying open after `groundPriorityTimeout` (2 s) until urgency ends — 8 each on `vectortiles` and `wmts`, 24 at most in all; capped at 6 in Low Data Mode). Equal-rank ties order by `(level, x, y, source)` so `base` and `relief` for the same ground page start paired.
   Two to four decoders each (by core count) run for fast sources and for houses (`TileSource.isSlow`), given up when no longer wanted, asked again with growing pauses, empty tiles
   remembered with coalesced 403 proof checks. A bundled availability index (`world-index.bin`, 0.5 MB, `ios/scripts/make-world-index.py`) skips absent building and terrain tiles
->>>>>>> 3f1dd4d1c (Our work)
   without asking the network, and steps aside automatically whenever swisstopo moves to a new release day or terrain version. Each tile is decoded **once** and written asynchronously
   to disk in our own format (immediately visible via an in-memory journal), read in the background and copied to the GPU the next time. Parts only give it an address, a decoder and a size.
 - **`Budget`** (Model): what a frame may cost, see below.
@@ -256,7 +216,7 @@ planned was a clipmap, rings of 1,024 px round the camera. On flat ground at 60�
 
 The normal map in it is **drawn from the flat map's own style**: `ground-light.json` and `ground-dark.json` and swisstopo's vector tiles, their rules worked out for the zoom a page
 is seen at, painted with CoreGraphics in parallel across four background workers (at most two parsed vector tiles each, eight in all), given up when the page is no longer wanted.
-Finished pages are kept on disk compressed with LZ4 (`ground-page`, 15 MB per look across four looks within the 140 MB base map disk limit, keyed by precomputed hashes of the style files, `bridges.bin` and the app build;
+Finished pages are kept on disk compressed with LZ4 (`ground-page`, 15 MB per look: light and dark, with and without bridges, within the 140 MB base map disk limit; the same four again only for who switches the houses in 3D off; keyed by precomputed hashes of the style files, `bridges.bin` and the app build;
 levels below 17 share the bridge-free coarse shelf so warm starts read them before bridges are open). So there is one place for colours and widths, and the ground
 does not change as the map tilts. Names, icons and patterns are left out. `GroundStyle.world` takes only the outlines of houses back to a breath, for where no building has come yet.
 Water is marked in the page's fourth channel; the land under it is lit as level. Satellite comes from SWISSIMAGE tiles, four to a page.
@@ -326,19 +286,9 @@ known bridges, at the height of each piece over its body (148,947 places) and as
 - **When a square is made again** (`BridgeUpkeep`): up to two squares mesh in parallel (`parallel = 2`, never the same square concurrently). While land overlapping a square is still streaming or warm height sheets are still attaching, it re-meshes at most once a second; once overlapping land settles (all overlapping wishes fulfilled or failed/paused and sheets attached), it refreshes immediately without waiting out the 1 s debounce. Unrelated distant land arrivals and evictions are skipped via `LandStore`'s 64-entry `(version, rect)` change ring (recording each eviction's rect at `version + 1` and raising a history floor only on ring overflow or `clear`) without waking settled squares, and due squares are scanned longest-waiting first (up to 16 scans per frame, no-op checks not spending a build slot) so near squares cannot starve farther ones; something that stands for a bridge and was not known to before (a station's, for the landmarks' are all known) has its square made again at once (later only in backoff). When there is no room in the store it is tried again after 2, 4, 8 and then every 16 seconds, and what was there stays.
 - **Height for what moves**: `WorldContext.decks` (`WorldDecks.deck(at:toward:on:)`) says how high the deck is on which a train, a bus or a walker is, the ends included. The direction tells a deck from the one below it; without one there is an answer only
   where there is no doubt. On a Mac 0.4 to 0.65 µs each.
-<<<<<<< HEAD
-- **Cost**: a square is one draw for its decks and parapets, near by one more for its railings and one for what lies on the land, and each of those once more for every bridge a landmark may stand for. Zürich HB has the most triangles (118,000 decks, 11,000 parapets, 2,500 railings, 7,500 on the land), then Basel and Bern; they count in the frame's, so the trees make room. `BridgeTests.theTownsStayLight` prints them and fails above 170,000 all round, as far as they are drawn, also just after a flight, when everything up to 3,000 m is still there with all of its layers (a picture has only what is in view): 155,000 in Zürich, 100,000 in Basel, 58,000 in Bern.
+- **Cost**: a square is one draw for its decks and parapets, near by one more for its railings and one for what lies on the land, and each of those once more for every bridge a landmark may stand for. Zürich HB has the most triangles (118,000 decks, 11,000 parapets, 2,500 railings, 7,500 on the land), then Basel and Bern; they count in the frame's. `BridgeTests.theTownsStayLight` prints them and fails above 170,000 all round, as far as they are drawn, also just after a flight, when everything up to 3,000 m is still there with all of its layers (a picture has only what is in view): 155,000 in Zürich, 100,000 in Basel, 58,000 in Bern.
 - **Not as in reality**: the Sitter viaduct's main span is a steel truss; the data says arch, so it has arches all along. A bridge the file has no piers for stands at the usual distances, never in another deck, but one of its piers may stand on a road or on water: nothing here knows those. (The piers the file has are kept off the roads, tracks and waters below.) The best known bridges can get models of their own, as the landmarks have.
 - A piece whose UUID is in a landmark's `replaces` ("ID_" + UUID, as for buildings) is not drawn while the landmark is there, nor its body. How its road goes over into the land is in the part of the mesh that is always there, behind the plain bridge and behind the model alike: that does not change when the landmark comes or goes. Its square's mesh has both, with and without it (`BridgeMesh.Swap`), and in each frame one of them is drawn, as the landmark is there or not: never both bridges, never none, and nothing is made again; `prove-bridges.py` fails when one lies in a landmark's model that does not stand for it. The footbridge of the Welle in Bern, whose model is not in the app yet (`bern-welle`), will be 13 of them; until then they are drawn like any other. The Kirchenfeldbrücke's model stands for its three; what runs over it still takes its height from them. swisstopo's tiles hold
-||||||| parent of 3f1dd4d1c (Our work)
-- **Cost**: all round, as far as they are drawn, 106,800 triangles at Zürich HB, 63,200 in Basel and 53,500 in Bern (a picture has only what is in view), one draw a square. They count in the frame's triangles, so the trees make room. `BridgeTests.theTownsStayLight` fails above 115,000.
-- **Not as in reality**: the Sitter viaduct's main span is a steel truss; the data says arch, so it has arches all along; Wiesen's middle arch is 55 m wide, not 20; Langwies stands on piers and not on its one great arch. The best known bridges can get models of their own, as the landmarks have.
-- A piece whose UUID is in a landmark's `replaces` ("ID_" + UUID, as for buildings) is not drawn, nor its body; `prove-bridges.py` fails when one lies in a landmark's model that does not stand for it. The footbridge of the Welle in Bern, whose model is not in the app yet (`bern-welle`), will be 13 of them; until then they are drawn like any other. The Kirchenfeldbrücke's model stands for its three; what runs over it still takes its height from them. swisstopo's tiles hold
-=======
-- **Cost**: all round, as far as they are drawn, 106,800 triangles at Zürich HB, 63,200 in Basel and 53,500 in Bern (a picture has only what is in view), one draw a square. They count in the frame's triangles. `BridgeTests.theTownsStayLight` fails above 115,000.
-- **Not as in reality**: the Sitter viaduct's main span is a steel truss; the data says arch, so it has arches all along; Wiesen's middle arch is 55 m wide, not 20; Langwies stands on piers and not on its one great arch. The best known bridges can get models of their own, as the landmarks have.
-- A piece whose UUID is in a landmark's `replaces` ("ID_" + UUID, as for buildings) is not drawn, nor its body; `prove-bridges.py` fails when one lies in a landmark's model that does not stand for it. The footbridge of the Welle in Bern, whose model is not in the app yet (`bern-welle`), will be 13 of them; until then they are drawn like any other. The Kirchenfeldbrücke's model stands for its three; what runs over it still takes its height from them. swisstopo's tiles hold
->>>>>>> 3f1dd4d1c (Our work)
   each piece twice, once under its UUID and once under a "kml_…" name.
 - **Tunnels** need nothing: the land is closed over them, and the picture of the ground dashes them.
 - **Open**: 49 ends of roads and rails in the air where the survey's way just ends. 19 pairs of roads side by side have a slot between their two bodies though neither goes on in the other's (the Münchensteinerbrücke in Basel): most are one closed deck in reality, but some are two bridges with a gap one looks down through (47.20283, 8.68538), and nothing in the survey tells them apart, so all stay open. At three places both bodies end some metres before each other, which leaves a slot of 1 to 3 m between two decks (the A9 at 46.17685, 7.02618, a road beside its railway at 46.18622, 8.75325, Basel at 47.54351, 7.59909). By the Negrellisteg in Zürich the land's grid of 2 m
@@ -437,15 +387,7 @@ MapLibre's names lie on the flat map. So towns, quarters, summits with their hei
   and letter known (`WorldPart.hasNames`) or, once there are some, nothing they need on its way for a second, as without a network, and at the latest 2 s after the first answer for this place and these colours (`NameStanding`): the flat ones
   lie in the wrong places on the land, and a map that follows a train through a tunnel always lacks some. If the names' part cannot be built the flat ones stay. The world's come in
   all at once then, in 0.2 s, and only after that the flat ones go (`NameShift`). They are the world's until the map
-<<<<<<< HEAD
   lies nearly flat: below 6° the flat map's are asked for again, and ours go when a frame with all of those has been drawn, or, once the flat map itself is back, after half a second: without a network that frame may never come. So there is no moment without names.
-  Behind another page they change at once, and the map does not fall asleep before (`WorldRenderer.isWhole`).
-||||||| parent of 3f1dd4d1c (Our work)
-  lies nearly flat: below 6° the flat map's are asked for again, and ours go when a frame with all of those has been drawn, or after half a second: without a network that frame may never come. So there is no moment without names.
-  Behind another page they change at once, and the map does not fall asleep before (`WorldRenderer.isWhole`).
-=======
-  lies nearly flat: below 6° the flat map's are asked for again, and ours go when a frame with all of those has been drawn, or after half a second: without a network that frame may never come. So there is no moment without names.
->>>>>>> 3f1dd4d1c (Our work)
 
 - **Zoomed out faster than new ones are worked out** the old ones go, half of them seen at 1.25 zooms, none at 1.5 (`NameFade`), or a town's names would lie in a heap. Each answer says for which zoom the names are right, also when none has changed; what
   stays then comes back in 0.2 s, and what goes never shows more than before.
@@ -493,9 +435,9 @@ On an iPhone 15 (A16, 60 Hz; only the Pro has 120 Hz), central Zürich and the L
 | Triangles | ≤ 700,000 drawn in all (beyond, memoryless targets can fail), ≤ 900 draw calls, a stopgap (450 where the phone does not keep up; all of Zürich at zoom 14 takes 800, half a millisecond of the main thread; the goal is 300 with the same picture, by making one draw of neighbouring cells of buildings at zoom 14 and lower): each part counts its own (`WorldContext.calls`), and of the buildings, who come after land, landmarks and stations, the farthest cells are left out (`BuildingDetail.within`) |
 | Uploads | ≤ 1 MB a frame, by blit or shared buffers |
 | Memory | ≤ 250 MB with everything on, 150 MB after a warning |
-| First tilt | land and landmarks in the first frame; near buildings within 1 s from disk, 3 s cold on 4G. Fetched ahead while the flat map rests at zoom 15 or nearer, not in Low Data Mode |
+| First tilt | land and landmarks in the first frame; near buildings within 1 s from disk, 3 s cold on 4G |
 | App size | ≤ 35 MB compressed for all the world adds, bridges and vehicles included (20 MB before the operators' own vehicles: 820 cars with their pictures cannot be fetched when a train is already on the screen, and without a network there would be none). Now 33.4: vehicles 16.7, stations 5.6, tracks 1.3, landmarks 3.3, stops of trams, buses and boats 2.5 (3.1 on the phone; the others are packed as tightly as they get), overview of the land 2.2, bridges 1.3, availability index (`world-index.bin`) 0.5. Before it gets more: pack tighter (quantised coordinates, parts the stops share) |
-| At rest | no frames drawn, also when tiles are missing and cannot be had (what comes later wakes the map), except for vehicles that move in view; none are asked for while a page or a sheet covers the map (`MapModel.isCovered`), but for the first picture behind another page (above) |
+| At rest | no frames drawn, also when tiles are missing and cannot be had (what comes later wakes the map), except for vehicles that move in view; none are asked for while a page or a sheet covers the map (`MapModel.isCovered`) |
 
 **Few draws first.** The limit of draws is the phone's own (`Budget.room`): it begins with 450, and gets 150 more, up to 900, for every 3 s of moving frames that were nearly full of them, on time, and took the graphics
 chip less than half of the frame. Late frames with more than 450 take 150 back, and the next try waits four times as long. What was reached is kept with the diary (below) for the next start. With 450 a town seen from zoom 14 ends
@@ -520,18 +462,8 @@ range over two or three runs: on a busy one its clock jumps and the same frames 
   most 6 % a frame and finer again by 1 %, until about a second after the map has stopped. As levels blend by distance nothing jumps. So the flight stays under the 380,000 triangles (310,000 to 364,000 at most; 400,000 to 426,000 before).
 - **Lighter land** (`Budget.Quality.isLight`, `Budget.light`): some 220,000 triangles of land instead of 380,000 (in a flight up to 250,000). It is the third step for late frames, and where a warm phone or Low Power Mode starts. All of it goes and comes little by little: by a few per cent a frame. The radius of
   buildings stays. In the table it is measured with the step before it, at 85 % resolution, as the app has it then.
-<<<<<<< HEAD
 - **Spread across frames** (`GroundMaker.prepare`): up to four background workers draw or unpack cached pages in parallel, while looking for missing tiles and asking the feed are skipped (and deferred to the next frame, with one look at heights instead of six) in alternating subsequent frames where the land asks for its own tiles (`isBusy`); the first ask is never deferred so `GroundMaker` opens its page shelf on Frame 1 and flushes ground vector wishes as soon as the shelf scan completes. Land prediction runs only on frames that ask.
-- With one part after the other switched off, trees cost at most 0.1 ms. Of the land in the mountains about a quarter is the ground's picture.
-- The strokes on rock are worked out only where one is, and are gone before they are thinner than a pixel: 1.1 ms instead of 1.7 where a wall fills the screen, 0.1 instead of 1.5 from some kilometres away (at the graphics chip's low clock).
-||||||| parent of 3f1dd4d1c (Our work)
-- **Spread across frames** (`GroundMaker.prepare`): up to four background workers draw or unpack cached pages in parallel, while looking for missing tiles and asking the feed are skipped (and deferred to the next frame, with one look at heights instead of six) in any frame in which the land asks for its own tiles (`isBusy`). Land prediction runs only on frames that ask.
-- With one part after the other switched off, trees cost at most 0.1 ms. Of the land in the mountains about a quarter is the ground's picture.
-- The strokes on rock are worked out only where one is, and are gone before they are thinner than a pixel: 1.1 ms instead of 1.7 where a wall fills the screen, 0.1 instead of 1.5 from some kilometres away (at the graphics chip's low clock).
-=======
-- **Spread across frames** (`GroundMaker.prepare`): up to four background workers draw or unpack cached pages in parallel, while looking for missing tiles and asking the feed are skipped (and deferred to the next frame, with one look at heights instead of six) in any frame in which the land asks for its own tiles (`isBusy`). Land prediction runs only on frames that ask.
 - Of the land in the mountains about a quarter is the ground's picture.
->>>>>>> 3f1dd4d1c (Our work)
 
 Frames are measured round the wait for the drawable, which `preDrawInMapView` already contains. In the background the pages and meshes are let go. GPU times, heat and memory count only from a real iPhone 15;
 until then the renderer runs on macOS into a texture, with fixed cameras and stored tiles, as the test of its pictures.
@@ -540,7 +472,7 @@ until then the renderer runs on macOS into a texture, with fixed cameras and sto
 
 **Threads.** The state of the world (`WorldRenderer`, the parts, their stores) lives on the main actor, as MapLibre draws there. A frame does arithmetic and writes commands, nothing else.
 Loading, reading from the disk, decoding, making the meshes and drawing the ground's pages run in the background and hand over finished bytes (`TileBlob`), at most 1 MB a frame for GPU-uploading sources
-(`TileFeed.deliver`; vector and photo tiles for background drawing pass without waiting behind GPU uploads): up to 24 local loads (at most 12 slow), up to 24 per-host HTTP/2 network loads (16 on `3d.geo.admin.ch` with 4 reserved and 8 max for `isSlow`, 8 each on `vectortiles` and `wmts`, capped at 6 in Low Data Mode), two to four decoders each (by core count) for fast sources and for houses, and four ground page workers; a tile that several parts want (ground, names and trees all read the base map) is loaded and decoded once. What the graphics chip still reads is not written to: small numbers go through four buffers in turn (`WorldRing`), and memory given
+(`TileFeed.deliver`; vector and photo tiles for background drawing pass without waiting behind GPU uploads): up to 24 local loads (at most 12 slow), up to 24 per-host HTTP/2 network loads (16 on `3d.geo.admin.ch` with 4 reserved and 8 max for `isSlow`, 8 each on `vectortiles` and `wmts`, capped at 6 in Low Data Mode), two to four decoders each (by core count) for fast sources and for houses, and four ground page workers; a tile that several parts want (ground and names both read the base map) is loaded and decoded once. What the graphics chip still reads is not written to: small numbers go through four buffers in turn (`WorldRing`), and memory given
 back is handed out again only after the frame that last read it is done (`WorldArena.sweep`).
 
 **Memory.** Solid things share one store in blocks of 16 MB, 192 MB at most; within it land may have 96 (with the grids that say how high it is; the tiles themselves are mapped from the disk), buildings 96, stations 28 and stops 8 MB; landmarks, bridges and the lines take what they need. Together that is more than there is, so when somebody finds no room (`WorldArena.isShort`) land and buildings each give back 16 MB of what is not in the picture, every two seconds at most, and who went without asks again (`WorldPart.makeRoom`). Is all there is in the picture, they ask after 4, 8, 16, 32 s while the map stands still, so that it comes to rest (`WorldArena.pause`). The ground's pages have 48 MB, 64 on a phone with
@@ -566,22 +498,10 @@ On the disk each kind has its own limit (land 250 MB, photos 200, buildings 150,
 
 - **The diary** (`WorldDiary`, written by `WorldWatch`): frames and how many were late, the most memory, how long the world took to come in and to be all there, tiles from the network and the disk, detail given up, lost
   frames, memory warnings, heat. It is about the last time in 3D, stays on the iPhone, and is a line to copy in Settings › About. Nothing is sent.
-<<<<<<< HEAD
-- **The mark.** While 3D is on the screen or loading the diary says so (`isOpen`), from before the first big texture is made until the map is flat, another page lies over it (what is made behind that has a mark of its own, `WorldAhead`), or the app is not in front any more. Is the mark still set at the next start of the same
-  build, the app was ended or crashed in 3D, or the battery was empty: the map begins flat this one time, and the setting stays. Only at the second time in a row, with no good 10 s in 3D between, the setting goes off and says
-  why (`WorldDiary.start`, `MapModel.startAgain`, `fall`). Switching it on again is all it takes.
-- **Too slow.** With the least detail and still over a quarter of the frames late in 10 s of moving, the map goes flat by itself (`WorldPatience`, `MapModel.giveUp3D`), and the setting says so.
-  Never while it goes along with a vehicle, a trip or the traveller. The first start of another version tries 3D again.
-||||||| parent of 3f1dd4d1c (Our work)
-- **The mark.** While 3D is on the screen or loading the diary says so (`isOpen`), from before the first big texture is made until the map is flat, another page lies over it (what is made behind that has a mark of its own, `WorldAhead`), or the app is not in front any more. Is the mark still set at the next start of the same
-  build, the app was ended or crashed in 3D, or the battery was empty: the map begins flat this one time, and the setting stays. Only at the second time in a row, with no good 10 s in 3D between, the setting goes off and says
-  why (`WorldDiary.start`, `MapModel.startAgain`, `fall`). Switching it on again is all it takes.
-- **Too slow.** With the least detail and still over a quarter of the frames late in 10 s of moving, the map goes flat by itself (`WorldPatience`, `MapModel.giveUp3D`), and the setting says so.
-=======
 - **The mark.** While 3D is on the screen or loading the diary says so (`isOpen`), from before the first big texture is made until the map is flat, another page lies over it, or the app is not in front any more. Is the mark still set at the next start of the same
   build, the app was ended or crashed in 3D, or the battery was empty: the line in About says so. The map starts flat anyway.
-- **Too slow.** With the least detail and still over a quarter of the frames late in 10 s of moving, the map goes flat by itself (`WorldPatience`, `MapModel.giveUp3D`) and stays so until the app is started anew.
->>>>>>> 3f1dd4d1c (Our work)
+- **Too slow.** With the least detail and still over a quarter of the frames late in 10 s of moving, the world goes (`WorldPatience`, `MapModel.giveUp3D`) and a tilted map is the flat one until the app is started anew.
+  Never while it goes along with a vehicle, a trip or the traveller.
 - **Broken: `world-stations/look.sh`** does not compile: `World/Traffic` asks for `VehicleRoster` and `VehicleMake`, which need the engine's types. The same pictures: set `STATION_SHOTS` (a folder that exists) and `STATION_LOOK` ([world-stations.md](world-stations.md)), then `scripts/test-logic.sh --filter StationTests/pictures`.
 
 ## Rules
