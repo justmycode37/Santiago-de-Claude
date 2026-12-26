@@ -5,7 +5,7 @@ import path from 'node:path';
 import type { LayerSpecification, StyleSpecification } from 'maplibre-gl';
 import { toEcef } from '../src/building-tiles.ts';
 import { GROUND, groundStyle } from '../src/app/map13-ground.ts';
-import { CALM, HOUSES, LEAST, WINDOW, isCovered, pacer } from '../src/app/map13-pace.ts';
+import { CALM, HOUSES, Kept, LEAST, WINDOW, isCovered, pacer } from '../src/app/map13-pace.ts';
 import { routeLook } from '../src/app/map13-route.ts';
 import { TONES, sign13 } from '../src/app/map13-signs.ts';
 import { areaSigns13, isStreet, placeProps13, sportLayers13, sportStrength } from '../src/app/map13-sport.ts';
@@ -116,11 +116,28 @@ test('a long calm stretch brings one level back, once a visit; a pause is no slo
   run(p, 16.7, CALM * 3);
   eq(p.level(), 1);
 });
+test('a phone that saves power has 30 pictures a second and is not slow; one that misses every other of those is', () => {
+  const p = pacer();
+  for (let i = 0; i < WINDOW * 4; i++) p.frame(33.4, 33.3);
+  eq(p.level(), 0);
+  for (let i = 0; i < WINDOW * 2; i++) p.frame(i % 2 ? 66.7 : 33.3, 33.3);
+  assert(p.level() > 0);
+  const slow = pacer();
+  run(slow, 33.4, WINDOW);
+  eq(slow.level(), 1, 'on a screen that could do 60');
+});
+test('"no roof here" is kept for a second while tiles are missing, else for good', () => {
+  const k = new Kept();
+  eq(k.get('a', 0), undefined);
+  deepEq([k.set('a', false, false, 0), k.get('a', 999), k.get('a', 1000)], [false, false, undefined]);
+  k.set('a', true, true, 1000);
+  eq(k.get('a', 1e9), true);
+});
 test('fewer houses with each level, all of them without the switch', () => { eq(HOUSES[0], 1); eq(HOUSES.length, LEAST + 1); assert(HOUSES.every((v, i) => !i || v < HOUSES[i - 1])); });
 
 test('behind Now and Explore the map is not drawn on, unless it is seen: beside them on a desktop, or while something needs it', () => {
-  deepEq([{ page: 'now', size: 'phone' }, { page: 'explore', size: 'between' }].map(isCovered), [true, true]);
-  deepEq([{ page: 'map', size: 'phone' }, { page: 'now', size: 'phone', busy: '' }, { page: 'now', size: 'desktop' }, {}].map(isCovered), [false, false, false, false]);
+  deepEq([{ page: 'now', size: 'phone' }, { page: 'explore', size: 'between' }, { page: 'explore', size: 'desktop' }].map(isCovered), [true, true, true]);
+  deepEq([{ page: 'map', size: 'phone' }, { page: 'now', size: 'phone', busy: '' }, { page: 'now', size: 'desktop' }, { page: 'explore', size: 'desktop', busy: '' }, {}].map(isCovered), [false, false, false, false, false]);
   const loop = /function loopFrame[\s\S]*?\n}/.exec(read('src/app/live-vehicles.ts'))![0];
   assert(loop.indexOf('isCovered(') > 0 && loop.indexOf('isCovered(') < loop.indexOf('driveOn('), 'the vehicles ask first');
 });

@@ -536,23 +536,36 @@ const gone = () => {
   for (const s of S.standing) (s.stands && replaceHouses(s.keys, false), Object.assign(s, { stands: false, meshes: [], level: -1, before: -1, head: null, deck: null }));
   Object.assign(S, { model: null, box: null, shade: null, landmark: null, boxVao: null, instances: null, blank: null, bytes: 0 });
 };
+type Drawing = (g: WebGL2RenderingContext, main: ArrayLike<number>, now: number) => void;
+/** It is drawn within the map's own picture: what goes wrong here would leave the map without that picture and every one after it. So for this visit it is off, the houses come back
+ *  and the canvas draws the vehicles (`canDraw`). */
+const safely = (draw: Drawing) => (gl: WebGLRenderingContext | WebGL2RenderingContext, args: maplibregl.CustomRenderMethodInput) => {
+  if (S.broken) return;
+  try { draw(gl as WebGL2RenderingContext, args.defaultProjectionData.mainMatrix, performance.now()); } catch (e) {
+    if (gl.isContextLost()) return;
+    S.broken = true;
+    console.warn('Vehicles and landmarks in 3D: off for this visit:', e);
+    try { gone(); } catch {}
+    S.version++;
+    map.triggerRepaint();
+  }
+};
 const layers: maplibregl.CustomLayerInterface[] = [
   { id: LANDMARKS, type: 'custom', renderingMode: '3d',
     onAdd: (_m, g) => { if (S.gl !== g || g.isContextLost() || (S.instances && !(g as WebGL2RenderingContext).isBuffer(S.instances))) gone(); S.gl = g as WebGL2RenderingContext; },
-    prerender: (g, args) => {
-      const now = performance.now();
+    prerender: safely((g, main, now) => {
       F.moving = false;
       S.slow = SHARES[level()];
-      if (!setup(g as WebGL2RenderingContext)) return;
+      if (!setup(g)) return;
       readIndex();
-      if (S.fleet && copy(g as WebGL2RenderingContext, now)) F.moving = true;
-      prepareLandmarks(g as WebGL2RenderingContext, args.defaultProjectionData.mainMatrix, now);
+      if (S.fleet && copy(g, now)) F.moving = true;
+      prepareLandmarks(g, main, now);
       stats.prepareMs = performance.now() - now;
-    },
-    render: (g) => drawLandmarks(g as WebGL2RenderingContext) },
+    }),
+    render: safely((g) => drawLandmarks(g)) },
   { id: VEHICLES, type: 'custom', renderingMode: '3d',
-    prerender: (g, args) => { const now = performance.now(); if (S.box) prepareVehicles(g as WebGL2RenderingContext, args.defaultProjectionData.mainMatrix, now); stats.prepareMs += performance.now() - now; },
-    render: (g) => { const now = performance.now(); drawVehicles(g as WebGL2RenderingContext); stats.drawMs = performance.now() - now; if (F.moving) map.triggerRepaint(); } },
+    prerender: safely((g, main, now) => { if (S.box) prepareVehicles(g, main, now); stats.prepareMs += performance.now() - now; }),
+    render: safely((g, _main, now) => { drawVehicles(g); stats.drawMs = performance.now() - now; if (F.moving) map.triggerRepaint(); }) },
 ];
 /** How much of their height vehicles have at this tilt. */
 export const riseAt = (pitch: number) => ramp(pitch, 3, 16);
