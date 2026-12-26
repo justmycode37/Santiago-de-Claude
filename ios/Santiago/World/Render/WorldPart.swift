@@ -176,18 +176,21 @@ final class WorldContext {
     /// The stations' tracks, where some are drawn, and what carries a way over a valley.
     weak var rails: (any WorldRails)?
     weak var decks: (any WorldDecks)?
+    /// Short tunnels and underpasses one goes through.
+    weak var tunnels: TunnelPart?
     /// They are being built still: what looks different with them waits.
     var awaitsDecks = false
     /// How much higher than it is something on the ground counts as being, for what hides what (`forward` in the shaders), metres: more
     /// while the land is only roughly known.
     func before(at p: CLLocationCoordinate2D) -> Float { Float(min(5, max(0.7, 1.3 * (ground?.off(at: p) ?? 4)))) }
 
-    /// Where something that goes along here stands: on a station's rails, else on a deck, else on the land; nil where that is not known.
+    /// Where something that goes along here stands: on a station's rails, else on the floor of a short tunnel, else on a deck, else on the land; nil where that is not known.
     /// (Whoever knows it to be in a tunnel asks for that first: there may well be a bridge over it.)
     /// - Parameter toward: where it goes, metres east and north, of any length; zero: not known
     func way(at p: CLLocationCoordinate2D, toward: SIMD2<Double>, on way: WorldWay) -> (height: Double, before: Float)? {
         if way == .rope { return CablewayRopes.shared.index?.rope(at: p, toward: toward).map { ($0, 0) } ?? height(at: p).map { ($0, before(at: p)) } }
         if way == .rail, let r = rails?.rail(at: p) { return r }
+        if let f = tunnels?.index?.floors.floor(at: p, toward: toward, on: way) { return (f, before(at: p)) }
         if let d = decks?.deck(at: p, toward: toward, on: way) { return d }
         return height(at: p).map { ($0, before(at: p)) }
     }

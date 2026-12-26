@@ -8,6 +8,8 @@ nonisolated struct LandSlot: Sendable {
     let rect: MercatorRect
     let low: Float, range: Float
     let parts: [LandMesh.Part]
+    /// How many corners its triangles have in all: behind those of the skirt are the lids' (`LandMesh.lids`).
+    let corners: Int
     /// The decoded mesh for height queries; populated immediately from zero-copy `land-gpu` on warm starts.
     var sheet: LandSheet?
     /// How far down its height the line between its northern and its southern children lies: not quite the middle on Mercator's map.
@@ -31,6 +33,7 @@ nonisolated struct LandSlot: Sendable {
         self.low = sheet.low
         self.range = sheet.range
         self.parts = sheet.parts
+        self.corners = sheet.corners
         self.sheet = sheet
         self.aboveLevel = aboveLevel ?? (Int(sheet.key.level) - 1)
         (self.steps, self.place, self.born, self.serial) = (steps, place, born, serial)
@@ -39,13 +42,14 @@ nonisolated struct LandSlot: Sendable {
     }
 
     /// Fast initializer from pre-baked GPU-layout disk cache; `sheet` may be attached immediately or suspended by test hooks.
-    init(key: TileKey, low: Float, range: Float, parts: [LandMesh.Part], steps: LandSheet.Steps, place: Int, born: Double, serial: UInt64 = 0, aboveLevel: Int? = nil) {
+    init(key: TileKey, low: Float, range: Float, parts: [LandMesh.Part], corners: Int? = nil, steps: LandSheet.Steps, place: Int, born: Double, serial: UInt64 = 0, aboveLevel: Int? = nil) {
         let r = LandGrid.rect(key)
         self.key = key
         self.rect = r
         self.low = low
         self.range = range
         self.parts = parts
+        self.corners = corners ?? Int(parts[16].first + parts[16].count)
         self.sheet = nil
         self.aboveLevel = aboveLevel ?? (Int(key.level) - 1)
         (self.steps, self.place, self.born, self.serial) = (steps, place, born, serial)
@@ -77,6 +81,8 @@ nonisolated struct LandInnerCut: Sendable {
     /// `true` for a vertical line (`x == cut`, spanning `y in span0...span1`); `false` for horizontal (`y == cut`, spanning `x in span0...span1`).
     var isVertical: Bool
     var cut: UInt16, span0: UInt16, span1: UInt16
+    /// What lies in the tile's openings is drawn, too (`LandTree.choose`, `isOpen`).
+    var isClosed = false
 }
 
 /// Which tiles of the land are drawn, and which are missing for it.
@@ -185,11 +191,13 @@ nonisolated struct LandTree: Sendable {
     ///   - isLight: fewer triangles, and only the main strokes on rock (`Budget.Quality.isLight`)
     ///   - allowPredict: whether to descend unloaded subtrees to emit direct target leaf wishes (false on non-`due` frames or when `LandStore.isEarlyFull`)
     ///   - essential: first-look terrain column under camera middle (`WorldRenderer.isClear`) that keeps top priority
+    ///   - isOpen: whether what a tile leaves out for tunnels and galleries (`LandCut.mouth`, `LandCut.hasLid`) is left out: only once those are drawn. Until then it is land like the rest. (Asked for tiles with an opening only.)
     ///   - hasDescendant: optional O(1) lookup whether `slots` holds any loaded descendant strictly under `key`
     mutating func choose(
         _ frame: WorldFrame, error: Double, isLight: Bool = false,
         slots: [TileKey: LandSlot], empty: Set<TileKey>,
         allowPredict: Bool = true, essential: Set<TileKey> = [],
+        isOpen: (TileKey) -> Bool = { _ in true },
         hasDescendant: ((TileKey) -> Bool)? = nil
     ) {
         places.removeAll(keepingCapacity: true)
@@ -289,7 +297,7 @@ nonisolated struct LandTree: Sendable {
             return (p, hang)
         }
 
-        @inline(__always) func emitSubRect(_ slot: LandSlot, _ square: Square, _ mine: Double, _ u0: Double, _ v0: Double, _ u1: Double, _ v1: Double, childStep: Float) {
+        @inline(__always) func emitSubRect(_ slot: LandSlot, _ square: Square, _ mine: Double, _ u0: Double, _ v0: Double, _ u1: Double, _ v1: Double, childStep: Float, _ closed: Range<Int>?) {
             var (p, hang) = makePlace(slot, square, mine, childStep: childStep)
             let hasWest = u0 > 1e-6, hasNorth = v0 > 1e-6, hasEast = u1 < 1 - 1e-6, hasSouth = v1 < 1 - 1e-6
             let cU0: Float = hasWest ? Float(u0) : -0.5
@@ -298,7 +306,7 @@ nonisolated struct LandTree: Sendable {
             let cV1: Float = hasSouth ? Float(v1) : 1.5
             p.cut = SIMD4(cU0, cV0, cU1, cV1)
             let uniformIndex = places.count
-            add(p, slot, square, frame, SIMD4(u0, v0, u1, v1))
+            add(p, slot, square, frame, SIMD4(u0, v0, u1, v1), closed)
 
             // Emit hanging skirts along every interior cut edge of this sub-rectangle (`cut` strictly inside `[cU0..cU1]`/`[cV0..cV1]`
             // so Metal fast-math never clips it, and `span0...span1` extending slightly past `[cV0..cV1]`/`[cU0..cU1]` so GPU `clip_distance` trims exact corners).
@@ -320,7 +328,7 @@ nonisolated struct LandTree: Sendable {
                 if Float(q) / LandMesh.full < cU1 {
                     let b = square.box(frame, u0, v0, u0, v1, lowH, highH)
                     if b.isSeen(frame, b.away(eye)) {
-                        innerCuts.append(LandInnerCut(key: slot.key, place: slot.place, uniform: uniformIndex, serial: slot.serial, isVertical: true, cut: q, span0: sV0, span1: sV1))
+                        innerCuts.append(LandInnerCut(key: slot.key, place: slot.place, uniform: uniformIndex, serial: slot.serial, isVertical: true, cut: q, span0: sV0, span1: sV1, isClosed: closed != nil))
                     }
                 }
             }
@@ -330,7 +338,7 @@ nonisolated struct LandTree: Sendable {
                 if Float(q) / LandMesh.full > cU0 {
                     let b = square.box(frame, u1, v0, u1, v1, lowH, highH)
                     if b.isSeen(frame, b.away(eye)) {
-                        innerCuts.append(LandInnerCut(key: slot.key, place: slot.place, uniform: uniformIndex, serial: slot.serial, isVertical: true, cut: q, span0: sV0, span1: sV1))
+                        innerCuts.append(LandInnerCut(key: slot.key, place: slot.place, uniform: uniformIndex, serial: slot.serial, isVertical: true, cut: q, span0: sV0, span1: sV1, isClosed: closed != nil))
                     }
                 }
             }
@@ -340,7 +348,7 @@ nonisolated struct LandTree: Sendable {
                 if Float(q) / LandMesh.full < cV1 {
                     let b = square.box(frame, u0, v0, u1, v0, lowH, highH)
                     if b.isSeen(frame, b.away(eye)) {
-                        innerCuts.append(LandInnerCut(key: slot.key, place: slot.place, uniform: uniformIndex, serial: slot.serial, isVertical: false, cut: q, span0: sU0, span1: sU1))
+                        innerCuts.append(LandInnerCut(key: slot.key, place: slot.place, uniform: uniformIndex, serial: slot.serial, isVertical: false, cut: q, span0: sU0, span1: sU1, isClosed: closed != nil))
                     }
                 }
             }
@@ -350,36 +358,44 @@ nonisolated struct LandTree: Sendable {
                 if Float(q) / LandMesh.full > cV0 {
                     let b = square.box(frame, u0, v1, u1, v1, lowH, highH)
                     if b.isSeen(frame, b.away(eye)) {
-                        innerCuts.append(LandInnerCut(key: slot.key, place: slot.place, uniform: uniformIndex, serial: slot.serial, isVertical: false, cut: q, span0: sU0, span1: sU1))
+                        innerCuts.append(LandInnerCut(key: slot.key, place: slot.place, uniform: uniformIndex, serial: slot.serial, isVertical: false, cut: q, span0: sU0, span1: sU1, isClosed: closed != nil))
                     }
                 }
             }
         }
 
+        /// What of a tile with an opening is drawn beside its parts while that is closed: it lies before the skirt and behind it, with that it is one run. Nil: it has none, or it is open.
+        @inline(__always) func closedPart(_ slot: LandSlot) -> Range<Int>? {
+            let drawn = Int(slot.parts[15].first + slot.parts[15].count), skirt = slot.parts[16]
+            guard drawn < Int(skirt.first) || Int(skirt.first + skirt.count) < slot.corners else { return nil }
+            return isOpen(slot.key) ? nil : drawn..<slot.corners
+        }
+
         /// Emits uncovered `.useAncestor` quadrants of `[u0..u1] × [v0..v1]`, merging adjacent sibling quadrants into strips to minimize draw calls and overdraw.
         @inline(__always) func emitUncovered(_ slot: LandSlot, _ square: Square, _ mine: Double, _ u0: Double, _ v0: Double, _ midU: Double, _ midV: Double, _ u1: Double, _ v1: Double, _ s: (DrawState, DrawState, DrawState, DrawState), childStep: Float) {
+            let closed = closedPart(slot)
             let a0 = s.0 == .useAncestor, a1 = s.1 == .useAncestor, a2 = s.2 == .useAncestor, a3 = s.3 == .useAncestor
             if a0 && a1 {
-                emitSubRect(slot, square, mine, u0, v0, u1, midV, childStep: childStep)
-                if a2 { emitSubRect(slot, square, mine, u0, midV, midU, v1, childStep: childStep) }
-                if a3 { emitSubRect(slot, square, mine, midU, midV, u1, v1, childStep: childStep) }
+                emitSubRect(slot, square, mine, u0, v0, u1, midV, childStep: childStep, closed)
+                if a2 { emitSubRect(slot, square, mine, u0, midV, midU, v1, childStep: childStep, closed) }
+                if a3 { emitSubRect(slot, square, mine, midU, midV, u1, v1, childStep: childStep, closed) }
             } else if a2 && a3 {
-                emitSubRect(slot, square, mine, u0, midV, u1, v1, childStep: childStep)
-                if a0 { emitSubRect(slot, square, mine, u0, v0, midU, midV, childStep: childStep) }
-                if a1 { emitSubRect(slot, square, mine, midU, v0, u1, midV, childStep: childStep) }
+                emitSubRect(slot, square, mine, u0, midV, u1, v1, childStep: childStep, closed)
+                if a0 { emitSubRect(slot, square, mine, u0, v0, midU, midV, childStep: childStep, closed) }
+                if a1 { emitSubRect(slot, square, mine, midU, v0, u1, midV, childStep: childStep, closed) }
             } else if a0 && a2 {
-                emitSubRect(slot, square, mine, u0, v0, midU, v1, childStep: childStep)
-                if a1 { emitSubRect(slot, square, mine, midU, v0, u1, midV, childStep: childStep) }
-                if a3 { emitSubRect(slot, square, mine, midU, midV, u1, v1, childStep: childStep) }
+                emitSubRect(slot, square, mine, u0, v0, midU, v1, childStep: childStep, closed)
+                if a1 { emitSubRect(slot, square, mine, midU, v0, u1, midV, childStep: childStep, closed) }
+                if a3 { emitSubRect(slot, square, mine, midU, midV, u1, v1, childStep: childStep, closed) }
             } else if a1 && a3 {
-                emitSubRect(slot, square, mine, midU, v0, u1, v1, childStep: childStep)
-                if a0 { emitSubRect(slot, square, mine, u0, v0, midU, midV, childStep: childStep) }
-                if a2 { emitSubRect(slot, square, mine, u0, midV, midU, v1, childStep: childStep) }
+                emitSubRect(slot, square, mine, midU, v0, u1, v1, childStep: childStep, closed)
+                if a0 { emitSubRect(slot, square, mine, u0, v0, midU, midV, childStep: childStep, closed) }
+                if a2 { emitSubRect(slot, square, mine, u0, midV, midU, v1, childStep: childStep, closed) }
             } else {
-                if a0 { emitSubRect(slot, square, mine, u0, v0, midU, midV, childStep: childStep) }
-                if a1 { emitSubRect(slot, square, mine, midU, v0, u1, midV, childStep: childStep) }
-                if a2 { emitSubRect(slot, square, mine, u0, midV, midU, v1, childStep: childStep) }
-                if a3 { emitSubRect(slot, square, mine, midU, midV, u1, v1, childStep: childStep) }
+                if a0 { emitSubRect(slot, square, mine, u0, v0, midU, midV, childStep: childStep, closed) }
+                if a1 { emitSubRect(slot, square, mine, midU, v0, u1, midV, childStep: childStep, closed) }
+                if a2 { emitSubRect(slot, square, mine, u0, midV, midU, v1, childStep: childStep, closed) }
+                if a3 { emitSubRect(slot, square, mine, midU, midV, u1, v1, childStep: childStep, closed) }
             }
         }
 
@@ -567,7 +583,7 @@ nonisolated struct LandTree: Sendable {
             if !anyDrawn {
                 var (p, _) = makePlace(slot, sq, mine, childStep: 0)
                 p.cut = SIMD4(-2, -2, 2, 2)
-                add(p, slot, sq, frame, nil)
+                add(p, slot, sq, frame, nil, closedPart(slot))
             } else {
                 emitUncovered(slot, sq, mine, 0, 0, 0.5, slot.waist, 1, 1, states, childStep: maxChildStep)
             }
@@ -598,12 +614,14 @@ nonisolated struct LandTree: Sendable {
     }
 
     /// The triangles of a tile, or of a clipped sub-rectangle `(u0, v0, u1, v1)` of it, that may be on the screen.
-    private mutating func add(_ p: LandPlace, _ slot: LandSlot, _ square: Square, _ frame: WorldFrame, _ subRect: SIMD4<Double>?) {
+    /// - Parameter closed: when what lies in the openings is drawn, too: that, with the skirt
+    private mutating func add(_ p: LandPlace, _ slot: LandSlot, _ square: Square, _ frame: WorldFrame, _ subRect: SIMD4<Double>?, _ closed: Range<Int>?) {
         let n = places.count, eye = frame.eye
         places.append(p)
         var first = 0, count = 0
         for i in 0...17 {
-            let part = i < 17 ? slot.parts[i] : LandMesh.Part()
+            var part = i < 17 ? slot.parts[i] : LandMesh.Part()
+            if i == 16, let closed { (part.first, part.count) = (UInt32(closed.lowerBound), UInt32(closed.count)) }
             if i < 17 {
                 guard part.count > 0 else { continue }
                 if i < 16 {
@@ -626,9 +644,12 @@ nonisolated struct LandTree: Sendable {
                         if sub.z >= 1 - 1e-6 { edgeShare += (sub.w - sub.y) * 0.25 }
                         if sub.y <= 1e-6 { edgeShare += (sub.z - sub.x) * 0.25 }
                         if sub.w >= 1 - 1e-6 { edgeShare += (sub.z - sub.x) * 0.25 }
-                        guard edgeShare > 0 else { continue }
+                        // (what closes an opening may lie anywhere in the tile, not only at its edge)
+                        guard edgeShare > 0 || closed != nil else { continue }
                     }
-                    triangles += edgeShare >= 1 ? Int(part.count) / 3 : max(1, Int((Double(part.count / 3) * edgeShare).rounded()))
+                    let skirt = Int(slot.parts[16].count) / 3, inside = subRect.map { ($0.z - $0.x) * ($0.w - $0.y) } ?? 1
+                    triangles += edgeShare >= 1 ? skirt : edgeShare > 0 ? max(1, Int((Double(skirt) * edgeShare).rounded())) : 0
+                    if closed != nil { triangles += Int((Double(Int(part.count) / 3 - skirt) * inside).rounded(.up)) }
                 }
                 if count > 0, first + count == Int(part.first) { count += Int(part.count); continue }
             }

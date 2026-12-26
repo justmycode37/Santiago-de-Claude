@@ -41,6 +41,8 @@ files=(
   "$S/World/Stations/StationLetters.swift"
   "$S/World/Bridges/BridgeShader.swift"
   "$S/World/Bridges/BridgePart.swift"
+  "$S/World/Tunnels/TunnelShader.swift"
+  "$S/World/Tunnels/TunnelPart.swift"
   "$S/World/Cableways/CablewayShader.swift"
   "$S/World/Cableways/CablewayPart.swift"
   "$S/World/Landmarks/LandmarkShader.swift"

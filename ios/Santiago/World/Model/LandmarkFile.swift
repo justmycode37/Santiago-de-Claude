@@ -19,7 +19,7 @@ nonisolated struct LandmarkVertex: BitwiseCopyable, Equatable, Sendable {
 
 /// A landmark modelled by hand (`ios/scripts/landmarks`), with three levels of detail. The format is in `ios/docs/landmarks.md`.
 ///
-/// Reading the head costs nothing; a level is unpacked by `level(_:)`, off the main thread.
+/// Reading the head costs nothing; a level is unpacked by `level(_:)`, off the main thread, with those that are coarser: they lie before it.
 nonisolated struct LandmarkFile: Sendable {
     enum Failure: Error { case notALandmark, damaged }
 
@@ -28,7 +28,10 @@ nonisolated struct LandmarkFile: Sendable {
         let vertices: Int, indices: Int
         /// How far the level strays from the building, metres: drawn while that is under a pixel or so.
         let error: Float
-        fileprivate let place: Range<Int>, raw: Int, wide: Bool
+        /// How many places its corners stand at, how many looks (material, tone, normal) they have, and how often the look changes from one to the next.
+        fileprivate let places: Int, changes: Int, looks: Int
+        /// Where its columns lie once all is unpacked.
+        fileprivate let columns: Range<Int>
     }
 
     let origin: CLLocationCoordinate2D
@@ -43,71 +46,127 @@ nonisolated struct LandmarkFile: Sendable {
     let replaces: [String]
     /// From near to far.
     let levels: [Level]
-    private let data: Data
+    private let data: Data, packed: Range<Int>
 
-    private static let head = 80, row = 28
+    private static let head = 84, row = 24
+    /// The most a file may unpack to, bytes: some four times the largest. No head can make the reader take more memory than that for it.
+    static let limit = 1 << 22
 
     init(_ data: Data) throws {
         guard data.count >= Self.head else { throw Failure.notALandmark }
         func at<T: BitwiseCopyable>(_ i: Int, _: T.Type = T.self) -> T { data.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: i, as: T.self) } }
         func three(_ i: Int) -> SIMD3<Float> { SIMD3(at(i), at(i + 4), at(i + 8)) }
-        guard at(0, UInt32.self) == 0x314d_4c53, at(4, UInt16.self) == 1 else { throw Failure.notALandmark }
-        let count = Int(at(6, UInt16.self)), ids = Int(at(76, UInt16.self)), idsAt = Self.head + count * Self.row
-        guard (1...8).contains(count), data.count >= idsAt + ids * 16 else { throw Failure.damaged }
+        guard at(0, UInt32.self) == 0x314d_4c53, at(4, UInt16.self) == 2 else { throw Failure.notALandmark }
+        let count = Int(at(6, UInt16.self)), ids = Int(at(76, UInt16.self)), idsAt = Self.head + count * Self.row, from = idsAt + ids * 16
+        packed = from..<from + Int(at(80, UInt32.self))
+        guard (1...8).contains(count), data.count >= packed.upperBound else { throw Failure.damaged }
         origin = CLLocationCoordinate2D(latitude: at(16), longitude: at(8))
         (foot, top, reach) = (at(24), at(28), at(32))
         (middle, step, low, high) = (three(36), at(48), three(52), three(64))
         guard step.isFinite, step > 0, CLLocationCoordinate2DIsValid(origin) else { throw Failure.damaged }
-        levels = try (0..<count).map { k in
-            let r = Self.head + k * Self.row, n = Int(at(r, UInt32.self)), m = Int(at(r + 4, UInt32.self)), place = Int(at(r + 12, UInt32.self)), packed = Int(at(r + 16, UInt32.self)), raw = Int(at(r + 20, UInt32.self))
-            guard n <= 1 << 20, m <= 1 << 22, m % 3 == 0, raw == n * 12 + m * 4, place + packed <= data.count else { throw Failure.damaged }
-            return Level(vertices: n, indices: m, error: at(r + 8), place: place..<place + packed, raw: raw, wide: at(r + 24, UInt32.self) == 4)
-        }
+        var end = 0
+        levels = try (0..<count).reversed().map { k -> Level in
+            func number(_ i: Int) -> Int { Int(at(Self.head + k * Self.row + i, UInt32.self)) }
+            let n = number(0), m = number(4), places = number(12), changes = number(16), looks = number(20)
+            guard m % 3 == 0, places <= n, changes <= n, looks <= changes else { throw Failure.damaged }
+            let from = end
+            end += 5 * n + 6 * places + 3 * changes + 5 * looks + 3 * m
+            return Level(vertices: n, indices: m, error: at(Self.head + k * Self.row + 8), places: places, changes: changes, looks: looks, columns: from..<end)
+        }.reversed()
+        guard end <= Self.limit else { throw Failure.damaged }
         replaces = (0..<ids).map { i in "ID_" + UUID(uuid: at(idsAt + i * 16)).uuidString }
         self.data = data
     }
 
-    /// The corners and triangles of one level. In the file they are differences, byte by byte, and packed.
+    /// The corners and triangles of one level.
     func level(_ i: Int) throws -> (vertices: [LandmarkVertex], indices: [UInt32]) {
         guard levels.indices.contains(i) else { throw Failure.damaged }
-        let l = levels[i], n = l.vertices, m = l.indices
-        let raw = try [UInt8](unsafeUninitializedCapacity: l.raw) { out, filled in
-            filled = data.withUnsafeBytes { all in
-                let from = UnsafeRawBufferPointer(rebasing: all[l.place])
+        let l = levels[i], n = l.vertices, all = l.columns.upperBound
+        let raw = try [UInt8](unsafeUninitializedCapacity: all) { out, filled in
+            filled = data.withUnsafeBytes { bytes in
+                let from = UnsafeRawBufferPointer(rebasing: bytes[packed])
                 guard let to = out.baseAddress, let p = from.baseAddress else { return 0 }
-                return compression_decode_buffer(to, l.raw, p.assumingMemoryBound(to: UInt8.self), from.count, nil, COMPRESSION_ZLIB)
+                // (as a stream, for it may stop before the end: the finer levels come last)
+                var s = compression_stream(dst_ptr: to, dst_size: 0, src_ptr: p.assumingMemoryBound(to: UInt8.self), src_size: 0, state: nil)
+                guard compression_stream_init(&s, COMPRESSION_STREAM_DECODE, COMPRESSION_LZMA) == COMPRESSION_STATUS_OK else { return 0 }
+                defer { compression_stream_destroy(&s) }
+                (s.dst_ptr, s.dst_size, s.src_ptr, s.src_size) = (to, all, p.assumingMemoryBound(to: UInt8.self), from.count)
+                return compression_stream_process(&s, 0) == COMPRESSION_STATUS_ERROR ? 0 : all - s.dst_size
             }
-            guard filled == l.raw else { throw Failure.damaged }
+            guard filled == all else { throw Failure.damaged }
         }
-        let vertices = [LandmarkVertex](unsafeUninitializedCapacity: n) { out, filled in
-            var v = LandmarkVertex(x: 0, y: 0, z: 0, material: 0, shade: 0, nx: 0, ny: 0, nz: 0, tone: 0)
-            raw.withUnsafeBufferPointer { r in
-                func step(_ plane: Int, _ k: Int) -> Int16 { Int16(bitPattern: UInt16(r[plane * n + k]) | UInt16(r[(plane + 1) * n + k]) << 8) }
-                func turn(_ a: Int8, _ plane: Int, _ k: Int) -> Int8 { Int8(bitPattern: UInt8(bitPattern: a) &+ r[plane * n + k]) }
+        return try raw.withUnsafeBufferPointer { all in
+            var columns = Columns(all: UnsafeBufferPointer(rebasing: all[l.columns]))
+            let place = try columns.numbers(n, under: l.places), xyz = columns.places(l.places)
+            let change = columns.next(n), look = try columns.numbers(l.changes, under: l.looks), looks = columns.looks(l.looks), light = columns.next(n)
+            var turn = -1, shade: UInt8 = 0
+            let vertices = try [LandmarkVertex](unsafeUninitializedCapacity: n) { out, filled in
                 for k in 0..<n {
-                    v.x &+= step(0, k); v.y &+= step(2, k); v.z &+= step(4, k)
-                    v.material &+= r[6 * n + k]; v.shade &+= r[7 * n + k]; v.tone &+= r[11 * n + k]
-                    v.nx = turn(v.nx, 8, k); v.ny = turn(v.ny, 9, k); v.nz = turn(v.nz, 10, k)
+                    if change[k] != 0 { turn += 1 }
+                    guard look.indices.contains(turn) else { throw Failure.damaged }
+                    var v = looks[Int(look[turn])]
+                    shade &+= light[k]
+                    (v.x, v.y, v.z) = xyz[Int(place[k])]
+                    v.shade = UInt8(Int(shade & 63) * 255 / 63)
                     out.initializeElement(at: k, to: v)
                 }
+                filled = n
             }
-            filled = n
+            return (vertices, try columns.numbers(l.indices, under: n))
         }
-        var last: Int64 = 0, wrong = false
-        let indices = [UInt32](unsafeUninitializedCapacity: m) { out, filled in
-            raw.withUnsafeBufferPointer { r in
-                let b = n * 12
-                for k in 0..<m {
-                    let z = UInt32(r[b + k]) | UInt32(r[b + m + k]) << 8 | UInt32(r[b + 2 * m + k]) << 16 | UInt32(r[b + 3 * m + k]) << 24
-                    last += z & 1 == 0 ? Int64(z >> 1) : -Int64(z >> 1) - 1
-                    if last < 0 || last >= Int64(n) { wrong = true; last = 0 }
-                    out.initializeElement(at: k, to: UInt32(last))
+    }
+
+    /// A level as it lies in the file: column by column, each place and each look once, both in the order in which the corners use them.
+    private struct Columns {
+        let all: UnsafeBufferPointer<UInt8>
+        private var at = 0
+
+        init(all: UnsafeBufferPointer<UInt8>) { self.all = all }
+
+        mutating func next(_ n: Int) -> UnsafeBufferPointer<UInt8> {
+            defer { at += n }
+            return UnsafeBufferPointer(rebasing: all[at..<at + n])
+        }
+
+        /// Three bytes each, the low ones of all first: 0 for a new number, one more than the highest so far, else how far below that it is.
+        mutating func numbers(_ n: Int, under limit: Int) throws -> [UInt32] {
+            let low = next(n), middle = next(n), high = next(n)
+            var new = 0, wrong = false
+            let a = [UInt32](unsafeUninitializedCapacity: n) { out, filled in
+                for k in 0..<n {
+                    let below = Int(low[k]) | Int(middle[k]) << 8 | Int(high[k]) << 16
+                    var v = new - below
+                    if below == 0 { new += 1 }
+                    if v < 0 || v >= limit { wrong = true; v = 0 }
+                    out.initializeElement(at: k, to: UInt32(v))
                 }
+                filled = n
             }
-            filled = m
+            guard !wrong else { throw Failure.damaged }
+            return a
         }
-        guard !wrong else { throw Failure.damaged }
-        return (vertices, indices)
+
+        /// Differences to the one before, as is what follows here.
+        mutating func places(_ n: Int) -> [(Int16, Int16, Int16)] {
+            let p = (0..<6).map { _ in next(n) }
+            var x: Int16 = 0, y: Int16 = 0, z: Int16 = 0
+            return (0..<n).map { k in
+                func step(_ i: Int) -> Int16 { Int16(bitPattern: UInt16(p[i][k]) | UInt16(p[i + 1][k]) << 8) }
+                x &+= step(0); y &+= step(2); z &+= step(4)
+                return (x, y, z)
+            }
+        }
+
+        mutating func looks(_ n: Int) -> [LandmarkVertex] {
+            let material = next(n), tone = next(n), nx = next(n), ny = next(n), nz = next(n)
+            var v = LandmarkVertex(x: 0, y: 0, z: 0, material: 0, shade: 0, nx: 0, ny: 0, nz: 0, tone: 0)
+            func turn(_ a: Int8, _ by: UInt8) -> Int8 { Int8(bitPattern: UInt8(bitPattern: a) &+ by) }
+            return (0..<n).map { k in
+                v.material &+= material[k]; v.tone &+= tone[k]
+                (v.nx, v.ny, v.nz) = (turn(v.nx, nx[k]), turn(v.ny, ny[k]), turn(v.nz, nz[k]))
+                return v
+            }
+        }
     }
 
     /// What a level covers, seen from above.
@@ -117,8 +176,8 @@ nonisolated struct LandmarkFile: Sendable {
         return Footprint(LocalFrame(origin), stride(from: 0, to: i.count - 2, by: 3).lazy.map { (at($0), at($0 + 1), at($0 + 2)) })
     }
 
-    /// Whether 16 bits are enough for a level's corners.
-    func isNarrow(_ i: Int) -> Bool { levels.indices.contains(i) && !levels[i].wide }
+    /// Whether 16 bits are enough for a level's corners. The last of their numbers, 0xffff, names none: Metal begins a new strip there.
+    func isNarrow(_ i: Int) -> Bool { levels.indices.contains(i) && levels[i].vertices < 1 << 16 }
 
     /// The model is in true metres; the world's metres are those of Mercator's map, which takes the earth for a ball: 2 ‰ less to the east here
     /// and 1 ‰ more to the north. Models and the surveyed buildings round them only fit when both are stretched the same way.

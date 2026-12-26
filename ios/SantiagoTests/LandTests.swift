@@ -188,7 +188,7 @@ import Testing
             }
         }
         let bare = try leans(Self.tile(low: 500, high: 500, u: [0, 32767, 0], v: [32767, 32767, 0], codes: [0, 0, 0], normals: [128, 0, 128, 255, 128, 255]))
-        #expect(bare.allSatisfy { (-127...127).contains($0.x) && (-127...127).contains($0.y) } && bare.contains { $0.x == 127 })
+        #expect(bare.allSatisfy { (-127...127).contains($0.x) && (-127...127).contains($0.y) } && bare.contains { $0.x == 126 })
         let whole = Self.tile(4, low: 0, high: 1, normals: true) { _, _ in 0 }, lean = try #require(LandMesh(QuantizedMesh(whole), k).points.first).lean
         #expect(lean.x != 0 && lean.y != 0)
         #expect(try leans(whole).allSatisfy { $0 == lean })
@@ -207,6 +207,67 @@ import Testing
         }
         let (quay, hill) = (try lean(4, over: 0.03), try lean(60, over: 0.3))
         #expect(quay < 0.12 && hill > 0.12)
+    }
+
+    // MARK: Walls
+
+    private static let wallKey = LandGrid.key(18, CLLocationCoordinate2D(latitude: 46.9466, longitude: 7.4484))
+    private static func wall(_ lean: SIMD2<Int8>) -> Int { LandMesh.Point(x: 0, y: 0, h: 0, lean: lean).wall }
+
+    /// The two lowest bits of a way up say how much of a wall it stands in, and turn it by next to nothing.
+    @Test func aWayUpCarriesItsWall() {
+        let all = stride(from: Float(-1), through: 1, by: 0.01)
+        #expect((0...3).allSatisfy { wall in all.allSatisfy { x in
+            let l = LandMesh.Point.lean(SIMD2(x, -x * 0.7), wall: wall)
+            return Self.wall(l) == wall && simd_reduce_max(simd_abs(SIMD2<Float>(l) / 127 - SIMD2(x, -x * 0.7))) < 1.01 / 127
+        } })
+        #expect(LandMesh.Point.lean(SIMD2(.nan, .infinity)) == SIMD2(0, 126) && LandMesh.Point.lean(SIMD2(-.infinity, 9), wall: 3) == SIMD2(-127, 127))
+    }
+
+    /// A wall is said to be one at its foot, and not at its upper edge, where the street is; nor is a kerb, a ramp or a hillside. (The tile is 52 m wide, a column 0.8 m.)
+    @Test func aWallIsSaidToBeOne() throws {
+        func walls(_ land: @escaping (Double) -> Double) throws -> [Int: Set<Int>] {
+            var out: [Int: Set<Int>] = [:]
+            for p in try LandMesh(QuantizedMesh(Self.tile(64, low: 500, high: 600, normals: true) { x, _ in land(x) }), Self.wallKey).points where p.x < 0x8000 && p.y > 0 && p.y < 32767 {
+                out[Int((Double(p.x) / 32767 * 64).rounded()), default: []].insert(p.wall)
+            }
+            return out
+        }
+        let quay = try walls { $0 <= 0.5 ? 510 : 500 }
+        #expect(quay[32] == [0] && quay[33] == [3], "\(quay)")
+        #expect(quay.filter { $0.key < 32 || $0.key > 38 }.values.allSatisfy { $0 == [0] }, "\(quay)")
+        for (name, land) in [("kerb", { $0 <= 0.5 ? 501.2 : 500 }), ("ramp", { 500 + 4 * min(1, max(0, ($0 - 0.4) / 0.2)) }), ("hillside", { 500 + 50 * $0 })] as [(String, (Double) -> Double)] {
+            let all = try walls(land)
+            #expect(all.count == 65 && all.values.allSatisfy { $0 == [0] }, "\(name): \(all)")
+        }
+    }
+
+    /// Two tiles say the same of the points they share, also where a wall runs from one into the other; otherwise its tone would have a seam there.
+    @Test func twoTilesSayTheSameOfAWall() throws {
+        let k = Self.wallKey, next = TileKey(18, Int(k.x) + 1, Int(k.y))
+        func edge(_ k: TileKey, _ x: UInt16, from west: Double, low: Float) throws -> [SIMD2<Int>] {
+            let m = try LandMesh(QuantizedMesh(Self.tile(64, low: low, high: 600, normals: true) { x, y in y > 0.4 + 0.15 * (x + west) ? 509 : 500 }), k)
+            return m.points.filter { $0.x == x }.map { SIMD2(Int($0.y), $0.wall) }.sorted { $0.x < $1.x }
+        }
+        let a = try edge(k, 32767, from: 0, low: 480), b = try edge(next, 0, from: 1, low: 499)
+        #expect(a.count == 65 && a == b && a.contains { $0.y == 3 }, "\(a) \(b)")
+        #expect(a.first?.y == 0 && a.last?.y == 0, "in a corner four tiles meet")
+    }
+
+    /// What is said of a wall is there again when the tile is read from the disk, on its skirt, and in the finer tile that comes out of it.
+    @Test func aWallGoesToTheDiskAndToTheFinerTile() throws {
+        let k = LandGrid.parent(Self.wallKey), m = try LandMesh(QuantizedMesh(Self.tile(64, low: 500, high: 600, normals: true) { x, _ in x <= 0.25 ? 510 : 500 }), k)
+        let blob = try m.blob(), again = try #require(LandMesh(blob))
+        #expect(again.points.map(\.wall) == m.points.map(\.wall) && m.points.contains { $0.wall == 3 })
+        #expect(m.points.contains { $0.x >= LandMesh.hang && $0.wall == 3 })
+        let mine = try Self.sheet(LandGrid.child(k, 0), 32, low: 500, high: 600) { _, _ in 500 }, above = try #require(LandSheet(k, blob))
+        let out = withUnsafeTemporaryAllocation(of: LandVertex.self, capacity: mine.points) { out in
+            _ = mine.write(to: out.baseAddress!, above: above)
+            return Array(out)
+        }
+        // (its middle is where the parent has a quarter of its width: there is the wall)
+        #expect(out.allSatisfy { Self.wall($0.lean) == 0 })
+        #expect(out.contains { Self.wall($0.leanAbove) == 3 } && out.allSatisfy { abs(Double($0.x & 0x7fff) / 32767 - 0.5) < 0.25 || Self.wall($0.leanAbove) == 0 })
     }
 
     /// Tests are not optimised, as the simulator's builds are: there too a big tile has to be ready in a moment (processor time, so other work on the Mac does not count).
@@ -968,6 +1029,27 @@ import Testing
             #expect(hTris >= 64 && hTris <= 400, "horizontal inner skirt triangles should be compact (got \(hTris))")
             #expect(tookMs < 20.0, "building two full-span inner skirts must be fast even in debug (took \(tookMs) ms)")
         }
+    }
+
+    /// A strip under a line in a tile is as much of a wall as the land it hangs from, on this level and on the coarser one.
+    @Test func aStripIsAsMuchOfAWallAsItsLand() {
+        func corner(_ x: UInt16, _ y: UInt16, _ wall: Int) -> LandVertex {
+            LandVertex(x: x, y: y, h: 30_000, lean: LandMesh.Point.lean(SIMD2(0.3, -0.2), wall: wall), step: 2, leanAbove: LandMesh.Point.lean(SIMD2(-0.1, 0.4), wall: 3 - wall))
+        }
+        let all = [corner(0, 0, 3), corner(32767, 0, 0), corner(0, 32767, 3), corner(32767, 32767, 0)], corners: [UInt16] = [0, 2, 1, 1, 2, 3]
+        var parts = [LandMesh.Part](repeating: LandMesh.Part(first: 6), count: 17)
+        parts[0] = LandMesh.Part(first: 0, count: 6, west: 0, north: 0, east: 32767, south: 32767, low: 0, high: 1)
+        func strip(_ isVertical: Bool, _ cut: UInt16) -> [LandVertex] {
+            all.withUnsafeBufferPointer { v in corners.withUnsafeBytes { LandMesh.innerSkirt(vertices: v, indices: $0, short: true, indexCount: 6, parts: parts, isVertical: isVertical, cut: cut, span0: 0, span1: 32767) } }
+        }
+        let across = strip(false, 16_000), along = strip(true, 8192)
+        #expect(across.count >= 6 && along.count >= 6)
+        for v in across + along {
+            let x = Float(v.x & 0x7fff) / 32767, part = 3 * (1 - x)
+            #expect(abs(Float(v.wall) - part) <= 0.51 && abs(Float(LandMesh.Point.wall(v.leanAbove)) - (3 - part)) <= 0.51, "at \(x): \(v.wall), \(LandMesh.Point.wall(v.leanAbove))")
+            #expect(simd_distance(SIMD2<Float>(v.lean) / 127, SIMD2(0.3, -0.2)) < 0.025 && simd_distance(SIMD2<Float>(v.leanAbove) / 127, SIMD2(-0.1, 0.4)) < 0.025)
+        }
+        #expect(across.contains { $0.wall == 3 } && across.contains { $0.wall == 0 } && along.allSatisfy { $0.wall == 2 })
     }
 
     /// Along a border of two settled neighbour tiles, the light-mode snow shade must differ by no more than within a tile,

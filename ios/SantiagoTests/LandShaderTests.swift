@@ -11,8 +11,9 @@ import Testing
     /// - Parameters:
     ///   - line: across the wall's foot on the map, half a metre wide, along its whole length
     ///   - lean: the smoothed slope
+    ///   - part: how much of a wall its points are said to be a part of (`LandMesh.Point.wall`); all of one where it is steep, if nothing is said
     /// - Returns: the colours, from the top to the bottom, in the middle of the picture
-    private func draw(ground: SIMD4<Float>, line: SIMD4<Float>? = nil, steep: Bool = true, lean: SIMD2<Int8> = .zero, skirt: Bool = false, dark: Bool = false, satellite: Bool = false, high: Float = 500) async throws -> [SIMD3<Float>] {
+    private func draw(ground: SIMD4<Float>, line: SIMD4<Float>? = nil, steep: Bool = true, lean: SIMD2<Int8> = .zero, part: Int? = nil, skirt: Bool = false, dark: Bool = false, satellite: Bool = false, high: Float = 500) async throws -> [SIMD3<Float>] {
         let gpu = try #require(MTLCreateSystemDefaultDevice().flatMap(WorldGPU.init)), device = gpu.device, library = try await gpu.library(GroundShader.source + LandShader.source)
         let d = MTLRenderPipelineDescriptor()
         (d.vertexFunction, d.fragmentFunction) = (library.makeFunction(name: "landVertex"), library.makeFunction(name: "landFragment"))
@@ -52,8 +53,8 @@ import Testing
         w.haze = SIMD4<Float>(0.9, 0.9, 0.9, 1e6)
         (w.rise, w.dark, w.satellite, w.pixels) = (1, dark ? 1 : 0, satellite ? 1 : 0, SIMD2(repeating: Float(Self.pixels)))
         let corners: [LandVertex] = (0..<4).map { i in
-            let x: UInt16 = i & 1 == 0 ? 0 : 32767, y: UInt16 = i < 2 ? 0 : 32767
-            return LandVertex(x: skirt ? x | 0x8000 : x, y: y, h: i < 2 ? 65535 : 0, lean: lean, step: 0, leanAbove: lean)
+            let x: UInt16 = i & 1 == 0 ? 0 : 32767, y: UInt16 = i < 2 ? 0 : 32767, way = LandMesh.Point.lean(SIMD2<Float>(lean) / 127, wall: part ?? (steep ? 3 : 0))
+            return LandVertex(x: skirt ? x | 0x8000 : x, y: y, h: i < 2 ? 65535 : 0, lean: way, step: 0, leanAbove: way)
         }
 
         let to = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba32Float, width: Self.pixels, height: Self.pixels, mipmapped: false), pass = MTLRenderPassDescriptor()
@@ -80,9 +81,9 @@ import Testing
     }
 
     /// The most a line on the map changes anywhere.
-    private func shows(steep: Bool = true, skirt: Bool = false, dark: Bool = false, satellite: Bool = false) async throws -> Float {
+    private func shows(steep: Bool = true, part: Int? = nil, skirt: Bool = false, dark: Bool = false, satellite: Bool = false) async throws -> Float {
         let line = dark ? SIMD4<Float>(1, 1, 1, 0) : Self.black, ground = dark ? Self.night : Self.plain
-        let a = try await draw(ground: ground, steep: steep, skirt: skirt, dark: dark, satellite: satellite), b = try await draw(ground: ground, line: line, steep: steep, skirt: skirt, dark: dark, satellite: satellite)
+        let a = try await draw(ground: ground, steep: steep, part: part, skirt: skirt, dark: dark, satellite: satellite), b = try await draw(ground: ground, line: line, steep: steep, part: part, skirt: skirt, dark: dark, satellite: satellite)
         return zip(a, b).map { simd_reduce_max(simd_abs($0 - $1)) }.max()!
     }
 
@@ -92,6 +93,13 @@ import Testing
         #expect(try await shows(steep: false, dark: dark) > 0.3)
         #expect(try await shows(skirt: true, dark: dark) > 0.3)
         #expect(try await shows(satellite: true) > 0.3)
+    }
+
+    /// A steep triangle in the street, at a wall's ragged upper edge, stays street, and so does what is flat beside a wall. A ledge in the middle of one is wall.
+    @Test(arguments: [false, true]) func aStreetGoesUpToTheWall(dark: Bool) async throws {
+        #expect(try await shows(part: 0, dark: dark) > 0.3)
+        #expect(try await shows(steep: false, part: 2, dark: dark) > 0.3)
+        #expect(try await shows(steep: false, part: 3, dark: dark) < 0.03)
     }
 
     /// A weir and a waterfall are as steep as a wall, and have the colour of the water beside them; also a fall so long that its smoothed slope is steep, too, and looks to the sun.

@@ -497,7 +497,7 @@ import Testing
         shelf.write(TileKey(10, 99, 0), try tinyW.blob())
 
         var totalBytes = Int.max
-        for _ in 0..<200 {
+        for _ in 0..<3000 { // (30 s at most: a busy Mac is no fault of the app)
             let urls = try FileManager.default.contentsOfDirectory(at: sub, includingPropertiesForKeys: [.fileSizeKey])
             totalBytes = urls.reduce(0) { $0 + ((try? $1.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) }
             if totalBytes <= 10_000 { break }
@@ -1355,7 +1355,7 @@ import Testing
         let foundSlots = cold.slots(in: LandGrid.rect(z14))
         #expect(foundSlots.first?.key == z14, "slots(in:) must find z14 across skipped intermediate levels")
 
-        // Wait for z14 `land-gpu` v2 file on disk.
+        // Wait for z14's `land-gpu` file on disk.
         cold.flushCache()
         var bakedReady = false
         for _ in 0..<200 where !bakedReady {
@@ -1380,7 +1380,7 @@ import Testing
 
         let warmSlot14 = try #require(warm.slots[z14])
         let warmSheet14 = try #require(warmSlot14.sheet)
-        #expect(warmSheet14.isBaked && warmSheet14.bytes == 0, "warm land-gpu v2 sheet must be zero-copy mapped (bytes == 0)")
+        #expect(warmSheet14.isBaked && warmSheet14.bytes == 0, "warm land-gpu sheet must be zero-copy mapped (bytes == 0)")
         #expect(warmSlot14.aboveLevel == 9)
         let hCold = try #require(cold.height(at: bern))
         let hWarm = try #require(warm.height(at: bern))

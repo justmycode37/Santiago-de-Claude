@@ -11,13 +11,15 @@ final class LandPart: WorldPart, WorldGround {
     private var source: Int?
     private var uniforms = 0
     private struct InnerSkirtKey: Hashable {
-        var serial: UInt64, isVertical: Bool, cut: UInt16, span0: UInt16, span1: UInt16
+        var serial: UInt64, isVertical: Bool, cut: UInt16, span0: UInt16, span1: UInt16, isClosed: Bool
     }
     private struct InnerSkirtRun { var uniform: Int, vertexOffset: Int, vertexCount: Int }
     private var innerSkirtCache: [InnerSkirtKey: [LandVertex]] = [:]
     private var innerSkirtRuns: [InnerSkirtRun] = []
     private var innerSkirtBufferOffset = 0
     private var innerSkirtTriangles = 0
+    /// Whether the strips know of the tunnels, at whose ceilings they end.
+    private var knowsTubes = false
     private var landGPUVersion: Int?
     private var wanted: Set<TileKey> = [], wantedAncestors: Set<TileKey> = [], told = 0.0
     private var asked = 0.0, seen = -1, seenEmpty = -1
@@ -138,7 +140,10 @@ final class LandPart: WorldPart, WorldGround {
         if due, !isFull { store.joinAgain(gpu, now: { ProcessInfo.processInfo.systemUptime }) { feed.arrived() } }
         lastPredicted = predicting
         lastBlocked = isFull || store.isEarlyFull
-        tree.choose(frame, error: finest * world.quality.error / 2, isLight: world.quality.isLight, slots: store.slots, empty: store.empty, allowPredict: predicting, essential: essentialLand, hasDescendant: store.hasDescendant)
+        // (until a tunnel's front is there its opening is land: there is no hole to see the sky through while the fronts are built, on their way, or cannot be had)
+        let tunnels = world.tunnels
+        tree.choose(frame, error: finest * world.quality.error / 2, isLight: world.quality.isLight, slots: store.slots, empty: store.empty, allowPredict: predicting, essential: essentialLand,
+                    isOpen: { tunnels?.isOpen($0) ?? false }, hasDescendant: store.hasDescendant)
         wishRects = nil
         store.used(tree.visited, gpu.ring.frame)
         slack = finest * world.quality.error / 2 * tree.strain / frame.focal
@@ -176,6 +181,9 @@ final class LandPart: WorldPart, WorldGround {
         uniforms = room.offset
         innerSkirtRuns.removeAll(keepingCapacity: true)
         innerSkirtTriangles = 0
+        // (before the tunnels are read nobody looks into one; the strips from that time hang across the tubes)
+        let tubeIndex = tunnels?.index
+        if !knowsTubes, tubeIndex != nil { knowsTubes = true; innerSkirtCache.removeAll(keepingCapacity: true) }
         if !tree.innerCuts.isEmpty {
             if innerSkirtCache.count > 256 {
                 let live = Set(store.slots.values.map(\.serial))
@@ -188,7 +196,7 @@ final class LandPart: WorldPart, WorldGround {
             for cut in tree.innerCuts {
                 guard cut.place < store.places.count, let place = store.places[cut.place],
                       let slot = store.slots[cut.key], slot.serial == cut.serial else { continue }
-                let cacheKey = InnerSkirtKey(serial: cut.serial, isVertical: cut.isVertical, cut: cut.cut, span0: cut.span0, span1: cut.span1)
+                let cacheKey = InnerSkirtKey(serial: cut.serial, isVertical: cut.isVertical, cut: cut.cut, span0: cut.span0, span1: cut.span1, isClosed: cut.isClosed)
                 let verts: [LandVertex]
                 if let cached = innerSkirtCache[cacheKey] {
                     verts = cached
@@ -199,7 +207,8 @@ final class LandPart: WorldPart, WorldGround {
                         let vBuf = UnsafeBufferPointer(start: place.slice.contents.assumingMemoryBound(to: LandVertex.self), count: vertexCount)
                         let iBuf = UnsafeRawBufferPointer(start: place.slice.contents + place.triangles, count: indexBytes)
                         verts = LandMesh.innerSkirt(vertices: vBuf, indices: iBuf, short: place.short, indexCount: place.corners, parts: slot.parts,
-                                                    isVertical: cut.isVertical, cut: cut.cut, span0: cut.span0, span1: cut.span1)
+                                                    isVertical: cut.isVertical, cut: cut.cut, span0: cut.span0, span1: cut.span1, low: slot.low, range: slot.range,
+                                                    tubes: tubeIndex?.tubes(in: slot.rect, level: Int(slot.key.level)).map { $0.within(SIMD2(slot.rect.west, slot.rect.north), SIMD2(slot.rect.width, slot.rect.height)) } ?? [], isClosed: cut.isClosed)
                     } else {
                         verts = []
                     }

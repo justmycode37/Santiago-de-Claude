@@ -509,6 +509,29 @@ struct MapHostTests {
         #expect(await until { other.host.world != nil })
     }
 
+    /// As long as it draws behind another page the map is in the screen's picture (`RootView`): MapLibre would wait a second for each of its own
+    /// pictures there. Not when it sleeps, in front, under what covers the whole screen, or in the background.
+    @Test func behindAPageItIsInTheScreensPictureWhileItDraws() async {
+        let world = World("drawn-behind")
+        world.whole = false
+        let s = Start("drawn-behind", dozes: .milliseconds(400)) { world }
+        #expect(await until { s.host.world != nil })
+        #expect(s.model.isDrawnBehind && !s.host.view.map.isHidden)
+        s.host.wentBehind()
+        #expect(!s.model.isDrawnBehind && s.host.view.map.isHidden)
+        s.host.cameBack()
+        #expect(s.model.isDrawnBehind && !s.host.view.map.isHidden)
+        world.whole = true
+        #expect(await until { s.model.isAsleep })
+        #expect(!s.model.isDrawnBehind && s.host.view.map.isHidden)
+        s.model.away = .no
+        #expect(!s.model.isDrawnBehind && !s.host.view.map.isHidden)
+        s.model.away = .page
+        #expect(s.model.isDrawnBehind && !s.host.view.map.isHidden)
+        s.model.away = .under
+        #expect(!s.model.isDrawnBehind)
+    }
+
     /// While the page in front is scrolled (UIKit's run loop says so) the map behind it draws nothing, and goes on after that.
     @Test func theMapBehindAScrolledPageStandsStill() async {
         let world = World("scroll")
@@ -526,8 +549,10 @@ struct MapHostTests {
             while look.wasHidden == nil { RunLoop.main.run(mode: .tracking, before: Date().addingTimeInterval(1)) }
             return look.wasHidden == true
         }
+        let shown = s.model.isDrawnBehind
         #expect(drag())
         #expect(!s.model.isAsleep)
+        #expect(shown && s.model.isDrawnBehind, "it only pauses")
         #expect(await until { !s.host.view.map.isHidden } && !s.model.isAsleep)
         s.model.isAway = false
         #expect(!drag(), "the map itself is not a page behind")
@@ -1617,6 +1642,32 @@ struct MapHostTests {
         model.reveal(next, zoom: 15.5)
         #expect(!model.isFollowing)
         #expect(await until { isInMiddle(next) })
+    }
+
+    @Test func mapCreditFadesOnce() async {
+        #expect(!host.view.credit.isHidden)
+        let window = UIWindow(frame: screen.bounds)
+        window.addSubview(screen)
+        defer { screen.removeFromSuperview() }
+        #expect(host.debugCreditCounting)
+        model.isCovered = true
+        #expect(!host.debugCreditCounting)
+        model.covered = 870
+        model.isCovered = false
+        #expect(!host.debugCreditCounting)
+        model.covered = 300
+        #expect(host.debugCreditCounting)
+        #expect(await until { host.view.credit.isHidden })
+        model.covered = 0
+        #expect(host.view.credit.isHidden)
+    }
+
+    @Test func accessibleZoomDismissesCreditImmediately() {
+        #expect(!host.view.credit.isHidden)
+        host.view.handle.accessibilityIncrement()
+        #expect(host.view.credit.isHidden)
+        host.placeCredit()
+        #expect(host.view.credit.isHidden)
     }
 
     @Test func whoTheMapIsFromStandsAboveWhateverCoversIt() async {

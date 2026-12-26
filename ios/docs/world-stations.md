@@ -3,7 +3,7 @@
 Every railway, rack railway, metro and funicular stop of Switzerland as a solid thing: platforms at their measured height, tracks, roofs on
 columns, stairs one can look into, signs. In the drawn map's whites and greys, never photorealistic: every face one even tone, its form only from light and
 soft shade, no edge lines and no seams. What is a line in reality stays one: rails, the safety line, wires. Colours: the houses' own, with a breath of petrol on the walls (times (0.97, 1.01, 1.03) dark, (0.97, 0.99, 0.995) light) and none on roofs (`petrol`, `kRoofPetrol` in `WorldShaders.common`, shared with
-the houses), platforms and ballast plain grey. Canopies without walls and glass are the houses' see-through sheet (`sheetOf`) with a soft shadow on what lies below.
+the houses), platforms and ballast plain grey. Canopies without walls and glass are the houses' see-through sheet (`sheetOf`) with a soft shadow on what lies below. They, the stairs, the letters and the glass may lie beside every platform (Bern's Baldachin on Bubenbergplatz): they have a box of their own (`aside`) and are drawn when that is in view, too.
 
 A script bakes each station once on the Mac into a short description (outlines, lines, heights). The app carries all of them, and builds
 the meshes off the main thread when a station comes near.

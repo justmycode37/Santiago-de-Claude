@@ -79,10 +79,11 @@ final class GroundMaker {
     /// Seconds of a processor each page took, for the numbers.
     private(set) var took: [Double] = []
 
-    nonisolated struct StyleHashes: Equatable, Sendable { let light: UInt64, dark: UInt64 }
+    /// Of the two styles, and of the tunnels' file: what is painted follows from that, too.
+    nonisolated struct StyleHashes: Equatable, Sendable { let light: UInt64, dark: UInt64; var tunnels: UInt64 = 0 }
 
-    private nonisolated static let pageCacheFormatBGRA = 2
-    private nonisolated static let pageCacheFormatASTC = 4
+    private nonisolated static let pageCacheFormatBGRA = 7
+    private nonisolated static let pageCacheFormatASTC = 8
     private nonisolated static let rawPageBytes = GroundPages.full * GroundPages.full * 4
     private var pageCacheFormat: Int { useASTC ? Self.pageCacheFormatASTC : Self.pageCacheFormatBGRA }
     private nonisolated static let styleHashCache = OSAllocatedUnfairLock<(folder: URL?, hashes: StyleHashes)?>(initialState: nil)
@@ -102,11 +103,11 @@ final class GroundMaker {
         return h
     }
 
-    /// Reads and hashes `ground-light.json` and `ground-dark.json` once off the main thread so `prepare()` never touches style files.
+    /// Reads and hashes `ground-light.json`, `ground-dark.json` and `tunnels.bin` once off the main thread so `prepare()` never touches these files.
     @concurrent nonisolated static func resolvedStyleHashes() async -> StyleHashes {
         let folder = GroundDrawing.folder
         if let cached = styleHashCache.withLock({ $0 }), cached.folder == folder { return cached.hashes }
-        let hashes = StyleHashes(light: hashData(GroundDrawing.file("ground-light")), dark: hashData(GroundDrawing.file("ground-dark")))
+        let hashes = StyleHashes(light: hashData(GroundDrawing.file("ground-light")), dark: hashData(GroundDrawing.file("ground-dark")), tunnels: TunnelFile.appFingerprint)
         styleHashCache.withLock { $0 = (folder, hashes) }
         return hashes
     }
@@ -242,7 +243,7 @@ final class GroundMaker {
         case let .map(dark, _): styleHash = dark ? hashes.dark : hashes.light
         }
         if usesDecks, decks == nil { return nil }
-        let bridges = usesDecks ? (decks?.file.fingerprint ?? 0) : 0
+        let bridges = usesDecks ? (decks?.file.fingerprint ?? 0) ^ hashes.tunnels : 0
         let version = Self.cacheVersion(format: pageCacheFormat, look: look, styleHash: styleHash, bridgeFingerprint: bridges, build: Self.appBuild)
         let shelf = TileShelf(folder: folder, name: "ground-page-\(look)", version: version, limit: 15_000_000) { [weak self] in
             Task { @MainActor [weak self] in self?.flushPendingScan() }
@@ -564,7 +565,7 @@ final class GroundMaker {
         let seconds: Double
         switch kind {
         case .photo: seconds = await GroundDrawing.photos(photos, to)
-        case let .map(dark, decks): seconds = await drawing.map(key, dark: dark, decks: decks ? bridges : nil, ropes: ropes, base: needed.first ?? nil, relief: needed.count > 1 ? needed[1] : nil, to)
+        case let .map(dark, decks): seconds = await drawing.map(key, dark: dark, decks: decks ? bridges : nil, ropes: ropes, tunnels: decks ? TunnelIndex.app : nil, base: needed.first ?? nil, relief: needed.count > 1 ? needed[1] : nil, to)
         }
         let copy = (shouldCopy && !Task.isCancelled) ? Data(bytes: to.to, count: Self.rawPageBytes) : nil
         return (seconds, copy)

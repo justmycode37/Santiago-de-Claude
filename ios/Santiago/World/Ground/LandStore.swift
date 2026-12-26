@@ -94,11 +94,11 @@ final class LandStore {
         return nil
     }
 
-    /// Baked `land-gpu` binary format version (v2 adds mapped `starts`/`touching` spatial grid and `aboveLevel` for zero-copy warm `LandSheet`).
-    private nonisolated static let bakedFormatVersion = 2
+    /// Baked `land-gpu` binary format version (v2 adds mapped `starts`/`touching` spatial grid and `aboveLevel` for zero-copy warm `LandSheet`, v3 the lids' grid).
+    private nonisolated static let bakedFormatVersion = 3
 
-    /// Deterministic FNV-1a cache version hashing baked format, terrain day/version, mesh format, app build, and every landmark cut polygon so any change invalidates stale GPU-layout tiles.
-    nonisolated static func cacheVersion(day: Int, version: String, meshVersion: Int, build: String, cuts: [LandCut]) -> Int {
+    /// Deterministic FNV-1a cache version hashing baked format, terrain day/version, mesh format, app build, every landmark cut polygon and the tunnels' file so any change invalidates stale GPU-layout tiles.
+    nonisolated static func cacheVersion(day: Int, version: String, meshVersion: Int, build: String, cuts: [LandCut], tunnels: UInt64 = 0) -> Int {
         var h: UInt64 = 0xcbf2_9ce4_8422_2325
         @inline(__always) func mix(_ v: UInt64) { h ^= v; h &*= 0x0000_0100_0000_01b3 }
         @inline(__always) func mixString(_ s: String) { for b in s.utf8 { mix(UInt64(b)) }; mix(0xff) }
@@ -114,6 +114,7 @@ final class LandStore {
             for p in c.inner { mix(p.x.bitPattern); mix(p.y.bitPattern) }
             for p in c.outer { mix(p.x.bitPattern); mix(p.y.bitPattern) }
         }
+        mix(tunnels)
         let folded = Int((h ^ (h >> 32)) & 0x7fff_ffff)
         return folded == 0 ? 1 : folded
     }
@@ -128,7 +129,7 @@ final class LandStore {
     /// Computes and caches the `land-gpu` version (including `landmarks.json` cuts) off the main thread once per app start.
     @concurrent nonisolated static func resolvedGPUVersion() async -> Int {
         if let cached = versionCache.withLock({ $0 }) { return cached }
-        let v = cacheVersion(day: DatedSet.land.start.day, version: DatedSet.land.start.version, meshVersion: LandMesh.version, build: appBuild, cuts: cuts)
+        let v = cacheVersion(day: DatedSet.land.start.day, version: DatedSet.land.start.version, meshVersion: LandMesh.version, build: appBuild, cuts: cuts, tunnels: TunnelFile.appFingerprint)
         return versionCache.withLock { existing in
             if let existing { return existing }
             existing = v
@@ -138,7 +139,7 @@ final class LandStore {
 
     private nonisolated static var gpuVersion: Int {
         if let cached = versionCache.withLock({ $0 }) { return cached }
-        let v = cacheVersion(day: DatedSet.land.start.day, version: DatedSet.land.start.version, meshVersion: LandMesh.version, build: appBuild, cuts: cuts)
+        let v = cacheVersion(day: DatedSet.land.start.day, version: DatedSet.land.start.version, meshVersion: LandMesh.version, build: appBuild, cuts: cuts, tunnels: TunnelFile.appFingerprint)
         return versionCache.withLock { existing in
             if let existing { return existing }
             existing = v
@@ -278,7 +279,7 @@ final class LandStore {
                                 places[place] = Place(slice: slice, triangles: verticesBytes, corners: meta.corners, short: meta.short, bytes: slice.bytes)
                                 uses[place] = gpu.ring.frame
                                 let serial = takeSerial()
-                                var slot = LandSlot(key: key, low: meta.low, range: meta.range, parts: meta.parts, steps: meta.steps, place: place, born: key.level == LandTree.first ? 0 : born, serial: serial, aboveLevel: meta.aboveLevel)
+                                var slot = LandSlot(key: key, low: meta.low, range: meta.range, parts: meta.parts, corners: meta.corners, steps: meta.steps, place: place, born: key.level == LandTree.first ? 0 : born, serial: serial, aboveLevel: meta.aboveLevel)
                                 if beforeWarmSheetAttach == nil {
                                     // Zero-copy `LandSheet` backed directly by the validated mapped `land-gpu` blob: ready in the very same frame!
                                     slot.sheet = meta.sheet
@@ -472,9 +473,11 @@ final class LandStore {
     }
     /// Where the landmarks in the app want the land lower or higher. (Made once, by the first tile, away from the main thread.)
     private nonisolated static let cuts = LandmarkPart.app?.cuts ?? []
-    /// - Returns: the tile, and the bytes it keeps in memory: its file is mapped from the disk, unless a landmark has changed it.
+    /// - Returns: the tile, and the bytes it keeps in memory: its file is mapped from the disk, unless a landmark or a tunnel's mouth has changed it.
     @concurrent private nonisolated static func open(_ key: TileKey, _ blob: TileBlob) async -> (sheet: LandSheet, own: Int)? {
-        let new = LandCut.apply(cuts, to: blob, key), isSame = blob.data.withUnsafeBytes { a in new.data.withUnsafeBytes { a.baseAddress == $0.baseAddress } }
+        let index = key.level < LandCut.first ? nil : TunnelIndex.app, rect = LandGrid.rect(key), level = Int(key.level)
+        let mouths = index?.changes(in: rect, level: level) ?? (cuts: [], tubes: [])
+        let new = LandCut.apply(cuts + mouths.cuts, tubes: mouths.tubes, to: blob, key), isSame = blob.data.withUnsafeBytes { a in new.data.withUnsafeBytes { a.baseAddress == $0.baseAddress } }
         return LandSheet(key, new).map { ($0, $0.bytes + (isSame ? 0 : new.bytes)) }
     }
     @concurrent private nonisolated static func readBaked(_ shelf: TileShelf, _ key: TileKey) async -> TileShelf.Kept? { shelf.read(key, isMapped: true) }
@@ -483,13 +486,13 @@ final class LandStore {
 
     private nonisolated static func parseBaked(_ key: TileKey, _ blob: TileBlob) -> BakedMeta? {
         let head = blob.array(0, as: Float.self), parts = blob.array(1, as: LandMesh.Part.self)
-        guard head.count == 10, parts.count == 17, head.allSatisfy(\.isFinite) else { return nil }
+        guard head.count == 12, parts.count == 17, head.allSatisfy(\.isFinite) else { return nil }
         guard head[1] > 0, (3...1e7).contains(head[2]), (3...1e8).contains(head[3]),
               head[4] >= 0, head[5] >= 0, head[6] >= 0,
-              (4...64).contains(head[7]), (0...Float(LandTree.last)).contains(head[8]) else { return nil }
+              (4...64).contains(head[7]), (0...Float(LandTree.last)).contains(head[8]), (0...64).contains(head[9]), (0...head[2]).contains(head[10]) else { return nil }
         let points = Int(head[2]), corners = Int(head[3]), short = points <= LandMesh.narrow
-        let squares = Int(head[7]), aboveLevel = Int(head[8])
-        let surfaceCorners = Int(parts[16].first)
+        let squares = Int(head[7]), aboveLevel = Int(head[8]), lidSquares = Int(head[9]), lidPoint = Int(head[10])
+        let surfaceCorners = Int(parts[16].first), skirtEnd = surfaceCorners + Int(parts[16].count)
         guard points > 2, corners >= 3, surfaceCorners <= corners, surfaceCorners % 3 == 0,
               blob.size(2) == points * MemoryLayout<LandVertex>.stride,
               blob.size(3) == corners * (short ? 2 : 4),
@@ -498,39 +501,46 @@ final class LandStore {
                   $0.west.isFinite && $0.east.isFinite && $0.north.isFinite && $0.south.isFinite &&
                   ($0.count == 0 || ($0.low.isFinite && $0.high.isFinite))
               }) else { return nil }
-        let startsCount = squares * squares + 1
-        let touchingCount = blob.size(5) / 4
-        guard blob.size(4) == startsCount * 4, blob.size(5) == touchingCount * 4, touchingCount <= LandSheet.most else { return nil }
-        let surfaceTris = surfaceCorners / 3
+        /// Whether two blocks are a grid of so many squares a side over some of the triangles.
+        func isGrid(_ block: Int, _ squares: Int, of triangles: Range<Int>) -> Bool {
+            let startsCount = squares * squares + 1, touchingCount = blob.size(block + 1) / 4
+            guard blob.size(block) == startsCount * 4, blob.size(block + 1) == touchingCount * 4, touchingCount <= LandSheet.most else { return false }
+            let isEven = blob.read(block, as: UInt32.self) { st in
+                guard st.count == startsCount, st[0] == 0, Int(st[startsCount - 1]) == touchingCount else { return false }
+                for i in 0..<(startsCount - 1) where st[i] > st[i + 1] { return false }
+                return true
+            }
+            guard isEven else { return false }
+            let (first, end) = (UInt32(triangles.lowerBound), UInt32(triangles.upperBound))
+            return blob.read(block + 1, as: UInt32.self) { to in
+                for i in 0..<touchingCount where to[i] < first || to[i] >= end { return false }
+                return true
+            }
+        }
+        guard isGrid(4, squares, of: 0..<surfaceCorners / 3) else { return nil }
+        // (what lies behind the skirt are the lids: they have a grid of their own, and only they)
+        let hasLids = skirtEnd < corners
+        guard hasLids == (lidSquares > 0), hasLids ? skirtEnd % 3 == 0 && corners % 3 == 0 && isGrid(6, lidSquares, of: skirtEnd / 3..<corners / 3) : blob.size(6) == 0 && blob.size(7) == 0 else { return nil }
         var valid = true
-        blob.read(4, as: UInt32.self) { st in
-            guard st.count == startsCount, st[0] == 0, Int(st[startsCount - 1]) == touchingCount else { valid = false; return }
-            for i in 0..<(startsCount - 1) where st[i] > st[i + 1] { valid = false; return }
-        }
-        guard valid else { return nil }
-        blob.read(5, as: UInt32.self) { to in
-            for i in 0..<touchingCount where Int(to[i]) >= surfaceTris { valid = false; return }
-        }
-        guard valid else { return nil }
         blob.read(2, as: LandVertex.self) { verts in
             if short {
                 blob.read(3, as: UInt16.self) { idx in
                     for i in 0..<corners {
                         let c = Int(idx[i])
-                        if c >= points || (i < surfaceCorners && (verts[c].x > 32767 || verts[c].y > 32767)) { valid = false; return }
+                        if c >= points || (i < surfaceCorners || i >= skirtEnd) && (verts[c].x > 32767 || verts[c].y > 32767) { valid = false; return }
                     }
                 }
             } else {
                 blob.read(3, as: UInt32.self) { idx in
                     for i in 0..<corners {
                         let c = Int(idx[i])
-                        if c >= points || (i < surfaceCorners && (verts[c].x > 32767 || verts[c].y > 32767)) { valid = false; return }
+                        if c >= points || (i < surfaceCorners || i >= skirtEnd) && (verts[c].x > 32767 || verts[c].y > 32767) { valid = false; return }
                     }
                 }
             }
         }
         guard valid else { return nil }
-        let sheet = LandSheet(baked: key, blob: blob, low: head[0], range: head[1], parts: parts, points: points, corners: corners, short: short, squares: squares)
+        let sheet = LandSheet(baked: key, blob: blob, low: head[0], range: head[1], parts: parts, points: points, corners: corners, short: short, squares: squares, lidSquares: lidSquares, lidPoint: lidPoint)
         return BakedMeta(low: head[0], range: head[1], points: points, corners: corners, short: short, aboveLevel: aboveLevel,
                          steps: LandSheet.Steps(usual: head[4], most: head[5], edge: head[6]), parts: parts, sheet: sheet)
     }
@@ -543,23 +553,25 @@ final class LandStore {
     @concurrent private nonisolated static func copy(_ sheet: LandSheet, _ aboveSlot: LandSlot?, _ to: Memory, shelf: TileShelf?, key: TileKey, aboveLevel: Int) async -> LandSheet.Steps {
         sheet.blob.read(3, as: UInt8.self) { to.triangles.copyMemory(from: $0.baseAddress!, byteCount: $0.count) }
         let steps = sheet.write(to: to.vertices, above: aboveSlot?.sheet)
-        if let shelf {
-            var w = TileBlob.Writer()
-            w.add([sheet.low, sheet.range, Float(sheet.points), Float(sheet.corners), steps.usual, steps.most, steps.edge, Float(sheet.squares), Float(aboveLevel), 0])
-            w.add(sheet.parts)
-            w.add(Array(UnsafeBufferPointer(start: to.vertices, count: sheet.points)))
-            sheet.blob.read(3, as: UInt8.self) { w.add(Array($0)) }
-            if sheet.isBaked {
-                sheet.blob.read(4, as: UInt32.self) { w.add(Array($0)) }
-                sheet.blob.read(5, as: UInt32.self) { w.add(Array($0)) }
-            } else {
-                w.add(sheet.starts)
-                w.add(sheet.touching)
-            }
-            if let baked = try? w.blob() { shelf.writeAsync(key, baked) }
-        }
+        if let shelf, let baked = try? bake(sheet, to.vertices, steps, aboveLevel: aboveLevel) { shelf.writeAsync(key, baked) }
         return steps
     }
+
+    /// The file of a tile as the graphics chip has it (`land-gpu`): head, parts, vertices, corners, and the two grids that find a place on it.
+    nonisolated static func bake(_ sheet: LandSheet, _ vertices: UnsafePointer<LandVertex>, _ steps: LandSheet.Steps, aboveLevel: Int) throws -> TileBlob {
+        var w = TileBlob.Writer()
+        w.add([sheet.low, sheet.range, Float(sheet.points), Float(sheet.corners), steps.usual, steps.most, steps.edge, Float(sheet.squares), Float(aboveLevel), Float(sheet.lidSquares), Float(sheet.lidPoint), 0])
+        w.add(sheet.parts)
+        w.add(Array(UnsafeBufferPointer(start: vertices, count: sheet.points)))
+        sheet.blob.read(3, as: UInt8.self) { w.add(Array($0)) }
+        for grid in [sheet.grid, sheet.lidGrid] {
+            w.add(grid.starts)
+            w.add(grid.touching)
+        }
+        return try w.blob()
+    }
+    /// The tile in such a file; nil: it is damaged.
+    nonisolated static func unbake(_ key: TileKey, _ blob: TileBlob) -> LandSheet? { parseBaked(key, blob)?.sheet }
 
     /// Gives back the tiles that were of no use for longest, down to so many bytes: never one of the last frames, never one with a loaded descendant (or an ancestor of `keeping`).
     /// - Parameter all: also the last frames', but for the overview in the app
