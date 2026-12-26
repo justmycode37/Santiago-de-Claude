@@ -17,7 +17,7 @@ export const DIST = path.join(ROOT, 'dist');
 export const SRC = path.join(ROOT, 'src');
 export const STATIC_DIRS = [
   'icons', 'event-images', 'stop-images', 'stations3d', 'models',
-  'map-places', 'bridges', 'ski', 'mtb', 'profile-website', 'preview', 'explore',
+  'map-places', 'bridges', 'ski', 'mtb', 'profile-website', 'preview', 'explore', 'vehicles3d', 'landmarks3d',
 ];
 const ENTRIES = ['src/main.ts', 'src/pages/scan-bench.ts', 'src/pages/station3d-solid.page.ts'];
 const SCRIPTS = ['src/translate.ts'], SERVICE_WORKER = 'src/sw/sw.ts';
