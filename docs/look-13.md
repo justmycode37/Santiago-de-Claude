@@ -30,6 +30,8 @@ loaded (`src/inline/look.ts` sets `<html data-look="13">` and adds `shell.css`; 
   18, 20, 22, 24, 26, 28, 30). The curve lies within 0.1 px on the iPhone's; without `corner-shape` it is the plain radius.
   Capsules and circles keep their `border-radius`.
 - **Type**: `font: 600 var(--type-20);` gives the iPhone's size and line height (34, 28, 22, 20, 17, 15, 13, 12).
+- **Keys** on a desktop (`keys.ts`): 1, 2, 3 for the pages, `/` for the search; on a card of Now (`now-cards.ts`) P pins it, Delete
+  or Backspace removes it.
 - **Greys**: `--l-tile`, `--l-quiet`, `--l-chosen`, `--l-line`, `--l-small` (second text), `--l-faint` (third), `--l-fill`,
   `--l-fill-soft`. Red `--l-alert` and orange `--l-warn` only for late, cancelled, tight.
 - **Symbols**: `src/shell/icons.ts`, drawn for the web. Apple's own may not be used here.
