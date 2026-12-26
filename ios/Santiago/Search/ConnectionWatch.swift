@@ -14,7 +14,7 @@ final class ConnectionWatch {
     init() {
         monitor.pathUpdateHandler = { [weak self] path in
             let online = path.status != .unsatisfied, constrained = path.isConstrained
-            Task { @MainActor in if let self, !isTold { changed(online, constrained) } }
+            Task { @MainActor in if let self, !self.isTold { self.changed(online, constrained) } }
         }
         monitor.start(queue: DispatchQueue(label: "santiago.connection"))
     }
