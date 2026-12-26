@@ -1045,9 +1045,10 @@ struct TunnelTests {
         // Only as far as it is so: a tube is under the outer part of its right side, and beside that the wall goes down as elsewhere.
         let part = try walls(Front(lat: 46.8 - 10 * north, lon: 8.2 + 6.5 * east, sea: 693.2, side: 3, wings: []))
         #expect(abs(part.at(2.6...3.75) - 698.4) < 0.06 && abs(part.at(3.65...6.05) - 699.25) < 0.08 && abs(part.end(6) - 699.25) < 0.08, "\(part.at(2.6...3.75)), \(part.at(3.65...6.05)), \(part.end(6))")
-        // Nor does that keep it up beside a lower way on the same side (which is lower from 3 m beside it on).
+        // Nor does that keep it up beside a lower way on the same side: that part goes down for it, and to its end, also what is further than 3 m from it: at the Langstrasse the land was still low there, and one saw the sky in a corner.
         let both = try walls(Front(lat: 46.8 - 10 * north, lon: 8.2 + 0.5 * east, sea: 693.2, side: 3, wings: []), Front(lon: 8.2 + 10 * east, sea: 698, side: 3, wings: []))
-        #expect(abs(both.at(2.6...3.35) - 699.25) < 0.08 && abs(both.at(3.25...4.35) - 698.4) < 0.06 && abs(both.at(4.25...6.05) - 696.4) < 0.06, "\(both.at(2.6...3.35)), \(both.at(3.25...4.35)), \(both.at(4.25...6.05))")
+        #expect(abs(both.at(2.6...3.35) - 699.25) < 0.08 && abs(both.at(3.25...3.65) - 698.4) < 0.06 && abs(both.at(3.55...6.05) - 696.4) < 0.06, "\(both.at(2.6...3.35)), \(both.at(3.25...3.65)), \(both.at(3.55...6.05))")
+        #expect(abs(try walls(Front(lon: 8.2 + 11.5 * east, sea: 698, side: 3, wings: [])).side(3.6) - 696.4) < 0.06)
         // A crown that comes up to the floor does not lift it over that.
         let close = try walls(Front(lat: 46.8 - 10 * north, lon: 8.2 + 4 * east, sea: 694.2, side: 3, wings: []))
         #expect(abs(close.at(2.6...6.05) - 699.9) < 0.06, "\(close.at(2.6...6.05))")

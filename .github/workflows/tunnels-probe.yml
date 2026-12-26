@@ -1,0 +1,24 @@
+name: Tunnels, probe
+
+# The land's cuts and the tunnels' file, compiled and tested without a Mac (throwaway).
+on:
+  push:
+    branches: [ios3/tunnels-try]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tunnels-probe
+  cancel-in-progress: true
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    container: swift:6.2-noble
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - run: apt-get update -qq && apt-get install -yqq zlib1g-dev >/dev/null
+      - run: swift test --filter probe 2>&1 | grep "error:\|tunnels:\|Test run" | cut -c1-900
+        shell: bash
