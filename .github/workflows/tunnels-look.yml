@@ -1,0 +1,27 @@
+name: Tunnels, look
+
+# The land's cuts and the tunnels' file, compiled and tested without a Mac (throwaway).
+on:
+  push:
+    branches: [ios3/tunnels-try]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tunnels-look
+  cancel-in-progress: true
+
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    container: swift:6.2-noble
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - run: apt-get update -qq && apt-get install -yqq zlib1g-dev python3-numpy >/dev/null
+      - run: set -o pipefail; swift run Look 2>&1 | grep "error:\|triangles\|no tile" | cut -c1-900; python3 rays.py
+        shell: bash
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: look, path: out, retention-days: 2 }

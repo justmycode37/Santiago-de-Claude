@@ -965,6 +965,23 @@ struct TunnelTests {
         let beside = SIMD2(max(0, r.west - own.x, own.x - r.east), max(0, r.north - own.y, own.y - r.south)) / own.metre
         return LandTests.tile(k[0] > 16 && simd_length(beside) < 30 ? 64 : 4, low: 690, high: 710) { x, y in height(SIMD2(r.west + x * r.width - own.x, own.y - (r.south - y * r.height)) / own.metre) }
     }
+    /// (Only on the throwaway branch.)
+    @Test func probe() throws {
+        let index = try #require(Self.whole), file = index.file
+        for which in [0, 4, 5] {
+            let n = file.fronts.indices.min { Self.number(which, file, file.fronts[$0]) < Self.number(which, file, file.fronts[$1]) }!, f = file.fronts[n], m = try built(index, n, over: 6).mesh, r = LandGrid.rect(LandGrid.key(17, f.place)), own = LocalFrame(f.place)
+            print("tunnels: front \(n), \(f.place), hidden \(m.drawn)..<\(m.parts[16].first)")
+            for t in stride(from: m.drawn, to: Int(m.parts[16].first), by: 3) {
+                let c = (0..<3).map { m.points[Int(m.triangles[t + $0])] }
+                let p = c.map { q -> String in
+                    let e = SIMD2((r.west + Double(q.x) / 32767 * r.width - own.x) / own.metre, (own.y - r.north - Double(q.y) / 32767 * r.height) / own.metre)
+                    func two(_ v: Double) -> Double { (v * 100).rounded() / 100 }
+                    return "(\(two(simd_dot(e, f.right))) \(two(simd_dot(e, f.inward))) \(two(Double(m.low) + Double(q.h) / 65535 * Double(m.range) - f.sea)) w\(q.wall))"
+                }
+                print("tunnels:   \(p.joined(separator: " "))")
+            }
+        }
+    }
 }
 
 private extension LocalFrame {
