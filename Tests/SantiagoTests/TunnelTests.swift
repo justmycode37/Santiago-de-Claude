@@ -1051,6 +1051,16 @@ struct TunnelTests {
         }
     }
 
+    /// But the Gotthard's road tunnel is one tube for both, and has one wide mouth at Göschenen; so has the Vedeggio–Cassarate.
+    @Test func oneTubeForBothHasOneMouth() throws {
+        let file = try #require(Self.whole).file
+        for (lat, lon) in [(46.67170, 8.59246), (46.03061, 8.96684)] {
+            let at = LocalFrame(CLLocationCoordinate2D(latitude: lat, longitude: lon))
+            let some: [Double] = file.fronts.filter { simd_length(at.metres($0.place)) < 12 }.flatMap { f in file.holes[f.holes].map(\.wide) }
+            #expect(some.count == 1 && some[0] > 15 && some[0] < 20.5, "\(lat), \(lon): \(some)")
+        }
+    }
+
     /// For the same reason the outer edge of a motorway's gallery was found only here and there: at Wassen the A2's was in pieces, with holes in the roof between them.
     @Test func aMotorwaysGalleryIsWhole() throws {
         let file = try #require(Self.whole).file, at = LocalFrame(CLLocationCoordinate2D(latitude: 46.71645, longitude: 8.61389))
