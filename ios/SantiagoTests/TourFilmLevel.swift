@@ -27,7 +27,7 @@ import simd
         if land.version != version { (version, plane) = (land.version, fit(box, frame, land)) }
         guard let k = plane?.map({ Float($0) }) else { return nil }
         let p = f.place(frame)
-        return Shape(from: SIMD4(p.offset, p.scale), axis: SIMD4(SIMD2<Float>(axis.along), SIMD2<Float>(axis.right)), box: SIMD4<Float>(box.map { Float($0) }), a: SIMD4(k[0], k[1], k[2], k[3]), b: SIMD4(k[4], k[5], p.rise, 1))
+        return Shape(from: SIMD4(p.offset, p.scale), axis: SIMD4<Float>(lowHalf: SIMD2<Float>(axis.along), highHalf: SIMD2<Float>(axis.right)), box: SIMD4<Float>(box.map { Float($0) }), a: SIMD4(k[0], k[1], k[2], k[3]), b: SIMD4(k[4], k[5], p.rise, 1))
     }
 
     /// The least squares through all heights in the square, again and again without those that lie far off: the holes, and what is no ground.
