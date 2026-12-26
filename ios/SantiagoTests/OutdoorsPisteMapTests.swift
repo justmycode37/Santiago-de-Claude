@@ -116,6 +116,18 @@ final class OutdoorsLiftBusynessTests: XCTestCase {
         XCTAssertEqual(LiftRadar.match([express], theirs), [nil], "nothing says that it goes to Furi")
     }
 
+    /// In Zermatt itself: the old cable car to Furi is closed, and the station is not, as the gondola beside it goes.
+    func testTheStationStaysOpenBesideAClosedLift() throws {
+        let area = try SportParsing.area(RepoFiles.data("ski/zermatt-breuil-cervinia.json"), id: "zermatt-breuil-cervinia", sport: .ski)
+        var furi = Array(theirs.prefix(2))
+        furi[1].status = "closed"
+        let match = LiftRadar.match(area.lifts, furi), open = match.map { $0.map { furi[$0].status == "open" } }
+        XCTAssertEqual(match.indices.filter { match[$0] == 0 }.map { area.lifts[$0].name }, ["Matterhorn Express 1"])
+        let i = try XCTUnwrap(area.lifts.firstIndex { $0.name == "Zermatt - Furi" }), old = area.lifts[i]
+        XCTAssertEqual(open[i], false)
+        XCTAssertFalse(SkiDay.isShut(area, .init(lift: i, name: old.name, kind: old.kind, at: old.bottom, km: 1), open: open))
+    }
+
     func testTheResortsOfAnArea() {
         func resort(_ id: String, _ lat: Double, _ lon: Double, area: String? = nil, country: String = "ch") -> LiftRadar.Resort { .init(id: id, country: country, at: Out.p(lon, lat), area: area) }
         let all = [resort("adelboden", 46.49, 7.56, area: "adelboden-lenk"), resort("zermatt", 46.02, 7.75), resort("saas-fee", 46.11, 7.93), resort("cervinia", 45.94, 7.63, country: "it"), resort("near", 45.99, 7.85)]
