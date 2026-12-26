@@ -2,7 +2,8 @@
 import { distM } from '../geo.ts';
 import { fold } from '../search-history.ts';
 import { fromSwiss, nextDay, swissDate, swissHm, swissParts } from '../swiss-time.ts';
-import type { LineMode } from '../app/journey-steps.ts';
+/** What one rides (src/app/journey-steps.ts's, without its whole module). */
+export type LineMode = 'train' | 'tram' | 'bus' | 'boat' | 'cable';
 import { invitation, type Data, type Hike, type Trip } from './data.ts';
 import { daylight, type Daylight } from './daylight.ts';
 import { askVisit, type Visit } from './visit.ts';

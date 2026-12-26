@@ -199,6 +199,7 @@ export function start(host: HTMLElement) {
   };
   host.addEventListener('scroll', (e) => { if (!(e instanceof CustomEvent)) under(); }, { passive: true });
   document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !e.defaultPrevented && stack.length && currentPage() === 'explore' && !root.hasAttribute('data-busy')) return void over.querySelector<HTMLElement>('.ex-back')?.click();
     if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !e.altKey && !e.metaKey && !e.ctrlKey && !e.defaultPrevented && document.activeElement === document.body && isShown()) cover.by(e.key === 'ArrowRight' ? 1 : -1);
   });
   const again = () => { run?.abort(); if (isShown()) void choose(); };

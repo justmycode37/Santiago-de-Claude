@@ -1,9 +1,8 @@
 // The words of Explore, the iPhone app's own. A line is made of pieces: a text is translated by the page (src/translate.ts), a name ({ name }) never is.
 import { fmtDist } from '../util.ts';
 import { nextDay, swissDate, swissHm, swissParts } from '../swiss-time.ts';
-import type { LineMode } from '../app/journey-steps.ts';
 import { hikeTitle, type Data, type Hike } from './data.ts';
-import { keyOf, otherDay, snowFree, takes, type Suggestion } from './rules.ts';
+import { keyOf, otherDay, snowFree, takes, type LineMode, type Suggestion } from './rules.ts';
 import type { Pick } from './photos.ts';
 export type Piece = string | { name: string };
 export type Line = Piece[];
