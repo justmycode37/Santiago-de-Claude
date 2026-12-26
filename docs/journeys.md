@@ -19,6 +19,7 @@ The one place that knows where the engine is and whether it is up.
   RESOURCE_EXHAUSTED, INTERNAL, UNKNOWN …) marks the engine down; any answer, a refusal included, marks it up. Nothing is held back while it is down: each
   caller asks at its own pace (live trips every 30 s, vehicles every 15 s, Scan every 15 s, the meta every 30 s while
   it is not known), so every attempt is a real request.
+  A time limit that fires late means that the page stood still: an answer that came meanwhile gets a second to be read (`limit()`).
 - **Features.** `GetMeta` is asked once the engine answers; `KANTE.has('stream' | 'due' | …)` reads its list.
 - **Errors.** Every call returns the engine's answer (a message of `src/gen/`) or throws a `KanteError` whose
   `reason` is `off`, `down` or `refused`, with the gRPC `code`. Only the statuses that say no to the request
