@@ -387,6 +387,9 @@
   :root[data-look] .look-shell .look-plus::before { transition: opacity .2s ease !important; }
 }
 
+/* Settings: what only the old look has */
+:root[data-look] .set-row:has([data-setting="alternativeSettings"]) { display: none; }
+
 /* The tour (onboarding.css) and the message that the page did not come (index.html), in the same colours */
 :root[data-look][data-theme] .ob { --sp-bg: var(--l-page); --sp-card: var(--l-tile); --ob-dim: var(--l-small); --ob-art: var(--l-tile); --ob-art-2: var(--l-chosen); --you: var(--l-accent); }
 :root[data-look] .ob :is(.a-case, .a-stop, .a-chev) { stroke: var(--l-page); }

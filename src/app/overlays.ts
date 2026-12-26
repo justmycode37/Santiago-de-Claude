@@ -312,6 +312,8 @@ export function startMapView() {
   (window.matchMedia as typeof matchMedia | undefined)?.('(prefers-color-scheme: dark)')
     .addEventListener('change', (e) => !themeChoice() && setTheme(e.matches ? 'dark' : 'light', false));
 }
+/** The old look's bar in place of its menu; the new look has tabs of its own there. */
+const barOn = () => !look13 && SETTINGS.prefs().alternativeSettings;
 export function start() {
   const chooseView = (view: MapView) =>
     setMapView(view).catch(() => showToast(view === 'satellite' ? 'The satellite view could not be loaded.' : 'The map could not be loaded.'));
@@ -321,7 +323,7 @@ export function start() {
     select: (t) => (t === 'settings' ? openSettings() : (t !== 'topics' && t !== mapView && chooseView(t), SETTINGS.close(), setMenu(t === 'topics'))),
   });
   function layout() {
-    const bar = SETTINGS.prefs().alternativeSettings;
+    const bar = barOn();
     settle();
     document.body.classList.toggle('map-bar', bar);
     for (const [k, v] of [['aria-label', bar ? 'Maps' : 'More'], ['aria-describedby', bar ? 'setBarD' : null], ['aria-controls', bar ? topics.id : null]] as const)
@@ -347,7 +349,7 @@ export function start() {
   SETTINGS.onChange((patch) => ('alternativeSettings' in patch && layout(), vehUpdate(), refreshOverlays()));
   SETTINGS.onOpen(settle);
   SETTINGS.onClose((ch) => (settle(), journey.conn && renderFoot(),
-    ch && journey.dest ? (planChanged(), startJourney(journey.dest, true)) : (SETTINGS.prefs().alternativeSettings ? settingsBtn : menuBtn).focus()));
+    ch && journey.dest ? (planChanged(), startJourney(journey.dest, true)) : (look13 ? document.querySelector<HTMLElement>('.look-menu-btn') ?? menuBtn : barOn() ? settingsBtn : menuBtn).focus()));
   startTopics();
   syncButton();
   let styled: MapOverlay[] = [];
