@@ -335,7 +335,9 @@ export function tripPoint(
 export const legNow = (starts: (number | null)[], now: number) =>
   starts.reduce<number>((n, s, x) => (x > 0 && s != null && now >= s ? x : n), 0);
 // Live vehicle fleet dimensions & spacing layout (folded from live-layout.ts)
-export interface Make { parts: number[]; width: number; cabs: 1 | 2; gap: number; rail: boolean; road: boolean; doors?: number[] }
+export interface Make { parts: number[]; width: number; cabs: 1 | 2; gap: number; rail: boolean; road: boolean; doors?: number[]; looks?: Look[]; facesUp?: boolean; hangs?: boolean }
+/** Which model a part is (src/app/fleet.ts): `turned`: its rear runs ahead; `joined`: one can walk on into the next. */
+export interface Look { car: number; turned: boolean; width: number; height: number; joined: boolean }
 export type LayoutVehicle = KanteVehicleHop & { tripId: string; serviceDate: string; line: Partial<Line>; t: number };
 type Base<V extends LayoutVehicle> = { i: number; k: string; v: V; s: KanteShownVehicle<V>; make: Make };
 type Placed<V extends LayoutVehicle> = Base<V> & { cars: [LngLat, LngLat][] | null; tunnel: boolean[]; u: number; ends?: (TunnelSpot | null)[] | null };
@@ -387,6 +389,8 @@ export const lengthOf = (m: Make) => m.parts.reduce((a, x) => a + x, 0) + m.gap 
 const KY = M_PER_DEG, LANE_SIDE_M = 1.5, SAME_WAY = 0.9, ROOM_M = 2, MOVE_UP = 6, GLIDE_UP_S = 3, LOOK_M = 60, HOLD_BRAKE = 1.2, HOLD_ACCEL = 1.2;
 export class VehicleLayout<V extends LayoutVehicle> {
   depths = false;
+  /** How large and of what a vehicle is: the new look has the real ones. */
+  makes: (v: V, at: LngLat) => Make = (v) => makeOf(v.line);
   readonly shown = new Map<string, KanteShownVehicle<V>>();
   private held = new Map<string, { back: number; ll: LngLat; u: number; inset: number }>();
   private order = new Map<string, string>();
@@ -407,7 +411,7 @@ export class VehicleLayout<V extends LayoutVehicle> {
     const dt = Number.isFinite(this.lastMs) ? clamp((ms - this.lastMs) / 1000, 0, 1) : 0;
     this.lastMs = ms;
     const items = list.flatMap<Item<V>>((v, i) => {
-      const k = VehicleLayout.key(v), s = this.shown.get(k), make = s && makeOf(v.line), len = make ? lengthOf(make) : 0;
+      const k = VehicleLayout.key(v), s = this.shown.get(k), make = s && this.makes(v, s.ll), len = make ? lengthOf(make) : 0;
       const d = s && make && drawn(s.ll, v, make, len / 2 + 10);
       if (!s || !make || !d) return [];
       const body = KANTE_LIVE.bodyAt(s.rec, s.f, len, s.prev, 0), p = body && body.length > 1 ? body[0] : null, q = p && body![body!.length - 1];
