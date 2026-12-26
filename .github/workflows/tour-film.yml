@@ -18,8 +18,9 @@ env:
 
 jobs:
   stills:
-    runs-on: macos-26
-    timeout-minutes: 60
+    # (Intel's have a queue of their own, a shorter one)
+    runs-on: macos-26-intel
+    timeout-minutes: 90
     steps:
       # (the Macs are often busy for long: what is drawn is the branch as it is once it is this run's turn)
       - uses: actions/checkout@v7
@@ -30,7 +31,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ~/film/santiago-logic-*
-          key: tour-film-tool-${{ hashFiles('ios/Santiago/**/*.swift', 'ios/SantiagoShared/**/*.swift', 'ios/SantiagoTests/*.swift', 'ios/scripts/test-logic.sh') }}
+          key: tour-film-tool-${{ runner.arch }}-${{ hashFiles('ios/Santiago/**/*.swift', 'ios/SantiagoShared/**/*.swift', 'ios/SantiagoTests/*.swift', 'ios/scripts/test-logic.sh') }}
       - if: steps.tool.outputs.cache-hit != 'true'
         run: time ios/scripts/test-logic.sh --filter TourFilmTests || { tail -60 ~/film/santiago-logic-*/test.log; exit 1; }
       - uses: actions/cache@v6
