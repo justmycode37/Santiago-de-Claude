@@ -31,10 +31,11 @@ final class OnboardingTests: XCTestCase {
 
     func testTheGuideCountsDownToThePlatform() {
         let walk = TourReel.span(of: .walk)!, times = Array(stride(from: walk.lowerBound, to: walk.upperBound, by: 1.0 / 30)), metres = times.map(TourReel.metres)
-        XCTAssertEqual(metres.first, 180)
-        XCTAssertEqual(metres.last, 20)
+        XCTAssertEqual(metres.first, 170)
+        XCTAssertEqual(metres.last, 0)
         XCTAssertEqual(metres, metres.sorted(by: >), "never back")
         XCTAssertTrue(metres.allSatisfy { $0.truncatingRemainder(dividingBy: 10) == 0 })
+        XCTAssertEqual(times.filter { TourReel.card(at: $0) == .way }.map(TourReel.metres).min(), 30, "nearer than that one is there, as on a real way")
         XCTAssertEqual(times.map(TourReel.card).reduce(into: [TourCard]()) { if $0.last != $1 { $0.append($1) } }, TourCard.allCases)
     }
 

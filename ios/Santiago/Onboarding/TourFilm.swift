@@ -8,7 +8,7 @@ import SwiftUI
 final class TourFilm {
     /// What the guide says now, and how many metres it still is.
     private(set) var card = TourCard.way
-    private(set) var metres = TourReel.way.from
+    private(set) var metres = TourReel.way
     private(set) var shot = TourShot.bern
     private(set) var isPlaying = false
     /// The page's part of it has come to its end.

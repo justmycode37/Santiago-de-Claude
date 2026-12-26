@@ -50,12 +50,11 @@ nonisolated enum TourReel {
 
     // MARK: On foot
 
-    /// Metres still to go where the walk begins and where one is on the platform, and how long one stands there before the shot is over.
-    static let way = (from: 180.0, to: 20.0), stands = 1.4
-    static func card(at t: Double) -> TourCard { t < end(of: .walk) - stands ? .way : .platform }
+    /// How long the way to the platform is, and after how many seconds of the shot one is there: the film's dot goes at an even speed.
+    static let way = 165.0, walks = 6.6
+    private static func left(at t: Double) -> Double { way * (1 - min(max((t - start(of: .walk)) / walks, 0), 1)) }
+    /// Nearer than 30 m the guide says that one is there, as on a real way (`TripFollower.boarding`).
+    static func card(at t: Double) -> TourCard { left(at: t) < 30 ? .platform : .way }
     /// To ten metres, as the guide says it.
-    static func metres(at t: Double) -> Double {
-        let done = min(max((t - start(of: .walk)) / (TourShot.walk.seconds - stands), 0), 1)
-        return ((way.from + (way.to - way.from) * done) / 10).rounded() * 10
-    }
+    static func metres(at t: Double) -> Double { (left(at: t) / 10).rounded() * 10 }
 }
