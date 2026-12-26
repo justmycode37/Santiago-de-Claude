@@ -43,34 +43,3 @@ enum MapStyle: String {
     /// The tiles seen lately stay on the phone, up to this much.
     static let kept: UInt = 300_000_000
 }
-
-extension MapStyle {
-    /// The style's own areas, lines and names over a land of three shapes, all at every zoom, with nothing to fetch. MapLibre makes a program for each set of
-    /// properties that depend on what is drawn: who draws this has the ground's own ones made (`MapWarmUp`). Not those of its photos and patterns.
-    nonisolated static func toPrepare(_ json: Data) -> Data? {
-        guard var style = (try? JSONSerialization.jsonObject(with: json)) as? [String: Any], let layers = style["layers"] as? [[String: Any]] else { return nil }
-        style["layers"] = layers.compactMap { layer -> [String: Any]? in
-            var layer = layer, layout = layer["layout"] as? [String: Any] ?? [:]
-            let paint = layer["paint"] as? [String: Any] ?? [:]
-            switch layer["type"] as? String {
-            case "background": return layer
-            case "fill", "line": guard paint["fill-pattern"] == nil, paint["line-pattern"] == nil else { return nil }
-            case "symbol":
-                guard layout["text-field"] != nil else { return nil }
-                layout["icon-image"] = nil
-                // (iOS draws this one itself; the letters of others would come from the network)
-                layout["text-field"] = "\u{4E2D}"
-                (layout["text-allow-overlap"], layout["text-ignore-placement"]) = (true, true)
-            default: return nil
-            }
-            for k in ["source-layer", "filter", "minzoom", "maxzoom"] { layer[k] = nil }
-            (layer["source"], layer["layout"]) = ("land", layout)
-            return layer
-        }
-        func shape(_ type: String, _ at: [Any]) -> [String: Any] { ["type": "Feature", "properties": [String: Any](), "geometry": ["type": type, "coordinates": at] as [String: Any]] }
-        let shapes = [shape("Polygon", [[[-1, -1], [1, -1], [1, 1], [-1, 1], [-1, -1]]]), shape("LineString", [[-1, 0], [1, 0]]), shape("Point", [0, 0])]
-        style["sources"] = ["land": ["type": "geojson", "data": ["type": "FeatureCollection", "features": shapes] as [String: Any]] as [String: Any]]
-        (style["sprite"], style["glyphs"]) = (nil, nil)
-        return try? JSONSerialization.data(withJSONObject: style)
-    }
-}
