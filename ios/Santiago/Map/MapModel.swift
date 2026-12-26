@@ -103,13 +103,14 @@ final class MapModel {
     var showsJourney = false
     /// Why nothing of the map can be seen: another page is on show, or the camera, a station in 3D or a piste map lies over the whole screen, which need the
     /// phone for themselves.
-    enum Away { case no, page, under }
+    nonisolated enum Away: Sendable { case no, page, under }
     /// The shell sets it.
     var away = Away.no {
         didSet {
             guard away != oldValue else { return }
             if away == .no { looksAtMap() }
             host?.awayChanged()
+            host?.sightChanged()
         }
     }
     var isAway: Bool {
@@ -120,7 +121,7 @@ final class MapModel {
     var isAsleep = false { didSet { if isAsleep != oldValue { host?.sightChanged() } } }
     /// The app is in the background (a followed trip goes on there). `MapHost` says so.
     var isBehind = false { didSet { if isBehind != oldValue { host?.sightChanged() } } }
-    var isSeen: Bool { !isCovered && !isAsleep && !isBehind }
+    var isSeen: Bool { !isCovered && !isAway && !isAsleep && !isBehind }
 
     /// Goes on once the map is seen (at once when it is), or the task is cancelled.
     func comesInSight() async {
@@ -440,7 +441,9 @@ final class MapModel {
         keeper.place(c, speed: speed)
         if Date().timeIntervalSince(savedAt) > 30 {
             savedAt = Date()
-            defaults.set([(c.latitude * 1e4).rounded() / 1e4, (c.longitude * 1e4).rounded() / 1e4], forKey: Self.placeKey)
+            let rounded = CLLocationCoordinate2D(latitude: MapSnapshotMeta.roundCoord(c.latitude), longitude: MapSnapshotMeta.roundCoord(c.longitude))
+            defaults.set([rounded.latitude, rounded.longitude], forKey: Self.placeKey)
+            start = (rounded, 15)
         }
     }
 
@@ -466,8 +469,13 @@ final class MapModel {
     /// Opt-in sliced mount behind Now (set by `RootView`): yields between view creation, style load, layer attach, and 3D world init
     /// so no main-thread slice stalls Now; `promoteForTap()` cancels sleeps immediately when the user taps Map.
     @ObservationIgnored var prepareInSlices = false
+    /// Whether the map's last picture may be kept on this device (follows the same settings as the departures).
+    @ObservationIgnored var keepsSnapshot: () -> Bool = { false }
 
-    func promoteForTap() { host?.promoteForTap() }
+    func promoteForTap() {
+        MapWarmUp.cancelColdPrewarm()
+        host?.promoteForTap()
+    }
 
     /// The map view, made when it is first shown and kept.
     @ObservationIgnored private var host: MapHost?

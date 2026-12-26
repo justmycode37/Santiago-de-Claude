@@ -245,7 +245,7 @@ def run_once(sim, app_path, extra_args=None, install=True, warmup_after_install=
     data = container_dir(sim)
     if cold:
         clear_caches(data)
-        import_defaults(sim, data, warm_defaults_path, delete_keys=["santiago.map.warm", "santiago.world.ahead"])
+        import_defaults(sim, data, warm_defaults_path, delete_keys=["santiago.map.warm", "santiago.map.cold-warm", "santiago.world.ahead"])
     else:
         if warm_defaults_path is not None:
             import_defaults(sim, data, warm_defaults_path)

@@ -64,14 +64,16 @@ final class NowStore {
     /// Neither, or which of the two is still to be set.
     var missing: [SavedRole] { [.home, .work].filter { search.saved.get($0) == nil } }
 
+    #if DEBUG
     @ObservationIgnored private(set) var hydrationCount = 0
+    #endif
 
     /// Populates cached cards synchronously before the first frame from what is kept on the device.
     func hydrate() {
         #if DEBUG
         if isStandIn { return }
-        #endif
         hydrationCount += 1
+        #endif
         update(inOrder: true)
     }
 

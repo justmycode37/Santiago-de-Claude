@@ -82,30 +82,259 @@ struct MapHostTests {
         #expect(abs(model.zoom - 15) < 0.05)
     }
 
+    private static func seedSnapshot(for m: MapModel, size: CGSize, style: MapStyle? = nil) -> MapStyle {
+        let traits = UITraitCollection.current
+        let textScale = min(max(UIFontMetrics(forTextStyle: .caption1).scaledValue(for: 100, compatibleWith: traits) / 100, 0.9), 1.5)
+        let theme = MapTheme(dark: traits.userInterfaceStyle == .dark, satellite: m.style == .satellite, textScale: textScale, strong: MapModel.has3D && traits.accessibilityContrast == .high)
+        let s = style ?? MapStyle(theme)
+        let pitch = m.in3D ? MapTilt().pitch(at: m.start.zoom) : 0
+        let meta = MapSnapshotMeta(
+            style: s.rawValue, in3D: m.in3D,
+            lat: MapSnapshotMeta.roundCoord(m.start.center.latitude),
+            lon: MapSnapshotMeta.roundCoord(m.start.center.longitude),
+            zoom: m.start.zoom, heading: 0, pitch: pitch,
+            width: size.width, height: size.height,
+            insetTop: m.insets.top, insetLeft: m.insets.left, insetBottom: m.insets.bottom, insetRight: m.insets.right,
+            language: AppText.language.code, strong: theme.strong, textScale: Double(theme.textScale),
+            savedAt: Date().timeIntervalSince1970
+        )
+        let img = UIGraphicsImageRenderer(size: CGSize(width: 16, height: 16)).image { ctx in
+            UIColor.systemGreen.setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: 16, height: 16))
+        }
+        MapSnapshot.storeForTest(image: img, meta: meta)
+        return s
+    }
+
     /// A camera wish made before the map view is created at all is carried out on the map's very first layout/frame,
-    /// including under sliced mount (`prepareInSlices`), without showing a stale snapshot of `start`.
-    @Test func cameraAskedBeforeMapIsMadeOpensThereOnFirstFrame() {
+    /// including under sliced mount (`prepareInSlices`) and both `.no` / `.page`, without showing a seeded snapshot of `start`.
+    @Test(arguments: [MapModel.Away.no, .page]) func cameraAskedBeforeMapIsMadeOpensThereOnFirstFrame(away: MapModel.Away) {
         let name = "map-host-before-made-\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: name)!
-        defer { defaults.removePersistentDomain(forName: name) }
+        defer { defaults.removePersistentDomain(forName: name); MapSnapshot.forgetAll() }
         let m = MapModel(defaults: defaults)
         m.prepareInSlices = true
+        m.away = away
+        let size = CGSize(width: 393, height: 852)
+        let style = Self.seedSnapshot(for: m, size: size)
+        let traits = UITraitCollection.current
+        let textScale = min(max(UIFontMetrics(forTextStyle: .caption1).scaledValue(for: 100, compatibleWith: traits) / 100, 0.9), 1.5)
+        let strong = MapModel.has3D && traits.accessibilityContrast == .high
+        let openPitch = m.in3D ? MapTilt().pitch(at: m.start.zoom) : 0
+        // Sanity check: the seeded snapshot genuinely matches `m.start` so this test fails if pending moves aren't applied before lookup.
+        let seededHit = MapSnapshot.cached(style: style, in3D: m.in3D, center: m.start.center, zoom: m.start.zoom, heading: 0, pitch: openPitch, size: size, insets: m.insets, language: AppText.language.code, strong: strong, textScale: Double(textScale))
+        #expect(seededHit != nil)
+
         let target = Self.c(8.5402, 47.3779) // Zürich HB (far from default Bern)
         m.setCamera(center: target, zoom: 16, duration: 0)
         #expect(m.hasPendingMoves)
 
         let h = m.hostView()
         defer { h.close() }
-        let container = UIView(frame: CGRect(x: 0, y: 0, width: 393, height: 852))
+        let container = UIView(frame: CGRect(origin: .zero, size: size))
         h.view.frame = container.bounds
         container.addSubview(h.view)
         container.layoutIfNeeded()
 
         #expect(h.isReady)
         #expect(!m.hasPendingMoves)
-        #expect(!(h.view.curtain is UIImageView), "must not show a stale start snapshot when opening at a requested camera")
+        #expect(!(h.view.curtain is UIImageView), "must not show a start snapshot when opening at a requested camera")
         #expect(abs(h.frame.center.latitude - target.latitude) < 1e-4 && abs(h.frame.center.longitude - target.longitude) < 1e-4)
         #expect(abs(h.frame.zoom - 16) < 0.05)
+    }
+
+    /// The kept map picture follows the same settings as the departures and is skipped while a journey, route shape, or follower is active, or far from `start`.
+    @Test func keptMapPictureFollowsSettingsAndCleanMapState() async throws {
+        let name = "map-host-snap-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        let folder = FileManager.default.temporaryDirectory.appending(path: "map-host-snap-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { MapSnapshot.forgetAll(in: folder); defaults.removePersistentDomain(forName: name); try? FileManager.default.removeItem(at: folder) }
+
+        let m = MapModel(defaults: defaults)
+        m.in3D = false
+        let h = m.hostView()
+        defer { h.close() }
+        h.snapshotFolder = folder
+        h.dozes = .milliseconds(20)
+        let extra = Layer()
+        m.add(extra)
+        let hostScreen = UIView(frame: CGRect(x: 0, y: 0, width: 393, height: 852))
+        h.view.frame = hostScreen.bounds
+        hostScreen.addSubview(h.view)
+        hostScreen.layoutIfNeeded()
+        let window = UIWindow(windowScene: try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first))
+        window.frame = hostScreen.bounds
+        window.addSubview(hostScreen)
+        window.isHidden = false
+        defer { hostScreen.removeFromSuperview(); window.isHidden = true }
+
+        #expect(await until { h.isReady && !h.isMoving })
+        h.isDrawn = true
+        h.view.lift(immediate: true)
+        let metaURL = folder.appending(path: "\(MapStyle(h.theme).rawValue).json")
+
+        // 1) Settings off (`keepsSnapshot == false`) -> no file written on background or sleep.
+        m.keepsSnapshot = { false }
+        h.wentBehind()
+        h.cameBack()
+        m.away = .page
+        #expect(await until { m.isAsleep })
+        try? await Task.sleep(for: .milliseconds(150))
+        #expect(!FileManager.default.fileExists(atPath: metaURL.path), "must not write a picture when settings disallow it")
+        m.away = .no
+
+        // 2) Journey shown -> no file written.
+        m.keepsSnapshot = { true }
+        m.showsJourney = true
+        h.wentBehind()
+        h.cameBack()
+        try? await Task.sleep(for: .milliseconds(150))
+        #expect(!FileManager.default.fileExists(atPath: metaURL.path), "must not capture a picture while a journey is shown")
+        m.showsJourney = false
+
+        // 3) Route shape shown -> no file written.
+        extra.surface.setShapes([line("route", .journey)])
+        h.wentBehind()
+        h.cameBack()
+        try? await Task.sleep(for: .milliseconds(150))
+        #expect(!FileManager.default.fileExists(atPath: metaURL.path), "must not capture a picture while a route shape is shown")
+        extra.surface.setShapes([])
+
+        // 3b) Following a vehicle/camera owner -> no file written.
+        let follower = NSObject()
+        m.takeCamera(follower) {}
+        h.wentBehind()
+        h.cameBack()
+        try? await Task.sleep(for: .milliseconds(150))
+        #expect(!FileManager.default.fileExists(atPath: metaURL.path), "must not capture a picture while following")
+        m.releaseCamera(follower)
+
+        // 4) Far from `model.start.center` -> no file written.
+        m.setCamera(center: Self.hb, zoom: m.start.zoom, heading: 0, pitch: 0, duration: 0)
+        #expect(await until { !h.isMoving })
+        h.wentBehind()
+        h.cameBack()
+        try? await Task.sleep(for: .milliseconds(150))
+        #expect(!FileManager.default.fileExists(atPath: metaURL.path), "must not capture a picture far from start")
+
+        // 5) Clean map at `model.start` with settings enabled -> file IS written with rounded coordinates.
+        m.setCamera(center: m.start.center, zoom: m.start.zoom, heading: 0, pitch: 0, duration: 0)
+        #expect(await until { !h.isMoving })
+        h.wentBehind()
+        #expect(await until { FileManager.default.fileExists(atPath: metaURL.path) })
+        let data = try Data(contentsOf: metaURL)
+        let saved = try JSONDecoder().decode(MapSnapshotMeta.self, from: data)
+        #expect(abs(saved.lat - MapSnapshotMeta.roundCoord(h.frame.center.latitude)) < 1e-9)
+        #expect(abs(saved.lon - MapSnapshotMeta.roundCoord(h.frame.center.longitude)) < 1e-9)
+        #expect(saved.language == AppText.language.code)
+        #expect(saved.strong == h.theme.strong)
+    }
+
+    /// Tapping Map then leaving the app mid-slice cancels background boot work; returning applies the style once and builds the world once.
+    @Test func slicedTapCancelledInBackgroundResumesOnceOnReturn() async {
+        let name = "map-host-slices-bg-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defer { defaults.removePersistentDomain(forName: name); MapSnapshot.forgetAll() }
+        let m = MapModel(defaults: defaults)
+        m.prepareInSlices = true
+        m.in3D = true
+        m.away = .page
+        let size = CGSize(width: 393, height: 852)
+        _ = Self.seedSnapshot(for: m, size: size)
+
+        let h = m.hostView()
+        defer { h.close() }
+        var worldCount = 0
+        h.makes = { _ in worldCount += 1; return World("w\(worldCount)") }
+        h.isActive = { true }
+        let container = UIView(frame: CGRect(origin: .zero, size: size))
+        h.view.frame = container.bounds
+        container.addSubview(h.view)
+        container.layoutIfNeeded()
+        #expect(h.view.curtain is UIImageView)
+
+        // Tap Map, then immediately leave to background in the middle of the slices.
+        m.away = .no
+        h.wentBehind()
+        try? await Task.sleep(for: .milliseconds(150))
+        #expect(h.styleApplyCount == 0 && worldCount == 0 && h.world == nil, "nothing may be built while in the background")
+
+        // Return to foreground (twice, as UIKit sends willEnterForeground + didBecomeActive).
+        h.cameBack()
+        h.cameBack()
+        #expect(await until { h.world != nil })
+        try? await Task.sleep(for: .milliseconds(100))
+        #expect(h.styleApplyCount == 1 && worldCount == 1, "style applied once, world made once")
+    }
+
+    /// While behind another page (`away = .page`), `isSeen` is false and `comesInSight()` waits until the map is opened.
+    @Test func comesInSightWaitsWhileAwayAndWakesWhenMapOpens() async {
+        let name = "map-host-away-seen-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defer { defaults.removePersistentDomain(forName: name) }
+        let m = MapModel(defaults: defaults)
+        m.away = .page
+        #expect(!m.isSeen)
+        var woke = false
+        let waiter = Task {
+            await m.comesInSight()
+            woke = true
+        }
+        try? await Task.sleep(for: .milliseconds(60))
+        #expect(!woke)
+        m.away = .no
+        await waiter.value
+        #expect(woke && m.isSeen)
+    }
+
+    /// Snapshot curtain lifts immediately on inset change, size change, or style/theme change even while `!styleApplied`.
+    @Test func snapshotCurtainLiftsOnSizeInsetAndStyleChange() {
+        let name = "map-host-curtain-lift-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defer { defaults.removePersistentDomain(forName: name); MapSnapshot.forgetAll() }
+        let size = CGSize(width: 393, height: 852)
+
+        func makeHost() -> (MapModel, MapHost, UIView) {
+            let m = MapModel(defaults: defaults)
+            m.prepareInSlices = true
+            m.in3D = false
+            m.away = .page
+            _ = Self.seedSnapshot(for: m, size: size)
+            let h = m.hostView()
+            let container = UIView(frame: CGRect(origin: .zero, size: size))
+            h.view.frame = container.bounds
+            container.addSubview(h.view)
+            container.layoutIfNeeded()
+            return (m, h, container)
+        }
+
+        // Inset change lifts curtain.
+        do {
+            let (m, h, _) = makeHost()
+            defer { h.close() }
+            #expect(h.view.curtain is UIImageView)
+            m.insets.bottom += 120
+            #expect(!(h.view.curtain is UIImageView))
+        }
+        // Size change lifts curtain.
+        do {
+            let (_, h, container) = makeHost()
+            defer { h.close() }
+            #expect(h.view.curtain is UIImageView)
+            container.frame = CGRect(x: 0, y: 0, width: 852, height: 393)
+            h.view.frame = container.bounds
+            h.view.setNeedsLayout()
+            h.view.layoutIfNeeded()
+            #expect(!(h.view.curtain is UIImageView))
+        }
+        // Style change while !styleApplied replaces curtain with ground colour, not stale picture.
+        do {
+            let (m, h, _) = makeHost()
+            defer { h.close() }
+            #expect(h.view.curtain is UIImageView)
+            m.style = .satellite
+            #expect(!(h.view.curtain is UIImageView))
+        }
     }
 
     @Test func aMapNobodySeesSleepsAndIsThereAtOnceAgain() async {

@@ -303,10 +303,11 @@ nonisolated final class StartBench: @unchecked Sendable {
         }
     }
 
-    static func noteMapSnapshot(_ status: String) {
+    static func noteMapSnapshot(_ status: @autoclosure () -> String) {
         guard isEnabled else { return }
+        let value = status()
         shared.lock.withLock { s in
-            if s.mapSnapshotStatus == nil || status == "hit" { s.mapSnapshotStatus = status }
+            if s.mapSnapshotStatus == nil || value == "hit" { s.mapSnapshotStatus = value }
         }
     }
 
@@ -758,7 +759,7 @@ nonisolated enum StartBench {
     @inline(__always) static func noteNowCards(count: Int, hasAnswers: Bool) {}
     @inline(__always) static func noteNowDepartures(stops: Int, services: Int, isOld: Bool) {}
     @inline(__always) static func noteMapFlatWhole() {}
-    @inline(__always) static func noteMapSnapshot(_ status: String) {}
+    @inline(__always) static func noteMapSnapshot(_ status: @autoclosure () -> String) {}
     @inline(__always) static func beginMapLibreDraw() {}
     @inline(__always) static func endMapLibreDraw(fullyRendered: Bool) {}
     @inline(__always) static func noteWorldSeen() {}

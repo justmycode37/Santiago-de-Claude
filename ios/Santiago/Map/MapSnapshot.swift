@@ -56,32 +56,42 @@ enum MapSnapshot {
     }
 
     /// Returns the preloaded in-memory snapshot if and only if it matches the exact opening camera, style, 2D/3D mode,
-    /// view size, and insets. Performs zero main-thread disk I/O: if preload is not finished yet, returns `nil`.
+    /// view size, insets, language, contrast, and text size. Performs zero main-thread disk I/O.
     static func cached(style: MapStyle, in3D: Bool, center: CLLocationCoordinate2D, zoom: Double, heading: Double, pitch: Double,
-                       size: CGSize, insets: UIEdgeInsets) -> UIImage? {
+                       size: CGSize, insets: UIEdgeInsets, language: String, strong: Bool, textScale: Double) -> UIImage? {
         let key = style.rawValue
         let now = Date().timeIntervalSince1970
         guard let hit = state.withLock({ $0.entries[key] }) else {
             StartBench.noteMapSnapshot("miss:not_loaded(\(key))")
             return nil
         }
-        if let reason = hit.meta.mismatchReason(
+        guard hit.meta.matches(
             style: key, in3D: in3D, center: center, zoom: zoom, heading: heading, pitch: pitch,
             width: size.width, height: size.height,
             insetTop: insets.top, insetLeft: insets.left, insetBottom: insets.bottom, insetRight: insets.right,
-            now: now
-        ) {
-            StartBench.noteMapSnapshot("miss:\(reason)")
+            language: language, strong: strong, textScale: textScale, now: now
+        ) else {
+            #if DEBUG || SANTIAGO_START_BENCH
+            StartBench.noteMapSnapshot("miss:\(hit.meta.mismatchReason(style: key, in3D: in3D, center: center, zoom: zoom, heading: heading, pitch: pitch, width: size.width, height: size.height, insetTop: insets.top, insetLeft: insets.left, insetBottom: insets.bottom, insetRight: insets.right, language: language, strong: strong, textScale: textScale, now: now) ?? "mismatch")")
+            #endif
             return nil
         }
         StartBench.noteMapSnapshot("hit")
         return hit.image
     }
 
+    #if DEBUG
+    /// Seeds an in-memory snapshot entry directly for unit tests (without writing to the app's real caches).
+    static func storeForTest(image: UIImage, meta: MapSnapshotMeta) {
+        state.withLock { $0.entries[meta.style] = Entry(meta: meta, image: image) }
+    }
+    #endif
+
     /// Captures the rendered map view when idle/backgrounding, then writes JPEG + metadata off-main with file protection,
-    /// backup exclusion, and a generation check right before writing.
+    /// backup exclusion, rounded coordinates, and a generation check right before writing.
     static func capture(from view: UIView, style: MapStyle, in3D: Bool, center: CLLocationCoordinate2D, zoom: Double,
-                        heading: Double, pitch: Double, insets: UIEdgeInsets) {
+                        heading: Double, pitch: Double, insets: UIEdgeInsets,
+                        language: String, strong: Bool, textScale: Double, in folder: URL? = nil) {
         let bounds = view.bounds
         guard bounds.width > 32, bounds.height > 32, view.window != nil else { return }
         let format = UIGraphicsImageRendererFormat()
@@ -94,16 +104,20 @@ enum MapSnapshot {
         guard drew else { return }
         let key = style.rawValue
         let meta = MapSnapshotMeta(
-            style: key, in3D: in3D, lat: center.latitude, lon: center.longitude, zoom: zoom,
-            heading: heading, pitch: pitch, width: bounds.width, height: bounds.height,
+            style: key, in3D: in3D,
+            lat: MapSnapshotMeta.roundCoord(center.latitude),
+            lon: MapSnapshotMeta.roundCoord(center.longitude),
+            zoom: zoom, heading: heading, pitch: pitch,
+            width: bounds.width, height: bounds.height,
             insetTop: insets.top, insetLeft: insets.left, insetBottom: insets.bottom, insetRight: insets.right,
+            language: language, strong: strong, textScale: textScale,
             savedAt: Date().timeIntervalSince1970
         )
         let gen: Int = state.withLock { s in
             s.entries[key] = Entry(meta: meta, image: image)
             return s.generation
         }
-        let dir = defaultFolder
+        let dir = folder ?? defaultFolder
         Task.detached(priority: .utility) {
             guard let jpeg = image.jpegData(compressionQuality: 0.82),
                   let metaBytes = try? JSONEncoder().encode(meta) else { return }

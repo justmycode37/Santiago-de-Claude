@@ -7,7 +7,7 @@ import UIKit
 /// installation the first zoom out would stand still for up to a second. iOS keeps what was made once, whoever asked for it:
 /// so right after the first map a few small pictures at other zooms are drawn, on a thread of their own, and thrown away.
 final class MapWarmUp {
-    private static let key = "santiago.map.warm", zooms = [12.5, 9.5, 14.5, 16.5, 6.5]
+    private static let key = "santiago.map.warm", coldKey = "santiago.map.cold-warm", zooms = [12.5, 9.5, 14.5, 16.5, 6.5]
     private var shot: MLNMapSnapshotter?
 
     /// Another build of the app or of iOS starts with nothing.
@@ -16,17 +16,22 @@ final class MapWarmUp {
     }
 
     static var isDue: Bool { UserDefaults.standard.string(forKey: key) != version }
+    static var isColdDue: Bool { isDue && UserDefaults.standard.string(forKey: coldKey) != version }
 
     // MARK: Cold-start off-main shader prewarm (100% offline, zero network)
 
-    private final class ColdWarmDelegate: NSObject, MLNMapSnapshotterDelegate {
+    private nonisolated final class ColdWarmDelegate: NSObject, MLNMapSnapshotterDelegate, @unchecked Sendable {
+        private let image: UIImage
+        init(image: UIImage) { self.image = image }
+
         func mapSnapshotter(_ snapshotter: MLNMapSnapshotter, didFinishLoading style: MLNStyle) {
-            let img = UIGraphicsImageRenderer(size: CGSize(width: 8, height: 8)).image { ctx in
-                UIColor.gray.setFill()
-                ctx.fill(CGRect(x: 0, y: 0, width: 8, height: 8))
-            }
-            style.setImage(img, forName: "p")
+            style.setImage(image, forName: "p")
         }
+    }
+
+    private nonisolated struct ColdWaitState: Sendable {
+        var cont: CheckedContinuation<Bool, Never>?
+        var result: Bool?
     }
 
     /// 100% in-app GeoJSON style with zero network URLs: exercises background, solid/data-driven/pattern fill,
@@ -52,33 +57,48 @@ final class MapWarmUp {
     private static var coldShot: MLNMapSnapshotter?
     private static var coldDelegate: ColdWarmDelegate?
     private static var coldDone = false
+    private static var coldGeneration = 0
     static var isPrewarming: Bool { coldTask != nil }
 
-    /// On a fresh install / cleared Metal cache (`isDue`), renders a single 64×64 @1x off-screen snapshot from the
+    /// On a fresh install / cleared Metal cache (`isColdDue`), renders a single 64×64 @1x off-screen snapshot from the
     /// bundled offline GeoJSON style on MapLibre's background render thread so Metal compiles MapLibre's shaders off
-    /// the main thread before `MLNMapView` draws. Uses zero network, skips Low Power Mode / serious thermal states,
-    /// and cancels immediately if the user taps Map early.
+    /// the main thread before `MLNMapView` draws. Uses zero network, requires active foreground, skips Low Power Mode
+    /// and serious thermal states, cancels immediately on resign-active/background or an early tap, and records its own
+    /// per-build+iOS key only once the snapshot actually completes.
     static func startColdPrewarm(pitch: Double) {
         let p = ProcessInfo.processInfo
-        guard isDue, !coldDone, coldTask == nil,
+        guard isColdDue, !coldDone, coldTask == nil,
+              UIApplication.shared.applicationState == .active,
               !p.isLowPowerModeEnabled,
               p.thermalState != .serious, p.thermalState != .critical else { return }
+        coldGeneration &+= 1
+        let token = coldGeneration
+        let swatch = UIGraphicsImageRenderer(size: CGSize(width: 8, height: 8)).image { ctx in
+            UIColor.gray.setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: 8, height: 8))
+        }
         coldTask = Task {
+            let resign = NotificationCenter.default.addObserver(
+                forName: UIApplication.willResignActiveNotification, object: nil, queue: .main
+            ) { _ in MainActor.assumeIsolated { Self.cancelColdPrewarm() } }
+            let behind = NotificationCenter.default.addObserver(
+                forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main
+            ) { _ in MainActor.assumeIsolated { Self.cancelColdPrewarm() } }
             defer {
-                coldShot = nil
-                coldDelegate = nil
-                coldTask = nil
-                coldDone = true
+                NotificationCenter.default.removeObserver(resign)
+                NotificationCenter.default.removeObserver(behind)
+                if Self.coldGeneration == token {
+                    Self.coldShot = nil
+                    Self.coldDelegate = nil
+                    Self.coldTask = nil
+                }
             }
             let url = URL.temporaryDirectory.appending(path: "santiago-shader-warm.json")
             let wrote: Bool = await Task.detached(priority: .utility) {
-                if !FileManager.default.fileExists(atPath: url.path) {
-                    guard (try? Data(Self.offlineStyleJSON.utf8).write(to: url, options: .atomic)) != nil else { return false }
-                }
-                return true
+                (try? Data(Self.offlineStyleJSON.utf8).write(to: url, options: .atomic)) != nil
             }.value
-            guard wrote, !Task.isCancelled else { return }
-            await StartBench.spanAsync("map_cold_prewarm") {
+            guard wrote, !Task.isCancelled, UIApplication.shared.applicationState == .active else { return }
+            let completed: Bool = await StartBench.spanAsync("map_cold_prewarm") {
                 let size = CGSize(width: 64, height: 64)
                 let origin = CLLocationCoordinate2D(latitude: 0, longitude: 0)
                 let camera = MLNMapCamera(lookingAtCenter: origin, altitude: MLNAltitudeForZoomLevel(8, pitch, 0, size), pitch: pitch, heading: 0)
@@ -87,57 +107,62 @@ final class MapWarmUp {
                 options.showsLogo = false
                 options.showsAttribution = false
                 let s = StartBench.span("map_cold_prewarm_init") { MLNMapSnapshotter(options: options) }
-                let del = ColdWarmDelegate()
+                let del = ColdWarmDelegate(image: swatch)
                 s.delegate = del
-                coldDelegate = del
-                coldShot = s
-                let gate = OSAllocatedUnfairLock<CheckedContinuation<Void, Never>?>(initialState: nil)
-                let finished = OSAllocatedUnfairLock<Bool>(initialState: false)
-                let resumeOnce: @Sendable () -> Void = {
-                    let cont = gate.withLock { c -> CheckedContinuation<Void, Never>? in
-                        let already = finished.withLock { f -> Bool in
-                            let was = f
-                            f = true
-                            return was
-                        }
-                        if already { return nil }
-                        let out = c
-                        c = nil
-                        return out
+                Self.coldDelegate = del
+                Self.coldShot = s
+                let wait = OSAllocatedUnfairLock<ColdWaitState>(initialState: ColdWaitState())
+                let timeoutLock = OSAllocatedUnfairLock<Task<Void, Never>?>(initialState: nil)
+                let resumeOnce: @Sendable (Bool) -> Void = { ok in
+                    let cont = wait.withLock { state -> CheckedContinuation<Bool, Never>? in
+                        if state.result != nil { return nil }
+                        state.result = ok
+                        let c = state.cont
+                        state.cont = nil
+                        return c
                     }
-                    cont?.resume()
+                    cont?.resume(returning: ok)
                 }
-                await withTaskCancellationHandler {
-                    await withCheckedContinuation { (go: CheckedContinuation<Void, Never>) in
-                        let alreadyDone = gate.withLock { c -> Bool in
-                            if finished.withLock({ $0 }) { return true }
-                            c = go
-                            return false
+                return await withTaskCancellationHandler {
+                    await withCheckedContinuation { (go: CheckedContinuation<Bool, Never>) in
+                        let early = wait.withLock { state -> Bool? in
+                            if let r = state.result { return r }
+                            state.cont = go
+                            return nil
                         }
-                        if alreadyDone {
-                            go.resume()
+                        if let early {
+                            go.resume(returning: early)
                             return
                         }
                         let timeout = Task {
                             try? await Task.sleep(for: .seconds(3))
+                            guard !Task.isCancelled else { return }
                             s.cancel()
-                            resumeOnce()
+                            resumeOnce(false)
                         }
+                        timeoutLock.withLock { $0 = timeout }
                         StartBench.span("map_cold_prewarm_start") {
-                            s.start { _, _ in
-                                timeout.cancel()
-                                resumeOnce()
+                            s.start { picture, _ in
+                                timeoutLock.withLock { $0?.cancel(); $0 = nil }
+                                resumeOnce(picture != nil)
                             }
                         }
                     }
                 } onCancel: {
-                    resumeOnce()
+                    timeoutLock.withLock { $0?.cancel(); $0 = nil }
+                    resumeOnce(false)
                     Task { @MainActor in
-                        coldShot?.cancel()
-                        coldShot = nil
-                        coldDelegate = nil
+                        if Self.coldGeneration == token {
+                            Self.coldShot?.cancel()
+                            Self.coldShot = nil
+                            Self.coldDelegate = nil
+                        }
                     }
                 }
+            }
+            if completed, !Task.isCancelled {
+                Self.coldDone = true
+                UserDefaults.standard.set(Self.version, forKey: Self.coldKey)
             }
         }
     }
@@ -147,6 +172,7 @@ final class MapWarmUp {
     }
 
     static func cancelColdPrewarm() {
+        coldGeneration &+= 1
         coldShot?.cancel()
         coldShot = nil
         coldDelegate = nil
@@ -183,6 +209,7 @@ final class MapWarmUp {
         cancelColdPrewarm()
         coldDone = false
         UserDefaults.standard.removeObject(forKey: key)
+        UserDefaults.standard.removeObject(forKey: coldKey)
         for d in [FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]] {
             for f in (try? FileManager.default.subpathsOfDirectory(atPath: d.path)) ?? [] where f.hasSuffix("com.apple.metal") { try? FileManager.default.removeItem(at: d.appending(path: f)) }
         }

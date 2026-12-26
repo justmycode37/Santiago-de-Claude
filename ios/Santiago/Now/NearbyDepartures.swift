@@ -57,7 +57,9 @@ final class NearbyDepartures {
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private var anchor: CLLocationCoordinate2D?
     @ObservationIgnored private var keptOrigin: LatLon?
+    #if DEBUG
     @ObservationIgnored private(set) var hydrationCount = 0
+    #endif
     /// How wide the place is that they were asked for, in metres; nil: exact.
     @ObservationIgnored private var circle: Double?
     @ObservationIgnored private var refreshed: ContinuousClock.Instant? // (not the app's clock, which can jump)
@@ -97,7 +99,9 @@ final class NearbyDepartures {
     /// Rejected if a known current fix is further than `NowShown.farM` from the kept position.
     func hydrate(now t: Date? = nil, here: LatLon? = nil) {
         guard !AppClock.shared.isSimulated, stops.isEmpty else { return }
+        #if DEBUG
         hydrationCount += 1
+        #endif
         let at = t ?? now()
         guard let snap = NearbyKept.read(defaults), snap.isValid(at: at.timeIntervalSince1970) else { return }
         let origin = LatLon(lat: snap.lat, lon: snap.lon)

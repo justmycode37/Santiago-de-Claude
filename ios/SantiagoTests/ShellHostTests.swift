@@ -457,13 +457,25 @@ final class ShellHostTests: XCTestCase {
         XCTAssertTrue(source.contains(".onChange(of: menu.isOpen, initial: true)"), "lazy SideMenu must request VoiceOver focus on initial open")
     }
 
-    /// Cold-start MapLibre shader prewarm style must be valid JSON with zero network URLs.
+    /// Cold-start MapLibre shader prewarm style must be valid offline GeoJSON with zero URLs, glyphs, or sprites.
     func testColdPrewarmStyleIsValidOfflineJSON() throws {
-        let data = Data(MapWarmUp.offlineStyleJSON.utf8)
+        let raw = MapWarmUp.offlineStyleJSON
+        XCTAssertFalse(raw.contains("://"), "offline style must contain zero URL schemes")
+        let data = Data(raw.utf8)
         let obj = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
         XCTAssertEqual(obj["version"] as? Int, 8)
-        XCTAssertFalse(MapWarmUp.offlineStyleJSON.contains("http://"))
-        XCTAssertFalse(MapWarmUp.offlineStyleJSON.contains("https://"))
+        XCTAssertNil(obj["glyphs"], "offline style must not reference remote glyph endpoints")
+        XCTAssertNil(obj["sprite"], "offline style must not reference remote sprite endpoints")
+        let sources = try XCTUnwrap(obj["sources"] as? [String: [String: Any]])
+        XCTAssertFalse(sources.isEmpty, "offline style must define at least one inline GeoJSON source")
+        for (id, src) in sources {
+            XCTAssertEqual(src["type"] as? String, "geojson", "source \(id) must be geojson")
+            XCTAssertTrue(src["data"] is [String: Any], "source \(id) must embed inline GeoJSON data, not a URL")
+            XCTAssertNil(src["url"], "source \(id) must not reference a URL")
+            XCTAssertNil(src["tiles"], "source \(id) must not reference tile URLs")
+        }
+        let layers = try XCTUnwrap(obj["layers"] as? [[String: Any]])
+        XCTAssertFalse(layers.isEmpty, "offline style must define layers to exercise shaders")
     }
 
     /// VoiceOver finds the page in front, and the menu only while it is open.

@@ -3,6 +3,9 @@ import Metal
 import os
 import simd
 import Synchronization
+#if canImport(UIKit)
+import UIKit
+#endif
 
 /// The graphics chip as the world uses it: how its pictures are laid out, its big buffers, and which frame is done.
 final class WorldGPU {
@@ -34,17 +37,34 @@ final class WorldGPU {
     /// Nobody asks for a program again: the text, per-instance tasks and cached shader libraries go.
     func allIsBuilt() {
         (libraries, pipelines) = ([:], [:])
-        Self.prewarmTask?.cancel()
-        Self.prewarmTask = nil
-        Self.libraryCache.withLock { $0.removeAll() }
+        Self.dropPrewarmCache()
     }
 
     private static var prewarmTask: Task<Void, Never>?
+    private static var memoryObserver: (any NSObjectProtocol)?
+
+    /// Cancels any in-flight shader prewarm and drops cached libraries (e.g. on memory warning when no world is built).
+    static func dropPrewarmCache() {
+        prewarmTask?.cancel()
+        prewarmTask = nil
+        libraryCache.withLock { $0.removeAll() }
+    }
 
     /// Pre-compiles core 3D shader libraries off the main thread after launch so the first 3D build hits warm libraries.
-    /// Bounded to two concurrent compilations at utility priority and cancelled/released automatically in `allIsBuilt()`.
+    /// Bounded to two concurrent compilations at utility priority, skipped in Low Power / serious heat, and released on
+    /// `allIsBuilt()` or memory warnings.
     static func prewarm(device: (any MTLDevice)? = MTLCreateSystemDefaultDevice()) {
-        guard let device, prewarmTask == nil else { return }
+        let p = ProcessInfo.processInfo
+        guard let device, prewarmTask == nil,
+              !p.isLowPowerModeEnabled,
+              p.thermalState != .serious, p.thermalState != .critical else { return }
+        #if canImport(UIKit)
+        if memoryObserver == nil {
+            memoryObserver = NotificationCenter.default.addObserver(
+                forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main
+            ) { _ in MainActor.assumeIsolated { Self.dropPrewarmCache() } }
+        }
+        #endif
         let common = WorldShaders.common
         let sources: [String] = [
             WorldShaders.compose,
@@ -122,9 +142,6 @@ final class WorldGPU {
 
     private nonisolated static let libraryCache = OSAllocatedUnfairLock<[LibraryKey: any MTLLibrary]>(initialState: [:])
 
-    /// Number of libraries currently retained in the process-wide cache (for tests verifying `allIsBuilt()` releases them).
-    nonisolated static var cachedLibraryCount: Int { libraryCache.withLock { $0.count } }
-
     /// Whether a specific shader source is currently retained in the process-wide cache for `device`.
     static func isLibraryCached(device: any MTLDevice, common: String = WorldShaders.common, source: String) -> Bool {
         let key = LibraryKey(device: UInt(bitPattern: ObjectIdentifier(device)), commonHash: fnv64(common), sourceHash: fnv64(source), count: source.utf8.count)
@@ -148,7 +165,7 @@ final class WorldGPU {
         options.mathMode = .fast
         let lib = try await device.makeLibrary(source: common + source, options: options)
         try Task.checkCancellation()
-        libraryCache.withLock { $0[key] = lib }
+        libraryCache.withLock { if !Task.isCancelled { $0[key] = lib } }
         return lib
     }
 

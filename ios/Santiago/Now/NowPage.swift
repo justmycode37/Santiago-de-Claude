@@ -7,7 +7,9 @@ final class NowHome {
     let finder: HereFinder
     let store: NowStore
     let nearby: NearbyDepartures
+    #if DEBUG
     @ObservationIgnored private(set) var hydrations = 0
+    #endif
 
     init(app: AppModel, search: SearchStore, defaults: UserDefaults = .standard) {
         let f = HereFinder()
@@ -31,7 +33,9 @@ final class NowHome {
             }
             return model
         }
+        #if DEBUG
         hydrations = 1
+        #endif
     }
 }
 

@@ -78,7 +78,7 @@ final class MapCanvasView: UIView {
 
     /// Lifts any snapshot curtain immediately on the first touch so the user never moves the live map under a frozen picture.
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
-        if event?.type == .touches, curtain is UIImageView { lift() }
+        if event?.type == .touches, curtain is UIImageView { lift(immediate: true) }
         return super.hitTest(point, with: event)
     }
 
@@ -100,9 +100,10 @@ final class MapCanvasView: UIView {
         }
     }
 
-    func lift() {
+    func lift(immediate: Bool = false) {
         guard let c = curtain else { return }
         curtain = nil
+        if immediate { c.removeFromSuperview(); return }
         UIView.animate(withDuration: 0.25, delay: 0, options: .allowUserInteraction) { c.alpha = 0 } completion: { _ in c.removeFromSuperview() }
     }
 }
