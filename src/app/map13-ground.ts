@@ -78,6 +78,30 @@ function stops(l: Symbols, dark: boolean): Symbols[] {
     layer('stops_near', 15.5, other, 'dot', 12, { 'text-font': ['Frutiger Neue Regular'] }), layer('stations', 11, rail, 'station', 14, bold),
   ];
 }
+// Tracks, as GroundStyle.swift has them: from `BEDS` on a pale bed, from 15 on two rails on it. Widths are metres, but never thinner than what is seen.
+const BEDS = 13.4, PER_METRE = 19.607, NARROW = ['narrow_gauge', 'rack_rail', 'funicular'], RAILS = /^(l1_public_transport|l2_public_transport_aerialway|public_transport)$/;
+/** The width of what is `wide` metres (`narrow` on a narrow gauge), `more` px wider, at least `least` px: exact at every zoom, as it only bends where a stop is. */
+export function metres(wide: number, narrow: number, more: number, least: number) {
+  const px = (m: number, z: number) => Math.round(Math.max(least, m * PER_METRE * 2 ** (z - 20) + more) * 1000) / 1000, bend = (m: number) => 20 + Math.log2((least - more) / (m * PER_METRE));
+  const stops = [BEDS, ...[bend(wide), bend(narrow)].filter((z) => z > BEDS).map((z) => Math.round(z * 1000) / 1000), 22].sort((a, b) => a - b).filter((z, i, all) => z !== all[i - 1]);
+  return ['interpolate', ['exponential', 2], ['zoom'], ...stops.flatMap((z) => [z, ['match', ['get', 'subclass'], NARROW, px(narrow, z), px(wide, z)]])];
+}
+type Line = Extract<LayerSpecification, { type: 'line' }>;
+function tracks(l: Line, dark: boolean): LayerSpecification[] {
+  const grey = (light: number, night: number) => ((v) => `rgb(${v},${v},${v})`)(dark ? night : light), clauses = (l.filter as unknown[][]).slice(1);
+  // (a filter of the old form may not have an expression beside it)
+  const old = clauses.some((c) => /^(!?in|[!=]=)$/.test(String(c[0])) && typeof c[1] === 'string');
+  const only = (rail: boolean) => ['all', ...clauses, [rail ? '==' : '!=', old ? 'class' : ['get', 'class'], 'rail']] as unknown as FilterSpecification;
+  const colour = ['match', ['get', 'class'], 'transit', grey(180, 84), grey(156, 112)], part = (name: string, minzoom: number, paint: Paint, cap: 'round' | 'butt' = 'butt'): LayerSpecification =>
+    ({ id: `${l.id}-${name}`, type: 'line', source: l.source, 'source-layer': l['source-layer'], minzoom, filter: only(true), layout: { 'line-cap': cap, 'line-join': 'round' }, paint } as Line);
+  return [
+    { ...l, maxzoom: BEDS, paint: { ...l.paint, 'line-color': colour } as never },
+    { ...l, id: `${l.id}-other`, minzoom: BEDS, filter: only(false), paint: { ...l.paint, 'line-color': colour } as never },
+    part('bed', BEDS, { 'line-color': ['step', ['zoom'], grey(178, 82), 14.4, grey(190, 62), 15.4, grey(199, 37)], 'line-width': metres(3.5, 2.5, 0, 2.6) }, 'round'),
+    part('rails', 15, { 'line-color': grey(163, 140), 'line-width': metres(1.435, 1, 1.1, 0), 'line-opacity': ['interpolate', ['linear'], ['zoom'], 15, 0, 15.9, 0.5, 17, 0.8, 18, 1] }),
+    part('gap', 15, { 'line-color': grey(199, 37), 'line-width': metres(1.435, 1, -1.1, 0), 'line-opacity': ['interpolate', ['linear'], ['zoom'], 15, 0, 15.9, 1] }),
+  ];
+}
 export function groundStyle(base: StyleSpecification, dark: boolean): StyleSpecification {
   const style = structuredClone(base), table = paints((t) => GROUND[t][dark ? 1 : 0]), names: LayerSpecification[] = [], ground: LayerSpecification[] = [];
   let poi: Symbols | null = null;
@@ -88,7 +112,9 @@ export function groundStyle(base: StyleSpecification, dark: boolean): StyleSpeci
     else if (paint) for (const k of Object.keys(paint)) if (k.endsWith('-color'))
       paint[k] = remapColors(paint[k], (_h, _s, v) => [0, 0, !dark ? v : /^text|^icon/.test(k) ? 1 - v * 0.8 : 0.08 + (1 - v) * 0.5]);
     if (l.id === 'building_casing') l.minzoom = 14;
+    if (l.type === 'line' && RAILS.test(l.id)) { ground.push(...tracks(l, dark)); continue; }
     if (l.type !== 'symbol') { ground.push(l); continue; }
+    if (l.id === 'spot_elevation') l.filter = ['!in', 'class', 'doline', 'sinkhole', 'sinkhole_rock', 'sinkhole_scree', 'sinkhole_ice', 'sinkhole_water'];
     if (l.id === 'poi_rank1') poi = l;
     if (dark && l.layout) l.layout = JSON.parse(JSON.stringify(l.layout).replace(DRAWN, '"dark|$1"')) as Symbols['layout'];
     names.push(...places(l));

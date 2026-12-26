@@ -17,6 +17,8 @@ const DEM_SOURCE: maplibregl.RasterDEMSourceSpecification = {
 const look13 = lookIs13();
 export const EXAGGERATION = look13 ? 1 : 1.3;
 const RELIEF13 = { light: { much: 0.3, shadow: '#5B5F61', highlight: '#FFFFFF', accent: '#6E7274' }, dark: { much: 0.42, shadow: '#000000', highlight: '#77797B', accent: '#0A0A0A' } };
+/** Near by the relief steps back: in the land's model a cutting or an underpass is a pit, which a strong relief makes a black smudge among the houses. */
+const relief13 = (much: number) => ['interpolate', ['linear'], ['zoom'], 13, much, 15, much * 0.55, 16.5, much * 0.22] as unknown as number;
 let tiltedRelief = 0.38, demWarm = false, lastIndex: WeakRef<object> | null = null, lastMesh = 0, landVersion = 0, xrayP: Promise<unknown> | null = null;
 const safely = (fn: () => void) => { try { fn(); } catch {} };
 export const ramp = (value: number, from: number, to: number, t = clamp((value - from) / (to - from), 0, 1)) => t * t * (3 - 2 * t);
@@ -27,7 +29,7 @@ export function terrainStyle(style: maplibregl.StyleSpecification, dark: boolean
   delete style.sky;
   style.layers = style.layers.filter((l) => !/^hillshade_(grey|yellow)$/.test(l.id));
   const own = look13 ? RELIEF13[dark ? 'dark' : 'light'] : null;
-  tiltedRelief = satellite ? 0 : own?.much ?? 0.38;
+  tiltedRelief = satellite ? 0 : own ? relief13(own.much) : 0.38;
   const before = style.layers.findIndex((l) => l.id === 'landuse_outline' || l.type === 'symbol');
   style.layers.splice(before < 0 ? style.layers.length : before, 0, {
     id: SHADE, type: 'hillshade', source: DEM, layout: { visibility: demWarm ? 'visible' : 'none' },
