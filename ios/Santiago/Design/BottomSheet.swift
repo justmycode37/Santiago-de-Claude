@@ -55,8 +55,6 @@ final class SheetSlots {
     @ObservationIgnored fileprivate(set) var content: CGFloat = 0
     /// What the foot, or the system, takes from the lower end of what scrolls.
     fileprivate(set) var room: CGFloat = 0
-    /// What is kept free under the foot: the system's line, and the bottom bar.
-    fileprivate(set) var safeBottom: CGFloat = 0
     @ObservationIgnored fileprivate var onChange: () -> Void = {}
     @ObservationIgnored fileprivate weak var controller: BottomSheetController?
 
@@ -122,7 +120,7 @@ private struct SheetFoot<Foot: View>: ViewModifier {
         if isInSheet {
             content.background { if let slots { FootPortal(slots: slots, foot: foot).frame(width: 0, height: 0) } }
         } else {
-            content.safeAreaInset(edge: .bottom, spacing: 0) { FootFrame(foot: foot).background(Palette.surface.ignoresSafeArea()) }
+            content.safeAreaInset(edge: .bottom, spacing: 0) { FootFrame(foot: foot, safeBottom: 0).background(Palette.surface.ignoresSafeArea()) }
         }
     }
 }
@@ -133,12 +131,10 @@ private extension EnvironmentValues {
 
 /// `.sheet-foot`: a line over it, 8 points round it, and the room the system keeps below.
 private struct FootFrame<Foot: View>: View {
-    let foot: Foot
-    /// nil on a page, which keeps clear of it by itself.
-    var slots: SheetSlots?
+    let foot: Foot, safeBottom: CGFloat
 
     var body: some View {
-        foot.frame(maxWidth: .infinity).padding(.bottom, slots?.safeBottom ?? 0)
+        foot.frame(maxWidth: .infinity).padding(.bottom, safeBottom)
             .background(Palette.surface)
             .overlay(alignment: .top) { Palette.line.frame(height: 1) }
     }
@@ -150,7 +146,7 @@ private struct FootPortal<Foot: View>: UIViewControllerRepresentable {
 
     func makeUIViewController(context: Context) -> Portal { Portal(slots) }
     func updateUIViewController(_ portal: Portal, context: Context) {
-        portal.host.rootView = AnyView(FootFrame(foot: foot, slots: slots)
+        portal.host.rootView = AnyView(FootFrame(foot: foot, safeBottom: slots.controller?.footSafeBottom ?? 0)
             .fixedSize(horizontal: false, vertical: true)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { [slots] in slots.set(foot: $0) }
             .environment(\.self, context.environment))
@@ -175,8 +171,6 @@ private struct SheetContent<Content: View>: View {
             grip
             content.safeAreaPadding(.bottom, slots.room).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
-        // (with less room than it needs, as over the keyboard, it is cut off below: the grip stays)
-        .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
         .environment(\.sheetSlots, slots)
         .environment(\.isInSheet, true)
     }
@@ -252,7 +246,6 @@ final class BottomSheetController: UIViewController {
         let isNew = !isPlaced || self.isLeaving && !isLeaving
         let changed = kind != self.kind || space != self.space || detent != self.detent
         (self.kind, self.space) = (kind, space)
-        if slots.safeBottom != space.safeBottom + space.bar { slots.safeBottom = space.safeBottom + space.bar }
         if isLeaving { return leave() }
         // (the app has only just started: it comes up once the screen has its size)
         guard space.screen.height > 0 else {
@@ -309,7 +302,7 @@ final class BottomSheetController: UIViewController {
         panel.layOut(size, corner: kind.corner, isHome: kind == .home)
         // (what scrolls ends over the foot, or over what the system keeps free)
         host.view.frame = CGRect(origin: .zero, size: size)
-        let room = max(slots.safeBottom, slots.foot)
+        let room = max(footSafeBottom, slots.foot)
         if room != slots.room { later { [slots] in slots.room = room } }
         if let foot { // (it may be on its way: a frame says nothing under a transform)
             foot.view.bounds = CGRect(x: 0, y: 0, width: view.bounds.width, height: slots.foot)
@@ -321,6 +314,9 @@ final class BottomSheetController: UIViewController {
         super.viewDidLayoutSubviews()
         layOut()
     }
+
+    /// What is kept free under the foot: the system's line, and the bottom bar.
+    fileprivate var footSafeBottom: CGFloat { space.safeBottom + space.bar }
 
     // MARK: Moving
 

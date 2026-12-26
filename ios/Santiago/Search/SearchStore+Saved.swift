@@ -97,11 +97,9 @@ extension SearchStore {
         begin()
     }
 
-    /// The search is put away: nothing is typed or being set any more. Without a destination its field keeps what was typed (`leaveField`).
+    /// The search is put away: nothing is typed or being set any more.
     func leaveSearch() {
-        let isKept = field == .to && assigning == nil && app?.hasTripFields == false && openName == nil, text = typed
         setQuery("")
-        if isKept, !text.isEmpty { kept = text }
         cancelAssigning()
         turnBack()
         app?.searching = false
