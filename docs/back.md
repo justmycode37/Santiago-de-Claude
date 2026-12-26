@@ -74,7 +74,7 @@ The old deep links work as before: `#settings`, `#event/<id>`, `#s=`/`#r=`/`#jou
 
 When the journey isn't offered any more, the trip's list opens with a note. A [saved journey](search-history.md#saved-journeys) opens the same way, as the trip with that journey open above its list. A trip planned from *Your location* waits up to 5 s for a fix, and starts from there; a followed journey is looked for at once from where it began, as you may be on its train by now.
 
-**Don't reopen** (Back closes them, Forward skips them): a step of a journey, the time picker, popups, a pin or Home waiting for a tap on the map, the menu, a category, the search, the intro demo, the 3D station view, scan and the fares dialog. These show moment-to-moment state, or only make sense with what is under them; a step comes back as the whole journey.
+**Don't reopen** (Back closes them, Forward skips them): a step of a journey, the time picker, popups, a pin or Home waiting for a tap on the map, the menu, a category, the search, the intro demo, the 3D station view, scan and the fares dialog, the "Already on board?" card. These show moment-to-moment state, or only make sense with what is under them; a step comes back as the whole journey. A reload drops what lies above such a layer too, so the card gives up its entry (`out()`) when a journey opens or is followed over it.
 
 ## Android back preview
 

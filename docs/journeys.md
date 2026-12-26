@@ -278,7 +278,9 @@ keeps its plan, and there is nothing to be early for) nor for a walk rerouted fr
 ## Live data: `src/app/live-engine.ts`
 
 Every ride knows its trips, so while a journey is on (from 30 minutes before to 30 minutes after) each trip of each
-ride still to come is asked of `GetTrip` every 30 s and when the tab comes back. `KanteJourney.applyTrip()`
+ride still to come is asked of `GetTrip` every 30 s and when the tab comes back. A ride whose arrival has passed is still
+to come until an answer from two minutes after it says so: with the phone locked or offline meanwhile, it may have
+become late (`livePoll()` in `src/app/live-engine.ts`). `KanteJourney.applyTrip()`
 writes the answer into the ride's stop calls (times, delays, boarding point); `KanteJourney.requay()` then moves the
 boarding points and the walks to them when the platform has changed. The trip's `position` places the vehicle on the
 map (`tracking.ts`), its `liveInfo` says how sure that is, and a cancelled trip offers "Replan". So does a ride that
@@ -288,8 +290,9 @@ spoken news alike). The stop to get on is of no matter once GPS has shown you on
 times make impossible says "Not enough time to change" with "Replan", also when the next ride has already left
 while you are still on the one before. A walk you leave for another way to the same place is rerouted from where you
 are, and the times after it follow the new walk ([how](walking-routes.md#leaving-the-walks-way)); the rides are not
-planned again. "Replan" that gets no answer (no signal, the engine down) leaves the journey as it was, followed as
-before, and says so (`keepShown()` in `pill.ts`).
+planned again. "Replan" on a vehicle plans on from it (`aboardNow()`, as with a via changed on board, above), else, or
+when it is cancelled, from where you are. With no answer (no signal, the engine down) or no journeys it leaves the
+journey as it was, followed as before, and says so (`keepShown()` in `pill.ts`).
 
 A trip that starts on foot leaves as its first ride does: the walk to it moves, its own time kept, by as much as
 the ride's departure has moved since the engine planned it (its departure then, not the timetable's: a ride already
@@ -460,6 +463,8 @@ tapped. Then:
    times when the pick waited more than 20 s. It is shown even when it has you get off at once and ride back: for
    someone on the wrong vehicle that is the advice. It opens like a journey from the list and is kept as one more
    row in the card ("On board"), so "All journeys" leads back to the others; "Not this vehicle?" asks again.
+   A reload, a link and a saved journey find it, like one from "Update route", from the stop the vehicle passed last,
+   not from the trip's own start (`onboardStart()` in `src/app/journey-actions.ts`).
 
 An answer that comes after another trip has been planned is dropped. What fails is said: no position yet, the engine
 not answering (also when it gives none of the vehicles' trips), or no way on from that one, each with "Try again".

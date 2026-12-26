@@ -104,10 +104,14 @@ export const journeyDescription = () => [journeyHeadline(),
 export const sharedWhen = (s: SharedJourney) => `${s.mode === 'arr' ? 'Arrives by' : 'Leaves'} ${fmtTime(s.at * 1000)} · ${dayLabel(s.at * 1000)}`;
 /** A journey from on board is found again (a reload) from the stop passed last: early enough to walk to its platform. */
 const ABOARD_LEAD_S = 300;
+const stopEnd = (c: StopCall | undefined, q = c?.quay, title = c && stopName(c)): JourneyDest | undefined =>
+  (q?.pos && title ? { title, lngLat: ll(q.pos), ...(q.stationId.startsWith('st:') && { kanteId: q.stationId }) } : undefined);
+/** Where a journey from on board begins: the stop its vehicle passed last. From anywhere else its rides are not found again. */
+export const onboardStart = () => (isOnboard(journey.conn) ? stopEnd(journey.conn!.parts.find(isRide)!.from) : undefined);
 let lastShare: { key: string; url: string; until: number } | null = null, sharing = false;
 export function shownJourney(): SharedJourney | null {
   const { conn, dest, origin, query } = journey, start = searchState.tripStart;
-  return dest && origin && conn ? { from: { title: journey.from, lngLat: origin.ll, subtitle: start?.subtitle, kanteId: start?.kanteId }, to: dest,
+  return dest && origin && conn ? { from: onboardStart() || { title: journey.from, lngLat: origin.ll, subtitle: start?.subtitle, kanteId: start?.kanteId }, to: dest,
     mode: query.mode, at: query.mode === 'arr' ? conn.arr : conn.dep - (isOnboard(conn) ? ABOARD_LEAD_S : 0), rides: ridesOf(conn), core: KanteJourney.coreOf(conn) || undefined,
     options: journey.sharedBySender || journey.options?.request.body.options || KanteJourney.options(), ...(journey.via && { via: journey.via }) } : null;
 }
@@ -115,11 +119,8 @@ export function shownJourney(): SharedJourney | null {
 function journeyForAll(s: SharedJourney): SharedJourney {
   const rides = rideSteps(), first = rides[0], last = rides.at(-1), vias = viasOf(s.via), at = (v?: JourneyVia) => (v ? viaStep(journey.steps, v.kanteId, viasOf(v).length)?.i : undefined);
   const v0 = at(vias[0]), v1 = at(vias.at(-1));
-  const stop = (c: StopCall | undefined, viaThere: boolean): JourneyDest | undefined => {
-    const q = c?.quay, title = c && stopName(c);
-    return !q?.pos || !title || viaThere || vias.some((v) => !!v.kanteId && v.kanteId === q.stationId) ? undefined
-      : { title, lngLat: ll(q.pos), ...(q.stationId.startsWith('st:') && { kanteId: q.stationId }) };
-  };
+  const stop = (c: StopCall | undefined, viaThere: boolean) =>
+    (viaThere || vias.some((v) => !!v.kanteId && v.kanteId === c?.quay?.stationId) ? undefined : stopEnd(c));
   const board = stop(first?.s.from, v0 != null && v0 < journey.steps.indexOf(first)), alight = stop(last?.s.to, v1 != null && v1 > journey.steps.indexOf(last!));
   const out = namedForAll(s, board, alight), off = !!board && out.from === board, on = !!alight && out.to === alight;
   const when = s.mode === 'dep' ? off && planMs(first.s.from, 'dep') : on && planMs(last!.s.to, 'arr');

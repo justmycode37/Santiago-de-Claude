@@ -21,6 +21,8 @@ const said: { late: number; plat: string; cancelled: boolean; skip: 'from' | 'to
 const rideName = (s: JourneyRide, m = modeOf(s.line.category)) => (m === 'train' ? '' : `${MODE_NAME[m] || 'Bus'} `) + lineLabel(s.line);
 const rides = (conn = journey.conn!) => conn.parts.filter(isRide);
 const isOff = (s: JourneyRide, fn: (n: number) => boolean) => s.legs.some((l, n) => l.cancelled || fn(n));
+/** When it gets there, and the latest time known to be true of that: an arrival past now may have moved since its last answer (the phone locked or offline). */
+const arrOf = (s: JourneyRide) => liveMs(s.to, 'arr') || 0, knownAt = (s: JourneyRide, n: number, now: number) => Math.min(now, s.live[n].at);
 const isLiveTrip = (trip: NonNullable<JourneyRide['live'][number]['trip']>) => KANTE_LIVE.isLive(KANTE_LIVE.liveInfoOf(trip));
 export const seeLive = (conn: Journey) => (conn !== saidFor && ([saidFor, said.length] = [conn, 0]),
   rides(conn).forEach((s, i) => (said[i] ??= { late: lateMin(s.from, 'dep'), plat: platformOf(s.from), cancelled: isOff(s, (n) => !!s.live[n]?.trip?.cancelled), skip: skippedStop(s) })));
@@ -81,8 +83,7 @@ export const rideTrip = (s: JourneyRide | null | undefined, n: number, anyState?
 export async function livePoll() {
   if (!journey.conn || (document.hidden && !document.body.classList.contains('following')) || !tripLive() || !KANTE?.base) return;
   const id = journey.req, now = nowMs(), conn = journey.conn;
-  const todo = rides().filter((s) => (liveMs(s.to, 'arr') || 0) > now - 120000)
-    .flatMap((s) => s.legs.map((leg, n) => ({ s, leg, n }))).filter(({ s, n }) => !s.live[n].busy);
+  const todo = rides().flatMap((s) => s.legs.map((leg, n) => ({ s, leg, n }))).filter(({ s, n }) => !s.live[n].busy && arrOf(s) > knownAt(s, n, now) - 120000);
   if (!todo.length) return;
   const before = liveSig();
   [() => seeLive(conn), seeRides].forEach((f) => f());
@@ -110,8 +111,7 @@ export async function livePoll() {
 export function liveStale(now: number): string | null {
   const offline = navigator.onLine === false;
   if (!journey.conn || !tripLive(now) || tracking.track?.arrived || (!offline && polling)) return null;
-  const at = Math.max(0, ...rides().filter((s) => (liveMs(s.to, 'arr') || 0) > now)
-    .flatMap((s) => s.live.filter((k) => k.trip && isLiveTrip(k.trip)).map((k) => k.at)));
+  const at = Math.max(0, ...rides().flatMap((s) => s.live.filter((k, n) => k.trip && isLiveTrip(k.trip) && arrOf(s) > knownAt(s, n, now)).map((k) => k.at)));
   return at && (offline || now - at >= 75000) ? (offline ? 'Offline · check times at the stop' : 'Live times unavailable') : null;
 }
 export function start() {

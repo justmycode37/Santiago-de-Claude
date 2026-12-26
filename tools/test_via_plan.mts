@@ -90,7 +90,7 @@ const any: unknown = new Proxy(function () {}, {
 const REAL = new Set([
   'app/pill.ts', 'app/tracking.ts', 'app/journey-steps.ts', 'app/live-line.ts', 'app/journey-nav.ts', 'app/trip-ends.ts',
   'app/location.ts', 'app/state.ts', 'layers.ts', 'engine-journey.ts', 'shared-journey.ts', 'kante-api.ts', 'geo.ts',
-  'swiss-time.ts', 'gps-filter.ts', 'toast.ts', 'announce.ts', 'line-colors.ts', 'line-color-data.ts', 'dom.ts', 'app/journey-actions.ts', 'app/ride-detect.ts',
+  'swiss-time.ts', 'gps-filter.ts', 'toast.ts', 'announce.ts', 'line-colors.ts', 'line-color-data.ts', 'dom.ts', 'app/journey-actions.ts', 'app/ride-detect.ts', 'app/ride-trouble.ts',
 ].map((f) => new URL(f, SRC_URL).href));
 
 let clock = Math.floor(Date.now() / 60000) * 60000, renders = 0, metaKnown = true, metaComes = false, askedBeforeMeta = 0, features = ['via', 'via_place'];
@@ -1114,6 +1114,43 @@ group('28: A via added on board: on from the vehicle, not from the middle of its
   await add({ ...W, stayS: 600 }); // (changed before the first plan is there)
   deepEq([start()?.case, S.journey.origin?.label, ...state()], ['from', 'Bern, Kornhausplatz', null, ''], '28q. off the vehicle without GPS: from the stop you got off at, not the start picked');
   following(false);
+
+  conn = await board(250);
+  await replan();
+  deepEq([start()?.case, start()?.value.tripId, start()?.value.nextSeq, S.journey.origin?.label, S.journey.conn === conn], ['onboard', '11-0', 2, 'Bern, Zytglogge', false], '28s. Replan on board: on from the vehicle');
+  conn = await board(250);
+  await replan(create(PlanResponseSchema, {}));
+  check(S.journey.conn === conn && said.join().includes('Couldn’t replan'), '28t. no way on: the journey stays');
+  await board(50);
+  await replan(create(PlanResponseSchema, {}));
+  check(start()?.case === 'from' && !!S.journey.conn && said.join().includes('Couldn’t replan'), '28u. on foot: from where you are; no journeys: it stays');
+  await board(250);
+  (S.journey.steps.find((s) => s.type === 'ride') as unknown as { s: { legs: { cancelled?: boolean }[] } }).s.legs[0].cancelled = true;
+  await replan();
+  check(start()?.case === 'from', '28v. it is cancelled: from where you are');
+
+  // "Already on board?" and "Update route" leave the trip's own start, which the vehicle has long left
+  const card = LAYERS.kind('onboard', { close: nothing }), layer = (k: string) => (histLayers() as { k: string; d?: { from?: { title: string; lngLat?: LngLat } | null; origin?: { label: string } } }[]).find((l) => l.k === k)?.d;
+  await board(250);
+  await replan();
+  S.journey.origin = { ll: O, label: 'Your location' };
+  S.searchState.tripStart = picked;
+  card.open();
+  NAV.tripOpened();
+  await settle(2);
+  deepEq([histLayers().some((l) => l.k === 'onboard'), layer('trip')?.from?.title, layer('plan')?.origin?.label, layer('plan')?.from], [false, 'Bern, Zytglogge', 'Bern, Zytglogge', null], '28w. a reload finds a journey from on board: from the stop passed last, no card under it');
+  check(Math.abs(layer('trip')!.from!.lngLat![1] - Q[1]) < 1e-6, '28w. where that stop is');
+  card.open();
+  NAV.followOpened();
+  await settle(2);
+  check(!histLayers().some((l) => l.k === 'onboard') && histLayers().some((l) => l.k === 'follow'), '28x. nor under a trip followed');
+  S.journey.list = true;
+  NAV.tripClosed();
+  await settle(2);
+  deepEq([layer('plan')?.from?.title, layer('plan')?.origin?.label], ['Start', 'Your location'], '28y. back at the list: the trip has its own start');
+  S.journey.list = false;
+  S.searchState.tripStart = null;
+  LAYERS.drop('onboard');
 }
 
 group('29: Several vias');

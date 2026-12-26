@@ -639,7 +639,7 @@ function buildHead(): HTMLDivElement {
     act.append(a.text ? actSpan(a.gone ? 'gone' : a.state || '', a.text, a.gone || !a.delay || a.delay < 2 ? null : kDelay(a.delay)) : a.quay || bell ? sp(null) : '',
       ...endEl(a.quay && kPlat(a.quay, true), bell));
   }
-  const stale = now <= end + 120000 && (following || rideNow) ? liveStale(now) : null;
+  const stale = following || rideNow ? liveStale(now) : null;
   if (following) {
     if (!act.childNodes.length) act.append(actSpan('', nameSpan(journey.dest?.title || 'Journey')));
     head.classList.add('guidance');
