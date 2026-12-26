@@ -27,7 +27,12 @@ final class SearchStore {
     var list: PlaceList? { didSet { if list == nil { tripUnder = nil } } }
     /// The trip that was open as the list took its place: a place chosen from the list is another destination of it.
     @ObservationIgnored var tripUnder: TripUnder?
-    struct TripUnder { var from: AppPlace?, to: AppPlace, via: JourneyVia?, query: JourneyTimeQuery }
+    struct TripUnder {
+        var from: AppPlace?
+        var to: AppPlace
+        var via: JourneyVia?
+        var query: JourneyTimeQuery
+    }
     /// The pins on the map, and which one is open.
     var pins: [SearchResult] = []
     var selectedID: String?
