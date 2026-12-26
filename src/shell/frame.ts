@@ -11,7 +11,7 @@ import * as keys from './keys.ts';
 import * as mapButtons from './map-buttons.ts';
 import * as menu from './menu.ts';
 import * as now from './now.ts';
-import { PAGES, currentPage, currentSize, go, isBusy, onPage, spaceOf, startPages, type Page } from './pages.ts';
+import { PAGES, currentPage, currentSize, go, isBusy, onPage, shownPage, spaceOf, startPages, type Page } from './pages.ts';
 import * as strip from './strip.ts';
 import * as trip from './trip.ts';
 const root = document.documentElement, body = document.body;
@@ -29,7 +29,7 @@ export function start() {
   strip.start(shell);
   mapButtons.start(shell);
   body.prepend(shell);
-  let busy = false, at = -1;
+  let busy = false, at = -1, started = false, soon = 0;
   /** The page on show tapped again: back to its top. */
   function tap(p: Page) {
     if (p === currentPage() && !busy && p !== 'map') pages[p].scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
@@ -38,11 +38,11 @@ export function start() {
   function pad() {
     Object.assign(mapSpace, spaceOf(currentSize(), currentPage()));
     if (busy || map.isMoving()) return;
-    const left = currentSize() === 'desktop' ? mapSpace.side - 48 : 0, was = map.getPadding();
-    if (was.left !== left || was.bottom || was.top) map.easeTo({ padding: { top: 0, right: 0, bottom: 0, left }, duration: 280 }, { look: true });
+    const left = currentSize() === 'desktop' ? mapSpace.side - 48 : 0, was = map.getPadding(), padding = { top: 0, right: 0, bottom: 0, left };
+    if (was.left !== left || was.bottom || was.top) started ? map.easeTo({ padding, duration: 280 }) : map.setPadding(padding);
   }
   function sync() {
-    const page = currentPage(), size = currentSize(), i = PAGES.indexOf(page);
+    const size = currentSize(), page = shownPage(currentPage(), LAYERS.top(), size), i = PAGES.indexOf(page);
     busy = isBusy(body, LAYERS.top(), size);
     root.dataset.page = page;
     root.dataset.size = size;
@@ -68,11 +68,13 @@ export function start() {
   LAYERS.onChange(sync);
   new MutationObserver(sync).observe(body, { attributes: true, attributeFilter: ['class'] });
   addEventListener('resize', sync);
-  map.on('moveend', () => pad());
+  // (not within the move that ends: another may be about to begin, whose centre this one would undo)
+  map.on('moveend', () => (clearTimeout(soon), (soon = window.setTimeout(pad, 60))));
   now.start(pages.now);
   explore.start(pages.explore);
   trip.start();
   keys.start();
   sync();
+  started = true;
   root.setAttribute('data-shell', '');
 }
