@@ -156,6 +156,7 @@ jobs:
           xcrun -sdk iphoneos metal --version
       - name: Build shader packs
         run: |
+          set -o pipefail
           ios/scripts/shaders/build.sh | tee shaders.txt
           ios/scripts/shaders/check.sh | tee -a shaders.txt
           { echo '### Shaders'; echo '```'; cat shaders.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"

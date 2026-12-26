@@ -55,7 +55,7 @@ for sdk in iphoneos iphonesimulator; do
   done < <(python3 -c '
 import json, sys
 for s in json.load(open(sys.argv[1]))["shaders"]:
-    print(f"{s[\"name\"]}\t{s[\"hash\"]}\t{s[\"file\"]}")
+    print(s["name"], s["hash"], s["file"], sep="\t")
 ' "$work/src/index.json")
 done
 
@@ -64,6 +64,6 @@ import json, os, sys
 index = json.load(open(sys.argv[1]))
 dest = sys.argv[2]
 for sdk in ("iphoneos", "iphonesimulator"):
-    total = sum(os.path.getsize(os.path.join(dest, sdk, f"{s[\"hash\"]}.{sdk}.metallib")) for s in index["shaders"])
-    print(f"Total {sdk}: {len(index[\"shaders\"])} libraries, {total} bytes ({total / 1024:.1f} KiB)")
+    total = sum(os.path.getsize(os.path.join(dest, sdk, s["hash"] + "." + sdk + ".metallib")) for s in index["shaders"])
+    print("Total %s: %d libraries, %d bytes (%.1f KiB)" % (sdk, len(index["shaders"]), total, total / 1024.0))
 ' "$work/src/index.json" "$dest"

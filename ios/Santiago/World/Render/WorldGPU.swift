@@ -34,6 +34,8 @@ final class WorldGPU {
     private(set) var loaded = (precompiled: 0, compiled: 0)
     /// Where `library(_:)` looks for precompiled `.metallib` files; overridden in tests.
     var shaderPack: WorldShaderPack.Location = .bundle(.main)
+    /// Optional hook called on each new library request, for tests verifying `WorldShaderPack.catalog` coverage.
+    var onLibrary: ((String) -> Void)?
     /// Nobody asks for a program again: the text and what was read from it go.
     func allIsBuilt() { (libraries, pipelines) = ([:], [:]) }
 
@@ -43,6 +45,7 @@ final class WorldGPU {
         try Task.checkCancellation()
         if let l = libraries[source] { return try await l.value }
         made.libraries += 1
+        onLibrary?(source)
         let device = self.device, common = WorldShaders.common, pack = shaderPack
         let task = Task { [weak self] in
             let result = try await WorldShaderPack.load(device: device, common: common, source: source, from: pack)

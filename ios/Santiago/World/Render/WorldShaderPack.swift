@@ -121,19 +121,63 @@ enum WorldShaderPack {
         }
     }
 
+    /// Result of checking a pack directory against the current Swift shader sources (for the pre-release check).
+    nonisolated struct Audit: Equatable, Sendable {
+        var missing: [String] = []
+        var stale: [String] = []
+        var corrupt: [String] = []
+        var isClean: Bool { missing.isEmpty && stale.isEmpty && corrupt.isEmpty }
+    }
+
+    /// Checks a pack folder (`<dir>/<platform>/<hash>.<platform>.metallib`) against `expected` (`name`, `hash`) pairs.
+    nonisolated static func audit(in directory: URL, platforms: [String] = ["iphoneos", "iphonesimulator"], expected: [(name: String, hash: String)]) -> Audit {
+        var out = Audit()
+        let fm = FileManager.default
+        for platform in platforms {
+            let folder = directory.appending(path: platform, directoryHint: .isDirectory)
+            let have = Set((try? fm.contentsOfDirectory(atPath: folder.path)) ?? [])
+            var wantFiles: [String: String] = [:]
+            for item in expected { wantFiles[fileName(hash: item.hash, platform: platform)] = item.name }
+            for (file, name) in wantFiles.sorted(by: { $0.value < $1.value }) {
+                if !have.contains(file) {
+                    out.missing.append("\(platform)/\(name)")
+                } else {
+                    let path = folder.appending(path: file)
+                    let head = (try? FileHandle(forReadingFrom: path)).flatMap { fh -> Data? in defer { try? fh.close() }; return try? fh.read(upToCount: 4) }
+                    if head != Data("MTLB".utf8) { out.corrupt.append("\(platform)/\(name)") }
+                }
+            }
+            for file in have.sorted() where file.hasSuffix(".metallib") && wantFiles[file] == nil {
+                out.stale.append("\(platform)/\(file)")
+            }
+        }
+        return out
+    }
+
+    /// Current `(name, hash)` pairs for all shader libraries in `catalog`.
+    static var expectedHashes: [(name: String, hash: String)] {
+        let options = compileOptions(), common = WorldShaders.common
+        return catalog.map { entry in
+            let full = (entry.includesCommon ? common : "") + entry.source
+            return (entry.name, hash(fullSource: full, options: options))
+        }
+    }
+
     /// Opens the precompiled `.metallib` when present for `(common + source, options)`, else compiles the text.
     @concurrent nonisolated static func load(
         device: any MTLDevice,
         common: String,
         source: String,
-        from location: Location = .bundle(.main)
+        from location: Location = .bundle(.main),
+        open: (@Sendable (URL) throws -> any MTLLibrary)? = nil
     ) async throws -> (library: any MTLLibrary, isPrecompiled: Bool) {
         try Task.checkCancellation()
         let options = compileOptions()
         let full = common + source
         let key = hash(fullSource: full, options: options)
-        if let url = url(for: key, from: location), let library = try? device.makeLibrary(URL: url) {
-            return (library, true)
+        if let url = url(for: key, from: location) {
+            let opened = open != nil ? (try? open!(url)) : (try? device.makeLibrary(URL: url))
+            if let library = opened { return (library, true) }
         }
         try Task.checkCancellation()
         return (try await device.makeLibrary(source: full, options: options), false)
