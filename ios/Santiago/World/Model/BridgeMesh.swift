@@ -212,7 +212,8 @@ nonisolated struct BridgeMesh {
             if on == nil {
                 whole(rest, p.structure, p.goesOn, Kind([p.way], wide: width), build: p.build, tone: p.way.rawValue, width: width, margins: m, painted: painted, thick: thick, sink: sink, ends: ends, after: isWhole ? [joints.followers(i, 0), joints.followers(i, 1)] : [[], []], fades: !modelled.contains(p.id), over: isWhole ? joints.rims(m) : nil) { $0 == i }
                 for e in 0..<2 where isWhole {
-                    guard let next = joints.slab(after: i, e), !without.contains(file.pieces[next.piece].id) else { continue }
+                    // (not where something else stands for that slab)
+                    guard let next = joints.slab(after: i, e), !gone.contains(next.body), !without.contains(file.pieces[next.piece].id) else { continue }
                     let b = file.bodies[next.body]
                     var top = settled(Line(b.points.map { point(file.spines[$0]) }, b.points.map { SIMD2(Double(file.sides[$0].x), Double(file.sides[$0].y)) / 100 }), b.goesOn, stays: b.isFunicular).line
                     guard top.points.count > 1 else { continue }
@@ -261,7 +262,7 @@ nonisolated struct BridgeMesh {
         for e in 0..<2 where rest.lands[e] {
             var line = d.line
             // (a short one may be all mouth but for its last metres: it is held as if that were still its deck)
-            if case .mouth? = ends[1 - e], line.length < rest.line.length / 2 {
+            if d.mouths[1 - e], line.length < rest.line.length / 2 {
                 let half = width / 2 + (margins.x + margins.y) / 2, own = rest.line, more = own.points.indices.filter { (e == 0 ? own.along[$0] : own.length - own.along[$0]) > line.length + 0.05 }
                 let points = more.map { own.points[$0] - SIMD3(0, 0, sink) }, sides = more.map { _ in SIMD2(half, half) }
                 line = e == 0 ? Line(line.points + points, line.sides + sides) : Line(points + line.points, sides + line.sides)

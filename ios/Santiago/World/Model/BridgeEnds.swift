@@ -224,7 +224,7 @@ nonisolated extension BridgeMesh {
     ///   - over: metres beside its road, to its left and its right, and whether a piece comes over that to the road at this end of it; nil: none does
     mutating func fences(_ d: Drawn, _ rest: Rest, _ kind: Kind, _ structure: BridgeFile.Structure, after: [[Int]], isSlab: Bool, over: BridgeJoints.Rims?, own: (Int) -> Bool) {
         // (a short one that comes to a road is all mouth but for its last metres on the land: its parapets are those of its mouth)
-        let isMouth = d.line.length < rest.line.length / 2 && (rest.lands[0] || rest.lands[1]), long = isMouth ? rest.line.length : d.line.length
+        let isMouth = d.line.length < rest.line.length / 2 && (d.mouths[0] && rest.lands[1] || d.mouths[1] && rest.lands[0]), long = isMouth ? rest.line.length : d.line.length
         guard isWhole, long > 3, d.left.count > 1 else { return }
         let onto = rest.lanes.reduce(into: Set<Int>()) { $0.formUnion($1?.onto ?? []) }
         let fence = kind.isWalled || structure == .arch && kind.isRail ? Fence(high: 0.95, thick: 0.28) : Fence(high: 1.05, thick: 0)

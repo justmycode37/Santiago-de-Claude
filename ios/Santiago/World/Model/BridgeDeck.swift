@@ -82,8 +82,8 @@ nonisolated extension BridgeMesh {
 
     /// A place on the edge of a deck, and which way is off it.
     struct Edge { var p: SIMD3<Double>, out: SIMD2<Double> }
-    /// A deck as it was drawn: its middle line, and its left and right edge as that runs, with those of its mouths.
-    struct Drawn { var line: Line, left: [Edge] = [], right: [Edge] = [] }
+    /// A deck as it was drawn: its middle line, its left and right edge as that runs, with those of its mouths, and at which of its two ends it has one.
+    struct Drawn { var line: Line, left: [Edge] = [], right: [Edge] = [], mouths = [false, false] }
 
     /// Metres along which a road gets as wide as the ground's picture has it where it goes on.
     static let widens = 8.0
@@ -214,6 +214,7 @@ nonisolated extension BridgeMesh {
         for e in 0..<2 {
             guard case .mouth(let m)? = ends[e] else { continue }
             mouth(m, tone: tone, width: width, half: half, thick: thick, under: under != nil)
+            out.mouths[e] = true
             func edge(_ l: [SIMD3<Double>], _ sign: Double) -> [Edge] {
                 l.indices.dropFirst().compactMap { k in let d = l[k] - l[k - 1], v = simd_length(SIMD2(d.x, d.y)); return v > 0.05 ? Edge(p: l[k], out: SIMD2(d.y, -d.x) / v * sign) : nil }
             }
@@ -271,8 +272,8 @@ nonisolated extension BridgeMesh {
                 guard let i = top(near), i.deep > 0, let o = top(far), o.deep > -rim else { continue }
                 far += Line.way(near - far) * max(0, -o.deep)
                 guard abs(at.z - o.z) < 1 else { break }
-                // (it ends under the slab's top, by more than the mesh's step)
-                let a = [SIMD3(outer.x, outer.y, at.z), SIMD3(far.x, far.y, o.z - 0.06)], b = [SIMD3(inner.x, inner.y, at.z), SIMD3(near.x, near.y, i.z - 0.06)], isLeft = (sign < 0) == (e == 1), (l, r) = isLeft ? (a, b) : (b, a)
+                // (it ends under the slab's top, by more than that may be off: thinned by 3 cm, and rounded by half of the mesh's step)
+                let a = [SIMD3(outer.x, outer.y, at.z), SIMD3(far.x, far.y, o.z - 0.1)], b = [SIMD3(inner.x, inner.y, at.z), SIMD3(near.x, near.y, i.z - 0.1)], isLeft = (sign < 0) == (e == 1), (l, r) = isLeft ? (a, b) : (b, a)
                 face(l[0], r[0], l[1], r[1], SIMD3(0, 0, 1), high: (2, 2, 2, 2))
                 break
             }
