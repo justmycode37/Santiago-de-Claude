@@ -14,6 +14,13 @@ nonisolated struct ExploreData: Sendable {
         var km: Int
         /// The lift to go to; nil: no stop is near one.
         var door: SportPoint?
+        /// All of its name ("4 Vallées – Verbier/La Tzoumaz/Nendaz/…"), and the towns with a stop in it or what else it is looked for by, `Folding.plain`.
+        var fullName = "", towns: [String] = []
+
+        /// Whether it has the text in its name, or is in a town whose name starts with it (Davos: Parsenn, Jakobshorn …), `findAreas` of
+        /// src/extensions/ski/day.ts.
+        /// - Parameter text: `Folding.plain`
+        func isFound(by text: String) -> Bool { !text.isEmpty && (fullName.contains(text) || (text.count >= 3 && towns.contains { $0.hasPrefix(text) })) }
     }
 
     /// A signed route, or a stage of one.
@@ -138,7 +145,8 @@ nonisolated struct ExploreData: Sendable {
 nonisolated private extension ExploreData.Area {
     init?(_ r: ExploreData.Row) {
         guard let id = r.text(0), let name = r.text(1), let lifts = r.int(2), let km = r.int(3) else { return nil }
-        self.init(id: id, name: SportAreaInfo.short(name).replacing(" - ", with: " – "), lifts: lifts, km: km, door: r.point(4))
+        self.init(id: id, name: SportAreaInfo.short(name).replacing(" - ", with: " – "), lifts: lifts, km: km, door: r.point(5), fullName: Folding.plain(name),
+                  towns: r.text(4)?.split(separator: " ").map(String.init) ?? [])
     }
 }
 

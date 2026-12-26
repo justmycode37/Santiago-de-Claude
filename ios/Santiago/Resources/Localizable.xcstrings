@@ -11119,6 +11119,28 @@
         }
       }
     },
+    "Closed when read at %@.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geschlossen, abgefragt um %@."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fermé, consulté à %@."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chiuso, letto alle %@."
+          }
+        }
+      }
+    },
     "Closed · Opens 11:00": {
       "extractionState": "manual",
       "localizations": {
@@ -58179,6 +58201,28 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "infosnow via LiftRadar · read %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "infosnow via LiftRadar · abgefragt %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "infosnow via LiftRadar · consulté à %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "infosnow via LiftRadar · letto alle %@"
           }
         }
       }
