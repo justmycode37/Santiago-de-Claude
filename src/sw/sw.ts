@@ -1,6 +1,6 @@
 /// <reference lib="webworker" />
 import { buildOf } from '../app-update.ts';
-import { STATION_INDEX } from './names.ts';
+import { LOOK_FILES, LOOK_STYLES, STATION_INDEX } from './names.ts';
 declare const self: ServiceWorkerGlobalScope;
 const PREFIX = 'santiago-map-', ORIGIN = self.location.origin, LOCAL_APK = ORIGIN === 'https://localhost', noop = () => {};
 const FROM_SERVER = new Set<RequestCache>(['no-store', 'reload', 'no-cache']);
@@ -15,7 +15,7 @@ const STORES: Store[] = ([
 const [VECTOR, RASTER, TERRAIN, BUILDINGS, STATIC, CODE, LIBS, DATA, BIG_DATA, THUMBS, PAGE] = STORES;
 const FIXED = new Set([CODE, LIBS, DATA, BIG_DATA, THUMBS]), MAPLIBRE = /\/maplibre-[0-9a-f]{10}\/maplibre-gl[\w.-]*\.(?:mjs|css)$/;
 const OWN_STORES: [RegExp, Store][] = [
-  [/\/[\w.-]+-[A-Z2-7]{8}\.js$/, CODE], [STATION_INDEX, CODE], [/\/(?:three|ort)-[0-9a-f]{10}\/[\w./-]+\.(?:m?js|wasm)$/, LIBS],
+  [/\/[\w.-]+-[A-Z2-7]{8}\.js$/, CODE], [STATION_INDEX, CODE], [LOOK_STYLES, CODE], [/\/(?:three|ort)-[0-9a-f]{10}\/[\w./-]+\.(?:m?js|wasm)$/, LIBS],
   [/\/stop-images\/thumbs\/[0-9a-f]{16}\.webp$/, THUMBS], [/-[0-9a-f]{10}\/[\w.%-]+\.json$/, DATA], [/-[0-9a-f]{10}\.(?:bin|js|wasm)$/, BIG_DATA],
 ];
 const TYPES: [RegExp, RegExp][] = [
@@ -72,9 +72,14 @@ self.addEventListener('fetch', (e) => {
     e.respondWith(offlineTabIds().then((tabs) => (tabs.has(id) ? forOfflineTab(req.url, id, tabs.get(id)!.build) : fetch(req))));
 });
 async function keepTabPage(href: string, build: string): Promise<void> {
-  const url = tryUrl(href), res = url && isPageUrl(url) ? await sameOriginCache(Object.assign(url, { hash: '' }).href) : null, html = res?.ok ? await res.clone().text() : null;
-  if (res && html !== null && build && buildOf(html) === build) return keepPage(res);
-  await (await open(PAGE)).delete(scope());
+  const url = tryUrl(href), at = url && isPageUrl(url) && build ? Object.assign(url, { hash: '' }).href : '';
+  // The browser's cache may lack the page that runs, or after an update still have the one before: then the server's, if it is the same build.
+  if (at) for (const get of [() => sameOriginCache(at), () => fetch(at, { cache: 'no-cache', credentials: 'same-origin' }).catch(() => null)]) {
+    const res = await get();
+    if (res?.ok && buildOf(await res.clone().text()) === build) return keepPage(res);
+  }
+  const kept = await keptPage();
+  if (!kept || buildOf(await kept.text()) !== build) await (await open(PAGE)).delete(scope());
 }
 async function respond(e: FetchEvent, req: Request, s: Store, key: string): Promise<Response> {
   const cache = await open(s).catch(() => null), hit = cache && !FROM_SERVER.has(req.cache) ? await cache.match(key).catch(() => undefined) : undefined;
@@ -185,13 +190,14 @@ async function markCopy(copy: Response): Promise<Response> {
   return new Response(html, { status: 200, headers: copy.headers });
 }
 function startFiles(html: string, base: string): string[] {
-  const files = new Set<string>();
+  const files = new Set<string>(), keep = (ref: string) => ((url) => { if (url && storeFor(url) === CODE) files.add(cacheKey(url)); })(tryUrl(ref, base));
   for (const [, tag] of html.matchAll(/<(?:script|link)\b([^>]*)>/g)) {
     const ref = /\b(?:src|href)="([^"]+)"/.exec(tag);
     if (!ref || (/(?:^|\s)rel=/.test(tag) && !/\srel="(?:modulepreload|preload|stylesheet)"/.test(tag))) continue;
-    const url = tryUrl(ref[1].replace(/&amp;/g, '&'), base);
-    if (url && storeFor(url) === CODE) files.add(cacheKey(url));
+    keep(ref[1].replace(/&amp;/g, '&'));
   }
+  const look = LOOK_FILES.exec(html);
+  if (look) (JSON.parse(look[1]) as string[]).forEach(keep);
   return [...files];
 }
 const keepable = (res: Response) => res.status === 200 && res.type === 'basic' && !res.redirected && /^text\/html/i.test(res.headers.get('content-type') || '');

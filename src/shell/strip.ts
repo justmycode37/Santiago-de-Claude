@@ -16,7 +16,6 @@ export function openSearchFrom() {
   wrap.querySelector<HTMLButtonElement>('#tripBtn')!.click();
 }
 export function start(host: HTMLElement) {
-  document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: 'search13.css' }));
   wrap.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !e.isComposing) (e.preventDefault(), LAYERS.of('search').close()); });
   host.append(h('div', 'look-strip look-glass',
     kBtn('look-strip-go', null, openSearch, icon('pin', 26), h('span', null, 'Where to?')),

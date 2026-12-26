@@ -98,7 +98,7 @@ does not change would be a round trip at every start, as `config.js` was, a 404 
 - Without a connection, or with a slow one, the worker answers the page with its last copy (`src/sw/sw.ts`). That
   copy is always the page last run online, or there is none: it is kept only together with every file it starts with
   (its scripts and module preloads, the stations' index scripts, MapLibre's files in `maplibre-<hash>/` and its
-  stylesheet), a different page replaces it at once, and one that cannot be kept whole leaves no copy. (A worker before
+  stylesheet, the new look's files: [look-13.md](look-13.md)), a different page replaces it at once, and one that cannot be kept whole leaves no copy. (A worker before
   December 2026 stored the stations' index scripts with the named data: the worker moves them to the app's code when it
   needs them, so its copy still starts offline: `inCode()`, `tools/test_sw_upgrade.mts`.) The app then starts as on the last visit, with its own build.
   When the server cannot be reached (tried twice, half a second apart, unless the browser knows it is offline), or

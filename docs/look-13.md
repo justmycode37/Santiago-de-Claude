@@ -2,8 +2,17 @@
 
 The web app after version 13 of the iPhone app. It is there only with the switch: `?look=13` turns it on and is
 remembered on the device, `?look=old` goes back. Without it the page is the one it was: no file of the new look is
-loaded (`src/inline/look.ts` sets `<html data-look="13">` and adds `shell.css`; `src/main.ts` then starts
-`src/shell/frame.ts` in place of the home sheet, `src/app/home.ts`).
+loaded (`src/inline/look.ts` sets `<html data-look="13">`; `src/main.ts` then starts `src/shell/frame.ts` in place of
+the home sheet, `src/app/home.ts`).
+
+**Its stylesheets** are two files named by their content: `look-shell-<hash>.css` (`shell.css`, before the page's own
+rules) and `look-pages-<hash>.css` (`search13`, `map13`, `now`, `explore`, `trip`, after them). `index.html` has a marker
+for each, where `src/inline/look-css.ts` writes the `<link>` while the page is read: nothing of the new look is ever seen
+without its styles. If one cannot be loaded, that visit has the old look, whole (`lookIs13()`).
+
+**Without a connection**: the list `look-files` in `index.html` (written by the build) names these stylesheets and the
+scripts the new look starts with. The service worker keeps them with the page, so its copy starts in either look.
+`tools/look-offline.mjs` tests it in WebKit and Chrome: a first visit, an update in place, phone and desktop.
 
 ## The frame
 
@@ -53,7 +62,8 @@ loaded (`src/inline/look.ts` sets `<html data-look="13">` and adds `shell.css`; 
 | Shared: ask first | `index.html`, `shell.css`, `src/main.ts`, `src/shell/frame.ts`, `pages.ts`, `menu.ts`, `icons.ts` |
 
 Each page's file has one entry, `start(host)`, called once by the frame; `strip`, `keys` and `trip` have `start()` as
-well. A piece with its own stylesheet loads it from that entry, and puts `:root[data-look]` before every rule.
+well. A piece with its own stylesheet is in the build's list (`look-pages.css` in
+`scripts/build.mts`), and puts `:root[data-look]` before every rule.
 
 `explore/` is made by `node tools/explore-from-ios.mts` (macOS) from the iPhone app's lists and photos; how the page works: [explore.md](explore.md).
 

@@ -44,6 +44,7 @@
   <!-- build: src/inline/start-guard.ts -->
   <!-- build: src/inline/early.ts -->
   <!-- build: src/inline/updated.ts -->
+  <!-- build: src/inline/look-css.ts id="lookShell" -->
   <style>
     /* The fare under "Get ticket" (src/app/journey-actions.ts) and the form to change it (the fares add-on): first, so the
        rules below for the fare at the end of the bar come after them */
@@ -2411,6 +2412,7 @@
     .ua-back *, .ua-back *::before, .ua-back *::after { transition: none !important; animation: none !important; }
   </style>
   <link rel="stylesheet" href="travel.css" />
+  <!-- build: src/inline/look-css.ts id="lookPages" -->
 </head>
 <body>
   <!-- First in the page, though drawn over the map: a screen reader reads the page in this order, and the search

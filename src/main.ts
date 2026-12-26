@@ -180,12 +180,19 @@ function cacheMap() {
   const sw = navigator.serviceWorker, answered = !!sw?.controller;
   if (!sw || !window.isSecureContext) return;
   sw.addEventListener('message', (e) => (e.data as { newerVersion?: boolean } | null)?.newerVersion && updates.workerSaysNewer());
-  const register = () => {
-    sw.register('sw.js', { updateViaCache: 'none' }).catch(() => {});
-    if (answered) return;
+  const keep = (worker: ServiceWorker | null) => {
     const url = (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined)?.name ?? window.location.href;
     const build = document.querySelector('script[type="module"][src]')?.getAttribute('src')?.replace(/^.*\//, '') ?? '';
-    void sw.ready.then((reg) => reg.active?.postMessage({ keepPage: { url, build } })).catch(() => {});
+    worker?.postMessage({ keepPage: { url, build } });
+  };
+  const register = () => {
+    // An update brings another worker: the one before it knows only its own version's files, and may be ended before it has kept this page.
+    void sw.register('sw.js', { updateViaCache: 'none' }).then((reg) => {
+      if (!answered) return;
+      reg.addEventListener('updatefound', () => keep(reg.installing));
+      keep(reg.installing ?? reg.waiting);
+    }, () => {});
+    if (!answered) void sw.ready.then((reg) => keep(reg.active)).catch(() => {});
   };
   document.readyState === 'complete' ? register() : addEventListener('load', register, { once: true });
 }

@@ -340,6 +340,48 @@ console.log('no connection');
   (g.self as { navigator: { onLine: boolean } }).navigator.onLine = true;
 }
 
+console.log('the new look: what the page asks for only as it runs (look-files)');
+{
+  const LOOK = ['look-shell-0123456789.css', 'look-pages-abcdef0123.css', 'chunks/frame-ABCDEFGH.js'], code = () => (g.caches as { open(n: string): Promise<MemoryCache> }).open(CODE);
+  const page = pageHtml('KKKKKKKK', `<script type="application/json" id="look-files">${JSON.stringify(LOOK)}</script>`);
+  const files = (url: string) => (url === SCOPE ? Promise.resolve(served(page)) : Promise.resolve(served('x', url.endsWith('.css') ? 'text/css' : 'text/javascript', url)));
+  await (await pageCache()).delete(SCOPE);
+  answer = files;
+  await open().settled();
+  for (const f of LOOK) check(!!(await (await code()).match(`${ORIGIN}/${f}`)), `${f}: kept with the page, though this visit never asked for it`);
+  answer = () => Promise.reject(new TypeError('Failed to fetch'));
+  const css = ask({ url: `${ORIGIN}/${LOOK[0]}`, mode: 'no-cors', from: 'tab-look' });
+  check(css.res && (await css.res).ok && await (await css.res).text() === 'x', 'without a connection the styles come from the app\'s store');
+  await (await code()).delete(`${ORIGIN}/${LOOK[1]}`);
+  check(await open().res.then(() => false, () => true), 'a copy that lacks one of them is not whole, and not answered');
+}
+
+console.log('the page tells the worker which one it is (keepPage): a first visit, or an update that brought this worker');
+{
+  const say = async (build: string) => {
+    const waits: Promise<unknown>[] = [];
+    listeners.get('message')!({ data: { keepPage: { url: SCOPE, build: `main-${build}.js` } }, source: new (g.WindowClient as new () => object)(), waitUntil: (p: Promise<unknown>) => waits.push(p) });
+    await Promise.all(waits);
+  };
+  const from = (where: 'cache' | 'server') => (url: string, cache: string) => (url !== SCOPE ? Promise.resolve(served('//', 'text/javascript', url))
+    : (cache === 'only-if-cached') === (where === 'cache') ? Promise.resolve(served(pageHtml('SSSSSSSS'))) : Promise.reject(new TypeError('Failed to fetch')));
+  for (const where of ['cache', 'server'] as const) {
+    await (await pageCache()).delete(SCOPE);
+    answer = from(where);
+    await say('SSSSSSSS');
+    check((await keptHtml())?.includes('main-SSSSSSSS.js'), where === 'cache' ? "kept, from the browser's cache" : "not in the browser's cache: kept, from the server");
+  }
+  await (await pageCache()).delete(SCOPE);
+  answer = (url, cache) => Promise.resolve(url === SCOPE ? served(pageHtml(cache === 'only-if-cached' ? 'RRRRRRRR' : 'SSSSSSSS')) : served('//', 'text/javascript', url));
+  await say('SSSSSSSS');
+  check((await keptHtml())?.includes('main-SSSSSSSS.js'), "the browser's cache still has the page before the update: kept, from the server");
+  answer = server(() => Promise.resolve(served(pageHtml('UUUUUUUU'))));
+  await say('SSSSSSSS');
+  check((await keptHtml())?.includes('main-SSSSSSSS.js'), 'the server has a newer one already: the copy of the page that runs stays');
+  await say('TTTTTTTT');
+  check(await keptHtml() === undefined, 'neither the copy nor the server has the page that runs: none is kept');
+}
+
 console.log('files kept two days ago, used again');
 {
   const NAME = 'santiago-map-big-data-v1', old = String(Date.now() - 2 * 864e5), file = (n: number) => `${ORIGIN}/platforms-${String(n).padStart(10, '0')}.bin`;

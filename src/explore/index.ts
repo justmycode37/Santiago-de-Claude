@@ -30,7 +30,6 @@ async function file<T>(name: string): Promise<T> {
   return r.json() as Promise<T>;
 }
 export function start(host: HTMLElement) {
-  document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: 'explore.css' }));
   const root = document.documentElement, isWide = matchMedia('(min-width: 1000px)'), store = new ExploreStore(NO_DATA);
   let photos = NO_PHOTOS, loading: Promise<boolean> | null = null, made = new Map<string, Pick>(), run: AbortController | null = null, timer = 0, frame = 0;
   const load = () => (loading ??= Promise.all([file<Photos>('photos'), ...FILES.map((f) => file<(string | number)[][]>(f))]).then(([p, ...rows]) => {
