@@ -33,7 +33,7 @@ const map = {
 fakePkg('maplibre-gl', { MercatorCoordinate: { fromLngLat: () => ({ x: 0, y: 0, z: 0, meterInMercatorCoordinateUnits: () => 1 }) } });
 fakeModule('map.ts', { map, CHECK_STYLES: false, transportSource: () => 'src' });
 fakeModule('terrain.ts', {
-  drawnLand: () => null, drawnLandVersion: () => 0, overDraped: () => undefined,
+  drawnLand: () => null, drawnLandVersion: () => 0, overDraped: () => undefined, orderButModels: () => [],
   ramp: (v: number, a: number, b: number) => Math.min(1, Math.max(0, (v - a) / (b - a))),
 });
 fakeModule('xray.ts', { LAYER: 'xray' });
