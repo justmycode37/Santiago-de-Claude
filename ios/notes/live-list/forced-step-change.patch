@@ -1,0 +1,144 @@
+diff --git a/ios/Santiago/Journey/Views/JourneyStepsView.swift b/ios/Santiago/Journey/Views/JourneyStepsView.swift
+index 30333ea87..94cb690ff 100644
+--- a/ios/Santiago/Journey/Views/JourneyStepsView.swift
++++ b/ios/Santiago/Journey/Views/JourneyStepsView.swift
+@@ -24,6 +24,8 @@ struct JourneyStepsView: View {
+     var current: Int?
+     /// What is behind them is there without asking.
+     var showsPassed = false
++    /// So much is free over a step the list has gone to.
++    var room: CGFloat = 0
+     /// Told where in the list a step begins, and again whenever what is over it has become higher or lower.
+     var moved: ((_ step: Int, _ y: CGFloat) -> Void)?
+     /// The list's own space, for that.
+@@ -33,9 +35,9 @@ struct JourneyStepsView: View {
+     @State private var open: Set<String> = []
+ 
+     init(timeline: JourneyTimeline, context: SheetContext, before: TripPart? = nil, after: TripPart? = nil, focus: Binding<StepFocus?>, current: Int? = nil,
+-         showsPassed: Bool = false, moved: ((_ step: Int, _ y: CGFloat) -> Void)? = nil) {
++         showsPassed: Bool = false, room: CGFloat = 0, moved: ((_ step: Int, _ y: CGFloat) -> Void)? = nil) {
+         (self.timeline, self.context, self.before, self.after, self.current) = (timeline, context, before, after, current)
+-        (self.showsPassed, self.moved) = (showsPassed, moved)
++        (self.showsPassed, self.room, self.moved) = (showsPassed, room, moved)
+         _focus = focus
+         #if DEBUG
+         _open = State(initialValue: JourneyScenes.unfolded)
+@@ -62,7 +64,7 @@ struct JourneyStepsView: View {
+                     }
+                 }
+                 .opacity(isAside(item) ? 0.5 : 1)
+-                .background(alignment: .top) { if let a = anchor(n, in: items) { place(a) } } // (behind it: an id of its own would make the row anew)
++                .background(alignment: .top) { if let a = anchor(n, in: items) { place(a).alignmentGuide(.top) { _ in room } } } // (behind it: an id of its own would make the row anew)
+                 .accessibilityAddTraits(step(item) != nil && step(item) == current ? .isSelected : [])
+             }
+             if let after { TripPartRows(part: after, side: .end) }
+diff --git a/ios/Santiago/Live/LiveScenes.swift b/ios/Santiago/Live/LiveScenes.swift
+index 573e353d9..8e2355758 100644
+--- a/ios/Santiago/Live/LiveScenes.swift
++++ b/ios/Santiago/Live/LiveScenes.swift
+@@ -98,6 +98,8 @@ enum LiveScenes {
+             await board(app)
+             if case .pick(let picks, _)? = onboard?.state, let p = picks.first { await onboard?.choose(p) }
+         },
++        // THROWAWAY: from step to step, each time from the lowest height, all at one moment
++        "tracking-rise": { app, trip in await rise(app, trip) },
+         "tracking-timetable": { app, trip in await start(app, trip) },
+     ]
+ 
+@@ -122,6 +124,31 @@ enum LiveScenes {
+         for _ in 0..<20 where tracking?.trip == nil { try? await Task.sleep(for: .milliseconds(100)) }
+     }
+ 
++    private static func rise(_ app: AppModel, _ trip: String) async {
++        await start(app, trip)
++        guard let t = tracking?.trip else { return }
++        let layout = TripLayout(t), clock = tracking!.now - EngineClock.ahead
++        var last = t.steps.compactMap(\.t0).first ?? tracking!.now
++        let lag = UserDefaults.standard.integer(forKey: "lag")
++        for i in t.steps.indices {
++            guard let a = t.steps[i].t0 else { continue }
++            let to = a + ((t.steps[i].t1 ?? a) - a) * 0.4
++            app.detent = .peek
++            try? await Task.sleep(for: .seconds(1.3))
++            app.detent = .half
++            if lag > 0 { try? await Task.sleep(for: .milliseconds(lag)) }
++            for s in stride(from: max(last, to - 150), through: to, by: 1) {
++                EngineClock.ahead = s - clock
++                let k = t.steps.indices.last { $0 <= i && (t.steps[$0].t0 ?? .infinity) <= s } ?? 0, k0 = t.steps[k].t0 ?? s, k1 = t.steps[k].t1 ?? s
++                fix(app, spot(layout, k, k1 > k0 ? min(1, (s - k0) / (k1 - k0)) : 1))
++            }
++            last = to
++            for _ in 0..<3 { try? await Task.sleep(for: .seconds(0.7)); fix(app, spot(layout, i, 0.4)) }
++            RiseLog.it.end("rise \(i)")
++        }
++        RiseLog.it.end("ALL")
++    }
++
+     /// Travels to a share of a step, the last two and a half minutes of it fix by fix, and stays there. `isLate`: they are
+     /// there only now, whatever has left meanwhile.
+     private static func follow(_ app: AppModel, _ trip: String, isLate: Bool = false, to place: (JourneyTimeline) -> (step: Int, share: Double)?) async {
+@@ -142,6 +169,7 @@ enum LiveScenes {
+             EngineClock.ahead = end + s - clock
+             fix(app, at(end + s))
+         }
++        Task { try? await Task.sleep(for: .seconds(6)); RiseLog.it.end("ALL") }
+         while !Task.isCancelled {
+             try? await Task.sleep(for: .seconds(1))
+             // (its lines may be others by now: the way through a 3D station comes after the start, and can be far from the engine's)
+diff --git a/ios/Santiago/Live/TrackingScreen.swift b/ios/Santiago/Live/TrackingScreen.swift
+index 26ee1a0f3..5de6bb012 100644
+--- a/ios/Santiago/Live/TrackingScreen.swift
++++ b/ios/Santiago/Live/TrackingScreen.swift
+@@ -56,9 +56,8 @@ struct TrackingScreen: View {
+                     .onScrollPhaseChange { _, phase in keeper.isHeld = phase == .tracking || phase == .interacting || phase == .decelerating }
+                     .onScrollGeometryChange(for: CGFloat.self) { $0.containerSize.height } action: {
+                         keeper.seen = $1
+-                        // (the sheet has another height, or what to do now a line more or less: its step stays right under that)
+-                        if keeper.stands(at: ask) { show(ask.place, list) }
+                     }
++                    .onScrollGeometryChange(for: ScrollGeometry.self) { $0 } action: { RiseLog.it.geometry($1) }
+                     .task(id: ask) { await go(list) }
+                 }
+                 .safeAreaBar(edge: .top, spacing: 0) {
+@@ -137,10 +136,15 @@ struct TrackingScreen: View {
+         guard keeper.wait(for: ask) != nil else { return keeper.stays(at: ask) }
+         go(animated: ask.height != .low && !isNew)
+         keeper.went(to: ask)
++        // (begun while the sheet still rises or what to do now gets another line, it can end elsewhere or not begin at all: once more when all that is over)
++        guard RiseLog.cure & 2 != 0, ask.height != .low, (try? await Task.sleep(for: .milliseconds(700))) != nil, keeper.stands(at: ask) else { return }
++        go(animated: true)
+     }
+ 
+     private func show(_ place: TripList.Place, _ list: ScrollViewProxy) {
+-        if case .step(let n) = place { list.scrollTo(StepAnchor(step: n), anchor: UnitPoint(x: 0, y: TripList.top(seen: keeper.seen))) } else { list.scrollTo(place, anchor: .top) }
++        RiseLog.it.say("show \(place) seen \(keeper.seen) ask \(ask.height) cur \(ask.current ?? -1)")
++        if case .step(let n) = place { RiseLog.it.step = n }
++        if case .step(let n) = place { list.scrollTo(StepAnchor(step: n), anchor: RiseLog.cure & 1 != 0 ? .top : UnitPoint(x: 0, y: TripList.top(seen: keeper.seen))) } else { list.scrollTo(place, anchor: .top) }
+     }
+ 
+     private func steps(_ trip: JourneyTimeline, _ list: ScrollViewProxy) -> some View {
+@@ -148,7 +152,8 @@ struct TrackingScreen: View {
+         (c.riding, c.firstUnboarded) = (tracking.riding, tracking.firstUnboarded)
+         // (what is behind them is folded where the list begins with what to do now: the step under way comes right after it)
+         return JourneyStepsView(timeline: trip, context: c, focus: Binding { tracking.focus } set: { tracking.look(at: $0) }, current: tracking.isArrived ? trip.steps.count : tracking.currentStep,
+-                                showsPassed: !ask.folds(folds)) { step, _ in
++                                showsPassed: !ask.folds(folds), room: RiseLog.cure & 1 != 0 ? TripList.room : 0) { step, y in
++            RiseLog.it.rows[step] = y; if step == tracking.currentStep { RiseLog.it.say("row \(step) y \(y)") }
+             // (a delay that comes in, or another text size, makes the rows over it higher: its first line would go under what to do now)
+             if ask.place == .step(step), keeper.stands(at: ask) { show(ask.place, list) }
+         }
+@@ -334,3 +339,14 @@ private struct TripButtons: View {
+         if let link = await app.journeys.share(trip.journey) { shareSheet = ShareItems(items: [link.text, link.url]) } else { shareFailed = true }
+     }
+ }
++
++/// THROWAWAY
++@MainActor final class RiseLog {
++    static let it = RiseLog(), cure = UserDefaults.standard.integer(forKey: "cure")
++    var rows: [Int: CGFloat] = [:], step = 0, g: ScrollGeometry?, lines: [String] = []
++    let t0 = CACurrentMediaTime()
++    func say(_ s: String) { lines.append(String(format: "%.3f ", CACurrentMediaTime() - t0) + s) }
++    var gap: CGFloat { (rows[step] ?? -999) - (g.map { $0.contentOffset.y + $0.contentInsets.top } ?? 0) }
++    func geometry(_ n: ScrollGeometry) { g = n; say(String(format: "geo off %.1f top %.1f foot %.1f box %.1f content %.1f gap %.1f", n.contentOffset.y, n.contentInsets.top, n.contentInsets.bottom, n.containerSize.height, n.contentSize.height, gap)) }
++    func end(_ s: String) { say("END \(s) step \(step) at \(String(format: "%.1f", g.map { $0.contentOffset.y + $0.contentInsets.top } ?? 0))"); try? lines.joined(separator: "\n").write(to: URL.documentsDirectory.appending(path: "rise.txt"), atomically: true, encoding: .utf8) }
++}

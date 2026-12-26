@@ -98,6 +98,8 @@ enum LiveScenes {
             await board(app)
             if case .pick(let picks, _)? = onboard?.state, let p = picks.first { await onboard?.choose(p) }
         },
+        // THROWAWAY: a line comes and goes while the list goes from step to step
+        "tracking-lines": { app, trip in Task { await lines() }; await all["tracking-pull"]!(app, trip) },
         "tracking-timetable": { app, trip in await start(app, trip) },
     ]
 
@@ -122,6 +124,23 @@ enum LiveScenes {
         for _ in 0..<20 where tracking?.trip == nil { try? await Task.sleep(for: .milliseconds(100)) }
     }
 
+    private static func lines() async {
+        for _ in 0..<80 where tracking?.trip == nil { try? await Task.sleep(for: .milliseconds(250)) }
+        try? await Task.sleep(for: .seconds(6))
+        guard let tracking, let n = tracking.trip?.steps.count else { return RiseLog.it.end("ALL") }
+        var off = false
+        for k in 0..<20 {
+            let lag = (k / 2) * 45 // (the step first, then the line)
+            RiseLog.it.say("NEXT \(k) lag \(lag)")
+            if k % 2 == 0 { tracking.look(at: StepFocus(step: max(0, n - 3))) } else { tracking.look(at: nil) }
+            try? await Task.sleep(for: .milliseconds(lag))
+            off.toggle(); tracking.isPretendingOffline = off; tracking.tick()
+            try? await Task.sleep(for: .seconds(2.4))
+            RiseLog.it.end("\(k % 2 == 0 ? "to-before" : "to-last") line \(off) lag \(lag)")
+        }
+        RiseLog.it.end("ALL")
+    }
+
     /// Travels to a share of a step, the last two and a half minutes of it fix by fix, and stays there. `isLate`: they are
     /// there only now, whatever has left meanwhile.
     private static func follow(_ app: AppModel, _ trip: String, isLate: Bool = false, to place: (JourneyTimeline) -> (step: Int, share: Double)?) async {
@@ -142,6 +161,7 @@ enum LiveScenes {
             EngineClock.ahead = end + s - clock
             fix(app, at(end + s))
         }
+        if ProcessInfo.processInfo.environment["SANTIAGO_SCENE"]?.hasPrefix("tracking-pull") == true { Task { try? await Task.sleep(for: .seconds(7)); RiseLog.it.end("ALL") } }
         while !Task.isCancelled {
             try? await Task.sleep(for: .seconds(1))
             // (its lines may be others by now: the way through a 3D station comes after the start, and can be far from the engine's)

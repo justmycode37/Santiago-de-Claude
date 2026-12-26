@@ -67,6 +67,8 @@ nonisolated final class TripListKeeper {
     var isHeld = false { didSet { if isHeld != oldValue { touched = clock() } } }
     /// So much of the list is seen.
     var seen: CGFloat = 0
+    /// Looks again whether it is at its step.
+    var settling: Task<Void, Never>?
     /// Since the list last went anywhere by itself.
     private var touched: Double?
     /// The last it was asked for that it has done.

@@ -54,7 +54,12 @@ struct TrackingScreen: View {
                     .softEdges()
                     .mask { UnderHead() }
                     .onScrollPhaseChange { _, phase in keeper.isHeld = phase == .tracking || phase == .interacting || phase == .decelerating }
-                    .onScrollGeometryChange(for: CGFloat.self) { $0.containerSize.height } action: { keeper.seen = $1 }
+                    .onScrollGeometryChange(for: CGFloat.self) { $0.containerSize.height } action: {
+                        keeper.seen = $1
+                        settle(list)
+                    }
+                    .onScrollGeometryChange(for: ScrollGeometry.self) { $0 } action: { RiseLog.it.geometry($1) }
+                    .onChange(of: headHeight) { RiseLog.it.say("head \(headHeight)") }
                     .task(id: ask) { await go(list) }
                 }
                 .safeAreaBar(edge: .top, spacing: 0) {
@@ -133,13 +138,22 @@ struct TrackingScreen: View {
         guard keeper.wait(for: ask) != nil else { return keeper.stays(at: ask) }
         go(animated: ask.height != .low && !isNew)
         keeper.went(to: ask)
-        // (sent on while it still runs, as when a step begins just as the sheet comes up, the list can lose its way and stay at the step before: once more
-        // when all is at rest. Mostly it is there, and nothing moves)
-        guard ask.height != .low, (try? await Task.sleep(for: .milliseconds(700))) != nil, keeper.stands(at: ask) else { return }
-        go(animated: true)
+        settle(list)
+    }
+    /// Sent on while it still runs, or while a line comes or goes over it, the list can lose its way: it goes to its step once more when nothing has
+    /// changed for a moment. (Mostly it is there, and nothing moves.)
+    private func settle(_ list: ScrollViewProxy) {
+        guard RiseLog.cure & 2 != 0 else { return }
+        keeper.settling?.cancel()
+        keeper.settling = Task {
+            guard (try? await Task.sleep(for: .milliseconds(700))) != nil, ask.height != .low, keeper.stands(at: ask) else { return }
+            RiseLog.it.say("settle")
+            withAnimation(still ? nil : .snappy) { show(ask.place, list) }
+        }
     }
 
     private func show(_ place: TripList.Place, _ list: ScrollViewProxy) {
+        RiseLog.it.say("show \(place) seen \(keeper.seen) ask \(ask.height) cur \(ask.current ?? -1) focus \(ask.focus ?? -1)")
         if case .step(let n) = place { list.scrollTo(StepAnchor(step: n), anchor: UnitPoint(x: 0, y: TripList.top(seen: keeper.seen))) } else { list.scrollTo(place, anchor: .top) }
     }
 
@@ -148,9 +162,13 @@ struct TrackingScreen: View {
         (c.riding, c.firstUnboarded) = (tracking.riding, tracking.firstUnboarded)
         // (what is behind them is folded where the list begins with what to do now: the step under way comes right after it)
         return JourneyStepsView(timeline: trip, context: c, focus: Binding { tracking.focus } set: { tracking.look(at: $0) }, current: tracking.isArrived ? trip.steps.count : tracking.currentStep,
-                                showsPassed: !ask.folds(folds)) { step, _ in
+                                showsPassed: !ask.folds(folds)) { step, y in
+            RiseLog.it.say("row \(step) y \(y)")
             // (a delay that comes in, or another text size, makes the rows over it higher: its first line would go under what to do now)
-            if ask.place == .step(step), keeper.stands(at: ask) { show(ask.place, list) }
+            if ask.place == .step(step), keeper.stands(at: ask) {
+                show(ask.place, list)
+                settle(list)
+            }
         }
     }
 
@@ -333,4 +351,15 @@ private struct TripButtons: View {
     private func share() async {
         if let link = await app.journeys.share(trip.journey) { shareSheet = ShareItems(items: [link.text, link.url]) } else { shareFailed = true }
     }
+}
+
+/// THROWAWAY
+@MainActor final class RiseLog {
+    static let it = RiseLog(), cure = UserDefaults.standard.integer(forKey: "cure")
+    var g: ScrollGeometry?, lines: [String] = []
+    let t0 = CACurrentMediaTime()
+    func say(_ s: String) { lines.append(String(format: "%.3f ", CACurrentMediaTime() - t0) + s) }
+    var at: CGFloat { g.map { $0.contentOffset.y + $0.contentInsets.top } ?? 0 }
+    func geometry(_ n: ScrollGeometry) { g = n; say(String(format: "geo off %.1f top %.1f box %.1f content %.1f at %.1f", n.contentOffset.y, n.contentInsets.top, n.containerSize.height, n.contentSize.height, at)) }
+    func end(_ s: String) { say("END \(s) at \(String(format: "%.1f top %.1f content %.1f", at, g?.contentInsets.top ?? 0, g?.contentSize.height ?? 0))"); try? lines.joined(separator: "\n").write(to: URL.documentsDirectory.appending(path: "rise.txt"), atomically: true, encoding: .utf8) }
 }

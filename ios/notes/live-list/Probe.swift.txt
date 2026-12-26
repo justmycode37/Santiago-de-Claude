@@ -1,0 +1,68 @@
+import SwiftUI
+@main struct Nest: App { var body: some Scene { WindowGroup { Page() } } }
+let fix = UserDefaults.standard.integer(forKey: "fix")
+/// what is seen, frame by frame: the foot of the head and the top of the step
+@MainActor final class Log { static let it = Log(); var head: CGFloat = 0, row: CGFloat = 0, name = "start", lines: [String] = [], t0 = CACurrentMediaTime(), held = false, done = false
+    func say(_ s: String) { lines.append(String(format: "%.3f ", CACurrentMediaTime() - t0) + s) }
+    var link: CADisplayLink?
+    @objc func tick() { say("\(name) head \(String(format: "%.1f", head)) row \(String(format: "%.1f", row)) gap \(String(format: "%.1f", row - head))") }
+    func start() { link = CADisplayLink(target: self, selector: #selector(tick)); link!.add(to: .main, forMode: .common) }
+    func write() { try? lines.joined(separator: "\n").write(to: URL.documentsDirectory.appending(path: "log.txt"), atomically: true, encoding: .utf8) }
+}
+@MainActor @Observable final class Model { var line = false; var step = 4; var half = true }
+struct Screen: View {
+    let m: Model
+    @State private var headHeight: CGFloat = 0
+    @State private var seen: CGFloat = 0
+    @State private var stood: Int?
+    private func show(_ n: Int, _ list: ScrollViewProxy) { list.scrollTo(n, anchor: UnitPoint(x: 0, y: seen > 6 ? 6 / seen : 0)) }
+    private func follow(_ list: ScrollViewProxy) { if stood == m.step { withAnimation(.snappy) { show(m.step, list) } } }
+    var body: some View {
+        ScrollViewReader { list in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 28) {
+                    ForEach(0..<14) { i in
+                        VStack(alignment: .leading) { Text(verbatim: "step \(i)").bold(); Color.gray.opacity(0.3).frame(height: i == m.step ? 120 : 60) }.id(i)
+                            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { if i == m.step { Log.it.row = $0 } }
+                    }
+                }.padding(.horizontal, 24).padding(.top, 12)
+            }
+            .scrollEdgeEffectStyle(.soft, for: .all)
+            .onScrollGeometryChange(for: CGFloat.self) { $0.containerSize.height } action: { seen = $1; Log.it.say("seen \($1)") }
+            .onScrollGeometryChange(for: CGFloat.self) { $0.contentInsets.top } action: { Log.it.say("inset \($1)"); if fix == 2 { follow(list) } }
+            .onChange(of: headHeight) { Log.it.say("headHeight \(headHeight)"); if fix == 1 { follow(list) } }
+            .task(id: m.step) { withAnimation(stood == nil ? nil : .snappy) { show(m.step, list) }; stood = m.step; if Log.it.lines.count < 12 { try? await Task.sleep(for: .milliseconds(350)); show(m.step, list) } }
+        }
+        .safeAreaBar(edge: .top, spacing: 0) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(verbatim: "Get off at Winterthur").font(.largeTitle.bold()); Text(verbatim: "S12"); Text(verbatim: "2 stops")
+                if m.line { Text(verbatim: "Next stop Stettbach").foregroundStyle(.secondary) }
+            }
+            .animation(.snappy(duration: 0.3), value: m.line)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headHeight = $0 }
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { Log.it.head = $0 }
+            .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 24).padding(.top, 26).padding(.bottom, 10)
+        }
+        .safeAreaBar(edge: .bottom, spacing: 0) { HStack { Button("End") {}.buttonStyle(.glass); Spacer() }.padding(20) }
+    }
+}
+struct Page: View {
+    @State private var m = Model()
+    var body: some View {
+        Color.blue.opacity(0.1).ignoresSafeArea()
+        .sheet(isPresented: .constant(true)) {
+            NavigationStack { Screen(m: m).toolbar(.hidden, for: .navigationBar) }
+            .presentationDetents([.fraction(0.52), .large], selection: Binding { m.half ? .fraction(0.52) : .large } set: { m.half = $0 != .large })
+            .presentationBackgroundInteraction(.enabled).interactiveDismissDisabled()
+        }
+        .task {
+            let l = Log.it; func rest(_ s: Double) async { try? await Task.sleep(for: .seconds(s)) }
+            await rest(2.5); l.start()
+            for d in [0, 20, 60, 100, 150, 200, 250, 300, 400, 600] {
+                l.name = "to8-line+\(d)"; m.step = 8; await rest(Double(d) / 1000); m.line = true; await rest(1.2)
+                l.name = "to4-gone+\(d)"; m.step = 4; await rest(Double(d) / 1000); m.line = false; await rest(1.2)
+            }
+            l.link?.invalidate(); l.write()
+        }
+    }
+}
