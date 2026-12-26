@@ -170,6 +170,14 @@ import Testing
         #expect(abs(above - (isDark ? 0.22 : 0.93)) < 0.06 && abs(above - below) > 0.05, "deck \(above), tracks \(below)")
     }
 
+    /// A track goes on behind a piece of less than 3 m between two switches: up to the Gotthard's front, and in the yards.
+    @Test(arguments: [("Göschenen", 46.662854, 8.588810), ("Thayngen", 47.745572, 8.706563), ("Burgdorf", 47.060621, 7.624882), ("Poschiavo", 46.325723, 10.054427)])
+    func tracksGoOnBehindAShortPiece(_ name: String, _ latitude: Double, _ longitude: Double) throws {
+        let file = try #require(try Self.file), at = CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
+        let i = try #require(try file.rows.indices.first { hypot(file.rows[$0].place.latitude - latitude, file.rows[$0].place.longitude - longitude) < 0.02 && (try file.plan($0)).name == name })
+        #expect(StationRails(try file.plan(i).tracks, frame: file.rows[i].frame, level: file.rows[i].level).height(at: at) != nil, "\(name): there is no rail")
+    }
+
     /// Bern's Baldachin stands on the square, beside all platforms: it stays also where only the square is in view, whichever way one looks.
     @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) @MainActor func theRoofOnTheSquareStaysWithoutAPlatformInView() async throws {
         let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device)), file = try #require(try Self.file), part = StationPart(file: { file })
