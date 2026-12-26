@@ -457,6 +457,15 @@ final class ShellHostTests: XCTestCase {
         XCTAssertTrue(source.contains(".onChange(of: menu.isOpen, initial: true)"), "lazy SideMenu must request VoiceOver focus on initial open")
     }
 
+    /// Cold-start MapLibre shader prewarm style must be valid JSON with zero network URLs.
+    func testColdPrewarmStyleIsValidOfflineJSON() throws {
+        let data = Data(MapWarmUp.offlineStyleJSON.utf8)
+        let obj = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertEqual(obj["version"] as? Int, 8)
+        XCTAssertFalse(MapWarmUp.offlineStyleJSON.contains("http://"))
+        XCTAssertFalse(MapWarmUp.offlineStyleJSON.contains("https://"))
+    }
+
     /// VoiceOver finds the page in front, and the menu only while it is open.
     func testOnlyWhatIsInFrontIsThereForVoiceOver() async throws {
         VoiceOverTree.read(true)

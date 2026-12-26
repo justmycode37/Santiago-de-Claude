@@ -15,7 +15,7 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-BASE_REF="3203a9ea2"
+BASE_REF="67e5fcf29"
 ROUNDS=10
 EARLY_ROUNDS=5
 OUT_DIR="/tmp/santiago-bench-start"

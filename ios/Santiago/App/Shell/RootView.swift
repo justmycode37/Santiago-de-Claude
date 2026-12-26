@@ -132,15 +132,14 @@ struct RootView: View {
     }
 
     private func runStartupPrewarm() async {
-        let style = prewarmStyle()
-        // On a cold start (empty Metal shader cache), warm MapLibre's shaders off-main right after frame 1
-        // so mounting MLNMapView never blocks the main thread for 1–4 s compiling shaders.
+        // On a cold start (empty Metal shader cache), warm MapLibre's shaders off-main from an in-app offline GeoJSON style
+        // right after frame 1 (zero network) so mounting MLNMapView never blocks the main thread for 1–4 s compiling shaders.
         if MapWarmUp.isDue, !wantsMap {
             Task {
                 try? await Task.sleep(for: .milliseconds(40))
                 guard !Task.isCancelled, !wantsMap else { return }
                 let pitch = app.map.in3D ? MapTilt().pitch(at: app.map.start.zoom) : 0
-                MapWarmUp.startColdPrewarm(style, round: app.map.start.center, zoom: app.map.start.zoom, pitch: pitch)
+                MapWarmUp.startColdPrewarm(pitch: pitch)
             }
         }
         #if DEBUG
