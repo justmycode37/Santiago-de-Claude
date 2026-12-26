@@ -43,6 +43,7 @@ refuses what is damaged.
 
 - **Painted, not built**: sleepers, ballast, rails far away and the safety line are drawn by the shader along a ribbon, softened by
   the pixel's size. They cost no triangles, do not flicker and never pop; only near by real rails lie on top.
+- **Short pieces** between two switches (under 3 m) are kept: without them a track ends there, as at 18 stations until version 12 (Thayngen, Göschenen's last metres to the Gotthard).
 - **Ballast** lies right across between neighbouring tracks and up to the kerbs (`beds` in `shape.py`), so no strip of land shows between them.
 - **Wires** end where a roof lies below them (`open_sky`), and fade out by 180 m, before they turn into a haze.
 - **Above the land** (rebuilt after the scan, or on a bridge the terrain does not know) platforms get walls down to it, tracks piers (`supports`): nothing floats.
