@@ -10,6 +10,13 @@ final class MapCanvasView: UIView {
     /// The map itself for VoiceOver, under its markers.
     let handle = MapHandle()
     var onLayout: (() -> Void)?
+    var onWindowChange: (() -> Void)?
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        onWindowChange?()
+    }
+
     /// Another page is on show: the markers are not VoiceOver's then. (`accessibilityHidden` around it does not reach them, and SwiftUI sets
     /// the view's own property back.)
     var isBehind = false
@@ -28,12 +35,8 @@ final class MapCanvasView: UIView {
             MLNNetworkConfiguration.sharedManager.sessionConfiguration = none
         }
         #endif
-        // (it starts with the active screen size when known, as MapLibre does not like none, and with nothing on it: the first style is to be heard of)
-        let initialFrame = UIApplication.shared.connectedScenes
-            .compactMap { ($0 as? UIWindowScene)?.screen.bounds }
-            .first(where: { $0.width > 0 && $0.height > 0 })
-            ?? CGRect(x: 0, y: 0, width: 402, height: 874)
-        map = GroundMap(frame: initialFrame, styleJSON: MapStyle.empty)
+        // (it starts with a size, as MapLibre does not like none, and with nothing on it: the first style is to be heard of)
+        map = GroundMap(frame: CGRect(x: 0, y: 0, width: 402, height: 874), styleJSON: MapStyle.empty)
         super.init(frame: map.frame)
         clipsToBounds = true
         // (what VoiceOver finds here are the app's markers, not every street)
@@ -59,27 +62,12 @@ final class MapCanvasView: UIView {
     /// The flat map has been whole behind it once: from then on it only waits for the world's ground.
     var mapWasWhole = false
 
-    /// What is seen now stays (at the start: the exact matching last-frame snapshot when available, else the ground's colour) until `lift`.
-    func cover(_ color: UIColor?, snapshot: UIImage? = nil) {
+    /// What is seen now stays (at the start: the ground's colour) until `lift`: another style is loaded behind it.
+    func cover(_ color: UIColor?) {
         curtain?.removeFromSuperview()
         let c: UIView
-        if let snapshot {
-            let iv = UIImageView(image: snapshot)
-            iv.contentMode = .scaleToFill
-            iv.clipsToBounds = true
-            c = iv
-        } else if let color {
-            c = UIView(); c.backgroundColor = color
-        } else if let picture = map.snapshotView(afterScreenUpdates: false) {
-            c = picture
-        } else { return }
+        if let color { c = UIView(); c.backgroundColor = color } else if let picture = map.snapshotView(afterScreenUpdates: false) { c = picture } else { return }
         hang(c, over: map, atMost: 1.5)
-    }
-
-    /// Lifts any snapshot curtain immediately on the first touch so the user never moves the live map under a frozen picture.
-    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
-        if event?.type == .touches, curtain is UIImageView { lift(immediate: true) }
-        return super.hitTest(point, with: event)
     }
 
     /// The map goes far away at once: what is seen now, its markers too, fades into what is there, as soon as the ground is, 0.6 s later at most.
@@ -100,10 +88,9 @@ final class MapCanvasView: UIView {
         }
     }
 
-    func lift(immediate: Bool = false) {
+    func lift() {
         guard let c = curtain else { return }
         curtain = nil
-        if immediate { c.removeFromSuperview(); return }
         UIView.animate(withDuration: 0.25, delay: 0, options: .allowUserInteraction) { c.alpha = 0 } completion: { _ in c.removeFromSuperview() }
     }
 }
@@ -114,7 +101,6 @@ final class GroundMap: MLNMapView {
 
     /// (MapLibre calls this in every frame, before it draws, to move views to where the camera is in that frame)
     override func updateUserLocationAnnotationView() {
-        StartBench.beginMapLibreDraw()
         onFrame?()
         #if DEBUG
         MapCost.drawingSince = CACurrentMediaTime()

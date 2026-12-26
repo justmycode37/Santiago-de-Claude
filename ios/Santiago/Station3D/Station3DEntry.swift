@@ -81,10 +81,8 @@ private struct StationsAhead: ViewModifier {
     func body(content: Content) -> some View {
         content
             .task {
-                try? await Task.sleep(for: .milliseconds(3500))
-                guard !Task.isCancelled else { return }
-                await StartBench.spanAsync("station3d_catalog_warm") { await Station3DCatalog.warm() }
-                await StartBench.spanAsync("station3d_catalog_refresh") { await Station3DCatalog.refresh() }
+                await Station3DCatalog.warm()
+                await Station3DCatalog.refresh()
             }
             .onChange(of: app.station3D?.stationID, initial: true) { StationMemory.shared.shown = $1 }
             .task(id: app.journeys.selected?.id) {

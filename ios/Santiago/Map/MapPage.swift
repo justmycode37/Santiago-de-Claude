@@ -13,15 +13,12 @@ struct MapPage: View {
     @Environment(Outdoors.self) private var outdoors
     @Environment(\.layoutDirection) private var direction
     @State private var screen = Screen()
-    @State private var layerAttachTask: Task<Void, Never>?
 
     private nonisolated struct Screen: Equatable, Sendable { var height: CGFloat = 0, top: CGFloat = 0, leading: CGFloat = 0, trailing: CGFloat = 0 }
 
     var body: some View {
-        let _ = StartBench.mark("map_page_body_first")
         MapCanvas(map: app.map, isBehind: app.isBehind(.map))
             .ignoresSafeArea()
-            .background { MapTraveller() }
             .overlay {
                 VStack(spacing: 0) {
                     EdgeBlur(edge: .top, span: EdgeReach.top(safe: screen.top), isPhoto: app.map.style == .satellite)
@@ -44,7 +41,6 @@ struct MapPage: View {
             // (not on the way: a trip goes through one tunnel after the other)
             .onChange(of: app.map.picturesMissed) { if !tracking.isTracking { app.journeys.say(String(localized: "The satellite view could not be loaded."), nil) } }
             .onAppear(perform: addLayers)
-            .onChange(of: app.page == .map) { _, on in if on { finishLayersNow() } }
     }
 
     /// What the sheet, or the strip and the tabs, and the top of the screen cover, with room above for the map's credit. Pulled all the way up the
@@ -60,80 +56,26 @@ struct MapPage: View {
 
     /// (while the sheet is pulled down again, the map behind it moves)
     private var isCovered: Bool {
-        app.page != .map || app.searching || app.menu.isOpen || app.showAR || app.station3D != nil || outdoors.openMap != nil || app.showSettings || app.showOnboarding || (app.detent == .large && app.sheetIsUp(search) && app.sheetHeight >= screen.height - screen.top - 24)
+        app.page != .map || app.searching || app.menu.isOpen || app.showAR || app.station3D != nil || outdoors.openMap != nil || app.showSettings || app.isTouring || (app.detent == .large && app.sheetIsUp(search) && app.sheetHeight >= screen.height - screen.top - 24)
     }
 
-    /// (not under a sheet: over its upper edge a strip of the map is seen)
-    private var away: MapModel.Away { app.showAR || app.station3D != nil || outdoors.openMap != nil ? .under : app.page != .map ? .page : .no }
+    /// (not under a sheet: over its upper edge a strip of the map is seen. The tour has the phone for its film: nothing of the map is made or fetched before it is over)
+    private var away: MapModel.Away { app.isTouring || app.showAR || app.station3D != nil || outdoors.openMap != nil ? .under : app.page != .map ? .page : .no }
 
     private func addLayers() {
         guard app.map.layers.isEmpty else { return }
-        if !app.map.prepareInSlices {
-            attachFirstBatch()
-            attachSecondBatch()
-            loadStopsAndTunnels()
-            return
-        }
-        // Slice layer attachment across run-loop turns so mounting MapPage never stacks on top of MapCanvasView.init.
-        layerAttachTask?.cancel()
-        layerAttachTask = Task {
-            let calm = app.map.isAway
-            if calm { try? await Task.sleep(for: .milliseconds(32)) } else { await Task.yield() }
-            guard !Task.isCancelled else { return }
-            attachFirstBatch()
-            if app.map.isAway { try? await Task.sleep(for: .milliseconds(24)) } else { await Task.yield() }
-            guard !Task.isCancelled else { return }
-            attachSecondBatch()
-            loadStopsAndTunnels()
-            layerAttachTask = nil
-        }
-    }
-
-    private func finishLayersNow() {
-        guard layerAttachTask != nil else { return }
-        layerAttachTask?.cancel()
-        layerAttachTask = nil
-        attachFirstBatch()
-        attachSecondBatch()
-        loadStopsAndTunnels()
-    }
-
-    private func attachFirstBatch() {
-        guard !app.map.layers.contains(where: { $0 is JourneyMapLayer }) else { return }
-        StartBench.span("map_add_layers") {
-            search.attach(app)
-            search.use(places)
-            search.openLine = { [live, app] line in
-                live.show(line: line)
-                app.open(.line)
-            }
-            if let stops = app.stops as? StopStore { app.map.add(StopsMapLayer(app: app, store: stops)) }
-            outdoors.addLayers(app)
-            app.map.add(JourneyMapLayer(app: app, tracking: tracking))
-        }
-    }
-
-    private func attachSecondBatch() {
-        guard !app.map.layers.contains(where: { $0 is SearchPinsLayer }) else { return }
-        StartBench.span("map_add_layers") {
-            app.map.add(PlacesMapLayer(app: app, places: places, events: events))
-            app.map.add(VehicleLayer(source: live))
-            app.map.add(SearchPinsLayer(store: search, map: app.map))
-        }
-    }
-
-    private func loadStopsAndTunnels() {
-        Task { [live, stops = app.stops as? StopStore] in
-            async let index = stops?.load()
-            async let tunnels = StartBench.spanAsync("rail_tunnels_load") { await RailTunnels.load() }
-            await live.know(index, tunnels)
-        }
+        if let stops = app.stops as? StopStore { app.map.add(StopsMapLayer(app: app, store: stops)) }
+        outdoors.addLayers(app)
+        app.map.add(JourneyMapLayer(app: app, tracking: tracking))
+        app.map.add(PlacesMapLayer(app: app, places: places, events: events))
+        app.map.add(VehicleLayer(source: live))
+        app.map.add(SearchPinsLayer(store: search, map: app.map))
     }
 }
 
-/// Hands on to the map where the traveller is and faces. It listens: the compass and the GPS speak many times a second, and no view is made
-/// again for them.
-private struct MapTraveller: View {
+/// Hands on to the map where the traveller is and faces, whether it has been made yet or not, and asks for what is needed of that. It listens: the compass and
+/// the GPS speak many times a second, and no view is made again for them.
+struct MapTraveller: View {
     @Environment(AppModel.self) private var app
     @Environment(\.scenePhase) private var phase
 
@@ -153,6 +95,9 @@ private struct MapTraveller: View {
                 app.map.showsUser = may
                 if !may, app.location.location == nil { app.map.forgetPlace(); NearbyKept.forget() }
             }
+            .onChange(of: app.locationNeeds, initial: true) { _, needs in app.location.want(needs, for: "app") }
+            // (not at first: after a fall the map begins flat although 3D is on, `MapModel.startAgain`)
+            .onChange(of: app.settings.settings.map3d) { _, on in app.map.in3D = on && MapModel.has3D }
     }
 }
 

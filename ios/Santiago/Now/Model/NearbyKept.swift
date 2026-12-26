@@ -3,36 +3,34 @@ import Observation
 import os
 import SwiftProtobuf
 
-/// The last nearby stops and their departure boards, kept on the device so the Now page shows them on the very first
-/// frame (marked with their time, never as live) and refreshes them quietly. They tell where you were: they are deleted
-/// with the search history and whenever location permission is revoked.
+/// The stops round you and their departures as they were last read, kept on the device: Now has them in the app's first picture, with their time and never as live,
+/// and asks anew. They tell where you were, and go with the search history and with the permission to know where you are.
 nonisolated struct NearbyKept: Codable, Sendable {
     struct Entry: Codable, Sendable {
         var id: String
         var name: String
         var lat: Double
         var lon: Double
-        var distance: Double
-        /// Serialized `Kante_V1_DeparturesResponse`, trimmed to upcoming departures (and their referenced quays) to stay tiny.
+        /// A `Kante_V1_DeparturesResponse` with the next departures only (`pack`).
         var board: Data
     }
 
     var lat: Double
     var lon: Double
     var isRough: Bool
-    /// Unix seconds when the boards were read.
+    /// When they were read, in Unix seconds.
     var at: Double
     var entries: [Entry]
 
     static let key = "santiago.nearby.v1"
-    /// Not shown when older than this (matches `NowKept.maxS`).
-    static let maxS = 12 * 3600.0
-    /// Keep at most this many upcoming departures per stop (~1–2 KB each).
+    /// Older ones are not shown.
+    static let maxS = NowKept.maxS
+    /// Of each stop.
     static let maxDepartures = 48
 
     private static let writeLock = OSAllocatedUnfairLock<Int>(initialState: 0)
 
-    /// Generation bumped by every `forget()` so an in-flight detached write cannot resurrect deleted data.
+    /// Another one after each `forget`: what was about to be written then is not.
     static var currentGeneration: Int { writeLock.withLock { $0 } }
 
     static func read(_ defaults: UserDefaults = .standard) -> NearbyKept? {
@@ -43,7 +41,7 @@ nonisolated struct NearbyKept: Codable, Sendable {
         return kept
     }
 
-    /// Trims a raw departures response to the soonest upcoming departures (preserving referenced quays for platforms) and serializes compactly.
+    /// The next departures of an answer, with the platforms they leave from.
     static func pack(_ response: Kante_V1_DeparturesResponse, now: Double) -> Data? {
         let cutoff = now - NearbyBoard.graceS
         let list = response.departures
@@ -60,12 +58,7 @@ nonisolated struct NearbyKept: Codable, Sendable {
         return try? trimmed.serializedData()
     }
 
-    func write(_ defaults: UserDefaults = .standard) {
-        guard !entries.isEmpty, let data = try? JSONEncoder().encode(self) else { return }
-        defaults.set(data, forKey: Self.key)
-    }
-
-    /// Writes only if no `forget()` happened since `generation` was captured (serialized against `forget()`).
+    /// Not once they were deleted since `generation` was asked for.
     @discardableResult
     func writeIfCurrent(generation: Int, _ defaults: UserDefaults = .standard) -> Bool {
         guard !entries.isEmpty, let data = try? JSONEncoder().encode(self) else { return false }
@@ -77,7 +70,7 @@ nonisolated struct NearbyKept: Codable, Sendable {
         }
     }
 
-    /// Whether this snapshot is fresh enough to display at `now` (Unix seconds).
+    /// - Parameter now: Unix seconds
     func isValid(at now: Double) -> Bool {
         abs(now - at) < Self.maxS && !entries.isEmpty
     }
@@ -95,7 +88,7 @@ nonisolated struct NearbyKept: Codable, Sendable {
     }
 }
 
-/// Observable counter on the main actor so mounted Now views drop kept departures immediately when `forget()` runs.
+/// (observed: a page that shows them lets go of them at once)
 @Observable
 private final class NearbyKeptMemory {
     static let shared = NearbyKeptMemory()

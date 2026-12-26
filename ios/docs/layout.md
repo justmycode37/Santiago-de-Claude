@@ -86,6 +86,8 @@ Right to left everything is mirrored, the swipe too.
 
 - `AppPage` (now, map, explore) in `AppModel.page`; `App/Shell/`: `RootView`, `PageTabs`, `Strip`, `SideMenu`. The pages are `Now/NowPage.swift`, `Map/MapPage.swift`,
   `Explore/ExplorePage.swift`; each stays alive while another is on show, and the map rests while it is covered.
+- **At the start only the page the app opens on is made.** The map follows behind it at once ([map-3d.md](map-3d.md), "Before the map is opened"), Explore some seconds later, once nobody drags or types (`MadeAhead`); who opens one before, also by a link, a widget or a notification,
+  has it made then. What the app needs without its map is not in `MapPage`: the position and what is asked of it (`MapTraveller`), the stops and tunnels a followed trip knows. The side menu is made when it is first opened.
 - Now and Explore have a `NavigationStack` of their own (`app.paths[.now]`), the map's is the sheet's. `app.open(_:)` is still the only way to open something: a route that needs the
   map (`SheetRoute.needsMap`: a guide, a vehicle, slopes, a hike's way) goes to the Map page and its sheet, any other opens on the page that is on show.
 - The tabs are a bar of our own, not the system's `TabView`: its bar is a glass capsule with a word under each symbol, and it takes the pages that are not on show out of

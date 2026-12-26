@@ -30,6 +30,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
 
 final class SceneDelegate: NSObject, UIWindowSceneDelegate {
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
+        AppRouter.shared.wasOpenedFor = options.shortcutItem != nil || !options.urlContexts.isEmpty || !options.userActivities.isEmpty || options.notificationResponse != nil || OutsideStore.shared.hasWaiting
         if let item = options.shortcutItem { QuickActions.open(item) }
     }
 

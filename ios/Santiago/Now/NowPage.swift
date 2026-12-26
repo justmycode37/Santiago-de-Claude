@@ -1,41 +1,23 @@
 import SwiftUI
 
-/// Owns the Now page's stores once per app launch (`AppParts`) and hydrates kept cards & departures once before frame 1,
-/// so re-evaluating `RootView.body` never re-creates or re-decodes them.
+/// What Now is made of. Made once, with the app (`AppParts`): the first picture has the cards and departures of the last time in it, each with the time it is of.
 @Observable
 final class NowHome {
     let finder: HereFinder
     let store: NowStore
     let nearby: NearbyDepartures
-    #if DEBUG
-    @ObservationIgnored private(set) var hydrations = 0
-    #endif
 
     init(app: AppModel, search: SearchStore, defaults: UserDefaults = .standard) {
-        let f = HereFinder()
-        finder = f
-        store = StartBench.span("now_store_hydrate") {
-            let s = NowScenes.stand(app, search) ?? NowStore(app: app, search: search, defaults: defaults, finder: f)
-            s.hydrate()
-            return s
-        }
-        nearby = StartBench.span("nearby_hydrate") {
-            let model = NearbyDepartures(defaults: defaults)
-            model.savesKept = { [weak app] in app.map { $0.settings.settings.searchHistory && $0.location.isAuthorized } ?? false }
-            let isOtherScene: Bool
-            #if DEBUG
-            isOtherScene = DebugScene.requested != nil && DebugScene.requested?.name != "start-bench"
-            #else
-            isOtherScene = false
-            #endif
-            if !isOtherScene && app.location.isAuthorized && app.settings.settings.searchHistory && !NowScenes.hidesLocation {
-                model.hydrate(now: AppClock.now, here: app.location.goodFix.map { LatLon($0.coordinate) })
-            }
-            return model
-        }
+        let finder = HereFinder(), store = NowScenes.stand(app, search) ?? NowStore(app: app, search: search, defaults: defaults, finder: finder)
+        let nearby = NearbyDepartures(defaults: defaults)
+        (self.finder, self.store, self.nearby) = (finder, store, nearby)
+        store.showKept()
+        let mayKeep: () -> Bool = { [weak app] in app.map { $0.settings.settings.searchHistory && $0.location.isAuthorized } ?? false }
+        nearby.mayKeep = mayKeep
         #if DEBUG
-        hydrations = 1
+        if DebugScene.requested != nil { return } // (nothing of the last start in a scene)
         #endif
+        if mayKeep(), !NowScenes.hidesLocation { nearby.showKept(here: app.location.goodFix.map { LatLon($0.coordinate) }) }
     }
 }
 
@@ -44,18 +26,15 @@ final class NowHome {
 struct NowPage: View {
     @Environment(AppModel.self) private var app
     @Environment(SearchStore.self) private var search
-    @Environment(NowHome.self) private var injectedHome: NowHome?
-    @State private var fallbackHome: NowHome?
+    @Environment(NowHome.self) private var home: NowHome?
+    /// (where nobody has made one: in the tests)
+    @State private var own: NowHome?
 
     var body: some View {
-        let _ = StartBench.mark("now_page_body_first")
-        if let home = injectedHome ?? fallbackHome {
+        if let home = home ?? own {
             NowPageContent(store: home.store, nearby: home.nearby, finder: home.finder)
         } else {
-            PageFrame("Now") { EmptyView() }
-                .onAppear {
-                    if fallbackHome == nil { fallbackHome = NowHome(app: app, search: search) }
-                }
+            PageFrame("Now") { EmptyView() }.onAppear { own = NowHome(app: app, search: search) }
         }
     }
 }
@@ -120,7 +99,6 @@ private struct NowPageContent: View {
                     QuietLine(text: note.text, symbol: note == .missing ? "location.slash" : "location").padding(.bottom, 4)
                 }
                 ForEach(store.cards) { c in LeaveCard(card: c, shown: store.shown(c, now: now), now: now, store: store, swipes: swipes, swipe: swipes.of(c.id)).zIndex(c.target.isPinned ? 1 : 0) }
-                let _ = StartBench.noteNowCards(count: store.cards.count, hasAnswers: store.cards.contains { !$0.options.isEmpty })
             }
             LeaveReminders(now: now)
             LastWayRow(now: now)

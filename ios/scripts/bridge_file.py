@@ -100,7 +100,7 @@ def read(data):
     assert counts.sum() == len(out["line"]) and out["bodies"].sum() == len(out["spine"]) and out["body"].max() < m
     out["first"], out["builds"] = np.concatenate([[0], np.cumsum(counts)]), {}
     out["body_first"] = np.concatenate([[0], np.cumsum(out["bodies"])]).astype(int)
-    if version == 2: return out | dict(margins=np.zeros((n, 2)), painted=np.zeros(n))
+    if version == 2: return out | dict(margins=np.full((n, 2), 0.4), painted=np.zeros(n))
     out |= dict(margins=np.stack([byte(cols[16]), byte(cols[17])], 1) / 10, painted=byte(cols[18]) / 10)
     count, *by = numbers(cols[19]).tolist()
     owner, flags, depth, many = np.cumsum(by) - 1, byte(cols[20]), numbers(cols[21]) / 10, numbers(cols[22])

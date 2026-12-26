@@ -73,6 +73,42 @@ import Testing
         }
     }
 
+    @Test func theFilmsRailsGoRoundWithoutCorners() {
+        // A curve of 200 m radius with a point every 15 m.
+        let on = (0..<8).map { i in let a = Float(i) * 15 / 200; return SIMD3<Float>(200 * sin(a), 200 * (1 - cos(a)), 1) }, line = WorldStationMesh.rounded(on)
+        #expect(line.count > on.count * 2)
+        #expect(on.allSatisfy { p in line.contains { simd_distance($0, p) < 1e-4 } })
+        // (on the circle all along, but for the ends, where it cannot know how it goes on)
+        #expect(line.dropFirst(3).dropLast(3).allSatisfy { abs(simd_distance($0, SIMD3(0, 200, 1)) - 200) < 0.02 })
+        // A real corner stays one.
+        let bent: [SIMD3<Float>] = [[0, 0, 0], [20, 0, 0], [20, 20, 0]]
+        #expect(WorldStationMesh.rounded(bent).allSatisfy { min(abs($0.y), abs($0.x - 20)) < 1e-3 })
+        // Measured a few centimetres beside it, with corners near and far from each other, it still goes round evenly, and no piece turns by more than one sees.
+        var s: Float = 0
+        let rough = (0..<30).map { i in s += [4, 8, 2, 6][i % 4]; let a = s / 200, r: Float = 200 + [0.02, -0.02, 0.01, 0, -0.01][i % 5]; return SIMD3<Float>(r * sin(a), 200 - r * cos(a), 1) }, round = WorldStationMesh.rounded(rough)
+        #expect(round.dropFirst(20).dropLast(20).allSatisfy { abs(simd_distance($0, SIMD3(0, 200, 1)) - 200) < 0.015 })
+        let ways = zip(round.dropFirst(), round).map { simd_normalize($0 - $1) }.dropFirst(20).dropLast(20)
+        #expect(zip(ways.dropFirst(), ways).allSatisfy { simd_distance($0, $1) < 0.007 })
+    }
+
+    /// In the tour's film a platform's white line goes softly round a corner of its edge, inwards or outwards; the ribbon it is on neither hangs over the edge there nor leaves a gap.
+    @Test(arguments: [Float(1.4), -1.4]) func theFilmsWhiteLineStaysOnThePlatform(bend: Float) throws {
+        let ring: [SIMD3<Float>] = [[-40, 0, 0.55], [0, bend, 0.55], [40, 0, 0.55], [40, 9, 0.55], [-40, 9, 0.55]]
+        var plan = WorldStationPlan()
+        plan.platforms = [.init(rings: [ring], corners: [0, 1, 4, 1, 2, 3, 1, 3, 4], kerbs: [true, true, false, false, false], over: 0.55, deep: 1)]
+        // (a stop in a street, without rails, has its line nearer to the edge)
+        plan.tracks = [.init(line: [[-40, -1.7, 0], [40, -1.7, 0]], gauge: 1.435, onBridge: false, rack: false, funicular: false, inStreet: false, wires: [], fades: (false, false))]
+        let mesh = WorldStationMesh(plan, reach: 100, isFilm: true)
+        func edge(_ x: Float) -> Float { bend * (1 - abs(x) / 40) }
+        let line = mesh.vertices.filter { $0.tone == StationTone.kerb.rawValue }.map { (x: Float($0.x) * mesh.step, y: Float($0.y) * mesh.step, v: Float($0.v) / 512) }
+        try #require(line.count > 12)
+        #expect(line.allSatisfy { $0.y > edge($0.x) - 0.04 })
+        #expect(line.filter { $0.v < 0.01 }.allSatisfy { abs($0.y - edge($0.x)) < 0.04 })
+        // (and at the corner the line itself is no longer where the edge is)
+        let inner = try #require(line.filter { $0.v > 1.1 }.min { abs($0.x) < abs($1.x) })
+        #expect(abs(abs(inner.y - edge(inner.x) - 1.15) - 0.2) < 0.1, "\(inner)")
+    }
+
     /// Both faces of a clock show the time as whoever stands before them reads it, 10:08: they were mirrored, ten to two.
     @Test(arguments: [Float(0), 0.7, 3.9], [Float(-1), 1]) func aClockGoesClockwiseOnBothSides(turn: Float, side: Float) throws {
         var plan = WorldStationPlan()
@@ -132,6 +168,37 @@ import Testing
         #expect(deck.count > 20 && track.count > 200, "\(deck.count), \(track.count)")
         let (above, below) = (grey(deck), grey(track))
         #expect(abs(above - (isDark ? 0.22 : 0.93)) < 0.06 && abs(above - below) > 0.05, "deck \(above), tracks \(below)")
+    }
+
+    /// A track goes on behind a piece of less than 3 m between two switches: up to the Gotthard's front, and in the yards.
+    @Test(arguments: [("Göschenen", 46.662854, 8.588810), ("Thayngen", 47.745572, 8.706563), ("Burgdorf", 47.060621, 7.624882), ("Poschiavo", 46.325723, 10.054427)])
+    func tracksGoOnBehindAShortPiece(_ name: String, _ latitude: Double, _ longitude: Double) throws {
+        let file = try #require(try Self.file), at = CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
+        let row = try file.rows.indices.first { try hypot(file.rows[$0].place.latitude - latitude, file.rows[$0].place.longitude - longitude) < 0.02 && file.plan($0).name == name }, i = try #require(row)
+        #expect(StationRails(try file.plan(i).tracks, frame: file.rows[i].frame, level: file.rows[i].level).height(at: at) != nil, "\(name): there is no rail")
+    }
+
+    /// Bern's Baldachin stands on the square, beside all platforms: it stays also where only the square is in view, whichever way one looks.
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) @MainActor func theRoofOnTheSquareStaysWithoutAPlatformInView() async throws {
+        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device)), file = try #require(try Self.file), part = StationPart(file: { file })
+        let feed = TileFeed(folder: FileManager.default.temporaryDirectory.appending(path: "no-world"), fetch: { _ in (Data(), 404) }), ctx = WorldContext(gpu: gpu, feed: feed)
+        try await part.build(gpu)
+        let square = CLLocationCoordinate2D(latitude: 46.94770, longitude: 7.44037), anchor = LocalFrame(square)
+        var time = 10.0
+        func look(_ zoom: Double, _ pitch: Double, _ bearing: Double) {
+            time += 0.2
+            _ = part.prepare(WorldFrame(MapCamera(middle: square, zoom: zoom, pitch: pitch, bearing: bearing, size: CGSize(width: 402, height: 874)), anchor: anchor, shift: 540, rise: 1, scale: 3, time: time), ctx)
+        }
+        repeat { look(18, 45, 0); try await Self.allHaveCome(part); look(18, 45, 0) } while part.numbers.coming > 0
+        var alone = 0
+        for (zoom, pitch) in [(18.0, 60.0), (19, 45), (19.5, 0), (20, 60)] { for bearing in stride(from: 0.0, to: 360, by: 30) {
+            look(zoom, pitch, bearing)
+            let n = part.numbers
+            #expect(n.roofs > 0, "zoom \(zoom), tilted by \(pitch), towards \(bearing): the roof is gone")
+            if n.pieces == 0 { alone += 1 }
+        } }
+        #expect(alone > 0, "no platform is in view somewhere")
+        feed.rest()
     }
 
     /// The Polybahn's bridge has its rails itself: the station's own track there, with the grey bridge under it, is a piece that goes when the landmark comes, and it is the only one.

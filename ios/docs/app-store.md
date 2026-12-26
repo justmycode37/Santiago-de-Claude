@@ -82,7 +82,7 @@ To be pasted into *App Review Information* › *Notes*, with the link filled in:
 Santiago plans and follows journeys by public transport in Switzerland. No account is needed. The timetable covers Switzerland only, so please use these places, wherever you are.
 Screen recording from a real iPhone: <link>
 
-1. Plan a journey. On the first start tap "Continue" and allow the location (you may also decline). Tap "Where to?", type "Zürich HB", tap the first result, then "Directions". Tap "Your location" at the top of the journeys and choose "Bern".
+1. Plan a journey. The first start opens with a short tour: swipe through it, or tap "Skip" at any time. It ends with the location: tap "Continue" and allow it (you may also decline). Tap "Where to?", type "Zürich HB", tap the first result, then "Directions". Tap "Your location" at the top of the journeys and choose "Bern".
 
 2. Background location and Live Activity. Tap the first journey, then "Start". The trip is now followed and the Live Activity appears on the Lock Screen and in the Dynamic Island. The app asks for notifications: they say when to get off.
 Why in the background: the phone is in a pocket while people walk and ride. The position tells which step of the trip they are on, when to get off, and that they missed a ride. The blue indicator is on. It ends with "End", ten minutes after arriving, or half an hour after the trip's end. The app asks for "While Using the App" only.

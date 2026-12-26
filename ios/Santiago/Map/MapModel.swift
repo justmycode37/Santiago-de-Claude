@@ -103,14 +103,13 @@ final class MapModel {
     var showsJourney = false
     /// Why nothing of the map can be seen: another page is on show, or the camera, a station in 3D or a piste map lies over the whole screen, which need the
     /// phone for themselves.
-    nonisolated enum Away: Sendable { case no, page, under }
+    enum Away { case no, page, under }
     /// The shell sets it.
     var away = Away.no {
         didSet {
             guard away != oldValue else { return }
             if away == .no { looksAtMap() }
             host?.awayChanged()
-            host?.sightChanged()
         }
     }
     var isAway: Bool {
@@ -119,12 +118,11 @@ final class MapModel {
     }
     /// It has been away for a moment: it draws nothing, and nothing is fetched for it. `MapHost` says so.
     var isAsleep = false { didSet { if isAsleep != oldValue { host?.sightChanged() } } }
+    /// It still draws behind another page, or only pauses while that one is scrolled: it stays in the screen's picture (`RootView`). `MapHost` says so.
+    var isDrawnBehind = false
     /// The app is in the background (a followed trip goes on there). `MapHost` says so.
     var isBehind = false { didSet { if isBehind != oldValue { host?.sightChanged() } } }
-    /// The map view is drawing behind another page, or only pauses while that one is scrolled: `RootView` keeps it composited
-    /// behind an opaque backing while this is true so `CAMetalLayer.nextDrawable` never stalls on an uncomposited layer.
-    var isDrawingBehind = false
-    var isSeen: Bool { !isCovered && !isAway && !isAsleep && !isBehind }
+    var isSeen: Bool { !isCovered && !isAsleep && !isBehind }
 
     /// Goes on once the map is seen (at once when it is), or the task is cancelled.
     func comesInSight() async {
@@ -205,31 +203,37 @@ final class MapModel {
     }
     @ObservationIgnored private lazy var ahead = WorldAhead.last(in: defaults)
     /// The app is in front. (iOS also starts it in the background, for a button or a notice: that is no start without a look at the map.)
-    /// - Returns: whether it was not until now
-    @discardableResult private func begins() -> Bool {
-        guard !hasBegun else { return false }
+    private func begins() {
+        guard !hasBegun else { return }
         hasBegun = true
         ahead.start(build: WorldDiary.app)
         ahead.keep(in: defaults)
-        return true
     }
     @ObservationIgnored private var hasBegun = false
     /// Somebody has looked at the map since the app was started.
     @ObservationIgnored private(set) var wasLookedAt = false
     /// In this start, or in the one before.
     var usesMap: Bool { wasLookedAt || hasBegun && ahead.wasUsed }
-    /// Read-only check for whether the map should quietly mount behind another page once the startup window settles.
-    var wantsBackgroundMount: Bool {
+    /// Whether the map is made behind the first page before anybody opens it; asked with the app in front. Not for who never opens it, and with Low Power Mode or a hot
+    /// phone only for who did the last time.
+    func isMadeAhead() -> Bool {
+        begins()
+        return usesMap || ahead.may(isSparing: Self.isSparing)
+    }
+    /// (what is only made ahead waits then)
+    static var isSparing: Bool {
         let p = ProcessInfo.processInfo
-        return ahead.may(isSparing: p.isLowPowerModeEnabled || p.thermalState == .serious || p.thermalState == .critical)
+        return p.isLowPowerModeEnabled || p.thermalState == .serious || p.thermalState == .critical
     }
 
     /// Whether 3D is made before anybody looks at the map; asked with the app in front. Again after the app was in the background only for who has looked at the map,
     /// or who uses it when the background came before it was done: not at each return.
     func mayMake3DAhead() -> Bool {
-        let isFirst = begins(), p = ProcessInfo.processInfo
-        return ahead.may(isSparing: p.isLowPowerModeEnabled || p.thermalState == .serious || p.thermalState == .critical) && (isFirst || wasLookedAt || usesMap && !wasMadeAhead)
+        begins()
+        defer { wasAsked = true }
+        return ahead.may(isSparing: Self.isSparing) && (!wasAsked || wasLookedAt || usesMap && !wasMadeAhead)
     }
+    @ObservationIgnored private var wasAsked = false
     /// (Before `begins` the mark is still the last start's, which is to be read first: the map is laid out, and may even fall asleep, before anything is made.)
     func makes3DAhead(_ now: Bool) { if hasBegun, ahead.making(now) { ahead.keep(in: defaults) } }
     func made3DAhead() {
@@ -438,15 +442,16 @@ final class MapModel {
         host?.travellerChanged()
         guard Self.switzerland.contains(c) else { return }
         if !viewChosen {
-            viewChosen = true
-            run { $0.open(at: c) }
+            // (there is no map yet: it begins at the last place there was until then)
+            if host == nil { start = (c, 15) } else {
+                viewChosen = true
+                run { $0.open(at: c) }
+            }
         }
         keeper.place(c, speed: speed)
         if Date().timeIntervalSince(savedAt) > 30 {
             savedAt = Date()
-            let rounded = CLLocationCoordinate2D(latitude: MapSnapshotMeta.roundCoord(c.latitude), longitude: MapSnapshotMeta.roundCoord(c.longitude))
-            defaults.set([rounded.latitude, rounded.longitude], forKey: Self.placeKey)
-            start = (rounded, 15)
+            defaults.set([(c.latitude * 1e4).rounded() / 1e4, (c.longitude * 1e4).rounded() / 1e4], forKey: Self.placeKey)
         }
     }
 
@@ -458,7 +463,6 @@ final class MapModel {
         savedAt = .distantPast
         defaults.removeObject(forKey: Self.placeKey)
         start = Self.bern
-        MapSnapshot.forgetAll()
     }
 
     // MARK: Plumbing
@@ -469,17 +473,8 @@ final class MapModel {
     /// Parts of the map that are kept for where there is no network.
     @ObservationIgnored let keeper = MapKeep()
     @ObservationIgnored private lazy var whereYouAre = WhereYouAre(map: self)
-    /// Opt-in sliced mount behind Now (set by `RootView`): yields between view creation, style load, layer attach, and 3D world init
-    /// so no main-thread slice stalls Now; `promoteForTap()` cancels sleeps immediately when the user taps Map.
-    @ObservationIgnored var prepareInSlices = false
-    /// Whether the map's last picture may be kept on this device (follows the same settings as the departures).
-    @ObservationIgnored var keepsSnapshot: () -> Bool = { false }
-
-    func promoteForTap() {
-        MapWarmUp.cancelColdPrewarm()
-        host?.promoteForTap()
-    }
-
+    /// The app has begun on another page: the map is made in steps, so that no finger on that page waits for it (`MapHost`). The shell sets it.
+    @ObservationIgnored var isMadeInSteps = false
     /// The map view, made when it is first shown and kept.
     @ObservationIgnored private var host: MapHost?
     @ObservationIgnored private var pending: [(MapHost) -> Void] = []
@@ -520,9 +515,6 @@ final class MapModel {
         return h
     }
 
-    /// True when callers already asked for a specific camera move before `MapHost` existed.
-    var hasPendingMoves: Bool { !pending.isEmpty }
-
     func ready() {
         guard let host else { return }
         let moves = pending
@@ -534,14 +526,6 @@ final class MapModel {
     /// The place in the middle of the free part and where a place is on the screen, in the frame drawn last (`VehicleTrace`).
     var debugMiddle: CLLocationCoordinate2D { host.map { $0.view.coordinate(at: CGPoint(x: $0.freeRect.midX, y: $0.freeRect.midY)) } ?? center }
     func debugPoint(_ c: CLLocationCoordinate2D) -> CGPoint? { host?.projection()?.point(c) }
-    #endif
-
-    #if DEBUG || SANTIAGO_START_BENCH
-    /// Read-only state probes for `StartBench` (compiled only into Debug and benchmark builds).
-    var benchIsFlatWhole: Bool { host?.isDrawn ?? false }
-    var benchIs3DSeen: Bool { host?.world?.isSeen ?? false }
-    var benchIs3DWhole: Bool { host?.world?.isWhole ?? false }
-    var benchHasVisibleContent: Bool { host?.benchHasVisibleContent ?? false }
     #endif
 
     func settled(_ v: MapViewport) { viewport = v }

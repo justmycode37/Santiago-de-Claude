@@ -65,11 +65,11 @@ final class AppModel {
     let kante: KanteClient
 
     /// The journeys planned from `origin` to `to` (Journey/JourneyStore.swift).
-    @ObservationIgnored private(set) lazy var journeys = StartBench.span("journey_store_init") { JourneyStore(app: self, stations: self.stations) }
+    @ObservationIgnored private(set) lazy var journeys = JourneyStore(app: self, stations: stations)
     @ObservationIgnored private let stations: StationWalks
 
     /// The map: what it shows and how to move it (docs/map.md).
-    let map = StartBench.span("map_model_init") { MapModel() }
+    let map = MapModel()
 
     /// The page on show.
     var page = AppPage.now
@@ -134,6 +134,12 @@ final class AppModel {
     /// Asks for the tour (from Settings): Settings go down first and the tour opens once they have gone, so that the two never overlap
     /// (App/Shell/Covers.swift).
     var wantsOnboarding = false
+    /// The tour is up or about to come: the map sleeps (`MapPage`), and there is nothing of the app's own over the page.
+    var isTouring: Bool { showOnboarding || wantsOnboarding }
+    /// The tour's last button: the search is open once it has gone.
+    @ObservationIgnored var searchesAfterTour = false
+    /// What was open over the map as the tour was asked for.
+    @ObservationIgnored private var beforeTour: (map: [SheetRoute], tripFrom: AppPage?)?
     var showAR = false { didSet { if showAR, !oldValue { Haptics.answer(.open) } } }
     /// The journey the AR camera guides through (set before `showAR`); nil opens it in Scan mode.
     var arContext: ARGuidanceContext?
@@ -148,17 +154,17 @@ final class AppModel {
     var from: AppPlace?
     var to: AppPlace?
 
-    init(settings: SettingsStore? = nil, location: LocationService? = nil, kante: KanteClient = .shared, stations: StationWalks = .shared) {
-        self.settings = settings ?? StartBench.span("settings_store_init") { SettingsStore() }
+    init(settings: SettingsStore = SettingsStore(), location: LocationService = LocationService(), kante: KanteClient = .shared, stations: StationWalks = .shared) {
+        self.settings = settings
         self.stations = stations
-        self.location = location ?? StartBench.span("location_service_init") { LocationService() }
+        self.location = location
         self.kante = kante
-        let map = self.map, want3D = self.settings.settings.map3d
-        let is3D = StartBench.span("world_diary_start") { map.startAgain(want3D) } // (before the map is made)
-        if is3D != self.settings.settings.map3d { self.settings.settings.map3d = is3D }
-        map.away = page == .map ? .no : .page // (the map may be laid out before `MapPage` says so)
-        map.keepsSnapshot = { [weak self] in self.map { $0.settings.settings.searchHistory && $0.location.isAuthorized } ?? false }
-        if !self.location.isAuthorized { map.forgetPlace(); NearbyKept.forget() } // ("Allow Once" ran out, or it was taken away, while the app was closed)
+        let is3D = map.startAgain(settings.settings.map3d) // (before the map is made)
+        if is3D != settings.settings.map3d { settings.settings.map3d = is3D }
+        // (until there is a `MapPage` to say so)
+        map.away = page == .map ? .no : .page
+        map.isCovered = page != .map
+        if !location.isAuthorized { map.forgetPlace(); NearbyKept.forget() } // ("Allow Once" ran out, or it was taken away, while the app was closed)
     }
 
     /// Where searches and plans count as "here": the traveller's position, else the map's centre.
@@ -185,7 +191,7 @@ final class AppModel {
         if map.follow != .none { needs.insert(.map) }
         if !path.isEmpty || to != nil || searching { needs.insert(.way) }
         if showAR || station3D != nil { needs.insert(.camera) }
-        if !map.isCovered && !map.isAway { needs.insert(.compass) }
+        if !map.isCovered { needs.insert(.compass) }
         if settings.settings.autoSpeed { needs.insert(.measure) }
         return needs
     }
@@ -271,15 +277,40 @@ final class AppModel {
         let isCovered = hadPage || showSettings || showAR || showOnboarding || showMapLayers || station3D != nil || pisteMap != nil || tripSheet != nil
         (showSettings, showAR, showMapLayers, station3D, pisteMap, tripSheet) = (false, false, false, nil, nil, nil)
         menu.close()
-        if showOnboarding {
-            showOnboarding = false
-            if location.authorization == .notDetermined { askingLocation = true }
-        }
+        if showOnboarding { endTour() }
         return isCovered
     }
 
     /// The same, and waits until it has gone: iOS presents the next screen, an alert or the keyboard only then.
     func uncovered() async { if uncover() { try? await Task.sleep(for: .milliseconds(600)) } }
+
+    /// The tour comes over the page that is there. A sheet over the map has to go first: it would present the tour, and go with it. (Asked twice where one was up.)
+    func makeRoomForTour() {
+        if beforeTour == nil { beforeTour = (mapPath, tripCameFrom) }
+        freeMap(ofList: true)
+        if !mapPath.isEmpty { paths[.map] = [] }
+        // (a trip that was open there comes back: it is not over, `JourneyLinks`)
+        tripWaits = beforeTour?.map.contains(where: \.isTrip) == true
+        searching = false
+    }
+
+    /// The tour is over, or left: the app is where it was. Who has not answered yet is asked for the position by the card.
+    func endTour() {
+        wantsOnboarding = false
+        showOnboarding = false
+        if let was = beforeTour {
+            if !was.map.isEmpty { putBack(was.map, tripFrom: was.tripFrom) }
+            tripWaits = false
+        }
+        beforeTour = nil
+        if location.authorization == .notDetermined { askingLocation = true }
+    }
+
+    /// Nothing of the tour is on the screen any more.
+    func tourHasGone() {
+        if searchesAfterTour, !askingLocation { searching = true }
+        searchesAfterTour = false
+    }
 
     func openSettings(at place: SettingsPlace? = nil) {
         settingsPlace = place
@@ -292,14 +323,31 @@ final class AppModel {
     /// The first start's card about the location is up (Onboarding/LocationCard.swift).
     var askingLocation = false
 
-    /// The app is on the screen. The very first time it asks for the location with a card of its own.
-    func started() {
+    private static let tourKey = "santiago.tour.came"
+
+    /// The app is on the screen. The very first time it takes them on the tour, which asks for the location at its end; a card of its own does where something
+    /// else is wanted first.
+    /// - Parameter isOpenedFor: a link, a widget or a shortcut opened it
+    func started(isOpenedFor something: Bool = false) {
         isUp = true
         if location.isAuthorized {
             location.start()
+        } else if !Self.isTest, TourPlan.comesByItself(isUsed: UserDefaults.standard.bool(forKey: "santiago.onboarded") || UserDefaults.standard.bool(forKey: Self.tourKey),
+                                                       asksLocation: location.authorization == .notDetermined, isOpenedFor: something) {
+            UserDefaults.standard.set(true, forKey: Self.tourKey)
+            wantsOnboarding = true
         } else if location.authorization == .notDetermined, !UserDefaults.standard.bool(forKey: "santiago.onboarded") {
             askingLocation = true
         }
+    }
+
+    /// A scene for a picture, or the tests' own app: the tour comes only if they ask for it.
+    private static var isTest: Bool {
+        #if DEBUG
+        DebugScene.requested != nil || NSClassFromString("XCTestCase") != nil
+        #else
+        false
+        #endif
     }
 
     func answeredLocation() {

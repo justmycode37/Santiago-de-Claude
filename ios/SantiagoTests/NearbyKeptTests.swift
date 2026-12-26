@@ -4,8 +4,7 @@ import SwiftProtobuf
 import Testing
 @testable import Santiago
 
-/// Persisted nearby departure snapshots: round-trip, sorting before trimming, quay/platform preservation, staleness,
-/// and generation-guarded deletion.
+/// The departures round you that are kept for the next start: what is left of an answer, how old they may be, and that they stay deleted.
 struct NearbyKeptTests {
     private func defaults() -> UserDefaults {
         let name = "nearby-kept-\(UUID().uuidString)", d = UserDefaults(suiteName: name)!
@@ -41,9 +40,9 @@ struct NearbyKeptTests {
         #expect(decoded.departures.count == 4)
 
         let snap = NearbyKept(lat: 46.949, lon: 7.439, isRough: false, at: base, entries: [
-            .init(id: "8507000", name: "Bern", lat: 46.949, lon: 7.439, distance: 40, board: packed)
+            .init(id: "8507000", name: "Bern", lat: 46.949, lon: 7.439, board: packed)
         ])
-        snap.write(d)
+        #expect(snap.writeIfCurrent(generation: NearbyKept.currentGeneration, d))
         let read = try #require(NearbyKept.read(d))
         #expect(read.entries.count == 1 && read.entries[0].id == "8507000")
         #expect(read.isValid(at: base + 600))
@@ -84,7 +83,7 @@ struct NearbyKeptTests {
         let savedAt = Date(timeIntervalSince1970: base)
         let board = NearbyBoard(departures: DepartureBoard.board(raw), at: savedAt, isKept: true)
 
-        // Even 1 second after saving, a hydrated snapshot must still carry `asOf` (no live green dot).
+        // Even 1 second after saving, what was kept must still carry `asOf` (no live green dot).
         switch NearbyBoard.shown(board, failed: false, now: savedAt.addingTimeInterval(1)) {
         case .departures(let services, let asOf):
             #expect(!services.isEmpty && asOf == savedAt)
@@ -105,7 +104,7 @@ struct NearbyKeptTests {
         let genBefore = NearbyKept.currentGeneration
         let packed = NearbyKept.pack(response([5], base: base), now: base)!
         let snap = NearbyKept(lat: 46.949, lon: 7.439, isRough: false, at: base, entries: [
-            .init(id: "8507000", name: "Bern", lat: 46.949, lon: 7.439, distance: 40, board: packed)
+            .init(id: "8507000", name: "Bern", lat: 46.949, lon: 7.439, board: packed)
         ])
         #expect(snap.writeIfCurrent(generation: genBefore, d))
         #expect(NearbyKept.read(d) != nil)
@@ -113,7 +112,7 @@ struct NearbyKeptTests {
         NearbyKept.forget(d)
         #expect(NearbyKept.read(d) == nil)
         #expect(NearbyKept.deletions == before + 1)
-        // Simulates an in-flight detached saveKept finishing after forget(): must not recreate stored data.
+        // (it was about to be written as they were deleted)
         #expect(!snap.writeIfCurrent(generation: genBefore, d))
         #expect(NearbyKept.read(d) == nil)
     }

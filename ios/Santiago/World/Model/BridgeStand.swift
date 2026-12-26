@@ -263,7 +263,7 @@ nonisolated extension BridgeMesh {
     private mutating func opening(_ line: Line, _ from: Double, _ a: Double, _ b: Double, _ to: Double, most: Double, thick: Double) {
         let crown = 0.7 + (to - from) * 0.012, tall = min((b - a) / 2, max(1, most * 0.9))
         // Along the opening: up at one post, round and down at the other.
-        let steps = !isWhole ? 6 : b - a > 24 ? 14 : 10
+        let steps = arcs ?? (!isWhole ? 6 : b - a > 24 ? 14 : 10)
         var s: [Double] = [a], up: [Double] = [-.infinity]
         for k in 0...steps { let t = Double(k) / Double(steps) * .pi; s.append((a + b) / 2 - (b - a) / 2 * cos(t)); up.append(sin(t)) }
         s.append(b)

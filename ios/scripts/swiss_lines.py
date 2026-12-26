@@ -200,6 +200,13 @@ class Lines:
 
     def __len__(self): return len(self.first) - 1
     def __getitem__(self, i): return self.points[self.first[i]:self.first[i + 1]]
+    def change(self, new):
+        """Other points for some of the lines: {line: points}."""
+        if not new: return
+        each = [new.get(i) for i in range(len(self))]
+        self.t["counts"] = np.array([len(self[i]) if q is None else len(q) for i, q in enumerate(each)])
+        self.points = np.concatenate([self[i] if q is None else q for i, q in enumerate(each)])
+        self.first = np.concatenate([[0], np.cumsum(self.t["counts"])])
     def word(self, k): return self.t[f"{k} words"][self.t[k]]
 
 

@@ -9,10 +9,12 @@ final class BuildingPart: WorldPart {
     private weak var world: WorldContext?
     private var source: Int?, gpu: WorldGPU?, replacings = 0, asked = -Double.infinity
 
-    private let stations: @Sendable () -> StationBuildings?
+    private let stations: @Sendable () -> StationBuildings?, shader: String
 
     /// - Parameter stations: reads the list of the stations' buildings; away from the main thread
-    init(sets: BuildingSets = .last(), stations: @escaping @Sendable () -> StationBuildings? = { nil }) {
+    /// - Parameter shader: how they look
+    init(sets: BuildingSets = .last(), shader: String = BuildingShader.source, stations: @escaping @Sendable () -> StationBuildings? = { nil }) {
+        self.shader = shader
         store = BuildingStore(sets: sets)
         self.stations = stations
     }
@@ -27,7 +29,7 @@ final class BuildingPart: WorldPart {
 
     func build(_ gpu: WorldGPU) async throws {
         async let had = Self.read(stations)
-        let l = try await gpu.library(GroundShader.source + BuildingShader.source)
+        let l = try await gpu.library(GroundShader.source + shader)
         async let solid = gpu.pipeline(l, "buildingVertex", "buildingFragment"), fading = gpu.pipeline(l, "buildingVertex", "buildingFading")
         async let canopy = gpu.pipeline(l, "canopyVertex", "canopyFragment"), shadow = gpu.pipeline(l, "canopyShadowVertex", "canopyShadowFragment", blend: .over)
         async let cover = gpu.pipeline(l, "canopyVertex", "canopyCover", blend: .unseen)

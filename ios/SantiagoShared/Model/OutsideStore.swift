@@ -161,6 +161,7 @@ nonisolated struct OutsideStore: @unchecked Sendable {
     // MARK: A shared place
 
     func wait(_ s: SharedWaiting) { write(s, Key.waiting) }
+    var hasWaiting: Bool { (read(Key.waiting) as SharedWaiting?) != nil }
     /// The place that waits, once; nil where it came too long ago.
     func takeWaiting(now: Date) -> SharedWaiting? {
         guard let s: SharedWaiting = read(Key.waiting) else { return nil }

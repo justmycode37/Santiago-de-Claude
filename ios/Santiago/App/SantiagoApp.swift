@@ -8,25 +8,23 @@ struct SantiagoApp: App {
     private let before: BeforeUnlock?
 
     init() {
-        StartBench.begin()
-        // (line colours are tiny and needed for Now badges; Shelter is loaded lazily when `lessOutside` or journey details need it)
-        Task.detached(priority: .userInitiated) { StartBench.span("line_colors_parse") { _ = LineColors.bundled } }
+        // (read beside the main thread; whoever needs one of them before waits for it)
+        Task.detached(priority: .userInitiated) { _ = LineColors.bundled }
+        Task.detached(priority: .utility) { _ = Shelter.bundled } // (nothing of the first picture does)
         // (the group's too: what the widgets have must not be written over either)
-        let lock = StartBench.span("when_unlocked_lock") { AllUnlocked([FirstUnlock.own] + [OutsideStore.shared.lock].compactMap(\.self)) }
-        start = WhenUnlocked(lock, isUnlocked: {
+        start = WhenUnlocked(AllUnlocked([FirstUnlock.own] + [OutsideStore.shared.lock].compactMap(\.self)), isUnlocked: {
             let app = UIApplication.shared
             return !app.isProtectedDataAvailable ? false : app.applicationState == .active ? true : nil
-        }, make: { StartBench.span("app_parts_init") { AppParts() } })
+        }, make: { AppParts() })
         before = start.value == nil ? BeforeUnlock(start) : nil
         OutsideActions.open = { AppRouter.shared.open(.go($0)) }
-        StartBench.mark("app_init_end")
     }
 
     var body: some Scene {
-        WindowGroup { StartView(start: start) { content($0.app, $0.live, $0.search, $0.lastWay, $0.nowHome) } }
+        WindowGroup { StartView(start: start) { content($0.app, $0.live, $0.search, $0.lastWay, $0.now) } }
     }
 
-    private func content(_ app: AppModel, _ live: LiveServices, _ search: SearchStore, _ lastWay: LastWayStore, _ nowHome: NowHome) -> some View {
+    private func content(_ app: AppModel, _ live: LiveServices, _ search: SearchStore, _ lastWay: LastWayStore, _ now: NowHome) -> some View {
         RootView()
             #if DEBUG
             .frame(maxWidth: Self.width)
@@ -37,7 +35,7 @@ struct SantiagoApp: App {
             .environment(app.journeys)
             .outdoorStores(app)
             .environment(search) // (after the add-ons: they ask it for Home)
-            .environment(nowHome)
+            .environment(now)
             .addonStores(app)
             .liveStores(live)
             .lastWay(lastWay, app)

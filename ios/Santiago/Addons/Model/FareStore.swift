@@ -36,9 +36,9 @@ final class FareStore {
         return true
     }
 
-    /// The Half Fare Travelcard switch: the price a journey shows. It works whether or not trips are kept.
-    func setHalfFare(_ on: Bool) {
-        profile.hasHalfFare = on
+    /// The travelcard: the price a journey shows. It works whether or not trips are kept. nil: nobody has said which.
+    func setTravelcard(_ card: Travelcard?) {
+        profile.travelcard = card
         saveProfile()
     }
 

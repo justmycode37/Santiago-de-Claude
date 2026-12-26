@@ -16,9 +16,9 @@ AXIS = [0, 1]
 PIERS = (71.0, 120.0, 168.7, 217.6, 266.2, 315.0)
 MIDDLES = (46.6, 95.6, 144.35, 193.1, 241.9, 290.6, 339.4)
 SUPPORTS = (24.5, *PIERS, 360.5)                                  # what stands on the land: the six piers, and an abutment's pier at each end
-OFF_LINE = {'9FC3B7C5': 'the walk lies 1.2 m higher in the scan than in the survey', **{i: 'the stairs reach the walk at the pier, not 10 m further out on the arch' for i in ('FD6900E1', '25F7D5AE')}}
+OFF_LINE = {i: (None, 'the stairs reach the walk at the pier, not 10 m further out on the arch') for i in ('FD6900E1', '25F7D5AE')}
 STONE = 'concrete'
-CROWN, WALK = 592.93, 592.95
+CROWN, WALK = 592.90, 592.92
 SPRING, HEAD = 576.2, 595.3                                       # where the arches' backs meet the piers; where the little arches under the deck begin
 THICK = 1.45                                                      # of the arches, from their backs inwards
 COLUMNS = (-17.75, -12.65, -7.6, -2.53, 2.53, 7.6, 12.65, 17.75)
@@ -90,4 +90,4 @@ def things(b, m):
     with b.part('railing'):
         for e in (-1, 1): m.rail(b, 1.0, 384.5, e * 4.6, 1.02, 2.7, base=0.3)
     with b.part('masts'):
-        for s in (23.8, *PIERS, 361.3): m.mast(b, s, -4.15, 7.3, -1.9, base=0.2); m.mast(b, s, 4.15, 7.3, 1.9, base=0.2)
+        for s, l, r in zip((24.7, *PIERS, 361.3), (7.4, 7.9, 7.4, 7.8, 7.6, 7.8, 7.75, 7.6), (7.55, 7.9, 7.4, 7.75, 7.6, 7.8, 8.25, 8.2)): m.mast(b, s, -4.15, l, -1.9, base=0.2); m.mast(b, s, 4.15, r, 1.9, base=0.2)   # (measured one by one)

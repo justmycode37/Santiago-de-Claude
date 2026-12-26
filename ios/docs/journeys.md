@@ -37,7 +37,8 @@ over the map (`JourneyLinks`, `PagePaths.isLeft`, `JourneyStore.close`); a trip 
 a page with the round map button goes back there when it is closed over the map (`AppModel.closeTrip`).
 
 **One trip at a time.** Where a trip opens on a page it leaves the others (`PagePaths.keepOne`). A destination searched on another page than the trip's begins a new
-one: from where the traveller is, leaving now, by no stop on the way (`TripHost.isElsewhere`).
+one: from where the traveller is, leaving now, by no stop on the way (`TripHost.isElsewhere`). Not so one from a list of places that was opened over the
+trip: that is another destination of the same trip, with its start, its stops on the way and its time (`SearchStore.tripUnder`), until the list is closed.
 
 **How old the list is.** Only the chosen journey is kept up to date live. Back on a list older than three minutes (from a journey, another page or another app) the
 journeys are asked for again without a word; until then, without an answer, or where pages were added to it, it says "As of 14:05" (`asOf`).
@@ -91,7 +92,7 @@ The model, by what it answers:
 - `replan(_:place:here:been:)` from under way: leaving now, without the vias that are behind (`been`, from the first). Like a refresh it leaves the journeys as
   they were where no answer comes, and says so in `notice`.
 - On the way they are changed from the followed journey ([live.md](live.md)).
-- `planOnboard(…)` and `showOnboard(_:)` for the journey from on board a vehicle.
+- `planOnboard(…)` and `showOnboard(_:)` for the journey from on board a vehicle. ("Already on board?" ends as another journey is opened or followed: `OnboardStore.end`.)
 - While `isReadingLink`, nothing is planned until the link's record is there or the traveller picks a destination.
 - **A journey that cannot be made** says why in the place of "Leave in 5 min", in red: "Cancelled", "S1 no longer stops at Thun", "Not enough time to change at Olten · IC 5 leaves at 12:04"
   (`firstAction`, `JourneyTimeline.lostChange`; the web says it in its head too, src/app/live-line.ts). Its row has the time in place of "Leave in 5 min" beside the red reason, no card of Now
@@ -102,6 +103,11 @@ The model, by what it answers:
   journeys": back to the list, which asks for later ones, and for "arrive by" for earlier ones first (`findOthers`). A cancellation stays until a newer answer says otherwise,
   without a signal too (`JourneyRide.trouble`); on purpose not as on the web, which drops it after 100 s. The line of a ride that does not run
   is grey (`Rail.ink`), and in a pale row of the list the word "Cancelled" keeps its full red.
+- **The strip** (`RailLines`) is drawn in full first, with its ring, and then made weaker as one (`RailFade`): a step the map does not look at, or that is behind the
+  traveller, has half of it, and over the edge it goes softly from one to the other within 36 pt of the weaker step. Weak rows end at their edge, full ones reach a point
+  into the next: two weak ones over each other would be a bright line, two full ones side by side a gap. Under a ring (`RailRing`) the strip is cut out; aside, a ring is
+  only a line of the ride's colour. No blur and no layer of its own: nothing is drawn again while the list scrolls. Scenes `journey-strip:<step>[,open]`,
+  `journey-strip-offer:<step>[,ride]` (an add-on's way before it).
 - **The way home from there**: a journey that arrives in the evening has a line below its last stop, "Last way home from there · Leave by 00:06", or above the steps that it arrives after it. Asked while its page is on show (`LastWayStore.watchThere`, [now.md](now.md)).
 - **Start** opens `.tracking(id)`. The **leave reminder** (`Live/LeaveBell`, [live.md](live.md)) stands at the end of the first-action row. "Options" on the
   trip's card has the stops on the way with their stays, Less outside and the way to the walking settings.

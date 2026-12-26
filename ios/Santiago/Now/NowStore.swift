@@ -65,15 +65,10 @@ final class NowStore {
     /// Neither, or which of the two is still to be set.
     var missing: [SavedRole] { [.home, .work].filter { search.saved.get($0) == nil } }
 
-    #if DEBUG
-    @ObservationIgnored private(set) var hydrationCount = 0
-    #endif
-
-    /// Populates cached cards synchronously before the first frame from what is kept on the device.
-    func hydrate() {
+    /// The cards with what is kept of the last time, for the app's first picture.
+    func showKept() {
         #if DEBUG
         if isStandIn { return }
-        hydrationCount += 1
         #endif
         update(inOrder: true)
     }
@@ -158,8 +153,9 @@ final class NowStore {
                 let end = JourneyEnd(c.target.to.searchResult.appPlace)
                 let trip = JourneyTrip(from: JourneyEnd(.currentLocation(from.coordinate)), to: end, query: JourneyTimeQuery(), options: options, lessOutside: less)
                 let id = c.id
-                group.addTask { [engine, shelter, less] in
+                group.addTask { [engine, shelter] in
                     do {
+                        // (a card does not say what is under a roof)
                         let r = try await trip.plan(engine, shelter: less ? shelter() : .empty).result
                         return (id, .success(((r?.list ?? []) + (r?.walk.map { [$0] } ?? [])).compactMap { NowOption(JourneyTimeline($0, destination: "")) }))
                     } catch { return (id, .failure(error)) }

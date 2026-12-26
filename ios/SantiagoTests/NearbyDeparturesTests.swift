@@ -316,8 +316,8 @@ import XCTest
         XCTAssertTrue(old, "it was shown with its age")
     }
 
-    func testHydratePreservesPlatformsAndIsTruthfulAcrossLocationsAndForget() throws {
-        let name = "nearby-hydrate-\(UUID().uuidString)", d = try XCTUnwrap(UserDefaults(suiteName: name))
+    func testWhatWasKeptIsNeverSaidToBeFromHereAndGoesWithThePlace() throws {
+        let name = "nearby-kept-\(UUID().uuidString)", d = try XCTUnwrap(UserDefaults(suiteName: name))
         defer { d.removePersistentDomain(forName: name) }
         let base = time.timeIntervalSince1970
         var q = Kante_V1_Quay()
@@ -329,19 +329,20 @@ import XCTest
         (res.quays, res.departures) = ([q], [dep])
         let packed = try XCTUnwrap(NearbyKept.pack(res, now: base))
         let snap = NearbyKept(lat: bern.latitude, lon: bern.longitude, isRough: false, at: base, entries: [
-            .init(id: "8507000", name: "Bern", lat: bern.latitude, lon: bern.longitude, distance: 40, board: packed)
+            .init(id: "8507000", name: "Bern", lat: bern.latitude, lon: bern.longitude, board: packed)
         ])
-        snap.write(d)
+        // (deletions of the tests beside this one do not count here)
+        d.set(try JSONEncoder().encode(snap), forKey: NearbyKept.key)
 
         // 1) Reject when a known fix is further than NowShown.farM (e.g. Zürich).
         let zurich = CLLocationCoordinate2D(latitude: 47.3779, longitude: 8.5403)
         let distant = NearbyDepartures(now: { [unowned self] in time }, defaults: d, ask: { _ in [] })
-        distant.hydrate(now: time, here: LatLon(zurich))
+        distant.showKept(here: LatLon(zurich))
         XCTAssertTrue(distant.stops.isEmpty && distant.phase == .loading)
 
-        // 2) Hydrate without fix: preserves platform "7A", hides stale distance and "From here" heading.
+        // 2) Without a fix: keeps platform "7A", hides stale distance and "From here" heading.
         let m = NearbyDepartures(now: { [unowned self] in time }, defaults: d, ask: { _ in [] })
-        m.hydrate(now: time, here: nil)
+        m.showKept()
         XCTAssertEqual(m.phase, .shown)
         XCTAssertTrue(m.isShowingKept)
         XCTAssertFalse(m.showsDistance, "must not show old distance without a live fix")
@@ -353,13 +354,13 @@ import XCTest
         XCTAssertTrue(m.stops.isEmpty && m.phase == .loading && !m.isShowingKept)
 
         // 4) Clear kept stops when a distant fix arrives.
-        m.hydrate(now: time, here: nil)
+        m.showKept()
         XCTAssertEqual(m.stops.count, 1)
         m.validateKept(place: .exact, goodFix: CLLocation(latitude: zurich.latitude, longitude: zurich.longitude))
         XCTAssertTrue(m.stops.isEmpty && m.phase == .loading)
 
         // 5) Clear kept stops immediately when NearbyKept.forget runs.
-        m.hydrate(now: time, here: nil)
+        m.showKept()
         XCTAssertEqual(m.stops.count, 1)
         NearbyKept.forget(d)
         m.dropKept()

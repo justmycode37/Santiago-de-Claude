@@ -3,7 +3,12 @@ import SwiftUI
 /// The three tabs: symbols that stand free, the chosen one filled on a soft pill, with no bar around them (docs/layout.md). A tap lets the
 /// pill slide over, its front edge ahead of the other. Under a finger that slides it turns into a lens of clear glass.
 struct PageTabs: View {
-    @Environment(AppModel.self) private var app
+    /// The page on show.
+    let page: AppPage
+    /// They stand over a photo (`OnPhoto`).
+    var isOnPhoto = false
+    /// One is chosen, or the one on show once more.
+    let choose: (AppPage) -> Void
     @Environment(\.accessibilityReduceMotion) private var still
     @Environment(\.layoutDirection) private var direction
     @Environment(\.colorScheme) private var scheme
@@ -18,16 +23,16 @@ struct PageTabs: View {
     private static let slot = CGSize(width: 74, height: 46), gap: CGFloat = 22
     private static let width = slot.width * 3 + gap * 2
 
-    private var chosen: AppPage { over ?? app.page }
+    private var chosen: AppPage { over ?? page }
     private var isHeld: Bool { over != nil }
 
     var body: some View {
         HStack(spacing: Self.gap) {
             ForEach(AppPage.allCases) { p in
-                Button { if app.page != p { Haptics.play(.select) }; app.show(p) } label: { symbol(p) }
+                Button { if page != p { Haptics.play(.select) }; choose(p) } label: { symbol(p) }
                     .buttonStyle(.plain)
                     .accessibilityLabel(p.title)
-                    .accessibilityAddTraits(app.page == p ? .isSelected : [])
+                    .accessibilityAddTraits(page == p ? .isSelected : [])
                     .accessibilityShowsLargeContentViewer { Label(p.title, symbol: p.symbol) }
             }
         }
@@ -36,9 +41,9 @@ struct PageTabs: View {
         .overlay(alignment: .leading) { lens }
         .contentShape(Rectangle().inset(by: -8))
         .highPriorityGesture(slide)
-        .haptic(.select, trigger: over, always: true) { was, now in now != nil && now != (was ?? app.page) }
-        .onChange(of: isSliding) { _, on in if !on, isHeld { letGo(on: app.page) } }
-        .onChange(of: app.page) { _, to in if !isHeld { settle(on: to) } }
+        .haptic(.select, trigger: over, always: true) { was, now in now != nil && now != (was ?? page) }
+        .onChange(of: isSliding) { _, on in if !on, isHeld { letGo(on: page) } }
+        .onChange(of: page) { _, to in if !isHeld { settle(on: to) } }
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isTabBar)
     }
@@ -48,7 +53,7 @@ struct PageTabs: View {
         return Image(symbol: isOn ? p.filledSymbol : p.symbol)
             .font(.system(size: 21, weight: .medium))
             .contentTransition(still ? .identity : .symbolEffect(.replace.offUp.wholeSymbol, options: .speed(2)))
-            .foregroundStyle(isOn ? AnyShapeStyle(.primary) : app.isOnPhoto && scheme == .dark ? AnyShapeStyle(.primary.opacity(EdgeReach.quiet)) : AnyShapeStyle(.secondary))
+            .foregroundStyle(isOn ? AnyShapeStyle(.primary) : isOnPhoto && scheme == .dark ? AnyShapeStyle(.primary.opacity(EdgeReach.quiet)) : AnyShapeStyle(.secondary))
             .scaleEffect(isHeld && isOn && !still ? 1.18 : 1) // (what is under the lens is larger)
             .animation(.snappy(duration: 0.2), value: isHeld)
             .animation(.snappy(duration: 0.2), value: isOn)
@@ -58,7 +63,7 @@ struct PageTabs: View {
 
     // MARK: The pill (drawn from the left whatever the language: the finger is measured so)
 
-    private var shown: (left: CGFloat, right: CGFloat) { ends ?? slot(app.page) }
+    private var shown: (left: CGFloat, right: CGFloat) { ends ?? slot(page) }
 
     private var pill: some View {
         Capsule().fill(Palette.chosen)
@@ -114,8 +119,8 @@ struct PageTabs: View {
                 }
             }
             .onEnded { _ in
-                let to = over ?? app.page
-                if to != app.page { app.show(to) }
+                let to = over ?? page
+                if to != page { choose(to) }
                 letGo(on: to)
             }
     }

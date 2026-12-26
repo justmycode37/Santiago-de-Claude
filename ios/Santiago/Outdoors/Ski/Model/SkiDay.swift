@@ -25,6 +25,8 @@ nonisolated enum SkiDay {
     static let maxPlans = 5
     /// How near a station a stop must be.
     static let stopM = 800.0
+    /// How near to where you start a station is on foot.
+    static let nearM = 1500.0
     /// More runs than this without a lift: the station is not at the bottom.
     private static let downKm = 1.5
     /// How much later you must be able to leave for a station that reaches less, or takes more changes, to win.
@@ -49,22 +51,23 @@ nonisolated enum SkiDay {
 
     /// The stations to plan to: a lift's foot with a stop near it (none has one, as in Braunwald, up a funicular: all) that reaches at least a
     /// quarter of the runs the best one does (a small part on its own is left out), and from which no run leads on down (unless none is left).
-    /// Gondolas come first, then those by a railway station, then the longest.
+    /// Gondolas come first, then those by a railway station, then the longest; the last gives way to the first one on foot from `start` when none is.
     /// - Parameter stop: the one nearest to a place; nil: not known
-    static func valleys(_ area: SportArea, max count: Int = maxPlans, stop: (SportPoint) -> Stop?) -> [Valley] {
+    static func valleys(_ area: SportArea, max count: Int = maxPlans, start: SportPoint? = nil, stop: (SportPoint) -> Stop?) -> [Valley] {
         struct Foot { var i: Int, lift: SportLift, stop: Stop?, length: Double }
-        let all = area.lifts.enumerated().filter { !$0.element.goesOn && !surface.contains($0.element.kind) }
+        let all = area.lifts.enumerated().filter { !$0.element.goesOn && !$0.element.isOutOfService && !surface.contains($0.element.kind) }
             .map { Foot(i: $0.offset, lift: $0.element, stop: stop($0.element.bottom), length: SportGeo.lengthM($0.element.path)) }
         let near = all.filter { $0.stop.map { $0.metres <= stopM } ?? true }, feet = near.isEmpty ? all : near
         let reach = SkiRouter.reach(area, from: feet.map(\.lift.bottom)), most = reach.map(\.km).max() ?? 0
         let main = zip(feet, reach).filter { $0.1.km > 0 && $0.1.km >= most / 4 }, low = main.filter { $0.1.downKm <= downKm }
         func order(_ f: Foot) -> (Int, Int, Double, Int) { (rank(f.lift.kind), f.stop?.hasTrain == true ? 0 : 1, -f.length, f.i) }
         var out: [Valley] = []
-        for (f, r) in (low.isEmpty ? main : low).sorted(by: { order($0.0) < order($1.0) }) where out.count < count {
+        for (f, r) in (low.isEmpty ? main : low).sorted(by: { order($0.0) < order($1.0) }) {
             guard !out.contains(where: { SportGeo.distM($0.at, f.lift.bottom) < SportGeo.reachM }) else { continue }
             out.append(Valley(lift: f.i, name: f.lift.name, kind: f.lift.kind, at: f.lift.bottom, km: r.km))
         }
-        return out
+        if let start, let near = out.firstIndex(where: { SportGeo.distM(start, $0.at) <= nearM }), near >= count, count > 0 { out.insert(out[near], at: count - 1) }
+        return Array(out.prefix(count))
     }
 
     /// Best first: leaving latest (`soonest`: there first); of those within ten minutes of it the one that reaches clearly more, then the one

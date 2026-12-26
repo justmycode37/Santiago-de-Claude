@@ -243,6 +243,8 @@ nonisolated struct WorldAnchor: Sendable {
     private var due: Rest?
     /// How much of its height the world has, 0…1, besides what the tilt says: it grows out of a flat map that lies tilted already.
     var grown = 1.0
+    /// For films made frame by frame: the plane stands at this height whatever the land does, and the eye is where it was put.
+    var fixed: Double?
     private func rise(_ c: MapCamera) -> Double { grown * WorldFrame.rise(pitch: c.pitch) }
     /// What the camera goes along with, frame by frame.
     private(set) var lead = WorldLead.none
@@ -310,6 +312,7 @@ nonisolated struct WorldAnchor: Sendable {
         var at = frame ?? LocalFrame(camera.middle)
         if simd_length(at.metres(camera.middle)) > Self.reach { at = LocalFrame(camera.middle) }
         frame = at
+        if let fixed { return (WorldFrame(camera, anchor: at, shift: fixed, rise: 1, scale: scale, time: time, step: step), true) }
         if let d = due {
             // (the map has gone where `rest` said: the plane goes with it, in the same frame)
             if abs(d.latitude - camera.middle.latitude) < 1e-7, abs(d.longitude - camera.middle.longitude) < 1e-7 { shift = d.shift; due = nil }

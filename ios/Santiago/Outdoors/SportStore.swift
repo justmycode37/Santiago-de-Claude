@@ -41,6 +41,8 @@ final class SportStore {
     static let minZoom = 9.5
 
     private var maps: [String: [PisteMap]] = [:]
+    /// They could not be read (without a network, say).
+    @ObservationIgnored private var lacksMaps = false
     @ObservationIgnored private var starting: Task<Void, Never>?
     @ObservationIgnored private var loading: [String: Task<SportArea?, Never>] = [:]
     /// Areas asked for because you are there: once, and again when the app is started anew.
@@ -88,11 +90,11 @@ final class SportStore {
     private func start() {
         starting = Task { [weak self, files, sport] in
             async let list = Self.read(files, "\(sport.rawValue)/areas.json") { try SportParsing.areas($0) }
-            async let maps = sport == .ski ? Self.read(files, "ski/maps.json") { try PisteMap.parse($0) } : nil
+            async let maps = Self.maps(files, sport)
             let (areas, pictures) = await (list, maps)
             guard let self, !Task.isCancelled else { return }
             self.areas = areas ?? []
-            self.maps = pictures ?? [:]
+            (self.maps, lacksMaps) = (pictures ?? [:], pictures == nil)
             // (while little is asked for, the next fix can be long in coming)
             if let p = place { arrive(around(p)) }
             look()
@@ -106,7 +108,7 @@ final class SportStore {
         recorder.save()
         recorder.reset()
         lifts?.forget()
-        (starting, loading, areas, loaded, inView, maps) = (nil, [:], [], [:], [], [:])
+        (starting, loading, areas, loaded, inView, maps, lacksMaps) = (nil, [:], [], [:], [], [:], false)
         (asked, tried, welcomed) = ([], [], [])
         (welcome, way, picked, pisteMap, isShown) = (nil, nil, nil, nil, false)
         (here, seen, watch, showsYou) = (nil, nil, SportWatch(patience: patience), false)
@@ -123,6 +125,21 @@ final class SportStore {
             start()
             await starting?.value
         }
+    }
+
+    /// The network is back, or the app in front again: what could not be read is asked for once more, the areas in view too.
+    func readAgain() async {
+        await ready()
+        guard isOn else { return }
+        if lacksMaps, let pictures = await Self.maps(files, sport), isOn { (maps, lacksMaps) = (pictures, false) }
+        asked.formIntersection(loaded.keys)
+        if let p = place { arrive(around(p)) }
+        await showView()
+    }
+
+    /// The lift companies' piste maps; bikes have none.
+    private static func maps(_ files: SiteFiles, _ sport: Sport) async -> [String: [PisteMap]]? {
+        sport == .ski ? await read(files, "ski/maps.json") { try PisteMap.parse($0) } : [:]
     }
 
     @concurrent
@@ -225,7 +242,8 @@ final class SportStore {
         watch.begin()
         // (without a network an area's file, or the list of them, could not be loaded: now perhaps it can)
         asked.formIntersection(loaded.keys)
-        if areas.isEmpty { Task { await ready() } } else if let p = place { _ = ask(areas(at: p)) }
+        if areas.isEmpty || lacksMaps { Task { await readAgain() } }
+        if let p = place { _ = ask(areas(at: p)) }
         look(isAsked: isAsked)
     }
 

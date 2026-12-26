@@ -5,11 +5,11 @@ import SwiftUI
 /// and which add-ons are on. One line in SantiagoApp: `.addonStores(app)`.
 struct AddonStores: ViewModifier {
     let app: AppModel
-    @State private var addons = StartBench.span("addons_init") { Addons() }
+    @State private var addons = Addons()
     @State private var events = EventsStore()
     @State private var places = PlacesStore()
-    @State private var fares = StartBench.span("fare_store_init") { FareStore() }
-    @State private var pace = StartBench.span("walk_pace_init") { WalkPace() }
+    @State private var fares = FareStore()
+    @State private var pace = WalkPace()
     @Environment(\.scenePhase) private var scenePhase
 
     /// What the map's icons depend on; a change restarts the loading.
@@ -49,9 +49,9 @@ struct AddonStores: ViewModifier {
                         topic: topic, events: events.all.count, clock: app.clockEra)
     }
 
-    /// Whether any visible or opened feature needs the 700 KB bundled community-events list right now.
-    private var eventsWanted: Bool {
-        addons.isEnabled(.events) && (app.page == .explore || eventsOn || app.searching || app.paths.everywhere.contains {
+    /// Something that is open shows them: their file is large, and Now has none. (Explore and the events' own page also ask for it themselves.)
+    private var needsEvents: Bool {
+        addons.isEnabled(.events) && (eventsOn || app.page == .explore || app.searching || app.paths.everywhere.contains {
             switch $0 { case .events, .languageCourses, .event: true; default: false }
         })
     }
@@ -64,13 +64,15 @@ struct AddonStores: ViewModifier {
             .environment(fares)
             .environment(pace)
             .onChange(of: mapState) { _, _ in refreshMap() }
+            // (places that could not be loaded without a network)
+            .onChange(of: app.journeys.isOnline) { _, isOnline in if isOnline { refreshMap() } }
             // "Adjust to how I walk": the location fixes measure the pace while the app is open
             .onChange(of: app.settings.settings.autoSpeed && scenePhase == .active, initial: true) { _, on in measurePace(on) }
             .onChange(of: app.settings.settings) { old, new in pace.settingsChanged(from: old, to: new) }
             .onChange(of: scenePhase) { _, phase in
                 if phase != .active { pace.pause() }
             }
-            .task(id: eventsWanted) { if eventsWanted { await StartBench.spanAsync("events_load") { await events.load() } } }
+            .task(id: needsEvents) { if needsEvents { await events.load() } }
             .task {
                 #if DEBUG
                 DebugScene.stores = (fares, pace)

@@ -10,7 +10,7 @@ Along the bridge: metres from the survey's eastern end of the southern track; ac
 from kit.bridge import Bridge
 
 SUPPORTS = (22.6, 56.6, 90.7, 124.6, 158.7, 192.8)
-OFF_LINE = {'1C110C85': 'the walk was rebuilt in 2022 – 2023; the scan of 2024 has it 0.2 – 0.4 m higher than the survey'}
+OFF_LINE = {'1C110C85': (0.4, 'the walk was rebuilt in 2022 – 2023; the scan of 2024 has it up to 0.4 m higher at its ends than the line has')}
 STONE, BAR = 'rubble', 'concrete'
 LEFT, RIGHT, LEAN = 4.95, 2.25, 0.0305                             # the walls at their upper edge
 SPRING, CROWN, TOP = 628.8, 646.9, 647.9
@@ -41,4 +41,4 @@ def build(b):
     with b.part('railing'):
         m.rail(b, 1, m.s1 - 1, -6.35, 1.1, 2.7); m.rail(b, 11.5, 219, 2.88, 1.25, 2.7); m.rail(b, 11.5, 219, 7.15, 3.05, 2.7, rows=(1.0, 0.42))
     with b.part('masts'):
-        for s in (*SUPPORTS[:-1], 193.1, 224.4): m.mast(b, s, -6.72, 8.0, -4.0, base=-1.0); m.mast(b, s, 3.08, 8.0, 0.0, base=-1.0)
+        for s, h in zip((*SUPPORTS[:-1], 193.1, 224.4), (8.35, 7.25, 7.25, 7.0, 8.35, 8.15, 8.9)): m.mast(b, s, -6.72, 7.1, -4.0, base=-1.0); m.mast(b, s, 3.08, h, 0.0, base=-1.0)

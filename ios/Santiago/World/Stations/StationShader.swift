@@ -32,7 +32,10 @@ enum StationShader {
 
     inline Out cornerOut(Corner c, constant World& w, constant Place& place) {
         Out o;
-        o.p = place.at(float3(c.x, c.y, c.z) * place.b);
+        float3 step = float3(c.x, c.y, c.z);
+        // (only in the tour's film: `WorldStationMesh.steel`)
+        if (c.tone == 4 && c.u > 50) { int y = int(char(c.v & 0xff)); step += float3((int(c.v) - y) / 256, y, int(c.share)) / 254; }
+        o.p = place.at(step * place.b);
         o.n = float3(c.nx, c.ny, c.nz) / 127;
         o.uv = float2(c.u, c.v);
         o.shade = c.shade / 255.0;
@@ -82,6 +85,12 @@ enum StationShader {
             c = mix(c, dark ? float3(0.80) : float3(1.12), stripe(v, 0.78, 0.93, d) * from * (dark ? 0.8 : 1));
             // (white on white is only seen by the shade beside it)
             if (!dark) c *= 1 - 0.10 * from * (stripe(v, 0.72, 0.78, d) + stripe(v, 0.93, 0.99, d));
+        }
+        // (only in the tour's film: `WorldStationMesh.steel`)
+        if (in.tone == 4 && in.uv.x > 50) {
+            float d = max(fwidth(in.uv.x), 0.5);
+            c = in.uv.x < 250 ? mix(float3(dark ? 0.27 : 0.50), float3(dark ? 0.60 : 0.95, dark ? 0.61 : 0.955, dark ? 0.62 : 0.96), 1 - smoothstep(30 - d, 30 + d, abs(in.uv.x - 150)))
+                              : float3(mix(mix(dark ? 0.24 : 0.52, dark ? 0.12 : 0.40, smoothstep(325 - d, 325 + d, in.uv.x)), dark ? 0.17 : 0.72, smoothstep(372 - d, 372 + d, in.uv.x)));
         }
         float isRoof = smoothstep(0.25, 0.4, n.z), light = 0.5 + 0.5 * dot(n, w.sun.xyz);
         // (what is painted, signs and clocks keep their colours; the sun is in the photo already)

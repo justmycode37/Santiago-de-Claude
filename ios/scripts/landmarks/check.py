@@ -3,7 +3,7 @@
 
   check.py <id> [--z 0.6]     writes <shared>/<id>/report.png and report.json, prints the numbers
 Of a bridge (`bridge` in landmarks.json) the deck is compared with the survey's lines, on which everything goes, and where it stands on the land with what its script says: SUPPORTS = [metres along the axis, …].
-A way whose line in the survey is measurably wrong is left out with OFF_LINE = {'its number': 'the reason'}.
+Where a way's line in the survey is measurably wrong, OFF_LINE = {'its number': (metres, 'the reason')} says how far off the deck may be there; None instead of the metres leaves the way out.
 Where contact lines hang over its road, WIRES = 'the reason' leaves them out. Of its tops, this is left out by itself and counted: what drove there, wires over tracks, stays, buildings beside it, and what fewer than eight points show.
 It ends with PASSED or FAILED (exit code 1); the limits are in LIMITS below. Only a file that passed gets into the app's list (passed/<id>.txt). It also judges what the last make.py found (faces seen from
 behind, flicker, loose pieces, triangles). Left out of the measuring are plants, what lies under 1 m over the ground, and what a model names in
@@ -11,7 +11,7 @@ IGNORE = [(x0, y0, x1, y1, 'the reason'), …] in its own frame (scaffolding, cr
 Only between two heights, and round any footprint: ([(x, y), …], z0, z1, 'the reason'): inside glass towers lie the mirror images of what stands round them.
 The outline is measured against the survey, or against the scan if landmarks.json says `outline`: {"against": "scan", "why": …, "survey_offset_m": [east, north]}.
 Terraces, decks and canopies that no survey draws: "open": {"the part's name": "why"} in `outline` leaves such a part out of the outline alone, if the scan has it (SEEN of its top; what lies under plants does not count, but at least half must lie open)."""
-import argparse, json, math
+import argparse, json, math, types
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 from scipy import ndimage
@@ -19,10 +19,10 @@ from scipy.spatial import cKDTree
 from kit import frame as fr, render, slm
 from kit.ray import Scene
 from kit.truth import Truth
-from make import index, module
+from make import index, module, spans
 
 
-LIMITS = dict(deck=0.05, support=0.75, scan=0.3, scan95=1.0, model=0.3, outline=0.3, top=0.5, behind=(0.5, 1.0, 3.0), hole=(0.1, 0.3, 2.0), flicker=(0.5, 1.0, 9.0), out=0.3)  # metres, and m² by level
+LIMITS = dict(deck=0.05, support=0.75, scan=0.3, scan95=1.0, model=0.3, outline=0.3, top=0.5, behind=(0.5, 1.0, 3.0), hole=(0.1, 0.3, 2.0), flicker=(0.5, 1.0, 9.0), out=0.3, higher=0.04, low=10.0)  # metres, and m² by level
 BESIDE = 4.0  # metres: what stands so near a bridge's support belongs to it (the foot of its arch, the other leg)
 SEEN = 0.8  # share of an open part's top that must lie within `top` metres of scan points
 
@@ -86,6 +86,11 @@ def moved(m, east, north, step):
     return ndimage.shift(m.astype(np.uint8), (north / step, east / step), order=0).astype(bool)
 
 
+def higher(levels):
+    """By how much the highest of the other levels stands over the near one: the app takes the height of the box from all of them."""
+    return float(max(x[:, :, 2].max() for x in levels) - levels[0][:, :, 2].max())
+
+
 def sticks_out(levels):
     """How far each coarser level reaches beyond the box of level 0, in metres: what only shows from far must not stand out of the building."""
     B = [(p.min(0), p.max(0)) for p in (np.asarray(t, np.float64).reshape(-1, 3) for t in levels)]; return [max(0.0, float(max((hi - B[0][1]).max(), (B[0][0] - lo).max()))) for lo, hi in B[1:]]
@@ -104,8 +109,12 @@ def verdict(res, mod, l, d):
     if 'outline' in res: say(res['outline']['median'] <= L['outline'], f"outline: median {res['outline']['median']:.2f} m, at most {L['outline']}")
     elif not l.get('unsurveyed'): bad.append('`replaces` in landmarks.json names no surveyed building (a bridge or a dam: say so in `unsurveyed`)')
     for k, v in enumerate(res.get('out', []), 1): say(v <= L['out'], f'level {k} reaches {v:.2f} m beyond level 0, at most {L["out"]}')
+    if 'higher' in res: say(res['higher'] <= L['higher'], f"level 1 or 2 is {res['higher']:.2f} m higher than level 0, at most {L['higher']}")
+    if 'low' in res: say(res['low'] <= L['low'], f"it goes down {res['low']:.1f} m below its `foot`, at most {L['low']} (the app looks for it from 15 m below that)")
     if 'deck' in res: say(res['deck']['most'] <= L['deck'], f"deck: up to {res['deck']['most']:.2f} m off the survey's height, at most {L['deck']}")
-    for i, w in getattr(mod, 'OFF_LINE', {}).items(): say(isinstance(w, str) and w.strip(), f'OFF_LINE {i} has no reason')
+    for i, (most, why) in getattr(mod, 'OFF_LINE', {}).items():
+        say(why.strip(), f'OFF_LINE {i} has no reason'); q = res.get('off', {}).get(i)
+        if q and most is not None: say(q['most'] <= most, f"deck: up to {q['most']:.2f} m off the line of {i}, at most {most}, as OFF_LINE says")
     if 'supports' in res:
         q = res['supports']; say(q['given'], 'the model has no SUPPORTS: where its bridge stands on the land, and where that is from')
         for x in q['given']: say(any(a - L['support'] <= x <= b + L['support'] for a, b in q['model']), f'no support in the model at {x:.1f} m along the bridge')
@@ -150,25 +159,49 @@ def overhead(m, P, clear=(1.5, 3.5), high=(4.3, 10.8)):
     return out
 
 
-def deck(m, tris, off=(), high=2.5):
+def deck(m, tris, off=(), high=2.5, only=None):
     """How far the model's deck lies over or under the survey's lines, on which trains, buses and walkers go: every metre along each of them, the first face that looks up on the way down from where a roof would be. At an end where another piece goes on it has to reach a centimetre further."""
     n = np.cross(tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0]); up = n[:, 2] > 0.5 * np.maximum(1e-12, np.linalg.norm(n, axis=1)); S, out = Scene(tris), []
     for i, (_, _, on, line) in zip(m.l['bridge']['pieces'], m.ways):
-        if i in off: continue
+        if i in off or only not in (None, i): continue
         ss = np.unique(np.r_[-0.01 if on[0] else 0.1, np.arange(1, line.length - 0.1, 1.0), line.s[1:-1], line.length + 0.01 if on[1] else line.length - 0.1]); P = np.array([line.P(s, 0, line.z(s)) for s in ss]); e, left, z = np.full(len(P), -99.0), np.arange(len(P)), np.full(len(P), high)
         while len(left):                                       # (through what looks down or aside: the underside of a deck that lies too high)
             p, d, _, _ = S.hit(P[left] + np.c_[0 * z[left], 0 * z[left], z[left]], np.tile([0, 0, -1.0], (len(left), 1))); left, p, d = left[p >= 0], p[p >= 0], d[p >= 0]; z[left] -= d; e[left[up[p]]] = z[left[up[p]]]; left = left[~up[p]]; z[left] -= 1e-4
         out.append(e)
-    e = np.concatenate(out); return dict(most=float(np.abs(e).max()), median=float(np.median(np.abs(e))), places=len(e))
+    e = np.concatenate(out or [np.zeros(1)]); return dict(most=float(np.abs(e).max()), median=float(np.median(np.abs(e))), places=len(e) if out else 0)
+
+
+def rnd(q): return {k: round(v, 3) if isinstance(v, float) else v for k, v in q.items()}
+
+
+def decks(m, tris, off):
+    """How far the deck lies off the survey's lines, and off those that OFF_LINE names."""
+    all_, own = deck(m, tris, off), {i: deck(m, tris, only=i) for i, (most, _) in off.items() if most is not None}; print(f'  deck: {rnd(all_)}')
+    for i, (most, why) in off.items(): print(f'  deck, {i}: ' + ('left out' if most is None else f'{rnd(own[i])}, at most {most}') + f", {why or 'NO REASON GIVEN'}")
+    return all_, own
+
+
+def plain(l, skip=24.0):
+    """The survey's lines a bridge stands for that was made without `kit/bridge.py`, as `aBridgesDeckLiesOnItsLine` takes them: without the last metres before an end where no other piece goes on."""
+    from kit.bridge import Line, pieces
+    l = {**l, 'bridge': dict(pieces=[i[3:11] for i in l['replaces']])}; ways = []
+    for _, k, w, on, p in pieces(l):
+        q = Line(p); a, c = (0.0 if on[0] else skip), q.length - (0.0 if on[1] else skip); a, c = (a, c) if c - a > 1 else (q.length / 2 - 0.5, q.length / 2 + 0.5); ways.append((k, w, on, Line([q.P(s, 0, q.z(s)) for s in (a, *(s for s in q.s if a < s < c), c)])))
+    return types.SimpleNamespace(l=l, ways=ways)
 
 
 def supports(m, tris, given=(), high=3.0, step=0.25, low=0.2, reach=2.5):
-    """Where the model stands on the land: from – to along its axis, `high` metres above the land; around the places `given` finer and lower, for a thin wall on a slope close under the deck.
-    From inside a pier a level ray across the bridge meets the back of a face, to the left and to the right. What does not go down to the land is no support: there, too, something solid has to be within `reach` metres along the bridge (an arch leans)."""
+    """Where the model stands on the land: from – to along its axis, `high` metres above the land, less where the deck lies low over it (over water); around the places `given` finer and lower, for a thin wall on a slope close under the deck.
+    From inside a pier a level ray across the bridge meets the back of a face, to the left and to the right, or in all more backs than fronts. What does not go down to the land is no support: there, too, something solid has to be within `reach` metres along the bridge (an arch leans)."""
     n = np.cross(tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0]); S = Scene(tris); w = max(abs(o) for q in m.ways for o in m.line.to(*q[3].p[:, :2].T)[1]) + 6; oo = np.arange(-w, w + 0.1, step)
     def inside(ss, high):
-        P = np.array([m.line.P(s, o, 0) for s in ss for o in oo]); P[:, 2] = m.land(P[:, 0], P[:, 1]) + high; r = np.repeat([[*m.line.at(s)[1], 0.0] for s in ss], len(oo), axis=0); ok = np.repeat([m.z(s) for s in ss], len(oo)) - P[:, 2] > 2 * high / 3
-        for d in (r, -r): i, _, _, _ = S.hit(P, d); ok &= (i >= 0) & ((n[i] * d).sum(1) > 0)
+        P = np.array([m.line.P(s, o, 0) for s in ss for o in oo]); land = m.land(P[:, 0], P[:, 1]); air = np.repeat([m.z(s) for s in ss], len(oo)) - land; P[:, 2] = land + np.minimum(high, 0.4 * air); r = np.repeat([[*m.line.at(s)[1], 0.0] for s in ss], len(oo), axis=0); ok = air > 1.5
+        for d in (r, -r):
+            o, k, first, left = P.copy(), np.zeros(len(P), int), np.zeros(len(P), bool), np.flatnonzero(ok)
+            for j in range(12):  # (bodies may stand in each other: a cutwater's own back lies inside its pier)
+                i, t, _, _ = S.hit(o[left], d[left]); hit = i >= 0; left, i, t = left[hit], i[hit], t[hit]; back = (n[i] * d[left]).sum(1) > 0; k[left] += np.where(back, 1, -1); o[left] += d[left] * (t + 1e-3)[:, None]
+                if not j: first[left] = back
+            ok &= first | (k > 0)
         return ss[ok.reshape(len(ss), -1).any(1)]
     def rows(ss, most):
         out = []
@@ -178,7 +211,11 @@ def supports(m, tris, given=(), high=3.0, step=0.25, low=0.2, reach=2.5):
         return out
     found = [q for q in rows(inside(np.arange(m.s0, m.s1, step), high), 0.6) if q[1] - q[0] > 0.2 and len(inside(np.arange(q[0] - reach, q[1] + reach, step), low))]
     for x in given:
-        if not any(a <= x <= b for a, b in found): near = x + np.arange(-0.75, 0.76, 0.05); found += rows(inside(near, high / 3), 0.6) if len(inside(near, low)) else []
+        if any(a <= x <= b for a, b in found): continue
+        near = x + np.arange(-0.75, 0.76, 0.05); found += rows(inside(near, high / 3), 0.6) if len(inside(near, low)) else []; soil = float(m.land(*m.line.P(x, 0, 0)[:2]))
+        if m.z(x) - soil <= 1.5:                                    # (an end that lies on the ground, too low to look through under it: its block has to reach into the ground)
+            v = tris.reshape(-1, 3); s, o = map(np.asarray, m.line.to(v[:, 0], v[:, 1])); k = (abs(s - x) < 3) & (abs(o) < 3)
+            if k.any() and v[k, 2].min() < soil - 0.5: found.append([x, x])
     return sorted(found)
 
 
@@ -214,6 +251,14 @@ def highest(z, x0, y0, step, x, y, within=0.5):
     return float(np.nanmax(part)) if np.isfinite(part).any() else 0.0
 
 
+def crest(tris, x, y, within=0.8):
+    """The highest place of the model's edges within so many metres of (x, y): on a long bridge the grid is too coarse for a rail, and its corners lie far apart."""
+    p = tris[(tris[:, :, 0].min(1) < x + within) & (tris[:, :, 0].max(1) > x - within) & (tris[:, :, 1].min(1) < y + within) & (tris[:, :, 1].max(1) > y - within)]
+    a = p.reshape(-1, 3) - (x, y, 0); d = np.roll(p, -1, 1).reshape(-1, 3) - (x, y, 0) - a; A, B, C = (d[:, :2] ** 2).sum(1), (a[:, :2] * d[:, :2]).sum(1), (a[:, :2] ** 2).sum(1) - within ** 2
+    flat = A < 1e-12; r = np.sqrt(np.maximum(0, B * B - A * C)); t0, t1 = np.where(flat, 0, np.clip((-B - r) / np.where(flat, 1, A), 0, 1)), np.where(flat, 1, np.clip((-B + r) / np.where(flat, 1, A), 0, 1)); on = np.where(flat, C <= 0, (B * B >= A * C) & (t1 > t0))
+    return float(np.maximum(a[:, 2] + t0 * d[:, 2], a[:, 2] + t1 * d[:, 2])[on].max()) if on.any() else 0.0
+
+
 def main():
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); a.add_argument('id'); a.add_argument('--out'); a = a.parse_args(); t = Truth(a.id); T = slm.read(fr.OUT / f'{a.id}.slm')['levels'][0]['tris'].astype(np.float64); r = t.l['radius']; mod = module(a.id); res = {}
     lo, hi = T.reshape(-1, 3).min(0), T.reshape(-1, 3).max(0); step = max(0.1, math.sqrt((hi[0] - lo[0] + 4) * (hi[1] - lo[1] + 4) / 9e6)); nx, ny = int((hi[0] - lo[0] + 4) / step), int((hi[1] - lo[1] + 4) / step); gx, gy = np.meshgrid(lo[0] - 2 + np.arange(nx) * step, lo[1] - 2 + np.arange(ny) * step); land = t.height(gx.ravel(), gy.ravel()).reshape(gx.shape)
@@ -223,7 +268,7 @@ def main():
     zm = above(T); mask = np.isfinite(zm) & (zm > land + 1.5); mask = ndimage.binary_opening(mask, iterations=2); ax, ay, tr = t.l.get('axis') or (0, 0, 0); c, s = math.cos(math.radians(tr)), math.sin(math.radians(tr)); own = lambda P: ((P[:, 0] - ax) * c + (P[:, 1] - ay) * s, -(P[:, 0] - ax) * s + (P[:, 1] - ay) * c)
     pt = t.points
     if pt:
-        P, cl = pt['xyz'].astype(np.float64), pt['cls']; roofs = P[np.isin(cl, (6, 17))]; ix, iy = ((P[:, 0] - gx[0, 0]) / step).round().astype(int), ((P[:, 1] - gy[0, 0]) / step).round().astype(int); ok = (ix >= 0) & (iy >= 0) & (ix < nx) & (iy < ny) & np.isin(cl, (1, 6, 17, 0, 9)); ix, iy, P = ix[ok], iy[ok], P[ok]; grown = ndimage.binary_dilation(mask, iterations=6); k = grown[iy, ix] & (P[:, 2] > land[iy, ix] + 1); P, ix, iy = P[k], ix[k], iy[k]; ox, oy = own(P)
+        P, cl = pt['xyz'].astype(np.float64), pt['cls']; roofs = P[np.isin(cl, (6, 17))]; ix, iy = ((P[:, 0] - gx[0, 0]) / step).round().astype(int), ((P[:, 1] - gy[0, 0]) / step).round().astype(int); ok = (ix >= 0) & (iy >= 0) & (ix < nx) & (iy < ny) & np.isin(cl, (0, 1, 6, 9, 17, *((15, 27) if 'bridge' in t.l else ()))); ix, iy, P = ix[ok], iy[ok], P[ok]; grown = ndimage.binary_dilation(mask, iterations=6); k = grown[iy, ix] & (P[:, 2] > land[iy, ix] + 1); P, ix, iy = P[k], ix[k], iy[k]; ox, oy = own(P)
         for i in getattr(mod, 'IGNORE', []): out, why = ignored(i, ox, oy, P[:, 2]); k = ~out; P, ix, iy, ox, oy = P[k], ix[k], iy[k], ox[k], oy[k]; print(f"  left out: {out.sum()} points, {why or 'NO REASON GIVEN'}"); roofs = roofs[~ignored(i, *own(roofs), roofs[:, 2])[0]]
         if hasattr(mod, 'WIRES'):
             from kit.bridge import Bridge
@@ -242,6 +287,7 @@ def main():
             if Z[y, x] - low < 2.0: continue
             i = np.nonzero((jy == y) & (jx == x))[0]; q = P[i[np.argmax(P[i, 2])]];  near = np.hypot(V[:, 0] - q[0], V[:, 1] - q[1]) < 1.3
             zz = max([highest(zt, gx[0, 0], gy[0, 0], step, q[0], q[1])] + ([V[near, 2].max()] if near.any() else []))
+            if 'bridge' in t.l and zz < q[2] - LIMITS['top']: zz = max(zz, crest(T[counted(ign, *own(T.mean(1)), T[:, :, 2].max(1))].astype(np.float64), q[0], q[1]))
             if 'bridge' in t.l and abs(zz - q[2]) > LIMITS['top']:
                 k = np.hypot(P[:, 0] - q[0], P[:, 1] - q[1]) < 0.9; high = max(0.8, q[2] - max(low, bridge.z(float(bridge.line.to(q[:1], q[1:2])[0][0])) + 1.0)); thin = (k & (P[:, 2] > q[2] - 0.6 * high)).sum() < 8  # (it begins at the parapet)
                 why = 'on its stays, and not further than that from the model\'s' if stays is not None and stays.query(q)[0] < LIMITS['top'] else passing(bridge, q, P, hasattr(mod, 'WIRES')) or (
@@ -284,16 +330,18 @@ def main():
         font = ImageFont.load_default(24); lines = [f"{t.l['name']}: scan of {res['scan']['year']}, {res['scan']['points']} points", f"scan to model: median {res['scan']['median']:.2f} m, 95 % {res['scan']['p95']:.2f} m", f"model to scan: median {res['model']['median']:.2f} m, 95 % {res['model']['p95']:.2f} m"] + ([f"outline to the {res['outline'].get('against', 'survey')}: median {res['outline']['median']:.2f} m, 95 % {res['outline']['p95']:.2f} m"] if 'outline' in res else []) + ['', 'red: the model is too high, blue: too low, full at 0.6 m', 'outline: red the model, blue the survey (roofs lean in the photo)', '', 'tops (x, y in the own frame): scan, model, error'] + [f"{q['x']:7.1f} {q['y']:7.1f}   {q['scan']:.2f}  {q['model']:.2f}  {q['error']:+.2f}" for q in res['tops'][:22]]
         for i, s_ in enumerate(lines): dr.text((2 * W + 20, 16 + 25 * i), s_, fill='black', font=font)
         out = a.out or str(t.d / 'report.png'); sheet.save(out); print(out)
-    (t.d / 'report.json').write_text(json.dumps(res, indent=1)); rnd = lambda q: {k: round(v, 3) if isinstance(v, float) else v for k, v in q.items()}
+    (t.d / 'report.json').write_text(json.dumps(res, indent=1))
     for k in ('scan', 'model', 'outline', 'survey'):
         if k in res: print(f'  {k}: {rnd(res[k])}')
     if 'model_to_survey' in res.get('outline', {}): print(f"  note: the outline is measured against the scan ({t.l['outline']['why']}); to the survey it is {res['outline']['model_to_survey']:.2f} m")
     for q in res.get('tops', []): print(f"  top {q['x']:7.1f} {q['y']:7.1f}: scan {q['scan']:.2f}, model {q['model']:.2f}, {q['error']:+.2f}{'   LOOK' if abs(q['error']) > 0.5 else ''}")
+    off = getattr(mod, 'OFF_LINE', {})
+    if 'bridge' not in t.l and spans(t.l): res['deck'], res['off'] = decks(plain(t.l), T, off)
     if 'bridge' in t.l:
         from kit.bridge import Bridge
-        m = Bridge(a.id, getattr(mod, 'AXIS', 0)); off = getattr(mod, 'OFF_LINE', {}); res['deck'] = deck(m, T, off); [print(f'  left out of the deck: {i}, {w or "NO REASON GIVEN"}') for i, w in off.items()]; given = [float(x) for x in getattr(mod, 'SUPPORTS', [])]; res['supports'] = dict(model=supports(m, T, given), given=given); (t.d / 'report.json').write_text(json.dumps(res, indent=1))
-        print(f"  deck: {rnd(res['deck'])}"); print(f"  supports: {len(res['supports']['model'])} in the model, {len(res['supports']['given'])} given; from – to " + ', '.join(f'{x:.1f}–{y:.1f}' for x, y in res['supports']['model']))
-    res['out'] = sticks_out([q['tris'] for q in slm.read(fr.OUT / f'{a.id}.slm')['levels']])
+        m = Bridge(a.id, getattr(mod, 'AXIS', 0)); res['deck'], res['off'] = decks(m, T, off); q = slm.read(fr.OUT / f'{a.id}.slm'); res['low'] = float(q['foot'] - q['lo'][2]); print(f"  foot: {q['foot']:.2f} m, its lowest point {-res['low']:+.2f} m from that"); given = [float(x) for x in getattr(mod, 'SUPPORTS', [])]; res['supports'] = dict(model=supports(m, T, given), given=given); (t.d / 'report.json').write_text(json.dumps(res, indent=1))
+        print(f"  supports: {len(res['supports']['model'])} in the model, {len(res['supports']['given'])} given; from – to " + ', '.join(f'{x:.1f}–{y:.1f}' for x, y in res['supports']['model']))
+    levels = [q['tris'] for q in slm.read(fr.OUT / f'{a.id}.slm')['levels']]; res['out'] = sticks_out(levels); res['higher'] = higher(levels)
     bad = verdict(res, mod, t.l, t.d); fr.note(a.id, not bad); index(); print('  PASSED' if not bad else '  FAILED\n' + '\n'.join('    ' + q for q in bad)); raise SystemExit(1 if bad else 0)
 
 

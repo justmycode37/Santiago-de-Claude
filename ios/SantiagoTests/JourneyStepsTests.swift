@@ -273,12 +273,14 @@ final class JourneyStepsTests: XCTestCase {
         let j = twoRides(), now = Date(timeIntervalSince1970: t(5))
         var l = JourneyTimeline(j, destination: "Home")
         XCTAssertEqual(l.toAsk(now: t(5)).map(\.trip), ["ic", "s3"])
-        XCTAssertEqual(l.toAsk(now: t(43)).map(\.trip), ["s3"])
         XCTAssertEqual(l.toAsk(now: t(-40)), [])
         // with a reminder: early too, every five minutes until the live times matter
         XCTAssertEqual(l.toAsk(now: t(-400), isEarly: true).map(\.trip), ["ic", "s3"])
         XCTAssertEqual(l.toAsk(now: l.end + 1900, isEarly: true), [])
-        // on the way: also one that should be there by now, until it is heard after that
+        // one that should be there by now too, until it is heard after that: it may be later (the phone was locked)
+        XCTAssertEqual(l.toAsk(now: t(43)).map(\.trip), ["ic", "s3"])
+        XCTAssertEqual(l.toAsk(now: l.end + 1900), [], "only while its live times matter")
+        // on the way: for hours
         var on = l
         XCTAssertEqual(on.toAsk(now: t(43), isFollowed: true).map(\.trip), ["ic", "s3"])
         XCTAssertEqual(on.toAsk(now: l.end + 9000, isFollowed: true).map(\.trip), ["ic", "s3"])
@@ -287,6 +289,7 @@ final class JourneyStepsTests: XCTestCase {
         XCTAssertEqual(on.toAsk(now: t(43), isFollowed: true, except: Set(l.toAsk(now: t(5)))).map(\.trip), ["s3"])
         on.apply(trip(j, 0) { _ in }, ride: 0, leg: 0, at: Date(timeIntervalSince1970: t(43)))
         XCTAssertEqual(on.toAsk(now: t(43), isFollowed: true).map(\.trip), ["s3"])
+        XCTAssertEqual(on.toAsk(now: t(43)).map(\.trip), ["s3"])
         XCTAssertEqual([-10_000, -2000, -1801, -1700, 60].map { l.awaitedS(now: l.start + $0) }, [300, 200, 30, 30, 30])
         XCTAssertNil(l.stale(now: now, offline: true), "no live times: none are old")
         l.apply(trip(j, 0) { _ in }, ride: 0, leg: 0, at: now)
@@ -294,6 +297,23 @@ final class JourneyStepsTests: XCTestCase {
         XCTAssertEqual(l.stale(now: now.addingTimeInterval(75), offline: false), "Live times unavailable")
         XCTAssertNil(l.stale(now: now.addingTimeInterval(75), offline: false, asking: true))
         XCTAssertEqual(l.stale(now: now, offline: true), "Offline · check times at the stop")
+    }
+
+    /// Heard last on the way, it should have arrived by now: it may be late, for all that is known.
+    func testLiveTimesAreOldAlsoPastThePlannedArrival() {
+        let j = twoRides(), later = Date(timeIntervalSince1970: t(76))
+        var l = JourneyTimeline(j, destination: "Home")
+        l.apply(trip(j, 1) { _ in }, ride: 1, leg: 0, at: Date(timeIntervalSince1970: t(60)))
+        XCTAssertEqual(l.stale(now: later, offline: false), "Live times unavailable")
+        XCTAssertEqual(l.stale(now: later, offline: true), "Offline · check times at the stop")
+        // the answer: ten minutes late
+        l.apply(trip(j, 1) { $0[$0.count - 1].arr += 600 }, ride: 1, leg: 0, at: later)
+        l.applyLiveTimes(now: later.timeIntervalSince1970)
+        XCTAssertEqual(l.end, t(83))
+        XCTAssertNil(l.stale(now: later, offline: false))
+        // heard after its arrival it is there, and nothing gets old
+        l.apply(trip(j, 1) { $0[$0.count - 1].arr += 600 }, ride: 1, leg: 0, at: Date(timeIntervalSince1970: t(81)))
+        XCTAssertNil(l.stale(now: Date(timeIntervalSince1970: t(84)), offline: true))
     }
 
     /// The network goes right after the plan, before any trip was asked for: the plan's times are live ones that move on.

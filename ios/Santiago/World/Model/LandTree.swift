@@ -8,6 +8,8 @@ nonisolated struct LandSlot: Sendable {
     let rect: MercatorRect
     let low: Float, range: Float
     let parts: [LandMesh.Part]
+    /// How many corners its triangles have in all: behind those of the skirt are the lids' (`LandMesh.lids`).
+    let corners: Int
     /// The decoded mesh for height queries; populated asynchronously off the main thread on warm GPU-cache starts.
     var sheet: LandSheet?
     /// How far down its height the line between its northern and its southern children lies: not quite the middle on Mercator's map.
@@ -27,6 +29,7 @@ nonisolated struct LandSlot: Sendable {
         self.low = sheet.low
         self.range = sheet.range
         self.parts = sheet.parts
+        self.corners = sheet.corners
         self.sheet = sheet
         (self.steps, self.place, self.born, self.serial) = (steps, place, born, serial)
         let k = sheet.key, n = Double(1 << Int(k.level)), r = sheet.rect
@@ -34,13 +37,14 @@ nonisolated struct LandSlot: Sendable {
     }
 
     /// Fast initializer from pre-baked GPU-layout disk cache; `sheet` is attached off the main thread right after upload.
-    init(key: TileKey, low: Float, range: Float, parts: [LandMesh.Part], steps: LandSheet.Steps, place: Int, born: Double, serial: UInt64 = 0) {
+    init(key: TileKey, low: Float, range: Float, parts: [LandMesh.Part], corners: Int? = nil, steps: LandSheet.Steps, place: Int, born: Double, serial: UInt64 = 0) {
         let r = LandGrid.rect(key)
         self.key = key
         self.rect = r
         self.low = low
         self.range = range
         self.parts = parts
+        self.corners = corners ?? Int(parts[16].first + parts[16].count)
         self.sheet = nil
         (self.steps, self.place, self.born, self.serial) = (steps, place, born, serial)
         let n = Double(1 << Int(key.level))
@@ -94,6 +98,9 @@ nonisolated struct LandTree: Sendable {
     private(set) var haste = 0.0
     /// How much there is of the fine strokes on rock: they go and come within half a second.
     private(set) var strokes: Float = 1
+    /// For films made frame by frame: where the eye comes past in the whole shot, on Mercator's map and metres above the sea. The land is then as fine from the first
+    /// frame to the last as the nearest of these places asks for, and never changes its shape: a level that gives way to the next shows on a cliff.
+    var path: [(x: Double, y: Double, sea: Double)] = []
     private var last = (x: 0.0, y: 0.0, time: -1.0)
     private var panDir = SIMD2<Double>.zero
 
@@ -157,7 +164,8 @@ nonisolated struct LandTree: Sendable {
     ///   - isLight: fewer triangles, and only the main strokes on rock (`Budget.Quality.isLight`)
     ///   - allowPredict: whether to predict deeper levels whose parents are not yet loaded (false when `LandStore.isEarlyFull`)
     ///   - essential: first-look terrain column under camera middle (`WorldRenderer.isClear`) that keeps direct rank during prediction
-    mutating func choose(_ frame: WorldFrame, error: Double, isLight: Bool = false, slots: [TileKey: LandSlot], empty: Set<TileKey>, allowPredict: Bool = true, essential: Set<TileKey> = []) {
+    ///   - isOpen: whether what a tile leaves out for tunnels and galleries (`LandCut.mouth`, `LandCut.hasLid`) is left out: only once those are drawn. Until then it is land like the rest. (Asked for tiles with an opening only.)
+    mutating func choose(_ frame: WorldFrame, error: Double, isLight: Bool = false, slots: [TileKey: LandSlot], empty: Set<TileKey>, allowPredict: Bool = true, essential: Set<TileKey> = [], isOpen: (TileKey) -> Bool = { _ in true }) {
         places.removeAll(keepingCapacity: true)
         runs.removeAll(keepingCapacity: true)
         visited.removeAll(keepingCapacity: true)
@@ -170,6 +178,7 @@ nonisolated struct LandTree: Sendable {
         if strokes != fine { strokes += max(-0.04, min(0.04, fine - strokes)); moving = true }
         let off = max(0.25, error * strain), eye = frame.eye, anchor = frame.anchor
         let land = DatedSet.land.now, landTable = WorldIndex.app?.landTable(day: land.day, version: land.version)
+        let stands = path.map { SIMD3(($0.x - anchor.x) / anchor.metre, (anchor.y - $0.y) / anchor.metre, frame.up($0.sea)) }
         let roots = LandGrid.bounds(Self.first)
         for y in roots.y { for x in roots.x {
             let k = TileKey(Self.first, x, y)
@@ -207,7 +216,7 @@ nonisolated struct LandTree: Sendable {
                 }
                 let b = square.box(frame, x == 0 ? 0 : 0.5, y == 0 ? 0 : slot.waist, x == 0 ? 0.5 : 1, y == 0 ? slot.waist : 1, low, high), d = b.away(eye)
                 guard b.isSeen(frame, d) else { continue }
-                if level < Self.last, d < next, !empty.contains(child), LandGrid.exists(child), (child.level < 10 || landTable?.contains(child) != false) {
+                if level < Self.last, stands.isEmpty ? d < next : stands.contains(where: { b.away($0) < next }), !empty.contains(child), LandGrid.exists(child), (child.level < 10 || landTable?.contains(child) != false) {
                     if there != nil { stack.append(child); continue }
                     wishes.append(TileQueue.Wish(key: child, rank: landRank(level + 1, away: d, box: b, frame: frame)))
                     if level + 1 < Self.last {
@@ -226,12 +235,15 @@ nonisolated struct LandTree: Sendable {
             p.place = SIMD4(Float(west - eye.x), Float(north - eye.y), Float(wide), Float(tall))
             let hang = max(0.5, Double(slot.steps.edge) * 1.5, LandGrid.nominal(level) * 1.5)
             p.heights = SIMD4(Float((Double(slot.low) - frame.shift) * frame.order - eye.z), slot.range * Float(frame.order), Float(frame.order), Float(hang * frame.order))
-            p.morph = SIMD4(level == Self.first ? 1e9 : Float(mine * 0.7), Float(1 / (mine * 0.3)), Float(shown * shown * (3 - 2 * shown)), strokes)
+            p.morph = SIMD4(level == Self.first || !path.isEmpty ? 1e9 : Float(mine * 0.7), Float(1 / (mine * 0.3)), Float(shown * shown * (3 - 2 * shown)), strokes)
 
-            if own == 15 { p.cut = SIMD4(-1, -1, 1, 1); add(p, slot, square, frame, nil) } else {
+            // (what is closed lies before the skirt and behind it: with that it is one run)
+            let drawn = Int(slot.parts[15].first + slot.parts[15].count), hasOpening = drawn < Int(slot.parts[16].first) || Int(slot.parts[16].first + slot.parts[16].count) < slot.corners
+            let closed = hasOpening && !isOpen(key) ? drawn..<slot.corners : nil
+            if own == 15 { p.cut = SIMD4(-1, -1, 1, 1); add(p, slot, square, frame, nil, closed) } else {
                 for q in 0..<4 where own >> q & 1 == 1 {
                     p.cut = SIMD4(0.5, Float(slot.waist), q & 1 == 0 ? -1 : 1, q >> 1 == 0 ? -1 : 1)
-                    add(p, slot, square, frame, q)
+                    add(p, slot, square, frame, q, closed)
                 }
             }
         }
@@ -266,18 +278,20 @@ nonisolated struct LandTree: Sendable {
 
         // Slowly up, before there are too many, and more slowly down: it must not swing, and as the levels blend by distance nothing jumps.
         let before = strain, load = Double(triangles) / Double(isLight ? Budget.light.land : Self.most), least = Self.strain(haste: haste)
-        if load > 0.86 { strain = min(4, strain * (load > 0.95 ? 1.06 : 1.03)) } else if strain < least { strain = min(least, strain * 1.03) } else if load < 0.72, strain > least { strain = max(least, strain * 0.99) }
+        if !path.isEmpty { strain = 1 } else if load > 0.86 { strain = min(4, strain * (load > 0.95 ? 1.06 : 1.03)) } else if strain < least { strain = min(least, strain * 1.03) } else if load < 0.72, strain > least { strain = max(least, strain * 0.99) }
         // (it goes on when the map has stopped: at rest there is nothing left to change)
         if strain != before { moving = true }
     }
 
     /// The triangles of a tile, or of a quarter of it, that may be on the screen.
-    private mutating func add(_ p: LandPlace, _ slot: LandSlot, _ square: Square, _ frame: WorldFrame, _ quarter: Int?) {
+    /// - Parameter closed: when what lies in the openings is drawn, too: that, with the skirt
+    private mutating func add(_ p: LandPlace, _ slot: LandSlot, _ square: Square, _ frame: WorldFrame, _ quarter: Int?, _ closed: Range<Int>?) {
         let n = places.count, eye = frame.eye
         places.append(p)
         var first = 0, count = 0
         for i in 0...17 {
-            let part = i < 17 ? slot.parts[i] : LandMesh.Part()
+            var part = i < 17 ? slot.parts[i] : LandMesh.Part()
+            if i == 16, let closed { (part.first, part.count) = (UInt32(closed.lowerBound), UInt32(closed.count)) }
             if i < 17 {
                 guard part.count > 0 else { continue }
                 if i < 16 {

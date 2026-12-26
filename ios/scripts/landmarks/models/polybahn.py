@@ -1,7 +1,7 @@
 """Polybahnbrücke, Zürich: the steel bridge on which the funicular leaves its lower station inside the house at Central 1, over Seilergraben and Hirschengraben.
 
 Measured: swissSURFACE3D 2024. It sees the upper chords of both girders, the masts, the sleepers and the rails, and from the side one column of each
-trestle. The rails lie on the survey's own line (swissTLM3D), which is what the cars run on: within 0.15 m of the rails in the scan, 0.3 m at the lower end.
+trestle. The rails lie as high as the scan has them, in plan on the survey's own line (swissTLM3D); that is up to 0.4 m higher at the lower end. The cars run on the line of `bridges.bin`, which has the rails' height from here (`bridge-marks.json`).
 The panels (1.62 m, a post and a cross each) are from the girder's shadow on the street in SWISSIMAGE 2025.
 Read off photos: the lower chord, the closed underside as far as the first trestle, the crosses of the trestles, the portal in the house.
 Looked at, Wikimedia Commons: "Polybahn Zürich-20131011", "PolybahnZuerich P1050296", "Polybahn, Zürich (2019) - 2", "Polybahn.JPG", "Polybahn Zürich 01",
@@ -13,6 +13,7 @@ import numpy as np
 IGNORE = [(-40, -8, -26.2, 8, 'the house whose lower floor is the station: its own surveyed building'),
           ([(-27, -8), (-25, -8), (-25, 8), (-27, 8)], 421, 440, 'the eaves of that house and a wire fixed to it')]
 IRON = 'steel'
+OFF_LINE = {k: (0.5, 'the line is the top of the rails; between them one sees the sleepers and, 0.4 m lower, the floor') for k in ('5E009CBC', '49A8CAFB', '7BF199F1')}
 X0, X1 = -26.5, 26.0
 PANEL = (X1 - X0) / 32
 AT = (-25, -22, -19, -16, -13, -10, -7, -4, -1, 2, 5, 8, 11, 14, 17, 20, 23)
@@ -22,8 +23,8 @@ NORTH = (1.27, 1.32, 1.36, 1.39, 1.42, 1.46, 1.50, 1.54, 1.58, 1.63, 1.69, 1.75,
 DEEP = 2.35                                                       # a girder, over all
 TRESTLES = ((1.88, 411.6), (11.3, 417.2))
 MASTS = (-15.5, -5.3, 10.8, 24.8)
-LOW = [(-26.49, -0.25, 415.82), (-10.89, -0.20, 419.49), (-7.62, -0.18, 420.26), (1.67, -0.15, 422.46)]                                        # the survey's line, metres above sea
-LINE = (LOW + [(13.10, 0.06, 424.73), (26.23, 1.63, 427.34)], LOW + [(6.20, -0.20, 423.37), (18.55, -0.83, 425.86), (25.78, -0.79, 427.19)])   # over the northern and the southern track of the loop
+LOW = [(-26.49, -0.25, 415.44), (-18.5, -0.22, 417.36), (-12.5, -0.20, 418.89), (-9.5, -0.19, 419.70), (-3.5, -0.17, 421.14), (1.67, -0.15, 422.30)]   # the tops of the rails, metres above sea
+LINE = (LOW + [(13.10, 0.06, 424.58), (20.5, 0.94, 426.06), (26.23, 1.63, 427.34)], LOW + [(6.20, -0.20, 423.22), (18.55, -0.83, 425.73), (25.78, -0.79, 427.16)])   # over the northern and the southern track of the loop
 
 
 def run(xs, ys):
@@ -81,12 +82,12 @@ def girders(b):
 
 def floor(b):
     """What closes the bridge from below, the gratings one walks on, the cross-girders where it is open."""
-    xs = steps(b, X0, X1); end = TRESTLES[0][0]
+    xs = steps(b, X0 - 0.03, X1 + 0.27); end = TRESTLES[0][0]        # (as far as the line goes)
     with b.part('floor'):
         bar(b, xs, off(south, 0.1), off(north, -0.1), off(rail, -0.6), off(rail, -0.4))
         if b.lod == 2: return
-        bar(b, steps(b, X0 + 0.03, end), off(south, 0.14), off(north, -0.14), off(top, -DEEP + 0.03), off(rail, -0.55), 'aluminium')
-        within = [x + (0.03 if x == X0 else -0.03 if x == X1 else 0) for x in xs]
+        bar(b, steps(b, X0 + 0.03, end), off(south, 0.14), off(north, -0.14), lambda x: min(top(x) - DEEP + 0.03, rail(x) - 0.64), off(rail, -0.55), 'aluminium')
+        within = [x + (0.03 if x == xs[0] else -0.03 if x == xs[-1] else 0) for x in xs]
         bar(b, within, lambda x: max(TRACKS[0][0](x) + 0.95, north(x) - 1.1), off(north, -0.14), off(rail, -0.3), off(rail, -0.12), 'aluminium'); bar(b, within, off(south, 0.14), lambda x: TRACKS[1][0](x) - 0.95, off(rail, -0.3), off(rail, -0.12), 'aluminium')
         if b.lod: return
         for i in range(1, 15): x = end + i * PANEL; b.box(x - 0.08, south(x), top(x) - DEEP + 0.02, x + 0.08, north(x), rail(x) - 0.45, IRON, bottom=True)
@@ -100,7 +101,7 @@ def track(b):
                 outer = s == (1, -1)[k]; bar(b, steps(b, X0 if outer else two, X1 + 0.2, 3.3, 6.6), off(y, s * 0.535 - 0.05), off(y, s * 0.535 + 0.05), off(z, -0.2), z)
         if b.lod: return
         n = 66
-        for i in range(n): x = X0 + 0.4 + (X1 - X0 - 0.6) * i / (n - 1); b.box(x - 0.1, TRACKS[1][0](x) - 0.85, rail(x) - 0.36, x + 0.1, TRACKS[0][0](x) + 0.85, rail(x) - 0.17, 'aluminium')
+        for i in range(n): x = X0 + 0.4 + (X1 - X0 - 0.6) * i / (n - 1); b.box(x - 0.1, TRACKS[1][0](x) - 0.85, rail(x) - 0.36, x + 0.1, TRACKS[0][0](x) + 0.85, rail(x) - 0.17, 'aluminium', bottom=True)
 
 
 def trestles(b):

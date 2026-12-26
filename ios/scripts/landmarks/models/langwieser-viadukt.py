@@ -47,7 +47,7 @@ def build(b):
     with b.part('columns'):
         for s, a in [(s, a) for s, a in LEGS] + [(s, 0.9) for s in ON]:
             on = s in ON; g = back(abs(s - MID) + a / 2) - 0.3 if on else None; top = z(s) - 1.0; foot = g if on else m.ground(s, 0, a, 5.5) - 2.5; f = lambda h: 2.4 + 0.034 * (top - h)
-            if b.lod == 2: m.tower(b, s, [(foot, a, 2 * f(foot)), (top, a, 2 * f(top))], STONE, cap=False); continue
+            if b.lod == 2: m.tower(b, s, [(foot, a, 2 * f(foot)), (top, a, 2 * f(top))], STONE, cap=False, bottom=on); continue  # (on the arch its foot hangs over the gap between the two ribs)
             w = 0.72 if a < 1.5 else 0.8
             for e in (-1, 1): m.rib(b, [(s - a / 2 - 0.012 * (top - foot), foot), (s - a / 2, top)], [(s + a / 2 + 0.012 * (top - foot), foot), (s + a / 2, top)], (lambda h: -f(h)) if e < 0 else (lambda h: f(h) - w), (lambda h: -f(h) + w) if e < 0 else f, STONE, ends=False)
             for h in BARS:

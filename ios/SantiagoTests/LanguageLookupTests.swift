@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import os
 import SwiftUI
 import Testing
 @testable import Santiago
@@ -32,15 +33,15 @@ import Testing
         #expect(shown(Text("\(one) months")) == "1 month" && shown(Text("\(many) months")) == "4 months" && String(localized: "Settings") == "Settings")
     }
 
-    @Test func settingSameTableDoesNotMutateAndCacheFollowsBundle() {
+    @Test func theSameWordsAgainDrawNothingAnew() {
         use("de")
         #expect(AppText.string("Settings") == "Einstellungen")
-        nonisolated(unsafe) var fired = 0
-        withObservationTracking { _ = AppText.shared.table } onChange: { fired += 1 }
+        let fired = OSAllocatedUnfairLock(initialState: 0)
+        withObservationTracking { _ = AppText.shared.table } onChange: { fired.withLock { $0 += 1 } }
         use("de")
-        #expect(fired == 0, "assigning the same language & bundle must not trigger a view-tree redraw")
+        #expect(fired.withLock { $0 } == 0)
         use("fr")
-        #expect(fired == 1 && AppText.string("Settings") == "Réglages")
+        #expect(fired.withLock { $0 } == 1 && AppText.string("Settings") == "Réglages")
     }
 
     @Test func theCatalogIsComplete() throws {

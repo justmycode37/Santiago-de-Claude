@@ -37,11 +37,15 @@ final class LandmarkPart: WorldPart {
     private let isApp: Bool
     /// The list of those in the app: the land, the stations and the landmarks themselves read it once between them, away from the main thread.
     nonisolated static let app = bundled("landmarks.json").flatMap { try? LandmarkIndex($0) }
+    /// Where the decks of its bridges end on the land: `BridgePart` has their roads go on from there.
+    nonisolated static let ends = app?.ends ?? [:]
 
     /// From the app: `Resources/Landmarks`.
     nonisolated static let bundled: Files = { name in
         let p = name.split(separator: ".").map(String.init)
         guard p.count == 2 else { return nil }
+        // (the film of the tour is made outside the app: `TourFilmTests`)
+        if let folder = ProcessInfo.processInfo.environment["SANTIAGO_LANDMARKS"] { return try? Data(contentsOf: URL(filePath: folder).appending(path: name)) }
         return (Bundle.main.url(forResource: p[0], withExtension: p[1]) ?? Bundle.main.url(forResource: p[0], withExtension: p[1], subdirectory: "Landmarks")).flatMap { try? Data(contentsOf: $0, options: .alwaysMapped) }
     }
 
@@ -84,8 +88,8 @@ final class LandmarkPart: WorldPart {
         let now = frame.time
         var moving = false
         for s in list {
-            let at = SIMD2(s.frame.x - frame.anchor.x, frame.anchor.y - s.frame.y) / frame.anchor.metre, reach = Double(s.entry.reach)
-            let low = SIMD3(at.x - reach, at.y - reach, frame.up(Double(s.entry.foot) - 15)), high = SIMD3(at.x + reach, at.y + reach, frame.up(Double(s.entry.top)))
+            let at = SIMD2(s.frame.x - frame.anchor.x, frame.anchor.y - s.frame.y) / frame.anchor.metre, box = s.entry.box(s.model?.file)
+            let low = SIMD3(at.x + box.low.x, at.y + box.low.y, frame.up(box.low.z)), high = SIMD3(at.x + box.high.x, at.y + box.high.y, frame.up(box.high.z))
             s.away = max(1, simd_distance(simd_clamp(frame.eye, low, high), frame.eye))
             let tall = Double(s.entry.top - s.entry.foot) * frame.focal / s.away, stands = s.fade.level != nil
             guard !s.isBroken, tall >= Self.smallest * (stands ? 0.85 : 1) else {

@@ -62,3 +62,5 @@ def kiss(v):
 - `operators`: a short key, and the exact names in the timetable (`operators.json`, made by `gtfs.py`). Several files may name the same operator.
 - `rules`: `op`, `mode` (rail tram metro funicular rack cable boat bus), `cat` (IC IR RE S R EC ICE TGV RJX NJ …), `line` (the bare number: "3" for IC3), `in` (a region: circles of latitude, longitude, km); what is left out fits everything. `use`: a formation, a list, or each with how likely it is; a trip always gets the same one. The rule that says the most wins: line, then region, then category, then mode. Two that say the same are an error.
 - A rule without `op` is for operators nobody has listed: only the neutral vehicles of `models/neutral.py`, never another operator's colours.
+
+`film.py` makes the few trains the tour's film stands close to, much finer, for that alone (`ios/docs/tour.md`); the app's files are not touched by it.

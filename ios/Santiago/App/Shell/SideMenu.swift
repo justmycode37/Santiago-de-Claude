@@ -11,7 +11,6 @@ struct SideMenu: View {
 
     /// (`progress` is not read here but in `MenuFade` alone: read here, every line of the menu would be made again at each frame)
     var body: some View {
-        let _ = StartBench.mark("side_menu_body_first")
         if menu.isActive {
             ZStack {
                 Group {
