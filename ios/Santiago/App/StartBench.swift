@@ -25,7 +25,17 @@ nonisolated final class StartBench: @unchecked Sendable {
     static let isSeedMode: Bool = ProcessInfo.processInfo.arguments.contains("-santiago.start-bench-seed")
     static let isWarmupMode: Bool = ProcessInfo.processInfo.arguments.contains("-santiago.start-bench-warmup")
 
+    /// Optional explicit delay (in ms after first frame commit) before tapping Map (`-santiago.start-bench-map-at <ms>`).
+    static let mapTapDelayMs: Int? = {
+        let args = ProcessInfo.processInfo.arguments
+        if let idx = args.firstIndex(of: "-santiago.start-bench-map-at"), idx + 1 < args.count, let ms = Int(args[idx + 1]) {
+            return ms
+        }
+        return nil
+    }()
+
     static let wantsMap: Bool = {
+        if mapTapDelayMs != nil { return true }
         let args = ProcessInfo.processInfo.arguments
         if args.contains("-santiago.start-bench-map") || args.contains("-santiago.start-bench-map-early") { return true }
         #if DEBUG
@@ -80,6 +90,8 @@ nonisolated final class StartBench: @unchecked Sendable {
         var map_open_flat_whole_ms: Double?
         var map_open_3d_seen_ms: Double?
         var map_open_3d_whole_ms: Double?
+        var map_snapshot_status: String?
+        var map_top_blocks: [BlockRecord]
         var proc_cpu_first_frame_ms: Double
         var proc_cpu_3s_ms: Double
         var rss_first_frame_mb: Double
@@ -111,6 +123,9 @@ nonisolated final class StartBench: @unchecked Sendable {
         var mapOpenFlatWholeMs: Double?
         var mapOpen3DSeenMs: Double?
         var mapOpen3DWholeMs: Double?
+        var mapSnapshotStatus: String?
+        var mapDrawStart: ContinuousClock.Instant?
+        var mapDrawPrevTag: String?
         var mapBlocks: [BlockRecord] = []
     }
 
@@ -178,14 +193,12 @@ nonisolated final class StartBench: @unchecked Sendable {
         let start = ContinuousClock.now
         let id = signposter.makeSignpostID()
         let state = signposter.beginInterval("span", id: id, "\(name, privacy: .public)")
-        var prevTag = ""
-        if isMain {
-            shared.lock.withLock { s in
-                prevTag = s.activeMainTag
-                s.activeMainTag = name
-                s.lastMainTag = name
-            }
-        }
+        let prevTag: String = isMain ? shared.lock.withLock { s in
+            let old = s.activeMainTag
+            s.activeMainTag = name
+            s.lastMainTag = name
+            return old
+        } : ""
         defer {
             let end = ContinuousClock.now
             signposter.endInterval("span", state)
@@ -286,6 +299,41 @@ nonisolated final class StartBench: @unchecked Sendable {
             if s.marks["world_3d_seen"] == nil { s.marks["world_3d_seen"] = ms }
             if let tap = s.mapTapMs, s.mapOpen3DSeenMs == nil {
                 s.mapOpen3DSeenMs = max(0, ms - tap)
+            }
+        }
+    }
+
+    static func noteMapSnapshot(_ status: String) {
+        guard isEnabled else { return }
+        shared.lock.withLock { s in
+            if s.mapSnapshotStatus == nil || status == "hit" { s.mapSnapshotStatus = status }
+        }
+    }
+
+    static func beginMapLibreDraw() {
+        guard isEnabled, Thread.isMainThread else { return }
+        let now = ContinuousClock.now
+        shared.lock.withLock { s in
+            guard s.started, s.mapDrawStart == nil else { return }
+            s.mapDrawStart = now
+            s.mapDrawPrevTag = s.activeMainTag
+            s.activeMainTag = "maplibre_draw"
+            s.lastMainTag = "maplibre_draw"
+        }
+    }
+
+    static func endMapLibreDraw(fullyRendered: Bool) {
+        guard isEnabled, Thread.isMainThread else { return }
+        let now = ContinuousClock.now
+        shared.lock.withLock { s in
+            guard let start = s.mapDrawStart else { return }
+            s.mapDrawStart = nil
+            if let prev = s.mapDrawPrevTag { s.activeMainTag = prev; s.mapDrawPrevTag = nil }
+            guard s.started else { return }
+            let dur = durationMs(start.duration(to: now))
+            if dur >= 4.0, s.spans.count < 4000 {
+                let startMs = durationMs(s.t0.duration(to: start))
+                s.spans.append(SpanRecord(name: fullyRendered ? "maplibre_draw_whole" : "maplibre_draw", start_ms: round3(startMs), dur_ms: round3(dur), main: true))
             }
         }
     }
@@ -427,6 +475,8 @@ nonisolated final class StartBench: @unchecked Sendable {
                 map_open_flat_whole_ms: s.mapOpenFlatWholeMs.map(round3),
                 map_open_3d_seen_ms: s.mapOpen3DSeenMs.map(round3),
                 map_open_3d_whole_ms: s.mapOpen3DWholeMs.map(round3),
+                map_snapshot_status: s.mapSnapshotStatus,
+                map_top_blocks: Array(s.mapBlocks.sorted { $0.dur_ms > $1.dur_ms }.prefix(8)),
                 proc_cpu_first_frame_ms: round3(s.procCpuFirstFrameMs),
                 proc_cpu_3s_ms: round3(cpu3s),
                 rss_first_frame_mb: round3(s.rssFirstFrameMb),
@@ -472,7 +522,7 @@ struct StartBenchHost: View {
     @Environment(AppModel.self) private var app
     @Environment(SearchStore.self) private var search
     @Environment(Addons.self) private var addons
-    @State private var monitor = StartBenchMonitor()
+    private let monitor = StartBenchMonitor.shared
 
     var body: some View {
         StartBenchProbe { monitor.attached() }
@@ -496,6 +546,12 @@ struct StartBenchHost: View {
             try? await Task.sleep(for: .milliseconds(100))
             let ok = URL.temporaryDirectory.appending(path: "start-bench-warmup.ok")
             try? Data("ok\n".utf8).write(to: ok, options: .atomic)
+            return
+        }
+        if let explicitDelay = StartBench.mapTapDelayMs {
+            if explicitDelay > 0 { try? await Task.sleep(for: .milliseconds(explicitDelay)) }
+            await measureMapOpen()
+            StartBench.writeReport()
             return
         }
         if StartBench.wantsEarlyMap {
@@ -556,26 +612,39 @@ struct StartBenchHost: View {
                StartBench.shared.hasNowDepartures { break }
             try? await Task.sleep(for: .milliseconds(300))
         }
-        // Open Map briefly so MapLibre ambient cache, WorldAhead, 3D tiles, and any snapshot populate.
+        // Open Map briefly so MapLibre ambient cache, WorldAhead, 3D tiles, MapWarmUp, and any snapshot populate.
         app.show(.map)
-        let mapEnd = ContinuousClock.now + .seconds(8)
+        let mapEnd = ContinuousClock.now + .seconds(20)
         while ContinuousClock.now < mapEnd {
             if app.map.benchIsFlatWhole && (!app.map.in3D || (app.map.benchIs3DSeen && app.map.benchIs3DWhole)) { break }
             try? await Task.sleep(for: .milliseconds(200))
         }
-        try? await Task.sleep(for: .seconds(1))
+        let warmEnd = ContinuousClock.now + .seconds(12)
+        while ContinuousClock.now < warmEnd && MapWarmUp.isDue {
+            try? await Task.sleep(for: .milliseconds(200))
+        }
+        try? await Task.sleep(for: .milliseconds(500))
         app.show(.now)
-        let sleepEnd = ContinuousClock.now + .seconds(6)
+        let sleepEnd = ContinuousClock.now + .seconds(15)
         while ContinuousClock.now < sleepEnd && !app.map.isAsleep {
             try? await Task.sleep(for: .milliseconds(150))
         }
-        try? await Task.sleep(for: .milliseconds(500))
+        // Wait for the detached MapSnapshot write (light.json) to land on disk before finishing seed.
+        let snapMeta = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appending(path: "map-snapshots/light.json")
+        let snapEnd = ContinuousClock.now + .seconds(3)
+        while ContinuousClock.now < snapEnd && !FileManager.default.fileExists(atPath: snapMeta.path) {
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        UserDefaults.standard.synchronize()
+        try? await Task.sleep(for: .milliseconds(200))
         let ok = URL.temporaryDirectory.appending(path: "start-bench-seeded.ok")
         try? Data("ok\n".utf8).write(to: ok, options: .atomic)
     }
 }
 
 private final class StartBenchMonitor {
+    static let shared = StartBenchMonitor()
     private(set) var didCommitFirstFrame = false
     private var attachedToWindow = false
     private var wakeTime: ContinuousClock.Instant?
@@ -585,7 +654,7 @@ private final class StartBenchMonitor {
     private var displayLink: CADisplayLink?
     private var nextCommitHook: (() -> Void)?
 
-    init() { installObservers() }
+    private init() { installObservers() }
 
     isolated deinit {
         if let o = wakeObserver { CFRunLoopObserverInvalidate(o) }
@@ -689,6 +758,9 @@ nonisolated enum StartBench {
     @inline(__always) static func noteNowCards(count: Int, hasAnswers: Bool) {}
     @inline(__always) static func noteNowDepartures(stops: Int, services: Int, isOld: Bool) {}
     @inline(__always) static func noteMapFlatWhole() {}
+    @inline(__always) static func noteMapSnapshot(_ status: String) {}
+    @inline(__always) static func beginMapLibreDraw() {}
+    @inline(__always) static func endMapLibreDraw(fullyRendered: Bool) {}
     @inline(__always) static func noteWorldSeen() {}
     @inline(__always) static func noteWorldWhole() {}
 }

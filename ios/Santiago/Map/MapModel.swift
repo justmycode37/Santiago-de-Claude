@@ -463,6 +463,12 @@ final class MapModel {
     /// Parts of the map that are kept for where there is no network.
     @ObservationIgnored let keeper = MapKeep()
     @ObservationIgnored private lazy var whereYouAre = WhereYouAre(map: self)
+    /// Opt-in sliced mount behind Now (set by `RootView`): yields between view creation, style load, layer attach, and 3D world init
+    /// so no main-thread slice stalls Now; `promoteForTap()` cancels sleeps immediately when the user taps Map.
+    @ObservationIgnored var prepareInSlices = false
+
+    func promoteForTap() { host?.promoteForTap() }
+
     /// The map view, made when it is first shown and kept.
     @ObservationIgnored private var host: MapHost?
     @ObservationIgnored private var pending: [(MapHost) -> Void] = []
@@ -502,6 +508,9 @@ final class MapModel {
         for l in layers { h.attach(l) }
         return h
     }
+
+    /// True when callers already asked for a specific camera move before `MapHost` existed.
+    var hasPendingMoves: Bool { !pending.isEmpty }
 
     func ready() {
         guard let host else { return }

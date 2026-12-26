@@ -20,9 +20,16 @@ ROUNDS=10
 EARLY_ROUNDS=5
 OUT_DIR="/tmp/santiago-bench-start"
 DO_BUILD=1
+DO_BUILD_BASE=1
 DO_MEASURE=1
 KEEP_DD=0
+FAST_BUILD=0
+MAP_TAPS=""
+MAP_TAP_ROUNDS=3
 MIN_FREE_GB=14
+WAIT_QUIET_MAX=600
+QUIET_LOAD=5.0
+MAX_NOISE_RETRIES=5
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -31,7 +38,14 @@ while [[ $# -gt 0 ]]; do
     --early-rounds) EARLY_ROUNDS="$2"; shift 2 ;;
     --out) OUT_DIR="$2"; shift 2 ;;
     --build-only) DO_BUILD=1; DO_MEASURE=0; shift ;;
+    --head-only) DO_BUILD=1; DO_BUILD_BASE=0; DO_MEASURE=0; shift ;;
     --measure-only) DO_BUILD=0; DO_MEASURE=1; shift ;;
+    --wait-quiet-max) WAIT_QUIET_MAX="$2"; shift 2 ;;
+    --no-wait-quiet) WAIT_QUIET_MAX=0; shift ;;
+    --max-noise-retries) MAX_NOISE_RETRIES="$2"; shift 2 ;;
+    --map-taps) MAP_TAPS="$2"; shift 2 ;;
+    --map-tap-rounds) MAP_TAP_ROUNDS="$2"; shift 2 ;;
+    --fast) FAST_BUILD=1; shift ;;
     --keep-dd) KEEP_DD=1; shift ;;
     -h|--help)
       sed -n '2,15p' "$0"
@@ -88,7 +102,9 @@ find_source_packages() {
 build_one() {
   local label="$1" project="$2" dd="$3" dst_app="$4" log_file="$5"
   echo "=== Building Release ($label) ==="
-  rm -rf "$dd/Build"
+  if (( KEEP_DD == 0 )); then
+    rm -rf "$dd/Build"
+  fi
   mkdir -p "$dd" "$(dirname "$dst_app")"
   local locks="${TMPDIR:-/tmp}/santiago-ios-locks"
   mkdir -p "$locks"
@@ -100,12 +116,18 @@ build_one() {
     mkdir -p "$OUT_DIR/SourcePackages"
     sp_arg=(-clonedSourcePackagesDirPath "$OUT_DIR/SourcePackages")
   fi
+  local fast_args=()
+  if (( FAST_BUILD == 1 )); then
+    fast_args=(SWIFT_COMPILATION_MODE=incremental)
+    echo "Fast iteration build: SWIFT_COMPILATION_MODE=incremental"
+  fi
   set -o pipefail
   lockf -k "$locks/build" xcodebuild -project "$project" -scheme Santiago -configuration Release \
     -derivedDataPath "$dd" "${sp_arg[@]}" -jobs 8 \
     -destination 'generic/platform=iOS Simulator' \
     ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=YES \
     COMPILER_INDEX_STORE_ENABLE=NO DEBUG_INFORMATION_FORMAT=dwarf \
+    "${fast_args[@]}" \
     'SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) SANTIAGO_START_BENCH' build > "$log_file" 2>&1 \
     || { { grep -E "error:" "$log_file" || true; } | sort -u | sed -n '1,60p' >&2; exit 1; }
   { grep -E "\.swift.*warning:" "$log_file" || true; } | sort -u | sed -n '1,20p'
@@ -131,20 +153,22 @@ if (( DO_BUILD == 1 )); then
   fi
 
   # 2) Build Base Release (applying passive StartBench shim when absent)
-  rm -rf "$BASE_WT"
-  git -C "$REPO_ROOT" worktree add --detach "$BASE_WT" "$BASE_REF"
-  if [[ ! -f "$BASE_WT/ios/Santiago/App/StartBench.swift" ]]; then
-    echo "Applying passive StartBench measurement shim to $BASE_REF (zero behavior change)..."
-    git -C "$BASE_WT" apply "$REPO_ROOT/ios/scripts/bench-base-shim.patch"
-  fi
-  build_one "Base ($BASE_REF)" \
-    "$BASE_WT/ios/Santiago.xcodeproj" \
-    "$OUT_DIR/dd-base" \
-    "$APP_BASE" \
-    "$OUT_DIR/build-base.txt"
-  git -C "$REPO_ROOT" worktree remove --force "$BASE_WT" >/dev/null 2>&1 || rm -rf "$BASE_WT"
-  if (( KEEP_DD == 0 )); then
-    rm -rf "$OUT_DIR/dd-base"
+  if (( DO_BUILD_BASE == 1 )); then
+    rm -rf "$BASE_WT"
+    git -C "$REPO_ROOT" worktree add --detach "$BASE_WT" "$BASE_REF"
+    if [[ ! -f "$BASE_WT/ios/Santiago/App/StartBench.swift" ]]; then
+      echo "Applying passive StartBench measurement shim to $BASE_REF (zero behavior change)..."
+      git -C "$BASE_WT" apply "$REPO_ROOT/ios/scripts/bench-base-shim.patch"
+    fi
+    build_one "Base ($BASE_REF)" \
+      "$BASE_WT/ios/Santiago.xcodeproj" \
+      "$OUT_DIR/dd-base" \
+      "$APP_BASE" \
+      "$OUT_DIR/build-base.txt"
+    git -C "$REPO_ROOT" worktree remove --force "$BASE_WT" >/dev/null 2>&1 || rm -rf "$BASE_WT"
+    if (( KEEP_DD == 0 )); then
+      rm -rf "$OUT_DIR/dd-base"
+    fi
   fi
 
   t_build_end=$(date +%s)
@@ -154,6 +178,30 @@ fi
 if (( DO_MEASURE == 1 )); then
   [[ -d "$APP_BASE" ]] || { echo "ERROR: Missing base app at $APP_BASE (run without --measure-only first)" >&2; exit 1; }
   [[ -d "$APP_HEAD" ]] || { echo "ERROR: Missing HEAD app at $APP_HEAD (run without --measure-only first)" >&2; exit 1; }
+
+  if (( WAIT_QUIET_MAX > 0 )); then
+    echo "=== Waiting for quiet Mac (no xcodebuild/swift-frontend, 1-min load < $QUIET_LOAD, max ${WAIT_QUIET_MAX}s) ==="
+    t_wait_start=$(date +%s)
+    while true; do
+      load1=$(python3 -c 'import os; print(f"{os.getloadavg()[0]:.2f}")')
+      busy_proc=0
+      if pgrep -x xcodebuild >/dev/null 2>&1 || pgrep -x swift-frontend >/dev/null 2>&1; then
+        busy_proc=1
+      fi
+      load_ok=$(python3 -c "print(1 if float('$load1') < float('$QUIET_LOAD') else 0)")
+      elapsed=$(( $(date +%s) - t_wait_start ))
+      if (( busy_proc == 0 && load_ok == 1 )); then
+        echo "Mac is quiet after ${elapsed}s (1-min load=$load1, no xcodebuild/swift-frontend)."
+        break
+      fi
+      if (( elapsed >= WAIT_QUIET_MAX )); then
+        echo "Proceeding after max wait ${elapsed}s (1-min load=$load1, foreign_build=$busy_proc)."
+        break
+      fi
+      echo "  waiting (${elapsed}s/${WAIT_QUIET_MAX}s): load=$load1 foreign_build=$busy_proc"
+      sleep 10
+    done
+  fi
 
   t_meas_start=$(date +%s)
   HEAD_LABEL="HEAD ($(git -C "$REPO_ROOT" rev-parse --short HEAD))"
@@ -194,27 +242,38 @@ if (( DO_MEASURE == 1 )); then
   python3 "$REPO_ROOT/ios/scripts/bench-start.py" --phase warm --sim "$SIM_ID" --state-dir "$STATE_DIR" \
     --app-a "$APP_BASE" --label-a "$BASE_REF" \
     --app-b "$APP_HEAD" --label-b "$HEAD_LABEL" \
-    --rounds "$ROUNDS" \
+    --rounds "$ROUNDS" --max-noise-retries "$MAX_NOISE_RETRIES" \
     --json-out "$OUT_DIR/bench-warm.json" --report-out "$OUT_DIR/bench-warm.md"
 
   echo "=== Part 2: Cold Start A/B ($ROUNDS alternating rounds) ==="
   python3 "$REPO_ROOT/ios/scripts/bench-start.py" --phase cold --sim "$SIM_ID" --state-dir "$STATE_DIR" \
     --app-a "$APP_BASE" --label-a "$BASE_REF" \
     --app-b "$APP_HEAD" --label-b "$HEAD_LABEL" \
-    --rounds "$ROUNDS" \
+    --rounds "$ROUNDS" --max-noise-retries "$MAX_NOISE_RETRIES" \
     --json-out "$OUT_DIR/bench-cold.json" --report-out "$OUT_DIR/bench-cold.md"
 
   echo "=== Part 3: Warm Early-Map-Tap (+150 ms) A/B ($EARLY_ROUNDS alternating rounds) ==="
   python3 "$REPO_ROOT/ios/scripts/bench-start.py" --phase early-map --sim "$SIM_ID" --state-dir "$STATE_DIR" \
     --app-a "$APP_BASE" --label-a "$BASE_REF" \
     --app-b "$APP_HEAD" --label-b "$HEAD_LABEL" \
-    --early-rounds "$EARLY_ROUNDS" \
+    --early-rounds "$EARLY_ROUNDS" --max-noise-retries "$MAX_NOISE_RETRIES" \
     --json-out "$OUT_DIR/bench-early-map.json" --report-out "$OUT_DIR/bench-early-map.md"
+
+  COMBINE_PARTS=("$OUT_DIR/bench-warm.json" "$OUT_DIR/bench-cold.json" "$OUT_DIR/bench-early-map.json" "$OUT_DIR/bench-audit.json")
+  if [[ -n "$MAP_TAPS" ]]; then
+    echo "=== Part 4: Map-Tap Sweep ($MAP_TAPS ms, $MAP_TAP_ROUNDS rounds) ==="
+    python3 "$REPO_ROOT/ios/scripts/bench-start.py" --phase map-taps --sim "$SIM_ID" --state-dir "$STATE_DIR" \
+      --app-a "$APP_BASE" --label-a "$BASE_REF" \
+      --app-b "$APP_HEAD" --label-b "$HEAD_LABEL" \
+      --rounds "$MAP_TAP_ROUNDS" --map-taps "$MAP_TAPS" --max-noise-retries "$MAX_NOISE_RETRIES" \
+      --json-out "$OUT_DIR/bench-map-taps.json" --report-out "$OUT_DIR/bench-map-taps.md"
+    COMBINE_PARTS+=("$OUT_DIR/bench-map-taps.json")
+  fi
 
   echo "=== Combining final report ==="
   python3 "$REPO_ROOT/ios/scripts/bench-start.py" --phase combine \
     --label-a "$BASE_REF" --label-b "$HEAD_LABEL" \
-    --combine "$OUT_DIR/bench-warm.json" "$OUT_DIR/bench-cold.json" "$OUT_DIR/bench-early-map.json" "$OUT_DIR/bench-audit.json" \
+    --combine "${COMBINE_PARTS[@]}" \
     --report-out "$OUT_DIR/bench-start-report.md" --json-out "$OUT_DIR/bench-start-results.json"
 
   t_meas_end=$(date +%s)

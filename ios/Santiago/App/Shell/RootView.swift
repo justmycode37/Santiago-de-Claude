@@ -9,11 +9,13 @@ struct RootView: View {
     @Environment(PlacesStore.self) private var places
     @Environment(LiveVehiclesStore.self) private var live
 
+    private nonisolated struct RootSafe: Equatable, Sendable { var top: CGFloat, leading: CGFloat, bottom: CGFloat, trailing: CGFloat }
     private var sheetIsUp: Bool { app.sheetIsUp(search) }
 
-    /// Off-screen pages mount lazily on first visit (or quiet idle for the map) and stay alive once mounted (docs/layout.md).
+    /// Off-screen pages mount lazily on first visit (or sliced early behind Now for the map) and stay alive once mounted (docs/layout.md).
     @State private var mapMounted = false
     @State private var exploreMounted = false
+    @State private var rootSafe = RootSafe(top: 0, leading: 0, bottom: 0, trailing: 0)
 
     private var wantsMap: Bool {
         app.page == .map || !app.mapPath.isEmpty || search.list != nil || search.pickingOnMap != nil
@@ -22,8 +24,60 @@ struct RootView: View {
         app.page == .explore || !app.paths[.explore].isEmpty
     }
 
+    private func prewarmStyle() -> MapStyle {
+        let dark: Bool = switch app.settings.settings.appearance {
+        case "dark": true
+        case "light": false
+        default: UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first?.traitCollection.userInterfaceStyle == .dark
+        }
+        return MapStyle(MapTheme(dark: dark, satellite: app.map.style == .satellite, textScale: 1))
+    }
+
+    private func syncPreMountInsets(_ safe: RootSafe) {
+        guard !mapMounted, safe.top > 0 || safe.bottom > 0 || app.stripHeight > 0 else { return }
+        let foot = ShellSize.tabs + ShellSize.gap + app.stripHeight
+        app.map.insets = UIEdgeInsets(top: max(safe.top, app.topCard > 0 ? app.topCard + 8 : 0),
+                                      left: safe.leading, bottom: foot + 16, right: safe.trailing)
+    }
+
     var body: some View {
         let _ = StartBench.mark("root_body_first")
+        rootContent
+            .modifier(MapSheetHost(isWanted: sheetIsUp))
+            .stationsAhead(app)
+            .outdoorNotices()
+            .onAppear(perform: handleAppear)
+            .onChange(of: wantsMap) { _, on in
+                if on {
+                    app.map.promoteForTap()
+                    if !mapMounted {
+                        app.map.prepareInSlices = true
+                        mapMounted = true
+                    }
+                }
+            }
+            .onChange(of: wantsExplore) { _, on in if on, !exploreMounted { exploreMounted = true } }
+            .onChange(of: app.page != .map, initial: true) { _, away in if !mapMounted { app.map.away = away ? .page : .no } }
+            .onChange(of: app.locationNeeds, initial: true) { _, needs in app.location.want(needs, for: "app") }
+            .onChange(of: app.location.isAuthorized) { _, may in
+                if !may, app.location.location == nil { app.map.forgetPlace(); NearbyKept.forget() }
+            }
+            .onChange(of: app.searching) { _, on in if on { search.warmSearch() } }
+            .onChange(of: app.settings.settings.map3d) { _, on in app.map.in3D = on && MapModel.has3D }
+            .task { await runStartupPrewarm() }
+            #if DEBUG || SANTIAGO_START_BENCH
+            .background { if StartBench.isEnabled { StartBenchHost() } }
+            #endif
+            // (VoiceOver stays on the tab that was chosen, and leaves what went with the other page)
+            .onChange(of: app.page) { _, _ in Task { AccessibilityNotification.LayoutChanged().post() } }
+            .onReceive(NotificationCenter.default.publisher(for: AppClock.changed)) { _ in app.clockChanged() }
+            .onChange(of: search.hasLeftPick) { _, left in if left { search.dropPick() } }
+            .onChange(of: AppText.bundle) { _, _ in search.languageChanged(); app.journeys.languageChanged() }
+            .journeyLinks()
+            .outsideRoot()
+    }
+
+    private var rootContent: some View {
         ZStack(alignment: .bottom) {
             // (what is typed in is the strip's field, or one of an opened page: then the page ends at the keyboard, which covers strip and tabs)
             pages.ignoresSafeArea(app.searching || app.page == .map || app.path.isEmpty ? .keyboard : [])
@@ -42,82 +96,95 @@ struct RootView: View {
         .modifier(UnderMenu(menu: app.menu))
         .overlay { SideMenu(menu: app.menu) }
         .gesture(MenuSwipe(menu: app.menu, isAllowed: letsMenuIn))
-        .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { // (more is the keyboard)
-            if $0 < 60 { app.footInset = $0 }
-            if app.hasKeyboard != ($0 >= 60) { app.hasKeyboard = $0 >= 60 }
+        .onGeometryChange(for: RootSafe.self) {
+            RootSafe(top: $0.safeAreaInsets.top, leading: $0.safeAreaInsets.leading, bottom: $0.safeAreaInsets.bottom, trailing: $0.safeAreaInsets.trailing)
+        } action: { safe in // (more is the keyboard)
+            rootSafe = safe
+            if safe.bottom < 60 { app.footInset = safe.bottom }
+            if app.hasKeyboard != (safe.bottom >= 60) { app.hasKeyboard = safe.bottom >= 60 }
+            syncPreMountInsets(safe)
         }
-        .modifier(MapSheetHost(isWanted: sheetIsUp))
-        .stationsAhead(app)
-        .outdoorNotices()
-        .onAppear {
-            StartBench.span("root_on_appear") {
-                search.attach(app)
-                search.use(places)
-                search.openLine = { [live, app] line in
-                    live.show(line: line)
-                    app.open(.line)
-                }
-                search.hasEvents = { [addons] in addons.isEnabled(.events) }
-                app.journeys.isCovered = { [weak app, weak search] in search.map { app?.hasCover($0) ?? false } ?? false }
-                app.started()
-                if wantsMap { mapMounted = true }
-                if wantsExplore { exploreMounted = true }
+        .onChange(of: app.stripHeight) { _, _ in syncPreMountInsets(rootSafe) }
+        .onChange(of: app.topCard) { _, _ in syncPreMountInsets(rootSafe) }
+    }
+
+    private func handleAppear() {
+        StartBench.span("root_on_appear") {
+            search.attach(app)
+            search.use(places)
+            search.openLine = { [live, app] line in
+                live.show(line: line)
+                app.open(.line)
             }
-        }
-        .onChange(of: wantsMap) { _, on in if on, !mapMounted { mapMounted = true } }
-        .onChange(of: wantsExplore) { _, on in if on, !exploreMounted { exploreMounted = true } }
-        .onChange(of: app.page != .map, initial: true) { _, away in if away, !mapMounted { app.map.isCovered = true } }
-        .onChange(of: app.locationNeeds, initial: true) { _, needs in app.location.want(needs, for: "app") }
-        .onChange(of: app.location.isAuthorized) { _, may in
-            if !may, app.location.location == nil { app.map.forgetPlace(); NearbyKept.forget() }
-        }
-        .onChange(of: app.searching) { _, on in if on { search.warmSearch() } }
-        .onChange(of: app.settings.settings.map3d) { _, on in app.map.in3D = on && MapModel.has3D }
-        .task {
-            // Preload the active map style JSON and last-frame map snapshot off the main thread right after frame 1
-            // so even an early tap on Map shows land immediately with zero main-thread file I/O.
-            let dark = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first?.traitCollection.userInterfaceStyle == .dark
-            let style = MapStyle(MapTheme(dark: dark, satellite: app.map.style == .satellite, textScale: 1))
+            search.hasEvents = { [addons] in addons.isEnabled(.events) }
+            app.journeys.isCovered = { [weak app, weak search] in search.map { app?.hasCover($0) ?? false } ?? false }
+            app.started()
+            let style = prewarmStyle()
             MapStyle.preload(style)
             MapSnapshot.preload(style: style)
             if app.map.in3D { WorldGPU.prewarm() }
-            // Keep the first 3 s after launch completely free of MapLibre main-thread stalls; pre-warm the map once the user is idle and not scrolling.
-            #if DEBUG
-            let worldBehindScene = ["world-open", "world-open-moving", "world-behind", "world-quiet"].contains(DebugScene.requested?.name ?? "")
-            if worldBehindScene {
-                try? await Task.sleep(for: .milliseconds(100))
-                if !Task.isCancelled { mapMounted = true }
-                return
+            if wantsMap {
+                app.map.prepareInSlices = true
+                mapMounted = true
             }
-            #endif
-            guard !mapMounted else { return }
-            await waitUntilQuiet()
-            guard !Task.isCancelled else { return }
-            Task { await ExploreGallery.shared.load() }
-            if !mapMounted, app.map.usesMap || app.map.wantsBackgroundMount { mapMounted = true }
+            if wantsExplore { exploreMounted = true }
         }
-        #if DEBUG || SANTIAGO_START_BENCH
-        .background { if StartBench.isEnabled { StartBenchHost() } }
+    }
+
+    private func runStartupPrewarm() async {
+        let style = prewarmStyle()
+        // On a cold start (empty Metal shader cache), warm MapLibre's shaders off-main right after frame 1
+        // so mounting MLNMapView never blocks the main thread for 1–4 s compiling shaders.
+        if MapWarmUp.isDue, !wantsMap {
+            Task {
+                try? await Task.sleep(for: .milliseconds(40))
+                guard !Task.isCancelled, !wantsMap else { return }
+                let pitch = app.map.in3D ? MapTilt().pitch(at: app.map.start.zoom) : 0
+                MapWarmUp.startColdPrewarm(style, round: app.map.start.center, zoom: app.map.start.zoom, pitch: pitch)
+            }
+        }
+        #if DEBUG
+        let worldBehindScene = ["world-open", "world-open-moving", "world-behind", "world-quiet"].contains(DebugScene.requested?.name ?? "")
+        if worldBehindScene {
+            try? await Task.sleep(for: .milliseconds(100))
+            if !Task.isCancelled { mapMounted = true }
+            return
+        }
         #endif
-        // (VoiceOver stays on the tab that was chosen, and leaves what went with the other page)
-        .onChange(of: app.page) { _, _ in Task { AccessibilityNotification.LayoutChanged().post() } }
-        .onReceive(NotificationCenter.default.publisher(for: AppClock.changed)) { _ in app.clockChanged() }
-        .onChange(of: search.hasLeftPick) { _, left in if left { search.dropPick() } }
-        .onChange(of: AppText.bundle) { _, _ in search.languageChanged(); app.journeys.languageChanged() }
-        .journeyLinks()
-        .outsideRoot()
+        // Mount the Map early in small slices right after Now stands and takes taps (~+250 ms), waiting briefly if the user is scrolling.
+        if !mapMounted {
+            await waitForEarlyMapSlice()
+            if !Task.isCancelled, !mapMounted, app.map.usesMap || app.map.wantsBackgroundMount {
+                app.map.prepareInSlices = true
+                mapMounted = true
+            }
+        }
+        await waitUntilQuiet()
+        guard !Task.isCancelled else { return }
+        Task { await ExploreGallery.shared.load() }
     }
 
     /// (on the map a finger moves the map, and on a page that was opened it goes back)
     private var letsMenuIn: Bool { app.page != .map && app.path.isEmpty && !app.searching && !app.askingLocation }
 
+    /// Waits just long enough for Now to stand and take taps (~250 ms), then waits if the user is actively dragging/scrolling.
+    private func waitForEarlyMapSlice() async {
+        try? await Task.sleep(for: .milliseconds(250))
+        for _ in 0..<80 {
+            guard !Task.isCancelled, !mapMounted else { return }
+            let isQuiet = RunLoop.main.currentMode == .default && UIApplication.shared.applicationState == .active && !app.menu.isOpen && !app.searching
+            if isQuiet { return }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+    }
+
     /// Waits past the 3 s launch window and then until the main run loop has been out of UI tracking/scrolling and
-    /// menus/search are closed for 600 ms continuously, so pre-mounting MapLibre never hitches under a user's finger.
+    /// menus/search are closed for 600 ms continuously, so low-priority background work never hitches under a user's finger.
     private func waitUntilQuiet() async {
         try? await Task.sleep(for: .milliseconds(3400))
         var calmTicks = 0
         for _ in 0..<120 {
-            guard !Task.isCancelled, !mapMounted else { return }
+            guard !Task.isCancelled else { return }
             let isDefaultMode = RunLoop.main.currentMode == .default
             let isQuiet = isDefaultMode && UIApplication.shared.applicationState == .active && !app.menu.isOpen && !app.searching
             calmTicks = isQuiet ? calmTicks + 1 : 0

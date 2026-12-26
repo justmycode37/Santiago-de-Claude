@@ -16,6 +16,7 @@ import argparse
 import json
 import math
 import os
+import plistlib
 import re
 import shutil
 import subprocess
@@ -104,18 +105,74 @@ def restore_caches(src_cache_dir, dst_data):
             os.makedirs(dst, exist_ok=True)
 
 
-def export_defaults(sim, plist_path):
-    sh(["xcrun", "simctl", "spawn", sim, "defaults", "export", BUNDLE_ID, plist_path], check=False)
+def sandbox_plist_path(data_dir):
+    return os.path.join(data_dir, "Library/Preferences", f"{BUNDLE_ID}.plist")
 
 
-def import_defaults(sim, plist_path):
-    if plist_path and os.path.exists(plist_path):
-        sh(["xcrun", "simctl", "spawn", sim, "defaults", "import", BUNDLE_ID, plist_path], check=False)
+def flush_cfprefsd(sim, force=False):
+    """Restarts the simulator's cfprefsd daemon via launchctl so overwritten sandbox plists are reloaded cleanly."""
+    if not force:
+        time.sleep(0.25)
+        return
+    sh(["xcrun", "simctl", "spawn", sim, "launchctl", "stop", "com.apple.cfprefsd.xpc.daemon"], check=False)
+    time.sleep(0.25)
 
 
-def delete_defaults_keys(sim, keys):
-    for key in keys:
-        sh(["xcrun", "simctl", "spawn", sim, "defaults", "delete", BUNDLE_ID, key], check=False)
+def export_defaults(sim, data_dir, plist_path):
+    """Copies the app's real sandbox UserDefaults plist (not the simulator host defaults)."""
+    src = sandbox_plist_path(data_dir)
+    for _ in range(15):
+        if os.path.exists(src) and os.path.getsize(src) > 64:
+            break
+        time.sleep(0.2)
+    if not os.path.exists(src):
+        with open(plist_path, "wb") as f:
+            plistlib.dump({"santiago.onboarded": True}, f)
+        return {}
+    with open(src, "rb") as f:
+        d = plistlib.load(f)
+    # Ensure 3D and background warmup are never disabled by a prior simctl-terminate kill during seeding.
+    d["santiago.onboarded"] = True
+    d.pop("santiago.world.fall", None)
+    d.pop("santiago.world.diary", None)
+    if isinstance(d.get("santiago.world.ahead"), bytes):
+        try:
+            a = json.loads(d["santiago.world.ahead"].decode("utf-8"))
+            a["isMaking"] = False
+            a["falls"] = 0
+            a["starts"] = 0
+            a["wasUsed"] = True
+            d["santiago.world.ahead"] = json.dumps(a).encode("utf-8")
+        except Exception:
+            pass
+    if isinstance(d.get("santiago.settings.v1"), bytes):
+        try:
+            s = json.loads(d["santiago.settings.v1"].decode("utf-8"))
+            if s.get("map3d") is False:
+                s["map3d"] = True
+                d["santiago.settings.v1"] = json.dumps(s).encode("utf-8")
+        except Exception:
+            pass
+    with open(plist_path, "wb") as f:
+        plistlib.dump(d, f)
+    return d
+
+
+def import_defaults(sim, data_dir, plist_path, delete_keys=None):
+    """Restores the app's real sandbox UserDefaults plist cleanly and resets cfprefsd cache."""
+    if not plist_path or not os.path.exists(plist_path):
+        return
+    with open(plist_path, "rb") as f:
+        d = plistlib.load(f)
+    d.pop("santiago.world.fall", None)
+    d.pop("santiago.world.diary", None)
+    for k in (delete_keys or ()):
+        d.pop(k, None)
+    dst = sandbox_plist_path(data_dir)
+    os.makedirs(os.path.dirname(dst), exist_ok=True)
+    with open(dst, "wb") as f:
+        plistlib.dump(d, f)
+    flush_cfprefsd(sim, force=True)
 
 
 def warmup_launch(sim, timeout_s=15):
@@ -135,11 +192,15 @@ def warmup_launch(sim, timeout_s=15):
     time.sleep(0.2)
 
 
-def seed_warm_state(sim, app_path, cache_backup_dir, defaults_backup_path, timeout_s=45):
+def seed_warm_state(sim, app_path, cache_backup_dir, defaults_backup_path, timeout_s=75):
     sh(["xcrun", "simctl", "uninstall", sim, BUNDLE_ID], check=False)
     install_app(sim, app_path)
-    sh(["xcrun", "simctl", "spawn", sim, "defaults", "write", BUNDLE_ID, "santiago.onboarded", "-bool", "YES"], check=False)
     data = container_dir(sim)
+    # Write onboarded directly into sandbox plist before launching seed mode.
+    os.makedirs(os.path.dirname(sandbox_plist_path(data)), exist_ok=True)
+    with open(sandbox_plist_path(data), "wb") as f:
+        plistlib.dump({"santiago.onboarded": True}, f)
+    flush_cfprefsd(sim, force=True)
     ok_file = os.path.join(data, "tmp", "start-bench-seeded.ok")
     if os.path.exists(ok_file):
         os.unlink(ok_file)
@@ -151,21 +212,23 @@ def seed_warm_state(sim, app_path, cache_backup_dir, defaults_backup_path, timeo
         time.sleep(0.2)
     sh(["xcrun", "simctl", "terminate", sim, BUNDLE_ID], check=False)
     time.sleep(0.4)
-    # Run one extra warm pass so MapWarmUp / Metal shader cache & snapshots are fully flushed.
-    run_once(sim, app_path, extra_args=["-santiago.start-bench-map"], install=False, cold=False, timeout_s=25)
     data = container_dir(sim)
     copy_caches(data, cache_backup_dir)
-    export_defaults(sim, defaults_backup_path)
-    # Log seeded artifacts so missing caches/snapshots are visible immediately.
+    d = export_defaults(sim, data, defaults_backup_path)
+    # Log seeded artifacts so missing caches/snapshots/3D settings are visible immediately.
     snap_dir = os.path.join(data, "Library/Caches/map-snapshots")
     world_dir = os.path.join(data, "Library/Caches/World")
-    has_now = sh(["xcrun", "simctl", "spawn", sim, "defaults", "read", BUNDLE_ID, "santiago.now.v1"], check=False).returncode == 0
-    has_nearby = sh(["xcrun", "simctl", "spawn", sim, "defaults", "read", BUNDLE_ID, "santiago.nearby.v1"], check=False).returncode == 0
+    has_now = "santiago.now.v1" in d
+    has_nearby = "santiago.nearby.v1" in d
+    has_map_last = "santiago.map.last" in d
+    has_warm = "santiago.map.warm" in d
     has_snap = os.path.isdir(snap_dir) and bool(os.listdir(snap_dir))
     world_files = sum(len(fs) for _, _, fs in os.walk(world_dir)) if os.path.isdir(world_dir) else 0
     mb_db = os.path.join(data, "Library/Application Support", BUNDLE_ID, ".mapbox", "cache.db")
     mb_kb = round(os.path.getsize(mb_db) / 1024, 1) if os.path.exists(mb_db) else 0
-    print(f"  seeded: now={has_now} nearby={has_nearby} snapshot={has_snap} world_files={world_files} maplibre_db={mb_kb}KB", flush=True)
+    print(f"  seeded: now={has_now} nearby={has_nearby} map_last={has_map_last} map_warm={has_warm} snapshot={has_snap} world_files={world_files} maplibre_db={mb_kb}KB", flush=True)
+    if has_snap:
+        print(f"    snapshot files: {sorted(os.listdir(snap_dir))}", flush=True)
 
 
 def run_once(sim, app_path, extra_args=None, install=True, warmup_after_install=False, cold=False, warm_cache_dir=None, warm_defaults_path=None, timeout_s=30):
@@ -173,22 +236,21 @@ def run_once(sim, app_path, extra_args=None, install=True, warmup_after_install=
     if install:
         install_app(sim, app_path)
         if warmup_after_install:
+            data = container_dir(sim)
             if warm_defaults_path is not None:
-                import_defaults(sim, warm_defaults_path)
+                import_defaults(sim, data, warm_defaults_path)
             if warm_cache_dir is not None:
-                restore_caches(warm_cache_dir, container_dir(sim))
+                restore_caches(warm_cache_dir, data)
             warmup_launch(sim)
     data = container_dir(sim)
-    if warm_defaults_path is not None:
-        import_defaults(sim, warm_defaults_path)
     if cold:
         clear_caches(data)
-        delete_defaults_keys(sim, [
-            "santiago.map.warm",
-            "santiago.world.ahead",
-        ])
-    elif warm_cache_dir is not None:
-        restore_caches(warm_cache_dir, data)
+        import_defaults(sim, data, warm_defaults_path, delete_keys=["santiago.map.warm", "santiago.world.ahead"])
+    else:
+        if warm_defaults_path is not None:
+            import_defaults(sim, data, warm_defaults_path)
+        if warm_cache_dir is not None:
+            restore_caches(warm_cache_dir, data)
     out_file = os.path.join(data, "tmp", "start-bench.json")
     if os.path.exists(out_file):
         os.unlink(out_file)
@@ -417,53 +479,198 @@ def state_paths(state_dir, is_ab):
     }
 
 
-def run_ab_warm(sim, app_a, app_b, sp, rounds):
+def host_noise():
+    """Returns (1-min load average, whether any xcodebuild/swift-frontend process is running)."""
+    load1 = os.getloadavg()[0]
+    p1 = subprocess.run(["pgrep", "-x", "xcodebuild"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    p2 = subprocess.run(["pgrep", "-x", "swift-frontend"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return round(load1, 2), (p1.returncode == 0 or p2.returncode == 0)
+
+
+def run_ab_warm(sim, app_a, app_b, sp, rounds, max_noise_load=8.0, max_noise_retries=5):
     warm_a, warm_b = [], []
     installed = None
-    print(f"Running {rounds} alternating A/B Warm rounds (ABBA; 1 unmeasured warmup launch after each install)...", flush=True)
-    for i in range(rounds):
-        order = [("A", app_a, sp["cache_a"], sp["defs_a"], warm_a), ("B", app_b, sp["cache_b"], sp["defs_b"], warm_b)]
+    dropped, kept_noisy, meta_rounds = 0, 0, []
+    print(f"Running {rounds} alternating A/B Warm rounds (ABBA; 1 unmeasured warmup launch after each install; drop noisy load>{max_noise_load} or foreign build, up to {max_noise_retries} retries)...", flush=True)
+    attempt = 0
+    while len(warm_a) < rounds:
+        i = len(warm_a)
+        attempt += 1
+        order = [("A", app_a, sp["cache_a"], sp["defs_a"]), ("B", app_b, sp["cache_b"], sp["defs_b"])]
         if i % 2 == 1:
             order.reverse()
-        for tag, path, cdir, dpath, bucket in order:
+        l0, fb0 = host_noise()
+        pair = {}
+        for tag, path, cdir, dpath in order:
             need_install = installed != path
             r = run_once(sim, path, extra_args=["-santiago.start-bench-map"], install=need_install, warmup_after_install=need_install, cold=False, warm_cache_dir=cdir, warm_defaults_path=dpath)
             installed = path
             if r:
-                bucket.append(r)
-                print(f"  [warm r={i+1}/{rounds} {tag}] pre={r['pre_main_ms']:.1f}ms ff={r['marks_ms'].get('first_frame_commit', -1):.1f}ms inter={r['marks_ms'].get('first_interactive', -1):.1f}ms blk16={r['mt_blocks_over_16ms']} max={r['mt_max_block_ms']:.1f}ms map_c={r.get('map_open_had_content_frame1')} 3d={r.get('map_open_3d_seen_ms', -1)}/{r.get('map_open_3d_whole_ms', -1)}ms", flush=True)
-    return warm_a, warm_b
+                pair[tag] = r
+        l1, fb1 = host_noise()
+        noisy = fb0 or fb1 or l0 > max_noise_load or l1 > max_noise_load
+        if len(pair) < 2:
+            print(f"  [warm attempt={attempt}] incomplete pair (got {list(pair.keys())}), retrying", flush=True)
+            if dropped < max_noise_retries:
+                dropped += 1
+                continue
+            break
+        if noisy and dropped < max_noise_retries:
+            dropped += 1
+            meta_rounds.append({"attempt": attempt, "kept": False, "load_before": l0, "load_after": l1, "foreign_build": fb0 or fb1})
+            print(f"  [warm r={i+1}/{rounds} DROPPED noisy retry {dropped}/{max_noise_retries}] load={l0}->{l1} foreign_build={fb0 or fb1}", flush=True)
+            time.sleep(2.0)
+            continue
+        if noisy:
+            kept_noisy += 1
+        meta_rounds.append({"attempt": attempt, "kept": True, "noisy": noisy, "load_before": l0, "load_after": l1, "foreign_build": fb0 or fb1})
+        warm_a.append(pair["A"])
+        warm_b.append(pair["B"])
+        for tag in ("A", "B"):
+            r = pair[tag]
+            noise_tag = " [NOISY]" if noisy else ""
+            print(f"  [warm r={len(warm_a)}/{rounds} {tag}{noise_tag}] load={l0}->{l1} pre={r['pre_main_ms']:.1f}ms ff={r['marks_ms'].get('first_frame_commit', -1):.1f}ms inter={r['marks_ms'].get('first_interactive', -1):.1f}ms blk16={r['mt_blocks_over_16ms']} max={r['mt_max_block_ms']:.1f}ms map_c={r.get('map_open_had_content_frame1')} 3d={r.get('map_open_3d_seen_ms', -1)}/{r.get('map_open_3d_whole_ms', -1)}ms", flush=True)
+    return warm_a, warm_b, {"dropped_noisy_rounds": dropped, "noisy_rounds_kept": kept_noisy, "rounds_log": meta_rounds}
 
 
-def run_ab_cold(sim, app_a, app_b, sp, rounds):
+def run_ab_cold(sim, app_a, app_b, sp, rounds, max_noise_load=8.0, max_noise_retries=5):
     cold_a, cold_b = [], []
-    print(f"Running {rounds} alternating A/B Cold rounds (ABAB; fresh install + wiped Caches/Application Support)...", flush=True)
-    for i in range(rounds):
-        order = [("A", app_a, sp["defs_a"], cold_a), ("B", app_b, sp["defs_b"], cold_b)]
-        for tag, path, dpath, bucket in order:
+    dropped, kept_noisy, meta_rounds = 0, 0, []
+    print(f"Running {rounds} alternating A/B Cold rounds (ABAB; fresh install + wiped Caches/Application Support; drop noisy load>{max_noise_load} or foreign build, up to {max_noise_retries} retries)...", flush=True)
+    attempt = 0
+    while len(cold_a) < rounds:
+        i = len(cold_a)
+        attempt += 1
+        order = [("A", app_a, sp["defs_a"]), ("B", app_b, sp["defs_b"])]
+        l0, fb0 = host_noise()
+        pair = {}
+        for tag, path, dpath in order:
             r = run_once(sim, path, extra_args=["-santiago.start-bench-map"], install=True, warmup_after_install=False, cold=True, warm_defaults_path=dpath)
             if r:
-                bucket.append(r)
-                print(f"  [cold r={i+1}/{rounds} {tag}] pre={r['pre_main_ms']:.1f}ms ff={r['marks_ms'].get('first_frame_commit', -1):.1f}ms inter={r['marks_ms'].get('first_interactive', -1):.1f}ms blk16={r['mt_blocks_over_16ms']} max={r['mt_max_block_ms']:.1f}ms 3d={r.get('map_open_3d_seen_ms', -1)}/{r.get('map_open_3d_whole_ms', -1)}ms", flush=True)
-    return cold_a, cold_b
+                pair[tag] = r
+        l1, fb1 = host_noise()
+        noisy = fb0 or fb1 or l0 > max_noise_load or l1 > max_noise_load
+        if len(pair) < 2:
+            print(f"  [cold attempt={attempt}] incomplete pair (got {list(pair.keys())}), retrying", flush=True)
+            if dropped < max_noise_retries:
+                dropped += 1
+                continue
+            break
+        if noisy and dropped < max_noise_retries:
+            dropped += 1
+            meta_rounds.append({"attempt": attempt, "kept": False, "load_before": l0, "load_after": l1, "foreign_build": fb0 or fb1})
+            print(f"  [cold r={i+1}/{rounds} DROPPED noisy retry {dropped}/{max_noise_retries}] load={l0}->{l1} foreign_build={fb0 or fb1}", flush=True)
+            time.sleep(2.0)
+            continue
+        if noisy:
+            kept_noisy += 1
+        meta_rounds.append({"attempt": attempt, "kept": True, "noisy": noisy, "load_before": l0, "load_after": l1, "foreign_build": fb0 or fb1})
+        cold_a.append(pair["A"])
+        cold_b.append(pair["B"])
+        for tag in ("A", "B"):
+            r = pair[tag]
+            noise_tag = " [NOISY]" if noisy else ""
+            print(f"  [cold r={len(cold_a)}/{rounds} {tag}{noise_tag}] load={l0}->{l1} pre={r['pre_main_ms']:.1f}ms ff={r['marks_ms'].get('first_frame_commit', -1):.1f}ms inter={r['marks_ms'].get('first_interactive', -1):.1f}ms blk16={r['mt_blocks_over_16ms']} max={r['mt_max_block_ms']:.1f}ms 3d={r.get('map_open_3d_seen_ms', -1)}/{r.get('map_open_3d_whole_ms', -1)}ms", flush=True)
+    return cold_a, cold_b, {"dropped_noisy_rounds": dropped, "noisy_rounds_kept": kept_noisy, "rounds_log": meta_rounds}
 
 
-def run_ab_early_map(sim, app_a, app_b, sp, early_n):
+def run_ab_early_map(sim, app_a, app_b, sp, early_n, max_noise_load=8.0, max_noise_retries=5):
     early_a, early_b = [], []
     installed = None
+    dropped, kept_noisy, meta_rounds = 0, 0, []
     print(f"Running {early_n} alternating A/B Early-Map-Tap (+150 ms) rounds...", flush=True)
-    for i in range(early_n):
-        order = [("A", app_a, sp["cache_a"], sp["defs_a"], early_a), ("B", app_b, sp["cache_b"], sp["defs_b"], early_b)]
+    attempt = 0
+    while len(early_a) < early_n:
+        i = len(early_a)
+        attempt += 1
+        order = [("A", app_a, sp["cache_a"], sp["defs_a"]), ("B", app_b, sp["cache_b"], sp["defs_b"])]
         if i % 2 == 1:
             order.reverse()
-        for tag, path, cdir, dpath, bucket in order:
+        l0, fb0 = host_noise()
+        pair = {}
+        for tag, path, cdir, dpath in order:
             need_install = installed != path
             r = run_once(sim, path, extra_args=["-santiago.start-bench-map-early"], install=need_install, warmup_after_install=need_install, cold=False, warm_cache_dir=cdir, warm_defaults_path=dpath)
             installed = path
             if r:
-                bucket.append(r)
-                print(f"  [early-map r={i+1}/{early_n} {tag}] map_commit={r.get('map_open_commit_ms', -1)}ms content={r.get('map_open_had_content_frame1')} flat={r.get('map_open_flat_whole_ms', -1)}ms 3d={r.get('map_open_3d_seen_ms', -1)}/{r.get('map_open_3d_whole_ms', -1)}ms", flush=True)
-    return early_a, early_b
+                pair[tag] = r
+        l1, fb1 = host_noise()
+        noisy = fb0 or fb1 or l0 > max_noise_load or l1 > max_noise_load
+        if len(pair) < 2:
+            if dropped < max_noise_retries:
+                dropped += 1
+                continue
+            break
+        if noisy and dropped < max_noise_retries:
+            dropped += 1
+            meta_rounds.append({"attempt": attempt, "kept": False, "load_before": l0, "load_after": l1, "foreign_build": fb0 or fb1})
+            print(f"  [early-map r={i+1}/{early_n} DROPPED noisy retry {dropped}/{max_noise_retries}] load={l0}->{l1} foreign_build={fb0 or fb1}", flush=True)
+            time.sleep(2.0)
+            continue
+        if noisy:
+            kept_noisy += 1
+        meta_rounds.append({"attempt": attempt, "kept": True, "noisy": noisy, "load_before": l0, "load_after": l1, "foreign_build": fb0 or fb1})
+        early_a.append(pair["A"])
+        early_b.append(pair["B"])
+        for tag in ("A", "B"):
+            r = pair[tag]
+            noise_tag = " [NOISY]" if noisy else ""
+            print(f"  [early-map r={len(early_a)}/{early_n} {tag}{noise_tag}] load={l0}->{l1} map_commit={r.get('map_open_commit_ms', -1)}ms content={r.get('map_open_had_content_frame1')} snap={r.get('map_snapshot_status')} flat={r.get('map_open_flat_whole_ms', -1)}ms 3d={r.get('map_open_3d_seen_ms', -1)}/{r.get('map_open_3d_whole_ms', -1)}ms", flush=True)
+    return early_a, early_b, {"dropped_noisy_rounds": dropped, "noisy_rounds_kept": kept_noisy, "rounds_log": meta_rounds}
+
+
+def run_ab_map_tap(sim, app_a, app_b, sp, delay_ms, cold, rounds, max_noise_load=8.0, max_noise_retries=5):
+    mode_tag = "cold" if cold else "warm"
+    runs_a, runs_b = [], []
+    meta_rounds = []
+    dropped = 0
+    kept_noisy = 0
+    installed = None
+    print(f"Running {rounds} alternating {mode_tag.upper()} Map-Tap (+{delay_ms} ms) rounds...", flush=True)
+    attempt = 0
+    while len(runs_a) < rounds:
+        i = len(runs_a)
+        attempt += 1
+        order = [("A", app_a, sp["cache_a"], sp["defs_a"]), ("B", app_b, sp["cache_b"], sp["defs_b"])] if i % 2 == 0 else [("B", app_b, sp["cache_b"], sp["defs_b"]), ("A", app_a, sp["cache_a"], sp["defs_a"])]
+        l0, fb0 = host_noise()
+        pair = {}
+        for tag, path, cdir, dpath in order:
+            need_install = installed != path
+            r = run_once(
+                sim, path,
+                extra_args=["-santiago.start-bench-map-at", str(delay_ms)],
+                install=need_install,
+                warmup_after_install=need_install and not cold,
+                cold=cold,
+                warm_cache_dir=None if cold else cdir,
+                warm_defaults_path=dpath,
+            )
+            installed = path
+            if r:
+                pair[tag] = r
+        l1, fb1 = host_noise()
+        noisy = fb0 or fb1 or l0 > max_noise_load or l1 > max_noise_load
+        if len(pair) < 2:
+            if dropped < max_noise_retries:
+                dropped += 1
+                continue
+            break
+        if noisy and dropped < max_noise_retries:
+            dropped += 1
+            meta_rounds.append({"attempt": attempt, "kept": False, "load_before": l0, "load_after": l1, "foreign_build": fb0 or fb1})
+            print(f"  [map@{delay_ms}ms {mode_tag} r={i+1}/{rounds} DROPPED noisy retry {dropped}/{max_noise_retries}] load={l0}->{l1}", flush=True)
+            time.sleep(2.0)
+            continue
+        if noisy:
+            kept_noisy += 1
+        meta_rounds.append({"attempt": attempt, "kept": True, "noisy": noisy, "load_before": l0, "load_after": l1, "foreign_build": fb0 or fb1})
+        runs_a.append(pair["A"])
+        runs_b.append(pair["B"])
+        for tag in ("A", "B"):
+            r = pair[tag]
+            noise_tag = " [NOISY]" if noisy else ""
+            print(f"  [map@{delay_ms}ms {mode_tag} r={len(runs_a)}/{rounds} {tag}{noise_tag}] load={l0}->{l1} commit={r.get('map_open_commit_ms', -1)}ms c1={r.get('map_open_had_content_frame1')} snap={r.get('map_snapshot_status')} blk={r.get('map_open_max_block_ms', -1)}ms flat={r.get('map_open_flat_whole_ms', -1)}ms 3d={r.get('map_open_3d_seen_ms', -1)}/{r.get('map_open_3d_whole_ms', -1)}ms", flush=True)
+    return runs_a, runs_b, {"dropped_noisy_rounds": dropped, "noisy_rounds_kept": kept_noisy, "rounds_log": meta_rounds}
 
 
 def write_outputs(raw, lines, json_out, summary_path, report_out=""):
@@ -514,10 +721,27 @@ def run_combine(args):
     else:
         if merged.get("warm_a") or merged.get("warm_b"):
             emit_ab_table("Warm Start A/B", merged.get("warm_a", []), merged.get("warm_b", []), label_a, label_b, lines)
+            if wn := merged.get("warm_noise"):
+                lines.append(f"_Host noise (Warm): dropped {wn['dropped_noisy_rounds']} noisy rounds, kept noisy: {wn['noisy_rounds_kept']}._\n")
         if merged.get("cold_a") or merged.get("cold_b"):
             emit_ab_table("Cold Start A/B", merged.get("cold_a", []), merged.get("cold_b", []), label_a, label_b, lines)
+            if cn := merged.get("cold_noise"):
+                lines.append(f"_Host noise (Cold): dropped {cn['dropped_noisy_rounds']} noisy rounds, kept noisy: {cn['noisy_rounds_kept']}._\n")
         if merged.get("early_a") or merged.get("early_b"):
             emit_ab_table("Warm Early-Map-Tap (+150 ms) A/B", merged.get("early_a", []), merged.get("early_b", []), label_a, label_b, lines)
+            if en := merged.get("early_noise"):
+                lines.append(f"_Host noise (Early Map): dropped {en['dropped_noisy_rounds']} noisy rounds, kept noisy: {en['noisy_rounds_kept']}._\n")
+        for key in sorted(k for k in merged if k.startswith("map_tap_") and k.endswith("_a")):
+            base_k = key[:-2]
+            ra = merged.get(f"{base_k}_a", [])
+            rb = merged.get(f"{base_k}_b", [])
+            if ra or rb:
+                parts = base_k.split("_")
+                mode_lbl = parts[2].capitalize()
+                ms_lbl = parts[3]
+                emit_ab_table(f"{mode_lbl} Map-Tap (+{ms_lbl}) A/B", ra, rb, label_a, label_b, lines)
+                if mn := merged.get(f"{base_k}_noise"):
+                    lines.append(f"_Host noise ({mode_lbl} +{ms_lbl}): dropped {mn['dropped_noisy_rounds']} noisy rounds, kept noisy: {mn['noisy_rounds_kept']}._\n")
         if merged.get("warm_a"):
             emit_span_breakdown(f"Warm Start ({label_a})", merged["warm_a"], lines)
         if merged.get("cold_a"):
@@ -543,7 +767,11 @@ def main():
     ap.add_argument("--label-b", default="New")
     ap.add_argument("--rounds", type=int, default=10)
     ap.add_argument("--early-rounds", type=int, default=0, help="Early-Map-Tap rounds (default: min(5, rounds))")
-    ap.add_argument("--phase", choices=["all", "seed", "warm", "cold", "early-map", "audit", "combine"], default="all")
+    ap.add_argument("--max-noise-load", type=float, default=8.0, help="Drop & retry paired A/B round when 1-min load exceeds this")
+    ap.add_argument("--max-noise-retries", type=int, default=5, help="Max dropped noisy rounds to repeat per phase")
+    ap.add_argument("--phase", choices=["all", "seed", "warm", "cold", "early-map", "map-taps", "audit", "combine"], default="all")
+    ap.add_argument("--map-taps", default="", help="Comma-separated delays in ms after frame 1 for --phase map-taps (e.g. 1000,2000,3000)")
+    ap.add_argument("--map-tap-modes", default="warm,cold", help="Comma-separated modes for --phase map-taps: warm,cold")
     ap.add_argument("--state-dir", default="", help="Directory holding seeded warm caches/defaults across phases")
     ap.add_argument("--combine", nargs="*", default=[], help="Part JSON files to merge for --phase combine")
     ap.add_argument("--step", action="append", default=[], help="Optional extra progression step as label=/path/to/Santiago.app (3 warm + 3 cold)")
@@ -597,25 +825,49 @@ def main():
         write_outputs(raw, lines, args.json_out, args.summary, args.report_out)
         return
 
-    if args.phase in ("warm", "cold", "early-map"):
+    if args.phase in ("warm", "cold", "early-map", "map-taps"):
         lines = []
+        if args.phase == "map-taps":
+            delays = [int(x.strip()) for x in (args.map_taps or "1000,2000,3000").split(",") if x.strip()]
+            modes = [m.strip().lower() for m in args.map_tap_modes.split(",") if m.strip()]
+            raw = {"phase": "map-taps", "mode": "ab" if is_ab else "single", "rounds": args.rounds, "label_a": args.label_a, "label_b": args.label_b}
+            for mode in modes:
+                cold = mode == "cold"
+                for d_ms in delays:
+                    k = f"map_tap_{mode}_{d_ms}ms"
+                    if is_ab:
+                        ra, rb, noise = run_ab_map_tap(args.sim, args.app_a, args.app_b, sp, d_ms, cold, args.rounds, args.max_noise_load, args.max_noise_retries)
+                        raw[f"{k}_a"] = ra
+                        raw[f"{k}_b"] = rb
+                        raw[f"{k}_noise"] = noise
+                        emit_ab_table(f"{mode.capitalize()} Map-Tap (+{d_ms} ms) A/B", ra, rb, args.label_a, args.label_b, lines)
+                        lines.append(f"_Host noise ({mode.capitalize()} +{d_ms} ms): dropped {noise['dropped_noisy_rounds']} noisy rounds, kept noisy: {noise['noisy_rounds_kept']}._\n")
+                    else:
+                        runs = [r for _ in range(args.rounds) if (r := run_once(args.sim, args.app, extra_args=["-santiago.start-bench-map-at", str(d_ms)], install=False, cold=cold, warm_cache_dir=None if cold else sp["cache"], warm_defaults_path=sp["defs"]))]
+                        raw[k] = runs
+                        emit_single_table(f"{mode.capitalize()} Map-Tap (+{d_ms} ms)", runs, lines)
+            write_outputs(raw, lines, args.json_out, args.summary, args.report_out)
+            return
         if is_ab:
             if args.phase == "warm":
-                wa, wb = run_ab_warm(args.sim, args.app_a, args.app_b, sp, args.rounds)
-                raw = {"phase": "warm", "mode": "ab", "rounds": args.rounds, "label_a": args.label_a, "label_b": args.label_b, "warm_a": wa, "warm_b": wb}
+                wa, wb, noise = run_ab_warm(args.sim, args.app_a, args.app_b, sp, args.rounds, args.max_noise_load, args.max_noise_retries)
+                raw = {"phase": "warm", "mode": "ab", "rounds": args.rounds, "label_a": args.label_a, "label_b": args.label_b, "warm_a": wa, "warm_b": wb, "warm_noise": noise}
                 emit_ab_table("Warm Start A/B", wa, wb, args.label_a, args.label_b, lines)
+                lines.append(f"_Host noise (Warm): dropped {noise['dropped_noisy_rounds']} noisy rounds, kept noisy: {noise['noisy_rounds_kept']}._\n")
                 emit_span_breakdown(f"Warm Start ({args.label_a})", wa, lines)
                 emit_span_breakdown(f"Warm Start ({args.label_b})", wb, lines)
             elif args.phase == "cold":
-                ca, cb = run_ab_cold(args.sim, args.app_a, args.app_b, sp, args.rounds)
-                raw = {"phase": "cold", "mode": "ab", "rounds": args.rounds, "label_a": args.label_a, "label_b": args.label_b, "cold_a": ca, "cold_b": cb}
+                ca, cb, noise = run_ab_cold(args.sim, args.app_a, args.app_b, sp, args.rounds, args.max_noise_load, args.max_noise_retries)
+                raw = {"phase": "cold", "mode": "ab", "rounds": args.rounds, "label_a": args.label_a, "label_b": args.label_b, "cold_a": ca, "cold_b": cb, "cold_noise": noise}
                 emit_ab_table("Cold Start A/B", ca, cb, args.label_a, args.label_b, lines)
+                lines.append(f"_Host noise (Cold): dropped {noise['dropped_noisy_rounds']} noisy rounds, kept noisy: {noise['noisy_rounds_kept']}._\n")
                 emit_span_breakdown(f"Cold Start ({args.label_a})", ca, lines)
                 emit_span_breakdown(f"Cold Start ({args.label_b})", cb, lines)
             else:
-                ea, eb = run_ab_early_map(args.sim, args.app_a, args.app_b, sp, early_n)
-                raw = {"phase": "early-map", "mode": "ab", "early_rounds": early_n, "label_a": args.label_a, "label_b": args.label_b, "early_a": ea, "early_b": eb}
+                ea, eb, noise = run_ab_early_map(args.sim, args.app_a, args.app_b, sp, early_n, args.max_noise_load, args.max_noise_retries)
+                raw = {"phase": "early-map", "mode": "ab", "early_rounds": early_n, "label_a": args.label_a, "label_b": args.label_b, "early_a": ea, "early_b": eb, "early_noise": noise}
                 emit_ab_table("Warm Early-Map-Tap (+150 ms) A/B", ea, eb, args.label_a, args.label_b, lines)
+                lines.append(f"_Host noise (Early Map): dropped {noise['dropped_noisy_rounds']} noisy rounds, kept noisy: {noise['noisy_rounds_kept']}._\n")
         else:
             if args.phase == "warm":
                 runs = [r for _ in range(args.rounds) if (r := run_once(args.sim, args.app, extra_args=["-santiago.start-bench-map"], install=False, cold=False, warm_cache_dir=sp["cache"], warm_defaults_path=sp["defs"]))]
@@ -678,15 +930,15 @@ def main():
         print(f"Seeding warm state for {args.label_b}...", flush=True)
         seed_warm_state(args.sim, args.app_b, sp["cache_b"], sp["defs_b"])
 
-        warm_a, warm_b = run_ab_warm(args.sim, args.app_a, args.app_b, sp, args.rounds)
-        cold_a, cold_b = run_ab_cold(args.sim, args.app_a, args.app_b, sp, args.rounds)
-        early_a, early_b = run_ab_early_map(args.sim, args.app_a, args.app_b, sp, early_n)
+        warm_a, warm_b, warm_noise = run_ab_warm(args.sim, args.app_a, args.app_b, sp, args.rounds, args.max_noise_load, args.max_noise_retries)
+        cold_a, cold_b, cold_noise = run_ab_cold(args.sim, args.app_a, args.app_b, sp, args.rounds, args.max_noise_load, args.max_noise_retries)
+        early_a, early_b, early_noise = run_ab_early_map(args.sim, args.app_a, args.app_b, sp, early_n, args.max_noise_load, args.max_noise_retries)
         audit_a = audit_bundle(args.app_a)
         audit_b = audit_bundle(args.app_b)
         raw.update({
-            "warm_a": warm_a, "warm_b": warm_b,
-            "cold_a": cold_a, "cold_b": cold_b,
-            "early_a": early_a, "early_b": early_b,
+            "warm_a": warm_a, "warm_b": warm_b, "warm_noise": warm_noise,
+            "cold_a": cold_a, "cold_b": cold_b, "cold_noise": cold_noise,
+            "early_a": early_a, "early_b": early_b, "early_noise": early_noise,
             "audit_a": audit_a, "audit_b": audit_b,
         })
         emit_ab_table("Warm Start A/B", warm_a, warm_b, args.label_a, args.label_b, lines)

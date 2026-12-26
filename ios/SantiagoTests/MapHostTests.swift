@@ -82,6 +82,31 @@ struct MapHostTests {
         #expect(abs(model.zoom - 15) < 0.05)
     }
 
+    /// A camera wish made before the map view is created at all is carried out on the map's very first layout/frame,
+    /// including under sliced mount (`prepareInSlices`), without showing a stale snapshot of `start`.
+    @Test func cameraAskedBeforeMapIsMadeOpensThereOnFirstFrame() {
+        let name = "map-host-before-made-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defer { defaults.removePersistentDomain(forName: name) }
+        let m = MapModel(defaults: defaults)
+        m.prepareInSlices = true
+        let target = Self.c(8.5402, 47.3779) // Zürich HB (far from default Bern)
+        m.setCamera(center: target, zoom: 16, duration: 0)
+        #expect(m.hasPendingMoves)
+
+        let h = m.hostView()
+        let container = UIView(frame: CGRect(x: 0, y: 0, width: 393, height: 852))
+        h.view.frame = container.bounds
+        container.addSubview(h.view)
+        container.layoutIfNeeded()
+
+        #expect(h.isReady)
+        #expect(!m.hasPendingMoves)
+        #expect(!(h.view.curtain is UIImageView), "must not show a stale start snapshot when opening at a requested camera")
+        #expect(abs(h.frame.center.latitude - target.latitude) < 1e-4 && abs(h.frame.center.longitude - target.longitude) < 1e-4)
+        #expect(abs(h.frame.zoom - 16) < 0.05)
+    }
+
     @Test func aMapNobodySeesSleepsAndIsThereAtOnceAgain() async {
         let world = World("one")
         host.world = world

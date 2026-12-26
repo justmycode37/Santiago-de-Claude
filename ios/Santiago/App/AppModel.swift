@@ -155,7 +155,6 @@ final class AppModel {
         let is3D = StartBench.span("world_diary_start") { map.startAgain(want3D) } // (before the map is made)
         if is3D != self.settings.settings.map3d { self.settings.settings.map3d = is3D }
         map.away = page == .map ? .no : .page // (the map may be laid out before `MapPage` says so)
-        map.isCovered = page != .map
         if !self.location.isAuthorized { map.forgetPlace(); NearbyKept.forget() } // ("Allow Once" ran out, or it was taken away, while the app was closed)
     }
 
@@ -183,7 +182,7 @@ final class AppModel {
         if map.follow != .none { needs.insert(.map) }
         if !path.isEmpty || to != nil || searching { needs.insert(.way) }
         if showAR || station3D != nil { needs.insert(.camera) }
-        if !map.isCovered { needs.insert(.compass) }
+        if !map.isCovered && !map.isAway { needs.insert(.compass) }
         if settings.settings.autoSpeed { needs.insert(.measure) }
         return needs
     }

@@ -28,8 +28,12 @@ final class MapCanvasView: UIView {
             MLNNetworkConfiguration.sharedManager.sessionConfiguration = none
         }
         #endif
-        // (it starts with a size, as MapLibre does not like none, and with nothing on it: the first style is to be heard of)
-        map = GroundMap(frame: CGRect(x: 0, y: 0, width: 402, height: 874), styleJSON: MapStyle.empty)
+        // (it starts with the active screen size when known, as MapLibre does not like none, and with nothing on it: the first style is to be heard of)
+        let initialFrame = UIApplication.shared.connectedScenes
+            .compactMap { ($0 as? UIWindowScene)?.screen.bounds }
+            .first(where: { $0.width > 0 && $0.height > 0 })
+            ?? CGRect(x: 0, y: 0, width: 402, height: 874)
+        map = GroundMap(frame: initialFrame, styleJSON: MapStyle.empty)
         super.init(frame: map.frame)
         clipsToBounds = true
         // (what VoiceOver finds here are the app's markers, not every street)
@@ -109,6 +113,7 @@ final class GroundMap: MLNMapView {
 
     /// (MapLibre calls this in every frame, before it draws, to move views to where the camera is in that frame)
     override func updateUserLocationAnnotationView() {
+        StartBench.beginMapLibreDraw()
         onFrame?()
         #if DEBUG
         MapCost.drawingSince = CACurrentMediaTime()

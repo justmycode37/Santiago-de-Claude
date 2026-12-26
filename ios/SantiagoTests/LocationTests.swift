@@ -121,9 +121,9 @@ final class LocationTests: XCTestCase {
         defer { app.settings.settings = all }
         app.settings.settings.autoSpeed = false
         XCTAssertEqual(app.page, .now)
-        XCTAssertTrue(app.map.isCovered, "a new AppModel starts on Now with the map covered")
+        XCTAssertTrue(app.map.isAway, "a new AppModel starts on Now with the map away")
         XCTAssertEqual(app.locationNeeds, [], "Now does not run the compass")
-        app.map.isCovered = false
+        app.map.isAway = false
         XCTAssertEqual(app.locationNeeds, [.compass], "the map with its dot, and nothing else")
         app.map.isCovered = true
         XCTAssertEqual(app.locationNeeds, [])

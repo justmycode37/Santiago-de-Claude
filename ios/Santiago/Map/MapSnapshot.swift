@@ -37,7 +37,7 @@ enum MapSnapshot {
         let key = style.rawValue
         let gen = currentGeneration
         let dir = defaultFolder
-        Task.detached(priority: .utility) {
+        Task.detached(priority: .userInitiated) {
             if state.withLock({ $0.entries[key] != nil }) { return }
             let loaded: (MapSnapshotMeta, Data)? = Self.withIOLock {
                 guard state.withLock({ $0.generation == gen }) else { return nil }
@@ -61,13 +61,21 @@ enum MapSnapshot {
                        size: CGSize, insets: UIEdgeInsets) -> UIImage? {
         let key = style.rawValue
         let now = Date().timeIntervalSince1970
-        guard let hit = state.withLock({ $0.entries[key] }) else { return nil }
-        return hit.meta.matches(
+        guard let hit = state.withLock({ $0.entries[key] }) else {
+            StartBench.noteMapSnapshot("miss:not_loaded(\(key))")
+            return nil
+        }
+        if let reason = hit.meta.mismatchReason(
             style: key, in3D: in3D, center: center, zoom: zoom, heading: heading, pitch: pitch,
             width: size.width, height: size.height,
             insetTop: insets.top, insetLeft: insets.left, insetBottom: insets.bottom, insetRight: insets.right,
             now: now
-        ) ? hit.image : nil
+        ) {
+            StartBench.noteMapSnapshot("miss:\(reason)")
+            return nil
+        }
+        StartBench.noteMapSnapshot("hit")
+        return hit.image
     }
 
     /// Captures the rendered map view when idle/backgrounding, then writes JPEG + metadata off-main with file protection,
@@ -79,9 +87,11 @@ enum MapSnapshot {
         let format = UIGraphicsImageRendererFormat()
         format.scale = min(view.traitCollection.displayScale, 2.0)
         format.opaque = true
+        var drew = false
         let image = UIGraphicsImageRenderer(bounds: bounds, format: format).image { _ in
-            view.drawHierarchy(in: bounds, afterScreenUpdates: false)
+            drew = view.drawHierarchy(in: bounds, afterScreenUpdates: false)
         }
+        guard drew else { return }
         let key = style.rawValue
         let meta = MapSnapshotMeta(
             style: key, in3D: in3D, lat: center.latitude, lon: center.longitude, zoom: zoom,
