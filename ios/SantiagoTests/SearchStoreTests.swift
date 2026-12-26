@@ -304,7 +304,7 @@ final class SearchStoreTests: XCTestCase {
                 if inView { _ = showList() }
                 store.load(bars, inView: inView)
                 XCTAssertEqual(store.list?.loading, true)
-                app.detent = .full
+                app.detent = .large
                 leave()
                 let (page, path, isTyping, detent, moves) = (app.page, app.mapPath, app.searching, app.detent, app.map.moves)
                 await gate.open()
