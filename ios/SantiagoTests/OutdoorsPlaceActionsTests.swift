@@ -66,6 +66,27 @@ final class OutdoorsPlaceActionsTests: XCTestCase {
         XCTAssertEqual(outdoors.skiDay("zermatt")?.from?.title, "Weglosen")
     }
 
+    /// Typed into the search: the ski areas open on the page on show, to choose one.
+    func testSkiDayFromTheSearch() throws {
+        let suite = "ski-day-search", defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let app = AppModel(kante: KanteClient(baseURL: nil)), search = SearchStore(history: SearchHistory(defaults: defaults))
+        search.attach(app)
+        app.page = .now
+        search.setQuery("Skitag")
+        XCTAssertNotEqual(search.typedCategory?.key, "skiday", "Skiing is off")
+        search.offersSkiDay = true
+        search.setQuery("Skitag")
+        XCTAssertEqual(search.typedCategory?.key, "skiday")
+        search.open(try XCTUnwrap(search.typedCategory))
+        XCTAssertEqual(app.path, [.explore(.skiDay)])
+        XCTAssertEqual(app.page, .now)
+        // (from the history, with the add-on off by then)
+        search.offersSkiDay = false
+        search.open(SearchCategories.skiDay)
+        XCTAssertEqual(app.path.last, .addons)
+    }
+
     /// The roads are there while a card of their area is open.
     func testWhoseCardIsOpen() {
         XCTAssertEqual(OutdoorRoute.area(.mtb, "wengen").area(of: .mtb), "wengen")

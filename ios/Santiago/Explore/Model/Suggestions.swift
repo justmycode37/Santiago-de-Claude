@@ -290,16 +290,21 @@ nonisolated struct ExploreQuestion: Sendable {
 
     // MARK: Snow and trails
 
-    /// In the season, while the lifts run for two hours yet; a large area is worth a longer way.
+    /// A large ski area is worth a longer way: so many minutes at most …
+    static func longestWay(toSkiAt lifts: Int) -> Int { lifts >= 12 ? 150 : lifts >= 5 ? 90 : 45 }
+    /// … and how good it is, its size against the way (the less the better).
+    static func skiScore(lifts: Int, minutes: Int) -> Double { Double(minutes) - 3 * Double(min(lifts, 20)) }
+
+    /// In the season, while the lifts run for two hours yet.
     private var skiing: [Suggestion] {
         guard SportTrip.isSkiSeason(now) else { return [] }
         return ranked(data.ski.compactMap { a in
             // (one drag lift is a village's own)
             guard a.lifts >= 2, let door = a.door, openLifts[a.id] != 0 else { return nil }
-            var f = found(.ski, a.id, a.name, door, limit: a.lifts >= 12 ? 150 : a.lifts >= 5 ? 90 : 45) { arrival in
+            var f = found(.ski, a.id, a.name, door, limit: Self.longestWay(toSkiAt: a.lifts)) { arrival in
                 SportTrip.areLiftHours(arrival + 2 * 3600) || arrival < clock(8, 30) ? .lifts(open: openLifts[a.id], all: a.lifts) : nil
             }
-            f?.score -= 3 * Double(min(a.lifts, 20))
+            if let there = f?.minutes { f?.score = Self.skiScore(lifts: a.lifts, minutes: there) }
             return f
         })
     }

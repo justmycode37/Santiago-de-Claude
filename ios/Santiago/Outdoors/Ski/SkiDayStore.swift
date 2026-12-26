@@ -125,6 +125,11 @@ final class SkiDayStore {
         compare(after: .milliseconds(600))
     }
 
+    /// Another day, at the usual time.
+    func be(on day: Date) {
+        if let moment = SwissTime.moment(date: SwissTime.date(day), time: SkiDay.usual(now: now()).by) { be(at: moment) }
+    }
+
     /// Too late to be there in time: when you can be there at the earliest.
     func planFromNow() { compare(soonest: true) }
 
