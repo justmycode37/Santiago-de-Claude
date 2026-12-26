@@ -33,8 +33,8 @@ test('with the one line changed back, everyone who never chose has the old look,
 });
 const STYLES = { __LOOK_SHELL__: '"look-shell-0123456789.css"', __LOOK_PAGES__: '"look-pages-0123456789.css"' }, FILES = ['look-shell-0123456789.css', 'look-pages-0123456789.css'];
 const code = inlineScript(true, 'src/inline/look.ts', STYLES);
-function open(search: string, storage: ReturnType<typeof memStorage> | null, theme = 'light') {
-  const added: Record<string, unknown>[] = [], replaced: string[] = [], dataset: Record<string, string> = { theme }, bar: string[] = [];
+function open(search: string, storage: ReturnType<typeof memStorage> | null, theme = 'light', more = {}) {
+  const added: Record<string, unknown>[] = [], replaced: string[] = [], dataset: Record<string, string> = { theme, ...more }, bar: string[] = [];
   vm.runInNewContext(code, {
     location: { search, pathname: '/app/', hash: '#go=home' }, history: { state: null, replaceState: (_s: unknown, _t: string, url: string) => replaced.push(url) },
     get localStorage() { if (!storage) throw new Error('blocked'); return storage; },
@@ -57,6 +57,7 @@ test('src/inline/look.ts: with ?look=old the page is the one before: no attribut
   eq(storage.getItem('look'), '13');
   deepEq(open('', storage), there);
   eq(open('?look=old', null).look, undefined, 'storage blocked: for this visit');
+  deepEq(open('', memStorage(), 'light', { lookLost: '' }), none, 'a copy without the look\'s files (src/sw/sw.ts)');
 });
 test("the browser's bars have the page's own colour from the first moment, light and dark", () => {
   const css = read('shell.css'), pages = [...css.matchAll(/--l-page: (#\w+);/g)].map((m) => m[1]);

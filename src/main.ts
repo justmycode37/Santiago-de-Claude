@@ -184,6 +184,8 @@ function cacheMap() {
     const build = document.querySelector('script[type="module"][src]')?.getAttribute('src')?.replace(/^.*\//, '') ?? '';
     worker?.postMessage({ keepPage: { url, build } });
   };
+  // (Safari may not show the page a worker that came as it was loading: that worker asks by itself, as it is installed)
+  sw.addEventListener('message', (e) => (e.data as { whichPage?: boolean } | null)?.whichPage && keep(e.source as ServiceWorker | null));
   const register = () => {
     // An update brings another worker: the one before it knows only its own version's files, and may be ended before it has kept this page.
     void sw.register('sw.js', { updateViaCache: 'none' }).then((reg) => {
