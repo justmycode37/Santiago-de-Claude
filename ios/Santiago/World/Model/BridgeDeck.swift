@@ -202,7 +202,7 @@ nonisolated extension BridgeMesh {
             guard case .mouth(let m)? = ends[e] else { continue }
             mouth(m, tone: tone, width: width, half: half, thick: thick, under: under != nil)
             func edge(_ l: [SIMD3<Double>], _ sign: Double) -> [Edge] {
-                l.indices.dropFirst().map { k in let d = l[k] - l[k - 1], v = simd_length(SIMD2(d.x, d.y)); return Edge(p: l[k], out: v > 0.01 ? SIMD2(d.y, -d.x) / v * sign : .zero) }
+                l.indices.dropFirst().compactMap { k in let d = l[k] - l[k - 1], v = simd_length(SIMD2(d.x, d.y)); return v > 0.05 ? Edge(p: l[k], out: SIMD2(d.y, -d.x) / v * sign) : nil }
             }
             // (its left is this one's right where it leads out at the first end)
             if e == 0 { out.left = edge(m.right, 1).reversed() + out.left; out.right = edge(m.left, -1).reversed() + out.right } else { out.left += edge(m.left, -1); out.right += edge(m.right, 1) }

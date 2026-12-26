@@ -181,7 +181,11 @@ nonisolated struct BridgeMesh {
             lengths[i] = given.length
             guard (given.length >= Self.long) == plan.isLong else { continue }
             let kind = Kind(all.map { file.pieces[$0].way }, wide: given.widest), rest = settled(given, b.goesOn, stays: b.isFunicular)
-            whole(rest, b.structure, b.goesOn, kind, build: b.build, tone: Self.body, width: given.widest, margins: .zero, painted: 0, thick: min(1.4, 0.45 + given.length * 0.03), sink: 0.25, fades: !all.contains { modelled.contains(file.pieces[$0].id) }) { file.pieces[$0].body == i }
+            let after: [[Int]] = !isWhole ? [[], []] : (0..<2).map { e -> [Int] in
+                let a = given.at(e == 0 ? 0 : given.length)
+                return joints.followers(of: all, at: SIMD2(a.p.x, a.p.y), out: e == 0 ? -a.d : a.d, on: plan.on)
+            }
+            whole(rest, b.structure, b.goesOn, kind, build: b.build, tone: Self.body, width: given.widest, margins: .zero, painted: 0, thick: min(1.4, 0.45 + given.length * 0.03), sink: 0.25, after: after, fades: !all.contains { modelled.contains(file.pieces[$0].id) }) { file.pieces[$0].body == i }
         }
         for i in pieces {
             let p = file.pieces[i], on = p.body.flatMap { gone.contains($0) ? nil : $0 }

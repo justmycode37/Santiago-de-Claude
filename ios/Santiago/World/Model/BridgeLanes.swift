@@ -21,7 +21,7 @@ nonisolated extension BridgeJoints {
     /// Metres on from the survey's end over which a lane runs out, at the most. (What they usually are on a motorway: 150 m with its taper, of which the first part is beside the slip road already.)
     static let runsOut = 110.0
     /// Metres between the two at which the nose begins, over which it runs out into a point, and that this lies inside the carriageway's edge: where its line is.
-    private static let blunt = 1.2, point = 12.0, line = 0.4
+    static let blunt = 1.2, point = 12.0, line = 0.4
     /// Metres between two edges at which nobody falls through any more, and no parapet stands.
     static let narrow = 0.7
     /// Metres of a deck that are left between its two ends, at the least.

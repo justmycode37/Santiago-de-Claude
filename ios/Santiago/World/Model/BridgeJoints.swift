@@ -205,14 +205,37 @@ nonisolated struct BridgeJoints {
         return n
     }
 
-    /// The decks that go on from an end almost straight and share its cut: their parapets go on there, too.
+    /// The decks that go on from an end almost straight, as wide there as this one: their parapets go on, too.
     func followers(_ i: Int, _ e: Int) -> [Int] {
-        guard isOn(i, e), Self.has(file.pieces[i].way), lane(i, e) == nil else { return [] }
+        guard isOn(i, e) else { return [] }
+        let way = file.pieces[i].way
         func isStraight(_ n: (piece: Int, end: Int)) -> Bool { simd_dot(inward(i, e).d, inward(n.piece, n.end).d) < -0.97 }
+        guard Self.has(way) else {
+            // (a track or a path: those of its kind that begin where it ends; after a switch there are two)
+            let p = tip(i, e), isRail = BridgeFile.Ways.rails.has(way)
+            var out: [Int] = []
+            index.each(at: BridgeFile.place(p), room: 1) { s in
+                let other = file.pieces[s.piece].way
+                guard s.piece != i, !Self.has(other), BridgeFile.Ways.rails.has(other) == isRail, abs(s.height - Double(p.z) / 100) < 1.2 else { return }
+                if (0..<2).contains(where: { f in isOn(s.piece, f) && simd_distance(inward(s.piece, f).at, inward(i, e).at) < 1 && isStraight((s.piece, f)) }) { out.append(s.piece) }
+            }
+            return out
+        }
+        guard lane(i, e) == nil else { return [] }
         if let n = partner(i, e) { return isStraight(n) ? [n.piece] : [] }
         guard opening(i, e) == nil, corner(i, e) == nil else { return [] }
         if let w = wider(i, e) { return isStraight(w) ? [w.piece] : [] }
         return beside(i, e, Self.near).filter { j in (0..<2).contains { f in aside(j, f, i, e) != nil && wider(j, f).map { $0 == (i, e) } == true && isStraight((j, f)) } }
+    }
+
+    /// The same for a slab with these on it, at its end there, which looks that way: what goes on from those of them that end there, too, and what begins beside that on the next slab. (Not what runs along beside this one before it lies on that.)
+    /// - Parameter on: the pieces on each slab
+    func followers(of all: [Int], at end: SIMD2<Double>, out: SIMD2<Double>, on: [Int: [Int]]) -> [Int] {
+        let body = all.first.flatMap { file.pieces[$0].body }, next = all.flatMap { i in (0..<2).flatMap { e -> [Int] in
+            let me = inward(i, e)
+            return isOn(i, e) && simd_dot(me.d, out) < -0.9 && simd_dot(me.at - end, out) > -1.5 ? followers(i, e).filter { file.pieces[$0].body != body } : []
+        } }
+        return next + Set(next.compactMap { file.pieces[$0].body }).flatMap { on[$0] ?? [] }.filter { j in !next.contains(j) && deck(j).line.points.allSatisfy { simd_dot(SIMD2($0.x, $0.y) - end, out) > -2 } }
     }
 
     func end(_ i: Int, _ e: Int) -> End? {
