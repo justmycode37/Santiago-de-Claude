@@ -147,3 +147,34 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "film-${{ matrix.shot }}", path: shots, retention-days: 3 }
+  # All of ios/scripts/tour-film-queue.txt on one Mac, a line after the other ("[queue]" in the commit's message). The list may grow while it works.
+  queue:
+    if: ${{ contains(github.event.head_commit.message, '[queue]') }}
+    runs-on: macos-26
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v7
+        with: { ref: "${{ github.ref_name }}" }
+      - run: mkdir -p "$HOME/film" && echo "TMPDIR=$HOME/film/" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@v6
+        with: { path: ~/Library/Caches/santiago-tour-film/world, key: tour-film-world-none, restore-keys: tour-film-world- }
+      - { id: s1, run: .github/tour-film-next.sh 1, if: "!cancelled()" }
+      - { uses: actions/upload-artifact@v4, if: "!cancelled() && steps.s1.outputs.name", with: { name: "${{ steps.s1.outputs.name }}", path: queue/1, retention-days: 3 } }
+      - { id: s2, run: .github/tour-film-next.sh 2, if: "!cancelled()" }
+      - { uses: actions/upload-artifact@v4, if: "!cancelled() && steps.s2.outputs.name", with: { name: "${{ steps.s2.outputs.name }}", path: queue/2, retention-days: 3 } }
+      - { id: s3, run: .github/tour-film-next.sh 3, if: "!cancelled()" }
+      - { uses: actions/upload-artifact@v4, if: "!cancelled() && steps.s3.outputs.name", with: { name: "${{ steps.s3.outputs.name }}", path: queue/3, retention-days: 3 } }
+      - { id: s4, run: .github/tour-film-next.sh 4, if: "!cancelled()" }
+      - { uses: actions/upload-artifact@v4, if: "!cancelled() && steps.s4.outputs.name", with: { name: "${{ steps.s4.outputs.name }}", path: queue/4, retention-days: 3 } }
+      - { id: s5, run: .github/tour-film-next.sh 5, if: "!cancelled()" }
+      - { uses: actions/upload-artifact@v4, if: "!cancelled() && steps.s5.outputs.name", with: { name: "${{ steps.s5.outputs.name }}", path: queue/5, retention-days: 3 } }
+      - { id: s6, run: .github/tour-film-next.sh 6, if: "!cancelled()" }
+      - { uses: actions/upload-artifact@v4, if: "!cancelled() && steps.s6.outputs.name", with: { name: "${{ steps.s6.outputs.name }}", path: queue/6, retention-days: 3 } }
+      - { id: s7, run: .github/tour-film-next.sh 7, if: "!cancelled()" }
+      - { uses: actions/upload-artifact@v4, if: "!cancelled() && steps.s7.outputs.name", with: { name: "${{ steps.s7.outputs.name }}", path: queue/7, retention-days: 3 } }
+      - { id: s8, run: .github/tour-film-next.sh 8, if: "!cancelled()" }
+      - { uses: actions/upload-artifact@v4, if: "!cancelled() && steps.s8.outputs.name", with: { name: "${{ steps.s8.outputs.name }}", path: queue/8, retention-days: 3 } }
+      - { id: s9, run: .github/tour-film-next.sh 9, if: "!cancelled()" }
+      - { uses: actions/upload-artifact@v4, if: "!cancelled() && steps.s9.outputs.name", with: { name: "${{ steps.s9.outputs.name }}", path: queue/9, retention-days: 3 } }
+      - { id: s10, run: .github/tour-film-next.sh 10, if: "!cancelled()" }
+      - { uses: actions/upload-artifact@v4, if: "!cancelled() && steps.s10.outputs.name", with: { name: "${{ steps.s10.outputs.name }}", path: queue/10, retention-days: 3 } }
