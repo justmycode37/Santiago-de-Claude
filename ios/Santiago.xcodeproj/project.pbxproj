@@ -579,6 +579,8 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Santiago.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
+				"EXCLUDED_SOURCE_FILE_NAMES[sdk=iphoneos*]" = "*.iphonesimulator.metallib";
+				"EXCLUDED_SOURCE_FILE_NAMES[sdk=iphonesimulator*]" = "*.iphoneos.metallib";
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Santiago/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -882,6 +884,8 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Santiago.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
+				"EXCLUDED_SOURCE_FILE_NAMES[sdk=iphoneos*]" = "*.iphonesimulator.metallib";
+				"EXCLUDED_SOURCE_FILE_NAMES[sdk=iphonesimulator*]" = "*.iphoneos.metallib";
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Santiago/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (

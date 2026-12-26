@@ -3,8 +3,8 @@ import CoreLocation
 import SwiftUI
 
 /// The scenes of the travelling part for `scripts/dev.sh shot` (App/DebugScene.swift). A real journey is planned ("from>to", nothing:
-/// Bern to Zürich HB) and travelled in a moment, by the clock and with fixes, up to the place the scene is about; the blue dot stays
-/// where `--loc` puts it.
+/// Bern to Zürich HB; "long": one that is always the same, without the engine) and travelled in a moment, by the clock and with fixes, up
+/// to the place the scene is about; the blue dot stays where `--loc` puts it.
 enum LiveScenes {
     static weak var tracking: TrackingStore?
     static weak var vehicles: LiveVehiclesStore?
@@ -118,7 +118,10 @@ enum LiveScenes {
     }
 
     private static func start(_ app: AppModel, _ trip: String) async {
-        await DebugScene.plan(app, trip)
+        if trip == "long" { // (always the same journey: `SceneTrip`)
+            (app.from, app.to) = (SceneTrip.thun, SceneTrip.winterthur)
+            await app.journeys.pretend(SceneTrip.long(now: AppClock.now), ago: 0)
+        } else { await DebugScene.plan(app, trip) }
         app.open(.journeys)
         for _ in 0..<80 where app.journeys.selected == nil || app.journeys.phase != .loaded { try? await Task.sleep(for: .milliseconds(250)) }
         if let j = app.journeys.selected { app.open(.tracking(j.id)) }
