@@ -1,5 +1,5 @@
 // The words of the new look (?look=13): the dictionaries of src/i18n, and what src/phrases.ts puts together from them.
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { phrases } from '../src/phrases.ts';
 
 let passed = 0, failed = 0;
@@ -36,6 +36,34 @@ says('IC 8', 'IC 8', 'IC 8', 'IC 8');
 says('your destination', 'Ihr Ziel', 'votre destination', own[2]['your destination']);
 says('Nobody wrote words for this', null, null, null);
 says('Change at the corner of nowhere, 3 min', null, null, null); // (never half translated)
+
+console.log('3. Readable');
+const css = (f: string) => readFileSync(new URL(`../${f}.css`, import.meta.url), 'utf8'), shell = css('shell');
+/** What a grey with some see-through gives on a ground, against that ground (WCAG). */
+const contrast = (ink: number[], ground: string) => {
+  const g = [1, 3, 5].map((i) => parseInt(ground.slice(i, i + 2), 16)), f = g.map((v, i) => ink[i] * ink[3] + v * (1 - ink[3]));
+  const light = (c: number[]) => ((l) => 0.2126 * l[0] + 0.7152 * l[1] + 0.0722 * l[2])(c.map((v) => (v / 255 <= 0.03928 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4)));
+  const [a, b] = [light(g), light(f)].sort((x, y) => y - x);
+  return (a + 0.05) / (b + 0.05);
+};
+const small = [...shell.matchAll(/--l-small: rgba\(([\d.,]+)\)/g)].map((m) => m[1].split(',').map(Number));
+ok('the second text in both appearances', small.length === 2, small);
+[['#FFFFFF', '#F6F6F6', '#EBEBEB'], ['#151515', '#212121', '#383838']].forEach((grounds, i) => grounds.forEach((g) => ok(`4.5:1 on ${g}`, contrast(small[i], g) >= 4.5, contrast(small[i], g))));
+for (const f of ['shell', 'now', 'search13', 'explore', 'trip', 'map13']) {
+  const px = [...css(f).matchAll(/([^{}]*data-look[^{}]*)\{([^{}]*)\}/g)].filter((m) => /font(-size)?:[^;]*\dpx/.test(m[2])).map((m) => m[1].trim());
+  ok(`${f}.css: letters grow with the browser's own size (rem, not px)`, px.length === 0, px);
+}
+
+console.log('4. No text of src/shell without words');
+/** A sentence or a word in quotes; a beginning ("As of ") counts when a key begins so. The names on the keys of a keyboard stay. */
+const KEYS = /^(?:Del|Esc|Backspace|Enter|Tab|Home|End|Space|Escape|(?:Arrow|Page)\w*)$/;
+const wordless = (src: string) => [...src.replace(/^\s*(?:\/\/|\/?\*|import ).*$/gm, '').replace(/\s\/\/ .*$/gm, '').replace(/console\.\w+\([^)]*\)/g, '').matchAll(/'((?:[^'\\\n]|\\.)*)'/g)]
+  .map((m) => m[1].replace(/\\'/g, "'")).filter((t) => /^[A-Z][a-z’]+(?:[ ,.’?…-]|$)/.test(t) && !KEYS.test(t))
+  .filter((t) => !own.every((o) => t in o || Object.keys(o).some((k) => k.startsWith(t.trim()) && / $| as of$|departures$|^As of$/.test(t))));
+ok('the search finds one', wordless("h('b', null, 'Nobody wrote this')").length === 1);
+const shellDir = new URL('../src/shell/', import.meta.url), files = readdirSync(shellDir).filter((f) => f.endsWith('.ts'));
+const none = files.flatMap((f) => wordless(readFileSync(new URL(f, shellDir), 'utf8')).map((t) => `${f}: ${t}`));
+ok(`${files.length} files`, none.length === 0, none);
 
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

@@ -23,7 +23,7 @@ export function ideaScreen(s: Suggestion, o: { data: Data; pick: Pick | undefine
   const line = facts(s, o.now()), tick = () => {
     const now = o.now(), t = isGone(s.travel, now) ? withoutTime(s.travel!) : s.travel, p = promise({ ...s, travel: t }, now), day = otherDay(s, now), by = takes(t);
     const word = day === null || !p?.leave ? null : dayWord(day, now);
-    when.replaceChildren(...(p ? [h('h2', null, word && h('span', null, word[0].toUpperCase() + word.slice(1)), word && ', ', h('span', null, p.leave ?? p.there))] : []),
+    when.replaceChildren(...(p ? [h('h2', null, word && h('span', null, word[0].toUpperCase() + word.slice(1)), word && ', ', h('span', null, word && p.leave ? p.leave[0].toLowerCase() + p.leave.slice(1) : p.leave ?? p.there))] : []),
       ...(p?.leave && by ? [h('p', null, way(by.minutes, by.by))] : []), ...(plainText(line) ? [h('p', null, ...nodes(line))] : []), ...(from ? [h('p', null, named(h('span', null, from)))] : []));
   };
   const actions = h('div', 'ex-actions', kBtn('ex-go', null, () => plan(s, data), icon('turn', 22), h('span', null, 'Directions')),

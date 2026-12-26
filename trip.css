@@ -58,7 +58,7 @@
 
 /* A line's sign */
 :root[data-look][data-trip] #journey .badge { min-width: 0; min-height: 24px; padding: 2px 8px; border-radius: var(--corner-6); corner-shape: var(--corner); font: 600 var(--type-15); }
-:root[data-look][data-trip] #journey .ride-line .badge { min-height: 31px; padding: 5px 8px; border-radius: var(--corner-8); font-size: 16px; line-height: 21px; }
+:root[data-look][data-trip] #journey .ride-line .badge { min-height: 31px; padding: 5px 8px; border-radius: var(--corner-8); font-size: 1rem; line-height: 1.3125rem; }
 :root[data-look][data-trip] #journey .expander .badge { min-height: 18px; padding: 1px 6px; font: 600 var(--type-12); }
 
 /* The steps: 54 for the time, 40 for the strip with its middle at 14, then the words */
@@ -68,9 +68,9 @@
 :root[data-look][data-trip] #journey .tl-ride > .tl-row { --p: 4px; }
 :root[data-look][data-trip] #journey .tl-ride > :is(.board, .turn) { --p: 9px; }
 :root[data-look][data-trip] #journey .tl-ride > .mid { --p: 3px; }
-:root[data-look][data-trip] #journey .tl-time { padding-inline: 0; align-items: center; font: 400 15px/22px var(--font); font-variant-numeric: tabular-nums; color: var(--l-small); }
+:root[data-look][data-trip] #journey .tl-time { padding-inline: 0; align-items: center; font: 400 0.9375rem/1.375rem var(--font); font-variant-numeric: tabular-nums; color: var(--l-small); }
 :root[data-look][data-trip] #journey .tl-time b { font-weight: 600; color: var(--l-ink); }
-:root[data-look][data-trip] #journey .tl-time small { font-size: 13px; line-height: 22px; }
+:root[data-look][data-trip] #journey .tl-time small { font-size: 0.8125rem; line-height: 1.375rem; }
 :root[data-look][data-trip] #journey .tl-time .delay { font: 600 var(--type-12); margin-top: -2px; }
 :root[data-look][data-trip] #journey .tl-name { padding-left: 6px; font: 400 var(--type-17); }
 :root[data-look][data-trip] #journey :is(.tl-name, .walk-sum) strong { font-weight: 600; }
@@ -86,10 +86,10 @@
 :root[data-look][data-trip] #journey .tl-row.mid .tl-stopdot { top: 11px; }
 :root[data-look][data-trip] #journey .tl-row.mid.via .tl-stopdot { left: 9.5px; top: 9.5px; width: 9px; height: 9px; }
 :root[data-look][data-trip] #journey .tl-row.mid { min-height: 0; color: var(--l-ink); }
-:root[data-look][data-trip] #journey .tl-row.mid .tl-name { font: 400 15px/22px var(--font); }
+:root[data-look][data-trip] #journey .tl-row.mid .tl-name { font: 400 0.9375rem/1.375rem var(--font); }
 :root[data-look][data-trip] #journey .tl-row.mid.via .tl-name { font-weight: 600; }
-:root[data-look][data-trip] #journey .tl-note { font: 400 15px/22px var(--font); color: var(--l-small); }
-:root[data-look][data-trip] #journey .tl-cue { font: 400 15px/calc(20px * var(--tz, 1)) var(--font); color: var(--l-small); }
+:root[data-look][data-trip] #journey .tl-note { font: 400 0.9375rem/1.375rem var(--font); color: var(--l-small); }
+:root[data-look][data-trip] #journey .tl-cue { font: 400 0.9375rem/calc(1.25rem * var(--tz, 1)) var(--font); color: var(--l-small); }
 :root[data-look][data-trip] #journey .tl-row.alight > .tl-name { padding: 8px 0 7px 6px; }
 :root[data-look][data-trip] #journey .tl-row.alight > .tl-time, :root[data-look][data-trip] #journey .tl-row.alight > .plat { padding-top: calc(8px + 20px * var(--tz, 1)); padding-bottom: 0; }
 :root[data-look][data-trip] #journey .tl-row.alight .tl-enddot { left: 5px; top: calc(10px + 20px * var(--tz, 1)); width: 18px; height: 18px; background: var(--trip-white); box-shadow: inset 0 0 0 3px var(--Lbar); }
@@ -161,7 +161,7 @@
 :root[data-look][data-trip] #journey .lad-name { font: 400 var(--type-15); }
 :root[data-look][data-trip] #journey .lad-name.plan { font: 600 var(--type-17); }
 :root[data-look][data-trip] #journey .lad-meta { font: 400 var(--type-15); color: var(--l-small); }
-:root[data-look][data-trip] #journey :is(.lad-row.mid, .lad-row.tail) :is(.lad-meta, .lad-only, .tl-time) { font-size: 13px; line-height: 18px; }
+:root[data-look][data-trip] #journey :is(.lad-row.mid, .lad-row.tail) :is(.lad-meta, .lad-only, .tl-time) { font-size: 0.8125rem; line-height: 1.125rem; }
 :root[data-look][data-trip] #journey .lad-row.fold .expander { padding: 0; }
 :root[data-look][data-trip] #journey .lad-jog { padding-left: calc(54px * var(--tz, 1)); }
 :root[data-look][data-trip] #journey .lad-jog path { stroke-width: 10px !important; }
@@ -211,7 +211,7 @@
 :root[data-look] .trip-bar { display: none; }
 :root[data-look][data-trip="page"] :is(.search-wrap, .locate-btn, .north-btn, .look-layers-btn, .map-foot, .j-pill) { visibility: hidden !important; pointer-events: none; }
 :root[data-look][data-trip="page"] .kj#journey { --trip-side: max(20px, calc((100vw - 720px) / 2)); left: 0; right: 0; width: auto; border-radius: 0; box-shadow: none; transition: none; overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: none; background: var(--l-page); }
-:root[data-look][data-trip="page"] .trip-bar { display: flex; flex: none; justify-content: space-between; position: sticky; top: 0; z-index: 3; padding: calc(env(safe-area-inset-top, 0px) + 12px) 16px 14px; pointer-events: none; }
+:root[data-look][data-trip="page"] .trip-bar { display: flex; flex: none; justify-content: space-between; position: sticky; top: 0; z-index: 3; padding: var(--s-top) var(--l-side) 14px; pointer-events: none; }
 :root[data-look][data-trip="page"] .trip-bar::before { content: ""; position: absolute; inset: 0; z-index: -1; background: linear-gradient(var(--l-page) 20%, color-mix(in srgb, var(--l-page) 72%, transparent) 60%, var(--l-page-0)); }
 :root[data-look] .trip-bar button { pointer-events: auto; border: 0; color: var(--l-ink); }
 :root[data-look][data-trip="page"] #journey .sheet-top { display: contents; }
@@ -231,6 +231,12 @@
 :root[data-look][data-trip="follow"] #journey .guide-title { font: 700 var(--type-34); overflow-wrap: anywhere; }
 :root[data-look] #journey .trip-way { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font: 400 var(--type-20); }
 :root[data-look] #journey .trip-sign { white-space: nowrap; }
+/* Letters of the browser's settings much larger than usual: the button to start gets a line of its own */
+:root[data-look][data-big-text] .trip-foot { flex-wrap: wrap; }
+:root[data-look][data-big-text] .trip-foot > .trip-go { flex: 1 0 100%; }
+:root[data-look].big-text #journey .expander { max-width: 100%; overflow-wrap: anywhere; }
+/* A time, a line and a duration stay in one piece (large letters may break) */
+:root[data-look]:not([data-big-text]) :is(#journey .jhead-times b, #journey .badge, .jt-times > span, .jt-dur, .jt .badge) { white-space: nowrap; }
 :root[data-look] #journey .trip-way b { font-variant-numeric: tabular-nums; }
 :root[data-look] #journey .trip-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; font: 400 var(--type-17); color: var(--l-small); font-variant-numeric: tabular-nums; }
 :root[data-look] #journey .trip-meta b { display: inline-block; color: var(--l-ink); }
@@ -241,7 +247,7 @@
 :root[data-look] #journey .trip-below .guide-next::before { display: none; }
 :root[data-look] #journey .trip-below .stop-name { font: inherit; color: inherit; }
 :root[data-look][data-trip="follow"] #journey .trouble .jrow-act.late { display: block; font: 700 var(--type-28); color: var(--l-alert); }
-:root[data-look][data-trip="follow"] #journey .trouble .jrow-act .badge { font-size: 19px; padding: 3px 9px; vertical-align: 3px; }
+:root[data-look][data-trip="follow"] #journey .trouble .jrow-act .badge { font-size: 1.1875rem; padding: 3px 9px; vertical-align: 3px; }
 :root[data-look][data-trip="follow"] #journey .jhead-rest { text-align: start; }
 :root[data-look][data-trip="follow"] #journey .jhead-stale { order: 3; margin-top: 8px; font: 400 var(--type-15); }
 :root[data-look][data-trip="follow"] #journey:not([data-detent="full"]) .sheet-body { overflow-y: auto; scrollbar-width: none; }
@@ -262,9 +268,9 @@
 :root[data-look] .j-pill .j-edit svg { stroke-width: 2; }
 :root[data-look] .j-pill .j-time { padding: 0; min-width: 0; }
 :root[data-look] .j-pill .j-time::after { content: ""; position: absolute; inset: 0 -5px; }
-:root[data-look] .j-pill .j-time b { font: 700 16px/21px var(--font); letter-spacing: 0; font-variant-numeric: tabular-nums; }
+:root[data-look] .j-pill .j-time b { font: 700 1rem/1.3125rem var(--font); letter-spacing: 0; font-variant-numeric: tabular-nums; }
 :root[data-look] .j-pill .j-bar { margin-inline: 10px; }
-:root[data-look] .j-pill .j-bar text { font: 600 11px/13px var(--font); letter-spacing: 0; }
+:root[data-look] .j-pill .j-bar text { font: 600 0.6875rem/0.8125rem var(--font); letter-spacing: 0; }
 :root[data-look] .j-pill .j-bar-way { fill: var(--l-small); }
 :root[data-look] .j-pill :is(.j-bar-now, .j-bar-halo) { fill: var(--l-accent); }
 :root[data-look] .j-pill .j-bar-now { stroke: var(--trip-white); }
@@ -285,15 +291,16 @@
 }
 /* On a desktop the journey is a column of its own over the map: nothing to pull, the map beside it goes along */
 @media (min-width: 1000px) {
-  :root[data-look] { --trip-w: 396px; --trip-in: 0px; --trip-gap: 12px; }
+  :root[data-look] { --trip-w: var(--l-column); --trip-in: 0px; --trip-gap: 12px; }
   :root[data-look][data-trip] :is(.search-wrap, .look-column, .look-edge.top) { display: none; }
-  :root[data-look][data-trip] .kj#journey { left: var(--content-left); top: 12px; width: var(--trip-w); overflow: hidden; border-radius: var(--corner-26); corner-shape: var(--corner); background: var(--l-page); box-shadow: inset 0 0 0 .5px var(--l-glass-line), var(--l-glass-shadow); transition: none; }
-  :root[data-look][data-trip="follow"] .kj#journey { top: 76px; }
-  :root[data-look][data-trip] .kj#jFoot { left: var(--content-left); width: var(--trip-w); bottom: 12px; padding: 14px 20px; }
+  :root[data-look][data-trip] .kj#journey { left: var(--content-left); top: var(--s-y); width: var(--trip-w); overflow: hidden; border-radius: var(--corner-28); corner-shape: var(--corner); background: var(--l-page); box-shadow: inset 0 0 0 .5px var(--l-glass-line), var(--l-glass-shadow); transition: none; }
+  :root[data-look][data-trip="follow"] .kj#journey { top: calc(var(--s-y) + 64px); }
+  :root[data-look][data-trip] .kj#jFoot { left: var(--content-left); width: var(--trip-w); bottom: var(--s-y); padding: 14px 20px; }
   :root[data-look][data-trip] #journey .sheet-handle { display: none; }
   :root[data-look][data-trip] #journey .sheet-head { padding-top: 20px; }
+  :root[data-look][data-trip="open"] #journey .sheet-head .trip-list { translate: 3px 1px; } /* its middle where the timetable's Back has it */
   :root[data-look][data-trip] #journey .sheet-body, :root[data-look][data-trip] #journey:not([data-detent="full"]) .sheet-body { margin-bottom: 0; overflow-y: auto; scrollbar-width: none; }
-  :root[data-look][data-trip="follow"] .j-pill.j-pill.j-pill, :root[data-look][data-trip="follow"] body:has(#journey[data-detent="full"]) .j-pill.j-pill { left: var(--content-left); right: auto; top: 12px; width: var(--trip-w); }
+  :root[data-look][data-trip="follow"] .j-pill.j-pill.j-pill, :root[data-look][data-trip="follow"] body:has(#journey[data-detent="full"]) .j-pill.j-pill { left: var(--content-left); right: auto; top: var(--s-y); width: var(--trip-w); }
 }
 @media (hover: hover) { :root[data-look] :is(.trip-round, .trip-soft, .trip-whole):hover { background: var(--l-chosen); } }
 @media (prefers-reduced-motion: reduce) { :root[data-look][data-trip] #journey .tl > li, :root[data-look][data-trip] #journey::before { transition: none; } }
