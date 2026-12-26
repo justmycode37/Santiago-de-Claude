@@ -44,6 +44,8 @@ final class LandmarkPart: WorldPart {
     nonisolated static let bundled: Files = { name in
         let p = name.split(separator: ".").map(String.init)
         guard p.count == 2 else { return nil }
+        // (the film of the tour is made outside the app: `TourFilmTests`)
+        if let folder = ProcessInfo.processInfo.environment["SANTIAGO_LANDMARKS"] { return try? Data(contentsOf: URL(filePath: folder).appending(path: name)) }
         return (Bundle.main.url(forResource: p[0], withExtension: p[1]) ?? Bundle.main.url(forResource: p[0], withExtension: p[1], subdirectory: "Landmarks")).flatMap { try? Data(contentsOf: $0, options: .alwaysMapped) }
     }
 
