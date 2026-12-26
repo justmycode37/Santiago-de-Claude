@@ -72,7 +72,7 @@ test('the live vehicles: on for who is new, as they were for who has settings, a
 test('the page itself names nothing of the new look but the switch, and main.ts starts the frame only with it', () => {
   const html = read('index.html');
   assert(!/data-look|shell\.css|look-shell/.test(html), 'index.html');
-  assert(/look13 \? undefined : home\.start\(\)/.test(read('src/main.ts')) && /if \(look13\) load\(import\.meta\.url, \(\) => import\('\.\/shell\/frame\.ts'\)\)/.test(read('src/main.ts')), 'main.ts');
+  assert(/look13 \? undefined : home\.start\(\)/.test(read('src/main.ts')) && /if \(look13\) void startFrame\(\)/.test(read('src/main.ts')), 'main.ts');
 });
 test('shell.css: each rule needs the switch, and the colours are in the first blocks only', () => {
   const css = read('shell.css').replace(/\/\*[\s\S]*?\*\//g, ''), selectors = [...css.matchAll(/(?:^|[{}])\s*([^{}@]+)\{/g)].map((m) => m[1].trim());
