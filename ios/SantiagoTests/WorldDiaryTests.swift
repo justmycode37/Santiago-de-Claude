@@ -126,52 +126,6 @@ struct WorldDiaryTests {
         #expect(Budget.due(screen: nil, asked: 0) == 1 / 60 && Budget.due(screen: 1 / 60, asked: 1 / 120) == 1 / 60)
     }
 
-    /// On a 120 Hz screen while the camera follows a vehicle at 60 Hz, world-driven asks wait past the mid-frame vsync
-    /// so they coalesce with the camera's next 60 Hz tick instead of waking MapLibre in between, while still drawing at 60 Hz if the vehicle pauses.
-    @Test func followingDoesNotAskInBetweenAt120Hz() {
-        var fp = FramePace()
-        let pace = 1.0 / 60.0
-        // Before any frame is drawn, or when unpaced (0) / 120 Hz under a finger, asks fire immediately.
-        let beforeDraw = fp.delay(at: 1.0, pace: pace)
-        #expect(beforeDraw == nil)
-        fp.drew(at: 1.0)
-        let unpaced = fp.delay(at: 1.001, pace: 0)
-        let fast = fp.delay(at: 1.001, pace: 1.0 / 120.0)
-        let immediate = fp.delay(at: 1.001, pace: pace, always: true)
-        #expect(unpaced == nil && fast == nil && immediate == nil)
-
-        // Simulate 1 second of 60 Hz camera following on a 120 Hz screen with continuous world animations asking 1 ms after every draw.
-        var midFrames = 0, coalesced = 0
-        for i in 0..<60 {
-            let t = 2.0 + Double(i) * pace
-            fp.drew(at: t)
-            let w1 = fp.delay(at: t + 0.001, pace: pace)
-            // Must defer past the 8.33 ms mid-vsync and before the 16.67 ms camera tick.
-            if let w1, w1 > 0 {
-                let fireAt = (t + 0.001) + w1 - t
-                if fireAt <= 1.0 / 120.0 || fireAt >= pace { midFrames += 1 }
-            } else {
-                midFrames += 1
-            }
-            // A second arrival 4 ms later is coalesced (returns 0, no extra timer or frame).
-            if fp.delay(at: t + 0.005, pace: pace) == 0 { coalesced += 1 }
-            // Camera draws on time at t + pace -> cancels the pending defer.
-            fp.drew(at: t + pace)
-            let cancelled = !fp.fire()
-            #expect(cancelled, "camera frame must cancel pending world defer")
-        }
-        #expect(midFrames == 0 && coalesced == 60)
-
-        // When the followed vehicle pauses at a station (no camera draw), the defer fires cleanly so animations keep running at 60 Hz.
-        fp.drew(at: 5.0)
-        let wait = fp.delay(at: 5.001, pace: pace)
-        #expect(wait != nil && wait! > 0.008 && wait! < 0.015)
-        let firstFire = fp.fire()
-        let secondFire = fp.fire()
-        #expect(firstFire, "paused vehicle still lets deferred world frame run at 60 Hz")
-        #expect(!secondFire, "fires once")
-    }
-
     /// Something that is not there at once: houses on their way.
     @MainActor private final class Slow: WorldPart {
         var isReady = false, isBare = false

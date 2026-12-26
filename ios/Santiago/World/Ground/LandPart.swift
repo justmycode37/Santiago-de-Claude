@@ -99,7 +99,7 @@ final class LandPart: WorldPart, WorldGround {
         // (what is wanted changes slowly: asked ten times a second, or when something came; predict only on frames that actually ask)
         let due = frame.time - asked > 0.1 || seen != store.version, isFull = frame.time - store.full < gpu.arena.pause
         let predicting = due && !isFull && !store.isEarlyFull
-        tree.choose(frame, error: finest * world.quality.error / 2, isLight: world.quality.isLight, slots: store.slots, empty: store.empty, allowPredict: predicting, essential: essentialLand, horizon: &world.horizon)
+        tree.choose(frame, error: finest * world.quality.error / 2, isLight: world.quality.isLight, slots: store.slots, empty: store.empty, allowPredict: predicting, essential: essentialLand)
         wishRects = nil
         store.used(tree.visited, gpu.ring.frame)
         slack = finest * world.quality.error / 2 * tree.strain / frame.focal
@@ -149,31 +149,26 @@ final class LandPart: WorldPart, WorldGround {
         guard pass == .solid, let pipeline, let cutPipeline, !tree.runs.isEmpty else { return }
         e.setFrontFacing(.counterClockwise)
         e.setVertexBuffer(world.gpu.ring.buffer, offset: uniforms, index: 2)
-        var lastBuf: ObjectIdentifier?
-        func drawRuns(_ wantCut: Bool, _ wantSkirt: Bool, _ pso: any MTLRenderPipelineState, _ cull: MTLCullMode) {
-            var set = false, last = -1
-            for r in tree.runs where r.isCut == wantCut && r.isSkirt == wantSkirt {
-                guard let place = store.places[r.place] else { continue }
-                if !set { e.setRenderPipelineState(pso); e.setCullMode(cull); set = true }
-                if last != r.uniform {
-                    last = r.uniform
-                    e.setVertexBufferOffset(uniforms + r.uniform * MemoryLayout<LandPlace>.stride, index: 2)
-                    let id = ObjectIdentifier(place.slice.buffer)
-                    if id == lastBuf {
-                        e.setVertexBufferOffset(place.slice.offset, index: 3)
-                    } else {
-                        lastBuf = id
-                        e.setVertexBuffer(place.slice.buffer, offset: place.slice.offset, index: 3)
-                    }
+        var last = -1, lastCut: Bool?, lastCull: MTLCullMode?, lastBuf: ObjectIdentifier?
+        for r in tree.runs {
+            guard let place = store.places[r.place] else { continue }
+            if lastCut != r.isCut { e.setRenderPipelineState(r.isCut ? cutPipeline : pipeline); lastCut = r.isCut }
+            let cull: MTLCullMode = r.isSkirt ? .none : .back
+            if lastCull != cull { e.setCullMode(cull); lastCull = cull }
+            if last != r.uniform {
+                last = r.uniform
+                e.setVertexBufferOffset(uniforms + r.uniform * MemoryLayout<LandPlace>.stride, index: 2)
+                let id = ObjectIdentifier(place.slice.buffer)
+                if id == lastBuf {
+                    e.setVertexBufferOffset(place.slice.offset, index: 3)
+                } else {
+                    lastBuf = id
+                    e.setVertexBuffer(place.slice.buffer, offset: place.slice.offset, index: 3)
                 }
-                e.drawIndexedPrimitives(type: .triangle, indexCount: r.count, indexType: place.short ? .uint16 : .uint32, indexBuffer: place.slice.buffer,
-                                        indexBufferOffset: place.slice.offset + place.triangles + r.first * (place.short ? 2 : 4))
             }
+            e.drawIndexedPrimitives(type: .triangle, indexCount: r.count, indexType: place.short ? .uint16 : .uint32, indexBuffer: place.slice.buffer,
+                                    indexBufferOffset: place.slice.offset + place.triangles + r.first * (place.short ? 2 : 4))
         }
-        drawRuns(false, false, pipeline, .back)
-        drawRuns(true, false, cutPipeline, .back)
-        drawRuns(false, true, pipeline, .none)
-        drawRuns(true, true, cutPipeline, .none)
         e.setCullMode(.none)
     }
 

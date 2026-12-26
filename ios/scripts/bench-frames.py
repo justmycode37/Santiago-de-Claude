@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Builds and runs the 3D frame benchmark harness across 6 camera paths, 5 dense static views,
-and 8 light+dark pixel-comparison places. Works locally or in CI (`only=frames`)."""
+and 8 light+dark pixel-comparison places. Works locally or in CI (`only=frames`).
+Exits non-zero when any frame budget, A/B regression check, or pixel parity check fails."""
 import argparse
 import json
 import os
@@ -12,7 +13,7 @@ import sys
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.environ.get("SANTIAGO_REPO", os.path.abspath(os.path.join(SCRIPT_DIR, "..", "..")))
 BENCH_SRC = os.path.join(SCRIPT_DIR, "bench-frames")
-SKIP_WORLD_MODEL = {"TunnelHeights.swift", "Traffic.swift", "VehicleModel.swift", "WorldLines.swift", "CablewayRide.swift"}
+SKIP_WORLD_MODEL = {"TunnelHeights.swift", "CablewayRide.swift"}
 
 
 def build_ref(work: str, tag: str, git_ref: str):
@@ -53,16 +54,25 @@ def build_ref(work: str, tag: str, git_ref: str):
         "Map/Model/MapBand.swift",
         "Map/Model/MapDolly.swift",
         "Map/Model/SignGround.swift",
+        "Map/Model/VehicleRoster.swift",
+        "Map/Model/VehicleMake.swift",
         "Live/Model/LiveGeo.swift",
     ]:
         sp = os.path.join(s_dir, rel)
         if os.path.exists(sp):
             shutil.copy2(sp, os.path.join(src_dir, os.path.basename(rel)))
 
+    # Lightweight enum shim so VehicleRoster/VehicleMake compile without pulling SwiftProtobuf + 465 KB generated protos.
+    open(os.path.join(src_dir, "BenchShims.swift"), "w").write(
+        "nonisolated enum Kante_V1_Mode: Int, Hashable, Sendable {\n"
+        "    case unspecified, rail, tram, metro, bus, boat, cableway, funicular, rack, lift, onDemand\n"
+        "}\n"
+    )
+
     world_root = os.path.join(s_dir, "World")
     for sub in sorted(os.listdir(world_root)):
         subp = os.path.join(world_root, sub)
-        if not os.path.isdir(subp) or sub in ("Model", "Traffic", "Lines"):
+        if not os.path.isdir(subp) or sub == "Model":
             continue
         for fn in sorted(os.listdir(subp)):
             if not fn.endswith(".swift") or fn in ("WorldLayer.swift", "WorldScenes.swift", "WorldRides.swift"):
@@ -93,26 +103,6 @@ def build_ref(work: str, tag: str, git_ref: str):
             _st.prepMs.append(_dt); _st.draws.append(context.calls - _c0); _st.tris.append(context.triangles - _tr0)
             benchPartStats[_k] = _st
         }""",
-        1,
-    )
-    wr = wr.replace(
-        "for p in parts where p !== context.ground { p.encode(pass, e, frame, context) }\n                if let g = context.ground as? any WorldPart { g.encode(pass, e, frame, context) }",
-        """for p in parts where p !== context.ground {
-                    let _e0 = benchCpuMs()
-                    p.encode(pass, e, frame, context)
-                    let _dt = benchCpuMs() - _e0, _k = String(describing: type(of: p))
-                    var _st = benchPartStats[_k] ?? BenchPartStat()
-                    if _st.encMs.count < _st.prepMs.count { _st.encMs.append(_dt) } else if !_st.encMs.isEmpty { _st.encMs[_st.encMs.count - 1] += _dt }
-                    benchPartStats[_k] = _st
-                }
-                if let g = context.ground as? any WorldPart {
-                    let _e0 = benchCpuMs()
-                    g.encode(pass, e, frame, context)
-                    let _dt = benchCpuMs() - _e0, _k = String(describing: type(of: g))
-                    var _st = benchPartStats[_k] ?? BenchPartStat()
-                    if _st.encMs.count < _st.prepMs.count { _st.encMs.append(_dt) } else if !_st.encMs.isEmpty { _st.encMs[_st.encMs.count - 1] += _dt }
-                    benchPartStats[_k] = _st
-                }""",
         1,
     )
     assert "for p in parts { p.encode(pass, e, frame, context) }" in wr
@@ -223,14 +213,7 @@ def med(vals):
     return statistics.median(vals) if vals else 0.0
 
 
-def p90(vals):
-    if not vals:
-        return 0.0
-    s = sorted(vals)
-    return s[min(len(s) - 1, int(round((len(s) - 1) * 0.90)))]
-
-
-def summarize(records, tags, mode, names, out):
+def summarize(records, tags, mode, names, out, args, failures):
     out.append(f"\n### {mode.upper()}S (median across rounds)\n")
     out.append("| Name | Side | cpu p50 / p90 / max | gpu p50 / p90 / max | draws p50 / max | tris p50 / max | ring KB | allocs p50 / max | late cpu>0.8 / >1.5 / gpu>3.5 / tot>8.33 |")
     out.append("|---|---|---:|---:|---:|---:|---:|---:|---:|")
@@ -246,16 +229,26 @@ def summarize(records, tags, mode, names, out):
             l15 = sum(r["lateCpu1_5"] for r in rs)
             lg35 = sum(r["lateGpu3_5"] for r in rs)
             lt8 = sum(r["lateTotal8_33"] for r in rs)
+            cpu_p50 = med([r["cpuP50"] for r in rs])
+            gpu_p50 = med([r["gpuP50"] for r in rs])
+            late_pct = (100.0 * lt8 / tot_f) if tot_f > 0 else 0.0
             out.append(
                 f"| **{name}** | `{tag}` | "
-                f"{med([r['cpuP50'] for r in rs]):.3f} / {med([r['cpuP90'] for r in rs]):.3f} / {med([r['cpuMax'] for r in rs]):.3f} ms | "
-                f"{med([r['gpuP50'] for r in rs]):.3f} / {med([r['gpuP90'] for r in rs]):.3f} / {med([r['gpuMax'] for r in rs]):.3f} ms | "
+                f"{cpu_p50:.3f} / {med([r['cpuP90'] for r in rs]):.3f} / {med([r['cpuMax'] for r in rs]):.3f} ms | "
+                f"{gpu_p50:.3f} / {med([r['gpuP90'] for r in rs]):.3f} / {med([r['gpuMax'] for r in rs]):.3f} ms | "
                 f"{int(med([r['drawsP50'] for r in rs]))} / {int(med([r['drawsMax'] for r in rs]))} | "
                 f"{int(med([r['trisP50'] for r in rs])):,} / {int(med([r['trisMax'] for r in rs])):,} | "
                 f"{med([r['ringBytesMax'] for r in rs]) / 1024:.0f} | "
                 f"{int(med([r['allocCountP50'] for r in rs]))} / {int(med([r['allocCountMax'] for r in rs]))} | "
-                f"{l08}/{tot_f} ({100*l08/tot_f:.1f}%) / {l15} / {lg35} / {lt8} |"
+                f"{l08}/{tot_f} ({100*l08/tot_f:.1f}%) / {l15} / {lg35} / {lt8} ({late_pct:.2f}%) |"
             )
+            if tag == tags[-1]:
+                if cpu_p50 > args.max_cpu_ms:
+                    failures.append(f"budget {mode}:{name} cpu p50 {cpu_p50:.3f} ms > {args.max_cpu_ms:.3f} ms")
+                if gpu_p50 > args.max_gpu_ms:
+                    failures.append(f"budget {mode}:{name} gpu p50 {gpu_p50:.3f} ms > {args.max_gpu_ms:.3f} ms")
+                if late_pct > args.max_late_pct:
+                    failures.append(f"budget {mode}:{name} late>8.33ms {late_pct:.2f}% > {args.max_late_pct:.2f}%")
         if len(tags) == 2 and by_tag.get(tags[0]) and by_tag.get(tags[1]):
             o, n = by_tag[tags[0]], by_tag[tags[1]]
             oc, nc = med([r["cpuP50"] for r in o]), med([r["cpuP50"] for r in n])
@@ -265,8 +258,12 @@ def summarize(records, tags, mode, names, out):
             out.append(
                 f"| **{name}** | **ratio (OLD/NEW)** | **{oc/nc if nc > 0 else 0:.2f}×** | **{og/ng if ng > 0 else 0:.2f}×** | **{od:.0f} → {nd:.0f}** | — | — | **{oa:.0f} → {na:.0f}** | — |"
             )
+            reg = 1.0 + args.max_regression_pct / 100.0
+            if nc > max(oc * reg, oc + 0.05):
+                failures.append(f"regression {mode}:{name} cpu p50 {oc:.3f} -> {nc:.3f} ms (+{100*(nc-oc)/max(oc,1e-6):.1f}%)")
+            if ng > max(og * reg, og + 0.05):
+                failures.append(f"regression {mode}:{name} gpu p50 {og:.3f} -> {ng:.3f} ms (+{100*(ng-og)/max(og,1e-6):.1f}%)")
 
-    # Per-part breakdown for the latest tag on the densest item
     last_tag = tags[-1]
     out.append(f"\n#### Per-part breakdown (`{last_tag}`, {mode}s, median across rounds)\n")
     out.append("| Scene | Part | prep p50 / p90 / max (ms) | enc p50 / p90 (ms) | draws p50 / max | tris p50 / max |")
@@ -287,7 +284,7 @@ def summarize(records, tags, mode, names, out):
             )
 
 
-def compare_pixels(tags, px_dir, places, out):
+def compare_pixels(tags, px_dir, places, out, args, failures):
     if len(tags) < 2:
         return
     base, other = tags[0], tags[1]
@@ -313,7 +310,13 @@ def compare_pixels(tags, px_dir, places, out):
                     sumd += d
                     if d > maxd:
                         maxd = d
-            out.append(f"| `{place}` | {look} | {diffs} / {npix} ({100*diffs/npix:.3f}%) | {maxd} | {sumd/npix:.4f} |")
+            diff_pct = 100.0 * diffs / npix
+            out.append(f"| `{place}` | {look} | {diffs} / {npix} ({diff_pct:.3f}%) | {maxd} | {sumd/npix:.4f} |")
+            if maxd > args.max_pixel_diff or diff_pct > args.max_pixel_pct:
+                failures.append(
+                    f"pixels {place} ({look}): {diffs}/{npix} ({diff_pct:.3f}%) differ, max channel diff {maxd} "
+                    f"(limits: diff<={args.max_pixel_diff}, pct<={args.max_pixel_pct}%)"
+                )
 
 
 def main():
@@ -325,6 +328,13 @@ def main():
     ap.add_argument("--rec", default=os.path.expanduser("~/Library/Caches/santiago-frame-bench/recorded-net"))
     ap.add_argument("--pixels", action="store_true")
     ap.add_argument("--summary", default="")
+    ap.add_argument("--max-cpu-ms", type=float, default=0.8, help="Main-thread CPU p50 budget per scene (ms)")
+    ap.add_argument("--max-gpu-ms", type=float, default=3.5, help="GPU p50 budget per scene (ms)")
+    ap.add_argument("--max-late-pct", type=float, default=0.2, help="Late-frame budget (>8.33 ms, %)")
+    ap.add_argument("--max-pixel-diff", type=int, default=0, help="Max allowed per-channel RGB diff in --pixels A/B")
+    ap.add_argument("--max-pixel-pct", type=float, default=0.0, help="Max allowed differing pixel percentage in --pixels A/B")
+    ap.add_argument("--max-regression-pct", type=float, default=10.0, help="Max allowed median CPU/GPU regression (%) vs --old")
+    ap.add_argument("--no-check", action="store_true", help="Report violations without returning non-zero exit code")
     args = ap.parse_args()
 
     os.makedirs(args.work, exist_ok=True)
@@ -363,15 +373,23 @@ def main():
             run_bin(bins[tag], ["--mode", "pixels", "--tag", tag, "--cache", cache_dir, "--rec", args.rec, "--out", px_dir])
 
     mtl = records[0]["mtlDevice"] if records else "unknown"
+    failures = []
     out = [f"## 3D Frame Benchmark ({args.rounds} alternating rounds) — `{mtl}`\n"]
     if args.old:
         out.append(f"- **OLD**: `{args.old}` | **NEW**: `{args.new}`\n")
     else:
         out.append(f"- **REF**: `{args.new}`\n")
-    summarize(records, tags, "path", path_names, out)
-    summarize(records, tags, "view", view_names, out)
+    summarize(records, tags, "path", path_names, out, args, failures)
+    summarize(records, tags, "view", view_names, out, args, failures)
     if args.pixels:
-        compare_pixels(tags, px_dir, place_names, out)
+        compare_pixels(tags, px_dir, place_names, out, args, failures)
+
+    if failures:
+        out.append("\n### VERDICT: FAIL\n")
+        for f in failures:
+            out.append(f"- {f}")
+    else:
+        out.append("\n### VERDICT: PASS\n")
 
     report = "\n".join(out) + "\n"
     print("\n" + report, flush=True)
@@ -380,6 +398,12 @@ def main():
         f.write(report)
     with open(os.path.join(args.work, "results.json"), "w") as f:
         json.dump(records, f, indent=2)
+
+    if failures and not args.no_check:
+        print(f"FrameBench FAILED ({len(failures)} checks broken):", file=sys.stderr)
+        for f in failures:
+            print(f"  - {f}", file=sys.stderr)
+        sys.exit(1)
 
 
 if __name__ == "__main__":

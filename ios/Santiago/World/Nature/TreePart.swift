@@ -117,8 +117,7 @@ final class TreePart: WorldPart {
         // Wait for land before queuing trees so Frame 1 does not grab slow seats ahead of terrain/buildings,
         // and fall back to `frame.shift` when the middle height is nil (matches BuildingPart) so drawn groves never vanish.
         let ground = world.height(at: frame.middle) ?? frame.shift
-        if let land, land.isThere, frame.rise > 0.01, frame.eye.z - frame.up(ground) < full { look(frame, world, ground, full, gpu.ring.frame) }
-        if seen.count > 1 { seen.sort { $0.away < $1.away } }
+        if let land, land.isThere, frame.rise > 0.01, frame.eye.z - frame.up(ground) < full { look(frame, ground, full, gpu.ring.frame) }
         var moving = false
         if let land { for s in seen { if let wait = settle(s, land.store, frame.time, gpu, feed) { world.soon(wait) } } }
 
@@ -192,7 +191,7 @@ final class TreePart: WorldPart {
     }
 
     /// The tiles within `reach` that may be on the screen: those that are there, and those to be loaded.
-    private func look(_ frame: WorldFrame, _ world: WorldContext, _ ground: Double, _ reach: Double, _ count: Int) {
+    private func look(_ frame: WorldFrame, _ ground: Double, _ reach: Double, _ count: Int) {
         let anchor = frame.anchor, eye = frame.eye, k = TreeGrid.key(anchor.place(SIMD2(eye.x, eye.y))), size = TreeGrid.rect(k)
         let across = max(1, Int((reach / (size.width / anchor.metre)).rounded(.up))), down = max(1, Int((reach / (size.height / anchor.metre)).rounded(.up)))
         let index = WorldIndex.app, treeDay = DatedSet.trees.now.day, hasPan = simd_length_squared(panDir) > 0.04
@@ -212,9 +211,7 @@ final class TreePart: WorldPart {
                 guard away < reach, frame.sees(low: a, high: b) else { continue }
                 if let g {
                     g.used = count
-                    if !world.horizon.isHidden(frame, low: a, high: b, minAway: away) {
-                        seen.append(Seen(grove: g, away: away, place: SIMD4(Float(west - eye.x), Float(north - eye.y), Float(w), Float(h))))
-                    }
+                    seen.append(Seen(grove: g, away: away, place: SIMD4(Float(west - eye.x), Float(north - eye.y), Float(w), Float(h))))
                 } else if !nothing.contains(key) {
                     let mid = (a + b) * 0.5
                     let side: Double

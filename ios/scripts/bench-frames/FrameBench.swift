@@ -195,7 +195,6 @@ func makePaths() -> [PathSpec] {
         // 6. Follow a train through Zürich: HB -> Hardbrücke -> Oerlikon at 60 Hz
         PathSpec(name: "follow", frames: 120, seedKeys: [0, 60, 119]) { i in
             let t = Double(i) / 119.0
-            // Curve from Zürich HB (47.3779, 8.5402) west to Hardbrücke (47.3852, 8.5177) then north-east to Oerlikon (47.4115, 8.5441)
             let lat: Double, lon: Double, brg: Double
             if t < 0.45 {
                 let u = t / 0.45
@@ -268,6 +267,66 @@ struct PathMetrics: Encodable {
     let parts: [PartSummary]
 }
 
+/// Deterministic lines (including a rail tunnel and a dashed transit line) so `LinePart`'s `.solid` (`gpu.behind`) and `.decal` passes are exercised in every scene.
+func benchLines(around center: CLLocationCoordinate2D) -> [LinePart.Line] {
+    let railCoords = (-6...6).map { i in LiveGeo.offset(center, east: Double(i) * 120, north: Double(i) * 18) }
+    let roadCoords = (-5...5).map { i in LiveGeo.offset(center, east: Double(i) * 25 - 60, north: Double(i) * 110) }
+    let rail = WorldLine(ways: [railCoords], trim: nil, tunnels: [0.35...0.60], on: .rail)
+    let road = WorldLine(ways: [roadCoords], trim: nil, tunnels: [], on: .road)
+    return [
+        LinePart.Line(way: rail) { _ in LinePart.Look(colour: SIMD4(0.18, 0.25, 0.55, 1), width: 6, dash: nil, isRound: true) },
+        LinePart.Line(way: road) { _ in LinePart.Look(colour: SIMD4(0.0, 0.45, 0.72, 1), width: 4, dash: [2, 1.5], isRound: true) },
+    ]
+}
+
+/// Builds one vehicle formation along the east axis at `(east, north, sea)` metres around `Traffic.zero`.
+@MainActor func makeCoaches(_ make: VehicleMake, east: Double, north: Double, sea: Double, colour: UInt32 = 0x2D327D) -> [Traffic.Coach] {
+    var x = east, out: [Traffic.Coach] = []
+    if make.looks.isEmpty {
+        for (i, len) in make.parts.enumerated() {
+            var c = Traffic.Coach(rear: SIMD3(Float(x), Float(north), Float(sea)), width: Float(make.width), front: SIMD3(Float(x + len), Float(north), Float(sea)), height: 3.6,
+                                  colour: Traffic.colour(colour, 1), flags: 0, before: 0.7)
+            if i == make.parts.count - 1 { c.flags |= Traffic.Coach.cabFront } else { c.link = Float(make.gap) }
+            if i == 0 { c.flags |= make.cabs == 2 ? Traffic.Coach.cabRear | Traffic.Coach.tail : Traffic.Coach.tail }
+            out.append(c)
+            x += len + make.gap
+        }
+        return out
+    }
+    for (i, l) in make.looks.enumerated() {
+        var c = Traffic.Coach(rear: SIMD3(Float(x), Float(north), Float(sea)), width: Float(l.width), front: SIMD3(Float(x + make.parts[i]), Float(north), Float(sea)), height: Float(l.height),
+                              colour: Traffic.colour(colour, 1), flags: Traffic.Coach.model(l), before: 0.7)
+        if i == make.looks.count - 1 { c.flags |= Traffic.Coach.cabFront } else if l.isJoined { c.link = Float(make.gap) }
+        if i == 0 { c.flags |= make.cabs == 2 ? Traffic.Coach.cabRear | Traffic.Coach.tail : Traffic.Coach.tail }
+        out.append(c)
+        x += make.parts[i] + make.gap
+    }
+    return out
+}
+
+nonisolated struct VehicleResources: Sendable {
+    let roster: VehicleRoster?
+    let files: TrafficModels.Files
+    let makes: [VehicleMake]
+
+    init(repoRoot: URL) {
+        let dir = repoRoot.appending(path: "ios/Santiago/Resources/Vehicles")
+        let loadedRoster: VehicleRoster? = {
+            guard let v = try? Data(contentsOf: dir.appending(path: "vehicles.json")),
+                  let f = try? Data(contentsOf: dir.appending(path: "fleet.json")) else { return nil }
+            return try? VehicleRoster(vehicles: v, fleet: f)
+        }()
+        self.roster = loadedRoster
+        self.files = { name in try? Data(contentsOf: dir.appending(path: "\(name).svm"), options: .alwaysMapped) }
+        if let r = loadedRoster {
+            let picked = r.formations.filter { (r.make($0)?.length ?? 999) < 160 }.enumerated().filter { $0.offset % 13 == 0 }.prefix(8).compactMap { r.make($0.element) }
+            self.makes = picked.isEmpty ? [VehicleMake(parts: [22, 22, 22], width: 2.9, cabs: 2, gap: 0.8)] : picked
+        } else {
+            self.makes = [VehicleMake(parts: [22, 22, 22], width: 2.9, cabs: 2, gap: 0.8)]
+        }
+    }
+}
+
 @MainActor final class FrameHarness {
     let device: any MTLDevice
     let queue: any MTLCommandQueue
@@ -282,9 +341,13 @@ struct PathMetrics: Encodable {
     let stops: StationPart
     let buildings: BuildingPart
     let trees: TreePart
+    let lines: LinePart
+    let traffic: TrafficPart
     let names: NamePart
+    let vehicles: VehicleResources
+    private let trafficState = Traffic()
 
-    init(feed: TileFeed, isDark: Bool = false) async throws {
+    init(feed: TileFeed, vehicles: VehicleResources, isDark: Bool = false) async throws {
         guard let dev = MTLCreateSystemDefaultDevice(),
               let q = dev.makeCommandQueue(),
               let r = WorldRenderer(device: dev, feed: feed) else {
@@ -301,6 +364,7 @@ struct PathMetrics: Encodable {
         self.picture = makeTex(.bgra8Unorm, .shared)
         self.depth = makeTex(.depth32Float_stencil8, .private)
         self.renderer = r
+        self.vehicles = vehicles
         self.land = LandPart(pictures: 64 << 20)
         self.landmarks = LandmarkPart()
         self.bridges = BridgePart()
@@ -310,14 +374,21 @@ struct PathMetrics: Encodable {
         self.stops = StationPart.stops(alpha)
         self.buildings = BuildingPart(stations: { BuildingPart.bundled() })
         self.trees = TreePart()
+        self.lines = LinePart()
+        let roster = vehicles.roster
+        self.traffic = TrafficPart(roster: { roster }, files: vehicles.files)
         self.names = NamePart()
 
-        r.fades = false
+        r.fades = true
         r.keepsUp = false
-        r.context.isCalm = true
+        r.context.isCalm = false
         r.context.look = isDark ? .dark : .light
+        r.covering = { [weak r] all in
+            if !all { DispatchQueue.main.async { r?.drawn(whole: true) } }
+        }
         r.start(room: Budget.calls)
 
+        // Exact app part order from `WorldParts.add` + `WorldLayer`.
         r.add(land)
         r.add(landmarks)
         r.add(bridges)
@@ -326,10 +397,35 @@ struct PathMetrics: Encodable {
         r.add(stops)
         r.add(buildings)
         r.add(trees)
+        r.add(lines)
+        r.add(traffic)
+        traffic.blend = { [weak r] in r?.blend ?? 0 }
         r.add(names)
 
         for _ in 0..<2000 where !r.isBuilt { try await Task.sleep(for: .milliseconds(5)) }
         precondition(r.isBuilt && r.troubles.isEmpty, "World build failed: \(r.troubles)")
+    }
+
+    func setLines(around center: CLLocationCoordinate2D) {
+        lines.lines = benchLines(around: center)
+    }
+
+    func updateTraffic(around center: CLLocationCoordinate2D, phase: Double) {
+        let baseSea = land.height(at: center) ?? 500
+        trafficState.begin(round: center)
+        let makes = vehicles.makes
+        let palette: [UInt32] = [0x2D327D, 0xEB0000, 0x0066B3, 0xF5B800]
+        for i in 0..<12 {
+            let make = makes[i % makes.count]
+            let row = Double(i / 3) - 1.5, col = Double(i % 3) - 1.0
+            let drift = ((phase * 4.5 + Double(i) * 23).truncatingRemainder(dividingBy: 360)) - 180
+            let east = col * 140 + drift * 0.5
+            let north = row * 85 + 20
+            let pt = LiveGeo.offset(center, east: east, north: north)
+            let sea = land.height(at: pt) ?? baseSea
+            trafficState.add(makeCoaches(make, east: east, north: north, sea: sea, colour: palette[i % palette.count]))
+        }
+        traffic.drive(trafficState)
     }
 
     struct Sample {
@@ -382,6 +478,9 @@ struct PathMetrics: Encodable {
             && bridges.numbers.making == 0
             && stations.numbers.coming == 0 && stops.numbers.coming == 0
             && trees.numbers.placed == trees.numbers.seen
+            && lines.isSettled
+            && !traffic.models.isMoving
+            && traffic.models.kinds.allSatisfy { $0.state != .loading && $0.state != .copying }
             && names.isSettled
     }
 
@@ -390,16 +489,17 @@ struct PathMetrics: Encodable {
         var q = 0
         while CACurrentMediaTime() - t0 < maxSeconds {
             _ = await drawOnce(camera)
+            let blendReady = camera.pitch <= WorldFrame.flat ? renderer.blend == 0 : renderer.blend == 1
             let quiet = allowPartial
-                ? (!renderer.context.feed.isBusy && !land.isAtWork && bridges.numbers.making == 0 && stations.numbers.coming == 0 && stops.numbers.coming == 0 && names.isSettled)
-                : (renderer.isWhole && allSettled() && renderer.context.pause == nil)
+                ? (blendReady && !renderer.context.feed.isBusy && !land.isAtWork && bridges.numbers.making == 0 && stations.numbers.coming == 0 && stops.numbers.coming == 0 && lines.isSettled && !traffic.models.isMoving && names.isSettled)
+                : (blendReady && renderer.isWhole && allSettled() && renderer.context.pause == nil)
             if quiet {
                 q += 1
                 if q >= 4 { break }
             } else {
                 q = 0
             }
-            try await Task.sleep(for: .milliseconds(5))
+            try await Task.sleep(for: .milliseconds(16))
         }
     }
 
@@ -447,17 +547,22 @@ func waitForDiskFlush(folder: URL) async throws {
 
 @MainActor func measureSequence(
     tag: String, mode: String, round: Int, name: String,
-    cameras: [MapCamera], warmup: [MapCamera], cacheFolder: URL, fetch: @escaping TileFeed.Fetch
+    cameras: [MapCamera], warmup: [MapCamera], cacheFolder: URL, vehicles: VehicleResources, fetch: @escaping TileFeed.Fetch
 ) async throws -> PathMetrics {
     let feed = TileFeed(folder: cacheFolder, fetch: fetch)
-    let h = try await FrameHarness(feed: feed)
+    let h = try await FrameHarness(feed: feed, vehicles: vehicles)
+    let anchor = warmup.first?.middle ?? cameras[0].middle
+    h.setLines(around: anchor)
     // Pre-warm all keyframes into GPU memory so we measure steady-state rendering + dynamic camera movement.
-    for cam in warmup { try await h.settle(at: cam, maxSeconds: 4.0, allowPartial: true) }
-    // Position cleanly at frame 0 before measuring.
-    if let first = cameras.first, first.pitch > 0 {
-        try await h.settle(at: first, maxSeconds: 3.0, allowPartial: true)
-        try await Task.sleep(for: .milliseconds(150))
-        for _ in 0..<3 { _ = await h.drawOnce(first) }
+    for cam in warmup { try await h.settle(at: cam, maxSeconds: 5.0, allowPartial: true) }
+    h.updateTraffic(around: anchor, phase: 0)
+    // Position cleanly at frame 0 (including waiting for vehicle models & fades) before measuring.
+    if let first = cameras.first {
+        try await h.settle(at: first, maxSeconds: 4.0, allowPartial: true)
+        if first.pitch > WorldFrame.flat {
+            try await Task.sleep(for: .milliseconds(300))
+            for _ in 0..<3 { _ = await h.drawOnce(first) }
+        }
     }
     h.renderer.benchResetParts()
 
@@ -465,7 +570,8 @@ func waitForDiskFlush(folder: URL) async throws {
     var draws: [Int] = [], tris: [Int] = [], rings: [Int] = [], ups: [Int] = [], acs: [Int] = [], abs_: [Int] = []
     cpus.reserveCapacity(cameras.count); walls.reserveCapacity(cameras.count); gpus.reserveCapacity(cameras.count)
 
-    for cam in cameras {
+    for (idx, cam) in cameras.enumerated() {
+        if mode == "path" { h.updateTraffic(around: cam.middle, phase: Double(idx)) }
         let s = await h.drawOnce(cam, measureAllocs: true)
         cpus.append(s.cpuMs); walls.append(s.wallMs); gpus.append(s.gpuMs)
         draws.append(s.draws); tris.append(s.tris); rings.append(s.ringBytes); ups.append(s.uploadBytes)
@@ -527,6 +633,7 @@ func waitForDiskFlush(folder: URL) async throws {
         GroundDrawing.folder = repoRoot.appending(path: "ios/Santiago/Resources/Data/Map")
         await WorldIndex.app?.warm()
         precondition(WorldIndex.app != nil && LandOverview.app != nil && BridgeFile.app() != nil && StationFile.bundled() != nil)
+        let vehicles = VehicleResources(repoRoot: repoRoot)
 
         let paths = makePaths().filter { filter.isEmpty || $0.name == filter }
         let views = makeDenseViews().filter { filter.isEmpty || $0.name == filter }
@@ -542,7 +649,7 @@ func waitForDiskFlush(folder: URL) async throws {
                 let d = cacheRoot.appending(path: "path-\(p.name)")
                 try? FileManager.default.removeItem(at: d)
                 let feed = TileFeed(folder: d, fetch: liveFetch)
-                let h = try await FrameHarness(feed: feed)
+                let h = try await FrameHarness(feed: feed, vehicles: vehicles)
                 for kf in p.seedKeys { try await h.settle(at: p.cameraAt(kf), maxSeconds: 12.0) }
                 h.renderer.end()
                 try await waitForDiskFlush(folder: d)
@@ -552,7 +659,7 @@ func waitForDiskFlush(folder: URL) async throws {
                 let d = cacheRoot.appending(path: "view-\(v.name)")
                 try? FileManager.default.removeItem(at: d)
                 let feed = TileFeed(folder: d, fetch: liveFetch)
-                let h = try await FrameHarness(feed: feed)
+                let h = try await FrameHarness(feed: feed, vehicles: vehicles)
                 try await h.settle(at: v.camera, maxSeconds: 12.0)
                 h.renderer.end()
                 try await waitForDiskFlush(folder: d)
@@ -572,7 +679,7 @@ func waitForDiskFlush(folder: URL) async throws {
                 try FileManager.default.copyItem(at: cacheRoot.appending(path: "path-\(p.name)"), to: d)
                 let cams = (0..<p.frames).map { p.cameraAt($0) }
                 let warm = p.seedKeys.map { p.cameraAt($0) }
-                let m = try await measureSequence(tag: tag, mode: "path", round: round, name: p.name, cameras: cams, warmup: warm, cacheFolder: d, fetch: recFetch)
+                let m = try await measureSequence(tag: tag, mode: "path", round: round, name: p.name, cameras: cams, warmup: warm, cacheFolder: d, vehicles: vehicles, fetch: recFetch)
                 print("JSON " + String(data: try enc.encode(m), encoding: .utf8)!)
             }
 
@@ -586,7 +693,7 @@ func waitForDiskFlush(folder: URL) async throws {
                 let d = tmp.appending(path: v.name)
                 try FileManager.default.copyItem(at: cacheRoot.appending(path: "view-\(v.name)"), to: d)
                 let cams = Array(repeating: v.camera, count: 60)
-                let m = try await measureSequence(tag: tag, mode: "view", round: round, name: v.name, cameras: cams, warmup: [v.camera], cacheFolder: d, fetch: recFetch)
+                let m = try await measureSequence(tag: tag, mode: "view", round: round, name: v.name, cameras: cams, warmup: [v.camera], cacheFolder: d, vehicles: vehicles, fetch: recFetch)
                 print("JSON " + String(data: try enc.encode(m), encoding: .utf8)!)
             }
 
@@ -602,13 +709,12 @@ func waitForDiskFlush(folder: URL) async throws {
                 for v in places {
                     let d = tmp.appending(path: "\(v.name)-\(look)")
                     let feed = TileFeed(folder: d, fetch: recFetch)
-                    let h = try await FrameHarness(feed: feed, isDark: isDark)
+                    let h = try await FrameHarness(feed: feed, vehicles: vehicles, isDark: isDark)
+                    h.setLines(around: v.camera.middle)
                     try await h.settle(at: v.camera, maxSeconds: 25.0)
-                    let flatCam = MapCamera(middle: v.camera.middle, zoom: v.camera.zoom, pitch: 0, bearing: v.camera.bearing, size: v.camera.size)
-                    for _ in 0..<6 where h.renderer.blend > 0 { _ = await h.drawOnce(flatCam) }
-                    h.stations.shrink(); h.stops.shrink()
-                    try await h.settle(at: v.camera, maxSeconds: 8.0)
-                    try await Task.sleep(for: .milliseconds(450))
+                    h.updateTraffic(around: v.camera.middle, phase: 0)
+                    try await h.settle(at: v.camera, maxSeconds: 10.0)
+                    try await Task.sleep(for: .milliseconds(550))
                     for _ in 0..<4 { _ = await h.drawOnce(v.camera) }
                     let px = h.pixelBytes()
                     let hash = SHA256.hash(data: px).map { String(format: "%02x", $0) }.joined()

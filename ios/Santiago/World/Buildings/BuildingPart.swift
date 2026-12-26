@@ -5,9 +5,7 @@ import simd
 /// swisstopo's buildings: real walls and roofs, at their true height, to scale.
 final class BuildingPart: WorldPart {
     let store: BuildingStore
-    private var solid: (any MTLRenderPipelineState)?, fading: (any MTLRenderPipelineState)?
-    private var solidSat: (any MTLRenderPipelineState)?, fadingSat: (any MTLRenderPipelineState)?
-    private var canopy: (any MTLRenderPipelineState)?, cover: (any MTLRenderPipelineState)?, shadow: (any MTLRenderPipelineState)?
+    private var solid: (any MTLRenderPipelineState)?, fading: (any MTLRenderPipelineState)?, canopy: (any MTLRenderPipelineState)?, cover: (any MTLRenderPipelineState)?, shadow: (any MTLRenderPipelineState)?
     private weak var world: WorldContext?
     private var source: Int?, gpu: WorldGPU?, replacings = 0, asked = -Double.infinity
 
@@ -17,10 +15,6 @@ final class BuildingPart: WorldPart {
     init(sets: BuildingSets = .last(), stations: @escaping @Sendable () -> StationBuildings? = { nil }) {
         store = BuildingStore(sets: sets)
         self.stations = stations
-        batcher.onInstalled = { [weak self] in
-            self?.isStale = true
-            self?.layoutDirty = true
-        }
     }
 
     /// The app's own list of the stations' buildings.
@@ -32,11 +26,10 @@ final class BuildingPart: WorldPart {
     func build(_ gpu: WorldGPU) async throws {
         async let had = Self.read(stations)
         let l = try await gpu.library(GroundShader.source + BuildingShader.source)
-        async let solid = gpu.pipeline(l, "buildingLitVertex", "buildingLitFragment"), fading = gpu.pipeline(l, "buildingLitVertex", "buildingLitFading")
-        async let solidSat = gpu.pipeline(l, "buildingVertex", "buildingFragment"), fadingSat = gpu.pipeline(l, "buildingVertex", "buildingFading")
+        async let solid = gpu.pipeline(l, "buildingVertex", "buildingFragment"), fading = gpu.pipeline(l, "buildingVertex", "buildingFading")
         async let canopy = gpu.pipeline(l, "canopyVertex", "canopyFragment"), shadow = gpu.pipeline(l, "canopyShadowVertex", "canopyShadowFragment", blend: .over)
         async let cover = gpu.pipeline(l, "canopyVertex", "canopyCover", blend: .unseen)
-        (self.solid, self.fading, self.solidSat, self.fadingSat, self.canopy, self.cover, self.shadow) = try await (solid, fading, solidSat, fadingSat, canopy, cover, shadow)
+        (self.solid, self.fading, self.canopy, self.cover, self.shadow) = try await (solid, fading, canopy, cover, shadow)
         store.stations = await had
         self.gpu = gpu
     }
@@ -56,22 +49,11 @@ final class BuildingPart: WorldPart {
     private var needsWish = true
     var isReady: Bool { !misses && !needsWish }
     /// `low`: how much of their height the houses still lack.
-    private struct Draw { var cell: StandingCell, level: BuildingLevel, shown: Float, low: Float = 0, hasCanopy: Bool = false, away: Double = 0 }
-    private struct BatchDraw { var batch: BuildingBatcher.Ready, away: Double }
+    private struct Draw { var cell: StandingCell, level: BuildingLevel, shown: Float, low: Float = 0 }
     private var draws: [Draw] = []
-    private var batchDraws: [BatchDraw] = []
-    private var canopyDraws: [Draw] = []
-    private let batcher = BuildingBatcher()
-    /// True whenever cell membership, LOD assignments, fades, or installed super-cells changed and `batcher.collect` must refresh cached draw groups.
-    private var layoutDirty = true
-    private var hadMovingUnbatched = false
-    /// Reusable scratch buffers so steady frames allocate nothing.
+    /// Reusable scratch buffers so steady frames allocate nothing in `choose`.
     private var seenScratch: [(away: Double, triangles: SIMD4<Int32>)] = []
     private var nearScratch: [Double] = []
-    private var batchScratch: [BuildingBatcher.Ready] = []
-    private var unbatchedScratch: [StandingCell] = []
-    private var batchedCanopyScratch: [(cell: StandingCell, level: BuildingLevel)] = []
-    private var groupAwayScratch: [BuildingBatch.Key: Double] = [:]
 
     func prepare(_ frame: WorldFrame, _ world: WorldContext) -> Bool {
         self.world = world
@@ -84,10 +66,9 @@ final class BuildingPart: WorldPart {
                 let now = ProcessInfo.processInfo.systemUptime
                 if !store.put(key, blob, gpu, now: now) { (full, gpu.arena.isRefused) = (now, true) }
                 isStale = true
-                layoutDirty = true
             }
         }
-        if replacings != world.replacings { (replacings, store.replacing, layoutDirty) = (world.replacings, world.replacing, true) }
+        if replacings != world.replacings { (replacings, store.replacing) = (world.replacings, world.replacing) }
         // (no room a while ago: now there may be some)
         if full > -.infinity, now - full > gpu.arena.pause { (full, isStale) = (-.infinity, true) }
         let anchor = SIMD2(frame.anchor.x, frame.anchor.y)
@@ -96,82 +77,31 @@ final class BuildingPart: WorldPart {
         let has = cameraMoved || quality != world.quality || reserve != after(world)
         var waits = has || isStale
         // (ten times a second is often enough; in between the same cells are drawn from where the camera is)
-        if waits, now - (chosen?.at ?? -1) >= 0.1 { choose(frame, world); layoutDirty = true; waits = true } else {
+        if waits, now - (chosen?.at ?? -1) >= 0.1 { choose(frame, world); waits = true } else {
             if isWishing { wish(frame, world) }
             if waits, !has { world.soon(0.1); waits = false }
         }
 
         draws.removeAll(keepingCapacity: true)
-        batchDraws.removeAll(keepingCapacity: true)
-        canopyDraws.removeAll(keepingCapacity: true)
         var moving = false, triangles = 0, calls = 0
-
-        if layoutDirty {
-            layoutDirty = false
-            batcher.collect(
-                cells: store.cells, now: now, replacings: replacings, gpu: gpu, feed: feed,
-                outBatches: &batchScratch, outUnbatched: &unbatchedScratch, outCanopyFromBatched: &batchedCanopyScratch
-            )
-        } else {
-            let frameNum = gpu.ring.frame
-            for b in batchScratch { b.usedFrame = frameNum }
-        }
-        for b in batchScratch {
-            let box = b.box(frame)
-            guard frame.sees(low: box.low, high: box.high) else { continue }
-            let away = simd_distance(simd_clamp(frame.eye, box.low, box.high), frame.eye)
-            guard !world.horizon.isHidden(frame, low: box.low, high: box.high, minAway: away) else { continue }
-            batchDraws.append(BatchDraw(batch: b, away: away))
-            calls += 1
-            triangles += b.triangles
-        }
-        for item in batchedCanopyScratch {
-            let c = item.cell, box = c.box(frame)
-            guard frame.sees(low: box.low, high: box.high), !world.horizon.isHidden(frame, low: box.low, high: box.high, minAway: c.away) else { continue }
-            var canopyCalls = 0
-            for has in c.canopies where has { canopyCalls += 3 }
-            calls += canopyCalls
-            canopyDraws.append(Draw(cell: c, level: item.level, shown: 1, low: 0, hasCanopy: true, away: c.away))
-        }
-        for c in unbatchedScratch {
+        for c in store.cells.values {
             if c.fade.isGone(now) { continue }
             let changes = c.fade.isMoving(now)
             moving = moving || changes
             let box = c.box(frame)
-            guard frame.sees(low: box.low, high: box.high), !world.horizon.isHidden(frame, low: box.low, high: box.high, minAway: c.away) else { continue }
+            guard frame.sees(low: box.low, high: box.high) else { continue }
             let t = Float(c.fade.share(now))
-            var each = c.parts.count, hasCanopy = false
-            for has in c.canopies where has { each += 3; hasCanopy = true }
+            let each = c.canopies.reduce(c.parts.count) { $0 + ($1 ? 3 : 0) }
             if let l = c.fade.level {
                 let new = c.fade.coming(now, isCalm: world.isCalm)
                 calls += each
-                let d = Draw(cell: c, level: l, shown: Float(new.shown), low: Float(new.low), hasCanopy: hasCanopy, away: c.away)
-                draws.append(d)
-                if hasCanopy { canopyDraws.append(d) }
+                draws.append(Draw(cell: c, level: l, shown: Float(new.shown), low: Float(new.low)))
                 triangles += Int(c.triangles[l.rawValue])
             }
-            if changes, let l = c.fade.before {
-                calls += each
-                let d = Draw(cell: c, level: l, shown: t - 1, hasCanopy: hasCanopy, away: c.away)
-                draws.append(d)
-                if hasCanopy { canopyDraws.append(d) }
-                triangles += Int(c.triangles[l.rawValue])
-            }
+            if changes, let l = c.fade.before { calls += each; draws.append(Draw(cell: c, level: l, shown: t - 1)); triangles += Int(c.triangles[l.rawValue]) }
         }
-        // When a fading unbatched cell settles, refresh groups on the next frame so it joins its super-cell.
-        if hadMovingUnbatched && !moving { layoutDirty = true }
-        hadMovingUnbatched = moving
-        // Sort solid draws front-to-back for early-Z / TBDR HSR rejection.
-        if batchDraws.count > 1 { batchDraws.sort { $0.away < $1.away } }
-        if draws.count > 1 { draws.sort { $0.away < $1.away } }
         // (once more for what is under roofs, `cover`)
-        if world.vehicles > 0 {
-            for d in canopyDraws {
-                for i in d.cell.parts.indices where d.cell.canopies[i] {
-                    triangles += Int(d.cell.span(d.cell.parts[i], d.level).count) / 3
-                }
-            }
-        }
+        if world.vehicles > 0 { for d in draws where d.cell.canopies.contains(true) { for (p, has) in zip(d.cell.parts, d.cell.canopies) where has { triangles += Int(d.cell.span(p, d.level).count) / 3 } } }
         world.triangles += triangles
         world.calls += calls
         // (a level that was due during another change comes after it)
@@ -186,8 +116,7 @@ final class BuildingPart: WorldPart {
         asked = now
         guard let new = await BuildingSets.ask(fetch), new != store.sets, let gpu else { return }
         if let source { moved = source }
-        (source, isStale, misses, needsWish, layoutDirty) = (nil, true, true, true, true)
-        batcher.invalidate(gpu)
+        (source, isStale, misses, needsWish) = (nil, true, true, true)
         store.move(to: new, gpu)
     }
 
@@ -209,31 +138,14 @@ final class BuildingPart: WorldPart {
         let isLoading = world.feed.isBusy
         seenScratch.removeAll(keepingCapacity: true)
         nearScratch.removeAll(keepingCapacity: true)
-        groupAwayScratch.removeAll(keepingCapacity: true)
         for c in store.cells.values {
             let box = c.box(frame)
             c.away = simd_distance(simd_clamp(frame.eye, box.low, box.high), frame.eye)
             // (also those that are left out for being too many: there may be room for them again)
             guard frame.sees(low: box.low, high: box.high) else { continue }
-            if c.away <= reach {
-                if let l = c.fade.level, !c.fade.isMoving(now), BuildingBatch.isBatchable(l) {
-                    let bk = BuildingBatch.key(for: c.key, lod: l)
-                    if let ready = batcher.batches[bk], ready.replacings == replacings, ready.memberSet.contains(c.key) {
-                        if let prev = groupAwayScratch[bk] {
-                            if c.away < prev { groupAwayScratch[bk] = c.away }
-                        } else {
-                            groupAwayScratch[bk] = c.away
-                        }
-                    } else {
-                        nearScratch.append(c.away)
-                    }
-                } else {
-                    nearScratch.append(c.away)
-                }
-            }
+            if c.away <= reach { nearScratch.append(c.away) }
             if !c.fade.isGone(now) { seenScratch.append((c.away, c.triangles)) }
         }
-        for (_, away) in groupAwayScratch { nearScratch.append(away) }
         crowd = BuildingDetail.within(&nearScratch, most: max(80, world.quality.calls - world.calls - reserve), now: crowd)
         // (the land and the landmarks are counted by now; the trees come after)
         let most = max(100_000, min(Budget.triangles.buildings, Budget.triangles.all - Budget.triangles.trees - world.triangles))
@@ -269,11 +181,10 @@ final class BuildingPart: WorldPart {
     // MARK: Drawn
 
     func encode(_ pass: WorldPass, _ e: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ world: WorldContext) {
-        let isSat = world.look.satellite
         switch pass {
-        case .solid: if let p = isSat ? solidSat : solid { faces(e, frame, p, fading: false) }
+        case .solid: if let solid { faces(e, frame, solid, fading: false) }
         case .fading:
-            if let p = isSat ? fadingSat : fading { faces(e, frame, p, fading: true) }
+            if let fading { faces(e, frame, fading, fading: true) }
             if let canopy { canopies(e, frame, canopy, copies: 1) }
         case .decal: if let shadow { canopies(e, frame, shadow, copies: 4) }
         case .moving: if let cover, world.vehicles > 0 { e.setDepthStencilState(world.gpu.nearest); canopies(e, frame, cover, copies: 1) }
@@ -283,7 +194,6 @@ final class BuildingPart: WorldPart {
 
     private func faces(_ e: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ pipeline: any MTLRenderPipelineState, fading: Bool) {
         var isSet = false
-        // Draw near/individual cells first (closest to eye), then coarse 4×4 super-cells front-to-back for Early-Z / TBDR HSR.
         for d in draws where (d.shown != 1) == fading {
             if !isSet { e.setRenderPipelineState(pipeline); isSet = true }
             bind(e, frame, d)
@@ -295,33 +205,18 @@ final class BuildingPart: WorldPart {
                 e.drawIndexedPrimitives(type: .triangle, indexCount: Int(s.count), indexType: .uint16, indexBuffer: d.cell.slice.buffer, indexBufferOffset: d.cell.indices + Int(s.start) * 2)
             }
         }
-        if !fading {
-            for bd in batchDraws {
-                if !isSet { e.setRenderPipelineState(pipeline); isSet = true }
-                let b = bd.batch
-                var place = frame.place(b.frame, height: b.level)
-                (place.a, place.b) = (1, 0)
-                e.setVertexBytes(&place, length: MemoryLayout<WorldPlace>.stride, index: 2)
-                e.setVertexBuffer(b.slice.buffer, offset: b.vertices, index: 3)
-                e.setVertexBuffer(b.slice.buffer, offset: b.infos, index: 4)
-                e.drawIndexedPrimitives(
-                    type: .triangle, indexCount: b.indexCount, indexType: b.isNarrow ? .uint16 : .uint32,
-                    indexBuffer: b.slice.buffer, indexBufferOffset: b.indices
-                )
-            }
-        }
     }
 
     /// Only the roofs without walls: few cells have any.
     private func canopies(_ e: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ pipeline: any MTLRenderPipelineState, copies: Int) {
         var isSet = false
-        for d in canopyDraws {
+        for d in draws where d.cell.canopies.contains(true) {
             if !isSet { e.setRenderPipelineState(pipeline); isSet = true }
             bind(e, frame, d)
             var shown = d.shown
             e.setFragmentBytes(&shown, length: 4, index: 2)
-            for i in d.cell.parts.indices where d.cell.canopies[i] {
-                let p = d.cell.parts[i], s = d.cell.span(p, d.level)
+            for (p, has) in zip(d.cell.parts, d.cell.canopies) where has {
+                let s = d.cell.span(p, d.level)
                 guard s.count > 0 else { continue }
                 part(e, d.cell, p)
                 e.drawIndexedPrimitives(type: .triangle, indexCount: Int(s.count), indexType: .uint16, indexBuffer: d.cell.slice.buffer, indexBufferOffset: d.cell.indices + Int(s.start) * 2, instanceCount: copies)
@@ -346,28 +241,11 @@ final class BuildingPart: WorldPart {
 
     func shrink() {
         guard let gpu else { return }
-        batcher.shrink(gpu, isSeen: world?.isSeen != false)
-        if world?.isSeen == false {
-            draws = []; batchDraws = []; canopyDraws = []
-            batchScratch.removeAll(keepingCapacity: true)
-            unbatchedScratch.removeAll(keepingCapacity: true)
-            batchedCanopyScratch.removeAll(keepingCapacity: true)
-            store.clear(gpu)
-            (misses, needsWish) = (true, true)
-        } else {
-            store.shrink(gpu, now: ProcessInfo.processInfo.systemUptime)
-        }
+        if world?.isSeen == false { draws = []; store.clear(gpu); (misses, needsWish) = (true, true) } else { store.shrink(gpu, now: ProcessInfo.processInfo.systemUptime) }
         // (what was on its way may have been given up with it: `TileFeed.rest`)
         isStale = true
-        layoutDirty = true
     }
-    func makeRoom(_ bytes: Int) {
-        if let gpu {
-            batcher.makeRoom(bytes / 4, gpu)
-            store.makeRoom(bytes, gpu, now: ProcessInfo.processInfo.systemUptime)
-            layoutDirty = true
-        }
-    }
+    func makeRoom(_ bytes: Int) { if let gpu { store.makeRoom(bytes, gpu, now: ProcessInfo.processInfo.systemUptime) } }
 
-    var numbers: (cells: Int, drawn: Int, bytes: Int, tight: Double) { (store.cells.count, draws.count + batchDraws.reduce(0) { $0 + $1.batch.memberKeys.count }, store.bytes + batcher.bytes, tight) }
+    var numbers: (cells: Int, drawn: Int, bytes: Int, tight: Double) { (store.cells.count, draws.count, store.bytes, tight) }
 }

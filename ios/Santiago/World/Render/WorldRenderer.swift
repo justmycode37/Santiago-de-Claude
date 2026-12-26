@@ -332,19 +332,12 @@ final class WorldRenderer {
         e.label = "World"
         e.setViewport(MTLViewport(originX: 0, originY: 0, width: Double(used.x), height: Double(used.y), znear: 0, zfar: 1))
         e.setScissorRect(MTLScissorRect(x: 0, y: 0, width: Int(used.x), height: Int(used.y)))
-        e.setFrontFacing(.counterClockwise)
         e.setVertexBuffer(gpu.ring.buffer, offset: uniforms, index: 0)
         e.setFragmentBuffer(gpu.ring.buffer, offset: uniforms, index: 0)
         context.ground?.bind(e)
         for pass in WorldPass.allCases {
             e.setDepthStencilState(pass == .solid || pass == .fading ? gpu.nearest : gpu.tested)
-            if pass == .solid {
-                // Draw foreground occluders before terrain so Early-Z / TBDR HSR skips landFragment behind buildings, stations, bridges, landmarks, and trees.
-                for p in parts where p !== context.ground { p.encode(pass, e, frame, context) }
-                if let g = context.ground as? any WorldPart { g.encode(pass, e, frame, context) }
-            } else {
-                for p in parts { p.encode(pass, e, frame, context) }
-            }
+            for p in parts { p.encode(pass, e, frame, context) }
         }
         e.endEncoding()
         drawn = true
@@ -458,7 +451,7 @@ final class WorldRenderer {
         let began = CACurrentMediaTime()
         let quality = context.quality, size = SIMD2(Float(targets.picture.width), Float(targets.picture.height))
         var part = part, soft = WorldSoftness(clip: frame.clip, part: part, size: size, focal: Float(frame.focal * frame.scale) * Float(quality.resolution),
-                                              blend: Float(blend), taps: quality.isLight ? 8 : 12)
+                                              blend: Float(blend), taps: quality.isLight ? 8 : 20)
         var last = part - 0.5 / size
         e.setRenderPipelineState(compose)
         e.setDepthStencilState(gpu.always)

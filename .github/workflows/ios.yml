@@ -146,8 +146,12 @@ jobs:
           rounds="${a[1]:-5}"
           echo "CPU: $(sysctl -n machdep.cpu.brand_string) ($(sysctl -n hw.ncpu) cores)"
           echo "Metal: $(swift -e 'import Metal; print(MTLCreateSystemDefaultDevice()?.name ?? "nil")')"
-          python3 ios/scripts/bench-frames.py --old "$old_ref" --new WORKTREE --rounds "$rounds" --pixels --work /tmp/santiago-frame-bench --summary /tmp/santiago-frame-bench/summary.md
-          cat /tmp/santiago-frame-bench/summary.md >> "$GITHUB_STEP_SUMMARY"
+          rc=0
+          python3 ios/scripts/bench-frames.py --old "$old_ref" --new WORKTREE --rounds "$rounds" --pixels --work /tmp/santiago-frame-bench --summary /tmp/santiago-frame-bench/summary.md || rc=$?
+          if [ -f /tmp/santiago-frame-bench/summary.md ]; then
+            cat /tmp/santiago-frame-bench/summary.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit $rc
       - uses: actions/upload-artifact@v4
         if: always()
         with:

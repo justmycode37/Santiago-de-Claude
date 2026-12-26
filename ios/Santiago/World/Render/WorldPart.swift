@@ -107,8 +107,6 @@ final class WorldContext {
     var quality = Budget.Quality()
     /// Triangles the parts have drawn in this frame, for the numbers; each part keeps to its own share of `Budget.triangles`.
     var triangles = 0
-    /// Conservative 1D mountain horizon built by `LandPart.prepare` and queried by later parts to cull occluded geometry.
-    var horizon = HorizonCull()
     /// Those of the vehicles in the frame before: they come after the trees, which leave them their room.
     var vehicles = 0
     /// And how often the graphics chip would have to be told to draw for them (0: there are none): the buildings leave them so much of `quality.calls`.
@@ -118,7 +116,7 @@ final class WorldContext {
     /// Something moves slowly: the next frame is wanted in so many seconds, not at once.
     func soon(_ seconds: Double) { pause = min(pause ?? seconds, seconds) }
     fileprivate(set) var pause: Double?
-    func begin() { (triangles, calls, pause) = (0, 0, nil); horizon.reset() }
+    func begin() { (triangles, calls, pause) = (0, 0, nil) }
 
     /// The world is in the picture, all of it or half faded (`WorldRenderer.blend`). In `shrink` it says whether what was drawn last has to stay.
     var isSeen = false

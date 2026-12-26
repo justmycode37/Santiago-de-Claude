@@ -149,24 +149,24 @@ nonisolated enum GroundShader {
     inline float2 groundMetresFast(constant Ground& g, float3 p) {
         const int l = \(14 - GroundPages.first);
         float2 f = float2(g.levels[l].corner & 63) + g.levels[l].eye + float2(p.x, -p.y) * g.levels[l].scale;
-        return float2(f.x, -f.y) * 1673.0f;
+        return float2(f.x, -f.y) * 1673;
     }
     inline float groundThereFast(constant Ground& g, float3 p) {
         float2 in = min(p.xy - g.ends.xy, g.ends.zw - p.xy);
-        return smoothstep(500.0f, 22000.0f, min(in.x, in.y));
+        return smoothstep(500.0, 22000.0, min(in.x, in.y));
     }
-    inline half4 groundPageFast(constant Ground& g, texture2d_array<half> pages, uint entry, int l, int2 cell, float2 p, float2 dx, float2 dy) {
-        constexpr sampler s(filter::linear, mip_filter::linear, max_anisotropy(4), address::clamp_to_edge);
+    inline float4 groundPageFast(constant Ground& g, texture2d_array<float> pages, uint entry, int l, int2 cell, float2 p, float2 dx, float2 dy) {
+        constexpr sampler s(filter::linear, mip_filter::linear, max_anisotropy(8), address::clamp_to_edge);
         constant GroundLevel& v = g.levels[l];
-        float2 f = clamp(v.eye + float2(p.x, -p.y) * v.scale - float2(cell), -0.01f, 1.01f);
+        float2 f = clamp(v.eye + float2(p.x, -p.y) * v.scale - float2(cell), -0.01, 1.01);
         float k = v.scale * \(Float(GroundPages.side) / Float(GroundPages.full));
-        return pages.sample(s, (f * \(GroundPages.side).0f + \(GroundPages.margin).0f) / \(GroundPages.full).0f, (entry & 0xff) - 1, gradient2d(float2(dx.x, -dx.y) * k, float2(dy.x, -dy.y) * k));
+        return pages.sample(s, (f * \(GroundPages.side).0 + \(GroundPages.margin).0) / \(GroundPages.full).0, (entry & 0xff) - 1, gradient2d(float2(dx.x, -dx.y) * k, float2(dy.x, -dy.y) * k));
     }
     inline bool groundLookFast(constant Ground& g, texture2d_array<uint> tableTex, float2 pxy, float away, thread uint& entry, thread int& level, thread int2& cell, thread bool& isFine) {
         isFine = false;
-        if (g.near <= 0.0f) return false;
+        if (g.near <= 0) return false;
         const int side = \(GroundPages.window), first = \(GroundPages.first);
-        int wanted = int(ceil(log2(g.near / max(1.0f, away))));
+        int wanted = int(ceil(log2(g.near / max(1.0, away))));
         int l = clamp(wanted + 1, 0, g.finest);
         int2 c = 0;
         for (; l >= 0; l--) {
@@ -181,31 +181,31 @@ nonisolated enum GroundShader {
         cell = ((g.levels[l].corner + c) >> (l - level)) - g.levels[level].corner;
         return true;
     }
-    inline half4 groundPictureFast(constant Ground& g, texture2d_array<half> pages, texture2d<float> sight, texture2d_array<uint> tableTex, float3 p, float away, float2 dx, float2 dy, float soft) {
-        if (soft > 1.0f) { float d = max(length(dx), length(dy)) * soft; dx = float2(d, 0.0f); dy = float2(0.0f, d); }
-        bool hasSight = g.sight[0].w > 0.0f;
-        float3 flat = float3(0.0f);
-        half4 map = half4(half3(g.plain.rgb), 0.0h);
+    inline float4 groundPictureFast(constant Ground& g, texture2d_array<float> pages, texture2d<float> sight, texture2d_array<uint> tableTex, float3 p, float away, float2 dx, float2 dy, float soft) {
+        if (soft > 1) { float d = max(length(dx), length(dy)) * soft; dx = float2(d, 0); dy = float2(0, d); }
+        bool hasSight = g.sight[0].w > 0;
+        float3 flat = float3(0);
+        float4 map = float4(g.plain.rgb, 0);
         if (hasSight) {
             float3 q = g.sight[0].xyz * p.x + g.sight[1].xyz * p.y + g.sight[2].xyz;
-            float2 at = q.xy / max(q.z, 1e-3f), in = min(at, 1.0f - at);
-            flat = float3(at, q.z > 0.0f ? smoothstep(0.0f, 0.02f, min(in.x, in.y)) : 0.0f);
+            float2 at = q.xy / max(q.z, 1e-3), in = min(at, 1 - at);
+            flat = float3(at, q.z > 0 ? smoothstep(0.0, 0.02, min(in.x, in.y)) : 0);
             float2 fx = dfdx(at) * soft, fy = dfdy(at) * soft;
-            if (dot(float3(g.sight[0].z, g.sight[1].z, g.sight[2].z), float3(p.xy, 1.0f)) > 0.0f) {
-                map = half4(half3(groundFlat(sight, at, fx, fy)), 0.0h);
+            if (dot(float3(g.sight[0].z, g.sight[1].z, g.sight[2].z), float3(p.xy, 1)) > 0) {
+                map = float4(groundFlat(sight, at, fx, fy), 0);
             }
         }
-        half4 c = map, out = map;
-        half shown = 0.0h;
+        float4 c = map, out = map;
+        float shown = 0;
         uint e; int l; int2 cell; bool isFine;
         if (groundLookFast(g, tableTex, p.xy, away, e, l, cell, isFine)) {
             flat.z *= g.sight[1].w;
             c = out = groundPageFast(g, pages, e, l, cell, p.xy, dx, dy);
-            shown = half(float(e >> 16) * (1.0f / 255.0f));
-            if (shown >= 1.0h && (isFine || flat.z <= 0.0f)) return c;
-            if (shown < 1.0h) {
+            shown = float(e >> 16) / 255;
+            if (shown >= 1 && (isFine || flat.z <= 0)) return c;
+            if (shown < 1) {
                 const int side = \(GroundPages.window);
-                half4 below = map;
+                float4 below = map;
                 if (l > 0) {
                     int2 up = ((g.levels[l].corner + cell) >> 1) - g.levels[l - 1].corner;
                     uint b = (all(up >= 0) && all(up < side)) ? tableTex.read(uint2(up), l - 1).x : 0;
@@ -217,8 +217,8 @@ nonisolated enum GroundShader {
                 out = mix(below, c, shown);
             }
         }
-        if (flat.z <= 0.0f) return out;
-        return mix(out, isFine ? mix(map, c, shown) : map, half(flat.z));
+        if (flat.z <= 0) return out;
+        return mix(out, isFine ? mix(map, c, shown) : map, flat.z);
     }
 
     // The ground's colour at a point: for roofs. Only in a fragment shader.

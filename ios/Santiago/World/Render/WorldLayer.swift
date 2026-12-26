@@ -10,8 +10,6 @@ final class WorldLayer: MLNCustomStyleLayer {
     /// Kept outside: a change of style takes the layer with it, and the world stays.
     weak var renderer: WorldRenderer?
     weak var beat: WorldBeat?
-    /// Called at the start of every drawn frame so `WorldMap` knows when the last frame landed (`FramePace`).
-    var onDraw: ((Double) -> Void)?
     #if DEBUG
     /// When the world was done with its share of a frame, for `WorldStages`.
     private var prepared = 0.0
@@ -20,10 +18,8 @@ final class WorldLayer: MLNCustomStyleLayer {
     nonisolated override func preDraw(in mapView: MLNMapView, with context: MLNStyleLayerDrawingContext) {
         MainActor.assumeIsolated {
             guard let renderer, let commands = self.commandBuffer, let size = mapView.backendResource().mtkView?.drawableSize else { return }
-            let now = CACurrentMediaTime()
-            onDraw?(now)
             #if DEBUG
-            let began = now
+            let began = CACurrentMediaTime()
             defer { WorldStages.took("prepare", since: began); prepared = CACurrentMediaTime() }
             #endif
             renderer.prepare(MapCamera(context), commands, pixels: SIMD2(Int(size.width), Int(size.height)), due: renderer.isBehind ? 1 / 60 : beat?.due ?? 1 / 60)
@@ -154,7 +150,7 @@ final class WorldMap: MapWorld {
             center.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { [weak self, weak r] _ in MainActor.assumeIsolated { r?.watch?.warned(); r?.shrink(); self?.rides.clear() } },
             center.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak r] _ in MainActor.assumeIsolated { r?.watch?.isAway = true } },
             center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.renderer.watch?.isAway = false; self?.renderer.isBack(at: CACurrentMediaTime()); self?.asksForFrame() } },
-            center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self, weak r] _ in MainActor.assumeIsolated { self?.cancelPacedFrame(); r?.context.feed.rest(); r?.shrink(); self?.rides.clear() } },
+            center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self, weak r] _ in MainActor.assumeIsolated { r?.context.feed.rest(); r?.shrink(); self?.rides.clear() } },
             center.addObserver(forName: ProcessInfo.thermalStateDidChangeNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.strain() } },
             center.addObserver(forName: UIAccessibility.reduceMotionStatusDidChangeNotification, object: nil, queue: .main) { [weak r] _ in MainActor.assumeIsolated { r?.context.isCalm = UIAccessibility.isReduceMotionEnabled } },
             center.addObserver(forName: .NSProcessInfoPowerStateDidChange, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.strain() } },
@@ -201,27 +197,12 @@ final class WorldMap: MapWorld {
     }
 
     private var dated: Task<Void, Never>?
-    private var framePace = FramePace()
-    private var pacedFrame: Task<Void, Never>?
 
     isolated deinit {
         dated?.cancel()
-        pacedFrame?.cancel()
         renderer.end()
         watching.forEach(NotificationCenter.default.removeObserver)
         path.cancel()
-    }
-
-    private func cancelPacedFrame() {
-        pacedFrame?.cancel()
-        pacedFrame = nil
-        framePace.reset()
-    }
-
-    private func drew(at now: Double) {
-        pacedFrame?.cancel()
-        pacedFrame = nil
-        framePace.drew(at: now)
     }
 
     private func cover() {
@@ -235,27 +216,9 @@ final class WorldMap: MapWorld {
     }
 
     /// The one place for it. (None in the background: iOS ends an app whose graphics chip works there. What came meanwhile is drawn once it is in front again.)
-    /// While the camera follows something at 60 Hz on a 120 Hz screen, world-driven asks wait past the mid-frame vsync (`FramePace`) so they coalesce with the camera's next 60 Hz frame.
-    /// - Parameters:
-    ///   - always: the map asks, not the world: also while it is covered
-    ///   - immediate: bypass 60 Hz follow pacing (for discrete visibility or theme changes)
-    private func asksForFrame(always: Bool = false, immediate: Bool = false) {
+    /// - Parameter always: the map asks, not the world: also while it is covered
+    private func asksForFrame(always: Bool = false) {
         guard let host, !host.model.isBehind, always || !isCovered || renderer.isBehind else { return }
-        if let wait = framePace.delay(at: CACurrentMediaTime(), pace: host.beat, always: immediate) {
-            guard wait > 0 else { return }
-            pacedFrame?.cancel()
-            pacedFrame = Task { [weak self] in
-                try? await Task.sleep(for: .seconds(wait))
-                guard !Task.isCancelled, let self, self.framePace.fire() else { return }
-                self.pacedFrame = nil
-                guard let host = self.host, !host.model.isBehind, always || !self.isCovered || self.renderer.isBehind else { return }
-                self.asks += 1
-                self.layerNow?.setNeedsDisplay()
-            }
-            return
-        }
-        pacedFrame?.cancel()
-        pacedFrame = nil
         asks += 1
         layerNow?.setNeedsDisplay()
     }
@@ -283,7 +246,6 @@ final class WorldMap: MapWorld {
     func layer() -> MLNStyleLayer {
         let l = WorldLayer(identifier: identifier)
         (l.renderer, l.beat) = (renderer, beat)
-        l.onDraw = { [weak self] now in self?.drew(at: now) }
         layerNow = l
         return l
     }
@@ -366,8 +328,7 @@ final class WorldMap: MapWorld {
 
     func fly(to c: CLLocationCoordinate2D, takes: Double, evenly: Bool) { renderer.fly(to: c, takes: takes, evenly: evenly) }
     func asleep(_ now: Bool) {
-        guard now else { asksForFrame(always: true, immediate: true); return }
-        cancelPacedFrame()
+        guard now else { asksForFrame(always: true); return }
         renderer.isBehind = false
         renderer.sleep()
         rides.clear()
@@ -376,7 +337,7 @@ final class WorldMap: MapWorld {
         renderer.isBehind = now
         if !now { renderer.hurry() }
         mayFetch()
-        asksForFrame(always: true, immediate: true)
+        asksForFrame(always: true)
     }
     var isWhole: Bool { renderer.isDone(alone: isOffline || !door.isOpen) }
     var isBare: Bool { renderer.isBare }
