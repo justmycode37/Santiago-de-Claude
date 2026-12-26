@@ -21520,6 +21520,28 @@
         }
       }
     },
+    "In 3D, how some three hundred well-known bridges are built: their kind, spans and height.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In 3D, wie rund dreihundert bekannte Brücken gebaut sind: Bauart, Spannweiten und Höhe."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En 3D, la construction de quelque trois cents ponts connus : type, portées et hauteur."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In 3D, come sono costruiti circa trecento ponti noti: tipo, luci e altezza."
+          }
+        }
+      }
+    },
     "In 3D, how wide bridges are and where their piers stand, in the cantons whose cadastral survey is open.": {
       "localizations": {
         "de": {

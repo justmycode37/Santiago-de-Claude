@@ -13,7 +13,7 @@ The file: `bridge_file.py`; `BridgeFile` in the app reads it. Checked by `prove-
 
 Usage: python ios/scripts/make-bridges.py --cache folder       (numpy, scipy, DracoPy; the first time 160 MB of tiles and, of 800 MB of lines, another 150 MB are put into the folder)
 """
-import argparse, collections, functools, glob, inspect, json, math, pathlib, pickle, struct, sys, time, urllib.parse, zlib
+import argparse, collections, functools, glob, inspect, json, math, pathlib, struct, sys, time, urllib.parse, zlib
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -49,6 +49,7 @@ BY_EYE = {("67F56A09", 0): "motorway", ("B7E8B95D", 0): "ramp", ("BDC97270", 0):
 # Ways without a marked bridge that are a part of a landmark: its model has them.
 IN_A_MODEL = dict.fromkeys((0xC1A208F5, 0x2A2E1D0B, 0x15E98ED1, 0x6445EA93, 0xD3EF0EF5), "Stadelhofen's promenade")
 # The bridges a landmark's model stands for keep the very line that model was laid on (`landmarks/kit/bridge.py` read it from the app's file of 25 December 2026), else its trains would run some decimetres over or beside its deck.
+# (So do six measured for a model in the laser scan's points: the gangway of the old bridge at Reichenau, the hanging bridges at Randa and at the Trift glacier, and the Polybahn, three pieces.)
 # (Not the walks of Grandfey and of the SBB's viaduct over the Sitter: the models have them as high as the laser scan.) Whoever makes a model anew on the lines of today takes its pieces out of the table.
 MODELLED = {int(i, 16): np.array(l) for i, l in json.loads((ROOT / "ios/scripts/bridge-marks.json").read_text()).items()}
 # What became of each hanging end the land comes up to: piece, end, its place in the survey (LV95), metres it is led on (0: left), and its kind or the word why not. `prove-bridges.py` reads it.
@@ -177,9 +178,12 @@ def strands(lonlath, faces, wide, run_on):
 
 def pieces(cache):
     """Every piece once: number, UUID, kind, width, name, line (longitude, latitude, height)."""
-    kept = pathlib.Path(cache) / "pieces.pickle"
-    if kept.exists():
-        return [(n, u, TRAM if k == NARROW and w < 1.6 else k, w, name, l if k in (PATH, STAIRS) else unhooked(l, w)) for n, u, k, w, name, l in pickle.loads(kept.read_bytes())]
+    by = [inspect.getsource(w) for w in (sys.modules["build_bridges"], read, strands, is_tangled, _pieces)]
+    some = bridge_sources.kept(pathlib.Path(cache) / "pieces.pickle", (BOX, by), lambda: _pieces(cache))
+    return [(n, u, TRAM if k == NARROW and w < 1.6 else k, w, name, l if k in (PATH, STAIRS) else unhooked(l, w)) for n, u, k, w, name, l in some]
+
+
+def _pieces(cache):
     fetch = TileFetch(cache, BASE)
     urls = tile_leaves(fetch, BASE, [math.radians(v) for v in BOX])
     with ThreadPoolExecutor(4) as p:
@@ -201,8 +205,7 @@ def pieces(cache):
             out.append((number, uuid, k, wide or 2.5, name, l))
     print(f"{tangled} meshes with several lines in them, {lost} without any")
     out.sort(key=lambda x: (x[2] in (RAIL, NARROW, TRAM), x[0]))
-    kept.write_bytes(pickle.dumps(out))
-    return pieces(cache)
+    return out
 
 
 def flat_all(lines):

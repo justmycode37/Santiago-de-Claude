@@ -9,6 +9,7 @@ Usage: python ios/scripts/prove-bridges.py [--ends] [--gaps folder] [--worst fol
 import argparse, collections, json, math, pathlib, sys
 import numpy as np
 import bridge_file, bridge_gaps
+import bridge_proof as proof
 from concurrent.futures import ThreadPoolExecutor
 from swiss_land import crossed, heading, land, metres, strip, surface, things
 
@@ -31,6 +32,18 @@ LOOKED_AT = set("""08824C3C 382F07AA 9FC48492 AA2C9097 6D289000 8D7E03BA 999020A
 BESIDE_A_ROAD = {"11211046", "661AF750"}
 # Footbridges that climb more than a metre for each metre at one place, 2 m long, in the survey's own line of them: steps at an end.
 STEEP = set("7354D3A0 5693064A 1A829DC3 8316CE16 516B6D6E 0FC482B1 1909625C 14CED72B".split())
+# What is published of some three hundred bridges (`make-known-bridges.py`), and those of them that are otherwise here, by their name there.
+PUBLISHED = ROOT / "ios/scripts/bridges-known.json"
+OTHERWISE = {
+    "Eisenbahnbrücke Wettingen–Baden": "its measured piers stand 52 and 41 m apart, and none is measured nearer to its end than 61 m",
+    "Holzbrücke Bad Säckingen": "its three measured piers stand 25 to 31 m apart: that makes seven",
+    "Rudolf-Brun-Brücke": "its measured piers stand 15 m apart: that makes six",
+    "SBB-Reussbrücke Turgi": "its measured piers stand 25 m apart; the survey's deck begins some twelve metres before its first arch"}
+# Bridges that have less than half of the measured piers they had, by their first eight digits.
+FEWER = {"7CD4C867": "it had those of both roadways' decks; its own three are there"}
+# Openings that are as wide as they are though nothing of the data says so.
+WIDE = {"EB8283A6": "a walk beside the Pont de Lancy, with that one's piers", "73503C2E": "the footbridge over the tracks west of Zürich's main station: its piers are measured",
+        "DFB73F41": "a ramp that winds over itself"}
 KINDS, STRUCTURES = ["rail", "narrow", "motorway", "road", "lane", "path", "stairs", "tram"], ["-", "beam", "arch", "truss", "suspension", "cable-stayed", "dam", "ramp"]
 # Name, place, kind, structure, metres above the sea of the deck there (swissTLM3D as the web app's bridges have it), and how far that may be off.
 KNOWN = [("Kornhausbrücke, Bern", 7.44848, 46.95061, (3,), 2, 545, 5), ("rails over the Aare, Bern", 7.44119, 46.95257, (0,), 2, 540, 2), ("Landwasserviadukt", 9.67598, 46.68095, (1,), 2, 1052.5, 2.5),
@@ -167,7 +180,8 @@ def led_right(f, free, rows):
 
 
 def odd_builds(f):
-    """What holds a bridge, where nobody could build it like that: one foot of an arch without the other one, or both at one place; a support that is there twice, or beyond the ends.
+    """What holds a bridge, where nobody could build it like that: one foot of an arch without the other one, or both at one place, or a foot where there is no arch; a pylon where nothing hangs from ropes; a support that is there
+    twice (two arches side by side may stand on one place), or beyond the ends.
     - Returns: one line each"""
     out, great, ropes = [], 0, 0
     starts = np.concatenate([[0], np.cumsum(f["bodies"])])
@@ -177,8 +191,11 @@ def odd_builds(f):
         long = bridge_gaps.run(np.column_stack(metres(l[:, 0], l[:, 1])))[-1]
         name = f"{f['id'][np.flatnonzero(f['body'] == i)[0] if what == 'body' else i]:08X}"
         feet = [s.at for s in b.supports if s.kind == bridge_file.FOOT]
-        if len(feet) % 2 or any(v - u < 8 for u, v in zip(feet, feet[1:])): out.append(f"{name}: an arch with its feet at {', '.join(f'{x:.1f}' for x in feet)} m")
-        if any(abs(s.at - r.at) < 0.3 and abs(s.beside - r.beside) < 0.3 for s, r in zip(b.supports, b.supports[1:])): out.append(f"{name}: a support that is there twice")
+        if len(feet) % 2 or any(v - u < 8 for u, v in zip(feet[::2], feet[1::2])): out.append(f"{name}: an arch with its feet at {', '.join(f'{x:.1f}' for x in feet)} m")
+        word = STRUCTURES[(f["body_structure"] if what == "body" else f["structure"])[i]]
+        if feet and word != "arch": out.append(f"{name}: a foot of an arch, and it is of the kind {word}")
+        if any(s.kind == bridge_file.PYLON for s in b.supports) and word not in ("suspension", "cable-stayed"): out.append(f"{name}: a pylon, and it is of the kind {word}")
+        if any(abs(s.at - r.at) < 0.3 and abs(s.beside - r.beside) < 0.3 and not s.kind == r.kind == bridge_file.FOOT for s, r in zip(b.supports, b.supports[1:])): out.append(f"{name}: a support that is there twice")
         if b.supports and (min(s.at for s in b.supports) < 0 or max(s.at for s in b.supports) > long + 0.5): out.append(f"{name}: a support beyond its end")
         great, ropes = great + len(feet) // 2, ropes + any(s.kind == bridge_file.PYLON for s in b.supports)
     print(f"  of {len(f['builds'])} bridges it is known or worked out what holds them; {great} great arches with both feet, {ropes} bridges with pylons")
@@ -339,6 +356,7 @@ if __name__ == "__main__":
     a.add_argument("--gaps", metavar="folder", help="the folder of make-bridges.py's --cache")
     a.add_argument("--worst", metavar="folder", help="the same: how the ends meet the land and their way, what holds the bridges, and the 30 places still worst")
     a.add_argument("--file", type=pathlib.Path, default=FILE, help="another one, to compare with")
+    a.add_argument("--before", type=pathlib.Path, metavar="file", help="the one before: which bridges have lost their measured piers since")
     a = a.parse_args()
     f, bad = read(a.file.read_bytes()), []
     first, line = f["first"], f["line"]
@@ -365,6 +383,17 @@ if __name__ == "__main__":
     odd = odd_builds(f)
     for w in odd[:20]: print("   ", w)
     if odd: bad.append(f"{len(odd)} supports nobody could build")
+    held, table = proof.Held(f, [None, *STRUCTURES[1:]]), json.loads(PUBLISHED.read_text())
+    wrong = proof.as_published(held, table, pathlib.Path(folder) / f"proof-{a.file.stem}-known.npz" if (folder := a.worst or a.gaps) else None, OTHERWISE)
+    for w in wrong[:40]: print("   ", w)
+    if wrong: bad.append(f"{len(wrong)} well-known bridges not as they are published")
+    wrong = proof.crowded(held)
+    for w in wrong[:40]: print("   ", w)
+    if wrong: bad.append(f"{len(wrong)} worked-out piers up against another one")
+    if a.before:
+        wrong = proof.lost(f, read(a.before.read_bytes()), FEWER)
+        for w in wrong[:40]: print("   ", w)
+        if wrong: bad.append(f"{len(wrong)} bridges have lost their measured piers")
     of = np.repeat(np.arange(len(f["way"])), f["counts"])
     # (between two points a piece is straight: the nearest point of a line, not of its corners)
     for name, x, y, ways, structure, height, off in KNOWN:
@@ -417,14 +446,16 @@ if __name__ == "__main__":
         for w in wrong[:60]: print("   ", w)
         if wrong: bad.append(f"{len(wrong)} ways without their bridge")
     if a.worst:
-        import bridge_proof as p
         kept = lambda name: pathlib.Path(a.worst) / f"proof-{a.file.stem}-{name}.npz"
         lines = [np.column_stack([*metres(line[u:v, 0], line[u:v, 1]), line[u:v, 2]]) for u, v in zip(first[:-1], first[1:])]
-        rail, road, _ = bridge_gaps.survey(a.worst)
-        rows, wrong = p.standing(f, lines, road, rail)
-        rows += p.steps(f, lines, road, rail, kept("ends")) + p.beside(f, lines, road, rail) + p.buried(f, lines, road, rail, kept("decks")) + p.others(f, lines, road, rail, a.worst, kept("others"))
-        bad += wrong[:20] + p.parted(f, lines, bridge_gaps.survey(a.worst, by_scan=False)[:2])[:20]
+        rail, road, water = bridge_gaps.survey(a.worst)
+        rows, wrong = proof.standing(f, lines, road, rail)
+        rows += proof.steps(f, lines, road, rail, kept("ends")) + proof.beside(f, lines, road, rail) + proof.buried(f, lines, road, rail, kept("decks")) + proof.others(f, lines, road, rail, a.worst, kept("others"))
+        bad += wrong[:20] + proof.parted(f, lines, bridge_gaps.survey(a.worst, by_scan=False)[:2])[:20]
+        wrong = proof.too_wide(held, table, kept("spans"), (rail, road, water), WIDE)
+        for w in wrong[:40]: print("   ", w)
+        if wrong: bad.append(f"{len(wrong)} openings without a pier that should have one")
         print("  the 30 places still worst:")
-        for w in p.worst(rows, f): print("   ", w)
+        for w in proof.worst(rows, f): print("   ", w)
     print("all as it should be" if not bad else "NOT RIGHT: " + "; ".join(bad))
     sys.exit(bool(bad))

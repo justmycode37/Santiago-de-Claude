@@ -1334,15 +1334,10 @@ final class LiveSessionTests: XCTestCase {
     func testHowCloseTheMapIsWaitsForTheSheet() async throws {
         let map = mapOnScreen(CGSize(width: 375, height: 667))
         defer { map.host.view.removeFromSuperview() }
-        let t = now + 2400, way = [Town.at(-150, 100), Town.at(-150, 0), Town.at(0, 0)], a = Town.stop(1, "a", "Bern", Town.at(0, 0), at: t), b = Town.stop(2, "b", "Zug", Town.at(20_000, 0), at: t + 1800)
-        app.journeys.showOnboard(.init(journey: Journey(Fx.journey("a", [Town.walk(.access, way, dep: t - 300, seconds: 300, to: a), Town.ride("a", a, b)])), via: nil))
-        app.location.pretend(fix(way[0]), heading: 180)
-        let free = 667.0 - 150 - 230, seen = FollowCam.ahead(below: free * 0.2, above: free * 0.42, height: 667, zoom: FollowCam.walkZoom, latitude: way[0].latitude, pitch: FollowCam.pitch)
-        let close = FollowCam.walkZoom(bend: try XCTUnwrap(FollowCam.bend(LiveLine(way), fromKm: 0)), seen: seen)
-        XCTAssertLessThan(close, FollowCam.walkZoom - 0.1, "(the bend is out of sight at the usual one)")
+        let close = try walkToABend()
         // (the second time after a trip that was ended before the sheet had come down: it has long been where it is as Start is touched)
         for endsFirst in [false, true] {
-            app.map.insets = UIEdgeInsets(top: 150, left: 0, bottom: 440, right: 0)
+            app.map.insets = Self.halfUp
             if endsFirst {
                 tracking.start(journeyID: "a")
                 await until("the map is at the traveller") { tracking.camera.isHere }
@@ -1353,11 +1348,58 @@ final class LiveSessionTests: XCTestCase {
             tracking.start(journeyID: "a")
             await until("the map is at the traveller") { tracking.camera.isHere }
             try await Task.sleep(for: .milliseconds(200))
-            app.map.insets = UIEdgeInsets(top: 150, left: 0, bottom: 230, right: 0)
+            app.map.insets = Self.down
             await until("the bend is seen, \(endsFirst)") { abs(app.map.zoom - close) < 0.06 }
             tracking.stop()
             app.map.setCamera(zoom: 10, duration: 0)
         }
+    }
+
+    /// The phone has much to do at Start, and the sheet goes down only when how close the map is was chosen already.
+    func testTheMapFollowsASheetThatComesDownLate() async throws {
+        let map = mapOnScreen(CGSize(width: 375, height: 667))
+        defer { map.host.view.removeFromSuperview() }
+        let close = try walkToABend()
+        app.map.insets = Self.halfUp
+        tracking.start(journeyID: "a")
+        await until("the map is as close as it is on foot") { tracking.camera.isHere && abs(app.map.zoom - FollowCam.walkZoom) < 0.06 }
+        try await Task.sleep(for: .milliseconds(800))
+        app.map.insets = Self.down
+        await until("the bend is seen") { abs(app.map.zoom - close) < 0.06 }
+        tracking.stop()
+    }
+
+    /// They pull the sheet up to read, and let it down again: the map does not go in and out for that, nor for a little more room.
+    func testHowCloseTheMapIsStaysWhenTheSheetGoesUpAndDown() async throws {
+        let map = mapOnScreen(CGSize(width: 375, height: 667))
+        defer { map.host.view.removeFromSuperview() }
+        let close = try walkToABend()
+        app.map.insets = Self.down
+        tracking.start(journeyID: "a")
+        await until("the bend is seen") { abs(app.map.zoom - close) < 0.06 }
+        var bitLower = Self.down
+        bitLower.bottom -= 30
+        for (name, insets) in [("up", Self.halfUp), ("down", Self.down), ("a bit lower", bitLower)] {
+            app.map.insets = insets
+            for _ in 0..<15 {
+                try await Task.sleep(for: .milliseconds(100))
+                XCTAssertEqual(app.map.zoom, close, accuracy: 0.06, name)
+            }
+        }
+        tracking.stop()
+    }
+
+    private static let halfUp = UIEdgeInsets(top: 150, left: 0, bottom: 440, right: 0), down = UIEdgeInsets(top: 150, left: 0, bottom: 230, right: 0)
+    /// A walk whose first bend is out of sight on a small iPhone as close as the map usually is, as journey "a".
+    /// - Returns: how close the map is for it to be seen, with the sheet down
+    private func walkToABend() throws -> Double {
+        let t = now + 2400, way = [Town.at(-150, 100), Town.at(-150, 0), Town.at(0, 0)], a = Town.stop(1, "a", "Bern", Town.at(0, 0), at: t), b = Town.stop(2, "b", "Zug", Town.at(20_000, 0), at: t + 1800)
+        app.journeys.showOnboard(.init(journey: Journey(Fx.journey("a", [Town.walk(.access, way, dep: t - 300, seconds: 300, to: a), Town.ride("a", a, b)])), via: nil))
+        app.location.pretend(fix(way[0]), heading: 180)
+        let free = 667.0 - 150 - 230, seen = FollowCam.ahead(below: free * 0.2, above: free * 0.42, height: 667, zoom: FollowCam.walkZoom, latitude: way[0].latitude, pitch: FollowCam.pitch)
+        let close = FollowCam.walkZoom(bend: try XCTUnwrap(FollowCam.bend(LiveLine(way), fromKm: 0)), seen: seen)
+        XCTAssertLessThan(close, FollowCam.walkZoom - 0.1, "(the bend is out of sight at the usual one)")
+        return close
     }
 
     /// Behind another page it rests, and is right at once when the map is seen again.

@@ -57,8 +57,11 @@ nonisolated struct BridgeJoints {
     private let make: (Int) -> Deck, frame: LocalFrame
     var file: BridgeFile { index.file }
 
+    /// Whether it looks for the slip roads that run out beside a carriageway; else it takes those the index has.
+    let isFinding: Bool
+
     /// - Parameter frame: what the decks' metres are round of
-    init(index: BridgeIndex, frame: LocalFrame, deck: @escaping (Int) -> Deck) { (self.index, self.frame, make) = (index, frame, deck) }
+    init(index: BridgeIndex, frame: LocalFrame, isFinding: Bool = false, deck: @escaping (Int) -> Deck) { (self.index, self.frame, self.isFinding, make) = (index, frame, isFinding, deck) }
     func place(on p: SIMD2<Double>) -> CLLocationCoordinate2D { frame.place(p) }
 
     private func look(_ i: Int) -> (deck: Deck, ends: [(at: SIMD2<Double>, d: SIMD2<Double>)]) {

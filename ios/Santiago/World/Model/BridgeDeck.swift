@@ -227,10 +227,10 @@ nonisolated extension BridgeMesh {
         // (cut as the one that goes on there is)
         if i == 0 || i == n - 1, case .on(_, let out, _, let far, _)? = ends[i == 0 ? 0 : 1] { return (i == 0 ? -out : out, far) }
         let p = line.points[i], a = line.points[max(0, i - 1)], b = line.points[min(n - 1, i + 1)]
-        if i == 0 { return (simd_normalize(SIMD2(b.x - p.x, b.y - p.y)), 1) }
-        let da = simd_normalize(SIMD2(p.x - a.x, p.y - a.y))
+        if i == 0 { return (Line.way(SIMD2(b.x - p.x, b.y - p.y)), 1) }
+        let da = Line.way(SIMD2(p.x - a.x, p.y - a.y))
         if i == n - 1 { return (da, 1) }
-        let db = simd_normalize(SIMD2(b.x - p.x, b.y - p.y)), d = simd_length(da + db) > 0.2 ? simd_normalize(da + db) : db
+        let db = Line.way(SIMD2(b.x - p.x, b.y - p.y)), d = simd_length(da + db) > 0.2 ? simd_normalize(da + db) : db
         return (d, min(1.5, 1 / max(0.3, simd_dot(d, db))))
     }
 
@@ -262,7 +262,7 @@ nonisolated extension BridgeMesh {
         for k in 0..<n {
             let l = m.left[k], r = m.right[k]
             // (it begins as the deck before it ends, or one would see between them)
-            let across = simd_normalize(SIMD2(r.x - l.x, r.y - l.y)), straight = SIMD2(-across.y, across.x), dl = k == 0 ? straight : way(m.left, k), dr = k == 0 ? straight : way(m.right, k)
+            let across = Line.way(SIMD2(r.x - l.x, r.y - l.y)), straight = SIMD2(-across.y, across.x), dl = k == 0 ? straight : way(m.left, k), dr = k == 0 ? straight : way(m.right, k)
             let left = SIMD3(-dl.y, dl.x, 0), right = SIMD3(dr.y, -dr.x, 0), round = min(0.3, half / 3), hl = clear(l), hr = clear(r)
             func add(_ p: SIMD3<Double>, _ x: Double, _ down: Double, _ n: SIMD3<Double>, _ high: Double) { corners.append(Corner(p: p - SIMD3(0, 0, down), n: n, tone: tone, beside: x, edge: width / 2, high: high - down)) }
             let deep = under ? thick * 0.6 : thick
@@ -294,7 +294,7 @@ nonisolated extension BridgeMesh {
     private mutating func mouth(_ m: BridgeJoints.Mouth, fromAfar tone: UInt8, edge: Double, thick: Double) {
         let n = m.left.count, first = corners.count, up = SIMD3(0.0, 0.0, 1.0), down = up * thick, rows = (0..<n).filter { $0 == n - 1 || $0 % 2 == 0 }
         for k in rows {
-            let l = m.left[k], r = m.right[k], v = SIMD2(r.x - l.x, r.y - l.y), across = simd_length(v) > 0.01 ? simd_normalize(v) : SIMD2(1, 0), side = SIMD3(across.x, across.y, 0), hl = clear(l), hr = clear(r)
+            let l = m.left[k], r = m.right[k], across = Line.way(SIMD2(r.x - l.x, r.y - l.y)), side = SIMD3(across.x, across.y, 0), hl = clear(l), hr = clear(r)
             corners.append(Corner(p: l, n: up, tone: tone, edge: edge, high: hl))
             corners.append(Corner(p: r, n: up, tone: tone, edge: edge, high: hr))
             corners.append(Corner(p: r - down, n: side, tone: tone, edge: edge, high: hr - thick))
