@@ -57,6 +57,8 @@ struct AddonStores: ViewModifier {
             .environment(fares)
             .environment(pace)
             .onChange(of: mapState) { _, _ in refreshMap() }
+            // (places that could not be loaded without a network)
+            .onChange(of: app.journeys.isOnline) { _, isOnline in if isOnline { refreshMap() } }
             // "Adjust to how I walk": the location fixes measure the pace while the app is open
             .onChange(of: app.settings.settings.autoSpeed && scenePhase == .active, initial: true) { _, on in measurePace(on) }
             .onChange(of: app.settings.settings) { old, new in pace.settingsChanged(from: old, to: new) }

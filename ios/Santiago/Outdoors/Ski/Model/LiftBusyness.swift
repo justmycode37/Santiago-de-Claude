@@ -12,10 +12,19 @@ nonisolated enum LiftRadar {
         /// When its report was made.
         var at: Date?
     }
-    struct Report: Sendable { var updated: Date, lifts: [Lift] }
+    /// `isRead`: the resort (Davos, Klosters, Engelberg) does not say when it was made: that is when LiftRadar read it.
+    struct Report: Sendable { var updated: Date, isRead = false, lifts: [Lift] }
 
-    /// The states of an area's lifts, in its order: open, closed, or not known; when each was told, and the oldest of the reports.
-    struct Status: Sendable, Hashable { var open: [Bool?], at: [Date?] = [], updated: Date }
+    /// The states of an area's lifts, in its order: open, closed, or not known; when each was told, and the oldest of the reports. `read`: those of
+    /// the times that are LiftRadar's.
+    struct Status: Sendable, Hashable {
+        var open: [Bool?], at: [Date?] = [], updated: Date, read: Set<Date> = []
+        func time(_ d: Date) -> Time { Time(at: d, isRead: read.contains(d)) }
+        /// When a lift's state was told.
+        func time(ofLift i: Int) -> Time { time((at.indices.contains(i) ? at[i] : nil) ?? updated) }
+    }
+    /// When a report was made, or only read.
+    struct Time: Sendable, Hashable { var at: Date, isRead = false }
 
     static func isFresh(_ updated: Date, now: Date) -> Bool { now.timeIntervalSince(updated) < stale }
 
@@ -57,11 +66,11 @@ nonisolated enum LiftRadar {
     static func report(_ data: Data) throws -> Report? {
         struct File: Decodable {
             struct L: Decodable { var name: String, type: String?, status: String? }
-            var updated_at: String?, lifts: [Lossy<L>]?
+            var updated_at: String?, fetched_at: String?, lifts: [Lossy<L>]?
         }
         let f = try JSONDecoder().decode(File.self, from: data)
-        guard let updated = f.updated_at.flatMap(date), let lifts = f.lifts else { return nil }
-        return Report(updated: updated, lifts: lifts.compactMap(\.value).map { Lift(name: $0.name, type: $0.type ?? "", status: $0.status ?? "") })
+        guard let updated = (f.updated_at ?? f.fetched_at).flatMap(date), let lifts = f.lifts else { return nil }
+        return Report(updated: updated, isRead: f.updated_at == nil, lifts: lifts.compactMap(\.value).map { Lift(name: $0.name, type: $0.type ?? "", status: $0.status ?? "") })
     }
 
     /// An entry that is not as expected is left out, not the whole file.
@@ -109,6 +118,9 @@ nonisolated enum LiftRadar {
     }
     private static func isNumber(_ w: String) -> Bool { w.allSatisfy { $0.isASCII && $0.isNumber } }
 
+    /// How much of two names is the same: 0 … 1.
+    private static func alike(_ a: Set<String>, _ b: Set<String>) -> Double { a.isEmpty && b.isEmpty ? 0 : 2 * Double(a.intersection(b).count) / Double(a.count + b.count) }
+
     /// For each of the area's lifts, the one of LiftRadar's with its name; nil: none.
     static func match(_ ours: [SportLift], _ theirs: [Lift]) -> [Int?] {
         struct Pair { var i: Int, j: Int, key: (Double, Double, Double) }
@@ -121,7 +133,7 @@ nonisolated enum LiftRadar {
             for (j, w) in their.enumerated() {
                 let tn = numbers(w)
                 if !mn.isEmpty, !tn.isEmpty, mn != tn { continue }
-                let both = Double(mine.intersection(w).count), dice = 2 * both / Double(mine.count + w.count)
+                let both = Double(mine.intersection(w).count), dice = alike(mine, w)
                 let a = family[o.kind], b = family[theirs[j].type]
                 guard dice >= 0.6, a == nil || b == nil || a == b else { continue }
                 let same = kinds[theirs[j].type]?.contains(o.kind) == true
@@ -132,6 +144,22 @@ nonisolated enum LiftRadar {
         for (_, p) in pairs.enumerated().sorted(by: { ($1.element.key.0, $1.element.key.1, $1.element.key.2, $0.offset) < ($0.element.key.0, $0.element.key.1, $0.element.key.2, $1.offset) }) where out[p.i] == nil && !used.contains(p.j) {
             out[p.i] = p.j
             used.insert(p.j)
+        }
+        // "Zermatt - Furi (Matterhorn-Express)" is the Matterhorn Express 1, which stands beside the cable car Zermatt - Furi (2 to 4 go on from there).
+        for (j, t) in theirs.enumerated() where !used.contains(j) {
+            guard let m = t.name.firstMatch(of: #/^(.+?)\s*\(([^)]+)\)/#) else { continue }
+            let ends = words(String(m.1)), own = words(String(m.2)), number = numbers(own)
+            func isIts(_ o: SportLift) -> Bool {
+                guard let name = o.name, !o.goesOn, kinds[t.type]?.contains(o.kind) == true else { return false }
+                let mine = words(name)
+                return alike(mine, own) >= 0.6 && (number.isEmpty || number == numbers(mine)) && ours.contains { q in
+                    q != o && q.name.map { alike(words($0), ends) == 1 } == true && SportGeo.distM(q.bottom, o.bottom) <= SportGeo.reachM && SportGeo.distM(q.top, o.top) <= SportGeo.reachM
+                }
+            }
+            if let i = ours.indices.first(where: { out[$0] == nil && isIts(ours[$0]) }) {
+                out[i] = j
+                used.insert(j)
+            }
         }
         // A piece that goes on from another is that lift too.
         var again = true
@@ -160,7 +188,7 @@ nonisolated enum LiftRadar {
         })
         let match = match(lifts, theirs)
         return Status(open: match.map { $0.flatMap { theirs[$0].status == "open" ? true : theirs[$0].status == "closed" ? false : nil } },
-                      at: match.map { $0.flatMap { theirs[$0].at } }, updated: oldest)
+                      at: match.map { $0.flatMap { theirs[$0].at } }, updated: oldest, read: Set(fresh.filter(\.isRead).map(\.updated)))
     }
 
     /// The lifts of all reports. Where two resorts tell of the same lift, closed counts: rather a way round than one that ends at a
@@ -215,13 +243,19 @@ nonisolated enum LiftRadar {
     static var note: String { String(localized: "Lift waits are estimates. Lifts infosnow says are closed are left out.") }
 
     /// "Open · about 6 min wait (estimate)", "Closed", "Outside the usual opening hours"; and where it is from.
-    static func line(_ l: SportLift, open: Bool?, updated: Date?, now: Date) -> (text: String, source: String?) {
+    static func line(_ l: SportLift, open: Bool?, updated: Time?, now: Date) -> (text: String, source: String?) {
         let m = wait(l.kind, at: now)
         let detail = l.goesOn ? String(localized: "no second wait: it goes on from the piece below")
             : m > 0 ? String(localized: "about \(m) min wait (estimate)") : open == true ? "" : String(localized: "outside the usual opening hours")
         let text = open == false ? String(localized: "Closed") : [open == true ? String(localized: "Open") : "", detail].filter { !$0.isEmpty }.joined(separator: " · ")
-        let source = open != nil ? updated.map { "infosnow via LiftRadar · \(asOf($0, now: now))" } : nil
+        let source = open != nil ? updated.map { credit($0, now: now) } : nil
         return (text.prefix(1).uppercased() + text.dropFirst(), source)
+    }
+
+    /// "infosnow via LiftRadar · 09:40", or "… · read 09:41".
+    static func credit(_ t: Time, now: Date) -> String {
+        let at = asOf(t.at, now: now)
+        return t.isRead ? String(localized: "infosnow via LiftRadar · read \(at)") : ["infosnow via LiftRadar", at].joined(separator: " · ") // (names only)
     }
 
     /// "08:12", or "22 Dec, 18:40" when that is not today.
