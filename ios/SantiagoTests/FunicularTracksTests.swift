@@ -168,7 +168,7 @@ struct FunicularTracksTests {
         #expect(abs(h[0] - h[h.count - 1]) > 33)
     }
 
-    /// On its bridge over the Seilergraben, which is a landmark with its rails on the survey's line: the ends of a common deck come down to the land, so the car must not go by those.
+    /// On its bridge over the Seilergraben, which is a landmark: the ends of a common deck come down to the land, so the car must not go by those. The bridge's line in the file is where the model has its rails, 0.38 m under the survey's at its western end and 0.16 m at the other.
     @Test(arguments: [up, down]) nonisolated func itStaysOnTheRailsOfItsBridge(text: String) throws {
         let w = try #require(RideHeightsTests.world), t = try #require(RideTrack(Self.way(text, try Self.all()), .funicular, w.tracks))
         var onDeck = 0
@@ -178,7 +178,13 @@ struct FunicularTracksTests {
             let g = RideGround(land: { p in land(p).map { ($0, 0.4) } }, rails: { _ in nil }, decks: { p, toward, mode, add in WorldRides.decks(w.bridges, p, toward, mode, land: land, add) })
             let h = try #require(RideProfile.heights(t, g, in: 0..<t.places.count)).heights
             for (k, p) in t.places.enumerated() { g.decks(p, t.toward[k], .funicular) { _, _ in onDeck += 1 } }
-            let off = t.places.indices.map { abs(Double(h[$0]) - t.sea[$0]) }.max() ?? .infinity
+            // (the deck it goes by, as `RideProfile` chooses it)
+            let rails = t.places.indices.map { k -> Double in
+                var deck: (sea: Double, beside: Double)?
+                g.decks(t.places[k], t.toward[k], .funicular) { h, beside in if abs(h - t.sea[k]) < 2.5, beside < deck?.beside ?? .infinity { deck = (h, beside) } }
+                return deck?.sea ?? t.sea[k]
+            }
+            let off = t.places.indices.map { abs(Double(h[$0]) - rails[$0]) }.max() ?? .infinity
             #expect(off < 0.25, "\(off) m off its rails with land \(up) m over them")
         }
         #expect(onDeck > 50)

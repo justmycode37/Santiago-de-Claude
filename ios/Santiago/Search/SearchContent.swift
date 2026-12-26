@@ -194,7 +194,7 @@ private struct TypedSearch: View {
         }
         if let c = search.typedCategory, search.assigning == nil {
             Button { search.open(c) } label: {
-                RowLabel(title: Text(verbatim: SearchWords.string(c.label)), subtitle: c.subtitle ?? "The best ones in this area", icon: c.icon)
+                RowLabel(title: Text(verbatim: SearchWords.string(c.label)), subtitle: c.subtitle ?? "The best ones in this area", icon: c.icon, lines: 2)
             }
             .buttonStyle(.row).sheetRow()
         }
@@ -211,13 +211,17 @@ private struct TypedSearch: View {
             Button("Show more…") { withAnimation { session.isExpanded = true } }.buttonStyle(.moreRow).sheetRow(separator: .hidden)
         }
         if session.visible.contains(where: \.fromOSM) { PlaceAttribution().sheetRow(separator: .hidden) }
-        if session.results.isEmpty, search.lines.isEmpty, let message = session.message { note(message).sheetRow(separator: .hidden) }
+        if session.results.isEmpty, search.lines.isEmpty, let message = session.message, message != .noResults || !Self.findsCategory(search) { note(message).sheetRow(separator: .hidden) }
     }
+
+    /// (a kind of place that is found is a result: "No results" under it would not be true)
+    private static func findsCategory(_ search: SearchStore) -> Bool { search.typedCategory != nil && search.assigning == nil }
 
     /// "5 results", or why there are none.
     static func announcement(_ search: SearchStore) -> String? {
         let session = search.session, n = session.results.count
         guard session.isDone, !search.typed.isEmpty else { return nil }
+        if n == 0, session.message == .noResults, findsCategory(search) { return nil }
         let said = n == 0 ? session.message.map { SearchWords.string($0.text) } : n == 1 ? String(localized: "1 result") : String(localized: "\(n) results")
         return [said, session.isPartial ? SearchWords.string(session.partialNote) : nil].compactMap(\.self).joined(separator: ". ")
     }

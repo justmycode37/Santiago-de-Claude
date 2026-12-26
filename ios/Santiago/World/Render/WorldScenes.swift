@@ -99,6 +99,15 @@ enum WorldScenes {
         // A made-up vehicle climbs and the camera goes along with it, with the numbers on the map: `world-climb:stoos,16` (the funicular, 700 m up in two minutes) or
         // `world-climb:goeschenen,16` (the railway through the Schöllenen gorge, 330 m up in five minutes, through tunnels). It stands for 15 s first; a third number: seconds that are over already.
         "world-climb": { app, at in await climb(app, at) },
+        // A made-up bus stands on the slip road nearest to there that runs out beside a carriageway, so many metres (sixth number) before its lane has run out: `world-bus:46.4530,6.8970,18.8,60,150,60`.
+        "world-bus": { app, at in
+            let place = camera(at).center, before = at.split(separator: ",").dropFirst(5).first.flatMap { Double($0) } ?? 60
+            if let bus = SlipRide(nearest: place, before: before) { app.map.add(VehicleLayer(source: bus)) }
+            await show(app, at)
+        },
+        // Many places in one start of the app, for pictures from outside: `world-tour:20;46.45258,6.89738,19,58,130,75;47.5566,7.6147,18.2,52,0,,dark`. After so many seconds at a place its number is in the
+        // file `tour` in the app's temporary folder, and once that is taken away it goes on to the next one. A sixth number as in `world-bus`, `dark` as the last word.
+        "world-tour": { app, at in await tour(app, at) },
         "world-traffic-meter": { app, at in await trafficMeter(app, at) },
         // Every cableway within 5 km of there has two cabins on its way, one up and one down, which stand still 35 % along it: `world-cabins:46.77,8.42,15,65,180,Titlis` (last: who runs them, for the right cabins, `_` for a space).
         // With `follow` after that the cabins go, and the camera goes along with the one nearest to there: `world-cabins:46.5568,7.8963,16,60,330,_,follow`.
@@ -112,6 +121,15 @@ enum WorldScenes {
             fleet.goAlong(nearest: c.center)
             app.map.takeCamera(fleet) {}
             app.map.goAlong(zoom: c.zoom, by: fleet) { fleet.place() }
+        },
+        // The cableways within 5 km of there as the ski map has its lifts, every second one closed (what runs now is another thing each day): `world-lifts:45.99053,7.76402,15.8,60,60`.
+        "world-lifts": { app, at in
+            await show(app, at)
+            await CablewayRopes.shared.load()
+            guard let index = CablewayRopes.shared.index else { return }
+            // (the ski map and the bike map have the same lifts, all of them open, and of two on one rope an open one is enough)
+            OutdoorScenes.outdoors?.sports.forEach { $0.store.setOn(false) }
+            app.map.add(LiftLines(index, round: camera(at).center))
         },
         // Whether MapLibre keeps its tiles while the world covers them: hides the flat map for 2 s and shows it again, by the zoom its
         // layers begin at as the app does, then by their visibility. What it loads and parses anew for that (picture after 20 s).
@@ -213,6 +231,24 @@ enum WorldScenes {
         app.map.goAlong(zoom: zoom, by: ride) { ride.place() }
     }
 
+    private static func tour(_ app: AppModel, _ at: String) async {
+        let parts = at.split(separator: ";").map(String.init), seconds = parts.first.flatMap { Double($0) } ?? 20, file = FileManager.default.temporaryDirectory.appending(path: "tour")
+        try? FileManager.default.removeItem(at: file)
+        var hasBus = false
+        for (n, place) in parts.dropFirst().enumerated() {
+            let words = place.split(separator: ",", omittingEmptySubsequences: false)
+            app.settings.settings.appearance = words.last == "dark" ? "dark" : "light"
+            if !hasBus, words.count > 5, let before = Double(words[5]), let bus = SlipRide(nearest: camera(place).center, before: before) {
+                app.map.add(VehicleLayer(source: bus))
+                hasBus = true
+            }
+            await show(app, place)
+            try? await Task.sleep(for: .seconds(seconds))
+            try? Data("\(n)".utf8).write(to: file)
+            while FileManager.default.fileExists(atPath: file.path) { try? await Task.sleep(for: .milliseconds(200)) }
+        }
+    }
+
     private static func trafficMeter(_ app: AppModel, _ at: String) async {
         LiveVehiclesStore.crowd = at.split(separator: ",").dropFirst(5).first.flatMap { Int($0) }
         await show(app, at, isLive: true)
@@ -308,6 +344,20 @@ enum WorldScenes {
     }
 }
 
+/// The lines of the ski map's lifts (`SportMapLayer`), where the cableways are.
+private final class LiftLines: MapLayer {
+    private let open: [[CLLocationCoordinate2D]], closed: [[CLLocationCoordinate2D]]
+    init(_ index: CablewayIndex, round c: CLLocationCoordinate2D) {
+        let all = index.near(c, 5000).filter { index.file.lines[$0].kind != .goods }.compactMap { i in index.ropes[i].map { r in r.spots.map { r.frame.place($0.p) } } }
+        (open, closed) = (all.indices.filter { $0 % 2 == 0 }.map { all[$0] }, all.indices.filter { $0 % 2 == 1 }.map { all[$0] })
+    }
+    func attach(to surface: MapSurface) {
+        surface.setShapes([false, true].map { isClosed in
+            MapShape(id: "lifts\(isClosed)", geometry: .lines(isClosed ? closed : open), stroke: .gray, width: .init([(10, 0.8), (15, 2)]), alpha: isClosed ? 0.3 : 1, band: .lines, on: .rope, isClosed: isClosed, order: 20)
+        })
+    }
+}
+
 /// Cabins that are always at the same place, for pictures of what hangs on the ropes. They go by a straight line from station to station, as some do in the timetable.
 private final class CabinFleet: VehicleSource {
     let vehicles: [MapVehicle], layout = VehicleLayout()
@@ -377,6 +427,33 @@ private final class ClimbingRide: VehicleSource {
         return layout.middle(of: vehicles[0])
     }
     func engineNow() -> Double { min(last, Self.zero + over + Date().timeIntervalSince(began)) }
+    func sectors(at edge: CLLocationCoordinate2D) -> [(letter: String, coordinate: CLLocationCoordinate2D)] { [] }
+    func vehicleTapped(_ id: String) {}
+}
+
+/// A bus that stands on a slip road, for `world-bus`.
+private final class SlipRide: VehicleSource {
+    let vehicles: [MapVehicle], layout = VehicleLayout()
+    let isStale = false, openVehicle: String? = nil, showsAtAnyZoom = true
+    var focusedVehicle: String? { nil }
+    private let now: Double
+
+    init?(nearest place: CLLocationCoordinate2D, before: Double) {
+        guard let file = BridgeFile.app() else { return nil }
+        let index = BridgeIndex(file)
+        // (each as one drives down it, its lane last)
+        let all = index.led.values.map { l in let p = l.points.map { BridgeFile.place($0) }; return l.lanes.y > 0 ? p : p.reversed() }
+        guard let points = all.min(by: { a, b in a.map { LiveGeo.distM($0, place) }.min()! < b.map { LiveGeo.distM($0, place) }.min()! }) else { return nil }
+        let metres = LiveLine(points).lengthKm * 1000, speed = 8.0
+        var line = Kante_V1_Line()
+        (line.mode, line.category, line.name) = (.bus, "B", "1")
+        var hop = VehicleHop(from: points[0], to: points[points.count - 1], dep: 0, arr: metres / speed + speed, nextSeq: 2, frac: 0, t: 0,
+                             way: HopWayData(path: Polyline.encode(points, precision: Polyline.hopPrecision), motion: HopMotion(accel: 1, brake: 1, cruise: speed, lenM: metres)), point: nil, onward: nil, mode: .bus)
+        hop.lineName = line.name
+        vehicles = [MapVehicle(id: "slip", hop: hop, make: .of(mode: .bus, category: "B", operator: "PostAuto AG", name: "1"), line: ShownLine(line, to: ""), headsign: "", live: true, extra: false)]
+        now = max(0, metres - before) / speed + speed / 2
+    }
+    func engineNow() -> Double { now }
     func sectors(at edge: CLLocationCoordinate2D) -> [(letter: String, coordinate: CLLocationCoordinate2D)] { [] }
     func vehicleTapped(_ id: String) {}
 }

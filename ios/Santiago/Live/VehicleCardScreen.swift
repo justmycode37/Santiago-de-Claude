@@ -168,13 +168,12 @@ struct VehicleCardScreen: View {
                 VStack(alignment: .leading, spacing: 0) {
                     SheetHeading("Next stops")
                     ForEach(Array(rows.enumerated()), id: \.element.seq) { n, c in
-                        let isLast = n == rows.count - 1
-                        RailRow(above: n == 0 && vehicle == nil ? nil : color, below: isLast ? nil : color, padding: 6, begins: n == 0) {
+                        let isLast = n == rows.count - 1, size: CGFloat = isLast || n == 0 ? 16 : 11
+                        // (open: the system's background is half seen through on the glass of the sheet)
+                        RailRow(above: n == 0 && vehicle == nil ? nil : color, below: isLast ? nil : color, padding: 6, begins: n == 0,
+                                ring: RailRing(size: CGSize(width: size, height: size), edge: .primary, width: isLast || n == 0 ? 3 : 1.5)) {
                             RailTime(SheetTime(c, arrival: isLast), strong: n == 0 || isLast)
-                        } mark: {
-                            Circle().fill(.background).overlay { Circle().strokeBorder(.primary, lineWidth: isLast || n == 0 ? 3 : 1.5) }
-                                .frame(width: isLast || n == 0 ? 16 : 11, height: isLast || n == 0 ? 16 : 11)
-                        } content: {
+                        } mark: {} content: {
                             WrapLayout(spacing: 8, lineSpacing: 3) {
                                 Text(verbatim: c.stopName).fontWeight(n == 0 || isLast ? .semibold : .regular).fixedSize(horizontal: false, vertical: true)
                                 PlatformSign(platform: QuayInfo(c, line: ShownLine(trip.line, to: trip.headsign)))

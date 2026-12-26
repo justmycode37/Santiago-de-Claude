@@ -4,10 +4,11 @@
 #
 #   scripts/dev.sh build                       compile; prints errors and warnings only
 #   scripts/dev.sh test [-only-testing:SantiagoTests/JourneyTests …]   (first takes the app and what it saved off the simulator)
-#   scripts/dev.sh shot <scene> <out.png> [--dark] [--wait 8] [--loc 46.949,7.439] [--text XXXL] [--lang de] [--calm] [--contrast] [--phone SE] [-- -key value …]
+#   scripts/dev.sh shot <scene> <out.png> [--dark] [--wait 8] [--loc 46.949,7.439] [--text XXXL] [--lang de] [--calm] [--contrast] [--phone SE] [--full] [--film 30] [-- -key value …]
 #       runs the built app in a scene (App/DebugScene.swift: "home", "journeys:Bern>Zürich HB" …) and takes a picture
 #       --calm: Reduce Motion and Reduce Transparency are on for this picture; --contrast: Increase Contrast is
 #       --phone SE: the smallest iPhone (375 × 667, with a home button), started for this picture only
+#       --full: every pixel of the screen; --film <seconds>: instead of a picture a recording from the app's start on (out.mp4)
 #   scripts/dev.sh archive [out.xcarchive]     a release archive for devices, unsigned: does it build and hold what the App Store asks for?
 #   scripts/dev.sh gen                         the Xcode project again from project.yml
 #   scripts/dev.sh reboot                      restarts the simulators (a system prompt left open lies over every picture)
@@ -115,6 +116,7 @@ archive)
   grep -qE 'static let ours = AppContact\(name: "[^"]+", email: "[^"]+", page: "[^"]+"\)' "$here/Santiago/Settings/Model/AppContact.swift" \
     || echo "WARNING: nobody to contact. Name, mail and support page are missing in Santiago/Settings/Model/AppContact.swift: Settings shows no contact, and the privacy page not who is responsible nor how a shared journey is deleted"
   ! grep -qa "Run the app at this time" "$a/Santiago" || echo "WARNING: the testing tools (Settings › Developer mode) are in this build"
+  "$here/scripts/shaders/check.sh" || exit 1
   du -sh "$a" ;;
 test) # built under the build lock, run outside it
   xcb -destination 'generic/platform=iOS Simulator' ARCHS=arm64 ONLY_ACTIVE_ARCH=NO build-for-testing | summary; built ${PIPESTATUS[0]}
@@ -138,10 +140,11 @@ sys.exit(d["failedTests"] > 0 or d["passedTests"] == 0)'
   ok=$?; [ $ok = 0 ] || echo "log: $dd/last-test.log"; exit $ok ;;
 shot)
   scene="$1"; out="$2"; shift 2
-  look=light wait=8 loc=46.9490,7.4390 text=large lang=en calm= contrast=disabled phone= args=()
+  look=light wait=8 loc=46.9490,7.4390 text=large lang=en calm= contrast=disabled phone= full= film= args=()
   while [ $# -gt 0 ]; do case "$1" in
     --dark) look=dark; shift ;; --wait) wait=$2; shift 2 ;; --loc) loc=$2; shift 2 ;;
     --text) text=$2; shift 2 ;; --lang) lang=$2; shift 2 ;; --calm) calm=1; shift ;; --contrast) contrast=enabled; shift ;;
+    --full) full=1; shift ;; --film) film=$2; shift 2 ;;
     --phone) phone=" $2"; shift 2 ;; --) shift; args=("$@"); break ;; *) echo "unknown: $1" >&2; exit 2 ;;
   esac; done
   [ ! -e "$dd/failed" ] || { echo "the last build failed: there is only an older app" >&2; exit 1; }
@@ -163,20 +166,29 @@ shot)
     calm_off() { for k in ReduceMotionEnabled EnhancedBackgroundContrastEnabled; do xcrun simctl spawn "$id" defaults delete com.apple.Accessibility $k 2>/dev/null; done; }
     for k in ReduceMotionEnabled EnhancedBackgroundContrastEnabled; do xcrun simctl spawn "$id" defaults write com.apple.Accessibility $k -bool true; done
   fi
+  if [ -n "$film" ]; then # (it writes the file's end only when it is asked to stop)
+    wait=$film; rm -f "$out"
+    xcrun simctl io "$id" recordVideo --codec h264 --force "$out" >/dev/null 2>&1 & camera=$!
+    sleep 2
+  fi
+  started=$(date +%s)
   # (the default settings, "{}", whatever the last scene left there: another language, for one)
   pid=$(SIMCTL_CHILD_SANTIAGO_SCENE="$scene" xcrun simctl launch --terminate-running-process "$id" $bundle \
     -santiago.onboarded YES -santiago.settings.v1 '<7b7d>' -AppleLanguages "($lang)" ${args[@]+"${args[@]}"} | awk '{print $2}')
   [ -n "$pid" ] || exit 1
   sleep "$wait"
+  [ -z "$film" ] || { kill -INT $camera; wait $camera 2>/dev/null; [ -s "$out" ] && echo "$out"; }
   if ! kill -0 "$pid" 2>/dev/null; then # crashed: what the system says of it
     echo "THE APP CRASHED" >&2; sleep 3
     ips=$(ls -t ~/Library/Logs/DiagnosticReports/Santiago-*.ips 2>/dev/null | head -1)
+    # (an older one is of another start; without one of its own the app was ended from outside)
+    [ -z "$ips" ] || [ "$(stat -f %m "$ips")" -ge "$started" ] || { ips=; echo "no report of it: it did not crash by itself, something ended it" >&2; }
     [ -n "$ips" ] && python3 -c 'import json,sys
 b=json.loads(open(sys.argv[1]).read().split("\n",1)[1]); print(b.get("exception"),b.get("asi"))
 t=b["threads"][b.get("faultingThread",0)]
 for f in t["frames"][:14]: print("  ",b["usedImages"][f["imageIndex"]].get("name"),f.get("symbol"),f.get("sourceFile",""),f.get("sourceLine",""))' "$ips" >&2
   fi
-  xcrun simctl io "$id" screenshot "$out" >/dev/null 2>&1 && sips -Z 1300 "$out" >/dev/null && echo "$out"
+  [ -n "$film" ] || { xcrun simctl io "$id" screenshot "$out" >/dev/null 2>&1 && { [ -n "$full" ] || sips -Z 1300 "$out" >/dev/null; } && echo "$out"; }
   if [ -e "$(xcrun simctl get_app_container "$id" $bundle data 2>/dev/null)/tmp/covered" ]; then # (DebugScene notes it)
     echo "A SYSTEM QUESTION COVERED THE APP: it is cleared now, take the picture again" >&2
     xcrun simctl spawn "$id" launchctl stop com.apple.SpringBoard; sleep 6; xcrun simctl bootstatus "$id" >/dev/null

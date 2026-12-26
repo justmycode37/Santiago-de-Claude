@@ -37,6 +37,8 @@ final class LandmarkPart: WorldPart {
     private let isApp: Bool
     /// The list of those in the app: the land, the stations and the landmarks themselves read it once between them, away from the main thread.
     nonisolated static let app = bundled("landmarks.json").flatMap { try? LandmarkIndex($0) }
+    /// Where the decks of its bridges end on the land: `BridgePart` has their roads go on from there.
+    nonisolated static let ends = app?.ends ?? [:]
 
     /// From the app: `Resources/Landmarks`.
     nonisolated static let bundled: Files = { name in
@@ -46,11 +48,11 @@ final class LandmarkPart: WorldPart {
     }
 
     func build(_ gpu: WorldGPU) async throws {
-        async let library = gpu.library(LandmarkShader.source)
-        guard let index = try await Self.index(isApp ? nil : files) else { return }
-        let l = try await library
+        async let index = Self.index(isApp ? nil : files)
+        let l = try await gpu.library(LandmarkShader.source)
         async let solid = gpu.pipeline(l, "landmarkVertex", "landmarkFragment"), fading = gpu.pipeline(l, "landmarkVertex", "landmarkFading")
         (self.solid, self.fading) = try await (solid, fading)
+        guard let index = try await index else { return }
         materials = Array(index.materials.prefix(128))
         list = index.landmarks.map(Standing.init)
     }
@@ -71,7 +73,7 @@ final class LandmarkPart: WorldPart {
             let grey = ((LandmarkIndex.Material.rgb(m.light) ?? SIMD3(repeating: 0.8)) * SIMD3(0.3, 0.59, 0.11)).sum()
             let plain = !look.satellite && grey > 0.86
             all[i] = Tone(colour: SIMD4(plain ? SIMD3(repeating: min(1.03, 1 + (grey - 0.935) * 0.6)) : look.satellite ? c : SIMD3(repeating: (c * SIMD3(0.3, 0.59, 0.11)).sum()), 1),
-                          gloss: m.gloss, course: m.course, a: plain ? 1 : 0)
+                          gloss: m.gloss, course: m.course, a: plain ? 1 : 0, b: look.satellite ? 0 : Float((LandmarkIndex.ways.firstIndex(of: m.name) ?? -1) + 1))
         }
         tones = gpu.device.makeBuffer(bytes: all, length: all.count * MemoryLayout<Tone>.stride, options: .storageModeShared)
     }
@@ -84,8 +86,8 @@ final class LandmarkPart: WorldPart {
         let now = frame.time
         var moving = false
         for s in list {
-            let at = SIMD2(s.frame.x - frame.anchor.x, frame.anchor.y - s.frame.y) / frame.anchor.metre, reach = Double(s.entry.reach)
-            let low = SIMD3(at.x - reach, at.y - reach, frame.up(Double(s.entry.foot) - 15)), high = SIMD3(at.x + reach, at.y + reach, frame.up(Double(s.entry.top)))
+            let at = SIMD2(s.frame.x - frame.anchor.x, frame.anchor.y - s.frame.y) / frame.anchor.metre, box = s.entry.box(s.model?.file)
+            let low = SIMD3(at.x + box.low.x, at.y + box.low.y, frame.up(box.low.z)), high = SIMD3(at.x + box.high.x, at.y + box.high.y, frame.up(box.high.z))
             s.away = max(1, simd_distance(simd_clamp(frame.eye, low, high), frame.eye))
             let tall = Double(s.entry.top - s.entry.foot) * frame.focal / s.away, stands = s.fade.level != nil
             guard !s.isBroken, tall >= Self.smallest * (stands ? 0.85 : 1) else {
@@ -183,7 +185,7 @@ final class LandmarkPart: WorldPart {
                 isSet = true
             }
             var place = frame.place(d.it.frame, height: Double(f.foot)), shown = d.shown
-            var model = Placing(middle: SIMD4(f.middle.x, f.middle.y, f.middle.z - f.foot, 0), scale: SIMD4(Float(d.it.stretch.x), Float(d.it.stretch.y), f.step, 0))
+            var model = Placing(middle: SIMD4(f.middle.x, f.middle.y, f.middle.z - f.foot, 0), scale: SIMD4(Float(d.it.stretch.x), Float(d.it.stretch.y), f.step, d.it.entry.bridge == true ? 1 : 0))
             e.setVertexBytes(&place, length: MemoryLayout<WorldPlace>.stride, index: 2)
             e.setVertexBytes(&model, length: MemoryLayout<Placing>.stride, index: 3)
             e.setVertexBuffer(d.mesh.slice.buffer, offset: d.mesh.slice.offset, index: 4)

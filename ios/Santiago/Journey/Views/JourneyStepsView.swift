@@ -49,23 +49,26 @@ struct JourneyStepsView: View {
             if let current, current > 0, passed > 0, !showsPassed {
                 Expander(key: "passed", text: Text(open.contains("passed") ? "Hide what is behind you" : "Show what is behind you"), open: $open).padding(.bottom, 6)
             }
-            if let before, shown == 0 { TripPartRows(part: before, side: .start) }
+            let strengths = items.map { isAside($0) ? RailFade.aside : 1 }, isLooking = focus != nil
+            let fade = { RailFade($0, of: strengths, from: shown, before: before.map { _ in isLooking || current ?? 0 > 0 ? RailFade.aside : 1 }, after: after.map { _ in isLooking ? RailFade.aside : 1 }) }
+            if let before, shown == 0 { TripPartRows(part: before, side: .start).environment(\.railFade, fade(-1)) }
             ForEach(Array(items.enumerated().dropFirst(shown)), id: \.offset) { n, item in
                 // (what is behind them is not shown: the line begins at the first row's mark)
-                let above = n > shown ? rail(items[n - 1], leaving: true) : nil, below = n + 1 < items.count ? rail(items[n + 1], leaving: false) : nil
+                let above = n > shown ? rail(items[n - 1], leaving: true) : n == 0 && before != nil ? TripPartRows.rail : nil
+                let below = n + 1 < items.count ? rail(items[n + 1], leaving: false) : after != nil ? TripPartRows.rail : nil
                 Group {
                     switch item {
-                    case .place(let p): PlaceStep(place: p, isEnd: p.kind == .from ? before == nil : p.kind == .to ? after == nil : false, above: p.kind == .from ? before.map { _ in TripPartRows.rail } : above, below: p.kind == .to ? after.map { _ in TripPartRows.rail } : below)
+                    case .place(let p): PlaceStep(place: p, isEnd: p.kind == .from ? before == nil : p.kind == .to ? after == nil : false, above: above, below: below)
                     case .walk(let w): WalkStep(item: w, focus: $focus, open: $open)
                     case .ladder(let l): LadderStep(item: l, begins: n == shown, focus: $focus, open: $open)
                     case .ride(let r): RideStep(item: r, vehicle: timeline.vehicle(ofRide: r.ride, now: context.now), coaches: CoachQuery(timeline.rides[r.ride]), above: above, below: below, focus: $focus, open: $open)
                     }
                 }
-                .opacity(isAside(item) ? 0.5 : 1)
+                .environment(\.railFade, fade(n))
                 .background(alignment: .top) { if let a = anchor(n, in: items) { place(a) } } // (behind it: an id of its own would make the row anew)
                 .accessibilityAddTraits(step(item) != nil && step(item) == current ? .isSelected : [])
             }
-            if let after { TripPartRows(part: after, side: .end) }
+            if let after { TripPartRows(part: after, side: .end).environment(\.railFade, fade(items.count)) }
         }
         .animation(.snappy(duration: 0.25), value: open)
     }
@@ -115,7 +118,7 @@ private extension SheetItem {
 // MARK: - Pieces
 
 /// An add-on's part of the trip ("Ski down to Furi") as a step, with the trip's own end.
-private struct TripPartRows: View {
+struct TripPartRows: View {
     let part: TripPart
     let side: TripSide
 
@@ -125,12 +128,11 @@ private struct TripPartRows: View {
 
     var body: some View {
         if side == .start { place(.from, above: nil, below: rail) }
-        RailRow(above: part.place != nil || side == .end ? rail : nil, below: part.place != nil || side == .start ? rail : nil) {
+        RailRow(above: part.place != nil || side == .end ? rail : nil, below: part.place != nil || side == .start ? rail : nil,
+                ring: RailRing(size: CGSize(width: 24, height: 24), ground: Palette.accent, symbol: part.symbol),
+                isFirst: side == .end || part.place == nil, isLast: side == .start || part.place == nil) {
             if let duration = part.duration { RailTime(clock: duration) }
-        } mark: {
-            Image(systemName: part.symbol).font(.system(size: 12, weight: .semibold)).foregroundStyle(Palette.onAccent).frame(width: 24, height: 24)
-                .background(Palette.accent, in: Circle()).accessibilityHidden(true)
-        } content: {
+        } mark: {} content: {
             Button { part.open() } label: {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(verbatim: part.title).font(.headline).multilineTextAlignment(.leading)
@@ -156,7 +158,7 @@ private struct TripPartRows: View {
     }
 
     @ViewBuilder private func place(_ kind: SheetPlace.Kind, above: Rail?, below: Rail?) -> some View {
-        if let p = part.place { PlaceStep(place: SheetPlace(kind: kind, clock: SwissTime.clock(UInt32(max(0, p.time.timeIntervalSince1970))), name: p.name), isEnd: true, above: above, below: below) }
+        if let p = part.place { PlaceStep(place: SheetPlace(kind: kind, clock: SwissTime.clock(UInt32(max(0, p.time.timeIntervalSince1970))), name: p.name), isEnd: true, above: above, below: below, isFirst: kind == .from, isLast: kind == .to) }
     }
 }
 
@@ -166,16 +168,22 @@ private struct PlaceStep: View {
     let isEnd: Bool
     let above: Rail?
     let below: Rail?
+    /// (in an add-on's part it is one of the part's rows)
+    var isFirst = true, isLast = true
+
+    private var ring: RailRing {
+        switch isEnd ? place.kind : .via {
+        case .from: RailRing(size: CGSize(width: 16, height: 16), edge: .primary, width: 4)
+        case .via: RailRing(size: CGSize(width: 14, height: 14), edge: .secondary)
+        case .to: RailRing(size: CGSize(width: 17, height: 23)) // (the room of the pin)
+        }
+    }
 
     var body: some View {
-        RailRow(above: above, below: below) {
+        RailRow(above: above, below: below, ring: ring, isFirst: isFirst, isLast: isLast) {
             RailTime(clock: place.clock, strong: true)
         } mark: {
-            switch isEnd ? place.kind : .via {
-            case .from: Circle().strokeBorder(.primary, lineWidth: 4).frame(width: 16, height: 16)
-            case .via: Circle().strokeBorder(.secondary, lineWidth: 3).frame(width: 14, height: 14)
-            case .to: SantiagoPin().frame(width: 17, height: 23)
-            }
+            if isEnd, place.kind == .to { SantiagoPin().frame(width: 17, height: 23) }
         } content: {
             Text(verbatim: place.name).font(.headline).fixedSize(horizontal: false, vertical: true)
             if let note = place.note { Text(verbatim: note).font(.subheadline).foregroundStyle(.secondary) }
@@ -237,7 +245,7 @@ private struct WalkStep: View {
     @Binding var open: Set<String>
 
     var body: some View {
-        RailRow(above: .walk, below: .walk) {
+        RailRow(above: .walk, below: .walk, isFirst: true, isLast: true) {
             Text(verbatim: item.duration).font(.footnote).foregroundStyle(.secondary).monospacedDigit().fixedSize()
         } mark: {
             Image(systemName: item.samePlatform ? "arrow.triangle.swap" : "figure.walk")
@@ -369,7 +377,7 @@ private struct LadderStep: View {
 
     var body: some View {
         let a = Rail.ink(item.from, isCancelled: item.fromCancelled), b = Rail.ink(item.to, isCancelled: item.toCancelled)
-        RailRow(above: .line(a), below: .line(a), begins: begins) {} mark: {} content: {
+        RailRow(above: .line(a), below: .line(a), begins: begins, isFirst: true) {} mark: {} content: {
             Button { toggle(item.step, $focus) } label: {
                 WrapLayout(spacing: 6, lineSpacing: 4) {
                     Text("Change to").fontWeight(.semibold)
@@ -409,23 +417,18 @@ private struct LadderStep: View {
                 }
             }
         }
-        RailRow(above: .swing(from: item.endsHere ? nil : a, to: b), below: .swing(from: item.endsHere ? nil : a, to: b), padding: 4) {} mark: {} content: {
+        RailRow(above: .swing(from: item.endsHere ? nil : a, to: b), below: .swing(from: item.endsHere ? nil : a, to: b), padding: 4, isLast: true) {} mark: {} content: {
             Text("\(item.tail) \(Text(verbatim: item.tailName).fontWeight(.medium))").font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
     }
 
     private func stop(_ s: LadderItem.Stop, above: Rail, below: Rail, _ a: Color, _ b: Color) -> some View {
-        RailRow(above: above, below: below, padding: 6) {
+        // the way across, from the one line to the other
+        let ring = RailRing(size: CGSize(width: s.works ? 32 : 14, height: 16), x: s.works ? 7 : 0, edge: s.works && s.planned ? Palette.accentInk : .secondary, width: s.planned ? 3 : 2,
+                            dash: s.walk == nil ? [] : [3, 2], ground: Color(light: 0xFFFFFF, dark: 0x212121), opens: true)
+        return RailRow(above: above, below: below, padding: 6, ring: ring, faint: s.works ? 1 : 0.65) {
             RailTime(clock: s.clock, strong: s.planned)
-        } mark: {
-            // the way across, from the one line to the other
-            Capsule()
-                .strokeBorder(s.works && s.planned ? Palette.accentInk : .secondary, style: StrokeStyle(lineWidth: s.planned ? 3 : 2, dash: s.walk == nil ? [] : [3, 2]))
-                .background(Color(light: 0xFFFFFF, dark: 0x212121), in: Capsule())
-                .frame(width: s.works ? 32 : 14, height: 16)
-                .offset(x: s.works ? 7 : 0)
-                .accessibilityHidden(true)
-        } content: {
+        } mark: {} content: {
             WrapLayout(spacing: 6, lineSpacing: 2) {
                 Text(verbatim: s.name).fontWeight(s.planned ? .semibold : .regular).fixedSize(horizontal: false, vertical: true)
                 if s.planned { Tag(text: String(localized: "Planned"), color: Palette.accentInk) }
@@ -435,7 +438,6 @@ private struct LadderStep: View {
                 .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if s.planned, let w = item.warning { SpareLineView(spare: w) }
         }
-        .opacity(s.works ? 1 : 0.65)
         .accessibilityElement(children: .combine)
     }
 }
@@ -459,11 +461,16 @@ private struct RideStep: View {
     var body: some View {
         let own = rail(item.line)
         board(own)
-        RailRow(above: own, below: own, padding: 4) {} mark: {} content: { main }
+        RailRow(above: own, below: own, padding: 4, isFirst: startsInLadder, isLast: item.alight == nil && item.parts.count < 2 && !showsStops(item.parts.first, 0)) {} mark: {} content: { main }
         if let first = item.parts.first { stops(first, 0, own) }
         ForEach(Array(item.parts.enumerated().dropFirst()), id: \.offset) { n, part in turn(part, n) }
         if let a = item.alight { alight(a, rail(item.parts.last?.line ?? item.line)) }
     }
+
+    private var startsInLadder: Bool { if case .ladder = item.board { true } else { false } }
+    private func showsStops(_ part: RideItem.Part?, _ n: Int) -> Bool { part?.stops.isEmpty == false && open.contains("stops-\(item.step)-\(n)") }
+    /// The ride's last row is one of this part's: it goes on into a ladder.
+    private func isLast(_ n: Int) -> Bool { item.alight == nil && n == item.parts.count - 1 }
 
     // MARK: Getting on
 
@@ -471,13 +478,13 @@ private struct RideStep: View {
         switch item.board {
         case .ladder: EmptyView()
         case .aboard(let since):
-            RailRow(above: nil, below: own) { Text("Now").font(.subheadline.weight(.semibold)) } mark: { vehicleMark } content: {
+            RailRow(above: nil, below: own, ring: ring, isFirst: true) { Text("Now").font(.subheadline.weight(.semibold)) } mark: {} content: {
                 WrapLayout(spacing: 6) { Text("Already on").fontWeight(.semibold); LineBadge(item.line) }
                 Text("since \(since)").font(.subheadline).foregroundStyle(.secondary)
             }
             .accessibilityElement(children: .combine)
         case .stop(let time, let name, let platform):
-            RailRow(above: above, below: own) { RailTime(time) } mark: { vehicleMark } content: {
+            RailRow(above: above, below: own, ring: ring, isFirst: true) { RailTime(time) } mark: {} content: {
                 Button { toggle(item.step, $focus) } label: { StopLine(name: name, platform: platform) }
                     .buttonStyle(PressFade())
                     .accessibilityHint("Shows it on the map")
@@ -485,10 +492,7 @@ private struct RideStep: View {
         }
     }
 
-    private var vehicleMark: some View {
-        RailRing(color: ink(item.line), symbol: item.line.mode.symbol)
-            .accessibilityHidden(true)
-    }
+    private var ring: RailRing { .ride(ink(item.line), item.line.mode.symbol) }
 
     // MARK: The ride
 
@@ -581,12 +585,10 @@ private struct RideStep: View {
 
     @ViewBuilder private func stops(_ part: RideItem.Part, _ n: Int, _ rail: Rail) -> some View {
         if open.contains("stops-\(item.step)-\(n)") {
-            ForEach(Array(part.stops.enumerated()), id: \.offset) { _, s in
-                RailRow(above: rail, below: rail, padding: 3) {
+            ForEach(Array(part.stops.enumerated()), id: \.offset) { k, s in
+                RailRow(above: rail, below: rail, padding: 3, ring: .dot(s.isVia ? 9 : 6), isLast: isLast(n) && k == part.stops.count - 1) {
                     RailTime(clock: s.clock)
-                } mark: {
-                    Circle().fill(.white).frame(width: s.isVia ? 9 : 6, height: s.isVia ? 9 : 6).shadow(color: .black.opacity(0.35), radius: 0.5)
-                } content: {
+                } mark: {} content: {
                     WrapLayout(spacing: 6, lineSpacing: 2) {
                         Text(verbatim: s.name).strikethrough(s.skipped).fontWeight(s.isVia ? .semibold : .regular).fixedSize(horizontal: false, vertical: true)
                         if s.onRequest { Text("On request").foregroundStyle(.secondary) }
@@ -603,15 +605,13 @@ private struct RideStep: View {
     @ViewBuilder private func turn(_ part: RideItem.Part, _ n: Int) -> some View {
         let before = rail(item.parts[n - 1].line), own = rail(part.line)
         if let t = part.turn {
-            RailRow(above: before, below: own) { RailTime(t.time) } mark: {
-                RailRing(color: ink(part.line), symbol: "arrow.down")
-            } content: {
+            RailRow(above: before, below: own, ring: .ride(ink(part.line), "arrow.down")) { RailTime(t.time) } mark: {} content: {
                 Text("Stay on board").font(.body.weight(.semibold))
                 Text("\(t.text) \(Text(verbatim: t.stop).fontWeight(.semibold))").font(.subheadline).foregroundStyle(.secondary)
             }
             .accessibilityElement(children: .combine)
         }
-        RailRow(above: own, below: own, padding: 4) {} mark: {} content: {
+        RailRow(above: own, below: own, padding: 4, isLast: isLast(n) && !showsStops(part, n)) {} mark: {} content: {
             lineTo(part.line, part.headsign).rideCard()
             summary(part, n)
         }
@@ -625,9 +625,7 @@ private struct RideStep: View {
             Text("Get off at").font(.subheadline).foregroundStyle(.secondary).padding(.top, 8)
         }
         .accessibilityHidden(true)
-        RailRow(above: own, below: below, padding: 0) { RailTime(a.time) } mark: {
-            RailRing(color: ink(item.line)).accessibilityHidden(true)
-        } content: {
+        RailRow(above: own, below: below, padding: 0, ring: .stop(ink(item.parts.last?.line ?? item.line)), isLast: true) { RailTime(a.time) } mark: {} content: {
             StopLine(name: a.name, platform: a.platform).padding(.bottom, 7)
         }
         .accessibilityElement(children: .ignore)

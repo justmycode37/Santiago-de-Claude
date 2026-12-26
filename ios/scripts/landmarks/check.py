@@ -3,7 +3,7 @@
 
   check.py <id> [--z 0.6]     writes <shared>/<id>/report.png and report.json, prints the numbers
 Of a bridge (`bridge` in landmarks.json) the deck is compared with the survey's lines, on which everything goes, and where it stands on the land with what its script says: SUPPORTS = [metres along the axis, …].
-A way whose line in the survey is measurably wrong is left out with OFF_LINE = {'its number': 'the reason'}.
+Where a way's line in the survey is measurably wrong, OFF_LINE = {'its number': (metres, 'the reason')} says how far off the deck may be there; None instead of the metres leaves the way out.
 Where contact lines hang over its road, WIRES = 'the reason' leaves them out. Of its tops, this is left out by itself and counted: what drove there, wires over tracks, stays, buildings beside it, and what fewer than eight points show.
 It ends with PASSED or FAILED (exit code 1); the limits are in LIMITS below. Only a file that passed gets into the app's list (passed/<id>.txt). It also judges what the last make.py found (faces seen from
 behind, flicker, loose pieces, triangles). Left out of the measuring are plants, what lies under 1 m over the ground, and what a model names in
@@ -11,7 +11,7 @@ IGNORE = [(x0, y0, x1, y1, 'the reason'), …] in its own frame (scaffolding, cr
 Only between two heights, and round any footprint: ([(x, y), …], z0, z1, 'the reason'): inside glass towers lie the mirror images of what stands round them.
 The outline is measured against the survey, or against the scan if landmarks.json says `outline`: {"against": "scan", "why": …, "survey_offset_m": [east, north]}.
 Terraces, decks and canopies that no survey draws: "open": {"the part's name": "why"} in `outline` leaves such a part out of the outline alone, if the scan has it (SEEN of its top; what lies under plants does not count, but at least half must lie open)."""
-import argparse, json, math
+import argparse, json, math, types
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 from scipy import ndimage
@@ -19,10 +19,10 @@ from scipy.spatial import cKDTree
 from kit import frame as fr, render, slm
 from kit.ray import Scene
 from kit.truth import Truth
-from make import index, module
+from make import index, module, spans
 
 
-LIMITS = dict(deck=0.05, support=0.75, scan=0.3, scan95=1.0, model=0.3, outline=0.3, top=0.5, behind=(0.5, 1.0, 3.0), hole=(0.1, 0.3, 2.0), flicker=(0.5, 1.0, 9.0), out=0.3)  # metres, and m² by level
+LIMITS = dict(deck=0.05, support=0.75, scan=0.3, scan95=1.0, model=0.3, outline=0.3, top=0.5, behind=(0.5, 1.0, 3.0), hole=(0.1, 0.3, 2.0), flicker=(0.5, 1.0, 9.0), out=0.3, low=10.0)  # metres, and m² by level
 BESIDE = 4.0  # metres: what stands so near a bridge's support belongs to it (the foot of its arch, the other leg)
 SEEN = 0.8  # share of an open part's top that must lie within `top` metres of scan points
 
@@ -104,8 +104,11 @@ def verdict(res, mod, l, d):
     if 'outline' in res: say(res['outline']['median'] <= L['outline'], f"outline: median {res['outline']['median']:.2f} m, at most {L['outline']}")
     elif not l.get('unsurveyed'): bad.append('`replaces` in landmarks.json names no surveyed building (a bridge or a dam: say so in `unsurveyed`)')
     for k, v in enumerate(res.get('out', []), 1): say(v <= L['out'], f'level {k} reaches {v:.2f} m beyond level 0, at most {L["out"]}')
+    if 'low' in res: say(res['low'] <= L['low'], f"it goes down {res['low']:.1f} m below its `foot`, at most {L['low']} (the app looks for it from 15 m below that)")
     if 'deck' in res: say(res['deck']['most'] <= L['deck'], f"deck: up to {res['deck']['most']:.2f} m off the survey's height, at most {L['deck']}")
-    for i, w in getattr(mod, 'OFF_LINE', {}).items(): say(isinstance(w, str) and w.strip(), f'OFF_LINE {i} has no reason')
+    for i, (most, why) in getattr(mod, 'OFF_LINE', {}).items():
+        say(why.strip(), f'OFF_LINE {i} has no reason'); q = res.get('off', {}).get(i)
+        if q and most is not None: say(q['most'] <= most, f"deck: up to {q['most']:.2f} m off the line of {i}, at most {most}, as OFF_LINE says")
     if 'supports' in res:
         q = res['supports']; say(q['given'], 'the model has no SUPPORTS: where its bridge stands on the land, and where that is from')
         for x in q['given']: say(any(a - L['support'] <= x <= b + L['support'] for a, b in q['model']), f'no support in the model at {x:.1f} m along the bridge')
@@ -150,25 +153,49 @@ def overhead(m, P, clear=(1.5, 3.5), high=(4.3, 10.8)):
     return out
 
 
-def deck(m, tris, off=(), high=2.5):
+def deck(m, tris, off=(), high=2.5, only=None):
     """How far the model's deck lies over or under the survey's lines, on which trains, buses and walkers go: every metre along each of them, the first face that looks up on the way down from where a roof would be. At an end where another piece goes on it has to reach a centimetre further."""
     n = np.cross(tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0]); up = n[:, 2] > 0.5 * np.maximum(1e-12, np.linalg.norm(n, axis=1)); S, out = Scene(tris), []
     for i, (_, _, on, line) in zip(m.l['bridge']['pieces'], m.ways):
-        if i in off: continue
+        if i in off or only not in (None, i): continue
         ss = np.unique(np.r_[-0.01 if on[0] else 0.1, np.arange(1, line.length - 0.1, 1.0), line.s[1:-1], line.length + 0.01 if on[1] else line.length - 0.1]); P = np.array([line.P(s, 0, line.z(s)) for s in ss]); e, left, z = np.full(len(P), -99.0), np.arange(len(P)), np.full(len(P), high)
         while len(left):                                       # (through what looks down or aside: the underside of a deck that lies too high)
             p, d, _, _ = S.hit(P[left] + np.c_[0 * z[left], 0 * z[left], z[left]], np.tile([0, 0, -1.0], (len(left), 1))); left, p, d = left[p >= 0], p[p >= 0], d[p >= 0]; z[left] -= d; e[left[up[p]]] = z[left[up[p]]]; left = left[~up[p]]; z[left] -= 1e-4
         out.append(e)
-    e = np.concatenate(out); return dict(most=float(np.abs(e).max()), median=float(np.median(np.abs(e))), places=len(e))
+    e = np.concatenate(out or [np.zeros(1)]); return dict(most=float(np.abs(e).max()), median=float(np.median(np.abs(e))), places=len(e) if out else 0)
+
+
+def rnd(q): return {k: round(v, 3) if isinstance(v, float) else v for k, v in q.items()}
+
+
+def decks(m, tris, off):
+    """How far the deck lies off the survey's lines, and off those that OFF_LINE names."""
+    all_, own = deck(m, tris, off), {i: deck(m, tris, only=i) for i, (most, _) in off.items() if most is not None}; print(f'  deck: {rnd(all_)}')
+    for i, (most, why) in off.items(): print(f'  deck, {i}: ' + ('left out' if most is None else f'{rnd(own[i])}, at most {most}') + f", {why or 'NO REASON GIVEN'}")
+    return all_, own
+
+
+def plain(l, skip=24.0):
+    """The survey's lines a bridge stands for that was made without `kit/bridge.py`, as `aBridgesDeckLiesOnItsLine` takes them: without the last metres before an end where no other piece goes on."""
+    from kit.bridge import Line, pieces
+    l = {**l, 'bridge': dict(pieces=[i[3:11] for i in l['replaces']])}; ways = []
+    for _, k, w, on, p in pieces(l):
+        q = Line(p); a, c = (0.0 if on[0] else skip), q.length - (0.0 if on[1] else skip); a, c = (a, c) if c - a > 1 else (q.length / 2 - 0.5, q.length / 2 + 0.5); ways.append((k, w, on, Line([q.P(s, 0, q.z(s)) for s in (a, *(s for s in q.s if a < s < c), c)])))
+    return types.SimpleNamespace(l=l, ways=ways)
 
 
 def supports(m, tris, given=(), high=3.0, step=0.25, low=0.2, reach=2.5):
-    """Where the model stands on the land: from – to along its axis, `high` metres above the land; around the places `given` finer and lower, for a thin wall on a slope close under the deck.
-    From inside a pier a level ray across the bridge meets the back of a face, to the left and to the right. What does not go down to the land is no support: there, too, something solid has to be within `reach` metres along the bridge (an arch leans)."""
+    """Where the model stands on the land: from – to along its axis, `high` metres above the land, less where the deck lies low over it (over water); around the places `given` finer and lower, for a thin wall on a slope close under the deck.
+    From inside a pier a level ray across the bridge meets the back of a face, to the left and to the right, or in all more backs than fronts. What does not go down to the land is no support: there, too, something solid has to be within `reach` metres along the bridge (an arch leans)."""
     n = np.cross(tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0]); S = Scene(tris); w = max(abs(o) for q in m.ways for o in m.line.to(*q[3].p[:, :2].T)[1]) + 6; oo = np.arange(-w, w + 0.1, step)
     def inside(ss, high):
-        P = np.array([m.line.P(s, o, 0) for s in ss for o in oo]); P[:, 2] = m.land(P[:, 0], P[:, 1]) + high; r = np.repeat([[*m.line.at(s)[1], 0.0] for s in ss], len(oo), axis=0); ok = np.repeat([m.z(s) for s in ss], len(oo)) - P[:, 2] > 2 * high / 3
-        for d in (r, -r): i, _, _, _ = S.hit(P, d); ok &= (i >= 0) & ((n[i] * d).sum(1) > 0)
+        P = np.array([m.line.P(s, o, 0) for s in ss for o in oo]); land = m.land(P[:, 0], P[:, 1]); air = np.repeat([m.z(s) for s in ss], len(oo)) - land; P[:, 2] = land + np.minimum(high, 0.4 * air); r = np.repeat([[*m.line.at(s)[1], 0.0] for s in ss], len(oo), axis=0); ok = air > 1.5
+        for d in (r, -r):
+            o, k, first, left = P.copy(), np.zeros(len(P), int), np.zeros(len(P), bool), np.flatnonzero(ok)
+            for j in range(12):  # (bodies may stand in each other: a cutwater's own back lies inside its pier)
+                i, t, _, _ = S.hit(o[left], d[left]); hit = i >= 0; left, i, t = left[hit], i[hit], t[hit]; back = (n[i] * d[left]).sum(1) > 0; k[left] += np.where(back, 1, -1); o[left] += d[left] * (t + 1e-3)[:, None]
+                if not j: first[left] = back
+            ok &= first | (k > 0)
         return ss[ok.reshape(len(ss), -1).any(1)]
     def rows(ss, most):
         out = []
@@ -284,15 +311,17 @@ def main():
         font = ImageFont.load_default(24); lines = [f"{t.l['name']}: scan of {res['scan']['year']}, {res['scan']['points']} points", f"scan to model: median {res['scan']['median']:.2f} m, 95 % {res['scan']['p95']:.2f} m", f"model to scan: median {res['model']['median']:.2f} m, 95 % {res['model']['p95']:.2f} m"] + ([f"outline to the {res['outline'].get('against', 'survey')}: median {res['outline']['median']:.2f} m, 95 % {res['outline']['p95']:.2f} m"] if 'outline' in res else []) + ['', 'red: the model is too high, blue: too low, full at 0.6 m', 'outline: red the model, blue the survey (roofs lean in the photo)', '', 'tops (x, y in the own frame): scan, model, error'] + [f"{q['x']:7.1f} {q['y']:7.1f}   {q['scan']:.2f}  {q['model']:.2f}  {q['error']:+.2f}" for q in res['tops'][:22]]
         for i, s_ in enumerate(lines): dr.text((2 * W + 20, 16 + 25 * i), s_, fill='black', font=font)
         out = a.out or str(t.d / 'report.png'); sheet.save(out); print(out)
-    (t.d / 'report.json').write_text(json.dumps(res, indent=1)); rnd = lambda q: {k: round(v, 3) if isinstance(v, float) else v for k, v in q.items()}
+    (t.d / 'report.json').write_text(json.dumps(res, indent=1))
     for k in ('scan', 'model', 'outline', 'survey'):
         if k in res: print(f'  {k}: {rnd(res[k])}')
     if 'model_to_survey' in res.get('outline', {}): print(f"  note: the outline is measured against the scan ({t.l['outline']['why']}); to the survey it is {res['outline']['model_to_survey']:.2f} m")
     for q in res.get('tops', []): print(f"  top {q['x']:7.1f} {q['y']:7.1f}: scan {q['scan']:.2f}, model {q['model']:.2f}, {q['error']:+.2f}{'   LOOK' if abs(q['error']) > 0.5 else ''}")
+    off = getattr(mod, 'OFF_LINE', {})
+    if 'bridge' not in t.l and spans(t.l): res['deck'], res['off'] = decks(plain(t.l), T, off)
     if 'bridge' in t.l:
         from kit.bridge import Bridge
-        m = Bridge(a.id, getattr(mod, 'AXIS', 0)); off = getattr(mod, 'OFF_LINE', {}); res['deck'] = deck(m, T, off); [print(f'  left out of the deck: {i}, {w or "NO REASON GIVEN"}') for i, w in off.items()]; given = [float(x) for x in getattr(mod, 'SUPPORTS', [])]; res['supports'] = dict(model=supports(m, T, given), given=given); (t.d / 'report.json').write_text(json.dumps(res, indent=1))
-        print(f"  deck: {rnd(res['deck'])}"); print(f"  supports: {len(res['supports']['model'])} in the model, {len(res['supports']['given'])} given; from – to " + ', '.join(f'{x:.1f}–{y:.1f}' for x, y in res['supports']['model']))
+        m = Bridge(a.id, getattr(mod, 'AXIS', 0)); res['deck'], res['off'] = decks(m, T, off); q = slm.read(fr.OUT / f'{a.id}.slm'); res['low'] = float(q['foot'] - q['lo'][2]); print(f"  foot: {q['foot']:.2f} m, its lowest point {-res['low']:+.2f} m from that"); given = [float(x) for x in getattr(mod, 'SUPPORTS', [])]; res['supports'] = dict(model=supports(m, T, given), given=given); (t.d / 'report.json').write_text(json.dumps(res, indent=1))
+        print(f"  supports: {len(res['supports']['model'])} in the model, {len(res['supports']['given'])} given; from – to " + ', '.join(f'{x:.1f}–{y:.1f}' for x, y in res['supports']['model']))
     res['out'] = sticks_out([q['tris'] for q in slm.read(fr.OUT / f'{a.id}.slm')['levels']])
     bad = verdict(res, mod, t.l, t.d); fr.note(a.id, not bad); index(); print('  PASSED' if not bad else '  FAILED\n' + '\n'.join('    ' + q for q in bad)); raise SystemExit(1 if bad else 0)
 

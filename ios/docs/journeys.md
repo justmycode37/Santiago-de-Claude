@@ -42,11 +42,14 @@ one: from where the traveller is, leaving now, by no stop on the way (`TripHost.
 **How old the list is.** Only the chosen journey is kept up to date live. Back on a list older than three minutes (from a journey, another page or another app) the
 journeys are asked for again without a word; until then, without an answer, or where pages were added to it, it says "As of 14:05" (`asOf`).
 
+**More of them.** "Earlier" stands above the list. At its end is one small grey "More" in the middle, without an arrow (VoiceOver: "Later journeys"); a small wheel
+takes its place while they come.
+
 **The recommended one.** Over the map the row of the journey that is drawn there has the map's small symbol beside how long it takes (`isOnMap`; VoiceOver: "Shown on the
 map", selected); on the page, with no map beside it, no tile is marked. Until another is chosen it is the recommended one. For "arrive by" that stands below the earlier ones: a new list goes to it, once (`JourneyStore.bestToShow`).
 
 **For VoiceOver.** Once a search the traveller asked for has ended, the list says so: "5 journeys found, the first at 12:04", or why there are none
-(`JourneyStore.tellOutcome`); after "Earlier" and "Later" how many more there are. Nothing is said of what the app asks for by itself, unless they wait for it.
+(`JourneyStore.tellOutcome`); after "Earlier" and "More" how many more there are. Nothing is said of what the app asks for by itself, unless they wait for it.
 
 The model, by what it answers:
 
@@ -99,6 +102,11 @@ The model, by what it answers:
   journeys": back to the list, which asks for later ones, and for "arrive by" for earlier ones first (`findOthers`). A cancellation stays until a newer answer says otherwise,
   without a signal too (`JourneyRide.trouble`); on purpose not as on the web, which drops it after 100 s. The line of a ride that does not run
   is grey (`Rail.ink`), and in a pale row of the list the word "Cancelled" keeps its full red.
+- **The strip** (`RailLines`) is drawn in full first, with its ring, and then made weaker as one (`RailFade`): a step the map does not look at, or that is behind the
+  traveller, has half of it, and over the edge it goes softly from one to the other within 36 pt of the weaker step. Weak rows end at their edge, full ones reach a point
+  into the next: two weak ones over each other would be a bright line, two full ones side by side a gap. Under a ring (`RailRing`) the strip is cut out; aside, a ring is
+  only a line of the ride's colour. No blur and no layer of its own: nothing is drawn again while the list scrolls. Scenes `journey-strip:<step>[,open]`,
+  `journey-strip-offer:<step>[,ride]` (an add-on's way before it).
 - **The way home from there**: a journey that arrives in the evening has a line below its last stop, "Last way home from there · Leave by 00:06", or above the steps that it arrives after it. Asked while its page is on show (`LastWayStore.watchThere`, [now.md](now.md)).
 - **Start** opens `.tracking(id)`. The **leave reminder** (`Live/LeaveBell`, [live.md](live.md)) stands at the end of the first-action row. "Options" on the
   trip's card has the stops on the way with their stays, Less outside and the way to the walking settings.
