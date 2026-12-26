@@ -95,7 +95,10 @@ final class LandPart: WorldPart, WorldGround {
         async let astc = GroundASTC.build(gpu)
         async let landPipeline = gpu.pipeline(try await gpu.library(GroundShader.source + LandShader.source), "landVertex", "landFragment")
         try picture.build(gpu, astc: await astc)
+        // (beside the pipeline, which takes longer: the start does not wait for it)
+        async let warmed: () = picture.warmASTC(gpu)
         pipeline = try await landPipeline
+        await warmed
         _ = await (indexWarm, groundWarm, landWarm)
         landGPUVersion = await gpuVersion
         picture.configure(styleHashes: await styleHashes)
@@ -128,10 +131,10 @@ final class LandPart: WorldPart, WorldGround {
         // (what is wanted changes slowly: asked ten times a second, or when something came or was marked absent; predict only on frames that actually ask)
         let due = frame.time - asked > 0.1 || seen != store.version || seenEmpty != store.empty.count, isFull = frame.time - store.full < gpu.arena.pause
         let predicting = due && !isFull && !store.isEarlyFull
+        if due, !isFull { store.joinAgain(gpu, now: { ProcessInfo.processInfo.systemUptime }) { feed.arrived() } }
         lastPredicted = predicting
         lastBlocked = isFull || store.isEarlyFull
         tree.choose(frame, error: finest * world.quality.error / 2, isLight: world.quality.isLight, slots: store.slots, empty: store.empty, allowPredict: predicting, essential: essentialLand, hasDescendant: store.hasDescendant)
-        if due, !isFull { store.joinAgain(gpu, now: { ProcessInfo.processInfo.systemUptime }) { feed.arrived() } }
         wishRects = nil
         store.used(tree.visited, gpu.ring.frame)
         slack = finest * world.quality.error / 2 * tree.strain / frame.focal
@@ -156,8 +159,11 @@ final class LandPart: WorldPart, WorldGround {
                 landAsked = true
             }
         }
+        // Track whether warm on-disk fine terrain (`level > 9`) is still loading so non-land network requests wait ~20 ms
+        // until real fine terrain heights settle (preventing transient coarse-height borderline network fetches on warm starts).
+        feed.updateLocalLandState(storeBusy: store.isBusy, frame: gpu.ring.frame)
         // Never defer ground work on Frame 1, while page heights are still resolving (`knownLandVersion == nil`), or two consecutive frames.
-        let groundBusy = landAsked && !groundDeferred && !isFirstAsk && picture.knownLandVersion != nil
+        let groundBusy = landAsked && !groundDeferred && !isFirstAsk && picture.knownLandVersion != nil && !feed.isLocalLandJustSettled
         groundDeferred = groundBusy || isFirstAsk
         let paints = picture.prepare(frame, world, store, isBusy: groundBusy)
         feed.isGroundBare = picture.isBare && world.sight.counts <= 0

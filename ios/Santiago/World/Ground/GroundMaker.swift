@@ -142,14 +142,20 @@ final class GroundMaker {
         device = gpu.device
         useASTC = astc
         if astc {
-            // 18 ASTC buffers (370 KB each = 6.7 MB) for fast warm bursts + 6 BGRA8 buffers (6.7 MB) for cold CoreGraphics draws.
-            free = (0..<6).compactMap { _ in gpu.device.makeBuffer(length: Self.rawPageBytes, options: .storageModeShared) }
+            // 18 ASTC buffers (370 KB each = 6.7 MB) for fast warm bursts + 8 BGRA8 buffers (8.8 MB) so 4 draw workers never stall behind 6-page hidden batches.
+            free = (0..<8).compactMap { _ in gpu.device.makeBuffer(length: Self.rawPageBytes, options: .storageModeShared) }
             astcFree = (0..<18).compactMap { _ in gpu.device.makeBuffer(length: GroundASTC.pageBytes, options: .storageModeShared) }
-            return free.count == 6 && astcFree.count == 18
+            return free.count == 8 && astcFree.count == 18
         }
         free = (0..<10).compactMap { _ in gpu.device.makeBuffer(length: Self.rawPageBytes, options: .storageModeShared) }
         astcFree = []
         return free.count == 10
+    }
+
+    /// Idle staging buffer pair borrowed during `GroundPicture.build()` to warm Metal's ASTC/mipmap encoders off the main thread.
+    var warmPair: (raw: any MTLBuffer, encoded: any MTLBuffer)? {
+        guard let raw = free.first, let encoded = astcFree.first else { return nil }
+        return (raw, encoded)
     }
 
     private func drainReturnedASTC() {
@@ -346,7 +352,7 @@ final class GroundMaker {
     /// Where a page is kept. Those below `BridgePart.level` look the same with and without bridges and share a shelf, also while it is not known which bridges there are.
     private func shelf(_ kind: Kind, _ page: TileKey) -> TileShelf? { pageShelf(for: kind, usesDecks: kind.look != kind.coarse && page.level >= BridgePart.level) }
 
-    func prepare(_ kind: Kind, _ wishes: [GroundPages.Wish], _ frame: WorldFrame, _ world: WorldContext, isBusy: Bool, interimAllowed: (TileKey) -> Bool = { _ in false }) -> Bool {
+    func prepare(_ kind: Kind, _ wishes: [GroundPages.Wish], _ frame: WorldFrame, _ world: WorldContext, isBusy: Bool, forceDue: Bool = false, interimAllowed: (TileKey) -> Bool = { _ in false }) -> Bool {
         let feed = world.feed, count = world.gpu.ring.frame
         if feed.isConstrained != world.lean { feed.isConstrained = world.lean }
         if sources.isEmpty {
@@ -410,7 +416,7 @@ final class GroundMaker {
             }
         }
 
-        let due = seen != version || (isNew && (frame.time - asked > 0.08 || wanted.isEmpty))
+        let due = forceDue || seen != version || (isNew && (frame.time - asked > 0.08 || wanted.isEmpty))
         var scanning = false
         if due, !isBusy {
             scanning = scanAndAsk(kind, wishes, hash: now, frameTime: frame.time, count: count, feed: feed, startCached: false)

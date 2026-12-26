@@ -4124,7 +4124,7 @@ import Testing
         feed.rest(); feed2.rest()
     }
 
-    /// `NamePart` pre-warms the 4 core `0-255` swisstopo glyph ranges at low priority on Frame 1 (kept on disk, never bundled) and skips speculative pre-warm in Low Data Mode.
+    /// `NamePart` pre-warms the 3 core `0-255` swisstopo glyph ranges at low priority on Frame 1 (kept on disk, never bundled) and skips speculative pre-warm in Low Data Mode.
     @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) @MainActor func namePartPrewarmsCoreGlyphRangesBehindBaseAndSkipsLowData() async throws {
         let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
         GroundDrawing.folder = RepoFiles.root.appending(path: "ios/Santiago/Resources/Data/Map")
@@ -4132,7 +4132,7 @@ import Testing
         let cam = MapCamera(middle: bern, zoom: 15.5, pitch: 50, bearing: 0, size: CGSize(width: 402, height: 874))
         let frame = WorldFrame(cam, anchor: LocalFrame(bern), shift: 540, rise: 1, time: 1.0)
 
-        // 1. Normal mode: Frame 1 immediately queues the 4 core `0-255` font ranges even before any `base` tile arrives.
+        // 1. Normal mode: Frame 1 immediately queues the 3 core `0-255` font ranges even before any `base` tile arrives.
         let requested = OSAllocatedUnfairLock(initialState: Set<String>())
         let folder = FileManager.default.temporaryDirectory.appending(path: "glyph-warm-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -5259,7 +5259,7 @@ import Testing
         let minimalPbf = Data([0x1a, 0x0b, 0x0a, 0x09]) + Data("landcover".utf8)
         let feed = TileFeed(folder: folder, fetch: { _ in (minimalPbf, 200) })
         let ctx = WorldContext(gpu: gpu, feed: feed)
-        ctx.isSeen = false
+        ctx.isSeen = true
         let store = LandStore()
         let picture = GroundPicture(memory: 64 << 20)
         try await picture.build(gpu)
@@ -5296,6 +5296,301 @@ import Testing
         }
         #expect(totalCopied == 4, "all 4 queued pages must complete across 4 frames with zero drops or leaked buffers")
         feed.rest()
+    }
+
+    /// Items 2 & 3: `GroundPicture.warmASTC` runs off-main without leaking staging buffers; while the 3D world is hidden (`!isSeen`),
+    /// fresh pages burst up to 6 per frame within `hiddenEncodeBudget` (4 ms default), and once shown (`isSeen`), ASTC reverts to `astcFreshMaxBatch = 1` / `encodeBudget`.
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) @MainActor func groundPictureWarmsASTCOffMainAndBurstsWhileHidden() async throws {
+        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
+        let queue = try #require(device.makeCommandQueue())
+        GroundDrawing.folder = RepoFiles.root.appending(path: "ios/Santiago/Resources/Data/Map")
+        let folder = FileManager.default.temporaryDirectory.appending(path: "ground-hidden-burst-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        let minimalPbf = Data([0x1a, 0x0b, 0x0a, 0x09]) + Data("landcover".utf8)
+        let feed = TileFeed(folder: folder, fetch: { _ in (minimalPbf, 200) })
+        let ctx = WorldContext(gpu: gpu, feed: feed)
+        ctx.isSeen = false
+        let store = LandStore()
+        let picture = GroundPicture(memory: 64 << 20)
+        try await picture.build(gpu) // exercises off-main `warmASTC(gpu)` when ASTC is supported
+        picture.configure(styleHashes: await GroundMaker.resolvedStyleHashes())
+        picture.copyPrepBudget = 0.04 // below the 0.05 test-lift threshold so hidden vs shown budgets apply
+        picture.hiddenEncodeBudget = 0.04 // generous so busy-Mac CPU never truncates the hidden burst test
+
+        let bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
+        let cam = MapCamera(middle: bern, zoom: 15.5, pitch: 45, bearing: 90, size: CGSize(width: 402, height: 874))
+        let frame = WorldFrame(cam, anchor: LocalFrame(bern), shift: 540, rise: 1, scale: 3, time: 1.0)
+        for _ in 0..<300 where picture.took.count < 6 {
+            feed.deliver()
+            let cmd = try #require(queue.makeCommandBuffer())
+            gpu.ring.begin(cmd)
+            _ = picture.prepare(frame, ctx, store, isBusy: false)
+            cmd.commit(); await cmd.completed()
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(picture.took.count >= 6, "at least 6 pages should be ready for hidden burst")
+
+        // 1. While hidden (`!isSeen`): must upload > 1 page (up to 6) in a single frame even on ASTC.
+        let cmd1 = try #require(queue.makeCommandBuffer())
+        gpu.ring.begin(cmd1)
+        _ = picture.prepare(WorldFrame(cam, anchor: LocalFrame(bern), shift: 540, rise: 1, scale: 3, time: 10.0), ctx, store, isBusy: false)
+        picture.before(cmd1, WorldFrame(cam, anchor: LocalFrame(bern), shift: 540, rise: 1, scale: 3, time: 10.0), ctx)
+        cmd1.commit(); await cmd1.completed()
+        #expect(picture.lastCopied >= 2 && picture.lastCopied <= GroundPicture.maxBatch,
+                "hidden frame (`!isSeen`) must burst multiple fresh pages (2..6), got \(picture.lastCopied)")
+
+        // 2. While hidden with tight `hiddenEncodeBudget = 0`: must cap at 1 page and leave remaining pages intact.
+        let cam2 = MapCamera(middle: CLLocationCoordinate2D(latitude: 47.3779, longitude: 8.5402), zoom: 15.5, pitch: 45, bearing: 15, size: CGSize(width: 402, height: 874))
+        let f2 = WorldFrame(cam2, anchor: LocalFrame(cam2.middle), shift: 408, rise: 1, scale: 3, time: 20.0)
+        let before2 = picture.took.count
+        for _ in 0..<300 where picture.took.count - before2 < 4 {
+            feed.deliver()
+            let cmd = try #require(queue.makeCommandBuffer())
+            gpu.ring.begin(cmd)
+            _ = picture.prepare(f2, ctx, store, isBusy: false)
+            cmd.commit(); await cmd.completed()
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        picture.hiddenEncodeBudget = 0.0
+        let cmd2 = try #require(queue.makeCommandBuffer())
+        gpu.ring.begin(cmd2)
+        _ = picture.prepare(f2, ctx, store, isBusy: false)
+        picture.before(cmd2, f2, ctx)
+        cmd2.commit(); await cmd2.completed()
+        #expect(picture.lastCopied == 1, "tight hiddenEncodeBudget = 0 must upload exactly 1 page, got \(picture.lastCopied)")
+
+        // 3. Once shown (`isSeen = true`): ASTC reverts to `astcFreshMaxBatch = 1` per frame.
+        ctx.isSeen = true
+        picture.encodeBudget = 0.04
+        let cmd3 = try #require(queue.makeCommandBuffer())
+        gpu.ring.begin(cmd3)
+        _ = picture.prepare(WorldFrame(cam2, anchor: LocalFrame(cam2.middle), shift: 408, rise: 1, scale: 3, time: 20.1), ctx, store, isBusy: false)
+        picture.before(cmd3, WorldFrame(cam2, anchor: LocalFrame(cam2.middle), shift: 408, rise: 1, scale: 3, time: 20.1), ctx)
+        cmd3.commit(); await cmd3.completed()
+        if picture.isASTC {
+            #expect(picture.lastCopied == GroundPicture.astcFreshMaxBatch,
+                    "once shown (`isSeen`), fresh ASTC uploads must cap at astcFreshMaxBatch (\(GroundPicture.astcFreshMaxBatch)), got \(picture.lastCopied)")
+        } else {
+            #expect(picture.lastCopied >= 1)
+        }
+        feed.rest()
+    }
+
+    /// Item 4a: A concurrent `TileShelf.read` cache miss while `writeAsync` is in flight must never bump `latest[k]` or drop
+    /// the disk write (reproduces the Bern `glyphs-2/2-0-0` loss), and `NamePart.coreGlyphs` covers only the 3 regularly used fonts `[1, 2, 3]`.
+    @Test func tileShelfConcurrentReadMissNeverDropsInFlightWriteAsync() async throws {
+        #expect(NamePart.coreGlyphs == [TileKey(1, 0, 0), TileKey(2, 0, 0), TileKey(3, 0, 0)])
+        let root = FileManager.default.temporaryDirectory.appending(path: "shelf-read-race-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        var w = TileBlob.Writer()
+        w.add([UInt8](repeating: 0x5A, count: 128))
+        let blob = try w.blob()
+
+        let count = 120
+        let reader = TileShelf(folder: root, name: "glyphs", version: 2, limit: 20_000_000)
+        let writer = TileShelf(folder: root, name: "glyphs", version: 2, limit: 20_000_000)
+        await withTaskGroup(of: Void.self) { group in
+            group.addTask {
+                for i in 0..<count {
+                    let k = TileKey(2, i, 0)
+                    writer.writeAsync(k, blob)
+                    if i % 8 == 0 { await Task.yield() }
+                }
+            }
+            group.addTask {
+                for _ in 0..<3 {
+                    for i in 0..<count {
+                        _ = reader.read(TileKey(2, i, 0))
+                    }
+                }
+            }
+        }
+        writer.flush()
+
+        // Verify on a fresh shelf reading purely from disk that 100% of written keys survived on disk.
+        let fresh = TileShelf(folder: root, name: "glyphs", version: 2, limit: 20_000_000)
+        var present = 0
+        for i in 0..<count {
+            if case .tile = fresh.read(TileKey(2, i, 0)) { present += 1 }
+        }
+        #expect(present == count, "concurrent read misses must never cancel writeAsync (survived \(present)/\(count) on disk)")
+    }
+
+    /// Item 4b: Warm-start local-settle gates hold transient non-land network requests while on-disk fine terrain finishes mounting
+    /// (Gate A) and hold farther remote slow/building requests while closer on-disk cells finish mounting (Gate B) so warm starts
+    /// make 0 network requests once parts settle, while cold starts and nearer uncached cells suffer 0 ms delay.
+    @Test @MainActor func tileFeedWarmLocalGatesPreventTransientNetworkRequestsWithZeroColdDelay() async throws {
+        struct MockSource: TileSource {
+            let name: String, version = 1, networkHost = "3d.geo.admin.ch"
+            let isLand: Bool, isSlow: Bool
+            func url(_ key: TileKey) async throws -> URL? { URL(string: "https://3d.geo.admin.ch/\(name)/\(key.level)/\(key.x)/\(key.y)") }
+            func decode(_ data: Data, _ key: TileKey) throws -> TileBlob? {
+                var w = TileBlob.Writer(); w.add([UInt8](data)); return try w.blob()
+            }
+        }
+        var w = TileBlob.Writer(); w.add([UInt8](repeating: 0x33, count: 64))
+        let blob = try w.blob()
+        let payload = Data(repeating: 0x33, count: 64)
+
+        // 1. Cold start (empty cache): non-land requests start immediately with 0 ms hold.
+        let coldDir = FileManager.default.temporaryDirectory.appending(path: "warm-gate-cold-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: coldDir) }
+        let coldNet = OSAllocatedUnfairLock(initialState: Set<String>())
+        let coldFeed = TileFeed(folder: coldDir, fetch: { url in
+            coldNet.withLock { _ = $0.insert(url.path) }
+            return (payload, 200)
+        })
+        let coldLand = coldFeed.add(MockSource(name: "land", isLand: true, isSlow: false)) { _, _ in }
+        let coldBase = coldFeed.add(MockSource(name: "base", isLand: false, isSlow: false)) { _, _ in }
+        for _ in 0..<100 where coldFeed.isShelfScanning(coldLand) { try await Task.sleep(for: .milliseconds(2)) }
+        coldFeed.want(coldLand, [TileQueue.Wish(key: TileKey(15, 1, 1), rank: 100)])
+        coldFeed.want(coldBase, [TileQueue.Wish(key: TileKey(14, 2, 2), rank: 120)])
+        for _ in 0..<100 where coldNet.withLock({ $0.count }) < 2 { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(coldNet.withLock { $0.contains("/base/14/2/2") }, "cold start must never hold non-land network requests")
+        coldFeed.rest()
+
+        // 2. Gate A (warm fine land on disk): holds transient uncached `base` until warm fine land finishes mounting + 1 settle frame.
+        let warmDir = FileManager.default.temporaryDirectory.appending(path: "warm-gate-a-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: warmDir) }
+        let landKey = TileKey(15, 10, 20)
+        let preLand = TileShelf(folder: warmDir, name: "land", version: 1, limit: 20_000_000)
+        preLand.write(landKey, blob)
+        preLand.flush()
+
+        let warmNet = OSAllocatedUnfairLock(initialState: [String]())
+        var deliveredLand = false
+        // (the feed's own clock stands still: how long the gates may be shut does not hang on how busy the Mac is)
+        let time = OSAllocatedUnfairLock(initialState: 100.0)
+        let warmFeed = TileFeed(folder: warmDir, clock: { time.withLock { $0 } }, fetch: { url in
+            warmNet.withLock { $0.append(url.path) }
+            return (payload, 200)
+        })
+        let wLand = warmFeed.add(MockSource(name: "land", isLand: true, isSlow: false)) { k, _ in if k == landKey { deliveredLand = true } }
+        let wBase = warmFeed.add(MockSource(name: "base", isLand: false, isSlow: false)) { _, _ in }
+        for _ in 0..<100 where warmFeed.isShelfScanning(wLand) { try await Task.sleep(for: .milliseconds(2)) }
+
+        warmFeed.want(wLand, [TileQueue.Wish(key: landKey, rank: 100)])
+        warmFeed.want(wBase, [TileQueue.Wish(key: TileKey(14, 99, 99), rank: 150)])
+        warmFeed.updateLocalLandState(storeBusy: true, frame: 1)
+        for _ in 0..<100 where !deliveredLand {
+            warmFeed.deliver()
+            try await Task.sleep(for: .milliseconds(3))
+        }
+        try await Task.sleep(for: .milliseconds(25))
+        #expect(deliveredLand, "warm cached fine land must load immediately on local lane")
+        let warmNetMid = warmNet.withLock { $0 }
+        #expect(warmNetMid.isEmpty, "transient uncached base wish must be held while warm fine land mounts, got \(warmNetMid)")
+
+        // Settled frame: `updateLocalLandState(storeBusy: false)` fires `isLocalLandJustSettled`, part cancels transient wish -> 0 network requests!
+        warmFeed.updateLocalLandState(storeBusy: false, frame: 2)
+        #expect(warmFeed.isLocalLandJustSettled, "must signal 1-frame settle hook when warm fine land finishes mounting")
+        warmFeed.want(wBase, [])
+        try await Task.sleep(for: .milliseconds(25))
+        let warmNetAfter = warmNet.withLock { $0 }
+        #expect(warmNetAfter.isEmpty, "cancelling transient wish on settle frame must yield 0 network requests, got \(warmNetAfter)")
+        warmFeed.rest()
+
+        // 3. Gate B (warm cached buildings on disk): holds farther uncached cell until closer cached cells mount, while letting a nearer uncached cell start immediately.
+        let bldDir = FileManager.default.temporaryDirectory.appending(path: "warm-gate-b-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: bldDir) }
+        let cachedCell = TileKey(11, 1328, 1619)
+        let farUncached = TileKey(11, 1328, 1620)
+        let nearUncached = TileKey(11, 1328, 1618)
+        let preBld = TileShelf(folder: bldDir, name: "buildings", version: 1, limit: 20_000_000)
+        preBld.write(cachedCell, blob)
+        preBld.flush()
+
+        let bldNet = OSAllocatedUnfairLock(initialState: [String]())
+        var deliveredCached = false
+        let bldFeed = TileFeed(folder: bldDir, clock: { time.withLock { $0 } }, fetch: { url in
+            bldNet.withLock { $0.append(url.path) }
+            return (payload, 200)
+        })
+        let wBld = bldFeed.add(MockSource(name: "buildings", isLand: false, isSlow: true)) { k, _ in if k == cachedCell { deliveredCached = true } }
+        for _ in 0..<100 where bldFeed.isShelfScanning(wBld) { try await Task.sleep(for: .milliseconds(2)) }
+
+        bldFeed.want(wBld, [
+            TileQueue.Wish(key: cachedCell, rank: 200),
+            TileQueue.Wish(key: farUncached, rank: 5000),
+        ])
+        bldFeed.updateLocalSlowState(source: wBld, storeBusy: true, frame: 1)
+        for _ in 0..<100 where !deliveredCached {
+            bldFeed.deliver()
+            try await Task.sleep(for: .milliseconds(3))
+        }
+        try await Task.sleep(for: .milliseconds(25))
+        #expect(deliveredCached, "cached building cell must load immediately on local lane")
+        let bldNetMid = bldNet.withLock { $0 }
+        #expect(bldNetMid.isEmpty, "farther uncached cell must wait until closer cached cells mount and update crowd, got \(bldNetMid)")
+
+        // Settled frame drops the out-of-crowd far cell -> 0 network requests!
+        bldFeed.updateLocalSlowState(source: wBld, storeBusy: false, frame: 2)
+        #expect(bldFeed.isLocalSlowJustSettled(source: wBld), "must signal 1-frame settle hook when warm buildings finish mounting")
+        bldFeed.want(wBld, [])
+        try await Task.sleep(for: .milliseconds(25))
+        let bldNetAfter = bldNet.withLock { $0 }
+        #expect(bldNetAfter.isEmpty, "dropping far cell on settle frame must yield 0 network requests, got \(bldNetAfter)")
+
+        // Verify a NEARER uncached cell (`rank 100 < 200`) is NOT held behind a farther cached cell (`rank 200`).
+        bldFeed.want(wBld, [
+            TileQueue.Wish(key: nearUncached, rank: 100),
+            TileQueue.Wish(key: cachedCell, rank: 200),
+        ])
+        bldFeed.updateLocalSlowState(source: wBld, storeBusy: true, frame: 3)
+        for _ in 0..<100 where bldNet.withLock(\.isEmpty) { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(bldNet.withLock { $0.contains("/buildings/11/1328/1618") }, "nearer uncached building cell must start immediately without waiting on farther cached cells")
+        bldFeed.rest()
+
+        // 4. The gates end by the clock and stay away: land from the disk that comes later (a pan) holds nothing back, though its store is still busy.
+        let lateNet = OSAllocatedUnfairLock(initialState: Set<String>())
+        let lateFeed = TileFeed(folder: warmDir, clock: { time.withLock { $0 } }, fetch: { url in
+            lateNet.withLock { _ = $0.insert(url.path) }
+            return (payload, 200)
+        })
+        let lLand = lateFeed.add(MockSource(name: "land", isLand: true, isSlow: false)) { _, _ in }
+        let lBase = lateFeed.add(MockSource(name: "base", isLand: false, isSlow: false)) { _, _ in }
+        for _ in 0..<1000 where lateFeed.isShelfScanning(lLand) { try await Task.sleep(for: .milliseconds(2)) }
+        lateFeed.want(lLand, [TileQueue.Wish(key: landKey, rank: 100)])
+        lateFeed.want(lBase, [TileQueue.Wish(key: TileKey(14, 50, 50), rank: 150)])
+        lateFeed.updateLocalLandState(storeBusy: true, frame: 1)
+        #expect(lateFeed.isWarmLandLoading, "land kept from before shuts the gate")
+        let later = TileFeed.landGateLimit + 0.01
+        time.withLock { $0 += later }
+        #expect(!lateFeed.isWarmLandLoading)
+        lateFeed.updateLocalLandState(storeBusy: true, frame: 2)
+        for _ in 0..<1000 where lateNet.withLock(\.isEmpty) { try await Task.sleep(for: .milliseconds(2)) }
+        #expect(lateNet.withLock { $0.contains("/base/14/50/50") }, "after its time the gate lets everything out, busy store or not")
+        lateFeed.want(lLand, [TileQueue.Wish(key: landKey, rank: 100)])
+        lateFeed.want(lBase, [TileQueue.Wish(key: TileKey(14, 51, 50), rank: 150)])
+        lateFeed.updateLocalLandState(storeBusy: true, frame: 3)
+        #expect(!lateFeed.isWarmLandLoading, "and does not shut again")
+        for _ in 0..<1000 where !lateNet.withLock({ $0.contains("/base/14/51/50") }) { try await Task.sleep(for: .milliseconds(2)) }
+        #expect(lateNet.withLock { $0.contains("/base/14/51/50") })
+        lateFeed.rest()
+
+        // 5. What the network brings on a first start does not count as kept: the first building there holds back no other.
+        let firstDir = FileManager.default.temporaryDirectory.appending(path: "warm-gate-first-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: firstDir) }
+        let firstNet = OSAllocatedUnfairLock(initialState: Set<String>())
+        let firstFeed = TileFeed(folder: firstDir, clock: { time.withLock { $0 } }, fetch: { url in
+            firstNet.withLock { _ = $0.insert(url.path) }
+            return (payload, 200)
+        })
+        let fBld = firstFeed.add(MockSource(name: "buildings", isLand: false, isSlow: true)) { _, _ in }
+        for _ in 0..<1000 where firstFeed.isShelfScanning(fBld) { try await Task.sleep(for: .milliseconds(2)) }
+        var hasCome = false
+        firstFeed.arrived = { hasCome = true }
+        firstFeed.want(fBld, [TileQueue.Wish(key: cachedCell, rank: 200)])
+        for _ in 0..<1000 where !hasCome { try await Task.sleep(for: .milliseconds(2)) }
+        #expect(hasCome)
+        // (it lies ready and is not handed over yet: on the disk by now, but not kept from before)
+        firstFeed.updateLocalSlowState(source: fBld, storeBusy: true, frame: 1)
+        firstFeed.want(fBld, [TileQueue.Wish(key: cachedCell, rank: 200), TileQueue.Wish(key: farUncached, rank: 5000)])
+        for _ in 0..<1000 where !firstNet.withLock({ $0.contains("/buildings/11/1328/1620") }) { try await Task.sleep(for: .milliseconds(2)) }
+        #expect(firstNet.withLock { $0.contains("/buildings/11/1328/1620") }, "a first start waits for no gate")
+        firstFeed.rest()
     }
 }
 

@@ -98,6 +98,8 @@ final class BuildingPart: WorldPart {
         if cameraMoved { needsWish = true }
         let has = cameraMoved || quality != world.quality || reserve != after(world)
         var waits = has || isStale
+        // Track whether warm on-disk visible building cells are still mounting so farther remote cells wait ~40 ms until `crowd` settles.
+        if let source { feed.updateLocalSlowState(source: source, storeBusy: store.isBusy, frame: gpu.ring.frame) }
         // Wait for bundled z6/z9 terrain (~10 ms locally) while land is loading before the very first building wish so Frame 1 never projects the frustum at sea level (shift = 0).
         if frame.zoom >= BuildingChoice.zoom, world.ground != nil, store.cells.isEmpty,
            world.height(at: frame.middle) == nil,
@@ -106,9 +108,10 @@ final class BuildingPart: WorldPart {
             misses = true
             return true
         }
-        // (ten times a second is often enough; on the very first empty-store frame, wish immediately instead of wasting a frame)
-        let wishNow = chosen == nil && store.cells.isEmpty
-        if waits, now - (chosen?.at ?? -1) >= 0.1 {
+        // (ten times a second is often enough; on the very first empty-store frame, or right when warm land/buildings finish mounting, wish immediately)
+        let forceRechoose = feed.isLocalLandJustSettled || (source.map { feed.isLocalSlowJustSettled(source: $0) } ?? false)
+        let wishNow = (chosen == nil && store.cells.isEmpty) || forceRechoose
+        if (waits && now - (chosen?.at ?? -1) >= 0.1) || forceRechoose {
             choose(frame, world)
             if wishNow && isWishing { wish(frame, world) }
             waits = true

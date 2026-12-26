@@ -168,13 +168,20 @@ final class NamePart: WorldPart {
 
     private func ask(_ frame: WorldFrame, _ world: WorldContext) {
         guard !isBusy, coming == nil, let maker else { return }
+        load(world.feed)
+        // Wait for bundled z6/z9 (cold, ~5 ms) or cached fine terrain (warm, ~20 ms) before the very first label query
+        // so `WorldNames.tiles(frame)` never projects with `frame.shift == 0` or coarse alpine `shift` and requests off-frustum `base` tiles.
+        if world.ground != nil, drawn == nil,
+           world.height(at: frame.middle) == nil || world.feed.isWarmLandLoading,
+           world.ground?.isAtWork == true || world.feed.isBusy {
+            return
+        }
         let now = seen(frame, world)
         guard let wait = turn.wait(now, frame.time) else { return }
         // (at the end of a move once more, though no frame is due then)
-        guard wait <= 0 else { world.soon(wait); return }
+        guard wait <= 0 || world.feed.isLocalLandJustSettled else { world.soon(wait); return }
         turn.ask(now, frame.time)
         isBusy = true
-        load(world.feed)
         // (what it holds is let go where it is answered, not on the main thread)
         blobs.ask()
         glyphs.ask()
@@ -203,9 +210,9 @@ final class NamePart: WorldPart {
         }
     }
 
-    /// Core ASCII/Latin-1 (`0-255`) glyph ranges for swisstopo's four used map fonts, pre-warmed at low priority behind ground `base` tiles
-    /// on first start and retained on disk (`GlyphSource.limit = 20 MB`) so only a brand-new install waits on fonts (never bundled in repo).
-    static let coreGlyphs: [TileKey] = (0..<4).map { TileKey($0, 0, 0) }
+    /// Core ASCII/Latin-1 (`0-255`) glyph ranges for swisstopo's three regularly used map fonts (Condensed Medium, Condensed Regular, Italic),
+    /// pre-warmed at low priority behind ground `base` tiles on first start and retained on disk (`GlyphSource.limit = 20 MB`, never bundled in repo).
+    static let coreGlyphs: [TileKey] = [1, 2, 3].map { TileKey($0, 0, 0) }
     private static let coreGlyphRank: Float = TileQueue.urgentGroundRank + 1500
 
     private func load(_ feed: TileFeed) {

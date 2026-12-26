@@ -31,12 +31,13 @@ final class GroundPicture {
     static let minBatch = 1, startBatch = 2, maxBatch = 6
     static let astcFreshMaxBatch = 1, astcWarmStartBatch = 2, astcWarmMaxBatch = 2
     /// Main-thread ceiling (seconds) for scheduling extra copies beyond the first in a single frame, for extra page height lookups beyond the per-frame floor,
-    /// and for encoding extra Metal blit/compute passes inside `before()`.
-    static let defaultCopyPrepBudget = 0.00015, defaultHeightPrepBudget = 0.00015, defaultEncodeBudget = 0.0015
+    /// and for encoding extra Metal blit/compute passes inside `before()` (4 ms while the 3D world is still hidden at `blend == 0`, 1.5 ms once shown).
+    static let defaultCopyPrepBudget = 0.00015, defaultHeightPrepBudget = 0.00015, defaultEncodeBudget = 0.0015, defaultHiddenEncodeBudget = 0.004
     /// Overridable by tests so batching, encode deferral, and cold-height progress do not depend on wall-clock load.
     var copyPrepBudget = GroundPicture.defaultCopyPrepBudget
     var heightPrepBudget = GroundPicture.defaultHeightPrepBudget
     var encodeBudget = GroundPicture.defaultEncodeBudget
+    var hiddenEncodeBudget = GroundPicture.defaultHiddenEncodeBudget
     /// Optional test override pinning `batchLimit` so multi-page copy tests do not depend on busy-Mac GPU/CPU timing.
     var fixedBatchLimit: Int?
     private(set) var batchLimit = GroundPicture.startBatch
@@ -63,6 +64,13 @@ final class GroundPicture {
 
     func build(_ gpu: WorldGPU) async throws {
         try build(gpu, astc: await GroundASTC.build(gpu))
+        await warmASTC(gpu)
+    }
+
+    /// Runs a 1-page dummy mipmap + ASTC encode + array blit off the main thread during `build()` so no rendered frame pays Metal's first-use cost.
+    func warmASTC(_ gpu: WorldGPU) async {
+        guard let astc, let texture, let pair = maker.warmPair else { return }
+        await GroundASTC.warm(device: gpu.device, astc: astc, target: texture, raw: pair.raw, encoded: pair.encoded)
     }
 
     func build(_ gpu: WorldGPU, astc encoder: GroundASTC?) throws {
@@ -197,8 +205,14 @@ final class GroundPicture {
         (lastEye, lastLook) = (frame.eye, frame.look)
         // Wake shortly after a pan stops while bare vector pages remain so `base`-only interim pages paint without waiting for `relief`.
         if !cameraStill, kind != .photo, pages.bare > 0 { world.soon(0.05) }
-        var again = maker.prepare(kind, Self.due(pages.wishes, kind, awaitsDecks: world.awaitsDecks), frame, world, isBusy: isBusy, interimAllowed: { [pages] in cameraStill && pages.isBarePage($0) }) || pages.moving || late
-        if late { known = nil } else if known != version { known = version; if pages.landIsKnown() { again = true } }
+        var again = maker.prepare(kind, Self.due(pages.wishes, kind, awaitsDecks: world.awaitsDecks), frame, world, isBusy: isBusy, forceDue: world.feed.isLocalLandJustSettled, interimAllowed: { [pages] in cameraStill && pages.isBarePage($0) }) || pages.moving || late
+        if late {
+            known = nil
+            if world.feed.isLocalLandJustSettled { world.feed.deferLocalLandSettle() }
+        } else if known != version {
+            known = version
+            if pages.landIsKnown() { again = true }
+        }
         // (each layer is taken before the table is written, so this frame never reads a layer while it is being copied)
         maker.collectReady(pages.wishes, into: &readyKeys)
         let isWarmASTCBatch = astc != nil && !readyKeys.isEmpty && readyKeys.allSatisfy { maker.isReadyPrecompressed($0) }
@@ -210,14 +224,13 @@ final class GroundPicture {
             cap = !world.isSeen
                 ? (batchLimit < Self.startBatch ? batchLimit : (world.quality.isLight ? Self.startBatch : Self.astcWarmMaxBatch))
                 : (world.quality.isLight ? min(batchLimit, Self.startBatch) : min(Self.astcWarmMaxBatch, batchLimit * 2))
+        } else if !world.isSeen {
+            // While the 3D world is still hidden (`blend == 0`), burst up to 6 pages per frame (bounded by `hiddenEncodeBudget = 4 ms` in `before()`).
+            cap = batchLimit < Self.startBatch ? batchLimit : (world.quality.isLight ? Self.startBatch : Self.maxBatch)
         } else if astc != nil, !isTestBudgetLift {
-            cap = !world.isSeen
-                ? (batchLimit < Self.startBatch ? batchLimit : (world.quality.isLight ? Self.minBatch : Self.astcFreshMaxBatch))
-                : (world.quality.isLight ? min(batchLimit, Self.minBatch) : min(batchLimit, Self.astcFreshMaxBatch))
+            cap = world.quality.isLight ? min(batchLimit, Self.minBatch) : min(batchLimit, Self.astcFreshMaxBatch)
         } else {
-            cap = !world.isSeen
-                ? (batchLimit < Self.startBatch ? batchLimit : (world.quality.isLight ? Self.startBatch : Self.maxBatch))
-                : (world.quality.isLight ? min(batchLimit, Self.startBatch) : batchLimit)
+            cap = world.quality.isLight ? min(batchLimit, Self.startBatch) : batchLimit
         }
         if !readyKeys.isEmpty {
             let copyStart = CACurrentMediaTime()
@@ -247,8 +260,9 @@ final class GroundPicture {
     func before(_ commands: any MTLCommandBuffer, _ frame: WorldFrame, _ world: WorldContext) {
         guard let texture, !coming.isEmpty else { lastBeforeMs = 0; return }
         let beforeStart = CACurrentMediaTime()
-        let budget = copyPrepBudget >= 0.05 ? max(encodeBudget, copyPrepBudget) : encodeBudget
         let n = GroundPages.full, count = world.gpu.ring.frame, hidden = !world.isSeen
+        let baseBudget = hidden ? hiddenEncodeBudget : encodeBudget
+        let budget = copyPrepBudget >= 0.05 ? max(baseBudget, copyPrepBudget) : baseBudget
         var copied = 0
         if let astc {
             var fresh: [(key: TileKey, layer: Int)] = []

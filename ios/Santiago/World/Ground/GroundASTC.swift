@@ -9,7 +9,7 @@ import simd
 /// - Solid 4×4 blocks emit an ASTC Void-Extent block (100% bit-exact 8-bit RGBA, preserving exact flat-map background & water).
 /// - Varying blocks emit a 1-partition CEM 12 (LDR RGBA Direct) block with exact 8-bit RGBA endpoints and 6-level (`1 bit + trit`)
 ///   BISE weights chosen along the 4D RGBA principal axis with 1-step closed-form least-squares endpoint refinement.
-final class GroundASTC {
+final class GroundASTC: @unchecked Sendable {
     nonisolated struct MipLayout: Sendable {
         let level: Int, width: Int, height: Int, blocksX: Int, blocksY: Int, offset: Int, bytesPerRow: Int, bytesPerImage: Int
     }
@@ -84,7 +84,7 @@ final class GroundASTC {
     }
 
     /// Encodes all 4 mips of `source` (defaults to `scratch`) into `destination` (`>= GroundASTC.pageBytes`).
-    func encode(from source: (any MTLTexture)? = nil, into destination: any MTLBuffer, commands: any MTLCommandBuffer) {
+    nonisolated func encode(from source: (any MTLTexture)? = nil, into destination: any MTLBuffer, commands: any MTLCommandBuffer) {
         guard let enc = commands.makeComputeCommandEncoder() else { return }
         enc.label = "GroundASTCEncode"
         enc.setComputePipelineState(pipeline)
@@ -98,6 +98,41 @@ final class GroundASTC {
             enc.dispatchThreadgroups(groups, threadsPerThreadgroup: tg)
         }
         enc.endEncoding()
+    }
+
+    private nonisolated struct WarmBox: @unchecked Sendable {
+        let device: any MTLDevice
+        let astc: GroundASTC
+        let target: any MTLTexture
+        let raw: any MTLBuffer
+        let encoded: any MTLBuffer
+    }
+
+    /// Runs a single dummy 1-page blit → `generateMipmaps` → `astcEncode4x4` compute pass → ASTC array blit off the main thread during `build()`
+    /// so Metal's one-time mipmap/compute encoder initialization and ASTC texture array first-touch never spike Frame 1–4 `prepare()`.
+    @concurrent nonisolated static func warm(device: any MTLDevice, astc: GroundASTC, target: any MTLTexture, raw: any MTLBuffer, encoded: any MTLBuffer) async {
+        let box = WarmBox(device: device, astc: astc, target: target, raw: raw, encoded: encoded)
+        await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
+            guard let queue = box.device.makeCommandQueue(),
+                  let cmd = queue.makeCommandBuffer(),
+                  let blit1 = cmd.makeBlitCommandEncoder() else {
+                cont.resume()
+                return
+            }
+            let n = GroundPages.full
+            blit1.copy(from: box.raw, sourceOffset: 0, sourceBytesPerRow: n * 4, sourceBytesPerImage: n * n * 4,
+                       sourceSize: MTLSize(width: n, height: n, depth: 1),
+                       to: box.astc.scratch, destinationSlice: 0, destinationLevel: 0, destinationOrigin: MTLOrigin(x: 0, y: 0, z: 0))
+            blit1.generateMipmaps(for: box.astc.scratch)
+            blit1.endEncoding()
+            box.astc.encode(into: box.encoded, commands: cmd)
+            if let blit2 = cmd.makeBlitCommandEncoder() {
+                Self.blit(box.encoded, to: box.target, layer: 0, encoder: blit2)
+                blit2.endEncoding()
+            }
+            cmd.addCompletedHandler { _ in cont.resume() }
+            cmd.commit()
+        }
     }
 
     /// Blits all 4 pre-encoded ASTC mips from `buffer` into `texture` slice `layer`.

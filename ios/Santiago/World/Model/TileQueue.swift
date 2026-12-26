@@ -72,6 +72,24 @@ nonisolated struct TileQueue: Sendable {
     /// Current priority rank of a wanted job, if still queued.
     func rank(of job: Job) -> Float? { wishes[job] }
 
+    /// True when at least one queued (not yet running) wish satisfies `keep`.
+    func hasWaiting(matching keep: (Job, Float) -> Bool) -> Bool {
+        for (job, rank) in wishes where !running.contains(job) {
+            if keep(job, rank) { return true }
+        }
+        return false
+    }
+
+    /// Smallest priority rank among queued (not yet running) wishes satisfying `keep`, or nil if none.
+    func minWaitingRank(matching keep: (Job, Float) -> Bool) -> Float? {
+        var best: Float?
+        for (job, rank) in wishes where !running.contains(job) {
+            guard keep(job, rank) else { continue }
+            if best.map({ rank < $0 }) ?? true { best = rank }
+        }
+        return best
+    }
+
     /// Number of queued urgent ground jobs matching `keep` (O(1) scan over `urgentGroundWishes`).
     func runnableUrgentGroundCount(now: Double, matching keep: (Job) -> Bool) -> Int {
         guard !urgentGroundWishes.isEmpty else { return 0 }
@@ -104,7 +122,8 @@ nonisolated struct TileQueue: Sendable {
     /// Starts up to `room` queued jobs matching `keep`, capping `slow` sources at `slowRoom` (and optionally fast sources at `fastRoom`)
     /// so fast sources (land, ground) and reserved slow sources (near buildings) never starve each other during cap transitions.
     /// Speculative off-screen jobs (`rank >= offscreenRank`) wait until all visible work (`rank < offscreenRank`) is done or backing off.
-    mutating func start(now: Double, upTo room: Int, maxFast fastRoom: Int? = nil, maxSlow slowRoom: Int, minSlow: Int = 0, ignorePause: Bool = false, matching keep: (Job) -> Bool) -> [Job] {
+    /// Optional `maxRankBySource` holds queued jobs of a source with `rank >= cap` without reading `queue` re-entrantly inside `keep`.
+    mutating func start(now: Double, upTo room: Int, maxFast fastRoom: Int? = nil, maxSlow slowRoom: Int, minSlow: Int = 0, ignorePause: Bool = false, maxRankBySource: [Int: Float] = [:], matching keep: (Job) -> Bool) -> [Job] {
         pauses = pauses.filter { $0.value > now }
         guard room > 0 else { return [] }
         let allowOffscreen = !hasVisibleWork(now: now, ignorePause: ignorePause, matching: keep)
@@ -115,6 +134,7 @@ nonisolated struct TileQueue: Sendable {
             guard limit > 0 else { return next }
             for (job, rank) in wishes where slow.contains(job.source) == isSlow {
                 if !allowOffscreen, rank >= Self.offscreenRank { continue }
+                if let cap = maxRankBySource[job.source], rank >= cap { continue }
                 let w = (job: job, rank: rank)
                 if next.count == limit, !isBefore(w, next[limit - 1]) { continue }
                 guard !running.contains(job), (failed[job]?.until ?? 0) <= now, (ignorePause || pauses[job.source] == nil), keep(job) else { continue }
