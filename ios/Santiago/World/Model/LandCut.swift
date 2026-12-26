@@ -399,11 +399,12 @@ private nonisolated struct Cutter {
     }
 
     /// Once all is cut: a step is a wall (`LandMesh.Point.wall`), from its foot to its head. Two thirds are enough for all of it, and not for the flat land beside it.
+    /// (Those left out in a tunnel's mouth, too: until the front is there they are drawn, and had streaks of the ground's picture. And a step may be in pieces of which no corner was moved: those a mouth's edges have cut out of its middle.)
     mutating func wall() {
         var steps: [Int] = []
-        for (n, t) in pieces.enumerated() where !t.isHidden {
+        for (n, t) in pieces.enumerated() {
             let (a, b, c) = (corners[Int(t.a)], corners[Int(t.b)], corners[Int(t.c)])
-            guard a.isChanged || b.isChanged || c.isChanged, max(a.height, b.height, c.height) - min(a.height, b.height, c.height) > 1 else { continue }
+            guard t.isStep || a.isChanged || b.isChanged || c.isChanged, max(a.height, b.height, c.height) - min(a.height, b.height, c.height) > 1 else { continue }
             let p = b.at - a.at, q = c.at - a.at, h = SIMD2(b.height - a.height, c.height - a.height), flat = Self.cross(p, q)
             // (steeper than 60°)
             if simd_length_squared(h.x * q - h.y * p) > 3 * flat * flat { steps.append(n) }

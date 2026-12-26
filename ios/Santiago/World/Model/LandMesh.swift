@@ -145,14 +145,23 @@ nonisolated struct LandMesh: Sendable {
                         // In pieces, over the tubes and beside them, each with points of its own: always one of the edge, and then what hangs from that.
                         let ends = ([u, v] + here.flatMap { [$0.from, $0.to] }.filter { $0 > u && $0 < v }).sorted()
                         for (s, t) in zip(ends, ends.dropFirst()) where t - s >= 1 {
-                            let n = UInt32(points.count), over = here.filter { $0.from < (s + t) / 2 && $0.to > (s + t) / 2 }
-                            for at in [s, t] {
-                                let m = Self.between(p, q, (at - u) / (v - u))
-                                points.append(m)
-                                guard let top = over.map({ $0.top(at) }).max() else { points.append(Point(x: m.x | Self.hang, y: m.y, h: m.h, lean: m.lean)); continue }
-                                points.append(Point(x: m.x, y: m.y, h: UInt16(max(0, min(Double(m.h), ((top - Double(low)) / Double(range) * 65535).rounded()))), lean: m.lean))
+                            let over = here.filter { $0.from < (s + t) / 2 && $0.to > (s + t) / 2 }
+                            func ceiling(_ at: Double) -> Double? { over.map { ($0.top(at) - Double(low)) / Double(range) * 65535 }.max() }
+                            // (where the land goes up through the ceiling, at the step behind a front, it hangs from there on only: from the step's foot on it was a strip across the opening)
+                            var some = [s, t]
+                            if let a = ceiling(s), let b = ceiling(t), case let (c, d) = (Double(p.h) + (Double(q.h) - Double(p.h)) * (s - u) / (v - u) - a, Double(p.h) + (Double(q.h) - Double(p.h)) * (t - u) / (v - u) - b), c * d < 0 {
+                                some.insert(s + (t - s) * c / (c - d), at: 1)
                             }
-                            triangles += [n, n + 1, n + 2, n + 2, n + 1, n + 3]
+                            for (s, t) in zip(some, some.dropFirst()) {
+                                let n = UInt32(points.count)
+                                for at in [s, t] {
+                                    let m = Self.between(p, q, (at - u) / (v - u))
+                                    points.append(m)
+                                    guard let top = ceiling(at) else { points.append(Point(x: m.x | Self.hang, y: m.y, h: m.h, lean: m.lean)); continue }
+                                    points.append(Point(x: m.x, y: m.y, h: UInt16(max(0, min(Double(m.h), top.rounded()))), lean: m.lean))
+                                }
+                                triangles += [n, n + 1, n + 2, n + 2, n + 1, n + 3]
+                            }
                         }
                         continue
                     }

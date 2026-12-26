@@ -319,6 +319,23 @@ struct TunnelTests {
         }
     }
 
+    /// The step in a mouth is left out once the front is there; until then it is drawn, and it is a wall as any other step is.
+    @Test(arguments: 0..<7) func aClosedMouthIsAWall(which: Int) throws {
+        let index = try #require(Self.whole), file = index.file, n = file.fronts.indices.min { Self.number(which, file, file.fronts[$0]) < Self.number(which, file, file.fronts[$1]) }!
+        let m = try built(index, n, over: 6).mesh, r = LandGrid.rect(LandGrid.key(17, file.fronts[n].place)), metre = LocalFrame(file.fronts[n].place).metre
+        var steps = 0
+        for t in stride(from: m.drawn, to: Int(m.parts[16].first), by: 3) {
+            let c = (0..<3).map { m.points[Int(m.triangles[t + $0])] }, p = c.map { SIMD3(Double($0.x) / 32767 * r.width / metre, Double($0.y) / 32767 * r.height / metre, Double($0.h) / 65535 * Double(m.range)) }
+            let n = simd_cross(p[1] - p[0], p[2] - p[0]), high = p.map(\.z).max()! - p.map(\.z).min()!
+            // (just at a metre and at 60° it may be either)
+            guard simd_length(SIMD2(n.x, n.y)) > 2 * abs(n.z), high > 1.2 else { continue }
+            steps += 1
+            #expect(c.allSatisfy { $0.wall == 2 }, "\(which): \(c.map(\.wall)), \(high) m high")
+        }
+        // (beside the sixth another way lies in the open, and the land behind it is as low as that: there is no step)
+        #expect(steps > 1 || which == 5, "\(which)")
+    }
+
     /// One looks in: nothing of the land is in the opening, neither before it nor behind it, and the way in is no higher than its floor. All round it nothing is open, under a rock neither.
     @Test(arguments: 0..<7, [0.3, 25]) func theLandOpens(which: Int, over: Double) throws {
         let index = try #require(Self.whole), file = index.file, all = file.fronts.map { Self.number(which, file, $0) }
@@ -564,6 +581,25 @@ struct TunnelTests {
                 let a = try #require(at(fine), "\(level), \(x)"), b = try #require(at(coarse), "\(level), \(x)"), high = a.top > b.top ? a : b, low = a.top > b.top ? b : a
                 #expect(high.top - low.top > 1 && high.low <= low.top, "level \(level), \(x) m beside: open from \(low.top) to \(high.low)")
                 // (the tube is 5.4 m wide, and its floor 0.1 m higher here than at the front)
+    /// Where a tile's edge goes in at a mouth it goes up over the step behind the front: the skirt hangs from there on only where the land is higher than the ceiling, and not from the step's foot on, across the opening.
+    @Test func noSkirtStandsInAnOpening() throws {
+        for level in [15, 17] {
+            // A front that looks east, one metre before the northern edge of its tile.
+            let key = LandGrid.key(level, CLLocationCoordinate2D(latitude: 46.8, longitude: 8.2006)), r = LandGrid.rect(key), edge = Double(Int(key.y) + 1) / Double(1 << level) * 180 - 90
+            let hole = Hole(before: SIMD3(8, 0, 0), line: [SIMD3(0, 0, 0), SIMD3(-20, 0, 0.2), SIMD3(-36, 1, 0.4)])
+            let index = TunnelIndex(try #require(TunnelFile(try Self.file([Front(lat: edge - 1 / 111_190, lon: 8.2006, turn: 90, wings: [], holes: [hole])])))), own = LocalFrame(index.file.fronts[0].place), c = index.changes(in: r, level: level)
+            let data = LandTests.tile(48, low: 690, high: 1100, normals: true) { x, _ in let w = (own.x - (r.west + x * r.width)) / own.metre; return w < 0.5 ? 700 : min(1090, 709 + w * 0.6) }
+            let mesh = try #require(LandMesh(LandCut.apply(c.cuts, tubes: c.tubes, to: try LandMesh(QuantizedMesh(data), key).blob(), key))), all = skirt(mesh, 0, r.width / own.metre).along, over = all.filter { $0.low != nil }
+            // (from the front to where one sees no further, and a little more)
+            let front = (own.x - r.west) / own.metre, long = over.reduce(0) { $0 + $1.to - $1.from }
+            #expect(long > 34 && long < 40 && over.contains { $0.top.0 > 708 && $0.low!.0 < 707 }, "level \(level): \(long) m, \(front - (over.last?.to ?? 0)) m to \(front - (over.first?.from ?? 0)) m behind the front")
+            for p in over { for t in [0.1, 0.5, 0.9] {
+                let top = p.top.0 + (p.top.1 - p.top.0) * t, low = p.low!.0 + (p.low!.1 - p.low!.0) * t
+                #expect(low > 705.9 || top - low < 0.03, "level \(level), \((own.x - r.west) / own.metre - p.from) m behind the front: from \(top) down to \(low)")
+            } }
+        }
+    }
+
                 if abs(x) < 2.7 { #expect(min(a.low, b.low) > 700 + 5.9 + 0.1, "level \(level), \(x) m beside: down to \(min(a.low, b.low))") }
             }
         }
