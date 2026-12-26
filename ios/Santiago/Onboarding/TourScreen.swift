@@ -231,6 +231,8 @@ private struct TourDots: View {
             }
         }
         .animation(.snappy(duration: 0.25), value: at)
+        // (a finger's height for VoiceOver)
+        .frame(minHeight: 44)
         .accessibilityElement()
         .accessibilityLabel("Take a tour")
         .accessibilityValue("Page \(at + 1) of \(count)")

@@ -171,17 +171,25 @@ struct TourFilmView: View {
     @Environment(\.scenePhase) private var phase
 
     var body: some View {
-        ZStack {
-            // (until its first picture is there)
-            TourPicture(TourStill.first(isDark: scheme == .dark))
-            FilmLayer(player: film.player)
-            if let p = film.picture { TourPicture(p).id(p).transition(.opacity) }
+        GeometryReader { g in
+            // (a short iPhone does not show all of its height: more goes at the top, sky, than at the foot, or the card would lie over the train)
+            let high = max(g.size.height, g.size.width * Self.shape)
+            ZStack {
+                // (until its first picture is there)
+                TourPicture(TourStill.first(isDark: scheme == .dark))
+                FilmLayer(player: film.player)
+                if let p = film.picture { TourPicture(p).id(p).transition(.opacity) }
+            }
+            .frame(width: g.size.width, height: high)
+            .offset(y: (g.size.height - high) * 0.88)
         }
         .animation(.easeInOut(duration: 0.35), value: film.picture)
         .onChange(of: phase) { _, now in if now != .inactive { film.sleeps(now == .background) } }
         .onChange(of: scheme) { _, now in film.wear(isDark: now == .dark) }
     }
     @Environment(\.colorScheme) private var scheme
+    /// Its height for each point of its width.
+    private static let shape = 2868.0 / 1320
 }
 
 private struct FilmLayer: UIViewRepresentable {

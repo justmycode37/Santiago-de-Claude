@@ -54,4 +54,28 @@ final class TourUITests: XCTestCase {
         app.buttons["Play"].tap()
         XCTAssertTrue(app.buttons["Play again"].waitForExistence(timeout: 90), "it comes to its end")
     }
+
+    /// Whoever opens the app with a link gets what the link is for, on the very first start too.
+    @MainActor func testALinkOpensTheAppWithoutTheTour() {
+        app.resetAuthorizationStatus(for: .location)
+        app.launchArguments = ["-AppleLanguages", "(en)", "-santiago.onboarded", "NO", "-santiago.tour.came", "NO"]
+        app.open(URL(string: "geo:46.9480,7.4474?q=Bundeshaus")!)
+        XCTAssertTrue(app.staticTexts["Start from where you are"].waitForExistence(timeout: 30))
+        XCTAssertFalse(skip.exists)
+    }
+
+    /// What VoiceOver says and reaches on each page: everything has a name, and nothing that can be tapped is too small.
+    @MainActor func testEachPageCanBeUsedWithVoiceOver() throws {
+        continueAfterFailure = true
+        for page in ["hello", "search", "guide", "explore", "places", "travel", "location"] {
+            open("tour-page:" + page, ["-santiago.onboarded", "YES"])
+            XCTAssertTrue(next.waitForExistence(timeout: 30), page)
+            var found: [String] = []
+            try app.performAccessibilityAudit(for: [.sufficientElementDescription, .trait, .hitRegion]) { issue in
+                found.append("\(issue.compactDescription): \(issue.element?.debugDescription.prefix(200) ?? "-")")
+                return true
+            }
+            XCTAssertEqual(found, [], page)
+        }
+    }
 }
