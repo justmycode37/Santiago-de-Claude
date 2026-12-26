@@ -40,6 +40,8 @@ struct RowLabel: View {
     let title: Text
     var subtitle: String = ""
     let icon: SearchIcon
+    /// How many the grey line may take.
+    var lines = 1
     var open: (text: String, isOpen: Bool?)?
     var photo: URL?
     var photoIsLogo = false
@@ -63,7 +65,7 @@ struct RowLabel: View {
                     }
                     .font(.subheadline)
                 } else if !subtitle.isEmpty {
-                    grey.font(.subheadline).lineLimit(typeSize.isAccessibilitySize ? 6 : photo == nil ? 1 : 2) // (a photo leaves little room)
+                    grey.font(.subheadline).lineLimit(typeSize.isAccessibilitySize ? 6 : photo == nil ? lines : 2) // (a photo leaves little room)
                 }
                 if let open { OpenText.text(open.text, isOpen: open.isOpen, stacked: typeSize.isAccessibilitySize).font(.subheadline).foregroundStyle(.secondary).allowsHitTesting(link == nil) }
             }

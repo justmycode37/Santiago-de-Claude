@@ -233,7 +233,7 @@ private struct PhotosOfExplore: ViewModifier {
         content
             .onChange(of: app.page == .explore && scene != .background, initial: true) { gallery.turn(inFront: $1) }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in gallery.memoryIsShort() }
-            .onChange(of: app.journeys.isOnline) { if $1 { gallery.retry() } }
+            .onChange(of: app.journeys.takesPhotos) { if $1 { gallery.retry() } }
     }
 }
 

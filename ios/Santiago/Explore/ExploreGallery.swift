@@ -67,7 +67,7 @@ final class ExploreGallery {
 
     /// - Parameter without: files that are on the page already
     func picks(for list: [Suggestion], now: Date, without: Set<String> = []) -> [String: ExplorePhotos.Pick] {
-        let picks = photos.picks(for: list, now: now, before: picked, without: without, missing: shelf.missing, there: shelf.there)
+        let picks = photos.picks(for: list, now: now, before: picked, without: without, missing: shelf.missing, doubtful: shelf.doubtful, there: shelf.there)
         picked.merge(picks) { $1 }
         return picks
     }
