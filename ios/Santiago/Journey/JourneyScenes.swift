@@ -220,13 +220,14 @@ enum SceneTrip {
     static let winterthur = AppPlace(id: "scene-winterthur", name: "Winterthur", coordinate: .init(latitude: 47.5003, longitude: 8.7238), kind: .stop)
 
     /// A walk, three trains and two changes, the same at every hour and without the engine: for a list under a finger (SantiagoUITests/SheetPullTests.swift).
+    /// (The first walk is long: a busy Mac takes minutes for a test on it, and the trip goes on by the clock.)
     static func long(now: Date) -> Kante_V1_PlanResponse {
         let minute = now.kanteSeconds / 60 * 60
         func at(_ m: Int) -> UInt32 { minute + UInt32(m * 60) }
         let trains = [
-            train("long-1", "IC81", (thun, "2", at(10)), (bern, "5", at(29))),
-            train("long-2", "IC8", (bern, "7", at(36)), (zurich, "32", at(92))),
-            train("long-3", "S12", (zurich, "43", at(100)), (winterthur, "6", at(124)), via: ["Zürich Stadelhofen", "Stettbach"]),
+            train("long-1", "IC81", (thun, "2", at(17)), (bern, "5", at(36))),
+            train("long-2", "IC8", (bern, "7", at(43)), (zurich, "32", at(99))),
+            train("long-3", "S12", (zurich, "43", at(107)), (winterthur, "6", at(131)), via: ["Zürich Stadelhofen", "Stettbach"]),
         ]
         func walk(_ kind: Kante_V1_WalkKind, _ from: (AppPlace, Double), _ to: AppPlace, _ dep: Int, _ arr: Int) -> Kante_V1_Leg {
             .with {
@@ -239,9 +240,9 @@ enum SceneTrip {
         }
         return .with {
             $0.journeys = [.with {
-                ($0.id, $0.dep, $0.arr, $0.durationS, $0.transfers) = ("long", at(6), at(124), 118 * 60, 2)
-                $0.legs = [walk(.access, (thun, 0.002), thun, 6, 9), trains[0], walk(.transfer, (bern, 0.001), bern, 29, 32), trains[1],
-                           walk(.transfer, (zurich, 0.001), zurich, 92, 96), trains[2]]
+                ($0.id, $0.dep, $0.arr, $0.durationS, $0.transfers) = ("long", at(6), at(131), 125 * 60, 2)
+                $0.legs = [walk(.access, (thun, 0.006), thun, 6, 16), trains[0], walk(.transfer, (bern, 0.001), bern, 36, 39), trains[1],
+                           walk(.transfer, (zurich, 0.001), zurich, 99, 103), trains[2]]
             }]
         }
     }

@@ -58,6 +58,18 @@ final class SheetPullTests: XCTestCase {
         add(picture)
     }
 
+    /// How bright the darkest point there is, 0…1.
+    @MainActor private func darkest(in part: CGRect) throws -> Double {
+        let picture = app.screenshot().image, all = try XCTUnwrap(picture.cgImage), scale = CGFloat(all.width) / app.frame.width
+        let cut = try XCTUnwrap(all.cropping(to: CGRect(x: part.minX * scale, y: part.minY * scale, width: part.width * scale, height: part.height * scale).integral))
+        var grey = [UInt8](repeating: 255, count: cut.width * cut.height)
+        grey.withUnsafeMutableBytes { bytes in
+            CGContext(data: bytes.baseAddress, width: cut.width, height: cut.height, bitsPerComponent: 8, bytesPerRow: cut.width, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)?
+                .draw(cut, in: CGRect(x: 0, y: 0, width: cut.width, height: cut.height))
+        }
+        return Double(try XCTUnwrap(grey.min())) / 255
+    }
+
     @MainActor func testPulledUpItIsAtTheStepUnderWay() throws {
         open("tracking-pull:long")
         XCTAssertTrue(step.waitForExistence(timeout: 90), "no journey came")
@@ -124,6 +136,9 @@ final class SheetPullTests: XCTestCase {
         XCTAssertTrue(end.waitForExistence(timeout: 90), "no journey came")
         rest(of: end)
         XCTAssertFalse(step.exists, "at the lowest height only what to do now")
+        // (between the buttons there is nothing but the sheet: the first line of the journey stood there, in grey)
+        let more = app.buttons["More"].firstMatch.frame, foot = end.frame
+        XCTAssertGreaterThan(try darkest(in: CGRect(x: foot.maxX + 8, y: foot.minY - 8, width: more.minX - foot.maxX - 16, height: foot.height)), 0.8, "the journey shows through between the buttons")
         let low = edge
         for _ in 0..<3 where abs(edge - low) < 20 { // (a busy simulator can lose a finger: the sheet has not moved at all)
             let from = end.frame.minY - 60
