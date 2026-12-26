@@ -79,7 +79,7 @@ function chips() {
   const vias = viasOf(journey.via), more = !document.getElementById('viaChip')!.hidden, down = () => kIcon('down', 15);
   const when = attrs(kBtn('look-chip', null, () => document.getElementById('whenChip')!.click(), h('span', null, whenWords(journey.query)), down()), { 'aria-haspopup': 'dialog' });
   const stay = vias.length === 1 ? h('label', 'look-chip look-stay', h('span', null, vias[0].stayS ? `Stay ${kDur(vias[0].stayS)}` : 'No stay'), down(), staySelect(0, 'Minimum stay at the via stop')) : null;
-  return h('div', 'look-chips', when, stay, more ? kBtn('look-chip', 'Add a via stop', tap('via', () => openField('via')), icon('plus', 15), h('span', null, 'Via')) : null,
+  return h('div', 'look-chips', when, stay, more ? attrs(kBtn('look-chip', 'Add a via stop', tap('via', () => openField('via')), icon('plus', 15), h('span', null, 'Via')), { 'data-field': 'via' }) : null,
     attrs(kBtn('look-chip', null, openOptions, h('span', null, 'Options')), { 'aria-haspopup': 'dialog', 'data-field': 'options' }));
 }
 /** "Options": how long at each via, less time outside, and the way to the settings of walking (TripOptionsSheet of the iPhone app). */
@@ -93,7 +93,7 @@ function openOptions() {
     ...vias.map((v, i) => h('label', 'look-option', h('span', null, h('b', null, nameSpan(v.title)), h('small', null, 'Minimum stay at the via stop')), staySelect(i, 'Minimum stay at the via stop'))),
     less, kBtn('look-option', null, () => (el.close(), SETTINGS.open('setAccessHead')), h('span', null, h('b', null, 'Walking and accessibility')), icon('right', 18, 'end'))]);
   el.addEventListener('close', () => {
-    lastField = 'options';
+    [lastField, endsBefore] = ['options', ends()];
     queueMicrotask(() => shown && focusBack());
     if (journey.dest && !!SETTINGS.prefs().lessOutside !== before) applyQuery(journey.query);
   });
@@ -189,13 +189,22 @@ function apply(on: boolean) {
   shown = on;
   root.toggleAttribute('data-list', on);
   page.inert = !on;
+  if (!on) endsBefore = ends();
   if (on) queueMicrotask(() => shown && focusBack());
 }
-/** Back on the page: where the finger or the keyboard was. */
+/** Where the focus goes as the page comes: to the journey one was at; to the heading once an end was chosen (a screen reader then says it, and the number of
+    journeys when they are there); back to the field when nothing was. Never by itself to the destination. */
+export function focusAim(o: { row: boolean; field: string | null; chosen: boolean }): string {
+  return o.row ? 'row' : (!o.chosen && o.field) || 'title';
+}
+/** The trip's ends, by which is seen whether the search chose something. */
+const ends = () => [searchState.tripStart, ...viasOf(journey.via), journey.dest].map((x) => x?.title ?? '').join('\n');
+let endsBefore = '';
 function focusBack() {
   const a = document.activeElement, row = opened && [...content.querySelectorAll('.journeys > li')].find((li) => rowConn.get(li) === opened);
   if (a && a !== body && a !== inputs.from && a !== inputs.to && a !== inputs.via && !a.closest('#journey, #jFoot, #searchWrap')) return;
-  const el = row ? row.querySelector<HTMLElement>('.jt') : (lastField && content.querySelector<HTMLElement>(`[data-field="${lastField}"]`)) || content.querySelector<HTMLElement>('.look-end.to .look-end-go');
+  const aim = focusAim({ row: !!row, field: lastField, chosen: ends() !== endsBefore });
+  const el = aim === 'row' ? row!.querySelector<HTMLElement>('.jt') : content.querySelector<HTMLElement>(`[data-field="${aim}"]`);
   (el || title).focus({ preventScroll: !row });
   [opened, lastField] = [null, null];
 }
@@ -216,7 +225,7 @@ function sync() {
   else {
     apply(false);
     if (body.matches('.journey-mode')) renderSheet();
-    if (!body.matches(BUSY) && (!document.activeElement || document.activeElement === body)) queueMicrotask(() => document.querySelector<HTMLElement>('.look-strip-go')?.focus({ preventScroll: true }));
+    if (!body.matches(BUSY) && (!document.activeElement || document.activeElement === body || page.contains(document.activeElement))) queueMicrotask(() => document.querySelector<HTMLElement>('.look-strip-go')?.focus({ preventScroll: true }));
   }
   tabStops();
 }
