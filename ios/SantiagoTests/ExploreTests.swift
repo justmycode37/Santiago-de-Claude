@@ -55,6 +55,32 @@ final class ExploreTests: XCTestCase {
         XCTAssertEqual(next.choose(2).map(\.kind), [.hike, .trip], "Sunday: other kinds than Saturday")
     }
 
+    /// Further down what has a photo of its very own comes first, of each kind and among the kinds; what is shown already stays, whatever it has.
+    func testWithAPhotoOfItsOwnFirst() {
+        var q = question(winter) { q in
+            q.data.ski = [area("big", 24, km: 50), area("other", 20, km: 60)]
+            q.data.hikes = (1...3).map { hike("\($0).01", km: Double($0) * 3) }
+            q.data.trips = (1...6).map { trip("t\($0)", km: 10 + Double($0)) }
+        }
+        let usual = ids(q)
+        q.own = Set(usual).union(["ski:other", "hike:3.01", "trip:t6"])
+        XCTAssertEqual(ids(q), usual, "all of them have one")
+        q.own = ["hike:3.01", "trip:t6"]
+        XCTAssertEqual(q.choose(3).map(\.id), ["hike:3.01", "trip:t6", "ski:big"])
+        XCTAssertEqual(q.choose(2).map(\.id), ["hike:3.01", "trip:t6"])
+        q.kept = ["trip:t2"]
+        XCTAssertEqual(q.choose(2).map(\.id), ["hike:3.01", "trip:t2"])
+        // no more of a kind than else
+        (q.kept, q.own) = ([], Set((1...6).map { "trip:t\($0)" }))
+        XCTAssertEqual(q.choose(4).map(\.kind), [.trip, .trip, .ski, .hike])
+        // for its photo one goes a little further
+        var far = question(winter) { q in q.data.trips = [trip("far", km: 70)] }
+        far.travel = ["trip:far": .takes(minutes: 110, arrival: winter + 6600, by: .train)]
+        XCTAssertEqual(ids(far), [])
+        far.isFar = true
+        XCTAssertEqual(ids(far), ["trip:far"])
+    }
+
     func testOnlyWhatIsOn() {
         var q = question(winter) { q in
             q.data.ski = [area("a", 24, km: 50)]
@@ -738,8 +764,8 @@ final class ExploreTests: XCTestCase {
         let store = ExploreStore { [plenty] in plenty }
         await store.update(pictured(["t3", "t5", "t7"]), now: winter) { _, _, q in self.train(q, self.winter) }
         XCTAssertEqual(Set(store.cover.map(\.key)), ["t3", "t5", "t7"])
-        XCTAssertEqual(store.more.count, ExploreStore.ofPlain)
-        XCTAssertEqual(days(store.cover + store.more), [nil, nil, nil, nil, nil])
+        XCTAssertEqual(store.more.count, ExploreStore.row, "a full row")
+        XCTAssertEqual(days(store.cover + store.more), [nil, nil, nil, nil, nil, nil])
         XCTAssertEqual(Set((store.cover + store.more + store.later).map(\.id)).count, store.cover.count + store.more.count + store.later.count, "nothing twice")
         XCTAssertNil(store.lack)
         // the order among them is the one it would be without the others
@@ -752,7 +778,7 @@ final class ExploreTests: XCTestCase {
         let two = ExploreStore { [plenty] in plenty }
         await two.update(pictured(["t3", "t5"]), now: winter) { _, _, q in self.train(q, self.winter) }
         XCTAssertEqual(Set(two.cover.map(\.key)), ["t3", "t5"])
-        XCTAssertEqual(two.more.count, 2)
+        XCTAssertEqual(two.more.count, ExploreStore.row)
         // what one does there always has one
         let ski = ExploreStore { [plenty] in plenty }
         var c = pictured([])
@@ -762,12 +788,48 @@ final class ExploreTests: XCTestCase {
         XCTAssertEqual(Set(ski.more.map(\.kind)), [.trip])
     }
 
+    /// More photos than the cover has room for: they come first further down, and plain ones fill the row.
+    func testPhotosComeFirstFurtherDown() async {
+        let store = ExploreStore { [plenty] in plenty }, photos: Set = ["t0", "t1", "t2", "t3", "t4", "t5"]
+        var c = pictured(photos)
+        c.own = c.pictured
+        await store.update(c, now: winter) { _, _, q in self.train(q, self.winter) }
+        XCTAssertEqual(store.cover.count, ExploreQuestion.most)
+        XCTAssertTrue(photos.isSuperset(of: store.cover.map(\.key)))
+        XCTAssertEqual(store.more.count, ExploreStore.row)
+        XCTAssertEqual(Set(store.more.prefix(2).map(\.key)), photos.subtracting(store.cover.map(\.key)))
+        XCTAssertFalse(photos.contains(store.more[2].key))
+        let was = store.more.map(\.id)
+        // (a photo that comes later moves none of them)
+        c = pictured(photos.union(["t6", "t7", "t"]))
+        await store.update(c, now: winter + 60) { _, _, q in self.train(q, self.winter) }
+        XCTAssertEqual(store.more.map(\.id), was)
+
+        // in the evening the same for tomorrow, and it stays over midnight
+        let late = ExploreStore { [plenty] in plenty }, now = at("2027-01-14T22:00")
+        c = pictured(photos)
+        await late.update(c, now: now) { _, _, q in self.train(q, now) }
+        XCTAssertEqual(Set(days(late.cover + late.more)), [15])
+        XCTAssertEqual(late.more.count, ExploreStore.row)
+        XCTAssertEqual(late.more.map { photos.contains($0.key) }, [true, true, false])
+        let shown = late.more.map(\.id)
+        late.turnDay(at("2027-01-15T00:10"))
+        XCTAssertEqual(late.more.map(\.id), shown)
+
+        // the weekend's too
+        let weekend = ExploreStore { [plenty] in plenty }
+        c = circumstances(kinds: [.trip])
+        c.own = { _ in ["trip:t7"] }
+        await weekend.update(c, now: winter) { _, _, q in self.train(q, self.winter) }
+        XCTAssertEqual(weekend.later.first?.key, "t7")
+    }
+
     func testASinglePhotoAndNone() async {
         let one = ExploreStore { [plenty] in plenty }
         await one.update(pictured(["t5"]), now: winter) { _, _, q in self.train(q, self.winter) }
         XCTAssertEqual(one.cover.count, 2)
         XCTAssertEqual(one.cover.first?.key, "t5", "never one without a photo first")
-        XCTAssertEqual(one.more.count, 2)
+        XCTAssertEqual(one.more.count, 3)
         XCTAssertFalse(one.more.contains { $0.id == one.cover.last?.id })
         let was = one.cover.map(\.id)
         await one.update(pictured(["t5"]), now: winter + 60) { _, _, q in self.train(q, self.winter) }
