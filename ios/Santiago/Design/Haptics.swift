@@ -21,11 +21,22 @@ extension View {
 extension PrimitiveButtonStyleConfiguration {
     /// The button of a style of ours: it answers the finger, with what its action plays if that says more. nil: what comes of the tap is
     /// felt, a moment later.
-    func felt(_ h: Haptic? = .select) -> some View {
-        Button(role: role) {
-            trigger()
-            if let h { Haptics.answer(h) }
-        } label: { label }
+    /// While a finger moves the list it lies in it does nothing (`softEdges`).
+    func felt(_ h: Haptic? = .select) -> some View { FeltButton(configuration: self, haptic: h) }
+}
+
+private struct FeltButton: View {
+    let configuration: PrimitiveButtonStyleConfiguration
+    let haptic: Haptic?
+    @Environment(\.listDrag) private var list
+
+    var body: some View {
+        Button(role: configuration.role) {
+            // (iOS can leave a slow finger on the button though the list goes along with it: lifted, it would open what they only scrolled by)
+            guard list?.isDragged != true else { return }
+            configuration.trigger()
+            if let haptic { Haptics.answer(haptic) }
+        } label: { configuration.label }
     }
 }
 
