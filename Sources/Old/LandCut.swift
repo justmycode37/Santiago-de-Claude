@@ -86,6 +86,7 @@ nonisolated struct LandCut: Sendable {
         guard !c.isEmpty || !bare.isEmpty else { return blob }
         for cut in here { c.cut(cut, rect) }
         for cut in here where !cut.mouth.isEmpty { c.open(cut, rect) }
+        c.shade()
         return (try? c.mesh(mesh, bare).blob()) ?? blob
     }
 }
@@ -93,14 +94,14 @@ nonisolated struct LandCut: Sendable {
 /// The part of a tile's mesh that lies near its cuts, while it is cut: in metres from the north-west, x to the east and y to the south. A tile has up to some ten thousand triangles and a cut a hundred near it: the others are neither
 /// looked at one by one nor sorted anew, they go back into the tile as they lie. (Some sixty triangles are split for each cut: so all of one lies together.)
 private nonisolated struct Cutter {
-    private struct Corner { var at: SIMD2<Double>, lean: SIMD2<Double>, height: Double, seen: Int32 = 0, isChanged = false }
+    private struct Corner { var at: SIMD2<Double>, lean: SIMD2<Double>, height: Double, seen: Int32 = 0, isChanged = false, isInside = false, isFoot = false }
     /// One of the tile's own triangles, or a piece of one.
     private struct Piece {
         var a: Int32, b: Int32, c: Int32
         /// The tile's own it lies in, and the next piece of that.
         var root: Int32, next: Int32 = -1
-        /// Whether it is another one than in the tile, and whether it is not drawn.
-        var isOther = false, isHidden = false
+        /// Whether it is another one than in the tile, whether it is not drawn, and whether it is a piece of a cut's step.
+        var isOther = false, isHidden = false, isStep = false
     }
     private struct Box {
         var west: Float, north: Float, east: Float, south: Float
@@ -304,11 +305,49 @@ private nonisolated struct Cutter {
             let p = corners[i].at
             guard corners[i].seen != turn else { return }
             corners[i].seen = turn
-            guard p.x >= low.x, p.x <= high.x, p.y >= low.y, p.y <= high.y, Self.holds(inner, p) else { return }
+            corners[i].isInside = p.x >= low.x && p.x <= high.x && p.y >= low.y && p.y <= high.y && Self.holds(inner, p)
+            guard corners[i].isInside else { return }
+            if c.keeps > 0 { corners[i].isFoot = true }
             let h = c.height(corners[i].height, corner + p * metre)
             if h != corners[i].height { (corners[i].height, corners[i].lean, corners[i].isChanged) = (h, c.lean(corners[i].lean), true) }
         }
-        for j in near { let t = pieces[Int(j)]; change(Int(t.a)); change(Int(t.b)); change(Int(t.c)) }
+        for j in near {
+            let t = pieces[Int(j)]
+            change(Int(t.a)); change(Int(t.b)); change(Int(t.c))
+            guard c.keeps > 0 else { continue }
+            // (between the two rings one end is inside and the other is not)
+            let (a, b, d) = (corners[Int(t.a)].isInside, corners[Int(t.b)].isInside, corners[Int(t.c)].isInside)
+            if (a || b || d) && !(a && b && d) { pieces[Int(j)].isStep = true }
+        }
+    }
+
+    /// Once all is cut: a step between a flat way and a cliff went from the light of the one at its foot to that of the other at its head, and where it is high, behind a gallery, white teeth stood in the dark rock. It has the light of the
+    /// steeper of the two from its foot on; so there are two points at that, one for the way and one for the step.
+    mutating func shade() {
+        var most: [Int32: SIMD2<Double>] = [:], steps: [Int] = []
+        for (n, t) in pieces.enumerated() where t.isStep && !t.isHidden {
+            let some = [t.a, t.b, t.c], (a, b, c) = (corners[Int(t.a)], corners[Int(t.b)], corners[Int(t.c)]), p = b.at - a.at, q = c.at - a.at, h = SIMD2(b.height - a.height, c.height - a.height), flat = Self.cross(p, q)
+            // (where the land is as high as the cut there is no step)
+            guard simd_length_squared(h.x * q - h.y * p) > 0.5 * flat * flat, case let lean = some.map({ corners[Int($0)].lean }).max(by: { simd_length_squared($0) < simd_length_squared($1) })! else { continue }
+            steps.append(n)
+            for i in some where corners[Int(i)].isFoot && simd_length_squared(lean) > simd_length_squared(most[i] ?? corners[Int(i)].lean) { most[i] = lean }
+        }
+        var own: [Int32: Int32] = [:]
+        func foot(_ i: Int32, _ all: inout [Corner]) -> Int32 {
+            guard let lean = most[i], simd_length(lean - all[Int(i)].lean) > 0.05 else { return i }
+            if let n = own[i] { return n }
+            // (both are as high to the last bit: what is new is rounded otherwise than what lies as it did)
+            all[Int(i)].isChanged = true
+            var c = all[Int(i)]
+            c.lean = lean
+            all.append(c)
+            own[i] = Int32(all.count - 1)
+            return Int32(all.count - 1)
+        }
+        for n in steps {
+            let t = pieces[n], (a, b, c) = (foot(t.a, &corners), foot(t.b, &corners), foot(t.c, &corners))
+            if a != t.a || b != t.b || c != t.c { (pieces[n].a, pieces[n].b, pieces[n].c, pieces[n].isOther) = (a, b, c, true) }
+        }
     }
 
     /// The part of a polygon on the tile.
@@ -348,14 +387,15 @@ private nonisolated struct Cutter {
 
     private mutating func between(_ i: Int32, _ j: Int32, _ t: Double) -> Int32 {
         let a = corners[Int(i)], b = corners[Int(j)]
-        corners.append(Corner(at: a.at + (b.at - a.at) * t, lean: a.lean + (b.lean - a.lean) * t, height: a.height + (b.height - a.height) * t))
+        corners.append(Corner(at: a.at + (b.at - a.at) * t, lean: a.lean + (b.lean - a.lean) * t, height: a.height + (b.height - a.height) * t, isFoot: a.isFoot || b.isFoot))
         return Int32(corners.count - 1)
     }
     /// A new piece of one of the tile's triangles.
-    private mutating func add(_ a: Int32, _ b: Int32, _ c: Int32, _ root: Int32) {
+    /// - Parameter t: the piece it is a part of
+    private mutating func add(_ a: Int32, _ b: Int32, _ c: Int32, _ t: Piece) {
         let i = Int32(pieces.count), box = box(a, b, c)
-        pieces.append(Piece(a: a, b: b, c: c, root: root, next: pieces[Int(root)].next))
-        pieces[Int(root)].next = i
+        pieces.append(Piece(a: a, b: b, c: c, root: t.root, next: pieces[Int(t.root)].next, isStep: t.isStep))
+        pieces[Int(t.root)].next = i
         boxes.append(box)
     }
     /// One in the place of another it is a part of: from here on that is only looked at where this lies.
@@ -395,10 +435,10 @@ private nonisolated struct Cutter {
             return m
         }
         let m = Int32(corners.count)
-        corners.append(Corner(at: p, lean: a.lean * share.0 + b.lean * share.1 + c.lean * share.2, height: share.0 * a.height + share.1 * b.height + share.2 * c.height))
+        corners.append(Corner(at: p, lean: a.lean * share.0 + b.lean * share.1 + c.lean * share.2, height: share.0 * a.height + share.1 * b.height + share.2 * c.height, isFoot: a.isFoot || b.isFoot || c.isFoot))
         set(inside, t.a, t.b, m)
-        add(t.b, t.c, m, t.root)
-        add(t.c, t.a, m, t.root)
+        add(t.b, t.c, m, t)
+        add(t.c, t.a, m, t)
         return m
     }
 
@@ -429,16 +469,16 @@ private nonisolated struct Cutter {
 
     /// In its place, at new points on its three edges: less than nothing where there is none.
     private mutating func split(_ n: Int, _ x: Int32, _ y: Int32, _ z: Int32) {
-        let t = pieces[n], (a, b, c, root) = (t.a, t.b, t.c, t.root)
+        let t = pieces[n], (a, b, c) = (t.a, t.b, t.c)
         switch (x >= 0, y >= 0, z >= 0) {
         case (false, false, false): break
-        case (true, false, false): set(n, a, x, c); add(x, b, c, root)
-        case (false, true, false): set(n, b, y, a); add(y, c, a, root)
-        case (false, false, true): set(n, c, z, b); add(z, a, b, root)
-        case (true, true, false): set(n, x, b, y); add(a, x, y, root); add(a, y, c, root)
-        case (false, true, true): set(n, y, c, z); add(b, y, z, root); add(b, z, a, root)
-        case (true, false, true): set(n, z, a, x); add(c, z, x, root); add(c, x, b, root)
-        case (true, true, true): set(n, a, x, z); add(x, b, y, root); add(z, y, c, root); add(x, y, z, root)
+        case (true, false, false): set(n, a, x, c); add(x, b, c, t)
+        case (false, true, false): set(n, b, y, a); add(y, c, a, t)
+        case (false, false, true): set(n, c, z, b); add(z, a, b, t)
+        case (true, true, false): set(n, x, b, y); add(a, x, y, t); add(a, y, c, t)
+        case (false, true, true): set(n, y, c, z); add(b, y, z, t); add(b, z, a, t)
+        case (true, false, true): set(n, z, a, x); add(c, z, x, t); add(c, x, b, t)
+        case (true, true, true): set(n, a, x, z); add(x, b, y, t); add(z, y, c, t); add(x, y, z, t)
         }
     }
 }

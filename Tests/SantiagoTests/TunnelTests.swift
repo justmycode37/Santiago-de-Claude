@@ -286,6 +286,13 @@ struct TunnelTests {
             if hit(eye, to, whole) == nil { open += 1 }
         }
         #expect(open == 0, "\(name): \(open) of \(asked) looks go through")
+        // And straight from above there is land right behind the wall and beside both its ends, however askew the way goes in: what is left out of it is all under the wall.
+        var bare: [SIMD2<Double>] = []
+        for v in stride(from: -f.left - 1.5, through: f.rightEnd + 1.5, by: 0.07) { for w in [0.1, 0.3, 0.45, 0.6, 0.75, 1.0] {
+            if w < 0.7, v > -f.left - 0.12, v < f.rightEnd + 0.12 { continue }
+            if hit(SIMD3(v, w, 90), SIMD3(v, w, -30), b.land) == nil { bare.append(SIMD2(v, w)) }
+        } }
+        #expect(bare.isEmpty, "\(name): \(bare.count) bare places, as \(bare.first ?? .zero), the wall from \(-f.left) to \(f.rightEnd)")
     }
 
     /// The land before a front may lie lower than its floor: one saw the sky below that, in a thin line along the foot of the opening. From wherever one looks at the foot, there is something.
