@@ -29,9 +29,15 @@ enum TunnelShader {
         o.inside = isInside ? c.high * 0.1 : -1;
         o.edge = c.edge * 0.01;
         o.tone = isInside ? c.tone - \(TunnelMesh.inside) : c.tone;
-        // (a tube's lining is not there for whoever looks at it from outside, through the land over it)
-        all.cut[0] = o.tone == \(TunnelMesh.lining) ? -dot(o.n, o.p) : 1;
-        if (o.tone == \(TunnelMesh.lining)) o.tone = \(TunnelMesh.wall);
+        all.cut[0] = 1;
+        if (o.tone == \(TunnelMesh.lining)) {
+            // (it is not there for whoever looks at it from outside, through the land over it: `TunnelMesh.Vertex.face`)
+            int y = ((int(c.beside) + 128) & 255) - 128;
+            // (up to 3° from behind it stays, as exactly as its corners are known: rather that than a slit)
+            all.cut[0] = 0.05 * length(o.p) - dot(float3((int(c.beside) - y) / 256, y, -float(c.edge)) / 127, o.p);
+            o.tone = \(TunnelMesh.wall);
+            o.beside = o.edge = 0;
+        }
         return all;
     }
 

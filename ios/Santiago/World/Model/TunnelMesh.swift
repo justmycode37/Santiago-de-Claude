@@ -12,15 +12,20 @@ nonisolated struct TunnelMesh {
     struct Vertex: BitwiseCopyable, Sendable {
         /// In `step` metres, round the square's middle.
         var x: Int16, y: Int16, z: Int16
-        /// Centimetres to the right of the middle of the track or the road.
+        /// Centimetres to the right of the middle of the track or the road. Of a tube's lining: the two flat parts of `face`, 256 times the one and the other.
         var beside: Int16
         var nx: Int8, ny: Int8, nz: Int8
         /// What runs there (`TunnelFile.Way`) or `wall`; and `inside`.
         var tone: UInt8
-        /// Centimetres from the middle to the edge of what is painted.
+        /// Centimetres from the middle to the edge of what is painted. Of a tube's lining: how far `face` looks down.
         var edge: UInt16
         /// Decimetres above the floor; inside, how far in.
         var high: Int16
+
+        /// Where a flat piece of a tube's lining looks itself, times 127; `nx`, `ny` and `nz` are those of the round one it stands for. Whoever is behind it sees nothing of it, and that has to be so for all its corners or for none.
+        var face: SIMD3<Double> { let y = (Int(beside) + 128) & 255 - 128; return SIMD3(Double((Int(beside) - y) / 256), Double(y), -Double(edge)) }
+        /// `beside` and `edge` for that, in metres as `Corner` has them.
+        static func face(_ n: SIMD3<Double>) -> (beside: Double, edge: Double) { let m = (n * 127).rounded(.toNearestOrAwayFromZero); return ((m.x * 256 + m.y) / 100, max(0, -m.z) / 100) }
     }
     /// `lining`: a tube's inside, which is only seen from inside: from above its crown would come through the land that lies thinly over it. `roof`: a gallery's.
     static let wall: UInt8 = 8, earth: UInt8 = 9, lining: UInt8 = 10, roof: UInt8 = 11, inside: UInt8 = 16
@@ -87,7 +92,7 @@ nonisolated struct TunnelMesh {
         if f.left > -a + 0.1 { line.insert(SIMD2(-f.left, f.leftUp), at: 0) }
         if f.rightEnd > b + 0.1 { line.append(SIMD2(f.rightEnd, f.rightUp)) }
         func top(_ v: Double) -> Double { Self.on(line, v) }
-        let foot = mouths.map { $0.line[0].z }.min()! - 0.7
+        let foot = mouths.map { $0.line[0].z }.min()! - Self.foot
         /// Of each opening on the wall: its outline, from left to right.
         let holes = mouths.map { m in Self.opening(m.hole).map { SIMD2(m.middle + $0.x / m.share, m.line[0].z + $0.y) } }
         var strips: [(from: Double, to: Double, low: SIMD2<Double>)] = [], at = line[0].x
@@ -137,11 +142,11 @@ nonisolated struct TunnelMesh {
         // (away from the road)
         let out = isRight ? SIMD2(-along.y, along.x) : SIMD2(along.y, -along.x), back = simd_dot(out, f.right) * (isRight ? 1 : -1) > 0 ? out : -out, thick = 0.4
         let start = SIMD2(m.line[0].x, m.line[0].y), before = SIMD2(m.hole.before.x, m.hole.before.y), long = simd_distance(before, start), slope = long > 3 ? (m.hole.before.z - m.line[0].z) / long : -m.rise
-        func foot(_ p: SIMD2<Double>) -> Double { m.line[0].z + max(-0.25, min(0.25, slope)) * simd_distance(p, start) - 0.8 }
+        func foot(_ p: SIMD2<Double>) -> Double { m.line[0].z + max(-0.25, min(0.25, slope)) * simd_distance(p, start) - Self.foot }
         let (af, bf) = (foot(a), foot(b)), at = max(af + 1, min(f.top, w.from.z)), bt = max(bf + 1, w.to.z)
         func p(_ q: SIMD2<Double>, _ z: Double) -> SIMD3<Double> { SIMD3(q.x, q.y, z) }
         let n = SIMD3(back.x, back.y, 0), (ab, bb) = (a + back * thick, b + back * thick)
-        quad([p(a, af), p(b, bf), p(b, bt), p(a, at)], -n, foot: -0.8)
+        quad([p(a, af), p(b, bf), p(b, bt), p(a, at)], -n, foot: -Self.foot)
         quad([p(ab, af), p(bb, bf), p(bb, bt), p(ab, at)], n)
         quad([p(a, at), p(b, bt), p(bb, bt), p(ab, at)], Self.unit(SIMD3(along.x * (at - bt), along.y * (at - bt), simd_distance(a, b))))
         quad([p(b, bf), p(bb, bf), p(bb, bt), p(b, bt)], SIMD3(along.x, along.y, 0))
@@ -149,8 +154,11 @@ nonisolated struct TunnelMesh {
 
     // MARK: A tube
 
-    /// A section of a tube: its middle, what is to its right there, and how far inside it is.
-    private struct Section { var p: SIMD3<Double>, right: SIMD3<Double>, along: Double }
+    /// Metres a front's wall goes down below the floor of its openings, and the floor of a tube at the front: the land before that may lie lower, by a metre where a wide road leans to one side.
+    static let foot = 1.6
+
+    /// A section of a tube: its middle, what is to its right there, along the front where that is askew, and straight across the way; and how far inside it is.
+    private struct Section { var p: SIMD3<Double>, right: SIMD3<Double>, across: SIMD3<Double>, along: Double }
 
     /// The sections along the tube. The first lies on the front, however askew that is, and so does the last when the other end is seen: the two halves meet there.
     private static func sections(_ m: TunnelMouth) -> [Section] {
@@ -160,7 +168,7 @@ nonisolated struct TunnelMesh {
         for i in l.indices {
             if i > 0 { s += simd_distance(SIMD2(l[i].x, l[i].y), SIMD2(l[i - 1].x, l[i - 1].y)) }
             let a = l[max(0, i - 1)], b = l[min(l.count - 1, i + 1)], d = i == 0 ? m.way : Self.unit(SIMD2(b.x - a.x, b.y - a.y)), lean = m.lean * (stays ? 1 : 1 - s / long)
-            out.append(Section(p: l[i], right: SIMD3(d.y + d.x * lean, -d.x + d.y * lean, 0), along: s))
+            out.append(Section(p: l[i], right: SIMD3(d.y + d.x * lean, -d.x + d.y * lean, 0), across: SIMD3(d.y, -d.x, 0), along: s))
         }
         return out
     }
@@ -169,7 +177,7 @@ nonisolated struct TunnelMesh {
     private static func cut(_ some: [Section], at end: Double) -> [Section] {
         guard let i = some.firstIndex(where: { $0.along > end + 0.5 }), i > 0 else { return some }
         let (a, b) = (some[i - 1], some[i]), t = (end - a.along) / (b.along - a.along)
-        return t < 0.01 ? Array(some[..<i]) : some[..<i] + [Section(p: a.p + (b.p - a.p) * t, right: a.right + (b.right - a.right) * t, along: end)]
+        return t < 0.01 ? Array(some[..<i]) : some[..<i] + [Section(p: a.p + (b.p - a.p) * t, right: a.right + (b.right - a.right) * t, across: Self.unit(a.across + (b.across - a.across) * t), along: end)]
     }
 
     private mutating func tube(_ m: TunnelMouth, _ tracks: [Double]) {
@@ -179,31 +187,35 @@ nonisolated struct TunnelMesh {
         // The lining. Round it is one face, a box has three.
         for (a, b) in zip(some, some.dropFirst()) {
             for k in 1..<ring.count {
+                let flat = Self.unit(SIMD2(ring[k].y - ring[k - 1].y, ring[k - 1].x - ring[k].x))
                 func lie(_ i: Int) -> SIMD2<Double> {
                     let u = h.isArch ? ring[min(ring.count - 1, i + 1)] - ring[max(0, i - 1)] : ring[k] - ring[k - 1]
                     return Self.unit(SIMD2(u.y, -u.x))
                 }
                 func corner(_ s: Section, _ i: Int) -> Corner {
-                    let r = Self.unit(s.right), n = lie(i)
-                    return Corner(p: s.p + s.right * ring[i].x + up * ring[i].y, n: r * n.x + up * n.y, tone: Self.lining | Self.inside, beside: 0, edge: 0, high: s.along * faster)
+                    let n = lie(i), own = Vertex.face(s.across * flat.x + up * flat.y)
+                    return Corner(p: s.p + s.right * ring[i].x + up * ring[i].y, n: s.across * n.x + up * n.y, tone: Self.lining | Self.inside, beside: own.beside, edge: own.edge, high: s.along * faster)
                 }
                 add([corner(a, k - 1), corner(b, k - 1), corner(b, k), corner(a, k)])
             }
         }
         // What runs in it: each track has its own middle.
-        let lines = h.way.isRail && !tracks.isEmpty ? tracks.sorted() : [0], edge = h.way.isRail ? (h.way == .rail ? 1.75 : 1.3) : max(0.5, half - 0.7)
+        let lines = h.way.isRail && !tracks.isEmpty ? tracks.sorted() : [0], wide = h.way.isRail ? (h.way == .rail ? 1.75 : 1.3) : max(0.5, half - 0.7)
         for (i, t) in lines.enumerated() {
             let from = i == 0 ? -half : (lines[i - 1] + t) / 2, to = i == lines.count - 1 ? half : (t + lines[i + 1]) / 2
             guard to > from + 0.05 else { continue }
             for (a, b) in zip(some, some.dropFirst()) {
-                func corner(_ s: Section, _ v: Double) -> Corner { Corner(p: s.p + s.right * v + up * 0.08, n: up, tone: h.way.rawValue | Self.inside, beside: v - t, edge: edge, high: s.along * faster) }
+                func corner(_ s: Section, _ v: Double) -> Corner { Corner(p: s.p + s.right * v + up * 0.08, n: up, tone: h.way.rawValue | Self.inside, beside: v - t, edge: wide, high: s.along * faster) }
                 add([corner(a, from), corner(a, to), corner(b, to), corner(b, from)])
             }
+            // At the front it goes down, in its own colour: one would look through below it.
+            func edge(_ v: Double, _ z: Double) -> Corner { Corner(p: some[0].p + some[0].right * v + up * z, n: up, tone: h.way.rawValue | Self.inside, beside: v - t, edge: wide, high: 0) }
+            add([edge(from, -Self.foot), edge(to, -Self.foot), edge(to, 0.08), edge(from, 0.08)])
         }
         // Where it ends, for whoever looks in, it is dark.
         guard !h.isThrough, let end = some.last else { return }
-        let n = Self.unit(SIMD3(-end.right.y, end.right.x, 0)), first = corners.count
-        for q in ring { put(Corner(p: end.p + end.right * q.x + up * q.y, n: -n, tone: Self.lining | Self.inside, beside: 0, edge: 0, high: long * faster)) }
+        let n = Self.unit(SIMD3(-end.right.y, end.right.x, 0)), own = Vertex.face(-n), first = corners.count
+        for q in ring { put(Corner(p: end.p + end.right * q.x + up * q.y, n: -n, tone: Self.lining | Self.inside, beside: own.beside, edge: own.edge, high: long * faster)) }
         for k in 1..<ring.count - 1 { indices += [UInt32(first), UInt32(first + k), UInt32(first + k + 1)] }
     }
 
@@ -213,9 +225,9 @@ nonisolated struct TunnelMesh {
         for (a, last) in zip(some, some.dropFirst()) {
             for k in 1..<ring.count {
                 func corner(_ s: Section, _ i: Int) -> Corner {
-                    let u = m.hole.isArch ? ring[min(ring.count - 1, i + 1)] - ring[max(0, i - 1)] : ring[k] - ring[k - 1], n = Self.unit(SIMD2(-u.y, u.x)), r = Self.unit(s.right)
+                    let u = m.hole.isArch ? ring[min(ring.count - 1, i + 1)] - ring[max(0, i - 1)] : ring[k] - ring[k - 1], n = Self.unit(SIMD2(-u.y, u.x))
                     let low = i == 0 || i == ring.count - 1 ? -0.7 : 0
-                    return Corner(p: s.p + s.right * ring[i].x + up * (ring[i].y + low), n: r * n.x + up * n.y, tone: Self.wall, beside: 0, edge: 0, high: ring[i].y + low)
+                    return Corner(p: s.p + s.right * ring[i].x + up * (ring[i].y + low), n: s.across * n.x + up * n.y, tone: Self.wall, beside: 0, edge: 0, high: ring[i].y + low)
                 }
                 add([corner(a, k - 1), corner(last, k - 1), corner(last, k), corner(a, k)])
             }
@@ -330,7 +342,7 @@ nonisolated struct TunnelMesh {
         func byte(_ v: Double) -> Int8 { v.isFinite ? Int8(max(-127, min(127, v * 127))) : 0 }
         vertices = corners.map { c in
             Vertex(x: small(c.p.x, step), y: small(c.p.y, step), z: small(c.p.z - base, step), beside: small(c.beside, 0.01), nx: byte(c.n.x), ny: byte(c.n.y), nz: byte(c.n.z),
-                   tone: c.tone, edge: UInt16(min(65_535, c.edge * 100)), high: small(c.high, 0.1))
+                   tone: c.tone, edge: UInt16(min(65_535, (c.edge * 100).rounded())), high: small(c.high, 0.1))
         }
         corners = []
     }
