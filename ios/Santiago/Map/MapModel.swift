@@ -121,6 +121,9 @@ final class MapModel {
     var isAsleep = false { didSet { if isAsleep != oldValue { host?.sightChanged() } } }
     /// The app is in the background (a followed trip goes on there). `MapHost` says so.
     var isBehind = false { didSet { if isBehind != oldValue { host?.sightChanged() } } }
+    /// The map view is actively drawing behind another page (`!map.isHidden && away == .page`): `RootView` keeps it composited
+    /// behind an opaque backing while this is true so `CAMetalLayer.nextDrawable` never stalls on an uncomposited layer.
+    var isDrawingBehind = false
     var isSeen: Bool { !isCovered && !isAway && !isAsleep && !isBehind }
 
     /// Goes on once the map is seen (at once when it is), or the task is cancelled.

@@ -72,12 +72,12 @@ final class WorldGPU {
         device: (any MTLDevice)? = MTLCreateSystemDefaultDevice(),
         from location: WorldShaderPack.Location = .bundle(.main),
         entries: [WorldShaderPack.Entry] = WorldShaderPack.catalog,
+        sparing: Bool? = nil,
         open: (@Sendable (URL) throws -> any MTLLibrary)? = nil
     ) {
         let p = ProcessInfo.processInfo
-        guard let device, prewarmTask == nil,
-              !p.isLowPowerModeEnabled,
-              p.thermalState != .serious, p.thermalState != .critical else { return }
+        let isSparing = sparing ?? (p.isLowPowerModeEnabled || p.thermalState == .serious || p.thermalState == .critical)
+        guard let device, prewarmTask == nil, !isSparing else { return }
         #if canImport(UIKit)
         if memoryObserver == nil {
             memoryObserver = NotificationCenter.default.addObserver(

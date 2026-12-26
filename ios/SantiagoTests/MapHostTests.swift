@@ -106,6 +106,42 @@ struct MapHostTests {
         return s
     }
 
+    /// `MapModel.isDrawingBehind` is true strictly while the map draws behind another page (`!map.isHidden && away == .page`)
+    /// so `RootView` keeps it composited for Metal drawable delivery and hides it again once it sleeps or moves off-page.
+    @Test func isDrawingBehindTracksActiveHiddenMapRendering() async {
+        let name = "map-host-drawing-behind-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defer { defaults.removePersistentDomain(forName: name) }
+        let m = MapModel(defaults: defaults)
+        m.in3D = false
+        m.away = .page
+        let h = m.hostView()
+        defer { h.close() }
+        h.dozes = .milliseconds(30)
+        let container = UIView(frame: CGRect(x: 0, y: 0, width: 393, height: 852))
+        h.view.frame = container.bounds
+        container.addSubview(h.view)
+        container.layoutIfNeeded()
+
+        // Drawing behind another page before first whole frame -> composited.
+        #expect(!h.view.map.isHidden)
+        #expect(m.isDrawingBehind)
+
+        // Once drawn and asleep -> map is hidden and no longer marked drawing behind.
+        h.isDrawn = true
+        #expect(await until { m.isAsleep && h.view.map.isHidden })
+        #expect(!m.isDrawingBehind)
+
+        // Switching to the map clears isDrawingBehind (the page itself is now in front).
+        m.away = .no
+        #expect(!h.view.map.isHidden)
+        #expect(!m.isDrawingBehind)
+
+        // Fullscreen cover (.under) is never drawing behind.
+        m.away = .under
+        #expect(!m.isDrawingBehind)
+    }
+
     /// A camera wish made before the map view is created at all is carried out on the map's very first layout/frame,
     /// including under sliced mount (`prepareInSlices`) and both `.no` / `.page`, without showing a seeded snapshot of `start`.
     @Test(arguments: [MapModel.Away.no, .page]) func cameraAskedBeforeMapIsMadeOpensThereOnFirstFrame(away: MapModel.Away) {

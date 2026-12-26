@@ -108,6 +108,11 @@ struct RootView: View {
         .onChange(of: app.topCard) { _, _ in syncPreMountInsets(rootSafe) }
     }
 
+    /// Startup prewarms run during foreground launch (`.inactive`) and `.active`, never during `.background` wakes.
+    static func mayRunStartupPrewarm(state: UIApplication.State = UIApplication.shared.applicationState) -> Bool {
+        state != .background
+    }
+
     private func handleAppear() {
         StartBench.span("root_on_appear") {
             search.attach(app)
@@ -126,7 +131,7 @@ struct RootView: View {
             let isSparing = p.isLowPowerModeEnabled || p.thermalState == .serious || p.thermalState == .critical
             if app.map.in3D,
                app.map.usesMap || app.map.wantsBackgroundMount,
-               UIApplication.shared.applicationState == .active,
+               Self.mayRunStartupPrewarm(),
                !isSparing {
                 WorldGPU.prewarm()
             }
@@ -147,19 +152,26 @@ struct RootView: View {
             return
         }
         #endif
-        // On a cold start (empty Metal shader cache), warm MapLibre's shaders off-main from an in-app offline GeoJSON style
-        // right after frame 1 (zero network, foreground + map-use gated) so mounting MLNMapView never blocks the main thread.
-        try? await Task.sleep(for: .milliseconds(40))
+        let cold = MapWarmUp.isColdDue
+        // On a cold start (empty Metal shader cache), start MapLibre's off-main shader prewarm right after frame 1
+        // and mount the map immediately in slices so taps at +1/+2 s never wait behind a 250 ms delay.
+        if cold {
+            await Task.yield()
+            try? await Task.sleep(for: .milliseconds(16))
+        } else {
+            try? await Task.sleep(for: .milliseconds(40))
+        }
         guard !Task.isCancelled else { return }
-        if MapWarmUp.isColdDue, !wantsMap,
+        if cold, !wantsMap,
            app.map.usesMap || app.map.wantsBackgroundMount,
-           UIApplication.shared.applicationState == .active {
+           Self.mayRunStartupPrewarm() {
             let pitch = app.map.in3D ? MapTilt().pitch(at: app.map.start.zoom) : 0
             MapWarmUp.startColdPrewarm(pitch: pitch)
         }
-        // Mount the Map early in small slices right after Now stands and takes taps (~+250 ms), waiting briefly if the user is scrolling.
+        // Mount the Map early in small slices (right after frame 1 on cold start; ~+250 ms on warm start),
+        // waiting briefly if the user is actively dragging/scrolling Now.
         if !mapMounted {
-            await waitForEarlyMapSlice()
+            await waitForEarlyMapSlice(immediate: cold)
             if !Task.isCancelled, !mapMounted, app.map.usesMap || app.map.wantsBackgroundMount {
                 app.map.prepareInSlices = true
                 mapMounted = true
@@ -173,12 +185,14 @@ struct RootView: View {
     /// (on the map a finger moves the map, and on a page that was opened it goes back)
     private var letsMenuIn: Bool { app.page != .map && app.path.isEmpty && !app.searching && !app.askingLocation }
 
-    /// Waits just long enough for Now to stand and take taps (~250 ms total after launch), then waits if the user is actively dragging/scrolling.
-    private func waitForEarlyMapSlice() async {
-        try? await Task.sleep(for: .milliseconds(210))
+    /// Waits for Now to stand and take taps (~250 ms on warm start, immediate on cold start), then waits if the user is actively dragging/scrolling.
+    private func waitForEarlyMapSlice(immediate: Bool) async {
+        if !immediate {
+            try? await Task.sleep(for: .milliseconds(210))
+        }
         for _ in 0..<80 {
             guard !Task.isCancelled, !mapMounted else { return }
-            let isQuiet = RunLoop.main.currentMode == .default && UIApplication.shared.applicationState == .active && !app.menu.isOpen && !app.searching
+            let isQuiet = RunLoop.main.currentMode == .default && Self.mayRunStartupPrewarm() && !app.menu.isOpen && !app.searching
             if isQuiet { return }
             try? await Task.sleep(for: .milliseconds(50))
         }
@@ -203,6 +217,14 @@ struct RootView: View {
         ZStack {
             if mapMounted || wantsMap {
                 page(.map) { MapPage() }
+                // Solid backing between the composited map and Now/Explore so nothing of the map can shine through
+                // Now, its glass, the side menu, or Now <-> Explore crossfades while the map finishes its first picture.
+                Palette.sheet.ignoresSafeArea()
+                    .opacity(app.page == .map ? 0 : 1)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                    .animation(.easeOut(duration: 0.16), value: app.page == .map)
+                    .zIndex(0.5)
             }
             page(.now) { PageStack(page: .now) { NowPage() } }
             if exploreMounted || wantsExplore {
@@ -213,8 +235,11 @@ struct RootView: View {
 
     private func page(_ p: AppPage, @ViewBuilder content: () -> some View) -> some View {
         let isShown = app.page == p
+        // Keep the map composited while it actively draws behind another page so Core Animation consumes its
+        // CAMetalLayer drawables (opacity 0 starves nextDrawable into a 1 s timeout); drop back to 0 once asleep.
+        let keepComposited = p == .map && !isShown && app.map.isDrawingBehind
         return content()
-            .opacity(isShown ? 1 : 0)
+            .opacity(isShown || keepComposited ? 1 : 0)
             .allowsHitTesting(isShown && !app.searching)
             .accessibilityElement(children: .contain) // (one thing to hide, whatever the page is made of)
             .accessibilityHidden(app.isBehind(p)) // (and within the page: PageBehind, MapCanvasView)

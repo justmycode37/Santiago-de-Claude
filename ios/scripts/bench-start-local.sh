@@ -26,6 +26,8 @@ KEEP_DD=0
 FAST_BUILD=0
 MAP_TAPS=""
 MAP_TAP_ROUNDS=3
+V12_MODE=0
+SMOKE_COLD_1S=0
 MIN_FREE_GB=14
 WAIT_QUIET_MAX=600
 QUIET_LOAD=5.0
@@ -45,6 +47,8 @@ while [[ $# -gt 0 ]]; do
     --max-noise-retries) MAX_NOISE_RETRIES="$2"; shift 2 ;;
     --map-taps) MAP_TAPS="$2"; shift 2 ;;
     --map-tap-rounds) MAP_TAP_ROUNDS="$2"; shift 2 ;;
+    --v12) V12_MODE=1; shift ;;
+    --smoke-cold-1s) SMOKE_COLD_1S=1; shift ;;
     --fast) FAST_BUILD=1; shift ;;
     --keep-dd) KEEP_DD=1; shift ;;
     -h|--help)
@@ -237,6 +241,34 @@ if (( DO_MEASURE == 1 )); then
     --app-a "$APP_BASE" --label-a "$BASE_REF" \
     --app-b "$APP_HEAD" --label-b "$HEAD_LABEL" \
     --json-out "$OUT_DIR/bench-seed.json"
+
+  if (( SMOKE_COLD_1S == 1 )); then
+    echo "=== Smoke Test: 1 round Cold Map-Tap (+1000 ms) A/B ==="
+    python3 "$REPO_ROOT/ios/scripts/bench-start.py" --phase map-taps --sim "$SIM_ID" --state-dir "$STATE_DIR" \
+      --app-a "$APP_BASE" --label-a "$BASE_REF" \
+      --app-b "$APP_HEAD" --label-b "$HEAD_LABEL" \
+      --rounds 1 --map-taps 1000 --map-tap-modes cold --max-noise-retries 0 \
+      --json-out "$OUT_DIR/bench-smoke-cold-1s.json" --report-out "$OUT_DIR/bench-smoke-cold-1s.md"
+    t_meas_end=$(date +%s)
+    echo "Smoke test finished in $((t_meas_end - t_meas_start))s."
+    exit 0
+  fi
+
+  if (( V12_MODE == 1 )); then
+    echo "=== Deciding v12 Round (30 starts: cold +1/+2 s, Zürich & Lauterbrunnen +1.5 s, warm) ==="
+    python3 "$REPO_ROOT/ios/scripts/bench-start.py" --phase v12 --sim "$SIM_ID" --state-dir "$STATE_DIR" \
+      --app-a "$APP_BASE" --label-a "$BASE_REF" \
+      --app-b "$APP_HEAD" --label-b "$HEAD_LABEL" \
+      --max-noise-retries "$MAX_NOISE_RETRIES" \
+      --json-out "$OUT_DIR/bench-v12.json" --report-out "$OUT_DIR/bench-v12.md"
+    python3 "$REPO_ROOT/ios/scripts/bench-start.py" --phase combine \
+      --label-a "$BASE_REF" --label-b "$HEAD_LABEL" \
+      --combine "$OUT_DIR/bench-v12.json" "$OUT_DIR/bench-audit.json" \
+      --report-out "$OUT_DIR/bench-start-report.md" --json-out "$OUT_DIR/bench-start-results.json"
+    t_meas_end=$(date +%s)
+    echo "Deciding v12 round finished in $((t_meas_end - t_meas_start))s."
+    exit 0
+  fi
 
   echo "=== Part 1: Warm Start A/B ($ROUNDS alternating rounds) ==="
   python3 "$REPO_ROOT/ios/scripts/bench-start.py" --phase warm --sim "$SIM_ID" --state-dir "$STATE_DIR" \

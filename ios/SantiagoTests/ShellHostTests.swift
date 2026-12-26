@@ -522,6 +522,21 @@ final class ShellHostTests: XCTestCase {
         XCTAssertTrue(source.contains(".onChange(of: menu.isOpen, initial: true)"), "lazy SideMenu must request VoiceOver focus on initial open")
     }
 
+    /// Startup prewarms (`WorldGPU.prewarm`, `MapWarmUp.startColdPrewarm`) must run during launch (`.inactive`) and `.active`,
+    /// never during `.background` wakes, Low Power Mode, or serious thermal states.
+    func testStartupPrewarmAllowsLaunchInactiveAndBlocksBackground() {
+        XCTAssertTrue(RootView.mayRunStartupPrewarm(state: .inactive), "app is .inactive during initial launch onAppear")
+        XCTAssertTrue(RootView.mayRunStartupPrewarm(state: .active))
+        XCTAssertFalse(RootView.mayRunStartupPrewarm(state: .background))
+
+        XCTAssertTrue(MapWarmUp.mayPrewarm(state: .inactive, lowPower: false, thermal: .nominal), "cold prewarm must run during launch .inactive")
+        XCTAssertTrue(MapWarmUp.mayPrewarm(state: .active, lowPower: false, thermal: .fair))
+        XCTAssertFalse(MapWarmUp.mayPrewarm(state: .background, lowPower: false, thermal: .nominal))
+        XCTAssertFalse(MapWarmUp.mayPrewarm(state: .active, lowPower: true, thermal: .nominal))
+        XCTAssertFalse(MapWarmUp.mayPrewarm(state: .active, lowPower: false, thermal: .serious))
+        XCTAssertFalse(MapWarmUp.mayPrewarm(state: .active, lowPower: false, thermal: .critical))
+    }
+
     /// Cold-start MapLibre shader prewarm style must be valid offline GeoJSON with zero URLs, glyphs, or sprites.
     func testColdPrewarmStyleIsValidOfflineJSON() throws {
         let raw = MapWarmUp.offlineStyleJSON

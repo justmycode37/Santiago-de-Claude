@@ -37,6 +37,7 @@ final class MapHost: NSObject {
         glideLink = nil
         (glides, settles) = ([:], [:])
         stopDolly()
+        model.isDrawingBehind = false
     }
 
     private var map: GroundMap { view.map }
@@ -164,7 +165,7 @@ final class MapHost: NSObject {
                     self.hideOrShow()
                 }
                 if self.styleApplied, !self.bootDeferDraw {
-                    self.makeWorldAhead(after: .milliseconds(120))
+                    self.makeWorldAhead(after: .milliseconds(20))
                 }
             } else {
                 self.bootDeferDraw = false
@@ -996,6 +997,7 @@ final class MapHost: NSObject {
             travellerChanged()
             return
         }
+        hideOrShow()
         if isReady, styleApplied, !bootDeferDraw { makeWorldAhead() }
         // (from another page to the camera or back)
         guard !sleeps else { return }
@@ -1011,8 +1013,14 @@ final class MapHost: NSObject {
         fallingAsleep?.cancel()
         fallingAsleep = Task { [weak self] in
             var whole = 0, n = 0
-            while n < 29 {
-                guard let doze = self?.dozes, (try? await Task.sleep(for: n == 0 ? doze : doze / 4)) != nil else { return }
+            while true {
+                guard let step: Duration = self.flatMap({ h in
+                    guard !h.isClosed else { return nil }
+                    let limit = h.model.wasLookedAt ? 29 : 48
+                    guard n < limit else { return nil }
+                    return h.model.wasLookedAt ? (n == 0 ? h.dozes : h.dozes / 4) : h.dozes / 6
+                }) else { break }
+                guard (try? await Task.sleep(for: step)) != nil else { return }
                 // (nothing came meanwhile)
                 guard let self, !isClosed else { return }
                 if isScrolled { continue }
@@ -1042,6 +1050,8 @@ final class MapHost: NSObject {
     private func hideOrShow() {
         let now = sleeps || isScrolled || bootDeferDraw || model.isBehind && model.isAway
         if map.isHidden != now { map.isHidden = now }
+        let drawingBehind = !now && model.away == .page
+        if model.isDrawingBehind != drawingBehind { model.isDrawingBehind = drawingBehind }
     }
 
     // While another page is scrolled the map behind it draws nothing: MapLibre waits for the graphics chip on the main thread, and that page would stutter.
@@ -1155,7 +1165,7 @@ final class MapHost: NSObject {
             if model.isAway, was, !sleeps { world?.behind(true); fallAsleep() }
             if !model.isAway, isActive() { model.looksAtMap() }
         } else if isReady, model.isAway {
-            if styleApplied, !bootDeferDraw { makeWorldAhead() }
+            if styleApplied, !bootDeferDraw { makeWorldAhead(after: model.prepareInSlices ? .milliseconds(20) : MapHost.afterFirst) }
             if was, !sleeps { world?.behind(true); fallAsleep() }
         } else if isReady, isActive() { model.looksAtMap() }
         tellAhead()

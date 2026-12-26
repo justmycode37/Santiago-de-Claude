@@ -46,6 +46,7 @@ import Testing
             device: device,
             from: .directory(dir),
             entries: [WorldShaderPack.Entry("line", source)],
+            sparing: false,
             open: { url in
                 #expect(url == stubURL)
                 opened.withLock { $0 += 1 }

@@ -60,17 +60,22 @@ final class MapWarmUp {
     private static var coldGeneration = 0
     static var isPrewarming: Bool { coldTask != nil }
 
+    /// Foreground launch (`.inactive`) and `.active` may prewarm; `.background` wakes, Low Power Mode, and serious heat skip it.
+    static func mayPrewarm(
+        state: UIApplication.State = UIApplication.shared.applicationState,
+        lowPower: Bool = ProcessInfo.processInfo.isLowPowerModeEnabled,
+        thermal: ProcessInfo.ThermalState = ProcessInfo.processInfo.thermalState
+    ) -> Bool {
+        state != .background && !lowPower && thermal != .serious && thermal != .critical
+    }
+
     /// On a fresh install / cleared Metal cache (`isColdDue`), renders a single 64×64 @1x off-screen snapshot from the
     /// bundled offline GeoJSON style on MapLibre's background render thread so Metal compiles MapLibre's shaders off
-    /// the main thread before `MLNMapView` draws. Uses zero network, requires active foreground, skips Low Power Mode
+    /// the main thread before `MLNMapView` draws. Uses zero network, requires non-background foreground, skips Low Power Mode
     /// and serious thermal states, cancels immediately on resign-active/background or an early tap, and records its own
     /// per-build+iOS key only once the snapshot actually completes.
     static func startColdPrewarm(pitch: Double) {
-        let p = ProcessInfo.processInfo
-        guard isColdDue, !coldDone, coldTask == nil,
-              UIApplication.shared.applicationState == .active,
-              !p.isLowPowerModeEnabled,
-              p.thermalState != .serious, p.thermalState != .critical else { return }
+        guard isColdDue, !coldDone, coldTask == nil, mayPrewarm() else { return }
         coldGeneration &+= 1
         let token = coldGeneration
         let swatch = UIGraphicsImageRenderer(size: CGSize(width: 8, height: 8)).image { ctx in
@@ -97,7 +102,7 @@ final class MapWarmUp {
             let wrote: Bool = await Task.detached(priority: .utility) {
                 (try? Data(Self.offlineStyleJSON.utf8).write(to: url, options: .atomic)) != nil
             }.value
-            guard wrote, !Task.isCancelled, UIApplication.shared.applicationState == .active else { return }
+            guard wrote, !Task.isCancelled, UIApplication.shared.applicationState != .background else { return }
             let completed: Bool = await StartBench.spanAsync("map_cold_prewarm") {
                 let size = CGSize(width: 64, height: 64)
                 let origin = CLLocationCoordinate2D(latitude: 0, longitude: 0)
