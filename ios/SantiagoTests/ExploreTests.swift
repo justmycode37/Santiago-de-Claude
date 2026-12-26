@@ -593,6 +593,47 @@ final class ExploreTests: XCTestCase {
         XCTAssertFalse(other.later.isEmpty)
     }
 
+    /// One of today's never has an answer: the first time it still counts as left, then the evening goes on to tomorrow and the weekend, and stays there.
+    func testOneThatAlwaysFails() async throws {
+        let now = at("2027-01-14T17:30"), events = try [event("e", "14 Jan 2027 · 19:30–22:00", km: 5), event("f", "14 Jan 2027 · 20:00–22:00", km: 4)]
+        func look(_ store: ExploreStore, _ i: Int, fails: @escaping (String, Date?) -> Bool) async {
+            let now = now + Double(i) * 60
+            await store.update(evening(events), now: now) { s, _, q in
+                if fails(s.id, q.date) { throw KanteError(reason: .down) }
+                return self.train(q, now)
+            }
+        }
+        let store = ExploreStore { [plenty] in plenty }
+        await look(store, 0) { id, _ in id == "event:f" }
+        XCTAssertEqual(days(store.cover), [nil])
+        var shown: [String] = []
+        for i in 1...4 {
+            await look(store, i) { id, _ in id == "event:f" }
+            XCTAssertEqual(days(store.cover), [nil, 15, 15, 15], "minute \(i)")
+            XCTAssertEqual(Set(days(store.later)), [16, 17], "minute \(i)")
+            if i > 1 { XCTAssertEqual(store.cover.map(\.id), shown, "minute \(i)") }
+            shown = store.cover.map(\.id)
+        }
+        await look(store, 5) { _, _ in false }
+        XCTAssertEqual(Set(store.cover.map(\.id)), ["event:e", "event:f"], "it has an answer after all")
+
+        // nor do two of them hold anything up, the other one on Saturday
+        let two = ExploreStore { [plenty] in plenty }, saturday = at("2027-01-16T00:00")...at("2027-01-17T00:00")
+        var other: String?
+        for i in 0...5 {
+            await look(two, i) { id, date in
+                if other == nil, date.map(saturday.contains) == true { other = id }
+                return id == "event:f" || id == other
+            }
+            guard i > 1 else { continue }
+            XCTAssertGreaterThan(two.cover.count, 2, "minute \(i)")
+            XCTAssertEqual(Set(days(two.cover).dropFirst()), [15], "minute \(i)")
+        }
+        XCTAssertNotNil(other)
+        XCTAssertEqual(Set(days(two.later)), [16, 17])
+        XCTAssertTrue(two.later.allSatisfy { $0.travel?.minutes != nil || $0.id == other })
+    }
+
     /// Three of today's have no answer for a moment: today is not over, and no card of tomorrow's comes for a minute.
     func testAShortFailureInTheMorning() async {
         let store = ExploreStore { [plenty] in plenty }
@@ -652,6 +693,19 @@ final class ExploreTests: XCTestCase {
         await task.value
         XCTAssertEqual(store.cover + store.more, [])
         XCTAssertNil(store.lack)
+        // the one that was opened stays, without a time too: its photo shrinks back into it
+        for i in 0...1 {
+            let opened = ExploreStore(patience: .zero) { [plenty] in plenty }
+            let task = Task { await opened.update(evening(), now: now) { _, _, _ in try await Task.sleep(for: .seconds(60)); return .none } }
+            while opened.cover.count < 2 { await Task.yield() }
+            XCTAssertTrue(opened.cover.allSatisfy { !$0.isAsked && $0.travel == nil })
+            let id = opened.cover[i].id
+            opened.inFront = i == 0 ? nil : id
+            task.cancel()
+            opened.leave()
+            await task.value
+            XCTAssertEqual(opened.cover.map(\.id), [id])
+        }
         // those with a time stay
         await store.update(evening(), now: now + 60) { _, _, q in self.train(q, now) }
         store.leave()
@@ -800,6 +854,19 @@ final class ExploreTests: XCTestCase {
         looked.inFront = nil
         await looked.update(pictured(more), now: winter + 460) { _, _, q in self.train(q, self.winter) }
         XCTAssertEqual(Set(looked.cover.map(\.key)), more)
+
+        // and with four photos it is the fourth
+        let full = ExploreStore { [plenty] in plenty }
+        await full.update(pictured(["t5"]), now: winter) { _, _, q in self.train(q, self.winter) }
+        full.inFront = full.cover[1].id
+        let four = Set(["t5"] + ["t0", "t1", "t2", "t3"].filter { "trip:\($0)" != full.inFront }.prefix(3))
+        await full.update(pictured(four), now: winter + 400) { _, _, q in self.train(q, self.winter) }
+        XCTAssertEqual(full.cover.count, 4)
+        XCTAssertEqual(full.cover.last?.id, full.inFront)
+        XCTAssertTrue(four.isSuperset(of: full.cover.prefix(3).map(\.key)))
+        full.inFront = nil
+        await full.update(pictured(four), now: winter + 460) { _, _, q in self.train(q, self.winter) }
+        XCTAssertEqual(Set(full.cover.map(\.key)), four)
     }
 
     /// Nothing is left today, and what there is tomorrow has no photo: the page says so of tomorrow, and after midnight of today.

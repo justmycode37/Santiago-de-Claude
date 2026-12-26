@@ -28,10 +28,11 @@ final class ExploreStore {
     /// Today's that have a photo.
     private(set) var today: [Suggestion] = []
     /// What the cover shows: of today's, and where hardly anything is left, tomorrow's after it, all with a photo. Where that is a single one, one without a photo behind it.
+    /// (With four photos there is a guest only while one looks at it, see `reviewGuest`: the fourth photo waits.)
     var cover: [Suggestion] {
         let list = withPhoto
-        guard !list.isEmpty, list.count < ExploreQuestion.most, let plain = plain.first(where: { $0.id == guest }), Self.isPromised(plain), !list.contains(where: { $0.id == plain.id }) else { return list }
-        return list + [plain]
+        guard !list.isEmpty, let plain = plain.first(where: { $0.id == guest }), Self.isPromised(plain), !list.contains(where: { $0.id == plain.id }) else { return list }
+        return list.prefix(ExploreQuestion.most - 1) + [plain]
     }
     private var withPhoto: [Suggestion] {
         guard ofToday.count <= Self.fewToday else { return ofToday }
@@ -105,7 +106,11 @@ final class ExploreStore {
     }
     private struct Lifts { var open: Int?; var at: Date }
     /// How many questions are left this time; none any more once a whole round had no answer.
-    private struct Asks { var left: Int, isClosed = false }
+    private struct Asks {
+        var left: Int, isClosed = false
+        /// Rounds without an answer that ended nothing, as what they asked about fails each time.
+        var spared = 0
+    }
     /// By day and suggestion.
     @ObservationIgnored private var answers: [String: Answer] = [:]
     @ObservationIgnored private var lifts: [String: Lifts] = [:]
@@ -115,8 +120,10 @@ final class ExploreStore {
     @ObservationIgnored private var hadPhoto: [String: Bool] = [:]
     @ObservationIgnored private var chosenAt: Date?
     @ObservationIgnored private var place: (at: SportPoint, since: Date, isPosition: Bool)?
-    /// The last one that had no answer: with the next try another one shows whether there is a network again.
+    /// The last one that had no answer.
     @ObservationIgnored private var failedLast: String?
+    /// How many times in a row nobody could answer, by suggestion.
+    @ObservationIgnored private var failures: [String: Int] = [:]
     /// Where the day's choice was made.
     @ObservationIgnored private var home: SportPoint?
     @ObservationIgnored private var options = 0
@@ -136,7 +143,9 @@ final class ExploreStore {
     /// The page is no longer in front: what turned out to have no way there may go, and nobody comes back to cards for tomorrow that were still being asked about.
     func leave() {
         front = [:]
-        keepPromised()
+        // (the card that was opened stays: its photo shrinks back into it)
+        let looked = cover.first { $0.id == inFront } ?? cover.first
+        keepPromised(and: looked?.isAsked == false ? looked?.id : nil)
         for key in answers.keys { answers[key]?.isLate = false }
     }
 
@@ -166,6 +175,7 @@ final class ExploreStore {
         lack = ofToday.isEmpty && !plainToday.isEmpty ? .photos : nil
         reviewGuest(invites: true)
         hadPhoto = hadPhoto.filter { $0.key.hasPrefix(day + "|") }
+        failures = [:]
         laterDays.removeAll { $0 < now || Self.key($0) == day }
         let days = Set(laterDays.map(Self.key))
         byDay = byDay.filter { days.contains($0.key) }
@@ -208,8 +218,8 @@ final class ExploreStore {
             plainToday = []
         }
         if !asks.isClosed { asks.left += Self.asksForLater }
-        // (one that nobody has said the way to yet is not on the cover, and still something for today)
-        let open = list.filter { s in isOpen(s, start) && !ofToday.contains { $0.id == s.id } }.count
+        // (one that nobody has said the way to yet is not on the cover, and still something for today; no longer once that has failed twice)
+        let open = list.filter { s in isOpen(s, start) && failures[s.id, default: 0] < 2 && !ofToday.contains { $0.id == s.id } }.count
         let tomorrow = Self.morning(1, now), left = ofToday.count + plainToday.count + open, isLittle = left <= Self.fewToday
         var isAsking = false
         if isTodayOver != (left == 0) { isTodayOver = left == 0 }
@@ -277,9 +287,10 @@ final class ExploreStore {
     private static func isPromised(_ s: Suggestion) -> Bool { !s.isAsked && s.travel?.minutes != nil }
 
     /// "29 km away" is nothing to look forward to in the evening.
-    private func keepPromised() {
-        if !ofTomorrow.allSatisfy(Self.isPromised) { ofTomorrow = ofTomorrow.filter(Self.isPromised) }
-        if !plainTomorrow.allSatisfy(Self.isPromised) { plainTomorrow = plainTomorrow.filter(Self.isPromised) }
+    private func keepPromised(and opened: String? = nil) {
+        func stays(_ s: Suggestion) -> Bool { Self.isPromised(s) || s.id == opened }
+        if !ofTomorrow.allSatisfy(stays) { ofTomorrow = ofTomorrow.filter(stays) }
+        if !plainTomorrow.allSatisfy(stays) { plainTomorrow = plainTomorrow.filter(stays) }
     }
 
     /// Nobody has been asked yet how long it takes, or nobody could answer.
@@ -376,8 +387,8 @@ final class ExploreStore {
             let unknown = list.filter { isDue("\(day)|\($0.id)", asked, c.here) }.prefix(isEnough ? 0 : max(0, asks.left))
             let isLiftTime = openLifts != nil && asked >= Self.clock(Self.liftHour, asked)
             let areas = isLiftTime ? list.filter { $0.kind == .ski && lifts[$0.key] == nil }.map(\.key).prefix(max(0, Self.mostAreas - lifts.count)) : []
-            // (after a failure one question is enough to see whether there is a network again)
-            let some = !isUnanswered ? Array(unknown) : (unknown.first { $0.id != failedLast } ?? unknown.first).map { [$0] } ?? []
+            // (after a failure one question is enough to see whether there is a network again: the one that has failed the least)
+            let some = !isUnanswered ? Array(unknown) : unknown.min { failures[$0.id, default: 0] < failures[$1.id, default: 0] }.map { [$0] } ?? []
             let open = ContinuousClock.now >= patient ? [] : Set(some.filter { $0.travel == nil && $0.km >= Self.besideKm }.map(\.id)).union(list.filter { $0.kind == .ski && areas.contains($0.key) }.map(\.id)).subtracting(front[day] ?? [])
             var isOver = false, heard: [String: Suggestion] = [:]
             func rows() -> [Suggestion] {
@@ -419,18 +430,23 @@ final class ExploreStore {
             answered = got.map(\.0)
             guard !Task.isCancelled else { return nil }
             for (area, n) in found { lifts[area] = Lifts(open: n, at: asked) }
+            // (those that fail each time say nothing about the network: the next list tries another one, twice at most)
+            let isUsual = asks.spared < 2 && (some.map(\.id) == [failedLast] || some.allSatisfy { failures[$0.id, default: 0] >= 2 })
             var failed = false, isDown = !some.isEmpty
             for (id, r) in got {
+                if case .success = r { failures[id] = nil }
                 switch r {
                 case .success(let t): (answers["\(day)|\(id)"], isDown) = (Answer(travel: t, at: asked, from: c.here), false)
                 // (the engine does not take this question: not again for a while)
                 case .failure(let e as KanteError) where e.reason == .refused: (answers["\(day)|\(id)"], isDown) = (Answer(travel: nil, at: asked, from: c.here), false)
-                case .failure: (failed, failedLast) = (true, id)
+                case .failure:
+                    (failed, failedLast) = (true, id)
+                    failures[id, default: 0] += 1
                 }
             }
             if !some.isEmpty { isUnanswered = failed }
             // (not one of them: the other days are not asked about either)
-            if isDown { asks = Asks(left: 0, isClosed: true) }
+            if isDown, isUsual { asks.spared += 1 } else if isDown { asks = Asks(left: 0, isClosed: true) }
             if failed && areas.isEmpty {
                 isOver = true
                 show(rows())

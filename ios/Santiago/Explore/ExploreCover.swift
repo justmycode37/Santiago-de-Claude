@@ -83,12 +83,12 @@ struct ExploreCover: View {
         .onScrollPhaseChange { _, phase in if phase == .tracking || phase == .interacting { isTouched = true } }
         .haptic(.select, trigger: page) { old, _ in old != nil }
         .overlay(alignment: .bottom) { if list.count > 1 { dots.padding(.bottom, below + 4) } }
-        .onChange(of: InFront(isShown: isShown, ids: list.map(\.id))) { _, now in if now.isShown, let page, !now.ids.contains(page) { self.page = now.ids.first } }
+        .onChange(of: InFront(isShown: isShown, ids: list.map(\.id)), initial: true) { _, now in if now.isShown, let page, !now.ids.contains(page) { self.page = now.ids.first } }
         .onChange(of: page, initial: true) { looksAt(page) }
         .task(id: Turn(isShown: isShown, isTouched: isTouched, next: next)) { await turn() }
     }
 
-    /// Where the one in front is no more, the first one is: at once, or as soon as the page is on show again. (Set while the page is being left, the
+    /// Where the one in front is no more, the first one is: at once, or as soon as the page is on show again; also where the cover was empty in between. (Set while the page is being left, the
     /// change of page can stand still half-way.)
     private struct InFront: Equatable { var isShown: Bool, ids: [String] }
 
