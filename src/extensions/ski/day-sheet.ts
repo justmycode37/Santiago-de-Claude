@@ -206,8 +206,7 @@ export function startDay(ctx: ExtensionContext, deps: DayDeps): void {
     showFrom();
     if (sameEnds(to, from)) return void showToast("Start and destination can't be the same");
     const s = { from, to, mode, at: atMs / 1000, rides: j ? ridesOf(j) : '', core: (j && KanteJourney.coreOf(j)) || undefined };
-    if (j) openSaved(s);
-    else (setStart(from), showDestinationJourney(to, false, undefined, { query: sharedQuery(s) }));
+    if (!(j ? openSaved(s) : setStart(from) && showDestinationJourney(to, false, undefined, { query: sharedQuery(s) }))) return; // (one that is followed is kept)
     if (from.title === 'Your location') { // (no start picked: the field stays empty and says so in your language)
       searchState.tripStart = null;
       setField('from', '');

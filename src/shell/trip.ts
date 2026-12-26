@@ -71,9 +71,10 @@ function endAway() {
 }
 let search: HTMLElement | null = null;
 function drawStrip(title = journeyEl.querySelector('.guide-title')) {
-  const on = isAway() && following();
+  const finding = isAway() && !journey.conn && followLayer.isOpen(), on = finding || (isAway() && following()); // (opened again, it is planned anew first)
   if (search) search.hidden = on;
   strip.hidden = !on;
+  if (finding) return void goOn.replaceChildren(h('span', null, h('b', null, sheet.msg || 'Finding a connection…'), h('small', null, nameSpan(journey.dest?.title || 'Journey'))));
   if (!on || !last) return;
   const kids = [...(title ?? arrival.firstElementChild)?.childNodes ?? []].map((n) => n.cloneNode(true));
   const next = h('span', null, h('b', last.trouble ? 'alert' : null, ...kids), h('small', null, `${fmtTime(last.end)} · `, nameSpan(journey.dest?.title || 'Journey')));
@@ -150,6 +151,7 @@ function paint() {
   });
 }
 function draw(content: Element) {
+  if (!journey.conn) return drawStrip();
   if (following()) content.prepend(arrival);
   // (names stay as they are, but this is a word: in a span of its own it is translated)
   content.querySelectorAll('.tl-place.from strong').forEach((el) => { if (el.textContent === 'Your location') el.replaceChildren(h('span', null, 'Your location')); });
