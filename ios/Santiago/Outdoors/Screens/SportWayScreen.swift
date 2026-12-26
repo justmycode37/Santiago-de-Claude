@@ -34,7 +34,7 @@ struct SportWayScreen: View {
         // (the map shows the whole way over the card, however high that is)
         .onChange(of: showsSteps) { _, _ in store.showWhole() }
         // (another way chosen, or another speed: the card may grow or shrink, the map stays)
-        .onChange(of: way) { was, now in if now?.leavesMap(after: was) == true { app.map.sheetPulled() } }
+        .onChange(of: way) { was, now in if now?.leavesMap(after: was) == true { app.map.letGo() } }
     }
 
     private func head(_ way: SportStore.Way?) -> some View {

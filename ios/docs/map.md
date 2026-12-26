@@ -69,7 +69,7 @@ app.map.follow = .location                     // .none, .location, .heading
 - **The home sheet moves the map, another sheet does not.** As on the web, what is in the middle of the free part stays there while the home sheet goes up or
   down (`MapModel.keepsMiddle`); the web's map jumps there, ours goes as softly as the sheet. Under a journey, a stop or a place the ground stays, tilted too. Three
   things move with every sheet: what the camera goes along with, what it was sent to, and a stop or place that is chosen and would be under the sheet
-  (`MapHost.keepInSight`). What it was sent to holds until a finger moves the map or the sheet (`sheetPulled`), it is sent elsewhere, or something else
+  (`MapHost.keepInSight`). What it was sent to holds until a finger moves the map or the sheet, another ski or bike way is chosen (`letGo`), it is sent elsewhere, or something else
   is open (`MapModel.page`); never for a time, which a busy phone would let pass before the sheet has found its height. MapLibre's content inset is therefore that of the camera, which may be an older one than `insets`.
 - The map ends a little way round Switzerland (`MapEye.home`), and far abroad while a journey is shown (`MapModel.showsJourney`, `MapEye.abroad`), as on the web. One it was sent to a moment
   before it goes on to (`MapHost.landChanged`); without a journey it is back at once.

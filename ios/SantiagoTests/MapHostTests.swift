@@ -880,7 +880,7 @@ struct MapHostTests {
         try await Task.sleep(for: .seconds(1.5))
         model.insets = UIEdgeInsets(top: 60, left: 0, bottom: 200, right: 0)
         #expect(await until { host.isAtRest && host.frame.zoom > far + 0.3 && model.shows(ends) })
-        if what == "pulled" { model.sheetPulled() } else { page = "stop" }
+        if what == "pulled" { model.letGo() } else { page = "stop" }
         let zoom = host.frame.zoom, before = host.view.point(for: Self.hb)
         model.insets.bottom = 450
         #expect(await until { host.isAtRest })
@@ -894,7 +894,7 @@ struct MapHostTests {
         #expect(await until { layer.settled > 0 })
         model.setCamera(center: Self.hb, zoom: 15, pitch: pitch, duration: 0)
         #expect(await until { host.isAtRest })
-        model.sheetPulled()
+        model.letGo()
         let there = [Self.hb, Self.c(8.545, 47.382), Self.c(8.536, 47.375)], before = there.map(host.view.point(for:)), settled = layer.settled
         for foot in [120.0, 260, 450] {
             model.insets.bottom = foot
@@ -928,7 +928,7 @@ struct MapHostTests {
         model.insets = UIEdgeInsets(top: 60, left: 0, bottom: 100, right: 0)
         model.setCamera(center: Self.hb, zoom: 15, duration: 0)
         #expect(await until { host.isAtRest })
-        model.sheetPulled()
+        model.letGo()
         let low = host.view.coordinate(at: CGPoint(x: 120, y: 700))
         layer.surface.setMarkers([marker("stop", low) { $0.selected = true }])
         #expect(abs(host.view.point(for: low).y - 700) < 1, "it is seen as it is")

@@ -246,8 +246,8 @@ final class MapHost: NSObject {
     }
     private var fits = 0
 
-    /// A finger has moved the sheet: the ground stays under it from here on.
-    func sheetPulled() { lastFit = nil }
+    /// What the map was sent to holds no longer: the ground stays where it is, whatever the sheet does.
+    func letGo() { lastFit = nil }
 
     private func send(_ c: Camera) {
         map.setCamera(MLNMapCamera(lookingAtCenter: c.center, altitude: MLNAltitudeForZoomLevel(c.zoom, c.pitch, c.center.latitude, map.bounds.size), pitch: c.pitch, heading: c.heading),

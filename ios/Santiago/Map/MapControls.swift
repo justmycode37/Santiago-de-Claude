@@ -92,9 +92,9 @@ private struct LocateButton: View {
     private var label: LocalizedStringKey {
         if tracking.isTracking { return "Back to where you are" }
         switch map.follow {
-        case .none: return "Show where I am"
+        case .none: return "Show my location"
         case .location: return "Turn the map the way I face"
-        case .heading: return "North up"
+        case .heading: return "Turn the map north up"
         }
     }
 
@@ -127,7 +127,7 @@ private struct NorthButton: View {
     var body: some View {
         Button { Haptics.play(.select); tracking.camera.pause(); map.setCamera(heading: 0, pitch: 0, duration: 0.5) } label: { Icon(WebIcon.Bar.north, size: 26).rotationEffect(.degrees(-heading)) }
             .buttonStyle(FabStyle(haptic: nil))
-            .accessibilityLabel("North up")
+            .accessibilityLabel("Turn the map north up")
             .onAppear {
                 heading = map.heading
                 map.onCameraMove(ears) { if abs($0.heading - heading) > 0.2 { heading = $0.heading } }

@@ -104,8 +104,8 @@ final class MapModel {
     @ObservationIgnored var keepsMiddle = false
     /// What is open over the map: where it was sent holds for as long as that is.
     @ObservationIgnored var page: () -> AnyHashable = { 0 }
-    /// A finger has moved the sheet, and with it chosen how much of the map is seen.
-    func sheetPulled() { host?.sheetPulled() }
+    /// Lets go of what the map was sent to: a finger has moved the sheet, or another way is chosen on the card.
+    func letGo() { host?.letGo() }
 
     /// How much of the map's lower end is covered this moment, however much that is: who the map is from stands above it. The shell sets it.
     var covered: CGFloat = 0 { didSet { if covered != oldValue { host?.placeCredit() } } }

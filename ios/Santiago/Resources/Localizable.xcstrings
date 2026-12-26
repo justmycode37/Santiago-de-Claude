@@ -30046,28 +30046,6 @@
         }
       }
     },
-    "North up": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Norden oben"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nord en haut"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nord in alto"
-          }
-        }
-      }
-    },
     "Not enough room on this device to keep it: it is here until you close the app.": {
       "localizations": {
         "de": {
@@ -39787,6 +39765,28 @@
         }
       }
     },
+    "Show my location": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Meinen Standort anzeigen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Afficher ma position"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostra la mia posizione"
+          }
+        }
+      }
+    },
     "Show nearby departures": {
       "localizations": {
         "de": {
@@ -40136,28 +40136,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mostra la traduzione"
-          }
-        }
-      }
-    },
-    "Show where I am": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Meinen Standort zeigen"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Afficher ma position"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mostra dove mi trovo"
           }
         }
       }
@@ -50038,6 +50016,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Svoltare nettamente a destra"
+          }
+        }
+      }
+    },
+    "Turn the map north up": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Karte nach Norden ausrichten"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Orienter la carte vers le nord"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Orienta la mappa a nord"
           }
         }
       }
