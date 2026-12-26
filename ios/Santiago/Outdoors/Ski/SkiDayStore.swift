@@ -275,10 +275,10 @@ final class SkiDayStore {
     var chosen: Choice? { picked.flatMap { id in choices.first { $0.id == id } } ?? ranked.first }
 
     /// Its lift is known to be closed on the day that is planned: since when that is known.
-    func closedAsOf(_ c: Choice) -> Date? {
+    func closedAsOf(_ c: Choice) -> LiftRadar.Time? {
         guard let area, let plan, plan.day == SwissTime.date(now()), let s = lifts.dayStatus(areaID), s.at.indices.contains(c.valley.lift),
               SkiDay.isShut(area, c.valley, open: SkiDay.openToday(s, now: now())) else { return nil }
-        return s.at[c.valley.lift]
+        return s.time(ofLift: c.valley.lift)
     }
 
     static func name(_ v: SkiDay.Valley) -> String { v.name ?? Sport.ski.liftName(v.kind) }

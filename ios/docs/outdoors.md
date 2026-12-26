@@ -109,7 +109,7 @@ docs/ski.md, "Ski day" (its search by name and by town is Explore's list, `Explo
   another one once it is tapped. A changed time waits 0.6 s for the wheels to come to rest.
 - **The start** is the trip's (not while a journey is followed), else where you are now: up to 5 s are waited for a new position, and one
   older than 15 minutes counts as none (an hour without "Precise Location", which tells one only now and then). Another one is chosen with `PlacePicker`. The day is today before 08:00, else tomorrow, at 09:00.
-- **Lifts**: nothing is asked before the tap, unless "Lift busyness" is on. A report counts only for the day it was made, and only from
+- **Lifts**: nothing is asked before the tap, unless "Lift busyness" is on. Where a resort does not say when its report was made (Davos, Klosters, Engelberg), it is as old as LiftRadar's look at it, and called "read 09:41" (`LiftRadar.Time`). A report counts only for the day it was made, and only from
   while lifts run (before that all are closed); of another day the page says that what opens then is not known. A station whose lift is closed today comes last.
 - **"Show the journey"** and the way home open the very journey the page speaks of (`JourneyStore.open(planned:)`), over the page: back leads to it, also
   where journeys were open under the page before (those are gone: there is one planner).

@@ -12,10 +12,19 @@ nonisolated enum LiftRadar {
         /// When its report was made.
         var at: Date?
     }
-    struct Report: Sendable { var updated: Date, lifts: [Lift] }
+    /// `isRead`: the resort (Davos, Klosters, Engelberg) does not say when it was made: that is when LiftRadar read it.
+    struct Report: Sendable { var updated: Date, isRead = false, lifts: [Lift] }
 
-    /// The states of an area's lifts, in its order: open, closed, or not known; when each was told, and the oldest of the reports.
-    struct Status: Sendable, Hashable { var open: [Bool?], at: [Date?] = [], updated: Date }
+    /// The states of an area's lifts, in its order: open, closed, or not known; when each was told, and the oldest of the reports. `read`: those of
+    /// the times that are LiftRadar's.
+    struct Status: Sendable, Hashable {
+        var open: [Bool?], at: [Date?] = [], updated: Date, read: Set<Date> = []
+        func time(_ d: Date) -> Time { Time(at: d, isRead: read.contains(d)) }
+        /// When a lift's state was told.
+        func time(ofLift i: Int) -> Time { time((at.indices.contains(i) ? at[i] : nil) ?? updated) }
+    }
+    /// When a report was made, or only read.
+    struct Time: Sendable, Hashable { var at: Date, isRead = false }
 
     static func isFresh(_ updated: Date, now: Date) -> Bool { now.timeIntervalSince(updated) < stale }
 
@@ -57,11 +66,11 @@ nonisolated enum LiftRadar {
     static func report(_ data: Data) throws -> Report? {
         struct File: Decodable {
             struct L: Decodable { var name: String, type: String?, status: String? }
-            var updated_at: String?, lifts: [Lossy<L>]?
+            var updated_at: String?, fetched_at: String?, lifts: [Lossy<L>]?
         }
         let f = try JSONDecoder().decode(File.self, from: data)
-        guard let updated = f.updated_at.flatMap(date), let lifts = f.lifts else { return nil }
-        return Report(updated: updated, lifts: lifts.compactMap(\.value).map { Lift(name: $0.name, type: $0.type ?? "", status: $0.status ?? "") })
+        guard let updated = (f.updated_at ?? f.fetched_at).flatMap(date), let lifts = f.lifts else { return nil }
+        return Report(updated: updated, isRead: f.updated_at == nil, lifts: lifts.compactMap(\.value).map { Lift(name: $0.name, type: $0.type ?? "", status: $0.status ?? "") })
     }
 
     /// An entry that is not as expected is left out, not the whole file.
@@ -179,7 +188,7 @@ nonisolated enum LiftRadar {
         })
         let match = match(lifts, theirs)
         return Status(open: match.map { $0.flatMap { theirs[$0].status == "open" ? true : theirs[$0].status == "closed" ? false : nil } },
-                      at: match.map { $0.flatMap { theirs[$0].at } }, updated: oldest)
+                      at: match.map { $0.flatMap { theirs[$0].at } }, updated: oldest, read: Set(fresh.filter(\.isRead).map(\.updated)))
     }
 
     /// The lifts of all reports. Where two resorts tell of the same lift, closed counts: rather a way round than one that ends at a
@@ -234,13 +243,19 @@ nonisolated enum LiftRadar {
     static var note: String { String(localized: "Lift waits are estimates. Lifts infosnow says are closed are left out.") }
 
     /// "Open · about 6 min wait (estimate)", "Closed", "Outside the usual opening hours"; and where it is from.
-    static func line(_ l: SportLift, open: Bool?, updated: Date?, now: Date) -> (text: String, source: String?) {
+    static func line(_ l: SportLift, open: Bool?, updated: Time?, now: Date) -> (text: String, source: String?) {
         let m = wait(l.kind, at: now)
         let detail = l.goesOn ? String(localized: "no second wait: it goes on from the piece below")
             : m > 0 ? String(localized: "about \(m) min wait (estimate)") : open == true ? "" : String(localized: "outside the usual opening hours")
         let text = open == false ? String(localized: "Closed") : [open == true ? String(localized: "Open") : "", detail].filter { !$0.isEmpty }.joined(separator: " · ")
-        let source = open != nil ? updated.map { "infosnow via LiftRadar · \(asOf($0, now: now))" } : nil
+        let source = open != nil ? updated.map { credit($0, now: now) } : nil
         return (text.prefix(1).uppercased() + text.dropFirst(), source)
+    }
+
+    /// "infosnow via LiftRadar · 09:40", or "… · read 09:41".
+    static func credit(_ t: Time, now: Date) -> String {
+        let at = asOf(t.at, now: now)
+        return t.isRead ? String(localized: "infosnow via LiftRadar · read \(at)") : "infosnow via LiftRadar · \(at)"
     }
 
     /// "08:12", or "22 Dec, 18:40" when that is not today.
