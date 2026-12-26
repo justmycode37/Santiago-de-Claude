@@ -126,7 +126,7 @@ struct TourFilmTests {
                 $0.gpu.arena.limit = 2 << 30
                 $0.add(land)
                 $0.add(LandmarkPart { try? Data(contentsOf: resources.appending(path: "Landmarks/\($0)")) })
-                let bridges = BridgePart { (try? Data(contentsOf: data.appending(path: "bridges.bin"))).flatMap { BridgeFile($0) } }
+                let bridges = BridgePart(file: { (try? Data(contentsOf: data.appending(path: "bridges.bin"))).flatMap { BridgeFile($0) } })
                 bridges.isFilm = true
                 $0.add(bridges)
                 $0.add(CablewayPart())

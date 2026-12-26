@@ -76,6 +76,20 @@ import Testing
         try #require(LandSheet(k, LandMesh(QuantizedMesh(tile(n, low: low, high: high, land)), k).blob()))
     }
 
+    /// A mesh reads the land as it is, whichever tile the last place was on: also where finer ones lie over a part of one.
+    @Test func aReaderFindsTheSameLand() throws {
+        let k = TileKey(13, 8530, 6232), next = TileKey(13, 8531, 6232), fine = LandGrid.child(k, 1), finer = LandGrid.child(fine, 2)
+        let sheets = try [(k, 100.0), (next, 200), (fine, 300), (finer, 400)].map { key, z in try Self.sheet(key, high: 1000) { x, y in z + 40 * x + 20 * y } }
+        let land = BridgeLand(sheets), read = land.reader(), r = LandGrid.rect(k)
+        var seen: Set<Int> = [], n = 0
+        for i in 0..<61 { for j in 0..<17 {
+            let x = r.west + r.width * (Double(i) / 30 - 0.05), y = r.north + r.height * (Double((j * 7) % 17) / 16 + 0.01), a = land.height(x, y), b = read(x, y)
+            #expect(a == b, "\(i), \(j)")
+            if let a { seen.insert(Int(a / 100)); n += 1 }
+        } }
+        #expect(seen == [1, 2, 3, 4] && n > 700)
+    }
+
     @Test func aTileIsReadAsItWasWritten() throws {
         let m = try QuantizedMesh(Self.tile(6, low: 400, high: 1400, normals: true) { x, y in 400 + 600 * x + 400 * y })
         #expect(m.u.count == 49 && m.triangles.count == 6 * 6 * 6 && m.normals.count == 49)
