@@ -160,6 +160,9 @@ struct OutdoorStores: ViewModifier {
             }
             .onChange(of: outdoors.locationNeeds(isPrecise: app.location.isPrecise), initial: true) { _, needs in app.location.want(needs, for: "outdoors") }
             .onChange(of: app.location.isAuthorized && app.location.isPrecise, initial: true) { _, may in outdoors.hikes.know(may) }
+            .onChange(of: app.journeys.isOnline) { _, isOnline in
+                if isOnline { for s in [outdoors.ski, outdoors.bike] { Task { await s.readAgain() } } }
+            }
             .onChange(of: outdoors.ski.recorder.isOn) { _, _ in outdoors.ski.wake() }
             .onChange(of: outdoors.bike.recorder.isOn) { _, _ in outdoors.bike.wake() }
             .onChange(of: scenePhase) { _, phase in

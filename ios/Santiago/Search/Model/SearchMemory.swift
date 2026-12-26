@@ -156,9 +156,10 @@ nonisolated enum Within {
     nonisolated(unsafe) static var sleep: @Sendable (_ seconds: Double) async throws -> Void = { try await Task.sleep(for: .seconds($0)) }
 
     /// What `op` gives, or nil when it takes longer: it is left to finish then, nobody waits for it. Cancelled, `op` is as well, and
-    /// nil is there at once.
+    /// nil is there at once; `op` does not begin where that was so before.
     /// (Not a task group: that ends only when all in it have, and an `op` that waits for another task's answer does not hear of its end.)
     static func seconds<T: Sendable>(_ s: Double, _ op: @escaping @Sendable () async -> T?) async -> T? {
+        if Task.isCancelled { return nil }
         let once = Once<T?>(), sleep = Self.sleep
         let work = Task.detached { once.give(await op()) }
         let limit = Task.detached { try? await sleep(s); once.give(nil) }

@@ -38,6 +38,9 @@ nonisolated struct SportLift: Hashable, Sendable {
     /// Lifts that are also ridden down.
     static let ridesDown: Set<String> = ["gondola", "cable_car", "mixed_lift", "funicular"]
     var ridesDown: Bool { Self.ridesDown.contains(kind) }
+    /// Its name on the map says that it does not run any more: "Téléski du Lac (hors service)".
+    var isOutOfService: Bool { name.map { n in Self.gone.contains(where: n.lowercased().contains) } == true }
+    private static let gone = ["hors service", "hors-service", "ausser betrieb", "außer betrieb", "stillgelegt", "ehemalig", "fuori servizio", "dismesso", "dismessa"]
 
     /// Metres a second by the kind of lift.
     private static let speed: [String: Double] = [

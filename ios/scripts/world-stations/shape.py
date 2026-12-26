@@ -54,7 +54,8 @@ def tracks(c, core, reach=95, near=32):
     for flags, lines in groups.items():
         for l in merged(lines):
             for q in shapely.get_parts(shapely.intersection(l, area)):
-                if q.geom_type != 'LineString' or q.length < 3: continue
+                # (scraps at the area's edge go; a short piece between two switches stays, or all behind it would be cut off)
+                if q.geom_type != 'LineString' or q.length < (3 if q.length < l.length - .01 else .3): continue
                 xyz, known = track_heights(c, q, flags[2])
                 out.append(dict(xyz=xyz, gauge=flags[0], dual=flags[1], kind=flags[2], rack=flags[3], funicular=flags[4], street=flags[5], known=known))
     # only what is joined to the station's tracks or runs through it
