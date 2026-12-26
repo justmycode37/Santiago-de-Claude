@@ -362,6 +362,12 @@ console.log('the new look: what the page asks for only as it runs (look-files)')
 
 console.log('the page tells the worker which one it is (keepPage): a first visit, or an update that brought this worker');
 {
+  const clients = (g.self as { clients: { matchAll: unknown } }).clients, all = clients.matchAll, told: unknown[] = [], waits: Promise<unknown>[] = [];
+  clients.matchAll = async (o: { includeUncontrolled?: boolean }) => (o.includeUncontrolled ? [{ postMessage: (m: unknown) => told.push(m) }] : []);
+  listeners.get('install')!({ waitUntil: (p: Promise<unknown>) => waits.push(p) });
+  await Promise.all(waits);
+  clients.matchAll = all;
+  check(JSON.stringify(told) === '[{"whichPage":true}]', 'as it is installed it asks the open page, which another worker still answers for');
   const say = async (build: string) => {
     const waits: Promise<unknown>[] = [];
     listeners.get('message')!({ data: { keepPage: { url: SCOPE, build: `main-${build}.js` } }, source: new (g.WindowClient as new () => object)(), waitUntil: (p: Promise<unknown>) => waits.push(p) });
