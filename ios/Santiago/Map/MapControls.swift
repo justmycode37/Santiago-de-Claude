@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The round buttons at the end of the map's top edge, as the web app has them: the menu, where you are, and north while the map is turned; under
+/// The round buttons at the end of the map's top edge, as the web app has them: the menu, where you are, and north while the map is turned or tilted; under
 /// the trip's card those the sheet leaves room for (`MapButtons`). While the menu is out it stands alone. They keep the app's own look over the aerial photos.
 struct MapControls: View {
     @Environment(AppModel.self) private var app
@@ -42,7 +42,7 @@ struct MapControls: View {
     }
 }
 
-/// Says whether the map is turned away from north.
+/// Says whether the map is turned away from north, or tilted.
 private struct MapTurn: View {
     let map: MapModel
     @Binding var isTurned: Bool
@@ -50,12 +50,12 @@ private struct MapTurn: View {
 
     private final class Ears {}
 
-    private func hear(_ heading: Double) { if (min(heading, 360 - heading) > 1) != isTurned { isTurned.toggle() } }
+    private func hear(_ heading: Double, _ pitch: Double) { if (min(heading, 360 - heading) > 0.5 || pitch > 0.5) != isTurned { isTurned.toggle() } }
 
     var body: some View {
         Color.clear.onAppear {
-            hear(map.heading)
-            map.onCameraMove(ears) { hear($0.heading) }
+            hear(map.heading, map.pitch)
+            map.onCameraMove(ears) { hear($0.heading, $0.pitch) }
         }
     }
 }
@@ -130,7 +130,7 @@ struct LocateButton: View {
     }
 }
 
-/// A tap puts north up again.
+/// A tap puts north up again, and lays the map flat.
 private struct NorthButton: View {
     let map: MapModel
     /// Degrees from north, while the map moves too.
@@ -140,7 +140,7 @@ private struct NorthButton: View {
     private final class Ears {}
 
     var body: some View {
-        Button { map.setCamera(heading: 0) } label: { Icon(WebIcon.Bar.north, size: 26).rotationEffect(.degrees(-heading)) }
+        Button { map.straighten() } label: { Icon(WebIcon.Bar.north, size: 26).rotationEffect(.degrees(-heading)) }
             .buttonStyle(FabStyle())
             .accessibilityLabel("North up")
             .onAppear {

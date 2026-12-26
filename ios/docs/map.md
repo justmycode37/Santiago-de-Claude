@@ -22,7 +22,7 @@ The ground is swisstopo's vector map in the app's own colours (or its satellite 
 | `MapPictures.swift`, `NameRoom.swift` | Pictures the style asks for that are ours; the room our names take from swisstopo's |
 | `MapKeep.swift` | What is kept for where there is no network |
 | `WhereYouAre.swift` | The traveller's dot |
-| `Model/` | Pure and tested: `MapZoom`, `MapProjection`, `ZoomCurve`, `GeoBox`, `MapFit`, `MapBand`, `MapTapPicker`, `MapLabelLayout`, `MapOutline`, `MapTilt`, `MapKept`, `JourneyMapParts`, `JourneyMapDrawing`, `VehicleLayout`, `VehicleTrack`, `VehicleMake`, `RailTunnels`, `SpokenOrder` |
+| `Model/` | Pure and tested: `MapZoom`, `MapProjection`, `ZoomCurve`, `GeoBox`, `MapFit`, `MapBand`, `MapTapPicker`, `MapLabelLayout`, `MapOutline`, `MapTilt`, `MapHand`, `MapSteer`, `MapEye`, `MapGlide`, `MapKept`, `JourneyMapParts`, `JourneyMapDrawing`, `VehicleLayout`, `VehicleTrack`, `VehicleMake`, `RailTunnels`, `SpokenOrder` |
 | `StopStore.swift` | The stops of the timetable, `app.stops` |
 | `Layers/` | Stops and platforms, the journey, places and events, live vehicles, search pins |
 
@@ -67,8 +67,7 @@ app.map.follow = .location                     // .none, .location, .heading
 - Before the map has a size, moves are kept and made then.
 - Any move ends `follow`. A pan by the traveller ends it too.
 - `pitch: 0` is how the map lies at rest: flat, and in 3D (`in3D`, the setting `map3d`) tilted from near and flat over the country
-  (`MapTilt`). `fit` keeps every corner in view on the tilted map too. Two fingers choose another tilt, which is kept; laid flat it is
-  2D again. With the setting "Map in 3D" off no world is made: the map is MapLibre's alone, and "3D" is off until one switches it on again. In debug builds `-santiago.world NO` does without it altogether.
+  (`MapTilt`). `fit` keeps every corner in view on the tilted map too. With the setting "Map in 3D" off no world is made: the map is MapLibre's alone, and "3D" is off until one switches it on again. In debug builds `-santiago.world NO` does without it altogether.
 - `fit` flies a short way. Far away (`MapFit.isFar`) the map is there at once, and what was seen fades into it: a flight would ask for tiles of zooms nobody
   stops at. For a second after it the same is fitted again when the sheet comes up. The picture of what was seen goes as soon as the flat map has been whole once and, in 3D, the world has something everywhere (`MapWorld.isBare`: a flat map hidden under it is whole at once, and may be at work again when the ground comes), after 0.6 s in any case.
 - A trip's ends are fitted as soon as it is asked for (`JourneysScreen.aim`), so that the tiles come while the engine plans; the journey itself only
@@ -93,6 +92,12 @@ out to be somewhere else than thought, the camera eases over; let go, it comes s
 it stands still meanwhile. `MapPage` sets it.
 
 `onUserGesture(self) { gesture in … }` tells of every gesture (`.pan .zoom .rotate .pitch`).
+
+Fingers move the map as on the web (`MapTouches` hears them, `MapHand` understands them, `MapSteer` moves the camera, `MapHost.touched`); MapLibre's own gestures
+are off. **Two quick taps tilt it to 45°, or lay it flat**, at any zoom (this is the setting `map3d`). A pinch zooms and changes neither the tilt nor, before
+a twist of 20°, the direction; it runs on when it is let go. Two fingers that tap go a step out; a tap and then a drag up or down zooms with one finger. Two
+fingers side by side tilt it only while it goes along with the traveller (`onTilt`). North's button is there while the map is turned or tilted, and puts both
+right (`straighten`). `MapSteerTests` holds all this against what the web's own map did with the same touches (`scripts/build-map-tracks.mjs`).
 
 Touches: `onLongPress`, `onEmptyTap`, and `pickPoint`, which while set gets every tap ("Pick a spot on the map").
 

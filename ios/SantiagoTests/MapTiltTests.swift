@@ -5,29 +5,19 @@ import Testing
 
 struct MapTiltTests {
     @Test func liesFlatOverTheCountryAndTiltedFromNear() {
-        let t = MapTilt()
-        #expect(t.pitch(at: 8) == 0)
-        #expect(t.pitch(at: 11.5) == 0)
-        #expect(t.pitch(at: 14) == 45)
-        #expect(t.pitch(at: 18) == 45)
-        #expect(t.pitch(at: 12.5) < t.pitch(at: 13.2))
-    }
-
-    @Test func keepsWhatFingersChose() throws {
-        #expect(try #require(MapTilt.left(with: 60, at: 16)).pitch(at: 17) == 60)
-        #expect(MapTilt.left(with: 3, at: 16) == nil)
-        // (hardly tilted because it is far away: no choice)
-        #expect(MapTilt.left(with: 6, at: 11.8) == MapTilt())
-        #expect(try #require(MapTilt.left(with: 60, at: 13)).chosen <= 70)
+        #expect(MapTilt.pitch(at: 8) == 0)
+        #expect(MapTilt.pitch(at: 11.5) == 0)
+        #expect(MapTilt.pitch(at: 14) == 45)
+        #expect(MapTilt.pitch(at: 18) == 45)
+        #expect(MapTilt.pitch(at: 12.5) < MapTilt.pitch(at: 13.2))
     }
 
     /// Beside steep land the camera cannot lie as low as it should: it rests there, and does not try again and again.
     @Test func restsAsFarAsTheLandLetsIt() {
-        let t = MapTilt()
-        #expect(t.right(from: 30, at: 17, most: 60) == 45)
-        #expect(t.right(from: 30, at: 17, most: 30) == nil && t.right(from: 45, at: 17, most: 60) == nil)
-        #expect(t.right(from: 30, at: 17, most: 28.5) == 28.5)
-        #expect(t.right(from: 30, at: 10, most: 60) == 0)
+        #expect(MapTilt.right(from: 30, to: 45, most: 60) == 45)
+        #expect(MapTilt.right(from: 30, to: 45, most: 30) == nil && MapTilt.right(from: 45, to: 45, most: 60) == nil)
+        #expect(MapTilt.right(from: 30, to: 45, most: 28.5) == 28.5)
+        #expect(MapTilt.right(from: 30, to: 0, most: 60) == 0)
     }
 
     /// 3D is switched off and a vehicle tapped while the map still lies down: it does not keep half a tilt.

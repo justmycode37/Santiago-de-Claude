@@ -165,7 +165,7 @@ final class MapModel {
     #else
     static let has3D = true
     #endif
-    /// The map lies tilted wherever it is near enough (`MapTilt`). The setting `map3d`; the shell keeps both the same.
+    /// The map lies tilted, where the app takes it only from near (`MapTilt`). Two taps change it. The setting `map3d`; the shell keeps both the same.
     var in3D = MapModel.has3D {
         didSet {
             guard in3D != oldValue else { return }
@@ -237,6 +237,10 @@ final class MapModel {
     }
     /// Settings › Map and display: two fingers turn the map.
     var turns = true { didSet { if turns != oldValue { host?.optionsChanged() } } }
+
+    /// Who goes along with the traveller hears that the map was tilted (false) or laid flat (true), by two taps or two fingers side by side; nil: they
+    /// hardly moved it. → whether it sees to it itself. While it is set, two fingers tilt the map, as on the web.
+    @ObservationIgnored var onTilt: ((Bool?) -> Bool)? { didSet { if (onTilt == nil) != (oldValue == nil) { host?.optionsChanged() } } }
 
     /// Which way the phone points, degrees from north: the cone of the dot.
     var facing: Double? { didSet { if facing != oldValue { host?.travellerChanged() } } }
@@ -364,6 +368,14 @@ final class MapModel {
         if let follower { guard hasCamera(follower) else { return } } else { moves += 1; endFollowing() }
         viewChosen = true
         run { $0.move(center: center, zoom: zoom, distance: distance, heading: heading, pitch: pitch, duration: duration, curve: curve, over: over) }
+    }
+
+    /// North up and flat, as the web's button has it.
+    func straighten() {
+        moves += 1
+        endFollowing()
+        viewChosen = true
+        run { $0.straighten() }
     }
 
     /// Between looking straight down and across the land.
