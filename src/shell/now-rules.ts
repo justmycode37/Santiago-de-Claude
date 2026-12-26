@@ -62,7 +62,7 @@ export function hereNote(known: boolean, place: Place, { rough, sought, online }
 export type NowNote = { why: 'old' | 'offline' | 'failed'; asked: number };
 export type NowShown = { says: 'finding' | 'notFound' | 'rough' | 'searching' | 'noWay' | 'offline' | 'failed' } | { says: 'option'; option: NowOption; i: number; note: NowNote | null; dim: boolean };
 const SHOWN_FRESH_S = 180, FAR_M = 1000;
-/** `asked`: when the answer came, and `from` where it was asked; `failed`: the last try had none; `here`: known well enough. */
+/** `asked`: when the answer came, and `from` where it was asked; `failed`: it is said that the last tries had none; `here`: known well enough. */
 export function shownOf(options: readonly NowOption[], { asked, from, failed = false, here, place = { is: 'looking' }, online = true, now }:
 { asked: number | null; from: LngLat | null; failed?: boolean; here: LngLat | null; place?: Place; online?: boolean; now: number }): NowShown {
   const unknown: NowShown = { says: place.is === 'rough' ? 'rough' : place.is === 'missing' ? 'notFound' : 'finding' };
@@ -76,6 +76,39 @@ export function shownOf(options: readonly NowOption[], { asked, from, failed = f
   if (!online) return { says: 'offline' };
   if (!here) return unknown;
   return { says: failed ? 'failed' : asked != null && !options.length && away <= MOVED_M ? 'noWay' : 'searching' };
+}
+
+// A question without an answer
+/** The pauses before it is asked again by itself, and at how many failures in a row that is said. Then the page's usual rhythm. */
+const RETRY_S = [2, 6], SAID_AT = 2;
+/** The questions of a page by id. A first failure is no news: a page that stood still for a moment also misses an answer that had come.
+    `passes`: may it be another answer in a moment (a refusal stays one). `secs`: a clock that only runs forward. */
+export function questions({ secs, passes }: { secs: () => number; passes: (e: unknown) => boolean }) {
+  const all = new Map<string, { turn: number; failed: number; again: number }>();
+  const of = (id: string) => all.get(id) ?? all.set(id, { turn: 0, failed: 0, again: Infinity }).get(id)!;
+  return {
+    /** The answer; null: none, or a newer question was asked meanwhile. */
+    async ask<T>(id: string, question: () => Promise<T>): Promise<{ answer: T } | null> {
+      const q = of(id), turn = ++q.turn;
+      q.again = Infinity;
+      try {
+        const answer = await question();
+        return turn === q.turn && all.get(id) === q ? ((q.failed = 0), { answer }) : null;
+      } catch (e) {
+        if (turn !== q.turn) return null;
+        q.failed = passes(e) ? q.failed + 1 : Math.max(q.failed + 1, SAID_AT);
+        q.again = passes(e) && q.failed <= RETRY_S.length ? secs() + RETRY_S[q.failed - 1] : Infinity;
+        return null;
+      }
+    },
+    isFailing: (id: string) => !!all.get(id)?.failed,
+    /** Without a connection there is nothing to wait for. */
+    isSaid: (id: string, online = true) => { const n = all.get(id)?.failed ?? 0; return n >= SAID_AT || (n > 0 && !online); },
+    isDue: (id: string) => (all.get(id)?.again ?? Infinity) <= secs(),
+    /** Seconds until the first of them is asked again. */
+    next: (ids: readonly string[]) => Math.max(0, Math.min(...ids.map((id) => all.get(id)?.again ?? Infinity)) - secs()),
+    forget: (id?: string) => { if (id == null) all.clear(); else all.delete(id); },
+  };
 }
 
 // The last answers, kept for when there is no connection

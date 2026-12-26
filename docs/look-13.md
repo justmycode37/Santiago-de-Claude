@@ -63,6 +63,8 @@ while your place is looked for, else every 15 s). It rests while the page is not
 - `now-cards.ts`: the cards. One plan a card, side by side, again after 90 s, when all of them have gone or 200 m further on.
 - `now-here.ts`: the boards of the three stops nearest to you, every 30 s. Rows are kept by service, and what is read stays
   where it is on the screen (`steady()` in `now-bits.ts`).
+- A card or a board without an answer waits on and is asked again after 2 s, then after 6 s (`questions()` in `now-rules.ts`);
+  the second failure in a row is said. A refusal is said at once. Nothing is asked again while the page is hidden or offline.
 - `now-swipe.ts` (touch), `now-menu.ts` (right click, long press), `P` and Delete on the card under the mouse or the focus.
   A swipe that begins within 24 px of either edge of the window is left to the browser, for Back and Forward.
 - `now-way.ts`: on a desktop the card's way on the map beside it, after the mouse has rested on the card.

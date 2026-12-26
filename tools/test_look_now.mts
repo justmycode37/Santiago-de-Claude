@@ -7,7 +7,7 @@ import type { BoardDeparture } from '../src/engine-departures.ts';
 import { SAVED_JOURNEYS, SAVED_PLACES, type SavedPlace } from '../src/saved-places.ts';
 import { SEARCH_HISTORY, type HistoryEntry, type HistoryItem, type HistoryPlace } from '../src/search-history.ts';
 import {
-  LOOK_REST_S, LOOK_S, boardNext, boardShown, cleanAnswers, hereLook, hereNote, isDue, isGoodFix, isWalk, lastWaySays, minutesTo, nextOption, nextTick, shownOf, stillGood,
+  LOOK_REST_S, LOOK_S, boardNext, boardShown, cleanAnswers, hereLook, hereNote, isDue, isGoodFix, isWalk, lastWaySays, minutesTo, nextOption, nextTick, questions, shownOf, stillGood,
   type Answer, type Fix, type NearbyBoard, type NowOption, type Place,
 } from '../src/shell/now-rules.ts';
 import { swipeBegins, swipeRules } from '../src/shell/now-swipe.ts';
@@ -205,6 +205,46 @@ test('what is missing is said once', () => {
   const circle: Place = { is: 'rough', at: bern, within: 800 }, note = (p: Place, { known = false, rough = false, sought = false, online = true } = {}) => hereNote(known, p, { rough, sought, online });
   deepEq([note(circle), note(circle, { rough: true }), note({ is: 'missing' }), note({ is: 'missing' }, { sought: true }), note({ is: 'looking' }, { sought: true }), note({ is: 'looking' }, { online: false }), note(circle, { known: true }), note({ is: 'exact' })],
     ['rough', null, 'missing', null, 'finding', null, null, null]);
+});
+
+group('A question without an answer');
+const asking = (answers: (string | Error)[]) => {
+  let t = 100, asked = 0;
+  const q = questions({ secs: () => t, passes: (e) => (e as Error).message !== 'refused' });
+  const ask = () => q.ask('a', async () => { const a = answers[asked++]; if (typeof a === 'string') return a; throw a; });
+  return { q, ask, wait: (s: number) => { t += s; }, asked: () => asked };
+};
+const slow = () => new Error('too slow');
+await testAsync('a first failure is not said, and it is asked again by itself after a pause that grows', async () => {
+  const { q, ask, wait } = asking([slow(), slow(), slow(), 'board']);
+  eq(await ask(), null);
+  deepEq([q.isFailing('a'), q.isSaid('a'), q.isSaid('a', false), q.isDue('a'), q.next(['a'])], [true, false, true, false, 2]);
+  wait(2);
+  deepEq([q.isDue('a'), q.next(['a', 'b'])], [true, 0]);
+  await ask();
+  deepEq([q.isSaid('a'), q.isDue('a'), q.next(['a'])], [true, false, 6]);
+  wait(6);
+  await ask();
+  deepEq([q.isSaid('a'), q.next(['a'])], [true, Infinity], 'then only in the usual rhythm');
+  deepEq(await ask(), { answer: 'board' });
+  deepEq([q.isFailing('a'), q.isSaid('a', false), q.next(['a'])], [false, false, Infinity]);
+});
+await testAsync('a refusal is said at once and not asked again; "Try again" begins anew', async () => {
+  const { q, ask } = asking([new Error('refused'), slow()]);
+  await ask();
+  deepEq([q.isSaid('a'), q.next(['a'])], [true, Infinity]);
+  q.forget('a');
+  await ask();
+  deepEq([q.isSaid('a'), q.next(['a'])], [false, 2]);
+});
+await testAsync('while it is on its way it is not due, and only the newest question counts', async () => {
+  let fail = (_: Error) => {}, t = 0;
+  const q = questions({ secs: () => t, passes: () => true });
+  const old = q.ask('a', () => new Promise<string>((_, no) => { fail = no; }));
+  deepEq([q.isDue('a'), q.next(['a'])], [false, Infinity]);
+  deepEq(await q.ask('a', async () => 'new'), { answer: 'new' });
+  fail(slow());
+  deepEq([await old, q.isFailing('a'), q.next(['a'])], [null, false, Infinity]);
 });
 
 group('From here, and the clock');
