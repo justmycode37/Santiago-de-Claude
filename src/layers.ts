@@ -34,6 +34,7 @@ export function planHistory(atMark: HistoryMark, want: readonly LayerEntry[], fi
   return ops;
 }
 export function arrive(onScreen: readonly LayerEntry[], wasAt: HistoryMark | null, to: HistoryMark): Arrival {
+  if (wasAt?.flat && !to.flat && to.pos > wasAt.pos) return { kind: 'stale', n: to.pos - wasAt.pos }; // (Forward, into what was before all became one step)
   const shared = sharedDepth(onScreen, to.layers);
   if (shared === onScreen.length && shared === to.layers.length) return { kind: 'same' };
   if (shared === to.layers.length) return { kind: 'close', close: onScreen.length - shared };
