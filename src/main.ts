@@ -31,7 +31,7 @@ import * as tripReminders from './app/trip-reminders.ts';
 import * as journeyActions from './app/journey-actions.ts';
 import { sharedIn, sharedPlace, withoutShare, type Shared } from './shared-journey.ts';
 import * as home from './app/home.ts';
-import { lookIs13 } from './shell/look.ts';
+import { LAYERS_OF_13, LAYERS_OF_OLD, lookIs13 } from './shell/look.ts';
 import { keepLookSettings } from './shell/look-settings.ts';
 import { startFrame } from './shell/start.ts';
 import * as lastWayHome from './app/last-way-home.ts';
@@ -226,7 +226,7 @@ window.__openAppLink = (h: string) => { if (h && h !== '#') (([shortcutHash, sho
 const look13 = lookIs13();
 keepLookSettings(look13);
 if (look13) void startFrame();
-LAYERS.start(resumedLayers(), look13 ? undefined : home.start());
+LAYERS.start(resumedLayers(), look13 ? undefined : home.start(), look13 ? LAYERS_OF_OLD : LAYERS_OF_13);
 startResume();
 // The last step: without it src/inline/start-guard.ts says that the page could not start.
 root.setAttribute('data-started', '');
