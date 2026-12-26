@@ -330,10 +330,10 @@ import simd
     struct Sign { float4 at, more; };
     inline float bar(float2 p, float2 a, float2 b) { float2 d = b - a; return length(p - a - d * saturate(dot(p - a, d) / dot(d, d))); }
     inline float3 over(float3 c, float3 on, float a) { return mix(c, on, saturate(a)); }
-    inline float3 signs(float3 c, float2 at, float away, constant int& count, device const Sign* all, bool night, texture2d<float> plate) {
+    inline float3 signs(float3 c, float2 at, float away, constant int& count, device const Sign* marks, bool night, texture2d<float> plate) {
         float3 line = night ? float3(0.898) : float3(0.267), card = night ? float3(0.129) : float3(1), accent = night ? float3(0.396, 0.710, 0.808) : float3(0.090, 0.420, 0.529);
         for (int i = 0; i < count; i++) {
-            Sign s = all[i];
+            Sign s = marks[i];
             float2 d = at - s.at.xy;
             float r = s.at.z;
             if (max(abs(d.x), abs(d.y)) > r + 16) continue;
@@ -363,7 +363,7 @@ import simd
     }
 
     kernel void small(uint2 g [[thread_position_in_grid]], texture2d<float> full [[texture(0)]], depth2d<float> depth [[texture(1)]], texture2d<float, access::write> out [[texture(2)]],
-                      texture2d<float> warm [[texture(3)]], texture2d<float> plate [[texture(4)]], constant Finish& f [[buffer(0)]], constant int& down [[buffer(1)]], constant int& count [[buffer(2)]], device const Sign* all [[buffer(3)]]) {
+                      texture2d<float> warm [[texture(3)]], texture2d<float> plate [[texture(4)]], constant Finish& f [[buffer(0)]], constant int& down [[buffer(1)]], constant int& count [[buffer(2)]], device const Sign* marks [[buffer(3)]]) {
         // (what was drawn beside the picture stays away)
         int2 first = int2((int(full.get_width()) - int(out.get_width()) * down) / 2, 0);
         float2 size = float2(full.get_width(), full.get_height()), middle = (float2(g) + 0.5) * down + float2(first);
@@ -391,7 +391,7 @@ import simd
             float d = length((uv * size - middle) / f.more.w * at.w);
             c += float3(1.0, 0.92, 0.76) * f.more.z * facing * seen * clamp(0.25 + at.w / 60, 0.5, 1.0) * (0.85 * exp(-d * d * 14) + 0.26 * exp(-d * 1.3));
         }
-        if (count > 0) c = signs(c, float2(g) + 0.5, depth.read(uint2(clamp(middle, 0.5, size - 0.5))), count, all, f.more.y > 0, plate);
+        if (count > 0) c = signs(c, float2(g) + 0.5, depth.read(uint2(clamp(middle, 0.5, size - 0.5))), count, marks, f.more.y > 0, plate);
         // (a sky is one long, soft gradient: a grain of one step of ten bits, and there are no steps in it)
         c = saturate(c + (noise(float2(g)) + noise(float2(g) + 47.3) - 1) / 1023);
         out.write(float4(c, 1), g);

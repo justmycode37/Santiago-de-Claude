@@ -21,7 +21,9 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 60
     steps:
+      # (the Macs are often busy for long: what is drawn is the branch as it is once it is this run's turn)
       - uses: actions/checkout@v7
+        with: { ref: "${{ github.ref_name }}" }
       - run: mkdir -p "$HOME/film" && echo "TMPDIR=$HOME/film/" >> "$GITHUB_ENV"
       # (the tool as it was built from the same sources: a run that only moves a camera builds nothing)
       - id: tool

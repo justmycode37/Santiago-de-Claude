@@ -75,12 +75,18 @@ nonisolated struct FilmAxis: Sendable {
         let shops = m.areas.filter { $0.level == -1 && $0.kind == .room && $0.ring.count > 2 && isNear($0.ring) }.map(\.ring)
         // (those the way goes through)
         let walked = floors.filter { f in r.points.contains { $0.level == -1 && isIn($0.xy, f.ring) } || (axis(f.ring[0]).x > -40 && f.ring.count < 8) }
-        let stairs = m.connectors.filter { c in c.line.count > 1 && c.line.contains { $0.level == -1 } && c.line.contains { $0.level == 0 } && c.line.allSatisfy { axis($0.xy).x < w.until } && c.line.contains { p in walked.contains { isIn(p.xy + 0.3 * simd_normalize(c.line[c.line.count / 2].xy - p.xy + SIMD2(1e-6, 0)) , $0.ring) || isIn(p.xy, $0.ring) } || p.level == 0 && isNear([p.xy]) } }
+        func leads(_ c: Station3D.Connector) -> Bool {
+            guard c.line.count > 1, c.line.contains(where: { $0.level == 0 }), c.line.allSatisfy({ axis($0.xy).x < w.until }), let i = c.line.firstIndex(where: { $0.level == -1 }) else { return false }
+            // (a step on from its foot one is in what is open)
+            let foot = c.line[i].xy, before = c.line[i == 0 ? 1 : i - 1].xy, on = foot + simd_normalize(foot - before) * 0.5
+            return walked.contains { isIn(on, $0.ring) }
+        }
+        let stairs = m.connectors.filter(leads)
         func sides(_ c: Station3D.Connector) -> (left: Ring, right: Ring) {
             let p = c.line.map(\.xy), half = max(1, c.width) / 2 + 0.15
             var l: Ring = [], q: Ring = []
             for i in p.indices {
-                let d = simd_normalize(p[min(p.count - 1, i + 1)] - p[max(0, i - 1)] + SIMD2(1e-9, 0)), n = SIMD2(-d.y, d.x) * half
+                let next: SIMD2<Double> = p[min(p.count - 1, i + 1)], last: SIMD2<Double> = p[max(0, i - 1)], d = simd_normalize(next - last), n = SIMD2<Double>(-d.y, d.x) * half
                 l.append(p[i] + n); q.append(p[i] - n)
             }
             return (l, q)
@@ -93,9 +99,10 @@ nonisolated struct FilmAxis: Sendable {
         func put(_ p: SIMD3<Double>, _ t: Tone) { out.append(SIMD4(Float(p.x), Float(p.y), Float(p.z - w.top), t.rawValue)) }
         func quad(_ a: SIMD3<Double>, _ b: SIMD3<Double>, _ c: SIMD3<Double>, _ d: SIMD3<Double>, _ t: Tone) { for p in [a, b, c, a, c, d] { put(p, t) } }
         func ears(_ given: Ring) -> [Ring] {
-            var r = given.enumerated().filter { simd_distance($0.element, given[($0.offset + 1) % given.count]) > 1e-4 }.map(\.element), out: [Ring] = []
+            var r = given.indices.filter { simd_distance(given[$0], given[($0 + 1) % given.count]) > 1e-4 }.map { given[$0] }, out: [Ring] = []
             func cross(_ a: SIMD2<Double>, _ b: SIMD2<Double>, _ c: SIMD2<Double>) -> Double { (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x) }
-            let area = zip(r, r.dropFirst() + r.prefix(1)).reduce(0) { $0 + $1.0.x * $1.1.y - $1.1.x * $1.0.y }
+            var area = 0.0
+            for (a, b) in zip(r, r.dropFirst() + r.prefix(1)) { area += a.x * b.y - b.x * a.y }
             if area < 0 { r.reverse() }
             while r.count > 3 {
                 var found = false
@@ -155,16 +162,16 @@ nonisolated struct FilmAxis: Sendable {
                 func p(_ k: Double) -> (SIMD2<Double>, SIMD2<Double>) { (a.0 + (b.0 - a.0) * k, a.1 + (b.1 - a.1) * k) }
                 if n == 1 { quad(at(a.0, a.2), at(a.1, a.2), at(b.1, b.2), at(b.0, b.2), .tread); continue }
                 for k in 0..<n {
-                    let f = p(Double(k) / Double(n)), g = p(Double(k + 1) / Double(n)), up = a.2 + (b.2 - a.2) * (Double(k) + (b.2 > a.2 ? 1 : 0)) / Double(n), before = up - (b.2 > a.2 ? 1 : -1) * abs(b.2 - a.2) / Double(n)
+                    let f = p(Double(k) / Double(n)), g = p(Double(k + 1) / Double(n)), up = a.2 + (b.2 - a.2) * (Double(k) + (b.2 > a.2 ? 1 : 0)) / Double(n), before = up - abs(b.2 - a.2) / Double(n)
                     quad(at(f.0, up), at(f.1, up), at(g.1, up), at(g.0, up), .tread)
                     let e = b.2 > a.2 ? f : g
-                    quad(at(e.0, min(up, before)), at(e.1, min(up, before)), at(e.1, max(up, before)), at(e.0, max(up, before)), .riser)
+                    quad(at(e.0, before), at(e.1, before), at(e.1, up), at(e.0, up), .riser)
                 }
             }
         }
         // The rooms of the hall, cut at the height of a door.
         for a in m.areas where a.level == 0 && a.kind == .room && a.ring.count > 2 && isNear(a.ring) {
-            let mid = a.ring.reduce(SIMD2(), +) / Double(a.ring.count)
+            let mid = a.ring.reduce(SIMD2<Double>(), +) / Double(a.ring.count)
             guard axis(mid).x < 0, !open.contains(where: { o in isIn(mid, o) || a.ring.contains { isIn($0, o) } }) else { continue }
             let z = top(mid)
             for (p, q) in zip(a.ring, a.ring.dropFirst() + [a.ring[0]]) { quad(at(p, z - 0.5), at(q, z - 0.5), at(q, z + 2.6), at(p, z + 2.6), .block) }
@@ -315,8 +322,8 @@ nonisolated struct FilmAxis: Sendable {
     }
     fragment float4 cutFragment(Out in [[stage_in]], constant View& v [[buffer(0)]]) {
         // floor, wall, shop, slab, tread, riser, rim, block, roof, dark
-        constexpr float3 day[] = {float3(0.93, 0.925, 0.91), float3(0.965), float3(0.76, 0.81, 0.84), float3(0.74, 0.75, 0.76), float3(0.95), float3(0.80), float3(0.50, 0.52, 0.54), float3(0.93), float3(0.70, 0.72, 0.74), float3(0.35)};
-        constexpr float3 night[] = {float3(0.375, 0.365, 0.345), float3(0.33, 0.325, 0.31), float3(0.42, 0.37, 0.31), float3(0.17, 0.175, 0.18), float3(0.42, 0.41, 0.39), float3(0.27, 0.265, 0.26), float3(0.46, 0.48, 0.50), float3(0.20, 0.205, 0.21), float3(0.27, 0.28, 0.29), float3(0.03)};
+        const float3 day[] = {float3(0.93, 0.925, 0.91), float3(0.965), float3(0.76, 0.81, 0.84), float3(0.74, 0.75, 0.76), float3(0.95), float3(0.80), float3(0.50, 0.52, 0.54), float3(0.93), float3(0.70, 0.72, 0.74), float3(0.35)};
+        const float3 night[] = {float3(0.375, 0.365, 0.345), float3(0.33, 0.325, 0.31), float3(0.42, 0.37, 0.31), float3(0.17, 0.175, 0.18), float3(0.42, 0.41, 0.39), float3(0.27, 0.265, 0.26), float3(0.46, 0.48, 0.50), float3(0.20, 0.205, 0.21), float3(0.27, 0.28, 0.29), float3(0.03)};
         float3 n = normalize(cross(dfdx(in.p), dfdy(in.p)));
         if (dot(n, in.p) > 0) n = -n;
         float3 c = v.sun.w > 0 ? night[in.tone] : day[in.tone];
@@ -347,7 +354,7 @@ extension FilmWalk {
                 let q = axis(origin.metres(frame.place(SIMD2(Double(p.x), Double(p.y)))))
                 return q.x > clear[0] && q.x < clear[1] && q.y > clear[2] && q.y < clear[3]
             }
-            func middle(_ p: [SIMD3<Float>]) -> SIMD3<Float> { p.reduce(SIMD3(), +) / Float(max(1, p.count)) }
+            func middle(_ p: [SIMD3<Float>]) -> SIMD3<Float> { p.reduce(SIMD3<Float>(), +) / Float(max(1, p.count)) }
             plan.bodies.removeAll { isIn(middle($0.points)) }
             plan.decks.removeAll { $0.line.contains(where: isIn) }
             plan.masts.removeAll { isIn($0.at) }

@@ -112,7 +112,8 @@ struct TourFilmTests {
         let stations = try StationFile(Data(contentsOf: resources.appending(path: "Stations/stations.bin"))), stops = try? StationFile(Data(contentsOf: resources.appending(path: "Stations/stops.bin")))
         var feeds: [TileFeed] = []
         let walked = plan.shots.first { $0.walk != nil }
-        #expect(walked == nil || plan.shots.allSatisfy { $0.walk != nil }, "a walk is filmed by itself")
+        let without = walked?.walk.map { $0.station + ".slm" }, isAlone = walked == nil || plan.shots.allSatisfy { $0.walk != nil }
+        #expect(isAlone, "a walk is filmed by itself")
         func side(_ size: CGSize, _ scale: Int, room: Int) async -> Side? {
             let feed = TileFeed(folder: URL.cachesDirectory.appending(path: "santiago-tour-film/world"))
             feeds.append(feed)
@@ -132,7 +133,7 @@ struct TourFilmTests {
             return await WorldPicture(size: size, scale: scale, feed: feed) {
                 $0.gpu.arena.limit = 2 << 30
                 $0.add(land)
-                $0.add(LandmarkPart { $0 == walked?.walk.map { "\($0.station).slm" } ? nil : try? Data(contentsOf: resources.appending(path: "Landmarks/\($0)")) })
+                $0.add(LandmarkPart { name in name == without ? nil : try? Data(contentsOf: resources.appending(path: "Landmarks/\(name)")) })
                 let bridges = BridgePart(file: { (try? Data(contentsOf: data.appending(path: "bridges.bin"))).flatMap { BridgeFile($0) } })
                 bridges.isFilm = true
                 $0.add(bridges)
