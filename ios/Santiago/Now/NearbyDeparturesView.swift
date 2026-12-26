@@ -21,9 +21,9 @@ struct NearbyDeparturesView: View {
                     let shown = model.stops.map { ($0, NearbyBoard.shown(model.board($0), failed: $0.failed, every: NearbyDepartures.every, now: now)) }
                     VStack(alignment: .leading, spacing: 12) {
                         ForEach(shown, id: \.0.id) { NearbyStopSection(stop: $0.0.stop, shown: $0.1, now: now, isOnline: app.journeys.isOnline) }
-                    }
-                    if shown.contains(where: \.1.isLacking) {
-                        Button("Try again") { Task { await model.again(near: middle, directory: app.stops) } }.buttonStyle(.pill)
+                        if shown.contains(where: \.1.isLacking) {
+                            Button("Try again") { Task { await model.again(near: middle, directory: app.stops) } }.buttonStyle(.pill)
+                        }
                     }
                 }
             }
