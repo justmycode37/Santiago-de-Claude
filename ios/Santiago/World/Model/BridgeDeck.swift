@@ -242,6 +242,11 @@ nonisolated extension BridgeMesh {
         let n = line.points.count
         // (cut as the one that goes on there is)
         if i == 0 || i == n - 1, case .on(_, let out, _, _, let far, _)? = ends[i == 0 ? 0 : 1] { return (i == 0 ? -out : out, far) }
+        // (its mouth begins as the survey's line runs there: in a bend this one, with fewer points, runs a little otherwise, and one would see between them)
+        if i == 0 || i == n - 1, case .mouth(let m)? = ends[i == 0 ? 0 : 1], let l = m.left.first, let r = m.right.first {
+            let across = Line.way(SIMD2(r.x - l.x, r.y - l.y)), out = SIMD2(-across.y, across.x)
+            return (i == 0 ? -out : out, 1)
+        }
         let p = line.points[i], a = line.points[max(0, i - 1)], b = line.points[min(n - 1, i + 1)]
         if i == 0 { return (Line.way(SIMD2(b.x - p.x, b.y - p.y)), 1) }
         let da = Line.way(SIMD2(p.x - a.x, p.y - a.y))
