@@ -27103,6 +27103,28 @@
         }
       }
     },
+    "More ideas near you": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Weitere Ideen in Ihrer Nähe"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "D’autres idées près de vous"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Altre idee vicino a te"
+          }
+        }
+      }
+    },
     "More ways to meet": {
       "localizations": {
         "de": {
@@ -46839,6 +46861,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Le città storiche in «Esplora», dall’Inventario federale degli insediamenti svizzeri da proteggere."
+          }
+        }
+      }
+    },
+    "The ideas near you are further down.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Ideen in Ihrer Nähe finden Sie weiter unten."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les idées près de vous se trouvent plus bas."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le idee vicino a te sono più in basso."
           }
         }
       }
