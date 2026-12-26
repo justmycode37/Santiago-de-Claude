@@ -4,6 +4,8 @@
 export const LEAST = 3, SLOW_MS = 28, WINDOW = 45, SHARE = 0.3, CALM = 600, PAUSE_MS = 250;
 /** Of the houses' reach and number at each level. */
 export const HOUSES = [1, 0.75, 0.55, 0.4];
+/** Nobody sees the map: away from the desktop, Now and Explore cover all of it (`data-page` … of src/shell/frame.ts), until something of the app needs it. */
+export const isCovered = (d: { page?: string; size?: string; busy?: string }) => !!d.page && d.page !== 'map' && d.size !== 'desktop' && d.busy === undefined;
 /** Counts pictures; `frame(ms)` answers whether the level has changed. */
 export function pacer() {
   let level = 0, seen: boolean[] = [], calm = 0, rises = 1;
