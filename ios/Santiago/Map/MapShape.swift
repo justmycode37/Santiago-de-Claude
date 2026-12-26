@@ -32,6 +32,8 @@ struct MapShape: Identifiable, Equatable {
     var tunnels: [ClosedRange<Double>] = []
     /// What a `.line` goes on: in the world in 3D the bridges for that carry it. `.lines` on a rope are lifts: from near the world has their ropes instead.
     var on = WorldWay.path
+    /// These lifts are closed: in the world in 3D their ropes are paler.
+    var isClosed = false
     /// At which zooms it is there; it comes and goes while the map is moved.
     var zooms = ZoomSpan.all
     /// Within the band, higher on top.
@@ -42,7 +44,7 @@ struct MapShape: Identifiable, Equatable {
     var rank: MapTapRank?
 
     static func == (a: MapShape, b: MapShape) -> Bool {
-        a.id == b.id && a.sameLook(as: b) && a.trim == b.trim && a.tunnels == b.tunnels && a.on == b.on && a.sameHeight(as: b) && a.rank == b.rank && a.sameWay(as: b)
+        a.id == b.id && a.sameLook(as: b) && a.trim == b.trim && a.tunnels == b.tunnels && a.on == b.on && a.isClosed == b.isClosed && a.sameHeight(as: b) && a.rank == b.rank && a.sameWay(as: b)
     }
 
     func sameLook(as b: MapShape) -> Bool {
