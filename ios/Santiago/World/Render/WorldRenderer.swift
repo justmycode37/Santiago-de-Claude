@@ -13,8 +13,8 @@ final class WorldRenderer {
     private(set) var parts: [any WorldPart] = []
     /// Of each of `parts`: as the how manieth it was added, by which they are drawn.
     private var ranks: [Int] = [], added = 0
-    private var waiting: [(rank: Int, part: any WorldPart)] = []
-    /// Parts that are not needed for the first picture: built after the first picture is drawn.
+    private var waiting: [(rank: Int, part: any WorldPart, isFirst: Bool)] = []
+    /// Parts that are not needed for the first picture: built in parallel right after first-picture parts finish.
     private var deferred: [(rank: Int, part: any WorldPart)] = []
     private var anchor = WorldAnchor()
     private(set) var budget = Budget()
@@ -26,10 +26,10 @@ final class WorldRenderer {
     private var last = 0.0
     private var compose: (any MTLRenderPipelineState)?
     /// The parts needed for the first picture (`compose`, land, houses) have their programs.
-    var isFirstBuilt: Bool { compose != nil && firstBuilding == 0 && !waiting.contains(where: \.part.isFirst) }
+    var isFirstBuilt: Bool { compose != nil && firstBuilding == 0 && !waiting.contains(where: \.isFirst) }
     /// Every part has its programs, or was given up.
     var isBuilt: Bool { compose != nil && waiting.isEmpty && deferred.isEmpty && building == 0 }
-    private var building = 0, firstBuilding = 0, firstDrawn = false, restScheduled = false, isHurried = false
+    private var building = 0, firstBuilding = 0, isHurried = false
     private var targets: Targets?
     /// 0 while the flat map is seen, 1 once the world is all there is. (Set here only, and by tests.)
     var blend = 0.0 { didSet { context.isSeen = blend > 0 } }
@@ -129,7 +129,6 @@ final class WorldRenderer {
         builds = []
         waiting = []
         deferred = []
-        restScheduled = false
         context.feed.rest()
     }
 
@@ -150,7 +149,7 @@ final class WorldRenderer {
     func start(room: Int) { let s = budget.strain; budget = Budget(room: room); budget.strain = s }
 
     func add(_ part: any WorldPart) {
-        waiting.append((added, part))
+        waiting.append((added, part, part.isFirst))
         added += 1
         if let g = part as? any WorldGround { context.ground = g }
         if part is any WorldDecks { context.awaitsDecks = true }
@@ -186,14 +185,15 @@ final class WorldRenderer {
     private func buildParts() async {
         let all = waiting
         waiting = []
-        let first = all.filter(\.part.isFirst), rest = all.filter { !$0.part.isFirst }
+        let first = all.filter(\.isFirst), rest = all.filter { !$0.isFirst }
         let now = first.isEmpty ? all : first
-        if !first.isEmpty { deferred.append(contentsOf: rest) }
+        if !first.isEmpty { deferred.append(contentsOf: rest.map { ($0.rank, $0.part) }) }
         building += now.count
         firstBuilding += first.count
         await withTaskGroup(of: Void.self) { group in
-            for (rank, part) in now { group.addTask { await self.build(part, rank) } }
+            for entry in now { group.addTask { await self.build(entry.part, entry.rank, isFirst: entry.isFirst) } }
         }
+        guard !Task.isCancelled else { return }
         WorldStages.reach("first built", isFirstBuilt)
         wantsFrame()
         if deferred.isEmpty {
@@ -203,24 +203,10 @@ final class WorldRenderer {
         }
     }
 
-    /// Starts deferred parts once first-picture parts are ready: immediately when not fading, behind another page, or
-    /// right after the first 3D frame has drawn; otherwise after a short beat so `tBuilt` never stalls behind network tiles.
+    /// Starts deferred parts in parallel as soon as first-picture parts (`compose` + `isFirst`) are ready.
     private func maybeStartRest() {
         guard isFirstBuilt, !deferred.isEmpty else { return }
-        if !fades || firstDrawn || isBehind {
-            startRest()
-            return
-        }
-        // If land is already ready, `prepare()` will draw the first 3D frame on the next tick and call `startRest()`.
-        // If `prepare()` sees no land yet, it calls `startRest()` right after `LandPart.prepare()` queues tile fetches.
-        // This short fallback covers flat maps or headless callers where `prepare()` is not invoked.
-        guard !restScheduled else { return }
-        restScheduled = true
-        builds.append(Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(50))
-            guard !Task.isCancelled else { return }
-            self?.startRest()
-        })
+        startRest()
     }
 
     /// Builds all deferred parts in parallel and inserts them together in one go so they fade in softly without popping in
@@ -229,7 +215,6 @@ final class WorldRenderer {
         guard !deferred.isEmpty else { return }
         let rest = deferred
         deferred = []
-        restScheduled = false
         let hadDecks = rest.contains { $0.part is any WorldDecks }
         building += rest.count
         let task = Task(priority: isHurried ? .userInitiated : nil) { [weak self] in
@@ -287,9 +272,8 @@ final class WorldRenderer {
         builds = []
     }
 
-    private func build(_ part: any WorldPart, _ rank: Int) async {
+    private func build(_ part: any WorldPart, _ rank: Int, isFirst: Bool) async {
         let mark = signposts.beginInterval("build", "\(String(describing: type(of: part)), privacy: .public)")
-        let isFirst = part.isFirst
         defer {
             building -= 1
             if isFirst { firstBuilding -= 1 }
@@ -415,11 +399,7 @@ final class WorldRenderer {
         sight.before(commands)
         // (also while the flat map waits for them: only what is copied is there, and without that the wait would always be the longest)
         for p in parts { p.before(commands, frame, context) }
-        guard blend > 0, let targets = targets(pixels) else {
-            if isFirstBuilt, !deferred.isEmpty { startRest() }
-            follow(again || !settled)
-            return
-        }
+        guard blend > 0, let targets = targets(pixels) else { follow(again || !settled); return }
 
         let q = Float(context.quality.resolution), used = SIMD2<Float>((SIMD2<Float>(pixels) * q).rounded(.up))
         part = used / SIMD2<Float>(pixels)
@@ -449,10 +429,6 @@ final class WorldRenderer {
         }
         e.endEncoding()
         drawn = true
-        if !firstDrawn {
-            firstDrawn = true
-            if isFirstBuilt, !deferred.isEmpty { startRest() }
-        }
         // (as the budget counts them; a frame that took in tiles is late for the traveller all the same)
         watch?.frame(began, interval: step > 0 && !hadTime && blend == 1 && began - cameAt > 1 ? step : nil, due: due, budget: budget, lost: gpu.ring.failures, feed: context.feed, isWhole: blend == 1)
         if budget.isLow { context.soon(0.3) }

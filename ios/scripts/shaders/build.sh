@@ -28,15 +28,22 @@ trap 'rm -rf "$work"' EXIT
 "$here/extract.sh" "$work/src"
 
 std="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["languageStandard"])' "$work/src/index.json")"
+pack_min="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["minimumIOS"])' "$work/src/index.json")"
+if [ "$ios_min" != "$pack_min" ]; then
+  echo "error: project.yml deploymentTarget.iOS ($ios_min) != WorldShaderPack.minimumIOS ($pack_min)" >&2
+  exit 1
+fi
 
-# Prefer `-fmath-mode=fast` (matches `MTLCompileOptions.mathMode = .fast`), falling back to `-ffast-math` if older.
-math_flag="-fmath-mode=fast"
+# Match `WorldShaderPack.compileOptions()` exactly (`mathMode = .fast`, `mathFloatingPointFunctions = .fast`).
+# Fail loudly if the Metal compiler refuses these flags instead of silently switching flags.
+math_flags=(-fmetal-math-mode=fast -fmetal-math-fp32-functions=fast)
 printf '#include <metal_stdlib>\nusing namespace metal;\nkernel void _probe() {}\n' > "$work/probe.metal"
-if ! xcrun -sdk iphoneos metal -c -std="$std" "$math_flag" -mios-version-min="$ios_min" "$work/probe.metal" -o "$work/probe.air" 2>/dev/null; then
-  math_flag="-ffast-math"
+if ! xcrun -sdk iphoneos metal -c -std="$std" "${math_flags[@]}" -mios-version-min="$ios_min" "$work/probe.metal" -o "$work/probe.air"; then
+  echo "error: Metal compiler refused required flags: -std=$std ${math_flags[*]} -mios-version-min=$ios_min" >&2
+  exit 1
 fi
 echo "Metal compiler: $(xcrun -sdk iphoneos metal --version | head -1)"
-echo "Options: -std=$std $math_flag iOS>=$ios_min"
+echo "Options: -std=$std ${math_flags[*]} iOS>=$ios_min"
 
 for sdk in iphoneos iphonesimulator; do
   mkdir -p "$dest/$sdk" "$work/air/$sdk"
@@ -49,7 +56,7 @@ for sdk in iphoneos iphonesimulator; do
   while IFS=$'\t' read -r name hash file; do
     air="$work/air/$sdk/$name.air"
     out="$dest/$sdk/$hash.$sdk.metallib"
-    xcrun -sdk "$sdk" metal -c -std="$std" "$math_flag" "$min_flag" "$work/src/$file" -o "$air"
+    xcrun -sdk "$sdk" metal -c -std="$std" "${math_flags[@]}" "$min_flag" "$work/src/$file" -o "$air"
     xcrun -sdk "$sdk" metallib "$air" -o "$out"
     printf '  %-16s %-10s %7d B  %s\n' "$sdk" "$name" "$(wc -c < "$out")" "$(basename "$out")"
   done < <(python3 -c '

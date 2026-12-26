@@ -43,6 +43,8 @@ struct WorldShaderPackTests {
         let withMacro = WorldShaderPack.compileOptions()
         withMacro.preprocessorMacros = ["TEST_FLAG": NSNumber(value: 1)]
         #expect(WorldShaderPack.hash(common: WorldShaders.common, source: LineShader.source, options: withMacro) != base)
+
+        #expect(WorldShaderPack.hash(common: WorldShaders.common, source: LineShader.source, options: baseOptions, minimumIOS: "27.0") != base)
     }
 
     /// A ready-made library is taken when its hash is in the pack.
@@ -68,6 +70,9 @@ struct WorldShaderPackTests {
 
         let source = LineShader.source
         let key = WorldShaderPack.hash(common: WorldShaders.common, source: source)
+        let plainURL = dir.appending(path: "\(key).metallib")
+        try Data("MTLB".utf8).write(to: plainURL)
+        #expect(WorldShaderPack.url(for: key, from: .directory(dir, platform: "macosx")) == nil, "platform-unqualified .metallib must be ignored")
         let stubURL = dir.appending(path: WorldShaderPack.fileName(hash: key, platform: "macosx"))
         try Data("MTLB".utf8).write(to: stubURL)
 
@@ -265,5 +270,122 @@ struct WorldShaderPackTests {
         #expect(!r.context.awaitsDecks && r.context.decks === decks)
         let names = r.parts.compactMap { ($0 as? Tracked)?.name ?? ($0 as? TrackedDecks)?.name }
         #expect(names == ["land", "bridges", "houses", "names"])
+    }
+
+    /// MUST #1: a part whose `isFirst` flips after its initial read (both true->false and false->true, e.g. `LinePart`
+    /// when journey lines arrive or clear between `add`, split, and `build`) must not wedge `firstBuilding` or block the world.
+    @Test func flippingIsFirstStillBuildsWorld() async throws {
+        final class Flipping: WorldPart {
+            let name: String
+            private let initial: Bool
+            private(set) var reads = 0
+            var isFirst: Bool {
+                reads += 1
+                return reads == 1 ? initial : !initial
+            }
+            init(_ name: String, isFirst: Bool) { (self.name, self.initial) = (name, isFirst) }
+            func build(_ gpu: WorldGPU) async throws {
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            func prepare(_ f: WorldFrame, _ w: WorldContext) -> Bool { false }
+            func encode(_ pass: WorldPass, _ e: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ world: WorldContext) {}
+        }
+
+        let device = try #require(MTLCreateSystemDefaultDevice())
+        let r = try #require(WorldRenderer(device: device, feed: TileFeed(folder: FileManager.default.temporaryDirectory.appending(path: "flip-\(UUID())"))))
+        r.fades = false
+        let flipsOff = Flipping("linesOff", isFirst: true)
+        let flipsOn = Flipping("linesOn", isFirst: false)
+        r.add(flipsOff)
+        r.add(flipsOn)
+
+        for _ in 0..<500 where !r.isBuilt { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(r.isFirstBuilt && r.isBuilt, "flipping isFirst must not wedge firstBuilding")
+        #expect(flipsOff.reads == 1 && flipsOn.reads == 1, "isFirst must be read once per part")
+        #expect(r.parts.compactMap { ($0 as? Flipping)?.name } == ["linesOff", "linesOn"])
+    }
+
+    /// MUST #2a: damaged bytes or an empty opened library under the matching hash fall back to compiling source text.
+    @Test func damagedOrEmptyPackLibraryFallsBackToSourceText() async throws {
+        let device = try #require(MTLCreateSystemDefaultDevice())
+        let dir = FileManager.default.temporaryDirectory.appending(path: "shader-damaged-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+
+        let source = LineShader.source
+        let key = WorldShaderPack.hash(common: WorldShaders.common, source: source)
+        let path = dir.appending(path: WorldShaderPack.fileName(hash: key))
+        try Data("MTLB-damaged-garbage-bytes".utf8).write(to: path)
+
+        // Damaged bytes on disk -> falls back to compiling text.
+        let gpuDamaged = try #require(WorldGPU(device))
+        gpuDamaged.shaderPack = .directory(dir)
+        let libFromText = try await gpuDamaged.library(source)
+        #expect(gpuDamaged.loaded.precompiled == 0 && gpuDamaged.loaded.compiled == 1)
+        #expect(Set(libFromText.functionNames) == Set(["lineVertex", "lineFragment"]))
+
+        // Opened library with empty functionNames -> rejected and falls back to compiling text.
+        let emptyLib = try await device.makeLibrary(source: "", options: nil)
+        try #require(emptyLib.functionNames.isEmpty)
+        let hit = try await WorldShaderPack.load(device: device, common: WorldShaders.common, source: source, from: .directory(dir)) { _ in emptyLib }
+        #expect(!hit.isPrecompiled, "empty library from pack must be rejected in favor of text fallback")
+        #expect(Set(hit.library.functionNames) == Set(["lineVertex", "lineFragment"]))
+    }
+
+    /// MUST #2b: an opened pack library that lacks the requested shader function triggers one text-compilation retry in `WorldGPU.pipeline`.
+    @Test func packLibraryMissingFunctionFallsBackToSourceText() async throws {
+        let device = try #require(MTLCreateSystemDefaultDevice())
+        let dir = FileManager.default.temporaryDirectory.appending(path: "shader-missing-fn-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+
+        let source = LineShader.source
+        let key = WorldShaderPack.hash(common: WorldShaders.common, source: source)
+        try Data("MTLBxxxx".utf8).write(to: dir.appending(path: WorldShaderPack.fileName(hash: key)))
+
+        // Valid non-empty library for a DIFFERENT shader (lacks lineVertex / lineFragment).
+        let wrongLib = try await device.makeLibrary(source: WorldShaders.common + NameShader.source, options: WorldShaderPack.compileOptions())
+        try #require(!wrongLib.functionNames.isEmpty && wrongLib.makeFunction(name: "lineVertex") == nil)
+
+        let gpu = try #require(WorldGPU(device))
+        gpu.shaderPack = .directory(dir)
+        gpu.openShaderPack = { _ in wrongLib }
+
+        let lib = try await gpu.library(source)
+        #expect(gpu.loaded.precompiled == 1 && gpu.loaded.compiled == 0)
+        let pso = try await gpu.pipeline(lib, "lineVertex", "lineFragment", blend: .over)
+        #expect(pso.label == "lineFragment")
+        #expect(gpu.loaded.compiled == 1)
+    }
+
+    /// SHOULD #6: when a deferred `WorldDecks` part fails to build while a first-picture part is present,
+    /// `awaitsDecks` is still cleared and the remaining healthy parts finish and enter `parts`.
+    @Test func failingDeferredDecksClearsAwaitsDecksAndBuildsRest() async throws {
+        final class Good: WorldPart {
+            let name: String, isFirst: Bool
+            init(_ name: String, isFirst: Bool) { (self.name, self.isFirst) = (name, isFirst) }
+            func prepare(_ f: WorldFrame, _ w: WorldContext) -> Bool { false }
+            func encode(_ pass: WorldPass, _ e: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ world: WorldContext) {}
+        }
+        final class BrokenDecks: WorldPart, WorldDecks {
+            func build(_ gpu: WorldGPU) async throws { throw CocoaError(.featureUnsupported) }
+            func prepare(_ f: WorldFrame, _ w: WorldContext) -> Bool { false }
+            func encode(_ pass: WorldPass, _ e: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ world: WorldContext) {}
+            func deck(at p: CLLocationCoordinate2D, toward: SIMD2<Double>, on way: WorldWay) -> (height: Double, before: Float)? { nil }
+        }
+
+        let device = try #require(MTLCreateSystemDefaultDevice())
+        let r = try #require(WorldRenderer(device: device, feed: TileFeed(folder: FileManager.default.temporaryDirectory.appending(path: "broken-decks-\(UUID())"))))
+        r.fades = false
+        r.add(Good("land", isFirst: true))
+        r.add(BrokenDecks())
+        r.add(Good("names", isFirst: false))
+        #expect(r.context.awaitsDecks && r.context.decks == nil)
+
+        for _ in 0..<2000 where !r.isBuilt { try await Task.sleep(for: .milliseconds(2)) }
+        #expect(r.isFirstBuilt && r.isBuilt)
+        #expect(!r.context.awaitsDecks && r.context.decks == nil)
+        #expect(r.troubles.count == 1)
+        #expect(r.parts.compactMap { ($0 as? Good)?.name } == ["land", "names"])
     }
 }

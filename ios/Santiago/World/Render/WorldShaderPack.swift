@@ -24,9 +24,10 @@ enum WorldShaderPack {
         case none
     }
 
-    /// The Metal language standard shared by offline compilation (`-std=metal3.2`) and runtime fallback.
+    /// The Metal language standard and minimum iOS deployment target shared by offline compilation and runtime hashing.
     nonisolated static let languageVersion: MTLLanguageVersion = .version3_2
     nonisolated static let languageStandard = "metal3.2"
+    nonisolated static let minimumIOS = "26.0"
 
     /// Target SDK name whose `.metallib` format matches this runtime.
     nonisolated static var platform: String {
@@ -76,14 +77,15 @@ enum WorldShaderPack {
         return options
     }
 
-    /// Lowercase SHA-256 hex of the full MSL source plus every compile option and the language version.
-    nonisolated static func hash(fullSource: String, options: MTLCompileOptions = compileOptions()) -> String {
+    /// Lowercase SHA-256 hex of the full MSL source plus every compile option, language version, and minimum iOS version.
+    nonisolated static func hash(fullSource: String, options: MTLCompileOptions = compileOptions(), minimumIOS: String = Self.minimumIOS) -> String {
         var hasher = SHA256()
         func feed(_ text: String) {
             hasher.update(data: Data(text.utf8))
             hasher.update(data: Data([0]))
         }
         feed("santiago-metallib-v1")
+        feed("ios=\(minimumIOS)")
         feed("lang=\(options.languageVersion.rawValue)")
         feed("math=\(options.mathMode.rawValue)")
         feed("fp=\(options.mathFloatingPointFunctions.rawValue)")
@@ -98,8 +100,8 @@ enum WorldShaderPack {
         return hasher.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
-    nonisolated static func hash(common: String, source: String, options: MTLCompileOptions = compileOptions()) -> String {
-        hash(fullSource: common + source, options: options)
+    nonisolated static func hash(common: String, source: String, options: MTLCompileOptions = compileOptions(), minimumIOS: String = Self.minimumIOS) -> String {
+        hash(fullSource: common + source, options: options, minimumIOS: minimumIOS)
     }
 
     /// Filename of a library for a given hash and platform.
@@ -117,8 +119,6 @@ enum WorldShaderPack {
             if FileManager.default.fileExists(atPath: specific.path) { return specific }
             let nested = dir.appending(path: platform).appending(path: fileName(hash: hash, platform: platform))
             if FileManager.default.fileExists(atPath: nested.path) { return nested }
-            let plain = dir.appending(path: "\(hash).metallib")
-            if FileManager.default.fileExists(atPath: plain.path) { return plain }
             return nil
         case let .bundle(bundle, platform):
             let stem = "\(hash).\(platform)"
@@ -187,7 +187,7 @@ enum WorldShaderPack {
         let key = hash(fullSource: full, options: options)
         if let url = url(for: key, from: location) {
             let opened = open != nil ? (try? open!(url)) : (try? device.makeLibrary(URL: url))
-            if let library = opened {
+            if let library = opened, !library.functionNames.isEmpty {
                 #if DEBUG
                 return (library, true, Double(DispatchTime.now().uptimeNanoseconds - began) / 1e9)
                 #else

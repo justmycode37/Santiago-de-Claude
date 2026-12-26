@@ -27,6 +27,10 @@ final class WorldGPU {
 
     /// What is being made or was, by its text: the stations and the stops are drawn with the same programs. Until all parts are built (`allIsBuilt`).
     private var libraries: [String: Task<any MTLLibrary, any Error>] = [:], pipelines: [Program: Task<any MTLRenderPipelineState, any Error>] = [:]
+    /// Source text for libraries opened from the precompiled pack, so `make` can fall back to compiling text once if a function or pipeline fails.
+    private var packSources: [ObjectIdentifier: String] = [:]
+    /// Deduplicated text-compiled fallback tasks if a precompiled library fails pipeline creation.
+    private var textLibraries: [String: Task<any MTLLibrary, any Error>] = [:]
     private struct Program: Hashable { var library: ObjectIdentifier, vertex: String, fragment: String, blend: Blend, into: Picture, isSilent: Bool }
     /// How many libraries and programs were made, for the tests.
     private(set) var made = (libraries: 0, pipelines: 0)
@@ -34,10 +38,12 @@ final class WorldGPU {
     private(set) var loaded = (precompiled: 0, compiled: 0)
     /// Where `library(_:)` looks for precompiled `.metallib` files; overridden in tests.
     var shaderPack: WorldShaderPack.Location = .bundle(.main)
+    /// Optional hook replacing `device.makeLibrary(URL:)` when opening a pack file; overridden in tests.
+    var openShaderPack: (@Sendable (URL) throws -> any MTLLibrary)?
     /// Optional hook called on each new library request, for tests verifying `WorldShaderPack.catalog` coverage.
     var onLibrary: ((String) -> Void)?
     /// Nobody asks for a program again: the text and what was read from it go.
-    func allIsBuilt() { (libraries, pipelines) = ([:], [:]) }
+    func allIsBuilt() { (libraries, pipelines, packSources, textLibraries) = ([:], [:], [:], [:]) }
 
     /// The programs in `source`, which may use all of `WorldShaders.common`.
     func library(_ source: String) async throws -> any MTLLibrary {
@@ -46,12 +52,12 @@ final class WorldGPU {
         if let l = libraries[source] { return try await l.value }
         made.libraries += 1
         onLibrary?(source)
-        let device = self.device, common = WorldShaders.common, pack = shaderPack
+        let device = self.device, common = WorldShaders.common, pack = shaderPack, openPack = openShaderPack
         #if DEBUG
         let label = WorldShaderPack.name(for: source) ?? String(WorldShaderPack.hash(common: common, source: source).prefix(8))
         #endif
         let task = Task { [weak self] in
-            let result = try await WorldShaderPack.load(device: device, common: common, source: source, from: pack)
+            let result = try await WorldShaderPack.load(device: device, common: common, source: source, from: pack, open: openPack)
             #if DEBUG
             let ms = result.seconds * 1000
             let from = result.isPrecompiled ? "pack" : "text"
@@ -59,9 +65,37 @@ final class WorldGPU {
                 "shader \(label, privacy: .public): \(from, privacy: .public) \(ms, format: .fixed(precision: 1), privacy: .public) ms"
             )
             #endif
-            if result.isPrecompiled { self?.loaded.precompiled += 1 } else { self?.loaded.compiled += 1 }
+            if result.isPrecompiled {
+                self?.loaded.precompiled += 1
+                self?.packSources[ObjectIdentifier(result.library)] = source
+            } else {
+                self?.loaded.compiled += 1
+            }
             return result.library
         }
+        libraries[source] = task
+        return try await task.value
+    }
+
+    private func compiledLibrary(_ source: String) async throws -> any MTLLibrary {
+        try Task.checkCancellation()
+        if let existing = textLibraries[source] { return try await existing.value }
+        let device = self.device, common = WorldShaders.common
+        #if DEBUG
+        let label = WorldShaderPack.name(for: source) ?? String(WorldShaderPack.hash(common: common, source: source).prefix(8))
+        #endif
+        let task = Task { [weak self] in
+            let result = try await WorldShaderPack.load(device: device, common: common, source: source, from: .none)
+            #if DEBUG
+            let ms = result.seconds * 1000
+            Logger(subsystem: "app.omniroute.santiago", category: "World").notice(
+                "shader \(label, privacy: .public): text \(ms, format: .fixed(precision: 1), privacy: .public) ms"
+            )
+            #endif
+            self?.loaded.compiled += 1
+            return result.library
+        }
+        textLibraries[source] = task
         libraries[source] = task
         return try await task.value
     }
@@ -85,6 +119,16 @@ final class WorldGPU {
 
     private func make(_ library: any MTLLibrary, _ vertex: String, _ fragment: String, _ blend: Blend, _ into: Picture, _ isSilent: Bool, _ values: MTLFunctionConstantValues?) async throws -> any MTLRenderPipelineState {
         made.pipelines += 1
+        do {
+            return try await buildPipeline(library, vertex, fragment, blend, into, isSilent, values)
+        } catch {
+            guard !Task.isCancelled, let source = packSources[ObjectIdentifier(library)] else { throw error }
+            let fallback = try await compiledLibrary(source)
+            return try await buildPipeline(fallback, vertex, fragment, blend, into, isSilent, values)
+        }
+    }
+
+    private func buildPipeline(_ library: any MTLLibrary, _ vertex: String, _ fragment: String, _ blend: Blend, _ into: Picture, _ isSilent: Bool, _ values: MTLFunctionConstantValues?) async throws -> any MTLRenderPipelineState {
         let d = MTLRenderPipelineDescriptor()
         d.label = fragment
         d.vertexFunction = try values.map { try library.makeFunction(name: vertex, constantValues: $0) } ?? library.makeFunction(name: vertex)

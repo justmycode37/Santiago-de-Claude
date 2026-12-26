@@ -1,9 +1,11 @@
 #!/bin/bash
 # Compiles the app's own Swift shader sources on macOS (without copying any text) and dumps each shader's exact MSL
 # text (with string interpolation evaluated) plus its `WorldShaderPack` SHA-256 hash into `<out-dir>/index.json`.
-# Usage: ios/scripts/shaders/extract.sh <out-dir>
+# Usage:
+#   ios/scripts/shaders/extract.sh <out-dir>
+#   ios/scripts/shaders/extract.sh --check <shaders-dir> <project-yml>
 set -euo pipefail
-out="${1:?usage: extract.sh <out-dir>}"
+[ $# -ge 1 ] || { echo "usage: extract.sh <out-dir> | extract.sh --check <shaders-dir> <project-yml>" >&2; exit 2; }
 here="$(cd "$(dirname "$0")" && pwd)"
 ios="$(cd "$here/../.." && pwd)"
 S="$ios/Santiago"
@@ -75,5 +77,4 @@ if [ ! -x "$bin" ]; then
   mv -f "$tmp" "$bin"
 fi
 
-mkdir -p "$out"
-"$bin" "$out"
+"$bin" "$@"

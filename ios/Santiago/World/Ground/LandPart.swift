@@ -61,16 +61,13 @@ final class LandPart: WorldPart, WorldGround {
         async let indexWarm: ()? = WorldIndex.app?.warm()
         async let gpuVersion = LandStore.resolvedGPUVersion()
         async let styleHashes = GroundMaker.resolvedStyleHashes()
-        async let program = Self.makePipeline(gpu)
+        let library = try await gpu.library(GroundShader.source + LandShader.source)
+        async let program = gpu.pipeline(library, "landVertex", "landFragment")
         try picture.build(gpu)
         pipeline = try await program
         _ = await indexWarm
         landGPUVersion = await gpuVersion
         picture.configure(styleHashes: await styleHashes)
-    }
-
-    private static func makePipeline(_ gpu: WorldGPU) async throws -> any MTLRenderPipelineState {
-        try await gpu.pipeline(try await gpu.library(GroundShader.source + LandShader.source), "landVertex", "landFragment")
     }
 
     func prepare(_ frame: WorldFrame, _ world: WorldContext) -> Bool {
