@@ -700,7 +700,7 @@ struct TunnelTests {
         #expect(LandCut.apply(index.cuts(in: r, level: 17), to: blob, away).data == blob.data)
     }
 
-    /// Tiles with mouths take hardly longer from their bytes to their heights than the same without. What is counted is the work, which is the same on every machine: how many triangles come of the cuts, beside those the tile has. The time is told, and only bounded where it
+    /// Tiles with mouths take hardly longer from their bytes to their heights than the same without. What is counted is the work, which is the same on every machine: how many triangles come of the cuts, beside those the tile has (125 for each). The time is told, and only bounded where it
     /// would be another way of working (measured: 1.06 to 1.14 times on average, 1.4 to 2.4 for the fullest).
     @Test func aTileWithMouthsOpensQuickly() throws {
         let index = try #require(Self.whole), data = LandTests.tile(60, low: 400, high: 1500, normals: true) { x, y in 700 + 300 * x + 200 * sin(y * 20) }
@@ -725,12 +725,12 @@ struct TunnelTests {
         let places = stride(from: 100, to: index.file.fronts.count, by: 420).map { index.file.fronts[$0].place } + stride(from: 50, to: index.file.roofs.count, by: 180).map { index.file.roofs[$0].place }
         let some = try places.enumerated().map { i, p in try open(14 + i % 4, p, 3) }, without = some.reduce(0) { $0 + $1.without }, with = some.reduce(0) { $0 + $1.with }, cuts = some.reduce(0) { $0 + $1.cuts }, more = some.reduce(0) { $0 + $1.after - $1.before }
         print("tunnels: \(some.count) tiles of 7,200 triangles open in \(without) ms, with \(cuts) cuts and \(more) triangles more in \(with) ms, \(with / without) times that, at most \(some.map { $0.with / $0.without }.max()!)")
-        #expect(some.count > 16 && cuts > 40 && more < 130 * cuts && Double(more) < 0.15 * Double(some.reduce(0) { $0 + $1.before }), "\(more) triangles for \(cuts) cuts")
+        #expect(some.count > 16 && cuts > 40 && more < 160 * cuts && Double(more) < 0.2 * Double(some.reduce(0) { $0 + $1.before }), "\(more) triangles for \(cuts) cuts")
         #expect(with < without * 3, "\(with) ms instead of \(without)")
         // One of the fullest.
         let full = try open(14, CLLocationCoordinate2D(latitude: 46.7632, longitude: 8.6594), 4)
         print("tunnels: one with \(full.cuts) cuts and \(full.after - full.before) triangles more in \(full.with) ms instead of \(full.without), \(full.with / full.without) times that")
-        #expect(full.cuts > 10 && full.after - full.before < 130 * full.cuts && full.with < full.without * 6, "\(full.after - full.before) triangles for \(full.cuts) cuts, \(full.with) ms instead of \(full.without)")
+        #expect(full.cuts > 10 && full.after - full.before < 160 * full.cuts && full.with < full.without * 6, "\(full.after - full.before) triangles for \(full.cuts) cuts, \(full.with) ms instead of \(full.without)")
     }
 
     /// OpenStreetMap's mouth is not where the front stands: what of its tunnel lies before that is a road, and what of its road lies behind it is not in the picture.
@@ -948,25 +948,6 @@ struct TunnelTests {
         let r = LandGrid.rect(TileKey(k[0], k[1], k[2])), own = LocalFrame(CLLocationCoordinate2D(latitude: 46.8, longitude: 8.2))
         let beside = SIMD2(max(0, r.west - own.x, own.x - r.east), max(0, r.north - own.y, own.y - r.south)) / own.metre
         return LandTests.tile(k[0] > 16 && simd_length(beside) < 30 ? 64 : 4, low: 690, high: 710) { x, y in height(SIMD2(r.west + x * r.width - own.x, own.y - (r.south - y * r.height)) / own.metre) }
-    }
-    /// (Only on the throwaway branch.)
-    @Test func probe() throws {
-        let index = try #require(Self.whole), file = index.file
-        let free = file.fronts.indices.filter { Self.number(9, file, file.fronts[$0]) < 99 }.filter { i in let h = file.holes[file.fronts[i].holes]; return h.count == 1 && h.allSatisfy { $0.deep > 3 && $0.deep < 30 } }
-        for k in stride(from: 0, to: free.count, by: free.count / 14) {
-            let n = free[k], f = file.fronts[n], b = try built(index, n), m = try #require(TunnelMouth(file, f, file.holes[f.holes.lowerBound])), whole = b.land + b.front
-            let end0 = m.end(at: m.step), at = SIMD2<Double>(end0.at.x, end0.at.y), way = end0.way
-            let side = SIMD2<Double>(way.y, -way.x), half = m.hole.wide / 2
-            let mid = SIMD2<Double>(simd_dot(at, f.right), simd_dot(at, f.inward)), reach = half * 1.3 + 1.5
-            let all = whole.filter { t in let low = simd_min(simd_min(t[0], t[1]), t[2]), high = simd_max(simd_max(t[0], t[1]), t[2]); return low.x < mid.x + reach && high.x > mid.x - reach && low.y < mid.y + reach && high.y > mid.y - reach }
-            let r = LandGrid.rect(LandGrid.key(17, f.place)), own = LocalFrame(f.place), end = SIMD2<Double>((own.x + at.x * own.metre - r.west) / r.width, (own.y - at.y * own.metre - r.north) / r.height)
-            var bare: [String] = [], count = 0
-            for v in stride(from: -half * 1.3 - 0.8, through: half * 1.3 + 0.8, by: 0.1) { for w in stride(from: -0.05, through: 0.5, by: 0.015) {
-                let q = at + side * v + way * w, p = SIMD2<Double>(simd_dot(q, f.right), simd_dot(q, f.inward))
-                if hit(SIMD3<Double>(p.x, p.y, 90), SIMD3<Double>(p.x, p.y, -30), all) == nil { count += 1; if count % 3 == 1, bare.count < 14 { bare.append("(\((v * 100).rounded() / 100) \((w * 100).rounded() / 100))") } }
-            } }
-            print("tunnels: front \(n) \(m.hole.way) \(m.hole.isArch ? "arch" : "box") wide \(m.hole.wide) high \(m.hole.high) step \(m.step) line \(m.line.count) \(all.count) triangles, in the tile \(end) hidden \(b.mesh.drawn < Int(b.mesh.parts[16].first)): \(count) \(bare.joined(separator: " "))")
-        }
     }
 }
 

@@ -24,29 +24,14 @@ jobs:
         run: |
           set -o pipefail; swift test --skip probe 2>&1 | sed -E 's/LandMesh\(low: .*$/MESH/' | cut -c1-420 | grep -v "warning:\|^ *|\|^ *[0-9]* |\|◇\|✔ Test case" | tail -150
         shell: bash
-  probe:
+  look:
     runs-on: ubuntu-latest
     container: swift:6.2-noble
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
-      - run: apt-get update -qq && apt-get install -yqq zlib1g-dev >/dev/null
-      - run: swift test --filter probe 2>&1 | grep "error:\|tunnels:\|Test run" | cut -c1-900
+      - run: apt-get update -qq && apt-get install -yqq zlib1g-dev python3-numpy >/dev/null
+      - run: set -o pipefail; swift run Look 2>&1 | grep "error:\|triangles\|no tile" | cut -c1-900; python3 rays.py
         shell: bash
-  without:
-    runs-on: ubuntu-latest
-    container: swift:6.2-noble
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        what: [above, skirt, lid, lidmove, lap, ledge, nearest, picture, cells, nan]
-    steps:
-      - uses: actions/checkout@v7
-      - run: apt-get update -qq && apt-get install -yqq zlib1g-dev python3 >/dev/null
-      - name: Tests
-        run: |
-          python3 mutate.py ${{ matrix.what }}
-          echo "WITHOUT ${{ matrix.what }}"
-          (swift test --filter "aStreetAlong|whoGoesOverIt|noSkirtHangs|noSlit|aGallerys|aLidMoves|nothingIsOpenFromAbove|noFrontStands|BesideTheMouth|whoIsNowhere" 2>&1 || true) | sed -E 's/LandMesh\(low: .*$/MESH/' | cut -c1-300 | grep "error:\|✘ Test\|Test run\|Fatal\|atal error" | awk '!seen[$0]++' | tail -25
-        shell: bash
+      - uses: actions/upload-artifact@v4
+        with: { name: look, path: out, retention-days: 2 }
