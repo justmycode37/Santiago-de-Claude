@@ -296,3 +296,38 @@ html.stv-open, html.stv-open body { overflow: hidden; }
 .stv.stv-stepping .stv-floors { opacity: .8; } /* (a phone has no hover to bring them back: .45 left 2.8:1) */
 .stv.stv-stepping .stv-floors:is(:hover, :focus-within, :active) { opacity: 1; }
 .stv.stv-stepping .stv-head .stv-sub { display: none; }
+
+/* The new look: petrol for your way, your platform and your coach, neutrals for all else, as in the iPhone app. What is drawn in 3D: src/station3d-colours.ts */
+:root[data-look] .stv { background: var(--l-ground); --stv-pressed: var(--l-fill); --stv-route: var(--l-accent); --stv-on: var(--l-on-accent); --stv-up: #7A7A7A; --stv-down: #7A7A7A; }
+:root[data-look] .stv-you::before { border-color: #FFFFFF; }
+:root[data-look] .stv-you.unsure::before { background: var(--l-small); }
+:root[data-look] .stv-notice { background: var(--l-fill); color: var(--l-ink); }
+:root[data-look] .stv-notice svg { color: var(--l-warn); }
+:root[data-look] .stv .stv-kind { background: var(--l-fill); color: var(--l-ink); }
+:root[data-look] .stv .stv-step .stv-kind, :root[data-look] .stv .stv-li.on .stv-kind { background: var(--stv-route); color: var(--stv-on); }
+:root[data-look] .stv .stv-chip { color: var(--l-ink); background: var(--l-fill); }
+:root[data-look] .stv .stv-chip .stv-kind { background: none; }
+:root[data-look] .stv-legend i { text-align: center; font: 700 10px/12px var(--type-family, system-ui); font-style: normal; color: #FFFFFF; }
+:root[data-look] .stv-lg-up::before { content: "↑"; }
+:root[data-look] .stv-lg-down::before { content: "↓"; }
+:root[data-look] .stv-lg-stairs { background: var(--l-chosen); box-shadow: inset 0 0 0 1px var(--l-faint); }
+:root[data-look] .stv-lg-lift { background: #A8A8A8; }
+:root[data-look] .stv-lg-route { box-shadow: none; }
+:root[data-look] .stv .stv-car { background: var(--l-fill); color: var(--l-ink); box-shadow: inset 0 0 0 1px var(--l-line); }
+:root[data-look] .stv .stv-car:is(.k-loco, .k-luggage, .k-other) { background: var(--l-fill-soft); color: var(--l-small); box-shadow: none; }
+:root[data-look] .stv .stv-car.k-unknown { background: repeating-linear-gradient(135deg, var(--l-fill) 0 5px, var(--l-fill-soft) 5px 10px); }
+:root[data-look] .stv .stv-vehicle .stv-car.on { background: var(--stv-route); color: var(--stv-on); box-shadow: none; }
+:root[data-look] .stv .sx-lift-car { background: rgba(21,21,21,.9); color: #FFFFFF; }
+:root[data-look] .stv .sx-label { border: 0; box-shadow: 0 1px 3px rgba(0,0,0,.3); }
+:root[data-look] .stv :is(.sx-plat, .sx-sector, .sx-entr, .sx-start, .sx-coach, .sx-step) { background: var(--stv-card); color: var(--l-ink); }
+:root[data-look] .stv :is(.sx-level, .sx-landmark, .sx-sector, .sx-entr, .sx-poi, .sx-pin, .sx-place) { background: none; box-shadow: none; color: var(--l-ink);
+  text-shadow: 0 0 2px var(--stv-card), 0 0 2px var(--stv-card), 0 0 4px var(--stv-card), 0 0 6px var(--stv-card); }
+:root[data-look] .stv .sx-place { font-style: normal; }
+:root[data-look] .stv .sx-poi::before { background: var(--l-small) !important; }
+:root[data-look] .stv .sx-coach.sx-c1 b { color: inherit; }
+:root[data-look] .stv :is(.sx-end, .sx-you, .sx-beacon, .sx-board, .sx-board.sx-off, .sx-plat.sx-selected, .sx-coach.sx-on, .sx-coach.sx-off) { background: var(--stv-route); color: var(--stv-on); }
+:root[data-look] .stv .sx-step.sx-on { outline: 2px solid var(--stv-route); }
+:root[data-look] .stv .stv-btn { border-color: transparent !important; background: var(--l-fill) !important; color: var(--l-ink) !important; }
+:root[data-look] .stv .stv-btn.stv-primary, :root[data-look] .stv .stv-floor.on { background: var(--stv-route) !important; color: var(--stv-on) !important; }
+:root[data-look] .stv .stv-floor.on.used::after { background: var(--stv-on); box-shadow: none; }
+:root[data-look] .stv .sx-step.sx-on.sx-beacon { outline: 0; }

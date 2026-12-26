@@ -45,6 +45,7 @@ alone, and with the old look they are as they were.
   18, 20, 22, 24, 26, 28, 30). The curve lies within 0.1 px on the iPhone's; without `corner-shape` it is the plain radius.
   Capsules and circles keep their `border-radius`.
 - **Type**: `font: 600 var(--type-20);` gives the iPhone's size and line height (34, 28, 22, 20, 17, 15, 13, 12).
+- **The 3D station view**: what is drawn in `src/station3d-colours.ts` (the iPhone's `StationLook.swift`), its sheet and signs at the end of `station-view.css`.
 - **Greys**: `--l-tile`, `--l-quiet`, `--l-chosen`, `--l-line`, `--l-small` (second text), `--l-faint` (third), `--l-fill`,
   `--l-fill-soft`. Red `--l-alert` and orange `--l-warn` only for late, cancelled, tight.
 - **Symbols**: `src/shell/icons.ts`, drawn for the web. Apple's own may not be used here.
