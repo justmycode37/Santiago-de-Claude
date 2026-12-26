@@ -561,13 +561,16 @@ struct VehicleLayerTests {
         screen.layoutIfNeeded()
         /// Those that are not there from zoom `from` out.
         func near(_ from: Double = 14) -> [PlacedMarker] { host.surfaces.flatMap { $0.markers.values.filter { $0.marker.zooms.from >= from - StopIndex.Detail.slack } } }
-        #expect(await until { near().contains { $0.isThere && $0.marker.name != nil } })
+        // (the flat map has swisstopo's signs for them: ours are in the world)
+        host.world = MapHostTests.World("world")
+        host.showsFlat = false
+        #expect(await until { near().contains { $0.isThere } })
         model.setCamera(center: Self.hb, zoom: 12, heading: 0, pitch: 0, duration: 2)
         var seen: (all: Int, there: Int)?
         #expect(await until { if seen == nil, host.isMoving, host.frame.zoom < 13.85 { seen = (near().count, near().count { $0.isThere }) }; return seen != nil })
         let s = try #require(seen)
         #expect(s.all > 0 && s.there == 0, "\(s.there) of \(s.all) are still there on the way")
-        // The many platforms of a large station go sooner, all but the one with its name. (Here 20 are in the picture.)
+        // The many platforms of a large station go sooner. (Here 20 are in the picture.)
         let platforms = CLLocationCoordinate2D(latitude: 47.3785, longitude: 8.5365)
         model.setCamera(center: platforms, zoom: 17.5, heading: 0, pitch: 0, duration: 0)
         #expect(await until { near(17).count { $0.isThere } > 10 })

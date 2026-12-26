@@ -131,7 +131,8 @@ import Testing
         func grey(_ points: [CGPoint]) -> Double { p.colours(points).map(\.y).sorted()[points.count / 2] }
         #expect(deck.count > 20 && track.count > 200, "\(deck.count), \(track.count)")
         let (above, below) = (grey(deck), grey(track))
-        #expect(abs(above - (isDark ? 0.22 : 0.93)) < 0.06 && abs(above - below) > 0.05, "deck \(above), tracks \(below)")
+        // (a deck has the web's tone for roofs, its roads are white: in the light that is a little lighter than the tracks' grey)
+        #expect(abs(above - (isDark ? 0.22 : 0.83)) < 0.06 && abs(above - below) > 0.03, "deck \(above), tracks \(below)")
     }
 
     /// The Polybahn's bridge has its rails itself: the station's own track there, with the grey bridge under it, is a piece that goes when the landmark comes, and it is the only one.

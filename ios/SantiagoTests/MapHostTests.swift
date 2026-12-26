@@ -481,7 +481,7 @@ struct MapHostTests {
         #expect(host.showsFlat && host.showsFlatNames && seen() == before.filter { $0.key != way })
     }
 
-    /// Far away the map is there at once, behind a picture of what was seen: that goes when the flat map has drawn and the world has something everywhere.
+    /// Far nearer or further the map is there at once, behind a picture of what was seen: that goes when the flat map has drawn and the world has something everywhere.
     @Test func whatWasSeenStaysUntilTheWorldHasGround() async throws {
         #expect(await until { !drawn([]).isEmpty })
         try await inWindow {
@@ -489,8 +489,8 @@ struct MapHostTests {
             let world = World("one"), map = host.view.map
             world.isBare = true
             host.world = world
-            model.fit([Self.c(7.43, 46.94), Self.c(7.45, 46.95)])
-            #expect(abs(host.frame.center.longitude - 7.44) < 0.05 || abs(map.centerCoordinate.longitude - 7.44) < 0.05)
+            model.fit([Self.c(6.94, 46.7), Self.c(7.94, 47.2)])
+            #expect(abs(host.frame.center.longitude - 7.44) < 0.05 && abs(map.centerCoordinate.longitude - 7.44) < 0.05)
             #expect(host.view.curtain != nil)
             world.isBare = false
             host.mapViewDidFinishRenderingFrame(map, fullyRendered: false)
@@ -626,13 +626,13 @@ struct MapHostTests {
     @Test func namesLieOverTheLightOfTheDot() async throws {
         #expect(await until { layer.settled > 0 })
         func you(_ id: String, _ icon: MapIcon, isLight: Bool) -> MapMarker { marker(id) { ($0.icon, $0.band, $0.isLight) = (icon, .user, isLight) } }
-        let start = marker("start") { ($0.name, $0.band) = ("Bern", .stops); ($0.nameStyle.sides, $0.nameStyle.away) = ([.below, .above], [17.6, 41.6]) }
+        let start = marker("start") { ($0.icon, $0.name, $0.band) = (.rideStop(LineColors.plain, radius: 5, stroke: 3), "Bern", .stops); ($0.nameStyle.sides, $0.nameStyle.away) = ([.below, .above], [17.6, 41.6]) }
         let light = [you("pulse", .youPulse, isLight: true), you("beam", .youBeam(spread: 30), isLight: true)], dot = you("you", .you, isLight: false), world = World("one")
         host.world = world
         layer.surface.setMarkers([start, dot] + light)
         let name = try #require(layer.surface.markers["start"])
         #expect(await until { name.nameSide == 0 })
-        #expect(host.firstLabels.count == 3, "the dot, the name and who the map is from")
+        #expect(host.firstLabels.count == 2, "the dot and who the map is from")
         model.setCamera(pitch: 50, duration: 0)
         #expect(await until { host.frame.pitch > 49 && world.signs.count == 3 }, "nor do the world's names keep clear of light")
     }
