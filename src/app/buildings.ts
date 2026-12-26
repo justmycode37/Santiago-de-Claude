@@ -23,7 +23,7 @@ export const ease = (t: number) => t * t * (3 - 2 * t), risen = (from = MIN_ZOOM
 const XRAY_LAYER = 'xray', MIN_ZOOM = 15, FLAT = 3, RISEN = 16, RADIUS = 1100, RADIUS_MIN = 420, RADIUS_MAX = 1500, MAX_CELLS = 64, MIN_CELL_PX = 36;
 const SAVE_RADIUS = 300, SAVE_CELLS = 12, MAX_TRIANGLES = 320_000, KEEP_CELLS = 140, KEEP_BYTES = 28e6, PICK_MS = 300, PARALLEL = 4, UPLOAD_BYTES = 400_000;
 const RETRY_MS = 20000, TILESET_TIMEOUT = 20000, DECODER_TRIES = 3, SKIRT = 15, GROUND_STEP = 40, BASES_MS = 2, PLACING_MS = 2000, ROUTE_REACH = 1.1 + 1 / 3;
-const SEE_THROUGH = 0.7, MASK_WIDTH = 22;
+const SEE_THROUGH = 0.7, HIDDEN = 0.36, MASK_WIDTH = 22;
 type PartMeta = { centers: Float32Array; lowest: Float32Array; bases: Float32Array; keys: Float64Array };
 type GpuPart = { vao: WebGLVertexArrayObject; vb: WebGLBuffer; ib: WebGLBuffer; count: number };
 type RouteSegs = { origin: LngLat; data: Float32Array; features: unknown; lines: LngLat[][]; terrain: number; radius: number };
@@ -323,7 +323,7 @@ vec3 shade(vec3 pos, float h) { vec3 d = cross(dFdx(pos), dFdy(pos)); float l = 
 const FS = `#version 300 es
 precision highp float;
 ${LIT}
-uniform vec3 u_ground; uniform vec2 u_middle, u_screen; uniform float u_radius, u_see, u_station; uniform sampler2D u_mask;
+uniform vec3 u_ground; uniform vec2 u_middle, u_screen; uniform vec3 u_behind; uniform float u_radius, u_see, u_station; uniform sampler2D u_mask;
 in vec3 v_pos; in float v_h; flat in float v_station; out vec4 fragColor;
 float bayer(ivec2 p) { int[16] m = int[16](0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5); return (float(m[(p.x & 3) + (p.y & 3) * 4]) + 0.5) / 16.0; }
 void main() {
@@ -331,7 +331,12 @@ void main() {
   if (texture(u_mask, gl_FragCoord.xy / u_screen).r * u_see > bayer(ivec2(gl_FragCoord.xy))) discard;
 #endif
   vec3 c = shade(v_pos, v_h) * mix(1.0, u_station, v_station);
-  fragColor = vec4(mix(c, u_ground, 0.65 * smoothstep(0.5, 1.0, length(v_pos.xy - u_middle) / u_radius)), 1.0); }`;
+  fragColor = vec4(mix(c, u_ground, 0.65 * smoothstep(0.5, 1.0, length(v_pos.xy - u_middle) / u_radius)), 1.0);
+#ifdef FAINTLY
+  // What is behind comes on top by as much as it differs from the bare ground: the way, and nothing of the wall is lost
+  float a = texture(u_mask, gl_FragCoord.xy / u_screen).r * u_see; fragColor = vec4(fragColor.rgb - a * u_behind, a);
+#endif
+}`;
 const MASK_VS = `#version 300 es
 precision highp float; uniform mat4 u_matrix; uniform vec2 u_half; uniform float u_width, u_near;
 layout(location = 0) in vec2 a_corner; layout(location = 1) in vec3 a_a; layout(location = 2) in vec3 a_b; out float v_across;
@@ -344,7 +349,7 @@ void main() { vec4 ca = u_matrix * vec4(a_a, 1.0), cb = u_matrix * vec4(a_b, 1.0
 const MASK_FS = `#version 300 es
 precision mediump float; in float v_across; out vec4 fragColor; void main() { fragColor = vec4(1.0 - smoothstep(0.6, 1.0, abs(v_across))); }`;
 export type Program = { p: WebGLProgram; u: Record<string, WebGLUniformLocation | null> };
-const UNIFORMS = ['u_matrix', 'u_base', 'u_lift', 'u_skirt', 'u_eye', 'u_wall', 'u_roof', 'u_ground', 'u_middle', 'u_radius', 'u_mask', 'u_screen', 'u_see', 'u_station'];
+const UNIFORMS = ['u_matrix', 'u_base', 'u_lift', 'u_skirt', 'u_eye', 'u_wall', 'u_roof', 'u_ground', 'u_middle', 'u_radius', 'u_mask', 'u_screen', 'u_see', 'u_station', 'u_behind'];
 const grey = (hex: number): [number, number, number] => [(hex >> 16) / 255, ((hex >> 8) & 255) / 255, (hex & 255) / 255];
 const CLAY_LOOKS = {
   light: { wall: grey(0xE5E5E5), roof: grey(0xFFFFFF), ground: grey(0xF8F8F8), station: 0.985 }, dark: { wall: grey(0x323436), roof: grey(0x4A4C4E), ground: grey(0x151515), station: 1.01 },
@@ -442,7 +447,7 @@ function setup(g: WebGL2RenderingContext): boolean {
   try {
     // one at a time, so releaseOwn() frees those made before a failing one
     S.prog = program(g, VS, FS, UNIFORMS);
-    S.seeProg = program(g, VS, FS.replace('\n', '\n#define SEE_THROUGH\n'), UNIFORMS);
+    S.seeProg = program(g, VS, FS.replace('\n', `\n#define ${look13 ? 'FAINTLY' : 'SEE_THROUGH'}\n`), UNIFORMS);
     S.maskProg = program(g, MASK_VS, MASK_FS, ['u_matrix', 'u_half', 'u_width', 'u_near']);
     S.corners = makeBuf(g, new Float32Array([0, -1, 0, 1, 1, -1, 1, 1]));
     return true;
@@ -554,21 +559,28 @@ function draw(g: WebGL2RenderingContext) {
   glCaps(g, [g.DEPTH_TEST], [g.BLEND, g.CULL_FACE, g.STENCIL_TEST]);
   g.depthMask(true);
   let rising = false, crossed = 0;
-  for (const see of [false, true]) {
-    if (see && !(S.masked && S.mask)) break;
+  // (the houses before the way come first where it shines through them: only the ground is behind them then)
+  for (const see of look13 ? [true, false] : [false, true]) {
+    if (see && !(S.masked && S.mask)) continue;
     const p = see ? S.seeProg : S.prog, { u } = p;
     useProg(g, p, {
       u_skirt: SKIRT, u_wall: look.wall, u_roof: look.roof, u_station: look.station, u_ground: look.ground, u_radius: r,
-      ...(see ? { u_see: SEE_THROUGH, u_screen: [g.drawingBufferWidth, g.drawingBufferHeight] } : {}),
+      ...(see ? { u_see: look13 ? HIDDEN : SEE_THROUGH, u_behind: look.ground, u_screen: [g.drawingBufferWidth, g.drawingBufferHeight] } : {}),
     });
     if (see) (g.activeTexture(g.TEXTURE0), g.bindTexture(g.TEXTURE_2D, S.mask!.tex), g.uniform1i(u.u_mask, 0));
-    for (const t of S.frame) if ((S.masked && !!t.crossed) === see) {
-      if (see) crossed++;
-      if (now - t.born < RISE_MS) rising = true;
-      const [mx, my] = mercatorMetres(t.cell.center, middle);
-      setUniforms(g, u, { u_matrix: t.m!, u_lift: t.lift!, u_middle: [mx, my], u_eye: [mx + cam.east, my + cam.north, cam.up] });
-      t.gpu!.forEach((part, k) => (g.uniform4fv(u.u_base, t.parts[k].bases), g.bindVertexArray(part.vao), g.drawElements(g.TRIANGLES, part.count, g.UNSIGNED_SHORT, 0)));
+    const faintly = see && look13;
+    for (const depth of faintly ? [true, false] : [false]) {
+      // (their depth alone, then their nearest walls once each)
+      if (faintly) (g.colorMask(!depth, !depth, !depth, !depth), depth || (g.enable(g.BLEND), g.blendFuncSeparate(g.ONE, g.SRC_ALPHA, g.ZERO, g.ONE)));
+      for (const t of S.frame) if ((S.masked && !!t.crossed) === see) {
+        if (see && !depth) crossed++;
+        if (now - t.born < RISE_MS) rising = true;
+        const [mx, my] = mercatorMetres(t.cell.center, middle);
+        setUniforms(g, u, { u_matrix: t.m!, u_lift: t.lift!, u_middle: [mx, my], u_eye: [mx + cam.east, my + cam.north, cam.up] });
+        t.gpu!.forEach((part, k) => (g.uniform4fv(u.u_base, t.parts[k].bases), g.bindVertexArray(part.vao), g.drawElements(g.TRIANGLES, part.count, g.UNSIGNED_SHORT, 0)));
+      }
     }
+    if (faintly) g.disable(g.BLEND);
   }
   g.bindVertexArray(null);
   stats.crossed = crossed;
