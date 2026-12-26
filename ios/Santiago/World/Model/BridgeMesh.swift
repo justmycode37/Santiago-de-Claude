@@ -224,7 +224,7 @@ nonisolated struct BridgeMesh {
         guard structure != .dam else { return walls(rest.line, thick: thick + sink) }
         for e in 0..<2 where rest.lands[e] { abutment(d.line, e, stand, isBlock: structure != .arch) }
         for e in 0..<2 where rest.hangs[e] { cone(rest.line, e, thick: thick) }
-        fences(d, rest, kind, structure, after: after, own: own)
+        fences(d, rest, kind, structure, after: after, isSlab: tone == Self.body, own: own)
         hold(stand, rest.line, kind, sink: sink, own: own)
         contact(rest.line, stand)
     }

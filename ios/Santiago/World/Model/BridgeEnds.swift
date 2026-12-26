@@ -144,8 +144,10 @@ nonisolated extension BridgeMesh {
     /// Metres of height, and of thickness; of a railing: 0.
     private struct Fence { var high: Double, thick: Double }
 
-    /// - Parameter after: the decks that go on straight from its first and from its last end (`BridgeJoints.followers`): the parapets of both are one there
-    mutating func fences(_ d: Drawn, _ rest: Rest, _ kind: Kind, _ structure: BridgeFile.Structure, after: [[Int]], own: (Int) -> Bool) {
+    /// - Parameters:
+    ///   - after: the decks that go on straight from its first and from its last end (`BridgeJoints.followers`): the parapets of both are one there
+    ///   - isSlab: its own pieces are roads that lie on it, and may leave it over its edge
+    mutating func fences(_ d: Drawn, _ rest: Rest, _ kind: Kind, _ structure: BridgeFile.Structure, after: [[Int]], isSlab: Bool, own: (Int) -> Bool) {
         guard isWhole, d.line.length > 3, d.left.count > 1 else { return }
         let onto = rest.lanes.reduce(into: Set<Int>()) { $0.formUnion($1?.onto ?? []) }
         let fence = kind.isWalled || structure == .arch && kind.isRail ? Fence(high: 0.95, thick: 0.28) : Fence(high: 1.05, thick: 0)
@@ -175,7 +177,7 @@ nonisolated extension BridgeMesh {
         var (low, high) = (SIMD3(repeating: Double.infinity), SIMD3(repeating: -Double.infinity))
         for l in edges { for e in l.line { (low, high) = (simd_min(low, e.p), simd_max(high, e.p)) } }
         guard low.x <= high.x else { return }
-        let near = beside(low, high, own: { own($0) || after[0].contains($0) || after[1].contains($0) }, onto: onto)
+        let near = beside(low, high, own: { own($0) || after[0].contains($0) || after[1].contains($0) }, over: { isSlab && own($0) }, onto: onto)
         for l in edges { for run in runs(l.line, near, ends: l.ends, goesOn: after.map { !$0.isEmpty }) { raise(fence, run) } }
     }
 
@@ -209,18 +211,24 @@ nonisolated extension BridgeMesh {
     /// A part of such a line that may matter for a part of an edge.
     private struct Stretch {
         var a: SIMD3<Double>, d: SIMD3<Double>, half: Double, more: Double, room: Double
+        /// It lies on the slab whose edge that is: it closes it only where it runs across it, not where it runs along inside.
+        var isOver = false
         /// The box in which it may close an edge.
         var low = SIMD3<Double>.zero, high = SIMD3<Double>.zero
         /// An end of it that opens into another one, or not a number.
         var mouth = SIMD2(repeating: Double.nan), from = SIMD2<Double>.zero
 
+        /// The sine of the angle from which on a road runs across an edge (17 degrees).
+        static let across = 0.3
+
         func meets(_ l: SIMD3<Double>, _ h: SIMD3<Double>) -> Bool { low.x < h.x && low.y < h.y && low.z < h.z && high.x > l.x && high.y > l.y && high.z > l.z }
 
-        /// Whether it closes the edge at this place of it.
-        func closes(_ p: SIMD3<Double>) -> Bool {
+        /// Whether it closes the edge at this place of it, where that runs along `way`.
+        func closes(_ p: SIMD3<Double>, _ way: SIMD2<Double>) -> Bool {
             guard p.x > low.x, p.x < high.x, p.y > low.y, p.y < high.y else { return false }
             let v = SIMD2(p.x - a.x, p.y - a.y), f = SIMD2(d.x, d.y), l2 = simd_length_squared(f), t = l2 > 0 ? min(1, max(0, simd_dot(v, f) / l2)) : 0, away = simd_length_squared(v - f * t), half = half + more * t
             guard away < (half + 4.2) * (half + 4.2), abs(a.z + d.z * t - p.z) < 0.9 else { return false }
+            if isOver { return away < half * half && abs(way.x * f.y - way.y * f.x) > Self.across * l2.squareRoot() * simd_length(way) }
             if away < (half + room) * (half + room) { return true }
             // (on the side it comes from)
             let m = SIMD2(p.x, p.y) - mouth
@@ -228,25 +236,28 @@ nonisolated extension BridgeMesh {
         }
     }
     /// The other decks near a box: most have none.
-    /// - Parameter onto: the pieces of a carriageway this one runs into: there the edge ends right at that one's, and at that of the slab under it.
-    private mutating func beside(_ a: SIMD3<Double>, _ b: SIMD3<Double>, own: (Int) -> Bool, onto: Set<Int>) -> [Stretch] {
+    /// - Parameters:
+    ///   - over: its own, if it is a slab: the roads on it
+    ///   - onto: the pieces of a carriageway this one runs into: there the edge ends right at that one's, and at that of the slab under it.
+    private mutating func beside(_ a: SIMD3<Double>, _ b: SIMD3<Double>, own: (Int) -> Bool, over: (Int) -> Bool, onto: Set<Int>) -> [Stretch] {
         var out: [Stretch] = []
-        func add(_ o: Beside, isOnto: Bool) {
+        func add(_ o: Beside, isOnto: Bool, isOver: Bool = false) {
             // (all round it, and as high)
             let far = SIMD3(o.half + 4.2, o.half + 4.2, 0.9)
             guard o.low.x - far.x < b.x, o.low.y - far.y < b.y, o.low.z - far.z < b.z, o.high.x + far.x > a.x, o.high.y + far.y > a.y, o.high.z + far.z > a.z else { return }
             for k in 1..<max(1, o.line.count) {
                 let (p, q) = (o.line[k - 1], o.line[k])
-                let s = Stretch(a: p, d: q - p, half: o.wide[k - 1], more: o.wide[k] - o.wide[k - 1], room: isOnto ? 0 : o.room, low: simd_min(p, q) - far, high: simd_max(p, q) + far)
+                let s = Stretch(a: p, d: q - p, half: o.wide[k - 1], more: o.wide[k] - o.wide[k - 1], room: isOnto ? 0 : o.room, isOver: isOver, low: simd_min(p, q) - far, high: simd_max(p, q) + far)
                 guard s.meets(a, b) else { continue }
                 out.append(s)
-                if !isOnto { for m in o.mouths { var s = s; (s.mouth, s.from) = m; out.append(s) } }
+                if !isOnto, !isOver { for m in o.mouths { var s = s; (s.mouth, s.from) = m; out.append(s) } }
             }
         }
         index.pieces(from: frame.place(SIMD2(a.x - 5, a.y - 5)), to: frame.place(SIMD2(b.x + 5, b.y + 5))) { i in
-            guard !own(i), !laned.contains(where: { $0.piece == i }) else { return }
+            let isOver = over(i)
+            guard isOver || !own(i), !laned.contains(where: { $0.piece == i }) else { return }
             if others[i] == nil { others[i] = other(i) }
-            add(others[i]!, isOnto: onto.contains(i))
+            add(others[i]!, isOnto: onto.contains(i), isOver: isOver)
         }
         for l in laned where !own(l.piece) { add(l.deck, isOnto: false) }
         for b in Set(onto.compactMap { index.file.pieces[$0].body }) {
@@ -274,15 +285,15 @@ nonisolated extension BridgeMesh {
         let whole = along.last!
         guard whole > 2 else { return [] }
         var i = 0
-        /// (asked for from the first to the last)
-        func at(_ s: Double) -> Edge {
+        /// The edge there, and which way it runs. (Asked for from the first to the last.)
+        func at(_ s: Double) -> (e: Edge, way: SIMD2<Double>) {
             while i < edge.count - 2, along[i + 1] < s { i += 1 }
             let l = along[i + 1] - along[i], t = l > 1e-6 ? min(1, max(0, (s - along[i]) / l)) : 0, a = edge[i], b = edge[i + 1], out = a.out + (b.out - a.out) * t, v = simd_length(out)
-            return Edge(p: a.p + (b.p - a.p) * t, out: v > 0.1 ? out / v : b.out)
+            return (Edge(p: a.p + (b.p - a.p) * t, out: v > 0.1 ? out / v : b.out), SIMD2(b.p.x - a.p.x, b.p.y - a.p.y))
         }
         let n = max(1, Int((whole / 2.5).rounded(.up))), one = whole / Double(n), places = (0...n).map { at(one * Double($0)) }
         var out: [[(e: Edge, isEnd: Bool)]] = [], from: Double?, ends: [(Double, Double)] = [], near: [Stretch] = []
-        func isOpen(_ e: Edge) -> Bool { !near.contains { $0.closes(e.p) } && ground(SIMD2(e.p.x, e.p.y) + e.out * 0.5).map { $0 < e.p.z - 0.6 } ?? true }
+        func isOpen(_ q: (e: Edge, way: SIMD2<Double>)) -> Bool { !near.contains { $0.closes(q.e.p, q.way) } && ground(SIMD2(q.e.p.x, q.e.p.y) + q.e.out * 0.5).map { $0 < q.e.p.z - 0.6 } ?? true }
         /// Where one begins between a place at which there is none and one at which there is, to 15 cm.
         func border(_ none: Double, _ some: Double) -> Double {
             var (a, b) = (none, some)
@@ -292,8 +303,8 @@ nonisolated extension BridgeMesh {
         for k in 0...n {
             // (of what lies beside the whole of it only what does so within 40 m)
             if k % 16 == 0, !all.isEmpty {
-                var (low, high) = (places[max(0, k - 1)].p, places[max(0, k - 1)].p)
-                for j in k...min(n, k + 15) { low = simd_min(low, places[j].p); high = simd_max(high, places[j].p) }
+                var (low, high) = (places[max(0, k - 1)].e.p, places[max(0, k - 1)].e.p)
+                for j in k...min(n, k + 15) { low = simd_min(low, places[j].e.p); high = simd_max(high, places[j].e.p) }
                 near = all.filter { $0.meets(low, high) }
             }
             let s = one * Double(k)
@@ -303,9 +314,9 @@ nonisolated extension BridgeMesh {
         // (what is short is no parapet, unless the bridge is, or it is the last bit of the next one's)
         for (a, b) in ends where b - a > (a < 0.01 && goesOn[0] || b > whole - 0.01 && goesOn[1] ? 1 : min(5, whole * 0.4)) {
             i = 0
-            var run = [(e: at(a), isEnd: isCut[0] || a > 0.01)]
+            var run = [(e: at(a).e, isEnd: isCut[0] || a > 0.01)]
             for k in edge.indices where along[k] > a + 0.05 && along[k] < b - 0.05 { run.append((edge[k], false)) }
-            run.append((at(b), isCut[1] || b < whole - 0.01))
+            run.append((at(b).e, isCut[1] || b < whole - 0.01))
             out.append(run)
         }
         return out
