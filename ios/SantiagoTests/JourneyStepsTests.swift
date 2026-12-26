@@ -214,6 +214,24 @@ final class JourneyStepsTests: XCTestCase {
         XCTAssertEqual(named.steps.map(\.toName), ["Kramgasse 1"] + l.steps.dropFirst().map(\.toName))
     }
 
+    /// The click on `jBar` in src/app/pill.ts.
+    func testWhatATapOnTheLineMeans() {
+        let (j, pin) = viaWalk(), t = JourneyTimeline(j, destination: "Home", via: pin), line = TripLine(t), art = line.art(width: 400)
+        let wide = line.controls(on: t, in: art.spans, width: 400, at: line.departure, followed: nil)
+        XCTAssertEqual(wide.map(\.use), [.step(0), .step(1), .ride(step: 2)], "to the via, on from it, the ride")
+        XCTAssertEqual([wide.first?.from, wide.last?.to], [0, 400], "from edge to edge")
+        for (a, b) in zip(wide, wide.dropFirst()) { XCTAssertEqual(a.to, b.from) }
+        XCTAssertEqual(Double(wide[0].to), Double(line.place(of: t.steps[1].t0!, in: art.spans)), accuracy: 0.001, "the second walk from when it begins")
+        // two rides on a line too short for both: the one that is not over, or the one the map goes along with
+        let two = JourneyTimeline(twoRides(), destination: "Home"), short = TripLine(two), rides = two.lineRides
+        func one(_ now: Double, _ followed: Int? = nil) -> [TripLine.Control.Use] { short.controls(on: two, in: short.art(width: 80).spans, width: 80, at: now, followed: followed).map(\.use) }
+        XCTAssertEqual(rides.count, 2)
+        XCTAssertEqual(one(short.departure), [.ride(step: rides[0])])
+        XCTAssertEqual(one(two.steps[rides[0]].t1!), [.ride(step: rides[1])])
+        XCTAssertEqual(one(short.arrival), [.ride(step: rides[1])], "all over: the last")
+        XCTAssertEqual(one(short.departure, 1), [.ride(step: rides[1])])
+    }
+
     func testAViaStationWithinAChangeTakesItsStayOfTheSpareTime() {
         let stop = JourneyVia(place: JourneyEnd(title: "Olten", latitude: 0, longitude: 0, kanteID: olten), stayS: 120)
         let l = JourneyTimeline(twoRides(), destination: "Home", via: stop, extraMin: 1)

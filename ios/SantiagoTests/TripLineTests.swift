@@ -76,6 +76,32 @@ final class TripLineTests: XCTestCase {
         XCTAssertEqual([240, 4380].map { t.showsTraveller(at: $0, isByPosition: true) }, [true, false], "with a position already at the start")
     }
 
+    /// What `barTargets` of src/geom2d.ts answers for the same line.
+    func testWhatIsTappedAsOneOnTheLine() {
+        typealias T = TripLine.Target
+        func targets(_ isRide: [Bool], _ widths: [CGFloat]) -> [T] {
+            var x: CGFloat = 6
+            let spans = widths.map { w in defer { x += w }; return TripLine.Span(from: x, to: x + w) }
+            let rides = isRide.indices.filter { isRide[$0] }.map { (line: s3, start: Double($0) * 60, end: Double($0) * 60 + 60) }
+            let line = TripLine(departure: 0, arrival: Double(isRide.count) * 60, rides: rides)
+            XCTAssertEqual(line.parts.map { $0.line != nil }, isRide)
+            return line.targets(in: spans, width: x + 6)
+        }
+        let way = false, ride = true
+        // short ways go to the ride
+        XCTAssertEqual(targets([way, ride, way], [17, 167, 17]), [T(from: 0, to: 213, isRide: true, parts: [1])])
+        XCTAssertEqual(targets([way, ride, way, ride, way], [50, 60, 30, 70, 17]),
+                       [T(from: 0, to: 56, isRide: false, parts: [0]), T(from: 56, to: 131, isRide: true, parts: [1]), T(from: 131, to: 239, isRide: true, parts: [3])])
+        // short rides are one
+        XCTAssertEqual(targets([way, ride, way, ride, way, ride, way], [17, 26, 16, 26, 16, 60, 17]),
+                       [T(from: 0, to: 99, isRide: true, parts: [1, 3]), T(from: 99, to: 190, isRide: true, parts: [5])])
+        // or take from the way that has more of it
+        XCTAssertEqual(targets([way, ride, way], [90, 30, 60]),
+                       [T(from: 0, to: 82, isRide: false, parts: [0]), T(from: 82, to: 126, isRide: true, parts: [1]), T(from: 126, to: 192, isRide: false, parts: [2])])
+        XCTAssertEqual(targets([ride, way, ride], [26, 120, 30]),
+                       [T(from: 0, to: 44, isRide: true, parts: [0]), T(from: 44, to: 144, isRide: false, parts: [1]), T(from: 144, to: 188, isRide: true, parts: [2])])
+    }
+
     func testAShareOfItAsATime() {
         XCTAssertEqual(trip.time(at: 0), 240)
         XCTAssertEqual(trip.time(at: 0.5), 2310)

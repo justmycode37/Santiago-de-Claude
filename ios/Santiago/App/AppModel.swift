@@ -71,8 +71,8 @@ enum SheetRoute: Hashable {
     nonisolated var isJourney: Bool { if case .journeyDetail = self { true } else { false } }
 }
 
-/// What opens from the trip's card.
-enum TripSheet: Hashable { case time }
+/// What opens from the trip's card: its time; from its bar the one that is tapped there.
+enum TripSheet: Hashable { case time, departure, arrival }
 
 /// The app's shared state: what is open over the map, the map, the trip's two ends and the services every
 /// feature uses. Feature state (search results, journeys, live vehicles …) lives in each feature's own store,
@@ -366,6 +366,13 @@ extension AppModel {
         guard let own = underWay?.own else { return }
         journeys.takeUp(own)
         open(.journeys)
+    }
+    /// Another time was picked for the trip on show.
+    func planTrip(at query: JourneyTimeQuery) {
+        tripSheet = nil
+        planFromGuide()
+        journeys.query = query
+        planTripAgain()
     }
     /// The stops on the way of the trip on show.
     var vias: [JourneyVia] { underWay?.vias ?? journeys.vias }

@@ -1,16 +1,15 @@
 import SwiftUI
 
 /// What stands at the top of the screen while a journey is followed (App/Shell/TopBar.swift): the trip on one line (`JourneyPill`). Over its
-/// guide the arrow goes back and a tap moves the sheet; from anywhere else a tap leads to the guide.
+/// guide the arrow goes back, and its times and its line are used as on the web; from anywhere else a tap leads to the guide.
 struct TripPill: View {
     @Environment(AppModel.self) private var app
     @Environment(TrackingStore.self) private var tracking
     @Environment(LiveVehiclesStore.self) private var vehicles
 
-    private func open(_ trip: JourneyTimeline) {
-        guard app.isGuiding(tracking) else { return app.showGuide(tracking.journeyID ?? trip.journey.id) }
-        app.map.sheetPulled()
-        app.detent = app.detent == .full ? .low : .full
+    private func use(_ trip: JourneyTimeline) -> JourneyPill.Use {
+        guard app.isGuiding(tracking) else { return .opens { app.showGuide(tracking.journeyID ?? trip.journey.id) } }
+        return .parts(trip, onTime: { app.tripSheet = $0 ? .arrival : .departure }, onLine: { tracking.tapped($0) })
     }
 
     var body: some View {
@@ -18,8 +17,8 @@ struct TripPill: View {
             let line = TripLine(trip)
             JourneyPill(line: line, at: tracking.now > trip.start || tracking.isByPosition ? line.time(at: tracking.share) : line.departure,
                         isByPosition: tracking.isByPosition,
-                        followed: vehicles.ride.flatMap { r in trip.rides.indices.first { trip.vehicle(ofRide: $0, now: tracking.now) == r.key } },
-                        onBack: app.path.isEmpty ? nil : { if !app.path.isEmpty { app.path.removeLast() } }, onOpen: { open(trip) })
+                        followed: vehicles.ride.flatMap { r in trip.lineRides.firstIndex { trip.vehicle(ofRide: trip.steps[$0].ride!, now: tracking.now) == r.key } },
+                        onBack: app.path.isEmpty ? nil : { if !app.path.isEmpty { app.path.removeLast() } }, use: use(trip))
         }
     }
 }

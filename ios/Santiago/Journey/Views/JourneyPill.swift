@@ -1,9 +1,10 @@
 import SwiftUI
 
 /// The bar at the top while a trip is under way (index.html `#jPill`): back, when it leaves, the trip as a slim line in the colours of
-/// its rides with your place on it, and when it arrives. A card where the trip's own was.
+/// its rides with your place on it, and when it arrives. A card where the trip's own was. Over the guide a time opens the time picker, and the line shows
+/// the step that is tapped, or goes along with the ride (`TripLine.controls`).
 ///
-///     JourneyPill(line: line, at: line.time(at: tracking.share), isByPosition: tracking.isByPosition, onBack: { … }, onOpen: { … })
+///     JourneyPill(line: line, at: line.time(at: tracking.share), isByPosition: tracking.isByPosition, onBack: { … }, use: .opens { … })
 struct JourneyPill: View {
     let line: TripLine
     /// Where you are, as a time on the trip (Unix seconds), and whether GPS says so.
@@ -12,7 +13,14 @@ struct JourneyPill: View {
     var followed: Int?
     /// nil: there is nothing to go back to.
     let onBack: (() -> Void)?
-    let onOpen: () -> Void
+    let use: Use
+
+    enum Use {
+        /// Away from the guide all of it leads there.
+        case opens(() -> Void)
+        /// Over it: a time (whether that of the arrival), and what a tap on the line means.
+        case parts(JourneyTimeline, onTime: (Bool) -> Void, onLine: (TripLine.Control.Use) -> Void)
+    }
 
     @Environment(\.accessibilityReduceMotion) private var still
 
@@ -23,26 +31,35 @@ struct JourneyPill: View {
         HStack(spacing: 8) {
             if let onBack {
                 Button(action: onBack) { Icon(WebIcon.Bar.back, size: 19).frame(width: 44, height: 44).contentShape(Circle()) }
-                    .buttonStyle(PressFade())
+                    .buttonStyle(PressGround(radius: 22))
                     .accessibilityLabel("Back")
                     .padding(.trailing, 4)
             }
-            Button(action: onOpen) {
-                HStack(spacing: 8) {
-                    time(line.departure)
-                    TripLineView(line: line, at: shownAt, isByPosition: isByPosition, followed: followed).animation(still ? nil : .smooth, value: shownAt)
-                    time(line.arrival).foregroundStyle(line.late > 0 ? Palette.alert : Palette.barText)
+            switch use {
+            case .opens(let open):
+                Button(action: open) {
+                    HStack(spacing: 8) { time(line.departure); picture; time(line.arrival).foregroundStyle(arrivalInk) }.contentShape(Rectangle())
                 }
-                .frame(height: 54)
-                .contentShape(Rectangle())
+                .buttonStyle(PressFade())
+                .accessibilityElement(children: .ignore)
+                .accessibilityAddTraits(.isButton)
+                .accessibilityLabel(Text("Departure \(clock(line.departure)), arrival \(clock(line.arrival))"))
+                .accessibilityValue(Text(verbatim: spoken))
+                .accessibilityHint("Shows the whole journey")
+            case .parts(let trip, let onTime, let onLine):
+                Button { onTime(false) } label: { time(line.departure).contentShape(Rectangle()) }
+                    .buttonStyle(PressGround(radius: 15, insets: Self.timeInsets))
+                    .accessibilityLabel(Text("Leave \(clock(line.departure))"))
+                    .accessibilityHint("Choose travel time")
+                picture.accessibilityHidden(true).overlay { TripLineControls(line: line, trip: trip, at: at, followed: followed, onUse: onLine) }
+                Button { onTime(true) } label: { time(line.arrival).foregroundStyle(arrivalInk).contentShape(Rectangle()) }
+                    .buttonStyle(PressGround(radius: 15, insets: Self.timeInsets))
+                    .accessibilityLabel(Text("Arrive \(clock(line.arrival))"))
+                    .accessibilityValue(Text(verbatim: late ?? ""))
+                    .accessibilityHint("Choose travel time")
             }
-            .buttonStyle(PressFade())
-            .accessibilityElement(children: .ignore)
-            .accessibilityAddTraits(.isButton)
-            .accessibilityLabel(Text("Departure \(clock(line.departure)), arrival \(clock(line.arrival))"))
-            .accessibilityValue(Text(verbatim: spoken))
-            .accessibilityHint("Shows the whole journey")
         }
+        .frame(height: 54)
         .foregroundStyle(Palette.barText)
         .padding(.leading, onBack == nil ? 13 : 5)
         .padding(.trailing, 5)
@@ -55,13 +72,71 @@ struct JourneyPill: View {
                                           dark: [drop, .init(x: 0, y: 0, blur: 0, spread: 0.5, color: 0xFFFFFF, opacity: 0.1)])
     private static let drop = WebShadow.Layer(x: 0, y: 8, blur: 30, spread: 0, color: 0x000000, opacity: 0.18)
 
-    /// How late it is, and its lines.
-    private var spoken: String {
-        ((line.late > 0 ? [String(localized: "\(line.late) minutes late")] : []) + line.parts.compactMap { $0.line?.label }).joined(separator: ", ")
+    /// `.j-time::before`: what is pressed is a little wider than the time, and lower than the bar.
+    private static let timeInsets = EdgeInsets(top: 12, leading: -5, bottom: 12, trailing: -5)
+
+    private var picture: some View {
+        TripLineView(line: line, at: shownAt, isByPosition: isByPosition, followed: followed).animation(still ? nil : .smooth, value: shownAt)
     }
+    private var arrivalInk: Color { line.late > 0 ? Palette.alert : Palette.barText }
+
+    private var late: String? { line.late > 0 ? String(localized: "\(line.late) minutes late") : nil }
+    /// How late it is, and its lines.
+    private var spoken: String { ([late].compactMap { $0 } + line.parts.compactMap { $0.line?.label }).joined(separator: ", ") }
     private func clock(_ t: Double) -> String { SwissTime.clock(UInt32(max(0, t))) }
     private func time(_ t: Double) -> some View {
         Text(verbatim: clock(t)).type(17, 600, tracking: -0.17).monospacedDigit().fixedSize().contentTransition(.numericText()).padding(.horizontal, 4)
+            .frame(minWidth: 44, maxHeight: .infinity)
+    }
+}
+
+/// What is pressed gets a ground (`:active`).
+private struct PressGround: ButtonStyle {
+    let radius: CGFloat
+    var insets = EdgeInsets()
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.background { if configuration.isPressed { RoundedRectangle(cornerRadius: radius, style: .circular).fill(Palette.pressed).padding(insets) } }
+    }
+}
+
+/// The stretches of the line, each a button of its own, as wide as a finger where there is room.
+private struct TripLineControls: View {
+    let line: TripLine, trip: JourneyTimeline, at: Double, followed: Int?
+    let onUse: (TripLine.Control.Use) -> Void
+
+    var body: some View {
+        GeometryReader { g in
+            let controls = line.controls(on: trip, in: line.art(width: g.size.width).spans, width: g.size.width, at: at, followed: followed)
+            HStack(spacing: 0) {
+                ForEach(controls.indices, id: \.self) { n in
+                    let c = controls[n]
+                    Button { onUse(c.use) } label: { Color.clear.contentShape(Rectangle()) }
+                        .buttonStyle(.plain)
+                        .frame(width: c.to - c.from)
+                        .accessibilityLabel(Text(verbatim: said(c.use)))
+                        .accessibilityHint(hint(c.use))
+                        .accessibilityAddTraits(isFollowed(c.use) ? .isSelected : [])
+                }
+            }
+        }
+    }
+
+    private func isFollowed(_ use: TripLine.Control.Use) -> Bool { if case .ride(let i) = use, let followed { trip.lineRides[followed] == i } else { false } }
+    private func hint(_ use: TripLine.Control.Use) -> Text { if case .step = use { Text("Show on the map") } else { Text(verbatim: "") } }
+    private func said(_ use: TripLine.Control.Use) -> String {
+        switch use {
+        case .ride(let i):
+            let r = trip.rides[trip.steps[i].ride!]
+            return String(localized: "Follow \(r.line.label) to \(r.headsign) on the map")
+        case .step(let i):
+            let st = trip.steps[i]
+            switch st.kind {
+            case .walk, .change: return String(localized: "Walk to \(trip.walkTarget(i).text)")
+            case .ride: return String(localized: "\(trip.rides[st.ride!].line.label) to \(trip.rides[st.ride!].headsign)")
+            case .arrive: return String(localized: "Arrive at \(JourneyEnd.shown(trip.destination))")
+            }
+        }
     }
 }
 

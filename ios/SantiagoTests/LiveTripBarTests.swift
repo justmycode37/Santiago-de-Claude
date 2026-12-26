@@ -22,6 +22,13 @@ final class LiveTripBarTests: XCTestCase {
         XCTAssertEqual(Double(line.place(of: line.time(at: middle), in: spans)), Double(spans[1].from + spans[1].to) / 2, accuracy: 0.001)
     }
 
+    func testTheLastWalkAndTheArrivalOnTheBar() {
+        let trip = traveller().f.trip, line = TripLine(trip), all = line.controls(on: trip, in: line.art(width: 400).spans, width: 400, at: line.departure, followed: 0)
+        XCTAssertEqual(all.map(\.use), [.step(0), .ride(step: 1), .step(2), .step(3)])
+        XCTAssertEqual(trip.steps[3].kind, .arrive)
+        XCTAssertLessThan(all[3].to - all[3].from, 10, "only its end")
+    }
+
     func testGPSIsAskedForAsCloselyAsTheStepNeeds() {
         var m = traveller()
         let trip = m.f.trip

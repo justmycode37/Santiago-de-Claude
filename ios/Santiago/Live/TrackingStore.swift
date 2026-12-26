@@ -886,6 +886,21 @@ final class TrackingStore {
             app.map.show(at, zoom: 18.5, takes: 0.7)
         } else { app.map.fit(trip.coordinates(ofStep: f.step), maxZoom: trip.nearest(ofStep: f.step)) }
     }
+    /// The trip's line was tapped: a step is shown (`goToStep` of src/app/pill.ts), or the map goes along with a ride's vehicle, and stops doing so
+    /// (`toggleRide` of src/app/vehicle-follow.ts).
+    func tapped(_ use: TripLine.Control.Use) {
+        guard let trip else { return }
+        switch use {
+        case .step(let i):
+            live.stopFollowing()
+            look(at: StepFocus(step: i))
+        case .ride(let i):
+            let n = trip.steps[i].ride!, r = trip.rides[n]
+            guard let key = trip.vehicle(ofRide: n, now: now) else { return tapped(.step(i)) }
+            if live.ride?.key != key { look(at: StepFocus(step: i)) }
+            live.toggle(.init(key: key, line: r.line, headsign: r.headsign, board: r.from.seq))
+        }
+    }
     /// The trip has gone on, or the map is somebody else's: it stays where it is.
     func forgetFocus() {
         guard focus != nil else { return }

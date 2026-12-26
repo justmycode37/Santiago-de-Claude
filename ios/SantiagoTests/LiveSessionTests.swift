@@ -93,7 +93,7 @@ final class LiveSessionTests: XCTestCase {
     private var app: AppModel! { didSet { apps.append(app) } }
     /// All of a test's: what a store still has under way needs its app, which outside of tests goes on as long as the process.
     private var apps: [AppModel] = []
-    private var notices: Notices!, rides: Rides!, defaults: UserDefaults!, reminders: ReminderCenter!, tracking: TrackingStore!
+    private var notices: Notices!, rides: Rides!, defaults: UserDefaults!, reminders: ReminderCenter!, tracking: TrackingStore!, vehicles: LiveVehiclesStore!
     private let suite = "live-session-tests"
     /// When the test began. (XCTest makes the tests' objects long before: all of them at the start of the run.)
     private var now = 0.0
@@ -138,7 +138,8 @@ final class LiveSessionTests: XCTestCase {
         reminders = ReminderCenter(center: notices, defaults: defaults, now: { clock.now() })
         let engine = JourneyEngine(known: { nil }, ready: { nil }, plan: { _ in throw KanteError(reason: .down) }, walk: walk,
                                    trip: { r in if isDown { throw KanteError(reason: .down) }; if knowsNone { throw await rides.refuse(r) }; return await rides.trip(r) }, saveShare: { _ in throw KanteError(reason: .down) }, share: { _ in throw KanteError(reason: .down) })
-        tracking = TrackingStore(app: app, live: LiveVehiclesStore(app: app, clock: clock), reminders: reminders, clock: clock, engine: engine, defaults: defaults, reopen: reopen,
+        vehicles = LiveVehiclesStore(app: app, clock: clock)
+        tracking = TrackingStore(app: app, live: vehicles, reminders: reminders, clock: clock, engine: engine, defaults: defaults, reopen: reopen,
                                  stationWays: ways, online: online)
     }
     /// The app was ended while the train `id` was followed, and is started again.
@@ -956,6 +957,38 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertEqual(app.path, [.tracking("old"), .journeys])
         XCTAssertEqual(tracking.journeyID, "old", "it goes on")
         XCTAssertNil(tracking.own?.from.flatMap { $0.title == "Rosengarten" ? $0 : nil })
+    }
+
+    /// The bar over the guide (`toggleRide`, `goToStep` of the web): a ride's vehicle, a step, and another time.
+    func testTheTripsBarIsUsedAsOnTheWeb() async throws {
+        try await underWay(in: 60)
+        app.tracking = tracking
+        app.path = [.tracking("old")]
+        let trip = try XCTUnwrap(tracking.trip), ride = try XCTUnwrap(trip.lineRides.first)
+        app.detent = .full
+        tracking.tapped(.ride(step: ride))
+        XCTAssertEqual(vehicles.ride?.key, trip.vehicle(ofRide: 0, now: tracking.now))
+        XCTAssertNotNil(vehicles.ride)
+        XCTAssertEqual([tracking.focus?.step, app.detent == .low ? 1 : 0], [ride, 1], "the map is free for it")
+        app.detent = .full
+        tracking.tapped(.ride(step: ride))
+        XCTAssertNil(vehicles.ride, "again, and it is let go")
+        XCTAssertEqual(app.detent, .full)
+        tracking.tapped(.ride(step: ride))
+        app.detent = .full
+        tracking.tapped(.step(0))
+        XCTAssertNil(vehicles.ride)
+        XCTAssertEqual(tracking.focus, StepFocus(step: 0))
+        XCTAssertEqual(app.detent, .mid)
+        // another time is another trip, planned in front of the guide
+        app.tripSheet = .arrival
+        XCTAssertEqual(app.path, [.tracking("old")], "not before it is chosen")
+        let query = JourneyTimeQuery(arriveBy: true, date: Date(timeIntervalSinceNow: 7200))
+        app.planTrip(at: query)
+        XCTAssertNil(app.tripSheet)
+        XCTAssertEqual(app.path, [.tracking("old"), .journeys])
+        XCTAssertEqual(app.journeys.query, query)
+        XCTAssertEqual(tracking.journeyID, "old", "it goes on")
     }
 
     /// The planner has another trip by now: what is shared is the one under way, to its own destination.

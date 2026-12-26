@@ -7,6 +7,8 @@ struct JourneyTimeSheet: View {
     var meta: Kante_V1_Meta?
     /// The journey on show: its times are where the picker starts.
     var journey: JourneyTimeline?
+    /// Its departure or its arrival was tapped; nil: the way it was asked for last.
+    var arrives: Bool?
     let onSearch: (JourneyTimeQuery) -> Void
     let onClose: () -> Void
 
@@ -51,7 +53,7 @@ struct JourneyTimeSheet: View {
         .accessibilityAction(.escape, onClose)
         // (another way of asking leaves the time as it is)
         .onAppear {
-            arriveBy = query.isNow ? lastArriveBy : query.arriveBy
+            arriveBy = arrives ?? (query.isNow ? lastArriveBy : query.arriveBy)
             date = JourneyTimeQuery.proposal(arriveBy: arriveBy, asked: query, start: journey?.start, end: journey?.end, now: AppClock.now)
         }
     }
@@ -158,16 +160,17 @@ private struct TripTimeCover: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var still
 
     func body(content: Content) -> some View {
-        let isOpen = app.tripSheet == .time
+        let sheet = app.tripSheet, isOpen = sheet != nil
+        // (the trip under way has been asked for no time: its own are where the picker starts)
+        let isUnderWay = app.isTripUnderWay
         content.overlay {
             ZStack(alignment: .bottom) {
                 if isOpen {
                     Color.black.opacity(0.35).ignoresSafeArea().onTapGesture { app.tripSheet = nil }.accessibilityHidden(true).transition(.opacity.animation(.easeInOut(duration: 0.3)))
-                    JourneyTimeSheet(query: journeys.query, meta: app.kante.knownMeta, journey: journeys.timeline) {
+                    JourneyTimeSheet(query: isUnderWay ? .init() : journeys.query, meta: app.kante.knownMeta, journey: isUnderWay ? app.tracking?.trip : journeys.timeline,
+                                     arrives: sheet == .time ? nil : sheet == .arrival) {
                         Haptics.play(.select)
-                        journeys.query = $0
-                        app.tripSheet = nil
-                        app.planTripAgain()
+                        app.planTrip(at: $0)
                     } onClose: { app.tripSheet = nil }
                     .frame(maxHeight: .infinity, alignment: .bottom)
                     .transition(still ? .opacity : .move(edge: .bottom))
