@@ -21,8 +21,8 @@ export function lookIs13(): boolean {
   if (is13 && [...document.querySelectorAll?.<HTMLLinkElement>('link[rel="stylesheet"][href*="look-"]') ?? []].some((l) => !came(l))) ((is13 = false), (lost = true), delete root!.dataset.look);
   return is13;
 }
-/** The new look was to be shown, and its stylesheets did not come. */
-export const lookLost = () => lost;
+/** The new look was to be shown, and its files are not there. */
+export const lookLost = () => lost || document.documentElement.dataset.lookLost !== undefined;
 /** `was`: what `look-vehicles` says, `on` when the new look switched them on itself; `shown`, `saved`: the settings, and whether there are any. */
 export function vehiclesFor(look13: boolean, was: string | null, shown: boolean, saved: boolean): { keep?: string | null; show?: boolean } {
   if (look13) return was ? {} : saved || shown ? { keep: 'own' } : { keep: 'on', show: true };

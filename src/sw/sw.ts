@@ -185,20 +185,22 @@ async function forOfflineTab(url: string, tab: string | null, build: string): Pr
   return hit ?? Response.error();
 }
 async function markCopy(copy: Response): Promise<Response> {
-  const text = await copy.text(), html = text.replace(/<html\b/, `<html data-offline-copy="${buildOf(text)}"`)
+  const text = await copy.text(), code = await open(CODE), lost = await allInCode(code, startFiles(text, scope())) ? '' : ' data-look-lost';
+  const html = text.replace(/<html\b/, `<html data-offline-copy="${buildOf(text)}"${lost}`)
     .replace(/(<script\b[^>]*\ssrc="|<link\b[^>]*\srel="stylesheet"[^>]*\shref=")(?![a-z]+:|\/\/)([^"?#]+)"/g,
       (tag: string, start: string, file: string) => (storeFor(new URL(file, scope())) === CODE ? tag : `${start}${file}?${OFFLINE_MARK}"`));
   return new Response(html, { status: 200, headers: copy.headers });
 }
-function startFiles(html: string, base: string): string[] {
+/** `look`: also the files of the new look. */
+function startFiles(html: string, base: string, look = true): string[] {
   const files = new Set<string>(), keep = (ref: string) => ((url) => { if (url && storeFor(url) === CODE) files.add(cacheKey(url)); })(tryUrl(ref, base));
   for (const [, tag] of html.matchAll(/<(?:script|link)\b([^>]*)>/g)) {
     const ref = /\b(?:src|href)="([^"]+)"/.exec(tag);
     if (!ref || (/(?:^|\s)rel=/.test(tag) && !/\srel="(?:modulepreload|preload|stylesheet)"/.test(tag))) continue;
     keep(ref[1].replace(/&amp;/g, '&'));
   }
-  const look = LOOK_FILES.exec(html);
-  if (look) (JSON.parse(look[1]) as string[]).forEach(keep);
+  const list = look && LOOK_FILES.exec(html);
+  if (list) (JSON.parse(list[1]) as string[]).forEach(keep);
   return [...files];
 }
 const keepable = (res: Response) => res.status === 200 && res.type === 'basic' && !res.redirected && /^text\/html/i.test(res.headers.get('content-type') || '');
@@ -221,10 +223,11 @@ async function keepPage(res: Response, wait = 0): Promise<void> {
   } finally { files.forEach((f) => (keeping.get(f)! > 1 ? keeping.set(f, keeping.get(f)! - 1) : keeping.delete(f))); }
   if (mine === keepsStarted) await pages.put(scope(), stamped(html, res));
 }
+// Whole with the page's own files: the worker before an update keeps a page without the new look's, and it then starts in the old one (markCopy()).
 async function offlinePage(): Promise<Response | null> {
   const copy = await keptPage(), code = copy ? await open(CODE) : null;
   if (!copy || !code) return null;
-  return await allInCode(code, startFiles(await copy.clone().text(), scope())) ? copy : null;
+  return await allInCode(code, startFiles(await copy.clone().text(), scope(), false)) ? copy : null;
 }
 // A worker before stored the stations' index scripts as named data (BIG_DATA): moved here, so the copy it kept still starts offline.
 async function inCode(code: Cache, file: string): Promise<boolean> {

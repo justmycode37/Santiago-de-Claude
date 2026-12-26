@@ -188,8 +188,11 @@ function cacheMap() {
     // An update brings another worker: the one before it knows only its own version's files, and may be ended before it has kept this page.
     void sw.register('sw.js', { updateViaCache: 'none' }).then((reg) => {
       if (!answered) return;
-      reg.addEventListener('updatefound', () => keep(reg.installing));
-      keep(reg.installing ?? reg.waiting);
+      let told: ServiceWorker | null = null;
+      const tell = () => { const worker = reg.installing ?? reg.waiting; if (worker && worker !== told) keep((told = worker)); };
+      reg.addEventListener('updatefound', tell);
+      tell();
+      setTimeout(tell, 2000); // (Safari may name a worker that came just now neither here nor there)
     }, () => {});
     if (!answered) void sw.ready.then((reg) => keep(reg.active)).catch(() => {});
   };
