@@ -24,6 +24,8 @@ ON_LAND, STEEP = 0.3, 0.3
 RAILING, SLOPES = 1.1, collections.defaultdict(lambda: 0.05, {2: 0.08, 3: 0.08, 4: 0.12, 5: 0.35, 6: 0.5})
 # Metres the places across may differ, and what is left when the difference is smoothed: half of it, and four fifths.
 ACROSS, CALM, ROUGH = 0.45, 0.12, 0.3
+# A footbridge that hangs from ropes, of so many metres and more: how much of it the scan has to have, and how deep it hangs at the most, as a part of its length.
+HANGS, SEEN, DEEP = 60.0, 0.5, 0.08
 # The scan's points under a railway bridge, where the raster has the railway: the walk's height there.
 BY_HAND = {0x9FC3B7C5: 592.9, 0x1C110C85: 649.4}
 
@@ -139,6 +141,21 @@ def one_line(s, c, slope, loose=0.15):
     return np.interp(s, s[keep], c[keep]), len(keep) / len(c)
 
 
+def hangs(s, z, v, low):
+    """A walk that hangs from ropes and that the survey draws straight from bank to bank: the scan's own heights of its deck, the land below and trees over it left out.
+    - Parameters: s: metres along it; z: its heights in the survey; v: the scan's in its middle; low: the land's
+    - Returns: what is to be added to the survey's heights, or nothing if the scan has too little of it, or it does not hang"""
+    long, over = s[-1], low < z - 3
+    if long < HANGS or np.abs(z - (z[0] + (z[-1] - z[0]) * s / long)).max() > 0.5 or over.sum() < 8: return None
+    d = v - z
+    # (what is the land's says nothing about a bridge)
+    c, _ = one_line(s, np.where((v - low > 1.5) & (d < 1.5) & (d > -DEEP * long), d, np.nan), SLOPES[5])
+    seen = over & (np.abs(d - c) < 0.3)
+    if seen.sum() < SEEN * over.sum() or np.ptp(s[seen]) < 0.8 * np.ptp(s[over]): return None
+    ends, middle = np.median([c[:4], c[-4:]], axis=1), float(np.median(c[len(c) // 2 - 2:len(c) // 2 + 3]))
+    return c if ends.min() - middle > MOVES and np.abs(ends).max() < 1.7 else None
+
+
 def compared(lines, some, kinds, cache, name):
     """Each of these lines beside the scan. - Returns: {line: (metres along it, what is to be added there)} for those that are measured, and {word: number} of the others"""
     from scipy.spatial import cKDTree
@@ -202,6 +219,12 @@ def compared(lines, some, kinds, cache, name):
         if ((P[k, 2] + d[k] - g < 0.4) & (d[k] < 0)).mean() > 0.3: words["not in the scan"] += 1; del out[j]; continue
         if np.abs(out[j]).max() > FARTHEST: words["too far off"] += 1; del out[j]; continue
         moved.add(j)
+    # (what is left of the paths: one that hangs is nowhere near its straight line)
+    ask = [j for j in range(len(S)) if j not in out and kinds[j][0] == 5 and S[j][-1] >= HANGS]
+    for j in ask:
+        k = np.arange(first[j], first[j + 1])
+        c = hangs(S[j], P[k, 2], v[k, 1], land(P[k, :2]))
+        if c is not None: out[j] = c; moved.add(j); words["hang from their ropes"] += 1
     return {some[j]: (S[j], c) for j, c in out.items()}, {some[j] for j in moved}, words
 
 
