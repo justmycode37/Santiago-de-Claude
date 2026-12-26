@@ -1,0 +1,140 @@
+// The map of the new look (docs/look-13.md): the iPhone's colours on swisstopo's style, how it lies, the rule for slow frames, the trees.
+//   node tools/test_look_map.mts
+import fs from 'node:fs';
+import path from 'node:path';
+import type { LayerSpecification, StyleSpecification } from 'maplibre-gl';
+import { toEcef } from '../src/building-tiles.ts';
+import { GROUND, groundStyle } from '../src/app/map13-ground.ts';
+import { CALM, HOUSES, LEAST, WINDOW, pacer } from '../src/app/map13-pace.ts';
+import { USUAL, chosenFrom, pitchAt, roomFor } from '../src/app/map13-tilt.ts';
+import { BUSH, FINE, FIR, FORMS, STRIDE, fineAt, fitTrees, plot, plotsAround, readTrees, seenAt, standTrees, treeMesh } from '../src/app/map13-tree-file.ts';
+import { ROOT, assert, deepEq, eq, finish, group, near, test } from './test-util.mts';
+const read = (p: string) => fs.readFileSync(path.join(ROOT, p), 'utf8');
+
+group('The ground');
+test('has the colours of the iPhone app', () => deepEq(GROUND, JSON.parse(read('ios/Santiago/Resources/Data/Map/ground-colours.json'))));
+const layer = (id: string, type: string, source: string, paint: object, more: object = {}) => ({ id, type, source: 's', 'source-layer': source, paint, ...more }) as unknown as LayerSpecification;
+const BASE = { version: 8, sources: { s: { type: 'vector', tiles: ['x'] } }, layers: [
+  { id: 'background', type: 'background', paint: { 'background-color': '#abcdef' } },
+  layer('public_transport', 'line', 'transportation', { 'line-color': '#ff0000' }, { filter: ['all', ['in', 'class', 'rail', 'transit']] }), layer('building', 'fill', 'building', { 'fill-color': '#c0a0ff' }),
+  layer('something_new', 'fill', 'x', { 'fill-color': '#ff0000' }),
+] } as StyleSpecification;
+test('leaves no colour of its own: no red railways, no lilac houses, and what is new keeps only its light', () => {
+  for (const dark of [false, true]) {
+    const layers = groundStyle(BASE, dark).layers, of = (id: string) => layers.find((l) => l.id === id)!.paint as Record<string, unknown>;
+    eq(of('background')['background-color'], GROUND.ground[dark ? 1 : 0]);
+    assert(JSON.stringify(of('building')).includes(GROUND.house[dark ? 1 : 0]) && !/ff0000|c0a0ff/.test(JSON.stringify(layers)), JSON.stringify(layers));
+  }
+});
+test('tracks are beds with rails near by; a filter of the old form stays one (the two forms may not be mixed)', () => {
+  const layers = groundStyle(BASE, false).layers, bed = layers.find((l) => l.id === 'public_transport-bed') as { filter?: unknown[] };
+  deepEq(bed.filter, ['all', ['in', 'class', 'rail', 'transit'], ['==', 'class', 'rail']]);
+  assert(['-rails', '-gap', '-other'].every((e) => layers.some((l) => l.id === 'public_transport' + e)));
+});
+test("the shade at the houses' feet lies under them and has one opacity for all of its lines", () => {
+  const layers = groundStyle(BASE, false).layers, at = layers.findIndex((l) => l.id === 'building_shadow'), paint = layers[at].paint as Record<string, unknown>;
+  assert(at >= 0 && layers[at + 1].id === 'building' && 'line-layer-opacity' in paint && !('line-opacity' in paint));
+});
+test('the style that was fetched is left as it is', () => { const before = JSON.stringify(BASE); groundStyle(BASE, true); eq(JSON.stringify(BASE), before); });
+test('MapLibre still has the insides the look leans on (evenShade and ownNames in map13.ts)', () => {
+  const dist = path.join(ROOT, 'node_modules/maplibre-gl/dist'), js = fs.readdirSync(dist).filter((f) => /\.mjs$/.test(f) && !f.includes('dev')).map((f) => fs.readFileSync(path.join(dist, f), 'utf8')).join('\n');
+  for (const name of ['renderLayer(', 'layerComposite', 'line-layer-opacity', 'blendEquation', 'currentPass', '_getAndCacheGlyphsPromise', '_drawGlyph']) assert(js.includes(name), name);
+});
+test('its stylesheet touches nothing without the switch', () => {
+  const css = read('map13.css').replace(/\/\*[\s\S]*?\*\//g, '').replace(/@keyframes[^{]*\{(?:[^{}]*\{[^}]*\})*\s*\}/g, '').replace(/@media[^{]*\{/g, '');
+  for (const [, selector] of css.matchAll(/([^{}]+)\{[^}]*\}/g)) for (const one of selector.split(/,(?![^(]*\))/)) assert(one.trim().startsWith(':root[data-look]'), one.trim());
+});
+
+group('How the map lies');
+test('flat over the country, across the land near by, and back to what was chosen', () => {
+  deepEq([pitchAt(8), pitchAt(11.5), pitchAt(14), pitchAt(18)], [0, 0, USUAL, USUAL]);
+  near(chosenFrom(pitchAt(13, 55), 13)!, 55, 1e-9);
+  deepEq([chosenFrom(3, 16), chosenFrom(30, 11.6)], [null, USUAL]);
+});
+test('what fits a flat map is a little further off on a tilted one', () => { eq(roomFor(100, 100, 0, 800), 0); assert(roomFor(100, 200, 45, 800) < 0); });
+
+group('Slow frames');
+const run = (p: ReturnType<typeof pacer>, ms: number, n: number) => Array.from({ length: n }, () => p.frame(ms)).filter(Boolean).length;
+test('a few slow frames change nothing, many of them one level each time, at most to the last', () => {
+  const p = pacer();
+  for (let i = 0; i < 300; i++) p.frame(i % 5 ? 16.7 : 40);
+  eq(p.level(), 0);
+  run(p, 40, WINDOW);
+  eq(p.level(), 1);
+  run(p, 40, WINDOW * 10);
+  eq(p.level(), LEAST);
+});
+test('a long calm stretch brings one level back, once a visit; a pause is no slow frame', () => {
+  const p = pacer();
+  eq(run(p, 900, 500), 0);
+  run(p, 40, WINDOW * 2);
+  eq(p.level(), 2);
+  run(p, 16.7, CALM);
+  eq(p.level(), 1);
+  run(p, 16.7, CALM * 3);
+  eq(p.level(), 1);
+});
+test('fewer houses with each level, all of them without the switch', () => { eq(HOUSES[0], 1); eq(HOUSES.length, LEAST + 1); assert(HOUSES.every((v, i) => !i || v < HOUSES[i - 1])); });
+
+group('Trees');
+const BERN: LngLat = [7.4391, 46.949];
+function i3dm(trees: [lng: number, lat: number, ground: number, tall: number][]): Uint8Array {
+  const pad = (s: string) => new TextEncoder().encode(s.padEnd(Math.ceil(s.length / 8) * 8)), n = trees.length, rtc = toEcef(...BERN, 600);
+  const ft = pad(JSON.stringify({ INSTANCES_LENGTH: n, RTC_CENTER: rtc, POSITION: { byteOffset: 0 }, SCALE: { byteOffset: n * 12 } })), bt = pad(JSON.stringify({ Height: trees.map((t) => t[2]) }));
+  const out = new Uint8Array(32 + ft.length + n * 16 + bt.length), v = new DataView(out.buffer);
+  out.set(new TextEncoder().encode('i3dm'));
+  [1, out.length, ft.length, n * 16, bt.length].forEach((x, i) => v.setUint32(4 + i * 4, x, true));
+  out.set(ft, 32);
+  trees.forEach(([lng, lat, h, tall], i) => { toEcef(lng, lat, h + 50).forEach((c, k) => v.setFloat32(32 + ft.length + i * 12 + k * 4, c - rtc[k], true)); v.setFloat32(32 + ft.length + n * 12 + i * 4, tall, true); });
+  out.set(bt, 32 + ft.length + n * 16);
+  return out;
+}
+const cmpt = (...parts: Uint8Array[]) => { const out = new Uint8Array(16 + parts.reduce((s, p) => s + p.length, 0)), v = new DataView(out.buffer); out.set(new TextEncoder().encode('cmpt')); [1, out.length, parts.length].forEach((x, i) => v.setUint32(4 + i * 4, x, true)); let at = 16; for (const p of parts) (out.set(p, at), (at += p.length)); return out; };
+test("swisstopo's tiles: the one a place is in comes first, all lie within reach, none outside Switzerland", () => {
+  const all = plotsAround(BERN, 500), [first] = all;
+  assert(first.west <= BERN[0] && first.east >= BERN[0] && first.south <= BERN[1] && first.north >= BERN[1] && all.length > 4 && all.length < 40, `${all.length}`);
+  eq(plot(first.x, first.y).url, `https://3d.geo.admin.ch/ch.swisstopo.vegetation.3d/v1/20250728/10/${first.key}.i3dm`);
+  eq(plotsAround([2.35, 48.85], 500).length, 0);
+});
+test('a tile is read: place, ground and height, also from parts put together', () => {
+  const one = i3dm([[7.4391, 46.949, 540, 12], [7.4401, 46.9495, 541, 20], [7.44, 46.949, 540, 0.5]]), t = readTrees(one.buffer as ArrayBuffer, BERN);
+  eq(t.length, 8); // (the third is no tree)
+  near(t[0], 0, 0.3); near(t[1], 0, 0.3); near(t[4], 76, 0.6); near(t[5], 55.7, 0.6); deepEq([t[2], t[3], t[6], t[7]], [540, 12, 541, 20]);
+  eq(readTrees(cmpt(one, one).buffer as ArrayBuffer, BERN).length, 16);
+  let failed = false;
+  try { readTrees(new Uint8Array(64).buffer, BERN); } catch { failed = true; }
+  assert(failed);
+});
+const many = (n: number, tall: number, sea: number) => new Float32Array(Array.from({ length: n }, (_, i) => [i % 30, i / 30, sea, tall]).flat());
+test('they stand on the drawn land, the same ones each time, those seen from furthest away first', () => {
+  const a = standTrees(many(400, 15, 540), 7, (x) => 500 + x * 0.1), b = standTrees(many(400, 15, 540), 7, (x) => 500 + x * 0.1), bytes = new Uint8Array(a.data);
+  deepEq(new Uint8Array(b.data), bytes);
+  eq(a.count * STRIDE, a.data.byteLength);
+  assert(a.low > 498 && a.high < 519, `${a.low} ${a.high}`);
+  for (let i = 1; i < a.count; i++) assert(bytes[i * STRIDE + 16] <= bytes[(i - 1) * STRIDE + 16]);
+});
+test('bushes are bushes, higher up the firs are more, and none hangs in a wall of rock', () => {
+  const share = (tall: number, sea: number, of: (f: number) => boolean) => ((s) => Array.from({ length: s.count }, (_, i) => new Uint8Array(s.data)[i * STRIDE + 14]).filter(of).length / s.count)(standTrees(many(600, tall, sea), 1));
+  eq(share(2, 500, (f) => f >= BUSH), 1);
+  const fir = (f: number) => f >= FIR && f < BUSH;
+  assert(share(15, 500, fir) < 0.2 && share(15, 1500, fir) > 0.8);
+  eq(standTrees(many(50, 15, 900), 1, (x) => 500 + x * 2.5).count, 0);
+});
+test('every form has the same triangles, and its points lie within the tree', () => {
+  for (const fine of FINE) {
+    const m = treeMesh(fine);
+    eq(m.points.length, FORMS * m.each * 8);
+    assert(Math.max(...m.triangles) === m.each - 1);
+    for (let i = 0; i < m.points.length; i += 8) assert(Math.hypot(m.points[i], m.points[i + 1]) < 1.3 && m.points[i + 2] > -0.15 && m.points[i + 2] <= 1.05, `${m.points.slice(i, i + 3)}`);
+  }
+});
+test('never more triangles than there may be: first coarser, then less far', () => {
+  const tiles = Array.from({ length: 60 }, (_, i) => ({ count: 900, away: i * 20 })), cost = [110, 60, 10];
+  for (const most of [200_000, 90_000, 30_000]) {
+    const f = fitTrees(tiles, cost, 1200, most), all = tiles.reduce((s, t) => s + seenAt(t.count, t.away, f.reach) * cost[fineAt(t.away, f.fine)], 0);
+    assert(all <= most, `${all} of ${most}`);
+  }
+  deepEq(fitTrees(tiles.slice(0, 1), cost, 1200, 200_000), { fine: 1.4, reach: 1200 });
+  eq(seenAt(100, 1300, 1200), 0);
+});
+finish();

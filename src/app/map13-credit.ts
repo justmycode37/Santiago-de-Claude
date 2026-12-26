@@ -6,7 +6,7 @@ import { h } from './sheet.ts';
 const SEEN_MS = 5000, root = document.documentElement;
 /** Whose data and software the map is made of. */
 export const SOURCES: [name: string, use: string, url: string][] = [
-  ['© swisstopo', 'Map, aerial photos, buildings and terrain', 'https://www.swisstopo.admin.ch/en'],
+  ['© swisstopo', 'Map, aerial photos, buildings, trees and terrain', 'https://www.swisstopo.admin.ch/en'],
   ['© OpenStreetMap contributors', 'Paths, places and stops', 'https://www.openstreetmap.org/copyright'],
   ['© Mapterhorn', 'Terrain in 3D, from swissALTI3D of swisstopo', 'https://mapterhorn.com/attribution'],
   ['MapLibre', 'Draws the map', 'https://maplibre.org'],
