@@ -39,7 +39,8 @@ struct RootView: View {
             search.attach(app)
             search.hasEvents = { [addons] in addons.isEnabled(.events) }
             app.journeys.isCovered = { [weak app, weak search] in search.map { app?.hasCover($0) ?? false } ?? false }
-            app.started(isOpenedFor: AppRouter.shared.wasOpenedFor)
+            // (Siri and Shortcuts only leave what they want done)
+            app.started(isOpenedFor: AppRouter.shared.wasOpenedFor || AppRouter.shared.waiting != nil)
         }
         // (VoiceOver stays on the tab that was chosen, and leaves what went with the other page)
         .onChange(of: app.page) { _, _ in Task { AccessibilityNotification.LayoutChanged().post() } }

@@ -18414,7 +18414,28 @@
         }
       }
     },
-    "GA": {},
+    "GA": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GA"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AG"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AG"
+          }
+        }
+      }
+    },
     "GA Travelcard for Seniors": {
       "extractionState": "manual",
       "localizations": {
@@ -42071,24 +42092,24 @@
         }
       }
     },
-    "Slide along the tabs to the signposts: ideas for today.": {
+    "Slide along the tabs to the signposts for ideas.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Schieben Sie die Leiste unten bis zu den Wegweisern: Ideen für heute."
+            "value": "Schieben Sie die Leiste unten bis zu den Wegweisern: Dort finden Sie Ideen."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Glissez sur les onglets jusqu’aux panneaux : des idées pour aujourd’hui."
+            "value": "Glissez sur les onglets jusqu’aux panneaux : des idées vous y attendent."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Scorri sulle schede fino ai cartelli: idee per oggi."
+            "value": "Scorri sulle schede fino ai cartelli: lì trovi delle idee."
           }
         }
       }

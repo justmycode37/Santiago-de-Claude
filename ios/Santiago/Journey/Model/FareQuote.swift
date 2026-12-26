@@ -84,7 +84,7 @@ nonisolated struct FareQuote: Hashable, Sendable {
     /// this way: "CHF 28", "Half Fare · Saved price". Of whom nobody knows which travelcard they have (`card` nil) both:
     /// "CHF 74", "2nd class · CHF 37 with Half Fare"; sbb.ch shows everybody the half. With a GA "GA" where a price would be.
     static func shown(_ quote: FareQuote?, saved: Double?, card: Travelcard?) -> (price: String, rate: String, isSaved: Bool)? {
-        if card == .ga { return quote == nil && saved == nil ? nil : ("GA", "", false) }
+        if card == .ga { return quote == nil && saved == nil ? nil : (String(localized: "GA"), "", false) }
         if card == nil, let full = quote?.full, let half = quote?.halfFare { return (money(full), String(localized: "2nd class · \(money(half)) with Half Fare"), false) }
         let reduced = card == .halfFare
         if let live = quote?.text(halfFare: reduced) ?? quote?.text(halfFare: !reduced) { return (live.price, live.rate, false) }

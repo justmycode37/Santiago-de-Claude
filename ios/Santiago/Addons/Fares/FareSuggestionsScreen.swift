@@ -13,10 +13,12 @@ struct FareSuggestionsScreen: View {
                 bestOffer(best, r)
                 if r.ranked.count > 1 { others(r) }
                 spending(r)
+            } else if hasGA {
+                Section { Text("The GA includes most lines. Some mountain railways cost extra.").foregroundStyle(.secondary) }
             } else {
                 nothingYet(r)
             }
-            if let route = r.repeatedRoute, let url = URL(string: FareRecommender.regionalURL) {
+            if !hasGA, let route = r.repeatedRoute, let url = URL(string: FareRecommender.regionalURL) {
                 Section {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(verbatim: "\(route.from) ↔ \(route.to)").font(.headline)
@@ -42,6 +44,7 @@ struct FareSuggestionsScreen: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 
+    private var hasGA: Bool { fares.profile.travelcard == .ga }
     private var months: Int { fares.profile.months ?? 1 }
     private var period: String { String(localized: "\(months) months") }
 

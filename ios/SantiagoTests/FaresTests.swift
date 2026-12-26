@@ -51,6 +51,15 @@ final class FaresTests: XCTestCase {
         XCTAssertEqual(tickets(r.ranked[0])?.card, 190)
     }
 
+    func testWhoeverHasTheGAIsAdvisedToBuyNothing() {
+        var profile = FareProfile()
+        profile.age = 30
+        profile.travelcard = .ga
+        let r = FareRecommender.recommend(from: commute(days: 20), profile: profile, now: now)
+        XCTAssertTrue(r.ranked.isEmpty)
+        XCTAssertEqual(r.dayCount, 20)
+    }
+
     func testTheGAFromTheNewTariff() {
         var profile = FareProfile()
         profile.age = 40

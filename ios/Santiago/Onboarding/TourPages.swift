@@ -77,7 +77,12 @@ struct TourSearch: View {
     private func list(_ n: Int) -> some View {
         VStack(spacing: 10) {
             ForEach(Array(rows.prefix(n).enumerated()), id: \.element.id) { i, row in
-                JourneyRow(row: row).opacity(shown > i ? 1 : 0).offset(y: shown > i || still ? 0 : 26)
+                VStack(alignment: .leading, spacing: 10) {
+                    // (late in the day the next ones are tomorrow's)
+                    if let day = row.day { Text(verbatim: day).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary) }
+                    JourneyRow(row: row)
+                }
+                .opacity(shown > i ? 1 : 0).offset(y: shown > i || still ? 0 : 26)
             }
         }
         .padding(.horizontal, 16)
@@ -192,6 +197,13 @@ struct TourCredit: View {
     }
 }
 
+extension View {
+    /// The credit at the foot of a page that lies over a picture out of the film.
+    func tourCredit() -> some View {
+        safeAreaInset(edge: .bottom, alignment: .leading, spacing: 0) { TourCredit().padding(.leading, 24).padding(.bottom, 12) }
+    }
+}
+
 /// The tabs, learnt by sliding: at the end of them the app suggests where to go. (When to leave: `TourTrips.chillon`.)
 struct TourExplore: View {
     let tab: AppPage
@@ -200,7 +212,7 @@ struct TourExplore: View {
     var body: some View {
         ZStack(alignment: .topLeading) {
             if tab == .explore { idea.transition(.opacity) } else {
-                TourWords { TourTitle(title: "No plan yet?", note: "Slide along the tabs to the signposts: ideas for today.") }.transition(.opacity)
+                TourWords { TourTitle(title: "No plan yet?", note: "Slide along the tabs to the signposts for ideas.") }.tourCredit().transition(.opacity)
             }
         }
     }

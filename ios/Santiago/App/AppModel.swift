@@ -280,11 +280,13 @@ final class AppModel {
     /// The same, and waits until it has gone: iOS presents the next screen, an alert or the keyboard only then.
     func uncovered() async { if uncover() { try? await Task.sleep(for: .milliseconds(600)) } }
 
-    /// The tour comes: its stage is the map, with nothing over it.
+    /// The tour comes: the map behind it sleeps, with nothing over it. (Twice, where it comes from Settings.)
     func makeRoomForTour() {
         if beforeTour == nil { beforeTour = (page, mapPath, tripCameFrom) }
         freeMap(ofList: true)
         if !mapPath.isEmpty { paths[.map] = [] }
+        // (a trip that was open there comes back: it is not over, `JourneyLinks`)
+        tripWaits = beforeTour?.map.contains(where: \.isTrip) == true
         searching = false
         page = .map
     }
@@ -296,6 +298,7 @@ final class AppModel {
         if let was = beforeTour {
             if !was.map.isEmpty { putBack(was.map, tripFrom: was.tripFrom) }
             page = was.page
+            tripWaits = false
         }
         beforeTour = nil
         if location.authorization == .notDetermined { askingLocation = true }

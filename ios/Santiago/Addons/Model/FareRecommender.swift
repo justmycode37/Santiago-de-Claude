@@ -322,7 +322,8 @@ nonisolated enum FareRecommender {
         }
         let spend = days.reduce(0) { $0 + routeTicketFare(fare: $1.fare, halfFare: $1.halfFare, reduced: reduced) }
         return FareRecommendation(
-            ranked: recommend(days: days, months: profile.months ?? 1, age: profile.age, hasHalfFare: reduced, saver: profile.saver,
+            // (whoever has the GA needs none of them)
+            ranked: profile.travelcard == .ga ? [] : recommend(days: days, months: profile.months ?? 1, age: profile.age, hasHalfFare: reduced, saver: profile.saver,
                               date: today, covered: profile.covered ?? false, seniorEligibility: profile.seniorEligibility),
             dayCount: days.count, tripCount: tripCount, repeatedRoute: repeated, missingCount: byDate.count - days.count,
             monthlySpend: (spend * 100).rounded() / 100)

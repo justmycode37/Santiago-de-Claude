@@ -17,11 +17,13 @@ final class TourFilm {
     private(set) var picture: String?
 
     @ObservationIgnored let player = AVPlayer()
-    @ObservationIgnored private let isStill: Bool
+    /// Pictures instead of the film: nothing is to move, or the film cannot be opened.
+    @ObservationIgnored private var isStill: Bool
     @ObservationIgnored private var isDark: Bool
     @ObservationIgnored private var page: TourPage?
     @ObservationIgnored private var clock = 0.0
     @ObservationIgnored private var beat: Any?
+    @ObservationIgnored private var watch: NSKeyValueObservation?
     @ObservationIgnored private var stills: Task<Void, Never>?
     @ObservationIgnored private var seeks = 0
 
@@ -40,8 +42,21 @@ final class TourFilm {
     }
 
     private func load() {
-        guard let file = Bundle.main.url(forResource: isDark ? "tour-dark" : "tour-light", withExtension: "mov") else { return }
-        player.replaceCurrentItem(with: AVPlayerItem(url: file))
+        guard let file = Bundle.main.url(forResource: isDark ? "tour-dark" : "tour-light", withExtension: "mov") else { return giveUp() }
+        let item = AVPlayerItem(url: file)
+        watch = item.observe(\.status) { [weak self] item, _ in
+            if item.status == .failed { Task { @MainActor [weak self] in self?.giveUp() } }
+        }
+        player.replaceCurrentItem(with: item)
+    }
+
+    /// The film cannot be opened: its pictures take its place, and what the guide says goes on.
+    private func giveUp() {
+        guard !isStill else { return }
+        let plays = isPlaying
+        stop()
+        isStill = true
+        if !rests, page != nil { go(to: clock, thenPlays: plays) }
     }
 
     /// The iPhone goes over to the other appearance while the tour is up.
@@ -51,10 +66,14 @@ final class TourFilm {
         if let p = picture { picture = p.prefix { $0 != "-" } + (now ? "-dark" : "-light") }
         guard !isStill else { return }
         load()
-        go(to: clock, thenPlays: isPlaying)
+        // (a page that rests on a picture keeps it)
+        if !rests { go(to: clock, thenPlays: isPlaying) }
     }
 
     // MARK: The pages
+
+    /// The page has a picture out of the film, and does not play it.
+    private var rests: Bool { switch page { case .explore, .places, .travel, .location: true; case .hello, .search, .guide, nil: false } }
 
     /// The seconds of it a page plays.
     private func span(_ p: TourPage?) -> ClosedRange<Double> {
@@ -155,7 +174,7 @@ final class TourFilm {
     func strike() {
         stop()
         if let beat { player.removeTimeObserver(beat) }
-        beat = nil
+        (beat, watch) = (nil, nil)
         player.replaceCurrentItem(with: nil)
     }
 

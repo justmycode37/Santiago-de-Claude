@@ -21,7 +21,7 @@ unasked, nor does a scene for a picture.
 The picture under `explore` (until the tabs are slid) and `location` is the film's first moment in Zürich (`TourStill.platform`). With very large text on a small iPhone a page's words scroll (`TourWords`), the guide's
 card leaves its title out if there is no room (`TourGuide`), and "Skip" and the button stay where they are.
 
-**Skip** on every page but the last, and VoiceOver's scrub, lead into the app at once. The last button opens "Where to?". Whoever was not asked for the location gets `LocationCard`.
+**Skip** on every page but the last, and VoiceOver's scrub, lead into the app at once. The last button opens "Where to?". Whoever was not asked for the location gets `LocationCard`. What was open before the tour is there again after it, a trip over the map too (`AppModel.makeRoomForTour`, `tripWaits`).
 
 **The film** (`TourFilm`, `Resources/Tour/tour-light.mov` and `tour-dark.mov`). One journey, the one of page 2, in five shots (`TourShot`):
 
@@ -34,7 +34,7 @@ card leaves its title out if there is no room (`TourGuide`), and "Skip" and the 
 | `stmoritz` | there: up and away over the lake, the town and the mountains above it, and both in the water |
 
 An `AVPlayer` without a sound (the film has no audio track, so music goes on) plays it; what the guide says follows from the film's second (`TourReel.card`), in the reader's language. It stands in the background, and
-nothing plays that cannot be stopped. With Reduce Motion and in Low Power Mode each shot is a picture for as long as it would play. "© swisstopo, OpenStreetMap" is on every shot.
+nothing plays that cannot be stopped; only the first page's shot has no button, as it ends by itself after five seconds and a half. With Reduce Motion, in Low Power Mode and where the film cannot be opened each shot is a picture for as long as it would play. "© swisstopo, OpenStreetMap" is on every shot, and on every page that lies over a picture out of the film (`tourCredit`).
 
 **Making it again**, when the world, the vehicles or the look of the map have changed:
 
