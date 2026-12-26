@@ -142,6 +142,8 @@ nonisolated struct LandmarkIndex: Decodable, Sendable {
         let ground: [Ground]?
         /// It stands for bridges of the survey: the houses under it are there as well, and none of them is the one it stands for.
         let bridge: Bool?
+        /// Where its deck ends on the land.
+        let ends: [End]?
         /// Where the plain buildings go by their place, too, if the survey has other numbers today.
         func covers(_ place: Footprint?) -> Footprint? { bridge == true ? nil : place }
         var origin: CLLocationCoordinate2D { CLLocationCoordinate2D(latitude: lat, longitude: lon) }
@@ -152,6 +154,23 @@ nonisolated struct LandmarkIndex: Decodable, Sendable {
             let r = Double(reach) * 1.002       // (drawn, it is up to 1.6 ‰ longer: `LandmarkFile.stretch`)
             return (SIMD3(-r, -r, Double(file?.low.z ?? foot - 15)), SIMD3(r, r, Double(top)))
         }
+    }
+
+    /// The end of a bridge's deck on the land, read from the model (`scripts/landmarks/kit/ends.py`): metres from the survey's line there, to the left and to the right of one who walks off the bridge.
+    struct End: Decodable, Sendable, Equatable {
+        /// The first eight digits of the piece's id; whether it is the beginning of its line (0) or its end.
+        let piece: String, end: Int
+        /// To the edges of the deck, and to those of the street or the track on it (0: a path is as wide as its deck).
+        let deck: SIMD2<Double>, way: SIMD2<Double>
+        /// How much higher than the end of the survey's line it is at its left edge, at the way's, in the middle, at the way's right edge, and at its own.
+        var rise: [Double]? = nil
+        /// That in the middle 8 m before the end, if it is another there.
+        var back: Double? = nil
+        /// Metres the deck goes on beyond the line; how much the way behind it turns to the left in a metre (nil: as the line does).
+        var on: Double? = nil, bend: Double? = nil
+        /// By this it is found: the piece, and which of its ends.
+        static func key(_ piece: UInt32, _ end: Int) -> UInt64 { UInt64(piece) << 1 | UInt64(end) }
+        var key: UInt64? { UInt32(piece, radix: 16).map { Self.key($0, end) } }
     }
 
     /// Inside the polygon (longitude, latitude) the land is never higher than `max` and never lower than `min`, metres above the sea.
@@ -178,5 +197,7 @@ nonisolated struct LandmarkIndex: Decodable, Sendable {
 
     init(_ data: Data) throws { self = try JSONDecoder().decode(Self.self, from: data) }
 
+    /// Where the decks of its bridges end, by `End.key`.
+    var ends: [UInt64: End] { Dictionary(landmarks.flatMap { $0.ends ?? [] }.compactMap { e in e.key.map { ($0, e) } }) { a, _ in a } }
     var cuts: [LandCut] { landmarks.flatMap { $0.ground ?? [] }.compactMap { LandCut(most: $0.max, least: $0.min, polygon: $0.polygon) } }
 }
