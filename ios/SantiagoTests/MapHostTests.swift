@@ -1619,6 +1619,22 @@ struct MapHostTests {
         #expect(await until { isInMiddle(next) })
     }
 
+    @Test func mapCreditFadesOnce() async {
+        #expect(!host.view.credit.isHidden)
+        await host.fadeCreditAfterDelay()
+        #expect(await until { host.view.credit.isHidden })
+        model.covered = 300
+        #expect(host.view.credit.isHidden)
+    }
+
+    @Test func accessibleZoomDismissesCreditImmediately() {
+        #expect(!host.view.credit.isHidden)
+        host.view.handle.accessibilityIncrement()
+        #expect(host.view.credit.isHidden)
+        host.placeCredit()
+        #expect(host.view.credit.isHidden)
+    }
+
     @Test func whoTheMapIsFromStandsAboveWhateverCoversIt() async {
         #expect(await until { layer.settled > 0 })
         model.insets = UIEdgeInsets(top: 60, left: 0, bottom: 400, right: 0)

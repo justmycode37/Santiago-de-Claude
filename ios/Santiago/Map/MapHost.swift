@@ -180,6 +180,7 @@ final class MapHost: NSObject {
     /// A finger comes down: what was on its way somewhere stops where it is, whatever comes of the touch. What goes along with something goes on until
     /// the finger moves the map.
     private func touched() {
+        dismissCredit()
         (move, lastFit) = (nil, nil)
         if along == nil { stopDolly() }
         world?.stop()
@@ -192,11 +193,27 @@ final class MapHost: NSObject {
         return CGRect(x: i.left, y: i.top, width: max(0, view.bounds.width - i.left - i.right), height: max(0, view.bounds.height - i.top - i.bottom))
     }
 
+    private var creditDismissed = false
+
+    func fadeCreditAfterDelay() async {
+        guard !creditDismissed, (try? await Task.sleep(for: .seconds(5))) != nil,
+              !Task.isCancelled, !creditDismissed, model.isSeen else { return }
+        UIView.animate(withDuration: 0.2, delay: 0, options: .allowUserInteraction) {
+            self.view.credit.alpha = 0
+        } completion: { [weak self] _ in self?.dismissCredit() }
+    }
+
+    private func dismissCredit() {
+        guard !creditDismissed else { return }
+        creditDismissed = true
+        placeCredit()
+    }
+
     func placeCredit() {
         let r = seenRect, size = view.credit.bounds.size
         let before = view.credit.frame, wasHidden = view.credit.isHidden
         view.credit.frame.origin = CGPoint(x: r.minX + 16, y: r.maxY - size.height - 4)
-        view.credit.isHidden = r.height < size.height + 8
+        view.credit.isHidden = creditDismissed || r.height < size.height + 8
         view.handle.frame = r
         guard isReady, view.credit.frame != before || view.credit.isHidden != wasHidden else { return }
         // (not in every frame in which a finger pulls the sheet)
@@ -1583,6 +1600,7 @@ final class MapHost: NSObject {
 
     /// (as a pinch does: what is followed is followed on)
     private func zoom(by steps: Double) {
+        dismissCredit()
         model.gesture(.zoom)
         step(zoom: steps)
     }
@@ -1596,6 +1614,7 @@ final class MapHost: NSObject {
 
     /// Two thirds of what is seen on, that way on the screen.
     private func pan(_ way: CGVector) -> Bool {
+        dismissCredit()
         guard isReady else { return false }
         endFollow(.none)
         model.gesture(.pan)

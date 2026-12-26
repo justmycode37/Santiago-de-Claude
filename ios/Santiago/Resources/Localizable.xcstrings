@@ -25586,6 +25586,28 @@
         }
       }
     },
+    "Map sources & licences": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kartenquellen und Lizenzen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sources et licences de la carte"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fonti e licenze della mappa"
+          }
+        }
+      }
+    },
     "Mapped platform lines shown at schematic width": {
       "localizations": {
         "de": {
