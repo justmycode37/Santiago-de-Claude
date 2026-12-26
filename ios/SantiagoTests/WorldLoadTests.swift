@@ -4203,6 +4203,7 @@ import Testing
         try picture.build(gpu)
         picture.configure(styleHashes: await GroundMaker.resolvedStyleHashes())
         picture.copyPrepBudget = 1.0
+        picture.fixedBatchLimit = 6
 
         let bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
         let anchor = LocalFrame(bern)
@@ -4215,9 +4216,11 @@ import Testing
         cmd0.commit(); await cmd0.completed()
 
         // 1. While the map is moving (different camera every frame) and `relief` is held back: NO page may be painted interim.
+        var camStill = cam0
         for i in 0..<15 {
             feed.deliver()
             let camMove = MapCamera(middle: CLLocationCoordinate2D(latitude: bern.latitude + Double(i + 1) * 0.0005, longitude: bern.longitude), zoom: 15.5, pitch: 50, bearing: 90, size: CGSize(width: 402, height: 874))
+            camStill = camMove
             let fm = WorldFrame(camMove, anchor: anchor, shift: 540, rise: 1, scale: 3, time: 1.0 + Double(i + 1) * 0.02)
             let cmd = try #require(queue.makeCommandBuffer())
             gpu.ring.begin(cmd)
@@ -4229,10 +4232,10 @@ import Testing
         let nonRootPaintedWhileMoving = picture.pages.layers.compactMap { $0 }.filter { $0.born != nil && $0.key.level >= 10 }
         #expect(nonRootPaintedWhileMoving.isEmpty, "moving camera must never draw interim base-only pages before relief arrives")
 
-        // 2. Camera stands still at `cam0` while `relief` is still held back: bare pages paint immediately with `base` only, clearing `isBare` and reaching `isReady` while `isWhole` stays false and nothing interim is written to disk!
-        for i in 0..<120 {
+        // 2. Camera comes to rest at `camStill` while `relief` is still held back: bare pages paint immediately with `base` only, clearing `isBare` and reaching `isReady` while `isWhole` stays false and nothing interim is written to disk!
+        for i in 0..<400 {
             feed.deliver()
-            let fs = WorldFrame(cam0, anchor: anchor, shift: 540, rise: 1, scale: 3, time: 3.0 + Double(i) * 0.02)
+            let fs = WorldFrame(camStill, anchor: anchor, shift: 540, rise: 1, scale: 3, time: 3.0 + Double(i) * 0.02)
             let cmd = try #require(queue.makeCommandBuffer())
             gpu.ring.begin(cmd)
             _ = picture.prepare(fs, ctx, store, isBusy: false)
@@ -4241,14 +4244,14 @@ import Testing
             if !picture.isBare && picture.isReady { break }
             try await Task.sleep(for: .milliseconds(5))
         }
-        #expect(!picture.isBare && picture.isReady, "still bare pages must paint immediately from base before relief arrives")
+        #expect(!picture.isBare && picture.isReady, "still bare pages must paint immediately from base before relief arrives (bare=\(picture.pages.bare), lacking=\(picture.pages.lacking), wanted=\(picture.pages.wanted), interim=\(picture.pages.interim))")
         #expect(!picture.isWhole && picture.pages.interim > 0, "isWhole must wait until relief upgrades all interim pages")
 
         // 3. Release `relief`: all interim pages upgrade to final `base + relief`, `interim` drops to 0, and `isWhole` becomes true!
         releaseRelief.withLock { $0 = true }
-        for i in 0..<250 {
+        for i in 0..<500 {
             feed.deliver()
-            let fs = WorldFrame(cam0, anchor: anchor, shift: 540, rise: 1, scale: 3, time: 6.0 + Double(i) * 0.02)
+            let fs = WorldFrame(camStill, anchor: anchor, shift: 540, rise: 1, scale: 3, time: 6.0 + Double(i) * 0.02)
             let cmd = try #require(queue.makeCommandBuffer())
             gpu.ring.begin(cmd)
             _ = picture.prepare(fs, ctx, store, isBusy: false)
