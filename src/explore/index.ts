@@ -192,9 +192,11 @@ export function start(host: HTMLElement) {
     underFrame ||= requestAnimationFrame(() => {
       underFrame = 0;
       if (currentPage() === 'explore') root.dataset.under = document.elementsFromPoint(40, 36).some((e) => e.matches('.look-explore .ex-photo')) ? 'photo' : 'page';
+      // (the sidebar asks at every scroll what is under it: here something else has come there)
+      host.dispatchEvent(new CustomEvent('scroll', { detail: 'under' }));
     });
   };
-  host.addEventListener('scroll', under, { passive: true });
+  host.addEventListener('scroll', (e) => { if (!(e instanceof CustomEvent)) under(); }, { passive: true });
   document.addEventListener('keydown', (e) => {
     if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !e.altKey && !e.metaKey && !e.ctrlKey && !e.defaultPrevented && document.activeElement === document.body && isShown()) cover.by(e.key === 'ArrowRight' ? 1 : -1);
   });

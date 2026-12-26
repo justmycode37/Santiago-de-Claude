@@ -174,13 +174,20 @@
 @media (max-height: 560px) { :root[data-look] .ex-card.large .ex-line { display: none; } :root[data-look] .ex-cover { --name: 34px; } }
 
 @media (min-width: 700px) {
-  :root[data-look] .ex-list { grid-template-columns: 1fr 1fr; column-gap: 12px; }
+  /* (a photo beside as many rows as it is high, so that nothing stands alone) */
+  :root[data-look] .ex-list { grid-template-columns: 1fr 1fr; column-gap: 20px; grid-auto-flow: row dense; grid-auto-rows: minmax(56px, auto); }
+  :root[data-look] .ex-pic-row { grid-row: span 4; height: calc(100% - 12px); min-height: 200px; }
   :root[data-look] .ex-cover .ex-words { max-width: 660px; }
   :root[data-look] :is(.ex-cover, .ex-hero) .ex-words::before { right: -45vw; -webkit-mask-image: linear-gradient(to right, #000 45%, transparent); mask-image: linear-gradient(to right, #000 45%, transparent); }
 }
 @media (min-width: 1000px) {
+  /* (where the frame's sidebar has a photo under it, and the shade its words need there: above that of the photo's own words) */
+  :root[data-look] .look-explore .look-cover { position: absolute; inset: 0 0 calc(var(--ex-soft) - 60px); z-index: -3; height: auto; min-height: 0; pointer-events: none; }
+  :root[data-look] .ex-hero .look-cover { bottom: 0; }
+  :root[data-look] .look-explore .look-cover::after { content: none; }
+  :root[data-look][data-sidebar="open"] :is(.ex-cover, .ex-hero) .ex-photo::after { content: ""; position: absolute; inset: 0; height: auto; mix-blend-mode: multiply; background: linear-gradient(to right, var(--beside, #FFFFFF) 150px, color-mix(in srgb, var(--beside, #FFFFFF) 72%, #FFFFFF) 215px, color-mix(in srgb, var(--beside, #FFFFFF) 28%, #FFFFFF) 275px, #FFFFFF 340px); -webkit-mask-image: linear-gradient(to top, transparent var(--high, 0px), #000 calc(var(--high, 0px) + 28cqh)); mask-image: linear-gradient(to top, transparent var(--high, 0px), #000 calc(var(--high, 0px) + 28cqh)); }
   /* (the photos go to the window's left edge, under the sidebar; everything else begins beside it) */
-  :root[data-look], :root[data-look][data-theme] { --ex-side: 40px; --ex-start: var(--content-left); --ex-cover: calc(100dvh - 130px); --ex-soft: 124px; }
+  :root[data-look], :root[data-look][data-theme] { --ex-side: 40px; --ex-start: var(--content-left); --ex-cover: calc(100dvh - 130px); --ex-soft: 124px; --ex-beside: calc(var(--l-column) - 2 * var(--l-row-h) - 8px); }
   :root[data-look] .look-page.look-explore { left: 0; }
   :root[data-look] .ex-page { padding-bottom: 48px; }
   :root[data-look] .ex-cover { --name: 64px; }
@@ -192,16 +199,16 @@
   :root[data-look] .ex-tile.ex-tile { height: 236px; grid-column: auto; }
   :root[data-look] .ex-shelf-row { display: grid; grid-template-columns: repeat(3, 1fr); overflow: visible; }
   :root[data-look] .ex-shelf .ex-card { width: auto; }
-  :root[data-look] .ex-list { grid-template-columns: repeat(3, 1fr); }
-  :root[data-look] .ex-pic-row { height: 250px; }
+  :root[data-look] .ex-list { grid-template-columns: repeat(3, 1fr); grid-auto-rows: minmax(64px, auto); }
   :root[data-look] :is(.ex-list-page, .ex-credits, .ex-idea) { padding-bottom: 48px; }
-  :root[data-look] .ex-bar { justify-content: start; padding-top: 24px; }
-  :root[data-look] .ex-bar h1 { font-size: 34px; line-height: 41px; font-weight: 700; letter-spacing: -.6px; }
-  :root[data-look] .ex-back.dark { left: 0; top: 20px; }
-  :root[data-look] .ex-back { left: var(--ex-start); top: 20px; }
+  /* (in the frame's row: right of the search strip) */
+  :root[data-look] .ex-bar { justify-content: start; padding: var(--l-row) 0 0 calc(var(--ex-beside) + var(--l-row-h) + 14px); min-height: var(--l-row-h); box-sizing: content-box; }
+  :root[data-look] .ex-bar h1 { font-size: 34px; line-height: 41px; font-weight: 700; letter-spacing: -.6px; padding: 0; }
+  :root[data-look] .ex-back { left: calc(var(--ex-start) + var(--ex-beside)); top: var(--l-row); width: var(--l-row-h); height: var(--l-row-h); }
+  :root[data-look] .ex-back.dark { left: var(--ex-beside); }
   :root[data-look] .ex-search { max-width: 520px; }
   :root[data-look] .ex-banner { aspect-ratio: 4 / 1; }
-  :root[data-look] .ex-hero { height: 66dvh; --name: 64px; }
+  :root[data-look] .ex-hero { height: min(100dvh - 280px, 680px); --name: 64px; }
   :root[data-look] .ex-about { max-width: calc(var(--ex-start) + 720px); }
   :root[data-look] .ex-actions { position: static; background: none; padding: 16px 0 0; }
   :root[data-look] .ex-actions button { flex: none; min-width: 200px; }

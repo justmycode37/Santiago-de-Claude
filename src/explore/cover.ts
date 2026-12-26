@@ -4,7 +4,7 @@ import { h, kBtn } from '../app/sheet.ts';
 import { icon } from '../shell/icons.ts';
 import type { Data } from './data.ts';
 import type { Photo, Pick } from './photos.ts';
-import { Card, fitName, Poster, softEnd } from './poster.ts';
+import { Card, fitName, Poster, photoArea, softEnd } from './poster.ts';
 import type { Suggestion } from './rules.ts';
 import type { Lack } from './store.ts';
 const TURN_MS = 6000, SIZES = '100vw';
@@ -31,7 +31,7 @@ export class Cover {
   private readonly open: (card: Card) => void;
   constructor(open: (card: Card) => void) {
     this.open = open;
-    this.el = h('header', 'ex-cover', h('h1', 'sr-only', 'Explore'), this.row, this.soft, this.dots, this.back, this.next);
+    this.el = h('header', 'ex-cover', h('h1', 'sr-only', 'Explore'), photoArea(), this.row, this.soft, this.dots, this.back, this.next);
     this.dots.setAttribute('aria-hidden', 'true');
     this.empty.onHaze = () => this.mark();
     this.row.addEventListener('scroll', () => this.scrolled(), { passive: true });

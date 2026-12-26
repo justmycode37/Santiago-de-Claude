@@ -6,7 +6,7 @@ import type { Data } from './data.ts';
 import { HIKES_BY, PLACES_BY } from './list.ts';
 import { openMore, openSkiDay, plan } from './open.ts';
 import { creditOf, isExample, pageOf, type Pick } from './photos.ts';
-import { fitName, named, nodes, Poster, softEnd, wordsOf } from './poster.ts';
+import { fitName, named, nodes, Poster, photoArea, softEnd, wordsOf } from './poster.ts';
 import { isGone, keyOf, otherDay, takes, withoutTime, type Kind, type Suggestion } from './rules.ts';
 import { dayWord, facts, plainText, promise, stretch, way } from './words.ts';
 const MORE: Record<Kind, [string, IconName]> = {
@@ -28,7 +28,7 @@ export function ideaScreen(s: Suggestion, o: { data: Data; pick: Pick | undefine
   };
   const actions = h('div', 'ex-actions', kBtn('ex-go', null, () => plan(s, data), icon('turn', 22), h('span', null, 'Directions')),
     s.kind === 'ski' ? kBtn('ex-second', null, () => void openSkiDay(keyOf(s), otherDay(s, o.now())), h('span', null, 'Plan a ski day')) : null);
-  const el = h('section', 'ex-idea', h('div', 'ex-hero', poster.el, words, soft, back),
+  const el = h('section', 'ex-idea', h('div', 'ex-hero', photoArea(), poster.el, words, soft, back),
     h('div', 'ex-about', credit, when, kBtn('ex-more-row', null, () => openMore(s, data), icon(ic, 24), h('span', null, more), icon('right', 18)), actions,
       s.kind === 'event' ? null : h('p', 'ex-by', s.kind === 'hike' ? HIKES_BY : PLACES_BY)));
   tick();

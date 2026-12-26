@@ -6,7 +6,7 @@ import { textKey } from '../store.ts';
 import type { Data } from './data.ts';
 import { isExample, SHELF, sourcesOf, type Photo, type Pick } from './photos.ts';
 import type { Suggestion } from './rules.ts';
-import { crop, css, hazeOf, hueOf, ofHex, pixelsIn, shadeFor, step, STRONG, times, WORDS, type Ground, type Rgb } from './shade.ts';
+import { crop, css, hazeOf, hueOf, luminance, ofHex, pixelsIn, shadeFor, step, STRONG, times, WORDS, type Ground, type Rgb } from './shade.ts';
 import { kicker, lineOf, nameOf, noteOf, plainText, promise, type Line } from './words.ts';
 const KEY = textKey(LANGUAGE);
 export const language = () => window.APP_LANG?.code ?? KEY.get() ?? 'en';
@@ -40,7 +40,7 @@ export class Poster {
     this.words = words;
     const sizes = new ResizeObserver(() => this.tint());
     sizes.observe(this.el);
-    sizes.observe(words);
+    sizes.observe(words, { box: 'border-box' });
   }
   show(photo: Photo | null, tone: Photo | null, o: PosterOptions): void {
     const name = photo?.name ?? null, own = ofHex((photo ?? tone)?.tone ?? '#4d5c66'), plain = times(own, shadeFor([own], asked()) ?? [1, 1, 1]);
@@ -93,6 +93,17 @@ export class Poster {
       } else shade = step(0.62, 0.58);
     }
     words.style.setProperty('--shade', css(shade ?? [1, 1, 1]));
+    // (on a desktop the sidebar's words stand on it too: as deep as the lightest part of it needs)
+    let beside: Rgb | null = null;
+    if (seen?.ground && el.closest('.ex-cover, .ex-hero') && document.documentElement.matches('[data-size="desktop"][data-sidebar="open"]')) {
+      const lies = crop(seen.ratio, seen.focus, { width, height }, seen.height), part = Math.max(1, height - high) / 4;
+      for (let i = 0; i < 4; i++) {
+        const own = shadeFor(pixelsIn(seen.ground, lies, { x: 0, y: i * part, width: 200, height: part }), asked());
+        if (own && (!beside || luminance(own) < luminance(beside))) beside = own;
+      }
+    }
+    el.style.setProperty('--beside', css(beside ?? [1, 1, 1]));
+    el.style.setProperty('--high', `${high}px`);
     words.style.setProperty('--high', high + 'px');
     if (haze !== this.haze) ((this.haze = haze), this.onHaze());
   }
@@ -127,6 +138,8 @@ export function fitName(card: HTMLElement): void {
   name.style.setProperty('--fit', '.86');
 }
 /** A suggestion on its photo; a tap opens it. It stays the same element while its words and its photo change, so that nothing flickers. */
+/** Tells the frame up to where a photo lies under its sidebar, whose words are white there. */
+export const photoArea = () => h('i', 'look-cover');
 export class Card {
   readonly el: HTMLButtonElement;
   readonly words = h('span', 'ex-words');
