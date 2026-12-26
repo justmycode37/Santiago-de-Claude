@@ -123,6 +123,10 @@ On the map `JourneyMapParts` adds the last steps between the platform's edge and
 A walk that got its way only after the start, or leads to another platform by now, has both of them too; one from where the traveller was has only the one onto the train.
 As soon as the traveller's position is known, the walk that is followed starts there ([live.md](live.md)).
 
+The walk to the first ride enters the model from the very position the journey was planned from, as on the web (`JourneyStations.ends(ofWalk:)`), or from the beginning of its
+line where the start was chosen. The two are centimetres apart, but the engine is told only a point, not its floor: in the middle of Bern's tracks 17 cm decided whether its part of the way ended
+on the platform or in the underpass below, without the stairs between them.
+
 The live times never wait for a walk: where a platform has moved, its way is worked out beside them (`rerouteBeside`), one round after the other. `reroute` waits four seconds for the model,
 which may have to be fetched first. Then the engine's walk stands in, on the map too, until the model's way comes. A way that is being worked out is
 shared: the list, the live times and the start of the trip wait for the same answer (`ways`).

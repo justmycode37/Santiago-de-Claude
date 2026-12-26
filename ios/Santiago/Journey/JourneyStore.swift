@@ -1073,7 +1073,7 @@ final class JourneyStore {
 
     private func stationAsk(_ i: Int, in t: JourneyTimeline) -> StationAsk? {
         let settings = app.settings.settings
-        return JourneyStations(t, destination: (plannedTo ?? app.to)?.coordinate).ask(forStep: i, options: walkOptions) { settings.stationPrefs(day: $0) }
+        return JourneyStations(t, startIsChosen: plannedFrom.map { $0.kind != .currentLocation } ?? false, destination: (plannedTo ?? app.to)?.coordinate).ask(forStep: i, options: walkOptions) { settings.stationPrefs(day: $0) }
     }
 
     /// Gives the walks of every journey the way of the stations' models (StationWay.swift): at once where it is known, so that a new plan

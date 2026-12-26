@@ -31,7 +31,7 @@ nonisolated struct JourneyStations: Sendable {
     func request(forStep i: Int) -> Station3DRequest? {
         guard let t = timeline, t.steps.indices.contains(i), t.steps[i].isFoot else { return nil }
         let st = t.steps[i], day = st.t0.map { SwissTime.date(Date(timeIntervalSince1970: $0)) }
-        if let c = core(i) {
+        if let c = core(i, from: user) {
             var board: StationTrain?, alight: StationTrain?
             if st.kind == .walk ? st.next != nil : st.next.flatMap({ Self.key(t.rides[$0].from) }) == c.key { board = st.nextRide.flatMap { train($0, .board) } }
             if st.kind == .walk ? st.next == nil : st.from.flatMap({ Self.key(t.rides[$0].to) }) == c.key { alight = st.prevRide.flatMap { train($0, .alight) } }
@@ -146,8 +146,13 @@ nonisolated struct JourneyStations: Sendable {
 
     // MARK: - The two ends of a walk
 
-    /// The model and both ends of a walk or a change, as the journey has it: what `StationWalks` is asked for it.
-    func ends(ofWalk i: Int) -> (key: String, from: Point, to: Point)? { core(i, planned: true).map { ($0.key, $0.from, $0.to) } }
+    /// The model and both ends of a walk or a change, as the journey has it: what `StationWalks` is asked for it. From where the traveller was when it was planned,
+    /// to the metre: the walk's line begins at the next way, and from there the station can be entered on another floor.
+    func ends(ofWalk i: Int) -> (key: String, from: Point, to: Point)? { core(i, from: plannedFrom(i)).map { ($0.key, $0.from, $0.to) } }
+    private func plannedFrom(_ i: Int) -> CLLocationCoordinate2D? {
+        guard let t = timeline, let p = Self.part(ofStep: i, in: t), let w = t.journey.plannedParts[p].walk, w.from.hasPos else { return nil }
+        return w.from.pos.coordinate
+    }
 
     private struct Core { var key: String; var from: Point; var to: Point }
 
@@ -163,12 +168,12 @@ nonisolated struct JourneyStations: Sendable {
     }
     private func rideStep(_ n: Int?) -> JourneyStep? { n.flatMap { n in timeline?.steps.first { $0.kind == .ride && $0.ride == n } } }
 
-    /// `planned`: as the journey has it, not from where you are now.
-    private func core(_ i: Int, planned: Bool = false) -> Core? {
+    /// `from`: where the traveller is, for the walk at the start. Nil: that walk begins where its line does, as it does where the start was chosen.
+    private func core(_ i: Int, from user: CLLocationCoordinate2D? = nil) -> Core? {
         guard let t = timeline else { return nil }
         let st = t.steps[i]
         if st.kind == .walk, let n = st.next {
-            let ride = t.rides[n], to = end(ride.from, rideStep(st.nextRide)?.depAt), here = startIsChosen || planned || st.via != nil ? nil : user
+            let ride = t.rides[n], to = end(ride.from, rideStep(st.nextRide)?.depAt), here = startIsChosen || st.via != nil ? nil : user
             guard let key = Self.key(ride.from), let start = here ?? st.lines.first?.first else { return nil }
             let far = to.coordinate.map { km(start, $0) > Self.nearKm } ?? false
             let label = far ? String(localized: "the way in") : here != nil ? nil : st.via != nil ? t.vias(at: st).first?.place.title ?? String(localized: "Via") : String(localized: "the start")
@@ -256,7 +261,7 @@ nonisolated struct JourneyStations: Sendable {
         }
         return out
     }
-    private func foot(_ i: Int) -> Core? { timeline!.steps[i].isFoot ? core(i, planned: true) : nil }
+    private func foot(_ i: Int) -> Core? { timeline!.steps[i].isFoot ? core(i) : nil }
 
     /// The trains that follow each other with only a change between.
     private func chain(_ i: Int) -> [Int] {

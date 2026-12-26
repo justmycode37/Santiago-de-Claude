@@ -188,7 +188,7 @@ final class JourneyStoreTests: XCTestCase {
         store = newStore { key in await gate.wait(); return try StationWayTests.madeUp(key) }
         answer(fromBern)
         await plan()
-        let f = TripFollower(try XCTUnwrap(store.timelines["a"]), options: .init(plan: app.settings.settings.planOptions), destination: zurich.coordinate)
+        let f = TripFollower(try XCTUnwrap(store.timelines["a"]), options: .init(plan: app.settings.settings.planOptions), destination: zurich.coordinate, startsElsewhere: true)
         let ask = try XCTUnwrap(f.stationAsk(0) { [settings = app.settings.settings] in settings.stationPrefs(day: $0) })
         let store = store!, one = Task { await store.ways([ask]) }, two = Task { await store.ways([ask]) }
         await turns()
@@ -464,7 +464,7 @@ final class JourneyStoreTests: XCTestCase {
         ]))
         await plan()
         store.followedID = "a"
-        var f = TripFollower(try XCTUnwrap(store.timelines["a"]), options: .init(plan: app.settings.settings.planOptions), destination: zurich.coordinate)
+        var f = TripFollower(try XCTUnwrap(store.timelines["a"]), options: .init(plan: app.settings.settings.planOptions), destination: zurich.coordinate, startsElsewhere: true)
         store.followed(f.trip)
         let prefs: (String?) -> StationRouter.Prefs = { [settings = app.settings.settings] in settings.stationPrefs(day: $0) }
         let ask = try XCTUnwrap(f.stationAsk(0, prefs: prefs)), planned = store.timeline?.steps[0].walkS

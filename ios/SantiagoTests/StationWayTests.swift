@@ -1,5 +1,6 @@
 // LOGIC_TEST
 import CoreLocation
+import SwiftProtobuf
 import XCTest
 @testable import Santiago
 
@@ -77,6 +78,42 @@ final class StationWayTests: XCTestCase {
         XCTAssertGreaterThan(Polyline.decode(try XCTUnwrap(t.journey.parts[0].walk).geometry).count, 3, "the map draws it")
         XCTAssertEqual(OutsideModel.outside(of: t.journey, shelter: .empty).minutes, before.minutes, "the time outside is the plan's")
         XCTAssertNil(try XCTUnwrap(JourneyStations(t).ask(forStep: 0, options: options) { .init(day: $0) }).whole.limitS.nonZero)
+    }
+
+    /// From the middle of Bern's tracks, as recorded on 26 December 2026 (`Fixtures/station-starts.json`: the journey, the engine's street to the point where the web app
+    /// enters the station, and the web app's walk). The walk's line begins 30 cm beside the traveller; entered from there, the engine led to the floor below the
+    /// platform: the stairs were missing, and a minute.
+    func testTheStationIsEnteredFromWhereTheyAre() async throws {
+        struct Recorded: Decodable {
+            struct Street: Decodable { var to: [Int32], walk: String }
+            struct Web: Decodable { var seconds: Int, metres: Int, stairsUp: UInt32 }
+            var journey: String, street: Street, web: Web
+        }
+        func decoded<M: Message>(_ s: String) throws -> M { try M(serializedBytes: try XCTUnwrap(Data(base64Encoded: s))) }
+        let model: Station3D.Model = try StationScriptPayload.decode(Station3D.Model.self, from: RepoFiles.data("stations3d/bern.js"))
+        let all: [String: Recorded] = try RepoFiles.json("ios/SantiagoTests/Fixtures/station-starts.json"), bern = StationWalks(load: { _ in model })
+        for (name, r) in all {
+            let t = JourneyTimeline(Journey(try decoded(r.journey)), destination: "There"), street: Kante_V1_Walk = try decoded(r.street.walk)
+            let asks = try [false, true].map { try XCTUnwrap(JourneyStations(t, startIsChosen: $0).ask(forStep: 0, options: options) { .init(walkKmh: 4.7, day: $0) }) }
+            let found = await StationWay.find(asks[0], stations: bern) { q in
+                XCTAssertTrue(q.to.exact, name)
+                XCTAssertEqual([q.to.pos.latE7, q.to.pos.lonE7], r.street.to, "\(name): where the web app enters the station")
+                return street
+            }
+            let old = try XCTUnwrap(t.steps[0].walks.last), walk = try XCTUnwrap(found, name).walk(for: old)
+            XCTAssertEqual(walk.stairsUp, r.web.stairsUp, name)
+            if name == "tram" {
+                XCTAssertEqual(Int(walk.durationS), r.web.seconds)
+                XCTAssertEqual(Int(walk.distanceM), r.web.metres)
+            } else {
+                // (the web app's walk ends where it comes to the platform; here it goes on to where the train stands, as the engine's does)
+                XCTAssertEqual(Double(walk.durationS), Double(old.durationS), accuracy: 15)
+                XCTAssertEqual(Double(walk.distanceM), Double(old.distanceM), accuracy: 15)
+            }
+            // a start that was chosen is where the walk's line begins, there too
+            XCTAssertEqual(asks[0].from.coordinate?.latitude ?? 0, 46.949, accuracy: 1e-9)
+            XCTAssertTrue(try XCTUnwrap(asks[1].from.coordinate).isSame(as: try XCTUnwrap(t.steps[0].lines.first?.first)))
+        }
     }
 
     /// With no answer for the street the engine's own walk is the better one; a street without a way is a guess, the station is not.
