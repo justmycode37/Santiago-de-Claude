@@ -102,7 +102,7 @@ final class TourFilm {
         let mine = seeks
         player.currentItem?.forwardPlaybackEndTime = CMTime(seconds: span(page).upperBound - 1.0 / 60, preferredTimescale: 600)
         player.seek(to: CMTime(seconds: t, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
-            Task { @MainActor in
+            Task { @MainActor [weak self] in
                 guard let self, self.seeks == mine else { return }
                 self.picture = nil
                 if plays { self.play() }

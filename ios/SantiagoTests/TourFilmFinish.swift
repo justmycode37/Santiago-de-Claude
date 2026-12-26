@@ -220,14 +220,14 @@ import simd
         if (night) {
             float3 q = picture.read(g).rgb;
             lamp = smoothstep(0.045, 0.085, q.r - q.b) * (1 - smoothstep(0.07, 0.12, q.r - q.g)) * smoothstep(0.0, 0.025, q.g - q.b) * smoothstep(0.12, 0.2, q.g);
-            // (the driver sits in the dark. Where the ray gets into the box round the train, not where the picture's depth says: `forward` draws a train nearer than it is)
+            // (the driver sits in the dark. Where the ray gets into the box round the train, not where the picture's depth says: `forward` draws a train nearer than it is. What lies beyond the box is a house behind the train)
             for (int i = 0; i < 8; i += 4) if (f.lamps[i].w > 0 && lamp > 0) {
                 float3 m = (f.lamps[i].xyz + f.lamps[i + 2].xyz) / 2, u = normalize(float3(f.lamps[i + 1].xy, 0)), l = float3(-u.y, u.x, 0);
                 float3 from = -float3(dot(m, u), dot(m, l), m.z), r = float3(dot(ray, u), dot(ray, l), ray.z);
                 r = select(r, float3(1e-5), abs(r) < 1e-5);
                 float3 s = (float3(-400, -1.6, -1.3) - from) / r, t = (float3(1.5, 1.6, 3.4) - from) / r, in = min(s, t), end = max(s, t);
                 float enters = max(max(in.x, in.y), in.z), leaves = min(min(end.x, end.y), end.z);
-                if (enters < 0 || enters > leaves || away < enters * 0.4 || from.x + r.x * enters < -f.lamps[i].w) continue;
+                if (enters < 0 || enters > leaves || away < enters * 0.4 || away > leaves + 1 || from.x + r.x * enters < -f.lamps[i].w) continue;
                 if (q.g < 0.6) c = mix(c, float3(0.055, 0.06, 0.066), lamp);
                 lamp = 0;
             }

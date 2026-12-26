@@ -91,7 +91,7 @@ struct TourFilmTests {
     private static var free: Int { ((try? FileManager.default.attributesOfFileSystem(forPath: NSHomeDirectory())[.systemFreeSize] as? Int) ?? 0) >> 30 }
 
     /// The world with its vehicles, looked at from one place: there are two, the camera's and the sun's.
-    @MainActor private struct Side { var picture: WorldPicture, traffic: TrafficPart, trees: TreePart, stations: StationPart, set: FilmSetPart }
+    @MainActor private struct Side { var picture: WorldPicture, land: LandPart, traffic: TrafficPart, trees: TreePart, stations: StationPart, set: FilmSetPart }
 
     @Test @MainActor func film() async throws {
         guard let path = Self.environment["TOUR_FILM"], let folder = Self.environment["TOUR_FILM_OUT"] else { return }
@@ -116,10 +116,13 @@ struct TourFilmTests {
             traffic.isFilm = true
             let trees = TreePart()
             trees.isFilm = true
-            let large = StationPart(file: { stations }), set = FilmSetPart()
+            let land = LandPart(pictures: room), large = StationPart(file: { stations }), set = FilmSetPart()
             large.isFilm = true
+            // (all of the land at its finest needs more memory than a phone may give)
+            land.store.limit = 1 << 30
             return await WorldPicture(size: size, scale: scale, feed: feed) {
-                $0.add(LandPart(pictures: room))
+                $0.gpu.arena.limit = 2 << 30
+                $0.add(land)
                 $0.add(LandmarkPart { try? Data(contentsOf: resources.appending(path: "Landmarks/\($0)")) })
                 let bridges = BridgePart { (try? Data(contentsOf: data.appending(path: "bridges.bin"))).flatMap { BridgeFile($0) } }
                 bridges.isFilm = true
@@ -131,7 +134,7 @@ struct TourFilmTests {
                 $0.add(set)
                 $0.add(trees)
                 $0.add(traffic)
-            }.map { Side(picture: $0, traffic: traffic, trees: trees, stations: large, set: set) }
+            }.map { Side(picture: $0, land: land, traffic: traffic, trees: trees, stations: large, set: set) }
         }
         // (a little wider than the film: a lake at its side mirrors what stands beside it, and the soft shade there comes from things beside it, too)
         let aside = ((plan.width ?? 880) * 0.036).rounded(), size = CGSize(width: (plan.width ?? 880) + 2 * aside, height: plan.height ?? 1912), scale = plan.scale ?? 3, down = plan.down ?? 2, across = plan.sun ?? 4096
@@ -159,7 +162,7 @@ struct TourFilmTests {
                 return (t, own, make)
             }
             /// Where all is at a moment: both cameras, and the lamps.
-            func stage(_ t: Double) -> (cameras: [MapCamera], lamps: () -> [TourFilmFinish.Lamp], ring: () -> SIMD4<Float>?) {
+            func stage(_ t: Double) -> (cameras: [MapCamera], eyes: [(at: CLLocationCoordinate2D, sea: Double)], lamps: () -> [TourFilmFinish.Lamp], ring: () -> SIMD4<Float>?) {
                 let front = shot.rides == true ? trains.first.map { FilmTrack.key($0.0.front, t, isEven: true)[0] } ?? 0 : 0
                 func place(_ k: [Double], _ from: Double) -> (at: CLLocationCoordinate2D, sea: Double) { way.place(from + k[0], right: k[1], up: k[2]) }
                 let eye = place(FilmTrack.key(shot.eye, t), front), to = place(FilmTrack.key(shot.look, t), front)
@@ -189,7 +192,7 @@ struct TourFilmTests {
                     }
                     s.traffic.drive(list)
                 }
-                return (cameras, {
+                return (cameras, [eye, up], {
                     guard isDark, let f = main.picture.renderer.frame else { return [] }
                     return fronts.map { TourFilmFinish.Lamp(at: SIMD3<Float>(f.metres($0.at, height: $0.sea) - f.eye), toward: $0.toward, cab: $0.cab, glass: SIMD3<Float>(f.metres($0.at, height: $0.sea) - f.eye) + $0.glass) }
                 }, {
@@ -198,6 +201,9 @@ struct TourFilmTests {
                     return SIMD4(SIMD3<Float>(f.metres(p.at, height: p.sea) - f.eye), Float(k[3]))
                 })
             }
+            // (the land is one and the same in the whole shot)
+            let path = stride(from: 0, through: shot.seconds ?? 0, by: 0.25).map { stage($0).eyes }
+            for (i, s) in sides.enumerated() { s.land.path = path.map { let p = LocalFrame($0[i].at); return (p.x, p.y, $0[i].sea) } }
             func frame(_ t: Double, within: Double, calm: Double = 0) async -> (isWhole: Bool, lamps: [TourFilmFinish.Lamp], ring: SIMD4<Float>?) {
                 while Self.isMeasuring { try? await Task.sleep(for: .seconds(10)) }
                 let began = ContinuousClock.now
