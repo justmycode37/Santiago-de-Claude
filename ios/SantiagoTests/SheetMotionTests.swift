@@ -13,10 +13,12 @@ final class SheetMotionTests: XCTestCase {
 
     struct Shown: View {
         @Bindable var state: State
-        @Observable final class State { var detent = SheetDetent.low; var isLeaving = false; var isGone = false }
+        @Observable final class State { var detent = SheetDetent.low; var isLeaving = false; var isGone = false; var isOnTop = true; var hasFoot = false }
         var body: some View {
             BottomSheet(kind: .home, space: SheetSpace(screen: CGSize(width: 402, height: 874), safeTop: 62, safeBottom: 34), detent: $state.detent,
-                        isLeaving: state.isLeaving, onGone: { state.isGone = true }) { Color.clear }.ignoresSafeArea()
+                        isLeaving: state.isLeaving, isOnTop: state.isOnTop, onGone: { state.isGone = true }) {
+                if state.hasFoot { Color.clear.sheetFoot { Text(verbatim: "Start").frame(height: 60) } } else { Color.clear }
+            }.ignoresSafeArea()
         }
     }
 
@@ -52,15 +54,63 @@ final class SheetMotionTests: XCTestCase {
         XCTAssertEqual(seen.last?.y ?? 0, to, accuracy: 0.5, line: line)
     }
 
-    func testItMovesOnTheWebsCurve() async throws {
+    /// The sheet's view once it has come up: in it first what moves, then the foot.
+    private func sheet(_ state: Shown.State) async throws -> UIView {
         window = UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first))
-        let state = Shown.State(), host = UIHostingController(rootView: Shown(state: state))
+        let host = UIHostingController(rootView: Shown(state: state))
         window.rootViewController = host
         window.isHidden = false
         func sheet(_ c: UIViewController) -> BottomSheetController? { c as? BottomSheetController ?? c.children.lazy.compactMap { sheet($0) }.first }
         for _ in 0..<100 where sheet(host)?.view.subviews.first == nil { try await Task.sleep(for: .milliseconds(20)) }
-        let panel = try XCTUnwrap(sheet(host)?.view.subviews.first)
-        try await Task.sleep(for: .seconds(1)) // (it has come up)
+        let view = try XCTUnwrap(sheet(host)?.view)
+        try await Task.sleep(for: .seconds(1))
+        return view
+    }
+
+    /// The sheet comes back while it is still going: so does the button at its foot.
+    func testTheFootComesBackWithTheSheet() async throws {
+        let state = Shown.State()
+        state.hasFoot = true
+        let view = try await sheet(state)
+        XCTAssertEqual(view.subviews.count, 2)
+        let foot = try XCTUnwrap(view.subviews.last)
+        XCTAssertEqual(foot.transform, .identity)
+        state.isLeaving = true
+        for _ in 0..<40 where foot.transform.ty == 0 { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertGreaterThan(foot.transform.ty, 0, "it goes down with the sheet")
+        state.isLeaving = false
+        try await Task.sleep(for: .milliseconds(600))
+        XCTAssertFalse(state.isGone)
+        XCTAssertTrue(view.subviews.last === foot)
+        XCTAssertEqual(foot.transform, .identity)
+    }
+
+    /// VoiceOver reads a row that lies below the edge of the screen: the sheet comes up for it, unless something lies over it.
+    func testItComesUpForWhatIsReadBelowTheScreen() async throws {
+        let state = Shown.State()
+        let view = try await sheet(state)
+        func read(at y: CGFloat) async throws {
+            let row = UIAccessibilityElement(accessibilityContainer: view)
+            row.accessibilityFrame = CGRect(x: 0, y: y, width: 300, height: 44)
+            NotificationCenter.default.post(name: UIAccessibility.elementFocusedNotification, object: nil, userInfo: [UIAccessibility.focusedElementUserInfoKey: row])
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        let edge = window.bounds.maxY
+        try await read(at: edge - 60)
+        XCTAssertEqual(state.detent, .low, "it is seen")
+        state.isOnTop = false
+        try await Task.sleep(for: .milliseconds(100))
+        try await read(at: edge + 60)
+        XCTAssertEqual(state.detent, .low, "a row of the page over it")
+        state.isOnTop = true
+        try await Task.sleep(for: .milliseconds(100))
+        try await read(at: edge + 60)
+        XCTAssertEqual(state.detent, .full)
+    }
+
+    func testItMovesOnTheWebsCurve() async throws {
+        let state = Shown.State()
+        let view = try await sheet(state), panel = try XCTUnwrap(view.subviews.first)
         let low = Double(panel.transform.ty)
         state.detent = .full
         try fits(try await watch(panel), from: low, to: 126, duration: 0.32) { curve(0.22, 0.8, 0.22, 1, at: $0) }

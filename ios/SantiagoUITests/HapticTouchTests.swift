@@ -27,7 +27,7 @@ final class HapticTouchTests: XCTestCase {
     }
 
     /// What the grip says changes with the sheet's height.
-    private var grip: XCUIElement { app.buttons.matching(NSPredicate(format: "label IN {'Show nearby departures', 'Show more of the map', 'Show more of the list'}")).firstMatch }
+    private var grip: XCUIElement { app.buttons.matching(NSPredicate(format: "label == 'Show nearby departures' OR label BEGINSWITH 'Show more of the '")).firstMatch }
 
     /// The sheet's upper edge is pulled to a height of the screen (0 is its top), and all has come to rest.
     @MainActor private func pull(to y: CGFloat) {

@@ -13,8 +13,10 @@ struct BottomSheet<Content: View>: UIViewControllerRepresentable {
     @Binding var detent: SheetDetent
     /// It goes down and is gone (`onGone`).
     var isLeaving = false
-    /// What the grip does, for VoiceOver.
-    var gripLabel: (SheetDetent) -> LocalizedStringKey = { $0 == .full ? "Show more of the map" : "Show more of the list" }
+    /// What the grip does while the sheet is not all the way up, for VoiceOver.
+    var more: LocalizedStringKey = "Show more of the list"
+    /// Nothing lies over it.
+    var isOnTop = true
     /// How much of the screen it covers where it rests: the map keeps clear of it.
     var onCover: (CGFloat) -> Void = { _ in }
     /// A finger has it so high that it would cover the buttons over the map.
@@ -35,8 +37,8 @@ struct BottomSheet<Content: View>: UIViewControllerRepresentable {
             }
             detent.wrappedValue = new
         }
-        (c.onCover, c.onHigh, c.onGone) = (onCover, onHigh, onGone)
-        let grip = SheetGrip(kind: kind, label: gripLabel(self.detent)) { [weak c] in c?.gripTapped() }
+        (c.onCover, c.onHigh, c.onGone, c.isOnTop) = (onCover, onHigh, onGone, isOnTop)
+        let grip = SheetGrip(kind: kind, label: self.detent == .full ? "Show more of the map" : more) { [weak c] in c?.gripTapped() }
         c.show(SheetContent(grip: grip, slots: c.slots, content: content).environment(\.self, context.environment))
         c.set(kind, space, self.detent, isLeaving: isLeaving)
     }
@@ -197,6 +199,7 @@ final class BottomSheetController: UIViewController {
     fileprivate let slots = SheetSlots()
     fileprivate var onDetent: (SheetDetent, _ isByHand: Bool) -> Void = { _, _ in }
     fileprivate var onCover: (CGFloat) -> Void = { _ in }, onHigh: (Bool) -> Void = { _ in }, onGone: () -> Void = {}
+    fileprivate var isOnTop = true
 
     private(set) var kind: SheetKind
     private var space = SheetSpace(), detent = SheetDetent.mid, positions = SheetPositions(full: 0, mid: 0, low: 0, hides: 0)
@@ -232,6 +235,7 @@ final class BottomSheetController: UIViewController {
         panel.addGestureRecognizer(pan)
         slots.controller = self
         slots.onChange = { [weak self] in self?.measured() }
+        NotificationCenter.default.addObserver(self, selector: #selector(focused), name: UIAccessibility.elementFocusedNotification, object: nil)
     }
 
     fileprivate func show(_ content: some View) { host.rootView = AnyView(content) }
@@ -250,6 +254,7 @@ final class BottomSheetController: UIViewController {
             if !UIAccessibility.isReduceMotionEnabled { move(to: space.screen.height, isAnimated: false) }
             isPlaced = true
             place(detent, isAnimated: true)
+            if !isFootNew { raiseFoot() } // (it was on its way out with the sheet)
         } else if changed, !isDragged { place(detent, isAnimated: true) }
     }
 
@@ -257,21 +262,28 @@ final class BottomSheetController: UIViewController {
     private func measured() {
         if isPlaced, !isLeaving, !isDragged { place(detent, isAnimated: true) }
         layOut()
-        guard let foot = foot?.view, isFootNew, slots.foot > 0 else { return }
-        isFootNew = false // (it comes up from under the screen)
-        guard !UIAccessibility.isReduceMotionEnabled else { return }
+        guard isFootNew, slots.foot > 0 else { return }
+        isFootNew = false
+        raiseFoot()
+    }
+
+    /// It comes up from under the screen.
+    private func raiseFoot() {
+        guard let foot = foot?.view else { return }
+        foot.layer.removeAllAnimations()
+        guard !UIAccessibility.isReduceMotionEnabled else { return foot.transform = .identity }
         foot.transform = CGAffineTransform(translationX: 0, y: slots.foot)
         let a = UIViewPropertyAnimator(duration: 0.32, timingParameters: WebCurve.sheetSlide.timing())
         a.addAnimations { foot.transform = .identity }
         a.startAnimation()
     }
 
-    private func place(_ new: SheetDetent, isAnimated: Bool) {
+    private func place(_ new: SheetDetent, isAnimated: Bool, toTop: Bool = true) {
         var space = space
         (space.head, space.foot, space.content) = (slots.head, slots.foot, slots.content)
         positions = SheetPositions(kind, in: space)
         let there = positions.there(new)
-        if there != detent { scrollToTop() }
+        if there != detent, toTop { scrollToTop() }
         detent = there
         if there != new { later { [weak self] in self?.onDetent(there, false) } }
         layOut()
@@ -345,10 +357,18 @@ final class BottomSheetController: UIViewController {
 
     fileprivate func gripTapped() { settle(positions.tapped(kind, at: detent)) }
 
-    private func settle(_ new: SheetDetent) {
+    private func settle(_ new: SheetDetent, toTop: Bool = true) {
         let there = positions.there(new)
-        place(there, isAnimated: true)
+        place(there, isAnimated: true, toTop: toTop)
         onDetent(there, true)
+    }
+
+    /// VoiceOver goes from row to row also below the screen's edge, where the sheet is not all the way up: it comes up for that (the web's `focusin`
+    /// in src/app/place-sheet.ts).
+    @objc private func focused(_ note: Notification) {
+        guard isOnTop, isPlaced, !isLeaving, detent != .full, let element = note.userInfo?[UIAccessibility.focusedElementUserInfoKey] as? NSObject,
+              element.accessibilityFrame.midY > UIAccessibility.convertToScreenCoordinates(view.bounds, in: view).maxY else { return }
+        settle(.full, toTop: false) // (what is read may have been scrolled to)
     }
 
     private func setHigh(_ new: Bool) {

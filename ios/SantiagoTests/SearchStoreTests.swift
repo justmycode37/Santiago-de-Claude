@@ -60,6 +60,9 @@ final class SearchStoreTests: XCTestCase {
         XCTAssertEqual(app.menu, .closed)
         XCTAssertNil(app.pisteMap)
         XCTAssertFalse(app.uncover())
+        app.fareDialog = .suggestions
+        XCTAssertTrue(app.uncover())
+        XCTAssertNil(app.fareDialog)
     }
 
     /// The way back goes by the same stops the other way round, each with its stay.

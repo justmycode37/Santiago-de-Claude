@@ -268,8 +268,8 @@ final class AppModel {
     @discardableResult
     func uncover() -> Bool {
         let hadPage = closeSearchPage()
-        let isCovered = hadPage || showSettings || showAR || showOnboarding || station3D != nil || pisteMap != nil || tripSheet != nil
-        (showSettings, showAR, station3D, pisteMap, tripSheet) = (false, false, nil, nil, nil)
+        let isCovered = hadPage || showSettings || showAR || showOnboarding || station3D != nil || pisteMap != nil || tripSheet != nil || fareDialog != nil
+        (showSettings, showAR, station3D, pisteMap, tripSheet, fareDialog) = (false, false, nil, nil, nil, nil)
         menu = .closed
         if showOnboarding {
             showOnboarding = false

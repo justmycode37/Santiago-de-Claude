@@ -20,6 +20,8 @@ struct SheetHost: View {
         var kind: SheetKind { route?.sheet ?? .place }
         /// Another family is another sheet, which comes up anew; within one only what is in it changes.
         var isTrip: Bool { if case .journey = kind { true } else { false } }
+        /// What there is more of further up.
+        var more: LocalizedStringKey { if isTrip { "Show more of the journey" } else if case .place = route { "Show more of the place" } else { "Show more of the list" } }
     }
 
     /// (it stays while a field at the top is typed in, under what is found: what was looked for goes with the first letter, `SearchStore.type`)
@@ -36,14 +38,14 @@ struct SheetHost: View {
         let panel = app.panel, isFree = wanted == nil && !isHome && panel == nil
         ZStack {
             if isHome {
-                BottomSheet(kind: .home, space: space, detent: $app.homeDetent, gripLabel: { $0 == .full ? "Show more of the map" : "Show nearby departures" },
+                BottomSheet(kind: .home, space: space, detent: $app.homeDetent, more: "Show nearby departures", isOnTop: app.isLookedAt(nil, search),
                             onCover: { if isHome { covers($0) } }, onHigh: { app.isSheetHigh = $0 }, onPulled: app.map.sheetPulled) {
                     HomeSheet(nearby: nearby)
                 }
                 .transition(.identity)
             }
             if let shown {
-                BottomSheet(kind: shown.kind, space: space, detent: $app.detent, isLeaving: wanted == nil,
+                BottomSheet(kind: shown.kind, space: space, detent: $app.detent, isLeaving: wanted == nil, more: shown.more, isOnTop: app.isLookedAt(shown.route, search),
                             onCover: { if wanted != nil { covers($0) } }, onHigh: { app.isSheetHigh = $0 }, onGone: gone, onPulled: app.map.sheetPulled) { screens(shown) }
                     .id(shown.isTrip)
                     .transition(.identity)

@@ -40029,6 +40029,28 @@
         }
       }
     },
+    "Show more of the journey": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mehr von der Verbindung zeigen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Afficher plus du trajet"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostra di più del viaggio"
+          }
+        }
+      }
+    },
     "Show more of the list": {
       "localizations": {
         "de": {
@@ -40069,6 +40091,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mostra di più della mappa"
+          }
+        }
+      }
+    },
+    "Show more of the place": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mehr vom Ort zeigen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Afficher plus du lieu"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostra di più del luogo"
           }
         }
       }

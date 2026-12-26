@@ -47,6 +47,36 @@ final class SeveralViasTests: XCTestCase {
         return m
     }
 
+    // MARK: The rows of the trip's card
+
+    /// A new way leaves out the first stop while the rows are still those of before: a tap is for the stop of its row, and one on a stop that has gone changes nothing.
+    func testALateTapIsForTheStopOfItsRow() throws {
+        let rows = [lunch, shop, wankdorf].rows, now = [shop, wankdorf]
+        XCTAssertEqual(rows.map { now.index(of: $0) }, [nil, 0, 1])
+        var vias = now
+        vias.setStay(3600, at: try XCTUnwrap(vias.index(of: rows[1])))
+        XCTAssertEqual(vias.map(\.stayS), [3600, 0])
+        XCTAssertEqual(vias.index(of: rows[1]), 0, "also after its stay was changed")
+        vias.drop(at: try XCTUnwrap(vias.index(of: rows[2])))
+        XCTAssertEqual(vias.map(\.place.title), ["Shop"])
+        // a station that is on the way twice
+        let twice = [lunch, shop, lunch].rows
+        XCTAssertEqual(Set(twice.map(\.id)).count, 3)
+        XCTAssertEqual([lunch, shop, lunch].index(of: twice[2]), 2)
+    }
+
+    func testNothingIsChangedWhereThereIsNoStop() {
+        var vias = [lunch, shop]
+        vias.drop(at: 2)
+        vias.move(at: 2, to: 0)
+        vias.move(at: 1, to: 2)
+        vias.move(at: 0, to: -1)
+        vias.setStay(60, at: 2)
+        XCTAssertEqual(vias, [lunch, shop])
+        vias.move(at: 1, to: 0)
+        XCTAssertEqual(vias, [shop, lunch])
+    }
+
     // MARK: The chain
 
     func testAChainOfVias() throws {

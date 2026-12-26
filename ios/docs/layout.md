@@ -32,7 +32,8 @@ Portrait only.
 
 Three heights: low, half and full; each kind has its own (`Design/Model/SheetPositions.swift`, the numbers of `home.ts`, `sheet.ts`, `place-sheet.ts`). Under a finger it follows it one to one and
 gives way a little beyond its ends. Let go, it goes to the nearest height, or with a flick to the next one. A tap on the grip goes one up, from the full height all the way down. A list in it scrolls only at
-the full height; pulled down at its start it takes the sheet along. For VoiceOver the grip is a button that does the same.
+the full height; pulled down at its start it takes the sheet along. For VoiceOver the grip is a button that does the same,
+and the sheet comes all the way up once a row below the edge of the screen is read.
 `SheetPositionsTests` has the web's numbers, `SheetDragTests` (UI) pulls it with a finger.
 
 ## A card on the map

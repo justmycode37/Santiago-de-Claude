@@ -172,11 +172,12 @@ private struct ViaStopRow: View {
     @Environment(AppModel.self) private var app
 
     var body: some View {
+        let rows = app.vias.rows
         // (the row goes with its stop)
-        if app.vias.indices.contains(n) {
-            let via = app.vias[n]
+        if rows.indices.contains(n) {
+            let row = rows[n], via = row.via
             HStack(spacing: 0) {
-                Button { change(.swap) { $0.swapAt(n, n == 0 ? 1 : n - 1) } } label: {
+                Button { app.change(row, .swap) { $0.move(at: $1, to: n == 0 ? $1 + 1 : $1 - 1) } } label: {
                     Icon(n == 0 ? WebIcon.Station.down : WebIcon.Station.up, size: 17, line: 2.2).foregroundStyle(Palette.icon)
                         .frame(width: 32, height: 32).background(Palette.pressed, in: Circle())
                         .frame(width: 40, height: 40).contentShape(Rectangle().inset(by: -2))
@@ -185,7 +186,7 @@ private struct ViaStopRow: View {
                 .accessibilityLabel(n == 0 ? "Move the via stop down" : "Move the via stop up")
                 .accessibilityValue(Text(verbatim: via.place.title))
                 .padding(.trailing, 3)
-                StayMenu(n: n) {
+                StayMenu(row: row) {
                     VStack(alignment: .leading, spacing: 0) {
                         Text(verbatim: via.place.title).type(17).foregroundStyle(Palette.barText)
                         Text(verbatim: JourneyVia.stayText(via.stayS, chip: true)).type(13).foregroundStyle(Palette.barSecondary)
@@ -194,7 +195,7 @@ private struct ViaStopRow: View {
                     .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
                     .contentShape(Rectangle())
                 }
-                Button { change(.select) { $0.remove(at: n) } } label: { ClearDisc() }
+                Button { app.change(row, .select) { $0.drop(at: $1) } } label: { ClearDisc() }
                     .buttonStyle(PressFade())
                     .accessibilityLabel("Remove the via stop")
                     .accessibilityValue(Text(verbatim: via.place.title))
@@ -202,31 +203,32 @@ private struct ViaStopRow: View {
             .padding(.leading, 3)
         }
     }
+}
 
-    private func change(_ felt: Haptic, _ how: (inout [JourneyVia]) -> Void) {
+private extension AppModel {
+    /// A tap on the row of a stop on the way is for the stop it was drawn with, wherever that is by now (`how` has its place); once that has gone
+    /// it changes nothing.
+    func change(_ row: JourneyVia.Row, _ felt: Haptic, _ how: (inout [JourneyVia], Int) -> Void) {
+        var new = vias
+        guard let i = new.index(of: row) else { return }
+        how(&new, i)
+        guard new != vias else { return }
         Haptics.play(felt)
-        var vias = app.vias
-        how(&vias)
-        app.change(vias: vias)
+        change(vias: new)
     }
 }
 
 /// Sets the least time at a stop on the way.
 private struct StayMenu<Label: View>: View {
-    let n: Int
+    let row: JourneyVia.Row
     @ViewBuilder let label: () -> Label
     @Environment(AppModel.self) private var app
 
     var body: some View {
-        let now = app.vias.indices.contains(n) ? app.vias[n].stayS : 0
+        let now = row.via.stayS
         Menu {
-            Picker("Minimum stay at the via stop", selection: Binding { now } set: { stay in
-                Haptics.play(.select)
-                var vias = app.vias
-                vias[n].stayS = stay
-                app.change(vias: vias)
-            }) {
-                ForEach(JourneyVia.stays(with: now, room: app.vias.room(at: n)), id: \.self) { Text(verbatim: JourneyVia.stayText($0)).tag($0) }
+            Picker("Minimum stay at the via stop", selection: Binding { now } set: { stay in app.change(row, .select) { $0.setStay(stay, at: $1) } }) {
+                ForEach(JourneyVia.stays(with: now, room: app.vias.room(at: row.i)), id: \.self) { Text(verbatim: JourneyVia.stayText($0)).tag($0) }
             }
         } label: { label() }
             .accessibilityLabel("Minimum stay at the via stop")
@@ -286,8 +288,8 @@ private struct TripChips: View {
                     if app.vias.count < JourneyVia.most, !app.editsVia, store.features.contains("via"), store.join == nil {
                         chip(Text("Via"), WebIcon.Bar.plus, size: 16) { search.begin(.via, isMore: !app.vias.isEmpty) }.accessibilityLabel("Add a via stop")
                     }
-                    if app.vias.count == 1 {
-                        StayMenu(n: 0) { words(Text(verbatim: JourneyVia.stayText(app.vias[0].stayS, chip: true)), WebIcon.K.clock, size: 16, opens: true) }
+                    if app.vias.count == 1, let row = app.vias.rows.first {
+                        StayMenu(row: row) { words(Text(verbatim: JourneyVia.stayText(row.via.stayS, chip: true)), WebIcon.K.clock, size: 16, opens: true) }
                     }
                     chip(Text("Options"), WebIcon.Bar.options, size: 12) { app.openSettings(at: .access) }.accessibilityHint("Walking and accessibility")
                 }
