@@ -121,7 +121,8 @@
   box-shadow: inset 0 0 0 .5px var(--l-glass-line), var(--l-glass-shadow);
 }
 :root[data-look] .locate-btn { top: calc(env(safe-area-inset-top, 0px) + var(--l-top)); }
-:root[data-look] .locate-btn svg { stroke-width: 1.7; }
+:root[data-look] .locate-btn svg { width: 22px; height: 22px; stroke-width: 1.9; }
+:root[data-look] :is(.look-round, .look-strip, .look-menu-tools, .look-new, .look-menu-row.big) .look-icon { stroke-width: 1.9; }
 :root[data-look] .look-layers-btn { top: calc(env(safe-area-inset-top, 0px) + var(--l-top) + 58px); }
 :root[data-look] body .north-btn { top: calc(env(safe-area-inset-top, 0px) + var(--l-top) + 116px); }
 :root[data-look]:not([data-page="map"]):not([data-busy]) :is(.look-layers-btn, .north-btn), :root[data-look][data-page="explore"]:not([data-busy]) .locate-btn, :root[data-look][data-busy]:not([data-size="desktop"]) .look-layers { display: none; }
@@ -214,7 +215,9 @@
 :root[data-look] :is(.look-blur.more, .look-blur.most) { -webkit-mask-size: 100% 100%; mask-size: 100% 100%; } /* (the shape: src/shell/menu-veil.ts) */
 :root[data-look] .look-blur.more { -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
 :root[data-look] .look-blur.most { -webkit-backdrop-filter: blur(24px); backdrop-filter: blur(24px); }
-:root[data-look] .look-menu-in { position: relative; height: 100%; display: flex; flex-direction: column; max-width: 390px; opacity: 0; transform: translateX(-34px); transition: opacity .2s ease, transform .34s var(--l-spring); }
+/* (what the system's blur does as well on the iPhone: it lifts what lies under the words towards the page's colour) */
+:root[data-look] .look-menu:not(.side) :is(.look-blur.more, .look-blur.most)::after { content: ""; position: absolute; inset: 0; background: color-mix(in srgb, var(--l-page) 58%, transparent); }
+:root[data-look] .look-menu-in { position: relative; height: 100%; display: flex; flex-direction: column; max-width: 430px; opacity: 0; transform: translateX(-34px); transition: opacity .2s ease, transform .34s var(--l-spring); }
 :root[data-look] .look-menu.open .look-menu-in { opacity: 1; transform: none; }
 :root[data-look] .look-menu-words { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; padding: calc(env(safe-area-inset-top, 0px) + 38px) 26px 24px; }
 :root[data-look] .look-menu-words h2 { font: 500 var(--type-15); color: var(--l-small); margin: 24px 0 4px; }
@@ -241,7 +244,7 @@
 :root[data-look] .look-menu.side .look-menu-row[aria-current] .on { display: block; }
 :root[data-look] .look-menu.side h2 { margin-left: 10px; color: inherit; opacity: .7; }
 :root[data-look] .look-menu.side .look-menu-foot { padding: 12px 0 18px 12px; }
-:root[data-look] .look-plus, :root[data-look] .look-menu.side :is(.look-new, .look-menu-search) { display: none; }
+:root[data-look] .look-menu:not(.side) .look-menu-tools .look-plus, :root[data-look] .look-menu.side :is(.look-new, .look-menu-tools .look-menu-search) { display: none; }
 :root[data-look] .look-menu.side .look-menu-tools { padding: 0 3px; }
 :root[data-look] .look-menu.side .look-menu-tools button { transition: width .3s var(--l-spring) .15s, opacity .1s; }
 /* The plus: under the mouse it grows to the right into "New trip", and goes back a moment after the mouse has left */

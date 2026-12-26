@@ -20,7 +20,7 @@ export function start() {
   startPages();
   const sideMenu = menu.start(tap), locate = document.getElementById('locateBtn')!;
   const menuBtn = kBtn('look-round look-glass look-menu-btn', 'Menu', () => (currentSize() === 'desktop' ? fold(!folded) : sideMenu.open()), icon('menu', 24));
-  const tab = (p: Page) => kBtn('look-tab', menu.PAGE_NAME[p], () => tap(p), icon(p, 25), icon(`${p}-on`, 25, 'on'));
+  const tab = (p: Page) => kBtn('look-tab', menu.PAGE_NAME[p], () => tap(p), icon(p, 29), icon(`${p}-on`, 29, 'on'));
   const tabs = PAGES.map(tab), nav = h('nav', 'look-tabs', h('span', 'look-pill'), ...tabs);
   nav.setAttribute('aria-label', 'Pages');
   const pages = { now: h('main', 'look-page look-now'), explore: h('main', 'look-page look-explore') };
