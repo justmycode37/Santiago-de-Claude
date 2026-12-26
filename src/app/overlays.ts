@@ -1,4 +1,6 @@
 // Map view switching (map/satellite), transit global state, overlays, menu controls, and canvas sprites.
+import { lookIs13 } from '../shell/look.ts';
+import { calmSigns } from './route13.ts';
 import { map } from './map.ts';
 import { SATELLITE_STYLE_URL, STYLES, STYLE_URL, makeDarkStyle, renderSatellite, roadNumberPlate } from '../map-style.ts';
 import { fetchStyleWithTiles } from '../tilejson.ts';
@@ -271,6 +273,7 @@ const DRAW: Record<string, (p: string[], dark: boolean) => Sprite | null> = {
   pin: () => makeSprite(26, 26, (c) => ([[9, '#FFFFFF', 0, SH], [5.5, INK, 4]] as const).forEach(([r, col, lw, sh]) => disc(c, 13, 13, r, col, lw, sh))),
   portal: (_, dark) => makeSprite(16, 15, (c) => [dark ? INK : '#fff', dark ? '#F2F3F5' : INK].forEach((col, i) => stroke(c, 'M3 12V8A5 5 0 0 1 13 8V12', col, i ? 2 : 4))),
 };
+if (lookIs13()) calmSigns(DRAW, { makeSprite, pill, disc, stroke, drawText, textW, FONT });
 const drawCanvasSprite = (id: string, p = id.split('|')) => DRAW[p[0]]?.(p, p[p.length - 1] === 'dark') ?? null;
 const canvases = new Map<string, Sprite | null>();
 export function spriteImage(id: string): Sprite | null {
