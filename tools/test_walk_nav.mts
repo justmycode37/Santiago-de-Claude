@@ -66,7 +66,7 @@ const stubs: [string, string[], Record<string, unknown>?][] = [
   }],
   ['journey-nav.ts', ['planClosed']], ['../walk-pace.ts', ['WALK_PACE']], ['platforms.ts', [], { PLATFORMS: platforms, platformKey: () => '' }],
   ['search.ts', ['startMarker'], { destMarker: dest, inputs: { from: {} } }],
-  ['journey-map.ts', ['setRoute'], { jBody: null, jFoot: null, jHead: null }], ['station-walk.ts', [], { s3Plan: () => s3PlanVal, s3Prefs: () => ({}) }],
+  ['journey-map.ts', ['setRoute', 'startPin'], { jBody: null, jFoot: null, jHead: null }], ['station-walk.ts', [], { s3Plan: () => s3PlanVal, s3Prefs: () => ({}) }],
   ['../compass.ts', ['angDiff', 'askSensor', 'onCompass', 'sensorNeedsAsking', 'setCompassPlace'], {
     compassNow: () => null, courseOf: () => (course == null ? null : { deg: course, spread: 10, at: Date.now() }),
   }],

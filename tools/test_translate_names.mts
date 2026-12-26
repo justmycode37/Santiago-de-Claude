@@ -27,7 +27,7 @@ export function installSheetMocks(
     'overlays.ts': { refreshOverlays: nothing, menu: { getBoundingClientRect: () => ({ bottom: 0 }) }, INK: '#000' },
     'search-pins.ts': { clearPlacePins: nothing, render: nothing },
     'pins.ts': { armPin: nothing, pinMenu: marker },
-    'journey-map.ts': { jHead, jBody, jFoot, journeyEl, jHandle: el('div', 'jHandle'), setRoute: nothing, refreshRouteHighlight: nothing },
+    'journey-map.ts': { jHead, jBody, jFoot, journeyEl, jHandle: el('div', 'jHandle'), setRoute: nothing, startPin: nothing, refreshRouteHighlight: nothing },
     'live-engine.ts': { rideTrip: () => null, livePoll: nothing, liveStale: () => null,
       sayTripState: (_c: object, state: string | null, key: string, line: readonly Said[]) => { if (state) (tripSaid.push(key), announce(line)); } },
     'live-vehicles.ts': { vehShowsTrip: () => false, levelShort: String, platformOf: (c: { quay?: Quay }) => c.quay?.label || '–', platformWord: () => 'Platform',
