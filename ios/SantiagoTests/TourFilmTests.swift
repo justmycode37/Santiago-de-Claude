@@ -44,6 +44,8 @@ struct TourFilmTests {
         var beam: Double?
         /// What the film builds itself.
         var set: FilmSet?
+        /// A walk through a station that is cut open. A plan has such shots only, or none: the station is another one then.
+        var walk: FilmWalk?
         /// Metres the land lies lower.
         var sink: Double?
         /// Nothing of the map's lines on land that looks up less than this: 0.8, steeper than some 40°.
@@ -109,6 +111,8 @@ struct TourFilmTests {
         let tracks = try #require(RailTracks(Data(contentsOf: data.appending(path: "rails.bin")))), fleet = try #require(VehicleRoster.shared)
         let stations = try StationFile(Data(contentsOf: resources.appending(path: "Stations/stations.bin"))), stops = try? StationFile(Data(contentsOf: resources.appending(path: "Stations/stops.bin")))
         var feeds: [TileFeed] = []
+        let walked = plan.shots.first { $0.walk != nil }
+        #expect(walked == nil || plan.shots.allSatisfy { $0.walk != nil }, "a walk is filmed by itself")
         func side(_ size: CGSize, _ scale: Int, room: Int) async -> Side? {
             let feed = TileFeed(folder: URL.cachesDirectory.appending(path: "santiago-tour-film/world"))
             feeds.append(feed)
@@ -122,12 +126,13 @@ struct TourFilmTests {
             trees.isFilm = true
             let land = LandPart(pictures: room), large = StationPart(file: { stations }), set = FilmSetPart()
             large.isFilm = true
+            if let s = walked, let w = s.walk { large.cut = FilmWalk.clears(w.clear, axis: FilmAxis(toward: s.toward), origin: LocalFrame(CLLocationCoordinate2D(latitude: s.at[0], longitude: s.at[1]))) }
             // (all of the land at its finest needs more memory than a phone may give)
             land.store.limit = 1 << 30
             return await WorldPicture(size: size, scale: scale, feed: feed) {
                 $0.gpu.arena.limit = 2 << 30
                 $0.add(land)
-                $0.add(LandmarkPart { try? Data(contentsOf: resources.appending(path: "Landmarks/\($0)")) })
+                $0.add(LandmarkPart { $0 == walked?.walk.map { "\($0.station).slm" } ? nil : try? Data(contentsOf: resources.appending(path: "Landmarks/\($0)")) })
                 let bridges = BridgePart(file: { (try? Data(contentsOf: data.appending(path: "bridges.bin"))).flatMap { BridgeFile($0) } })
                 bridges.isFilm = true
                 $0.add(bridges)
@@ -164,6 +169,13 @@ struct TourFilmTests {
                 guard let make = fleet.make(t.formation) else { print("NO FORMATION \(t.formation)"); return nil }
                 let own = t.at.flatMap { FilmTrack(tracks, at: $0, toward: (t.toward ?? shot.toward) + (t.against == true ? 180 : 0)) } ?? way
                 return (t, own, make)
+            }
+            // (the houses over what is cut open)
+            var cut: FilmCut?
+            if let w = shot.walk {
+                cut = try FilmCut(w, toward: shot.toward, main.picture.renderer.gpu.device)
+                let axis = FilmAxis(toward: shot.toward), c = [[0, 2], [1, 2], [1, 3], [0, 3]].map { axis.back(SIMD2(w.clear[$0[0]], w.clear[$0[1]])) }
+                for s in sides { s.picture.renderer.context.replace(["film"], by: Footprint(LocalFrame(CLLocationCoordinate2D(latitude: shot.at[0], longitude: shot.at[1])), [(c[0], c[1], c[2]), (c[0], c[2], c[3])])) }
             }
             /// Where all is at a moment: both cameras, and the lamps.
             func stage(_ t: Double) -> (cameras: [MapCamera], eyes: [(at: CLLocationCoordinate2D, sea: Double)], lamps: () -> [TourFilmFinish.Lamp]) {
@@ -230,7 +242,7 @@ struct TourFilmTests {
             }
             func finished(_ t: Double, _ lamps: [TourFilmFinish.Lamp], _ out: any MTLTexture) async {
                 await finish.draw(main.picture, sun: sun.picture, lamps: lamps, shade: Float(shot.shade ?? (isDark ? 0.62 : 0.5)), lamplight: isDark ? 1 : 0,
-                                  lens: shot.blur.map { .init(from: Float($0[0]), to: Float($0[1]), wide: Float($0[2] * 2)) } ?? .init(), water: shot.water, mirror: Float(shot.mirror ?? 0), beam: Float(shot.beam ?? 0), isPlatform: shot.clock != nil, isBank: shot.set?.bank != nil, pale: Float(shot.pale ?? 0), time: t, into: out, down: down)
+                                  lens: shot.blur.map { .init(from: Float($0[0]), to: Float($0[1]), wide: Float($0[2] * 2)) } ?? .init(), water: shot.water, mirror: Float(shot.mirror ?? 0), beam: Float(shot.beam ?? 0), isPlatform: shot.clock != nil, isBank: shot.set?.bank != nil, pale: Float(shot.pale ?? 0), time: t, cut: cut, aside: aside * Double(scale), into: out, down: down)
             }
             let r = main.picture.renderer, end = "\(isDark ? "-dark" : "")"
             if let stills = shot.still ?? (shot.seconds == nil ? [0] : nil) {

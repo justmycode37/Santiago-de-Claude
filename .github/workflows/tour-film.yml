@@ -11,8 +11,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: tour-film-${{ github.ref }}
-  cancel-in-progress: true
+  group: tour-film-${{ github.sha }}
 
 env:
   DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
@@ -43,13 +42,18 @@ jobs:
           python3 - <<'PY'
           import json
           plan = json.load(open("ios/scripts/tour-film.json"))
-          plan["shots"] = [dict(s, dark=dark, still=s["best"]) for s in plan["shots"] for dark in (False, True) if s.get("best")]
-          json.dump(plan, open("shots/plan.json", "w"))
+          # (a station that is cut open is another one: such a shot is drawn by itself)
+          for name, walks in (("plan", False), ("walk", True)):
+              shots = [dict(s, dark=dark, still=s["best"]) for s in plan["shots"] for dark in (False, True) if s.get("best") and ("walk" in s) == walks]
+              json.dump(dict(plan, shots=shots), open(f"shots/{name}.json", "w"))
           PY
-          export SANTIAGO_RESOURCES="$PWD/ios/Santiago/Resources/Data" TOUR_FILM="$PWD/shots/plan.json" TOUR_FILM_OUT="$PWD/shots"
+          export SANTIAGO_RESOURCES="$PWD/ios/Santiago/Resources/Data" TOUR_FILM_OUT="$PWD/shots"
           system_profiler SPDisplaysDataType | head -20; df -h / | tail -1
-          cd ~/film/santiago-logic-*; set -o pipefail
-          time swift test --skip-build --filter TourFilmTests 2>&1 | tee "$TOUR_FILM_OUT/log.txt" | grep --line-buffered -E "STILL|FILM|TROUBLE|NO FORM|rror"
+          cd ~/film/santiago-logic-*; set -o pipefail; ok=0
+          for one in walk plan; do
+            time TOUR_FILM="$TOUR_FILM_OUT/$one.json" swift test --skip-build --filter TourFilmTests 2>&1 | tee "$TOUR_FILM_OUT/$one.txt" | grep --line-buffered -E "STILL|FILM|TROUBLE|NO FORM|rror" || ok=1
+          done
+          exit $ok
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: stills, path: shots, retention-days: 3 }

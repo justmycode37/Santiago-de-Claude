@@ -52,9 +52,11 @@ import simd
     }
 
     /// - Parameter out: smaller by a whole number
-    func draw(_ main: WorldPicture, sun: WorldPicture?, lamps: [Lamp], shade: Float, lamplight: Float, lens: Lens = Lens(), water: Double? = nil, mirror: Float = 0, beam: Float = 0, isPlatform: Bool = false, isBank: Bool = false, pale: Float = 0, time: Double = 0, into out: any MTLTexture, down: Int) async {
-        guard let (_, away) = main.renderer.drawing, let f = main.renderer.frame, let c = main.queue.makeCommandBuffer() else { return }
-        let look = main.renderer.context.look, picture = main.picture
+    func draw(_ main: WorldPicture, sun: WorldPicture?, lamps: [Lamp], shade: Float, lamplight: Float, lens: Lens = Lens(), water: Double? = nil, mirror: Float = 0, beam: Float = 0, isPlatform: Bool = false, isBank: Bool = false, pale: Float = 0, time: Double = 0, cut: FilmCut? = nil, aside: Double = 0, into out: any MTLTexture, down: Int) async {
+        guard let drawn = main.renderer.drawing, let f = main.renderer.frame, let c = main.queue.makeCommandBuffer() else { return }
+        // (a station that is cut open is so for the sun, too)
+        let opened = cut?.open(main, c), sunny = sun.flatMap { cut?.open($0, c)?.away ?? $0.renderer.drawing?.away }
+        let look = main.renderer.context.look, picture = opened?.picture ?? main.picture, away = opened?.away ?? drawn.away
         if full?.width != picture.width || full?.height != picture.height {
             let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba16Float, width: picture.width, height: picture.height, mipmapped: false)
             (d.usage, d.storageMode) = ([.shaderRead, .shaderWrite], .private)
@@ -90,6 +92,7 @@ import simd
             v.glass[i] = SIMD4(l.glass, 0)
             if i < 2 { (v.lamps[k], v.lamps[k + 1]) = (SIMD4(l.at, l.cab), SIMD4(l.toward, 0)) } else { (v.others[k], v.others[k + 1]) = (SIMD4(l.at, l.cab), SIMD4(l.toward, 0)) }
         }
+        let signs = cut?.signs(time, f, pixels: SIMD2(Double(picture.width), Double(picture.height)), aside: aside, down: Double(down)) ?? []
         func run(_ p: any MTLComputePipelineState, _ size: any MTLTexture, _ textures: [(any MTLTexture)?]) {
             guard let e = c.makeComputeCommandEncoder() else { return }
             e.setComputePipelineState(p)
@@ -97,17 +100,20 @@ import simd
             e.setBytes(&v, length: MemoryLayout<Values>.stride, index: 0)
             var down = Int32(down)
             e.setBytes(&down, length: 4, index: 1)
+            var count = Int32(signs.count)
+            e.setBytes(&count, length: 4, index: 2)
+            if let b = device.makeBuffer(bytes: signs.isEmpty ? [FilmCut.Sign(at: .zero, more: .zero)] : signs, length: max(1, signs.count) * MemoryLayout<FilmCut.Sign>.stride, options: .storageModeShared) { e.setBuffer(b, offset: 0, index: 3) }
             e.dispatchThreads(MTLSize(width: size.width, height: size.height, depth: 1), threadsPerThreadgroup: MTLSize(width: 16, height: 16, depth: 1))
             e.endEncoding()
         }
         // (each reads what the one before has written: the last one writes `full`)
         let steps = (water != nil ? 1 : 0) + (lens.wide > 0 ? 1 : 0)
-        run(light, full, [picture, away, sun?.renderer.drawing?.away ?? away, steps == 1 ? first : full])
+        run(light, full, [picture, away, sunny ?? away, steps == 1 ? first : full])
         if water != nil { run(mirrored, full, [steps == 1 ? first : full, away, steps == 1 ? full : first, picture]) }
         if lens.wide > 0 { run(near, full, [first, away, full]) }
         run(glow, warm, [full, warm])
         if let b = c.makeBlitCommandEncoder() { b.generateMipmaps(for: warm); b.endEncoding() }
-        run(small, out, [full, away, out, warm])
+        run(small, out, [full, away, out, warm, cut?.sign ?? warm])
         await withCheckedContinuation { done in
             c.addCompletedHandler { if let e = $0.error { print("TROUBLE \(e)") }; done.resume() }
             c.commit()
@@ -320,8 +326,44 @@ import simd
         out.write(float4(sum / 16, 1), g);
     }
 
+    // What the app draws over its map, as large as there: dots and arrows of a walk, the traveller with where they look, a platform's sign.
+    struct Sign { float4 at, more; };
+    inline float bar(float2 p, float2 a, float2 b) { float2 d = b - a; return length(p - a - d * saturate(dot(p - a, d) / dot(d, d))); }
+    inline float3 over(float3 c, float3 on, float a) { return mix(c, on, saturate(a)); }
+    inline float3 signs(float3 c, float2 at, float away, constant int& count, device const Sign* all, bool night, texture2d<float> plate) {
+        float3 line = night ? float3(0.898) : float3(0.267), card = night ? float3(0.129) : float3(1), accent = night ? float3(0.396, 0.710, 0.808) : float3(0.090, 0.420, 0.529);
+        for (int i = 0; i < count; i++) {
+            Sign s = all[i];
+            float2 d = at - s.at.xy;
+            float r = s.at.z;
+            if (max(abs(d.x), abs(d.y)) > r + 16) continue;
+            int kind = int(s.at.w);
+            // (as the app does it, a line is seen faintly through what stands before it)
+            float shown = kind < 2 && away > 0 && 1 / away < 1 / s.more.z - 0.8 ? 0.36 : 1, l = length(d);
+            if (kind == 0) c = over(c, line, (r + 0.5 - l) * shown);
+            else if (kind == 1) {
+                float2 u = s.more.xy, q = float2(dot(d, float2(-u.y, u.x)), -dot(d, u)) / 3;
+                c = over(c, card, (r + 0.5 - l) * shown);
+                float b = min(bar(q, float2(-3.5, 2), float2(0, -2)), bar(q, float2(0, -2), float2(3.5, 2))) * 3;
+                c = over(c, line, (3.5 - b) * shown);
+            } else if (kind == 2) {
+                float turn = acos(clamp(dot(d / max(l, 1e-3), s.more.xy), -1.0, 1.0));
+                c = over(c, accent, 0.55 * (1 - smoothstep(0.2, 1.0, l / r)) * saturate((0.5 - turn) * l + 0.5));
+            } else if (kind == 3) {
+                c = over(c, float3(0), 0.3 * (1 - smoothstep(r - 6, r + 12, length(d - float2(0, 3)))));
+                c = over(c, float3(1), r + 0.5 - l);
+                c = over(c, accent, r * 8 / 11 + 0.5 - l);
+            } else {
+                constexpr sampler s_(filter::linear, address::clamp_to_zero);
+                float4 p = plate.sample(s_, d / float2(plate.get_width(), plate.get_height()) + 0.5);
+                c = c * (1 - p.a) + p.rgb;
+            }
+        }
+        return c;
+    }
+
     kernel void small(uint2 g [[thread_position_in_grid]], texture2d<float> full [[texture(0)]], depth2d<float> depth [[texture(1)]], texture2d<float, access::write> out [[texture(2)]],
-                      texture2d<float> warm [[texture(3)]], constant Finish& f [[buffer(0)]], constant int& down [[buffer(1)]]) {
+                      texture2d<float> warm [[texture(3)]], texture2d<float> plate [[texture(4)]], constant Finish& f [[buffer(0)]], constant int& down [[buffer(1)]], constant int& count [[buffer(2)]], device const Sign* all [[buffer(3)]]) {
         // (what was drawn beside the picture stays away)
         int2 first = int2((int(full.get_width()) - int(out.get_width()) * down) / 2, 0);
         float2 size = float2(full.get_width(), full.get_height()), middle = (float2(g) + 0.5) * down + float2(first);
@@ -349,6 +391,7 @@ import simd
             float d = length((uv * size - middle) / f.more.w * at.w);
             c += float3(1.0, 0.92, 0.76) * f.more.z * facing * seen * clamp(0.25 + at.w / 60, 0.5, 1.0) * (0.85 * exp(-d * d * 14) + 0.26 * exp(-d * 1.3));
         }
+        if (count > 0) c = signs(c, float2(g) + 0.5, depth.read(uint2(clamp(middle, 0.5, size - 0.5))), count, all, f.more.y > 0, plate);
         // (a sky is one long, soft gradient: a grain of one step of ten bits, and there are no steps in it)
         c = saturate(c + (noise(float2(g)) + noise(float2(g) + 47.3) - 1) / 1023);
         out.write(float4(c, 1), g);
