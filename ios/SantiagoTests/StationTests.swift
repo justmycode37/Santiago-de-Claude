@@ -174,7 +174,7 @@ import Testing
     @Test(arguments: [("Göschenen", 46.662854, 8.588810), ("Thayngen", 47.745572, 8.706563), ("Burgdorf", 47.060621, 7.624882), ("Poschiavo", 46.325723, 10.054427)])
     func tracksGoOnBehindAShortPiece(_ name: String, _ latitude: Double, _ longitude: Double) throws {
         let file = try #require(try Self.file), at = CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
-        let i = try #require(try file.rows.indices.first { hypot(file.rows[$0].place.latitude - latitude, file.rows[$0].place.longitude - longitude) < 0.02 && (try file.plan($0)).name == name })
+        let row = try file.rows.indices.first { try hypot(file.rows[$0].place.latitude - latitude, file.rows[$0].place.longitude - longitude) < 0.02 && file.plan($0).name == name }, i = try #require(row)
         #expect(StationRails(try file.plan(i).tracks, frame: file.rows[i].frame, level: file.rows[i].level).height(at: at) != nil, "\(name): there is no rail")
     }
 
