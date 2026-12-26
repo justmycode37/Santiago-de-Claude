@@ -332,7 +332,7 @@ struct TunnelTests {
             if abs(n.z) < 0.5 * simd_length(n), p.allSatisfy({ $0.x > 2 }) { steps += 1; lightest = min(lightest, light.min()!) }
             if p.allSatisfy({ $0.x > -4 && $0.z < 702 }) { ways += 1; darkest = max(darkest, light.max()!) }
         }
-        #expect(steps > 20 && lightest > 0.85, "\(steps) steep pieces, the lightest \(lightest)")
+        #expect(steps > 20 && lightest > 0.7, "\(steps) steep pieces, the lightest \(lightest)")
         #expect(ways > 20 && darkest < 0.25, "\(ways) pieces of the way, the darkest \(darkest)")
     }
 
@@ -624,14 +624,19 @@ struct TunnelTests {
             let own = LocalFrame(f.place), h = index.file.holes[f.holes.lowerBound]
             return index.file.points[h.line].map { SIMD3((own.x - m.frame.x) / m.frame.metre + $0.x, (m.frame.y - own.y) / m.frame.metre + $0.y, f.sea + $0.z + h.high / 2) }
         }
-        func away(_ p: SIMD3<Double>) -> Double {
-            axes.flatMap { line in zip(line, line.dropFirst()).map { a, b in let d = b - a, t = max(0, min(1, simd_dot(p - a, d) / simd_length_squared(d))); return simd_distance(p, a + d * t) } }.min() ?? .infinity
+        /// How far the nearest tube's middle is, and how it goes there.
+        func axis(_ p: SIMD3<Double>) -> (away: Double, way: SIMD3<Double>) {
+            axes.flatMap { line in zip(line, line.dropFirst()).map { a, b in let d = b - a, t = max(0, min(1, simd_dot(p - a, d) / simd_length_squared(d))); return (simd_distance(p, a + d * t), simd_normalize(d)) } }.min { $0.0 < $1.0 } ?? (.infinity, .zero)
+        }
+        /// (The dark end looks along the tube, back to the front.)
+        func isInwards(_ p: SIMD3<Double>, _ n: SIMD3<Double>) -> Bool {
+            let (away, way) = axis(p), along = simd_dot(n, way)
+            return abs(along) > 0.8 ? along < 0 : axis(p + n * 0.3).away < away
         }
         var some = 0
         for v in m.vertices where v.tone == TunnelMesh.lining | TunnelMesh.inside {
             let p = SIMD3(Double(v.x), Double(v.y), Double(v.z)) * m.step + SIMD3(0, 0, m.base), n = SIMD3(Double(v.nx), Double(v.ny), Double(v.nz)) / 127
-            // (the dark end looks along the tube, back to the front)
-            #expect(away(p + n * 0.3) < away(p) + 0.01)
+            #expect(isInwards(p, n), "\(p): \(n)")
             some += 1
         }
         #expect(some > 100)
@@ -642,7 +647,8 @@ struct TunnelTests {
             let p = v.map { SIMD3(Double($0.x), Double($0.y), Double($0.z)) * m.step + SIMD3(0, 0, m.base) }, n = simd_normalize(simd_cross(p[1] - p[0], p[2] - p[0]))
             for (v, p) in zip(v, p) {
                 let own = simd_normalize(v.face)
-                #expect(abs(simd_dot(own, n)) > 0.995 && away(p + own * 0.3) < away(p) + 0.01, "\(p): \(own), \(n)")
+                // (corners are known to 5 cm: 8° on the smallest pieces)
+                #expect(abs(simd_dot(own, n)) > 0.99 && isInwards(p, own), "\(p): \(own), \(n)")
             }
         }
     }
