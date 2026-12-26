@@ -15,7 +15,10 @@ final class GroundPicture {
     private(set) var pages: GroundPages
     private var texture: (any MTLTexture)?
     private var views: [any MTLTexture] = []
+    private var astc: GroundASTC?
     private let maker = GroundMaker()
+    /// Whether this GPU uses 4×4 ASTC compressed ground pages (4× larger VRAM pool, pre-mipped warm blits).
+    var isASTC: Bool { astc != nil }
     private var offset = 0
     /// What the pages show; nil: nothing yet.
     private var kind: GroundMaker.Kind?
@@ -23,13 +26,17 @@ final class GroundPicture {
     private var coming: [(key: TileKey, layer: Int)] = []
     /// Scratch buffer of ready page keys sorted by priority for this frame's copy loop.
     private var readyKeys: [TileKey] = []
-    /// Adaptive per-frame copy cap: starts conservatively at 2 for slower iPhone blits and grows up to 6 while GPU & prepare budgets have room.
+    /// Adaptive per-frame copy cap: starts conservatively at 2 for BGRA8 and grows up to 6;
+    /// fresh ASTC pages (3 encoders each) upload 1 per frame and pre-mipped 370 KB ASTC warm blits cap at 2, both bounded by `encodeBudget` in `before()`.
     static let minBatch = 1, startBatch = 2, maxBatch = 6
-    /// Main-thread ceiling (seconds) for scheduling extra copies beyond the first in a single frame, and for extra page height lookups beyond the per-frame floor.
-    static let defaultCopyPrepBudget = 0.00015, defaultHeightPrepBudget = 0.00015
-    /// Overridable by tests so batching and cold-height progress do not depend on wall-clock load.
+    static let astcFreshMaxBatch = 1, astcWarmStartBatch = 2, astcWarmMaxBatch = 2
+    /// Main-thread ceiling (seconds) for scheduling extra copies beyond the first in a single frame, for extra page height lookups beyond the per-frame floor,
+    /// and for encoding extra Metal blit/compute passes inside `before()`.
+    static let defaultCopyPrepBudget = 0.00015, defaultHeightPrepBudget = 0.00015, defaultEncodeBudget = 0.0015
+    /// Overridable by tests so batching, encode deferral, and cold-height progress do not depend on wall-clock load.
     var copyPrepBudget = GroundPicture.defaultCopyPrepBudget
     var heightPrepBudget = GroundPicture.defaultHeightPrepBudget
+    var encodeBudget = GroundPicture.defaultEncodeBudget
     /// Optional test override pinning `batchLimit` so multi-page copy tests do not depend on busy-Mac GPU/CPU timing.
     var fixedBatchLimit: Int?
     private(set) var batchLimit = GroundPicture.startBatch
@@ -38,6 +45,7 @@ final class GroundPicture {
     private var pendingBatch: (count: Int, frame: Int, prepMs: Double)?
     private var copyFrames: [(frame: Int, count: Int, prepMs: Double)] = []
     private(set) var lastCopyPrepMs = 0.0
+    private(set) var lastBeforeMs = 0.0
     /// How many lost frames it knows of (`WorldRing.lost`).
     private var told = 0
     /// How high the land in a page is, and how old what was known of it then. A few are looked up again in each frame, and until its turn a page has what it had.
@@ -45,13 +53,37 @@ final class GroundPicture {
     static let looks = 8
     /// The state of the land all of them were looked up in; nil: not yet.
     private var known: Int?
+    /// Camera pose of the previous frame so interim `base`-only draws never repaint pages while the map moves.
+    private var lastEye = SIMD3<Double>(repeating: .nan), lastLook = SIMD3<Double>(repeating: .nan)
 
     init(memory: Int = 48 << 20) {
         self.memory = memory
         pages = GroundPages(count: memory / GroundPages.bytes)
     }
 
-    func build(_ gpu: WorldGPU) throws {
+    func build(_ gpu: WorldGPU) async throws {
+        try build(gpu, astc: await GroundASTC.build(gpu))
+    }
+
+    func build(_ gpu: WorldGPU, astc encoder: GroundASTC?) throws {
+        if let encoder {
+            let astcPages = GroundPages(count: memory / GroundPages.astcBytes)
+            let d = MTLTextureDescriptor()
+            d.textureType = .type2DArray
+            d.pixelFormat = .astc_4x4_ldr
+            (d.width, d.height, d.arrayLength, d.mipmapLevelCount) = (GroundPages.full, GroundPages.full, astcPages.layers.count, 4)
+            d.usage = .shaderRead
+            d.storageMode = .private
+            if let t = gpu.device.makeTexture(descriptor: d), maker.build(gpu, astc: true) {
+                t.label = "GroundASTC"
+                pages = astcPages
+                astc = encoder
+                views = []
+                texture = t
+                return
+            }
+        }
+        astc = nil
         let d = MTLTextureDescriptor()
         d.textureType = .type2DArray
         d.pixelFormat = .bgra8Unorm
@@ -61,7 +93,7 @@ final class GroundPicture {
         guard let t = gpu.device.makeTexture(descriptor: d) else { throw CocoaError(.featureUnsupported) }
         t.label = "Ground"
         views = (0..<d.arrayLength).compactMap { t.makeTextureView(pixelFormat: d.pixelFormat, textureType: .type2D, levels: 0..<4, slices: $0..<$0 + 1) }
-        guard views.count == d.arrayLength, maker.build(gpu) else { throw CocoaError(.featureUnsupported) }
+        guard views.count == d.arrayLength, maker.build(gpu, astc: false) else { throw CocoaError(.featureUnsupported) }
         texture = t
     }
 
@@ -74,10 +106,10 @@ final class GroundPicture {
 
     /// Updates the adaptive per-frame copy cap from the previous copy frame's measured GPU and copy-loop durations and quality strain.
     /// When `gpuMs` is nil (a later non-copy frame overwrote `ring.gpuTime`), the cap never grows without a measured copy GPU time.
-    static func nextBatchLimit(current: Int, lastCopied: Int, gpuMs: Double?, prepMs: Double = 0, isLight: Bool) -> Int {
+    static func nextBatchLimit(current: Int, lastCopied: Int, gpuMs: Double?, prepMs: Double = 0, isLight: Bool, maxCap: Int = maxBatch) -> Int {
         guard lastCopied > 0 else { return current }
         if isLight || (gpuMs.map { $0 > 4.5 } ?? false) || prepMs > 0.35 { return max(minBatch, current - 1) }
-        if let gpuMs, gpuMs > 0, gpuMs < 3.0, prepMs < 0.25, lastCopied >= current { return min(maxBatch, current + 1) }
+        if let gpuMs, gpuMs > 0, gpuMs < 3.0, prepMs < 0.25, lastCopied >= current { return min(maxCap, current + 1) }
         return current
     }
 
@@ -116,11 +148,9 @@ final class GroundPicture {
             pendingBatch = nil
             copyFrames.removeAll(keepingCapacity: true)
         } else if let batch = pendingBatch, ring.finished >= batch.frame {
-            if let measured = copyFrames.last(where: { $0.frame == ring.finished }) {
-                batchLimit = Self.nextBatchLimit(current: batchLimit, lastCopied: measured.count, gpuMs: ring.gpuTime * 1000, prepMs: measured.prepMs, isLight: world.quality.isLight)
-            } else {
-                batchLimit = Self.nextBatchLimit(current: batchLimit, lastCopied: batch.count, gpuMs: nil, prepMs: batch.prepMs, isLight: world.quality.isLight)
-            }
+            let measured = copyFrames.last(where: { $0.frame == ring.finished })
+            let gpuMs = measured != nil ? ring.gpuTime * 1000 : nil
+            batchLimit = Self.nextBatchLimit(current: batchLimit, lastCopied: measured?.count ?? batch.count, gpuMs: gpuMs, prepMs: measured?.prepMs ?? batch.prepMs, isLight: world.quality.isLight)
             pendingBatch = nil
             copyFrames.removeAll { $0.frame <= ring.finished }
         }
@@ -163,13 +193,32 @@ final class GroundPicture {
             heights[k] = (out.0, out.1, version)
             return out
         }
-        var again = maker.prepare(kind, Self.due(pages.wishes, kind, awaitsDecks: world.awaitsDecks), frame, world, isBusy: isBusy) || pages.moving || late
+        let cameraStill = lastEye.x.isNaN || (simd_distance(lastEye, frame.eye) < 1 && simd_dot(lastLook, frame.look) > 0.9999)
+        (lastEye, lastLook) = (frame.eye, frame.look)
+        // Wake shortly after a pan stops while bare vector pages remain so `base`-only interim pages paint without waiting for `relief`.
+        if !cameraStill, kind != .photo, pages.bare > 0 { world.soon(0.05) }
+        var again = maker.prepare(kind, Self.due(pages.wishes, kind, awaitsDecks: world.awaitsDecks), frame, world, isBusy: isBusy, interimAllowed: { [pages] in cameraStill && pages.isBarePage($0) }) || pages.moving || late
         if late { known = nil } else if known != version { known = version; if pages.landIsKnown() { again = true } }
         // (each layer is taken before the table is written, so this frame never reads a layer while it is being copied)
-        let cap = fixedBatchLimit ?? (!world.isSeen
-            ? (batchLimit < Self.startBatch ? batchLimit : (world.quality.isLight ? Self.startBatch : Self.maxBatch))
-            : (world.quality.isLight ? min(batchLimit, Self.startBatch) : batchLimit))
         maker.collectReady(pages.wishes, into: &readyKeys)
+        let isWarmASTCBatch = astc != nil && !readyKeys.isEmpty && readyKeys.allSatisfy { maker.isReadyPrecompressed($0) }
+        let isTestBudgetLift = copyPrepBudget >= 0.05
+        let cap: Int
+        if let fixed = fixedBatchLimit {
+            cap = fixed
+        } else if isWarmASTCBatch {
+            cap = !world.isSeen
+                ? (batchLimit < Self.startBatch ? batchLimit : (world.quality.isLight ? Self.startBatch : Self.astcWarmMaxBatch))
+                : (world.quality.isLight ? min(batchLimit, Self.startBatch) : min(Self.astcWarmMaxBatch, batchLimit * 2))
+        } else if astc != nil, !isTestBudgetLift {
+            cap = !world.isSeen
+                ? (batchLimit < Self.startBatch ? batchLimit : (world.quality.isLight ? Self.minBatch : Self.astcFreshMaxBatch))
+                : (world.quality.isLight ? min(batchLimit, Self.minBatch) : min(batchLimit, Self.astcFreshMaxBatch))
+        } else {
+            cap = !world.isSeen
+                ? (batchLimit < Self.startBatch ? batchLimit : (world.quality.isLight ? Self.startBatch : Self.maxBatch))
+                : (world.quality.isLight ? min(batchLimit, Self.startBatch) : batchLimit)
+        }
         if !readyKeys.isEmpty {
             let copyStart = CACurrentMediaTime()
             for key in readyKeys {
@@ -193,25 +242,134 @@ final class GroundPicture {
         awaitsDecks && kind != .photo ? wishes.filter { $0.key.level < BridgePart.level } : wishes
     }
 
-    /// Copies ready pages queued this frame in a single blit pass.
+    /// Copies ready pages queued this frame in a single blit pass (or GPU mipmap + ASTC encode + blit for fresh pages),
+    /// stopping after at least 1 page once `encodeBudget` is reached so no single frame spikes `prepare()`.
     func before(_ commands: any MTLCommandBuffer, _ frame: WorldFrame, _ world: WorldContext) {
-        guard let texture, !coming.isEmpty, let e = commands.makeBlitCommandEncoder() else { return }
+        guard let texture, !coming.isEmpty else { lastBeforeMs = 0; return }
+        let beforeStart = CACurrentMediaTime()
+        let budget = copyPrepBudget >= 0.05 ? max(encodeBudget, copyPrepBudget) : encodeBudget
         let n = GroundPages.full, count = world.gpu.ring.frame, hidden = !world.isSeen
         var copied = 0
+        if let astc {
+            var fresh: [(key: TileKey, layer: Int)] = []
+            var precompressed: [(key: TileKey, layer: Int)] = []
+            for (key, layer) in coming {
+                if maker.isReadyPrecompressed(key) { precompressed.append((key, layer)) } else { fresh.append((key, layer)) }
+            }
+            var pendingSaves: [(key: TileKey, buffer: GroundMaker.SendableBuffer, shelf: TileShelf, turn: Int)] = []
+            for item in fresh {
+                if copied > 0, CACurrentMediaTime() - beforeStart >= budget {
+                    pages.leave(item.key)
+                    continue
+                }
+                guard let take = maker.takeReadyInfo(item.key, frame: count) else {
+                    pages.leave(item.key)
+                    continue
+                }
+                let willSave = take.cacheShelf != nil
+                guard let astcBuf = maker.takeASTCBuffer(frame: count, deferredReturn: willSave) else {
+                    pages.leave(item.key)
+                    continue
+                }
+                guard let blit1 = commands.makeBlitCommandEncoder() else {
+                    if willSave { maker.recycleASTCBuffer(GroundMaker.SendableBuffer(buffer: astcBuf)) }
+                    pages.leave(item.key)
+                    continue
+                }
+                blit1.copy(from: take.buffer, sourceOffset: 0, sourceBytesPerRow: n * 4, sourceBytesPerImage: n * n * 4,
+                           sourceSize: MTLSize(width: n, height: n, depth: 1),
+                           to: astc.scratch, destinationSlice: 0, destinationLevel: 0, destinationOrigin: MTLOrigin(x: 0, y: 0, z: 0))
+                blit1.generateMipmaps(for: astc.scratch)
+                blit1.endEncoding()
+                astc.encode(into: astcBuf, commands: commands)
+                if let blit2 = commands.makeBlitCommandEncoder() {
+                    GroundASTC.blit(astcBuf, to: texture, layer: item.layer, encoder: blit2)
+                    blit2.endEncoding()
+                }
+                if let shelf = take.cacheShelf {
+                    pendingSaves.append((item.key, GroundMaker.SendableBuffer(buffer: astcBuf), shelf, take.turn))
+                }
+                pages.made(item.key, at: frame.time, count: count, immediate: hidden, isInterim: take.isInterim)
+                copied += 1
+            }
+            if !precompressed.isEmpty {
+                var enc: (any MTLBlitCommandEncoder)?
+                for item in precompressed {
+                    if copied > 0, CACurrentMediaTime() - beforeStart >= budget {
+                        pages.leave(item.key)
+                        continue
+                    }
+                    guard let take = maker.takeReadyInfo(item.key, frame: count) else {
+                        pages.leave(item.key)
+                        continue
+                    }
+                    if enc == nil { enc = commands.makeBlitCommandEncoder() }
+                    guard let e = enc else {
+                        pages.leave(item.key)
+                        continue
+                    }
+                    GroundASTC.blit(take.buffer, to: texture, layer: item.layer, encoder: e)
+                    pages.made(item.key, at: frame.time, count: count, immediate: hidden, isInterim: false)
+                    copied += 1
+                }
+                enc?.endEncoding()
+            }
+            if !pendingSaves.isEmpty {
+                let saves = pendingSaves
+                let makerRef = maker
+                commands.addCompletedHandler { cmd in
+                    let ok = cmd.status != .error
+                    var copiedData: [(key: TileKey, data: Data, shelf: TileShelf, turn: Int)] = []
+                    if ok {
+                        copiedData.reserveCapacity(saves.count)
+                        for s in saves {
+                            copiedData.append((s.key, s.buffer.copyBytes(GroundASTC.pageBytes), s.shelf, s.turn))
+                        }
+                    }
+                    for s in saves { makerRef.recycleASTCBuffer(s.buffer) }
+                    guard !copiedData.isEmpty else { return }
+                    Task { @MainActor [weak makerRef] in
+                        guard let makerRef else { return }
+                        for item in copiedData {
+                            makerRef.saveCompressedPage(item.data, into: item.shelf, key: item.key, turn: item.turn)
+                        }
+                    }
+                }
+            }
+            coming.removeAll(keepingCapacity: true)
+            lastCopied = copied
+            lastBeforeMs = copied == 0 ? 0 : (CACurrentMediaTime() - beforeStart) * 1000
+            if copied > 0, !hidden {
+                if pendingBatch == nil || copied > pendingBatch!.count { pendingBatch = (copied, count, lastCopyPrepMs) }
+                copyFrames.append((count, copied, lastCopyPrepMs))
+            }
+            return
+        }
+        guard let e = commands.makeBlitCommandEncoder() else {
+            for (key, _) in coming { pages.leave(key) }
+            coming.removeAll(keepingCapacity: true)
+            lastBeforeMs = 0
+            return
+        }
         for (key, layer) in coming {
-            guard let buffer = maker.takeReady(key, frame: count) else {
+            if copied > 0, CACurrentMediaTime() - beforeStart >= budget {
                 pages.leave(key)
                 continue
             }
-            e.copy(from: buffer, sourceOffset: 0, sourceBytesPerRow: n * 4, sourceBytesPerImage: n * n * 4, sourceSize: MTLSize(width: n, height: n, depth: 1),
+            guard let take = maker.takeReadyInfo(key, frame: count) else {
+                pages.leave(key)
+                continue
+            }
+            e.copy(from: take.buffer, sourceOffset: 0, sourceBytesPerRow: n * 4, sourceBytesPerImage: n * n * 4, sourceSize: MTLSize(width: n, height: n, depth: 1),
                    to: texture, destinationSlice: layer, destinationLevel: 0, destinationOrigin: MTLOrigin(x: 0, y: 0, z: 0))
             e.generateMipmaps(for: views[layer])
-            pages.made(key, at: frame.time, count: count, immediate: hidden)
+            pages.made(key, at: frame.time, count: count, immediate: hidden, isInterim: take.isInterim)
             copied += 1
         }
         e.endEncoding()
         coming.removeAll(keepingCapacity: true)
         lastCopied = copied
+        lastBeforeMs = copied == 0 ? 0 : (CACurrentMediaTime() - beforeStart) * 1000
         if copied > 0, !hidden {
             if pendingBatch == nil || copied > pendingBatch!.count { pendingBatch = (copied, count, lastCopyPrepMs) }
             copyFrames.append((count, copied, lastCopyPrepMs))
@@ -269,8 +427,8 @@ final class GroundPicture {
 
     /// Seconds the pages took to make, in the background.
     var took: [Double] { maker.took }
-    /// Nearly all pages of this frame are there.
-    var isReady: Bool { pages.wanted > 0 && pages.lacking * 5 <= pages.wanted }
+    /// Nearly all pages of this frame are there (interim `base`-only bare pages count as ready while `isWhole` still waits for `relief`).
+    var isReady: Bool { pages.wanted > 0 && pages.lackingWithoutInterim * 5 <= pages.wanted }
     /// All of them, and each fully shown.
     var isWhole: Bool { pages.wanted > 0 && pages.lacking == 0 && !pages.moving }
     /// Pages are being made, wait to be copied, still fade in, or are missing and can be had; or it is still being looked up how high the land in them is, which says how many are wanted.

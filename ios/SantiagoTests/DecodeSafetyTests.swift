@@ -611,12 +611,12 @@ import Testing
     }
 
     /// Finding 2: every Double -> Int conversion in `BuildingRoofs` must guard NaN, ±Inf, and 1e20 (traps in `sampleGrid` without fix!).
-    @Test func buildingRoofsHandlesNonFiniteAndHugeCoordinates() {
-        func makeRoofs(_ tris: [(SIMD3<Double>, SIMD3<Double>, SIMD3<Double>)]) -> BuildingRoofs {
+    @Test func buildingRoofsHandlesNonFiniteAndHugeCoordinates() throws {
+        func makeRoofs(_ tris: [(SIMD3<Double>, SIMD3<Double>, SIMD3<Double>)]) throws -> BuildingRoofs {
             let xyz = tris.flatMap { [$0.0, $0.1, $0.2] }, corners = (0..<xyz.count).map(Int32.init)
-            return xyz.withUnsafeBufferPointer { xp in corners.withUnsafeBufferPointer { cp in BuildingRoofs(xyz: xp, corners: cp) } }
+            return try xyz.withUnsafeBufferPointer { xp in try corners.withUnsafeBufferPointer { cp in try BuildingRoofs(xyz: xp, corners: cp) } }
         }
-        let roof = makeRoofs([
+        let roof = try makeRoofs([
             (SIMD3(0.0, 0.0, 10.0), SIMD3(10.0, 0.0, 10.0), SIMD3(0.0, 10.0, 10.0)),
         ])
         let hostileWalls: [(SIMD3<Double>, SIMD3<Double>, SIMD3<Double>)] = [
@@ -636,7 +636,7 @@ import Testing
         #expect(roof.top(SIMD2(.infinity, -.infinity)) == -.infinity)
 
         // Constructing BuildingRoofs with NaN/±Inf/huge triangles must also never trap.
-        let badRoof = makeRoofs([
+        let badRoof = try makeRoofs([
             (SIMD3(.nan, 0, 10), SIMD3(10, 0, 10), SIMD3(0, 10, 10)),
             (SIMD3(1e20, 0, 10), SIMD3(1e20 + 10, 0, 10), SIMD3(1e20, 10, 10)),
             (SIMD3(-1e308, 0, 10), SIMD3(1e308, 0, 10), SIMD3(0, 10, 10)),
@@ -760,22 +760,28 @@ import Testing
         let tri1Raw: [UInt8] = [0, 0, 0, 10, 0, 0, 0, 10, 0].flatMap { le32(UInt32($0)) }
         let draco = makeWalk0Draco(written: 3, faces: 1, steps: [7], posCoding: 0, posType: 5, posPayload: tri1Raw)
 
-        // 1. \u escapes in keys, 16-digit exact decimals (0 ULP), >= 18-digit numbers, and table.kind / table.name populated.
-        let ft = #"{"\u0052TC_CENTER":[4301234.123456789, 12345678901234567890, 4600000.987654321]}"#
-        let bt = #"{"DACH_\u004dAX":[540.1234567890123,"612.9876543210987"],"GELAENDE\u0050UNKT":[420.1111111111111,430.5],"OBJEKT\u0041RT":["Gebaeude Einzelhaus","Offenes Gebaeude"],"gml\u003aid":["ID_12345678-1234-5678-9abc-def012345678","ID_abcdef01-2345-6789-abcd-ef0123456789"]}"#
+        // 1. \u escapes in keys, 16-digit exact decimals (0 ULP), >= 18-digit numbers in JSON (exercising Double(String) fallback while keeping `maxTransformValue` and metre bounds), and table.kind / table.name populated.
+        let ft = #"{"\u0052TC_CENTER":[4301234.123456789012, 612345.678901234, 4600000.987654321]}"#
+        let bt = #"{"DACH_\u004dAX":[540.1234567890123,"612.9876543210987",540.12345678901234567],"GELAENDE\u0050UNKT":[420.1111111111111,430.5,440.25],"OBJEKT\u0041RT":["Gebaeude Einzelhaus","Offenes Gebaeude","Nebengebaeude"],"gml\u003aid":["ID_12345678-1234-5678-9abc-def012345678","ID_abcdef01-2345-6789-abcd-ef0123456789","ID_00000000-0000-0000-0000-000000000001"]}"#
         let gltf = """
         {"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0}],"meshes":[{"primitives":[{"mode":4,"extensions":{"KHR_draco_mesh_compression":{"buffer\\u0056iew":0,"attributes":{"\\u0050OSITION":0}}}}]}],"bufferViews":[{"byteOffset":0,"byteLength":\(draco.count)}]}
         """
         let file = try BuildingFile(wrapB3DM(ft: ft, bt: bt, gltf: gltf, bin: draco))
-        #expect(file.middle.x.bitPattern == Double("4301234.123456789")!.bitPattern)
-        #expect(file.middle.y.bitPattern == Double("12345678901234567890")!.bitPattern)
+        #expect(file.middle.x.bitPattern == Double("4301234.123456789012")!.bitPattern)
+        #expect(file.middle.y.bitPattern == Double("612345.678901234")!.bitPattern)
         #expect(file.middle.z.bitPattern == Double("4600000.987654321")!.bitPattern)
-        #expect(file.table.top.count == 2)
+        #expect(file.table.top.count == 3)
         #expect(file.table.top[0]?.bitPattern == Double("540.1234567890123")!.bitPattern)
         #expect(file.table.top[1]?.bitPattern == Double("612.9876543210987")!.bitPattern)
+        #expect(file.table.top[2]?.bitPattern == Double("540.12345678901234567")!.bitPattern)
+        // Out-of-range RTC_CENTER (> maxTransformValue) must still be refused.
+        let hugeCenter = #"{"RTC_CENTER":[4301234, 12345678901234567890, 4600000]}"#
+        #expect(throws: BuildingFile.Failure.notAFile) {
+            _ = try BuildingFile(wrapB3DM(ft: hugeCenter, bt: bt, gltf: gltf, bin: draco))
+        }
         #expect(file.table.ground[0]?.bitPattern == Double("420.1111111111111")!.bitPattern)
-        #expect(file.table.kind == ["Gebaeude Einzelhaus", "Offenes Gebaeude"])
-        #expect(file.table.name == ["ID_12345678-1234-5678-9abc-def012345678", "ID_abcdef01-2345-6789-abcd-ef0123456789"])
+        #expect(file.table.kind == ["Gebaeude Einzelhaus", "Offenes Gebaeude", "Nebengebaeude"])
+        #expect(file.table.name == ["ID_12345678-1234-5678-9abc-def012345678", "ID_abcdef01-2345-6789-abcd-ef0123456789", "ID_00000000-0000-0000-0000-000000000001"])
 
         // 2. Node cycle in glTF must throw `BuildingFile.Failure.damaged`, never loop forever.
         let cyclicGLTF = #"{"scenes":[{"nodes":[0]}],"nodes":[{"children":[1,1]},{"children":[0,0]}],"meshes":[],"bufferViews":[]}"#
@@ -923,5 +929,196 @@ import Testing
         task.cancel()
         let result = try await task.value
         #expect(result.meshes == 2 && result.vertices == 616 && result.indices == 2883 && result.denseMeshes == 300)
+    }
+
+    /// Decode work caps bound skipped attributes, repeated roof rasterization, and quadratic wall-feet checks.
+    @Test func decodeTimeWorkCaps() throws {
+        // 1. Draco: 200 decoders × 16 skipped attributes × 4 parts over 5,002 vertices = 64,025,600 > 50,000,000 cap -> throws `.damaged` fast.
+        let faces = 5_000, written = faces + 2
+        let steps = [7] + [Int](repeating: 5, count: faces - 1)
+        var draco: [UInt8] = [0x44, 0x52, 0x41, 0x43, 0x4f, 2, 2, 1, 1, 0, 0]
+        draco.append(0) // walk = 0
+        draco += varint(written)
+        draco += varint(faces)
+        draco.append(0) // seams = 0
+        draco += varint(steps.count)
+        draco += varint(0) // splits = 0
+        draco += varint(0) // split jumps = 0
+        let stepBytes = packPlainSteps(steps)
+        draco += varint(stepBytes.count)
+        draco += stepBytes
+        draco += encodeDracoFlags(Array(repeating: false, count: faces), zero: 128)
+        let decoders = 200
+        draco.append(UInt8(decoders))
+        for _ in 0..<decoders {
+            draco.append(UInt8(bitPattern: Int8(-1)))
+            draco.append(0)
+            draco.append(0)
+        }
+        for _ in 0..<decoders {
+            draco += varint(16)
+            for a in 0..<16 {
+                // Unneeded skipped attribute (id = 99 + a, parts = 4)
+                draco += [1, 5, 4, 0] + varint(99 + a)
+            }
+            for _ in 0..<16 { draco.append(1) } // coding = 1 (integer)
+        }
+        // Payload for each skipped attribute: method = -2, compressed = 1, mode-0 rANS zero-length tags
+        let mode0ZeroTag: [UInt8] = [UInt8(bitPattern: Int8(-2)), 1, 0] + Array(ransZeroSymbols(length: 5).dropFirst(2))
+        for _ in 0..<(decoders * 16) { draco += mode0ZeroTag }
+        do {
+            try draco.withUnsafeBytes { _ = try DracoMesh($0, position: 0, batch: nil, isolateAllocations: true) }
+            Issue.record("expected DracoMesh.Failure.damaged on symbol work cap")
+        } catch DracoMesh.Failure.damaged {
+        }
+
+        // 2. BuildingRoofs: 250 repeated full-grid roof triangles (1001×1001 cells each = 250M > 100M cap) throws `.damaged`.
+        var roofXYZ: [SIMD3<Double>] = []
+        var roofCorners: [Int32] = []
+        roofXYZ.reserveCapacity(250 * 3)
+        roofCorners.reserveCapacity(250 * 3)
+        for i in 0..<250 {
+            let base = Int32(i * 3)
+            let z = 10.0 + Double(i) * 0.01
+            roofXYZ.append(SIMD3(0, 0, z))
+            roofXYZ.append(SIMD3(500, 0, z))
+            roofXYZ.append(SIMD3(0, 500, z))
+            roofCorners.append(base); roofCorners.append(base + 1); roofCorners.append(base + 2)
+        }
+        #expect(throws: BuildingFile.Failure.damaged) {
+            try roofXYZ.withUnsafeBufferPointer { xp in
+                try roofCorners.withUnsafeBufferPointer { cp in
+                    _ = try BuildingRoofs(xyz: xp, corners: cp)
+                }
+            }
+        }
+
+        // 3. BuildingMesh wall-feet work cap: 1 building at lat=0, lon=0 (exact integer metres: glTF (up, north, -east) -> local (east, north, up))
+        //    composed of 480 translated copies of a 16-flat + 9-wall strip (12,001 faces < 20,000 box cap;
+        //    7,680 flat foot tris × 7,681 across tris = 58.99M > 50M cap) throws `.damaged`.
+        func pt(_ east: Int32, _ north: Int32, _ up: Int32) -> (Int32, Int32, Int32) { (up, north, -east) }
+        var stripTris: [((Int32, Int32, Int32), (Int32, Int32, Int32), (Int32, Int32, Int32))] = []
+        stripTris.reserveCapacity(25)
+        for k in Int32(0)..<8 {
+            let b0 = pt(k, 0, 3), b1 = pt(k + 1, 0, 3), t0 = pt(k, 1, 3), t1 = pt(k + 1, 1, 3)
+            stripTris.append((b0, b1, t0))
+            stripTris.append((b1, t1, t0))
+        }
+        for k in Int32(0)..<9 {
+            stripTris.append((pt(k, 0, 3), pt(k, 0, 6), pt(k, 1, 6)))
+        }
+        var unitPos: [UInt8] = []
+        // walk=0 all-E faces visit vertices in order (t.1, t.2, t.0) per face.
+        for t in stripTris {
+            for p in [t.1, t.2, t.0] {
+                unitPos += le32(UInt32(bitPattern: p.0)) + le32(UInt32(bitPattern: p.1)) + le32(UInt32(bitPattern: p.2))
+            }
+        }
+        let stripDraco = makeWalk0Draco(
+            written: stripTris.count * 3, faces: stripTris.count,
+            steps: [Int](repeating: 7, count: stripTris.count),
+            byDegree: true, posCoding: 0, posType: 5, posPayload: unitPos
+        )
+        // Single anchor triangle at up=0 m so footZ = 0.3 m < 3 m.
+        let anchorTri = (pt(-10, -10, 0), pt(-9, -10, 0), pt(-10, -9, 0))
+        var anchorPos: [UInt8] = []
+        for p in [anchorTri.1, anchorTri.2, anchorTri.0] {
+            anchorPos += le32(UInt32(bitPattern: p.0)) + le32(UInt32(bitPattern: p.1)) + le32(UInt32(bitPattern: p.2))
+        }
+        let anchorDraco = makeWalk0Draco(
+            written: 3, faces: 1, steps: [7],
+            byDegree: true, posCoding: 0, posType: 5, posPayload: anchorPos
+        )
+        var bin = stripDraco
+        while bin.count % 4 != 0 { bin.append(0) }
+        let anchorOffset = bin.count
+        bin += anchorDraco
+
+        let copies = 480
+        var nodes: [String] = []
+        nodes.reserveCapacity(copies + 2)
+        let childrenList = (1...(copies + 1)).map(String.init).joined(separator: ",")
+        nodes.append(#"{"children":[\#(childrenList)]}"#)
+        nodes.append(#"{"mesh":1}"#) // anchor triangle at up=0
+        for i in 0..<copies {
+            let east = (i % 24) * 12
+            let north = (i / 24) * 3
+            // glTF translation (up=0, north, -east)
+            nodes.append(#"{"mesh":0,"translation":[0,\#(north),\#(-east)]}"#)
+        }
+        let gltf = """
+        {"scenes":[{"nodes":[0]}],"nodes":[\(nodes.joined(separator: ","))],"meshes":[{"primitives":[{"mode":4,"extensions":{"KHR_draco_mesh_compression":{"bufferView":0,"attributes":{"POSITION":0}}}}]},{"primitives":[{"mode":4,"extensions":{"KHR_draco_mesh_compression":{"bufferView":1,"attributes":{"POSITION":0}}}}]}],"bufferViews":[{"byteOffset":0,"byteLength":\(stripDraco.count)},{"byteOffset":\(anchorOffset),"byteLength":\(anchorDraco.count)}]}
+        """
+        let wfFile = try BuildingFile(wrapB3DM(ft: #"{"RTC_CENTER":[6378137,0,0]}"#, gltf: gltf, bin: bin), isolateAllocations: true)
+        #expect(throws: BuildingFile.Failure.damaged) {
+            _ = try BuildingMesh(wfFile, origin: CLLocationCoordinate2D(latitude: 0, longitude: 0))
+        }
+    }
+
+    /// Number arrays inside glTF scenes, nodes, and feature tables enforce length and finite value bounds before use.
+    @Test func gltfNumberArraysCheckLengthAndRange() throws {
+        func wrapB3DM(ft: String = #"{"RTC_CENTER":[4300000,600000,4600000]}"#, gltf: String) -> Data {
+            func pad4(_ s: String) -> [UInt8] {
+                var b = [UInt8](s.utf8)
+                while b.count % 4 != 0 { b.append(0x20) }
+                return b
+            }
+            func words(_ v: [UInt32]) -> [UInt8] {
+                var out: [UInt8] = []
+                for n in v { withUnsafeBytes(of: n.littleEndian) { out.append(contentsOf: $0) } }
+                return out
+            }
+            let ftB = pad4(ft), btB = pad4("{}"), jB = pad4(gltf)
+            let glbLen = UInt32(20 + jB.count + 8)
+            let totalLen = UInt32(28 + ftB.count + btB.count) + glbLen
+            var out: [UInt8] = []
+            out.append(contentsOf: "b3dm".utf8)
+            out.append(contentsOf: words([1, totalLen, UInt32(ftB.count), 0, UInt32(btB.count), 0]))
+            out.append(contentsOf: ftB); out.append(contentsOf: btB)
+            out.append(contentsOf: "glTF".utf8)
+            out.append(contentsOf: words([2, glbLen, UInt32(jB.count), 0x4e4f_534a]))
+            out.append(contentsOf: jB)
+            out.append(contentsOf: words([0, 0x004e_4942]))
+            return Data(out)
+        }
+        let manyNodes = Array(repeating: "0", count: 4097).joined(separator: ",")
+        let tooLongMatrix = Array(repeating: "1", count: 17).joined(separator: ",")
+        let badGLTFs = [
+            #"{"scenes":[{"nodes":[\#(manyNodes)]}],"nodes":[{}]}"#,
+            #"{"scenes":[{"nodes":[0]}],"nodes":[{"children":[\#(manyNodes)]}]}"#,
+            #"{"scenes":[{"nodes":[0]}],"nodes":[{"matrix":[\#(tooLongMatrix)]}]}"#,
+            #"{"scenes":[{"nodes":[0]}],"nodes":[{"matrix":[1e308,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]}]}"#,
+            #"{"scenes":[{"nodes":[0]}],"nodes":[{"rotation":[0,0,0,0]}]}"#,
+            #"{"scenes":[{"nodes":[0]}],"nodes":[{"translation":[1e12,0,0]}]}"#,
+            #"{"scenes":[{"nodes":[0]}],"nodes":[{"scale":[1,2,3,4]}]}"#,
+        ]
+        for gltf in badGLTFs {
+            #expect(throws: BuildingFile.Failure.damaged) { _ = try BuildingFile(wrapB3DM(gltf: gltf)) }
+        }
+        #expect(throws: BuildingFile.Failure.notAFile) {
+            _ = try BuildingFile(wrapB3DM(ft: #"{"RTC_CENTER":[1e300,0,0]}"#, gltf: "{}"))
+        }
+        #expect(throws: BuildingFile.Failure.damaged) {
+            _ = try BuildingFile(wrapB3DM(ft: #"{"RTC_CENTER":[1,2,3,4]}"#, gltf: "{}"))
+        }
+    }
+
+    /// `LandMesh.calm` stops cleanly at its grid-cell work cap even at `QuantizedMesh.most` (500,000) full-tile overlapping triangles.
+    @Test func landMeshCalmBoundsWorkAtMaxTriangles() {
+        var points = [
+            LandMesh.Point(x: 0, y: 0, h: 0, lean: SIMD2(10, 20)),
+            LandMesh.Point(x: 32767, y: 0, h: 65535, lean: SIMD2(10, 20)),
+            LandMesh.Point(x: 0, y: 32767, h: 32767, lean: SIMD2(10, 20)),
+            LandMesh.Point(x: 16384, y: 16384, h: 32767, lean: SIMD2(15, 25)),
+        ]
+        var triangles = [UInt32]()
+        triangles.reserveCapacity(QuantizedMesh.most * 3)
+        for _ in 0..<QuantizedMesh.most {
+            triangles.append(0); triangles.append(1); triangles.append(2)
+        }
+        let before = points[3].lean
+        LandMesh.calm(&points, triangles, range: 1000, wide: 500, tall: 500)
+        // Bailing out at `maxCalmWork` preserves measured normals instead of rasterizing 4.7 billion cells.
+        #expect(points[3].lean == before)
     }
 }

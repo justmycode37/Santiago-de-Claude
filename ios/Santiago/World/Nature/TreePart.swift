@@ -352,7 +352,7 @@ final class TreePart: WorldPart {
 /// swisstopo's vegetation: every tree of Switzerland, from its laser scan.
 nonisolated struct TreeSource: TileSource {
     var dated = DatedSet.trees, web = TileFeed.web
-    let name = "trees", limit = 60_000_000, isSlow = true, networkHost = "3d.geo.admin.ch"
+    let name = "trees", limit = 60_000_000, maxBytes = 4_000_000, isSlow = true, networkHost = "3d.geo.admin.ch"
     var version: Int { dated.start.day * 100 + 1 }
     func proof(_ key: TileKey) -> URL? { dated.proof }
     func refused(_ key: TileKey) { dated.lost(web) }

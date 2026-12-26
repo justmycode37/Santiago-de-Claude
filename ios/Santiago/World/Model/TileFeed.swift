@@ -8,6 +8,8 @@ nonisolated protocol TileSource: Sendable {
     var version: Int { get }
     /// Bytes kept on the disk.
     var limit: Int { get }
+    /// Maximum unpacked response body size accepted from the network, bytes (enforced while streaming).
+    var maxBytes: Int { get }
     /// What is read from the disk stays there and is only read when it is looked at: for tiles that are kept as they are, and looked at away
     /// from the main thread first.
     var isMapped: Bool { get }
@@ -32,6 +34,8 @@ nonisolated protocol TileSource: Sendable {
     func refused(_ key: TileKey)
     /// Fast O(1) check whether `inside(_:)` has this tile without decompressing it.
     func hasInside(_ key: TileKey) -> Bool
+    /// Whether tiles returned by `inside(_:)` are written into the disk `TileShelf` (false for fallback overviews that must never overwrite/shadow disk).
+    var cachesInside: Bool { get }
     /// What the service would send, from the app itself: then nothing is asked of the network.
     func inside(_ key: TileKey) -> Data?
     /// nil: there is no such tile.
@@ -42,6 +46,7 @@ nonisolated protocol TileSource: Sendable {
 
 nonisolated extension TileSource {
     var limit: Int { 200_000_000 }
+    var maxBytes: Int { 40_000_000 }
     var isMapped: Bool { false }
     var isSlow: Bool { false }
     var countsTowardUpload: Bool { true }
@@ -53,6 +58,7 @@ nonisolated extension TileSource {
     func proof(_ key: TileKey) -> URL? { nil }
     func refused(_ key: TileKey) {}
     func hasInside(_ key: TileKey) -> Bool { false }
+    var cachesInside: Bool { true }
     func inside(_ key: TileKey) -> Data? { nil }
 }
 
@@ -63,6 +69,10 @@ nonisolated extension TileSource {
 final class TileFeed {
     /// The service has too much to do and says when to come again.
     nonisolated struct Busy: Error { var seconds: Double }
+    /// The unpacked network response exceeded the source's byte ceiling while streaming.
+    nonisolated struct TooLarge: Error {}
+    /// Per-request unpacked byte ceiling read by `TileFeed.web` (overridden per source/list via `$fetchLimit.withValue`).
+    @TaskLocal nonisolated static var fetchLimit = TileFeed.largest
     typealias Fetch = @concurrent @Sendable (URL) async throws -> (Data, Int)
     /// A tile, or nil for "there is nothing".
     typealias Take = (TileKey, TileBlob?) -> Void
@@ -128,8 +138,7 @@ final class TileFeed {
         }
     }
     private let network = HostNetworkGate(total: TileFeed.maxNetwork)
-    private let decoders: PriorityGate
-    private let slow: PriorityGate
+    private let decodePool: DecodePool
     private let proofs = TileProofs()
     private(set) var counts = Counts()
     /// Monotonic counter incremented by `rest()` so delayed callbacks (e.g. `GroundMaker.flushPendingScan`) drop work from before a rest.
@@ -151,26 +160,137 @@ final class TileFeed {
     init(folder: URL? = nil, clock: @escaping () -> Double = { ProcessInfo.processInfo.systemUptime }, fetch: @escaping Fetch = TileFeed.web) {
         (self.fetch, self.clock) = (fetch, clock)
         self.folder = folder ?? FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appending(path: "World", directoryHint: .isDirectory)
-        let cores = ProcessInfo.processInfo.activeProcessorCount
-        let slots = max(2, min(4, cores - 2))
-        decoders = PriorityGate(slots)
-        slow = PriorityGate(slots)
+        let sizing = DecodePool.sizing(cores: ProcessInfo.processInfo.activeProcessorCount)
+        decodePool = DecodePool(total: sizing.total, maxSlow: sizing.maxSlow)
     }
 
-    private nonisolated static let session: URLSession = {
+    /// Streaming delegate that counts unpacked bytes chunk-by-chunk on a shared HTTP/2 `URLSession` and cancels immediately above the ceiling.
+    nonisolated final class BoundedSessionDelegate: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+        private final class Entry: @unchecked Sendable {
+            let limit: Int
+            var data = Data()
+            var response: URLResponse?
+            var continuation: CheckedContinuation<(Data, Int), any Error>?
+            init(limit: Int) { self.limit = limit }
+        }
+        private let entries = OSAllocatedUnfairLock(initialState: [Int: Entry]())
+
+        /// Number of tracked in-flight entries (exposed for tests to verify zero post-completion cancellation leaks).
+        var activeEntryCount: Int { entries.withLock(\.count) }
+
+        func fetch(_ url: URL, maxBytes: Int, on session: URLSession) async throws -> (Data, Int) {
+            let task = session.dataTask(with: url)
+            let id = task.taskIdentifier
+            // Pre-register before `withTaskCancellationHandler` so an early `onCancel` removes this entry
+            // while a post-completion `onCancel` sees it already gone (no separate `cancelled` set, zero leak).
+            entries.withLock { $0[id] = Entry(limit: maxBytes) }
+            return try await withTaskCancellationHandler {
+                try await withCheckedThrowingContinuation { cont in
+                    let alreadyCancelled: Bool = entries.withLock { dict in
+                        guard let entry = dict[id] else { return true }
+                        entry.continuation = cont
+                        return false
+                    }
+                    if alreadyCancelled {
+                        task.cancel()
+                        cont.resume(throwing: CancellationError())
+                    } else {
+                        task.resume()
+                    }
+                }
+            } onCancel: {
+                let cont: CheckedContinuation<(Data, Int), any Error>? = self.entries.withLock { dict in
+                    dict.removeValue(forKey: id)?.continuation
+                }
+                task.cancel()
+                cont?.resume(throwing: CancellationError())
+            }
+        }
+
+        nonisolated func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse, completionHandler: @escaping @Sendable (URLSession.ResponseDisposition) -> Void) {
+            let id = dataTask.taskIdentifier
+            let headerLength: Int64? = (response as? HTTPURLResponse).flatMap { http in
+                guard http.value(forHTTPHeaderField: "Content-Encoding") == nil,
+                      let raw = http.value(forHTTPHeaderField: "Content-Length")?.trimmingCharacters(in: .whitespaces),
+                      let n = Int64(raw), n >= 0 else { return nil }
+                return n
+            }
+            let expected = max(response.expectedContentLength, headerLength ?? -1)
+            let rejected: CheckedContinuation<(Data, Int), any Error>? = entries.withLock { dict in
+                guard let entry = dict[id] else { return nil }
+                if expected > Int64(entry.limit) {
+                    dict.removeValue(forKey: id)
+                    return entry.continuation
+                }
+                entry.response = response
+                if expected > 0 { entry.data.reserveCapacity(min(Int(expected), min(entry.limit, 1_048_576))) }
+                return nil
+            }
+            if let rejected {
+                completionHandler(.cancel)
+                rejected.resume(throwing: TooLarge())
+            } else {
+                completionHandler(.allow)
+            }
+        }
+
+        nonisolated func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+            let id = dataTask.taskIdentifier
+            let rejected: CheckedContinuation<(Data, Int), any Error>? = entries.withLock { dict in
+                guard let entry = dict[id] else { return nil }
+                if entry.data.count + data.count > entry.limit {
+                    dict.removeValue(forKey: id)
+                    return entry.continuation
+                }
+                entry.data.append(data)
+                return nil
+            }
+            if let rejected {
+                dataTask.cancel()
+                rejected.resume(throwing: TooLarge())
+            }
+        }
+
+        nonisolated func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
+            let id = task.taskIdentifier
+            guard let entry = entries.withLock({ $0.removeValue(forKey: id) }),
+                  let cont = entry.continuation else { return }
+            if let error {
+                cont.resume(throwing: error)
+                return
+            }
+            let http = entry.response as? HTTPURLResponse, status = http?.statusCode ?? 0
+            if let seconds = TileFeed.pause(status, http?.value(forHTTPHeaderField: "Retry-After")) {
+                cont.resume(throwing: Busy(seconds: seconds))
+            } else {
+                cont.resume(returning: (entry.data, status))
+            }
+        }
+    }
+
+    nonisolated static func makeSession(configuration: URLSessionConfiguration) -> (session: URLSession, delegate: BoundedSessionDelegate) {
+        let delegate = BoundedSessionDelegate()
+        let session = URLSession(configuration: configuration, delegate: delegate, delegateQueue: nil)
+        return (session, delegate)
+    }
+
+    private nonisolated static let sharedSession: (session: URLSession, delegate: BoundedSessionDelegate) = {
         let c = URLSessionConfiguration.default
         c.urlCache = nil // (kept decoded, by `TileShelf`)
         c.timeoutIntervalForRequest = 20
+        c.timeoutIntervalForResource = 120
         c.httpMaximumConnectionsPerHost = 6
         c.httpAdditionalHeaders = ["User-Agent": "MapClient/1.0"]
-        return URLSession(configuration: c)
+        return makeSession(configuration: c)
     }()
 
+    nonisolated static func download(_ url: URL, maxBytes: Int, using pair: (session: URLSession, delegate: BoundedSessionDelegate)? = nil) async throws -> (Data, Int) {
+        let target = pair ?? sharedSession
+        return try await target.delegate.fetch(url, maxBytes: maxBytes, on: target.session)
+    }
+
     nonisolated static let web: Fetch = { url in
-        let (data, answer) = try await session.data(from: url)
-        let http = answer as? HTTPURLResponse, status = http?.statusCode ?? 0
-        if let seconds = TileFeed.pause(status, http?.value(forHTTPHeaderField: "Retry-After")) { throw Busy(seconds: seconds) }
-        return (data, status)
+        try await TileFeed.download(url, maxBytes: TileFeed.fetchLimit)
     }
     /// How long an answer asks for quiet: 429, or 503 with a time. (A date instead of seconds: half a minute.)
     nonisolated static func pause(_ status: Int, _ after: String?) -> Double? {
@@ -307,6 +427,9 @@ final class TileFeed {
 
     /// Whether the disk shelf for `source` is still completing its initial background scan (exposed for tests).
     func isShelfScanning(_ source: Int) -> Bool { sources[source].shelf.isScanning }
+
+    /// Waits for all queued asynchronous disk writes across registered shelves to finish writing and clear `pending`.
+    func flushShelves() { for s in sources { s.shelf.flush() } }
 
     /// It was asked for in vain and has not come since, or its service wants no questions and it is not on the disk. (It is asked for again.)
     func hasFailed(_ job: TileQueue.Job) -> Bool { queue.hasFailed(job) || queue.isPaused(job) && !isLocalJob(job) }
@@ -505,9 +628,9 @@ final class TileFeed {
             if source.isGround { groundLoads.insert(what) }
             if landEstBytes > 0 { landInFlightBytes += landEstBytes }
         }
-        let fetch = self.fetch, decoderGate = isSlow ? slow : decoders
-        let task = Task { [network, proofs] in
-            await Self.load(job.key, rank, shelf, source, fetch, network, decoderGate, proofs)
+        let fetch = self.fetch
+        let task = Task { [network, decodePool, proofs] in
+            await Self.load(job.key, rank, shelf, source, fetch, network, decodePool, proofs)
         }
         loads[what] = (task, [job], isLocal, isSlow, host, landEstBytes)
         Task { [weak self] in
@@ -585,7 +708,7 @@ final class TileFeed {
 
     @concurrent private nonisolated static func load(
         _ key: TileKey, _ rank: Float, _ shelf: TileShelf, _ source: any TileSource,
-        _ fetch: @escaping Fetch, _ network: HostNetworkGate, _ decoders: PriorityGate, _ proofs: TileProofs
+        _ fetch: @escaping Fetch, _ network: HostNetworkGate, _ decodePool: DecodePool, _ proofs: TileProofs
     ) async -> Loaded {
         switch shelf.read(key, isMapped: source.isMapped) {
         case let .tile(blob):
@@ -596,22 +719,28 @@ final class TileFeed {
         }
         do {
             if let data = source.inside(key) {
-                let blob = try await decoders.run(rank: rank) { try source.decode(data, key) }
+                let blob = try await decodePool.run(rank: rank, isSlow: source.isSlow) { try source.decode(data, key) }
+                if !source.cachesInside {
+                    return blob.map { .tile($0, decoded: false, fromNetwork: false, rawBytes: data.count) } ?? .empty(fromNetwork: false)
+                }
                 return keep(blob, key, shelf, isMapped: source.isMapped, fromNetwork: false, rawBytes: data.count)
             }
             guard let url = try await source.url(key) else { return .empty(fromNetwork: false) }
             let host = url.host ?? ""
-            let (data, status) = try await network.run(host: host, rank: rank, isSlow: source.isSlow) { try await fetch(url) }
+            let ceiling = min(largest, source.maxBytes)
+            let (data, status) = try await network.run(host: host, rank: rank, isSlow: source.isSlow) {
+                try await TileFeed.$fetchLimit.withValue(ceiling) { try await fetch(url) }
+            }
             if source.empty.contains(status) {
                 guard await proofs.holds(source.proof(key), fetch) else { source.refused(key); return .failed }
                 shelf.writeAsync(key, nil)
                 return .empty(fromNetwork: true)
             }
             if status == 503 { return .unavailable }
-            guard status == 200, data.count <= largest else { return .failed }
+            guard status == 200, data.count <= ceiling else { return .failed }
             // (once it is here it is decoded and kept, wanted or not)
             let blob: TileBlob?
-            do { blob = try await decoders.run(rank: rank, always: true) { try source.decode(data, key) } } catch let e where !(e is CancellationError) {
+            do { blob = try await decodePool.run(rank: rank, isSlow: source.isSlow, always: true) { try source.decode(data, key) } } catch let e where !(e is CancellationError) {
                 // (a tile that cannot be read is the same one again in a minute: it is left out for a day, not loaded over and over)
                 shelf.writeAsync(key, nil, isBroken: true)
                 return .empty(fromNetwork: true)
@@ -639,11 +768,19 @@ actor TileProofs {
     private var known: [URL: (holds: Bool, until: Date)] = [:]
     private var inFlight: [URL: Task<Bool, Never>] = [:]
 
+    /// Proof endpoints (`layer.json`, `tiles.json`, `tileset.json`, small sample tiles) never exceed 2 MB.
+    static let maxBytes = 2_000_000
+
     func holds(_ url: URL?, _ fetch: @escaping TileFeed.Fetch) async -> Bool {
         guard let url else { return true }
         if let k = known[url], k.until > Date() { return k.holds }
         if let task = inFlight[url] { return await task.value }
-        let task = Task { (try? await fetch(url))?.1 == 200 }
+        let task = Task {
+            await TileFeed.$fetchLimit.withValue(Self.maxBytes) {
+                guard let (data, status) = try? await fetch(url) else { return false }
+                return status == 200 && data.count <= Self.maxBytes
+            }
+        }
         inFlight[url] = task
         let holds = await task.value
         inFlight[url] = nil
@@ -652,47 +789,83 @@ actor TileProofs {
     }
 }
 
-/// Priority-ordered concurrency gate with cancellation-safe wakeups.
-actor PriorityGate {
-    private var free: Int
+/// Unified priority-weighted decode pool shared by fast (land, vector, photo, glyph) and slow (building, tree) sources.
+/// Fast bursts use up to `total` cores while slow decodes cap at `maxSlow`, always reserving fast seats so slow Draco decodes
+/// never block terrain/ground while avoiding thread oversubscription when both lanes run together.
+actor DecodePool {
+    let total: Int, maxSlow: Int
+    private var activeFast = 0, activeSlow = 0
     private var nextID: UInt64 = 0
-    private var waiting: [(id: UInt64, rank: Float, cont: CheckedContinuation<Bool, Never>)] = []
-    init(_ n: Int) { free = max(1, n) }
+    private var waiting: [(id: UInt64, rank: Float, isSlow: Bool, cont: CheckedContinuation<Bool, Never>)] = []
+
+    init(total: Int, maxSlow: Int) {
+        self.total = max(2, total)
+        self.maxSlow = max(1, min(self.total - 1, maxSlow))
+    }
+
+    /// Sizing by active CPU core count: uses up to `cores` on 2..4-core machines and leaves 1 core free on 6+ cores,
+    /// always keeping at least `1` fast slot free when slow decoders are busy.
+    nonisolated static func sizing(cores: Int) -> (total: Int, maxSlow: Int) {
+        let total = cores <= 4 ? max(2, cores) : min(6, cores - 1)
+        let maxSlow = max(1, min(4, total - max(1, total / 3)))
+        return (total, maxSlow)
+    }
+
+    private func canRun(isSlow: Bool) -> Bool {
+        guard activeFast + activeSlow < total else { return false }
+        if isSlow {
+            guard activeSlow < maxSlow else { return false }
+            if waiting.contains(where: { !$0.isSlow }) { return false }
+        }
+        return true
+    }
+
+    private func take(isSlow: Bool) {
+        if isSlow { activeSlow += 1 } else { activeFast += 1 }
+    }
 
     /// - Parameter always: also for a task that is cancelled by now
-    nonisolated func run<T: Sendable>(rank: Float, always: Bool = false, _ work: @Sendable () async throws -> T) async throws -> T {
-        let ok = await enter(rank: rank, always: always)
+    nonisolated func run<T: Sendable>(rank: Float, isSlow: Bool = false, always: Bool = false, _ work: @Sendable () async throws -> T) async throws -> T {
+        let ok = await enter(rank: rank, isSlow: isSlow, always: always)
         guard ok else { throw CancellationError() }
         do {
             if !always { try Task.checkCancellation() }
             let out = try await work()
-            await leave()
+            await leave(isSlow: isSlow)
             return out
         } catch {
-            await leave()
+            await leave(isSlow: isSlow)
             throw error
         }
     }
 
-    private func enter(rank: Float, always: Bool) async -> Bool {
+    private func enter(rank: Float, isSlow: Bool, always: Bool) async -> Bool {
         if !always, Task.isCancelled { return false }
-        if free > 0 { free -= 1; return true }
+        if canRun(isSlow: isSlow) {
+            take(isSlow: isSlow)
+            return true
+        }
         let id = nextID
         nextID &+= 1
         if always {
             return await withCheckedContinuation { cont in
-                if free > 0 { free -= 1; cont.resume(returning: true) } else { waiting.append((id, rank, cont)) }
+                if canRun(isSlow: isSlow) {
+                    take(isSlow: isSlow)
+                    cont.resume(returning: true)
+                } else {
+                    waiting.append((id, rank, isSlow, cont))
+                }
             }
         }
         return await withTaskCancellationHandler {
             await withCheckedContinuation { cont in
                 if Task.isCancelled {
                     cont.resume(returning: false)
-                } else if free > 0 {
-                    free -= 1
+                } else if canRun(isSlow: isSlow) {
+                    take(isSlow: isSlow)
                     cont.resume(returning: true)
                 } else {
-                    waiting.append((id, rank, cont))
+                    waiting.append((id, rank, isSlow, cont))
                 }
             }
         } onCancel: {
@@ -704,15 +877,33 @@ actor PriorityGate {
         if let i = waiting.firstIndex(where: { $0.id == id }) {
             let w = waiting.remove(at: i)
             w.cont.resume(returning: false)
+            drain()
         }
     }
 
-    private func leave() {
-        if let best = waiting.indices.min(by: { (waiting[$0].rank, waiting[$0].id) < (waiting[$1].rank, waiting[$1].id) }) {
-            let w = waiting.remove(at: best)
+    private func leave(isSlow: Bool) {
+        if isSlow { activeSlow = max(0, activeSlow - 1) } else { activeFast = max(0, activeFast - 1) }
+        drain()
+    }
+
+    private func drain() {
+        while activeFast + activeSlow < total {
+            // Wake waiting fast tasks first so fast terrain/ground never sits behind slow buildings.
+            let bestFast = waiting.indices.filter { !waiting[$0].isSlow }
+                .min { (waiting[$0].rank, waiting[$0].id) < (waiting[$1].rank, waiting[$1].id) }
+            if let idx = bestFast {
+                let w = waiting.remove(at: idx)
+                take(isSlow: false)
+                w.cont.resume(returning: true)
+                continue
+            }
+            guard activeSlow < maxSlow else { break }
+            let bestSlow = waiting.indices.filter { waiting[$0].isSlow }
+                .min { (waiting[$0].rank, waiting[$0].id) < (waiting[$1].rank, waiting[$1].id) }
+            guard let idx = bestSlow else { break }
+            let w = waiting.remove(at: idx)
+            take(isSlow: true)
             w.cont.resume(returning: true)
-        } else {
-            free += 1
         }
     }
 }
@@ -959,8 +1150,8 @@ nonisolated final class TileShelf: Sendable {
 
     private static func parseKey(_ name: String) -> TileKey? {
         var parts = name.split(separator: "-", omittingEmptySubsequences: false)
-        guard parts.count == 3, let l = Int(parts.removeFirst()), let x = Int(parts.removeFirst()), let y = Int(parts.removeFirst()) else { return nil }
-        return TileKey(l, x, y)
+        guard parts.count == 3, let l = Int32(parts.removeFirst()), let x = Int32(parts.removeFirst()), let y = Int32(parts.removeFirst()) else { return nil }
+        return TileKey(level: l, x: x, y: y)
     }
 
     private func file(_ k: TileKey) -> URL { folder.appending(path: "\(k.level)-\(k.x)-\(k.y)", directoryHint: .notDirectory) }
@@ -1031,6 +1222,9 @@ nonisolated final class TileShelf: Sendable {
         }
     }
 
+    /// Waits for all queued `writeAsync` operations on this shelf's serial queue to finish writing and clear `pending`.
+    func flush() { journal.syncIO {} }
+
     private func writeNow(_ k: TileKey, _ blob: TileBlob?, isBroken: Bool, gen: UInt64) {
         guard journal.isCurrent(k, gen: gen) else { return }
         let needDir = state.withLock { !$0.dirReady }
@@ -1063,23 +1257,29 @@ nonisolated final class TileShelf: Sendable {
             let v = try? url.resourceValues(forKeys: keys)
             return (url: url, size: v?.fileSize ?? 0, at: v?.contentModificationDate ?? .distantPast)
         }
-        var total = files.reduce(0) { $0 + $1.size }
-        guard total > limit else { return }
-        for f in files.sorted(by: { $0.at < $1.at }) where total > limit / 5 * 4 {
+        var total = 0
+        var valid: [(url: URL, key: TileKey, size: Int, at: Date)] = []
+        valid.reserveCapacity(files.count)
+        for f in files {
             if let k = Self.parseKey(f.url.lastPathComponent) {
-                guard let gen = journal.claimEviction(k, before: scanGen) else { continue }
-                var evicted = false
-                journal.syncIO {
-                    guard journal.isCurrent(k, gen: gen) else { return }
-                    try? FileManager.default.removeItem(at: f.url)
-                    _ = state.withLock { $0.index.remove(k) }
-                    evicted = true
-                }
-                if evicted { total -= f.size }
-            } else {
+                total += f.size
+                valid.append((f.url, k, f.size, f.at))
+            } else if !f.url.lastPathComponent.hasPrefix(".") {
+                // Always clean up unparseable files that no TileKey can ever address (skipping dot-prefixed atomic write temp files).
                 try? FileManager.default.removeItem(at: f.url)
-                total -= f.size
             }
+        }
+        guard total > limit else { return }
+        for f in valid.sorted(by: { $0.at < $1.at }) where total > limit / 5 * 4 {
+            guard let gen = journal.claimEviction(f.key, before: scanGen) else { continue }
+            var evicted = false
+            journal.syncIO {
+                guard journal.isCurrent(f.key, gen: gen) else { return }
+                try? FileManager.default.removeItem(at: f.url)
+                _ = state.withLock { $0.index.remove(f.key) }
+                evicted = true
+            }
+            if evicted { total -= f.size }
         }
     }
 }

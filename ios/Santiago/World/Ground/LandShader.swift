@@ -13,7 +13,7 @@ nonisolated enum LandShader {
         float fine [[flat]];       // how much there is of the fine strokes on rock
         float skirt;               // more than 0: on the strip that hangs from a tile's edge
     };
-    struct LandPoint { LandOut out; float cut [[clip_distance]] [2]; };
+    struct LandPoint { LandOut out; float cut [[clip_distance]] [4]; };
 
     vertex LandPoint landVertex(uint id [[vertex_id]], constant World& w [[buffer(0)]], constant LandPlace& t [[buffer(2)]], const device LandVertex* points [[buffer(3)]]) {
         const device LandVertex& v = points[id];
@@ -32,9 +32,17 @@ nonisolated enum LandShader {
         o.fine = t.morph.w;
         o.at = clipOf(w, p);
         o.lean = mix(float2(v.lean), float2(v.above), m) / 127 * t.heights.z;
-        float2 cut = t.cut.x < 0 ? float2(1) : (f - t.cut.xy) * t.cut.zw;
-        all.cut[0] = cut.x;
-        all.cut[1] = cut.y;
+        if (t.cut.x < -1.5 || (t.cut.z <= 0 && t.cut.w <= 0)) {
+            all.cut[0] = 1;
+            all.cut[1] = 1;
+            all.cut[2] = 1;
+            all.cut[3] = 1;
+        } else {
+            all.cut[0] = f.x - t.cut.x;
+            all.cut[1] = t.cut.z - f.x;
+            all.cut[2] = f.y - t.cut.y;
+            all.cut[3] = t.cut.w - f.y;
+        }
         return all;
     }
 

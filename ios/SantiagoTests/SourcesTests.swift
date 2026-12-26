@@ -100,7 +100,7 @@ struct SourcesTests {
     @Test func aTextIsLookedUpOnce() throws {
         try #require(Self.app.count > 100)
         for s in Self.app {
-            for (i, line) in s.lines.enumerated() {
+            for (i, line) in s.lines.enumerated() where line.contains("LocalizedStringKey") {
                 #expect(line.firstMatch(of: #/(?:SheetNote\(LocalizedStringKey\(|LocalizedStringKey\((?:why|message|text|\w+\.(?:text|partialNote|Message)\b))/#) == nil, "\(s.name):\(i + 1) shows a finished text: Text(verbatim:)")
             }
         }

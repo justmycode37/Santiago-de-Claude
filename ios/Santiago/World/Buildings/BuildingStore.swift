@@ -19,27 +19,96 @@ final class StandingCell {
     /// Metres from the eye, and when it was last wanted.
     var away = 0.0, wanted = 0.0
 
-    /// nil: a tile that is damaged.
-    init?(_ cell: BuildingCell, _ key: TileKey, _ blob: TileBlob, _ slice: WorldArena.Slice) {
+    /// Off-main validated cell metadata ready to wrap a filled `WorldArena.Slice` in O(1) on the main thread.
+    nonisolated struct Prepared: Sendable {
+        let cell: BuildingCell, key: TileKey, frame: LocalFrame
+        let head: BuildingMesh.Head, parts: [BuildingMesh.Part]
+        let verticesOffset: Int, indicesOffset: Int, infosOffset: Int
+        let triangles: SIMD4<Int32>
+        let keys: [UInt64]
+        let middles: [SIMD2<Float>]
+        let canopies: [Bool]
+        let shadowed: [TileKey]
+    }
+
+    /// Validates `blob`, extracts metadata without copying `infos`, copies `blob` into `dest`, marks stations, and finds `sb2_0` shadowed cells.
+    nonisolated static func prepareAndCopy(
+        _ cell: BuildingCell, _ key: TileKey, _ blob: TileBlob,
+        into dest: UnsafeMutableRawPointer,
+        stations: StationBuildings?, sets: BuildingSets?
+    ) -> Prepared? {
         typealias B = BuildingMesh.Block
         guard let head = blob.value(B.head.rawValue, as: BuildingMesh.Head.self) else { return nil }
         let parts = blob.array(B.parts.rawValue, as: BuildingMesh.Part.self)
         func count(_ b: B, _ stride: Int) -> Int { blob.size(b.rawValue) / stride }
         let (nv, ni, no) = (count(.vertices, MemoryLayout<BuildingVertex>.stride), count(.indices, 2), count(.infos, 16))
+        @inline(__always) func spanFits(_ s: BuildingMesh.Span, _ limit: Int) -> Bool {
+            Int(s.start) + Int(s.count) <= limit
+        }
         guard !parts.isEmpty, parts.allSatisfy({ p in
-            p.vertices.range.upperBound <= nv && p.infos.range.upperBound <= no && [p.near, p.middle, p.far, p.block].allSatisfy { $0.range.upperBound <= ni }
+            spanFits(p.vertices, nv) && spanFits(p.infos, no) &&
+            spanFits(p.near, ni) && spanFits(p.middle, ni) && spanFits(p.far, ni) && spanFits(p.block, ni)
         }) else { return nil }
-        (self.cell, self.key, self.head, self.parts, self.slice) = (cell, key, head, parts, slice)
-        keys = blob.array(B.keys.rawValue)
-        middles = blob.array(B.middles.rawValue)
+        let keys: [UInt64] = blob.array(B.keys.rawValue)
+        let middles: [SIMD2<Float>] = blob.array(B.middles.rawValue)
         guard keys.count == no, middles.count == no else { return nil }
-        let infos = blob.array(B.infos.rawValue, as: BuildingInfo.self)
-        canopies = parts.map { infos[$0.infos.range].contains { $0.flags & BuildingInfo.canopy != 0 } }
-        frame = LocalFrame(cell.middle)
-        func at(_ b: B) -> Int { slice.offset + blob.offset(b.rawValue) }
-        (vertices, indices, self.infos) = (at(.vertices), at(.indices), at(.infos))
-        triangles = parts.reduce(into: SIMD4()) { $0 &+= SIMD4(Int32($1.near.count / 3), Int32($1.middle.count / 3), Int32($1.far.count / 3), Int32($1.block.count / 3)) }
-        blob.data.withUnsafeBytes { slice.contents.copyMemory(from: $0.baseAddress!, byteCount: blob.bytes) }
+        let canopies: [Bool] = blob.read(B.infos.rawValue, as: BuildingInfo.self) { infoBuf in
+            parts.map { p in
+                let start = Int(p.infos.start), end = start + Int(p.infos.count)
+                for i in start..<end where infoBuf[i].flags & BuildingInfo.canopy != 0 { return true }
+                return false
+            }
+        }
+        let frame = LocalFrame(cell.middle)
+        let verticesOffset = blob.offset(B.vertices.rawValue)
+        let indicesOffset = blob.offset(B.indices.rawValue)
+        let infosOffset = blob.offset(B.infos.rawValue)
+        let triangles = parts.reduce(into: SIMD4<Int32>()) {
+            $0 &+= SIMD4(Int32($1.near.count / 3), Int32($1.middle.count / 3), Int32($1.far.count / 3), Int32($1.block.count / 3))
+        }
+        blob.data.withUnsafeBytes { if let base = $0.baseAddress { dest.copyMemory(from: base, byteCount: blob.bytes) } }
+        if let stations, no > 0 {
+            let list = (dest + infosOffset).assumingMemoryBound(to: BuildingInfo.self)
+            for i in 0..<no {
+                let isOne = stations.contains(keys[i])
+                if isOne != (list[i].flags & BuildingInfo.station != 0) { list[i].flags ^= BuildingInfo.station }
+            }
+        }
+        var shadowed: [TileKey] = []
+        if let sets {
+            let finerSets = sets.sets.filter { $0.level > cell.level }
+            if !finerSets.isEmpty {
+                var seen = Set<TileKey>()
+                for middle in middles {
+                    let place = frame.place(SIMD2<Double>(middle))
+                    for other in finerSets {
+                        if let k = other.cell(at: place) {
+                            let tk = TileKey(other.level, Int(k.key.x), Int(k.key.y))
+                            if seen.insert(tk).inserted { shadowed.append(tk) }
+                        }
+                    }
+                }
+            }
+        }
+        return Prepared(
+            cell: cell, key: key, frame: frame, head: head, parts: parts,
+            verticesOffset: verticesOffset, indicesOffset: indicesOffset, infosOffset: infosOffset,
+            triangles: triangles, keys: keys, middles: middles, canopies: canopies, shadowed: shadowed
+        )
+    }
+
+    init(prepared p: Prepared, slice: WorldArena.Slice) {
+        (cell, key, frame, head, parts, self.slice) = (p.cell, p.key, p.frame, p.head, p.parts, slice)
+        vertices = slice.offset + p.verticesOffset
+        indices = slice.offset + p.indicesOffset
+        infos = slice.offset + p.infosOffset
+        (triangles, keys, middles, canopies) = (p.triangles, p.keys, p.middles, p.canopies)
+    }
+
+    /// nil: a tile that is damaged.
+    convenience init?(_ cell: BuildingCell, _ key: TileKey, _ blob: TileBlob, _ slice: WorldArena.Slice) {
+        guard let prepared = Self.prepareAndCopy(cell, key, blob, into: slice.contents, stations: nil, sets: nil) else { return nil }
+        self.init(prepared: prepared, slice: slice)
     }
 
     func span(_ p: BuildingMesh.Part, _ l: BuildingLevel) -> BuildingMesh.Span {
@@ -70,6 +139,10 @@ final class BuildingStore {
     /// Nothing is in them, or another set has their buildings.
     private(set) var empty: Set<TileKey> = []
     private(set) var bytes = 0
+    /// Cells currently being validated and copied into `WorldArena` off the main thread.
+    private(set) var busy: Set<TileKey> = []
+    private var reservedBytes = 0
+    private var generation = 0
     var limit = 96 << 20
     var stations: StationBuildings?
     /// What stands in the place of some of them.
@@ -82,6 +155,9 @@ final class BuildingStore {
     private var replaced: Set<UInt64> = [], renewed: [Footprint] = []
     /// How often each number is there.
     private var there: [UInt64: Int] = [:]
+
+    /// Whether any cell is currently copying into `WorldArena` off the main thread.
+    var isBusy: Bool { !busy.isEmpty }
 
     /// Leaves out what something else stands for: by its number, and where not all of the numbers are to be found (the survey may have been
     /// made anew since, with others) by its place, too.
@@ -103,32 +179,88 @@ final class BuildingStore {
 
     init(sets: BuildingSets) { self.sets = sets }
 
-    func isKnown(_ k: TileKey) -> Bool { cells[k] != nil || empty.contains(k) }
+    func isKnown(_ k: TileKey) -> Bool { cells[k] != nil || empty.contains(k) || busy.contains(k) }
 
-    /// - Returns: false: there was no room for it
+    /// Synchronous put (used by unit tests). - Returns: false: there was no room for it
     func put(_ key: TileKey, _ blob: TileBlob?, _ gpu: WorldGPU, now: Double) -> Bool {
-        guard cells[key] == nil, let cell = sets.cell(key) else { return true }
+        guard cells[key] == nil, !busy.contains(key), let cell = sets.cell(key) else { return true }
         guard let blob else { nothing(at: key); return true }
-        if bytes + blob.bytes > limit, !drop(bytes + blob.bytes - limit, gpu, now: now) { return false }
+        if bytes + reservedBytes + blob.bytes > limit, !drop(bytes + reservedBytes + blob.bytes - limit, gpu, now: now) { return false }
         var slice = gpu.arena.take(blob.bytes)
         // (what is dropped now is free in a frame or two: until then there is no room)
         if slice == nil, drop(blob.bytes, gpu, now: now) { slice = gpu.arena.take(blob.bytes) }
         guard let slice else { return false }
-        guard let c = StandingCell(cell, key, blob, slice) else { gpu.arena.give(slice, after: gpu.ring.frame); nothing(at: key); return true }
-        if let stations { c.mark(BuildingInfo.station, stations.contains) }
+        guard let prepared = StandingCell.prepareAndCopy(cell, key, blob, into: slice.contents, stations: stations, sets: sets) else {
+            gpu.arena.give(slice, after: gpu.ring.frame)
+            nothing(at: key)
+            return true
+        }
+        publish(prepared, slice: slice, now: now)
+        return true
+    }
+
+    private nonisolated struct CopyMemory: @unchecked Sendable { let to: UnsafeMutableRawPointer }
+
+    @concurrent private nonisolated static func copyOffMain(
+        _ cell: BuildingCell, _ key: TileKey, _ blob: TileBlob,
+        _ dest: CopyMemory, stations: StationBuildings?, sets: BuildingSets
+    ) async -> StandingCell.Prepared? {
+        StandingCell.prepareAndCopy(cell, key, blob, into: dest.to, stations: stations, sets: sets)
+    }
+
+    /// Off-main validation and `WorldArena` copy so mapped warm building tiles stream straight into GPU memory without stalling `prepare()` or `TileFeed.deliver()`.
+    func putAsync(
+        _ key: TileKey, _ blob: TileBlob?, _ gpu: WorldGPU,
+        now: @escaping () -> Double,
+        onFull: @escaping () -> Void,
+        done: @escaping () -> Void
+    ) {
+        guard cells[key] == nil, !busy.contains(key), let cell = sets.cell(key) else { return }
+        guard let blob else { nothing(at: key); done(); return }
+        let t = now()
+        if bytes + reservedBytes + blob.bytes > limit, !drop(bytes + reservedBytes + blob.bytes - limit, gpu, now: t) {
+            onFull()
+            return
+        }
+        var slice = gpu.arena.take(blob.bytes)
+        if slice == nil, drop(blob.bytes, gpu, now: t) { slice = gpu.arena.take(blob.bytes) }
+        guard let slice else { onFull(); return }
+        busy.insert(key)
+        reservedBytes += slice.bytes
+        let gen = generation, dest = CopyMemory(to: slice.contents), stations = self.stations, setsSnapshot = self.sets
+        Task { [weak self] in
+            let prepared = await Self.copyOffMain(cell, key, blob, dest, stations: stations, sets: setsSnapshot)
+            guard let self else {
+                gpu.arena.give(slice, after: gpu.ring.frame)
+                return
+            }
+            self.busy.remove(key)
+            self.reservedBytes -= slice.bytes
+            guard self.generation == gen, self.cells[key] == nil else {
+                gpu.arena.give(slice, after: gpu.ring.frame)
+                done()
+                return
+            }
+            guard let prepared else {
+                gpu.arena.give(slice, after: gpu.ring.frame)
+                self.nothing(at: key)
+                done()
+                return
+            }
+            self.publish(prepared, slice: slice, now: now())
+            done()
+        }
+    }
+
+    private func publish(_ prepared: StandingCell.Prepared, slice: WorldArena.Slice, now: Double) {
+        let c = StandingCell(prepared: prepared, slice: slice)
         c.wanted = now
-        cells[key] = c
+        cells[prepared.key] = c
         for k in c.keys { there[k, default: 0] += 1 }
         // (one of the numbers somebody waits for is here: that may put others right)
         if !replacing.isEmpty { if replaced.isDisjoint(with: c.keys) { hide(c) } else { hide() } }
         bytes += slice.bytes
-        // The other set has nothing where these stand: that need not be asked for.
-        for middle in blob.array(BuildingMesh.Block.middles.rawValue, as: SIMD2<Float>.self) {
-            for other in sets.sets where other.level > cell.level {
-                if let k = other.cell(at: c.frame.place(SIMD2<Double>(middle))) { nothing(at: TileKey(other.level, Int(k.key.x), Int(k.key.y))) }
-            }
-        }
-        return true
+        for tk in prepared.shadowed { nothing(at: tk) }
     }
 
     private func nothing(at k: TileKey) {
@@ -156,12 +288,16 @@ final class BuildingStore {
 
     /// The tiles come from another folder from now on. What stands goes on standing where the cells are the same.
     func move(to new: BuildingSets, _ gpu: WorldGPU) {
+        generation += 1
         if !new.hasGrid(of: sets) { for c in Array(cells.values) { take(c, gpu) } }
         (sets, empty) = (new, [])
     }
 
     /// All of them: nobody sees any.
-    func clear(_ gpu: WorldGPU) { for c in Array(cells.values) { take(c, gpu) } }
+    func clear(_ gpu: WorldGPU) {
+        generation += 1
+        for c in Array(cells.values) { take(c, gpu) }
+    }
     /// All that is not drawn.
     func shrink(_ gpu: WorldGPU, now: Double) { drop(.max, gpu, now: now) }
     func makeRoom(_ size: Int, _ gpu: WorldGPU, now: Double) { drop(size, gpu, now: now) }

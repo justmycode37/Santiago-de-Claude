@@ -216,6 +216,14 @@ nonisolated enum BuildingChoice {
     static let reach = 7600.0
     /// Cells round the middle that are loaded although they are not seen, metres: the map may turn.
     static let round = 500.0
+    /// Horizontal cell-box padding (metres) for buildings assigned to a cell whose walls extend past its border
+    /// (covers buildings up to 80 m wide on a cell edge; empirical sb3_0 p95 is 36 m, zero missed on-screen cells).
+    static let overhang = 40.0
+    /// Vertical headroom above terrain (metres) covering the tallest buildings in Switzerland (Roche Tower 2: 205 m).
+    static let headroom = 220.0
+    /// Rank offset applied to visible building cells beyond `BuildingPart`'s `near` (`isReady`) cutoff so near buildings
+    /// and the terrain beneath them always finish ahead of distant 2.5–7.6 km silhouettes (while staying strictly ahead of `offscreenRank`).
+    static let farRankOffset: Float = 2_000
 
     struct Limits: Sendable {
         /// `most`: asked for at once. The next ones are asked for as these come.
@@ -233,13 +241,19 @@ nonisolated enum BuildingChoice {
             let p = f.middle, d = 0.01, a = f.anchor.metres(p), b = f.anchor.metres(CLLocationCoordinate2D(latitude: p.latitude + d, longitude: p.longitude + d)), degree = (b - a) / d
             step = SIMD2(s.width, s.height) * degree
             corner = a + SIMD2(s.west - p.longitude, s.south - p.latitude) * degree
-            let z = f.up(land)
+            let z = (land - f.shift) * max(f.rise, WorldFrame.rise(pitch: f.pitch))
             (eye, middle, down, groundZ) = (SIMD2(f.eye.x, f.eye.y), a, f.eye.z - z, z)
+        }
+
+        /// Horizontal bounds `(low, high)` of cell `(x, y)` in frame metres.
+        @inline(__always) func bounds(_ x: Int, _ y: Int) -> (low: SIMD2<Double>, high: SIMD2<Double>) {
+            let low = corner + step * SIMD2(Double(x), Double(y))
+            return (low, low + step)
         }
 
         /// Metres to the nearest point of a cell: from the eye, and over the ground from the middle of the map.
         func away(_ x: Int, _ y: Int) -> (eye: Double, middle: Double) {
-            let low = corner + step * SIMD2(Double(x), Double(y)), high = low + step
+            let (low, high) = bounds(x, y)
             return ((simd_length_squared(simd_clamp(eye, low, high) - eye) + down * down).squareRoot(), simd_length(simd_clamp(middle, low, high) - middle))
         }
 
@@ -250,12 +264,66 @@ nonisolated enum BuildingChoice {
         }
     }
 
-    /// What to ask for, the nearest and most central first: every cell that exists, is seen and not known yet, and those round the middle after.
+    /// What to ask for, the nearest and most central first: every cell that exists, whose 3D box intersects the frustum,
+    /// and is not known yet; off-screen cells in `round` follow behind all visible work (`>= TileQueue.offscreenRank`).
     static func wishes(_ f: WorldFrame, _ sets: [BuildingSet], _ limits: Limits, reach: Double, land: Double, isKnown: (TileKey) -> Bool) -> [TileQueue.Wish] {
-        let corners = seen(f, reach: reach, low: 150)
+        wishes(f, sets, limits, reach: reach, land: land, heights: { _, _, _, _ in (land, land) }, isKnown: isKnown)
+    }
+
+    /// Same as `wishes(...)`, using `heights` for per-cell terrain elevation bounds `[low, high]` (metres above sea level)
+    /// so tilted views cull off-screen cells tightly on flat ground while keeping cliffs and valleys inside the frustum.
+    static func wishes(
+        _ f: WorldFrame,
+        _ sets: [BuildingSet],
+        _ limits: Limits,
+        reach: Double,
+        land: Double,
+        heights: (_ west: Double, _ south: Double, _ east: Double, _ north: Double) -> (low: Double, high: Double)?,
+        lookAhead: CLLocationCoordinate2D? = nil,
+        maxVisible: Int? = nil,
+        knownVisibleDistances: [Double] = [],
+        nearRank: Float? = nil,
+        isKnown: (TileKey) -> Bool
+    ) -> [TileQueue.Wish] {
+        wishes(
+            f, sets, limits, reach: reach, land: land,
+            cellHeights: { w, s, e, n in heights(w, s, e, n).map { ($0.low, $0.high, false) } },
+            lookAhead: lookAhead, maxVisible: maxVisible, knownVisibleDistances: knownVisibleDistances,
+            nearRank: nearRank, isKnown: isKnown
+        )
+    }
+
+    /// Same as `wishes(...)`, distinguishing coarse overview terrain (`isCoarse == true`, `<= z9`) from real local terrain (`>= z10`).
+    /// While a cell's height only comes from a coarse overview box, it is only wished if its lower bound is already inside the view;
+    /// any remaining cells settle once real `z10+` heights arrive, preventing coarse box overshoot and warm cache misses.
+    static func wishes(
+        _ f: WorldFrame,
+        _ sets: [BuildingSet],
+        _ limits: Limits,
+        reach: Double,
+        land: Double,
+        cellHeights: (_ west: Double, _ south: Double, _ east: Double, _ north: Double) -> (low: Double, high: Double, isCoarse: Bool)?,
+        lookAhead: CLLocationCoordinate2D? = nil,
+        maxVisible: Int? = nil,
+        knownVisibleDistances: [Double] = [],
+        nearRank: Float? = nil,
+        isKnown: (TileKey) -> Bool
+    ) -> [TileQueue.Wish] {
+        guard reach > 0, f.size.width > 0, f.size.height > 0 else { return [] }
+        // Project cell elevation at the settled rise for this pitch (ignoring transient 0.7 s grow-in animation `anchor.grown`)
+        // so flattened hill cells never slide into the frustum during grow-in and cause warm cache misses or extra cold downloads.
+        let targetRise = max(f.rise, WorldFrame.rise(pitch: f.pitch))
+        @inline(__always) func up(_ h: Double) -> Double { (h - f.shift) * targetRise }
+        let pad = Self.overhang
+        let globalLowZ = up(min(150.0, land - 150.0))
+        let globalHighZ = up(max(4700.0 + Self.headroom, land + Self.headroom))
+        let corners = frustumHull(f, reach: reach, lowZ: globalLowZ, pad: pad)
         let index = WorldIndex.app
-        var bestRank: [TileKey: Float] = [:]
-        bestRank.reserveCapacity(min(limits.most, 512))
+        let eye2 = SIMD2(f.eye.x, f.eye.y)
+        let maxR2 = reach * reach
+        var visibleMap: [TileKey: (away: Double, rank: Float)] = [:]
+        visibleMap.reserveCapacity(min(limits.most, 512))
+        var offscreenMap: [TileKey: Float] = [:]
         for s in sets {
             let day = s.day
             let ground = Ground(s, f, land: land)
@@ -263,31 +331,146 @@ nonisolated enum BuildingChoice {
                 if let index, index.hasBuilding(set: s.name, day: day, x: x, y: y) == false { return }
                 let key = TileKey(s.level, x, y)
                 guard !isKnown(key) else { return }
-                let away = ground.away(x, y).eye
-                guard away <= reach else { return }
-                let mid = ground.midpoint(x, y)
+                let (lo2, hi2) = ground.bounds(x, y)
+                let padLo2 = lo2 - pad, padHi2 = hi2 + pad
+                if simd_length_squared(simd_clamp(eye2, padLo2, padHi2) - eye2) > maxR2 { return }
+                // Reject cells outside the frustum for every possible Swiss elevation before querying terrain.
+                guard f.sees(low: SIMD3(padLo2.x, padLo2.y, globalLowZ), high: SIMD3(padHi2.x, padHi2.y, globalHighZ)) else { return }
+
+                let cWest = s.west + Double(x) * s.width
+                let cSouth = s.south + Double(y) * s.height
+                let (terrainLow, terrainHigh, isCoarse) = cellHeights(cWest, cSouth, cWest + s.width, cSouth + s.height) ?? (land - 150.0, land, true)
+                let lowZ = up(terrainLow - BuildingMesh.below)
+                let highZ = up(terrainHigh + Self.headroom)
+                let boxLow = SIMD3(padLo2.x, padLo2.y, lowZ)
+                let boxHigh = SIMD3(padHi2.x, padHi2.y, highZ)
+                guard f.sees(low: boxLow, high: boxHigh) else { return }
+                if isCoarse {
+                    // While terrain only comes from a coarse <= z10 box, require BOTH lower and upper bounds to lie in view
+                    // (by frustum convexity, every real height in [terrainLow, terrainHigh] is then guaranteed visible — zero bottom- or top-edge overshoot;
+                    // edge/horizon cells settle cleanly once real z11+ terrain arrives).
+                    let coarseLowZ = up(terrainLow), coarseHighZ = up(terrainHigh)
+                    guard f.sees(low: SIMD3(padLo2.x, padLo2.y, coarseLowZ), high: SIMD3(padHi2.x, padHi2.y, coarseLowZ)),
+                          f.sees(low: SIMD3(padLo2.x, padLo2.y, coarseHighZ), high: SIMD3(padHi2.x, padHi2.y, coarseHighZ)) else { return }
+                }
+                guard simd_distance(simd_clamp(f.eye, boxLow, boxHigh), f.eye) <= reach else { return }
+
+                let midZ = isCoarse ? up(terrainLow) : up((terrainLow + terrainHigh) * 0.5)
+                let cl2 = simd_clamp(eye2, lo2, hi2)
+                let dz = f.eye.z - midZ
+                let away = (simd_length_squared(cl2 - eye2) + dz * dz).squareRoot()
+                let mid = SIMD3((lo2.x + hi2.x) * 0.5, (lo2.y + hi2.y) * 0.5, midZ)
                 let side: Double
                 if let p = f.point(mid) {
                     let nx = abs(Double(p.x) / Double(f.size.width) * 2 - 1)
                     let ny = abs(Double(p.y) / Double(f.size.height) * 2 - 1)
                     side = min(1, max(nx, ny))
                 } else { side = 1 }
-                let r = TileQueue.rank(away: away, side: side)
-                if let old = bestRank[key], old <= r { return }
-                bestRank[key] = r
+                let rawRank = TileQueue.rank(away: away, side: side)
+                let r = (nearRank.map { rawRank >= $0 } ?? false) ? rawRank + Self.farRankOffset : rawRank
+                if let old = visibleMap[key], old.rank <= r { return }
+                visibleMap[key] = (away, r)
             }
             s.each(round: f.middle, radius: round) { x, y in
                 if let index, index.hasBuilding(set: s.name, day: day, x: x, y: y) == false { return }
                 let key = TileKey(s.level, x, y)
-                guard bestRank[key] == nil, !isKnown(key) else { return }
+                guard visibleMap[key] == nil, offscreenMap[key] == nil, !isKnown(key) else { return }
                 let away = ground.away(x, y)
-                if away.middle <= round, away.eye <= reach { bestRank[key] = 25_000 + Float(away.eye) }
+                if away.middle <= round, away.eye <= reach { offscreenMap[key] = TileQueue.offscreenRank + Float(away.eye) }
+            }
+            if let ahead = lookAhead {
+                s.each(round: ahead, radius: WorldPrefetch.lookAheadBuildingRadius) { x, y in
+                    if let index, index.hasBuilding(set: s.name, day: day, x: x, y: y) == false { return }
+                    let key = TileKey(s.level, x, y)
+                    guard visibleMap[key] == nil, offscreenMap[key] == nil, !isKnown(key) else { return }
+                    let away = ground.away(x, y)
+                    if away.eye <= reach { offscreenMap[key] = TileQueue.offscreenRank + 10_000 + Float(away.eye) }
+                }
             }
         }
-        var out = bestRank.map { TileQueue.Wish(key: $0.key, rank: $0.value) }
+        // Apply the same draw-call ceiling (`BuildingDetail.within`) before downloading so Frame 1 never overshoots into unseen far cells.
+        var out: [TileQueue.Wish] = []
+        out.reserveCapacity(visibleMap.count + offscreenMap.count)
+        if let maxVisible, maxVisible > 0, knownVisibleDistances.count + visibleMap.count > maxVisible {
+            var allAway = knownVisibleDistances
+            allAway.reserveCapacity(knownVisibleDistances.count + visibleMap.count)
+            for v in visibleMap.values { allAway.append(v.away) }
+            allAway.sort()
+            let cutoff = allAway[maxVisible - 1]
+            for (k, v) in visibleMap where v.away <= cutoff { out.append(TileQueue.Wish(key: k, rank: v.rank)) }
+        } else {
+            for (k, v) in visibleMap { out.append(TileQueue.Wish(key: k, rank: v.rank)) }
+        }
+        for (k, r) in offscreenMap { out.append(TileQueue.Wish(key: k, rank: r)) }
         guard out.count > limits.most else { return out }
         out.sort { $0.rank < $1.rank }
         return Array(out.prefix(limits.most))
+    }
+
+    /// 2D horizontal convex hull guaranteed to cover every cell whose padded 3D box `[lo - pad, hi + pad] x [lowZ, +inf)`
+    /// intersects the camera frustum within `reach` metres of the eye, across all pitches and Alpine elevation spans.
+    private static func frustumHull(_ f: WorldFrame, reach: Double, lowZ: Double, pad: Double) -> [CLLocationCoordinate2D] {
+        let w = Double(f.size.width), h = Double(f.size.height)
+        let eye2 = SIMD2(f.eye.x, f.eye.y)
+        var pts: [SIMD2<Double>] = []
+        pts.reserveCapacity(65)
+        pts.append(eye2)
+        let steps = 16
+        let down = max(0.0, f.eye.z - lowZ)
+        let maxR = reach + pad
+        @inline(__always) func addEdge(_ cx: Double, _ cy: Double) {
+            let d = f.ray(CGPoint(x: cx * w, y: cy * h))
+            let flat = SIMD2(d.x, d.y)
+            let most = maxR / max(simd_length(flat), 1e-6)
+            let t = d.z < 0 ? min(down / -d.z, most) : most
+            pts.append(eye2 + flat * t)
+        }
+        // Sample all four frustum edges in sixteenths so wide landscape/iPad horizontal arcs never bow outside the chord at max reach.
+        for i in 0..<steps {
+            let u = Double(i) / Double(steps)
+            addEdge(u, 0)
+            addEdge(1, u)
+            addEdge(1 - u, 1)
+            addEdge(0, 1 - u)
+        }
+        let base = convexHull(pts)
+        // Exact Minkowski sum with an axis-aligned square of half-width `pad + 80 m` (perimeter discretization slack).
+        let margin = pad + 80.0
+        var expanded: [SIMD2<Double>] = []
+        expanded.reserveCapacity(base.count * 4)
+        for p in base {
+            expanded.append(p + SIMD2(-margin, -margin))
+            expanded.append(p + SIMD2(margin, -margin))
+            expanded.append(p + SIMD2(margin, margin))
+            expanded.append(p + SIMD2(-margin, margin))
+        }
+        return convexHull(expanded).map { f.anchor.place($0) }
+    }
+
+    private static func convexHull(_ input: [SIMD2<Double>]) -> [SIMD2<Double>] {
+        let sorted = input.sorted { $0.x != $1.x ? $0.x < $1.x : $0.y < $1.y }
+        var pts: [SIMD2<Double>] = []
+        pts.reserveCapacity(sorted.count)
+        for p in sorted where pts.last != p { pts.append(p) }
+        guard pts.count > 2 else { return pts }
+        @inline(__always) func cross(_ o: SIMD2<Double>, _ a: SIMD2<Double>, _ b: SIMD2<Double>) -> Double {
+            (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x)
+        }
+        var lo: [SIMD2<Double>] = [], hi: [SIMD2<Double>] = []
+        lo.reserveCapacity(pts.count)
+        hi.reserveCapacity(pts.count)
+        for p in pts {
+            while lo.count >= 2, cross(lo[lo.count - 2], lo[lo.count - 1], p) <= 0 { lo.removeLast() }
+            lo.append(p)
+        }
+        for p in pts.reversed() {
+            while hi.count >= 2, cross(hi[hi.count - 2], hi[hi.count - 1], p) <= 0 { hi.removeLast() }
+            hi.append(p)
+        }
+        lo.removeLast()
+        hi.removeLast()
+        lo.append(contentsOf: hi)
+        return lo
     }
 
     /// The ground that is seen, up to `reach` from the eye: its corners in turn, a little wider than the screen.
