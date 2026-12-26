@@ -375,13 +375,18 @@ struct TunnelTests {
         #expect(asked > 20_000 && open.isEmpty, "\(open)")
     }
 
-    /// The land is left out a little wider than it is cut where a tube that stands free goes into the slope. On the finest tiles that is more than a triangle further: those are cut with it, and the mesh stays closed.
-    @Test func theLandIsWholeBesideAFreeTube() throws {
-        for (level, points) in [(17, 200), (18, 200)] { for (turn, wide) in [(0.0, 5.4), (0, 9.8), (45, 9.8), (90, 12)] {
-            let index = TunnelIndex(try #require(TunnelFile(try Self.file([Front(turn: turn, holes: [Hole(wide: wide, deep: 9, line: [SIMD3(0, 0, 0), SIMD3(-sin(turn * .pi / 180) * 36, cos(turn * .pi / 180) * 36, 0)])])]))))
-            let b = try built(index, 0, level: level, points: points)
-            #expect(isWhole(b.mesh) && b.mesh.drawn < Int(b.mesh.parts[16].first), "level \(level), \(turn)°, \(wide) m")
-        } }
+    /// What is left out of the land is a little wider than what is cut. On the finest tiles that may be more than a triangle further: those are cut with it, wherever in the tile it lies, and the mesh stays closed.
+    @Test func theLandIsWholeBesideTheMouth() throws {
+        func look(_ f: Front, _ level: Int, _ points: Int, _ name: String) throws {
+            let b = try built(TunnelIndex(try #require(TunnelFile(try Self.file([f])))), 0, level: level, points: points)
+            #expect(isWhole(b.mesh) && b.mesh.drawn < Int(b.mesh.parts[16].first), "level \(level), \(name)")
+        }
+        for step in 0..<20 { try look(Front(lon: 8.2 + Double(step) * 0.12 / 76_200, side: 10), 18, 100, "\(step) steps to the east") }
+        // (and where a tube that stands free goes into the slope)
+        for (turn, wide) in [(0.0, 5.4), (0, 16), (45, 9.8), (90, 16)] {
+            let way = SIMD2(-sin(turn * .pi / 180), cos(turn * .pi / 180)) * 36, hole = Hole(wide: wide, deep: 9, line: [SIMD3(0, 0, 0), SIMD3(way.x, way.y, 0)])
+            for level in [17, 18] { try look(Front(turn: turn, side: 10, holes: [hole]), level, 100, "\(turn)°, \(wide) m") }
+        }
     }
 
     /// The land before a front may lie lower than its floor: one saw the sky below that, in a thin line along the foot of the opening. From wherever one looks at the foot, there is something.
@@ -784,10 +789,10 @@ struct TunnelTests {
         #expect(floors.floor(at: CLLocationCoordinate2D(latitude: 46.31963, longitude: 7.98647), toward: SIMD2(.nan, 1), on: .road) == nil)
     }
 
-    /// What a ride may be on here (`TunnelFloors.each`).
+    /// What a ride may be on here (`TunnelFloors.each`); where the floors from both mouths meet that is one.
     private static func rides(_ floors: TunnelFloors, _ c: CLLocationCoordinate2D, _ toward: SIMD2<Double>, _ way: WorldWay = .road) -> [Double] {
         var out: [Double] = []
-        floors.each(at: c, toward: toward, on: way) { sea, _ in out.append(sea) }
+        floors.each(at: c, toward: toward, on: way) { sea, _ in if !out.contains(sea) { out.append(sea) } }
         return out
     }
 

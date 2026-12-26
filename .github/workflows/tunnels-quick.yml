@@ -39,5 +39,5 @@ jobs:
         run: |
           python3 mutate.py ${{ matrix.what }}
           echo "WITHOUT ${{ matrix.what }}"
-          (swift test --filter "aStreetAlong|whoGoesOverIt|noSkirtHangs|noSlit|aGallerys|aLidMoves|nothingIsOpenFromAbove|noFrontStands|BesideAFreeTube|whoIsNowhere" 2>&1 || true) | sed -E 's/LandMesh\(low: .*$/MESH/' | cut -c1-300 | grep "error:\|✘ Test\|Test run\|Fatal\|atal error" | awk '!seen[$0]++' | tail -25
+          (swift test --filter "aStreetAlong|whoGoesOverIt|noSkirtHangs|noSlit|aGallerys|aLidMoves|nothingIsOpenFromAbove|noFrontStands|BesideTheMouth|whoIsNowhere" 2>&1 || true) | sed -E 's/LandMesh\(low: .*$/MESH/' | cut -c1-300 | grep "error:\|✘ Test\|Test run\|Fatal\|atal error" | awk '!seen[$0]++' | tail -25
         shell: bash

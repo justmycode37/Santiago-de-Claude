@@ -44,8 +44,6 @@ nonisolated struct TunnelMouth: Sendable {
     var crown: Double { isFree ? hole.high + 0.4 : front.top - 0.15 - line[0].z }
     /// How far the front's wall reaches from its middle to both sides.
     var walls: (left: Double, right: Double) { (middle + front.left, front.rightEnd - middle) }
-    /// How much wider than the way in the land is left out where a free tube goes into the slope.
-    static let collar = 1.3
     /// A place so far along the way in from the front and so far to the right, both along the front's own lie.
     func place(_ inside: Double, _ right: Double) -> SIMD2<Double> { SIMD2(line[0].x, line[0].y) + way * (inside / share) + front.right * right }
 }
@@ -230,7 +228,8 @@ nonisolated extension TunnelIndex {
             // (they lie over each other a little, so that nothing is left between two; the first begins as askew as the front)
             var s = strip(p, wide, before: 0.4, after: isLast ? 0 : 0.6)
             if i == 0 { let back = SIMD2(p[0].x, p[0].y) - s.first * 0.4; (s.left[0], s.right[0]) = (back - m.front.right * half, back + m.front.right * half) }
-            let across = SIMD2(s.last.y, -s.last.x), beside = wide * TunnelMouth.collar, behind = LandCut.ramp + LandCut.brim.head
+            // (to both sides as far as the cut goes and hardly more: the collar of earth has to cover it)
+            let across = SIMD2(s.last.y, -s.last.x), beside = wide + LandCut.ramp + 0.05, behind = LandCut.ramp + LandCut.brim.head
             let side = across * beside, deep = s.last * behind, near = q - s.last * LandCut.brim.foot
             let hidden: [SIMD2<Double>] = isLast && m.step <= TunnelMouth.inside ? [near - side, near + side, q + deep + side, q + deep - side] : []
             out.append(LandCut(most: sea + p[0].z, least: nil, frame, s.left + s.right.reversed(), from: SIMD2(p[0].x, p[0].y), slope: s.slope, mouth: hidden, crown: sea + end.z + m.crown, keeps: keeps.under))
