@@ -1339,7 +1339,7 @@ group('30: the time picked, with another destination and after the trip is close
   }
 }
 
-group('31: a journey that has left, opened again: found from an earlier time, which is not taken for one picked');
+group('31: a journey opened again that is not among the first ones now: found at its own time, which is not taken for one picked');
 {
   const now = { mode: 'dep', date: '', time: '' }, at10 = { mode: 'arr', date: '2026-12-27', time: '10:00' }, other = { title: 'Zentrum Paul Klee', lngLat: at(900, 500) };
   for (const [query, restore] of [[now, true], [at10, true], [now, false]] as const) {
@@ -1363,6 +1363,25 @@ group('31: a journey that has left, opened again: found from an earlier time, wh
     TE.showDestinationJourney(other);
     await settle(2);
     if (restore && !query.time) check(!bodies.at(-1)!.time, `31d. the next destination leaves now (${bodies.at(-1)!.time})`);
+  }
+
+  // Its list is that of the time picked, with it: `off` s from the start on it leaves; `saved`: opened at its own time, and found a page on
+  const list = () => (S.journey.options!.list as { dep: number }[]).map((c) => c.dep);
+  for (const [what, off, saved] of [['it has left', -960, false], ['reached with "Later"', 4 * 3600, false], ['a saved one, a page on', 1200, true]] as const) {
+    const t0 = fresh(null), dep = t0 + off, first = t0 + 60;
+    const at = (d: number, id: string) => {
+      const p = fromHere(O, [d]);
+      (p.journeys[0].legs[1].kind.value as { tripId: string }).tripId = id;
+      return Object.assign(p, { later: 'l1' });
+    };
+    answer = at(dep, 'its');
+    await PILL.startJourney(DEST, false, { ll: O, label: 'Start' });
+    const was = { ...JA.shownJourney()!, ...(saved && { at: t0 }) }, rides = RIDES(S.journey.conn);
+    answer = (b: PlanBody & { page?: string }) => ((saved ? !!b.page : !b.page && Math.abs(Number(b.time ?? t0) - dep) < 60) ? at(dep, 'its') : at(b.page ? t0 + 7200 : first, b.page ? 'next' : 'first'));
+    S.journey.query = saved ? SJ.sharedQuery(was) : { ...now };
+    const query = { ...S.journey.query };
+    await PILL.startJourney(DEST, true, { ll: O, label: 'Start' }, was, true);
+    deepEq([RIDES(S.journey.conn), S.journey.query, list()], [rides, query, [dep, first].sort((a, b) => a - b)], `31e. ${what}: once, in the list of the time picked`);
   }
 }
 

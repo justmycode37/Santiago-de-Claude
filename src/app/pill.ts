@@ -627,8 +627,9 @@ export async function startJourney(r: JourneyDest, replanned?: boolean, origin?:
         const found = again?.shared;
         if (!again || !found) continue;
         journey.sharedBySender = (routing && shared.options) || null;
-        if (!routing) {
-          [opts, journey.query] = [again, restore ? journey.query : query]; // (opened again: that time only finds it, the one picked stays)
+        // Opened again: found from its own time, it joins the list of the time picked, which stays (own itself may have been read on to it)
+        if (!routing && !(restore && own && again !== own)) {
+          [opts, journey.query] = [again, restore ? journey.query : query];
           updateWhenChip();
         } else {
           const isWalk = found === again.walk;
