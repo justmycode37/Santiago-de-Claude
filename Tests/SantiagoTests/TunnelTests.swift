@@ -131,8 +131,10 @@ struct TunnelTests {
         for v in [SIMD2(0.0, 0), SIMD2(.nan, 1), SIMD2(.infinity, 0)] { #expect(simd_length(TunnelMouth.unit(v)) == 1) }
         let k = LandGrid.key(15, CLLocationCoordinate2D(latitude: 46.8, longitude: 8.2)), r = LandGrid.rect(k), blob = try LandMesh(QuantizedMesh(LandTests.tile(6, low: 600, high: 900, normals: true) { x, _ in 690 + 100 * x }), k).blob()
         let some = [SIMD2(r.west - r.width, r.north), SIMD2(r.west + r.width / 2, r.north + r.height / 2), SIMD2(r.west - r.width, r.south)]
-        #expect(LandCut.apply([], tubes: [some], to: blob, k).data != blob.data, "one that lies over the edge")
-        for ring in [[], [some[0]], [some[0], SIMD2(.nan, .nan), some[2]], [some[0], SIMD2(.infinity, 0), some[2]], [some[0], some[0], some[0]]] { #expect(LandCut.apply([], tubes: [ring], to: blob, k).data == blob.data) }
+        func tube(_ ring: [SIMD2<Double>], top: Double = 1, slope: SIMD2<Double> = .zero) -> LandTube { LandTube(ring: ring, top: top, from: some[0], slope: slope) }
+        #expect(LandCut.apply([], tubes: [tube(some)], to: blob, k).data != blob.data, "one that lies over the edge")
+        for wrong in [tube(some, top: .nan), tube(some, slope: SIMD2(.nan, 0)), tube(some, top: .infinity, slope: SIMD2(-.infinity, 0))] { #expect(LandCut.apply([], tubes: [wrong], to: blob, k).data == blob.data) }
+        for ring in [[], [some[0]], [some[0], SIMD2(.nan, .nan), some[2]], [some[0], SIMD2(.infinity, 0), some[2]], [some[0], some[0], some[0]]] { #expect(LandCut.apply([], tubes: [tube(ring)], to: blob, k).data == blob.data) }
     }
 
     @Test func whatCannotBeIsRefused() throws {
