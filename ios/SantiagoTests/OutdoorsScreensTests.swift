@@ -64,17 +64,25 @@ final class OutdoorsScreensTests: XCTestCase {
         XCTAssertEqual(look(journey: true), .underJourney)
         XCTAssertEqual(look(journey: true, open: true), .full)
         XCTAssertEqual(look(way: true, journey: true, open: true), .underWay)
-        XCTAssertEqual(look(journey: true).lines, 1 / 3, accuracy: 0.05)
+        XCTAssertEqual(look(journey: true).strength, 1 / 3, accuracy: 0.05)
         XCTAssertFalse(look(journey: true).hasNames)
-        XCTAssertTrue(look().hasNames && look().lines == 1 && look().areaSigns == 1 && look().placeSigns == 1)
+        XCTAssertTrue(look().hasNames && look().strength == 1)
     }
 
-    func testSignsKeepTheirDistance() {
-        func info(_ id: String, _ lon: Double, _ size: Double) -> SportAreaInfo { SportAreaInfo(id: id, name: id, box: SportBox(lon - size, 46 - size, lon + size, 46 + size)) }
-        let areas = [info("small", 8.02, 0.01), info("large", 8, 0.05), info("away", 9, 0.01)]
-        XCTAssertEqual(SportAreas.signs(areas, zoom: 8).map(\.id), ["large", "away"])
-        XCTAssertEqual(Set(SportAreas.signs(areas, zoom: 13).map(\.id)), ["large", "small", "away"])
-        XCTAssertEqual(SportAreas.signs(areas.reversed(), zoom: 8).map(\.id), ["large", "away"], "in any order")
+    func testTheDotsOfThePlaces() {
+        XCTAssertNotEqual(Sport.mtb.placeInk("bicycle_rental"), Sport.mtb.placeInk("restaurant"))
+        XCTAssertEqual(Sport.ski.placeInk("alpine_hut"), Sport.mtb.placeInk("cafe"))
+    }
+
+    /// As large as the room lets it be, and in the middle of that, not of the free part.
+    func testAnAreaFillsItsRoom() {
+        let box = GeoBox(west: 7.64, south: 45.88, east: 7.80, north: 46.06), height = 125.0
+        for room in [MapFit.Room(top: -24, sides: 20, bottom: -48), MapFit.Room(sides: 36, bottom: -16), MapFit.Room()] {
+            let to = MapFit.camera(for: box, free: CGSize(width: 402, height: height), maxZoom: 15, room: room), world = MapZoom.tile * pow(2, to.zoom)
+            func y(_ lat: Double) -> Double { height / 2 + (MapFit.mercatorY(lat) - MapFit.mercatorY(to.center.latitude)) * world }
+            XCTAssertEqual(y(box.north), room.top, accuracy: 0.01)
+            XCTAssertEqual(y(box.south), height - room.bottom, accuracy: 0.01)
+        }
     }
 
     func testAnAreaInFigures() {

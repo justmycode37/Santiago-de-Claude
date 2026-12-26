@@ -563,9 +563,9 @@ final class MapHost: NSObject {
     }
 
     /// - Parameter duration: from far nearer or further (3 steps of zoom) it is there at once, as with the web, and what was seen fades
-    func fit(_ box: GeoBox, maxZoom: Double, duration: TimeInterval) {
+    func fit(_ box: GeoBox, maxZoom: Double, room: MapFit.Room, duration: TimeInterval) {
         let make: () -> Camera = { [unowned self] in
-            let to = MapFit.camera(for: box, free: freeRect.size, maxZoom: maxZoom)
+            let to = MapFit.camera(for: box, free: freeRect.size, maxZoom: maxZoom, room: room)
             return Camera(center: to.center, zoom: to.zoom, heading: 0, pitch: 0)
         }
         let isFar = abs(make().zoom - frame.zoom) > 3

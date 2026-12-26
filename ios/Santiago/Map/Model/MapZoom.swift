@@ -130,20 +130,25 @@ nonisolated enum MapFit {
     static let side = 48.0
     private static let near = 28.0, low = 48.0
 
+    /// Points left round what is fitted, within the free part of the map; less than nothing: it may reach that far beyond it.
+    struct Room { var top = 0.0, sides = MapFit.side, bottom = 0.0 }
+
     /// How far down the world a latitude is on the map: 0 at the top, 1 at the bottom.
     static func mercatorY(_ lat: Double) -> Double { 0.5 - log(tan(.pi / 4 + lat * .pi / 360)) / (2 * .pi) }
 
     static func latitude(mercatorY y: Double) -> Double { (2 * atan(exp((0.5 - y) * 2 * .pi)) - .pi / 2) * 180 / .pi }
 
     /// - Parameter maxZoom: never closer than this (one stop would fill the screen otherwise)
-    static func camera(for box: GeoBox, free: CGSize, maxZoom: Double) -> (center: CLLocationCoordinate2D, zoom: Double) {
+    static func camera(for box: GeoBox, free: CGSize, maxZoom: Double, room: Room = Room()) -> (center: CLLocationCoordinate2D, zoom: Double) {
         let top = mercatorY(box.north), bottom = mercatorY(box.south), y = (top + bottom) / 2
         // (the world is 512 · 2^zoom points across)
         let across = (box.east - box.west) / 360, down = bottom - top
-        let zx = across > 0 ? log2(Swift.max(free.width - 2 * side, 1) / (MapZoom.tile * across)) : MapZoom.max
-        let zy = down > 0 ? log2(Swift.max(free.height, 1) / (MapZoom.tile * down)) : MapZoom.max
+        let zx = across > 0 ? log2(Swift.max(free.width - 2 * room.sides, 1) / (MapZoom.tile * across)) : MapZoom.max
+        let zy = down > 0 ? log2(Swift.max(free.height - room.top - room.bottom, 1) / (MapZoom.tile * down)) : MapZoom.max
         let zoom = Swift.max(MapZoom.min, Swift.min(maxZoom, zx, zy))
-        return (CLLocationCoordinate2D(latitude: latitude(mercatorY: y), longitude: (box.west + box.east) / 2), zoom)
+        // (the camera looks at the middle of the free part, not of the room in it)
+        let up = (room.top - room.bottom) / 2 / (MapZoom.tile * pow(2, zoom))
+        return (CLLocationCoordinate2D(latitude: latitude(mercatorY: y - up), longitude: (box.west + box.east) / 2), zoom)
     }
 
     /// The box is seen already, about as large as it could be: the camera need not move for it.

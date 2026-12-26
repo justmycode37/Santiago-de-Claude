@@ -1,9 +1,8 @@
 import CoreLocation
 import UIKit
 
-/// A ski or bike add-on on the map: runs or trails in their colours, lifts, places to eat and (bikes) shops, with names from near;
-/// from further out a sign for each area. A tap on a lift, a place or a sign opens its card (src/extensions/sport-area.ts
-/// `buildSportLayers`).
+/// A ski or bike add-on on the map: runs or trails in their colours, lifts, places to eat and (bikes) shops as dots, with names from near.
+/// A tap on a lift or a place opens its card (src/extensions/sport-area.ts `buildSportLayers`).
 final class SportMapLayer: MapLayer {
     private let app: AppModel, store: SportStore
     /// The ski map, for the bikes': it knows which of the lifts they share are closed. nil: this is the ski map.
@@ -11,8 +10,6 @@ final class SportMapLayer: MapLayer {
     private weak var surface: MapSurface?
     /// Of the areas shown, each on its own: worked out once.
     private var parts: [ObjectIdentifier: SportMapParts] = [:]
-    /// The signs at each step of the zoom, and the list they are of.
-    private var signs: (areas: [SportAreaInfo], byStep: [Int: [SportAreaInfo]]) = ([], [:])
 
     private var sport: Sport { store.sport }
 
@@ -27,11 +24,12 @@ final class SportMapLayer: MapLayer {
         var areas: [SportArea] = []
         /// What is drawn of each of them.
         var parts: [SportMapParts] = []
-        var list: [SportAreaInfo] = []
         var closed: [String: Set<Int>] = [:]
         /// Quieter while a way or a journey lies over it.
         var look = SportMapLook.full
         var open: OutdoorRoute?
+        /// The area all of which is shown (`OutdoorRoute.whole`).
+        var whole: String?
         /// The area whose card, or whose lift's or place's, is open: its roads are there too.
         var openArea: String?
     }
@@ -50,12 +48,12 @@ final class SportMapLayer: MapLayer {
         var now = Shown()
         if store.isOn {
             now.areas = store.inView
-            now.list = store.areas
             if case .outdoor(let route) = app.path.last { now.open = route }
             now.look = SportMapLook(hasWay: store.isWayOnMap(app) && store.way?.route != nil, hasJourney: app.map.showsJourney, isOpen: now.open?.card == sport)
             now.openArea = now.open?.area(of: sport)
-            // (the open area is there however far out the map must go to show it whole, with all its trails: it comes first)
-            if case .area(sport, let id) = now.open, let a = store.loaded[id] { now.areas = [a] + now.areas.filter { $0 !== a } }
+            now.whole = now.open?.whole(of: sport)
+            // (it is there however far out the map must go for that, with all its trails: it comes first)
+            if let id = now.whole, let a = store.loaded[id] { now.areas = [a] + now.areas.filter { $0 !== a } }
             if let lifts = (ski ?? store).lifts {
                 for a in now.areas { now.closed[a.id] = ski.map { lifts.closed(in: a, asOf: $0.loaded.values) } ?? Set(a.lifts.indices.filter { lifts.isClosed(a.id, $0) }) }
             }
@@ -69,21 +67,20 @@ final class SportMapLayer: MapLayer {
             return new
         })
         shown = now
-        if signs.areas != now.list { signs = (now.list, [:]) }
         drawLines()
         drawMarkers()
     }
 
     // MARK: Lines
 
-    static let from = 10.0, openFrom = 8.0, places = 13.2, names = 14.0
+    static let from = 10.0, wholeFrom = 8.0, places = 12.0, names = 14.0
 
     private func drawLines() {
         guard let surface else { return }
-        let night = surface.theme.night, dim = shown.look.lines
+        let night = surface.theme.night, dim = shown.look.strength
         var out: [MapShape] = []
         for (a, p) in zip(shown.areas, shown.parts) {
-            let from = ZoomSpan(from: shown.open == .area(sport, a.id) ? Self.openFrom : Self.from)
+            let from = ZoomSpan(from: shown.whole == a.id ? Self.wholeFrom : Self.from)
             if shown.openArea == a.id, !p.roads.isEmpty {
                 out.append(MapShape(id: "\(a.id)|roads", geometry: .lines(p.roads), stroke: .init(sport.ink(nil), night: night),
                                     width: .init([(10, 0.5), (15, 1)]), alpha: 0.5 * dim, band: .lines, zooms: from, order: -2))
@@ -111,45 +108,30 @@ final class SportMapLayer: MapLayer {
         surface.setShapes(out)
     }
 
-    // MARK: Signs, places, names
+    // MARK: Places, names
+
+    /// They are drawn at their largest.
+    private static let placeSize = ZoomCurve([(12, 6.0 / 9), (16, 1)])
+    private static let nameStyle = MapNameStyle(size: 11, ink: SportInk.name.light, darkInk: SportInk.name.dark)
 
     private func drawMarkers() {
         guard let surface else { return }
         guard store.isOn, let view = surface.viewport else { surface.setMarkers([]); return }
         let z = view.zoom, box = SportBox(view.bounds.padded(0.15))
         var out: [MapMarker] = []
-        if z >= 8.4, z < 12.5 {
-            for (n, a) in areaSigns(z).enumerated() where box.contains(a.box.center) {
-                let isOpen = shown.open == .area(sport, a.id)
-                var m = MapMarker(id: "area|\(a.id)", coordinate: a.box.center.coordinate, icon: .sport(sport.symbol, isOpen: isOpen, size: 28))
-                m.name = shown.look.hasNames || isOpen ? a.shortName : nil
-                m.spoken = a.shortName
-                m.nameStyle = MapNameStyle(maxWidth: 110, lines: 2, sides: [.below, .above, .right, .left])
-                m.importance = -500 + Double(n)
-                m.band = .places
-                m.order = 0.95
-                m.zooms = .init(from: 8.5, to: 12.5)
-                m.alpha = shown.look.areaSigns
-                m.selected = isOpen
-                m.rank = .place
-                out.append(m)
-            }
-        }
         let near = z >= Self.places - 0.5, named = z >= Self.names
         for (a, parts) in zip(shown.areas, shown.parts) {
-            for (i, p) in a.places.enumerated() where box.contains(p.point) {
-                let isOpen = shown.open == .place(sport, a.id, i, at: p.point)
-                guard near || isOpen else { continue }
-                var m = MapMarker(id: "place|\(a.id)|\(i)", coordinate: p.point.coordinate,
-                                  icon: .sport(sport.placeSymbol(p.kind), isOpen: isOpen, size: 22))
-                m.name = (named && shown.look != .underJourney) || isOpen ? p.name : nil
+            for (i, p) in a.places.enumerated() where near && box.contains(p.point) {
+                var m = MapMarker(id: "place|\(a.id)|\(i)", coordinate: p.point.coordinate, icon: .dot(sport.placeInk(p.kind), radius: 7, ring: 2))
+                m.name = named && shown.look != .underJourney ? p.name : nil
                 m.spoken = p.name
-                m.importance = 200 + sport.placeRank(p.kind)
+                m.nameStyle = Self.nameStyle
+                m.importance = 200
                 m.band = .places
                 m.order = 0.3
-                m.zooms = .init(from: isOpen ? 0 : Self.places)
-                m.alpha = isOpen ? 1 : shown.look.placeSigns
-                m.selected = isOpen
+                m.zooms = .init(from: Self.places)
+                m.scale = Self.placeSize
+                m.alpha = shown.look.strength
                 m.rank = .place
                 out.append(m)
             }
@@ -157,7 +139,8 @@ final class SportMapLayer: MapLayer {
             for n in parts.names where box.contains(n.at) {
                 var m = MapMarker(id: "name|\(a.id)|\(n.text)|\(n.at.lon),\(n.at.lat)", coordinate: n.at.coordinate, icon: .nothing)
                 m.name = n.text
-                m.nameStyle = MapNameStyle(size: 11, weight: .medium, ink: SportInk.name.light, darkInk: SportInk.name.dark, sides: [.above, .below, .right, .left])
+                m.nameStyle = Self.nameStyle
+                m.nameStyle.sides = [.above, .below, .right, .left]
                 m.importance = 1000 - n.metres / 100
                 m.band = .lines
                 m.zooms = .init(from: Self.names)
@@ -165,15 +148,6 @@ final class SportMapLayer: MapLayer {
             }
         }
         surface.setMarkers(out)
-    }
-
-    /// In steps of half a zoom: while the map is pinched the signs do not change places all the time.
-    private func areaSigns(_ zoom: Double) -> [SportAreaInfo] {
-        let step = Int((zoom * 2).rounded(.down))
-        if let have = signs.byStep[step] { return have }
-        let list = SportAreas.signs(signs.areas, zoom: Double(step) / 2)
-        signs.byStep[step] = list
-        return list
     }
 
     // MARK: Taps
@@ -195,7 +169,6 @@ final class SportMapLayer: MapLayer {
     func tapped(_ id: String, at coordinate: CLLocationCoordinate2D) {
         let p = id.split(separator: "|").map(String.init)
         switch p.first {
-        case "area" where p.count == 2: app.openArea(sport, p[1])
         case "place" where p.count == 3:
             if let i = Int(p[2]), let at = store.place(i, in: p[1])?.point { app.open(.outdoor(.place(sport, p[1], i, at: at))) }
         case "lift" where p.count == 3: if let i = Int(p[2]) { app.open(.outdoor(.lift(sport, p[1], i, at: SportPoint(coordinate)))) }
@@ -204,7 +177,7 @@ final class SportMapLayer: MapLayer {
     }
 }
 
-/// The way asked for: its options, the chosen one in the colours of its runs, where it starts and ends.
+/// The way asked for: its options, the chosen one in the colours of its runs, and a dot where it ends.
 final class SportWayLayer: MapLayer {
     private let app: AppModel, store: SportStore
     private weak var surface: MapSurface?
@@ -231,7 +204,7 @@ final class SportWayLayer: MapLayer {
         let onMap = store.isWayOnMap(app), way = onMap ? store.way : nil, own = way != nil && store.isShown
         surface.setStops(own ? .edges : nil)
         surface.setShapes(way.map { shapes($0, night: surface.theme.night) } ?? [])
-        surface.setMarkers(markers(way))
+        surface.setMarkers(way.map { $0.route == nil ? [] : [end($0)] } ?? [])
         if !store.isShown { fitted = nil }
         if let way, own, way.route != nil, fitted != way.fit {
             fitted = way.fit
@@ -263,33 +236,14 @@ final class SportWayLayer: MapLayer {
         return out
     }
 
-    private func markers(_ way: SportStore.Way?) -> [MapMarker] {
-        var out: [MapMarker] = []
-        func start(_ name: String?, _ p: SportPoint) {
-            var m = MapMarker(id: "start", coordinate: p.coordinate, icon: .start)
-            m.name = name
-            m.nameStyle = MapNameStyle(size: 12, weight: .bold, maxWidth: 140, lines: 2, sides: [.below, .right, .left, .above])
-            m.importance = -900
-            m.band = .pins
-            m.order = 0.2
-            out.append(m)
-        }
-        if let way, way.route != nil {
-            // (your own position has its blue dot)
-            if way.trip != .end, case .place(let name, let p)? = way.from { start(name, p) }
-            if way.trip != .start {
-                var m = MapMarker(id: "end", coordinate: way.to.point.coordinate, icon: .end)
-                m.name = way.to.title
-                m.nameStyle = MapNameStyle(size: 13, weight: .bold, maxWidth: 140, lines: 2, sides: [.below, .right, .left])
-                m.importance = -1000
-                m.band = .pins
-                m.order = 0.5
-                out.append(m)
-            }
-        } else if way == nil, store.isOn, case .place(let name, let p)? = store.picked {
-            start(name, p)
-        }
-        return out
+    private static let endSize = ZoomCurve([(10, 7.5 / 10.5), (16, 1)])
+
+    private func end(_ way: SportStore.Way) -> MapMarker {
+        var m = MapMarker(id: "end", coordinate: way.to.point.coordinate, icon: .dot(.end, radius: 8, ring: 2.5))
+        m.band = .pins
+        m.order = 0.5
+        m.scale = Self.endSize
+        return m
     }
 
     func tapped(_ id: String, at coordinate: CLLocationCoordinate2D) {
@@ -307,9 +261,14 @@ extension MapIcon {
     /// Holds a name and shows nothing itself.
     static let nothing = MapIcon(key: "nothing", size: CGSize(width: 2, height: 2)) { _, _, _ in }
 
-    /// An area or one of its places: a sign like the map's other places, the open one in the accent.
-    static func sport(_ symbol: String, isOpen: Bool, size: CGFloat) -> MapIcon {
-        .place(symbol: symbol, selected: isOpen, size: size)
+    /// A dot with a ring in the ground's colour round it.
+    static func dot(_ ink: SportInk, radius: CGFloat, ring: CGFloat) -> MapIcon {
+        let r = radius + ring
+        return MapIcon(key: "dot|\(ink.light)|\(radius)", size: CGSize(width: 2 * r, height: 2 * r)) { g, box, theme in
+            let c = CGPoint(x: box.midX, y: box.midY)
+            MapDraw.disc(g, c, r, theme.dark ? UIColor(hex: 0x1C1C1E) : .white)
+            MapDraw.disc(g, c, radius, UIColor(ink, night: theme.dark))
+        }
     }
 
     /// The start of a hike (a ring in the accent) and its end (the other way round).

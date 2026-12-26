@@ -31,6 +31,15 @@ enum OutdoorRoute: Hashable {
         }
     }
 
+    /// The area it is the card of, or a day on skis in: all of it is on the map, however far out that must go.
+    func whole(of sport: Sport) -> String? {
+        switch self {
+        case .area(sport, let id): return id
+        case .skiDay(let id) where sport == .ski: return id
+        default: return nil
+        }
+    }
+
     /// The area it is the card of, or of a lift or place in it.
     func area(of sport: Sport) -> String? {
         switch self {
@@ -65,9 +74,10 @@ extension AppModel {
     /// Closes a card, and what was opened from it.
     func close(_ route: OutdoorRoute) { if let i = path.lastIndex(of: .outdoor(route)) { path.removeSubrange(i...) } }
 
-    /// An area's sign on the map was tapped: its card, in place of the last area's.
+    /// The head of a lift's or place's card was tapped: the area's card, in place of the last area's.
     func openArea(_ sport: Sport, _ id: String) {
         closeMapCard()
+        guard path.last != .outdoor(.area(sport, id)) else { return }
         if case .outdoor(.area) = path.last { path.removeLast() }
         open(.outdoor(.area(sport, id)))
     }

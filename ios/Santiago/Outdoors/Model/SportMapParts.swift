@@ -13,6 +13,8 @@ nonisolated struct SportInk: Hashable, Sendable {
     static let name = SportInk(0x2C2C2E, dark: 0xD1D1D6)
     /// On foot, as dots: as on the map of a journey (`Palette.walk`).
     static let walk = SportInk(0x444444, dark: 0xE5E5E5)
+    /// The dot where a way ends.
+    static let end = SportInk(0x14161A, dark: 0xF2F3F5)
 }
 
 nonisolated extension Sport {
@@ -40,23 +42,9 @@ nonisolated extension Sport {
     /// The hardest trails are dashed: colour alone does not tell them from S3 and S1.
     func isDashed(_ grade: Int?) -> Bool { self == .mtb && (grade ?? 0) >= 4 }
 
-    /// SF Symbol of a place of the area.
-    func placeSymbol(_ kind: String) -> String {
-        switch kind {
-        case "restaurant": return "fork.knife"
-        case "cafe": return "cup.and.saucer.fill"
-        case "bar", "pub": return "wineglass.fill"
-        case "alpine_hut": return "house.lodge.fill"
-        case "bicycle", "bicycle_rental": return "bicycle"
-        case "bicycle_repair_station": return "wrench.adjustable.fill"
-        default: return "takeoutbag.and.cup.and.straw.fill"
-        }
-    }
-
-    /// Whose sign is there where two would lie on each other, smaller first: what there is one of before what there are many of.
-    func placeRank(_ kind: String) -> Double {
-        let all = ["bicycle", "bicycle_rental", "bicycle_repair_station", "alpine_hut", "restaurant", "cafe"]
-        return Double(all.firstIndex(of: kind) ?? all.count)
+    /// The dot of a place of the area: somewhere to eat, or what a bike needs.
+    func placeInk(_ kind: String) -> SportInk {
+        self == .mtb && ["bicycle", "bicycle_rental", "bicycle_repair_station"].contains(kind) ? SportInk(0x0F8B8D) : SportInk(0xFF7241)
     }
 }
 
@@ -71,12 +59,9 @@ nonisolated enum SportMapLook: Sendable {
     /// `isOpen`: the card of one of its areas, lifts or places is open.
     init(hasWay: Bool, hasJourney: Bool, isOpen: Bool) { self = hasWay ? .underWay : hasJourney && !isOpen ? .underJourney : .full }
 
-    /// Runs, trails and lifts.
-    var lines: Double { self == .full ? 1 : self == .underJourney ? 0.35 : 0.25 }
-    /// (the way's own ends have signs)
-    var areaSigns: Double { self == .full ? 1 : self == .underJourney ? 0.45 : 0 }
-    var placeSigns: Double { self == .full ? 1 : 0.45 }
-    /// Of the runs, lifts and areas.
+    /// Runs, trails, lifts and places.
+    var strength: Double { self == .full ? 1 : self == .underJourney ? 0.35 : 0.25 }
+    /// Of the runs and lifts.
     var hasNames: Bool { self == .full }
 }
 
@@ -176,23 +161,7 @@ nonisolated extension SportGeo {
 
 nonisolated extension SportBox {
     init(_ b: GeoBox) { self.init(b.west, b.south, b.east, b.north) }
-    var center: SportPoint { SportPoint((west + east) / 2, (south + north) / 2) }
     var geoBox: GeoBox { GeoBox(west: west, south: south, east: east, north: north) }
-}
-
-nonisolated extension SportAreas {
-    /// The areas that get a sign on a map this far out: the larger first, none nearer than `gap` points to one before. For all of the
-    /// country at once, so that none comes or goes while the map is only moved.
-    static func signs(_ areas: [SportAreaInfo], zoom: Double, gap: Double = 58) -> [SportAreaInfo] {
-        let points = MapZoom.tile * pow(2, zoom)
-        var taken: [(x: Double, y: Double)] = []
-        return areas.sorted { ($1.box.size, $0.id) < ($0.box.size, $1.id) }.filter { a in
-            let c = a.box.center, x = c.lon / 360 * points, y = MapFit.mercatorY(c.lat) * points
-            guard !taken.contains(where: { hypot($0.x - x, $0.y - y) < gap }) else { return false }
-            taken.append((x, y))
-            return true
-        }
-    }
 }
 
 /// An area in figures, for its card: its runs or trails, as the map draws them. The roads of a bike area are none.

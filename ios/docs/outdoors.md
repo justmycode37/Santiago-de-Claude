@@ -37,11 +37,11 @@ foot of the map over the sheet it came from (`SportWayScreen`, `Design/MapPanel.
 
 ## The map
 
-- `SportMapLayer`: a sign for each area from far out (the larger first, none on top of another:
-  `SportAreas.signs`), from zoom 10 (the open area from 8) its runs by difficulty, one shape a colour
-  (`SportMapParts`), the lifts in grey (black is a run), from zoom 13.2 a sign for each place, then the names. While a journey is on the map (`MapModel.showsJourney`) all that is
+- `SportMapLayer`: from zoom 10 the runs of each area by difficulty, one shape a colour (`SportMapParts`), the lifts in grey (black is a run),
+  from zoom 12 an orange dot for each place (bikes: a teal one for a shop, a rental or a repair station), from 14 the names. An area whose card or ski day is open is
+  there from 8 (`OutdoorRoute.whole`), as less of the map is free than on the web. While a journey is on the map (`MapModel.showsJourney`) all that is
   at about a third of its strength and without names, until the journey is closed or a card of the area is open (`SportMapLook`).
-  Tapped: an area, a lift, a place. Held: "Ski here" and "Ski from here" on the card of
+  Tapped: a lift, a place. The head of its card, "Gondola · Zermatt", opens the card of the area, which the web does not have. Held: "Ski here" and "Ski from here" on the card of
   the pin.
 - Not as on the web: the roads and tracks of a bike area (`SportWay.isRoad`: no grade, not a path, and no name that says
   trail) are drawn only while the card of the area, or of a lift or place in it, is open, thin and faint, and never named.
@@ -50,7 +50,7 @@ foot of the map over the sheet it came from (`SportWayScreen`, `Design/MapPanel.
   lead over them, and are drawn whole. What two areas share is drawn once (`SportMapParts.apart`), on the web twice.
   The kilometres on the area's card (`SportAreaFigures`; the web has none) leave the roads out by the same rule.
 - `SportWayLayer`: the way chosen, with the others faint: a lift is a whole line, a run or trail without
-  a grade dashes, a walk dots, all three grey.
+  a grade dashes, a walk dots, all three grey. A dark dot is where it ends.
 - `HikeMapLayer`: the network of signed routes while the list is open, a hike's trail, its start and end, and
   the point under the finger on the height profile. That point alone moves (`moveMarkers`), nothing else is drawn again.
 
@@ -180,7 +180,7 @@ On the Mac (`scripts/test-logic.sh`): `OutdoorsSkiRouterTests`, `OutdoorsBikeRou
 
 Scenes (`OutdoorScenes`, for `scripts/dev.sh shot`). Each turns on its own add-on and turns the other two off; they read the site, so give them `--wait 12`:
 
-- Skis: `ski-map`, `ski-map-near`, `ski-signs`, `ski-area[-full]`, `ski-busy`, `ski-lift`, `ski-place`, `ski-pin`, `ski-here`, `ski-way[-full]`, `ski-no-start`,
+- Skis: `ski-map`, `ski-map-near`, `ski-area[-full]`, `ski-busy`, `ski-lift`, `ski-place`, `ski-pin`, `ski-here`, `ski-way[-full]`, `ski-no-start`,
   `skiday[:name]`, `skiday-plan[:area]`, `skiday-full`, `skiday-from`, `skiday-lifts` (it asks LiftRadar), `skiday-late`, `piste-map`, `ski-trip`, `ski-trip-down`
   (in the season and while the lifts run), `ski-settings`
 - Bikes: `mtb-map`, `mtb-area`, `mtb-lift`, `mtb-way`

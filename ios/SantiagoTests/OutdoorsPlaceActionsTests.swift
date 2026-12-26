@@ -109,4 +109,13 @@ final class OutdoorsPlaceActionsTests: XCTestCase {
         XCTAssertNil(OutdoorRoute.area(.ski, "wengen").area(of: .mtb))
         XCTAssertNil(OutdoorRoute.way(.mtb).area(of: .mtb))
     }
+
+    /// All of an area is on the map with its card and with a day on skis there.
+    func testWhichAreaIsShownWhole() {
+        XCTAssertEqual(OutdoorRoute.skiDay("wengen").whole(of: .ski), "wengen")
+        XCTAssertEqual(OutdoorRoute.area(.mtb, "wengen").whole(of: .mtb), "wengen")
+        XCTAssertNil(OutdoorRoute.skiDay("wengen").whole(of: .mtb))
+        XCTAssertNil(OutdoorRoute.skiDay(nil).whole(of: .ski))
+        XCTAssertNil(OutdoorRoute.lift(.ski, "wengen", 2, at: SportPoint(8, 46.6)).whole(of: .ski))
+    }
 }

@@ -5,8 +5,6 @@ nonisolated extension Sport {
     /// "Ski route", "Bike route".
     var routeTitle: String { self == .ski ? String(localized: "Ski route") : String(localized: "Bike route") }
     var areaTitle: String { self == .ski ? String(localized: "Ski area") : String(localized: "Mountain bike area") }
-    /// SF Symbol.
-    var symbol: String { self == .ski ? "figure.skiing.downhill" : "figure.outdoor.cycle" }
 
     /// What a lift is called without a name of its own.
     func liftName(_ kind: String) -> String {

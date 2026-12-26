@@ -286,16 +286,16 @@ final class MapModel {
     func isInSight(_ c: CLLocationCoordinate2D, above: Double = 0) -> Bool { viewChosen && !isFollowing && host?.sees(c, above: above) == true }
 
     /// Shows all the points, north up, in the free part of the map.
-    func fit(_ points: [CLLocationCoordinate2D], maxZoom: Double = 17, animated: Bool = true) {
+    func fit(_ points: [CLLocationCoordinate2D], maxZoom: Double = 17, room: MapFit.Room = .init(), animated: Bool = true) {
         guard let box = GeoBox(points) else { return }
-        fit(box, maxZoom: maxZoom, animated: animated)
+        fit(box, maxZoom: maxZoom, room: room, animated: animated)
     }
 
-    func fit(_ box: GeoBox, maxZoom: Double = 17, animated: Bool = true) {
+    func fit(_ box: GeoBox, maxZoom: Double = 17, room: MapFit.Room = .init(), animated: Bool = true) {
         viewChosen = true
         moves += 1
         endFollowing()
-        run { $0.fit(box, maxZoom: maxZoom, duration: animated ? 0.7 : 0) }
+        run { $0.fit(box, maxZoom: maxZoom, room: room, duration: animated ? 0.7 : 0) }
     }
 
     /// `fit` would change nothing worth a move: all the points are seen, about as large as they could be.

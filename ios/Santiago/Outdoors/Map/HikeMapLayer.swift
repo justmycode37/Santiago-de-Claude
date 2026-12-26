@@ -67,7 +67,7 @@ final class HikeMapLayer: MapLayer {
         surface.setMarkers(markers)
         if fitted != store.fit {
             fitted = store.fit
-            app.map.fit(line, maxZoom: 15)
+            app.map.fit(line, maxZoom: 15, room: .init(sides: 36, bottom: -16)) // (the web's: 48 over the sheet)
         }
     }
 }

@@ -14,7 +14,6 @@ enum OutdoorScenes {
         // ski-map:46.02,7.75,12
         "ski-map": { app, at in on(.ski); app.homeDetent = .low; go(app, at, or: zermatt, zoom: 12.5) },
         "ski-map-near": { app, at in on(.ski); app.homeDetent = .low; go(app, at, or: SportPoint(7.7700, 45.9900), zoom: 14.6) },
-        "ski-signs": { app, at in on(.ski); app.homeDetent = .low; go(app, at, or: SportPoint(8.1, 46.5), zoom: 9) },
         // the piste map's button, while you are on the slopes (--loc 46.0045,7.7900)
         "ski-here": { app, at in on(.ski); app.homeDetent = .low; go(app, at, or: zermatt, zoom: 14) },
         // ski-area:aletsch-arena

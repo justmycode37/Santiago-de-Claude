@@ -90,7 +90,8 @@ struct SkiDayScreen: View {
     private func show() {
         outdoors.skiDays.day(id)?.open()
         typed = shownStart
-        if let box = area?.box { app.map.fit([SportPoint(box.west, box.south), SportPoint(box.east, box.north)].map(\.coordinate), maxZoom: 15) }
+        // (the web's: 16 points under what is at the top, and over the sheet)
+        if let box = area?.box { app.map.fit(box.geoBox, maxZoom: 15, room: .init(top: -24, sides: 20, bottom: -48)) }
     }
 
     // MARK: Where from
