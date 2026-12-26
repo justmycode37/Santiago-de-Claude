@@ -628,6 +628,18 @@ struct WorldRidesTests {
         #expect(rides.made == 2 && rides.count == 2)
     }
 
+    /// A bus through the Gotthard road tunnel is on its floor, not on the mountain: the land here is 900 m over it.
+    @Test func aBusInALongTunnelIsNotOnTheMountain() async throws {
+        let file = try #require(TunnelTests.whole?.file), p = try #require(file.passages.max { Self.long(file, $0) < Self.long(file, $1) })
+        let points = Self.points(file, p), line = LiveLine(points), rides = rides(), r = RideWay(behind: nil, now: EncodedPath(Polyline.encode(points, precision: Polyline.hopPrecision)), next: nil, mode: .bus, length: line.lengthKm * 1000, back: 0)
+        world.sea = 2000
+        #expect(await until { rides.heights(of: r, near: 8000, world) != nil })
+        let h = try #require(rides.heights(of: r, near: 8000, world)).at(8000, now: .infinity).sea
+        #expect(line.lengthKm > 16 && h > 1060 && h < 1200, "\(h) m, \(line.lengthKm) km long")
+    }
+    private static func points(_ f: TunnelFile, _ p: TunnelFile.Passage) -> [CLLocationCoordinate2D] { f.places[p.places].map { CLLocationCoordinate2D(latitude: Double($0.y) / 4e6, longitude: Double($0.x) / 4e6) } }
+    private static func long(_ f: TunnelFile, _ p: TunnelFile.Passage) -> Double { LiveLine(points(f, p)).lengthKm }
+
     /// From one part to the next there is no step, neither where they meet nor while the next is not made yet.
     @Test func thePartsMeetWithoutAStep() async throws {
         let rides = rides(), r = Self.ride(0, metres: 5900)
