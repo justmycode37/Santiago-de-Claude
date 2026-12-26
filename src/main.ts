@@ -47,7 +47,7 @@ import { SEARCH_HISTORY } from './search-history.ts';
 import { SAVED_PLACES, recentOf, recentShortcuts, type RecentShortcut } from './saved-places.ts';
 import * as addonsPage from './extensions/addons-page.ts';
 import { startExtensions } from './extensions/runtime.ts';
-import { resumable } from './resume.ts';
+import { needsFrame, resumable } from './resume.ts';
 declare global { interface Window { map: maplibregl.Map; showDestinationJourney: typeof tripEnds.showDestinationJourney } }
 type CapGlobal = { Capacitor?: { isNativePlatform?(): boolean; Plugins?: { AppBridge?: { shortcuts?(o: { items: RecentShortcut[] }): Promise<unknown> } } } };
 Object.assign(window, { map, showDestinationJourney: tripEnds.showDestinationJourney });
@@ -225,8 +225,8 @@ LAYERS.readAddress(10, (url) => {
 window.__openAppLink = (h: string) => { if (h && h !== '#') (([shortcutHash, shortcutAt] = ['', 0]), LAYERS.replaceAddress(h.startsWith('#') ? h : '#' + h)); };
 const look13 = lookIs13();
 keepLookSettings(look13);
-if (look13) void startFrame();
-LAYERS.start(resumedLayers(), look13 ? undefined : home.start(), look13 ? LAYERS_OF_OLD : LAYERS_OF_13);
+const frame = look13 ? startFrame() : null, openLayers = () => LAYERS.start(resumedLayers(), look13 ? undefined : home.start(), look13 ? LAYERS_OF_OLD : LAYERS_OF_13);
+frame && needsFrame(history.state) ? void frame.then(openLayers) : openLayers();
 startResume();
 // The last step: without it src/inline/start-guard.ts says that the page could not start.
 root.setAttribute('data-started', '');

@@ -18,6 +18,8 @@ import * as strip from './strip.ts';
 import * as trip from './trip.ts';
 const root = document.documentElement, body = document.body, SIDEBAR_KEY = textKey('look-sidebar');
 export function start() {
+  // (nothing translates what belongs to a canvas)
+  window.APP_LANG?.say('Map', (t) => map.getCanvas().setAttribute('aria-label', t));
   startPages();
   const sideMenu = menu.start(tap, tell), locate = document.getElementById('locateBtn')!;
   const menuBtn = kBtn('look-round look-glass look-menu-btn', 'Menu', () => (currentSize() !== 'desktop' ? sideMenu.open() : side === 'narrow' ? sideMenu.hold() : fold(!folded)), icon('menu', 24));
