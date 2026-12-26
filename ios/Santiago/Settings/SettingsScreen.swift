@@ -276,6 +276,10 @@ struct SettingsScreen: View {
             SetSwitch(WebIcon.Settings.buildingsIn3D, Text("Buildings in 3D"),
                       note: Text("Every building with its real roof when the map is tilted (swisstopo). Loads less with the data saver on, and while the map follows a ride: about 1.5 MB a km in a city."),
                       isOn: s.buildings3d)
+            // (the app's own: the map in 3D went off by itself, and this alone brings it back)
+            if let fall = app.map.fall {
+                SetSwitch(WebIcon.K.cube.on(Palette.navy), Text("Map in 3D"), note: note(of: fall), isOn: Binding { false } set: { _ in app.map.allow3D() })
+            }
             SetSwitch(WebIcon.Settings.turnTheMapWithTwoFingers, Text("Turn the map with two fingers"),
                       note: Text("Twist two fingers to turn the map; pinching only zooms. Off: two fingers never turn it."), isOn: s.twoFingerTurn)
             SetSwitch(WebIcon.Settings.experimentalAlternativeSettings, Text("Experimental alternative settings"),
@@ -283,6 +287,13 @@ struct SettingsScreen: View {
                       isOn: s.alternativeSettings)
             SetSwitch(WebIcon.Settings.vibrateBeforeYourStop.on(Palette.navy), Text("Haptic feedback"),
                       note: Text("A light tap when you choose or change something. The vibration before your stop has its own switch."), isOn: s.haptics)
+        }
+    }
+
+    private func note(of fall: WorldDiary.Fall) -> Text {
+        switch fall {
+        case .ended: Text("Off because the app closed unexpectedly while the map was in 3D. You can switch it on again.")
+        case .slow: Text("Off because the map did not run smoothly in 3D on this iPhone. You can switch it on again.")
         }
     }
 
