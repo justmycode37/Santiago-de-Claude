@@ -4,6 +4,8 @@
   probe.style.cssText = 'position:fixed;left:-200px;top:0;visibility:hidden;pointer-events:none;font-size:16px';
   probe.textContent = '0';
   const set = () => {
+    // (the new look's letters follow the browser's own size, the old look's only a zoom of all text)
+    if (root.dataset.look !== undefined) probe.style.fontSize = '1rem';
     const f = parseFloat(getComputedStyle(probe).fontSize) / 16;
     const tz = f > 0 && isFinite(f) ? Math.round(f * 100) / 100 : 1;
     if (root.style.getPropertyValue('--tz') !== String(tz)) root.style.setProperty('--tz', String(tz));
