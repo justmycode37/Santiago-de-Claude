@@ -30,6 +30,8 @@ loaded (`src/inline/look.ts` sets `<html data-look="13">` and adds `shell.css`; 
   18, 20, 22, 24, 26, 28, 30). The curve lies within 0.1 px on the iPhone's; without `corner-shape` it is the plain radius.
   Capsules and circles keep their `border-radius`.
 - **Type**: `font: 600 var(--type-20);` gives the iPhone's size and line height (34, 28, 22, 20, 17, 15, 13, 12).
+- **Keys** on a desktop (`keys.ts`): 1, 2, 3 for the pages, `/` for the search; on a card of Now (`now-cards.ts`) P pins it, Delete
+  or Backspace removes it.
 - **Greys**: `--l-tile`, `--l-quiet`, `--l-chosen`, `--l-line`, `--l-small` (second text), `--l-faint` (third), `--l-fill`,
   `--l-fill-soft`. Red `--l-alert` and orange `--l-warn` only for late, cancelled, tight.
 - **Symbols**: `src/shell/icons.ts`, drawn for the web. Apple's own may not be used here.
@@ -49,6 +51,22 @@ Each page's file has one entry, `start(host)`, called once by the frame; `strip`
 well. A piece with its own stylesheet loads it from that entry, and puts `:root[data-look]` before every rule.
 
 `explore/` is made by `node tools/explore-from-ios.mts` (macOS) from the iPhone app's lists and photos; how the page works: [explore.md](explore.md).
+
+## A journey, and following it
+
+The app's own sheet, engine and steps (`src/app/sheet*.ts`) with another head, foot and place. They meet in one object,
+`TRIP.look` (`src/shell/trip-seam.ts`), which is empty without the switch.
+
+- **To open one**: `openJourney(journey, from)` in `src/shell/trip.ts`, from the list (`'timetable'`) or from Now (`'now'`):
+  Back leads there again. It is a layer like the rest (`src/layers.ts`), so a reload and the browser's Back keep it.
+- **`data-trip` on `<html>`**: `page` (phone and in between: a page of its own with Back and "Show on the map"), `open`
+  (half a sheet over the map, or the desktop's column), `follow`.
+- **Followed**: the trip on one line at the top, below it what to do now, below that the whole journey, which goes along
+  until a finger moves it and again half a minute later. The half sheet is the lowest (`trip-heights.ts`).
+- **The foot** (`trip-foot.ts`): one filled button with what to do next, the rest as round ones and under •••.
+- **On the map** (`src/app/route13.ts`): the same layers, calmer: rides without a dark outline, walks as grey dots, below
+  the ground too (`xray.ts`); lines without a colour of their own are petrol (`lineColor`).
+- **Sizes** are the iPhone's: 54 px for the time, 40 px for the strip with its middle at 14, a line of 10 px.
 
 ## Now
 

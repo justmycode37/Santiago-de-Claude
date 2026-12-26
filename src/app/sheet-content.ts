@@ -45,6 +45,7 @@ import * as reminders from './trip-reminders.ts';
 import { speedOf } from '../gps-filter.ts';
 import { AlertSeverity, Mode, WalkKind, type ChangeStop, type Line, type OtherWay, type StopCall, type Trip } from '../kante-api.ts';
 import { LAYERS } from '../layers.ts';
+import { TRIP } from '../shell/trip-seam.ts';
 
 type Kid = Node | string | false | null | undefined;
 type Kids = Kid | Kids[];
@@ -634,7 +635,7 @@ function buildHead(): HTMLDivElement {
   const endEl = (...items: (HTMLElement | null | undefined)[]) => ((g) => (g.length > 1 ? [sp('jhead-end', ...g)] : g))(items.filter((x): x is HTMLElement => !!x));
   if (now > end + 120000) act.append(actSpan('gone', 'This journey has ended'));
   else if (lp?.kind === 'off') act.append(actSpan('late', lp.parts), ...endEl(withAct(kBtn('pill-btn small', null, replan, kIcon('refresh', 16), 'Replan'), 'replan'), bell));
-  else if (lp && (lp.kind === 'gps' || (lp.kind === 'est' && (rideNow || following))))
+  else if (lp && !(TRIP.look && !following && !lp.alight && now < start) && (lp.kind === 'gps' || (lp.kind === 'est' && (rideNow || following))))
     act.append(actSpan(lp.alight ? 'alight' : '', lp.parts),
       ...endEl(lp.rest && lp.restLevel !== 'ok' ? sp('jhead-rest' + (lp.restLevel ? ' hurry-' + lp.restLevel : ''), lp.rest) : null, bell));
   else {
@@ -650,6 +651,7 @@ function buildHead(): HTMLDivElement {
   }
   if (act.childNodes.length) head.append(act);
   if (stale) head.append(dv('jhead-stale', stale));
+  TRIP.look?.head(head, { following, start, end, now, ended: now > end + 120000, trouble: lp?.kind === 'off', arrived: !!tracking.track?.arrived });
   return head;
 }
 // The lock screen says the line as the page shows it, translated: read once the page has it and its translator (a MutationObserver) has been.
@@ -809,7 +811,7 @@ function meetLine(s: JourneyRide): Kid[] {
   const m = meetingOf(journey.conn), i = m ? s.legs.findIndex((l) => l.tripId === m.tripId) : -1;
   return i < 0 ? [] : [qLine(false, 'join', sp(null, 'Together from'), nameSpan(m!.stop), bold(fmtTime(m!.at)))];
 }
-const canJoin = () => !!journey.conn && (!journey.join || journey.join.asking) && !journey.via && journey.steps.some((st) => st.type === 'ride') && journeyEnd() > nowMs() && !isFollowing();
+export const canJoin = () => !!journey.conn && (!journey.join || journey.join.asking) && !journey.via && journey.steps.some((st) => st.type === 'ride') && journeyEnd() > nowMs() && !isFollowing();
 const joinBtn = (cls = 'pill-btn') => kBtn(cls, null, joinTrip, kIcon('join', 18), 'Join this trip');
 function rideBlock(st: JourneyRideStep, i: number) {
   const s = st.s, j = s.line, mode = modeOf(j.category), list = s.stops;
@@ -911,6 +913,7 @@ function buildBody() {
     });
     const row = st.type === 'ride' ? rideBlock(st, i)
       : st.type === 'change' && ladderOf(st).length ? ladder(st, i) : st.type === 'walk' || st.type === 'change' ? walkBlock(st, i) : null;
+    if (row && TRIP.look) row.dataset.at = String(i);
     tl.append(...viaRows('before'), row ?? '', ...viaRows('after'));
   });
   const last = journey.steps.findLast((st) => st.type !== 'arrive');
@@ -970,7 +973,7 @@ function renderBody(): void {
   owed = false;
   if (!sheet.focus) jBody.style.paddingBottom = '';
   const sc = sheetDetent === 'full' ? journeyEl : jBody, top = sc.scrollTop, content = shown || dv('sheet-content');
-  if (!options) content.replaceChildren(buildBody());
+  if (!options) (content.replaceChildren(buildBody()), TRIP.look?.body(content));
   else if (!updateItems(content, [...buildBody().children], options) && options === bodyFor && shown) return;
   if (!content.isConnected) jBody.append(content);
   sc.scrollTop = options && options !== bodyFor ? 0 : top;
@@ -982,6 +985,7 @@ export function renderFoot() {
     jBody.querySelector('.trip-extras')?.remove();
     return ((ticketFoot = null), jFoot.replaceChildren());
   }
+  if (TRIP.look) return ((ticketFoot = null), TRIP.look.foot());
   const trackingOn = SETTINGS.prefs().fareTracking, following = isFollowing(), slots = SLOTS.version, via = KANTE.has('via') && !journey.via?.next && (journey.via ? 'Change the via stop' : 'Add a via stop');
   if (ticketFoot?.conn === journey.conn && ticketFoot.tracking === trackingOn
     && ticketFoot.following === following && ticketFoot.slots === slots && ticketFoot.via === via && ticketFoot.bar.isConnected) return refreshSave();
