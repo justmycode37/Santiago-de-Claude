@@ -7,7 +7,7 @@ import { LegSchema, PlanResponseSchema, RideLegSchema } from '../src/gen/kante/v
 import { DEFAULT_PREFS as SKI_PREFS, skiRouteOptions, type SkiArea } from '../src/extensions/ski/route.ts';
 import { DEFAULT_PREFS as MTB_PREFS, mtbRouteOptions, type MtbArea } from '../src/extensions/mtb/route.ts';
 import { placeWords } from '../src/station-route.ts';
-import { SRC_URL, check, fakeModule, finish, group, loadMod, loadStation, namesKept, nothing } from './test-util.mts';
+import { SRC_URL, check, finish, group, loadMod, loadStation, namesKept, nothing } from './test-util.mts';
 import { fromSwiss, nextDay, swissDate } from '../src/swiss-time.ts';
 import { FEl, setupTranslateDom, type FNode } from './test_translate_sweep.mts';
 import { installSheetMocks, mkQuay, mkWalkLeg, type PointInit } from './test_translate_names.mts';
@@ -41,6 +41,7 @@ const { journeyEl } = installSheetMocks(body, el, {
     renderJourney: nothing, retryJourney: nothing, startJourney: nothing, tripKey: () => '', updatePillTimes: nothing, updateProgress: nothing },
   'ride-detect.ts': { RIDE_DETECT: { rank: () => ({ ranked: [], pace: 'still' }), recentFixes: () => [], headingOf: () => null, snapshot: () => null } },
   '../layers.ts': { LAYERS: { kind: () => ({ isOpen: () => false, open: nothing, opened: nothing, close: nothing, closed: nothing }), top: () => '', onChange: () => nothing } },
+  '../lazy.ts': { LoadError: Error, load: () => new Promise(nothing), reloadNote: () => '' }, // (this page has no list of the bundle's files)
   '../toast.ts': { showToast: (t: unknown) => (toasts.push(t), 0), hideToast: nothing, appSettingsAction: () => null },
   '../engine.ts': { KANTE: { base: '', available: () => true, has: () => true, uicOf: () => null, failure: () => null, plan, walk: () => new Promise(nothing) } },
   '../station3d.ts': { Station3D: { loadData: () => Promise.resolve({}), preload: nothing, setUser: nothing, has: () => null, on: () => nothing, open: nothing, close: nothing },
@@ -346,7 +347,6 @@ none('the 3D station layout');
 
 section('the 3D view opened: named by its station, as written');
 (globalThis as Record<string, unknown>).STATION3D = { zqx: { name: STATION, levels: [] } };
-fakeModule('../lazy.ts', { load: () => new Promise(nothing), reloadNote: () => '' });
 const SV: {
   StationView: { open(o: object): void }; stopTile(s: object, same: boolean): unknown[]; fromOption(k: string, name: string): FEl;
 } = await loadMod('station-view.ts', SRC_URL);

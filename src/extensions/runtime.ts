@@ -104,6 +104,7 @@ export function startExtensions(firstView: Promise<void>): void {
     LAYERS.of('settings').close();
     LAYERS.openAddress(hash);
   });
+  addEventListener('online', () => void EXTENSIONS.online());
   EXTENSIONS_KEY.onChange((elsewhere) => { if (elsewhere) EXTENSIONS.sync(); });
   startWhen({
     asked: askedFor(location.hash, location.search, history.state), firstView, target: window,

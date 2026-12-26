@@ -342,6 +342,17 @@ if (isEntry(import.meta.url)) {
     return ['Not on its way yet: starts from', 'Not on its way yet: starts from its first stop', 'at {1}'].filter((k) => !d[k]).map((k) => `${l}: ${k}`);
   });
   check(!missing.length, `…and in French and Italian (${missing.join(', ') || 'all there'})`);
+  // Without a connection Google can't be asked; and it got these settings wrong ("J'aime votre appareil").
+  const code = (dir: string): string[] => fs.readdirSync(new URL(dir, SRC_URL)).filter((f) => f.endsWith('.ts')).map((f) => fs.readFileSync(new URL(dir + f, SRC_URL), 'utf8'));
+  const html = fs.readFileSync(new URL('../index.html', SRC_URL), 'utf8');
+  const own = [...['app/', './'].flatMap(code).flatMap((c) => [...c.matchAll(/'(No connection[.:] [^']+)'/g)].map((m) => m[1])),
+    ...['Journeys', 'Departures'].map((s) => `No connection. ${s} load once you're back online.`), 'Stops and addresses could not be loaded.', 'Offline · check times at the stop',
+    ...[...html.matchAll(/<option value="(?:system|light|dark)">([^<]+)<|id="setBuzz[TD]">([^<]+)</g)].map((m) => m[1] ?? m[2])];
+  const lacking = ['de', 'fr', 'it'].flatMap((l) => {
+    const d = JSON.parse(fs.readFileSync(new URL(`../src/i18n/${l}.json`, import.meta.url), 'utf8')) as Record<string, string>;
+    return own.filter((k) => !d[k]).map((k) => `${l}: ${k}`);
+  });
+  check(own.length === 12 && !lacking.length, `what shows without a connection, dark mode and the vibration: in the app's own words (${own.length}; ${lacking.join(', ') || 'all there'})`);
   noName('the vehicle followed', [VEHICLE, FIRST, BOARD]);
   VF.stopFollowing();
   group("4. a place on show: the search card's trip button");

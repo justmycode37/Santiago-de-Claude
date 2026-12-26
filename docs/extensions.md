@@ -50,6 +50,10 @@ src/extensions/
   added; off runs it all in reverse order, aborts `ctx.signal`, and anything registered after that (an `activate()`
   still awaiting something) is undone at once. An add-on that throws in `activate()` is undone the same way and shows
   "failed" with Try again.
+- **Without a connection**: one that failed for lack of a connection (its code, or a file it starts with: a `LoadError`
+  with `failure: 'offline'`, `src/lazy.ts`) starts by itself on the page's `online` event (`online()` of the host), one try each time
+  the connection comes back. Any other failure waits for Try again or the next start. Ski areas started without its
+  `ski/maps.json` asks for it again then too.
 - **"Get" downloads** the add-on's code (through `load()`, `src/lazy.ts`: every file of its chunk) and the files of its
   manifest's `assets`. While it is installed and on it starts at every start-up, after the page's own parts
   (`startExtensions()` in `main.ts`): data `scripts` run once, `styles` are linked while it is on. Its code and its

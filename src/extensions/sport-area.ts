@@ -18,6 +18,7 @@ import { attrs, dropMap, mapOn, section, switchRow, type ExtensionContext } from
 import { fromSwiss, swissDate, swissDayLabel, swissHm } from '../swiss-time.ts';
 import type { JourneyEnd, JourneyTrip } from './slots.ts';
 import { LAYERS, type Layer } from '../layers.ts';
+import { LoadError } from '../lazy.ts';
 import { planLayer } from '../app/journey-nav.ts';
 import { viasKept, viasOf } from '../shared-journey.ts';
 import type { Fix } from '../gps-filter.ts';
@@ -700,9 +701,11 @@ export async function activateSportArea<A extends BaseArea, R extends BaseRoute>
     loading.clear();
   });
   ensure();
-  const res = await fetch(atUrl(`${id}/areas.json`), { cache: 'no-cache', signal: sig });
-  if (!res.ok) throw new Error(`${id}/areas.json: HTTP ${res.status}`);
-  areas = await res.json();
+  const list = `${id}/areas.json`;
+  areas = await fetch(atUrl(list), { cache: 'no-cache', signal: sig }).then((r) => {
+    if (!r.ok) throw new Error(`${list}: HTTP ${r.status}`);
+    return r.json();
+  }).catch((e) => { throw e instanceof TypeError ? new LoadError(`Could not load ${list}`, 'offline') : e; }); // (fetch's word for no connection)
   await cfg.onInit?.(ctx, api);
   if (sig.aborted) return;
   showAreasInView();
