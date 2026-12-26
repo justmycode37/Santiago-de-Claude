@@ -95,6 +95,7 @@ struct MapHostTests {
         #expect(m.hasPendingMoves)
 
         let h = m.hostView()
+        defer { h.close() }
         let container = UIView(frame: CGRect(x: 0, y: 0, width: 393, height: 852))
         h.view.frame = container.bounds
         container.addSubview(h.view)
