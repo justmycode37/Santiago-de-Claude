@@ -12,8 +12,8 @@ console.log('1. The dictionaries');
 LANGS.forEach((l, i) => {
   const keys = [...raw[i].matchAll(/^\s*("(?:[^"\\]|\\.)*"):/gm)].map((m) => m[1]), twice = keys.filter((k, n) => keys.indexOf(k) !== n);
   ok(`${l}: every key once`, twice.length === 0, twice);
-  const alone = Object.keys(own[i]).filter((k) => k.startsWith('13:') && !(k.slice(3) in own[i]));
-  ok(`${l}: a word of the new look only ("13:") has one for the old look too`, alone.length === 0, alone);
+  const alone = Object.keys(own[i]).filter((k) => k.startsWith('look:') && !(k.slice(5) in own[i]));
+  ok(`${l}: a word of the new look only ("look:") has one for the old look too`, alone.length === 0, alone);
   const lost = Object.entries(own[i]).filter(([k, t]) => /\{[a-g]\}/.test(k) && slots(k) !== slots(t)).map(([k]) => k);
   ok(`${l}: what stands around a name keeps the name`, lost.length === 0, lost);
 });
@@ -21,7 +21,7 @@ const framed = own.map((o) => Object.keys(o).filter((k) => /\{[a-g]\}/.test(k)).
 ok('what stands around a name is there in all three languages', framed.every((f) => f.join('\n') === framed[0].join('\n')), framed[0].filter((k) => !framed.every((f) => f.includes(k))));
 
 console.log('2. Put together from parts');
-const say = LANGS.map((l, i) => phrases(new Map(Object.entries(own[i]).sort(([a]) => (a.startsWith('13:') ? 1 : -1)).map(([k, t]) => [k.replace(/^13:/, ''), t])), l));
+const say = LANGS.map((l, i) => phrases(new Map(Object.entries(own[i]).sort(([a]) => (a.startsWith('look:') ? 1 : -1)).map(([k, t]) => [k.replace(/^look:/, ''), t])), l));
 const says = (en: string, ...want: (string | null)[]) => ((got) => ok(en, JSON.stringify(got) === JSON.stringify(want), got))(say.map((s) => s(en)));
 says('Change to Platform 7, 3 min, 90 m, 12 steps down. Show on map', 'Umsteigen auf Gleis 7, 3 min, 90 m, 12 Stufen hinunter. Auf Karte zeigen', 'Correspondance : voie 7, 3 min, 90 m, 12 marches à descendre. Afficher sur la carte', 'Cambio: binario 7, 3 min, 90 m, 12 gradini in discesa. Mostra sulla mappa');
 says('Walk to Platform 3 A–C', 'Zu Gleis 3 A–C gehen', 'Aller à la voie 3 A–C', 'Andare al binario 3 A–C');

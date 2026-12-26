@@ -163,9 +163,9 @@ function loadOwn() {
   }).catch(() => null)
     .then((o: Record<string, string> | null) => {
       if (lang !== want || ownLoading !== p) return;
-      // (a word the new look has as the iPhone app says it, with "13:" before its key; the old look keeps its own)
-      const all = Object.entries(o || {}), is13 = ([k]: [string, string]) => k.startsWith('13:');
-      [own, composed, ownLoading, ownFailed] = [new Map([...all.filter((e) => !is13(e)), ...(isNew ? all.filter(is13).map(([k, t]): [string, string] => [k.slice(3), t]) : [])]), null, null, !o];
+      // (a word the new look has as the iPhone app says it, with "look:" before its key; the old look keeps its own)
+      const all = Object.entries(o || {}), isLook = ([k]: [string, string]) => k.startsWith('look:');
+      [own, composed, ownLoading, ownFailed] = [new Map([...all.filter((e) => !isLook(e)), ...(isNew ? all.filter(isLook).map(([k, t]): [string, string] => [k.slice(5), t]) : [])]), null, null, !o];
       if (ownFailed) setFailed(true);
       else kept.splice(0).forEach((again) => again());
     });

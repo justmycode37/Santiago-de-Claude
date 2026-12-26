@@ -175,7 +175,7 @@ which is in all three files, and leaves that line as it is:
   `"{a} is cancelled."`. Numbers keep `{1}`. `src/phrases.ts` puts longer texts together from what is there ("Change to
   Platform 7, 3 min, 12 steps down. Show on map", the walking directions, days, a place with its canton) and leaves a text
   alone when one of its parts has no words, so nothing is half translated.
-- **A key that starts with `13:`** is the iPhone app's word where the old look says something else (`"13:Add-ons"`); it counts
+- **A key that starts with `look:`** is the iPhone app's word where the old look says something else (`"look:Add-ons"`); it counts
   in the new look only and needs the plain key too.
 - `tools/test_look_texts.mts` checks all of this: every key once, no name lost, parts put together in three languages.
 
