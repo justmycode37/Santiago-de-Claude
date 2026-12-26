@@ -20,6 +20,8 @@ SAME, IN_LINE = 0.8, 4.0
 ROPES = ("suspension", "cable-stayed")
 # Metres of length from which on a bridge has its piers in the file, or that it has none: a shorter one spans from end to end.
 WANTS = 22
+# The widest opening of a bridge without an arch or ropes in the country, and a little: the Biaschina viaduct has 160 m.
+WIDEST = 170
 
 
 class Carriers:
@@ -401,10 +403,10 @@ def _filled(mine, lent, long, fill, crosses, span, word, high, over, s, fact):
         a = float(starts[np.argmax([np.interp(np.linspace(x, x + wide, 9), s, over).mean() for x in starts])])
         some = [x for x in (a, a + wide) if min(abs(x - y) for y in at_) > 5]
         more, at_ = more + some, sorted(at_ + some)
-    worked = []
-    for a, b in zip(at_, at_[1:]):
+    worked, main = [], main_spans(np.diff(at_)) if own and not more and word != "arch" and word not in ROPES else ()
+    for k, (a, b) in enumerate(zip(at_, at_[1:])):
         there = [x for x in lent if a + 3 < x < b - 3]
-        if own and (b - a <= at_most(a, b) or is_arch(a, b) or n and len(at_) > n): continue
+        if own and (k in main or b - a <= at_most(a, b) or is_arch(a, b) or n and len(at_) > n): continue
         # First those in line with the deck beside it, then the usual ones.
         inner = [a, *there, b]
         more += there
@@ -422,6 +424,19 @@ def widest(gaps, span, word, high, fact):
     # (a wide one between two that are alike is how such a bridge is built)
     main = float(gaps[1]) + 1 if len(gaps) == 3 and abs(gaps[0] - gaps[2]) < 0.15 * max(gaps[0], gaps[2]) and max(gaps[0], gaps[2]) < gaps[1] < 3 * min(gaps[0], gaps[2]) else 0.0
     return max(main, *((2.2 * middle, 1.6 * span) if word == "arch" else (60.0, 2.2 * middle, 1.6 * high))), middle
+
+
+def main_spans(gaps):
+    """Which openings between measured piers are as wide as they are because the bridge is built so, and lack none: over a river or a valley the spans grow towards the widest (Biaschina 140, 160, 140 m; Johanniterbrücke in Basel 61, 137, 77 m).
+    One twice as wide as all the others, which are alike, is one where the survey lacks a pier.
+    - Parameters: gaps: metres, from the land to the land
+    - Returns: their numbers"""
+    out = set()
+    for k in range(1, len(gaps) - 1):
+        beside, others = (gaps[k - 1], gaps[k + 1]), [*gaps[:k - 1], *gaps[k + 2:]]
+        if gaps[k] > WIDEST or min(beside) < 0.4 * gaps[k] or max(beside) > 1.5 * gaps[k] or others and min(beside) < 1.25 * float(np.median(others)): continue
+        out |= {k, *(n for n in (k - 1, k + 1) if gaps[n] <= 1.2 * gaps[k])}
+    return out
 
 
 def as_wide(span):
