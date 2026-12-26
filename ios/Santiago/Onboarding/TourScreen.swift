@@ -158,6 +158,19 @@ struct TourScreen: View {
     #if DEBUG
     /// Each page for as long as one looks at it, with the slide along the tabs.
     private func playThrough() async {
+        if TourMeter.now?.isSearchOnly == true {
+            for time in ["first", "second"] {
+                TourMeter.now?.begin("hello before it") { place.now }
+                try? await Task.sleep(for: .seconds(3))
+                TourMeter.now?.begin("search, " + time) { place.now }
+                step(1)
+                try? await Task.sleep(for: .seconds(4.5))
+                TourMeter.now?.end()
+                step(-1)
+            }
+            TourMeter.now?.finish()
+            return
+        }
         for p in pages {
             TourMeter.now?.begin(p.rawValue) { place.now }
             func wait(_ s: Double) async { try? await Task.sleep(for: .seconds(s)) }
@@ -188,6 +201,10 @@ struct TourScreen: View {
     }
 
     private func turned(_ to: TourPage) {
+        #if DEBUG
+        let start = CACurrentMediaTime()
+        defer { TourMeter.note("turned", since: start) }
+        #endif
         film?.show(to)
         // (what the next page rests on)
         let isDark = scheme == .dark

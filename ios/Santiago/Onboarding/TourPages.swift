@@ -49,44 +49,47 @@ struct TourHello: View {
     }
 }
 
-/// "Where to?" fills itself, and the journeys come in: the app's own rows, with real trains (`TourTrips`).
+/// "Where to?" fills itself, and the journeys come in: the app's own rows, with real trains (`TourTrips`). They are laid while the page before is still on show, one after the
+/// other: to build one takes a while, and here something moves.
 struct TourSearch: View {
     /// It is the page on show.
     let isOn: Bool
     @Environment(\.accessibilityReduceMotion) private var still
     @State private var typed = 0
     @State private var shown = 0
+    @State private var laid = 0
     @State private var rows: [JourneyRowModel] = []
+    /// The minute they were made for: they say how long it is until they leave.
+    @State private var minute = 0
     private static let word = TourTrips.there.name
 
     var body: some View {
         VStack(spacing: 0) {
             TourTitle(title: "Say where to.")
-            ViewThatFits(in: .vertical) {
-                ForEach([3, 2, 1], id: \.self) { list($0) }
-                Color.clear
-            }
-            .frame(maxHeight: .infinity, alignment: .bottom)
+            TourRows(rows: rows, minute: minute, laid: laid, shown: shown, still: still)
+                .equatable()
+                .frame(maxHeight: .infinity, alignment: .bottom)
+                .clipped()
             field
         }
         .allowsHitTesting(false)
         .accessibilityElement(children: .combine)
+        .task {
+            // (not in the moments in which the tour comes in)
+            guard (try? await Task.sleep(for: .milliseconds(isOn ? 0 : 900))) != nil else { return }
+            make()
+            while laid < rows.count {
+                laid += 1
+                guard (try? await Task.sleep(for: .milliseconds(120))) != nil else { return }
+            }
+        }
         .task(id: isOn) { if isOn { await play() } }
     }
 
-    private func list(_ n: Int) -> some View {
-        VStack(spacing: 10) {
-            ForEach(Array(rows.prefix(n).enumerated()), id: \.element.id) { i, row in
-                VStack(alignment: .leading, spacing: 10) {
-                    // (late in the day the next ones are tomorrow's)
-                    if let day = row.day { Text(verbatim: day).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary) }
-                    JourneyRow(row: row)
-                }
-                .opacity(shown > i ? 1 : 0).offset(y: shown > i || still ? 0 : 26)
-            }
-        }
-        .padding(.horizontal, 16)
-        .padding(.top, 16)
+    private func make() {
+        let now = AppClock.now
+        minute = Int(now.timeIntervalSince1970 / 60)
+        rows = JourneyListModel.rows(TourTrips.journeys(now: now).map { JourneyTimeline($0, destination: Self.word, via: nil, extraMin: 0) }, SheetContext(now: now.timeIntervalSince1970)).rows
     }
 
     private var field: some View {
@@ -108,21 +111,83 @@ struct TourSearch: View {
 
     /// Once: it types, and the journeys come one after the other.
     private func play() async {
-        if rows.isEmpty {
-            let now = AppClock.now
-            rows = JourneyListModel.rows(TourTrips.journeys(now: now).map { JourneyTimeline($0, destination: Self.word, via: nil, extraMin: 0) }, SheetContext(now: now.timeIntervalSince1970)).rows
-        }
         guard shown == 0 else { return }
-        if still { (typed, shown) = (Self.word.count, rows.count); return }
-        guard (try? await Task.sleep(for: .milliseconds(500))) != nil else { return }
-        while typed < Self.word.count {
-            typed += 1
-            guard (try? await Task.sleep(for: .milliseconds(typed == 1 ? 190 : 105))) != nil else { return }
+        if !rows.isEmpty, minute != Int(AppClock.now.timeIntervalSince1970 / 60) { make() }
+        if !still {
+            guard (try? await Task.sleep(for: .milliseconds(500))) != nil else { return }
+            while typed < Self.word.count {
+                typed += 1
+                guard (try? await Task.sleep(for: .milliseconds(typed == 1 ? 190 : 105))) != nil else { return }
+            }
+            guard (try? await Task.sleep(for: .milliseconds(250))) != nil else { return }
         }
-        guard (try? await Task.sleep(for: .milliseconds(250))) != nil else { return }
+        typed = Self.word.count
+        // (whoever was here at once has them in a moment)
+        while rows.isEmpty || laid < rows.count { guard (try? await Task.sleep(for: .milliseconds(50))) != nil else { return } }
+        if still { shown = rows.count; return }
         for i in rows.indices {
             withAnimation(.smooth(duration: 0.5)) { shown = i + 1 }
             guard (try? await Task.sleep(for: .milliseconds(140))) != nil else { shown = rows.count; return }
+        }
+    }
+}
+
+/// The journeys of the page, as many as there is room for. Not drawn again with each letter that is typed.
+private struct TourRows: View, Equatable {
+    let rows: [JourneyRowModel], minute: Int, laid: Int, shown: Int, still: Bool
+
+    nonisolated static func == (a: Self, b: Self) -> Bool { (a.minute, a.laid, a.shown, a.still, a.rows.count) == (b.minute, b.laid, b.shown, b.still, b.rows.count) }
+
+    var body: some View {
+        WhatFits(spacing: 10) {
+            ForEach(Array(rows.prefix(laid).enumerated()), id: \.element.id) { i, row in
+                Row(row: row, minute: minute).equatable()
+                    .opacity(shown > i ? 1 : 0).offset(y: shown > i || still ? 0 : 26)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 16)
+    }
+
+    private struct Row: View, Equatable {
+        let row: JourneyRowModel, minute: Int
+
+        nonisolated static func == (a: Self, b: Self) -> Bool { a.row.id == b.row.id && a.minute == b.minute }
+
+        var body: some View {
+            VStack(alignment: .leading, spacing: 10) {
+                // (late in the day the next ones are tomorrow's)
+                if let day = row.day { Text(verbatim: day).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary) }
+                JourneyRow(row: row)
+            }
+        }
+    }
+}
+
+/// One below the other, from the first on, as many as the height has room for; the others lie far below, out of sight. (`ViewThatFits` would build them once for each number.)
+private struct WhatFits: Layout {
+    let spacing: CGFloat
+
+    /// Where each that fits begins, and how high they are together.
+    private func lay(_ width: CGFloat?, _ height: CGFloat?, _ views: Subviews) -> (tops: [CGFloat], height: CGFloat) {
+        var tops: [CGFloat] = [], end: CGFloat = 0
+        for v in views {
+            let top = tops.isEmpty ? 0 : end + spacing, bottom = top + v.sizeThatFits(ProposedViewSize(width: width, height: nil)).height
+            if let height, bottom > height + 0.5 { break }
+            tops.append(top)
+            end = bottom
+        }
+        return (tops, end)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        CGSize(width: proposal.width ?? 320, height: lay(proposal.width, proposal.height, subviews).height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let tops = lay(bounds.width, bounds.height, subviews).tops
+        for (i, v) in subviews.enumerated() {
+            v.place(at: CGPoint(x: bounds.minX, y: i < tops.count ? bounds.minY + tops[i] : bounds.minY + 5000), proposal: ProposedViewSize(width: bounds.width, height: nil))
         }
     }
 }

@@ -13,15 +13,19 @@ final class TourMeter: NSObject {
     private var link: CADisplayLink?
     private var place: (() -> Double)?, drawn = 0
     private weak var app: AppModel?
+    /// Only "Say where to.", come to twice.
+    private(set) var isSearchOnly = false
+    /// What was done on the page, and how long the main thread was at it.
+    private var notes: [String] = []
     /// The map's own 3D, if it has any.
     private var world: WorldRenderer? { (app?.map.hostView().world as? WorldMap)?.renderer }
     private let device = MTLCreateSystemDefaultDevice()
 
     /// - Parameter isFirst: as on the very first start, without the map before it
-    static func run(_ app: AppModel, isFirst: Bool = false) async {
+    static func run(_ app: AppModel, isFirst: Bool = false, isSearchOnly: Bool = false) async {
         let m = TourMeter()
-        (now, m.app) = (m, app)
-        if isFirst { (TourScreen.plays, app.wantsOnboarding) = (true, true); return }
+        (now, m.app, m.isSearchOnly) = (m, app, isSearchOnly)
+        if isFirst || isSearchOnly { (TourScreen.plays, app.wantsOnboarding) = (true, true); return }
         app.settings.settings.liveVehicles = false
         app.page = .map
         app.map.setCamera(center: CLLocationCoordinate2D(latitude: 47.3782, longitude: 8.5392), zoom: 15.5, heading: 0, pitch: 60, duration: 0)
@@ -40,7 +44,7 @@ final class TourMeter: NSObject {
     func begin(_ page: String, place: (() -> Double)? = nil) {
         end()
         self.place = place
-        (drawn, name, times, cpu, last, memory, graphics) = (world?.gpu.ring.frame ?? 0, page, [], [], nil, 0, 0)
+        (drawn, name, times, cpu, last, memory, graphics, notes) = (world?.gpu.ring.frame ?? 0, page, [], [], nil, 0, 0, [])
         let l = CADisplayLink(target: self, selector: #selector(tick))
         l.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
         l.add(to: .main, forMode: .common)
@@ -56,8 +60,18 @@ final class TourMeter: NSObject {
             return s.isEmpty ? "–" : String(format: "%.1f / %.1f / %.1f", s[s.count / 2], s[Int(Double(s.count - 1) * 0.95)], s.last ?? 0)
         }
         lines.append("\(name): \(times.count) frames, late \(times.count { $0 > every * 1.5 }) · \(text(times)) ms · main \(text(cpu)) · \(memory >> 20) MB, graphics \(graphics >> 20)" + (place.map { String(format: " · at %.2f", $0()) } ?? "")
-            + " · map: " + (world.map { "\($0.gpu.ring.frame - drawn) frames" } ?? "no 3D") + (app?.map.isAsleep == true ? ", asleep" : ""))
+            + longest + (notes.isEmpty ? "" : " · " + notes.joined(separator: ", ")) + " · map: " + (world.map { "\($0.gpu.ring.frame - drawn) frames" } ?? "no 3D") + (app?.map.isAsleep == true ? ", asleep" : ""))
     }
+
+    /// The three longest frames over 33 ms: when each came, how long it was, and how much of it the main thread worked.
+    private var longest: String {
+        var at = 0.0
+        let slow = zip(times, cpu).map { t, c in at += t; return (at: at, t: t, c: c) }.filter { $0.t > 0.033 }
+        return " · over 33 ms: \(slow.count)" + slow.sorted { $0.t > $1.t }.prefix(3).map { String(format: " [%.0f, main %.0f, by %.2f s]", $0.t * 1000, $0.c * 1000, $0.at) }.joined()
+    }
+
+    /// Something the page did on the main thread, by the clock.
+    static func note(_ name: String, since start: CFTimeInterval) { now?.notes.append(String(format: "%@ %.0f ms", name, (CACurrentMediaTime() - start) * 1000)) }
 
     /// The tour is over: what it was.
     func finish() {
