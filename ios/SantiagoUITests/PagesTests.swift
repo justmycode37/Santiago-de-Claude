@@ -97,17 +97,19 @@ final class PagesTests: XCTestCase {
     /// A slow finger that begins on a card of a shelf moves the shelf and opens nothing. (What is suggested comes from outside: with fewer than two
     /// cards on both shelves there is nothing to move.)
     @MainActor func testASlowFingerOnAShelfOnlyMovesIt() throws {
+        executionTimeAllowance = 360
         let app = XCUIApplication(), origin = app.coordinate(withNormalizedOffset: .zero)
         app.launchEnvironment["SANTIAGO_SCENE"] = "explore:2026-12-28T09:00"
         app.launchArguments = ["-santiago.onboarded", "YES", "-AppleLanguages", "(en)"]
         app.launch()
         let titles = ["More ideas near you", "Good for tomorrow", "For the weekend"].map { app.staticTexts[$0].firstMatch }
-        /// The cards beside each other under a title, the one in the middle of the screen first.
+        /// The cards beside each other under a title, the one in the middle of the screen first. (Only the buttons of that shelf: all of the page asked
+        /// one by one take most of a minute.)
         func cards(_ title: XCUIElement) -> [String] {
             guard title.exists else { return [] }
             let foot = title.frame.maxY, middle = app.frame.midX
-            return app.buttons.allElementsBoundByIndex.map { ($0.label, $0.frame) }.filter { $1.width > 200 && $1.height > 200 && (0...40).contains($1.minY - foot) }
-                .sorted { abs($0.1.midX - middle) < abs($1.1.midX - middle) }.map(\.0)
+            guard let row = app.scrollViews.allElementsBoundByIndex.first(where: { (0...40).contains($0.frame.minY - foot) }) else { return [] }
+            return row.buttons.allElementsBoundByIndex.map { ($0.label, $0.frame.midX) }.sorted { abs($0.1 - middle) < abs($1.1 - middle) }.map(\.0)
         }
         var shelf: XCUIElement?
         _ = until(60) { shelf = titles.first { cards($0).count > 1 }; return shelf != nil }
