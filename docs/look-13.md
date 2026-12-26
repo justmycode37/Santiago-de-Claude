@@ -171,5 +171,13 @@ which is in all three files, and leaves that line as it is:
 | The map's look | `"Photo credits"` |
 | Vehicles and landmarks | `src/app/model-*.ts`, `models-worker.ts`, `fleet.ts`, `traffic.ts`, `vehicle-track.ts`, `vehicle-meet.ts` (`docs/models-3d.md`) |
 
+- **A key with a letter in braces** says what stands around a thing that has words of its own or a name: `"Change to {a}"`,
+  `"{a} is cancelled."`. Numbers keep `{1}`. `src/phrases.ts` puts longer texts together from what is there ("Change to
+  Platform 7, 3 min, 12 steps down. Show on map", the walking directions, days, a place with its canton) and leaves a text
+  alone when one of its parts has no words, so nothing is half translated.
+- **A key that starts with `13:`** is the iPhone app's word where the old look says something else (`"13:Add-ons"`); it counts
+  in the new look only and needs the plain key too.
+- `tools/test_look_texts.mts` checks all of this: every key once, no name lost, parts put together in three languages.
+
 A text that is there already is used as it is (search the file first: a key may be there only once). Tests go into a file
 of the piece's own, `tools/test_look_<piece>.mts`, not into `tools/test_look.mts`.

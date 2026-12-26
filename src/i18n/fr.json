@@ -2940,6 +2940,8 @@
 "Shows the way there": "Montre le chemin",
 "there {1}": "arrivée {1}",
 "Photo credits": "Crédits photo",
+"Hurry: {1} min to spare": "Se dépêcher : {1} min de marge",
+"Hurry: less than {1} min to spare": "Se dépêcher : moins de {1} min de marge",
 "Fribourg": "Fribourg",
 "Jura": "Jura",
 "Neuchâtel": "Neuchâtel",
