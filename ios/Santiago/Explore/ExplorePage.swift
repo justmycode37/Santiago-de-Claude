@@ -28,15 +28,17 @@ struct ExplorePage: View {
     var body: some View {
         GeometryReader { g in
             let safe = g.safeAreaInsets, whole = CGSize(width: g.size.width, height: g.size.height + safe.top + safe.bottom), now = AppClock.now
-            let picks = gallery.picks(for: store.cover + store.later, now: now, without: Set(tileKinds.compactMap { tilePhoto($0, now)?.file }))
+            let picks = gallery.picks(for: store.cover + store.more + store.later, now: now, without: Set(tileKinds.compactMap { tilePhoto($0, now)?.file }))
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    ExploreCover(list: store.cover, picks: picks, opening: opening(now), data: store.data, isReady: store.isReady, size: CGSize(width: whole.width, height: coverHeight(whole)),
+                    ExploreCover(list: store.cover, picks: picks, opening: opening(now), data: store.data, lack: store.lack, isTodayOver: store.isTodayOver, size: CGSize(width: whole.width, height: coverHeight(whole)),
                                  clock: safe.top, foot: typeSize.isAccessibilitySize ? foot : 0, softEnd: softEnd(whole), isShown: isShown, looksAt: { store.inFront = $0 }) { app.open(.suggestion($0)) }
                         .modifier(MeetsClock(name: "cover", list: underClock, softEnd: softEnd(whole)))
                     notes.padding(.horizontal, 20).onGeometryChange(for: CGFloat.self) { $0.size.height.rounded() } action: { notesHeight = $0 }
                     tiles(now).padding(.top, notesHeight > 0 ? 16 : -Self.overlap)
-                    later(picks, whole).padding(.top, 44)
+                    // (a plain ground needs less room than a photo)
+                    shelf("More ideas near you", store.more, picks, whole, height: 280, name: "more").padding(.top, 44)
+                    shelf(store.isLaterWeekend ? "For the weekend" : "Good for tomorrow", store.later, picks, whole, height: 400, name: "later").padding(.top, 44)
                     sources.padding(.horizontal, 20).padding(.top, 28)
                 }
                 .padding(.top, -safe.top)
@@ -73,16 +75,17 @@ struct ExplorePage: View {
 
     private func opening(_ now: Date) -> ExplorePhoto? { gallery.photos.ofKind(ExploreGallery.opening(now), now, missing: gallery.shelf.missing) }
 
-    // MARK: The days to come
+    // MARK: Further down
 
-    @ViewBuilder private func later(_ picks: [String: ExplorePhotos.Pick], _ screen: CGSize) -> some View {
-        if !store.later.isEmpty {
-            let isLarge = typeSize.isAccessibilitySize, size = CGSize(width: isLarge ? screen.width - 40 : min(300, screen.width - 72), height: isLarge ? 520 : 400)
+    /// What has no photo, and the days to come: cards beside each other.
+    @ViewBuilder private func shelf(_ title: LocalizedStringKey, _ list: [Suggestion], _ picks: [String: ExplorePhotos.Pick], _ screen: CGSize, height: CGFloat, name: String) -> some View {
+        if !list.isEmpty {
+            let isLarge = typeSize.isAccessibilitySize, size = CGSize(width: isLarge ? screen.width - 40 : min(300, screen.width - 72), height: isLarge ? 520 : height)
             VStack(alignment: .leading, spacing: 14) {
-                Text(store.isLaterWeekend ? "For the weekend" : "Good for tomorrow").font(.title.bold()).padding(.horizontal, 20).accessibilityAddTraits(.isHeader)
+                Text(title).font(.title.bold()).padding(.horizontal, 20).accessibilityAddTraits(.isHeader)
                 ScrollView(.horizontal) {
                     HStack(spacing: 12) {
-                        ForEach(store.later) { s in
+                        ForEach(list) { s in
                             // (the same place on both days is two cards)
                             ExploreCard(suggestion: s, pick: picks[s.id], data: store.data, room: size.height - 36, margins: EdgeInsets(top: 18, leading: 18, bottom: 18, trailing: 18)) { app.open(.suggestion($0)) }
                                 .frame(width: size.width, height: size.height)
@@ -95,15 +98,15 @@ struct ExplorePage: View {
                 .contentMargins(.horizontal, 20, for: .scrollContent)
                 .scrollTargetBehavior(.viewAligned)
                 .scrollIndicators(.hidden)
-                .modifier(MeetsClock(name: "later", list: underClock))
+                .modifier(MeetsClock(name: name, list: underClock))
             }
-            .animation(still ? nil : .smooth, value: store.later)
+            .animation(still ? nil : .smooth, value: list)
         }
     }
 
     /// Where the suggestions come from, and whose the photos are.
     private var sources: some View {
-        let kinds = Set((store.cover + store.later).map(\.kind))
+        let kinds = Set((store.cover + store.more + store.later).map(\.kind))
         return VStack(alignment: .leading, spacing: 4) {
             if !kinds.subtracting([.event, .hike]).isEmpty { OutdoorAttribution(text: ExploreText.attribution) }
             if kinds.contains(.hike) { OutdoorAttribution(text: Wanderland.attribution) }
@@ -116,7 +119,7 @@ struct ExplorePage: View {
     }
 
     @ViewBuilder private var noteLines: some View {
-        if store.isUnanswered, !(store.today + store.later).isEmpty {
+        if store.isUnanswered, !(store.cover + store.more + store.later).isEmpty {
             Group {
                 if app.journeys.isOnline {
                     Label("How long it takes could not be updated.", systemImage: "exclamationmark.triangle")
@@ -228,6 +231,7 @@ struct ExplorePage: View {
         guard isShown else { return }
         store.turnDay(AppClock.now)
         await events.load()
+        await gallery.load() // (which have a photo decides who comes on the cover)
         #if DEBUG
         if ExploreScenes.isWaiting { store.patience = .seconds(3600) }
         #endif
@@ -241,7 +245,8 @@ struct ExplorePage: View {
             var kinds: Set<Suggestion.Kind> = [.trip]
             for (addon, kind) in [(Addon.events, Suggestion.Kind.event), (.ski, .ski), (.mtb, .bike), (.hiking, .hike)] where addons.isEnabled(addon) { kinds.insert(kind) }
             let c = ExploreStore.Circumstances(here: SportPoint(here ?? app.map.center), isPosition: here != nil, kinds: kinds, isBarrierFree: isBarrierFree, tags: Set(settings.settings.eventTags),
-                                               events: kinds.contains(.event) ? events.visible(for: settings.settings, now: now) : [], options: options)
+                                               events: kinds.contains(.event) ? events.visible(for: settings.settings, now: now) : [], options: options,
+                                               pictured: { day in gallery.photos.pictured(store.data.trips, day, shelf: gallery.shelf, isOnline: app.journeys.takesPhotos) })
             await store.update(c, now: now, openLifts: openLifts, ask: ask)
             #if DEBUG
             if let i = ExploreScenes.opens, store.cover.indices.contains(i) { ExploreScenes.opens = nil; app.open(.suggestion(store.cover[i])); return }
