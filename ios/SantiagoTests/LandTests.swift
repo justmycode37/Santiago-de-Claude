@@ -1031,6 +1031,64 @@ import Testing
         }
     }
 
+    /// A kept tile whose grid touches no triangle is damaged: no place could be found on it. And a tile whose neighbour above says nothing is written all the same, to the last point: that is the graphics chip's memory.
+    @Test func aTileThatFindsNothingLeavesNoPointUnwritten() throws {
+        let k = TileKey(13, 8530, 6232), fine = LandGrid.child(k, 1), above = try Self.sheet(k) { x, y in 300 + 40 * x + 20 * y }, sheet = try Self.sheet(fine) { x, y in 320 + 20 * x + 10 * y }
+        let none = LandVertex(x: 1, y: 2, h: 3, lean: SIMD2(4, 5), step: 77, leanAbove: SIMD2(6, 7))
+        func written(_ s: LandSheet, above: LandSheet?) -> (all: [LandVertex], steps: LandSheet.Steps) {
+            var all = [LandVertex](repeating: none, count: s.points)
+            let steps = all.withUnsafeMutableBufferPointer { s.write(to: $0.baseAddress!, above: above) }
+            return (all, steps)
+        }
+        let own = written(above, above: nil), blob = try own.all.withUnsafeBufferPointer { try LandStore.bake(above, $0.baseAddress!, own.steps, aboveLevel: 12) }
+        #expect(LandStore.unbake(k, blob) != nil)
+        var w = TileBlob.Writer()
+        for i in 0..<8 { w.add(i == 4 ? [UInt8](repeating: 0, count: blob.size(4)) : i == 5 ? [] : blob.array(i, as: UInt8.self)) }
+        let empty = try w.blob()
+        #expect(LandStore.unbake(k, empty) == nil)
+        let deaf = LandSheet(baked: k, blob: empty, low: above.low, range: above.range, parts: above.parts, points: above.points, corners: above.corners, short: above.short, squares: above.squares, lidSquares: 0, lidPoint: above.points)
+        #expect(deaf.spot(0.5, 0.5) == nil)
+        let points = try #require(LandMesh(sheet.blob)).points
+        for v in [written(sheet, above: deaf).all, written(sheet, above: nil).all] {
+            #expect(v.count == points.count && zip(v, points).allSatisfy { ($0.x, $0.y, $0.h) == ($1.x, $1.y, $1.h) && $0.lean == $1.lean && $0.step == 0 && $0.leanAbove == $1.lean })
+        }
+    }
+
+    /// While a tile is baked anew onto the one above it, that one may be baked anew itself, or the map may go: whatever stays is joined all the same.
+    @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func aTileIsJoinedWhateverHappensMeanwhile() async throws {
+        let gpu = try #require(WorldGPU(try #require(MTLCreateSystemDefaultDevice()))), bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
+        for goes in [false, true] {
+            // The finest, the one above it, and the one above that, in the order they come in; the overview's tiles stay when the map goes.
+            let fine = LandGrid.key(goes ? 9 : 14, bern), parent = LandGrid.parent(fine), over = LandGrid.parent(parent), store = LandStore()
+            func put(_ k: TileKey) async throws {
+                store.put(k, try LandMesh(QuantizedMesh(Self.tile(4, low: 500, high: 600) { _, _ in 540 }), k).blob(), gpu, now: { 1 }) {}
+                for _ in 0..<400 where store.slots[k]?.sheet == nil { try await Task.sleep(for: .milliseconds(5)) }
+                try #require(store.slots[k]?.sheet != nil)
+            }
+            var isHeld = true, waits = false
+            store.beforeJoin = { k in
+                guard k == fine else { return }
+                waits = true
+                while isHeld { try? await Task.sleep(for: .milliseconds(2)) }
+            }
+            try await put(LandGrid.key(LandTree.first, bern))
+            try await put(fine)
+            #expect(store.slots[fine]?.aboveLevel == LandTree.first)
+            try await put(parent)
+            for _ in 0..<400 where !waits { try await Task.sleep(for: .milliseconds(5)) }
+            #expect(waits && store.slots[parent]?.aboveLevel == LandTree.first)
+            if goes { store.clear(gpu) } else {
+                let was = store.slots[parent]?.serial
+                try await put(over)
+                for _ in 0..<400 where store.slots[parent]?.aboveLevel != Int(over.level) { try await Task.sleep(for: .milliseconds(5)) }
+                #expect(store.slots[parent]?.aboveLevel == Int(over.level) && store.slots[parent]?.serial != was)
+            }
+            isHeld = false
+            for _ in 0..<400 where store.isBusy { try await Task.sleep(for: .milliseconds(5)) }
+            #expect(!store.isBusy && store.slots[fine]?.aboveLevel == Int(parent.level), "\(goes ? "the map went" : "the parent was joined itself"): it is on level \(store.slots[fine]?.aboveLevel ?? -1)")
+        }
+    }
+
     /// A strip under a line in a tile is as much of a wall as the land it hangs from, on this level and on the coarser one.
     @Test func aStripIsAsMuchOfAWallAsItsLand() {
         func corner(_ x: UInt16, _ y: UInt16, _ wall: Int) -> LandVertex {

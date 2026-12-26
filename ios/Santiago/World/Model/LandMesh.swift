@@ -884,15 +884,14 @@ nonisolated extension LandSheet {
 
     /// Writes the vertices for the graphics chip and measures.
     func write(to out: UnsafeMutablePointer<LandVertex>, above: LandSheet?) -> Steps {
-        guard let above else {
-            if isBaked {
-                blob.read(2, as: LandVertex.self) { p in for i in 0..<points { let q = p[i]; out[i] = LandVertex(x: q.x, y: q.y, h: q.h, lean: q.lean, step: 0, leanAbove: q.lean) } }
-            } else {
-                blob.read(2, as: LandMesh.Point.self) { p in for i in 0..<points { let q = p[i]; out[i] = LandVertex(x: q.x, y: q.y, h: q.h, lean: q.lean, step: 0, leanAbove: q.lean) } }
-            }
-            return Steps()
+        if let above, let steps = above.finding(withLids: lidPoint < points, { write(out, above, find: $0) }) { return steps }
+        // (there is none, or no place can be found on it: whoever asked has memory to fill, and gets the tile as it is)
+        if isBaked {
+            blob.read(2, as: LandVertex.self) { p in for i in 0..<points { let q = p[i]; out[i] = LandVertex(x: q.x, y: q.y, h: q.h, lean: q.lean, step: 0, leanAbove: q.lean) } }
+        } else {
+            blob.read(2, as: LandMesh.Point.self) { p in for i in 0..<points { let q = p[i]; out[i] = LandVertex(x: q.x, y: q.y, h: q.h, lean: q.lean, step: 0, leanAbove: q.lean) } }
         }
-        return above.finding(withLids: lidPoint < points) { write(out, above, find: $0) } ?? Steps()
+        return Steps()
     }
 
     /// The coarser tile's way up at a spot, with how much of a wall it is there.

@@ -50,6 +50,8 @@ final class LandStore {
     private var pendingSheets: [TileKey: (serial: UInt64, rect: MercatorRect)] = [:]
     /// For tests: pauses warm off-main `LandSheet` attachment right before applying it to the slot.
     var beforeWarmSheetAttach: (() async -> Void)?
+    /// For tests: called when a tile was baked anew onto the one above it, before it takes its place.
+    var beforeJoin: ((TileKey) async -> Void)?
 
     private func takeSerial() -> UInt64 {
         nextSerial &+= 1
@@ -405,8 +407,8 @@ final class LandStore {
     /// so its distance-morph heights and normals match `parent`. It does not come in again (`born` stays), and goes over to its parent little by little (`joined`).
     /// Its own heights stay as they are: `version` does not grow, and nothing that stands on it has to look again.
     private func rebakeDirectChildren(of parent: LandSlot, gpu: WorldGPU, now: @escaping () -> Double, done: @escaping () -> Void) {
-        guard parent.sheet != nil, parent.key.level < LandTree.last else { return }
-        let parentLevel = Int(parent.key.level), parentSerial = parent.serial, gen = generation, shelf = gpuShelf
+        guard let parentSheet = parent.sheet, parent.key.level < LandTree.last else { return }
+        let parentLevel = Int(parent.key.level), shelf = gpuShelf
         for q in 0..<4 {
             let cKey = LandGrid.child(parent.key, q)
             guard let child = slots[cKey], child.aboveLevel != parentLevel, let childSheet = child.sheet, !joining.contains(cKey) else { continue }
@@ -419,9 +421,9 @@ final class LandStore {
                 guard let slice = gpu.arena.take(size) else { unjoined.insert(parent.key); return }
                 let to = Memory(vertices: slice.contents.bindMemory(to: LandVertex.self, capacity: childSheet.points), triangles: slice.contents + vertices)
                 let steps = await Self.copy(childSheet, parent, to, shelf: shelf, key: cKey, aboveLevel: parentLevel)
-                guard self.generation == gen,
-                      let curChild = slots[cKey], curChild.serial == childSerial,
-                      let curParent = slots[parent.key], curParent.serial == parentSerial else {
+                if let beforeJoin { await beforeJoin(cKey) }
+                // (It counts that both are the same land as before. The one above may have been baked anew itself meanwhile, and the overview's stay when all else goes: nobody would come back for this one.)
+                guard let curChild = slots[cKey], curChild.serial == childSerial, slots[parent.key]?.sheet === parentSheet else {
                     gpu.arena.give(slice, after: gpu.ring.frame)
                     done()
                     return
@@ -504,7 +506,8 @@ final class LandStore {
         /// Whether two blocks are a grid of so many squares a side over some of the triangles.
         func isGrid(_ block: Int, _ squares: Int, of triangles: Range<Int>) -> Bool {
             let startsCount = squares * squares + 1, touchingCount = blob.size(block + 1) / 4
-            guard blob.size(block) == startsCount * 4, blob.size(block + 1) == touchingCount * 4, touchingCount <= LandSheet.most else { return false }
+            // (one that touches nothing finds nothing: neither the land nor the lids are ever without a triangle)
+            guard blob.size(block) == startsCount * 4, blob.size(block + 1) == touchingCount * 4, (1...LandSheet.most).contains(touchingCount) else { return false }
             let isEven = blob.read(block, as: UInt32.self) { st in
                 guard st.count == startsCount, st[0] == 0, Int(st[startsCount - 1]) == touchingCount else { return false }
                 for i in 0..<(startsCount - 1) where st[i] > st[i + 1] { return false }
