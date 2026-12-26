@@ -120,7 +120,7 @@ Which call:
   what opens or is chosen is felt all the same (`AppModel.paths`, `.haptic(_:trigger:)`).
 - A chip whose tap is answered a moment later, by what comes of it, has `haptic: nil`.
 - Never on scrolling, nor on text being typed.
-- Not felt either: a plan made again on coming back or online (`JourneyStore.isAutomatic`), a step reached by walking in the 3D stations. (In the tour's film "Get off here" is.)
+- Not felt either: a plan made again on coming back or online (`JourneyStore.isAutomatic`), a step reached by walking in the 3D stations. (In the tour the platform, the message to get off and the arrival are.)
 - The system's own controls are felt by themselves: switches, wheels and calendars, the pull before a refresh, context menus, swipe actions.
   What is chosen in a menu, a segmented control, with a stepper or on the walking speed's slider is ours to say.
 - Only while the app is in front (`Haptic.plays(isInFront:)`), but for `getOff`, which is felt under a call or the control centre too.

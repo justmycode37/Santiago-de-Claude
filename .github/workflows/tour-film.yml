@@ -1,0 +1,82 @@
+name: Tour film
+
+# Pictures of the tour's shots (ios/docs/tour.md), drawn by the app's own renderer on GitHub's Macs: for each shot of ios/scripts/tour-film.json the seconds in its `best`, by day and by night.
+# `gh run download <id> -D <folder>` has them, full size.
+on:
+  push:
+    branches: [ios2/tour-3-film]
+    paths: [".github/workflows/tour-film.yml", "ios/scripts/tour-film.json", "ios/SantiagoTests/TourFilm*.swift"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tour-film-${{ github.sha }}
+
+env:
+  DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+
+jobs:
+  # Intel's Macs have a queue of their own, a shorter one. They cannot draw this (no Float16 there), but build it for the others: whether it builds is known soon, and a job that draws finds the tool made.
+  tool:
+    runs-on: macos-26-intel
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with: { ref: "${{ github.ref_name }}" }
+      - run: mkdir -p "$HOME/film" && echo "TMPDIR=$HOME/film/" >> "$GITHUB_ENV"
+      - uses: actions/cache@v6
+        with:
+          path: ~/film/santiago-logic-*
+          key: tour-film-tool-ARM64-${{ hashFiles('ios/Santiago/**/*.swift', 'ios/SantiagoShared/**/*.swift', 'ios/SantiagoTests/*.swift', 'ios/scripts/test-logic.sh') }}
+      - name: Build
+        run: |
+          # (the script lays out the package; what it would run cannot run here)
+          mkdir -p stub && printf '#!/bin/sh\nexit 1\n' > stub/swift && chmod +x stub/swift
+          PATH="$PWD/stub:$PATH" ios/scripts/test-logic.sh --filter TourFilmTests > /dev/null 2>&1 || true
+          cd ~/film/santiago-logic-*
+          swift build --build-tests --arch arm64 > build.txt 2>&1 || { grep -E "error:" build.txt | grep -v '^ ' | sort -u | head -60; exit 1; }
+          tail -3 build.txt; ls -la .build
+  stills:
+    if: ${{ contains(github.event.head_commit.message, '[pictures]') }}
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      # (the Macs are often busy for long: what is drawn is the branch as it is once it is this run's turn)
+      - uses: actions/checkout@v7
+        with: { ref: "${{ github.ref_name }}" }
+      - run: mkdir -p "$HOME/film" && echo "TMPDIR=$HOME/film/" >> "$GITHUB_ENV"
+      # (the tool as it was built from the same sources: a run that only moves a camera builds nothing)
+      - id: tool
+        uses: actions/cache@v6
+        with:
+          path: ~/film/santiago-logic-*
+          key: tour-film-tool-ARM64-${{ hashFiles('ios/Santiago/**/*.swift', 'ios/SantiagoShared/**/*.swift', 'ios/SantiagoTests/*.swift', 'ios/scripts/test-logic.sh') }}
+      - if: steps.tool.outputs.cache-hit != 'true'
+        run: time ios/scripts/test-logic.sh --filter TourFilmTests || { tail -60 ~/film/santiago-logic-*/test.log; exit 1; }
+      - uses: actions/cache@v6
+        with:
+          path: ~/Library/Caches/santiago-tour-film/world
+          key: tour-film-world-${{ hashFiles('ios/scripts/tour-film.json') }}
+          restore-keys: tour-film-world-
+      - name: Pictures
+        run: |
+          mkdir -p shots
+          python3 - <<'PY'
+          import json
+          plan = json.load(open("ios/scripts/tour-film.json"))
+          # (a station that is cut open is another one: such a shot is drawn by itself)
+          for name, walks in (("plan", False), ("walk", True)):
+              shots = [dict(s, dark=dark, still=s["best"]) for s in plan["shots"] for dark in (False, True) if s.get("best") and ("walk" in s) == walks]
+              json.dump(dict(plan, shots=shots), open(f"shots/{name}.json", "w"))
+          PY
+          export SANTIAGO_RESOURCES="$PWD/ios/Santiago/Resources/Data" TOUR_FILM_OUT="$PWD/shots"
+          system_profiler SPDisplaysDataType | head -20; df -h / | tail -1
+          cd ~/film/santiago-logic-*; set -o pipefail; ok=0
+          for one in walk plan; do
+            time TOUR_FILM="$TOUR_FILM_OUT/$one.json" swift test --skip-build --filter TourFilmTests 2>&1 | tee "$TOUR_FILM_OUT/$one.txt" | grep --line-buffered -E "STILL|FILM|TROUBLE|NO FORM|rror" || ok=1
+          done
+          exit $ok
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: stills, path: shots, retention-days: 3 }

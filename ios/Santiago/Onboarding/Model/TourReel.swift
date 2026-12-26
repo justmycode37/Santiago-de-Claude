@@ -1,51 +1,89 @@
 import Foundation
 
-/// The tour's film: one journey, Zürich HB – Chur – St. Moritz, in five shots one after the other, made beforehand (`ios/scripts/tour-film.sh`, docs/tour.md).
+/// The tour's film, made beforehand (`ios/scripts/tour-film.sh`, docs/tour.md): several places of the country that go over into each other round and round, and then the trip to
+/// Zürich, in one file one after the other.
 nonisolated enum TourShot: String, CaseIterable, Sendable {
-    case zurich, walensee, chur, landwasser, stmoritz
+    /// The first page's; on foot to the platform; the train comes into Zürich HB; the station.
+    case round, walk, ride, arrival
 
     /// As long as `scripts/tour-film.json` makes it (`OnboardingTests` compares them).
     var seconds: Double {
         switch self {
-        case .zurich, .stmoritz: 5
-        case .walensee: 4.5
-        case .chur: 4
-        case .landwasser: 5.5
-        }
-    }
-    /// Seconds into it, its strongest moment: the still of it, and where the film rests on a page that has only a picture.
-    var best: Double {
-        switch self {
-        case .zurich: 4.8
-        case .walensee: 4.1
-        case .chur: 3.8
-        case .landwasser: 4
-        case .stmoritz: 4.8
+        case .round: TourReel.scenes.reduce(0) { $0 + $1.seconds - TourReel.change }
+        case .walk: 8
+        case .ride: 5
+        case .arrival: 6
         }
     }
 }
 
-/// What the guide says over it.
-nonisolated enum TourCard: CaseIterable, Sendable { case platform, train, getOff, change, mountains, there }
+/// The pictures beside the film (`tour-<name>-light.heic`).
+nonisolated enum TourPhoto: String, CaseIterable, Sendable {
+    /// The film's very first, out of focus; the first page's for whoever wants nothing to move; what lies behind the pages that choose a journey.
+    case first, round, walensee
+    /// The last ones of the shots.
+    case walk, ride, arrival
+    /// Behind the pages that make the app one's own.
+    case stmoritz
 
-/// Which shot and which of the guide's cards there is at a second of the film.
+    init(_ shot: TourShot) { self = switch shot { case .round: .round; case .walk: .walk; case .ride: .ride; case .arrival: .arrival } }
+}
+
+/// What the guide says on the way to the train.
+nonisolated enum TourCard: CaseIterable, Sendable { case way, platform }
+
+/// Which shot there is at a second of the film, what the guide says then, and which part of it a page plays.
 nonisolated enum TourReel {
+    /// The places of the first page, and how long the change from one to the next is, in which they lie over each other (`scripts/tour-round.py`).
+    static let scenes = [(name: "landwasser", seconds: 5.5), (name: "walensee", seconds: 4.5), (name: "stmoritz", seconds: 5.0)], change = 1.1
+
     static func start(of shot: TourShot) -> Double { TourShot.allCases.prefix { $0 != shot }.reduce(0) { $0 + $1.seconds } }
     static func end(of shot: TourShot) -> Double { start(of: shot) + shot.seconds }
     static var end: Double { TourShot.allCases.reduce(0) { $0 + $1.seconds } }
 
-    static func shot(at t: Double) -> TourShot { TourShot.allCases.first { t < end(of: $0) } ?? .stmoritz }
+    static func shot(at t: Double) -> TourShot { TourShot.allCases.first { t < end(of: $0) } ?? .arrival }
 
-    /// So long into the change one is told to get off, then where to go on.
-    static let getsOff = 1.7
-    static func card(at t: Double) -> TourCard {
-        let shot = shot(at: t)
-        return switch shot {
-        case .zurich: .platform
-        case .walensee: .train
-        case .chur: t - start(of: shot) < getsOff ? .getOff : .change
-        case .landwasser: .mountains
-        case .stmoritz: .there
+    /// The seconds of it a page plays; nil: it rests on a picture.
+    static func span(of page: TourPage) -> ClosedRange<Double>? {
+        switch page {
+        case .hello: start(of: .round)...end(of: .round)
+        case .walk: start(of: .walk)...end(of: .walk)
+        case .ride: start(of: .ride)...end(of: .ride)
+        case .arrived: start(of: .arrival)...end(of: .arrival)
+        case .search, .leave, .places, .pace, .ticket, .look, .location: nil
         }
     }
+
+    /// The first page's part goes round and round: there is always something on its way.
+    static func isRound(_ page: TourPage) -> Bool { page == .hello }
+
+    /// The picture on which a page rests, sharp: under the pages out of focus the one of the page beside it, so that it is there already when that one is swiped to.
+    static func rest(of page: TourPage) -> TourPhoto {
+        switch page {
+        case .hello, .search: .round
+        case .leave, .walk: .walk
+        case .ride: .ride
+        case .arrived, .places, .pace, .ticket: .arrival
+        case .look, .location: .stmoritz
+        }
+    }
+
+    /// What lies out of focus behind a page on which one reads or chooses; nil: the film, or a sharp picture.
+    static func ground(of page: TourPage) -> TourPhoto? {
+        switch page {
+        case .search, .leave: .walensee
+        case .places, .pace, .ticket, .look: .stmoritz
+        case .hello, .walk, .ride, .arrived, .location: nil
+        }
+    }
+
+    // MARK: On foot
+
+    /// How long the way to the platform is, and after how many seconds of the shot one is there: the film's dot goes at an even speed.
+    static let way = 165.0, walks = 6.6
+    private static func left(at t: Double) -> Double { way * (1 - min(max((t - start(of: .walk)) / walks, 0), 1)) }
+    /// Nearer than 30 m the guide says that one is there, as on a real way (`TripFollower.boarding`).
+    static func card(at t: Double) -> TourCard { left(at: t) < 30 ? .platform : .way }
+    /// To ten metres, as the guide says it.
+    static func metres(at t: Double) -> Double { (left(at: t) / 10).rounded() * 10 }
 }

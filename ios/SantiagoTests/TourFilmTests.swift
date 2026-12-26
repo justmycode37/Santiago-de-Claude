@@ -21,6 +21,8 @@ struct TourFilmTests {
         /// Where the track is taken, and the compass direction the metres along it count in.
         var at: [Double]
         var toward: Double
+        /// No track: straight axes from there on, so many metres above the sea. For a flight.
+        var sea: Double?
         var trains: [Train]?
         /// Of the camera and of what it looks at: metres along the track, metres to its right, metres above the rails. `rides`: along counts from the first train's front.
         var eye: [[Double]]
@@ -32,6 +34,10 @@ struct TourFilmTests {
         var sun: [Double]?, lit: [Double]?, shade: Double?
         /// Where no trees are drawn: `[along, right, metres round it]`.
         var bare: [[Double]]?
+        /// Where no houses are drawn, which would stand before all else: `[along from, to, right from, to]`.
+        var gone: [[Double]]?
+        /// Metres round the camera, wherever it comes along, without trees; 60 if it is not said.
+        var clear: Double?
         /// How much of `forward` there is (`WorldUniforms`).
         var forward: Double?
         /// Nearer than the first the picture gets soft, from the second on as soft as it gets, by the third: pixels of an iPhone Pro Max. And how high a lake stands, metres above the sea.
@@ -42,6 +48,8 @@ struct TourFilmTests {
         var beam: Double?
         /// What the film builds itself.
         var set: FilmSet?
+        /// A walk through a station that is cut open. A plan has such shots only, or none: the station is another one then.
+        var walk: FilmWalk?
         /// Metres the land lies lower.
         var sink: Double?
         /// Nothing of the map's lines on land that looks up less than this: 0.8, steeper than some 40°.
@@ -57,7 +65,7 @@ struct TourFilmTests {
         /// Where its front is: `[second, metres along]`.
         var front: [[Double]]
         /// Another track beside it: a place on that one. `against`: it goes the other way.
-        var at: [Double]?, against: Bool?
+        var at: [Double]?, against: Bool?, toward: Double?
         /// Metres it is lifted, where the land lies a little over the rails.
         var up: Double?
         /// Its lamps ahead: metres to each side, above the rails, behind the very front.
@@ -66,6 +74,8 @@ struct TourFilmTests {
     struct Plan: Decodable {
         var width: Double?, height: Double?
         var scale: Int?, down: Int?, fps: Int?, megabits: Double?, within: Double?
+        /// After a shot's stills so many frames of its film, only to see how long one takes.
+        var pace: Int?
         /// Pixels of the sun's picture each way.
         var sun: Int?
         var shots: [Shot]
@@ -103,10 +113,15 @@ struct TourFilmTests {
         var (plan, at) = try read()
         let resources = RepoFiles.root.appending(path: "ios/Santiago/Resources"), data = resources.appending(path: "Data/Map")
         GroundDrawing.folder = data
+        // (land, stations and bridges leave out what a landmark stands for: they read its list from here)
+        setenv("SANTIAGO_LANDMARKS", resources.appending(path: "Landmarks").path, 1)
         CablewayRopes.shared = CablewayRopes(file: { (try? Data(contentsOf: data.appending(path: "cableways.bin"))).flatMap { CablewayFile($0) } })
         let tracks = try #require(RailTracks(Data(contentsOf: data.appending(path: "rails.bin")))), fleet = try #require(VehicleRoster.shared)
         let stations = try StationFile(Data(contentsOf: resources.appending(path: "Stations/stations.bin"))), stops = try? StationFile(Data(contentsOf: resources.appending(path: "Stations/stops.bin")))
         var feeds: [TileFeed] = []
+        let walked = plan.shots.first { $0.walk != nil }
+        let without = walked?.walk.map { $0.station + ".slm" }, isAlone = walked == nil || plan.shots.allSatisfy { $0.walk != nil }
+        #expect(isAlone, "a walk is filmed by itself")
         func side(_ size: CGSize, _ scale: Int, room: Int) async -> Side? {
             let feed = TileFeed(folder: URL.cachesDirectory.appending(path: "santiago-tour-film/world"))
             feeds.append(feed)
@@ -120,12 +135,13 @@ struct TourFilmTests {
             trees.isFilm = true
             let land = LandPart(pictures: room), large = StationPart(file: { stations }), set = FilmSetPart()
             large.isFilm = true
+            if let s = walked, let w = s.walk { large.cut = FilmWalk.clears(w.clear, axis: FilmAxis(toward: s.toward), origin: LocalFrame(CLLocationCoordinate2D(latitude: s.at[0], longitude: s.at[1]))) }
             // (all of the land at its finest needs more memory than a phone may give)
             land.store.limit = 1 << 30
             return await WorldPicture(size: size, scale: scale, feed: feed) {
                 $0.gpu.arena.limit = 2 << 30
                 $0.add(land)
-                $0.add(LandmarkPart { try? Data(contentsOf: resources.appending(path: "Landmarks/\($0)")) })
+                $0.add(LandmarkPart { name in name == without ? nil : try? Data(contentsOf: resources.appending(path: "Landmarks/\(name)")) })
                 let bridges = BridgePart(file: { (try? Data(contentsOf: data.appending(path: "bridges.bin"))).flatMap { BridgeFile($0) } })
                 bridges.isFilm = true
                 $0.add(bridges)
@@ -147,7 +163,7 @@ struct TourFilmTests {
         while !plan.shots.isEmpty {
         for shot in plan.shots {
             let began = Date()
-            guard let way = FilmTrack(tracks, at: shot.at, toward: shot.toward) else { print("NO FORM: no track at \(shot.name)"); continue }
+            guard let way = shot.sea.map({ FilmTrack(at: shot.at, toward: shot.toward, sea: $0) }) ?? FilmTrack(tracks, at: shot.at, toward: shot.toward) else { print("NO FORM: no track at \(shot.name)"); continue }
             let isDark = shot.dark == true
             var look: WorldLook = isDark ? .dark : .light
             let from = shot.sun ?? [320, 38], h = from[0] * .pi / 180, high = from[1] * .pi / 180, toSun = SIMD3(sin(h) * cos(high), cos(h) * cos(high), sin(high))
@@ -157,18 +173,29 @@ struct TourFilmTests {
             for s in sides { (s.picture.renderer.sink, s.picture.renderer.bareCliffs) = (Float(shot.sink ?? 0), Float(shot.bareCliffs ?? 0)); s.set.build(shot.set, on: way) }
             if let c = shot.clock { for s in sides { s.stations.clock = (c[0], c[1]) } }
             for s in sides { s.stations.hasWires = shot.wires ?? true }
-            for s in sides { s.trees.bare = (shot.bare ?? []).map { (way.place($0[0], right: $0[1], up: 0).at, $0[2]) } }
+            // (and none close to the camera: there they stand before all else, and one sees the steps in their shade)
+            let clear = shot.sea == nil ? shot.eye.map { [$0[1], $0[2], shot.clear ?? 60] } : []
+            for s in sides { s.trees.bare = ((shot.bare ?? []) + clear).map { (way.place($0[0], right: $0[1], up: 0).at, $0[2]) } }
             let trains = (shot.trains ?? []).compactMap { t -> (Train, FilmTrack, VehicleMake)? in
                 guard let make = fleet.make(t.formation) else { print("NO FORMATION \(t.formation)"); return nil }
-                let own = t.at.flatMap { FilmTrack(tracks, at: $0, toward: shot.toward + (t.against == true ? 180 : 0)) } ?? way
+                let own = t.at.flatMap { FilmTrack(tracks, at: $0, toward: (t.toward ?? shot.toward) + (t.against == true ? 180 : 0)) } ?? way
                 return (t, own, make)
             }
+            // (houses are left out by their place, with a number none of them has)
+            func corner(_ a: Double, _ r: Double) -> SIMD2<Double> { LocalFrame(way.place(0, right: 0, up: 0).at).metres(way.place(a, right: r, up: 0).at) }
+            let gone = ((shot.gone ?? []) + (shot.walk.map { [$0.clear] } ?? [])).flatMap { g in
+                let c = shot.sea == nil ? [corner(g[0], g[2]), corner(g[1], g[2]), corner(g[1], g[3]), corner(g[0], g[3])] : [SIMD2(g[0], g[2]), SIMD2(g[1], g[2]), SIMD2(g[1], g[3]), SIMD2(g[0], g[3])].map { FilmAxis(toward: shot.toward).back($0) }
+                return [(c[0], c[1], c[2]), (c[0], c[2], c[3])]
+            }
+            for s in sides { s.picture.renderer.context.replace(["ID_00000000-F11D"], !gone.isEmpty, by: Footprint(LocalFrame(way.place(0, right: 0, up: 0).at), gone)) }
+            var cut: FilmCut?
+            if let w = shot.walk { cut = try FilmCut(w, toward: shot.toward, main.picture.renderer.gpu.device) }
             /// Where all is at a moment: both cameras, and the lamps.
             func stage(_ t: Double) -> (cameras: [MapCamera], eyes: [(at: CLLocationCoordinate2D, sea: Double)], lamps: () -> [TourFilmFinish.Lamp]) {
                 let front = shot.rides == true ? trains.first.map { FilmTrack.key($0.0.front, t, isEven: true)[0] } ?? 0 : 0
                 func place(_ k: [Double], _ from: Double) -> (at: CLLocationCoordinate2D, sea: Double) { way.place(from + k[0], right: k[1], up: k[2]) }
                 let eye = place(FilmTrack.key(shot.eye, t), front), to = place(FilmTrack.key(shot.look, t), front)
-                let ahead = trains.first.map { FilmTrack.key($0.0.front, t, isEven: true)[0] } ?? 0, lit = shot.lit ?? [ahead - 10, 0, 0, 260], middle = place(lit, shot.lit == nil ? 0 : front), wide = lit[3], far = 650.0
+                let ahead = trains.first.map { FilmTrack.key($0.0.front, t, isEven: true)[0] } ?? 0, lit = shot.lit ?? [ahead - 10, 0, 0, 260], middle = place(lit, shot.lit == nil ? 0 : front), wide = lit[3], far = max(650, wide * 0.7 / sin(high))
                 let zero = LocalFrame(middle.at), up = (at: zero.place(SIMD2(toSun.x, toSun.y) * far), sea: middle.sea + toSun.z * far), plane = way.sea(0)
                 let cameras = [MapCamera(eye: eye, look: to, plane: plane, lens: FilmTrack.key(shot.lens, t)[0], size: size),
                                MapCamera(eye: up, look: middle, plane: plane, lens: 2 * atan(wide / 2 / far) * 180 / .pi, size: CGSize(width: across, height: across))]
@@ -228,7 +255,7 @@ struct TourFilmTests {
             }
             func finished(_ t: Double, _ lamps: [TourFilmFinish.Lamp], _ out: any MTLTexture) async {
                 await finish.draw(main.picture, sun: sun.picture, lamps: lamps, shade: Float(shot.shade ?? (isDark ? 0.62 : 0.5)), lamplight: isDark ? 1 : 0,
-                                  lens: shot.blur.map { .init(from: Float($0[0]), to: Float($0[1]), wide: Float($0[2] * 2)) } ?? .init(), water: shot.water, mirror: Float(shot.mirror ?? 0), beam: Float(shot.beam ?? 0), isPlatform: shot.clock != nil, isBank: shot.set?.bank != nil, pale: Float(shot.pale ?? 0), time: t, into: out, down: down)
+                                  lens: shot.blur.map { .init(from: Float($0[0]), to: Float($0[1]), wide: Float($0[2] * 2)) } ?? .init(), water: shot.water, mirror: Float(shot.mirror ?? 0), beam: Float(shot.beam ?? 0), isPlatform: shot.clock != nil, isBank: shot.set?.bank != nil, pale: Float(shot.pale ?? 0), time: t, cut: cut, aside: aside * Double(scale), into: out, down: down)
             }
             let r = main.picture.renderer, end = "\(isDark ? "-dark" : "")"
             if let stills = shot.still ?? (shot.seconds == nil ? [0] : nil) {
@@ -241,6 +268,17 @@ struct TourFilmTests {
                     try writer.still(b.pixels, to: "\(folder)/\(name)")
                     print("\(Date.now.formatted(date: .omitted, time: .standard)) STILL \(name) calls \(r.context.calls) triangles \(r.context.triangles) trains \(main.traffic.counts) \(sun.traffic.counts) lost \(r.gpu.ring.failures) track \(way.reach) \(Int(Date().timeIntervalSince(began))) s")
                 }
+            }
+            if let n = plan.pace, shot.still != nil, !isDark, let seconds = shot.seconds {
+                for t in stride(from: 0, through: Double(n) / 60, by: 0.1) { _ = await frame(t, within: 120, calm: 1) }
+                let start = ContinuousClock.now
+                var missing = 0
+                for i in 0..<n {
+                    let t = min(seconds, Double(i) / 60), f = await frame(t, within: 60)
+                    if !f.isWhole { missing += 1 }
+                    if let b = writer.buffer() { await finished(t, f.lamps, b.texture) }
+                }
+                print("FILM pace \(shot.name): \(n) frames in \(start.duration(to: .now)), \(missing) not whole")
             }
             if let seconds = shot.seconds, shot.still == nil {
                 let fps = plan.fps ?? 60, count = Int((seconds * Double(fps)).rounded())
@@ -347,6 +385,15 @@ struct FilmTrack {
         back = length
         points = Self.smooth(even, 4)
         soft = Self.smooth(even, 30)
+    }
+
+    /// Straight and level, for a camera that flies.
+    init(at: [Double], toward: Double, sea: Double) {
+        let h = toward * .pi / 180
+        zero = LocalFrame(CLLocationCoordinate2D(latitude: at[0], longitude: at[1]))
+        points = [-5000, 5000].map { SIMD3(sin(h) * $0, cos(h) * $0, sea) }
+        points = (0...10_000).map { points[0] + (points[1] - points[0]) * (Double($0) / 10_000) }
+        (soft, back) = (points, 5000)
     }
 
     private static func smooth(_ p: [SIMD3<Double>], _ by: Double) -> [SIMD3<Double>] {
