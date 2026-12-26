@@ -45,18 +45,19 @@ nonisolated extension JourneyTimeline {
 
     struct LiveAsk: Hashable, Sendable { var ride: Int; var leg: Int; var trip: String; var date: String }
     typealias LiveAnswer = (ask: LiveAsk, trip: Kante_V1_Trip?)
-    /// The trips to ask for again: of the rides that are not over for two minutes yet.
+    /// The trips to ask for again: of the rides that are not known to be over for two minutes yet. One that should be there by what was heard last, but
+    /// before that, may have become late since: the phone was locked, or without a signal. For some hours: later no train is still on its way.
     /// - Parameters:
     ///   - isEarly: also long before the start
-    ///   - isFollowed: they are on it: also those that should be over by what was heard last, but before that. They may have become later since,
-    ///     in a tunnel or while the app was closed. For some hours: later no train is still on its way.
+    ///   - isFollowed: they are on it: also long after its end
     ///   - unknown: of these the engine has said that it knows nothing
     func toAsk(now: Double, isEarly: Bool = false, isFollowed: Bool = false, except unknown: Set<LiveAsk> = []) -> [LiveAsk] {
         guard isLiveTime(now: now) || (isEarly && now < start) || (isFollowed && now >= end) else { return [] }
         return rides.enumerated().flatMap { i, r in
             let there = r.to.live(arrival: true) ?? 0, isAhead = there > now - 120
-            guard isAhead || (isFollowed && now - there < Self.stillS && r.live.contains { $0.at.timeIntervalSince1970 < there }) else { return [LiveAsk]() }
-            return r.legs.enumerated().map { LiveAsk(ride: i, leg: $0.offset, trip: $0.element.tripID, date: $0.element.serviceDate) }.filter { isAhead || !unknown.contains($0) }
+            guard isAhead || now - there < Self.stillS else { return [LiveAsk]() }
+            return r.legs.enumerated().map { LiveAsk(ride: i, leg: $0.offset, trip: $0.element.tripID, date: $0.element.serviceDate) }
+                .filter { isAhead || (r.live[$0.leg].at.timeIntervalSince1970 < there + 120 && !unknown.contains($0)) }
         }
     }
     /// So long after it should be there a ride may still be under way, for all that is known.
@@ -78,7 +79,8 @@ nonisolated extension JourneyTimeline {
         let t = now.timeIntervalSince1970
         guard isLiveTime(now: t), offline || !asking else { return nil }
         let ahead = rides.filter { ($0.to.live(arrival: true) ?? 0) > t }
-        let at = ahead.flatMap(\.live).filter { $0.trip?.isLive == true }.map(\.at).max()
+        // (also of one whose arrival has passed since: it may have become late)
+        let at = rides.flatMap { r in r.live.filter { $0.trip?.isLive == true && (r.to.live(arrival: true) ?? 0) > min(t, $0.at.timeIntervalSince1970) } }.map(\.at).max()
         // (the plan's own times may be live too, before any trip was asked for)
         if offline { return at != nil || ahead.contains { $0.stops.contains(where: \.live) } ? String(localized: "Offline · check times at the stop") : nil }
         guard let at, now.timeIntervalSince(at) >= 75 else { return nil }

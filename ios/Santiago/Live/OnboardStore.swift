@@ -52,6 +52,13 @@ final class OnboardStore {
         (state, asked) = (.idle, nil)
         app.journeys.showOnboard(nil)
     }
+    /// A journey is opened or followed: the card ends, its search too (`endOnboard`). Not that of its own journey, which is chosen.
+    func end() {
+        switch state {
+        case .idle, .chosen: break
+        default: (generation, state, asked) = (generation + 1, .idle, nil)
+        }
+    }
     /// The card of a vehicle is closed: what it has asked for is wanted no more, and what went wrong is not the journeys' to say.
     func leave(vehicle key: String) {
         guard asked == key else { return }

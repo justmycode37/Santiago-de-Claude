@@ -576,6 +576,23 @@ final class JourneyStore {
         plan(keepSelection: false, back: back)
     }
 
+    /// The same on a vehicle, for a journey on show that is not followed: the one from on board it. Without one all stays as it was, and that is said.
+    /// - Parameter trip: with its own start, by what is still ahead
+    func replan(_ trip: FollowedTrip, from on: Aboard) async -> Journey? {
+        let trips = tripNumber, asked = now()
+        var offer: OnboardOffer?, refusal: String?
+        do {
+            let t = try await engine.trip(.with { $0.id = on.leg.tripID; $0.date = on.leg.serviceDate })
+            offer = try await planOnboard(t, at: asked, lastSeq: on.lastSeq, nextSeq: on.nextSeq, of: trip)
+        } catch { refusal = JourneyPlanner.viaRefusal(error) }
+        // (another trip has been planned meanwhile)
+        guard trips == tripNumber else { return nil }
+        guard let offer else { say(refusal ?? JourneyTrip.Message.stays, felt(.warning)); return nil }
+        query = TimeQuery()
+        showOnboard(offer, of: trip)
+        return offer.journey
+    }
+
     /// The journey that is followed (Live/TrackingStore.swift): its live times come from there, they are not asked for here as well.
     @ObservationIgnored var followedID: String?
     /// The trip it is for (`TrackingStore.own`).
@@ -609,6 +626,7 @@ final class JourneyStore {
             defaults.removeObject(forKey: JourneyCopy.key)
         }
         isReadingLink = false
+        isPutAside = false
         dropPage()
         task?.cancel()
         generation += 1
@@ -629,6 +647,15 @@ final class JourneyStore {
 
     /// The traveller closes the journeys: the trip is over, unless it is being followed. (Another one that was planned meanwhile is over too.)
     func close() { if followedID == nil || isOnAnotherTrip { end() } }
+    /// The same while something that was found is looked at in the trip's place: only its destination goes. The start, the stops on the way and the time
+    /// that was picked are the next one's (`endJourney(true)` of src/app/routing.ts).
+    func putAside() {
+        guard app.to != nil, followedID == nil || isOnAnotherTrip else { return }
+        app.to = nil
+        clear()
+        isPutAside = true
+    }
+    private(set) var isPutAside = false
     /// The trip is over, with its via and its time.
     func end() {
         (app.from, app.to, via, query) = (nil, nil, nil, TimeQuery())

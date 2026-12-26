@@ -1818,6 +1818,29 @@ final class JourneyStoreTests: XCTestCase {
         store.replan(trip.ahead(on: t, place: here.map { _ in StepPlace(i: 1, kmIn: 1) }, here: here, been: been, now: engine.now.timeIntervalSince1970), isFromHere: here != nil)
     }
 
+    /// "Replan" on board of a journey that is only looked at: on from the vehicle, by the trip's own start.
+    func testReplanningOnBoardGoesOnFromTheVehicle() async throws {
+        answer(Fx.direct("a", dep: -10))
+        await plan()
+        let trip = try XCTUnwrap(store.followed("a")), leg = try XCTUnwrap(store.timelines["a"]?.rides.first?.legs.first)
+        let on = Aboard(leg: leg, last: leg.from, lastSeq: 1, nextSeq: 2)
+        engine.trip = { r in .with { ($0.tripID, $0.serviceDate, $0.line, $0.calls) = (r.id, r.date, leg.line, [leg.from, leg.to]) } }
+        answer()
+        let none = await store.replan(trip, from: on)
+        XCTAssertNil(none)
+        XCTAssertEqual(store.notice?.text, "Couldn’t replan. Your journey stays as it was.")
+        XCTAssertEqual(store.selected?.id, "a")
+        var way = Fx.direct("b", dep: -10)
+        way.legs.removeFirst()
+        (way.legs[0].ride.onboard, way.legs[0].ride.tripID) = (true, leg.tripID)
+        answer(way)
+        let found = await store.replan(trip, from: on)
+        XCTAssertEqual(engine.plans.last?.onboard.tripID, leg.tripID)
+        XCTAssertEqual(found?.id, store.selected?.id)
+        XCTAssertNotNil(found.flatMap { store.journey(id: $0.id) }, "its page opens")
+        XCTAssertEqual(app.from, bern)
+    }
+
     func testReplanningLeavesNowFromHere() async throws {
         store.vias = [JourneyVia(place: JourneyEnd(title: "Pin", latitude: 47, longitude: 7.5), stayS: 600)]
         store.query = JourneyTimeQuery(arriveBy: true, date: Date(kante: Fx.at(70)))

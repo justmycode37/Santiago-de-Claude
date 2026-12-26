@@ -45,16 +45,17 @@ extension SearchStore {
         setQuery("")
         page = nil
         if c.opensEvents { app?.open(.languageCourses); return }
-        if c.opensHikes { return ofAddon(isOn: offersHikes) { _ in app?.open(.outdoor(.hikes)) } }
+        if c.opensHikes { return ofAddon(isOn: offersHikes, keepsPlan: true) { _ in app?.open(.outdoor(.hikes)) } }
         if c.opensSkiDay { return ofAddon(isOn: openSkiDay != nil) { openSkiDay?($0) } }
         load(c)
     }
 
     /// A list of an add-on's, in place of the trip that is open; while the add-on is off, where it is switched on.
-    private func ofAddon(isOn: Bool, _ open: (_ from: AppPlace?) -> Void) {
+    /// - Parameter keepsPlan: the trip's start, vias and time are for what is found there (`JourneyStore.putAside`)
+    private func ofAddon(isOn: Bool, keepsPlan: Bool = false, _ open: (_ from: AppPlace?) -> Void) {
         guard let app, isOn else { app?.openSettings(at: .addons); return }
         let from = app.from
-        if app.isTripOpen { app.closeTrip() }
+        if app.isTripOpen, !keepsPlan { app.closeTrip() }
         app.popToRoot()
         open(from)
     }

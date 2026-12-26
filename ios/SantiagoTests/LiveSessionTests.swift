@@ -870,6 +870,22 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertEqual(tracking.own?.startsHere, true, "the page still says that")
     }
 
+    /// "Replan" on board (28s and 28t of tools/test_via_plan.mts), also without a way on.
+    func testReplanOnBoardGoesOnFromTheVehicle() async throws {
+        try await underWay(in: -10)
+        Wire.knowsNoWay = true
+        tracking.replan()
+        await until("there is no way") { !tracking.isReplanning }
+        XCTAssertEqual(tracking.journeyID, "old")
+        XCTAssertEqual(app.journeys.notice?.text, "Couldn’t replan. Your journey stays as it was.")
+        Wire.knowsNoWay = false
+        tracking.replan()
+        await until("the way on is there") { !tracking.isReplanning }
+        XCTAssertEqual(Wire.plans.map(\.onboard.tripID), ["trip-old", "trip-old"])
+        XCTAssertEqual(tracking.journeyID, "on")
+        XCTAssertEqual(tracking.own?.startsHere, true, "the page still says where the trip began")
+    }
+
     func testWithoutAWayOnTheJourneyStaysWithItsStops() async throws {
         try await underWay(in: -10)
         Wire.hasNoPlan = true
@@ -1814,6 +1830,18 @@ final class LiveSessionTests: XCTestCase {
         onboard.leave(vehicle: key)
         XCTAssertNil(onboard.asked)
         XCTAssertNil(onboard.state.said)
+    }
+
+    /// Another journey is opened or followed: what was looked for does not come back over it.
+    func testTheOnboardCardEndsWithAnotherJourney() async {
+        let onboard = OnboardStore(app: app), key = "trip|2026-12-08"
+        async let choice: Void = onboard.choose(vehicle: key)
+        await until("it is waited for") { onboard.asked == key }
+        onboard.end()
+        XCTAssertNil(onboard.asked)
+        await choice
+        XCTAssertNil(onboard.state.said, "its answer comes too late")
+        guard case .idle = onboard.state else { return XCTFail("the search has ended") }
     }
 
     /// "Remind me" for the way home, set while the way to work is followed.

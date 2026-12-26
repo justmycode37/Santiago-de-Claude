@@ -315,8 +315,7 @@ final class AppModel {
         clockEra = AppClock.shared.era
         showSettings = false
         path = []
-        (from, to) = (nil, nil)
-        journeys.clear()
+        journeys.end()
         searching = false
     }
     private(set) var clockEra = 0

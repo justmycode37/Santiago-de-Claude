@@ -33,10 +33,9 @@ final class TripEndsTests: XCTestCase {
         XCTAssertTrue(ends.choose(place("Bern", 7.44)))
         XCTAssertEqual(trip.to?.name, "Bern")
         XCTAssertEqual(remembered, ["Bern"], "from where you are is no trip to remember")
-        XCTAssertEqual(trip.resets, 1, "the first destination leaves now")
         trip.from = place("Thun", 7.63)
         XCTAssertTrue(ends.choose(place("Olten", 7.90)))
-        XCTAssertEqual(trip.resets, 1, "another destination keeps the time")
+        XCTAssertEqual(trip.resets, 0, "the time that was picked stays, as with another destination")
         XCTAssertEqual(Set(remembered), ["Bern", "Olten", "Thun → Olten"])
     }
 

@@ -281,6 +281,34 @@ final class SearchStoreTests: XCTestCase {
         XCTAssertTrue(app.journeys.vias.isEmpty)
     }
 
+    /// Group 30 of tools/test_via_plan.mts: a place's card or a category takes the destination away, the rest of the plan is the next one's.
+    func testThePlanStaysForAnotherDestination() {
+        let at9 = JourneyTimeQuery(arriveBy: true, date: Date(timeIntervalSinceNow: 40_000)), trip = app.journeys, spiez = JourneyVia(place: JourneyEnd(title: "Spiez", latitude: 46.69, longitude: 7.68), stayS: 600)
+        func planned() {
+            (app.from, app.to) = (place("Bern", 7.44).appPlace, place("Thun", 7.63).appPlace)
+            (trip.via, trip.query) = (spiez, at9)
+        }
+        planned()
+        trip.putAside()
+        XCTAssertNil(app.to)
+        XCTAssertTrue(trip.isPutAside)
+        store.plan(to: place("Zentrum Paul Klee", 7.47).appPlace)
+        XCTAssertEqual([app.from?.name, app.to?.name], ["Bern", "Zentrum Paul Klee"])
+        XCTAssertEqual(trip.query, at9)
+        XCTAssertEqual(trip.via, spiez)
+        // closed, also with the place's card open: the next trip leaves now
+        for isCard in [false, true] {
+            planned()
+            if isCard { trip.putAside() }
+            trip.close()
+            XCTAssertFalse(trip.isPutAside)
+            store.plan(to: place("Olten", 7.9).appPlace)
+            XCTAssertNil(app.from)
+            XCTAssertNil(trip.via)
+            XCTAssertTrue(trip.query.isNow)
+        }
+    }
+
     func testATripWithoutItsDestinationAsksForAnother() {
         app.to = place("Thun", 7.63).appPlace
         app.path = [.journeys, .journeyDetail("a")]

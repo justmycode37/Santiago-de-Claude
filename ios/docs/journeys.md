@@ -79,7 +79,10 @@ The model, by what it answers:
   says which rule it is (`JourneyPlanner.viaRefusal`), without "Try again". A plan with several may take 30 s.
 - `replan(_:isFromHere:leaving:)` for the trip that is followed ("Replan", other stops on the way): leaving now, without the vias that are behind. Without an answer, or where there is no
   way, the journeys stay as they were, and `notice` says so.
-- `planOnboard(…)` and `showOnboard(_:)` for the journey from on board a vehicle.
+- `planOnboard(…)` and `showOnboard(_:)` for the journey from on board a vehicle; `replan(_:from:)` is "Replan" on one, on the page of a journey that is not followed.
+- The start, the vias and the time that was picked stay with another destination, also with one from a category or a place's card, which take only the destination away
+  (`putAside`). After "Close" the next trip leaves now.
+- A ride whose arrival has passed is still asked for until an answer from two minutes after it: with the phone locked or offline meanwhile it may have become late (`toAsk`, `stale`).
 - While `isReadingLink`, nothing is planned until the link's record is there or the traveller picks a destination.
 - **A journey that cannot be made** says why in the place of "Leave in 5 min", in red and with "Replan": "S3 is cancelled", "S1 no longer stops at Thun", "Not enough time to change at Olten · IC 5 leaves 12:04"
   (`TripFollower.headline`, as `liveParts` in src/app/live-line.ts). Its row has the time in place of "Leave in 5 min" beside the red reason,

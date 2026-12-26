@@ -29,11 +29,12 @@ struct TripEnds {
     let history: SearchHistory
 
     /// A place picked as the destination, from where the trip starts now. The place is remembered, and the trip when its start
-    /// was picked too. The first destination leaves now; another one keeps the time that was chosen, unless the trip is one of another page.
+    /// was picked too. The start and the time that were chosen stay, also from a trip whose destination
+    /// has made way for a place's card (`JourneyStore.putAside`), unless the trip is one of another page.
     func choose(_ place: AppPlace) -> Bool {
         let isNew = trip.isElsewhere
         if place.isSameEnd(as: isNew ? nil : trip.from) { return false }
-        if isNew { trip.beginAnew() } else if trip.to == nil { trip.resetTime() }
+        if isNew { trip.beginAnew() }
         remember(place)
         rememberTrip(from: trip.from, to: place)
         trip.to = place

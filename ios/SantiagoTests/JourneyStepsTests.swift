@@ -273,13 +273,14 @@ final class JourneyStepsTests: XCTestCase {
         let j = twoRides(), now = Date(timeIntervalSince1970: t(5))
         var l = JourneyTimeline(j, destination: "Home")
         XCTAssertEqual(l.toAsk(now: t(5)).map(\.trip), ["ic", "s3"])
-        XCTAssertEqual(l.toAsk(now: t(43)).map(\.trip), ["s3"])
         XCTAssertEqual(l.toAsk(now: t(-40)), [])
         // with a reminder: early too, every five minutes until the live times matter
         XCTAssertEqual(l.toAsk(now: t(-400), isEarly: true).map(\.trip), ["ic", "s3"])
         XCTAssertEqual(l.toAsk(now: l.end + 1900, isEarly: true), [])
-        // on the way: also one that should be there by now, until it is heard after that
+        // also one that should be there by now, until it is heard of two minutes after that; while followed long after the end too
         var on = l
+        XCTAssertEqual(on.toAsk(now: t(43)).map(\.trip), ["ic", "s3"])
+        XCTAssertEqual(on.toAsk(now: l.end + 9000), [])
         XCTAssertEqual(on.toAsk(now: t(43), isFollowed: true).map(\.trip), ["ic", "s3"])
         XCTAssertEqual(on.toAsk(now: l.end + 9000, isFollowed: true).map(\.trip), ["ic", "s3"])
         // (not for days, and not what the engine knows nothing of; a ride to come is asked for all the same)
@@ -294,6 +295,29 @@ final class JourneyStepsTests: XCTestCase {
         XCTAssertEqual(l.stale(now: now.addingTimeInterval(75), offline: false), "Live times unavailable")
         XCTAssertNil(l.stale(now: now.addingTimeInterval(75), offline: false, asking: true))
         XCTAssertEqual(l.stale(now: now, offline: true), "Offline · check times at the stop")
+    }
+
+    /// Case 37 of tools/test_walkrefine.mts: unlocked, or with a signal again, after the arrival that was heard last.
+    func testADelayThatBuiltUpUnheardIsAskedFor() {
+        let j = twoRides(), at = { (min: Double) in Date(timeIntervalSince1970: self.t(0) + min * 60) }
+        var l = JourneyTimeline(j, destination: "Home")
+        l.apply(trip(j, 0) { _ in }, ride: 0, leg: 0, at: at(20))
+        var over = l
+        XCTAssertEqual(l.toAsk(now: t(45)).map(\.trip), ["ic", "s3"])
+        XCTAssertEqual(l.stale(now: at(45), offline: false), "Live times unavailable")
+        XCTAssertEqual(l.stale(now: at(45), offline: true), "Offline · check times at the stop")
+        // 15 min late: asked for until two minutes after it is there
+        for min in [45.0, 56] {
+            l.apply(trip(j, 0) { $0[1].arr += 900 }, ride: 0, leg: 0, at: at(min))
+            XCTAssertNil(l.stale(now: at(min), offline: false))
+            XCTAssertEqual(l.toAsk(now: at(57.5).timeIntervalSince1970).map(\.trip), ["ic", "s3"])
+        }
+        l.apply(trip(j, 0) { $0[1].arr += 900 }, ride: 0, leg: 0, at: at(57.5))
+        XCTAssertEqual(l.toAsk(now: t(58)).map(\.trip), ["s3"])
+        // really over: asked once
+        over.apply(trip(j, 0) { _ in }, ride: 0, leg: 0, at: at(45))
+        XCTAssertEqual(over.toAsk(now: t(45)).map(\.trip), ["s3"])
+        XCTAssertNil(over.stale(now: at(45), offline: false))
     }
 
     /// The network goes right after the plan, before any trip was asked for: the plan's times are live ones that move on.

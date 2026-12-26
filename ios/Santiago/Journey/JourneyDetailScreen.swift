@@ -237,6 +237,7 @@ private struct JourneyHead: View {
     @Environment(TrackingStore.self) private var tracking
     /// Where they are on it by their position.
     @State private var follower: TripFollower
+    @State private var isReplanning = false
 
     init(timeline: JourneyTimeline, context: SheetContext) {
         (self.timeline, self.context) = (timeline, context)
@@ -288,7 +289,7 @@ private struct JourneyHead: View {
             JourneyLiveLine(g, on: timeline)
             HStack(spacing: 10) {
                 if g.kind == .trouble {
-                    Button { replan() } label: { HStack(spacing: 6) { Icon(WebIcon.K.refresh, size: 16); Text("Replan") } }.buttonStyle(.pill(.small)).fixedSize()
+                    Button { replan() } label: { HStack(spacing: 6) { Icon(WebIcon.K.refresh, size: 16); Text("Replan") } }.buttonStyle(.pill(.small)).fixedSize().disabled(isReplanning)
                 } else if let hurry = g.hurry {
                     Text(line: hurry.text).sheetType(16, 700).monospacedDigit().foregroundStyle(hurry.level == .late ? Palette.alarm : Palette.warn)
                 }
@@ -297,13 +298,25 @@ private struct JourneyHead: View {
         }
         .accessibilityElement(children: .contain)
     }
-    /// Another way from where they are, leaving now.
+    /// Another way, leaving now: on from the vehicle they are on, else from where they are.
     private func replan() {
         if isFollowed { return tracking.replan() }
         guard let own = store.followed(timeline.journey.id) else { return }
         let f = follower, at = f.surePlace(now: context.now), been = f.viasBehind(now: context.now)
-        store.replan(own.ahead(on: f.trip, place: at.place, here: at.here, been: been, now: context.now), isFromHere: at.here != nil)
-        app.showJourneyList()
+        var next = own.ahead(on: f.trip, place: at.place, here: at.here, been: been, now: context.now)
+        if let on = f.rideOn(now: context.now) {
+            (next.from, next.startsHere) = (own.from, own.startsHere)
+            isReplanning = true
+            let shown = SheetRoute.journeyDetail(timeline.journey.id)
+            Task {
+                let found = await store.replan(next, from: on)
+                isReplanning = false
+                if let found, app.path.last == shown { app.path[app.path.count - 1] = .journeyDetail(found.id) }
+            }
+        } else {
+            store.replan(next, isFromHere: at.here != nil)
+            app.showJourneyList()
+        }
     }
 
     private func first(_ a: FirstAction) -> some View {
