@@ -1912,6 +1912,33 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertNil(onboard.state.said)
     }
 
+    /// "Already on board?" still looks as another journey is opened: that one is not covered, and nothing is said any more.
+    func testAnotherJourneyEndsTheLookForTheVehicle() async {
+        let onboard = OnboardStore(app: app), key = "trip|2026-12-08"
+        async let choice: Void = onboard.choose(vehicle: key)
+        await until("it is waited for") { onboard.asked == key }
+        var old = PagePaths<SheetRoute>()
+        old[.map] = [.journeys]
+        var new = old
+        new[.map].append(.tracking("a"))
+        onboard.opened(new, since: old)
+        XCTAssertEqual(onboard.asked, key, "that is no journey opened")
+        new[.map].append(.journeyDetail("a"))
+        onboard.opened(new, since: old)
+        XCTAssertNil(onboard.asked)
+        await choice
+        XCTAssertNil(onboard.state.said)
+        // (closed again, or another page on top, is none opened)
+        async let again: Void = onboard.choose(vehicle: key)
+        await until("it is waited for") { onboard.asked == key }
+        onboard.opened(old, since: new)
+        XCTAssertEqual(onboard.asked, key)
+        onboard.end()
+        await again
+        XCTAssertNil(onboard.asked, "followed")
+        XCTAssertNil(onboard.state.said)
+    }
+
     /// "Remind me" for the way home, set while the way to work is followed.
     func testTheReminderForAnotherTripStays() async throws {
         list("home", in: 300)
