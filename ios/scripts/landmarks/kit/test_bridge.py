@@ -4,6 +4,7 @@ from pathlib import Path
 import numpy as np
 from kit import build
 from kit.bridge import PAST, Bridge, Line
+from kit.materials import MATERIALS
 from kit.test_kit import open_edges, volume
 
 LAND = 80.0
@@ -55,15 +56,17 @@ class Bridges(unittest.TestCase):
 
     def test_a_thin_wall_is_found_where_one_is_said_to_stand(self):
         import check
+        def cutwater(m, b): m.deck(b, 3, 3, 1); m.tower(b, 20.0, [(None, 2.4, 5.9), (99.5, 2.4, 5.9)], 'concrete'); [m.tower(b, 20.0, [(None, 2.6, 2.0), (97.0, 2.6, 2.0)], 'concrete', o=e * 3.9) for e in (-1, 1)]
+        m, T = built(cutwater); q = check.supports(m, T, [20.0]); self.assertEqual(len(q), 1); self.assertTrue(q[0][0] < 20 < q[0][1], q)  # (its cutwaters begin inside the pier: from in there one first meets their backs)
         m, T = built(lambda m, b: (m.deck(b, 3, 3, 1), m.tower(b, 22.13, [(None, 0.16, 2.3), (99.5, 0.16, 2.3)], 'concrete'))); self.assertEqual(len(check.supports(m, T, [30.0])), 0)
         q = check.supports(m, T, [22.0]); self.assertEqual(len(q), 1); self.assertTrue(abs(sum(q[0]) / 2 - 22.13) < 0.06, q)
 
     def test_the_check_names_what_is_wrong_with_a_bridge(self):
         import check
-        class mod: OFF_LINE = {'9FC3B7C5': ''}
-        l = dict(id='grandfey-viadukt', unsurveyed='a bridge'); res = dict(deck=dict(most=0.07), supports=dict(model=[[2, 3], [10, 12], [14, 15], [25, 27]], given=[11.0, 40.0]))
+        class mod: OFF_LINE = {'9FC3B7C5': (None, ''), 'DEE0E08F': (0.17, 'the road over its tracks'), '8316CE16': (1.2, 'stairs')}
+        l = dict(id='grandfey-viadukt', unsurveyed='a bridge'); res = dict(low=43.4, deck=dict(most=0.07), off={'DEE0E08F': dict(most=0.21), '8316CE16': dict(most=1.1)}, supports=dict(model=[[2, 3], [10, 12], [14, 15], [25, 27]], given=[11.0, 40.0]))
         with tempfile.TemporaryDirectory() as d: bad = ' | '.join(check.verdict(res, mod, l, Path(d)))
-        for t in ('deck: up to 0.07', 'OFF_LINE 9FC3B7C5 has no reason', 'no support in the model at 40.0', 'stands on the land 25.0 – 27.0'): self.assertIn(t, bad)
+        for t in ('goes down 43.4 m below its `foot`', 'deck: up to 0.07', 'OFF_LINE 9FC3B7C5 has no reason', 'up to 0.21 m off the line of DEE0E08F, at most 0.17', 'no support in the model at 40.0', 'stands on the land 25.0 – 27.0'): self.assertIn(t, bad)
         self.assertEqual(bad.count('stands on the land'), 1)       # (not the end at 2 – 3 nor the arch's foot at 14 – 15)
 
     def test_a_track_lies_in_the_road_that_carries_it(self):
@@ -87,6 +90,42 @@ class Bridges(unittest.TestCase):
             with mock.patch.object(kb.fr, 'landmark', return_value={}), mock.patch.object(kb.fr, 'folder', return_value=Path(d)), mock.patch.object(kb, 'pieces', return_value=q): m = Bridge('x', '0+1'); one = Bridge('x')
         self.assertAlmostEqual(m.line.length, 30 + float(np.hypot(30, 5)), places=3); self.assertAlmostEqual(m.z(m.line.length), 101.0); self.assertAlmostEqual(one.line.length, 30.0); self.assertAlmostEqual(m.s1, m.line.length + PAST, places=3)
 
+    def test_places_stay_where_they_were_measured_when_the_line_is_drawn_anew(self):
+        import kit.bridge as kb
+        from unittest import mock
+        # Measured along the first line; in the next file it runs the other way round, begins 2 m further out and ends 1 m earlier, 0.4 m further to the side and 0.3 m higher.
+        old, new = np.array([(0, 0, 100.0), (30, 0, 100.6), (60, 0, 100.0)]), np.array([(59, 0.4, 100.32), (30, 0.4, 100.9), (-2, 0.4, 100.26)]); q = [('A', 'road', 6.0, (True, False), new)]; F = kb.fr.Frame(8.0, 47.0)
+        with tempfile.TemporaryDirectory() as d:
+            np.savez(Path(d) / 'ground.npz', z=np.full((40, 90), LAND), x0=-10.0, y0=-20.0, step=1.0)
+            with mock.patch.object(kb.fr, 'landmark', return_value={}), mock.patch.object(kb.fr, 'frame', return_value=F), mock.patch.object(kb.fr, 'folder', return_value=Path(d)), mock.patch.object(kb, 'pieces', return_value=q), mock.patch.dict(kb.AXES, {'x': np.stack(F.to_lonlat(old[:, 0], old[:, 1]), 1).tolist()}): m = Bridge('x')
+        for s in (0.0, 12.5, 30.0, 59.0): np.testing.assert_allclose(m.line.P(s, 1.0, 0)[:2], (s, -1.0), atol=1e-3); self.assertAlmostEqual(m.z(s), float(np.interp(s, new[::-1, 0], new[::-1, 2])), places=3)
+        self.assertAlmostEqual(m.s0, -2.0, places=3); self.assertAlmostEqual(m.s1, 59.02, places=3); self.assertAlmostEqual(m.ways[0][3].cross(*m.line.at(20.0))[0], -0.4, places=3)
+        np.testing.assert_allclose(m.ends(0), (m.s0, m.s1), atol=1e-6)
+
+    def test_a_line_measured_long_ago_takes_the_height_of_the_way_that_reaches_there(self):
+        from kit.bridge import measured
+        # Two pieces that go on into each other at 30 m, the second much steeper: gone on straight beyond its end it would come nearer to the axis than the first.
+        a, c = Line([(0, 0.3, 100.0), (30, 0.3, 100.6)]), Line([(30, 0.3, 100.6), (60, 0, 104.6)]); q = measured(np.array([(0, 0.0), (30, 0), (60, 0)]), [a, c])
+        for s, z in ((0, 100.0), (15, 100.3), (29, 100.58), (45, 102.6), (60, 104.6)): self.assertAlmostEqual(q.z(s), z, places=2, msg=str(s))
+        # Ways side by side: that of the nearest, and between them the mean.
+        a, c = Line([(0, 1.0, 100.0), (60, 1.0, 100.0)]), Line([(0, -4.0, 101.0), (60, -4.0, 101.0)]); xy = np.array([(0, 0.0), (60, 0)]); self.assertAlmostEqual(measured(xy, [a, c]).z(30), 100.0); self.assertAlmostEqual(measured(xy, [a, c], mean=True).z(30), 100.5)
+
+    def test_a_measured_line_keeps_its_bends_where_todays_way_is_shorter(self):
+        from kit.bridge import measured
+        t = np.linspace(0, 1, 9); xy = np.stack([60 * np.sin(t), 60 * (1 - np.cos(t))], 1); own = Line(np.c_[xy, 0 * t]); way = Line(np.c_[xy, 100 + own.s / 50][2:7]); q = measured(xy, [way])
+        self.assertAlmostEqual(q.length, own.length, places=6); self.assertAlmostEqual(float(q.s[0]), 0.0)
+        for s in own.s: np.testing.assert_allclose(q.at(float(s))[0], own.at(float(s))[0], atol=1e-6)
+        for s, z in ((0.0, way.p[0, 2]), (float(own.s[4]), 100 + own.s[4] / 50), (own.length, way.p[-1, 2])): self.assertAlmostEqual(q.z(s), z, places=2)
+
+    def test_places_along_another_way_stay_too(self):
+        import kit.bridge as kb
+        from unittest import mock
+        F = kb.fr.Frame(8.0, 47.0); walk = np.array([(58, 5, 98.0), (3, 5, 97.0)]); q = [('A', 'road', 6.0, (True, True), np.array([(0, 0, 100.0), (60, 0, 100.0)])), ('B', 'path', 2.0, (False, False), walk)]; pin = {'x/1': np.stack(F.to_lonlat(np.array([0.0, 60.0]), np.array([5.0, 5.0])), 1).tolist()}
+        with tempfile.TemporaryDirectory() as d:
+            np.savez(Path(d) / 'ground.npz', z=np.full((40, 90), LAND), x0=-10.0, y0=-20.0, step=1.0)
+            with mock.patch.object(kb.fr, 'landmark', return_value=dict(id='x')), mock.patch.object(kb.fr, 'frame', return_value=F), mock.patch.object(kb.fr, 'folder', return_value=Path(d)), mock.patch.object(kb, 'pieces', return_value=q), mock.patch.dict(kb.AXES, pin): m = Bridge('x'); own = m.along(1, at=-20.0)
+        self.assertAlmostEqual(own.s0, 3 - 20.0, places=2); self.assertAlmostEqual(own.s1, 58 - 20.0, places=2); np.testing.assert_allclose(own.line.P(10.0, 0, 0)[:2], (30, 5), atol=1e-3); self.assertAlmostEqual(own.z(10.0), 97 + 27 / 55, places=2)
+
     def test_a_free_end_comes_to_the_land(self):
         import check
         from unittest import mock
@@ -96,8 +135,36 @@ class Bridges(unittest.TestCase):
             np.savez(Path(d) / 'ground.npz', z=np.full((40, 90), LAND), x0=-10.0, y0=-20.0, step=1.0)
             with mock.patch.object(kb.fr, 'landmark', return_value=dict(bridge=dict(pieces=['A']))), mock.patch.object(kb.fr, 'folder', return_value=Path(d)), mock.patch.object(kb, 'pieces', return_value=q): m = Bridge('x')
         self.assertAlmostEqual(m.z(0), LAND + 0.06)                # (as the app: a little over it)
-        self.assertAlmostEqual(m.z(9.5), LAND + 1 + 0.4 * 9.5 / 30, places=2); self.assertAlmostEqual(m.z(60), LAND + 1.0); self.assertAlmostEqual(m.s0, 0.0); self.assertAlmostEqual(m.s1, 60.02, places=3)
+        self.assertAlmostEqual(m.z(13.5), LAND + 1 + 0.4 * 13.5 / 30, places=2); self.assertLess(m.z(9.5), LAND + 1 + 0.4 * 9.5 / 30 - 0.03);   # (0.94 m over 13 m)
+        self.assertAlmostEqual(m.z(60), LAND + 1.0); self.assertAlmostEqual(m.s0, 0.0); self.assertAlmostEqual(m.s1, 60.02, places=3)
         b = build.Builder(0); m.deck(b, 1.5, 1.5, 0.5); self.assertLess(check.deck(m, b.triangles()[0].astype(float))['most'], 0.05)
+
+    def test_an_end_does_not_dip_where_the_land_falls_away_before_its_abutment(self):
+        import kit.bridge as kb
+        p = np.array([(0, 0, 100.0), (60, 0, 100.0)]); land = lambda x, y: 99.9 if x < -1 else 98.0                       # (the road behind it lies 10 cm lower, the ground under the end 2 m)
+        q = kb.eased(p, (False, True), land); self.assertAlmostEqual(q[0, 2], 99.96); self.assertAlmostEqual(q[-1, 2], 100.0); self.assertEqual(kb.ease(0.04), 9.0); self.assertEqual(kb.ease(-2.4), 24.0)
+        q = kb.eased(p, (False, True), lambda x, y: 98.0); self.assertAlmostEqual(q[0, 2], 98.06); self.assertAlmostEqual(np.interp(24, q[:, 0], q[:, 2]), 100.0, places=3)
+
+    def test_a_short_piece_keeps_its_stations_in_order(self):
+        import kit.bridge as kb
+        # (as the app: five new places at the end that comes down, none at the one another piece joins, none outside the piece)
+        for n in (1.5, 5.0, 40.0):
+            for ends in ((True, False), (False, True), (False, False)):
+                p = np.array([(0, 0, 100.0), (n, 0, 100.0)]); q = kb.eased(p, ends, lambda x, y: 99.0); self.assertTrue((np.diff(q[:, 0]) > 0.04).all(), (n, ends, q)); self.assertEqual((q[0, 0], q[-1, 0]), (0, n))
+                for k in (0, -1): self.assertAlmostEqual(q[k, 2], 100.0 if ends[k] else 99.06)
+        q = kb.eased(np.array([(0, 0, 100.0), (40, 0, 100.0)]), (True, False), lambda x, y: 99.0); np.testing.assert_allclose(q[:, 0], [0, 40 - 13.16, 40 - 0.8 * 13.16, 40 - 0.6 * 13.16, 40 - 0.4 * 13.16, 40 - 0.2 * 13.16, 40])
+
+    def test_the_foot_of_a_bridge_is_the_lowest_land_under_it(self):
+        import make
+        class t: height = staticmethod(lambda x, y: 50.0 - 0.5 * np.asarray(x))
+        b = build.Builder(0); b.box(0, 0, 47, 4, 4, 70, 'concrete', bottom=True); b.box(40, 0, 27, 44, 4, 70, 'concrete', bottom=True); b.box(-10, 0, 70, 90, 4, 72, 'concrete', bottom=True)
+        self.assertAlmostEqual(make.lowest(t, b.triangles()[0]), 5.0)
+        class gorge: height = staticmethod(lambda x, y: np.where(np.abs(np.asarray(x) - 65) < 5, 10.0, 47.0))              # (under the deck's middle, where it has no corner)
+        self.assertAlmostEqual(make.lowest(gorge, b.triangles()[0]), 10.0)
+
+    def test_rails_in_a_road_have_a_tone_of_their_own(self):
+        for kind, tone in (('tram', 'rail-in-road'), ('narrow', 'rail')):
+            b = build.Builder(0); bridge(kind=kind, width=2.0).deck(b, 4, 4, 1); self.assertEqual({MATERIALS[i].name for i in b.triangles()[2]} & {'rail', 'rail-in-road'}, {tone})
 
     def test_a_line_beside_the_bridge_has_no_jumps(self):
         a = np.linspace(0, 1, 15); m = bridge([(70 * np.sin(t), 70 * (1 - np.cos(t)), 100 + t) for t in a]); q = m.aside(lambda s: 0.0); f = m.aside(lambda s: 3.0)
@@ -129,6 +196,21 @@ class Bridges(unittest.TestCase):
         def arch(m, b): m.deck(b, 3, 3, 1); m.rib(b, [(10, 79), (14, 87), (30, 96), (46, 87), (50, 79)], [(11.5, 79), (15, 86), (30, 95), (45, 86), (48.5, 79)], -2, 2, 'concrete')
         m, T = built(arch); self.assertEqual(len(check.supports(m, T)), 2)
 
+    def test_a_pier_in_low_water_is_a_support(self):
+        import check
+        # The deck lies 3.6 m over the water, its flat arches 1.8 m: 3 m over the water one would look above them.
+        low = ((0, 0, LAND + 3.6), (60, 0, LAND + 3.6)); f = lambda m, b: (m.deck(b, 3, 3, 0.8), m.tower(b, 20, [(None, 2.5, 6), (LAND + 2.9, 2.5, 6)], 'rubble'), m.tower(b, 42, [(None, 2.5, 6), (LAND + 2.9, 2.5, 6)], 'rubble'))
+        m, T = built(f, points=low); q = check.supports(m, T, [20.0]); self.assertEqual(len(q), 2, q); self.assertTrue(q[0][0] < 20 < q[0][1] and q[1][0] < 42 < q[1][1], q)
+
+    def test_a_bridge_made_without_the_kit_is_compared_with_its_lines_too(self):
+        import check
+        import kit.bridge as kb
+        from unittest import mock
+        q = [('A', 'rail', 3.0, (False, True), np.array([(0, 0, 100.0), (60, 0, 101.0)])), ('B', 'path', 2.0, (False, False), np.array([(60, 0, 101.0), (71, 0, 101.0)]))]; T = built(lambda m, b: m.deck(b, 4, 4, 1), points=((0, 0, 100.0), (60, 0, 101.0), (71, 0, 101.0)))[1]
+        with mock.patch.object(kb, 'pieces', return_value=q): m = check.plain(dict(id='x', replaces=['ID_AAAAAAAA-0', 'ID_BBBBBBBB-0']))
+        self.assertEqual(m.l['bridge']['pieces'], ['AAAAAAAA', 'BBBBBBBB']); self.assertAlmostEqual(m.ways[0][3].length, 36, delta=0.01); self.assertAlmostEqual(m.ways[1][3].length, 1.0); self.assertAlmostEqual(float(m.ways[1][3].p[:, 0].mean()), 65.5, places=3)   # (of a short one its middle)
+        self.assertLess(check.deck(m, T)['most'], 0.01); all_, own = check.decks(m, T + [0, 0, 0.1], {'BBBBBBBB': (0.2, 'a reason')}); self.assertAlmostEqual(all_['most'], 0.1, places=2); self.assertAlmostEqual(own['BBBBBBBB']['most'], 0.1, places=2); self.assertEqual(check.decks(m, T, {'AAAAAAAA': (None, 'x'), 'BBBBBBBB': (None, 'x')})[0]['places'], 0)
+
     def test_only_faces_over_the_ground_count_as_seen_from_behind(self):
         import make
         x = 30.0; land = np.array([[[-x, -x, 0], [x, -x, 0], [x, x, 0]], [[-x, -x, 0], [x, x, 0], [-x, x, 0]]]); b = build.Builder(0); b.box(-2, -2, -3, 2, 2, 8, 'concrete', bottom=False); from kit import slm; L = slm.level(b)
@@ -137,6 +219,42 @@ class Bridges(unittest.TestCase):
         slope = land * [1, 1, 0] + [0, 0, 1] * (land[..., :1] * 0.6 + 40); b = build.Builder(0); b.box(-4, -2, 48, 4, 2, 49, 'concrete', bottom=False); L = slm.level(b); found = make.inside_out(L, 20.0, land=slope)[1]
         self.assertTrue(any(r[4] not in ('up',) and r[0] > 0.05 for r in found), found)
         b = build.Builder(0); b.box(-4, -2, 48, 4, 2, 49, 'concrete', bottom=True); self.assertLess(make.inside_out(slm.level(b), 20.0, land=slope)[0], 0.01)
+
+    def test_who_stands_in_a_wall_is_asked_of_the_whole_model(self):
+        # The land goes on inside a dam, nobody stands there. Its top is hidden by the deck, and beyond it a thin body's back in a pier: both are taken away, and counted without them a look out of the dam would come from outside.
+        import make
+        turn = np.array([[np.cos(0.7), np.sin(0.7), 0], [-np.sin(0.7), np.cos(0.7), 0], [0, 0, 1]]); land = np.array([[(-7, -10, 2), (1, -10, 2), (1, 10, 2)], [(-7, -10, 2), (1, 10, 2), (-7, 10, 2)]]) @ turn; b = build.Builder(0)
+        b.box(-6, -9, 0, 0, 9, 6, 'concrete', bottom=False); b.box(-6, -9, 5.9, 0, 9, 6.5, 'concrete', bottom=True); b.box(2, -9, 0, 6, 9, 6, 'concrete', bottom=True); b.box(1.9, -9, 1, 2.3, 9, 6, 'concrete', bottom=True)
+        T, _, M, _, Q = b.triangles(); hidden = (T[..., 2] == 6).all(1) & (T[..., 0].max(1) < 1) | (np.abs(T[..., 0] - 2.3) < 0.01).all(1); self.assertEqual(hidden.sum(), 4); W = T.astype(float) @ turn; L = dict(tris=W[~hidden], mat=M[~hidden], part=Q[~hidden])
+        self.assertGreater(make.inside_out(L, 0.0, step=0.1, land=land)[0], 0.1); self.assertLess(make.inside_out({**L, 'whole': W}, 0.0, step=0.1, land=land)[0], 0.01)
+
+    def test_a_slit_is_not_taken_for_a_hole(self):
+        # On a long bridge the rays are 30 cm apart: one that falls into a slit of 3 cm must not count for 30, and a real hole stays one.
+        import make
+        from kit import slm
+        x = 40.0; land = np.array([[[-x, -x, 0], [x, -x, 0], [x, x, 0]], [[-x, -x, 0], [x, x, 0], [-x, x, 0]]])
+        def worst(gap):
+            b = build.Builder(0); y = 2.0; g = gap / 2
+            for q in ([(-2, -y, 9), (2, -y, 9), (2, -g, 9), (-2, -g, 9)], [(-2, g, 9), (2, g, 9), (2, y, 9), (-2, y, 9)], [(-2, -y, 5), (-2, y, 5), (2, y, 5), (2, -y, 5)], [(-2, -y, 5), (2, -y, 5), (2, -y, 9), (-2, -y, 9)], [(2, -y, 5), (2, y, 5), (2, y, 9), (2, -y, 9)], [(2, y, 5), (-2, y, 5), (-2, y, 9), (2, y, 9)], [(-2, y, 5), (-2, -y, 5), (-2, -y, 9), (-2, y, 9)]): b.face(q, 'concrete')
+            return max([r[5] for r in make.inside_out(slm.level(b), -20.0, step=0.3, land=land)[1]] or [0])
+        self.assertLess(worst(0.03), 0.16); self.assertGreater(worst(0.4), 0.8)
+
+    def test_a_way_is_painted_up_to_the_end_of_its_deck(self):
+        # The app's own picture of a road or a track begins there: on a bare deck it would be a dark rectangle.
+        import json
+        from kit import ends, frame as fr
+        import kit.bridge as kb
+        bare = {('polybahn', '5E009CBC'), ('quaibruecke', 'AF011092')}; found = set()
+        for l in (l for l in json.loads((fr.OUT / 'landmarks.json').read_text())['landmarks'] if l.get('ends')):
+            own = {p[0]: p for p in kb.pieces({**fr.landmark(l['id']), 'bridge': {'pieces': ends.own(l)}})}; deck = ends.Deck(l['id'])
+            for r in l['ends']:
+                _, kind, _, _, p = own[r['piece']]; line = Line(p)
+                if kind in ('path', 'stairs'): continue
+                for back in (6, 3, 1):
+                    s = min(back, line.length / 2) - min(0, r.get('on', 0)); s = line.length - s if r['end'] else s; w = line.way(s); up = r.get('rise', [0] * 5)[2]
+                    _, way = deck.at(line.at(s)[0] + np.multiply.outer(np.arange(-15, 16) * 0.1, [w[1], -w[0]]), line.z(s) + up, 1.0)
+                    if (way > 0).mean() < 0.6: found.add((l['id'], r['piece']))
+        self.assertEqual(found, bare)
 
 
 if __name__ == '__main__': unittest.main()

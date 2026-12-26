@@ -102,9 +102,10 @@ nonisolated struct BridgeMesh {
     ///   - isLong: the long ones, or the others
     ///   - swaps: what something else may stand for, the first eight digits of the ids: these are there both ways (`Swap`)
     ///   - without: what it stands for from the beginning
+    ///   - ends: where the decks of the models that do so end, by `LandmarkIndex.End.key`
     ///   - isWhole: false: only its first layer, which is all there is to see from afar, and in that all is as plain as it looks there
     ///   - arcs: how many straight pieces an arch is made of (a film comes nearer than the map)
-    init(_ index: BridgeIndex, _ key: TileKey, isLong: Bool, swaps: Set<UInt32> = [], without: Set<UInt32> = [], isWhole: Bool = true, arcs: Int? = nil, land: @escaping Land) {
+    init(_ index: BridgeIndex, _ key: TileKey, isLong: Bool, swaps: Set<UInt32> = [], without: Set<UInt32> = [], ends: [UInt64: LandmarkIndex.End] = [:], isWhole: Bool = true, arcs: Int? = nil, land: @escaping Land) {
         let n = Double(1 << Int(key.level)), y = (Double(key.y) + 0.5) / n
         frame = LocalFrame(CLLocationCoordinate2D(latitude: atan(sinh(.pi * (1 - 2 * y))) * 180 / .pi, longitude: (Double(key.x) + 0.5) / n * 360 - 180))
         (self.index, self.land, self.isWhole, self.arcs) = (index, land, isWhole, arcs)
@@ -134,7 +135,7 @@ nonisolated struct BridgeMesh {
             isIn.formUnion(all)
         }
         add(cell.bodies.map(Int.init).filter { !bodies.contains($0) }, order.filter { !isIn.contains($0) }, plan, without: without)
-        if isWhole, !modelled.isEmpty { for i in order where modelled.contains(file.pieces[i].id) { onTheLand(i, plan) } }
+        if isWhole, !modelled.isEmpty { for i in order where modelled.contains(file.pieces[i].id) { onTheLand(i, plan, ends) } }
         close()
         for g in groups {
             let first = runs.count, body = g.body.map { [$0] } ?? []
@@ -212,13 +213,26 @@ nonisolated struct BridgeMesh {
         }
     }
 
-    /// How the road of a bridge that a landmark stands for, or may, goes over into the land: from the end of the survey's line, on which the model's deck lies too. Where another piece goes on there is none.
-    private mutating func onTheLand(_ i: Int, _ plan: Plan) {
+    /// How the road of a bridge that a landmark stands for, or may, goes over into the land: from the end of the survey's line, on which the model's deck lies too, and as wide as that is. Where another piece goes on there is none:
+    /// but often that is one of two metres, up to where the survey cuts the road, and the land is right behind it.
+    private mutating func onTheLand(_ i: Int, _ plan: Plan, _ ends: [UInt64: LandmarkIndex.End]) {
         let p = index.file.pieces[i], rest = plan.joints.deck(i).rest, m = Self.margins(p), painted = Self.painted(p), width = Double(p.width)
-        guard rest.lands.contains(true), (rest.line.length >= Self.long) == plan.isLong else { return }
-        var d = Drawn(line: rest.line)
-        fit(&d.line, rest, painted: painted, width: width)
-        for e in 0..<2 where rest.lands[e] { apron(d, e, tone: p.way.rawValue, width: width, margins: m, painted: painted) }
+        guard (rest.line.length >= Self.long) == plan.isLong else { return }
+        for e in 0..<2 {
+            if let model = ends[LandmarkIndex.End.key(p.id, e)], rest.lands[e] || isNear(rest.line, e) {
+                apron(Line(p.points.map { point(index.file.points[$0]) }, [.zero]), e, model, p.way, painted: painted)
+                continue
+            }
+            guard rest.lands[e] else { continue }
+            var d = Drawn(line: rest.line)
+            fit(&d.line, rest, painted: painted, width: width)
+            apron(d, e, tone: p.way.rawValue, width: width, margins: m, painted: painted)
+        }
+    }
+    /// The land is as high as the deck behind an end where another piece goes on.
+    private func isNear(_ line: Line, _ e: Int) -> Bool {
+        let at = line.at(e == 0 ? 0 : line.length)
+        return [3.0, 6].allSatisfy { s in ground(SIMD2(at.p.x, at.p.y) + at.d * (e == 0 ? -s : s)).map { abs($0 - at.p.z) < 0.7 } ?? false }
     }
 
     /// What one bridge is made of, from its deck to the land: a body, or a piece on its own.
