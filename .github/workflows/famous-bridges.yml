@@ -1,0 +1,85 @@
+name: Famous bridges
+
+# Builds and checks the models of bridges (ios/scripts/landmarks) from swisstopo's open data. Only on the branch that makes them.
+on:
+  push:
+    branches: [ios3/famous-bridges-make]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: famous-bridges
+  cancel-in-progress: false
+
+jobs:
+  kit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.12", cache: pip, cache-dependency-path: ios/scripts/landmarks/requirements.txt }
+      - run: pip install -q -r ios/scripts/landmarks/requirements.txt
+      - run: cd ios/scripts/landmarks && python -m unittest kit.test_kit kit.test_bridge
+      - if: always()
+        shell: bash
+        run: cd ios && python3 scripts/prove-bridges.py | tail -40
+  list:
+    runs-on: ubuntu-latest
+    outputs: { ids: "${{ steps.l.outputs.ids }}" }
+    steps:
+      - uses: actions/checkout@v7
+      - id: l
+        run: echo "ids=$(cat .github/bridges.json)" >> "$GITHUB_OUTPUT"
+  make:
+    needs: list
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix: { id: "${{ fromJson(needs.list.outputs.ids) }}" }
+    env: { PYTHONUNBUFFERED: "1", SANTIAGO_LANDMARKS: "${{ github.workspace }}/cache", ID: "${{ matrix.id }}" }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.12", cache: pip, cache-dependency-path: ios/scripts/landmarks/requirements.txt }
+      - run: pip install -q -r ios/scripts/landmarks/requirements.txt
+      - uses: actions/cache@v4
+        with: { path: cache, key: "bridge-${{ matrix.id }}-${{ hashFiles('ios/scripts/landmarks/fetch.py') }}" }
+      - run: cd ios/scripts/landmarks && python fetch.py $ID
+      - run: mkdir -p out && cd ios/scripts/landmarks && python ../../../.github/measure.py $ID 2>&1 | tee ../../../out/$ID-measure.txt
+      - if: hashFiles(format('ios/scripts/landmarks/models/{0}.py', matrix.id)) == ''
+        run: mkdir -p out && cp $SANTIAGO_LANDMARKS/$ID/*.npz out/
+      - id: make
+        if: hashFiles(format('ios/scripts/landmarks/models/{0}.py', matrix.id)) != ''
+        run: |
+          cd ios/scripts/landmarks; mkdir -p ../../../out; set -o pipefail
+          python make.py $ID --parts 2>&1 | tee ../../../out/$ID.txt
+          python check.py $ID 2>&1 | tee -a ../../../out/$ID.txt
+      - if: always() && hashFiles(format('ios/scripts/landmarks/models/{0}.py', matrix.id)) != ''
+        run: |
+          cd ios/scripts/landmarks; O=../../../out; cp ../../Santiago/Resources/Landmarks/$ID.slm $O/; cp passed/$ID.txt $O/$ID.passed 2>/dev/null || true; cp $SANTIAGO_LANDMARKS/$ID/report.png $O/$ID-report.png || true
+          python bridge_pictures.py $ID $O || true
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: "${{ matrix.id }}", path: out, retention-days: 5 }
+  joined:
+    needs: make
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.12", cache: pip, cache-dependency-path: ios/scripts/landmarks/requirements.txt }
+      - run: pip install -q -r ios/scripts/landmarks/requirements.txt
+      - uses: actions/download-artifact@v4
+        with: { path: made }
+      - run: |
+          for i in made/*/; do b=$(basename $i); [ -f $i/$b.passed ] || continue; cp $i/$b.slm ios/Santiago/Resources/Landmarks/; cp $i/$b.passed ios/scripts/landmarks/passed/$b.txt; done
+          cd ios/scripts/landmarks && python -c "import make; make.index()" && cd ../../.. && git diff --stat && git diff ios/Santiago/Resources/Landmarks/landmarks.json | cut -c1-900
+          mkdir -p out && cp ios/Santiago/Resources/Landmarks/landmarks.json out/
+      - uses: actions/upload-artifact@v4
+        with: { name: joined-index, path: out, retention-days: 5 }

@@ -231,10 +231,13 @@ class Bridge:
             here = {i: at(i, s) for i in {*ways, *(m.flat.get(i, i) for i in ways)}}; high = {i: here[m.flat.get(i, i)][1] for i in ways}; o = np.maximum.accumulate([here[i][0] + d for _, i, d in marks]); return [(float(q), high[i]) for q, (_, i, _) in zip(o, marks)]
         return points, mats
 
-    def deck(m, b, left, right, thick, mat='concrete', kerb=(0.0, 0.0), rim=0.3, s0=None, s1=None, step=None, soffit=None, more=(), only=None, between=None, edge=None):
+    def deck(m, b, left, right, thick, mat='concrete', kerb=(0.0, 0.0), rim=0.3, s0=None, s1=None, step=None, soffit=None, more=(), only=None, between=None, edge=None, shade=0):
         """The deck: what runs on it at the survey's height, a kerb or a wall along both edges, and its body.
-        left, right: metres to the edges (numbers, or functions of s; left counts positive); kerb: (metres high, metres wide) for both, or one for each side; soffit(s): [(o, metres below the deck), …] from left to right, the underside, else flat."""
-        s0, s1 = m.s0 if s0 is None else s0, m.s1 if s1 is None else s1; points, mats = m.top(b, only, between or mat); f = lambda v: v if callable(v) else (lambda s: v); L, R = f(left), f(right); kl, kr = kerb if isinstance(kerb[0], (list, tuple)) else (kerb, kerb)
+        left, right: metres to the edges (numbers, or functions of s; left counts positive); kerb: (metres high, metres wide) for both, or one for each side; soffit(s): [(o, metres below the deck), …] from left to right, the underside, else flat.
+        shade: the tone of what one walks on where it lies under a roof (the app has no shadow in there), instead of the ways' own."""
+        s0, s1 = m.s0 if s0 is None else s0, m.s1 if s1 is None else s1; points, mats = m.top(b, only, between or mat)
+        if shade: mats = [('paving', shade)] * len(mats); between = (between or mat, shade)
+        f = lambda v: v if callable(v) else (lambda s: v); L, R = f(left), f(right); kl, kr = kerb if isinstance(kerb[0], (list, tuple)) else (kerb, kerb)
         def section(s):
             p = points(s); z = m.z(s); l, r = -L(s), R(s); p = [(min(max(o, l + kl[1]), r - kr[1]), h) for o, h in p]; zl, zr = p[0][1], p[-1][1]; low = [(o, z - d) for o, d in soffit(s)] if soffit else [(l, z - thick), (r, z - thick)]
             return low + [(r, zr + kr[0]), (r - kr[1], zr + kr[0]), (r - kr[1], zr)] + p[::-1] + [(l + kl[1], zl), (l + kl[1], zl + kl[0]), (l, zl + kl[0])]

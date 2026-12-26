@@ -22,11 +22,13 @@ IN = 0.96                                                          # so far the 
 PIERS = ((29.75, (5.5, 5.1), (4.75, 4.45), (288.66, 288.67)), (63.75, (5.45, 5.1), (5.65, 5.45), (289.2, 289.2)), (93.35, (5.0, 4.5), (5.55, 5.15), (288.87, 288.89)), (121.65, (5.55, 5.2), (5.5, 5.2), (288.96, 288.61)), (146.65, (5.8, 5.45), (5.95, 5.7), (288.5, 288.52)), (173.5, (5.05, 4.7), (5.3, 4.95), (288.97, 289.06)))
 SUPPORTS = tuple(p[0] for p in PIERS)
 LOW = ((0, 288.1), (22, 288.05), (38, 288.45), (74, 288.5), (98, 288.35), (134, 288.2), (158, 288.4), (170, 288.6), (182, 289.1), (204.6, 289.4))   # the boards' lower edge between the piers; by those they go down a little
+CLOSED = [BOARD, BOARD, (BOARD, -60), BOARD]                       # (their upper edge, under the eaves)
 SILL = 1.15                                                        # up to here over the deck the walls are closed
 # What is open in the walls over that: middle, how long at the sill and above, how high (0: up to the eaves). Small ones hang under the eaves.
 RIGHT = ((14.0, 17.0, 17.0, 0), (45.5, 11.0, 4.0, 0.95), (75.0, 11.0, 4.0, 0.95), (104.5, 10.5, 5.0, 1.05), (131.5, 5.6, 4.0, 1.15), (157.5, 9.6, 8.4, 1.15), (186.0, 6.0, 4.6, 1.1)); LEFT = ((14.0, 11.0, 5.0, 1.0), (46.5, 11.0, 4.0, 0.95), (80.0, 12.0, 5.0, 0.95), (108.5, 11.0, 5.0, 1.05), (133.0, 6.0, 4.4, 1.1), (157.5, 8.0, 6.5, 1.1), (185.0, 6.0, 4.6, 1.1))
 SMALL = ((1, 120.9, 1.2), (-1, 176.0, 1.3))
 END = 204.6
+IN0, IN1, INSIDE = 1.5, 202.6, -90                                 # from here to there the floor lies in the dark of the roof
 
 
 FAR = (0.0, 40.5, 72.5, 92.5, 118.9, 132.5, 147.0, 160.5, 174.5, 204.85)                # further away the roof and the walls have only these places
@@ -60,7 +62,7 @@ def build(b):
             b.add(V, up(0, 1) + up(1, 2) + up(2, 3) + up(5, 0), TILE, 20); b.add(V, [f[::-1] for f in up(5, 4) + up(4, 3)], TIMBER, 20); b.face(rings[0][::-1], TIMBER); b.face(rings[-1], TIMBER)
     with b.part('passage'):
         side = lambda e: lambda s: e * wall(s, e) - b.pick(0.0, 0.3, 0.8)
-        m.deck(b, side(-1), side(1), 0.45, TIMBER, between=BOARD, s0=0.0, s1=END, more=places)
+        for s0, s1, shade in ((0.0, IN0, 0), (IN0, IN1, INSIDE), (IN1, END, 0)): m.deck(b, side(-1), side(1), 0.45, TIMBER, between=BOARD, s0=s0, s1=s1, more=places, shade=shade)
     with b.part('walls'):
         for e in (-1, 1): boards(b, m, e, places)
         _, o, h, a, c, *_ = EAST[0]; k = [(o - 2.4, h - 2.4 * a - 0.12), (o, h - 0.12), (o + 2.4, h - 2.4 * c - 0.12)]
@@ -78,9 +80,9 @@ def boards(b, m, e, places):
     def at(s0, s1, more=()): return sorted({s0, s1, *(s for s in (*places, *more) if s0 + 0.2 < s < s1 - 0.2)})
     if b.lod == 2: m.run(b, at(0.05, END - 0.05), box(low, top), BOARD); return
     steps = sorted({s for p in SUPPORTS for d in (4.3, 6.2) for s in (p - d, p + d)}); cut = [0.05, *steps, END - 0.05]
-    if b.lod: m.run(b, at(0.05, END - 0.05), box(lambda s: float(np.interp(s, *zip(*LOW))) - 0.1, sill), BOARD)
+    if b.lod: m.run(b, at(0.05, END - 0.05), box(lambda s: float(np.interp(s, *zip(*LOW))) - 0.1, sill), CLOSED)
     else:
-        for s0, s1 in zip(cut, cut[1:]): h = lambda s, c=(s0 + s1) / 2: low(s) if min(abs(c - p) for p in SUPPORTS) >= 6.2 else low(c); m.run(b, at(s0, s1), box(h, sill), BOARD)
+        for s0, s1 in zip(cut, cut[1:]): h = lambda s, c=(s0 + s1) / 2: low(s) if min(abs(c - p) for p in SUPPORTS) >= 6.2 else low(c); m.run(b, at(s0, s1), box(h, sill), CLOSED)
     if b.lod == 0: places = sorted({*places, *(s for s in steps if min(abs(s - q) for q in places) > 0.2)})
     lap = lambda s: sill(s) - 0.04                                 # (the boards above begin a little lower, so nothing shines through between)
     here = 0.05; holes = sorted([*((c, l, u, h, False) for c, l, u, h in (RIGHT if e > 0 else LEFT)), *((c, w, w, 0.8, True) for q, c, w in SMALL if q == e and b.lod == 0)])
@@ -128,7 +130,7 @@ def gates(b, m):
         # Bad Säckingen: a boarded gable and a narrow roof under it, out over the street
         r = roof(0); m.run(b, [0.12, 0.24], lambda _: [(r[0] - 2.3, 292.95), (r[0] + 2.3, 292.95), (r[0], r[1] - 0.2)], BOARD)
         u, v = r[0] - 3.0, r[0] + 3.0; P = m.line.P; T = [P(0.05, u, 293.1), P(0.05, v, 293.1), P(-1.45, v + 0.2, 292.6), P(-1.45, u - 0.2, 292.6)]; skirt(b, T)
-        for e in (-1, 1): s = 0.3; m.shaft(b, [(z(0) - 0.4, s - 0.2, s + 0.2, wall(0, e) - 0.2, wall(0, e) + 0.2), (292.6, s - 0.2, s + 0.2, wall(0, e) - 0.2, wall(0, e) + 0.2)], TIMBER)
+        for e in (-1, 1): m.shaft(b, [(z(0) - 0.6, -0.03, 0.5, wall(0, e) - 0.2, wall(0, e) + 0.2), (292.6, -0.03, 0.5, wall(0, e) - 0.2, wall(0, e) + 0.2)], TIMBER)   # (before the deck's end, whose corner else shows beside them)
         # Stein: two pillars of red sandstone, a boarded gable behind the roof's edge
         r = roof(END); m.run(b, [END - 1.0, END - 0.86], lambda s: [(r[0] - 2.55, r[1] - 2.85), (r[0] + 2.55, r[1] - 2.85), (r[0], r[1] - 0.2)], BOARD)
         for e in (-1, 1): o = wall(END, e); m.shaft(b, [(None, END - 2.0, END - 0.3, min(o + e * 0.1, o - e * 0.5), max(o + e * 0.1, o - e * 0.5)), (r[1] - 2.75, END - 2.0, END - 0.3, min(o + e * 0.1, o - e * 0.5), max(o + e * 0.1, o - e * 0.5))], 'red-stone')
