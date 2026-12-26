@@ -247,6 +247,23 @@ final class LiveTripRemindersTests: XCTestCase {
         XCTAssertFalse(l.isOf(t), "elsewhere by the same train")
     }
 
+    /// The destination was a pin without a name yet as the bell was switched on. What is on show keeps the old name, what is planned again has the new.
+    func testAReminderStaysWithItsTripOnceThePinHasItsName() throws {
+        let t = trip().f.trip, pin = JourneyEnd(title: "Seen", at: at(24_000, 0)), start = JourneyEnd(title: "Bern", at: at(-300, 0))
+        var r = TripReminders(), new = t
+        new.destination = "Seestrasse 1"
+        _ = r.toggleLeave(t, journey: SharedJourney(from: start, to: pin, arriveBy: false, at: Int(t0), rides: t.journey.ridesKey), now: t0)
+        r.namePins { $0 == pin ? JourneyEnd(title: "Seestrasse 1", at: at(24_000, 0)) : $0 }
+        XCTAssertEqual(r.leave?.destination, "Seestrasse 1")
+        XCTAssertEqual(r.leave?.journey?.from, start)
+        XCTAssertTrue(r.isLeaveSet(t))
+        XCTAssertTrue(r.isLeaveSet(new))
+        XCTAssertEqual(r.reminder(ofTrip: TripReminders.tripID(t)), r.leave, "its notification still finds it")
+        XCTAssertEqual(r.following(new, journey: nil, isLive: false, wanted: true, now: t0), [], "no second one")
+        XCTAssertEqual(r.toggleLeave(new, now: t0), [.cancel(TripReminders.leaveID)], "and it can be taken back")
+        XCTAssertNil(r.leave)
+    }
+
     /// The live times are asked for as long as the reminder goes by them.
     func testTheTimeToLeaveMovesUntilItHasCome() throws {
         let t = trip().f.trip, n = try XCTUnwrap(TripReminders.leaveNotice(t, now: t0))

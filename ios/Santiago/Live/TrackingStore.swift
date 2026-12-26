@@ -741,10 +741,14 @@ final class TrackingStore {
         return ViasAhead(id: viasID, vias: own?.after(behind).via?.all ?? [], behind: behind)
     }
 
-    /// What stands where a pin was set is known by now (`JourneyStore.name`): the trip says so, and nothing is planned again for that.
+    /// What stands where a pin was set is known by now (`JourneyStore.name`): the trip and the reminder to leave say so, whichever trip that is for,
+    /// and nothing is planned again for it.
     private func namePins() {
+        let journeys = app.journeys
+        reminders.namePins { journeys.named($0) }
+        if let l = reminders.rules.leave { journeys.nameAwaited(l) }
         guard let own, follower != nil else { return }
-        let journeys = app.journeys, new = journeys.named(own)
+        let new = journeys.named(own)
         guard new != own else { return }
         (self.own, journeys.followedTrip) = (new, new)
         planned?.nameVias { journeys.named($0) }

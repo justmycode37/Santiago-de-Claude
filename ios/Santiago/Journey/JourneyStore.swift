@@ -974,6 +974,8 @@ final class JourneyStore {
     @concurrent private nonisolated static func timeline(of kept: KeptJourney, to destination: String) async -> JourneyTimeline? { kept.timeline(to: destination) }
     /// The page has new plans: the reminder goes by the one that makes its rides.
     private func tellAwaited(_ new: some Sequence<JourneyTimeline>) { for t in new { awaited?.take(from: t) } }
+    /// Its pins have their names by now (`TripReminders.namePins`): new plans of the page say them too.
+    func nameAwaited(_ l: TripReminders.Leave) { if awaited?.trip == l.trip, awaited?.timeline.destination != l.destination { awaited?.name(l.destination) } }
     /// The reminder has gone.
     func forgetAwaited() { awaited = nil }
 

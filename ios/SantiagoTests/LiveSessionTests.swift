@@ -2072,6 +2072,20 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertNil(notices.pending[TripReminders.leaveID])
     }
 
+    /// No trip is followed as the name of the pin comes.
+    func testAReminderToLeaveTakesTheNameOfItsPin() async throws {
+        list("a", in: 60)
+        let t = try XCTUnwrap(app.journeys.timelines["a"]), journey = app.journeys.keepable(t)
+        _ = await reminders.toggleLeave(t, journey: journey)
+        app.journeys.name(journey.to, "Kramgasse 1")
+        XCTAssertFalse(tracking.isTracking)
+        XCTAssertEqual(reminders.rules.leave?.destination, "Kramgasse 1")
+        XCTAssertEqual(Array(notices.pending.keys), [TripReminders.leaveID])
+        restart()
+        XCTAssertEqual(reminders.rules.leave?.destination, "Kramgasse 1", "and after the app was ended")
+        XCTAssertTrue(reminders.rules.isLeaveSet(t))
+    }
+
     /// "5 more minutes" pressed before the first unlock: only the time that is left is waited.
     func testAnAnswerHeardLateCountsFromWhenItWasGiven() async throws {
         list("a", in: 4)
