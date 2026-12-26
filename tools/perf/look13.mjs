@@ -1,7 +1,8 @@
 // The new look's map against the old one, on this computer (macOS too, where phone-map.mjs cannot run): how long until the map stands, houses included,
 // how long frames take while the camera goes over Bern and Zürich, and the memory. See docs/look-13.md.
-//   node tools/perf/look13.mjs <url> [--looks old,13] [--sizes phone,desktop] [--runs 2] [--cpu 4] [--json out.json]
+//   node tools/perf/look13.mjs <url> [--looks old,13] [--sizes phone,desktop] [--runs 2] [--cpu 4] [--smooth 1] [--json out.json]
 // `frame`: from one picture on the screen to the next. `whole`: what one picture costs with the graphics chip waited for, without the screen's beat.
+// `--smooth 1` has the graphics chip soften every edge (antialiasing), whatever the screen; `--smooth 0` never.
 // The old look is measured tilted as well: that is the like of the new one. The processor is slowed (`--cpu`) on the phone's size only.
 import fs from 'node:fs';
 import { cli, launchChrome, med, pct, r0, r1, wait } from './pw.mjs';
@@ -55,6 +56,10 @@ const browser = await launchChrome({ extraArgs: ['--enable-precise-memory-info']
 for (const size of list(opt('--sizes', 'phone,desktop'))) for (let run = 0; run < runs; run++) for (const look of list(opt('--looks', 'old,13'))) {
   const ctx = await browser.newContext({ ...SIZES[size], serviceWorkers: 'block' });
   await ctx.addInitScript(() => { localStorage.setItem('onboarding', 'done'); localStorage.setItem('lastLocation', '[7.4391,46.949]'); });
+  if (opt('--smooth')) await ctx.addInitScript((antialias) => {
+    const get = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (kind, attrs) { return get.call(this, kind, kind === 'webgl2' ? { ...attrs, antialias } : attrs); };
+  }, opt('--smooth') === '1');
   const first = await visit(ctx, look, size, true), again = await visit(ctx, look, size, false);
   rows.push({ size, look, 'first map': r0(first.map), 'first houses': r0(first.houses), 'again map': r0(again.map), 'again houses': r0(again.houses), ...Object.fromEntries(Object.entries(again).filter(([k]) => k !== 'map' && k !== 'houses')) });
   await ctx.close();

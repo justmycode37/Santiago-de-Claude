@@ -3,6 +3,7 @@ import type { LayerSpecification, StyleSpecification } from 'maplibre-gl';
 import { map } from './map.ts';
 import * as camera from './map13-camera.ts';
 import * as credit from './map13-credit.ts';
+import * as pace from './map13-pace.ts';
 import { routeLook } from './map13-route.ts';
 import { TONES } from './map13-signs.ts';
 export { darkSign, groundStyle, photoStyle } from './map13-ground.ts';
@@ -13,6 +14,7 @@ export function start() {
   started = true;
   camera.start();
   credit.start();
+  pace.start(map);
   map.on('terrain', plans);
   map.on('style.load', ownNames);
 }
