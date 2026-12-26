@@ -244,7 +244,9 @@ struct VehicleLayerTests {
         #expect(await until { drawn("live") == [1, 1] && drawn("planned") == [1, 1] })
         source.vehicles[1].live = false
         layer.themeChanged(host.theme)
-        #expect(source.vehicles[1].id == "planned" && drawn("live") == [1, 1] && drawn("planned").last ?? 1 < 1)
+        // (while the map still settles, where they are is worked out only every 0.05 s)
+        #expect(await until { drawn("planned").last ?? 1 < 1 })
+        #expect(source.vehicles[1].id == "planned" && drawn("live") == [1, 1])
         source.isStale = true
         layer.themeChanged(host.theme)
         #expect(await until { drawn("planned").last ?? 1 < 1 && drawn("planned") == drawn("live") })

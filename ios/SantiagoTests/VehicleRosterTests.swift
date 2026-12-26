@@ -287,7 +287,7 @@ nonisolated struct VehicleRosterTests {
         #expect(await p.rest(near) { part.models.kinds.contains { $0.state == .there } && !part.models.isMoving })
         for _ in 0..<2 { await p.draw(near) }
         let close = try yellow(band)
-        #expect(close > 0.25)
+        #expect(close > 0.3 * 0.42, "its south side is in the shade: 0.42 of its colour")
         if let folder = ProcessInfo.processInfo.environment["WORLD_PICTURES"] { p.write("\(folder)/postbus-near-\(isDark).png") }
         for _ in 0..<2 { await p.draw(far) }
         if let folder = ProcessInfo.processInfo.environment["WORLD_PICTURES"] { p.write("\(folder)/postbus-far-\(isDark).png") }

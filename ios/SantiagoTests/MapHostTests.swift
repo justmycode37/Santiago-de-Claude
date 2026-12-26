@@ -1074,7 +1074,8 @@ struct MapHostTests {
         #expect(await until { layer.settled > 0 })
         try await inWindow {
             let ends = [Self.c(2.3735, 48.8443), Self.c(4.8594, 45.7606)]
-            func isWhole() -> Bool { ends.allSatisfy { host.freeRect.contains(host.view.point(for: $0)) } }
+            // (they lie on the upper and the lower edge of what is free)
+            func isWhole() -> Bool { ends.allSatisfy { host.freeRect.insetBy(dx: 0, dy: -1).contains(host.view.point(for: $0)) } }
             model.setCamera(center: Self.hb, zoom: 8, duration: 0)
             model.fit(ends, maxZoom: 14, animated: isAnimated)
             #expect(!isWhole())
