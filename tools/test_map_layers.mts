@@ -33,7 +33,7 @@ const map = {
 fakePkg('maplibre-gl', { MercatorCoordinate: { fromLngLat: () => ({ x: 0, y: 0, z: 0, meterInMercatorCoordinateUnits: () => 1 }) } });
 fakeModule('map.ts', { map, CHECK_STYLES: false, transportSource: () => 'src' });
 fakeModule('terrain.ts', {
-  drawnLand: () => null, drawnLandVersion: () => 0, overDraped: () => undefined,
+  drawnLand: () => null, drawnLandVersion: () => 0, overDraped: () => undefined, orderButModels: () => [],
   ramp: (v: number, a: number, b: number) => Math.min(1, Math.max(0, (v - a) / (b - a))),
 });
 fakeModule('xray.ts', { LAYER: 'xray' });
@@ -49,7 +49,7 @@ fakeModule('vehicle-3d.ts', {
   drawBridgesWith: nothing, view3D: () => ({}), setBridges: nothing,
 });
 const buildingsMock = fakeModule('buildings.ts', {
-  LAYER: 'buildings', LIT: '', LOOKS: { light: { wall: [1, 1, 1], roof: [1, 1, 1] } }, RISE_MS: 450,
+  LAYER: 'buildings', LIT: '', lookNow: () => ({ wall: [1, 1, 1], roof: [1, 1, 1] }), RISE_MS: 450,
   ease: (x: number) => x, eye: () => ({ east: 0, north: 0, up: 0 }), mul: nothing, program: () => ({ p: {}, u: {} }), risen: () => 1,
 });
 const flush = async () => {

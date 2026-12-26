@@ -2,14 +2,18 @@
 import { map } from './map.ts';
 import { mercX, mercY } from '../geo.ts';
 import type { RouteFeature } from './journey-map.ts';
+import { lookIs13 } from '../shell/look.ts';
 
-type Stroke = { color: string; from: number; to: number; alpha: number; dash?: number[] };
+type Stroke = { color: string; from: number; to: number; alpha: number; dash?: number[]; dots?: boolean };
 type Part = { path: Path2D; points: LngLat[]; strokes: Stroke[] };
 const BIG = 2 ** 20, TILE = 512, GIVE_UP_MS = 8000, LINE_WAIT_MS = 3000, WALK = '#FFD34B', WALK_EDGE = '#14161A';
+const look13 = lookIs13();
 let shown: { canvas: HTMLCanvasElement; parts: Part[]; handed: boolean; timer: number } | null = null;
 const width = (s: Stroke, zoom: number) => s.from + (s.to - s.from) * Math.min(1, Math.max(0, (zoom - 10) / 7)); // as zoomW() in journey-map.ts
 /** The strokes of the layers route-ride, route-walk and route-walk-approx, each with its casing. */
 function strokesOf(p: RouteFeature['properties'], dark: boolean): Stroke[] {
+  if (look13) return p.kind === 'ride' ? [{ color: (dark ? p.dedge : p.edge) || '#00000000', from: 9, to: 10.5, alpha: 1 }, { color: p.color || '#666666', from: 6.5, to: 8, alpha: 1 }]
+    : [{ color: dark ? '#E5E5E5' : '#444444', from: 3.5, to: 6, alpha: p.approx ? 0.6 : 1, dash: [0.01, 1.75], dots: true }];
   if (p.kind === 'ride') return [{ color: (dark ? p.dedge : p.edge) || (dark ? '#0B0D10' : '#FFFFFF'), from: 12, to: 13, alpha: 1 }, { color: p.color || '#717784', from: 7, to: 8, alpha: 1 }];
   if (p.approx) return [{ color: WALK, from: 3.5, to: 8, alpha: 1, dash: [1, 1.2] }];
   return [{ color: WALK_EDGE, from: 5, to: 10.5, alpha: 0.75 }, { color: WALK, from: 3.5, to: 8, alpha: 1 }];
@@ -36,7 +40,7 @@ function draw() {
     const s = p.strokes[layer];
     if (!s) return;
     const px = width(s, zoom) * ratio;
-    Object.assign(c, { strokeStyle: s.color, lineWidth: px, globalAlpha: s.alpha, lineCap: s.dash ? 'butt' : 'round', lineJoin: 'round' });
+    Object.assign(c, { strokeStyle: s.color, lineWidth: px, globalAlpha: s.alpha, lineCap: s.dash && !s.dots ? 'butt' : 'round', lineJoin: 'round' });
     c.setLineDash((s.dash || []).map((d) => d * px));
     c.stroke(placed[i]);
   });

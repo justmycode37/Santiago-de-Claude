@@ -80,7 +80,7 @@ function pickOnMap() {
   armMapPick(`Tap the map to set your ${role}`, async (pos) =>
     saveAs(role, { title: (await PlaceSearch.reverse(pos).catch(() => null))?.title || 'Dropped pin', subtitle: '', kind: 'address', origin: 'pin', lngLat: pos }));
 }
-const openRoleSearch = (role: Role) => (setField('to', ''), startSetting(role, 'to'), uncoverSearch(), inputs.to.focus());
+export const setRole = (role: Role) => (setField('to', ''), startSetting(role, 'to'), uncoverSearch(), inputs.to.focus());
 const chip = (ic: SearchIcon, text: HTMLElement, fn: () => void, ghost = false) =>
   tapBtn(ghost ? 'cat-chip saved-chip ghost' : 'cat-chip saved-chip', fn, iconEl('span', 'cat-icon', ic, ghost), text);
 export function shortcuts(field: TripField, home = false) {
@@ -178,8 +178,9 @@ export function renderSettings() {
   setList.replaceChildren(...(['home', 'work'] as const).map((r) => settingsRow(r, saved.find((e) => e.role === r) || null)),
     ...saved.filter((e) => e.role === 'fav').map((e) => settingsRow('fav', e)));
 }
+export const savedResult = asResult;
 export const shortcutOf = (hash: string): Role | null => (/^#go=(home|work)$/.exec(hash)?.[1] as Role) ?? null;
-export const openShortcut = (role: Role) => ((e) => (e ? (startHere(), use(e, 'to')) : openRoleSearch(role)))(SAVED_PLACES.get(role));
+export const openShortcut = (role: Role) => ((e) => (e ? (startHere(), use(e, 'to')) : setRole(role)))(SAVED_PLACES.get(role));
 function toKeep(s: SharedJourney) {
   const first = journey.steps.find((st): st is JourneyRideStep => st.type === 'ride');
   const ll0 = first && (first.depLL || ll(first.s.from.quay?.pos)), id = first?.s.from.quay?.stationId;
@@ -236,7 +237,7 @@ export function renderSavedJourneys(field: TripField) {
 }
 export function start() {
   renderSettings();
-  SETTINGS.onClose(() => ((role) => ((setAfterClose = null), role && openRoleSearch(role)))(setAfterClose));
+  SETTINGS.onClose(() => ((role) => ((setAfterClose = null), role && setRole(role)))(setAfterClose));
   SAVED_PLACES.KEY.onChange((elsewhere) => elsewhere && changed());
   inputs.to.addEventListener('blur', () => { showAllJourneys = false; });
   SAVED_JOURNEYS.KEY.onChange((elsewhere) => (saveBtn?.isConnected && paintSave(saveBtn), elsewhere && listEmpty() && render()));

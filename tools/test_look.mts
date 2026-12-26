@@ -1,0 +1,148 @@
+// The new look's switch (?look=13) and its frame: without the switch nothing of it is there; pages, sizes, the room for
+// the map, and the colours in one place.
+//   node tools/test_look.mts
+import fs from 'node:fs';
+import path from 'node:path';
+import vm from 'node:vm';
+import { inlineScript } from '../scripts/build.mts';
+import { readLook } from '../src/shell/look.ts';
+import { contentLeft, foldsAtFirst, isBusy, pageOf, shownPage, sideOf, sizeOf, spaceOf } from '../src/shell/pages.ts';
+import { BESIDE, COLUMN, ICONS, STEP, parts, reaches, share } from '../src/shell/menu-veil.ts';
+import { LEAVE, REST, sideOver } from '../src/shell/side-over.ts';
+import { ROOT, assert, deepEq, eq, finish, group, memStorage, test } from './test-util.mts';
+const read = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8');
+
+group('The switch');
+test('readLook: only ?look=13 turns it on, it is remembered, ?look=old goes back, no link carries it', () => {
+  deepEq(readLook('', null), { on: false, search: '' });
+  deepEq(readLook('?walk=zurich-hb', null), { on: false, search: '?walk=zurich-hb' });
+  deepEq(readLook('?look=13', null), { on: true, keep: '13', search: '' });
+  deepEq(readLook('?a=1&look=13&b=%20x', null), { on: true, keep: '13', search: '?a=1&b=%20x' });
+  deepEq(readLook('', '13'), { on: true, search: '' });
+  deepEq(readLook('?look=old', '13'), { on: false, keep: '', search: '' });
+  deepEq(readLook('?look=12&a', '13'), { on: true, search: '?look=12&a' });
+  deepEq(readLook('?outlook=13', null), { on: false, search: '?outlook=13' });
+});
+const code = inlineScript(true, 'src/inline/look.ts', {});
+function open(search: string, storage: ReturnType<typeof memStorage> | null) {
+  const added: Record<string, unknown>[] = [], replaced: string[] = [], dataset: Record<string, string> = {};
+  vm.runInNewContext(code, {
+    location: { search, pathname: '/app/', hash: '#go=home' }, history: { state: null, replaceState: (_s: unknown, _t: string, url: string) => replaced.push(url) },
+    get localStorage() { if (!storage) throw new Error('blocked'); return storage; },
+    document: { documentElement: { dataset }, createElement: () => ({ setAttribute() {} }), head: { append: (el: Record<string, unknown>) => added.push(el) } },
+  });
+  return { look: dataset.look, css: added.map((el) => el.href), replaced };
+}
+test('src/inline/look.ts: without the switch the page is the one before: no attribute, no stylesheet, the address as it was', () => {
+  const storage = memStorage(), none = { look: undefined, css: [], replaced: [] };
+  deepEq(open('', storage), none);
+  deepEq(open('', null), none);
+  deepEq(open('?look=13', storage), { look: '13', css: ['shell.css'], replaced: ['/app/#go=home'] });
+  eq(storage.getItem('look'), '13');
+  deepEq(open('', storage), { look: '13', css: ['shell.css'], replaced: [] });
+  deepEq(open('?look=old', storage), { ...none, replaced: ['/app/#go=home'] });
+  eq(storage.getItem('look'), null);
+  deepEq(open('', storage), none);
+  eq(open('?look=13', null).look, '13', 'storage blocked: for this visit');
+});
+test('the page itself names nothing of the new look but the switch, and main.ts starts the frame only with it', () => {
+  const html = read('index.html');
+  assert(!/data-look|shell\.css|look-shell/.test(html), 'index.html');
+  assert(/look13 \? undefined : home\.start\(\)/.test(read('src/main.ts')) && /if \(look13\) load\(import\.meta\.url, \(\) => import\('\.\/shell\/frame\.ts'\)\)/.test(read('src/main.ts')), 'main.ts');
+});
+test('shell.css: each rule needs the switch, and the colours are in the first blocks only', () => {
+  const css = read('shell.css').replace(/\/\*[\s\S]*?\*\//g, ''), selectors = [...css.matchAll(/(?:^|[{}])\s*([^{}@]+)\{/g)].map((m) => m[1].trim());
+  assert(selectors.length > 100, 'read');
+  for (const s of selectors) {
+    // (commas inside :is() do not part selectors)
+    let depth = 0, one = '';
+    const parts: string[] = [];
+    for (const c of s) (depth += c === '(' ? 1 : c === ')' ? -1 : 0, c === ',' && !depth ? (parts.push(one), (one = '')) : (one += c));
+    for (const p of [...parts, one]) assert(p.trim().startsWith(':root[data-look]'), p.trim());
+  }
+  const rest = css.slice(css.indexOf('--navy:'));
+  deepEq([...new Set(rest.match(/#[0-9a-fA-F]{3,8}\b/g))].filter((c) => !['#FFFFFF', '#000'].includes(c)), [], 'white on photos and masks apart, no colour below the blocks');
+});
+
+group('The frame');
+test('sizes, pages and the room they leave of the map', () => {
+  deepEq([390, 699, 700, 999, 1000, 1440].map(sizeOf), ['phone', 'phone', 'between', 'between', 'desktop', 'desktop']);
+  deepEq(['map', 'explore', 'now', 'trips', undefined].map(pageOf), ['map', 'explore', 'now', 'now', 'now']);
+  // A column (Now, a journey, the search, a card in it) makes the sidebar narrow, whatever was chosen; without one it is whole or folded
+  deepEq([sideOf('desktop', 'now', false, false), sideOf('desktop', 'now', false, true), sideOf('desktop', 'map', true, false), sideOf('desktop', 'explore', true, true)], ['narrow', 'narrow', 'narrow', 'narrow']);
+  deepEq([sideOf('desktop', 'map', false, false), sideOf('desktop', 'explore', false, false), sideOf('desktop', 'map', false, true)], ['open', 'open', 'folded']);
+  deepEq([sideOf('between', 'now', false, false), sideOf('phone', 'map', true, false)], [null, null]);
+  deepEq(spaceOf('narrow', 'now'), { sheet: 508, side: 544, foot: 0 });
+  deepEq(spaceOf('open', 'map'), { sheet: 508, side: 300, foot: 0 });
+  deepEq(spaceOf('folded', 'map'), { sheet: 508, side: 48, foot: 0 });
+  deepEq(spaceOf('narrow', 'map'), { sheet: 508, side: 124, foot: 0 });
+  deepEq([1000, 1083, 1084, 1440].map(foldsAtFirst), [true, true, false, false]);
+  const css = read('shell.css');
+  for (const side of ['open', 'folded', 'narrow'] as const) assert(css.includes(`[data-look][data-sidebar="${side}"] { --content-left: ${contentLeft(side)}px; }`), side);
+  deepEq(spaceOf(null, 'map'), { sheet: 444, side: 48, foot: 160 });
+});
+test("the menu's blur: strong at the left whole, as far as the words reach, and gone where the page beside it begins", () => {
+  const words = [{ right: 165, top: 90, bottom: 110 }, { right: 120, top: 300, bottom: 320 }], rows = reaches(150, words, BESIDE);
+  for (const w of words) assert(share(w.right - 25, rows[Math.floor((w.top + w.bottom) / 2 / STEP)], BESIDE) > 0.9, 'under the words');
+  assert(rows.every((r) => share(0, r, BESIDE) === 1 && share(280, r, BESIDE) === 0), 'at the edge all of it, beside it nothing');
+  assert(rows.every((r, i) => !i || Math.abs(r - rows[i - 1]) < 6), 'a calm contour');
+  deepEq([parts(1), parts(0)], [[1, 1], [0, 0]]);
+});
+test('narrow, the blur ends before the column; open over it, it covers its words too', () => {
+  const words = [{ right: 165, top: 90, bottom: 110 }], thin = reaches(150, [], ICONS), wide = reaches(150, words, COLUMN);
+  assert(thin.every((r) => share(34, r, ICONS) > 0.99 && share(contentLeft('narrow'), r, ICONS) < 0.01), 'under the icons only');
+  assert(wide.every((r) => share(200, r, COLUMN) > 0.99 && share(400, r, COLUMN) < 0.01), 'under the words as strong between them as behind them');
+});
+test('the narrow sidebar opens under the mouse after a rest and at once with the keyboard, and goes back', () => {
+  let timer: { fn: () => void; ms: number } | null = null;
+  const seen: boolean[] = [], over = sideOver((open) => seen.push(open), (fn, ms) => ((timer = { fn, ms }), 1), () => { timer = null; });
+  const wait = () => { const t = timer; timer = null; t?.fn(); return t?.ms ?? 0; };
+  over.hover(true);
+  eq(timer, null, 'whole: nothing to open');
+  over.hover(false);
+  over.allow(true);
+  over.hover(true);
+  over.hover(false);
+  eq(timer, null, 'passed over');
+  over.hover(true);
+  deepEq([wait(), over.isOpen()], [REST, true]);
+  over.hover(false);
+  deepEq([over.isOpen(), wait(), over.isOpen()], [true, LEAVE, false]);
+  over.focus(true);
+  eq(over.isOpen(), true, 'the keyboard');
+  over.focus(false);
+  eq(wait(), LEAVE);
+  // Held by the two lines: the mouse may leave; a click beside it, a choice or Escape closes it
+  for (const close of [over.release, over.done, over.hold]) {
+    over.hold();
+    over.hover(true);
+    over.hover(false);
+    deepEq([wait(), over.isOpen(), over.isHeld()], [0, true, true]);
+    close();
+    deepEq([over.isOpen(), over.isHeld()], [false, false]);
+  }
+  // After a choice it stays narrow under the mouse until that has left
+  over.hover(true);
+  wait();
+  over.done();
+  over.hover(true);
+  deepEq([over.isOpen(), wait()], [false, 0]);
+  over.hover(false);
+  over.hover(true);
+  deepEq([wait(), over.isOpen()], [REST, true]);
+  over.allow(false);
+  eq(over.isOpen(), false, 'the column closed: whole again');
+  assert(seen.every((v, i) => v === !(i % 2)), 'said only when it changes');
+});
+test('a page steps aside for a journey or the search, and on a phone for a card on the map', () => {
+  const body = (...classes: string[]) => ({ matches: (s: string) => classes.some((c) => s.split(',').includes('.' + c)) }) as unknown as Element;
+  eq(isBusy(body(), null, 'phone'), false);
+  eq(isBusy(body('journey-mode'), 'plan', 'desktop'), true);
+  eq(isBusy(body('searching'), 'search', 'phone'), true);
+  eq(isBusy(body(), 'pins', 'phone'), true);
+  eq(isBusy(body(), 'pins', 'desktop'), false);
+  deepEq([shownPage('now', 'popup', 'phone'), shownPage('now', 'popup', 'desktop'), shownPage('now', 'page', 'phone'), shownPage('explore', null, 'phone')], ['map', 'now', 'now', 'explore']);
+  eq(isBusy(body(), 'page', 'phone'), false);
+});
+
+finish('look');

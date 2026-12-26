@@ -14,7 +14,7 @@ mkdirSync(output, { recursive: true });
 const digest = data => createHash('sha256').update(data).digest('hex');
 const keyId = readFileSync('android-web/ota-key.sha256', 'utf8').trim();
 const groups = new Map();
-const independent = new Set(['bridges', 'event-images', 'map-places', 'models', 'mtb', 'ski', 'stations3d', 'stop-images']);
+const independent = new Set(['bridges', 'event-images', 'explore', 'landmarks3d', 'map-places', 'models', 'mtb', 'ski', 'stations3d', 'stop-images', 'vehicles3d']);
 const excluded = new Set(['android-v1', 'demo', 'demo.html', 'profile-website', 'scan-bench.html', 'config.js']);
 for (const file of readdirSync('dist', { recursive: true, withFileTypes: true })) {
   if (!file.isFile()) continue;

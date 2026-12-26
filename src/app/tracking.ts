@@ -1,6 +1,7 @@
 import * as maplibregl from 'maplibre-gl';
 import { map } from './map.ts';
 import { showToast } from '../toast.ts';
+import { startPin } from './journey-map.ts';
 import { fixAge, fixTime, gpsOn, recentFixList, takenFix, userAccuracy, userLngLat, userMarker } from './location.ts';
 import { destMarker } from './search.ts';
 import { AT_STOP_KM, footEnd, gotAt, hasForecast, icon, journeyEnd, lineLabel, lineVars, liveMs, modeOf, movedOff, platformKm, rolling, routedSpan, stopName, viaNow, viaOnward,
@@ -213,6 +214,7 @@ export function placeUserDot() {
     : t && boarded(t, now) && t.d <= Math.max(30, Math.min(1.5 * userAccuracy, 120))
       ? ((p) => pointAlong(stepLine(journey.steps[p.i]), p.kmIn))(ridingPlace(t, now)) : null;
   userMarker.setLngLat(snap || userLngLat);
+  startPin(userLngLat);
 }
 let hereFor: { t: TrackState; v: number; here: { onRide: boolean; bearing: number | null } } | null = null;
 export function tripHere(): { onRide: boolean; bearing: number | null } | null {

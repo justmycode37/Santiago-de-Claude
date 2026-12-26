@@ -9,7 +9,8 @@ import { journey, searchState } from './state.ts';
 import { SETTINGS } from '../settings.ts';
 import { viasOf, type JourneyVia } from '../shared-journey.ts';
 import { KANTE, type KanteFloorChange, type KanteWalkDir } from '../engine.ts';
-import { categoryMode as modeOf, lineColorOf, routeColors, type LineColor } from '../line-colors.ts';
+import { categoryMode as modeOf, contrast, lineColorOf, routeColors, type LineColor } from '../line-colors.ts';
+import { lookIs13 } from '../shell/look.ts';
 import { KanteJourney, type Journey, type JourneyPart, type JourneyPlatformAt, type JourneyRide, type JourneyWalk } from '../engine-journey.ts';
 import { WalkKind, ll, type Quay, type StopCall } from '../kante-api.ts';
 import type { RouteFeature, RouteFeatureProps } from './journey-map.ts';
@@ -72,7 +73,7 @@ export function lineColor(j: LineLike): LineColor {
   const cat = (j.category || '').toUpperCase(), num = String(j.number || ''), key = `${j.operator || ''}|${cat}|${num}|${j.to || ''}`;
   const train = modeOf(cat) === 'train', numbered = /[A-Za-z0-9]/.test(num), long = train && LONG_DISTANCE.test(cat);
   return lineColors.get(key) ?? lineColors.set(key, lineColorOf(j.operator, long || !numbered ? [] : [cat + num, num],
-    long || (train && (FAST_REGIONAL.test(cat) || !numbered)) ? 'sbb' : 'plain', j.to)).get(key)!;
+    lookIs13() ? 'calm' : long || (train && (FAST_REGIONAL.test(cat) || !numbered)) ? 'sbb' : 'plain', j.to)).get(key)!;
 }
 export function lineVars<E extends HTMLElement>(el: E, j: LineLike, c = lineColor(j)) {
   ([['--lc', c.bg], ['--lf', c.fg], ['--ll', c.line], ['--ldl', c.dline], ['--le', c.edge], ['--lde', c.dedge]] as const)
@@ -95,7 +96,7 @@ export const icon = (name: keyof typeof MODE_ICON) => `<svg viewBox="0 0 24 24" 
 export { categoryMode as modeOf } from '../line-colors.ts';
 export { kDur, kDurExact };
 export const lineLabel = (j: LineLike, c = (j.category || '').toUpperCase(), n = /[A-Za-z0-9]/.test(j.number || '') ? String(j.number).replace(/^0+(?=\d)/, '') : '') =>
-  (!n ? c : /^(S|SN)$/.test(c) ? c + n : /^(R|RE|IR|IC|EC|ICE)$/.test(c) ? `${c} ${n}` : /^(B|T|BUS|TRAM)$/.test(c) ? n : `${c} ${n}`.trim());
+  (!n || (lookIs13() && n.toUpperCase() === c) ? c : /^(S|SN)$/.test(c) ? c + n : /^(R|RE|IR|IC|EC|ICE)$/.test(c) ? `${c} ${n}` : /^(B|T|BUS|TRAM)$/.test(c) ? n : `${c} ${n}`.trim());
 export const fmtTime = (iso: string | number | null | undefined, t = iso ? new Date(iso).getTime() : NaN) => (Number.isFinite(t) ? swissHm(t) : '--:--');
 export const dayLabel = (iso: string | number) => swissDayLabel(new Date(iso).getTime(), nowMs());
 export const stopName = (c: StopCall) => c.quay?.stationName || '', stopUic = (c: StopCall) => KANTE?.uicOf(c.quay?.stationId) || c.quay?.stationId || '';
@@ -345,6 +346,9 @@ export function applyLiveTimes(steps: JourneyStep[]) {
 }
 export const startOf = (steps: readonly JourneyStep[], conn: Journey) => (steps[0]?.type === 'walk' && steps[0].t0 != null ? steps[0].t0 : conn.t0);
 export const endOf = (steps: readonly JourneyStep[], conn: Journey) => (steps.at(-1)?.type === 'arrive' && steps.at(-1)!.time != null ? steps.at(-1)!.time! : conn.t1);
+/** How many minutes later than in the timetable it arrives: its last ride, only by a forecast. Not against `conn.t1`: that is the engine's time, and
+ *  the walk to the door is measured again on our own paths; a delay known when it was planned is in it already. */
+export const arrivesLate = (steps: readonly JourneyStep[]) => Math.max(0, lateMin(steps.findLast((st): st is JourneyRideStep => st.type === 'ride')?.s.to, 'arr'));
 export const journeyStart = () => startOf(journey.steps, journey.conn!), journeyEnd = () => endOf(journey.steps, journey.conn!);
 export const changeRoomS = (st: JourneyChangeStep, dep = liveMs(st.next.from, 'dep'), arr = liveMs(st.prev.to, 'arr')): number | null =>
   (dep == null || arr == null ? null : Math.max(0, (dep - arr) / 1000 - viaStayAt(st) - (SETTINGS.prefs?.().extraChangeMin || 0) * 60));
@@ -387,6 +391,12 @@ export function levelChange(st: JourneyStep): { from: number; to: number; at: Ln
   const from = toRide || st.walked ? 0 : st.prevRide?.arrAt?.edge?.level ?? 0, to = st.type === 'walk' && !toRide ? 0 : st.nextRide?.depAt?.edge?.level ?? 0;
   const at = st.type === 'change' ? (walk.length > 1 ? splitLine(walk, 0.5)[2] : st.points[1]) : pointAlong(walk, toRide ? -0.03 : 0.03);
   return from === to ? null : { from, to, at, text: `Go ${to < from ? 'down' : 'up'} to ${to === 0 ? 'street level' : 'level ' + levelShort(to)}` };
+}
+/** The new look outlines a ride's line only where its colour does not stand out from the map, in a deeper (dark: lighter) tone of its own (JourneyMapParts.swift). */
+export const colorsOnMap = lookIs13() ? (color: string) => ({ color, edge: tone(color, '#FFFFFF', 3, 0.72), dedge: tone(color, '#151515', 2, 1.45) }) : routeColors;
+function tone(hex: string, ground: string, enough: number, f: number): string {
+  const n = parseInt(hex.slice(1), 16), of = (v: number) => Math.round(f <= 1 ? v * f : v + (255 - v) * (f - 1)).toString(16).padStart(2, '0');
+  return '#' + [n >> 16, (n >> 8) & 255, n & 255].map(of).join('') + (contrast(hex, ground) >= enough ? '00' : '');
 }
 const signId = (st: JourneyRideStep, raw = platformOf(st.s.from), label = splitPlatform(raw === '–' ? '' : raw).num || st.depAt?.edge?.ref || '') =>
   `sg|l|${label}|${label ? platformWord(st.s.line) : ''}`;
@@ -465,7 +475,7 @@ export function stepFeatures(steps: JourneyStep[], showTunnels: boolean) {
       if (w?.door && st.final) pt(w.door.ll, { kind: 'door', step: i, done: doneAt(i) });
     });
     if (st.type === 'ride') {
-      const colors = routeColors(lineColor(st.s.line).bg), tunnels = showTunnels && journeyRailParts.get(st.path);
+      const colors = colorsOnMap(lineColor(st.s.line).bg), tunnels = showTunnels && journeyRailParts.get(st.path);
       if (tunnels) tunnels.reduce((km, part) => {
         doneLine(part.coords, 'ride', i, km, part.under ? { ...colors, under: true } : colors);
         if (part.portal) pt(part.coords[0], { kind: 'portal', step: i, img: 'portal', done: doneAt(i, km) });
