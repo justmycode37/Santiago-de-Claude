@@ -44,10 +44,6 @@ struct MapPage: View {
             .onChange(of: app.settings.settings.twoFingerTurn, initial: true) { _, on in app.map.turns = on }
             // (not on the way: a trip goes through one tunnel after the other)
             .onChange(of: app.map.picturesMissed) { if !tracking.isTracking { app.journeys.say(String(localized: "The satellite view could not be loaded."), nil) } }
-            .task(id: !isCovered && app.map.isSeen) {
-                guard !isCovered, app.map.isSeen else { return }
-                await app.map.hostView().fadeCreditAfterDelay()
-            }
             .onAppear(perform: addLayers)
     }
 

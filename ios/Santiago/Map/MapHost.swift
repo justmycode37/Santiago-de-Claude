@@ -24,6 +24,7 @@ final class MapHost: NSObject {
     private var isClosed: Bool { wasClosed || own == nil }
     func close() {
         wasClosed = true
+        creditTimer?.cancel()
         settling?.cancel()
         hiding?.cancel()
         creditStays?.cancel()
@@ -52,6 +53,7 @@ final class MapHost: NSObject {
         super.init()
         configure()
         view.cover(ground.ground)
+        view.onWindowChange = { [weak self] in self?.updateCreditTimer() }
         view.onLayout = { [weak self] in self?.laidOut() }
         map.onFrame = { [weak self] in self?.drawing() }
         view.registerForTraitChanges([UITraitUserInterfaceStyle.self, UITraitPreferredContentSizeCategory.self, UITraitAccessibilityContrast.self]) { [weak self] (_: MapCanvasView, _) in
@@ -195,18 +197,36 @@ final class MapHost: NSObject {
 
     private var creditDismissed = false
 
-    func fadeCreditAfterDelay() async {
-        guard !creditDismissed, (try? await Task.sleep(for: .seconds(5))) != nil,
-              !Task.isCancelled, !creditDismissed, model.isSeen else { return }
-        UIView.animate(withDuration: 0.2, delay: 0, options: .allowUserInteraction) {
-            self.view.credit.alpha = 0
-        } completion: { [weak self] _ in self?.dismissCredit() }
+    private var creditRemaining: Duration = .seconds(5)
+    private var creditStarted: ContinuousClock.Instant?
+    private var creditTimer: Task<Void, Never>?
+
+    /// Count only time with the credit on screen, even if a sheet covers it partway through.
+    private func updateCreditTimer() {
+        guard !isClosed else { return }
+        let visible = !view.credit.isHidden && view.window != nil && model.isSeen && !view.credit.bounds.isEmpty
+        if !visible {
+            if let start = creditStarted { creditRemaining -= start.duration(to: .now) }
+            creditStarted = nil
+            creditTimer?.cancel()
+            creditTimer = nil
+        } else if creditTimer == nil {
+            creditStarted = .now
+            creditTimer = Task { [weak self, creditRemaining] in
+                guard (try? await Task.sleep(for: creditRemaining)) != nil, !Task.isCancelled, let self, !isClosed else { return }
+                UIView.animate(withDuration: 0.2, delay: 0, options: .allowUserInteraction) {
+                    self.view.credit.alpha = 0
+                } completion: { [weak self] _ in self?.dismissCredit() }
+            }
+        }
     }
 
     private func dismissCredit() {
-        guard !creditDismissed else { return }
+        guard !isClosed, !creditDismissed else { return }
         creditDismissed = true
-        placeCredit()
+        view.credit.isHidden = true
+        updateCreditTimer()
+        // Let the next ordinary label layout reclaim the space without interrupting the first drag.
     }
 
     func placeCredit() {
@@ -214,6 +234,7 @@ final class MapHost: NSObject {
         let before = view.credit.frame, wasHidden = view.credit.isHidden
         view.credit.frame.origin = CGPoint(x: r.minX + 16, y: r.maxY - size.height - 4)
         view.credit.isHidden = creditDismissed || r.height < size.height + 8
+        updateCreditTimer()
         view.handle.frame = r
         guard isReady, view.credit.frame != before || view.credit.isHidden != wasHidden else { return }
         // (not in every frame in which a finger pulls the sheet)
@@ -497,6 +518,7 @@ final class MapHost: NSObject {
 
     /// Nobody sees the map, or somebody does again: what goes along with something stands still meanwhile, and is where it belongs at once.
     func sightChanged() {
+        updateCreditTimer()
         if model.isSeen, lastFit?.until == .infinity { settleSoon() }
         guard along != nil else { return }
         if model.isSeen { if driver?.isPaused == true { startDriver() }; return }
@@ -1614,8 +1636,8 @@ final class MapHost: NSObject {
 
     /// Two thirds of what is seen on, that way on the screen.
     private func pan(_ way: CGVector) -> Bool {
-        dismissCredit()
         guard isReady else { return false }
+        dismissCredit()
         endFollow(.none)
         model.gesture(.pan)
         lastFit = nil

@@ -1621,7 +1621,13 @@ struct MapHostTests {
 
     @Test func mapCreditFadesOnce() async {
         #expect(!host.view.credit.isHidden)
-        await host.fadeCreditAfterDelay()
+        let window = UIWindow(frame: screen.bounds)
+        window.addSubview(screen)
+        defer { screen.removeFromSuperview() }
+        model.isCovered = true
+        try? await Task.sleep(for: .milliseconds(300))
+        #expect(!host.view.credit.isHidden)
+        model.isCovered = false
         #expect(await until { host.view.credit.isHidden })
         model.covered = 300
         #expect(host.view.credit.isHidden)
