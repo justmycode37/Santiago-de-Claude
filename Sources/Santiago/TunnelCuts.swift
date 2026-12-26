@@ -44,6 +44,16 @@ nonisolated struct TunnelMouth: Sendable {
     var crown: Double { isFree ? hole.high + 0.4 : front.top - 0.15 - line[0].z }
     /// How far the front's wall reaches from its middle to both sides.
     var walls: (left: Double, right: Double) { (middle + front.left, front.rightEnd - middle) }
+    /// Where its line is after so many metres, and which way it goes there.
+    func end(at far: Double) -> (at: SIMD3<Double>, way: SIMD2<Double>) {
+        var out = (at: line[0], way: way), left = far
+        for (a, b) in zip(line, line.dropFirst()) where left > 0.05 {
+            let long = simd_distance(SIMD2(a.x, a.y), SIMD2(b.x, b.y))
+            out = (long <= left ? b : a + (b - a) * (left / long), Self.unit(SIMD2(b.x - a.x, b.y - a.y)))
+            left -= long
+        }
+        return out
+    }
     /// A place so far along the way in from the front and so far to the right, both along the front's own lie.
     func place(_ inside: Double, _ right: Double) -> SIMD2<Double> { SIMD2(line[0].x, line[0].y) + way * (inside / share) + front.right * right }
 }

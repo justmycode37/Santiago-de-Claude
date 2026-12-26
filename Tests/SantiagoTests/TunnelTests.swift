@@ -362,18 +362,11 @@ struct TunnelTests {
         var tubes = 0
         for k in stride(from: 0, to: free.count, by: free.count / 14) {
             let f = file.fronts[free[k]], m = try #require(TunnelMouth(file, f, file.holes[f.holes.lowerBound]))
-            // (along its line to where the slope takes it in, if that is in the same tile)
-            var at = SIMD2<Double>(m.line[0].x, m.line[0].y), way = m.way, left = m.step
-            for (p, q) in zip(m.line, m.line.dropFirst()) where left > 0 {
-                let d = SIMD2<Double>(q.x - p.x, q.y - p.y), long = simd_length(d)
-                way = d / long
-                at += way * min(left, long)
-                left -= long
-            }
-            let end = LocalFrame(f.place).place(at), key = LandGrid.key(17, f.place)
-            guard [SIMD2(-15.0, -15), SIMD2(15, 15)].allSatisfy({ LandGrid.key(17, LocalFrame(end).place($0)) == key }) else { continue }
+            // (where the slope takes it in, if that is in the same tile)
+            let end = m.end(at: m.step), at = SIMD2<Double>(end.at.x, end.at.y), there = LocalFrame(LocalFrame(f.place).place(at)), key = LandGrid.key(17, f.place)
+            guard [SIMD2(-15.0, -15), SIMD2(15, 15)].allSatisfy({ LandGrid.key(17, there.place($0)) == key }) else { continue }
             tubes += 1
-            try look(free[k], at, way, m.hole.wide / 2 * 1.3 + 0.8, -0.05...0.5)
+            try look(free[k], at, end.way, m.hole.wide / 2 * 1.3 + 0.8, -0.05...0.5)
         }
         print("tunnels: from above \(before) fronts and \(open.count - before) collars of \(asked) places are open: \(open.joined(separator: "; "))")
         #expect(asked > 20_000 && tubes > 8 && open.isEmpty, "\(tubes) tubes, \(open)")
@@ -970,8 +963,7 @@ struct TunnelTests {
         let free = file.fronts.indices.filter { Self.number(9, file, file.fronts[$0]) < 99 }.filter { i in let h = file.holes[file.fronts[i].holes]; return h.count == 1 && h.allSatisfy { $0.deep > 3 && $0.deep < 30 } }
         for k in stride(from: 0, to: free.count, by: free.count / 14) {
             let n = free[k], f = file.fronts[n], b = try built(index, n), m = try #require(TunnelMouth(file, f, file.holes[f.holes.lowerBound])), whole = b.land + b.front
-            var at = SIMD2<Double>(m.line[0].x, m.line[0].y), way = m.way, left = m.step
-            for (p, q) in zip(m.line, m.line.dropFirst()) where left > 0 { let d = SIMD2<Double>(q.x - p.x, q.y - p.y), long = simd_length(d); way = d / long; at += way * min(left, long); left -= long }
+            let end0 = m.end(at: m.step), at = SIMD2<Double>(end0.at.x, end0.at.y), way = end0.way
             let side = SIMD2<Double>(way.y, -way.x), half = m.hole.wide / 2
             let mid = SIMD2<Double>(simd_dot(at, f.right), simd_dot(at, f.inward)), reach = half * 1.3 + 1.5
             let all = whole.filter { t in let low = simd_min(simd_min(t[0], t[1]), t[2]), high = simd_max(simd_max(t[0], t[1]), t[2]); return low.x < mid.x + reach && high.x > mid.x - reach && low.y < mid.y + reach && high.y > mid.y - reach }
