@@ -15,8 +15,8 @@ import { swissParts } from '../swiss-time.ts';
 import { distM } from '../geo.ts';
 import { setDetent } from './sheet.ts';
 import { endJourney } from './routing.ts';
-import { copyGone, copyLoaded, overview, reopening, shownJourney, startFollowing } from './journey-actions.ts';
-import { chosenOnboard, optionCount, showOptions, showPicked } from './sheet-content.ts';
+import { copyGone, copyLoaded, onboardStart, overview, reopening, shownJourney, startFollowing } from './journey-actions.ts';
+import { chosenOnboard, endOnboard, optionCount, showOptions, showPicked } from './sheet-content.ts';
 import { journey, keptOrigin, ownEnds, searchState, type JourneyDest, type JourneyOrigin, type JourneyVia } from './state.ts';
 interface PlanData {
   to?: JourneyDest; from?: JourneyDest | null; origin?: JourneyOrigin | null;
@@ -61,9 +61,9 @@ function joinNow() {
 }
 export const joinPlanned = () => { if (journey.join && !joinLayer.isOpen()) joinLayer.open(); };
 function planPart() {
-  const shown = !journey.list && shownJourney();
+  const shown = !journey.list && shownJourney(), on = shown && onboardStart();
   return {
-    d: { ...ownEnds(journey.dest!, journey.origin), from: searchState.tripStart, via: journey.via || null, query: { ...journey.query },
+    d: { ...ownEnds(journey.dest!, on ? { ll: on.lngLat, label: on.title } : journey.origin), from: on ? null : searchState.tripStart, via: journey.via || null, query: { ...journey.query },
       ...(journey.shared && { shared: journey.shared, link }) } as PlanData,
     h: journey.shared && link ? link : shown ? linkOf(shown) : undefined,
   };
@@ -89,9 +89,9 @@ export function viaDropped(rest?: JourneyVia | null) {
   entriesNoted();
 }
 export const planClosed = (keepPlan = false) => (([wanted, reading, link] = [null, null, '']), copyGone(), planLayer.closed(), keepPlan && planLayer.open());
-export const tripOpened = () => (((p) => p && tripLayer.open(p))(journeyPart()), syncPlan());
+export const tripOpened = () => (endOnboard(), ((p) => p && tripLayer.open(p))(journeyPart()), syncPlan());
 export const tripClosed = () => (tripLayer.closed(), syncPlan());
-export const followOpened = () => ((p) => p && (stepLayer.closed(), followLayer.open(p)))(journeyPart());
+export const followOpened = () => ((p) => p && (stepLayer.closed(), endOnboard(), followLayer.open(p)))(journeyPart());
 export const journeyShown = () => (stepLayer.closed(), copyLoaded(), entriesNoted());
 const reopenPlan = (d: PlanData) => (d.to ? (queueMicrotask(() => replan(d)), true) : d.link ? openLink(d.link) : (setPlanOpen(true), true));
 function replan(d: PlanData) {
