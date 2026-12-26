@@ -73,7 +73,10 @@ const mapLibreLoaded = () => new Promise<void>((done) => {
 });
 const pixelRatio = Math.min(window.devicePixelRatio || 1, 2), dark = html.dataset.theme === 'dark';
 const shared = !/AppleWebKit\//.test(navigator.userAgent) || /(Chrome|Chromium)\//.test(navigator.userAgent);
-const mapFiles: Promise<boolean> = navigator.serviceWorker?.controller ? Promise.resolve(false) : Promise.all([window.EARLY_STYLE, mapLibreLoaded()]).then(([style]) => {
+// The new look's page Now lies over the map (but on the desktop: src/shell/pages.ts): the stops its departures need come first, and the map asks for its tiles itself.
+const overMap = !!html.dataset.look && innerWidth < 1000 && !noMap && !html.dataset.onboarding && !askedFor(location.hash, location.search, history.state);
+if (overMap && !navigator.serviceWorker?.controller) platformsAhead('auto');
+const mapFiles: Promise<boolean> = overMap || navigator.serviceWorker?.controller ? Promise.resolve(false) : Promise.all([window.EARLY_STYLE, mapLibreLoaded()]).then(([style]) => {
   const view = firstView();
   const tiles = view && !satellite && shared ? firstTiles(style, view.center, view.zoom, innerWidth, innerHeight, dark ? hiddenInDark : undefined) : [];
   return prefetch([...tiles, ...styleFiles(style, { from: view?.zoom ?? FALLBACK_ZOOM, to: view?.zoom ?? SAVED_ZOOM, pixelRatio, sprite: !satellite && shared })])
@@ -81,8 +84,10 @@ const mapFiles: Promise<boolean> = navigator.serviceWorker?.controller ? Promise
 }).catch(() => false);
 const scriptRun = new Promise<void>((done) => (document.readyState === 'loading' ? document.addEventListener('DOMContentLoaded', () => done(), { once: true }) : done()));
 void Promise.all([mapFiles, scriptRun]).then(([ahead]) => {
-  if (!ahead || window.EARLY_PLATFORMS !== undefined) return;
-  window.EARLY_PLATFORMS = fetch(typeof __PLATFORMS__ === 'string' ? __PLATFORMS__ : 'platforms.bin', { priority: 'low' } as RequestInit);
-  window.EARLY_PLATFORMS.catch(() => {});
-  if (typeof __PLATFORMS_WORKER__ === 'string') fetch(__PLATFORMS_WORKER__, { priority: 'low' } as RequestInit).then((r) => r.arrayBuffer()).catch(() => {});
+  if (ahead && window.EARLY_PLATFORMS === undefined) platformsAhead('low');
 });
+function platformsAhead(priority: 'low' | 'auto') {
+  window.EARLY_PLATFORMS = fetch(typeof __PLATFORMS__ === 'string' ? __PLATFORMS__ : 'platforms.bin', { priority } as RequestInit);
+  window.EARLY_PLATFORMS.catch(() => {});
+  if (typeof __PLATFORMS_WORKER__ === 'string') fetch(__PLATFORMS_WORKER__, { priority } as RequestInit).then((r) => r.arrayBuffer()).catch(() => {});
+}

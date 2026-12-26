@@ -3,6 +3,7 @@ import type * as maplibregl from 'maplibre-gl';
 import { map } from './map.ts';
 import { load } from '../lazy.ts';
 import { lookIs13 } from '../shell/look.ts';
+import { is3dWanted, when3dWanted } from './map13-pace.ts';
 import { clamp, tileKey, tileOf } from '../geo.ts';
 
 const DEM = 'terrain-dem', SHADE = 'terrain-shade', TILT_TILES = 1.6, WARM_AFTER = 1500, DRAPE_TILE = 512, KEEP_DRAPES = 6, ANISOTROPY = 4;
@@ -141,7 +142,7 @@ function moving() {
 }
 const xray = () => (xrayP ||= load(import.meta.url, () => import('./xray.ts')).then((m) => m.start()).catch((e: unknown) => ((xrayP = null), console.warn(e))));
 function syncTerrain() {
-  const on = map.getPitch() > 0;
+  const on = map.getPitch() > 0 && is3dWanted();
   if (look13 && on) xray(); // (3D from the start: the houses need not wait for the map's first rest)
   if (on === !!map.getTerrain() || !map.getSource(DEM)) return;
   if (on && !demWarm) warmDem();
@@ -233,6 +234,7 @@ export function start() {
     ['pitch', syncTerrain], ['terrain', drapeLean], ['zoomend', meshDetail],
     ['webglcontextrestored', () => (leanPainter(), watchShaders())], ['style.load', () => (demHeld && holdDem(false), fewerTiles(), syncTerrain())],
   ] as const) map.on(ev as never, fn as never);
+  if (!is3dWanted()) when3dWanted(() => map.getSource(DEM) && (syncTerrain(), map.triggerRepaint()));
   leanPainter();
   watchShaders();
   const settle = () => map.getSource(DEM) && (map.off('idle', settle), fewerTiles(), setTimeout(() => {
