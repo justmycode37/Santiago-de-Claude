@@ -309,7 +309,8 @@ final class JourneyStore {
         let new = named(via)
         if via != new { via = new }
         plannedVia = named(plannedVia)
-        plannedOwn?.via = named(plannedOwn?.via)
+        let own = named(plannedOwn?.via) // (read first: what is written through `?.` is open already while its right side is worked out)
+        plannedOwn?.via = own
         nameTimelines()
     }
     func named(_ place: JourneyEnd) -> JourneyEnd {
