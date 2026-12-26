@@ -37,7 +37,8 @@ over the map (`JourneyLinks`, `PagePaths.isLeft`, `JourneyStore.close`); a trip 
 a page with the round map button goes back there when it is closed over the map (`AppModel.closeTrip`).
 
 **One trip at a time.** Where a trip opens on a page it leaves the others (`PagePaths.keepOne`). A destination searched on another page than the trip's begins a new
-one: from where the traveller is, leaving now, by no stop on the way (`TripHost.isElsewhere`).
+one: from where the traveller is, leaving now, by no stop on the way (`TripHost.isElsewhere`). Not so one from a list of places that was opened over the
+trip: that is another destination of the same trip, with its start, its stops on the way and its time (`SearchStore.tripBefore`), until the list is closed.
 
 **How old the list is.** Only the chosen journey is kept up to date live. Back on a list older than three minutes (from a journey, another page or another app) the
 journeys are asked for again without a word; until then, without an answer, or where pages were added to it, it says "As of 14:05" (`asOf`).

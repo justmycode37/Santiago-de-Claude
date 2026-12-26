@@ -264,6 +264,43 @@ final class SearchStoreTests: XCTestCase {
         XCTAssertEqual(app.mapPath, [.journeys])
     }
 
+    /// Another destination, from a category opened over the trip: "to Bern at eight tomorrow, but to a café there".
+    func testAPlaceOfAListOpenedOverTheTripIsAnotherDestinationOfIt() throws {
+        let start = AppPlace(id: "thun", name: "Thun", coordinate: .init(latitude: 46.7548, longitude: 7.6296), kind: .address)
+        let cafe = AppPlace(id: "cafe", name: "Café", coordinate: spot, kind: .address), bern = AppPlace(id: "bern", name: "Bern", coordinate: .init(latitude: 46.949, longitude: 7.439), kind: .address)
+        let via = JourneyVia(place: JourneyEnd(title: "Münsingen", latitude: 46.874, longitude: 7.561), stayS: 600), at = JourneyTimeQuery(date: Date(kante: Fx.at(480)))
+        let food = try XCTUnwrap(SearchCategories.core.first { $0.query != nil })
+        func open() {
+            app.page = .map
+            (app.from, app.to) = (start, bern)
+            (app.journeys.query, app.journeys.via) = (at, via)
+            app.open(.journeys)
+            store.open(food)
+            XCTAssertNotNil(store.list)
+            XCTAssertFalse(app.isTripOpen)
+        }
+        // chosen while the trip is still there, or after it has ended with its page (`JourneyLinks`)
+        for hasEnded in [false, true] {
+            open()
+            if hasEnded { app.journeys.end() }
+            store.plan(to: cafe)
+            XCTAssertEqual([app.from?.id, app.to?.id], ["thun", "cafe"])
+            XCTAssertEqual(app.journeys.query, at)
+            XCTAssertEqual(app.journeys.via, via)
+            XCTAssertEqual(app.path.last, .journeys)
+        }
+        // the list closed, or on another page: a new trip
+        for closes in [true, false] {
+            open()
+            app.journeys.end()
+            if closes { store.closeList() } else { app.page = .now }
+            store.plan(to: cafe)
+            XCTAssertEqual([app.from?.id, app.to?.id], [nil, "cafe"])
+            XCTAssertTrue(app.journeys.query.isNow)
+            XCTAssertNil(app.journeys.via)
+        }
+    }
+
     func testAPlaceOfTheListLeavesTheListUnderIt() {
         _ = showList()
         app.page = .map

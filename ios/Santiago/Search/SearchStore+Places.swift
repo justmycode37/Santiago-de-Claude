@@ -118,6 +118,7 @@ extension SearchStore {
     /// Shows a list and its pins; with an `id`, photos and hours its places lack are looked up and join it.
     private func show(_ l: PlaceList, fit shouldFit: Bool = true, id: Int? = nil) {
         let found = l.found
+        if let app, app.isTripOpen, let to = app.to, app.journeys.followedID == nil { tripBefore = .init(from: app.from, to: to, via: app.journeys.via, query: app.journeys.query) }
         list = l
         areaOffered = false
         clearPins()
