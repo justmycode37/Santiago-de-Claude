@@ -88,6 +88,7 @@ struct SourcesTests {
             "WorldDiary.swift": ["line"], "WorldScenes.swift": ["text", "tried", "run", "end"], "StationShader.swift": ["source"], // (Metal)
             "ShaderTimes.swift": ["report"],
             "OwnName.swift": ["english"], // (kept and compared, never shown)
+            "LiftBusyness.swift": ["credit"], // (without "read": names and a time, the same in every language)
         ]
         // still to be done: whoever rewrites one of these takes it off the list
         let open: Set<String> = []
