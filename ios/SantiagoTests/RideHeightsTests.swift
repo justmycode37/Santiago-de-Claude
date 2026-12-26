@@ -266,7 +266,7 @@ nonisolated struct RideHeightsTests {
             let u = simd_normalize(t.toward[k])
             return [-1.275, 1.275].contains { edge in
                 var isOn = false
-                bridges.each(at: LiveGeo.offset(t.places[k], east: u.y * (aside + edge), north: -u.x * (aside + edge)), toward: u, room: 0.75) { s in if abs(s.height - Double(h.heights[k])) < 2, s.along > 0.6, BridgeFile.Ways.roads.has(bridges.file.pieces[s.piece].way) || bridges.file.pieces[s.piece].way == .tram { isOn = true } }
+                bridges.each(at: LiveGeo.offset(t.places[k], east: u.y * (aside + edge), north: -u.x * (aside + edge)), toward: u, room: 0.75, asDrawn: true) { s in if abs(s.height - Double(h.heights[k])) < 2, s.along > 0.6, BridgeFile.Ways.roads.has(bridges.file.pieces[s.piece].way) || bridges.file.pieces[s.piece].way == .tram { isOn = true } }
                 return !isOn
             }
         }
