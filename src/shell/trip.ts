@@ -2,6 +2,7 @@
 import { jBody, journeyEl } from '../app/journey-map.ts';
 import { followLayer, openSaved, planLayer, tripLayer } from '../app/journey-nav.ts';
 import { fmtTime, kDur, startOf } from '../app/journey-steps.ts';
+import { stopFollowCam } from '../app/follow-cam.ts';
 import { endJourney } from '../app/routing.ts';
 import { h, kBtn, nameSpan, placeSheet, setDetent, sheetDetent } from '../app/sheet.ts';
 import { openJourney as openListed, optionCount, renderSheet } from '../app/sheet-content.ts';
@@ -11,7 +12,7 @@ import type { Journey } from '../engine-journey.ts';
 import { LAYERS } from '../layers.ts';
 import type { SharedJourney } from '../shared-journey.ts';
 import { icon } from './icons.ts';
-import { currentPage, currentSize, onPage } from './pages.ts';
+import { currentPage, currentSize, go, onPage, stepsAside } from './pages.ts';
 import { drawFoot, shutMenu, startFoot } from './trip-foot.ts';
 import { tripHeights } from './trip-heights.ts';
 import { TRIP, type TripState } from './trip-seam.ts';
@@ -33,9 +34,44 @@ const open = () => !!journey.conn && !journey.list && body.contains('journey-mod
 const desktop = () => currentSize() === 'desktop';
 /** The journey over the map, from its page ("Show on the map") or a step of it that was tapped. Back is the page again. */
 const mapLayer = LAYERS.kind('journey-map', { within: ['plan', 'trip', 'follow'], close: () => (setDetent('mid'), renderSheet()), reopen: () => true });
+/** Followed, and another page is on show: the journey goes on out of sight, and the strip leads back to it. Back does too. */
+const awayLayer = LAYERS.kind('trip-away', { close: () => setAway(false), reopen: () => (setAway(true), true) });
+const isAway = () => body.contains('trip-away');
+let sync = () => {};
+function setAway(on: boolean) {
+  if (on === isAway()) return;
+  body.toggle('trip-away', on);
+  sync();
+}
+/** What lies above the journey or the page closes, they stay. */
+function stepAside(): boolean {
+  if (!followLayer.isOpen()) return false;
+  for (let top = LAYERS.top(); top && !['follow', 'trip-away', 'page'].includes(top); top = LAYERS.top()) LAYERS.of(top).close();
+  awayLayer.open();
+  setAway(true);
+  return true;
+}
+/** Instead of "Where to?" meanwhile, as in the iPhone app: what to do next, and when they are there. The cross ends it, after a question. */
+const goOn = kBtn('look-strip-go', null, () => awayLayer.close()), strip = h('div', 'look-strip look-glass trip-strip', goOn, kBtn('look-strip-from', 'End following', endAway, icon('close', 20)));
+function endAway() {
+  if (!last?.arrived && !window.confirm('End following this journey?')) return;
+  const page = currentPage();
+  planLayer.isOpen() ? planLayer.close() : endJourney();
+  go(page);
+}
+let search: HTMLElement | null = null;
+function drawStrip(title = journeyEl.querySelector('.guide-title')) {
+  const on = isAway() && following();
+  if (search) search.hidden = on;
+  strip.hidden = !on;
+  if (!on || !last) return;
+  const kids = [...(title ?? arrival.firstElementChild)?.childNodes ?? []].map((n) => n.cloneNode(true));
+  const next = h('span', null, h('b', last.trouble ? 'alert' : null, ...kids), h('small', null, `${fmtTime(last.end)} · `, nameSpan(journey.dest?.title || 'Journey')));
+  if (goOn.firstElementChild?.outerHTML !== next.outerHTML) goOn.replaceChildren(next);
+}
 const overMap = () => currentPage() === 'map' || mapLayer.isOpen() || LAYERS.of('trip-map').isOpen();
 /** Followed it is always over the map; on a desktop it stands beside it. */
-const mode = (): Mode => (!open() ? '' : following() ? 'follow' : desktop() || overMap() ? 'open' : 'page');
+const mode = (): Mode => (!open() || isAway() ? '' : following() ? 'follow' : desktop() || overMap() ? 'open' : 'page');
 const still = () => open() && (desktop() || mode() === 'page');
 function mark() {
   const now = mode(), was = root.dataset.trip ?? '';
@@ -72,6 +108,7 @@ function head(el: HTMLElement, s: TripState) {
   el.querySelector('[data-act="replan"]')?.remove();
   if (s.following) {
     drawArrival(s);
+    drawStrip(el.querySelector('.guide-title'));
     el.classList.toggle('trouble', s.trouble);
     const step = journeyProgress()?.i ?? 0;
     if (step !== at) {
@@ -145,17 +182,23 @@ export function start() {
   // (on the page there is no map: a step tapped is shown on it, and the tap goes on from there)
   jBody.addEventListener('click', (e) => { if (mode() === 'page' && e.target instanceof Element && e.target.closest(ON_MAP)) showMap(); }, true);
   startFoot(() => TRIP.look!.foot());
-  const sync = () => {
+  search = document.querySelector<HTMLElement>('.look-strip');
+  search?.after(strip);
+  stepsAside(stepAside);
+  sync = () => {
     const was = root.dataset.trip;
     // (opened from Now, the browser's Back leads there too, not to a list nobody asked for)
     if (from === 'now' && journey.list && LAYERS.top() === 'plan' && !followLayer.isOpen()) return planLayer.close();
     if (!body.contains('journey-mode')) from = 'timetable';
     mark();
-    if (open() && root.dataset.trip !== was) (placeSheet(sheetDetent, false), renderSheet());
+    drawStrip();
+    if (isAway() && body.contains('following-position')) stopFollowCam();
+    if (open() && !isAway() && root.dataset.trip !== was) (placeSheet(sheetDetent, false), renderSheet());
   };
-  LAYERS.onChange(sync);
-  onPage(sync);
-  addEventListener('resize', () => open() && (mark(), placeSheet(sheetDetent, false), renderSheet()));
+  LAYERS.onChange(() => sync());
+  onPage(() => sync());
+  addEventListener('resize', () => open() && !isAway() && (mark(), placeSheet(sheetDetent, false), renderSheet()));
+  sync();
   if (journey.conn) renderSheet();
 }
 /** The desktop's floating column: its edges, and where it begins under the trip's bar. */

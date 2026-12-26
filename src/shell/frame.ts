@@ -80,7 +80,7 @@ export function start() {
     layoutTop();
   }
   // (from Now the button first shows the map it moves; it does so before the map's own click)
-  locate.addEventListener('click', () => { if (currentPage() !== 'map' && currentSize() !== 'desktop') go('map'); }, true);
+  locate.addEventListener('click', () => { if (!busy && currentPage() !== 'map' && currentSize() !== 'desktop') go('map'); }, true);
   onPage(sync);
   LAYERS.onChange(sync);
   new MutationObserver(sync).observe(body, { attributes: true, attributeFilter: ['class'] });
