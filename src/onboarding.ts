@@ -8,6 +8,7 @@ import { ONBOARDING } from './storage-names.ts';
 import { stationFrame } from './geo.ts';
 import { cumLength, nearestOnLine, pointAtLength } from './geom2d.ts';
 import { mk } from './dom.ts';
+import { lookIs13 } from './shell/look.ts';
 
 type NeedKey = 'wheelchair' | 'stepFree' | 'fewerStairs' | 'noEscalators' | 'lowVision';
 type Act = 1 | 2 | 3;
@@ -166,7 +167,7 @@ function makeTrip(host: HTMLElement, clock: Clock) {
           ) as { source: string } | undefined;
           if (flat) m.addLayer({
             id: 'ob-trip-houses', type: 'fill-extrusion', source: flat.source, 'source-layer': 'building', minzoom: 15,
-            paint: { 'fill-extrusion-color': dark ? '#3a3d47' : '#e9e6e0', 'fill-extrusion-opacity': 0.94,
+            paint: { 'fill-extrusion-color': lookIs13() ? (dark ? '#333333' : '#ECECEC') : dark ? '#3a3d47' : '#e9e6e0', 'fill-extrusion-opacity': 0.94,
               'fill-extrusion-height': ['coalesce', ['get', 'render_height'], ['get', 'height'], 15] },
           });
         } catch { /* ignore */ }
@@ -178,7 +179,7 @@ function makeTrip(host: HTMLElement, clock: Clock) {
         };
         const ride = Array.from({ length: Math.floor((S1 - S0 + 56) / 2) + 1 }, (_, i) => toLngLat(track.at(S0 - 30 + i * 2)));
         addLine('ob-ride', ride, '#d6001c', 6.5, dark ? '#1c1c1e' : '#ffffff', 11);
-        for (const [id, w] of [['ob-walk1', WALK_1], ['ob-walk3', WALK_3]] as const) addLine(id, w.map(toLngLat), '#FFD34B', 7, '#14161A', 10);
+        for (const [id, w] of [['ob-walk1', WALK_1], ['ob-walk3', WALK_3]] as const) lookIs13() ? addLine(id, w.map(toLngLat), dark ? '#65B5CE' : '#176B87', 6.5, dark ? '#151515' : '#ffffff', 11) : addLine(id, w.map(toLngLat), '#FFD34B', 7, '#14161A', 10);
         const addMarker = (cls: string, content: string, at: XY) => {
           const element = Object.assign(mk('div', cls), { innerHTML: content });
           return [element, new maplibregl.Marker({ element, anchor: 'center' }).setLngLat(toLngLat(at)).addTo(m)] as const;

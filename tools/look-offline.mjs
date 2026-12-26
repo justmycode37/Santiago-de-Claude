@@ -29,7 +29,7 @@ const SIZES = { phone: { viewport: { width: 390, height: 844 }, deviceScaleFacto
 /** Runs in the page: looks at every frame whether something of the new look stands there without all of its styles. */
 function watch(look) {
   localStorage.setItem('onboarding', 'done');
-  look ? localStorage.setItem('look', look) : localStorage.removeItem('look');
+  localStorage.setItem('look', look || 'old');
   const W = (window.__w = { frames: 0, bare: 0 }), step = () => {
     const strip = document.querySelector('.look-strip'), here = document.querySelector('.look-here');
     if (strip && here) {
@@ -48,7 +48,7 @@ const state = () => {
 };
 const isNew = (s) => s.look === '13' && s.started && s.shell && s.strip && s.styles >= 3 && !s.bare && !!s.words, isOld = (s) => s.look === 'old' && s.started && !s.shell && s.field;
 async function run(size, what) {
-  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'look-offline-')), S = await site(what === 'update' ? path.resolve(before) : dist), says = `${size}, ${what === 'update' ? 'updated in place' : 'first visit'}`;
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'look-offline-')), S = await site(what !== 'first' ? path.resolve(before) : dist), after = what !== 'first', says = `${size}, ${{ first: 'first visit', update: 'updated in place', early: 'updated in place and closed soon' }[what]}`;
   const ctx = await browser.launchPersistentContext(profile, { ...SIZES[size], executablePath: opt('--exe') || undefined, headless: true, serviceWorkers: 'allow' });
   const visit = async (look, query = '') => {
     const page = await ctx.newPage();
@@ -58,14 +58,18 @@ async function run(size, what) {
     await wait(700);
     return page;
   };
-  /** Until the worker has kept the page as it is now (ten seconds after an update, KEEP_AFTER_MS). */
-  const kept = async (page) => {
-    const build = await page.evaluate(() => document.querySelector('script[type=module][src]')?.getAttribute('src')), has = (b) => page.evaluate(async (b) => !!(await (await (await caches.open('santiago-map-page-v1')).match(new URL('.', location.href).href))?.text())?.includes(b), b);
-    for (let n = 0; n < 60 && !(await has(build)); n++) await wait(500);
+  /** Until the page is kept as it is now, `whole` with the new look's styles (which only the new worker knows: Chrome fetches it when the one before has been idle, ten seconds after an update). */
+  const kept = async (page, whole) => {
+    const has = () => page.evaluate(async (whole) => {
+      const build = document.querySelector('script[type=module][src]')?.getAttribute('src'), copy = await (await (await caches.open('santiago-map-page-v1')).match(new URL('.', location.href).href))?.text();
+      const styles = JSON.parse(document.getElementById('look-files')?.textContent || '[]').filter((f) => f.endsWith('.css'));
+      return !!copy?.includes(build) && (!whole || (styles.length === 2 && (await Promise.all(styles.map((f) => caches.match(f)))).every(Boolean)));
+    }, whole);
+    for (let n = 0; n < 80 && !(await has()); n++) await wait(500);
   };
   const shot = (page, as) => (shots ? (fs.mkdirSync(shots, { recursive: true }), page.screenshot({ path: `${shots}/${name}-${size}-${what}-${as}.png` }).catch(() => {})) : null);
   try {
-    if (what === 'update') { // the older version, kept by its worker; then the new one is there
+    if (after) { // the older version, kept by its worker; then the new one is there
       S.page = 'no-cache';
       const old = await visit('');
       await kept(old);
@@ -77,15 +81,16 @@ async function run(size, what) {
     check(isNew(s), `${says}: the new look starts${isNew(s) ? '' : ' ' + JSON.stringify(s)}`);
     check(w.frames > 0 && !w.bare, `${says}: never seen without its styles (${w.bare} of ${w.frames} frames)`);
     await shot(first, 'start');
-    await kept(first);
+    await kept(first, what !== 'early');
     await first.close();
     S.off = true;
     await ctx.setOffline(true).catch(() => {});
-    if (what === 'update') { // Opened again at once, the worker before the update may still be there, which does not know the new styles
+    if (after) { // Opened again at once, the worker before the update may still be there, which does not know the new styles
       const page = await visit('13'), now = await page.evaluate(state).catch(() => null), good = !!now && (isNew(now) || isOld(now));
       check(good, `${says}, then at once no connection: one look, and all of it${good ? ` (${now.look})` : ' ' + JSON.stringify(now)}`);
       await shot(page, 'offline-at-once');
       await page.close();
+      if (what === 'early') return;
       await wait(11_000);
     }
     for (const [look, query, test] of [['13', '', isNew], ['', '?look=old', isOld]]) {
@@ -100,6 +105,6 @@ async function run(size, what) {
     fs.rmSync(profile, { recursive: true, force: true });
   }
 }
-await Promise.all(opt('--sizes', 'phone,desktop').split(',').flatMap((size) => [run(size, 'first'), ...(before ? [run(size, 'update')] : [])]));
+await Promise.all(opt('--sizes', 'phone,desktop').split(',').flatMap((size) => [run(size, 'first'), ...(before ? [run(size, 'update'), run(size, 'early')] : [])]));
 finish(`look-offline ${name}`);
 process.exit();

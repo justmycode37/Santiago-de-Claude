@@ -6,11 +6,14 @@ let saved: string | null = null;
 try { saved = localStorage.getItem(LOOK); } catch {}
 const look = readLook(location.search, saved);
 if (look.keep !== undefined) {
-  try { look.keep ? localStorage.setItem(LOOK, look.keep) : localStorage.removeItem(LOOK); } catch {}
+  try { localStorage.setItem(LOOK, look.keep); } catch {}
   history.replaceState(history.state, '', location.pathname + look.search + location.hash);
 }
 if (look.on) {
-  document.documentElement.dataset.look = LOOK_13;
+  const root = document.documentElement;
+  root.dataset.look = LOOK_13;
+  // (the browser's own bars, until src/theme.ts reads --page-bg: --l-page in shell.css)
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', root.dataset.theme === 'dark' ? '#151515' : '#FFFFFF');
   // (asked for at once; look-css.ts puts them where they belong)
   for (const href of [__LOOK_SHELL__, __LOOK_PAGES__]) document.head.append(Object.assign(document.createElement('link'), { rel: 'preload', as: 'style', href }));
 }
