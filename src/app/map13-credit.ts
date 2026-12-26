@@ -35,7 +35,7 @@ function fade() {
   count();
 }
 function inSettings() {
-  const before = document.getElementById('settingsReset')?.closest('.set-group'), head = Object.assign(h('h3', 'set-head', 'Map sources & licences'), { id: 'mapSourcesHead' });
+  const before = document.getElementById('settingsReset')?.closest('.set-group'), head = Object.assign(h('h2', 'set-head', 'Map sources & licences'), { id: 'mapSourcesHead' });
   if (!before) return;
   const group = h('div', 'set-group', ...SOURCES.map(([name, use, url]) => {
     const a = Object.assign(h('a', 'set-row', h('span', 'set-text', Object.assign(h('b', null, name), { translate: false }), h('small', null, use))), { href: url, target: '_blank', rel: 'noopener noreferrer' });
