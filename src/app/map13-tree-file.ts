@@ -124,9 +124,9 @@ export const seenAt = (count: number, away: number, reach: number) => (away >= r
 /** As far and as fine as `most` triangles allow: first trees are coarser from nearer on, then they are seen from less far. */
 export function fitTrees(tiles: readonly { count: number; away: number }[], cost: readonly number[], reach: number, most: number): { fine: number; reach: number } {
   const all = (fine: number, r: number) => tiles.reduce((sum, t) => sum + seenAt(t.count, t.away, r) * cost[fineAt(t.away, fine)], 0);
-  for (const fine of [1.4, 1.15, 1, 0.8, 0.6, 0.45, 0.3, 0.15]) if (all(fine, reach) <= most) return { fine, reach };
-  for (const thin of [0.85, 0.7, 0.55, 0.42, 0.3]) if (all(0.15, reach * thin) <= most) return { fine: 0.15, reach: reach * thin };
-  return { fine: 0.15, reach: reach * 0.2 };
+  for (const fine of [1.4, 1.15, 1, 0.8, 0.6, 0.45, 0.3, 0.15, 0]) if (all(fine, reach) <= most) return { fine, reach };
+  for (const thin of [0.85, 0.7, 0.55, 0.42, 0.3]) if (all(0, reach * thin) <= most) return { fine: 0, reach: reach * thin };
+  return { fine: 0, reach: reach * 0.2 };
 }
 export const fineAt = (away: number, fine: number) => ((k) => (k < 0 ? FAR : k))(NEAR_M.findIndex((m) => away < m * fine));
 export const middleOf = (origin: LngLat, at: LngLat) => mercatorMetres(origin, at);

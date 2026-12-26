@@ -1,2 +1,164 @@
-// Connections and journeys in the new look: P4 fills this in. Until then the app's own sheets show them, in the new colours, on a desktop in the column (shell.css).
-export function start() {}
+// A journey and following it in the new look (docs/look-13.md): the app's own sheet, engine and steps, with this head, foot and place on the screen.
+import { jBody, journeyEl } from '../app/journey-map.ts';
+import { followLayer, openSaved, planLayer, tripLayer } from '../app/journey-nav.ts';
+import { fmtTime, kDur, startOf } from '../app/journey-steps.ts';
+import { endJourney } from '../app/routing.ts';
+import { h, kBtn, nameSpan, placeSheet, setDetent, sheetDetent } from '../app/sheet.ts';
+import { openJourney as openListed, optionCount, renderSheet } from '../app/sheet-content.ts';
+import { journey, sheet, tracking } from '../app/state.ts';
+import { journeyProgress } from '../app/tracking.ts';
+import type { Journey } from '../engine-journey.ts';
+import { LAYERS } from '../layers.ts';
+import type { SharedJourney } from '../shared-journey.ts';
+import { icon } from './icons.ts';
+import { currentPage, currentSize, onPage } from './pages.ts';
+import { drawFoot, shutMenu, startFoot } from './trip-foot.ts';
+import { tripHeights } from './trip-heights.ts';
+import { TRIP, type TripState } from './trip-seam.ts';
+
+/** Where a journey was opened: Back leads there, to the connections or to the page Now. */
+export type TripFrom = 'timetable' | 'now';
+let from: TripFrom = 'timetable';
+/** Opens a journey: one of the list on show, or a kept one (a saved or shared journey), which is planned again. */
+export function openJourney(j: Journey | SharedJourney, cameFrom: TripFrom = 'timetable') {
+  from = cameFrom;
+  'parts' in j ? openListed(j) : openSaved(j);
+}
+type Mode = 'page' | 'open' | 'follow' | '';
+const root = document.documentElement, body = document.body.classList, UNTOUCHED = 30000, calm = matchMedia('(prefers-reduced-motion: reduce)');
+/** What of a step is seen on the map: from the page it leads there. */
+const ON_MAP = '.walk-sum, .step, .stand, .ride-line.follow';
+let last: TripState | null = null, at = -1, touched = 0, held = false;
+const open = () => !!journey.conn && !journey.list && body.contains('journey-mode'), following = () => open() && body.contains('following');
+const desktop = () => currentSize() === 'desktop';
+/** The journey over the map, from its page ("Show on the map") or a step of it that was tapped. Back is the page again. */
+const mapLayer = LAYERS.kind('journey-map', { within: ['plan', 'trip', 'follow'], close: () => (setDetent('mid'), renderSheet()), reopen: () => true });
+const overMap = () => currentPage() === 'map' || mapLayer.isOpen() || LAYERS.of('trip-map').isOpen();
+/** Followed it is always over the map; on a desktop it stands beside it. */
+const mode = (): Mode => (!open() ? '' : following() ? 'follow' : desktop() || overMap() ? 'open' : 'page');
+const still = () => open() && (desktop() || mode() === 'page');
+function mark() {
+  const now = mode(), was = root.dataset.trip ?? '';
+  if (was === now) return;
+  now ? (root.dataset.trip = now) : delete root.dataset.trip;
+  if (now !== 'follow') at = -1;
+  if (now === 'page' || !now) journeyEl.scrollTop = 0;
+  shutMenu();
+}
+function back() {
+  if (from === 'timetable' && optionCount() > 1 && tripLayer.isOpen()) tripLayer.close();
+  else planLayer.isOpen() ? planLayer.close() : endJourney();
+}
+function showMap() {
+  if (mode() !== 'page') return;
+  mapLayer.open();
+  mark();
+  setDetent('mid', true);
+  renderSheet();
+}
+const bar = h('div', 'trip-bar', kBtn('look-round look-glass', 'Back', back, icon('back', 22)), kBtn('look-round look-glass', 'Show on the map', showMap, icon('map', 22)));
+/** Over the steps while it is followed: how long still, when it is there and where. */
+const arrival = h('div', 'trip-left');
+function drawArrival(s: TripState) {
+  const start = journey.conn ? startOf(journey.steps, journey.conn) : s.start, ahead = start - s.now > 60000;
+  const left = s.arrived ? 'You have arrived' : ahead ? `Starts at ${fmtTime(start)}` : `${kDur(Math.max(60, Math.ceil((s.end - Math.max(s.now, start)) / 60000) * 60))} to go`;
+  arrival.classList.toggle('there', s.arrived);
+  const next = [h('b', null, left), h('span', null, `${fmtTime(s.end)} · `, nameSpan(journey.dest?.title || 'Journey'))];
+  if (arrival.textContent !== next.map((x) => x.textContent).join('')) arrival.replaceChildren(...next);
+}
+function head(el: HTMLElement, s: TripState) {
+  last = s;
+  mark();
+  el.querySelector('[data-act="replan"]')?.remove();
+  if (s.following) {
+    drawArrival(s);
+    el.classList.toggle('trouble', s.trouble);
+    const step = journeyProgress()?.i ?? 0;
+    if (step !== at) {
+      at = step;
+      requestAnimationFrame(() => (paint(), toNow()));
+    } else if (Date.now() - touched > UNTOUCHED && touched) ((touched = 0), toNow());
+  } else {
+    // The name stands above, the lines under the times
+    const lines = el.querySelector('.sheet-title .chain'), list = el.querySelector('[data-act="all"]');
+    if (lines) {
+      lines.replaceWith(h('h2', 'stop-name', journey.dest?.title || 'Journey'));
+      for (const a of ['role', 'aria-level']) lines.removeAttribute(a);
+      el.querySelector('.jhead-times')?.after(h('div', 'trip-lines', lines));
+    }
+    list?.replaceChildren(icon('back', 18));
+    list?.setAttribute('aria-label', 'Back');
+    el.querySelector('[data-act="close"]')?.replaceChildren(icon('close', 17));
+    if (mode() === 'page') el.querySelectorAll('.sheet-title .round-btn').forEach((b) => b.remove());
+  }
+  drawFoot(s);
+}
+/** What lies behind, or beside the step the map looks at, is weaker; the step under way is marked for the eye and for a screen reader. */
+function paint() {
+  const on = following() && !tracking.track?.arrived, looks = mode() === 'open' && !journey.overview && journey.step >= 0;
+  jBody.querySelectorAll<HTMLElement>('.tl > li').forEach((li) => {
+    const i = li.dataset.at === undefined ? -1 : Number(li.dataset.at);
+    li.classList.toggle('behind', looks ? i !== journey.step : on && i < at && (i >= 0 || at > 0) && !li.matches('.to'));
+    on && i === at ? li.setAttribute('aria-current', 'step') : li.removeAttribute('aria-current');
+  });
+}
+function draw(content: Element) {
+  if (following()) content.prepend(arrival);
+  // (names stay as they are, but this is a word: in a span of its own it is translated)
+  content.querySelectorAll('.tl-place.from strong').forEach((el) => { if (el.textContent === 'Your location') el.replaceChildren(h('span', null, 'Your location')); });
+  // (a change's lane swings back to the middle, where the next ride's line is)
+  content.querySelectorAll('.lad-jog svg').forEach((svg) => svg.firstElementChild?.setAttribute('d', 'M29 0C29 24 14 8 14 24'));
+  paint();
+  // (the rows above may have grown meanwhile, as a walk's directions do)
+  if (!touched) requestAnimationFrame(() => toNow(true));
+}
+/** The low sheet's list, or the column's, goes to the step under way. */
+function toNow(atOnce = false) {
+  if (!following() || sheetDetent === 'full') return;
+  const row = at > 0 ? jBody.querySelector('.tl > [aria-current]') : null;
+  const top = row ? jBody.scrollTop + row.getBoundingClientRect().top - jBody.getBoundingClientRect().top - 6 : 0;
+  if (Math.abs(top - jBody.scrollTop) > 1) jBody.scrollTo({ top, behavior: atOnce || calm.matches ? 'auto' : 'smooth' });
+}
+export function start() {
+  document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: 'trip.css' }));
+  journeyEl.prepend(bar);
+  TRIP.look = {
+    head, still, body: draw,
+    foot: () => { if (last) drawFoot(last); },
+    heights: (p) => {
+      if (!open()) return p;
+      if (still()) return { ...p, full: 0, mid: 0, low: 0, ...(desktop() && { h: innerHeight - DESK.top(following()) - DESK.foot }) };
+      return tripHeights(p, innerHeight, following());
+    },
+    placed: (d) => {
+      mark();
+      held = false;
+      delete journeyEl.dataset.held;
+      journeyEl.style.setProperty('--trip-under', `${d === 'full' || still() ? 0 : Math.max(0, Math.round(sheet.y - (innerHeight - journeyEl.offsetHeight)))}px`);
+      if (d === 'low') requestAnimationFrame(() => toNow());
+    },
+    held: () => { if (!held) ((held = true), (journeyEl.dataset.held = '')); },
+    scrolls: (t) => following() && sheetDetent !== 'full' && jBody.contains(t),
+  };
+  for (const t of ['pointerdown', 'wheel', 'keydown']) jBody.addEventListener(t, () => { touched = Date.now(); }, { passive: true });
+  // (on the page there is no map: a step tapped is shown on it, and the tap goes on from there)
+  jBody.addEventListener('click', (e) => { if (mode() === 'page' && e.target instanceof Element && e.target.closest(ON_MAP)) showMap(); }, true);
+  startFoot(() => TRIP.look!.foot());
+  const sync = () => {
+    const was = root.dataset.trip;
+    // (opened from Now, the browser's Back leads there too, not to a list nobody asked for)
+    if (from === 'now' && journey.list && LAYERS.top() === 'plan' && !followLayer.isOpen()) return planLayer.close();
+    if (!body.contains('journey-mode')) from = 'timetable';
+    mark();
+    if (open() && root.dataset.trip !== was) (placeSheet(sheetDetent, false), renderSheet());
+  };
+  LAYERS.onChange(sync);
+  onPage(sync);
+  addEventListener('resize', () => open() && (mark(), placeSheet(sheetDetent, false), renderSheet()));
+  if (journey.conn) renderSheet();
+}
+/** The desktop's floating column: its edges, and where it begins under the trip's bar. */
+const DESK = { foot: 12, top: (isFollowed: boolean) => (isFollowed ? 12 + 54 + 10 : 12) };
+/** "Other journeys" is a wish for the list, wherever the journey was opened. */
+export const listWanted = () => { from = 'timetable'; };
+export const onPageOfItsOwn = () => mode() === 'page';

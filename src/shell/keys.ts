@@ -1,4 +1,5 @@
-// Keys for the desktop: P3 fills this in (/, arrows, Enter, P, Delete). Here only 1, 2, 3 for the pages and / for the search.
+// Keys for the desktop: 1, 2, 3 for the pages and / for the search. On a card of Now, P pins it and Delete or Backspace removes it (now-cards.ts).
+// The search's own (arrows, Enter) come here with the new search (P3).
 import { openSearch } from './strip.ts';
 import { PAGES, currentSize, go } from './pages.ts';
 const typing = (el: Element | null) => !!el?.closest('input, textarea, select, [contenteditable]');
