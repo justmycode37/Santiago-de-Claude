@@ -23,7 +23,8 @@ SAID = {"Holzbrücke Bad Säckingen": {"openings": 7}, "Wiesener Viadukt": {"spa
         "Rheinfelder Brücke": {"openings": 3}, "Reussbrücke Rottenschwil–Unterlunkhofen": {"openings": 2}, "Passerella della Torretta": {"openings": 4}, "Weiermattbrücke": {"openings": 8}}
 ROWS = [("Biaschina-Viadukt, on the valley's side", "https://de.wikipedia.org/wiki/Biaschina-Viadukt", [8.85816, 46.4201], [62, 140, 160, 140, 85, 58]),
         ("Biaschina-Viadukt, on the mountain's side", "https://de.wikipedia.org/wiki/Biaschina-Viadukt", [8.85799, 46.42007], [62, 140, 160, 140, 78]),
-        ("Dreirosenbrücke", "https://de.wikipedia.org/wiki/Dreirosenbrücke", [7.584722, 47.570833], [84, 105, 77])]
+        ("Dreirosenbrücke", "https://de.wikipedia.org/wiki/Dreirosenbrücke", [7.584722, 47.570833], [84, 105, 77]),
+        ("Fridolinsbrücke", "https://de.wikipedia.org/wiki/Fridolinsbrücke", [7.949167, 47.546111], [53, 85, 106])]
 WORDS = {"ein": 1, "eine": 1, "zwei": 2, "drei": 3, "vier": 4, "fünf": 5, "sechs": 6, "sieben": 7, "acht": 8, "neun": 9, "zehn": 10, "elf": 11, "zwölf": 12}
 
 

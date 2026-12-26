@@ -274,7 +274,9 @@ def builds(c, kinds, structure, survey, pillars, supports, known, name):
         mine, lent, before = [], [], 0.0
         for i, back in chain:
             for p in has.get(i, ()):
-                p = p._replace(at=before + (c.long[i] - p.at if back else p.at), beside=-p.beside if back else p.beside)
+                # (one a hand before its piece's end stays that piece's: the one before may be narrower)
+                on = min(max(p.at, 0.01), c.long[i] - 0.01)
+                p = p._replace(at=before + (c.long[i] - on if back else on), beside=-p.beside if back else p.beside)
                 # (one where two of them meet is under both)
                 if not any(abs(p.at - q.at) < 2 and abs(p.beside - q.beside) < 0.6 and before - 1 < p.at < before + 1 for q in mine): mine.append(p)
             lent += [before + (c.long[i] - a if back else a) for a in beside.get(i, ())]
@@ -303,6 +305,10 @@ def builds(c, kinds, structure, survey, pillars, supports, known, name):
             if word == "arch" and fact and (fact.get("span", 0) > 40 or fact.get("openings") == 1 and "span" in fact): mine = _with_feet(mine, fact, many, long, s, o)
             if word == "cable-stayed": mine = _with_pylons(mine, long, fact or {})
             count["measured" if is_measured else "measured in part" if any(p.long for p in mine) else "in line with the deck beside them"] += 1
+        elif k in rows and sum(rows[k]) < long + 4:
+            # (nobody has measured one: the row is in the middle of the line, which goes on a little over both its abutments)
+            mine = [Support(PIER, float(x)) for x in (long - sum(rows[k])) / 2 + np.cumsum(rows[k])[:-1]]
+            count["published spans"] += 1
         elif fact and (fact.get("span") or fact.get("openings", 0) > 1):
             mine = _laid_out(fact, word, long, o, blocked, unwanted, span, kind, fill)
             # (great arches side by side)
@@ -445,7 +451,7 @@ def _filled(mine, lent, long, fill, crosses, span, word, high, over, s, fact, ro
         there = [x for x in lent if a + (0.35 * middle if own and a > 0 else 3) < x < b - (0.35 * middle if own and b < long else 3)]
         # (what is wide for this one, and the deck beside it has one there)
         beside = there and b - a > 1.5 * middle
-        if own and (is_known(a, b) or k in grown or (a, b) in main or b - a <= at_most(a, b) and not beside and not lacks(a, b) or is_arch(a, b) and not lacks(a, b) or n and len(at_) > n): continue
+        if own and (is_known(a, b) or k in grown or (a, b) in main or b - a <= at_most(a, b) and not beside and not lacks(a, b) or is_arch(a, b) and not lacks(a, b) or n and len(at_) > n and long < 1.3 * fact.get("length", long)): continue
         # First those in line with the deck beside it, then the usual ones.
         parts = [a, *there, b]
         more += there

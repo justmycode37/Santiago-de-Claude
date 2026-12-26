@@ -327,8 +327,8 @@ def too_wide(held, table, kept, survey, but, most=2.5):
         tops = float(o[(s >= u) & (s <= v)].max(initial=0))
         if k not in left: left[k] = as_wide_as(fact, long)
         fits = min((w for w in left[k] if 0.6 * w < b - a <= 1.25 * w + 4), default=None)
-        # (where only their number is published: none is much wider than they are on average)
-        alike = 3 * fact.get("length", long) / fact["openings"] if "openings" in fact and "span" not in fact and long < 1.3 * fact.get("length", long) and len(_openings(held, k)[0]) >= fact["openings"] else 0
+        # (it has as many as are published: none is wider than the widest is, or much wider than they are on average)
+        alike = fact.get("span", 3 * fact.get("length", long) / fact["openings"]) if "openings" in fact and long < 1.3 * fact.get("length", long) and len(_openings(held, k)[0]) >= fact["openings"] else 0
         if fits: left[k].remove(fits)
         if fits or b - a <= alike: why["as is published"] += 1
         elif word in bridge_build.ROPES: why["hang from ropes"] += 1
@@ -445,7 +445,7 @@ def opened(held, old, words, table, but, by=1.5, least=40.0):
             widest = float(np.diff(s)[max(0, np.searchsorted(s, a + 4) - 1):np.searchsorted(s, b - 4) + 1].max())
             if b - a <= by * widest: continue
             fact = facts.get(k, {})
-            fits = any(0.6 * w < b - a <= 1.25 * w + 4 for w in as_wide_as(fact, long)) or "openings" in fact and "span" not in fact and b - a <= 3 * fact.get("length", long) / fact["openings"]
+            fits = any(0.6 * w < b - a <= 1.25 * w + 4 for w in as_wide_as(fact, long)) or fact.get("openings") == len(_openings(held, k)[0]) or "openings" in fact and "span" not in fact and b - a <= 3 * fact.get("length", long) / fact["openings"]
             say = ("between two measured piers" if is_real[n] and is_real[n + 1] else "of a bridge measured whole" if held.supports(k)[1] and is_real.any() else "beside a measured pier" if (is_real[n] or is_real[n + 1]) and b - a <= 62 else
                    "as is published" if fits else "hang from ropes" if kind[i] in bridge_build.ROPES else "of a kind nobody knew before" if kind[i] != before.get(i) else None)
             if say: why[say] += 1

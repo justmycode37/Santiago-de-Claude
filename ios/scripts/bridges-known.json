@@ -298,5 +298,6 @@
 {"name": "Zollbrücke (Zürich)", "source": "https://de.wikipedia.org/wiki/Zollbrücke_(Zürich)", "at": [8.53803, 47.37938], "structure": "beam"},
 {"name": "Biaschina-Viadukt, on the valley's side", "source": "https://de.wikipedia.org/wiki/Biaschina-Viadukt", "at": [8.85816, 46.4201], "spans": [62, 140, 160, 140, 85, 58]},
 {"name": "Biaschina-Viadukt, on the mountain's side", "source": "https://de.wikipedia.org/wiki/Biaschina-Viadukt", "at": [8.85799, 46.42007], "spans": [62, 140, 160, 140, 78]},
-{"name": "Dreirosenbrücke", "source": "https://de.wikipedia.org/wiki/Dreirosenbrücke", "at": [7.584722, 47.570833], "spans": [84, 105, 77]}
+{"name": "Dreirosenbrücke", "source": "https://de.wikipedia.org/wiki/Dreirosenbrücke", "at": [7.584722, 47.570833], "spans": [84, 105, 77]},
+{"name": "Fridolinsbrücke", "source": "https://de.wikipedia.org/wiki/Fridolinsbrücke", "at": [7.949167, 47.546111], "spans": [53, 85, 106]}
 ]
