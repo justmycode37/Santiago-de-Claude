@@ -63,9 +63,9 @@ struct SuggestionScreen: View {
         .onChange(of: now) { close() }
     }
 
-    /// It was for the day it was opened on. (What was opened from it, a journey after midnight, stays; then it closes when one comes back to it.)
+    /// It is for its day: today's goes at midnight, tomorrow's stays and is today's then. (What was opened from it, a journey after midnight, stays; then it closes when one comes back to it.)
     private func close() {
-        guard ExploreText.isOver(opened, now: now), case .suggestion(let s)? = app.paths[.explore].last, s.id == suggestion.id else { return }
+        guard ExploreText.isOver(suggestion, opened: opened, now: now), case .suggestion(let s)? = app.paths[.explore].last, s.id == suggestion.id else { return }
         app.paths[.explore].removeLast()
     }
 
@@ -75,8 +75,8 @@ struct SuggestionScreen: View {
 
     private var facts: some View {
         VStack(alignment: .leading, spacing: 4) {
-            if let promise = ExploreText.promise(current) {
-                Text(verbatim: promise.leave.map { leave in current.day.map { "\(ExploreText.when($0, now: now)), \(leave)" } ?? leave } ?? NumberUnit.tied(promise.there)).font(.title2.bold()).monospacedDigit()
+            if let promise = ExploreText.promise(current, now: now) {
+                Text(verbatim: NumberUnit.tied(ExploreText.headline(promise, of: current, now: now))).font(.title2.bold()).monospacedDigit()
                 if promise.leave != nil, case .takes(let minutes, _, let mode, _)? = current.travel {
                     Text(verbatim: NumberUnit.tied(ExploreText.way(minutes, by: mode))).foregroundStyle(.secondary)
                 }
@@ -130,13 +130,7 @@ struct SuggestionScreen: View {
     private func plan() {
         let place = suggestion.kind == .trip ? data.trips.first { $0.id == suggestion.key }?.place : nil
         search.planFromHere(to: place ?? AppPlace(id: suggestion.id, name: hike?.from ?? suggestion.name, coordinate: suggestion.at.coordinate, kind: suggestion.kind == .event ? .event : .poi, symbol: suggestion.kind.symbol),
-                            at: query)
-    }
-
-    /// The very journey that was promised, else what the promise was asked with.
-    private var query: JourneyTimeQuery {
-        if case .takes(_, _, _?, let leave?)? = current.travel { return JourneyTimeQuery(date: leave) }
-        return suggestion.query(leaving: suggestion.day, now: AppClock.now)
+                            at: suggestion.directions(now: AppClock.now))
     }
 }
 
