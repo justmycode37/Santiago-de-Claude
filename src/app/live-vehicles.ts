@@ -17,10 +17,11 @@ import { tileLines } from '../live-lines.ts';
 import type { LinesAnswer, LinesAsk } from './lines-worker.ts';
 import { SETTINGS } from '../settings.ts';
 import { currentTheme, onThemeChange } from '../theme.ts';
-import { BRIDGE_ZOOM, carBody, drawBodies, fillPath, project3D, roofLine, strokePath, TILTED, view3D, wayHeight, type Body, type CarLook } from './vehicle-3d.ts';
+import { BRIDGE_ZOOM, carBody, drawBodies, fillPath, hiddenTone, project3D, roofLine, strokePath, TILTED, view3D, wayHeight, type Body, type CarLook } from './vehicle-3d.ts';
 import { popupLayer } from '../layers.ts';
 import { engineNow as vehNow, nowMs } from '../now.ts';
 import { segDist } from '../geom2d.ts';
+import { lookIs13 } from '../shell/look.ts';
 
 export interface LiveVehicle extends Vehicle { line: Line; t: number; j: KanteJourneyLike; info: LiveInfo | null; missed?: number }
 type Pt = { x: number; y: number };
@@ -216,6 +217,7 @@ function vehSet(data: VehiclesResponse) {
     ({ ...v, line: v.line || NO_LINE, t, j: KANTE_LIVE.journeyLike(v.line, v.headsign), info: KANTE_LIVE.liveInfoOf(v) })));
   for (const fn of [() => layout.forget(new Set(vehList.map(vehKey))), layLater, badgesLater, paintLoop]) fn();
 }
+const look13 = lookIs13();
 function shade(hex: string, f: number) {
   const key = hex + f, hit = shades.get(key), m = hit ? null : /^#?([0-9a-f]{6})$/i.exec(hex);
   if (hit || !m) return hit || hex;
@@ -327,7 +329,7 @@ function paintVehicles(ctx: CanvasRenderingContext2D, zoom: number, now: number,
       const widthM = Math.max(make.width, W / pxPerM), heightM = (make.road ? 3.1 : v.line.mode === Mode.TRAM ? 3.4 : 4.1) * Math.min(2, widthM / make.width);
       const n = P.cars.length, alpha = ctx.globalAlpha, edge = shade(fill, 0.55), nose = NOSES[make.road ? 'bus' : v.line.mode === Mode.TRAM ? 'tram' : 'train'];
       const built = P.cars.flatMap(([p, q], j) => {
-        const look: CarLook = { fill, edge, glass, front: j === n - 1 ? nose : null, back: j === 0 && make.cabs === 2 ? nose : null };
+        const tone = look13 && P.tunnel[j] ? hiddenTone(fill, dark) : fill, look: CarLook = { fill: tone, edge: tone === fill ? edge : shade(tone, 0.8), glass, front: j === n - 1 ? nose : null, back: j === 0 && make.cabs === 2 ? nose : null };
         const b = carBody(v3, p, q, wayHeight(v3, p, P.ends?.[2 * j]), wayHeight(v3, q, P.ends?.[2 * j + 1]), widthM, heightM, look, !!P.tunnel[j]);
         return b ? [{ b, alpha, look, j }] : [];
       });
@@ -384,7 +386,9 @@ function drawVehicle(ctx: CanvasRenderingContext2D, cars: [Pt, Pt][], W: number,
   ctx.lineJoin = 'round';
   pass(false, (g) => body(g, Math.min(1.5, W * 0.08)), 'rgba(10,14,20,.24)', ['rgba(10,14,20,.12)', Math.min(3, W * 0.25)]);
   for (const under of [false, true]) if (geo.some((g) => g.under === under && g.L >= 0.5)) {
-    pass(under, body, fill, undefined, a0 * (under ? 0.5 : 1));
+    const quiet = under && look13;
+    pass(under, body, quiet ? hiddenTone(fill, dark) : fill, undefined, a0 * (under ? 0.5 : 1));
+    if (quiet) continue;
     if (W >= 6) pass(under, (g) => {
       const x0 = (g.backCab ? nose : corner) * 0.6 + ins * 0.5, x1 = g.L - (g.front ? nose + W * 0.32 : corner * 0.6 + ins * 0.5), r = Math.max(0.5, W * 0.08);
       if (x1 > x0) carPath(ctx, g.p.x + g.ux * x0, g.p.y + g.uy * x0, g.ux, g.uy, x1 - x0, W - ins * 2, r, r);

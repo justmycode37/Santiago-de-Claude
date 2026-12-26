@@ -3,6 +3,7 @@ import type * as maplibregl from 'maplibre-gl';
 import { CHECK_STYLES, map, transportSource } from './map.ts';
 import { KIND, KINDS, MeshBuilder, nearLines, sloped, stairTreads, tunnelLine, tunnelPortals, type LineMesh } from '../bridge-decks.ts';
 import { mercatorLngLat, mercatorMetres } from '../building-tiles.ts';
+import { lookIs13 } from '../shell/look.ts';
 import { currentTheme } from '../theme.ts';
 import { overDraped, ramp } from './terrain.ts';
 import * as buildings from './buildings.ts';
@@ -114,14 +115,15 @@ const xrayCustomLayer: maplibregl.CustomLayerInterface = {
 let portals: GeoJSON.FeatureCollection<GeoJSON.Point> = { type: 'FeatureCollection', features: [] };
 let built: { center: maplibregl.LngLat; zoom: number } | null = null, walkKey: unknown[] = [], rideKey: unknown[] = [], walkDrawn = 0, terrainCame = 0, rideDrawn = 0;
 const rgb = (hex: string): [number, number, number] => ((n) => [n >> 16, (n >> 8) & 255, n & 255])(parseInt(/^#?([0-9a-f]{6})$/i.exec(hex)?.[1] ?? '808080', 16));
+const PORTAL = lookIs13() ? { light: ['#FFFFFF', '#CDCDCD', '#767676'], dark: ['#212121', '#4A4A4A', '#A0A0A0'] } : { light: ['#ffffff', '#6b7489', '#3e4760'], dark: ['#262b38', '#8d97b0', '#d6dcec'] };
 function icon(dark: boolean): ImageData {
-  const g = Object.assign(document.createElement('canvas'), { width: 44, height: 44 }).getContext('2d')!, bg = dark ? '#262b38' : '#ffffff';
+  const g = Object.assign(document.createElement('canvas'), { width: 44, height: 44 }).getContext('2d')!, [bg, ring, arch] = PORTAL[dark ? 'dark' : 'light'];
   g.scale(2, 2);
   g.beginPath();
   g.arc(11, 11, 10, 0, Math.PI * 2);
-  Object.assign(g, { fillStyle: bg, lineWidth: 1.2, strokeStyle: dark ? '#8d97b0' : '#6b7489' }).fill();
+  Object.assign(g, { fillStyle: bg, lineWidth: 1.2, strokeStyle: ring }).fill();
   g.stroke();
-  for (const [fillStyle, d] of [[dark ? '#d6dcec' : '#3e4760', 'M5.2 16V10.5A5.8 5.8 0 0 1 16.8 10.5V16Z'], [bg, 'M8.4 16H13.6L12 10.8H10Z']])
+  for (const [fillStyle, d] of [[arch, 'M5.2 16V10.5A5.8 5.8 0 0 1 16.8 10.5V16Z'], [bg, 'M8.4 16H13.6L12 10.8H10Z']])
     Object.assign(g, { fillStyle }).fill(new Path2D(d));
   return g.getImageData(0, 0, 44, 44);
 }
