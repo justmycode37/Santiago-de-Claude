@@ -977,7 +977,7 @@ struct TunnelTests {
     /// Beside a way that goes in lower the land is as low as that, and the wall goes down as far, on that side only. And over a tube the wall ends above its ceiling.
     @Test func aWallGoesDownToTheLand() throws {
         func lows(_ other: Front) throws -> (left: Double, right: Double) {
-            let index = TunnelIndex(try #require(TunnelFile(try Self.file([Front(wings: []), other])))), all = triangles(TunnelMesh(index, try #require(index.cells.keys.first)), round: index.file.fronts[0].place)
+            let index = TunnelIndex(try #require(TunnelFile(try Self.file([Front(wings: []), other])))), all = index.cells.keys.flatMap { triangles(TunnelMesh(index, $0), round: index.file.fronts[0].place) }
             // (the front's wall itself, on both sides of its opening)
             func low(_ x: ClosedRange<Double>) -> Double { all.filter { t in t.v[0].tone == TunnelMesh.wall && t.p.allSatisfy { x.contains($0.x) && abs($0.y) < 0.02 } }.flatMap { $0.p.map(\.z) }.min() ?? .nan }
             return (low(-6.05 ... -2.6), low(2.6...6.05))
