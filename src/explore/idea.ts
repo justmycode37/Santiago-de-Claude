@@ -6,7 +6,7 @@ import type { Data } from './data.ts';
 import { HIKES_BY, PLACES_BY } from './list.ts';
 import { openMore, openSkiDay, plan } from './open.ts';
 import { creditOf, isExample, pageOf, type Pick } from './photos.ts';
-import { fitName, named, nodes, Poster, photoArea, softEnd, wordsOf } from './poster.ts';
+import { fitName, named, nodes, Poster, photoArea, softEnd, symbolKind, wordsOf } from './poster.ts';
 import { isGone, keyOf, otherDay, takes, withoutTime, type Kind, type Suggestion } from './rules.ts';
 import { dayWord, facts, plainText, promise, stretch, way } from './words.ts';
 const MORE: Record<Kind, [string, IconName]> = {
@@ -15,7 +15,7 @@ const MORE: Record<Kind, [string, IconName]> = {
 export function ideaScreen(s: Suggestion, o: { data: Data; pick: Pick | undefined; now: () => number; back: () => void }): { el: HTMLElement; focus: () => void; tick: () => void } {
   const { data, pick } = o, words = h('div', 'ex-words', ...wordsOf(s, pick, data, o.now(), { hasPromise: false }).filter((w) => !w.matches('.ex-example'))), poster = new Poster(words), soft = softEnd();
   poster.onHaze = () => soft.style.setProperty('--haze', poster.haze ?? 'var(--l-page)');
-  poster.show(pick?.photo ?? null, pick?.tone ?? null, { sizes: '100vw', isWide: true, isFirst: true });
+  poster.show(pick?.photo ?? null, pick?.tone ?? null, { sizes: '100vw', isWide: true, isFirst: true, kind: symbolKind(s) });
   words.querySelector('.ex-name')?.setAttribute('role', 'heading');
   words.querySelector('.ex-name')?.setAttribute('aria-level', '1');
   const back = kBtn('ex-back', 'Back', o.back, icon('back', 24)), when = h('div', 'ex-when'), [more, ic] = MORE[s.kind], from = stretch(s, data), photo = pick?.photo;
