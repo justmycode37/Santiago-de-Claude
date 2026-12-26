@@ -118,8 +118,9 @@ nonisolated struct TripFollower: Sendable {
     }
 
     /// The same traveller, where they are, on another plan.
-    func on(_ trip: JourneyTimeline) -> TripFollower {
-        var f = TripFollower(trip, options: options, destination: destination)
+    /// - Parameter isAhead: from the same start, with other stops: one picked elsewhere is still elsewhere
+    func on(_ trip: JourneyTimeline, isAhead: Bool = false) -> TripFollower {
+        var f = TripFollower(trip, options: options, destination: destination, startsElsewhere: isAhead && startsElsewhere)
         (f.filter, f.recent, f.taken, f.position, f.accuracy, f.fixAt, f.course) = (filter, recent, taken, position, accuracy, fixAt, course)
         return f
     }

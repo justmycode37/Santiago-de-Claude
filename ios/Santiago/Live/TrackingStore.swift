@@ -719,7 +719,7 @@ final class TrackingStore {
         isReplanning = false
         if journeys.wentBack { return false } // (it has said so)
         guard journeys.phase == .loaded, let id = journeys.selected?.id else { journeys.say(JourneyTrip.Message.stays); return false }
-        goOn(id, for: next)
+        goOn(id, for: next, isAhead: leaving != nil)
         return true
     }
 
@@ -819,13 +819,15 @@ final class TrackingStore {
     }
 
     /// The same traveller on another journey.
-    /// - Parameter trip: what is left of the trip; nil: as it was
-    func goOn(_ id: String, for trip: FollowedTrip? = nil) {
+    /// - Parameters:
+    ///   - trip: what is left of the trip; nil: as it was
+    ///   - isAhead: it has not begun, and leaves from where it did
+    func goOn(_ id: String, for trip: FollowedTrip? = nil, isAhead: Bool = false) {
         guard let f = follower, let t = app.journeys.timelines[id] else { return }
         if let trip { own = app.journeys.named(trip) }
         feel.goOn(from: f.trip, to: t)
         reminders.run(reminders.rules.dropLeave(of: f.trip))
-        begin(f.on(t), id: id)
+        begin(f.on(t, isAhead: isAhead), id: id)
         tick()
     }
 

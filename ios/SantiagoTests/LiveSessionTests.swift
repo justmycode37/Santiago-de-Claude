@@ -990,6 +990,22 @@ final class LiveSessionTests: XCTestCase {
     /// The page is on this trip and "Leave now": it was a later one of its list.
     func testATripNotBegunKeepsItsTimeWithItsPageOnLeaveNow() async throws { try await keepsItsTime(isClosed: false) }
 
+    /// From a start they chose, while they are somewhere else: with another stop it still leaves them alone until they are there.
+    func testAnotherStopOnATripFromElsewhereLeavesItsStartElsewhere() async throws {
+        try await underWay(in: 60)
+        tracking.stop()
+        app.from = AppPlace(id: "b", name: "Bern", coordinate: Town.at(0, 0), kind: .address)
+        list("old", in: 60)
+        tracking.start(journeyID: "old")
+        XCTAssertEqual(tracking.own?.startsHere, false)
+        XCTAssertEqual(tracking.follower?.startsElsewhere, true)
+        tracking.changeVias([rosengarten], behind: 0)
+        await until("it is planned") { !tracking.isReplanning }
+        XCTAssertEqual(tracking.journeyID, "on")
+        XCTAssertEqual(tracking.own?.via, rosengarten)
+        XCTAssertEqual(tracking.follower?.startsElsewhere, true)
+    }
+
     func testWithNoWayThroughTheNewStopThePageStaysToo() async throws {
         try await underWay(in: 60)
         Wire.knowsNoWay = true
