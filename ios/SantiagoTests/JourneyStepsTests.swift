@@ -311,9 +311,12 @@ final class JourneyStepsTests: XCTestCase {
         l.applyLiveTimes(now: later.timeIntervalSince1970)
         XCTAssertEqual(l.end, t(83))
         XCTAssertNil(l.stale(now: later, offline: false))
-        // heard after its arrival it is there, and nothing gets old
-        l.apply(trip(j, 1) { $0[$0.count - 1].arr += 600 }, ride: 1, leg: 0, at: Date(timeIntervalSince1970: t(81)))
-        XCTAssertNil(l.stale(now: Date(timeIntervalSince1970: t(84)), offline: true))
+        // heard after its arrival it is there, and nothing gets old; it is asked for until two minutes after that (case 37 of tools/test_walkrefine.mts)
+        for (heard, asked) in [(t(81), ["s3"]), (t(82) + 30, [])] {
+            l.apply(trip(j, 1) { $0[$0.count - 1].arr += 600 }, ride: 1, leg: 0, at: Date(timeIntervalSince1970: heard))
+            XCTAssertNil(l.stale(now: Date(timeIntervalSince1970: t(84)), offline: true))
+            XCTAssertEqual(l.toAsk(now: t(84)).map(\.trip).filter { $0 == "s3" }, asked)
+        }
     }
 
     /// The network goes right after the plan, before any trip was asked for: the plan's times are live ones that move on.
