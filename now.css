@@ -23,6 +23,8 @@
 :root[data-look] .now-card.dim .look-when { opacity: .35; }
 :root[data-look] .now-card.dim small:not(.now-note, .look-when small) { opacity: .5; }
 :root[data-look] .look-when { white-space: nowrap; }
+/* "tomorrow" under a time of day */
+:root[data-look] .look-now .now-day { display: block; text-align: end; font: 400 var(--type-15); letter-spacing: normal; color: var(--l-small); }
 :root[data-look] .now-busy { flex: none; width: 22px; height: 22px; border-radius: 50%; border: 2.5px solid var(--l-line); border-top-color: var(--l-small); animation: now-turn .9s linear infinite; }
 @keyframes now-turn { to { transform: rotate(1turn); } }
 

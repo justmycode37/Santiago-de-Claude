@@ -13,6 +13,7 @@ export function openSearch() {
 }
 /** The timetable with nothing in it yet: another start than where you are, or a time first. */
 export function openSearchFrom() {
+  if (document.body.matches('.plan-open, .following')) return openSearch(); // (the button would swap that trip's ends)
   wrap.querySelector<HTMLButtonElement>('#tripBtn')!.click();
 }
 export function start(host: HTMLElement) {

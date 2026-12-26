@@ -10,7 +10,8 @@ export type ModelAnswer = { id: number; kind: 'vehicle'; cars: VehicleCar[]; sha
   | { id: number; kind: 'landmark'; head: Omit<LandmarkFile, 'body'>; level: number; shape: Shape; deck: Deck | null } | { id: number; kind: 'error'; error: string };
 
 const kept = new Map<string, Promise<LandmarkFile>>();
-const get = async (url: string) => { const r = await fetch(url); return r.ok ? r : Promise.reject(new Error(`${url}: ${r.status}`)); };
+/** (no more than three are on their way at once: one that never answers would keep all others waiting) */
+const get = async (url: string) => { const r = await fetch(url, { signal: AbortSignal.timeout?.(20_000) }); return r.ok ? r : Promise.reject(new Error(`${url}: ${r.status}`)); };
 const landmark = (url: string) => {
   const had = kept.get(url) ?? get(url).then(async (r) => openLandmark(await r.arrayBuffer()));
   kept.delete(url);

@@ -58,7 +58,7 @@ All types of a train unpack in about 5 ms, the Bundeshaus in 12 ms, off the main
 Four letters (`SWV1` a vehicle, `SWL1` a landmark), the length of the head (4 bytes, little endian), the head (JSON, filled up with blanks to 4 bytes), then the levels. Each level is a deflate stream of its own (`at`, `packed`: its place after the head, its bytes), so that who draws the far one unpacks no more.
 Unpacked it lies in the columns of the app's file, which makes it half as large; the reader puts it together. The types in `model-format.ts` say what is in the heads.
 
-## On the map (`?look=13`)
+## On the map (the new look)
 
 `src/app/model-layer.ts` has two of MapLibre's own layers, `landmarks` before the bridges and houses and `vehicles` after them and after the names that lie on the ground, in the map's own depth. It is only loaded with the new look. Without WebGL 2, or while it is still loading, `live-vehicles.ts` draws the vehicles as it always did.
 

@@ -1,6 +1,6 @@
 # Explore
 
-The third page of the new look (`?look=13`, [look-13.md](look-13.md)): what is good for today, tomorrow and the weekend, each on a large photo with when to
+The third page of the new look ([look-13.md](look-13.md)): what is good for today, tomorrow and the weekend, each on a large photo with when to
 leave. It follows the iPhone app's page; **why** each rule is as it is stands in [ios/docs/explore.md](../ios/docs/explore.md). A rule that changes there
 changes here too: `tools/test_look_explore.mts` has the app's own cases.
 

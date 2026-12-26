@@ -1,6 +1,7 @@
 // What the page Now says and when it asks, by the iPhone app's rules (Now/Model/ of ios/Santiago). Nothing of the page in here; times are Unix seconds.
 import { distM } from '../geo.ts';
 import { nearbyServices, type BoardDeparture } from '../engine-departures.ts';
+import { swissDayLabel } from '../swiss-time.ts';
 export interface NowLine { category: string; number: string; operator: string; to: string }
 /** One way to a card's place: when to leave (the walk to the stop counts), and what with. Without a `line` it is on foot all the way. */
 export interface NowOption { leave: number; arrive: number; line?: NowLine; quay?: { label: string; planned?: string }; late: number; changes: number }
@@ -24,6 +25,8 @@ export function minutesTo(leave: number, now: number): number | null {
   const s = Math.floor(leave / 60) * 60 - now;
   return s >= 3600 ? null : Math.max(0, Math.floor(s / 60));
 }
+/** The day of a time of day that is not today's: "tomorrow". */
+export const otherDay = (t: number, now: number): string | null => ((day) => (day === 'Today' ? null : day === 'Tomorrow' ? 'tomorrow' : day))(swissDayLabel(t * 1000, now * 1000));
 /** `asked`: when the last answer came, `tried`: when it was last asked for, `moved`: metres from where the answer was for. */
 export function isDue(all: readonly NowOption[], { asked, tried = null, moved = null, now }: { asked: number | null; tried?: number | null; moved?: number | null; now: number }): boolean {
   if (moved != null && moved > MOVED_M && (tried == null || Math.abs(now - tried) >= MOVING_REST_S)) return true;
@@ -111,8 +114,25 @@ export function questions({ secs, passes }: { secs: () => number; passes: (e: un
   };
 }
 
+// Where a card goes. Home and Work keep their card when they move
+export interface End { ll: LngLat; kanteId?: string }
+const SAME_END_M = 25;
+const isSameEnd = (a: End, b: End) => a.kanteId === b.kanteId && distM(a.ll, b.ll) < SAME_END_M;
+interface Known<J> { options: NowOption[]; ways: J[]; asked: number | null; from: LngLat | null }
+/** What is known of the way to `to`: what the card has (`old`), else the kept answer, and nothing where that is for another place. */
+export function knownOf<J>(to: End, old?: (Known<J> & { target: { to: End } }) | null, kept?: Answer): Known<J> & { isMoved: boolean } {
+  if (old && isSameEnd(old.target.to, to)) return { options: old.options, ways: old.ways, asked: old.asked, from: old.from, isMoved: false };
+  const k = kept && isSameEnd(kept.to, to) ? kept : null;
+  return { options: k?.options ?? [], ways: [], asked: k?.asked ?? null, from: k?.from ?? null, isMoved: !!old };
+}
+/** What a key does to a card: Delete only to the one the keyboard is on, never to one that merely lies under the mouse. */
+export const keyMeans = (key: string, { keyboard, mouse }: { keyboard: string | null; mouse: string | null }): { does: 'pin' | 'remove'; id: string } | null => {
+  const does = key === 'p' || key === 'P' ? 'pin' : key === 'Delete' || key === 'Backspace' ? 'remove' : null, id = does === 'pin' ? keyboard ?? mouse : keyboard;
+  return does && id != null ? { does, id } : null;
+};
+
 // The last answers, kept for when there is no connection
-export interface Answer { options: NowOption[]; asked: number; from: LngLat }
+export interface Answer { options: NowOption[]; asked: number; from: LngLat; to: End }
 const KEEP_S = 12 * 3600, LAST_S = 2 ** 32 - 1, MONTH_S = 30 * 86_400;
 const num = (v: unknown, min: number, max: number): v is number => typeof v === 'number' && v >= min && v <= max, str = (v: unknown): v is string => typeof v === 'string' && v.length <= 160;
 function cleanOption(v: unknown): NowOption | null {
@@ -125,8 +145,9 @@ function cleanOption(v: unknown): NowOption | null {
 export function cleanAnswers(v: unknown): Record<string, Answer> {
   const out: Record<string, Answer> = {};
   if (v && typeof v === 'object') for (const [id, a] of Object.entries(v as Record<string, Answer | null>)) {
-    const options = Array.isArray(a?.options) ? a.options.map(cleanOption) : [null], from = a?.from;
-    if (a && options.every((o) => !!o) && num(a.asked, 0, LAST_S) && Array.isArray(from) && num(from[0], -180, 180) && num(from[1], -90, 90)) out[id] = { options, asked: a.asked, from: [from[0], from[1]] };
+    const options = Array.isArray(a?.options) ? a.options.map(cleanOption) : [null], from = a?.from, to = a?.to, at = to?.ll;
+    if (a && options.every((o) => !!o) && num(a.asked, 0, LAST_S) && Array.isArray(from) && num(from[0], -180, 180) && num(from[1], -90, 90)
+      && Array.isArray(at) && num(at[0], -180, 180) && num(at[1], -90, 90)) out[id] = { options, asked: a.asked, from: [from[0], from[1]], to: { ll: [at[0], at[1]], ...(str(to!.kanteId) && { kanteId: to!.kanteId }) } };
   }
   return out;
 }

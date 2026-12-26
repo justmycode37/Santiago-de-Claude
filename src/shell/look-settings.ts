@@ -1,14 +1,12 @@
-// The new look shows the live vehicles from the start, as the iPhone app does. With the old look they are as they were.
+// The new look shows the live vehicles from the start, as the iPhone app does, to who has no settings yet. Saved settings
+// stay as they are (someone may have switched them off), and with the old look they are as they were.
 import { textKey } from '../store.ts';
+import { SETTINGS as SAVED } from '../storage-names.ts';
 import { SETTINGS } from '../settings.ts';
+import { vehiclesFor } from './look.ts';
 const KEY = textKey('look-vehicles');
 export function keepLookSettings(look13: boolean) {
-  const was = KEY.get(), shown = SETTINGS.prefs().liveVehicles;
-  if (look13 && !was) {
-    KEY.set(shown ? 'own' : 'on');
-    if (!shown) SETTINGS.set({ liveVehicles: true });
-  } else if (!look13 && was) {
-    KEY.remove();
-    if (was === 'on' && shown) SETTINGS.set({ liveVehicles: false });
-  }
+  const now = vehiclesFor(look13, KEY.get(), SETTINGS.prefs().liveVehicles, textKey(SAVED).get() !== null);
+  if (now.keep !== undefined) KEY.set(now.keep);
+  if (now.show !== undefined) SETTINGS.set({ liveVehicles: now.show });
 }
