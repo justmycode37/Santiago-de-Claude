@@ -2,7 +2,8 @@
 import collections, json, math
 import numpy as np
 from scipy.spatial import cKDTree
-import bridge_scan
+import bridge_build, bridge_scan
+from bridge_file import FOOT, PYLON
 from bridge_gaps import APART, LANE, MOTORWAY, NARROW, PATH, RAIL, ROAD, ROADS, STAIRS, TRAM, _heights, at, loose, run
 from bridge_ends import _near, off_its_way
 from bridge_sources import osm
@@ -159,6 +160,176 @@ def standing(f, lines, road, rail):
         on |= (ok & (far < half[of[k]] - 0.4) & (P[:, 2:3] - a[k, 2] > 2.5)).any(1)
     print(f"  {on[~given].sum()} of those worked out stand on a road or a track, and {on[given].sum()} of the measured ones (a pavement, a wide verge, a road newer than the survey)")
     return [(WEIGHT[int(f["way"][n])], "a pier on a road or a track", n, p) for n, p, o, g in zip(who, P, on, given) if o and not g], bad
+
+
+class Held:
+    """The bridges of a finished file, each from one end to the other as `bridge_build.Chains` has them: its structure, and where something holds it."""
+    def __init__(self, f, words):
+        """- Parameter words: the names of the structures"""
+        flat = lambda l: np.column_stack([*metres(l[:, 0], l[:, 1]), l[:, 2]])
+        first, spines, own = f["body_first"], f["spine"], np.flatnonzero(f["body"] < 0)
+        line = flat(f["line"])
+        side = f["width"][:, None] / 2 + f["margins"]
+        self.c = c = bridge_build.Carriers([(("body", i), flat(spines[a:b]), spines[a:b, 3], spines[a:b, 4]) for i, (a, b) in enumerate(zip(first[:-1], first[1:]))] +
+                                           [(("piece", int(i)), line[f["first"][i]:f["first"][i + 1]], *side[i]) for i in own])
+        on = np.full(len(f["bodies"]), -1); on[f["body"][::-1]] = np.arange(len(f["body"]))[::-1]
+        # (one piece that names it, and of a body most of what runs on it)
+        self.piece = [int(on[i]) if what == "body" else i for what, i in c.keys]
+        self.word = [words[int(f["body_structure"][i] if what == "body" else f["structure"][i])] for what, i in c.keys]
+        self.banks = {n for n, w in enumerate(self.word) if w in ("dam", "ramp")}
+        self.chains, self.f = bridge_build.Chains(c, self.banks), f
+
+    def name(self, k): return f"{self.f['id'][self.piece[self.chains.all[k][0][0]]]:08X}"
+
+    def published(self, table):
+        """Which of its chains each of the well-known bridges is."""
+        return bridge_build.published(self.c, self.chains, self.word, table, {n for n, k in enumerate(self.c.keys) if k in self.f["builds"] and any(p.long for p in self.f["builds"][k].supports)})
+
+    def supports(self, k):
+        """Of one of the chains: [(metres along it, support)], whether each of its carriers is measured whole, and its length."""
+        out, before, whole = [], 0.0, []
+        for i, back in self.chains.all[k]:
+            b, l = self.f["builds"].get(self.c.keys[i]), float(self.c.long[i])
+            whole.append(b is not None and b.measured)
+            for p in b.supports if b else (): out.append((before + (l - p.at if back else p.at), p))
+            before += l
+        return sorted(out, key=lambda q: q[0]), all(whole), before
+
+
+def _openings(held, k):
+    """Where one of them opens, and whether that is one great arch or hangs from ropes. - Returns: [(from, to, whether)]"""
+    at_, _, long = held.supports(k)
+    places = bridge_build._places([p._replace(at=a) for a, p in at_], long)
+    feet = [a for a, p in at_ if p.kind == FOOT]
+    arches = list(zip(feet[::2], feet[1::2]))
+    is_held = any(p.kind == PYLON for _, p in at_)
+    return [(a, b, is_held or any(u - 1 < (a + b) / 2 < v + 1 for u, v in arches)) for a, b in zip(places, places[1:])], arches
+
+
+def _over(held, ks, kept):
+    """Of these chains the metres over the land every 2 m. - Returns: {chain: (metres along it, metres over the land)}"""
+    ways = {k: held.chains.stations(held.chains.all[k]) for k in sorted(ks)}
+    if not ways: return {}
+    every = {k: np.arange(0, len(w[0]), 2) for k, w in ways.items()}
+    p = np.concatenate([held.c.p[ways[k][0][w]] for k, w in every.items()])
+    over = np.split(np.nan_to_num(p[:, 2] - (_heights(p, land, kept) if kept else land(p[:, :2]))), np.cumsum([len(w) for w in every.values()])[:-1])
+    return {k: (ways[k][1][w], o) for (k, w), o in zip(every.items(), over)}
+
+
+def as_published(held, table, kept, but):
+    """The well-known bridges against what is published of them: the structure, no opening wider than its widest one, no fewer openings than it has.
+    - Parameters: kept: a file for heights, or None; but: {name: why it is right that it differs}
+    - Returns: what is not as it should be"""
+    of, bad, count, used = held.published(table), [], collections.Counter(), set()
+    over = _over(held, of, kept)
+    for k, x in sorted(of.items(), key=lambda q: q[1]["name"]):
+        words = {held.word[i] for i, _ in held.chains.all[k]}
+        spans, arches = _openings(held, k)
+        # (its last metres may lie on the ground)
+        high = over[k][0][over[k][1] > 1]
+        if len(high): spans = [(max(a, high[0] - 1), min(b, high[-1] + 1), g) for a, b, g in spans if min(b, high[-1] + 1) - max(a, high[0] - 1) > 3] or spans
+        widest, whole, long = max([b - a for a, b, _ in spans] + [b - a for a, b in arches]), held.supports(k)[1], held.supports(k)[2]
+        say, near = [], x.get("length", long) * 1.3 > long
+        if x.get("structure") and x["structure"] not in words: say.append(f"{' and '.join(str(w) for w in words)}, not {x['structure']}")
+        if x.get("span") and widest > bridge_build.as_wide(x["span"]): say.append(f"opens {widest:.0f} m wide, not {x['span']:.0f}")
+        if x.get("span") and not whole and near and widest < 0.8 * x["span"] - 4: say.append(f"opens {widest:.0f} m wide only, not {x['span']:.0f}")
+        if near and len(spans) < x.get("openings", 0): say.append(f"has {len(spans)} openings, not {x['openings']}")
+        for w in say: count["openings" if w.startswith("has") else "span" if w.startswith("opens") else "structure"] += 1
+        if say and x["name"] in but: used.add(x["name"])
+        elif say: bad.append(f"{x['name']} ({held.name(k)}): " + ", ".join(say))
+    print(f"  of {len(table)} well-known bridges {len({x['name'] for x in of.values()})} are here; not as published: " + ", ".join(f"{count[w]} by their {w}" for w in ("structure", "span", "openings")) + f"; {len(used)} bridges of them for a reason")
+    return bad + [f"{n}: is as published by now, so it needs no word" for n in but if n not in used and any(x["name"] == n for x in of.values())]
+
+
+def too_wide(held, table, kept, survey, but, most=2.5):
+    """Openings more than so many times as wide as is usual where the deck is over the land: a pier lacks there, unless it is as wide as is published, hangs from ropes, is one arch or lies beside a measured pier of a bridge where
+    others are not much narrower (`make-bridges.py` takes them for right by the same words), or no pier can help at all, for a road or a track as wide as the deck runs along below.
+    - Parameters: table: the well-known bridges; kept: a file for heights; survey: rails, roads, waters; but: {number: why it is so}
+    - Returns: what is wrong"""
+    c, rows, of = held.c, [], held.published(table)
+    for k, chain in enumerate(held.chains.all):
+        if chain[0][0] in held.banks or not any(held.c.keys[i] in held.f["builds"] for i, _ in chain): continue
+        rows += [(k, a, b) for a, b, _ in _openings(held, k)[0] if b - a > most * 10]
+    over = _over(held, {r[0] for r in rows}, kept)
+    wide, why = [], collections.Counter()
+    for k, a, b in rows:
+        chain, fact, (at_, _, long), (s, o) = held.chains.all[k], of.get(k, {}), held.supports(k), over[k]
+        word = fact.get("structure") or next((held.word[i] for i, _ in chain if held.word[i]), None)
+        high = float(np.percentile(o, 90))
+        span = bridge_build.usual(int(held.f["way"][held.piece[max((i for i, _ in chain), key=lambda i: c.long[i])]]), word, high)
+        # (where the land comes up to the deck it holds it: the widest stretch without)
+        ends = np.concatenate([[a], s[(s > a) & (s < b) & (o <= bridge_build.LOW)], [b]])
+        n = int(np.diff(ends).argmax())
+        u, v = float(ends[n]), float(ends[n + 1])
+        if v - u <= most * span: continue
+        real = bridge_build._places([p._replace(at=x) for x, p in at_ if p.long], long)
+        tops = float(o[(s >= u) & (s <= v)].max(initial=0))
+        if "span" in fact and b - a <= bridge_build.as_wide(fact["span"]) or fact.get("openings", 99) < len(bridge_build._places([p._replace(at=x) for x, p in at_], long)): why["as is published"] += 1
+        elif word in bridge_build.ROPES: why["hang from ropes"] += 1
+        elif word == "arch" and len(real) > 2 and b - a <= 6 * tops: why["one arch between two measured supports"] += 1
+        elif len(real) > 2 and any(0 < x < long and min(abs(x - y) for y in real) < 3 for x in (a, b)) and b - a <= bridge_build.widest(np.diff(real), span, word, high, {})[0]: why["beside a measured pier"] += 1
+        else: wide.append(((v - u) / span, k, u, v, span, tops))
+    total, bad = sum(why.values()) + len(wide), []
+    if wide:
+        ways = {k: held.chains.stations(held.chains.all[k]) for k in sorted({w[1] for w in wide})}
+        under = bridge_build.Under(c, survey, np.concatenate([w[0] for w in ways.values()]))
+        for by, k, a, b, span, tops in sorted(wide, reverse=True):
+            chain, (idx, s, long) = held.chains.all[k], ways[k]
+            hard, _, _, sides = under.on(idx, s, long, np.concatenate([np.full(c.first[i + 1] - c.first[i], back) for i, back in chain]))
+            free = [a, *(x for x in range(int(a) + 4, int(b) - 3) if not hard[min(x, len(hard) - 1)] or sides(x)), b]
+            if max(np.diff(free)) > most * span: why["over a road or a track as wide as the deck"] += 1; continue
+            name, p = held.name(k), c.p[idx[min(len(idx) - 1, np.searchsorted(s, (a + b) / 2))]]
+            if name in but: why["looked at"] += 1; continue
+            bad.append(f"{name} opens {b - a:.0f} m wide at {p[0]:.0f}, {p[1]:.0f}, {tops:.0f} m over the land, where {span:.0f} is usual")
+    print(f"  {total} openings are more than {most} times as wide as is usual: " + ", ".join(f"{n} {w}" for w, n in why.most_common()) + f"; {len(bad)} without a reason")
+    return bad
+
+
+def lost(f, old, but, near=4.0):
+    """Pieces that had three measured piers and more in another file, and have one at less than half of those places here.
+    - Parameters: old: that file; but: {number: why}
+    - Returns: what is wrong"""
+    none = np.zeros((0, 2))
+
+    def piers(f, is_measured, only=None):
+        """Of each piece the piers near it, and its line. (Of two parts of one number the one with more of them.)"""
+        out, first, there = {}, f["body_first"], {}
+        lines, spines = (np.column_stack([*metres(l[:, 0], l[:, 1]), l[:, 2]]) for l in (f["line"], f["spine"]))
+        for (what, i), b in f["builds"].items():
+            mine = [p for p in b.supports if p.long or b.measured or not is_measured]
+            if not mine: continue
+            l = spines[first[i]:first[i + 1]] if what == "body" else lines[f["first"][i]:f["first"][i + 1]]
+            s = np.array([p.at for p in mine])
+            d = (at(l, np.minimum(s + 0.5, run(l)[-1])) - at(l, np.maximum(s - 0.5, 0)))[:, :2]
+            there[what, i] = at(l, s)[:, :2] + np.column_stack([d[:, 1], -d[:, 0]]) / np.maximum(np.hypot(*d.T), 1e-9)[:, None] * np.array([[p.beside] for p in mine])
+        for n in np.flatnonzero(f["cut"] == 0).tolist():
+            l, i = lines[f["first"][n]:f["first"][n + 1]], int(f["id"][n])
+            p = there.get(("body", int(f["body"][n])) if f["body"][n] >= 0 else ("piece", n)) if only is None or i in only else none
+            p = none if p is None else p[along(l, p)[1] < 20] if len(p) else p
+            if len(p) >= len(out.get(i, (none,))[0]): out[i] = p, l
+        return out
+
+    def along(l, p):
+        """Metres along a line at which these places are, and how far beside it."""
+        a, d = l[:-1, :2], np.diff(l[:, :2], axis=0)
+        t = np.clip(((p[:, None] - a) * d).sum(2) / np.maximum((d ** 2).sum(1), 1e-9), 0, 1)
+        far = np.hypot(*np.moveaxis(p[:, None] - a - d * t[..., None], 2, 0))
+        k, n = far.argmin(1), np.arange(len(p))
+        return run(l)[k] + t[n, k] * np.hypot(*d[k].T), far[n, k]
+    was = {i: v for i, v in piers(old, True).items() if len(v[0]) > 2}
+    now, bad, many = piers(f, False, was), [], 0
+    for i, (p, _) in was.items():
+        if i not in now: continue
+        # (both along the line it has now: that of a motorway lies elsewhere than it did; columns side by side are one)
+        q, l = now[i]
+        s, r = np.sort(along(l, p)[0]), along(l, q)[0]
+        s = s[np.r_[True, np.diff(s) > 3]]
+        if len(s) < 3: continue
+        many += 1
+        kept = int((np.abs(s[:, None] - r) < near).any(1).sum()) if len(r) else 0
+        if kept < len(s) / 2: bad.append((len(s) - kept, f"{i:08X}", f"{i:08X} had {len(s)} measured piers and has one at {kept} of those places"))
+    print(f"  {many} pieces had three measured piers and more in the file before; {len(bad)} have one at less than half of those places now, {sum(n in but for _, n, _ in bad)} for a reason")
+    return [w for _, n, w in sorted(bad, reverse=True) if n not in but]
 
 
 def others(f, lines, road, rail, cache, kept):

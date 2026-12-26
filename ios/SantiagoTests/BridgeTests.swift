@@ -1922,7 +1922,7 @@ struct BridgeTests {
         #expect(slabs(47.2028257, 8.6853816) == 0)
     }
 
-    /// What holds the bridges is in the app's file: each support along its own deck, also at Bern's Lorrainebrücke, whose great arch has its feet in the data; one that spans from end to end says so by having none. And what leads from a bridge to the land is marked as that: on its own, and no bridge.
+    /// What holds the bridges is in the app's file: each support along its own deck, a foot only under an arch and with its other one, a pylon only where the deck hangs from ropes; one that spans from end to end says so by having none. And what leads from a bridge to the land is marked as that: on its own, and no bridge.
     @Test func theAppsFileKnowsWhatHoldsThem() throws {
         let f = try #require(Self.whole).file
         func long(_ points: ArraySlice<SIMD3<Int32>>) -> Double {
@@ -1934,6 +1934,12 @@ struct BridgeTests {
         let past = held.count { build, line in let r = long(line) * 1.002 + 1; return f.supports[f.builds[build].supports].contains { Double($0.at) > r } }
         #expect(past == 0)
         #expect([.pier, .foot, .pylon].allSatisfy { k in f.supports.contains { $0.kind == k } })
+        let built = f.pieces.compactMap { p in p.build.map { ($0, p.structure) } } + f.bodies.compactMap { b in b.build.map { ($0, b.structure) } }
+        let odd = built.count { build, structure in
+            let some = f.supports[f.builds[build].supports], feet = some.count { $0.kind == .foot }
+            return feet % 2 != 0 || feet > 0 && structure != .arch || some.contains { $0.kind == .pylon } && structure != .suspension && structure != .cable
+        }
+        #expect(odd == 0)
         let ramps = f.pieces.filter { $0.structure == .ramp }
         // (those of parallel tracks lie on one body, also where one of them stands between walls)
         #expect(ramps.count > 1000 && ramps.allSatisfy { p in p.isCut && p.build == nil && p.body.map { [.ramp, .dam].contains(f.bodies[$0].structure) && f.bodies[$0].build == nil } ?? true })
