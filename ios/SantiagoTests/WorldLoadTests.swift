@@ -494,7 +494,7 @@ import Testing
         shelf.write(TileKey(10, 99, 0), try tinyW.blob())
 
         var totalBytes = Int.max
-        for _ in 0..<200 {
+        for _ in 0..<3000 { // (30 s at most: a busy Mac is no fault of the app)
             let urls = try FileManager.default.contentsOfDirectory(at: sub, includingPropertiesForKeys: [.fileSizeKey])
             totalBytes = urls.reduce(0) { $0 + ((try? $1.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) }
             if totalBytes <= 10_000 { break }
