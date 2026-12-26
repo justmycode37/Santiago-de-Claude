@@ -175,7 +175,7 @@ enum FilmLandmarks {
         if (w.dark > 0 && !in.bridge) {
             float low = exp(-max(0.0, in.height) / 14);
             if (in.gloss > 0.5 && in.height < 24 && abs(n.z) < 0.5) c = float3(0.93, 0.80, 0.56) * (0.46 + 0.42 * low);
-            else c += float3(0.25, 0.215, 0.155) * low * in.open * (1 - isRoof);
+            else c += float3(0.15, 0.128, 0.092) * exp(-max(0.0, in.height) / 20) * in.open * (1 - isRoof);
         }
 
         """ + end)
