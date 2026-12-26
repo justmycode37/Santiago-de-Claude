@@ -207,6 +207,21 @@ struct BridgeTests {
         }
     }
 
+    /// Where the land falls away only beside the road behind its end, that road goes on as wide as it is, held by a wall at each side as high as itself, and its parapets stand on those: there is no dark wedge under them.
+    @Test func theRoadBehindItsEndIsHeld() throws {
+        let m = try Self.mesh(try Self.index([Self.across])) { Self.valley($0) - (abs($0.x) > 58 && abs($0.y) > 2.5 ? 3 : 0) }, c = Self.corners(m)
+        for e in [-1.0, 1] {
+            let road = c.filter { $0.v.tone == 3 | BridgeMesh.laid && $0.p.x * e > 60.5 && $0.p.x * e < 63.5 }, out = road.map { abs($0.p.y) }.max() ?? 0
+            #expect(out > 3 && road.allSatisfy { abs($0.p.z - 540.05) < 0.15 }, "\(road.map(\.p))")
+            for y in [-1.0, 1] {
+                let wall = c.filter { $0.v.tone == BridgeMesh.body && $0.p.y * y > out - 0.6 && $0.p.x * e > 63.5 && $0.p.x * e < 64.5 }
+                #expect((wall.map(\.p.z).max() ?? 0) > 539.9 && (wall.map(\.p.z).min() ?? 999) < 537)
+                let parapet = Self.layer(m, .near).filter { $0.v.tone == BridgeMesh.fence && $0.p.y * y > 0 }.map { $0.p.x * e }.max() ?? 0
+                #expect(parapet > 63 && parapet < 64.3, "\(parapet)")
+            }
+        }
+    }
+
     /// It stands on something: down to the land, at most as far apart as such bridges are, and not on what runs below.
     @Test func piersReachTheLand() throws {
         let long = Piece(way: 3, line: [SIMD3(-200, 0, 540), SIMD3(200, 0, 540)]), land = { (p: SIMD2<Double>) in abs(p.x) > 199.5 ? 540.0 : 520.0 }

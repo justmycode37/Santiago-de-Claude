@@ -26,7 +26,9 @@ nonisolated extension BridgeMesh {
             let a = turn * s, r = a / 2, go = SIMD2(out.x * cos(r) - out.y * sin(r), out.x * sin(r) + out.y * cos(r)), way = SIMD2(out.x * cos(a) - out.y * sin(a), out.x * sin(a) + out.y * cos(a))
             return (SIMD2(at.p.x, at.p.y) + go * s, SIMD2(way.y, -way.x))
         }
-        let goal = on(reach), goals = across.map { (ground(goal.p + goal.side * $0) ?? at.p.z) + 0.05 }
+        let goal = on(reach), middling = ground(goal.p) ?? at.p.z, goals = across.map { (ground(goal.p + goal.side * $0) ?? at.p.z) + 0.05 }
+        // (a road is as high at its edges as in its middle, also where the land beside it has fallen away: the walls hold it there, `abutment`)
+        let lifts = goals.map { max(0, middling + 0.05 - $0) }
         for (k, (s, there)) in columns.enumerated() {
             guard s >= 0 else {
                 let a = d.line.at(e == 0 ? -s : whole + s), side = SIMD2(a.d.y, -a.d.x) * sign
@@ -35,7 +37,8 @@ nonisolated extension BridgeMesh {
                 continue
             }
             let (p, side) = on(s)
-            for (x, goal) in zip(across, goals) {
+            for (x, own) in zip(across, zip(goals, lifts)) {
+                let goal = own.0 + own.1 * min(1, max(0, 1 - (s - Self.beyond) / 5))
                 // (the deck's own end is level, and then it is as the land is)
                 let q = p + side * x, land = (ground(q) ?? at.p.z) + 0.05, z = s == 0 && from == 0 ? at.p.z : max(at.p.z + (min(at.p.z, goal) - at.p.z) * min(1, s / reach), land)
                 corners.append(Corner(p: SIMD3(q.x, q.y, z), n: SIMD3(0, 0, 1), tone: tone | Self.laid, beside: (x + middle) * sign, edge: paint, high: there))
@@ -44,35 +47,46 @@ nonisolated extension BridgeMesh {
         }
     }
 
-    /// The deck's end rests on a block with a wall to what is below, and two that hold the ground at its sides, as far as that falls away there.
-    mutating func abutment(_ line: Line, _ e: Int, _ stand: Stand, sink: Double) {
+    /// Metres a parapet goes on beyond the deck's end, on the walls beside its road.
+    private static let beyond = 4.0
+    /// The deck's end rests on a block with a wall to what is below, and two that hold the ground at its sides, as far as that falls away there: as high as the road under the parapets, then down to the land.
+    /// - Parameters:
+    ///   - line: as the deck was drawn
+    ///   - isBlock: false: only the walls beside its road, for it has others below
+    mutating func abutment(_ line: Line, _ e: Int, _ stand: Stand, isBlock: Bool) {
         let whole = line.length, sign = e == 0 ? 1.0 : -1
         func at(_ s: Double) -> (p: SIMD3<Double>, d: SIMD2<Double>, sides: SIMD2<Double>) { line.at(e == 0 ? s : whole - s) }
         /// A place under its left or its right edge, and how far below its top the land is there.
         func edge(_ s: Double, _ isRight: Bool) -> (p: SIMD3<Double>, floor: Double, out: SIMD3<Double>) {
             let a = at(max(0, s)), side = SIMD2(a.d.y, -a.d.x) * (isRight ? 1 : -1), q = SIMD2(a.p.x, a.p.y) + a.d * min(0, s) * sign + side * ((isRight ? a.sides.y : a.sides.x) - 0.12)
-            let p = SIMD3(q.x, q.y, a.p.z - sink)
+            let p = SIMD3(q.x, q.y, a.p.z)
             return (p, min(ground(q) ?? p.z, p.z), SIMD3(side.x, side.y, 0))
         }
         let reach = min(12, whole * 0.3), deep = stand.thick
         var front = 0.0
-        for s in stride(from: 0.75, through: reach, by: 0.75) where max(edge(s, false).p.z - edge(s, false).floor, edge(s, true).p.z - edge(s, true).floor) > deep + 1.2 { front = s; break }
-        guard front > 0 else { return }
+        for s in stride(from: 0.75, through: reach, by: 0.75) where isBlock && max(edge(s, false).p.z - edge(s, false).floor, edge(s, true).p.z - edge(s, true).floor) > deep + 1.2 { front = s; break }
+        guard front > 0 || !isBlock else { return }
         let l = edge(front, false), r = edge(front, true), a = at(front), look = SIMD3(a.d.x, a.d.y, 0) * sign, up = SIMD3(0.0, 0, 1)
         func down(_ x: (p: SIMD3<Double>, floor: Double, out: SIMD3<Double>)) -> SIMD3<Double> { SIMD3(x.p.x, x.p.y, x.floor - 1.5) }
         let lid = up * 0.3
-        face(l.p - lid, r.p - lid, down(l), down(r), look, high: (l.p.z - l.floor, r.p.z - r.floor, -1.5, -1.5))
+        if isBlock { face(l.p - lid, r.p - lid, down(l), down(r), look, high: (l.p.z - l.floor, r.p.z - r.floor, -1.5, -1.5)) }
         for isRight in [false, true] {
             let near = edge(front, isRight), end = edge(0, isRight)
-            face(end.p - lid, near.p - lid, down(end), down(near), near.out, high: (end.p.z - end.floor, near.p.z - near.floor, -1.5, -1.5))
+            if isBlock { face(end.p - lid, near.p - lid, down(end), down(near), near.out, high: (end.p.z - end.floor, near.p.z - near.floor, -1.5, -1.5)) }
             // Further on it holds the bank beside the road. (That is too little to be seen from afar.)
             guard isWhole, end.p.z - end.floor > 0.5 else { continue }
             var far = 1.0
             while far < 6, case let o = edge(-far, isRight), o.p.z - o.floor > 0.25 { far += 1 }
-            let o = edge(-far, isRight), top = SIMD3(o.p.x, o.p.y, min(o.p.z, max(o.floor + 0.15, o.p.z - far * 0.6))), thick = near.out * 0.35
-            face(end.p, top, down(end), down(o), end.out, high: (end.p.z - end.floor, top.z - o.floor, -1.5, -1.5))
-            face(end.p, top, end.p - thick, top - thick, up, high: (2, 2, 2, 2))
-            face(top, top - thick, down(o), down(o) - thick, -look, high: (top.z - o.floor, top.z - o.floor, -1.5, -1.5))
+            let thick = near.out * 0.35
+            var a = end, high = end.p
+            for s in far > Self.beyond ? [Self.beyond, far] : [far] {
+                let o = edge(-s, isRight), top = SIMD3(o.p.x, o.p.y, min(o.p.z, s <= Self.beyond ? o.p.z : max(o.floor + 0.15, o.p.z - (s - Self.beyond) * 0.9)))
+                face(high, top, down(a), down(o), end.out, high: (high.z - a.floor, top.z - o.floor, -1.5, -1.5))
+                face(high - thick, top - thick, down(a) - thick, down(o) - thick, -end.out, high: (high.z - a.floor, top.z - o.floor, -1.5, -1.5))
+                face(high, top, high - thick, top - thick, up, high: (2, 2, 2, 2))
+                (a, high) = (o, top)
+            }
+            face(high, high - thick, down(a), down(a) - thick, -look, high: (high.z - a.floor, high.z - a.floor, -1.5, -1.5))
         }
     }
 
@@ -152,7 +166,7 @@ nonisolated extension BridgeMesh {
             guard line.count > 1 else { continue }
             // (on over the walls beside the road)
             for e in 0..<2 where rest.lands[e] {
-                let at = d.line.at(e == 0 ? 0 : d.line.length), out = at.d * (e == 0 ? -1 : 1) * 4, a = e == 0 ? line.first! : line.last!, new = Edge(p: a.p + SIMD3(out.x, out.y, 0), out: a.out)
+                let at = d.line.at(e == 0 ? 0 : d.line.length), out = at.d * (e == 0 ? -1 : 1) * Self.beyond, a = e == 0 ? line.first! : line.last!, new = Edge(p: a.p + SIMD3(out.x, out.y, 0), out: a.out)
                 if e == 0 { line.insert(new, at: 0) } else { line.append(new) }
             }
             edges.append((line, ends))

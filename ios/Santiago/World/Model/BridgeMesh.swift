@@ -211,7 +211,7 @@ nonisolated struct BridgeMesh {
         let d = deck(rest, goesOn, tone: tone, width: width, margins: margins, painted: painted, under: stand, thick: thick, sink: sink, ends: ends)
         for e in 0..<2 where fades && rest.lands[e] && (tone < Self.body || !kind.isRail) { apron(d, e, tone: tone, width: width, margins: margins, painted: painted) }
         guard structure != .dam else { return walls(rest.line, thick: thick + sink) }
-        for e in 0..<2 where rest.lands[e] && structure != .arch { abutment(rest.line, e, stand, sink: sink) }
+        for e in 0..<2 where rest.lands[e] { abutment(d.line, e, stand, isBlock: structure != .arch) }
         for e in 0..<2 where rest.hangs[e] { cone(rest.line, e, thick: thick) }
         fences(d, rest, kind, structure, own: own)
         hold(stand, rest.line, kind, sink: sink, own: own)
