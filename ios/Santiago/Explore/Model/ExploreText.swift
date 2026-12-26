@@ -27,7 +27,7 @@ nonisolated enum ExploreText {
 
     /// When an event begins that nobody has said the way to yet: that is at the end of its row then.
     private static func start(_ s: Suggestion, now: Date) -> Date? {
-        if case .event(let start, _, _) = s.why, s.travel == nil, s.day == nil, start > now { start } else { nil }
+        if case .event(let start, _, _) = s.why, s.travel == nil, s.otherDay(now) == nil, start > now { start } else { nil }
     }
 
     /// The second line without its end: "Ski area · 24 lifts", "Museum · until 17:00", "14:00 · Münsterplatz", "Hike of 3 h 15 min".
@@ -58,7 +58,7 @@ nonisolated enum ExploreText {
 
     /// At the end of the row: "leave" or the day, and below when; when an event starts, until that is known.
     static func leave(_ s: Suggestion, now: Date) -> (word: String, time: String?)? {
-        let day = s.day.map(weekday)
+        let day = s.otherDay(now).map(weekday)
         if case .takes(_, _, _, let leave?)? = s.travel { return (day ?? String(localized: "leave"), SwissTime.clock(leave)) }
         if case .takes(_, _, nil, nil)? = s.travel, day == nil { return (String(localized: "leave"), String(localized: "now")) }
         if let start = start(s, now: now) { return (String(localized: "starts"), SwissTime.clock(start)) }
@@ -67,7 +67,7 @@ nonisolated enum ExploreText {
 
     /// All of it as VoiceOver says it: "Grindelwald, Ski area · 24 lifts, 1 h 45 min by train, Leave Sat 08:04".
     static func spoken(_ s: Suggestion, now: Date) -> String {
-        var parts = [name(s)], day = s.day.map(weekday)
+        var parts = [name(s)], day = s.otherDay(now).map(weekday)
         if let start = start(s, now: now) { parts.append(String(localized: "starts \(SwissTime.clock(start))")) }
         parts.append(facts(s, now: now))
         if case .takes(let minutes, _, let mode, let leave)? = s.travel {
@@ -96,8 +96,11 @@ nonisolated enum ExploreText {
         }
     }
 
-    /// What was opened on another day is over: "today" would be yesterday.
-    static func isOver(_ opened: Date, now: Date) -> Bool { !SwissTime.calendar.isDate(opened, inSameDayAs: now) }
+    /// The day it is for has gone by: "today" would be yesterday. One for tomorrow is good over midnight, and "today" then.
+    /// - Parameter opened: when it was opened: the day of one that was for "today"
+    static func isOver(_ s: Suggestion, opened: Date, now: Date) -> Bool {
+        SwissTime.calendar.startOfDay(for: now) > SwissTime.calendar.startOfDay(for: s.day ?? opened)
+    }
 
     /// "today", "tomorrow", "Saturday"
     static func when(_ day: Date?, now: Date) -> String {
@@ -135,13 +138,21 @@ nonisolated enum ExploreText {
     }
 
     /// The promise: when to leave, and how long it takes. "Leave 13:01", "there in 1 h 26 min"; "8 min walk"; "38 km away" while nobody has said.
-    static func promise(_ s: Suggestion) -> (leave: String?, there: String)? {
+    static func promise(_ s: Suggestion, now: Date) -> (leave: String?, there: String)? {
         switch s.travel {
         case .takes(let minutes, _, _, let leave?)?: (String(localized: "Leave \(SwissTime.clock(leave))"), String(localized: "there in \(Self.minutes(minutes))"))
-        case .takes(let minutes, _, nil, nil)?: (s.day == nil ? String(localized: "Leave now") : nil, way(minutes, by: nil))
+        case .takes(let minutes, _, nil, nil)?: (s.otherDay(now) == nil ? String(localized: "Leave now") : nil, way(minutes, by: nil))
         case .none?: nil
         default: way(s).map { (nil, $0) }
         }
+    }
+
+    /// The promise's first line on a page of its own: "Leave 13:01", "Tomorrow, Leave 08:12"; without a time, how long it takes.
+    static func headline(_ promise: (leave: String?, there: String), of s: Suggestion, now: Date) -> String {
+        guard let leave = promise.leave else { return promise.there }
+        guard let day = s.otherDay(now) else { return leave }
+        let word = when(day, now: now)
+        return "\(word.prefix(1).uppercased(with: AppText.locale))\(word.dropFirst()), \(leave)"
     }
 
     /// "Sat"

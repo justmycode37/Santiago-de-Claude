@@ -60,7 +60,7 @@ no source still missing can change it: a stop, town or address of the engine at 
 ## Different from the web
 
 - **Google Places** (a web-only configuration): no ratings, prices, reviews or Google photos.
-- **Language courses** open the events add-on and are offered while it is on. "Hikes" is offered while the Hiking add-on is on (`offersHikes`).
+- **Language courses** open the events add-on and are offered while it is on. "Hikes" is offered while the Hiking add-on is on (`offersHikes`), "Ski day" while Skiing is (`offersSkiDay`): it opens the ski areas (`ExploreList.skiDay`: up to five larger ones first, the best by the measure of Explore's suggestions, `ExploreRow.worthADay`), and one of them its Ski day. A kind of place that is found counts as a result: "No results" is not said under it.
 - **A new build of the places data**: the index is read again by itself; the web asks to reload the page.
 - **Saved journeys** are kept by `JourneyStore.saved`; the search and the saved places list them (`SearchStore.savedTrips`).
 - **A place on the map** (the add-on's toilets, fountains, benches …) says on its card all the add-on knows: short facts in one line ("Fee CHF 1.00 · Eurokey"),

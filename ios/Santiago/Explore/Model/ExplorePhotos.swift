@@ -174,11 +174,24 @@ nonisolated struct ExplorePhotos: Decodable, Sendable {
     /// - Parameters:
     ///   - isSeasonal: one of the other season is none (a hike, a viewpoint: the meadow would be promised in the snow)
     ///   - missing: those that could not be loaded
-    func ofPlace(_ keys: [String], _ day: Date, isSeasonal: Bool = false, missing: Set<String> = []) -> ExplorePhoto? {
+    ///   - doubtful: those that could not the last time: only where there is no other
+    func ofPlace(_ keys: [String], _ day: Date, isSeasonal: Bool = false, missing: Set<String> = [], doubtful: Set<String> = []) -> ExplorePhoto? {
+        let all = allOfPlace(keys, day, isSeasonal: isSeasonal, missing: missing)
+        return all.first { !doubtful.contains($0.file) } ?? all.first
+    }
+
+    /// The best first.
+    private func allOfPlace(_ keys: [String], _ day: Date, isSeasonal: Bool, missing: Set<String>) -> [ExplorePhoto] {
         let season = Self.season(day)
-        return keys.lazy.compactMap { places[$0] }.first.flatMap { all in
-            Self.sorted(all, season).first { !missing.contains($0.file) && (!isSeasonal || $0.season == nil || $0.season == season) }
-        }
+        return Self.sorted(keys.lazy.compactMap { places[$0] }.first ?? [], season).filter { !missing.contains($0.file) && (!isSeasonal || $0.season == nil || $0.season == season) }
+    }
+
+    /// The suggestions of these places that have a photo of their own to be had on that day. (What one does somewhere always has one: an example.)
+    /// - Parameter isOnline: photos can be loaded: not in Low Data Mode either
+    func pictured(_ trips: [ExploreData.Trip], _ day: Date, shelf: PhotoShelf, isOnline: Bool) -> Set<String> {
+        Set(trips.filter { t in
+            allOfPlace(["trips/\(t.id)", "sights/\(t.id)"], day, isSeasonal: t.kind == "viewpoint", missing: shelf.missing).contains { shelf.canBeHad($0, isOnline: isOnline) }
+        }.map { "trip:\($0.id)" })
     }
 
     /// A photo for a kind, by the first of these names that has any; `turn` takes another one of the season's. One that is on the screen
@@ -206,8 +219,8 @@ nonisolated struct ExplorePhotos: Decodable, Sendable {
     /// - Parameters:
     ///   - before: the last ones: an example stays with its suggestion when others come and go
     ///   - there: those not in the app that are on this device; until it is, a place's own is only `next`. nil: all
-    func picks(for list: [Suggestion], now: Date, before: [String: Pick] = [:], without: Set<String> = [], missing: Set<String> = [], there: Set<String>? = nil) -> [String: Pick] {
-        func own(_ s: Suggestion, _ missing: Set<String>) -> ExplorePhoto? { s.isAsked ? nil : ofPlace(s.photoKeys, s.day ?? now, isSeasonal: s.isSeasonal, missing: missing) }
+    func picks(for list: [Suggestion], now: Date, before: [String: Pick] = [:], without: Set<String> = [], missing: Set<String> = [], doubtful: Set<String> = [], there: Set<String>? = nil) -> [String: Pick] {
+        func own(_ s: Suggestion, _ missing: Set<String>) -> ExplorePhoto? { s.isAsked ? nil : ofPlace(s.photoKeys, s.day ?? now, isSeasonal: s.isSeasonal, missing: missing, doubtful: doubtful) }
         let stay = Dictionary(list.compactMap { s in before[s.id].flatMap { p in p.isOfPlace ? nil : p.photo.flatMap { missing.contains($0.file) ? nil : (s.id, $0) } } }, uniquingKeysWith: { a, _ in a })
         // (their own first, so that none of them stands for another place at the same time)
         let owns = Dictionary(list.compactMap { s in own(s, missing).map { (s.id, $0) } }, uniquingKeysWith: { a, _ in a })
@@ -275,7 +288,7 @@ nonisolated extension ExploreRow {
 
     func photoKeys(_ list: ExploreList) -> [String] {
         switch list {
-        case .ski: ["ski/\(id)"]
+        case .ski, .skiDay: ["ski/\(id)"]
         case .mtb: ["mtb/\(id)"]
         case .hikes: id.hasPrefix("s:") ? ["hikes/\(id.dropFirst(2))"] : [] // (one of your own has none)
         case .trips: ["trips/\(id)", "sights/\(id)"]
