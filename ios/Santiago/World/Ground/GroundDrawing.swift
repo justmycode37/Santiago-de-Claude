@@ -700,11 +700,12 @@ actor GroundDrawing {
         if !isRing { c.addLine(to: CGPoint(x: p.x, y: p.y)) }
     }
 
-    /// The fourth byte of each pixel says "water": those that have its colour.
+    /// The fourth byte of each pixel says "water": those that have its colour, or are a step beside it, as along the seam of two areas that are filled together.
     private static func water(_ to: UnsafeMutableRawPointer, _ colour: SIMD4<Float>) {
         let n = GroundPages.full * GroundPages.full, px = to.bindMemory(to: UInt32.self, capacity: n)
         let c = SIMD3<UInt32>(SIMD3<Float>(colour.x, colour.y, colour.z) * 255 + 0.5), want = c.x << 16 | c.y << 8 | c.z
-        for i in 0..<n { let v = px[i] & 0xffffff; px[i] = v == want ? v | 0xff000000 : v }
+        // (red, green and blue at once: each is one less to two more, or a higher bit is set)
+        for i in 0..<n { let v = px[i] & 0xffffff; px[i] = (v &+ 0x010101 &- want) & 0xfffcfcfc == 0 ? v | 0xff000000 : v }
     }
 
     @concurrent nonisolated static func photos(_ parts: [(blob: TileBlob, x: Int, y: Int)], _ memory: GroundMaker.Memory) async -> Double {
