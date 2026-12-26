@@ -37,7 +37,8 @@ final class OnboardStore {
         get { trip == app.journeys.tripNumber ? found : .idle }
         set { (found, trip) = (newValue, app.journeys.tripNumber) }
     }
-    private var found: State = .idle, trip = 0
+    private var found: State = .idle
+    private var trip = 0
     /// The vehicle whose card has asked ("I’m on this"): it says what comes of it.
     private(set) var asked: String?
 
