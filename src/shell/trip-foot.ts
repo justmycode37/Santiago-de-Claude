@@ -110,6 +110,13 @@ function firstButton(f: ReturnType<typeof firstOf>): HTMLElement | null {
     default: return null;
   }
 }
+/** The fare and its form stay as they are when the foot is drawn anew: a price that is being typed, and the word that it is saved. */
+let fares: { of: string; conn: unknown; row: ReturnType<typeof fareRow> } | null = null;
+function fareOf(hasTicket: boolean) {
+  const conn = journey.conn, of = [hasTicket, SLOTS.version, PRICING_HISTORY.keeping()].join('|');
+  if (!fares || fares.conn !== conn || fares.of !== of) fares = { of, conn, row: fareRow(hasTicket) };
+  return fares.row;
+}
 /** While a button is pressed it stays: one put in its place meanwhile (the fare has come) would swallow the tap. */
 let pressed = false;
 export function drawFoot(s: TripState) {
@@ -118,7 +125,7 @@ export function drawFoot(s: TripState) {
   const whole = journey.overview || onPageOfItsOwn(); // (there is no map there that looks at one step)
   const f = firstOf(s), key = [s.following, f.kind, f.at, gpsOn(), SLOTS.version, viaName(), canJoin(), PRICING_HISTORY.keeping(), whole].join('|');
   if (shown?.key === key && shown.conn === conn && jFoot.firstElementChild?.classList.contains('trip-foot')) return refreshSave();
-  const had = jFoot.contains(document.activeElement), wasMenu = menu && shown?.conn === conn;
+  const active = document.activeElement as HTMLElement | null, had = jFoot.contains(active), wasMenu = menu && shown?.conn === conn;
   if (!wasMenu && menu) menuLayer.close();
   shown = { key, conn };
   menuBtn = round('trip-dots', 'More journey options', 'more', () => (menu ? menuLayer.close() : openMenu(s.following, f.kind)));
@@ -129,17 +136,18 @@ export function drawFoot(s: TripState) {
     const back = f.kind === 'none' && gpsOn() ? kBtn('trip-soft trip-back', 'Back to where you are', () => (void askForCompass(false), startFollowing()), icon('locate', 19), h('span', null, 'Recenter')) : null;
     jFoot.replaceChildren(h('div', 'trip-foot', end, first, back, menuBtn));
   } else {
-    const link = ticketLink(), fare = whole ? fareRow(!!link) : null, kept = keepsInMenu(f.kind), save = kept ? null : saveButton();
+    const link = ticketLink(), fare = whole ? fareOf(!!link) : null, kept = keepsInMenu(f.kind), save = kept ? null : saveButton();
     if (link) (link.className = 'trip-round ticket', link.replaceChildren(kIcon('ticket', 20)));
     if (save) (save.classList.replace('round-btn', 'trip-round'), save.classList.add('save'));
     jFoot.replaceChildren(...(fare ? [h('div', 'trip-fare', fare.row, fare.form)] : whole ? [] : [kBtn('trip-whole', null, overview, 'Show full journey')]),
       h('div', 'trip-foot', first, link, kept ? null : round('share', 'Share journey', 'share', () => void shareJourney()), save, menuBtn));
   }
-  if (had && !jFoot.contains(document.activeElement)) jFoot.querySelector<HTMLElement>('.trip-foot button')?.focus({ preventScroll: true });
+  if (had && active !== document.activeElement && jFoot.contains(active)) active!.focus({ preventScroll: true });
+  else if (had && !jFoot.contains(document.activeElement)) jFoot.querySelector<HTMLElement>('.trip-foot button')?.focus({ preventScroll: true });
 }
 export function startFoot(redraw: () => void) {
   const release = () => { if (pressed) setTimeout(() => ((pressed = false), redraw())); }; // (after its click)
   jFoot.addEventListener('pointerdown', () => { pressed = true; });
   for (const t of ['pointerup', 'pointercancel']) addEventListener(t, release);
-  PRICING_HISTORY.onChange(() => { if (shown) shown.key = ''; redraw(); });
+  PRICING_HISTORY.onChange(() => (fares?.row?.refresh?.(), redraw()));
 }

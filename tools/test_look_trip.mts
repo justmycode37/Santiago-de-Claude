@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { lineColorOf } from '../src/line-colors.ts';
+import { needsFrame, resumable } from '../src/resume.ts';
 import { calendarFile, fold } from '../src/shell/trip-calendar.ts';
 import { tripHeights } from '../src/shell/trip-heights.ts';
 import { nextWay } from '../src/shell/trip-next.ts';
@@ -133,7 +134,7 @@ await testAsync('Back leaves a followed journey running, the next Back leaves th
   const history = {
     get state() { return entries[i].layers === undefined ? null : entries[i]; }, replaceState: (s: { layers: unknown }) => { entries[i] = s; },
     pushState: (s: { layers: unknown }) => { entries.splice(++i, Infinity, s); },
-    go: (n: number) => { if (i + n < 0) return void (left.site = true); i += n; queueMicrotask(() => heard.forEach((fn) => fn({ state: entries[i] }))); },
+    go: (n: number) => { if (i + n < 0 || i + n >= entries.length) return void (left.site = true); i += n; queueMicrotask(() => heard.forEach((fn) => fn({ state: entries[i] }))); },
   };
   const win = { history, location: new URL('https://example.org/'), addEventListener: (k: string, fn: (e: object) => void) => { if (k === 'popstate') heard.push(fn); }, window: globalThis };
   await withGlobals(win, async () => {
@@ -149,6 +150,9 @@ await testAsync('Back leaves a followed journey running, the next Back leaves th
       eq(i, 3, 'the journey in front, a step for each layer');
       await back();
       deepEq([ended, follow.isOpen(), LAYERS.top(), i], [0, true, 'trip-away', 0], `Back ${round}`);
+      history.go(1);
+      await tick(10);
+      deepEq([ended, LAYERS.top(), i], [0, 'trip-away', 0], 'Forward finds the steps from before, and stays');
       page.open();
       await tick(5);
       await back();
@@ -157,6 +161,39 @@ await testAsync('Back leaves a followed journey running, the next Back leaves th
     }
     await back();
     deepEq([ended, left.site], [0, true], 'no circle');
+  });
+});
+await testAsync('an address opened meanwhile: beside the followed journey, not at all, or instead of it', async () => {
+  const entries: { layers: unknown }[] = [{ layers: undefined }], heard: ((e: object) => void)[] = [], on = globalThis as unknown as { location: URL };
+  let i = 0;
+  const history = {
+    get state() { return entries[i].layers === undefined ? null : entries[i]; }, replaceState: (s: { layers: unknown }) => { entries[i] = s; },
+    pushState: (s: { layers: unknown }) => { entries.splice(++i, Infinity, s); }, go: (n: number) => { i += n; queueMicrotask(() => heard.forEach((fn) => fn({ state: entries[i] }))); },
+  };
+  await withGlobals({ history, location: new URL('https://example.org/'), addEventListener: (k: string, fn: (e: object) => void) => { if (k === 'popstate') heard.push(fn); }, window: globalThis }, async () => {
+    const { LAYERS } = await import(new URL('layers.ts?address', SRC_URL).href) as typeof import('../src/layers.ts');
+    let how: 'beside' | 'kept' | null = 'kept', ended = 0;
+    const plan = LAYERS.kind('plan', { close() {} }), follow = LAYERS.kind('follow', { close: () => { ended++; }, address: () => how }), other = LAYERS.kind('other', { close() {}, reopen: () => true });
+    LAYERS.readAddress(0, (url) => (url.hash === '#other' ? [{ k: 'other', part: { h: 'other' } }] : []));
+    LAYERS.start();
+    for (const l of [plan, follow]) (l.open(), await tick(5));
+    const now = () => [ended, follow.isOpen(), other.isOpen(), i];
+    /** As the browser does with a link: a step of its own, without a state. */
+    const link = async () => { entries.splice(++i, Infinity, { layers: undefined }); on.location = new URL('https://example.org/#other'); heard.forEach((fn) => fn({ state: null })); await tick(5); };
+    await link();
+    deepEq(now(), [0, true, false, 2], 'kept: the step of the link is gone again');
+    LAYERS.replaceAddress('#other');
+    await tick(5);
+    deepEq(now(), [0, true, false, 2], 'kept');
+    how = 'beside';
+    LAYERS.replaceAddress('#other');
+    await tick(5);
+    deepEq(now(), [0, true, true, 3], 'beside');
+    other.close();
+    await tick(5);
+    how = null;
+    await link();
+    deepEq(now().slice(0, 3), [1, false, true], 'instead');
   });
 });
 await testAsync('another journey asks before it ends the one that is followed: no changes nothing, and there it is not asked', async () => {
@@ -182,6 +219,105 @@ await testAsync('another journey asks before it ends the one that is followed: n
     deepEq([ends.showDestinationJourney(b), ends.setStart(b), ends.chooseTrip(b, c), ends.startHere()], [false, false, false, false]);
     deepEq([JSON.stringify(journey), planned.length], [was, 0], 'nothing has changed');
   }));
+});
+
+await testAsync('a place or a kind of place opened while a journey is followed does not end it; one that is only open ends', async () => {
+  const doc = { getElementById: () => fakeEl(), querySelector: () => null, querySelectorAll: () => [], body: fakeEl(), documentElement: fakeEl({ dataset: {} }), createElement: () => fakeEl(), addEventListener() {}, activeElement: null };
+  const list = { places: [], field: 'Cafés', text: '' };
+  await withGlobals({ document: doc, window: globalThis, HTMLElement: class {}, innerWidth: 1440, innerHeight: 900, addEventListener() {}, matchMedia: () => ({ matches: false, addEventListener() {} }) }, async () => {
+    for (const [file, open] of [['place-sheet.ts', (m) => m.showResults(list)], ['categories.ts', (m) => m.enterCategory({ key: 'cafe', label: 'Cafés', icon: { color: '', svg: '' } })]] as [string, (m: Record<string, (x: object) => void>) => void][]) {
+      let ended = 0, isFollowed = true;
+      const own = { 'app/state.ts': { journey: { dest: { title: 'A' } }, searchState: {}, placeView: {}, sheet: {} }, 'app/routing.ts': { endJourney: () => { ended++; } }, 'app/search-places.ts': { loadPlaces: () => new Promise(() => {}), searchPlacesOnline: () => new Promise(() => {}) }, 'shell/trip-seam.ts': { TRIP: { look: { goesOn: () => isFollowed } } } };
+      await withMocks(standIns([`src/app/${file}`], [], own), async () => {
+        const m = await loadMod(file);
+        open(m);
+        eq(ended, 0, `${file}: followed`);
+        isFollowed = false;
+        open(m);
+        eq(ended, 1, `${file}: only open`);
+      });
+    }
+  });
+});
+test('what the Android app opens again: the followed journey, wherever it was opened from and whatever page was on show', () => {
+  const kept = (...ks: string[]) => resumable(ks.map((k) => ({ k, id: k }))).map((l) => l.k).join(' ');
+  deepEq([kept('page', 'plan', 'trip', 'follow'), kept('page', 'explore-idea', 'plan', 'trip', 'follow', 'trip-away', 'page'), kept('plan', 'trip', 'follow', 'trip-away', 'page', 'explore-list', 'settings')],
+    ['plan trip follow', 'plan trip follow', 'plan trip follow']);
+  eq(kept('page', 'plan', 'trip-map', 'trip', 'journey-map', 'follow', 'trip-away'), 'plan trip follow', 'followed from the map');
+  deepEq([kept('home', 'plan', 'trip', 'step', 'journey-sheet'), kept('page', 'settings', 'language'), kept('popup', 'settings'), kept('page'), kept()], ['home plan trip', 'settings language', '', '', '']);
+  eq(/RESUME_KEY\.set/.test(read('src/main.ts')) && /const out = resumable\(/.test(read('src/main.ts')), true);
+});
+
+group('Reloaded, and asked once');
+/** An element that knows its text and what is in it. */
+interface El { cls: string; hidden?: boolean; readonly text: string; [k: string]: unknown }
+function make(_tag: string, cls: string | null, ...kids: unknown[]): El {
+  let inside = kids.flat();
+  const el: El = { ...fakeEl(), cls: cls ?? '', prepend() {}, after() {}, replaceChildren: (...k: unknown[]) => { inside = k; }, get text(): string { return inside.map((k) => (typeof k === 'string' ? k : (k as El | null)?.text ?? '')).join('|'); } };
+  return el;
+}
+const pageOf13 = () => {
+  const classes = new Set<string>(), made: El[] = [], where = make('div', 'look-strip'), kinds: Record<string, { close(): void; reopen(p: object): boolean }> = {};
+  const has = (list: string) => list.split(',').some((c) => classes.has(c.trim().slice(1)));
+  const body = { matches: has, append() {}, classList: { contains: (c: string) => classes.has(c), add: (c: string) => classes.add(c), remove: (c: string) => classes.delete(c), toggle: (c: string, on: boolean) => (on ? classes.add(c) : classes.delete(c)) } };
+  const document = { body, head: fakeEl(), documentElement: fakeEl({ dataset: {}, toggleAttribute() {} }), getElementById: () => fakeEl(), querySelector: (q: string) => (q === '.look-strip' ? where : null), querySelectorAll: () => [], createElement: () => fakeEl(), addEventListener() {}, activeElement: null };
+  const Observer = class { observe() {} };
+  const globals = { document, window: globalThis, HTMLElement: class {}, Element: class {}, MutationObserver: Observer, ResizeObserver: Observer, addEventListener() {}, innerWidth: 402, innerHeight: 874, matchMedia: () => ({ matches: false, addEventListener() {} }) };
+  const h = (tag: string, cls: string | null, ...kids: unknown[]) => { const el = make(tag, cls, ...kids); made.push(el); return el; };
+  const own = {
+    'layers.ts': { LAYERS: { kind: (k: string, o: (typeof kinds)[string]) => ((kinds[k] = o), { isOpen: () => false, open() {}, close() {} }), of: () => ({ isOpen: () => false }), top: () => null, onChange() {} } },
+    'shell/pages.ts': { BUSY: '.none', currentPage: () => 'now', currentSize: () => 'phone', onPage() {}, go() {}, stepsAside() {} },
+  };
+  return { classes, made, where, kinds, globals, h, own };
+};
+await testAsync('reloaded with the list over the map it is over the map again, though the plan comes a moment later', async () => {
+  const { classes, kinds, globals, own } = pageOf13(), sheetPage: { draw?: () => boolean } = {};
+  await withGlobals(globals, () => withMocks(standIns(['src/shell/search-trip.ts'], [], { ...own, 'app/sheet-content.ts': { sheetPage }, 'app/journey-nav.ts': { planLayer: { isOpen: () => true } }, 'app/state.ts': { journey: { list: true }, searchState: {}, sheet: {} } }), async () => {
+    const m = await loadMod('search-trip.ts', new URL('shell/', SRC_URL));
+    m.start(fakeEl());
+    eq(kinds['trip-map'].reopen({}), true);
+    classes.add('plan-open');
+    deepEq([sheetPage.draw!(), m.tripShown()], [false, false], 'the page is not in front of it');
+    kinds['trip-map'].close();
+    eq(m.tripShown(), true, 'Back is the page');
+  }));
+});
+await testAsync('reloaded out of sight, a followed journey shows in the strip while it is looked for, and what went wrong', async () => {
+  const { made, where, kinds, globals, h, own } = pageOf13(), sheet = { msg: '' }, seam = { TRIP: { look: null as null | { body(el: object): void } } };
+  let isFollowed = true;
+  await withGlobals(globals, () => withMocks(standIns(['src/shell/trip.ts'], [], { ...own, 'app/sheet.ts': { h, kBtn: (cls: string, _l: unknown, _r: unknown, ...kids: unknown[]) => h('button', cls, ...kids), nameSpan: (t: string) => h('bdi', null, t) },
+    'app/state.ts': { journey: { conn: null, dest: { title: 'Bern' } }, sheet, tracking: {} }, 'app/journey-nav.ts': { followLayer: { isOpen: () => isFollowed }, planLayer: { isOpen: () => true } }, 'shell/trip-seam.ts': seam }), async () => {
+    (await loadMod('trip.ts?away', new URL('shell/', SRC_URL))).start();
+    const strip = made.find((el) => el.cls.includes('trip-strip'))!, now = () => [strip.hidden, where.hidden, made.find((el) => el.cls === 'look-strip-go')!.text];
+    eq(kinds['trip-away'].reopen({}), true);
+    deepEq(now(), [false, true, 'Finding a connection…|Bern'], 'instead of "Where to?"');
+    sheet.msg = 'Journeys unavailable right now.';
+    seam.TRIP.look!.body(fakeEl());
+    deepEq(now(), [false, true, 'Journeys unavailable right now.|Bern']);
+    isFollowed = false;
+    seam.TRIP.look!.body(fakeEl());
+    deepEq(now().slice(0, 2), [true, false], 'not found any more');
+  }));
+});
+test('a tab with layers of the frame waits for it; any other opens at once', () => {
+  const state = (...ks: string[]) => ({ layers: { pos: 1, floor: 0, layers: ks.map((k) => ({ k, id: k })) } });
+  deepEq([state('plan', 'trip-map'), state('plan', 'trip', 'follow', 'trip-away'), state('page')].map(needsFrame), [true, true, true]);
+  deepEq([state('plan', 'trip', 'follow'), state(), null, {}, { layers: 1 }].map(needsFrame), [false, false, false, false, false]);
+  assert(/needsFrame\(history\.state\) \? void frame\.then\(openLayers\) : openLayers\(\)/.test(read('src/main.ts')));
+});
+await testAsync('"no" to ending the followed journey is the last word: from Explore, a kept journey and a ski day', async () => {
+  let planned = 0;
+  const showDestinationJourney = () => { planned++; return true; };
+  await withGlobals(pageOf13().globals, async () => {
+    await withMocks(standIns(['src/explore/open.ts'], [], { 'app/trip-ends.ts': { startHere: () => false, showDestinationJourney } }), async () => {
+      (await loadMod('open.ts', new URL('explore/', SRC_URL))).plan({ kind: 'trip', name: 'A', at: [7, 47], id: 'a' }, { hikes: [], trips: [] });
+    });
+    await withMocks(standIns(['src/app/journey-nav.ts'], [], { 'app/trip-ends.ts': { chooseTrip: showDestinationJourney }, 'shell/trip-seam.ts': { TRIP: { look: { keeps: () => true } } } }), async () => {
+      eq((await loadMod('journey-nav.ts')).openSaved({ from: {}, to: {}, rides: '' }), false, 'says so');
+    });
+  });
+  eq(planned, 0);
+  assert(/if \(!\(j \? openSaved\(s\) : setStart\(from\) && showDestinationJourney\([^;]*\)\)\) return;/.test(read('src/extensions/ski/day-sheet.ts')), 'ski day');
 });
 
 group('In the calendar');

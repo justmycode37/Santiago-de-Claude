@@ -4,7 +4,7 @@
   --l-accent: #176B87; --l-on-accent: #FFFFFF;                 /* petrol, the only accent */
   --l-page: #FFFFFF; --l-ground: #F6F6F6; --l-tile: #F6F6F6;   /* White, Milk */
   --l-quiet: rgba(229,229,229,.6); --l-chosen: #EBEBEB; --l-line: #E5E5E5; /* Cloud */
-  --l-ink: #151515; --l-small: rgba(60,60,67,.6); --l-faint: rgba(60,60,67,.3); /* Midnight; second and third text as on the iPhone */
+  --l-ink: #151515; --l-small: rgba(60,60,67,.76); --l-faint: rgba(60,60,67,.3); /* Midnight; second and third text as on the iPhone, the second darker: 4.5:1 on every ground */
   --l-fill: rgba(118,118,128,.12); --l-fill-soft: rgba(116,116,128,.08); /* its fills */
   --l-alert: #D70015; --l-warn: #C93400;
   --l-glass: rgba(255,255,255,.88); --l-glass-line: rgba(0,0,0,.05); --l-glass-shadow: 0 6px 24px rgba(0,0,0,.09), 0 1px 3px rgba(0,0,0,.05);
@@ -26,7 +26,7 @@
 :root[data-look] {
   --corner: round; --corner-6: 6px; --corner-8: 8px; --corner-10: 10px; --corner-14: 14px; --corner-16: 16px; --corner-18: 18px; --corner-20: 20px; --corner-22: 22px; --corner-24: 24px; --corner-26: 26px; --corner-28: 28px; --corner-30: 30px;
   --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --type-34: 34px/40.6px var(--font); --type-28: 28px/33.4px var(--font); --type-22: 22px/26.3px var(--font); --type-20: 20px/23.9px var(--font); --type-17: 17px/20.3px var(--font); --type-15: 15px/17.9px var(--font); --type-13: 13px/15.5px var(--font); --type-12: 12px/14.3px var(--font);
+  --type-34: 2.125rem/2.5375rem var(--font); --type-28: 1.75rem/2.0875rem var(--font); --type-22: 1.375rem/1.64375rem var(--font); --type-20: 1.25rem/1.49375rem var(--font); --type-17: 1.0625rem/1.26875rem var(--font); --type-15: 0.9375rem/1.11875rem var(--font); --type-13: 0.8125rem/0.96875rem var(--font); --type-12: 0.75rem/0.89375rem var(--font);
 }
 @supports (corner-shape: superellipse(1.39)) {
   :root[data-look] { --corner: superellipse(1.39); --corner-6: 7.47px; --corner-8: 9.96px; --corner-10: 12.45px; --corner-14: 17.43px; --corner-16: 19.92px; --corner-18: 22.41px; --corner-20: 24.9px; --corner-22: 27.39px; --corner-24: 29.88px; --corner-26: 32.37px; --corner-28: 34.86px; --corner-30: 37.35px; }
@@ -41,6 +41,16 @@
   :root[data-look] .look-menu.side .on-photo { color: var(--l-ink); text-shadow: none; }
   :root[data-look] { --l-glass: #FFFFFF; --l-panel: #FFFFFF; }
   :root[data-look][data-theme="dark"] { --l-glass: #212121; --l-panel: #151515; }
+}
+/* Forced colours (Windows' contrast themes) take every ground away: edges say where a button is, the system's colour what is chosen; a line keeps its own */
+@media (forced-colors: active) {
+  :root[data-look] :is(.look-glass, .look-chip, .look-swap, .look-ends, .look-segments, .trip-go, .trip-soft, .trip-round, .view3d, .ride-line, .jt, .ex-chip, .look-dialog, .map-sheet, .sheet, .look-card) { border: 1px solid ButtonBorder; background: Canvas; }
+  :root[data-look] :is(.look-tab, .look-menu-row)[aria-current], :root[data-look] :is(.look-segments [aria-selected="true"], .ex-chip[aria-pressed="true"], .map-sheet-view[aria-checked="true"]) { outline: 2px solid Highlight; outline-offset: -2px; }
+  :root[data-look][data-sidebar="narrow"] .look-menu.side:not(.over) .look-menu-tools { border: 0; }
+  :root[data-look] :is(.look-layer, .look-option) i { border: 1px solid ButtonBorder; }
+  :root[data-look] :is(.look-layer, .look-option) i::after { background: ButtonText !important; }
+  :root[data-look] :is(.look-layer, .look-option)[aria-checked="true"] i { background: Highlight !important; }
+  :root[data-look] :is(.badge, .tl-rail, .lad-lane, .tl-node, .trip-line) { forced-color-adjust: none; }
 }
 /* The app's own names for its colours */
 :root[data-look], :root[data-look][data-theme] {
@@ -63,10 +73,12 @@
 :root[data-look] :is(.view-pick button[aria-pressed="true"], .fab.active) { color: var(--l-on-accent); }
 
 /* Shared pieces */
-:root[data-look] .look-shell, :root[data-look] .look-menu { font: 400 17px/1.193 var(--font); color: var(--l-ink); }
+:root[data-look] .look-shell, :root[data-look] .look-menu { font: 400 1.0625rem/1.193 var(--font); color: var(--l-ink); }
 :root[data-look] :where(.look-shell, .look-menu) :where(button) { font: inherit; color: inherit; border: 0; background: none; padding: 0; margin: 0; cursor: pointer; text-align: start; }
 :root[data-look] :is(.look-shell, .look-menu) :is(h1, h2, p) { margin: 0; }
 :root[data-look] :is(.look-shell, .look-menu) :focus-visible { outline: 3px solid var(--l-accent); outline-offset: 2px; }
+:root[data-look] :focus-visible { outline-color: var(--l-accent); }
+:root[data-look]:not([data-touched]) .sr-focus:focus-visible { outline: 3px solid var(--l-accent) !important; outline-offset: 4px; border-radius: 6px; } /* (a heading that was given the focus: only the keyboard sees it) */
 :root[data-look] .look-icon { flex: none; display: block; }
 :root[data-look] .look-glass {
   background: var(--l-glass); -webkit-backdrop-filter: blur(22px); backdrop-filter: blur(22px);
@@ -162,21 +174,21 @@
 :root[data-look] .look-row span { flex: 1; }
 :root[data-look] .look-row .end { color: var(--l-small); }
 :root[data-look] .look-cards:not(:empty) + .look-quiet:not(:empty) { margin-top: 8px; }
-:root[data-look] .look-now .home-last { font-size: 17px; padding: 0 2px; min-height: 50px; gap: 14px; }
+:root[data-look] .look-now .home-last { font-size: 1.0625rem; padding: 0 2px; min-height: 50px; gap: 14px; }
 :root[data-look] .look-here { margin-top: 26px; font: inherit; }
 :root[data-look] .look-here h2 { font: 700 var(--type-22); letter-spacing: -.4px; margin-bottom: 4px; }
 :root[data-look] .look-here p { padding: 14px 0; color: var(--l-small); }
 :root[data-look] .look-stop { width: 100%; min-height: 44px; display: flex; align-items: center; gap: 6px; color: var(--l-small) !important; }
-:root[data-look] .look-stop strong { flex: 1; min-width: 0; font-weight: 600; font-size: 16px; }
+:root[data-look] .look-stop strong { flex: 1; min-width: 0; font-weight: 600; font-size: 1rem; }
 :root[data-look] .look-stop-in + .look-stop-in { margin-top: 14px; }
 :root[data-look] .look-dep { width: 100%; min-height: 64px; display: flex; align-items: center; gap: 14px; padding: 9px 0 !important; border-top: 1px solid var(--l-line) !important; }
-:root[data-look] .look-dep .badge.lg { min-width: 76px; min-height: 38px; border-radius: var(--corner-10); corner-shape: var(--corner); font-size: 18px; flex: none; }
+:root[data-look] .look-dep .badge.lg { min-width: 76px; min-height: 38px; border-radius: var(--corner-10); corner-shape: var(--corner); font-size: 1.125rem; flex: none; }
 :root[data-look] .look-dep .badge svg { width: 20px; height: 20px; }
-:root[data-look] .look-dep .look-card-text strong { font-size: 17px; }
-@media (max-width: 359px) { :root[data-look] .look-dep { gap: 10px; } :root[data-look] .look-dep .badge.lg { min-width: 64px; font-size: 16px; } :root[data-look] .look-dep .look-card-text strong { font-size: 15px; } }
+:root[data-look] .look-dep .look-card-text strong { font-size: 1.0625rem; }
+@media (max-width: 359px) { :root[data-look] .look-dep { gap: 10px; } :root[data-look] .look-dep .badge.lg { min-width: 64px; font-size: 1rem; } :root[data-look] .look-dep .look-card-text strong { font-size: 0.9375rem; } }
 :root[data-look] .look-dep small.changed { color: var(--l-warn); }
-:root[data-look] .look-dep b { flex: none; font-size: 20px; font-weight: 700; letter-spacing: -.4px; font-variant-numeric: tabular-nums; }
-:root[data-look] .look-dep b.off { font-size: 15px; color: var(--l-alert); }
+:root[data-look] .look-dep b { flex: none; font-size: 1.25rem; font-weight: 700; letter-spacing: -.4px; font-variant-numeric: tabular-nums; }
+:root[data-look] .look-dep b.off { font-size: 0.9375rem; color: var(--l-alert); }
 :root[data-look] .look-dep b.live::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--l-accent); margin-inline-end: 8px; vertical-align: .16em; }
 
 /* Explore */
@@ -187,16 +199,16 @@
 :root[data-look] .look-cover-soft { position: absolute; z-index: 1; inset: auto 0 0; height: 190px; -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); -webkit-mask-image: linear-gradient(transparent, #000 55%); mask-image: linear-gradient(transparent, #000 55%); }
 :root[data-look] .look-cover-soft::after { content: ""; position: absolute; inset: auto 0 0; height: 112px; background: linear-gradient(var(--l-page-0), color-mix(in srgb, var(--l-page) 15%, transparent) 22%, color-mix(in srgb, var(--l-page) 50%, transparent) 50%, color-mix(in srgb, var(--l-page) 86%, transparent) 78%, var(--l-page)); }
 :root[data-look] .look-cover-text { position: absolute; z-index: 2; left: 20px; right: 20px; bottom: 112px; text-shadow: 0 1px 14px rgba(0,0,0,.3); }
-:root[data-look] .look-cover-text h1 { font-size: 44px; line-height: 1.193; letter-spacing: -1px; }
-:root[data-look] .look-cover-text p { font-size: 17px; }
+:root[data-look] .look-cover-text h1 { font-size: 2.75rem; line-height: 1.193; letter-spacing: -1px; }
+:root[data-look] .look-cover-text p { font-size: 1.0625rem; }
 :root[data-look] .look-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 0 20px; }
 :root[data-look] .look-tile { position: relative; height: 210px; border-radius: var(--corner-26); corner-shape: var(--corner); overflow: hidden; color: #FFFFFF !important; isolation: isolate; }
 :root[data-look] .look-tile picture { position: absolute; inset: 0; z-index: -1; }
 :root[data-look] .look-tile::before { content: ""; position: absolute; inset: 0; z-index: -1; background: linear-gradient(rgba(0,0,0,.42), rgba(0,0,0,.1) 38%, transparent 60%); }
-:root[data-look] .look-tile span { position: absolute; top: 16px; left: 16px; right: 16px; font-size: 22px; font-weight: 700; letter-spacing: -.4px; }
+:root[data-look] .look-tile span { position: absolute; top: 16px; left: 16px; right: 16px; font-size: 1.375rem; font-weight: 700; letter-spacing: -.4px; }
 :root[data-look] .look-tile.season { height: 236px; }
 :root[data-look] .look-tile:is(.season, .last) { grid-column: 1 / -1; }
-:root[data-look] .look-credits { padding: 26px 20px calc(var(--l-foot) + var(--l-tabs) + 88px); font-size: 13px; color: var(--l-small); }
+:root[data-look] .look-credits { padding: 26px 20px calc(var(--l-foot) + var(--l-tabs) + 88px); font-size: 0.8125rem; color: var(--l-small); }
 :root[data-look] .look-credits summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; }
 :root[data-look] .look-credits ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
 :root[data-look] .look-credits a { color: inherit; }
@@ -282,6 +294,9 @@
 :root[data-look] .look-menu.side .look-menu-row > * { flex: none; }
 :root[data-look] .look-menu.side :is(.look-menu-row span, h2) { transition: opacity .3s var(--l-spring); }
 :root[data-look][data-sidebar="narrow"] .look-menu.side:not(.over) .look-menu-row { width: 44px; }
+/* (large letters: a long row takes a second line, and the menu's foot does, rather than being cut) */
+:root[data-look].big-text :is(:root:not([data-sidebar="narrow"]) .look-menu, .look-menu.over) .look-menu-row span { flex: 0 1 auto; white-space: normal; text-align: start; }
+:root[data-look][data-big-text] .look-menu:not(.side) .look-menu-foot { flex-wrap: wrap; }
 :root[data-look][data-sidebar="narrow"] .look-menu.side:not(.over) :is(.look-menu-row span, h2) { opacity: 0; }
 :root[data-look][data-sidebar="narrow"] .look-menu.side .look-menu-words { margin-bottom: 96px; } /* (room for the three tools one over the other, also while it is open: the list must not move) */
 :root[data-look] .look-menu.side .look-menu-tools { transition: background-color .2s ease, box-shadow .2s ease; }
@@ -366,7 +381,7 @@
   :root[data-look] .look-cards { grid-template-columns: 1fr; }
   :root[data-look] .look-cover { height: calc(100dvh - 190px); max-height: none; }
   :root[data-look] .look-cover-text { left: calc(var(--content-left) + 32px); }
-  :root[data-look] .look-cover-text h1 { font-size: 64px; }
+  :root[data-look] .look-cover-text h1 { font-size: 4rem; }
   :root[data-look] .look-tiles { grid-template-columns: repeat(4, 1fr); padding: 0 32px 0 calc(var(--content-left) + 32px); }
   :root[data-look] .look-tile.look-tile { height: 250px; grid-column: auto; }
   :root[data-look] :is(.look-credits, .look-list) { padding: 32px 32px 48px calc(var(--content-left) + 32px); }

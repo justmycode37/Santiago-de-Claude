@@ -34,7 +34,7 @@ function move(step: 1 | -1): boolean {
   return !!next;
 }
 const KEYS: [string[], string][] = [
-  [['/'], 'Search'], [['1', '2', '3'], 'Now, Map, Explore'], [['↑', '↓'], 'Through the list'], [['Enter'], 'Open'], [['P'], 'Pin'], [['Del'], 'Remove'], [['Esc'], 'One step back'], [['?'], 'This overview']];
+  [['/'], 'Search'], [['1', '2', '3'], 'Now, Map, Explore'], [['↑', '↓'], 'Through the list'], [['Enter'], 'Open it'], [['P'], 'Pin'], [['Del'], 'Remove'], [['Esc'], 'One step back'], [['?'], 'This overview']];
 export const showKeys = () => openCard('Keyboard', [h('dl', 'look-keys', ...KEYS.map(([keys, text]) =>
   h('div', null, h('dt', null, ...keys.map((k) => Object.assign(h('kbd', null, k), { translate: false }))), h('dd', null, text)))), h('h2', 'look-keys-map', 'Map'), waysList(pointerWays())]);
 /** A place taken with a finger gets no ring, although the focus goes there: only who uses the keys sees it. A phone's own keyboard has Enter as well. */

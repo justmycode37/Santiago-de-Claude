@@ -5,6 +5,8 @@ export interface TripState { following: boolean; start: number; end: number; now
 export interface TripLook {
   /** Leaves the journey that is followed, which goes on out of sight; `byBack`: with the browser's Back. False: none is followed. */
   leave(byBack?: boolean): boolean;
+  /** Something else opens: the one that is followed goes on out of sight. False: none is followed. */
+  goesOn(): boolean;
   /** Another journey would end the one that is followed: asks, and true if that one is kept. */
   keeps(): boolean;
   head(el: HTMLElement, s: TripState): void;
