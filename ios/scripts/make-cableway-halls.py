@@ -21,6 +21,7 @@ AWAY, NEAR, LEAST, LARGE = 6.0, 3.5, 60.0, 250.0  # metres to a house, metres to
 ROOF = {(TRAM, 0): 4.3, (TRAM, 1): 5.7, (GONDOLA, 0): 2.1, (GONDOLA, 1): 3.5}
 PASSES = {TRAM: 8.5, GONDOLA: 7.0}  # metres below the rope that an opening goes down
 CLEAR = {TRAM: 2.8, GONDOLA: 2.2}  # metres to both sides of each direction's rope that what hangs on it needs
+OVER = 0.03  # metres that each strip of a roof reaches into the next
 EARTH = 40075016.685578488
 
 
@@ -92,8 +93,11 @@ def strips(area):
         else:
             n = math.ceil((v - u) / 10); w = (v - u) / n
             out += [((u + w * (k + 0.5), lo), (u + w * (k + 0.5), hi), w) for k in range(n)]
-    back = lambda p: affinity.rotate(shapely.Point(p), turn, origin=middle).coords[0]
-    return [(back(a), back(b), w) for a, b, w in out]
+    def back(p, q, over):
+        far = over / math.dist(p, q)
+        return affinity.rotate(shapely.Point(p[0] + (p[0] - q[0]) * far, p[1] + (p[1] - q[1]) * far), turn, origin=middle).coords[0]
+    # (each reaches a little into its neighbours: the file keeps whole centimetres, and between two that only touch the light showed through)
+    return [(back(a, b, OVER), back(b, a, OVER), w + 2 * OVER) for a, b, w in out]
 
 
 def together(gates):
