@@ -10,6 +10,13 @@ final class MapCanvasView: UIView {
     /// The map itself for VoiceOver, under its markers.
     let handle = MapHandle()
     var onLayout: (() -> Void)?
+    var onWindowChange: (() -> Void)?
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        onWindowChange?()
+    }
+
     /// Another page is on show: the markers are not VoiceOver's then. (`accessibilityHidden` around it does not reach them, and SwiftUI sets
     /// the view's own property back.)
     var isBehind = false

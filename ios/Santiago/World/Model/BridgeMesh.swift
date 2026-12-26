@@ -229,10 +229,10 @@ nonisolated struct BridgeMesh {
             apron(d, e, tone: p.way.rawValue, width: width, margins: m, painted: painted)
         }
     }
-    /// The land is as high as the deck behind an end where another piece goes on.
+    /// The land is as high as the deck behind an end where another piece goes on, or a tunnel begins there.
     private func isNear(_ line: Line, _ e: Int) -> Bool {
-        let at = line.at(e == 0 ? 0 : line.length)
-        return [3.0, 6].allSatisfy { s in ground(SIMD2(at.p.x, at.p.y) + at.d * (e == 0 ? -s : s)).map { abs($0 - at.p.z) < 0.7 } ?? false }
+        let at = line.at(e == 0 ? 0 : line.length), up = [3.0, 6].map { s in ground(SIMD2(at.p.x, at.p.y) + at.d * (e == 0 ? -s : s)).map { $0 - at.p.z } ?? -.infinity }
+        return up.allSatisfy { abs($0) < 0.7 } || up.allSatisfy { $0 > 1.5 }
     }
 
     /// What one bridge is made of, from its deck to the land: a body, or a piece on its own.

@@ -27,8 +27,9 @@ nonisolated extension BridgeMesh {
             for (x, up) in zip(across, rise) { if let land = ground(c.p + c.side * x), (-0.02...0.5).contains(land - c.z - up + rise[2]) { return true } }
             return false
         }
-        // (rails in a road begin with the first metre that road can, on the deck's own: it is wider, so the land comes over it sooner, and its strip would lie on theirs up to where they went on)
-        let most = min(8, (whole / 2).rounded(.down)), from = way == .tram ? most : stride(from: most, to: 0, by: -1).first { isUnder(-$0) } ?? 0
+        // (before a tunnel tracks may lie in the land for longer: Hardturmviadukt, 25 m; rails in a road begin with the first metre that road can, on the deck's own: it is wider, so the land comes over it sooner, and its strip would lie on theirs up to where they went on)
+        let isMouth = (ground(along(3).p) ?? z) > z + 1.5, far: Double = isMouth ? 30 : 8, middle = (whole / 2).rounded(.down)
+        let from = way == .tram ? min(8, middle) : stride(from: min(far, middle), to: 0, by: -1).first { isUnder(-$0) } ?? 0
         layer = .laid
         defer { layer = .solid }
         var before: Int?

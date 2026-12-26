@@ -41,7 +41,8 @@ def polygons(s, core, rail):
     if out: return out, []
     flights, had = [], []
     for x, y, *_ in s['places']:
-        p = shapely.Point(x, y); k = int(np.argmin([l.distance(p) for l in tracks])); l, t = tracks[k], rail.ts[k]
+        # (not beside a last bit of track inside the building)
+        p = shapely.Point(x, y); k = int(np.argmin([l.distance(p) + 99 * (l.length < 3) for l in tracks])); l, t = tracks[k], rail.ts[k]
         if l.distance(p) > 45: continue
         at = l.project(p); m = l.interpolate(at)
         if any(m.distance(h) < 15 for h in had): continue
