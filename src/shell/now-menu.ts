@@ -28,7 +28,7 @@ function open(at: { x: number; y: number }, from: HTMLElement, actions: CardActi
   });
   menu.addEventListener('contextmenu', (e) => e.preventDefault());
   document.querySelector('.look-shell')!.append(menu);
-  const box = menu.getBoundingClientRect();
+  const box = { width: menu.offsetWidth, height: menu.offsetHeight }; // (it is still growing)
   menu.style.left = `${Math.max(8, Math.min(at.x, innerWidth - box.width - 8))}px`;
   menu.style.top = `${Math.max(8, at.y + box.height > innerHeight - 8 ? Math.min(at.y, innerHeight - 8) - box.height : at.y)}px`;
   layer.open();

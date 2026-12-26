@@ -88,6 +88,10 @@ export function cardsOf(host: HTMLElement, moving: () => Iterable<Element>) {
   }
   const shown = (c: Card, now: number): NowShown => shownOf(c.options, { asked: c.asked, from: c.from, failed: c.failed, here, place, online: online(), now });
 
+  update(true);
+  // (the history may have been cleared where this page was not there to hear it)
+  if (!SEARCH_HISTORY.isOn() || !SEARCH_HISTORY.count()) ((kept = Object.fromEntries(Object.entries(kept).filter(([id]) => cards.some((c) => c.target.id === id)))), keep());
+
   // What a card looks like
   function elementOf(card: Card) {
     const face = kBtn('look-card now-face', null, () => open(el.card.target)), acts = h('span', 'now-acts look-glass'), ground = h('span', 'now-ground');

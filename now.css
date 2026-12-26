@@ -5,7 +5,7 @@
 
 /* The iPhone's sizes. Its lines are as high as the font wants them (1.19), closer than Apple's table says */
 :root[data-look] .look-now { line-height: 1.193; }
-:root[data-look] .look-now-in { padding-top: calc(env(safe-area-inset-top, 0px) + 65px); }
+@media (max-width: 999.98px) { :root[data-look] .look-now-in { padding-top: calc(env(safe-area-inset-top, 0px) + 65px); } }
 :root[data-look] .look-now h1 { font-size: 34px; line-height: 41px; letter-spacing: normal; margin-bottom: 12px; }
 :root[data-look] .look-now small { font-size: 15px; line-height: 1.193; letter-spacing: normal; }
 :root[data-look] .look-now .look-card-text { gap: 3px; }
