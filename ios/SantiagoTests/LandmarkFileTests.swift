@@ -40,7 +40,6 @@ struct LandmarkFileTests {
             let (v, n) = try f.level(k)
             #expect(v.count == f.levels[k].vertices && n.count == f.levels[k].indices && n.count < before)
             before = n.count
-            #expect(!f.isNarrow(k) || v.count <= 65536)
             #expect(v.allSatisfy { Int($0.material) < i.materials.count })
             #expect(v.allSatisfy { (110...130).contains(simd_length(SIMD3(Float($0.nx), Float($0.ny), Float($0.nz)))) }, "normals are one long")
             // Faces are wound so that they look the way their corners do.
@@ -296,7 +295,7 @@ struct LandmarkFileTests {
 
     /// Then the landmark is missing, and nothing else happens (`LandmarkPart.open`).
     @Test func noDamageBringsTheReaderDown() throws {
-        let whole = try #require(Self.small)
+        let whole = try #require(Self.small), sound = try LandmarkFile(whole).level(0), stream = 148
         for n in 0..<whole.count { #expect(throws: LandmarkFile.Failure.self) { try LandmarkFile(whole.prefix(n)) } }
         for i in whole.indices {
             for bits: UInt8 in [0x01, 0x80, 0xff] {
@@ -304,14 +303,26 @@ struct LandmarkFileTests {
                 bent[i] ^= bits
                 guard let f = try? LandmarkFile(bent) else { continue }
                 for k in f.levels.indices { if let (v, n) = try? f.level(k) { #expect(v.count == f.levels[k].vertices && n.allSatisfy { Int($0) < v.count }, "byte \(i)") } }
+                // The near level comes last: who reads it reads all that is packed, and with it the check sum.
+                if i >= stream, let (v, n) = try? f.level(0) { #expect(v == sound.vertices && n == sound.indices, "byte \(i)") }
             }
         }
     }
 
-    /// It says so in its head: no memory is taken for what it claims to hold.
+    /// `small` with another number in its head.
+    private func with(_ number: UInt32, at i: Int) throws -> Data { var d = try #require(Self.small); withUnsafeBytes(of: number.littleEndian) { d.replaceSubrange(i..<i + 4, with: $0) }; return d }
+
+    /// 0xffff is no corner's number in 16 bits: 65,535 corners have the numbers up to 0xfffe.
+    @Test func sixteenBitsAreEnoughForAllButTheirLastNumber() throws {
+        for (corners, isNarrow) in [(65_535, true), (65_536, false)] {
+            let f = try LandmarkFile(with(UInt32(corners), at: 84))
+            #expect(f.levels[0].vertices == corners && f.isNarrow(0) == isNarrow && f.isNarrow(1) && !f.isNarrow(2))
+        }
+    }
+
+    /// It says so in its head: the reader takes no memory for what it claims to hold.
     @Test func aFileThatClaimsTooMuchIsRefused() throws {
-        let whole = try #require(Self.small), near = 84
-        func with(_ number: UInt32, at i: Int) -> Data { var d = whole; withUnsafeBytes(of: number.littleEndian) { d.replaceSubrange(i..<i + 4, with: $0) }; return d }
+        let near = 84
         for (i, number) in [(near, UInt32(LandmarkFile.limit)), (near, .max), (near + 4, UInt32(LandmarkFile.limit) * 3), (near + 4, .max), (near + 12, .max), (80, .max)] {
             #expect(throws: LandmarkFile.Failure.self, "\(number) at \(i)") { try LandmarkFile(with(number, at: i)) }
         }

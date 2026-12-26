@@ -191,7 +191,7 @@ each look (material, tone, normal) is there once, and a level lies column by col
 | indices | 3 × indices | numbers |
 
 Places, looks and corners stand in the order in which they are first used. So a *number* is 0 for the next new one, else how far it lies below that; three byte planes, the low bytes first. That makes the files 0.56 of what deflate and plain differences took (all 86: 5.33 → 3.01 MB on
-26 December 2026, bit for bit the same models), and unpacking slower: the near level of the largest 5.4 ms instead of 0.8 on a Mac, 1.2 instead of 0.2 for the mean of all, off the main thread. A file may unpack to 4 MB at most (the largest has 1.1); the app turns down one that claims more before it takes any memory for it, as one that is cut off or damaged.
+26 December 2026, bit for bit the same models), and unpacking slower: the near level of the largest 5.4 ms instead of 0.8 on a Mac, 1.2 instead of 0.2 for the mean of all, off the main thread. A file may unpack to 4 MB at most (the largest has 1.1): one whose head claims more is turned down before the reader takes memory for it, as one that is cut off or damaged (Apple’s decoder takes its dictionary, 1 MB in our files, by itself). Reading the near level reads the whole stream, so its check sum is compared, too; the two coarser ones stop before.
 
 `Resources/Landmarks/landmarks.json` is the app's list, with place, foot, top, reach, size, `replaces`, `ground` (in longitude and latitude; `LandCut` cuts the app's land so) and the materials. **Only what passed is in it:** `check.py` writes the
 sha256 of a file that passed to `scripts/landmarks/passed/<id>.txt`, and the list is made from these (`make.py` and `check.py` do it by themselves). A model built anew is out of the
