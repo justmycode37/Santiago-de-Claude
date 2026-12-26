@@ -186,8 +186,8 @@ struct TunnelTests {
 
     /// A tile of land with the slope a front stands in: even before it, and behind it steeply up to so many metres over its top.
     /// - Parameter lower: so many metres the land before the front lies lower than that
-    /// - Returns: what is drawn of the land after its cuts and of the front, triangles in metres to the right of the front's middle, behind it, and above its floor
-    private func built(_ index: TunnelIndex, _ n: Int, level: Int = 17, points: Int = 48, over: Double = 0.3, lower: Double = 0) throws -> (sheet: LandSheet, mesh: LandMesh, land: [[SIMD3<Double>]], front: [[SIMD3<Double>]]) {
+    /// - Returns: what is drawn of the land after its cuts, of the front and of its walls alone, triangles in metres to the right of the front's middle, behind it, and above its floor
+    private func built(_ index: TunnelIndex, _ n: Int, level: Int = 17, points: Int = 48, over: Double = 0.3, lower: Double = 0) throws -> (sheet: LandSheet, mesh: LandMesh, land: [[SIMD3<Double>]], front: [[SIMD3<Double>]], walls: [[SIMD3<Double>]]) {
         let f = index.file.fronts[n], key = LandGrid.key(level, f.place), r = LandGrid.rect(key), own = LocalFrame(f.place)
         func local(_ x: Double, _ y: Double) -> SIMD2<Double> { let m = SIMD2(x - own.x, own.y - y) / own.metre; return SIMD2(simd_dot(m, f.right), simd_dot(m, f.inward)) }
         // (a tube that stands free comes to its slope only at its end; the tile has a point every 4.4 m, 6.2 m across a square: the slope is only as high as it says that far behind its foot)
@@ -196,7 +196,7 @@ struct TunnelTests {
         let data = LandTests.tile(points, low: Float(f.sea - 20), high: Float(f.sea + 100), normals: true) { x, y in height(local(r.west + x * r.width, r.south - y * r.height).y) }
         let blob = LandCut.apply(index.cuts(in: r, level: level), to: try LandMesh(QuantizedMesh(data), key).blob(), key), mesh = try #require(LandMesh(blob)), sheet = try #require(LandSheet(key, blob))
         func isNear(_ t: [SIMD3<Double>]) -> Bool { t.contains { abs($0.x) < 45 && abs($0.y) < 60 } }
-        var land: [[SIMD3<Double>]] = [], front: [[SIMD3<Double>]] = []
+        var land: [[SIMD3<Double>]] = [], front: [[SIMD3<Double>]] = [], walls: [[SIMD3<Double>]] = []
         for t in stride(from: 0, to: mesh.drawn, by: 3) {
             let c = (0..<3).map { k in
                 let p = mesh.points[Int(mesh.triangles[t + k])], q = local(r.west + Double(p.x) / 32767 * r.width, r.north + Double(p.y) / 32767 * r.height)
@@ -210,9 +210,9 @@ struct TunnelTests {
                 let v = m.vertices[Int(m.indices[t + j])], q = local(m.frame.x + Double(v.x) * m.step * m.frame.metre, m.frame.y - Double(v.y) * m.step * m.frame.metre)
                 return SIMD3(q.x, q.y, m.base + Double(v.z) * m.step - f.sea)
             }
-            if isNear(c) { front.append(c) }
+            if isNear(c) { front.append(c); if m.vertices[Int(m.indices[t])].tone == TunnelMesh.wall { walls.append(c) } }
         }
-        return (sheet, mesh, land, front)
+        return (sheet, mesh, land, front, walls)
     }
     /// The same numbers every time.
     private struct Same: RandomNumberGenerator { var state: UInt64; mutating func next() -> UInt64 { state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407; return state ^ state >> 31 } }
@@ -286,11 +286,11 @@ struct TunnelTests {
             if hit(eye, to, whole) == nil { open += 1 }
         }
         #expect(open == 0, "\(name): \(open) of \(asked) looks go through")
-        // And straight from above there is land right behind the wall and beside both its ends, however askew the way goes in: what is left out of it is all under the wall.
+        // And straight from above there is land right behind the wall and beside both its ends, however askew the way goes in: what is left out of it is all under the wall, or under that of the next front.
         var bare: [SIMD2<Double>] = []
+        let solid = b.land + b.walls
         for v in stride(from: -f.left - 1.5, through: f.rightEnd + 1.5, by: 0.07) { for w in [0.1, 0.3, 0.45, 0.6, 0.75, 1.0] {
-            if w < 0.7, v > -f.left - 0.12, v < f.rightEnd + 0.12 { continue }
-            if hit(SIMD3(v, w, 90), SIMD3(v, w, -30), b.land) == nil { bare.append(SIMD2(v, w)) }
+            if hit(SIMD3(v, w, 90), SIMD3(v, w, -30), solid) == nil { bare.append(SIMD2(v, w)) }
         } }
         #expect(bare.isEmpty, "\(name): \(bare.count) bare places, as \(bare.first ?? .zero), the wall from \(-f.left) to \(f.rightEnd)")
     }
