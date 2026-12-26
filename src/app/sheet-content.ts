@@ -634,6 +634,7 @@ function buildHead(): HTMLDivElement {
     }), kIcon('bell', 18)), 'bell') : null;
   const endEl = (...items: (HTMLElement | null | undefined)[]) => ((g) => (g.length > 1 ? [sp('jhead-end', ...g)] : g))(items.filter((x): x is HTMLElement => !!x));
   if (now > end + 120000) act.append(actSpan('gone', 'This journey has ended'));
+  else if (TRIP.look && !following && rideCancelled(journey.conn)) act.append(actSpan('late', 'Cancelled'));
   else if (lp?.kind === 'off') act.append(actSpan('late', lp.parts), ...endEl(withAct(kBtn('pill-btn small', null, replan, kIcon('refresh', 16), 'Replan'), 'replan'), bell));
   else if (lp && !(TRIP.look && !following && !lp.alight && now < start) && (lp.kind === 'gps' || (lp.kind === 'est' && (rideNow || following))))
     act.append(actSpan(lp.alight ? 'alight' : '', lp.parts),

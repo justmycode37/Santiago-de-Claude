@@ -346,6 +346,9 @@ export function applyLiveTimes(steps: JourneyStep[]) {
 }
 export const startOf = (steps: readonly JourneyStep[], conn: Journey) => (steps[0]?.type === 'walk' && steps[0].t0 != null ? steps[0].t0 : conn.t0);
 export const endOf = (steps: readonly JourneyStep[], conn: Journey) => (steps.at(-1)?.type === 'arrive' && steps.at(-1)!.time != null ? steps.at(-1)!.time! : conn.t1);
+/** How many minutes later than in the timetable it arrives: its last ride, only by a forecast. Not against `conn.t1`: that is the engine's time, and
+ *  the walk to the door is measured again on our own paths; a delay known when it was planned is in it already. */
+export const arrivesLate = (steps: readonly JourneyStep[]) => Math.max(0, lateMin(steps.findLast((st): st is JourneyRideStep => st.type === 'ride')?.s.to, 'arr'));
 export const journeyStart = () => startOf(journey.steps, journey.conn!), journeyEnd = () => endOf(journey.steps, journey.conn!);
 export const changeRoomS = (st: JourneyChangeStep, dep = liveMs(st.next.from, 'dep'), arr = liveMs(st.prev.to, 'arr')): number | null =>
   (dep == null || arr == null ? null : Math.max(0, (dep - arr) / 1000 - viaStayAt(st) - (SETTINGS.prefs?.().extraChangeMin || 0) * 60));
