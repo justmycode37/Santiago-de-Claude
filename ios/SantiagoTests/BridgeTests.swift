@@ -1978,8 +1978,8 @@ struct BridgeTests {
         let i = try #require(Self.whole), (asked, holes, lanes) = Self.holes(in: i), known = i.led.values.reduce(0) { $0 + ($1.lanes.x > 0 ? 1 : 0) + ($1.lanes.y > 0 ? 1 : 0) }
         // (of the 64 ends of slip roads that turn square onto a carriageway: what is drawn there is what the index says)
         #expect(lanes > 30 && lanes == known, "\(lanes) slip roads run out beside a carriageway, \(known) are known")
-        // (two metres are left at the worst, at a few crossings of many roads)
-        #expect(asked > 100_000 && holes.count <= 24 && holes.allSatisfy { $0.n <= 4 }, "\(holes.count) decks: \(holes.sorted { $0.n > $1.n }.prefix(60).map { "\(String($0.id, radix: 16)) \(Double($0.n) / 2) m at \($0.at.latitude), \($0.at.longitude)" })")
+        // (a metre and a half is left at the worst, at a few crossings of many roads)
+        #expect(asked > 100_000 && holes.count <= 6 && holes.allSatisfy { $0.n <= 3 }, "\(holes.count) decks: \(holes.sorted { $0.n > $1.n }.prefix(60).map { "\(String($0.id, radix: 16)) \(Double($0.n) / 2) m at \($0.at.latitude), \($0.at.longitude)" })")
     }
 
     /// Every half metre of the first and last 40 m of each deck of a road that is joined there, and of a slip road all along its lane beside the carriageway, which is what drives there goes: how many places were asked for, and the decks with places that no deck's top covers.
