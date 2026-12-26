@@ -1,5 +1,5 @@
 // The side menu: its words on a blur that is stronger the further left, with nothing dimmed. On a phone it slides over the page and closes
-// again; on a desktop it is the sidebar and stays, until the two lines fold it away.
+// again; on a desktop it is the sidebar and stays, until the two lines fold it away. Beside a column only its icons are left, and it opens over the page.
 import { h, kBtn } from '../app/sheet.ts';
 import { EXTENSIONS } from '../extensions/runtime.ts';
 import { eventsBtn } from '../app/overlays.ts';
@@ -8,8 +8,9 @@ import { SETTINGS } from '../settings.ts';
 import { currentTheme, onThemeChange, setTheme } from '../theme.ts';
 import { showToast } from '../toast.ts';
 import { icon, type IconName } from './icons.ts';
-import { PAGES, currentPage, go, onPage, type Page } from './pages.ts';
-import { BESIDE, OVER, masks } from './menu-veil.ts';
+import { PAGES, currentPage, go, onPage, type Page, type Side } from './pages.ts';
+import { BESIDE, COLUMN, ICONS, OVER, masks, type Veil, type Word } from './menu-veil.ts';
+import { sideOver } from './side-over.ts';
 import { openSearch, openSearchFrom } from './strip.ts';
 export const PAGE_NAME: Record<Page, string> = { now: 'Now', map: 'Map', explore: 'Explore' };
 /** Sun while it is dark, moon while it is light. */
@@ -40,11 +41,11 @@ const MORE: [string, IconName, () => void][] = [
   ['Events', 'calendar', showEvents],
   ['Add-ons', 'puzzle', () => SETTINGS.open('', 'addons')],
 ];
-export interface Menu { open(): void; close(): void; isOpen(): boolean; sidebar(after: HTMLElement | null, folded: boolean): void }
-/** @param show a page tapped */
-export function start(show: (page: Page) => void = go): Menu {
-  let side = false;
-  const closed = (run: () => void) => () => (side || layer.close(), run());
+export interface Menu { open(): void; close(): void; isOpen(): boolean; sidebar(button: HTMLElement, side: Side | null): void; hold(): void; isOver(): boolean }
+/** @param show a page tapped  @param onOver the narrow sidebar opened or closed over the page */
+export function start(show: (page: Page) => void = go, onOver: () => void = () => {}): Menu {
+  let side: Side | null = null, button: HTMLElement | null = null;
+  const closed = (run: () => void) => () => (side ? over.done() : layer.close(), run());
   const row = (cls: string, name: string, ic: IconName, run: () => void) => kBtn('look-menu-row ' + cls, null, closed(run), icon(ic, 26), h('span', null, name));
   const pages = PAGES.map((p) => row('big', PAGE_NAME[p], p, () => show(p)));
   pages.forEach((b, i) => b.firstElementChild!.after(icon(`${PAGES[i]}-on`, 26, 'on')));
@@ -56,8 +57,9 @@ export function start(show: (page: Page) => void = go): Menu {
   const foot = h('div', 'look-menu-foot',
     kBtn('look-new', null, closed(openSearchFrom), icon('plus', 20), h('span', null, 'New trip')),
     tools);
-  const blurs = [h('div', 'look-blur more'), h('div', 'look-blur most')];
-  const menu = h('div', 'look-menu', h('div', 'look-blur soft'), ...blurs, h('div', 'look-menu-in', words, foot));
+  // (each state has its two blurs, so that one can fade into the other)
+  const pair = (cls: string) => [h('div', `look-blur more ${cls}`), h('div', `look-blur most ${cls}`)], whole = pair('whole'), icons = pair('icons'), wide = pair('wide');
+  const menu = h('div', 'look-menu', h('div', 'look-blur soft'), ...whole, ...icons, ...wide, h('div', 'look-menu-area'), h('div', 'look-menu-in', words, foot));
   words.setAttribute('aria-label', 'Menu');
   const dialog = [['role', 'dialog'], ['aria-modal', 'true'], ['aria-label', 'Menu']];
   for (const [k, v] of [...dialog, ['inert', '']]) menu.setAttribute(k, v);
@@ -94,35 +96,52 @@ export function start(show: (page: Page) => void = go): Menu {
     for (const el of [document.querySelector('.look-menu-btn')!, ...words.children]) el.classList.toggle('on-photo', el.getBoundingClientRect().bottom < end);
   }
   /** The blur follows the words: made again when they, the window or the list move. */
-  let drawn = '';
+  const drawn = new Map<HTMLElement[], string>();
+  function paint(blurs: HTMLElement[], words: Word[], veil: Veil) {
+    const { width, height } = blurs[0].getBoundingClientRect(), key = JSON.stringify([width, height, words, veil]);
+    if (!width || drawn.get(blurs) === key) return;
+    drawn.set(blurs, key);
+    masks(width, height, words, veil).forEach((m, i) => { blurs[i].style.maskImage = m; });
+  }
   function shape() {
-    const box = blurs[0].getBoundingClientRect(), lines = [...menu.querySelectorAll('.look-menu-words span, .look-menu-words h2, .look-menu-foot > *')].map((el) => {
+    if (side === 'narrow') paint(icons, [], ICONS);
+    const height = innerHeight, lines = [...menu.querySelectorAll('.look-menu-words span, .look-menu-words h2, .look-menu-foot > *')].map((el) => {
       const range = document.createRange();
       range.selectNodeContents(el);
       const r = el.matches('.look-menu-foot > *') ? el.getBoundingClientRect() : range.getBoundingClientRect();
-      return { right: Math.round(r.right - box.left), top: Math.round(r.top), bottom: Math.round(r.bottom) };
-    }).filter((l) => l.right > 0 && l.bottom > 0 && l.top < box.height), key = JSON.stringify([side, box.width, box.height, lines]);
-    if (!box.width || key === drawn) return;
-    drawn = key;
-    masks(box.width, box.height, side ? lines : lines.filter((l) => l.top < box.height - 100), side ? BESIDE : OVER).forEach((m, i) => { blurs[i].style.maskImage = m; });
+      return { right: Math.round(r.right), top: Math.round(r.top), bottom: Math.round(r.bottom) };
+    }).filter((l) => l.right > 0 && l.bottom > 0 && l.top < height);
+    if (side === 'narrow') paint(wide, lines, COLUMN);
+    else paint(whole, side ? lines : lines.filter((l) => l.top < height - 100), side ? BESIDE : OVER);
   }
   new ResizeObserver(() => menu.inert || shape()).observe(words);
   words.addEventListener('scroll', () => requestAnimationFrame(shape), { passive: true });
   const shadeSoon = () => { if (side) due ||= requestAnimationFrame(shade); };
   document.addEventListener('scroll', shadeSoon, { capture: true, passive: true });
-  /** On a desktop the menu is the sidebar: in the page behind the button `after`, or folded away. Without it, the phone's menu again. */
-  function sidebar(after: HTMLElement | null, folded: boolean) {
-    if (side !== !!after) {
+  // Narrow, it opens over the page
+  const over = sideOver((open) => (menu.classList.toggle('over', open), onOver())), mine = (el: EventTarget | null) => el instanceof Node && (menu.contains(el) || !!button?.contains(el));
+  /** (a tool under the mouse is a whole button already: opening would move it away from there) */
+  const hover = (e: PointerEvent) => { if (e.pointerType === 'mouse' && !e.buttons) over.hover(over.isOpen() || !(e.target as Element).closest('.look-menu-tools button')); };
+  const leave = (e: PointerEvent) => { if (e.pointerType === 'mouse' && !mine(e.relatedTarget)) over.hover(false); };
+  menu.addEventListener('focusin', (e) => { if (side && (e.target as Element).matches(':focus-visible')) over.focus(true); });
+  menu.addEventListener('focusout', (e) => { if (!side || mine(e.relatedTarget)) return; over.focus(false); if (e.relatedTarget) over.release(); });
+  addEventListener('pointerdown', (e) => { if (!mine(e.target)) over.release(); }, true);
+  addEventListener('keydown', (e) => { if (e.key === 'Escape' && over.isOpen()) (e.preventDefault(), e.stopPropagation(), over.done()); }, true);
+  /** On a desktop the menu is the sidebar, in the page behind the two `lines`. Without a `state`, the phone's menu again. */
+  function sidebar(lines: HTMLElement, state: Side | null) {
+    if (!side !== !state) {
       if (layer.isOpen()) layer.close();
-      side = !!after;
-      menu.classList.toggle('side', side);
-      for (const [k, v] of dialog) (side ? menu.removeAttribute(k) : menu.setAttribute(k, v));
-      if (after) after.after(menu);
+      menu.classList.toggle('side', !!state);
+      for (const [k, v] of dialog) (state ? menu.removeAttribute(k) : menu.setAttribute(k, v));
+      if (state) lines.after(menu);
       else document.body.append(menu);
     }
-    menu.inert = side ? folded : !menu.classList.contains('open');
+    if (!button) for (const el of [menu, (button = lines)]) (el.addEventListener('pointerover', hover), el.addEventListener('pointerleave', leave));
+    side = state;
+    menu.inert = side ? side === 'folded' : !menu.classList.contains('open');
+    over.allow(side === 'narrow');
     if (side) shape();
     shadeSoon();
   }
-  return { open: () => (set(true), layer.open()), close: () => layer.close(), isOpen: () => layer.isOpen(), sidebar };
+  return { open: () => (set(true), layer.open()), close: () => layer.close(), isOpen: () => layer.isOpen(), sidebar, hold: over.hold, isOver: over.isOpen };
 }

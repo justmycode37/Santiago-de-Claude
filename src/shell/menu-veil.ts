@@ -5,6 +5,8 @@ export interface Word { right: number; top: number; bottom: number }
 export interface Veil { start: number; fade: number; least: number }
 /** Over a page that is all softly blurred, and as the desktop's sidebar, beside which the page must be sharp. */
 export const OVER: Veil = { start: -75, fade: 250, least: 39 }, BESIDE: Veil = { start: -30, fade: 125, least: 60 };
+/** Narrow, under the icons alone; and opened over a column, whose own words must not be read through it. */
+export const ICONS: Veil = { start: -14, fade: 40, least: 50 }, COLUMN: Veil = { start: 0, fade: 170, least: 200 };
 export const STEP = 6;
 const NEAR = 35, CALM = 110, SLACK = 22;
 export function share(x: number, reach: number, veil: Veil) {

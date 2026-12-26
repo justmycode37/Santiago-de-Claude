@@ -13,6 +13,11 @@ loaded (`src/inline/look.ts` sets `<html data-look="13">` and adds `shell.css`; 
   them, and the menu slides over the page. On a `desktop` that menu is the sidebar (`src/shell/menu.ts`): no bar, no edge,
   the page runs on under it and is blurred more the further left (`menu-veil.ts` makes the shape from where the words
   stand). The two lines fold it away (`data-sidebar="open|folded"`, remembered; below 1084 px it starts folded).
+- **Beside a column the sidebar is only its icons** (`data-sidebar="narrow"`, `sideOf()` in `pages.ts`): on Now, and on any page
+  while something of the app is open (`data-busy`). The column then stands at the window's edge. Under the mouse, with
+  the keyboard on it or held by the two lines the sidebar opens over the page (`src/shell/side-over.ts`): `--content-left`
+  and the map stay as they are. The remembered choice is not touched. The three tools at its foot do not open it: they
+  are whole buttons already, and would move away from under the mouse.
 - **The desktop's row**: strip, where I am, layers, 54 px high, 420 px wide in all, at `--content-left`; the compass beside
   it. It stands still between Now and the map. Below it (`--l-below`) is what is open, `--l-column` wide. The buttons'
   places are in `shell.css`; what they do is in `map-buttons.ts`.
@@ -25,7 +30,7 @@ loaded (`src/inline/look.ts` sets `<html data-look="13">` and adds `shell.css`; 
 - **Colours**: the two blocks at the top of `shell.css`, light and dark, and nowhere else. The app's older names
   (`--navy`, `--sun`, `--surface` …) point to them, so its sheets, the settings and the station view follow.
 - **Where content begins at the left**: `--content-left`, on `<html>`: 0 on a phone and in between; on a desktop 252 px beside
-  the sidebar, 76 px while that is folded. Everything that stands on a page starts there.
+  the sidebar, 76 px while that is folded or narrow. Everything that stands on a page starts there.
 - **Corners** are Apple's continuous ones: `border-radius: var(--corner-24); corner-shape: var(--corner);` (6, 8, 10, 14, 16,
   18, 20, 22, 24, 26, 28, 30). The curve lies within 0.1 px on the iPhone's; without `corner-shape` it is the plain radius.
   Capsules and circles keep their `border-radius`.
