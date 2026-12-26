@@ -1,0 +1,55 @@
+name: Tour film
+
+# Pictures of the tour's shots (ios/docs/tour.md), drawn by the app's own renderer on GitHub's Macs: for each shot of ios/scripts/tour-film.json the seconds in its `best`, by day and by night.
+# `gh run download <id> -D <folder>` has them, full size.
+on:
+  push:
+    branches: [ios2/tour-3-film]
+    paths: [".github/workflows/tour-film.yml", "ios/scripts/tour-film.json", "ios/SantiagoTests/TourFilm*.swift"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tour-film-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+
+jobs:
+  stills:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - run: mkdir -p "$HOME/film" && echo "TMPDIR=$HOME/film/" >> "$GITHUB_ENV"
+      # (the tool as it was built from the same sources: a run that only moves a camera builds nothing)
+      - id: tool
+        uses: actions/cache@v6
+        with:
+          path: ~/film/santiago-logic-*
+          key: tour-film-tool-${{ hashFiles('ios/Santiago/**/*.swift', 'ios/SantiagoShared/**/*.swift', 'ios/SantiagoTests/*.swift', 'ios/scripts/test-logic.sh') }}
+      - if: steps.tool.outputs.cache-hit != 'true'
+        run: time ios/scripts/test-logic.sh --filter TourFilmTests || { tail -60 ~/film/santiago-logic-*/test.log; exit 1; }
+      - uses: actions/cache@v6
+        with:
+          path: ~/Library/Caches/santiago-tour-film/world
+          key: tour-film-world-${{ hashFiles('ios/scripts/tour-film.json') }}
+          restore-keys: tour-film-world-
+      - name: Pictures
+        run: |
+          mkdir -p shots
+          python3 - <<'PY'
+          import json
+          plan = json.load(open("ios/scripts/tour-film.json"))
+          plan["shots"] = [dict(s, dark=dark, still=s["best"]) for s in plan["shots"] for dark in (False, True) if s.get("best")]
+          json.dump(plan, open("shots/plan.json", "w"))
+          PY
+          export SANTIAGO_RESOURCES="$PWD/ios/Santiago/Resources/Data" TOUR_FILM="$PWD/shots/plan.json" TOUR_FILM_OUT="$PWD/shots"
+          system_profiler SPDisplaysDataType | head -20; df -h / | tail -1
+          cd ~/film/santiago-logic-*; set -o pipefail
+          time swift test --skip-build --filter TourFilmTests 2>&1 | tee "$TOUR_FILM_OUT/log.txt" | grep --line-buffered -E "STILL|FILM|TROUBLE|NO FORM|rror"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: stills, path: shots, retention-days: 3 }

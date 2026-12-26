@@ -21,6 +21,8 @@ struct TourFilmTests {
         /// Where the track is taken, and the compass direction the metres along it count in.
         var at: [Double]
         var toward: Double
+        /// No track: straight axes from there on, so many metres above the sea. For a flight.
+        var sea: Double?
         var trains: [Train]?
         /// Of the camera and of what it looks at: metres along the track, metres to its right, metres above the rails. `rides`: along counts from the first train's front.
         var eye: [[Double]]
@@ -57,7 +59,7 @@ struct TourFilmTests {
         /// Where its front is: `[second, metres along]`.
         var front: [[Double]]
         /// Another track beside it: a place on that one. `against`: it goes the other way.
-        var at: [Double]?, against: Bool?
+        var at: [Double]?, against: Bool?, toward: Double?
         /// Metres it is lifted, where the land lies a little over the rails.
         var up: Double?
         /// Its lamps ahead: metres to each side, above the rails, behind the very front.
@@ -147,7 +149,7 @@ struct TourFilmTests {
         while !plan.shots.isEmpty {
         for shot in plan.shots {
             let began = Date()
-            guard let way = FilmTrack(tracks, at: shot.at, toward: shot.toward) else { print("NO FORM: no track at \(shot.name)"); continue }
+            guard let way = shot.sea.map({ FilmTrack(at: shot.at, toward: shot.toward, sea: $0) }) ?? FilmTrack(tracks, at: shot.at, toward: shot.toward) else { print("NO FORM: no track at \(shot.name)"); continue }
             let isDark = shot.dark == true
             var look: WorldLook = isDark ? .dark : .light
             let from = shot.sun ?? [320, 38], h = from[0] * .pi / 180, high = from[1] * .pi / 180, toSun = SIMD3(sin(h) * cos(high), cos(h) * cos(high), sin(high))
@@ -160,7 +162,7 @@ struct TourFilmTests {
             for s in sides { s.trees.bare = (shot.bare ?? []).map { (way.place($0[0], right: $0[1], up: 0).at, $0[2]) } }
             let trains = (shot.trains ?? []).compactMap { t -> (Train, FilmTrack, VehicleMake)? in
                 guard let make = fleet.make(t.formation) else { print("NO FORMATION \(t.formation)"); return nil }
-                let own = t.at.flatMap { FilmTrack(tracks, at: $0, toward: shot.toward + (t.against == true ? 180 : 0)) } ?? way
+                let own = t.at.flatMap { FilmTrack(tracks, at: $0, toward: (t.toward ?? shot.toward) + (t.against == true ? 180 : 0)) } ?? way
                 return (t, own, make)
             }
             /// Where all is at a moment: both cameras, and the lamps.
@@ -168,7 +170,7 @@ struct TourFilmTests {
                 let front = shot.rides == true ? trains.first.map { FilmTrack.key($0.0.front, t, isEven: true)[0] } ?? 0 : 0
                 func place(_ k: [Double], _ from: Double) -> (at: CLLocationCoordinate2D, sea: Double) { way.place(from + k[0], right: k[1], up: k[2]) }
                 let eye = place(FilmTrack.key(shot.eye, t), front), to = place(FilmTrack.key(shot.look, t), front)
-                let ahead = trains.first.map { FilmTrack.key($0.0.front, t, isEven: true)[0] } ?? 0, lit = shot.lit ?? [ahead - 10, 0, 0, 260], middle = place(lit, shot.lit == nil ? 0 : front), wide = lit[3], far = 650.0
+                let ahead = trains.first.map { FilmTrack.key($0.0.front, t, isEven: true)[0] } ?? 0, lit = shot.lit ?? [ahead - 10, 0, 0, 260], middle = place(lit, shot.lit == nil ? 0 : front), wide = lit[3], far = max(650, wide * 0.7 / sin(high))
                 let zero = LocalFrame(middle.at), up = (at: zero.place(SIMD2(toSun.x, toSun.y) * far), sea: middle.sea + toSun.z * far), plane = way.sea(0)
                 let cameras = [MapCamera(eye: eye, look: to, plane: plane, lens: FilmTrack.key(shot.lens, t)[0], size: size),
                                MapCamera(eye: up, look: middle, plane: plane, lens: 2 * atan(wide / 2 / far) * 180 / .pi, size: CGSize(width: across, height: across))]
@@ -347,6 +349,15 @@ struct FilmTrack {
         back = length
         points = Self.smooth(even, 4)
         soft = Self.smooth(even, 30)
+    }
+
+    /// Straight and level, for a camera that flies.
+    init(at: [Double], toward: Double, sea: Double) {
+        let h = toward * .pi / 180
+        zero = LocalFrame(CLLocationCoordinate2D(latitude: at[0], longitude: at[1]))
+        points = [-5000, 5000].map { SIMD3(sin(h) * $0, cos(h) * $0, sea) }
+        points = (0...10_000).map { points[0] + (points[1] - points[0]) * (Double($0) / 10_000) }
+        (soft, back) = (points, 5000)
     }
 
     private static func smooth(_ p: [SIMD3<Double>], _ by: Double) -> [SIMD3<Double>] {
