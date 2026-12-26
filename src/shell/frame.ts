@@ -1,4 +1,4 @@
-// The frame of the new look (?look=13): pages, tabs or sidebar, strip, menu, soft edges. What is on each page is in the page's own file. docs/look-13.md
+// The frame of the new look: pages, tabs or sidebar, strip, menu, soft edges. What is on each page is in the page's own file. docs/look-13.md
 import { map } from '../app/map.ts';
 import { mapSpace } from '../app/map-space.ts';
 import { inputs } from '../app/search.ts';

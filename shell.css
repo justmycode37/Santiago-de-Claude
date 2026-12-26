@@ -1,4 +1,4 @@
-/* The look after the iPhone app, behind ?look=13 (docs/look-13.md). Loaded only with the switch (src/inline/look.ts); every rule starts with :root[data-look].
+/* The look after the iPhone app, the one everyone has (docs/look-13.md). Not loaded with ?look=old (src/inline/look.ts); every rule starts with :root[data-look].
    The colours are in the two blocks below and nowhere else. */
 :root[data-look] {
   --l-accent: #176B87; --l-on-accent: #FFFFFF;                 /* petrol, the only accent */
