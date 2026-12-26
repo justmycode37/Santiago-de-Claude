@@ -1561,6 +1561,13 @@ struct BridgeTests {
         }
     }
 
+    /// A short part of a road that is far wider than the rest reaches no further along it than it is long: a ramp that comes to the narrow part beside it goes on to that one's edge.
+    @Test(arguments: [-9.0, 9]) func aWidePartEndsWhereItIsCut(x: Double) throws {
+        let road = [(-60.0, -2.5, 8.0), (-2.5, 2.5, 20), (2.5, 60, 8)].enumerated().map { n, r in Self.road([SIMD3(r.0, 0, 540), SIMD3(r.1, 0, 540)], n == 0 ? 2 : n == 1 ? 3 : 1, r.2, id: UInt32(n + 1)) }
+        let top = try Self.top(road + [Self.road([SIMD3(x, -60, 540.5), SIMD3(x, 0, 540)], 2, 5, id: 4)])
+        for y in stride(from: -30.0, through: 0, by: 0.2) { #expect(!top(x, y).isEmpty, "a hole at \(x), \(y)") }
+    }
+
     /// A slip road that leaves a road and then runs along at its edge in a bend for 200 m is no ramp all the way: nothing of it is missing.
     @Test func whatRunsBesideARoadStaysWhole() throws {
         func at(_ a: Double, _ beside: Double) -> SIMD3<Double> { SIMD3(sin(a) * (300 - beside), cos(a) * (300 - beside) - 300, 540) }
