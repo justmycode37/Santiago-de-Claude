@@ -22,6 +22,7 @@ nonisolated enum TreeShape {
     }
     /// The finenesses, from near to far. The uppermost ring is close to the tip, or few triangles would make a point of it.
     static let near = (sides: 16, rings: [26, 52, 78, 105, 131, 157] as [Float], trunk: 6), middle = (sides: 12, rings: [38, 76, 116, 152] as [Float], trunk: 5), coarse = (sides: 10, rings: [52, 97, 148] as [Float], trunk: 3)
+    static let film = (sides: 40, rings: (1...19).map { Float($0) * 9 }, trunk: 14)
 
     /// - Parameters: sides: round the crown; at: its rings, degrees from its foot (0) to its tip (180); trunk: sides of the trunk
     struct Mesh: Sendable { var points: [Point], each: Int, triangles: [UInt16] }

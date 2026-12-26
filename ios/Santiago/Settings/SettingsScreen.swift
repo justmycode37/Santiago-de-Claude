@@ -165,8 +165,7 @@ struct SettingsScreen: View {
 
     private func personalSection(_ s: Binding<Settings>) -> some View {
         Section {
-            SettingToggle(title: "Half Fare Travelcard", symbol: "creditcard",
-                          isOn: Binding(get: { fares.profile.hasHalfFare == true }, set: { fares.setHalfFare($0) }))
+            TravelcardPicker(card: Binding(get: { fares.profile.travelcard }, set: { Haptics.play(.select); fares.setTravelcard($0) }), symbol: "creditcard")
             SettingToggle(title: "New to Switzerland", note: "Migration offices first in the search, and language courses with the Events add-on.",
                           symbol: "suitcase", isOn: s.newcomer)
             NavigationLink(value: SettingsPlace.savedPlaces) {
@@ -301,7 +300,7 @@ struct SettingsScreen: View {
         var fresh = Settings()
         fresh.language = store.settings.language // (a choice of its own)
         withAnimation { store.settings = fresh }
-        fares.setHalfFare(false)
+        fares.setTravelcard(nil)
         if fares.hasDummy { fares.setDummy(false) } // developer mode goes off, and its dummy trips with it (settings.ts)
         pace.forget()
         UserDefaults.standard.removeObject(forKey: JourneyTimeSheet.arriveByKey) // (the web's trip-ends.ts, `resets`)

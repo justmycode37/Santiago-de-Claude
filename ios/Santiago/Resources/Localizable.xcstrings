@@ -4394,6 +4394,28 @@
         }
       }
     },
+    "A castle in the lake, the Alps behind it": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ein Schloss im See, dahinter die Alpen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un château dans le lac, les Alpes derrière"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un castello nel lago, dietro le Alpi"
+          }
+        }
+      }
+    },
     "A light tap when you choose or change something. The vibration before your stop has its own switch.": {
       "localizations": {
         "de": {
@@ -4880,72 +4902,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Semaforo acustico"
-          }
-        }
-      }
-    },
-    "Across Bahnhofplatz and under the Baldachin, 100 m": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Über den Bahnhofplatz und unter dem Baldachin hindurch, 100 m"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Traverser la Bahnhofplatz et passer sous le Baldachin, 100 m"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Attraverso la Bahnhofplatz e sotto il Baldachin, 100 m"
-          }
-        }
-      }
-    },
-    "Across Hirschengraben to platform B, 40 m": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Über den Hirschengraben zu Perron B, 40 m"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Traverser le Hirschengraben jusqu’au quai B, 40 m"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Attraversa l’Hirschengraben fino alla banchina B, 40 m"
-          }
-        }
-      }
-    },
-    "Across Hirschengraben, 40 m. Tram 9 comes in 1 min": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Über den Hirschengraben, 40 m. Tram 9 kommt in 1 min"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Traverser la Hirschengraben, 40 m. Le tram 9 arrive dans 1 min"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Attraverso l’Hirschengraben, 40 m. Il tram 9 arriva tra 1 min"
           }
         }
       }
@@ -5566,6 +5522,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tutte le lingue"
+          }
+        }
+      }
+    },
+    "All of it can wait. It is in Settings too.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das hat alles Zeit. Es steht auch in den Einstellungen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rien ne presse. Tout est aussi dans les réglages."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non c’è fretta. Trovi tutto anche nelle impostazioni."
           }
         }
       }
@@ -7506,28 +7484,6 @@
         }
       }
     },
-    "Bern main station, main entrance": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bahnhof Bern, Haupteingang"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Gare principale de Berne, entrée principale"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Stazione centrale di Berna, ingresso principale"
-          }
-        }
-      }
-    },
     "Bern, Bahnhof": {
       "extractionState": "manual",
       "localizations": {
@@ -7547,50 +7503,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Berna, stazione"
-          }
-        }
-      }
-    },
-    "Bern, Bahnhof: get off here": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bern, Bahnhof: hier aussteigen"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bern, Bahnhof : descendez ici"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bern, Bahnhof: scendere qui"
-          }
-        }
-      }
-    },
-    "Bern, Hirschengraben, platform B": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bern, Hirschengraben, Kante B"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Berne, Hirschengraben, quai B"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Berna, Hirschengraben, banchina B"
           }
         }
       }
@@ -11164,28 +11076,6 @@
         }
       }
     },
-    "Close the tour": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tour schliessen"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Fermer la visite"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Chiudi il tour"
-          }
-        }
-      }
-    },
     "Closed": {
       "localizations": {
         "de": {
@@ -12521,6 +12411,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Cresta"
+          }
+        }
+      }
+    },
+    "Cropped and made smaller.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zugeschnitten und verkleinert."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recadrée et réduite."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ritagliata e rimpicciolita."
           }
         }
       }
@@ -14285,28 +14197,6 @@
         }
       }
     },
-    "Draws the map of the tour, always the same square in Bern. iOS translates operators’ messages about disruptions on your iPhone itself, without a tap, and the text of an event or of a place when you tap Translate. All of it under Apple’s own privacy policy.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Zeichnet die Karte der Tour, immer denselben Ort in Bern. Störungsmeldungen der Verkehrsbetriebe übersetzt iOS direkt auf dem iPhone, ohne Antippen, den Text eines Anlasses oder zu einem Ort nach dem Tippen auf «Übersetzen». Für alles gilt Apples eigene Datenschutzerklärung."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dessine la carte de la visite, toujours le même endroit à Berne. iOS traduit les messages de perturbation des entreprises de transport sur l’iPhone même, sans rien toucher, et le texte d’un événement ou sur un lieu quand vous touchez « Traduire ». Le tout selon la politique de confidentialité d’Apple."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Disegna la mappa del tour, sempre lo stesso punto di Berna. iOS traduce gli avvisi di perturbazione delle imprese di trasporto direttamente sull’iPhone, senza alcun tocco, e il testo di un evento o su un luogo quando si tocca «Traduci». Il tutto secondo l’informativa sulla privacy di Apple."
-          }
-        }
-      }
-    },
     "Draws the map.": {
       "localizations": {
         "de": {
@@ -15945,28 +15835,6 @@
         }
       }
     },
-    "Events and groups for you, with the Community events add-on. Doesn’t change routes yet.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Anlässe und Gruppen für Sie, mit dem Add-on Community-Anlässe. Ändert Routen noch nicht."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Événements et groupes pour vous, avec l’extension Événements locaux. Ne change pas encore les itinéraires."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Eventi e gruppi per te, con l’estensione Eventi della comunità. Non cambia ancora i percorsi."
-          }
-        }
-      }
-    },
     "Events and places": {
       "localizations": {
         "de": {
@@ -16704,6 +16572,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tariffa %@"
+          }
+        }
+      }
+    },
+    "Fewer": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Weniger"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Moins"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Meno"
           }
         }
       }
@@ -17708,28 +17598,6 @@
         }
       }
     },
-    "For example with a pushchair, a walking aid or heavy luggage.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Zum Beispiel mit Kinderwagen, Gehhilfe oder schwerem Gepäck."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Par exemple avec une poussette, un déambulateur ou des bagages lourds."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ad esempio con un passeggino, un deambulatore o bagagli pesanti."
-          }
-        }
-      }
-    },
     "For the weekend": {
       "localizations": {
         "de": {
@@ -18542,6 +18410,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Negozio di mobili"
+          }
+        }
+      }
+    },
+    "GA": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GA"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AG"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AG"
           }
         }
       }
@@ -19887,28 +19777,6 @@
         }
       }
     },
-    "Half Fare Travelcard": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Halbtax"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Abonnement demi-tarif"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Abbonamento metà-prezzo"
-          }
-        }
-      }
-    },
     "Half Fare Travelcard + tickets": {
       "extractionState": "manual",
       "localizations": {
@@ -20557,51 +20425,6 @@
         }
       }
     },
-    "Hirschengraben": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hirschengraben"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hirschengraben"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hirschengraben"
-          }
-        }
-      }
-    },
-    "Hirschengraben to Bern main station": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hirschengraben bis Bahnhof Bern"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hirschengraben jusqu’à la gare de Berne"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dall’Hirschengraben alla stazione di Berna"
-          }
-        }
-      }
-    },
     "Historic building": {
       "extractionState": "manual",
       "localizations": {
@@ -20736,7 +20559,8 @@
             "value": "Tieni premuto"
           }
         }
-      }
+      },
+      "extractionState": "manual"
     },
     "Hold a stop and drag it to change the order.": {
       "localizations": {
@@ -20778,28 +20602,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tieni premuto per Casa e Lavoro"
-          }
-        }
-      }
-    },
-    "Hold to play twice as fast": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Halten für doppelte Geschwindigkeit"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Maintenez pour lire deux fois plus vite"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tieni premuto per il doppio della velocità"
           }
         }
       }
@@ -21075,24 +20877,24 @@
         }
       }
     },
-    "How fast do you walk?": {
+    "How do you travel?": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Wie schnell gehen Sie?"
+            "value": "Wie sind Sie unterwegs?"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "À quelle vitesse marchez-vous ?"
+            "value": "Comment voyagez-vous ?"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Quanto cammini veloce?"
+            "value": "Come viaggi?"
           }
         }
       }
@@ -21204,94 +21006,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Capanna"
-          }
-        }
-      }
-    },
-    "I avoid escalators": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ich meide Rolltreppen"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "J’évite les escalators"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Evito le scale mobili"
-          }
-        }
-      }
-    },
-    "I can’t take stairs or escalators": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ich kann keine Treppen oder Rolltreppen benutzen"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Je ne peux pas emprunter les escaliers ni les escalators"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Non posso fare scale né scale mobili"
-          }
-        }
-      }
-    },
-    "I have a valid Half Fare Travelcard for this period": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ich habe für diesen Zeitraum ein gültiges Halbtax"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "J’ai un abonnement demi-tarif valable pour cette période"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ho un abbonamento metà-prezzo valido per questo periodo"
-          }
-        }
-      }
-    },
-    "I use a wheelchair": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ich nutze einen Rollstuhl"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "J’utilise un fauteuil roulant"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Uso una sedia a rotelle"
           }
         }
       }
@@ -21989,28 +21703,6 @@
         }
       }
     },
-    "Is there anything the app should plan around?": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Gibt es etwas, worauf die App Rücksicht nehmen soll?"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Y a-t-il quelque chose dont l’application doit tenir compte ?"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "C’è qualcosa di cui l’app deve tenere conto?"
-          }
-        }
-      }
-    },
     "Island": {
       "extractionState": "manual",
       "localizations": {
@@ -22074,6 +21766,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "È partito alle %@"
+          }
+        }
+      }
+    },
+    "It takes you there.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Santiago führt Sie hin."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Santiago vous y conduit."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Santiago ti porta lì."
           }
         }
       }
@@ -22185,28 +21899,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "I suoi passaggi sono nel viaggio."
-          }
-        }
-      }
-    },
-    "I’m blind or have low vision": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ich bin blind oder sehbehindert"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Je suis aveugle ou malvoyant(e)"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sono cieco o ipovedente"
           }
         }
       }
@@ -22408,6 +22100,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Viaggi"
+          }
+        }
+      }
+    },
+    "Journeys show what a ticket costs with it.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbindungen zeigen, was ein Billett damit kostet."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les trajets indiquent le prix du billet avec cet abonnement."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "I viaggi mostrano quanto costa un biglietto con questo abbonamento."
           }
         }
       }
@@ -22767,6 +22481,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Chioschi"
+          }
+        }
+      }
+    },
+    "Knows when to leave, and takes you there.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Weiss, wann es losgeht, und bringt Sie hin."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sait quand partir et vous y conduit."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sa quando partire e ti porta a destinazione."
           }
         }
       }
@@ -23257,6 +22993,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Partenza %@"
+          }
+        }
+      }
+    },
+    "Leave Zürich %@ · there %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zürich ab %@ · dort %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zurich %@ · arrivée %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zurigo %@ · arrivo %@"
           }
         }
       }
@@ -25606,28 +25364,6 @@
         }
       }
     },
-    "Main entrance": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Haupteingang"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Entrée principale"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ingresso principale"
-          }
-        }
-      }
-    },
     "Main hill": {
       "extractionState": "manual",
       "localizations": {
@@ -26051,28 +25787,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Misura di nuovo"
-          }
-        }
-      }
-    },
-    "Measures your pace and sets the speed for you. Stays on this device.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Misst Ihr Tempo und stellt die Geschwindigkeit ein. Bleibt auf diesem Gerät."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mesure votre allure et règle la vitesse pour vous. Reste sur cet appareil."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Misura il tuo passo e imposta la velocità per te. Resta su questo dispositivo."
           }
         }
       }
@@ -29273,6 +28987,28 @@
         }
       }
     },
+    "No plan yet?": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Noch nichts vor?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pas encore de projet ?"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ancora nessun programma?"
+          }
+        }
+      }
+    },
     "No position for it in the live data": {
       "localizations": {
         "de": {
@@ -29313,6 +29049,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Nessuna preferenza"
+          }
+        }
+      }
+    },
+    "No problem": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kein Problem"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pas de problème"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nessun problema"
           }
         }
       }
@@ -29577,6 +29335,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Qui non c’è alcun percorso segnalato. Sposta la mappa o cercane uno."
+          }
+        }
+      }
+    },
+    "No stairs": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keine Treppen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pas d’escaliers"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Niente scale"
           }
         }
       }
@@ -29885,6 +29665,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Nessun sentiero ci porta da %@."
+          }
+        }
+      }
+    },
+    "No travelcard": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kein Abo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nessuno"
           }
         }
       }
@@ -30815,7 +30617,6 @@
       }
     },
     "Not set": {
-      "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
@@ -31990,28 +31791,6 @@
         }
       }
     },
-    "On: journeys show Half Fare ticket prices. Off: full fares.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ein: Verbindungen zeigen Halbtax-Preise. Aus: volle Preise."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Activé : les trajets affichent les prix demi-tarif. Désactivé : le plein tarif."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Attivo: i viaggi mostrano i prezzi Metà-prezzo. Disattivato: tariffe intere."
-          }
-        }
-      }
-    },
     "One step": {
       "localizations": {
         "de": {
@@ -32030,28 +31809,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Un passo"
-          }
-        }
-      }
-    },
-    "One stop to Bern, Bahnhof": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Eine Haltestelle bis Bern, Bahnhof"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Un arrêt jusqu’à Berne, gare"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Una fermata fino a Berna, stazione"
           }
         }
       }
@@ -32493,28 +32250,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Apri il prezzo di un viaggio, poi scegli «Conferma viaggio»."
-          }
-        }
-      }
-    },
-    "Open the map": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Karte öffnen"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ouvrir la carte"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Apri la mappa"
           }
         }
       }
@@ -33165,6 +32900,28 @@
         }
       }
     },
+    "Page %lld of %lld": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seite %lld von %lld"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Page %lld sur %lld"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pagina %lld di %lld"
+          }
+        }
+      }
+    },
     "Park": {
       "localizations": {
         "de": {
@@ -33364,6 +33121,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Pasta"
+          }
+        }
+      }
+    },
+    "Pause": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pause"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pause"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pausa"
           }
         }
       }
@@ -35016,6 +34795,50 @@
         }
       }
     },
+    "Play": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abspielen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lire"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Riproduci"
+          }
+        }
+      }
+    },
+    "Play again": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nochmals abspielen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Relire"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Riproduci di nuovo"
+          }
+        }
+      }
+    },
     "Play the way through": {
       "localizations": {
         "de": {
@@ -36119,28 +35942,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Quartiere"
-          }
-        }
-      }
-    },
-    "Question %lld of 2": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Frage %lld von 2"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Question %lld sur 2"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Domanda %lld di 2"
           }
         }
       }
@@ -38808,6 +38609,28 @@
         }
       }
     },
+    "Say where to.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sagen Sie, wohin."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dites où aller."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Di’ dove vuoi andare."
+          }
+        }
+      }
+    },
     "Says and shows the next departures of a stop.": {
       "localizations": {
         "de": {
@@ -40754,6 +40577,28 @@
         }
       }
     },
+    "Show me": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zeigen Sie es mir"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Montrez-moi"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fammi vedere"
+          }
+        }
+      }
+    },
     "Show more…": {
       "localizations": {
         "de": {
@@ -42181,46 +42026,24 @@
         }
       }
     },
-    "Skip demo": {
+    "Skip": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Demo überspringen"
+            "value": "Überspringen"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Passer la démo"
+            "value": "Passer"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Salta la demo"
-          }
-        }
-      }
-    },
-    "Skip the demo": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Demo überspringen"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Passer la démo"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Salta la demo"
+            "value": "Salta"
           }
         }
       }
@@ -42265,6 +42088,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Vagone letto"
+          }
+        }
+      }
+    },
+    "Slide along the tabs to the signposts for ideas.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schieben Sie die Leiste unten bis zu den Wegweisern: Dort finden Sie Ideen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Glissez sur les onglets jusqu’aux panneaux : des idées vous y attendent."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scorri sulle schede fino ai cartelli: lì trovi delle idee."
           }
         }
       }
@@ -42968,28 +42813,6 @@
         }
       }
     },
-    "Stairs are hard for me": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Treppen fallen mir schwer"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Les escaliers me posent problème"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Faccio fatica con le scale"
-          }
-        }
-      }
-    },
     "Stairs down to %@": {
       "localizations": {
         "de": {
@@ -43206,6 +43029,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Partenza dalla posizione attuale"
+          }
+        }
+      }
+    },
+    "Start from where you are.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los, von da, wo Sie sind."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Partez de là où vous êtes."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parti da dove sei."
           }
         }
       }
@@ -43806,28 +43651,6 @@
         }
       }
     },
-    "Stays on this device. Change it anytime in Settings.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bleibt auf diesem Gerät. Jederzeit in den Einstellungen änderbar."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Reste sur cet appareil. Modifiable à tout moment dans les réglages."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Resta su questo dispositivo. Modificabile in ogni momento nelle impostazioni."
-          }
-        }
-      }
-    },
     "Stays on this iPhone": {
       "localizations": {
         "de": {
@@ -44067,28 +43890,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Salita e percorsi senza gradini non possono essere garantiti. Verifica con il gestore."
-          }
-        }
-      }
-    },
-    "Step-free routes that also avoid barriers a wheelchair can’t pass.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Stufenlose Routen, die auch Hindernisse meiden, die ein Rollstuhl nicht passieren kann."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Itinéraires sans marches qui évitent aussi les obstacles infranchissables en fauteuil roulant."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Percorsi senza gradini che evitano anche gli ostacoli insuperabili con una sedia a rotelle."
           }
         }
       }
@@ -44895,28 +44696,6 @@
         }
       }
     },
-    "Switch on what applies to you.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Schalten Sie ein, was auf Sie zutrifft."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Activez ce qui vous concerne."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Attiva ciò che ti riguarda."
-          }
-        }
-      }
-    },
     "Switch to dark": {
       "localizations": {
         "de": {
@@ -45466,28 +45245,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Salire le scale"
-          }
-        }
-      }
-    },
-    "Takes a lift or ramp when the detour is small.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nimmt einen Lift oder eine Rampe, wenn der Umweg klein ist."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Emprunte un ascenseur ou une rampe si le détour est court."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Usa un ascensore o una rampa quando la deviazione è piccola."
           }
         }
       }
@@ -46402,6 +46159,28 @@
         }
       }
     },
+    "The GA includes most lines. Some mountain railways cost extra.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das GA gilt auf den meisten Linien. Einige Bergbahnen kosten extra."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’AG couvre la plupart des lignes. Certains trains de montagne sont en supplément."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’AG vale sulla maggior parte delle linee. Alcune ferrovie di montagna costano extra."
+          }
+        }
+      }
+    },
     "The app asks the first time. The picture stays on your iPhone.": {
       "localizations": {
         "de": {
@@ -46420,28 +46199,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "L’app chiede la prima volta. L’immagine resta sull’iPhone."
-          }
-        }
-      }
-    },
-    "The app noticed that you got on. Next stop: Bern, Bahnhof": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Die App hat bemerkt, dass Sie eingestiegen sind. Nächster Halt: Bern, Bahnhof"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "L’application a détecté votre montée. Prochain arrêt : Bern, Bahnhof"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "L’app ha rilevato che sei salito. Prossima fermata: Bern, Bahnhof"
           }
         }
       }
@@ -46997,28 +46754,6 @@
         }
       }
     },
-    "The map for the demo could not be loaded.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Die Karte für die Demo konnte nicht geladen werden."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "La carte de la démo n’a pas pu être chargée."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Impossibile caricare la mappa della demo."
-          }
-        }
-      }
-    },
     "The map, search, journeys and live departures work without any add-on.": {
       "localizations": {
         "de": {
@@ -47323,6 +47058,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "La foto è un esempio."
+          }
+        }
+      }
+    },
+    "The photo of Château de Chillon in the tour.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das Foto von Schloss Chillon in der Einführung."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La photo du château de Chillon dans la présentation."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La foto del castello di Chillon nella presentazione."
           }
         }
       }
@@ -48254,28 +48011,6 @@
         }
       }
     },
-    "Then a short walk to the main entrance of the station": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dann ein kurzer Fussweg zum Haupteingang des Bahnhofs"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Puis un court trajet à pied jusqu’à l’entrée principale de la gare"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Poi un breve tragitto a piedi fino all’ingresso principale della stazione"
-          }
-        }
-      }
-    },
     "Then about %lld m where no way is mapped": {
       "localizations": {
         "de": {
@@ -48294,6 +48029,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Poi circa %lld m dove nessun percorso è mappato"
+          }
+        }
+      }
+    },
+    "Then one tap takes you home, or to work.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dann bringt Sie ein Tippen nach Hause oder zur Arbeit."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un seul geste vous ramène alors chez vous, ou au travail."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Poi basta un tocco per tornare a casa o andare al lavoro."
           }
         }
       }
@@ -50272,7 +50029,8 @@
             "value": "Tram 9"
           }
         }
-      }
+      },
+      "extractionState": "manual"
     },
     "Tram stop": {
       "localizations": {
@@ -50469,6 +50227,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Profilo di viaggio"
+          }
+        }
+      }
+    },
+    "Travelcard": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abonnement"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abbonamento"
           }
         }
       }
@@ -51468,28 +51248,6 @@
         }
       }
     },
-    "Under the Baldachin to the main entrance, 100 m": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Unter dem Baldachin zum Haupteingang, 100 m"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sous le Baldachin jusqu’à l’entrée principale, 100 m"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sotto il Baldachin fino all’ingresso principale, 100 m"
-          }
-        }
-      }
-    },
     "Underpass": {
       "localizations": {
         "de": {
@@ -51907,28 +51665,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Usa di nuovo la fotocamera"
-          }
-        }
-      }
-    },
-    "Used for every walk. Not sure? Leave it on Normal.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Gilt für jeden Fussweg. Unsicher? Lassen Sie es auf Normal."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Utilisé pour chaque marche. Pas sûr ? Laissez sur Normal."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Usato per ogni camminata. Non sei sicuro? Lascia su Normale."
           }
         }
       }
@@ -52489,28 +52225,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "In attesa di una posizione precisa…"
-          }
-        }
-      }
-    },
-    "Waiting for tram 9": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Warten auf Tram 9"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Attente du tram 9"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "In attesa del tram 9"
           }
         }
       }
@@ -53187,138 +52901,6 @@
         }
       }
     },
-    "Walk to the main entrance": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Fussweg zum Haupteingang"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Marcher jusqu’à l’entrée principale"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "A piedi fino all’ingresso principale"
-          }
-        }
-      }
-    },
-    "Walk to the station": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Zum Bahnhof gehen"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Marcher jusqu’à la gare"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Vai alla stazione"
-          }
-        }
-      }
-    },
-    "Walk to the stop": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Zur Haltestelle"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Vers l’arrêt"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Alla fermata"
-          }
-        }
-      }
-    },
-    "Walk to the tram": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Zum Tram gehen"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Marcher jusqu’au tram"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Vai al tram"
-          }
-        }
-      }
-    },
-    "Walk to the tram, ride one stop and walk to Bern main station, guided by the app. About half a minute.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Zum Tram gehen, eine Haltestelle fahren und zum Bahnhof Bern gehen – geführt von der App. Etwa eine halbe Minute."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Marchez jusqu’au tram, faites un arrêt et marchez jusqu’à la gare de Berne, guidé par l’application. Environ une demi-minute."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Vai al tram, fai una fermata e cammina fino alla stazione di Berna, guidato dall’app. Circa mezzo minuto."
-          }
-        }
-      }
-    },
-    "Walk to tram platform B": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Fussweg zur Tram-Kante B"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Marcher jusqu’au quai B du tram"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "A piedi fino al binario B del tram"
-          }
-        }
-      }
-    },
     "Walk to your destination": {
       "localizations": {
         "de": {
@@ -53403,6 +52985,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Indicazioni a piedi (%1$lld)"
+          }
+        }
+      }
+    },
+    "Walking pace": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gehtempo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allure de marche"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Passo"
           }
         }
       }
@@ -53513,28 +53117,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "I tragitti registrati qui sono istantanei, alla velocità impostata qui. Sostituiscono quanto registrato, contano anche se brevi e attivano «Adatta a come cammino». L’app cambia la velocità a piedi all’avvio: riavviarla dopo la registrazione, o eseguire qui la verifica d’avvio."
-          }
-        }
-      }
-    },
-    "Want to see what the app can do for you?": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Möchten Sie sehen, was die App für Sie tun kann?"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Voulez-vous voir ce que l’application peut faire pour vous ?"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Vuoi vedere cosa può fare l’app per te?"
           }
         }
       }
@@ -54031,6 +53613,28 @@
         }
       }
     },
+    "Wheelchair": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rollstuhl"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fauteuil roulant"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sedia a rotelle"
+          }
+        }
+      }
+    },
     "Wheelchair accessible": {
       "localizations": {
         "de": {
@@ -54205,6 +53809,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Quando condividi un viaggio, il nostro server lo conserva per 400 giorni perché il link funzioni: partenza e arrivo con nome e posizione esatta, le tappe intermedie che hai aggiunto, orari e corse, e delle tue impostazioni la velocità a piedi, il percorso a piedi più lungo, il tempo di cambio supplementare e i mezzi di trasporto. Le tue impostazioni sull’accessibilità non ne fanno parte. Chiunque abbia il link può vederlo."
+          }
+        }
+      }
+    },
+    "Where are you often?": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wo sind Sie oft?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Où allez-vous souvent ?"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dove vai spesso?"
           }
         }
       }
@@ -55400,28 +55026,6 @@
         }
       }
     },
-    "Yes, show me": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ja, zeigen Sie es mir"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Oui, montrez-moi"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sì, mostrami"
-          }
-        }
-      }
-    },
     "Yesterday": {
       "localizations": {
         "de": {
@@ -55988,28 +55592,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sei arrivato"
-          }
-        }
-      }
-    },
-    "You have arrived at the main station. Continue to the questions.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sie sind am Hauptbahnhof angekommen. Weiter zu den Fragen."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Vous êtes arrivé(e) à la gare principale. Passez aux questions."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sei arrivato alla stazione centrale. Continua con le domande."
           }
         }
       }
@@ -57158,28 +56740,6 @@
         }
       }
     },
-    "Your trip": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ihre Reise"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Votre trajet"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Il tuo viaggio"
-          }
-        }
-      }
-    },
     "Your trip starts at %@. Where to?": {
       "localizations": {
         "de": {
@@ -57287,28 +56847,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sei a circa %1$@ da questa stazione."
-          }
-        }
-      }
-    },
-    "You’re on tram 9": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sie sind im Tram 9"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Vous êtes dans le tram 9"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sei sul tram 9"
           }
         }
       }
@@ -58345,6 +57883,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "arrivo %@"
+          }
+        }
+      }
+    },
+    "iOS translates operators’ messages about disruptions on your iPhone itself, without a tap, and the text of an event or of a place when you tap Translate. All of it under Apple’s own privacy policy.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Störungsmeldungen der Verkehrsbetriebe übersetzt iOS direkt auf dem iPhone, ohne Antippen, den Text eines Anlasses oder zu einem Ort nach dem Tippen auf «Übersetzen». Für alles gilt Apples eigene Datenschutzerklärung."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iOS traduit les messages de perturbation des entreprises de transport sur l’iPhone même, sans rien toucher, et le texte d’un événement ou sur un lieu quand vous touchez « Traduire ». Le tout selon la politique de confidentialité d’Apple."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iOS traduce gli avvisi di perturbazione delle imprese di trasporto direttamente sull’iPhone, senza alcun tocco, e il testo di un evento o su un luogo quando si tocca «Traduci». Il tutto secondo l’informativa sulla privacy di Apple."
           }
         }
       }

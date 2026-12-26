@@ -106,6 +106,9 @@ nonisolated struct LandTree: Sendable {
     private(set) var haste = 0.0
     /// How much there is of the fine strokes on rock: they go and come within half a second.
     private(set) var strokes: Float = 1
+    /// For films made frame by frame: where the eye comes past in the whole shot, on Mercator's map and metres above the sea. The land is then as fine from the first
+    /// frame to the last as the nearest of these places asks for, and never changes its shape: a level that gives way to the next shows on a cliff.
+    var path: [(x: Double, y: Double, sea: Double)] = []
     private var last = (x: 0.0, y: 0.0, time: -1.0)
     private var panDir = SIMD2<Double>.zero
 
@@ -196,6 +199,10 @@ nonisolated struct LandTree: Sendable {
         if strokes != fine { strokes += max(-0.04, min(0.04, fine - strokes)); moving = true }
         let off = max(0.25, error * strain), eye = frame.eye, anchor = frame.anchor
         let land = DatedSet.land.now, landTable = WorldIndex.app?.landTable(day: land.day, version: land.version)
+        let stands = path.map { SIMD3(($0.x - anchor.x) / anchor.metre, (anchor.y - $0.y) / anchor.metre, frame.up($0.sea)) }
+        @inline(__always) func nearEnough(_ box: Box, _ d: Double, _ next: Double) -> Bool {
+            stands.isEmpty ? d < next : stands.contains(where: { box.away($0) < next })
+        }
 
         // Fallback ancestor set when callers (unit tests) don't pass `LandStore.hasDescendant`.
         var fallbackAncestors: Set<TileKey>?
@@ -267,7 +274,7 @@ nonisolated struct LandTree: Sendable {
             p.place = SIMD4(Float(square.west - eye.x), Float(square.north - eye.y), Float(square.wide), Float(square.tall))
             let hang = max(0.5, Double(slot.steps.edge) * 1.5, (Double(slot.steps.most) + Double(childStep)) * 1.25, LandGrid.nominal(level) * 2.5)
             p.heights = SIMD4(Float((Double(slot.low) - frame.shift) * frame.order - eye.z), slot.range * Float(frame.order), Float(frame.order), Float(hang * frame.order))
-            let noDistanceMorph = level == Self.first || slot.aboveLevel != level - 1 || slots[LandGrid.parent(slot.key)] == nil
+            let noDistanceMorph = level == Self.first || !path.isEmpty || slot.aboveLevel != level - 1 || slots[LandGrid.parent(slot.key)] == nil
             p.morph = SIMD4(noDistanceMorph ? 1e9 : Float(mine * 0.7), Float(1 / (mine * 0.3)), Float(shown * shown * (3 - 2 * shown)), strokes)
             return (p, hang)
         }
@@ -388,7 +395,7 @@ nonisolated struct LandTree: Sendable {
                 let (x, y) = (q & 1, q >> 1)
                 let b = sq.box(frame, x == 0 ? 0 : 0.5, y == 0 ? 0 : waist, x == 0 ? 0.5 : 1, y == 0 ? waist : 1, 150, 4700)
                 let d = b.away(eye)
-                guard d < next, b.isSeen(frame, d) else { continue }
+                guard nearEnough(b, d, next), b.isSeen(frame, d) else { continue }
                 if child.level == LandSource.inside {
                     wishes.append(TileQueue.Wish(key: child, rank: landRank(Int(child.level), away: d, box: b, frame: frame)))
                 } else {
@@ -432,7 +439,7 @@ nonisolated struct LandTree: Sendable {
                 let cb = sq.box(frame, qx0, qy0, qx1, qy1, distLow, distHigh)
                 let cd = cb.away(eye)
                 let st: DrawState
-                if cd < next, childExists(child) {
+                if nearEnough(cb, cd, next), childExists(child) {
                     if let there = slots[child] {
                         let res = visitLoaded(there)
                         st = res.state
@@ -495,7 +502,7 @@ nonisolated struct LandTree: Sendable {
                 guard visBox.isSeen(frame, visBox.away(eye)) else { continue }
                 let b = sq.box(frame, qU0, qV0, qU1, qV1, distLow, distHigh), d = b.away(eye)
                 let st: DrawState
-                if level < Self.last, d < next, childExists(child) {
+                if level < Self.last, nearEnough(b, d, next), childExists(child) {
                     if let there = slots[child] {
                         let res = visitLoaded(there)
                         st = res.state
@@ -547,7 +554,7 @@ nonisolated struct LandTree: Sendable {
 
         // Slowly up, before there are too many, and more slowly down: it must not swing, and as the levels blend by distance nothing jumps.
         let before = strain, load = Double(triangles) / Double(isLight ? Budget.light.land : Self.most), least = Self.strain(haste: haste)
-        if load > 0.86 { strain = min(4, strain * (load > 0.95 ? 1.06 : 1.03)) } else if strain < least { strain = min(least, strain * 1.03) } else if load < 0.72, strain > least { strain = max(least, strain * 0.99) }
+        if !path.isEmpty { strain = 1 } else if load > 0.86 { strain = min(4, strain * (load > 0.95 ? 1.06 : 1.03)) } else if strain < least { strain = min(least, strain * 1.03) } else if load < 0.72, strain > least { strain = max(least, strain * 0.99) }
         // (it goes on when the map has stopped: at rest there is nothing left to change)
         if strain != before { moving = true }
     }

@@ -58,6 +58,10 @@ final class TreePart: WorldPart {
     /// Less while there are too many trees: first they are coarser from nearer on, then they are seen from less far.
     private(set) var fine = 1.0, thin = 1.0
     var limit = 24 << 20
+    /// For films made frame by frame: round from as near as one goes.
+    var isFilm = false
+    /// Four places at most that are kept clear of them, and how far round.
+    var bare: [(at: CLLocationCoordinate2D, metres: Double)] = []
     /// Tiles that are kept, whether they are seen or not: above it those not in the picture go.
     var most = 700
     /// For the tests: placing a tile's trees takes until this returns.
@@ -65,7 +69,7 @@ final class TreePart: WorldPart {
 
     func build(_ gpu: WorldGPU) async throws {
         self.gpu = gpu
-        async let meshes = Self.meshes()
+        async let meshes = Self.meshes(isFilm ? [TreeShape.film, TreeShape.near, TreeShape.near] : [TreeShape.near, TreeShape.middle, TreeShape.coarse])
         let l = try await gpu.library(GroundShader.source + TreeShader.source)
         async let near = gpu.pipeline(l, "treeVertex", "treeFragment"), far = gpu.pipeline(l, "treeFarVertex", "treeFragment")
         async let shade = gpu.pipeline(l, "treeShadeVertex", "treeShadeFragment", blend: .over)
@@ -76,9 +80,9 @@ final class TreePart: WorldPart {
         corners = gpu.device.makeBuffer(bytes: triangles, length: triangles.count * 2, options: .storageModeShared)
         guard shapes != nil, corners != nil else { throw CocoaError(.featureUnsupported) }
     }
-    @concurrent private nonisolated static func meshes() async -> ([TreeShape.Point], [UInt16], [(first: Int, count: Int, points: Int, each: Int)]) {
+    @concurrent private nonisolated static func meshes(_ kinds: [(sides: Int, rings: [Float], trunk: Int)]) async -> ([TreeShape.Point], [UInt16], [(first: Int, count: Int, points: Int, each: Int)]) {
         var points: [TreeShape.Point] = [], triangles: [UInt16] = [], spans: [(first: Int, count: Int, points: Int, each: Int)] = []
-        for m in [TreeShape.near, TreeShape.middle, TreeShape.coarse].map({ TreeShape.mesh(sides: $0.sides, at: $0.rings, trunk: $0.trunk) }) {
+        for m in kinds.map({ TreeShape.mesh(sides: $0.sides, at: $0.rings, trunk: $0.trunk) }) {
             spans.append((triangles.count, m.triangles.count, points.count, m.each))
             points += m.points
             triangles += m.triangles
@@ -92,6 +96,12 @@ final class TreePart: WorldPart {
     /// How many of a tile's trees there can be at a distance: they are sorted by how far each is seen.
     private static func count(_ s: Seen, _ reach: Double) -> Int { s.away >= reach ? 0 : min(s.grove.count, Int(Double(s.grove.count) * min(1, (1 - s.away / reach) / 0.7 + 0.02)) + 1) }
     private static func form(_ away: Double, _ fine: Double) -> Int { forms.firstIndex { away < $0 * fine } ?? forms.count }
+
+    private func bareNow(_ f: WorldFrame) -> (SIMD4<Float>, SIMD4<Float>, SIMD4<Float>, SIMD4<Float>) {
+        guard !bare.isEmpty else { return (.zero, .zero, .zero, .zero) }
+        let all = bare.map { b in let m = f.metres(b.at, height: 0) - f.eye; return SIMD4(Float(m.x), Float(m.y), Float(b.metres), 0) } + Array(repeating: .zero, count: 4)
+        return (all[0], all[1], all[2], all[3])
+    }
 
     func prepare(_ frame: WorldFrame, _ world: WorldContext) -> Bool {
         self.world = world
@@ -137,17 +147,20 @@ final class TreePart: WorldPart {
         }
         ease(&fine, sharp, Self.finest)
         ease(&thin, goal, top)
+        // (a film has the time to draw all of them, and none may come while it runs)
+        if isFilm { (fine, thin) = (Self.finest, 1) }
 
         if !seen.isEmpty, let room = gpu.ring.room(seen.count, of: TreeShader.Grove.self) {
-            let reach = full * thin, slack = land?.slack ?? 0
+            let clear = bareNow(frame), reach = full * thin, slack = land?.slack ?? 0
             for s in seen {
-                let n = Self.count(s, reach), g = s.grove, form = Self.form(s.away, fine)
+                let n = Self.count(s, reach), g = s.grove, form = isFilm ? (s.away < 400 ? 0 : 1) : Self.form(s.away, fine)
                 guard n > 0, g.slice != nil else { continue }
                 let shown = world.isCalm ? 1 : min(1, max(0, (frame.time - g.born) / 0.5)), t = min(1, max(0, (frame.time - g.placed) / LandTree.fade))
                 if shown < 1 || t < 1 { moving = true }
                 var u = TreeShader.Grove(place: s.place, heights: SIMD4(Float(frame.up(g.span.low) - frame.eye.z), Float((g.span.high - g.span.low) * frame.rise), Float(frame.rise), Float(reach)))
                 (u.shown, u.settled, u.slack) = (Float(shown * shown * (3 - 2 * shown)), Float(t * t * (3 - 2 * t)), Float(slack))
                 (u.points, u.each) = (UInt32(spans[form].points), UInt32(spans[form].each))
+                u.bare = clear
                 u.shade = Float(1 / (Self.forms[2] * fine))
                 room.values[draws.count] = u
                 draws.append(Draw(grove: g, uniform: room.offset + draws.count * MemoryLayout<TreeShader.Grove>.stride, count: n, form: form))
