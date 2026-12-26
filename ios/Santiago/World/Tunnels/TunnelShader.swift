@@ -22,7 +22,7 @@ enum TunnelShader {
         o.p = place.at(float3(c.x, c.y, c.z) * place.a);
         o.at = clipOf(w, o.p);
         // (in front of the land, however roughly that is known)
-        o.at.z *= 1 + 0.7 * orderOf(w) / max(length(o.p), 10.0);
+        o.at.z *= 1 + 0.7 * orderOf(w) * w.forward / max(length(o.p), 10.0);
         o.n = float3(c.nx, c.ny, c.nz) / 127;
         o.beside = c.beside * 0.01;
         o.high = isInside ? 100 : c.high * 0.1;
