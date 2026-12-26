@@ -36,7 +36,7 @@
   :root[data-look][data-theme="dark"] { --l-small: #E5E5E5; --l-glass: #151515; --l-panel: #151515; --l-glass-line: #A0A0A0; }
 }
 @media (prefers-reduced-transparency: reduce) {
-  :root[data-look] .look-menu.side { width: 232px; background: var(--l-page); }
+  :root[data-look] .look-menu.side { width: 252px; background: var(--l-page); }
   :root[data-look] .look-menu.side .on-photo { color: var(--l-ink); text-shadow: none; }
   :root[data-look] { --l-glass: #FFFFFF; --l-panel: #FFFFFF; }
   :root[data-look][data-theme="dark"] { --l-glass: #212121; --l-panel: #151515; }
@@ -48,7 +48,7 @@
   --bar-bg: var(--l-page); --bar-text: var(--l-ink); --bar-secondary: var(--l-small); --icon: var(--l-ink); --pressed: var(--l-chosen); --clear-bg: var(--l-small);
   --page-bg: var(--l-page); --sheet-bg: var(--l-page); --row-bg: var(--l-tile); --card: var(--l-tile); --glass: var(--l-glass); --hair: var(--l-line);
   --shadow: var(--l-glass-shadow);
-  --l-foot: calc(env(safe-area-inset-bottom, 0px) + 8px); --l-tabs: 62px; --l-side: 16px; --l-left: 0px; --content-left: 0px;
+  --l-foot: max(calc(env(safe-area-inset-bottom, 0px) - 10px), 10px); --l-tabs: 56px; --l-gap: 10px; --l-top: 6px; /* under the tabs, the tabs, up to the strip; the round buttons under the clock */ --l-side: 16px; --l-left: 0px; --content-left: 0px;
   --l-spring: cubic-bezier(.32,.72,0,1);
 }
 :root[data-look] .kj, :root[data-look][data-theme] .kj {
@@ -74,19 +74,19 @@
 :root[data-look] button:active { transition: opacity .1s; }
 :root[data-look] :is(.look-round, .look-card, .look-row, .look-tile, .look-menu-row, .look-dep, .look-stop, .look-strip button, .look-new):active { opacity: .6; }
 
-/* Edges: a soft end at the top and at the foot, short */
-:root[data-look] .look-edge { position: fixed; left: var(--l-left); right: 0; pointer-events: none; z-index: 18; }
+/* Edges, after the iPhone app's EdgeReach: what lies under the clock and the tabs sinks into the page's colour, and is sharp again
+   below the round buttons' middle and from the strip's middle up */
+:root[data-look] .look-edge { position: fixed; left: 0; right: 0; pointer-events: none; z-index: 18; -webkit-backdrop-filter: blur(5px); backdrop-filter: blur(5px); }
 :root[data-look] .look-edge.top {
   top: 0; height: calc(env(safe-area-inset-top, 0px) + 28px);
-  background: linear-gradient(var(--l-page), color-mix(in srgb, var(--l-page) 84%, transparent) 26%, color-mix(in srgb, var(--l-page) 50%, transparent) 52%, color-mix(in srgb, var(--l-page) 16%, transparent) 78%, var(--l-page-0));
+  background: linear-gradient(to top, color-mix(in srgb, var(--l-page) 0%, transparent) 0%, color-mix(in srgb, var(--l-page) 7%, transparent) 12.5%, color-mix(in srgb, var(--l-page) 24%, transparent) 25%, color-mix(in srgb, var(--l-page) 47%, transparent) 37.5%, color-mix(in srgb, var(--l-page) 68%, transparent) 50%, color-mix(in srgb, var(--l-page) 83%, transparent) 62.5%, color-mix(in srgb, var(--l-page) 86%, transparent) 75%, color-mix(in srgb, var(--l-page) 86%, transparent) 87.5%, color-mix(in srgb, var(--l-page) 86%, transparent) 100%);
+  -webkit-mask-image: linear-gradient(to top, rgba(0,0,0,0) 0%, rgba(0,0,0,0.08) 12.5%, rgba(0,0,0,0.28) 25%, rgba(0,0,0,0.54) 37.5%, rgba(0,0,0,0.79) 50%, rgba(0,0,0,0.96) 62.5%, rgba(0,0,0,1) 75%, rgba(0,0,0,1) 87.5%, rgba(0,0,0,1) 100%); mask-image: linear-gradient(to top, rgba(0,0,0,0) 0%, rgba(0,0,0,0.08) 12.5%, rgba(0,0,0,0.28) 25%, rgba(0,0,0,0.54) 37.5%, rgba(0,0,0,0.79) 50%, rgba(0,0,0,0.96) 62.5%, rgba(0,0,0,1) 75%, rgba(0,0,0,1) 87.5%, rgba(0,0,0,1) 100%);
 }
 :root[data-look] .look-edge.foot {
-  bottom: 0; height: calc(var(--l-foot) + var(--l-tabs) + 40px);
-  -webkit-backdrop-filter: blur(5px); backdrop-filter: blur(5px);
-  background: linear-gradient(var(--l-page-0), color-mix(in srgb, var(--l-page) 14%, transparent) 20%, color-mix(in srgb, var(--l-page) 46%, transparent) 42%, color-mix(in srgb, var(--l-page) 76%, transparent) 64%, color-mix(in srgb, var(--l-page) 88%, transparent));
-  -webkit-mask-image: linear-gradient(transparent, rgba(0,0,0,.5) 26%, #000 55%); mask-image: linear-gradient(transparent, rgba(0,0,0,.5) 26%, #000 55%);
+  bottom: 0; height: calc(var(--l-foot) + var(--l-tabs) + var(--l-gap) + 27px);
+  background: linear-gradient(color-mix(in srgb, var(--l-page) 0%, transparent) 0%, color-mix(in srgb, var(--l-page) 12%, transparent) 12.5%, color-mix(in srgb, var(--l-page) 40%, transparent) 25%, color-mix(in srgb, var(--l-page) 69%, transparent) 37.5%, color-mix(in srgb, var(--l-page) 86%, transparent) 50%, color-mix(in srgb, var(--l-page) 86%, transparent) 62.5%, color-mix(in srgb, var(--l-page) 86%, transparent) 75%, color-mix(in srgb, var(--l-page) 86%, transparent) 87.5%, color-mix(in srgb, var(--l-page) 86%, transparent) 100%);
+  -webkit-mask-image: linear-gradient(rgba(0,0,0,0) 0%, rgba(0,0,0,0.14) 12.5%, rgba(0,0,0,0.47) 25%, rgba(0,0,0,0.81) 37.5%, rgba(0,0,0,1) 50%, rgba(0,0,0,1) 62.5%, rgba(0,0,0,1) 75%, rgba(0,0,0,1) 87.5%, rgba(0,0,0,1) 100%); mask-image: linear-gradient(rgba(0,0,0,0) 0%, rgba(0,0,0,0.14) 12.5%, rgba(0,0,0,0.47) 25%, rgba(0,0,0,0.81) 37.5%, rgba(0,0,0,1) 50%, rgba(0,0,0,1) 62.5%, rgba(0,0,0,1) 75%, rgba(0,0,0,1) 87.5%, rgba(0,0,0,1) 100%);
 }
-:root[data-look][data-page="map"] .look-edge.top { opacity: .55; }
 :root[data-look][data-page="explore"] .look-edge.top { opacity: 0; }
 /* (the app's own strip under an iPhone's status bar: the edge above does its work) */
 :root[data-look] :is(.edge-shade, .edge-top) { display: none; }
@@ -99,33 +99,35 @@
 :root[data-look] .look-tab[aria-current] { color: var(--l-ink) !important; }
 :root[data-look] .look-tab[aria-current] .on { opacity: 1; }
 :root[data-look] .look-pill {
-  position: absolute; top: 8px; height: 46px; border-radius: 23px; background: var(--l-chosen);
+  position: absolute; top: 5px; height: 46px; border-radius: 23px; background: var(--l-chosen);
   left: calc(var(--at, 0) * 96px); right: calc((2 - var(--at, 0)) * 96px); transition: left .42s var(--l-spring), right .26s var(--l-spring);
 }
 :root[data-look] .look-tabs[data-way="back"] .look-pill { transition: left .26s var(--l-spring), right .42s var(--l-spring); }
 
 /* Strip */
 :root[data-look] .look-strip {
-  position: fixed; z-index: 19; left: var(--l-side); right: var(--l-side); bottom: calc(var(--l-foot) + var(--l-tabs) + 6px); height: 54px; border-radius: 27px;
+  position: fixed; z-index: 19; left: var(--l-side); right: var(--l-side); bottom: calc(var(--l-foot) + var(--l-tabs) + var(--l-gap)); height: 54px; border-radius: 27px;
   display: flex; align-items: center; margin-inline: auto; max-width: 480px;
 }
-:root[data-look] .look-strip-go { flex: 1; min-width: 0; height: 54px; border-radius: 27px; display: flex; align-items: center; gap: 13px; padding-inline-start: 15px !important; font-size: 20px !important; font-weight: 500 !important; letter-spacing: -.3px; }
-:root[data-look] .look-strip-from { width: 50px; height: 54px; border-radius: 27px; display: grid; place-items: center; margin-inline-end: 5px !important; }
+:root[data-look] .look-strip-go { flex: 1; min-width: 0; height: 54px; border-radius: 27px; display: flex; align-items: center; gap: 12px; padding-inline-start: 18px !important; font: 500 var(--type-20) !important; }
+:root[data-look] .look-strip-go .look-icon { width: 30px; height: 30px; margin: -3px -6px; } /* (the pin in it: 18 × 24) */
+:root[data-look] .look-strip-from { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; margin-inline-end: 6px !important; }
 
 /* Round buttons */
-:root[data-look] .look-menu-btn { position: fixed; z-index: 19; left: var(--l-side); top: calc(env(safe-area-inset-top, 0px) + 12px); }
+:root[data-look] .look-menu-btn { position: fixed; z-index: 19; left: var(--l-side); top: calc(env(safe-area-inset-top, 0px) + var(--l-top)); }
 :root[data-look] :is(.locate-btn, .north-btn, .look-layers-btn) { position: fixed; right: var(--l-side); z-index: 19; width: 48px; height: 48px; }
 :root[data-look] :is(.locate-btn, .north-btn) {
   background: var(--l-glass); -webkit-backdrop-filter: blur(22px); backdrop-filter: blur(22px);
   box-shadow: inset 0 0 0 .5px var(--l-glass-line), var(--l-glass-shadow);
 }
-:root[data-look] .locate-btn { top: calc(env(safe-area-inset-top, 0px) + 12px); }
-:root[data-look] .locate-btn svg { stroke-width: 1.7; }
-:root[data-look] .look-layers-btn { top: calc(env(safe-area-inset-top, 0px) + 70px); }
-:root[data-look] body .north-btn { top: calc(env(safe-area-inset-top, 0px) + 128px); }
+:root[data-look] .locate-btn { top: calc(env(safe-area-inset-top, 0px) + var(--l-top)); }
+:root[data-look] .locate-btn svg { width: 22px; height: 22px; stroke-width: 1.9; }
+:root[data-look] :is(.look-round, .look-strip, .look-menu-tools, .look-new, .look-menu-row.big) .look-icon { stroke-width: 1.9; }
+:root[data-look] .look-layers-btn { top: calc(env(safe-area-inset-top, 0px) + var(--l-top) + 58px); }
+:root[data-look] body .north-btn { top: calc(env(safe-area-inset-top, 0px) + var(--l-top) + 116px); }
 :root[data-look]:not([data-page="map"]):not([data-busy]) :is(.look-layers-btn, .north-btn), :root[data-look][data-page="explore"]:not([data-busy]) .locate-btn, :root[data-look][data-busy]:not([data-size="desktop"]) .look-layers { display: none; }
 :root[data-look] .menu { display: none; }
-:root[data-look] .look-layers { position: fixed; z-index: 21; right: calc(var(--l-side) + 58px); top: calc(env(safe-area-inset-top, 0px) + 70px); width: 252px; padding: 8px; border-radius: var(--corner-26); corner-shape: var(--corner); }
+:root[data-look] .look-layers { position: fixed; z-index: 21; right: calc(var(--l-side) + 58px); top: calc(env(safe-area-inset-top, 0px) + var(--l-top) + 58px); width: 252px; padding: 8px; border-radius: var(--corner-26); corner-shape: var(--corner); }
 :root[data-look] .look-layers[hidden] { display: none; }
 :root[data-look] .look-layers hr { border: 0; border-top: 1px solid var(--l-line); margin: 6px 12px; }
 :root[data-look] .look-layer { width: 100%; min-height: 48px; padding: 0 12px !important; display: flex; align-items: center; justify-content: space-between; gap: 12px; border-radius: var(--corner-18); corner-shape: var(--corner); }
@@ -143,9 +145,9 @@
 }
 :root[data-look] .look-page::-webkit-scrollbar { display: none; }
 :root[data-look][data-page="now"]:not([data-busy]) .look-now, :root[data-look][data-page="explore"]:not([data-busy]) .look-explore { opacity: 1; visibility: visible; transition: opacity .2s ease; }
-:root[data-look] .look-now-in { padding: calc(env(safe-area-inset-top, 0px) + 72px) 20px calc(var(--l-foot) + var(--l-tabs) + 88px); max-width: 880px; margin-inline: auto; }
-:root[data-look] .look-page h1 { font-size: 34px; line-height: 1.2; font-weight: 700; letter-spacing: -.6px; }
-:root[data-look] .look-now h1 { margin-bottom: 14px; }
+:root[data-look] .look-now-in { padding: calc(env(safe-area-inset-top, 0px) + var(--l-top) + 56px) 20px calc(var(--l-foot) + var(--l-tabs) + 88px); max-width: 880px; margin-inline: auto; }
+:root[data-look] .look-page h1 { font: 700 var(--type-34); letter-spacing: 0; }
+:root[data-look] .look-now h1 { margin-bottom: 12px; }
 :root[data-look] .look-cards { display: grid; gap: 10px; }
 :root[data-look] .look-card { width: 100%; min-height: 84px; padding: 16px 18px !important; border-radius: var(--corner-24); corner-shape: var(--corner); background: var(--l-tile) !important; display: flex; align-items: center; gap: 14px; }
 :root[data-look] .look-card-text { flex: 1; min-width: 0; display: grid; gap: 2px; }
@@ -196,7 +198,7 @@
 :root[data-look] .look-credits summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; }
 :root[data-look] .look-credits ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
 :root[data-look] .look-credits a { color: inherit; }
-:root[data-look] .look-list { padding: calc(env(safe-area-inset-top, 0px) + 72px) 20px calc(var(--l-foot) + var(--l-tabs) + 88px); }
+:root[data-look] .look-list { padding: calc(env(safe-area-inset-top, 0px) + var(--l-top) + 56px) 20px calc(var(--l-foot) + var(--l-tabs) + 88px); }
 :root[data-look] .look-back { display: flex; align-items: center; gap: 4px; min-height: 44px; color: var(--l-accent) !important; }
 :root[data-look] .look-ideas { display: grid; gap: 10px; margin-top: 14px; }
 :root[data-look] .look-list .far { flex: none; }
@@ -213,14 +215,16 @@
 :root[data-look] :is(.look-blur.more, .look-blur.most) { -webkit-mask-size: 100% 100%; mask-size: 100% 100%; } /* (the shape: src/shell/menu-veil.ts) */
 :root[data-look] .look-blur.more { -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
 :root[data-look] .look-blur.most { -webkit-backdrop-filter: blur(24px); backdrop-filter: blur(24px); }
-:root[data-look] .look-menu-in { position: relative; height: 100%; display: flex; flex-direction: column; max-width: 390px; opacity: 0; transform: translateX(-34px); transition: opacity .2s ease, transform .34s var(--l-spring); }
+/* (what the system's blur does as well on the iPhone: it lifts what lies under the words towards the page's colour) */
+:root[data-look] .look-menu:not(.side) :is(.look-blur.more, .look-blur.most)::after { content: ""; position: absolute; inset: 0; background: color-mix(in srgb, var(--l-page) 58%, transparent); }
+:root[data-look] .look-menu-in { position: relative; height: 100%; display: flex; flex-direction: column; max-width: 430px; opacity: 0; transform: translateX(-34px); transition: opacity .2s ease, transform .34s var(--l-spring); }
 :root[data-look] .look-menu.open .look-menu-in { opacity: 1; transform: none; }
-:root[data-look] .look-menu-words { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; padding: calc(env(safe-area-inset-top, 0px) + 44px) 26px 24px; }
-:root[data-look] .look-menu-words h2 { font-size: 15px; font-weight: 500; color: var(--l-small); margin: 22px 0 6px; }
+:root[data-look] .look-menu-words { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; padding: calc(env(safe-area-inset-top, 0px) + 38px) 26px 24px; }
+:root[data-look] .look-menu-words h2 { font: 500 var(--type-15); color: var(--l-small); margin: 24px 0 4px; }
 :root[data-look] .look-menu-row { display: flex; align-items: center; gap: 16px; min-height: 44px; padding-inline: 2px 14px !important; border-radius: var(--corner-14); corner-shape: var(--corner); }
 :root[data-look] .look-menu-row .look-icon { width: 28px; }
-:root[data-look] .look-menu-row.big { min-height: 50px; font-size: 20px !important; font-weight: 600 !important; letter-spacing: -.3px; }
-:root[data-look] .look-menu-foot { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 12px 20px calc(env(safe-area-inset-bottom, 0px) + 24px); }
+:root[data-look] .look-menu-row.big { min-height: 50px; font: 600 var(--type-20) !important; }
+:root[data-look] .look-menu-foot { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 12px 20px calc(max(env(safe-area-inset-bottom, 0px), 12px) + 4px); }
 :root[data-look] .look-new { height: 50px; padding: 0 24px !important; border-radius: 25px; display: flex; align-items: center; gap: 9px; background: var(--l-accent) !important; color: var(--l-on-accent) !important; font-weight: 600 !important; white-space: nowrap; }
 :root[data-look] .look-menu-tools { display: flex; border-radius: 25px; padding: 0 5px; }
 :root[data-look] .look-menu-tools button { width: 46px; height: 50px; border-radius: 23px; display: grid; place-items: center; }
@@ -231,15 +235,34 @@
 :root[data-look] .look-menu.side { inset: 0 auto 0 0; width: 380px; z-index: 18; visibility: visible; pointer-events: none; transition: none; }
 :root[data-look] .look-menu.side .look-blur { opacity: 1; }
 :root[data-look] .look-menu.side .look-blur.soft { display: none; }
-:root[data-look] .look-menu.side .look-menu-in { width: 232px; opacity: 1; transform: none; }
+:root[data-look] .look-menu.side .look-menu-in { width: 252px; opacity: 1; transform: none; }
 :root[data-look] .look-menu.side button { pointer-events: auto; }
-:root[data-look] .look-menu.side .look-menu-words { padding: 76px 0 20px 14px; }
-:root[data-look] .look-menu.side .look-menu-row { width: 206px; padding-inline: 8px !important; gap: 14px; }
+:root[data-look] .look-menu.side .look-menu-words { padding: 76px 0 36px 14px; -webkit-mask-image: linear-gradient(transparent 58px, #000 78px, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(transparent 58px, #000 78px, #000 calc(100% - 36px), transparent); }
+:root[data-look] .look-menu.side .look-menu-row { width: 222px; padding-inline: 8px !important; gap: 14px; }
 :root[data-look] .look-menu.side .look-menu-row:hover { background: var(--l-fill-soft); }
 :root[data-look] .look-menu.side .look-menu-row[aria-current] { background: var(--l-fill); }
 :root[data-look] .look-menu.side .look-menu-row[aria-current] .on { display: block; }
 :root[data-look] .look-menu.side h2 { margin-left: 10px; color: inherit; opacity: .7; }
-:root[data-look] .look-menu.side .look-menu-foot { flex-direction: column; align-items: flex-start; gap: 10px; padding: 12px 20px 18px; }
+:root[data-look] .look-menu.side .look-menu-foot { padding: 12px 0 18px 12px; }
+:root[data-look] .look-menu:not(.side) .look-menu-tools .look-plus, :root[data-look] .look-menu.side :is(.look-new, .look-menu-tools .look-menu-search) { display: none; }
+:root[data-look] .look-menu.side .look-menu-tools { padding: 0 3px; }
+:root[data-look] .look-menu.side .look-menu-tools button { transition: width .3s var(--l-spring) .15s, opacity .1s; }
+/* The plus: under the mouse it grows to the right into "New trip", and goes back a moment after the mouse has left */
+:root[data-look] .look-menu.side .look-menu-tools .look-plus { position: relative; display: block; overflow: hidden; transition: width .3s var(--l-spring) .15s, color .2s ease .15s; }
+:root[data-look] .look-plus::before { content: ""; position: absolute; inset: 3px 0; border-radius: 22px; background: var(--l-accent); opacity: 0; transition: opacity .2s ease .15s; }
+:root[data-look] .look-plus .look-icon { position: absolute; left: 11px; top: 13px; }
+:root[data-look] .look-plus span { position: absolute; left: 38px; top: 15px; font: 600 var(--type-15); white-space: nowrap; opacity: 0; transform: translateX(-10px); transition: opacity .16s ease .15s, transform .3s var(--l-spring) .15s; }
+:root[data-look] .look-menu.side .look-plus:focus-visible { outline-offset: -3px; border-radius: 25px; }
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  :root[data-look] .look-menu.side .look-plus:is(:hover, :focus-visible) { width: calc(var(--word, 60px) + 51px); }
+  :root[data-look] .look-menu.side .look-menu-tools:has(.look-plus:is(:hover, :focus-visible)) button:not(.look-plus) { width: 36px; }
+  :root[data-look] .look-menu.side .look-menu-tools:has(.look-plus:is(:hover, :focus-visible)) :is(button, .look-plus, .look-plus::before, .look-plus span) { transition-delay: 0s; }
+  :root[data-look] .look-plus:is(:hover, :focus-visible) span { opacity: 1; transform: none; transition: opacity .22s ease .08s, transform .3s var(--l-spring); }
+}
+@media (hover: hover) {
+  :root[data-look] .look-menu.side .look-plus:is(:hover, :focus-visible) { color: var(--l-on-accent); transition-delay: 0s; }
+  :root[data-look] .look-plus:is(:hover, :focus-visible)::before { opacity: 1; transition-delay: 0s; }
+}
 :root[data-look][data-sidebar="open"] .look-menu-btn.on-photo, :root[data-look] .look-menu.side .on-photo, :root[data-look][data-map-view="satellite"]:not([data-page="explore"]) .look-menu.side .look-menu-words > *, :root[data-look][data-sidebar="open"][data-map-view="satellite"]:not([data-page="explore"]) .look-menu-btn { color: #FFFFFF; text-shadow: 0 0 14px rgba(0,0,0,.6); }
 :root[data-look][data-sidebar="folded"] .look-menu.side :is(.look-blur, .look-menu-in) { opacity: 0; visibility: hidden; }
 :root[data-look][data-sidebar="folded"] .look-menu.side .look-menu-in { transform: translateX(-34px); }
@@ -265,13 +288,21 @@
 :root[data-look] body > .map-foot { bottom: calc(var(--l-foot) + var(--l-tabs) + 68px); left: 14px; }
 :root[data-look][data-busy] body > .map-foot { bottom: calc(env(safe-area-inset-bottom, 0px) + 6px); }
 
+/* What is said for a moment: the iPhone's bar in petrol, over the strip */
+:root[data-look] body > #toast.toast {
+  top: auto; bottom: calc(var(--l-foot) + var(--l-tabs) + var(--l-gap) + 64px); left: 16px; right: 16px; width: fit-content; max-width: min(480px, calc(100% - 32px)); margin-inline: auto; transform: translateY(12px);
+  display: flex; align-items: center; gap: 10px; padding: 13px 16px; border-radius: var(--corner-22); corner-shape: var(--corner); background: var(--l-accent); color: var(--l-on-accent); font: 500 var(--type-15); text-align: start; box-shadow: none;
+}
+:root[data-look] body > #toast.toast.show { transform: none; }
+:root[data-look] body.searching > #toast.toast { bottom: calc(env(safe-area-inset-bottom, 0px) + 16px); }
+:root[data-look] .toast-act { color: inherit; min-width: 44px; min-height: 44px; margin: -12px -8px -12px auto; flex: none; }
 @media (min-width: 700px) {
   :root[data-look] .look-cards { grid-template-columns: 1fr 1fr; }
   :root[data-look] .look-ideas { grid-template-columns: 1fr 1fr; }
   :root[data-look] body.plan-open:not(.searching) .trip { margin-right: 0; }
 }
 /* The desktop: the sidebar, then one row (strip, where I am, layers; the compass beside it) that stands still between Now and the Map, and what is open below it */
-:root[data-look][data-sidebar="open"] { --content-left: 232px; }
+:root[data-look][data-sidebar="open"] { --content-left: 252px; }
 :root[data-look][data-sidebar="folded"] { --content-left: 76px; }
 @media (min-width: 1000px) {
   :root[data-look], :root[data-look][data-theme] { --l-row: 14px; --l-row-h: 54px; --l-below: 78px; --l-column: 420px; }
@@ -296,7 +327,8 @@
   :root[data-look] .north-btn[hidden], :root[data-look][data-page="explore"]:not([data-busy]) :is(.look-layers-btn, .north-btn, .locate-btn) { display: none; }
   :root[data-look][data-busy] .look-layers { left: calc(var(--content-left) + var(--l-column) + 74px); }
   :root[data-look] .look-page.look-now { left: var(--content-left); right: auto; top: var(--l-below); bottom: 14px; width: var(--l-column); border-radius: var(--corner-28); corner-shape: var(--corner); background: var(--l-panel); -webkit-backdrop-filter: blur(22px); backdrop-filter: blur(22px); box-shadow: inset 0 0 0 .5px var(--l-glass-line), var(--l-glass-shadow); }
-  :root[data-look] .look-now-in { padding: 20px 20px 24px; }
+  :root[data-look] .look-now-in { padding: 20px 20px 40px; }
+  :root[data-look] .look-now::after { content: ""; display: block; position: sticky; bottom: 0; height: 64px; margin-top: -64px; pointer-events: none; background: linear-gradient(var(--l-page-0), color-mix(in srgb, var(--l-page) 16%, transparent) 25%, color-mix(in srgb, var(--l-page) 50%, transparent) 50%, color-mix(in srgb, var(--l-page) 84%, transparent) 75%, var(--l-page)); }
   :root[data-look] .look-cards { grid-template-columns: 1fr; }
   :root[data-look] .look-cover { height: calc(100dvh - 190px); max-height: none; }
   :root[data-look] .look-cover-text { left: calc(var(--content-left) + 32px); }
@@ -306,6 +338,7 @@
   :root[data-look] :is(.look-credits, .look-list) { padding: 32px 32px 48px calc(var(--content-left) + 32px); }
   :root[data-look] .look-list { padding-top: 88px; }
   :root[data-look] .look-ideas { grid-template-columns: repeat(3, 1fr); }
+  :root[data-look] body > #toast.toast { bottom: 26px; left: calc(var(--content-left) + 12px); right: auto; max-width: calc(var(--l-column) - 24px); }
   /* the app's sheets stand where the column of Now does */
   :root[data-look] .search-wrap { left: var(--content-left); width: var(--l-column); top: var(--l-row); }
   :root[data-look] body.searching::before { inset: 0 auto 14px var(--content-left); top: var(--l-below); width: var(--l-column); border-radius: var(--corner-28); corner-shape: var(--corner); box-shadow: var(--l-glass-shadow); }
@@ -315,4 +348,5 @@
 }
 @media (prefers-reduced-motion: reduce) {
   :root[data-look] :is(.look-shell, .look-menu, .look-shell *, .look-menu *) { transition: none !important; animation: none !important; }
+  :root[data-look] .look-shell .look-plus::before { transition: opacity .2s ease !important; }
 }
