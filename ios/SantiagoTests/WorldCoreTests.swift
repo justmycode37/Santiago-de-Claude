@@ -68,6 +68,15 @@ struct WorldFrameTests {
         #expect(sees(0, 0) && sees(0, 1000))
         #expect(!sees(600, 0) && !sees(-600, 0) && !sees(0, -900) && !sees(0, -3000))
         #expect(f.sees(low: SIMD3(-5000, -5000, 0), high: SIMD3(5000, 5000, 10)))
+        // A small box at the middle is wholly inside; a box straddling the frustum edge is seen but not fullySeen.
+        #expect(f.fullySees(low: SIMD3(-10, -10, 0), high: SIMD3(10, 10, 20)))
+        #expect(!f.fullySees(low: SIMD3(-5000, -5000, 0), high: SIMD3(5000, 5000, 10)))
+        #expect(!f.fullySees(low: SIMD3(590, -10, 0), high: SIMD3(610, 10, 20)))
+        // `withRaised` matches constructing a lifted `WorldFrame` directly without repeating the matrix inverse.
+        let lifted = f.withRaised(25), direct = WorldFrame(camera(pitch: 60, bearing: 0), anchor: LocalFrame(zurich), shift: 0, raised: 25)
+        #expect(lifted.eye == direct.eye && lifted.look == direct.look)
+        #expect(lifted.sees(low: SIMD3(-10, -10, 0), high: SIMD3(10, 10, 20)) == direct.sees(low: SIMD3(-10, -10, 0), high: SIMD3(10, 10, 20)))
+        #expect(lifted.sees(low: SIMD3(600, 0, 0), high: SIMD3(620, 20, 20)) == direct.sees(low: SIMD3(600, 0, 0), high: SIMD3(620, 20, 20)))
     }
 
     @Test func heightsGrowWithTheTilt() {

@@ -38,6 +38,13 @@ import Testing
         at.storeBytes(of: GroundShader.Head(plain: dark ? Self.night : Self.plain, near: 100, finest: 0, high: high, ends: SIMD4(-1e6, -1e6, 1e6, 1e6)), as: GroundShader.Head.self)
         (at + head).storeBytes(of: GroundShader.Level(eye: SIMD2(0.5, 0.5 + 100.5 / 64), scale: 1 / 64), as: GroundShader.Level.self)
         (at + table).storeBytes(of: UInt32(255 << 16 | GroundPages.first << 8 | 1), as: UInt32.self)
+        let tableDesc = MTLTextureDescriptor()
+        (tableDesc.textureType, tableDesc.pixelFormat, tableDesc.width, tableDesc.height, tableDesc.arrayLength, tableDesc.usage, tableDesc.storageMode) = (.type2DArray, .r32Uint, GroundPages.window, GroundPages.window, GroundPages.levels, .shaderRead, .shared)
+        let tableTex = try #require(device.makeTexture(descriptor: tableDesc))
+        let rowBytes = GroundPages.window * 4, sliceBytes = GroundPages.window * rowBytes
+        for s in 0..<GroundPages.levels {
+            tableTex.replace(region: MTLRegionMake2D(0, 0, GroundPages.window, GroundPages.window), mipmapLevel: 0, slice: s, withBytes: at + table + s * sliceBytes, bytesPerRow: rowBytes, bytesPerImage: sliceBytes)
+        }
 
         // The land: 32 m wide, 20 m high within one metre, or 20 m of flat land.
         var w = WorldUniforms(), place = LandPlace()
@@ -70,6 +77,7 @@ import Testing
         e.setFragmentBuffer(g, offset: 0, index: 1)
         e.setFragmentTexture(pages, index: 0)
         e.setFragmentTexture(FlatSight(gpu).texture, index: 1)
+        e.setFragmentTexture(tableTex, index: 2)
         e.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
         e.endEncoding()
         await withCheckedContinuation { done in c.addCompletedHandler { _ in done.resume() }; c.commit() }

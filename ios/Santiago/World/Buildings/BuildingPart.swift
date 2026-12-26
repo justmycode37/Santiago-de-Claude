@@ -51,6 +51,9 @@ final class BuildingPart: WorldPart {
     /// `low`: how much of their height the houses still lack.
     private struct Draw { var cell: StandingCell, level: BuildingLevel, shown: Float, low: Float = 0 }
     private var draws: [Draw] = []
+    /// Reusable scratch buffers so steady frames allocate nothing in `choose`.
+    private var seenScratch: [(away: Double, triangles: SIMD4<Int32>)] = []
+    private var nearScratch: [Double] = []
 
     func prepare(_ frame: WorldFrame, _ world: WorldContext) -> Bool {
         self.world = world
@@ -133,19 +136,20 @@ final class BuildingPart: WorldPart {
         let isOn = frame.zoom >= BuildingChoice.zoom, limits = world.lean ? BuildingChoice.Limits.lean : BuildingChoice.Limits()
         let reach = limits.reach * world.quality.radius
         let isLoading = world.feed.isBusy
-        var seen: [(away: Double, triangles: SIMD4<Int32>)] = [], near: [Double] = []
+        seenScratch.removeAll(keepingCapacity: true)
+        nearScratch.removeAll(keepingCapacity: true)
         for c in store.cells.values {
             let box = c.box(frame)
             c.away = simd_distance(simd_clamp(frame.eye, box.low, box.high), frame.eye)
             // (also those that are left out for being too many: there may be room for them again)
             guard frame.sees(low: box.low, high: box.high) else { continue }
-            if c.away <= reach { near.append(c.away) }
-            if !c.fade.isGone(now) { seen.append((c.away, c.triangles)) }
+            if c.away <= reach { nearScratch.append(c.away) }
+            if !c.fade.isGone(now) { seenScratch.append((c.away, c.triangles)) }
         }
-        crowd = BuildingDetail.within(near, most: max(80, world.quality.calls - world.calls - reserve), now: crowd)
+        crowd = BuildingDetail.within(&nearScratch, most: max(80, world.quality.calls - world.calls - reserve), now: crowd)
         // (the land and the landmarks are counted by now; the trees come after)
         let most = max(100_000, min(Budget.triangles.buildings, Budget.triangles.all - Budget.triangles.trees - world.triangles))
-        tight = BuildingDetail.tight(seen, focal: frame.focal, most: most, now: tight)
+        tight = BuildingDetail.tight(seenScratch, focal: frame.focal, most: most, now: tight)
         for c in store.cells.values {
             let stands = c.fade.level != nil
             // (what is there stays a little longer than what is not there comes)

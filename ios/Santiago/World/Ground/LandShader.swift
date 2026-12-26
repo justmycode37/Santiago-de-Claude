@@ -15,9 +15,10 @@ nonisolated enum LandShader {
     };
     struct LandPoint { LandOut out; float cut [[clip_distance]] [2]; };
 
-    vertex LandPoint landVertex(uint id [[vertex_id]], constant World& w [[buffer(0)]], constant LandPlace& t [[buffer(2)]], const device LandVertex* points [[buffer(3)]]) {
+    inline LandOut landOut(uint id, constant World& w, constant LandPlace& t, const device LandVertex* points, thread float2& frac) {
         const device LandVertex& v = points[id];
         float2 f = float2(v.x & 0x7fff, v.y) / 32767;
+        frac = f;
         float3 p = float3(t.place.x + f.x * t.place.z, t.place.y - f.y * t.place.w, t.heights.x + float(v.h) / 65535 * t.heights.y);
         float away = length(p);
         float m = 1 - (1 - saturate((away - t.morph.x) * t.morph.y)) * t.morph.z;
@@ -25,13 +26,25 @@ nonisolated enum LandShader {
         if (v.x & 0x8000) p.z -= t.heights.w;
         float bent = max(0.0, away - \(LandCurve.begin));
         p.z -= bent * bent * \(1 / (2 * LandCurve.radius));
-        LandPoint all;
-        thread LandOut& o = all.out;
+        LandOut o;
         o.p = p;
         o.skirt = v.x & 0x8000 ? 1 : 0;
         o.fine = t.morph.w;
         o.at = clipOf(w, p);
         o.lean = mix(float2(v.lean), float2(v.above), m) / 127 * t.heights.z;
+        return o;
+    }
+
+    /// Clip-free fast path for uncut terrain tiles (~90% of tiles, avoids hardware clip-distance overhead).
+    vertex LandOut landVertex(uint id [[vertex_id]], constant World& w [[buffer(0)]], constant LandPlace& t [[buffer(2)]], const device LandVertex* points [[buffer(3)]]) {
+        float2 f;
+        return landOut(id, w, t, points, f);
+    }
+
+    vertex LandPoint landCutVertex(uint id [[vertex_id]], constant World& w [[buffer(0)]], constant LandPlace& t [[buffer(2)]], const device LandVertex* points [[buffer(3)]]) {
+        float2 f;
+        LandPoint all;
+        all.out = landOut(id, w, t, points, f);
         float2 cut = t.cut.x < 0 ? float2(1) : (f - t.cut.xy) * t.cut.zw;
         all.cut[0] = cut.x;
         all.cut[1] = cut.y;
@@ -76,13 +89,14 @@ nonisolated enum LandShader {
     // What the slopes do to a colour of the ground. Flat land keeps it exactly, so the flat map goes over into the world unseen.
     inline float3 landShaded(constant World& w, float3 ground, float3 up, float away) {
         // (from afar slopes look flat, as the light falls on them: it is as if they were steeper, the way maps of small scale are shaded)
-        up = normalize(float3(up.xy * (1 + (w.satellite > 0 ? 0.3 : 1.6) * smoothstep(12000.0, 90000.0, away)), up.z));
+        float boost = 1 + (w.satellite > 0 ? 0.3 : 1.6) * smoothstep(12000.0, 90000.0, away);
+        up = normalize(float3(up.xy * boost, up.z));
         float steep = 1 - up.z, strength = (w.satellite > 0 ? 0.35 : 1) * w.rise;
         if (w.dark > 0 && w.satellite == 0) {
             // On black there is no shade to draw with, so here the light draws: slopes that look to the sun rise to the grey of the roofs, the steeper the lighter, ice a step more;
             // those that look away stay near the black of the plain, and cliffs stand out on any side.
             float side = dot(up.xy, normalize(w.sun.xy)), ice = saturate((ground.b - ground.r) * 14 - 0.2);
-            float lift = (1 - exp(-(2.9 * max(0.0, side + 0.12 * length(up.xy)) + 1.1 * steep))) * mix(0.18, 0.26, ice) * strength;
+            float lift = (1 - exp(-(2.9 * max(0.0, side + 0.12 * length(up.xy)) + 1.1 * steep))) * strength * mix(0.18, 0.26, ice);
             float3 tint = mix(float3(1), ground / max(0.02, dot(ground, float3(0.3, 0.59, 0.11))), 0.28);
             return ground * (1 - 0.4 * saturate(-side * 1.6) * strength) + lift * tint;
         }
@@ -93,36 +107,48 @@ nonisolated enum LandShader {
         if (w.dark == 0 && w.satellite == 0) ground *= 1 - w.rise * (0.022 + 0.028 * smoothstep(0.0, 0.012, steep));
         float3 cold = w.dark > 0 ? float3(0.36, 0.365, 0.375) : float3(0.6, 0.61, 0.62);
         // (near by it is a wall among houses, not a mountain: lighter, and as grey as they are)
-        float house = 1 - smoothstep(600.0, 4000.0, away);
-        cold = mix(cold, w.dark > 0 ? float3(0.55) : float3(0.75, 0.755, 0.76), house);
+        cold = mix(cold, w.dark > 0 ? float3(0.55) : float3(0.75, 0.755, 0.76), 1 - smoothstep(600.0, 4000.0, away));
         float3 c = mix(ground, ground * cold, min(1.0, shade * (w.dark > 0 ? 1.3 : 1)));
         return mix(c, w.dark > 0 ? float3(0.46, 0.47, 0.485) : float3(1), min(0.85, glow * (w.dark > 0 ? 1.1 : 0.8) + (w.dark > 0 ? steep * 0.22 * strength : 0)));
     }
 
-    fragment float4 landFragment(LandOut in [[stage_in]], constant World& w [[buffer(0)]], const device Ground& g [[buffer(1)]], texture2d_array<float> pages [[texture(0)]], texture2d<float> sight [[texture(1)]]) {
+    fragment float4 landFragment(LandOut in [[stage_in]], constant World& w [[buffer(0)]], constant Ground& g [[buffer(1)]], texture2d_array<float> pages [[texture(0)]], texture2d<float> sight [[texture(1)]], texture2d_array<uint> tableTex [[texture(2)]]) {
         float3 up = float3(in.lean, sqrt(max(0.0, 1 - dot(in.lean, in.lean))));
-        float away = length(in.p), near = 1 - smoothstep(400.0, 900.0, away), wall = (1 - smoothstep(0.34, 0.72, up.z)) * w.rise;
+        float away = length(in.p), near = 1 - smoothstep(400.0, 900.0, away);
+        float wall = (1 - smoothstep(0.34, 0.72, up.z)) * w.rise;
+        float3 dpx = dfdx(in.p), dpy = dfdy(in.p);
         // (at the top and the foot of a wall `lean` is half that of the flat land beside it, and a kerb there ran down the wall in zigzags: near by the triangle's own slope counts too,
         // but not on a tile's skirt, which has the ground's colour to hide a gap)
-        float3 face = cross(dfdx(in.p), dfdy(in.p));
-        float edge = w.satellite > 0 || in.skirt > 1e-4 ? 0 : near * (1 - smoothstep(0.2, 0.5, abs(face.z) / max(1e-12, length(face)))) * w.rise;
-        // (the picture is from above: on a wall every line of it would be a stripe from the top to the foot)
-        float4 ground = groundPicture(g, pages, sight, in.p, 1 + 23 * max(wall, edge));
+        float edge = 0;
+        if (w.satellite == 0 && in.skirt <= 1e-4 && near > 0) {
+            float3 face = cross(dpx, dpy);
+            edge = near * (1 - smoothstep(0.2, 0.5, abs(face.z) / max(1e-12, length(face)))) * w.rise;
+        }
+        float4 ground;
+        // Sheer rock walls (`wall >= 1`) replace the ground picture completely and are never water: skip texture sampling when the whole SIMDgroup is sheer rock.
+        if (w.satellite == 0 && simd_all(wall >= 1)) {
+            ground = float4(0);
+        } else {
+            // (the picture is from above: on a wall every line of it would be a stripe from the top to the foot)
+            ground = groundPictureFast(g, pages, sight, tableTex, in.p, away, dpx.xy, dpy.xy, 1 + 23 * max(wall, edge));
+        }
         // (a weir is steep, too, and stays water; a wall by the water does not mirror the sky)
         wall = max(wall, edge * (1 - ground.a));
         ground.a *= 1 - wall;
-        float pixel = max(length(dfdx(in.p)), length(dfdy(in.p)));
-        if (wall > 0 && w.satellite == 0) {
-            float3 rock = w.dark > 0 ? float3(0.165, 0.168, 0.172) : float3(0.955, 0.958, 0.962);
-            // (a wall by a railway is no rock: near by it has the tone of the ground. In the dark halfway, or a cliff would be as black as the plain)
-            rock = mix(rock, g.plain.rgb, w.dark > 0 ? 0.5 * near : near);
-            if (pixel < 34 * 0.12) {
-                float3 at = float3(groundMetres(g, in.p), (in.p.z + g.high) / max(0.05, w.rise));
-                float2 to = abs(up.xy) / max(1e-3, abs(up.x) + abs(up.y));
-                float strokes = rockStrokes(at, saturate((to - 0.25) * 2), pixel, in.fine);
-                rock = w.dark > 0 ? rock + 0.036 * strokes : rock * (1 - 0.1 * strokes);
+        if (w.satellite == 0 && simd_any(wall > 0)) {
+            if (wall > 0) {
+                float3 rock = w.dark > 0 ? float3(0.165, 0.168, 0.172) : float3(0.955, 0.958, 0.962);
+                // (a wall by a railway is no rock: near by it has the tone of the ground. In the dark halfway, or a cliff would be as black as the plain)
+                rock = mix(rock, g.plain.rgb, w.dark > 0 ? 0.5 * near : near);
+                float pixel = max(length(dpx), length(dpy));
+                if (pixel < 34 * 0.12) {
+                    float3 at = float3(groundMetresFast(g, in.p), (in.p.z + g.high) / max(0.05, w.rise));
+                    float2 to = abs(up.xy) / max(1e-3, abs(up.x) + abs(up.y));
+                    float strokes = rockStrokes(at, saturate((to - 0.25) * 2), pixel, in.fine);
+                    rock = w.dark > 0 ? rock + 0.036 * strokes : rock * (1 - 0.1 * strokes);
+                }
+                ground.rgb = mix(ground.rgb, rock, wall);
             }
-            ground.rgb = mix(ground.rgb, rock, wall);
         }
         // (water is level: what rough land there is under it, or how a bank runs out in it, is not to be seen)
         float3 c = landShaded(w, ground.rgb, normalize(mix(up, float3(0, 0, 1), ground.a)), away);
@@ -131,7 +157,7 @@ nonisolated enum LandShader {
             float look = saturate(-in.p.z / away);
             c = mix(c, w.sky.rgb, ground.a * (w.dark > 0 ? 0.35 : 0.6) * pow(1 - look, 3.0));
         }
-        return float4(mix(w.haze.rgb, hazed(w, c, in.p), groundThere(g, in.p)), 1);
+        return float4(mix(w.haze.rgb, hazed(w, c, in.p), groundThereFast(g, in.p)), 1);
     }
     """
 }

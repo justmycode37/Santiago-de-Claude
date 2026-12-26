@@ -97,7 +97,12 @@ final class LandmarkPart: WorldPart {
             let best = level(s, model.file, frame)
             if model.meshes[best] == nil { load(s, best, world) }
             // The wanted level, or for now the nearest to it that is there.
-            guard let l = model.meshes.indices.filter({ model.meshes[$0] != nil }).min(by: { abs($0 - best) < abs($1 - best) }) else { continue }
+            var found: Int? = nil, bestDist = Int.max
+            for idx in model.meshes.indices where model.meshes[idx] != nil {
+                let d = abs(idx - best)
+                if d < bestDist { bestDist = d; found = idx }
+            }
+            guard let l = found else { continue }
             if !stands {
                 // At once, not in a fade: it takes the plain one's place in this very frame.
                 s.fade = BuildingFade(at: Self.name(l))

@@ -68,6 +68,10 @@ nonisolated struct WorldFrame: Sendable {
     let time: Double, step: Double
 
     private let rows: (x: SIMD3<Double>, y: SIMD3<Double>, w: SIMD3<Double>)
+    /// Precomputed frustum planes (`p`, `|p|`, and `dot(p, eye) + near`) so `sees`/`fullySees` run branch-free dot products without per-box plane math.
+    private let p0: SIMD3<Double>, p1: SIMD3<Double>, p2: SIMD3<Double>, p3: SIMD3<Double>, p4: SIMD3<Double>
+    private let ap0: SIMD3<Double>, ap1: SIMD3<Double>, ap2: SIMD3<Double>, ap3: SIMD3<Double>, ap4: SIMD3<Double>
+    private let d0: Double, d1: Double, d2: Double, d3: Double, d4: Double
 
     /// Nothing nearer than this is drawn, metres.
     static let near = 1.0
@@ -104,10 +108,29 @@ nonisolated struct WorldFrame: Sendable {
         eye = SIMD3(from.x, from.y, from.z + raised)
         look = simd_normalize(rows.w)
         clip = simd_float4x4(rows: [SIMD4(SIMD3<Float>(rows.x), 0), SIMD4(SIMD3<Float>(rows.y), 0), SIMD4(0, 0, 0, Float(Self.near)), SIMD4(SIMD3<Float>(rows.w), 0)])
+        p0 = rows.w; p1 = rows.w + rows.x; p2 = rows.w - rows.x; p3 = rows.w + rows.y; p4 = rows.w - rows.y
+        ap0 = simd_abs(p0); ap1 = simd_abs(p1); ap2 = simd_abs(p2); ap3 = simd_abs(p3); ap4 = simd_abs(p4)
+        d0 = simd_dot(p0, eye) + Self.near; d1 = simd_dot(p1, eye); d2 = simd_dot(p2, eye); d3 = simd_dot(p3, eye); d4 = simd_dot(p4, eye)
         middle = camera.middle
         (zoom, pitch, bearing, size, self.scale) = (camera.zoom, camera.pitch, camera.bearing, camera.size, scale)
         focal = Double(camera.size.height) / 2 / tan(camera.fieldOfView * .pi / 360)
         (self.time, self.step) = (time, step)
+    }
+
+    /// Copy with a lifted eye height without repeating the 3×3 matrix inversion.
+    func withRaised(_ raised: Double) -> WorldFrame {
+        guard raised != 0 else { return self }
+        return WorldFrame(copying: self, eye: SIMD3(eye.x, eye.y, eye.z + raised))
+    }
+
+    private init(copying o: WorldFrame, eye: SIMD3<Double>) {
+        anchor = o.anchor; middle = o.middle; shift = o.shift; rise = o.rise
+        self.eye = eye; look = o.look; clip = o.clip
+        zoom = o.zoom; pitch = o.pitch; bearing = o.bearing; size = o.size; scale = o.scale; focal = o.focal
+        time = o.time; step = o.step; rows = o.rows
+        p0 = o.p0; p1 = o.p1; p2 = o.p2; p3 = o.p3; p4 = o.p4
+        ap0 = o.ap0; ap1 = o.ap1; ap2 = o.ap2; ap3 = o.ap3; ap4 = o.ap4
+        d0 = simd_dot(p0, eye) + Self.near; d1 = simd_dot(p1, eye); d2 = simd_dot(p2, eye); d3 = simd_dot(p3, eye); d4 = simd_dot(p4, eye)
     }
 
     // MARK: For the graphics chip
@@ -138,10 +161,23 @@ nonisolated struct WorldFrame: Sendable {
     func points(at p: SIMD3<Double>) -> Double { focal / max(Self.near, simd_dot(rows.w, p - eye)) }
 
     /// Whether a box may be on the screen: it is not when all of it is beyond one of the edges.
-    func sees(low: SIMD3<Double>, high: SIMD3<Double>) -> Bool {
-        let c = (low + high) / 2 - eye, h = (high - low) / 2
-        @inline(__always) func inside(_ n: SIMD3<Double>, _ d: Double) -> Bool { simd_dot(n, c) + simd_dot(simd_abs(n), h) > d }
-        return inside(rows.w, Self.near) && inside(rows.w + rows.x, 0) && inside(rows.w - rows.x, 0) && inside(rows.w + rows.y, 0) && inside(rows.w - rows.y, 0)
+    @inline(__always) func sees(low: SIMD3<Double>, high: SIMD3<Double>) -> Bool {
+        let c = (low + high) * 0.5, h = (high - low) * 0.5
+        return simd_dot(p0, c) + simd_dot(ap0, h) > d0
+            && simd_dot(p1, c) + simd_dot(ap1, h) > d1
+            && simd_dot(p2, c) + simd_dot(ap2, h) > d2
+            && simd_dot(p3, c) + simd_dot(ap3, h) > d3
+            && simd_dot(p4, c) + simd_dot(ap4, h) > d4
+    }
+
+    /// Whether the entire box lies strictly inside all five frustum planes (no child or sub-part can be clipped).
+    @inline(__always) func fullySees(low: SIMD3<Double>, high: SIMD3<Double>) -> Bool {
+        let c = (low + high) * 0.5, h = (high - low) * 0.5
+        return simd_dot(p0, c) - simd_dot(ap0, h) > d0
+            && simd_dot(p1, c) - simd_dot(ap1, h) > d1
+            && simd_dot(p2, c) - simd_dot(ap2, h) > d2
+            && simd_dot(p3, c) - simd_dot(ap3, h) > d3
+            && simd_dot(p4, c) - simd_dot(ap4, h) > d4
     }
 
     /// The ray from the eye through a point of the screen.
@@ -346,10 +382,11 @@ nonisolated struct WorldAnchor: Sendable {
         }
         place = camera.middle
         // The last resort, softly: out of the way of land that comes near, and back down more slowly; never inside it.
-        let under = Self.under(WorldFrame(camera, anchor: at, shift: shift, rise: rise(camera)), land: land), room = Self.clearance * 0.8
+        let baseFrame = WorldFrame(camera, anchor: at, shift: shift, rise: rise(camera), scale: scale, time: time, step: step)
+        let under = Self.under(baseFrame, land: land), room = Self.clearance * 0.8
         raised = max(under - room, raised + (under - raised) * (1 - exp(-min(step, 0.1) / (under > raised ? 0.08 : 0.4))))
         if under == 0, raised < 0.05 { raised = 0 }
-        return (WorldFrame(camera, anchor: at, shift: shift, raised: raised, rise: rise(camera), scale: scale, time: time, step: step), flight == nil && stray < 0.05 && abs(raised - under) < 0.05)
+        return (baseFrame.withRaised(raised), flight == nil && stray < 0.05 && abs(raised - under) < 0.05)
     }
 
     /// How far the eye would be inside the land with some room: only where `highest(…)` was not enough.

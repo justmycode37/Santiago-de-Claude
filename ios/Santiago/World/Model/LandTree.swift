@@ -20,6 +20,8 @@ nonisolated struct LandSlot: Sendable {
     var born: Double
     /// Monotonic identity assigned by `LandStore` so reused places and retained overview slots distinguish stale background work.
     let serial: UInt64
+    /// Precomputed `(low, high)` height bounds for the four child quarters (q0..q3) to avoid scanning all 16 sub-parts every frame.
+    let quarterBounds: (SIMD2<Float>, SIMD2<Float>, SIMD2<Float>, SIMD2<Float>)
 
     init(_ sheet: LandSheet, steps: LandSheet.Steps, place: Int, born: Double, serial: UInt64 = 0) {
         self.key = sheet.key
@@ -31,6 +33,7 @@ nonisolated struct LandSlot: Sendable {
         (self.steps, self.place, self.born, self.serial) = (steps, place, born, serial)
         let k = sheet.key, n = Double(1 << Int(k.level)), r = sheet.rect
         waist = (LocalFrame.y((Double(k.y) + 0.5) / n * 180 - 90) - r.north) / r.height
+        quarterBounds = Self.computeQuarterBounds(sheet.parts, waist: waist, low: sheet.low, range: sheet.range)
     }
 
     /// Fast initializer from pre-baked GPU-layout disk cache; `sheet` is attached off the main thread right after upload.
@@ -45,6 +48,31 @@ nonisolated struct LandSlot: Sendable {
         (self.steps, self.place, self.born, self.serial) = (steps, place, born, serial)
         let n = Double(1 << Int(key.level))
         waist = (LocalFrame.y((Double(key.y) + 0.5) / n * 180 - 90) - r.north) / r.height
+        quarterBounds = Self.computeQuarterBounds(parts, waist: waist, low: low, range: range)
+    }
+
+    @inline(__always) func quarterBound(_ q: Int) -> SIMD2<Float> {
+        switch q { case 0: quarterBounds.0; case 1: quarterBounds.1; case 2: quarterBounds.2; default: quarterBounds.3 }
+    }
+
+    private static func computeQuarterBounds(_ parts: [LandMesh.Part], waist: Double, low slotLow: Float, range: Float) -> (SIMD2<Float>, SIMD2<Float>, SIMD2<Float>, SIMD2<Float>) {
+        let edge = Float(waist) * LandMesh.full, half = LandMesh.full / 2
+        var q0 = SIMD2<Float>(.infinity, -.infinity), q1 = q0, q2 = q0, q3 = q0
+        for i in 0..<min(16, parts.count) {
+            let part = parts[i]
+            guard part.count > 0 else { continue }
+            let w = part.west < half, e = part.east > half, n = part.north < edge, s = part.south > edge
+            if w && n { q0 = SIMD2(min(q0.x, part.low), max(q0.y, part.high)) }
+            if e && n { q1 = SIMD2(min(q1.x, part.low), max(q1.y, part.high)) }
+            if w && s { q2 = SIMD2(min(q2.x, part.low), max(q2.y, part.high)) }
+            if e && s { q3 = SIMD2(min(q3.x, part.low), max(q3.y, part.high)) }
+        }
+        let fallback = SIMD2(slotLow, slotLow + range)
+        if q0.x > q0.y { q0 = fallback }
+        if q1.x > q1.y { q1 = fallback }
+        if q2.x > q2.y { q2 = fallback }
+        if q3.x > q3.y { q3 = fallback }
+        return (q0, q1, q2, q3)
     }
 }
 
@@ -63,6 +91,8 @@ nonisolated struct LandPlace: BitwiseCopyable, Sendable {
 /// A run of triangles of one tile.
 nonisolated struct LandRun: Sendable {
     var place: Int, uniform: Int, first: Int, count: Int
+    /// Whether clip planes are active, and whether this run includes skirt strips (drawn without backface culling).
+    var isCut: Bool = false, isSkirt: Bool = false
 }
 
 /// Which tiles of the land are drawn, and which are missing for it.
@@ -189,24 +219,19 @@ nonisolated struct LandTree: Sendable {
             let square = Square(west: west, north: north, wide: wide, tall: tall)
 
             // Each quarter is drawn by a child, or by the tile itself.
-            var own = 0
+            var own = 0, allFullySeen = true
+            var qFull0 = false, qFull1 = false, qFull2 = false, qFull3 = false
             for q in 0..<4 {
                 let (x, y) = (q & 1, q >> 1), child = LandGrid.child(key, q), there = slots[child]
-                var low = Float.infinity, high = -Float.infinity
-                if let there { (low, high) = (there.low, there.low + there.range) } else {
-                    // (by where their triangles reach, not by their number: a lake is two triangles, and two of its quarters have none of their own)
-                    let edge = Float(slot.waist) * LandMesh.full
-                    for i in 0..<16 { let part = slot.parts[i]; if part.count > 0 && (x == 0 ? part.west < LandMesh.full / 2 : part.east > LandMesh.full / 2) && (y == 0 ? part.north < edge : part.south > edge) {
-                        low = min(low, part.low)
-                        high = max(high, part.high)
-                    } }
-                    if low > high { (low, high) = (slot.low, slot.low + slot.range) }
-                    // (what the finer one will add)
-                    let more = Float(LandGrid.nominal(level))
-                    (low, high) = (low - more, high + more)
+                let low: Float, high: Float
+                if let there {
+                    (low, high) = (there.low, there.low + there.range)
+                } else {
+                    let qb = slot.quarterBound(q), more = Float(LandGrid.nominal(level))
+                    (low, high) = (qb.x - more, qb.y + more)
                 }
                 let b = square.box(frame, x == 0 ? 0 : 0.5, y == 0 ? 0 : slot.waist, x == 0 ? 0.5 : 1, y == 0 ? slot.waist : 1, low, high), d = b.away(eye)
-                guard b.isSeen(frame, d) else { continue }
+                guard b.isSeen(frame, d) else { allFullySeen = false; continue }
                 if level < Self.last, d < next, !empty.contains(child), LandGrid.exists(child), (child.level < 10 || landTable?.contains(child) != false) {
                     if there != nil { stack.append(child); continue }
                     wishes.append(TileQueue.Wish(key: child, rank: landRank(level + 1, away: d, box: b, frame: frame)))
@@ -216,6 +241,14 @@ nonisolated struct LandTree: Sendable {
                     }
                 }
                 own |= 1 << q
+                let full = b.isFullySeen(frame, d)
+                if !full { allFullySeen = false }
+                switch q {
+                case 0: qFull0 = full
+                case 1: qFull1 = full
+                case 2: qFull2 = full
+                default: qFull3 = full
+                }
             }
             guard own != 0 else { continue }
 
@@ -228,10 +261,14 @@ nonisolated struct LandTree: Sendable {
             p.heights = SIMD4(Float((Double(slot.low) - frame.shift) * frame.order - eye.z), slot.range * Float(frame.order), Float(frame.order), Float(hang * frame.order))
             p.morph = SIMD4(level == Self.first ? 1e9 : Float(mine * 0.7), Float(1 / (mine * 0.3)), Float(shown * shown * (3 - 2 * shown)), strokes)
 
-            if own == 15 { p.cut = SIMD4(-1, -1, 1, 1); add(p, slot, square, frame, nil) } else {
+            if own == 15 {
+                p.cut = SIMD4(-1, -1, 1, 1)
+                add(p, slot, square, frame, nil, fullyInside: allFullySeen)
+            } else {
                 for q in 0..<4 where own >> q & 1 == 1 {
+                    let qf = q == 0 ? qFull0 : q == 1 ? qFull1 : q == 2 ? qFull2 : qFull3
                     p.cut = SIMD4(0.5, Float(slot.waist), q & 1 == 0 ? -1 : 1, q >> 1 == 0 ? -1 : 1)
-                    add(p, slot, square, frame, q)
+                    add(p, slot, square, frame, q, fullyInside: qf)
                 }
             }
         }
@@ -272,27 +309,39 @@ nonisolated struct LandTree: Sendable {
     }
 
     /// The triangles of a tile, or of a quarter of it, that may be on the screen.
-    private mutating func add(_ p: LandPlace, _ slot: LandSlot, _ square: Square, _ frame: WorldFrame, _ quarter: Int?) {
-        let n = places.count, eye = frame.eye
+    private mutating func add(_ p: LandPlace, _ slot: LandSlot, _ square: Square, _ frame: WorldFrame, _ quarter: Int?, fullyInside: Bool) {
+        let n = places.count, eye = frame.eye, isCut = quarter != nil
         places.append(p)
+        // Low-relief tiles (< 80 m range, e.g. cities/valleys) have no back-facing slopes from <= 60° tilt: keep part 16 (skirt) merged with parts 0..<16 to save ~20–25 draws/frame.
+        let splitSkirt = slot.range >= 80
+        let limit = splitSkirt ? 16 : slot.parts.count
         var first = 0, count = 0
-        for i in 0...17 {
-            let part = i < 17 ? slot.parts[i] : LandMesh.Part()
-            if i < 17 {
+        for i in 0...limit {
+            let part = i < limit ? slot.parts[i] : LandMesh.Part()
+            if i < limit {
                 guard part.count > 0 else { continue }
                 if i < 16 {
                     let (x0, y0, x1, y1) = (Double(part.west) / 32767, Double(part.north) / 32767, Double(part.east) / 32767, Double(part.south) / 32767)
                     if let q = quarter { guard q & 1 == 0 ? x0 < 0.5 : x1 > 0.5, q >> 1 == 0 ? y0 < slot.waist : y1 > slot.waist else { continue } }
-                    let b = square.box(frame, x0, y0, x1, y1, part.low, part.high)
-                    guard b.isSeen(frame, b.away(eye)) else { continue }
+                    if !fullyInside {
+                        let b = square.box(frame, x0, y0, x1, y1, part.low, part.high)
+                        guard b.isSeen(frame, b.away(eye)) else { continue }
+                    }
                 }
                 if count > 0, first + count == Int(part.first) { count += Int(part.count); continue }
             }
             if count > 0 {
-                runs.append(LandRun(place: slot.place, uniform: n, first: first, count: count))
+                runs.append(LandRun(place: slot.place, uniform: n, first: first, count: count, isCut: isCut, isSkirt: !splitSkirt))
                 triangles += count / 3
             }
             (first, count) = (Int(part.first), Int(part.count))
+        }
+        if splitSkirt, slot.parts.count > 16 {
+            let skirt = slot.parts[16]
+            if skirt.count > 0 {
+                runs.append(LandRun(place: slot.place, uniform: n, first: Int(skirt.first), count: Int(skirt.count), isCut: isCut, isSkirt: true))
+                triangles += Int(skirt.count) / 3
+            }
         }
     }
 
@@ -308,6 +357,9 @@ nonisolated struct LandTree: Sendable {
         @inline(__always) func away(_ eye: SIMD3<Double>) -> Double { simd_length(simd_max(simd_max(low - eye, eye - high), .zero)) }
         @inline(__always) func isSeen(_ f: WorldFrame, _ away: Double) -> Bool {
             f.sees(low: away < LandCurve.begin / 2 ? low : low - SIMD3(0, 0, LandCurve.drop(away + simd_length(high - low))), high: high)
+        }
+        @inline(__always) func isFullySeen(_ f: WorldFrame, _ away: Double) -> Bool {
+            f.fullySees(low: away < LandCurve.begin / 2 ? low : low - SIMD3(0, 0, LandCurve.drop(away + simd_length(high - low))), high: high)
         }
     }
 }
