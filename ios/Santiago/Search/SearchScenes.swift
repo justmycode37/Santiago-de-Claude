@@ -9,7 +9,10 @@ enum SearchScenes {
 
     static let all: [String: DebugScene.Run] = [
         // the search with answers of its own, for SantiagoUITests
-        "search-stand-in": { app, _ in app.settings.settings.liveVehicles = false },
+        "search-stand-in": { app, addon in
+            app.settings.settings.liveVehicles = false
+            if let addon = Addon(rawValue: addon) { OutdoorScenes.addons?.install(addon) }
+        },
         "search-start": { app, _ in fill(); start(app) },
         "search-first": { app, _ in start(app) },
         "search-newcomer": { app, _ in app.settings.settings.newcomer = true; start(app) },

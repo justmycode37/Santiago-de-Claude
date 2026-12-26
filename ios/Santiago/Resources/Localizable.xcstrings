@@ -26797,6 +26797,28 @@
         }
       }
     },
+    "More ideas near you": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Weitere Ideen in Ihrer Nähe"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "D’autres idées près de vous"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Altre idee vicino a te"
+          }
+        }
+      }
+    },
     "More ways to meet": {
       "localizations": {
         "de": {
@@ -34262,6 +34284,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Luoghi, percorsi a piedi con scale e ingressi, gallerie ferroviarie, struttura dei ponti, impianti a fune in 3D (quante persone trasportano, quali non sono più in servizio e due nuove linee), stazioni in 3D, ripari alle fermate e una parte delle posizioni delle fermate e dei colori delle linee."
+          }
+        }
+      }
+    },
+    "Plan a ski day": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skitag planen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Journée de ski"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Giornata sugli sci"
           }
         }
       }
@@ -46580,6 +46624,28 @@
         }
       }
     },
+    "The ideas near you are further down.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Ideen in Ihrer Nähe finden Sie weiter unten."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les idées près de vous se trouvent plus bas."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le idee vicino a te sono più in basso."
+          }
+        }
+      }
+    },
     "The journey planner is switched off, so the shared journey cannot be opened.": {
       "localizations": {
         "de": {
@@ -54936,6 +55002,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Lavoro e formazione"
+          }
+        }
+      }
+    },
+    "Worth a day": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lohnen sich für einen Tag"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Idéal pour une journée"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ideali per una giornata"
           }
         }
       }
