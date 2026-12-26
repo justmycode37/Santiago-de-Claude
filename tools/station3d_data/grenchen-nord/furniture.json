@@ -1,6 +1,0 @@
-[
-{"kind":"clock","xy":[1.94,-16.25],"mounting":"BA-Dach_BE automatisiert","level":null,"source":"SBB haltestelle-uhr","source_id":"38860142"},
-{"kind":"clock","xy":[-1.5,0.95],"mounting":"BA-Dach_BE automatisiert","level":null,"source":"SBB haltestelle-uhr","source_id":"38859913"},
-{"kind":"clock","xy":[25.14,-12.69],"mounting":"BA-Gebaeude","level":null,"source":"SBB haltestelle-uhr","source_id":"38860225"},
-{"kind":"ticket_machine","xy":[18.3,-2.89],"mounting":"ePOS","level":null,"source":"SBB billetautomat","source_id":"17031253"}
-]

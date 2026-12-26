@@ -1,0 +1,562 @@
+// LOGIC_TEST
+import CoreLocation
+import Foundation
+import simd
+import Testing
+@testable import Santiago
+
+/// The mouths of tunnels: their file, the land that opens for them, and what is built of them.
+struct TunnelTests {
+    static let whole: TunnelIndex? = (try? RepoFiles.data("ios/Santiago/Resources/Data/Map/tunnels.bin")).flatMap(TunnelFile.init).map(TunnelIndex.init)
+
+    /// A front as `make-tunnels.py` writes it, places in metres round its middle, which way in is the north.
+    struct Front {
+        var lat = 46.8, lon = 8.2, sea = 700.0, turn = 0.0, top = 8.0, side = 6.0, fill = 2.0, parts: Int?
+        var wings: [[Double]] = [[-4, 0, -9, -14, 7, 2]]
+        var holes = [Hole()]
+    }
+    struct Hole {
+        var kind: UInt8 = 8, wide = 5.4, high = 5.9, deep = 1.0, earth = 0.0, tracks = [0.0], before = SIMD3(0.0, -8, 0), line = [SIMD3(0.0, 0, 0), SIMD3(0, 20, 0.2), SIMD3(1, 36, 0.4)]
+    }
+    /// A gallery along the way to the north, open to the left.
+    struct Roof {
+        var lat = 46.8, lon = 8.2, sea = 700.0, kind = 3 | 8, high = 5.0, ways: [Double] = []
+        /// Left and right edge, floor; then the way beside the left edge and the roof on both sides.
+        var corners: [[Double]] = [[-5, -30, 5, -30, 0, 5, 6, 7], [-5, 0, 5, 0, 1, 5, 6, 7], [-7, 30, 3, 32, 1.5, 5, 6.5, 7]]
+    }
+    /// A road's tunnel from mouth to mouth: latitude, longitude, metres above the sea.
+    struct Passage { var kind = 3, places = [SIMD3(46.8, 8.2, 700.0), SIMD3(46.805, 8.2, 720), SIMD3(46.81, 8.205, 710)] }
+    /// A way over a floor: places in metres round (46.8, 8.2).
+    struct Over { var kind = 3, places = [SIMD2(0.0, 0), SIMD2(0, 50)] }
+    static func file(_ fronts: [Front], roofs: [Roof] = [], passages: [Passage] = [], overs: [Over] = [], version: Int = TunnelFile.version, after: [UInt8] = []) throws -> Data {
+        func number(_ v: Int) -> [UInt8] { var v = v, out: [UInt8] = []; repeat { out.append(UInt8(v & 127) | (v > 127 ? 128 : 0)); v >>= 7 } while v > 0; return out }
+        func word(_ v: Int) -> [UInt8] { withUnsafeBytes(of: UInt32(v).littleEndian) { Array($0) } }
+        func fold(_ v: Int) -> [UInt8] { number(v << 1 ^ v >> 63) }
+        func steps(_ v: [Int]) -> [UInt8] { var last = 0; return v.flatMap { x in defer { last = x }; return fold(x - last) } }
+        func cm(_ v: Double) -> Int { Int((v * 100).rounded()) }
+        let wings = fronts.flatMap(\.wings), holes = fronts.flatMap(\.holes), lines = holes.flatMap { h in h.line.indices.map { $0 == 0 ? h.line[0] : h.line[$0] - h.line[$0 - 1] } }
+        var all: [[UInt8]] = [steps(fronts.map { Int(($0.lon * 4e6).rounded()) }), steps(fronts.map { Int(($0.lat * 4e6).rounded()) }), steps(fronts.map { cm($0.sea) })]
+        all += [fronts.flatMap { number(cm($0.turn)) }, fronts.flatMap { number(cm($0.top)) }]
+        for _ in 0..<2 { all += [fronts.flatMap { number(cm($0.side)) }, fronts.flatMap { number(cm($0.top)) }] }
+        all += [fronts.flatMap { number(Int($0.fill * 10)) }, fronts.flatMap { number($0.parts ?? $0.wings.count | $0.holes.count << 2) }]
+        all += [wings.flatMap { $0[0..<4].flatMap { fold(cm($0)) } }, wings.flatMap { $0[4..<6].flatMap { fold(cm($0)) } }]
+        all += [holes.flatMap { number(Int($0.kind)) }, holes.flatMap { number(cm($0.wide)) }, holes.flatMap { number(cm($0.high)) }, holes.flatMap { number(Int($0.deep * 10)) }, holes.flatMap { number(Int($0.earth * 10)) }, holes.flatMap { number($0.tracks.count | $0.line.count << 3) }]
+        all += [holes.flatMap { fold(cm($0.before.x)) + fold(cm($0.before.y)) }, holes.flatMap { fold(cm($0.before.z)) }, holes.flatMap { $0.tracks.flatMap { fold(cm($0)) } }]
+        all += [lines.flatMap { fold(cm($0.x)) + fold(cm($0.y)) }, lines.flatMap { fold(cm($0.z)) }]
+        all += [steps(roofs.map { Int(($0.lon * 4e6).rounded()) }), steps(roofs.map { Int(($0.lat * 4e6).rounded()) }), steps(roofs.map { cm($0.sea) })]
+        all += [roofs.flatMap { number($0.kind) }, roofs.flatMap { number(cm($0.high)) }, roofs.flatMap { number($0.ways.count | $0.corners.count << 3) }, roofs.flatMap { $0.ways.flatMap { fold(cm($0)) } }]
+        /// Each number of a corner from the same of the one before.
+        func moved(_ some: Range<Int>) -> [UInt8] { roofs.flatMap { r in r.corners.indices.flatMap { i in some.flatMap { k in fold(cm(r.corners[i][k]) - (i == 0 ? 0 : cm(r.corners[i - 1][k]))) } } } }
+        all += [moved(0..<4), moved(4..<5), roofs.flatMap { $0.corners.flatMap { number(cm($0[5])) } }, roofs.flatMap { $0.corners.flatMap { number(cm($0[6])) + number(cm($0[7])) } }]
+        let places = passages.flatMap(\.places), lon = places.map { Int(($0.y * 4e6).rounded()) }, lat = places.map { Int(($0.x * 4e6).rounded()) }
+        func step(_ v: [Int], _ i: Int) -> [UInt8] { fold(v[i] - (i > 0 ? v[i - 1] : 0)) }
+        all += [passages.flatMap { number($0.kind | $0.places.count << 3) }, places.indices.flatMap { step(lon, $0) + step(lat, $0) }, steps(places.map { cm($0.z) })]
+        let ends = overs.flatMap(\.places).map { LocalFrame(CLLocationCoordinate2D(latitude: 46.8, longitude: 8.2)).place($0) }, x = ends.map { Int(($0.longitude * 4e6).rounded()) }, y = ends.map { Int(($0.latitude * 4e6).rounded()) }
+        all += [overs.flatMap { number($0.kind | $0.places.count << 3) }, ends.indices.flatMap { step(x, $0) + step(y, $0) }]
+        let raw = Data([fronts.count, wings.count, holes.count, holes.reduce(0) { $0 + $1.tracks.count }, lines.count, roofs.count, roofs.reduce(0) { $0 + $1.corners.count }, roofs.reduce(0) { $0 + $1.ways.count }, passages.count, places.count, overs.count, ends.count].flatMap(word) + all.flatMap { word($0.count) + $0 } + after)
+        return Data("SNTN".utf8) + Data(word(version) + word(raw.count)) + (try (raw as NSData).compressed(using: .zlib) as Data)
+    }
+
+    // MARK: The file
+
+    @Test func theFileReadsBack() throws {
+        let f = try #require(TunnelFile(try Self.file([Front(), Front(lat: 46.9, turn: 90, wings: [], holes: [Hole(kind: 3 | 16, wide: 8.4, high: 5, tracks: []), Hole(deep: 9, earth: 4)])])))
+        #expect(f.fronts.count == 2 && f.wings.count == 1 && f.holes.count == 3 && f.tracks == [0, 0] && f.points.count == 9)
+        let a = f.fronts[0], b = f.fronts[1]
+        #expect(abs(a.place.latitude - 46.8) < 1e-6 && abs(b.place.latitude - 46.9) < 1e-6 && a.sea == 700 && a.top == 8 && a.fill == 2 && a.holes == 0..<1 && b.holes == 1..<3 && b.wings.isEmpty)
+        #expect(simd_distance(a.inward, SIMD2(0, 1)) < 1e-9 && simd_distance(b.inward, SIMD2(-1, 0)) < 1e-9)
+        #expect(f.wings[0].from == SIMD3(-4, 0, 7) && f.wings[0].to == SIMD3(-9, -14, 2))
+        #expect(f.holes[0].way == .rail && f.holes[0].isArch && !f.holes[0].isThrough && f.holes[1].way == .road && f.holes[1].isThrough && !f.holes[1].isArch && f.holes[2].deep == 9 && f.holes[2].earth == 4 && f.holes[0].earth == 0)
+        #expect(f.points[2] == SIMD3(1, 36, 0.4) && f.holes[0].before == SIMD3(0, -8, 0))
+    }
+
+    @Test func aGalleryReadsBack() throws {
+        let f = try #require(TunnelFile(try Self.file([Front()], roofs: [Roof(), Roof(lat: 46.9, kind: 0 | 16 | 1 << 5 | 2 << 7, ways: [-4])]))), a = f.roofs[0], b = f.roofs[1], c = f.corners[2]
+        #expect(f.roofs.count == 2 && f.corners.count == 6 && a.way == .road && a.isOpenLeft && !a.isOpenRight && a.first == .open && a.last == .open && a.sea == 700 && a.high == 5 && a.ways == [0] && a.corners == 0..<3)
+        #expect(b.way == .rail && !b.isOpenLeft && b.isOpenRight && b.first == .more && b.last == .tunnel && b.ways == [0, -4] && b.corners == 3..<6 && abs(b.place.latitude - 46.9) < 1e-6)
+        #expect(simd_distance(c.left, SIMD2(-7, 30)) < 1e-9 && simd_distance(c.right, SIMD2(3, 32)) < 1e-9 && abs(c.floor - 1.5) < 1e-9 && c.way == 5 && c.leftUp == 6.5 && c.rightUp == 7)
+        func isRead(_ change: (inout Roof) -> Void) throws -> Bool { var r = Roof(); change(&r); return TunnelFile(try Self.file([Front()], roofs: [r])) != nil }
+        #expect(try isRead { _ in })
+        for change: (inout Roof) -> Void in [{ $0.lat = 40 }, { $0.kind = 3 }, { $0.kind = 7 | 8 }, { $0.kind = 3 | 8 | 3 << 5 }, { $0.kind = 3 | 8 | 1 << 9 }, { $0.high = 1 }, { $0.high = 20 }, { $0.ways = [30] }, { $0.corners = [$0.corners[0]] }, { $0.corners[1] = $0.corners[0] },
+            { $0.corners[1][0] = $0.corners[0][0]; $0.corners[1][1] = $0.corners[0][1] }, { $0.corners[1][2] = $0.corners[0][2]; $0.corners[1][3] = $0.corners[0][3] }, { $0.corners[2] = $0.corners[0] }, { $0.corners[2] = [5, -20, -5, -20, 0, 5, 6, 7] },
+            { $0.corners = [[0, -30, 0, -20, 0, 5, 6, 7], [0, 0, 0, 10, 1, 5, 6, 7]] }, { $0.corners[2][1] = 900 }, { $0.corners[0][2] = -4 }, { $0.corners[0][5] = 12 }, { $0.corners[0][6] = 0.5 }, { $0.corners[0][7] = 60 }, { $0.corners[1][4] = 200 }] { #expect(try !isRead(change)) }
+    }
+
+    @Test func aPassageReadsBack() throws {
+        let f = try #require(TunnelFile(try Self.file([Front()], passages: [Passage(), Passage(kind: 2, places: [SIMD3(47, 9, 400), SIMD3(47.01, 9, 401)])])))
+        #expect(f.passages.count == 2 && f.passages[0].way == .road && f.passages[0].places == 0..<3 && f.passages[1].way == .motorway && f.passages[1].places == 3..<5)
+        #expect(f.places[2] == SIMD3(32_820_000, 187_240_000, 71_000) && f.places[3] == SIMD3(36_000_000, 188_000_000, 40_000))
+        let g = try #require(TunnelFile(try Self.file([Front()], passages: [Passage()], overs: [Over(), Over(kind: 0, places: [SIMD2(0, 0), SIMD2(30, 40), SIMD2(90, 50)])])))
+        #expect(g.overs.count == 2 && g.overs[0].way == .road && g.overs[0].places == 0..<2 && g.overs[1].way == .rail && g.overs[1].places == 2..<5 && g.overPlaces[0] == SIMD2(32_800_000, 187_200_000) && g.overPlaces[4].x > g.overPlaces[3].x)
+        for o in [Over(kind: 6), Over(places: [.zero]), Over(places: [.zero, SIMD2(900_000, 0)])] { #expect(TunnelFile(try Self.file([Front()], overs: [o])) == nil) }
+        for p in [Passage(kind: 0), Passage(kind: 5), Passage(kind: 6), Passage(places: [SIMD3(46.8, 8.2, 700)]), Passage(places: [SIMD3(46.8, 8.2, 700), SIMD3(46.8, 12, 700)]), Passage(places: [SIMD3(46.8, 8.2, 700), SIMD3(46.81, 8.2, 6000)])] {
+            #expect(TunnelFile(try Self.file([Front()], passages: [p])) == nil)
+        }
+    }
+
+    /// Cut off or with a byte wrong it is refused or read, never a crash; also what unpacks well.
+    @Test func brokenFilesDoNotCrash() throws {
+        let good = try Self.file([Front(), Front(lat: 46.9)], roofs: [Roof(lat: 46.85, ways: [4])], passages: [Passage()], overs: [Over()])
+        for n in 0..<good.count { #expect(TunnelFile(good.prefix(n)) == nil) }
+        let old = try Self.file([Front()], version: 1), longer = try Self.file([Front()], after: [0])
+        #expect(TunnelFile(old) == nil && TunnelFile(longer) == nil)
+        // (the land of the places above, a few squares each)
+        let tiles = try [46.8, 46.85, 46.9].flatMap { lat in try [15, 17].map { level in
+            let k = LandGrid.key(level, CLLocationCoordinate2D(latitude: lat, longitude: 8.2))
+            return (k, LandGrid.rect(k), try LandMesh(QuantizedMesh(LandTests.tile(6, low: 600, high: 900, normals: true) { x, y in 690 + 100 * x + 60 * y }), k).blob())
+        } }
+        func look(_ d: Data) {
+            guard let f = TunnelFile(d) else { return }
+            let i = TunnelIndex(f), middle = CLLocationCoordinate2D(latitude: 46.8, longitude: 8.2)
+            for k in i.cells.keys { _ = TunnelMesh(i, k); _ = i.changes(in: GroundPages.rect(k), level: 15) }
+            for (k, r, blob) in tiles { let c = i.changes(in: r, level: Int(k.level)); if !c.cuts.isEmpty || !c.tubes.isEmpty { _ = LandCut.apply(c.cuts, tubes: c.tubes, to: blob, k) } }
+            _ = i.floors.through(Self.along([SIMD2(0, -50), SIMD2(0, 1500)]).places, [SIMD2<Double>](repeating: SIMD2(0, 1), count: 311), step: 5)
+            _ = i.floors.floor(at: middle, toward: SIMD2(0, 1), on: .path)
+        }
+        for i in 0..<good.count { for x: UInt8 in [0x80, 0x7f, 0x01] { var d = good; d[i] ^= x; look(d) } }
+        let raw = try (good.subdata(in: 12..<good.count) as NSData).decompressed(using: .zlib) as Data
+        for i in 0..<raw.count { for x: UInt8 in [0x80, 0x40, 0x7f, 0x01] {
+            var d = raw
+            d[i] ^= x
+            look(good.prefix(12) + (try (d as NSData).compressed(using: .zlib) as Data))
+        } }
+    }
+
+    /// A direction of nothing is some one: what would be no number neither gets into a vertex nor into the land.
+    @Test func whatHasNoDirectionIsNoCrash() throws {
+        for v in [SIMD2(0.0, 0), SIMD2(.nan, 1), SIMD2(.infinity, 0)] { #expect(simd_length(TunnelMouth.unit(v)) == 1) }
+        let k = LandGrid.key(15, CLLocationCoordinate2D(latitude: 46.8, longitude: 8.2)), r = LandGrid.rect(k), blob = try LandMesh(QuantizedMesh(LandTests.tile(6, low: 600, high: 900, normals: true) { x, _ in 690 + 100 * x }), k).blob()
+        let some = [SIMD2(r.west - r.width, r.north), SIMD2(r.west + r.width / 2, r.north + r.height / 2), SIMD2(r.west - r.width, r.south)]
+        #expect(LandCut.apply([], tubes: [some], to: blob, k).data != blob.data, "one that lies over the edge")
+        for ring in [[], [some[0]], [some[0], SIMD2(.nan, .nan), some[2]], [some[0], SIMD2(.infinity, 0), some[2]], [some[0], some[0], some[0]]] { #expect(LandCut.apply([], tubes: [ring], to: blob, k).data == blob.data) }
+    }
+
+    @Test func whatCannotBeIsRefused() throws {
+        func isRead(_ change: (inout Front) -> Void) throws -> Bool { var f = Front(); change(&f); return TunnelFile(try Self.file([f])) != nil }
+        #expect(try isRead { _ in })
+        for change: (inout Front) -> Void in [{ $0.lat = 40 }, { $0.lon = 20 }, { $0.sea = 9000 }, { $0.turn = 400 }, { $0.top = 0.1 }, { $0.side = 90 }, { $0.fill = 70 }, { $0.parts = 1 }, { $0.parts = 9 }, { $0.holes[0].kind = 7 }, { $0.holes[0].kind = 6 | 128 },
+            { $0.holes[0].wide = 0.2 }, { $0.holes[0].high = 40 }, { $0.holes[0].deep = 300 }, { $0.holes[0].earth = 50 }, { $0.holes[0].line = [.zero] }, { $0.holes[0].line = [.zero, .zero] }, { $0.holes[0].line = [.zero, SIMD3(0, 20, 0), .zero] }, { $0.holes[0].line[2] = SIMD3(1, 5, 0) }, { $0.holes[0].before.y = -400 }, { $0.wings[0][3] = -300 }, { $0.holes[0].line[1].y = 500 }, { $0.holes[0].tracks = [80] }, { $0.wings[0] = [0, 0, 0, 0, 1, 1] }] {
+            #expect(try !isRead(change))
+        }
+    }
+
+    // MARK: All of them
+
+    @Test func theAppsFileIsThere() throws {
+        let i = try #require(Self.whole), f = i.file
+        #expect(f.fronts.count > 3500 && f.holes.count > f.fronts.count && f.roofs.count > 700)
+        // (as swisstopo's map has them)
+        for (name, lat, lon, way, sea) in [("Göschenen, railway", 46.6628, 8.5888, .rail, 1106.0), ("Göschenen, motorway", 46.6717, 8.5924, .motorway, 1065), ("Airolo, railway", 46.5283, 8.6037, .rail, 1142), ("Brig", 46.3246, 8.0070, .rail, 682), ("Kandersteg", 46.4783, 7.6669, .rail, 1197)] as [(String, Double, Double, TunnelFile.Way, Double)] {
+            let at = LocalFrame(CLLocationCoordinate2D(latitude: lat, longitude: lon))
+            let near = f.fronts.filter { a in f.holes[a.holes].contains { $0.way == way } }.map { (away: simd_length(at.metres($0.place)), sea: $0.sea) }.min { $0.away < $1.away }!
+            #expect(near.away < 40 && abs(near.sea - sea) < 4, "\(name): \(near)")
+        }
+        // Each hole can be built, and each front is found where it is.
+        for (n, a) in f.fronts.enumerated() {
+            #expect(f.holes[a.holes].allSatisfy { TunnelMouth(f, a, $0) != nil }, "\(n)")
+            let x = LocalFrame.x(a.place.longitude), y = LocalFrame.y(a.place.latitude)
+            #expect(i.fronts(in: MercatorRect(west: x - 1e-9, north: y - 1e-9, east: x + 1e-9, south: y + 1e-9), room: 1).contains(n))
+        }
+        #expect(i.cells.values.reduce(0) { $0 + $1.fronts.count } == f.fronts.count && i.cells.values.reduce(0) { $0 + $1.roofs.count } == f.roofs.count)
+    }
+
+    /// Each square with anything in it comes: its fronts with land of level 14, its galleries and underpasses with land of level 15, for which that opens. Also where there is nothing but a gallery.
+    @MainActor @Test func everySquareCanBeShown() throws {
+        let index = try #require(Self.whole)
+        var alone = 0, others = 0
+        for (k, c) in index.cells {
+            let r = GroundPages.rect(k), eye = SIMD2(r.west, r.north), m = TunnelMesh(index, k)
+            func ready(_ level: Int) -> (fronts: Bool, others: Bool) { TunnelPart.ready(c, eye) { _ in LandGrid.nominal(level) * LandTree.share } }
+            #expect(!m.isEmpty && ready(14) == (m.plain > 0, false) && ready(15) == (m.plain > 0, m.indices.count > m.plain), "\(k)")
+            #expect(TunnelPart.ready(c, eye) { _ in nil } == (false, false) && ready(13) == (false, false))
+            // (what is in it lies in the box it is looked for in)
+            let wide = r.width / m.frame.metre / 2 + TunnelIndex.beside
+            #expect(simd_reduce_max(simd_max(simd_abs(m.low), simd_abs(m.high)) * SIMD3(1, 1, 0)) < wide, "\(k)")
+            if c.fronts.isEmpty { alone += 1; others += c.roofs.count }
+        }
+        print("tunnels: \(index.cells.count) squares, \(alone) of them with galleries only, \(others) pieces")
+        #expect(alone > 40 && others > 100)
+    }
+
+    // MARK: The land and the front
+
+    /// A tile of land with the slope a front stands in: even before it, and behind it steeply up to so many metres over its top.
+    /// - Returns: what is drawn of the land after its cuts and of the front, triangles in metres to the right of the front's middle, behind it, and above its floor
+    private func built(_ index: TunnelIndex, _ n: Int, level: Int = 17, points: Int = 48, over: Double = 0.3) throws -> (sheet: LandSheet, mesh: LandMesh, land: [[SIMD3<Double>]], front: [[SIMD3<Double>]]) {
+        let f = index.file.fronts[n], key = LandGrid.key(level, f.place), r = LandGrid.rect(key), own = LocalFrame(f.place)
+        func local(_ x: Double, _ y: Double) -> SIMD2<Double> { let m = SIMD2(x - own.x, own.y - y) / own.metre; return SIMD2(simd_dot(m, f.right), simd_dot(m, f.inward)) }
+        // (a tube that stands free comes to its slope only at its end; the tile has a point every 4.4 m, 6.2 m across a square: the slope is only as high as it says that far behind its foot)
+        let foot = index.file.holes[f.holes].map { $0.deep > 1.05 ? $0.deep - 7 : 0.5 }.max()!
+        func height(_ w: Double) -> Double { f.sea + (w < foot ? 0 : min(60, f.top + over + (w - foot) * 0.6)) }
+        let data = LandTests.tile(points, low: Float(f.sea - 20), high: Float(f.sea + 100), normals: true) { x, y in height(local(r.west + x * r.width, r.south - y * r.height).y) }
+        let blob = LandCut.apply(index.cuts(in: r, level: level), to: try LandMesh(QuantizedMesh(data), key).blob(), key), mesh = try #require(LandMesh(blob)), sheet = try #require(LandSheet(key, blob))
+        func isNear(_ t: [SIMD3<Double>]) -> Bool { t.contains { abs($0.x) < 45 && abs($0.y) < 60 } }
+        var land: [[SIMD3<Double>]] = [], front: [[SIMD3<Double>]] = []
+        for t in stride(from: 0, to: mesh.drawn, by: 3) {
+            let c = (0..<3).map { k in
+                let p = mesh.points[Int(mesh.triangles[t + k])], q = local(r.west + Double(p.x) / 32767 * r.width, r.north + Double(p.y) / 32767 * r.height)
+                return SIMD3(q.x, q.y, Double(mesh.low) + Double(p.h) / 65535 * Double(mesh.range) - f.sea)
+            }
+            if isNear(c) { land.append(c) }
+        }
+        let k = try #require(index.cells.first { $0.value.fronts.contains(Int32(n)) }?.key), m = TunnelMesh(index, k)
+        for t in stride(from: 0, to: m.indices.count, by: 3) {
+            let c = (0..<3).map { j in
+                let v = m.vertices[Int(m.indices[t + j])], q = local(m.frame.x + Double(v.x) * m.step * m.frame.metre, m.frame.y - Double(v.y) * m.step * m.frame.metre)
+                return SIMD3(q.x, q.y, m.base + Double(v.z) * m.step - f.sea)
+            }
+            if isNear(c) { front.append(c) }
+        }
+        return (sheet, mesh, land, front)
+    }
+    /// The same numbers every time.
+    private struct Same: RandomNumberGenerator { var state: UInt64; mutating func next() -> UInt64 { state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407; return state ^ state >> 31 } }
+    /// How far along from `a` to `b` the first of some triangles is; nil: there is none in between.
+    private func hit(_ a: SIMD3<Double>, _ b: SIMD3<Double>, _ some: [[SIMD3<Double>]]) -> Double? {
+        let d = b - a
+        var best: Double?
+        for t in some {
+            let e = t[1] - t[0], g = t[2] - t[0], p = simd_cross(d, g), k = simd_dot(e, p)
+            guard abs(k) > 1e-9 else { continue }
+            let s = a - t[0], u = simd_dot(s, p) / k, q = simd_cross(s, e), v = simd_dot(d, q) / k, at = simd_dot(g, q) / k
+            // (on an edge it counts, for both triangles)
+            if u >= -1e-6, v >= -1e-6, u + v <= 1 + 1e-6, at >= 0, at <= 1, at < best ?? 2 { best = at }
+        }
+        return best
+    }
+    /// Where a plain one stands, and a few of those that are not: in the slope and askew, before it, two holes in one front, a box, one with hardly a wall beside it, an underpass. The one with the least of a number, among those whose other end is not seen.
+    private static func number(_ which: Int, _ file: TunnelFile, _ f: TunnelFile.Front) -> Double {
+        let holes = file.holes[f.holes], one = holes[holes.startIndex]
+        // (nor at the edge of a tile: there the land of this one ends)
+        let r = LandGrid.rect(LandGrid.key(17, f.place)), x = (LocalFrame.x(f.place.longitude) - r.west) / r.width, y = (LocalFrame.y(f.place.latitude) - r.north) / r.height
+        guard holes.allSatisfy({ !$0.isThrough }), which == 0 || min(x, y, 1 - x, 1 - y) > 0.15 else { return .infinity }
+        switch which {
+        case 0: return simd_length(LocalFrame(CLLocationCoordinate2D(latitude: 46.6628, longitude: 8.5888)).metres(f.place))
+        case 1: return holes.count == 1 && one.deep < 1.05 ? -abs(TunnelMouth(file, f, one)?.lean ?? 0) : 9
+        case 2: return one.deep < 30 ? -one.deep : 9
+        // (of two that stand free and come closer to each other the land beside the one may reach a hand's breadth into the other, right where the slope takes them in: 27 m in, beside Aarau's station: `noLandIsSeenWhereTwoTubesMeet`. In a front they do not)
+        case 3: return holes.count == 2 && holes.allSatisfy { $0.deep < 1.05 } ? f.fill - Double(f.wings.count) : 99
+        case 4: return holes.count == 1 && !one.isArch && one.deep < 1.05 ? f.fill - Double(f.wings.count) : 99
+        // (another front stands close beside it, so its wall ends right beside the opening)
+        case 5: return holes.count == 1 && one.deep < 1.05 ? TunnelMouth(file, f, one).map { min($0.walls.left, $0.walls.right) - $0.half } ?? 99 : 99
+        default: return one.isUnderpass && one.deep < 1.05 ? f.fill - Double(f.wings.count) : 99
+        }
+    }
+
+    /// One looks in: nothing of the land is in the opening, neither before it nor behind it, and the way in is no higher than its floor. All round it nothing is open, under a rock neither.
+    @Test(arguments: 0..<7, [0.3, 25]) func theLandOpens(which: Int, over: Double) throws {
+        let index = try #require(Self.whole), file = index.file, all = file.fronts.map { Self.number(which, file, $0) }
+        let n = all.indices.min { all[$0] < all[$1] }!, f = file.fronts[n], b = try built(index, n, over: over), name = "\(which), \(over): \(f.place)"
+        #expect(isWhole(b.mesh) && b.mesh.drawn < Int(b.mesh.parts[16].first), "\(name)")
+        for h in file.holes[f.holes] {
+            let m = try #require(TunnelMouth(file, f, h)), z = m.line[0].z
+            // (along its floor, which may bend and fall; across it as askew as the front at first)
+            var along = 0.0
+            for (from, to) in zip(m.line, m.line.dropFirst()) where along < m.step + 1 {
+                let step = to - from, long = simd_length(SIMD2(step.x, step.y)), way = SIMD2(step.x, step.y) / long, stop = min(1, (m.step + 1 - along) / long)
+                for t in [-0.9, -0.5, 0, 0.5, 0.9] { for up in [0.15, 0.6, 0.85] {
+                    let s = t * (h.isArch ? (up > 0.8 ? 0.4 : 0.95) : 1), across = SIMD2(way.y, -way.x) * (s * h.wide / 2), askew = f.right * (s * m.half)
+                    func at(_ p: SIMD3<Double>, _ aside: SIMD2<Double>) -> SIMD3<Double> { let q = SIMD2(p.x, p.y) + aside; return SIMD3(simd_dot(q, f.right), simd_dot(q, f.inward), p.z + up * h.high) }
+                    let begin = at(along == 0 ? from - step * (0.6 / long) : from, along == 0 ? askew : across), end = at(from + step * stop, m.isFree ? across : askew)
+                    #expect(hit(begin, end, b.land) == nil, "\(name): land in the opening at \(t), \(up), \(along) m inside")
+                } }
+                along += long
+            }
+            // (what the file says of the way in: from there on)
+            let start = SIMD2(m.line[0].x, m.line[0].y), before = SIMD2(h.before.x, h.before.y), own = LocalFrame(f.place)
+            for s in stride(from: 0.0, through: 1, by: 0.1) { for t in [-0.9, 0, 0.9] {
+                let p = own.place(before + (start - before) * s + f.right * (t * m.half)), spot = b.sheet.spot(mercator: LocalFrame.x(p.longitude), LocalFrame.y(p.latitude))
+                // (a road that falls is higher at that end of an askew front that is further out)
+                let further = abs(m.rise * simd_dot(f.right * (t * m.half), m.way))
+                if let spot { #expect(Double(spot.height) <= f.sea + max(z, h.before.z) + further + 0.1, "\(name): \(s), \(t)") }
+            } }
+        }
+        // From the way in, wherever one looks into the slope there is something: the land, the wall or the tube.
+        var random = Same(state: 7), open = 0, asked = 0
+        let whole = b.land + b.front
+        for _ in 0..<600 {
+            let eye = SIMD3(Double.random(in: -12...12, using: &random), Double.random(in: -24 ... -10, using: &random), Double.random(in: 1.5...14, using: &random))
+            let to = SIMD3(Double.random(in: -f.left - 2...f.rightEnd + 2, using: &random), 50, Double.random(in: -6...(over > 1 ? 24 : 6), using: &random))
+            asked += 1
+            if hit(eye, to, whole) == nil { open += 1 }
+        }
+        #expect(open == 0, "\(name): \(open) of \(asked) looks go through")
+    }
+
+    /// Beside Aarau's station two tubes that stand free are in one front and come closer to each other. Where the slope takes them in, 27 m in, the land beside the one reaches half a metre into the other: the lining of its own tube is before it, and nobody sees it.
+    /// (The camera tilts by 60° at most, and looks at nothing flatter than 11° over the ground. On the real tile 8 of 128 places of it are seen from 4° up and less, 2 cm wide, and none from 8° on.)
+    @Test func noLandIsSeenWhereTwoTubesMeet() throws {
+        let index = try #require(Self.whole), file = index.file, at = LocalFrame(CLLocationCoordinate2D(latitude: 47.39033, longitude: 8.04792))
+        let n = file.fronts.indices.min { simd_length(at.metres(file.fronts[$0].place)) < simd_length(at.metres(file.fronts[$1].place)) }!, f = file.fronts[n], b = try built(index, n)
+        #expect(file.holes[f.holes].count == 2 && file.holes[f.holes].allSatisfy { $0.deep > 20 })
+        var asked = 0, seen = 0
+        for h in file.holes[f.holes] {
+            let m = try #require(TunnelMouth(file, f, h)), way = m.way, start = SIMD2(m.line[0].x, m.line[0].y)
+            func place(_ inside: Double, _ aside: Double, _ up: Double) -> SIMD3<Double> { let q = start + way * inside + m.right * aside; return SIMD3(simd_dot(q, f.right), simd_dot(q, f.inward), m.line[0].z + up) }
+            func boxes(_ some: [[SIMD3<Double>]]) -> [(t: [SIMD3<Double>], low: SIMD3<Double>, high: SIMD3<Double>)] { some.map { ($0, simd_min(simd_min($0[0], $0[1]), $0[2]), simd_max(simd_max($0[0], $0[1]), $0[2])) } }
+            let land = boxes(b.land), front = boxes(b.front)
+            for up in [8.0, 14, 25] { for turn in [-40.0, -20, 0, 20, 40] {
+                let a = up * .pi / 180, c = turn * .pi / 180, eye = place(-60 * cos(a) * cos(c), 60 * cos(a) * sin(c), 2 + 60 * sin(a))
+                for i in 0..<10 { for high in [0.1, 0.4, 0.7, 0.85] {
+                    let end = place(m.step + 1, (Double(i) / 4.5 - 1) * 0.95 * h.wide / 2, high * h.high), low = simd_min(eye, end), top = simd_max(eye, end)
+                    func first(_ some: [(t: [SIMD3<Double>], low: SIMD3<Double>, high: SIMD3<Double>)]) -> Double? { hit(eye, end, some.filter { all($0.low .<= top) && all($0.high .>= low) }.map { $0.t }) }
+                    asked += 1
+                    // (whether the first thing one meets is land, and that is in the tube)
+                    guard let on = first(land), on < first(front) ?? 2 else { continue }
+                    let q = eye + (end - eye) * on, v = f.right * q.x + f.inward * q.y - start
+                    if simd_dot(v, way) > 0.8, abs(simd_dot(v, m.right)) < h.wide / 2 - 0.05 { seen += 1 }
+                } }
+            } }
+        }
+        #expect(asked == 1200 && seen == 0, "\(seen) of \(asked)")
+    }
+
+    /// A tile's skirt hangs from its edge, on steep land by a hundred metres and more. Where a tube goes on in the next tile none does, in neither of the two; beside it nothing is missing.
+    @Test func noSkirtHangsAcrossATube() throws {
+        for level in [14, 15, 17] {
+            // A front ten metres before the northern edge of its tile, and the slope behind it.
+            let key = LandGrid.key(level, CLLocationCoordinate2D(latitude: 46.8, longitude: 8.2006)), next = TileKey(level, Int(key.x), Int(key.y) + 1), edge = Double(Int(key.y) + 1) / Double(1 << level) * 180 - 90
+            let index = TunnelIndex(try #require(TunnelFile(try Self.file([Front(lat: edge - 10 / 111_190, lon: 8.2006)])))), own = LocalFrame(index.file.fronts[0].place)
+            for (k, side) in [(key, UInt16(0)), (next, 32767)] {
+                let r = LandGrid.rect(k)
+                let data = LandTests.tile(48, low: 690, high: 1100, normals: true) { _, y in let w = (own.y - (r.south - y * r.height)) / own.metre; return w < 0.5 ? 700 : min(1090, 708 + w * 0.6) }
+                let blob = try LandMesh(QuantizedMesh(data), k).blob(), mesh = try #require(LandMesh(LandCut.apply(index.changes(in: r, level: level).cuts, tubes: index.changes(in: r, level: level).tubes, to: blob, k)))
+                #expect(isWhole(mesh), "level \(level)")
+                let first = Int(mesh.parts[16].first), full = r.width / own.metre, front = (own.x - r.west) / own.metre
+                var long = 0.0, other = 0.0
+                for t in stride(from: first, to: first + Int(mesh.parts[16].count), by: 6) {
+                    let (a, b, c, d) = (mesh.points[Int(mesh.triangles[t])], mesh.points[Int(mesh.triangles[t + 2])], mesh.points[Int(mesh.triangles[t + 1])], mesh.points[Int(mesh.triangles[t + 5])])
+                    let hang = LandMesh.hang
+                    #expect(a.x < hang && c.x == a.x | hang && a.y == c.y && a.h == c.h)
+                    #expect(b.x < hang && d.x == b.x | hang && b.y == d.y && b.h == d.h)
+                    guard a.y == side, b.y == side else { other += Double(abs(Int(a.x) - Int(b.x)) + abs(Int(a.y) - Int(b.y))) / 32767; continue }
+                    let from = Double(a.x) / 32767 * full - front, to = Double(b.x) / 32767 * full - front
+                    #expect(from < to && (to < -2.7 || from > 2.7), "level \(level): a skirt from \(from) to \(to)")
+                    long += to - from
+                }
+                // (5.4 m wide it is, and a hand's breadth on both sides)
+                #expect(abs(full - long - 5.6) < 0.25 && abs(other - 3) < 1e-3, "level \(level): \(full - long) m without, \(other) of the other three edges")
+                #expect(LandCut.apply([], tubes: [], to: blob, k).data == blob.data)
+            }
+        }
+    }
+
+    /// Land that stays closed over an underpass keeps its skirt there, too.
+    @Test func whatStaysClosedKeepsItsSkirt() throws {
+        let level = 14, key = LandGrid.key(level, CLLocationCoordinate2D(latitude: 46.8, longitude: 8.2006)), edge = Double(Int(key.y) + 1) / Double(1 << level) * 180 - 90, r = LandGrid.rect(key)
+        let blob = try LandMesh(QuantizedMesh(LandTests.tile(48, low: 690, high: 1100, normals: true) { x, y in 700 + 100 * x + 90 * y }), key).blob()
+        for (kind, isOpen) in [(UInt8(4), true), (4 | 128, false)] {
+            let index = TunnelIndex(try #require(TunnelFile(try Self.file([Front(lat: edge - 10 / 111_190, lon: 8.2006, holes: [Hole(kind: kind)])])))), c = index.changes(in: r, level: level)
+            #expect(c.cuts.isEmpty != isOpen && c.tubes.isEmpty != isOpen && (LandCut.apply(c.cuts, tubes: c.tubes, to: blob, key).data != blob.data) == isOpen)
+            #expect(!index.changes(in: r, level: 15).tubes.isEmpty)
+        }
+    }
+
+    /// The land has a gallery's roof as its own, sharp at its edge. It goes: there is a way below it one sees from the open side, and over it a roof as high as before; looked at from above nothing is open.
+    @Test func aGalleryIsOpenToOneSide() throws {
+        let index = TunnelIndex(try #require(TunnelFile(try Self.file([Front(lat: 46.9)], roofs: [Roof(corners: [[-5, -30, 5, -30, 0, 5, 6, 7], [-5, 30, 5, 30, 0, 5, 6, 7]])])))), r = index.file.roofs[0], own = LocalFrame(r.place)
+        for level in [15, 16, 17] {
+            let key = LandGrid.key(level, r.place), q = LandGrid.rect(key), square = try #require(index.cells.first { !$0.value.roofs.isEmpty }?.key), m = TunnelMesh(index, square)
+            func local(_ x: Double, _ y: Double) -> SIMD2<Double> { SIMD2(x - own.x, own.y - y) / own.metre }
+            // The valley to the left, the roof, and the slope over it.
+            func height(_ p: SIMD2<Double>) -> Double { p.x < -5 ? -1 + p.x * 0.4 : abs(p.y) > 30 ? (p.x < 5 ? 0 : p.x - 5) : 6.5 + p.x * 0.1 }
+            let data = LandTests.tile(level == 17 ? 200 : 60, low: 400, high: 900, normals: true) { x, y in min(899, max(401, 700 + height(local(q.west + x * q.width, q.south - y * q.height)))) }
+            let mesh = try #require(LandMesh(LandCut.apply(index.cuts(in: q, level: level), to: try LandMesh(QuantizedMesh(data), key).blob(), key)))
+            #expect(isWhole(mesh), "level \(level)")
+            var land: [[SIMD3<Double>]] = [], built: [[SIMD3<Double>]] = []
+            for t in stride(from: 0, to: mesh.drawn, by: 3) {
+                let c = (0..<3).map { k in let p = mesh.points[Int(mesh.triangles[t + k])], l = local(q.west + Double(p.x) / 32767 * q.width, q.north + Double(p.y) / 32767 * q.height); return SIMD3(l.x, l.y, Double(mesh.low) + Double(p.h) / 65535 * Double(mesh.range) - 700) }
+                if c.contains(where: { abs($0.x) < 60 && abs($0.y) < 90 }) || level < 17 { land.append(c) }
+            }
+            for t in stride(from: 0, to: m.indices.count, by: 3) {
+                built.append((0..<3).map { j in let v = m.vertices[Int(m.indices[t + j])], l = local(m.frame.x + Double(v.x) * m.step * m.frame.metre, m.frame.y - Double(v.y) * m.step * m.frame.metre); return SIMD3(l.x, l.y, m.base + Double(v.z) * m.step - 700) })
+            }
+            for y in stride(from: -27.0, through: 27, by: 6) { for x in [-4.0, 0, 4] {
+                // From above there is the roof, below it nothing of the land but the way.
+                let top = hit(SIMD3(x, y, 50), SIMD3(x, y, -20), land + built).map { 50 - 70 * $0 } ?? -99, floor = hit(SIMD3(x, y, 50), SIMD3(x, y, -20), land).map { 50 - 70 * $0 } ?? -99
+                // (a coarser tile has the valley up to under the way; that is drawn by itself)
+                #expect(abs(top - (6.5 + x * 0.1)) < 0.1 && floor < 0.1 && (level < 17 || floor > -0.1), "level \(level), \(x), \(y): roof \(top), floor \(floor)")
+            } }
+            // From the valley one looks in, between the pillars, as far as the wall. (Coarser tiles do not have the edge sharp enough to say.)
+            guard level == 17 else { continue }
+            var seen = 0
+            for y in stride(from: -27.0, through: 27, by: 0.7) {
+                let a = SIMD3(-25.0, y, 4), b = SIMD3(25.0, y, 3)
+                #expect((hit(a, b, land) ?? 1) * 50 - 25 > 4.9, "level \(level), \(y): land in the opening")
+                if abs((hit(a, b, built) ?? 0) * 50 - 25 - 5) < 0.2 { seen += 1 }
+            }
+            #expect(seen > 55, "level \(level): \(seen) of 78")
+        }
+    }
+
+    /// Each edge between two triangles belongs to both, drawn or not, and together they cover the tile once.
+    private func isWhole(_ m: LandMesh) -> Bool {
+        var edges: [SIMD2<UInt32>: Int] = [:], area = 0.0
+        for t in stride(from: 0, to: Int(m.parts[16].first), by: 3) {
+            let c = [m.triangles[t], m.triangles[t + 1], m.triangles[t + 2]]
+            for k in 0..<3 { edges[SIMD2(min(c[k], c[(k + 1) % 3]), max(c[k], c[(k + 1) % 3])), default: 0] += 1 }
+            let p = c.map { SIMD2(Double(m.points[Int($0)].x), Double(m.points[Int($0)].y)) }
+            area += simd_cross(p[1] - p[0], p[2] - p[0]).z / 2
+        }
+        let atTheEdge = edges.filter { $0.value != 2 }.keys.allSatisfy { e in
+            let a = m.points[Int(e.x)], b = m.points[Int(e.y)]
+            return a.x == b.x && (a.x == 0 || a.x == 32767) || a.y == b.y && (a.y == 0 || a.y == 32767)
+        }
+        return atTheEdge && abs(abs(area) / (32767 * 32767) - 1) < 1e-5
+    }
+
+    /// At every level it is cut at the mesh stays closed, and a tile without a mouth is not touched.
+    @Test func everyLevelStaysWhole() throws {
+        let index = try #require(Self.whole), n = index.fronts(in: GroundPages.rect(BridgeIndex.key(CLLocationCoordinate2D(latitude: 46.6628, longitude: 8.5888), 15)), room: 0)
+        #expect(!n.isEmpty)
+        for level in TunnelIndex.from...18 { for i in n.prefix(3) { let b = try built(index, i, level: level, points: 24); #expect(isWhole(b.mesh), "level \(level), front \(i)") } }
+        let away = LandGrid.key(17, CLLocationCoordinate2D(latitude: 46.9, longitude: 7.9)), r = LandGrid.rect(away)
+        #expect(index.cuts(in: r, level: 17).isEmpty && index.cuts(in: MercatorRect(west: 0, north: 0, east: 1, south: 1), level: TunnelIndex.from - 1).isEmpty)
+        let blob = try LandMesh(QuantizedMesh(LandTests.tile(8, low: 400, high: 500) { x, _ in 420 + x }), away).blob()
+        #expect(LandCut.apply(index.cuts(in: r, level: 17), to: blob, away).data == blob.data)
+    }
+
+    /// A tile with the mouths of the densest place takes hardly longer from its bytes to its heights than the same without: both in one run, one after the other.
+    @Test func aTileWithMouthsOpensQuickly() throws {
+        let index = try #require(Self.whole), key = LandGrid.key(14, CLLocationCoordinate2D(latitude: 46.7632, longitude: 8.6594)), r = LandGrid.rect(key)
+        let data = LandTests.tile(60, low: 400, high: 1500, normals: true) { x, y in 700 + 300 * x + 200 * sin(y * 20) }
+        func time(_ isCut: Bool) throws -> Double {
+            let began = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID), blob = try LandMesh(QuantizedMesh(data), key).blob()
+            let c = isCut ? index.changes(in: r, level: 14) : ([], [])
+            _ = try #require(LandSheet(key, LandCut.apply(c.0, tubes: c.1, to: blob, key)))
+            return Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - began) / 1e6
+        }
+        var without = Double.infinity, with = Double.infinity
+        for _ in 0..<7 { without = min(without, try time(false)); with = min(with, try time(true)) }
+        let many = index.changes(in: r, level: 14).cuts.count
+        print("tunnels: a tile of 7,200 triangles opens in \(without) ms, with \(many) cuts in \(with) ms, \(with / without) times that")
+        #expect(many > 10 && with < without * 1.3, "\(with) ms instead of \(without)")
+    }
+
+    /// OpenStreetMap's mouth is not where the front stands: what of its tunnel lies before that is a road, and what of its road lies behind it is not in the picture.
+    @Test func dashesBeginAtTheFront() throws {
+        let index = TunnelIndex(try #require(TunnelFile(try Self.file([Front()])))), frame = LocalFrame(CLLocationCoordinate2D(latitude: 46.8, longitude: 8.2)), square = GroundPages.rect(BridgeIndex.key(CLLocationCoordinate2D(latitude: 46.8, longitude: 8.2), 14))
+        let ground = TunnelGround(index, in: square)
+        #expect(!ground.isEmpty)
+        func parts(_ isTunnel: Bool, _ line: [SIMD2<Double>], behind: Bool = false) -> [ClosedRange<Double>] { ground.parts(isTunnel ? behind ? .tunnelBehind : .tunnelBefore : .wayBehind, line.count) { frame.place(line[$0]) } }
+        func near(_ a: [ClosedRange<Double>], _ b: [ClosedRange<Double>]) -> Bool { a.count == b.count && zip(a, b).allSatisfy { abs($0.lowerBound - $1.lowerBound) < 0.01 && abs($0.upperBound - $1.upperBound) < 0.01 } }
+        // In from the south, either way round; the mouth is 10 m before the front, or 10 m behind it.
+        #expect(near(parts(true, [SIMD2(0, -10), SIMD2(0, 30), SIMD2(0, 300)]), [0...0.25]) && near(parts(true, [SIMD2(0, 300), SIMD2(0, 30), SIMD2(0, -10)]), [1.75...2]))
+        #expect(near(parts(false, [SIMD2(0, -90), SIMD2(0, -10), SIMD2(0, 10)]), [1.5...2]) && near(parts(false, [SIMD2(0, 10), SIMD2(0, -10), SIMD2(0, -90)]), [0...0.5]))
+        // Right behind it there are none.
+        #expect(near(parts(true, [SIMD2(0, -10), SIMD2(0, 90), SIMD2(0, 300)], behind: true), [0.1...0.7]) && near(parts(true, [SIMD2(0, 50), SIMD2(0, -50)], behind: true), [0...0.5]))
+        // A tunnel that goes on far before it is no mouth here, and a road over it comes back.
+        #expect(parts(true, [SIMD2(0, -200), SIMD2(0, 300)]).isEmpty)
+        #expect(near(parts(false, [SIMD2(0, -100), SIMD2(0, 100)]), [0.5...0.68]))
+        // What passes beside it, before it or across stays.
+        for line in [[SIMD2(14, -50), SIMD2(14, 50)], [SIMD2(-50, -3), SIMD2(50, -3)], [SIMD2(-50, -10), SIMD2(50, 10)], [SIMD2(0, -50), SIMD2(0, -1)]] as [[SIMD2<Double>]] { #expect(parts(false, line).isEmpty && parts(true, line).isEmpty) }
+        #expect(TunnelGround.without([0...3, 5...6], [1...2, 2.5...5.5]) == [0...1, 2...2.5, 5.5...6] && TunnelGround.without([0...3], []) == [0...3] && TunnelGround.without([0...3], [0...3]).isEmpty)
+        #expect(TunnelGround.joined([2...3, 0...1, 0.5...1.5]) == [0...1.5, 2...3])
+    }
+
+    /// Who goes through a short tunnel or an underpass stands on its floor, and who crosses over it does not.
+    @Test func whoGoesThroughIsBelow() throws {
+        // From the south 20 m, and from a mouth 48 m further north 20 m back: 8 m between them the file does not have. Another whose other end nobody knows.
+        let far = LocalFrame(CLLocationCoordinate2D(latitude: 46.8, longitude: 8.2)).place(SIMD2(0, 48)), road = Hole(kind: 3 | 128, wide: 8.4, high: 4.5, tracks: [], line: [SIMD3(0, 0, 0), SIMD3(0, 10, -0.5), SIMD3(0, 20, 0)])
+        var back = road
+        back.line = [SIMD3(0, 0, 0), SIMD3(0, -20, 0.8)]
+        back.before = SIMD3(0, 8, 0)
+        let f = try #require(TunnelFile(try Self.file([Front(sea: 500, wings: [], holes: [road]), Front(lat: far.latitude, lon: far.longitude, sea: 500, turn: 180, wings: [], holes: [back]), Front(lat: 46.9, holes: [Hole(kind: 3)])])))
+        let floors = TunnelIndex(f).floors, own = LocalFrame(f.fronts[0].place)
+        func floor(_ x: Double, _ y: Double, _ toward: SIMD2<Double> = SIMD2(0, 1), _ way: WorldWay = .road) -> Double? { floors.floor(at: own.place(SIMD2(x, y)), toward: toward, on: way) }
+        for (x, y, sea) in [(0.0, 5.0, 499.75), (3, 15, 499.75), (-3, 24, 500.4), (0, 38, 500.4)] { #expect(abs(try #require(floor(x, y, SIMD2(0, y > 20 ? -7 : 7))) - sea) < 0.03, "\(y) m in") }
+        #expect(floor(0, 5, SIMD2(0, 1), .path) != nil, "on foot, too")
+        #expect(floor(0, 5, SIMD2(1, 0)) == nil && floor(0, 5, .zero) == nil && floor(0, 5, SIMD2(0, 1), .rail) == nil && floor(0, 5, SIMD2(0, 1), .rope) == nil, "across it, or not known where to, or no way for that")
+        #expect(floor(0, -1) == nil && floor(9, 5) == nil && floor(0, 50) == nil, "beside it")
+        #expect(floors.floor(at: LocalFrame(f.fronts[2].place).place(SIMD2(0, 5)), toward: SIMD2(0, 1), on: .road) == nil, "a long tunnel: its other end is not known")
+        // The 624 goes under Brig's station.
+        let brig = try #require(Self.whole).floors.floor(at: CLLocationCoordinate2D(latitude: 46.31963, longitude: 7.98647), toward: SIMD2(0, 1), on: .road)
+        #expect(abs(try #require(brig) - 672.1) < 0.6)
+    }
+
+    /// Where a way goes over an underpass at a flat angle, or right beside it, the one that is nearer counts, by place and by direction: who is up there is not on the floor.
+    @Test func whoGoesOverItAtAFlatAngleIsAbove() throws {
+        let road = Hole(kind: 3 | 128, wide: 8.4, high: 4.5, tracks: [], line: [SIMD3(0, 0, 0), SIMD3(0, 20.05, 0)]), far = LocalFrame(CLLocationCoordinate2D(latitude: 46.8, longitude: 8.2)).place(SIMD2(0, 40))
+        var back = road
+        back.line = [SIMD3(0, 0, 0), SIMD3(0, -20.05, 0)]
+        back.before = SIMD3(0, 8, 0)
+        let fronts = [Front(sea: 500, wings: [], holes: [road]), Front(lat: far.latitude, lon: far.longitude, sea: 500, turn: 180, wings: [], holes: [back])], own = LocalFrame(CLLocationCoordinate2D(latitude: 46.8, longitude: 8.2))
+        // One across at 12°, its middle over that of the floor, and one along it 5 m to the right.
+        let turn = 12 * Double.pi / 180, d = SIMD2(sin(turn), cos(turn)), middle = SIMD2(0.0, 20)
+        let with = TunnelIndex(try #require(TunnelFile(try Self.file(fronts, overs: [Over(places: [middle - d * 24, middle + d * 24]), Over(kind: 5, places: [SIMD2(5, 0), SIMD2(5, 40)])])))).floors, without = TunnelIndex(try #require(TunnelFile(try Self.file(fronts)))).floors
+        for s in stride(from: -18.0, through: 18, by: 3) {
+            let up = own.place(middle + d * s + SIMD2(d.y, -d.x) * 0.5), low = own.place(middle + SIMD2(0.5, s))
+            #expect(without.floor(at: up, toward: d, on: .road) == 500 && with.floor(at: up, toward: d, on: .road) == nil && with.floor(at: up, toward: -d, on: .road) == nil, "\(s) m from the crossing, above")
+            #expect(with.floor(at: low, toward: SIMD2(0, 9), on: .road) == 500, "\(s) m from the crossing, below")
+        }
+        // (a path carries nobody but who is on foot)
+        let beside = own.place(SIMD2(4.5, 8))
+        #expect(with.floor(at: beside, toward: SIMD2(0, 1), on: .path) == nil && with.floor(at: beside, toward: SIMD2(0, 1), on: .road) == 500)
+    }
+
+    /// The same everywhere in the country: on none of the ways that go over a floor one is on it, and on no floor of a short tunnel one is above it. Also where the maps are a metre apart from the survey.
+    @Test func nobodyIsOnTheFloorBelow() throws {
+        let index = try #require(Self.whole), f = index.file
+        func place(_ p: SIMD2<Int32>) -> CLLocationCoordinate2D { CLLocationCoordinate2D(latitude: Double(p.y) / 4e6, longitude: Double(p.x) / 4e6) }
+        func kind(_ w: TunnelFile.Way) -> WorldWay { w.isRail ? .rail : w == .path ? .path : .road }
+        #expect(f.overs.count > 200)
+        for off in [0.0, 1] {
+            var above = 0, wrong = 0, below = 0, missed = 0
+            for o in f.overs { for i in o.places.dropLast() {
+                let a = place(f.overPlaces[i]), own = LocalFrame(a), d = own.metres(place(f.overPlaces[i + 1])), long = simd_length(d)
+                for s in stride(from: 0.5, to: long, by: 2) {
+                    above += 1
+                    if index.floors.floor(at: own.place(d * (s / long) + SIMD2(d.y, -d.x) / long * (Int(s) & 2 == 0 ? off : -off)), toward: d, on: kind(o.way)) != nil { wrong += 1 }
+                }
+            } }
+            for front in f.fronts { for h in f.holes[front.holes] where h.isThrough && h.isUnderpass {
+                let own = LocalFrame(front.place), a = f.points[h.line.lowerBound], b = f.points[h.line.lowerBound + 1], d = SIMD2(b.x - a.x, b.y - a.y), long = simd_length(d)
+                for s in stride(from: 0.5, to: long, by: 2) {
+                    below += 1
+                    if index.floors.floor(at: own.place(SIMD2(a.x, a.y) + d * (s / long) + SIMD2(d.y, -d.x) / long * (Int(s) & 2 == 0 ? off : -off)), toward: d, on: kind(h.way)) == nil { missed += 1 }
+                }
+            } }
+            print("tunnels: \(off) m beside, \(wrong) of \(above) places above are on the floor, \(missed) of \(below) below are not")
+            #expect(above > 1000 && below > 5000 && Double(wrong) < 0.03 * Double(above) && Double(missed) < 0.01 * Double(below), "\(off) m beside: \(wrong) of \(above), \(missed) of \(below)")
+        }
+    }
+
+    /// A way over places in metres round (46.8, 8.2), every 5 m of it, and where it goes there.
+    private static func along(_ corners: [SIMD2<Double>]) -> (places: [CLLocationCoordinate2D], toward: [SIMD2<Double>]) {
+        let at = LocalFrame(CLLocationCoordinate2D(latitude: 46.8, longitude: 8.2))
+        var out: [SIMD2<Double>] = []
+        for (a, b) in zip(corners, corners.dropFirst()) { let n = Int(simd_distance(a, b) / 5); for k in 0..<n { out.append(a + (b - a) * Double(k) / Double(n)) } }
+        out.append(corners[corners.count - 1])
+        return (out.map(at.place), out.indices.map { out[min(out.count - 1, $0 + 1)] - out[max(0, $0 - 1)] })
+    }
+
+    /// A ride that goes in at one mouth of a long tunnel and comes out of the other is on its floor all the way, whichever way it goes; one on the street over it, over the pass, or that turns round before the mouth is not.
+    @Test func whoGoesThroughALongTunnelIsInIt() throws {
+        let at = LocalFrame(CLLocationCoordinate2D(latitude: 46.8, longitude: 8.2)), line = [SIMD3(0.0, 0, 700), SIMD3(0, 600, 712), SIMD3(400, 1200, 706)]
+        let p = Passage(places: line.map { let c = at.place(SIMD2($0.x, $0.y)); return SIMD3(c.latitude, c.longitude, $0.z) }), floors = TunnelIndex(try #require(TunnelFile(try Self.file([Front()], passages: [p])))).floors
+        func inside(_ corners: [SIMD2<Double>]) -> [Double?] { let w = Self.along(corners), i = floors.through(w.places, w.toward, step: 5); return w.places.map { i[SIMD2($0.latitude, $0.longitude)] } }
+        // (the maps are some metres apart)
+        let there: [SIMD2<Double>] = [SIMD2(3, -200), SIMD2(3, 0), SIMD2(20, 590), SIMD2(402, 1198), SIMD2(600, 1500)], sea = inside(there), back = inside(there.reversed())
+        for s in [sea, Array(back.reversed())] {
+            #expect(s[..<38].allSatisfy { $0 == nil } && s[42..<280].allSatisfy { $0 != nil } && s.suffix(60).allSatisfy { $0 == nil })
+            for (k, high) in [(100, 706.0), (160, 712), (230, 709)] { #expect(abs(try #require(s[k]) - high) < 0.4, "\(k * 5) m on") }
+        }
+        let twice = inside(there + there.reversed())
+        #expect(twice.filter { $0 != nil }.count == 2 * sea.filter { $0 != nil }.count)
+        let others: [[SIMD2<Double>]] = [[SIMD2(16, -200), SIMD2(16, 0), SIMD2(16, 600), SIMD2(410, 1190), SIMD2(600, 1500)], [SIMD2(0, -200), SIMD2(0, 10), SIMD2(-700, 600), SIMD2(400, 1200), SIMD2(600, 1500)], [SIMD2(0, -200), SIMD2(0, 20), SIMD2(0, -200)], [SIMD2(0, 300), SIMD2(0, 600), SIMD2(400, 1200), SIMD2(600, 1500)]]
+        for none in others {
+            #expect(inside(none).allSatisfy { $0 == nil }, "\(none)")
+        }
+        #expect(floors.through([], [], step: 5).isEmpty && floors.through(Self.along([.zero, .zero]).places, [.zero], step: 5).isEmpty)
+    }
+
+    // MARK: The picture
+}
+
+private extension LocalFrame {
+    /// Metres from a frame's middle to a square.
+    static func away(_ k: TileKey, _ at: LocalFrame) -> Double {
+        let r = GroundPages.rect(k), dx = max(0, max(r.west - at.x, at.x - r.east)) / at.metre, dy = max(0, max(r.north - at.y, at.y - r.south)) / at.metre
+        return hypot(dx, dy)
+    }
+}

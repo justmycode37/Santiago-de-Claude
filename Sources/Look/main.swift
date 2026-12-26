@@ -1,0 +1,49 @@
+import CoreLocation
+import Foundation
+import simd
+@testable import Old
+@testable import Santiago
+
+func now() -> Double { var t = timespec(); clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t); return Double(t.tv_sec) * 1e3 + Double(t.tv_nsec) / 1e6 }
+let new = Santiago.TunnelIndex(Santiago.TunnelFile(try Data(contentsOf: URL(fileURLWithPath: "data/tunnels.bin")))!), old = Old.TunnelIndex(Old.TunnelFile(try Data(contentsOf: URL(fileURLWithPath: "data/old.bin")))!)
+
+// The land after the cuts: the same as before?
+var asked = 0, other = 0, most = 0.0, tiles = 0, triangles = (0, 0), hidden = (0, 0), skirts = 0.0
+for i in stride(from: 0, to: new.file.fronts.count, by: CommandLine.arguments.count > 1 ? Int(CommandLine.arguments[1])! : 40) {
+    let f = new.file.fronts[i], g = old.file.fronts[i]
+    guard f.at == g.at, f.top == g.top, f.left == g.left, f.rightEnd == g.rightEnd else { continue }
+    for level in [14, 16, 17] {
+        let k = Santiago.LandGrid.key(level, f.place), r = Santiago.LandGrid.rect(k), q = Old.TileKey(level, Int(k.x), Int(k.y)), o = Old.LandGrid.rect(q), own = Santiago.LocalFrame(f.place)
+        let data = LandTests.tile(48, low: Float(f.sea - 80), high: Float(f.sea + 200), normals: true) { x, y in
+            let m = SIMD2(r.west + x * r.width - own.x, own.y - r.south + y * r.height) / own.metre, w = simd_dot(m, f.inward)
+            return f.sea + (w < 0.5 ? max(-70, w * 0.02) : min(190, f.top + 0.3 + (w - 0.5) * 0.6))
+        }
+        let c = new.changes(in: r, level: level), a = Santiago.LandCut.apply(c.cuts, tubes: c.tubes, to: try Santiago.LandMesh(Santiago.QuantizedMesh(data), k).blob(), k)
+        let b = Old.LandCut.apply(old.cuts(in: o, level: level), tubes: old.tubes(in: o, level: level), to: try Old.LandMesh(Old.QuantizedMesh(data), q).blob(), q)
+        let ma = Santiago.LandMesh(a)!, mb = Old.LandMesh(b)!, sa = Santiago.LandSheet(k, a)!, sb = Old.LandSheet(q, b)!
+        tiles += 1
+        triangles = (triangles.0 + ma.drawn / 3, triangles.1 + mb.drawn / 3)
+        hidden = (hidden.0 + Int(ma.parts[16].first) - ma.drawn, hidden.1 + Int(mb.parts[16].first) - mb.drawn)
+        skirts = max(skirts, abs(Double(ma.parts[16].count) - Double(mb.parts[16].count)))
+        for y in 0..<60 { for x in 0..<60 {
+            let u = (Double(x) + 0.37) / 60, v = (Double(y) + 0.61) / 60, d = Double(abs(sa.spot(u, v)!.height - sb.spot(u, v)!.height))
+            asked += 1; if d > 0.05 { other += 1 }; most = max(most, d)
+        } }
+    }
+}
+print("\(tiles) tiles: \(other) of \(asked) heights are more than 5 cm other than before, at most \(most) m; triangles \(triangles), corners left out \(hidden), skirts at most \(skirts) corners other")
+
+// How long a tile takes from its bytes to its heights, and from the disk.
+for (name, level, lat, lon) in [("Erstfeld to Amsteg", 14, 46.7632, 8.6594), ("Zürich, Milchbuck", 14, 47.3925, 8.5405), ("Zürich, main station", 15, 47.3780, 8.5360), ("Göschenen", 15, 46.6665, 8.5890), ("Göschenen", 17, 46.6717, 8.5924), ("Bern", 16, 46.9490, 7.4370)] {
+    let k = Santiago.LandGrid.key(level, CLLocationCoordinate2D(latitude: lat, longitude: lon)), r = Santiago.LandGrid.rect(k), q = Old.TileKey(level, Int(k.x), Int(k.y)), o = Old.LandGrid.rect(q)
+    let data = LandTests.tile(60, low: 400, high: 1500, normals: true) { x, y in 700 + 300 * x + 200 * sin(y * 20) }
+    func least(_ n: Int = 40, _ some: () throws -> Void) rethrows -> Double { var t = Double.infinity; for _ in 0..<n { let a = now(); try some(); t = min(t, now() - a) }; return t }
+    let blob = try Santiago.LandMesh(Santiago.QuantizedMesh(data), k).blob(), was = try Old.LandMesh(Old.QuantizedMesh(data), q).blob()
+    let decode = try least { _ = try Santiago.LandMesh(Santiago.QuantizedMesh(data), k).blob() }, sheet = least { _ = Santiago.LandSheet(k, blob) }
+    let before = least { _ = Old.LandCut.apply(old.cuts(in: o, level: level), tubes: old.tubes(in: o, level: level), to: was, q) }
+    let find = least { _ = new.changes(in: r, level: level) }, after = least { let c = new.changes(in: r, level: level); _ = Santiago.LandCut.apply(c.cuts, tubes: c.tubes, to: blob, k) }
+    let c = new.changes(in: r, level: level), cut = Santiago.LandCut.apply(c.cuts, tubes: c.tubes, to: blob, k), read = least { _ = Santiago.LandMesh(blob) }, write = try least { _ = try Santiago.LandMesh(blob)!.blob() }
+    let more = least { _ = Santiago.LandSheet(k, cut) }
+    func n(_ v: Double) -> String { String(format: "%.2f", v) }
+    print("\(name), level \(level), \(c.cuts.count) cuts: decode \(n(decode)) + heights \(n(sheet)) ms; cut before \(n(before)), now \(n(after)) (of it finding \(n(find)), reading \(n(read)), reading and writing \(n(write))), heights then \(n(more)); first opening \(n((decode + sheet + before) / (decode + sheet))) → \(n((decode + more + after) / (decode + sheet))), from the disk \(n((sheet + before) / sheet)) → \(n((more + after) / sheet)) times")
+}
