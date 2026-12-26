@@ -2,6 +2,7 @@
 // On a card of Now, P pins it and Delete or Backspace removes it (now-cards.ts).
 import { h } from '../app/sheet.ts';
 import { LAYERS } from '../layers.ts';
+import { pointerWays, waysList } from './map-hint.ts';
 import { PAGES, currentPage, escapes, go, type Page } from './pages.ts';
 import { openCard } from './search-card.ts';
 import { openSearch } from './strip.ts';
@@ -35,7 +36,7 @@ function move(step: 1 | -1): boolean {
 const KEYS: [string[], string][] = [
   [['/'], 'Search'], [['1', '2', '3'], 'Now, Map, Explore'], [['↑', '↓'], 'Through the list'], [['Enter'], 'Open'], [['P'], 'Pin'], [['Del'], 'Remove'], [['Esc'], 'One step back'], [['?'], 'This overview']];
 export const showKeys = () => openCard('Keyboard', [h('dl', 'look-keys', ...KEYS.map(([keys, text]) =>
-  h('div', null, h('dt', null, ...keys.map((k) => Object.assign(h('kbd', null, k), { translate: false }))), h('dd', null, text))))]);
+  h('div', null, h('dt', null, ...keys.map((k) => Object.assign(h('kbd', null, k), { translate: false }))), h('dd', null, text)))), h('h2', 'look-keys-map', 'Map'), waysList(pointerWays())]);
 /** A place taken with a finger gets no ring, although the focus goes there: only who uses the keys sees it. A phone's own keyboard has Enter as well. */
 function ringForKeys() {
   const root = document.documentElement, phone = matchMedia('(hover: none)');

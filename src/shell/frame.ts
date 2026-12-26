@@ -10,6 +10,7 @@ import * as explore from '../explore/index.ts';
 import { icon } from './icons.ts';
 import * as keys from './keys.ts';
 import * as mapButtons from './map-buttons.ts';
+import * as mapHint from './map-hint.ts';
 import * as menu from './menu.ts';
 import * as now from './now.ts';
 import { PAGES, currentPage, currentSize, foldsAtFirst, go, isBusy, onPage, shownPage, sideOf, spaceOf, startPages, type Page } from './pages.ts';
@@ -28,6 +29,7 @@ export function start() {
   strip.start(shell);
   nav.after(shell.querySelector('.look-strip')!); // (the keyboard meets it before the page)
   mapButtons.start(shell);
+  mapHint.start(shell);
   body.prepend(shell);
   let busy = false, at = -1, started = false, soon = 0;
   // The sidebar as it was left; in a narrow window it starts folded, and what is chosen there counts for this visit only
