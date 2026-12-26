@@ -86,7 +86,7 @@ nonisolated struct LandCut: Sendable {
         guard !c.isEmpty || !bare.isEmpty else { return blob }
         for cut in here { c.cut(cut, rect) }
         for cut in here where !cut.mouth.isEmpty { c.open(cut, rect) }
-        if here.contains(where: { $0.keeps > 0 }) { c.light() }
+        c.shade()
         return (try? c.mesh(mesh, bare).blob()) ?? blob
     }
 }
@@ -94,7 +94,7 @@ nonisolated struct LandCut: Sendable {
 /// The part of a tile's mesh that lies near its cuts, while it is cut: in metres from the north-west, x to the east and y to the south. A tile has up to some ten thousand triangles and a cut a hundred near it: the others are neither
 /// looked at one by one nor sorted anew, they go back into the tile as they lie. (Some sixty triangles are split for each cut: so all of one lies together.)
 private nonisolated struct Cutter {
-    private struct Corner { var at: SIMD2<Double>, lean: SIMD2<Double>, height: Double, seen: Int32 = 0, isChanged = false, isInside = false, isAtCut = false }
+    private struct Corner { var at: SIMD2<Double>, lean: SIMD2<Double>, height: Double, seen: Int32 = 0, isChanged = false, isInside = false, isFoot = false }
     /// One of the tile's own triangles, or a piece of one.
     private struct Piece {
         var a: Int32, b: Int32, c: Int32
@@ -301,54 +301,50 @@ private nonisolated struct Cutter {
         }
         let low = inner.reduce(inner[0]) { simd_min($0, $1) } - Self.same, high = inner.reduce(inner[0]) { simd_max($0, $1) } + Self.same
         look(low, high)
-        /// Whether it is inside.
-        func change(_ i: Int) -> Bool {
+        func change(_ i: Int) {
             let p = corners[i].at
-            guard corners[i].seen != turn else { return corners[i].isInside }
+            guard corners[i].seen != turn else { return }
             corners[i].seen = turn
             corners[i].isInside = p.x >= low.x && p.x <= high.x && p.y >= low.y && p.y <= high.y && Self.holds(inner, p)
-            guard corners[i].isInside else { return false }
+            guard corners[i].isInside else { return }
+            if c.keeps > 0 { corners[i].isFoot = true }
             let h = c.height(corners[i].height, corner + p * metre)
             if h != corners[i].height { (corners[i].height, corners[i].lean, corners[i].isChanged) = (h, c.lean(corners[i].lean), true) }
-            return true
         }
         for j in near {
-            let t = pieces[Int(j)], (a, b, d) = (change(Int(t.a)), change(Int(t.b)), change(Int(t.c)))
-            guard a || b || d else { continue }
+            let t = pieces[Int(j)]
+            change(Int(t.a)); change(Int(t.b)); change(Int(t.c))
+            guard c.keeps > 0 else { continue }
             // (between the two rings one end is inside and the other is not)
-            pieces[Int(j)].isStep = !(a && b && d)
-            if c.keeps > 0 { (corners[Int(t.a)].isAtCut, corners[Int(t.b)].isAtCut, corners[Int(t.c)].isAtCut) = (true, true, true) }
+            let (a, b, d) = (corners[Int(t.a)].isInside, corners[Int(t.b)].isInside, corners[Int(t.c)].isInside)
+            if (a || b || d) && !(a && b && d) { pieces[Int(j)].isStep = true }
         }
     }
 
-    /// How steep land has to be round a point, as `Corner.lean`, for that to have the light of it.
-    private static let steep = (from: 0.35, to: 0.6)
-    /// Once all is cut: a point at the foot of a steep slope had half the light of the flat land before that, which is gone now, a gallery's roof as a rule. White teeth stood up from it in the dark rock. It gets the light of the land that is left round it.
-    mutating func light() {
-        var isWanted = [Bool](repeating: false, count: corners.count), sums = [SIMD3<Double>](repeating: .zero, count: corners.count), round = [Int](repeating: 0, count: corners.count)
-        for t in pieces where corners[Int(t.a)].isAtCut || corners[Int(t.b)].isAtCut || corners[Int(t.c)].isAtCut { (isWanted[Int(t.a)], isWanted[Int(t.b)], isWanted[Int(t.c)]) = (true, true, true) }
-        for t in pieces {
-            let (i, j, k) = (Int(t.a), Int(t.b), Int(t.c))
-            guard isWanted[i] || isWanted[j] || isWanted[k] else { continue }
-            // (all the triangles round a point are here if each edge that leaves it is once the first and once the last of one: at the tile's edge, and where the others are not near, they are not)
-            round[i] += j - k
-            round[j] += k - i
-            round[k] += i - j
-            guard !t.isStep, !t.isHidden else { continue }
-            let (a, b, c) = (corners[i], corners[j], corners[k]), p = SIMD3(b.at.x - a.at.x, a.at.y - b.at.y, b.height - a.height), q = SIMD3(c.at.x - a.at.x, a.at.y - c.at.y, c.height - a.height)
-            var n = simd_cross(p, q)
-            if n.z < 0 { n = -n }
-            sums[i] += n
-            sums[j] += n
-            sums[k] += n
+    /// Once all is cut: a step between a flat way and a cliff went from the light of the one at its foot to that of the other at its head, and where it is high, behind a gallery, white teeth stood in the dark rock. It has the light of the
+    /// steeper of the two from its foot on; so there are two points at that, one for the way and one for the step.
+    mutating func shade() {
+        var most: [Int32: SIMD2<Double>] = [:], steps: [Int] = []
+        for (n, t) in pieces.enumerated() where t.isStep && !t.isHidden {
+            let some = [t.a, t.b, t.c], (a, b, c) = (corners[Int(t.a)], corners[Int(t.b)], corners[Int(t.c)]), p = b.at - a.at, q = c.at - a.at, h = SIMD2(b.height - a.height, c.height - a.height), flat = Self.cross(p, q)
+            // (where the land is as high as the cut there is no step)
+            guard simd_length_squared(h.x * q - h.y * p) > 0.5 * flat * flat, case let lean = some.map({ corners[Int($0)].lean }).max(by: { simd_length_squared($0) < simd_length_squared($1) })! else { continue }
+            steps.append(n)
+            for i in some where corners[Int(i)].isFoot && simd_length_squared(lean) > simd_length_squared(most[i] ?? corners[Int(i)].lean) { most[i] = lean }
         }
-        for i in corners.indices where isWanted[i] && round[i] == 0 {
-            let long = simd_length(sums[i])
-            guard long > 1e-6 else { continue }
-            let own = SIMD2(sums[i].x, sums[i].y) / long, t = max(0, min(1, (simd_length(own) - Self.steep.from) / (Self.steep.to - Self.steep.from)))
-            guard t > 0 else { continue }
-            corners[i].lean += (own - corners[i].lean) * (t * t * (3 - 2 * t))
-            corners[i].isChanged = true
+        var own: [Int32: Int32] = [:]
+        func foot(_ i: Int32, _ all: inout [Corner]) -> Int32 {
+            guard let lean = most[i], simd_length(lean - all[Int(i)].lean) > 0.05 else { return i }
+            if let n = own[i] { return n }
+            var c = all[Int(i)]
+            c.lean = lean
+            all.append(c)
+            own[i] = Int32(all.count - 1)
+            return Int32(all.count - 1)
+        }
+        for n in steps {
+            let t = pieces[n], (a, b, c) = (foot(t.a, &corners), foot(t.b, &corners), foot(t.c, &corners))
+            if a != t.a || b != t.b || c != t.c { (pieces[n].a, pieces[n].b, pieces[n].c, pieces[n].isOther) = (a, b, c, true) }
         }
     }
 
@@ -389,7 +385,7 @@ private nonisolated struct Cutter {
 
     private mutating func between(_ i: Int32, _ j: Int32, _ t: Double) -> Int32 {
         let a = corners[Int(i)], b = corners[Int(j)]
-        corners.append(Corner(at: a.at + (b.at - a.at) * t, lean: a.lean + (b.lean - a.lean) * t, height: a.height + (b.height - a.height) * t))
+        corners.append(Corner(at: a.at + (b.at - a.at) * t, lean: a.lean + (b.lean - a.lean) * t, height: a.height + (b.height - a.height) * t, isFoot: a.isFoot || b.isFoot))
         return Int32(corners.count - 1)
     }
     /// A new piece of one of the tile's triangles.
@@ -437,7 +433,7 @@ private nonisolated struct Cutter {
             return m
         }
         let m = Int32(corners.count)
-        corners.append(Corner(at: p, lean: a.lean * share.0 + b.lean * share.1 + c.lean * share.2, height: share.0 * a.height + share.1 * b.height + share.2 * c.height))
+        corners.append(Corner(at: p, lean: a.lean * share.0 + b.lean * share.1 + c.lean * share.2, height: share.0 * a.height + share.1 * b.height + share.2 * c.height, isFoot: a.isFoot || b.isFoot || c.isFoot))
         set(inside, t.a, t.b, m)
         add(t.b, t.c, m, t)
         add(t.c, t.a, m, t)

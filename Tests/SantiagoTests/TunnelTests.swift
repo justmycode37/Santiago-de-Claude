@@ -185,13 +185,14 @@ struct TunnelTests {
     // MARK: The land and the front
 
     /// A tile of land with the slope a front stands in: even before it, and behind it steeply up to so many metres over its top.
+    /// - Parameter lower: so many metres the land before the front lies lower than that
     /// - Returns: what is drawn of the land after its cuts and of the front, triangles in metres to the right of the front's middle, behind it, and above its floor
-    private func built(_ index: TunnelIndex, _ n: Int, level: Int = 17, points: Int = 48, over: Double = 0.3) throws -> (sheet: LandSheet, mesh: LandMesh, land: [[SIMD3<Double>]], front: [[SIMD3<Double>]]) {
+    private func built(_ index: TunnelIndex, _ n: Int, level: Int = 17, points: Int = 48, over: Double = 0.3, lower: Double = 0) throws -> (sheet: LandSheet, mesh: LandMesh, land: [[SIMD3<Double>]], front: [[SIMD3<Double>]]) {
         let f = index.file.fronts[n], key = LandGrid.key(level, f.place), r = LandGrid.rect(key), own = LocalFrame(f.place)
         func local(_ x: Double, _ y: Double) -> SIMD2<Double> { let m = SIMD2(x - own.x, own.y - y) / own.metre; return SIMD2(simd_dot(m, f.right), simd_dot(m, f.inward)) }
         // (a tube that stands free comes to its slope only at its end; the tile has a point every 4.4 m, 6.2 m across a square: the slope is only as high as it says that far behind its foot)
         let foot = index.file.holes[f.holes].map { $0.deep > 1.05 ? $0.deep - 7 : 0.5 }.max()!
-        func height(_ w: Double) -> Double { f.sea + (w < foot ? 0 : min(60, f.top + over + (w - foot) * 0.6)) }
+        func height(_ w: Double) -> Double { f.sea + (w < foot ? -lower : min(60, f.top + over + (w - foot) * 0.6)) }
         let data = LandTests.tile(points, low: Float(f.sea - 20), high: Float(f.sea + 100), normals: true) { x, y in height(local(r.west + x * r.width, r.south - y * r.height).y) }
         let blob = LandCut.apply(index.cuts(in: r, level: level), to: try LandMesh(QuantizedMesh(data), key).blob(), key), mesh = try #require(LandMesh(blob)), sheet = try #require(LandSheet(key, blob))
         func isNear(_ t: [SIMD3<Double>]) -> Bool { t.contains { abs($0.x) < 45 && abs($0.y) < 60 } }
@@ -285,6 +286,54 @@ struct TunnelTests {
             if hit(eye, to, whole) == nil { open += 1 }
         }
         #expect(open == 0, "\(name): \(open) of \(asked) looks go through")
+    }
+
+    /// The land before a front may lie lower than its floor: one saw the sky below that, in a thin line along the foot of the opening. From wherever one looks at the foot, there is something.
+    @Test(arguments: 0..<7, [0.1, 0.5, 1.2]) func nothingIsOpenBelowTheFloor(which: Int, lower: Double) throws {
+        let index = try #require(Self.whole), file = index.file, all = file.fronts.map { Self.number(which, file, $0) }
+        let n = all.indices.min { all[$0] < all[$1] }!, f = file.fronts[n], b = try built(index, n, lower: lower), whole = b.land + b.front
+        for h in file.holes[f.holes] {
+            let m = try #require(TunnelMouth(file, f, h)), z = m.line[0].z
+            var open = 0, asked = 0
+            // (the camera looks down by 11° at least)
+            for t in stride(from: -0.98, through: 0.98, by: 0.07) { for down in [0.2, 0.35, 0.6, 1.0] { for below in [-0.05, 0.02, 0.1, 0.25, 0.45, 0.8, 1.15] where below < lower + 0.06 {
+                let foot = SIMD3(m.middle + t * m.half, 0, z - below), way = SIMD3(0.0, 1, -down)
+                asked += 1
+                if hit(foot - way * 12, foot + way * 12, whole) == nil { open += 1 }
+            } } }
+            #expect(open == 0, "\(which), \(lower) m lower, \(f.place): \(open) of \(asked) looks go through")
+        }
+        // And the floor goes down there over the whole width of each opening.
+        for h in file.holes[f.holes] {
+            let m = try #require(TunnelMouth(file, f, h))
+            for t in stride(from: -0.95, through: 0.95, by: 0.1) {
+                let p = SIMD3(m.middle + t * m.half, 0, m.line[0].z - TunnelMesh.foot + 0.06)
+                #expect(hit(p - SIMD3(0, 0.3, 0), p + SIMD3(0, 0.3, 0), b.front) != nil, "\(which), \(t)")
+            }
+        }
+    }
+
+    /// Behind a gallery the land steps up from the way to the rock, higher than the roof. That step has the rock's light from its foot on: half the way's, and white teeth stood in the dark over the roof. The way itself stays light.
+    @Test func theStepBehindARoofIsAsDarkAsTheRock() throws {
+        let place = CLLocationCoordinate2D(latitude: 46.8, longitude: 8.2), index = TunnelIndex(try #require(TunnelFile(try Self.file([Front(lat: 46.9)], roofs: [Roof()])))), own = LocalFrame(place), key = LandGrid.key(17, place), r = LandGrid.rect(key)
+        // The roof 6.5 m over the way, and right behind it, 5 m to the east, rock that rises three times as fast as it goes back.
+        func east(_ x: Double) -> Double { (r.west + x * r.width - own.x) / own.metre }
+        let data = LandTests.tile(60, low: 680, high: 1200, normals: true) { x, _ in let e = east(x); return e < -6 ? 699 : e < 4 ? 706.5 : 706.5 + (e - 4) * 3 }
+        let raw = try LandMesh(QuantizedMesh(data), key)
+        var points = raw.points
+        for i in points.indices { points[i].lean = SIMD2(east(Double(points[i].x & 0x7fff) / 32767) < 3 ? 0 : -120, 0) }
+        let land = LandMesh(low: raw.low, range: raw.range, Array(points[..<(points.firstIndex { $0.x & LandMesh.hang != 0 } ?? points.count)]), Array(raw.triangles[..<Int(raw.parts[16].first)]))
+        let m = try #require(LandMesh(LandCut.apply(index.cuts(in: r, level: 17), to: land.blob(), key)))
+        var (steps, ways, darkest, lightest) = (0, 0, 0.0, 1.0)
+        for t in stride(from: 0, to: m.drawn, by: 3) {
+            let c = (0..<3).map { m.points[Int(m.triangles[t + $0])] }, p = c.map { SIMD3(east(Double($0.x) / 32767), (own.y - r.north - Double($0.y) / 32767 * r.height) / own.metre, Double(m.low) + Double($0.h) / 65535 * Double(m.range)) }
+            let n = simd_cross(p[1] - p[0], p[2] - p[0]), light = c.map { simd_length(SIMD2(Double($0.lean.x), Double($0.lean.y))) / 127 }
+            guard p.allSatisfy({ abs($0.y) < 18 && $0.x < 14 }), simd_length(n) > 1e-6 else { continue }
+            if abs(n.z) < 0.5 * simd_length(n), p.allSatisfy({ $0.x > 2 }) { steps += 1; lightest = min(lightest, light.min()!) }
+            if p.allSatisfy({ $0.x > -4 && $0.z < 702 }) { ways += 1; darkest = max(darkest, light.max()!) }
+        }
+        #expect(steps > 20 && lightest > 0.85, "\(steps) steep pieces, the lightest \(lightest)")
+        #expect(ways > 20 && darkest < 0.25, "\(ways) pieces of the way, the darkest \(darkest)")
     }
 
     /// Beside Aarau's station two tubes that stand free are in one front and come closer to each other. Where the slope takes them in, 27 m in, the land beside the one reaches half a metre into the other: the lining of its own tube is before it, and nobody sees it.
@@ -395,9 +444,11 @@ struct TunnelTests {
 
     /// Each edge between two triangles belongs to both, drawn or not, and together they cover the tile once.
     private func isWhole(_ m: LandMesh) -> Bool {
-        var edges: [SIMD2<UInt32>: Int] = [:], area = 0.0
+        var edges: [SIMD2<UInt32>: Int] = [:], area = 0.0, first: [SIMD3<UInt16>: UInt32] = [:]
+        // (at the foot of a step there are two points, each with its own light, at the very same place)
+        let same = m.points.indices.map { i in let p = m.points[i], at = SIMD3(p.x, p.y, p.h); if let n = first[at] { return n }; first[at] = UInt32(i); return UInt32(i) }
         for t in stride(from: 0, to: Int(m.parts[16].first), by: 3) {
-            let c = [m.triangles[t], m.triangles[t + 1], m.triangles[t + 2]]
+            let c = [same[Int(m.triangles[t])], same[Int(m.triangles[t + 1])], same[Int(m.triangles[t + 2])]]
             for k in 0..<3 { edges[SIMD2(min(c[k], c[(k + 1) % 3]), max(c[k], c[(k + 1) % 3])), default: 0] += 1 }
             let p = c.map { SIMD2(Double(m.points[Int($0)].x), Double(m.points[Int($0)].y)) }
             area += simd_cross(p[1] - p[0], p[2] - p[0]).z / 2
@@ -568,7 +619,7 @@ struct TunnelTests {
 
     /// A tube's lining looks inwards all over: from outside it is not drawn (`TunnelShader`).
     @Test func theLiningLooksInwards() throws {
-        let index = TunnelIndex(try #require(TunnelFile(try Self.file([Front(), Front(lon: 8.2005, holes: [Hole(kind: 3, wide: 9, high: 4.6)])])))), key = BridgeIndex.key(CLLocationCoordinate2D(latitude: 46.8, longitude: 8.2), TunnelIndex.level)
+        let index = TunnelIndex(try #require(TunnelFile(try Self.file([Front(), Front(lon: 8.2005, holes: [Hole(kind: 3, wide: 9, high: 4.6)]), Front(lon: 8.201, holes: [Hole(kind: 3 | 8, wide: 12, high: 6, line: [SIMD3(0, 0, 0), SIMD3(-12, 18, 0), SIMD3(-26, 36, 0.4)])])])))), key = BridgeIndex.key(CLLocationCoordinate2D(latitude: 46.8, longitude: 8.2), TunnelIndex.level)
         let m = TunnelMesh(index, key), axes: [[SIMD3<Double>]] = index.file.fronts.map { f in
             let own = LocalFrame(f.place), h = index.file.holes[f.holes.lowerBound]
             return index.file.points[h.line].map { SIMD3((own.x - m.frame.x) / m.frame.metre + $0.x, (m.frame.y - own.y) / m.frame.metre + $0.y, f.sea + $0.z + h.high / 2) }
@@ -584,6 +635,16 @@ struct TunnelTests {
             some += 1
         }
         #expect(some > 100)
+        // Each flat piece of it knows where it looks itself, however askew the front is: whether it is drawn hangs on that, and one that was wrong was a hole in the wall.
+        for t in stride(from: 0, to: m.indices.count, by: 3) {
+            let v = (0..<3).map { m.vertices[Int(m.indices[t + $0])] }
+            guard v.allSatisfy({ $0.tone == TunnelMesh.lining | TunnelMesh.inside }) else { continue }
+            let p = v.map { SIMD3(Double($0.x), Double($0.y), Double($0.z)) * m.step + SIMD3(0, 0, m.base) }, n = simd_normalize(simd_cross(p[1] - p[0], p[2] - p[0]))
+            for (v, p) in zip(v, p) {
+                let own = simd_normalize(v.face)
+                #expect(abs(simd_dot(own, n)) > 0.995 && away(p + own * 0.3) < away(p) + 0.01, "\(own), \(n)")
+            }
+        }
     }
 
     /// Land over a tube has the light of the slope it lies in; where the front's own wall was, that of what is there now.
