@@ -47,8 +47,9 @@ final class GroundMaker {
     /// Parallel drawing workers: each holds up to 2 parsed `VectorTile`s (8 total across 4 workers) so four pages rasterize simultaneously.
     private let drawings = (0..<4).map { _ in GroundDrawing() }
     private var workerLoad = [0, 0, 0, 0]
-    /// Disk caches of LZ4-compressed rendered map pages keyed by `Kind.look` / `Kind.coarse` (15 MB per look × 4 = 60 MB; 140 MB base map disk total with 40 MB each for `base` and `relief`; the four looks without houses only for who switches them off).
-    private var pageShelves: [Int: TileShelf] = [:]
+    /// Disk caches of LZ4-compressed rendered map pages keyed by `Kind.look` / `Kind.coarse` as it is with houses (15 MB × 4 = 60 MB; 140 MB base map disk total with 40 MB each for `base` and `relief`).
+    /// Without houses it is another version of the same shelf: who switches them off or on again has the pages drawn anew, and no second 60 MB.
+    private var pageShelves: [Int: (look: Int, shelf: TileShelf)] = [:]
     private var cacheFolder: URL?
     private var cacheMissed: Set<TileKey> = []
     /// Pending ground wishes captured while a page shelf's background directory scan finishes (~0.2 ms), flushed immediately on MainActor so ground queues before NamePart fills `vectortiles.geo.admin.ch`.
@@ -59,7 +60,7 @@ final class GroundMaker {
     /// Count of opened page cache shelves (exposed for tests).
     var openPageShelfCount: Int { pageShelves.count }
     /// Whether any opened page cache shelf is still completing its initial directory scan (exposed for tests).
-    var hasScanningShelf: Bool { pageShelves.values.contains(where: \.isScanning) }
+    var hasScanningShelf: Bool { pageShelves.values.contains(where: \.shelf.isScanning) }
     /// Whether `key` is currently marked as a cache miss (exposed for tests).
     func isCacheMissed(_ key: TileKey) -> Bool { cacheMissed.contains(key) }
     /// Seconds of a processor each page took, for the numbers.
@@ -148,9 +149,9 @@ final class GroundMaker {
     }
 
     private func pageShelf(for kind: Kind, usesDecks: Bool) -> TileShelf? {
-        guard kind != .photo, let folder = cacheFolder else { return nil }
-        let look = usesDecks ? kind.look : kind.coarse
-        if let existing = pageShelves[look] { return existing }
+        guard case let .map(drawn, _) = kind, let folder = cacheFolder else { return nil }
+        let look = usesDecks ? kind.look : kind.coarse, place = look - drawn.number + GroundDrawing.Look(isDark: drawn.isDark).number
+        if let existing = pageShelves[place], existing.look == look { return existing.shelf }
         // Never read or hash style JSON synchronously on the main thread; warm off-main if not precomputed by `LandPart.build()`.
         guard let hashes = styleHashes else {
             if !warmingStyleHashes {
@@ -162,18 +163,13 @@ final class GroundMaker {
             }
             return nil
         }
-        let styleHash: UInt64
-        switch kind {
-        case .photo: return nil
-        case let .map(look, _): styleHash = look.isDark ? hashes.dark : hashes.light
-        }
         if usesDecks, decks == nil { return nil }
         let bridges = usesDecks ? (decks?.file.fingerprint ?? 0) : 0
-        let version = Self.cacheVersion(look: look, styleHash: styleHash, bridgeFingerprint: bridges, build: Self.appBuild)
-        let shelf = TileShelf(folder: folder, name: "ground-page-\(look)", version: version, limit: 15_000_000) { [weak self] in
+        let version = Self.cacheVersion(look: look, styleHash: drawn.isDark ? hashes.dark : hashes.light, bridgeFingerprint: bridges, build: Self.appBuild)
+        let shelf = TileShelf(folder: folder, name: "ground-page-\(place)", version: version, limit: 15_000_000) { [weak self] in
             Task { @MainActor [weak self] in self?.flushPendingScan() }
         }
-        pageShelves[look] = shelf
+        pageShelves[place] = (look, shelf)
         return shelf
     }
 
@@ -275,10 +271,11 @@ final class GroundMaker {
         if sources.isEmpty {
             cacheFolder = feed.folderURL
             func add(_ s: any TileSource, _ i: Int) {
-                sources.append(feed.add(s) { [weak self] key, blob in
+                // (not the world itself: it owns the feed, which keeps this)
+                sources.append(feed.add(s) { [weak self, ring = world.gpu.ring] key, blob in
                     guard let self else { return }
                     let job = TileQueue.Job(source: sources[i], key: key)
-                    if let blob { tiles[job] = Tile(blob, world.gpu.ring.frame) } else { nothing.insert(job) }
+                    if let blob { tiles[job] = Tile(blob, ring.frame) } else { nothing.insert(job) }
                     version += 1
                 })
             }

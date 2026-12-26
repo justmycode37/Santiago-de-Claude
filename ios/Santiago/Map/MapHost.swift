@@ -384,7 +384,7 @@ final class MapHost: NSObject {
         if steer.isMoving {
             // (under a finger the land stands still)
             if along != nil, !along!.isTheirs { along!.isTheirs = true; world?.goAlong(with: .none) }
-            let before = steer.moving
+            let before = (steer.moving, steer.eye.pitch)
             if steer.step(to: now) { lay(steer.eye.shot, steer.eye.edges) }
             heard(since: before)
             (dolly, sent) = (nil, nil)
@@ -610,9 +610,10 @@ final class MapHost: NSObject {
     static let tilted = 45.0
 
     /// The world in 3D is made when the map is tilted for the first time: a flat one is MapLibre's alone.
-    private func makeWorld() { if world == nil, MapModel.has3D, !model.world3DFails { world = makes(self) } }
+    private func makeWorld() { if world == nil, model.allows3D { world = makes(self) } }
+    func comesBackTo3D() { if frame.pitch > 0 { makeWorld() } }
     /// (the tests have one that draws nothing)
-    var makes: (MapHost) -> (any MapWorld)? = { WorldMap($0, device: MTLCreateSystemDefaultDevice()) }
+    var makes: (MapHost) -> (any MapWorld)? = { MapModel.has3D ? WorldMap($0, device: MTLCreateSystemDefaultDevice()) : nil }
 
     /// The iPhone does not keep up with the world: tilted, too, the map is the flat one from here on.
     func leaveWorld() { world = nil }
@@ -1551,7 +1552,6 @@ final class MapHost: NSObject {
 
     private let tap = UITapGestureRecognizer(), press = UILongPressGestureRecognizer(), fingers = MapTouches()
     private var twice = MapDoubleTap(), north = HapticPoint(0, slack: 1.5, isPast: false)
-    private var down = 0
 
     private func addGestures() {
         press.minimumPressDuration = 0.55
@@ -1569,7 +1569,6 @@ final class MapHost: NSObject {
 
     func touched(_ phase: MapHand.Phase, _ all: [MapHand.Finger], at t: Double) {
         guard isReady else { return }
-        down = all.count
         if phase == .start {
             takeOver()
             // What was on its way somewhere stops where it is, whatever comes of the touch. What goes along with something goes on until the finger moves the map.
@@ -1587,20 +1586,20 @@ final class MapHost: NSObject {
         }
     }
 
-    /// What the fingers took hold of in this frame, and what they let go.
-    private func heard(since before: Set<MapHand.Kind>) {
-        let now = steer.moving, heading = steer.eye.heading
-        for k in now.subtracting(before) {
+    /// What the fingers took hold of in this frame, and what they let go: both, where all of a short move came between two frames.
+    private func heard(since before: (moving: Set<MapHand.Kind>, pitch: Double)) {
+        let now = steer.moving, began = steer.began, heading = steer.eye.heading
+        for k in began {
             switch k {
-            case .drag: if down < 2 { say(.pan) }
+            case .drag: if steer.dragging < 2 { say(.pan) }
             case .zoom: say(.zoom)
             case .turn: say(.rotate); north = HapticPoint(0, slack: 1.5, isPast: heading > 0)
-            case .tilt: tiltedFrom = frame.pitch; makeWorld(); say(.pitch)
+            case .tilt: tiltedFrom = before.pitch; makeWorld(); say(.pitch)
             }
         }
         // (felt as the fingers turn it past north; the other side, where the angle jumps, is not north)
         if now.contains(.turn) { if abs(heading) > 90 { _ = north.settles(heading > 0) } else if north.passes(heading) { Haptics.play(.select) } }
-        if before.contains(.tilt), !now.contains(.tilt) {
+        if before.moving.union(began).contains(.tilt), !now.contains(.tilt) {
             let by = steer.eye.pitch - tiltedFrom, isMeant = abs(by) >= 16
             let flat = isMeant ? by < 0 : tiltedFrom <= Self.tilted / 2
             afterTilt = { [unowned self] in tilt(flat: flat, chosen: isMeant ? flat : nil, takes: 0.3) }

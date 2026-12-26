@@ -152,7 +152,7 @@ final class AppModel {
         self.stations = stations
         self.location = location
         self.kante = kante
-        WorldDiary.look()
+        map.startAgain()
         if !location.isAuthorized { map.forgetPlace() } // ("Allow Once" ran out, or it was taken away, while the app was closed)
     }
 

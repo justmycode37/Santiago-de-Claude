@@ -165,13 +165,39 @@ final class MapModel {
     #else
     static let has3D = true
     #endif
-    /// The iPhone does not keep up with the world, however little is drawn of it: until the next start a tilted map is the flat one. (Never while the map goes along
-    /// with a vehicle, a trip or the traveller: who follows something in 3D goes on seeing it so. It is asked again every ten seconds of movement.)
-    private(set) var world3DFails = false
+    /// Why a tilted map is the flat one, at the next starts too; nil: it has the world.
+    private(set) var fall: WorldDiary.Fall? { didSet { defaults.set(fall?.rawValue, forKey: Self.fallKey) } }
+    private static let fallKey = "santiago.world.fall"
+    /// The app was gone the last time while 3D was on the screen: none until the next start.
+    @ObservationIgnored private var isFlatOnce = false
+    var allows3D: Bool { fall == nil && !isFlatOnce }
+
+    /// The iPhone does not keep up with the world, however little is drawn of it. (Never while the map goes along with a vehicle, a trip or the traveller: who follows
+    /// something in 3D goes on seeing it so. It is asked again every ten seconds of movement.)
     func giveUp3D() {
-        guard !isFollowing else { return }
-        world3DFails = true
+        guard allows3D, !isFollowing else { return }
+        fall = .slow
         host?.leaveWorld()
+    }
+
+    /// Once at each start, before the map is made.
+    func startAgain() {
+        // (what was too slow in another version may not be in this one)
+        if fall == .slow, WorldDiary.last(in: defaults).map({ $0.build != WorldDiary.app }) ?? false { fall = nil }
+        #if DEBUG
+        if DebugScene.requested != nil { return } // (the app is ended in the middle of every scene)
+        #endif
+        switch WorldDiary.start(in: defaults) {
+        case .asChosen: break
+        case .flatOnce: isFlatOnce = true
+        case .off: fall = .ended
+        }
+    }
+
+    /// Somebody switches 3D on again.
+    func allow3D() {
+        (fall, isFlatOnce) = (nil, false)
+        host?.comesBackTo3D()
     }
 
     /// Who goes along with the traveller hears that the map was tilted (false) or laid flat (true), by two taps or two fingers side by side; nil: they
@@ -418,6 +444,7 @@ final class MapModel {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        fall = defaults.string(forKey: Self.fallKey).flatMap(WorldDiary.Fall.init)
         picture = StartPictureStore(defaults: defaults)
         style = defaults.string(forKey: Self.styleKey).flatMap(MapStyleChoice.init) ?? .standard
         if let p = defaults.array(forKey: Self.placeKey) as? [Double], p.count == 2,

@@ -119,15 +119,17 @@ nonisolated struct MapHand: Sendable {
         private var two = Two(), first = 0.0, last = 0.0
         /// Steps of zoom before it begins.
         private static let least = 0.1
+        /// (never none, which nothing is so many times as long as)
+        private static func apart(_ a: SIMD2<Double>, _ b: SIMD2<Double>) -> Double { max(1, (a - b).length) }
 
         mutating func touch(_ phase: Phase, _ fingers: [Finger]) -> Change? {
             switch two.touch(phase, fingers) {
             case .none: return nil
             case .ended: self = Pinch(); return nil
-            case .began(let a, let b): first = (a - b).length; last = first; return nil
+            case .began(let a, let b): first = Self.apart(a, b); last = first; return nil
             case .moved(let a, let b):
                 let was = last
-                last = (a - b).length
+                last = Self.apart(a, b)
                 guard isActive || abs(log2(last / first)) >= Self.least else { return nil }
                 isActive = true
                 return Change(zoom: log2(last / was), pinch: (a + b) / 2)

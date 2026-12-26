@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The round buttons under the menu: where you are, and north while the map is turned (`.locate-btn`, `.north-btn`). They go while you search,
+/// The round buttons under the menu: where you are, and north while the map is turned or tilted (`.locate-btn`, `.north-btn`). They go while you search,
 /// while the menu is out and while the sheet is so high that it would cover them.
 struct MapControls: View {
     @Environment(AppModel.self) private var app
@@ -24,7 +24,7 @@ struct MapControls: View {
             if let here = outdoors.mapHere, !tracking.isTracking { Fab(WebIcon.Sport.map, label: "Piste map") { outdoors.show(here) } }
         }
         .frame(width: Fab.size)
-        .background { MapTurn(map: app.map, isTurned: $isTurned) }
+        .background { MapTurn(map: app.map, isFollowing: tracking.camera.state == .on, isTurned: $isTurned) }
         .opacity(isShown ? 1 : 0)
         .animation(.easeOut(duration: 0.15), value: isShown)
         .animation(WebCurve.spring.animation(0.28), value: hasLocate)
@@ -36,21 +36,25 @@ struct MapControls: View {
     }
 }
 
-/// Says whether the map is turned away from north.
+/// Says whether the map is turned away from north or tilted, once it has come to rest so; not while it goes with a trip (`showNorth` of src/app/follow-cam.ts).
 private struct MapTurn: View {
-    let map: MapModel
+    let map: MapModel, isFollowing: Bool
     @Binding var isTurned: Bool
     @State private var ears = Ears()
 
     private final class Ears {}
 
-    private func hear(_ heading: Double) { if (min(heading, 360 - heading) > 1) != isTurned { isTurned.toggle() } }
+    private static func isAway(_ heading: Double, _ pitch: Double) -> Bool { min(heading, 360 - heading) > 0.5 || pitch > 0.5 }
+    private func rests() { isTurned = !isFollowing && Self.isAway(map.heading, map.pitch) }
 
     var body: some View {
-        Color.clear.onAppear {
-            hear(map.heading)
-            map.onCameraMove(ears) { hear($0.heading) }
-        }
+        Color.clear
+            .onAppear {
+                rests()
+                map.onCameraMove(ears) { if isTurned, !Self.isAway($0.heading, $0.pitch) { isTurned = false } }
+            }
+            .onChange(of: map.viewport.map { [$0.center.latitude, $0.center.longitude, $0.zoom, $0.heading, $0.pitch] }) { rests() }
+            .onChange(of: isFollowing) { _, on in if on { isTurned = false } }
     }
 }
 
@@ -110,9 +114,10 @@ private struct LocateButton: View {
     }
 }
 
-/// A tap puts north up again.
+/// A tap lays the map flat with north up, and it is theirs.
 private struct NorthButton: View {
     let map: MapModel
+    @Environment(TrackingStore.self) private var tracking
     /// Degrees from north, while the map moves too.
     @State private var heading = 0.0
     @State private var ears = Ears()
@@ -120,7 +125,7 @@ private struct NorthButton: View {
     private final class Ears {}
 
     var body: some View {
-        Button { Haptics.play(.select); map.setCamera(heading: 0) } label: { Icon(WebIcon.Bar.north, size: 26).rotationEffect(.degrees(-heading)) }
+        Button { Haptics.play(.select); tracking.camera.pause(); map.setCamera(heading: 0, pitch: 0, duration: 0.5) } label: { Icon(WebIcon.Bar.north, size: 26).rotationEffect(.degrees(-heading)) }
             .buttonStyle(FabStyle(haptic: nil))
             .accessibilityLabel("North up")
             .onAppear {

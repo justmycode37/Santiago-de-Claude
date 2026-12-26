@@ -15,6 +15,7 @@ final class WorldWatch {
 
     init(_ defaults: UserDefaults = .standard) {
         (self.defaults, diary) = (defaults, WorldDiary(build: WorldDiary.app))
+        if let last = WorldDiary.last(in: defaults), last.build == diary.build { diary.falls = last.falls }
     }
 
     /// The world is asked for: from here on the first picture is waited for, and the diary is open. What takes the most memory comes before anything is seen of it.
@@ -74,7 +75,7 @@ final class WorldWatch {
         guard isOpen else { return }
         isOpen = false
         save(CACurrentMediaTime())
-        diary.isOpen = false
+        diary.leave()
         diary.keep(in: defaults)
     }
 
@@ -115,11 +116,12 @@ extension WorldDiary {
     static func last(in defaults: UserDefaults = .standard) -> WorldDiary? { defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(WorldDiary.self, from: $0) } }
     func keep(in defaults: UserDefaults = .standard) { if let d = try? JSONEncoder().encode(self) { defaults.set(d, forKey: Self.key) } }
 
-    /// Once at each start: whether the app went the last time while 3D was on the screen.
-    static func look(in defaults: UserDefaults = .standard, build: String = app) {
-        guard var d = last(in: defaults) else { return }
-        d.look(build: build)
+    /// Asked once at each start: whether there is 3D, by whether the app went the last time while it was on the screen.
+    static func start(in defaults: UserDefaults = .standard, build: String = app) -> Start {
+        guard var d = last(in: defaults) else { return .asChosen }
+        let start = d.start(build: build)
         d.keep(in: defaults)
+        return start
     }
 
     /// The line to copy, with what phone this is.

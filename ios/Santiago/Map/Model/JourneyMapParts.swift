@@ -280,6 +280,8 @@ nonisolated struct JourneyMapParts: Sendable {
             return
         }
         guard !w.approximate else { add(way, .guess, step: i, from: 0); return }
+        // (the floors as the directions have them: along a flight from one to the other, and the street where the engine names none)
+        let known = WalkParts(w)
         // the ends may be a guess: from the pin to the first street
         let last = path.count - 1
         let a = w.hasApproxStart && Int(w.approxStart) < last ? Int(w.approxStart) : 0
@@ -288,12 +290,12 @@ nonisolated struct JourneyMapParts: Sendable {
         if a > 0 { add(Way(Array(path[0...a])), .guess, step: i, from: 0) }
         var roofs: [Int: Kante_V1_CoverKind] = [:]
         for c in w.covered where c.to > c.from { for j in Int(c.from)..<min(Int(c.to), last) { roofs[j] = c.kind } }
-        func level(_ j: Int) -> Float { j < w.levels.count && w.levels[j].hasLevel ? w.levels[j].level : 0 }
+        func level(_ j: Int) -> Double { known.flatMap { $0.levels.indices.contains(j) ? $0.levels[j] : nil } ?? 0 }
         let lifts = Set(w.steps.lazy.filter { $0.kind == .lift }.map { Int($0.from) })
         var k = a, wasUnder = false, wasCovered = false
         func close(_ end: Int, _ parts: inout JourneyMapParts) {
             guard end > k else { return }
-            let piece = Way(Array(path[k...end])), levels = (k...end).map { Double(level($0)) }
+            let piece = Way(Array(path[k...end])), levels = (k...end).map(level)
             let floors = levels.contains { $0 != 0 } ? Line.Floors(levels: levels, lifts: Set(lifts.map { $0 - k }), stops: stops) : nil
             parts.add(piece, wasUnder ? .under : .walk, step: i, from: cum[k], floors: floors)
             if wasCovered { parts.add(piece, .covered, step: i, from: cum[k], floors: floors) }
@@ -311,16 +313,11 @@ nonisolated struct JourneyMapParts: Sendable {
             close(b, &self)
         }
         if b < last { add(Way(Array(path[b...])), .guess, step: i, from: cum[b]) }
-        for s in w.steps where s.hasLevel && s.hasToLevel && s.level != s.toLevel && Int(s.from) <= last {
-            let way: Level.Way? = switch s.kind {
-            case .stairsUp, .stairsDown: .stairs
-            case .escalatorUp, .escalatorDown: .escalator
-            case .lift: .lift
-            case .rampUp, .rampDown: .ramp
-            default: nil
-            }
-            guard let way else { continue }
-            levels.append(Level(step: i, coordinate: path[Int(s.from)], up: s.toLevel > s.level, level: QuayText.level(s.toLevel), way: way, km: cum[Int(s.from)]))
+        var at = 0
+        for f in known?.floors ?? [] {
+            guard let way = f.connector.flatMap(Level.Way.init) else { continue }
+            at = path[at...].firstIndex { $0.latitude == f.at.latitude && $0.longitude == f.at.longitude } ?? at
+            levels.append(Level(step: i, coordinate: f.at, up: f.to > f.from, level: QuayText.level(Float(f.to)), way: way, km: cum[at]))
         }
         if w.kind == .egress || w.kind == .direct, w.hasDoor { door = w.door.pos.coordinate }
     }

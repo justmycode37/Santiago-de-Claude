@@ -353,7 +353,7 @@ source named; "©swisstopo" is [enough](https://www.swisstopo.admin.ch/en/terms-
 
 The web's blue dot with its pulse, a beam for the way the phone points (as wide as the compass is unsure), and round it how far off it may be. Names keep clear of the dot, not of its
 pulse and beam (`MapMarker.isLight`): the start's is written right below it. The locate button goes through off,
-in the middle, and turned the way you face. The compass is there while the map is turned; a tap puts north up. The map opens where you were last; without the permission
+in the middle, and turned the way you face. The compass is there while the map is turned or tilted, but not while it goes with a trip; a tap lays it flat with north up. The map opens where you were last; without the permission
 that place is forgotten, with the map kept round it (`MapKeep.forgetPlace`), and the dot goes.
 
 ## Pictures and measuring

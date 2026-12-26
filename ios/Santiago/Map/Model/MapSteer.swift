@@ -12,6 +12,10 @@ nonisolated struct MapSteer: Sendable {
     /// What the fingers did since the last frame, touch by touch, what of the map they have been moving, and when they last did something.
     private var waiting: (did: [(at: Double, change: MapHand.Change)], moved: Set<MapHand.Kind>, last: Double?) = ([], [], nil)
     private(set) var moving: Set<MapHand.Kind> = []
+    /// What they began to move in the last step, also if they have let it go again since the one before.
+    private(set) var began: Set<MapHand.Kind> = []
+    /// How many of them dragged it last.
+    private(set) var dragging = 0
     /// What they did in the last frames, for how it runs on.
     private var trail: [(at: Double, change: MapHand.Change)] = []
 
@@ -29,13 +33,14 @@ nonisolated struct MapSteer: Sendable {
         let held = MapHand.Kind.allCases.filter(hand.holds), change = hand.touch(phase, fingers, at: t)
         if let p = change.tapped {
             drop()
-            go(.init(zoom: eye.zoom - 1, around: eye.place(at: p)), at: t, takes: 0.3)
+            // (with the next frame, also where it is there at once)
+            glide = MapGlide(eye, to: .init(zoom: eye.zoom - 1, around: eye.place(at: p)), at: t, takes: isCalm ? 0 : 0.3)
             return true
         }
         if change.isAny || held.contains(where: { !hand.holds($0) }) {
             if change.isAny || change.around != nil || change.pinch != nil { waiting.did.append((t, change)) }
             if change.zoom != nil { waiting.moved.insert(.zoom) }
-            if change.drag != nil { waiting.moved.insert(.drag) }
+            if change.drag != nil { waiting.moved.insert(.drag); dragging = fingers.count }
             if change.turn != nil { waiting.moved.insert(.turn) }
             if change.tilt != nil { waiting.moved.insert(.tilt) }
             waiting.last = t
@@ -55,6 +60,7 @@ nonisolated struct MapSteer: Sendable {
     /// → whether the camera is somewhere else now
     @discardableResult mutating func step(to t: Double) -> Bool {
         let was = eye
+        began = []
         if let last = waiting.last {
             let (did, moved, _) = waiting, change = did.reduce(into: MapHand.Change()) { $0.add($1.change) }
             waiting = ([], [], nil)
@@ -63,6 +69,7 @@ nonisolated struct MapSteer: Sendable {
                 for d in did { note(d.change, at: Self.seen(d.at, in: t)) }
             }
             let before = moving
+            began = moved.subtracting(before)
             moving = before.union(moved).filter(hand.holds)
             if moving.isEmpty, !before.isEmpty || !moved.isEmpty { runOn(at: t, since: Self.seen(last, in: t)) }
         } else if let g = glide {
@@ -120,7 +127,8 @@ nonisolated struct MapSteer: Sendable {
 
         var goal = MapGlide.Goal(), takes = 0.0, pace = MapGlide.Pace.curve(.thrown)
         func lasts(_ s: Double, _ p: MapGlide.Pace) { if takes < s { (takes, pace) = (s, p) } }
-        if let d = sum.drag {
+        // (there and back again: it goes nowhere)
+        if let d = sum.drag, d != .zero {
             let long = (d.x * d.x + d.y * d.y).squareRoot(), r = Self.run(long, in: time, brake: 2500, most: 1400)
             // (never past the horizon: it would turn round there)
             (goal.place, goal.beside) = (eye.place, d / long * min(r.amount, eye.horizon * 0.75))

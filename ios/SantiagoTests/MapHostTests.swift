@@ -576,6 +576,14 @@ struct MapHostTests {
         #expect(ink(false, false) == UIColor(hex: 0x176B87) && ink(true, false) == UIColor(hex: 0x65B5CE))
     }
 
+    /// Names that look on pictures as they do on the map change with light and dark there too.
+    @Test func namesOnPicturesFollowLightAndDark() {
+        let name = MapNameStyle(ink: 0x176B87, darkInk: 0x65B5CE, isSameOnPhotos: true)
+        func picture(_ dark: Bool) -> UIImage { name.image("Bern", MapTheme(dark: dark, satellite: true, textScale: 1)) }
+        #expect(picture(false).pngData() != picture(true).pngData())
+        #expect(picture(true) === picture(true))
+    }
+
     /// Stops and names behind a mountain go; what someone has chosen, and the flat map's, do not.
     @Test func landHidesWhatIsBehindIt() async throws {
         #expect(await until { layer.settled > 0 })
@@ -977,6 +985,24 @@ struct MapHostTests {
         }
     }
 
+    /// A finger moves the map while the app is busy, and is gone again before the next frame: the map is theirs all the same, and goes along with nothing any more.
+    @Test func aMoveBetweenTwoFramesTakesTheMap() async throws {
+        #expect(await until { layer.settled > 0 })
+        try await inWindow {
+            let follower = NSObject()
+            var isLost = false
+            model.takeCamera(follower, losesTo: [.pan]) { isLost = true }
+            model.goAlong(zoom: 16, by: follower) { Self.hb }
+            #expect(await until { host.leads && abs(host.frame.zoom - 16) < 0.01 })
+            let t = CACurrentMediaTime()
+            host.touched(.start, [.init(id: 1, at: SIMD2(200, 300))], at: t)
+            for k in 1...4 { host.touched(.move, [.init(id: 1, at: SIMD2(200, 300 + 20 * Double(k)))], at: t + 0.005 * Double(k)) }
+            host.touched(.end, [], at: t + 0.025)
+            #expect(await until { isLost && !model.isFollowing })
+            model.releaseCamera(follower)
+        }
+    }
+
     /// Looks at a sign in each frame the map draws, once all that lies over it has its place for that frame, until its place has gone 60 points and the map is at rest.
     /// (Not every few milliseconds: a slow Mac draws the whole way in a frame or two, and between two looks it was over.)
     /// - Returns: how far the sign was from its place at most; nil: it never got there
@@ -1083,12 +1109,52 @@ struct MapHostTests {
             model.goAlong(by: follower) { Self.hb }
             #expect(await until { host.leads && abs(host.beat - 1 / 60) < 0.0001 })
             model.giveUp3D()
-            #expect(host.world != nil && !model.world3DFails)
+            #expect(host.world != nil && model.allows3D)
             model.releaseCamera(follower)
             #expect(await until { host.beat == 0 })
             model.giveUp3D()
-            #expect(host.world == nil && model.world3DFails)
+            #expect(host.world == nil && model.fall == .slow)
+            model.allow3D() // (the tests share what it remembers)
         }
+    }
+
+    /// The app went the last time while 3D was on the screen: a tilted map is the flat one this time, and after the second time in a row until somebody switches it on again.
+    @Test func afterAFallThereIsNo3D() async throws {
+        #expect(await until { layer.settled > 0 })
+        let d = UserDefaults(suiteName: "map-3d-fall-\(UUID())")!
+        func start() -> MapModel { let m = MapModel(defaults: d); m.startAgain(); return m }
+        func fallen(_ seconds: Double) { WorldWatch(d).frame(CACurrentMediaTime() - seconds, interval: nil, due: 1 / 60, budget: Budget(), lost: 0, feed: TileFeed(folder: FileManager.default.temporaryDirectory.appending(path: "fall-\(UUID())")), isWhole: true) }
+        #expect(start().allows3D)
+        fallen(60)
+        let once = start(), view = once.hostView()
+        view.makes = { _ in World("world") }
+        view.view.frame = screen.bounds
+        screen.addSubview(view.view)
+        screen.layoutIfNeeded()
+        #expect(await until { view.isReady })
+        once.setCamera(pitch: 45, duration: 0)
+        #expect(!once.allows3D && once.fall == nil && view.world == nil && view.frame.pitch > 40)
+        fallen(60)
+        let off = start()
+        #expect(off.fall == .ended && start().fall == .ended, "at every start from here on")
+        once.allow3D()
+        #expect(view.world != nil)
+        #expect(start().allows3D)
+        fallen(60)
+        #expect(start().fall == nil, "it begins anew")
+    }
+
+    /// Off because it was too slow: another version tries again, the same one does not.
+    @Test func anotherVersionTries3DAgain() {
+        func start(_ build: String, _ fall: WorldDiary.Fall?) -> WorldDiary.Fall? {
+            let d = UserDefaults(suiteName: "map-3d-again-\(UUID())")!
+            WorldDiary(build: build).keep(in: d)
+            d.set(fall?.rawValue, forKey: "santiago.world.fall")
+            let m = MapModel(defaults: d)
+            m.startAgain()
+            return m.fall
+        }
+        #expect(start("1.0 (1)", .slow) == nil && start(WorldDiary.app, .slow) == .slow && start("1.0 (1)", .ended) == .ended)
     }
 
     /// What is followed in 3D keeps its tilt, whatever land comes near: the camera goes back instead, and is as near as before after that. The world hears how high it stands, and when it is let go.

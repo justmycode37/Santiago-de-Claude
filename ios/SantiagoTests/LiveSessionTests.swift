@@ -1656,6 +1656,22 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertEqual(tracking.camera.state, .paused, "the map is still theirs")
     }
 
+    /// Another trip was planned while they are guided: the map of the guide shows the step they look at, and not what the planner has.
+    func testTheStepOnTheMapIsOfTheTripThatIsFollowed() async throws {
+        list("a", in: 30, walk: 400)
+        app.open(.tracking("a"))
+        tracking.start(journeyID: "a")
+        list("b", in: 60, walk: 300)
+        app.journeys.vias = [JourneyVia(place: JourneyEnd(title: "Olten", latitude: 47.35, longitude: 7.9), stayS: 0)]
+        let map = showMap(in3D: false)
+        defer { app.map.remove(map.layer) }
+        await until("the followed trip is on the map") { drawn(map.host)["0.0line"] != nil }
+        let whole = drawn(map.host)
+        tracking.look(at: StepFocus(step: 1))
+        await until("the other steps stand back") { drawn(map.host)["0.0line"] != whole["0.0line"] }
+        XCTAssertTrue(map.host.surfaces.allSatisfy { $0.markers["via0"] == nil }, "the via is another trip's")
+    }
+
     /// The sheet of a journey of seven trains, in a window of its own: they are on the sixth, from Dietikon.
     private func sheetUnderWay() async throws -> (window: UIWindow, live: LiveServices) {
         let names = ["Olten", "Aarau", "Lenzburg", "Baden", "Wettingen", "Dietikon", "Altstetten", "Zug"]

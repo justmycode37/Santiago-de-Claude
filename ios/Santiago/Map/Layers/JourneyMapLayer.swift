@@ -109,9 +109,9 @@ final class JourneyMapLayer: MapLayer {
         // (what the planner has beside the followed journey may be another trip's by now)
         isFollowed = journey != nil && journey?.id == tracking.trip?.journey.id
         let isPlanned = journey.flatMap { app.journeys.journey(id: $0.id) } != nil
-        focus = app.journeys.selected?.id == journey?.id ? app.journeys.focusedPart : nil
+        focus = app.journeys.selected?.id == journey?.id ? app.journeys.focusedPart : isFollowed ? tracking.focus.flatMap { tracking.trip?.part(ofStep: $0.step) } : nil
         endName = (isFollowed ? tracking.trip?.destination : app.journeys.plannedTo?.shownName) ?? String(localized: "Destination")
-        vias = isPlanned ? app.journeys.vias.map(\.place) : []
+        vias = (isFollowed ? tracking.vias : isPlanned ? app.journeys.vias : []).map(\.place)
         friend = !isPlanned ? [] : app.journeys.join?.friend.rides.map(JourneyGeometry.ridePath).filter { $0.count > 1 } ?? []
         if let journey {
             var progress: JourneyMapParts.Progress?, rerouted: [Int: [CLLocationCoordinate2D]] = [:]
@@ -217,7 +217,8 @@ final class JourneyMapLayer: MapLayer {
             func add(_ name: String, _ color: UIColor, _ width: ZoomCurve, dim: Double = 0.4, on: Double = 1, order: Double, dash: [Double]? = nil, inTunnels: Bool? = nil, from: Double = 0, marks: WalkFloors.Marks? = nil) {
                 shapes += cut.filter { inTunnels == nil || $0.isUnder == inTunnels }.map { p, _ in
                     MapShape(id: "\(l.id)\(name)\(p.id)", geometry: marks.map { .marks(l.coordinates, $0) } ?? .line(l.coordinates), stroke: color, width: width,
-                             alpha: JourneyMapParts.strength(done: p.isDone, step: l.step, focus: focus, dim: dim, on: on),
+                             // (over a station's floors all of it is as strong)
+                             alpha: floors.isEmpty ? JourneyMapParts.strength(done: p.isDone, step: l.step, focus: focus, dim: dim, on: on) : on,
                              dash: dash, cap: dash == nil ? .round : .butt, band: .journey, trim: p.trim, tunnels: is3D ? under : [], floors: floors, on: l.way, zooms: ZoomSpan(from: from), order: order)
                 }
             }
@@ -228,12 +229,12 @@ final class JourneyMapLayer: MapLayer {
                 add("line", color, Self.wide(7, 8), order: 2, inTunnels: false)
                 add("tunnel", color, Self.wide(7, 8), dim: 0.32, on: 0.76, order: 2, dash: [2, 1], inTunnels: true)
             case .walk, .under:
-                add("edge", Self.walkEdge, Self.wide(5, 10.5), dim: 0.3, on: 0.75, order: 3)
+                add("edge", Self.walkEdge, Self.wide(5, 10.5), dim: 0.3, on: floors.isEmpty ? 0.75 : 1, order: 3)
                 if l.kind == .walk { add("line", Self.walk, Self.wide(3.5, 8), order: 4) } else { add("line", Self.walkUnder, Self.wide(3.5, 8), order: 5, dash: floors.isEmpty ? [2.5, 0.85] : nil) }
                 if !floors.isEmpty, drawnZoom > 0, let at = l.coordinates.first {
                     let point = MapZoom.metresPerPoint(zoom: drawnZoom, latitude: at.latitude)
-                    add("treads", Self.walkEdge, 1.4, on: 0.8, order: 5.5, marks: .treads(half: Self.wide(3.5, 8).value(at: drawnZoom) / 2 * point))
-                    add("arrows", Self.walkEdge, ZoomCurve([(14.5, 1.44), (17, 2.4)]), order: 5.6,
+                    add("treads", Self.walkEdge, 1.4, on: 0.75, order: 5.5, marks: .treads(half: Self.wide(3.5, 8).value(at: drawnZoom) / 2 * point))
+                    add("arrows", Self.walkEdge, ZoomCurve([(14.5, 1.44), (17, 2.4)]), on: 0.8, order: 5.6,
                         marks: .arrows(every: Self.arrowsApart.value(at: drawnZoom) * point, arm: 6 * Self.arrowScale.value(at: drawnZoom) * point))
                 }
             case .guess: add("line", Self.walk, Self.wide(3.5, 8), order: 6, dash: [1, 1.2])

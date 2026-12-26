@@ -195,6 +195,26 @@ import Testing
         #expect(zip(none, on).allSatisfy { $0 - $1 > 0.05 }, "\(none) \(on)")
     }
 
+    /// Its roof is in the light and the side that looks away from it is not, as much as on the web (`carBody` in src/app/vehicle-3d.ts).
+    @MainActor @Test func theLightFallsOnItsRoof() async throws {
+        let part = TrafficPart(), traffic = Traffic()
+        let made = await WorldPicture(feed: TileFeed(folder: FileManager.default.temporaryDirectory.appending(path: "no-world"))) {
+            $0.add(GridPart(Self.bern, height: 540))
+            $0.add(part)
+        }
+        let p = try #require(made), camera = p.camera(Self.bern.latitude, Self.bern.longitude, 19, 55)
+        part.blend = { 1 }
+        traffic.begin(round: Self.bern)
+        traffic.add([Traffic.Coach(rear: SIMD3(-32, -12, 540), width: 3, front: SIMD3(-8, -12, 540), height: 4, colour: Traffic.colour(0x808080, 1), before: 1)])
+        part.drive(traffic)
+        for _ in 0..<3 { await p.draw(camera) }
+        func at(_ north: Double, _ up: Double) throws -> Double {
+            p.colour(try #require(p.renderer.frame.flatMap { f in f.point(f.metres(LocalFrame(Self.bern).place(SIMD2(-20, north)), height: 540 + up)) })).x
+        }
+        let side = try at(-13.5, 0.9), roof = try at(-12, 4), grey = 128.0 / 255
+        #expect(abs(side - grey * 0.42) < 0.04 && abs(roof - (grey * 0.88 + 0.12) * 0.89) < 0.04, "\(side) \(roof)")
+    }
+
     /// Pale is what is hidden, and nothing else: one from the timetable only is as solid in the open as one with live data, and as pale as that behind a post.
     @MainActor @Test func withoutLiveDataItIsSolidInTheOpen() async throws {
         let part = TrafficPart(), traffic = Traffic()

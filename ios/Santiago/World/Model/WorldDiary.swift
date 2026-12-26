@@ -3,6 +3,25 @@ import Foundation
 /// The map's last time in 3D on this iPhone, in numbers, and whether it ended as it should. They stay on the iPhone: Settings › About shows them, to be
 /// copied by hand.
 nonisolated struct WorldDiary: Codable, Equatable, Sendable {
+    /// Why a tilted map stays the flat one.
+    enum Fall: String, Codable, Sendable {
+        /// The app was gone while 3D was on the screen: ended by the system, or crashed.
+        case ended
+        /// It did not run smoothly, not with the least detail either.
+        case slow
+    }
+
+    /// Whether there is a world in 3D after the last time.
+    enum Start: Sendable {
+        case asChosen
+        /// None this one time: an empty battery or a crash elsewhere ends the app as well.
+        case flatOnce
+        /// It happened again: none until it is switched on again (`MapModel.allow3D`).
+        case off
+    }
+    /// So many falls in a row switch 3D off; and seconds in 3D, left as one should, after which the ones before do not count any more.
+    static let tooMany = 2, good = 10.0
+
     /// The app's version and build that wrote it.
     var build = ""
     var began = Date.distantPast
@@ -26,8 +45,10 @@ nonisolated struct WorldDiary: Codable, Equatable, Sendable {
     var heat = 0
     /// 3D is on the screen. Still set at the next start: the app did not come to leave it.
     var isOpen = false
-    /// It was still set at the next start: the app was gone while 3D was on the screen, ended by the system or crashed.
+    /// It was still set at the next start.
     var hasFallen = false
+    /// How many times in a row it was, with no good time in 3D between.
+    var falls = 0
 
     var lateShare: Double { frames == 0 ? 0 : Double(late) / Double(frames) }
 
@@ -40,8 +61,25 @@ nonisolated struct WorldDiary: Codable, Equatable, Sendable {
         longest = max(longest, interval)
     }
 
-    /// At the next start: takes the mark away, and notes whether the app fell. A mark of another build says nothing: an update ends the app, too.
-    mutating func look(build now: String) { (hasFallen, isOpen) = (isOpen ? build == now : hasFallen, false) }
+    /// Whether the app went while 3D was on the screen. A mark of another build says nothing: an update ends the app, too.
+    func fell(build now: String) -> Bool { isOpen && build == now }
+
+    /// Asked once at each start: takes the mark away, and notes whether the app fell.
+    mutating func start(build now: String) -> Start {
+        guard isOpen else { return .asChosen }
+        hasFallen = fell(build: now)
+        isOpen = false
+        falls = hasFallen ? falls + 1 : 0
+        guard falls >= Self.tooMany else { return hasFallen ? .flatOnce : .asChosen }
+        falls = 0 // (who switches it on again begins anew)
+        return .off
+    }
+
+    /// 3D is not on the screen any more, as it should be.
+    mutating func leave() {
+        isOpen = false
+        if seen >= Self.good { falls = 0 }
+    }
 
     /// One line to copy.
     func line(phone: String, system: String) -> String {

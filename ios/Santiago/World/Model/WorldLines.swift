@@ -188,6 +188,9 @@ nonisolated struct WorldLines: Sendable {
         return t.floors.isEmpty || t.rise(corners[i].along) < -0.5
     }
 
+    /// Whether it goes over a station's floors there: inside of a building, so it is drawn as if nothing were in front.
+    func isOnFloors(_ i: Int) -> Bool { corners[i].tunnel.map { !tunnels[$0].floors.isEmpty } ?? false }
+
     /// Metres of rock over a line in a tunnel, and how far from the portal it is that deep.
     static let cover = 4.0, ramp = 60.0
     /// How steeply a line in a tunnel may go down to stay under a valley. Without it the line falls off a bridge's end where the known

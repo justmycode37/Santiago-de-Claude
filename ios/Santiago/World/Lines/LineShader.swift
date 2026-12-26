@@ -20,9 +20,9 @@ enum LineShader {
         var along: Float
         /// How much nearer to the eye than it is it counts as being, metres (`WorldContext.before`).
         var before: Float
-        /// Which look; `starts` and `under` are bits of it.
+        /// Which look; `starts`, `under` and `whole` are bits of it.
         var look: UInt32
-        static let starts: UInt32 = 1 << 31, under: UInt32 = 1 << 30
+        static let starts: UInt32 = 1 << 31, under: UInt32 = 1 << 30, whole: UInt32 = 1 << 29
     }
 
     /// How strongly what is hidden is seen, and what is in a tunnel, where all of it is hidden.
@@ -42,10 +42,10 @@ enum LineShader {
         /// Pixels between its corners, and one metre along it; half its width.
         float len [[flat]], metre [[flat]], half_ [[flat]];
         uint look [[flat]];
-        /// Whether the line ends at its corners; whether it is in a tunnel.
-        uchar ends [[flat]], under [[flat]];
+        /// Whether the line ends at its corners; whether it is in a tunnel; whether it is as strong where it is hidden.
+        uchar ends [[flat]], under [[flat]], whole [[flat]];
     };
-    constant uint kStarts = 1u << 31, kUnder = 1u << 30, kLook = kUnder - 1;
+    constant uint kStarts = 1u << 31, kUnder = 1u << 30, kWhole = 1u << 29, kLook = kWhole - 1;
 
     /// One piece between two corners, facing the eye: as wide as on the flat map in the middle, narrower far away but never less than about half.
     vertex Out lineVertex(uint v [[vertex_id]], uint i [[instance_id]], constant World& w [[buffer(0)]], constant Place& t [[buffer(2)]],
@@ -97,7 +97,8 @@ enum LineShader {
         o.along = (atB ? sb : sa) + dot(offset, dir) / max(o.metre, 1e-4);
         o.half_ = wide / 2;
         o.look = a.look & kLook;
-        o.under = (a.look & kUnder) && (b.look & kUnder) ? 1 : 0;
+        o.under = a.look & b.look & kUnder ? 1 : 0;
+        o.whole = a.look & b.look & kWhole ? 1 : 0;
         // It lies on the land, whose mesh is a little off, far away more: tested that much nearer to the eye than it is. In a tunnel it is under it.
         float nearer = o.under ? 0 : min(c.w * 0.5, (atB ? b : a).before + 0.5 + c.w * 0.01) * orderOf(w);
         // On a map that is nearly flat that is less than the ground is nearer to the eye at the line's lower edge than in its middle, and further away at its upper one: there each edge has the
@@ -121,7 +122,7 @@ enum LineShader {
         d = l.round > 0 ? length(float2(d, max(beyond, 0.0))) : max(d, beyond + in.half_);
         float a = l.colour.a * saturate(in.half_ + 0.5 - d);
         // (what is faint already does not vanish behind a house; nor is it ever stronger there)
-        if (shares.x > 0) a *= min(1.0, (in.under ? shares.y : shares.x) / sqrt(max(l.colour.a, 0.05)));
+        if (shares.x > 0 && !in.whole) a *= min(1.0, (in.under ? shares.y : shares.x) / sqrt(max(l.colour.a, 0.05)));
         return float4(l.colour.rgb * a, a);
     }
     """

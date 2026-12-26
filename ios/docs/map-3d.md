@@ -213,7 +213,7 @@ planned was a clipmap, rings of 1,024 px round the camera. On flat ground at 60Â
 
 The normal map in it is **drawn from the flat map's own style**: `ground-light.json` and `ground-dark.json` and swisstopo's vector tiles, their rules worked out for the zoom a page
 is seen at, painted with CoreGraphics in parallel across four background workers (at most two parsed vector tiles each, eight in all), given up when the page is no longer wanted.
-Finished pages are kept on disk compressed with LZ4 (`ground-page`, 15 MB per look: light and dark, with and without bridges, within the 140 MB base map disk limit; the same four again only for who switches the houses in 3D off; keyed by precomputed hashes of the style files, `bridges.bin` and the app build;
+Finished pages are kept on disk compressed with LZ4 (`ground-page`, 15 MB per look: light and dark, with and without bridges, within the 140 MB base map disk limit; who switches the houses in 3D off or on has them drawn anew in the same place; keyed by precomputed hashes of the style files, `bridges.bin` and the app build;
 levels below 17 share the bridge-free coarse shelf so warm starts read them before bridges are open). So there is one place for colours and widths, and the ground
 does not change as the map tilts. Names, icons and patterns are left out. `GroundStyle.world` takes only the outlines of houses back to a breath, for where no building has come yet.
 Water is marked in the page's fourth channel; the land under it is lit as level. Satellite comes from SWISSIMAGE tiles, four to a page.
@@ -366,7 +366,7 @@ The journey, a hike, a walk, a recorded track and the edges of areas, on the lan
   just outside of the real portals (at a portal the land is often the top of the rock, and a bridge may lead right up to it), also when the line begins or ends at a train in the middle; where neither is known there is a gap.
   Under a valley it stays below the land, but goes down to it gently: OpenStreetMap's tunnel may begin a few metres before the mouth, where the line is still on its bridge.
 - **In a station** a walk goes over the floors (`MapShape.floors`, `WalkFloors`, the web's `buildWalk`): so high as the station's model has them, 4.5 m each until that is there, up and down where
-  the stairs are and straight up in a lift, from the height of the ground at its ends. What is below ground is seen as a tunnel is. The treads of
+  the stairs are and straight up in a lift, from the height of the ground at its ends. It is inside of the building, so all of that stretch is as strong as if nothing were in front (`Corner.whole`), also what is behind the traveller. The treads of
   its stairs and its arrows are lines on it (`MapShape.Geometry.marks`), sized anew at each half step of the zoom.
   "Your route in 3D when tilted" off: tunnels and floors are drawn on the land, dashed, as on the flat map.
 - **Over a valley** it is on its bridge: `WorldContext.way` with what the line goes on (`MapShape.on`: rails, a road, a path).
@@ -496,8 +496,9 @@ On the disk each kind has its own limit (land 250 MB, photos 200, buildings 150,
 - **The diary** (`WorldDiary`, written by `WorldWatch`): frames and how many were late, the most memory, how long the world took to come in and to be all there, tiles from the network and the disk, detail given up, lost
   frames, memory warnings, heat. It is about the last time in 3D, stays on the iPhone, and is a line to copy in Settings â€º About. Nothing is sent.
 - **The mark.** While 3D is on the screen or loading the diary says so (`isOpen`), from before the first big texture is made until the map is flat, another page lies over it, or the app is not in front any more. Is the mark still set at the next start of the same
-  build, the app was ended or crashed in 3D, or the battery was empty: the line in About says so. The map starts flat anyway.
-- **Too slow.** With the least detail and still over a quarter of the frames late in 10 s of moving, the world goes (`WorldPatience`, `MapModel.giveUp3D`) and a tilted map is the flat one until the app is started anew.
+  build, the app was ended or crashed in 3D, or the battery was empty: the line in About says so, and this one time a tilted map is the flat one (at every start the map lies flat anyway). At the second time in a row, with no good 10 s in 3D between, it stays so until somebody
+  switches it on again (`WorldDiary.start`, `MapModel.startAgain`, `fall`, `allow3D`).
+- **Too slow.** With the least detail and still over a quarter of the frames late in 10 s of moving, the world goes (`WorldPatience`, `MapModel.giveUp3D`) and a tilted map is the flat one, also at the next starts. The first start of another version tries 3D again.
   Never while it goes along with a vehicle, a trip or the traveller.
 - **Broken: `world-stations/look.sh`** does not compile: `World/Traffic` asks for `VehicleRoster` and `VehicleMake`, which need the engine's types. The same pictures: set `STATION_SHOTS` (a folder that exists) and `STATION_LOOK` ([world-stations.md](world-stations.md)), then `scripts/test-logic.sh --filter StationTests/pictures`.
 

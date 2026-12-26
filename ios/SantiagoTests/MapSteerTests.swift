@@ -133,6 +133,45 @@ struct MapSteerTests {
         }
     }
 
+    /// The app is busy, and all of a short move comes between two frames: the step says what they moved, and with how many fingers, though they are gone.
+    @Test func aMoveBetweenTwoFramesIsTold() {
+        for n in [1, 2] {
+            var s = MapSteer(Self.eye([7.4474, 46.948, 15, 0, 0], [0, 0, 0, 0], SIMD2(402, 874)))
+            func all(_ y: Double) -> [MapHand.Finger] { (0..<n).map { .init(id: $0, at: SIMD2(150 + 100 * Double($0), y)) } }
+            s.touch(.start, all(300), at: 0)
+            s.touch(.move, all(340), at: 0.005)
+            s.touch(.end, [], at: 0.01)
+            #expect(s.step(to: 0.1) && s.began == [.drag] && s.dragging == n && s.moving.isEmpty)
+            s.step(to: 0.12)
+            #expect(s.began.isEmpty, "once")
+        }
+    }
+
+    /// Two fingers pinch and go there and back meanwhile: let go, the map runs on nearer, and goes nowhere. Nor is there no telling where, however close they were.
+    @Test func aPinchThatGoesNowhereStaysOnTheMap() {
+        for wide in [[50.0, 70, 90, 110], [0, 0, 40, 110]] {
+            var s = MapSteer(Self.eye([7.4474, 46.948, 15, 0, 0], [0, 0, 0, 0], SIMD2(402, 874)))
+            for (n, x) in [200.0, 210, 220, 210].enumerated() {
+                let t = Double(n) / 60
+                s.touch(n == 0 ? .start : .move, [.init(id: 1, at: SIMD2(x - wide[n], 400)), .init(id: 2, at: SIMD2(x + wide[n], 400))], at: t)
+                s.step(to: t + 0.001)
+            }
+            s.touch(.end, [], at: 0.055)
+            for n in 4...90 { s.step(to: Double(n) / 60) }
+            #expect(!s.isMoving && s.eye.zoom > 15.5 && s.eye.zoom.isFinite && s.eye.place.x.isFinite && s.eye.place.y.isFinite, "\(s.eye)")
+        }
+    }
+
+    /// Two fingers tap with Reduce Motion on: it is a step out with the next frame, which has to be drawn.
+    @Test func twoFingersTapAStepOutAtOnce() {
+        var s = MapSteer(Self.eye([7.4474, 46.948, 15, 0, 0], [0, 0, 0, 0], SIMD2(402, 874)))
+        s.isCalm = true
+        s.touch(.start, [.init(id: 1, at: SIMD2(150, 300)), .init(id: 2, at: SIMD2(250, 300))], at: 0)
+        let isOut = s.touch(.end, [], at: 0.05)
+        #expect(isOut && s.isMoving)
+        #expect(s.step(to: 0.06) && abs(s.eye.zoom - 14) < 1e-9 && !s.isMoving)
+    }
+
     /// Two quick taps in one place, and no others.
     @Test func twoQuickTapsAreADoubleTap() {
         func taps(_ all: [(at: SIMD2<Double>, from: Double, to: Double, moves: Double)]) -> [Bool] {

@@ -16,6 +16,9 @@ enum ModelShader {
     /// A vehicle nobody has painted, and one whose picture is not there yet.
     inline float3 unpainted(constant World& w) { return w.dark > 0 ? float3(0.44, 0.45, 0.46) : float3(0.80, 0.81, 0.82); }
 
+    /// How light a vehicle's face is, by where it looks (`carBody` in src/app/vehicle-3d.ts).
+    inline float litBody(float3 n) { return 0.42 + 0.62 * max(0.0, dot(n, float3(-0.4192, 0.4990, 0.7585))); }
+
     /// It goes over from plain grey to its colours when its pictures have come.
     inline float freshOf(constant World& w, Car m) { return w.time < m.born ? 1 : saturate((w.time - m.born) * 4); }
 
@@ -25,8 +28,7 @@ enum ModelShader {
         float grey = dot(c, float3(0.3, 0.59, 0.11));
         c = mix(float3(grey), c, \(calm));
         c = w.dark > 0 ? c * 0.86 + 0.02 : c * 0.96 + 0.03;
-        float light = 0.5 + 0.5 * dot(n, w.sun.xyz);
-        float3 lit = c * (1 - w.sun.w * (1 - light)) * (0.45 + 0.55 * open);
+        float3 lit = c * litBody(n) * (0.45 + 0.55 * open);
         lit += (w.dark > 0 ? 0.05 : 0.04) * saturate(n.z);
         float edge = 1 - saturate(dot(n, normalize(-p)));
         float3 pane = w.dark > 0 ? mix(c, float3(0.62, 0.53, 0.38), 0.42) : mix(c, w.sky.rgb, 0.10 + 0.5 * edge * edge * edge);

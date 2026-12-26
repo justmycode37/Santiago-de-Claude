@@ -199,4 +199,26 @@ import Testing
         maker.clear()
         feed.rest()
     }
+
+    /// Pages without houses are kept in the place of those with them, not beside them; and a world nobody has any more goes, with all it holds.
+    @Test func housesOffTakesNoMoreRoomAndTheWorldGoes() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "ground-place-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device)), maker = GroundMaker()
+        maker.styleHashes = await GroundMaker.resolvedStyleHashes()
+        #expect(maker.build(gpu))
+        weak var gone: WorldContext?
+        do {
+            let feed = TileFeed(folder: folder, fetch: { _ in throw URLError(.notConnectedToInternet) }), world = WorldContext(gpu: gpu, feed: feed)
+            gone = world
+            let camera = MapCamera(middle: Self.bern, zoom: 14, pitch: 55, bearing: 0, size: CGSize(width: 402, height: 874)), frame = WorldFrame(camera, anchor: LocalFrame(Self.bern), shift: 540, rise: 1, time: 1)
+            let page = TileKey(14, Int(LocalFrame.x(Self.bern.longitude) * Double(1 << 14)), Int(LocalFrame.y(Self.bern.latitude) * Double(1 << 14)))
+            for has in [true, false, true] { _ = maker.prepare(.map(.init(hasHouses: has), decks: false), [.init(key: page, rank: 1)], frame, world, isBusy: false) }
+            #expect(maker.openPageShelfCount == 1)
+            maker.clear()
+            feed.rest()
+        }
+        for _ in 0..<200 where gone != nil { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(gone == nil)
+    }
 }

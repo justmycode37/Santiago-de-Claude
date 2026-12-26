@@ -136,6 +136,7 @@ struct WorldLineTests {
         func land(_ s: Double) -> Double { s < 100 ? 500 : s > 700 ? 510 : 530 }
         let z = try l.heights(l.corners.map { land($0.along) }) { c, _, _ in LocalFrame(Self.bern).metres(c).x < 400 ? 500 : 510 }.map { try #require($0) }
         for (i, (c, h)) in zip(l.corners, z).enumerated() {
+            if abs(c.along - 400) != 300 { #expect(l.isOnFloors(i) == (abs(c.along - 400) < 300), "all of it is inside of the building") }
             if c.along < 99 || c.along > 701 { #expect(h == land(c.along) && !l.isUnder(i)); continue }
             let flat = 500 + (c.along - 100) / 60
             if c.along > 155, c.along < 645 { #expect(abs(h - (flat - 4.5)) < 0.01 && l.isUnder(i), "\(c.along): \(h)") }
@@ -196,6 +197,14 @@ struct WorldLineTests {
             #expect(free.z > 0.9 && free.x < 0.1, "\(free)")
             #expect(behind.x > 0.35 && behind.z > post.z + 0.15 && behind.z < 0.7, "\(behind)")
             #expect(p.colour(try at(-30, 60, 0)).z < 0.95)
+        }
+    }
+
+    /// The same way on a station's floor, 6 m below ground from 100 m before the post to 100 m after it: as strong as in the open, under the land and behind the post.
+    @Test func aWalkInAStationIsDrawnInFull() async throws {
+        let floors = WalkFloors(range: 0.3...0.7, steps: [SIMD2(0.3, 0), SIMD2(0.33, -6), SIMD2(0.67, -6), SIMD2(0.7, 0)])
+        try await draw([Self.line(WorldLine(ways: [[Self.at(-300, 40), Self.at(300, 40)]], floors: [floors]))]) { p, at in
+            for e in [-40.0, 0, 40] { let c = p.colour(try at(e, 40, -6)); #expect(c.z > 0.9 && c.x < 0.1, "\(e): \(c)") }
         }
     }
 

@@ -153,7 +153,7 @@ struct MapNameStyle: Hashable {
     }
 
     func image(_ text: String, _ theme: MapTheme) -> UIImage {
-        let id = "\(text)|\(hashValue)|\(theme.night)|\(theme.satellite)|\(theme.textScale)" as NSString
+        let id = "\(text)|\(hashValue)|\(theme.dark)|\(theme.satellite)|\(theme.textScale)" as NSString
         if let hit = Self.cache.object(forKey: id) { return hit }
         let (base, area) = lay(text, theme)
         // (on satellite pictures the edge swisstopo's names of streets and places have there)

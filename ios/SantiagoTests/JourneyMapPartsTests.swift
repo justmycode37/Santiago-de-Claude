@@ -114,6 +114,21 @@ struct JourneyMapPartsTests {
         #expect(p.portals.count == 2)
     }
 
+    /// The engine names no floor on the street: the stairs down from it have their sign all the same, and the line goes down along them.
+    @Test func everyFlightHasItsSign() {
+        let p = walk { w in
+            w.levels = ([nil, nil, nil, -1, 0] as [Float?]).map { l in var f = Kante_V1_Floor(); if let l { f.level = l }; return f }
+            w.steps = [
+                .with { $0.kind = .stairsDown; $0.from = 1; $0.to = 3; $0.toLevel = -1 },
+                .with { $0.kind = .escalatorUp; $0.from = 3; $0.to = 4; $0.level = -1; $0.toLevel = 0 },
+            ]
+        }
+        #expect(p.levels.map(\.level) == ["−1", "0"] && p.levels.map(\.up) == [false, true] && p.levels.map(\.way) == [.stairs, .escalator])
+        #expect(p.levels.map { ($0.coordinate.longitude * 1e4).rounded() } == [74401, 74403])
+        let below = p.lines.first { $0.kind == .under }?.floors?.levels ?? []
+        #expect(below.count == 4 && below.first == 0 && abs((below.dropFirst().first ?? 0) + 0.5) < 0.01 && below.last == 0, "\(below)")
+    }
+
     @Test func theGuessedEndsAreDrawnAsGuesses() {
         let p = walk { w in w.approxStart = 1; w.approxEnd = 3 }
         #expect(p.lines.map(\.kind) == [.guess, .walk, .guess])

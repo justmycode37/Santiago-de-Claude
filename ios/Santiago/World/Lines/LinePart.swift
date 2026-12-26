@@ -4,7 +4,7 @@ import QuartzCore
 import simd
 
 /// The journey's line and the other lines of the map, on the land (docs/map-3d.md, "Lines"): in full colour where one sees them, faintly
-/// where a house or a hill is in front, and straight through the mountain in a tunnel. The web's `src/app/xray.ts`.
+/// where a house or a hill is in front, but for a walk over a station's floors, and straight through the mountain in a tunnel. The web's `src/app/xray.ts`.
 ///
 /// Its corners are chosen away from the main thread, their heights looked up a few in each frame; after that a frame costs two draws.
 final class LinePart: WorldPart {
@@ -129,7 +129,7 @@ final class LinePart: WorldPart {
                 let starts = k.starts || isGap || z[i] == nil
                 isGap = z[i] == nil
                 to[i] = LineShader.Corner(x: Float((k.at.x - m.x) / m.metre), y: Float((m.y - k.at.y) / m.metre), z: Float(z[i] ?? 0), along: Float(k.along), before: c.found[i]?.before ?? 1,
-                                          look: UInt32(k.line) | (starts ? LineShader.Corner.starts : 0) | (c.lines.isUnder(i) ? LineShader.Corner.under : 0))
+                                          look: UInt32(k.line) | (starts ? LineShader.Corner.starts : 0) | (c.lines.isUnder(i) ? LineShader.Corner.under : 0) | (c.lines.isOnFloors(i) ? LineShader.Corner.whole : 0))
             }
             drawn = Drawn(slice: slice, count: all.count, middle: m, version: c.version, lines: c.on.count)
         }

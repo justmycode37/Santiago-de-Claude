@@ -10,6 +10,7 @@ final class StopsMapLayer: MapLayer {
     /// What the other layers leave of them (`MapSurface.setStops`).
     private var left = MapStops.all
     private var last = StopIndex.Last()
+    private var voice: (any NSObjectProtocol)?
 
     init(app: AppModel, store: StopStore) {
         self.app = app
@@ -24,10 +25,15 @@ final class StopsMapLayer: MapLayer {
             left = app.map.shownStops
             draw()
         }
+        voice = NotificationCenter.default.addObserver(forName: UIAccessibility.voiceOverStatusDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.draw() }
+        }
         Task { await store.load() }
     }
 
     func detach() {
+        if let voice { NotificationCenter.default.removeObserver(voice) }
+        voice = nil
         surface = nil
         last.clear()
     }

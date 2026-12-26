@@ -86,7 +86,7 @@ enum TrafficShader {
     struct Seen { float4 colour [[color(0)]]; uint samples [[sample_mask]]; };
 
     /// The rubber between two cars, and the bar a cabin hangs on.
-    inline float3 jointed(constant World& w, float3 n) { return (w.dark > 0 ? float3(0.15, 0.155, 0.16) : float3(0.30, 0.31, 0.32)) * (1 - w.sun.w * (0.5 - 0.5 * dot(n, w.sun.xyz))); }
+    inline float3 jointed(constant World& w, float3 n) { return (w.dark > 0 ? float3(0.15, 0.155, 0.16) : float3(0.30, 0.31, 0.32)) * litBody(n); }
 
     /// A model from far away: its pictures on the box; `plain` as long as they are not there.
     inline float3 pictured(constant World& w, Out in, float3 n, float3 plain, Car m, Pages pages) {
@@ -114,9 +114,9 @@ enum TrafficShader {
         float3 n = normalize(in.n), c = in.colour;
         bool isModel = hidden == 0 && in.flags >> 16;
         if (isModel) c = unpainted(w);
-        float isRoof = smoothstep(0.5, 0.9, n.z), light = 0.5 + 0.5 * dot(n, w.sun.xyz);
+        float isRoof = smoothstep(0.5, 0.9, n.z);
         c = mix(c, float3(1), 0.12 * isRoof);
-        c *= 1 - w.sun.w * (1 - light);
+        c *= litBody(n);
         // A band of windows all round, but not where two parts meet.
         float up = fwidth(in.high) + 1e-4, on = fwidth(in.along) + 1e-3;
         float band = smoothstep(0.44 - up, 0.44 + up, in.high) * (1 - smoothstep(0.76 - up, 0.76 + up, in.high)) * (1 - isRoof);
