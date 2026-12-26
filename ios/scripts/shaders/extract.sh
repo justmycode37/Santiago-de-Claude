@@ -16,6 +16,7 @@ files=(
   "$S/Map/Model/MapBand.swift"
   "$S/Map/Model/MapDolly.swift"
   "$S/Map/Model/MapZoom.swift"
+  "$S/Map/Model/WalkFloors.swift"
   "$S/Live/Model/LiveGeo.swift"
   "$S/World/Render/WorldShaders.swift"
   "$S/World/Render/WorldShaderPack.swift"

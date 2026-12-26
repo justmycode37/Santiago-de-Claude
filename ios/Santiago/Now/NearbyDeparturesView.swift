@@ -4,8 +4,11 @@ import SwiftUI
 /// The departures in the home sheet (`.home-list`, src/app/home.ts).
 struct NearbyDeparturesView: View {
     @Environment(AppModel.self) private var app
+    @Environment(SearchStore.self) private var search
     let model: NearbyDepartures
     let isOnShow: Bool
+
+    private var middle: CLLocationCoordinate2D { search.mapReturn?.middle ?? app.map.center }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -20,7 +23,7 @@ struct NearbyDeparturesView: View {
                         ForEach(shown, id: \.0.id) { NearbyStopSection(stop: $0.0.stop, shown: $0.1, now: now, isOnline: app.journeys.isOnline) }
                     }
                     if shown.contains(where: \.1.isLacking) {
-                        Button("Try again") { Task { await model.again(near: app.map.center, directory: app.stops) } }.buttonStyle(.pill)
+                        Button("Try again") { Task { await model.again(near: middle, directory: app.stops) } }.buttonStyle(.pill)
                     }
                 }
             }
@@ -30,14 +33,14 @@ struct NearbyDeparturesView: View {
             guard isOnShow else { return }
             var after = model.backAfter
             while !Task.isCancelled {
-                await model.refresh(near: app.map.center, directory: app.stops, after: after)
+                await model.refresh(near: middle, directory: app.stops, after: after)
                 after = NearbyDepartures.every
                 try? await Task.sleep(for: .seconds(model.isStarted ? after : 1))
             }
         }
-        .task(id: MapRest(app.map.center, isOnShow)) {
+        .task(id: MapRest(middle, isOnShow)) {
             guard isOnShow, (try? await Task.sleep(for: .milliseconds(300))) != nil else { return }
-            await model.refresh(near: app.map.center, directory: app.stops, after: NearbyDepartures.every)
+            await model.refresh(near: middle, directory: app.stops, after: NearbyDepartures.every)
         }
     }
 

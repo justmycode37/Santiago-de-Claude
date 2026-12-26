@@ -35,11 +35,13 @@ final class WhereYouAre: MapLayer {
         var pulse = MapMarker(id: "pulse", coordinate: here.at, icon: .youPulse)
         pulse.band = .user
         pulse.beats = true
+        pulse.isLight = true
         var list = [pulse, dot]
         if let facing = map.facing {
             var beam = MapMarker(id: "beam", coordinate: here.at, icon: .youBeam(spread: facing.spread))
             beam.band = .user
             beam.order = 0.5
+            beam.isLight = true
             beam.rotation = facing.degrees
             beam.alpha = min(1, 0.45 + 15 / facing.spread)
             list.append(beam)

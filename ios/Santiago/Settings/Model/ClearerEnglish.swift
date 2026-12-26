@@ -47,7 +47,7 @@ nonisolated enum ClearerEnglish {
         "Following": "Following this vehicle",
         "Following starts half an hour before the trip.": "Live tracking starts half an hour before the trip.",
         "Stop following": "Stop live tracking",
-        "End following": "End live tracking",
+        "Stop following the trip": "Stop live tracking of the trip",
         "Follow": "Follow this vehicle",
         "Track live": "Live tracking",
         // the train

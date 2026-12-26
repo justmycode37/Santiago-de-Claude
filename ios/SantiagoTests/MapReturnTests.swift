@@ -8,11 +8,15 @@ final class MapReturnTests: XCTestCase {
     private lazy var map: MapModel = {
         let d = UserDefaults(suiteName: "map-return-tests")!
         d.removePersistentDomain(forName: "map-return-tests")
-        let m = MapModel(defaults: d), bern = CLLocationCoordinate2D(latitude: 46.948, longitude: 7.4474)
-        m.settled(MapViewport(center: bern, region: .init(center: bern, latitudinalMeters: 900, longitudinalMeters: 900), bounds: GeoBox(west: 7.4, south: 46.9, east: 7.5, north: 47),
-                              zoom: 15, heading: 20, pitch: 0, distance: 1500, size: CGSize(width: 393, height: 852)))
+        let m = MapModel(defaults: d)
+        m.settled(Self.view(46.948, 7.4474))
         return m
     }()
+    private static func view(_ lat: Double, _ lon: Double) -> MapViewport {
+        let c = CLLocationCoordinate2D(latitude: lat, longitude: lon)
+        return MapViewport(center: c, region: .init(center: c, latitudinalMeters: 900, longitudinalMeters: 900), bounds: GeoBox(west: 7.4, south: 46.9, east: 7.5, north: 47),
+                           zoom: 15, heading: 20, pitch: 0, distance: 1500, size: CGSize(width: 393, height: 852))
+    }
     private lazy var back = MapReturn(map: map)
     private let card = SheetRoute.vehicle("a|1")
     private var returns = 0
@@ -60,6 +64,18 @@ final class MapReturnTests: XCTestCase {
         XCTAssertEqual(back.middleOfHome(me: far)?.latitude, far.latitude)
         back.leftHome(me: far)
         XCTAssertEqual(back.middleOfHome(me: me)?.latitude, bern.latitude)
+    }
+
+    /// The home sheet is there before the map: it asks for the departures of where that goes, not of where the trip had it.
+    func testOnItsWayHomeTheMiddleIsAlreadyThatOfHome() {
+        let me = CLLocationCoordinate2D(latitude: 46.9481, longitude: 7.4475)
+        back.leftHome(me: me)
+        map.settled(Self.view(47.16, 7.99))
+        XCTAssertEqual(back.middle.latitude, 47.16)
+        back.cameHome(me: me)
+        XCTAssertEqual(back.middle.latitude, me.latitude)
+        map.settled(Self.view(46.95, 7.45))
+        XCTAssertEqual(back.middle.latitude, 46.95, "there, or moved by a finger")
     }
 
     func testFollowingYouGoesOn() {

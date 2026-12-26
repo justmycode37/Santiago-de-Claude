@@ -39,17 +39,11 @@ struct FeltStyle<Look: PrimitiveButtonStyle>: PrimitiveButtonStyle {
 extension PrimitiveButtonStyle where Self == FeltStyle<PlainButtonStyle> {
     static var feltPlain: Self { FeltStyle(look: .plain) }
 }
-extension PrimitiveButtonStyle where Self == FeltStyle<GlassButtonStyle> {
-    static var feltGlass: Self { FeltStyle(look: .glass) }
-}
 extension PrimitiveButtonStyle where Self == FeltStyle<BorderedButtonStyle> {
     static var feltBordered: Self { FeltStyle(look: .bordered) }
 }
 extension PrimitiveButtonStyle where Self == FeltStyle<BorderedProminentButtonStyle> {
     static var feltBorderedProminent: Self { FeltStyle(look: .borderedProminent) }
-}
-extension PrimitiveButtonStyle where Self == FeltStyle<GlassProminentButtonStyle> {
-    static var feltProminent: Self { FeltStyle(look: .glassProminent) }
 }
 
 /// What the hand feels, by its meaning (`Haptic`; docs/design.md). The only file that knows the system's generators and Core Haptics.

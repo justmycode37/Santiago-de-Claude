@@ -57,11 +57,13 @@ struct MapMarker: Identifiable, Equatable {
     var spoken: String?
     /// It grows and fades away, again and again (not with Reduce Motion).
     var beats = false
+    /// Light on the map and no thing on it, as the pulse of the traveller's dot: names stand in it, too.
+    var isLight = false
 
     static func == (a: MapMarker, b: MapMarker) -> Bool {
         a.id == b.id && a.coordinate.latitude == b.coordinate.latitude && a.coordinate.longitude == b.coordinate.longitude && a.icon == b.icon
             && a.name == b.name && a.nameStyle == b.nameStyle && a.importance == b.importance && a.band == b.band && a.order == b.order
-            && a.alpha == b.alpha && a.zooms == b.zooms && a.scale == b.scale && a.fade == b.fade && a.selected == b.selected && a.rotation == b.rotation && a.rank == b.rank && a.spoken == b.spoken && a.beats == b.beats
+            && a.alpha == b.alpha && a.zooms == b.zooms && a.scale == b.scale && a.fade == b.fade && a.selected == b.selected && a.rotation == b.rotation && a.rank == b.rank && a.spoken == b.spoken && a.beats == b.beats && a.isLight == b.isLight
     }
 }
 
@@ -244,6 +246,7 @@ final class PlacedMarker {
 
     /// The icon, and its name while that is shown, for the names the world draws.
     func addSigns(to all: inout [WorldSign], _ theme: MapTheme) {
+        guard !marker.isLight else { return }
         let icon = iconRect(at: .zero)
         all.append(WorldSign(at: seenAt, area: icon))
         guard let side = nameSide, side < marker.nameStyle.sides.count, let size = marker.nameSize(theme, orMeasure: false) else { return }

@@ -65,7 +65,7 @@ final class HapticTouchTests: XCTestCase {
     /// While a trip is followed the lowest height grows and shrinks with what to do now: nothing is felt of that.
     @MainActor func testAFollowedTripsSheetIsSilentByItself() throws {
         try open("tracking-walk")
-        guard app.buttons["End following"].firstMatch.waitForExistence(timeout: 25) else { throw XCTSkip("no engine to plan the trip") }
+        guard app.buttons["Stop following the trip"].firstMatch.waitForExistence(timeout: 25) else { throw XCTSkip("no engine to plan the trip") }
         // (the seconds are for what is not to come)
         func snaps(_ n: Int, for seconds: UInt32) {
             _ = until { felt.count { $0 == "snap" } >= n }

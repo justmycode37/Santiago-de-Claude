@@ -622,6 +622,21 @@ struct MapHostTests {
         #expect(await until { stop.nameSide != nil })
     }
 
+    /// The start's name is written below the traveller's dot, over its pulse and its beam.
+    @Test func namesLieOverTheLightOfTheDot() async throws {
+        #expect(await until { layer.settled > 0 })
+        func you(_ id: String, _ icon: MapIcon, isLight: Bool) -> MapMarker { marker(id) { ($0.icon, $0.band, $0.isLight) = (icon, .user, isLight) } }
+        let start = marker("start") { ($0.name, $0.band) = ("Bern", .stops); ($0.nameStyle.sides, $0.nameStyle.away) = ([.below, .above], [17.6, 41.6]) }
+        let light = [you("pulse", .youPulse, isLight: true), you("beam", .youBeam(spread: 30), isLight: true)], dot = you("you", .you, isLight: false), world = World("one")
+        host.world = world
+        layer.surface.setMarkers([start, dot] + light)
+        let name = try #require(layer.surface.markers["start"])
+        #expect(await until { name.nameSide == 0 })
+        #expect(host.firstLabels.count == 3, "the dot, the name and who the map is from")
+        model.setCamera(pitch: 50, duration: 0)
+        #expect(await until { host.frame.pitch > 49 && world.signs.count == 3 }, "nor do the world's names keep clear of light")
+    }
+
     /// A sign stands on the land; the land is looked at once, and again when finer land has come.
     @Test func aSignStandsOnTheLand() async throws {
         #expect(await until { layer.settled > 0 })

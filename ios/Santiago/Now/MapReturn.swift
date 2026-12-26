@@ -8,6 +8,8 @@ final class MapReturn {
     private let map: MapModel
     private var kept: (vehicle: String, view: MapViewport, follow: MapFollow)?
     private var home: (view: MapViewport, isNearMe: Bool)?
+    /// Where it was last sent, and the middle it had then: until it has come to rest that is what `MapModel.center` says.
+    private var goal: (to: CLLocationCoordinate2D, from: CLLocationCoordinate2D)?
 
     init(map: MapModel) {
         self.map = map
@@ -39,9 +41,13 @@ final class MapReturn {
     /// Where the map goes after a trip: to you where it was at your place, else to where it was.
     func middleOfHome(me: CLLocationCoordinate2D?) -> CLLocationCoordinate2D? { (home?.isNearMe ?? true ? me : nil) ?? home?.view.center }
 
+    /// The middle of the map; on its way home already that of there, so that the home sheet does not ask for the departures of the trip's middle.
+    var middle: CLLocationCoordinate2D { goal.flatMap { LatLon($0.from) == LatLon(map.center) ? $0.to : nil } ?? map.center }
+
     /// Back from a trip that is over.
     func cameHome(me: CLLocationCoordinate2D?) {
         guard let center = middleOfHome(me: me) else { return }
+        goal = (center, map.center)
         map.setCamera(center: center, zoom: home?.view.zoom ?? 15, heading: home?.view.heading ?? 0, pitch: home?.view.pitch ?? 0, duration: 0.55, curve: .flight())
     }
 }

@@ -1278,7 +1278,7 @@ final class MapHost: NSObject {
         var later = false, measured = 0, shown = 0
         var items: [MapLabelLayout.Item] = [], owners: [PlacedMarker] = []
         for s in surfaces {
-            for a in s.markers.values where a.isThere {
+            for a in s.markers.values where a.isThere && !a.marker.isLight {
                 guard let p = project.point(a.seenAt, height: height(a)), seen.contains(p) else { continue }
                 let m = a.marker
                 let icon = a.iconRect(at: p)

@@ -89,22 +89,35 @@ struct Toast: View {
     struct Action { let title: Text; let run: () -> Void }
     let text: Text
     var actions: [Action] = []
+    @Environment(AppModel.self) private var app
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        WrapLayout(spacing: 8) {
-            text.type(14).foregroundStyle(Palette.barText).padding(.vertical, actions.isEmpty ? 0 : 6)
-            ForEach(actions.indices, id: \.self) { i in
-                Button(action: actions[i].run) {
-                    actions[i].title.type(14, 700).foregroundStyle(Palette.accentInk).padding(.horizontal, 8).frame(minHeight: 36).contentShape(Rectangle().inset(by: -4))
-                }
-                .buttonStyle(PressFade())
-                .padding(.trailing, -6)
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) { words; buttons }
+            VStack(spacing: -6) {
+                words.padding(.top, actions.isEmpty ? 0 : 6)
+                if !actions.isEmpty { HStack(spacing: 8) { buttons } }
             }
+            .frame(maxWidth: .infinity)
         }
-        .multilineTextAlignment(.center)
         .padding(.horizontal, 16)
         .padding(.vertical, actions.isEmpty ? 10 : 4)
         .surface(in: RoundedRectangle(cornerRadius: 18, style: .circular))
+        // (it begins in the middle of the screen, `left: 50%`, and has the room from there on; very large text needs more)
+        .frame(maxWidth: typeSize.isAccessibilitySize ? nil : app.screen.size.width / 2)
+    }
+
+    private var words: some View { text.type(14).foregroundStyle(Palette.barText).multilineTextAlignment(.center) }
+
+    private var buttons: some View {
+        ForEach(actions.indices, id: \.self) { i in
+            Button(action: actions[i].run) {
+                actions[i].title.type(14, 700).foregroundStyle(Palette.accentInk).padding(.horizontal, 8).frame(minHeight: 36).contentShape(Rectangle().inset(by: -4))
+            }
+            .buttonStyle(PressFade())
+            .padding(.trailing, -6)
+        }
     }
 }
 
