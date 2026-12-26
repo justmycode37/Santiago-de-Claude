@@ -16,10 +16,14 @@ actor GroundDrawing {
         var paintMemo: [PaintKey: [Int: PaintMemoPair]] = [:]
         var hasBridge: Bool?
         struct Parts { var points: [SIMD2<Int32>] = [], lines: [Range<Int>] = [] }
-        /// What the decks no map calls a bridge leave of roads and rails, by their number in "transportation", and the parts of underpasses below them, which are open.
+        /// What the decks no map calls a bridge leave of roads and rails, by their number in "transportation", and the parts of underpasses below them, which are open; so are those of tunnels before their front.
         private(set) var left: [Int32: Parts] = [:], open: [Int32: Parts] = [:]
         /// Which ends of a way's lines are at a bridge that is drawn for itself: for each line 1 for its first, 2 for its last, added up.
         private(set) var ends: [Int32: [UInt8]] = [:]
+        /// Where the front of a tunnel cuts a way: it keeps its round end, of which only the half before the front is painted.
+        private var fronts: Set<SIMD2<Int32>> = []
+        /// The fronts a way ends at, by its number; those of its open part by `~` of that.
+        private(set) var walls: [Int32: [TunnelGround.Wall]] = [:]
         private var isLookedAt = false
         init(_ t: VectorTile) { tile = t }
 
@@ -30,11 +34,23 @@ actor GroundDrawing {
             return h
         }
 
-        func look(_ decks: BridgeIndex, _ key: TileKey) {
+        func look(_ decks: BridgeIndex, _ tunnels: TunnelIndex?, _ key: TileKey) {
             guard !isLookedAt else { return }
             isLookedAt = true
             defer { if let layer = tile.layers["transportation"] { lookAtEnds(layer, decks, key) } }
-            guard let layer = tile.layers["transportation"], case let cuts = decks.cuts(in: key), !cuts.isEmpty else { return }
+            let cuts = decks.cuts(in: key), mouths = tunnels.map { TunnelGround($0, in: GroundPages.rect(key)) }
+            guard let layer = tile.layers["transportation"], !cuts.isEmpty || mouths?.isEmpty == false else { return }
+            let all = mouths?.walls(on: key, layer.extent) ?? []
+            /// The fronts one of these lines ends at.
+            func note(_ k: Int32, _ lines: some Sequence<Range<Int>>, of points: [SIMD2<Int32>]) {
+                guard !all.isEmpty else { return }
+                var some: [TunnelGround.Wall] = []
+                for r in lines where r.count > 1 {
+                    let (a, b) = (r.lowerBound, r.upperBound - 1)
+                    some += all.filter { $0.ends(points[a], from: points[a + 1]) || $0.ends(points[b], from: points[b - 1]) }
+                }
+                if !some.isEmpty { walls[k] = some }
+            }
             for (k, f) in layer.features.enumerated() where f.kind == .line {
                 let kind = layer.value(f, "brunnel")
                 if kind == .text("bridge") { continue }
@@ -51,28 +67,30 @@ actor GroundDrawing {
                     add(p.upperBound)
                     out.lines.append(from..<out.points.count)
                 }
+                func keep(_ p: ClosedRange<Double>, _ gone: [ClosedRange<Double>], _ out: Parts) {
+                    guard let l = out.lines.last, !l.isEmpty else { return }
+                    if gone.contains(where: { abs($0.upperBound - p.lowerBound) < 1e-6 }) { fronts.insert(out.points[l.lowerBound]) }
+                    if gone.contains(where: { abs($0.lowerBound - p.upperBound) < 1e-6 }) { fronts.insert(out.points[l.upperBound - 1]) }
+                }
                 var rest = Parts(), isCut = false
                 if kind == .text("tunnel") {
                     var free = Parts()
                     for r in layer.lines[f.lines] {
-                        var from = 0.0
-                        for p in decks.open(below: cuts, r.count, at(r)) {
-                            if p.lowerBound > from { add(from...p.lowerBound, of: r, to: &rest) }
-                            add(p, of: r, to: &free)
-                            (from, isCut) = (p.upperBound, true)
-                        }
-                        if Double(r.count - 1) > from { add(from...Double(r.count - 1), of: r, to: &rest) }
+                        let isOpen = TunnelGround.joined(decks.open(below: cuts, r.count, at(r)) + (mouths?.parts(.tunnelBefore, r.count, at(r)) ?? [])), behind = mouths?.parts(.tunnelBehind, r.count, at(r)) ?? []
+                        isCut = isCut || !isOpen.isEmpty || !behind.isEmpty
+                        for p in isOpen { add(p, of: r, to: &free) }
+                        for p in TunnelGround.without([0...Double(max(0, r.count - 1))], TunnelGround.joined(isOpen + behind)) { add(p, of: r, to: &rest); keep(p, behind, rest) }
                     }
-                    if isCut { (left[Int32(k)], open[Int32(k)]) = (rest, free) }
+                    if isCut { (left[Int32(k)], open[Int32(k)]) = (rest, free); note(~Int32(k), free.lines, of: free.points) }
                     continue
                 }
                 let ways = GroundDrawing.ways(f, layer)
                 for r in layer.lines[f.lines] {
-                    let parts = decks.left(ways, by: cuts, r.count, at(r))
-                    isCut = isCut || parts != nil
-                    for p in parts ?? [0...Double(r.count - 1)] { add(p, of: r, to: &rest) }
+                    let parts = decks.left(ways, by: cuts, r.count, at(r)), inside = mouths?.parts(.wayBehind, r.count, at(r)) ?? []
+                    isCut = isCut || parts != nil || !inside.isEmpty
+                    for p in TunnelGround.without(parts ?? [0...Double(max(0, r.count - 1))], inside) { add(p, of: r, to: &rest); keep(p, inside, rest) }
                 }
-                if isCut { left[Int32(k)] = rest }
+                if isCut { left[Int32(k)] = rest; note(Int32(k), rest.lines, of: rest.points) } else { note(Int32(k), layer.lines[f.lines], of: layer.points) }
             }
         }
 
@@ -92,7 +110,7 @@ actor GroundDrawing {
             guard !at.isEmpty || !left.isEmpty else { return }
             for (k, f) in layer.features.enumerated() where f.kind == .line && !isBridge(f) {
                 let own = layer.lines[f.lines], part = left[Int32(k)]
-                func isEnd(_ i: Int, _ points: [SIMD2<Int32>]) -> Bool { at[points[i]] == 1 || part != nil && !own.contains { r in tips(r).contains { layer.points[$0] == points[i] } } }
+                func isEnd(_ i: Int, _ points: [SIMD2<Int32>]) -> Bool { at[points[i]] == 1 || part != nil && !fronts.contains(points[i]) && !own.contains { r in tips(r).contains { layer.points[$0] == points[i] } } }
                 func marks(_ lines: some Sequence<Range<Int>>, _ points: [SIMD2<Int32>]) -> [UInt8] { lines.map { r in r.count < 2 ? 0 : (isEnd(r.lowerBound, points) ? 1 : 0) + (isEnd(r.upperBound - 1, points) ? 2 : 0) } }
                 let all = part.map { marks($0.lines, $0.points) } ?? marks(own, layer.points)
                 if all.contains(where: { $0 > 0 }) { ends[Int32(k)] = all }
@@ -149,7 +167,7 @@ actor GroundDrawing {
     /// Where the styles are when there is no app round this: tests and tools.
     nonisolated(unsafe) static var folder: URL?
 
-    func map(_ page: TileKey, dark: Bool, decks: BridgeIndex? = nil, ropes: CablewayIndex? = nil, base: TileBlob?, relief: TileBlob?, _ memory: GroundMaker.Memory) -> Double {
+    func map(_ page: TileKey, dark: Bool, decks: BridgeIndex? = nil, ropes: CablewayIndex? = nil, tunnels: TunnelIndex? = nil, base: TileBlob?, relief: TileBlob?, _ memory: GroundMaker.Memory) -> Double {
         let began = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
         if styles[dark] == nil { styles[dark] = Self.style(dark: dark) }
         guard let style = styles[dark] else { memset(memory.to, dark ? 0x15 : 0xF8, GroundPages.full * GroundPages.full * 4); return 0 }
@@ -163,7 +181,7 @@ actor GroundDrawing {
             return read[name]
         }
         let tiles = ["base": open(base, false), "relief": open(relief, true)]
-        if let decks, page.level >= BridgePart.level { tiles["base"]??.look(decks, key) }
+        if let decks, page.level >= BridgePart.level { tiles["base"]??.look(decks, tunnels, key) }
         // 4 parallel workers × 2 tiles = 8 parsed tiles across all workers, matching the original single-worker memory ceiling.
         while read.count > 2, let old = read.min(by: { $0.value.used < $1.value.used })?.key { read[old] = nil }
         Self.draw(page, up: up, style, dark, decks: page.level >= BridgePart.level ? decks : nil, ropes: page.level > GroundPages.cableways ? ropes : nil, memory.to) { tiles[$0] ?? nil }
@@ -314,6 +332,12 @@ actor GroundDrawing {
                             let short = Self.shortened(from, lines, ends, by: width / 2 / scale)
                             (from, lines) = (short.points, short.lines[...])
                         }
+                        // (at a front a way ends as that does: not with a round end on the land behind it)
+                        let walls = isWay && !l.isArea && l.cap == "round" ? read.walls[n] : nil, was = (lineStateSet, lastStrokeColor, lastLineWidth, lastDash)
+                        if let walls {
+                            c.saveGState()
+                            for w in walls { Self.clip(c, SIMD2(w.at.x * scale - cornerX, w.at.y * scale - cornerY), w.inward, width + 2, page: fullD) }
+                        }
                         c.beginPath()
                         let soft = bend > 0.7 ? CGMutablePath() : nil
                         for points in lines {
@@ -345,10 +369,23 @@ actor GroundDrawing {
                             if dashBuf != lastDash { c.setLineDash(phase: 0, lengths: dashBuf); lastDash = dashBuf }
                             c.strokePath()
                         }
+                        if walls != nil { c.restoreGState(); (lineStateSet, lastStrokeColor, lastLineWidth, lastDash) = was }
                     }
                 }
             }
         }
+    }
+
+    /// Nothing is painted right behind a front, over the width of a way: that is a line's round end.
+    /// - Parameters:
+    ///   - at, inward: pixels from the page's north-west corner, and the way in across the front
+    private static func clip(_ c: CGContext, _ at: SIMD2<Double>, _ inward: SIMD2<Double>, _ width: Double, page: Double) {
+        let side = SIMD2(-inward.y, inward.x) * width * 1.5, deep = inward * width
+        c.beginPath()
+        c.addRect(CGRect(x: 0, y: 0, width: page, height: page))
+        c.addLines(between: [at - side, at + side, at + side + deep, at - side + deep].map { CGPoint(x: $0.x, y: $0.y) })
+        c.closePath()
+        c.clip(using: .evenOdd)
     }
 
     private static func buildTakes(_ l: GroundStyle.Layer, layer: VectorTile.Layer, read: Read, zoom: Double, hasOpen: Bool) -> [Int32] {

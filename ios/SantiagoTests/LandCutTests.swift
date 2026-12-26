@@ -90,6 +90,22 @@ import Testing
         #expect(written.data == blob.data)
     }
 
+    /// A tile on the disk that is damaged is no tile: neither read nor cut.
+    @Test func brokenTilesAreNotCut() throws {
+        let good = try #require(LandMesh(try Self.land())), cut = try #require(LandCut(most: 3450, least: nil, polygon: Self.shape.map { Self.place($0.0, $0.1) })), surface = good.points.firstIndex { $0.x > 32767 }!
+        func isRead(_ change: (inout LandMesh) -> Void) throws -> Bool {
+            var m = good
+            change(&m)
+            let blob = try m.blob(), isThere = LandMesh(blob) != nil
+            #expect((LandCut.apply([cut], to: blob, Self.key).data == blob.data) != isThere)
+            return isThere
+        }
+        #expect(try isRead { _ in })
+        let changes: [(inout LandMesh) -> Void] = [{ $0.parts[15].count += 3 }, { $0.parts[0].count -= 1 }, { $0.parts[3].first += 3 }, { $0.parts[16].first -= 3 }, { $0.parts[16].first -= 1 }, { $0.parts[16].count -= 3 }, { $0.parts[16].count = 1 << 30 }, { $0.parts[16].first = 1 << 31 },
+            { $0.triangles[4] = UInt32(surface) }, { $0.triangles[4] = 60_000 }, { $0.points[7].y = 40_000 }, { $0.points[7].x = 40_000 }, { $0.parts[2].east = 90_000 }, { $0.parts[2].west = .nan }, { $0.parts.removeLast() }, { $0.points.removeLast() }, { $0.low = .nan }]
+        for (i, change) in changes.enumerated() { #expect(try !isRead(change), "\(i)") }
+    }
+
     @Test func whatIsNoPolygonCutsNothing() {
         #expect(LandCut(most: nil, least: nil, polygon: Self.shape.map { Self.place($0.0, $0.1) }) == nil)
         #expect(LandCut(most: 1, least: nil, polygon: []) == nil && LandCut(most: 1, least: nil, polygon: [[7, 46], [7.1, 46]]) == nil)
