@@ -13,9 +13,9 @@ mock.module(new URL('../src/app/sheet.ts', import.meta.url).href, { namedExports
   h: (_t: string, cls: string | null, ...kids: unknown[]) => make(cls, kids),
   kBtn: (cls: string, _l: null, click: () => void, ...kids: unknown[]) => Object.assign(make(cls, kids), { click }),
 } });
-const page = [new El(), Object.assign(new El(), { inert: true })], shown: El[] = [], heard = new Map<string, () => void>();
+const page = [new El(), Object.assign(new El(), { inert: true })], shown: El[] = [], still = new El(), heard = new Map<string, () => void>();
 Object.assign(globalThis, {
-  HTMLElement: El, document: { body: { get children() { return page; }, append: (el: El) => shown.push(el) } },
+  HTMLElement: El, document: { querySelector: (q: string) => (q === '.look-still' ? still : null), body: { get children() { return page; }, append: (el: El) => shown.push(el) } },
   addEventListener: (t: string, f: () => void) => heard.set(t, f), removeEventListener: (t: string) => heard.delete(t),
 });
 interface Start { failed(e: unknown): { text: string; button: string; reload: boolean }; startFrame(run: () => Promise<void>, reload: () => void): Promise<void> }
@@ -38,12 +38,12 @@ const first = { shown: shown.length, focus: focused === button(), inert: page.ma
 button().click!();
 button().click!();
 await settle();
-const second = { asked, shown: shown.length, there: !box.removed };
+const second = { asked, shown: shown.length, there: !box.removed, still: !still.removed };
 heard.get('online')!();
 await settle();
 test('the message stays until the frame is there: its button asks again, once at a time, and so does the network coming back', () => {
   deepEq(first, { shown: 1, focus: true, inert: [true, true] });
-  deepEq(second, { asked: 2, shown: 1, there: true });
+  deepEq(second, { asked: 2, shown: 1, there: true, still: false });
   deepEq({ asked, gone: box.removed, inert: page.map((p) => p.inert), listens: heard.size, reloads }, { asked: 3, gone: true, inert: [false, true], listens: 0, reloads: 0 });
 });
 shown.length = asked = 0;

@@ -1,10 +1,10 @@
 // How the page starts, the old look and the new one (?look=13) in turns, on one release build: first picture, usable, first departures, map, houses, a real
 // vehicle, with the bytes and requests until each. Runs on macOS too, where phone-map.mjs cannot. See docs/look-13.md, "How it starts".
 //   node scripts/build.mts --release --no-config
-//   node tools/perf/look13-start.mjs [--dist dist] [--looks old,13] [--sizes phone,desktop] [--runs 5] [--json out.json] [--shots dir] [--requests] [--trace]
+//   node tools/perf/look13-start.mjs [--dist dist] [--looks old,13] [--sizes phone,desktop] [--runs 5] [--cold] [--json out.json] [--shots dir] [--requests] [--trace]
 //   node tools/perf/look13-start.mjs table out.json [other.json …]
 // A round is one phone (a new profile) for each look: `cold`, a visit in between that is not counted, then `warm`, with all that the browser and the service
-// worker kept. The network is a proxy on this computer that every connection goes through, the workers' too; Chrome slows the page's own thread only.
+// worker kept (`--cold`: only the first). The network is a proxy on this computer that every connection goes through, the workers' too; Chrome slows the page's own thread only.
 // The servers' answers are recorded once (REPLAY_DIR) and replayed, the engine's with the time it took. `--max-load 14`: waits while the computer is busier.
 import { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
@@ -24,7 +24,7 @@ const SIZES = {
 const HOSTS = [SITE, 'vectortiles.geo.admin.ch', 'wmts.geo.admin.ch', '3d.geo.admin.ch', 'api3.geo.admin.ch', 'tiles.mapterhorn.com', 'kante.omniroute.app', 'photon.komoot.io', 'other.invalid'];
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript; charset=utf-8', '.mjs': 'application/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8',
   '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.avif': 'image/avif', '.wasm': 'application/wasm', '.webmanifest': 'application/manifest+json' };
-const MARKS = ['picture', 'usable', 'departures', 'map', 'houses'];
+const MARKS = ['picture', 'frame', 'usable', 'departures', 'map', 'houses'];
 
 // ---- In the page ----------------------------------------------------------------------------------------------------
 function probe({ clock, look }) {
@@ -39,6 +39,7 @@ function probe({ clock, look }) {
   new PerformanceObserver((l) => l.getEntries().forEach((e) => (B.blocked += Math.max(0, e.duration - 50)))).observe({ type: 'longtask', buffered: true });
   new PerformanceObserver((l) => l.getEntries().forEach((e) => (B.shift += e.value))).observe({ type: 'layout-shift', buffered: true });
   const tests = {
+    frame: () => (look === '13' ? !!document.querySelector('.look-strip') : B.at.picture != null), // (the new look's first picture may be a lone button of the page)
     usable: () => {
       const el = look === '13' ? document.documentElement.hasAttribute('data-shell') && document.querySelector('.look-strip') : document.documentElement.hasAttribute('data-started') && document.querySelector('#q');
       if (!el) return false;
@@ -238,7 +239,7 @@ async function visit({ profile, look, size, name, args, shots, id, trace, map })
       if (shots) await page.screenshot({ path: `${shots}/${size}-${look}-${name}-near.png` });
     }
     // What the service worker keeps comes ten seconds after the page (KEEP_AFTER_MS)
-    if (name === 'cold') { await page.waitForLoadState('load').catch(() => {}); await wait(11500); }
+    if (name === 'cold' && !coldOnly) { await page.waitForLoadState('load').catch(() => {}); await wait(11500); }
     clearInterval(sample);
     const log = N.log.slice(from);
     out.total = kb(N.given - given);
@@ -248,7 +249,7 @@ async function visit({ profile, look, size, name, args, shots, id, trace, map })
 }
 
 // ---- All of them --------------------------------------------------------------------------------------------------------
-const SHOWN = ['picture', 'usable', 'departures', 'map', 'houses', 'tap to houses', 'tap to vehicle', 'script', 'blocked', 'shift', 'picture kB', 'usable kB', 'departures kB', 'map kB', 'houses kB', 'picture requests', 'usable requests', 'departures requests', 'map requests', 'total', 'all requests'];
+const SHOWN = ['picture', 'frame', 'usable', 'departures', 'map', 'houses', 'tap to houses', 'tap to vehicle', 'script', 'blocked', 'shift', 'picture kB', 'usable kB', 'departures kB', 'map kB', 'houses kB', 'picture requests', 'usable requests', 'departures requests', 'map requests', 'total', 'all requests'];
 function table(rows) {
   for (const size of new Set(rows.map((r) => r.size))) {
     const t = {};
@@ -260,7 +261,7 @@ function table(rows) {
     console.table(t);
   }
 }
-const { args, has, opt } = cli(), DIST = path.resolve(opt('--dist', 'dist'));
+const { args, has, opt } = cli(), coldOnly = has('--cold'), DIST = path.resolve(opt('--dist', 'dist'));
 if (args[0] === 'table') table(args.slice(1).flatMap((f) => JSON.parse(fs.readFileSync(f, 'utf8'))));
 else {
   const dir = fs.mkdtempSync(`${os.tmpdir()}/look13-start-`), runs = Number(opt('--runs', 5)), looks = opt('--looks', 'old,13').split(','), rows = [], most = Number(opt('--max-load', 14)), shots = opt('--shots');
@@ -269,13 +270,13 @@ else {
   const chrome = await servers(dir);
   for (const size of opt('--sizes', 'phone,desktop').split(',')) for (let id = 0; id < runs; id++) for (const look of id % 2 ? [...looks].reverse() : looks) for (let tries = 0; tries < 4; tries++) {
     for (let n = 0; os.loadavg()[0] > most && n < 40; n++) await wait(15000);
-    const profile = fs.mkdtempSync(`${dir}/profile-`), done = [];
-    try { for (const name of ['cold', 'between', 'warm']) done.push(await visit({ profile, look, size, name, args: chrome, shots, id, trace: has('--trace'), map: has('--near') && name !== 'between' })); }
+    const profile = fs.mkdtempSync(`${dir}/profile-`), done = [], visits = coldOnly ? ['cold'] : ['cold', 'between', 'warm'];
+    try { for (const name of visits) done.push(await visit({ profile, look, size, name, args: chrome, shots, id, trace: has('--trace'), map: has('--near') && name !== 'between' })); }
     catch (e) { console.error(String(e.message).split('\n')[0]); }
     fs.rmSync(profile, { recursive: true, force: true });
     const missed = done.reduce((n, d) => n + d.misses, 0);
     if (done.some((d) => d.errors.length)) console.error(size, look, done.map((d) => d.errors.join(' | ')));
-    if (done.length < 3 || missed) { console.error(size, look, id, `again: ${missed} answers recorded`); continue; }
+    if (done.length < visits.length || missed) { console.error(size, look, id, `again: ${missed} answers recorded`); continue; }
     rows.push(...done.map((d) => ({ ...d.out, load: Math.round(os.loadavg()[0]) })));
     if (has('--requests') && !id) for (const [i, d] of done.entries()) if (i !== 1) (console.log(`\n${size} ${look} ${d.out.visit}`), d.log.forEach((l) => console.log(l.map((x, j) => (j < 3 ? String(x).padStart(6) : x)).join(' ').slice(0, 190))));
     console.error(size, look, id, done.filter((_, i) => i !== 1).map((d) => `${d.out.visit} ${MARKS.map((k) => d.out[k] ?? '–').join(' ')}`).join(' · '), `load ${Math.round(os.loadavg()[0])}`);
