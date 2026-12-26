@@ -420,7 +420,8 @@ def bodies(kinds, widths, lines, dams=()):
             continue
         left = set(members)
         while left:
-            spine = max(left, key=lambda i: count[i])
+            # (of two as long the first one: else it is another one whenever a piece comes to the list or goes)
+            spine = max(left, key=lambda i: (count[i], -i))
             # (those it carries for most of their length need none of their own)
             on = collections.defaultdict(set)
             for x in range(first[spine], first[spine + 1]):
