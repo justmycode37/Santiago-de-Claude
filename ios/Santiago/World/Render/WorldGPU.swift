@@ -51,12 +51,9 @@ final class WorldGPU {
         let label = WorldShaderPack.name(for: source) ?? String(WorldShaderPack.hash(common: common, source: source).prefix(8))
         #endif
         let task = Task { [weak self] in
-            #if DEBUG
-            let began = DispatchTime.now().uptimeNanoseconds
-            #endif
             let result = try await WorldShaderPack.load(device: device, common: common, source: source, from: pack)
             #if DEBUG
-            let ms = Double(DispatchTime.now().uptimeNanoseconds - began) / 1e6
+            let ms = result.seconds * 1000
             let from = result.isPrecompiled ? "pack" : "text"
             Logger(subsystem: "app.omniroute.santiago", category: "World").notice(
                 "shader \(label, privacy: .public): \(from, privacy: .public) \(ms, format: .fixed(precision: 1), privacy: .public) ms"

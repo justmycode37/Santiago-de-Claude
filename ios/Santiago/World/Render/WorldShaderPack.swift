@@ -177,16 +177,30 @@ enum WorldShaderPack {
         source: String,
         from location: Location = .bundle(.main),
         open: (@Sendable (URL) throws -> any MTLLibrary)? = nil
-    ) async throws -> (library: any MTLLibrary, isPrecompiled: Bool) {
+    ) async throws -> (library: any MTLLibrary, isPrecompiled: Bool, seconds: Double) {
         try Task.checkCancellation()
+        #if DEBUG
+        let began = DispatchTime.now().uptimeNanoseconds
+        #endif
         let options = compileOptions()
         let full = common + source
         let key = hash(fullSource: full, options: options)
         if let url = url(for: key, from: location) {
             let opened = open != nil ? (try? open!(url)) : (try? device.makeLibrary(URL: url))
-            if let library = opened { return (library, true) }
+            if let library = opened {
+                #if DEBUG
+                return (library, true, Double(DispatchTime.now().uptimeNanoseconds - began) / 1e9)
+                #else
+                return (library, true, 0)
+                #endif
+            }
         }
         try Task.checkCancellation()
-        return (try await device.makeLibrary(source: full, options: options), false)
+        let library = try await device.makeLibrary(source: full, options: options)
+        #if DEBUG
+        return (library, false, Double(DispatchTime.now().uptimeNanoseconds - began) / 1e9)
+        #else
+        return (library, false, 0)
+        #endif
     }
 }
