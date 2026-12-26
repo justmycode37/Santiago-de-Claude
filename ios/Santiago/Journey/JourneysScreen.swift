@@ -187,7 +187,7 @@ struct JourneysScreen: View {
         if earlier || asks {
             let layout = size.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: 12))
             layout {
-                if earlier { more(earlier: true) }
+                if earlier { self.earlier }
                 if !size.isAccessibilitySize { Spacer(minLength: 0) }
                 if asks { askOnboard }
             }
@@ -223,7 +223,7 @@ struct JourneysScreen: View {
                     list(now: now)
                 }
             }
-            if store.canLater { more(earlier: false) }
+            if store.canLater { later }
             if let end = store.timetableEnd { QuietLine(text: Text(verbatim: end), symbol: "calendar").padding(.vertical, 12) }
         }
     }
@@ -307,14 +307,30 @@ struct JourneysScreen: View {
         .accessibilityAddTraits(.isButton)
     }
 
-    private func more(earlier: Bool) -> some View {
-        Button { Task { await store.loadMore(earlier: earlier) } } label: {
-            moreLabel(Text(store.loadingMore ? (earlier ? "Loading earlier journeys…" : "Loading later journeys…") : earlier ? "Earlier" : "Later"),
-                      symbol: earlier ? "chevron.up" : "chevron.down")
+    private var earlier: some View {
+        Button { Task { await store.loadMore(earlier: true) } } label: {
+            moreLabel(Text(store.isLoadingEarlier ? "Loading earlier journeys…" : "Earlier"), symbol: "chevron.up")
         }
         .buttonStyle(.words)
         .disabled(store.loadingMore)
-        .accessibilityLabel(earlier ? "Earlier journeys" : "Later journeys")
+        .accessibilityLabel("Earlier journeys")
+    }
+
+    /// The end of the list: a quiet word in the middle, tappable over the whole width.
+    private var later: some View {
+        let loading = store.loadingMore && !store.isLoadingEarlier
+        return Button { Task { await store.loadMore(earlier: false) } } label: {
+            Text("More")
+                .font(.footnote.weight(.medium))
+                .foregroundStyle(.secondary)
+                .opacity(loading ? 0 : 1)
+                .overlay { if loading { ProgressView().controlSize(.small) } }
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.words)
+        .disabled(store.loadingMore)
+        .accessibilityLabel(loading ? "Loading later journeys…" : "Later journeys")
     }
 
     private func moreLabel(_ text: Text, symbol: String) -> some View {

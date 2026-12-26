@@ -163,7 +163,8 @@ final class LiveSessionTests: XCTestCase {
     }
     /// Until `is` holds, a few seconds at most.
     private func until(_ what: @autoclosure () -> String, _ holds: () async -> Bool) async {
-        for _ in 0..<500 { if await holds() { return }; try? await Task.sleep(for: .milliseconds(10)) }
+        // (30 s and more, as the UI tests' `until`: a Mac that stands still for 15 s is no fault of the app)
+        for _ in 0..<3000 { if await holds() { return }; try? await Task.sleep(for: .milliseconds(10)) }
         XCTFail("never: \(what())") // (as it is by then)
     }
 
