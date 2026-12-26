@@ -10,7 +10,7 @@ import { followDeparture } from '../app/vehicle-follow.ts';
 import { icon } from './icons.ts';
 import { plain, putKeyed, quietLine, quietRow, steady } from './now-bits.ts';
 import { clock, online, passes, secs } from './now-cards.ts';
-import { BOARD_S, GRACE_S, boardNext, boardShown, minutesTo, questions, type NearbyBoard, type Place } from './now-rules.ts';
+import { BOARD_S, GRACE_S, boardNext, boardShown, minutesTo, otherDay, questions, type NearbyBoard, type Place } from './now-rules.ts';
 import { openSearch } from './strip.ts';
 interface Stop { id: string; name: string; dist: number }
 const NEAR_M = 1000, FARTHEST_M = 5000, MOVED_M = 65, JUST_S = 5, nowS = () => nowMs() / 1000;
@@ -56,7 +56,7 @@ export function departuresOf(host: HTMLElement, wake: () => void) {
     return kBtn('look-dep', null, () => (d.cancelled || !d.tripId ? openStop(s.id) : followDeparture(d)), kBadge(d.shown, 'lg', chainIcon(d.shown)),
       h('span', 'look-card-text', plain(h('strong', null, d.headsign || d.towards)),
         d.label && (planned ? h('small', 'now-alert', h('span', null, word), ' ', plain(h('span', null, `${planned} → ${d.label}`))) : h('small', null, h('span', null, word), ' ', plain(h('span', null, d.label))))),
-      h('b', d.cancelled ? 'off' : live ? 'live' : null, live && kSaid('Live '), d.cancelled ? 'Cancelled' : min == null ? clock(d.time / 1000) : min ? `${min} min` : 'Now'));
+      h('b', d.cancelled ? 'off' : live ? 'live' : null, live && kSaid('Live '), d.cancelled ? 'Cancelled' : min == null ? [clock(d.time / 1000), (day => day && h('span', 'now-day', day))(otherDay(d.time / 1000, now))] : min ? `${min} min` : 'Now'));
   }
   const keyed = <T extends HTMLElement>(el: T, key: string): T => { el.dataset.key = key; return el; };
   const waiting = (rows: number) => { const el = h('div', 'now-wait', kSaid('Loading departures…'), Array.from({ length: rows }, () => h('i'))); return el; };

@@ -7,7 +7,7 @@ import type { BoardDeparture } from '../src/engine-departures.ts';
 import { SAVED_JOURNEYS, SAVED_PLACES, type SavedPlace } from '../src/saved-places.ts';
 import { SEARCH_HISTORY, type HistoryEntry, type HistoryItem, type HistoryPlace } from '../src/search-history.ts';
 import {
-  LOOK_REST_S, LOOK_S, boardNext, boardShown, cleanAnswers, hereLook, hereNote, isDue, isGoodFix, isWalk, lastWaySays, minutesTo, nextOption, nextTick, questions, shownOf, stillGood,
+  LOOK_REST_S, LOOK_S, boardNext, boardShown, cleanAnswers, hereLook, hereNote, isDue, isGoodFix, isWalk, keyMeans, knownOf, lastWaySays, minutesTo, nextOption, nextTick, otherDay, questions, shownOf, stillGood,
   type Answer, type Fix, type NearbyBoard, type NowOption, type Place,
 } from '../src/shell/now-rules.ts';
 import { swipeBegins, swipeRules } from '../src/shell/now-swipe.ts';
@@ -177,12 +177,28 @@ test('without an answer', () => {
     ['notFound', 'finding', 'searching', 'failed', 'offline', 'noWay', 'searching']);
 });
 test('kept answers: those whose connections have gone and those that are none are left out', () => {
-  const a = (options: NowOption[], asked = 0): Answer => ({ options, asked, from: bern }), all = { gone: a([option(100, 900), option(200, 800)]), ahead: a([option(100, 900), option(5000, 6000)]), walk: a([foot(0, 600)]) };
+  const a = (options: NowOption[], asked = 0): Answer => ({ options, asked, from: bern, to: { ll: thun.ll, kanteId: thun.kanteId } }), all = { gone: a([option(100, 900), option(200, 800)]), ahead: a([option(100, 900), option(5000, 6000)]), walk: a([foot(0, 600)]) };
   deepEq([220, 1000].map((t) => Object.keys(stillGood(all, t))), [['gone', 'ahead', 'walk'], ['ahead', 'walk']]);
   const last = 2 ** 32 - 1, noon = 1_796_727_600, sound = { ride: a([{ ...option(noon + 600, noon + 4000), late: 4, changes: 2, quay: { label: 'U', planned: 'T' } }], noon), walk: a([foot(noon, noon + 5400.5)], noon), ends: a([option(0, last)]) };
-  const not = [a([option(1e300, noon)]), a([option(noon, -5)]), a([option(noon, last + 1)]), a([option(noon, noon + 9)], -1), a([option(noon, noon + 9)], 1e300), a([foot(0, last)]), a([foot(last, 0)]), a([{ ...bus, late: -9 }]), a([bus, option(noon, 1e300)]), { ...a([bus]), from: [7, 99] }, null, 5];
+  const not = [a([option(1e300, noon)]), a([option(noon, -5)]), a([option(noon, last + 1)]), a([option(noon, noon + 9)], -1), a([option(noon, noon + 9)], 1e300), a([foot(0, last)]), a([foot(last, 0)]), a([{ ...bus, late: -9 }]), a([bus, option(noon, 1e300)]), { ...a([bus]), from: [7, 99] }, { ...a([bus]), to: undefined }, { ...a([bus]), to: { ll: [7, 99] } }, null, 5];
   deepEq(cleanAnswers(JSON.parse(JSON.stringify({ ...sound, ...Object.fromEntries(not.map((x, i) => [`not ${i}`, x])) }))), sound);
   deepEq(cleanAnswers('x'), {});
+});
+test('Home at another address: nothing of the way to the old one is left, on the card or kept', () => {
+  const old = { target: homeCard, options: [option(1000, 2000)], ways: ['way'], asked: 5, from: bern }, none = { options: [], ways: [], asked: null, from: null };
+  const kept: Answer = { options: old.options, asked: 5, from: bern, to: { ll: home.ll, kanteId: home.kanteId } }, near: HistoryPlace = { ...home, ll: [home.ll[0] + 0.0001, home.ll[1]] };
+  deepEq([home, near].map((to) => knownOf(to, old, kept)), [0, 1].map(() => ({ options: old.options, ways: ['way'], asked: 5, from: bern, isMoved: false })));
+  deepEq([knownOf(zurich, old, kept), knownOf({ ll: home.ll }, old)], [0, 1].map(() => ({ ...none, isMoved: true })));
+  deepEq([knownOf(home, null, kept), knownOf(zurich, null, kept)], [{ ...none, options: old.options, asked: 5, from: bern, isMoved: false }, { ...none, isMoved: false }], 'set anew without a connection');
+});
+test('Delete is for the card the keyboard is on, P also for the one under the mouse', () => {
+  const means = (key: string, keyboard: string | null, mouse: string | null) => { const m = keyMeans(key, { keyboard, mouse }); return m && `${m.does} ${m.id}`; };
+  deepEq(['Delete', 'Backspace', 'p', 'P', 'x'].map((k) => means(k, null, 'home')), [null, null, 'pin home', 'pin home', null]);
+  deepEq(['Delete', 'Backspace', 'p'].map((k) => means(k, 'work', 'home')), ['remove work', 'remove work', 'pin work']);
+});
+test('a time of another day says so', () => {
+  const at = (iso: string) => Date.parse(iso) / 1000, late = at('2026-12-26T22:30:00+01:00');
+  deepEq(['2026-12-26T23:59:00+01:00', '2026-12-27T00:05:00+01:00', '2026-12-28T06:00:00+01:00'].map((t) => otherDay(at(t), late)), [null, 'tomorrow', 'Mon 28 Dec']);
 });
 
 group('Where you are');
