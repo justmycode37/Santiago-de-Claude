@@ -101,7 +101,7 @@ function openOptions() {
 function segments(): HTMLElement | null {
   const o = journey.options;
   if (!journey.list || !o?.walk || !o.list.length) return null;
-  const tab = (key: JourneyTab, text: string, secs: number) => attrs(kBtn('', null, () => setJourneyTab(key), h('span', null, text), ` · ${kDur(secs)}`), { role: 'tab', 'aria-selected': String(journey.tab === key) });
+  const tab = (key: JourneyTab, text: string, secs: number) => attrs(kBtn('', null, () => setJourneyTab(key), h('span', null, text), h('b', null, ` · ${kDur(secs)}`)), { role: 'tab', 'aria-selected': String(journey.tab === key) });
   return attrs(h('div', 'look-segments', tab('pt', 'Public transport', Math.min(...o.list.map((c) => connSecs(c)))), tab('walk', 'On foot', connSecs(o.walk))), { role: 'tablist', 'aria-label': 'How to travel' });
 }
 const symbol = (ic: SearchIcon | IconName) => (typeof ic === 'string' ? icon(ic, 26) : drawing(ic.svg, 26));
