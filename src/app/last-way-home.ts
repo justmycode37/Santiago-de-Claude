@@ -75,6 +75,8 @@ function tick() {
   Object.assign(S, { told: last.t0, toldRide: ride });
   showToast(`Last way home: leave by ${fmtTime(last.t0)}`, 10_000, { label: 'Show', run: open });
 }
+/** Now's page draws its own line: when to leave and when the first ride does (s), or nothing to say. */
+export const lastWayHome = () => ((j) => j && { leave: j.t0 / 1000, ride: rideAt(j) / 1000 })(fromHere(nowMs()));
 function open() {
   const home = SAVED_PLACES.get('home'), here = hereLately(), known = S.here;
   if (!home) return;
@@ -87,6 +89,7 @@ function open() {
   showDestinationJourney({ title, subtitle: sub, lngLat: ll, kanteId }, true, undefined,
     { query: at > nowMs() ? { mode: 'dep', date, time, at } : { mode: 'dep', date: '', time: '' } });
 }
+export const openLastWay = () => open();
 export function start() {
   lastWay.addEventListener('click', open);
   SAVED_PLACES.KEY.onChange(() => { tick(); queueSheet(); });

@@ -1,0 +1,241 @@
+// The cards of the page Now: for Home, Work and the usual routes, when to leave for them from here (NowStore.swift, LeaveCard). One plan a card, only while
+// the page is on show, and again when the answer is a minute or two old, when none of it can be reached any more, or when you are somewhere else.
+import { KanteJourney, runs, type Journey } from '../engine-journey.ts';
+import { distM } from '../geo.ts';
+import { nowMs } from '../now.ts';
+import { SAVED_JOURNEYS, SAVED_PLACES, addFav } from '../saved-places.ts';
+import { SEARCH_HISTORY } from '../search-history.ts';
+import { SETTINGS } from '../settings.ts';
+import { jsonKey } from '../store.ts';
+import { swissParts } from '../swiss-time.ts';
+import { hideToast, showToast } from '../toast.ts';
+import { buildSteps, endOf, isRide, kDur, lateMin, lineLabel, modeOf, spareOf, startOf } from '../app/journey-steps.ts';
+import { nounOf } from '../app/live-vehicles.ts';
+import { rideTrouble } from '../app/ride-trouble.ts';
+import { setRole } from '../app/saved-places-ui.ts';
+import { MODE_NAME, h, kBtn, kDelay, kSaid } from '../app/sheet.ts';
+import { showDestinationJourney, startHere } from '../app/trip-ends.ts';
+import { icon } from './icons.ts';
+import { glide, plain, quoted, steady } from './now-bits.ts';
+import { nowIcon } from './now-icons.ts';
+import { cardMenu } from './now-menu.ts';
+import { cleanAnswers, GRACE_S, isDue, isWalk, minutesTo, shownOf, stillGood, type Answer, type NowOption, type NowShown, type Place } from './now-rules.ts';
+import { swipesOf, type Swipe } from './now-swipe.ts';
+import { NOW_PINS, isSame, keepingOrder, pinList, routeOf, takeAway, targets, type GonePins, type NowTarget } from './now-targets.ts';
+import { hideWay, showOnMap, showWay } from './now-way.ts';
+interface Card { target: NowTarget; options: NowOption[]; ways: Journey[]; asked: number | null; from: LngLat | null; failed: boolean }
+export const ANSWERS_KEY = jsonKey<Record<string, Answer>>('now-answers-v1', { clean: cleanAnswers, default: () => ({}), empty: (v) => !Object.keys(v).length });
+export const online = () => navigator.onLine !== false;
+export const clock = (s: number) => swissParts(s * 1000).time;
+const nowS = () => nowMs() / 1000, hourOf = (ms: number) => swissParts(ms).hour;
+
+/** A journey of the engine; null for one that cannot be made (cancelled, a stop that is left out, a change that is missed). */
+export function optionOf(j: Journey): NowOption | null {
+  const rides = j.parts.filter(isRide), first = rides[0];
+  if (!runs(j) || rides.some((r) => rideTrouble(r))) return null;
+  const steps = buildSteps(j, '');
+  if (steps.some((st) => st.type === 'change' && spareOf(st).level === 'missed')) return null;
+  const o = { leave: startOf(steps, j) / 1000, arrive: endOf(steps, j) / 1000, late: 0, changes: 0 };
+  if (!first) return o;
+  const { label = '', plannedLabel } = first.from.quay ? { ...first.from.quay, plannedLabel: first.from.plannedLabel } : {}, { category, number, operator, to } = first.line;
+  return { ...o, line: { category, number, operator, to: to ?? '' }, ...(label && { quay: { label, ...(plannedLabel && plannedLabel !== label && { planned: plannedLabel }) } }),
+    late: Math.max(0, lateMin(first.from, 'dep')), changes: rides.length - 1 };
+}
+
+export function cardsOf(host: HTMLElement, moving: () => Iterable<Element>) {
+  const box = h('div', 'look-cards'), made = new Map<string, ReturnType<typeof elementOf>>(), swipes = swipesOf(host);
+  let cards: Card[] = [], here: LngLat | null = null, place: Place = { is: 'looking' }, kept = stillGood(ANSWERS_KEY.get(), Math.min(nowMs(), Date.now()) / 1000, false);
+  const tried = new Map<string, number>(), turns = new Map<string, number>();
+  let turn = 0, askedWith = '', mine = false, undoToast = 0;
+  ANSWERS_KEY.set(kept);
+  const keep = () => ANSWERS_KEY.set((kept = stillGood(kept, nowS())));
+  /** The history was cleared or switched off: what tells where you go goes with it, and the way back too. */
+  function forgetAll() {
+    kept = {};
+    ANSWERS_KEY.remove();
+    hideToast(undoToast);
+    tried.clear();
+    for (const c of cards) (Object.assign(c, { options: [], ways: [], asked: null, from: null, failed: false }), turns.delete(c.target.id));
+  }
+  SEARCH_HISTORY.KEY.onChange(() => { if (!mine && !SEARCH_HISTORY.count()) forgetAll(); if (!mine) changed(); });
+  SETTINGS.onChange((patch) => { if ('searchHistory' in patch) (patch.searchHistory === false && forgetAll(), changed()); });
+  for (const key of [SAVED_PLACES.KEY, SAVED_JOURNEYS.KEY]) key.onChange(() => { if (!mine) changed(); });
+  const changed = () => (update(), draw(), void refresh());
+
+  /** Which cards there are; what is known of one stays. `inOrder`: the likeliest first, else each keeps its place. */
+  function update(inOrder = false) {
+    const ms = nowMs(), wanted = targets({
+      pins: pinList(), saved: SAVED_PLACES.list(), journeys: SAVED_JOURNEYS.list(ms).flatMap((s) => routeOf(s) ?? []),
+      history: SEARCH_HISTORY.isOn() ? SEARCH_HISTORY.list() : [], here, hour: hourOf(ms), now: ms, hourOf,
+    });
+    cards = (inOrder ? wanted : keepingOrder(cards.map((c) => c.target), wanted)).map((target): Card => {
+      const old = cards.find((c) => c.target.id === target.id), k = kept[target.id];
+      return old ? Object.assign(old, { target }) : { target, options: k?.options ?? [], ways: [], asked: k?.asked ?? null, from: k?.from ?? null, failed: false };
+    });
+  }
+  /** Asks for the cards that need it, side by side. */
+  async function refresh() {
+    const from = here, now = nowS();
+    if (!from || !online()) return;
+    const asks = JSON.stringify([KanteJourney.options(), SETTINGS.prefs().lessOutside]), other = !!askedWith && askedWith !== asks, own = ++turn;
+    askedWith = asks;
+    await Promise.all(cards.filter((c) => other || isDue(c.options, { asked: c.asked, tried: tried.get(c.target.id), moved: c.from && distM(from, c.from), now })).map(async (c) => {
+      const { id, to } = c.target;
+      tried.set(id, now);
+      turns.set(id, own);
+      const o = await KanteJourney.plans(from, { lngLat: to.ll, kanteId: to.kanteId }).catch(() => undefined);
+      if (turns.get(id) !== own) return; // (a newer question, or it was removed or forgotten meanwhile)
+      const card = cards.find((x) => x.target.id === id);
+      if (!card) return;
+      if (o === undefined) card.failed = true;
+      else {
+        const all = [...(o?.list ?? []), ...(o?.walk ? [o.walk] : [])].flatMap((j) => { const option = optionOf(j); return option ? [{ j, option }] : []; });
+        Object.assign(card, { options: all.map((x) => x.option), ways: all.map((x) => x.j), asked: now, from, failed: false });
+        kept[id] = { options: card.options, asked: now, from };
+        keep();
+      }
+      draw();
+    }));
+  }
+  const shown = (c: Card, now: number): NowShown => shownOf(c.options, { asked: c.asked, from: c.from, failed: c.failed, here, place, online: online(), now });
+
+  // What a card looks like
+  function elementOf(card: Card) {
+    const face = kBtn('look-card now-face', null, () => open(el.card.target)), acts = h('span', 'now-acts look-glass'), ground = h('span', 'now-ground');
+    const root = h('div', 'now-card', ground, face, acts), el = { root, face, acts, ground, card, drawn: '', swipe: null as Swipe | null };
+    root.dataset.key = card.target.id;
+    el.swipe = swipes.bind(root, face, { atOnce: () => el.card.target.kind === 'route', end: (rest) => (rest === 'pinned' ? pin(el.card.target) : remove(el.card.target, true)) });
+    cardMenu(root, () => actions(el.card.target));
+    root.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') way(el.card); });
+    root.addEventListener('pointerleave', hideWay);
+    face.addEventListener('focus', () => { if (face.matches(':focus-visible')) way(el.card); });
+    face.addEventListener('blur', hideWay);
+    return el;
+  }
+  const way = (c: Card) => { const s = shown(c, nowS()); if (s.says === 'option' && c.ways[s.i]) showWay(c.ways[s.i]); };
+  const titleOf = (t: NowTarget) => (t.kind === 'home' ? h('strong', null, 'Home') : t.kind === 'work' ? h('strong', null, 'Work') : plain(h('strong', null, t.to.title)));
+  const NOTE = { old: 'As of', offline: 'No internet · as of', failed: 'Not updated · as of' };
+  function details(s: NowShown): Node[] {
+    const line = (...kids: Parameters<typeof h>[2][]) => h('small', null, ...kids);
+    if (s.says === 'noWay') return [line('No connection found right now')];
+    if (s.says === 'offline') return [line('No internet connection')];
+    if (s.says === 'failed') return [line('Connections could not be loaded')];
+    if (s.says !== 'option') return []; // (the page says it once, not each card)
+    const { option: o, note } = s, label = o.line && lineLabel(o.line), noun = o.line && nounOf(modeOf(o.line.category)), out: Node[] = [];
+    // (a number alone says too little: "Bus 107"; "IC 1" says it all)
+    if (o.line) out.push(line(/^\d/.test(label!) && [h('span', null, MODE_NAME[modeOf(o.line.category)]), ' '], plain(h('span', null, label)),
+      o.quay && !o.quay.planned && [' · ', h('span', 'now-keep', h('span', null, noun), ' ', plain(h('span', null, o.quay.label)))], !!o.late && [' ', kDelay(o.late)]));
+    if (o.quay?.planned) out.push(h('small', 'now-alert', nowIcon('warning', 16), h('span', null, h('span', null, noun), ' ', plain(h('span', null, o.quay.label)), ', ', h('span', 'now-keep', h('span', null, 'not'), ' ', plain(h('span', null, o.quay.planned))))));
+    out.push(line(h('span', 'now-keep', `there ${clock(o.arrive)}`), o.changes > 0 && [' · ', h('span', 'now-keep', o.changes === 1 ? '1 change' : `${o.changes} changes`)]));
+    if (note) out.push(h('small', 'now-note', `${NOTE[note.why]} ${clock(note.asked)}`));
+    return out;
+  }
+  /** "Leave in" and, large, how soon: the one thing the page is opened for. A walk: how long it takes. */
+  function when(s: NowShown, now: number) {
+    if (s.says === 'searching') return h('span', 'now-busy', kSaid('Searching…'));
+    if (s.says !== 'option') return null;
+    const o = s.option, min = isWalk(o) ? Math.max(1, Math.ceil((o.arrive - o.leave) / 60)) : minutesTo(o.leave, now);
+    return h('span', 'look-when', h('small', null, isWalk(o) ? 'On foot' : min == null ? 'Leave at' : min ? 'Leave in' : 'Set off'), h('b', null, min == null ? clock(o.leave) : !min ? 'Now' : min < 60 ? `${min} min` : kDur(min * 60)));
+  }
+  function paint(el: ReturnType<typeof elementOf>, now: number) {
+    const { target: t } = el.card, s = shown(el.card, now), key = JSON.stringify([t.to.title, t.kind, t.pinned, s, s.says === 'option' && minutesTo(s.option.leave, now)]);
+    if (el.drawn === key) return;
+    el.drawn = key;
+    el.root.classList.toggle('dim', s.says === 'option' && s.dim);
+    const name = h('span', 'now-name', titleOf(t), t.pinned && [' ', nowIcon('pinned', 15), kSaid('Pinned')]);
+    el.face.replaceChildren(h('span', 'now-sign', t.kind === 'home' ? icon('now', 24) : t.kind === 'work' ? icon('work', 24) : nowIcon('route', 24)), h('span', 'look-card-text', name, ...details(s)), ...[when(s, now)].filter((x) => !!x));
+    const act = (what: string, sign: SVGSVGElement, run: () => void) => { const b = kBtn('now-act', what, run, sign); b.title = what; b.dataset.do = what; return b; };
+    const held = el.acts.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.do : null;
+    el.acts.replaceChildren(act(t.pinned ? 'Unpin' : 'Pin', nowIcon(t.pinned ? 'unpin' : 'pinned', 20), () => pin(el.card.target)), act('Remove', nowIcon('bin', 20), () => remove(el.card.target)));
+    if (held) (el.acts.children[held === 'Remove' ? 1 : 0] as HTMLElement).focus({ preventScroll: true });
+    const bin = kBtn('now-bin', 'Remove', () => remove(el.card.target, true), nowIcon('bin', 23));
+    bin.tabIndex = -1;
+    el.ground.replaceChildren(h('span', 'now-pin', nowIcon(t.pinned ? 'unpin' : 'pinned', 23)), bin);
+  }
+  function draw() {
+    const now = nowS(), was = [...box.children], next = cards.map((c) => {
+      const el = made.get(c.target.id) ?? made.set(c.target.id, elementOf(c)).get(c.target.id)!;
+      return Object.assign(el, { card: c });
+    });
+    for (const [id, el] of made) if (!next.includes(el)) (swipes.open === el.swipe && swipes.close(), made.delete(id));
+    steady(host, () => host.querySelectorAll('.now-card, .now-row-in, .look-stop, .look-dep'), () => {
+      next.forEach((el) => paint(el, now));
+      if (was.length !== next.length || next.some((el, i) => el.root !== was[i])) {
+        const at = document.activeElement as HTMLElement | null;
+        next.forEach(({ root }, i) => { if (box.children[i] !== root) box.insertBefore(root, box.children[i] ?? null); });
+        while (box.children.length > next.length) box.lastElementChild!.remove();
+        if (at && at !== document.activeElement && box.contains(at)) at.focus({ preventScroll: true });
+      }
+    });
+  }
+
+  // What is done with a card
+  function open({ to }: NowTarget) {
+    hideWay();
+    startHere();
+    showDestinationJourney({ title: to.title, subtitle: to.sub, lngLat: to.ll, kanteId: to.kanteId, origin: to.origin });
+  }
+  const moved = (change: () => void) => (glide(moving, () => { change(); draw(); }), void refresh());
+  const byMyself = <T>(run: () => T): T => { mine = true; try { return run(); } finally { mine = false; } };
+  function cameBack(gone: GonePins) {
+    if (gone.length) NOW_PINS.restore(gone);
+    moved(() => update(true));
+  }
+  function pin(t: NowTarget) {
+    if (!t.pinned) return (moved(() => { NOW_PINS.add(t); update(); }), host.scrollTo({ top: 0, behavior: 'smooth' }));
+    let gone: GonePins = [];
+    moved(() => { gone = NOW_PINS.remove(t); update(true); });
+    // (nothing but the pin kept it here: that is said, with a way back)
+    if (!cards.some((c) => isSame(c.target.to, t.to))) undoToast = showToast([t.kind === 'home' ? 'Home' : t.kind === 'work' ? 'Work' : quoted(t.to.title), 'is no longer pinned'], 7000, { label: 'Undo', run: () => cameBack(gone) });
+  }
+  function remove(t: NowTarget, swiped = false) {
+    const el = made.get(t.id), focus = !swiped && !!el?.root.contains(document.activeElement), at = cards.findIndex((c) => c.target.id === t.id);
+    const go = () => {
+      let gone: GonePins = [], back = () => true;
+      hideWay();
+      moved(() => {
+        [back, gone] = byMyself(() => [takeAway(t, nowMs()), NOW_PINS.remove(t)]);
+        delete kept[t.id];
+        tried.delete(t.id);
+        turns.delete(t.id);
+        made.delete(t.id);
+        cards = cards.filter((c) => c.target.id !== t.id);
+        keep();
+        update();
+      });
+      if (focus) (box.children[Math.min(at, box.children.length - 1)]?.querySelector<HTMLElement>('.now-face') ?? host.querySelector<HTMLElement>('button'))?.focus({ preventScroll: true });
+      undoToast = showToast([quoted(t.to.title), 'removed'], 7000, { label: 'Undo', run: () => {
+        const ok = byMyself(back);
+        cameBack(gone);
+        if (!ok) showToast('Could not change your saved places on this device.');
+      } });
+    };
+    swiped && el?.swipe ? el.swipe.leave(go) : go();
+  }
+  const actions = (t: NowTarget) => [
+    { label: t.pinned ? 'Unpin' : 'Pin', sign: nowIcon(t.pinned ? 'unpin' : 'pinned', 20), run: () => pin(t) },
+    { label: 'Show on map', sign: icon('map', 20), run: () => showOnMap(t.to) },
+    t.kind === 'route' ? { label: 'Save', sign: icon('star', 20), run: () => { if (addFav(t.to)) showToast([quoted(t.to.title), 'saved']); } }
+      : { label: 'Change', sign: nowIcon('pencil', 20), run: () => setRole(t.kind as 'home' | 'work') },
+    { label: 'Remove', sign: nowIcon('bin', 20), run: () => remove(t), alert: true },
+  ];
+  // P pins and Delete deletes the card with the focus, else the one under the mouse
+  addEventListener('keydown', (e) => {
+    if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || host.inert || document.querySelector('[aria-modal="true"]:not([hidden], [inert]), .set-page.open, .now-menu')) return;
+    const what = e.key === 'p' || e.key === 'P' ? pin : e.key === 'Delete' || e.key === 'Backspace' ? remove : null, at = document.activeElement;
+    if (!what || at?.closest('input, textarea, select, [contenteditable]')) return;
+    const root = at?.closest<HTMLElement>('.now-card') ?? box.querySelector<HTMLElement>('.now-card:hover'), card = root && cards.find((c) => c.target.id === root.dataset.key);
+    if (card) (e.preventDefault(), what(card.target));
+  });
+  return {
+    box, update, refresh, draw, close: () => swipes.close(),
+    count: () => cards.length,
+    /** `here`: known well enough to say when to leave. */
+    look(at: LngLat | null, where: Place) {
+      place = where;
+      if (!(at && here && distM(at, here) < 10)) here = at;
+    },
+    /** When a connection can be reached no more: another one takes its place. */
+    goes: () => cards.flatMap((c) => c.options).filter((o) => !isWalk(o)).map((o) => o.leave + GRACE_S),
+  };
+}
