@@ -331,6 +331,6 @@ private struct TripButtons: View {
     }
 
     private func share() async {
-        if let link = await app.journeys.share(trip.journey) { shareSheet = ShareItems(items: [link.text, link.url]) } else { shareFailed = true }
+        if let link = await app.journeys.share(trip, of: tracking.own) { shareSheet = ShareItems(items: [link.text, link.url]) } else { shareFailed = true }
     }
 }

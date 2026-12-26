@@ -67,4 +67,9 @@ nonisolated struct TripNowWords: Codable, Hashable, Sendable {
     /// Shown once nothing new has come for a while.
     var stale: String
     var arrival: String
+    /// They are of a language written from right to left; nil in an activity begun by an earlier version.
+    var isRightToLeft: Bool?
+
+    /// A line of parts ("200 m · Platform 7") in the order of their language.
+    func line(_ s: String) -> String { LineOrder.line(s, isRightToLeft: isRightToLeft == true) }
 }

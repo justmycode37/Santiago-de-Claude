@@ -73,6 +73,11 @@ no source still missing can change it: a stop, town or address of the engine at 
 - **The arrow that fills a row's name in** is in the row's menu and among VoiceOver's actions, not on every row.
 - **A long press** opens the pin's card (Directions, Start from here) instead of a menu "From here / To here".
 
+## A list on the map
+
+A category's list is there at once, over the map, and its places come into it. Who has gone elsewhere by then (another page, a stop opened over it, the search) stays there, and the map
+as it is (`SearchStore.isListInFront`).
+
 ## Scenes
 
 For `scripts/dev.sh shot` (`SearchScenes`, which also has the previews): `search-start`, `search-first`, `search-newcomer`,

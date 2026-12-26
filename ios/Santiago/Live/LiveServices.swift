@@ -17,7 +17,7 @@ final class LiveServices {
         vehicles = LiveVehiclesStore(app: app, clock: clock)
         reminders = ReminderCenter(center: notices, defaults: defaults, now: { clock.now() })
         tracking = TrackingStore(app: app, live: vehicles, reminders: reminders, clock: clock, defaults: defaults)
-        onboard = OnboardStore(app: app)
+        onboard = OnboardStore(app: app) { [tracking] in tracking.isTracking }
         app.journeys.isOffNotified = { [reminders] in reminders.saysOff($0) }
         reminders.acted = { [weak self] in self?.acted($0) }
         TripActivityActions.end = { [tracking] in

@@ -36,8 +36,9 @@ nonisolated struct TrackState: Sendable, Equatable {
 nonisolated enum TrackTuning {
     /// A position older than this (ms) says nothing any more; nor does one coarser than this (m).
     static let freshMs = 90_000.0, usableAcc = 400.0
-    /// GPS coarser than this (m) needs more fixes, over at least this long (ms), before "Off the route".
-    static let poorAcc = 50.0, offPoorMs = 8000.0
+    /// GPS coarser than this (m) needs more fixes, over at least this long (ms), before "Off the route"; one coarser than `offAcc` says nothing of
+    /// being on a vehicle.
+    static let poorAcc = 50.0, offPoorMs = 8000.0, offAcc = 150.0
     /// When a ride has gone without you: measured leaving; else, not at its stop, after so long with and without a forecast (s).
     static let missedMeasured = 90.0, missedForecast = 180.0, missedTimetable = 480.0
     static let atStopKm = 0.05

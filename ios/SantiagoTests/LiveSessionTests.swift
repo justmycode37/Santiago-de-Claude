@@ -884,6 +884,60 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertEqual(tracking.own?.startsHere, true, "the page still says that")
     }
 
+    /// What stands at a pin is known while the way by it is planned, or after.
+    func testAPinOnTheWayGetsItsNameWithoutAnotherPlan() async throws {
+        func pin(_ east: Double) -> JourneyVia { JourneyVia(place: JourneyEnd(title: "Dropped pin", at: Town.at(east, 0)), stayS: 0) }
+        try await underWay(in: 60)
+        let (first, second) = (pin(5000), pin(9000))
+        tracking.changeVias([first], behind: 0)
+        app.journeys.name(first.place, "Kramgasse 1")
+        await until("it is planned") { !tracking.isReplanning }
+        XCTAssertEqual(tracking.own?.via?.place.title, "Kramgasse 1")
+        XCTAssertEqual(tracking.trip?.via?.place.title, "Kramgasse 1")
+        tracking.changeVias(tracking.viasAhead().vias + [second], behind: 0)
+        await until("it is planned") { !tracking.isReplanning }
+        XCTAssertEqual(tracking.own?.via?.all.map(\.place.title), ["Kramgasse 1", "Dropped pin"])
+        let plans = Wire.plans.count, open = tracking.viasID
+        app.journeys.name(second.place, "Lauben 3")
+        let names = ["Kramgasse 1", "Lauben 3"]
+        XCTAssertEqual(tracking.own?.via?.all.map(\.place.title), names)
+        XCTAssertEqual(tracking.trip?.via?.all.map(\.place.title), names)
+        XCTAssertEqual(app.journeys.vias.map(\.place.title), names)
+        XCTAssertEqual(app.journeys.timelines["on"]?.via?.all.map(\.place.title), names)
+        XCTAssertEqual(tracking.viasID, open, "a list that is open stays")
+        let kept = try XCTUnwrap(KeptTrip(defaults))
+        XCTAssertEqual(kept.trip?.via?.all.map(\.place.title), names)
+        XCTAssertEqual(kept.journey.via?.all.map(\.place.title), names)
+        app.journeys.planIfNeeded()
+        XCTAssertFalse(tracking.isReplanning)
+        XCTAssertEqual(app.journeys.phase, .loaded, "a name is no other trip")
+        XCTAssertEqual(Wire.plans.count, plans)
+    }
+
+    /// The destination was a pin without a name yet as they left: the page and the trip are still one.
+    func testAPinThatIsTheDestinationIsNamedInTheTripToo() async throws {
+        try await underWay(in: 60)
+        let zug = JourneyEnd(try XCTUnwrap(app.to))
+        app.to?.name = "Kramgasse 1"
+        app.journeys.name(zug, "Kramgasse 1")
+        XCTAssertEqual(tracking.own?.to.title, "Kramgasse 1")
+        XCTAssertEqual(app.journeys.followedTrip, tracking.own)
+        XCTAssertEqual(KeptTrip(defaults)?.journey.to.title, "Kramgasse 1")
+        XCTAssertNotNil(app.journeys.asked(for: try XCTUnwrap(tracking.own)))
+    }
+
+    /// The planner has another trip by now: what is shared is the one under way, to its own destination.
+    func testTheTripUnderWayIsSharedWhateverIsPlanned() async throws {
+        try await underWay(in: 5)
+        app.journeys.end()
+        app.to = AppPlace(id: "o", name: "Olten", coordinate: .init(latitude: 47.35, longitude: 7.9), kind: .address)
+        let t = try XCTUnwrap(tracking.trip)
+        XCTAssertNil(app.journeys.journey(id: t.journey.id))
+        XCTAssertEqual(app.journeys.keepable(t, of: tracking.own).to.title, "Zug")
+        let link = await app.journeys.share(t, of: tracking.own)
+        XCTAssertEqual(link?.text.contains("Zug"), true, "without the engine a long one")
+    }
+
     /// The next stop of a train is where another way can begin, not the open track they are on.
     func testReplanOnBoardPlansOnFromTheVehicle() async throws {
         try await underWay(in: -10)
@@ -1925,6 +1979,21 @@ final class LiveSessionTests: XCTestCase {
         onboard.leave(vehicle: key)
         XCTAssertNil(onboard.asked)
         XCTAssertNil(onboard.state.said)
+    }
+
+    /// Asked while a journey is followed, a vehicle's journey would open over that one.
+    func testBeingOnBoardIsAskedOnlyWhereItHelps() {
+        let onboard = OnboardStore(app: app) { [tracking] in tracking!.isTracking }
+        app.location.changed(.authorizedWhenInUse, isPrecise: true)
+        XCTAssertTrue(onboard.available)
+        app.from = AppPlace(id: "b", name: "Bern", coordinate: Town.at(0, 0), kind: .address)
+        XCTAssertFalse(onboard.available, "from elsewhere")
+        app.from = nil
+        list("a", in: 5)
+        tracking.start(journeyID: "a")
+        XCTAssertFalse(onboard.available, "one is followed")
+        tracking.stop()
+        XCTAssertTrue(onboard.available)
     }
 
     /// "Already on board?" still looks as another journey is opened: that one is not covered, and nothing is said any more.

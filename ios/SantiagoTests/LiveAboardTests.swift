@@ -55,6 +55,8 @@ final class LiveAboardTests: XCTestCase {
         var m = board(250)
         m.wait(until: dep + 200)
         XCTAssertEqual(seqs(m), [2, 3])
+        for _ in 0..<4 { m.fix(900, -300, m.now + 5, acc: 300) }
+        XCTAssertEqual(seqs(m), [2, 3], "GPS too coarse to tell: by the live times")
         m.wait(until: dep + 700)
         XCTAssertNil(seqs(m))
         XCTAssertEqual(m.f.gotOff(now: m.now)?.stopName, "Ostring")
@@ -72,8 +74,12 @@ final class LiveAboardTests: XCTestCase {
         m.live { $0.calls[0].skipped = true }
         XCTAssertEqual(on(m), [1, 2], "they are seen on it")
         m.wait(until: dep + 200)
-        XCTAssertEqual(seqs(m), [2, 3])
-        XCTAssertNil(on(m), "it did not stop for them")
+        XCTAssertEqual(on(m), [2, 3], "and were, before the signal went")
+        var unseen = traveller()
+        unseen.wait(until: dep + 60)
+        XCTAssertNotNil(on(unseen), "by the live times")
+        unseen.live { $0.calls[0].skipped = true }
+        XCTAssertNil(on(unseen), "it did not stop for them")
         var off = board(250)
         off.live { $0.cancelled = true }
         XCTAssertNil(on(off))

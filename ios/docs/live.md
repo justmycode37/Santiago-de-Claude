@@ -136,7 +136,7 @@ at, without a position by the live times), else from where they are, without a p
 then its time stays. Vias that are behind are not listed; they go from the trip once there is a new way, and that is said. Of one they stand at, and
 want beside others, they are asked "Have you been to …?": the engine plans nothing through it from so near. Without a way on the journey stays as it was, with its vias, on the timetable page too. The list closes when another way is found while it is open.
 A journey from on board starts at the stop passed last (`boarded`): kept, saved and shared it is found again from there, while the page still says where the trip
-began. What was said of the stop to get off at is not said again where that stop is the same (`TripFeel.goOn`).
+began. Whatever is planned meanwhile, the trip under way is shared with its own ends (`JourneyStore.share(_:of:)`). What was said of the stop to get off at is not said again where that stop is the same (`TripFeel.goOn`).
 Spots on the map cannot be picked here: a tap there is for the trip on the timetable.
 
 They are time-sensitive with sound; buttons: Start, 5 more minutes, Find another way. Permission is asked when the first one is wanted.

@@ -114,6 +114,12 @@ nonisolated struct Hike: Identifiable, Hashable, Sendable {
         return km
     }
 
+    /// The points of its height profile, of `points`: swisstopo is asked along the line through them, which cuts the bends.
+    var outline: [Int] {
+        let line = coordinates
+        return Self.thinInParts(Array(points.indices), starts: starts, HikeProfile.maxSamples) { line[$0] }.all
+    }
+
     /// "Plaffeien – Gurnigelbad · 12.3 km"
     var line: String { [stretch, String(format: "%.1f km", km)].filter { !$0.isEmpty }.joined(separator: " · ") }
 
@@ -240,6 +246,7 @@ nonisolated struct Hike: Identifiable, Hashable, Sendable {
 /// A hike's heights along its way, to draw and to touch: each with where it is.
 nonisolated struct HikeProfile: Hashable, Sendable {
     struct Sample: Hashable, Sendable { var km: Double, height: Double, at: SportPoint }
+    static let maxSamples = 300
     /// Their `km` leave out the gaps between the parts of the hike.
     var samples: [Sample]
     /// Where the parts after the first one begin, in `samples`.
@@ -271,7 +278,7 @@ nonisolated struct HikeProfile: Hashable, Sendable {
     }
 
     /// The file's own heights; none when they are all the same (planners write 0 for "unknown").
-    static func own(_ hike: Hike, max: Int = 300) -> HikeProfile? {
+    static func own(_ hike: Hike, max: Int = maxSamples) -> HikeProfile? {
         let km = hike.walkedKm
         let all = hike.points.indices.compactMap { i in hike.points[i].height.map { (i: i, sample: Sample(km: km[i], height: $0, at: hike.points[i].at)) } }
         guard let first = all.first?.sample, all.contains(where: { $0.sample.height != first.height }) else { return nil }
@@ -291,11 +298,16 @@ nonisolated struct HikeProfile: Hashable, Sendable {
     /// Whether the file's own heights are enough: more than 80 % of its points have one.
     static func isEnough(_ hike: Hike) -> Bool { Double(hike.points.count { $0.height != nil }) > Double(hike.points.count) * 0.8 }
 
-    /// swisstopo's heights, evenly along the way (those in a gap between two parts are left out); nil: too few.
+    /// swisstopo's heights, each at a share of the hike's `outline` (those in a gap between two parts are left out); nil: too few.
     static func measured(_ heights: [(share: Double, height: Double)], along hike: Hike) -> HikeProfile? {
-        let line = hike.coordinates, km = LiveGeo.cumKm(line), walked = hike.walkedKm, all = km.last ?? 0, gaps = Set(hike.starts)
+        let line = hike.coordinates, km = LiveGeo.cumKm(line), walked = hike.walkedKm, gaps = Set(hike.starts)
+        let outline = hike.outline, short = LiveGeo.cumKm(outline.map { line[$0] })
+        guard outline.count > 1 else { return nil }
         let found = heights.filter { $0.height.isFinite && $0.share.isFinite }.compactMap { h -> (i: Int, sample: Sample)? in
-            let at = h.share * all, i = LiveGeo.segAt(km, at)
+            // (from the outline to the same place on the whole way)
+            let shortKm = h.share * short[short.count - 1], k = LiveGeo.segAt(short, shortKm), span = short[k] - short[k - 1]
+            let from = km[outline[k - 1]], to = km[outline[k]], at = from + (to - from) * (span > 0 ? min(1, (shortKm - short[k - 1]) / span) : 0)
+            let i = LiveGeo.segAt(km, at)
             guard !gaps.contains(i) else { return nil }
             return (i, Sample(km: at - km[i] + walked[i], height: h.height, at: SportPoint(LiveGeo.pointAt(line, km, km: at))))
         }

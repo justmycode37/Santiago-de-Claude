@@ -177,9 +177,12 @@ extension SearchStore {
         spotTask?.cancel()
         isNamingSpot = true
         spotTask = Task { [weak self, places] in
-            let name = await Within.seconds(2) { try? await places.reverse(at) }
-            guard let self, !Task.isCancelled, pickingOnMap == pick else { return }
-            let place = Self.pin(at, title: name).appPlace
+            let asked = Task { try? await places.reverse(at) }
+            let name = await Within.seconds(2) { await asked.value }
+            guard let self, !Task.isCancelled, pickingOnMap == pick else { return asked.cancel() }
+            let pin = Self.pin(at, title: name), place = pin.appPlace
+            // (a slow network: it is set already, and called by its name once that is there)
+            if name == nil { Task { [weak self] in if let name = await asked.value { self?.rename(pin, title: name) } } }
             switch pick {
             case .saved(let role): assign(role, place)
             case .trip(let end):
