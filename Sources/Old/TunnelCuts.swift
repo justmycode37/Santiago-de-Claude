@@ -169,7 +169,8 @@ nonisolated extension TunnelIndex {
             // (they lie over each other a little, so that nothing is left between two; the first begins as askew as the front)
             var s = strip(p, wide, before: 0.4, after: isLast ? 0 : 0.6)
             if i == 0 { let back = SIMD2(p[0].x, p[0].y) - s.first * 0.4; (s.left[0], s.right[0]) = (back - m.front.right * half, back + m.front.right * half) }
-            let side: SIMD2<Double> = SIMD2(s.last.y, -s.last.x) * (wide * TunnelMouth.collar), deep: SIMD2<Double> = s.last * (LandCut.ramp + 0.05), near = q - s.last * 0.02
+            let across = SIMD2(s.last.y, -s.last.x), beside = wide * TunnelMouth.collar, behind = LandCut.ramp + 0.05
+            let side = across * beside, deep = s.last * behind, near = q - s.last * 0.02
             let hidden: [SIMD2<Double>] = isLast && m.step <= TunnelMouth.inside ? [near - side, near + side, q + deep + side, q + deep - side] : []
             out.append(LandCut(most: sea + p[0].z, least: nil, frame, s.left + s.right.reversed(), from: SIMD2(p[0].x, p[0].y), slope: s.slope, mouth: hidden, crown: sea + end.z + m.crown))
         }
