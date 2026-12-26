@@ -137,7 +137,8 @@ while your place is looked for, else every 15 s). It rests while the page is not
   under the mouse or with the focus is the one on the map.
 - **Keys** (`keys.ts`): `/` search, `1` `2` `3` pages, `↑` `↓` through the list, Enter, Escape one step back, `?` all of them; on a
   card of Now (`now-cards.ts`) `P` pins it, Delete or Backspace removes it. Never
-  while someone types or a card is open. Focus rings show for the keys only (`data-touched`).
+  while someone types or a card is open. Focus rings show for the keys only (`data-touched`). After a choice the focus is on the
+  timetable's heading, after Escape back where it was (`focusAim()`).
 - **Browsers**: a page cannot open the phone's keyboard by itself, only within a tap; Safari and Chrome say where the keyboard is only once it stands, so
   the field does not ride up with it as in the app.
 
