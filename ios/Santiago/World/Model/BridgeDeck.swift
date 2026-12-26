@@ -34,8 +34,10 @@ nonisolated extension BridgeMesh {
 
         /// A slip road that runs out beside a carriageway there (`BridgeJoints.Lane`).
         struct Lane {
-            /// Metres of the line that are not the survey's, and the last ones of those, with one side on the carriageway: its right one, as the line runs, or its left one.
-            var long: Double, over: Double, isRight: Bool
+            /// Metres of the line that are not the survey's; the last ones of those along which it has no parapet on the carriageway's side, along which that side lies on the carriageway, and along which it has no line there.
+            var long: Double, wall: Double, over: Double, tip: Double
+            /// That side is its right one, as the line runs.
+            var isRight: Bool
             /// The carriageway's pieces.
             var onto: Set<Int>
         }
@@ -44,9 +46,10 @@ nonisolated extension BridgeMesh {
         var start = 0.0
         /// Where it stands on its own: a lane beside a carriageway is held by what holds that.
         var free: ClosedRange<Double> { let a = lanes[0]?.long ?? 0; return a...max(a, line.length - (lanes[1]?.long ?? 0)) }
-        /// Whether a side lies on a carriageway so many metres along a line that is this one there: then it has neither an edge nor a line. Less than none: its left one; more: its right one.
-        func open(_ s: Double, _ whole: Double) -> Int {
-            for (e, lane) in lanes.enumerated() { if let lane, (e == 0 ? s : whole - s) < lane.over + 0.01 { return lane.isRight ? 1 : -1 } }
+        /// Whether a side lies on a carriageway so many metres along a line that is this one there: then it has no edge. Less than none: its left one; more: its right one.
+        /// - Parameter isLine: whether its line has ended there, too: that goes on to the carriageway's
+        func open(_ s: Double, _ whole: Double, isLine: Bool = false) -> Int {
+            for (e, lane) in lanes.enumerated() { if let lane, (e == 0 ? s : whole - s) < (isLine ? lane.tip : lane.over) + 0.01 { return lane.isRight ? 1 : -1 } }
             return 0
         }
     }
@@ -135,7 +138,7 @@ nonisolated extension BridgeMesh {
             let left = line.sides[i].x, right = line.sides[i].y, round = min(0.3, (left + right) / 6)
             // What is painted along its edge stays there also where one side gets wider: it is as far from the middle of both sides.
             // (a line beside the carriageway would be another one next to that one's: it falls out)
-            let open = rest.open(line.along[i], whole), ways = SIMD2(left - (open < 0 ? -1 : margins.x), right - (open > 0 ? -1 : margins.y)), middle = (ways.x - ways.y) / 2
+            let open = rest.open(line.along[i], whole), bare = rest.open(line.along[i], whole, isLine: true), ways = SIMD2(left - (bare < 0 ? -1 : margins.x), right - (bare > 0 ? -1 : margins.y)), middle = (ways.x - ways.y) / 2
             var paint = max(0.1, (ways.x + ways.y) / 2)
             if isPainted, !isWider {
                 for e in 0..<2 where rest.lands[e] {
@@ -199,7 +202,7 @@ nonisolated extension BridgeMesh {
             guard case .mouth(let m)? = ends[e] else { continue }
             mouth(m, tone: tone, width: width, half: half, thick: thick, under: under != nil)
             func edge(_ l: [SIMD3<Double>], _ sign: Double) -> [Edge] {
-                l.indices.dropFirst().map { k in let d = l[k] - l[k - 1], v = simd_length(SIMD2(d.x, d.y)); return Edge(p: l[k], out: v > 0.01 ? SIMD2(d.y, -d.x) / v * sign : .zero) }
+                l.indices.dropFirst().compactMap { k in let d = l[k] - l[k - 1], v = simd_length(SIMD2(d.x, d.y)); return v > 0.05 ? Edge(p: l[k], out: SIMD2(d.y, -d.x) / v * sign) : nil }
             }
             // (its left is this one's right where it leads out at the first end)
             if e == 0 { out.left = edge(m.right, 1).reversed() + out.left; out.right = edge(m.left, -1).reversed() + out.right } else { out.left += edge(m.left, -1); out.right += edge(m.right, 1) }

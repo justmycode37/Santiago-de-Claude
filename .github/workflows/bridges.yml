@@ -5,7 +5,7 @@ name: Bridges
 on:
   workflow_dispatch:
     inputs:
-      before: { description: "The commit or branch whose file the new one is compared with (which bridges have lost their piers)", default: native-ios-dev }
+      before: { description: "The commit or branch whose file the new one is compared with (which bridges have lost their piers)", default: f73b1d5046330ef34cabbc182171936bcb4df606 }
   push:
     branches: [ios3/bridge-data]
     paths: [".github/workflows/bridges.yml", "ios/scripts/make-bridges.py", "ios/scripts/prove-bridges.py", "ios/scripts/bridge_*.py", "ios/scripts/bridges-known.json", "ios/scripts/swiss_*.py"]
@@ -19,9 +19,10 @@ concurrency:
 
 env:
   FILE: ios/Santiago/Resources/Data/Map/bridges.bin
-  # The app's file of 25 December 2026, whose worst places stand beside the new ones; the one with the first measured piers; and the commit of `ios3/bridge-sources` with what `bridge_sources.py` has from geodienste.ch.
+  # The app's file of 25 December 2026, whose worst places stand beside the new ones; the one with the first measured piers; the one before this one, so that no pier goes without a word; and the commit of `ios3/bridge-sources` with what `bridge_sources.py` has from geodienste.ch.
   FIRST: f5888f750f5ea6728c086399084001ed2bf33d48
   BEFORE: ${{ inputs.before || 'f73b1d5046330ef34cabbc182171936bcb4df606' }}
+  LAST: adbb0e1d4b4f029f50d7b81c4c6cba711cad3291
   SOURCES: 5c784854d680f804cf88bfac06545c8573928064
   CACHE: bridges-cache
 
@@ -48,16 +49,18 @@ jobs:
       - name: Make
         run: |
           set -o pipefail
+          cp "$FILE" committed.bin
           python -u ios/scripts/make-bridges.py --cache "$CACHE" 2>&1 | tee out/make.txt
           cp "$FILE" ios/scripts/bridge-ends.json ios/scripts/bridge-gaps.json out/
       - name: Prove
         run: |
           git fetch -q --depth 1 origin "$FIRST"; git show "FETCH_HEAD:$FILE" > first.bin
           git fetch -q --depth 1 origin "$BEFORE"; git show "FETCH_HEAD:$FILE" > before.bin
+          git fetch -q --depth 1 origin "$LAST"; git show "FETCH_HEAD:$FILE" > last.bin
           prove() { local to=$1; shift; python ios/scripts/prove-bridges.py "$@" > "out/$to.txt" 2>&1; }
           prove ends --ends & ends=$!
           prove gaps --gaps "$CACHE" & gaps=$!
-          prove worst --worst "$CACHE" --before before.bin & worst=$!
+          prove worst --worst "$CACHE" --before before.bin --last last.bin & worst=$!
           prove worst-first --worst "$CACHE" --file first.bin & first=$!
           failed=0
           for one in ends gaps worst; do
@@ -65,7 +68,12 @@ jobs:
           done
           # (the first file is wrong in many ways: that is what it is there for)
           wait "$first" || echo "the first file: exit $?"
-          tail -n 70 out/ends.txt out/gaps.txt out/worst.txt out/worst-first.txt
+          # (the one in the branch may be older than the rules)
+          if cmp "$FILE" committed.bin; then echo "the file in the branch is the one just made"
+          elif prove worst-committed --worst "$CACHE" --file committed.bin --before before.bin --last last.bin; then echo "the file in the branch: passed"
+          else echo "::warning::the file in the branch: exit $?"; fi
+          touch out/worst-committed.txt
+          tail -n 90 out/ends.txt out/gaps.txt out/worst.txt out/worst-committed.txt out/worst-first.txt
           exit $failed
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         if: always()

@@ -6,6 +6,8 @@ nonisolated struct PhotoShelf: Equatable, Sendable {
     private(set) var missing: Set<String> = []
     /// On this device.
     private(set) var there: Set<String> = []
+    /// Could not be had when they were last asked for, and have not come since: another try does not make them any likelier.
+    private(set) var doubtful: Set<String> = []
     /// Another number: whoever waits for a photo asks again.
     private(set) var turn = 0
     /// One was not asked for, as the door is closed for a while (`PhotoDoor`): it is not missing, and comes with the next turn.
@@ -15,13 +17,16 @@ nonisolated struct PhotoShelf: Equatable, Sendable {
 
     init(there: Set<String> = []) { self.there = there }
 
-    mutating func came(_ file: String, era: Int) { if era == self.era { there.insert(file) } }
+    mutating func came(_ file: String, era: Int) { if era == self.era { there.insert(file); doubtful.remove(file) } }
 
     mutating func failed(_ file: String, isClosed: Bool, era: Int) {
         guard era == self.era else { return }
         there.remove(file)
-        if isClosed { hasLeftSome = true } else { missing.insert(file) }
+        if isClosed { hasLeftSome = true } else { missing.insert(file); doubtful.insert(file) }
     }
+
+    /// As far as one can say before it is asked for.
+    func canBeHad(_ photo: ExplorePhoto, isOnline: Bool) -> Bool { photo.isBundled || there.contains(photo.file) || (isOnline && !doubtful.contains(photo.file)) }
 
     mutating func gone(_ files: Set<String>) { there.subtract(files) }
 
@@ -33,7 +38,7 @@ nonisolated struct PhotoShelf: Equatable, Sendable {
     }
 
     mutating func forget() {
-        (missing, there, hasLeftSome) = ([], [], false)
+        (missing, there, doubtful, hasLeftSome) = ([], [], [], false)
         era += 1
     }
 }

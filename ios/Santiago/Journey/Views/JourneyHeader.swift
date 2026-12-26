@@ -27,7 +27,8 @@ struct JourneyHeader: View {
 extension View {
     /// A card with a head of its own in place of the navigation bar, that still goes back with a swipe from the edge.
     func ownHeader(swipesBack: Bool = true) -> some View {
-        toolbar(.hidden, for: .navigationBar).background { if swipesBack { SwipeBack().frame(width: 0, height: 0).accessibilityHidden(true) } }
+        // (opened while the search of the list before it was on, the bar stays all the same, with its ‹ over the head)
+        toolbar(.hidden, for: .navigationBar).navigationBarBackButtonHidden().background { if swipesBack { SwipeBack().frame(width: 0, height: 0).accessibilityHidden(true) } }
     }
 }
 
