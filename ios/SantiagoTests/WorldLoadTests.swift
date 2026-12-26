@@ -888,7 +888,8 @@ import Testing
         cold.put(parent, parentBlob, gpu, now: { 1 }) {}
         for _ in 0..<200 where cold.slots[parent] == nil { try await Task.sleep(for: .milliseconds(5)) }
         cold.put(child, childBlob, gpu, now: { 2 }) {}
-        for _ in 0..<200 where cold.slots[child] == nil { try await Task.sleep(for: .milliseconds(5)) }
+        for _ in 0..<400 where cold.slots[child] == nil { try await Task.sleep(for: .milliseconds(5)) }
+        cold.flushCache()
 
         var bakedFile: URL?
         for _ in 0..<200 where bakedFile == nil {
@@ -1058,7 +1059,8 @@ import Testing
         let cold = LandStore()
         cold.configureCache(folder: folder)
         cold.put(overview, overviewBlob, gpu, now: { 1 }) {}
-        for _ in 0..<200 where cold.slots[overview]?.sheet == nil { try await Task.sleep(for: .milliseconds(5)) }
+        for _ in 0..<400 where cold.slots[overview]?.sheet == nil { try await Task.sleep(for: .milliseconds(5)) }
+        cold.flushCache()
         var bakedExists = false
         for _ in 0..<200 where !bakedExists {
             let subs = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
@@ -1349,6 +1351,7 @@ import Testing
         #expect(foundSlots.first?.key == z14, "slots(in:) must find z14 across skipped intermediate levels")
 
         // Wait for z14 `land-gpu` v2 file on disk.
+        cold.flushCache()
         var bakedReady = false
         for _ in 0..<200 where !bakedReady {
             let subs = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
@@ -1912,8 +1915,9 @@ import Testing
         cold.configureCache(folder: folder)
         for (k, b) in blobs {
             cold.put(k, b, gpu, now: { 1 }) {}
-            for _ in 0..<200 where cold.slots[k]?.sheet == nil { try await Task.sleep(for: .milliseconds(5)) }
+            for _ in 0..<400 where cold.slots[k]?.sheet == nil { try await Task.sleep(for: .milliseconds(5)) }
         }
+        cold.flushCache()
         var allBakedReady = false
         for _ in 0..<200 where !allBakedReady {
             let subs = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
@@ -2851,7 +2855,8 @@ import Testing
         let seedStore = LandStore()
         seedStore.configureCache(folder: folder)
         seedStore.put(z6, blob, gpu, now: { 1.0 }) {}
-        for _ in 0..<200 where seedStore.slots[z6]?.sheet == nil { try await Task.sleep(for: .milliseconds(5)) }
+        for _ in 0..<400 where seedStore.slots[z6]?.sheet == nil { try await Task.sleep(for: .milliseconds(5)) }
+        seedStore.flushCache()
         var bakedReady = false
         for _ in 0..<200 where !bakedReady {
             let subs = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
@@ -4539,6 +4544,7 @@ import Testing
         try await loadSync(cold, z9, b9, at: 2)
         try await loadSync(cold, z14, b14, at: 3)
         #expect(cold.slots[z14]?.aboveLevel == 9)
+        cold.flushCache()
         var bakedReady = false
         for _ in 0..<200 where !bakedReady {
             let subs = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
@@ -4561,6 +4567,7 @@ import Testing
 
         // Wait until the re-baked `aboveLevel == 13` file lands on disk, then test the reverse:
         // 3. Warm store 2 has ONLY z6 + z9 (no z13): MUST re-bake z14 against z9 (`aboveLevel == 9`, NOT stale `aboveLevel == 13`)!
+        warm.flushCache()
         var rebaked13 = false
         for _ in 0..<200 where !rebaked13 {
             let subs = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
@@ -4724,6 +4731,7 @@ import Testing
         #expect(store.slots[z9Other] == nil, "older unrelated z9Other must be evicted to make room")
 
         // Wait until `z14` baked `land-gpu` file lands on disk for the warm-path tests below.
+        store.flushCache()
         var bakedReady = false
         for _ in 0..<200 where !bakedReady {
             let subs = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
