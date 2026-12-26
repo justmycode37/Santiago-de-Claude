@@ -118,6 +118,7 @@ import Testing
         #expect(sha256Hex(blob) == "c3321e60ed2735c38ccd4763c285817556936dcea7ca57ba26066899e800a3a9")
 
         // Wide (> 500 m) sb2_0 fixture pinned against the same `6fc6dc282` baseline (deterministic face pass).
+        // (It holds roads and one line of a railway or cableway, no houses, and is in neither set the app asks. Its mesh is as in the baseline but for that line, solid 0: it has no wall, and so no feet any more.)
         let wideData = try Data(contentsOf: RepoFiles.root.appendingPathComponent("tools/fixtures/swissbuildings3d-sb2_0-9-388-299.b3dm"))
         let wideCell = BuildingCell(BuildingSets.built.sets[1], 388, 299)
         let wideFile = try BuildingFile(wideData)
@@ -138,9 +139,9 @@ import Testing
 
         let wideMesh = try #require(try BuildingMesh(wideFile, origin: wideCell.middle))
         let wideBlob = try wideMesh.blob().data
-        #expect(wideMesh.vertices.count == 5630 && wideMesh.indices.count == 24_732 && wideMesh.infos.count == 143 && wideMesh.parts.count == 1)
-        #expect(wideBlob.count == 121_792)
-        #expect(sha256Hex(wideBlob) == "f7f8eb948f3704b6e2ce6768f3a893c0047c5d138a65b81c4a04b8dd92967cc8")
+        #expect(wideMesh.infos.count == 143 && wideMesh.parts.count == 1) // (the number of corners and indices stands in the blob, and so in its hash)
+        #expect(wideBlob.count == 121_712)
+        #expect(sha256Hex(wideBlob) == "107a3fcd8a76367d8b2a5af85aa7ce6cc6b70a59da96909defbe76e9ff84f777")
     }
 
     /// A download that broke off, or one with wrong bytes: an error or other buildings, never a crash.
