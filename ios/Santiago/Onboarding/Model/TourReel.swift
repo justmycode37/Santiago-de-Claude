@@ -1,19 +1,32 @@
 import Foundation
 
-/// The tour's film: one trip from Bern to Zürich in five shots one after the other, made beforehand (`ios/scripts/tour-film.sh`, docs/tour.md).
+/// The tour's film, made beforehand (`ios/scripts/tour-film.sh`, docs/tour.md): several places of the country that go over into each other round and round, and then the trip to
+/// Zürich, in one file one after the other.
 nonisolated enum TourShot: String, CaseIterable, Sendable {
-    /// Over the old town; a train on the bridge over the Aare; on foot to the platform; on board; Zürich.
-    case bern, aare, walk, ride, arrival
+    /// The first page's; on foot to the platform; the train comes into Zürich HB; the station.
+    case round, walk, ride, arrival
 
     /// As long as `scripts/tour-film.json` makes it (`OnboardingTests` compares them).
     var seconds: Double {
         switch self {
-        case .bern, .ride: 5
-        case .aare: 4
+        case .round: TourReel.scenes.reduce(0) { $0 + $1.seconds - TourReel.change }
         case .walk: 8
+        case .ride: 5
         case .arrival: 6
         }
     }
+}
+
+/// The pictures beside the film (`tour-<name>-light.heic`).
+nonisolated enum TourPhoto: String, CaseIterable, Sendable {
+    /// The film's very first, out of focus; the first page's for whoever wants nothing to move; what lies behind the pages that choose a journey.
+    case first, round, walensee
+    /// The last ones of the shots.
+    case walk, ride, arrival
+    /// Behind the pages that make the app one's own.
+    case stmoritz
+
+    init(_ shot: TourShot) { self = switch shot { case .round: .round; case .walk: .walk; case .ride: .ride; case .arrival: .arrival } }
 }
 
 /// What the guide says on the way to the train.
@@ -21,6 +34,9 @@ nonisolated enum TourCard: CaseIterable, Sendable { case way, platform }
 
 /// Which shot there is at a second of the film, what the guide says then, and which part of it a page plays.
 nonisolated enum TourReel {
+    /// The places of the first page, and how long the change from one to the next is, in which they lie over each other (`scripts/tour-round.py`).
+    static let scenes = [(name: "landwasser", seconds: 5.5), (name: "walensee", seconds: 4.5), (name: "stmoritz", seconds: 5.0)], change = 1.1
+
     static func start(of shot: TourShot) -> Double { TourShot.allCases.prefix { $0 != shot }.reduce(0) { $0 + $1.seconds } }
     static func end(of shot: TourShot) -> Double { start(of: shot) + shot.seconds }
     static var end: Double { TourShot.allCases.reduce(0) { $0 + $1.seconds } }
@@ -30,7 +46,7 @@ nonisolated enum TourReel {
     /// The seconds of it a page plays; nil: it rests on a picture.
     static func span(of page: TourPage) -> ClosedRange<Double>? {
         switch page {
-        case .hello: start(of: .bern)...end(of: .aare)
+        case .hello: start(of: .round)...end(of: .round)
         case .walk: start(of: .walk)...end(of: .walk)
         case .ride: start(of: .ride)...end(of: .ride)
         case .arrived: start(of: .arrival)...end(of: .arrival)
@@ -38,13 +54,26 @@ nonisolated enum TourReel {
         }
     }
 
-    /// The shot on whose last picture a page rests: the one that was on before it.
-    static func rest(of page: TourPage) -> TourShot {
+    /// The first page's part goes round and round: there is always something on its way.
+    static func isRound(_ page: TourPage) -> Bool { page == .hello }
+
+    /// The picture on which a page rests, sharp: under the pages out of focus the one of the page beside it, so that it is there already when that one is swiped to.
+    static func rest(of page: TourPage) -> TourPhoto {
         switch page {
-        case .hello, .search, .leave: .aare
-        case .walk: .walk
+        case .hello, .search: .round
+        case .leave, .walk: .walk
         case .ride: .ride
-        case .arrived, .places, .pace, .ticket, .look, .location: .arrival
+        case .arrived, .places, .pace, .ticket: .arrival
+        case .look, .location: .stmoritz
+        }
+    }
+
+    /// What lies out of focus behind a page on which one reads or chooses; nil: the film, or a sharp picture.
+    static func ground(of page: TourPage) -> TourPhoto? {
+        switch page {
+        case .search, .leave: .walensee
+        case .places, .pace, .ticket, .look: .stmoritz
+        case .hello, .walk, .ride, .arrived, .location: nil
         }
     }
 

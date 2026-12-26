@@ -18115,28 +18115,6 @@
         }
       }
     },
-    "From Bern to Zürich, with Santiago.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Von Bern nach Zürich, mit Santiago."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "De Berne à Zurich, avec Santiago."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Da Berna a Zurigo, con Santiago."
-          }
-        }
-      }
-    },
     "From here": {
       "localizations": {
         "de": {
@@ -23791,24 +23769,24 @@
         }
       }
     },
-    "Let’s take a trip.": {
+    "Let’s take a tour.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Machen wir eine Reise."
+            "value": "Machen wir eine Tour."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Partons en voyage."
+            "value": "Faisons un tour."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Facciamo un viaggio."
+            "value": "Facciamo un giro."
           }
         }
       }
@@ -48888,6 +48866,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Questa settimana"
+          }
+        }
+      }
+    },
+    "Through Switzerland, with Santiago.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Durch die Schweiz, mit Santiago."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "À travers la Suisse, avec Santiago."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Attraverso la Svizzera, con Santiago."
           }
         }
       }

@@ -67,7 +67,7 @@ private struct TourScene<Card: View>: View {
         VStack(spacing: 12) {
             if let title { TourTitle(title: title, note: note, size: size) }
             Spacer(minLength: 0)
-            if let film { FilmButton(film: film).frame(maxWidth: .infinity, alignment: .trailing).padding(.trailing, 16) }
+            if let film, film.canStop { FilmButton(film: film).frame(maxWidth: .infinity, alignment: .trailing).padding(.trailing, 16) }
             card
         }
         .padding(.bottom, 10)
@@ -98,7 +98,7 @@ struct TourHello: View {
     @State private var picksLanguage = false
 
     var body: some View {
-        TourScene(title: "Let’s take a trip.", note: "From Bern to Zürich, with Santiago.", size: 52, film: film) {
+        TourScene(title: "Let’s take a tour.", note: "Through Switzerland, with Santiago.", size: 52, film: film) {
             LanguageOfferLine { picksLanguage = true }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 24)
         }
         .sheet(isPresented: $picksLanguage) {
@@ -184,6 +184,7 @@ struct TourSearch: View {
 /// The next trains, as the app's own rows show them (`TourTrips`): when to leave comes first. They are laid while the page before is still on show, one after the other: to
 /// build one takes a while, and here something moves.
 struct TourLeave: View {
+    let trip: TourTrips.Train
     @Environment(SettingsStore.self) private var store
     @Environment(\.isTourPageOn) private var isOn
     @Environment(\.accessibilityReduceMotion) private var still
@@ -219,7 +220,7 @@ struct TourLeave: View {
     private func make() {
         let now = AppClock.now
         minute = Int(now.timeIntervalSince1970 / 60)
-        rows = JourneyListModel.rows(TourTrips.journeys(now: now, kmh: store.settings.walkKmh).map { JourneyTimeline($0, destination: TourTrips.there.name, via: nil, extraMin: 0) }, SheetContext(now: now.timeIntervalSince1970)).rows
+        rows = JourneyListModel.rows(TourTrips.journeys(with: trip, kmh: store.settings.walkKmh).map { JourneyTimeline($0, destination: TourTrips.there.name, via: nil, extraMin: 0) }, SheetContext(now: now.timeIntervalSince1970)).rows
     }
 
     /// Once: they come one after the other.
@@ -302,7 +303,7 @@ private struct WhatFits: Layout {
 /// On foot to the train: the film goes along the line the map draws, and over it the guide says what it says on the way (`NowHead`).
 struct TourWalk: View {
     let film: TourFilm?
-    @State private var train = TourTrips.filmed(on: AppClock.now)
+    let trip: TourTrips.Train
 
     var body: some View {
         TourScene(title: "One step at a time.", note: "Big and clear, on foot and on board.", film: film) {
@@ -323,7 +324,7 @@ struct TourWalk: View {
     private func guidance(_ film: TourFilm) -> Guidance {
         let isThere = film.card == .platform
         var g = Guidance(kind: .gps, action: isThere ? .wait : .walk, key: "tour-\(film.card)")
-        (g.place, g.line, g.toward) = (Guidance.sign(.platform, train.platform), ShownLine(category: "IC", number: "1", operator: "SBB"), train.toward)
+        (g.place, g.line, g.toward) = (Guidance.sign(.platform, trip.platform), ShownLine(category: "IC", number: "1", operator: "SBB"), trip.toward)
         (g.metres, g.leaves) = (isThere ? nil : film.metres, String(localized: "in \(isThere ? 2 : 4) min"))
         return g
     }
@@ -342,14 +343,16 @@ struct TourRide: View {
 
 /// The message as the iPhone shows it, in the words the app really sends (`TripReminders`).
 struct TourMessage: View {
-    private static var words: (title: String, body: String) {
-        let train = TourTrips.filmed(on: AppClock.now), stop = TourTrips.there.name, line = "IC 1", time = SwissTime.clock(TourTrips.arrives(train))
+    let trip: TourTrips.Train
+
+    private var words: (title: String, body: String) {
+        let stop = TourTrips.there.name, line = "IC 1", time = SwissTime.clock(TourTrips.arrives(trip))
         return (String(localized: "Next stop: \(stop)"), String(localized: "Get off the \(line) at \(stop) (\(time))"))
     }
-    static var spoken: String { "\(words.title). \(words.body)" }
+    var spoken: String { "\(words.title). \(words.body)" }
 
     var body: some View {
-        let words = Self.words
+        let words = words
         HStack(spacing: 11) {
             if let icon = Self.icon { Image(uiImage: icon).resizable().frame(width: 40, height: 40).clipShape(.rect(cornerRadius: 9.5, style: .continuous)) }
             VStack(alignment: .leading, spacing: 1) {
@@ -367,7 +370,7 @@ struct TourMessage: View {
         .glassEffect(.regular.tint(Palette.sheet.opacity(0.45)), in: .rect(cornerRadius: 27))
         .padding(.horizontal, 8)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: Self.spoken))
+        .accessibilityLabel(Text(verbatim: spoken))
     }
 
     /// The app's icon, as iOS keeps it in the app.
@@ -380,31 +383,35 @@ struct TourMessage: View {
 /// The trip is over; what comes now is about whoever takes the next one.
 struct TourArrived: View {
     let film: TourFilm?
+    let trip: TourTrips.Train
 
     var body: some View {
-        let time = SwissTime.clock(TourTrips.arrives(TourTrips.filmed(on: AppClock.now)))
+        let time = SwissTime.clock(TourTrips.arrives(trip))
         TourScene(title: "You have arrived.", note: "\(TourTrips.there.name), \(time)", film: film) { EmptyView() }
     }
 }
 
 // MARK: One's own
 
-/// A page with something to choose.
+/// A page with something to choose: the question at the top, the choices at the foot, where the thumb is.
 private struct TourChoice<Choices: View>: View {
     let title: LocalizedStringKey, note: LocalizedStringKey
     @ViewBuilder let choices: Choices
+    @State private var height = 0.0
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                TourTitle(title: title, note: note).padding(.horizontal, -24).padding(.bottom, 16)
-                choices
+            VStack(spacing: 0) {
+                TourTitle(title: title, note: note)
+                Spacer(minLength: 24)
+                VStack(alignment: .leading, spacing: 14) { choices }
+                    .frame(maxWidth: 560)
+                    .padding(.horizontal, 24)
+                    .padding(.bottom, 18)
             }
-            .frame(maxWidth: 560)
-            .padding(.horizontal, 24)
-            .padding(.bottom, 24)
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: .infinity, minHeight: height)
         }
+        .onGeometryChange(for: Double.self) { $0.size.height } action: { height = $0 }
         .scrollBounceBehavior(.basedOnSize)
         .scrollIndicators(.hidden)
         .softEdges()
@@ -417,6 +424,23 @@ private extension View {
         foregroundStyle(isOn ? AnyShapeStyle(Palette.onAccent) : AnyShapeStyle(.primary))
             .contentShape(.rect(cornerRadius: radius))
             .glassEffect(isOn ? .regular.tint(Palette.accent).interactive() : .regular.interactive(), in: .rect(cornerRadius: radius))
+    }
+}
+
+/// What a choice is for, in one large figure that goes along with it.
+private struct TourFigure: View {
+    let figure: Text, note: Text
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            figure.font(.system(.largeTitle, weight: .bold)).monospacedDigit().contentTransition(.numericText())
+            note.foregroundStyle(.secondary).monospacedDigit().contentTransition(.numericText())
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(20)
+        .glassEffect(.regular, in: .rect(cornerRadius: 28))
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -459,21 +483,13 @@ struct TourPlaces: View {
 
 /// How fast, and over which stairs. What the pace is for is seen at once: when to leave for the next train.
 struct TourPace: View {
+    let trip: TourTrips.Train
     @Environment(SettingsStore.self) private var store
-    @State private var train = TourTrips.next(after: AppClock.now, count: 1)[0]
 
     var body: some View {
         let kmh = store.settings.walkKmh
         TourChoice(title: "How do you walk?", note: "It decides when you have to leave.") {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Leave at \(SwissTime.clock(TourTrips.leave(for: train, kmh: kmh)))").font(.system(.largeTitle, weight: .bold)).monospacedDigit().contentTransition(.numericText())
-                Text("\(TourTrips.walk(kmh: kmh)) min on foot, for the train at \(SwissTime.clock(train.leaves))").foregroundStyle(.secondary).monospacedDigit().contentTransition(.numericText())
-            }
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(20)
-            .glassEffect(.regular, in: .rect(cornerRadius: 28))
-            .accessibilityElement(children: .combine)
+            TourFigure(figure: Text("Leave at \(SwissTime.clock(TourTrips.leave(for: trip, kmh: kmh)))"), note: Text("\(TourTrips.walk(kmh: kmh)) min on foot, for the train at \(SwissTime.clock(trip.leaves))"))
             .tourEnters(2)
             WrapLayout(spacing: 10, lineSpacing: 10) {
                 ForEach([(LocalizedStringKey("Slow"), 3.0), ("Normal", 4.7), ("Fast", 6.5)], id: \.1) { name, pace in
@@ -500,12 +516,15 @@ struct TourPace: View {
     }
 }
 
-/// The travelcard. Nobody's is filled in that nobody said.
+/// The travelcard, and what the trip costs with it, as the app says it over its ticket button (`FareQuote`). Nobody's is filled in that nobody said.
 struct TourTicket: View {
     @Environment(FareStore.self) private var fares
 
     var body: some View {
         TourChoice(title: "Do you have a travelcard?", note: "Then you see your own prices.") {
+            if let price = FareQuote.shown(TourTrips.fare, saved: nil, card: fares.profile.travelcard) {
+                TourFigure(figure: Text(verbatim: price.price), note: Text(line: [TourTrips.from.name + " → " + TourTrips.there.name, price.rate].filter { !$0.isEmpty }.joined(separator: "\n"))).tourEnters(2)
+            }
             ForEach(Array(Travelcard.allCases.enumerated()), id: \.element) { i, card in
                 let isOn = fares.profile.travelcard == card
                 Button { withAnimation(.snappy(duration: 0.3)) { fares.setTravelcard(card) } } label: {
@@ -520,7 +539,7 @@ struct TourTicket: View {
                 }
                 .buttonStyle(.feltPlain)
                 .accessibilityAddTraits(isOn ? .isSelected : [])
-                .tourEnters(2 + i)
+                .tourEnters(3 + i)
             }
         }
     }
@@ -558,7 +577,7 @@ struct TourLook: View {
         let isOn = store.settings.appearance == look
         return Button { store.settings.appearance = look } label: {
             VStack(spacing: 12) {
-                TourPicture(TourStill.name(.arrival, isDark: look == "dark"), .small)
+                TourPicture(TourStill.name(.stmoritz, isDark: look == "dark"), .small)
                     .aspectRatio(0.74, contentMode: .fit)
                     .clipShape(.rect(cornerRadius: 28, style: .continuous))
                     .overlay { RoundedRectangle(cornerRadius: 28, style: .continuous).strokeBorder(isOn ? AnyShapeStyle(Palette.accent) : AnyShapeStyle(.primary.opacity(0.14)), lineWidth: isOn ? 4 : 1) }
@@ -567,8 +586,6 @@ struct TourLook: View {
             .contentShape(.rect(cornerRadius: 28))
         }
         .buttonStyle(.feltPlain)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(title)
-        .accessibilityAddTraits(isOn ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 }

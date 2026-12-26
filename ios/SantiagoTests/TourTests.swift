@@ -1,3 +1,4 @@
+import AVFoundation
 import CoreLocation
 import SwiftUI
 import XCTest
@@ -40,10 +41,10 @@ import XCTest
         defer { film.strike() }
         film.show(.arrived)
         film.show(.look)
-        XCTAssertEqual(film.picture, TourStill.name(.arrival, isDark: false))
+        XCTAssertEqual(film.picture, TourStill.name(.stmoritz, isDark: false))
         film.wear(isDark: true)
         try await Task.sleep(for: .seconds(1))
-        XCTAssertEqual(film.picture, TourStill.name(.arrival, isDark: true))
+        XCTAssertEqual(film.picture, TourStill.name(.stmoritz, isDark: true))
         XCTAssertFalse(film.isPlaying)
     }
 
@@ -55,15 +56,48 @@ import XCTest
         for file in [broken, nil] {
             let film = TourFilm(isCalm: false, isDark: false) { _ in file }
             defer { film.strike() }
-            film.show(.hello)
-            for _ in 0..<100 where film.picture != TourStill.name(.bern, isDark: false) { try await Task.sleep(for: .milliseconds(50)) }
-            XCTAssertEqual(film.picture, TourStill.name(.bern, isDark: false))
+            film.show(.walk)
+            for _ in 0..<100 where film.picture != TourStill.name(.walk, isDark: false) { try await Task.sleep(for: .milliseconds(50)) }
+            XCTAssertEqual(film.picture, TourStill.name(.walk, isDark: false))
             XCTAssertTrue(film.isPlaying)
-            for _ in 0..<200 where film.shot == .bern { try await Task.sleep(for: .milliseconds(50)) }
-            XCTAssertEqual(film.shot, .aare, "it goes on")
+            let metres = film.metres
+            for _ in 0..<100 where film.metres == metres { try await Task.sleep(for: .milliseconds(50)) }
+            XCTAssertLessThan(film.metres, metres, "it goes on")
             film.toggle()
             XCTAssertFalse(film.isPlaying)
+            film.show(.hello)
+            XCTAssertEqual(film.picture, TourStill.name(.round, isDark: false))
+            XCTAssertFalse(film.canStop, "there is nothing that moves")
         }
+    }
+
+    /// The film in the app is the one the pages play: as long as all their parts, by day and by night.
+    func testTheFilmIsAsLongAsItsPages() async throws {
+        for look in ["light", "dark"] {
+            let file = try XCTUnwrap(Bundle.main.url(forResource: "tour-\(look)", withExtension: "mov"))
+            let seconds = try await AVURLAsset(url: file).load(.duration).seconds
+            XCTAssertEqual(seconds, TourReel.end, accuracy: 0.05, look)
+        }
+    }
+
+    /// The first page never stands still: at its end the film begins again, and does not run on into the walk.
+    func testTheFirstPageGoesRoundAndRound() async throws {
+        let film = TourFilm(isCalm: false, isDark: true), end = TourShot.round.seconds
+        defer { film.strike() }
+        film.show(.hello)
+        for _ in 0..<100 where film.player.currentTime().seconds < 0.2 { try await Task.sleep(for: .milliseconds(50)) }
+        await film.player.seek(to: CMTime(seconds: end - 0.6, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+        var latest = 0.0
+        for _ in 0..<60 {
+            try await Task.sleep(for: .milliseconds(50))
+            latest = max(latest, film.player.currentTime().seconds)
+        }
+        XCTAssertLessThanOrEqual(latest, end, "nothing of the walk is seen")
+        XCTAssertLessThan(film.player.currentTime().seconds, 4, "it has begun again")
+        XCTAssertTrue(film.isPlaying)
+        XCTAssertFalse(film.isOver)
+        film.toggle()
+        XCTAssertFalse(film.isPlaying, "and it can be stopped")
     }
 
     /// The tour comes over the page that is there: the map is not opened for it, so it stays asleep.

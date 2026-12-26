@@ -8,24 +8,44 @@ final class OnboardingTests: XCTestCase {
     func testTheShotsAreAsLongAsTheFilmIs() throws {
         struct Plan: Decodable { struct Shot: Decodable { var name: String, seconds: Double }; var shots: [Shot] }
         let plan = try JSONDecoder().decode(Plan.self, from: Data(contentsOf: RepoFiles.root.appending(path: "ios/scripts/tour-film.json")))
-        XCTAssertEqual(plan.shots.map(\.name), TourShot.allCases.map(\.rawValue))
-        XCTAssertEqual(plan.shots.map(\.seconds), TourShot.allCases.map(\.seconds))
-        XCTAssertLessThan(TourReel.end, 30, "the trip takes less than half a minute")
+        let made = Dictionary(plan.shots.map { ($0.name, $0.seconds) }) { a, _ in a }
+        for scene in TourReel.scenes { XCTAssertEqual(made[scene.name], scene.seconds, scene.name) }
+        for shot in TourShot.allCases where shot != .round { XCTAssertEqual(made[shot.rawValue], shot.seconds, shot.rawValue) }
+        XCTAssertLessThan(TourReel.end - TourShot.round.seconds, 30, "the trip takes less than half a minute")
+    }
+
+    /// Each place of the first page is seen for a while, and not only on its way into the next one.
+    func testThePlacesOfTheFirstPageHaveTheirTime() {
+        XCTAssertGreaterThanOrEqual(TourReel.scenes.count, 3)
+        for scene in TourReel.scenes { XCTAssertGreaterThan(scene.seconds - 2 * TourReel.change, 2, scene.name) }
+        XCTAssertTrue(TourReel.isRound(.hello))
+        XCTAssertEqual(TourPage.allCases.filter(TourReel.isRound), [.hello])
     }
 
     func testThePagesOfTheTripPlayAllOfTheFilm() {
         var end = 0.0
         for page in TourPage.allCases {
             guard let span = TourReel.span(of: page) else { continue }
-            XCTAssertEqual(span.lowerBound, end, "\(page) goes on where the one before it was")
-            XCTAssertEqual(TourReel.shot(at: span.upperBound - 0.05), TourReel.rest(of: page), "it stays on its last picture")
+            XCTAssertEqual(span.lowerBound, end, accuracy: 0.001, "\(page) goes on where the one before it was")
+            XCTAssertEqual(TourPhoto(TourReel.shot(at: span.upperBound - 0.05)), TourReel.rest(of: page), "it stays on its last picture")
+            XCTAssertNil(TourReel.ground(of: page), "nothing lies over the film")
             end = span.upperBound
         }
-        XCTAssertEqual(end, TourReel.end)
+        XCTAssertEqual(end, TourReel.end, accuracy: 0.001)
         XCTAssertEqual(TourReel.shot(at: TourReel.end + 5), .arrival)
-        // (a page without a part of its own keeps the picture of the one before)
-        for (before, page) in zip(TourPage.allCases, TourPage.allCases.dropFirst()) where TourReel.span(of: page) == nil {
-            XCTAssertEqual(TourReel.rest(of: page), TourReel.rest(of: before), "\(page)")
+        // (what lies under a page out of focus is what the page beside it shows: it is seen while one swipes)
+        for (page, next) in zip(TourPage.allCases, TourPage.allCases.dropFirst()) {
+            if TourReel.ground(of: page) == nil, TourReel.ground(of: next) != nil { XCTAssertEqual(TourReel.rest(of: page), TourReel.rest(of: next), "\(page) → \(next)") }
+            if TourReel.ground(of: page) != nil, TourReel.ground(of: next) == nil { XCTAssertEqual(TourReel.rest(of: page), TourReel.rest(of: next), "\(page) → \(next)") }
+        }
+    }
+
+    func testEveryPictureOfTheTourIsThere() {
+        for photo in TourPhoto.allCases {
+            for look in ["light", "dark"] {
+                let file = RepoFiles.root.appending(path: "ios/Santiago/Resources/Tour/tour-\(photo.rawValue)-\(look).heic")
+                XCTAssertTrue(FileManager.default.fileExists(atPath: file.path(percentEncoded: false)), file.lastPathComponent)
+            }
         }
     }
 
@@ -69,27 +89,49 @@ final class OnboardingTests: XCTestCase {
             for t in found {
                 for kmh in Settings.speedPresets.map(\.kmh) { XCTAssertGreaterThan(TourTrips.leave(for: t, kmh: kmh), now, "there is time to walk to it") }
                 let c = SwissDate.calendar.dateComponents([.hour, .minute], from: t.leaves)
-                XCTAssertTrue([2, 31].contains(c.minute!))
-                XCTAssertTrue(TourTrips.hours.contains(c.hour!))
+                XCTAssertTrue(TourTrips.timetable.contains { $0.hour == c.hour && $0.minute == c.minute })
             }
         }
-        // (in the evening: tomorrow's first ones)
-        XCTAssertEqual(TourTrips.next(after: at("2026-12-28T19:40:00+01:00")).first?.leaves, at("2026-12-29T07:02:00+01:00"))
+        XCTAssertEqual(TourTrips.next(after: at("2026-12-28T19:40:00+01:00")).first?.leaves, at("2026-12-28T20:02:00+01:00"))
+        // (at night: tomorrow's first ones)
+        XCTAssertEqual(TourTrips.next(after: at("2026-12-28T23:40:00+01:00")).first?.leaves, at("2026-12-29T05:29:00+01:00"))
     }
 
     /// As the timetable has them (transport.opendata.ch, Monday 28 December 2026).
     func testTheTrainsAreTheTimetables() {
-        let day = TourTrips.next(after: at("2026-12-28T04:00:00+01:00"), count: 26)
-        XCTAssertEqual(day.prefix(4).map { "\(clock($0.leaves)) \($0.platform) \($0.line) \($0.toward) \(clock(TourTrips.arrives($0))) \($0.platformThere)" },
-                       ["07:02 4 IC8 Romanshorn 07:58 34", "07:31 6 IC1 St. Gallen 08:28 33", "08:02 4 IC81 Romanshorn 08:58 34", "08:31 7 IC1 St. Gallen 09:28 33"])
-        XCTAssertEqual(day.filter { $0.line == "IC1" }.map(\.platform), ["6", "7", "8", "8", "8", "8", "7", "8", "8", "8", "8", "8", "8"])
-        XCTAssertEqual(day.last.map { clock($0.leaves) }, "19:31")
-        let film = TourTrips.filmed(on: at("2026-12-28T21:41:00+01:00"))
-        XCTAssertEqual([clock(film.leaves), film.platform, clock(TourTrips.arrives(film))], ["09:31", "8", "10:28"], "as the film's clocks")
+        let day = TourTrips.next(after: at("2026-12-28T04:00:00+01:00"), count: TourTrips.timetable.count)
+        func said(_ t: TourTrips.Train) -> String { "\(clock(t.leaves)) \(t.platform) \(t.line) \(t.toward) \(clock(TourTrips.arrives(t))) \(t.platformThere)" }
+        XCTAssertEqual(day.prefix(7).map(said),
+                       ["05:29 6 IC1 St. Gallen 06:28 33", "06:02 7 IC8 Romanshorn 07:01 34", "06:31 8 IC1 St. Gallen 07:28 33", "07:02 4 IC8 Romanshorn 07:58 34", "07:31 6 IC1 St. Gallen 08:28 33",
+                        "08:02 4 IC81 Romanshorn 08:58 34", "08:31 7 IC1 St. Gallen 09:28 33"])
+        XCTAssertEqual(day.suffix(9).map(said),
+                       ["19:31 8 IC1 St. Gallen 20:28 33", "20:02 4 IC8 Zürich HB 20:58 9", "20:31 8 IC1 St. Gallen 21:28 33", "21:02 4 IC81 Romanshorn 21:58 33", "21:31 8 IC1 St. Gallen 22:31 34",
+                        "22:02 4 IC8 Romanshorn 23:01 34", "22:31 10 IC1 Zürich HB 23:31 12", "23:02 6 IC8 Zürich HB 00:01 11", "23:31 10 IC1 Zürich HB 00:40 7"])
+        XCTAssertEqual(day.filter { $0.line == "IC1" && (7...19).contains(SwissDate.calendar.component(.hour, from: $0.leaves)) }.map(\.platform), ["6", "7", "8", "8", "8", "8", "7", "8", "8", "8", "8", "8", "8"])
+    }
+
+    /// One train on all pages: the one to walk to, to get off and to arrive with is the first of those to choose from.
+    func testTheTripIsMadeWithOneTrain() {
+        for (now, leaves) in [("04:00", "28 06:31"), ("07:00", "28 09:31"), ("09:05", "28 09:31"), ("09:25", "28 10:31"), ("12:40", "28 14:31"), ("17:49", "28 18:31"), ("19:20", "28 20:31"), ("21:20", "29 06:31"), ("23:59", "29 06:31")] {
+            let now = at("2026-12-28T\(now):00+01:00"), trip = TourTrips.trip(after: now)
+            XCTAssertEqual("\(SwissDate.calendar.component(.day, from: trip.leaves)) \(clock(trip.leaves))", leaves)
+            XCTAssertEqual([trip.line, trip.platform], ["IC1", TourTrips.platform], "the film walks to that platform")
+            for kmh in Settings.speedPresets.map(\.kmh) {
+                XCTAssertGreaterThan(TourTrips.leave(for: trip, kmh: kmh), now, "there is time to walk to it")
+                let rides = TourTrips.journeys(with: trip, kmh: kmh).map(\.api.legs[1].ride)
+                XCTAssertEqual(rides.count, 3)
+                XCTAssertEqual([rides[0].from.dep, rides[0].to.arr], [trip.leaves.kanteSeconds, TourTrips.arrives(trip).kanteSeconds])
+            }
+        }
+    }
+
+    func testThePriceIsSaidAsTheAppSaysIt() {
+        let said = ([nil] + Travelcard.allCases).map { FareQuote.shown(TourTrips.fare, saved: nil, card: $0)?.price }
+        XCTAssertEqual(said, ["CHF 56", "CHF 56", "CHF 28", "GA"])
     }
 
     func testTheWalkIsIncluded() throws {
-        let now = at("2026-12-28T09:05:00+01:00"), j = try XCTUnwrap(TourTrips.journeys(now: now, kmh: 4.7).first)
+        let now = at("2026-12-28T09:05:00+01:00"), j = try XCTUnwrap(TourTrips.journeys(with: TourTrips.trip(after: now), kmh: 4.7).first)
         XCTAssertEqual(j.api.legs.count, 2)
         let walk = j.api.legs[0].walk, ride = j.api.legs[1].ride
         XCTAssertEqual([ride.from, ride.to].map(\.quay.stationName), ["Bern", "Zürich HB"])

@@ -10,15 +10,15 @@ Who has the app already never sees it unasked, nor does a scene for a picture.
 
 | | What one sees | What is under it |
 |---|---|---|
-| `hello` | "Let’s take a trip."; the app's language, if the iPhone has another one | the film: over Bern, a train on the bridge over the Aare |
-| `search` | "Zürich HB" types itself, what the search finds comes in under it, the first is taken (`TourFinds`: the app's own answers) | the film's last picture, out of focus |
+| `hello` | "Let’s take a tour."; the app's language, if the iPhone has another one | the film: trains in several places of the country, round and round |
+| `search` | "Zürich HB" types itself, what the search finds comes in under it, the first is taken (`TourFinds`: the app's own answers) | the Walensee, out of focus |
 | `leave` | the next three trains in the app's own rows, with the walk to the station in them (`TourTrips`) | the same |
 | `walk` | the guide's own words (`NowHead`), the metres counting down to the platform (`TourReel.metres`) | the film: along the way to the platform |
-| `ride` | the message to get off, down from the top as the iPhone shows it, in the words the app sends (`TourMessage`, `TripReminders`), felt as the real one | the film: on board |
-| `arrived` | "You have arrived." | the film: up over Zürich |
-| `places` | home and work, found with `PlacePicker(role:)` | its last picture, out of focus |
-| `pace` | pace and stairs; when to leave for the next train changes with the pace | the same |
-| `ticket` | the travelcard; none is filled in that nobody said | the same |
+| `ride` | the message to get off, down from the top as the iPhone shows it, in the words the app sends (`TourMessage`, `TripReminders`), felt as the real one | the film: the train comes into Zürich HB |
+| `arrived` | "You have arrived." | the film: Zürich HB |
+| `places` | home and work, found with `PlacePicker(role:)` | St. Moritz, out of focus |
+| `pace` | pace and stairs; when to leave for the trip's train changes with the pace | the same |
+| `ticket` | the travelcard, and what this trip costs with it; none is filled in that nobody said | the same |
 | `look` | light, dark or as the iPhone; the whole app goes over to it at once | the same |
 | `location` | what the location is for; "Continue" asks the system's question (no "Skip" here, App Store rule 5.1.1) | the same, sharp |
 
@@ -27,18 +27,19 @@ covers neither. With very large text on a small iPhone the words scroll (`TourWo
 
 **Skip** on every page but the last, and VoiceOver's scrub, lead into the app at once. The last button opens "Where to?". Whoever was not asked for the location gets `LocationCard`. What was open before the tour is there again after it, a trip over the map too (`AppModel.makeRoomForTour`, `tripWaits`).
 
-**The film** (`TourFilm`, `Resources/Tour/tour-light.mov` and `tour-dark.mov`). One trip in five shots (`TourShot`), of which each page plays its part (`TourReel.span`) and stays on its last picture; the next part comes out of that picture.
+**The film** (`TourFilm`, `Resources/Tour/tour-light.mov` and `tour-dark.mov`). Four parts (`TourShot`), of which each page plays its own (`TourReel.span`). The first page's goes round and round, so there is always something on its way; the others stay on their last picture, and the next part comes out of that.
 
 | | |
 |---|---|
-| `bern` | over the old town |
-| `aare` | an IC on the bridge over the Aare |
+| `round` | the places of `TourReel.scenes`, from far enough away to see where one is: the Landwasser viaduct, the Walensee, St. Moritz |
 | `walk` | on foot, along the line the map draws, into the station and up to the platform |
-| `ride` | on board, on the way to Zürich |
-| `arrival` | up over Zürich: the station, the Limmat, the lake, the Alps |
+| `ride` | the train comes into Zürich HB |
+| `arrival` | Zürich HB itself, then up and back: the Limmat, the old town, the lake |
+
+From one place of the round to the next the picture goes out of focus and comes back as the other one (`scripts/tour-round.py`, `TourReel.change`), from the last to the first too: the file's round begins and ends in the middle of that change, so nobody sees where it starts again.
 
 An `AVPlayer` without a sound (the film has no audio track, so music goes on) plays it; what the guide says follows from the film's second (`TourReel.card`), in the reader's language. It stands in the background, and
-nothing plays that cannot be stopped. With Reduce Motion, in Low Power Mode and where the film cannot be opened each shot is a picture for as long as it would play. Whose land and houses it shows is said in Settings, with the map's sources, and not over the film.
+nothing plays that cannot be stopped. With Reduce Motion and where the film cannot be opened each shot is a picture for as long as it would play. Whose land and houses it shows is said in Settings, with the map's sources, and not over the film.
 
 **Making it again**, when the world, the vehicles or the look of the map have changed:
 
@@ -49,15 +50,16 @@ ios/scripts/tour-film.sh [shot …]
 `scripts/tour-film.json` says where each camera is, second by second: metres along a track, to its right and above it. `TourFilmTests` (it does nothing without a plan) draws every picture with `WorldRenderer`, all
 of it at its finest and at four times the pixels, and once more from the sun for the shadows; `TourFilmFinish` adds those, the soft shade where things meet, sky, haze, water, and lamps at night. It runs on the
 Mac, without a simulator. A picture is only taken when all of its ground, houses and stations are there; what does not come within five minutes ends the run, so no hole gets into the film. Broken off, the script
-goes on from the last finished shot; under 14 GB of free disk it stops. `ONLY="bern aare"` before it draws only those and joins nothing yet. Each picture is drawn a little wider than the film and cut, so that a lake and the soft shade are right up to its border. The land keeps one shape for the whole shot (`LandTree.path`): each tile is as fine as the nearest place the eye comes past asks for. Before every picture it asks for `santiago-ios-locks/quiet-lock` (in `$TMPDIR`): whoever measures on the same Mac holds that lock, and it waits. All is 10 bit from the renderer to the file, with a very light grain, or the sky would have steps. `isFilm` in the world's parts, `WorldUniforms.forward`, `sink` and `bareCliffs` (no lines of the map on cliffs and lakes) are for it alone. The film and its pictures together stay under 20 MB.
+goes on from the last finished shot; under 14 GB of free disk it stops. `ONLY="walk ride"` before it draws only those and joins nothing yet. Each picture is drawn a little wider than the film and cut, so that a lake and the soft shade are right up to its border. The land keeps one shape for the whole shot (`LandTree.path`): each tile is as fine as the nearest place the eye comes past asks for. Before every picture it asks for `santiago-ios-locks/quiet-lock` (in `$TMPDIR`): whoever measures on the same Mac holds that lock, and it waits. All is 10 bit from the renderer to the file, with a very light grain, or the sky would have steps. `isFilm` in the world's parts, `WorldUniforms.forward`, `sink` and `bareCliffs` (no lines of the map on cliffs and lakes) are for it alone. The film and its pictures together stay under 30 MB.
 
 So close to the ground some things are too coarse on the map, and the film builds them itself (`FilmSet`, `set` in the plan): a levelled bed with sleepers and rails by the Walensee, and the snow beside it; the mouth
 of the Landwasser tunnel. `FilmHouses` puts windows into the houses' walls, at night some of them lit: how many and which is made up. A platform's white line goes round softly where the station's data has a
 corner (`StationPart.isFilm`). Every train is there in its whole shape, however many there are (`TrafficPart.isFilm`). The Giruno is one of its own, too (`scripts/vehicles/film.py`, kept with the film's
 files, never in the app): its nose is smooth and what is painted on it are areas with exact borders, where the app's has a picture of 40 pixels a metre. Its windscreen mirrors the sky and the edge of a roof, and its paint shines a little (`shining` in `ModelShader`, materials 4 and 5: no vehicle of the app has them). Rails have a bright running surface, a head, a web and a foot (`WorldStationMesh.steel`, `FilmSetPart`), and go round without a corner (`WorldStationMesh.rounded`). `lamps` in the plan says where a train's lamps are. The driver sits in the dark. The lakes mirror what stands behind them. Of the cableways those on the mountains behind St. Moritz are there, with the app's own ropes and masts. None of it is in the app's map.
 
-**What is in it is true.** The stations, the line and its bridges are the data's, the trains the ones of `fleet.json`. The trains of `TourTrips` are the timetable's direct ones from Bern to Zürich HB: IC 8 or IC 81 at two past, from
-platform 4 (56 min, platform 34), and IC 1 at 31 past, from platform 8, 7 or 6 by the hour (57 min, platform 33), 07 to 19 h; the pages have the next ones from now, with 560 m to the station at the pace that is set. The film is the 9:31's (`TourTrips.filmed`): its clocks, the guide's words and the message say so.
+**What is in it is true.** The stations, the line and its bridges are the data's, the trains the ones of `fleet.json`. The trains of `TourTrips` are the timetable's direct ones from Bern to Zürich HB: IC 8 or IC 81 at two past and IC 1 at 31 past, from
+05:29 to 23:31, with their platforms (`TourTrips.timetable`); with 560 m to the station at the pace that is set. The trip is made with one train on every page: the next IC 1 from platform 8, where the film walks to (`TourTrips.trip`); the page
+"Know when to leave." has it first and the two after it. What it costs is the app's own answer for this train (`TourTrips.fare`, transport.opendata.ch: CHF 56 from 13 December 2026 on): look again when fares change.
 Checked with transport.opendata.ch for Monday 28 December 2026. Look at them again when the timetable changes in December.
 
 Scenes: `tour`, `tour-page:<page>`, `tour-page:hello/3.5` and `tour-page:walk/4` (that second of the page's part there), `tour-page:ride/3/done` and `tour-page:search/done` (what the page does by itself is done), `tour-play` (all of it by itself, for a recording:

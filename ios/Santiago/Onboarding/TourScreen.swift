@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The tour: one trip from Bern to Zürich as a film (`TourFilm`), with the app's own words over it, and after it what makes the app one's own (docs/tour.md). The pages
+/// The tour: through the country, and then one trip from Bern to Zürich as a film (`TourFilm`), with the app's own words over it, and after it what makes the app one's own (docs/tour.md). The pages
 /// lie side by side and are swiped or gone through with the button at their foot.
 struct TourScreen: View {
     @Environment(AppModel.self) private var app
@@ -12,6 +12,8 @@ struct TourScreen: View {
     @State private var page: TourPage?
     @State private var film: TourFilm?
     @State private var place = TourPlace()
+    /// The train every page is about.
+    @State private var trip = TourTrips.trip(after: AppClock.now)
     /// The message to get off has come, and how high it is.
     @State private var isTold = false
     @State private var messageHeight = 76.0
@@ -80,12 +82,12 @@ struct TourScreen: View {
         switch p {
         case .hello: TourHello(film: film)
         case .search: TourSearch()
-        case .leave: TourLeave()
-        case .walk: TourWalk(film: film)
+        case .leave: TourLeave(trip: trip)
+        case .walk: TourWalk(film: film, trip: trip)
         case .ride: TourRide(film: film, drop: drop)
-        case .arrived: TourArrived(film: film)
+        case .arrived: TourArrived(film: film, trip: trip)
         case .places: TourPlaces()
-        case .pace: TourPace()
+        case .pace: TourPace(trip: trip)
         case .ticket: TourTicket()
         case .look: TourLook()
         case .location: TourWords { TourTitle(title: "Start from where you are.", note: "Your location shows the stops around you and starts journeys there. You can also type a start yourself.") }
@@ -110,7 +112,7 @@ struct TourScreen: View {
                     .transition(.opacity)
             }
             if isTold {
-                TourMessage()
+                TourMessage(trip: trip)
                     .onGeometryChange(for: Double.self) { $0.size.height } action: { messageHeight = $0 }
                     .transition(still ? .opacity : .offset(y: -190))
                     .accessibilitySortPriority(2)
@@ -133,7 +135,7 @@ struct TourScreen: View {
         guard (try? await Task.sleep(for: .milliseconds(1300))) != nil else { return }
         withAnimation(still ? goes : .spring(duration: 0.6, bounce: 0.22)) { isTold = true }
         Haptics.play(.getOff)
-        AccessibilityNotification.Announcement(TourMessage.spoken).post()
+        AccessibilityNotification.Announcement(TourMessage(trip: trip).spoken).post()
     }
 
     // MARK: The foot
@@ -181,7 +183,7 @@ struct TourScreen: View {
         prepare(for: first)
         // (its first picture is there when it comes)
         Task {
-            await TourStill.load(TourStill.first(isDark: scheme == .dark))
+            await TourStill.load(TourStill.name(still ? .round : .first, isDark: scheme == .dark))
             withAnimation(.easeOut(duration: 0.35)) { isIn = true }
         }
     }
@@ -240,6 +242,8 @@ struct TourScreen: View {
         defer { TourMeter.note("turned", since: start) }
         #endif
         film?.show(to)
+        // (who has left the tour lying: a train there is still time for)
+        if to == .search || to == .leave { trip = TourTrips.trip(after: AppClock.now) }
         if to == .arrived { Haptics.play(.arrived) }
         prepare(for: to)
         AccessibilityNotification.ScreenChanged().post()
@@ -247,10 +251,10 @@ struct TourScreen: View {
 
     /// The picture the page rests on, sharp and out of focus, before it is asked for.
     private func prepare(for p: TourPage) {
-        let name = TourStill.name(TourReel.rest(of: p), isDark: scheme == .dark)
+        let isDark = scheme == .dark
         Task {
-            if TourReel.span(of: p) != nil || p == .location { await TourStill.load(name) }
-            if p == .hello || p == .arrived { await TourStill.load(name, .soft) }
+            if p != .hello, TourReel.span(of: p) != nil || p == .look || p == .location { await TourStill.load(TourStill.name(TourReel.rest(of: p), isDark: isDark)) }
+            if let next = pages.firstIndex(of: p).map({ $0 + 1 }), pages.indices.contains(next), let ground = TourReel.ground(of: pages[next]) { await TourStill.load(TourStill.name(ground, isDark: isDark), .soft) }
         }
     }
 
@@ -312,20 +316,11 @@ private struct TourGround: View {
     let film: TourFilm?
     @Environment(\.colorScheme) private var scheme
 
-    /// The picture out of focus that lies behind a page; nil: the film, or a sharp one.
-    private func soft(_ p: TourPage) -> TourShot? {
-        switch p {
-        case .search, .leave: .aare
-        case .places, .pace, .ticket, .look: .arrival
-        case .hello, .walk, .ride, .arrived, .location: nil
-        }
-    }
-
     /// 0…1: how much of the screen's width is a page with this behind it.
-    private func share(_ s: TourShot?) -> Double { pages.enumerated().reduce(0) { $0 + (soft($1.element) == s ? max(0, 1 - abs(place.now - Double($1.offset))) : 0) } }
+    private func share(_ s: TourPhoto?) -> Double { pages.enumerated().reduce(0) { $0 + (TourReel.ground(of: $1.element) == s ? max(0, 1 - abs(place.now - Double($1.offset))) : 0) } }
 
     var body: some View {
-        let sharp = share(nil), before = share(.aare), after = share(.arrival)
+        let sharp = share(nil), before = share(.walensee), after = share(.stmoritz)
         ZStack {
             Palette.sheet
             if let film { TourFilmView(film: film) }
@@ -335,15 +330,15 @@ private struct TourGround: View {
                                        .init(color: .clear, location: 0.38), .init(color: .clear, location: 0.76), .init(color: Palette.sheet.opacity(0.55), location: 1)], startPoint: .top, endPoint: .bottom)
                     .opacity(sharp)
             }
-            if before > 0 { blurred(.aare).opacity(before) }
-            if after > 0 { blurred(.arrival).opacity(after) }
+            if before > 0 { blurred(.walensee).opacity(before) }
+            if after > 0 { blurred(.stmoritz).opacity(after) }
         }
         .ignoresSafeArea()
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
 
-    private func blurred(_ s: TourShot) -> some View {
+    private func blurred(_ s: TourPhoto) -> some View {
         TourPicture(TourStill.name(s, isDark: scheme == .dark), .soft).background(Palette.sheet).overlay(Palette.sheet.opacity(scheme == .dark ? 0.5 : 0.58))
     }
 }

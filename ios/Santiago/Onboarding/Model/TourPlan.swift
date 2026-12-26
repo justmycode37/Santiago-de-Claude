@@ -34,9 +34,6 @@ nonisolated enum TourPlan {
 nonisolated enum TourTrips {
     static let from = (name: "Bern", latitude: 46.9488, longitude: 7.4391)
     static let there = (name: "Zürich HB", latitude: 47.3779, longitude: 8.5402)
-    /// Swiss time. (Before and after them there are others, on other platforms.)
-    static let hours = 7...19
-
     /// One of the two trains of an hour.
     struct Train: Equatable, Sendable {
         var leaves: Date
@@ -45,30 +42,39 @@ nonisolated enum TourTrips {
         var platformThere: String, minutes: Int
     }
 
-    /// Hour by hour from the first: which platform the IC 1 leaves from, and where it is the IC 81 and not the IC 8 that goes at two past.
-    private static let platforms = [6, 7, 8, 8, 8, 8, 7, 8, 8, 8, 8, 8, 8]
-    private static let is81 = [false, true, true, false, true, false, true, false, true, false, true, false, true]
+    /// The timetable of a day, Swiss time: from seven to eight in the evening it is the same each hour, but for the platform the IC 1 leaves from and whether it is the IC 81 or
+    /// the IC 8 that goes at two past; early and late each train is its own.
+    static let timetable: [(hour: Int, minute: Int, line: String, toward: String, platform: String, platformThere: String, minutes: Int)] = {
+        let platforms = ["6", "7", "8", "8", "8", "8", "7", "8", "8", "8", "8", "8", "8"], is81 = [false, true, true, false, true, false, true, false, true, false, true, false, true]
+        let early = [(5, 29, "IC1", "St. Gallen", "6", "33", 59), (6, 2, "IC8", "Romanshorn", "7", "34", 59), (6, 31, "IC1", "St. Gallen", "8", "33", 57)]
+        let day = (7...19).flatMap { h in [(h, 2, is81[h - 7] ? "IC81" : "IC8", "Romanshorn", "4", "34", 56), (h, 31, "IC1", "St. Gallen", platforms[h - 7], "33", 57)] }
+        let late = [(20, 2, "IC8", there.name, "4", "9", 56), (20, 31, "IC1", "St. Gallen", "8", "33", 57), (21, 2, "IC81", "Romanshorn", "4", "33", 56), (21, 31, "IC1", "St. Gallen", "8", "34", 60),
+                    (22, 2, "IC8", "Romanshorn", "4", "34", 59), (22, 31, "IC1", there.name, "10", "12", 60), (23, 2, "IC8", there.name, "6", "11", 59), (23, 31, "IC1", there.name, "10", "7", 69)]
+        return early + day + late
+    }()
 
-    private static func trains(hour: Int, of day: Date) -> [Train] {
-        let i = hour - hours.lowerBound
-        func at(_ minute: Int) -> Date? { SwissDate.calendar.date(bySettingHour: hour, minute: minute, second: 0, of: day) }
-        return [at(2).map { Train(leaves: $0, line: is81[i] ? "IC81" : "IC8", toward: "Romanshorn", platform: "4", platformThere: "34", minutes: 56) },
-                at(31).map { Train(leaves: $0, line: "IC1", toward: "St. Gallen", platform: "\(platforms[i])", platformThere: "33", minutes: 57) }].compactMap(\.self)
-    }
+    /// The next ones there is time for: to walk to them, however slowly (3 km/h, the slowest of `Settings.speedPresets`), and to look up from the page.
+    static func next(after now: Date, count: Int = 3) -> [Train] { trains(from: now.addingTimeInterval(Double(walk(kmh: 3) + 3) * 60), count: count) }
 
-    /// The next ones there is time for: to walk to them, and to look up from the page.
-    static func next(after now: Date, count: Int = 3) -> [Train] {
-        let calendar = SwissDate.calendar, first = now.addingTimeInterval(Double(walk(kmh: Settings.speedPresets[0].kmh) + 3) * 60)
-        var out: [Train] = [], day = calendar.startOfDay(for: now)
+    private static func trains(from first: Date, count: Int) -> [Train] {
+        let calendar = SwissDate.calendar
+        var out: [Train] = [], day = calendar.startOfDay(for: first)
         while out.count < count {
-            for hour in hours { out += trains(hour: hour, of: day).filter { $0.leaves >= first } }
+            for t in timetable {
+                guard let leaves = calendar.date(bySettingHour: t.hour, minute: t.minute, second: 0, of: day), leaves >= first else { continue }
+                out.append(Train(leaves: leaves, line: t.line, toward: t.toward, platform: t.platform, platformThere: t.platformThere, minutes: t.minutes))
+            }
             day = calendar.date(byAdding: .day, value: 1, to: day) ?? day.addingTimeInterval(86_400)
         }
         return Array(out.prefix(count))
     }
 
-    /// The one the film is about: the 9:31, as the clocks in it say.
-    static func filmed(on day: Date) -> Train { trains(hour: 9, of: day)[1] }
+    /// The one the trip is made with, on every page: the next IC 1 from the platform the film walks to.
+    static func trip(after now: Date) -> Train {
+        let day = next(after: now, count: timetable.count)
+        return day.first { $0.line == "IC1" && $0.platform == platform } ?? day[0]
+    }
+    static let platform = "8"
     static func arrives(_ t: Train) -> Date { t.leaves.addingTimeInterval(Double(t.minutes) * 60) }
 
     // MARK: The way to the station
@@ -79,7 +85,11 @@ nonisolated enum TourTrips {
     /// When to leave for a train: the walk, and a minute on the platform.
     static func leave(for t: Train, kmh: Double) -> Date { t.leaves.addingTimeInterval(-Double(walk(kmh: kmh) + 1) * 60) }
 
-    static func journeys(now: Date, kmh: Double) -> [Journey] { next(after: now).map { Journey(journey($0, kmh: kmh)) } }
+    /// The train of the trip, and the two after it.
+    static func journeys(with trip: Train, kmh: Double) -> [Journey] { trains(from: trip.leaves, count: 3).map { Journey(journey($0, kmh: kmh)) } }
+
+    /// What it costs, as the app asks for it (`FareQuote.ask`; the fare from 13 December 2026 on).
+    static let fare = FareQuote(full: 56, halfFare: 28)
 
     private static func journey(_ t: Train, kmh: Double) -> Kante_V1_Journey {
         let start = leave(for: t, kmh: kmh).kanteSeconds, leaves = t.leaves.kanteSeconds, end = arrives(t).kanteSeconds, onFoot = UInt32(walk(kmh: kmh) * 60)

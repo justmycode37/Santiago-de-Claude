@@ -3,13 +3,13 @@ import Observation
 import SwiftUI
 
 /// The tour's film as it plays: the shots lie one after the other in one file, light or dark, without a sound (docs/tour.md). A page of the trip plays its own part of it
-/// (`TourReel.span`) and stays on its last picture; the others rest on one. With Reduce Motion and in Low Power Mode each shot is a picture, for as long as it would play.
+/// (`TourReel.span`) and stays on its last picture, the first page's goes round and round; the others rest on one. With Reduce Motion each shot is a picture, for as long as it would play.
 @Observable
 final class TourFilm {
     /// What the guide says now, and how many metres it still is.
     private(set) var card = TourCard.way
     private(set) var metres = TourReel.way
-    private(set) var shot = TourShot.bern
+    private(set) var shot = TourShot.round
     private(set) var isPlaying = false
     /// The page's part of it has come to its end.
     private(set) var isOver = false
@@ -18,7 +18,7 @@ final class TourFilm {
 
     @ObservationIgnored let player = AVPlayer()
     /// Pictures instead of the film: nothing is to move, or the film cannot be opened.
-    @ObservationIgnored private var isStill: Bool
+    private(set) var isStill: Bool
     @ObservationIgnored private var isDark: Bool
     @ObservationIgnored private var page: TourPage?
     @ObservationIgnored private var clock = 0.0
@@ -36,7 +36,7 @@ final class TourFilm {
     init(isCalm: Bool, isDark: Bool, file: @escaping (_ isDark: Bool) -> URL? = { Bundle.main.url(forResource: $0 ? "tour-dark" : "tour-light", withExtension: "mov") }) {
         self.isDark = isDark
         self.file = file
-        isStill = isCalm || ProcessInfo.processInfo.isLowPowerModeEnabled
+        isStill = isCalm
         guard !isStill else { return }
         player.isMuted = true
         player.allowsExternalPlayback = false
@@ -85,14 +85,30 @@ final class TourFilm {
 
     func show(_ to: TourPage) {
         guard to != page else { return }
+        let before = page
         page = to
-        stop()
-        guard span == nil else { return begin() }
+        if let s = span {
+            stop()
+            // (back on the first page it goes on from where it stands: nobody is to see it jump)
+            if TourReel.isRound(to), before != nil, !isStill, picture == nil, s.contains(clock) { isOver = false; return play() }
+            return begin()
+        }
         isOver = false
-        shot = TourReel.rest(of: to)
-        picture = TourStill.name(shot, isDark: isDark)
-        // (behind it the film goes to the first moment of what comes next)
-        if to == .search || to == .leave { go(to: TourReel.start(of: .walk), thenPlays: false, keepsPicture: true) }
+        // (what is on its way goes on until the page that was swiped to lies over it)
+        if before == .hello, to == .search, isPlaying, !isStill { return linger() }
+        stop()
+        switch to {
+        case .search: go(to: TourReel.start(of: .round), thenPlays: false)
+        case .leave: go(to: TourReel.start(of: .walk), thenPlays: false)
+        default: picture = TourStill.name(TourReel.rest(of: to), isDark: isDark)
+        }
+    }
+
+    private func linger() {
+        stills = Task { [weak self] in
+            guard (try? await Task.sleep(for: .milliseconds(700))) != nil, let self, self.page == .search else { return }
+            self.stop()
+        }
     }
 
     /// From the page's first moment on. Until that is there the picture before stays, and goes over into it.
@@ -101,6 +117,9 @@ final class TourFilm {
         if let s = span { go(to: s.lowerBound, thenPlays: true) }
     }
 
+    /// There is something to stop: with pictures the first page has none that change.
+    var canStop: Bool { !(isStill && shot == .round) }
+
     /// The button on the film: nothing moves that cannot be stopped.
     func toggle() {
         if isPlaying { stop() } else if isOver { begin() } else { play() }
@@ -108,22 +127,22 @@ final class TourFilm {
 
     // MARK: What moves
 
-    private func go(to t: Double, thenPlays plays: Bool, keepsPicture: Bool = false) {
+    private func go(to t: Double, thenPlays plays: Bool) {
         clock = t
-        if !keepsPicture { read(t) }
+        read(t)
         if isStill { if plays { play() }; return }
         if plays { isPlaying = true }
         if player.currentItem?.status == .failed { return giveUp() }
         seeks += 1
         isSeeking = true
         let mine = seeks
-        player.currentItem?.forwardPlaybackEndTime = CMTime(seconds: (span?.upperBound ?? TourReel.end) - 1.0 / 60, preferredTimescale: 600)
+        player.currentItem?.forwardPlaybackEndTime = CMTime(seconds: TourReel.end(of: TourReel.shot(at: t)) - 1.0 / 60, preferredTimescale: 600)
         player.seek(to: CMTime(seconds: t, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
             Task { @MainActor [weak self] in
                 guard let self, self.seeks == mine else { return }
                 self.isSeeking = false
                 if self.player.currentItem?.status == .failed { return self.giveUp() }
-                if !keepsPicture { self.picture = nil }
+                if self.picture != nil { self.picture = nil }
                 if plays, !self.isAsleep { self.play() }
             }
         }
@@ -169,16 +188,17 @@ final class TourFilm {
         clock = t
         read(min(t, s.upperBound - 0.05))
         guard t >= s.upperBound - 0.05 else { return }
+        if let page, TourReel.isRound(page) { return go(to: s.lowerBound, thenPlays: true) }
         stop()
         isOver = true
         // (the same picture once more, over the film: the next page's part goes over out of it while the film is there already)
-        picture = TourStill.name(shot, isDark: isDark)
+        picture = TourStill.name(TourPhoto(shot), isDark: isDark)
     }
 
     private func read(_ t: Double) {
         let s = TourReel.shot(at: t)
         if shot != s { shot = s }
-        if isStill, picture != TourStill.name(s, isDark: isDark) { picture = TourStill.name(s, isDark: isDark) }
+        if isStill, picture != TourStill.name(TourPhoto(s), isDark: isDark) { picture = TourStill.name(TourPhoto(s), isDark: isDark) }
         guard s == .walk else { return }
         let c = TourReel.card(at: t), m = TourReel.metres(at: t)
         if metres != m { metres = m }
@@ -216,7 +236,7 @@ struct TourFilmView: View {
             let high = max(g.size.height, g.size.width * Self.shape)
             ZStack {
                 // (until its first picture is there)
-                TourPicture(TourStill.first(isDark: scheme == .dark))
+                TourPicture(TourStill.name(film.isStill ? .round : .first, isDark: scheme == .dark))
                 FilmLayer(player: film.player)
                 if let p = film.picture { TourPicture(p).id(p).transition(.opacity) }
             }

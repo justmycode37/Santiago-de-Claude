@@ -2,11 +2,10 @@ import CoreImage
 import ImageIO
 import SwiftUI
 
-/// Pictures out of the tour's film, light and dark: its first one, over the film until that is there, and the last of each shot, for the pages where it rests, for the
-/// way from one shot into the next and for whoever wants nothing to move (`scripts/tour-film.sh` makes them with it).
+/// Pictures out of the tour's film, light and dark (`TourPhoto`): over the film until that is there, for the pages where it rests, for the way from one shot into the next
+/// and for whoever wants nothing to move (`scripts/tour-film.sh` makes them with it).
 enum TourStill {
-    static func name(_ shot: TourShot, isDark: Bool) -> String { shot.rawValue + (isDark ? "-dark" : "-light") }
-    static func first(isDark: Bool) -> String { "first" + (isDark ? "-dark" : "-light") }
+    static func name(_ photo: TourPhoto, isDark: Bool) -> String { photo.rawValue + (isDark ? "-dark" : "-light") }
 
     nonisolated enum Size: Sendable {
         case whole
