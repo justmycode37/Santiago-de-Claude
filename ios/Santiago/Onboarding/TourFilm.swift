@@ -25,8 +25,10 @@ final class TourFilm {
     @ObservationIgnored private var beat: Any?
     @ObservationIgnored private var watch: NSKeyValueObservation?
     @ObservationIgnored private var stops: NSKeyValueObservation?
-    /// On the way to another second of it; the app is in the background.
-    @ObservationIgnored private var isSeeking = false, isAsleep = false
+    /// On the way to another second of it.
+    @ObservationIgnored private var isSeeking = false
+    /// The app is in the background.
+    @ObservationIgnored private var isAsleep = false
     @ObservationIgnored private let file: (_ isDark: Bool) -> URL?
     @ObservationIgnored private var stills: Task<Void, Never>?
     @ObservationIgnored private var seeks = 0
