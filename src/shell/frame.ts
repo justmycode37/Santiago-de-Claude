@@ -25,8 +25,9 @@ export function start() {
   nav.setAttribute('aria-label', 'Pages');
   const rail = h('div', 'look-rail', menu.themeButton('look-tab'), menu.settingsButton('look-tab'));
   const pages = { now: h('main', 'look-page look-now'), explore: h('main', 'look-page look-explore') };
-  const shell = h('div', 'look-shell', menuBtn, h('div', 'look-column'), pages.now, pages.explore, h('div', 'look-edge top'), h('div', 'look-edge foot'), nav, rail);
+  const shell = h('div', 'look-shell', menuBtn, nav, h('div', 'look-column'), pages.now, pages.explore, h('div', 'look-edge top'), h('div', 'look-edge foot'), rail);
   strip.start(shell);
+  nav.after(shell.querySelector('.look-strip')!); // (the keyboard meets it before the page)
   mapButtons.start(shell);
   body.prepend(shell);
   let busy = false, at = -1, started = false, soon = 0;

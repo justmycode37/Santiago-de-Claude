@@ -156,6 +156,7 @@
 :root[data-look] .look-dep .badge.lg { min-width: 76px; min-height: 38px; border-radius: 10px; font-size: 18px; flex: none; }
 :root[data-look] .look-dep .badge svg { width: 20px; height: 20px; }
 :root[data-look] .look-dep .look-card-text strong { font-size: 17px; }
+@media (max-width: 359px) { :root[data-look] .look-dep { gap: 10px; } :root[data-look] .look-dep .badge.lg { min-width: 64px; font-size: 16px; } :root[data-look] .look-dep .look-card-text strong { font-size: 15px; } }
 :root[data-look] .look-dep small.changed { color: var(--l-warn); }
 :root[data-look] .look-dep b { flex: none; font-size: 20px; font-weight: 700; letter-spacing: -.4px; font-variant-numeric: tabular-nums; }
 :root[data-look] .look-dep b.off { font-size: 15px; color: var(--l-alert); }
@@ -275,5 +276,5 @@
   :root[data-look][data-page="now"] body > .map-foot, :root[data-look] body:is(.journey-mode, .places-open) > .map-foot { left: 504px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  :root[data-look] :is(.look-page, .look-pill, .look-column, .look-blur, .look-menu-in, .look-strip, .look-tabs), :root[data-look] .look-tabs[data-way] .look-pill { transition: none; }
+  :root[data-look] :is(.look-shell, .look-menu, .look-shell *, .look-menu *) { transition: none !important; animation: none !important; }
 }
