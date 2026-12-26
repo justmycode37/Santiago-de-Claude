@@ -21,7 +21,8 @@ jobs:
       - uses: actions/checkout@v7
       - run: apt-get update -qq && apt-get install -yqq zlib1g-dev >/dev/null; swift --version
       - name: Optimised
-        run: swift run -c release -Xswiftc -enable-testing Look 2>&1 | grep -v "warning\|^ *|\|^ *[0-9]* |" | tail -60
+        shell: bash
+        run: set -o pipefail; swift run -c release -Xswiftc -enable-testing Look 2>&1 | grep -v "warning\|^ *|\|^ *[0-9]* |" | tail -60
   test:
     runs-on: ubuntu-latest
     container: swift:6.2-noble
