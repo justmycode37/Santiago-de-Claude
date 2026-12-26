@@ -80,7 +80,7 @@ struct TourScreen: View {
         case .explore: TourExplore(tab: tab)
         case .places: TourPlaces()
         case .travel: TourTravel()
-        case .location: TourWords { TourTitle(title: "Start from where you are.", note: "Your location shows the stops around you and starts journeys there. You can also type a start yourself.") }.tourCredit()
+        case .location: TourWords { TourTitle(title: "Start from where you are.", note: "Your location shows the stops around you and starts journeys there. You can also type a start yourself.") }
         }
     }
 
