@@ -1,0 +1,69 @@
+import Foundation
+import simd
+
+/// Where the deck of a landmark's model ends: how its street, path or track goes over into the ground's own picture of it.
+nonisolated extension BridgeMesh {
+    /// `apron` behind the deck of a landmark's model. That is as wide as the real one, with its pavements, and the ground's picture has a street as wide as a map does: from the one it goes over into the other within a quarter more metres than the two differ,
+    /// and at least 8. Its kerbs run together there and come down to it, the pavements fade into the land beside them, and at the end the way itself. A track does the same with its bed.
+    /// Where the land is higher than the deck before its end already it begins there, on the land. Where that is a slope beside the way, or a wall, it goes into it.
+    /// - Parameter line: the survey's, on which the model was made
+    mutating func apron(_ line: Line, _ e: Int, _ model: LandmarkIndex.End, _ way: BridgeFile.Way, painted: Double) {
+        let whole = line.length, at = line.at(e == 0 ? 0 : whole), back = min(8, whole), sign = e == 0 ? -1.0 : 1, out = at.d * sign, was = line.at(e == 0 ? back : whole - back).d * sign
+        let turn = model.bend ?? max(-0.02, min(0.02, atan2(was.x * out.y - was.y * out.x, simd_dot(was, out)) / max(4, back))), on = model.on ?? 0, rise = model.rise.flatMap { $0.count == 5 ? $0 : nil } ?? Array(repeating: 0, count: 5), z = at.p.z + rise[2]
+        // (half as wide as the ground has it: a road between its two lines, a track without the stones beside its sleepers; one of two tramways beside each other as far as to the middle between them)
+        let own: Double = painted > 0 ? painted / 2 : way == .rail ? 1.5 : way == .narrow ? 1 : way == .tram ? 1.2 : 0
+        let least = SIMD2<Double>(repeating: own), half = way == .tram ? simd_max(least, simd_min(model.deck, SIMD2<Double>(repeating: 2.2))) : least
+        let stones = way == .rail || way == .narrow ? 0.25 : 0, rim: SIMD2<Double> = own > 0 ? half + (stones + 0.1) : SIMD2(repeating: 0.75), paint: SIMD2<Double> = model.way.x > 0 ? model.way - stones : half, long = max(8, 1.25 * abs(model.deck.x + model.deck.y - 2 * own)), one = max(1.25, long / 12)
+        /// The way's middle so many metres behind the deck's end, or before it, to the right from there, and the deck's height.
+        func along(_ s: Double) -> (p: SIMD2<Double>, side: SIMD2<Double>, z: Double) {
+            if s < 0, on + s < 0 { let a = line.at(e == 0 ? -on - s : whole + on + s); return (SIMD2(a.p.x, a.p.y), SIMD2(a.d.y, -a.d.x) * sign, a.p.z + rise[2] + ((model.back ?? rise[2]) - rise[2]) * min(1, -s / 8)) }
+            let a = turn * max(0, s), r = a / 2, go = SIMD2(out.x * cos(r) - out.y * sin(r), out.x * sin(r) + out.y * cos(r)) * (abs(r) > 1e-6 ? s * sin(r) / r : s)
+            return (SIMD2(at.p.x, at.p.y) + out * on + go, SIMD2(out.x * sin(a) + out.y * cos(a), out.y * sin(a) - out.x * cos(a)), z)
+        }
+        // (up to half a metre: more is no road)
+        func isUnder(_ s: Double) -> Bool {
+            let c = along(s)
+            let across: [Double] = [-model.deck.x + 0.3, -model.deck.x / 2, 0, model.deck.y / 2, model.deck.y - 0.3]
+            for (x, up) in zip(across, rise) { if let land = ground(c.p + c.side * x), (-0.02...0.5).contains(land - c.z - up + rise[2]) { return true } }
+            return false
+        }
+        // (rails in a road begin with the first metre that road can, on the deck's own: it is wider, so the land comes over it sooner, and its strip would lie on theirs up to where they went on)
+        let most = min(8, (whole / 2).rounded(.down)), from = way == .tram ? most : stride(from: most, to: 0, by: -1).first { isUnder(-$0) } ?? 0
+        layer = .laid
+        defer { layer = .solid }
+        var before: Int?
+        let places: [Double] = Array(stride(from: -from, to: 0, by: 1)) + Array(stride(from: 0, to: long - one / 2, by: one)) + [long, long + 2.5]
+        for s in places {
+            let c = along(s), t = min(1, max(0, s / long)), wide = 1 - t * t * (3 - 2 * t), low = max(0, 1 - s / 3)
+            // (a tunnel begins there)
+            if s >= 0, let land = ground(c.p), land > z + 1 + s * 0.15 { break }
+            let edge = half + (paint - half) * wide, rims = simd_max(rim + (model.deck - rim) * wide, edge + stones), there = s > long ? 0 : min(1, (1.03 - t) * 5), beside = there * (1 - t * t)
+            /// A place across, how high the deck is there, how much of it there is, and how wide what is painted.
+            func add(_ x: Double, _ up: Double, _ share: Double, _ paint: Double) {
+                let q = c.p + c.side * x, deck = c.z + (up - rise[2]) * min(1, max(0, 1 - s / 2)), land = ground(q) ?? deck - 0.05
+                // (before the end what is not under the land is under the deck, but for rails)
+                let on = land + 0.05, high = s > 0 ? max(on, on + (deck - on) * low) : land > deck - 0.02 ? on : s < 0 && way != .tram ? deck - 0.1 : deck
+                corners.append(Corner(p: SIMD3(q.x, q.y, min(high, deck + 0.55 + max(0, s) * 0.15)), n: SIMD3(0, 0, 1), tone: way.rawValue | Self.laid, beside: x, edge: paint, high: share))
+            }
+            let first = corners.count
+            if own > 0 {
+                let l = edge.x + stones, r = edge.y + stones
+                add(-rims.x, rise[0], beside, edge.x)
+                add(-l, rise[0], there, edge.x)
+                add(-l, rise[1], there, edge.x)
+                add(-l / 2, (rise[1] + rise[2]) / 2, there, edge.x)
+                add(0, rise[2], there, (edge.x + edge.y) / 2)
+                add(r / 2, (rise[2] + rise[3]) / 2, there, edge.y)
+                add(r, rise[3], there, edge.y)
+                add(r, rise[4], there, edge.y)
+                add(rims.y, rise[4], beside, edge.y)
+            } else {
+                add(-rims.x, rise[0], 1 - t, 0)
+                add(0, rise[2], 1 - t, 0)
+                add(rims.y, rise[4], 1 - t, 0)
+            }
+            if let before { for c in 0..<corners.count - first - 1 { quad(before + c, before + c + 1, first + c, first + c + 1) } }
+            before = first
+        }
+    }
+}
