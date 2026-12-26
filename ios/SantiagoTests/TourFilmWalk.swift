@@ -19,6 +19,8 @@ struct FilmWalk: Decodable {
     var until: Double, clear: [Double]
     /// Where the platform's sign stands: `[along, right, up]`.
     var sign: [Double]
+    /// From so many metres along to so many all that stands there fades away.
+    var fades: [Double]?
 }
 
 /// The axis of a shot over a station's model: metres along it and to its right, from metres east and north.
@@ -278,7 +280,7 @@ nonisolated struct FilmAxis: Sendable {
     // MARK: Drawn
 
     private var targets: [ObjectIdentifier: (colour: any MTLTexture, depth: any MTLTexture, mask: any MTLTexture, whole: any MTLTexture, away: any MTLTexture)] = [:]
-    private struct View { var clip: simd_float4x4, at: SIMD4<Float>, sun: SIMD4<Float> }
+    private struct View { var clip: simd_float4x4, at: SIMD4<Float>, sun: SIMD4<Float>, back: simd_float4x4, far: SIMD4<Float> }
 
     /// The world of one picture with the station cut open in it.
     func open(_ p: WorldPicture, _ c: any MTLCommandBuffer) -> (picture: any MTLTexture, away: any MTLTexture)? {
@@ -296,7 +298,7 @@ nonisolated struct FilmAxis: Sendable {
         guard let t = targets[id] else { return nil }
         // (its own metres to those round the eye)
         let zero = f.metres(frame.place(.zero), height: walk.top) - f.eye, k = f.metres(frame.place(SIMD2(1000, 0)), height: walk.top).x - f.metres(frame.place(.zero), height: walk.top).x
-        var v = View(clip: f.clip, at: SIMD4(SIMD3<Float>(zero), Float(k / 1000)), sun: SIMD4(p.renderer.context.look.sun, p.renderer.context.look.isDark ? 1 : 0))
+        var v = View(clip: f.clip, at: SIMD4(SIMD3<Float>(zero), Float(k / 1000)), sun: SIMD4(p.renderer.context.look.sun, p.renderer.context.look.isDark ? 1 : 0), back: f.clip.inverse, far: SIMD4(Float(axis.along.x), Float(axis.along.y), Float(walk.fades?[0] ?? 1e6), Float(walk.fades?[1] ?? 2e6)))
         func pass(_ colour: (any MTLTexture)?, _ depth: any MTLTexture, _ body: (any MTLRenderCommandEncoder) -> Void) {
             let d = MTLRenderPassDescriptor()
             if let colour { d.colorAttachments[0].texture = colour; d.colorAttachments[0].loadAction = .clear; d.colorAttachments[0].storeAction = .store }
@@ -326,7 +328,7 @@ nonisolated struct FilmAxis: Sendable {
     private static let source = """
     #include <metal_stdlib>
     using namespace metal;
-    struct View { float4x4 clip; float4 at, sun; };
+    struct View { float4x4 clip; float4 at, sun; float4x4 back; float4 far; };
     struct Out { float4 at [[position]]; float3 p; int tone [[flat]]; };
     vertex Out cutVertex(uint i [[vertex_id]], constant View& v [[buffer(0)]], device const float4* corners [[buffer(1)]]) {
         Out o;
@@ -350,15 +352,20 @@ nonisolated struct FilmAxis: Sendable {
     }
     vertex float4 joinVertex(uint i [[vertex_id]]) { return float4(i == 1 ? 3 : -1, i == 2 ? 3 : -1, 0.5, 1); }
     struct Join { float4 c [[color(0)]]; float z [[depth(any)]]; };
-    fragment Join joinFragment(float4 at [[position]], texture2d<float> picture [[texture(0)]], depth2d<float> away [[texture(1)]], texture2d<float> own [[texture(2)]], depth2d<float> deep [[texture(3)]], depth2d<float> mask [[texture(4)]]) {
+    fragment Join joinFragment(float4 at [[position]], constant View& v [[buffer(0)]], texture2d<float> picture [[texture(0)]], depth2d<float> away [[texture(1)]], texture2d<float> own [[texture(2)]], depth2d<float> deep [[texture(3)]], depth2d<float> mask [[texture(4)]]) {
         uint2 g = uint2(at.xy);
         Join o;
         o.c = float4(picture.read(g).rgb, 1);
         o.z = away.read(g);
         float d = deep.read(g), k = mask.read(g);
         // (rails and platforms count as a little nearer than they are; what is lower than a person on the open part is gone, too)
-        bool isOpen = k > 0 && (o.z <= 0 || 1 / o.z > 1 / k - 3);
+        bool isOpen = k > 0 && (o.z <= 0 || 1 / o.z > 1 / k - 8);
         if (isOpen || d > o.z) { if (d > 0) { o.c = float4(own.read(g).rgb, 1); o.z = d; } }
+        // (behind the platforms nothing is left of the town: the picture is calm where the words stand)
+        float2 xy = at.xy / float2(picture.get_width(), picture.get_height()) * 2 - 1;
+        float4 p = v.back * float4(xy.x, -xy.y, max(o.z, 1e-6), 1);
+        float f = o.z > 0 ? smoothstep(v.far.z, v.far.w, dot(p.xy / p.w - v.at.xy, v.far.xy)) : 1;
+        if (v.far.z < 1e5) { o.c.rgb = mix(o.c.rgb, v.sun.w > 0 ? float3(0.155, 0.16, 0.168) : float3(0.93, 0.94, 0.945), f); if (f > 0.97) o.z = 0; }
         return o;
     }
     """
