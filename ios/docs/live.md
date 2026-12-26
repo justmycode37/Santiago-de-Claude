@@ -48,7 +48,7 @@ all there is to do now; and on a small iPhone the half stays a height of its own
 its foot; where the journey no longer works "Find another way" takes Recenter's place, as the one filled button. A question ("Looks like you're on …") is
 glass under the bar, whatever the sheet shows. Everywhere else the strip says how it goes, and a tap on it leads back.
 
-**Start** goes to where they are at once, however long before the trip: as close as one walks (up to one zoom level further out for the next bend to be seen), tilted, turned to where the
+**Start** goes to where they are at once, however long before the trip: as close as one walks (up to one zoom level further out for the next bend to be seen; chosen once the sheet is at rest, and once more only if it comes to rest clearly lower), tilted, turned to where the
 phone points. While the compass is disturbed (`FollowCam.trusts`) the map is turned the way the trip goes. Until a position comes it goes by the timetable: at the trip's first place before it begins, then along the trip; the location button does not say
 that the map follows (`FollowCamera.isHere`). A move by hand ends it, the location button brings it back.
 

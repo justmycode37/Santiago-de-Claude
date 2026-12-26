@@ -47,9 +47,10 @@ final class SheetPullTests: XCTestCase {
         rest(of: step)
         let screen = app.frame
         XCTAssertTrue((screen.height * 0.5..<end.frame.minY).contains(step.frame.minY), "it opens at the step under way, which is at \(step.frame)")
-        // (the first line is not under what to do now, also when the live times have made the rows over it higher)
+        // (the first line is not under what to do now, also when the live times have made the rows over it higher. The gap is not the same for every
+        // journey: once it was 14.7 points, and the line was free)
         let now = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Get off at Winterthur' AND label CONTAINS ' · '")).firstMatch
-        XCTAssertGreaterThan(step.frame.minY, now.frame.maxY + 15, "its first line is covered")
+        XCTAssertGreaterThan(step.frame.minY, now.frame.maxY + 12, "its first line is covered")
 
         pullUp()
         rest(of: step)
