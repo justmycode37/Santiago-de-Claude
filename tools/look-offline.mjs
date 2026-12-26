@@ -48,7 +48,7 @@ const state = () => {
 };
 const isNew = (s) => s.look === '13' && s.started && s.shell && s.strip && s.styles >= 3 && !s.bare && !!s.words, isOld = (s) => s.look === 'old' && s.started && !s.shell && s.field;
 async function run(size, what) {
-  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'look-offline-')), S = await site(what !== 'first' ? path.resolve(before) : dist), after = what !== 'first', says = `${size}, ${{ first: 'first visit', update: 'updated in place', early: 'updated in place and closed soon' }[what]}`;
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'look-offline-')), S = await site(what === 'update' || what === 'early' ? path.resolve(before) : dist), after = what === 'update' || what === 'early', says = `${size}, ${{ first: 'first visit', lost: 'first visit', update: 'updated in place', early: 'updated in place and closed soon' }[what]}`;
   const ctx = await browser.launchPersistentContext(profile, { ...SIZES[size], executablePath: opt('--exe') || undefined, headless: true, serviceWorkers: 'allow' });
   const visit = async (look, query = '') => {
     const page = await ctx.newPage();
@@ -76,6 +76,7 @@ async function run(size, what) {
       await old.close();
       [S.dir, S.page] = [dist, 'max-age=600'];
     }
+    if (what === 'lost') S.page = 'no-store';
     S.slow = true;
     const first = await visit('13'), s = await first.evaluate(state), w = await first.evaluate(() => window.__w);
     check(isNew(s), `${says}: the new look starts${isNew(s) ? '' : ' ' + JSON.stringify(s)}`);
@@ -85,6 +86,14 @@ async function run(size, what) {
     await first.close();
     S.off = true;
     await ctx.setOffline(true).catch(() => {});
+    if (what === 'lost') { // As after an update whose new worker has not heard from the page: the copy is there (and only there), the new look's files are not
+      const page = await visit('old');
+      await page.evaluate(async () => { const c = await caches.open('santiago-map-code-v1'); for (const k of await c.keys()) if (/look-|frame-/.test(k.url)) await c.delete(k); });
+      await page.close();
+      const next = await visit('13'), now = await next.evaluate(state).catch(() => null), good = !!now && isOld(now);
+      check(good, `${says}, then no connection and the new look's files not kept: the old look, whole${good ? '' : ' ' + JSON.stringify(now)}`);
+      return void (await next.close());
+    }
     if (after) { // Opened again at once, the worker before the update may still be there, which does not know the new styles
       const page = await visit('13'), now = await page.evaluate(state).catch(() => null), good = !!now && (isNew(now) || isOld(now));
       check(good, `${says}, then at once no connection: one look, and all of it${good ? ` (${now.look})` : ' ' + JSON.stringify(now)}`);
@@ -105,6 +114,6 @@ async function run(size, what) {
     fs.rmSync(profile, { recursive: true, force: true });
   }
 }
-await Promise.all(opt('--sizes', 'phone,desktop').split(',').flatMap((size) => [run(size, 'first'), ...(before ? [run(size, 'update'), run(size, 'early')] : [])]));
+await Promise.all(opt('--sizes', 'phone,desktop').split(',').flatMap((size) => [run(size, 'first'), run(size, 'lost'), ...(before ? [run(size, 'update'), run(size, 'early')] : [])]));
 finish(`look-offline ${name}`);
 process.exit();
