@@ -1981,6 +1981,21 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertNil(onboard.state.said)
     }
 
+    /// Asked while a journey is followed, a vehicle's journey would open over that one.
+    func testBeingOnBoardIsAskedOnlyWhereItHelps() {
+        let onboard = OnboardStore(app: app) { [tracking] in tracking!.isTracking }
+        app.location.changed(.authorizedWhenInUse, isPrecise: true)
+        XCTAssertTrue(onboard.available)
+        app.from = AppPlace(id: "b", name: "Bern", coordinate: Town.at(0, 0), kind: .address)
+        XCTAssertFalse(onboard.available, "from elsewhere")
+        app.from = nil
+        list("a", in: 5)
+        tracking.start(journeyID: "a")
+        XCTAssertFalse(onboard.available, "one is followed")
+        tracking.stop()
+        XCTAssertTrue(onboard.available)
+    }
+
     /// "Already on board?" still looks as another journey is opened: that one is not covered, and nothing is said any more.
     func testAnotherJourneyEndsTheLookForTheVehicle() async {
         let onboard = OnboardStore(app: app), key = "trip|2026-12-08"
