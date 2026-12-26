@@ -336,6 +336,8 @@ private nonisolated struct Cutter {
         func foot(_ i: Int32, _ all: inout [Corner]) -> Int32 {
             guard let lean = most[i], simd_length(lean - all[Int(i)].lean) > 0.05 else { return i }
             if let n = own[i] { return n }
+            // (both are as high to the last bit: what is new is rounded otherwise than what lies as it did)
+            all[Int(i)].isChanged = true
             var c = all[Int(i)]
             c.lean = lean
             all.append(c)

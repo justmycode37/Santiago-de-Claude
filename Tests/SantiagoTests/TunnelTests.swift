@@ -445,15 +445,15 @@ struct TunnelTests {
     /// Each edge between two triangles belongs to both, drawn or not, and together they cover the tile once.
     private func isWhole(_ m: LandMesh) -> Bool {
         var edges: [SIMD2<UInt32>: Int] = [:], area = 0.0, first: [SIMD3<UInt16>: UInt32] = [:]
-        // (at the foot of a step there are two points, each with its own light, at the very same place)
+        // (by the place, not the number: at the foot of a step there are two points, each with its own light. All triangles turn the same way, so the two at an edge go along it in opposite directions.)
         let same = m.points.indices.map { i in let p = m.points[i], at = SIMD3(p.x, p.y, p.h); if let n = first[at] { return n }; first[at] = UInt32(i); return UInt32(i) }
         for t in stride(from: 0, to: Int(m.parts[16].first), by: 3) {
             let c = [same[Int(m.triangles[t])], same[Int(m.triangles[t + 1])], same[Int(m.triangles[t + 2])]]
-            for k in 0..<3 { edges[SIMD2(min(c[k], c[(k + 1) % 3]), max(c[k], c[(k + 1) % 3])), default: 0] += 1 }
+            for k in 0..<3 { let (a, b) = (c[k], c[(k + 1) % 3]); if a != b { edges[SIMD2(min(a, b), max(a, b)), default: 0] += a < b ? 1 : -1 } }
             let p = c.map { SIMD2(Double(m.points[Int($0)].x), Double(m.points[Int($0)].y)) }
             area += simd_cross(p[1] - p[0], p[2] - p[0]).z / 2
         }
-        let atTheEdge = edges.filter { $0.value != 2 }.keys.allSatisfy { e in
+        let atTheEdge = edges.filter { $0.value != 0 }.keys.allSatisfy { e in
             let a = m.points[Int(e.x)], b = m.points[Int(e.y)]
             return a.x == b.x && (a.x == 0 || a.x == 32767) || a.y == b.y && (a.y == 0 || a.y == 32767)
         }
@@ -642,7 +642,7 @@ struct TunnelTests {
             let p = v.map { SIMD3(Double($0.x), Double($0.y), Double($0.z)) * m.step + SIMD3(0, 0, m.base) }, n = simd_normalize(simd_cross(p[1] - p[0], p[2] - p[0]))
             for (v, p) in zip(v, p) {
                 let own = simd_normalize(v.face)
-                #expect(abs(simd_dot(own, n)) > 0.995 && away(p + own * 0.3) < away(p) + 0.01, "\(own), \(n)")
+                #expect(abs(simd_dot(own, n)) > 0.995 && away(p + own * 0.3) < away(p) + 0.01, "\(p): \(own), \(n)")
             }
         }
     }
