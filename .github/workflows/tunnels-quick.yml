@@ -13,6 +13,18 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  look:
+    runs-on: ubuntu-latest
+    container: swift:6.2-noble
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - run: apt-get update -qq && apt-get install -yqq zlib1g-dev >/dev/null
+      - name: Dump
+        shell: bash
+        run: set -o pipefail; swift run -c release -Xswiftc -enable-testing Look 2>&1 | grep -v "warning\|^ *|\|^ *[0-9]* |" | tail -40
+      - uses: actions/upload-artifact@v4
+        with: { name: dump, path: out, retention-days: 2 }
   test:
     runs-on: ubuntu-latest
     container: swift:6.2-noble

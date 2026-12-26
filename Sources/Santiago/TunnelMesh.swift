@@ -149,6 +149,9 @@ nonisolated struct TunnelMesh {
 
     // MARK: A tube
 
+    /// Metres a tube's floor goes down at the front.
+    static let sill = 0.8
+
     /// A section of a tube: its middle, what is to its right there, and how far inside it is.
     private struct Section { var p: SIMD3<Double>, right: SIMD3<Double>, along: Double }
 
@@ -191,14 +194,17 @@ nonisolated struct TunnelMesh {
             }
         }
         // What runs in it: each track has its own middle.
-        let lines = h.way.isRail && !tracks.isEmpty ? tracks.sorted() : [0], edge = h.way.isRail ? (h.way == .rail ? 1.75 : 1.3) : max(0.5, half - 0.7)
+        let lines = h.way.isRail && !tracks.isEmpty ? tracks.sorted() : [0], wide = h.way.isRail ? (h.way == .rail ? 1.75 : 1.3) : max(0.5, half - 0.7)
         for (i, t) in lines.enumerated() {
             let from = i == 0 ? -half : (lines[i - 1] + t) / 2, to = i == lines.count - 1 ? half : (t + lines[i + 1]) / 2
             guard to > from + 0.05 else { continue }
             for (a, b) in zip(some, some.dropFirst()) {
-                func corner(_ s: Section, _ v: Double) -> Corner { Corner(p: s.p + s.right * v + up * 0.08, n: up, tone: h.way.rawValue | Self.inside, beside: v - t, edge: edge, high: s.along * faster) }
+                func corner(_ s: Section, _ v: Double) -> Corner { Corner(p: s.p + s.right * v + up * 0.08, n: up, tone: h.way.rawValue | Self.inside, beside: v - t, edge: wide, high: s.along * faster) }
                 add([corner(a, from), corner(a, to), corner(b, to), corner(b, from)])
             }
+            // At the front it goes down, in its own colour: the land before that may lie lower, and one would look through below the floor.
+            func edge(_ v: Double, _ z: Double) -> Corner { Corner(p: some[0].p + some[0].right * v + up * z, n: up, tone: h.way.rawValue | Self.inside, beside: v - t, edge: wide, high: 0) }
+            add([edge(from, -Self.sill), edge(to, -Self.sill), edge(to, 0.08), edge(from, 0.08)])
         }
         // Where it ends, for whoever looks in, it is dark.
         guard !h.isThrough, let end = some.last else { return }

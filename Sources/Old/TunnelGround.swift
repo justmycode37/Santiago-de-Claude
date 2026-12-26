@@ -26,6 +26,32 @@ nonisolated struct TunnelGround: Sendable {
         }
     }
 
+    /// A front on a tile of the map, in that tile's own units: what is painted of a way that goes in ends there, along the front, and not with a round end that would lie on the land behind it.
+    struct Wall: Sendable {
+        /// The middle of the opening, and the way in, across the front.
+        let at: SIMD2<Double>, inward: SIMD2<Double>
+        fileprivate let way: SIMD2<Double>, half: Double, metre: Double
+        /// Metres before a front a way may end whose round end still reaches behind it.
+        static let before = 9.0
+
+        /// Whether a line that ends at a place, and comes from another, ends at this front.
+        func ends(_ tip: SIMD2<Int32>, from last: SIMD2<Int32>) -> Bool {
+            let v = (SIMD2<Double>(tip) - at) / metre, along = simd_dot(v, inward), d = SIMD2<Double>(tip &- last)
+            // (a tile's unit is up to half a metre)
+            return along > -Self.before && along < 0.7 && abs(v.x * inward.y - v.y * inward.x) < half && simd_dot(d, way) > 0.8 * simd_length(d)
+        }
+    }
+
+    /// - Parameter extent: how many units a tile is wide
+    func walls(on tile: TileKey, _ extent: Int) -> [Wall] {
+        let n = Double(1 << Int(tile.level)), wide = Double(extent)
+        return doors.map { d in
+            let c = SIMD2(d.frame.x + d.middle.x * d.frame.metre, d.frame.y - d.middle.y * d.frame.metre)
+            // (down the page is south)
+            return Wall(at: (c * n - SIMD2(Double(tile.x), Double(tile.y))) * wide, inward: SIMD2(-d.right.y, -d.right.x), way: SIMD2(d.way.x, -d.way.y), half: d.half, metre: d.frame.metre * n * wide)
+        }
+    }
+
     /// What of a line that goes through a front is asked for.
     enum Part { case tunnelBefore, tunnelBehind, wayBehind }
 

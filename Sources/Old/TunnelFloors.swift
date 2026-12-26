@@ -8,6 +8,8 @@ nonisolated struct TunnelFloors: Sendable {
     /// A straight piece of a floor: where it begins and where it leads, metres round the country's middle; how long, how high and how steep it is, and how far beside its middle one is still in it.
     private struct Piece: Sendable { var from: SIMD2<Double>, along: SIMD2<Double>, long: Double, sea: Double, rise: Double, half: Double, way: TunnelFile.Way }
     private var cells: [SIMD2<Int32>: [Piece]] = [:]
+    /// The ways that go over them nearly along them (without a height; `half`: how far beside one is still on it).
+    private var over: [SIMD2<Int32>: [Piece]] = [:]
     /// An end of a long tunnel, and which way it goes in there.
     private struct Mouth: Sendable { var at: SIMD2<Double>, inward: SIMD2<Double>, passage: Int, isLast: Bool }
     private var mouths: [SIMD2<Int32>: [Mouth]] = [:]
@@ -44,8 +46,12 @@ nonisolated struct TunnelFloors: Sendable {
                 other = (j, away)
             } } }
             guard let other else { continue }
-            for (a, b) in zip(h.line, h.line.dropFirst()) { add(a, b, h.half, h.way) }
-            if i < other.i { add(e, some[other.i].line[some[other.i].line.count - 1], h.half, h.way) }
+            for (a, b) in zip(h.line, h.line.dropFirst()) { Self.add(a, b, h.half, h.way, to: &cells) }
+            if i < other.i { Self.add(e, some[other.i].line[some[other.i].line.count - 1], h.half, h.way, to: &cells) }
+        }
+        for o in file.overs {
+            let line = file.overPlaces[o.places].map { q in Self.frame.metres(CLLocationCoordinate2D(latitude: Double(q.y) / 4e6, longitude: Double(q.x) / 4e6)) }
+            for (a, b) in zip(line, line.dropFirst()) { Self.add(SIMD3(a.x, a.y, 0), SIMD3(b.x, b.y, 0), Self.room + 4, o.way, to: &over) }
         }
         for p in file.passages {
             let line = file.places[p.places].map { q in
@@ -70,10 +76,10 @@ nonisolated struct TunnelFloors: Sendable {
         let k = max(1, run.firstIndex { $0 >= s } ?? run.count - 1), l = run[k] - run[k - 1]
         return line[k - 1] + (line[k] - line[k - 1]) * (l > 0 ? min(1, max(0, (s - run[k - 1]) / l)) : 0)
     }
-    private mutating func add(_ a: SIMD3<Double>, _ b: SIMD3<Double>, _ half: Double, _ way: TunnelFile.Way) {
+    private static func add(_ a: SIMD3<Double>, _ b: SIMD3<Double>, _ half: Double, _ way: TunnelFile.Way, to cells: inout [SIMD2<Int32>: [Piece]]) {
         let p = SIMD2(a.x, a.y), q = SIMD2(b.x, b.y), long = simd_distance(p, q)
         guard long > 0.05 else { return }
-        let low = Self.square(simd_min(p, q) - half), high = Self.square(simd_max(p, q) + half), piece = Piece(from: p, along: (q - p) / long, long: long, sea: a.z, rise: (b.z - a.z) / long, half: half, way: way)
+        let low = square(simd_min(p, q) - half), high = square(simd_max(p, q) + half), piece = Piece(from: p, along: (q - p) / long, long: long, sea: a.z, rise: (b.z - a.z) / long, half: half, way: way)
         for x in low.x...high.x { for y in low.y...high.y { cells[SIMD2(x, y), default: []].append(piece) } }
     }
     private static func square(_ p: SIMD2<Double>) -> SIMD2<Int32> { SIMD2(Int32((p.x / cell).rounded(.down)), Int32((p.y / cell).rounded(.down))) }
@@ -133,21 +139,35 @@ nonisolated struct TunnelFloors: Sendable {
         return out
     }
 
-    /// The one whose middle is nearest.
+    /// Metres it counts as beside a way, for each radian one goes another way than that. (A railway may cross over another at 10°, 200 m long: where they cross only the direction tells which one is on.)
+    static let turn = 15.0
+
+    /// The floor one is on here: the nearest, by place and by direction; nil: there is none, or a way that goes over it nearly along it is nearer still.
     func floor(at c: CLLocationCoordinate2D, toward: SIMD2<Double>, on way: WorldWay) -> Double? {
-        var best: (sea: Double, beside: Double)?
-        each(at: c, toward: toward, { way.goes(in: $0) }) { sea, beside in if beside < best?.beside ?? .infinity { best = (sea, beside) } }
-        return best?.sea
+        let long = simd_length(toward), p = Self.frame.metres(c), square = Self.square(p)
+        guard long > 0, let near = cells[square] else { return nil }
+        /// How far one is from being on it; and how far along it one is. `more`: metres beyond its ends.
+        func away(_ f: Piece, more: Double) -> (metres: Double, along: Double)? {
+            guard way.goes(in: f.way) else { return nil }
+            let v = p - f.from, s = simd_dot(v, f.along), straight = abs(simd_dot(toward, f.along)) / long, beside = abs(v.x * f.along.y - v.y * f.along.x)
+            guard s >= -more, s <= f.long + more, straight > 0.85, beside < f.half else { return nil }
+            // (on foot one is on the path rather than on the road that lies under it)
+            return (beside + Self.turn * acos(min(1, straight)) - (way == .path && f.way == .path ? 1 : 0), s)
+        }
+        var best: (sea: Double, away: Double)?
+        for f in near { if let a = away(f, more: 0), a.metres < best?.away ?? .infinity { best = (f.sea + f.rise * a.along, a.metres) } }
+        guard let best, over[square]?.contains(where: { away($0, more: 1).map { $0.metres < best.away } ?? false }) != true else { return nil }
+        return best.sea
     }
 }
 
 nonisolated extension WorldWay {
-    /// Whether it goes where a tunnel for that is. (On foot one goes along roads, too.)
+    /// Whether it goes where a tunnel for that is. (On foot one goes along roads, too, but no motorway.)
     func goes(in t: TunnelFile.Way) -> Bool {
         switch self {
         case .rail: t.isRail
         case .road: !t.isRail && t != .path
-        case .path: !t.isRail
+        case .path: !t.isRail && t != .motorway
         case .rope: false
         }
     }

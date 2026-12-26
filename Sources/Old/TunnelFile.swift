@@ -78,15 +78,23 @@ nonisolated struct TunnelFile: Sendable {
     /// A long tunnel of a road, from one mouth to the other: for who goes through it.
     struct Passage: Sendable { var way: Way, places: Range<Int> }
 
+    /// A way that goes over a short tunnel's or an underpass's floor nearly along it, as far as it does: who is on it is not on the floor.
+    struct Over: Sendable { var way: Way, places: Range<Int> }
+
+    private(set) var overs: [Over] = []
+    /// Of those: quarters of a millionth of a degree, east and north.
+    private(set) var overPlaces: [SIMD2<Int32>] = []
     private(set) var passages: [Passage] = []
     /// Of the passages: quarters of a millionth of a degree, east and north, and centimetres above the sea.
     private(set) var places: [SIMD3<Int32>] = []
     private(set) var roofs: [Roof] = [], corners: [Corner] = []
     private(set) var fronts: [Front] = [], wings: [Wing] = [], holes: [Hole] = [], tracks: [Double] = [], points: [SIMD3<Double>] = []
+    /// Whether nothing but underpasses goes in there.
+    func isUnderpass(_ f: Front) -> Bool { holes[f.holes].allSatisfy(\.isUnderpass) }
     /// Another number for another file: what was made with it is made again.
     let fingerprint: UInt64
 
-    static let version = 3
+    static let version = 4
     /// Metres anything of a front may be away from its middle.
     private static let reach = 280.0
 
@@ -94,7 +102,7 @@ nonisolated struct TunnelFile: Sendable {
     init?(_ file: Data) {
         guard file.count > 12, file.starts(with: Array("SNTN".utf8)) else { return nil }
         let head = file.withUnsafeBytes { (Int(UInt32(littleEndian: $0.loadUnaligned(fromByteOffset: 4, as: UInt32.self))), Int(UInt32(littleEndian: $0.loadUnaligned(fromByteOffset: 8, as: UInt32.self)))) }
-        guard head.0 == Self.version, head.1 > 40, head.1 < 32 << 20, let raw = try? (file.subdata(in: file.startIndex + 12..<file.endIndex) as NSData).decompressed(using: .zlib) as Data, raw.count == head.1 else { return nil }
+        guard head.0 == Self.version, head.1 > 48, head.1 < 32 << 20, let raw = try? (file.subdata(in: file.startIndex + 12..<file.endIndex) as NSData).decompressed(using: .zlib) as Data, raw.count == head.1 else { return nil }
         fingerprint = Self.fingerprint(of: file)
         guard raw.withUnsafeBytes({ read(Columns($0)) }) else { return nil }
     }
@@ -142,7 +150,7 @@ nonisolated struct TunnelFile: Sendable {
 
     private mutating func read(_ from: Columns) -> Bool {
         var c = from
-        let n = (0..<10).map { _ in c.word() }
+        let n = (0..<12).map { _ in c.word() }
         guard !c.isBroken, n[0] > 0, n.allSatisfy({ $0 < 1 << 20 }) else { return false }
         let lon = c.next(n[0], folded: true), lat = c.next(n[0], folded: true), sea = c.next(n[0], folded: true)
         let turn = c.next(n[0]), top = c.next(n[0]), left = c.next(n[0]), leftUp = c.next(n[0]), right = c.next(n[0]), rightUp = c.next(n[0]), fill = c.next(n[0]), parts = c.next(n[0])
@@ -151,7 +159,7 @@ nonisolated struct TunnelFile: Sendable {
         let beside = c.next(n[3], folded: true), way = c.next(n[4] * 2, folded: true), wayUp = c.next(n[4], folded: true)
         let roof = Roofs(lon: c.next(n[5], folded: true), lat: c.next(n[5], folded: true), sea: c.next(n[5], folded: true), kind: c.next(n[5]), high: c.next(n[5]), many: c.next(n[5]), ways: c.next(n[7], folded: true),
                          at: c.next(n[6] * 4, folded: true), floor: c.next(n[6], folded: true), way: c.next(n[6]), up: c.next(n[6] * 2))
-        let through = c.next(n[8]), throughAt = c.next(n[9] * 2, folded: true), throughUp = c.next(n[9], folded: true)
+        let through = c.next(n[8]), throughAt = c.next(n[9] * 2, folded: true), throughUp = c.next(n[9], folded: true), over = c.next(n[10]), overAt = c.next(n[11] * 2, folded: true)
         guard c.isAtTheEnd else { return false }
 
         // (a damaged file may well unpack: what no tunnel can have is not calculated with)
@@ -169,10 +177,12 @@ nonisolated struct TunnelFile: Sendable {
         for i in 0..<n[2] {
             let t = many[i] & 7, k = many[i] >> 3
             guard let w = Way(rawValue: UInt8(kind[i] & 7)), kind[i] < 256, (100...3000).contains(wide[i]), (150...1500).contains(high[i]), (5...2400).contains(deep[i]), earth[i] <= 400, k > 1, track + t <= n[3], point + k <= n[4] else { return false }
-            var at = SIMD3<Double>.zero
+            var at = SIMD3<Double>.zero, was = SIMD2<Double>.zero
             for j in point..<point + k {
-                let step = SIMD3(metres(way[j * 2]), metres(way[j * 2 + 1]), metres(wayUp[j]))
-                guard j == point || simd_length(SIMD2(step.x, step.y)) > 0.02 else { return false }
+                let step = SIMD3(metres(way[j * 2]), metres(way[j * 2 + 1]), metres(wayUp[j])), flat = SIMD2(step.x, step.y)
+                // (no line stands still or doubles back: what is built along it needs a direction everywhere)
+                guard j == point || simd_length(flat) > 0.02 && simd_dot(flat, was) >= 0 else { return false }
+                was = j == point ? .zero : flat
                 at += step
                 guard isNear(at) else { return false }
                 points.append(at)
@@ -194,7 +204,7 @@ nonisolated struct TunnelFile: Sendable {
                                 rightEnd: metres(right[i]), rightUp: metres(rightUp[i]), fill: Double(fill[i]) / 10, wings: wing..<wing + w, holes: hole..<hole + h))
             (wing, hole) = (wing + w, hole + h)
         }
-        return wing == n[1] && hole == n[2] && track == n[3] && point == n[4] && read(roof) && read(through, throughAt, throughUp)
+        return wing == n[1] && hole == n[2] && track == n[3] && point == n[4] && read(roof) && read(through, throughAt, throughUp) && read(over, overAt)
     }
 
     private mutating func read(_ through: [Int], _ at: [Int], _ up: [Int]) -> Bool {
@@ -213,6 +223,22 @@ nonisolated struct TunnelFile: Sendable {
         return i == up.count
     }
 
+    private mutating func read(_ over: [Int], _ at: [Int]) -> Bool {
+        var p = SIMD2<Int>.zero, i = 0
+        for t in over {
+            guard let way = Way(rawValue: UInt8(t & 7)), t >> 3 > 1, i + (t >> 3) <= at.count / 2 else { return false }
+            let all = i..<i + (t >> 3)
+            for j in all {
+                p = SIMD2(p.x &+ at[j * 2], p.y &+ at[j * 2 + 1])
+                guard Self.isInTheCountry(SIMD3(p.x, p.y, 100_000)) else { return false }
+                overPlaces.append(SIMD2(Int32(p.x), Int32(p.y)))
+            }
+            overs.append(Over(way: way, places: all))
+            i = all.upperBound
+        }
+        return i == at.count / 2
+    }
+
     /// The columns of the galleries.
     private struct Roofs { var lon: [Int], lat: [Int], sea: [Int], kind: [Int], high: [Int], many: [Int], ways: [Int], at: [Int], floor: [Int], way: [Int], up: [Int] }
     private mutating func read(_ c: Roofs) -> Bool {
@@ -225,15 +251,20 @@ nonisolated struct TunnelFile: Sendable {
                   (200...1200).contains(c.high[i]), many > 1, corner + many <= c.way.count, way + ways <= c.ways.count else { return false }
             let beside = c.ways[way..<way + ways].map(metres)
             guard beside.allSatisfy({ abs($0) < 20 }) else { return false }
-            var p = SIMD4<Double>.zero, floor = 0.0
+            var p = SIMD4<Double>.zero, floor = 0.0, before = SIMD2<Double>.zero
             for j in corner..<corner + many {
                 let was = p
                 p += SIMD4(metres(c.at[j * 4]), metres(c.at[j * 4 + 1]), metres(c.at[j * 4 + 2]), metres(c.at[j * 4 + 3]))
                 floor += metres(c.floor[j])
                 let e = Corner(left: SIMD2(p.x, p.y), right: SIMD2(p.z, p.w), floor: floor, way: metres(c.way[j]), leftUp: metres(c.up[j * 2]), rightUp: metres(c.up[j * 2 + 1])), wide = simd_distance(e.left, e.right)
                 guard simd_reduce_max(simd_abs(p)) < Self.reach, abs(floor) < 100, (2...45).contains(wide), e.way < wide, (200...4000).contains(c.up[j * 2]), (200...4000).contains(c.up[j * 2 + 1]) else { return false }
-                // (each a step further than the one before, on the middle at least)
-                if j > corner, simd_distance((SIMD2(was.x, was.y) + SIMD2(was.z, was.w)) / 2, e.middle) < 0.05 { return false }
+                // (each a step further than the one before, on the middle and on both edges; it does not double back, and lies across the way: a piece between two that lie along it would have no face)
+                if j > corner {
+                    let (left, right) = (SIMD2(was.x, was.y), SIMD2(was.z, was.w)), go = e.middle - (left + right) / 2, long = simd_length(go)
+                    func isAcross(_ d: SIMD2<Double>) -> Bool { abs(go.x * d.y - go.y * d.x) > 0.2 * long * simd_length(d) }
+                    guard long > 0.05, simd_distance(left, e.left) > 0.005, simd_distance(right, e.right) > 0.005, simd_dot(go, before) >= 0, isAcross(right - left), isAcross(e.right - e.left), simd_dot(right - left, e.right - e.left) > 0 else { return false }
+                    before = go
+                }
                 corners.append(e)
             }
             roofs.append(Roof(way: w, at: SIMD2(Int32(at.x), Int32(at.y)), sea: metres(at.z), isOpenLeft: k & 8 != 0, isOpenRight: k & 16 != 0, first: first, last: last, high: metres(c.high[i]), ways: [0] + beside, corners: corner..<corner + many))
@@ -268,8 +299,18 @@ nonisolated struct TunnelIndex: Sendable {
         var fronts: [Int32] = [], roofs: [Int32] = []
         /// Metres above the sea.
         var low = Double.infinity, high = -Double.infinity
+
+        /// Where the tunnels' fronts are, and the galleries and underpasses, for which the land opens only on finer tiles: on Mercator's square, and on the earth.
+        fileprivate(set) var plain: [(at: SIMD2<Double>, place: CLLocationCoordinate2D)] = [], others: [(at: SIMD2<Double>, place: CLLocationCoordinate2D)] = []
+        /// The nearest of each to a point of Mercator's square.
+        func nearest(to p: SIMD2<Double>) -> (front: CLLocationCoordinate2D?, other: CLLocationCoordinate2D?) {
+            func one(_ some: [(at: SIMD2<Double>, place: CLLocationCoordinate2D)]) -> CLLocationCoordinate2D? { some.min { simd_distance_squared($0.at, p) < simd_distance_squared($1.at, p) }?.place }
+            return (one(plain), one(others))
+        }
     }
     private(set) var cells: [TileKey: Cell] = [:]
+    /// Metres something of a front or a gallery may be beside the square its middle is in: a tube that stands free, or half a piece of a gallery.
+    static let beside = 122.0
     private var near: [SIMD2<Int32>: [Int32]] = [:], nearRoofs: [SIMD2<Int32>: [Int32]] = [:]
     let floors: TunnelFloors
 
@@ -278,13 +319,14 @@ nonisolated struct TunnelIndex: Sendable {
 
     init(_ file: TunnelFile) {
         (self.file, floors) = (file, TunnelFloors(file))
-        for (i, f) in file.fronts.enumerated() { put(f.place, f.sea, \.near) { $0.fronts.append(Int32(i)); return Int32(i) } }
-        for (i, r) in file.roofs.enumerated() { put(r.place, r.sea, \.nearRoofs) { $0.roofs.append(Int32(i)); return Int32(i) } }
+        for (i, f) in file.fronts.enumerated() { put(f.place, f.sea, \.near, file.isUnderpass(f) ? \.others : \.plain) { $0.fronts.append(Int32(i)); return Int32(i) } }
+        for (i, r) in file.roofs.enumerated() { put(r.place, r.sea, \.nearRoofs, \.others) { $0.roofs.append(Int32(i)); return Int32(i) } }
     }
-    private mutating func put(_ place: CLLocationCoordinate2D, _ sea: Double, _ to: WritableKeyPath<TunnelIndex, [SIMD2<Int32>: [Int32]]>, _ add: (inout Cell) -> Int32) {
+    private mutating func put(_ place: CLLocationCoordinate2D, _ sea: Double, _ to: WritableKeyPath<TunnelIndex, [SIMD2<Int32>: [Int32]]>, _ kind: WritableKeyPath<Cell, [(at: SIMD2<Double>, place: CLLocationCoordinate2D)]>, _ add: (inout Cell) -> Int32) {
         let p = SIMD2(LocalFrame.x(place.longitude), LocalFrame.y(place.latitude)), n = Double(1 << Self.level), k = TileKey(Self.level, Int(p.x * n), Int(p.y * n)), fine = Double(1 << Self.fine)
         var c = cells[k] ?? Cell()
         let i = add(&c)
+        c[keyPath: kind].append((p, place))
         (c.low, c.high) = (min(c.low, sea - 40), max(c.high, sea + 40))
         cells[k] = c
         self[keyPath: to][SIMD2(Int32(p.x * fine), Int32(p.y * fine)), default: []].append(i)
