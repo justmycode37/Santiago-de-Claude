@@ -16,8 +16,8 @@ final class MapWarmUp {
 
     static var isDue: Bool { UserDefaults.standard.string(forKey: key) != version }
 
-    /// As sharp as the map itself: MapLibre has the screen's scale written into its programs, and iOS keeps each by all it was made with.
-    static var scale: CGFloat { max(1, UITraitCollection.current.displayScale) }
+    /// As sharp as the map itself, which MapLibre draws at the screen's own scale: it has that number written into its programs, and iOS keeps each by all it was made with.
+    static var scale: CGFloat { UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.screen.nativeScale }.max() ?? 3 }
 
     func run(_ style: MapStyle, round c: CLLocationCoordinate2D) async {
         // (its pictures fetch tiles nobody has asked for: not with little data to use)

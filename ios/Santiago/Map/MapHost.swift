@@ -109,6 +109,9 @@ final class MapHost: NSObject {
     /// (asked in a task)
     private var goesOn: Bool { !Task.isCancelled && !isClosed && !model.isBehind }
 
+    /// Something of the map is still to be made by itself.
+    var isUnderWay: Bool { steps != nil || ahead != nil }
+
     private func giveStyle() {
         guard !hasStyle else { return }
         (hasStyle, isDrawn) = (true, false)

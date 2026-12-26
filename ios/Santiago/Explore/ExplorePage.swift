@@ -52,7 +52,8 @@ struct ExplorePage: View {
             .overlay(alignment: .bottom) { FootShade(strip: app.stripHeight) }
             .task(id: whole) { await gallery.warm(CGSize(width: whole.width, height: coverHeight(whole)), scale: scale) }
         }
-        .onChange(of: isShown) { if isShown { gallery.retry() } else { store.leave() } }
+        // (it may only be made as it is opened)
+        .onChange(of: isShown, initial: true) { was, now in if now { gallery.retry() } else if was { store.leave() } }
         .task(id: watch) { await keepUpToDate() }
         .task(id: [isShown, app.location.isAuthorized]) { if isShown { await app.location.keepFixGood(for: "explore") } }
     }

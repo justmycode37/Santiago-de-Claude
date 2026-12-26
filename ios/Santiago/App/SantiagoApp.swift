@@ -10,7 +10,7 @@ struct SantiagoApp: App {
     init() {
         // (read beside the main thread; whoever needs one of them before waits for it)
         Task.detached(priority: .userInitiated) { _ = LineColors.bundled }
-        Task.detached(priority: .utility) { _ = Shelter.bundled } // (nothing of the first picture does)
+        Task.detached(priority: .userInitiated) { _ = Shelter.bundled }
         // (the group's too: what the widgets have must not be written over either)
         start = WhenUnlocked(AllUnlocked([FirstUnlock.own] + [OutsideStore.shared.lock].compactMap(\.self)), isUnlocked: {
             let app = UIApplication.shared

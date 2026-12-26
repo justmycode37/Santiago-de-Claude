@@ -127,7 +127,9 @@ private struct MadeAhead: ViewModifier {
 
     private func make() async {
         guard (try? await Task.sleep(for: .milliseconds(40))) != nil else { return }
-        if !hasMap, isMapMadeAhead {
+        // (in Low Power Mode, or on a hot phone, the page has the start for itself a little longer)
+        if !hasMap, MapModel.isSparing { await calm(15) }
+        if !hasMap, !Task.isCancelled {
             let map = app.map, zoom = map.start.zoom
             // (its programs come first, on a thread of their own: Now needs none of this one for them)
             if !MapWarmUp.prepare(map.style == .satellite ? .satellite : .light, zoom: zoom, pitch: map.in3D ? MapTilt().pitch(at: zoom) : 0) { await calm(2) }
@@ -137,13 +139,6 @@ private struct MadeAhead: ViewModifier {
         guard !hasExplore, (try? await Task.sleep(for: .seconds(3))) != nil else { return }
         await calm(6)
         if !Task.isCancelled { hasExplore = true }
-    }
-
-    private var isMapMadeAhead: Bool {
-        #if DEBUG
-        if DebugScene.requested != nil { return true } // (some look at what the map does behind Now)
-        #endif
-        return app.map.isMadeAhead()
     }
 
     /// Goes on once nobody has dragged a page, typed or had the menu open for so many tenths of a second, after 12 s at the latest.

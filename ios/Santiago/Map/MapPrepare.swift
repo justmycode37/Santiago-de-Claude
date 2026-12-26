@@ -5,6 +5,7 @@ import UIKit
 extension MapWarmUp {
     /// The first map cannot show anything without them. On a new installation they are made while another page is on show, by one small picture of the ground's
     /// own layers with nothing to fetch (`MapStyle.toPrepare`). The map behind that page waits for it (`MapHost.makeInSteps`); one that is asked for does not.
+    /// - Parameter style: the drawn map's light one has all that the dark one has, too
     /// - Returns: whether they are being made now
     static func prepare(_ style: MapStyle, zoom: Double, pitch: Double) -> Bool {
         #if DEBUG
@@ -12,7 +13,7 @@ extension MapWarmUp {
         if UserDefaults.standard.string(forKey: "santiago.prepares") == "NO" { return false }
         #endif
         if isPreparing { return true }
-        guard isDue, UserDefaults.standard.string(forKey: preparedKey) != version, !MapModel.isSparing, let url = style.url else { return false }
+        guard isDue, UserDefaults.standard.string(forKey: preparedKey) != version, let url = style.url else { return false }
         isPreparing = true
         Task {
             defer { isPreparing = false }

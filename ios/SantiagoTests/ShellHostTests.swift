@@ -440,6 +440,53 @@ final class ShellHostTests: XCTestCase {
         XCTAssertTrue(map() === made && app.map.isCovered)
     }
 
+    private func shell(_ app: AppModel) throws -> UIWindow {
+        let window = UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first))
+        window.rootViewController = UIHostingController(rootView: RootView().environment(app).environment(app.settings).environment(app.location)
+            .environment(SearchStore()).environment(app.journeys).outdoorStores(app).addonStores(app).liveStores(LiveServices(app: app)).environment(\.scenePhase, .active))
+        window.isHidden = false
+        window.layoutIfNeeded()
+        return window
+    }
+
+    /// Whoever has the app open on Now has the map made behind it, and then Explore, without looking at either of them.
+    func testTheMapAndExploreAreMadeBehindNow() async throws {
+        let app = AppModel(kante: KanteClient(baseURL: nil)), window = try shell(app)
+        defer { window.isHidden = true }
+        func hasMap(_ v: UIView) -> Bool { v is MapCanvasView || v.subviews.contains(where: hasMap) }
+        func stacks(_ c: UIViewController?) -> Int { c.map { ($0 is UINavigationController ? 1 : 0) + $0.children.map(stacks).reduce(0, +) } ?? 0 }
+        // (Now and Explore have a navigation each; the map's is in a sheet, which is there only on the map)
+        XCTAssertTrue(!hasMap(window) && stacks(window.rootViewController) == 1, "the first picture is Now's alone")
+        for _ in 0..<1000 where !hasMap(window) { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertTrue(hasMap(window))
+        for _ in 0..<1500 where stacks(window.rootViewController) < 2 { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(stacks(window.rootViewController), 2)
+        XCTAssertTrue(app.page == .now && app.map.isAway && !app.map.wasLookedAt)
+    }
+
+    /// Something was opened on Explore before there is an Explore: it is there as it is made.
+    func testWhatIsOpenedOnExploreIsThereAsItIsMade() async throws {
+        VoiceOverTree.read(true)
+        defer { VoiceOverTree.read(false) }
+        let app = AppModel(kante: KanteClient(baseURL: nil)), window = try shell(app)
+        defer { window.isHidden = true }
+        app.show(.explore)
+        app.open(.addons)
+        var found: Set<VoiceOverTree.Part> = []
+        for _ in 0..<100 where found != [.opened] {
+            try await Task.sleep(for: .milliseconds(100))
+            found = VoiceOverTree.parts(in: window)
+        }
+        XCTAssertEqual(found, [.opened])
+        XCTAssertEqual(app.paths[.explore], [.addons])
+        app.paths[.explore] = []
+        for _ in 0..<100 where found != [.explore] {
+            try await Task.sleep(for: .milliseconds(100))
+            found = VoiceOverTree.parts(in: window)
+        }
+        XCTAssertEqual(found, [.explore], "and Explore itself below it")
+    }
+
     /// VoiceOver finds the page in front, and the menu only while it is open.
     func testOnlyWhatIsInFrontIsThereForVoiceOver() async throws {
         VoiceOverTree.read(true)

@@ -203,24 +203,20 @@ final class MapModel {
     }
     @ObservationIgnored private lazy var ahead = WorldAhead.last(in: defaults)
     /// The app is in front. (iOS also starts it in the background, for a button or a notice: that is no start without a look at the map.)
-    private func begins() {
-        guard !hasBegun else { return }
+    /// - Returns: whether it was not until now
+    @discardableResult private func begins() -> Bool {
+        guard !hasBegun else { return false }
         hasBegun = true
         ahead.start(build: WorldDiary.app)
         ahead.keep(in: defaults)
+        return true
     }
     @ObservationIgnored private var hasBegun = false
     /// Somebody has looked at the map since the app was started.
     @ObservationIgnored private(set) var wasLookedAt = false
     /// In this start, or in the one before.
     var usesMap: Bool { wasLookedAt || hasBegun && ahead.wasUsed }
-    /// Whether the map is made behind the first page before anybody opens it; asked with the app in front. Not for who never opens it, and with Low Power Mode or a hot
-    /// phone only for who did the last time.
-    func isMadeAhead() -> Bool {
-        begins()
-        return usesMap || ahead.may(isSparing: Self.isSparing)
-    }
-    /// (what is only made ahead waits then)
+    /// Low Power Mode is on, or the phone is hot: 3D is not made ahead, and the map itself a little later (`MadeAhead`).
     static var isSparing: Bool {
         let p = ProcessInfo.processInfo
         return p.isLowPowerModeEnabled || p.thermalState == .serious || p.thermalState == .critical
@@ -229,11 +225,9 @@ final class MapModel {
     /// Whether 3D is made before anybody looks at the map; asked with the app in front. Again after the app was in the background only for who has looked at the map,
     /// or who uses it when the background came before it was done: not at each return.
     func mayMake3DAhead() -> Bool {
-        begins()
-        defer { wasAsked = true }
-        return ahead.may(isSparing: Self.isSparing) && (!wasAsked || wasLookedAt || usesMap && !wasMadeAhead)
+        let isFirst = begins()
+        return ahead.may(isSparing: Self.isSparing) && (isFirst || wasLookedAt || usesMap && !wasMadeAhead)
     }
-    @ObservationIgnored private var wasAsked = false
     /// (Before `begins` the mark is still the last start's, which is to be read first: the map is laid out, and may even fall asleep, before anything is made.)
     func makes3DAhead(_ now: Bool) { if hasBegun, ahead.making(now) { ahead.keep(in: defaults) } }
     func made3DAhead() {

@@ -18,6 +18,24 @@ import Testing
         }
     }
 
+    /// The light ground is prepared for both: MapLibre makes a program for each set of properties that go by what is drawn, and the dark one has no set of its own.
+    @Test func theDarkGroundNeedsNoPictureOfItsOwn() throws {
+        func sets(_ style: MapStyle) throws -> Set<String> {
+            let url = try #require(style.url), all = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any]), layers = try #require(all["layers"] as? [[String: Any]])
+            return Set(layers.map { l in
+                let looks = (l["paint"] as? [String: Any] ?? [:]).merging(l["layout"] as? [String: Any] ?? [:]) { a, _ in a }
+                let own = looks.filter { _, v in
+                    guard v is [Any] || v is [String: Any], let d = try? JSONSerialization.data(withJSONObject: v) else { return false }
+                    let text = String(decoding: d, as: UTF8.self)
+                    return ["\"get\"", "\"has\"", "\"property\"", "geometry-type"].contains { text.contains($0) }
+                }
+                return "\(l["type"] as? String ?? "") \(own.keys.sorted())"
+            })
+        }
+        let light = try sets(.light), dark = try sets(.dark)
+        #expect(!dark.isEmpty && dark.isSubset(of: light), "\(dark.subtracting(light))")
+    }
+
     /// MapLibre comes to an end with it, without a network. (It is not cancelled, and the map behind Now waits for it.)
     @Test func thePreparedPictureIsDrawn() async throws {
         let ground = try #require(MapStyle.light.url), file = await MapWarmUp.written(ground), land = try #require(file)

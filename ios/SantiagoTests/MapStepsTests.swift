@@ -61,13 +61,11 @@ import UIKit
         let (host, worlds) = made(true)
         if !isBehindAPage { model.isAway = false }
         host.wentBehind()
-        try? await Task.sleep(for: .milliseconds(300))
-        #expect(worlds.n == 0)
+        #expect(!host.isUnderWay && worlds.n == 0)
         // (iOS says so twice)
         host.cameBack()
         host.cameBack()
         #expect(await until { worlds.n == 1 } && !host.view.map.isHidden)
-        try? await Task.sleep(for: .milliseconds(600))
-        #expect(worlds.n == 1)
+        #expect(!host.isUnderWay && worlds.n == 1)
     }
 }

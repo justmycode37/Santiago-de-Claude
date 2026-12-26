@@ -156,8 +156,7 @@ final class NowStore {
                 let id = c.id
                 group.addTask { [engine, shelter] in
                     do {
-                        // (a card does not say what is under a roof)
-                        let r = try await trip.plan(engine, shelter: less ? shelter() : .empty).result
+                        let r = try await trip.plan(engine, shelter: shelter()).result
                         return (id, .success(((r?.list ?? []) + (r?.walk.map { [$0] } ?? [])).compactMap { NowOption(JourneyTimeline($0, destination: "")) }))
                     } catch { return (id, .failure(error)) }
                 }
