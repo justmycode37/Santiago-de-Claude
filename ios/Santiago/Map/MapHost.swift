@@ -303,6 +303,8 @@ final class MapHost: NSObject {
     var debugHeld = false
     func debugLean() { lean() }
     func debugTilted() { tilted() }
+    /// As if fingers had left it so at a zoom: a scene that is looked at from low down stays there, up to what the map tilts at all.
+    func debugTilt(_ pitch: Double, at zoom: Double) { tilt = MapTilt.left(with: min(pitch, MapZoom.pitch), at: zoom) ?? MapTilt() }
     #endif
 
     /// With Reduce Motion only what follows something glides, and only as far as that moves: how the map lies changes at once, or the land
