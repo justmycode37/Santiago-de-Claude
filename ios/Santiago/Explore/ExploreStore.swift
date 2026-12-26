@@ -22,6 +22,8 @@ final class ExploreStore {
         var options = 0
         /// The day trips that have a photo for that day, as far as one knows by now; nil: that does not matter.
         var pictured: ((Date) -> Set<String>)?
+        /// Everything that has a photo of its very own on that day; nil: that does not matter.
+        var own: ((Date) -> Set<String>)?
     }
 
     private(set) var data = ExploreData()
@@ -31,23 +33,29 @@ final class ExploreStore {
     /// (With four photos there is a guest only while one looks at it, see `reviewGuest`: the fourth photo waits.)
     var cover: [Suggestion] {
         let list = withPhoto
-        guard !list.isEmpty, let plain = plain.first(where: { $0.id == guest }), Self.isPromised(plain), !list.contains(where: { $0.id == plain.id }) else { return list }
+        guard !list.isEmpty, let plain = below.first(where: { $0.id == guest }), Self.isPromised(plain), !list.contains(where: { $0.id == plain.id }) else { return list }
         return list.prefix(ExploreQuestion.most - 1) + [plain]
     }
     private var withPhoto: [Suggestion] {
         guard ofToday.count <= Self.fewToday else { return ofToday }
         return ofToday + ofTomorrow.filter { s in !ofToday.contains { $0.id == s.id } }.prefix(ExploreQuestion.most - ofToday.count)
     }
-    /// Those without a photo that are not on the cover, further down.
+    /// What is not on the cover, further down: a row of them, those with a photo first.
     var more: [Suggestion] {
         let above = Set(cover.map(\.id))
-        return plain.filter { !above.contains($0.id) }
+        return below.filter { !above.contains($0.id) }
     }
     private var ofToday: [Suggestion] = []
     private var ofTomorrow: [Suggestion] = []
+    /// With a photo too, but not on the cover.
+    private var moreToday: [Suggestion] = []
+    private var moreTomorrow: [Suggestion] = []
     private var plainToday: [Suggestion] = []
     private var plainTomorrow: [Suggestion] = []
-    private var plain: [Suggestion] { plainToday + plainTomorrow.filter { s in !plainToday.contains { $0.id == s.id } } }
+    private var below: [Suggestion] {
+        var seen = Set<String>()
+        return (moreToday + moreTomorrow + plainToday + plainTomorrow).filter { seen.insert($0.id).inserted }
+    }
     /// The one without a photo that is on the cover.
     private var guest: String?
     /// Why the cover shows none once the choice is made: neither today nor tomorrow has anything (or nobody can say how to get there tomorrow), or nothing has a photo.
@@ -59,7 +67,7 @@ final class ExploreStore {
     @ObservationIgnored var inFront: String?
     /// The weekend to come, what is left of it, without the day on the cover and the places further up; on a Sunday afternoon, tomorrow.
     var later: [Suggestion] {
-        let above = Set((cover + plain).map(\.id))
+        let above = Set((cover + below).map(\.id))
         return laterDays.flatMap { byDay[Self.key($0)] ?? [] }.filter { !above.contains($0.id) }
     }
     var isLaterWeekend: Bool { laterDays.contains { [1, 7].contains(SwissTime.calendar.component(.weekday, from: $0)) } }
@@ -91,8 +99,8 @@ final class ExploreStore {
     static let few = 3, lateHour = 14
     /// With so many left for today or fewer, the cover goes on with tomorrow.
     static let fewToday = 1
-    /// So many without a photo at least, and with fewer than so many with one, one of them is on the cover.
-    static let ofPlain = 2, fewPhotos = 2
+    /// So many further down, and with fewer than so many with a photo on the cover, one from there is on it.
+    static let row = 3, fewPhotos = 2
     /// So long (s) without a new choice one was not looking: then it is decided again which has a photo.
     static let awayS = 300.0
 
@@ -114,7 +122,11 @@ final class ExploreStore {
     /// By day and suggestion.
     @ObservationIgnored private var answers: [String: Answer] = [:]
     @ObservationIgnored private var lifts: [String: Lifts] = [:]
-    private struct Slot: Hashable { var day: String, isPlain = false }
+    /// What is chosen for a day by itself: the cover (and a day to come), what has a photo further down, what has none.
+    private struct Slot: Hashable {
+        enum Part { case cover, more, plain }
+        var day: String, part: Part
+    }
     @ObservationIgnored private var kept: [Slot: [String]] = [:]
     /// Whether it had a photo when it was put on show, by day and suggestion: a photo that fails or comes later moves no card one may be looking at.
     @ObservationIgnored private var hadPhoto: [String: Bool] = [:]
@@ -170,14 +182,15 @@ final class ExploreStore {
                 return s
             }
         }
-        (ofToday, plainToday) = (turned(ofTomorrow), turned(plainTomorrow))
-        (today, ofTomorrow, plainTomorrow, isReady, isTodayOver) = (ofToday, [], [], !(ofToday + plainToday).isEmpty, false)
-        lack = ofToday.isEmpty && !plainToday.isEmpty ? .photos : nil
+        (ofToday, moreToday, plainToday) = (turned(ofTomorrow), turned(moreTomorrow), turned(plainTomorrow))
+        (ofTomorrow, moreTomorrow, plainTomorrow) = ([], [], [])
+        (today, isReady, isTodayOver) = (ofToday, !(ofToday + below).isEmpty, false)
+        lack = ofToday.isEmpty && !below.isEmpty ? .photos : nil
         reviewGuest(invites: true)
         hadPhoto = hadPhoto.filter { $0.key.hasPrefix(day + "|") }
         failures = [:]
         laterDays.removeAll { $0 < now || Self.key($0) == day }
-        let days = Set(laterDays.map(Self.key))
+        let days = Set(laterDays.map { Self.key($0) })
         byDay = byDay.filter { days.contains($0.key) }
         // (and it stays the day's choice)
         front = front.filter { days.contains($0.key) || $0.key == day }
@@ -205,22 +218,38 @@ final class ExploreStore {
         }
         guard let list else { return }
         var seen = Set(list.map(\.id)), beside = Self.places(list), kinds: Set<Suggestion.Kind> = []
+        func add(_ found: [Suggestion]) {
+            seen.formUnion(found.map(\.id))
+            beside += Self.places(found)
+        }
         if photos != nil {
-            let more = await fill(c, start, asked: now, leaving: leaving, count: max(Self.ofPlain, ExploreQuestion.most - list.count), without: seen, beside: beside, pictured: photos, isPlain: true, &asks, nil, ask) { found in
+            var next: [Suggestion] = []
+            // (a cover that has too few itself gets none taken away by what is below it)
+            if list.count >= Self.fewPhotos {
+                let found = await fill(c, start, asked: now, leaving: leaving, count: max(0, Self.row - standing(plainToday, start)), without: seen, beside: beside, pictured: photos, part: .more, &asks, nil, ask) { found in
+                    self.moreToday = found
+                    self.remember(found, start, hasPhoto: true)
+                    self.reviewGuest()
+                }
+                guard let found else { return }
+                next = found
+            }
+            if moreToday != next { moreToday = next }
+            add(next)
+            let plain = await fill(c, start, asked: now, leaving: leaving, count: list.count < Self.fewPhotos ? ExploreQuestion.most : Self.row - next.count, without: seen, beside: beside, pictured: photos, part: .plain, &asks, nil, ask) { found in
                 self.plainToday = found
                 self.remember(found, start, hasPhoto: false)
                 self.reviewGuest()
             }
-            guard let more else { return }
-            seen.formUnion(more.map(\.id))
-            beside += Self.places(more)
-        } else if !plainToday.isEmpty {
-            plainToday = []
+            guard let plain else { return }
+            add(plain)
+        } else if !(moreToday + plainToday).isEmpty {
+            (moreToday, plainToday) = ([], [])
         }
         if !asks.isClosed { asks.left += Self.asksForLater }
         // (one that nobody has said the way to yet is not on the cover, and still something for today; no longer once that has failed twice)
         let open = list.filter { s in isOpen(s, start) && failures[s.id, default: 0] < 2 && !ofToday.contains { $0.id == s.id } }.count
-        let tomorrow = Self.morning(1, now), left = ofToday.count + plainToday.count + open, isLittle = left <= Self.fewToday
+        let tomorrow = Self.morning(1, now), left = ofToday.count + moreToday.count + plainToday.count + open, isLittle = left <= Self.fewToday
         var isAsking = false
         if isTodayOver != (left == 0) { isTodayOver = left == 0 }
         if isLittle {
@@ -235,31 +264,43 @@ final class ExploreStore {
             guard let found else { return }
             isAsking = found.contains { isOpen($0, tomorrow) }
             keepPromised()
-            seen.formUnion(ofTomorrow.map(\.id))
-            beside += Self.places(ofTomorrow)
+            add(ofTomorrow)
             if photos != nil {
-                let more = await fill(c, tomorrow, asked: now, leaving: tomorrow, count: max(Self.ofPlain, ExploreQuestion.most - ofToday.count - found.count), without: seen, beside: beside, pictured: photos, isPlain: true, &asks, nil, ask) { found in
+                let isFew = withPhoto.count < Self.fewPhotos, room = Self.row - moreToday.count - plainToday.count
+                if isFew {
+                    if !moreTomorrow.isEmpty { moreTomorrow = [] }
+                } else {
+                    let next = await fill(c, tomorrow, asked: now, leaving: tomorrow, count: max(0, room - standing(plainTomorrow, tomorrow)), without: seen, beside: beside, pictured: photos, part: .more, &asks, nil, ask) { found in
+                        self.moreTomorrow = shown(found)
+                        self.remember(self.moreTomorrow, tomorrow, hasPhoto: true)
+                        self.reviewGuest()
+                    }
+                    guard let next else { return }
+                    isAsking = isAsking || next.contains { isOpen($0, tomorrow) }
+                    keepPromised()
+                    add(moreTomorrow)
+                }
+                let plain = await fill(c, tomorrow, asked: now, leaving: tomorrow, count: max(0, isFew ? ExploreQuestion.most - plainToday.count : room - moreTomorrow.count), without: seen, beside: beside, pictured: photos, part: .plain, &asks, nil, ask) { found in
                     self.plainTomorrow = shown(found)
                     self.remember(self.plainTomorrow, tomorrow, hasPhoto: false)
                     self.reviewGuest()
                 }
-                guard let more else { return }
-                isAsking = isAsking || more.contains { isOpen($0, tomorrow) }
+                guard let plain else { return }
+                isAsking = isAsking || plain.contains { isOpen($0, tomorrow) }
                 keepPromised()
-                seen.formUnion(plainTomorrow.map(\.id))
-                beside += Self.places(plainTomorrow)
+                add(plainTomorrow)
             }
         }
         if !isLittle, !ofTomorrow.isEmpty { ofTomorrow = [] }
-        if !isLittle || photos == nil, !plainTomorrow.isEmpty { plainTomorrow = [] }
+        if !isLittle || photos == nil, !(moreTomorrow + plainTomorrow).isEmpty { (moreTomorrow, plainTomorrow) = ([], []) }
         reviewGuest(invites: true)
         // (where the questions did not suffice, nobody says that there is nothing: they are asked the next time)
         lack = !cover.isEmpty ? nil : !more.isEmpty ? .photos : isAsking && !isUnanswered ? nil : .ideas
         var days = Self.weekend(after: now)
-        if !(ofTomorrow + plainTomorrow).isEmpty {
+        if !(ofTomorrow + moreTomorrow + plainTomorrow).isEmpty {
             // (Sunday after a Saturday on the cover: other kinds first)
             if let i = days.firstIndex(of: tomorrow) { days.remove(at: i); kinds = Set(ofTomorrow.map(\.kind)) }
-        } else if days.isEmpty, ofToday.count + plainToday.count < Self.few, now >= Self.clock(Self.lateHour, now) {
+        } else if days.isEmpty, ofToday.count + moreToday.count + plainToday.count < Self.few, now >= Self.clock(Self.lateHour, now) {
             days = [tomorrow]
         }
         laterDays = days
@@ -269,8 +310,7 @@ final class ExploreStore {
                 self.byDay[Self.key(day)] = Self.on(day, found)
             }
             guard let more else { return }
-            seen.formUnion(more.map(\.id))
-            beside += Self.places(more)
+            add(more)
             kinds = Set(more.map(\.kind))
         }
     }
@@ -278,7 +318,7 @@ final class ExploreStore {
     /// With a single photo on the cover, one without comes behind it, never before it and never alone, and only with a time. It goes as soon as it is not
     /// needed any more, unless one looks at it just then. One is invited only when the choice is made: until then a photo may still come.
     private func reviewGuest(invites: Bool = false) {
-        let photos = withPhoto, isSingle = !photos.isEmpty && photos.count < Self.fewPhotos, can = plain.filter { s in Self.isPromised(s) && !photos.contains { $0.id == s.id } }
+        let photos = withPhoto, isSingle = !photos.isEmpty && photos.count < Self.fewPhotos, can = below.filter { s in Self.isPromised(s) && !photos.contains { $0.id == s.id } }
         let next: String? = if let guest, can.contains(where: { $0.id == guest }), isSingle || (inFront == guest && !photos.isEmpty) { guest }
             else if invites, isSingle { can.first?.id } else { nil }
         if next != guest { guest = next }
@@ -290,6 +330,7 @@ final class ExploreStore {
     private func keepPromised(and opened: String? = nil) {
         func stays(_ s: Suggestion) -> Bool { Self.isPromised(s) || s.id == opened }
         if !ofTomorrow.allSatisfy(stays) { ofTomorrow = ofTomorrow.filter(stays) }
+        if !moreTomorrow.allSatisfy(stays) { moreTomorrow = moreTomorrow.filter(stays) }
         if !plainTomorrow.allSatisfy(stays) { plainTomorrow = plainTomorrow.filter(stays) }
     }
 
@@ -306,6 +347,8 @@ final class ExploreStore {
         for (key, has) in hadPhoto where key.hasPrefix(day) { if has { ids.insert(String(key.dropFirst(day.count))) } else { ids.remove(String(key.dropFirst(day.count))) } }
         return ids
     }
+    /// So many without a photo are on show and keep their places, though others may have got one since.
+    private func standing(_ list: [Suggestion], _ day: Date) -> Int { list.count { hadPhoto["\(Self.key(day))|\($0.id)"] == false } }
     private func remember(_ list: [Suggestion], _ day: Date, hasPhoto: Bool) { for s in list { hadPhoto["\(Self.key(day))|\(s.id)"] = hasPhoto } }
 
     private static func on(_ day: Date, _ list: [Suggestion]) -> [Suggestion] {
@@ -360,19 +403,21 @@ final class ExploreStore {
     }
 
     /// The suggestions of a day; each choice is on show while the next one is worked out, those that may still go as grey rows for a while. nil: cancelled.
-    /// - Parameter isCover: there one without a way goes, late or not
-    private func fill(_ c: Circumstances, _ start: Date, asked: Date, leaving: Date?, count: Int, without: Set<String>, beside: [SportPoint], last: Set<Suggestion.Kind> = [], pictured: Set<String>? = nil, isPlain: Bool = false, isCover: Bool = false, _ asks: inout Asks, _ openLifts: ((String) async -> Int?)?,
+    /// - Parameters:
+    ///   - part: which of the day's choices it is
+    ///   - isCover: there one without a way goes, late or not
+    private func fill(_ c: Circumstances, _ start: Date, asked: Date, leaving: Date?, count: Int, without: Set<String>, beside: [SportPoint], last: Set<Suggestion.Kind> = [], pictured: Set<String>? = nil, part: Slot.Part = .cover, isCover: Bool = false, _ asks: inout Asks, _ openLifts: ((String) async -> Int?)?,
                       _ ask: @escaping Ask, show: @escaping ([Suggestion]) -> Void) async -> [Suggestion]? {
-        let day = Self.key(start), slot = Slot(day: day, isPlain: isPlain), here = place?.at ?? c.here
+        let day = Self.key(start), slot = Slot(day: day, part: part), here = place?.at ?? c.here
         let patient = ContinuousClock.now + patience
         var answered: [String] = [], isEnough = false
         // (one of the weekend that has come up to the cover)
-        if isCover { for key in answers.keys where key.hasPrefix(day + "|") && !plain.contains(where: { key.hasSuffix("|" + $0.id) }) { answers[key]?.isLate = false } }
+        if isCover { for key in answers.keys where key.hasPrefix(day + "|") && !below.contains(where: { key.hasSuffix("|" + $0.id) }) { answers[key]?.isLate = false } }
         while true {
             let known = answers.filter { $0.key.hasPrefix(day + "|") && !$0.value.isLate }.map { (String($0.key.dropFirst(day.count + 1)), $0.value.travel.map { $0.isGone(asked) ? $0.withoutTime : $0 }) }
             let q = ExploreQuestion(now: start, here: here, kinds: c.kinds, data: data, events: c.events, tags: c.tags, openLifts: openLifts == nil ? [:] : lifts.compactMapValues(\.open),
                                     isBarrierFree: c.isBarrierFree, travel: Dictionary(uniqueKeysWithValues: known.compactMap { id, t in t.map { (id, $0) } }),
-                                    kept: kept[slot] ?? [], without: without, beside: beside, last: last, pictured: pictured, isPlain: isPlain)
+                                    kept: kept[slot] ?? [], without: without, beside: beside, last: last, pictured: pictured, isPlain: part == .plain, own: isCover || part == .plain ? nil : c.own?(start), isFar: part == .more)
             let list = Self.inPlace(await Self.choose(q, count), kept[slot] ?? [])
             guard !Task.isCancelled else { return nil }
             // (a photo over the whole screen that promises nothing is worse than another one)

@@ -643,6 +643,32 @@ final class JourneyStoreTests: XCTestCase {
         }
     }
 
+    /// The app is started again underground: the trip is on its page before their position is known, with the time that was picked. Going on with it keeps
+    /// that time, and so does a new plan before it leaves.
+    func testThePickedTimeStaysUntilThePositionIsKnown() async throws {
+        app.from = nil
+        app.location.pretend(CLLocation(coordinate: .init(latitude: 46.9461, longitude: 7.4391), altitude: 0, horizontalAccuracy: 5, verticalAccuracy: 5, timestamp: engine.now))
+        let asked = JourneyStore.TimeQuery(arriveBy: true, date: Date(kante: Fx.at(180)))
+        store.query = asked
+        answer(Fx.direct("b", dep: 40))
+        await plan()
+        let t = try XCTUnwrap(store.timelines["b"]), own = try XCTUnwrap(store.followed("b"))
+        XCTAssertTrue(own.startsHere)
+        XCTAssertEqual(store.asked(for: own), asked)
+        let k = KeptTrip(journey: store.keepable(t, of: own), end: t.end, trip: own, asked: asked, plan: KeptJourney(t, at: engine.now, withLive: true))
+        app = AppModel(kante: KanteClient(baseURL: nil))
+        store = newStore()
+        guard case .found = await store.goOn(k) else { return XCTFail("not there") }
+        XCTAssertNotNil(app.from, "where they were")
+        XCTAssertEqual(store.asked(for: own), asked)
+        store.replan(own, isFromHere: false, leaving: Double(Fx.at(40)))
+        await store.settled()
+        XCTAssertEqual(store.query, asked)
+        // (another trip from the same place is not this one)
+        app.to = bern
+        XCTAssertNil(store.asked(for: own))
+    }
+
     /// The trip before was planned from a rough position. Its page looks whether to plan again while the kept journey is being read: that one goes on.
     func testAKeptJourneyIsNotLostToTheTripBefore() async throws {
         func here(isRough: Bool) {

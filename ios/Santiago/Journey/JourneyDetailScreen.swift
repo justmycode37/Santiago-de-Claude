@@ -42,7 +42,7 @@ struct JourneyDetailScreen: View {
                     }
                 }
                 .sceneScroll()
-                .softEdges()
+                .cardEdges(foot: focus != nil)
                 .safeAreaBar(edge: .bottom, spacing: 0) { bar(j, t) }
                 .animation(.snappy(duration: 0.25), value: focus == nil)
                 .onChange(of: focus) { _, f in show(f, j, t) }
@@ -327,6 +327,7 @@ private struct JourneyActions: View {
         Button { focus = nil } label: { Text("Show full journey").font(.subheadline.weight(.semibold)).padding(.horizontal, 6).padding(.vertical, 4) }
             .buttonStyle(.feltGlass)
             .foregroundStyle(.primary)
+            .padding(.top, 8) // (the steps are gone before it: `cardEdges`)
             .transition(.opacity)
     }
 

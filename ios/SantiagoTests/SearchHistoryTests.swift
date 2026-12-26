@@ -576,4 +576,19 @@ final class SearchHistoryTests: XCTestCase {
         h.restore(last)
         XCTAssertTrue(h.log.entries.isEmpty, "searches are not remembered any more")
     }
+
+    /// Switched off, what is kept stays unseen. A place that is taken away then takes its searches with it, and "Undo" brings both back.
+    func testUndoBringsBackWhatIsKeptUnseen() {
+        let d = defaults(), h = SearchHistory(defaults: d), thun = place("Thun", (7.6296, 46.7548))
+        h.record(place: thun, now: t0)
+        h.isOn = { false }
+        h.restore(h.remove(place: thun))
+        XCTAssertEqual(titles(SearchHistory(defaults: d).log.list), "Thun")
+        XCTAssertTrue(h.recent(5).isEmpty, "still unseen")
+        // (cleared, it is gone all the same)
+        let gone = h.remove(place: thun)
+        h.clear()
+        h.restore(gone)
+        XCTAssertTrue(h.log.entries.isEmpty)
+    }
 }

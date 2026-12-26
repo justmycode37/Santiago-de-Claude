@@ -19,7 +19,8 @@ final class ConnectionWatch {
         monitor.start(queue: DispatchQueue(label: "santiago.connection"))
     }
 
-    private func changed(_ online: Bool, _ constrained: Bool) {
+    /// What the system says of it. (A test says it in its place.)
+    func changed(_ online: Bool, _ constrained: Bool) {
         if isConstrained != constrained { isConstrained = constrained }
         let was = isOnline
         if was != online { isOnline = online }
