@@ -352,6 +352,17 @@ def leaning(lines):
         for l, i, k, *_ in some: l["feet"][i] = k * (l["spots"][i][3] - l["below"][i])
         for (l, i, *_), g in zip(some, src.lands([(l["spots"][i][0] + x * l["feet"][i], l["spots"][i][1] + y * l["feet"][i]) for l, i, _, x, y in some])):
             if g == g: l["below"][i] = float(g)
+    # (at a cliff the two rounds jump from its foot to its rim and back: there the mast goes down from its head, leaning as it does, to where it meets the land first, and stands a metre in from the edge: the file rounds by up to 0.2 m)
+    lost, down = [v for v in some if abs(v[0]["feet"][v[1]] - v[2] * (v[0]["spots"][v[1]][3] - v[0]["below"][v[1]])) > 3], np.arange(0, 100, 0.5)
+    for l, i, k, dx, dy in lost:
+        x, y, _, rope, kind = l["spots"][i]
+        there = src.lands([(x + dx * k * z, y + dy * k * z) for z in down])
+        if not (meets := np.flatnonzero(there >= rope - down)).size: raise SystemExit(f"a mast of {l['name']} meets no land")
+        l["feet"][i] = float(k * down[meets[0]]) + math.copysign(1, k)
+        l["below"][i] = float(src.lands([(x + dx * l["feet"][i], y + dy * l["feet"][i])])[0])
+        # (what it is was taken from its height over the land below its head)
+        if l["kind"] == TRAM and kind == LATTICE and rope - l["below"][i] <= 14: l["spots"][i] = (*l["spots"][i][:4], TUBE)
+    print("masts at a cliff: " + ", ".join(f"{l['name']} {l['spots'][i][3] - l['below'][i]:.0f} m tall, {abs(l['feet'][i]):.1f} m from below its head" for l, i, *_ in lost))
     # (less than the file counts is no lean, and the foot is right below the head)
     for l, i, *_ in some:
         if cableway_file.half(l["feet"][i] * 10) == 0: l["feet"][i], l["below"][i] = 0.0, l["spots"][i][2]
