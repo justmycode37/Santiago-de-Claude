@@ -8,6 +8,7 @@ import { followCamOn } from './follow-cam.ts';
 import { tripHere } from './tracking.ts';
 import { currentTheme } from '../theme.ts';
 import { SETTINGS } from '../settings.ts';
+import { lookIs13 } from '../shell/look.ts';
 import { clamp, distM, metresPerPixel, type LngLat } from '../geo.ts';
 import {
   BUILDINGS_BASE, EmptyCells, FOOT, FOOT_POINTS, PART_BUILDINGS, behindEye, boxDistance, cellsAround, cellsUnder,
@@ -296,7 +297,15 @@ layout(location = 0) in vec4 a_pos; out vec3 v_pos; out float v_h; flat out floa
 void main() { bool foot = a_pos.w >= ${FOOT}.0; int b = int(a_pos.w + 0.5) - (foot ? ${FOOT} : 0);
   float base = u_base[b >> 2][b & 3]; v_station = base > ${STATION_MARK / 2}.0 ? 1.0 : 0.0; base -= v_station * ${STATION_MARK}.0; float h = a_pos.z * 0.1 * u_lift;
   v_pos = vec3(a_pos.xy * 0.1, foot ? base - u_skirt : base + h); v_h = foot ? -u_skirt : h; gl_Position = u_matrix * vec4(v_pos, 1.0); }`;
-export const LIT = `uniform vec3 u_eye, u_wall, u_roof; const vec3 LIGHT = vec3(-0.4472, 0.5367, 0.7155);
+/** As if of clay (?look=13), the numbers of the iPhone's BuildingShader: one calm tone for walls and one for roofs, light from all of the sky and more from the sun's side,
+ * darker where a wall meets the ground, and the two tones closer to each other far away, where houses of a few pixels would flicker. */
+const CLAY = `uniform vec3 u_eye, u_wall, u_roof; const vec3 SUN = vec3(-0.3807, 0.4568, 0.8037);
+vec3 shade(vec3 pos, float h) { vec3 d = cross(dFdx(pos), dFdy(pos)), away = u_eye - pos; float l = length(d); vec3 n = l > 1e-10 ? d / l : vec3(0.0, 0.0, 1.0);
+  if (dot(n, away) < 0.0) n = -n; bool dark = u_roof.r < 0.5; float roof = smoothstep(0.25, 0.4, n.z), light = 0.5 + 0.5 * dot(n, SUN);
+  float calm = 0.6 * smoothstep(0.5, 2.0, length(away) / 1300.0); roof = mix(roof, 0.6, calm); light = mix(light, 0.5 + 0.5 * SUN.z, calm);
+  return mix(u_wall, u_roof, roof) * (1.0 - (dark ? 0.44 : 0.29) * (1.0 - light)) * (1.0 - (dark ? 0.4 : 0.19) * (1.0 - roof) * exp(-max(h, 0.0) / 2.8)); }`;
+const look13 = lookIs13();
+export const LIT = look13 ? CLAY : `uniform vec3 u_eye, u_wall, u_roof; const vec3 LIGHT = vec3(-0.4472, 0.5367, 0.7155);
 vec3 shade(vec3 pos, float h) { vec3 d = cross(dFdx(pos), dFdy(pos)); float l = length(d); vec3 n = l > 1e-10 ? d / l : vec3(0.0, 0.0, 1.0);
   if (dot(n, u_eye - pos) < 0.0) n = -n; float lit = max(dot(n, LIGHT), 0.0);
   return (n.z > 0.5 ? u_roof * (0.88 + 0.16 * lit) : u_wall * (0.74 + 0.34 * lit)) * mix(0.84, 1.0, smoothstep(0.0, 7.0, h)); }`;
@@ -325,7 +334,11 @@ const MASK_FS = `#version 300 es
 precision mediump float; in float v_across; out vec4 fragColor; void main() { fragColor = vec4(1.0 - smoothstep(0.6, 1.0, abs(v_across))); }`;
 export type Program = { p: WebGLProgram; u: Record<string, WebGLUniformLocation | null> };
 const UNIFORMS = ['u_matrix', 'u_base', 'u_lift', 'u_skirt', 'u_eye', 'u_wall', 'u_roof', 'u_ground', 'u_middle', 'u_radius', 'u_mask', 'u_screen', 'u_see', 'u_station'];
-export const LOOKS = {
+const grey = (hex: number): [number, number, number] => [(hex >> 16) / 255, ((hex >> 8) & 255) / 255, (hex & 255) / 255];
+const CLAY_LOOKS = {
+  light: { wall: grey(0xE5E5E5), roof: grey(0xFFFFFF), ground: grey(0xF8F8F8), station: 0.985 }, dark: { wall: grey(0x323436), roof: grey(0x4A4C4E), ground: grey(0x151515), station: 1.01 },
+};
+export const LOOKS = look13 ? CLAY_LOOKS : {
   light: { wall: [0.925, 0.918, 0.905], roof: [0.83, 0.815, 0.795], ground: [0.95, 0.945, 0.93], station: 0.84 },
   dark: { wall: [0.25, 0.275, 0.335], roof: [0.17, 0.185, 0.225], ground: [0.12, 0.13, 0.16], station: 1.5 },
 } as const;

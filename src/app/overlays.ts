@@ -18,6 +18,8 @@ import { renderFoot } from './sheet-content.ts';
 import { startJourney } from './pill.ts';
 import { planChanged } from './journey-actions.ts';
 import { LAYERS } from '../layers.ts';
+import { lookIs13 } from '../shell/look.ts';
+import { load } from '../lazy.ts';
 import { contrast } from '../line-colors.ts';
 import { mk } from '../dom.ts';
 import { followPicture, keepPicture } from './map-picture.ts';
@@ -57,15 +59,19 @@ let drawn!: () => void;
 export const firstView = new Promise<void>((resolve) => { drawn = resolve; });
 const satClass = (on: boolean) => map.getContainer().classList.toggle('satellite-loading', on);
 const sameStyle = (a: typeof S.shown, b: typeof S.shown) => !!a && !!b && a.base === b.base && a.theme === b.theme;
+const look13 = lookIs13();
+/** The new look's part of the map; null with the old one. */
+let own13: typeof import('./map13.ts') | null = null;
+const loadLook = () => (!look13 || own13 ? Promise.resolve() : load(import.meta.url, () => import('./map13.ts')).then((m) => ((own13 = m), m.start())));
 const clearOnFail = (k: 'normLoad' | 'satLoad') => (e: unknown) => ((S[k] = null), Promise.reject(e));
 function loadNormal(): Promise<void> {
   if (STYLES.light) return Promise.resolve();
   const early = window.EARLY_STYLE, fresh = () => fetchStyleWithTiles(STYLE_URL);
   window.EARLY_STYLE = undefined;
-  return (S.normLoad ||= (early ? early.catch(fresh) : fresh()).then((s) => void ([STYLES.light, STYLES.dark] = [s, makeDarkStyle(s)])).catch(clearOnFail('normLoad')));
+  return (S.normLoad ||= Promise.all([early ? early.catch(fresh) : fresh(), loadLook()]).then(([s]) => void ([STYLES.light, STYLES.dark] = own13 ? [own13.groundStyle(s, false), own13.groundStyle(s, true)] : [s, makeDarkStyle(s)])).catch(clearOnFail('normLoad')));
 }
 const loadSatellite = (): Promise<maplibregl.StyleSpecification> =>
-  (S.satLoad ||= fetchStyleWithTiles(SATELLITE_STYLE_URL).then((st) => (S.satStyle = st)).catch(clearOnFail('satLoad')));
+  (S.satLoad ||= Promise.all([fetchStyleWithTiles(SATELLITE_STYLE_URL), loadLook()]).then(([st]) => (S.satStyle = own13?.photoStyle(st) ?? st)).catch(clearOnFail('satLoad')));
 const showView = () => ((root.dataset.mapView = mapView), showBarView(mapView === 'satellite'),
   viewsBtn.classList.toggle('active', mapView === 'satellite'), viewOptions.forEach((b) => attr(b, 'aria-pressed', String(b.dataset.view === mapView))));
 const wanted = (): typeof S.shown => ((theme: Theme) =>
@@ -86,6 +92,7 @@ function styleNow(): maplibregl.StyleSpecification | null {
   const route = routeLayers(theme), firstSymbol = style.layers.findIndex((l) => l.type === 'symbol');
   style.layers.splice(firstSymbol < 0 ? style.layers.length : firstSymbol, 0, ...route.below);
   style.layers.push(...SLOTS.render('map.overlays', (o) => o.layers?.(theme) ?? null).flat(), ...platformLayers(), ...route.above);
+  own13?.finish(style, theme === 'dark');
   return (terrainStyle(style, theme === 'dark', base === S.satStyle), style);
 }
 const applyMapTheme = (diff: boolean) => ((want, style) => {
@@ -219,6 +226,14 @@ const CONN_PATH: Record<string, string> = {
 export const vehicleGlyph = (mode: string) => GLYPH_MAP[mode] || 'bus';
 const DRAW: Record<string, (p: string[], dark: boolean) => Sprite | null> = {
   vh: ([, glyph, bgH, fgH, label = '', ex], dark) => {
+    if (look13 && label) { // (the line's sign as the iPhone has it: a plate with the line alone)
+      const font = `700 13px ${FONT}`, h = 21, m = 4, w = Math.max(h + 3, textW(label, font) + 12), rim = ex === 'x' ? WALK : dark ? '#F6F6F6' : '#FFFFFF';
+      return makeSprite(w + m * 2, h + m * 2, (c) => {
+        pill(c, m - 1.25, m - 1.25, w + 2.5, h + 2.5, 7, rim, 0, SH);
+        pill(c, m, m, w, h, 5.75, '#' + bgH);
+        drawText(c, label, m + (w - textW(label, font)) / 2, m + h / 2 + 0.5, font, '#' + fgH);
+      });
+    }
     const bg = '#' + bgH, fg = '#' + fgH, extra = ex === 'x', h = 26, g = 18, m = 4, font = `800 14px ${FONT}`, plain = dark ? '#0B0D10' : '#FFFFFF';
     const w = label ? Math.max(h, 18 + g + textW(label, font)) : h, rim = extra ? WALK : contrast(bg, plain) < 1.25 ? fg : plain, e = extra ? 2.2 : 1.5;
     return makeSprite(w + m * 2, h + m * 2, (c) => {
@@ -352,6 +367,6 @@ export function start() {
     refreshOverlays();
   });
   map.setMissingStyleImageResolver((id) => void (!map.hasImage(id) && ((img) => img && map.addImage(id, img.data, { pixelRatio: img.ratio }))(
-    id.startsWith('rn|') ? roadNumberPlate(id)
+    id.startsWith('rn|') ? roadNumberPlate(id) : /^(dark|s13)\|/.test(id) ? own13?.sign13(id) ?? null
       : ((s) => s && { data: s.img.getContext('2d')!.getImageData(0, 0, s.img.width, s.img.height), ratio: s.ratio })(drawCanvasSprite(id)))));
 }
