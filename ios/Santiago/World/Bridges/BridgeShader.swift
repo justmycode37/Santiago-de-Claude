@@ -12,6 +12,8 @@ enum BridgeShader {
         float edge;
         /// How much of it there is: of what lies on the land, and of a railing.
         float share;
+        /// How much there is of the lines along a road's edges, and of what is beyond them.
+        float line;
         int tone [[flat]];
     };
     constant int kBody = \(BridgeMesh.body), kFence = \(BridgeMesh.fence), kRope = \(BridgeMesh.rope), kRailing = \(BridgeMesh.railing), kEarth = \(BridgeMesh.earth), kShade = \(BridgeMesh.shade), kLaid = \(BridgeMesh.laid);
@@ -27,6 +29,7 @@ enum BridgeShader {
         o.edge = c.edge * 0.01;
         o.tone = c.tone & (kLaid - 1);
         o.share = 1;
+        o.line = 1;
         float away = length(o.p), before = 0.7;
         if (o.tone == kFence || o.tone == kRailing || o.tone == kRope && o.edge > 0) {
             // (out of the deck and into it again, for from afar it is thinner than a pixel)
@@ -49,6 +52,8 @@ enum BridgeShader {
             before = 1;
             o.share = c.high * 0.01 * (1 - smoothstep(\(Float(BridgePart.laid) * 0.7), \(Float(BridgePart.laid)), away));
             o.high = 0;
+            o.line = 1 - o.n.x;
+            o.n = float3(0, 0, 1);
         }
         o.at = clipOf(w, o.p);
         // (where it comes down to the land it is in front of that, however roughly the land is known)
@@ -101,7 +106,7 @@ enum BridgeShader {
             } else if (in.tone < 5) {
                 // White between two fine grey lines.
                 way = wayTone(in.tone == 2 ? kMotorway : kRoad, dark);
-                float line = lineOf(x - in.edge, 0.12, pixel, 1.0) * (in.tone == 4 ? 0.7 : 1);
+                float line = lineOf(x - in.edge, 0.12, pixel, 1.0) * (in.tone == 4 ? 0.7 : 1) * in.line;
                 way = mix(way, wayTone(in.tone == 2 ? kMotorwayEdge : kRoadEdge, dark), line);
                 on = saturate((in.edge + 0.06 - x) / pixel + 0.5);
             }
@@ -126,6 +131,8 @@ enum BridgeShader {
         if (in.tone == kShade) return float4(0, 0, 0, share * saturate(w.shade * 2) * w.rise);
         // (the aerial picture has its own)
         if (w.satellite > 0) share = 0;
+        // (where its own line has faded it leaves the ground's free)
+        if (in.tone > 1 && in.tone < 5) share *= mix(in.line, 1.0, saturate((in.edge - 0.15 - abs(in.beside)) / max(fwidth(in.beside), 0.002) + 0.5));
         return float4(bridgeColour(in, w, g, pages, sight).rgb * share, share);
     }
 

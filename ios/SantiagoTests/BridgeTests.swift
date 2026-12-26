@@ -1416,7 +1416,10 @@ struct BridgeTests {
         let road = Self.layer(m, .laid).filter { $0.v.tone == 3 + BridgeMesh.laid }
         for e in [-1.0, 1] {
             let there = road.filter { $0.p.x * e > 0 }.map { (s: $0.p.x * e - 60, share: Double($0.v.high) / 100, off: $0.p.z - land(SIMD2($0.p.x, $0.p.y))) }.sorted { $0.s < $1.s }
-            #expect(abs(there.first!.s) < 0.1 && there.first!.share == 1 && there.last!.s > 7 && there.last!.share == 0)
+            // (it begins on the deck's own end, a finger above that: side by side each would be rounded for itself, and the end's wall would show between them as a line across the road)
+            let deck = Self.layer(m, .solid).filter { $0.v.tone == 3 && $0.v.nz > 120 && $0.p.x * e > 59 }, end = deck.map { $0.p.x * e }.max()!, high = deck.map(\.p.z).max()!
+            #expect(there.first!.s < end - 60 - 0.2 && there.first!.s > -0.4 && there.first!.share == 1 && there.last!.s > 7 && there.last!.share == 0)
+            #expect(road.filter { $0.p.x * e > 0 && $0.p.x * e < 60.1 }.allSatisfy { $0.p.z > high - 0.021 && $0.p.z < high + 0.05 })
             #expect(zip(there, there.dropFirst()).allSatisfy { $0.share >= $1.share } && there.allSatisfy { $0.off > 0 })
             // (the land rises here: the end is as high as the land 3 m behind it, and on that the road lies from there on)
             #expect(there.allSatisfy { $0.off < ($0.s < 2.9 ? 0.4 : 0.15) }, "\(there)")
@@ -1668,6 +1671,73 @@ struct BridgeTests {
         func shade(_ land: Double) throws -> [Double] { Self.layer(try Self.mesh(try Self.index([Self.across])) { abs($0.x) > 59 ? 540 : land }, .laid).filter { $0.v.tone == BridgeMesh.shade + BridgeMesh.laid }.map { Double($0.v.high) / 100 } }
         let (low, high) = (try shade(535), try shade(505))
         #expect(low.max()! > 0.15 && low.min()! == 0 && high.isEmpty)
+    }
+
+    // MARK: From the deck to the land
+
+    /// What one sees from above so many metres round `middle`: the tone of the highest that looks up, or of what is laid over that and over the land (the last one, as they are drawn; it counts as being a little nearer than it is).
+    static func seen(_ m: BridgeMesh) -> (Double, Double) -> UInt8? {
+        let c = corners(m)
+        func faces(_ l: BridgeMesh.Layer) -> [[(p: SIMD3<Double>, v: BridgeMesh.Vertex)]] { let r = m.part(l); return stride(from: r.lowerBound, to: r.upperBound, by: 3).map { t in (0..<3).map { c[Int(m.indices[t + $0])] } }.filter { $0.allSatisfy { $0.v.nz > 60 } } }
+        let solid = faces(.solid), laid = faces(.laid).filter { $0[0].v.tone & 15 != BridgeMesh.shade }
+        return { x, y in
+            func on(_ t: [(p: SIMD3<Double>, v: BridgeMesh.Vertex)]) -> (z: Double, share: Double)? {
+                let a = t[0].p, u = t[1].p - a, w = t[2].p - a, d = u.x * w.y - u.y * w.x
+                guard abs(d) > 1e-6 else { return nil }
+                let i = ((x - a.x) * w.y - (y - a.y) * w.x) / d, j = (u.x * (y - a.y) - u.y * (x - a.x)) / d
+                return i >= 0 && j >= 0 && i + j <= 1 ? (a.z + u.z * i + w.z * j, (Double(t[0].v.high) * (1 - i - j) + Double(t[1].v.high) * i + Double(t[2].v.high) * j) / 100) : nil
+            }
+            var top = -Double.infinity, tone: UInt8?
+            for t in solid { if let z = on(t)?.z, z > top { (top, tone) = (z, t[0].v.tone) } }
+            for t in laid { if let o = on(t), o.share > 0.5, o.z > top - 0.3 { tone = t[0].v.tone & 15 } }
+            return tone
+        }
+    }
+    /// The Merkurstrasse's bridge in Sursee, with its pavement on one slab, and the land at its ends as swisstopo has it: a few centimetres above the road there already, so 20 cm above the slab.
+    private static func merkurstrasse(joined: UInt8 = 0, tram: Bool = false) throws -> BridgeMesh {
+        // (centimetres above 500 m: 3 m to its left, in its middle, 3, 5 and 7 m to its right; from 9 m before its first end to 10 m behind it, and from 27 to 41 m)
+        let land: [[Double]] = [
+            [1240, 1235, 1230, 1223, 1219, 1215, 1208, 1200, 1200, 1197, 1194, 1193, 1191, 1189, 1182, 1180, 1170, 1021, 751, 502, 521, 530, 721, 996, 1117, 1122, 1115, 1109, 1096, 1096, 1093, 1095, 1094, 1090, 1089],
+            [1243, 1236, 1229, 1224, 1221, 1217, 1209, 1206, 1201, 1195, 1191, 1189, 1186, 1183, 1180, 1179, 1141, 1000, 841, 600, 523, 573, 698, 906, 1029, 1073, 1111, 1116, 1110, 1109, 1107, 1105, 1103, 1102, 1098],
+            [1248, 1241, 1235, 1232, 1227, 1224, 1219, 1214, 1210, 1205, 1197, 1201, 1203, 1201, 1164, 1169, 1013, 812, 600, 517, 525, 528, 594, 900, 955, 995, 1036, 1079, 1105, 1100, 1098, 1094, 1088, 1084, 1081],
+            [1244, 1241, 1231, 1229, 1227, 1224, 1220, 1215, 1212, 1214, 1215, 1214, 1215, 1209, 1215, 1076, 822, 652, 595, 537, 527, 529, 563, 708, 853, 937, 992, 1003, 1010, 1029, 1074, 1079, 1075, 1073, 1067],
+            [1222, 1231, 1223, 1225, 1219, 1217, 1214, 1216, 1227, 1228, 1225, 1184, 1056, 979, 914, 823, 767, 698, 618, 539, 526, 523, 558, 661, 716, 911, 916, 920, 932, 959, 990, 1017, 1055, 1055, 1048]
+        ]
+        let across = [-3.0, 0, 3, 5, 7]
+        func height(_ p: SIMD2<Double>) -> Double {
+            let s = p.x + 16.17, k = s < 18 ? min(18.99, max(0, s + 9)) : min(33.99, max(20, s - 7)), o = min(6.99, max(-3, -p.y)), c = across.lastIndex { $0 <= o }!, t = (o - across[c]) / (across[c + 1] - across[c]), i = Int(k), u = k - Double(i)
+            func at(_ c: Int) -> Double { land[c][i] * (1 - u) + land[c][i + 1] * u }
+            return 500 + (at(c) * (1 - t) + at(c + 1) * t) / 100
+        }
+        let line = [SIMD3(-16.17, 0, 511.97), SIMD3(16.17, 0, 511.26)], path = [SIMD3(-13.09, -5.27, 512.08), SIMD3(17.03, -4.6, 511.41)]
+        let pieces = [Piece(way: 3, joined: joined, width: 5, id: 1, body: 1, line: line), Piece(way: 5, width: 2.5, id: 2, body: 1, line: path, margins: SIMD2(0.2, 0.2))] + (tram ? [Piece(way: 7, width: 2, id: 3, body: 1, line: line)] : [])
+        return try mesh(try index(pieces, [Body(line: line, left: 2.95, right: 6.07)]), isLong: false, height)
+    }
+    /// The slab is lower than the road on it, so the land covers it sooner, and it is drawn over that sooner: the road must be, too, or bare concrete lies on it (it did for the first 6 m of this one). Also where another deck goes on there; and rails on their road.
+    @Test func aRoadIsSeenAllAlongItsSlab() throws {
+        for joined in [0, 1, 2, 3] as [UInt8] {
+            let top = Self.seen(try Self.merkurstrasse(joined: joined))
+            for x in stride(from: -16.1, through: 16.1, by: 0.4) { for y in [-2.2, 0.01, 2.2] { #expect(top(x, y) == 3, "\(joined): \(String(describing: top(x, y))) at \(x), \(y)") } }
+            if joined == 0 { for x in [-18.5, 18.5] { #expect(top(x, 0.01) == 3, "the road goes on on the land at \(x)") } }
+        }
+        let rails = Self.seen(try Self.merkurstrasse(tram: true))
+        for x in stride(from: -16.1, through: 16.1, by: 0.4) { #expect(rails(x, 0.01) == 7, "\(String(describing: rails(x, 0.01))) at \(x)") }
+    }
+    /// The lines along a road's edges end where its bridge does, or they would run into the crossroads behind it: the ground has its own. Where a wall holds the road they go on with that.
+    @Test func aRoadsLinesEndWithItsBridge() throws {
+        for isHeld in [false, true] {
+            let road = Self.layer(try Self.mesh(try Self.index([Self.across])) { Self.valley($0) + (isHeld && abs($0.x) > 58 && abs($0.y) > 3 ? -1.5 : 0.5) }, .laid).filter { $0.v.tone == 3 | BridgeMesh.laid && abs($0.p.y) > 3 }
+            let there = road.map { (s: abs($0.p.x) - 60, line: 1 - Double($0.v.nx) / 127) }, last = isHeld ? 4.0 : 0
+            #expect(there.contains { $0.s > last + 1 } && there.allSatisfy { $0.s < last - 0.9 || $0.s < 0.1 ? $0.line == 1 : $0.s > last + 1.4 ? $0.line < 0.01 : true }, "\(isHeld): \(there)")
+        }
+    }
+    /// What a slab lays on the land beyond its own short wall lies on that, and does not hang over it as high as the deck.
+    @Test func aSlabsRimComesDownBehindItsWall() throws {
+        let line = [SIMD3(-60.0, 0, 540), SIMD3(60, 0, 540)], path = line.map { $0 + SIMD3(0, 4.5, 0) }, road = line.map { $0 - SIMD3(0, 2, 0) }
+        let land = { (p: SIMD2<Double>) in Self.valley(p) - (abs(p.x) > 58 && abs(p.y) > 3 ? 1.5 : 0) }
+        let m = try Self.mesh(try Self.index([Piece(way: 3, width: 7, id: 1, body: 1, line: road), Piece(way: 5, width: 2.5, id: 2, body: 1, line: path)], [Body(line: line, left: 6, right: 6)]), land)
+        let rim = Self.layer(m, .laid).filter { [5, BridgeMesh.body].contains($0.v.tone & 15) && $0.p.y > 5 && abs($0.p.x) > 62.9 }
+        #expect(!rim.isEmpty && rim.allSatisfy { $0.p.z - land(SIMD2($0.p.x, $0.p.y)) < 0.2 }, "\(rim.map { ($0.p, $0.v.tone) })")
     }
 
     // MARK: Joints

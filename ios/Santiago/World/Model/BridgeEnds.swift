@@ -5,23 +5,65 @@ import simd
 nonisolated extension BridgeMesh {
     // MARK: On the land
 
+    /// The part of a deck that is drawn over the land because that is higher there (`apron`): a place every metre from its end inwards, and how far it reaches to both sides.
+    struct Cover {
+        private var rows: [(p: SIMD3<Double>, d: SIMD2<Double>, sides: SIMD2<Double>)], reach: Double
+        init(_ line: Line, _ e: Int, _ long: Double) {
+            rows = stride(from: 0, through: long, by: 1).map { line.at(e == 0 ? $0 : line.length - $0) }
+            reach = long + line.widest
+        }
+        func isNear(_ p: SIMD3<Double>, _ far: Double) -> Bool { simd_distance_squared(SIMD2(p.x, p.y), SIMD2(rows[0].p.x, rows[0].p.y)) < (reach + far) * (reach + far) }
+        func holds(_ p: SIMD3<Double>) -> Bool {
+            rows.contains { r in
+                let v = SIMD2(p.x - r.p.x, p.y - r.p.y), x = v.x * r.d.y - v.y * r.d.x
+                return abs(simd_dot(v, r.d)) < 0.6 && x > -r.sides.x && x < r.sides.y && abs(p.z - r.p.z) < 1
+            }
+        }
+    }
+    /// Metres before an end from which on the land is higher than the deck: a bank covers the last ones, or the land's model has a hump there.
+    private func sunk(_ line: Line, _ e: Int) -> Double {
+        var from = 0.0
+        for s in stride(from: 1.0, through: min(20, line.length / 2), by: 1) { if clear(line.at(e == 0 ? s : line.length - s).p) < -0.06 { from = s } else if s > from + 6 { break } }
+        return from
+    }
+    /// Metres before an end from which on something else is drawn over the land and would lie on this one, too: the slab it is on, which is lower and goes under the land sooner; under rails their road.
+    private func covered(_ line: Line, _ e: Int) -> Double {
+        let end = e == 0 ? line.points.first! : line.points.last!, near = covers.filter { $0.isNear(end, 6) }
+        guard !near.isEmpty else { return 0 }
+        var from = 0.0
+        for s in stride(from: 0.0, through: line.length, by: 0.5) { let p = line.at(e == 0 ? s : line.length - s).p; if near.contains(where: { $0.holds(p) }) { from = s + 0.5 } else if s > from + 6 { break } }
+        return min(from, line.length)
+    }
+
+    /// Metres that lies on the deck's own end, and above it: the two only side by side would each be rounded to the mesh's step (2.7 cm), and the end's wall would show between them as a fine line across the road.
+    static let laps = 0.3, clears = 0.01
     /// What runs on the deck goes on a little on the land and fades there into the ground's own picture of it: so one becomes the other without a cut, whichever is a little wider, whiter or further to the side.
-    mutating func apron(_ d: Drawn, _ e: Int, tone: UInt8, width: Double, margins: SIMD2<Double>, painted: Double) {
+    /// - Parameters:
+    ///   - fades: false: another deck goes on there; then it is only drawn over what covers it before that
+    ///   - over: metres it lies on the deck's own end
+    mutating func apron(_ d: Drawn, _ e: Int, tone: UInt8, width: Double, margins: SIMD2<Double>, painted: Double, fades: Bool = true, over: Double = Self.laps) {
         guard isWhole else { return }
-        let whole = d.line.length, at = d.line.at(e == 0 ? 0 : whole), back = min(8, whole), before = d.line.at(e == 0 ? back : whole - back), sign = e == 0 ? -1.0 : 1
+        // Where the land is higher than the deck before its end already, it is on that from there on.
+        let from = max(fades ? sunk(d.line, e) : 0, covered(d.line, e))
+        guard fades || from > 0 else { return }
+        let whole = d.line.length, begin = max(from, min(over, whole / 2))
+        if begin > 0 { covers.append(Cover(d.line, e, begin)) }
+        let at = d.line.at(e == 0 ? 0 : whole), back = min(8, whole), before = d.line.at(e == 0 ? back : whole - back), sign = e == 0 ? -1.0 : 1
         let isShort = tone == BridgeFile.Way.path.rawValue || tone == BridgeFile.Way.stairs.rawValue || tone == Self.body
         // (it goes on in the bend it comes in)
         let out = at.d * sign, was = before.d * sign, turn = max(-0.02, min(0.02, atan2(was.x * out.y - was.y * out.x, simd_dot(was, out)) / max(4, back)))
-        let sides = e == 0 ? SIMD2(at.sides.y, at.sides.x) : at.sides, rims = e == 0 ? SIMD2(margins.y, margins.x) : margins, half = max(0.1, (sides.x - rims.x + sides.y - rims.y) / 2), middle = ((sides.x - rims.x) - (sides.y - rims.y)) / 2
-        let paint = painted > 0 && painted < width - 0.1 ? painted / 2 : half, across = sides.x + sides.y > 4.5 ? [-sides.x, 0, sides.y] : [-sides.x, sides.y], n = across.count
+        let rims = e == 0 ? SIMD2(margins.y, margins.x) : margins
+        /// How far it reaches to both sides, the middle of what is painted on it and how far that reaches, so many metres before the deck's end: as that has it there.
+        func wide(_ s: Double, _ a: SIMD2<Double>) -> (sides: SIMD2<Double>, middle: Double, paint: Double) {
+            let sides = e == 0 ? SIMD2(a.y, a.x) : a, w = sides - rims, half = max(0.1, (w.x + w.y) / 2), t = min(1, s / min(Self.widens, whole / 3))
+            return (sides, (w.x - w.y) / 2, painted > 0 && painted < width - 0.1 ? half + (min(half, painted / 2) - half) * (1 - t * t * (3 - 2 * t)) : half)
+        }
+        let (sides, middle, paint) = wide(0, at.sides), across = sides.x + sides.y > 4.5 ? [-sides.x, 0, sides.y] : [-sides.x, sides.y], n = across.count
         let first = corners.count
         layer = .laid
         defer { layer = .solid }
-        // Where the land is higher than the deck before its end already, it is on that from there on: a bank covers the last metres, or the land's model has a hump there.
-        var from = 0.0
-        for s in stride(from: 1.0, through: min(20, whole / 2), by: 1) { let p = d.line.at(e == 0 ? s : whole - s).p; if clear(p) < -0.06 { from = s } else if s > from + 6 { break } }
         // Up to 3 m behind the end it goes straight to the land, over what has fallen away there (`bank`).
-        let reach = 3.0, columns = stride(from: -from, to: 0, by: 1.25).map { ($0, 1.0) } + (isShort ? [(0.0, 1.0), (1, 1), (2, 0.6), (3, 0)] : [(0, 1), (1, 1), (2, 1), (3, 1), (4.6, 0.75), (6.6, 0.3), (9, 0)])
+        let reach = 3.0, columns = stride(from: -begin, to: 0, by: 1.25).map { ($0, 1.0) } + (!fades ? [(0.0, 1.0)] : isShort ? [(0, 1), (1, 1), (2, 0.6), (3, 0)] : [(0, 1), (1, 1), (2, 1), (3, 1), (4.6, 0.75), (6.6, 0.3), (9, 0)])
         func on(_ s: Double) -> (p: SIMD2<Double>, side: SIMD2<Double>) {
             let a = turn * s, r = a / 2, go = SIMD2(out.x * cos(r) - out.y * sin(r), out.x * sin(r) + out.y * cos(r)), way = SIMD2(out.x * cos(a) - out.y * sin(a), out.x * sin(a) + out.y * cos(a))
             return (SIMD2(at.p.x, at.p.y) + go * s, SIMD2(way.y, -way.x))
@@ -29,20 +71,31 @@ nonisolated extension BridgeMesh {
         let goal = on(reach), middling = ground(goal.p) ?? at.p.z, goals = across.map { (ground(goal.p + goal.side * $0) ?? at.p.z) + 0.05 }
         // (a road is as high at its edges as in its middle, also where the land beside it has fallen away: the walls hold it there, `abutment`)
         let lifts = goals.map { max(0, middling + 0.05 - $0) }
+        // The lines along its edges end soon, for the ground has its own from there on, and at a crossroads none; and so does the rim of its slab. Only where a wall holds the road they go on as far as that.
+        let isLined = tone >= BridgeFile.Way.motorway.rawValue && tone <= BridgeFile.Way.lane.rawValue
+        var held = [Double](repeating: 0, count: n)
         for (k, (s, there)) in columns.enumerated() {
             guard s >= 0 else {
-                let a = d.line.at(e == 0 ? -s : whole + s), side = SIMD2(a.d.y, -a.d.x) * sign
-                for x in across { let q = SIMD2(a.p.x, a.p.y) + side * x; corners.append(Corner(p: SIMD3(q.x, q.y, max(a.p.z + 0.01, (ground(q) ?? a.p.z) + 0.05)), n: SIMD3(0, 0, 1), tone: tone | Self.laid, beside: (x + middle) * sign, edge: paint, high: there)) }
+                let a = d.line.at(e == 0 ? -s : whole + s), side = SIMD2(a.d.y, -a.d.x) * sign, w = wide(-s, a.sides)
+                for x in n == 3 ? [-w.sides.x, 0, w.sides.y] : [-w.sides.x, w.sides.y] {
+                    let q = SIMD2(a.p.x, a.p.y) + side * x
+                    corners.append(Corner(p: SIMD3(q.x, q.y, from > 0 ? max(a.p.z + Self.clears, (ground(q) ?? a.p.z) + 0.05) : a.p.z + Self.clears), n: SIMD3(0, 0, 1), tone: tone | Self.laid, beside: (x + w.middle) * sign, edge: w.paint, high: there))
+                }
                 if k > 0 { for c in 0..<n - 1 { quad(first + (k - 1) * n + c, first + (k - 1) * n + c + 1, first + k * n + c, first + k * n + c + 1) } }
                 continue
             }
             let (p, side) = on(s)
-            for (x, own) in zip(across, zip(goals, lifts)) {
-                let goal = own.0 + own.1 * min(1, max(0, 1 - (s - Self.beyond) / 5))
+            var row: [(p: SIMD3<Double>, line: Double)] = []
+            for (c, x) in across.enumerated() {
+                // (what is held by a short wall comes down behind that)
+                let goal = goals[c] + lifts[c] * min(1, max(0, isShort ? 1 - (s - Self.shortly) : 1 - (s - Self.beyond) / 5))
                 // (the deck's own end is level, and then it is as the land is)
-                let q = p + side * x, land = (ground(q) ?? at.p.z) + 0.05, z = s == 0 && from == 0 ? at.p.z : max(at.p.z + (min(at.p.z, goal) - at.p.z) * min(1, s / reach), land)
-                corners.append(Corner(p: SIMD3(q.x, q.y, z), n: SIMD3(0, 0, 1), tone: tone | Self.laid, beside: (x + middle) * sign, edge: paint, high: there))
+                let q = p + side * x, land = (ground(q) ?? at.p.z) + 0.05, z = s == 0 && from == 0 ? at.p.z + (begin > 0 ? Self.clears : 0) : max(at.p.z + (min(at.p.z, goal) - at.p.z) * min(1, s / reach), land)
+                if s <= Self.beyond, held[c] >= s - 1, z - land > 0.25 { held[c] = s }
+                row.append((SIMD3(q.x, q.y, z), isLined || tone == Self.body ? max(0, 1 - (s - held[c]) / 1.5) : 1))
             }
+            if n == 3 { row[1].line = isLined ? (row[0].line + row[2].line) / 2 : 1 }
+            for (x, r) in zip(across, row) { corners.append(Corner(p: r.p, n: SIMD3(isLined ? 1 - r.line : 0, 0, 1), tone: tone | Self.laid, beside: (x + middle) * sign, edge: paint, high: isLined ? there : there * r.line)) }
             if k > 0 { for c in 0..<n - 1 { quad(first + (k - 1) * n + c, first + (k - 1) * n + c + 1, first + k * n + c, first + k * n + c + 1) } }
         }
     }

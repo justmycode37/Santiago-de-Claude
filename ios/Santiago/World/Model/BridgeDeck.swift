@@ -86,7 +86,7 @@ nonisolated extension BridgeMesh {
     struct Drawn { var line: Line, left: [Edge] = [], right: [Edge] = [] }
 
     /// Metres along which a road gets as wide as the ground's picture has it where it goes on.
-    private static let widens = 8.0
+    static let widens = 8.0
     /// As wide as the road on the land, at the ends that lie there; its slab is never narrower than it was.
     func fit(_ line: inout Line, _ rest: Rest, painted: Double, width: Double) {
         guard painted > 0 else { return }
