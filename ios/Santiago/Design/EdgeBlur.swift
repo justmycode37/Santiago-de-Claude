@@ -55,7 +55,19 @@ extension View {
     /// What scrolls gets softer and paler line by line under the edges of the screen and under what stays there: the system's own soft
     /// effect, on every page the same. Put it on the scroll view or list itself, and what stays (a header, the main button) after it in a
     /// `safeAreaBar`: it goes by their height.
-    func softEdges() -> some View { scrollEdgeEffectStyle(.soft, for: .all) }
+    func softEdges() -> some View { scrollEdgeEffectStyle(.soft, for: .all).modifier(KnowsItsDrag()) }
+}
+
+/// Whether a finger moves the list, for the buttons in it (`PrimitiveButtonStyleConfiguration.felt`). (No view is drawn for it.)
+final class ListDrag { var isDragged = false }
+extension EnvironmentValues { @Entry var listDrag: ListDrag? = nil }
+
+private struct KnowsItsDrag: ViewModifier {
+    @State private var drag = ListDrag()
+
+    func body(content: Content) -> some View {
+        content.environment(\.listDrag, drag).onScrollPhaseChange { _, phase in drag.isDragged = phase == .interacting }
+    }
 }
 
 /// Room in a `safeAreaBar` for what stands over the page anyway, the round buttons, the strip and the tabs. (It is not empty: the system
