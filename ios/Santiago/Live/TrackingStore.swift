@@ -689,7 +689,7 @@ final class TrackingStore {
 
     // MARK: Another way
 
-    /// "Replan": from where they are, leaving now. The journey followed stays until another one is there.
+    /// "Replan": from the vehicle they are on, else from where they are, leaving now. The journey followed stays until another one is there.
     func replan() {
         guard follower != nil, !isReplanning else { return }
         askVias(isHere: true) { [weak self] been in self?.replan(been: been) }
@@ -700,7 +700,13 @@ final class TrackingStore {
         findWay { [weak self] isMine in
             guard let self, let f = follower else { return }
             let at = f.surePlace(now: now)
-            _ = await planAnew(own.ahead(on: f.trip, place: at.place, here: at.here, been: been, now: now), isFromHere: at.here != nil, isMine)
+            var next = own.ahead(on: f.trip, place: at.place, here: at.here, been: been, now: now)
+            if let on = f.ridesOn(now: now) {
+                (next.from, next.startsHere) = (own.from, own.startsHere)
+                _ = await planOn(from: on, next, isMine)
+            } else {
+                _ = await planAnew(next, isFromHere: at.here != nil, isMine)
+            }
         }
     }
     /// Plans this trip and goes on with it; false, and said so, where there is no way: the journey followed stays.

@@ -871,6 +871,22 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertEqual(tracking.own?.startsHere, true, "the page still says that")
     }
 
+    /// The next stop of a train is where another way can begin, not the open track they are on.
+    func testReplanOnBoardPlansOnFromTheVehicle() async throws {
+        try await underWay(in: -10)
+        let before = try XCTUnwrap(tracking.own)
+        tracking.replan()
+        await until("the way on is there") { !tracking.isReplanning }
+        XCTAssertEqual(try XCTUnwrap(Wire.plans.last).onboard.tripID, "trip-old")
+        XCTAssertEqual(tracking.journeyID, "on")
+        XCTAssertEqual(tracking.own, before, "the same trip")
+        Wire.hasNoPlan = true
+        tracking.replan()
+        await until("there is no answer") { !tracking.isReplanning }
+        XCTAssertEqual(tracking.journeyID, "on")
+        XCTAssertEqual(app.journeys.notice?.text, "Couldn’t replan. Your journey stays as it was.")
+    }
+
     func testWithoutAWayOnTheJourneyStaysWithItsStops() async throws {
         try await underWay(in: -10)
         Wire.hasNoPlan = true
