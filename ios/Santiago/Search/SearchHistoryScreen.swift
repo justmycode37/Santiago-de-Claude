@@ -1,17 +1,26 @@
 import SwiftUI
 
-/// Whichever screen switches it off: the connections kept for Now go too, they tell where you went, and what is said now with its "Undo".
+/// Whichever screen switches it off: what is kept for Now goes too, it tells where you went, and what is said now with its "Undo". What is too old goes as the app is
+/// opened again (at its start `NowStore` and `NearbyDepartures` see to it).
 struct HistoryOff: View {
     @Environment(SettingsStore.self) private var settings
     @Environment(SearchStore.self) private var search
+    @Environment(\.scenePhase) private var scene
 
     var body: some View {
-        Color.clear.onChange(of: settings.settings.searchHistory) { _, isOn in
-            guard !isOn else { return }
-            NowKept.forget()
-            NearbyKept.forget()
-            search.closeNotice()
-        }
+        Color.clear
+            .onChange(of: settings.settings.searchHistory) { _, isOn in
+                guard !isOn else { return }
+                NowKept.forget()
+                NearbyKept.forget()
+                search.closeNotice()
+            }
+            .onChange(of: scene) { was, _ in
+                guard was == .background else { return }
+                let now = Date().timeIntervalSince1970
+                NowKept.dropGone(.standard, now: now)
+                _ = NearbyKept.current(now: now)
+            }
     }
 }
 

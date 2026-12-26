@@ -4,7 +4,7 @@ import os
 import SwiftProtobuf
 
 /// The stops round you and their departures as they were last read, kept on the device: Now has them in the app's first picture, with their time and never as live,
-/// and asks anew. They tell where you were, and go with the search history and with the permission to know where you are.
+/// and asks anew. Where you were is not kept, but the stops tell about where: they go with the search history and with the permission to know where you are.
 nonisolated struct NearbyKept: Codable, Sendable {
     struct Entry: Codable, Sendable {
         var id: String
@@ -15,8 +15,6 @@ nonisolated struct NearbyKept: Codable, Sendable {
         var board: Data
     }
 
-    var lat: Double
-    var lon: Double
     var isRough: Bool
     /// When they were read, in Unix seconds.
     var at: Double
@@ -28,16 +26,16 @@ nonisolated struct NearbyKept: Codable, Sendable {
     /// Of each stop.
     static let maxDepartures = 48
 
-    private static let writeLock = OSAllocatedUnfairLock<Int>(initialState: 0)
+    /// How many times they were deleted, for each of the places they are kept in.
+    private static let writeLock = OSAllocatedUnfairLock<[ObjectIdentifier: Int]>(initialState: [:])
 
-    /// Another one after each `forget`: what was about to be written then is not.
-    static var currentGeneration: Int { writeLock.withLock { $0 } }
+    /// Another one after each `forget`: what was asked for before is not written any more.
+    static func generation(of defaults: UserDefaults = .standard) -> Int { writeLock.withLock { [id = ObjectIdentifier(defaults)] in $0[id] ?? 0 } }
 
     static func read(_ defaults: UserDefaults = .standard) -> NearbyKept? {
         guard let data = defaults.data(forKey: key),
               let kept = try? JSONDecoder().decode(NearbyKept.self, from: data),
-              kept.at.isFinite, kept.lat.isFinite, kept.lon.isFinite,
-              !kept.entries.isEmpty else { return nil }
+              kept.at.isFinite, !kept.entries.isEmpty else { return nil }
         return kept
     }
 
@@ -72,8 +70,8 @@ nonisolated struct NearbyKept: Codable, Sendable {
     func writeIfCurrent(generation: Int, _ defaults: UserDefaults = .standard) -> Bool {
         guard !entries.isEmpty, let data = try? JSONEncoder().encode(self) else { return false }
         nonisolated(unsafe) let defaults = defaults
-        return Self.writeLock.withLock { current in
-            guard current == generation else { return false }
+        return Self.writeLock.withLock { times in
+            guard times[ObjectIdentifier(defaults)] ?? 0 == generation else { return false }
             defaults.set(data, forKey: Self.key)
             return true
         }
@@ -84,16 +82,16 @@ nonisolated struct NearbyKept: Codable, Sendable {
         abs(now - at) < Self.maxS && !entries.isEmpty
     }
 
-    /// How many times they were deleted since the app started: who has them in memory lets go of them too.
-    @MainActor static var deletions: Int { NearbyKeptMemory.shared.deletions }
+    /// The same, observed: who has them in memory lets go of them too.
+    @MainActor static func deletions(of defaults: UserDefaults = .standard) -> Int { NearbyKeptMemory.shared.deletions[ObjectIdentifier(defaults)] ?? 0 }
 
     @MainActor static func forget(_ defaults: UserDefaults = .standard) {
         nonisolated(unsafe) let defaults = defaults
-        writeLock.withLock { current in
-            current += 1
+        writeLock.withLock { times in
+            times[ObjectIdentifier(defaults), default: 0] += 1
             defaults.removeObject(forKey: key)
         }
-        NearbyKeptMemory.shared.bump()
+        NearbyKeptMemory.shared.bump(ObjectIdentifier(defaults))
     }
 }
 
@@ -101,6 +99,6 @@ nonisolated struct NearbyKept: Codable, Sendable {
 @Observable
 private final class NearbyKeptMemory {
     static let shared = NearbyKeptMemory()
-    private(set) var deletions = 0
-    func bump() { deletions += 1 }
+    private(set) var deletions: [ObjectIdentifier: Int] = [:]
+    func bump(_ id: ObjectIdentifier) { deletions[id, default: 0] += 1 }
 }

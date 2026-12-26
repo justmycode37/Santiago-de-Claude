@@ -5,7 +5,7 @@ import Testing
 @testable import Santiago
 
 /// The departures round you that are kept for the next start: what is left of an answer, how old they may be, and that they stay deleted.
-struct NearbyKeptTests {
+@MainActor @Suite(.serialized) struct NearbyKeptTests {
     private func defaults() -> UserDefaults {
         let name = "nearby-kept-\(UUID().uuidString)", d = UserDefaults(suiteName: name)!
         d.removePersistentDomain(forName: name)
@@ -39,10 +39,10 @@ struct NearbyKeptTests {
         // -10 min and -2 min are past the 30 s grace window and dropped; 0, +5, +15, +30 stay.
         #expect(decoded.departures.count == 4)
 
-        let snap = NearbyKept(lat: 46.949, lon: 7.439, isRough: false, at: base, entries: [
+        let snap = NearbyKept(isRough: false, at: base, entries: [
             .init(id: "8507000", name: "Bern", lat: 46.949, lon: 7.439, board: packed)
         ])
-        #expect(snap.writeIfCurrent(generation: NearbyKept.currentGeneration, d))
+        #expect(snap.writeIfCurrent(generation: NearbyKept.generation(of: d), d))
         let read = try #require(NearbyKept.read(d))
         #expect(read.entries.count == 1 && read.entries[0].id == "8507000")
         #expect(read.isValid(at: base + 600))
@@ -52,8 +52,8 @@ struct NearbyKeptTests {
     /// Settings › Privacy says so.
     @Test func afterTwelveHoursTheyGoFromTheDevice() throws {
         let d = defaults(), base = 1_800_000_000.0, packed = try #require(NearbyKept.pack(response([5], base: base), now: base))
-        let snap = NearbyKept(lat: 46.949, lon: 7.439, isRough: false, at: base, entries: [.init(id: "8507000", name: "Bern", lat: 46.949, lon: 7.439, board: packed)])
-        #expect(snap.writeIfCurrent(generation: NearbyKept.currentGeneration, d))
+        let snap = NearbyKept(isRough: false, at: base, entries: [.init(id: "8507000", name: "Bern", lat: 46.949, lon: 7.439, board: packed)])
+        #expect(snap.writeIfCurrent(generation: NearbyKept.generation(of: d), d))
         #expect(NearbyKept.current(d, now: base + 11.9 * 3600) != nil && d.data(forKey: NearbyKept.key) != nil)
         #expect(NearbyKept.current(d, now: base + 12 * 3600) == nil && d.data(forKey: NearbyKept.key) == nil)
         d.set(Data("{}".utf8), forKey: NearbyKept.key)
@@ -109,12 +109,12 @@ struct NearbyKeptTests {
         }
     }
 
-    @MainActor @Test func forgetClearsDefaultsBumpsGenerationAndBlocksStaleWrite() {
+    @Test func forgetClearsDefaultsBumpsGenerationAndBlocksStaleWrite() {
         let d = defaults(), base = 1_800_000_000.0
-        let before = NearbyKept.deletions
-        let genBefore = NearbyKept.currentGeneration
+        let before = NearbyKept.deletions(of: d), other = defaults(), others = NearbyKept.deletions(of: other)
+        let genBefore = NearbyKept.generation(of: d)
         let packed = NearbyKept.pack(response([5], base: base), now: base)!
-        let snap = NearbyKept(lat: 46.949, lon: 7.439, isRough: false, at: base, entries: [
+        let snap = NearbyKept(isRough: false, at: base, entries: [
             .init(id: "8507000", name: "Bern", lat: 46.949, lon: 7.439, board: packed)
         ])
         #expect(snap.writeIfCurrent(generation: genBefore, d))
@@ -122,7 +122,8 @@ struct NearbyKeptTests {
 
         NearbyKept.forget(d)
         #expect(NearbyKept.read(d) == nil)
-        #expect(NearbyKept.deletions == before + 1)
+        #expect(NearbyKept.deletions(of: d) == before + 1)
+        #expect(NearbyKept.deletions(of: other) == others, "each place they are kept in counts for itself")
         // (it was about to be written as they were deleted)
         #expect(!snap.writeIfCurrent(generation: genBefore, d))
         #expect(NearbyKept.read(d) == nil)

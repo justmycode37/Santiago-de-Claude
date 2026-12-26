@@ -330,54 +330,86 @@ import XCTest
         XCTAssertTrue(old, "it was shown with its age")
     }
 
-    /// The history is cleared while an answer is on its way: what it says of where you are does not come back with it.
-    func testWhatIsDeletedDuringARefreshStaysDeleted() async throws {
-        let name = "nearby-kept-\(UUID().uuidString)", d = try XCTUnwrap(UserDefaults(suiteName: name)), answers = Answers()
-        defer { d.removePersistentDomain(forName: name) }
+    private func keeping(_ d: UserDefaults, _ answers: Answers) -> NearbyDepartures {
         let m = NearbyDepartures(now: { [unowned self] in time }, defaults: d, answer: { [answers] in try await answers.ask($0.id) })
         m.mayKeep = { true }
-        await m.refresh(near: bern, directory: stops)
-        await m.saving?.value
+        return m
+    }
+    private func emptyDefaults() throws -> UserDefaults {
+        let name = "nearby-kept-\(UUID().uuidString)", d = try XCTUnwrap(UserDefaults(suiteName: name))
+        addTeardownBlock { d.removePersistentDomain(forName: name) }
+        return d
+    }
+
+    /// The history is cleared while an answer is on its way, and the page takes note of it at once: what the answer says of where you are is not kept all the same.
+    func testWhatIsDeletedDuringARefreshStaysDeleted() async throws {
+        let d = try emptyDefaults(), answers = Answers(), before = keeping(d, answers), app = AppModel(kante: KanteClient(baseURL: nil))
+        await before.refresh(near: bern, directory: stops)
+        await before.saving?.value
         XCTAssertEqual(NearbyKept.read(d)?.entries.map(\.id), ["a"])
+        // the next start: those of the last time are there while the new ones are asked for
+        let m = keeping(d, answers)
+        m.showKept()
+        let window = UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first))
+        window.rootViewController = UIHostingController(rootView: ScrollView { NearbyDeparturesView(model: m, finder: HereFinder(), isOnShow: false) }
+            .environment(app).environment(app.journeys).environment(SearchStore()))
+        window.isHidden = false
+        defer { window.isHidden = true }
+        window.layoutIfNeeded()
         await answers.hold(true)
         let refresh = Task { await m.refresh(near: bern, directory: stops, force: true) }
         while await answers.count == 0 { await Task.yield() }
+        XCTAssertNotNil(m.board(m.stops[0]))
         NearbyKept.forget(d)
-        m.dropKept() // (as the page does at once)
+        for _ in 0..<250 where m.board(m.stops[0]) != nil { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertNil(m.board(m.stops[0]), "the page has let go of it")
         await answers.answer()
         await refresh.value
+        m.keep()
         await m.saving?.value
         XCTAssertEqual(shown(m), "live")
         XCTAssertNil(NearbyKept.read(d), "it was asked for before")
         await answers.hold(false)
         await m.refresh(near: bern, directory: stops, force: true)
+        m.keep()
         await m.saving?.value
         XCTAssertNotNil(NearbyKept.read(d), "what is asked for from then on is kept again")
     }
 
     /// One time stands for all that is kept: a stop that did not answer any more is not kept as if it had.
     func testAStopWithoutAnAnswerIsNotKeptAsNew() async throws {
-        let name = "nearby-kept-\(UUID().uuidString)", d = try XCTUnwrap(UserDefaults(suiteName: name)), answers = Answers()
-        defer { d.removePersistentDomain(forName: name) }
-        let m = NearbyDepartures(now: { [unowned self] in time }, defaults: d, answer: { [answers] in try await answers.ask($0.id) })
-        m.mayKeep = { true }
+        let d = try emptyDefaults(), answers = Answers(), m = keeping(d, answers), first = time.timeIntervalSince1970
         stops.names = ["a", "b"]
         await m.refresh(near: bern, directory: stops)
         await m.saving?.value
-        let first = time
         XCTAssertEqual(NearbyKept.read(d)?.entries.map(\.id), ["a", "b"])
-        await answers.silence(["a"])
-        time += 60
+        // the second time without the first stop, the third without any: what there was stays, with its time
+        for silent in [Set(["a"]), ["a", "b"]] {
+            await answers.silence(silent)
+            time += 60
+            await m.refresh(near: bern, directory: stops, force: true)
+            m.keep()
+            await m.saving?.value
+            XCTAssertEqual(NearbyKept.read(d)?.entries.map(\.id), ["b"])
+            XCTAssertEqual(NearbyKept.read(d)?.at, first + 60)
+        }
+    }
+
+    /// Not at every answer, twice a minute: the first, and the last as the page is left.
+    func testItIsKeptAsThePageIsLeft() async throws {
+        let d = try emptyDefaults(), answers = Answers(), m = keeping(d, answers), first = time.timeIntervalSince1970, l = location()
+        await m.refresh(near: bern, directory: stops)
+        await m.saving?.value
+        XCTAssertEqual(NearbyKept.read(d)?.at, first)
+        time += 30
         await m.refresh(near: bern, directory: stops, force: true)
         await m.saving?.value
-        XCTAssertEqual(NearbyKept.read(d)?.entries.map(\.id), ["b"])
-        XCTAssertEqual(NearbyKept.read(d)?.at, time.timeIntervalSince1970)
-        // no answer at all: what there was stays, with its time
-        await answers.silence(["a", "b"])
-        time += 60
-        await m.refresh(near: bern, directory: stops, force: true)
+        XCTAssertEqual(NearbyKept.read(d)?.at, first, "it is on show")
+        let page = Task { await m.run(HereFinder(), l, directory: { [stops] in stops }) }
+        page.cancel()
+        await page.value
         await m.saving?.value
-        XCTAssertEqual(NearbyKept.read(d)?.at, first.timeIntervalSince1970 + 60)
+        XCTAssertEqual(NearbyKept.read(d)?.at, first + 30)
     }
 
     func testWhatWasKeptIsNeverSaidToBeFromHereAndGoesWithThePlace() throws {
@@ -392,10 +424,9 @@ import XCTest
         var res = Kante_V1_DeparturesResponse()
         (res.quays, res.departures) = ([q], [dep])
         let packed = try XCTUnwrap(NearbyKept.pack(res, now: base))
-        let snap = NearbyKept(lat: bern.latitude, lon: bern.longitude, isRough: false, at: base, entries: [
+        let snap = NearbyKept(isRough: false, at: base, entries: [
             .init(id: "8507000", name: "Bern", lat: bern.latitude, lon: bern.longitude, board: packed)
         ])
-        // (deletions of the tests beside this one do not count here)
         d.set(try JSONEncoder().encode(snap), forKey: NearbyKept.key)
 
         // 1) Reject when a known fix is further than NowShown.farM (e.g. Zürich).
@@ -427,6 +458,7 @@ import XCTest
         m.showKept()
         XCTAssertEqual(m.stops.count, 1)
         NearbyKept.forget(d)
+        XCTAssertEqual(m.timesDeleted, 1)
         m.dropKept()
         XCTAssertTrue(m.stops.isEmpty && m.phase == .loading && !m.isShowingKept)
     }
