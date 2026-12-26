@@ -217,7 +217,7 @@ final class TrackingStore {
         dropLateWays()
         ride.replanned()
         trip = f.trip
-        kept = KeptTrip(journey: app.journeys.keepable(f.trip, of: own), end: f.trip.end, trip: own)
+        kept = KeptTrip(journey: app.journeys.keepable(f.trip, of: own), end: f.trip.end, trip: own, query: app.journeys.followedQuery)
         keep(f)
         // (the planner may not have had the ways through the stations yet: its walks are this trip's own from here on)
         let walks = f.trip.steps.indices.filter { f.trip.steps[$0].isFoot && !f.trip.steps[$0].isStations }

@@ -810,6 +810,7 @@ final class LiveSessionTests: XCTestCase {
         let app = app!, zug = JourneyEnd(try XCTUnwrap(app.to))
         await leaveOff { _ in app.journeys.journey(id: "old").map { .found($0) } ?? .gone }
         XCTAssertEqual(KeptTrip(defaults)?.trip?.to, zug)
+        XCTAssertEqual(KeptTrip(defaults)?.query?.isNow, true, "the time picked for it")
         // (found again, the page has its start as a place)
         app.from = AppPlace(id: "b", name: "Your location", coordinate: Town.at(0, 0), kind: .pin)
         tracking.resume()

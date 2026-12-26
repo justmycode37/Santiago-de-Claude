@@ -57,20 +57,6 @@ enum MapDraw {
         g.fillPath()
     }
 
-    /// An SF Symbol in the middle of a place.
-    static func symbol(_ name: String, at c: CGPoint, size: CGFloat, weight: UIImage.SymbolWeight = .semibold, _ color: UIColor) {
-        let config = UIImage.SymbolConfiguration(pointSize: size, weight: weight)
-        guard let image = ((AppSymbol.isOwn(name) ? UIImage(named: name, in: nil, with: config) : UIImage(systemName: name, withConfiguration: config)) ?? UIImage(systemName: "mappin", withConfiguration: config))?
-            .withTintColor(color, renderingMode: .alwaysOriginal) else { return }
-        image.draw(at: CGPoint(x: c.x - image.size.width / 2, y: c.y - image.size.height / 2))
-    }
-
-    /// A small sheet for a glyph or some words, with a thin edge.
-    static func sheet(_ g: CGContext, _ r: CGRect, radius: CGFloat, _ theme: MapTheme) {
-        shadow(g, blur: 2.5, y: 0.5, alpha: 0.18) { pill(g, r, radius: radius, theme.edge) }
-        pill(g, r.insetBy(dx: 0.75, dy: 0.75), radius: radius - 0.75, theme.sign)
-    }
-
     static func font(_ size: CGFloat, _ weight: UIFont.Weight, rounded: Bool = false) -> UIFont {
         let f = UIFont.systemFont(ofSize: size, weight: weight)
         return rounded ? f.fontDescriptor.withDesign(.rounded).map { UIFont(descriptor: $0, size: size) } ?? f : f
@@ -145,19 +131,6 @@ extension MapIcon {
             MapDraw.shadow(g) { MapDraw.disc(g, c, 13, .white) }
             MapDraw.disc(g, c, 11.25, theme.tone(group.color))
             if let icon = WebIcon.Glyph.named[glyph] { MapDraw.icon(g, icon, at: c, 2.5, group.color == Palette.sun ? UIColor(hex: 0x344D77) : .white) }
-        }
-    }
-
-    /// The places of Outdoors: a glyph on a small white disc; the chosen one on the accent.
-    static func place(symbol: String, selected: Bool = false, size: CGFloat = 22) -> MapIcon {
-        MapIcon(key: "place|\(symbol)|\(selected)|\(size)", size: CGSize(width: size, height: size), bleed: 6) { g, r, theme in
-            let c = CGPoint(x: r.midX, y: r.midY)
-            if selected {
-                MapDraw.shadow(g, blur: 2.5, y: 0.5, alpha: 0.18) { MapDraw.disc(g, c, r.width / 2, theme.accent) }
-            } else {
-                MapDraw.sheet(g, r, radius: r.width / 2, theme)
-            }
-            MapDraw.symbol(symbol, at: c, size: (size * 0.48 * 2).rounded() / 2, weight: .medium, selected ? theme.onAccent : theme.ink)
         }
     }
 

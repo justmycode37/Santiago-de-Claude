@@ -40,6 +40,8 @@ nonisolated struct JourneyTrip: Sendable {
     var lessOutside = false
     /// The journey a link or a saved one asks for.
     var wanted: SharedJourney?
+    /// `wanted` is opened again, not from a link: the time picked (`query`) stays, wherever it is found.
+    var isReopened = false
     /// The friend's journey to get onto.
     var friend: Journey?
 
@@ -92,7 +94,7 @@ nonisolated struct JourneyTrip: Sendable {
         }
         if var wanted {
             wanted.via = via
-            let f = try await planner.find(wanted, from: from.coordinate, options: options, viaByPlace: byPlace, lessOutside: lessOutside)
+            let f = try await planner.find(wanted, at: isReopened ? query : nil, from: from.coordinate, options: options, viaByPlace: byPlace, lessOutside: lessOutside)
             return Outcome(result: f.result, query: f.query, bySender: f.bySender)
         }
         return Outcome(result: try await planner.journeys(request(query), lessOutside: lessOutside))

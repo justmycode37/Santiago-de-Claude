@@ -501,7 +501,7 @@ final class JourneyStore {
         if reopenedKey == nil { reopenedKey = tripKey } else if reopenedKey != tripKey { isReopening = false }
         copy = isReopening ? JourneyCopy(data: defaults.data(forKey: JourneyCopy.key), to: to.shownName, now: now()) : nil
         let trip = JourneyTrip(from: start, to: end, query: query, via: join == nil ? via : nil, options: settings.planOptions, lessOutside: settings.lessOutside,
-                               wanted: restoring ?? shared, friend: join?.friend)
+                               wanted: restoring ?? shared, isReopened: restoring != nil, friend: join?.friend)
         phase = .loading
         // (the same way at another time: the map shows it already)
         let isSameWay = plannedFrom.map { JourneyEnd($0).isSame(as: start) } == true && plannedTo.map { JourneyEnd($0).isSame(as: end) } == true && plannedVia == trip.via
@@ -576,6 +576,8 @@ final class JourneyStore {
         guard let from = app.from, from.kind != .currentLocation, let own = t.from else { return false }
         return !JourneyEnd(from).isSame(as: own)
     }
+    /// The time picked on the page for the followed trip; nil while the page is on another one.
+    var followedQuery: TimeQuery? { isOnAnotherTrip ? nil : query }
     /// The page is on it again, leaving now where it was on another one.
     func takeUp(_ t: FollowedTrip) {
         if !isOnPage(t) {
@@ -1253,9 +1255,11 @@ final class JourneyStore {
 
     /// Opens a saved journey: its exact rides, or the others of its trip where they are not offered any more.
     func open(saved e: SavedJourney) { open(kept: e.j, exactly: true) }
-    private func open(kept j: SharedJourney, exactly: Bool) {
+    /// - Parameter picked: the time that was picked for its trip; without one its own
+    private func open(kept j: SharedJourney, exactly: Bool, at picked: TimeQuery? = nil) {
         forgetLink()
         trip(j)
+        if let picked { query = picked }
         restoring = j
         // (exactly its rides: no other bus to the same train)
         restoring?.core = nil
@@ -1291,11 +1295,13 @@ final class JourneyStore {
     enum Reopened { case found(Journey), gone, unanswered }
     /// Finds it again and opens it: the one with its rides, or with others before or after them. `.unanswered`: the engine was not reached, or
     /// they are on another trip meanwhile.
-    /// - Parameter kept: it is shown as it was kept where the planner has it no more (a ride of it is cancelled, say) or does not answer
-    func reopen(_ s: SharedJourney, orShow kept: KeptJourney? = nil) async -> Reopened {
+    /// - Parameters:
+    ///   - picked: the time that was picked for its trip; without one its own
+    ///   - kept: it is shown as it was kept where the planner has it no more (a ride of it is cancelled, say) or does not answer
+    func reopen(_ s: SharedJourney, at picked: TimeQuery? = nil, orShow kept: KeptJourney? = nil) async -> Reopened {
         hasKept = kept != nil
         defer { hasKept = false }
-        open(kept: s, exactly: false)
+        open(kept: s, exactly: false, at: picked)
         // (another plan may have taken its place: a refresh, a changed setting)
         var waited = -1
         while phase == .loading, waited != generation { waited = generation; await settled() }
@@ -1308,12 +1314,13 @@ final class JourneyStore {
         return phase == .loaded || phase == .noRoute ? .gone : .unanswered
     }
     /// The followed journey goes on after the app was ended, as it was kept: with the ways of its walks, and without asking anybody. (Its live times
-    /// come as ever, and the others of its trip once their list is opened.) One kept by an earlier version is looked for.
+    /// come as ever, and the others of its trip once their list is opened, for the time that was picked.) One kept by an earlier version is looked for.
     func goOn(_ k: KeptTrip) async -> Reopened {
-        guard let plan = k.plan else { return await reopen(k.journey) }
+        guard let plan = k.plan else { return await reopen(k.journey, at: k.query) }
         clear()
         trip(k.journey)
         if let own = k.trip { put(own) }
+        if let picked = k.query { query = picked }
         // (nothing is planned as its page opens)
         (planKey, phase) = (wantedKey, .loading)
         app.path = [.journeys]
@@ -1321,7 +1328,7 @@ final class JourneyStore {
         if let j = await show(plan, of: k.journey) { return .found(j) }
         // (they are on another trip meanwhile)
         guard started == generation else { return .unanswered }
-        return await reopen(k.journey)
+        return await reopen(k.journey, at: k.query)
     }
     /// Puts a kept journey in its place in the list, or alone where there is no list, and opens it.
     private func show(_ kept: KeptJourney, of s: SharedJourney) async -> Journey? {

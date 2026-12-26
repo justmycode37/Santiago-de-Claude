@@ -8,6 +8,8 @@ nonisolated struct KeptTrip: Codable, Sendable, Equatable {
     var end: Double
     /// The trip it is for, to plan on from; nil in one kept before there was this.
     var trip: FollowedTrip?
+    /// The time picked for that trip ("Leave now" is one too); nil where the page was on another trip, and in one kept before there was this.
+    var query: JourneyTimeQuery?
     /// All of it as it was followed, with the lines of its walks: it goes on with that, also without a network; nil in one kept before there was this.
     var plan: KeptJourney?
 
@@ -16,7 +18,9 @@ nonisolated struct KeptTrip: Codable, Sendable, Equatable {
     /// Worth going on with.
     func isUnderWay(now: Double) -> Bool { now < end }
 
-    init(journey: SharedJourney, end: Double, trip: FollowedTrip? = nil, plan: KeptJourney? = nil) { (self.journey, self.end, self.trip, self.plan) = (journey, end, trip, plan) }
+    init(journey: SharedJourney, end: Double, trip: FollowedTrip? = nil, query: JourneyTimeQuery? = nil, plan: KeptJourney? = nil) {
+        (self.journey, self.end, self.trip, self.query, self.plan) = (journey, end, trip, query, plan)
+    }
     /// What is there, with all that was still to be written.
     init?(_ defaults: UserDefaults) {
         guard let data = Self.line.sync(execute: { defaults.data(forKey: Self.key) }), let k = try? JSONDecoder().decode(KeptTrip.self, from: data) else { return nil }

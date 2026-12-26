@@ -62,7 +62,9 @@ The model, by what it answers:
   at once where a journey's screen or the list is made anew, and routes a walk again
   (`PlanWalk`) when its platform or its time to change moves.
 - `open(link:)` for any link of a shared journey (what is kept for a link has the pace and the limits its journey was found with, never the sender's accessibility settings:
-  `SharedJourney.sent`), `open(saved:)` for a saved one, `joinTrip()` / `leaveJoin()`.
+  `SharedJourney.sent`), `open(saved:)` for a saved one, `joinTrip()` / `leaveJoin()`. A link's journey is shown with the others of the time it was found for. One that is opened
+  again keeps the time picked, or "Leave now" (`reopen(_:at:)`): not among the first ones then (it has left, or was reached with "Later"), it is looked for at its own time and put
+  into that list, as after a reload of the web app ([back.md](../../docs/back.md)).
 - `lastConnection(from:to:on:)`: the last one that still makes sense on the evening of a Swiss day ("2027-01-15", up to 04:00 of the next), with the traveller's settings: for the last way
   home ([live.md](live.md)) and the ski day. No journey is an answer, no engine is an error.
 - `notice`: a sentence to show for a moment; call `noticeShown()` after it.

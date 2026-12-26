@@ -7,7 +7,7 @@ import Foundation
 nonisolated struct FoundShared: Sendable {
     /// The journeys to show; its `shared` is the one asked for, nil where it is no longer offered.
     var result: PlanResult?
-    /// The time it was found for, where that is not the one asked for.
+    /// The time it was found for: a link's journeys are shown for that. nil: the time picked stays.
     var query: JourneyTimeQuery?
     /// Only the sender's settings find it: their walks may be shorter than the reader's.
     var bySender = false
@@ -27,27 +27,31 @@ nonisolated extension JourneyPlanner {
 
     /// Looks for the journey of a link between its ends (or from `from`): as asked, 20 and 60 minutes wider, then as the
     /// sender walks.
-    func find(_ shared: SharedJourney, from: CLLocationCoordinate2D? = nil, options: Kante_V1_PlanOptions, viaByPlace: Bool = true, lessOutside: Bool) async throws -> FoundShared {
+    /// - Parameter picked: the time picked, for a journey that is opened again (not from a link): it stays, and a journey found only from its own
+    ///   time (it has left, or was reached with "Later") joins the list of that time
+    func find(_ shared: SharedJourney, at picked: JourneyTimeQuery? = nil, from: CLLocationCoordinate2D? = nil, options: Kante_V1_PlanOptions, viaByPlace: Bool = true, lessOutside: Bool) async throws -> FoundShared {
         let want = PlanResult.Wanted(rides: shared.rides, core: shared.core)
-        func plan(_ shift: Int, _ o: Kante_V1_PlanOptions, asSent: Bool) async throws -> PlanResult? {
-            let q = shared.query(shiftMin: shift)
+        func plan(_ q: JourneyTimeQuery, _ o: Kante_V1_PlanOptions, asSent: Bool) async throws -> PlanResult? {
             let r = JourneyPlanning.request(from: from ?? shared.from.coordinate, to: shared.to.coordinate, toKanteID: shared.to.kanteID, at: q.date,
                                             arriveBy: q.arriveBy, options: o, via: shared.via, viaByPlace: viaByPlace)
             return try await journeys(r, lessOutside: lessOutside, wanted: want, asSent: asSent)
         }
-        let own = try await plan(0, options, asSent: false)
+        let first = picked ?? shared.query()
+        var own = try await plan(first, options, asSent: false)
         if own?.shared != nil { return FoundShared(result: own) }
         var tries: [(shift: Int, pace: Kante_V1_PlanOptions?)] = shared.rides.isEmpty ? [] : [(0, nil), (20, nil), (60, nil)]
         if let pace = Self.pace(of: shared.options, over: options) { tries += [(0, pace), (30, pace)] }
         for t in tries {
+            let q = shared.query(shiftMin: t.shift), isOwn = t.shift == 0 && t.pace == nil && q == first
             var again: PlanResult?
-            if t.shift == 0, t.pace == nil { again = own } else {
-                do { again = try await plan(t.shift, t.pace ?? options, asSent: t.pace != nil) } catch let e as KanteError where e.isOutsideTimetable { continue }
+            if isOwn { again = own } else {
+                do { again = try await plan(q, t.pace ?? options, asSent: t.pace != nil) } catch let e as KanteError where e.isOutsideTimetable { continue }
             }
             if let r = again, r.shared == nil { again = try await more(r, earlier: shared.arriveBy, lessOutside: lessOutside)?.result ?? r }
+            if isOwn { own = again }
             guard var r = again, let found = r.shared else { continue }
-            if t.pace == nil { return FoundShared(result: r, query: shared.query(shiftMin: t.shift)) }
-            // timed as the sender: the reader's own journeys stay as they are, with this one among them
+            if t.pace == nil, isOwn || picked == nil || own == nil { return FoundShared(result: r, query: picked == nil ? q : nil) }
+            // timed as the sender, or found from another time than the one picked: the reader's own journeys stay as they are, with this one among them
             let onFoot = found.id == r.walk?.id
             if var mine = own {
                 (mine.best, mine.shared) = (found, found)
@@ -56,7 +60,7 @@ nonisolated extension JourneyPlanner {
             } else {
                 (r.list, r.walk, r.earlier, r.later) = (onFoot ? [] : [found], onFoot ? found : nil, nil, nil)
             }
-            return FoundShared(result: r, bySender: true)
+            return FoundShared(result: r, bySender: t.pace != nil)
         }
         return FoundShared(result: own)
     }

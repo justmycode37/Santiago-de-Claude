@@ -68,6 +68,10 @@ jobs:
           id=$(xcrun simctl create "Santiago A" com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro)
           echo "SIM=$id" >> "$GITHUB_ENV"
           xcrun simctl boot "$id"; xcrun simctl bootstatus "$id" > /dev/null
+          # (as `emptied` in ios/scripts/dev.sh: without a location the home sheet has nothing near you)
+          xcrun simctl install "$id" dd/Build/Products/Debug-iphonesimulator/Santiago.app
+          xcrun simctl privacy "$id" grant location app.omniroute.santiago; xcrun simctl privacy "$id" grant motion app.omniroute.santiago || true
+          xcrun simctl location "$id" set 46.9490,7.4390
       - name: Test
         run: |
           set +e
