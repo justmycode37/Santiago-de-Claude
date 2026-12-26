@@ -21,7 +21,7 @@ const nowS = () => nowMs() / 1000, root = document.documentElement;
 export function start(host: HTMLElement) {
   document.head.append(Object.assign(h('link'), { rel: 'stylesheet', href: 'now.css' }));
   const above = h('div', 'now-above'), below = h('div', 'now-below'), finder = hereLook(), parts = () => [...cards.box.children, above, below, here.box];
-  const cards = cardsOf(host, parts), here = departuresOf(host);
+  const cards = cardsOf(host, parts, () => soon()), here = departuresOf(host, () => soon());
   host.append(h('div', 'look-now-in', h('h1', null, 'Now'), above, cards.box, below, here.box));
   let allowed: PermissionState | 'unknown' = 'unknown', place: Place = { is: 'looking' }, timer = 0, was = false;
   const seen = () => currentPage() === 'now' && !document.hidden && !root.hasAttribute('data-busy');
@@ -69,7 +69,7 @@ export function start(host: HTMLElement) {
     drawRows();
     if (!needsLocation()) (void cards.refresh(), void here.look(at, place, back).then(drawRows));
     const rest = place.is === 'looking' ? LOOK_S : LOOK_REST_S, tick = nextTick(now, [...cards.goes(), ...here.goes()].filter((t) => t > now)) - now;
-    timer = window.setTimeout(look, Math.max(50, Math.min(rest, tick) * 1000));
+    timer = window.setTimeout(look, Math.max(50, Math.min(rest, tick, cards.next(), here.next()) * 1000));
   }
   void navigator.permissions?.query?.({ name: 'geolocation' }).then((p) => {
     allowed = p.state;
