@@ -10,7 +10,19 @@ export function readLook(search: string, saved: string | null, standard = DEFAUL
   const rest = parts.filter((p) => p && !p.startsWith('look=')).join('&');
   return { on: asked === LOOK_13, keep: asked, search: rest && '?' + rest };
 }
-export const lookIs13 = () => typeof document !== 'undefined' && document.documentElement?.dataset?.look === LOOK_13;
+let is13: boolean | undefined, lost = false;
+/** (Safari has an empty sheet for one that did not come, Chrome none.) */
+const came = (l: HTMLLinkElement) => { try { return !!l.sheet?.cssRules.length; } catch { return false; } };
+/** Whether the page has the new look. Without its stylesheets (they could not be loaded: src/inline/look-css.ts) it is the old one for this visit, whole, rather than half of the new. */
+export function lookIs13(): boolean {
+  if (is13 !== undefined) return is13;
+  const root = typeof document === 'undefined' ? undefined : document.documentElement;
+  is13 = root?.dataset?.look === LOOK_13;
+  if (is13 && [...document.querySelectorAll?.<HTMLLinkElement>('link[rel="stylesheet"][href*="look-"]') ?? []].some((l) => !came(l))) ((is13 = false), (lost = true), delete root!.dataset.look);
+  return is13;
+}
+/** The new look was to be shown, and its stylesheets did not come. */
+export const lookLost = () => lost;
 /** `was`: what `look-vehicles` says, `on` when the new look switched them on itself; `shown`, `saved`: the settings, and whether there are any. */
 export function vehiclesFor(look13: boolean, was: string | null, shown: boolean, saved: boolean): { keep?: string | null; show?: boolean } {
   if (look13) return was ? {} : saved || shown ? { keep: 'own' } : { keep: 'on', show: true };

@@ -183,7 +183,6 @@ function toNow(atOnce = false) {
   if (Math.abs(top - jBody.scrollTop) > 1) jBody.scrollTo({ top, behavior: atOnce || calm.matches ? 'auto' : 'smooth' });
 }
 export function start() {
-  document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: 'trip.css' }));
   journeyEl.prepend(bar);
   journeyEl.setAttribute('role', 'main'); // (the page's subject while it is open, as the timetable and Now are)
   TRIP.look = {

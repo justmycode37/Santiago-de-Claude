@@ -13,11 +13,10 @@ const read = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8');
 const all = (dir: string): string[] => fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? all(`${dir}/${e.name}`) : e.name.endsWith('.ts') ? [`${dir}/${e.name}`] : []));
 
 group('Beside the app');
-test('without the switch nothing of it is there: the seam is empty, and only the shell loads the page and its style', () => {
+test('without the switch nothing of it is there: the seam is empty, and only the shell loads the page', () => {
   eq(TRIP.look, null);
   const own = /from '(?:\.\.?\/)+(?:shell\/)?trip(?:-foot|-calendar|-heights)?\.ts'/;
   deepEq(all('src').filter((f) => !f.startsWith('src/shell/') && own.test(read(f))), []);
-  deepEq(all('src').filter((f) => read(f).includes('trip.css')), ['src/shell/trip.ts']);
 });
 
 group('The sheet');
