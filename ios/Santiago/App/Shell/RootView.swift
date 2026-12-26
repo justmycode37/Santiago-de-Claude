@@ -76,7 +76,8 @@ struct RootView: View {
             .accessibilityElement(children: .contain) // (one thing to hide, whatever the page is made of)
             .accessibilityHidden(app.isBehind(p)) // (and within the page: PageBehind, MapCanvasView)
             .animation(.easeOut(duration: 0.16), value: isShown)
-            .zIndex(isShown ? 1 : 0) // (what is tapped or read at a point is the front page's, whatever lies behind)
+            // (what is tapped or read at a point is the front page's, whatever lies behind; the map is always under the others: a page that goes fades away over it)
+            .zIndex(p == .map ? 0 : isShown ? 1 : 0.75)
     }
 }
 
