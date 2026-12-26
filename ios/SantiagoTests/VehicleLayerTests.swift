@@ -528,7 +528,7 @@ struct VehicleLayerTests {
         let world = MapHostTests.World("world")
         (world.sea, world.landVersion, world.drives) = (900, 1, 1)
         rides.changed = { [host] in host.heightsChanged() }
-        (world.hangs, world.marks) = ({ rides.heights(of: $0, index) }, { index.floor(at: $0, toward: $1) })
+        (world.hangs, world.marks) = ({ rides.heights(of: $0, index) }, { index.floor(at: $0, toward: $1)?.sea })
         host.world = world
         let follower = NSObject()
         model.takeCamera(follower) {}
