@@ -957,16 +957,19 @@ struct TunnelTests {
         let index = try #require(Self.whole), file = index.file
         let free = file.fronts.indices.filter { Self.number(9, file, file.fronts[$0]) < 99 }.filter { i in let h = file.holes[file.fronts[i].holes]; return h.count == 1 && h.allSatisfy { $0.deep > 3 && $0.deep < 30 } }
         for k in stride(from: 0, to: free.count, by: free.count / 14) {
-            let n = free[k], f = file.fronts[n], b = try built(index, n), m = try #require(TunnelMouth(file, f, file.holes[f.holes.lowerBound])), all = b.land + b.front
+            let n = free[k], f = file.fronts[n], b = try built(index, n), m = try #require(TunnelMouth(file, f, file.holes[f.holes.lowerBound])), whole = b.land + b.front
             var at = SIMD2<Double>(m.line[0].x, m.line[0].y), way = m.way, left = m.step
             for (p, q) in zip(m.line, m.line.dropFirst()) where left > 0 { let d = SIMD2<Double>(q.x - p.x, q.y - p.y), long = simd_length(d); way = d / long; at += way * min(left, long); left -= long }
             let side = SIMD2<Double>(way.y, -way.x), half = m.hole.wide / 2
+            let mid = SIMD2<Double>(simd_dot(at, f.right), simd_dot(at, f.inward)), reach = half * 1.3 + 1.5
+            let all = whole.filter { t in let low = simd_min(simd_min(t[0], t[1]), t[2]), high = simd_max(simd_max(t[0], t[1]), t[2]); return low.x < mid.x + reach && high.x > mid.x - reach && low.y < mid.y + reach && high.y > mid.y - reach }
+            let r = LandGrid.rect(LandGrid.key(17, f.place)), own = LocalFrame(f.place), end = SIMD2<Double>((own.x + at.x * own.metre - r.west) / r.width, (own.y - at.y * own.metre - r.north) / r.height)
             var bare: [String] = [], count = 0
-            for v in stride(from: -half * 1.3 - 0.8, through: half * 1.3 + 0.8, by: 0.05) { for w in stride(from: -0.05, through: 0.5, by: 0.01) {
+            for v in stride(from: -half * 1.3 - 0.8, through: half * 1.3 + 0.8, by: 0.1) { for w in stride(from: -0.05, through: 0.5, by: 0.015) {
                 let q = at + side * v + way * w, p = SIMD2<Double>(simd_dot(q, f.right), simd_dot(q, f.inward))
-                if hit(SIMD3<Double>(p.x, p.y, 90), SIMD3<Double>(p.x, p.y, -30), all) == nil { count += 1; if count % 9 == 1, bare.count < 14 { bare.append("(\((v * 100).rounded() / 100) \((w * 100).rounded() / 100))") } }
+                if hit(SIMD3<Double>(p.x, p.y, 90), SIMD3<Double>(p.x, p.y, -30), all) == nil { count += 1; if count % 3 == 1, bare.count < 14 { bare.append("(\((v * 100).rounded() / 100) \((w * 100).rounded() / 100))") } }
             } }
-            print("tunnels: front \(n) \(m.hole.way) \(m.hole.isArch ? "arch" : "box") wide \(m.hole.wide) high \(m.hole.high) step \(m.step) line \(m.line.count) lean \(m.lean) hidden \(b.mesh.drawn < Int(b.mesh.parts[16].first)): \(count) \(bare.joined(separator: " "))")
+            print("tunnels: front \(n) \(m.hole.way) \(m.hole.isArch ? "arch" : "box") wide \(m.hole.wide) high \(m.hole.high) step \(m.step) line \(m.line.count) \(all.count) triangles, in the tile \(end) hidden \(b.mesh.drawn < Int(b.mesh.parts[16].first)): \(count) \(bare.joined(separator: " "))")
         }
     }
 }
