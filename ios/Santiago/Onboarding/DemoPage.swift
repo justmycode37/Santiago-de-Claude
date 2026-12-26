@@ -172,12 +172,12 @@ private struct DemoPlan: View {
                     if failed {
                         Text("The map for the demo could not be loaded.").type(15, line: 20.25).foregroundStyle(Palette.obDim).padding(.top, 30)
                     } else {
-                        Capsule().fill(Palette.spFill).frame(height: 4)
+                        Capsule(style: .circular).fill(Palette.spFill).frame(height: 4)
                             .overlay(alignment: .leading) {
-                                Capsule().fill(scheme == .dark ? Palette.accentInk : Palette.userBlue).scaleEffect(x: isIn || still ? 1 : 0, anchor: .leading)
+                                Capsule(style: .circular).fill(scheme == .dark ? Palette.accentInk : Palette.userBlue).scaleEffect(x: isIn || still ? 1 : 0, anchor: .leading)
                                     .animation(still ? nil : WebCurve(0.3, 0.1, 0.3, 1).animation(4.2), value: isIn)
                             }
-                            .clipShape(Capsule())
+                            .clipShape(Capsule(style: .circular))
                             .padding(.top, 34)
                             .accessibilityHidden(true)
                     }

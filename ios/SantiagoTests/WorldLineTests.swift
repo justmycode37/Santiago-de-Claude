@@ -127,6 +127,43 @@ struct WorldLineTests {
         for (c, h) in inside where abs(c.along - 1000) < 100 { #expect(h <= 480) }
     }
 
+    // MARK: Floors
+
+    /// Down 4.5 m between 100 and 200 m, along below, and up again by 700 m: under a slope that rises 10 m from one end to the other.
+    @Test func aWalkGoesDownToItsFloor() throws {
+        let floors = WalkFloors(range: 0.1...0.7, steps: [SIMD2(0.1, 0), SIMD2(0.146, 0), SIMD2(0.154, -4.5), SIMD2(0.646, -4.5), SIMD2(0.654, 0), SIMD2(0.7, 0)])
+        let l = Self.corners(WorldLine(ways: [[Self.at(0, 0), Self.at(1000, 0)]], floors: [floors]))
+        func land(_ s: Double) -> Double { s < 100 ? 500 : s > 700 ? 510 : 530 }
+        let z = try l.heights(l.corners.map { land($0.along) }) { c, _, _ in LocalFrame(Self.bern).metres(c).x < 400 ? 500 : 510 }.map { try #require($0) }
+        for (i, (c, h)) in zip(l.corners, z).enumerated() {
+            if c.along < 99 || c.along > 701 { #expect(h == land(c.along) && !l.isUnder(i)); continue }
+            let flat = 500 + (c.along - 100) / 60
+            if c.along > 155, c.along < 645 { #expect(abs(h - (flat - 4.5)) < 0.01 && l.isUnder(i), "\(c.along): \(h)") }
+            if c.along < 145 || c.along > 655 { #expect(abs(h - flat) < 0.01 && !l.isUnder(i), "\(c.along): \(h)") }
+        }
+        #expect(floors.steps.allSatisfy { s in l.corners.contains { abs($0.along - s.x * 1000) < 0.1 } }, "the stairs begin and end where they do")
+    }
+
+    /// It ends on a platform below ground: the height is that of the end one comes in by.
+    @Test func aWalkThatStaysBelowCountsFromItsEntrance() throws {
+        let floors = WalkFloors(range: 0...1, steps: [SIMD2(0, 0), SIMD2(0.5, -6), SIMD2(1, -6)], ends: false)
+        let l = Self.corners(WorldLine(ways: [[Self.at(0, 0), Self.at(200, 0)]], floors: [floors]))
+        let z = l.heights(l.corners.map { _ in 700 }) { c, _, _ in LocalFrame(Self.bern).metres(c).x < 100 ? 500 : 700 }
+        #expect(z.last == 494 && z.first == 500)
+    }
+
+    /// Treads lie across the walk, arrows point along it, at the height of their floor.
+    @Test func marksLieOnTheFloor() throws {
+        let floors = WalkFloors(range: 0.1...0.9, steps: [SIMD2(0.1, 0), SIMD2(0.13, -3), SIMD2(0.87, -3), SIMD2(0.9, 0)])
+        func marks(_ m: WalkFloors.Marks) -> WorldLines { Self.corners(WorldLine(ways: [[Self.at(0, 0), Self.at(100, 0)]], floors: [floors], marks: m)) }
+        let frame = LocalFrame(Self.bern), treads = marks(.treads(half: 2)), arrows = marks(.arrows(every: 20, arm: 2))
+        #expect(treads.corners.count == 12 && treads.corners.count(where: \.starts) == 6)
+        let (a, b) = (frame.metres(WorldLines.place(treads.corners[0].at)), frame.metres(WorldLines.place(treads.corners[1].at)))
+        #expect(abs(a.x - b.x) < 0.01 && abs(abs(a.y - b.y) - 4) < 0.02)
+        let p = arrows.corners.prefix(3).map { frame.metres(WorldLines.place($0.at)) }, z = arrows.heights(arrows.corners.map { _ in 700 }) { _, _, _ in 500 }
+        #expect(arrows.corners.count == 12 && p[1].x > p[0].x + 1 && abs(p[0].x - p[2].x) < 0.01 && z.allSatisfy { $0 == 497 })
+    }
+
     // MARK: Drawn
 
     private static func line(_ way: WorldLine, _ colour: SIMD4<Float> = SIMD4(0, 0, 1, 1), width: Double = 8, dash: [Double]? = nil) -> LinePart.Line {

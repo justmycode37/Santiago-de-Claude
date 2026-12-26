@@ -31,7 +31,7 @@ struct TripForm: View {
             .overlay(alignment: .trailing) { button.padding(.trailing, isHome ? 5 : 2) }
             if isPlan, !app.searching { TripChips() }
         }
-        .surface(isHome ? Palette.pressed : Palette.barBg, in: RoundedRectangle(cornerRadius: isHome ? 15 : 18), shadow: isHome ? nil : .shadow)
+        .surface(isHome ? Palette.pressed : Palette.barBg, in: RoundedRectangle(cornerRadius: isHome ? 15 : 18, style: .circular), shadow: isHome ? nil : .shadow)
         .dynamicTypeSize(...DynamicTypeSize.accessibility2) // (larger, half a word would fill it)
     }
 

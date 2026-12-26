@@ -315,6 +315,10 @@ The journey, a hike, a walk, a recorded track and the edges of areas, on the lan
   OpenStreetMap's rail tunnels under the ride's own way, those shorter than 40 m left out. Only the world asks for them; the flat map does nothing for it. The heights are always those of the rails
   just outside of the real portals (at a portal the land is often the top of the rock, and a bridge may lead right up to it), also when the line begins or ends at a train in the middle; where neither is known there is a gap.
   Under a valley it stays below the land, but goes down to it gently: OpenStreetMap's tunnel may begin a few metres before the mouth, where the line is still on its bridge.
+- **In a station** a walk goes over the floors (`MapShape.floors`, `WalkFloors`, the web's `buildWalk`): so high as the station's model has them, 4.5 m each until that is there, up and down where
+  the stairs are and straight up in a lift, from the height of the ground at its ends. What is below ground is seen as a tunnel is. The treads of
+  its stairs and its arrows are lines on it (`MapShape.Geometry.marks`), sized anew at each half step of the zoom.
+  "Your route in 3D when tilted" off: tunnels and floors are drawn on the land, dashed, as on the flat map.
 - **Over a valley** it is on its bridge: `WorldContext.way` with what the line goes on (`MapShape.on`: rails, a road, a path).
 - **Corners** are chosen away from the main thread by how far they are from the eye (`WorldLines`), 12 000 at most, and once more when the eye has gone a tenth of its distance. Their
   heights are looked up for 0.1 ms in a frame (1.5 ms for the first ones); until then, and until there is room for them in the buffers, the old ones are drawn.

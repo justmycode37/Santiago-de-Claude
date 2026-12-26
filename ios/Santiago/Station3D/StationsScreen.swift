@@ -28,7 +28,7 @@ struct StationsScreen: View {
                     .autocorrectionDisabled()
                     .padding(.horizontal, 16)
                     .frame(minHeight: 44)
-                    .background(Palette.quiet, in: Capsule())
+                    .background(Palette.quiet, in: Capsule(style: .circular))
                     .padding(.horizontal, 20)
                     .padding(.bottom, 8)
             }

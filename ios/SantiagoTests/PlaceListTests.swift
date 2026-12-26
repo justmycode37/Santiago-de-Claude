@@ -30,8 +30,7 @@ final class PlaceListTests: XCTestCase {
         XCTAssertEqual(PlaceList.nothing(of: c, answered: true, isOnline: true), "No pharmacies found here.")
         XCTAssertEqual(PlaceList.nothing(of: c, answered: false, isOnline: true), "Places could not be loaded right now.")
         XCTAssertEqual(PlaceList.nothing(of: c, answered: false, isOnline: false), "No connection. Places load once you’re online.")
-        XCTAssertEqual(PlaceList(title: "Cafés", text: "cafe", category: SearchCategories.byKey("cafes")).findingText, "Finding the best cafés here…")
-        XCTAssertEqual(PlaceList(title: "“cafe”", text: "cafe").findingText, "Searching…")
+        XCTAssertEqual(SearchCategories.byKey("cafes").map(PlaceList.finding), "Finding the best cafés here…")
         XCTAssertEqual(PlaceList(title: "", text: "", places: [place(1)]).count, "1 place")
         XCTAssertEqual(PlaceList(title: "", text: "", places: [place(1), place(2)]).count, "2 places")
         let stop = SearchResult(title: "Bern", kind: .station, origin: .kante, position: LatLon(lat: 46.95, lon: 7.44), kanteID: "st:1")
@@ -82,8 +81,6 @@ final class PlaceListTests: XCTestCase {
         XCTAssertEqual(l.places.count, 1, "its hours have come: it is open")
         l.openNow = false
         XCTAssertEqual(l.emptyText, "Nothing found here.")
-        l.message = "No cafés found here."
-        XCTAssertEqual(l.emptyText, "No cafés found here.")
     }
 
     func testDetailsJoinTheRowsAndKeepWhatIsThere() {
@@ -104,13 +101,16 @@ final class PlaceListTests: XCTestCase {
     func testEnter() {
         let a = place(1), b = place(2), stop = SearchResult(title: "Bern", kind: .station, origin: .kante, position: LatLon(lat: 46.95, lon: 7.44), kanteID: "st:1")
         let kept = SavedPlace(id: "s", role: .fav, p: a.historyPlace, name: nil, t: 1), was = HistoryEntry(item: .place(b.historyPlace), id: "h", t: 1, s: 1)
-        XCTAssertEqual(SearchEnter.row(saved: [kept], history: [was], results: [a], assigning: false), .saved(kept))
-        XCTAssertEqual(SearchEnter.row(saved: [], history: [was], results: [a], assigning: true), .history(was))
-        XCTAssertEqual(SearchEnter.row(saved: [], history: [], results: [a, stop, b], assigning: false), .places)
-        XCTAssertEqual(SearchEnter.row(saved: [], history: [], results: [a, b], assigning: true), .result(a))
-        XCTAssertEqual(SearchEnter.row(saved: [], history: [], results: [a, stop], assigning: false), .result(a))
-        XCTAssertEqual(SearchEnter.row(saved: [], history: [], results: [stop, a, b], assigning: false), .result(stop))
-        XCTAssertNil(SearchEnter.row(saved: [], history: [], results: [], assigning: false))
+        XCTAssertEqual(SearchEnter.row(saved: [kept], history: [was], results: [a], field: .to, isCategory: false), .saved(kept))
+        XCTAssertEqual(SearchEnter.row(saved: [], history: [was], results: [a], field: nil, isCategory: true), .history(was))
+        XCTAssertEqual(SearchEnter.row(saved: [], history: [], results: [a, stop, b], field: .to, isCategory: false), .places)
+        XCTAssertEqual(SearchEnter.row(saved: [], history: [], results: [a, b], field: nil, isCategory: true), .result(a))
+        XCTAssertEqual(SearchEnter.row(saved: [], history: [], results: [a, stop], field: .to, isCategory: false), .result(a))
+        XCTAssertEqual(SearchEnter.row(saved: [], history: [], results: [stop, a, b], field: .to, isCategory: false), .result(stop))
+        XCTAssertEqual(SearchEnter.row(saved: [], history: [], results: [stop, a, b], field: .from, isCategory: true), .places)
+        XCTAssertEqual(SearchEnter.row(saved: [], history: [], results: [a, b], field: .from, isCategory: false), .result(a))
+        XCTAssertEqual(SearchEnter.row(saved: [], history: [], results: [a, b], field: .via, isCategory: true), .result(a))
+        XCTAssertNil(SearchEnter.row(saved: [], history: [], results: [], field: .to, isCategory: false))
     }
 
     func testATripNeedsTwoEnds() {

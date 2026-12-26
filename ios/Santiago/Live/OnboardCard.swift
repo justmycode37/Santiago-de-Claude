@@ -118,7 +118,7 @@ struct OnboardCard: View {
 
 /// A card above the journeys (`.obcard`).
 extension View {
-    func journeyCard() -> some View { background(Palette.card, in: RoundedRectangle(cornerRadius: 16)).clipShape(RoundedRectangle(cornerRadius: 16)).padding(.bottom, 8) }
+    func journeyCard() -> some View { background(Palette.card, in: RoundedRectangle(cornerRadius: 16, style: .circular)).clipShape(RoundedRectangle(cornerRadius: 16, style: .circular)).padding(.bottom, 8) }
 }
 
 /// The one thing such a card offers (`.ob-ask`): an icon in a circle, words, and an arrow.
@@ -152,7 +152,7 @@ struct JourneyCardStyle: PrimitiveButtonStyle {
     private struct Look: ButtonStyle {
         let corner: CGFloat
         func makeBody(configuration: Configuration) -> some View {
-            configuration.label.background { if configuration.isPressed { RoundedRectangle(cornerRadius: corner).fill(Palette.tonal) } }.contentShape(Rectangle())
+            configuration.label.background { if configuration.isPressed { RoundedRectangle(cornerRadius: corner, style: .circular).fill(Palette.tonal) } }.contentShape(Rectangle())
         }
     }
 }

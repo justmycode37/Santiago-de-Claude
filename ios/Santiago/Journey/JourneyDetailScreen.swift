@@ -361,7 +361,7 @@ private struct StartStyle: PrimitiveButtonStyle {
         func makeBody(configuration: Configuration) -> some View {
             configuration.label.type(18, 700).lineLimit(1).foregroundStyle(Color(hex: 0x141B26))
                 .padding(.horizontal, 16).frame(maxWidth: .infinity, minHeight: 50)
-                .background(Palette.sun, in: RoundedRectangle(cornerRadius: 15))
+                .background(Palette.sun, in: RoundedRectangle(cornerRadius: 15, style: .circular))
                 .contentShape(Rectangle())
                 .colorMultiply(Color(white: configuration.isPressed ? 0.94 : 1))
         }

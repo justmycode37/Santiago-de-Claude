@@ -193,6 +193,8 @@ struct WorldLook: Equatable {
     var isDark: Bool, satellite = false
     /// Increase Contrast: what is faint is less so.
     var strong = false
+    /// Buildings stand on the land; else their plans lie on it, as on the flat map.
+    var hasHouses = true
     /// Towards the sun.
     var sun = SIMD3<Float>(-0.4472, 0.5367, 0.7155)
     var sky: SIMD3<Float>, haze: SIMD3<Float>

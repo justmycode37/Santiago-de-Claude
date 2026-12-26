@@ -8357,6 +8357,28 @@
         }
       }
     },
+    "Buildings in 3D": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gebäude in 3D"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bâtiments en 3D"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edifici in 3D"
+          }
+        }
+      }
+    },
     "Burger": {
       "extractionState": "manual",
       "localizations": {
@@ -15808,6 +15830,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Eventi sulla mappa"
+          }
+        }
+      }
+    },
+    "Every building with its real roof when the map is tilted (swisstopo). Loads less with the data saver on, and while the map follows a ride: about 1.5 MB a km in a city.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jedes Gebäude mit seinem echten Dach, wenn die Karte geneigt ist (swisstopo). Lädt weniger mit eingeschaltetem Datensparmodus und während die Karte einer Fahrt folgt: rund 1,5 MB pro km in einer Stadt."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chaque bâtiment avec son vrai toit lorsque la carte est inclinée (swisstopo). Charge moins avec l’économiseur de données et lorsque la carte suit un trajet : environ 1,5 Mo par km en ville."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ogni edificio con il suo vero tetto quando la mappa è inclinata (swisstopo). Carica meno con il risparmio dati attivo e mentre la mappa segue una corsa: circa 1,5 MB al km in città."
           }
         }
       }
@@ -24152,6 +24196,28 @@
         }
       }
     },
+    "Loading satellite imagery…": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Satellitenbilder werden geladen…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chargement des images satellite…"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Caricamento immagini satellitari…"
+          }
+        }
+      }
+    },
     "Loading the piste map…": {
       "localizations": {
         "de": {
@@ -30200,28 +30266,6 @@
         }
       }
     },
-    "Nothing found for “%@” in this part of the map.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nichts gefunden für «%1$@» in diesem Kartenausschnitt."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Aucun résultat pour « %1$@ » dans cette partie de la carte."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nessun risultato per «%1$@» in questa parte della mappa."
-          }
-        }
-      }
-    },
     "Nothing found here.": {
       "localizations": {
         "de": {
@@ -30240,6 +30284,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Nessun risultato qui."
+          }
+        }
+      }
+    },
+    "Nothing found in this part of the map for “%@”": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In diesem Kartenausschnitt nichts gefunden für «%1$@»"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rien trouvé dans cette partie de la carte pour « %1$@ »"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nessun risultato in questa parte della mappa per «%1$@»"
           }
         }
       }
@@ -55337,6 +55403,28 @@
         }
       }
     },
+    "Your route in 3D when tilted": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Route in 3D bei geneigter Karte"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Itinéraire en 3D lors de l’inclinaison"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Percorso 3D con la mappa inclinata"
+          }
+        }
+      }
+    },
     "Your saved places, journeys and search history stay.": {
       "localizations": {
         "de": {
@@ -55597,6 +55685,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Il tuo percorso in %@"
+          }
+        }
+      }
+    },
+    "Your walk through stations at its floors' heights, and rides through tunnels under the land. Off: the tilted map shows the route as the flat map does.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ihr Fussweg durch Bahnhöfe auf der Höhe seiner Ebenen und Fahrten durch Tunnel unter dem Gelände. Aus: Die geneigte Karte zeigt die Route wie die flache Karte."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre parcours dans les gares à la hauteur de ses étages, et les trajets en tunnel sous le terrain. Désactivé : la carte inclinée montre l’itinéraire comme la carte plate."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il tragitto nelle stazioni all’altezza dei loro piani e le corse nei tunnel sotto il terreno. Disattivato: la mappa inclinata mostra il percorso come la mappa piana."
           }
         }
       }

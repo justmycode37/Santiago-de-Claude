@@ -79,7 +79,7 @@ struct AskCard: View {
         }
         .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .glassEffect(.regular, in: .rect(cornerRadius: 28))
+        .glassEffect(.regular, in: .rect(cornerRadius: 28, style: .circular))
         .transition(still ? .opacity : .move(edge: .top).combined(with: .opacity))
     }
 
@@ -110,8 +110,8 @@ private struct WideLook: ButtonStyle {
             .padding(.horizontal, 20)
             .padding(.vertical, 8)
             .frame(minHeight: 50)
-            .background(.fill.tertiary, in: Capsule())
-            .contentShape(Capsule())
+            .background(.fill.tertiary, in: Capsule(style: .circular))
+            .contentShape(Capsule(style: .circular))
             .opacity(isEnabled ? (configuration.isPressed ? 0.6 : 1) : 0.4)
     }
 }

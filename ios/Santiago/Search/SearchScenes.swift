@@ -24,12 +24,12 @@ enum SearchScenes {
         "list": { app, key in list(app, key) },
         "list-open-now": { app, key in
             list(app, key)
-            await until { store?.list?.loading == false }
+            await until { store?.list != nil }
             store?.showOpenOnly(true)
         },
         "list-search-area": { app, key in
             list(app, key)
-            await until { store?.list?.loading == false }
+            await until { store?.list != nil }
             store?.mapMovedByHand()
         },
         // place:Zytglogge
@@ -47,7 +47,7 @@ enum SearchScenes {
         // the card with the list it is from behind it: place-of-list:restaurants
         "place-of-list": { app, key in
             list(app, key)
-            await until { store?.list?.loading == false }
+            await until { store?.list != nil }
             if let r = store?.list?.places.first { store?.select(r) }
         },
         "place-map": { app, _ in // one of the add-on "Places on the map", with all it can say
@@ -212,7 +212,6 @@ private struct SearchPreview<Content: View>: View {
 #Preview("Place list, large text") {
     SearchPreview { PlaceListView(list: PlaceList(title: "Restaurants", text: "restaurant", places: SearchScenes.places)) }.dynamicTypeSize(.accessibility5)
 }
-#Preview("Place list, loading") { SearchPreview { PlaceListView(list: PlaceList(title: "Restaurants", text: "restaurant", loading: true)) } }
 #Preview("Place list, none") { SearchPreview { PlaceListView(list: PlaceList(title: "Restaurants", text: "restaurant", openNow: true)) } }
 #Preview("Place card") { SearchPreview { PlaceSheet(place: SearchScenes.places[0].appPlace) } }
 #Preview("Place card, dark, large text") {

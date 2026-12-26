@@ -24,10 +24,10 @@ sets the clock (`SimulatedTime` at the foot of the map then says which time it i
 switch for it and reads a stored one as off.
 
 Not ported, because it only makes sense in a browser: `?intro`, `?clock=` and other address switches; "Data saver"; the engine's
-address and its on/off switch; the experimental alternative settings (a bar to drag in place of the settings button). "Your route in
-3D when tilted" is gone too: the journey's lines lie on the ground ([map.md](map.md)). Satellite is a choice of the map itself (its layers button).
+address and its on/off switch; the experimental alternative settings (a bar to drag in place of the settings button). Satellite is a choice of the map itself (its layers button).
 
-The web's switches for 3D buildings and 3D stations have no counterpart: the map is flat until it is tilted, and then land, buildings and stations stand up together.
+What the tilted map shows ([map-3d.md](map-3d.md)): `stations3dMap` ("Your route in 3D when tilted") is read by `JourneyMapLayer`, `buildings3d` by the world (`WorldLook.hasHouses`): off, neither
+swisstopo's buildings nor the landmarks stand, none are fetched, and the ground has their plans as the flat map does. Stations stay, with their own roofs.
 
 ## The clock
 

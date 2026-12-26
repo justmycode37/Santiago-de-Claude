@@ -9,7 +9,9 @@ struct TopBar: View {
     @Environment(LiveVehiclesStore.self) private var vehicles
     @Environment(\.accessibilityReduceMotion) private var still
 
-    enum Shown { case nothing, form, trip }
+    enum Shown { case nothing, form, trip, ride }
+    /// Where each of them ends on the screen.
+    @State private var ends: [Shown: CGFloat] = [:]
     private var shown: Shown {
         if app.askingLocation || app.isHomeOpen(search), !tracking.isTracking { return .nothing }
         if app.searching || app.editsVia { return .form }
@@ -26,23 +28,22 @@ struct TopBar: View {
         VStack(spacing: 8) {
             LocationCard()
             switch shown {
-            case .nothing: EmptyView()
+            case .nothing, .ride: EmptyView()
             case .form where ride != nil: EmptyView()
             case .form:
                 TripForm()
-                    .modifier(EndsAt())
+                    .modifier(EndsAt(.form, $ends))
                     .padding(.trailing, app.searching || app.hasBar && !app.isTripOpen ? 0 : Fab.size + 12)
                     .opacity(isUnderSheet ? 0 : 1)
                     .animation(.easeOut(duration: 0.15), value: isUnderSheet)
                     .allowsHitTesting(!isUnderSheet)
                     .accessibilityHidden(isUnderSheet)
-            case .trip: TripPill().modifier(EndsAt(isLast: ride == nil)).padding(.top, -2).transition(still ? .opacity : .move(edge: .top).combined(with: .opacity))
+            case .trip: TripPill().modifier(EndsAt(.trip, $ends)).padding(.top, -2).transition(still ? .opacity : .move(edge: .top).combined(with: .opacity))
             }
             if let ride {
                 FollowCard(ride: ride)
-                    .modifier(EndsAt())
+                    .modifier(EndsAt(.ride, $ends))
                     .padding(.trailing, Fab.size + 12)
-                    .onDisappear { if shown == .nothing { app.topBar = 0 } }
                     .transition(.opacity)
             }
             if app.searching {
@@ -65,17 +66,16 @@ struct TopBar: View {
         .onChange(of: app.inSheet) { _, _ in app.editsVia = false }
         .animation(WebCurve.spring.animation(0.2), value: app.searching)
         .animation(WebCurve.spring.animation(0.32), value: shown)
-        .onChange(of: shown, initial: true) { _, now in if now == .nothing { app.topBar = 0 } }
+        // (the sheet stops below it)
+        .onChange(of: ends[ride == nil ? shown : .ride] ?? 0, initial: true) { _, end in app.topBar = end }
         .modifier(TripAsks())
     }
 
-    /// Says where what is at the top ends: the sheet stops below it.
     private struct EndsAt: ViewModifier {
-        var isLast = true
-        @Environment(AppModel.self) private var app
-        func body(content: Content) -> some View {
-            content.onGeometryChange(for: CGFloat?.self) { [isLast] in isLast ? $0.frame(in: .global).maxY : nil } action: { if let end = $0 { app.topBar = end } }
-        }
+        let shown: Shown
+        @Binding var ends: [Shown: CGFloat]
+        init(_ shown: Shown, _ ends: Binding<[Shown: CGFloat]>) { (self.shown, _ends) = (shown, ends) }
+        func body(content: Content) -> some View { content.onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { ends[shown] = $0 } }
     }
 }
 
@@ -105,7 +105,7 @@ private struct TripAsks: ViewModifier {
 
 extension AppModel {
     /// The home sheet is up: nothing else is in the sheet or stands on the map, and nothing is typed or picked.
-    func isHomeOpen(_ search: SearchStore) -> Bool { inSheet == nil && panel == nil && mapCard?.isPinMenu != false && !showsCourses && !searching && search.list == nil && search.pickingOnMap == nil && !askingLocation }
+    func isHomeOpen(_ search: SearchStore) -> Bool { inSheet == nil && panel == nil && mapCard?.isPinMenu != false && !showsCourses && !searching && search.list == nil && search.finding == nil && search.pickingOnMap == nil && !askingLocation }
     /// The guide of the trip under way is what the sheet shows.
     func isGuiding(_ tracking: TrackingStore) -> Bool { if case .tracking = inSheet { tracking.isTracking } else { false } }
 }

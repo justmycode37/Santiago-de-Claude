@@ -45,7 +45,7 @@ struct JourneyPill: View {
         }
         .padding(.leading, 5)
         .padding(.trailing, 18)
-        .glassEffect(.regular, in: .rect(cornerRadius: 27))
+        .glassEffect(.regular, in: .rect(cornerRadius: 27, style: .circular))
         .dynamicTypeSize(...DynamicTypeSize.xxLarge) // (one line; the times are large in the sheet as well)
     }
 

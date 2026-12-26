@@ -53,7 +53,7 @@ no source still missing can change it: a stop, town or address of the engine at 
 - `plan(to:)`, `plan(from:to:)`: refuse two ends at one spot, remember the place and the trip, open the journeys.
 - `history` and `saved` for Settings (`clear()`, `list`, `rename(_:_:)`, `remove(_:)`). The history honours
   `settings.searchHistory`; saved places do not depend on it.
-- `mapPins`: the pins for the map; none while a trip is planned or followed, back with the list.
+- `mapPins`: the pins for the map; none while a trip is planned or followed, back with the list. `startPlaces`: those the start’s field found, each a start for the trip.
 - `AppPlace.info` holds what a place knows under the keys of `PlaceInfo`.
 
 ## Different from the web

@@ -13,15 +13,11 @@ nonisolated struct PlaceList: Equatable, Sendable {
     private(set) var places: [SearchResult]
     /// "Open now" was asked for: open ones first, closed ones left out.
     var openNow: Bool { didSet { if openNow != oldValue { places = Self.shown(found, openNow: openNow) } } }
-    /// Being looked for: the places of before, if any, stay meanwhile.
-    var loading: Bool
-    /// Why there are none.
-    var message: String?
 
-    init(title: String, text: String, category: SearchCategory? = nil, places found: [SearchResult] = [], openNow: Bool = false, loading: Bool = false) {
+    init(title: String, text: String, category: SearchCategory? = nil, places found: [SearchResult] = [], openNow: Bool = false) {
         (self.title, self.text, self.category, self.found) = (title, text, category, found)
         places = Self.shown(found, openNow: openNow)
-        (self.openNow, self.loading) = (openNow, loading)
+        self.openNow = openNow
     }
 
     /// The same list with more known of its places.
@@ -33,12 +29,10 @@ nonisolated struct PlaceList: Equatable, Sendable {
     /// The hours of some of them are known: "Open now" can pick.
     var knowsHours: Bool { found.contains { $0.openNow != nil } }
     /// What stands in place of the rows when there are none.
-    var emptyText: String { message ?? (openNow ? String(localized: "Nothing open found here right now.") : String(localized: "Nothing found here.")) }
+    var emptyText: String { openNow ? String(localized: "Nothing open found here right now.") : String(localized: "Nothing found here.") }
 
     /// "1 place", "12 places".
     var count: String { places.count == 1 ? String(localized: "1 place") : String(localized: "\(places.count) places") }
-    /// "Finding the best cafés here…"; for a typed text only that it is looked for.
-    var findingText: String { category == nil ? String(localized: "Searching…") : String(localized: "Finding the best \(KindWord.inSentence(title)) here…") }
 
     static let farM = 30_000.0, enoughNear = 5
 
@@ -54,13 +48,16 @@ nonisolated struct PlaceList: Equatable, Sendable {
         places.isEmpty || places.prefix(5).contains { view.contains($0.position) } ? [] : Array(places.prefix(8))
     }
 
+    /// "Finding the best cafés here…"
+    static func finding(_ c: SearchCategory) -> String { String(localized: "Finding the best \(KindWord.inSentence(c.label)) here…") }
+
     /// Why a category has no places.
     static func nothing(of c: SearchCategory, answered: Bool, isOnline: Bool) -> String {
         if answered { return String(localized: "No \(KindWord.inSentence(c.label)) found here.") }
         return isOnline ? String(localized: "Places could not be loaded right now.") : String(localized: "No connection. Places load once you’re online.")
     }
 
-    static func nothingInArea(_ text: String) -> String { String(localized: "Nothing found for “\(text)” in this part of the map.") }
+    static func nothingInArea(_ text: String) -> String { String(localized: "Nothing found in this part of the map for “\(text)”") }
 
     /// The rows with what `enrich` found out of them; what a row shows already stays.
     static func adding(_ found: [SearchResult], to rows: [SearchResult]) -> [SearchResult] {
@@ -85,15 +82,19 @@ nonisolated struct PlaceList: Equatable, Sendable {
     }
 }
 
-/// What Enter takes of the rows for the typed text (src/app/trip-ends.ts): the row on top that is saved or recent; else, when
-/// the best result is a place and there are more, those on the map; else the first result.
+/// What Enter takes of the rows for the typed text (src/app/trip-ends.ts): the row on top that is saved or recent; else the places on the map,
+/// where there are several: for the destination when the best result is one, for the start when a kind of place was typed; else the first result.
 nonisolated enum SearchEnter: Equatable {
     case saved(SavedPlace), history(HistoryEntry), places, result(SearchResult)
 
-    static func row(saved: [SavedPlace], history: [HistoryEntry], results: [SearchResult], assigning: Bool) -> SearchEnter? {
+    /// - Parameters:
+    ///   - field: nil while Home, Work or a favourite is being set
+    ///   - isCategory: the text names a kind of place
+    static func row(saved: [SavedPlace], history: [HistoryEntry], results: [SearchResult], field: SearchField?, isCategory: Bool) -> SearchEnter? {
         if let s = saved.first { return .saved(s) }
         if let e = history.first { return .history(e) }
-        if !assigning, results.first?.isPlace == true, results.count(where: \.isPlace) >= 2 { return .places }
+        let shows = switch field { case .to: results.first?.isPlace == true; case .from: isCategory; case .via, nil: false }
+        if shows, results.count(where: \.isPlace) >= 2 { return .places }
         return results.first.map { .result($0) }
     }
 }

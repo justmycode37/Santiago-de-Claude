@@ -8,6 +8,8 @@ struct MapShape: Identifiable, Equatable {
         case line([CLLocationCoordinate2D])
         /// Several lines drawn as one (cheaper than a shape each).
         case lines([[CLLocationCoordinate2D]])
+        /// The treads or arrows on the `floors` of such a line: only in the world in 3D.
+        case marks([CLLocationCoordinate2D], WalkFloors.Marks)
         case area([CLLocationCoordinate2D], holes: [[CLLocationCoordinate2D]] = [])
         case circle(CLLocationCoordinate2D, radius: Double)
         /// Pictures of a web map (`MapTiles`).
@@ -30,6 +32,8 @@ struct MapShape: Identifiable, Equatable {
     var trim: ClosedRange<Double>?
     /// The parts of a `.line` in a tunnel, in the same shares: in the world in 3D they go through the mountain, on the flat map nothing changes.
     var tunnels: [ClosedRange<Double>] = []
+    /// Where a `.line` goes over the floors of a station, in the world in 3D.
+    var floors: [WalkFloors] = []
     /// What a `.line` goes on: in the world in 3D the bridges for that carry it.
     var on = WorldWay.path
     /// At which zooms it is there; it comes and goes while the map is moved.
@@ -42,7 +46,7 @@ struct MapShape: Identifiable, Equatable {
     var rank: MapTapRank?
 
     static func == (a: MapShape, b: MapShape) -> Bool {
-        a.id == b.id && a.sameLook(as: b) && a.trim == b.trim && a.tunnels == b.tunnels && a.on == b.on && a.sameHeight(as: b) && a.rank == b.rank && a.sameWay(as: b)
+        a.id == b.id && a.sameLook(as: b) && a.trim == b.trim && a.tunnels == b.tunnels && a.floors == b.floors && a.on == b.on && a.sameHeight(as: b) && a.rank == b.rank && a.sameWay(as: b)
     }
 
     func sameLook(as b: MapShape) -> Bool {
@@ -62,6 +66,7 @@ struct MapShape: Identifiable, Equatable {
         switch (geometry, b.geometry) {
         case (.line(let p), .line(let q)): return same(p, q)
         case (.lines(let p), .lines(let q)): return sameAll(p, q)
+        case (.marks(let p, let m), .marks(let q, let n)): return same(p, q) && m == n
         case (.area(let p, let h), .area(let q, let k)): return same(p, q) && sameAll(h, k)
         case (.circle(let p, let r), .circle(let q, let s)): return same([p], [q]) && r == s
         case (.tiles(let p), .tiles(let q)): return p == q
@@ -76,7 +81,7 @@ struct MapShape: Identifiable, Equatable {
         case .lines(let l): MapOutline(lines: l)
         case .area(let c, let holes): MapOutline(rings: [c] + holes)
         case .circle(let c, let r): MapOutline(rings: [MapOutline.circle(c, radius: r)])
-        case .tiles: MapOutline()
+        case .marks, .tiles: MapOutline()
         }
     }
 }
@@ -126,7 +131,7 @@ final class PlacedShape {
     /// (one with an edge has a layer more)
     private func kind(_ s: MapShape) -> Int {
         switch s.geometry {
-        case .line, .lines: 0
+        case .line, .lines, .marks: 0
         case .area, .circle: s.stroke == nil ? 1 : 2
         case .tiles: 3
         }
@@ -147,7 +152,7 @@ final class PlacedShape {
                 .coordinateBounds: NSValue(mlnCoordinateBounds: MLNCoordinateBounds(sw: CLLocationCoordinate2D(latitude: t.box.south, longitude: t.box.west),
                                                                                     ne: CLLocationCoordinate2D(latitude: t.box.north, longitude: t.box.east)))])
             layers = [MLNRasterStyleLayer(identifier: id, source: source)]
-        case .line, .lines:
+        case .line, .lines, .marks:
             source = MLNShapeSource(identifier: id, shape: drawing, options: nil)
             layers = [MLNLineStyleLayer(identifier: id, source: source)]
         case .area, .circle:

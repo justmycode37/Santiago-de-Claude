@@ -64,7 +64,7 @@ struct FanMenuButton: View {
     /// What each button is, beside it. (VoiceOver has it from the button.)
     private func label(_ item: Item) -> some View {
         Text(title(item)).type(14, 600, line: 20).foregroundStyle(Palette.icon).lineLimit(1).fixedSize()
-            .padding(.horizontal, 12).padding(.vertical, 6).surface(in: RoundedRectangle(cornerRadius: 16))
+            .padding(.horizontal, 12).padding(.vertical, 6).surface(in: RoundedRectangle(cornerRadius: 16, style: .circular))
             .opacity(item == .views && app.menu == .views ? 0 : 1)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
@@ -86,7 +86,7 @@ struct FanMenuButton: View {
             look("Satellite", .satellite)
         }
         .padding(4)
-        .surface(in: Capsule())
+        .surface(in: Capsule(style: .circular))
         .fixedSize()
         .scaleEffect(isShown || still ? 1 : 0.9, anchor: .trailing)
         .animation(WebCurve.spring.animation(0.22), value: isShown)
@@ -100,7 +100,7 @@ struct FanMenuButton: View {
         let isOn = app.map.style == style
         return Button { app.map.style = style; app.menu = .closed } label: {
             Text(title).type(14, 600, line: 20).foregroundStyle(isOn ? .white : Palette.icon).lineLimit(1)
-                .padding(.horizontal, 14).frame(height: 36).background(isOn ? Palette.userBlue : .clear, in: Capsule())
+                .padding(.horizontal, 14).frame(height: 36).background(isOn ? Palette.userBlue : .clear, in: Capsule(style: .circular))
                 .contentShape(Rectangle().inset(by: -4))
         }
         .buttonStyle(PressFade())

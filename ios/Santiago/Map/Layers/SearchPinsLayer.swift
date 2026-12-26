@@ -34,7 +34,8 @@ final class SearchPinsLayer: MapLayer {
     func detach() { map.pickPoint = nil }
 
     func tapped(_ id: String, at coordinate: CLLocationCoordinate2D) {
-        if let r = store.pins.first(where: { $0.id == id }) { store.select(r) }
+        guard let r = store.mapPins.first(where: { $0.id == id }) else { return }
+        store.startPlaces == nil ? store.select(r) : store.pickStart(r)
     }
 }
 

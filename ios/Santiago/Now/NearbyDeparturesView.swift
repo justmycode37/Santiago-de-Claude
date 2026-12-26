@@ -14,7 +14,7 @@ struct NearbyDeparturesView: View {
             case .loading: NearbyNote("Loading departures…")
             case .noStops: NearbyNote("No stops nearby. Move the map or search for a stop.")
             case .shown:
-                MinuteView(isOn: isOnShow, goes: model.stops.flatMap { model.board($0)?.goes(after: AppClock.now) ?? [] }) { now in
+                MinuteView(isOn: isOnShow, goes: model.stops.flatMap { model.board($0)?.leaves(after: AppClock.now) ?? [] }, isCounted: true) { now in
                     let shown = model.stops.map { ($0, NearbyBoard.shown(model.board($0), failed: $0.failed, every: NearbyDepartures.every, now: now)) }
                     VStack(alignment: .leading, spacing: 12) {
                         ForEach(shown, id: \.0.id) { NearbyStopSection(stop: $0.0.stop, shown: $0.1, now: now, isOnline: app.journeys.isOnline) }
@@ -134,7 +134,7 @@ struct NearbyDepartureRow: View {
                 }
                 if isLarge { boarding }
             }
-            .padding(.vertical, 9)
+            .padding(EdgeInsets(top: 10, leading: 0, bottom: 9, trailing: 0)) // (the line over it takes room)
             .frame(minHeight: 62)
         }
         .buttonStyle(.row(bleed: 0, pressed: Palette.tonal))
@@ -148,10 +148,10 @@ struct NearbyDepartureRow: View {
             Text(verbatim: departure.towards).type(16, 600, line: 20).foregroundStyle(Palette.ink)
             if let p = departure.platform {
                 if let planned = departure.plannedPlatform {
-                    Text(line: "\(departure.noun) \(planned) → \(p)").type(13, 700).foregroundStyle(Palette.warn)
+                    Text(line: "\(departure.noun) \(planned) → \(p)").type(13, 700, line: 17.3).foregroundStyle(Palette.warn)
                         .accessibilityLabel(Text(verbatim: "\(departure.noun) \(p), \(String(localized: "not \(planned)"))"))
                 } else {
-                    Text(verbatim: "\(departure.noun) \(p)").type(13).foregroundStyle(Palette.ink2)
+                    Text(verbatim: "\(departure.noun) \(p)").type(13, line: 17.3).foregroundStyle(Palette.ink2)
                 }
             }
         }

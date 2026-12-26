@@ -21,10 +21,12 @@ extension SearchStore {
     func clearPins() {
         selectedID = nil
         pins = list?.places ?? []
+        startPlaces = nil
     }
 
-    /// The pins as the map shows them: none while a trip has it, so that they do not lie on its route; they are back with the list.
+    /// The pins as the map shows them: those to choose the trip's start from while they are there, else none while a trip has it, so that they do not lie on its route; they are back with the list.
     var mapPins: [SearchResult] {
+        if let startPlaces { return startPlaces.places }
         for route in app?.path.reversed() ?? [] {
             switch route {
             case .place: return pins
@@ -57,22 +59,24 @@ extension SearchStore {
         open(from)
     }
 
-    /// The category's places around the middle of the map, or (`inView`) only those in the part of it in view.
+    /// The category's places around the middle of the map, or (`inView`) only those in the part of it in view (`loadCategory`). Until they are
+    /// found, the map stays as it is.
     func load(_ c: SearchCategory, inView: Bool = false) {
         guard c.query != nil else { return }
-        let id = startList(), search = makeSession(.to)
-        if inView, list != nil { list?.loading = true } else {
-            show(PlaceList(title: c.label, text: c.query ?? "", category: c, loading: true), fit: false)
+        if !inView {
+            closeList()
+            app?.popToRoot()
+            app?.searching = false
+            finding = c
         }
+        let id = startList(), search = makeSession(.to)
+        flash(PlaceList.finding(c), .hint, seconds: 8)
         listTask = Task { [weak self] in
             let answer = await search.best(of: c, inView: inView)
             guard let self, id == listID else { return }
-            if answer.places.isEmpty {
-                let why = PlaceList.nothing(of: c, answered: answer.answered, isOnline: isOnline)
-                list?.loading = false
-                if inView { flash(why) } else { list?.message = why; Haptics.play(.warning) }
-                return
-            }
+            finding = nil
+            if answer.places.isEmpty { return flash(PlaceList.nothing(of: c, answered: answer.answered, isOnline: isOnline)) }
+            closeNotice()
             show(PlaceList(title: c.label, text: c.query ?? "", category: c, places: answer.places, openNow: answer.openNow), fit: !inView)
             if let better = await search.better(answer, of: c), id == listID { update(better) }
         }
@@ -80,40 +84,53 @@ extension SearchStore {
 
     /// What the row over the results says that shows their places on the map; nil without one.
     var showPlacesText: String? {
-        assigning != nil || field != .to || typedCategory != nil ? nil : PlaceList.rowText(results: session.results, category: session.placeCategory, field: .to)
+        assigning != nil || typedCategory != nil ? nil : PlaceList.rowText(results: session.results, category: session.placeCategory, field: field)
     }
 
-    /// The typed search's places on the map, as a list.
+    /// The typed search's places on the map: as a list, or for the trip's start as pins alone, one of which is it (`showPlacesOnMap`).
     func showPlaces() {
         let q = typed, found = session.places
         guard !found.isEmpty else { return }
+        if field == .from {
+            leaveSearch()
+            startPlaces = StartPlaces(text: q, places: found)
+            return
+        }
         let l = PlaceList(title: session.placeCategory ?? "“\(q)”", text: q, places: found, openNow: PlaceSearch.splitOpenNow(q).openNow)
         setQuery("")
         show(l, id: startList())
     }
 
-    /// The map was moved by hand.
-    func mapMovedByHand() { if list != nil, !areaOffered { areaOffered = true } }
+    /// A pin of `startPlaces` is tapped: the trip starts there. (Refused where it ends there: they stay, for another.)
+    func pickStart(_ r: SearchResult) {
+        guard set(.from, to: r.appPlace) else { return }
+        clearPins()
+        app?.planTripAgain()
+        showStart(r.appPlace)
+    }
 
-    /// "Search this area": what the list shows, in the part of the map in view now.
+    /// The map was moved by hand.
+    func mapMovedByHand() { if list != nil || startPlaces != nil, !areaOffered { areaOffered = true } }
+
+    /// "Search this area": what the list or the pins show, in the part of the map in view now.
     func searchArea() {
-        guard let l = list else { return }
         areaOffered = false
-        if let c = l.category { load(c, inView: true); return }
-        let id = startList(), search = makeSession(.to)
-        list?.loading = true
+        let isStart = startPlaces != nil
+        if !isStart, let c = list?.category { return load(c, inView: true) }
+        guard let text = startPlaces?.text ?? list?.text else { return }
+        let id = startList(), search = makeSession(isStart ? .from : .to)
         listTask = Task { [weak self] in
-            let found = await search.searchArea(l.text)
-            guard let self, id == listID else { return }
-            list?.loading = false
-            guard let found, !found.places.isEmpty else { flash(PlaceList.nothingInArea(l.text)); return }
-            show(PlaceList(title: search.placeCategory ?? "“\(l.text)”", text: l.text, places: found.places, openNow: found.openNow), fit: false, id: id)
+            let found = await search.searchArea(text)
+            guard let self, id == listID, isStart == (startPlaces != nil) else { return }
+            guard let found, !found.places.isEmpty else { return flash(PlaceList.nothingInArea(text)) }
+            if isStart { startPlaces?.places = found.places; return }
+            show(PlaceList(title: search.placeCategory ?? "“\(text)”", text: text, places: found.places, openNow: found.openNow), fit: false, id: id)
         }
     }
 
     /// What is open in the sheet, as the search bar says it (`openPanel`): the list, or the place that was found.
     var openName: String? {
-        if let list { return SearchWords.string(list.title) }
+        if let title = list?.title ?? finding?.label { return SearchWords.string(title) }
         if case .place(let p) = app?.inSheet { return p.name }
         if app?.showsCourses == true { return String(localized: "Language courses") }
         if app?.path.contains(where: { $0 == .outdoor(.hikes) || $0.isHike }) == true { return String(localized: "Hikes") }
@@ -122,6 +139,7 @@ extension SearchStore {
 
     func closeList() {
         _ = startList()
+        if finding != nil { finding = nil; closeNotice() }
         list = nil
         areaOffered = false
         clearPins()

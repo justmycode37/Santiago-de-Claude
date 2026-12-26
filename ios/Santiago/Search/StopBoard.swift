@@ -80,7 +80,7 @@ struct StopBoard: View {
             .padding(.horizontal, 6)
             .frame(minWidth: 30, minHeight: 30)
             .foregroundStyle(Color(hex: 0x3A3A3C))
-            .background { Capsule().fill(.white).stroke(Color.black.opacity(0.18), lineWidth: 1) }
+            .background { Capsule(style: .circular).fill(.white).stroke(Color.black.opacity(0.18), lineWidth: 1) }
             VStack(alignment: .leading, spacing: 0) {
                 Text(verbatim: name).type(15, 600).lineLimit(1)
                 Text(verbatim: kind).type(13).foregroundStyle(Palette.barSecondary)
@@ -111,7 +111,7 @@ struct StopBoard: View {
                     .lineLimit(1)
                     .padding(.horizontal, 12)
                     .frame(minHeight: 44)
-                    .background(Palette.barText.opacity(0.09), in: Capsule())
+                    .background(Palette.barText.opacity(0.09), in: Capsule(style: .circular))
                 }
                 .buttonStyle(PressFade())
             }
@@ -190,7 +190,7 @@ private struct StopBoardRow: View {
 
     /// A changed one is in the colour of a warning.
     private func platform(_ p: String) -> some View {
-        let isChanged = row.insteadOf != nil, box = RoundedRectangle(cornerRadius: 5)
+        let isChanged = row.insteadOf != nil, box = RoundedRectangle(cornerRadius: 5, style: .circular)
         return HStack(spacing: 3) {
             if isChanged { Icon(WebIcon.K.alert, size: 12, line: 2.2) }
             Text(verbatim: p).type(13, 600).monospacedDigit()

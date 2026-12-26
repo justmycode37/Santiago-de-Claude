@@ -37,6 +37,9 @@ Views take their colours from `Palette` and nothing else. Which one depends on w
 - With Increase Contrast quiet words and lines are stronger (`strong`); the web has nothing like it. `PaletteTests` checks that they can be read.
 - The names below "The names of before" are on their way out.
 
+**Corners** are parts of a circle, as in CSS: `RoundedRectangle(cornerRadius: 16, style: .circular)`, `Capsule(style: .circular)`. The system’s `.continuous` is for glass and
+widgets. Each shape says which (`SourcesTests`).
+
 ## Icons
 
 `Icon(WebIcon.Bar.pin, size: 22)`. SF Symbols only for what the web has no icon for, and in what is the system's own (a menu, a widget, the share sheet).

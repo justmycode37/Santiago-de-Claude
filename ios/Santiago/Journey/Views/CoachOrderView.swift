@@ -72,7 +72,7 @@ private struct Coaches: View {
     }
 
     @ViewBuilder private func cell(_ c: TrainCoach) -> some View {
-        let isFirst = c.classes == .first || c.classes == .both, shape = RoundedRectangle(cornerRadius: 4)
+        let isFirst = c.classes == .first || c.classes == .both, shape = RoundedRectangle(cornerRadius: 4, style: .circular)
         Text(verbatim: c.sectors.isEmpty ? "—" : c.sectors.joined(separator: "·"))
         Text(verbatim: name(c)).type(13, 700, line: 19).foregroundStyle(Palette.ink).padding(.horizontal, 6).padding(.vertical, 1)
             .frame(maxWidth: .infinity)

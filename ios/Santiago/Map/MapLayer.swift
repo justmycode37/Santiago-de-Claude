@@ -9,6 +9,8 @@ struct MapTheme: Equatable, Hashable {
     var textScale: CGFloat
     /// Increase Contrast.
     var strong = false
+    /// "Buildings in 3D": they stand on the tilted map.
+    var hasHouses = true
 
     /// Light text on what is dark: the dark map and the satellite pictures.
     var night: Bool { dark || satellite }

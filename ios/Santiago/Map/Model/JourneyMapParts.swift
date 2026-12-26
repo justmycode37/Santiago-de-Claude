@@ -27,6 +27,8 @@ nonisolated struct JourneyMapParts: Sendable {
         /// How much of it lies behind the traveller (0…1, as `MapShape.trim` counts).
         var passed = 0.0
         var color: LineColor?
+        /// The floors a walk goes over, where it leaves the ground.
+        var floors: Floors?
         /// What a ride goes with: its tunnels are those of its rails.
         var mode: LineMode?
         var way: WorldWay {
@@ -38,6 +40,12 @@ nonisolated struct JourneyMapParts: Sendable {
         }
 
         /// The way ahead and the way behind you are one line in two strengths.
+        struct Floors: Sendable {
+            /// The floor each of its points is on, and the points at which a lift is taken.
+            var levels: [Double], lifts: Set<Int>
+            /// The stops it may belong to (their numbers), the one it goes to first: how high the floors are is the station's.
+            var stops: [String]
+        }
         struct Piece: Equatable, Sendable { var id: String, trim: ClosedRange<Double>?, isDone: Bool }
         var pieces: [Piece] {
             (passed > 0 ? [Piece(id: "done", trim: passed < 1 ? 0...passed : nil, isDone: true)] : [])
@@ -155,7 +163,10 @@ nonisolated struct JourneyMapParts: Sendable {
                 ride(r, step: i, way: way, color: color, previous: previous)
                 previous = (i, r.to)
             case .walk(let w):
-                if let way = rerouted[i], way.count > 1 { add(Way(way), .walk, step: i, from: 0) } else { walk(w, step: i, way: ways.walk(w, step: i)) }
+                if let way = rerouted[i], way.count > 1 { add(Way(way), .walk, step: i, from: 0) } else {
+                    let next = journey.parts[(i + 1)...].lazy.compactMap(\.ride).first
+                    walk(w, step: i, way: ways.walk(w, step: i), stops: [next?.from.uic, previous?.to.uic].compactMap(\.self))
+                }
             }
         }
         go(to: progress)
@@ -212,9 +223,9 @@ nonisolated struct JourneyMapParts: Sendable {
     // MARK: - What it is made of
 
     /// Adds a line that starts `from` kilometres into its step.
-    private mutating func add(_ way: Way, _ kind: Line.Kind, step: Int, from: Double, _ color: LineColor? = nil, _ mode: LineMode? = nil) {
+    private mutating func add(_ way: Way, _ kind: Line.Kind, step: Int, from: Double, _ color: LineColor? = nil, _ mode: LineMode? = nil, floors: Line.Floors? = nil) {
         guard way.coordinates.count > 1 else { return }
-        lines.append(Line(id: "\(step).\(lines.count { $0.step == step })", kind: kind, step: step, coordinates: way.coordinates, from: from, measure: way.measure, color: color, mode: mode))
+        lines.append(Line(id: "\(step).\(lines.count { $0.step == step })", kind: kind, step: step, coordinates: way.coordinates, from: from, measure: way.measure, color: color, floors: floors, mode: mode))
     }
 
     private mutating func ride(_ r: JourneyRide, step i: Int, way: Way, color: LineColor, previous: (step: Int, to: Kante_V1_StopCall)?) {
@@ -235,8 +246,10 @@ nonisolated struct JourneyMapParts: Sendable {
 
     init() {}
 
-    /// - Parameter way: that of the walk, as the engine has it
-    mutating func walk(_ w: Kante_V1_Walk, step i: Int, way: Way) {
+    /// - Parameters:
+    ///   - way: that of the walk, as the engine has it
+    ///   - stops: those at its ends, the one it goes to first
+    mutating func walk(_ w: Kante_V1_Walk, step i: Int, way: Way, stops: [String] = []) {
         let path = way.coordinates
         guard path.count > 1 else {
             add(Way([w.from.pos.coordinate, w.to.pos.coordinate].filter { !$0.isZeroCoordinate }), .guess, step: i, from: 0)
@@ -252,12 +265,14 @@ nonisolated struct JourneyMapParts: Sendable {
         var roofs: [Int: Kante_V1_CoverKind] = [:]
         for c in w.covered where c.to > c.from { for j in Int(c.from)..<min(Int(c.to), last) { roofs[j] = c.kind } }
         func level(_ j: Int) -> Float { j < w.levels.count && w.levels[j].hasLevel ? w.levels[j].level : 0 }
+        let lifts = Set(w.steps.lazy.filter { $0.kind == .lift }.map { Int($0.from) })
         var k = a, wasUnder = false, wasCovered = false
         func close(_ end: Int, _ parts: inout JourneyMapParts) {
             guard end > k else { return }
-            let piece = Way(Array(path[k...end]))
-            parts.add(piece, wasUnder ? .under : .walk, step: i, from: cum[k])
-            if wasCovered { parts.add(piece, .covered, step: i, from: cum[k]) }
+            let piece = Way(Array(path[k...end])), levels = (k...end).map { Double(level($0)) }
+            let floors = levels.contains { $0 != 0 } ? Line.Floors(levels: levels, lifts: Set(lifts.map { $0 - k }), stops: stops) : nil
+            parts.add(piece, wasUnder ? .under : .walk, step: i, from: cum[k], floors: floors)
+            if wasCovered { parts.add(piece, .covered, step: i, from: cum[k], floors: floors) }
         }
         if b > a {
             for j in a..<b {

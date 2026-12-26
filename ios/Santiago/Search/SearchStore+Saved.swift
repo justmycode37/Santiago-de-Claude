@@ -124,7 +124,8 @@ extension SearchStore {
     /// Something else takes the map (`AppModel.freeMap`).
     func mapIsTaken(ofList: Bool) {
         if pickingOnMap != nil { cancelAssigning() }
-        if ofList, list != nil { closeList() }
+        startPlaces = nil
+        if ofList, list != nil || finding != nil { closeList() }
     }
 
     /// "Cancel" while the map waits for a tap: back to where it was asked for.

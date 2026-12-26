@@ -128,7 +128,7 @@ struct JourneysScreen: View {
                 .foregroundStyle(isOn ? Palette.ink : Palette.ink2)
                 .padding(.horizontal, 12)
                 .frame(height: 44)
-                .overlay(alignment: .bottom) { if isOn { UnevenRoundedRectangle(topLeadingRadius: 3, topTrailingRadius: 3).fill(Palette.ink).frame(height: 3).padding(.horizontal, 12) } }
+                .overlay(alignment: .bottom) { if isOn { UnevenRoundedRectangle(topLeadingRadius: 3, topTrailingRadius: 3, style: .circular).fill(Palette.ink).frame(height: 3).padding(.horizontal, 12) } }
                 .contentShape(Rectangle())
         }
         .buttonStyle(PressFade())
@@ -247,8 +247,8 @@ struct JourneysScreen: View {
             HStack(spacing: 8) { Icon(WebIcon.K.down, size: 16); Text(title).type(14, 700) }
                 .foregroundStyle(store.loadingMore ? Palette.ink3 : Palette.ink)
                 .frame(maxWidth: .infinity, minHeight: 44)
-                .overlay { RoundedRectangle(cornerRadius: 22).strokeBorder(Palette.tonal2, lineWidth: 1) }
-                .contentShape(RoundedRectangle(cornerRadius: 22))
+                .overlay { RoundedRectangle(cornerRadius: 22, style: .circular).strokeBorder(Palette.tonal2, lineWidth: 1) }
+                .contentShape(RoundedRectangle(cornerRadius: 22, style: .circular))
         }
         .buttonStyle(PressFade())
         .padding(.bottom, 8)
@@ -283,7 +283,7 @@ struct JourneysScreen: View {
                         .accessibilityValue(isShown ? Text("Shown on the map") : Text(verbatim: ""))
                         .accessibilityAddTraits(isShown ? .isSelected : [])
                         .contextMenu { menu(row) }
-                        .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 12))
+                        .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 12, style: .circular))
                 }
                 .id(JourneyAnchor(id: row.id))
             }
@@ -320,7 +320,7 @@ struct JourneysScreen: View {
             .foregroundStyle(Palette.ink)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(16)
-            .background(Palette.card, in: RoundedRectangle(cornerRadius: 16))
+            .background(Palette.card, in: RoundedRectangle(cornerRadius: 16, style: .circular))
         }
         .buttonStyle(PressFade())
         .accessibilityElement(children: .combine)
@@ -427,7 +427,7 @@ struct JourneyCopyCard: View {
         .foregroundStyle(Palette.ink)
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, 10).padding(.horizontal, 12)
-        .background(Palette.tonal, in: RoundedRectangle(cornerRadius: 12))
+        .background(Palette.tonal, in: RoundedRectangle(cornerRadius: 12, style: .circular))
         .padding(.top, 4).padding(.bottom, 10)
         .accessibilityElement(children: .combine)
     }

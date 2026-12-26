@@ -62,6 +62,18 @@ struct SourcesTests {
         }
     }
 
+    /// The web's corners are parts of a circle; the system's own (`.continuous`, on glass and in the widgets) are what a shape has that says nothing.
+    @Test func everyCornerSaysHowItIsRound() throws {
+        try #require(Self.app.count > 100)
+        let round = try Regex(#"\b(RoundedRectangle|UnevenRoundedRectangle|Capsule)\(|\bPath\(roundedRect:|\.rect\(cornerRadius:"#)
+        for s in Self.app + Self.outside {
+            for (i, line) in s.lines.enumerated() where !line.trimmingCharacters(in: .whitespaces).hasPrefix("//") {
+                let shapes = line.matches(of: round).count, styles = line.components(separatedBy: "style: .c").count - 1
+                #expect(shapes <= styles, "\(s.name):\(i + 1) \(line.trimmingCharacters(in: .whitespaces))")
+            }
+        }
+    }
+
     /// The words a `String` is made of are looked up where it is made (`String(localized: "…")`, `AppText.string`): `Text(aString)`
     /// shows it as it is, so an English one stays English in every language. docs/architecture.md, "The app's language".
     @Test func stringsAreMadeInTheAppsLanguage() throws {

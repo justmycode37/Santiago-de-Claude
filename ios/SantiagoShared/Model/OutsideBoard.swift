@@ -250,9 +250,9 @@ nonisolated enum OutsideBoard {
         return try raw.map { try OutsideDeparture($0, quays: quays) }.enumerated().sorted { ($0.element.dep, $0.offset) < ($1.element.dep, $1.offset) }.map(\.element)
     }
 
-    /// Quay: id 1, label 5, sectors 6, precision 9 (3: only the station is known).
+    /// Quay: id 1, label 5, precision 9 (3: only the station is known).
     struct Quay {
-        var id = "", label = "", sectors = "", precision: UInt64 = 0
+        var id = "", label = "", precision: UInt64 = 0
         static let stationOnly: UInt64 = 3
         init(_ message: PbReader) throws {
             var r = message
@@ -260,7 +260,6 @@ nonisolated enum OutsideBoard {
                 switch f.number {
                 case 1: id = try f.string()
                 case 5: label = try f.string()
-                case 6: sectors = try f.string()
                 case 9: precision = f.varint
                 default: break
                 }
@@ -306,7 +305,7 @@ nonisolated extension OutsideDeparture {
         let rest = !road && !cat.isEmpty && cat == upper && name.uppercased().hasPrefix(cat.uppercased()) ? String(name.dropFirst(cat.count)).trimmingCharacters(in: .whitespaces) : name
         let quay = quays[quayID], label = quay?.label ?? ""
         var platform: String?
-        if let quay, !label.isEmpty, quay.precision != OutsideBoard.Quay.stationOnly { platform = label + quay.sectors }
+        if let quay, !label.isEmpty, quay.precision != OutsideBoard.Quay.stationOnly { platform = label }
         self.init(dep: UInt32(clamping: dep), aimed: UInt32(clamping: aimed), live: live, cancelled: cancelled, category: cat, number: !rest.isEmpty ? rest : road ? "" : trip, operator: op,
                   to: headsign.isEmpty ? towards : headsign, platform: platform,
                   planned: !plannedLabel.isEmpty && PlatformPack.platformKey(plannedLabel) != PlatformPack.platformKey(label) ? plannedLabel : nil,

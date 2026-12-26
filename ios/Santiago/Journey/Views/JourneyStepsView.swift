@@ -243,7 +243,7 @@ private struct Tag: View {
         }
         text.type(12, look == .strong ? 700 : 500, line: 16.2).foregroundStyle(ink).lineLimit(1)
             .padding(.vertical, 1).padding(.horizontal, 6).frame(minHeight: 20)
-            .background(ground, in: RoundedRectangle(cornerRadius: 4))
+            .background(ground, in: RoundedRectangle(cornerRadius: 4, style: .circular))
     }
 }
 
@@ -332,7 +332,7 @@ private struct DirectionRow: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             if let a = direction.from, let b = direction.to {
                 HStack(spacing: 2) { Text(verbatim: QuayText.level(Float(a))); Icon(WebIcon.K.go, size: 11); Text(verbatim: QuayText.level(Float(b))) }
-                    .type(12, 700, line: 16.2).monospacedDigit().padding(.horizontal, 6).padding(.vertical, 1).background(Palette.tonal, in: RoundedRectangle(cornerRadius: 4)).fixedSize()
+                    .type(12, 700, line: 16.2).monospacedDigit().padding(.horizontal, 6).padding(.vertical, 1).background(Palette.tonal, in: RoundedRectangle(cornerRadius: 4, style: .circular)).fixedSize()
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(Text("Level \(QuayText.level(Float(a), isRightToLeft: false)) to \(QuayText.level(Float(b), isRightToLeft: false))"))
             }
@@ -340,7 +340,7 @@ private struct DirectionRow: View {
         .foregroundStyle(Palette.ink)
         .padding(.vertical, 12).padding(.horizontal, 8)
         .frame(minHeight: 44)
-        .background(isOn ? Palette.brandTint : .clear, in: RoundedRectangle(cornerRadius: 8))
+        .background(isOn ? Palette.brandTint : .clear, in: RoundedRectangle(cornerRadius: 8, style: .circular))
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
@@ -502,7 +502,7 @@ private struct LadderRail: View {
             if let left { bar(left) }
             if let right { bar(right).padding(.leading, 26) }
             if let swap {
-                let shape = Capsule(), width = swap.isPlanned ? 3.0 : 2.0
+                let shape = Capsule(style: .circular), width = swap.isPlanned ? 3.0 : 2.0
                 shape.fill(Palette.surface)
                     .overlay { shape.strokeBorder(swap.isPlanned ? Palette.brand : Palette.dot, style: StrokeStyle(lineWidth: width, lineCap: .round, dash: swap.isWalk ? [0, width * 2] : [])) }
                     .frame(width: 48, height: 20).padding(.top, 6).padding(.leading, -3)
@@ -656,7 +656,7 @@ private struct RideStep: View {
                         }
                     }
                     if let t = s.changed {
-                        note(WebIcon.K.alert, t).fontWeight(.bold).foregroundStyle(Palette.warn).padding(.vertical, 6).padding(.horizontal, 10).background(Palette.warnBg, in: RoundedRectangle(cornerRadius: 8))
+                        note(WebIcon.K.alert, t).fontWeight(.bold).foregroundStyle(Palette.warn).padding(.vertical, 6).padding(.horizontal, 10).background(Palette.warnBg, in: RoundedRectangle(cornerRadius: 8, style: .circular))
                     }
                     if let t = s.unknown { note(WebIcon.K.info, t) }
                 }
@@ -785,8 +785,8 @@ private struct RideLine: View {
         }
         .padding(.vertical, 6).padding(.leading, 6).padding(.trailing, 8)
         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-        .background(Palette.card, in: RoundedRectangle(cornerRadius: 12))
-        .overlay { if isOn { RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.ink, lineWidth: 2) } }
+        .background(Palette.card, in: RoundedRectangle(cornerRadius: 12, style: .circular))
+        .overlay { if isOn { RoundedRectangle(cornerRadius: 12, style: .circular).strokeBorder(Palette.ink, lineWidth: 2) } }
         .padding(.top, 2).padding(.bottom, 4)
         .accessibilityElement(children: .combine)
     }
@@ -803,7 +803,7 @@ private struct CardPress: PrimitiveButtonStyle {
     private struct Look: ButtonStyle {
         let corner: CGFloat
         func makeBody(configuration: Configuration) -> some View {
-            configuration.label.background(configuration.isPressed ? Palette.tonal2 : Palette.card, in: RoundedRectangle(cornerRadius: corner)).contentShape(RoundedRectangle(cornerRadius: corner))
+            configuration.label.background(configuration.isPressed ? Palette.tonal2 : Palette.card, in: RoundedRectangle(cornerRadius: corner, style: .circular)).contentShape(RoundedRectangle(cornerRadius: corner, style: .circular))
         }
     }
 }
@@ -854,7 +854,7 @@ private struct OtherWays: View {
                     }
                     .padding(.vertical, 8).padding(.horizontal, 10)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Palette.card, in: RoundedRectangle(cornerRadius: 10))
+                    .background(Palette.card, in: RoundedRectangle(cornerRadius: 10, style: .circular))
                     .accessibilityElement(children: .combine)
                 }
             }

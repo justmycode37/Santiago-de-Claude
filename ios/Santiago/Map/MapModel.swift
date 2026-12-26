@@ -83,6 +83,11 @@ final class MapModel {
     var previewed: MapStyleChoice? { didSet { if previewed != oldValue { host?.styleChanged() } } }
     var shownStyle: MapStyleChoice { previewed ?? style }
 
+    /// "Buildings in 3D" on the tilted map. `MapPage` sets it.
+    var hasHouses = true { didSet { if hasHouses != oldValue { host?.styleChanged() } } }
+
+    /// The satellite's pictures were asked for, and the map with them is not there yet. `MapHost` says so.
+    var awaitsPictures = false
     /// Counts the times the satellite's pictures did not come (`PictureWatch`): the page says so. `MapHost` counts.
     var picturesMissed = 0
 

@@ -6,11 +6,16 @@ import simd
 
 /// Draws a page of the ground, away from the main thread.
 actor GroundDrawing {
-    /// A tile read, and which of its areas and lines each layer of the style takes: light and dark have layers of their own.
+    /// Whether it is the dark one, and whether houses stand on it (else their plans are drawn).
+    struct Look: Hashable {
+        var isDark = false, hasHouses = true
+        var number: Int { (isDark ? 1 : 0) + (hasHouses ? 0 : 2) }
+    }
+    /// A tile read, and which of its areas and lines each layer of the style takes: every look has layers of its own.
     private final class Read {
         let tile: VectorTile
         /// For the pages with and without bridges.
-        struct Kind: Hashable { var dark: Bool, bare: Bool }
+        struct Kind: Hashable { var look: Look, bare: Bool }
         var takes: [Kind: [Int: [Int32]]] = [:], used = 0
         struct Parts { var points: [SIMD2<Int32>] = [], lines: [Range<Int>] = [] }
         /// What the decks no map calls a bridge leave of roads and rails, by their number in "transportation", and the parts of underpasses below them, which are open.
@@ -65,12 +70,12 @@ actor GroundDrawing {
     }
     private struct Name: Hashable { var key: TileKey, relief: Bool }
 
-    /// By whether it is the dark one; read when first needed.
-    private var styles: [Bool: GroundStyle]
+    /// Read when first needed.
+    private var styles: [Look: GroundStyle]
     private var read: [Name: Read] = [:]
     private var count = 0
 
-    init(_ styles: [Bool: GroundStyle] = [:]) { self.styles = styles }
+    init(_ styles: [Look: GroundStyle] = [:]) { self.styles = styles }
 
     /// Pixels of a page for a point of the flat map, and how much the map's zoom is below the page's level: a page is seen where one of its pixels covers one or two of
     /// the screen's, this is between the two.
@@ -82,17 +87,18 @@ actor GroundDrawing {
         return url.flatMap { try? Data(contentsOf: $0) }
     }
 
-    private static func style(dark: Bool) -> GroundStyle? {
-        guard let data = file(dark ? "ground-dark" : "ground-light") else { return nil }
-        return try? GroundStyle(data).world
+    private static func style(_ look: Look) -> GroundStyle? {
+        guard let data = file(look.isDark ? "ground-dark" : "ground-light") else { return nil }
+        let style = try? GroundStyle(data)
+        return look.hasHouses ? style?.world : style
     }
     /// Where the styles are when there is no app round this: tests and tools.
     nonisolated(unsafe) static var folder: URL?
 
-    func map(_ page: TileKey, dark: Bool, decks: BridgeIndex? = nil, base: TileBlob?, relief: TileBlob?, _ memory: GroundMaker.Memory) -> Double {
+    func map(_ page: TileKey, _ look: Look, decks: BridgeIndex? = nil, base: TileBlob?, relief: TileBlob?, _ memory: GroundMaker.Memory) -> Double {
         let began = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
-        if styles[dark] == nil { styles[dark] = Self.style(dark: dark) }
-        guard let style = styles[dark] else { memset(memory.to, dark ? 0x13 : 0xFC, GroundPages.full * GroundPages.full * 4); return 0 }
+        if styles[look] == nil { styles[look] = Self.style(look) }
+        guard let style = styles[look] else { memset(memory.to, look.isDark ? 0x13 : 0xFC, GroundPages.full * GroundPages.full * 4); return 0 }
         count += 1
         let up = max(0, Int(page.level) - 14), key = GroundPages.parent(page, up: up)
         func open(_ blob: TileBlob?, _ isRelief: Bool) -> Read? {
@@ -105,7 +111,7 @@ actor GroundDrawing {
         let tiles = ["base": open(base, false), "relief": open(relief, true)]
         if let decks, page.level >= BridgePart.level { tiles["base"]??.look(decks, key) }
         while read.count > 8, let old = read.min(by: { $0.value.used < $1.value.used })?.key { read[old] = nil }
-        Self.draw(page, up: up, style, dark, decks: page.level >= BridgePart.level ? decks : nil, memory.to) { tiles[$0] ?? nil }
+        Self.draw(page, up: up, style, look, decks: page.level >= BridgePart.level ? decks : nil, memory.to) { tiles[$0] ?? nil }
         Self.water(memory.to, style.water)
         return Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - began) / 1e9
     }
@@ -133,7 +139,7 @@ actor GroundDrawing {
         }
     }
 
-    private static func draw(_ page: TileKey, up: Int, _ style: GroundStyle, _ dark: Bool, decks: BridgeIndex?, _ to: UnsafeMutableRawPointer, _ tile: (String) -> Read?) {
+    private static func draw(_ page: TileKey, up: Int, _ style: GroundStyle, _ look: Look, decks: BridgeIndex?, _ to: UnsafeMutableRawPointer, _ tile: (String) -> Read?) {
         let n = GroundPages.full, side = Double(GroundPages.side), zoom = Double(page.level) - below, space = CGColorSpace(name: CGColorSpace.sRGB)!
         guard let c = CGContext(data: to, width: n, height: n, bitsPerComponent: 8, bytesPerRow: n * 4, space: space,
                                 bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return }
@@ -148,7 +154,7 @@ actor GroundDrawing {
         for (i, l) in style.layers.enumerated() where zoom >= l.least && zoom < l.most {
             if Task.isCancelled { return }
             guard let read = tile(l.source), let layer = read.tile.layers[l.from] else { continue }
-            let isWay = decks != nil && l.from == "transportation", kind = Read.Kind(dark: dark, bare: decks != nil)
+            let isWay = decks != nil && l.from == "transportation", kind = Read.Kind(look: look, bare: decks != nil)
             let takes = read.takes[kind]?[i] ?? {
                 // (the open part of an underpass is a thing of its own beside the rest of it: `~k`)
                 let list = layer.features.indices.flatMap { k -> [Int32] in

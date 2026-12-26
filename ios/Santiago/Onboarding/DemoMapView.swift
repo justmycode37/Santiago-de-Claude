@@ -173,8 +173,8 @@ private struct DemoPuckView: View {
             .padding(EdgeInsets(top: 0, leading: 8, bottom: 0, trailing: 11))
             .frame(height: 36)
             .background {
-                Capsule().inset(by: -3).fill(.white).shadow(color: .black.opacity(0.4), radius: 5, y: 3)
-                Capsule().fill(DemoLook.tram)
+                Capsule(style: .circular).inset(by: -3).fill(.white).shadow(color: .black.opacity(0.4), radius: 5, y: 3)
+                Capsule(style: .circular).fill(DemoLook.tram)
             }
             .fixedSize()
             .scaleEffect(puck.isTram ? 1 : 0.3)

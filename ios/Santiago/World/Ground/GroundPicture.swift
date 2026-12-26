@@ -51,7 +51,7 @@ final class GroundPicture {
     /// - Returns: whether another frame has to follow
     func prepare(_ frame: WorldFrame, _ world: WorldContext, _ store: LandStore, isBusy: Bool = false) -> Bool {
         if maker.decks == nil, let b = world.decks as? BridgePart { maker.decks = b.index }
-        let kind: GroundMaker.Kind = world.look.satellite ? .photo : .map(dark: world.look.isDark, decks: maker.decks != nil || world.awaitsDecks)
+        let kind: GroundMaker.Kind = world.look.satellite ? .photo : .map(.init(isDark: world.look.isDark, hasHouses: world.look.hasHouses), decks: maker.decks != nil || world.awaitsDecks)
         if self.kind != kind {
             self.kind = kind
             // (what is there stays until the new picture has come, page by page)

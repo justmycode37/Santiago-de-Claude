@@ -15,6 +15,7 @@ struct MapPage: View {
 
     var body: some View {
         MapCanvas(map: app.map, isBehind: app.hasPage || app.showSettings)
+            .overlay { if app.map.awaitsPictures { SatelliteSweep() } }
             .ignoresSafeArea()
             .background { MapTraveller() }
             .onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: { sides = $0 }
@@ -27,6 +28,7 @@ struct MapPage: View {
             .onChange(of: isAway, initial: true) { _, now in app.map.isAway = now }
             .onChange(of: app.locationNeeds, initial: true) { _, needs in app.location.want(needs, for: "app") }
             .onChange(of: app.settings.settings.twoFingerTurn, initial: true) { _, on in app.map.turns = on }
+            .onChange(of: app.settings.settings.buildings3d, initial: true) { _, on in app.map.hasHouses = on }
             // (not on the way: a trip goes through one tunnel after the other)
             .onChange(of: app.map.picturesMissed) { if !tracking.isTracking { app.journeys.say(String(localized: "The satellite view could not be loaded."), nil) } }
             .onAppear(perform: addLayers)

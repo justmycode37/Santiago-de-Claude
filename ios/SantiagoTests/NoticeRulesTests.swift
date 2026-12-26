@@ -4,8 +4,8 @@ import Testing
 // LOGIC_TEST
 struct NoticeRulesTests {
     @Test func undoStaysLongerForWhoNeedsLonger() {
-        #expect(NoticeRules.seconds(hasUndo: false, isAssisted: false) == 3)
-        #expect(NoticeRules.seconds(hasUndo: false, isAssisted: true) == 3)
+        #expect(NoticeRules.seconds(hasUndo: false, isAssisted: false) == 4)
+        #expect(NoticeRules.seconds(hasUndo: false, isAssisted: true) == 4)
         #expect(NoticeRules.seconds(hasUndo: true, isAssisted: false) == 6)
         #expect(NoticeRules.seconds(hasUndo: true, isAssisted: true) == 30)
     }

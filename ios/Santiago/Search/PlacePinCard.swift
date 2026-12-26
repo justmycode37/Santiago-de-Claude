@@ -43,13 +43,13 @@ struct PlacePinCard: View {
             .frame(width: 150, alignment: .leading)
             .foregroundStyle(Palette.barText)
             .environment(\.webFont, .map)
-            .clipShape(RoundedRectangle(cornerRadius: 16))
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .circular))
             .background {
-                UnevenRoundedRectangle(bottomTrailingRadius: 3).fill(Palette.barBg).frame(width: 14, height: 14).rotationEffect(.degrees(45))
+                UnevenRoundedRectangle(bottomTrailingRadius: 3, style: .circular).fill(Palette.barBg).frame(width: 14, height: 14).rotationEffect(.degrees(45))
                     .frame(maxHeight: .infinity, alignment: .bottom).offset(y: 7)
             }
-            .surface(in: RoundedRectangle(cornerRadius: 16))
-            .contentShape(RoundedRectangle(cornerRadius: 16))
+            .surface(in: RoundedRectangle(cornerRadius: 16, style: .circular))
+            .contentShape(RoundedRectangle(cornerRadius: 16, style: .circular))
             .onTapGesture { if app.detent == .low { app.detent = .mid; Haptics.play(.select) } }
             .dynamicTypeSize(...DynamicTypeSize.xLarge) // (a sign on the map: the sheet has the words in any size)
             .scaleEffect(isIn || still ? 1 : 0.5, anchor: .bottom)

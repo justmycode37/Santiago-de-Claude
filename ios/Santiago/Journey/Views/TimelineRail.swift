@@ -78,7 +78,7 @@ private struct RailLines: View {
             context.fill(UnevenRoundedRectangle(topLeadingRadius: top, bottomLeadingRadius: foot, bottomTrailingRadius: foot, topTrailingRadius: top, style: .circular)
                 .path(in: CGRect(x: 0, y: y0, width: size.width, height: max(0, y1 - y0))), with: .color(color))
         case .sport:
-            context.fill(Path(roundedRect: CGRect(x: 6, y: y0, width: 4, height: y1 - y0), cornerRadius: 2), with: .color(Palette.ink2))
+            context.fill(Path(roundedRect: CGRect(x: 6, y: y0, width: 4, height: y1 - y0), cornerRadius: 2, style: .circular), with: .color(Palette.ink2))
         case .walk:
             for y in stride(from: 13.5, to: y1 + 4, by: 18) { context.fill(Path(ellipseIn: CGRect(x: size.width / 2 - 4, y: y - 4, width: 8, height: 8)), with: .color(Palette.dot)) }
         }

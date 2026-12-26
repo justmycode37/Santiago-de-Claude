@@ -95,7 +95,7 @@ struct WalkMinutes: View {
             .foregroundStyle(isOver ? Palette.warn : Palette.ink)
             .padding(.leading, isQuiet ? 0 : 3).padding(.trailing, isQuiet ? 0 : 5)
             .frame(minHeight: isQuiet ? 25 : 20)
-            .background(isQuiet ? .clear : isOver ? Palette.warnBg : Palette.tonal2, in: RoundedRectangle(cornerRadius: 4))
+            .background(isQuiet ? .clear : isOver ? Palette.warnBg : Palette.tonal2, in: RoundedRectangle(cornerRadius: 4, style: .circular))
             .lineLimit(1).fixedSize()
     }
 }
@@ -123,7 +123,7 @@ struct PlatformSign: View {
             .monospacedDigit()
             .lineLimit(1).fixedSize()
             .foregroundStyle(platform.planned == nil ? AnyShapeStyle(.foreground) : AnyShapeStyle(Palette.warn))
-            .background { if platform.planned != nil { RoundedRectangle(cornerRadius: 4).fill(Palette.warnBg).padding(.horizontal, -5) } }
+            .background { if platform.planned != nil { RoundedRectangle(cornerRadius: 4, style: .circular).fill(Palette.warnBg).padding(.horizontal, -5) } }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text(verbatim: platform.spoken ?? ""))
         }
@@ -189,7 +189,7 @@ struct Notice<Words: View>: View {
         }
         .foregroundStyle(isSevere ? Palette.alarm : Palette.warn)
         .padding(.vertical, 8).padding(.horizontal, 12)
-        .background(isSevere ? Palette.alarmBg : Palette.warnBg, in: RoundedRectangle(cornerRadius: 12))
+        .background(isSevere ? Palette.alarmBg : Palette.warnBg, in: RoundedRectangle(cornerRadius: 12, style: .circular))
     }
 }
 
@@ -275,7 +275,7 @@ struct SpareBox<Words: View>: View {
         .sheetType(14)
         .foregroundStyle(level == .ok ? Palette.ok : level == .tight ? Palette.warn : Palette.alarm)
         .padding(.leading, 8).padding(.trailing, 10).padding(.vertical, 4)
-        .background(level == .ok ? Palette.okBg : level == .tight ? Palette.warnBg : Palette.alarmBg, in: RoundedRectangle(cornerRadius: 8))
+        .background(level == .ok ? Palette.okBg : level == .tight ? Palette.warnBg : Palette.alarmBg, in: RoundedRectangle(cornerRadius: 8, style: .circular))
         .padding(.top, 6)
         .accessibilityElement(children: .combine)
     }

@@ -10,7 +10,7 @@ struct MapBar: View {
 
     enum Tab: Int, CaseIterable { case satellite, map, settings }
     /// A row of the layers.
-    enum Topic: Hashable { case addons, all, live, group(MapGroup) }
+    enum Topic: Hashable { case addons, all, live, route3D, buildings, group(MapGroup) }
 
     @Environment(AppModel.self) private var app
     @Environment(Addons.self) private var addons
@@ -39,6 +39,7 @@ struct MapBar: View {
     private var current: Tab { app.showSettings ? .settings : app.map.style == .satellite ? .satellite : .map }
     private var selected: Tab { drag.map { $0.axis == .across ? Tab(rawValue: Int($0.at.rounded())) ?? .map : $0.axis == .up ? .map : $0.tab } ?? current }
     private var isAcross: Bool { drag?.axis == .across }
+    private var awaitsPictures: Bool { app.map.awaitsPictures && selected == .satellite }
     private var isPulling: Bool { drag.map { $0.isHeld || $0.axis == .up } ?? false }
 
     var body: some View {
@@ -46,8 +47,8 @@ struct MapBar: View {
         tabs
             .frame(maxWidth: 304)
             .frame(height: Self.height)
-            .surface(in: RoundedRectangle(cornerRadius: 32))
-            .overlay { RoundedRectangle(cornerRadius: 32).stroke(Palette.hair, lineWidth: 0.5) }
+            .surface(in: RoundedRectangle(cornerRadius: 32, style: .circular))
+            .overlay { RoundedRectangle(cornerRadius: 32, style: .circular).stroke(Palette.hair, lineWidth: 0.5) }
             .overlay(alignment: .bottom) {
                 MapTopics(aimed: aimed, onRows: { rows = $0 }, choose: choose)
                     .scaleEffect(isOpen || isPulling || still ? 1 : 0.96, anchor: .bottom)
@@ -59,6 +60,7 @@ struct MapBar: View {
                     .accessibilityHidden(!isOpen)
                     .padding(.bottom, Self.height + 10)
             }
+            .overlay(alignment: .top) { if awaitsPictures { SatelliteStatus().alignmentGuide(.top) { $0.height + 32 } } }
             .coordinateSpace(.named(Self.area))
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .padding(.horizontal, 12)
@@ -73,7 +75,7 @@ struct MapBar: View {
     private var tabs: some View {
         HStack(spacing: 0) { ForEach(Tab.allCases, id: \.self) { sign($0).frame(maxWidth: .infinity, maxHeight: .infinity) } }
             .background(alignment: .leading) { cursor }
-            .contentShape(RoundedRectangle(cornerRadius: 32))
+            .contentShape(RoundedRectangle(cornerRadius: 32, style: .circular))
             .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named(Self.area)).onChanged(moved).onEnded(ended))
             .accessibilityRepresentation {
                 HStack { ForEach(Tab.allCases, id: \.self) { tab in Button(tab.name) { tapped(tab) }.accessibilityAddTraits(tab == current ? .isSelected : []) } }
@@ -83,17 +85,17 @@ struct MapBar: View {
     /// The grey ground under the one that is chosen, and over it its name while a finger is on it.
     private var cursor: some View {
         let isTouched = drag.map { $0.axis == .pending && !$0.isHeld } ?? false
-        return RoundedRectangle(cornerRadius: 26).fill(Palette.rowBg)
+        return RoundedRectangle(cornerRadius: 26, style: .circular).fill(Palette.rowBg)
             .padding(.vertical, 7)
             .padding(.horizontal, 10)
             .scaleEffect(x: isAcross && !still ? 1.09 : 1, y: isAcross && !still ? 1.04 : 1)
             .animation(WebCurve.spring.animation(0.2), value: isAcross)
             .overlay(alignment: .top) {
                 Text(selected.name).type(13, 600).foregroundStyle(Palette.barBg).lineLimit(1).fixedSize().padding(.horizontal, 12).padding(.vertical, 8)
-                    .surface(Palette.barText, in: RoundedRectangle(cornerRadius: 20))
+                    .surface(Palette.barText, in: RoundedRectangle(cornerRadius: 20, style: .circular))
                     .alignmentGuide(.top) { $0.height + 6 }
                     .offset(y: isAcross || isTouched ? 0 : 4)
-                    .opacity(isAcross || isTouched ? 1 : 0)
+                    .opacity(!awaitsPictures && (isAcross || isTouched) ? 1 : 0)
                     .animation(.easeOut(duration: 0.12).delay(isTouched ? 0.32 : 0), value: isAcross || isTouched)
             }
             .frame(width: width / 3)
@@ -231,6 +233,8 @@ struct MapBar: View {
         case .addons: return app.openSettings(at: .addons)
         case .all: addons.toggleOverlays(app, search)
         case .live: app.settings.settings.liveVehicles.toggle()
+        case .route3D: app.settings.settings.stations3dMap.toggle()
+        case .buildings: app.settings.settings.buildings3d.toggle()
         case .group(let g): app.settings.settings.show(g, !app.settings.settings.shows(g))
         }
     }
@@ -281,6 +285,8 @@ private struct MapTopics: View {
                 VStack(spacing: 0) {
                     if let all = addons.overlays { row(.all, icon: WebIcon.Bar.events, tile: Palette.rose, "\(all.name)", isOn: app.overlaysOn) }
                     row(.live, icon: WebIcon.Settings.liveVehicles, tile: Palette.navy, "Live vehicles", isOn: app.settings.settings.liveVehicles)
+                    row(.route3D, icon: WebIcon.Settings.yourRouteIn3DWhenTilted, tile: Palette.navy, "Your route in 3D when tilted", isOn: app.settings.settings.stations3dMap)
+                    row(.buildings, icon: WebIcon.Settings.buildingsIn3D, tile: Palette.navy, "Buildings in 3D", isOn: app.settings.settings.buildings3d)
                     ForEach(groups) { g in
                         row(.group(g), icon: WebIcon.Glyph.named[g.glyph] ?? WebIcon.Kind.other, tile: g.color, LocalizedStringKey(g.label), isOn: app.settings.settings.shows(g))
                     }
@@ -289,12 +295,12 @@ private struct MapTopics: View {
             }
             .scrollBounceBehavior(.basedOnSize)
             .frame(height: min(height, max(0, most - 56)))
-            .clipShape(RoundedRectangle(cornerRadius: 18))
+            .clipShape(RoundedRectangle(cornerRadius: 18, style: .circular))
         }
         .foregroundStyle(Palette.barText)
         .padding(EdgeInsets(top: 4, leading: 6, bottom: 8, trailing: 6))
-        .surface(in: RoundedRectangle(cornerRadius: 25))
-        .overlay { RoundedRectangle(cornerRadius: 25).stroke(Palette.hair, lineWidth: 0.5) }
+        .surface(in: RoundedRectangle(cornerRadius: 25, style: .circular))
+        .overlay { RoundedRectangle(cornerRadius: 25, style: .circular).stroke(Palette.hair, lineWidth: 0.5) }
         .onChange(of: frames, initial: true) { _, now in onRows(now) }
         .accessibilityElement(children: .contain)
         .accessibilityAction(.escape) { app.menu = .closed }
@@ -312,8 +318,8 @@ private struct MapTopics: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
         .frame(minHeight: 50)
-        .background(isAimed ? Palette.rowBg : .clear, in: RoundedRectangle(cornerRadius: 17))
-        .overlay { if isAimed { RoundedRectangle(cornerRadius: 17).strokeBorder(Palette.accentInk, lineWidth: 1.5) } }
+        .background(isAimed ? Palette.rowBg : .clear, in: RoundedRectangle(cornerRadius: 17, style: .circular))
+        .overlay { if isAimed { RoundedRectangle(cornerRadius: 17, style: .circular).strokeBorder(Palette.accentInk, lineWidth: 1.5) } }
         .modifier(Framed(topic: topic, frames: $frames))
     }
 

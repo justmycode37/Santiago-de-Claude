@@ -131,7 +131,7 @@ struct HikeProfileView: View {
         dot(Self.ink).position(at)
         Text(line: "\(SportText.hikeKm(s.km)) · \(Self.metres(s.height))").type(12, 600, line: 16).monospacedDigit().foregroundStyle(Palette.ink).fixedSize()
             .padding(.horizontal, 8).padding(.vertical, 3)
-            .surface(Palette.surface, in: Capsule())
+            .surface(Palette.surface, in: Capsule(style: .circular))
             .position(x: min(size.width - 50, max(50, at.x)), y: -14)
     }
 

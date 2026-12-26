@@ -62,6 +62,8 @@ enum Palette {
     /// The blue behind a chosen button, and what is written on it.
     static let accent = userBlue
     static let onAccent = Color.white
+    /// The light that goes over the map while the satellite's pictures are on their way (`satellite-sweep`): its flank and its middle.
+    static let sweep = Color(hex: 0x6EAAE7, opacity: 0.13), sweepLight = Color(hex: 0xABD9FF, opacity: 0.23)
     /// `warn` on its own tint (a platform that has changed): lighter at night, to be read there.
     static let warnOnTint = Color(light: 0xA64826, dark: 0xFF8E67, strong: (0x7A2F13, 0xFFB08C))
     /// "Open" (`.ps-open`)

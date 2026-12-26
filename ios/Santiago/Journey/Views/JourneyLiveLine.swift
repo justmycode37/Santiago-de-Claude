@@ -26,7 +26,7 @@ struct JourneyLiveLine: View {
         .monospacedDigit()
         .foregroundStyle(guidance.kind == .trouble ? Palette.alarm : Palette.ink)
         .padding(.horizontal, isAlight ? 8 : 0).padding(.vertical, isAlight ? 2 : 0)
-        .background { if isAlight { RoundedRectangle(cornerRadius: 8).fill(Palette.brandTint) } }
+        .background { if isAlight { RoundedRectangle(cornerRadius: 8, style: .circular).fill(Palette.brandTint) } }
         .padding(.leading, isAlight ? -8 : 0)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: guidance.spoken))

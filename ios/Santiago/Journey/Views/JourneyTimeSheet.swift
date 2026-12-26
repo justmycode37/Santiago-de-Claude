@@ -33,7 +33,7 @@ struct JourneyTimeSheet: View {
         VStack(spacing: 0) {
             HStack(spacing: 0) { mode("Depart at", false); mode("Arrive by", true) }
                 .padding(3)
-                .background(Palette.rowBg, in: RoundedRectangle(cornerRadius: 12))
+                .background(Palette.rowBg, in: RoundedRectangle(cornerRadius: 12, style: .circular))
                 .padding(.bottom, 14)
             field("Date") { DatePicker("Date", selection: picked, in: covered, displayedComponents: .date) }
             field("Time") { DatePicker("Time", selection: picked, displayedComponents: .hourAndMinute) }
@@ -43,7 +43,7 @@ struct JourneyTimeSheet: View {
         .environment(\.locale, Self.locale)
         .padding(.top, 10).padding(.horizontal, 18).padding(.bottom, 18)
         .frame(maxWidth: 460)
-        .surface(Palette.sheetBg, in: RoundedRectangle(cornerRadius: 28))
+        .surface(Palette.sheetBg, in: RoundedRectangle(cornerRadius: 28, style: .circular))
         .foregroundStyle(Palette.barText)
         .padding(8)
         .accessibilityElement(children: .contain)
@@ -60,7 +60,7 @@ struct JourneyTimeSheet: View {
     private func mode(_ title: LocalizedStringKey, _ value: Bool) -> some View {
         Button { arriveBy = value } label: {
             Text(title).type(15, 600).frame(maxWidth: .infinity, minHeight: 44)
-                .background { if arriveBy == value { RoundedRectangle(cornerRadius: 10).fill(Color(light: 0xFFFFFF, dark: 0x636366)).shadow(color: .black.opacity(0.15), radius: 2, y: 1) } }
+                .background { if arriveBy == value { RoundedRectangle(cornerRadius: 10, style: .circular).fill(Color(light: 0xFFFFFF, dark: 0x636366)).shadow(color: .black.opacity(0.15), radius: 2, y: 1) } }
                 .contentShape(Rectangle())
         }
         .buttonStyle(PressFade())
@@ -73,7 +73,7 @@ struct JourneyTimeSheet: View {
             picker().labelsHidden().datePickerStyle(.compact).tint(Palette.userBlue).fixedSize()
         }
         .padding(.vertical, 7).padding(.leading, 14).padding(.trailing, 8)
-        .background(Palette.rowBg, in: RoundedRectangle(cornerRadius: 12))
+        .background(Palette.rowBg, in: RoundedRectangle(cornerRadius: 12, style: .circular))
         .padding(.bottom, 8)
     }
 
@@ -102,7 +102,7 @@ private struct ActionStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.type(17, 700).lineLimit(1).minimumScaleFactor(0.7).padding(.vertical, 8).padding(.horizontal, 12).frame(maxWidth: .infinity, minHeight: 50)
-            .foregroundStyle(ink).background(ground, in: RoundedRectangle(cornerRadius: 14)).opacity(configuration.isPressed ? 0.7 : 1)
+            .foregroundStyle(ink).background(ground, in: RoundedRectangle(cornerRadius: 14, style: .circular)).opacity(configuration.isPressed ? 0.7 : 1)
     }
 }
 

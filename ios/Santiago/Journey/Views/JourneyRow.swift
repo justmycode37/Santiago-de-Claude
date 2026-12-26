@@ -71,7 +71,7 @@ struct JourneyRowStyle: PrimitiveButtonStyle {
 
     private struct Look: ButtonStyle {
         let isShown: Bool
-        private let shape = RoundedRectangle(cornerRadius: 12)
+        private let shape = RoundedRectangle(cornerRadius: 12, style: .circular)
 
         func makeBody(configuration: Configuration) -> some View {
             configuration.label

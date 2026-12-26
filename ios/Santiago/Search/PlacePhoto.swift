@@ -80,7 +80,7 @@ struct PlaceThumbnail<Without: View>: View {
     var margin: CGFloat = 5
     @ViewBuilder var without: Without
 
-    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: corner) }
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: corner, style: .circular) }
 
     var body: some View {
         PlaceImage(url: url, points: size) { image in

@@ -54,7 +54,7 @@ struct IconChip: View {
         .padding(.trailing, look == .home ? 6 : 14)
         .padding(.vertical, look == .home ? 0 : 7)
         .frame(minHeight: 44)
-        .background { if look == .plain { Capsule().fill(Palette.pressed) } else if look == .ghost { Capsule().strokeBorder(Palette.pressed, lineWidth: 1.5) } }
+        .background { if look == .plain { Capsule(style: .circular).fill(Palette.pressed) } else if look == .ghost { Capsule(style: .circular).strokeBorder(Palette.pressed, lineWidth: 1.5) } }
         .contentShape(Rectangle().inset(by: -4))
     }
 }
