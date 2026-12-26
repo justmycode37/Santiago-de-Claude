@@ -47,7 +47,6 @@ import { SEARCH_HISTORY } from './search-history.ts';
 import { SAVED_PLACES, recentOf, recentShortcuts, type RecentShortcut } from './saved-places.ts';
 import * as addonsPage from './extensions/addons-page.ts';
 import { startExtensions } from './extensions/runtime.ts';
-import { TRIP } from './shell/trip-seam.ts';
 import { resumable } from './resume.ts';
 declare global { interface Window { map: maplibregl.Map; showDestinationJourney: typeof tripEnds.showDestinationJourney } }
 type CapGlobal = { Capacitor?: { isNativePlatform?(): boolean; Plugins?: { AppBridge?: { shortcuts?(o: { items: RecentShortcut[] }): Promise<unknown> } } } };
@@ -223,13 +222,7 @@ LAYERS.readAddress(10, (url) => {
   }
   return [];
 });
-window.__openAppLink = (h: string) => {
-  if (!h || h === '#') return;
-  const hash = h.startsWith('#') ? h : '#' + h, isTrip = journeyNav.isTripLink(hash);
-  if (isTrip && TRIP.look?.keeps()) return;
-  [shortcutHash, shortcutAt] = ['', 0];
-  !isTrip && TRIP.look?.leave() ? LAYERS.openAddress(hash) : LAYERS.replaceAddress(hash); // (a journey that is followed goes on)
-};
+window.__openAppLink = (h: string) => { if (h && h !== '#') (([shortcutHash, shortcutAt] = ['', 0]), LAYERS.replaceAddress(h.startsWith('#') ? h : '#' + h)); };
 const look13 = lookIs13();
 keepLookSettings(look13);
 if (look13) void startFrame();

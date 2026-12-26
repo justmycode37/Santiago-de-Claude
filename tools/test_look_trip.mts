@@ -211,6 +211,7 @@ test('what the Android app opens again: the followed journey, wherever it was op
   const kept = (...ks: string[]) => resumable(ks.map((k) => ({ k, id: k }))).map((l) => l.k).join(' ');
   deepEq([kept('page', 'plan', 'trip', 'follow'), kept('page', 'explore-idea', 'plan', 'trip', 'follow', 'trip-away', 'page'), kept('plan', 'trip', 'follow', 'trip-away', 'page', 'explore-list', 'settings')],
     ['plan trip follow', 'plan trip follow', 'plan trip follow']);
+  eq(kept('page', 'plan', 'trip-map', 'trip', 'journey-map', 'follow', 'trip-away'), 'plan trip follow', 'followed from the map');
   deepEq([kept('home', 'plan', 'trip', 'step', 'journey-sheet'), kept('page', 'settings', 'language'), kept('popup', 'settings'), kept('page'), kept()], ['home plan trip', 'settings language', '', '', '']);
   eq(/RESUME_KEY\.set/.test(read('src/main.ts')) && /const out = resumable\(/.test(read('src/main.ts')), true);
 });
