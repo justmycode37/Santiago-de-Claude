@@ -8,7 +8,7 @@ import { GROUND, groundStyle } from '../src/app/map13-ground.ts';
 import { CALM, HOUSES, LEAST, WINDOW, pacer } from '../src/app/map13-pace.ts';
 import { routeLook } from '../src/app/map13-route.ts';
 import { TONES, sign13 } from '../src/app/map13-signs.ts';
-import { USUAL, chosenFrom, pitchAt, roomFor } from '../src/app/map13-tilt.ts';
+import { USUAL, asideOf, chosenFrom, pitchAt, roomFor } from '../src/app/map13-tilt.ts';
 import { BUSH, FINE, FIR, FORMS, STRIDE, fineAt, fitTrees, plot, plotsAround, readTrees, seenAt, standTrees, treeMesh } from '../src/app/map13-tree-file.ts';
 import { ROOT, assert, deepEq, eq, finish, group, near, test } from './test-util.mts';
 const read = (p: string) => fs.readFileSync(path.join(ROOT, p), 'utf8');
@@ -78,6 +78,10 @@ test('flat over the country, across the land near by, and back to what was chose
   deepEq([chosenFrom(3, 16), chosenFrom(30, 11.6)], [null, USUAL]);
 });
 test('what fits a flat map is a little further off on a tilted one', () => { eq(roomFor(100, 100, 0, 800), 0); assert(roomFor(100, 200, 45, 800) < 0); });
+test('the free part beside the column stays free from further off', () => {
+  const c = asideOf([7.4, 46.9], [7.3, 46.9], 2), same = asideOf([7.4, 46.9], [7.3, 47], 1);
+  near(c[0], 7.2, 1e-9); near(c[1], 46.9, 1e-9); near(same[0], 7.3, 1e-9); near(same[1], 47, 1e-9);
+});
 
 group('Slow frames');
 const run = (p: ReturnType<typeof pacer>, ms: number, n: number) => Array.from({ length: n }, () => p.frame(ms)).filter(Boolean).length;
