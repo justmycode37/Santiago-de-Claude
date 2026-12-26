@@ -1,11 +1,13 @@
 """From triangles to a landmark's file: hidden faces out, shade baked, welded, quantised, packed. The format is in ios/docs/landmarks.md."""
-import json, math, struct, uuid, zlib
+import json, lzma, math, struct, uuid
 import numpy as np
 from .ray import Eyes, Scene, sphere, grid_mesh
 
-MAGIC, VERSION = b'SLM1', 1
-HEAD = struct.Struct('<4sHHdd ff f 3f f 3f 3f HH')  # magic, version, levels, lon, lat, foot, top, reach, middle, step, box, how many ids, 0
-LEVEL = struct.Struct('<IIfIIII')  # vertices, indices, error, offset, packed, raw, bytes of an index
+MAGIC, VERSION = b'SLM1', 2
+HEAD = struct.Struct('<4sHHdd ff f 3f f 3f 3f HHI')  # magic, version, levels, lon, lat, foot, top, reach, middle, step, box, how many ids, 0, bytes of what is packed
+LEVEL = struct.Struct('<IIfIII')  # corners, indices, error, places, changes of the look, looks
+LIMIT = 1 << 22  # bytes: what unpacks to more, LandmarkFile.swift turns down
+PACKING = [dict(id=lzma.FILTER_LZMA2, preset=9 | lzma.PRESET_EXTREME, dict_size=1 << 20, lc=3, lp=0, pb=0)]
 ERRORS = (0.03, 0.35, 1.5)
 
 
@@ -108,33 +110,66 @@ def level(b, ground=None, cull=True, foot=None, stand=None):
     return dict(tris=T, normals=N, mat=M, tone=S, part=Q, shade=shade(T, N, ground), whole=whole)   # (whole: with the hidden faces, to tell what is inside a body)
 
 
-def pack_level(L, middle, step):
-    n = len(L['tris']); q = np.clip(np.round((L['tris'].reshape(-1, 3) - middle) / step), -32767, 32767).astype(np.int16); nr = np.clip(np.round(L['normals'].reshape(-1, 3) * 127), -127, 127).astype(np.int8)
-    v = np.zeros((n * 3, 12), np.uint8); v[:, 0:6] = q.view(np.uint8).reshape(-1, 6); v[:, 6] = np.repeat(L['mat'], 3); v[:, 7] = np.round(L['shade'].ravel() * 63) * 255 / 63; v[:, 8:11] = nr.view(np.uint8); v[:, 11] = (np.repeat(np.clip(L['tone'], -100, 100), 3).astype(int) + 128).astype(np.uint8)
-    _, first, back = np.unique(v.view('V12').ravel(), return_index=True, return_inverse=True); back = back.ravel()
-    order = np.argsort(first, kind='stable'); rank = np.empty(len(first), int); rank[order] = np.arange(len(first)); V = v[first[order]]; I = rank[back].reshape(-1, 3); I = I[(I[:, 0] != I[:, 1]) & (I[:, 1] != I[:, 2]) & (I[:, 0] != I[:, 2])]
-    size = 2 if len(V) < 65536 else 4; xyz = V[:, :6].copy().view('<i2').reshape(-1, 3).astype(np.int32); dx = np.diff(xyz, axis=0, prepend=0).astype(np.int16).view(np.uint8).reshape(-1, 6)
-    planes = [dx[:, i] for i in range(6)] + [np.diff(V[:, i], prepend=np.uint8(0)).astype(np.uint8) for i in range(6, 12)]
-    di = np.diff(I.ravel().astype(np.int64), prepend=0); zz = np.where(di >= 0, di * 2, -di * 2 - 1).astype('<u4').view(np.uint8).reshape(-1, 4); planes += [zz[:, i] for i in range(4)]
-    raw = b''.join(p.tobytes() for p in planes); c = zlib.compressobj(9, zlib.DEFLATED, -15); return len(V), I.size, size, raw, c.compress(raw) + c.flush()
+def numbers(I):
+    """Numbers that were given in the order of their first use, as three byte planes: 0 for a new one, else how far it lies below the next new one."""
+    I = np.asarray(I, np.int64); new = np.maximum.accumulate(np.r_[-1, I[:-1]]) + 1; return (new - I).astype('<u4').view(np.uint8).reshape(-1, 4)[:, :3].T.tobytes()
+
+
+def numbers_back(a):
+    e = a.reshape(3, -1).astype(np.int64); e = e[0] | e[1] << 8 | e[2] << 16; return np.where(e == 0, 0, -e) + np.r_[0, np.cumsum(e == 0)[:-1]]
+
+
+def first_use(rows, of=None):
+    """Equal rows once, in the order in which `of` (numbers of rows; else the rows themselves) first uses them: which rows stay, and the new number of each use."""
+    _, one, back = np.unique(rows, axis=0, return_index=True, return_inverse=True); back = back.ravel(); back = back if of is None else back[of]; u, first = np.unique(back, return_index=True); order = np.argsort(first, kind='stable'); rank = np.empty(len(one), np.int64); rank[u[order]] = np.arange(len(u)); return one[u[order]], rank[back]
+
+
+def pack_level(V, I):
+    """The columns of a level: V, a corner's x, y, z, material, shade, normal and tone in a row; I, three numbers of corners for each triangle. Every place and every look (material, tone, normal) is there once."""
+    steps = lambda q, kind=np.uint8: np.diff(q, axis=0, prepend=0).astype(kind); I = I[(I[:, 0] != I[:, 1]) & (I[:, 1] != I[:, 2]) & (I[:, 0] != I[:, 2])]; keep, I = first_use(V, I.ravel()); V = V[keep]; places, at = first_use(V[:, :3]); looks, look = first_use(V[:, [3, 8, 5, 6, 7]])
+    change = np.diff(look, prepend=-1) != 0; xyz = steps(V[places, :3], np.int16).view(np.uint8).reshape(-1, 6); a = V[looks][:, [3, 8, 5, 6, 7]]; assert len(V) < 1 << 20 and np.array_equal(V[:, 4], (V[:, 4] >> 2) * 255 // 63)
+    raw = b''.join((numbers(at), xyz.T.tobytes(), change.astype(np.uint8).tobytes(), numbers(look[change]), steps(a).T.tobytes(), steps(V[:, 4] >> 2).tobytes(), numbers(I))); return (len(V), len(I), len(places), int(change.sum()), len(looks)), raw
+
+
+def unpack_level(a, n, m, places, changes, looks):
+    """The other way round: V and I."""
+    at = 0
+    def take(k): nonlocal at; at += k; return a[at - k:at]
+    back = lambda q: np.cumsum(q.astype(np.int64), -1)
+    p = numbers_back(take(3 * n)); xyz = back(take(6 * places).reshape(6, -1).T.copy().view('<i2').T).astype(np.int16).T; change = take(n); look = numbers_back(take(3 * changes))[np.cumsum(change) - 1]; l = back(take(5 * looks).reshape(5, -1)).astype(np.uint8).T; s = back(take(n)).astype(np.uint8).astype(np.int64) * 255 // 63; I = numbers_back(take(3 * m)); assert at == len(a)
+    return np.c_[xyz[p], l[look, 0], s, l[look, 2:].astype(np.int8), l[look, 1]].astype(np.int64), I.reshape(-1, 3)
+
+
+def size(n, m, places, changes, looks): return 5 * n + 3 * m + 6 * places + 3 * changes + 5 * looks
+
+
+def pack(head, levels):
+    """head: longitude, latitude, foot, top, reach, middle, step, box; levels, from near to far: (V, I, error)."""
+    rows, raw = [], []
+    for V, I, e in levels: (n, m, *more), z = pack_level(np.asarray(V, np.int64), np.asarray(I, np.int64)); assert len(z) == size(n, m, *more); rows.append(LEVEL.pack(n, m, e, *more)); raw.append(z)
+    assert sum(map(len, raw)) <= LIMIT; *head, ids = head; z = lzma.compress(b''.join(raw[::-1]), lzma.FORMAT_XZ, lzma.CHECK_CRC32, filters=PACKING)   # (from far to near: who needs only the far one unpacks no more)
+    return HEAD.pack(MAGIC, VERSION, len(rows), *head, len(ids), 0, len(z)) + b''.join(rows) + b''.join(ids) + z, rows
 
 
 def write(path, l, levels, foot):
-    allp = np.concatenate([L['tris'].reshape(-1, 3) for L in levels]); lo, hi = allp.min(0), allp.max(0); middle = (lo + hi) / 2; step = float((hi - lo).max() / 2 / 32700)
-    ids = [uuid.UUID(i[3:]).bytes for i in l.get('replaces', [])]; head = HEAD.size + LEVEL.size * len(levels) + 16 * len(ids); off = head; rows, blobs, counts = [], [], []
+    allp = np.concatenate([L['tris'].reshape(-1, 3) for L in levels]); lo, hi = allp.min(0), allp.max(0); middle = (lo + hi) / 2; step = float((hi - lo).max() / 2 / 32700); out = []
     for L, e in zip(levels, ERRORS):
-        nv, ni, size, raw, z = pack_level(L, middle, step); rows.append(LEVEL.pack(nv, ni, e, off, len(z), len(raw), size)); blobs.append(z); off += len(z); counts.append((ni // 3, nv, len(z)))
-    data = HEAD.pack(MAGIC, VERSION, len(levels), l['lon'], l['lat'], foot, float(hi[2]), float(np.hypot(allp[:, 0], allp[:, 1]).max()), *middle, step, *lo, *hi, len(ids), 0) + b''.join(rows) + b''.join(ids) + b''.join(blobs)
-    path.parent.mkdir(parents=True, exist_ok=True); path.write_bytes(data); return counts, len(data)
+        n = len(L['tris']); q = np.clip(np.round((L['tris'].reshape(-1, 3) - middle) / step), -32767, 32767); nr = np.clip(np.round(L['normals'].reshape(-1, 3) * 127), -127, 127)
+        out.append((np.c_[q, np.repeat(L['mat'], 3), np.floor(np.round(L['shade'].ravel() * 63) * 255 / 63), nr, np.repeat(np.clip(L['tone'], -100, 100), 3).astype(int) + 128].astype(np.int64), np.arange(3 * n).reshape(-1, 3), e))
+        V, _, _ = out[-1]; keep, I = first_use(V); out[-1] = (V[keep], I.reshape(-1, 3), e)
+    data, rows = pack((l['lon'], l['lat'], foot, float(hi[2]), float(np.hypot(allp[:, 0], allp[:, 1]).max()), *middle, step, *lo, *hi, [uuid.UUID(i[3:]).bytes for i in l.get('replaces', [])]), out)
+    path.parent.mkdir(parents=True, exist_ok=True); path.write_bytes(data); return [LEVEL.unpack(r)[:2] for r in rows], len(data)
+
+
+def raw(path):
+    """The file as it lies there: its head, its ids and its levels as (V, I, error)."""
+    d = path.read_bytes(); h = HEAD.unpack_from(d, 0); assert h[0] == MAGIC and h[1] == VERSION; at = HEAD.size + h[2] * LEVEL.size; ids = [d[at + 16 * i:][:16] for i in range(h[18])]; a = np.frombuffer(lzma.decompress(d[at + 16 * len(ids):][:h[20]], lzma.FORMAT_XZ), np.uint8); end, out = 0, []
+    for k in reversed(range(h[2])): n, m, e, *more = LEVEL.unpack_from(d, HEAD.size + k * LEVEL.size); z = size(n, m, *more); out.insert(0, (*unpack_level(a[end:end + z], n, m, *more), e)); end += z
+    assert end == len(a); return h, ids, out
 
 
 def read(path):
     """The file back as arrays (the same steps as the Swift reader)."""
-    d = path.read_bytes(); h = HEAD.unpack_from(d, 0); assert h[0] == MAGIC and h[1] == VERSION; middle, step = np.array(h[8:11]), h[11]; out = []; at = HEAD.size
-    for k in range(h[2]):
-        nv, ni, err, off, pk, raw, size = LEVEL.unpack_from(d, at + k * LEVEL.size); a = np.frombuffer(zlib.decompress(d[off:off + pk], -15), np.uint8); assert len(a) == raw
-        p = a[:nv * 12].reshape(12, nv); xyz = np.cumsum(p[:6].T.copy().view('<i2').reshape(-1, 3).astype(np.int64), 0).astype(np.int16); o = np.cumsum(p[6:].astype(np.int64), 1).astype(np.uint8)
-        z = a[nv * 12:].reshape(4, ni).T.copy().view('<u4').ravel().astype(np.int64); I = np.cumsum(np.where(z & 1, -(z + 1) // 2, z // 2)).reshape(-1, 3)
-        out.append(dict(tris=(xyz * step + middle)[I], normals=(o[2:5].T.astype(np.uint8).view(np.int8) / 127.0)[I], mat=o[0][I[:, 0]].astype(int), shade=(o[1] / 255.0)[I], tone=o[5][I[:, 0]].astype(int) - 128, error=err))
-    ids = ['ID_' + str(uuid.UUID(bytes=d[at + h[2] * LEVEL.size + 16 * i:][:16])).upper() for i in range(h[18])]
-    return dict(lon=h[3], lat=h[4], foot=h[5], top=h[6], reach=h[7], lo=np.array(h[12:15]), hi=np.array(h[15:18]), replaces=ids, levels=out)
+    h, ids, levels = raw(path); middle, step = np.array(h[8:11]), h[11]
+    out = [dict(tris=(V[:, :3] * step + middle)[I], normals=(V[:, 5:8] / 127.0)[I], mat=V[I[:, 0], 3], shade=(V[:, 4] / 255.0)[I], tone=V[I[:, 0], 8] - 128, error=e) for V, I, e in levels]
+    return dict(lon=h[3], lat=h[4], foot=h[5], top=h[6], reach=h[7], lo=np.array(h[12:15]), hi=np.array(h[15:18]), replaces=['ID_' + str(uuid.UUID(bytes=i)).upper() for i in ids], levels=out)

@@ -263,10 +263,60 @@ struct LandmarkFileTests {
         // (cut off in the middle: the last level is not there)
         #expect(throws: LandmarkFile.Failure.self) { try LandmarkFile(data.prefix(data.count / 2)) }
         var bent = data
-        let whole = try LandmarkFile(data), start = data.count - 2000
+        let start = data.count - 2000
         for i in stride(from: start, to: data.count, by: 37) { bent[i] ^= 0x5a }
         // Whatever comes out of a bent level, no triangle points outside its corners.
-        if let f = try? LandmarkFile(bent), let (v, n) = try? f.level(whole.levels.count - 1) { #expect(n.allSatisfy { Int($0) < v.count }) }
+        if let f = try? LandmarkFile(bent) {
+            for k in f.levels.indices { if let (v, n) = try? f.level(k) { #expect(n.allSatisfy { Int($0) < v.count }) } }
+        }
+        // The coarsest level lies first and does not need what comes after it.
+        let whole = try LandmarkFile(data), far = whole.levels.count - 1, cut = try LandmarkFile(data.dropLast(2000) + Data(count: 2000))
+        let (one, other) = (try cut.level(far), try whole.level(far))
+        #expect(one.vertices == other.vertices && one.indices == other.indices)
+        #expect(throws: LandmarkFile.Failure.self) { try cut.level(0) }
+    }
+
+    /// Two levels of a few corners, as `scripts/landmarks/kit/slm.py` writes them: near two triangles that share two places, far one.
+    private nonisolated static let small = Data(base64Encoded: """
+        U0xNMQIAAgAAAAAAAAAeQAAAAAAAQEdAAADIQ+EqN0QAAIhAAAAAAAAAAAAAgMpDCtcjPAAAQMAAAEDAAIDKQwAAQEAAAEBA4So3RAEAAACIAAAABgAAAAYAAACPwvU8BAAAAAIAAAAC\
+        AAAAAwAAAAMAAAAAAMA/AwAAAAEAAAABAAAAAAECAwQFBgcICQoLDA0OD/03elhaAAABaSLeNgIAIQEQAAAAqHCOhuAAiQBMAwAAa7EMMP/1rz3HKRjjB1UYXB5d9/6U0ElbBXI6sUlJ\
+        KfZ2R8xHj25psoq/dA865MBxlb2IVgKf3QKLSsDWZMP+ig8GRMLsHKr2SgAAAMsK++IAAWSKAQAAAMdW2hM+MA2LAgAAAAABWVo=
+        """)
+
+    @Test func aSmallFileComesBackAsItWasWritten() throws {
+        func corner(_ x: Int16, _ y: Int16, _ z: Int16, _ material: UInt8, _ shade: UInt8, _ n: (Int8, Int8, Int8), _ tone: UInt8) -> LandmarkVertex {
+            LandmarkVertex(x: x, y: y, z: z, material: material, shade: shade, nx: n.0, ny: n.1, nz: n.2, tone: tone)
+        }
+        let f = try LandmarkFile(#require(Self.small)), near = try f.level(0), far = try f.level(1), up: (Int8, Int8, Int8) = (0, 0, 127), west: (Int8, Int8, Int8) = (-127, 0, -1)
+        #expect(f.levels.map(\.error) == [0.03, 1.5] && f.replaces == ["ID_00010203-0405-0607-0809-0A0B0C0D0E0F"] && f.origin.latitude == 46.5 && f.origin.longitude == 7.5 && f.reach == 4.25 && f.high.x == 3)
+        #expect(near.vertices == [corner(-300, -300, 0, 2, 255, up, 128), corner(300, -300, 0, 2, 85, up, 128), corner(300, 300, 0, 2, 4, up, 128), corner(300, 300, 0, 7, 85, west, 28), corner(-300, -300, 32767, 7, 0, west, 28), corner(-300, -300, 0, 7, 255, west, 28)])
+        #expect(near.indices == [0, 1, 2, 3, 4, 5])
+        #expect(far.vertices == [corner(300, 300, 0, 2, 4, up, 128), corner(-300, -300, 0, 2, 255, up, 128), corner(300, -300, 0, 2, 85, up, 128)] && far.indices == [0, 1, 2])
+    }
+
+    /// Then the landmark is missing, and nothing else happens (`LandmarkPart.open`).
+    @Test func noDamageBringsTheReaderDown() throws {
+        let whole = try #require(Self.small)
+        for n in 0..<whole.count { #expect(throws: LandmarkFile.Failure.self) { try LandmarkFile(whole.prefix(n)) } }
+        for i in whole.indices {
+            for bits: UInt8 in [0x01, 0x80, 0xff] {
+                var bent = whole
+                bent[i] ^= bits
+                guard let f = try? LandmarkFile(bent) else { continue }
+                for k in f.levels.indices { if let (v, n) = try? f.level(k) { #expect(v.count == f.levels[k].vertices && n.allSatisfy { Int($0) < v.count }, "byte \(i)") } }
+            }
+        }
+    }
+
+    /// It says so in its head: no memory is taken for what it claims to hold.
+    @Test func aFileThatClaimsTooMuchIsRefused() throws {
+        let whole = try #require(Self.small), near = 84
+        func with(_ number: UInt32, at i: Int) -> Data { var d = whole; withUnsafeBytes(of: number.littleEndian) { d.replaceSubrange(i..<i + 4, with: $0) }; return d }
+        for (i, number) in [(near, UInt32(LandmarkFile.limit)), (near, .max), (near + 4, UInt32(LandmarkFile.limit) * 3), (near + 4, .max), (near + 12, .max), (80, .max)] {
+            #expect(throws: LandmarkFile.Failure.self, "\(number) at \(i)") { try LandmarkFile(with(number, at: i)) }
+        }
+        // More corners than there are, but not too many for the head: then the level is refused.
+        #expect(throws: LandmarkFile.Failure.self) { try LandmarkFile(with(60_000, at: near)).level(0) }
     }
 
     @Test func modelsAndSurveyAreStretchedAlike() {
