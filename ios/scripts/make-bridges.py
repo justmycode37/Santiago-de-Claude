@@ -895,20 +895,24 @@ def indoors(all_, flat, bods, margins, c, survey, cache):
         (what, i), u, v = c.keys[n], c.first[n], c.first[n + 1]
         if (r := bridge_walls.room(c.lines[n][:, :3], found)) is None: continue
         s, left, right = r[0], r[1] - bridge_walls.AIR, r[2] - bridge_walls.AIR
-        was = c.left[u:v].copy(), c.right[u:v].copy()
+        was, alone = (c.left[u:v].copy(), c.right[u:v].copy()), what == "piece" or len(bods[i][1]) == 1
+        # (a way alone goes on as wide as the narrowest place lets it, but for a corner or two)
+        l, r = (float(np.quantile(x, 0.05)) for x in (left, right))
+        w = 0
+        if alone:
+            j = i if what == "piece" else bods[i][1][0]
+            p = all_[j]
+            w = p[3] if p[2] in (RAIL, NARROW, TRAM) else min(p[3], round(max(0.8, 2 * min(l, r)), 2))
+            narrow += w < p[3]
+            all_[j] = (*p[:3], w, *p[4:])
         if what == "body":
             line = bods[i][0]
             at = bridge_gaps.run(line)
             inside.add(i)
             for col, new in ((3, left), (4, right)):
-                line[:, col] = np.minimum(line[:, col], [new[np.abs(s - a) <= STEP].min(initial=np.inf) for a in at])
+                line[:, col] = np.minimum(line[:, col], np.maximum([new[np.abs(s - a) <= STEP].min(initial=np.inf) for a in at], w / 2))
             c.left[u:v], c.right[u:v] = (np.interp(c.s[u:v], at, line[:, col]) for col in (3, 4))
         else:
-            # (the narrowest place but for a corner or two)
-            (l, r), p = (float(np.quantile(x, 0.05)) for x in (left, right)), all_[i]
-            w = p[3] if p[2] in (RAIL, NARROW, TRAM) else min(p[3], round(max(0.8, 2 * min(l, r)), 2))
-            narrow += w < p[3]
-            all_[i] = (*p[:3], w, *p[4:])
             margins[i] = [math.floor(10 * max(0.0, min(x, m + p[3] / 2) - w / 2)) / 10 for x, m in zip((l, r), margins[i])]
             c.left[u:v], c.right[u:v] = margins[i][0] + w / 2, margins[i][1] + w / 2
         less += (c.left[u:v] < was[0] - 0.05).any() or (c.right[u:v] < was[1] - 0.05).any()

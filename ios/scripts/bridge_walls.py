@@ -1,10 +1,14 @@
 """How much room there is between the walls of a covered bridge, for `make-bridges.py` and `prove-bridges.py`: an outline on a map is that of its roof, which reaches a metre over them, and a deck as wide as that sticks out of the house.
 The walls are those of the houses the app draws (swissBUILDINGS3D, "Bruecke gedeckt")."""
-import inspect, json, math, pathlib, re, urllib.error
+import inspect, json, math, pathlib, re, sys
 from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 import bridge_sources
 from swiss_land import degrees, metres
+
+sys.path.append(str(pathlib.Path(__file__).resolve().parents[2] / "tools"))
+import tool_lib
+from build_bridges import features
 
 HOUSES = "https://3d.geo.admin.ch/ch.swisstopo.swissbuildings3d.3d/v1/"
 LEVEL = {"sb3_0": 11, "sb2_0": 9}
@@ -20,7 +24,6 @@ def covered(survey):
 
 
 def _sets():
-    import tool_lib
     ask = lambda url: json.loads(tool_lib.http_get(url, ua="MapClient/1.0"))
     out = []
     for c in ask(HOUSES + "tileset.json")["root"]["children"]:
@@ -39,8 +42,6 @@ def houses(cache, survey):
                     for x, y in zip(((lon - w) / (e - w) * 2 ** level).astype(int).tolist(), ((lat - s) / (n - s) * 2 ** level).astype(int).tolist())})
 
     def make():
-        import tool_lib
-        from build_bridges import features
         def one(url):
             out = []
             for h in features(tool_lib.http_get(url, ua="MapClient/1.0", allow_404=True)):
