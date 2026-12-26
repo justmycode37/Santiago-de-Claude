@@ -288,8 +288,26 @@ nonisolated extension BridgeMesh {
         return out
     }
 
-    private mutating func raise(_ f: Fence, _ run: [(e: Edge, isEnd: Bool)]) {
-        let up = SIMD3(0.0, 0, 1)
+    /// Without the places that lie on the line between two others, to 2 cm to a side and 1 cm up: the deck needs those for its beam, or for its other edge. (They were three fifths of all that parapets were made of in Zürich.)
+    private static func slim(_ run: [(e: Edge, isEnd: Bool)]) -> [(e: Edge, isEnd: Bool)] {
+        guard run.count > 2 else { return run }
+        var keep = [Bool](repeating: false, count: run.count), parts = [(0, run.count - 1)]
+        (keep[0], keep[run.count - 1]) = (true, true)
+        while let (a, b) = parts.popLast() {
+            guard b - a > 1 else { continue }
+            let p = run[a].e.p, d = run[b].e.p - p, l2 = max(1e-9, d.x * d.x + d.y * d.y)
+            var worst = 1.0, at = 0
+            for k in a + 1..<b {
+                let q = run[k].e.p - p, t = min(1, max(0, (q.x * d.x + q.y * d.y) / l2)), v = q - d * t, off = max(simd_length(SIMD2(v.x, v.y)) / 0.02, abs(v.z) / 0.01)
+                if off > worst { (worst, at) = (off, k) }
+            }
+            if at > 0 { keep[at] = true; parts.append((a, at)); parts.append((at, b)) }
+        }
+        return run.indices.filter { keep[$0] }.map { run[$0] }
+    }
+
+    private mutating func raise(_ f: Fence, _ all: [(e: Edge, isEnd: Bool)]) {
+        let up = SIMD3(0.0, 0, 1), run = Self.slim(all)
         guard f.thick > 0 else {
             // A railing is a veil with a slim handrail.
             let first = corners.count

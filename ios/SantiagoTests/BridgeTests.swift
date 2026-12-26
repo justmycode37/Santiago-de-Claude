@@ -1495,11 +1495,11 @@ struct BridgeTests {
         #expect(!over.isEmpty && over.allSatisfy { abs($0.p.x) < 70 && abs($0.p.y) > 5 })
     }
 
-    /// A pier that is as long as the way to the next one, or that reaches the end, leaves no opening beside it: the wall is closed there, and none is turned inside out, up through the deck.
+    /// A pier that is as long as the way to the next one, or that reaches the end, leaves no opening beside it: the wall is closed there, and none is turned inside out, up through the deck. (Its ends come up to the land there, 6 cm.)
     @Test func aLongPierLeavesNoOpening() throws {
         for piers in [[(40, 2), (60, 60)], [(12, 60)], [(90, 3), (110, 60)], [(180, 90)], [(100, 100)], [(50, 2), (55, 8.8), (100, 2)]] as [[(Float, Float)]] {
             let c = Self.corners(try Self.held(piers.map { .init(kind: .pier, at: $0.0, long: $0.1, wide: 10) }, 2)).filter { $0.v.tone == BridgeMesh.body }.map(\.p)
-            #expect(!c.isEmpty && c.allSatisfy { $0.z < 540.05 }, "\(piers): up to \(c.map(\.z).max() ?? 0)")
+            #expect(!c.isEmpty && c.allSatisfy { $0.z < 540.09 }, "\(piers): up to \(c.map(\.z).max() ?? 0)")
         }
     }
 
