@@ -379,7 +379,7 @@ final class ShellHostTests: XCTestCase {
         defer { VoiceOverTree.read(false) }
         let window = UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)), now = AppClock.now
         let list = ["a", "b"].map { Suggestion(id: "trip:\($0)", kind: .trip, name: "Town \($0)", why: .sight(kind: "town"), at: SportPoint(7.44, 46.95), km: 12, travel: .takes(minutes: 40, arrival: now, by: .train)) }
-        let cover = ExploreCover(list: list, picks: [:], opening: nil, data: ExploreData(), isReady: true, size: CGSize(width: 390, height: 640), clock: 60, foot: 0, softEnd: 100, isShown: false, looksAt: { _ in }) { _ in }
+        let cover = ExploreCover(list: list, picks: [:], opening: nil, data: ExploreData(), lack: nil, size: CGSize(width: 390, height: 640), clock: 60, foot: 0, softEnd: 100, isShown: false, looksAt: { _ in }) { _ in }
         window.rootViewController = UIHostingController(rootView: cover.environment(AppModel()).environment(SearchStore()))
         window.isHidden = false
         defer { window.isHidden = true }

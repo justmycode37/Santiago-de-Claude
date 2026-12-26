@@ -27,7 +27,9 @@ struct TunnelTests {
     }
     /// A road's tunnel from mouth to mouth: latitude, longitude, metres above the sea.
     struct Passage { var kind = 3, places = [SIMD3(46.8, 8.2, 700.0), SIMD3(46.805, 8.2, 720), SIMD3(46.81, 8.205, 710)] }
-    static func file(_ fronts: [Front], roofs: [Roof] = [], passages: [Passage] = [], version: Int = TunnelFile.version, after: [UInt8] = []) throws -> Data {
+    /// A way over a floor: places in metres round (46.8, 8.2).
+    struct Over { var kind = 3, places = [SIMD2(0.0, 0), SIMD2(0, 50)] }
+    static func file(_ fronts: [Front], roofs: [Roof] = [], passages: [Passage] = [], overs: [Over] = [], version: Int = TunnelFile.version, after: [UInt8] = []) throws -> Data {
         func number(_ v: Int) -> [UInt8] { var v = v, out: [UInt8] = []; repeat { out.append(UInt8(v & 127) | (v > 127 ? 128 : 0)); v >>= 7 } while v > 0; return out }
         func word(_ v: Int) -> [UInt8] { withUnsafeBytes(of: UInt32(v).littleEndian) { Array($0) } }
         func fold(_ v: Int) -> [UInt8] { number(v << 1 ^ v >> 63) }
@@ -50,7 +52,13 @@ struct TunnelTests {
         let places = passages.flatMap(\.places), lon = places.map { Int(($0.y * 4e6).rounded()) }, lat = places.map { Int(($0.x * 4e6).rounded()) }
         func step(_ v: [Int], _ i: Int) -> [UInt8] { fold(v[i] - (i > 0 ? v[i - 1] : 0)) }
         all += [passages.flatMap { number($0.kind | $0.places.count << 3) }, places.indices.flatMap { step(lon, $0) + step(lat, $0) }, steps(places.map { cm($0.z) })]
-        let raw = Data([fronts.count, wings.count, holes.count, holes.reduce(0) { $0 + $1.tracks.count }, lines.count, roofs.count, roofs.reduce(0) { $0 + $1.corners.count }, roofs.reduce(0) { $0 + $1.ways.count }, passages.count, places.count].flatMap(word) + all.flatMap { word($0.count) + $0 } + after)
+        let ends = overs.flatMap(\.places).map { LocalFrame(CLLocationCoordinate2D(latitude: 46.8, longitude: 8.2)).place($0) }, x = ends.map { Int(($0.longitude * 4e6).rounded()) }, y = ends.map { Int(($0.latitude * 4e6).rounded()) }
+        all += [overs.flatMap { number($0.kind | $0.places.count << 3) }, ends.indices.flatMap { step(x, $0) + step(y, $0) }]
+        let tracks = holes.reduce(0) { $0 + $1.tracks.count }, edges = roofs.reduce(0) { $0 + $1.corners.count }, ways = roofs.reduce(0) { $0 + $1.ways.count }
+        let head: [Int] = [fronts.count, wings.count, holes.count, tracks, lines.count, roofs.count, edges, ways, passages.count, places.count, overs.count, ends.count]
+        var bytes: [UInt8] = head.flatMap(word)
+        for a in all { bytes += word(a.count) + a }
+        let raw = Data(bytes + after)
         return Data("SNTN".utf8) + Data(word(version) + word(raw.count)) + (try (raw as NSData).compressed(using: .zlib) as Data)
     }
 
@@ -75,7 +83,8 @@ struct TunnelTests {
         func isRead(_ change: (inout Roof) -> Void) throws -> Bool { var r = Roof(); change(&r); return TunnelFile(try Self.file([Front()], roofs: [r])) != nil }
         #expect(try isRead { _ in })
         for change: (inout Roof) -> Void in [{ $0.lat = 40 }, { $0.kind = 3 }, { $0.kind = 7 | 8 }, { $0.kind = 3 | 8 | 3 << 5 }, { $0.kind = 3 | 8 | 1 << 9 }, { $0.high = 1 }, { $0.high = 20 }, { $0.ways = [30] }, { $0.corners = [$0.corners[0]] }, { $0.corners[1] = $0.corners[0] },
-            { $0.corners[2][1] = 900 }, { $0.corners[0][2] = -4 }, { $0.corners[0][5] = 12 }, { $0.corners[0][6] = 0.5 }, { $0.corners[0][7] = 60 }, { $0.corners[1][4] = 200 }] { #expect(try !isRead(change)) }
+            { $0.corners[1][0] = $0.corners[0][0]; $0.corners[1][1] = $0.corners[0][1] }, { $0.corners[1][2] = $0.corners[0][2]; $0.corners[1][3] = $0.corners[0][3] }, { $0.corners[2] = $0.corners[0] }, { $0.corners[2] = [5, -20, -5, -20, 0, 5, 6, 7] },
+            { $0.corners = [[0, -30, 0, -20, 0, 5, 6, 7], [0, 0, 0, 10, 1, 5, 6, 7]] }, { $0.corners[2][1] = 900 }, { $0.corners[0][2] = -4 }, { $0.corners[0][5] = 12 }, { $0.corners[0][6] = 0.5 }, { $0.corners[0][7] = 60 }, { $0.corners[1][4] = 200 }] { #expect(try !isRead(change)) }
     }
 
     /// Kept land and painted ground go by this number: the same for the same bytes, whether the file was read or not, another as soon as one of them is.
@@ -91,6 +100,9 @@ struct TunnelTests {
         let f = try #require(TunnelFile(try Self.file([Front()], passages: [Passage(), Passage(kind: 2, places: [SIMD3(47, 9, 400), SIMD3(47.01, 9, 401)])])))
         #expect(f.passages.count == 2 && f.passages[0].way == .road && f.passages[0].places == 0..<3 && f.passages[1].way == .motorway && f.passages[1].places == 3..<5)
         #expect(f.places[2] == SIMD3(32_820_000, 187_240_000, 71_000) && f.places[3] == SIMD3(36_000_000, 188_000_000, 40_000))
+        let g = try #require(TunnelFile(try Self.file([Front()], passages: [Passage()], overs: [Over(), Over(kind: 0, places: [SIMD2(0, 0), SIMD2(30, 40), SIMD2(90, 50)])])))
+        #expect(g.overs.count == 2 && g.overs[0].way == .road && g.overs[0].places == 0..<2 && g.overs[1].way == .rail && g.overs[1].places == 2..<5 && g.overPlaces[0] == SIMD2(32_800_000, 187_200_000) && g.overPlaces[4].x > g.overPlaces[3].x)
+        for o in [Over(kind: 6), Over(places: [.zero]), Over(places: [.zero, SIMD2(900_000, 0)])] { #expect(TunnelFile(try Self.file([Front()], overs: [o])) == nil) }
         for p in [Passage(kind: 0), Passage(kind: 5), Passage(kind: 6), Passage(places: [SIMD3(46.8, 8.2, 700)]), Passage(places: [SIMD3(46.8, 8.2, 700), SIMD3(46.8, 12, 700)]), Passage(places: [SIMD3(46.8, 8.2, 700), SIMD3(46.81, 8.2, 6000)])] {
             #expect(TunnelFile(try Self.file([Front()], passages: [p])) == nil)
         }
@@ -98,11 +110,23 @@ struct TunnelTests {
 
     /// Cut off or with a byte wrong it is refused or read, never a crash; also what unpacks well.
     @Test func brokenFilesDoNotCrash() throws {
-        let good = try Self.file([Front(), Front(lat: 46.9)], roofs: [Roof(lat: 46.85, ways: [4])], passages: [Passage()])
+        let good = try Self.file([Front(), Front(lat: 46.9)], roofs: [Roof(lat: 46.85, ways: [4])], passages: [Passage()], overs: [Over()])
         for n in 0..<good.count { #expect(TunnelFile(good.prefix(n)) == nil) }
         let old = try Self.file([Front()], version: 1), longer = try Self.file([Front()], after: [0])
         #expect(TunnelFile(old) == nil && TunnelFile(longer) == nil)
-        func look(_ d: Data) { if let f = TunnelFile(d) { let i = TunnelIndex(f); for k in i.cells.keys { _ = TunnelMesh(i, k); _ = i.cuts(in: GroundPages.rect(k), level: 15) }; _ = i.floors.through(Self.along([SIMD2(0, -50), SIMD2(0, 1500)]).places, [SIMD2<Double>](repeating: SIMD2(0, 1), count: 311), step: 5) } }
+        // (the land of the places above, a few squares each)
+        let tiles = try [46.8, 46.85, 46.9].flatMap { lat in try [15, 17].map { level in
+            let k = LandGrid.key(level, CLLocationCoordinate2D(latitude: lat, longitude: 8.2))
+            return (k, LandGrid.rect(k), try LandMesh(QuantizedMesh(LandTests.tile(6, low: 600, high: 900, normals: true) { x, y in 690 + 100 * x + 60 * y }), k).blob())
+        } }
+        func look(_ d: Data) {
+            guard let f = TunnelFile(d) else { return }
+            let i = TunnelIndex(f), middle = CLLocationCoordinate2D(latitude: 46.8, longitude: 8.2)
+            for k in i.cells.keys { _ = TunnelMesh(i, k); _ = i.changes(in: GroundPages.rect(k), level: 15) }
+            for (k, r, blob) in tiles { let c = i.changes(in: r, level: Int(k.level)); if !c.cuts.isEmpty || !c.tubes.isEmpty { _ = LandCut.apply(c.cuts, tubes: c.tubes, to: blob, k) } }
+            _ = i.floors.through(Self.along([SIMD2(0, -50), SIMD2(0, 1500)]).places, [SIMD2<Double>](repeating: SIMD2(0, 1), count: 311), step: 5)
+            _ = i.floors.floor(at: middle, toward: SIMD2(0, 1), on: .path)
+        }
         for i in 0..<good.count { for x: UInt8 in [0x80, 0x7f, 0x01] { var d = good; d[i] ^= x; look(d) } }
         let raw = try (good.subdata(in: 12..<good.count) as NSData).decompressed(using: .zlib) as Data
         for i in 0..<raw.count { for x: UInt8 in [0x80, 0x40, 0x7f, 0x01] {
@@ -112,11 +136,20 @@ struct TunnelTests {
         } }
     }
 
+    /// A direction of nothing is some one: what would be no number neither gets into a vertex nor into the land.
+    @Test func whatHasNoDirectionIsNoCrash() throws {
+        for v in [SIMD2(0.0, 0), SIMD2(.nan, 1), SIMD2(.infinity, 0)] { #expect(simd_length(TunnelMouth.unit(v)) == 1) }
+        let k = LandGrid.key(15, CLLocationCoordinate2D(latitude: 46.8, longitude: 8.2)), r = LandGrid.rect(k), blob = try LandMesh(QuantizedMesh(LandTests.tile(6, low: 600, high: 900, normals: true) { x, _ in 690 + 100 * x }), k).blob()
+        let some = [SIMD2(r.west - r.width, r.north), SIMD2(r.west + r.width / 2, r.north + r.height / 2), SIMD2(r.west - r.width, r.south)]
+        #expect(LandCut.apply([], tubes: [some], to: blob, k).data != blob.data, "one that lies over the edge")
+        for ring in [[], [some[0]], [some[0], SIMD2(.nan, .nan), some[2]], [some[0], SIMD2(.infinity, 0), some[2]], [some[0], some[0], some[0]]] { #expect(LandCut.apply([], tubes: [ring], to: blob, k).data == blob.data) }
+    }
+
     @Test func whatCannotBeIsRefused() throws {
         func isRead(_ change: (inout Front) -> Void) throws -> Bool { var f = Front(); change(&f); return TunnelFile(try Self.file([f])) != nil }
         #expect(try isRead { _ in })
         for change: (inout Front) -> Void in [{ $0.lat = 40 }, { $0.lon = 20 }, { $0.sea = 9000 }, { $0.turn = 400 }, { $0.top = 0.1 }, { $0.side = 90 }, { $0.fill = 70 }, { $0.parts = 1 }, { $0.parts = 9 }, { $0.holes[0].kind = 7 }, { $0.holes[0].kind = 6 | 128 },
-            { $0.holes[0].wide = 0.2 }, { $0.holes[0].high = 40 }, { $0.holes[0].deep = 300 }, { $0.holes[0].earth = 50 }, { $0.holes[0].line = [.zero] }, { $0.holes[0].line = [.zero, .zero] }, { $0.holes[0].line[1].y = 500 }, { $0.holes[0].tracks = [80] }, { $0.wings[0] = [0, 0, 0, 0, 1, 1] }] {
+            { $0.holes[0].wide = 0.2 }, { $0.holes[0].high = 40 }, { $0.holes[0].deep = 300 }, { $0.holes[0].earth = 50 }, { $0.holes[0].line = [.zero] }, { $0.holes[0].line = [.zero, .zero] }, { $0.holes[0].line = [.zero, SIMD3(0, 20, 0), .zero] }, { $0.holes[0].line[2] = SIMD3(1, 5, 0) }, { $0.holes[0].before.y = -400 }, { $0.wings[0][3] = -300 }, { $0.holes[0].line[1].y = 500 }, { $0.holes[0].tracks = [80] }, { $0.wings[0] = [0, 0, 0, 0, 1, 1] }] {
             #expect(try !isRead(change))
         }
     }
@@ -172,6 +205,24 @@ struct TunnelTests {
         print("tunnels: \(whole / fronts) triangles a front, \(most) round the densest places without underpasses, \(view) in the fullest view, \(made.values.reduce(0) { $0 + $1.indices.count / 3 }) in all")
         #expect(whole / fronts < 220 && most.triangles < 25_000, "\(most)")
         #expect(view.triangles < 25_000 && view.squares <= 8, "\(view)")
+    }
+
+    /// Each square with anything in it comes: its fronts with land of level 14, its galleries and underpasses with land of level 15, for which that opens. Also where there is nothing but a gallery.
+    @MainActor @Test func everySquareCanBeShown() throws {
+        let index = try #require(Self.whole)
+        var alone = 0, others = 0
+        for (k, c) in index.cells {
+            let r = GroundPages.rect(k), eye = SIMD2(r.west, r.north), m = TunnelMesh(index, k)
+            func ready(_ level: Int) -> (fronts: Bool, others: Bool) { TunnelPart.ready(c, eye) { _ in LandGrid.nominal(level) * LandTree.share } }
+            #expect(!m.isEmpty && ready(14) == (m.plain > 0, false) && ready(15) == (m.plain > 0, m.indices.count > m.plain), "\(k)")
+            #expect(TunnelPart.ready(c, eye) { _ in nil } == (false, false) && ready(13) == (false, false))
+            // (what is in it lies in the box it is looked for in)
+            let wide = r.width / m.frame.metre / 2 + TunnelIndex.beside
+            #expect(simd_reduce_max(simd_max(simd_abs(m.low), simd_abs(m.high)) * SIMD3(1, 1, 0)) < wide, "\(k)")
+            if c.fronts.isEmpty { alone += 1; others += c.roofs.count }
+        }
+        print("tunnels: \(index.cells.count) squares, \(alone) of them with galleries only, \(others) pieces")
+        #expect(alone > 40 && others > 100)
     }
 
     // MARK: The land and the front
@@ -316,7 +367,7 @@ struct TunnelTests {
             for (k, side) in [(key, UInt16(0)), (next, 32767)] {
                 let r = LandGrid.rect(k)
                 let data = LandTests.tile(48, low: 690, high: 1100, normals: true) { _, y in let w = (own.y - (r.south - y * r.height)) / own.metre; return w < 0.5 ? 700 : min(1090, 708 + w * 0.6) }
-                let blob = try LandMesh(QuantizedMesh(data), k).blob(), mesh = try #require(LandMesh(LandCut.apply(index.cuts(in: r, level: level), tubes: index.tubes(in: r, level: level), to: blob, k)))
+                let blob = try LandMesh(QuantizedMesh(data), k).blob(), mesh = try #require(LandMesh(LandCut.apply(index.changes(in: r, level: level).cuts, tubes: index.changes(in: r, level: level).tubes, to: blob, k)))
                 #expect(isWhole(mesh), "level \(level)")
                 let first = Int(mesh.parts[16].first), full = r.width / own.metre, front = (own.x - r.west) / own.metre
                 var long = 0.0, other = 0.0
@@ -334,6 +385,17 @@ struct TunnelTests {
                 #expect(abs(full - long - 5.6) < 0.25 && abs(other - 3) < 1e-3, "level \(level): \(full - long) m without, \(other) of the other three edges")
                 #expect(LandCut.apply([], tubes: [], to: blob, k).data == blob.data)
             }
+        }
+    }
+
+    /// Land that stays closed over an underpass keeps its skirt there, too.
+    @Test func whatStaysClosedKeepsItsSkirt() throws {
+        let level = 14, key = LandGrid.key(level, CLLocationCoordinate2D(latitude: 46.8, longitude: 8.2006)), edge = Double(Int(key.y) + 1) / Double(1 << level) * 180 - 90, r = LandGrid.rect(key)
+        let blob = try LandMesh(QuantizedMesh(LandTests.tile(48, low: 690, high: 1100, normals: true) { x, y in 700 + 100 * x + 90 * y }), key).blob()
+        for (kind, isOpen) in [(UInt8(4), true), (4 | 128, false)] {
+            let index = TunnelIndex(try #require(TunnelFile(try Self.file([Front(lat: edge - 10 / 111_190, lon: 8.2006, holes: [Hole(kind: kind)])])))), c = index.changes(in: r, level: level)
+            #expect(c.cuts.isEmpty != isOpen && c.tubes.isEmpty != isOpen && (LandCut.apply(c.cuts, tubes: c.tubes, to: blob, key).data != blob.data) == isOpen)
+            #expect(!index.changes(in: r, level: 15).tubes.isEmpty)
         }
     }
 
@@ -401,23 +463,31 @@ struct TunnelTests {
         #expect(LandCut.apply(index.cuts(in: r, level: 17), to: blob, away).data == blob.data)
     }
 
-    /// How long a tile takes from its bytes to its heights, with the mouths of the densest place and without.
+    /// Tiles with mouths take hardly longer from their bytes to their heights than the same without, and one with thirty cuts not much: each against itself, in one run, one after the other.
     @Test func aTileWithMouthsOpensQuickly() throws {
-        let index = try #require(Self.whole), key = LandGrid.key(14, CLLocationCoordinate2D(latitude: 46.7632, longitude: 8.6594)), r = LandGrid.rect(key), cuts = index.cuts(in: r, level: 14)
-        let data = LandTests.tile(60, low: 400, high: 1500, normals: true) { x, y in 700 + 300 * x + 200 * sin(y * 20) }
-        func time(_ some: () -> [LandCut]) throws -> Double {
-            var best = Double.infinity
-            for _ in 0..<3 {
-                let began = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
-                let blob = LandCut.apply(some(), to: try LandMesh(QuantizedMesh(data), key).blob(), key)
-                _ = try #require(LandSheet(key, blob))
-                best = min(best, Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - began) / 1e6)
+        let index = try #require(Self.whole), data = LandTests.tile(60, low: 400, high: 1500, normals: true) { x, y in 700 + 300 * x + 200 * sin(y * 20) }
+        /// The shortest of some times, milliseconds, without and with its cuts.
+        func times(_ level: Int, _ place: CLLocationCoordinate2D, _ rounds: Int) throws -> (without: Double, with: Double, cuts: Int) {
+            let key = LandGrid.key(level, place), r = LandGrid.rect(key)
+            func time(_ isCut: Bool) throws -> Double {
+                let began = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID), blob = try LandMesh(QuantizedMesh(data), key).blob()
+                let c = isCut ? index.changes(in: r, level: level) : ([], [])
+                _ = try #require(LandSheet(key, LandCut.apply(c.0, tubes: c.1, to: blob, key)))
+                return Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - began) / 1e6
             }
-            return best
+            var without = Double.infinity, with = Double.infinity
+            for _ in 0..<rounds { without = min(without, try time(false)); with = min(with, try time(true)) }
+            return (without, with, index.changes(in: r, level: level).cuts.count)
         }
-        let without = try time { [] }, with = try time { index.cuts(in: r, level: 14) }
-        print("tunnels: a tile of 7,200 triangles opens in \(without) ms, with \(cuts.count) cuts in \(with) ms")
-        #expect(cuts.count > 10)
+        // Those of fronts all over the country.
+        let some = try stride(from: 100, to: index.file.fronts.count, by: 420).enumerated().map { i, k in try times(14 + i % 4, index.file.fronts[k].place, 4) }
+        let without = some.reduce(0) { $0 + $1.without }, with = some.reduce(0) { $0 + $1.with }
+        print("tunnels: \(some.count) tiles of 7,200 triangles open in \(without) ms, with \(some.reduce(0) { $0 + $1.cuts }) cuts in \(with) ms, \(with / without) times that, at most \(some.map { $0.with / $0.without }.max()!)")
+        #expect(some.count > 12 && some.contains { $0.cuts > 0 } && with < without * 1.3, "\(with) ms instead of \(without)")
+        // One of the fullest.
+        let full = try times(14, CLLocationCoordinate2D(latitude: 46.7632, longitude: 8.6594), 7)
+        print("tunnels: one with \(full.cuts) cuts in \(full.with) ms instead of \(full.without), \(full.with / full.without) times that")
+        #expect(full.cuts > 10 && full.with < full.without * 2.1, "\(full.with) ms instead of \(full.without)")
     }
 
     /// OpenStreetMap's mouth is not where the front stands: what of its tunnel lies before that is a road, and what of its road lies behind it is not in the picture.
@@ -459,6 +529,53 @@ struct TunnelTests {
         // The 624 goes under Brig's station.
         let brig = try #require(Self.whole).floors.floor(at: CLLocationCoordinate2D(latitude: 46.31963, longitude: 7.98647), toward: SIMD2(0, 1), on: .road)
         #expect(abs(try #require(brig) - 672.1) < 0.6)
+    }
+
+    /// Where a way goes over an underpass at a flat angle, or right beside it, the one that is nearer counts, by place and by direction: who is up there is not on the floor.
+    @Test func whoGoesOverItAtAFlatAngleIsAbove() throws {
+        let road = Hole(kind: 3 | 128, wide: 8.4, high: 4.5, tracks: [], line: [SIMD3(0, 0, 0), SIMD3(0, 20.05, 0)]), far = LocalFrame(CLLocationCoordinate2D(latitude: 46.8, longitude: 8.2)).place(SIMD2(0, 40))
+        var back = road
+        back.line = [SIMD3(0, 0, 0), SIMD3(0, -20.05, 0)]
+        back.before = SIMD3(0, 8, 0)
+        let fronts = [Front(sea: 500, wings: [], holes: [road]), Front(lat: far.latitude, lon: far.longitude, sea: 500, turn: 180, wings: [], holes: [back])], own = LocalFrame(CLLocationCoordinate2D(latitude: 46.8, longitude: 8.2))
+        // One across at 12°, its middle over that of the floor, and one along it 5 m to the right.
+        let turn = 12 * Double.pi / 180, d = SIMD2(sin(turn), cos(turn)), middle = SIMD2(0.0, 20)
+        let with = TunnelIndex(try #require(TunnelFile(try Self.file(fronts, overs: [Over(places: [middle - d * 24, middle + d * 24]), Over(kind: 5, places: [SIMD2(5, 0), SIMD2(5, 40)])])))).floors, without = TunnelIndex(try #require(TunnelFile(try Self.file(fronts)))).floors
+        for s in stride(from: -18.0, through: 18, by: 3) {
+            let up = own.place(middle + d * s + SIMD2(d.y, -d.x) * 0.5), low = own.place(middle + SIMD2(0.5, s))
+            #expect(without.floor(at: up, toward: d, on: .road) == 500 && with.floor(at: up, toward: d, on: .road) == nil && with.floor(at: up, toward: -d, on: .road) == nil, "\(s) m from the crossing, above")
+            #expect(with.floor(at: low, toward: SIMD2(0, 9), on: .road) == 500, "\(s) m from the crossing, below")
+        }
+        // (a path carries nobody but who is on foot)
+        let beside = own.place(SIMD2(4.5, 8))
+        #expect(with.floor(at: beside, toward: SIMD2(0, 1), on: .path) == nil && with.floor(at: beside, toward: SIMD2(0, 1), on: .road) == 500)
+    }
+
+    /// The same everywhere in the country: on none of the ways that go over a floor one is on it, and on no floor of a short tunnel one is above it. Also where the maps are a metre apart from the survey.
+    @Test func nobodyIsOnTheFloorBelow() throws {
+        let index = try #require(Self.whole), f = index.file
+        func place(_ p: SIMD2<Int32>) -> CLLocationCoordinate2D { CLLocationCoordinate2D(latitude: Double(p.y) / 4e6, longitude: Double(p.x) / 4e6) }
+        func kind(_ w: TunnelFile.Way) -> WorldWay { w.isRail ? .rail : w == .path ? .path : .road }
+        #expect(f.overs.count > 200)
+        for off in [0.0, 1] {
+            var above = 0, wrong = 0, below = 0, missed = 0
+            for o in f.overs { for i in o.places.dropLast() {
+                let a = place(f.overPlaces[i]), own = LocalFrame(a), d = own.metres(place(f.overPlaces[i + 1])), long = simd_length(d)
+                for s in stride(from: 0.5, to: long, by: 2) {
+                    above += 1
+                    if index.floors.floor(at: own.place(d * (s / long) + SIMD2(d.y, -d.x) / long * (Int(s) & 2 == 0 ? off : -off)), toward: d, on: kind(o.way)) != nil { wrong += 1 }
+                }
+            } }
+            for front in f.fronts { for h in f.holes[front.holes] where h.isThrough && h.isUnderpass {
+                let own = LocalFrame(front.place), a = f.points[h.line.lowerBound], b = f.points[h.line.lowerBound + 1], d = SIMD2(b.x - a.x, b.y - a.y), long = simd_length(d)
+                for s in stride(from: 0.5, to: long, by: 2) {
+                    below += 1
+                    if index.floors.floor(at: own.place(SIMD2(a.x, a.y) + d * (s / long) + SIMD2(d.y, -d.x) / long * (Int(s) & 2 == 0 ? off : -off)), toward: d, on: kind(h.way)) == nil { missed += 1 }
+                }
+            } }
+            print("tunnels: \(off) m beside, \(wrong) of \(above) places above are on the floor, \(missed) of \(below) below are not")
+            #expect(above > 1000 && below > 5000 && Double(wrong) < 0.03 * Double(above) && Double(missed) < 0.01 * Double(below), "\(off) m beside: \(wrong) of \(above), \(missed) of \(below)")
+        }
     }
 
     /// A way over places in metres round (46.8, 8.2), every 5 m of it, and where it goes there.
@@ -535,6 +652,26 @@ struct TunnelTests {
         await p.draw(p.camera(47.4, 9.4, 18, 60))
         part.shrink()
         #expect(part.numbers.bytes == 0)
+    }
+
+    /// A gallery is drawn where no tunnel's front is far and wide. And without room for it nothing is made again and again: what is made waits, and comes once there is room.
+    @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func aGalleryAloneWaitsForRoomAndIsDrawn() async throws {
+        let index = TunnelIndex(try #require(TunnelFile(try Self.file([Front(lat: 46.9)], roofs: [Roof(sea: 120)])))), folder = FileManager.default.temporaryDirectory.appending(path: "tunnel-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let level = LandTests.tile(4, low: 110, high: 130) { _, _ in 120 }
+        let feed = TileFeed(folder: folder, fetch: { url in url.path.hasSuffix(".terrain") ? (level, 200) : (Data(), url.path.hasSuffix(".json") ? 200 : 404) })
+        let part = TunnelPart { index }, land = LandPart()
+        let p = try #require(await WorldPicture(feed: feed) { r in r.add(land); r.add(part) })
+        p.renderer.context.isSeen = true
+        let arena = p.renderer.context.gpu.arena, room = arena.limit, far = p.camera(46.8, 8.2, 16, 60), camera = p.camera(46.8, 8.2, 18.6, 60)
+        // (without room there is no land either, and the camera stands on the sea: so it is a low gallery, seen from some way off)
+        arena.limit = 0
+        _ = await p.rest(far, within: 30) { part.made > 0 }
+        for _ in 0..<40 { await p.draw(far); try await Task.sleep(for: .milliseconds(20)) }
+        #expect(part.made == 1 && part.numbers.drawn == 0 && part.numbers.bytes == 0, "made \(part.made) times")
+        arena.limit = room
+        _ = await p.rest(camera, within: 60) { part.numbers.drawn == 1 && land.isThere }
+        #expect(part.numbers.drawn == 1 && part.numbers.triangles > 20 && part.made == 1, "\(part.numbers), made \(part.made) times")
     }
 
     /// `TUNNEL_LOOK`: "name light|dark latitude,longitude,zoom,pitch,bearing", one after a semicolon: the real places, as the app draws them, into the folder `TUNNEL_SHOTS`.

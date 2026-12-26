@@ -40,6 +40,8 @@ final class SearchStore {
     @ObservationIgnored var tripBefore: AppPage?
     /// The hiking add-on is on: "Hikes" is a category.
     var offersHikes = false
+    /// The ski add-on is on: "Ski day" is one too.
+    var offersSkiDay = false
     /// The spot was tapped, and what stands there is being looked up.
     var isNamingSpot = false
     @ObservationIgnored var spotTask: Task<Void, Never>?
@@ -195,7 +197,7 @@ final class SearchStore {
 
     func setQuery(_ text: String) {
         query = text
-        typedCategory = typed.isEmpty ? nil : SearchCategories.forText(typed, events: hasEvents(), hiking: offersHikes)
+        typedCategory = typed.isEmpty ? nil : SearchCategories.forText(typed, events: hasEvents(), hiking: offersHikes, skiing: offersSkiDay)
         session.type(text)
         lookForLines()
     }

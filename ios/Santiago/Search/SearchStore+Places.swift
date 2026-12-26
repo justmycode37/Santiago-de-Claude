@@ -44,6 +44,7 @@ extension SearchStore {
         page = nil
         if c.opensEvents { app?.open(.languageCourses); return }
         if c.opensHikes { app?.open(offersHikes ? .outdoor(.hikes) : .addons); return }
+        if c.opensSkiDay { app?.open(offersSkiDay ? .explore(.skiDay) : .addons); return }
         load(c)
     }
 

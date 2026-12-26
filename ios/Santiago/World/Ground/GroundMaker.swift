@@ -68,7 +68,7 @@ final class GroundMaker {
     /// Of the two styles, and of the tunnels' file: what is painted follows from that, too.
     nonisolated struct StyleHashes: Equatable, Sendable { let light: UInt64, dark: UInt64; var tunnels: UInt64 = 0 }
 
-    private nonisolated static let pageCacheFormat = 5
+    private nonisolated static let pageCacheFormat = 6
     private nonisolated static let rawPageBytes = GroundPages.full * GroundPages.full * 4
     private nonisolated static let styleHashCache = OSAllocatedUnfairLock<(folder: URL?, hashes: StyleHashes)?>(initialState: nil)
 

@@ -70,14 +70,10 @@ nonisolated struct LandMesh: Sendable {
         self.init(low: low, range: range, points, mesh.triangles)
     }
 
-    /// Of the surface's points and triangles: sorts them into parts and hangs the skirt round it. The last `hidden` triangles are not drawn.
-    /// - Parameter bare: rings, x and y as of the points, in which no skirt hangs: it would be a wall across a tunnel that goes on in the next tile
-    init(low: Float, range: Float, _ surface: [Point], _ corners: [UInt32], hidden: Int = 0, bare: [[SIMD2<Double>]] = []) {
-        var points = surface
-        let n = points.count
-        (self.low, self.range) = (low, range)
+    /// Of the surface's points and triangles: sorts them into parts and hangs the skirt round it.
+    init(low: Float, range: Float, _ points: [Point], _ corners: [UInt32]) {
         // Each triangle goes to the part its middle is in, the parts one after the other.
-        let t = corners.count / 3 - hidden, cell = 3 * 32768 / Self.side
+        let t = corners.count / 3, cell = 3 * 32768 / Self.side
         var home = [UInt8](repeating: 0, count: t), sizes = [Int](repeating: 0, count: 16)
         for i in 0..<t {
             let (a, b, c) = (points[Int(corners[i * 3])], points[Int(corners[i * 3 + 1])], points[Int(corners[i * 3 + 2])])
@@ -88,7 +84,6 @@ nonisolated struct LandMesh: Sendable {
         var at = [Int](repeating: 0, count: 16), parts = [Part](repeating: Part(), count: 17)
         for p in 0..<16 { at[p] = p == 0 ? 0 : at[p - 1] + sizes[p - 1]; parts[p] = Part(first: UInt32(at[p] * 3), count: UInt32(sizes[p] * 3), west: 32767, north: 32767, east: 0, south: 0, low: .infinity, high: -.infinity) }
         var triangles = [UInt32](repeating: 0, count: t * 3)
-        triangles += corners[(t * 3)...]
         let toMetres = range / 65535
         for i in 0..<t {
             let p = Int(home[i]), o = at[p] * 3
@@ -101,12 +96,28 @@ nonisolated struct LandMesh: Sendable {
                 parts[p].low = min(parts[p].low, h); parts[p].high = max(parts[p].high, h)
             }
         }
+        self.init(low: low, range: range, points, triangles, parts: parts)
+    }
 
+    /// Of a surface that is sorted: hangs the skirt round it. Behind the triangles of the parts may be others, which are not drawn.
+    /// - Parameters:
+    ///   - parts: 17; the last, the skirt, is set here
+    ///   - bare: rings, x and y as of the points, in which no skirt hangs: it would be a wall across a tunnel that goes on in the next tile
+    init(low: Float, range: Float, _ surface: [Point], _ sorted: [UInt32], parts own: [Part], bare: [[SIMD2<Double>]] = []) {
+        var points = surface, triangles = sorted, parts = own, lines = [[Int]](repeating: [], count: 4)
+        surface.withUnsafeBufferPointer { p in
+            var i = 0
+            while i < p.count {
+                let (x, y) = (p[i].x, p[i].y)
+                if y == 0 { lines[0].append(i) } else if y == 32767 { lines[1].append(i) }
+                if x == 0 { lines[2].append(i) } else if x == 32767 { lines[3].append(i) }
+                i += 1
+            }
+        }
         // The skirt: the points of each edge once more, hanging (how deep, the frame says), and two triangles between two of them.
         let first = triangles.count
         for edge in 0..<4 {
-            let line = (0..<n).filter { let p = points[$0]; return edge == 0 ? p.y == 0 : edge == 1 ? p.y == 32767 : edge == 2 ? p.x == 0 : p.x == 32767 }
-                .sorted { edge < 2 ? points[$0].x < points[$1].x : points[$0].y < points[$1].y }
+            let line = lines[edge].sorted { edge < 2 ? points[$0].x < points[$1].x : points[$0].y < points[$1].y }
             guard line.count > 1 else { continue }
             let from = points.count
             for i in line { var p = points[i]; p.x |= Self.hang; points.append(p) }
@@ -133,7 +144,7 @@ nonisolated struct LandMesh: Sendable {
             }
         }
         parts[16] = Part(first: UInt32(first), count: UInt32(triangles.count - first), west: 0, north: 0, east: Self.full, south: Self.full, low: low, high: low + range)
-        (self.points, self.triangles, self.parts) = (points, triangles, parts)
+        (self.low, self.range, self.points, self.triangles, self.parts) = (low, range, points, triangles, parts)
     }
     /// Where some rings lie over an edge of the tile (north, south, west, east), in order along it.
     private static func gaps(_ rings: [[SIMD2<Double>]], _ edge: Int) -> [ClosedRange<Double>] {
@@ -143,7 +154,8 @@ nonisolated struct LandMesh: Sendable {
                 let a = ring[i], b = ring[(i + 1) % ring.count]
                 return (a[across] > at) == (b[across] > at) ? nil : a[along] + (b[along] - a[along]) * (at - a[across]) / (b[across] - a[across])
             }.sorted()
-            return stride(from: 0, to: hits.count - 1, by: 2).map { hits[$0]...hits[$0 + 1] }
+            // (a ring with a corner that is nowhere hangs over no edge)
+            return hits.allSatisfy(\.isFinite) ? stride(from: 0, to: hits.count - 1, by: 2).map { hits[$0]...hits[$0 + 1] } : []
         })
     }
     private static func between(_ p: Point, _ q: Point, _ t: Double) -> Point {
@@ -259,9 +271,27 @@ nonisolated struct LandMesh: Sendable {
         parts = blob.array(1, as: Part.self)
         guard head.count == 4, parts.count == 17, head.allSatisfy(\.isFinite), (0...1e7).contains(head[2]), (0...1e8).contains(head[3]) else { return nil }
         (low, range, points) = (head[0], head[1], blob.array(2, as: Point.self))
-        let n = points.count
-        triangles = n <= Self.narrow ? blob.array(3, as: UInt16.self).map { UInt32($0) } : blob.array(3, as: UInt32.self)
-        guard n == Int(head[2]), triangles.count == Int(head[3]), Int(parts[16].first) <= triangles.count, triangles.allSatisfy({ $0 < n }) else { return nil }
+        let n = points.count, count = Int(head[3])
+        // Whole triangles, the parts one after the other from the first corner on, and behind what is not drawn the skirt. (`LandCut` goes by that, and by none of the surface's points being beside the tile or one of the skirt's.)
+        var at = 0
+        for p in parts[..<16] {
+            guard Int(p.first) == at, p.count % 3 == 0, [p.west, p.north, p.east, p.south].allSatisfy({ (0...Self.full).contains($0) }) else { return nil }
+            at += Int(p.count)
+        }
+        let first = Int(parts[16].first), short = n <= Self.narrow
+        guard n == Int(head[2]), blob.size(3) == count * (short ? 2 : 4), at <= first, first % 3 == 0, first + Int(parts[16].count) == count else { return nil }
+        // (no more than that is asked of each number, all of it in one go: thousands of tiles are read)
+        func corners<T: FixedWidthInteger & UnsignedInteger & BitwiseCopyable>(_ type: T.Type) -> (all: [UInt32], surface: UInt32, skirt: UInt32) {
+            blob.read(3, as: type) { t in
+                var all = [UInt32](repeating: 0, count: count), surface: UInt32 = 0, skirt: UInt32 = 0
+                for i in 0..<first { let c = UInt32(truncatingIfNeeded: t[i]); all[i] = c; surface = max(surface, c) }
+                for i in first..<count { let c = UInt32(truncatingIfNeeded: t[i]); all[i] = c; skirt = max(skirt, c) }
+                return (all, surface, skirt)
+            }
+        }
+        let c = short ? corners(UInt16.self) : corners(UInt32.self), surface = points.firstIndex { $0.x >= Self.hang } ?? n
+        guard c.surface < surface, c.skirt < n, points[..<surface].allSatisfy({ $0.y <= 32767 }) else { return nil }
+        triangles = c.all
     }
 
     func blob() throws -> TileBlob {
@@ -269,7 +299,7 @@ nonisolated struct LandMesh: Sendable {
         w.add([low, range, Float(points.count), Float(triangles.count)])
         w.add(parts)
         w.add(points)
-        if points.count <= Self.narrow { w.add(triangles.map { UInt16($0) }) } else { w.add(triangles) }
+        if points.count <= Self.narrow { w.add(triangles.map { UInt16(truncatingIfNeeded: $0) }) } else { w.add(triangles) }
         return try w.blob()
     }
 }

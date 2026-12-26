@@ -18,6 +18,10 @@ actor GroundDrawing {
         struct Parts { var points: [SIMD2<Int32>] = [], lines: [Range<Int>] = [] }
         /// What the decks no map calls a bridge leave of roads and rails, by their number in "transportation", and the parts of underpasses below them, which are open; so are those of tunnels before their front.
         private(set) var left: [Int32: Parts] = [:], open: [Int32: Parts] = [:]
+        /// Which ends of a way's lines are at a bridge that is drawn for itself: for each line 1 for its first, 2 for its last, added up.
+        private(set) var ends: [Int32: [UInt8]] = [:]
+        /// Where the front of a tunnel cuts a way: it keeps its round end, which lies in the opening.
+        private var fronts: Set<SIMD2<Int32>> = []
         private var isLookedAt = false
         init(_ t: VectorTile) { tile = t }
 
@@ -31,6 +35,7 @@ actor GroundDrawing {
         func look(_ decks: BridgeIndex, _ tunnels: TunnelIndex?, _ key: TileKey) {
             guard !isLookedAt else { return }
             isLookedAt = true
+            defer { if let layer = tile.layers["transportation"] { lookAtEnds(layer, decks, key) } }
             let cuts = decks.cuts(in: key), mouths = tunnels.map { TunnelGround($0, in: GroundPages.rect(key)) }
             guard let layer = tile.layers["transportation"], !cuts.isEmpty || mouths?.isEmpty == false else { return }
             for (k, f) in layer.features.enumerated() where f.kind == .line {
@@ -49,6 +54,11 @@ actor GroundDrawing {
                     add(p.upperBound)
                     out.lines.append(from..<out.points.count)
                 }
+                func keep(_ p: ClosedRange<Double>, _ gone: [ClosedRange<Double>], _ out: Parts) {
+                    guard let l = out.lines.last, !l.isEmpty else { return }
+                    if gone.contains(where: { abs($0.upperBound - p.lowerBound) < 1e-6 }) { fronts.insert(out.points[l.lowerBound]) }
+                    if gone.contains(where: { abs($0.lowerBound - p.upperBound) < 1e-6 }) { fronts.insert(out.points[l.upperBound - 1]) }
+                }
                 var rest = Parts(), isCut = false
                 if kind == .text("tunnel") {
                     var free = Parts()
@@ -56,7 +66,7 @@ actor GroundDrawing {
                         let isOpen = TunnelGround.joined(decks.open(below: cuts, r.count, at(r)) + (mouths?.parts(.tunnelBefore, r.count, at(r)) ?? [])), behind = mouths?.parts(.tunnelBehind, r.count, at(r)) ?? []
                         isCut = isCut || !isOpen.isEmpty || !behind.isEmpty
                         for p in isOpen { add(p, of: r, to: &free) }
-                        for p in TunnelGround.without([0...Double(max(0, r.count - 1))], TunnelGround.joined(isOpen + behind)) { add(p, of: r, to: &rest) }
+                        for p in TunnelGround.without([0...Double(max(0, r.count - 1))], TunnelGround.joined(isOpen + behind)) { add(p, of: r, to: &rest); keep(p, behind, rest) }
                     }
                     if isCut { (left[Int32(k)], open[Int32(k)]) = (rest, free) }
                     continue
@@ -65,11 +75,57 @@ actor GroundDrawing {
                 for r in layer.lines[f.lines] {
                     let parts = decks.left(ways, by: cuts, r.count, at(r)), inside = mouths?.parts(.wayBehind, r.count, at(r)) ?? []
                     isCut = isCut || parts != nil || !inside.isEmpty
-                    for p in TunnelGround.without(parts ?? [0...Double(max(0, r.count - 1))], inside) { add(p, of: r, to: &rest) }
+                    for p in TunnelGround.without(parts ?? [0...Double(max(0, r.count - 1))], inside) { add(p, of: r, to: &rest); keep(p, inside, rest) }
                 }
                 if isCut { left[Int32(k)] = rest }
             }
         }
+
+        /// Where a way ends because a deck goes on: at a bridge of the flat map's, and where a deck no map has cuts it. (Where another way goes on there, too, both keep their round ends, or there would be a notch between them.)
+        private func lookAtEnds(_ layer: VectorTile.Layer, _ decks: BridgeIndex, _ key: TileKey) {
+            var at: [SIMD2<Int32>: Int] = [:]
+            func tips(_ r: Range<Int>) -> [Int] { r.count > 1 ? [r.lowerBound, r.upperBound - 1] : [] }
+            func isBridge(_ f: VectorTile.Feature) -> Bool { layer.value(f, "brunnel") == .text("bridge") }
+            if transportHasBridge(layer) {
+                for f in layer.features where f.kind == .line && isBridge(f) {
+                    let bare = GroundDrawing.bare(f, layer, decks, key, 0)
+                    for r in layer.lines[f.lines] { for i in tips(r) where !bare.contains(where: { $0.contains(i) }) { at[layer.points[i]] = 0 } }
+                }
+                guard !at.isEmpty || !left.isEmpty else { return }
+                for f in layer.features where f.kind == .line && !isBridge(f) { for r in layer.lines[f.lines] { for i in r { if let n = at[layer.points[i]] { at[layer.points[i]] = n + 1 } } } }
+            }
+            guard !at.isEmpty || !left.isEmpty else { return }
+            for (k, f) in layer.features.enumerated() where f.kind == .line && !isBridge(f) {
+                let own = layer.lines[f.lines], part = left[Int32(k)]
+                func isEnd(_ i: Int, _ points: [SIMD2<Int32>]) -> Bool { at[points[i]] == 1 || part != nil && !fronts.contains(points[i]) && !own.contains { r in tips(r).contains { layer.points[$0] == points[i] } } }
+                func marks(_ lines: some Sequence<Range<Int>>, _ points: [SIMD2<Int32>]) -> [UInt8] { lines.map { r in r.count < 2 ? 0 : (isEnd(r.lowerBound, points) ? 1 : 0) + (isEnd(r.upperBound - 1, points) ? 2 : 0) } }
+                let all = part.map { marks($0.lines, $0.points) } ?? marks(own, layer.points)
+                if all.contains(where: { $0 > 0 }) { ends[Int32(k)] = all }
+            }
+        }
+    }
+
+    /// Lines that end so much earlier, at the ends that are marked (`Read.ends`): with a round end they come to just where they came to before, and not half their width further, under the bridge that goes on there.
+    nonisolated static func shortened(_ points: [SIMD2<Int32>], _ lines: some Sequence<Range<Int>>, _ ends: [UInt8], by: Double) -> (points: [SIMD2<Int32>], lines: [Range<Int>]) {
+        var out: [SIMD2<Int32>] = [], runs: [Range<Int>] = []
+        for (n, r) in lines.enumerated() {
+            var p = points[r].map { SIMD2<Double>($0) }
+            let long = zip(p, p.dropFirst()).reduce(0) { $0 + simd_distance($1.0, $1.1) }
+            func cut() {
+                // (a short one keeps a part of it)
+                var rest = min(by, long * 0.4)
+                while p.count > 2, case let l = simd_distance(p[0], p[1]), l <= rest { rest -= l; p.removeFirst() }
+                let l = simd_distance(p[0], p[1])
+                if l > 0 { p[0] += (p[1] - p[0]) * min(0.9, rest / l) }
+            }
+            if p.count > 1, n < ends.count {
+                if ends[n] & 1 > 0 { cut() }
+                if ends[n] & 2 > 0 { p.reverse(); cut(); p.reverse() }
+            }
+            runs.append(out.count..<out.count + p.count)
+            out += p.map { SIMD2<Int32>($0.rounded(.toNearestOrEven)) }
+        }
+        return (out, runs)
     }
     private struct Name: Hashable { var key: TileKey, relief: Bool }
 
@@ -131,7 +187,7 @@ actor GroundDrawing {
     nonisolated private static func ways(_ f: VectorTile.Feature, _ layer: VectorTile.Layer) -> BridgeFile.Ways { [.text("rail"), .text("transit")].contains(layer.value(f, "class")) ? .rails : [.roads, .paths] }
 
     /// What of a bridge of the flat map no deck carries, as ranges of the layer's points.
-    private static func bare(_ f: VectorTile.Feature, _ layer: VectorTile.Layer, _ decks: BridgeIndex, _ page: TileKey, _ up: Int) -> [Range<Int>] {
+    nonisolated private static func bare(_ f: VectorTile.Feature, _ layer: VectorTile.Layer, _ decks: BridgeIndex, _ page: TileKey, _ up: Int) -> [Range<Int>] {
         let tile = GroundPages.parent(page, up: up)
         func place(_ p: SIMD2<Int32>) -> CLLocationCoordinate2D { Self.place(p, tile, layer.extent) }
         if f.kind == .area {
@@ -258,6 +314,11 @@ actor GroundDrawing {
                             if let d = rp.dash { for num in d { dashBuf.append(CGFloat(max(0.1, num * width))) } }
                         }
 
+                        // (a bridge goes on there: its road lies on the last metres of this one)
+                        if isWay, !isOpen, !l.isArea, l.cap == "round", let ends = read.ends[k] {
+                            let short = Self.shortened(from, lines, ends, by: width / 2 / scale)
+                            (from, lines) = (short.points, short.lines[...])
+                        }
                         c.beginPath()
                         let soft = bend > 0.7 ? CGMutablePath() : nil
                         for points in lines {
