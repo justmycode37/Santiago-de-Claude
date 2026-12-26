@@ -70,14 +70,10 @@ enum Palette {
     static let open = Color(light: 0x188038, dark: 0x81C995)
 
     // The same by what they are for.
-    static let page = spBg
     static let sheet = surface
-    static let quiet = tonal
-    static let walk = ink2
-    static let marker = ink2
-    static let small = ink3
-    static let alertGround = Color(light: 0xA8456B, dark: 0xA8456B)
     static let live = accentInk
+    /// Under the white words of what removes something: `alarm` as by day, also at night.
+    static let alertGround = Color(hex: 0xA8456B)
 }
 
 extension Color {

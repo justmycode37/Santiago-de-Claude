@@ -8,7 +8,7 @@ extension MapTheme {
     var sign: UIColor { tone(Palette.card) }
     var edge: UIColor { tone(Palette.line) }
     /// A sign's glyph or number.
-    var ink: UIColor { tone(Palette.marker) }
+    var ink: UIColor { tone(Palette.ink2) }
     var accent: UIColor { tone(Palette.accent) }
     var onAccent: UIColor { tone(Palette.onAccent) }
 }

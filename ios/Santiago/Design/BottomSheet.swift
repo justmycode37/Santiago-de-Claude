@@ -246,8 +246,12 @@ final class BottomSheetController: UIViewController {
         let isNew = !isPlaced || self.isLeaving && !isLeaving
         let changed = kind != self.kind || space != self.space || detent != self.detent
         (self.kind, self.space) = (kind, space)
-        guard space.screen.height > 0 else { return }
         if isLeaving { return leave() }
+        // (the app has only just started: it comes up once the screen has its size)
+        guard space.screen.height > 0 else {
+            if !isPlaced { self.isLeaving = false }
+            return
+        }
         if isNew {
             self.isLeaving = false
             view.isUserInteractionEnabled = true

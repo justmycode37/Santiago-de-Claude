@@ -13,9 +13,9 @@ final class SheetMotionTests: XCTestCase {
 
     struct Shown: View {
         @Bindable var state: State
-        @Observable final class State { var detent = SheetDetent.low; var isLeaving = false; var isGone = false; var isOnTop = true; var hasFoot = false }
+        @Observable final class State { var detent = SheetDetent.low; var isLeaving = false; var isGone = false; var isOnTop = true; var hasFoot = false; var height = 874.0 }
         var body: some View {
-            BottomSheet(kind: .home, space: SheetSpace(screen: CGSize(width: 402, height: 874), safeTop: 62, safeBottom: 34), detent: $state.detent,
+            BottomSheet(kind: .home, space: SheetSpace(screen: CGSize(width: 402, height: state.height), safeTop: 62, safeBottom: 34), detent: $state.detent,
                         isLeaving: state.isLeaving, isOnTop: state.isOnTop, onGone: { state.isGone = true }) {
                 if state.hasFoot { Color.clear.sheetFoot { Text(verbatim: "Start").frame(height: 60) } } else { Color.clear }
             }.ignoresSafeArea()
@@ -65,6 +65,22 @@ final class SheetMotionTests: XCTestCase {
         let view = try XCTUnwrap(sheet(host)?.view)
         try await Task.sleep(for: .seconds(1))
         return view
+    }
+
+    /// It is closed while the screen has no size yet, as the app starts: it says that it has gone all the same, each time.
+    func testASheetClosedBeforeTheScreenHasASizeIsGone() async throws {
+        let state = Shown.State()
+        state.height = 0
+        _ = try await sheet(state)
+        for _ in 0..<2 {
+            XCTAssertFalse(state.isGone)
+            state.isLeaving = true
+            for _ in 0..<100 where !state.isGone { try await Task.sleep(for: .milliseconds(20)) }
+            XCTAssertTrue(state.isGone)
+            state.isLeaving = false
+            try await Task.sleep(for: .milliseconds(100))
+            state.isGone = false
+        }
     }
 
     /// The sheet comes back while it is still going: so does the button at its foot.

@@ -11,7 +11,7 @@ nonisolated struct SportInk: Hashable, Sendable {
     static let lift = SportInk(0x767676, dark: 0x8E8E8E)
     /// The names of runs and lifts.
     static let name = SportInk(0x2C2C2E, dark: 0xD1D1D6)
-    /// On foot, as dots: as on the map of a journey (`Palette.walk`).
+    /// On foot, as dots: as on the map of a journey.
     static let walk = SportInk(0x444444, dark: 0xE5E5E5)
     /// The dot where a way ends.
     static let end = SportInk(0x14161A, dark: 0xF2F3F5)

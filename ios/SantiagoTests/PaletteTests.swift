@@ -10,11 +10,11 @@ import Testing
         let traits = UITraitCollection { $0.userInterfaceStyle = style; $0.accessibilityContrast = contrast }
         func tone(_ c: Color) -> Tone { Tone(UIColor(c).resolvedColor(with: traits)) }
         let sheet = tone(Palette.sheet)
-        for (name, words) in ["accent": Palette.accentInk, "alert": Palette.alert, "warn": Palette.warn, "small": Palette.small] {
-            for (on, ground) in ["quiet": Palette.quiet, "page": Palette.page, "card": Palette.card, "sheet": Palette.sheet] {
+        for (name, words) in ["accent": Palette.accentInk, "alert": Palette.alert, "warn": Palette.warn, "ink3": Palette.ink3] {
+            for (on, ground) in ["tonal": Palette.tonal, "spBg": Palette.spBg, "card": Palette.card, "sheet": Palette.sheet] {
                 let ratio = tone(words).contrast(to: tone(ground).over(sheet))
                 // (the web's small grey is a little lighter; Increase Contrast makes it darker)
-                let least = name == "small" && contrast == .normal ? 4.25 : 4.5
+                let least = name == "ink3" && contrast == .normal ? 4.25 : 4.5
                 #expect(ratio >= least, "\(name) on \(on): \(ratio)")
             }
         }

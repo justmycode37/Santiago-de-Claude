@@ -888,6 +888,38 @@ struct MapHostTests {
         #expect(host.frame.zoom == zoom && hypot(after.x - before.x, after.y - before.y) < 0.5)
     }
 
+    /// A stop stands so far down the screen that its card has room, whatever covers the map by then: the sheet comes up on the way there or later. Once it is
+    /// let go, there or on the way, the ground stays.
+    @Test(arguments: [480.0, 738], [true, false]) func aStopStandsAsFarDownWhateverTheSheetCovers(foot: Double, flies: Bool) async throws {
+        #expect(await until { layer.settled > 0 })
+        let stop = Self.c(8.5450, 47.3790)
+        func isThere() -> Bool { let p = host.view.point(for: stop); return host.isAtRest && abs(p.x - 201) < 2 && abs(p.y - 0.28 * 874) < 2 }
+        func show() async {
+            model.insets = UIEdgeInsets(top: 60, left: 0, bottom: 100, right: 0)
+            model.setCamera(center: Self.hb, zoom: 15, duration: 0)
+            #expect(await until { host.isAtRest })
+            model.show(stop, zoom: 17, down: 0.28, most: 2.5)
+            if flies { #expect(!host.isAtRest) }
+        }
+        func run() async throws {
+            await show()
+            model.insets.bottom = foot
+            #expect(await until(isThere), "the sheet came up on the way")
+            #expect(abs(host.frame.zoom - 17) < 0.01)
+            model.insets.bottom = 100
+            #expect(await until(isThere), "and went down again")
+            model.letGo()
+            model.insets.bottom = foot
+            #expect(await until(isThere), "the ground stays")
+
+            await show()
+            model.letGo()
+            model.insets.bottom = foot
+            #expect(await until(isThere), "let go on the way")
+        }
+        if flies { try await inWindow(run) } else { try await run() }
+    }
+
     /// The sheet goes up and down over a map that was not sent anywhere: the ground stays where it is, tilted or not, and the middle is that of
     /// what is free.
     @Test(arguments: [0.0, 45]) func theGroundStaysUnderTheSheet(pitch: Double) async throws {

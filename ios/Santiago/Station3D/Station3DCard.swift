@@ -75,7 +75,7 @@ struct Station3DCard: View {
             Station3DPicker(store: store) { rest = .low }
         }
         if let note = store.model?.layoutNote { Note(note) }
-        if !store.sources.isEmpty { Text(line: store.sources).font(.caption2).foregroundStyle(Palette.small).padding(.top, 14) }
+        if !store.sources.isEmpty { Text(line: store.sources).font(.caption2).foregroundStyle(Palette.ink3).padding(.top, 14) }
     }
 
     private struct Note: View {
