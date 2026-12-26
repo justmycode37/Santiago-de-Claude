@@ -10,6 +10,8 @@ struct ExploreCover: View {
     let data: ExploreData
     /// The choice is made, and that is why there is nothing here.
     let lack: ExploreStore.Lack?
+    /// What is further down, or still being asked about, is tomorrow's.
+    var isTodayOver = false
     let size: CGSize
     /// What the system keeps for the clock.
     let clock: CGFloat
@@ -46,7 +48,7 @@ struct ExploreCover: View {
     private var empty: some View {
         PhotoPoster(photo: opening, isFirst: true, clock: clock, meetsClock: true, softEnd: softEnd) {
             VStack(alignment: .leading, spacing: 8) {
-                Text(lack == nil && ExploreText.isEvening(AppClock.now) ? "Tomorrow" : "Today").font(.system(size: 46 * min(scale, 1.3), weight: .bold)).tracking(-0.6)
+                Text(isTodayOver && lack != .ideas ? "Tomorrow" : "Today").font(.system(size: 46 * min(scale, 1.3), weight: .bold)).tracking(-0.6)
                 switch lack {
                 case .ideas?: Text("Nothing more near you today. The lists below have more.").font(.title3).wholeText()
                 case .photos?: Text("The ideas near you are further down.").font(.title3).wholeText()

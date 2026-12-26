@@ -88,9 +88,13 @@ nonisolated struct Suggestion: Identifiable, Hashable, Sendable {
     /// The day it is for, as long as that is not today.
     func otherDay(_ now: Date) -> Date? { day.flatMap { SwissTime.calendar.isDate($0, inSameDayAs: now) ? nil : $0 } }
 
-    /// What "Directions" asks: the very journey that was promised, else what the promise was asked with; once its day has begun, from now on.
+    /// What "Directions" asks: the very journey that was promised, or once that has left, from now on; else what the promise was asked with.
     func directions(now: Date) -> JourneyTimeQuery {
-        if case .takes(_, _, _?, let leave?)? = travel, travel?.isGone(now) == false { return JourneyTimeQuery(date: leave) }
+        if case .takes(_, _, let mode, let leave)? = travel {
+            if let leave { return travel?.isGone(now) == true ? JourneyTimeQuery() : JourneyTimeQuery(date: leave) }
+            // (a ride without its time is one that has left: `withoutTime`)
+            if mode != nil { return JourneyTimeQuery() }
+        }
         return query(leaving: day.flatMap { $0 > now ? $0 : nil }, now: now)
     }
 
@@ -140,6 +144,8 @@ nonisolated struct ExploreQuestion: Sendable {
     var kept: [String] = []
     /// Not these.
     var without: Set<String> = []
+    /// No day trip beside one of these: they are suggested already.
+    var beside: [SportPoint] = []
     /// These kinds after the others: they were suggested for the day before.
     var last: Set<Suggestion.Kind> = []
     /// The day trips that have a photo (everything else has at least an example); nil: that does not matter. Only those, or with `isPlain` only the others.
@@ -374,7 +380,9 @@ nonisolated struct ExploreQuestion: Sendable {
 
     /// The nearest few of each sort, of which the day picks: one with a door, one in the open, and so on, those of the same sort again only after all others.
     private var visits: [Suggestion] {
-        let all = Dictionary(grouping: data.trips.filter { t in (!isBarrierFree || t.wheelchair == "yes") && pictured.map { $0.contains("trip:\(t.id)") != isPlain } ?? true }, by: Sort.init)
+        let all = Dictionary(grouping: data.trips.filter { t in
+            (!isBarrierFree || t.wheelchair == "yes") && pictured.map { $0.contains("trip:\(t.id)") != isPlain } ?? true && !beside.contains { SportGeo.distM($0, t.at) < Self.besideM }
+        }, by: Sort.init)
         let near = all.mapValues { these in
             ofTheDay(these, of: max(3, Self.pool / all.count), at: \.at) { t in
                 km(t.at) < (t.isOutside ? Self.sightKm : Self.tripKm) ? nil

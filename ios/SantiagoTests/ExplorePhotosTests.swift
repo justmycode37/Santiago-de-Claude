@@ -519,6 +519,26 @@ final class ExplorePhotosTests: XCTestCase {
         XCTAssertEqual(with(winter, isOnline: false), ["trip:own", "trip:web"], "on this device")
     }
 
+    /// Of a place's two photos one could not be had: the other one counts, and is the one that is shown.
+    func testTheOtherPhotoOfAPlace() throws {
+        let p = try photos(places: ["trips/a": [photo("one.jpg", ["bundled": false]), photo("two.jpg", ["bundled": false])]]), s = suggestion("trip:a", .visit(kind: "castle", from: nil, until: nil))
+        let all = [ExploreData.Trip(id: "a", kind: "castle", name: "a", town: "", hours: "", website: "", wheelchair: "", at: SportPoint(7.4, 46.9))]
+        var shelf = PhotoShelf()
+        func next() -> String? { p.picks(for: [s], now: winter, missing: shelf.missing, doubtful: shelf.doubtful, there: shelf.there)[s.id]?.next?.file }
+        XCTAssertEqual(next(), "one.jpg")
+        shelf.failed("one.jpg", isClosed: false, era: 0)
+        shelf.retry()
+        XCTAssertEqual(p.pictured(all, winter, shelf: shelf, isOnline: true), ["trip:a"])
+        XCTAssertEqual(next(), "two.jpg")
+        shelf.failed("two.jpg", isClosed: false, era: 0)
+        shelf.retry()
+        XCTAssertEqual(p.pictured(all, winter, shelf: shelf, isOnline: true), [])
+        XCTAssertEqual(next(), "one.jpg", "another try all the same")
+        // offline, or in Low Data Mode, the one on this device
+        shelf.came("two.jpg", era: 0)
+        XCTAssertEqual(p.pictured(all, winter, shelf: shelf, isOnline: false), ["trip:a"])
+    }
+
     // MARK: The words on it
 
     func testKicker() {

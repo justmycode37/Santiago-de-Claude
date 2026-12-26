@@ -102,9 +102,6 @@ nonisolated enum ExploreText {
         SwissTime.calendar.startOfDay(for: now) > SwissTime.calendar.startOfDay(for: s.day ?? opened)
     }
 
-    /// From then on what the page opens with is most likely tomorrow's.
-    static func isEvening(_ now: Date) -> Bool { SwissTime.calendar.component(.hour, from: now) >= 18 }
-
     /// "today", "tomorrow", "Saturday"
     static func when(_ day: Date?, now: Date) -> String {
         guard let day, !SwissTime.calendar.isDate(day, inSameDayAs: now) else { return String(localized: "today") }

@@ -31,7 +31,7 @@ struct ExplorePage: View {
             let picks = gallery.picks(for: store.cover + store.more + store.later, now: now, without: Set(tileKinds.compactMap { tilePhoto($0, now)?.file }))
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    ExploreCover(list: store.cover, picks: picks, opening: opening(now), data: store.data, lack: store.lack, size: CGSize(width: whole.width, height: coverHeight(whole)),
+                    ExploreCover(list: store.cover, picks: picks, opening: opening(now), data: store.data, lack: store.lack, isTodayOver: store.isTodayOver, size: CGSize(width: whole.width, height: coverHeight(whole)),
                                  clock: safe.top, foot: typeSize.isAccessibilitySize ? foot : 0, softEnd: softEnd(whole), isShown: isShown, looksAt: { store.inFront = $0 }) { app.open(.suggestion($0)) }
                         .modifier(MeetsClock(name: "cover", list: underClock, softEnd: softEnd(whole)))
                     notes.padding(.horizontal, 20).onGeometryChange(for: CGFloat.self) { $0.size.height.rounded() } action: { notesHeight = $0 }
@@ -246,7 +246,7 @@ struct ExplorePage: View {
             for (addon, kind) in [(Addon.events, Suggestion.Kind.event), (.ski, .ski), (.mtb, .bike), (.hiking, .hike)] where addons.isEnabled(addon) { kinds.insert(kind) }
             let c = ExploreStore.Circumstances(here: SportPoint(here ?? app.map.center), isPosition: here != nil, kinds: kinds, isBarrierFree: isBarrierFree, tags: Set(settings.settings.eventTags),
                                                events: kinds.contains(.event) ? events.visible(for: settings.settings, now: now) : [], options: options,
-                                               pictured: { day in gallery.photos.pictured(store.data.trips, day, shelf: gallery.shelf, isOnline: app.journeys.isOnline) })
+                                               pictured: { day in gallery.photos.pictured(store.data.trips, day, shelf: gallery.shelf, isOnline: app.journeys.takesPhotos) })
             await store.update(c, now: now, openLifts: openLifts, ask: ask)
             #if DEBUG
             if let i = ExploreScenes.opens, store.cover.indices.contains(i) { ExploreScenes.opens = nil; app.open(.suggestion(store.cover[i])); return }
