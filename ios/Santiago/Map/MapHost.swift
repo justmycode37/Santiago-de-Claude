@@ -842,6 +842,7 @@ final class MapHost: NSObject {
             return
         }
         if isReady { makeWorldAhead() }
+        hideOrShow()
         // (from another page to the camera or back)
         guard !sleeps else { return }
         world?.behind(true)
@@ -883,8 +884,10 @@ final class MapHost: NSObject {
     /// It draws nothing. (`MapModel.isAsleep` is for the layers: that one also stays while the map is woken for one picture.)
     private var sleeps = false
     private func hideOrShow() {
-        let now = sleeps || isScrolled || model.isBehind && model.isAway
+        let rests = sleeps || model.isBehind && model.isAway, now = rests || isScrolled
         if map.isHidden != now { map.isHidden = now }
+        let isDrawnBehind = !rests && !isClosed && model.away == .page
+        if model.isDrawnBehind != isDrawnBehind { model.isDrawnBehind = isDrawnBehind }
     }
 
     // While another page is scrolled the map behind it draws nothing: MapLibre waits for the graphics chip on the main thread, and that page would stutter.

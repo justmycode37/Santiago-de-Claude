@@ -25,6 +25,28 @@ final class OutdoorsSkiDayTests: XCTestCase {
         XCTAssertFalse(SkiDay.valleys(try real("braunwald")) { _ in .init(metres: SkiDay.stopM + 1, hasTrain: false) }.isEmpty)
     }
 
+    /// Of a lift whose name on the map says that it does not run any more one hears nowhere that it is closed.
+    func testNotToALiftOutOfService() throws {
+        let area = try real("glacier-3000"), old = try XCTUnwrap(area.lifts.first(where: \.isOutOfService))
+        XCTAssertEqual(old.name, "Reusch - Oldenegg - Hors-service")
+        XCTAssertFalse(try names("glacier-3000", max: 99).contains { $0.contains("Hors-service") })
+        XCTAssertEqual(["Lac (Hors Service)", "ausser Betrieb", "Außer Betrieb", "Stillgelegter Skilift", "impianto dismesso", "Lac", ""].map { Out.lift($0, "t-bar", [Out.p(8, 46), Out.p(8, 46.01)]).isOutOfService },
+                       [true, true, true, true, true, false, false])
+    }
+
+    /// Only so many are planned to; one that is on foot from where you start is always among them.
+    func testTheOneOnFootIsCompared() throws {
+        let area = try real(Self.verbier)
+        func valleys(_ max: Int, _ start: SportPoint? = nil) -> [SkiDay.Valley] { SkiDay.valleys(area, max: max, start: start) { _ in nil } }
+        let all = valleys(99), five = valleys(5)
+        let near = try XCTUnwrap(all.dropFirst(5).first { v in !five.contains { SportGeo.distM($0.at, v.at) <= SkiDay.nearM } }), with = valleys(5, near.at)
+        XCTAssertEqual(with.count, 5)
+        XCTAssertEqual(Array(with.prefix(4)), Array(five.prefix(4)))
+        XCTAssertLessThanOrEqual(SportGeo.distM(with[4].at, near.at), SkiDay.nearM)
+        XCTAssertEqual(valleys(5, five[1].at), five, "it is one of them anyway")
+        XCTAssertEqual(valleys(5, Out.p(9, 47)), five)
+    }
+
     func testTheOneByTheRailwayFirst() throws {
         let area = try real(Self.verbier), foot = try XCTUnwrap(area.lifts.first { $0.name?.hasPrefix("Châble") == true }).bottom
         let all = SkiDay.valleys(area) { .init(metres: 50, hasTrain: SportGeo.distM($0, foot) < 300) }, first = try XCTUnwrap(all.first)

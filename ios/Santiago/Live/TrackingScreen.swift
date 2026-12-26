@@ -133,6 +133,10 @@ struct TrackingScreen: View {
         guard keeper.wait(for: ask) != nil else { return keeper.stays(at: ask) }
         go(animated: ask.height != .low && !isNew)
         keeper.went(to: ask)
+        // (sent on while it still runs, as when a step begins just as the sheet comes up, the list can lose its way and stay at the step before: once more
+        // when all is at rest. Mostly it is there, and nothing moves)
+        guard ask.height != .low, (try? await Task.sleep(for: .milliseconds(700))) != nil, keeper.stands(at: ask) else { return }
+        go(animated: true)
     }
 
     private func show(_ place: TripList.Place, _ list: ScrollViewProxy) {

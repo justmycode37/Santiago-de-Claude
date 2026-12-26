@@ -27,6 +27,14 @@ nonisolated extension TripFollower {
         return Aboard(leg: ride.legs[n], last: ride.stops[k], lastSeq: Int(last.key), nextSeq: Int(next.key))
     }
 
+    /// The vehicle to go on from with another way: not one that is cancelled, nor, without a position that shows them on it, one that leaves out the
+    /// stop where they were to get on (`rideOn` of src/app/live-line.ts).
+    func ridesOn(now: Double) -> Aboard? {
+        guard let on = aboard(now: now), let ride = trip.rides.first(where: { r in r.legs.contains { $0.tripID == on.leg.tripID && $0.serviceDate == on.leg.serviceDate } }) else { return nil }
+        let trouble = ride.trouble(aboard: hasPosition(now: now))
+        return trouble == .cancelled || trouble == .from ? nil : on
+    }
+
     /// Without a position, and on no vehicle: the stop where they got off last by the live times, or are about to (`gotOffAt`).
     func gotOff(now: Double) -> Kante_V1_StopCall? {
         guard !hasPosition(now: now) else { return nil }

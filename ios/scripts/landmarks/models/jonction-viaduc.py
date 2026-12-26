@@ -13,7 +13,7 @@ PIERS = (24.6, 75.0, 131.25, 195.1)
 SUPPORTS = (29.0, *PIERS[1:])                                      # in the south the arch itself goes into the slope
 CROWN, FOOT, THICK = 3.3, 21.6, 1.0                                 # the arches' underside, metres under the rails; their thickness in the middle
 OPEN = ((-14.9, -10.1), (-8.8, -3.75), (-2.45, 2.45), (3.75, 8.8), (10.1, 14.9))
-MASTS = ((15.3, 6.4), (61.0, 7.5), (90.0, 6.9), (117.0, 6.8), (148.0, 6.9), (179.2, 8.25), (205.0, 8.2))
+MASTS = ((15.3, 6.9), (39.1, 7.1), (61.0, 7.7), (90.0, 6.9), (117.0, 6.8), (148.0, 6.9), (179.2, 8.25), (205.0, 8.2))
 
 
 def circle(half, rise): return (half * half + rise * rise) / (2 * rise)
