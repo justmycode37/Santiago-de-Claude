@@ -17,6 +17,8 @@ WEIGHT = {RAIL: 4, NARROW: 4, TRAM: 3, MOTORWAY: 4, ROAD: 3, LANE: 1.5, PATH: 0.
 STEP = 0.3
 # Metres two decks that meet may lie apart in height, where one of them was moved: some centimetres of rounding.
 TOGETHER = 0.06
+# Metres of room under a deck for a car, for how long two may have less, and how far the deck above may bend away from a straight one below.
+ROOM, ALONG, BENT = 3.6, 16, 1.0
 OTHERS = {"rail": "railway", "light_rail": "railway", "subway": "railway", "narrow_gauge": "narrow gauge", "tram": "tram", "funicular": "funicular"}
 WAYS = {**dict.fromkeys(("motorway", "motorway_link", "trunk", "trunk_link"), "motorway"), **dict.fromkeys(("primary", "secondary", "tertiary", "primary_link", "secondary_link", "tertiary_link"), "main road"),
         **dict.fromkeys(("residential", "unclassified", "living_street", "service", "road", "pedestrian"), "street"), **dict.fromkeys(("cycleway", "footway", "steps"), "foot, cycle"), **dict.fromkeys(("track", "path", "bridleway"), "track, path")}
@@ -125,6 +127,43 @@ def buried(f, lines, road, rail, kept):
     for i in np.flatnonzero(deep):
         if under[i] >= most[of[i]]: worst[of[i]] = i
     return [(WEIGHT[int(f["way"][i])] * min(most[i], 6) * min(1, n[i] / 20), f"lies up to {most[i]:.1f} m under the land for {n[i]} m", i, P[worst[i]]) for i in np.flatnonzero((n > 7) & (most > 0.6))]
+
+
+def doubled(f, lines):
+    """Two decks where there is one: a way for wheels right over another with less room than a car needs, for `ALONG` metres and more; and a line that runs straight from bank to bank under the bent deck of a bridge with two of them, `BENT` metres and more off its bend.
+    - Returns: what is wrong"""
+    kind, off = f["way"], ~np.isin(f["way"], (PATH, STAIRS))
+    P = [at(l, np.arange(1, max(1.1, run(l)[-1]), 2.0)) for l in lines]
+    of, s = np.repeat(np.arange(len(P)), [len(p) for p in P]), np.concatenate([np.arange(len(p)) * 2.0 for p in P])
+    D = np.concatenate([np.gradient(p[:, :2], axis=0) if len(p) > 1 else np.ones((len(p), 2)) for p in P])
+    D, P = D / np.maximum(np.hypot(*D.T), 1e-9)[:, None], np.concatenate(P)
+    tree, first = cKDTree(P[:, :2]), np.searchsorted(of, np.arange(len(lines) + 1))
+    a, b = tree.query_pairs(2.0, output_type="ndarray").T
+    a, b = np.where(P[a, 2] > P[b, 2], a, b), np.where(P[a, 2] > P[b, 2], b, a)
+    room = P[a, 2] - P[b, 2]
+    # (rails beside each other are higher in a bend; two ways that part come from one height)
+    ok = (of[a] != of[b]) & (room > 0.8) & (room < ROOM) & (np.abs((D[a] * D[b]).sum(1)) > 0.95) & off[of[a]] & off[of[b]]
+    under, bad = collections.defaultdict(set), []
+    for i, j, k in zip(of[a[ok]].tolist(), of[b[ok]].tolist(), b[ok].tolist()): under[i, j].add(k)
+    for (i, j), there in under.items():
+        if len(there) * 2 >= ALONG: bad.append(f"{f['id'][i]:08X} runs right over {f['id'][j]:08X} for {len(there) * 2} m with less than {ROOM} m between them")
+    level = 0
+    for i, l in enumerate(lines):
+        r = run(l)
+        if r[-1] < 40 or f["cut"][i] or not off[i] or np.abs(l[:, 2] - np.interp(r, r[[0, -1]], l[[0, -1], 2])).max() > 0.15: continue
+        above = collections.defaultdict(lambda: collections.defaultdict(list))
+        for k in range(first[i], first[i + 1]):
+            for m in tree.query_ball_point(P[k, :2], 7.0):
+                if of[m] != i and 3 < P[m, 2] - P[k, 2] < 12 and off[of[m]]: above[int(of[m])][s[k]].append(P[m, 2] - P[k, 2])
+        bends = [0.0]
+        for d in above.values():
+            if len(d) * 2 < 0.5 * r[-1]: continue
+            x = np.array(sorted(d)); z = np.array([min(d[v]) for v in x])
+            bends.append(float(np.ptp(z - np.polyval(np.polyfit(x, z, 1), x))))
+        level += len(bends) > 1
+        if max(bends) > BENT: bad.append(f"{f['id'][i]:08X} runs straight from bank to bank, {max(bends):.1f} m off the bend of the deck above it")
+    print(f"  {len(bad)} decks lie on another one or run straight under a bent one; {level} straight ones run along under another deck")
+    return bad
 
 
 def standing(f, lines, road, rail):

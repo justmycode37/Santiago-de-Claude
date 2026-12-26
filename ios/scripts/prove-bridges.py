@@ -460,7 +460,7 @@ if __name__ == "__main__":
         rail, road, water = bridge_gaps.survey(a.worst)
         rows, wrong = proof.standing(f, lines, road, rail)
         rows += proof.steps(f, lines, road, rail, kept("ends")) + proof.beside(f, lines, road, rail) + proof.buried(f, lines, road, rail, kept("decks")) + proof.others(f, lines, road, rail, a.worst, kept("others"))
-        bad += wrong[:20] + proof.parted(f, lines, bridge_gaps.survey(a.worst, by_scan=False)[:2])[:20]
+        bad += wrong[:20] + proof.doubled(f, lines)[:20] + proof.parted(f, lines, bridge_gaps.survey(a.worst, by_scan=False)[:2])[:20]
         wrong = proof.too_wide(held, table, kept("spans"), (rail, road, water), WIDE)
         for w in wrong[:40]: print("   ", w)
         if wrong: bad.append(f"{len(wrong)} openings without a pier that should have one")

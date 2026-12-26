@@ -223,6 +223,12 @@ def lonlat(lines):
     return np.split(np.column_stack([*degrees(p[:, 0], p[:, 1]), p[:, 2]]), np.cumsum([len(l) for l in lines])[:-1])
 
 
+def nearest(line, mesh):
+    """Metres between the survey's line and a mesh's (in degrees) where they are nearest, by their points."""
+    q = np.column_stack(metres(*np.asarray(mesh)[:, :2].T))
+    return np.hypot(*(line[None, :, :2] - q[:, None]).transpose(2, 0, 1)).min()
+
+
 def with_lines(found, rail, road):
     """The pieces on the survey's own lines, and those the tiles lack. A mesh gives the same line where it is a plain strip, to the millimetre; where several ways or tracks are in one, or its end is not square, the line threaded through it is metres beside, too short, or has a hook.
     (`bridge_gaps.survey` has moved each roadway of a road whose directions are apart to where the ground's picture has it.) A mesh's line stays only where the survey has none."""
@@ -230,8 +236,8 @@ def with_lines(found, rail, road):
     middle, out, done, own = np.column_stack(metres(*np.array([p[5][:, :2].mean(0) for p in found]).T)), [], set(), {}
     for p, m in zip(found, middle):
         l, i = lines.get(int(p[1].strip("{")[:8], 16), (None, 0))
-        # (the same eight digits may be another thing somewhere else)
-        if l is not None and len(l[i]) > 1 and np.hypot(*(l[i][:, :2].mean(0) - m)) < 500:
+        # (the same eight digits may be another thing somewhere else. But a long bridge the survey has in parts since then keeps the number for one of them, far from the middle of the whole: the mesh's line of all of it would lie on the other parts a second time.)
+        if l is not None and len(l[i]) > 1 and (np.hypot(*(l[i][:, :2].mean(0) - m)) < 500 or nearest(l[i], p[5]) < 500):
             if p[1] in done: continue
             done.add(p[1])
             own[len(out)] = l[i]
