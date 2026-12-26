@@ -68,7 +68,7 @@ nonisolated extension TunnelIndex {
             var left = edges[from...to].map(\.left), right = edges[from...to].map(\.right)
             let p = TunnelMouth.unit(all[from + 1].middle - a.middle) * (from == 0 ? lap(r.first) : 0.4), q = TunnelMouth.unit(b.middle - all[to - 1].middle) * (to == all.count - 1 ? lap(r.last) : 0.4), n = to - from
             left[0] -= p; right[0] -= p; left[n] += q; right[n] += q
-            if let c = LandCut(most: r.sea + a.floor - deep, least: nil, frame, left.reversed() + right, from: a.middle, slope: slope, keeps: Self.keeps.under) { out.append(c) }
+            if let c = LandCut(most: r.sea + a.floor - deep, least: nil, frame, left.reversed() + right, from: a.middle, slope: slope, keeps: Self.keeps.under, hasLid: true) { out.append(c) }
             from = to
         }
     }
@@ -96,17 +96,17 @@ nonisolated extension TunnelIndex {
 
     /// What the fronts in and round a tile change of its land: first all it is raised to behind them, then what lies in the way in, which has to be free whatever stands beside it.
     /// The coarser the tile the wider the step at a front is in it: so far before and behind that it is set right.
-    /// - Returns: `tubes`: those one looks into, as rings on Mercator's square: a tile's skirt, which hangs down from its edge, would be a wall across them.
-    func changes(in r: MercatorRect, level: Int) -> (cuts: [LandCut], tubes: [[SIMD2<Double>]]) {
+    /// - Returns: `tubes`: those one looks into, on Mercator's square: a tile's skirt, which hangs down from its edge, would be a wall across them, and ends at their ceiling.
+    func changes(in r: MercatorRect, level: Int) -> (cuts: [LandCut], tubes: [LandTube]) {
         guard level >= Self.from else { return ([], []) }
         let rough = LandGrid.nominal(level)
-        var over: [LandCut] = [], under: [LandCut] = [], tubes: [[SIMD2<Double>]] = []
+        var over: [LandCut] = [], under: [LandCut] = [], tubes: [LandTube] = []
         if level >= Self.fineFrom { for i in roofs(in: r, room: Self.reach + 40) { below(file.roofs[i], rough, &under) } }
         for i in fronts(in: r, room: Self.reach) {
             let f = file.fronts[i], mouths = file.holes[f.holes].compactMap { TunnelMouth(file, f, $0) }, frame = LocalFrame(f.place)
             // (what stays closed keeps its skirt, too)
             guard !mouths.isEmpty, level >= Self.fineFrom || !mouths.allSatisfy(\.hole.isUnderpass) else { continue }
-            for m in mouths { tubes += Self.rings(m, frame) }
+            for m in mouths { tubes += Self.tubes(m, frame) }
             for m in mouths { under += Self.ways(m, frame, least: 1 + 1.5 * rough) }
             for m in mouths where level > Self.fineFrom && !m.isFree && m.hole.earth > m.step { over += Self.covers(m, frame, m.hole.earth + 1.5 * rough) }
             // (a tube that stands free has the slope as it is)
@@ -122,32 +122,46 @@ nonisolated extension TunnelIndex {
     }
     func cuts(in r: MercatorRect, level: Int) -> [LandCut] { changes(in: r, level: level).cuts }
 
-    /// Whose openings a tile has: a square whose fronts are drawn together (`cells`), and whether it is for tunnels of it, for underpasses, or for both.
-    struct Opening: Equatable, Sendable { let square: TileKey; var tunnels = false, underpasses = false }
-    /// The squares whose fronts leave something out of a tile (`LandCut.mouth`): all that do, and maybe one whose front just touches it.
+    /// Whose openings a tile has: a square whose fronts are drawn together (`cells`), and what of it they are for: its tunnels, its galleries, its underpasses.
+    struct Opening: Equatable, Sendable { let square: TileKey; var tunnels = false, galleries = false, underpasses = false }
+    /// The squares whose fronts and galleries leave something out of a tile (`LandCut.mouth`, `LandCut.hasLid`): all that do, and maybe one that just touches it.
     func openings(in key: TileKey) -> [Opening] {
         guard Int(key.level) >= Self.from else { return [] }
         let r = LandGrid.rect(key)
         var out: [Opening] = []
+        func add(_ frame: LocalFrame, _ kind: WritableKeyPath<Opening, Bool>) {
+            let square = Self.square(of: SIMD2(frame.x, frame.y)), n = out.firstIndex { $0.square == square } ?? out.count
+            if n == out.count { out.append(Opening(square: square)) }
+            out[n][keyPath: kind] = true
+        }
+        if Int(key.level) >= Self.fineFrom {
+            for i in roofs(in: r, room: Self.reach + 40) {
+                let roof = file.roofs[i], frame = LocalFrame(roof.place), edges = file.corners[roof.corners].flatMap { [$0.left, $0.right] }
+                // (a cut reaches up to so far beyond the roof: `below`)
+                let low = edges.reduce(edges[0]) { simd_min($0, $1) } - 8, high = edges.reduce(edges[0]) { simd_max($0, $1) } + 8
+                let box = MercatorRect(west: frame.x + low.x * frame.metre, north: frame.y - high.y * frame.metre, east: frame.x + high.x * frame.metre, south: frame.y - low.y * frame.metre)
+                if box.meets(r) { add(frame, \.galleries) }
+            }
+        }
         for i in fronts(in: r, room: Self.reach) {
             let f = file.fronts[i], isUnderpass = file.isUnderpass(f), frame = LocalFrame(f.place)
             guard Int(key.level) >= Self.fineFrom || !isUnderpass else { continue }
             let beside = SIMD2(max(0, r.west - frame.x, frame.x - r.east), max(0, r.north - frame.y, frame.y - r.south)) / frame.metre
             guard simd_length(beside) < max(f.left, f.rightEnd) + min(Self.reach, file.holes[f.holes].map(\.deep).max() ?? 0) + 2 else { continue }
-            let square = Self.square(of: SIMD2(frame.x, frame.y)), n = out.firstIndex { $0.square == square } ?? out.count
-            if n == out.count { out.append(Opening(square: square)) }
-            if isUnderpass { out[n].underpasses = true } else { out[n].tunnels = true }
+            add(frame, isUnderpass ? \.underpasses : \.tunnels)
         }
         return out
     }
 
-    /// A tube, piece by piece, as rings on Mercator's square.
-    private static func rings(_ m: TunnelMouth, _ frame: LocalFrame) -> [[SIMD2<Double>]] {
+    /// A tube, piece by piece, on Mercator's square. (Its ceiling a little higher than it is: a piece may bend by 20 cm.)
+    private static func tubes(_ m: TunnelMouth, _ frame: LocalFrame) -> [LandTube] {
+        func square(_ p: SIMD2<Double>) -> SIMD2<Double> { SIMD2(frame.x + p.x * frame.metre, frame.y - p.y * frame.metre) }
         let half = m.hole.wide / 2 + 0.1
         return pieces(m.line, TunnelMouth.inside + 1).enumerated().map { i, p in
             var s = strip(p, half, before: 0.4, after: 0.4)
+            let all = p[p.count - 1] - p[0], rise = SIMD2(all.x, all.y) * (all.z / max(0.01, all.x * all.x + all.y * all.y))
             if i == 0 { (s.left[0], s.right[0]) = (m.place(0, -half / m.share), m.place(0, half / m.share)) }
-            return (s.left + s.right.reversed()).map { SIMD2(frame.x + $0.x * frame.metre, frame.y - $0.y * frame.metre) }
+            return LandTube(ring: (s.left + s.right.reversed()).map(square), top: m.front.sea + p[0].z + m.hole.high + 0.3, from: square(SIMD2(p[0].x, p[0].y)), slope: SIMD2(rise.x, -rise.y) / frame.metre)
         }
     }
 

@@ -300,13 +300,10 @@ nonisolated struct TunnelIndex: Sendable {
         /// Metres above the sea.
         var low = Double.infinity, high = -Double.infinity
 
-        /// Where the tunnels' fronts are, and the galleries and underpasses, for which the land opens only on finer tiles: on Mercator's square, and on the earth.
-        fileprivate(set) var plain: [(at: SIMD2<Double>, place: CLLocationCoordinate2D)] = [], others: [(at: SIMD2<Double>, place: CLLocationCoordinate2D)] = []
-        /// The nearest of each to a point of Mercator's square.
-        func nearest(to p: SIMD2<Double>) -> (front: CLLocationCoordinate2D?, other: CLLocationCoordinate2D?) {
-            func one(_ some: [(at: SIMD2<Double>, place: CLLocationCoordinate2D)]) -> CLLocationCoordinate2D? { some.min { simd_distance_squared($0.at, p) < simd_distance_squared($1.at, p) }?.place }
-            return (one(plain), one(others))
-        }
+        /// Where one of them is: on Mercator's square, on the earth, and its height above the sea.
+        struct Spot: Sendable { let at: SIMD2<Double>, place: CLLocationCoordinate2D, sea: Double }
+        /// The tunnels' fronts, and the galleries and underpasses, for which the land opens only on finer tiles.
+        fileprivate(set) var plain: [Spot] = [], others: [Spot] = []
     }
     private(set) var cells: [TileKey: Cell] = [:]
     /// Metres something of a front or a gallery may be beside the square its middle is in: a tube that stands free, or half a piece of a gallery.
@@ -324,11 +321,11 @@ nonisolated struct TunnelIndex: Sendable {
     }
     /// The square a point of Mercator's square is in.
     static func square(of p: SIMD2<Double>) -> TileKey { let n = Double(1 << level); return TileKey(level, Int(p.x * n), Int(p.y * n)) }
-    private mutating func put(_ place: CLLocationCoordinate2D, _ sea: Double, _ to: WritableKeyPath<TunnelIndex, [SIMD2<Int32>: [Int32]]>, _ kind: WritableKeyPath<Cell, [(at: SIMD2<Double>, place: CLLocationCoordinate2D)]>, _ add: (inout Cell) -> Int32) {
+    private mutating func put(_ place: CLLocationCoordinate2D, _ sea: Double, _ to: WritableKeyPath<TunnelIndex, [SIMD2<Int32>: [Int32]]>, _ kind: WritableKeyPath<Cell, [Cell.Spot]>, _ add: (inout Cell) -> Int32) {
         let p = SIMD2(LocalFrame.x(place.longitude), LocalFrame.y(place.latitude)), k = Self.square(of: p), fine = Double(1 << Self.fine)
         var c = cells[k] ?? Cell()
         let i = add(&c)
-        c[keyPath: kind].append((p, place))
+        c[keyPath: kind].append(Cell.Spot(at: p, place: place, sea: sea))
         (c.low, c.high) = (min(c.low, sea - 40), max(c.high, sea + 40))
         cells[k] = c
         self[keyPath: to][SIMD2(Int32(p.x * fine), Int32(p.y * fine)), default: []].append(i)

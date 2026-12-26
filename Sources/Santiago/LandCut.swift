@@ -22,6 +22,8 @@ nonisolated struct LandCut: Sendable {
     /// How steep land may have been to keep its light where it is moved (as `LandMesh.Point.lean`, 0…1): earth over a tunnel is as light as the slope it is a part of, or it would be a patch on that. Steeper than that it was the front itself,
     /// and what is there now has the light of `slope`.
     let keeps: Double
+    /// What it takes away stays in the tile as a lid over it (`LandMesh.lids`), which is drawn until something else stands there: a gallery, whose roof is the land's own.
+    let hasLid: Bool
     private let metre: Double
 
     /// Metres. (Coarser tiles than `first` are only seen from so far that the land may be off by more than a cut.)
@@ -39,7 +41,7 @@ nonisolated struct LandCut: Sendable {
     ///   - polygon: metres round the frame's middle
     ///   - from, slope: `most` and `least` are those at `from`, and rise so much for each metre
     ///   - mouth, crown: what is not drawn, and how high what stands before it is
-    init?(most: Double?, least: Double?, _ frame: LocalFrame, _ polygon: [SIMD2<Double>], from: SIMD2<Double> = .zero, slope: SIMD2<Double> = .zero, mouth: [SIMD2<Double>] = [], crown: Double = .infinity, keeps: Double = 0) {
+    init?(most: Double?, least: Double?, _ frame: LocalFrame, _ polygon: [SIMD2<Double>], from: SIMD2<Double> = .zero, slope: SIMD2<Double> = .zero, mouth: [SIMD2<Double>] = [], crown: Double = .infinity, keeps: Double = 0, hasLid: Bool = false) {
         guard most != nil || least != nil else { return nil }
         var p: [SIMD2<Double>] = []
         for m in polygon where p.isEmpty || simd_distance(p[p.count - 1], m) > 0.05 { p.append(m) }
@@ -54,8 +56,10 @@ nonisolated struct LandCut: Sendable {
         }
         func square(_ m: SIMD2<Double>) -> SIMD2<Double> { SIMD2(frame.x + m.x * frame.metre, frame.y - m.y * frame.metre) }
         (self.most, self.least, inner, outer, self.mouth) = (most, least, p.map(square), wide.map(square), mouth.map(square))
-        (self.from, self.slope, self.crown, self.keeps, metre) = (square(from), slope, crown, keeps, frame.metre)
-        rect = MercatorRect(west: outer.map(\.x).min()!, north: outer.map(\.y).min()!, east: outer.map(\.x).max()!, south: outer.map(\.y).max()!)
+        (self.from, self.slope, self.crown, self.keeps, self.hasLid, metre) = (square(from), slope, crown, keeps, hasLid, frame.metre)
+        // (a mouth may be wider than the cut it is in: whatever lies under it is looked at, too)
+        let all = outer + self.mouth
+        rect = MercatorRect(west: all.map(\.x).min()!, north: all.map(\.y).min()!, east: all.map(\.x).max()!, south: all.map(\.y).max()!)
     }
 
     /// How high the land may be at a place of Mercator's square, when it is that high now.
@@ -72,12 +76,13 @@ nonisolated struct LandCut: Sendable {
     }
 
     /// The tile with the cuts that touch it, one after the other; most tiles come back as they are.
-    /// - Parameter tubes: rings on Mercator's square; where one lies over the tile's edge no skirt hangs from it (`TunnelIndex.changes`)
-    static func apply(_ cuts: [LandCut], tubes: [[SIMD2<Double>]] = [], to blob: TileBlob, _ key: TileKey) -> TileBlob {
+    /// - Parameter tubes: where one lies under the tile's edge the skirt hangs down to its ceiling only
+    static func apply(_ cuts: [LandCut], tubes: [LandTube] = [], to blob: TileBlob, _ key: TileKey) -> TileBlob {
         guard key.level >= first, !cuts.isEmpty || !tubes.isEmpty else { return blob }
         let rect = LandGrid.rect(key), here = cuts.filter { $0.rect.meets(rect) }, corner = SIMD2(rect.west, rect.north), size = SIMD2(rect.width, rect.height)
-        let bare = tubes.map { $0.map { ($0 - corner) / size * Double(LandMesh.full) } }.filter { ring in
-            // (what lies inside of the tile, or beside it, is not over its edge; and one that is nowhere is over none)
+        let bare = tubes.map { $0.within(corner, size) }.filter { tube in
+            let ring = tube.ring
+            // (what lies inside of the tile, or beside it, is not under its edge; and one that is nowhere is under none)
             guard ring.count > 2, ring.allSatisfy({ $0.x.isFinite && $0.y.isFinite }) else { return false }
             let low = ring.reduce(ring[0]) { simd_min($0, $1) }, high = ring.reduce(ring[0]) { simd_max($0, $1) }, full = Double(LandMesh.full)
             return low.x < full && low.y < full && high.x > 0 && high.y > 0 && (low.x < 0 || low.y < 0 || high.x > full || high.y > full)
@@ -92,6 +97,17 @@ nonisolated struct LandCut: Sendable {
     }
 }
 
+/// A piece of a tube one looks into, under the land: its ring, seen from above, and its ceiling, a plane over that: so high at `from`, and so much more for each step to the east and to the south. On Mercator's square, or in a tile's own units.
+nonisolated struct LandTube: Sendable {
+    var ring: [SIMD2<Double>], top: Double, from: SIMD2<Double>, slope: SIMD2<Double>
+    func top(at p: SIMD2<Double>) -> Double { top + simd_dot(p - from, slope) }
+    /// The same on a tile, as `LandMesh.Point` counts there.
+    func within(_ corner: SIMD2<Double>, _ size: SIMD2<Double>) -> LandTube {
+        let unit = size / Double(LandMesh.full)
+        return LandTube(ring: ring.map { ($0 - corner) / unit }, top: top, from: (from - corner) / unit, slope: slope * unit)
+    }
+}
+
 /// The part of a tile's mesh that lies near its cuts, while it is cut: in metres from the north-west, x to the east and y to the south. A tile has up to some ten thousand triangles and a cut a hundred near it: the others are neither
 /// looked at one by one nor sorted anew, they go back into the tile as they lie. (Some sixty triangles are split for each cut: so all of one lies together.)
 private nonisolated struct Cutter {
@@ -103,6 +119,8 @@ private nonisolated struct Cutter {
         var root: Int32, next: Int32 = -1
         /// Whether it is another one than in the tile, whether it is not drawn, and whether a cut moved one end of it and not the other: where that is steep it is a step.
         var isOther = false, isHidden = false, isStep = false
+        /// It is under a lid.
+        var isCovered = false
     }
     private struct Box {
         var west: Float, north: Float, east: Float, south: Float
@@ -119,6 +137,8 @@ private nonisolated struct Cutter {
     private var pieces: [Piece] = [], boxes: [Box] = []
     /// Of the tile's own: where the first corner stands there, the box round the whole of it, and when it was looked at last.
     private var place: [Int32] = [], whole: [Box] = [], met: [Int32] = []
+    /// What was there before a cut with a lid: corners of its own, three for each triangle; and which of `corners` those are of.
+    private var lid: (corners: [Corner], triangles: [UInt32], own: [Int32: UInt32]) = ([], [], [:])
     /// A net over the tile: which of its triangles come near to one of its squares, one after the other.
     private var first: [Int32], links: [(next: Int32, i: Int32)] = []
     private let square: SIMD2<Double>
@@ -193,10 +213,11 @@ private nonisolated struct Cutter {
     }
 
     /// The tile with what was cut. What is new lies in the triangles that were there: it goes where those were, so nothing is sorted anew, and the parts' boxes stay, too.
-    func mesh(_ m: LandMesh, _ bare: [[SIMD2<Double>]]) -> LandMesh {
+    func mesh(_ m: LandMesh, _ bare: [LandTube]) -> LandMesh {
         let n = m.points.firstIndex { $0.x & LandMesh.hang != 0 } ?? m.points.count, old = (low: Double(m.low), range: Double(m.range))
         var low = old.low, high = low + old.range
         for c in corners where c.isChanged { low = min(low, c.height); high = max(high, c.height) }
+        for c in lid.corners { low = min(low, c.height); high = max(high, c.height) }
         let isSame = low == old.low && high == old.low + old.range, range = isSame ? old.range : max(0.01, high - low)
         func whole(_ v: Double, _ most: Double) -> UInt16 { UInt16(max(0, min(most, v.rounded()))) }
         func byte(_ v: Double) -> Int8 { Int8(max(-127, min(127, (v * 127).rounded()))) }
@@ -207,9 +228,10 @@ private nonisolated struct Cutter {
             let k = old.range / range, up = (old.low - low) / range * 65535
             for i in points.indices { points[i].h = whole(Double(points[i].h) * k + up, 65535) }
         }
+        func point(_ c: Corner) -> LandMesh.Point { LandMesh.Point(x: whole(c.at.x / scale.x, 32767), y: whole(c.at.y / scale.y, 32767), h: whole((c.height - low) / range * 65535, 65535), lean: SIMD2(byte(c.lean.x), byte(c.lean.y))) }
         for (i, c) in corners.enumerated() where i >= number.count || c.isChanged {
-            let h = whole((c.height - low) / range * 65535, 65535), l = SIMD2(byte(c.lean.x), byte(c.lean.y))
-            if i < number.count { points[Int(number[i])].h = h; points[Int(number[i])].lean = l } else { points.append(LandMesh.Point(x: whole(c.at.x / scale.x, 32767), y: whole(c.at.y / scale.y, 32767), h: h, lean: l)) }
+            let p = point(c)
+            if i < number.count { points[Int(number[i])].h = p.h; points[Int(number[i])].lean = p.lean } else { points.append(p) }
         }
 
         let surface = Int(m.parts[16].first), count = surface + 3 * (pieces.count - place.count)
@@ -246,7 +268,7 @@ private nonisolated struct Cutter {
             } } } }
             filled = at
         }
-        return LandMesh(low: Float(low), range: Float(range), points, triangles, parts: parts, bare: bare)
+        return LandMesh(low: Float(low), range: Float(range), points, triangles, parts: parts, tubes: bare, lid: (lid.corners.map(point), lid.triangles))
     }
 
     /// Sets `near`: the triangles that come near a box, and to a line in it. Pieces are only looked at where the triangle they are of is near.
@@ -309,6 +331,7 @@ private nonisolated struct Cutter {
             for p in Self.clip(ring, size) { if let i = insert(p) { all.append(i) } }
             for i in all.indices { draw(all[i], all[(i + 1) % all.count]) }
         }
+        if c.hasLid { cover(outer) }
         let low = inner.reduce(inner[0]) { simd_min($0, $1) } - Self.same, high = inner.reduce(inner[0]) { simd_max($0, $1) } + Self.same
         look(low, high)
         func change(_ i: Int) {
@@ -329,6 +352,20 @@ private nonisolated struct Cutter {
             // (between the two rings, and inside where the land goes on up over what is raised)
             let (a, b, d) = (corners[Int(t.a)].isMoved, corners[Int(t.b)].isMoved, corners[Int(t.c)].isMoved)
             if a != b || b != d { pieces[Int(j)].isStep = true }
+        }
+    }
+
+    /// Keeps the land inside a ring as it is now, as a lid over what will be cut there. What has one already is as low as that was cut.
+    private mutating func cover(_ ring: [SIMD2<Double>]) {
+        look(ring.reduce(ring[0]) { simd_min($0, $1) }, ring.reduce(ring[0]) { simd_max($0, $1) })
+        for i in near where !pieces[Int(i)].isCovered {
+            let t = pieces[Int(i)]
+            guard Self.holds(ring, (corners[Int(t.a)].at + corners[Int(t.b)].at + corners[Int(t.c)].at) / 3) else { continue }
+            pieces[Int(i)].isCovered = true
+            for v in [t.a, t.b, t.c] {
+                if lid.own[v] == nil { lid.own[v] = UInt32(lid.corners.count); lid.corners.append(corners[Int(v)]) }
+                lid.triangles.append(lid.own[v]!)
+            }
         }
     }
 
@@ -405,7 +442,7 @@ private nonisolated struct Cutter {
     /// - Parameter t: the piece it is a part of
     private mutating func add(_ a: Int32, _ b: Int32, _ c: Int32, _ t: Piece) {
         let i = Int32(pieces.count), box = box(a, b, c)
-        pieces.append(Piece(a: a, b: b, c: c, root: t.root, next: pieces[Int(t.root)].next, isHidden: t.isHidden, isStep: t.isStep))
+        pieces.append(Piece(a: a, b: b, c: c, root: t.root, next: pieces[Int(t.root)].next, isHidden: t.isHidden, isStep: t.isStep, isCovered: t.isCovered))
         pieces[Int(t.root)].next = i
         boxes.append(box)
     }

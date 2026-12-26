@@ -13,18 +13,6 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  look:
-    runs-on: ubuntu-latest
-    container: swift:6.2-noble
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v7
-      - run: apt-get update -qq && apt-get install -yqq zlib1g-dev >/dev/null
-      - name: Dump
-        shell: bash
-        run: set -o pipefail; swift run -c release -Xswiftc -enable-testing Look 2>&1 | grep -v "warning\|^ *|\|^ *[0-9]* |" | tail -40
-      - uses: actions/upload-artifact@v4
-        with: { name: dump, path: out, retention-days: 2 }
   test:
     runs-on: ubuntu-latest
     container: swift:6.2-noble
@@ -35,4 +23,21 @@ jobs:
       - name: Tests
         run: |
           set -o pipefail; swift test 2>&1 | sed -E 's/LandMesh\(low: .*$/MESH/' | cut -c1-420 | grep -v "warning:\|^ *|\|^ *[0-9]* |\|◇\|✔ Test case" | tail -150
+        shell: bash
+  without:
+    runs-on: ubuntu-latest
+    container: swift:6.2-noble
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        what: [above, skirt, lid, lidmove, lap, ledge, nearest, picture, cells, nan]
+    steps:
+      - uses: actions/checkout@v7
+      - run: apt-get update -qq && apt-get install -yqq zlib1g-dev python3 >/dev/null
+      - name: Tests
+        run: |
+          python3 mutate.py ${{ matrix.what }}
+          echo "WITHOUT ${{ matrix.what }}"
+          (swift test --filter "aStreetAlong|whoGoesOverIt|noSkirtHangs|noSlit|aGallerys|aLidMoves|nothingIsOpenFromAbove|noFrontStands|BesideAFreeTube|whoIsNowhere" 2>&1 || true) | sed -E 's/LandMesh\(low: .*$/MESH/' | cut -c1-300 | grep "error:\|✘ Test\|Test run\|Fatal\|atal error" | awk '!seen[$0]++' | tail -25
         shell: bash

@@ -85,6 +85,9 @@ nonisolated struct TunnelMesh {
         }
     }
 
+    /// Metres a front reaches over the land behind it: the corners of both are known to some centimetres only, and what is left between them was a line of light along the coping.
+    static let lap = 0.06
+
     /// The wall itself: upright strips from edge to edge, those over an opening above it.
     private mutating func face(_ f: TunnelFile.Front, _ mouths: [TunnelMouth]) {
         let a = max(-f.left, mouths.map { $0.middle - $0.half }.min()! - 0.9), b = min(f.rightEnd, mouths.map { $0.middle + $0.half }.max()! + 0.9)
@@ -109,7 +112,7 @@ nonisolated struct TunnelMesh {
         solid(line[line.count - 1].x)
 
         func place(_ v: Double, _ w: Double, _ z: Double) -> SIMD3<Double> { let p = f.right * v + f.inward * w; return SIMD3(p.x, p.y, z) }
-        let out = SIMD3(-f.inward.x, -f.inward.y, 0), up = SIMD3(0.0, 0, 1), side = SIMD3(f.right.x, f.right.y, 0), wall = TunnelMouth.wall
+        let out = SIMD3(-f.inward.x, -f.inward.y, 0), up = SIMD3(0.0, 0, 1), side = SIMD3(f.right.x, f.right.y, 0), wall = TunnelMouth.wall + Self.lap
         // The coping: it stands out a little, so that the wall ends in a shadow.
         let brim = 0.14, thick = 0.38
         for s in strips {
@@ -238,6 +241,9 @@ nonisolated struct TunnelMesh {
         for (p, q) in [(SIMD2(-wide, -0.7), SIMD2(first.x, -0.7))] + Array(zip(ring, ring.dropFirst())) + [(SIMD2(last.x, -0.7), SIMD2(wide, -0.7))] where q.x > p.x + 0.001 {
             add([p, q, SIMD2(q.x, max(q.y, top)), SIMD2(p.x, max(p.y, top))].map { Corner(p: end.p + end.right * $0.x + up * $0.y, n: n, tone: Self.earth, beside: 0, edge: 0, high: 5) })
         }
+        // And over it to where the land goes on: from above one looked through between the two.
+        let deep = LandCut.ramp + LandCut.brim.head + Self.lap
+        add([(-wide, 0), (wide, 0), (wide, deep), (-wide, deep)].map { Corner(p: end.p + end.right * $0.0 - n * $0.1 + up * top, n: up, tone: Self.earth, beside: 0, edge: 0, high: 5) })
     }
 
     // MARK: A gallery

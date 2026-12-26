@@ -15,7 +15,7 @@ nonisolated struct LandCut: Sendable {
     /// On Mercator's square, and the same with the ramp round it.
     let inner: [SIMD2<Double>], outer: [SIMD2<Double>]
     let rect: MercatorRect
-    /// What is not drawn of the land, a part of the ramp. (It is there all the same for whoever asks how high the land is.)
+    /// What is not drawn of the land, a part of the ramp: nothing, or four corners, from the foot's left one to the right, and then the head's, a little (`brim`) beyond the ramp's two ends. (It is there all the same for whoever asks how high the land is.)
     let mouth: [SIMD2<Double>]
     /// Metres above the sea of what is built before that: the land behind it begins no higher, so that none is missing over it.
     let crown: Double
@@ -26,6 +26,7 @@ nonisolated struct LandCut: Sendable {
 
     /// Metres. (Coarser tiles than `first` are only seen from so far that the land may be off by more than a cut.)
     static let ramp = 0.25, first = 13
+    static let brim = (foot: 0.02, head: 0.05)
 
     /// `polygon`: longitude and latitude of its corners, either way round.
     init?(most: Double?, least: Double?, polygon: [[Double]]) {
@@ -94,13 +95,13 @@ nonisolated struct LandCut: Sendable {
 /// The part of a tile's mesh that lies near its cuts, while it is cut: in metres from the north-west, x to the east and y to the south. A tile has up to some ten thousand triangles and a cut a hundred near it: the others are neither
 /// looked at one by one nor sorted anew, they go back into the tile as they lie. (Some sixty triangles are split for each cut: so all of one lies together.)
 private nonisolated struct Cutter {
-    private struct Corner { var at: SIMD2<Double>, lean: SIMD2<Double>, height: Double, seen: Int32 = 0, isChanged = false, isInside = false, isFoot = false }
+    private struct Corner { var at: SIMD2<Double>, lean: SIMD2<Double>, height: Double, seen: Int32 = 0, isChanged = false, isMoved = false, isFoot = false }
     /// One of the tile's own triangles, or a piece of one.
     private struct Piece {
         var a: Int32, b: Int32, c: Int32
         /// The tile's own it lies in, and the next piece of that.
         var root: Int32, next: Int32 = -1
-        /// Whether it is another one than in the tile, whether it is not drawn, and whether it is a piece of a cut's step.
+        /// Whether it is another one than in the tile, whether it is not drawn, and whether a cut moved one end of it and not the other: where that is steep it is a step.
         var isOther = false, isHidden = false, isStep = false
     }
     private struct Box {
@@ -281,10 +282,19 @@ private nonisolated struct Cutter {
     /// Leaves out what of the ramp is in a mouth, once all is cut. A rock that goes on over the front begins at its top, behind it.
     mutating func open(_ c: LandCut, _ rect: MercatorRect) {
         let ring = c.mouth.map { ($0 - SIMD2(rect.west, rect.north)) / metre }, low = ring.reduce(ring[0]) { simd_min($0, $1) }, high = ring.reduce(ring[0]) { simd_max($0, $1) }
+        // (it ends at its two sides to the centimetre: beside them no wall stands before it)
+        let long = LandCut.brim.foot + LandCut.ramp + LandCut.brim.head
+        for (a, b) in [(ring[0], ring[3]), (ring[1], ring[2])] {
+            guard let i = insert(a + (b - a) * (LandCut.brim.foot / long)), let j = insert(b - (b - a) * (LandCut.brim.head / long)) else { continue }
+            draw(i, j)
+        }
         look(low, high)
+        // (nor does it go on behind the step's head: thin pieces stand on that, with only a third of them before the brim's end)
+        let front = ring[1] - ring[0], back = Self.cross(front, ring[3] - ring[0])
+        func isBefore(_ i: Int32) -> Bool { let d = Self.cross(front, corners[Int(i)].at - ring[0]); return back > 0 ? d <= back : d >= back }
         for i in near {
             let t = pieces[Int(i)], m = (corners[Int(t.a)].at + corners[Int(t.b)].at + corners[Int(t.c)].at) / 3
-            guard m.x > low.x, m.x < high.x, m.y > low.y, m.y < high.y, Self.holds(ring, m) else { continue }
+            guard m.x > low.x, m.x < high.x, m.y > low.y, m.y < high.y, isBefore(t.a), isBefore(t.b), isBefore(t.c), Self.holds(ring, m) else { continue }
             pieces[Int(i)].isHidden = true
             lower(t.a, c.crown); lower(t.b, c.crown); lower(t.c, c.crown)
         }
@@ -305,19 +315,20 @@ private nonisolated struct Cutter {
             let p = corners[i].at
             guard corners[i].seen != turn else { return }
             corners[i].seen = turn
-            corners[i].isInside = p.x >= low.x && p.x <= high.x && p.y >= low.y && p.y <= high.y && Self.holds(inner, p)
-            guard corners[i].isInside else { return }
-            if c.keeps > 0 { corners[i].isFoot = true }
+            corners[i].isMoved = false
+            guard p.x >= low.x, p.x <= high.x, p.y >= low.y, p.y <= high.y, Self.holds(inner, p) else { return }
             let h = c.height(corners[i].height, corner + p * metre)
-            if h != corners[i].height { (corners[i].height, corners[i].lean, corners[i].isChanged) = (h, c.lean(corners[i].lean), true) }
+            guard h != corners[i].height else { return }
+            (corners[i].height, corners[i].lean, corners[i].isChanged, corners[i].isMoved) = (h, c.lean(corners[i].lean), true, true)
+            if c.keeps > 0 { corners[i].isFoot = true }
         }
         for j in near {
             let t = pieces[Int(j)]
             change(Int(t.a)); change(Int(t.b)); change(Int(t.c))
             guard c.keeps > 0 else { continue }
-            // (between the two rings one end is inside and the other is not)
-            let (a, b, d) = (corners[Int(t.a)].isInside, corners[Int(t.b)].isInside, corners[Int(t.c)].isInside)
-            if (a || b || d) && !(a && b && d) { pieces[Int(j)].isStep = true }
+            // (between the two rings, and inside where the land goes on up over what is raised)
+            let (a, b, d) = (corners[Int(t.a)].isMoved, corners[Int(t.b)].isMoved, corners[Int(t.c)].isMoved)
+            if a != b || b != d { pieces[Int(j)].isStep = true }
         }
     }
 
@@ -394,7 +405,7 @@ private nonisolated struct Cutter {
     /// - Parameter t: the piece it is a part of
     private mutating func add(_ a: Int32, _ b: Int32, _ c: Int32, _ t: Piece) {
         let i = Int32(pieces.count), box = box(a, b, c)
-        pieces.append(Piece(a: a, b: b, c: c, root: t.root, next: pieces[Int(t.root)].next, isStep: t.isStep))
+        pieces.append(Piece(a: a, b: b, c: c, root: t.root, next: pieces[Int(t.root)].next, isHidden: t.isHidden, isStep: t.isStep))
         pieces[Int(t.root)].next = i
         boxes.append(box)
     }
