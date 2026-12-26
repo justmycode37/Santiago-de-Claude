@@ -39,15 +39,15 @@ nonisolated struct ExploreRow: Identifiable, Hashable, Sendable {
         .sorted { ($0.score, $0.row.title) < ($1.score, $1.row.title) }.prefix(most).map(\.row)
     }
 
-    /// All of a list that have every word of the search, the nearest first.
+    /// All of a list that have every word of the search, the nearest first; ski and bike areas also by the towns they are in (`Area.isFound`).
     @concurrent
     static func find(_ list: ExploreList, in data: ExploreData, query: String = "", isBarrierFree: Bool = false, here: SportPoint) async -> [ExploreRow] {
-        let words = query.split(whereSeparator: \.isWhitespace).map(String.init)
+        let words = query.split(whereSeparator: \.isWhitespace).map(String.init), plain = Folding.plain(query)
         func fits(_ texts: String...) -> Bool { words.allSatisfy { w in texts.contains { $0.localizedStandardContains(w) } } }
         func km(_ p: SportPoint) -> Double { SportGeo.distM(here, p) / 1000 }
         func areas(_ sport: Sport) -> [ExploreRow] {
             // (one that no stop is near has no place to measure to, and comes last)
-            data.areas(sport).filter { fits($0.name) }.map { ExploreRow(id: $0.id, title: $0.name, line: ExploreText.area($0, sport), km: $0.door.map(km)) }
+            data.areas(sport).filter { fits($0.name) || $0.isFound(by: plain) }.map { ExploreRow(id: $0.id, title: $0.name, line: ExploreText.area($0, sport), km: $0.door.map(km)) }
         }
         let rows: [ExploreRow] = switch list {
         case .ski, .skiDay: areas(.ski)

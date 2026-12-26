@@ -33,7 +33,8 @@ final class TourUITests: XCTestCase {
         // (nothing saved, whatever another test has left: with Home and Work known the tour has no "Where are you often?")
         open("tour", ["-santiago.onboarded", "NO", "-santiago.saved-places.v1", "none"])
         XCTAssertTrue(next.waitForExistence(timeout: 30))
-        for title in ["Say where to.", "It takes you there.", "No plan yet?", "Where are you often?", "How do you travel?", "Start from where you are."] {
+        for title in ["Say where to.", "Know when to leave.", "One step at a time.", "Never miss your stop.", "You have arrived.", "Where are you often?", "How do you walk?", "Do you have a travelcard?",
+                      "Light or dark?", "Start from where you are."] {
             next.tap()
             let head = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch
             XCTAssertTrue(until { head.exists && head.isHittable || app.frame.contains(head.exists ? head.frame : .infinite) }, title)
@@ -47,13 +48,37 @@ final class TourUITests: XCTestCase {
     }
 
     @MainActor func testTheFilmCanBeStopped() {
-        open("tour-page:guide", ["-santiago.onboarded", "YES"])
+        open("tour-page:walk", ["-santiago.onboarded", "YES"])
         let pause = app.buttons["Pause"]
         XCTAssertTrue(pause.waitForExistence(timeout: 30))
         pause.tap()
         XCTAssertTrue(app.buttons["Play"].waitForExistence(timeout: 10))
         app.buttons["Play"].tap()
         XCTAssertTrue(app.buttons["Play again"].waitForExistence(timeout: 90), "it comes to its end")
+    }
+
+    /// On board the message to get off comes by itself, in the words the app sends, and the way out stays where it can be tapped.
+    @MainActor func testTheMessageToGetOffComesDown() {
+        open("tour-page:ride", ["-santiago.onboarded", "YES"])
+        let message = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Next stop: Zürich HB")).firstMatch
+        XCTAssertTrue(message.waitForExistence(timeout: 30))
+        XCTAssertTrue(until { self.skip.isHittable && self.skip.frame.minY >= message.frame.maxY - 1 })
+        skip.tap()
+        XCTAssertTrue(until { !message.exists })
+    }
+
+    /// Dark is chosen, and the tour goes on in it.
+    @MainActor func testTheLookIsChosen() {
+        open("tour-page:look", ["-santiago.onboarded", "YES"])
+        let dark = app.buttons["Dark"]
+        XCTAssertTrue(dark.waitForExistence(timeout: 30))
+        dark.tap()
+        XCTAssertTrue(until { dark.isSelected })
+        XCTAssertTrue(next.isHittable)
+        // (it is kept: the tests after this one have the app as it was)
+        let same = app.buttons["Same as the iPhone"]
+        same.tap()
+        XCTAssertTrue(until { same.isSelected })
     }
 
     /// Whoever opens the app with a link gets what the link is for, on the very first start too.
@@ -68,7 +93,7 @@ final class TourUITests: XCTestCase {
     /// What VoiceOver says and reaches on each page: everything has a name, and nothing that can be tapped is too small.
     @MainActor func testEachPageCanBeUsedWithVoiceOver() throws {
         continueAfterFailure = true
-        for page in ["hello", "search", "guide", "explore", "places", "travel", "location"] {
+        for page in ["hello", "search", "leave", "walk", "ride", "arrived", "places", "pace", "ticket", "look", "location"] {
             open("tour-page:" + page, ["-santiago.onboarded", "YES"])
             XCTAssertTrue(next.waitForExistence(timeout: 30), page)
             var found: [String] = []
