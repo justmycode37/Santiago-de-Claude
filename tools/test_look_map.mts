@@ -8,6 +8,8 @@ import { GROUND, groundStyle } from '../src/app/map13-ground.ts';
 import { CALM, HOUSES, LEAST, WINDOW, pacer } from '../src/app/map13-pace.ts';
 import { routeLook } from '../src/app/map13-route.ts';
 import { TONES, sign13 } from '../src/app/map13-signs.ts';
+import { isStreet, placeProps13, sportLayers13, sportStrength } from '../src/app/map13-sport.ts';
+import { MAP_LAYERS } from '../src/map-layers.ts';
 import { USUAL, asideOf, chosenFrom, pitchAt, roomFor } from '../src/app/map13-tilt.ts';
 import { BUSH, FINE, FIR, FORMS, STRIDE, fineAt, fitTrees, plot, plotsAround, readTrees, seenAt, standTrees, treeMesh } from '../src/app/map13-tree-file.ts';
 import { ROOT, assert, deepEq, eq, finish, group, near, test } from './test-util.mts';
@@ -166,5 +168,20 @@ test('never more triangles than there may be: first coarser, then less far', () 
   }
   deepEq(fitTrees(tiles.slice(0, 1), cost, 1200, 200_000), { fine: 1.4, reach: 1200 });
   eq(seenAt(100, 1300, 1200), 0);
+});
+group('the ski and bike add-ons');
+test('their places are the small signs of all places, the one bike shop before the many cafés, and no coloured dots', () => {
+  const [places, ...rest] = sportLayers13('mtb', [{ id: 'mtb-places', type: 'circle', source: 'mtb' }, { id: 'mtb-place-names', type: 'symbol', source: 'mtb' }], false) as { type: string; minzoom: number; layout: Record<string, unknown> }[];
+  deepEq([places.type, places.minzoom, rest.length, places.layout['icon-allow-overlap']], ['symbol', 13.2, 0, undefined]);
+  for (const k of ['restaurant', 'cafe', 'bar', 'pub', 'fast_food', 'alpine_hut', 'bicycle', 'bicycle_rental', 'bicycle_repair_station', 'kiosk']) assert(MAP_LAYERS.GLYPHS[placeProps13(k).gl], k);
+  assert(placeProps13('bicycle').o < placeProps13('restaurant').o && placeProps13('restaurant').o < placeProps13('cafe').o && placeProps13('cafe').o < placeProps13('bar').o);
+});
+test('a street is no trail, unless it has a grade or a name that says so', () => {
+  deepEq([{ k: 'residential', n: 'Seestrasse' }, { k: 'track' }, { k: 'path' }, { k: 'track', d: 1 }, { k: 'cycleway', n: 'Flowtrail Weissenstein' }].map(isStreet), [true, true, false, false, false]);
+});
+test('they step back while a journey lies over them, unless their own sheet is open', () => {
+  const of = (...a: Parameters<typeof sportStrength>) => Object.fromEntries(sportStrength(...a).map(([l, p, v]) => [l + ' ' + p, v]));
+  deepEq([of('mtb', 'nothing', false), of('mtb', 'journey', false), of('mtb', 'journey', true), of('mtb', 'way', true)].map((o) => [o['mtb-trails line-opacity'], (o['mtb-places icon-opacity'] as unknown[]).at(-1), o['mtb-places text-opacity'], o['mtb-line-names text-opacity']]),
+    [[1, 1, 1, 1], [0.35, 0.45, 0, 0], [1, 1, 1, 1], [0.25, 0.45, 0.45, 0]]);
 });
 finish();

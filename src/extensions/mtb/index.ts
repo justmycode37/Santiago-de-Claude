@@ -4,6 +4,7 @@ import { swissDate } from '../../swiss-time.ts';
 import { lineLabel } from '../../app/journey-steps.ts';
 import { lineOf, type Journey } from '../../engine-journey.ts';
 import { Bikes } from '../../kante-api.ts';
+import { isStreet } from '../../app/map13-sport.ts';
 import type { ExtensionContext } from '../host.ts';
 import { askedAt, bikeReservation, bikesOk, COMMON_LIFT_NAMES, skiSeason, type LngLat as LL } from '../sport-core.ts';
 import {
@@ -70,7 +71,7 @@ export async function activate(ctx: ExtensionContext): Promise<void> {
       ]);
     },
     mainFeatures: (a) => a.trails.map((t): GeoJSON.Feature => ({
-      type: 'Feature', properties: { t: 'p', d: t.d ?? -1, n: t.n || t.r || '' }, geometry: { type: 'LineString', coordinates: t.c },
+      type: 'Feature', properties: { t: 'p', d: t.d ?? -1, n: t.n || t.r || '', ...(isStreet(t) ? { s: 1 } : {}) }, geometry: { type: 'LineString', coordinates: t.c },
     })),
     placeProps: (p) => ({ b: BIKE_PLACES.includes(p.k) }), routeLegD: (l) => gradeOf(l as Leg) ?? -1, areasAt, placeKind: (p) => PLACE_NAMES[p.k] || 'Place',
     liftExtra: (_id, a, i) => (a.lifts[i].u ? [mk('p', 'mtb-unsure', 'Bikes: check with the operator')] : []),
