@@ -8,21 +8,25 @@ struct ExploreListScreen: View {
     @Environment(Addons.self) private var addons
     @Environment(Outdoors.self) private var outdoors
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.page) private var page
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.scenePhase) private var scene // (back in front on another day it is made anew)
     @State private var query = ""
     /// Hikes and day trips free of barriers only; at first as the settings say.
     @State private var isBarrierFree: Bool?
     @State private var rows: [ExploreRow] = []
+    /// Of the ski areas for a day the best, over all of them.
+    @State private var best: [ExploreRow] = []
     @State private var isReady = false
     private let gallery = ExploreGallery.shared
 
     var body: some View {
         List {
             // (while one searches the results are what counts)
-            if query.isEmpty, let photo = gallery.photos.ofKind([list.photoKind], AppClock.now, turn: 1, missing: gallery.shelf.missing) {
+            if query.isEmpty, list != .skiDay, let photo = gallery.photos.ofKind([list.photoKind], AppClock.now, turn: 1, missing: gallery.shelf.missing) {
                 PhotoPoster(photo: photo) { EmptyView() }.aspectRatio(16 / 9, contentMode: .fit).clipShape(.rect(cornerRadius: 26, style: .continuous)).plain()
             }
+            if list == .skiDay, query.isEmpty { Text("Where to go up, when to leave, the last way home").foregroundStyle(.secondary).wholeText().plain() }
             if list == .hikes || list == .trips {
                 Button { isBarrierFree = !free } label: { Text("Barrier-free") }
                     .buttonStyle(.chip(on: free))
@@ -37,6 +41,7 @@ struct ExploreListScreen: View {
                     }
                 } header: { heading("Your hikes") }
             }
+            if query.isEmpty, !best.isEmpty { Section { ForEach(best, content: row) } header: { heading("Worth a day") } }
             if !rows.isEmpty {
                 Section { ForEach(rows, content: row) } header: { heading("Nearest first") } footer: { footer }
             }
@@ -52,6 +57,10 @@ struct ExploreListScreen: View {
         // (small: under a page without a bar a large one lies over the search field, now and then)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            // (the first in the map's sheet has nothing to go back to)
+            if page == .map, app.mapPath.first == .explore(list) {
+                ToolbarItem(placement: .topBarTrailing) { Button("Close", systemImage: "xmark") { app.paths[.map].removeAll { $0 == .explore(list) } } }
+            }
             if list == .hikes {
                 ToolbarItem(placement: .primaryAction) {
                     Button { app.page = .map; app.open(.outdoor(.hikes)) } label: { Image(systemName: "map") }.tint(.primary).accessibilityLabel("On the map")
@@ -68,7 +77,7 @@ struct ExploreListScreen: View {
     private var free: Bool { isBarrierFree ?? settings.settings.effective.stepFree }
     private var isOn: Bool {
         switch list {
-        case .ski: addons.isEnabled(.ski)
+        case .ski, .skiDay: addons.isEnabled(.ski)
         case .mtb: addons.isEnabled(.mtb)
         case .hikes: addons.isEnabled(.hiking)
         case .trips: true
@@ -81,8 +90,9 @@ struct ExploreListScreen: View {
         #endif
         let data = await ExploreData.bundled.value
         let found = await ExploreRow.find(list, in: data, query: query, isBarrierFree: free, here: SportPoint(app.here))
+        let worth = list == .skiDay ? await ExploreRow.worthADay(in: data, here: SportPoint(app.here)) : []
         guard !Task.isCancelled else { return }
-        withAnimation(isReady ? .snappy : nil) { rows = found }
+        withAnimation(isReady ? .snappy : nil) { (rows, best) = (found, worth) }
         isReady = true
     }
 
@@ -103,7 +113,8 @@ struct ExploreListScreen: View {
 
     @ViewBuilder private func row(_ r: ExploreRow) -> some View {
         let pick = gallery.pick(for: r, of: list)
-        if let pick, query.isEmpty { picture(r, pick) } else { line(r, pick) }
+        // (to choose an area for a ski day as many as possible are in sight)
+        if let pick, query.isEmpty, list != .skiDay { picture(r, pick) } else { line(r, pick) }
     }
 
     /// A place with a photo of its own. Until that is loaded an example of what one does there, a town's card is plain.
@@ -164,6 +175,7 @@ struct ExploreListScreen: View {
     private func open(_ r: ExploreRow) {
         switch list {
         case .ski: app.open(.outdoor(.area(.ski, r.id)))
+        case .skiDay: app.open(.outdoor(.skiDay(r.id)))
         case .mtb: app.open(.outdoor(.area(.mtb, r.id)))
         case .hikes: app.open(.outdoor(.hike(r.id)))
         case .trips: if let t = r.place { app.open(.place(t.place)) }
@@ -192,6 +204,7 @@ extension ExploreList {
     var title: LocalizedStringKey {
         switch self {
         case .ski: "Skiing"
+        case .skiDay: "Ski day"
         case .mtb: "Mountain biking"
         case .hikes: "Hiking"
         case .trips: "Day trips"
@@ -200,7 +213,7 @@ extension ExploreList {
 
     var prompt: LocalizedStringKey {
         switch self {
-        case .ski: "Search ski areas"
+        case .ski, .skiDay: "Search ski areas"
         case .mtb: "Search bike areas"
         case .hikes: "Search hiking routes"
         case .trips: "Search places and towns"
