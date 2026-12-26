@@ -44,7 +44,11 @@ function stamped(body: BodyInit | null, res: Response, field = STORED_AT, strip 
   headers.set(field, String(Date.now()));
   return new Response(body, { status: res.status, statusText: res.statusText, headers });
 }
-self.addEventListener('install', () => { void self.skipWaiting(); });
+self.addEventListener('install', (e) => {
+  void self.skipWaiting();
+  // Which page runs, to keep it with this version's files (it answers with keepPage): the worker before this one knows only its own.
+  if (!LOCAL_APK) bg(e, self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((tabs) => tabs.forEach((tab) => tab.postMessage({ whichPage: true }))));
+});
 self.addEventListener('activate', (e) => e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k.startsWith(PREFIX)
   && !(LOCAL_APK ? STORES.slice(0, 5) : STORES).some((s) => s.name === k)).map((k) => caches.delete(k))))
   .then(() => (LOCAL_APK ? undefined : self.registration.navigationPreload?.enable().catch(noop))).then(() => self.clients.claim())));
