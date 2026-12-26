@@ -68,9 +68,12 @@ jobs:
           import json, os, re
           plan = json.load(open("ios/scripts/tour-film.json"))
           only = re.search(r"\[pictures([^\]]*)\]", os.environ["MESSAGE"]).group(1).split()
+          # (cameras to choose from: "[pictures aare-a]", or "[pictures try]" for all)
+          tries = [dict(next(s for s in plan["shots"] if s["name"] == t["of"]), **t) for t in json.load(open("ios/scripts/tour-film-try.json"))] if os.path.exists("ios/scripts/tour-film-try.json") else []
           # (a station that is cut open is another one: such a shot is drawn by itself)
           for name, walks in (("plan", False), ("walk", True)):
               shots = [dict(s, dark=dark, still=s["best"]) for s in plan["shots"] for dark in (False, True) if s.get("best") and ("walk" in s) == walks and (not only or s["name"] in only)]
+              shots += [t for t in tries if ("walk" in t) == walks and ("try" in only or t["name"] in only)]
               json.dump(dict(plan, shots=shots), open(f"shots/{name}.json", "w"))
           PY
           export SANTIAGO_RESOURCES="$PWD/ios/Santiago/Resources/Data" TOUR_FILM_OUT="$PWD/shots"

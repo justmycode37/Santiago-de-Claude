@@ -340,12 +340,12 @@ import simd
             int kind = int(s.at.w);
             // (as the app does it, a line is seen faintly through what stands before it)
             float shown = (kind < 2 && away > 0 && 1 / away < 1 / s.more.z - 0.8 ? 0.36 : 1) * s.more.w, l = length(d);
-            if (kind == 0) c = over(c, line, (r + 0.5 - l) * shown);
+            if (kind == 0) c = over(c, line, saturate(r + 0.5 - l) * shown);
             else if (kind == 1) {
                 float2 u = s.more.xy, q = float2(dot(d, float2(-u.y, u.x)), -dot(d, u)) / 3;
-                c = over(c, card, (r + 0.5 - l) * shown);
+                c = over(c, card, saturate(r + 0.5 - l) * shown);
                 float b = min(bar(q, float2(-3.5, 2), float2(0, -2)), bar(q, float2(0, -2), float2(3.5, 2))) * 3;
-                c = over(c, line, (3.5 - b) * shown);
+                c = over(c, line, saturate(3.5 - b) * shown);
             } else if (kind == 2) {
                 float turn = acos(clamp(dot(d / max(l, 1e-3), s.more.xy), -1.0, 1.0));
                 c = over(c, accent, 0.55 * (1 - smoothstep(0.2, 1.0, l / r)) * saturate((0.5 - turn) * l + 0.5));

@@ -21,6 +21,24 @@ struct FilmWalk: Decodable {
     var sign: [Double]
     /// From so many metres along to so many all that stands there fades away.
     var fades: [Double]?
+    /// The router's way as one walks it, in the middle of hall and passage and not along their walls: `[along, right, level]`, softly bent from one to the next.
+    var way: [[Double]]?
+
+    /// `way`, a dozen places from one to the next: along, to the right, level.
+    var bent: [SIMD3<Double>]? {
+        guard let k = way?.map({ SIMD3($0[0], $0[1], $0[2]) }), k.count > 2 else { return nil }
+        func flat(_ v: SIMD3<Double>) -> SIMD2<Double> { SIMD2(v.x, v.y) }
+        return k.indices.dropLast().flatMap { i -> [SIMD3<Double>] in
+            let a = flat(k[i]), b = flat(k[i + 1]), long = simd_length(b - a)
+            func slope(_ v: SIMD2<Double>) -> SIMD2<Double> { let l = simd_length(v); return l > long ? v * (long / l) : v }
+            let m = slope(i > 0 ? (b - flat(k[i - 1])) / 2 : b - a), n = slope(i + 2 < k.count ? (flat(k[i + 2]) - a) / 2 : b - a)
+            return (0..<12).map { j in
+                let u = Double(j) / 12, u2 = u * u, u3 = u2 * u
+                let p = a * (2 * u3 - 3 * u2 + 1) + m * (u3 - 2 * u2 + u) + b * (3 * u2 - 2 * u3) + n * (u3 - u2)
+                return SIMD3(p.x, p.y, k[i].z + (k[i + 1].z - k[i].z) * u)
+            }
+        } + [k[k.count - 1]]
+    }
 }
 
 /// The axis of a shot over a station's model: metres along it and to its right, from metres east and north.
@@ -53,7 +71,10 @@ nonisolated struct FilmAxis: Sendable {
         print("FILM the way: \(r.length) m, \(r.seconds) s: \(r.steps.map(\.text).joined(separator: "; "))")
         let deep = (m.levels.first { $0.id == -1 }?.z ?? -5), low = w.top + deep
         func top(_ p: SIMD2<Double>) -> Double { Self.top(w, axis(p).x) }
-        line = r.points.map { SIMD3($0.x, $0.y, low + (top($0.xy) - low) * min(1, max(0, $0.level + 1))) }
+        let bent = w.bent?.map { p -> SIMD3<Double> in let q = axis.back(SIMD2(p.x, p.y)); return SIMD3(q.x, q.y, p.z) }
+        // (it is the router's: nowhere further from its line than the passage is wide)
+        for p in bent ?? [] where !r.points.contains(where: { simd_distance($0.xy, SIMD2(p.x, p.y)) < 9 }) { print("TROUBLE the way leaves the router's at \(axis(SIMD2(p.x, p.y)))") }
+        line = (bent ?? r.points.map { SIMD3($0.x, $0.y, $0.level) }).map { SIMD3($0.x, $0.y, low + (top(SIMD2($0.x, $0.y)) - low) * min(1, max(0, $0.z + 1))) }
         lengths = zip(line.dropFirst(), line).reduce(into: [0]) { $0.append($0.last! + simd_distance($1.0, $1.1)) }
 
         // What is open, and all floors down there: they go on under what is not.
@@ -63,10 +84,11 @@ nonisolated struct FilmAxis: Sendable {
             for a in r { if (a.y > p.y) != (b.y > p.y), p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x { odd.toggle() }; b = a }
             return odd
         }
-        func cut(_ r: Ring) -> Ring {
+        func cut(_ r: Ring) -> Ring { clip(r) { axis($0).x - w.until } }
+        func clip(_ r: Ring, _ side: (SIMD2<Double>) -> Double) -> Ring {
             var out: Ring = []
-            for (a, b) in zip(r, r.dropFirst() + [r[0]]) {
-                let s = axis(a).x - w.until, t = axis(b).x - w.until
+            for (a, b) in zip(r, r.dropFirst() + r.prefix(1)) {
+                let s = side(a), t = side(b)
                 if s <= 0 { out.append(a) }
                 if (s < 0) != (t < 0), s != t { out.append(a + (b - a) * (s / (s - t))) }
             }
@@ -94,7 +116,13 @@ nonisolated struct FilmAxis: Sendable {
             return (l, q)
         }
         let wells: [Ring] = stairs.map { let s = sides($0); return s.left + s.right.reversed() }
-        let open: [Ring] = walked.map { cut($0.ring) }.filter { $0.count > 2 } + wells, under: [Ring] = floors.map(\.ring)
+        // (a passage begins ten metres before the way comes into it: the dead corner behind, under a shop, would be a high wall across the picture)
+        let below = zip(line, bent ?? []).filter { $0.1.z == -1 }.map { SIMD2($0.0.x, $0.0.y) }
+        func begun(_ r: Ring) -> Ring {
+            guard let first = below.filter({ isIn($0, r) }).map({ axis($0).x }).min() else { return r }
+            return clip(r) { first - 10.6 - axis($0).x }
+        }
+        let open: [Ring] = walked.map { cut(begun($0.ring)) }.filter { $0.count > 2 } + wells, under: [Ring] = floors.map { begun($0.ring) }.filter { $0.count > 2 }
 
         var out: [SIMD4<Float>] = [], hole: [SIMD4<Float>] = []
         func at(_ p: SIMD2<Double>, _ z: Double) -> SIMD3<Double> { SIMD3(p.x, p.y, z) }
@@ -150,7 +178,9 @@ nonisolated struct FilmAxis: Sendable {
         }
         for o in open {
             round(o, open) { p, q, outward, _ in
-                quad(at(p, top(p) - slab), at(q, top(q) - slab), at(q, top(q) + 0.14), at(p, top(p) + 0.14), .slab)
+                // (a little before the wall below it, or the two would show in turns)
+                let near = outward * -0.05
+                quad(at(p + near, top(p) - slab), at(q + near, top(q) - slab), at(q + near, top(q) + 0.14), at(p + near, top(p) + 0.14), .slab)
                 // (what was cut through, seen from above)
                 let wide = 0.28
                 quad(at(p, top(p) + 0.14), at(q, top(q) + 0.14), at(q + outward * wide, top(q) + 0.14), at(p + outward * wide, top(p) + 0.14), .rim)
@@ -254,7 +284,7 @@ nonisolated struct FilmAxis: Sendable {
             return ((uv * pixels - SIMD2(aside, 0)) / down, Double(c.w))
         }
         let whole = lengths.last!, here = min(whole, max(0, FilmTrack.key(walk.front, t, isEven: true)[0]))
-        let middle = see(place(here))?.away ?? 60, metre = f.focal * f.scale / down / middle
+        let middle = see(place(here))?.away ?? 60
         func toward(_ s: Double, _ reach: Double) -> SIMD2<Double> {
             let a = place(max(0, s - reach)), b = place(min(whole, s + reach)), m = (a + b) / 2
             var d = b - a; d /= max(simd_length(d), 1e-6)
@@ -262,14 +292,22 @@ nonisolated struct FilmAxis: Sendable {
             return simd_normalize(q.at - p.at + SIMD2(1e-9, 0))
         }
         var out: [Sign] = []
-        func add(_ s: Double, _ kind: Float, _ size: Double, _ way: SIMD2<Double> = SIMD2(0, -1), up: Double = 0.18) {
+        func add(_ s: Double, _ kind: Float, _ size: Double, _ way: SIMD2<Double> = SIMD2(0, -1), up: Double = 0.18, strong: Double = 1) {
             guard let p = see(place(s) + SIMD3(0, 0, up)), p.at.x > -200, p.at.x < pixels.x / down + 200, p.at.y > -200, p.at.y < pixels.y / down + 200 else { return }
-            out.append(Sign(at: SIMD4(Float(p.at.x), Float(p.at.y), Float(size * point * (kind == 0 ? min(1.25, max(0.55, middle / p.away)) : 1)), kind), more: SIMD4(Float(way.x), Float(way.y), Float(1 / p.away), kind < 2 && s < here ? 0.35 : 1)))
+            out.append(Sign(at: SIMD4(Float(p.at.x), Float(p.at.y), Float(size * point * (kind == 0 ? min(1.25, max(0.55, middle / p.away)) : 1)), kind), more: SIMD4(Float(way.x), Float(way.y), Float(1 / p.away), Float((kind < 2 && s < here ? 0.35 : 1) * strong))))
         }
         // (as far from each other as in the app, but the same all along the shot: they do not wander)
-        let period = Self.period, each = Self.period * 6
+        let period = Self.period, each = Self.period * 8
         for s in stride(from: 0, through: whole, by: period) { add(s, 0, 4.2) }
-        for s in stride(from: each * 0.75, through: whole - 1, by: each) where abs(s - here) * metre > 22 * point { add(s, 1, 8, toward(s, 0.6)) }
+        // (an arrow at each eighth dot, further off at each sixteenth or thirty-second: in the picture they are about as far from each other everywhere, and none wanders)
+        let mine = see(place(here))?.at
+        for (i, s) in stride(from: each * 0.75, through: whole - 1, by: each).enumerated() {
+            guard let p = see(place(s)), let a = see(place(s - 4)), let b = see(place(s + 4)) else { continue }
+            let apart = (simd_distance(a.at, p.at) + simd_distance(p.at, b.at)) / 8 * each / point * (i % 2 == 1 ? 1 : i % 4 == 2 ? 2 : 4)
+            func soft(_ x: Double, _ from: Double, _ to: Double) -> Double { let u = min(1, max(0, (x - from) / (to - from))); return u * u * (3 - 2 * u) }
+            let strong = soft(apart, 34, 44) * soft(mine.map { simd_distance($0, p.at) / point } ?? 99, 20, 28)
+            if strong > 0.02 { add(s, 1, 8, toward(s, 0.6), strong: strong) }
+        }
         add(here, 2, 48, toward(here, 2.5))
         if let p = see(SIMD3(axis.back(SIMD2(walk.sign[0], walk.sign[1])), walk.top + walk.sign[2])) { out.append(Sign(at: SIMD4(Float(p.at.x), Float(p.at.y), 72, 4), more: SIMD4(0, -1, Float(1 / p.away), 1))) }
         add(here, 3, 11)
