@@ -993,29 +993,39 @@ struct TunnelTests {
         #expect(abs(under.left - 698.4) < 0.06 && abs(under.right - 699.25) < 0.08, "\(under)")
     }
 
+    /// Whether a place is beside a line's pieces by less than so much, from so many metres along the first on; and how high the line is there.
+    private func over(_ p: SIMD2<Double>, _ line: [SIMD3<Double>], _ half: Double, from: Double = 0) -> Double? {
+        for i in line.indices.dropLast() {
+            let a = line[i], b = line[i + 1], d = SIMD2<Double>(b.x - a.x, b.y - a.y), long = simd_length(d), v = SIMD2<Double>(p.x - a.x, p.y - a.y)
+            let s: Double = simd_dot(v, d) / long, x: Double = abs(v.x * d.y - v.y * d.x) / long
+            if s > (i == 0 ? from : 0), s < long, x < half { return a.z + (b.z - a.z) * s / long }
+        }
+        return nil
+    }
+
     /// The land goes over the way in to a front. Where another tunnel ends right before it, or lies beside it, that took the land off the other one's tube: 141 did.
     @Test func noWayInGoesThroughAnothersTube() throws {
         let file = try #require(Self.whole).file, cell = 0.001
         func key(_ p: CLLocationCoordinate2D) -> SIMD2<Int> { SIMD2(Int((p.longitude / cell).rounded(.down)), Int((p.latitude / cell).rounded(.down))) }
-        let near = Dictionary(grouping: file.fronts.indices) { key(file.fronts[$0].place) }
+        let near: [SIMD2<Int>: [Int]] = Dictionary(grouping: file.fronts.indices) { key(file.fronts[$0].place) }
         var ways = 0, wrong: [String] = []
         for (n, f) in file.fronts.enumerated() {
             let own = LocalFrame(f.place), k = key(f.place)
-            let others = (-1...1).flatMap { x in (-1...1).flatMap { y in near[k &+ SIMD2(x, y)] ?? [] } }.filter { $0 != n }.map { i in (front: file.fronts[i], at: own.metres(file.fronts[i].place)) }.filter { simd_length($0.at) < 62 }
+            var tubes: [(line: [SIMD3<Double>], half: Double, high: Double)] = []
+            for x in -1...1 { for y in -1...1 { for i in near[k &+ SIMD2(x, y)] ?? [] where i != n {
+                let o = file.fronts[i], at = own.metres(o.place), up = o.sea - f.sea
+                guard simd_length(at) < 62 else { continue }
+                for g in file.holes[o.holes] { tubes.append((file.points[g.line].map { SIMD3($0.x + at.x, $0.y + at.y, $0.z + up) }, g.wide / 2 - 0.3, g.high - 0.5)) }
+            } } }
             for h in file.holes[f.holes] {
-                let a = file.points[h.line.lowerBound], way = SIMD2(h.before.x - a.x, h.before.y - a.y), long = simd_length(way)
+                let a = file.points[h.line.lowerBound], way = h.before - a, long = simd_length(SIMD2(way.x, way.y))
                 guard long > 0.5 else { continue }
                 ways += 1
-                let across = SIMD2(way.y, -way.x) / long, half = max(0.3, h.wide / 2 - 0.6)
-                let isCut = others.contains { o in file.holes[o.front.holes].contains { g in
-                    zip(g.line, g.line.dropFirst()).contains { i, j in
-                        let p = file.points[i], q = file.points[j], d = SIMD2(q.x - p.x, q.y - p.y), l = simd_length(d)
-                        return stride(from: 0.4, to: long, by: 0.5).contains { t in [-half, 0, half].contains { v in
-                            let c = SIMD2(a.x, a.y) + way * (t / long) + across * v - o.at - SIMD2(p.x, p.y), s = simd_dot(c, d) / l, x = abs(c.x * d.y - c.y * d.x) / l
-                            let floor = o.front.sea + p.z + (q.z - p.z) * s / l, up = f.sea + a.z + (h.before.z - a.z) * t / long
-                            return s > (i == g.line.lowerBound ? 0.5 : 0) && s < l && x < g.wide / 2 - 0.3 && up < floor + g.high - 0.5
-                        } }
-                    }
+                let across = SIMD2<Double>(way.y, -way.x) / long, half = max(0.3, h.wide / 2 - 0.6)
+                var isCut = false
+                for t in stride(from: 0.4, to: long, by: 0.5) { for v in [-half, 0, half] {
+                    let p = a + way * (t / long), q = SIMD2<Double>(p.x, p.y) + across * v
+                    for b in tubes { if let floor = over(q, b.line, b.half, from: 0.5), p.z < floor + b.high { isCut = true } }
                 } }
                 if isCut { wrong.append(String(format: "%.5f,%.5f", f.place.latitude, f.place.longitude)) }
             }
@@ -1029,12 +1039,34 @@ struct TunnelTests {
         // One front for both (in the Vallée de Tavannes and the Knonaueramt), and one 30 m behind the other (at Saint-Maurice).
         for (lat, lon) in [(47.23058, 7.27570), (47.28129, 8.42663), (46.20950, 7.00987)] {
             let at = LocalFrame(CLLocationCoordinate2D(latitude: lat, longitude: lon))
-            let some = file.fronts.filter { simd_length(at.metres($0.place)) < 40 }.flatMap { f in file.holes[f.holes].filter { $0.way == .motorway }.map { h in (wide: h.wide, at: at.metres(f.place) + SIMD2(file.points[h.line.lowerBound].x, file.points[h.line.lowerBound].y), way: TunnelMouth(file, f, h)?.way ?? .zero) } }
+            var some: [(at: SIMD2<Double>, way: SIMD2<Double>, wide: Double)] = []
+            for f in file.fronts where simd_length(at.metres(f.place)) < 40 { for h in file.holes[f.holes] where h.way == .motorway {
+                let p = file.points[h.line.lowerBound], way = try #require(TunnelMouth(file, f, h)).way
+                some.append((at.metres(f.place) + SIMD2(p.x, p.y), way, h.wide))
+            } }
             #expect(some.count == 2 && some.allSatisfy { $0.wide > 9.5 && $0.wide < 10.1 }, "\(lat), \(lon): \(some.map(\.wide))")
             guard some.count == 2 else { continue }
-            let off = some[1].at - some[0].at, aside = abs(off.x * some[0].way.y - off.y * some[0].way.x)
+            let off = some[1].at - some[0].at, way = some[0].way, aside = abs(off.x * way.y - off.y * way.x)
             #expect(aside > 10.3 && aside < 14, "\(lat), \(lon): \(aside) m apart")
         }
+    }
+
+    /// For the same reason the outer edge of a motorway's gallery was found only here and there: at Wassen the A2's was in pieces, with holes in the roof between them.
+    @Test func aMotorwaysGalleryIsWhole() throws {
+        let file = try #require(Self.whole).file, at = LocalFrame(CLLocationCoordinate2D(latitude: 46.71645, longitude: 8.61389))
+        let places = [CLLocationCoordinate2D(latitude: 46.71780, longitude: 8.61509), CLLocationCoordinate2D(latitude: 46.71645, longitude: 8.61389), CLLocationCoordinate2D(latitude: 46.71526, longitude: 8.61313)]
+        let line = places.map { p in let m = at.metres(p); return SIMD3(m.x, m.y, 0) }
+        var roofs: [[SIMD3<Double>]] = []
+        for r in file.roofs where r.way == .motorway {
+            let o = at.metres(r.place)
+            if simd_length(o) < 500 { roofs.append(file.corners[r.corners].map { SIMD3(o.x + $0.middle.x, o.y + $0.middle.y, 0) }) }
+        }
+        for i in line.indices.dropLast() { for t in stride(from: 0.02, through: 0.98, by: 0.04) {
+            let p = line[i] + (line[i + 1] - line[i]) * t
+            #expect(roofs.contains { over(SIMD2(p.x, p.y), $0, 11) != nil }, "\(p)")
+        } }
+        // And no wall across it.
+        #expect(!file.fronts.contains { over(at.metres($0.place), line, 12) != nil })
     }
 
     /// Between the road and the paths beside it at Zürich's Langstrasse the walls of the paths ended above the road's: one saw the sky under them.
