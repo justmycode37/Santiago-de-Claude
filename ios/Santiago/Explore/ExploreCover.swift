@@ -79,6 +79,7 @@ struct ExploreCover: View {
         }
         .scrollTargetBehavior(.paging)
         .scrollIndicators(.hidden)
+        .knowsItsDrag()
         .scrollPosition(id: $page)
         .onScrollPhaseChange { _, phase in if phase == .tracking || phase == .interacting { isTouched = true } }
         .haptic(.select, trigger: page) { old, _ in old != nil }

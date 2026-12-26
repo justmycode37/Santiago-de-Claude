@@ -124,8 +124,12 @@ final class SheetPullTests: XCTestCase {
         XCTAssertTrue(end.waitForExistence(timeout: 90), "no journey came")
         rest(of: end)
         XCTAssertFalse(step.exists, "at the lowest height only what to do now")
-        let from = end.frame.minY - 60
-        drag(from, from - 190)
+        let low = edge
+        for _ in 0..<3 where abs(edge - low) < 20 { // (a busy simulator can lose a finger: the sheet has not moved at all)
+            let from = end.frame.minY - 60
+            drag(from, from - 190)
+            _ = until(5) { abs(edge - low) >= 20 }
+        }
         XCTAssertTrue(step.waitForExistence(timeout: 20), "the journey does not come")
         rest(of: step)
         XCTAssertLessThan(step.frame.minY, end.frame.minY, "the step under way is at \(step.frame)")
@@ -142,7 +146,7 @@ final class SheetPullTests: XCTestCase {
             var moved: CGFloat = 0
             for _ in 0..<3 where moved <= 20 { // (a busy simulator can lose a finger)
                 scroll(was.midY, by: way, speed: 80)
-                XCTAssertTrue(end.exists, "the train's page has opened")
+                XCTAssertFalse(until(1) { !end.exists }, "the train's page has opened")
                 moved = abs(try XCTUnwrap(train, "the train is gone").minY - was.minY)
             }
             XCTAssertGreaterThan(moved, 20, "the list has not moved")

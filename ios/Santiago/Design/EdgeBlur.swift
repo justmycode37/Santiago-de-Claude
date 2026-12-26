@@ -55,18 +55,30 @@ extension View {
     /// What scrolls gets softer and paler line by line under the edges of the screen and under what stays there: the system's own soft
     /// effect, on every page the same. Put it on the scroll view or list itself, and what stays (a header, the main button) after it in a
     /// `safeAreaBar`: it goes by their height.
-    func softEdges() -> some View { scrollEdgeEffectStyle(.soft, for: .all).modifier(KnowsItsDrag()) }
+    func softEdges() -> some View { scrollEdgeEffectStyle(.soft, for: .all).knowsItsDrag() }
+    /// For a row that scrolls sideways, on the scroll view itself: a finger that moves it, or the list it lies in, opens nothing. (Lists have it
+    /// from `softEdges`. A list hears nothing of the rows in it: each has its own.)
+    func knowsItsDrag() -> some View { modifier(KnowsItsDrag()) }
 }
 
-/// Whether a finger moves the list, for the buttons in it (`PrimitiveButtonStyleConfiguration.felt`). (No view is drawn for it.)
-final class ListDrag { var isDragged = false }
+/// Whether a finger moves the list, or one around it, for the buttons in it (`PrimitiveButtonStyleConfiguration.felt`). (No view is drawn for it.)
+final class ListDrag {
+    var isMoved = false
+    weak var outer: ListDrag?
+    /// Only of a finger that is there or has just gone: VoiceOver, a switch or a keyboard always gets its answer.
+    var isDragged: Bool { TouchWatch.isHere && (isMoved || outer?.isDragged == true) }
+}
 extension EnvironmentValues { @Entry var listDrag: ListDrag? = nil }
 
 private struct KnowsItsDrag: ViewModifier {
     @State private var drag = ListDrag()
+    @Environment(\.listDrag) private var outer
 
     func body(content: Content) -> some View {
-        content.environment(\.listDrag, drag).onScrollPhaseChange { _, phase in drag.isDragged = phase == .interacting }
+        content.environment(\.listDrag, drag)
+            .onScrollPhaseChange { _, phase in drag.isMoved = phase == .interacting }
+            .onAppear { drag.outer = outer }
+            .onDisappear { drag.isMoved = false } // (gone in mid-drag it does not hear of the finger's end)
     }
 }
 
