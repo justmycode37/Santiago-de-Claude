@@ -26,7 +26,7 @@ final class WorldRenderer {
     private var last = 0.0
     private var compose: (any MTLRenderPipelineState)?
     /// The parts needed for the first picture (`compose`, land, houses) have their programs.
-    var isFirstBuilt: Bool { compose != nil && firstBuilding == 0 && !waiting.contains(where: \.isFirst) }
+    var isFirstBuilt: Bool { compose != nil && firstBuilding == 0 && waiting.isEmpty }
     /// Every part has its programs, or was given up.
     var isBuilt: Bool { compose != nil && waiting.isEmpty && deferred.isEmpty && building == 0 }
     private var building = 0, firstBuilding = 0, isHurried = false
@@ -189,9 +189,9 @@ final class WorldRenderer {
         let now = first.isEmpty ? all : first
         if !first.isEmpty { deferred.append(contentsOf: rest.map { ($0.rank, $0.part) }) }
         building += now.count
-        firstBuilding += first.count
+        firstBuilding += now.count
         await withTaskGroup(of: Void.self) { group in
-            for entry in now { group.addTask { await self.build(entry.part, entry.rank, isFirst: entry.isFirst) } }
+            for entry in now { group.addTask { await self.build(entry.part, entry.rank, isFirst: true) } }
         }
         guard !Task.isCancelled else { return }
         WorldStages.reach("first built", isFirstBuilt)

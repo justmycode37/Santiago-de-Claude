@@ -272,6 +272,65 @@ struct WorldShaderPackTests {
         #expect(names == ["land", "bridges", "houses", "names"])
     }
 
+    /// When a first-picture part is ready while a deferred part from the same batch is still building, the 3D world comes in
+    /// immediately (`blend == 1`), but the flat map's names and underlay stay until all parts finish (`isBuilt`) and only then change over.
+    @Test func firstPictureShowsWorldWhileFlatMapNamesAndUnderlayWaitForDeferredParts() async throws {
+        final class FirstGround: WorldPart, WorldGround {
+            var isFirst: Bool { true }
+            let isThere = true
+            let version = 1
+            var heights: WorldHeights { WorldHeights { _ in 500 } }
+            func height(at p: CLLocationCoordinate2D) -> Double? { 500 }
+            func prepare(_ f: WorldFrame, _ w: WorldContext) -> Bool { false }
+            func encode(_ pass: WorldPass, _ e: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ world: WorldContext) {}
+            func bind(_ encoder: any MTLRenderCommandEncoder) {}
+        }
+        final class LateDeferred: WorldPart {
+            var release: CheckedContinuation<Void, Never>?
+            func build(_ gpu: WorldGPU) async throws {
+                await withCheckedContinuation { release = $0 }
+            }
+            func prepare(_ f: WorldFrame, _ w: WorldContext) -> Bool { false }
+            func encode(_ pass: WorldPass, _ e: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ world: WorldContext) {}
+        }
+
+        let device = try #require(MTLCreateSystemDefaultDevice())
+        let queue = try #require(device.makeCommandQueue())
+        let r = try #require(WorldRenderer(device: device, feed: TileFeed(folder: FileManager.default.temporaryDirectory.appending(path: "first-hold-\(UUID())"))))
+        r.fades = false
+        r.keepsUp = false
+        var covered = false, ourNames = false
+        r.covering = { covered = $0 }
+        r.naming = { ourNames = $0 }
+
+        let late = LateDeferred()
+        r.add(FirstGround())
+        r.add(late)
+
+        for _ in 0..<2000 where !(r.isFirstBuilt && late.release != nil) { try await Task.sleep(for: .milliseconds(2)) }
+        #expect(r.isFirstBuilt && !r.isBuilt)
+
+        let camera = MapCamera(middle: CLLocationCoordinate2D(latitude: 46.948, longitude: 7.447), zoom: 15, pitch: 50, bearing: 0, size: CGSize(width: 400, height: 800))
+        func step() async throws {
+            for _ in 0..<3 {
+                let cmd = try #require(queue.makeCommandBuffer())
+                r.prepare(camera, cmd, pixels: SIMD2(400, 800))
+                cmd.commit()
+            }
+            await withCheckedContinuation { done in DispatchQueue.main.async { done.resume() } }
+        }
+
+        try await step()
+        #expect(r.blend == 1, "first-picture part lets the 3D world come in")
+        #expect(!ourNames && !covered, "flat map names and underlay must stay while deferred parts are still building")
+
+        late.release?.resume()
+        for _ in 0..<2000 where !r.isBuilt { try await Task.sleep(for: .milliseconds(2)) }
+        try await step()
+        #expect(r.isBuilt && r.blend == 1)
+        #expect(ourNames && covered, "once all parts are built, our names and covering change over")
+    }
+
     /// MUST #1: a part whose `isFirst` flips after its initial read (both true->false and false->true, e.g. `LinePart`
     /// when journey lines arrive or clear between `add`, split, and `build`) must not wedge `firstBuilding` or block the world.
     @Test func flippingIsFirstStillBuildsWorld() async throws {
