@@ -79,7 +79,8 @@ jobs:
         with: { path: made }
       - run: |
           for i in made/*/; do b=$(basename $i); [ -f $i/$b.passed ] || continue; cp $i/$b.slm ios/Santiago/Resources/Landmarks/; cp $i/$b.passed ios/scripts/landmarks/passed/$b.txt; done
-          cd ios/scripts/landmarks && python -c "import make; make.index()" && cd ../../.. && git diff --stat && git diff ios/Santiago/Resources/Landmarks/landmarks.json | cut -c1-900
+          cp ios/Santiago/Resources/Landmarks/landmarks.json /tmp/before.json
+          cd ios/scripts/landmarks && python -c "import make; make.index()" && python ../../../.github/endsteps.py /tmp/before.json ../../Santiago/Resources/Landmarks/landmarks.json && cd ../../.. && git diff --stat && git diff ios/Santiago/Resources/Landmarks/landmarks.json | cut -c1-900
           mkdir -p out && cp ios/Santiago/Resources/Landmarks/landmarks.json out/
       - uses: actions/upload-artifact@v4
         with: { name: joined-index, path: out, retention-days: 5 }

@@ -38,7 +38,9 @@ def build(b):
         m.dam(b, FEET[1] - 0.05, DOOR[0], LEFT, RIGHT, lambda s: under(s) + 0.02, CUT)
         m.arcade(b, [DOOR], DOOR[0] - 0.1, DOOR[1] + 0.1, LEFT, RIGHT, lambda s: under(s) + 0.02, CUT, n=(10, 6, 4), ends=True)
         if b.lod == 2: m.dam(b, DOOR[1], end[1] - 0.05, LEFT, RIGHT, lambda s: under(s) + 0.02, CUT)
-        else: pierced(b, m, DOOR[1], end[1] - 0.05, lambda s: under(s) + 0.02)
+        else:
+            pierced(b, m, DOOR[1], end[1] - 0.05, lambda s: under(s) + 0.02)
+            rim = lambda s: z(end[1]) - 0.08 + 0.05 * (s - end[1]); m.run(b, [end[1] - 0.06, 91.6, 93.3], lambda s: [(3.4, 1404.6), (4.4, 1404.6), (4.4, rim(s)), (3.4, rim(s))], CUT)   # (the wall goes on beside the footpath, which comes up there)
     q = m.along(1); y = q.z; low = lambda s: y(s) - 0.4; s0, s1 = q.s0, q.s1
     with b.part('old deck'):
         q.deck(b, 3.55, 3.0, 0.45, STONE, kerb=(0.8, 0.45), only=(1,), between='paving')
