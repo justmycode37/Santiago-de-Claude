@@ -96,7 +96,7 @@ symbols on a card's ground, as places are; the open one is in the accent.
   an hour each; or, off, about the one area whose lifts were asked for by a tap in Ski day (`allow`), and only Ski day shows that answer.
   Requests carry nothing of the traveller.
 - `SiteFiles`: the areas come from the web app's site, one file at a time. A copy under a day old is used as it is, an older one when
-  the site does not answer.
+  the site does not answer. What could not be read without a network is asked for again once that is back, and when the app comes to the front (`SportStore.readAgain`).
 
 ## Ski day
 
