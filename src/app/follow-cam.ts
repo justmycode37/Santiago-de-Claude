@@ -8,6 +8,7 @@ import { clamp, distM } from '../geo.ts';
 import { tripHere, tripLive } from './tracking.ts';
 import { angDiff } from '../compass.ts';
 import { flagKey } from '../store.ts';
+import { TRIP } from '../shell/trip-seam.ts';
 
 interface Aim { center: maplibregl.LngLat; bearing: number; zoom: number; pitch: number; ox: number; oy: number }
 const ZOOM_WALK = 17.6, ZOOM_RIDE = 14, PITCH = 45, TILT_SLOP = 16, EVERY = 250, DOT_AT = 0.7;
@@ -17,8 +18,11 @@ const S = {
   lastMove: 0, bearing: null as number | null, zoomBias: 0, pinching: false, flat: FLAT_KEY.get(),
   tiltFrom: 0, tilting: false, tiltTo: null as number | null, aim: null as Aim | null,
 };
-const tilt = () => (S.flat ? 0 : PITCH), setFollowFlat = (v: boolean) => ((S.flat = v), FLAT_KEY.set(v));
-const flatEase = () => map.easeTo({ bearing: 0, pitch: 0, duration: 500 });
+/** In the new look a map in 3D stays in 3D: the pitch it had as the following began, which it goes back to. */
+let kept = 0, keptUntil = 0;
+export const restPitch = () => (!TRIP.look ? 0 : S.state !== 'off' || performance.now() < keptUntil ? kept : map.getPitch());
+const tilt = () => (S.flat && kept < PITCH / 2 ? 0 : PITCH), setFollowFlat = (v: boolean) => ((S.flat = v), FLAT_KEY.set(v));
+const flatEase = (pitch = 0) => map.easeTo({ bearing: 0, pitch, duration: 500 });
 const stopTimer = () => (clearInterval(S.timer), document.body.classList.remove('following-position'));
 export const followCamOn = () => S.state === 'on' && gpsOn() && tripLive();
 function followZoom(onRide: boolean) {
@@ -51,7 +55,7 @@ function step(force = false) {
     padding: { top: 0, bottom: 0, left: 0, right: 0 }, duration: force ? 700 : 900, easing: (t) => t * (2 - t) });
 }
 export function followCam() {
-  if (S.state === 'off') Object.assign(S, { bearing: null, zoomBias: 0 });
+  if (S.state === 'off') (Object.assign(S, { bearing: null, zoomBias: 0 }), (kept = restPitch()));
   clearInterval(S.timer);
   Object.assign(S, { state: 'on', lastMove: 0, timer: setInterval(() => step(), EVERY) });
   map.touchPitch.enable();
@@ -59,11 +63,12 @@ export function followCam() {
 }
 export const pauseFollowCam = () => (S.state === 'on' && (S.state = 'paused'), stopTimer());
 export function stopFollowCam() {
-  const was = S.state;
+  const was = S.state, pitch = restPitch();
+  if (TRIP.look && was !== 'off') keptUntil = performance.now() + 1000;
   stopTimer();
   Object.assign(S, { state: 'off', tilting: false, tiltTo: null });
   map.touchPitch.disable();
-  if (was !== 'off' && (map.getBearing() || map.getPitch())) flatEase();
+  if (was !== 'off' && (map.getBearing() || map.getPitch())) flatEase(pitch);
 }
 const toggleMapTilt = () => ((layFlat) => (S.state !== 'off' && setFollowFlat(layFlat),
   followCamOn() ? step(true) : map.easeTo({ pitch: layFlat ? 0 : PITCH, duration: 250 })))(map.getPitch() > PITCH / 2);

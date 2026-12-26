@@ -1,0 +1,121 @@
+// The foot of a journey: what to do next as the one filled button, the rest as round ones, and what is seldom needed under •••.
+import { askForCompass, gpsOn } from '../app/location.ts';
+import { fareRow, journeyDescription, journeyForAll, journeyHeadline, shareJourney, shownJourney, startFollowing, ticketLink } from '../app/journey-actions.ts';
+import { jFoot } from '../app/journey-map.ts';
+import { followLayer, joinTrip } from '../app/journey-nav.ts';
+import { fmtTime, isRide } from '../app/journey-steps.ts';
+import { replan } from '../app/live-line.ts';
+import { refreshSave, saveButton } from '../app/saved-places-ui.ts';
+import { h, kBtn, kIcon, setDetent, type KIconName } from '../app/sheet.ts';
+import { canJoin, connBroken, connStart, openJourney, optionCount, rideCancelled, showOptions } from '../app/sheet-content.ts';
+import { journey } from '../app/state.ts';
+import { openVia, setFollowing } from '../app/trip-ends.ts';
+import { KANTE } from '../engine.ts';
+import type { Journey } from '../engine-journey.ts';
+import { SLOTS } from '../extensions/slots.ts';
+import { LAYERS } from '../layers.ts';
+import { nowMs } from '../now.ts';
+import { PRICING_HISTORY } from '../pricing-history.ts';
+import { linkPage, sharedJourneyUrl } from '../shared-journey.ts';
+import { icon } from './icons.ts';
+import { calendarFile } from './trip-calendar.ts';
+import type { TripState } from './trip-seam.ts';
+
+type Item = [Node, string, () => void];
+let shown: { key: string; conn: Journey } | null = null, menu: HTMLElement | null = null, menuBtn: HTMLButtonElement | null = null;
+const menuLayer = LAYERS.kind('trip-menu', { close: () => shutMenu() });
+const round = (cls: string, label: string, name: KIconName, run: () => void) => kBtn('trip-round ' + cls, label, run, kIcon(name, 22));
+const filled = (label: string, run: () => void, ...before: Node[]) => kBtn('trip-go', null, run, ...before, h('span', null, label));
+export const stopTrip = () => (followLayer.isOpen() ? followLayer.close() : setFollowing(false));
+/** The next journey of the list that runs, for one that does not. */
+function nextOne(): Journey | null {
+  const now = nowMs(), list = journey.options?.list ?? [];
+  return list.filter((c) => c !== journey.conn && connStart(c) > now && c.parts.some(isRide) && !rideCancelled(c) && !connBroken(c)).sort((a, b) => connStart(a) - connStart(b))[0] ?? null;
+}
+function saveToCalendar() {
+  const shown = shownJourney(), trip = shown && journeyForAll(shown); // (from the stop, not from where you stand)
+  if (!trip || !journey.conn) return;
+  const start = connStart(journey.conn), end = Math.max(start + 60000, journey.conn.arr * 1000), url = sharedJourneyUrl(linkPage(location.href, window.APP_CONFIG?.appUrl), trip);
+  const file = calendarFile({ title: `${trip.from.title} → ${trip.to.title}`, start, end, place: trip.from.title, notes: `${journeyDescription()}\n${url}`, url, id: `${start}-${end}@santiago`, made: Date.now() });
+  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([file], { type: 'text/calendar' })), download: `${journeyHeadline().slice(0, 13).replace(/\D+/g, '-')}.ics` });
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+}
+const viaName = () => (KANTE.has('via') && !journey.via?.next ? (journey.via ? 'Change the via stop' : 'Add a via stop') : '');
+function items(following: boolean, first: string): Item[] {
+  const via = viaName(), ticket = following && ticketLink(), all: (Item | false | null | '')[] = [
+    !following && first !== 'start' && [icon('locate', 22), 'Start journey', startFollowing],
+    canJoin() && first !== 'join' && [kIcon('join', 22), 'Join this trip', joinTrip],
+    following && [kIcon('refresh', 22), 'Replan', replan],
+    following && via && [icon('plus', 22), via, () => (setDetent('low'), openVia())],
+    following && [kIcon('share', 22), 'Share journey', () => void shareJourney()],
+    ticket && [kIcon('ticket', 22), 'Ticket', () => ticket.click()],
+    !following && [icon('calendar', 22), 'Add to calendar', saveToCalendar],
+  ];
+  const theirs = (SLOTS.render('journey.actions', (action) => action()).flat() as (HTMLElement | null)[]).filter((el) => !!el)
+    .map((el): Item => [el.classList.contains('ar-trip') ? icon('camera', 22) : el.querySelector('svg') ?? icon('right', 22), el.classList.contains('ar-trip') ? 'AR camera' : el.getAttribute('aria-label') || el.textContent || '', () => el.click()]);
+  return [...all.filter((x): x is Item => !!x), ...theirs];
+}
+export function shutMenu() {
+  const had = menu?.contains(document.activeElement);
+  menu?.remove();
+  menu = null;
+  menuBtn?.setAttribute('aria-expanded', 'false');
+  if (had) menuBtn?.focus({ preventScroll: true });
+}
+function openMenu(following: boolean, first: string) {
+  const close = (run: () => void) => () => (menuLayer.close(), run());
+  menu = h('div', 'kj trip-menu look-glass', items(following, first).map(([ic, name, run]) => kBtn('trip-menu-row', null, close(run), ic, h('span', null, name))));
+  menu.id = 'tripMenu';
+  menu.setAttribute('role', 'group');
+  menu.setAttribute('aria-label', 'More journey options');
+  const at = menuBtn!.getBoundingClientRect();
+  Object.assign(menu.style, { right: `${innerWidth - at.right}px`, bottom: `${innerHeight - at.top + 10}px` });
+  menu.addEventListener('keydown', (e) => { if (e.key === 'Escape') (e.stopPropagation(), menuLayer.close()); });
+  document.body.append(menu);
+  menuBtn!.setAttribute('aria-expanded', 'true');
+  menuLayer.open();
+  menu.querySelector('button')?.focus({ preventScroll: true });
+}
+/** What the one filled button does. Following without trouble has none. */
+function firstOf(s: TripState): { kind: string; at?: number; next?: Journey } {
+  if (s.following) return { kind: s.arrived ? 'done' : s.trouble ? 'another' : 'none' };
+  if (s.trouble) return ((next) => (next ? { kind: 'next', at: connStart(next), next } : { kind: optionCount() > 1 ? 'others' : 'another' }))(nextOne());
+  return { kind: journey.shared && canJoin() ? 'join' : 'start' };
+}
+function firstButton(f: ReturnType<typeof firstOf>): HTMLElement | null {
+  switch (f.kind) {
+    case 'done': return filled('Done', stopTrip);
+    case 'another': return filled('Find another way', replan);
+    case 'next': return filled(`Next at ${fmtTime(f.at!)}`, () => openJourney(f.next!));
+    case 'others': return filled('Other journeys', showOptions);
+    case 'join': return filled('Join this trip', joinTrip, kIcon('join', 20));
+    case 'start': return filled('Start', startFollowing);
+    default: return null;
+  }
+}
+export function drawFoot(s: TripState) {
+  const conn = journey.conn;
+  if (!conn || journey.list) return;
+  const f = firstOf(s), key = [s.following, f.kind, f.at, gpsOn(), SLOTS.version, viaName(), canJoin(), PRICING_HISTORY.keeping()].join('|');
+  if (shown?.key === key && shown.conn === conn && jFoot.firstElementChild?.classList.contains('trip-foot')) return refreshSave();
+  const had = jFoot.contains(document.activeElement), wasMenu = menu && shown?.conn === conn;
+  if (!wasMenu && menu) menuLayer.close();
+  shown = { key, conn };
+  menuBtn = round('trip-dots', 'More journey options', 'more', () => (menu ? menuLayer.close() : openMenu(s.following, f.kind)));
+  for (const [k, v] of [['aria-expanded', String(!!menu)], ['aria-controls', 'tripMenu']]) menuBtn.setAttribute(k, v);
+  const first = firstButton(f);
+  if (s.following) {
+    const end = f.kind === 'done' ? null : kBtn('trip-soft', 'Stop following the trip', stopTrip, 'End');
+    const back = f.kind === 'none' && gpsOn() ? kBtn('trip-soft trip-back', 'Back to where you are', () => (void askForCompass(false), startFollowing()), icon('locate', 19), h('span', null, 'Recenter')) : null;
+    jFoot.replaceChildren(h('div', 'trip-foot', end, first, back, menuBtn));
+  } else {
+    const link = ticketLink(), fare = fareRow(!!link), save = saveButton();
+    if (link) (link.className = 'trip-round ticket', link.replaceChildren(kIcon('ticket', 22)));
+    if (save) (save.classList.replace('round-btn', 'trip-round'), save.classList.add('save'));
+    jFoot.replaceChildren(...(fare ? [h('div', 'trip-fare', fare.row, fare.form)] : []),
+      h('div', 'trip-foot', first, link, round('share', 'Share journey', 'share', () => void shareJourney()), save, menuBtn));
+  }
+  if (had && !jFoot.contains(document.activeElement)) jFoot.querySelector<HTMLElement>('.trip-foot button')?.focus({ preventScroll: true });
+}
+export const startFoot = (redraw: () => void) => PRICING_HISTORY.onChange(() => ((shown = null), redraw()));

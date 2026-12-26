@@ -32,7 +32,8 @@ import { focusOn } from '../announce.ts';
 import { redrawRoute, renderLive } from './live-line.ts';
 import { vehStop, vehUpdate } from './live-vehicles.ts';
 import { onboardState, optionCount, refreshList, renderSheet } from './sheet-content.ts';
-import { followCamOn, pauseFollowCam } from './follow-cam.ts';
+import { TRIP } from '../shell/trip-seam.ts';
+import { followCamOn, pauseFollowCam, restPitch } from './follow-cam.ts';
 import { closeLine, followsRide, stopFollowing, toggleRide, vehicleFollowing } from './vehicle-follow.ts';
 import { barTargets } from '../geom2d.ts';
 import { entriesNoted, joinPlanned, journeyShown, planOpened, restoreDropped, restored, restoring, stepLayer, tripLayer, tripOpened } from './journey-nav.ts';
@@ -458,11 +459,11 @@ export function mapPadding() {
   const hgt = window.innerHeight, top = Math.max(56, topUiBottom()) + 40;
   const covered = bodyCls.contains('journey-mode') ? Math.max(0, hgt - sheet.y) : placeView.covered;
   const bottom = Math.max(40, Math.min(covered + 64, hgt - top - 76)), side = window.innerWidth >= 700 && (covered || placeView.side) ? mapSpace.sheet : mapSpace.side;
-  return { top, bottom: Math.max(side > 48 ? 40 : bottom, mapBarSpace() + 12, mapSpace.foot), left: side, right: 48 };
+  return { top, bottom: Math.max(side > 48 ? 40 : bottom, mapBarSpace() + 12, mapSpace.foot), left: side + (TRIP.look?.still() ? 36 : 0), right: 48 };
 }
 const FLIGHT_ZOOMS = 3, LOOK_THERE_MS = 500, NEAR_PX = 28, CLEAR_PX = 16;
 const boundsOf = (coords: LngLat[]) => coords.reduce((bb, c) => bb.extend(c), new maplibregl.LngLatBounds(coords[0], coords[0]));
-const fitOptions = (maxZoom: number) => ({ padding: mapPadding(), absolutePadding: true, maxZoom, bearing: 0, pitch: 0 });
+const fitOptions = (maxZoom: number) => ({ padding: mapPadding(), absolutePadding: true, maxZoom, bearing: 0, pitch: restPitch() });
 export function fitCoords(coords: LngLat[], maxZoom = 17) {
   if (!coords.length) return;
   const box = boundsOf(coords), options = fitOptions(maxZoom), zoom = map.cameraForBounds?.(box, options)?.zoom ?? map.getZoom();

@@ -20,6 +20,7 @@ import { KANTE_LIVE, type KanteRunOrWait } from '../live.ts';
 import { SETTINGS } from '../settings.ts';
 import type { JourneyRide } from '../engine-journey.ts';
 import { ll, type StopCall } from '../kante-api.ts';
+import { TRIP } from '../shell/trip-seam.ts';
 
 type LiveLinePart = string | HTMLElement | null;
 type LiveLine = { kind: 'off' | 'gps' | 'est'; parts: LiveLinePart[]; replan?: boolean; rest?: string;
@@ -29,6 +30,10 @@ const gps = (parts: LiveLinePart[], extra?: Partial<LiveLine>): LiveLine => ({ k
 const est = (parts: LiveLinePart[]): LiveLine => ({ kind: 'est', parts });
 const place = (name: string) => Object.assign(h('span', 'stop-name', name), { translate: false });
 const guide = (title: string | LiveLinePart[], ...detail: LiveLinePart[]) => [h('span', 'guide-title', title), h('span', 'guide-detail', detail)];
+/** The same for the new look, in lines: what to do, where and with what, when, and what else to know. */
+const steer = (title: string | LiveLinePart[], row: LiveLinePart[], meta: LiveLinePart[], ...below: LiveLinePart[]) => [h('span', 'guide-title', title),
+  ...([['trip-row', row], ['trip-meta', meta]] as const).flatMap(([cls, l]) => (l.some(Boolean) ? [h('span', cls, l)] : [])), ...below.filter(Boolean).map((p) => h('span', 'trip-below', p))];
+const strong = (text: string | null) => (text ? h('b', null, text) : null);
 const lateTag = (m: number) => (m >= 2 ? kDelay(m) : '');
 const boardingSign = (r: JourneyRideStep, q = quayOf(r, 'dep')) => (q?.label ? [q.word, q.label, q.sectors].filter(Boolean).join(' ') : null);
 const boardIn = (r: JourneyRideStep, before: string, after: string, s = boardingSign(r)): LiveLinePart[] =>
@@ -64,9 +69,13 @@ function boardingDestination(r: JourneyRideStep) {
   const split = trainSplit(r.s.legs);
   return split ? h('span', null, 'Board the section for ', place(split.destination)) : place(r.s.headsign);
 }
+const boardingTo = (r: JourneyRideStep) => (trainSplit(r.s.legs) ? boardingDestination(r) : h('span', null, 'to ', place(r.s.headsign)));
+const platMove = (r: JourneyRideStep, q = quayOf(r, 'dep')) => (q?.planned ? h('b', 'plat-move', `${q.word} ${q.planned} → ${q.label}`) : null);
 function boarding(r: JourneyRideStep, now: number, distance?: number, cue?: HTMLElement | null, grade?: HillCue | null) {
   const waiting = distance == null || distance < 30, sign = boardingSign(r), far = distance != null && distance > 400;
   const to = far || !sign ? place(stopName(r.s.from)) : sign, hill = !waiting && grade;
+  if (TRIP.look) return steer(hill || [waiting ? null : 'Walk to ', to], [waiting ? null : strong(fmtDist(distance)), hill ? to : null, far ? sign : null, kBadge(r.s.line, 'lg'), boardingTo(r)],
+    [strong(leaves(r.t0!, now, r.s)), lateTag(lateMin(r.s.from, 'dep'))], platMove(r), waiting ? null : cue ?? null);
   return guide(hill || [waiting ? null : 'Walk to ', to], waiting ? null : fmtDist(distance), hill ? to : null, far ? sign : null,
     kBadge(r.s.line, 'lg'), boardingDestination(r), leaves(r.t0!, now, r.s), ...depTail(r), waiting ? null : cue ?? null);
 }
@@ -76,8 +85,11 @@ function onRide(st: JourneyRideStep, ahead: StopCall[], kind: 'gps' | 'est', fol
   const label = (name: string) => rideStopLabel(stopName(st.s.from), dest, name), late = lateTag(lateMin(st.s.to, 'arr'));
   const to = following ? place(label(dest)) : h('b', 'stop-name', dest), next = n > 1 ? ahead[0] : null;
   const change = journey.steps[idx + 1], transfer = change?.type === 'change' && change.nextRide && end ? change.nextRide : null;
-  const parts = following
-    ? guide(['Get off at ', to], kBadge(j, 'lg'), n === 1 ? 'Next stop' : n > 1 ? `${n} stops` : null, at ? h('span', 'guide-arrival', at) : null, late,
+  const parts = following && TRIP.look
+    ? steer(['Get off at ', to], [kBadge(j, 'lg')], [strong(n === 1 ? 'Next stop' : n > 1 ? `${n} stops` : null), at || null, late, kind === 'est' ? h('span', null, 'Timetable') : null],
+      end ? busCue(st, change, true) : null, transfer ? h('span', 'guide-next', 'Change to ', kBadge(transfer.s.line), boardingSign(transfer) || place(stopName(transfer.s.from)), fmtTime(transfer.t0)) : null,
+      next ? h('span', 'guide-next', 'Next stop', ' ', place(label(stopName(next)))) : null)
+    : following ? guide(['Get off at ', to], kBadge(j, 'lg'), n === 1 ? 'Next stop' : n > 1 ? `${n} stops` : null, at ? h('span', 'guide-arrival', at) : null, late,
       kind === 'est' ? 'Timetable' : null, end ? busCue(st, change, true) : null, next ? h('span', 'guide-next', 'Next stop', place(label(stopName(next)))) : null,
       transfer ? h('span', 'guide-next', 'Change to ', kBadge(transfer.s.line), boardingSign(transfer) || place(stopName(transfer.s.from)), fmtTime(transfer.t0)) : null)
     : end ? [kBadge(j), n === 1 ? ' Next stop: ' : ' Get off at ', to, n === 1 ? ' · get off' : null] : [kBadge(j), ' Get off at ', to, ` · ${n} stops · ${at}`, late];
@@ -120,6 +132,7 @@ export function liveParts(now: number, following = false): LiveLine | null {
       else if (t.kmIn >= 0.012 && t.kmIn <= 0.035 && continuingStraight(w0, t.kmIn * 1000, recentFixList(), Date.now())) cue = h('span', 'guide-exit', 'Continue straight');
     }
     if (st.final || !r) return gps(((dest) => (!following ? [`${fmtDist(left)} to `, dest]
+      : TRIP.look ? steer(grade || ['Walk to ', dest], [strong(fmtDist(left)), grade ? h('span', null, 'to ', dest) : null], [], cue)
       : grade ? guide(grade, h('span', null, fmtDist(left), ' to ', dest)) : guide(['Walk to ', dest], fmtDist(left), cue)))(st.toName ? place(st.toName) : 'your destination'));
     const where = h('span', null, boardIn(r, left < 30 ? 'At ' : `${fmtDist(left)} to `, ' ·')), hr = left >= 30 ? hurry(left, r, now, st.reroute?.sPerM, stayS) : null;
     return gps(following ? boarding(r, now, left, cue, grade) : [h('span', 'live-lead', where, kBadge(r.s.line)), ` ${leaves(r.t0!, now, r.s)}`, ...depTail(r)],
@@ -132,6 +145,8 @@ export function liveParts(now: number, following = false): LiveLine | null {
     const walk = steps.find((st) => st.type !== 'ride' && st.type !== 'arrive' && st.t0 != null && st.t0 <= now && st.t1 != null && now < st.t1);
     if (walk && (walk.via === 'to' || !r)) return est(guide(['Walk to ',
       walk.via === 'to' ? place(walk.toName) : journey.dest ? place(journey.dest.title) : 'your destination'], 'Timetable'));
+    if (r && TRIP.look) return est(steer([walk ? 'Walk to ' : null, place(stopName(r.s.from))], [strong(boardingSign(r)), kBadge(r.s.line, 'lg'), boardingTo(r)],
+      [strong(leaves(r.t0!, now, r.s)), lateTag(lateMin(r.s.from, 'dep')), h('span', null, 'Timetable')], platMove(r)));
     if (r) return est(guide([walk ? 'Walk to ' : null, place(stopName(r.s.from))], boardingSign(r), kBadge(r.s.line, 'lg'),
       boardingDestination(r), fmtTime(r.t0), ...depTail(r), 'Timetable'));
   }

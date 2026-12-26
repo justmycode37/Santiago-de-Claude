@@ -5,7 +5,7 @@ import { setFollowing } from './trip-ends.ts';
 import { jBody, jFoot, jHandle, jHead, journeyEl, refreshRouteHighlight } from './journey-map.ts';
 import { dayLabel, fmtTime, journeyEnd, journeyStart, lineLabel, planMs, stopName, stopUic, isOnboard, isRide, viaStep, type JourneyRideStep } from './journey-steps.ts';
 import { journeyProgress, type TimedPlace } from './tracking.ts';
-import { followCam, pauseFollowCam } from './follow-cam.ts';
+import { followCam, pauseFollowCam, restPitch } from './follow-cam.ts';
 import { stopFollowing } from './vehicle-follow.ts';
 import { cap, platformOf, platformWord } from './live-vehicles.ts';
 import { categoryMode } from '../line-colors.ts';
@@ -28,7 +28,7 @@ export type { WalkFacts } from './journey-notes.ts';
 
 const HEAD_SEL = 'h1, h2, [role="heading"], .jhead-times b', FARE_API = 'https://transport.opendata.ch/v1/';
 const rideSteps = () => journey.steps.filter((st): st is JourneyRideStep => st.type === 'ride');
-const flyClose = (center: LngLat) => map.flyTo({ center, zoom: 18.5, bearing: 0, pitch: 0, padding: mapPadding(), duration: 700 });
+const flyClose = (center: LngLat) => map.flyTo({ center, zoom: 18.5, bearing: 0, pitch: restPitch(), padding: mapPadding(), duration: 700 });
 const callIso = (c: StopCall, arr?: boolean, t = arr ? c.aimedArr ?? c.arr : c.aimedDep ?? c.dep) => (Number.isFinite(t) ? new Date(t! * 1000).toISOString() : null);
 function scrollActiveStep() {
   const row = jBody.querySelector<HTMLElement>('.steps .step.active'), sc = sheetDetent === 'full' ? journeyEl : jBody;
@@ -116,7 +116,7 @@ export function shownJourney(): SharedJourney | null {
     options: journey.sharedBySender || journey.options?.request.body.options || KanteJourney.options(), ...(journey.via && { via: journey.via }) } : null;
 }
 /** The journey on show for a link: not from where you are but from the stop it boards at, a minute before (and to the stop, likewise), unless its via is on that walk. */
-function journeyForAll(s: SharedJourney): SharedJourney {
+export function journeyForAll(s: SharedJourney): SharedJourney {
   const rides = rideSteps(), first = rides[0], last = rides.at(-1), vias = viasOf(s.via), at = (v?: JourneyVia) => (v ? viaStep(journey.steps, v.kanteId, viasOf(v).length)?.i : undefined);
   const v0 = at(vias[0]), v1 = at(vias.at(-1));
   const stop = (c: StopCall | undefined, viaThere: boolean) =>
