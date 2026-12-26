@@ -554,16 +554,17 @@ struct TunnelTests {
         var slots: [TileKey: LandSlot] = [:], tree = LandTree(), key = b.sheet.key
         slots[key] = LandSlot(b.sheet, steps: .init(), place: 99, born: 0)
         let roots = LandGrid.bounds(LandTree.first)
-        for y in roots.y { for x in roots.x { let k = TileKey(LandTree.first, x, y); slots[k] = LandSlot(try LandTests.sheet(k) { _, _ in f.sea }, steps: .init(), place: slots.count, born: 0) } }
+        for y in roots.y { for x in roots.x { let k = TileKey(LandTree.first, x, y); slots[k] = LandSlot(try LandTests.sheet(k, high: 3000) { _, _ in f.sea }, steps: .init(), place: slots.count, born: 0) } }
         while Int(key.level) > LandTree.first + 1 { key = LandGrid.parent(key); slots[key] = LandSlot(try LandTests.sheet(key, high: 3000) { _, _ in f.sea }, steps: .init(), place: slots.count, born: 0) }
-        let camera = MapCamera(middle: f.place, zoom: 17, pitch: 0, bearing: 0, size: CGSize(width: 402, height: 874)), end = Int(b.mesh.parts[16].first + b.mesh.parts[16].count)
+        let camera = MapCamera(middle: f.place, zoom: 16.5, pitch: 0, bearing: 0, size: CGSize(width: 402, height: 874)), end = Int(b.mesh.parts[16].first + b.mesh.parts[16].count)
         var asked: Set<TileKey> = []
         func runs(_ isOpen: Bool) -> [Range<Int>] {
             tree.choose(WorldFrame(camera, anchor: LocalFrame(f.place), shift: f.sea, rise: 1, time: 100), error: 1, slots: slots, empty: []) { asked.insert($0); return isOpen }
             return tree.runs.filter { $0.place == 99 }.map { $0.first..<$0.first + $0.count }
         }
-        #expect(runs(false) == [0..<end], "closed: \(runs(false)) of \(end)")
-        #expect(runs(true) == [0..<b.mesh.drawn, Int(b.mesh.parts[16].first)..<end], "open: \(runs(true)), up to \(b.mesh.drawn)")
+        let closed = runs(false), open = runs(true), skirt = Int(b.mesh.parts[16].first)
+        #expect(closed == [0..<end], "closed: \(closed) of \(end)")
+        #expect(open == [0..<b.mesh.drawn, skirt..<end], "open: \(open), up to \(b.mesh.drawn)")
         #expect(asked == [b.sheet.key], "only a tile with an opening is asked for")
     }
 
@@ -658,7 +659,7 @@ struct TunnelTests {
         #expect(try await isPainted(-1.5, nil, places) == [true, true, true, false])
         #expect(try await isPainted(-1.5, tunnels, places) == [true, true, false, false])
         // (what ends there and comes from the other side is another way)
-        let wall = try #require(TunnelGround(tunnels, in: tile).walls(on: key, 4096).first), at = SIMD2<Int32>(wall.at.rounded())
+        let wall = try #require(TunnelGround(tunnels, in: tile).walls(on: key, 4096).first), at = SIMD2<Int32>(wall.at.rounded(.toNearestOrEven))
         #expect(wall.ends(at, from: at &+ SIMD2(0, 40)) && wall.ends(at &+ SIMD2(0, 10), from: at &+ SIMD2(3, 60)))
         #expect(!wall.ends(at, from: at &- SIMD2(0, 40)) && !wall.ends(at, from: at &+ SIMD2(40, 0)) && !wall.ends(at &+ SIMD2(0, 40), from: at &+ SIMD2(0, 90)) && !wall.ends(at &+ SIMD2(30, 0), from: at &+ SIMD2(30, 40)))
     }

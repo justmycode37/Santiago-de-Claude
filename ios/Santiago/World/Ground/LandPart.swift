@@ -54,13 +54,17 @@ final class LandPart: WorldPart, WorldGround {
     var heights: WorldHeights { WorldHeights { [slots = store.slots] in LandStore.height(at: $0, slots) } }
     func off(at p: CLLocationCoordinate2D) -> Double? { store.off(at: p) }
 
+    var isFirst: Bool { true }
+
     func build(_ gpu: WorldGPU) async throws {
         self.gpu = gpu
         async let indexWarm: ()? = WorldIndex.app?.warm()
         async let gpuVersion = LandStore.resolvedGPUVersion()
         async let styleHashes = GroundMaker.resolvedStyleHashes()
+        let library = try await gpu.library(GroundShader.source + LandShader.source)
+        async let program = gpu.pipeline(library, "landVertex", "landFragment")
         try picture.build(gpu)
-        pipeline = try await gpu.pipeline(try await gpu.library(GroundShader.source + LandShader.source), "landVertex", "landFragment")
+        pipeline = try await program
         _ = await indexWarm
         landGPUVersion = await gpuVersion
         picture.configure(styleHashes: await styleHashes)
