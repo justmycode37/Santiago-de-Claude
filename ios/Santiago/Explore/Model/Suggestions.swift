@@ -83,8 +83,20 @@ nonisolated struct Suggestion: Identifiable, Hashable, Sendable {
     var isAsked = false
     /// Not where its hours have to be looked up first.
     var isSure: Bool { if case .check = why { false } else { true } }
-    /// The day it is for, where that is not today.
+    /// The morning it is for, where that was another day as it was chosen. (Over midnight tomorrow's becomes today's: ask `otherDay`.)
     var day: Date?
+    /// The day it is for, as long as that is not today.
+    func otherDay(_ now: Date) -> Date? { day.flatMap { SwissTime.calendar.isDate($0, inSameDayAs: now) ? nil : $0 } }
+
+    /// What "Directions" asks: the very journey that was promised, or once that has left, from now on; else what the promise was asked with.
+    func directions(now: Date) -> JourneyTimeQuery {
+        if case .takes(_, _, let mode, let leave)? = travel {
+            if let leave { return travel?.isGone(now) == true ? JourneyTimeQuery() : JourneyTimeQuery(date: leave) }
+            // (a ride without its time is one that has left: `withoutTime`)
+            if mode != nil { return JourneyTimeQuery() }
+        }
+        return query(leaving: day.flatMap { $0 > now ? $0 : nil }, now: now)
+    }
 
     /// What to ask the engine: to be there as it begins or opens, else to leave at `start` (nil: now).
     func query(leaving start: Date?, now: Date) -> JourneyTimeQuery {
@@ -132,8 +144,13 @@ nonisolated struct ExploreQuestion: Sendable {
     var kept: [String] = []
     /// Not these.
     var without: Set<String> = []
+    /// No day trip beside one of these: they are suggested already.
+    var beside: [SportPoint] = []
     /// These kinds after the others: they were suggested for the day before.
     var last: Set<Suggestion.Kind> = []
+    /// The day trips that have a photo (everything else has at least an example); nil: that does not matter. Only those, or with `isPlain` only the others.
+    var pictured: Set<String>?
+    var isPlain = false
 
     /// At most so many, and so many of one kind (where there is no other kind, more).
     static let most = 4, mostOfAKind = 2, mostOfOneKind = 4
@@ -150,7 +167,7 @@ nonisolated struct ExploreQuestion: Sendable {
 
     /// The best of each kind; second ones only where the other kinds have nothing.
     func choose(_ count: Int = most) -> [Suggestion] {
-        let byKind = order.filter(kinds.contains).map(candidates).filter { !$0.isEmpty }
+        let byKind = order.filter { kinds.contains($0) && (!isPlain || $0 == .trip) }.map(candidates).filter { !$0.isEmpty }
         var chosen: [Suggestion] = []
         for turn in 0..<(byKind.count > 1 ? Self.mostOfAKind : Self.mostOfOneKind) {
             for list in byKind where chosen.count < count && list.indices.contains(turn) { chosen.append(list[turn]) }
@@ -273,16 +290,21 @@ nonisolated struct ExploreQuestion: Sendable {
 
     // MARK: Snow and trails
 
-    /// In the season, while the lifts run for two hours yet; a large area is worth a longer way.
+    /// A large ski area is worth a longer way: so many minutes at most …
+    static func longestWay(toSkiAt lifts: Int) -> Int { lifts >= 12 ? 150 : lifts >= 5 ? 90 : 45 }
+    /// … and how good it is, its size against the way (the less the better).
+    static func skiScore(lifts: Int, minutes: Int) -> Double { Double(minutes) - 3 * Double(min(lifts, 20)) }
+
+    /// In the season, while the lifts run for two hours yet.
     private var skiing: [Suggestion] {
         guard SportTrip.isSkiSeason(now) else { return [] }
         return ranked(data.ski.compactMap { a in
             // (one drag lift is a village's own)
             guard a.lifts >= 2, let door = a.door, openLifts[a.id] != 0 else { return nil }
-            var f = found(.ski, a.id, a.name, door, limit: a.lifts >= 12 ? 150 : a.lifts >= 5 ? 90 : 45) { arrival in
+            var f = found(.ski, a.id, a.name, door, limit: Self.longestWay(toSkiAt: a.lifts)) { arrival in
                 SportTrip.areLiftHours(arrival + 2 * 3600) || arrival < clock(8, 30) ? .lifts(open: openLifts[a.id], all: a.lifts) : nil
             }
-            f?.score -= 3 * Double(min(a.lifts, 20))
+            if let there = f?.minutes { f?.score = Self.skiScore(lifts: a.lifts, minutes: there) }
             return f
         })
     }
@@ -317,7 +339,7 @@ nonisolated struct ExploreQuestion: Sendable {
         var seen = Set<String>()
         let ends = Dictionary(fit.map { ("hike:" + $0.id, [$0.from, $0.to].sorted().joined(separator: "|")) }, uniquingKeysWith: { a, _ in a })
         return ofTheDay(fit, at: \.start) { h in
-            found(.hike, h.id, h.title, h.start, limit: min(90, max(30, h.minutes))) { arrival in
+            found(.hike, h.id, h.invitation, h.start, limit: min(90, max(30, h.minutes))) { arrival in
                 isLight(from: arrival, for: h.minutes + 30, at: h.start).map { .hike(minutes: h.minutes, light: $0.set) }
             }
         }.filter { s in
@@ -363,7 +385,9 @@ nonisolated struct ExploreQuestion: Sendable {
 
     /// The nearest few of each sort, of which the day picks: one with a door, one in the open, and so on, those of the same sort again only after all others.
     private var visits: [Suggestion] {
-        let all = Dictionary(grouping: data.trips.filter { !isBarrierFree || $0.wheelchair == "yes" }, by: Sort.init)
+        let all = Dictionary(grouping: data.trips.filter { t in
+            (!isBarrierFree || t.wheelchair == "yes") && pictured.map { $0.contains("trip:\(t.id)") != isPlain } ?? true && !beside.contains { SportGeo.distM($0, t.at) < Self.besideM }
+        }, by: Sort.init)
         let near = all.mapValues { these in
             ofTheDay(these, of: max(3, Self.pool / all.count), at: \.at) { t in
                 km(t.at) < (t.isOutside ? Self.sightKm : Self.tripKm) ? nil

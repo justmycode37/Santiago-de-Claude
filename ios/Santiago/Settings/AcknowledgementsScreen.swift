@@ -22,6 +22,8 @@ struct AcknowledgementsScreen: View {
 struct AcknowledgementScreen: View {
     let item: Acknowledgement
     @State private var licence: [LicenceText.Paragraph] = []
+    /// The photos of Explore, each with whose it is.
+    @State private var photos: [ExplorePhotos.Credit] = []
 
     var body: some View {
         GroupedList {
@@ -36,6 +38,27 @@ struct AcknowledgementScreen: View {
                 }
                 .accessibilityElement(children: .combine)
                 ForEach(item.pages) { page in Link(destination: page.url) { Text(verbatim: page.title) } }
+            }
+            if !photos.isEmpty {
+                Section("Photos in Explore") {
+                    ForEach(photos) { p in
+                        // (two links in one row: each its own, not the row's)
+                        VStack(alignment: .leading, spacing: 0) {
+                            Link(destination: p.page) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(verbatim: p.title).foregroundStyle(.primary)
+                                    Text(verbatim: p.author).font(.subheadline).foregroundStyle(.secondary)
+                                }
+                                .multilineTextAlignment(.leading).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
+                            }
+                            if let terms = p.terms {
+                                Link(destination: terms) { Text(verbatim: p.licence).font(.subheadline).frame(minHeight: 44).contentShape(Rectangle()) }
+                            } else { Text(verbatim: p.licence).font(.subheadline).foregroundStyle(.secondary) }
+                        }
+                        .buttonStyle(.borderless)
+                        .accessibilityHint("Opens in the browser")
+                    }
+                }
             }
             if !licence.isEmpty {
                 Section {
@@ -59,6 +82,10 @@ struct AcknowledgementScreen: View {
         .navigationTitle(Text(verbatim: item.name))
         .navigationBarTitleDisplayMode(.inline)
         .task {
+            if item.name == Acknowledgement.photos {
+                await ExploreGallery.shared.load()
+                photos = ExploreGallery.shared.photos.credits
+            }
             guard let text = item.text else { return }
             licence = text.load() + (item.exception.map { [.init(text: $0)] } ?? [])
         }

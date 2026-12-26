@@ -24,6 +24,9 @@ struct Acknowledgement: Identifiable {
     var exception: String?
     let pages: [Page]
     var id: String { name }
+
+    /// Where the photos of Explore are listed.
+    static let photos = "Wikimedia Commons"
 }
 
 /// A licence whose text the app has with it, as its publisher wrote it.
@@ -99,8 +102,9 @@ extension Acknowledgement {
               use: "Whether ski lifts are open.",
               notice: "infosnow via LiftRadar", licence: "Creative Commons Attribution 4.0",
               pages: [page("liftradar.eu", "https://liftradar.eu/"), page("CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/")]),
-        .init(name: "Wikimedia Commons",
-              use: "Photos of places and stops. The page of each photo there names its author and licence.",
+        .init(name: photos,
+              use: "Photos of places and stops. The page of each photo there names its author and licence. Those of Explore are listed below.",
+              change: "Cut to size and made smaller, darker where words stand on them, and some blurred towards their lower edge.",
               notice: "Wikimedia Commons",
               pages: [page("commons.wikimedia.org", "https://commons.wikimedia.org/")]),
         .init(name: "Panoramax",

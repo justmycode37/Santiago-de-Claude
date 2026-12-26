@@ -292,6 +292,18 @@ final class OutdoorsSkiDayStoreTests: XCTestCase {
         XCTAssertEqual(world.homesEnded, 0)
     }
 
+    /// From what Explore suggests for Saturday: that day, before the page is there and once it is.
+    func testForAnotherDay() async {
+        world.day = "2027-01-16"
+        let s = store()
+        s.be(on: Self.at("00:00", "2027-01-16"))
+        s.open()
+        await s.settled()
+        XCTAssertEqual(s.at, Self.at("09:00", "2027-01-16"))
+        XCTAssertEqual(world.planned.map(\.date), Array(repeating: Self.at("09:00", "2027-01-16"), count: Self.stations.count), "once, for that day")
+        XCTAssertEqual(s.phase, .ready)
+    }
+
     // MARK: What is missing
 
     func testWithoutAnswers() async {

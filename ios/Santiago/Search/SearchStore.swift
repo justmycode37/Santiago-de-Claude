@@ -40,6 +40,8 @@ final class SearchStore {
     @ObservationIgnored var tripBefore: AppPage?
     /// The hiking add-on is on: "Hikes" is a category.
     var offersHikes = false
+    /// The ski add-on is on: "Ski day" is one too.
+    var offersSkiDay = false
     /// The spot was tapped, and what stands there is being looked up.
     var isNamingSpot = false
     @ObservationIgnored var spotTask: Task<Void, Never>?
@@ -113,6 +115,7 @@ final class SearchStore {
         history.whenCleared = { [weak self] in
             self?.closeNotice() // (its "Undo" may be of what is erased now)
             PlaceImages.forget()
+            ExploreGallery.shared.forget()
             NowKept.forget()
             OutsideMemory.clear()
         }
@@ -194,7 +197,7 @@ final class SearchStore {
 
     func setQuery(_ text: String) {
         query = text
-        typedCategory = typed.isEmpty ? nil : SearchCategories.forText(typed, events: hasEvents(), hiking: offersHikes)
+        typedCategory = typed.isEmpty ? nil : SearchCategories.forText(typed, events: hasEvents(), hiking: offersHikes, skiing: offersSkiDay)
         session.type(text)
         lookForLines()
     }
@@ -432,12 +435,16 @@ final class SearchStore {
         return true
     }
 
-    /// Plans the trip there from where you are, now or `leaving` then, whatever was planned before: also where the same trip is on show from earlier.
-    func planFromHere(to place: AppPlace, leaving: Date? = nil) {
+    /// Plans the trip there from where you are, now or `leaving` then.
+    func planFromHere(to place: AppPlace, leaving: Date? = nil) { planFromHere(to: place, at: leaving.map { .picked(arriveBy: false, $0) }) }
+
+    /// Plans the trip there from where you are, whatever was planned before: also where the same trip is on show from earlier.
+    /// - Parameter query: the time that was said beside it (a suggestion of Explore, the last way home); nil is now
+    func planFromHere(to place: AppPlace, at query: JourneyTimeQuery?) {
         guard let app else { return }
         ends?.startAfresh()
         plan(to: place)
-        if let leaving { app.journeys.query = .picked(arriveBy: false, leaving) }
+        if let query { app.journeys.query = query }
         app.journeys.plan()
         // (a rough start has its own note above the journeys)
         if app.location.location != nil, !app.location.isCurrent { flash(String(localized: "Where you are now is not known yet. Once it is, the trip is planned again.")) }

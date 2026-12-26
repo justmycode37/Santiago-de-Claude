@@ -11,7 +11,14 @@ struct ExplorePage: View {
     @Environment(SearchStore.self) private var search
     @Environment(\.scenePhase) private var scene
     @Environment(\.accessibilityReduceMotion) private var still
-    @ScaledMetric(relativeTo: .headline) private var tileWidth = 132.0
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.displayScale) private var scale
+    @Environment(\.photoZoom) private var zoom
+    @Environment(\.layoutDirection) private var direction
+    /// The photos that lie under the clock now, by where they are on the page.
+    @State private var underClock = UnderClock()
+    @State private var notesHeight: CGFloat = 0
+    private let gallery = ExploreGallery.shared
     #if DEBUG
     @State private var store = ExploreScenes.standIn == nil ? ExploreStore() : ExploreStore { ExploreData() }
     #else
@@ -19,57 +26,100 @@ struct ExplorePage: View {
     #endif
 
     var body: some View {
-        PageFrame("Explore") {
-            VStack(alignment: .leading, spacing: 28) {
-                today
-                tiles
-                later
-                if store.today.contains(where: { $0.kind != .event }) || !store.later.isEmpty { OutdoorAttribution(text: ExploreText.attribution) }
+        GeometryReader { g in
+            let safe = g.safeAreaInsets, whole = CGSize(width: g.size.width, height: g.size.height + safe.top + safe.bottom), now = AppClock.now
+            let picks = gallery.picks(for: store.cover + store.more + store.later, now: now, without: Set(tileKinds.compactMap { tilePhoto($0, now)?.file }))
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    ExploreCover(list: store.cover, picks: picks, opening: opening(now), data: store.data, lack: store.lack, isTodayOver: store.isTodayOver, size: CGSize(width: whole.width, height: coverHeight(whole)),
+                                 clock: safe.top, foot: typeSize.isAccessibilitySize ? foot : 0, softEnd: softEnd(whole), isShown: isShown, looksAt: { store.inFront = $0 }) { app.open(.suggestion($0)) }
+                        .modifier(MeetsClock(name: "cover", list: underClock, softEnd: softEnd(whole)))
+                    notes.padding(.horizontal, 20).onGeometryChange(for: CGFloat.self) { $0.size.height.rounded() } action: { notesHeight = $0 }
+                    tiles(now).padding(.top, notesHeight > 0 ? 16 : -Self.overlap)
+                    // (a plain ground needs less room than a photo)
+                    shelf("More ideas near you", store.more, picks, whole, height: 280, name: "more").padding(.top, 44)
+                    shelf(store.isLaterWeekend ? "For the weekend" : "Good for tomorrow", store.later, picks, whole, height: 400, name: "later").padding(.top, 44)
+                    sources.padding(.horizontal, 20).padding(.top, 28)
+                }
+                .padding(.top, -safe.top)
+                .padding(.bottom, 24)
             }
-            .padding(.bottom, 24)
+            .sceneScroll()
+            .softEdges()
+            .modifier(TopEdge(list: underClock))
+            .scrollEdgeEffectHidden(true, for: .bottom)
+            .safeAreaBar(edge: .bottom, spacing: 0) { BarRoom(height: foot - app.footInset) }
+            .overlay(alignment: .bottom) { FootShade(strip: app.stripHeight) }
+            .task(id: whole) { await gallery.warm(CGSize(width: whole.width, height: coverHeight(whole)), scale: scale) }
         }
-        .onChange(of: isShown) { if !isShown { store.leave() } }
+        .onChange(of: isShown) { if isShown { gallery.retry() } else { store.leave() } }
         .task(id: watch) { await keepUpToDate() }
         .task(id: [isShown, app.location.isAuthorized]) { if isShown { await app.location.keepFixGood(for: "explore") } }
     }
 
-    // MARK: Good for today
+    // MARK: Heights
 
-    private var today: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            if !store.today.isEmpty {
-                group("Good for today", store.today)
-            } else if store.isReady {
-                Text("Nothing more near you today. The lists below have more.").foregroundStyle(.secondary).wholeText()
-            }
-            if store.isReady { notes }
-        }
-        .animation(still ? nil : .smooth, value: store.today)
+    /// So much of the first tile looks in at rest, and so far it comes up into the cover's soft end, which is the page there already.
+    private static let peek: CGFloat = 72, overlap: CGFloat = 28
+    /// Up to the top of the strip.
+    private var foot: CGFloat { ShellSize.tabs + ShellSize.gap + app.stripHeight }
+
+    /// So high that at rest the strip lies over the first tile alone, whose name one reads above it. With very large text the words need all of the
+    /// screen: the cover fills it, and the strip lies over the photo below them.
+    private func coverHeight(_ screen: CGSize) -> CGFloat {
+        typeSize.isAccessibilitySize ? screen.height : max(300, screen.height - foot - Self.peek + (notesHeight > 0 ? -notesHeight - 16 : Self.overlap))
     }
 
-    @ViewBuilder private var later: some View {
-        if !store.later.isEmpty {
-            group(store.isLaterWeekend ? "For the weekend" : "Good for tomorrow", store.later).animation(still ? nil : .smooth, value: store.later)
-        }
-    }
+    /// The cover's last points, in which it goes over into the page.
+    private func softEnd(_ screen: CGSize) -> CGFloat { min(124, max(84, coverHeight(screen) * 0.17)) }
 
-    private func group(_ title: LocalizedStringKey, _ list: [Suggestion]) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.subheadline).foregroundStyle(.secondary).accessibilityAddTraits(.isHeader)
-            // (by its place in the list: another one comes into the same row)
-            ForEach(Array(list.enumerated()), id: \.offset) { _, s in
-                if s.isAsked {
-                    SuggestionRow(suggestion: s).redacted(reason: .placeholder)
-                        .accessibilityLabel("Loading…").accessibilityHidden(s.id != list.first(where: \.isAsked)?.id)
-                } else {
-                    Button { open(s) } label: { SuggestionRow(suggestion: s) }.buttonStyle(.row)
+    private func opening(_ now: Date) -> ExplorePhoto? { gallery.photos.ofKind(ExploreGallery.opening(now), now, missing: gallery.shelf.missing) }
+
+    // MARK: Further down
+
+    /// What has no photo, and the days to come: cards beside each other.
+    @ViewBuilder private func shelf(_ title: LocalizedStringKey, _ list: [Suggestion], _ picks: [String: ExplorePhotos.Pick], _ screen: CGSize, height: CGFloat, name: String) -> some View {
+        if !list.isEmpty {
+            let isLarge = typeSize.isAccessibilitySize, size = CGSize(width: isLarge ? screen.width - 40 : min(300, screen.width - 72), height: isLarge ? 520 : height)
+            VStack(alignment: .leading, spacing: 14) {
+                Text(title).font(.title.bold()).padding(.horizontal, 20).accessibilityAddTraits(.isHeader)
+                ScrollView(.horizontal) {
+                    HStack(spacing: 12) {
+                        ForEach(list) { s in
+                            // (the same place on both days is two cards)
+                            ExploreCard(suggestion: s, pick: picks[s.id], data: store.data, room: size.height - 36, margins: EdgeInsets(top: 18, leading: 18, bottom: 18, trailing: 18)) { app.open(.suggestion($0)) }
+                                .frame(width: size.width, height: size.height)
+                                .clipShape(.rect(cornerRadius: 30, style: .continuous))
+                                .modifier(ZoomSource(id: s.id, zoom: zoom, corner: 30))
+                        }
+                    }
+                    .scrollTargetLayout()
                 }
+                .contentMargins(.horizontal, 20, for: .scrollContent)
+                .scrollTargetBehavior(.viewAligned)
+                .scrollIndicators(.hidden)
+                .modifier(MeetsClock(name: name, list: underClock))
             }
+            .animation(still ? nil : .smooth, value: list)
         }
     }
 
-    @ViewBuilder private var notes: some View {
-        if store.isUnanswered, !(store.today + store.later).isEmpty {
+    /// Where the suggestions come from, and whose the photos are.
+    private var sources: some View {
+        let kinds = Set((store.cover + store.more + store.later).map(\.kind))
+        return VStack(alignment: .leading, spacing: 4) {
+            if !kinds.subtracting([.event, .hike]).isEmpty { OutdoorAttribution(text: ExploreText.attribution) }
+            if kinds.contains(.hike) { OutdoorAttribution(text: Wanderland.attribution) }
+            PhotoCredits()
+        }
+    }
+
+    private var notes: some View {
+        VStack(alignment: .leading, spacing: 8) { if store.isReady { noteLines } }.padding(.top, store.isReady && (store.isUnanswered || store.isAroundMap) ? 16 : 0)
+    }
+
+    @ViewBuilder private var noteLines: some View {
+        if store.isUnanswered, !(store.cover + store.more + store.later).isEmpty {
             Group {
                 if app.journeys.isOnline {
                     Label("How long it takes could not be updated.", systemImage: "exclamationmark.triangle")
@@ -92,32 +142,42 @@ struct ExplorePage: View {
         }
     }
 
-    private func open(_ s: Suggestion) {
-        switch s.kind {
-        case .event: app.open(.event(s.key))
-        case .ski: app.open(.outdoor(.area(.ski, s.key)))
-        case .bike: app.open(.outdoor(.area(.mtb, s.key)))
-        case .hike: app.open(.outdoor(.hike("s:" + s.key)))
-        case .trip: if let t = store.data.trips.first(where: { $0.id == s.key }) { app.open(.place(t.place)) }
-        }
-    }
-
     // MARK: The tiles
 
     /// Bikes in place of skis while there is no snow.
     private var tileKinds: [ExploreTile] { [SportTrip.isSkiSeason(AppClock.now) ? .skiing : .biking, .hiking, .events, .trips] }
 
-    /// Two beside each other as long as "Mountainbike" has room on one line, also on the smallest iPhone.
-    private var tiles: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: tileWidth), spacing: 12)], spacing: 12) {
-            ForEach(tileKinds) { t in
-                let isOff = t.addon.map { !addons.isEnabled($0) } ?? false
-                Button {
-                    if isOff, let addon = t.addon { app.openSettings(at: .addon(addon)) } else { app.open(t.route) }
-                } label: { TileLabel(tile: t, isOff: isOff) }
-                    .buttonStyle(PressFade())
+    /// The season's over the whole width, two beside each other (below each other with very large text), and one wide again.
+    private func tiles(_ now: Date) -> some View {
+        let kinds = tileKinds
+        return VStack(spacing: 12) {
+            tile(kinds[0], now, height: 236)
+            if typeSize.isAccessibilitySize {
+                ForEach(kinds[1...]) { tile($0, now, height: 200) }
+            } else {
+                HStack(spacing: 12) { ForEach(kinds[1...2]) { tile($0, now, height: 210) } }
+                tile(kinds[3], now, height: 210)
             }
         }
+        .padding(.horizontal, 20)
+    }
+
+    /// Another one than the page opens with, where there are more; the suggestions have others again.
+    private func tilePhoto(_ t: ExploreTile, _ now: Date) -> ExplorePhoto? {
+        gallery.photos.ofTile(t.photoKind, now, isTitleLeft: direction == .leftToRight, without: Set([opening(now)?.file].compactMap(\.self)), missing: gallery.shelf.missing)
+    }
+
+    private func tile(_ t: ExploreTile, _ now: Date, height: CGFloat) -> some View {
+        Button {
+            // (it is free and in the app already: who wants to go skiing need not get anything first)
+            if let addon = t.addon, !addons.isEnabled(addon) { addons.install(addon) }
+            app.open(t.route)
+        } label: {
+            TileLabel(tile: t, photo: tilePhoto(t, now), isFirst: t == tileKinds[0])
+                .frame(height: height)
+        }
+        .buttonStyle(PressFade())
+        .modifier(MeetsClock(name: t.rawValue, list: underClock))
     }
 
     // MARK: Up to date
@@ -169,7 +229,9 @@ struct ExplorePage: View {
     /// Now and every minute: things begin and close, and one moves on.
     private func keepUpToDate() async {
         guard isShown else { return }
+        store.turnDay(AppClock.now)
         await events.load()
+        await gallery.load() // (which have a photo decides who comes on the cover)
         #if DEBUG
         if ExploreScenes.isWaiting { store.patience = .seconds(3600) }
         #endif
@@ -183,91 +245,76 @@ struct ExplorePage: View {
             var kinds: Set<Suggestion.Kind> = [.trip]
             for (addon, kind) in [(Addon.events, Suggestion.Kind.event), (.ski, .ski), (.mtb, .bike), (.hiking, .hike)] where addons.isEnabled(addon) { kinds.insert(kind) }
             let c = ExploreStore.Circumstances(here: SportPoint(here ?? app.map.center), isPosition: here != nil, kinds: kinds, isBarrierFree: isBarrierFree, tags: Set(settings.settings.eventTags),
-                                               events: kinds.contains(.event) ? events.visible(for: settings.settings, now: now) : [], options: options)
+                                               events: kinds.contains(.event) ? events.visible(for: settings.settings, now: now) : [], options: options,
+                                               pictured: { day in gallery.photos.pictured(store.data.trips, day, shelf: gallery.shelf, isOnline: app.journeys.takesPhotos) })
             await store.update(c, now: now, openLifts: openLifts, ask: ask)
+            #if DEBUG
+            if let i = ExploreScenes.opens, store.cover.indices.contains(i) { ExploreScenes.opens = nil; app.open(.suggestion(store.cover[i])); return }
+            #endif
             try? await Task.sleep(for: .seconds(60))
         }
     }
 }
 
-/// A suggestion: a symbol, the name (a long one on two lines) over what it is and how long the way is, and at the end when to leave.
-private struct SuggestionRow: View {
-    let suggestion: Suggestion
-    @Environment(\.dynamicTypeSize) private var typeSize
-    @ScaledMetric(relativeTo: .body) private var width = 28.0
+/// The photos that lie under the clock now. (Read only by what changes with it: the page itself would be made anew in the middle of a scroll.)
+@Observable
+private final class UnderClock {
+    @ObservationIgnored var names: Set<String> = ["cover"] { didSet { if names.isEmpty != oldValue.isEmpty { change() } } }
+    private(set) var isOn = true
+    @ObservationIgnored private var leaving: Task<Void, Never>?
+
+    /// White at once; dark again only where the page stays without a photo there. (Between two of them the clock and the menu's button would
+    /// change and change back within a few points: a flicker, and frames lost for it.)
+    private func change() {
+        leaving?.cancel()
+        guard names.isEmpty else {
+            if !isOn { isOn = true }
+            return
+        }
+        leaving = Task {
+            try? await Task.sleep(for: .milliseconds(180))
+            if !Task.isCancelled, names.isEmpty, isOn { isOn = false }
+        }
+    }
+}
+
+/// Says while a photo lies under the clock. (Those of two tiles meet in the middle of the gap between them.)
+private struct MeetsClock: ViewModifier {
+    let name: String
+    let list: UnderClock
+    /// Its last points are the page's colour already, and the clock is dark again.
+    var softEnd: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        content
+            .onGeometryChange(for: Bool.self) { [softEnd] in let f = $0.frame(in: .global); return f.minY < 43 && f.maxY - softEnd * 0.6 > 29 } action: { if $0 { list.names.insert(name) } else { list.names.remove(name) } }
+            .onDisappear { list.names.remove(name) }
+    }
+}
+
+/// The system's soft edge at the top, but not over a photo: it goes on under the clock.
+private struct TopEdge: ViewModifier {
+    let list: UnderClock
+    @Environment(AppModel.self) private var app
+
+    func body(content: Content) -> some View {
+        content.scrollEdgeEffectHidden(list.isOn, for: .top).onChange(of: list.isOn, initial: true) { app.photoTop.page = list.isOn }
+    }
+}
+
+/// The page's own colour at the foot, more of it than the system has there: over dark photos its edge turns grey, and the strip and the
+/// tabs with it.
+struct FootShade: View {
+    let strip: CGFloat
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        HStack(spacing: 14) {
-            if !typeSize.isAccessibilitySize {
-                Image(systemName: suggestion.symbol).font(.title3).foregroundStyle(.primary).frame(width: width)
-            }
-            if isLarge {
-                VStack(alignment: .leading, spacing: 2) {
-                    name
-                    Group {
-                        if !facts.isEmpty { PartsText(facts) }
-                        Parts([way, leave.map { [$0.word, $0.time].compactMap(\.self).joined(separator: " ") }])
-                    }
-                    .modifier(Grey())
-                }
-                .multilineTextAlignment(.leading)
-            } else {
-                HStack(alignment: .firstTextBaseline, spacing: 12) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        name.lineLimit(2).multilineTextAlignment(.leading)
-                        Group {
-                            if suggestion.kind == .event {
-                                HStack(alignment: .firstTextBaseline, spacing: 0) {
-                                    Text(line: facts).lineLimit(1) // (a long venue is cut, not the time it takes)
-                                    if let way { Text(line: facts.isEmpty ? way : " · \(way)").lineLimit(1).fixedSize() }
-                                }
-                            } else {
-                                Parts([facts, way])
-                            }
-                        }
-                        .contentTransition(.opacity)
-                        .modifier(Grey())
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    if let leave {
-                        VStack(alignment: .trailing, spacing: 3) {
-                            Text(verbatim: leave.word).modifier(Grey())
-                            if let time = leave.time { Text(verbatim: time).fontWeight(.semibold).monospacedDigit().foregroundStyle(.primary) }
-                        }
-                        .fixedSize()
-                    }
-                }
-            }
-        }
-        .padding(.vertical, 8)
-        .frame(minHeight: 62)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: ExploreText.spoken(suggestion, now: AppClock.now)))
-        .accessibilityInputLabels([ExploreText.name(suggestion)])
-    }
-
-    /// The words need the whole width.
-    private var isLarge: Bool { typeSize >= .xxLarge }
-    private var name: some View { Text(verbatim: ExploreText.name(suggestion)).foregroundStyle(.primary) }
-    private var facts: String { NumberUnit.tied(ExploreText.facts(suggestion, now: AppClock.now)) }
-    private var way: String? { ExploreText.way(suggestion).map(NumberUnit.tied) }
-    private var leave: (word: String, time: String?)? { ExploreText.leave(suggestion, now: AppClock.now) }
-
-    /// "Museum · opens 10:00 · 32 min away" on one line; where that has no room each on its own, without a dot at the end.
-    private struct Parts: View {
-        let parts: [String]
-        init(_ parts: [String?]) { self.parts = parts.compactMap(\.self).filter { !$0.isEmpty } }
-
-        var body: some View {
-            ViewThatFits(in: .horizontal) {
-                Text(line: parts.joined(separator: " · ")).lineLimit(1)
-                VStack(alignment: .leading, spacing: 2) { ForEach(parts, id: \.self) { PartsText($0) } }.multilineTextAlignment(.leading)
-            }
-        }
-    }
-
-    private struct Grey: ViewModifier {
-        func body(content: Content) -> some View { content.font(.subheadline).foregroundStyle(.secondary).monospacedDigit() }
+        // (behind all of the strip: half on a photo and half not, it would have two colours)
+        // In the dark it begins lower: the photos keep their light, and the strip's own glass is calm enough on them.
+        let isDark = scheme == .dark, span = EdgeReach.Span(end: ShellSize.tabs + ShellSize.gap + (isDark ? strip * 0.3 : strip + 14), full: ShellSize.tabs * (isDark ? 0.6 : 0.8))
+        LinearGradient(stops: (0...12).map { .init(color: Palette.sheet.opacity(span.share(at: span.end * (1 - Double($0) / 12)) * 0.95), location: Double($0) / 12) }, startPoint: .top, endPoint: .bottom)
+            .frame(height: span.end).frame(maxHeight: .infinity, alignment: .bottom).ignoresSafeArea()
+            .allowsHitTesting(false).accessibilityHidden(true)
     }
 }
 
@@ -297,7 +344,15 @@ enum ExploreTile: String, Identifiable {
         }
     }
 
-    var symbol: String { addon?.symbol ?? Suggestion.Kind.trip.symbol }
+    var photoKind: String {
+        switch self {
+        case .skiing: "ski"
+        case .biking: "mtb"
+        case .hiking: "hike"
+        case .events: "event"
+        case .trips: "trip"
+        }
+    }
 
     var route: SheetRoute {
         switch self {
@@ -312,22 +367,19 @@ enum ExploreTile: String, Identifiable {
 
 private struct TileLabel: View {
     let tile: ExploreTile
-    let isOff: Bool
+    let photo: ExplorePhoto?
+    /// At rest the strip lies over its middle: what one is to see is further up.
+    let isFirst: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text(tile.title).font(.headline).foregroundStyle(.primary).multilineTextAlignment(.leading)
-            Spacer(minLength: 0)
-            HStack(alignment: .lastTextBaseline) {
-                Image(systemName: tile.symbol).font(.title2).foregroundStyle(Palette.accentInk).accessibilityHidden(true)
-                Spacer(minLength: 8)
-                if isOff { Text("Get").font(.subheadline.weight(.medium)).foregroundStyle(.secondary) }
-            }
+        PhotoPoster(photo: photo, edge: .top, meetsClock: true, height: isFirst ? 0.3 : 0.5) {
+            Text(tile.title).font(.title2.bold()).lineLimit(2).minimumScaleFactor(0.7).multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading).goesUnderClock()
+            .foregroundStyle(.white)
+            .dynamicTypeSize(...DynamicTypeSize.accessibility3)
+            .padding(16)
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, minHeight: 104, alignment: .leading)
-        .background(Palette.quiet, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .clipShape(.rect(cornerRadius: 26, style: .continuous))
+        .contentShape(.rect(cornerRadius: 26, style: .continuous))
         .accessibilityElement(children: .combine)
     }
 }
@@ -340,16 +392,6 @@ extension Suggestion.Kind {
         case .bike: Addon.mtb.symbol
         case .hike: Addon.hiking.symbol
         case .trip: "tram"
-        }
-    }
-}
-
-private extension Suggestion {
-    /// A museum and a town look different.
-    var symbol: String {
-        switch why {
-        case .visit(let kind, _, _), .check(let kind), .sight(let kind): ExploreData.Trip.symbol(kind)
-        default: kind.symbol
         }
     }
 }

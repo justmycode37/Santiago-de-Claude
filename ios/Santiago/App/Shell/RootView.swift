@@ -8,14 +8,6 @@ struct RootView: View {
     @Environment(Addons.self) private var addons
 
     private var sheetIsUp: Bool { app.sheetIsUp(search) }
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.accessibilityReduceTransparency) private var isOpaque
-
-    /// (what lies over the page has the clock on its own ground; a sheet pulled all the way up dims the page and leaves the clock on it)
-    private var hasWhiteClock: Bool {
-        scheme == .light && contrast != .increased && !isOpaque && app.isOnPhoto && !app.hasCover(search)
-    }
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -28,11 +20,11 @@ struct RootView: View {
                 .ignoresSafeArea(app.searching ? [] : .all, edges: .bottom) // (from the edge of the screen: right from the first frame on every iPhone)
                 .zIndex(2)
         }
-        .overlay(alignment: .top) { if !app.searching { ShellTop(sheetIsUp: sheetIsUp).modifier(OnPhoto()).ignoresSafeArea(.keyboard) } }
+        .overlay(alignment: .top) { if !app.searching { ShellTop(sheetIsUp: sheetIsUp).modifier(OnPhoto(isTop: true)).ignoresSafeArea(.keyboard) } }
         .animation(.smooth(duration: 0.32), value: app.searching)
         .animation(.smooth(duration: 0.28), value: sheetIsUp)
         .modifier(ShellNotices(isOn: !sheetIsUp))
-        .background { WhiteClock(isOn: hasWhiteClock) }
+        .background { PageClock() }
         .modifier(UnderMenu(menu: app.menu))
         .overlay { SideMenu(menu: app.menu) }
         .gesture(MenuSwipe(menu: app.menu, isAllowed: letsMenuIn))
@@ -65,7 +57,7 @@ struct RootView: View {
         ZStack {
             page(.map) { MapPage() }
             page(.now) { PageStack(page: .now) { NowPage() } }
-            page(.explore) { PageStack(page: .explore) { ExplorePage() } }
+            page(.explore) { PageStack(page: .explore) { ExplorePage() } }.modifier(PhotosOfExplore())
         }
     }
 
@@ -79,6 +71,32 @@ struct RootView: View {
             .animation(.easeOut(duration: 0.16), value: isShown)
             .zIndex(isShown ? 1 : 0) // (what is tapped or read at a point is the front page's, whatever lies behind)
     }
+}
+
+/// When Explore's photos are made and loaded, and when they have to go (`PhotoStage`, `PhotoShelf`).
+private struct PhotosOfExplore: ViewModifier {
+    @Environment(AppModel.self) private var app
+    @Environment(\.scenePhase) private var scene
+    private let gallery = ExploreGallery.shared
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: app.page == .explore && scene != .background, initial: true) { gallery.turn(inFront: $1) }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in gallery.memoryIsShort() }
+            .onChange(of: app.journeys.takesPhotos) { if $1 { gallery.retry() } }
+    }
+}
+
+/// Whether the clock is white. (Of its own: as one scrolls through the photos of Explore it changes, and the frame need not be made anew.)
+private struct PageClock: View {
+    @Environment(AppModel.self) private var app
+    @Environment(SearchStore.self) private var search
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceTransparency) private var isOpaque
+
+    /// (what lies over the page has the clock on its own ground; a sheet pulled all the way up dims the page and leaves the clock on it)
+    var body: some View { WhiteClock(isOn: scheme == .light && app.isTopDark(isSolid: contrast == .increased || isOpaque) && !app.hasCover(search)) }
 }
 
 extension AppModel {

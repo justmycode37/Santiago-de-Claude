@@ -5,19 +5,22 @@ import Observation
 @Observable
 final class ConnectionWatch {
     private(set) var isOnline = true
+    /// Low Data Mode: only what one has asked for, no photos.
+    private(set) var isConstrained = false
     /// Told each time the network is back.
     @ObservationIgnored var cameBack: () -> Void = {}
     @ObservationIgnored private let monitor = NWPathMonitor()
 
     init() {
         monitor.pathUpdateHandler = { [weak self] path in
-            let online = path.status != .unsatisfied
-            Task { @MainActor in self?.changed(online) }
+            let online = path.status != .unsatisfied, constrained = path.isConstrained
+            Task { @MainActor in self?.changed(online, constrained) }
         }
         monitor.start(queue: DispatchQueue(label: "santiago.connection"))
     }
 
-    private func changed(_ online: Bool) {
+    private func changed(_ online: Bool, _ constrained: Bool) {
+        if isConstrained != constrained { isConstrained = constrained }
         let was = isOnline
         if was != online { isOnline = online }
         if online, !was { cameBack() }

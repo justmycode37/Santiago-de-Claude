@@ -251,35 +251,78 @@ final class ExploreTests: XCTestCase {
         XCTAssertTrue((store.today + store.later).allSatisfy { !$0.isAsked })
     }
 
-    /// A poor network: what waits can be read after a while, and no late answer takes it away while the page is in front.
-    func testALateAnswerLeavesTheRow() async {
+    /// A photo over the whole screen promises a journey. Les Prés-d'Orvin stood there with "29 km away": its answer was slower than the four seconds
+    /// a card waits in grey, and said that there is no way.
+    func testACoverNeedsAJourney() async {
         let store = ExploreStore(patience: .seconds(3600)) { [data] in data }
-        var before: [String] = [], isGrey = false
-        store.wait = { _ in while !isGrey { try? await Task.sleep(for: .milliseconds(5)) } } // (over once the grey rows have been seen)
+        var covers: [[String]] = [], isOver = false
+        func look() { if covers.last != store.cover.map(\.id) { covers.append(store.cover.map(\.id)) } }
+        store.wait = { _ in
+            while store.cover.first(where: { $0.id == "trip:t" })?.isAsked != false, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(5)) }
+            isOver = true
+        }
         let ask: ExploreStore.Ask = { s, _, _ in
-            isGrey = isGrey || store.today.contains(where: \.isAsked)
-            while store.today.contains(where: \.isAsked) { try await Task.sleep(for: .milliseconds(5)) }
-            if before.isEmpty { before = store.today.map(\.id) }
+            if ["ski:a", "ski:b"].contains(s.id) {
+                look()
+                while !isOver || store.cover.contains(where: \.isAsked) { try await Task.sleep(for: .milliseconds(5)) }
+                look()
+            }
             return s.id == "ski:a" ? .none : .takes(minutes: s.id == "ski:b" ? 300 : 40, arrival: self.sunday + 2400, by: .train)
         }
         await store.update(circumstances(), now: sunday, ask: ask)
-        XCTAssertTrue(isGrey, "grey at first")
-        XCTAssertEqual(before.count, 3)
-        XCTAssertTrue(before.contains("ski:a") && before.contains("ski:b"), "\(before)")
-        XCTAssertEqual(store.today.map(\.id), before, "no way there, and too long a way: the rows stay")
-        XCTAssertEqual(store.today.filter { $0.travel == nil }.map(\.id).sorted(), ["ski:a", "ski:b"], "without a time")
-        XCTAssertEqual(store.today.first { $0.id == "trip:t" }?.travel?.minutes, 40, "the time is added")
-        // a minute later too, without being asked again
-        await store.update(circumstances(), now: sunday + 60) { s, _, _ in XCTFail(s.id); return .none }
-        XCTAssertEqual(store.today.map(\.id), before)
-        // when one comes back to the page they are gone
-        store.leave()
-        await store.update(circumstances(), now: sunday + 120, ask: ask)
-        XCTAssertFalse(store.today.contains { ["ski:a", "ski:b"].contains($0.id) })
-        XCTAssertTrue(store.today.contains { $0.id == "ski:c" })
+        look()
+        XCTAssertEqual(covers.first?.count, 3, "three cards, grey at first: \(covers)")
+        XCTAssertTrue(covers.contains(["trip:t"]), "a quick answer waits for no slow one, and then the others go: \(covers)")
+        XCTAssertEqual(covers.last, ["trip:t", "ski:c"], "no way there, and too long a one: another one comes, behind")
+        XCTAssertTrue(store.cover.allSatisfy { $0.travel?.minutes == 40 })
+        XCTAssertEqual(Set(store.today.map(\.id)), Set(store.cover.map(\.id)))
     }
 
-    func testClosedLiftsHeardOfLateLeaveTheRow() async {
+    func testTheCover() {
+        func s(_ id: String, _ minutes: Int? = nil, asked: Bool = false) -> Suggestion {
+            .init(id: id, kind: .trip, name: id, why: .sight(kind: "town"), at: bern, km: 1, travel: minutes.map { .takes(minutes: $0, arrival: winter, by: .train) }, isAsked: asked)
+        }
+        func cover(_ list: [Suggestion], _ before: [String] = [], front: String? = nil, readable: Set<String> = []) -> [String] { ExploreStore.cover(list, before: before, inFront: front, readable: readable).map(\.id) }
+        XCTAssertEqual(cover([s("a", asked: true), s("b", 40), s("c")]), ["a", "b", "c"], "still waiting")
+        XCTAssertEqual(cover([s("a"), s("b")]), ["a", "b"], "no network: how far away they are")
+        XCTAssertEqual(cover([s("a"), s("b", 40), s("c")]), ["b"])
+        XCTAssertEqual(cover([s("a"), s("b", 40)], ["a", "b"]), ["b"], "what was grey till now, though it is in front")
+        // a late answer
+        let read: Set = ["a", "b", "c", "d"], before = ["a", "b", "c", "d"]
+        XCTAssertEqual(cover([s("a"), s("b"), s("c"), s("d", 40)], before, front: "b", readable: read), ["a", "b", "d"], "up to the one in front they stay")
+        XCTAssertEqual(cover([s("a"), s("c"), s("d", 40)], before, front: "b", readable: read), ["d"], "no way there: that one goes")
+        XCTAssertEqual(cover([s("a", 40), s("e", 40), s("c", 40), s("d", 40)], before, front: "c", readable: read), ["a", "e", "c", "d"], "each in its place")
+        XCTAssertEqual(cover([s("e", 40), s("d", 40), s("b", 40)], ["b"], readable: ["b"]), ["b", "e", "d"], "new ones behind")
+    }
+
+    /// The days to come, further down: what can be read there stays while the page is in front, with its distance.
+    func testALateAnswerLeavesTheRow() async {
+        let store = ExploreStore(patience: .seconds(3600)) { [data] in data }
+        var wasGrey = false, slow = ""
+        store.wait = { _ in while !wasGrey, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(5)) } } // (over once the grey card has been seen)
+        let takes = ExploreTravel.takes(minutes: 40, arrival: winter + 2400, by: .train)
+        let ask: ExploreStore.Ask = { s, _, q in
+            // (the first one of the weekend)
+            if slow.isEmpty, let date = q.date, date > self.winter + 86400 { slow = s.id }
+            guard s.id == slow else { return takes }
+            wasGrey = wasGrey || store.later.contains(where: \.isAsked)
+            while store.later.contains(where: \.isAsked) { try await Task.sleep(for: .milliseconds(5)) }
+            return .none
+        }
+        await store.update(circumstances(), now: winter, ask: ask)
+        XCTAssertTrue(wasGrey, "grey at first")
+        XCTAssertEqual(store.later.filter { $0.id == slow }.map(\.travel), [nil], "no way there: the row stays, without a time")
+        // a minute later too, without being asked again
+        await store.update(circumstances(), now: winter + 60) { s, _, _ in if s.id == slow { XCTFail(s.id) }; return takes }
+        XCTAssertTrue(store.later.contains { $0.id == slow })
+        // when one comes back to the page it is gone (and the other day, which may try it now, hears it in time)
+        store.leave()
+        store.wait = { _ in while !Task.isCancelled { try? await Task.sleep(for: .milliseconds(5)) } }
+        await store.update(circumstances(), now: winter + 120) { s, _, _ in s.id == slow ? .none : takes }
+        XCTAssertFalse(store.later.contains { $0.id == slow })
+    }
+
+    func testClosedLiftsHeardOfLate() async {
         let store = ExploreStore(patience: .milliseconds(50)) { [data] in data }
         let ask: ExploreStore.Ask = { _, _, q in .takes(minutes: 40, arrival: (q.date ?? self.winter) + 2400, by: .train) }
         let lifts: (String) async -> Int? = { _ in
@@ -287,11 +330,47 @@ final class ExploreTests: XCTestCase {
             return 0
         }
         await store.update(circumstances(kinds: [.ski]), now: winter, openLifts: lifts, ask: ask)
-        XCTAssertEqual(store.today.count, 3)
-        XCTAssertTrue(store.today.allSatisfy { if case .lifts(open: nil, _) = $0.why { true } else { false } }, "nothing says they are open")
-        store.leave()
-        await store.update(circumstances(kinds: [.ski]), now: winter + 60, openLifts: lifts, ask: ask)
-        XCTAssertEqual(store.today, [])
+        XCTAssertEqual(store.today, [], "nobody is sent to lifts that stand still")
+        XCTAssertEqual(store.cover.map(\.id), ["ski:a", "ski:b", "ski:c"], "tomorrow's")
+        XCTAssertTrue(store.cover.allSatisfy { $0.day != nil && ExploreText.note($0) == nil }, "whether they run then nobody knows")
+    }
+
+    /// Whoever leaves the page while the lifts are still asked about: nothing is shown after that.
+    func testNothingComesAfterOneHasLeft() async {
+        let store = ExploreStore(patience: .seconds(3600)) { [data] in data }
+        var isPatienceOver = false, isLeft = false, isWaiting = false
+        store.wait = { _ in
+            isWaiting = true
+            while !isPatienceOver { try? await Task.sleep(for: .milliseconds(5)); if Task.isCancelled { await Task.yield() } }
+        }
+        let page = Task {
+            await store.update(circumstances(kinds: [.ski]), now: winter, openLifts: { _ in while !isLeft { await Task.yield() }; return 3 }) { _, _, _ in .takes(minutes: 40, arrival: self.winter + 2400, by: .train) }
+        }
+        while !isWaiting || !store.today.contains(where: \.isAsked) { try? await Task.sleep(for: .milliseconds(5)) }
+        try? await Task.sleep(for: .milliseconds(50)) // (the journeys are known, the lifts not)
+        page.cancel()
+        let was = store.today
+        isPatienceOver = true
+        try? await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(store.today, was)
+        isLeft = true
+        await page.value
+    }
+
+    /// Left open over night: nothing is "today" any more until it has been chosen anew.
+    func testAnotherDay() async {
+        let store = ExploreStore { [data] in data }
+        store.turnDay(winter)
+        await store.update(circumstances(), now: winter) { _, _, _ in .takes(minutes: 40, arrival: self.winter + 2400, by: .train) }
+        XCTAssertFalse(store.cover.isEmpty)
+        store.turnDay(winter + 3600)
+        XCTAssertFalse(store.cover.isEmpty, "the same day")
+        store.turnDay(winter + 86400)
+        XCTAssertEqual(store.cover + store.today, [])
+        XCTAssertFalse(store.isReady)
+        XCTAssertFalse(store.later.isEmpty, "the weekend is still to come")
+        store.turnDay(winter + 5 * 86400)
+        XCTAssertEqual(store.later, [])
     }
 
     func testRowsKeepTheirPlace() {
@@ -332,8 +411,539 @@ final class ExploreTests: XCTestCase {
         XCTAssertEqual(store.today.first { $0.id == "ski:b" }?.why, .lifts(open: 7, all: 20))
         await store.update(circumstances(), now: at("2027-01-17T18:00"), ask: ask)
         XCTAssertEqual(store.today, [])
-        XCTAssertFalse(store.isLaterWeekend)
-        XCTAssertEqual(Set(store.later.map(\.kind)), [.ski], "Sunday evening: tomorrow's, a Monday with the museum closed")
+        XCTAssertEqual(Set(store.cover.map(\.kind)), [.ski], "Sunday evening: tomorrow's, a Monday with the museum closed")
+        XCTAssertEqual(store.cover.map { ExploreText.when($0.day, now: at("2027-01-17T18:00")) }, ["tomorrow", "tomorrow", "tomorrow"])
+        XCTAssertEqual(store.later, [], "tomorrow's are on the cover already")
+    }
+
+    // MARK: The evening
+
+    /// Enough for four days.
+    private var plenty: ExploreData {
+        var d = data
+        d.trips += (0..<8).map { trip("t\($0)", "Mo-Su 10:00-17:00", km: 14 + Double($0)) }
+        d.ski += (0..<4).map { area("s\($0)", 24, km: 56 + Double($0)) }
+        return d
+    }
+    private func evening(_ events: [CommunityEvent] = []) -> ExploreStore.Circumstances {
+        var c = circumstances(kinds: [.ski, .trip, .event])
+        c.events = events
+        return c
+    }
+    /// 40 minutes, whenever.
+    private func train(_ q: JourneyTimeQuery, _ now: Date) -> ExploreTravel {
+        let there = q.arriveBy ? q.date! : (q.date ?? now) + 2400
+        return .takes(minutes: 40, arrival: there, by: .train, leave: there - 2400)
+    }
+    private func days(_ list: [Suggestion]) -> [Int?] { list.map { $0.day.map { SwissTime.calendar.component(.day, from: $0) } } }
+
+    func testOneLeftForToday() async throws {
+        let store = ExploreStore { [plenty] in plenty }, now = at("2027-01-14T17:30"), concert = try event("e", "14 Jan 2027 · 19:30–22:00", km: 5)
+        var asked: [JourneyTimeQuery] = [], lifts: [String] = []
+        await store.update(evening([concert]), now: now, openLifts: { lifts.append($0); return 0 }) { _, _, q in asked.append(q); return self.train(q, now) }
+        XCTAssertEqual(store.today.map(\.id), ["event:e"])
+        XCTAssertEqual(store.cover.first?.id, "event:e", "today's first")
+        XCTAssertEqual(days(store.cover), [nil, 15, 15, 15])
+        XCTAssertEqual(store.cover.map { ExploreText.kicker($0, now: now) }.prefix(2), ["Event · today", "Skiing · tomorrow"])
+        XCTAssertEqual(ExploreText.promise(store.cover[1], now: now)?.leave, "Leave 08:00")
+        XCTAssertEqual(lifts, [], "which lifts run tomorrow nobody knows")
+        XCTAssertNil(store.lack)
+        XCTAssertEqual(Set(days(store.later)), [16, 17])
+        XCTAssertEqual(Set((store.cover + store.later).map(\.id)).count, store.cover.count + store.later.count, "nothing twice")
+        XCTAssertLessThanOrEqual(asked.count, ExploreStore.mostAsks)
+        // with two left tomorrow can wait
+        let two = ExploreStore { [plenty] in plenty }, other = try event("f", "14 Jan 2027 · 20:00–22:00", km: 4)
+        await two.update(evening([concert, other]), now: now) { _, _, q in self.train(q, now) }
+        XCTAssertEqual(days(two.cover), [nil, nil])
+    }
+
+    func testNothingLeftForToday() async {
+        let store = ExploreStore { [plenty] in plenty }, now = at("2027-01-14T23:50")
+        var asked = 0
+        let ask: ExploreStore.Ask = { _, _, q in
+            asked += 1
+            XCTAssertNil(store.lack, "nobody says there is nothing while tomorrow is being asked about")
+            return self.train(q, now)
+        }
+        await store.update(evening(), now: now, ask: ask)
+        XCTAssertEqual(store.today, [])
+        XCTAssertEqual(days(store.cover), [15, 15, 15, 15])
+        XCTAssertEqual(Set(store.cover.map(\.kind)), [.ski, .trip])
+        XCTAssertTrue(store.cover.allSatisfy { !$0.isAsked && $0.travel?.minutes == 40 })
+        let first = asked
+        await store.update(evening(), now: now + 60, ask: ask)
+        XCTAssertEqual(asked, first)
+
+        // midnight: the same ones, and they are today's
+        let shown = store.cover, later = at("2027-01-15T00:10")
+        store.turnDay(later)
+        XCTAssertEqual(store.cover.map(\.id), shown.map(\.id))
+        XCTAssertEqual(store.today.map(\.id), shown.map(\.id))
+        await store.update(evening(), now: later, ask: ask)
+        XCTAssertEqual(store.cover.map(\.id), shown.map(\.id))
+        XCTAssertEqual(Set(store.cover.map { ExploreText.when($0.day, now: later) }), ["today"])
+        XCTAssertEqual(store.cover.map(\.travel), shown.map(\.travel))
+    }
+
+    /// First seen in the middle of the day after: of what was for "tomorrow" some may be over.
+    func testTomorrowsAreNotShownLateOnTheirDay() async {
+        let store = ExploreStore { [plenty] in plenty }, now = at("2027-01-14T22:00")
+        await store.update(evening(), now: now) { _, _, q in self.train(q, now) }
+        XCTAssertEqual(store.cover.count, 4)
+        store.turnDay(at("2027-01-15T14:00"))
+        XCTAssertEqual(store.cover, [])
+        XCTAssertFalse(store.isReady)
+    }
+
+    func testJustAfterMidnight() async {
+        let store = ExploreStore { [plenty] in plenty }, now = at("2027-01-15T00:10")
+        var asked: [JourneyTimeQuery] = []
+        await store.update(evening(), now: now) { _, _, q in asked.append(q); return self.train(q, now) }
+        XCTAssertEqual(days(store.cover), [nil, nil, nil, nil], "today's, as of the morning")
+        XCTAssertTrue(asked.allSatisfy { $0.date.map { $0 >= at("2027-01-15T07:00") } == true }, "\(asked)")
+    }
+
+    func testTheWeekendAndTheCover() async {
+        func shown(_ s: String) async -> ExploreStore {
+            let store = ExploreStore { [plenty] in plenty }, now = at(s)
+            await store.update(evening(), now: now) { _, _, q in self.train(q, now) }
+            XCTAssertEqual(store.cover.count, 4, s)
+            XCTAssertEqual(Set(store.cover.map(\.id)).intersection(store.later.map(\.id)), [], s)
+            return store
+        }
+        let friday = await shown("2027-01-15T21:00")
+        XCTAssertEqual(days(friday.cover), [16, 16, 16, 16])
+        XCTAssertEqual(days(friday.later), [17, 17, 17], "Saturday is on the cover: Sunday is left")
+        XCTAssertTrue(friday.isLaterWeekend)
+        let saturday = await shown("2027-01-16T21:00")
+        XCTAssertEqual(days(saturday.cover), [17, 17, 17, 17])
+        XCTAssertEqual(saturday.later, [])
+        let sunday = await shown("2027-01-17T21:00")
+        XCTAssertEqual(days(sunday.cover), [18, 18, 18, 18])
+        XCTAssertEqual(sunday.later, [])
+    }
+
+    /// Tomorrow needs an answer; without one the page says that there is nothing more today, and does not change with each new try.
+    func testTheEveningOffline() async throws {
+        let store = ExploreStore { [plenty] in plenty }, now = at("2027-01-16T21:00")
+        var isUp = false, covers: [Int] = []
+        let ask: ExploreStore.Ask = { _, _, q in
+            covers.append(store.cover.count)
+            guard isUp else { throw KanteError(reason: .down) }
+            return self.train(q, now)
+        }
+        await store.update(evening(), now: now, ask: ask)
+        XCTAssertEqual(store.cover, [])
+        XCTAssertEqual(store.lack, .ideas)
+        XCTAssertTrue(store.isUnanswered)
+        XCTAssertEqual(Set(days(store.later)), [17], "further down with how far away it is")
+        covers = []
+        await store.update(evening(), now: now + 60, ask: ask)
+        XCTAssertEqual(Set(covers), [0], "no card that goes again")
+        isUp = true
+        await store.update(evening(), now: now + 120, ask: ask)
+        XCTAssertEqual(days(store.cover), [17, 17, 17, 17])
+        XCTAssertNil(store.lack)
+        XCTAssertEqual(store.later, [])
+
+        // what is left for today is there without an answer, alone
+        let one = ExploreStore { [plenty] in plenty }, concert = try event("e", "16 Jan 2027 · 21:30–23:00", km: 2)
+        await one.update(evening([concert]), now: now) { _, _, _ in throw KanteError(reason: .down) }
+        XCTAssertEqual(one.cover.map(\.id), ["event:e"])
+        XCTAssertNil(one.lack)
+    }
+
+    func testNothingTomorrowEither() async {
+        let store = ExploreStore { [data] in data }, now = at("2027-01-17T21:00")
+        await store.update(circumstances(kinds: [.trip]), now: now) { _, _, q in self.train(q, now) }
+        XCTAssertEqual(store.cover + store.later, [], "the museum is closed on Mondays")
+        XCTAssertEqual(store.lack, .ideas)
+        XCTAssertTrue(store.isTodayOver)
+    }
+
+    /// First seen shortly before eight: what one had to leave for already is not promised.
+    func testTheMorningAfter() async {
+        let store = ExploreStore { [plenty] in plenty }, now = at("2027-01-14T22:00"), morning = at("2027-01-15T07:50")
+        await store.update(evening(), now: now) { s, _, q in
+            guard s.kind == .ski else { return self.train(q, now) }
+            return .takes(minutes: 40, arrival: self.at("2027-01-15T08:00"), by: .train, leave: self.at("2027-01-15T07:20"))
+        }
+        XCTAssertEqual(Set(store.cover.map(\.kind)), [.ski, .trip])
+        store.turnDay(morning)
+        XCTAssertEqual(Set(store.cover.map(\.kind)), [.trip])
+        XCTAssertTrue(store.cover.allSatisfy { $0.travel?.isGone(morning) == false })
+    }
+
+    /// Nobody answers: one round shows that, whatever is still to be asked; then one question each time, and not always the same one.
+    func testNobodyAnswers() async {
+        let store = ExploreStore { [plenty] in plenty }
+        var asked: [String] = []
+        let ask: ExploreStore.Ask = { s, _, _ in asked.append(s.id); throw KanteError(reason: .down) }
+        await store.update(pictured(["t3", "t5"]), now: winter, ask: ask)
+        XCTAssertEqual(asked.count, 2, "\(asked)")
+        for i in 1...2 { await store.update(pictured(["t3", "t5"]), now: winter + 60 * Double(i), ask: ask) }
+        XCTAssertEqual(asked.count, 4, "\(asked)")
+        XCTAssertNotEqual(asked[2], asked[3])
+        // one of them alone holds nothing up
+        let other = ExploreStore { [plenty] in plenty }
+        await other.update(evening(), now: at("2027-01-14T22:00")) { s, _, q in
+            if s.id == "ski:a" { throw KanteError(reason: .down) }
+            return self.train(q, self.winter)
+        }
+        XCTAssertFalse(other.later.isEmpty)
+    }
+
+    /// One of today's never has an answer: the first time it still counts as left, then the evening goes on to tomorrow and the weekend, and stays there.
+    func testOneThatAlwaysFails() async throws {
+        let now = at("2027-01-14T17:30"), events = try [event("e", "14 Jan 2027 · 19:30–22:00", km: 5), event("f", "14 Jan 2027 · 20:00–22:00", km: 4)]
+        func look(_ store: ExploreStore, _ i: Int, fails: @escaping (String, Date?) -> Bool) async {
+            let now = now + Double(i) * 60
+            await store.update(evening(events), now: now) { s, _, q in
+                if fails(s.id, q.date) { throw KanteError(reason: .down) }
+                return self.train(q, now)
+            }
+        }
+        let store = ExploreStore { [plenty] in plenty }
+        await look(store, 0) { id, _ in id == "event:f" }
+        XCTAssertEqual(days(store.cover), [nil])
+        var shown: [String] = []
+        for i in 1...4 {
+            await look(store, i) { id, _ in id == "event:f" }
+            XCTAssertEqual(days(store.cover), [nil, 15, 15, 15], "minute \(i)")
+            XCTAssertEqual(Set(days(store.later)), [16, 17], "minute \(i)")
+            if i > 1 { XCTAssertEqual(store.cover.map(\.id), shown, "minute \(i)") }
+            shown = store.cover.map(\.id)
+        }
+        await look(store, 5) { _, _ in false }
+        XCTAssertEqual(Set(store.cover.map(\.id)), ["event:e", "event:f"], "it has an answer after all")
+
+        // nor do two of them hold anything up, the other one on Saturday
+        let two = ExploreStore { [plenty] in plenty }, saturday = at("2027-01-16T00:00")...at("2027-01-17T00:00")
+        var other: String?
+        for i in 0...5 {
+            await look(two, i) { id, date in
+                if other == nil, date.map(saturday.contains) == true { other = id }
+                return id == "event:f" || id == other
+            }
+            guard i > 1 else { continue }
+            XCTAssertGreaterThan(two.cover.count, 2, "minute \(i)")
+            XCTAssertEqual(Set(days(two.cover).dropFirst()), [15], "minute \(i)")
+        }
+        XCTAssertNotNil(other)
+        XCTAssertEqual(Set(days(two.later)), [16, 17])
+        XCTAssertTrue(two.later.allSatisfy { $0.travel?.minutes != nil || $0.id == other })
+    }
+
+    /// Three of today's have no answer for a moment: today is not over, and no card of tomorrow's comes for a minute.
+    func testAShortFailureInTheMorning() async {
+        let store = ExploreStore { [plenty] in plenty }
+        var isUp = false, answered = 0, seen: [Int?] = []
+        let ask: ExploreStore.Ask = { _, _, q in
+            seen += self.days(store.cover)
+            answered += 1
+            // (tomorrow's would have an answer)
+            guard isUp || answered == 1 || q.date.map({ $0 > self.at("2027-01-15T00:00") }) == true else { throw KanteError(reason: .down) }
+            return self.train(q, self.winter)
+        }
+        await store.update(evening(), now: winter, ask: ask)
+        XCTAssertEqual(days(store.cover), [nil])
+        XCTAssertFalse(store.isTodayOver)
+        isUp = true
+        await store.update(evening(), now: winter + 60, ask: ask)
+        XCTAssertEqual(days(store.cover), [nil, nil, nil, nil])
+        XCTAssertEqual(Set(seen), [nil])
+        XCTAssertEqual(Set(days(store.later)), [16, 17])
+    }
+
+    /// Much of today's turns out to be too far: some questions are left for tomorrow's. Where they do not suffice nobody says that there is nothing.
+    func testTomorrowsShareOfTheQuestions() async {
+        var d = ExploreData()
+        d.trips = (0..<30).map { trip("t\($0)", "Mo-Su 10:00-22:00", km: 14 + Double($0)) }
+        let now = at("2027-01-14T17:30"), store = ExploreStore { [d] in d }
+        var asked: [Bool] = []
+        await store.update(circumstances(kinds: [.trip]), now: now) { _, _, q in
+            let isToday = q.date.map { $0 < self.at("2027-01-15T00:00") } ?? true
+            asked.append(isToday)
+            return isToday ? .none : self.train(q, now)
+        }
+        XCTAssertLessThanOrEqual(asked.count, ExploreStore.mostAsks)
+        XCTAssertGreaterThanOrEqual(asked.filter { !$0 }.count, 3, "\(asked)")
+        XCTAssertFalse(store.cover.contains { $0.day != nil && $0.travel?.minutes == nil })
+
+        let late = at("2027-01-14T23:00"), none = ExploreStore { [d] in d }
+        var lacks: [ExploreStore.Lack?] = []
+        for i in 0..<6 {
+            await none.update(circumstances(kinds: [.trip]), now: late + Double(i) * 60) { _, _, _ in .none }
+            lacks.append(none.lack)
+            XCTAssertEqual(none.cover, [])
+        }
+        XCTAssertNil(lacks[0], "the rest is asked the next time")
+        XCTAssertEqual(lacks.last, .ideas)
+    }
+
+    /// The page is left while tomorrow's are being asked about: nobody comes back to grey cards.
+    func testLeavingInTheEvening() async {
+        let store = ExploreStore { [plenty] in plenty }, now = at("2027-01-14T22:00")
+        let task = Task { await store.update(evening(), now: now) { _, _, _ in try await Task.sleep(for: .seconds(60)); return .none } }
+        while store.cover.isEmpty { await Task.yield() }
+        XCTAssertTrue(store.isTodayOver)
+        XCTAssertTrue(store.cover.allSatisfy { $0.day != nil && $0.travel == nil })
+        task.cancel()
+        store.leave()
+        await task.value
+        XCTAssertEqual(store.cover + store.more, [])
+        XCTAssertNil(store.lack)
+        // the one that was opened stays, without a time too: its photo shrinks back into it
+        for i in 0...1 {
+            let opened = ExploreStore(patience: .zero) { [plenty] in plenty }
+            let task = Task { await opened.update(evening(), now: now) { _, _, _ in try await Task.sleep(for: .seconds(60)); return .none } }
+            while opened.cover.count < 2 { await Task.yield() }
+            XCTAssertTrue(opened.cover.allSatisfy { !$0.isAsked && $0.travel == nil })
+            let id = opened.cover[i].id
+            opened.inFront = i == 0 ? nil : id
+            task.cancel()
+            opened.leave()
+            await task.value
+            XCTAssertEqual(opened.cover.map(\.id), [id])
+        }
+        // those with a time stay
+        await store.update(evening(), now: now + 60) { _, _, q in self.train(q, now) }
+        store.leave()
+        XCTAssertEqual(days(store.cover), [15, 15, 15, 15])
+    }
+
+    /// Something comes up for today: tomorrow's go at once, not only when all is asked.
+    func testTodayComesBack() async throws {
+        let store = ExploreStore { [plenty] in plenty }, now = at("2027-01-14T17:30")
+        await store.update(evening(), now: now) { _, _, q in self.train(q, now) }
+        XCTAssertEqual(days(store.cover), [15, 15, 15, 15])
+        let events = try (0..<3).map { try event("e\($0)", "14 Jan 2027 · 19:30–22:00", km: 5 + Double($0), title: "Concert \($0)") }
+        var seen: [[Int?]] = []
+        await store.update(evening(events), now: now + 60) { _, _, q in seen.append(self.days(store.cover)); return self.train(q, now) }
+        XCTAssertFalse(seen.isEmpty)
+        XCTAssertTrue(seen.allSatisfy { !$0.contains(15) }, "\(seen)")
+        XCTAssertFalse(store.isTodayOver)
+    }
+
+    // MARK: With a photo first
+
+    /// Day trips only, of which these have a photo.
+    private func pictured(_ ids: Set<String>) -> ExploreStore.Circumstances {
+        var c = circumstances(kinds: [.trip])
+        c.pictured = { _ in Set(ids.map { "trip:\($0)" }) }
+        return c
+    }
+
+    func testThoseWithAPhotoAreOnTheCover() async {
+        let store = ExploreStore { [plenty] in plenty }
+        await store.update(pictured(["t3", "t5", "t7"]), now: winter) { _, _, q in self.train(q, self.winter) }
+        XCTAssertEqual(Set(store.cover.map(\.key)), ["t3", "t5", "t7"])
+        XCTAssertEqual(store.more.count, ExploreStore.ofPlain)
+        XCTAssertEqual(days(store.cover + store.more), [nil, nil, nil, nil, nil])
+        XCTAssertEqual(Set((store.cover + store.more + store.later).map(\.id)).count, store.cover.count + store.more.count + store.later.count, "nothing twice")
+        XCTAssertNil(store.lack)
+        // the order among them is the one it would be without the others
+        let alone = question(winter) { [plenty] q in
+            q.kinds = [.trip]
+            q.data.trips = plenty.trips.filter { ["t3", "t5", "t7"].contains($0.id) }
+        }
+        XCTAssertEqual(store.cover.map(\.id), ids(alone))
+        // with two one is enough: no plain card between photos
+        let two = ExploreStore { [plenty] in plenty }
+        await two.update(pictured(["t3", "t5"]), now: winter) { _, _, q in self.train(q, self.winter) }
+        XCTAssertEqual(Set(two.cover.map(\.key)), ["t3", "t5"])
+        XCTAssertEqual(two.more.count, 2)
+        // what one does there always has one
+        let ski = ExploreStore { [plenty] in plenty }
+        var c = pictured([])
+        c.kinds = [.trip, .ski]
+        await ski.update(c, now: winter) { _, _, q in self.train(q, self.winter) }
+        XCTAssertEqual(Set(ski.cover.map(\.kind)), [.ski])
+        XCTAssertEqual(Set(ski.more.map(\.kind)), [.trip])
+    }
+
+    func testASinglePhotoAndNone() async {
+        let one = ExploreStore { [plenty] in plenty }
+        await one.update(pictured(["t5"]), now: winter) { _, _, q in self.train(q, self.winter) }
+        XCTAssertEqual(one.cover.count, 2)
+        XCTAssertEqual(one.cover.first?.key, "t5", "never one without a photo first")
+        XCTAssertEqual(one.more.count, 2)
+        XCTAssertFalse(one.more.contains { $0.id == one.cover.last?.id })
+        let was = one.cover.map(\.id)
+        await one.update(pictured(["t5"]), now: winter + 60) { _, _, q in self.train(q, self.winter) }
+        XCTAssertEqual(one.cover.map(\.id), was)
+
+        let none = ExploreStore { [plenty] in plenty }
+        await none.update(pictured([]), now: winter) { _, _, q in self.train(q, self.winter) }
+        XCTAssertEqual(none.cover, [])
+        XCTAssertEqual(none.more.count, 4)
+        XCTAssertEqual(none.lack, .photos, "the page says where they are, not that there are none")
+    }
+
+    /// Whether there is a photo is decided when a card is put on show.
+    func testAPhotoThatFailsMovesNothing() async {
+        let store = ExploreStore { [plenty] in plenty }
+        func look(_ ids: Set<String>, after s: Double) async -> [[String]] {
+            await store.update(pictured(ids), now: winter + s) { _, _, q in self.train(q, self.winter + s) }
+            return [store.cover.map(\.id), store.more.map(\.id)]
+        }
+        let first = await look(["t3", "t5", "t7"], after: 0), failed = await look(["t5"], after: 60), more = await look(["t0", "t1", "t2", "t3", "t5", "t7"], after: 120)
+        XCTAssertEqual(first[0].count, 3)
+        XCTAssertEqual(failed, first, "their photos did not come")
+        XCTAssertEqual(more[1], first[1], "photos of those further down can be had now")
+        XCTAssertEqual(more[0].prefix(3), first[0].prefix(3))
+        let back = await look(["t5", "t7"], after: 1200)
+        XCTAssertEqual(Set(back[0]), ["trip:t5", "trip:t7"], "one was away for a while")
+    }
+
+    /// At no moment, also not while it is being asked, is anything on the cover twice, too much, or a plain one in grey or beside two photos.
+    private func check(_ store: ExploreStore, _ photos: Set<String>, _ where_: String) {
+        let cover = store.cover, plain = cover.filter { !photos.contains($0.key) }
+        XCTAssertEqual(Set(cover.map(\.id)).count, cover.count, "\(where_): \(cover.map(\.id))")
+        XCTAssertLessThanOrEqual(cover.count, ExploreQuestion.most, where_)
+        XCTAssertEqual(Set(cover.map(\.id)).intersection(store.more.map(\.id)), [], where_)
+        guard let guest = plain.first else { return }
+        XCTAssertEqual(cover.map(\.id), [cover[0].id, guest.id], where_)
+        XCTAssertTrue(!guest.isAsked && guest.travel?.minutes != nil, where_)
+    }
+
+    /// The plain one on the cover has a photo when one comes back after a while: it is there once, as one of those with a photo.
+    func testThePlainOneGetsItsPhoto() async throws {
+        let store = ExploreStore { [plenty] in plenty }
+        func look(_ ids: Set<String>, after s: Double) async {
+            await store.update(pictured(ids), now: winter + s) { _, _, q in self.check(store, ids, "asked after \(s)"); return self.train(q, self.winter + s) }
+            check(store, ids, "after \(s)")
+        }
+        await look(["t5"], after: 0)
+        let guest = try XCTUnwrap(store.cover.last?.key)
+        XCTAssertNotEqual(guest, "t5")
+        let four = Set(["t5", guest] + ["t0", "t1", "t2", "t3", "t4", "t6", "t7"].filter { $0 != guest }.suffix(2))
+        await look(four, after: 400)
+        XCTAssertEqual(Set(store.cover.map(\.key)), four)
+        XCTAssertEqual(store.cover.prefix(1).map(\.key), ["t5"])
+        // and with only itself besides
+        let two = ExploreStore { [plenty] in plenty }
+        for (ids, s) in [(["t5"], 0.0), (["t5", guest], 400)] as [(Set<String>, Double)] {
+            await two.update(pictured(ids), now: winter + s) { _, _, q in self.check(two, ids, "two"); return self.train(q, self.winter + s) }
+        }
+        XCTAssertEqual(two.cover.map(\.key), ["t5", guest])
+    }
+
+    /// Whoever looks at the plain one keeps it while more photos come; over midnight and in another town it is no fifth and no grey one.
+    func testThePlainOneStaysOnlyWhereItBelongs() async {
+        let store = ExploreStore { [plenty] in plenty }, now = at("2027-01-14T22:00"), night = at("2027-01-15T00:10")
+        await store.update(pictured(["t5"]), now: now) { _, _, q in self.check(store, ["t5"], "evening"); return self.train(q, now) }
+        XCTAssertEqual(days(store.cover), [15, 15])
+        let shown = store.cover.map(\.id)
+        store.turnDay(night)
+        XCTAssertEqual(store.cover.map(\.id), shown)
+        check(store, ["t5"], "midnight")
+        // 12 km on all is asked anew
+        var c = pictured(["t5"])
+        c.here = north(12)
+        await store.update(c, now: night + 60) { _, _, q in self.check(store, ["t5"], "elsewhere"); return self.train(q, night) }
+
+        let looked = ExploreStore { [plenty] in plenty }
+        await looked.update(pictured(["t5"]), now: winter) { _, _, q in self.train(q, self.winter) }
+        let guest = looked.cover[1].id
+        looked.inFront = guest
+        let more = Set(["t5"] + ["t0", "t1"].filter { "trip:\($0)" != guest }.prefix(1))
+        await looked.update(pictured(more), now: winter + 400) { _, _, q in self.train(q, self.winter) }
+        XCTAssertEqual(looked.cover.count, 3)
+        XCTAssertEqual(looked.cover.last?.id, guest, "it does not go away under a finger")
+        looked.inFront = nil
+        await looked.update(pictured(more), now: winter + 460) { _, _, q in self.train(q, self.winter) }
+        XCTAssertEqual(Set(looked.cover.map(\.key)), more)
+
+        // and with four photos it is the fourth
+        let full = ExploreStore { [plenty] in plenty }
+        await full.update(pictured(["t5"]), now: winter) { _, _, q in self.train(q, self.winter) }
+        full.inFront = full.cover[1].id
+        let four = Set(["t5"] + ["t0", "t1", "t2", "t3"].filter { "trip:\($0)" != full.inFront }.prefix(3))
+        await full.update(pictured(four), now: winter + 400) { _, _, q in self.train(q, self.winter) }
+        XCTAssertEqual(full.cover.count, 4)
+        XCTAssertEqual(full.cover.last?.id, full.inFront)
+        XCTAssertTrue(four.isSuperset(of: full.cover.prefix(3).map(\.key)))
+        full.inFront = nil
+        await full.update(pictured(four), now: winter + 460) { _, _, q in self.train(q, self.winter) }
+        XCTAssertEqual(Set(full.cover.map(\.key)), four)
+    }
+
+    /// Nothing is left today, and what there is tomorrow has no photo: the page says so of tomorrow, and after midnight of today.
+    func testIdeasForTomorrowWithoutAPhoto() async {
+        let store = ExploreStore { [plenty] in plenty }, now = at("2027-01-14T22:00")
+        XCTAssertFalse(store.isTodayOver, "nobody knows yet")
+        await store.update(pictured([]), now: now) { _, _, q in self.train(q, now) }
+        XCTAssertEqual(store.cover, [])
+        XCTAssertEqual(Set(days(store.more)), [15])
+        XCTAssertEqual(store.lack, .photos)
+        XCTAssertTrue(store.isTodayOver)
+        store.turnDay(at("2027-01-15T00:10"))
+        XCTAssertFalse(store.more.isEmpty)
+        XCTAssertEqual(store.lack, .photos)
+        XCTAssertFalse(store.isTodayOver)
+        let morning = ExploreStore { [plenty] in plenty }
+        await morning.update(pictured([]), now: winter) { _, _, q in self.train(q, self.winter) }
+        XCTAssertEqual(morning.lack, .photos)
+        XCTAssertFalse(morning.isTodayOver)
+    }
+
+    /// A castle with a photo and the museum in it without: one way, one suggestion, today and tomorrow.
+    func testAPlaceWithTwoEntries() async {
+        var d = ExploreData()
+        d.trips = [trip("castle", "Mo-Su 10:00-17:00", km: 14), trip("museum", "Mo-Su 10:00-17:00", km: 14.01), trip("other", "Mo-Su 10:00-17:00", km: 20)]
+        for now in [winter, at("2027-01-14T22:00")] {
+            let store = ExploreStore { [d] in d }
+            await store.update(pictured(["castle"]), now: now) { _, _, q in self.train(q, now) }
+            XCTAssertEqual((store.cover + store.more + store.later).map(\.key), ["castle", "other"], "\(now)")
+        }
+    }
+
+    /// Something plain is left for today: tomorrow's photos are on the cover, and it is further down.
+    func testAPhotoInTheEvening() async {
+        var d = plenty
+        d.trips.append(trip("late", "Mo-Su 10:00-22:00", km: 11))
+        let store = ExploreStore { [d] in d }, now = at("2027-01-14T17:30")
+        await store.update(pictured(["t3", "t5", "t7"]), now: now) { _, _, q in self.train(q, now) }
+        XCTAssertEqual(Set(store.cover.map(\.key)), ["t3", "t5", "t7"])
+        XCTAssertEqual(days(store.cover), [15, 15, 15])
+        XCTAssertEqual(store.more.first?.key, "late")
+        XCTAssertEqual(days(store.more).first, .some(nil))
+        XCTAssertEqual(Set(days(store.more).dropFirst()), [15])
+    }
+
+    /// What is opened belongs to the day it is for.
+    func testTheDayOfASuggestion() {
+        let evening = at("2027-01-14T22:00"), night = at("2027-01-15T00:10"), noon = at("2027-01-15T12:00"), next = at("2027-01-16T00:01"), leave = at("2027-01-15T08:12")
+        var s = Suggestion(id: "ski:a", kind: .ski, name: "A", why: .lifts(open: nil, all: 4), at: bern, km: 50, travel: .takes(minutes: 86, arrival: leave + 5160, by: .train, leave: leave))
+        XCTAssertFalse(ExploreText.isOver(s, opened: evening, now: evening + 3600))
+        XCTAssertTrue(ExploreText.isOver(s, opened: evening, now: night), "today's: \u{201C}today\u{201D} would be yesterday")
+        s.day = at("2027-01-15T08:00")
+        XCTAssertEqual([evening, night, noon, next].map { ExploreText.isOver(s, opened: evening, now: $0) }, [false, false, false, true])
+        XCTAssertEqual([evening, night].map { ExploreText.kicker(s, now: $0) }, ["Skiing · tomorrow", "Skiing · today"])
+        func headline(_ now: Date) -> String? { ExploreText.promise(s, now: now).map { ExploreText.headline($0, of: s, now: now) } }
+        XCTAssertEqual([evening, night].map(headline), ["Tomorrow, Leave 08:12", "Leave 08:12"])
+        XCTAssertEqual(ExploreText.leave(s, now: evening)?.word, "Fri")
+        XCTAssertEqual(ExploreText.leave(s, now: night)?.word, "leave")
+        XCTAssertTrue(ExploreText.spoken(s, now: night).hasSuffix("Leave 08:12"), ExploreText.spoken(s, now: night))
+        // "Directions"
+        XCTAssertEqual([evening, night].map { s.directions(now: $0) }, [JourneyTimeQuery(date: leave), JourneyTimeQuery(date: leave)])
+        XCTAssertEqual(s.directions(now: noon), JourneyTimeQuery(), "that one has left: now")
+        // a museum that opens at ten, and the card was left open over night
+        let visit = Suggestion.Why.visit(kind: "museum", from: "10:00", until: "17:00"), gone = at("2027-01-15T09:30")
+        let museum = Suggestion(id: "trip:m", kind: .trip, name: "M", why: visit, at: bern, km: 20, travel: .takes(minutes: 40, arrival: at("2027-01-15T10:00"), by: .train, leave: at("2027-01-15T09:20")), day: at("2027-01-15T08:00"))
+        XCTAssertEqual(museum.directions(now: gone), JourneyTimeQuery())
+        var timeless = museum
+        timeless.travel = museum.travel?.withoutTime
+        XCTAssertEqual(timeless.directions(now: gone), JourneyTimeQuery())
+        // on foot, before the day begins
+        let walk = Suggestion(id: "trip:w", kind: .trip, name: "W", why: .sight(kind: "park"), at: bern, km: 1, travel: .takes(minutes: 15, arrival: at("2027-01-15T07:15"), by: nil, leave: at("2027-01-15T07:00")))
+        XCTAssertEqual(walk.directions(now: at("2027-01-15T03:00")), JourneyTimeQuery(date: at("2027-01-15T07:00")))
+        s.travel = nil
+        XCTAssertEqual(s.directions(now: evening), JourneyTimeQuery(date: s.day))
+        s.why = .visit(kind: "museum", from: "10:00", until: "17:00")
+        XCTAssertEqual(s.directions(now: evening), JourneyTimeQuery(arriveBy: true, date: at("2027-01-15T10:00")))
+        XCTAssertEqual(s.directions(now: noon), JourneyTimeQuery())
     }
 
     func testTheWeekend() async throws {
@@ -487,6 +1097,16 @@ final class ExploreTests: XCTestCase {
     }
 
     /// A winter's and a summer's morning in four towns: something to suggest, varied, and quick to find.
+    func testRealHikesHaveANameToLookForwardTo() {
+        let hikes = Self.real.hikes
+        XCTAssertGreaterThan(hikes.count { $0.isWhole }, 100)
+        XCTAssertGreaterThan(hikes.count { !$0.isWhole }, 100)
+        for h in hikes {
+            XCTAssertFalse(h.invitation.isEmpty, h.id)
+            if !h.isWhole, !h.isRound, h.invitation != h.title { XCTAssertNil(h.invitation.firstMatch(of: #/[,(]/#), h.invitation) }
+        }
+    }
+
     func testRealDays() {
         let started = Date()
         for (town, p) in [("Bern", bern), ("Zürich", SportPoint(8.5402, 47.3782)), ("Lugano", SportPoint(8.9470, 46.0055)), ("Genève", SportPoint(6.1426, 46.2102))] {
@@ -608,6 +1228,8 @@ final class ExploreTests: XCTestCase {
         XCTAssertEqual(got, ["Near", "Far", "nostop"])
         got = await ids(.ski, " fa ")
         XCTAssertEqual(got, ["Far"])
+        got = await ids(.skiDay)
+        XCTAssertEqual(got, ["Near", "Far", "nostop"])
         got = await ids(.hikes)
         XCTAssertEqual(got, ["s:1.01"])
         got = await ids(.hikes, free: true)
@@ -621,6 +1243,22 @@ final class ExploreTests: XCTestCase {
         XCTAssertEqual(got, ["Zoo", "Castle", "Murten"], "a fountain is no day trip")
         got = await ids(.trips, "moses")
         XCTAssertEqual(got, ["Mosesbrunnen"])
+    }
+
+    /// Who wants a day on skis looks for a large area, not for the village lift around the corner.
+    func testSkiAreasWorthADay() async {
+        var d = ExploreData()
+        d.ski = [area("Village", 1, km: 20), area("Small", 4, km: 15), area("Middle", 10, km: 38), area("Large", 24, km: 54), area("Larger", 60, km: 56), area("Middle, too far", 10, km: 70),
+                 area("Large, too far", 24, km: 120), .init(id: "nostop", name: "Nostop", lifts: 30, km: 90, door: nil)]
+        var got = await ExploreRow.worthADay(in: d, here: bern)
+        XCTAssertEqual(got.map(\.id), ["Large", "Larger", "Middle"], "size against the way; from twenty lifts on more of them make no difference")
+        XCTAssertEqual(got.first?.km ?? 0, 54, accuracy: 1)
+        d.ski += (1...6).map { area("L\($0)", 24, km: 60 + Double($0)) }
+        got = await ExploreRow.worthADay(in: d, here: bern)
+        XCTAssertEqual(got.map(\.id), ["Large", "Larger", "Middle", "L1", "L2"])
+        // the same order as on Explore, which has a small one close by too
+        let said = ExploreQuestion(now: winter, here: bern, kinds: [.ski], data: d).choose(4).map(\.key)
+        XCTAssertEqual(said, ["Small", "Large", "Larger", "Middle"])
     }
 
     func testTheWords() {
@@ -653,6 +1291,16 @@ final class ExploreTests: XCTestCase {
         XCTAssertEqual(title("Zermatt, Furi", "Zermatt"), "Furi – Zermatt")
         XCTAssertEqual(title("Luzern", "Luzern, Seeburg"), "Luzern – Seeburg")
         XCTAssertEqual(title("Bremgarten (AG)", "Muri (AG)"), "Bremgarten – Muri")
+        // on a photo: what one looks forward to, not the stop's name
+        func towns(_ from: String, _ to: String) -> String { ExploreData.Hike.towns(from, to) }
+        XCTAssertEqual(towns("Bern, Bärenpark", "Münsingen, Schützenfahrbrügg"), "Bern – Münsingen")
+        XCTAssertEqual(towns("Vaduz (Gaflei, FL)", "Sargans"), "Vaduz – Sargans")
+        XCTAssertEqual(towns("Rapperswil SG", "Stäfa"), "Rapperswil – Stäfa")
+        XCTAssertEqual(towns("Zermatt, Blauherd", "Zermatt, Sunnegga"), "Zermatt, Blauherd – Sunnegga", "in one town the places in it say more")
+        var h = hike("1.01", km: 1)
+        XCTAssertEqual(h.invitation, "A1.01 – B")
+        h.isWhole = true
+        XCTAssertEqual(h.invitation, "Way 1.01", "all of a route: its own name")
         func bike(_ name: String, _ lifts: Int) -> [String] {
             let s = Suggestion(id: "bike:a", kind: .bike, name: name, why: .trails(km: 133, lifts: lifts), at: bern, km: 1)
             return [ExploreText.name(s), ExploreText.facts(s, now: winter)]
@@ -674,7 +1322,8 @@ final class ExploreTests: XCTestCase {
         XCTAssertEqual(row(begins, .takes(minutes: 13, arrival: begins, by: nil, leave: walk)), ["15:00 · Hall", "14:47", "leave"])
         XCTAssertEqual(row(tour, .takes(minutes: 13, arrival: winter, by: nil, leave: ExploreTravel.walk(13 * 60, JourneyTimeQuery()))), ["until 18:00 · Hall", "now", "leave"])
         XCTAssertEqual(row(begins, nil), ["Hall", "15:00", "starts"], "nobody has said the way yet")
-        XCTAssertEqual(row(begins, nil, day: begins), ["15:00 · Hall", nil, "Thu"])
+        XCTAssertEqual(row(begins + 86400, nil, day: begins + 86400), ["15:00 · Hall", nil, "Fri"])
+        XCTAssertEqual(row(begins, nil, day: begins), ["Hall", "15:00", "starts"], "its day has come")
         XCTAssertEqual(ExploreTravel.walk(600, JourneyTimeQuery(date: tour)), tour, "not before the day begins")
     }
 }

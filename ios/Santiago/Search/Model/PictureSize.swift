@@ -15,7 +15,8 @@ nonisolated enum PictureSize {
         return (width, height)
     }
 
-    static func isSane(width: Int, height: Int) -> Bool { width > 0 && height > 0 && width <= most / height }
+    /// - Parameter most: fewer for whoever has many at once (Explore's: `PhotoCrop.most`)
+    static func isSane(width: Int, height: Int, most: Int = most) -> Bool { width > 0 && height > 0 && width <= most / height }
 }
 
 /// The addresses of pictures that are too large, so that none is fetched again while the app runs. In memory only, the oldest go first.
