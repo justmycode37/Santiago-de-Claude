@@ -54,6 +54,9 @@ final class OutdoorsSkiRouterTests: XCTestCase {
         XCTAssertGreaterThan(try XCTUnwrap(way(a, S, V) { $0.kmh = 12 }).seconds, try XCTUnwrap(way(a, S, V) { $0.kmh = 40 }).seconds * 2)
         XCTAssertEqual(try XCTUnwrap(way(a, V, S) { $0.waits = [600] }).seconds - up, 480, accuracy: 1e-6)
         XCTAssertNil(way(a, V, S) { $0.waits = [.infinity] }, "closed")
+        let old = Self.area(lifts: [Out.lift("Lift (stillgelegt)", "gondola", [V, M, top])])
+        XCTAssertNil(way(old, V, S), "it does not run any more")
+        XCTAssertTrue(SkiRouter.stations(old, to: H, SkiPrefs()).isEmpty)
     }
 
     func testALiftInPiecesHasOneWait() throws {
