@@ -3861,6 +3861,133 @@ import Testing
         #expect(v1 != v2, "bumping GroundDrawing.drawVersion must invalidate ground-page cache")
     }
 
+    /// When more pages come than there are buffers for, as while the chip is behind, they are shown and not kept on the disk: no memory is taken for them.
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice().map(GroundASTC.isSupported) == true, "no GPU with hardware ASTC support")) @MainActor func pagesBeyondTheBuffersAreShownOnly() throws {
+        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device)), maker = GroundMaker()
+        try #require(maker.build(gpu, astc: true))
+        let idle = maker.idleASTCBuffers, own = try (0..<idle).map { _ in try #require(maker.takeASTCBuffer(toKeep: true)) }
+        #expect(idle > 6 && own.allSatisfy { $0.isKept } && Set(own.map { ObjectIdentifier($0.buffer) }).count == idle && maker.idleASTCBuffers == 0)
+        let more = try (0..<40).map { try #require(maker.takeASTCBuffer(toKeep: $0 % 2 == 0)) }
+        #expect(more.allSatisfy { !$0.isKept } && Set(more.map { ObjectIdentifier($0.buffer) }).count == 1, "\(Set(more.map { ObjectIdentifier($0.buffer) }).count) buffers")
+        maker.recycleASTCBuffer(.init(buffer: own[0].buffer))
+        #expect(maker.takeASTCBuffer(toKeep: false)?.isKept == false && maker.idleASTCBuffers == 1, "one that is not kept takes none")
+        #expect(maker.takeASTCBuffer(toKeep: true)?.isKept == true)
+    }
+
+    /// A page of the ground (BGRA) as the graphics chip reads it back once it has been encoded.
+    /// - Parameter tamper: may change what the encoder wrote
+    @MainActor private static func astcRoundTrip(_ page: [UInt8], _ gpu: WorldGPU, _ encoder: GroundASTC, tamper: (UnsafeMutablePointer<UInt8>) -> Void = { _ in }) async throws -> [UInt8] {
+        let device = gpu.device, n = GroundPages.full, queue = try #require(device.makeCommandQueue())
+        let from = try #require(device.makeBuffer(bytes: page, length: page.count, options: .storageModeShared))
+        let encoded = try #require(device.makeBuffer(length: GroundASTC.pageBytes, options: .storageModeShared)), out = try #require(device.makeBuffer(length: page.count, options: .storageModeShared))
+        let d = MTLTextureDescriptor()
+        (d.textureType, d.pixelFormat, d.usage, d.storageMode) = (.type2DArray, .astc_4x4_ldr, .shaderRead, .private)
+        (d.width, d.height, d.arrayLength, d.mipmapLevelCount) = (n, n, 1, 4)
+        let texture = try #require(device.makeTexture(descriptor: d))
+        let library = try await device.makeLibrary(source: """
+        #include <metal_stdlib>
+        using namespace metal;
+        kernel void readPage(texture2d_array<float, access::sample> page [[texture(0)]], device uchar4* out [[buffer(0)]], uint2 at [[thread_position_in_grid]]) {
+            constexpr sampler s(filter::nearest, coord::pixel);
+            if (at.x < page.get_width() && at.y < page.get_height()) out[at.y * page.get_width() + at.x] = uchar4(clamp(round(page.sample(s, float2(at) + 0.5, 0, level(0)).bgra * 255.0), 0.0, 255.0));
+        }
+        """, options: nil)
+        let reader = try await device.makeComputePipelineState(function: try #require(library.makeFunction(name: "readPage")))
+
+        let first = try #require(queue.makeCommandBuffer()), up = try #require(first.makeBlitCommandEncoder())
+        up.copy(from: from, sourceOffset: 0, sourceBytesPerRow: n * 4, sourceBytesPerImage: n * n * 4, sourceSize: MTLSize(width: n, height: n, depth: 1),
+                to: encoder.scratch, destinationSlice: 0, destinationLevel: 0, destinationOrigin: MTLOrigin(x: 0, y: 0, z: 0))
+        up.generateMipmaps(for: encoder.scratch)
+        up.endEncoding()
+        encoder.encode(into: encoded, commands: first)
+        first.commit()
+        await first.completed()
+        tamper(encoded.contents().bindMemory(to: UInt8.self, capacity: GroundASTC.pageBytes))
+
+        let second = try #require(queue.makeCommandBuffer()), over = try #require(second.makeBlitCommandEncoder())
+        GroundASTC.blit(encoded, to: texture, layer: 0, encoder: over)
+        over.endEncoding()
+        let read = try #require(second.makeComputeCommandEncoder())
+        read.setComputePipelineState(reader)
+        read.setTexture(texture, index: 0)
+        read.setBuffer(out, offset: 0, index: 0)
+        read.dispatchThreadgroups(MTLSize(width: (n + 7) / 8, height: (n + 7) / 8, depth: 1), threadsPerThreadgroup: MTLSize(width: 8, height: 8, depth: 1))
+        read.endEncoding()
+        second.commit()
+        await second.completed()
+        try #require(first.status == .completed && second.status == .completed)
+        return [UInt8](UnsafeBufferPointer(start: out.contents().bindMemory(to: UInt8.self, capacity: page.count), count: page.count))
+    }
+
+    /// All a block can say is read back as it was meant: every one of the 7776 ways five weights are packed into 13 bits, at each of the three places it can have, two colours of any kind to the last bit,
+    /// and, where the water's share goes its own way, each of the 243 ways of its five weights at each of the six places.
+    /// (Pictures alone do not tell: with one wrong bit in an entry of the encoder's table 23 of 24 times the page of `groundASTCRoundTripQualityAndExpandedPool` still looks right.)
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice().map(GroundASTC.isSupported) == true, "no GPU with hardware ASTC support")) @MainActor func everyBlockComesBackAsItWasMeant() async throws {
+        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device)), encoder = try #require(await GroundASTC.build(gpu))
+        let n = GroundPages.full, side = n / 4, packed = 6 * 6 * 6 * 6 * 6, two = 2 * packed, apart = two + 512, steps = [0, 12, 25, 39, 52, 64]
+        var state: UInt64 = 0x9E37_79B9_7F4A_7C15
+        func some(_ k: Int) -> Int { state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407; return Int((state >> 33) % UInt64(k)) }
+        func five(_ i: Int) -> [Int] { [i % 6, i / 6 % 6, i / 36 % 6, i / 216 % 6, i / 1296 % 6] }
+        // Each point of a block lies on the line between two colours, exactly at one of the six steps there are; both ends are in it. (In the last blocks the share has its own three steps.)
+        var page = [UInt8](repeating: 0, count: n * n * 4)
+        for i in 0..<side * side {
+            var from = SIMD4<Int>.zero, to = from, step: [Int], share: [Int]?
+            for c in 0..<3 { from[c] = some(97); to[c] = 159 + some(97) }
+            if i < two {
+                (from.w, to.w) = ([0, 0, 255, 255][i % 4], [0, 255, 0, 255][i % 4])
+                let j = i % packed, own = five(j), other = five((j * 5 + 7) % packed), ends = [0, 5] + own[1...3]
+                step = (i < packed ? own + other + ends : ends + other + own) + [i % 6]
+            } else if i >= apart {
+                // (Colours that seven bits can say.)
+                for c in 0..<3 {
+                    let a = some(48), b = 80 + some(48)
+                    from[c] = (a << 1) | (a >> 6)
+                    to[c] = (b << 1) | (b >> 6)
+                }
+                (from.w, to.w) = i % 2 == 0 ? (255, 0) : (0, 255)
+                let j = i - apart
+                var weights: [Int] = []
+                for (g, m) in [1, 5, 7, 11, 13, 17].enumerated() {
+                    let k: Int = (j * m + j / 243 * g + g * 29) % 243
+                    weights += [k % 3, k / 3 % 3, k / 9 % 3, k / 27 % 3, k / 81]
+                }
+                weights += [j % 3, j / 3 % 3]
+                let middle = [0, 3, 5]
+                step = (0..<16).map { middle[weights[2 * $0]] }
+                share = (0..<16).map { weights[2 * $0 + 1] * 32 }
+            } else {
+                (from.w, to.w) = (some(256), some(256))
+                for c in 0..<3 { from[c] = some(256); to[c] = some(256) }
+                step = [0, 5] + (0..<14).map { _ in 5 * some(2) }
+            }
+            for k in 0..<16 {
+                let line = share != nil && step[k] == 3 ? 32 : steps[step[k]]
+                let row = i / side * 4 + k / 4, column = i % side * 4 + k % 4, at = (row * n + column) * 4
+                for (c, place) in [2, 1, 0, 3].enumerated() {
+                    let w: Int = c == 3 ? (share?[k] ?? line) : line
+                    page[at + place] = UInt8((from[c] * (64 - w) + to[c] * w + 32) / 64)
+                }
+            }
+        }
+        /// How far off the worst point of each block is.
+        func off(_ back: [UInt8]) -> [Int] {
+            (0..<side * side).map { i in
+                var most = 0
+                for y in 0..<4 { for x in 0..<16 { let at = (i / side * 4 + y) * n * 4 + i % side * 16 + x; most = max(most, abs(Int(back[at]) - Int(page[at]))) } }
+                return most
+            }
+        }
+        let error = off(try await Self.astcRoundTrip(page, gpu, encoder)), steppy = error[..<two].max() ?? 0, plain = error[two..<apart].max() ?? 0, own = error[apart...].max() ?? 0
+        #expect(steppy <= 2, "a wrong weight is off by 48 at least: \(error[..<two].count { $0 > 2 }) blocks, the worst by \(steppy)")
+        #expect(plain == 0, "two colours are not kept as they are: \(error[two..<apart].count { $0 > 0 }) blocks, the worst by \(plain)")
+        #expect(own <= 2, "a share with steps of its own is lost, or bends the colours: \(error[apart...].count { $0 > 2 }) blocks, the worst by \(own)")
+        // And it is seen when one bit of a block is another one, whichever: one in each of 512 blocks of the one kind and 1024 of the other.
+        let bent = off(try await Self.astcRoundTrip(page, gpu, encoder) { bytes in for i in two..<apart + 1024 { bytes[i * 16 + i % 128 / 8] ^= 1 << (i % 8) } })
+        func unseen(_ blocks: Range<Int>) -> [Int] { (0..<128).filter { bit in blocks.allSatisfy { $0 % 128 != bit || bent[$0] <= error[$0] } } }
+        #expect(unseen(two..<apart) == Array(81...85), "these bits may be wrong and nobody sees it, and only the five between the colours and the weights say nothing: \(unseen(two..<apart))")
+        #expect(unseen(apart..<apart + 1024) == [73], "the same for the blocks with two weights a point, where only one says nothing: \(unseen(apart..<apart + 1024))")
+    }
+
     /// Hardware Metal round-trip verification for `GroundASTC` 4×4 RGBA encoding + 4× VRAM page pool expansion.
     /// Decodes through Metal's hardware sampler; skips cleanly when no ASTC GPU is available.
     @Test(.enabled(if: MTLCreateSystemDefaultDevice().map(GroundASTC.isSupported) == true, "no GPU with hardware ASTC support")) @MainActor func groundASTCRoundTripQualityAndExpandedPool() async throws {
@@ -3911,60 +4038,7 @@ import Testing
             }
         }
 
-        let srcBuf = try #require(device.makeBuffer(bytes: srcBGRA, length: srcBGRA.count, options: .storageModeShared))
-        let astcBuf = try #require(device.makeBuffer(length: GroundASTC.pageBytes, options: .storageModeShared))
-        let dstDesc = MTLTextureDescriptor()
-        dstDesc.textureType = .type2DArray
-        dstDesc.pixelFormat = .astc_4x4_ldr
-        (dstDesc.width, dstDesc.height, dstDesc.arrayLength, dstDesc.mipmapLevelCount) = (n, n, 1, 4)
-        dstDesc.usage = .shaderRead
-        dstDesc.storageMode = .private
-        let astcTex = try #require(device.makeTexture(descriptor: dstDesc))
-
-        // Read back decoded ASTC mip 0 through Metal hardware decoder into a shared RGBA8 buffer.
-        let readbackKernelSrc = """
-        #include <metal_stdlib>
-        using namespace metal;
-        kernel void decodeASTCMip0(texture2d_array<float, access::sample> tex [[texture(0)]],
-                                   device uchar4* out [[buffer(0)]],
-                                   uint2 gid [[thread_position_in_grid]]) {
-            uint w = tex.get_width(), h = tex.get_height();
-            if (gid.x >= w || gid.y >= h) return;
-            constexpr sampler s(filter::nearest, coord::pixel);
-            float4 c = tex.sample(s, float2(gid) + 0.5, 0, level(0));
-            out[gid.y * w + gid.x] = uchar4(clamp(round(c.b * 255.0), 0.0, 255.0),
-                                            clamp(round(c.g * 255.0), 0.0, 255.0),
-                                            clamp(round(c.r * 255.0), 0.0, 255.0),
-                                            clamp(round(c.a * 255.0), 0.0, 255.0));
-        }
-        """
-        let readLib = try await device.makeLibrary(source: readbackKernelSrc, options: nil)
-        let readPSO = try await device.makeComputePipelineState(function: try #require(readLib.makeFunction(name: "decodeASTCMip0")))
-        let outBuf = try #require(device.makeBuffer(length: n * n * 4, options: .storageModeShared))
-
-        let queue = try #require(device.makeCommandQueue())
-        let cmd = try #require(queue.makeCommandBuffer())
-        let blit1 = try #require(cmd.makeBlitCommandEncoder())
-        blit1.copy(from: srcBuf, sourceOffset: 0, sourceBytesPerRow: n * 4, sourceBytesPerImage: n * n * 4,
-                   sourceSize: MTLSize(width: n, height: n, depth: 1),
-                   to: encoder.scratch, destinationSlice: 0, destinationLevel: 0, destinationOrigin: MTLOrigin(x: 0, y: 0, z: 0))
-        blit1.generateMipmaps(for: encoder.scratch)
-        blit1.endEncoding()
-        encoder.encode(into: astcBuf, commands: cmd)
-        let blit2 = try #require(cmd.makeBlitCommandEncoder())
-        GroundASTC.blit(astcBuf, to: astcTex, layer: 0, encoder: blit2)
-        blit2.endEncoding()
-        let comp = try #require(cmd.makeComputeCommandEncoder())
-        comp.setComputePipelineState(readPSO)
-        comp.setTexture(astcTex, index: 0)
-        comp.setBuffer(outBuf, offset: 0, index: 0)
-        comp.dispatchThreadgroups(MTLSize(width: (n + 7) / 8, height: (n + 7) / 8, depth: 1), threadsPerThreadgroup: MTLSize(width: 8, height: 8, depth: 1))
-        comp.endEncoding()
-        cmd.commit()
-        await cmd.completed()
-        #expect(cmd.status == .completed)
-
-        let decoded = outBuf.contents().bindMemory(to: UInt8.self, capacity: n * n * 4)
+        let decoded = try await Self.astcRoundTrip(srcBGRA, gpu, encoder)
         // Verify solid background & solid water regions are 100% bit-exact (0/255 error across B, G, R, A).
         var maxSolidErr = 0, maxWaterAlphaErr = 0
         var sumSqErr = 0.0
@@ -5427,6 +5501,33 @@ import Testing
             if case .tile = fresh.read(TileKey(2, i, 0)) { present += 1 }
         }
         #expect(present == count, "concurrent read misses must never cancel writeAsync (survived \(present)/\(count) on disk)")
+    }
+
+    /// What could not be written is not said to be on the disk, where it would be looked for in vain: it is fetched again. Once there is room it is kept like any other.
+    @Test func whatCouldNotBeWrittenIsNotThere() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "shelf-full-\(UUID().uuidString)", directoryHint: .notDirectory)
+        defer { try? FileManager.default.removeItem(at: root) }
+        // (a file lies where the folder is to be)
+        try Data([1]).write(to: root)
+        var w = TileBlob.Writer()
+        w.add([UInt8](repeating: 7, count: 64))
+        let blob = try w.blob(), a = TileKey(12, 1, 1), b = TileKey(12, 2, 1), shelf = TileShelf(folder: root, name: "full", version: 1, limit: 20_000_000)
+        for _ in 0..<2000 where shelf.isOnDisk(a) == nil { try await Task.sleep(for: .milliseconds(5)) }
+        try #require(shelf.isOnDisk(a) == false)
+        shelf.writeAsync(a, blob)
+        shelf.write(b, blob)
+        shelf.flush()
+        shelf.looksAnew()
+        #expect(shelf.isOnDisk(a) == false && shelf.isOnDisk(b) == false && !shelf.hadFineOrScanning)
+        if shelf.read(a) != nil || shelf.read(b) != nil { Issue.record("it is read from nowhere") }
+
+        try FileManager.default.removeItem(at: root)
+        shelf.writeAsync(a, blob)
+        shelf.write(b, blob)
+        shelf.flush()
+        shelf.looksAnew()
+        #expect(shelf.isOnDisk(a) == true && shelf.isOnDisk(b) == true && shelf.hadFineOrScanning)
+        for k in [a, b] { guard case let .tile(t) = shelf.read(k) else { Issue.record("\(k) is not there"); continue }; #expect(t.bytes == blob.bytes) }
     }
 
     /// The first write in a folder has it tidied. A tile that is being written just then lies there under another name until it is whole: that is no rubbish.

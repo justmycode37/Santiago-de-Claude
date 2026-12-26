@@ -1233,6 +1233,15 @@ private nonisolated final class ShelfJournal: Sendable {
         }
     }
 
+    /// What was staged could not be written: it is not there, unless something newer is on its way.
+    func failed(_ k: TileKey, gen: UInt64) {
+        state.withLock { s in
+            guard s.latest[k] == gen else { return }
+            s.pending[k] = nil
+            _ = s.written.remove(k)
+        }
+    }
+
     @discardableResult func forget(_ k: TileKey) -> UInt64 {
         state.withLock { s in
             s.gen &+= 1
@@ -1403,10 +1412,6 @@ nonisolated final class TileShelf: Sendable {
     func writeAsync(_ k: TileKey, _ blob: TileBlob?, isBroken: Bool = false) {
         let kept: Kept = blob.map(Kept.tile) ?? (isBroken ? .broken : .empty)
         let gen = journal.stage(k, kept)
-        state.withLock { s in
-            s.index.insert(k)
-            if k.level > 9 { s.hasFine = true }
-        }
         journal.asyncIO { [self] in
             self.writeNow(k, blob, isBroken: isBroken, gen: gen)
             self.journal.complete(k, gen: gen)
@@ -1423,7 +1428,12 @@ nonisolated final class TileShelf: Sendable {
             try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             state.withLock { $0.dirReady = true }
         }
-        try? (blob?.data ?? Data(count: isBroken ? 1 : 0)).write(to: file(k), options: .atomic)
+        do { try (blob?.data ?? Data(count: isBroken ? 1 : 0)).write(to: file(k), options: .atomic) } catch {
+            // (no room, or the folder is gone: said to be here, it would be looked for on the disk instead of being fetched. What was there before still is.)
+            journal.failed(k, gen: gen)
+            state.withLock { $0.dirReady = false }
+            return
+        }
         let stillCurrent = journal.isCurrent(k, gen: gen)
         let shouldTidy = state.withLock { s -> Bool in
             if stillCurrent {
