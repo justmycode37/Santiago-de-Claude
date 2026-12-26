@@ -22,7 +22,7 @@ from kit.truth import Truth
 from make import index, module, spans
 
 
-LIMITS = dict(deck=0.05, support=0.75, scan=0.3, scan95=1.0, model=0.3, outline=0.3, top=0.5, behind=(0.5, 1.0, 3.0), hole=(0.1, 0.3, 2.0), flicker=(0.5, 1.0, 9.0), out=0.3, low=10.0)  # metres, and m² by level
+LIMITS = dict(deck=0.05, support=0.75, scan=0.3, scan95=1.0, model=0.3, outline=0.3, top=0.5, behind=(0.5, 1.0, 3.0), hole=(0.1, 0.3, 2.0), flicker=(0.5, 1.0, 9.0), out=0.3, higher=0.04, low=10.0)  # metres, and m² by level
 BESIDE = 4.0  # metres: what stands so near a bridge's support belongs to it (the foot of its arch, the other leg)
 SEEN = 0.8  # share of an open part's top that must lie within `top` metres of scan points
 
@@ -86,6 +86,11 @@ def moved(m, east, north, step):
     return ndimage.shift(m.astype(np.uint8), (north / step, east / step), order=0).astype(bool)
 
 
+def higher(levels):
+    """By how much the highest of the other levels stands over the near one: the app takes the height of the box from all of them."""
+    return float(max(x[:, :, 2].max() for x in levels) - levels[0][:, :, 2].max())
+
+
 def sticks_out(levels):
     """How far each coarser level reaches beyond the box of level 0, in metres: what only shows from far must not stand out of the building."""
     B = [(p.min(0), p.max(0)) for p in (np.asarray(t, np.float64).reshape(-1, 3) for t in levels)]; return [max(0.0, float(max((hi - B[0][1]).max(), (B[0][0] - lo).max()))) for lo, hi in B[1:]]
@@ -104,6 +109,7 @@ def verdict(res, mod, l, d):
     if 'outline' in res: say(res['outline']['median'] <= L['outline'], f"outline: median {res['outline']['median']:.2f} m, at most {L['outline']}")
     elif not l.get('unsurveyed'): bad.append('`replaces` in landmarks.json names no surveyed building (a bridge or a dam: say so in `unsurveyed`)')
     for k, v in enumerate(res.get('out', []), 1): say(v <= L['out'], f'level {k} reaches {v:.2f} m beyond level 0, at most {L["out"]}')
+    if 'higher' in res: say(res['higher'] <= L['higher'], f"level 1 or 2 is {res['higher']:.2f} m higher than level 0, at most {L['higher']}")
     if 'low' in res: say(res['low'] <= L['low'], f"it goes down {res['low']:.1f} m below its `foot`, at most {L['low']} (the app looks for it from 15 m below that)")
     if 'deck' in res: say(res['deck']['most'] <= L['deck'], f"deck: up to {res['deck']['most']:.2f} m off the survey's height, at most {L['deck']}")
     for i, (most, why) in getattr(mod, 'OFF_LINE', {}).items():
@@ -335,7 +341,7 @@ def main():
         from kit.bridge import Bridge
         m = Bridge(a.id, getattr(mod, 'AXIS', 0)); res['deck'], res['off'] = decks(m, T, off); q = slm.read(fr.OUT / f'{a.id}.slm'); res['low'] = float(q['foot'] - q['lo'][2]); print(f"  foot: {q['foot']:.2f} m, its lowest point {-res['low']:+.2f} m from that"); given = [float(x) for x in getattr(mod, 'SUPPORTS', [])]; res['supports'] = dict(model=supports(m, T, given), given=given); (t.d / 'report.json').write_text(json.dumps(res, indent=1))
         print(f"  supports: {len(res['supports']['model'])} in the model, {len(res['supports']['given'])} given; from – to " + ', '.join(f'{x:.1f}–{y:.1f}' for x, y in res['supports']['model']))
-    res['out'] = sticks_out([q['tris'] for q in slm.read(fr.OUT / f'{a.id}.slm')['levels']])
+    levels = [q['tris'] for q in slm.read(fr.OUT / f'{a.id}.slm')['levels']]; res['out'] = sticks_out(levels); res['higher'] = higher(levels)
     bad = verdict(res, mod, t.l, t.d); fr.note(a.id, not bad); index(); print('  PASSED' if not bad else '  FAILED\n' + '\n'.join('    ' + q for q in bad)); raise SystemExit(1 if bad else 0)
 
 

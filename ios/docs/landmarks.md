@@ -141,7 +141,7 @@ The best known bridges are landmarks, too (group 8), each better than the bridge
 | Model (seen from above) to scan | median 0.3 m |
 | Outline against the survey (or the scan, see `outline`) | median 0.3 m |
 | Each top (spire, cross, corner tower) | 0.5 m |
-| How far level 1 and 2 reach beyond level 0 | 0.3 m |
+| How far level 1 and 2 reach beyond level 0 | 0.3 m; upwards 4 cm |
 | Faces seen from behind | 0.5 m² near, 1.0 m² middle, the mean of 90 directions |
 | … of a bridge, the largest single place from one side | 0.1 m² near, 0.3 m² middle, 2 m² far |
 | Flicker (different tones in one plane) | 0.5 m² near, 1.0 m² middle |

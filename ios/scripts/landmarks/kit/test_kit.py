@@ -139,6 +139,7 @@ class Kit(unittest.TestCase):
         import check
         def level(lod, top): b = build.Builder(lod); b.box(0, 0, 0, 10, 10, top, 'plaster'); return b.triangles()[0]
         self.assertEqual(check.sticks_out([level(0, 8), level(1, 8), level(2, 7)]), [0, 0]); self.assertAlmostEqual(check.sticks_out([level(0, 8), level(1, 8), level(2, 18)])[1], 10, places=3)
+        self.assertAlmostEqual(check.higher([level(0, 8), level(0, 8.3), level(0, 7)]), 0.3, places=3); self.assertEqual(check.higher([level(0, 8), level(0, 7)]), 0)   # (the Poyabrücke's pylons)
         l = dict(id='eth', replaces=['ch.1'])
         with tempfile.TemporaryDirectory() as d: self.assertTrue([q for q in check.verdict(dict(out=[0.0, 9.7]), None, l, Path(d)) if 'beyond level 0' in q]); self.assertFalse([q for q in check.verdict(dict(out=[0.17, 0.0]), None, l, Path(d)) if 'beyond level 0' in q])
 

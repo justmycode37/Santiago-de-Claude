@@ -51,7 +51,7 @@ def build(b):
             m.shaft(b, [(None, p - a, p + a, c - 4.72, c + 4.72), (d - 13.6, p - a, p + a, c - 4.72, c + 4.72), (d - 10.6, p - a, p + a, c - 6.05, c + 6.05)] if b.lod < 2 else [(None, p - a, p + a, c - 4.72, c + 4.72), (d - 11, p - a, p + a, c - 5.8, c + 5.8)], STONE)
             for e in (-1, 1):
                 m.shaft(b, [(d - 11.6, p - a, p + a, *side(e, 0.05, 5.6)), (d - 2.4, p - a, p + a, *side(e, 6.3, 10.35)), (d - 0.6, p - a, p + a, *side(e, 6.95, 10.95)), (d + 1.0, p - a, p + a, *side(e, 6.9, 10.75)), (d + 22.4, p - a, p + a, *side(e, 0.0, 3.05))], STONE, cap=False)
-            m.shaft(b, [(d + 20.6, p - a, p + a, c - 3.7, c + 3.7), (d + 22.4, p - a, p + a, c - 3.05, c + 3.05), (d + 26.2, p - a, p + a, c - 2.6, c + 2.6), (d + (37.7 if p < 400 else 37.4), p - a, p + a, c - 1.72, c + 1.72)] if b.lod < 2 else [(d + 20.6, p - a, p + a, c - 3.6, c + 3.6), (d + 38, p - a, p + a, c - 1.72, c + 1.72)], STONE, bottom=True)
+            m.shaft(b, [(d + 20.6, p - a, p + a, c - 3.7, c + 3.7), (d + 22.4, p - a, p + a, c - 3.05, c + 3.05), (d + 26.2, p - a, p + a, c - 2.6, c + 2.6), (d + (37.7 if p < 400 else 37.4), p - a, p + a, c - 1.72, c + 1.72)] if b.lod < 2 else [(d + 20.6, p - a, p + a, c - 3.6, c + 3.6), (d + (37.7 if p < 400 else 37.4), p - a, p + a, c - 1.72, c + 1.72)], STONE, bottom=True)
     with b.part('stays'):
         for p, c in PYLONS:
             for i in range(7) if b.lod < 2 else (0, 2, 4, 6):
