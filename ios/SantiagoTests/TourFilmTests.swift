@@ -113,6 +113,8 @@ struct TourFilmTests {
         var (plan, at) = try read()
         let resources = RepoFiles.root.appending(path: "ios/Santiago/Resources"), data = resources.appending(path: "Data/Map")
         GroundDrawing.folder = data
+        // (land, stations and bridges leave out what a landmark stands for: they read its list from here)
+        setenv("SANTIAGO_LANDMARKS", resources.appending(path: "Landmarks").path, 1)
         CablewayRopes.shared = CablewayRopes(file: { (try? Data(contentsOf: data.appending(path: "cableways.bin"))).flatMap { CablewayFile($0) } })
         let tracks = try #require(RailTracks(Data(contentsOf: data.appending(path: "rails.bin")))), fleet = try #require(VehicleRoster.shared)
         let stations = try StationFile(Data(contentsOf: resources.appending(path: "Stations/stations.bin"))), stops = try? StationFile(Data(contentsOf: resources.appending(path: "Stations/stops.bin")))
