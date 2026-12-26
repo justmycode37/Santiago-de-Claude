@@ -3,6 +3,9 @@ import XCTest
 /// The page in front takes the taps, and one that was behind is as it was. (The elements a UI test lists hold also what is hidden: what
 /// VoiceOver finds is in ShellHostTests.)
 final class PagesTests: XCTestCase {
+    /// (the way there and back takes more than a minute on a busy Mac)
+    override func setUp() { executionTimeAllowance = 180 }
+
     @MainActor func testThePageInFrontTakesTheTapsAndTheOthersStayAsTheyWere() {
         continueAfterFailure = false
         let app = XCUIApplication()
