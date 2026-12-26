@@ -26,6 +26,13 @@ class Paint:
     """Triangles with normals and a colour each; every area painted cuts them along its border."""
     def __init__(self, P, N, F): self.P, self.N, self.of = P[F], N[F], np.zeros(len(F), int); self.colours = [None]
 
+    def finer(self, near, times):
+        """Each triangle where `near(p)` is above 0 becomes four, so many times: for what is thinner than a triangle."""
+        for _ in range(times):
+            on = near(self.P.mean(1)) > 0; P, N, of = self.P[on], self.N[on], self.of[on]; q, m = (P + np.roll(P, -1, 1)) / 2, N + np.roll(N, -1, 1); m /= np.linalg.norm(m, axis=2, keepdims=True); s = lambda *v: np.stack(v, 1)
+            cut = lambda a, b: np.concatenate([s(a[:, 0], b[:, 0], b[:, 2]), s(b[:, 0], a[:, 1], b[:, 1]), s(b[:, 2], b[:, 1], a[:, 2]), b]); self.P, self.N, self.of = np.concatenate([self.P[~on], cut(P, q)]), np.concatenate([self.N[~on], cut(N, m)]), np.concatenate([self.of[~on], np.tile(of, 4)])
+        return self
+
     def area(self, inside, colour):
         """`inside(p)`: above 0 where it is painted, metres or so, smooth near its border."""
         self.colours.append(colour); new = len(self.colours) - 1; g = inside(self.P.reshape(-1, 3)).reshape(-1, 3); up = g > 0; n = up.sum(1); self.of[n == 3] = new; cut = (n == 1) | (n == 2)
@@ -57,6 +64,12 @@ def polygon(points, r):
             within ^= over & (q[:, 0] < (b[0] - a[0]) * (q[:, 1] - a[1]) / (b[1] - a[1] if b[1] != a[1] else 1) + a[0])
         return np.where(within, best, -best) + r
     return inside
+
+
+def stroke(a, b, r):
+    """A line from `a` to `b`, `r` metres to each side of it."""
+    a, v = np.array(a, float), np.array(b, float) - a
+    return lambda p: r - np.linalg.norm(p[:, 1:] - a - np.clip((p[:, 1:] - a) @ v / (v @ v), 0, 1)[:, None] * v, axis=1)
 
 
 def oval(y, z, ry, rz):
@@ -104,6 +117,11 @@ def giruno(v):
     wall = lambda z: float(np.interp(z, prof[:, 1], prof[:, 0]))
     line = curve([(np.sqrt(z - 2.14), y) for z, y in [(2.14, 0), (2.16, 0.42), (2.22, 0.74), (2.36, 0.93), (2.65, 1.03), (3.0, 1.10), (3.42, wall(3.42) - 0.06), (3.565, wall(3.565)), (3.7, wall(3.7) + 0.25), (4.3, 1.9)]]); half = lambda z: line(np.sqrt(np.maximum(z - 2.14, 0))) - 3 * np.maximum(2.14 - z, 0)
     p.area(lambda q: half(q[:, 2]) - np.abs(q[:, 1]), '#24282c'); p.area(polygon([(0.98, 3.58), (0.96, 2.88), (0.80, 2.42)], 0.14), 'glass')
+    # The wiper, parked across the pane: an arm and its blade.
+    pivot, tip = (0.10, 2.38), (-0.46, 3.02); blade = stroke((-0.20, 2.60), (-0.66, 3.34), 0.045); arm = stroke(pivot, tip, 0.045); p.finer(lambda q: np.maximum(arm(q), blade(q)), 2); p.area(stroke(pivot, tip, 0.011), '#07090a'); p.area(stroke((-0.20, 2.60), (-0.66, 3.34), 0.014), '#07090a')
+    # The hatch before the coupling: its seam, and the one between its two halves (cut out twice, a seam's width apart).
+    hatch = polygon([(0.62, 1.31), (0.70, 0.66)], 0.10); front = lambda q: 1.5 - ahead(q); seam = lambda q: hatch(q) - 0.009
+    p.area(lambda q: np.minimum(hatch(q), front(q)), '#a9acad'); p.area(lambda q: np.minimum(np.minimum(seam(q), front(q)), q[:, 1] - 0.0045), WHITE); p.area(lambda q: np.minimum(np.minimum(seam(q), front(q)), -q[:, 1] - 0.0045), WHITE)
     p.area(oval(0.98, 1.88, 0.19, 0.11), '#1f2327'); p.area(oval(0.98, 1.875, 0.115, 0.052), 'lamp'); p.area(oval(0, 3.72, 0.08, 0.04), 'lamp')
     # (the picture behind goes on where the areas end)
     t = np.linspace(5.0, 6.2, 25); c.side.poly([(L - 6.4, 3.2), (L - 5, 3.2), (L - 5, 3.5), (L - 6.4, 3.5)], WHITE); c.side.poly([*[(L - d, float(red(d))) for d in t], (L - 6.5, 3.42), (L - 6.5, 3.56), (L - 5, 3.56)], RED)
@@ -112,8 +130,9 @@ def giruno(v):
         on = p.of == i; n = int(on.sum()) * 3
         if not n: continue
         P, N = p.P[on].reshape(-1, 3), p.N[on].reshape(-1, 3)
-        if colour == 'glass': m.parts.append((P, N, np.full(n, 'front'), 'face', np.zeros(n, int), np.ones(n)))
-        else: m.parts.append((P, N, np.tile([*(np.array(hexed('#ffffff' if colour == 'lamp' else colour)) * 255), 128 if colour == 'lamp' else 0], (n, 1)), 'rgba', np.full(n, 2 if colour == 'lamp' else 1), np.where(P[:, 2] < c.z0 + 0.02, 0.55, 1.0)))
+        # (materials 4 and 5 of `ModelShader`: the pane mirrors, the paint shines)
+        if colour == 'glass': m.parts.append((P, N, np.tile([20, 24, 27, 0], (n, 1)), 'rgba', np.full(n, 4), np.clip((P[:, 2] - 2.42) / 1.16, 0, 1)))
+        else: m.parts.append((P, N, np.tile([*(np.array(hexed('#ffffff' if colour == 'lamp' else colour)) * 255), 128 if colour == 'lamp' else 0], (n, 1)), 'rgba', np.full(n, 2 if colour == 'lamp' else 5), np.where(P[:, 2] < c.z0 + 0.02, 0.55, 1.0)))
     # (the pane is all that takes the front's picture: nothing but pane may be there)
     c.front.poly([(-1.45, 2.2), (1.45, 2.2), (1.45, 3.8), (-1.45, 3.8)], '#1d2328', glass=1); return p
 

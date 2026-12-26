@@ -44,6 +44,8 @@ struct TourFilmTests {
         var set: FilmSet?
         /// Metres the land lies lower.
         var sink: Double?
+        /// Nothing of the map's lines on land that looks up less than this: 0.8, steeper than some 40°.
+        var bareCliffs: Double?
         /// A ring on the platform before a door: `[along, right, up, metres wide]`, and `[second, how much of it there is]`.
         var ring: [Double]?, rings: [[Double]]?
         /// What the clocks show: `[hour, minute]`. And how much paler what is far off is, 0…1.
@@ -131,9 +133,10 @@ struct TourFilmTests {
                 $0.add(traffic)
             }.map { Side(picture: $0, traffic: traffic, trees: trees, stations: large, set: set) }
         }
-        let size = CGSize(width: plan.width ?? 880, height: plan.height ?? 1912), scale = plan.scale ?? 3, down = plan.down ?? 2, across = plan.sun ?? 4096
+        // (a little wider than the film: a lake at its side mirrors what stands beside it, and the soft shade there comes from things beside it, too)
+        let aside = ((plan.width ?? 880) * 0.036).rounded(), size = CGSize(width: (plan.width ?? 880) + 2 * aside, height: plan.height ?? 1912), scale = plan.scale ?? 3, down = plan.down ?? 2, across = plan.sun ?? 4096
         let main = try #require(await side(size, scale, room: 256 << 20)), sun = try #require(await side(CGSize(width: across, height: across), 1, room: 64 << 20)), sides = [main, sun]
-        let finish = try #require(TourFilmFinish(main.picture.renderer.gpu.device)), writer = FilmWriter(main.picture.renderer.gpu.device, width: main.picture.picture.width / down, height: main.picture.picture.height / down)
+        let finish = try #require(TourFilmFinish(main.picture.renderer.gpu.device)), writer = FilmWriter(main.picture.renderer.gpu.device, width: (main.picture.picture.width - 2 * Int(aside) * scale) / down, height: main.picture.picture.height / down)
         for t in sides.flatMap(\.picture.renderer.troubles) { print("TROUBLE \(t.prefix(800))") }
         // (`TOUR_FILM_WAITS`: when all is made it waits for the file to be written again, for trying things out; without shots it ends)
         while !plan.shots.isEmpty {
@@ -146,7 +149,7 @@ struct TourFilmTests {
             look.sun = SIMD3<Float>(toSun)
             // (the sun sees all where it is: moved towards it, as it is towards the camera, a train would stand in its own shade)
             for (i, s) in sides.enumerated() { (s.picture.renderer.context.look, s.picture.renderer.plane, s.picture.renderer.forward) = (look, way.sea(0), i == 0 ? Float(shot.forward ?? 0.25) : 0) }
-            for s in sides { s.picture.renderer.sink = Float(shot.sink ?? 0); s.set.build(shot.set, on: way) }
+            for s in sides { (s.picture.renderer.sink, s.picture.renderer.bareCliffs) = (Float(shot.sink ?? 0), Float(shot.bareCliffs ?? 0)); s.set.build(shot.set, on: way) }
             if let c = shot.clock { for s in sides { s.stations.clock = (c[0], c[1]) } }
             for s in sides { s.stations.hasWires = shot.wires ?? true }
             for s in sides { s.trees.bare = (shot.bare ?? []).map { (way.place($0[0], right: $0[1], up: 0).at, $0[2]) } }
@@ -174,7 +177,7 @@ struct TourFilmTests {
                         if i == 0, let c = cars.last {
                             // (an engine has nobody in it who reads: no doors in the first car)
                             let length = make.parts.reduce(0, +) + make.gap * Double(make.parts.count - 1), first = make.parts.last ?? 0
-                            let cab = make.doors.contains { $0 > length - first } ? 6.5 : first
+                            let cab = make.doors.contains { $0 > length - first } ? 6.5 : first + 0.6 // (its rear pane leans back)
                             let u = simd_normalize(c.front - c.rear), l = simd_normalize(SIMD3(-u.y, u.x, 0))
                             // (seen a little before the pane, which leans)
                             let lamps = (train.lamps ?? [0.85, 1.15, 0]).map { Float($0) }
@@ -221,7 +224,7 @@ struct TourFilmTests {
             }
             func finished(_ t: Double, _ lamps: [TourFilmFinish.Lamp], _ ring: SIMD4<Float>?, _ out: any MTLTexture) async {
                 await finish.draw(main.picture, sun: sun.picture, lamps: lamps, shade: Float(shot.shade ?? (isDark ? 0.62 : 0.5)), lamplight: isDark ? 1 : 0,
-                                  lens: shot.blur.map { .init(from: Float($0[0]), to: Float($0[1]), wide: Float($0[2] * 2)) } ?? .init(), water: shot.water, mirror: Float(shot.mirror ?? 0), beam: Float(shot.beam ?? 0), isPlatform: shot.clock != nil, pale: Float(shot.pale ?? 0), ring: ring, ringed: Float(shot.rings.map { FilmTrack.key($0, t)[0] } ?? 1), time: t, into: out, down: down)
+                                  lens: shot.blur.map { .init(from: Float($0[0]), to: Float($0[1]), wide: Float($0[2] * 2)) } ?? .init(), water: shot.water, mirror: Float(shot.mirror ?? 0), beam: Float(shot.beam ?? 0), isPlatform: shot.clock != nil, isBank: shot.set?.bank != nil, pale: Float(shot.pale ?? 0), ring: ring, ringed: Float(shot.rings.map { FilmTrack.key($0, t)[0] } ?? 1), time: t, into: out, down: down)
             }
             let r = main.picture.renderer, end = "\(isDark ? "-dark" : "")"
             if let stills = shot.still ?? (shot.seconds == nil ? [0] : nil) {

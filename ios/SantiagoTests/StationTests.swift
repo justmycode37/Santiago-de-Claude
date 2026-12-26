@@ -73,6 +73,24 @@ import Testing
         }
     }
 
+    @Test func theFilmsRailsGoRoundWithoutCorners() {
+        // A curve of 200 m radius with a point every 15 m.
+        let on = (0..<8).map { i in let a = Float(i) * 15 / 200; return SIMD3<Float>(200 * sin(a), 200 * (1 - cos(a)), 1) }, line = WorldStationMesh.rounded(on)
+        #expect(line.count > on.count * 2)
+        #expect(on.allSatisfy { p in line.contains { simd_distance($0, p) < 1e-4 } })
+        // (on the circle all along, but for the ends, where it cannot know how it goes on)
+        #expect(line.dropFirst(3).dropLast(3).allSatisfy { abs(simd_distance($0, SIMD3(0, 200, 1)) - 200) < 0.02 })
+        // A real corner stays one.
+        let bent: [SIMD3<Float>] = [[0, 0, 0], [20, 0, 0], [20, 20, 0]]
+        #expect(WorldStationMesh.rounded(bent).allSatisfy { min(abs($0.y), abs($0.x - 20)) < 1e-3 })
+        // Measured a few centimetres beside it, with corners near and far from each other, it still goes round evenly, and no piece turns by more than one sees.
+        var s: Float = 0
+        let rough = (0..<30).map { i in s += [4, 8, 2, 6][i % 4]; let a = s / 200, r: Float = 200 + [0.02, -0.02, 0.01, 0, -0.01][i % 5]; return SIMD3<Float>(r * sin(a), 200 - r * cos(a), 1) }, round = WorldStationMesh.rounded(rough)
+        #expect(round.dropFirst(20).dropLast(20).allSatisfy { abs(simd_distance($0, SIMD3(0, 200, 1)) - 200) < 0.015 })
+        let ways = zip(round.dropFirst(), round).map { simd_normalize($0 - $1) }.dropFirst(20).dropLast(20)
+        #expect(zip(ways.dropFirst(), ways).allSatisfy { simd_distance($0, $1) < 0.007 })
+    }
+
     /// In the tour's film a platform's white line goes softly round a corner of its edge, inwards or outwards; the ribbon it is on neither hangs over the edge there nor leaves a gap.
     @Test(arguments: [Float(1.4), -1.4]) func theFilmsWhiteLineStaysOnThePlatform(bend: Float) throws {
         let ring: [SIMD3<Float>] = [[-40, 0, 0.55], [0, bend, 0.55], [40, 0, 0.55], [40, 9, 0.55], [-40, 9, 0.55]]

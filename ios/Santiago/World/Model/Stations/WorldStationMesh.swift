@@ -84,6 +84,48 @@ nonisolated struct WorldStationMesh: Sendable {
         (vertices, mouths) = (b.vertices, b.mouths)
         for v in vertices { let p = SIMD3(Float(v.x), Float(v.y), Float(v.z)) * step; low = simd_min(low, p); high = simd_max(high, p) }
     }
+
+    /// A film's track without corners: a curve through all its points, with one every five metres or so (a corner is only kept to a centimetre or two, with more of them it would tremble).
+    static func rounded(_ given: [SIMD3<Float>]) -> [SIMD3<Float>] {
+        guard given.count > 2 else { return given }
+        let p = evened(given), long = zip(p.dropFirst(), p).map { simd_distance($0, $1) }, u = zip(p.dropFirst(), p).map { simd_normalize($0 - $1) }
+        // (which way it goes at a corner: as a circle through it and the two beside it does, however far off those are)
+        var way = p.indices.map { i in i == 0 || i == p.count - 1 ? .zero : simd_normalize(u[i - 1] * long[i] + u[i] * long[i - 1]) }
+        way[0] = simd_normalize(2 * u[0] * simd_dot(u[0], way[1]) - way[1])
+        way[p.count - 1] = simd_normalize(2 * u[u.count - 1] * simd_dot(u[u.count - 1], way[p.count - 2]) - way[p.count - 2])
+        var out = [p[0]]
+        for i in 0..<p.count - 1 {
+            let a = p[i], b = p[i + 1], l = long[i]
+            // (a real corner stays one)
+            let x = l * (simd_dot(way[i], u[i]) > 0.97 ? way[i] : u[i]), y = l * (simd_dot(way[i + 1], u[i]) > 0.97 ? way[i + 1] : u[i])
+            // (a quarter of a degree from piece to piece is no longer seen, even from a few metres away)
+            let bend = simd_distance(x, y) / l, n = max(1, min(60, Int((max(l / 5, bend / 0.0044)).rounded())))
+            for k in 1...n {
+                let t = Float(k) / Float(n), u = t * t, v = u * t
+                out.append(k == n ? b : a * (2 * v - 3 * u + 1) + x * (v - 2 * u + t) + b * (3 * u - 2 * v) + y * (v - u))
+            }
+        }
+        return out
+    }
+
+    /// The same corners a few centimetres beside where they were measured, each on the curve that those within 20 m of it lie on; the ends stay, and so does what is no curve.
+    static func evened(_ p: [SIMD3<Float>]) -> [SIMD3<Float>] {
+        var at: [Float] = [0]
+        for i in 1..<p.count { at.append(at[i - 1] + max(0.01, simd_distance(p[i], p[i - 1]))) }
+        return p.indices.map { i in
+            guard i > 0, i < p.count - 1 else { return p[i] }
+            // a + b s + c s², with the least squares
+            var m = simd_double3x3(), r = simd_double3x3(), all = 0
+            for k in p.indices where abs(at[k] - at[i]) < 20 {
+                let s = Double(at[k] - at[i]) / 20, near = 1 - abs(s * s * s), w = near * near * near * (k == 0 || k == p.count - 1 ? 30 : 1), q = SIMD3<Double>(p[k] - p[i]), v = SIMD3(1, s, s * s)
+                for c in 0..<3 { m[c] += v * (v[c] * w); r[c] += v * (q[c] * w) }
+                all += 1
+            }
+            guard all > 3, abs(m.determinant) > 1e-9 else { return p[i] }
+            let back = m.inverse, off = SIMD3<Float>(Float((back * r[0]).x), Float((back * r[1]).x), Float((back * r[2]).x))
+            return simd_length(off) < 0.12 ? p[i] + off : p[i]
+        }
+    }
 }
 
 /// Makes the triangles.
@@ -200,6 +242,8 @@ private nonisolated struct Builder {
     /// The bed as a ribbon with sleepers and rails painted on; near by, real rails lie on it.
     mutating func track(_ t: WorldStationPlan.Track) {
         guard t.line.count > 1 else { return }
+        var t = t
+        if isFilm { t.line = WorldStationMesh.rounded(t.line) }
         let fade: Float = 48, d = Self.lengths(t.line), all = d.last!
         // The pieces that fade out are cut off where they begin to.
         var line = t.line
@@ -233,6 +277,7 @@ private nonisolated struct Builder {
         let w = Self.across(line), half = t.gauge / 2 + 0.036
         for s: Float in [-1, 1] {
             for i in 1..<line.count {
+                if isFilm { steel(line[i - 1], line[i], w[i - 1], w[i], half * s); continue }
                 let up = P(0, 0, 0.01), a = line[i - 1] + w[i - 1] * half * s + up, b = line[i] + w[i] * half * s + up, x = w[i - 1] * 0.036, y = w[i] * 0.036, h = P(0, 0, 0.15)
                 quad(a - x, b - y, b + y, a + x)
                 if !t.inStreet { quad(a - x - h, b - y - h, b - y, a - x); quad(a + x, b + y, b + y - h, a + x - h) }
@@ -242,6 +287,22 @@ private nonisolated struct Builder {
             for i in 1..<line.count { let up = P(0, 0, 0.03), a = line[i - 1] + up, b = line[i] + up, x = w[i - 1] * 0.05, y = w[i] * 0.05, h = P(0, 0, 0.16); quad(a - x, b - y, b + y, a + x); quad(a - x - h, b - y - h, b - y, a - x); quad(a + x, b + y, b + y - h, a + x - h) }
         }
         levels = Self.all
+    }
+
+    /// One rail as the film has it: how far across it a corner is goes with it in `u`, 100…200 over its head and 300…400 down its sides, and the shader paints head, web and foot there.
+    private mutating func steel(_ from: P, _ to: P, _ x: P, _ y: P, _ aside: Float) {
+        let up = P(0, 0, 0.01), a = from + x * aside + up, b = to + y * aside + up, h = P(0, 0, 0.15), top = P(0, 0, 1)
+        // (a corner's place is in whole steps, 1 cm in a large station, and a rail with a corner every metre would tremble: what is missing to the true place goes along in `v` and `share`)
+        func fine(_ p: P, _ n: P, _ u: Float) -> UInt32 {
+            let c = corner(p, n, u), i = vertices.count - 1, d: P = p / step, rest: P = d - d.rounded(.toNearestOrAwayFromZero), by: P = (rest * Float(254)).rounded(.toNearestOrAwayFromZero)
+            guard max(abs(d.x), abs(d.y), abs(d.z)) < 32_767 else { return c }
+            vertices[i].v = Int16(by.x) * 256 + Int16(by.y); vertices[i].share = Int8(by.z)
+            return c
+        }
+        func face(_ p: [P], _ n: P, _ u: [Float]) { let c = zip(p, u).map { fine($0, n, $1) }; triangle(c[0], c[1], c[2]); triangle(c[0], c[2], c[3]) }
+        face([a - x * 0.036, b - y * 0.036, b + y * 0.036, a + x * 0.036], top, [100, 100, 200, 200])
+        face([a - x * 0.036 - h, b - y * 0.036 - h, b - y * 0.036, a - x * 0.036], -simd_normalize(x), [400, 400, 300, 300])
+        face([a + x * 0.036, b + y * 0.036, b + y * 0.036 - h, a + x * 0.036 - h], simd_normalize(x), [300, 300, 400, 400])
     }
 
     /// A track cut where it comes onto a landmark's bridge and leaves it: metres along it, and that one's key, 0 for the rest. `d`: how far along its corners are.

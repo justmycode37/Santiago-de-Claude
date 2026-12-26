@@ -52,7 +52,7 @@ import simd
     }
 
     /// - Parameter out: smaller by a whole number
-    func draw(_ main: WorldPicture, sun: WorldPicture?, lamps: [Lamp], shade: Float, lamplight: Float, lens: Lens = Lens(), water: Double? = nil, mirror: Float = 0, beam: Float = 0, isPlatform: Bool = false, pale: Float = 0, ring: SIMD4<Float>? = nil, ringed: Float = 1, time: Double = 0, into out: any MTLTexture, down: Int) async {
+    func draw(_ main: WorldPicture, sun: WorldPicture?, lamps: [Lamp], shade: Float, lamplight: Float, lens: Lens = Lens(), water: Double? = nil, mirror: Float = 0, beam: Float = 0, isPlatform: Bool = false, isBank: Bool = false, pale: Float = 0, ring: SIMD4<Float>? = nil, ringed: Float = 1, time: Double = 0, into out: any MTLTexture, down: Int) async {
         guard let (_, away) = main.renderer.drawing, let f = main.renderer.frame, let c = main.queue.makeCommandBuffer() else { return }
         let look = main.renderer.context.look, picture = main.picture
         if full?.width != picture.width || full?.height != picture.height {
@@ -82,9 +82,9 @@ import simd
             v.toSun.w = shade
             v.more.x = Float(simd_length(s.eye) / (s.focal * s.scale))
         }
-        v.lens = SIMD4(lens.from, lens.to, lens.wide * Float(picture.width) / 2640, pale)
+        v.lens = SIMD4(lens.from, lens.to, lens.wide * Float(picture.height) / 5736, pale)
         if let water { v.water = SIMD4(Float(water - f.shift - f.eye.z), 1, Float(time), mirror) }
-        (v.ringed.y, v.ringed.z) = (beam, isPlatform ? 1 : 0)
+        (v.ringed.y, v.ringed.z, v.ringed.w) = (beam, isPlatform ? 1 : 0, isBank ? 1 : 0)
         for (i, l) in lamps.prefix(4).enumerated() {
             let k = i % 2 * 2
             v.glass[i] = SIMD4(l.glass, 0)
@@ -126,26 +126,35 @@ import simd
 
     /// How much of the sun gets to a place, metres round the eye.
     inline float lit(constant Finish& f, depth2d<float> map, float3 p, float3 n, float turn) {
-        float texel = f.more.x;
+        // (from some way off on: close by it follows the triangles of what is round)
+        float far = smoothstep(200, 300, length(p));
+        float texel = f.more.x, faces = dot(n, f.toSun.xyz);
         p += n * 0.05 + f.toSun.xyz * (0.22 + 2 * texel);
         float4 at = f.sun * float4(p, 1);
         float2 uv = float2(at.x / at.w, -at.y / at.w) * 0.5 + 0.5;
         float2 edge = min(uv, 1 - uv);
         if (edge.x <= 0.002 || edge.y <= 0.002) return 1;
         float one_ = 1 / (texel * map.get_width()), before = 0, count = 0;
+        // Beside the place the surface itself is nearer to the sun or further from it: a wall the sun only touches would have stripes of its own shade. (Metres of depth for a metre over the map.)
+        float2 leans = float2(dot(n, normalize(float3(f.sun[0].x, f.sun[1].x, f.sun[2].x))), -dot(n, normalize(float3(f.sun[0].y, f.sun[1].y, f.sun[2].y)))) / max(faces, 0.12);
+        leans = faces > 0 ? leans * min(1.0, 5 / max(length(leans), 1e-3)) * max(far, f.ringed.w * smoothstep(0.6, 0.75, n.z)) : 0; // (and on snow beside a track, close by)
+        // (and it goes over softly into what looks away from the sun)
+        float turned = mix(1.0, smoothstep(0.0, 0.16, faces), far);
         // What stands before it, and how far: from further up the shade is softer.
         for (int i = 0; i < 20; i++) {
-            float z = map.sample(one, uv + seed(i, 20, turn) * 0.9 * one_), d = z > 0 ? at.w - 1 / z : 0;
-            if (d > 0.12) { before += d; count += 1; }
+            float2 o = seed(i, 20, turn) * 0.9;
+            float z = map.sample(one, uv + o * one_), d = z > 0 ? at.w + dot(o, leans) - 1 / z : 0;
+            if (d > 0.12 + 0.5 * texel * length(leans)) { before += d; count += 1; }
         }
-        if (count == 0) return 1;
+        if (count == 0) return mix(1.0, turned, smoothstep(0.002, 0.08, min(edge.x, edge.y)));
         float wide = clamp(before / count * 0.03, 0.12, 1.6), sum = 0;
         for (int i = 0; i < 40; i++) {
-            float z = map.sample(one, uv + seed(i, 40, turn) * wide * one_), d = z > 0 ? at.w - 1 / z : 0;
+            float2 o = seed(i, 40, turn) * wide;
+            float z = map.sample(one, uv + o * one_), d = z > 0 ? at.w + dot(o, leans) - 1 / z - 0.5 * texel * length(leans) : 0;
             sum += smoothstep(0.06, 0.16 + wide * 0.3, d);
         }
         float rim = smoothstep(0.002, 0.08, min(edge.x, edge.y));
-        return 1 - sum / 40 * rim;
+        return 1 - (1 - (1 - sum / 40) * turned) * rim;
     }
 
     kernel void light(uint2 g [[thread_position_in_grid]], texture2d<float> picture [[texture(0)]], depth2d<float> depth [[texture(1)]], depth2d<float> map [[texture(2)]],
@@ -166,8 +175,8 @@ import simd
         float3 p = place(uv);
         // Where two level pieces of a platform meet a centimetre off, the edge between them would be a thin dark line: it takes what is on both sides of it. (1 / distance is even over a plane)
         // (only on what lies level: up and down the picture it goes far away and hardly up. On a train's front it goes up)
-        float3 along = place(uv - float2(0, 8 * px.y)) - place(uv + float2(0, 8 * px.y));
-        bool isGap = false, isLevel = abs(along.z) < 0.35 * length(along.xy);
+        float3 over = place(uv - float2(0, 8 * px.y)) - p, under = p - place(uv + float2(0, 8 * px.y));
+        bool isGap = false, isLevel = abs(over.z) < 0.35 * length(over.xy) && abs(under.z) < 0.35 * length(under.xy);
         for (int k = 0; k < 4 && !isGap && isLevel && f.ringed.z > 0; k++) {
             float2 o = (k == 0 ? float2(0, 3) : k == 1 ? float2(3, 0) : k == 2 ? float2(2, 2) : float2(2, -2)) * px;
             float a = depth.sample(one, uv - o), b = depth.sample(one, uv + o), even_ = (a + b) / 2;
@@ -188,18 +197,19 @@ import simd
         // Where things meet it is darker, at two sizes: a wheel on its rail, a house on its street.
         float dark = 0;
         for (int k = 0; k < 2; k++) {
-            float reach = k == 0 ? 0.9 : 6.0 + away * 0.01, wide = min(reach * focal, 240.0), sum = 0;
+            float reach = k == 0 ? 0.9 : 6.0 + away * 0.01, wide = min(reach * focal, 240.0), sum = 0, seen = 0;
             if (wide < 1.5) continue;
             const int taps = 28;
             for (int i = 0; i < taps; i++) {
                 float2 at = uv + seed(i, taps, turn + k) * wide * px;
                 if (any(at < 0) || any(at > 1)) continue;
+                seen += 1;
                 float3 v = place(at) - p;
                 float d = length(v);
                 if (d > reach || d < 1e-3) continue;
                 sum += max(0.0, dot(n, v) / d - 0.12) * (1 - d * d / (reach * reach));
             }
-            dark += sum / taps * (k == 0 ? 0.9 : 1.5);
+            dark += sum / max(seen, taps * 0.3) * (k == 0 ? 0.9 : 1.5); // (or it would be lighter along the picture's edges)
         }
         float open = 1 - min(0.55, dark * (night ? 1.1 : 0.85));
         // The sun, or the moon: what looks away from it has itself before it.
@@ -322,10 +332,12 @@ import simd
 
     kernel void small(uint2 g [[thread_position_in_grid]], texture2d<float> full [[texture(0)]], depth2d<float> depth [[texture(1)]], texture2d<float, access::write> out [[texture(2)]],
                       texture2d<float> warm [[texture(3)]], constant Finish& f [[buffer(0)]], constant int& down [[buffer(1)]]) {
-        float2 size = float2(full.get_width(), full.get_height()), middle = (float2(g) + 0.5) * down;
+        // (what was drawn beside the picture stays away)
+        int2 first = int2((int(full.get_width()) - int(out.get_width()) * down) / 2, 0);
+        float2 size = float2(full.get_width(), full.get_height()), middle = (float2(g) + 0.5) * down + float2(first);
         float3 sum = 0; float all = 0;
         for (int y = -down; y < down * 2; y++) for (int x = -down; x < down * 2; x++) {
-            float2 at = float2(int2(g) * down + int2(x, y)) + 0.5, d = abs(at - middle) / down;
+            float2 at = float2(int2(g) * down + first + int2(x, y)) + 0.5, d = abs(at - middle) / down;
             float2 k = select(max(0.0, 1.5 - d) * max(0.0, 1.5 - d) * 0.5, 0.75 - d * d, d < 0.5);
             float w = (k.x - 0.04) * (k.y - 0.04);
             sum += full.read(uint2(clamp(at, 0.5, size - 0.5))).rgb * w; all += w;
@@ -345,7 +357,7 @@ import simd
             float facing = smoothstep(0.1, 0.9, dot(normalize(-l), f.lamps[i + 1].xyz)), seen = 0;
             for (int k = 0; k < 24; k++) { float z = depth.sample(one, uv + seed(k, 24, 0) * 0.35 * f.more.w / at.w / size); seen += z < 1 / max(at.w - 1.2, 0.1) ? 1.0 / 24 : 0; }
             float d = length((uv * size - middle) / f.more.w * at.w);
-            c += float3(1.0, 0.92, 0.76) * f.more.z * facing * seen * (0.85 * exp(-d * d * 14) + 0.26 * exp(-d * 1.3));
+            c += float3(1.0, 0.92, 0.76) * f.more.z * facing * seen * clamp(0.25 + at.w / 60, 0.5, 1.0) * (0.85 * exp(-d * d * 14) + 0.26 * exp(-d * 1.3));
         }
         // (a sky is one long, soft gradient: a grain of one step of ten bits, and there are no steps in it)
         c = saturate(c + (noise(float2(g)) + noise(float2(g) + 47.3) - 1) / 1023);

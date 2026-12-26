@@ -24,8 +24,8 @@ struct WorldUniforms {
     var forward: Float = 1
     /// Metres the land is drawn lower there, so that none of it pokes through a station.
     var sink: Float = 0
-    /// Explicit tail padding so `size == stride == sizeof(World)` in Metal (208 B).
-    var pad0: Float = 0
+    /// Nothing of the ground's picture is on land that looks up less than this, the cosine of its slope (a film's: the map's paths and lines would be grey bands across a cliff), and none of its lines on a lake. 0: all of it is there.
+    var bareCliffs: Float = 0
 }
 
 /// What the picture is put into the map with (`WorldShaders.compose`): `Soft` there.
@@ -66,7 +66,7 @@ enum WorldShaders {
         float4x4 clip;
         float4 sun, sky, haze, wall, roof, edge;
         float2 pixels;
-        float time, eyeHeight, focal, dark, satellite, shade, rise, forward, sink;
+        float time, eyeHeight, focal, dark, satellite, shade, rise, forward, sink, bareCliffs;
     };
 
     /// `WorldPlace`: how a tile's own metres get to the eye.

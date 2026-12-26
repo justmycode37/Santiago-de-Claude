@@ -108,6 +108,12 @@ nonisolated enum LandShader {
         float edge = w.satellite > 0 || in.skirt > 1e-4 ? 0 : near * (1 - smoothstep(0.2, 0.5, abs(face.z) / max(1e-12, length(face)))) * w.rise;
         // (the picture is from above: on a wall every line of it would be a stripe from the top to the foot)
         float4 ground = groundPicture(g, pages, sight, in.p, 1 + 23 * max(wall, edge));
+        if (w.bareCliffs > 0) {
+            // (nor is a line of the map on a lake: what is there is what the middle two of four places round it have)
+            float4 a = groundPicture(g, pages, sight, in.p + float3(9, 5, 0)), b = groundPicture(g, pages, sight, in.p + float3(-9, -5, 0)), c = groundPicture(g, pages, sight, in.p + float3(-5, 9, 0)), d = groundPicture(g, pages, sight, in.p + float3(5, -9, 0));
+            if (min(min(a.a, b.a), min(c.a, d.a)) > 0.98) ground = (a + b + c + d - max(max(a, b), max(c, d)) - min(min(a, b), min(c, d))) / 2;
+            ground.rgb = mix(g.plain.rgb, ground.rgb, max(ground.a, smoothstep(w.bareCliffs - 0.1, w.bareCliffs, up.z)));
+        }
         // (a weir is steep, too, and stays water; a wall by the water does not mirror the sky)
         wall = max(wall, edge * (1 - ground.a));
         ground.a *= 1 - wall;
@@ -120,6 +126,8 @@ nonisolated enum LandShader {
                 float3 at = float3(groundMetres(g, in.p), (in.p.z + g.high) / max(0.05, w.rise));
                 float2 to = abs(up.xy) / max(1e-3, abs(up.x) + abs(up.y));
                 float strokes = rockStrokes(at, saturate((to - 0.25) * 2), pixel, in.fine);
+                // (a stroke is metres wide: from so near as a film goes it would be a band)
+                if (w.bareCliffs > 0) strokes *= smoothstep(0.1, 0.5, pixel);
                 rock = w.dark > 0 ? rock + 0.036 * strokes : rock * (1 - 0.1 * strokes);
             }
             ground.rgb = mix(ground.rgb, rock, wall);

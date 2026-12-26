@@ -34,7 +34,7 @@ struct FilmSet: Decodable {
         e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: count)
     }
 
-    private enum Tone: Float { case ballast, sleeper, rail, stone, joint, dark, snow }
+    private enum Tone: Float { case ballast, sleeper, rail, stone, joint, dark, snow, steel, web }
 
     func build(_ set: FilmSet?, on way: FilmTrack) {
         count = 0
@@ -52,13 +52,20 @@ struct FilmSet: Decodable {
             quad(at(s, r, top), at(e, r, top), at(e, r, low), at(s, r, low), t)
             if ends { quad(at(s, l, low), at(s, l, top), at(s, r, top), at(s, r, low), t); quad(at(e, l, low), at(e, l, top), at(e, r, top), at(e, r, low), t) }
         }
+        /// A metre of rail: a bright band where the wheels run, its head, the thin web under it, its foot.
+        func rail(_ s: Double, _ x: Double) {
+            quad(at(s, x - 0.022, 0), at(s + 1, x - 0.022, 0), at(s + 1, x + 0.022, 0), at(s, x + 0.022, 0), .steel)
+            for k in [-1.0, 1.0] { for (a, b, t) in [((0.022, 0.0), (0.036, -0.006), Tone.rail), ((0.036, -0.006), (0.034, -0.04), .rail), ((0.034, -0.04), (0.009, -0.05), .web), ((0.009, -0.05), (0.012, -0.145), .web), ((0.012, -0.145), (0.07, -0.165), .rail)] {
+                quad(at(s, x + k * a.0, a.1), at(s + 1, x + k * a.0, a.1), at(s + 1, x + k * b.0, b.1), at(s, x + k * b.0, b.1), t)
+            } }
+        }
         if let b = set.bed, b.count == 4 {
             let tracks = set.tracks ?? [0], top = -0.24
             for s in stride(from: b[0], to: b[1], by: 1) {
                 quad(at(s, b[2], top), at(s + 1, b[2], top), at(s + 1, b[3], top), at(s, b[3], top), .ballast)
                 quad(at(s, b[2] - 2.4, top - 1.6), at(s + 1, b[2] - 2.4, top - 1.6), at(s + 1, b[2], top), at(s, b[2], top), .ballast)
                 quad(at(s, b[3], top), at(s + 1, b[3], top), at(s + 1, b[3] + 2.4, top - 1.6), at(s, b[3] + 2.4, top - 1.6), .ballast)
-                for t in tracks { for x in [-0.7525, 0.7525] { beam(s, s + 1, t + x - 0.036, t + x + 0.036, 0, top, .rail) } }
+                for t in tracks { for x in [-0.7525, 0.7525] { rail(s, t + x) } }
             }
             if let h = set.bank {
                 /// Snow a plough has pushed aside: it rises softly out of the bed, is round on top and never quite even. With how steep it is there, 0…1.
@@ -119,7 +126,7 @@ struct FilmSet: Decodable {
         return o;
     }
     fragment float4 setFragment(Out in [[stage_in]], constant World& w [[buffer(0)]]) {
-        constexpr float day[] = {0.80, 0.735, 0.56, 0.88, 0.80, 0.10, 0.955}, night[] = {0.15, 0.20, 0.46, 0.30, 0.26, 0.012, 0.135};
+        constexpr float day[] = {0.80, 0.735, 0.56, 0.88, 0.80, 0.10, 0.955, 0.95, 0.30}, night[] = {0.15, 0.20, 0.46, 0.30, 0.26, 0.012, 0.135, 0.60, 0.09};
         float c = w.dark > 0 ? night[in.tone] : day[in.tone];
         return softly(hazed(w, float3(c * (1 - 0.12 * in.steep)), in.p), 0);
     }

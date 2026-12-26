@@ -17,7 +17,7 @@ nonisolated enum TourShot: String, CaseIterable, Sendable {
     var best: Double {
         switch self {
         case .zurich: 4.8
-        case .walensee: 3.6
+        case .walensee: 4.1
         case .chur: 3.8
         case .landwasser: 4
         case .stmoritz: 4.8
