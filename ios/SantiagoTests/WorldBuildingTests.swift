@@ -37,6 +37,20 @@ import Testing
         }
     }
 
+    /// The covered bridge over the Rhine at Bad Säckingen, in a tile without a single height of the ground: its walls went down into the river as far as the lower joint, and its roof was twisted, for only its lowest corners went with them.
+    @Test func aCoveredBridgeDoesNotReachDownIntoTheRiver() throws {
+        let cell = BuildingCell(BuildingSets.built.sets[0], 955, 1789), file = try BuildingFile(RepoFiles.data("ios/SantiagoTests/Fixtures/covered-bridge.b3dm"))
+        #expect(file.table.kind == ["Bruecke gedeckt", "Bruecke gedeckt"] && file.table.ground.allSatisfy { $0 == nil })
+        let made = try BuildingMesh(file, origin: cell.middle), m = try #require(made)
+        #expect(m.infos.count == 2 && m.infos.allSatisfy { $0.flags & BuildingInfo.floats != 0 && $0.top - $0.foot < 9 })
+        let p = try #require(m.parts.first)
+        for v in m.vertices[p.vertices.range] {
+            let own = m.infos[p.infos.range.lowerBound + Int(v.building & ~BuildingVertex.foot)]
+            #expect(v.building & BuildingVertex.foot == 0 && Float(v.z) / 10 > own.foot - 0.1)
+        }
+        for level in [p.near, p.middle, p.far] { #expect(level.count > 100) }
+    }
+
     @Test func itComesBackFromTheDiskAsItWas() throws {
         let made = try BuildingMesh(BuildingFile(Self.tile()), origin: Self.cell.middle)
         let m = try #require(made)

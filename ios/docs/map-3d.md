@@ -197,6 +197,7 @@ of land, tiles cut into 4 × 4 parts for culling. The meshes stay irregular (Lau
 - **Cuts** (`LandCut`): where swisstopo's land is wrong under a landmark, or older than it, the landmark's list has a polygon in which the land is never higher than `max` or never lower
   than `min` (`ground` in `docs/landmarks.md`; first for the Sphinx, whose hollow pavilion had a hump of terrain in it; at Zürich Stadelhofen for the hill that hung over track 3 under the promenade). The mesh gets new points along the polygon and along a line 0.25 m
   outside it, so it stays closed and the step is sharp. It is done as a tile is opened, away from the main thread, from level 13; the stored tile keeps swisstopo's heights, and tiles without a cut cost nothing.
+- **Covered bridges are houses in swisstopo's data, and hang over the water** (`BuildingMesh.bridges`). A house's lowest corners go 12 m down into the ground; of 361 covered bridges 221 were taken for such houses, mostly because no house near by has a height of its ground. Their walls went down into the river as if they were dams, and ten had a twisted roof (Bad Säckingen): only the lowest corners of the eaves went down with them.
 - **Known, left as it is**: swisstopo's buildings have some that lie in the ground (two water reservoirs behind Montebello); their roofs show as pale, ragged patches. Of 1,553 buildings round the landmarks 13 stand less than 1 m out of it.
   Under Stadelhofen's promenade its path is painted on the lowered land, a pale strip beside track 3.
 
