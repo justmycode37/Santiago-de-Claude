@@ -1568,6 +1568,19 @@ struct BridgeTests {
         for y in stride(from: -30.0, through: 0, by: 0.2) { #expect(!top(x, y).isEmpty, "a hole at \(x), \(y)") }
     }
 
+    /// The hard shoulder of a slip road (5 m here, on its outer side) ends beside the carriageway: with it to the last the lane's middle came to lie past that one's, 5 m from where it was cut off.
+    @Test func aHardShoulderEndsBesideTheCarriageway() throws {
+        var slip = Self.road([SIMD3(-150, -45, 541.5), SIMD3(-60, -19, 540.6), SIMD3(-12, -12.5, 540.1), SIMD3(-4, -10, 540.05), SIMD3(0, 0, 540)], 2, 5, id: 3)
+        slip.margins = SIMD2(0.4, 5)
+        let i = try Self.index([Self.road([SIMD3(-200, 0, 540), SIMD3(0, 0, 540)], 2, 12, id: 1), Self.road([SIMD3(0, 0, 540), SIMD3(200, 0, 540)], 1, 12, id: 2), slip]), top = Self.tops(try Self.mesh(i) { _ in 510 })
+        let way = try #require(i.led[2]).points.map { p in Self.frame.metres(BridgeFile.place(p)) }
+        #expect(way.map(\.x).max()! > 100 && way.allSatisfy { $0.y < -2 }, "\(way)")
+        func edge(_ x: Double) -> Double { stride(from: 1.0, to: 30, by: 0.1).first { top(x, -$0).isEmpty } ?? 30 }
+        var last = Double.infinity
+        for x in stride(from: 10.0, through: 105, by: 5) { let e = edge(x); #expect(e < last + 0.11, "\(e) at \(x)"); last = e }
+        #expect(edge(10) > 16 && edge(108) < edge(-100) + 0.4)
+    }
+
     /// A slip road that leaves a road and then runs along at its edge in a bend for 200 m is no ramp all the way: nothing of it is missing.
     @Test func whatRunsBesideARoadStaysWhole() throws {
         func at(_ a: Double, _ beside: Double) -> SIMD3<Double> { SIMD3(sin(a) * (300 - beside), cos(a) * (300 - beside) - 300, 540) }
@@ -1723,9 +1736,14 @@ struct BridgeTests {
         #expect(own > 6 && own < 7.5 && abs(edge(130) - own) < 0.2)
         // (up to the nose there is something between the two)
         #expect(edge(-40) < own + 0.2 && !top(-40, -16.4).isEmpty)
+        // … which ends in a point: it gets narrower, never by half a metre at once.
+        let tip = try #require(stride(from: -40.0, through: 20, by: 0.25).first { edge($0) > own + 1 })
         var last = Double.infinity
-        for x in stride(from: 5.0, through: 105, by: 5) { let e = edge(x); #expect(e < last + 0.11 && e > own - 0.2, "\(e) at \(x)"); last = e }
-        #expect(edge(5) > 13 && edge(60) > own + 1 && edge(108) < own + 0.4)
+        for x in stride(from: tip - 6, to: tip, by: 0.25) { let gap = Double(stride(from: own - 0.3, to: 13, by: 0.1).filter { top(x, -$0).isEmpty }.count) / 10; #expect(gap < last + 0.11 && gap > last - 0.35 || last > 20, "\(gap) m at \(x)"); last = gap }
+        #expect(tip > 0 && tip < 10 && last < 0.3, "\(last) m at \(tip)")
+        last = .infinity
+        for x in stride(from: 10.0, through: 105, by: 5) { let e = edge(x); #expect(e < last + 0.11 && e > own - 0.2, "\(e) at \(x)"); last = e }
+        #expect(edge(tip) > 13 && edge(60) > own + 1 && edge(108) < own + 0.4)
         // It is no higher than the carriageway by more than what keeps it from flickering.
         for x in stride(from: 5.0, through: 100, by: 5) { let z = top(x, 0.2 - edge(x)); #expect(z.allSatisfy { abs($0 - 540) < 0.25 }, "\(z) at \(x)") }
         let fence = Self.layer(m, .near).filter { $0.v.tone == BridgeMesh.fence }.map(\.p)
@@ -1742,7 +1760,7 @@ struct BridgeTests {
                 }
             }
         }
-        for x in stride(from: 5.0, through: 100, by: 5) { #expect(isHeld(x, edge(x)), "one could fall at \(x)") }
+        for x in [tip] + stride(from: 10.0, through: 100, by: 5) { #expect(isHeld(x, edge(x)), "one could fall at \(x)") }
         // What drives there goes as the lane does, and has a deck under it all the way, as high as it is itself.
         let led = try #require(i.led[2]), way = led.points.map { p in let m = Self.frame.metres(BridgeFile.place(p)); return SIMD3(m.x, m.y, Double(p.z) / 100) }, east = SIMD2(1.0, 0)
         #expect(i.led.count == 1 && led.onto == [0, 1] && way.map(\.x).max()! > 100)
