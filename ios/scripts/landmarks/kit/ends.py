@@ -11,6 +11,7 @@ from .ray import Scene
 WAYS = {'ballast', 'rail', 'road', 'road-edge', 'motorway', 'motorway-edge', 'rail-in-road'}
 EDGE, ROADS = ('road-edge', 'motorway-edge'), ('road', 'lane', 'motorway')
 BENDS = fr.HERE / 'bends.json'                                      # how the way runs on behind an end (bends.py)
+KERB, LEDGE = 0.363, -0.34                                          # what is higher is no pavement (the Teufelsbrücke's lies 35 cm over its road, the rim of the Wettsteinbrücke 38 cm), what is lower a ledge outside (Mittlere Brücke, 35 cm)
 X = np.arange(-260, 261) * 0.1; MID = 260                        # places across a deck, metres
 
 
@@ -76,7 +77,7 @@ def ends(l):
                 """The last place to this side on which it lies without a gap or a step, and beside which nothing goes on. (A path ends at its railing, a pavement lies behind the one of its road.)"""
                 last, was, j = MID, 0.0, MID
                 while 0 <= j < len(X) and abs(j - last) < (3 if kind == 'path' else 7) and not goes[j]:
-                    if is_on[j] and abs(h[j] - was) < 0.35: last, was = j, h[j]
+                    if is_on[j] and LEDGE < h[j] - was < KERB: last, was = j, h[j]
                     j += g
                 return abs(X[last]) + 0.05
             half, is_in = [edge(-1), edge(1)], False
@@ -99,7 +100,7 @@ def ends(l):
             ways = [bed(-1, half[0]), bed(1, half[1])]
             # Its end to within 5 cm, as far as it reaches in its whole width: on a slope the way would else begin a finger's breadth over or under the deck, and beyond a corner cut off slantwise with a hole.
             whole = X[np.isfinite(h) & (abs(h) < 1) & (X > -half[0]) & (X < half[1])]
-            reaches = lambda a: np.isfinite(deck.at(across(a - 0.02, whole), z)[0]).all(); less = next((a for a in on - np.arange(0, 0.26, 0.05) if reaches(a)), on)
+            reaches = lambda a: np.isfinite(deck.at(across(a - 0.02, whole), z)[0]).all(); less = next((a for a in on - np.arange(0, 0.26, 0.05) if a >= -0.5 and reaches(a)), on)
             if less < on: h_, _ = deck.at(across(less - 0.02, X[mid]), z); on, z = less, z + (float(np.nanmedian(h_)) if np.isfinite(h_).any() else 0)
             else: on, z = go(on, z, 0.05, on + 0.2, whole)
             # Heights across it against its middle: at the very end, and where it is cut off slantwise there, 30 cm before.
