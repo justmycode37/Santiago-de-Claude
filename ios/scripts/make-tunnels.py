@@ -779,6 +779,35 @@ def apart(some):
     return [g for i, g in enumerate(some) if i not in gone]
 
 
+def indoors(some, roofs):
+    """No wall of a front stands in a gallery: that has its own. What of it lies outside stays, if that is a metre or more."""
+    cut = gone = 0
+    ring = [np.vstack([g["rows"][:, :2], g["rows"][::-1, 2:4]]) for g in roofs]
+    low, high = np.array([q.min(0) for q in ring]), np.array([q.max(0) for q in ring])
+    for g in some:
+        stay = []
+        for w in g["wings"]:
+            n = max(2, int(math.dist(w[0][:2], w[1][:2]) / 0.25))
+            t = (np.arange(n) + 0.5) / n
+            p = w[0][:2] + (w[1] - w[0])[:2] * t[:, None]
+            free = np.ones(n, bool)
+            for i in np.flatnonzero((low < p.max(0)).all(1) & (high > p.min(0)).all(1)):
+                a, b = ring[i], np.roll(ring[i], -1, 0)
+                up = (a[:, 1] > p[:, 1:]) != (b[:, 1] > p[:, 1:])
+                rise = np.where(a[:, 1] == b[:, 1], 1, b[:, 1] - a[:, 1])
+                free &= (up & (p[:, :1] < a[:, 0] + (p[:, 1:] - a[:, 1]) * (b[:, 0] - a[:, 0]) / rise)).sum(1) % 2 == 0
+            if free.all(): stay.append(w); continue
+            # (the longest piece outside)
+            edge = np.flatnonzero(np.diff(np.concatenate([[0], free, [0]])))
+            a, b = max(zip(edge[::2], edge[1::2]), key=lambda r: r[1] - r[0], default=(0, 0))
+            if (b - a) / n * math.dist(w[0][:2], w[1][:2]) < 1: gone += 1; continue
+            stay.append(np.array([w[0] + (w[1] - w[0]) * a / n, w[0] + (w[1] - w[0]) * b / n]))
+            cut += 1
+        g["wings"] = stay
+    print(f"walls of fronts in galleries: {gone} left out, {cut} shorter")
+    return some
+
+
 # Metres of a front's coping, as the app draws it (0.38), and a little; and the least an underpass is made lower for it.
 COPING, LEAST = 0.42, 2.2
 
@@ -1075,8 +1104,9 @@ def main():
         print("  with", len(pieces), "pieces of galleries", len(stay), "of these fronts, and", dict(collections.Counter(word)), "at the ends of galleries", flush=True)
         out += shaped(fits)
     if len(names) < 2: print("measured, and nothing written: that takes rail and road"); return
-    out = walled(apart(out))
-    write(out, single(roofs), through, above(out, o.cache), o.out)
+    roofs = single(roofs)
+    out = walled(indoors(apart(out), roofs))
+    write(out, roofs, through, above(out, o.cache), o.out)
 
 
 if __name__ == "__main__": main()
