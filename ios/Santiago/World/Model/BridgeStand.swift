@@ -31,12 +31,12 @@ nonisolated extension BridgeMesh {
             guard end > 0, end < held.count - 1, b - a > 50 || isFirst && k > 1 && a - held[k - 2] > 50 || !isFirst && k + 1 < held.count && held[k + 1] - b > 50 else { return middle }
             return middle + (root - middle) * u * u
         }
-        /// Where the deck needs corners for that.
-        func places(in whole: Double) -> [Double] {
+        /// Where the deck needs corners for that: so many parts from one pier to the next.
+        func places(in whole: Double, parts: Int) -> [Double] {
             guard root > middle + 0.05 else { return [] }
             var out: [Double] = []
             for k in held.indices.dropFirst() {
-                let a = held[k - 1], long = held[k] - a, n = long > 20 ? 10 : 1
+                let a = held[k - 1], long = held[k] - a, n = long > 20 ? parts : 1
                 for i in 0...n { let s = a + long * Double(i) / Double(n); if s < whole { out.append(s) } }
             }
             return out
@@ -45,11 +45,11 @@ nonisolated extension BridgeMesh {
 
     // MARK: Which
 
-    func plan(_ line: Line, _ given: BridgeFile.Structure, _ build: Int?, _ kind: Kind, thick: Double, own: (Int) -> Bool) -> Stand {
+    func plan(_ rest: Rest, _ given: BridgeFile.Structure, _ build: Int?, _ kind: Kind, thick: Double, own: (Int) -> Bool) -> Stand {
         // (nearly every truss under a road or a path that nothing is measured of is in the walls of a covered bridge of wood, and that is there with the houses)
         let structure = given == .truss && !kind.isRail && build.map({ index.file.builds[$0].depth <= 0 }) ?? true ? .beam : given
         var out = Stand(structure: structure, thick: thick)
-        let l = line.length
+        let line = rest.line, l = line.length
         guard line.points.count > 1, !structure.isBank else { return out }
         for i in 1..<max(2, Int(l / 8)) { out.most = max(out.most, clear(line.at(min(l, Double(i) * 8)).p) - thick) }
         let wide = line.widest, given = build.map { index.file.builds[$0] }
@@ -57,7 +57,7 @@ nonisolated extension BridgeMesh {
             out.isAbove = given.isAbove
             for i in given.supports {
                 let s = index.file.supports[i], n = given.supports.count { abs(index.file.supports[$0].at - s.at) < 0.6 }
-                out.posts.append(Post(at: Double(s.at), beside: Double(s.beside), long: Double(s.long), wide: Double(s.wide), turn: Double(s.turn), isRound: s.isRound, kind: s.kind, high: Double(s.high), count: s.wide == 0 && s.beside == 0 ? 0 : n))
+                out.posts.append(Post(at: Double(s.at) + rest.start, beside: Double(s.beside), long: Double(s.long), wide: Double(s.wide), turn: Double(s.turn), isRound: s.isRound, kind: s.kind, high: Double(s.high), count: s.wide == 0 && s.beside == 0 ? 0 : n))
             }
         } else if structure == .arch, l >= 9, out.most > 3 {
             // The usual viaduct of stone: 20 m from pier to pier; one that is short is a single arch, and a wide road's have more room.
@@ -75,8 +75,10 @@ nonisolated extension BridgeMesh {
             let n = Int((l / span).rounded())
             if n > 1 { out.posts = (1..<n).map { Post(at: l * Double($0) / Double(n)) } }
         }
+        if rest.lanes.contains(where: { $0 != nil }) { let free = rest.free; out.posts.removeAll { !free.contains($0.at) } }
         out.held = [0]
-        for p in out.posts where p.at > 0.5 && p.at < l - 0.5 { out.held.append(p.at) }
+        // (those side by side hold it at one place)
+        for p in out.posts where p.at > out.held.last! + 0.5 && p.at < l - 0.5 { out.held.append(p.at) }
         out.held.append(l)
         var span = 0.0
         for k in out.held.indices.dropFirst() { span = max(span, out.held[k] - out.held[k - 1]) }
@@ -137,17 +139,19 @@ nonisolated extension BridgeMesh {
         var heads: [(x: Double, half: Double, long: Double, high: Double)] = []
         for p in row {
             let q = SIMD2(at.p.x, at.p.y) + side * p.beside
-            guard let floor = ground(q), top - floor > (isKnown ? 0.8 : 2.5), !isTaken(q, floor + 1, at.p.z - 1, own: own) else { continue }
+            guard let floor = ground(q), !isTaken(q, floor + 1, at.p.z - 1, own: own) else { continue }
             let high = top - floor, n = Double(row.count)
             var long = p.long, across = p.wide
-            if long <= 0 { long = 2 * min(1.4, 0.35 + high * 0.03) * (kind.isPath ? 0.55 : 1) }
+            if long <= 0 { long = 2 * min(1.4, 0.35 + max(0, high) * 0.03) * (kind.isPath ? 0.55 : 1) }
+            // (a mast may stand where the land is as high as the deck: its ropes hang there all the same)
+            if p.kind == .pylon { pylon(at, p, row.count, s, line, long: long) }
+            guard high > (isKnown ? 0.8 : 2.5) else { continue }
             if across <= 0 { across = max(long, kind.isPath ? 0 : s.isDeep || kind.isRail ? min(wide / n * 0.42, 6) : 2 * min(wide / n * 0.3, 2.6)) }
             // (never wider than what lies on it)
             across = min(across, max(0.5, wide - 0.3))
             let isRound = isKnown ? p.isRound : !(s.isDeep || kind.isRail), c = cos(p.turn), t = sin(p.turn), d = SIMD2(at.d.x * c - at.d.y * t, at.d.x * t + at.d.y * c)
             column(q, d, long: long, wide: across, isRound: isRound, from: floor, to: top + 0.2)
             if abs(p.turn) < 0.35 { heads.append((p.beside, across / 2, long, high)) }
-            if p.kind == .pylon { pylon(at, p, row.count, s, line, long: long) }
         }
         // A plate needs a beam to lie on, unless its piers are as wide as it is.
         guard !heads.isEmpty, !s.isDeep, !kind.isPath, s.structure != .truss, wide > 5, heads.allSatisfy({ $0.high > 3 }) else { return }
@@ -166,7 +170,7 @@ nonisolated extension BridgeMesh {
         }
         let first = corners.count
         if isRound {
-            let n = 10
+            let n = isWhole ? 10 : 6
             for i in 0..<n { let a = Double(i) * 2 * .pi / Double(n), c = cos(a), s = sin(a), o = simd_normalize(SIMD2(c / wide, s / long)); corner(q + side * (c * wide / 2) + d * (s * long / 2), side * o.x + d * o.y) }
             for i in 0..<n { let j = (i + 1) % n; quad(first + i * 2, first + i * 2 + 1, first + j * 2, first + j * 2 + 1) }
             return
@@ -182,6 +186,10 @@ nonisolated extension BridgeMesh {
     private mutating func cap(_ p: SIMD3<Double>, _ d: SIMD2<Double>, long: Double, foot: (Double, Double), head: (Double, Double), from low: Double, to top: Double, floor: Double) {
         let side = SIMD3(d.y, -d.x, 0), go = SIMD3(d.x, d.y, 0) * (long / 2), base = SIMD3(p.x, p.y, 0), up = SIMD3(0.0, 0, 1), h = (top - floor, top - floor, low - floor, low - floor)
         func at(_ x: Double, _ z: Double) -> SIMD3<Double> { base + side * x + up * z }
+        guard isWhole else {
+            for s in [1.0, -1] { let o = go * s; face(at(head.0, top) + o, at(head.1, top) + o, at(foot.0, low) + o, at(foot.1, low) + o, simd_normalize(o), high: h) }
+            return
+        }
         // (it is as deep at its ends as a hand is, not a knife)
         let rim = top - (top - low) * 0.45, a = [at(head.0, top), at(head.1, top), at(head.0, rim), at(head.1, rim), at(foot.0, low), at(foot.1, low)]
         for s in [1.0, -1] {
@@ -196,6 +204,9 @@ nonisolated extension BridgeMesh {
     }
 
     // MARK: Arches
+
+    /// Metres an opening in a wall is wide, at the least.
+    private static let least = 0.5
 
     private mutating func arches(_ s: Stand, _ line: Line, _ kind: Kind, sink: Double, own: (Int) -> Bool) {
         let l = line.length, thick = s.thick + sink, feet = s.posts.filter { $0.kind == .foot }
@@ -216,20 +227,25 @@ nonisolated extension BridgeMesh {
             if b - a > 36, s.most > 8 {
                 for (v, w) in [(x.at, a), (b, y.at)] { sides(line, v, w, thick: thick); for q in [v, w] where w - v > 0.1 { across(line, q, thick: thick, look: q == w ? 1 : -1) } }
                 rib(line, a, b, springs: (0, 0), thick: thick, isAbove: s.isAbove)
-            } else { opening(line, x.at, a, b, y.at, most: s.most, thick: thick) }
+            } else if b - a > Self.least { opening(line, x.at, a, b, y.at, most: s.most, thick: thick) } else {
+                // (two that touch, or one that reaches as far as the end: the wall is closed there)
+                sides(line, x.at, y.at, thick: thick)
+            }
         }
     }
     /// The two outer faces of a wall under the deck, from here to there, down into the land.
     private mutating func sides(_ line: Line, _ from: Double, _ to: Double, thick: Double) {
         guard to - from > 0.01 else { return }
+        // (a long one goes round the bend its deck goes)
+        let n = max(1, Int(((to - from) / (isWhole ? 6 : 12)).rounded(.up)))
         for isRight in [false, true] {
-            let k = corners.count
-            for v in [from, to] {
-                let e = under(line, v, isRight, thick: thick)
+            let first = corners.count
+            for i in 0...n {
+                let e = under(line, from + (to - from) * Double(i) / Double(n), isRight, thick: thick)
                 corners.append(Corner(p: e.top, n: e.out, tone: Self.body, high: e.top.z - e.floor))
                 corners.append(Corner(p: SIMD3(e.top.x, e.top.y, e.floor - 2.5), n: e.out, tone: Self.body, high: -2.5))
             }
-            quad(k, k + 1, k + 2, k + 3)
+            for i in 0..<n { let k = first + i * 2; quad(k, k + 1, k + 2, k + 3) }
         }
     }
     /// A wall across under the deck, that looks along the line (1) or back (-1).
@@ -247,7 +263,7 @@ nonisolated extension BridgeMesh {
     private mutating func opening(_ line: Line, _ from: Double, _ a: Double, _ b: Double, _ to: Double, most: Double, thick: Double) {
         let crown = 0.7 + (to - from) * 0.012, tall = min((b - a) / 2, max(1, most * 0.9))
         // Along the opening: up at one post, round and down at the other.
-        let steps = b - a > 24 ? 14 : 10
+        let steps = !isWhole ? 6 : b - a > 24 ? 14 : 10
         var s: [Double] = [a], up: [Double] = [-.infinity]
         for k in 0...steps { let t = Double(k) / Double(steps) * .pi; s.append((a + b) / 2 - (b - a) / 2 * cos(t)); up.append(sin(t)) }
         s.append(b)
@@ -287,7 +303,10 @@ nonisolated extension BridgeMesh {
     ///   - springs: metres under the deck where it begins on either side; 0: at the land
     ///   - isAbove: it rises over the deck, on both sides, and that hangs from it
     private mutating func rib(_ line: Line, _ from: Double, _ to: Double, springs: (Double, Double), thick: Double, isAbove: Bool) {
-        let span = to - from, n = max(12, min(28, Int(span / 5)))
+        let span = to - from
+        // (a file may have both of its feet at one place)
+        guard span > 2 else { return }
+        let n = isWhole ? max(12, min(28, Int(span / 5))) : max(8, min(16, Int(span / 9)))
         func deck(_ s: Double) -> Double { line.at(s).p.z - thick }
         func foot(_ s: Double, _ given: Double) -> Double {
             let at = line.at(s), land = ground(SIMD2(at.p.x, at.p.y)) ?? at.p.z - span / 4
@@ -334,8 +353,11 @@ nonisolated extension BridgeMesh {
         let v = b - a
         guard simd_length(v) > 0.1 else { return }
         let up = simd_normalize(simd_cross(side, v)), u = (up.z < 0 ? -up : up) * (high / 2), w = side * (wide / 2), n = simd_normalize(u), h = (12.0, 12.0, 12.0, 12.0)
-        face(a + u - w, b + u - w, a + u + w, b + u + w, n, high: h)
-        face(a - u - w, b - u - w, a - u + w, b - u + w, -n, high: h)
+        // (from afar one sees its two sides)
+        if isWhole {
+            face(a + u - w, b + u - w, a + u + w, b + u + w, n, high: h)
+            face(a - u - w, b - u - w, a - u + w, b - u + w, -n, high: h)
+        }
         face(a + u - w, b + u - w, a - u - w, b - u - w, -side, high: h)
         face(a + u + w, b + u + w, a - u + w, b - u + w, side, high: h)
     }
@@ -384,14 +406,23 @@ nonisolated extension BridgeMesh {
     }
 
     private mutating func ropes(_ s: Stand, _ line: Line, sink: Double) {
-        let l = line.length, masts = s.posts.filter { $0.kind == .pylon && $0.at > 1 && $0.at < l - 1 }
+        let l = line.length
+        // Its masts, and where the outermost legs of each stand, metres to the right of the line: those side by side are one, as `hold` has them.
+        var masts: [(at: Double, high: Double, left: Double, right: Double)] = []
+        for p in s.posts where p.kind == .pylon && p.at > 1 && p.at < l - 1 {
+            let high = tall(p, s, line)
+            if let m = masts.last, p.at - m.at < 0.6 { masts[masts.count - 1] = (m.at, max(m.high, high), min(m.left, p.beside), max(m.right, p.beside)) } else {
+                let x = legs(line.at(p.at), p, p.count)
+                masts.append((p.at, high, x.min()!, x.max()!))
+            }
+        }
         guard !masts.isEmpty else { return }
         for isRight in [false, true] {
             func edge(_ v: Double, _ z: Double, _ x: Double? = nil) -> SIMD3<Double> {
                 let a = line.at(v), side = SIMD3(a.d.y, -a.d.x, 0)
                 return a.p + side * (x ?? (isRight ? a.sides.y - 0.1 : 0.1 - a.sides.x)) + SIMD3(0, 0, z)
             }
-            func top(_ m: Post, _ part: Double) -> SIMD3<Double> { let a = line.at(m.at), x = legs(a, m, 1); return edge(m.at, tall(m, s, line) * part, x.count > 1 ? x[isRight ? 1 : 0] : x[0]) }
+            func top(_ m: (at: Double, high: Double, left: Double, right: Double), _ part: Double) -> SIMD3<Double> { edge(m.at, m.high * part, isRight ? m.right : m.left) }
             if s.structure == .cable {
                 for (k, m) in masts.enumerated() {
                     for (far, sign) in [(k == 0 ? m.at : (m.at - masts[k - 1].at) / 2, -1.0), (k == masts.count - 1 ? l - m.at : (masts[k + 1].at - m.at) / 2, 1)] {
@@ -428,7 +459,7 @@ nonisolated extension BridgeMesh {
 
     /// A dam is closed: a wall down to the land on both sides, and at both ends.
     mutating func walls(_ line: Line, thick: Double) {
-        let n = max(1, Int((line.length / 4).rounded(.up)))
+        let n = max(1, Int((line.length / (isWhole ? 4 : 12)).rounded(.up)))
         func add(_ s: Double, _ x: Double, _ out: SIMD2<Double>) {
             let at = line.at(s), q = SIMD2(at.p.x, at.p.y) + SIMD2(at.d.y, -at.d.x) * x, top = at.p.z - thick + 0.2, floor = min(ground(q) ?? top - 3, top)
             corners.append(Corner(p: SIMD3(q.x, q.y, top), n: SIMD3(out.x, out.y, 0), tone: Self.body, high: top - floor))
@@ -449,7 +480,7 @@ nonisolated extension BridgeMesh {
     /// Under a deck that is not high it is darker, softly to its sides: that says how high it is.
     mutating func contact(_ line: Line, _ s: Stand) {
         let l = line.length, n = max(2, Int((l / 11).rounded(.up)))
-        guard line.points.count > 1, s.most > 0.2 else { return }
+        guard isWhole, line.points.count > 1, s.most > 0.2 else { return }
         layer = .laid
         defer { layer = .solid }
         var last: Int?

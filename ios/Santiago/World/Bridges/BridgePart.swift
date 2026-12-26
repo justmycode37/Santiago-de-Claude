@@ -41,7 +41,7 @@ final class BridgePart: WorldPart, WorldDecks {
     private(set) var index: BridgeIndex?
     private var solid: (any MTLRenderPipelineState)?, fading: (any MTLRenderPipelineState)?, laid: (any MTLRenderPipelineState)?, veil: (any MTLRenderPipelineState)?
     private var standing: [Name: Standing] = [:], draws: [Draw] = [], near: [(name: Name, away: Double)] = []
-    private var due: [(name: Name, standing: Standing, away: Double)] = [], settledCache: [TileKey: Bool] = [:]
+    private var due: [(name: Name, standing: Standing, away: Double, isLess: Bool)] = [], settledCache: [TileKey: Bool] = [:]
     /// What something else may stand for: the landmarks' bridges, and whatever anything ever stood for; by square, the first eight digits of their ids.
     private var known: Set<UInt64> = [], swaps: [TileKey: Set<UInt32>] = [:]
     /// What something does stand for now, as of which of `WorldContext.replacings`.
@@ -58,13 +58,15 @@ final class BridgePart: WorldPart, WorldDecks {
     static let far = (all: 6000.0, light: 3500.0)
     /// … and parapets, which grow out of the deck on the way, and railings; and how a road goes over into the land's, and the shade under a deck. (A metre is 4 pixels wide 1,000 m away.)
     nonisolated static let near = 1800.0, veil = 1100.0, laid = 1800.0
+    /// Metres round a square of which the land has to be there: a slip road runs out as far (`BridgeJoints.runsOut`).
+    private static let round = 120.0
     /// The coarsest level of the ground's pages without bridges.
     nonisolated static let level = 17
     /// Seconds one takes to come or go.
     private static let fade = 0.3
 
     /// - Parameter stands: what the landmarks stand for (`BuildingMesh.key` of the ids)
-    init(stands: @escaping @Sendable () -> Set<UInt64> = { Set(LandmarkPart.app?.landmarks.flatMap(\.replaces).map(BuildingMesh.key) ?? []) }, file: @escaping @Sendable () -> BridgeFile? = { BridgeFile.app() }) { (self.file, self.stands) = (file, stands) }
+    init(file: @escaping @Sendable () -> BridgeFile? = { BridgeFile.app() }, stands: @escaping @Sendable () -> Set<UInt64> = { Set(LandmarkPart.app?.landmarks.flatMap(\.replaces).map(BuildingMesh.key) ?? []) }) { (self.file, self.stands) = (file, stands) }
 
     func build(_ gpu: WorldGPU) async throws {
         async let read = Self.open(file, stands)
@@ -97,18 +99,18 @@ final class BridgePart: WorldPart, WorldDecks {
         choose(frame, index, short: short, far: far)
         // (up to two squares at a time; longest-waiting due first so near settled squares never starve farther ones)
         var moving = false
-        let step = min(frame.step, 0.05) / Self.fade, wide = 60 * frame.anchor.metre
+        let step = min(frame.step, 0.05) / Self.fade, wide = Self.round * frame.anchor.metre
         due.removeAll(keepingCapacity: true)
         settledCache.removeAll(keepingCapacity: true)
         for n in near {
             let s = standing[n.name] ?? { let s = Standing(LocalFrame(Self.middle(n.name.key))); standing[n.name] = s; return s }()
             (s.away, s.used) = (n.away, turn)
             guard !s.isMaking else { continue }
-            let may = swaps[n.name.key] ?? []
-            guard var wait = s.upkeep.wait(land.store.version, may, now: frame.time) else { continue }
+            let may = swaps[n.name.key] ?? [], isWhole = s.upkeep.wantsAll(n.away)
+            guard var wait = s.upkeep.wait(land.store.version, may, isWhole: isWhole, now: frame.time) else { continue }
             let rect = index.cells[n.name.key]?.rect
             let padded = rect.map { MercatorRect(west: $0.west - wide, north: $0.north - wide, east: $0.east + wide, south: $0.south + wide) }
-            if let padded, may == s.upkeep.asked, !land.store.changed(since: s.upkeep.version, in: padded) {
+            if let padded, !s.upkeep.isOther(may, isWhole: isWhole), !land.store.changed(since: s.upkeep.version, in: padded) {
                 s.upkeep.catchUp(to: land.store.version)
                 continue
             }
@@ -122,13 +124,14 @@ final class BridgePart: WorldPart, WorldDecks {
                     settledCache[n.name.key] = isSettled
                 }
                 if isSettled {
-                    wait = s.upkeep.wait(land.store.version, may, now: frame.time, isSettled: true) ?? wait
+                    wait = s.upkeep.wait(land.store.version, may, isWhole: isWhole, now: frame.time, isSettled: true) ?? wait
                 }
             }
-            if wait > 0 { world.soon(wait) } else { due.append((n.name, s, n.away)) }
+            if wait > 0 { world.soon(wait) } else { due.append((n.name, s, n.away, s.upkeep.isWhole && !isWhole)) }
         }
         if !due.isEmpty {
-            due.sort { ($0.standing.upkeep.looked, $0.away) < ($1.standing.upkeep.looked, $1.away) }
+            // (one that only gets plainer has time)
+            due.sort { $0.isLess == $1.isLess ? ($0.standing.upkeep.looked, $0.away) < ($1.standing.upkeep.looked, $1.away) : $1.isLess }
             var scans = 0
             for item in due {
                 guard making < Self.parallel else { break }
@@ -162,24 +165,30 @@ final class BridgePart: WorldPart, WorldDecks {
         return CLLocationCoordinate2D(latitude: atan(sinh(.pi * (1 - (r.north + r.south)))) * 180 / .pi, longitude: (r.west + r.east) * 180 - 180)
     }
 
+    /// Metres from the eye to a box: beside it, and over or under it.
+    nonisolated static func away(_ dx: Double, _ dy: Double, _ eye: Double, _ low: Double, _ high: Double) -> Double { let dz = max(0, eye - high, low - eye); return (dx * dx + dy * dy + dz * dz).squareRoot() }
+
     /// The squares there should be, the nearest first.
     private func choose(_ frame: WorldFrame, _ index: BridgeIndex, short: Double, far: Double) {
         near.removeAll(keepingCapacity: true)
         let n = Double(1 << BridgeIndex.level), a = frame.anchor, side = 1 / n / a.metre
         let x = (a.x + frame.eye.x * a.metre) * n, y = (a.y - frame.eye.y * a.metre) * n, reach = far / side
         guard reach < 12 else { return }
-        // (the land in the middle of the map is as high as the plane: good enough to say how far away a square is)
         let down = max(0, frame.eye.z - 300)
         // (a long one reaches out of its square)
         for j in Int(floor(y - reach)) - 1...Int(floor(y + reach)) + 1 { for i in Int(floor(x - reach)) - 1...Int(floor(x + reach)) + 1 {
             let k = TileKey(BridgeIndex.level, i, j)
             guard let c = index.cells[k] else { continue }
             let r = c.rect, dx = max(0, max(r.west * n - x, x - r.east * n)) * side, dy = max(0, max(r.north * n - y, y - r.south * n)) * side
-            let away = (dx * dx + dy * dy + down * down).squareRoot(), low = SIMD3((r.west - a.x) / a.metre, (a.y - r.south) / a.metre, frame.up(c.low - 200)), high = SIMD3((r.east - a.x) / a.metre, (a.y - r.north) / a.metre, frame.up(c.high + 10))
-            guard away < far else { continue }
+            // (its decks may well be high over the middle of the map, or over the eye)
+            let away = Self.away(dx, dy, frame.eye.z, frame.up(c.low), frame.up(c.high))
+            // (where the ground's picture is without them they are there: that takes all land to be as high as the middle of the map is, or a little higher)
+            let there = min(away, (dx * dx + dy * dy + down * down).squareRoot())
+            let low = SIMD3((r.west - a.x) / a.metre, (a.y - r.south) / a.metre, frame.up(c.low - 200)), high = SIMD3((r.east - a.x) / a.metre, (a.y - r.north) / a.metre, frame.up(c.high + 10))
+            guard there < far else { continue }
             // (what is behind the camera stays, but is not made for it)
             let isSeen = frame.sees(low: low, high: high)
-            for isLong in [true, false] where away < (isLong ? far : short) {
+            for isLong in [true, false] where there < (isLong ? far : short) {
                 let name = Name(key: k, isLong: isLong)
                 if isSeen || standing[name] != nil { near.append((name, away)) }
             }
@@ -191,26 +200,26 @@ final class BridgePart: WorldPart, WorldDecks {
     /// - Returns: whether a background mesh build was started
     private func make(_ name: Name, _ s: Standing, _ store: LandStore, _ frame: WorldFrame, _ world: WorldContext) -> Bool {
         guard let index, let rect = index.cells[name.key]?.rect else { return false }
-        let wide = 60 * frame.anchor.metre
+        let wide = Self.round * frame.anchor.metre
         let sheets = store.sheets(in: MercatorRect(west: rect.west - wide, north: rect.north - wide, east: rect.east + wide, south: rect.south + wide)), keys = sheets.map(\.key), version = store.version
-        let swaps = swaps[name.key] ?? [], gpu = world.gpu, feed = world.feed
-        guard s.upkeep.look(version, keys, swaps, now: frame.time) else { return false }
+        let swaps = swaps[name.key] ?? [], isWhole = s.upkeep.wantsAll(s.away), gpu = world.gpu, feed = world.feed
+        guard s.upkeep.look(version, keys, swaps, isWhole: isWhole, now: frame.time) else { return false }
         s.isMaking = true
         making += 1
         builds += 1
         let hook = beforeMesh
         Task {
             if let hook { await hook() }
-            let mesh = await Self.mesh(index, name.key, isLong: name.isLong, swaps, sheets)
+            let mesh = await Self.mesh(index, name.key, isLong: name.isLong, swaps, isWhole: isWhole, sheets)
             s.isMaking = false
             making -= 1
-            if s.isGone {} else if write(mesh, s, gpu) { s.upkeep.made(version, keys, swaps) } else { s.upkeep.failed(now: ProcessInfo.processInfo.systemUptime) }
+            if s.isGone {} else if write(mesh, s, gpu) { s.upkeep.made(version, keys, swaps, isWhole: isWhole) } else { s.upkeep.failed(now: ProcessInfo.processInfo.systemUptime) }
             feed.arrived()
         }
         return true
     }
-    @concurrent private nonisolated static func mesh(_ index: BridgeIndex, _ key: TileKey, isLong: Bool, _ swaps: Set<UInt32>, _ sheets: [LandSheet]) async -> BridgeMesh {
-        BridgeMesh(index, key, isLong: isLong, swaps: swaps, land: BridgeLand(sheets).height)
+    @concurrent private nonisolated static func mesh(_ index: BridgeIndex, _ key: TileKey, isLong: Bool, _ swaps: Set<UInt32>, isWhole: Bool, _ sheets: [LandSheet]) async -> BridgeMesh {
+        BridgeMesh(index, key, isLong: isLong, swaps: swaps, isWhole: isWhole, land: BridgeLand(sheets).reader())
     }
 
     /// - Returns: false when there is no room: then what was there stays

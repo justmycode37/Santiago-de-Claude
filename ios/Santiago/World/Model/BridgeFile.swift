@@ -347,6 +347,20 @@ nonisolated struct BridgeIndex: Sendable {
     private var cut: [Int] = []
     /// The pieces' ids, sorted, and the square each is drawn in.
     private var ids: [(id: UInt32, square: TileKey)] = []
+    /// A slip road as it is drawn: on beside the carriageway it runs into, where the survey's line turns square onto that one's middle (`BridgeJoints.Lane`). What drives there goes as the road does.
+    struct Led: Sendable {
+        /// Its line, and centimetres from that to its left and its right edge.
+        var points: [BridgeFile.Point], sides: [SIMD2<Int32>]
+        /// Metres at its two ends that are not the survey's (0: that end is as the survey has it), and metres the survey's line is long.
+        var lanes: SIMD2<Double>, length: Double
+        /// The carriageway's pieces.
+        var onto: Set<Int>
+        /// What it covers, as `Point` counts.
+        fileprivate(set) var low = SIMD2<Int32>.zero, high = SIMD2<Int32>.zero
+    }
+    /// The few of which that is so, by piece; and by the squares of `Near` they reach into.
+    private(set) var led: [Int: Led] = [:]
+    private var ledNear: [SIMD2<Int32>: [Int]] = [:]
 
     init(_ file: BridgeFile) {
         self.file = file
@@ -368,16 +382,31 @@ nonisolated struct BridgeIndex: Sendable {
             ids.append((p.id, square))
             if p.isCut { cut.append(i) }
             var a = SIMD2(corner.x, corner.y), b = SIMD2(other.x, other.y)
-            // (and as far as its edge and a little more, metres in these units: 1 to the north is 2.8 cm, to the east 1.9)
-            let room = Double(p.width) / 2 + Self.beside.rails
-            a &-= SIMD2(Int32(room / 0.019), Int32(room / 0.0278))
-            b &+= SIMD2(Int32(room / 0.019), Int32(room / 0.0278))
+            // (and as far as its edge and a little more)
+            let room = Self.room(Double(p.width) / 2)
+            a &-= room
+            b &+= room
             low.append(a)
             high.append(b)
         }
         near = Near(low, high)
         ids.sort { $0.id < $1.id }
+        led = BridgeJoints.led(self)
+        for i in led.keys.sorted() {
+            var a = SIMD2<Int32>(repeating: .max), b = SIMD2<Int32>(repeating: .min), wide: Int32 = 0
+            for p in led[i]!.points { a = simd_min(a, SIMD2(p.x, p.y)); b = simd_max(b, SIMD2(p.x, p.y)) }
+            for s in led[i]!.sides { wide = max(wide, s.x, s.y) }
+            let room = Self.room(Double(wide) / 100)
+            (a, b) = (a &- room, b &+ room)
+            (led[i]!.low, led[i]!.high) = (a, b)
+            let from = a &>> Near.shift, to = b &>> Near.shift
+            // (none is that long: a damaged file)
+            guard to.x - from.x < 64, to.y - from.y < 64 else { continue }
+            for y in from.y...to.y { for x in from.x...to.x { ledNear[SIMD2(x, y), default: []].append(i) } }
+        }
     }
+    /// So many metres and as far as anything beside an edge is still asked for, in these units: 1 to the north is 2.8 cm, to the east 1.9.
+    private static func room(_ half: Double) -> SIMD2<Int32> { SIMD2(Int32((half + beside.rails) / 0.019), Int32((half + beside.rails) / 0.0278)) }
 
     /// The squares in which something of these is a bridge, and which: what else a landmark or a station stands for (`WorldContext.replaced`) is none of the bridges' business.
     func squares(of keys: Set<UInt64>) -> [TileKey: Set<UInt32>] {
@@ -398,44 +427,70 @@ nonisolated struct BridgeIndex: Sendable {
     }
 
     /// A place on a piece: which, metres above the sea, metres beside its middle, metres to its nearer end that meets the land (infinite: neither does), and how well it runs in the direction asked for (0…1).
-    /// `right`: metres its middle lies to the right of where it goes
-    struct Spot: Sendable { var piece: Int, height: Double, beside: Double, toLand: Double, along: Double, end: Int, length: Double, right = 0.0 }
+    /// `right`: metres its middle lies to the right of where it goes. `sides`: of a slip road as it is drawn, metres it reaches to the left and to the right from there; `isLane`: there it is not the survey's.
+    struct Spot: Sendable { var piece: Int, height: Double, beside: Double, toLand: Double, along: Double, end: Int, length: Double, right = 0.0, sides: SIMD2<Double>? = nil, isLane = false }
+    /// Where a line comes nearest to a place: how near, its height there, metres along it, how well and how far to the right it runs, and between which two of its points; and how long it is.
+    private struct Nearest { var away = Double.infinity, height = 0.0, here = 0.0, along = 1.0, right = 0.0, isBack = false, from = 0, part = 0.0, length = 0.0 }
+    /// - Parameter m: metres of one of the points' units
+    @inline(__always) private static func nearest(_ points: [BridgeFile.Point], _ r: Range<Int>, _ q: SIMD2<Double>, _ m: SIMD2<Double>, _ toward: SIMD2<Double>, _ far: Double) -> Nearest {
+        var out = Nearest(), run = 0.0
+        for j in r.dropLast() {
+            let a = points[j], b = points[j + 1]
+            let u = (SIMD2(Double(a.x), Double(a.y)) - q) * m, d = SIMD2(Double(b.x &- a.x), Double(b.y &- a.y)) * m, l2 = simd_length_squared(d), l = l2.squareRoot()
+            let t = l2 > 0 ? min(1, max(0, -simd_dot(u, d) / l2)) : 0, away = simd_length(u + d * t)
+            if away < out.away {
+                (out.away, out.height, out.here, out.from, out.part) = (away, (Double(a.z) + Double(b.z &- a.z) * t) / 100, run + l * t, j, t)
+                let c = far > 0 && l > 0 ? simd_dot(d, toward) / (l * far) : 1, to = u + d * t
+                (out.along, out.isBack) = (abs(c), c < 0)
+                out.right = far > 0 ? (to.x * toward.y - to.y * toward.x) / far : 0
+            }
+            run += l
+        }
+        out.length = run
+        return out
+    }
 
     /// Calls `body` with every piece over or under a place, no further than `room` metres beside its edge.
-    func each(at p: CLLocationCoordinate2D, toward: SIMD2<Double> = .zero, room: Double = 0, _ body: (Spot) -> Void) {
+    /// - Parameter asDrawn: slip roads where they are drawn (`led`): so whoever drives there asks. Else all as the survey has them.
+    func each(at p: CLLocationCoordinate2D, toward: SIMD2<Double> = .zero, room: Double = 0, asDrawn: Bool = false, _ body: (Spot) -> Void) {
         // (a tile may name points far outside of the world: they have no place in these numbers)
         guard abs(p.longitude) <= 180, abs(p.latitude) <= 90 else { return }
-        let q = SIMD2(p.longitude * 4e6, p.latitude * 4e6), at = SIMD2(Int32(q.x), Int32(q.y)), list = near.at(at)
-        guard !list.isEmpty else { return }
+        let q = SIMD2(p.longitude * 4e6, p.latitude * 4e6), at = SIMD2(Int32(q.x), Int32(q.y)), list = near.at(at), lanes = asDrawn && !ledNear.isEmpty ? ledNear[at &>> Near.shift] ?? [] : []
+        guard !list.isEmpty || !lanes.isEmpty else { return }
         // (metres of one of the points' units here)
         let m = SIMD2(cos(p.latitude * .pi / 180), 1) * (111_320 / 4e6), far = simd_length(toward)
         for i in list {
             let i = Int(i)
-            guard at.x >= low[i].x, at.y >= low[i].y, at.x <= high[i].x, at.y <= high[i].y else { continue }
-            let piece = file.pieces[i], r = piece.points, reach = Double(piece.width) / 2 + room
-            var best = Double.infinity, height = 0.0, run = 0.0, here = 0.0, along = 1.0, right = 0.0
-            for j in r.dropLast() {
-                let a = file.points[j], b = file.points[j + 1]
-                let u = (SIMD2(Double(a.x), Double(a.y)) - q) * m, d = SIMD2(Double(b.x &- a.x), Double(b.y &- a.y)) * m, l2 = simd_length_squared(d), l = l2.squareRoot()
-                let t = l2 > 0 ? min(1, max(0, -simd_dot(u, d) / l2)) : 0, away = simd_length(u + d * t)
-                if away < best {
-                    (best, height, here) = (away, (Double(a.z) + Double(b.z &- a.z) * t) / 100, run + l * t)
-                    along = far > 0 && l > 0 ? abs(simd_dot(d, toward)) / (l * far) : 1
-                    let to = u + d * t
-                    right = far > 0 ? (to.x * toward.y - to.y * toward.x) / far : 0
-                }
-                run += l
-            }
-            guard best <= reach else { continue }
-            let first = piece.goesOn.first ? .infinity : here, last = piece.goesOn.last ? .infinity : run - here
-            body(Spot(piece: i, height: height, beside: best, toLand: min(first, last), along: along, end: first <= last ? 0 : 1, length: run, right: right))
+            guard at.x >= low[i].x, at.y >= low[i].y, at.x <= high[i].x, at.y <= high[i].y, !asDrawn || led[i] == nil else { continue }
+            let piece = file.pieces[i], n = Self.nearest(file.points, piece.points, q, m, toward, far)
+            guard n.away <= Double(piece.width) / 2 + room else { continue }
+            let first = piece.goesOn.first ? .infinity : n.here, last = piece.goesOn.last ? .infinity : n.length - n.here
+            body(Spot(piece: i, height: n.height, beside: n.away, toLand: min(first, last), along: n.along, end: first <= last ? 0 : 1, length: n.length, right: n.right))
+        }
+        for i in lanes {
+            guard let l = led[i], at.x >= l.low.x, at.y >= l.low.y, at.x <= l.high.x, at.y <= l.high.y else { continue }
+            let piece = file.pieces[i], n = Self.nearest(l.points, l.points.indices, q, m, toward, far)
+            let a = SIMD2<Double>(l.sides[n.from]), s = (a + (SIMD2<Double>(l.sides[min(n.from + 1, l.sides.count - 1)]) - a) * n.part) / 100
+            guard n.away <= max(s.x, s.y) + room else { continue }
+            let first = piece.goesOn.first ? .infinity : n.here, last = piece.goesOn.last ? .infinity : n.length - n.here
+            body(Spot(piece: i, height: n.height, beside: n.away, toLand: min(first, last), along: n.along, end: first <= last ? 0 : 1, length: l.length, right: n.right,
+                      sides: n.isBack ? SIMD2(s.y, s.x) : s, isLane: n.here < l.lanes.x || n.length - n.here < l.lanes.y))
         }
     }
 
+    /// The slip roads that run out beside a carriageway and reach into a box as they are drawn, given by two of its corners.
+    func lanes(from a: CLLocationCoordinate2D, to b: CLLocationCoordinate2D) -> [Int] {
+        guard let one = Self.units(a), let two = Self.units(b) else { return [] }
+        let from = simd_min(one, two), to = simd_max(one, two)
+        return led.filter { $0.value.low.x <= to.x && $0.value.low.y <= to.y && $0.value.high.x >= from.x && $0.value.high.y >= from.y }.keys.sorted()
+    }
+    /// nil: not in the world, or not a number.
+    private static func units(_ p: CLLocationCoordinate2D) -> SIMD2<Int32>? { abs(p.longitude) <= 180 && abs(p.latitude) <= 90 ? SIMD2(Int32(p.longitude * 4e6), Int32(p.latitude * 4e6)) : nil }
+
     /// Calls `body` with each piece that may reach into a box, given by two of its corners: for who has many places to ask about there.
     func pieces(from a: CLLocationCoordinate2D, to b: CLLocationCoordinate2D, _ body: (Int) -> Void) {
-        func at(_ p: CLLocationCoordinate2D) -> SIMD2<Int32> { SIMD2(Int32(p.longitude * 4e6), Int32(p.latitude * 4e6)) }
-        let one = at(a), two = at(b), from = simd_min(one, two), to = simd_max(one, two)
+        guard let one = Self.units(a), let two = Self.units(b) else { return }
+        let from = simd_min(one, two), to = simd_max(one, two)
         // (in several of the grid's squares it comes with the first that both have)
         near.each(from, to) { i, square in
             let i = Int(i)
@@ -465,16 +520,23 @@ nonisolated struct BridgeIndex: Sendable {
 
     /// Metres above the sea of what is on a deck: where the bank covers the deck's end it is on the bank.
     func height(_ s: Spot, at p: CLLocationCoordinate2D, _ land: (CLLocationCoordinate2D) -> Double?) -> Double {
-        let up = gap(s, land), h = s.height + up
+        var up = gap(s, land)
+        // (a lane beside a carriageway comes down to the land with that one)
+        if s.isLane, let onto = led[s.piece]?.onto {
+            var near: Spot?
+            each(at: p, room: BridgeJoints.furthest) { o in if onto.contains(o.piece), o.beside < near?.beside ?? .infinity { near = o } }
+            if let near { up = gap(near, land) }
+        }
+        let h = s.height + up
         guard up > 0, let l = land(p), l > h, l - h < BridgeMesh.most else { return h }
         return l
     }
 
     /// The piece something of this kind runs on here: the one whose middle is nearest among those that run its way. Without a direction only where there is
     /// no doubt: all there are lie equally high.
-    func on(_ ways: BridgeFile.Ways, at p: CLLocationCoordinate2D, toward: SIMD2<Double>, room: Double = 1.5) -> Spot? {
+    func on(_ ways: BridgeFile.Ways, at p: CLLocationCoordinate2D, toward: SIMD2<Double>, room: Double = 1.5, asDrawn: Bool = true) -> Spot? {
         var best: Spot?, least = Double.infinity, low = Double.infinity, high = -Double.infinity
-        each(at: p, toward: toward, room: room) { s in
+        each(at: p, toward: toward, room: room, asDrawn: asDrawn) { s in
             guard ways.has(file.pieces[s.piece].way), s.along > 0.8 else { return }
             (low, high) = (min(low, s.height), max(high, s.height))
             let bad = s.beside + (1 - s.along) * 10
@@ -486,13 +548,14 @@ nonisolated struct BridgeIndex: Sendable {
     /// From where to where the road reaches that something at this height drives on, metres to the right of it (to its left: below 0), as wide as it is drawn: its deck, with those that lie close beside it.
     func road(at p: CLLocationCoordinate2D, toward: SIMD2<Double>, height: Double) -> ClosedRange<Double>? {
         var all: [ClosedRange<Double>] = [], own: ClosedRange<Double>?, least = (Double.infinity, Double.infinity)
-        each(at: p, toward: toward, room: 8) { s in
-            let piece = file.pieces[s.piece], half = Double(piece.width) / 2 + Double(max(piece.margins.x, piece.margins.y)), isRoad = BridgeFile.Ways.roads.has(piece.way)
+        each(at: p, toward: toward, room: 8, asDrawn: true) { s in
+            let piece = file.pieces[s.piece], half = Double(piece.width) / 2 + Double(max(piece.margins.x, piece.margins.y)), sides = s.sides ?? SIMD2(half, half), isRoad = BridgeFile.Ways.roads.has(piece.way)
             // (beyond its end is the land)
             guard isRoad || piece.way == .tram, abs(s.height - height) < 2, s.toLand > 0, s.along > 0.6 else { return }
-            all.append(s.right - half...s.right + half)
+            let reach = s.right - sides.x...max(s.right - sides.x, s.right + sides.y)
+            all.append(reach)
             // (the one it is on, however wide that is, and not a narrower one whose middle is nearer)
-            if isRoad, s.along > 0.85, case let far = (max(0, s.beside - half), s.beside), far < least { (own, least) = (all.last, far) }
+            if isRoad, s.along > 0.85, case let far = (s.sides == nil ? max(0, s.beside - half) : max(0, reach.lowerBound, -reach.upperBound), s.beside), far < least { (own, least) = (reach, far) }
         }
         guard var out = own else { return nil }
         for _ in all { for r in all where r.lowerBound < out.upperBound + 0.3 && r.upperBound > out.lowerBound - 0.3 { out = min(out.lowerBound, r.lowerBound)...max(out.upperBound, r.upperBound) } }
@@ -613,7 +676,9 @@ nonisolated struct BridgeIndex: Sendable {
             // (two maps, drawn by different people: some metres beside each other)
             let n = Int(min(64, max(1, long / 8))), there = (0..<n).count { j in
                 let t = (Double(j) + 0.5) / Double(n)
-                return on(ways, at: CLLocationCoordinate2D(latitude: a.latitude + (b.latitude - a.latitude) * t, longitude: a.longitude + (b.longitude - a.longitude) * t), toward: d, room: 5) != nil
+                let p = CLLocationCoordinate2D(latitude: a.latitude + (b.latitude - a.latitude) * t, longitude: a.longitude + (b.longitude - a.longitude) * t)
+                // (a slip road may turn onto the carriageway as the survey's line does, too: no part of it is painted on the land below)
+                return on(ways, at: p, toward: d, room: 5) != nil || on(ways, at: p, toward: d, room: 5, asDrawn: false) != nil
             }
             if there * 2 >= n { close(i); isCarried = true } else { from = from ?? i; run += long }
         }
