@@ -884,6 +884,18 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertEqual(tracking.own?.startsHere, true, "the page still says that")
     }
 
+    /// The planner has another trip by now: what is shared is the one under way, to its own destination.
+    func testTheTripUnderWayIsSharedWhateverIsPlanned() async throws {
+        try await underWay(in: 5)
+        app.journeys.end()
+        app.to = AppPlace(id: "o", name: "Olten", coordinate: .init(latitude: 47.35, longitude: 7.9), kind: .address)
+        let t = try XCTUnwrap(tracking.trip)
+        XCTAssertNil(app.journeys.journey(id: t.journey.id))
+        XCTAssertEqual(app.journeys.keepable(t, of: tracking.own).to.title, "Zug")
+        let link = await app.journeys.share(t, of: tracking.own)
+        XCTAssertEqual(link?.text.contains("Zug"), true, "without the engine a long one")
+    }
+
     /// The next stop of a train is where another way can begin, not the open track they are on.
     func testReplanOnBoardPlansOnFromTheVehicle() async throws {
         try await underWay(in: -10)

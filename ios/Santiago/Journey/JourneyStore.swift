@@ -1203,8 +1203,7 @@ final class JourneyStore {
     /// to its first stop with it (a saved one, which may be opened anywhere, is from that stop).
     /// - Parameter followed: the trip it is for: its ends, whatever is on the page. (On from a vehicle the page still says where the trip began.)
     func keepable(_ t: JourneyTimeline, of followed: FollowedTrip? = nil) -> SharedJourney {
-        var s = shown(t)
-        if let followed { (s.from, s.to) = (t.boarded ?? followed.from ?? s.from, followed.to) }
+        var s = shown(t, of: followed)
         s.options = sharedBySender == nil ? nil : s.options
         s.description = t.description
         return s
@@ -1286,12 +1285,17 @@ final class JourneyStore {
     }
 
     /// The journey on show, to be found again: with the trip's own ends, also while an add-on covers a part of it (`trip()` of src/app/state.ts).
-    private func shown(_ t: JourneyTimeline) -> SharedJourney {
+    /// - Parameter followed: the trip it is for. The page may be on another one, whose time and options are none of its.
+    private func shown(_ t: JourneyTimeline, of followed: FollowedTrip? = nil) -> SharedJourney {
+        if let followed, journey(id: t.journey.id) == nil {
+            return t.shown(from: followed.from ?? JourneyEnd(title: JourneyEnd.mapCentre, at: app.here), to: followed.to, arriveBy: false, options: app.settings.settings.planOptions)
+        }
         var s = t.shown(from: plannedOwn.map { JourneyEnd($0.from) } ?? JourneyEnd(title: JourneyEnd.mapCentre, at: app.here),
                         to: plannedOwn.map { JourneyEnd($0.to) } ?? JourneyEnd(title: t.destination, at: app.here),
                         arriveBy: plannedArriveBy, options: sharedBySender ?? result?.request.options ?? app.settings.settings.planOptions)
         // (it leaves the trip's own start before the valley)
         if let d = detour, d.from != nil, !plannedArriveBy { s.at = d.wayS.map { s.at - Int($0) } ?? query.date.map { min(s.at, Int($0.timeIntervalSince1970)) } ?? s.at }
+        if let followed { (s.from, s.to) = (t.boarded ?? followed.from ?? s.from, followed.to) }
         return s
     }
 
@@ -1397,8 +1401,10 @@ final class JourneyStore {
     /// short, else the link that holds the whole journey.
     func share(_ journey: Journey) async -> (url: URL, text: String)? {
         guard let t = timelines[journey.id] else { return nil }
-        return await share(t.forAll(shown(t)))
+        return await share(t)
     }
+    /// - Parameter followed: the trip it is for, where it is the one under way
+    func share(_ t: JourneyTimeline, of followed: FollowedTrip? = nil) async -> (url: URL, text: String)? { await share(t.forAll(shown(t, of: followed))) }
     /// The same for the journey of the link that was opened, when it is not offered any more.
     func shareShared() async -> (url: URL, text: String)? {
         guard let shared else { return nil }
