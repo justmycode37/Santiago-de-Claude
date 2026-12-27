@@ -59,7 +59,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: walls, path: ~/out, retention-days: 7 }
   test:
-    strategy: { fail-fast: false, matrix: { without: [nothing, light, bank] } }
+    strategy: { fail-fast: false, matrix: { without: [nothing, light, bank, end] } }
     runs-on: ubuntu-latest
     container: swift:6.2-noble
     timeout-minutes: 25
@@ -67,11 +67,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
-      - run: apt-get update -qq && apt-get install -yqq zlib1g-dev python3 >/dev/null; python3 prepare.py; cp data/shores.bin data/walls.bin
+      - run: apt-get update -qq && apt-get install -yqq zlib1g-dev python3 >/dev/null; python3 prepare.py
       - run: |
           f=$(grep -rl "static let quayLight" Sources | head -1); grep -c "for i in 0..<corners.count where nearest" $f
           [ ${{ matrix.without }} = light ] && sed -i 's/guard quays.contains(where: \\.isDry) else { return }/return/' $f
           [ ${{ matrix.without }} = bank ] && sed -i 's/h = max(old.height, h) }/}/' $f
+          [ ${{ matrix.without }} = end ] && sed -i 's/wallEnd = 3.0/wallEnd = 1.5/' $f
           git diff --no-index --stat ../ios/Santiago/World/Model/LandCut.swift $f || true
       - run: set -o pipefail; swift build --build-tests -Xswiftc -enable-testing -c release 2>&1 | grep -E "error|Build" | sort -u | tail -40
       - run: set -o pipefail; swift test --skip-build -Xswiftc -enable-testing -c release --filter 'ShoreTests|LandCutTests|EdgeTests|LandOwnTests' 2>&1 | grep -aE "✘|↳|Test run|error" | cut -c1-600 | tail -60

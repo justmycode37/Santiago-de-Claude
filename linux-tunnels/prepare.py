@@ -2,7 +2,7 @@
 import pathlib,re,shutil
 ios=pathlib.Path('../ios'); m=ios/'Santiago/World/Model'; out=pathlib.Path('Sources/Santiago'); tests=pathlib.Path('Tests/SantiagoTests')
 for n in 'BridgeChains BridgeDeck BridgeEnds BridgeFile BridgeHills BridgeJoints BridgeLanes BridgeMesh BridgeModelEnds BridgeMouths BridgeStand LandCut LandGrid LandMesh LocalFrame QuantizedMesh TileBlob ShoreFile TunnelCuts TunnelFile TunnelFloors TunnelGround TunnelMesh'.split(): shutil.copy(next((ios/'Santiago').rglob(f'{n}.swift')),out/f'{n}.swift')
-for n in 'tunnels shores bridges'.split(): shutil.copy(ios/f'Santiago/Resources/Data/Map/{n}.bin',f'data/{n}.bin')
+for n in 'tunnels shores bridges walls'.split(): shutil.copy(ios/f'Santiago/Resources/Data/Map/{n}.bin',f'data/{n}.bin')
 def without(t,names):
     "a test's functions, with what is said about them"
     lines=t.split('\n')
@@ -19,7 +19,7 @@ t=(ios/'SantiagoTests/TunnelTests.swift').read_text().replace('import Metal\n','
 mac=[r'land\(_ url']+'aTubeIsNotSeenThroughTheLand aMouthIsDrawn nothingFlickersOnTheBorder theLandWaitsForTheFront aGalleryAloneWaitsForRoomAndIsDrawn pictures theFileHasANumber theyAreLight theLandIsClosedUntilTheFrontIsThere theLidGoesWhenTheGalleryIsThere aWayEndsFlatAtTheFront aBusOverATunnelStaysOnItsStreet throughTheGotthardOnTheRoad underpassesAreOnlyDrawnFromNear aBakedTileKeepsItsLids aTileWithAGapInItIsClosedToo'.split()
 (tests/'TunnelTests.swift').write_text(without(t,mac))
 (tests/'LandCutTests.swift').write_text(without((ios/'SantiagoTests/LandCutTests.swift').read_text(),['aLandmarksListCarriesTheCuts']))
-t=without((ios/'SantiagoTests/ShoreTests.swift').read_text(),['keptTilesKnowTheirQuays']).replace('ShoreIndex.app)','ShoreFile(Data(contentsOf: URL(fileURLWithPath: "data/shores.bin"))).map { ShoreIndex($0) })').replace(' && file.fingerprint == ShoreFile.appFingerprint','')
+t=without((ios/'SantiagoTests/ShoreTests.swift').read_text(),['keptTilesKnowTheirQuays']).replace('ShoreIndex.app)','ShoreFile(Data(contentsOf: URL(fileURLWithPath: "data/shores.bin"))).map { ShoreIndex($0) })').replace('ShoreIndex.walls)','ShoreFile(Data(contentsOf: URL(fileURLWithPath: "data/walls.bin"))).map { ShoreIndex($0, isDry: true) })').replace(' && file.fingerprint == ShoreFile.appFingerprint','').replace(' && file.fingerprint == ShoreFile.wallsFingerprint','')
 (tests/'ShoreTests.swift').write_text(t)
 # (the land's own: all up to the first that asks for a Mac's clock, but the one that needs the overview's file)
 t=(ios/'SantiagoTests/LandTests.swift').read_text().replace('struct LandTests','struct LandOwnTests'); i=t.index("    /// Tests are not optimised, as the simulator's builds are")
