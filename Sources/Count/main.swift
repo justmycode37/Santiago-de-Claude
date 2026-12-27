@@ -1,0 +1,78 @@
+import CoreLocation
+import Foundation
+import simd
+@testable import Santiago
+// The land right before the walls of all fronts, as the app cuts it, without and with `LandCut.Foot`: Count keys|run <part> <parts>
+let index = TunnelIndex(TunnelFile(try Data(contentsOf: URL(fileURLWithPath: "data/tunnels.bin")))!), file = index.file, part = Int(CommandLine.arguments[2])!, parts = Int(CommandLine.arguments[3])!
+let level = 18, mine = file.fronts.indices.filter { Int((file.fronts[$0].place.longitude * 200).rounded(.down)) % parts == part }
+struct Spot { let kind: Int, front: Int, along: Double, near: SIMD2<Double>, far: SIMD2<Double> }
+/// Every half metre of a wall: a place right before it and one two metres before; kind 0: the front's own, 1: beside the way.
+func spots(_ n: Int) -> [Spot] {
+    let f = file.fronts[n], own = LocalFrame(f.place), mouths = file.holes[f.holes].compactMap { TunnelMouth(file, f, $0) }.sorted { $0.middle < $1.middle }
+    guard let m = mouths.first else { return [] }
+    func square(_ p: SIMD2<Double>) -> SIMD2<Double> { SIMD2(own.x + p.x * own.metre, own.y - p.y * own.metre) }
+    var out: [Spot] = []
+    for w in file.wings[f.wings] {
+        let a = SIMD2(w.from.x, w.from.y), b = SIMD2(w.to.x, w.to.y), long = simd_distance(a, b), d = (b - a) / long, isRight = simd_dot(a, f.right) > m.middle
+        var side = SIMD2(d.y, -d.x)
+        if (simd_dot(side, f.right) > 0) == isRight { side = -side }
+        var t = 0.25
+        while t < long - 1 { let p = a + d * t; out.append(Spot(kind: 1, front: n, along: t, near: square(p + side * 0.15), far: square(p + side * 2))); t += 0.5 }
+    }
+    if !mouths.contains(where: \.isFree) {
+        var t = -f.left + 0.25
+        while t < f.rightEnd {
+            if !mouths.contains(where: { abs(t - $0.middle) < $0.half + 0.3 }) { let p = f.right * t; out.append(Spot(kind: 0, front: n, along: t, near: square(p - f.inward * 0.15), far: square(p - f.inward * 2))) }
+            t += 0.5
+        }
+    }
+    return out
+}
+func key(_ p: SIMD2<Double>) -> TileKey { let lat = atan(sinh(.pi * (1 - 2 * p.y))) * 180 / .pi; return LandGrid.key(level, CLLocationCoordinate2D(latitude: lat, longitude: p.x * 360 - 180)) }
+let all = mine.map { (n: $0, spots: spots($0)) }
+if CommandLine.arguments[1] == "keys" {
+    var keys = Set<TileKey>()
+    for a in all { for s in a.spots { keys.insert(key(s.near)); keys.insert(key(s.far)) } }
+    print(keys.map { "\($0.level) \($0.x) \($0.y)" }.sorted().joined(separator: "\n")); exit(0)
+}
+struct Tile { let plain: LandSheet, set: LandSheet }
+var tiles: [TileKey: Tile?] = [:], times = (plain: 0.0, set: 0.0), corners = (plain: 0, set: 0), feet = 0, made = 0
+func now() -> Double { var t = timespec(); clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t); return Double(t.tv_sec) * 1e3 + Double(t.tv_nsec) / 1e6 }
+func tile(_ k: TileKey) -> Tile? {
+    if let t = tiles[k] { return t }
+    if tiles.count > 300 { tiles = [:] }
+    guard let data = try? Data(contentsOf: URL(fileURLWithPath: "data/tiles/\(k.level)-\(k.x)-\(k.y).terrain")), let blob = try? LandMesh(QuantizedMesh(data), k).blob() else { tiles[k] = .some(nil); return nil }
+    let c = index.changes(in: LandGrid.rect(k), level: level), old = c.cuts.filter { $0.foot == nil }
+    let t0 = now(), a = LandCut.apply(old, tubes: c.tubes, to: blob, k), t1 = now(), b = LandCut.apply(c.cuts, tubes: c.tubes, to: blob, k), t2 = now()
+    times.plain += t1 - t0; times.set += t2 - t1; feet += c.cuts.count - old.count; made += 1
+    guard let p = LandSheet(k, a), let s = LandSheet(k, b) else { print("broken \(k)"); tiles[k] = .some(nil); return nil }
+    corners.plain += p.corners; corners.set += s.corners
+    let t = Tile(plain: p, set: s); tiles[k] = t; return t
+}
+var lines = "", rise = [[Double]](repeating: [], count: 4), missing = 0, border = (places: 0, worse: 0, most: 0.0), seen = Set<TileKey>()
+for a in all {
+    for s in a.spots {
+        guard let n = tile(key(s.near)), let f = tile(key(s.far)), let p = n.plain.spot(mercator: s.near.x, s.near.y), let q = f.plain.spot(mercator: s.far.x, s.far.y), let r = n.set.spot(mercator: s.near.x, s.near.y), let t = f.set.spot(mercator: s.far.x, s.far.y) else { missing += 1; continue }
+        let before = Double(p.height - q.height), after = Double(r.height - t.height)
+        rise[s.kind * 2].append(before); rise[s.kind * 2 + 1].append(after)
+        lines += "\(s.front) \(s.kind) \(String(format: "%.2f %.2f %.2f", s.along, before, after))\n"
+    }
+    // Where two tiles meet both have the same land.
+    for k in Set(a.spots.map { key($0.near) }) where seen.insert(k).inserted {
+        for (dx, dy) in [(1, 0), (0, 1), (-1, 0), (0, -1)] {
+            let o = TileKey(level, Int(k.x) + dx, Int(k.y) + dy), r = LandGrid.rect(k)
+            guard let u = tile(k), let v = tile(o) else { continue }
+            for i in 0...600 {
+                let t = Double(i) / 600, x = dx == 0 ? r.west + r.width * t : dx > 0 ? r.east : r.west, y = dy == 0 ? r.north + r.height * t : LandGrid.rect(o).north > r.north ? r.south : r.north
+                guard let a = u.plain.spot(mercator: x, y), let b = v.plain.spot(mercator: x, y), let c = u.set.spot(mercator: x, y), let d = v.set.spot(mercator: x, y) else { continue }
+                border.places += 1
+                let more = Double(abs(c.height - d.height) - abs(a.height - b.height))
+                if more > 0.1 { border.worse += 1; if more > 0.5 { let l = (x * 360 - 180, atan(sinh(.pi * (1 - 2 * y))) * 180 / .pi); print("border \(l.1),\(l.0) \(more) front \(a), \(b) → \(c), \(d)".replacingOccurrences(of: "Spot", with: "").prefix(300)) } }
+                border.most = max(border.most, more)
+            }
+        }
+    }
+}
+try FileManager.default.createDirectory(atPath: "out", withIntermediateDirectories: true)
+try lines.write(toFile: "out/feet-\(part).txt", atomically: true, encoding: .utf8)
+print("count: \(all.count) fronts, \(made) tiles, \(feet) feet, \(missing) places without land; \(times.plain) ms without, \(times.set) ms with; \(corners.plain / 3) and \(corners.set / 3) triangles; borders \(border.places) places, \(border.worse) worse by more than 10 cm, most \(border.most)")
