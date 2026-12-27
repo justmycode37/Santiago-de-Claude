@@ -17773,8 +17773,7 @@
             "value": "Per i widget, anche ad app chiusa: la fermata di un widget delle partenze e i treni dei viaggi mostrati da «Prossimo viaggio». Anche la fermata di cui chiedi a Siri. La tua posizione non viene inviata."
           }
         }
-      },
-      "extractionState": "manual"
+      }
     },
     "Forest": {
       "extractionState": "manual",
@@ -20937,8 +20936,7 @@
             "value": "Casa, Lavoro o un luogo con la stella, e quando partire secondo l’ultimo stato in Santiago. Un tocco pianifica il viaggio."
           }
         }
-      },
-      "extractionState": "manual"
+      }
     },
     "Home, Work, the places you star, and the ones you pin on the Now page.": {
       "localizations": {
@@ -21186,8 +21184,7 @@
             "value": "Come ha funzionato la mappa in 3D l’ultima volta, e ciò che iOS annota quando l’app si chiude in modo imprevisto. Entrambi sono nelle impostazioni e lasciano questo iPhone solo se li copi o li condividi."
           }
         }
-      },
-      "extractionState": "manual"
+      }
     },
     "Hurry: %lld min to spare": {
       "localizations": {
@@ -28548,8 +28545,7 @@
             "value": "Prossimo viaggio"
           }
         }
-      },
-      "extractionState": "manual"
+      }
     },
     "Next: %@%@": {
       "localizations": {
@@ -38853,8 +38849,7 @@
             "value": "Salva un viaggio in Santiago. Poi appare qui."
           }
         }
-      },
-      "extractionState": "manual"
+      }
     },
     "Save a place": {
       "localizations": {
@@ -40608,8 +40603,7 @@
             "value": "Condividi il rapporto di arresto anomalo"
           }
         }
-      },
-      "extractionState": "manual"
+      }
     },
     "Share journey": {
       "localizations": {
@@ -46450,8 +46444,7 @@
             "value": "Questo viaggio non è più salvato."
           }
         }
-      },
-      "extractionState": "manual"
+      }
     },
     "That journey isn’t offered any more. These are the journeys for the same trip.": {
       "localizations": {
@@ -47618,8 +47611,7 @@
             "value": "Il prossimo viaggio salvato: quando partire e, lungo il percorso, che cosa viene dopo."
           }
         }
-      },
-      "extractionState": "manual"
+      }
     },
     "The order of its coaches could not be loaded.": {
       "localizations": {
@@ -53545,8 +53537,7 @@
             "value": "Cammina in discesa"
           }
         }
-      },
-      "extractionState": "manual"
+      }
     },
     "Walk it": {
       "localizations": {
@@ -53723,8 +53714,7 @@
             "value": "Cammina in salita"
           }
         }
-      },
-      "extractionState": "manual"
+      }
     },
     "Walking and accessibility": {
       "localizations": {
@@ -54326,8 +54316,7 @@
             "value": "Ciò che mostrano i widget, Siri, Spotlight e l’icona dell’app: i nomi dei tuoi luoghi, l’ultima fermata aperta e le sue partenze, i viaggi che hai salvato o che segui, e quando partire per Casa e Lavoro secondo l’ultimo stato della pagina «Adesso». Un luogo che condividi con l’app viene usato per 15 minuti ed eliminato alla prossima apertura dell’app."
           }
         }
-      },
-      "extractionState": "manual"
+      }
     },
     "What you search and the middle of the map to about 100 m, or a point you tap to about 1 m.": {
       "localizations": {
@@ -58799,8 +58788,7 @@
             "value": "iOS ha annotato su questo iPhone come l’app si è chiusa in modo imprevisto. Nessuno riceve queste note, a meno che non le invii tu."
           }
         }
-      },
-      "extractionState": "manual"
+      }
     },
     "iOS translates operators’ messages about disruptions on your iPhone itself, without a tap, and the text of an event or of a place when you tap Translate. All of it under Apple’s own privacy policy.": {
       "localizations": {

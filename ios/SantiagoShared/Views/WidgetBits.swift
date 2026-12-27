@@ -73,7 +73,7 @@ struct FittedLine: View {
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
-            ForEach(tries([1, 0.93, 0.86].map { (text, $0) } + (isTall ? halved(text).map { s in [0.8, 0.74].map { (s, $0) } } ?? [] : short.map { s in [1, 0.86].map { (s, $0) } } ?? []))) { t in line(t.text, t.size).fixedSize() }
+            ForEach(tries([1, 0.93, 0.86].map { (text, $0) } + (isTall ? halved(text).map { s in [0.8, 0.74].map { (s, $0) } } ?? [0.8, 0.74, 0.68, 0.62].map { (text, $0) } : short.map { s in [1, 0.86].map { (s, $0) } } ?? []))) { t in line(t.text, t.size).fixedSize() }
             // (a word that is still too long would be broken; that makes a third line, so both get smaller until there are two)
             if isTall { line(halved(text) ?? text, 0.74).lineLimit(halved(text) == nil ? 1 : 2).minimumScaleFactor(0.6) } else { line(text, 0.86).minimumScaleFactor(0.85) }
         }
