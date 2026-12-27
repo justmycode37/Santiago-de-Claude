@@ -33,11 +33,17 @@ number is shown, and `NumberedFloors` finds the way back from a journey's level 
 - By hand: a tap holds until the traveller leaves the station, taps the level they are on, or the next step begins.
 - On a followed walk: what the phone's own sensors are sure of for two seconds (`IndoorNavigator`), otherwise how far along the
   walk they are. A change of level is shown once they are 30 % along the stairs, and taken back only 6 m before them.
-  The sensors are asked only once the air pressure has spoken: GPS alone takes everybody in a station for on the street, and is surer
-  of it with every fix. They begin on the level and the place the walk has them at.
+  On stairs the sensors are sure of nothing: what they said last holds for 20 s, or until the walk comes to its next change.
+- `LevelListener` hears them twice a second. They say a level only once the air pressure has spoken, and only from a level that was known:
+  GPS alone takes everybody in a station for on the street, and is surer of it with every fix. They begin on the level and the place the walk
+  has them at, or at the platform they wait at. While they wait only the air pressure is read, no step is counted, and so it is for the ten minutes the
+  station is kept after the map has left it. The station's 3D view may take the sensors; once it is closed the map has them again.
+- The map uses the sensors only where motion was allowed before (`MotionAccess`). It is asked for once, at "Start" of a journey that changes its level in a
+  station with a model, and never on the way. Without it the walk alone says the level.
 - Below ground a fix worse than 15 m takes nobody off their walk (`WalkReroute`): the engine's walk from there would begin on the street.
   A walk that came after the start, or from where they are, has its levels and stairs on the map like any other (`JourneyMapParts.Moved`).
-- Waiting for a train: the level of its platform. On the train: none.
+- Waiting for a train: the level of its platform; without a platform the one the walk before ended on, or that of all its trains. For a tram, a bus or a
+  boat that of its own stop in the model (`LevelScene.level(of:…)`): its "1" is no platform 1. On the ride: none.
 - Looking at a step without following it: the level where its walk ends.
 
 ## How the world is opened
@@ -62,7 +68,7 @@ hole one looks through, and nothing to fight over a depth.
   pixel are drawn as their mean.
 - The levels its stairs lead down to are seen through the openings, stepped back.
 - The regions of a station are one small texture (`texture2d_array`, one channel). `WorldShaders.common` has the test; the
-  parts compile their fragment functions a second time with it (`isCut`), and only draws whose box meets the station's use those.
+  larger parts compile their fragment functions a second time with it (`isCut`), and only draws whose box meets the station's use those.
 - Another level comes in with one pattern shared by all parts: a pixel belongs either to the old or to the new picture, never
   to neither. It takes 0.45 s, both ways.
 - The map's plane lies on the floor that is shown (`WorldContext.foot`): the camera turns round what one looks at, and markers
@@ -80,18 +86,36 @@ in the world's own light and tones: a tone a face, no lines.
   comes out. No street has its name over the region (`NameMaker.Ask.sight`).
 - A marker with a height stands on its level. One without is hidden inside the region, as the land it would stand on is.
 - `LevelSight` keeps the vehicles of the other levels out, and stands those of this one on its tracks (`LevelRails`: the
-  nearest track, not the height alone, as two stations lie under each other at Zürich HB).
+  nearest track, not the height alone, as two stations lie under each other at Zürich HB). Those are as clear as the level (`Coach.clear`), while all
+  round it steps back.
+- Islands side by side have their numbers at different places along them (`LevelSignPlaces`), so that none covers another's.
 
 ## On the flat map
 
 Flat, the world does not draw. There the level is a plan: floors, platforms, walls, stairs and tracks as `MapShape`s (`LevelPlan`).
+
+## What a frame reads
+
+What is said of each house (`BuildingInfo`) changes while frames are on their way: once one has read it, what is new goes into a copy, and the old one is
+given back after that frame (`StandingCell.change`). A tile whose corners are read for a station's levels away from the main thread keeps its memory until that
+is done, also when it is let go of meanwhile (`BuildingStore.floors`).
+
+## Still open
+
+- The levels' triangles are on the graphics chip as soon as the station is near, not only once a level is wanted; after a memory warning they come back with the next
+  look at the station.
+- The regions' texture is made and filled on the main thread, before there is room for the triangles.
+- `StationShader`, `TreeShader` and the canopies' shadow in `BuildingShader` have the test for the region in their only program: what that costs with no level open has not been
+  measured.
+- `LevelsMapLayer` itself (another station while one is loading, one that could not be had) has no test; what it decides by has (`LevelGuide`, `LevelStep`, `LevelListener`).
+- While they wait at a platform and go to another level all the same, the sensors do not notice: the map stays on the platform's.
 
 ## Limits
 
 | | |
 | --- | --- |
 | Triangles of a station | 12 MB at most (`LevelPart.limit`; the largest has 4.3 MB), else no level is drawn |
-| Graphics memory | 5 to 20 MB while a level is shown, with the regions' texture; let go of on a memory warning |
+| Graphics memory | 5 to 20 MB while the map is at a station, with the regions' texture; let go of on a memory warning |
 | Making a station ready | off the main thread, 50 to 600 ms on a Mac |
 | Draws | 1 to 3, and none at all without a level shown |
 | Main thread | nothing but handing over what is ready |
