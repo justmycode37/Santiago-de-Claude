@@ -77,6 +77,7 @@ lighter) in turn. `PaletteTests` computes that accent, red, orange and small pri
 - What cannot be tapped stands on no disc and in no ring, also at the head of a card: a place's kind is a small symbol in the grey line. The star
   is for saving only, never the sign of a kind of place (sights have binoculars).
 - None where the words are enough, and never two beside each other. A line's badge has its number only.
+- In front of a row's words: `rowSymbol()` (`Design/Controls.swift`). Its column grows with the letters; at the accessibility sizes it goes and the words have the row.
 
 ## Glass
 

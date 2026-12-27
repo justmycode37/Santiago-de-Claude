@@ -26,9 +26,10 @@ station's from then on; where it has none the engine's walk stands. With a moved
 the model, which may still have to be downloaded, then it has the engine's until the station's way comes; the live times wait for neither.
 A walk rerouted from where they are stays that one, and so does any that has changed since it was asked for.
 
-Whoever gets off a long train further along the platform than its line ends is on the way (`TripFollower.onArrivalPlatform`), on purpose not as on the web, which says "Off the
-route" there: up to 200 m straight on from the line's end, beside it as far as a position may be off a walk (45 m with good GPS), for five minutes or until they have gone down their walk. The engine is
-asked for the way from where they stand; until it answers, or without an answer, the metres along the platform are added to the walk. Trains only. The
+Whoever gets off a long train further along the platform than its line ends is on the way (`TripFollower.onArrivalPlatform`), as on the web
+(`src/app/arrival-platform.ts`): up to 200 m straight on from the line's end, beside it as far as a position may be off a walk (45 m with good GPS), for five minutes or until they have gone down their walk. The engine is
+asked for the way from where they stand; until it answers, or without an answer, the metres along the platform are added to the walk. Where the next train leaves from the same platform (the walk stays on it,
+without stairs, and 50 m of it are left at most) they are at it already, and nothing is asked. Trains only. The
 platform's own length is not known: the known edges are single points.
 
 ## On the screen
@@ -105,6 +106,7 @@ In the background the app gets time only through location updates, so whatever h
 - **Get off at the next stop**: two minutes before each arrival (on a shorter ride as it leaves), booked when following starts and moved by live times and GPS. It comes even
   if the app is ended. Once it has come and the arrival is then at least five minutes later than it said (a train that stands on open track), it is booked again, and says the new time.
   The others need no such thing: a change is said again whenever it changes, and after "Time to leave" they are on their way. GPS brings it forward only once the stop is less than five minutes away: on a nonstop train it is the next stop all along.
+  Less than that by the planned time, or by the share still to go of the way from the stop before (`TripFollower.isClose`): on an earlier vehicle than the planned one the stop comes long before its time.
   With the app on screen the app says it itself, by where they are, and the alarm is silent. If it has not by the alarm's time (no position in a tunnel, Low Power Mode, "Vibrate before your stop" off, or
   the app was ended and its question not answered yet) **the alarm is heard over the app**, and no buzz follows for the same stop. Where notifications are off the app buzzes at that time.
 - **Platform changed, ride cancelled, stop skipped, ride missed**: found out from the live times (every 30 s), a missed ride by the clock and their place alone, while following, so only as long as iOS
@@ -132,7 +134,11 @@ trip by then. The options are the settings as they are at that moment: step-free
 answer it stays as it was.
 **Other stops on the way** (`changeVias`, `TripViasSheet`): "Add a via stop" in ••• is the search; with vias there it is "Change the via stops", a list with
 their stays, order and room for one more, applied as a whole by "Done". It plans on from the vehicle they are on (`aboard`: by GPS past the platform they boarded
-at, without a position by the live times, and so with one coarser than 150 m unless the last good one had them off the way), else from where they are, without a position from the stop they got off at last. It leaves now, unless the trip has not begun:
+at, without a position by the live times, and so with one coarser than 150 m, also where it lies on the line), else from where they are, without a position from the stop they got off at last.
+Where the last good position had them off the way, or left behind at the stop (`strayed`), the live times put them only on a ride that leaves after that position, late ones by their live time, and whose stop they can have
+walked to by then at their own pace with a minute's room, or on one after it (`mayRide`); never on one that is cancelled or leaves out the stop where they get on,
+nor on those after it, unless a good position has shown them on one of these. Where there is none, both ways of planning on begin where the last good position had them, off the way or on it (`startAgain`); it is only in memory.
+In the first five seconds after the app was opened again, or a notification was answered, they wait for a new one first (`newPosition`). It leaves now, unless the trip has not begun:
 then its time stays. Vias that are behind are not listed; they go from the trip once there is a new way, and that is said. Of one they stand at, and
 want beside others, they are asked "Have you been to …?": the engine plans nothing through it from so near. Without a way on the journey stays as it was, with its vias, on the timetable page too. The list closes when another way is found while it is open.
 A journey from on board starts at the stop passed last (`boarded`): kept, saved and shared it is found again from there, while the page still says where the trip
@@ -171,7 +177,7 @@ it and the ground are in each frame; `node ios/scripts/vehicle-trace.mjs file.cs
 
 - "Get off" comes again where the train is much later than it said; on the web it comes once.
 - The screen may go off on a long ride and until five minutes before the start; on the web it stays on, from half an hour before, as nothing goes on there without it.
-- The buzz for "get off" waits until the stop is less than five minutes away; the web buzzes as soon as it is the next one, on a nonstop train at its departure.
+- Without a position "get off" comes two minutes before the arrival; on the web five.
 - After the app was ended on the way the journey is offered again; on the web the tab has to stay open.
 - The blue dot stays where GPS has it (`Map/WhereYouAre`); the web puts it on the way.
 - "Walk uphill/downhill" at the start of a walk is missing: the web reads it from the terrain and street tiles its map has loaded; the map here (`docs/map.md`) gives no heights.

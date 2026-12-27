@@ -7,7 +7,8 @@ nonisolated struct RideUnder: Equatable, Sendable {
     var land: [TileKey] = []
     /// The stations whose rails are drawn there: where, and their level.
     var rails: [SIMD3<Double>] = []
-    var hasBridges = false
+    /// `BridgePart.version`: a landmark told of later changes how the bridges beside it come to the land.
+    var bridges = 0
 }
 
 /// What `WorldRides` asks of the world.
@@ -272,11 +273,11 @@ final class WorldRides {
 }
 
 extension WorldContext: RideWorld {
-    var ridesVersion: SIMD3<Int> { SIMD3((ground as? LandPart)?.store.version ?? 0, rails?.railsVersion ?? 0, (decks as? BridgePart)?.index == nil ? 0 : 1) }
+    var ridesVersion: SIMD3<Int> { SIMD3((ground as? LandPart)?.store.version ?? 0, rails?.railsVersion ?? 0, (decks as? BridgePart)?.version ?? 0) }
     func under(_ square: MercatorRect) -> (what: RideUnder, make: @Sendable () -> RideGround)? {
         guard let store = (ground as? LandPart)?.store else { return nil }
-        let sheets = store.sheets(in: square), stations = ((rails as? StationPart)?.drawn ?? []).filter { $0.square.meets(square) }, bridges = (decks as? BridgePart)?.index
-        return (RideUnder(land: sheets.map(\.key), rails: stations.map { SIMD3($0.frame.x, $0.frame.y, $0.level) }.sorted { ($0.x, $0.y) < ($1.x, $1.y) }, hasBridges: bridges != nil),
+        let sheets = store.sheets(in: square), stations = ((rails as? StationPart)?.drawn ?? []).filter { $0.square.meets(square) }, part = decks as? BridgePart, bridges = part?.index
+        return (RideUnder(land: sheets.map(\.key), rails: stations.map { SIMD3($0.frame.x, $0.frame.y, $0.level) }.sorted { ($0.x, $0.y) < ($1.x, $1.y) }, bridges: part?.version ?? 0),
                 { WorldRides.ground(sheets, stations, bridges) })
     }
 }

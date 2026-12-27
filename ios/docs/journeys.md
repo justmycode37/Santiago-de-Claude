@@ -97,14 +97,17 @@ The model, by what it answers:
 - On the way they are changed from the followed journey ([live.md](live.md)).
 - `planOnboard(…)` and `showOnboard(_:)` for the journey from on board a vehicle. ("Already on board?" ends as another journey is opened or followed (`OnboardStore.end`), and is not asked while one is.)
 - While `isReadingLink`, nothing is planned until the link's record is there or the traveller picks a destination.
+- **What to do first** on a journey's head (`Views/FirstActionRow.swift`): "Leave in 48 min" stays on one line, the platform under it, "Remind me" at the right; without that button the platform stands at the other end. As the letters grow the button goes under both.
 - **A journey that cannot be made** says why in the place of "Leave in 5 min", in red: "Cancelled", "S1 no longer stops at Thun", "Not enough time to change at Olten · IC 5 leaves at 12:04"
   (`firstAction`, `JourneyTimeline.lostChange`; the web says it in its head too, src/app/live-line.ts). Its row has the time in place of "Leave in 5 min" beside the red reason, no card of Now
   counts down to it (`NowOption`), and no reminder to leave is offered. "Start journey" stays in •••, except where a ride is cancelled. A tight change that can be made changes none of this,
-  nor does a journey from on board: following it offers "Replan". A change is lost only by what is heard of one of its two trains, never by the timetable alone: the engine offered it. Head, row and step then say "Tight connection" (`JourneyRide.isPlannedChange`).
+  nor does a journey from on board: following it offers "Replan". A change with too little time is lost only if it does not fit the engine's own walk either: the live time between the trains is at least a minute shorter than that walk, or there is none at all,
+  another platform, a walk from where the traveller is now (also late on the way to a via), or no walk of the engine's to go by. Else it is only our own walk that takes some seconds longer,
+  and head, row and step say "Tight connection" (`JourneyRide.isAsPlanned`, as on the web: [What a journey says](../../docs/journeys.md)).
 - Such a journey has "Next at 04:08" in Start's place, unless it is followed or its first ride has left (`needsAnother`; Start then leads to the trip and its "Replan"): of the list what leaves after now and whose rides and changes all work, the first after this one, else the last before it
   ("Next at 05:12 tomorrow" on another day; what is too late for "arrive by" comes last; `JourneyListModel.next`, nothing is asked for to draw it). Where the list has none it is "Other
   journeys": back to the list, which asks for later ones, and for "arrive by" for earlier ones first (`findOthers`). A cancellation stays until a newer answer says otherwise,
-  without a signal too (`JourneyRide.trouble`); on purpose not as on the web, which drops it after 100 s. The line of a ride that does not run
+  without a signal too, and also one it was planned with (`JourneyRide.cancelled`), as on the web. The line of a ride that does not run
   is grey (`Rail.ink`), and in a pale row of the list the word "Cancelled" keeps its full red.
 - **The strip** (`RailLines`) is drawn in full first, with its ring, and then made weaker as one (`RailFade`): a step the map does not look at, or that is behind the
   traveller, has half of it (its words, chips and buttons stay in full: at half their colours cannot be read), and over the edge it goes softly from one to the other within 36 pt of the weaker step. Weak rows end at their edge, full ones reach a point
