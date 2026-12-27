@@ -263,7 +263,7 @@ nonisolated extension TunnelIndex {
     }
 
     /// The walls of a front as they are drawn (`TunnelMesh`): its own, and those beside the way in.
-    func walls(_ f: TunnelFile.Front, _ mouths: [TunnelMouth], _ frame: LocalFrame) -> [LandCut.Wall] {
+    private func walls(_ f: TunnelFile.Front, _ mouths: [TunnelMouth], _ frame: LocalFrame) -> [LandCut.Wall] {
         func wall(_ a: SIMD2<Double>, _ b: SIMD2<Double>, _ thick: SIMD2<Double>, _ top: SIMD2<Double>) -> LandCut.Wall {
             func square(_ m: SIMD2<Double>) -> SIMD2<Double> { SIMD2(frame.x + m.x * frame.metre, frame.y - m.y * frame.metre) }
             return LandCut.Wall(from: square(a), to: square(b), thick: square(thick) - square(.zero), top: top + f.sea, metre: frame.metre)
@@ -276,7 +276,7 @@ nonisolated extension TunnelIndex {
     }
 
     /// The land at the foot of a front's walls (`LandCut.Foot`): of those beside the way in, and of its own between them and beside its openings.
-    func feet(_ f: TunnelFile.Front, _ all: [TunnelMouth], _ frame: LocalFrame) -> [LandCut] {
+    private func feet(_ f: TunnelFile.Front, _ all: [TunnelMouth], _ frame: LocalFrame) -> [LandCut] {
         let mouths = all.sorted { $0.middle < $1.middle }, m = mouths[0], start = SIMD2(m.line[0].x, m.line[0].y), told = SIMD2(m.hole.before.x, m.hole.before.y), long = simd_distance(told, start)
         // (as high as the floor before the front, `TunnelMesh.wing`, and a little less)
         let slope = -m.way * (long > 3 ? max(-0.25, min(0.25, (m.hole.before.z - m.line[0].z) / long)) : -m.rise), low = f.sea + mouths.map { $0.line[0].z }.min()! - 0.3
