@@ -335,7 +335,7 @@ export function applyLiveTimes(steps: JourneyStep[]) {
       } else if (!st.final && !st.via && st.next && st.t0 != null && st.t1 != null) {
         // moves with its ride's departure since the plan (not since the timetable: a delay known then was planned for); never later for a cancelled ride
         const leg = st.next.legs?.[0], planned = leg?.from?.dep, dep = liveMs(st.next.from, 'dep'), moved = planned != null && dep != null ? dep - planned * 1000 : 0;
-        const shift = leg?.cancelled || st.next.live?.[0]?.trip?.cancelled ? Math.min(0, moved) : moved, by = shift - (st._liveShift || 0);
+        const shift = st.next.live?.[0]?.trip?.cancelled ?? leg?.cancelled ? Math.min(0, moved) : moved, by = shift - (st._liveShift || 0);
         Object.assign(st, { t0: st.t0 + by, t1: st.t1 + by, _liveShift: shift });
       }
       if (st.final) end = st.t1;
@@ -365,9 +365,9 @@ export function spareOf(st: JourneyChangeStep) {
   const s = byTimes ? wait - walkS
     : after ? (dep - Math.max(there! + (stayS - stayBefore(st)) * 1000, end!)) / 1000
     : (dep - st.reroute!.eta - Math.max(0, arr + stayS * 1000 - nowMs())) / 1000;
-  // (from where the traveller is, on another way or late at the via, too little time is too little)
-  const seen = !!st.reroute || (!byTimes && !!st.got), engineS = st.engineWalks?.reduce((sum, w) => sum + w.durationS, 0) ?? walkS;
-  return spareFrom(s, !!st.walkEst, !seen && isAsPlanned(st.prev, st.next, engineS, stayS));
+  // (from where the traveller is, on another way or late at the via or on the way to it, too little time is too little)
+  const seen = !!st.reroute || (!byTimes && (!!st.got || end! > st.t1!)), legs = st.engineWalks;
+  return spareFrom(s, !!st.walkEst, !seen && isAsPlanned(st.prev, st.next, wait, legs?.length ? legs.reduce((sum, w) => sum + w.durationS, 0) : null));
 }
 export const viaOnward = (steps: readonly JourneyStep[], i: number, st = steps[i], next = steps[i + 1]): JourneyRideStep | null =>
   (st?.type !== 'walk' ? null : st.via === 'from' ? st.nextRide ?? null : st.via === 'to' && next?.type === 'ride' ? next : null);

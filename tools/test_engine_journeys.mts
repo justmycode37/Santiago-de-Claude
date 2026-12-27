@@ -96,6 +96,10 @@ await testAsync('rowNotes, changeSpares, cancelled/missed lists, alerts, walk fe
   const o = (await planOpts([cancelled, sound, later, missed]))!;
   assert(o.list.map((x: { id: string }) => x.id).join() === 'c,s,l' && o.best.id === 's'
     && N.rowNotes(o.list[0]).cancelled && !N.rowNotes(o.list[1]).cancelled && N.rowNotes(o.list[0]).alert === null);
+  const off = o.list[0].parts.find((p: { type: string }) => p.type === 'ride')!;
+  off.live[0] = { trip: { cancelled: false }, at: 1, fails: 0 };
+  assert(!N.rowNotes(o.list[0]).cancelled, 'a newer answer says that it runs');
+  off.live[0] = { at: 0, fails: 0 };
   const both = journey(cancelled.legs, [...cancelled.alerts, al(SEVERE, AlertKind.MISSED_CONNECTION, 'm', 0)], 'b');
   for (const [js, wo, wantList, wantBest] of [
     [[sound, mkIc('f', 480, 3600, true)], undefined, 's,f', null], [[cancelled], undefined, null, 'c'],

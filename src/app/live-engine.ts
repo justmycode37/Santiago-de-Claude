@@ -13,6 +13,7 @@ import { KanteJourney, type Journey, type JourneyRide } from '../engine-journey.
 import { announce, type Said } from '../announce.ts';
 import { nowMs } from '../now.ts';
 import { seeRides } from './trip-reminders.ts';
+import { isOff } from './journey-notes.ts';
 import { skippedStop } from './ride-trouble.ts';
 
 const MODE_NAME: Record<string, string> = { tram: 'Tram', bus: 'Bus', boat: 'Boat', cable: 'Cable car' };
@@ -20,12 +21,11 @@ let saidFor: Journey | null = null, polling = 0, kanteRetryTimer: number | null 
 const said: { late: number; plat: string; cancelled: boolean; skip: 'from' | 'to' | null }[] = [];
 const rideName = (s: JourneyRide, m = modeOf(s.line.category)) => (m === 'train' ? '' : `${MODE_NAME[m] || 'Bus'} `) + lineLabel(s.line);
 const rides = (conn = journey.conn!) => conn.parts.filter(isRide);
-const isOff = (s: JourneyRide, fn: (n: number) => boolean) => s.legs.some((l, n) => l.cancelled || fn(n));
 /** When it gets there, and the latest time known to be true of that: an arrival past now may have moved since its last answer (the phone locked or offline). */
 const arrOf = (s: JourneyRide) => liveMs(s.to, 'arr') || 0, knownAt = (s: JourneyRide, n: number, now: number) => Math.min(now, s.live[n].at);
 const isLiveTrip = (trip: NonNullable<JourneyRide['live'][number]['trip']>) => KANTE_LIVE.isLive(KANTE_LIVE.liveInfoOf(trip));
 export const seeLive = (conn: Journey) => (conn !== saidFor && ([saidFor, said.length] = [conn, 0]),
-  rides(conn).forEach((s, i) => (said[i] ??= { late: lateMin(s.from, 'dep'), plat: platformOf(s.from), cancelled: isOff(s, (n) => !!s.live[n]?.trip?.cancelled), skip: skippedStop(s) })));
+  rides(conn).forEach((s, i) => (said[i] ??= { late: lateMin(s.from, 'dep'), plat: platformOf(s.from), cancelled: isOff(s), skip: skippedStop(s) })));
 export function sayLiveChanges(conn: Journey, cancelled: (s: JourneyRide, n: number) => boolean | null) {
   if (conn !== saidFor) return;
   const now = nowMs(), news: Said[][] = [], flat = (n: readonly Said[]) => n.map((p) => (typeof p === 'string' ? p : p.asIs)).join(' ');
@@ -33,7 +33,7 @@ export function sayLiveChanges(conn: Journey, cancelled: (s: JourneyRide, n: num
     const last = said[i];
     if (!last) return;
     const dep = liveMs(s.from, 'dep'), late = lateMin(s.from, 'dep'), plat = platformOf(s.from);
-    const off = isOff(s, (n) => cancelled(s, n) === true), unsure = !off && s.legs.some((_, n) => cancelled(s, n) == null), skip = skippedStop(s);
+    const off = isOff(s, (n) => cancelled(s, n)), unsure = !off && s.legs.some((_, n) => cancelled(s, n) == null), skip = skippedStop(s);
     const riding = skip === 'to' && last.skip !== 'to' && (liveMs(s.to, 'arr') ?? 0) > now; // (your stop to get off, left out while you ride)
     if ((dep == null || dep < now - 60000) && !riding) return void (said[i] = { late, plat, cancelled: off, skip });
     const name = rideName(s);
@@ -69,7 +69,7 @@ export function sayTripState(conn: Journey, state: 'alight' | 'off' | null, key 
 }
 const liveSig = () => rides().map((s) => [liveMs(s.from, 'dep'), liveMs(s.to, 'arr'), platformOf(s.from), platformOf(s.to), s.from.quay?.id, s.to.quay?.id,
   s.stops.map((c) => (c.skipped ? 1 : 0)).join(''),
-  s.legs.map((_, n) => (s.live[n]?.trip?.cancelled ? 1 : 0)).join('')].join()).join(';')
+  s.legs.map((l, n) => (s.live[n]?.trip?.cancelled ?? l.cancelled ? 1 : 0)).join('')].join()).join(';')
   + viasOf(journey.via).map((v) => `|${JSON.stringify(viaStep(journey.steps, v.kanteId, viasOf(v).length))}`).join('');
 export const platSig = () => rides().map((s) => `${platformOf(s.from)},${platformOf(s.to)}`).join(';');
 function kanteConnect(force?: boolean) {

@@ -1,6 +1,6 @@
 import { platformKey } from '../util.ts';
 import type { Journey, JourneyRide } from '../engine-journey.ts';
-import { AlertKind, AlertSeverity, QuayAccess, WalkKind, type Journey as ApiJourney, type JourneyAlert, type Leg, type RideLeg, type StopCall, type Walk } from '../kante-api.ts';
+import { AlertKind, AlertSeverity, QuayAccess, WalkKind, type Journey as ApiJourney, type JourneyAlert, type RideLeg, type StopCall, type Walk } from '../kante-api.ts';
 
 export interface ChangeSpare { s: number; level: 'ok' | 'tight' | 'missed'; short: boolean }
 export interface WalkFacts { stairsUp: number; stairsDown: number; escalators: number; lifts: number; stepFree: boolean; approximate: boolean }
@@ -18,20 +18,20 @@ export const walkAlerts = (j: ApiJourney, legs: readonly Walk[] | null | undefin
 });
 export const topAlerts = (j: ApiJourney) => (j.alerts || [])
   .filter((a) => a.severity > AlertSeverity.INFO && !SAID_IN_PLACE.has(a.kind) && a.kind !== AlertKind.CANCELLED && !walkOf(j, a)).sort((a, b) => b.severity - a.severity);
-export const isCancelled = (j: Pick<ApiJourney, 'legs'>) => j.legs.some((l: Leg) => l.kind.case === 'ride' && !!l.kind.value.cancelled);
+/** By what was heard last, however long ago: a cancellation stays until a newer answer says otherwise, also the one it was planned with. */
+export const isOff = (s: Pick<JourneyRide, 'legs' | 'live'>, heard: (n: number) => boolean | null | undefined = (n) => s.live?.[n]?.trip?.cancelled) =>
+  s.legs.some((l, n) => heard(n) ?? l.cancelled);
 export type StopTime = 'arr' | 'dep';
 export const AIMED = { arr: 'aimedArr', dep: 'aimedDep' } as const;
 export const hasForecast = (c: StopCall | null | undefined, which: StopTime) => !!c && c[which] != null && c.live && c[AIMED[which]] != null;
 const isMoved = (c: StopCall) => !!c.plannedLabel && platformKey(c.plannedLabel) !== platformKey(c.quay?.label);
-/** Nothing heard has made the change worse than the engine offered it: no less time between the rides than by the timetable, both platforms the
- *  planned ones, and by the timetable alone the time for the walk (`walkS`, the engine's) and a stay: else it was offered only as a ride was late. */
-export function isAsPlanned(prev: Pick<JourneyRide, 'to'>, next: Pick<JourneyRide, 'from'>, walkS: number, stayS = 0): boolean {
-  const { to } = prev, { from } = next;
-  if (to.arr == null || from.dep == null || isMoved(to) || isMoved(from)) return false;
-  const planned = (from.aimedDep ?? from.dep) - (to.aimedArr ?? to.arr);
-  return from.dep - to.arr >= planned && planned - stayS >= walkS;
-}
-/** With too little time a change that is as it was planned is tight, not missed: it is only our own walk that takes longer (JourneyNotes.swift). */
+/** So many seconds less than the engine's walk takes are too little for it. */
+const SHORT_OF_WALK_S = 60;
+/** The change still fits the engine's own walk (`walkS`; null: it has none for it): both platforms are the planned ones, and the time between the
+ *  rides as they now run (`roomS`, less a stay) is not a minute shorter than that walk. None at all is too little for any walk. */
+export const isAsPlanned = (prev: Pick<JourneyRide, 'to'>, next: Pick<JourneyRide, 'from'>, roomS: number, walkS: number | null): boolean =>
+  walkS != null && roomS > 0 && walkS - roomS < SHORT_OF_WALK_S && !isMoved(prev.to) && !isMoved(next.from);
+/** With too little time such a change is tight, not missed: it is only our own walk that takes longer (JourneyNotes.swift). */
 export const spareLevel = (s: number, asPlanned: boolean): ChangeSpare['level'] => (s < 0 && !asPlanned ? 'missed' : s < 120 ? 'tight' : 'ok');
 export function changeSpares(conn: Pick<Journey, 'parts'>, extraMin = 0): ChangeSpare[] {
   const out: ChangeSpare[] = [];
@@ -43,7 +43,7 @@ export function changeSpares(conn: Pick<Journey, 'parts'>, extraMin = 0): Change
       continue;
     }
     const a = prev?.to?.arr, d = p.from?.dep, s = a != null && d != null ? d - a - walkS : null;
-    if (s != null) out.push({ s, level: spareLevel(s, isAsPlanned(prev!, p, walkS)), short: extraMin > 0 && s < extraMin * 60 });
+    if (s != null) out.push({ s, level: spareLevel(s, isAsPlanned(prev!, p, d! - a!, walkS)), short: extraMin > 0 && s < extraMin * 60 });
     [prev, walkS] = [p, 0];
   }
   return out;
@@ -55,7 +55,7 @@ export function rowNotes(conn: Journey, extraMin = 0, shown?: readonly Pick<Chan
   const alert = (conn.alerts || []).filter((a) => a.severity > AlertSeverity.INFO && !ROW_SAID.has(a.kind)
     && (walkOf(conn, a)?.kind ?? WalkKind.TRANSFER) === WalkKind.TRANSFER && !(a.kind === AlertKind.PLATFORM_CHANGE && a.leg === first))
     .reduce<JourneyAlert | null>((a, b) => (!a || b.severity > a.severity ? b : a), null);
-  return { cancelled: isCancelled(conn), flag, alert };
+  return { cancelled: conn.parts.some((p) => p.type === 'ride' && isOff(p)), flag, alert };
 }
 export const factsOf = (w: Walk): WalkFacts =>
   ({ stairsUp: w.stairsUp || 0, stairsDown: w.stairsDown || 0, escalators: w.escalators || 0, lifts: w.lifts || 0, stepFree: !!w.stepFree, approximate: !!w.approximate });

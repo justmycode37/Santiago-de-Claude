@@ -82,9 +82,16 @@ function boarding(r: JourneyRideStep, now: number, distance?: number, cue?: HTML
 }
 /** Your stop is near enough to get up for: on a ride without a stop between, "Next stop" is true for the whole of it. */
 const SOON_OFF_MS = 5 * 60000;
-// `ahead`: the stops still to come, without those left out
-function onRide(st: JourneyRideStep, ahead: StopCall[], kind: 'gps' | 'est', following: boolean, now: number): LiveLine {
-  const n = ahead.length, j = st.s.line, dest = stopName(st.s.to), arr = liveMs(st.s.to, 'arr'), at = fmtTime(arr), end = n <= 1, soon = end && (arr == null || arr - now <= SOON_OFF_MS), idx = journey.steps.indexOf(st);
+/** As near by position: on a vehicle before the planned one, or ahead of its times, the stop comes sooner than they say. By the share of the way from
+ *  the stop before that is left, of the time it takes. */
+function isClose(st: JourneyRideStep, km: number, kms = stopKms(st)): boolean {
+  const { stops } = st.s, end = kms.length - 1, last = kms.findLastIndex((_, m) => m < end && !stops[st.stopIdx[m]].skipped);
+  const arr = liveMs(st.s.to, 'arr'), dep = last < 0 ? null : liveMs(stops[st.stopIdx[last]], 'dep');
+  return arr != null && dep != null && (Math.max(0, kms[end] - km) / Math.max(0.001, kms[end] - kms[last])) * (arr - dep) <= SOON_OFF_MS;
+}
+// `ahead`: the stops still to come, without those left out; `km`: how far along its line, by position
+function onRide(st: JourneyRideStep, ahead: StopCall[], kind: 'gps' | 'est', following: boolean, now: number, km?: number): LiveLine {
+  const n = ahead.length, j = st.s.line, dest = stopName(st.s.to), arr = liveMs(st.s.to, 'arr'), at = fmtTime(arr), end = n <= 1, soon = end && (arr == null || arr - now <= SOON_OFF_MS || (km != null && isClose(st, km))), idx = journey.steps.indexOf(st);
   const label = (name: string) => rideStopLabel(stopName(st.s.from), dest, name), late = lateTag(lateMin(st.s.to, 'arr'));
   const to = following ? place(label(dest)) : h('b', 'stop-name', dest), next = n > 1 ? ahead[0] : null;
   const change = journey.steps[idx + 1], transfer = change?.type === 'change' && change.nextRide && end ? change.nextRide : null;
@@ -122,9 +129,10 @@ export function liveParts(now: number, following = false): LiveLine | null {
   if (t) {
     if (t.arrived) return gps(following && TRIP.look ? steer('You have arrived', [], []) : ['You have arrived']);
     const p = journeyProgress(), st = steps[t.i], left = Math.max(0, tripLayout().lens[t.i] - t.kmIn) * 1000 + (t.aside ?? 0);
+    const km = p?.i === t.i ? p.kmIn : t.kmIn;
     if (st.type === 'ride') return waitingToBoard(st, t.kmIn, now)
       ? gps(following ? boarding(st, now) : [...boardIn(st, 'At ', ' · '), kBadge(st.s.line), ` ${leaves(st.t0!, now, st.s)}`, ...depTail(st)])
-      : onRide(st, stopsAfter(st, p?.i === t.i ? p.kmIn : t.kmIn), 'gps', following, now);
+      : onRide(st, stopsAfter(st, km), 'gps', following, now, km);
     const r = st.nextRide;
     let cue: HTMLElement | null = null, grade: HillCue | null = null;
     if (following && !t.guess && st.walks?.[0] && !st.reroute) {

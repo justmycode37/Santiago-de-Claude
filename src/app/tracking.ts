@@ -263,14 +263,16 @@ function trackOnce() {
   if (alight?.snap) s = alight.snap;
   const here = journey.steps[s.i];
   const tol = isRoutedFoot(here) && !s.guess ? Math.max(25, tolAcc) + 20 : Math.max(35, tolAcc) + 30;
-  const plat = s.d > 30 ? toPlatform(s) : Infinity, boarding = plat <= tol, onPlat = boarding || !!alight, near = Math.min(s.d, free ? free.d : Infinity, plat, alight?.d ?? Infinity), onRoute = !!tracking.track?.onRoute || near <= tol;
+  const plat = s.d > 30 ? toPlatform(s) : Infinity, boarding = plat <= tol || !!alight?.same, onPlat = boarding || !!alight, near = Math.min(s.d, free ? free.d : Infinity, plat, alight?.d ?? Infinity), onRoute = !!tracking.track?.onRoute || near <= tol;
   if (notOnItYet() && !onRoute) return void (tracking.track = null);
   const was = tracking.track, wasOff = !!was?.off, inc = fresh ? 1 : 0, backCount = wasOff && near <= tol ? (was!.backCount || 0) + inc : 0;
   const offCount = near > tol ? (was?.offCount || 0) + inc : wasOff && backCount < (poor ? 2 : 1) ? was!.offCount : 0;
   const offAt = near > tol ? (was?.offCount && was.offAt) || fixAt : undefined, hold = onRoute && !boarding && noteFix(s, fresh, fixAt, tol);
   const off = ((poor ? offCount >= 3 && fixAt - (offAt ?? fixAt) >= OFF_POOR_MS : offCount >= 2) || (wasOff && offCount > 0)) && !hold;
   const lastOn = s.d <= tol || onPlat ? { i: s.i, kmIn: s.kmIn } : was?.lastOn;
-  tracking.track = { ...s, v: tracking.geoVersion, offCount, offAt: offAt ?? (wasOff ? was!.offAt : undefined), backCount, off, onRoute, lastOn, ...(alight?.snap && s.d > 30 && { aside: s.d }) };
+  // (nothing to walk back where the next train leaves from this platform too)
+  const aside = alight?.snap && s.d > 30 && !(boarding && alight.flat) ? s.d : 0;
+  tracking.track = { ...s, v: tracking.geoVersion, offCount, offAt: offAt ?? (wasOff ? was!.offAt : undefined), backCount, off, onRoute, lastOn, ...(aside && { aside }) };
   const sure = rawAcc <= OFF_ACC, noteSure = (astray: boolean) => { tracking.sure = { steps: journey.steps, ll: seen?.ll ?? userLngLat!, acc: rawAcc, t: fixAt, astray }; };
   if (off) {
     if (fresh && sure) noteSure(true);
@@ -284,7 +286,7 @@ function trackOnce() {
   const there = (!!dest && distKm(fixLL, dest) < radius) || (!!end && distKm(fixLL, end) < Math.max(0.025, radius));
   const lastRide = journey.steps.filter((st): st is JourneyRideStep => st.type === 'ride').pop();
   const ridden = pastRides || (!!lastRide?.t1 && (now >= lastRide.t1 || (now >= lastRide.t1 - 60000 && !(here === lastRide && lay.lens[s.i] - s.kmIn < 0.025))));
-  if (((pastRides || !journey.steps.some((st) => st.type === 'walk' && st.final)) && lay.total - s.km < 0.025) || (there && ridden)) {
+  if (((pastRides || !journey.steps.some((st) => st.type === 'walk' && st.final)) && lay.total - s.km + aside / 1000 < 0.025) || (there && ridden)) {
     tracking.track = arrive(s, { offCount: tracking.track.offCount, onRoute });
     if (there) tracking.arrivedAt = journey.steps;
   }

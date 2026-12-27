@@ -21,6 +21,7 @@ type PointInit = MessageInitShape<typeof WalkPointSchema>;
 type JourneyInit = MessageInitShape<typeof JourneySchema>;
 type StepInit = MessageInitShape<typeof WalkStepSchema>;
 type WalkX = {
+  stairsUp?: number; stairsDown?: number;
   approxStart?: number; approxEnd?: number; approximate?: boolean; durationS?: number; lifts?: number; levels?: number[];
   door?: { pos: Coord; kind: DoorKind }; steps?: MessageInitShape<typeof WalkSchema>['steps']; covered?: { kind: CoverKind; from: number; to: number }[];
 };
@@ -1457,6 +1458,12 @@ await testAsync('a cancellation stays until a newer answer, however old the last
   eq(live(), 'B 10 is cancelled', 'nor for an hour');
   s.live[0] = { trip: { cancelled: false }, at: clock, fails: 0 };
   assert(!live().includes('cancelled'), `a newer answer: it runs (${live()})`);
+  s.legs[0].cancelled = true;
+  assert(!live().includes('cancelled'), `cancelled already as it was planned, and it runs since (${live()})`);
+  for (const heard of [{ at: 0, fails: 0 }, { trip: { cancelled: true }, at: clock, fails: 0 }]) {
+    s.live[0] = heard;
+    eq(live(), 'B 10 is cancelled', 'nothing heard since, or the same');
+  }
 });
 
 await testAsync('"Next stop, get off" counts neither a stop left out nor one passed since GPS was lost', async () => {
@@ -1508,17 +1515,39 @@ await testAsync('a train without a stop between: "get off" (the buzz) not at its
   }
 });
 
+await testAsync('on an earlier bus or train than the planned one, "get off" comes by the way still to go, not by the planned times', async () => {
+  const { dep, live } = await showLine(); // (a stop a minute)
+  const bus = (m: number) => (gpsAt(at(m, 0), dep - 400 + m * 0.3), LL.liveParts(clock)!);
+  for (let m = 0; m < 600; m += 50) bus(m);
+  assert(live().includes('3 stops') && !bus(600).alight, `the bus before, 400 s ahead: ${live()}`);
+  for (const m of [850, 950]) assert(bus(m).alight && live().includes('get off'), `after the last stop before theirs, at ${m} m: ${live()}`);
+  for (const early of [600, 1800]) {
+    const start = Math.ceil(clock / 1000) + 3600, [A, B] = [quay('na', at(0, 0), 'Bern'), quay('nb', at(40000, 0), 'Zürich HB')];
+    await showJ([ride('1', A, start, B, start + 3360, LiveState.PREDICTED)], at(40000, 0), 'Zürich HB');
+    busTrip = null;
+    const train = (t: number) => (gpsAt(at((40000 * t) / 3360, 0), start - early + t), LL.liveParts(clock, true)!.alight);
+    for (let t = 0; t < 60; t += 5) train(t);
+    for (const t of [600, 1800, 3000, 3050]) assert(!train(t), `${early} s ahead, ${3360 - t} s to go`);
+    for (const t of [3065, 3300]) assert(train(t), `${early} s ahead, ${3360 - t} s to go`);
+  }
+});
+
 // Off the IC 1 in Zürich HB: its line ends in the middle of platform 33, the way through the station starts there and goes down to platform 43/44 (metres from it)
 const HB = { track: [[-2000, 800], [-691, 282], [-555, 229], [-411, 164], [-1, -2]], down: [[-5, 9], [-20, 14], [-17, 20], [-11, 36], [-5, 53], [8, 84], [17, 103], [20, 111], [39, 103]] };
 /** `m` metres along the platform from where the line ends, `side` metres to its left. */
 const along = (m: number, side = 0): LngLat => ((l) => at(-1 + (m * 410 + side * 166) / l, -2 + (-m * 166 + side * 410) / l))(Math.hypot(410, 166));
-async function showArrival({ bus = false, change = true } = {}) {
+/** `same`: the next train leaves from the same platform, along it or (`away`) not; `stairs`: from the next one, 20 m aside, by an underpass; `door`: the trip ends 20 m from the train. */
+async function showArrival({ bus = false, change = true, same = false, away = false, stairs = false, door = false } = {}) {
   const arr = Math.ceil(clock / 1000) + 3600, line = (name: string, category: string, mode = Mode.RAIL) => ({ line: { name, category, mode, operator: 'SBB' } });
   const [bern, hb, on, end] = [quay('b6', at(-2000, 800), 'Bern'), quay('z33', at(-1, -2), 'Zürich HB'), quay('z43', at(161, 58), 'Zürich HB'), quay('w5', at(14000, 13500), 'Winterthur')];
-  const g = HB.down.map(([e, n]) => at(e, n)), ic = ride('1', bern, arr - 120, hb, arr, LiveState.TIMETABLE, undefined,
+  const across = along(0, stairs ? 20 : 10), near = same || stairs, pin = at(-1, 18);
+  if (near) on.pos = coord(across);
+  const g = near ? [at(-1, -2), across] : HB.down.map(([e, n]) => at(e, n)), ic = ride('1', bern, arr - 120, hb, arr, LiveState.TIMETABLE, undefined,
     { ...(bus ? line('1', 'B', Mode.BUS) : line('1', 'IC')), path: pathOf(HB.track.map(([e, n]) => at(e, n))), pathAt: [0, 4] });
-  await showJ(change ? [ic, walkLeg(WalkKind.TRANSFER, g, point(g[0], hb), point(at(161, 58), on), arr, 141),
-    ride('11', on, arr + 600, end, arr + 1800, LiveState.TIMETABLE, undefined, line('11', 'S'))] : [ic], change ? at(14000, 13500) : at(-1, -2), change ? 'Winterthur' : 'Zürich HB');
+  const out = near ? { path: pathOf([across, away ? along(0, 300) : along(-300, 10), at(14000, 13500)]), pathAt: [0, 2] } : {};
+  await showJ(door ? [ic, walkLeg(WalkKind.EGRESS, [at(-1, -2), pin], point(at(-1, -2), hb), point(pin), arr, 20)]
+    : change ? [ic, walkLeg(WalkKind.TRANSFER, g, point(g[0], hb), point(g.at(-1)!, on), arr, 141, stairs ? { stairsDown: 20, stairsUp: 20 } : {}),
+      ride('11', on, arr + 600, end, arr + 1800, LiveState.TIMETABLE, undefined, { ...line('11', 'S'), ...out })] : [ic], door ? pin : change ? at(14000, 13500) : at(-1, -2), change ? 'Winterthur' : 'Zürich HB');
   busTrip = null;
   asked.length = 0;
   const t = () => S.tracking.track!, isOff = () => t().off || LL.liveParts(clock)!.parts.join('').includes('Off the route');
@@ -1594,6 +1623,27 @@ await testAsync('off a long train, further along its platform than its line ends
   a.arrive(120);
   for (let k = 1; k <= 5; k++) assert(!a.fix(along(120), 3 * k), 'at the end of the trip');
   eq(a.t().arrived, true);
+  a = await showArrival({ door: true }); // and with a short walk from it
+  a.arrive(180);
+  for (let k = 1; k <= 5; k++) assert(!a.fix(along(180), 3 * k), 'on the way to the door');
+  assert(!a.t().arrived && LL.liveParts(clock)!.parts.join('').includes(' m to '), `not there yet, 180 m from it (${LL.liveParts(clock)!.parts.join('')})`);
+  for (let m = 180; m >= 0; m -= 6) a.fix(along(m), 20 + (180 - m) / 1.5);
+  eq(a.t().arrived, true, 'there');
+});
+await testAsync('a change at the same platform: at the next train already, however far along it', async () => {
+  walkAnswer = () => new Promise<Walk>(nothing);
+  const said = () => LL.liveParts(clock)!.parts.join('');
+  for (const away of [false, true]) for (const m of [50, 150]) {
+    const a = await showArrival({ same: true, away });
+    asked.length = 0;
+    a.arrive(m);
+    for (let k = 1; k <= 20; k++) assert(!a.fix(along(m), 2 * k) && said().startsWith('At Zürich HB'), `${m} m along, away ${away}, ${2 * k} s after: ${said()}`);
+    eq(asked.length, 0, 'no other way asked for');
+  }
+  const a = await showArrival({ stairs: true });
+  a.arrive(100);
+  for (let k = 1; k <= 5; k++) a.fix(along(100), 2 * k);
+  assert(/^1\d\d m to Zürich HB/.test(said()), `the next platform, by the stairs: back to them (${said()})`);
 });
 
 group('Walk start cues (src/walk-start.ts)');

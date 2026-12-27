@@ -261,16 +261,16 @@ matters, as one quiet line or one tag, and nothing is said when there is nothing
 | a train with multiple destinations separated by a vertical bar that continues as one of them at the same station | The boarding instruction names the section and split station even with coach details closed. Live guidance names the section, and the stay-on-board row identifies the split. |
 | a stop call's `onRequest` | "On request" beside the stop in the ride's unfolded stops |
 
-**Tight or missed.** A change with too little time is "Tight connection" as long as it is the change the engine offered, and it is only our own walk (a station
-model's, some seconds longer than the engine's) that does not fit. It is missed once something has made it worse, so unless all of this holds:
+**Tight or missed.** The engine offers a change by its own walk; ours (a station model's) may take some seconds longer. A change with too little time by ours is
+therefore "Tight connection" while it still fits the engine's, and missed as soon as one of these holds:
 
-1. The time between the two rides is not shorter than by the timetable. Nothing heard, both on time or both as late: as planned.
-2. Both platforms are the planned ones (another sector of the same one is no change).
-3. The timetable alone leaves the engine's own time for the walk, and a via's stay. Else the change was offered only as the second ride was late, and that ride has
-   made up time. Where the engine has no walk for it, our own counts.
-4. The walk is not one from where the traveller is (off its way, or late at a via).
+1. The time between the two rides as they now run, less a via's stay, is at least a minute shorter than the engine's walk, or there is none at all. Some seconds of
+   delay are no reason; both as late is as planned, and so is a delay the change was offered with.
+2. One of the platforms is not the planned one (another sector of the same one is no change).
+3. The walk is one from where the traveller is, off its way, or they are late at a via, or by now on the way to it.
+4. The engine has no walk for it: our own counts.
 
-`isAsPlanned()` and `spareLevel()` in `src/app/journey-notes.ts`, with the fourth in `spareOf()`, decide it, as in the iPhone app, for all that ask: the row, the
+`isAsPlanned()` and `spareLevel()` in `src/app/journey-notes.ts`, with the third in `spareOf()`, decide it, as in the iPhone app, for all that ask: the row, the
 step, the sheet, Now, the other journeys offered, and the trip under way with its "Not enough time to change" and "Replan" (`tools/test_planned_change.mts`). The walk
 on from a via keeps its own rule: too late for its ride, it is missed.
 
@@ -324,7 +324,7 @@ map (`tracking.ts`), its `liveInfo` says how sure that is, and a cancelled trip 
 leaves out your stop (`skipped`), the one to get on or the one to get off: "S1 no longer stops at Thun"
 (`rideTrouble()` in `src/app/ride-trouble.ts`, for the header, the ride's card, the stop alarms, the notification and the
 spoken news alike). Both count by what was heard last, however long ago: without a signal a cancelled ride stays cancelled
-until a newer answer says otherwise. The stop to get on is of no matter once GPS has shown you on board, past its platform; without GPS the warning stays. A change the live
+until a newer answer says otherwise, also one that was cancelled when it was planned. The stop to get on is of no matter once GPS has shown you on board, past its platform; without GPS the warning stays. A change the live
 times make impossible says "Not enough time to change" with "Replan", also when the next ride has already left
 while you are still on the one before. A walk you leave for another way to the same place is rerouted from where you
 are, and the times after it follow the new walk ([how](walking-routes.md#leaving-the-walks-way)); the rides are not
@@ -395,7 +395,8 @@ A journey planned from on board has you on it from the start.
 Whoever gets off a long train further along the platform than its line ends is on the way too (`onArrivalPlatform()` in
 `src/app/arrival-platform.ts`): up to 200 m straight on from the line's end, beside it as far as a position may be off a walk
 (45 m with good GPS), for five minutes or until you have gone down your walk. The engine is asked for the way from where you
-stand; until it answers, or without an answer, the metres along the platform are added to the walk (`aside`). Trains only. The
+stand; until it answers, or without an answer, the metres along the platform are added to the walk (`aside`). Where the next train
+leaves from the same platform (the walk stays on it, without stairs, and 50 m of it are left at most) you are at it already: "At …", and nothing is asked. Trains only. The
 platform's own length is not known: the known edges are single points.
 
 A change the next ride can no longer make says "left" only when its departure was measured, else "was due"
@@ -612,7 +613,8 @@ switches turning off altogether; the compass, the follow camera and the north bu
 **A buzz before your stop** (`src/announce.ts`): while you follow a trip (Start), the phone vibrates once a ride
 (180 ms, a pause, 180 ms) once your stop is the next one and less than five minutes away (`SOON_OFF_MS` in
 `src/app/live-line.ts`): on a train without a stop between it is the next one from the departure on, and the line says
-"Next stop: …" with its time until then. It works from GPS and, without it, from the live timetable. A ride already seen before Start still buzzes once you press
+"Next stop: …" with its time until then. With GPS it is also less than five minutes away by the share still to go of the way from the stop before (`isClose()`): on
+an earlier bus than the planned one, or ahead of time, the planned arrival would come too late. It works from GPS and, without it, from the live timetable. A ride already seen before Start still buzzes once you press
 Start. Settings › Walking and accessibility › "Vibrate before your stop" (on by default). Chrome on Android and the
 Android app vibrate; Safari has no vibration, and nothing happens there. A page may only vibrate after a tap on it,
 which Start is.
