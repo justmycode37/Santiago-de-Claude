@@ -26,6 +26,8 @@ nonisolated struct LandCut: Sendable {
     let hasLid: Bool
     /// Nothing is cut out: the land before a wall is set right.
     let foot: Foot?
+    /// The number of the front it belongs to, if to one: the earth over its own tube, which reaches out before it where that goes in very askew, does not keep up the land before its walls.
+    var front = -1
     private let metre: Double
 
     /// The foot of a wall that holds a slope. The land has a step there that is not sharp: it begins some two metres before the wall and stood before that as wedges and teeth. So the land is as high right up to the wall as it is `far` before that,
@@ -114,7 +116,7 @@ nonisolated struct LandCut: Sendable {
         guard !here.isEmpty || !bare.isEmpty, let mesh = LandMesh(blob) else { return blob }
         var c = Cutter(mesh, rect, near: here.map(\.rect))
         guard !c.isEmpty || !bare.isEmpty else { return blob }
-        for cut in here { if let foot = cut.foot { c.level(cut, foot, rect, over: here.filter { $0.least != nil && $0.foot == nil && $0.rect.meets(cut.rect) }) } else { c.cut(cut, rect) } }
+        for cut in here { if let foot = cut.foot { c.level(cut, foot, rect, over: here.filter { $0.least != nil && $0.foot == nil && ($0.front != cut.front || cut.front < 0) && $0.rect.meets(cut.rect) }) } else { c.cut(cut, rect) } }
         for cut in here where !cut.mouth.isEmpty { c.open(cut, rect) }
         c.shade()
         c.wall()

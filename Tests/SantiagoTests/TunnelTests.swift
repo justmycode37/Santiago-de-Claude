@@ -1097,12 +1097,14 @@ struct TunnelTests {
         }
     }
 
-    /// The same before the front's own wall, beside its opening. But the earth over another tube under that wall stays, or one would look into it; and where a tile ends along the wall, right before it, both tiles have the same land.
+    /// The same before the front's own wall, beside its opening. But the earth over another tube under that wall stays, or one would look into it; that over its own does not, which reaches out before a front whose way goes in very askew, and stood in the opening
+    /// as a white wedge. And where a tile ends along the wall, right before it, both tiles have the same land.
     @Test func theLandBeforeAFrontKeepsWhatItCovers() throws {
         let level = 18, row = Int(LandGrid.key(level, CLLocationCoordinate2D(latitude: 46.8, longitude: 8.2006)).y), edge = Double(row) / Double(1 << level) * 180 - 90, east = 1 / (111_320 * cos(46.8 * .pi / 180)), north = 1 / 111_190.0
-        for before in [7.0, 1.0] {
+        let askew = Front(lat: edge + 7 * north, lon: 8.2006, side: 14, wings: [], holes: [Hole(kind: 2, wide: 10, high: 5.6, earth: 20, tracks: [], before: SIMD3(-8.5, -5.3, 0), line: [SIMD3(0, 0, 0), SIMD3(2.5, 1.56, 0), SIMD3(17, 10.6, 0), SIMD3(30, 18.7, 0)])])
+        for (before, isAskew) in [(7.0, false), (1, false), (7, true)] {
             let lat = edge + before * north, lower = Front(lat: lat - 10 * north, lon: 8.2006 + 7 * east, sea: 696, side: 3, wings: [], holes: [Hole(earth: 20)])
-            let index = TunnelIndex(try #require(TunnelFile(try Self.file([Front(lat: lat, lon: 8.2006, side: 12, wings: []), lower])))), own = LocalFrame(index.file.fronts[0].place), column = Int(LandGrid.key(level, index.file.fronts[0].place).x)
+            let index = TunnelIndex(try #require(TunnelFile(try Self.file(isAskew ? [askew] : [Front(lat: lat, lon: 8.2006, side: 12, wings: []), lower])))), own = LocalFrame(index.file.fronts[0].place), column = Int(LandGrid.key(level, index.file.fronts[0].place).x)
             var sheets: [TileKey: LandSheet] = [:]
             for y in [row - 1, row] { for x in -1...1 {
                 let key = TileKey(level, column + x, y), r = LandGrid.rect(key), c = index.changes(in: r, level: level)
@@ -1117,6 +1119,7 @@ struct TunnelTests {
                 return sheets.first { LandGrid.rect($0.key).holds(at.x, at.y) }?.value.spot(mercator: at.x, at.y).map { Double($0.height) } ?? .nan
             }
             for y in stride(from: -2.4, through: -0.1, by: 0.23) {
+                if isAskew { for x in [-11.5, 6.5, 7.5, 8.5, 9.5, 11.5] { #expect(abs(land(x, y) - 700) < 0.3, "\(land(x, y)) at \(x), \(y), askew") }; continue }
                 if before > 2.5 { for x in [-10.5, -8, -5, -3.6, 3.4] { #expect(abs(land(x, y) - 700) < 0.3, "\(land(x, y)) at \(x), \(y)") } }
                 for x in [5.0, 7, 9] { #expect(land(x, y) > 701.9, "\(land(x, y)) at \(x), \(y)") }
             }
