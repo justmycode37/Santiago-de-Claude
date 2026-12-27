@@ -703,6 +703,20 @@ private nonisolated struct Cutter: ~Copyable {
             (corners[i].height, corners[i].lean, corners[i].wall, corners[i].isChanged) = (old.height + (h - old.height) * share, old.lean * (1 - share) + lean * share, old.wall * (1 - share), true)
             corners[i].quay = corners[i].height
         }
+        // The land beside a retaining wall has the light of how it lies now: what stood at the torn edge had a part of the wall's, and that lay in stripes across the street behind it. (On the tile's own edge it is as above, for the tile beside it knows no more either.)
+        guard quays.contains(where: \.isDry) else { return }
+        func isBeside(_ i: Int32) -> Bool { let n = nearest[i].quay; return n >= 0 && quays[Int(n)].isDry }
+        let rises = Pile(SIMD3<Double>.zero, corners.count)
+        for t in pieces.all where isBeside(t.a) || isBeside(t.b) || isBeside(t.c) {
+            guard !isSteep(t, 0.7) else { continue }
+            let area = abs(Self.cross(spots[t.b] - spots[t.a], spots[t.c] - spots[t.a])), r = rise(t) * area, all = SIMD3(r.x, r.y, area)
+            rises[t.a] += all; rises[t.b] += all; rises[t.c] += all
+        }
+        for i in 0..<Int32(corners.count) where isBeside(i) && rises[i].z > 1e-6 && edges(spots[i]) == 0 {
+            let r = SIMD2(-rises[i].x, rises[i].y) / rises[i].z, lean = r / (1 + simd_length_squared(r)).squareRoot()
+            guard simd_length_squared(lean - corners[i].lean) > 0.0004 else { continue }
+            if corners[i].isChanged { corners[i].lean = lean } else { light(i, lean) }
+        }
     }
 
     /// Once all is cut: the quays' faces have points of their own, for neither the water before them nor the land behind them is a wall.

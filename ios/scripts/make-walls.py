@@ -19,8 +19,8 @@ shores = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(shores)
 RAILS = shores.OUT.with_name("rails.bin")
 BRIDGE, UNDER, INSIDE, TRAM = 1, 2, 4, 8
-# Metres from a track a wall is looked for; nearer than the first on its low side, and lower than the second, an edge is a platform's; so near to a tunnel's front or wing the land is that one's.
-NEAR, PLATFORM, TUNNEL = 30, (2.15, 1.4), 4.0
+# Metres from a track a wall is looked for; nearer than the first on its low side, and lower than the second, an edge is a platform's; so near to a tunnel's front or wing the land is that one's; so near to a track on top of it there is no edge.
+NEAR, PLATFORM, TUNNEL, EDGE = 30, (2.15, 1.4), 4.0, 1.4
 
 
 def rails():
@@ -80,6 +80,9 @@ def main():
         built = shapely.union_all([g.buffer(-0.7) for g, _ in houses(store, e0, n0, e1, n1)])
         shapely.prepare(built)
         dots = np.concatenate([shore_walls.stations(p[:, :2], 1.0)[0] for _, _, p in some])
+        # (and those of them no bridge carries, with their height)
+        firm = np.concatenate([np.column_stack([(q := shore_walls.stations(p[:, :2], 1.0))[0], np.interp(q[2], np.concatenate([[0], np.cumsum(np.hypot(*np.diff(p[:, :2], axis=0).T))]), p[:, 2])]) for k, _, p in some if not k & BRIDGE] or [np.zeros((1, 3))])
+        ground = cKDTree(firm[:, :2])
         rail = cKDTree(dots)
         # (cells without land beside those with some are no step)
         lines = [rail_walls.turned(rail_steps.fitted(p * 0.5) + 0.25 + [e0, n0], h, e0, n0) for p, _ in rail_steps.chains(h)]
@@ -96,7 +99,7 @@ def main():
             at += len(m)
 
             def without(p, go, level, high):
-                why = np.zeros((6, len(p)), bool)
+                why = np.zeros((7, len(p)), bool)
                 why[0] = ~shapely.intersects_xy(near, *p.T)
                 why[1] = shapely.contains_xy(built, *(p + go * 0.6).T) & shapely.contains_xy(built, *(p - go * 0.6).T)
                 # (the low side's track: from the line's foot on)
@@ -110,6 +113,9 @@ def main():
                     on = (aside < half + 1) & (np.abs(away) < 5)
                     why[4] |= on & (z < level + high - shore_walls.PASS)
                     why[5] |= on & (z > level + high + shore_walls.PASS)
+                # (a track that lies on the edge itself would hang in the air: it, or the land, is not quite where it says)
+                d, i = ground.query(p, distance_upper_bound=EDGE)
+                why[6] = np.isfinite(d) & (firm[np.minimum(i, len(firm) - 1), 2] > level + high - 1)
                 told_.append(why)
                 return why.any(0)
             told_ = []
@@ -117,7 +123,7 @@ def main():
             why = told_[0]
             good = told["ok"] & (told["high"] >= rail_walls.LOWEST) & ~why[0]
             count["stations"] += good.sum(); count["wide"] += (good & (told["wide"] > rail_walls.WIDE[0] + rail_walls.WIDE[1] * told["high"])).sum(); count["other land"] += (good & ~told["alike"]).sum()
-            for k, n in enumerate(("far", "in a house", "platform", "tunnel", "bridge lower", "bridge higher")): count[n] += (good & why[k]).sum()
+            for k, n in enumerate(("far", "in a house", "platform", "tunnel", "bridge lower", "bridge higher", "track on it")): count[n] += (good & why[k]).sum()
             for w in out:
                 i = np.arange(*w["stations"])
                 w["near"], w["tall"] = float(np.median(rail.query(p[i])[0])), float(np.median(told["high"][i]))
@@ -126,7 +132,7 @@ def main():
             lon, lat = degrees(*p[len(p) // 2])
             rows.append((lat, lon, s[-1], np.nanmedian(told["high"]), np.median(told["wide"]), good.mean(), told["alike"].mean(), *why.mean(1), sum(w["long"] for w in out)))
         say(f"{len(all_)} walls so far")
-    if o.list: pathlib.Path(o.list).write_text("lat lon long high wide ok alike far house platform tunnel lower higher walls\n" + "\n".join(" ".join(f"{v:.5f}" if i < 2 else f"{v:.2f}" for i, v in enumerate(r)) for r in rows) + "\n")
+    if o.list: pathlib.Path(o.list).write_text("lat lon long high wide ok alike far house platform tunnel lower higher track walls\n" + "\n".join(" ".join(f"{v:.5f}" if i < 2 else f"{v:.2f}" for i, v in enumerate(r)) for r in rows) + "\n")
     if o.each: pickle.dump(all_, open(o.each, "wb"))
     whole, left, data = shores.packed(all_)
     pathlib.Path(o.out).write_bytes(data)

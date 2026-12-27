@@ -41,7 +41,7 @@ jobs:
         with: { persist-credentials: false }
       - run: apt-get update -qq && apt-get install -yqq zlib1g-dev python3 >/dev/null; python3 prepare.py; cp data/shores.bin data/walls.bin
       - run: set -o pipefail; swift build --build-tests -Xswiftc -enable-testing -c release 2>&1 | grep -E "error|Build" | sort -u | tail -40
-      - run: set -o pipefail; swift test --skip-build -Xswiftc -enable-testing -c release --filter 'ShoreTests|LandCutTests|EdgeTests|LandOwnTests' 2>&1 | grep -aE "✘|Test run|error" | cut -c1-600 | tail -60
+      - run: set -o pipefail; swift test --skip-build -Xswiftc -enable-testing -c release --filter 'ShoreTests|LandCutTests|EdgeTests|LandOwnTests' 2>&1 | grep -aE "✘|↳|Test run|error" | cut -c1-600 | tail -60
   country:
     strategy: { fail-fast: false, matrix: { part: [0, 1, 2, 3, 4, 5] } }
     runs-on: ubuntu-latest

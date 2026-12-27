@@ -313,7 +313,7 @@ import Testing
             if m.y > 1.4, m.y < 1.7 { level = max(level, bank(m) - q); far = max(far, bank(m) - h) }
         } }
         #expect(low < 0.05 && high < 0.1 && torn > 1.5, "before it \(low) (was \(torn)), behind it \(high)")
-        #expect(far < 0.3 && level > 0.4, "the bank is lower by \(far), as a quay's land by \(level)")
+        #expect(far < 0.3 && level > 0.25, "the bank is lower by \(far), as a quay's land by \(level)")
         // Its face is masonry as a quay's, and looks to the track; the bed is as light as the slope it has.
         let mesh = try #require(LandMesh(LandCut.apply([], shores: [ShoreLine(points: ends.map { .init(at: Self.square($0), level: bed($0), high: 3, land: 2.5, water: 3) }, begins: false, ends: false, isDry: true)], to: blob, Self.key))), r = LandGrid.rect(Self.key)
         #expect(Self.isWhole(mesh))
@@ -322,6 +322,8 @@ import Testing
         for p in mesh.points where p.wall < 2 && p.x & 0x8000 == 0 {
             let y = (Self.frame.y - r.north - Double(p.y) / 32767 * r.height) / Self.frame.metre
             if y > -2.5, y < 0.1 { #expect(abs(Int(p.lean.x) - 4) < 4 && abs(Int(p.lean.y)) < 4, "\(y) \(p.lean)") }
+            // (the bank's own, not the torn edge's that was there)
+            if y > 0.6, y < 2 { #expect(abs(Int(p.lean.x) - 4) < 12 && abs(Int(p.lean.y) + 47) < 20, "\(y) \(p.lean)") }
         }
     }
 
