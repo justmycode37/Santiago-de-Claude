@@ -168,11 +168,14 @@ yet where you get off, or, following without GPS good enough to tell (a tunnel),
 vehicles, it plans from where you are (without GPS: from the stop you got off at last by the live times). Either way it leaves now, whatever start and time were picked, unless the trip has
 not begun yet. With no answer or no way on, the journey stays as it was, with the via it had.
 
-**Off the way, or left behind, and then without GPS** (`tracking.strayed`, the last position of 150 m or better that said
-so; in memory only, cleared by a good one back on the way and by a new plan): the live times put you only on a ride that
-runs, leaves after that position by its live time, and whose stop you can have walked to by then, straight, at the pace
-set and with a minute's room, or on one after it (`mayRide()`). Where there is none, "Replan" and a changed via start at
-that position (`startAgain()`); "Replan" waits a few seconds for a new one first, as a locked phone sends none.
+**Without GPS on the way** the live times say where you are, but never against what is known. You are on no ride that is
+cancelled or leaves out your stop, nor on one after it, unless GPS had shown you on it (`mayRide()` in
+`src/app/tracking.ts`). The last position of 150 m or better on this trip is kept (`tracking.sure`, in memory only,
+cleared by a new plan). Where it had you off the way or left behind (`strayed()`), you are only on a ride that leaves
+after it by its live time, and whose stop you can have walked to by then, straight, at the pace set and with a minute's
+room, or on one after it; positions coarser than 150 m do not change that. On no vehicle, "Replan" and a changed via
+both start where you got off last (the stop before, if that one is left out), else at that last position
+(`startAgain()`). "Replan" waits a few seconds for a new position first, as a locked phone sends none, but not on board.
 Known limit: on board, but beside the drawn line (a diversion) and then in a tunnel looks like having got off early.
 
 Under way the fields are hidden: "Add a via stop" ("Change the via stop", for its stay too) behind the ⋯ button shows them
