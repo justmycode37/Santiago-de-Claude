@@ -1,0 +1,23 @@
+name: Quays, their faces (try)
+on:
+  push:
+    branches: [ios3/quays-faces-try]
+permissions:
+  contents: read
+concurrency:
+  group: quays-faces
+  cancel-in-progress: true
+jobs:
+  faces:
+    strategy: { fail-fast: false, matrix: { level: [16, 17, 18] } }
+    runs-on: ubuntu-latest
+    container: swift:6.2-noble
+    timeout-minutes: 30
+    defaults: { run: { shell: bash, working-directory: linux } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - run: apt-get update -qq && apt-get install -yqq zlib1g-dev python3 python3-numpy python3-scipy python3-shapely python3-pil >/dev/null; python3 prepare.py; mkdir -p land out
+      - run: set -o pipefail; swift build -c release -Xswiftc -enable-testing --product Quays 2>&1 | grep -E "error|Build" | sort -u | tail
+      - run: python3 tiles.py land ${{ matrix.level }} places faces.txt; python3 tiles.py land $((${{ matrix.level }} - 1)) places faces.txt
+      - run: .build/release/Quays faces land ${{ matrix.level }} faces.txt

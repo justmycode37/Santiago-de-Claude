@@ -29,7 +29,53 @@ nonisolated func torn(_ m: LandMesh) -> Int {
 }
 func f(_ v: Double, _ n: Int = 2) -> String { String(format: "%.\(n)f", v) }
 
-if words[0] == "count" {
+if words[0] == "faces" {
+    // Quays faces <tiles> <level> <places>: what on a quay's face is not as light as the face, and what its corners turn to in the blend with the coarser tile
+    for l in try! String(contentsOfFile: words[3], encoding: .utf8).split(separator: "\n") {
+        let w = l.split(separator: " "), middle = CLLocationCoordinate2D(latitude: Double(w[1])!, longitude: Double(w[2])!), own = LocalFrame(middle), k = LandGrid.key(level, middle)
+        var odd: [(Double, String)] = [], faces = 0, corners = 0, flat: [(Double, String)] = [], turned: [(Double, String)] = [], other: [(Double, String)] = [], reverse: [(Double, String)] = []
+        for i in -1...1 { for j in -1...1 {
+            let q = TileKey(level, Int(k.x) + i, Int(k.y) + j), up = LandGrid.parent(q), r = LandGrid.rect(q)
+            let lines = shores.lines(in: r, level: level)
+            guard !lines.isEmpty, let blob = raw(folder, q), let mesh = LandMesh(made(blob, q, lines, tunnels)), let sheet = LandSheet(q, made(blob, q, lines, tunnels)) else { continue }
+            func at(_ p: LandMesh.Point) -> SIMD3<Double> { SIMD3(((r.west + Double(p.x & 0x7fff) / 32767 * r.width) - own.x) / own.metre, (own.y - (r.north + Double(p.y & 0x7fff) / 32767 * r.height)) / own.metre, Double(mesh.low) + Double(p.h) / 65535 * Double(mesh.range)) }
+            func away(_ p: SIMD3<Double>) -> Double {
+                var best = 1e9
+                for l in lines { for n in 0..<l.points.count - 1 {
+                    let a = SIMD2((l.points[n].at.x - own.x) / own.metre, (own.y - l.points[n].at.y) / own.metre), b = SIMD2((l.points[n + 1].at.x - own.x) / own.metre, (own.y - l.points[n + 1].at.y) / own.metre), d = b - a, e = SIMD2(p.x, p.y) - a
+                    let t = max(0, min(1, simd_dot(e, d) / simd_length_squared(d)))
+                    best = min(best, simd_distance(e, d * t))
+                } }
+                return best
+            }
+            func spot(_ p: SIMD3<Double>) -> String { let c = own.place(SIMD2(p.x, p.y)); return "\(String(format: "%.6f, %.6f", c.latitude, c.longitude)) h \(f(p.z))" }
+            for t in stride(from: 0, to: mesh.drawn, by: 3) {
+                let c = (0..<3).map { mesh.points[Int(mesh.triangles[t + $0])] }, p = c.map(at), m = (p[0] + p[1] + p[2]) / 3
+                guard max(abs(m.x), abs(m.y)) < 150, away(m) < 0.4 else { continue }
+                let u = p[1] - p[0], v = p[2] - p[0], n = SIMD3(u.y * v.z - u.z * v.y, u.z * v.x - u.x * v.z, u.x * v.y - u.y * v.x), area = simd_length(n) / 2, plan = abs(n.z) / 2, front = (n.x * n.x + n.y * n.y).squareRoot() / 2
+                guard front > plan * 0.5 || c.contains(where: { $0.wall == 2 }) else { continue }
+                if c.allSatisfy({ $0.wall == 2 }) { faces += 1; continue }
+                guard front > 0.002 else { continue }
+                odd.append((front, "\(spot(m)): front \(f(front, 3)) plan \(f(plan, 4)) area \(f(area, 3)) walls \(c.map { Int($0.wall) }) heights \(p.map { f($0.z) }) away \(p.map { f(away($0), 3) })"))
+            }
+            guard let over = raw(folder, up).flatMap({ LandSheet(up, made($0, up, shores.lines(in: LandGrid.rect(up), level: level - 1), tunnels)) }) else { print("no tile above"); continue }
+            let out = UnsafeMutablePointer<LandVertex>.allocate(capacity: sheet.points)
+            defer { out.deallocate() }
+            _ = sheet.write(to: out, above: over)
+            for n in 0..<min(sheet.points, mesh.points.count) {
+                let q = mesh.points[n], p = at(q)
+                guard q.x & 0x8000 == 0, max(abs(p.x), abs(p.y)) < 150, away(p) < 0.5 else { continue }
+                let own = SIMD2(Double(q.lean.x), Double(q.lean.y)) / 127, v = out[n], to = SIMD2(Double(v.leanAbove.x), Double(v.leanAbove.y)) / 127, text = "\(spot(p)) away \(f(away(p), 3)) own \(f(own.x)) \(f(own.y)) → \(f(to.x)) \(f(to.y)), step \(f(Double(v.step)))"
+                if q.wall == 2, simd_length(own) > 0.5 {
+                    corners += 1
+                    if simd_length(to) < 0.6 { flat.append((1 - simd_length(to), text)) } else if simd_dot(own, to) / simd_length(own) / simd_length(to) < 0.9 { turned.append((1 - simd_dot(own, to), text)) } else if v.leanAbove.x & 1 != q.lean.x & 1 || v.leanAbove.y & 1 != q.lean.y & 1 { other.append((0, text)) }
+                } else if simd_length(own) < 0.3, simd_length(to) > 0.6 { reverse.append((simd_length(to), text)) }
+            }
+        } }
+        print("== \(w[0]) level \(level): \(faces) triangles of faces, \(odd.count) steep ones that are none; \(corners) corners of faces: in the blend \(flat.count) go flat, \(turned.count) turn, \(other.count) are another kind of wall; \(reverse.count) flat ones beside go steep")
+        for (name, v) in [("odd", odd), ("flat", flat), ("turned", turned), ("other", other), ("reverse", reverse)] { for o in v.sorted(by: { $0.0 > $1.0 }).prefix(8) { print("  \(name) \(o.1)") } }
+    }
+} else if words[0] == "count" {
     let names = try! FileManager.default.contentsOfDirectory(atPath: folder).filter { $0.hasPrefix("land-\(level)-") }.sorted(), lock = NSLock()
     struct One { var key: TileKey, old: LandSheet, new: LandSheet, lines: [ShoreLine], took: (Double, Double), triangles: (Int, Int), points: (Int, Int), open: (Int, Int), torn: (Int, Int) }
     nonisolated(unsafe) var all: [TileKey: One] = [:]
