@@ -75,6 +75,7 @@ function cacheMap() {
   };
   sw.addEventListener('message', (e) => (e.data as { whichPage?: boolean } | null)?.whichPage && keep(e.source as ServiceWorker | null));
   const register = () => {
+    if (answered) void keepAppRest();
     void sw.register('sw.js', { updateViaCache: 'none' }).then((reg) => {
       if (!answered) return;
       reg.addEventListener('updatefound', () => keep(reg.installing));
@@ -104,6 +105,21 @@ navigator.serviceWorker?.addEventListener('message', (e) => {
   if ((e.data as { newerVersion?: boolean } | null)?.newerVersion) swNewer = true;
 });
 
+// The worker of a version before this one does not keep app-rest.css, and right after an update it still answers: the page keeps the file
+// itself (in the worker's store, where the next one finds it), and takes it from there when it starts again without a connection.
+async function keepAppRest() {
+  const link = document.getElementById('appRestCss') as HTMLLinkElement | null;
+  if (!link?.href || location.origin === 'https://localhost') return;
+  try {
+    const kept = await caches.open('santiago-map-code-v1'), file = link.href.replace(/\?.*$/, '');
+    if (!await kept.match(file)) await kept.add(file);
+  } catch {}
+}
+async function keptAppRest(href: string): Promise<HTMLStyleElement | null> {
+  const css = await caches.match(new URL(href, document.baseURI).href, { ignoreSearch: true }).then((r) => r?.text()).catch(() => '');
+  return css ? Object.assign(document.createElement('style'), { id: 'appRestCss', textContent: css }) : null;
+}
+
 function ensureAppRest(): Promise<void> {
   const link = document.getElementById('appRestCss') as HTMLLinkElement | null;
   if (!link) return Promise.resolve();
@@ -119,7 +135,10 @@ function ensureAppRest(): Promise<void> {
     fresh.rel = 'stylesheet';
     fresh.href = href;
     fresh.onload = () => resolve(true);
-    fresh.onerror = () => { fresh.remove(); resolve(false); };
+    fresh.onerror = () => void keptAppRest(href).then((style) => {
+      style ? fresh.replaceWith(style) : fresh.remove();
+      resolve(!!style);
+    });
     const before = document.querySelector('link[href*="look-pages-"]') || document.getElementById('lookPages');
     if (link.isConnected) link.replaceWith(fresh);
     else if (before?.parentNode) before.parentNode.insertBefore(fresh, before);
