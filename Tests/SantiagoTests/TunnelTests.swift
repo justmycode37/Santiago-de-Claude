@@ -1099,6 +1099,10 @@ struct TunnelTests {
 
     /// A tile round a place (level 18, over 700 m), cut, with land that is so high at so many metres east and north of it.
     private func land(_ index: TunnelIndex, round place: CLLocationCoordinate2D, _ was: @escaping (SIMD2<Double>) -> Double) throws -> (Double, Double) -> Double {
+        let spots = try spots(index, round: place, was)
+        return { x, y in spots(x, y).map { Double($0.height) - 700 } ?? .nan }
+    }
+    private func spots(_ index: TunnelIndex, round place: CLLocationCoordinate2D, _ was: @escaping (SIMD2<Double>) -> Double) throws -> (Double, Double) -> LandSheet.Spot? {
         let level = 18, own = LocalFrame(place), middle = LandGrid.key(level, place)
         var sheets: [TileKey: LandSheet] = [:]
         for y in -1...1 { for x in -1...1 {
@@ -1110,7 +1114,7 @@ struct TunnelTests {
         } }
         return { x, y in
             let at = SIMD2(own.x + x * own.metre, own.y - y * own.metre)
-            return sheets.first { LandGrid.rect($0.key).holds(at.x, at.y) }?.value.spot(mercator: at.x, at.y).map { Double($0.height) - 700 } ?? .nan
+            return sheets.first { LandGrid.rect($0.key).holds(at.x, at.y) }?.value.spot(mercator: at.x, at.y)
         }
     }
 
@@ -1137,12 +1141,15 @@ struct TunnelTests {
     /// Beside a gallery's open edge the land falls to what lies below, and the edge of that was ragged, up to 1.7 m outside of the pillars. It goes down along the gallery's edge now, as low as it is a little further out; under the gallery it is its floor.
     @Test func theLandEndsAlongAGallerysEdge() throws {
         let place = CLLocationCoordinate2D(latitude: 46.8004, longitude: 8.2006)
-        let index = TunnelIndex(try #require(TunnelFile(try Self.file([], roofs: [Roof(lat: place.latitude, lon: place.longitude, corners: [[-5, -30, 5, -30, 0, 5, 6, 7], [-5, 0, 5, 0, 0, 5, 6, 7], [-7, 30, 3, 32, 0, 5, 6.5, 7]])]))))
+        let index = TunnelIndex(try #require(TunnelFile(try Self.file([Front(lat: 46.9)], roofs: [Roof(lat: place.latitude, lon: place.longitude, corners: [[-5, -30, 5, -30, 0, 5, 6, 7], [-5, 0, 5, 0, 0, 5, 6, 7], [-7, 30, 3, 32, 0, 5, 6.5, 7]])]))))
         /// The open edge is the left one. The roof is part of the land, and its step stands now here and now there.
         func edge(_ y: Double) -> Double { y < 0 ? -5 : -5 - 2 * y / 30 }
         let was = { (p: SIMD2<Double>) -> Double in let out = edge(p.y) - p.x, step = 0.9 + 0.8 * sin(p.y * 2.1); return abs(p.y) > 31 ? 0 : out > step + 0.3 ? -8 : out > step ? 6 - 14 * (out - step) / 0.3 : p.x > 5 ? 9 : 6 }
-        let land = try land(index, round: place, was)
+        let spots = try spots(index, round: place, was), land = { (x: Double, y: Double) in spots(x, y).map { Double($0.height) - 700 } ?? .nan }
         for y in stride(from: -27.0, through: 27, by: 0.7) {
+            // (the step between them is one straight wall, and has the light of that)
+            let step = try #require(spots(edge(y) - 0.12, y))
+            #expect(step.lean.x < -0.9 && abs(step.lean.y) < 0.15 && step.wall > 1.5, "\(step) at \(y)")
             for out in [0.45, 0.9, 1.4, 2, 2.4, 4] { #expect(abs(land(edge(y) - out, y) + 8) < 0.5, "\(land(edge(y) - out, y)) at \(out) m outside, \(y)") }
             for out in [-0.3, -2, -6] { #expect(abs(land(edge(y) - out, y)) < 0.15, "\(land(edge(y) - out, y)) at \(-out) m inside, \(y)") }
         }
