@@ -1864,6 +1864,29 @@ struct BridgeTests {
         }
     }
 
+    /// A road between wide pavements comes to another one's side: the lines along it bend with its sides, each as wide as before. (They were drawn across faces that got wider there, and ended in teeth.)
+    @Test(arguments: [(5.6, 6.9), (2, 2), (0.4, 7)]) func aRoadsLinesBendIntoTheNext(left: Double, right: Double) throws {
+        var through = Piece(way: 4, width: 5.8, line: [SIMD3(0, -60, 540), SIMD3(0, 60, 540)]), side = Piece(way: 3, joined: 2, width: 5, id: 2, line: [SIMD3(-60, 0, 540.4), SIMD3(0, 0, 540.4)])
+        (through.margins, side.margins) = (SIMD2(4.4, 0.4), SIMD2(left, right))
+        let m = try Self.mesh(try Self.index([through, side])) { _ in 510 }, top = Self.layer(m, .solid)
+        var n = 0, far = 0.0
+        for t in stride(from: 0, to: top.count, by: 3) {
+            let c = top[t..<t + 3].map { $0 }, b = c.map { Double($0.v.beside) / 100 }, edge = Double(c[0].v.edge) / 100, low = b.min()!, high = b.max()!
+            guard c.allSatisfy({ $0.v.tone == 3 && $0.v.nz > 60 }), low < edge - 0.05 && high > edge + 0.05 || low < -edge - 0.05 && high > 0.05 - edge else { continue }
+            let u = c[1].p - c[0].p, w = c[2].p - c[0].p, d = u.x * w.y - u.y * w.x
+            guard abs(d) > 0.02 else { continue }
+            let g = SIMD2((b[1] - b[0]) * w.y - (b[2] - b[0]) * u.y, (b[2] - b[0]) * u.x - (b[1] - b[0]) * w.x) / d, l = simd_length(g)
+            n += 1
+            far = max(far, c.map(\.p.x).max()!)
+            #expect(l > 0.85 && l < 1.25, "a line \(1 / l) times as wide at \(c[0].p)")
+        }
+        // (up to that one's own line, 2.9 m from its middle)
+        #expect(n > 20 && far > -3.5, "\(n), \(far)")
+        // That one's line goes on up to the road's own corner, 7 m from its middle, though the pavement's is further away: nothing lies on it there.
+        let tops = Self.tops(m)
+        if min(left, right) > 5 { for y in stride(from: 8.5, to: 11, by: 0.25) { for side in [-1.0, 1] { #expect(tops(-2.9, y * side).count == 1, "the line is covered at \(y * side)") } } }
+    }
+
     /// Beside its road a slab's top lies lower than a deck that goes on from it, whose pavement is as wide there: that comes down to it, and ends in no step; also where the slab climbs from there.
     @Test(arguments: [false, true], [0.0, 0.1]) func aPavementComesDownToTheSlab(isTurned: Bool, climb: Double) throws {
         let far = SIMD3(60, 0, 540 + 60 * climb), near = SIMD3(0.0, 0, 540), line = isTurned ? [far, near] : [near, far], joined: UInt8 = isTurned ? 2 : 1
