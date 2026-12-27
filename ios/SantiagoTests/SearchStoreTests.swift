@@ -169,6 +169,96 @@ final class SearchStoreTests: XCTestCase {
         XCTAssertEqual(app.mapPath.count, 1)
     }
 
+    // MARK: A pin of the trip that is moved
+
+    private func trip() {
+        (app.from, app.to) = (place("One", 7.40).appPlace, place("Two", 7.45).appPlace)
+        app.journeys.via = JourneyVia(place: JourneyEnd(title: "A", latitude: 46.96, longitude: 7.42), stayS: 600)
+        app.open(.journeys)
+    }
+
+    func testAMovedPinSetsItsPlaceAndPlansAgain() async {
+        names("Rosengarten")
+        trip()
+        let before = app.journeys.tripNumber
+        XCTAssertTrue(store.movePin(.to, to: spot))
+        XCTAssertEqual(store.moved?.end, .to, "it stands there at once")
+        await eventually { self.app.to?.name == "Rosengarten" }
+        XCTAssertEqual(app.to?.name, "Rosengarten")
+        XCTAssertGreaterThan(app.journeys.tripNumber, before, "planned again")
+        XCTAssertEqual(app.from?.name, "One")
+        await eventually { self.store.moved == nil }
+        XCTAssertNil(store.moved, "the journeys go there by now")
+
+        XCTAssertTrue(store.movePin(.via(0), to: .init(latitude: 46.955, longitude: 7.43)))
+        await eventually { self.app.journeys.vias.first?.place.title == "Rosengarten" }
+        XCTAssertEqual(app.journeys.vias.map(\.stayS), [600], "it keeps its stay")
+        XCTAssertTrue(store.movePin(.from, to: .init(latitude: 46.94, longitude: 7.41)))
+        await eventually { self.app.from?.name == "Rosengarten" }
+        XCTAssertEqual(app.from?.coordinate.longitude ?? 0, 7.41, accuracy: 1e-6)
+    }
+
+    func testAPinIsNotMovedOutOfSwitzerlandNorOntoTheOtherEnd() {
+        trip()
+        XCTAssertFalse(store.movePin(.to, to: .init(latitude: 48.86, longitude: 2.35)))
+        XCTAssertEqual(store.notice?.text, SearchStore.onlySwitzerland)
+        XCTAssertFalse(store.movePin(.to, to: app.from!.coordinate))
+        XCTAssertEqual(store.notice?.text, SearchStore.sameEnds)
+        XCTAssertNil(store.moved)
+        XCTAssertEqual(app.to?.name, "Two")
+    }
+
+    /// The next pin is moved before the name of the last one's place is there: both are where they were let go.
+    func testTwoPinsMovedQuickly() async {
+        names("Rosengarten")
+        trip()
+        let start = CLLocationCoordinate2D(latitude: 46.94, longitude: 7.41)
+        XCTAssertTrue(store.movePin(.to, to: spot))
+        XCTAssertTrue(store.movePin(.from, to: start))
+        await eventually { self.app.from?.name == "Rosengarten" && self.app.to?.name == "Rosengarten" }
+        XCTAssertEqual(app.to?.coordinate.longitude ?? 0, spot.longitude, accuracy: 1e-6)
+        XCTAssertEqual(app.to?.name, "Rosengarten", "its name comes all the same")
+        XCTAssertEqual(app.from?.coordinate.longitude ?? 0, start.longitude, accuracy: 1e-6)
+    }
+
+    func testAMovedPinIsNotForATripClosedMeanwhile() async {
+        names("Rosengarten")
+        trip()
+        XCTAssertTrue(store.movePin(.to, to: spot))
+        app.journeys.end()
+        await eventually { self.store.moved == nil }
+        XCTAssertNil(store.moved)
+        XCTAssertNil(app.to)
+    }
+
+    /// "Pick a spot on the map" for the trip that is followed: its guide makes way and comes back, the planned trip stays as it is.
+    func testASpotForTheTripUnderWay() async {
+        names("Rosengarten")
+        app.open(.journeys)
+        app.journeys.followedID = "a"
+        app.open(.tracking("a"))
+        var told: [String] = []
+        func pick() { store.pickOnMap(.underWay) { [app] in told.append($0.name); XCTAssertEqual(app.mapPath.last, .tracking("a"), "the guide is back first") } }
+        pick()
+        XCTAssertTrue(app.mapPath.isEmpty)
+        XCTAssertTrue(app.sheetIsUp(store))
+        store.leavePicking()
+        XCTAssertEqual(app.mapPath.last, .tracking("a"))
+        XCTAssertEqual(told, [])
+
+        pick()
+        store.mapTapped(spot)
+        await eventually { !told.isEmpty }
+        XCTAssertEqual(told, ["Rosengarten"])
+        XCTAssertNil(store.pickingOnMap)
+        XCTAssertNil(app.journeys.via)
+
+        pick()
+        app.journeys.followedID = nil // (the strip's cross)
+        store.leavePicking()
+        XCTAssertFalse(app.mapPath.contains(.tracking("a")), "it has ended meanwhile")
+    }
+
     func testBothEndsAtOneSpotWaitForAnotherTap() async {
         names("Kramgasse 12")
         app.page = .now

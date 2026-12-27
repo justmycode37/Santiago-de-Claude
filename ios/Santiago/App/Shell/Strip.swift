@@ -127,10 +127,7 @@ private struct TripStrip: View {
             }
             .buttonStyle(.feltPlain)
             .accessibilityLabel("End following")
-            .confirmationDialog(Text("End following this journey?"), isPresented: $asks, titleVisibility: .visible) {
-                Button("End following", role: .destructive) { Haptics.play(.toggle(false)); tracking.stop() }
-                Button("Keep following", role: .cancel) {}
-            }
+            .modifier(EndFollowing(asks: $asks) { Haptics.play(.toggle(false)); tracking.stop() })
         }
         .padding(.trailing, 4)
         .animation(.smooth(duration: 0.25), value: trip.title)
@@ -138,7 +135,7 @@ private struct TripStrip: View {
     }
 }
 
-/// What lies over the page while the search is open: its rows, over the field at the foot.
+/// What lies over the page while the search is open: its rows, over the field at the foot and blurred behind it.
 struct SearchPageView: View {
     @Environment(AppModel.self) private var app
     @Environment(SearchStore.self) private var search
@@ -157,7 +154,8 @@ struct SearchPageView: View {
                 .padding(.bottom, 8)
                 .dynamicTypeSize(...DynamicTypeSize.accessibility3)
             }
-            .safeAreaPadding(.bottom, app.stripHeight + 16)
+            .safeAreaBar(edge: .bottom, spacing: 0) { BarRoom(height: app.stripHeight + ShellSize.field) }
+            .blurredField(strip: app.stripHeight)
             .background(Palette.sheet.ignoresSafeArea())
             .accessibilityAction(.escape, search.leaveSearch)
     }

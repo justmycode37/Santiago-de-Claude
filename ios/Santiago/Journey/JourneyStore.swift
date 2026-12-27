@@ -103,7 +103,7 @@ final class JourneyStore {
     /// While loading: only the times are asked for again, by the app itself; the list stays as it is.
     private(set) var isRefreshing = false
     /// What the engine can do ("via", and "via_place": any place as one), once it has said so.
-    private(set) var features: Set<String> = []
+    var features: Set<String> = [] // (set here only, and by the tests)
     /// Another start or end for the plan while an add-on covers part of the trip (Journey/TripAddons.swift).
     private(set) var detour: TripDetour?
 
@@ -154,7 +154,7 @@ final class JourneyStore {
             by = JourneyTrip.viaBy(v, await engine.ready())
             if by == .none { via = nil }
         }
-        let r = JourneyPlanning.onboardRequest(trip, nextSeq: nextSeq.flatMap(UInt32.init(exactly:)), to: to, options: app.settings.settings.planOptions,
+        let r = JourneyPlanning.onboardRequest(trip, lastSeq: from, nextSeq: nextSeq.flatMap(UInt32.init(exactly:)), to: to, options: app.settings.settings.planOptions,
                                                via: via, viaByPlace: by == .place, now: now())
         guard let res = try await JourneyPlanner(plan: engine.plan, shelter: shelter()).ask(r),
               var j = JourneyPlanning.onboard(res.answer, trip: trip, tripAt: at, fromSeq: from) else { return nil }
@@ -432,6 +432,15 @@ final class JourneyStore {
     /// Plans from `app.origin` to `app.to` with the traveller's settings and `query`. The journeys of the last plan
     /// stay on screen until the new answer is in. `keepSelection`: the chosen journey stays chosen, and on screen
     /// where the new answer no longer has it (it has left, say): a plan to refresh the times, not a new trip.
+    /// When the last sensible connection of the trip leaves on the evening of the Swiss day `day`, to the minute; nil: none was found.
+    func lastDeparture(on day: String) async throws -> Date? {
+        guard let from = app.origin, let to = app.to.map({ JourneyEnd($0) }) else { return nil }
+        let s = app.settings.settings
+        let last = try await JourneyPlanner(plan: engine.plan, shelter: shelter())
+            .lastConnection(from: from.coordinate, to: to.coordinate, toKanteID: to.kanteID, date: day, options: s.planOptions, lessOutside: s.lessOutside).last
+        return last.map { Date(kante: $0.dep - $0.dep % 60) }
+    }
+
     func plan(keepSelection: Bool = false) { plan(keepSelection: keepSelection, back: nil) }
 
     /// The app made the last plan by itself (back in front, back online): what comes of it is said, but not felt.
@@ -593,6 +602,13 @@ final class JourneyStore {
         // (they start from where they are, once that is known)
         if t.startsHere, app.location.location != nil { if app.from != nil { app.from = nil } } else if app.from.map({ JourneyEnd($0) }) != t.from { app.from = t.from?.place }
         if via != t.via { via = t.via }
+    }
+
+    /// The trip that was followed is the page's own again, to be changed there (nothing is planned yet). At another trip's time it leaves now.
+    func take(_ t: FollowedTrip) {
+        let trip = named(t)
+        if !isOnPage(trip) { query = TimeQuery() }
+        put(trip)
     }
 
     /// Plans the followed trip on ("Replan" while following it), leaving now and with the settings as they are, whatever is
@@ -869,7 +885,7 @@ final class JourneyStore {
         let mine = page, settings = app.settings.settings
         defer { if mine == page { (loadingMore, isLoadingEarlier) = (false, false) } }
         do {
-            let planner = JourneyPlanner(plan: engine.plan, shelter: shelter())
+            let planner = JourneyPlanner(plan: engine.plan, shelter: shelter(), chooses: engine.chooses)
             guard let (r, moved) = try await planner.more(old, earlier: earlier, chosen: selected, lessOutside: settings.lessOutside) else { return }
             let lines = await Self.timelines(r.list.filter { timelines[$0.id] == nil }, to: plannedTo?.shownName ?? "", via: plannedVia, extraMin: settings.extraChangeMin)
             // a new plan (or none) has come since: this page belongs to the trip before

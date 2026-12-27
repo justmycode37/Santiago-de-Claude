@@ -38,8 +38,7 @@ final class TripActivity {
             pace.told(state, now: clock)
         } else {
             guard isVisible, let n = asks.ask(now: clock) else { return }
-            let words = TripNowWords(destination: f.trip.destination, next: String(localized: "Next"), end: String(localized: "End"), stale: String(localized: "Not updated for a while"),
-                                     arrival: String(localized: "Arrival"), isRightToLeft: AppText.language.isRightToLeft)
+            let words = TripNowWords.own(destination: f.trip.destination)
             Task {
                 let new = await Self.request(TripActivityAttributes(words: words), content)
                 guard asks.answered(n, isThere: new != nil, now: ProcessInfo.processInfo.systemUptime) else {
@@ -74,5 +73,14 @@ final class TripActivity {
         let left = tripEnd + 600 - now, last = pace.shown.map { ActivityContent(state: $0, staleDate: nil) }
         Task { await activity.end(last, dismissalPolicy: hasArrived && left > 0 ? .after(Date(timeIntervalSinceNow: left)) : .immediate) }
         (self.activity, pace, ahead) = (nil, ActivityPace(), nil)
+    }
+}
+
+extension TripNowWords {
+    /// In the app's language.
+    static func own(destination: String) -> TripNowWords {
+        TripNowWords(destination: destination, next: String(localized: "Next"), end: String(localized: "End"), stale: String(localized: "Not updated for a while"), arrival: String(localized: "Arrival"),
+                     isRightToLeft: AppText.language.isRightToLeft, then: String(localized: "Then"), minutes: String(localized: "min"), leaveAt: String(localized: "Leave at"), leaveIn: String(localized: "Leave in"),
+                     otherWay: String(localized: "Find another way"))
     }
 }

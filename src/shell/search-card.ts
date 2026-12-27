@@ -1,5 +1,5 @@
 // A card of the new look over the page: a <dialog>, on a phone at the foot, on a desktop in the column. Back, Escape and a tap beside it close it.
-import { h, kBtn } from '../app/sheet.ts';
+import { h, kBtn } from '../app/ui-bits.ts';
 import { LAYERS } from '../layers.ts';
 import { icon } from './icons.ts';
 const layer = LAYERS.kind('look-card', { close: () => open?.close() });

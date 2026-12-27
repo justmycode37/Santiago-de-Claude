@@ -15,6 +15,8 @@ final class AppRouter {
     @ObservationIgnored var file: URL?
     /// The app was started for something: a link, a widget, a shortcut, a file, a place that was shared. (Known before the first screen is there.)
     @ObservationIgnored var wasOpenedFor = false
+    /// To the trip that is followed (`LiveServices.openTracking`).
+    @ObservationIgnored var openFollowed: () -> Void = {}
     @ObservationIgnored private var count = 0
     @ObservationIgnored private var task: Task<Void, Never>?
 
@@ -51,12 +53,12 @@ final class AppRouter {
             // (closing the tour may bring the question about the position: then it waits on)
             guard !Task.isCancelled, isReady(app, search), let link = waiting?.link else { return }
             waiting = nil
-            if let addon = link.addon { openPage(link, of: addon, app, search, addons, outdoors.hikes) } else { await carryOut(link, app, search) }
+            if let addon = link.addon { await openPage(link, of: addon, app, search, addons, outdoors) } else { await carryOut(link, app, search) }
         }
     }
 
     /// A page of an add-on; while that is off, the add-ons with a word about which it takes.
-    private func openPage(_ link: AppLink, of addon: Addon, _ app: AppModel, _ search: SearchStore, _ addons: Addons, _ hikes: HikeStore) {
+    private func openPage(_ link: AppLink, of addon: Addon, _ app: AppModel, _ search: SearchStore, _ addons: Addons, _ outdoors: Outdoors) async {
         makeRoom(app, search)
         app.popToRoot()
         guard addons.isEnabled(addon) else {
@@ -70,9 +72,17 @@ final class AppRouter {
         case .hikes: app.open(.outdoor(.hikes))
         case .hike(let id):
             // (one of somebody else's own hikes is not here: the list, as on the web. A hike opens on the map: no list is left behind on this page)
-            let isHere = id.hasPrefix("s:") || hikes.mine.contains { $0.id == id }
+            let isHere = id.hasPrefix("s:") || outdoors.hikes.mine.contains { $0.id == id }
             app.open(.outdoor(isHere ? .hike(id) : .hikes))
-        case .go, .share, .journey: break
+        case .skiDay(let id, let day):
+            // (the areas are being read as the app starts. One nobody knows: the list, as on the web)
+            let areas = outdoors.ski
+            _ = await StartPosition.wait(3) { !areas.areas.isEmpty }
+            guard !Task.isCancelled else { return }
+            guard areas.areas.isEmpty || areas.areas.contains(where: { $0.id == id }) else { return app.open(.explore(.skiDay)) }
+            if let day, day >= SwissTime.date(AppClock.now), let noon = SwissTime.moment(date: day, time: "12:00") { outdoors.skiDay(id)?.be(on: noon) }
+            app.open(.outdoor(.skiDay(id)))
+        case .go, .share, .journey, .settings: break
         }
     }
 
@@ -86,15 +96,19 @@ final class AppRouter {
     private func carryOut(_ link: AppLink, _ app: AppModel, _ search: SearchStore) async {
         makeRoom(app, search)
         if case .journey(let url) = link { await app.journeys.open(link: url); return }
+        if case .settings(let page) = link { return app.openSettings(at: page == .language ? .language : page == .addons ? .addons : nil) }
         app.popToRoot()
         if needsPosition(link, search), await !findPosition(app, search) { return }
         switch link {
-        case .journey, .event, .hikes, .hike: break
+        case .journey, .event, .hikes, .hike, .skiDay, .settings: break
         case .share(let s): search.openShared(s)
         case .go(.home): goTo(.home, app, search)
         case .go(.work): goTo(.work, app, search)
         case .go(.saved(let id)):
             if let s = search.saved.list.first(where: { $0.id == id }) { leave(to: s, app, search) } else { search.flash(String(localized: "That place is no longer saved.")) }
+        case .go(.journey(let id)):
+            if id == OutsideJourney.followed { return openFollowed() }
+            if let s = app.journeys.saved.list(now: AppClock.now).first(where: { $0.id == id }) { app.journeys.open(saved: s) } else { search.flash(String(localized: "That journey is no longer saved.")) }
         case .go(.recent(let id)):
             if !search.openRecent(id) { search.flash(String(localized: "That trip is no longer in your search history.")) }
         case .go(.search(let q)):

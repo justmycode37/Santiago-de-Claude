@@ -6,4 +6,7 @@ if (document.documentElement.dataset.look) {
   // Gone from the server: the page is an older build's, and is loaded again. Not reached: the visit has the old look (src/shell/look.ts).
   css.setAttribute('onerror', "fetch(this.href,{method:'HEAD',cache:'no-store'}).then(r=>r.status==404&&scriptFailed(r.url),()=>{})");
   document.write(css.outerHTML);
+} else if (document.currentScript?.id === 'lookPages') {
+  const rest = document.getElementById?.('appRestCss') as HTMLLinkElement | null;
+  if (rest) rest.media = 'all';
 }

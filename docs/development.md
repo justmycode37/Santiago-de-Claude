@@ -7,8 +7,9 @@ of its own that are fetched the first time they are needed. Source maps come wit
 ```bash
 npm install     # once; needs Node.js 22.18 or newer
 npm run dev     # builds dist/, serves http://localhost:8000, rebuilds when you save a file
-npm run check   # check the types
+npm run check   # check the types, and that the copies of the shared data are up to date
 npm test        # the tests, several at a time (npm test -- walk: only those with "walk" in their name)
+npm run shared  # after changing data the apps share: writes the copies (see "Data the apps share")
 npm run build   # dist/ once, without the dev server
 ```
 
@@ -41,7 +42,7 @@ does the chip at the bottom of the map that shows it is on. See "Time" below.
 | `*.html` | copied, with each line `<!-- build: src/… -->` replaced by that script |
 | `*.css`, the `.js` files in the repository root (generated data, `config.js`) | copied as they are; `config.js` only by a local build (a release publishes none; with `--no-config`, as for GitHub Pages, it also leaves its `<script>` out of the pages) |
 | `platforms.js` | `platforms-<hash>.bin`: the same data packed and zipped, named by its content (`src/platform-pack.ts`, [stop-positions.md](stop-positions.md)) |
-| `shelter.js` | `shelter-<hash>.js`: copied under a name by its content (see "Files and deploys") |
+| `shelter.js` (written by `npm run shared`) | `shelter-<hash>.js`: copied under a name by its content (see "Files and deploys") |
 | `stations3d/index.js`, `stations3d/layouts/index.js` (the stations' two index scripts) | `station-index-<hash>.js`, `station-layout-index-<hash>.js` as well: `index.html` names them so (the files under their own names stay, for a page of the deploy before), and the service worker keeps them with the app's code (it knows them by `STATION_INDEX`, `src/sw/names.ts`, which the build checks the names against) |
 | `data/station-buildings.json` | `station-buildings-<hash>.bin`: the keys of the stations' buildings, sorted, for the buildings in 3D ([map-terrain.md](map-terrain.md)) |
 | `src/i18n/<lang>.json` (the app's own German, French and Italian) | `i18n-<hash>/<lang>.json`: a file a language, in a folder named by their content (`src/translate.ts`) |
@@ -156,7 +157,7 @@ to the home screen as "Santiago". The site is served from a sub-path (`/Santiago
 every address in the manifest (`start_url`, `scope`, the icons) is relative to it. It has no `id`: a relative one
 would be read against the domain's root, so the app's id is its `start_url`. Chrome needs a name,
 `start_url`, `display: standalone` and icons of 192 and 512 pixels; the maskable one (the launcher cuts its own
-shape) keeps the signpost inside the central safe zone, a circle of 40% of the width. The theme and background colour are
+shape) keeps the train inside the central safe zone, a circle of 40% of the width. The theme and background colour are
 the light page's `#fcfcfc`; the page's `theme-color` follows the theme from there (`src/theme.ts`).
 
 `icons/icon.svg` is the drawing; `scripts/build.mts` renders the PNGs from it with `rsvg-convert` (librsvg).
@@ -495,6 +496,24 @@ what the browser's own types lack (`app.d.ts`).
 
 A type error never blocks a build or a deploy; `npm run check` and the workflow's check job report it.
 
+## Data the apps share
+
+Each is kept once. Where an app needs it in a form of its own, `npm run shared` (`scripts/shared.mts`) writes that copy; the copies are
+checked in, never edited by hand, and `npm run check` fails when one is not what its source makes.
+
+| Data | The one copy |
+|---|---|
+| line colours | `src/line-color-data.ts` |
+| what is over each boarding point | `kante/engine/crates/server/src/shelter.json` (built into the engine; `shelter.js` is a copy) |
+| stops and platforms | `platforms.js` |
+| events | `bern-events.js`, `community-programmes.js`, `swiss-workshops.js`, the list in `src/extensions/events/index.ts` |
+| which stations have a 3D model or a layout | `stations3d/` |
+| the stations' buildings | `data/station-buildings.json` |
+| the colours both apps have (accent, page, tile, line, ink, alert …) | the two blocks at the top of `shell.css`; the iPhone's others are its own (`Palette.swift`) |
+| German, French and Italian | `src/i18n/`; the iPhone's catalog takes what it has the same text for (`ios/scripts/build-string-catalog.mjs`, which needs a build of the app, so it is not checked) |
+
+Which journeys are shown and in what order is for the engine to say, alike for every app that asks it to (the website and the iPhone app do): [journeys.md](journeys.md).
+
 ## Outside the site
 
 - `tools/*.mts` are the data builders and the tests. Node runs them as
@@ -525,7 +544,7 @@ A type error never blocks a build or a deploy; `npm run check` and the workflow'
   90), `--throttle` (CPU 4× slower), `--prof` (where the time went), `--json <file>`. It needs playwright-core and its Chromium: `PLAYWRIGHT_DIR` (where its
   `node_modules` is, `~/perf-bench`), `CHROME` (the browser); `REPLAY_DIR` is where the recordings go, `QUERIES`
   (`Bern,Zürich HB`) replaces the texts typed, `DEBUG=1` shows the page's console.
-- `npm run check` checks all of it: the app, the other pages, `scripts/` and `tools/`.
+- `npm run check` checks all of it: the app, the other pages, `scripts/` and `tools/`, and the copies of the shared data.
 
 Still JavaScript, on purpose: the generated data files, `config.example.js` (a template for `config.js`, which the
 page loads as it is) and the engine's playground page (`kante/engine/playground/`, served by the Rust server without

@@ -74,13 +74,16 @@ nonisolated enum Station3D {
         var name: String
         /// How sure the height is, in metres (the indoor position weighs the barometer by it).
         var sh: Double?
-        init(id: Double, z: Double, name: String, sh: Double? = nil) { self.id = id; self.z = z; self.name = name; self.sh = sh }
+        /// What it is called: the same, but for the few of `LevelNumbers`.
+        var number: Double
+        init(id: Double, z: Double, name: String, sh: Double? = nil) { self.id = id; self.z = z; self.name = name; self.sh = sh; number = id }
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             id = try c.decode(Double.self, forKey: .id)
             z = try c.decode(Double.self, forKey: .z)
             name = (try? c.decodeIfPresent(String.self, forKey: .name)) ?? ""
             sh = try? c.decodeIfPresent(Double.self, forKey: .sh)
+            number = id
         }
         private enum CodingKeys: String, CodingKey { case id, z, name, sh }
     }
@@ -378,7 +381,7 @@ nonisolated enum Station3D {
             notices = (try? c.decodeIfPresent([Notice].self, forKey: .notices)) ?? []
             origin = (try? c.decode([Double].self, forKey: .origin)).flatMap(XY.from) ?? .zero
             uics = (try? c.decodeIfPresent([LooseString].self, forKey: .uics))?.map(\.value) ?? []
-            levels = ((try? c.decodeIfPresent([Level].self, forKey: .levels)) ?? []).sorted { $0.id < $1.id }
+            levels = LevelNumbers.numbered(((try? c.decodeIfPresent([Level].self, forKey: .levels)) ?? []).sorted { $0.id < $1.id }, at: key)
             areas = (try? c.decodeIfPresent([Area].self, forKey: .areas)) ?? []
             tracks = (try? c.decodeIfPresent([Track].self, forKey: .tracks)) ?? []
             connectors = (try? c.decodeIfPresent([Connector].self, forKey: .connectors)) ?? []

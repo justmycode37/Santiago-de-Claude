@@ -2,7 +2,7 @@
 import { map } from './map.ts';
 import { SATELLITE_STYLE_URL, STYLES, STYLE_URL, makeDarkStyle, renderSatellite, roadNumberPlate } from '../map-style.ts';
 import { fetchStyleWithTiles } from '../tilejson.ts';
-import { currentTheme, onThemeChange, root, setTheme, themeChoice, themeMeta, type Theme } from '../theme.ts';
+import { currentTheme, onThemeChange, pageBg, root, setTheme, themeChoice, themeMeta, type Theme } from '../theme.ts';
 import { defineKey, flagKey } from '../store.ts';
 import { showBarView, startMapBar } from './map-bar.ts';
 import { showLoadFailed, showToast } from '../toast.ts';
@@ -309,7 +309,7 @@ export function startMapView() {
     (mapView === 'satellite' && ((mapView = S.displayView = 'map'), showView(), showToast('The satellite view could not be loaded.')), loadNormal()));
   const show = () => (S.shown ? map.triggerRepaint() : applyMapTheme(false), startPlatformsIfKept(), map.once('idle', () => (void keepPicture(currentTheme(), S.displayView).catch(() => {}), done(true))));
   first.then(show, () => (S.shown ? show() : ((S.late = true), done(false), retryNormal())));
-  attr(themeMeta, 'content', getComputedStyle(root).getPropertyValue('--page-bg').trim());
+  attr(themeMeta, 'content', pageBg());
   (window.matchMedia as typeof matchMedia | undefined)?.('(prefers-color-scheme: dark)')
     .addEventListener('change', (e) => !themeChoice() && setTheme(e.matches ? 'dark' : 'light', false));
 }

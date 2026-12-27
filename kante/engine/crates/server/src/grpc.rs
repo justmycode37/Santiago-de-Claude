@@ -253,7 +253,7 @@ fn release() -> Option<String> {
 
 pub fn features(app: &App) -> Vec<&'static str> {
     let mut f = vec![
-        "match", "due", "stream", "extras", "gtfs-rt", "identify", "quay-sloid", "hills", "formation", "formation-stops", "departures-top-up", "via", "via_place",
+        "match", "due", "stream", "extras", "gtfs-rt", "identify", "quay-sloid", "hills", "formation", "formation-stops", "departures-top-up", "via", "via_place", "choose",
     ];
     let sources = app.search.as_ref().map_or(&[][..], |s| s.sources());
     let has = |name: &str| sources.iter().any(|s| s == name);
@@ -605,8 +605,17 @@ impl Engine for Service {
         } else if page.is_none() {
             in_timetable(&self.app.tt, time.unwrap_or_else(Moment::now))?;
         }
+        if let Some(why) = crate::choose::refused(&req) { return Err(Status::invalid_argument(why)); }
         let a = self.app.clone();
-        heavy_res(&self.app.plan_slots, move || a.plan(&req, time, page)).await
+        let (b, second, asked) = (self.app.clone(), crate::choose::closer(&req), req.choose.is_some().then(|| req.clone()));
+        // (if it fails, the list is only shorter)
+        let besides = async {
+            let Some(second) = second else { return Ok(Vec::new()) };
+            Ok(heavy_res(&self.app.plan_slots, move || b.plan(&second, time, None)).await.map(|r| r.into_inner().journeys).unwrap_or_default())
+        };
+        let (res, besides) = tokio::try_join!(heavy_res(&self.app.plan_slots, move || a.plan(&req, time, page)), besides)?;
+        let res = res.into_inner();
+        Ok(Response::new(match asked { Some(req) => crate::choose::choose(&req, res, besides), None => res }))
     }
 
     async fn plan_walk(&self, r: Request<pb::WalkRequest>) -> Result<Response<pb::Walk>, Status> {

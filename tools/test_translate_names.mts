@@ -218,7 +218,8 @@ if (isEntry(import.meta.url)) {
     meta = { validTo: '2000-01-01' };
     for (const opened of [true, false]) {
       Object.assign(S.journey, {
-        options: { list: [{ id: 'z', t0: clock, dep: clock / 1000, legs: [], parts: [] }], request: { body: { to: {}, options: {} }, later: 'p2' } }, list: true,
+        options: { list: [{ id: 'z', t0: clock, dep: clock / 1000, legs: [], parts: [] }], request: { body: { to: {}, options: {} }, later: 'p2',
+          choose: { shown: { offers: [{ id: 'z', rides: '', dep: clock / 1000, arr: clock / 1000, transfers: 0, cancelled: false, longWalk: false, outsideMs: 0 }] } } } }, list: true,
       });
       toasts.length = 0;
       const p = SC.loadMoreJourneys('later');

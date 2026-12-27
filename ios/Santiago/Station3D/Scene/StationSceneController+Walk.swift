@@ -326,7 +326,7 @@ extension StationSceneController {
     }
 
     private func setLift(_ s: StationRouter.Step?, now level: Double = 0) {
-        let l = s.map { s -> Lift in let a = StationLabels.arrow(s, in: plan.levels); return Lift(arrow: a.isEmpty ? "↕" : a, now: StationLabels.signed(level), to: StationLabels.levelName(s.toLevel, plan.levels)) }
+        let l = s.map { s -> Lift in let a = StationLabels.arrow(s, in: plan.levels); return Lift(arrow: a.isEmpty ? "↕" : a, now: plan.levels.tag(level), to: StationLabels.levelName(s.toLevel, plan.levels)) }
         if firstPerson {
             if let l {
                 if car.node.isHidden {

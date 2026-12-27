@@ -261,7 +261,7 @@ struct TourScreen: View {
     /// The system's question has its answer, whichever.
     private func answered() {
         app.answeredLocation()
-        if now == .location { leave(toSearch: true) }
+        if now == .location { leave(toSearch: true) } else { pages.removeAll { $0 == .location } } // (asked for under "Where do you live?": not once more)
     }
 
     /// Into the app, at once.

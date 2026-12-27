@@ -11,6 +11,9 @@ import SwiftUI
 enum WorldScenes {
     static let all: [String: DebugScene.Run] = [
         "world": { app, at in await show(app, at) },
+        // A station's level, as it is chosen there: `world-level:47.3779,8.5403,17.2,55,90,zurich,-2`. More levels after that: one after the other, each for so many seconds as the last number says (`…,-2,-1,none,6`).
+        "world-level": { app, at in await level(app, at) },
+        "world-level-satellite": { app, at in await level(app, at, .satellite) },
         "world-satellite": { app, at in await show(app, at, .satellite) },
         // The map 30 m further after it has come to rest: whether the names are there without a movement and with one (picture after 70 s).
         "world-moved": { app, at in
@@ -159,6 +162,25 @@ enum WorldScenes {
             note.text = "at first \(first)\nBY ZOOM \(byZoom)\nBY VISIBILITY \(bySight)"
         },
     ]
+
+    private static func level(_ app: AppModel, _ at: String, _ style: MapStyleChoice = .standard) async {
+        let words = at.split(separator: ",").dropFirst(5).map(String.init)
+        guard let key = words.first else { return }
+        // (looked at straight from above: as the flat map has it)
+        if camera(at).pitch == 0 { app.settings.settings.map3d = false }
+        await show(app, at, style)
+        // (by the button's own way: what it does is seen, and the signs of the level are there)
+        let levels = app.map.levels, began = CACurrentMediaTime()
+        while levels.scene?.key != key, CACurrentMediaTime() - began < 60 { try? await Task.sleep(for: .milliseconds(100)) }
+        guard let scene = levels.scene else { NSLog("NO LEVELS"); return }
+        let m = scene.mesh
+        NSLog("LEVELS of %@: there after %.0f ms, street at %.2f m, %d KB, field %d x %d; %@", key, (CACurrentMediaTime() - began) * 1000, scene.sea, m.bytes / 1024, m.floors[0].field.width, m.floors[0].field.height, m.floors.map { "\($0.id): \($0.solid.count / 3)" }.joined(separator: ", "))
+        let some = words.dropFirst().map { Double($0) }, wait = words.count > 2 ? Double(words.last!) ?? 4 : 0
+        for f in words.count > 2 ? Array(some.dropLast()) : Array(some) {
+            levels.choose(f)
+            try? await Task.sleep(for: .seconds(wait))
+        }
+    }
 
     private static func open(_ app: AppModel, _ at: String, moves: Bool = false) async {
         app.settings.settings.liveVehicles = false

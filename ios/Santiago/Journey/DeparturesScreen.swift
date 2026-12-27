@@ -100,6 +100,7 @@ struct DeparturesScreen: View {
     @Environment(\.scenePhase) private var scene
     @Environment(\.page) private var page
     @Environment(\.route) private var route
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var model: DeparturesModel
     @State private var limit = DepartureBoard.few
     @State private var near: [PlatformStop] = []
@@ -167,7 +168,9 @@ struct DeparturesScreen: View {
             }
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isHeader)
-            HStack(spacing: 8) {
+            // (very large text: below each other, so that their words are read in full)
+            let actions = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
+            actions {
                 CardAction("Directions", symbol: AppSymbol.directions, prominent: true) {
                     if app.isElsewhere { app.beginAnew() }
                     app.to = model.stop?.place() ?? stop

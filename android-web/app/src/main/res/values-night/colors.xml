@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- The new look's page in the dark theme (shell.css: --l-page), shown before it has drawn. -->
+    <!-- The new look's page in the dark theme (shell.css page color), shown before it has drawn. -->
     <color name="app_background">#151515</color>
     <!-- The departures widget (BoardWidget.java), in the page's colours -->
     <color name="widget_bg">#151515</color>

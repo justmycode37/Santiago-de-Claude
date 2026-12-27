@@ -61,6 +61,17 @@ The journey sheet, the map, the pill, tracking, the AR camera, the SBB link and 
 when the engine offers it, the one to show first, and the engine's pages for "Earlier" and "Later"
 (`KanteJourney.more()`). It answers `null` when the engine finds no route and throws when the engine is off or down.
 
+**Which journeys are shown, in what order and which one first, the engine decides** (`kante/engine/crates/server/src/choose.rs`), so that
+it is the same in every app. A request with `choose` says what the traveller wants (less time outside, a journey to find again, the call
+they are at on board); the answer's `choice` has the list by id, the best and the wanted one, and its `journeys` are only the new ones to
+show. For "Earlier" and "Later" the app sends the last `choice` back as it came, and the new one is of both pages together. An app keeps
+the journeys it has by id and shows them as the choice says, without a rule of its own. The website, the
+iPhone app and the native Android app (on its branch `native-android-dev`) do so.
+
+An engine from before that sends no `choice`. For it `src/choose-here.ts` makes the same one in the page (the native apps have their own older rules
+for that, in `JourneyPlanning.swift` and `JourneyPlanning.kt`); it goes once the live engine
+says `choose` in `GetMeta`'s features, and with it `outsideOf()`, `pickLessOutside()` and `shelter.js`.
+
 ## What the engine looks for
 
 - **Changes.** A change takes the walk between the two platforms or stop edges, on the engine's walking network at
@@ -69,7 +80,7 @@ when the engine offers it, the one to show first, and the engine's pages for "Ea
   planned more often, and with none the engine offered changes with "0 s to spare"). The timetable's own minimum change times are not used for this; the sheet says how much time a change leaves.
 - **As many rides as it takes.** A journey may have up to fifteen rides: from a village to a mountain valley, two
   town buses, three trains and three valley buses are no exception. Of the journeys offered, the one shown first is
-  the one that arrives first, where one change less is worth three minutes (`pick()` in `src/engine-journey.ts`).
+  the one that arrives first, where one change less is worth three minutes (`quickest()` in `choose.rs`).
   For a search that arrives by a time it is the latest that still arrives in time, below the earlier ones: a new
   list scrolls it into sight, the sheet raised to full height where it is further down than the sheet shows
   (`showChosen()` in `src/app/sheet-content.ts`).
@@ -280,7 +291,7 @@ on from a via keeps its own rule: too late for its ride, it is missed.
 
 **Cancelled journeys** are listed, marked, rather than hidden: a traveller who knows the 08:12 is cancelled should
 see why it is not there to take. They are never the journey shown first (where every ride is cancelled, walking is, when the engine offers it),
-and they never make another journey look needless (`pick()` and `prune()` in `src/engine-journey.ts`); a journey
+and they never make another journey look needless (`quickest()` and `beats()` in `choose.rs`); a journey
 with a missed change is dropped while a sound one is left. A ride the trip's live data calls cancelled is marked
 the same way, on the shown journey's row and in its sheet. In practice the engine plans around a cancelled trip (it skips every stop of it), so plans have
 none; the handling waits for one that is cancelled after it was planned.
@@ -357,8 +368,8 @@ later: `tools/test_app_journey.mts`).
 
 A journey's live times never go back: the engine drops live times that cannot be true (a vehicle logged onto the
 wrong run, a frozen clock) and keeps every trip's times running forward
-([what it leaves out](../kante/docs/LIVE-API.md#what-is-not-taken-from-the-feeds)), and the app does not offer a
-journey whose times would go back all the same (`runsForward()` in `src/engine-journey.ts`).
+([what it leaves out](../kante/docs/LIVE-API.md#what-is-not-taken-from-the-feeds)), and offers no
+journey whose times would go back all the same (`runs_forward()` in `kante/engine/crates/server/src/plan.rs`).
 
 `src/live.ts` (`KANTE_LIVE`) holds the pure helpers this uses, and that the live vehicles on the map
 (`live-vehicles.ts`, `StreamVehicles` or `Vehicles`) use: positions moved on in time, km along the drawn ride,

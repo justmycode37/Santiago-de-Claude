@@ -124,7 +124,7 @@ final class FollowCamera {
         if isWaiting, now != nil { (isWaiting, walkZoom) = (false, nil) }
         if isHere != (now != nil) { isHere = now != nil }
         let free = max(0, view.size.height - app.map.insets.top - app.map.insets.bottom), below = free * (FollowCam.dotAt - 0.5)
-        let zoom = zoom(here, free: free, below: below, view)
+        let near = zoom(here, free: free, below: below, view), zoom = !here.onRide && app.map.levels.level != nil ? max(near, FollowCam.levelZoom) : near
         if let held {
             guard !app.map.isTouched, CACurrentMediaTime() - movedAt > Self.restS else { return }
             release(held, zoom)
@@ -138,7 +138,7 @@ final class FollowCamera {
             bearing = to.deg
             if first || FollowCam.shouldTurn(current: turn, target: to.deg, deadband: to.deadband) { turn = to.deg }
         } else if first, let bearing { turn = bearing }
-        let z = min(MapZoom.max, max(MapZoom.min, zoom + zoomBias)), pitch = isFlat ? 0 : FollowCam.pitch
+        let z = min(MapZoom.max, max(MapZoom.min, zoom + zoomBias)), pitch = isFlat ? 0 : app.map.levels.level != nil ? FollowCam.levelPitch : FollowCam.pitch
         let center = FollowCam.center(for: here.position, below: below, height: view.size.height, zoom: z, bearing: turn, pitch: pitch)
         let to = FollowCam.Aim(center: center, zoom: z, bearing: turn, pitch: pitch)
         guard first || FollowCam.shouldMove(from: aim, to: to) else { return }

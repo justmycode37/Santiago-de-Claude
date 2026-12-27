@@ -10,11 +10,9 @@ import { SETTINGS } from '../settings.ts';
 import { jsonKey } from '../store.ts';
 import { swissParts } from '../swiss-time.ts';
 import { hideToast, showToast } from '../toast.ts';
-import { kDur, lineLabel, modeOf } from '../app/journey-steps.ts';
-import { nounOf } from '../app/live-vehicles.ts';
-import { setRole } from '../app/saved-places-ui.ts';
-import { MODE_NAME, h, kDelay, kSaid } from '../app/sheet.ts';
-import { showDestinationJourney, startHere } from '../app/trip-ends.ts';
+import { kDur, lineLabel, modeOf, nounOf } from '../app/line-ui.ts';
+import { runApp } from '../app/app-bridge.ts';
+import { MODE_NAME, h, kDelay, kSaid } from '../app/ui-bits.ts';
 import { icon } from './icons.ts';
 import { glide, plain, quoted, steady } from './now-bits.ts';
 import { nowIcon } from './now-icons.ts';
@@ -175,9 +173,11 @@ export function cardsOf(host: HTMLElement, swipes: Swipes, moving: () => Iterabl
 
   // What is done with a card
   function open({ to }: NowTarget) {
-    if (!startHere()) return;
     hideWay();
-    showDestinationJourney({ title: to.title, subtitle: to.sub, lngLat: to.ll, kanteId: to.kanteId, origin: to.origin });
+    runApp((a) => {
+      if (!a.startHere()) return;
+      a.showDestinationJourney({ title: to.title, subtitle: to.sub, lngLat: to.ll, kanteId: to.kanteId, origin: to.origin });
+    });
   }
   const moved = (change: () => void) => (glide(moving, () => { change(); draw(); }), void refresh());
   const byMyself = <T>(run: () => T): T => { mine = true; try { return run(); } finally { mine = false; } };
@@ -220,7 +220,7 @@ export function cardsOf(host: HTMLElement, swipes: Swipes, moving: () => Iterabl
     { label: t.pinned ? 'Unpin' : 'Pin', sign: nowIcon(t.pinned ? 'unpin' : 'pinned', 20), run: () => pin(t) },
     { label: 'Show on map', sign: icon('map', 20), run: () => showOnMap(t.to) },
     t.kind === 'route' ? { label: 'Save', sign: icon('star', 20), run: () => { if (addFav(t.to)) showToast([quoted(t.to.title), 'saved']); } }
-      : { label: 'Change', sign: nowIcon('pencil', 20), run: () => setRole(t.kind as 'home' | 'work') },
+      : { label: 'Change', sign: nowIcon('pencil', 20), run: () => runApp((a) => a.setRole(t.kind as 'home' | 'work')) },
     { label: 'Remove', sign: nowIcon('bin', 20), run: () => remove(t), alert: true },
   ];
   return {

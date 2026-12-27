@@ -3,7 +3,7 @@ import { createHost, EXTENSIONS_KEY, type ExtensionManifest } from './host.ts';
 import { KANTE } from '../engine.ts';
 import { showToast } from '../toast.ts';
 import { LAYERS } from '../layers.ts';
-import { ONBOARDING_KEY } from '../onboarding.ts';
+import { ONBOARDING_KEY } from '../onboarding-key.ts';
 import { askedFor, startWhen } from './start-time.ts';
 type Extra = Pick<ExtensionManifest, 'requires' | 'kante' | 'assets' | 'links'>;
 const ext = (

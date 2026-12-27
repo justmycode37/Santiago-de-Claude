@@ -665,6 +665,56 @@ final class LiveTripRemindersTests: XCTestCase {
         XCTAssertEqual(said().first, "Stop skipped", "where they get off matters while they ride")
     }
 
+    /// On the way too: as planned, with our own walk 11 s longer than the engine's, nothing is lost; from too far away it is, with both trains on time.
+    /// On an earlier vehicle than the planned one the stop comes long before its time: by the way still to go, once, and the booked alarm with it.
+    func testGetOffComesOnAnEarlierVehicle() throws {
+        for early in [10.0, 20] {
+            var m = Traveller([T.ride("1", T.stop(1, "a", "Bern", at(0, 0), at: t0 + 60 * min), T.stop(2, "b", "Zürich HB", at(40_000, 0), at: t0 + 116 * min), category: "IC", mode: .rail)], to: "Zürich HB")
+            var r = TripReminders()
+            m.now = t0 + 40 * min
+            _ = r.syncStops(m.f, wanted: true, now: m.now)
+            let start = t0 + (60 - early) * min
+            func ride(to s: Double) { while m.now < start + s { let t = max(m.now + 15, start); m.fix(40_000 * (t - start) / (56 * min), 0, t) } }
+            ride(to: 50 * min)
+            XCTAssertEqual(m.says?.action, .alight)
+            XCTAssertFalse(try XCTUnwrap(m.says).isSoonOff(now: m.now), "six minutes to go")
+            XCTAssertEqual(r.alight(m.f, try XCTUnwrap(m.says), now: m.now).count, 0)
+            ride(to: 51.5 * min)
+            XCTAssertTrue(try XCTUnwrap(m.says).isSoonOff(now: m.now), "under five, \(early) minutes ahead")
+            XCTAssertEqual(r.alight(m.f, try XCTUnwrap(m.says), now: m.now).count, 1, "said now, not at the booked time")
+            XCTAssertEqual(r.syncStops(m.f, wanted: true, now: m.now).count, 0)
+            XCTAssertEqual(r.alight(m.f, try XCTUnwrap(m.says), now: m.now + 15).count, 0, "once")
+        }
+        // the bus before, 400 s ahead, a stop a minute
+        let stops = (0...5).map { T.stop(UInt32($0 + 1), "h\($0)", "Halt \($0)", at(200 * Double($0), 0), at: t0 + 60 * min + 60 * Double($0)) }
+        var m = Traveller([T.ride("10", stops[0], stops[5], via: Array(stops[1...4]))], to: "Halt 5")
+        for k in 0...7 { m.fix(100 * Double(k), 0, t0 + 60 * min - 400 + 30 * Double(k)) }
+        XCTAssertEqual(m.says?.isSoonOff(now: m.now), false)
+        m.fix(850, 0, m.now + 45)
+        XCTAssertEqual(m.says?.isSoonOff(now: m.now), true)
+    }
+
+    func testAChangeAsPlannedIsNotSaidToBeMissed() throws {
+        var m = Traveller([
+            T.ride("1", T.stop(1, "a", "Bern", at(0, 0), at: t0 + 10 * min, label: "7"), T.stop(5, "b", "Thun", at(20_000, 0), at: t0 + 40 * min, label: "2"), category: "S", mode: .rail),
+            T.walk(.transfer, [at(20_000, 0), at(20_150, 0)], dep: t0 + 40 * min, seconds: 180),
+            T.ride("8", T.stop(1, "c", "Thun", at(20_150, 0), at: t0 + 43 * min, label: "B"), T.stop(4, "d", "Seen", at(24_000, 0), at: t0 + 80 * min)),
+        ], to: "Seen")
+        var own = try XCTUnwrap(m.f.trip.steps[1].walks.last)
+        own.durationS = 191
+        m.f.trip.rewalked(1, own, speed: 1.3)
+        m.now = t0
+        live(&m, 0); live(&m, 1)
+        var r = TripReminders()
+        r.hidden(m.f, now: m.now)
+        func said() -> [String] { r.changed(m.f, isHidden: true, wanted: true, now: m.now).compactMap { if case .book(let n) = $0 { n.title } else { nil } } }
+        XCTAssertEqual(m.f.trip.spare(at: 1, now: m.now)?.seconds, -11)
+        XCTAssertEqual(said(), [])
+        m.now = t0 + 42 * min
+        m.f.trip.steps[1].reroute = .init(eta: m.now + 4 * min, sPerM: 0.75)
+        XCTAssertEqual(said(), ["Not enough time to change at Thun"])
+    }
+
     func testAMissedChangeIsSaidOnce() {
         var m = trip(), r = TripReminders()
         live(&m, 0); live(&m, 1)

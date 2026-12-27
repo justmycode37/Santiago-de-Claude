@@ -14,7 +14,7 @@ final class NowModelTests: XCTestCase {
                               SavedPlace(id: "f", role: .fav, p: thun, name: nil, t: 1)]
     private func entry(_ id: String, _ item: HistoryItem, uses: Double, hoursAgo: Double = 1) -> HistoryEntry { HistoryEntry(item: item, id: id, t: now - hoursAgo * 3_600_000, s: uses) }
 
-    private func targets(pins: [NowTarget] = [], saved: [SavedPlace]? = nil, journeys: [NowTargets.Route] = [], history: [HistoryEntry] = [], at: LatLon? = nil, hour: Int = 9) -> [NowTarget] {
+    private func targets(pins: [NowTarget] = [], saved: [SavedPlace]? = nil, journeys: [HistoryPlace] = [], history: [HistoryEntry] = [], at: LatLon? = nil, hour: Int = 9) -> [NowTarget] {
         NowTargets.targets(pins: pins.map(NowPin.init), saved: saved ?? self.saved, journeys: journeys, history: history, here: at ?? bern, hour: hour, now: now) { [now] t in ((9 - Int((now - t) / 3_600_000)) % 24 + 24) % 24 }
     }
 
@@ -32,15 +32,22 @@ final class NowModelTests: XCTestCase {
         XCTAssertEqual(targets(history: [entry("1", .place(work), uses: 9)], at: work.position).map(\.kind), [.home])
     }
 
-    func testSavedJourneysThenWhatIsSearchedMost() {
-        let t = targets(journeys: [.init(id: "s", from: here, to: zurich)], history: [entry("1", .place(thun), uses: 5), entry("2", .place(zurich), uses: 9)])
+    func testWhatIsSearchedMost() {
+        let t = targets(history: [entry("1", .place(thun), uses: 5), entry("2", .place(zurich), uses: 9)])
         XCTAssertEqual(t.map(\.id), ["work", "home", "route:st:Zürich HB", "route:st:Thun"])
-        XCTAssertEqual(t[2].source, .savedJourney("s"))
         XCTAssertEqual(t[3].source, .history("1"))
     }
 
+    /// A saved journey has a card of its own: the place it goes to needs no second one, but for one that was asked for by name.
+    func testWhereASavedJourneyGoesHasNoSecondCard() {
+        let searched = [entry("1", .place(thun), uses: 5), entry("2", .place(zurich), uses: 9)]
+        XCTAssertEqual(targets(journeys: [zurich], history: searched).map(\.id), ["work", "home", "route:st:Thun"])
+        XCTAssertEqual(targets(journeys: [home, work]).map(\.kind), [.work, .home])
+        XCTAssertEqual(targets(pins: [route(zurich)], journeys: [zurich], history: searched).map(\.id), ["route:st:Zürich HB", "work", "home", "route:st:Thun"])
+    }
+
     func testAtTheEndOfARouteItIsTheWayBack() {
-        let t = targets(saved: [], journeys: [.init(id: "s", from: here, to: zurich)], at: zurich.position)
+        let t = targets(saved: [], history: [entry("1", .trip(from: here, to: zurich), uses: 5)], at: zurich.position)
         XCTAssertEqual(t.map(\.to.title), ["Bern"])
     }
 
@@ -83,14 +90,14 @@ final class NowModelTests: XCTestCase {
         }
     }
 
-    /// A saved journey has its ends to more places after the point than a pin keeps: just at the edge of the fourth.
+    /// A place may have more digits after the point than a pin keeps: just at the edge of the fourth.
     func testPinnedItIsTheSameCard() throws {
         let exact = HistoryPlace(title: "Weg 1", sub: "", kind: "address", origin: "address", lat: 46.7000499, lon: 7.6000451)
-        let was = try XCTUnwrap(targets(saved: [], journeys: [.init(id: "s", from: here, to: exact)]).first)
-        let pinned = try XCTUnwrap(targets(pins: [was], saved: [], journeys: [.init(id: "s", from: here, to: exact)]).first)
+        let was = try XCTUnwrap(targets(saved: [], history: [entry("1", .place(exact), uses: 5)]).first)
+        let pinned = try XCTUnwrap(targets(pins: [was], saved: [], history: [entry("1", .place(exact), uses: 5)]).first)
         XCTAssertTrue(pinned.isPinned)
         XCTAssertEqual(pinned.id, was.id)
-        XCTAssertEqual(pinned.source, .savedJourney("s"))
+        XCTAssertEqual(pinned.source, .history("1"))
     }
 
     func testAPinNeedsNoHistory() {
@@ -209,6 +216,56 @@ final class NowModelTests: XCTestCase {
         XCTAssertNil(NowOption.minutes(3600, now: 0), "the time of day says more")
     }
 
+    func testATimeOfAnotherDaySaysWhichOne() throws {
+        let evening = try XCTUnwrap(SwissTime.moment(date: "2027-01-15", time: "22:40")).timeIntervalSince1970
+        func at(_ date: String, _ time: String) throws -> Double { try XCTUnwrap(SwissTime.moment(date: date, time: time)).timeIntervalSince1970 }
+        XCTAssertNil(NowOption.otherDay(try at("2027-01-15", "23:59"), now: evening))
+        XCTAssertEqual(NowOption.otherDay(try at("2027-01-16", "00:01"), now: evening), "tomorrow")
+        XCTAssertEqual(NowOption.otherDay(try at("2027-01-16", "05:12"), now: evening), "tomorrow")
+        XCTAssertNil(NowOption.otherDay(try at("2027-01-16", "05:12"), now: try at("2027-01-16", "00:01")), "by now it is today")
+        XCTAssertNotNil(NowOption.otherDay(try at("2027-01-17", "05:12"), now: evening))
+    }
+
+    // MARK: No answer
+
+    func testAMissedAnswerIsAskedForTwiceMoreAndSaidTheSecondTime() {
+        var r = NowRetry()
+        XCTAssertFalse(r.isDue(0) || r.isFailing || r.isSaid(isOnline: false))
+        r.miss(KanteError(reason: .down), at: 100)
+        XCTAssertTrue(r.isFailing)
+        XCTAssertFalse(r.isSaid(), "one answer is easily lost")
+        XCTAssertTrue(r.isSaid(isOnline: false), "without a connection there is nothing to wait for")
+        XCTAssertFalse(r.isDue(101.9))
+        XCTAssertTrue(r.isDue(102))
+        r.miss(URLError(.timedOut), at: 103)
+        XCTAssertTrue(r.isSaid())
+        XCTAssertFalse(r.isDue(108.9))
+        XCTAssertTrue(r.isDue(109))
+        r.miss(URLError(.timedOut), at: 110)
+        XCTAssertTrue(r.isSaid())
+        XCTAssertFalse(r.isDue(1000), "from now on in the page's rhythm")
+    }
+
+    func testARefusalIsSaidAtOnceAndNotAskedAgain() {
+        for reason in [KanteError.Reason.refused, .off] {
+            var r = NowRetry()
+            r.miss(KanteError(reason: reason), at: 0)
+            XCTAssertTrue(r.isSaid())
+            XCTAssertFalse(r.isDue(100))
+        }
+    }
+
+    func testThePageWaitsForTheFirstOfThem() {
+        var a = NowRetry(), b = NowRetry()
+        XCTAssertEqual(NowRetry.pause([a, b], at: 0, most: 15), 15)
+        for t in [0.0, 3] { a.miss(URLError(.timedOut), at: t) }
+        XCTAssertEqual(NowRetry.pause([a, b], at: 4, most: 15), 5)
+        b.miss(URLError(.timedOut), at: 4)
+        XCTAssertEqual(NowRetry.pause([a, b], at: 4, most: 15), 2)
+        XCTAssertEqual(NowRetry.pause([a, b], at: 4, most: 1), 1)
+        XCTAssertGreaterThan(NowRetry.pause([a, b], at: 60, most: 15), 0, "never round and round")
+    }
+
     func testWhenItIsAskedAgain() {
         let all = [option(100, 900)]
         XCTAssertTrue(NowOption.isDue([], asked: nil, now: 0))
@@ -236,11 +293,24 @@ final class NowModelTests: XCTestCase {
     }
     private func keep(_ answers: [String: NowKept.Answer], _ d: UserDefaults) throws { d.set(try JSONEncoder().encode(NowKept(answers: answers)), forKey: NowKept.key) }
 
+    private static func end(_ at: LatLon, _ id: String? = nil) -> NowKept.End {
+        .init(HistoryPlace(title: "Home", sub: "", kind: "address", origin: "address", lat: at.lat, lon: at.lon, kanteID: id))
+    }
+
+    /// Home at another address is another end, one and the same entered a little differently is not.
+    func testAnotherEndIsAnotherStopOrTwentyFiveMetresAway() {
+        let a = LatLon(lat: 46.95, lon: 7.44), near = LatLon(lat: 46.9502, lon: 7.44), far = LatLon(lat: 46.95023, lon: 7.44)
+        XCTAssertTrue(Self.end(a).isSame(Self.end(near)), "22 m")
+        XCTAssertFalse(Self.end(a).isSame(Self.end(far)), "26 m")
+        XCTAssertFalse(Self.end(a, "st:1").isSame(Self.end(a, "st:2")))
+        XCTAssertFalse(Self.end(a, "st:1").isSame(Self.end(a)))
+    }
+
     func testAnAnswerWhoseConnectionsHaveGoneIsNotKept() throws {
         try withDefaults { d in
-            let here = LatLon(lat: 46.95, lon: 7.44), walk = NowOption(leave: 0, arrive: 600)
-            try keep(["gone": .init(options: [option(100, 900), option(200, 800)], asked: 0, from: here), "ahead": .init(options: [option(100, 900), option(5000, 6000)], asked: 0, from: here),
-                      "walk": .init(options: [walk], asked: 0, from: here)], d)
+            let here = LatLon(lat: 46.95, lon: 7.44), to = Self.end(here), walk = NowOption(leave: 0, arrive: 600)
+            try keep(["gone": .init(options: [option(100, 900), option(200, 800)], asked: 0, from: here, to: to), "ahead": .init(options: [option(100, 900), option(5000, 6000)], asked: 0, from: here, to: to),
+                      "walk": .init(options: [walk], asked: 0, from: here, to: to)], d)
             NowKept.dropGone(d, now: 220)
             XCTAssertEqual(NowKept.read(d).answers.keys.sorted(), ["ahead", "gone", "walk"], "it can still be reached")
             NowKept.dropGone(d, now: 1000)
@@ -256,7 +326,7 @@ final class NowModelTests: XCTestCase {
     func testWhatIsKeptIsNeitherOldNorExact() throws {
         try withDefaults { d in
             let walk = NowOption(leave: 0, arrive: 600), here = LatLon(lat: 46.948271, lon: 7.436518)
-            var kept = NowKept(answers: ["walk": .init(options: [walk], asked: 0, from: here)])
+            var kept = NowKept(answers: ["walk": .init(options: [walk], asked: 0, from: here, to: Self.end(here))])
             kept.write(d, now: 60)
             XCTAssertEqual(NowKept.read(d).answers["walk"]?.from, LatLon(lat: 46.9483, lon: 7.4365))
             NowKept.dropGone(d, now: 11.9 * 3600)
@@ -268,7 +338,7 @@ final class NowModelTests: XCTestCase {
 
     func testAnAnswerWithTimesThatAreNoneIsLeftOut() throws {
         let here = LatLon(lat: 46.95, lon: 7.44), noon = 1_796_727_600.0, last = Double(UInt32.max)
-        func answer(_ options: [NowOption], asked: Double? = nil) -> NowKept.Answer { .init(options: options, asked: asked ?? noon, from: here) }
+        func answer(_ options: [NowOption], asked: Double? = nil) -> NowKept.Answer { .init(options: options, asked: asked ?? noon, from: here, to: Self.end(here)) }
         func with(_ change: (inout NowOption) -> Void) -> NowOption { var o = option(noon + 600, noon + 4000); change(&o); return o }
         try withDefaults { d in
             let sound: [String: NowKept.Answer] = ["ride": answer([with { $0.late = 4; $0.changes = 2 }, option(noon + 900, noon + 5000)]), "walk": answer([NowOption(leave: noon, arrive: noon + 5400.5)]), "ends": answer([option(0, last)], asked: 0)]

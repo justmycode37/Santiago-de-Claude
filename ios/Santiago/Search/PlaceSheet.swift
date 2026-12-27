@@ -10,6 +10,7 @@ struct PlaceSheet: View {
     @Environment(AppModel.self) private var app
     @Environment(SearchStore.self) private var search
     @Environment(PlaceAddons.self) private var placeAddons: PlaceAddons?
+    @Environment(TrackingStore.self) private var tracking: TrackingStore?
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var details: PlaceDetails
     @State private var isLoading = true
@@ -58,11 +59,12 @@ struct PlaceSheet: View {
         }
     }
 
-    /// What the add-ons have for it ("Ski route"), in words.
+    /// In words: a dropped pin as a stop on the way, and what the add-ons have for the place ("Ski route").
     @ViewBuilder private var addonActions: some View {
-        let actions = placeAddons?.actions(for: current) ?? []
-        if !actions.isEmpty {
+        let actions = placeAddons?.actions(for: current) ?? [], via = current.kind == .pin ? tracking.flatMap { $0.takesVia(place) ? $0 : nil } : nil
+        if !actions.isEmpty || via != nil {
             FlowRows(spacing: 8) {
+                if let via { Button { via.goVia(current, search) } label: { DiscChipLabel(symbol: "plus", title: Text("Via here")) }.buttonStyle(PressFade()) }
                 ForEach(actions) { a in Button(action: a.run) { DiscChipLabel(symbol: a.symbol, title: Text(a.title)) }.buttonStyle(PressFade()) }
             }
         }
@@ -93,13 +95,13 @@ struct PlaceSheet: View {
     }
 
     /// "Restaurant · 120 m", "Train, Bus", "3011 Bern": what it is; of a place without a name, whose title says it, only how far.
-    private var kindLine: Text? {
+    private var kindLine: PartsText? {
         let c = current.category.flatMap { $0.isEmpty ? nil : $0 } ?? (details.category.isEmpty ? nil : details.category)
         let isNamedPin = current.kind == .pin && current.name != SearchStore.pinName
         let kind = c ?? (isNamedPin ? SearchStore.pinName : current.subtitle.map(HistoryRules.stableSubtitle))
         let metres = app.location.location.map { LatLon($0.coordinate).metres(to: LatLon(current.coordinate)) }
         let parts = [kind.map { SearchWords.line($0) }.flatMap { $0 == current.name ? nil : $0 }, metres.map(Distance.shown)].compactMap(\.self).filter { !$0.isEmpty }
-        return parts.isEmpty ? nil : Text(line: SearchWords.join(parts, stacked: typeSize.isAccessibilitySize))
+        return parts.isEmpty ? nil : PartsText(SearchWords.join(parts, stacked: typeSize.isAccessibilitySize))
     }
 
     @ViewBuilder private var attribution: some View {
@@ -234,11 +236,11 @@ private struct PlaceCardInfo: View {
             }
             fact("Run by", details.runBy, symbol: "building.2")
             if let tel = ContactText.telURL(details.phone) {
-                row("Phone", symbol: "phone") { Link(details.phone, destination: tel) }
+                row("Phone", symbol: "phone") { Link(destination: tel) { Text(verbatim: details.phone).wordsReach() } }
                     .contextMenu { Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = details.phone; Haptics.play(.success) } }
             }
             if let web = ContactText.webURL(details.website) {
-                row("Website", symbol: "globe") { Link(Self.host(web), destination: web) }
+                row("Website", symbol: "globe") { Link(destination: web) { Text(verbatim: Self.host(web)).wordsReach() } }
                     .contextMenu {
                         Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.url = web; Haptics.play(.success) }
                         ShareLink(item: web)
@@ -281,13 +283,13 @@ private struct PlaceCardInfo: View {
                 // (whether it is open now stands under the name already)
                 rowLabel(symbol: "clock") {
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(verbatim: today ?? SearchWords.line(details.open?.text ?? "")).foregroundStyle(.primary).monospacedDigit()
-                        Text("Opening hours").font(.subheadline).foregroundStyle(Color(uiColor: .secondaryLabel))
+                        Text(verbatim: today ?? SearchWords.line(details.open?.text ?? "")).foregroundStyle(Palette.ink).monospacedDigit()
+                        Text("Opening hours").font(.subheadline).foregroundStyle(.secondary)
                     }
                     .padding(.vertical, 7)
                 }
             }
-            .tint(.secondary)
+            .disclosureGroupStyle(.quiet)
         } else if !details.hoursText.isEmpty {
             row("Opening hours", symbol: "clock") { Text(verbatim: details.hoursText) }
         }
@@ -319,7 +321,7 @@ private struct PlaceCardInfo: View {
 
     private func rowLabel(symbol: String, @ViewBuilder _ content: () -> some View) -> some View {
         HStack(spacing: 14) {
-            Image(symbol: symbol).font(.system(size: 20)).foregroundStyle(.primary).frame(width: 30).accessibilityHidden(true)
+            Image(symbol: symbol).font(.title3).foregroundStyle(.primary).rowSymbol(width: 30)
             content().tint(Palette.accentInk).multilineTextAlignment(.leading)
             Spacer(minLength: 0)
         }
@@ -355,13 +357,7 @@ struct PlaceShareButton: View {
     var body: some View {
         if let url = PlaceLinks.share(place) {
             ShareLink(item: url, subject: Text(verbatim: place.name), message: Text(verbatim: place.name)) {
-                Image(systemName: "square.and.arrow.up")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 34, height: 34)
-                    .background(Palette.quiet, in: Circle())
-                    .frame(width: 44, height: 44)
-                    .contentShape(Circle())
+                RoundButtonLabel("square.and.arrow.up")
             }
             .buttonStyle(.plain)
             .padding(-5)

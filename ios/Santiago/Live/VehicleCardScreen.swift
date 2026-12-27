@@ -10,6 +10,7 @@ struct VehicleCardScreen: View {
     @Environment(LiveVehiclesStore.self) private var vehicles
     @Environment(OnboardStore.self) private var onboard
     @Environment(TrackingStore.self) private var tracking
+    @Environment(\.dynamicTypeSize) private var typeSize
     /// (coming back to the card is no reason to take the map away from the fingers)
     @State private var wasFollowed = false
 
@@ -57,9 +58,12 @@ struct VehicleCardScreen: View {
     }
 
     private var name: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
+        // (large text needs the whole width)
+        let isLarge = typeSize.isAccessibilitySize
+        let layout = isLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 10))
+        return layout {
             if let line = vehicle?.line ?? trip?.line { LineBadge(ShownLine(line, to: headsign)).font(.title3) }
-            Text(verbatim: headsign).font(.title2.bold()).lineLimit(2).minimumScaleFactor(0.8).dynamicTypeSize(...DynamicTypeSize.accessibility2)
+            Text(verbatim: headsign).font(.title2.bold()).lineLimit(isLarge ? 4 : 2).minimumScaleFactor(0.8).dynamicTypeSize(...DynamicTypeSize.accessibility2).fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)

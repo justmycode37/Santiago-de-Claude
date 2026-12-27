@@ -376,8 +376,17 @@ const appLang = {
   source: (el: Element, name: string): string => ((v, r) => (r && r.shown === v ? r.src : v))(el.getAttribute(name) ?? '', attrs.get(el)?.[name]),
   pick: (offered: readonly string[], fallback = 'en'): string => ((b) => (offered.includes(b) ? b : fallback))(tagOf(lang).split('-')[0]),
 };
+const prevPicker = window.APP_LANG?.picker;
+if (prevPicker) {
+  if (prevPicker.onOpen) pickerLayer.onOpen = prevPicker.onOpen;
+  if (prevPicker.onClose) pickerLayer.onClose = prevPicker.onClose;
+}
 window.APP_LANG = appLang;
 declare global { var APP_LANG: typeof appLang | undefined; }
 export {};
 showValue();
 if (lang !== 'en') apply();
+if ((window as unknown as { __openLangPicker?: boolean }).__openLangPicker) {
+  delete (window as unknown as { __openLangPicker?: boolean }).__openLangPicker;
+  togglePicker(true);
+}
