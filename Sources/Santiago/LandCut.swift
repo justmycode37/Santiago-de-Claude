@@ -388,7 +388,8 @@ private nonisolated struct Cutter {
             draw(i, j)
         }
         let ring = c.inner.map { ($0 - corner) / metre }
-        look(ring.reduce(ring[0]) { simd_min($0, $1) }, ring.reduce(ring[0]) { simd_max($0, $1) })
+        let low = ring.reduce(ring[0]) { simd_min($0, $1) }, high = ring.reduce(ring[0]) { simd_max($0, $1) }
+        look(low, high)
         var some: [Int] = []
         for n in near {
             for i in [Int(pieces[Int(n)].a), Int(pieces[Int(n)].b), Int(pieces[Int(n)].c)] where corners[i].seen != turn {
@@ -406,8 +407,9 @@ private nonisolated struct Cutter {
                 // (a tile's corner is one of four, and stays)
                 let axis = edge < 4 ? 1 : 0
                 guard edge < 4 || edge & 3 == 0, abs(out[axis]) > 0.35 else { return nil }
+                // (and only as far as the cut reaches: what lies beyond that a tile may not have looked at)
                 q = p
-                q[axis] = max(0, min(size[axis], p[axis] + more / out[axis]))
+                q[axis] = max(0, low[axis], min(size[axis], high[axis], p[axis] + more / out[axis]))
             } else if let to = Self.within(p, q, size)?.1 { q = to }
             guard share > 0, let there = land(at: q) else { return nil }
             let old = corners[i].height, h = old + (min(old, max(there.height, c.height(-.infinity, corner + p * metre))) - old) * share

@@ -1042,7 +1042,7 @@ struct TunnelTests {
         let level = 18, walls = [[-3.4, 0, -3.4, -16, 7, 1], [3.4, 0, 3.4, -16, 7, 1]] as [[Double]], row = Int(LandGrid.key(level, CLLocationCoordinate2D(latitude: 46.8, longitude: 8.2006)).y), edge = Double(row) / Double(1 << level) * 180 - 90
         for (side, before) in [(0.0, 7.0), (3.0, 7.0), (0, 0.0)] {
             // Once the front stands so that a tile ends 7 m before it, across both walls.
-            let index = TunnelIndex(try #require(TunnelFile(try Self.file([Front(lat: edge + before / 111_190, lon: 8.2006, side: 12, wings: walls, holes: [Hole(wide: 5.4)])])))), own = LocalFrame(index.file.fronts[0].place)
+            let index = TunnelIndex(try #require(TunnelFile(try Self.file([Front(lat: edge + before / 111_190, lon: 8.2006, side: 12, wings: walls, holes: [Hole(before: SIMD3(0, -8, side / 2))])])))), own = LocalFrame(index.file.fronts[0].place)
             /// East of the front's middle and before it: how high the land is over its floor. The step begins `wide` metres before the walls.
             func was(_ p: SIMD2<Double>) -> Double {
                 let wide = 1.8, w = p.y, far = w > 0 ? 1 : max(0, 1 + w / wide), beside = max(0, min(1, (abs(p.x) - (3.4 - wide)) / wide)), isWay = w > -16
