@@ -29,9 +29,11 @@ import Testing
             ("shot-Lausanne-eye", 46.5167, 6.6291, 19, 60, 90), ("shot-Montreux-eye", 46.4355, 6.9106, 20, 60, 210),
         ]
         var all: [View] = []
-        for (i, p) in places.enumerated() { for (j, z) in [17.0, 18, 19, 20].enumerated() { for (k, t) in [20.0, 45, 60].enumerated() { for half in 0..<2 {
+        let zooms: [Double] = [17, 18, 19, 20], tilts: [Double] = [20, 45, 60]
+        for i in places.indices { for j in zooms.indices { for k in tilts.indices { for half in 0..<2 {
             // (all directions, spread over the views)
-            all.append(View(name: p.name, lat: p.lat, lon: p.lon, zoom: z, pitch: t, bearing: Double((i * 7 + j * 5 + k * 3 + half * 6) % 12) * 30))
+            let turn: Int = (i * 7 + j * 5 + k * 3 + half * 6) % 12, p = places[i]
+            all.append(View(name: p.name, lat: p.lat, lon: p.lon, zoom: zooms[j], pitch: tilts[k], bearing: Double(turn) * 30))
         } } } }
         // (mixed: the first hundred are from everywhere)
         return shots.map { View(name: $0.0, lat: $0.1, lon: $0.2, zoom: $0.3, pitch: $0.4, bearing: $0.5) } + all.indices.map { all[$0 * 167 % all.count] }
@@ -103,7 +105,8 @@ import Testing
             say("eye\t\(p.renderer.raised)\t\(p.renderer.highest(camera))\t\(level(foot))\t\(ground.height(at: foot) ?? .nan)\t\(f.shift)")
             for y in 0...8 { for x in 0...4 {
                 guard let hit = f.meet(CGPoint(x: f.size.width * Double(x) / 4, y: f.size.height * Double(y) / 8), reach: 8000, land: { ground.height(at: $0) }) else { continue }
-                say("land\t\(x),\(y)\t\(level(hit.place))\t\(ground.off(at: hit.place) ?? .nan)\t\(ground.height(at: hit.place) ?? .nan)\t\(simd_distance(f.metres(hit.place, height: hit.height), f.eye))")
+                let l: [Double] = [Double(level(hit.place)), ground.off(at: hit.place) ?? .nan, ground.height(at: hit.place) ?? .nan, simd_distance(f.metres(hit.place, height: hit.height), f.eye)]
+                say("land\t\(x),\(y)\t" + l.map { "\($0)" }.joined(separator: "\t"))
             } }
             // Houses: how many of a cell's have their middle in the picture, at their foot or 10 m higher.
             for c in houses.store.cells.values where c.fade.level != nil {
@@ -112,8 +115,9 @@ import Testing
                     let at = c.frame.place(SIMD2<Double>(m)), h = ground.height(at: at) ?? c.head.level
                     if inPicture(f.metres(at, height: h + 1)) || inPicture(f.metres(at, height: h + 10)) { n += 1 }
                 }
-                let half = SIMD2((c.cell.east - c.cell.west) / 2 * 111_320 * cos(c.cell.middle.latitude * .pi / 180), (c.cell.north - c.cell.south) / 2 * 111_200)
-                say("house\t\(c.cell.set.level)/\(c.key.x)/\(c.key.y)\t\(n)\t\(c.away)\t\(Double(c.head.reach.x) - half.x)\t\(Double(c.head.reach.y) - half.y)\t\(c.head.high - c.head.low)")
+                let wide: Double = (c.cell.east - c.cell.west) * 55_660 * cos(c.cell.middle.latitude * .pi / 180), high: Double = (c.cell.north - c.cell.south) * 55_600
+                let over: [Double] = [Double(n), c.away, Double(c.head.reach.x) - wide, Double(c.head.reach.y) - high, Double(c.head.high - c.head.low)]
+                say("house\t\(c.key.level)/\(c.key.x)/\(c.key.y)\t" + over.map { "\($0)" }.joined(separator: "\t"))
             }
             // Stops: every platform and sign with a corner in the picture, and whether it is there: its square is up, and its land is known.
             let up = Dictionary(uniqueKeysWithValues: stops.up.map { ($0.row, $0.level) }), eye = SIMD2(f.eye.x, f.eye.y)
@@ -135,7 +139,13 @@ import Testing
             for s in stations.up { say("station\t\(s.row)\t\(s.level)") }
             for k in p.renderer.context.replacing.keys.sorted() { say("mark\t\(k)") }
             let (m, b, t, w) = (masts.numbers, bridge.numbers, tunnels.numbers, trees.numbers)
-            say("num\tmasts=\(m.masts)\tbeams=\(m.beams)\tbridges=\(b.squares)\tspans=\(b.triangles)\ttunnels=\(t.squares)\tmouths=\(t.drawn)\tgroves=\(w.seen)\tplaced=\(w.placed)\ttrees=\(w.triangles)\tfine=\(w.fine)\tthin=\(w.thin)\tnames=\(names.count)\tpages=\(land.picture.numbers.wanted)\tlacking=\(land.picture.numbers.missing)\tstrain=\(land.numbers.strain)\ttight=\(houses.numbers.tight)\tcells=\(houses.numbers.cells)\tsteps=\(stations.numbers.pieces)\tstoppieces=\(stops.numbers.pieces)")
+            let g = land.picture.numbers
+            let all: [(String, Double)] = [
+                ("masts", Double(m.masts)), ("beams", Double(m.beams)), ("bridges", Double(b.squares)), ("spans", Double(b.triangles)), ("tunnels", Double(t.squares)), ("mouths", Double(t.drawn)), ("groves", Double(w.seen)), ("placed", Double(w.placed)),
+                ("trees", Double(w.triangles)), ("fine", w.fine), ("thin", w.thin), ("names", Double(names.count)), ("pages", Double(g.wanted)), ("lacking", Double(g.missing)), ("strain", land.numbers.strain), ("tight", houses.numbers.tight),
+                ("cells", Double(houses.numbers.cells)), ("steps", Double(stations.numbers.pieces)), ("stoppieces", Double(stops.numbers.pieces)),
+            ]
+            say("num\t" + all.map { "\($0.0)=\($0.1)" }.joined(separator: "\t"))
             for n in names.places { say("name\t\(n.x.rounded())\t\(n.y.rounded())\t\(n.z.rounded())") }
             p.renderer.end()
             feed.rest()
