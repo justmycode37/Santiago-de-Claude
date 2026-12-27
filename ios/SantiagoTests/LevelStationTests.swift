@@ -49,6 +49,10 @@ struct LevelStationTests {
             for off in [-1.5, 0, 1.5] { #expect(s.rails.rail(at: s.frame.metres(track), sea: up - 0.9 + off)?.floor == n, "track \(ref), \(off) m") }
             let isSeen = LevelSight(scene: s, floor: n).sees(track, sea: up - 0.9), isSeenOver = LevelSight(scene: s, floor: n).sees(track, sea: up + 12)
             #expect(isSeen && !isSeenOver, "track \(ref)")
+            // (and as clear as the level, which all round it is not)
+            let t = SIMD2<Float>(s.frame.metres(track)), car = Traffic.Coach(rear: SIMD3(t, Float(up - 0.9)), width: 3, front: SIMD3(t.x + 1, t.y, Float(up - 0.9)), height: 4)
+            #expect(LevelSight(scene: s, floor: n).seen([car], round: s.frame).map { $0.flags & Traffic.Coach.clear } == [Traffic.Coach.clear], "track \(ref)")
+            #expect(LevelSight(scene: s, floor: n).seen([Traffic.Coach(rear: SIMD3(5000, 5000, 400), width: 3, front: SIMD3(5010, 5000, 400), height: 4)], round: s.frame).map(\.flags) == [0])
             // on the flat map, where nobody knows how high it is: there on its own level, on no other one that is open there
             for other in s.levels.indices {
                 let on = LevelSight(scene: s, floor: other)
