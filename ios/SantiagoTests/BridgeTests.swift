@@ -529,6 +529,28 @@ struct BridgeTests {
         feed.rest()
     }
 
+    /// A landmark the bridges are told of only later changes how a short last piece comes to the land: whoever rides there is told, once.
+    @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func aLandmarkToldOfLaterIsToldToTheRides() async throws {
+        let gpu = try #require(WorldGPU(try #require(MTLCreateSystemDefaultDevice()))), folder = FileManager.default.temporaryDirectory.appending(path: "bridge-later-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let data = try Self.file([Self.road([SIMD3(-60, 0, 540.5), SIMD3(60, 0, 540.5)], 2, id: 1), Self.road([SIMD3(60, 0, 540.5), SIMD3(62, 0, 540.5)], 1, id: 2)]), id = "ID_00000001-0000-0000-0000-000000000000"
+        let feed = TileFeed(folder: folder, fetch: { _ in (Data(), 404) }), ctx = WorldContext(gpu: gpu, feed: feed), land = LandPart(pictures: 24 << 20), bridges = BridgePart(file: { BridgeFile(data) }, stands: { [] })
+        try await land.build(gpu)
+        ctx.ground = land
+        #expect(bridges.version == 0)
+        try await bridges.build(gpu)
+        let cam = MapCamera(middle: Self.middle, zoom: 14.5, pitch: 60, bearing: 0, size: CGSize(width: 402, height: 874)), f = WorldFrame(cam, anchor: LocalFrame(Self.middle), shift: 520, rise: 1, scale: 3, time: 1, step: 0.02)
+        func told() -> [Int] { _ = bridges.prepare(f, ctx); return [ctx.ridesVersion.z, ctx.under(MercatorRect(west: 0.52, north: 0.35, east: 0.521, south: 0.351))?.what.bridges ?? -1] }
+        #expect(told() == [1, 1])
+        ctx.replace([id])
+        #expect(told() == [2, 2] && bridges.index?.chains.isEmpty == true)
+        ctx.replace([id], false)
+        #expect(told() == [2, 2])
+        ctx.replace([id])
+        #expect(told() == [2, 2])
+        feed.rest()
+    }
+
     /// A square is made again for other land or when something else stands for one of its bridges, at most once a second; one there was no room for after two seconds, then ever later.
     @Test func aSquareIsLookedAtAgain() {
         let a = [TileKey(14, 1, 1)], b = [TileKey(15, 2, 2)]
