@@ -548,8 +548,8 @@ private nonisolated struct Cutter {
             for o in held where Self.holds(o.ring, p) { least = max(least, o.cut.height(-.infinity, corner + p * metre)) }
             let low = max(there.height, least), old = corners[i].height, h = old + (min(old, low) - old) * share, lean = corners[i].lean + (there.lean - corners[i].lean) * share
             if h < old - 0.01 { return (i, h, lean) }
-            // (and what is as low as that already is no part of the wall either: `cut`)
-            return foot.inside >= 0 && corners[i].wall > 0 && abs(low - old) < LandCut.level ? (i, old, lean) : nil
+            // (and what is as low as that already is no part of the wall either: `cut`. It becomes no steeper by that, or it would look like one still)
+            return foot.inside >= 0 && corners[i].wall > 0 && abs(low - old) < LandCut.level ? (i, old, simd_length_squared(lean) < simd_length_squared(corners[i].lean) ? lean : corners[i].lean) : nil
         }
         if debugCut { for i in some { let n = new.first { $0.i == i }; print("   ask", isBehind, i, corners[i].at, edges(corners[i].at), corners[i].height, "->", n.map { "\($0.height)" } ?? "stays") } }
         for n in new { (corners[n.i].height, corners[n.i].lean, corners[n.i].wall, corners[n.i].isChanged) = (n.height, n.lean, 0, true) }

@@ -1153,6 +1153,21 @@ struct TunnelTests {
         }
     }
 
+    /// The land before a wall that lies as it did gets no other light from a bank further away: that is steep, and what is as light as that shows no picture of the ground (a patch on the way beside Langstrasse's).
+    @Test func theGroundByAWallTakesNoBanksLight() throws {
+        let place = CLLocationCoordinate2D(latitude: 46.8004, longitude: 8.2006)
+        func index(_ lat: Double) throws -> TunnelIndex { TunnelIndex(try #require(TunnelFile(try Self.file([Front(lat: lat, lon: place.longitude, side: 9, wings: [])])))) }
+        let was = { (p: SIMD2<Double>) -> Double in p.y < -2.2 ? max(-6, (p.y + 2.2) * 6) : max(0, min(12, (p.y + 0.5) * 9)) }
+        let now = try spots(try index(place.latitude), round: place, was), before = try spots(try index(47.2), round: place, was)
+        var (dark, asked) = ([String](), 0)
+        for y in stride(from: -2.0, through: -0.1, by: 0.095) { for x in stride(from: 3.6, through: 8.4, by: 0.13) { for x in [x, -x] {
+            guard let a = now(x, y), let b = before(x, y), abs(a.height - b.height) < 0.02 else { continue }
+            asked += 1
+            if simd_length(a.lean) > simd_length(b.lean) + 0.05 { dark.append(String(format: "%.2f for %.2f at %.2f, %.2f", simd_length(a.lean), simd_length(b.lean), x, y)) }
+        } } }
+        #expect(dark.isEmpty && asked > 400, "\(dark.count) of \(asked): \(dark.prefix(6))")
+    }
+
     /// The step reaches as far behind a wall beside the way as before it: there was a ditch between the wall and what it holds, and the wall stood by itself (Langstrasse). Now earth lies against its back, up to its top and no higher than it is a little further
     /// behind; but none on a way that goes in right behind it.
     @Test func earthLiesAgainstAWallsBack() throws {
