@@ -9,8 +9,8 @@ final class WorldGPU {
 
     let device: any MTLDevice
     let arena: WorldArena, ring: WorldRing
-    /// Nearer or as near wins, and writes (the depth is 1 at the front); the same without writing; behind something; no depth at all.
-    let nearest: any MTLDepthStencilState, tested: any MTLDepthStencilState, behind: any MTLDepthStencilState, always: any MTLDepthStencilState
+    /// Nearer or as near wins, and writes (the depth is 1 at the front); the same without writing; behind something; the same, and that is opened down to it; no depth at all.
+    let nearest: any MTLDepthStencilState, tested: any MTLDepthStencilState, behind: any MTLDepthStencilState, opened: any MTLDepthStencilState, always: any MTLDepthStencilState
 
     init?(_ device: any MTLDevice) {
         func state(_ compare: MTLCompareFunction, _ writes: Bool) -> (any MTLDepthStencilState)? {
@@ -20,8 +20,8 @@ final class WorldGPU {
             return device.makeDepthStencilState(descriptor: d)
         }
         guard let ring = WorldRing(device), let nearest = state(.greaterEqual, true), let tested = state(.greaterEqual, false),
-              let behind = state(.less, false), let always = state(.always, false) else { return nil }
-        (self.device, self.ring, self.nearest, self.tested, self.behind, self.always) = (device, ring, nearest, tested, behind, always)
+              let behind = state(.less, false), let opened = state(.less, true), let always = state(.always, false) else { return nil }
+        (self.device, self.ring, self.nearest, self.tested, self.behind, self.opened, self.always) = (device, ring, nearest, tested, behind, opened, always)
         arena = WorldArena(device)
     }
 

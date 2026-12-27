@@ -21,18 +21,18 @@ nonisolated struct ModelReach: Sendable {
 }
 
 /// The vehicles, with the world's depth (docs/map-3d.md, "Vehicles"): houses, roofs, bridges and land hide them pixel by pixel, and what is
-/// hidden is seen through that, pale and without most of its colour. The map says where they are (`MapWorld.drive`), this draws them.
+/// hidden is seen through that, the same vehicle but paler. The map says where they are (`MapWorld.drive`), this draws them.
 ///
-/// What is hidden is one draw of plain shapes in the lines' colours. What is in the open has the look of the real vehicle (`TrafficModels`): its model from near, its pictures on
-/// a box from far away, both of them one draw for all that are alike.
+/// Each has the look of the real vehicle (`TrafficModels`): its model from near, its pictures on a box from far away, both of them one draw for all that are alike. It is drawn once,
+/// whether it is in the open or not: one draw before all of them opens some of the samples of what stands before them (`markVertex`).
 final class TrafficPart: WorldPart {
     /// What the map has handed over last.
     private var traffic: Traffic?
-    private var program: (any MTLRenderPipelineState)?, bodies: (any MTLRenderPipelineState)?, shades: (any MTLRenderPipelineState)?
+    private var program: (any MTLRenderPipelineState)?, marks: (any MTLRenderPipelineState)?, bodies: (any MTLRenderPipelineState)?, shades: (any MTLRenderPipelineState)?
     /// Where a draw's coaches are listed in the ring, and how many they are.
     private struct Run { var at = 0, count = 0 }
-    /// Plain shapes: what is hidden and what is in the open, each round (near) and less round (further away); all that are in the picture.
-    private struct Draw { var ring: any MTLBuffer, coaches: Int, hidden: (near: Run, far: Run), open: (near: Run, far: Run), seen: Run }
+    /// Plain shapes, round (near) and less round (further away); all that are in the picture.
+    private struct Draw { var ring: any MTLBuffer, coaches: Int, plain: (near: Run, far: Run), seen: Run }
     private var draw: Draw?
     /// The map has handed over something that no frame has shown yet.
     private(set) var isNew = false
@@ -61,6 +61,8 @@ final class TrafficPart: WorldPart {
     static let shaped = 4.5, whole = 17.0, round = 6.0
     /// Triangles of all vehicles up to which they get models, of those that have all of their shape, and kinds of cars, at most: those further away do with less.
     static let most = (triangles: 100_000, whole: 50_000, groups: 120)
+    /// Triangles of each part besides its shape: its shade, and the box of `markVertex`.
+    private static let beside = 2 + 12
     /// Draws of its own besides those of the models, and of who comes after it (the names).
     private static let after = 8
     /// In a list of coaches: it is the shape that gives way (`Coach.mix`).
@@ -87,11 +89,14 @@ final class TrafficPart: WorldPart {
         let (body, shade) = try await real
         (bodies, shades) = (body, shade)
         models.build(gpu, roster: await read)
-        program = try await coach
+        (program, marks) = try await coach
     }
 
-    private static func makeCoach(_ gpu: WorldGPU) async throws -> any MTLRenderPipelineState {
-        try await gpu.pipeline(try await gpu.library(TrafficShader.source), "coachVertex", "coachFragment")
+    private static func makeCoach(_ gpu: WorldGPU) async throws -> (any MTLRenderPipelineState, any MTLRenderPipelineState) {
+        let l = try await gpu.library(TrafficShader.source)
+        async let coach = gpu.pipeline(l, "coachVertex", "coachFragment")
+        async let mark = gpu.pipeline(l, "markVertex", "markFragment", blend: .unseen)
+        return try await (coach, mark)
     }
 
     private static func makeModels(_ gpu: WorldGPU) async throws -> (any MTLRenderPipelineState, any MTLRenderPipelineState) {
@@ -150,12 +155,12 @@ final class TrafficPart: WorldPart {
             let isSeen = simd_dot(edges.0, m) > -r && simd_dot(edges.1, m) > -r && simd_dot(edges.2, m) > -r && simd_dot(edges.3, m) > -r && simd_dot(w, m) > -r
             nears[i] = isSeen ? pixels / max(1, simd_dot(w, m) - r / 2) : 0
             (picks[i], others[i], plains[i]) = (-1, -1, isSeen ? .all : .none)
-            // (as it is behind something, in the open, and its shade)
-            if isSeen { triangles += 2 * (nears[i] > round ? box.near : box.far) + 2 }
+            // (its shade, and what lets it through where it is hidden)
+            if isSeen { triangles += (nears[i] > round ? box.near : box.far) + Self.beside }
         }
         if triangles > Budget.triangles.vehicles {
             round = .infinity
-            triangles = nears.prefix(n).count { $0 > 0 } * 2 * (box.far + 1)
+            triangles = nears.prefix(n).count { $0 > 0 } * (box.far + Self.beside)
         }
 
         // As what: from the nearest on, as long as there is room. Between two shapes it is some of both, so that nothing jumps.
@@ -216,7 +221,7 @@ final class TrafficPart: WorldPart {
         if models.hasFailed { for (j, c) in t.coaches.enumerated() where nears[Int(spot[j])] > 0 { if let car = c.model, models.kindOf.indices.contains(car) { kindsSeen[models.kindOf[car]] = true } } }
         models.want(kindsSeen, world)
         // (as many draws as there are: the houses leave them room from the next frame on)
-        world.vehicleCalls = wishes + 5
+        world.vehicleCalls = wishes + 4
         let moves = reach.shaped.next(max(Double(shaped) / Double(left), Double(wishes) / Double(calls))), goes = reach.whole.next(Double(whole) / Double(Self.most.whole))
 
         // The numbers of each kind's coaches, one kind after the other. (Each list begins at a multiple of four bytes.)
@@ -242,9 +247,8 @@ final class TrafficPart: WorldPart {
             return Run(at: which.offset + first * 2, count: at - first)
         }
         let limit = round
-        let near = run { put in for i in 0..<n where nears[i] > limit { put(i, false) } }, far = run { put in for i in 0..<n where nears[i] > 0 && nears[i] <= limit { put(i, false) } }
-        let openNear = run { put in for i in 0..<n where plains[i] != .none && nears[i] > limit { put(i, plains[i] == .going) } }
-        let openFar = run { put in
+        let plainNear = run { put in for i in 0..<n where plains[i] != .none && nears[i] > limit { put(i, plains[i] == .going) } }
+        let plainFar = run { put in
             for i in 0..<n where plains[i] != .none && nears[i] <= limit { put(i, plains[i] == .going) }
             // What joins a car that has its own shape to the next: into both of them, so that nothing opens in a bend. (Plain shapes go on into the next by themselves.)
             guard !touched.isEmpty else { return }
@@ -264,10 +268,10 @@ final class TrafficPart: WorldPart {
                 }
             }
         }
-        draw = Draw(ring: ring.buffer, coaches: room.offset, hidden: (near, far), open: (openNear, openFar), seen: run { put in for i in 0..<n where nears[i] > 0 { put(i, false) } })
+        draw = Draw(ring: ring.buffer, coaches: room.offset, plain: (plainNear, plainFar), seen: run { put in for i in 0..<n where nears[i] > 0 { put(i, false) } })
         world.vehicles = triangles
         world.triangles += triangles
-        world.calls += 5 + groups.count
+        world.calls += 4 + groups.count
         return models.isMoving || moves || goes
     }
 
@@ -280,7 +284,7 @@ final class TrafficPart: WorldPart {
 
     func encode(_ pass: WorldPass, _ e: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ world: WorldContext) {
         // (after all that is solid, what is still coming too: whatever is before a vehicle has its depth by then)
-        guard pass == .moving, let program, let d = draw, let t = traffic, d.seen.count > 0 else { return }
+        guard pass == .moving, let program, let marks, let d = draw, let t = traffic, d.seen.count > 0 else { return }
         var place = frame.place(t.zero)
         e.setCullMode(.back)
         e.setFrontFacing(.counterClockwise)
@@ -292,31 +296,31 @@ final class TrafficPart: WorldPart {
         e.setVertexBuffer(table, offset: 0, index: 5)
         e.setFragmentBuffer(table, offset: 0, index: 5)
         for (i, piece) in models.pieces.enumerated() { e.setFragmentTexture(piece ?? models.blank, index: 4 + i) }
-        func boxes(_ runs: (near: Run, far: Run), _ hidden: Float) {
-            var hidden = hidden
-            e.setRenderPipelineState(program)
-            e.setVertexBytes(&hidden, length: 4, index: 7)
-            e.setFragmentBytes(&hidden, length: 4, index: 2)
-            for (r, round) in [(runs.far, TrafficShader.rough), (runs.near, TrafficShader.round)] where r.count > 0 {
-                var round = UInt32(round)
-                e.setVertexBytes(&round, length: 4, index: 8)
-                e.setVertexBufferOffset(r.at, index: 6)
-                e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3 * TrafficShader.triangles(Int(round)), instanceCount: r.count)
-            }
-        }
-        // First what is hidden, or one train would shine through another.
-        e.setDepthStencilState(world.gpu.behind)
-        if !isFilm { boxes(d.hidden, world.look.strong ? TrafficShader.strong : TrafficShader.hidden) }
+        // (each on what is there without any of them: under what is drawn next lies the depth of a vehicle that is hidden)
         if let shades, frame.rise > 0 {
             e.setDepthStencilState(world.gpu.tested)
             e.setRenderPipelineState(shades)
             e.setCullMode(.none)
-            e.setVertexBufferOffset(d.seen.at, index: 6)
             e.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: d.seen.count)
-            e.setCullMode(.back)
         }
+        // Before any vehicle has its own depth, or one train would shine through another.
+        if !isFilm {
+            var hidden = world.look.strong ? TrafficShader.strong : TrafficShader.hidden
+            e.setDepthStencilState(world.gpu.opened)
+            e.setRenderPipelineState(marks)
+            e.setCullMode(.front)
+            e.setVertexBytes(&hidden, length: 4, index: 7)
+            e.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 14, instanceCount: d.seen.count)
+        }
+        e.setCullMode(.back)
         e.setDepthStencilState(world.gpu.nearest)
-        boxes(d.open, 0)
+        e.setRenderPipelineState(program)
+        for (r, round) in [(d.plain.far, TrafficShader.rough), (d.plain.near, TrafficShader.round)] where r.count > 0 {
+            var round = UInt32(round)
+            e.setVertexBytes(&round, length: 4, index: 8)
+            e.setVertexBufferOffset(r.at, index: 6)
+            e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3 * TrafficShader.triangles(Int(round)), instanceCount: r.count)
+        }
         if let bodies, !groups.isEmpty {
             e.setRenderPipelineState(bodies)
             for g in groups {

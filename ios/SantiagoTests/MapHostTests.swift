@@ -1191,7 +1191,7 @@ struct MapHostTests {
         try await run()
     }
 
-    /// Frame by frame with what moves: it stays in the middle of the free part, also with the sheet, and two taps bring it nearer, one with two fingers further.
+    /// Frame by frame with what moves: it stays in the middle of the free part, also with the sheet, and a tap with two fingers takes it further away.
     @Test func whatItGoesAlongWithStaysInTheMiddle() async throws {
         #expect(await until { layer.settled > 0 })
         try await inWindow {
@@ -1204,11 +1204,9 @@ struct MapHostTests {
             #expect(await until { host.leads && isInMiddle() && abs(host.frame.zoom - 16) < 0.01 })
             model.insets.bottom = 450
             #expect(await until { isInMiddle() })
-            host.zoomed(byTaps: 1)
-            host.zoomed(byTaps: 1)
-            #expect(await until { abs(host.frame.zoom - 18) < 0.01 && isInMiddle() })
             host.zoomed(byTaps: -1)
-            #expect(await until { abs(host.frame.zoom - 17) < 0.01 && isInMiddle() })
+            host.zoomed(byTaps: -1)
+            #expect(await until { abs(host.frame.zoom - 14) < 0.01 && isInMiddle() })
             #expect(model.isFollowing)
             model.releaseCamera(follower)
             #expect(await until { !host.debugDrives })
@@ -1333,6 +1331,48 @@ struct MapHostTests {
             model.releaseCamera(follower)
             #expect(world.leads.last == WorldLead.none)
             #expect(await until { host.frame.pitch < 25 })
+        }
+    }
+
+    /// Two taps tilt a map that lies flat over the country, and it stays so at rest; two more lay it flat and switch 3D off, two more tilt it again. Its zoom and its middle stay.
+    @Test func twoTapsTiltTheMapAndLayItFlat() async throws {
+        #expect(await until { layer.settled > 0 })
+        try await inWindow {
+            host.world = World("world")
+            model.in3D = true
+            model.setCamera(center: Self.hb, zoom: 9, duration: 0)
+            #expect(await until { abs(host.frame.zoom - 9) < 0.01 && host.frame.pitch < 0.1 && host.isAtRest })
+            func isThere(_ pitch: Double) async throws -> Bool {
+                guard await until({ abs(host.frame.pitch - pitch) < 0.5 && host.isAtRest }) else { return false }
+                try? await Task.sleep(for: .milliseconds(700))
+                let middle = try #require(model.viewport).center
+                return abs(host.frame.pitch - pitch) < 0.5 && abs(host.frame.zoom - 9) < 0.05 && LiveGeo.distM(middle, Self.hb) < 300
+            }
+            for (pitch, is3D) in [(45.0, true), (0, false), (45, true)] {
+                host.tiltByTaps()
+                #expect(model.in3D == is3D)
+                let there = try await isThere(pitch)
+                #expect(there, "\(host.frame.pitch)°, zoom \(host.frame.zoom), not \(pitch)°")
+            }
+        }
+    }
+
+    /// What is followed is followed on when two taps tilt the map or lay it flat.
+    @Test func twoTapsKeepFollowing() async throws {
+        #expect(await until { layer.settled > 0 })
+        try await inWindow {
+            host.world = World("world")
+            model.in3D = true
+            let follower = NSObject()
+            model.takeCamera(follower, losesTo: [.pan]) {}
+            model.goAlong(zoom: 16, by: follower) { Self.hb }
+            #expect(await until { host.leads && abs(host.frame.pitch - 45) < 0.1 && abs(host.frame.zoom - 16) < 0.01 })
+            for pitch in [0.0, 45] {
+                host.tiltByTaps()
+                #expect(await until { host.leads && abs(host.frame.pitch - pitch) < 0.5 && abs(host.frame.zoom - 16) < 0.05 })
+                #expect(model.isFollowing)
+            }
+            model.releaseCamera(follower)
         }
     }
 
