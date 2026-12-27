@@ -249,12 +249,14 @@ final class TrackingStore {
     /// So long is a position waited for before another way is looked for.
     private static let findS = 10.0
     /// Since when the app is in front, and how long a position may take to come from then on (s): while the phone was locked none was asked for, or only seldom.
-    @ObservationIgnored private var seenFrom = 0.0
-    private static let wakeS = 5.0
+    /// By a clock that only goes forward.
+    @ObservationIgnored private var seenFrom: ContinuousClock.Instant?
+    private static let wake = Duration.seconds(5)
     /// Where the last good position is of a time before the phone was locked, and another way would begin there: a new one may be about to come. Not in a tunnel, where
-    /// none has come all the while the app was in front.
+    /// none has come all the while the app was in front. (The answer to a notification comes before the app is.)
     private func newPosition(_ isMine: () -> Bool) async {
-        while isMine(), let f = follower, f.strayed != nil, !gpsOff, !f.hasPosition(now: now), now < seenFrom + Self.wakeS { try? await Task.sleep(for: .milliseconds(100)) }
+        guard let from = isHidden ? .now : seenFrom else { return }
+        while isMine(), let f = follower, f.strayed != nil || f.startAgain(now: now) != nil, !gpsOff, !f.hasPosition(now: now), .now < from + Self.wake { try? await Task.sleep(for: .milliseconds(100)) }
     }
 
     /// The app was started, or is back in front: a journey was followed when it ended, and is not over. Its alarms stay until they say whether it goes on.
@@ -442,7 +444,7 @@ final class TrackingStore {
     func setHidden(_ on: Bool) {
         guard on != isHidden else { return }
         isHidden = on
-        if !on { seenFrom = now }
+        if !on { seenFrom = .now }
         app.location.setInFront(!on)
         guard let f = follower else { return }
         if on {

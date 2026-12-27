@@ -1082,6 +1082,35 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertEqual(asked.from.pos.coordinate.latitude, Town.at(0, 1500).latitude, accuracy: 0.0001)
     }
 
+    /// "Find another way" on a notification: that is heard before the app is in front. It waits a moment there too, and no longer than that, whatever the trip's clock does.
+    func testFromANotificationItWaitsAMomentForWhereTheyAre() async throws {
+        defer { AppClock.shared.stop() }
+        for comes in [true, false] {
+            AppClock.shared.stop()
+            try await underWay(in: -3)
+            app.location.changed(.authorizedWhenInUse, isPrecise: true)
+            func fix(_ north: Double) {
+                for s in 0..<4 {
+                    app.location.onFix?(CLLocation(coordinate: Town.at(0, north), altitude: 0, horizontalAccuracy: 5, verticalAccuracy: 5, timestamp: AppClock.now.addingTimeInterval(Double(s) - 4)))
+                }
+                app.location.pretend(CLLocation(coordinate: Town.at(0, north), altitude: 0, horizontalAccuracy: 5, verticalAccuracy: 5, timestamp: AppClock.now))
+            }
+            fix(900)
+            tracking.setHidden(true)
+            AppClock.shared.start(at: AppClock.now.addingTimeInterval(180))
+            let before = Wire.plans.count, began = ContinuousClock.now
+            tracking.replan()
+            try await Task.sleep(for: .milliseconds(300))
+            XCTAssertEqual(Wire.plans.count, before, "nothing is asked yet, \(comes)")
+            tracking.setHidden(false)
+            if comes { fix(1500) } else { AppClock.shared.start(at: AppClock.now.addingTimeInterval(-30)) }
+            await until("it is planned") { !tracking.isReplanning }
+            XCTAssertLessThan(ContinuousClock.now - began, .seconds(12))
+            XCTAssertEqual(try XCTUnwrap(Wire.plans.last).from.pos.coordinate.latitude, Town.at(0, comes ? 1500 : 900).latitude, accuracy: 0.0001)
+            tracking.stop()
+        }
+    }
+
     /// From a start they chose. They were on the train, it is cancelled, and there is no position: "Replan" goes on from where they were last, not from that start.
     func testReplanWithoutAPositionDoesNotBeginAtTheStartChosen() async throws {
         defer { AppClock.shared.stop() }
