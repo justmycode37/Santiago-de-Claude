@@ -1,5 +1,6 @@
 # Which triangle is seen at each pixel of a picture 1206 x 2622: for each place an id picture and its triangles. (Runs on GitHub.)
-import numpy as np, sys, math
+import numpy as np, sys, math, ctypes, os
+LIB=ctypes.CDLL(os.path.abspath('raster.so'))
 from concurrent.futures import ProcessPoolExecutor
 W,H,V=1206,2622,36.86989764584402
 def one(job):
@@ -21,16 +22,8 @@ def one(job):
     sx=W/2+(q@right)/w*foc; sy=H/2-(q@up)/w*foc; ok=(w.min(1)>.5)&~hid
     ids=np.full((H,W),-1,np.int32); Z=np.zeros((H,W)); Zt=np.zeros((H,W)); Zb=np.zeros((H,W)); isb=np.concatenate([np.zeros(len(L),bool),(F[:,0,6]>=32)&(F[:,0,7]==0)])
     iz=1/w*(1+own[:,None]*0.7/np.maximum(far,10))
-    for k in np.flatnonzero(ok):
-        x,y=sx[k],sy[k]; x0,x1=max(0,int(x.min())),min(W-1,int(x.max())+1); y0,y1=max(0,int(y.min())),min(H-1,int(y.max())+1)
-        if x0>x1 or y0>y1: continue
-        d=(x[1]-x[0])*(y[2]-y[0])-(x[2]-x[0])*(y[1]-y[0])
-        if abs(d)<1e-9: continue
-        X,Y=np.meshgrid(np.arange(x0,x1+1)+.5,np.arange(y0,y1+1)+.5); u=((X-x[0])*(y[2]-y[0])-(x[2]-x[0])*(Y-y[0]))/d; v=((x[1]-x[0])*(Y-y[0])-(X-x[0])*(y[1]-y[0]))/d
-        z=iz[k,0]*(1-u-v)+iz[k,1]*u+iz[k,2]*v; m=(u>=0)&(v>=0)&(u+v<=1)&(z>Z[y0:y1+1,x0:x1+1])
-        if k>=len(L):
-            G_=Zb if isb[k] else Zt; mm=(u>=0)&(v>=0)&(u+v<=1)&(z>G_[y0:y1+1,x0:x1+1]); G_[y0:y1+1,x0:x1+1][mm]=z[mm]
-        Z[y0:y1+1,x0:x1+1][m]=z[m]; ids[y0:y1+1,x0:x1+1][m]=k
+    a_=lambda x,t: np.ascontiguousarray(x,t); P_=lambda x: x.ctypes.data_as(ctypes.c_void_p); sx,sy,iz=a_(sx,float),a_(sy,float),a_(iz,float); kd=a_(np.where(ok,np.where(isb,2,1),0),np.uint8)
+    LIB.raster(ctypes.c_long(len(T)),P_(sx),P_(sy),P_(iz),P_(kd),ctypes.c_long(len(L)),W,H,P_(ids),P_(Z),P_(Zt),P_(Zb))
     with np.errstate(divide='ignore',invalid='ignore'): same=(Zt>0)&(Zb>0)&(np.abs(1/Zt-1/Zb)<0.03)&(np.maximum(Zt,Zb)>=Z*0.99999)
     box=np.s_[700:2000,0:1206]; stat=f'STAT {name} {view} none {int((ids[box]<0).sum())} same {int(same[box].sum())} away {away:.0f}'
     if name not in KEEP: return stat
