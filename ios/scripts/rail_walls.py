@@ -18,6 +18,8 @@ OTHER, USUAL = 0.7, 0.4
 BEFORE, BEHIND = 5.0, 4.0
 # Metres: a wall ends where it is lower than the first; a leg at its end shorter than the second, that turns by more than so much (radians), is not of it; so far apart are two pieces of one wall at most.
 LEAST, STUB, TURN, GAP = 0.5, 10, math.radians(28), 15
+# Metres to both sides over which a wall's line is evened out, and how far that may take it from where it was: further, and it is a corner.
+EVEN, CORNER = 8.0, 0.8
 # Metres the file may be off: foot, height, how far the land is put right before and behind; and beside its place.
 ENOUGH, ASIDE = (0.2, 0.3, 1.0, 1.0), 0.15
 
@@ -131,16 +133,31 @@ def ways(p):
     return np.column_stack([go[:, 1], -go[:, 0]])
 
 
-def ragged(p):
-    """How far a line goes to and fro: metres from the straight one through 8 m of it, in the middle of all its places."""
+def rough(p):
+    """How far a line goes to and fro round each of its places: metres from the straight one through 8 m of it, in the middle."""
     s = far(p)
     t = np.arange(0, s[-1], 0.5)
     q = np.column_stack([np.interp(t, s, p[:, k]) for k in (0, 1)])
-    if len(q) < 17: return 0.0
+    if len(q) < 17: return np.zeros(len(p))
     w = np.lib.stride_tricks.sliding_window_view(q, 17, axis=0).transpose(0, 2, 1)
     w = w - w.mean(1, keepdims=True)
     side = np.linalg.svd(w, full_matrices=False)[2][:, 1]
-    return float(np.median(np.abs(np.einsum("nij,nj->ni", w, side)).mean(1)))
+    return np.interp(s, t[8:len(w) + 8], np.abs(np.einsum("nij,nj->ni", w, side)).mean(1))
+
+
+def even(p, held=None):
+    """A line without its small steps to the side: each place is where the line is in the middle of `EVEN` metres before and after it. Its ends, its corners and what is `held` stay."""
+    s = far(p)
+    t = np.linspace(0, s[-1], max(3, int(math.ceil(s[-1] / 0.25)) + 1))
+    at = np.column_stack([np.interp(t, s, p[:, k]) for k in (0, 1)])
+    sums = np.concatenate([np.zeros((1, 2)), np.cumsum((at[1:] + at[:-1]) / 2 * np.diff(t)[:, None], axis=0)])
+    upTo = lambda v: np.column_stack([np.interp(v, t, sums[:, k]) for k in (0, 1)])
+    r = np.minimum(EVEN, np.minimum(s, s[-1] - s))
+    q = np.where(r[:, None] > 0.01, (upTo(s + r) - upTo(s - r)) / np.maximum(2 * r, 0.02)[:, None], p)
+    stays = np.hypot(*(q - p).T) > CORNER
+    if held is not None: stays |= held
+    if stays.any(): q = p + (q - p) * np.clip((np.abs(s[:, None] - s[stays]).min(1) - EVEN / 2) / EVEN, 0, 1)[:, None]
+    return q
 
 
 def split(r, on):
