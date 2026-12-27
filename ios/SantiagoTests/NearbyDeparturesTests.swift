@@ -88,7 +88,7 @@ import XCTest
         let unknown = DepartureBoardLoader { _ in throw KanteError(reason: .refused, code: 5) }, down = DepartureBoardLoader { _ in throw KanteError(reason: .down) }
         for (boards, says) in [(unknown, "none"), (down, "unavailable")] {
             let m = NearbyDepartures(now: { [unowned self] in time }, boards: boards)
-            await m.refresh(near: bern, directory: stops)
+            for _ in 0..<2 { await m.refresh(near: bern, directory: stops, force: true) }
             XCTAssertEqual(shown(m), says)
             XCTAssertEqual(m.stops.first?.failed, says == "unavailable")
         }
@@ -99,10 +99,54 @@ import XCTest
         await m.refresh(near: bern, directory: stops)
         await boards.fail(true)
         await m.refresh(near: bern, directory: stops, force: true)
+        XCTAssertEqual(shown(m), "live", "one answer is easily lost")
+        await m.refresh(near: bern, directory: stops, force: true)
         XCTAssertEqual(shown(m), "old")
         await boards.fail(false)
         await m.refresh(near: bern, directory: stops, force: true)
         XCTAssertEqual(shown(m), "live")
+    }
+
+    /// One of two boards is lost: it alone is asked for again after 2 s and 6 s, and only the second time it is said.
+    func testALostBoardIsAskedForAgainByItself() async {
+        nonisolated final class Asked: @unchecked Sendable { var ids: [String] = []; var isDown = true }
+        let asked = Asked()
+        var secs = 0.0
+        stops.names = ["a", "b"]
+        let m = NearbyDepartures(now: { [unowned self] in time }, secs: { secs }, ask: { s in
+            try await MainActor.run { asked.ids.append(s.id); if s.id == "a", asked.isDown { throw URLError(.timedOut) } }
+            return Self.departures
+        })
+        await m.refresh(near: bern, directory: stops)
+        XCTAssertEqual(shown(m), "loading")
+        XCTAssertEqual(m.backAfter, 0)
+        asked.ids = []
+        secs = 1.9
+        await m.askMissing()
+        XCTAssertEqual(asked.ids, [])
+        secs = 2
+        await m.askMissing()
+        XCTAssertEqual(asked.ids, ["a"])
+        XCTAssertEqual(shown(m), "unavailable")
+        asked.isDown = false
+        secs = 8
+        await m.askMissing()
+        XCTAssertEqual(asked.ids, ["a", "a"])
+        XCTAssertEqual(shown(m), "live")
+        secs = 100
+        await m.askMissing()
+        XCTAssertEqual(asked.ids, ["a", "a"])
+    }
+
+    /// While the page is on show it rests only until then.
+    func testThePageLooksAgainAfterTwoSeconds() async {
+        let m = NearbyDepartures(now: { [unowned self] in time }, secs: { 0 }, ask: { [boards] _ in try await boards.ask() }), l = location(), finder = HereFinder()
+        fix(l, accuracy: 10)
+        await boards.fail(true)
+        var rests: [Double] = []
+        let page = Task { await m.run(finder, l, directory: { self.stops }) { rests.append($0); withUnsafeCurrentTask { $0?.cancel() } } }
+        await page.value
+        XCTAssertEqual(rests, [2])
     }
 
     func testLeavingThePageIsNoFailure() async {
@@ -188,7 +232,7 @@ import XCTest
     func testLeftWhileStopsAreLookedUpNothingStaysGrey() async {
         let m = NearbyDepartures(now: { [unowned self] in time }, ask: { [boards] _ in try await boards.ask() })
         await boards.fail(true)
-        await m.refresh(near: bern, directory: stops)
+        for _ in 0..<2 { await m.refresh(near: bern, directory: stops, force: true) }
         XCTAssertEqual(shown(m), "unavailable")
         let left = Task { withUnsafeCurrentTask { $0?.cancel() }; await m.refresh(near: away, within: 800, directory: stops) }
         await left.value
@@ -288,10 +332,10 @@ import XCTest
         let m = NearbyDepartures(now: { [unowned self] in time }, ask: { [boards] _ in try await boards.ask() })
         await boards.fail(true)
         await m.refresh(near: bern, directory: stops)
-        XCTAssertEqual(shown(m), "unavailable")
+        XCTAssertEqual(shown(m), "loading")
         await boards.fail(false)
         await m.refresh(near: bern, directory: stops)
-        XCTAssertEqual(shown(m), "unavailable", "it was asked only just now")
+        XCTAssertEqual(shown(m), "loading", "it was asked only just now")
         await m.refresh(near: bern, directory: stops, after: m.backAfter)
         XCTAssertEqual(shown(m), "live")
         XCTAssertEqual(m.backAfter, NearbyDepartures.justS, "an answer that has only just come is not asked for again")
@@ -314,6 +358,8 @@ import XCTest
         time += 3600 * 5
         await m.refresh(near: nil, directory: stops, force: true)
         await m.again(m.stops[0], near: nil, directory: stops)
+        XCTAssertEqual(shown(m), "loading", "it is asked again by itself first")
+        await m.refresh(near: nil, directory: stops, force: true)
         XCTAssertEqual(shown(m), "unavailable", "no answer again")
     }
 
@@ -334,7 +380,7 @@ import XCTest
         XCTAssertFalse(same)
         time += 50
         XCTAssertEqual(shown(m), "live", "it is as young as the last answer all the same")
-        let failed = await isDrawnAgain(m) { await boards.fail(true); await m.refresh(near: bern, directory: stops, force: true) }
+        let failed = await isDrawnAgain(m) { await boards.fail(true); for _ in 0..<2 { await m.refresh(near: bern, directory: stops, force: true) } }
         XCTAssertTrue(failed)
         let back = await isDrawnAgain(m) { await boards.fail(false); await m.refresh(near: bern, directory: stops, force: true) }
         XCTAssertTrue(back)

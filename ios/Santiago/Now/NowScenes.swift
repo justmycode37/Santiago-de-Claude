@@ -8,8 +8,8 @@ enum NowScenes {
         #if DEBUG
         // (before the simulator's own place is there)
         if let scene = DebugScene.requested?.name, let accuracy = ["now-rough": 3000.0, "now-missing": -1][scene] { place(app, accuracy: accuracy, isPrecise: scene != "now-rough") }
-        guard let scene = DebugScene.requested?.name, ["now", "now-first", "now-offline", "now-late", "now-finding", "now-old", "now-walk", "now-reminder", "now-last-way", "now-last-way-near", "now-swipe", "now-pinned"].contains(scene) else { return nil }
-        if scene.hasPrefix("now-last-way") { evening() }
+        guard let scene = DebugScene.requested?.name, ["now", "now-first", "now-offline", "now-late", "now-finding", "now-old", "now-walk", "now-reminder", "now-last-way", "now-last-way-near", "now-swipe", "now-pinned", "now-tomorrow"].contains(scene) else { return nil }
+        if scene.hasPrefix("now-last-way") { evening() } else if scene == "now-tomorrow" { evening("23:30") }
         let store = NowStore(app: app, search: search, online: { scene != "now-offline" })
         let here = LatLon(lat: 46.9490, lon: 7.4390)
         store.show(scene == "now-first" ? [] : cards(scene), here: scene == "now-finding" ? nil : here) // (the simulator may have searched before)
@@ -54,14 +54,16 @@ enum NowScenes {
         "now-pinned": { app, _ in SearchScenes.fill(); app.page = .now },
         // a reminder set for a trip whose page is closed
         "now-reminder": { app, _ in SearchScenes.fill(); app.page = .now; await LiveScenes.remind() },
+        // late in the evening: what leaves next is tomorrow's
+        "now-tomorrow": { app, _ in SearchScenes.fill(); app.page = .now },
         // the last way home, two hours ahead and with a quarter of an hour to go
         "now-last-way": { app, _ in SearchScenes.fill(); app.page = .now; lastWay(in: 7200) },
         "now-last-way-near": { app, _ in SearchScenes.fill(); app.page = .now; lastWay(in: 15 * 60 + 30) },
     ]
 
     /// The last way home is an evening's: the app runs at 21:20 (Swiss time).
-    private static func evening() {
-        guard !AppClock.shared.isSimulated, let date = AppClock.parse(SwissTime.posix("yyyy-MM-dd").string(from: .now) + " 21:20") else { return }
+    private static func evening(_ time: String = "21:20") {
+        guard !AppClock.shared.isSimulated, let date = AppClock.parse(SwissTime.posix("yyyy-MM-dd").string(from: .now) + " " + time) else { return }
         AppClock.shared.start(at: date)
     }
 
@@ -83,6 +85,7 @@ enum NowScenes {
             let target = NowTarget(kind: kind, source: .history(name), to: SearchScenes.place(name, "", .station, lat, lon))
             if scene == "now-finding" { return NowStore.Card(target: target) }
             let l = NowOption.Line(category: line.0, number: line.1, operator: line.2, to: "")
+            let leave = scene == "now-tomorrow" && kind != .route ? leave + 342 : leave
             let o = onFoot ? NowOption(leave: now, arrive: now + minutes * 60)
                 : NowOption(leave: now + leave * 60 + 20, arrive: now + (leave + minutes) * 60, line: l, quay: quay, late: late, changes: changes)
             return NowStore.Card(target: target, options: [o], asked: asked)

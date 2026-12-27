@@ -58,7 +58,7 @@ final class TrackingStore {
 
     // MARK: Internals
 
-    @ObservationIgnored private let app: AppModel
+    @ObservationIgnored let app: AppModel
     @ObservationIgnored private let live: LiveVehiclesStore
     @ObservationIgnored private let reminders: ReminderCenter
     /// The engine's clock (shared with the vehicles): the times of the trip are the engine's.
@@ -154,9 +154,26 @@ final class TrackingStore {
 
     /// Whether a screen for journey `id` shows what is followed now. (The journey can have another id on the list by now: its live times gave it one.)
     func follows(_ id: String) -> Bool { ids.contains(id) || (isTracking && app.journeys.journey(id: id).map(app.journeys.isFollowed) == true) }
-    /// "Start" on journey `j` of the list: the trip's page as it is where it is followed already, else it is followed from now on.
+    /// "Start" on journey `j` of the list: the trip's page as it is where it is followed already, else it is followed from now on. Where that ends another trip they
+    /// are asked first, on the journey's own page (`EndFollowing`).
     func open(_ j: Journey) {
-        if let journeyID, app.journeys.isFollowed(j) { app.showGuide(journeyID) } else { Haptics.play(.start); app.open(.tracking(j.id)) }
+        if let journeyID, app.journeys.isFollowed(j) { return app.showGuide(journeyID) }
+        guard isTracking, !isArrived else { return openInstead(j) }
+        if !app.paths.everywhere.contains(.journeyDetail(j.id)) { app.open(.journeyDetail(j.id)) }
+        wantsStart = j.id
+    }
+    /// The one under way, as it is named there: "Zürich HB · 07:58 – 08:57".
+    var underWay: String? {
+        guard let trip, let own else { return nil }
+        return "\(JourneyEnd.shown(own.to.title)) · \(SwissTime.clock(UInt32(max(0, trip.start)))) – \(SwissTime.clock(UInt32(max(0, trip.end))))"
+    }
+    /// The journey that waits for the answer.
+    var wantsStart: String?
+    /// Whatever is followed: it ends as the page of this one opens.
+    func openInstead(_ j: Journey) {
+        wantsStart = nil
+        Haptics.play(.start)
+        app.open(.tracking(j.id))
     }
 
     /// Starts following a journey (the one followed already goes on as it was).
