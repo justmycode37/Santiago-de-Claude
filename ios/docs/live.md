@@ -143,7 +143,9 @@ then its time stays. Vias that are behind are not listed; they go from the trip 
 want beside others, they are asked "Have you been to …?": the engine plans nothing through it from so near. Without a way on the journey stays as it was, with its vias, on the timetable page too. The list closes when another way is found while it is open.
 A journey from on board starts at the stop passed last (`boarded`): kept, saved and shared it is found again from there, while the page still says where the trip
 began. Whatever is planned meanwhile, the trip under way is shared with its own ends (`JourneyStore.share(_:of:)`). What was said of the stop to get off at is not said again where that stop is the same (`TripFeel.goOn`).
-Spots on the map cannot be picked here: a tap there is for the trip on the timetable.
+Where the engine plans by any place, a spot on the map can be the next one: "Pick a spot on the map" (`MapPick.underWay`: the guide makes way for the tap and comes back, what was changed in the list
+goes with it), or "Via here" on a dropped pin's card (`TrackingStore.goVia`). With another trip planned right under that card it is a stop of that one.
+"Start" on another journey asks first, on that journey's page, whether the one under way is to end (`TrackingStore.open`, `EndFollowing`); not once they have arrived.
 
 They are time-sensitive with sound; buttons: Start, 5 more minutes, Find another way. Permission is asked when the first one is wanted.
 **Cannot be promised**: a change that comes up while the app does not run (before following starts, no reception, ended by the traveller); an alarm
@@ -186,5 +188,5 @@ it and the ground are in each frame; `node ios/scripts/vehicle-trace.mjs file.cs
 ## Looking at it
 
 `scripts/dev.sh shot <scene> out.png --wait 16`: `tracking-walk`, `-wait`, `-ride`, `-alight`, `-change`, `-missed`, `-arrived`, `-half`, `-steps`,
-`-timetable`, `-via`, `-vias`, `-offer`, `-resume`, `-gone`, `-elsewhere`, `strip-trip` (`:map`, `:explore`, `:walk`, `:missed`), `vehicle`, `vehicle-full`, `vehicle-trace`, `line`, `onboard`, `onboard-ask`, `onboard-chosen`. They plan a real journey and travel it with made-up fixes.
+`-timetable`, `-start-other`, `-pin`, `-pick-on-map`, `-via`, `-vias`, `-offer`, `-resume`, `-gone`, `-elsewhere`, `strip-trip` (`:map`, `:explore`, `:walk`, `:missed`), `vehicle`, `vehicle-full`, `vehicle-trace`, `line`, `onboard`, `onboard-ask`, `onboard-chosen`. They plan a real journey and travel it with made-up fixes.
 The Live Activity's states are previews in `TripLiveActivity.swift`. `LiveTripReplayTests` travels a whole journey with a delay, a missed change and a tunnel.

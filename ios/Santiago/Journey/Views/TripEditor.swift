@@ -252,7 +252,7 @@ struct TripSheets: ViewModifier {
                 case .end(let end):
                     PlacePicker(end: end, stationsOnly: end.isVia && !store.features.contains("via_place"), asksForStart: store.join?.needsStart == true) { pick(end, $0) }
                 case .time:
-                    JourneyTimeSheet(query: store.query, meta: app.kante.knownMeta, journey: store.timeline) { Haptics.play(.select); store.query = $0; app.planTripAgain() }
+                    JourneyTimeSheet(query: store.query, meta: app.kante.knownMeta, journey: store.timeline, last: store.findLast) { Haptics.play(.select); store.query = $0; app.planTripAgain() }
                 case .options:
                     TripOptionsSheet { wantsSettings = true; app.tripSheet = nil }
                 }

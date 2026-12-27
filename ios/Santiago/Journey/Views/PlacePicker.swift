@@ -20,6 +20,8 @@ struct PlacePicker: View {
     var role: SavedRole?
     /// "Pick a spot on the map": it sets the trip's own end, so only there.
     var offersMap = true
+    /// Instead of that: another trip than the planned one waits for the spot.
+    var onMap: (() -> Void)?
     /// nil: your location.
     let onPick: (AppPlace?) -> Void
 
@@ -76,7 +78,7 @@ struct PlacePicker: View {
             row(Text("Your location"), icon: SearchIcon(symbol: "location")) { onPick(nil) }
         }
         // (a spot is no station)
-        if !stationsOnly, role == nil, offersMap { row(Text("Pick a spot on the map"), icon: SearchIcon(symbol: "hand.tap")) { search.pickOnMap(.trip(end)) } }
+        if !stationsOnly, role == nil, offersMap { row(Text("Pick a spot on the map"), icon: SearchIcon(symbol: "hand.tap")) { if let onMap { onMap() } else { search.pickOnMap(.trip(end)) } } }
         let saved = role == nil ? search.saved.list.filter { fits($0.p.searchResult) } : []
         ForEach(saved) { s in
             let r = s.p.searchResult

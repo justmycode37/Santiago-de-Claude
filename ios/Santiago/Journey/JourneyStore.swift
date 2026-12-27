@@ -103,7 +103,7 @@ final class JourneyStore {
     /// While loading: only the times are asked for again, by the app itself; the list stays as it is.
     private(set) var isRefreshing = false
     /// What the engine can do ("via", and "via_place": any place as one), once it has said so.
-    private(set) var features: Set<String> = []
+    var features: Set<String> = [] // (set here only, and by the tests)
     /// Another start or end for the plan while an add-on covers part of the trip (Journey/TripAddons.swift).
     private(set) var detour: TripDetour?
 
@@ -432,6 +432,15 @@ final class JourneyStore {
     /// Plans from `app.origin` to `app.to` with the traveller's settings and `query`. The journeys of the last plan
     /// stay on screen until the new answer is in. `keepSelection`: the chosen journey stays chosen, and on screen
     /// where the new answer no longer has it (it has left, say): a plan to refresh the times, not a new trip.
+    /// When the last sensible connection of the trip leaves on the evening of the Swiss day `day`, to the minute; nil: none was found.
+    func lastDeparture(on day: String) async throws -> Date? {
+        guard let from = app.origin, let to = app.to.map({ JourneyEnd($0) }) else { return nil }
+        let s = app.settings.settings
+        let last = try await JourneyPlanner(plan: engine.plan, shelter: shelter())
+            .lastConnection(from: from.coordinate, to: to.coordinate, toKanteID: to.kanteID, date: day, options: s.planOptions, lessOutside: s.lessOutside).last
+        return last.map { Date(kante: $0.dep - $0.dep % 60) }
+    }
+
     func plan(keepSelection: Bool = false) { plan(keepSelection: keepSelection, back: nil) }
 
     /// The app made the last plan by itself (back in front, back online): what comes of it is said, but not felt.
