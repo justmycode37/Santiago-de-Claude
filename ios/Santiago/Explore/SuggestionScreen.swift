@@ -99,7 +99,7 @@ struct SuggestionScreen: View {
     private func row(_ title: LocalizedStringKey, symbol: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 12) {
-                Image(systemName: symbol).font(.title3).frame(width: 28).accessibilityHidden(true)
+                Image(systemName: symbol).font(.title3).rowSymbol()
                 Text(title).multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
                 Image(systemName: "chevron.forward").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary).accessibilityHidden(true)
             }
