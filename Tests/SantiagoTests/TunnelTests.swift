@@ -1132,6 +1132,27 @@ struct TunnelTests {
         return try #require(LandSheet(key, blob))
     }
 
+    /// Swisstopo's step begins before the front, and its foot was a part of a wall, where the ground's picture is not drawn (`LandShader`): points of it that lay as low as the way already stayed that, and a torn pale strip without rails lay before the mouths
+    /// (Spinas, Langstrasse). Up to the front all is ground, on every level that opens; beside the way, before the front's own wall, too, from where on that is set right.
+    @Test(arguments: [0.0, -0.35, 0.2]) func theGroundGoesOnUpToTheMouth(floor: Double) throws {
+        let place = CLLocationCoordinate2D(latitude: 46.8004, longitude: 8.2006), own = LocalFrame(place)
+        let index = TunnelIndex(try #require(TunnelFile(try Self.file([Front(lat: place.latitude, lon: place.longitude, side: 9, wings: [])]))))
+        // (its foot lies now further before the front, now less)
+        let was = { (p: SIMD2<Double>) -> Double in let foot = -1.1 + 0.5 * sin(p.x * 1.7); return p.y < foot ? floor : min(12, floor + (p.y - foot) * 9) }
+        for level in TunnelIndex.fineFrom...18 {
+            var (walls, asked) = ([String](), 0), sheets: [TileKey: LandSheet] = [:]
+            for y in stride(from: -2.4, through: -0.04, by: 0.118) { for x in stride(from: level < TunnelIndex.sharpFrom ? -2.6 : -8.5, through: level < TunnelIndex.sharpFrom ? 2.6 : 8.5, by: 0.17) {
+                let place = own.place(SIMD2(x, y)), key = LandGrid.key(level, place)
+                if sheets[key] == nil { sheets[key] = try sheet(index, key, round: CLLocationCoordinate2D(latitude: 46.8004, longitude: 8.2006), was) }
+                let spot = try #require(sheets[key]!.spot(mercator: own.x + x * own.metre, own.y - y * own.metre))
+                asked += 1
+                // (0.8 of 3 thirds is where a wall begins on flat land; and a slope of 45° is one by itself)
+                if spot.wall > 2.2 || simd_length(spot.lean) > 0.6 { walls.append(String(format: "%.1f, %.2f at %.2f, %.2f", spot.wall, simd_length(spot.lean), x, y)) }
+            } }
+            #expect(walls.isEmpty && asked > 600, "level \(level): \(walls.count) of \(asked): \(walls.prefix(6))")
+        }
+    }
+
     /// The step reaches as far behind a wall beside the way as before it: there was a ditch between the wall and what it holds, and the wall stood by itself (Langstrasse). Now earth lies against its back, up to its top and no higher than it is a little further
     /// behind; but none on a way that goes in right behind it.
     @Test func earthLiesAgainstAWallsBack() throws {
@@ -1555,31 +1576,6 @@ struct TunnelTests {
         let r = LandGrid.rect(TileKey(k[0], k[1], k[2])), own = LocalFrame(CLLocationCoordinate2D(latitude: 46.8, longitude: 8.2))
         let beside = SIMD2(max(0, r.west - own.x, own.x - r.east), max(0, r.north - own.y, own.y - r.south)) / own.metre
         return LandTests.tile(k[0] > 16 && simd_length(beside) < 30 ? 64 : 4, low: 690, high: 710) { x, y in height(SIMD2(r.west + x * r.width - own.x, own.y - (r.south - y * r.height)) / own.metre) }
-    }
-    @Test func probeTime() throws {
-        let index = try #require(Self.whole), data = LandTests.tile(60, low: 400, high: 1500, normals: true) { x, y in 700 + 300 * x + 200 * sin(y * 20) }
-        func time(_ key: TileKey, _ rounds: Int) throws -> SIMD3<Double> {
-            let r = LandGrid.rect(key)
-            var best = SIMD3<Double>(repeating: .infinity)
-            for _ in 0..<rounds { for isCut in [false, true] {
-                let a = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID), blob = try LandMesh(QuantizedMesh(data), key).blob(), b = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
-                let c = isCut ? index.changes(in: r, level: Int(key.level)) : ([], []), d = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
-                let sheet = try #require(LandSheet(key, LandCut.apply(c.0, tubes: c.1, to: blob, key))), e = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
-                #expect(sheet.corners > 0 && b >= a)
-                if isCut { best.y = min(best.y, Double(e - a) / 1e6); best.z = min(best.z, Double(d - b) / 1e6) } else { best.x = min(best.x, Double(e - a) / 1e6) }
-            } }
-            return best
-        }
-        var keys: [TileKey] = [], seen = Set<TileKey>()
-        for (n, i) in stride(from: 0, to: index.file.fronts.count, by: 12).enumerated() { let k = LandGrid.key(14 + n % 4, index.file.fronts[i].place); if seen.insert(k).inserted { keys.append(k) } }
-        let all = try keys.map { (key: $0, t: try time($0, 3)) }
-        var line = ""
-        for level in 14...17 { let some = all.filter { Int($0.key.level) == level }.map(\.t), x = some.reduce(SIMD3<Double>.zero, +) / Double(some.count); line += String(format: "; level %d: %d tiles, %.2f ms, %.2f with, %.2f of it to find the cuts", level, some.count, x.x, x.y, x.z) }
-        let sum = all.reduce(SIMD3<Double>.zero) { $0 + $1.t }, worst = try all.sorted { $0.t.y / $0.t.x > $1.t.y / $1.t.x }.prefix(12).map { (key: $0.key, t: try time($0.key, 9)) }.sorted { $0.t.y / $0.t.x > $1.t.y / $1.t.x }
-        print(String(format: "tunnels: time %d tiles, %.3f times on average", all.count, sum.y / sum.x) + line)
-        print("tunnels: worst " + worst.prefix(6).map { String(format: "%.2f (%.2f to %.2f ms, %.2f to find, %d/%d/%d)", $0.t.y / $0.t.x, $0.t.x, $0.t.y, $0.t.z, Int($0.key.level), Int($0.key.x), Int($0.key.y)) }.joined(separator: ", "))
-        let full = try time(LandGrid.key(14, CLLocationCoordinate2D(latitude: 46.7632, longitude: 8.6594)), 9)
-        print(String(format: "tunnels: fullest %.2f (%.2f to %.2f ms, %.2f to find)", full.y / full.x, full.x, full.y, full.z))
     }
 }
 
