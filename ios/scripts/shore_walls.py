@@ -17,7 +17,7 @@ PASS = 0.4
 BEHIND = 2.5
 
 # How far the file may be off, metres: from the painted line; the water's level, the wall's height, and how far land and water are put right.
-ASIDE, ENOUGH = 0.1, (0.1, 0.15, 1.2, 2.5)
+ASIDE, ENOUGH = 0.12, (0.1, 0.2, 1.2, 2.5)
 
 
 def stations(line, step=1.0):

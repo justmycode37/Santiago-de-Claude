@@ -3,14 +3,14 @@
 "SNSH", a version and how long the rest is unpacked, then packed with raw deflate: how many walls and points, then the columns, each with its length before it. Numbers are seven bits a byte, the lowest first; those of a point are folded
 (the sign is the lowest bit) and the difference to the point before, also from one wall to the next.
 A wall: how many points, and in the lowest bit whether it goes round an island. The land is on the right.
-A point of its foot: longitude and latitude (quarters of a millionth of a degree), the water's level (5 cm above the sea), how high the wall is (5 cm), and how far behind it the land (0.25 m) and before it the water (0.5 m) are put right."""
+A point of its foot: longitude and latitude (halves of a millionth of a degree), the water's level (5 cm above the sea), how high the wall is (5 cm), and how far behind it the land and before it the water (0.5 m) are put right."""
 import struct, zlib
 import numpy as np
 
 VERSION = 1
 NAMES = ["many", "lon", "lat", "level", "high", "land", "water"]
-UNIT, UP, LAND, WATER = 4_000_000, 20, 4, 2
-WEST, EAST, SOUTH, NORTH, LOW, HIGH = 23_000_000, 43_000_000, 182_000_000, 192_000_000, 100 * UP, 4700 * UP
+UNIT, UP, LAND, WATER = 2_000_000, 20, 2, 2
+WEST, EAST, SOUTH, NORTH, LOW, HIGH = 11_500_000, 21_500_000, 91_000_000, 96_000_000, 100 * UP, 4700 * UP
 
 
 def numbers(v):

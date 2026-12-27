@@ -28,6 +28,8 @@ COUNTRY = (5.94, 45.81, 10.50, 47.82)
 ROUGH, FINE = 11, 17
 # Metres: a shore this near to a house is looked at, and so much of it to both sides.
 HOUSE, MORE = 60, 60
+# The part of a wall's land that may be wood; metres a wall is long at least, or where it goes on after a gap.
+WOODED, LONG, SHORT, BESIDE = 0.5, 15, 6, 8
 store = None
 
 
@@ -149,6 +151,16 @@ def walls(line):
     return found, np.array([len(up), ok.sum(), (ok & (up[:, z] > 0.3)).sum(), (ok & (up[:, z] > 0.8)).sum(), (ok & (first > 0.5)).sum(), long])
 
 
+def certain(found):
+    """The ones that are quays for certain, which was looked up on aerial pictures: banks of gravel and blocks are flatter, those of brooks are in a wood, and a short one is mostly something else,
+    unless it goes on where one of the others ends (steps, a ladder, a landing stage)."""
+    sound = [w for w in found if w["wood"] < WOODED and w["steep"] <= np.median(w["value"][:, 1])]
+    isLong = [w["isClosed"] or w["long"] >= max(LONG, 5 * np.median(w["value"][:, 1])) for w in sound]
+    tree = cKDTree(np.array([w["at"][i] for w, ok in zip(sound, isLong) if ok for i in (0, -1)]).reshape(-1, 2))
+    beside = lambda w: w["long"] >= SHORT and tree.query(w["at"][[0, -1]])[0].min() < BESIDE
+    return [w for w, ok in zip(sound, isLong) if ok or beside(w)]
+
+
 def land_tiles(line):
     p, go, s, _ = shore_walls.stations(line, 5.0)
     q = (p[:, None] + go[:, None] * np.array([-6, 0, 8.0])[None, :, None]).reshape(-1, 2)
@@ -209,6 +221,8 @@ def main():
         near = lambda w: float(np.median(tree.query(w["at"])[0]))
         rows = [(*np.ravel(degrees(*w["at"][len(w["at"]) // 2])), w["long"], np.median(w["value"][:, 1]), w["steep"], w["wood"], near(w), len(w["at"])) for w in out]
         pathlib.Path(o.list).write_text("lon lat long high steep wood house points\n" + "".join(" ".join(f"{v:.5f}" for v in r) + "\n" for r in rows))
+    every, out = len(out), certain(out)
+    say(f"{every} walls, {len(out)} of them certain")
     whole, left = [], collections.Counter()
     for w in out:
         lon, lat = degrees(*w["at"].T)
