@@ -137,7 +137,10 @@ nonisolated struct LandCut: Sendable {
         guard !here.isEmpty || !bare.isEmpty, let mesh = LandMesh(blob) else { return blob }
         var c = Cutter(mesh, rect, near: here.map(\.rect))
         guard !c.isEmpty || !bare.isEmpty else { return blob }
-        for cut in here { if let foot = cut.foot { c.level(cut, foot, rect, over: here.filter { $0.least != nil && $0.foot == nil && $0.rect.meets(cut.rect) }) } else { c.cut(cut, rect) } }
+        for cut in here where cut.foot == nil { c.cut(cut, rect) }
+        // (first what lies behind the walls: that may be before another one)
+        for cut in here { if let foot = cut.foot, foot.top != nil { c.level(cut, foot, rect, isBehind: true) } }
+        for cut in here { if let foot = cut.foot { c.level(cut, foot, rect, over: here.filter { $0.least != nil && $0.foot == nil && $0.rect.meets(cut.rect) }) } }
         for cut in here where !cut.mouth.isEmpty { c.open(cut, rect) }
         c.shade()
         c.wall()
@@ -406,30 +409,32 @@ private nonisolated struct Cutter {
         }
     }
 
-    /// Sets the land right before a wall. Two tiles find the same at the edge between them: what lies on that is asked for along it, where both have the same land.
+    /// Sets the land right before a wall, or right behind it. Two tiles find the same at the edge between them: what lies on that is asked for along it, where both have the same land.
     /// - Parameter over: what is raised near it stays: the earth over another front's tube, the ground of a landmark
-    mutating func level(_ c: LandCut, _ foot: LandCut.Foot, _ rect: MercatorRect, over: [LandCut]) {
+    mutating func level(_ c: LandCut, _ foot: LandCut.Foot, _ rect: MercatorRect, isBehind: Bool = false, over: [LandCut] = []) {
         let corner = SIMD2(rect.west, rect.north), size = SIMD2(rect.width, rect.height) / metre, a = (foot.from - corner) / metre, b = (foot.to - corner) / metre, out = foot.out / metre
-        let long = simd_length(b - a), way = (b - a) / long, head = foot.inside + LandCut.ramp, back = foot.top == nil ? head : LandCut.far
-        for (p, q) in [(a - out * foot.inside, b - out * foot.inside), (a - out * head, b - out * head), (a - out * back, a + out * LandCut.far), (b - out * back, b + out * LandCut.far)] {
+        let long = simd_length(b - a), way = (b - a) / long, head = foot.inside + LandCut.ramp, ends = isBehind ? (-LandCut.far, -head) : (-head, LandCut.far)
+        var lines: [(SIMD2<Double>, SIMD2<Double>)] = isBehind ? [] : [(a - out * foot.inside, b - out * foot.inside)]
+        lines += [(a - out * head, b - out * head), (a + out * ends.0, a + out * ends.1), (b + out * ends.0, b + out * ends.1)]
+        for (p, q) in lines {
             guard let (p, q) = Self.within(p, q, size), let i = insert(p), let j = insert(q) else { continue }
             draw(i, j)
         }
         let ring = c.inner.map { ($0 - corner) / metre }, held = over.map { (cut: $0, ring: $0.inner.map { ($0 - corner) / metre }) }
         let low = ring.reduce(ring[0]) { simd_min($0, $1) }, high = ring.reduce(ring[0]) { simd_max($0, $1) }
         look(low, high)
-        var some: [(i: Int, isBehind: Bool)] = []
+        var some: [Int] = []
         for n in near {
             for i in [Int(pieces[Int(n)].a), Int(pieces[Int(n)].b), Int(pieces[Int(n)].c)] where corners[i].seen != turn {
                 corners[i].seen = turn
                 let e = corners[i].at - a, before = simd_dot(e, out), along = simd_dot(e, way)
-                guard along > -Self.same, along < long + Self.same else { continue }
                 // (beside a gallery the step itself is seen: the tile's own points in it have to lie on it)
-                if before > (foot.inside < 0 ? -head + Self.same : -foot.inside - Self.same), before < LandCut.far { some.append((i, false)) } else if foot.top != nil, before < -head + Self.same, before > -LandCut.far { some.append((i, true)) }
+                let isIn = isBehind ? before < -head + Self.same && before > -LandCut.far : before > (foot.inside < 0 ? -head + Self.same : -foot.inside - Self.same) && before < LandCut.far
+                if isIn, along > -Self.same, along < long + Self.same { some.append(i) }
             }
         }
         // (first all are asked for, then all are changed: none is asked for where another has been)
-        let new: [(i: Int, height: Double, lean: SIMD2<Double>)] = some.compactMap { i, isBehind in
+        let new: [(i: Int, height: Double, lean: SIMD2<Double>)] = some.compactMap { i in
             let p = corners[i].at, out = isBehind ? -out : out, more = LandCut.far - simd_dot(p - a, out), along = simd_dot(p - a, way), step = LandCut.far - more + head
             let share = foot.fades > 0 ? max(0, min(1, (long - along) / foot.fades)) : foot.inside < 0 && step < LandCut.ramp - Self.same ? step / LandCut.ramp : 1
             let edge = edges(p)
@@ -454,7 +459,7 @@ private nonisolated struct Cutter {
         }
         for n in new { (corners[n.i].height, corners[n.i].lean, corners[n.i].wall, corners[n.i].isChanged) = (n.height, n.lean, 0, true) }
         // (a step before the wall's face is seen: beside a gallery)
-        guard foot.inside < 0 else { return }
+        guard foot.inside < 0, !isBehind else { return }
         faces.append(SIMD2(out.x, -out.y) * 0.97)
         look(low, high)
         for n in near {
