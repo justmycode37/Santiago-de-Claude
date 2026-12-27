@@ -58,7 +58,7 @@ final class GroundASTC: @unchecked Sendable {
         (self.pipeline, self.scratch) = (pipeline, scratch)
     }
 
-    /// Asynchronously compiles the ASTC 4×4 compute pipeline through `gpu.library(...)` off the main actor.
+    /// Asynchronously compiles the ASTC 4×4 compute pipeline through `gpu.library(...)` off the main actor, and tries it out.
     static func build(_ gpu: WorldGPU) async -> GroundASTC? {
         guard Self.isSupported(gpu.device) else { return nil }
         let key = ObjectIdentifier(gpu.device)
@@ -78,7 +78,9 @@ final class GroundASTC: @unchecked Sendable {
         d.storageMode = .private
         guard let scratch = gpu.device.makeTexture(descriptor: d) else { return nil }
         scratch.label = "GroundASTCScratch"
-        return GroundASTC(pipeline: pso, scratch: scratch)
+        let made = GroundASTC(pipeline: pso, scratch: scratch)
+        await made.tryOut(gpu.device)
+        return made
     }
 
     private struct Params {
@@ -102,38 +104,31 @@ final class GroundASTC: @unchecked Sendable {
         enc.endEncoding()
     }
 
-    private nonisolated struct WarmBox: @unchecked Sendable {
-        let device: any MTLDevice
-        let astc: GroundASTC
-        let target: any MTLTexture
-        let raw: any MTLBuffer
-        let encoded: any MTLBuffer
+    /// Runs one page through it, off the main thread: what Metal makes at the first use falls into no frame.
+    @concurrent private nonisolated func tryOut(_ device: any MTLDevice) async {
+        let n = GroundPages.full
+        guard let raw = device.makeBuffer(length: n * n * 4, options: .storageModePrivate), let encoded = device.makeBuffer(length: Self.pageBytes, options: .storageModePrivate),
+              let commands = device.makeCommandQueue()?.makeCommandBuffer(), let blit = commands.makeBlitCommandEncoder() else { return }
+        blit.copy(from: raw, sourceOffset: 0, sourceBytesPerRow: n * 4, sourceBytesPerImage: n * n * 4, sourceSize: MTLSize(width: n, height: n, depth: 1),
+                  to: scratch, destinationSlice: 0, destinationLevel: 0, destinationOrigin: MTLOrigin(x: 0, y: 0, z: 0))
+        blit.generateMipmaps(for: scratch)
+        blit.endEncoding()
+        encode(into: encoded, commands: commands)
+        await withCheckedContinuation { done in
+            commands.addCompletedHandler { _ in done.resume() }
+            commands.commit()
+        }
     }
 
-    /// Runs a single dummy 1-page blit → `generateMipmaps` → `astcEncode4x4` compute pass → ASTC array blit off the main thread during `build()`
-    /// so Metal's one-time mipmap/compute encoder initialization and ASTC texture array first-touch never spike Frame 1–4 `prepare()`.
-    @concurrent nonisolated static func warm(device: any MTLDevice, astc: GroundASTC, target: any MTLTexture, raw: any MTLBuffer, encoded: any MTLBuffer) async {
-        let box = WarmBox(device: device, astc: astc, target: target, raw: raw, encoded: encoded)
-        await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
-            guard let queue = box.device.makeCommandQueue(),
-                  let cmd = queue.makeCommandBuffer(),
-                  let blit1 = cmd.makeBlitCommandEncoder() else {
-                cont.resume()
-                return
-            }
-            let n = GroundPages.full
-            blit1.copy(from: box.raw, sourceOffset: 0, sourceBytesPerRow: n * 4, sourceBytesPerImage: n * n * 4,
-                       sourceSize: MTLSize(width: n, height: n, depth: 1),
-                       to: box.astc.scratch, destinationSlice: 0, destinationLevel: 0, destinationOrigin: MTLOrigin(x: 0, y: 0, z: 0))
-            blit1.generateMipmaps(for: box.astc.scratch)
-            blit1.endEncoding()
-            box.astc.encode(into: box.encoded, commands: cmd)
-            if let blit2 = cmd.makeBlitCommandEncoder() {
-                Self.blit(box.encoded, to: box.target, layer: 0, encoder: blit2)
-                blit2.endEncoding()
-            }
-            cmd.addCompletedHandler { _ in cont.resume() }
-            cmd.commit()
+    /// Writes something into the first of `texture`'s layers.
+    @concurrent nonisolated static func touch(_ texture: any MTLTexture, _ device: any MTLDevice) async {
+        guard let some = device.makeBuffer(length: pageBytes, options: .storageModePrivate), let commands = device.makeCommandQueue()?.makeCommandBuffer(),
+              let e = commands.makeBlitCommandEncoder() else { return }
+        blit(some, to: texture, layer: 0, encoder: e)
+        e.endEncoding()
+        await withCheckedContinuation { done in
+            commands.addCompletedHandler { _ in done.resume() }
+            commands.commit()
         }
     }
 

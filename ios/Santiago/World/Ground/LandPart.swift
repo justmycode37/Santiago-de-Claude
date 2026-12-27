@@ -40,6 +40,8 @@ final class LandPart: WorldPart, WorldGround {
     var path: [(x: Double, y: Double, sea: Double)] { get { tree.path } set { tree.path = newValue } }
 
     private weak var gpu: WorldGPU?
+    private var encoding: Task<Void, Never>?
+    deinit { encoding?.cancel() }
 
     /// - Parameter pictures: bytes for the ground's pictures: 64 MB on phones with 6 GB or more (they say a little less), 48 on others
     init(pictures: Int = ProcessInfo.processInfo.physicalMemory > 5_300_000_000 ? 64 << 20 : 48 << 20) { picture = GroundPicture(memory: pictures) }
@@ -103,13 +105,13 @@ final class LandPart: WorldPart, WorldGround {
         async let landWarm: () = LandOverview.warm()
         async let gpuVersion = LandStore.resolvedGPUVersion()
         async let styleHashes = GroundMaker.resolvedStyleHashes()
-        async let astc = GroundASTC.build(gpu)
+        try picture.begin(gpu)
+        // (not waited for: `GroundPicture.getEncoder`)
+        encoding = Task { [picture] in await picture.getEncoder(gpu) }
         async let landPipeline = gpu.pipeline(try await gpu.library(GroundShader.source + LandShader.source), "landVertex", "landFragment")
-        try picture.build(gpu, astc: await astc)
-        // (beside the pipeline, which takes longer: the start does not wait for it)
-        async let warmed: () = picture.warmASTC(gpu)
+        async let touched: () = picture.touch(gpu)
         pipeline = try await landPipeline
-        await warmed
+        await touched
         _ = await (indexWarm, groundWarm, landWarm)
         landGPUVersion = await gpuVersion
         picture.configure(styleHashes: await styleHashes)

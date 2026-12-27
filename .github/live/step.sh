@@ -45,11 +45,12 @@ leaps() { # name tree
 ) & flat=$!
 ios/scripts/test-logic.sh --filter 'GroundPagesTests|FlatSightTests|TrafficTests|StationTests|LandTests|LandAroundTests|WorldLoadTests|WorldRestTests' > "$OUT/$N-green.txt" 2>&1; say "with the cures: $(log "$OUT/$N-green.txt") $(log "$(raw ios)")"
 (
-  A=ios/Santiago/World/Model/LandAround.swift; P=ios/Santiago/World/Stations/StationPart.swift; new='onAQuickNetworkTheOwnGround|whatWasAskedForBesideThePictureStays|theLandOfAStopIsGoneThroughOnce|whereTwoStationsHaveATrack'
+  A=ios/Santiago/World/Model/LandAround.swift; P=ios/Santiago/World/Stations/StationPart.swift; new='theLandDoesNotWaitForWhatCompresses|onAQuickNetworkTheOwnGround|whatWasAskedForBesideThePictureStays|theLandOfAStopIsGoneThroughOnce|whereTwoStationsHaveATrack'
   cp .github/live/LandAround.old $A; sed -i '' 's/else { early\[i\] = land.news; continue }/else { continue }/; s/isSeen ? off(r.place) : 0/0/' $P; sed -i '' '/if turn != .ground, isQuick() { turn = .ground }/d' ios/Santiago/World/Model/WorldEntry.swift
+  sed -i '' 's/^        pipeline = try await landPipeline$/        await encoding?.value; pipeline = try await landPipeline/' ios/Santiago/World/Ground/LandPart.swift
   ios/scripts/test-logic.sh --filter "$new" > "$OUT/$N-red.txt" 2>&1; say "as it was: $(log "$OUT/$N-red.txt")"
   # a store that is full, as it was; and a station by its own middle always, as in version 15
-  cp /tmp/v/clean/$P $P; cp /tmp/v/clean/ios/Santiago/World/Model/WorldEntry.swift ios/Santiago/World/Model/WorldEntry.swift; sed -i '' 's/isSeen ? off(r.place) : 0/off(r.place)/' $P
+  cp /tmp/v/clean/$P $P; cp /tmp/v/clean/ios/Santiago/World/Model/WorldEntry.swift ios/Santiago/World/Model/WorldEntry.swift; cp /tmp/v/clean/ios/Santiago/World/Ground/LandPart.swift ios/Santiago/World/Ground/LandPart.swift; sed -i '' 's/isSeen ? off(r.place) : 0/off(r.place)/' $P
   cp /tmp/v/TightTests.keep ios/SantiagoTests/TightTests.swift; ios/scripts/test-logic.sh --filter 'TightTests|whereTwoStationsHaveATrack' > "$OUT/$N-tight.txt" 2>&1; say "full, dc44d2e74, and a station by its middle: $(log "$(raw ios)")"
   cp /tmp/v/clean/$A $A; cp /tmp/v/clean/$P $P; ios/scripts/test-logic.sh --filter TightTests > "$OUT/$N-tight.txt" 2>&1; say "full, cured: $(log "$(raw ios)")"
 ) & tests=$!

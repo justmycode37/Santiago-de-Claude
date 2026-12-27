@@ -16,10 +16,11 @@ final class GroundPicture {
     private(set) var pages: GroundPages
     private var texture: (any MTLTexture)?
     private var views: [any MTLTexture] = []
+    /// What compresses fresh pages; those from the disk are compressed already (`getEncoder`).
     private var astc: GroundASTC?
     private let maker = GroundMaker()
     /// Whether this GPU uses 4×4 ASTC compressed ground pages (4× larger VRAM pool, pre-mipped warm blits).
-    var isASTC: Bool { astc != nil }
+    private(set) var isASTC = false
     private var offset = 0
     /// What the pages show; nil: nothing yet.
     private var kind: GroundMaker.Kind?
@@ -64,20 +65,39 @@ final class GroundPicture {
     }
 
     func build(_ gpu: WorldGPU) async throws {
-        try build(gpu, astc: await GroundASTC.build(gpu))
+        try begin(gpu)
         // (a picture proves nothing about the encoder where the graphics chip cannot read its pages)
         Logger(subsystem: "app.omniroute.santiago", category: "World").notice("GROUND \(self.isASTC ? "ASTC" : "BGRA", privacy: .public), \(self.pages.layers.count) pages")
-        await warmASTC(gpu)
+        await getEncoder(gpu)
     }
 
-    /// Runs a 1-page dummy mipmap + ASTC encode + array blit off the main thread during `build()` so no rendered frame pays Metal's first-use cost.
-    func warmASTC(_ gpu: WorldGPU) async {
-        guard let astc, let texture, let pair = maker.warmPair else { return }
-        await GroundASTC.warm(device: gpu.device, astc: astc, target: texture, raw: pair.raw, encoded: pair.encoded)
+    /// What compresses the pages. Made for the first time it takes longer than all else the land needs, and the first page is drawn much later: the land does not wait for it, only pages do.
+    func getEncoder(_ gpu: WorldGPU) async {
+        guard isASTC, astc == nil else { return }
+        let made = await makeEncoder(gpu)
+        guard !Task.isCancelled else { return }
+        (astc, awaitsEncoder) = (made, false)
+        // (it cannot be had: the pages stay as they are drawn, and what was begun counts for nothing)
+        if made == nil {
+            for c in coming { pages.leave(c.key) }
+            coming.removeAll(keepingCapacity: true)
+            maker.startsOver()
+            (kind, known) = (nil, nil)
+            try? begin(gpu, isCompressed: false)
+        }
+    }
+    /// (another one for the tests)
+    var makeEncoder: (WorldGPU) async -> GroundASTC? = { await GroundASTC.build($0) }
+    private(set) var awaitsEncoder = false
+
+    /// The chip takes hold of all that memory when it is first used: so that this falls into no frame. (Before the first page is there: it writes where one may lie.)
+    func touch(_ gpu: WorldGPU) async {
+        if isASTC, let texture { await GroundASTC.touch(texture, gpu.device) }
     }
 
-    func build(_ gpu: WorldGPU, astc encoder: GroundASTC?) throws {
-        if let encoder {
+    /// Room for the pages, and what they are made in.
+    func begin(_ gpu: WorldGPU, isCompressed: Bool = true) throws {
+        if isCompressed, GroundASTC.isSupported(gpu.device) {
             let astcPages = GroundPages(count: memory / GroundPages.astcBytes)
             let d = MTLTextureDescriptor()
             d.textureType = .type2DArray
@@ -88,13 +108,14 @@ final class GroundPicture {
             if let t = gpu.device.makeTexture(descriptor: d), maker.build(gpu, astc: true) {
                 t.label = "GroundASTC"
                 pages = astcPages
-                astc = encoder
+                (isASTC, awaitsEncoder) = (true, true)
                 views = []
                 texture = t
                 return
             }
         }
-        astc = nil
+        (isASTC, awaitsEncoder) = (false, false)
+        pages = GroundPages(count: memory / GroundPages.bytes)
         let d = MTLTextureDescriptor()
         d.textureType = .type2DArray
         d.pixelFormat = .bgra8Unorm
@@ -218,7 +239,11 @@ final class GroundPicture {
         }
         // (each layer is taken before the table is written, so this frame never reads a layer while it is being copied)
         maker.collectReady(pages.wishes, into: &readyKeys)
-        let isWarmASTCBatch = astc != nil && !readyKeys.isEmpty && readyKeys.allSatisfy { maker.isReadyPrecompressed($0) }
+        if awaitsEncoder, !readyKeys.isEmpty {
+            readyKeys.removeAll { !maker.isReadyPrecompressed($0) }
+            world.soon(0.03)
+        }
+        let isWarmASTCBatch = isASTC && !readyKeys.isEmpty && readyKeys.allSatisfy { maker.isReadyPrecompressed($0) }
         let isTestBudgetLift = copyPrepBudget >= 0.05
         let cap: Int
         if let fixed = fixedBatchLimit {
@@ -230,7 +255,7 @@ final class GroundPicture {
         } else if !world.isSeen {
             // While the 3D world is still hidden (`blend == 0`), burst up to 6 pages per frame (bounded by `hiddenEncodeBudget = 4 ms` in `before()`).
             cap = batchLimit < Self.startBatch ? batchLimit : (world.quality.isLight ? Self.startBatch : Self.maxBatch)
-        } else if astc != nil, !isTestBudgetLift {
+        } else if isASTC, !isTestBudgetLift {
             cap = world.quality.isLight ? min(batchLimit, Self.minBatch) : min(batchLimit, Self.astcFreshMaxBatch)
         } else {
             cap = world.quality.isLight ? min(batchLimit, Self.startBatch) : batchLimit
@@ -267,7 +292,7 @@ final class GroundPicture {
         let baseBudget = hidden ? hiddenEncodeBudget : encodeBudget
         let budget = copyPrepBudget >= 0.05 ? max(baseBudget, copyPrepBudget) : baseBudget
         var copied = 0
-        if let astc {
+        if isASTC {
             var fresh: [(key: TileKey, layer: Int)] = []
             var precompressed: [(key: TileKey, layer: Int)] = []
             for (key, layer) in coming {
@@ -275,7 +300,7 @@ final class GroundPicture {
             }
             var pendingSaves: [(key: TileKey, buffer: GroundMaker.SendableBuffer, shelf: TileShelf, turn: Int)] = []
             for item in fresh {
-                if copied > 0, CACurrentMediaTime() - beforeStart >= budget {
+                guard let astc, copied == 0 || CACurrentMediaTime() - beforeStart < budget else {
                     pages.leave(item.key)
                     continue
                 }

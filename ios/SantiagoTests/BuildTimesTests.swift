@@ -19,9 +19,9 @@ import Testing
         try await took("land library") { _ = try await gpu.library(land) }
         try await took("land pipeline") { _ = try await gpu.pipeline(try await gpu.library(land), "landVertex", "landFragment") }
         try await took("encoder library") { _ = try await gpu.library(GroundASTC.shaderSource) }
-        try await took("encoder pipeline") { encoder = await GroundASTC.build(gpu) }
-        try await took("pages and buffers") { try p.build(gpu, astc: encoder) }
-        try await took("trial pass") { await p.warmASTC(gpu) }
+        try await took("encoder pipeline and trial") { encoder = await GroundASTC.build(gpu) }
+        try await took("pages and buffers") { try p.begin(gpu) }
+        try await took("touch") { await p.touch(gpu) }
         try await took("ground overview") { await GroundOverview.warm() }
         try await took("land overview") { await LandOverview.warm() }
         try await took("index") { await WorldIndex.app?.warm() }
