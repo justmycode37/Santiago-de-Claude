@@ -10,17 +10,18 @@ nonisolated(unsafe) var made: BridgeIndex?
 print("the index is made in", (0..<5).map { _ in clock.measure { made = BridgeIndex(file) } }.min()!)
 let index = made!
 let gaps = try! String(contentsOfFile: "data/gaps.txt", encoding: .utf8).split(separator: "\n").map { l in let w = l.split(separator: " "); return Gap(piece: Int(w[0])!, end: Int(w[1])!, off: Double(w[2])!, isShort: w[3] == "1") }
-/// The land: at an end so high as it is there, as far as that is the nearest one.
+/// The land: at an end and behind it so high as it is there, as far as that is the nearest one.
 nonisolated struct Land: Sendable {
     static let n = 2_700_000.0
-    var grid: [SIMD2<Int32>: [(p: SIMD2<Double>, z: Double)]] = [:]
+    var grid: [SIMD2<Int32>: [(p: SIMD2<Double>, z: Double, out: SIMD2<Double>)]] = [:]
     init(_ file: BridgeFile, _ gaps: [Gap]) {
         for g in gaps { let r = file.pieces[g.piece].points, q = file.points[g.end == 0 ? r.lowerBound : r.upperBound - 1], c = BridgeFile.place(q), p = SIMD2(LocalFrame.x(c.longitude), LocalFrame.y(c.latitude)) * Self.n
-            grid[SIMD2(Int32(p.x), Int32(p.y)), default: []].append((p, Double(q.z) / 100 + g.off - 0.06)) }
+            let b = BridgeFile.place(file.points[g.end == 0 ? r.lowerBound + 1 : r.upperBound - 2]), v = p - SIMD2(LocalFrame.x(b.longitude), LocalFrame.y(b.latitude)) * Self.n
+            grid[SIMD2(Int32(p.x), Int32(p.y)), default: []].append((p, Double(q.z) / 100 + g.off - 0.06, simd_length(v) > 0 ? v / simd_length(v) : v)) }
     }
     func at(_ x: Double, _ y: Double) -> Double? {
         let p = SIMD2(x, y) * Self.n, k = SIMD2(Int32(p.x), Int32(p.y)); var best: Double?, far = 0.6
-        for i in Int32(-1)...1 { for j in Int32(-1)...1 { for o in grid[SIMD2(k.x + i, k.y + j)] ?? [] { let d = simd_distance(o.p, p); if d < far { (best, far) = (o.z, d) } } } }
+        for i in Int32(-1)...1 { for j in Int32(-1)...1 { for o in grid[SIMD2(k.x + i, k.y + j)] ?? [] { let d = simd_distance(o.p, p); if d < far, simd_dot(p - o.p, o.out) > -0.05 { (best, far) = (o.z, d) } } } }
         return best
     }
 }

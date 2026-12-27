@@ -205,6 +205,21 @@ struct BridgeTests {
         #expect(isForked ? steepest > 0.25 : steepest < 0.17, "\(steepest) m in a metre")
     }
 
+    /// A short bridge that the survey cuts in two comes to the land at both ends over half of the whole, not of each part.
+    @Test func aShortBridgeInTwoPartsComesToTheLandOverItsWholeLength() throws {
+        var pieces = [Self.road([SIMD3(0, 0, 540.5), SIMD3(8, 0, 540.5)], 2, id: 1), Self.road([SIMD3(8, 0, 540.5), SIMD3(11, 0, 540.5)], 1, id: 2)]
+        pieces[1].structure = 7
+        let i = try Self.index(pieces), land = { (p: SIMD2<Double>) -> Double in p.x < 1 ? 540.9 : p.x > 10 ? 539.8 : 537 }, drawn = Self.tops(try Self.mesh(i, isLong: false, land))
+        var tops: [Double] = [], steepest = 0.0
+        for x in stride(from: 0.4, through: 10.7, by: 0.3) {
+            let p = Self.frame.place(SIMD2(x, 0)), s = try #require(i.on(.roads, at: p, toward: SIMD2(1, 0))), h = i.height(s, at: p) { land(Self.frame.metres($0)) }, top = try #require(drawn(x, 0.01).max())
+            if x > 1 { #expect(abs(top - h) < 0.12, "at \(x): drawn \(top), driven \(h)") }
+            if tops.count > 2 { steepest = max(steepest, abs(top - tops[tops.count - 3]) / 0.9) }
+            tops.append(top)
+        }
+        #expect(steepest < 0.24, "\(steepest) m in a metre")
+    }
+
     /// A bank higher than the deck covers its end: the road does not leap up before it, and what drives there is on the bank.
     @Test func aBankCoversAnEnd() throws {
         let i = try Self.index([Self.across]), land = { (p: SIMD2<Double>) in Self.valley(p) + (p.x > 0 ? 1.9 : 0) }

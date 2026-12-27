@@ -393,11 +393,7 @@ nonisolated struct BridgeIndex: Sendable {
         }
         near = Near(low, high)
         ids.sort { $0.id < $1.id }
-        chains = BridgeChain.all(file) { last, before, at in
-            var isFree = true
-            each(at: BridgeFile.place(at)) { s in if s.piece != last, s.piece != before, abs(s.height - Double(at.z) / 100) < 1.2 { isFree = false } }
-            return isFree
-        }
+        chains = BridgeChain.all(self)
         led = BridgeJoints.led(self)
         for i in led.keys.sorted() {
             var a = SIMD2<Int32>(repeating: .max), b = SIMD2<Int32>(repeating: .min), wide: Int32 = 0
@@ -472,7 +468,7 @@ nonisolated struct BridgeIndex: Sendable {
             guard at.x >= low[i].x, at.y >= low[i].y, at.x <= high[i].x, at.y <= high[i].y, !asDrawn || led[i] == nil else { continue }
             let piece = file.pieces[i], n = Self.nearest(file.points, piece.points, q, m, toward, far)
             guard n.away <= Double(piece.width) / 2 + room else { continue }
-            let to = toLand(i, n.here, n.length)
+            let to = toLand(i, n.here, n.length - n.here, n.length)
             body(Spot(piece: i, height: n.height, beside: n.away, toLand: to.far, along: n.along, last: to.last, end: to.end, length: to.length, right: n.right))
         }
         for i in lanes {
@@ -480,21 +476,23 @@ nonisolated struct BridgeIndex: Sendable {
             let piece = file.pieces[i], n = Self.nearest(l.points, l.points.indices, q, m, toward, far)
             let a = SIMD2<Double>(l.sides[n.from]), s = (a + (SIMD2<Double>(l.sides[min(n.from + 1, l.sides.count - 1)]) - a) * n.part) / 100
             guard n.away <= max(s.x, s.y) + room else { continue }
-            let first = piece.goesOn.first ? .infinity : n.here, last = piece.goesOn.last ? .infinity : n.length - n.here
-            body(Spot(piece: i, height: n.height, beside: n.away, toLand: min(first, last), along: n.along, last: i, end: first <= last ? 0 : 1, length: l.length, right: n.right,
+            let to = toLand(i, n.here, n.length - n.here, l.length)
+            body(Spot(piece: i, height: n.height, beside: n.away, toLand: to.far, along: n.along, last: to.last, end: to.end, length: to.length, right: n.right,
                       sides: n.isBack ? SIMD2(s.y, s.x) : s, isLane: n.here < l.lanes.x || n.length - n.here < l.lanes.y))
         }
     }
 
-    /// Metres to the nearer end at which a piece, or the short one that goes on from it, comes to the land, so many metres along it; and which end that is.
-    private func toLand(_ i: Int, _ here: Double, _ length: Double) -> (far: Double, last: Int, end: Int, length: Double) {
+    /// Metres to the nearer end at which a piece, or the short one that goes on from it, comes to the land, and which end that is.
+    /// - Parameters: metres from its first end and to its last one, and how long it is
+    private func toLand(_ i: Int, _ here: Double, _ beyond: Double, _ length: Double) -> (far: Double, last: Int, end: Int, length: Double) {
         let p = file.pieces[i]
         func to(_ e: Int, _ s: Double, isOn: Bool) -> (far: Double, last: Int, end: Int, length: Double) {
             guard let c = chains[i * 2 + e] else { return (isOn ? .infinity : s, i, e, length) }
             return (c.far + s, c.last, c.end, c.length)
         }
-        let a = to(0, here, isOn: p.goesOn.first), b = to(1, length - here, isOn: p.goesOn.last)
-        return a.far <= b.far ? a : b
+        // (the one in whose half it is)
+        let a = to(0, here, isOn: p.goesOn.first), b = to(1, beyond, isOn: p.goesOn.last)
+        return a.far * b.length <= b.far * a.length ? a : b
     }
 
     /// The slip roads that run out beside a carriageway and reach into a box as they are drawn, given by two of its corners.

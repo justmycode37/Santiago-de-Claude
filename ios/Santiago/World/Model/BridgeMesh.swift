@@ -86,7 +86,7 @@ nonisolated struct BridgeMesh {
     /// Where the triangles go that are made now.
     var layer = Layer.solid
     /// What a landmark stands for, or may.
-    var modelled: Set<UInt32> = []
+    private(set) var modelled: Set<UInt32> = []
     /// The decks that others have beside them (`runs`), by piece.
     var others: [Int: Beside] = [:]
     /// What is drawn over the land so far, of these bodies and pieces.
