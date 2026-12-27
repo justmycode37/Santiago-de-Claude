@@ -74,7 +74,7 @@ struct TripWall: View {
         let words = TripNowWords.own(destination: TripSample.last), isDark = scheme == .dark
         VStack(spacing: 8) {
             ForEach(TripSample.all.dropFirst(page * 5).prefix(5), id: \.name) { s in
-                TripCard(now: s.now, words: words, isStale: s.isStale)
+                TripLockCard(now: s.now, words: words, isStale: s.isStale)
                     .background(s.now.ground(isDimmed: false, isFullscreen: false), in: RoundedRectangle(cornerRadius: 28, style: .continuous))
             }
         }

@@ -39,7 +39,7 @@ private struct TripBanner: View {
 
     var body: some View {
         Group {
-            if family == .small { TripSmallCard(now: now, words: words, isStale: isStale) } else { TripCard(now: now, words: words, isStale: isStale, isFullscreen: isFullscreen) }
+            if family == .small { TripSmallCard(now: now, words: words, isStale: isStale) } else { TripLockCard(now: now, words: words, isStale: isStale, isFullscreen: isFullscreen) }
         }
         .activityBackgroundTint(now.ground(isDimmed: isDimmed, isFullscreen: isFullscreen))
         .activitySystemActionForegroundColor(now.isNow == true || isDimmed ? .white : Palette.ink)

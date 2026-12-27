@@ -33,7 +33,7 @@ extension TripNow {
 // MARK: - The Lock Screen
 
 /// The card on the Lock Screen and in StandBy (at most 160 points high).
-struct TripCard: View {
+struct TripLockCard: View {
     let now: TripNow
     let words: TripNowWords
     let isStale: Bool
@@ -89,7 +89,7 @@ struct TripSmallCard: View {
     @ViewBuilder private func what(_ ink: TripInk) -> some View {
         if now.sign != nil, let badge = now.badge, !now.isAhead {
             HStack(spacing: 6) {
-                LineMark(badge: badge)
+                TripBadge(badge: badge)
                 if let t = now.untilText { Text(verbatim: t).monospacedDigit().foregroundStyle(ink.quiet) }
                 if let late = now.untilLate { Text(verbatim: late).monospacedDigit().fontWeight(.semibold).foregroundStyle(ink.alert) }
             }
@@ -124,7 +124,7 @@ struct TripIslandSign: View {
     var body: some View {
         if let sign = now.sign {
             // ("41/42" fits alone too, smaller)
-            PlatformSign(sign: sign, size: !isMinimal ? 18 : sign.count > 2 ? 11 : 17, isOutline: now.isAhead)
+            TripSign(sign: sign, size: !isMinimal ? 18 : sign.count > 2 ? 11 : 17, isOutline: now.isAhead)
         } else {
             let isNow = now.isNow == true && !now.isAhead
             Image(systemName: now.symbol).font(.system(size: isNow ? 13 : 15, weight: .semibold)).foregroundStyle(isNow ? Palette.onAccent : now.tone == .trouble ? Palette.alert : Palette.accentInk)
@@ -265,10 +265,10 @@ struct TripWhere: View {
                 ForEach([1, 0.8], id: \.self) { k in
                     HStack(spacing: size * 0.27) {
                         Text(verbatim: now.place ?? "").font(.system(size: size * k, weight: .bold)).foregroundStyle(ink.ink).fixedSize()
-                        PlatformSign(sign: sign, size: size, isOutline: now.isAhead)
+                        TripSign(sign: sign, size: size, isOutline: now.isAhead)
                     }
                 }
-                PlatformSign(sign: sign, size: size, isOutline: now.isAhead)
+                TripSign(sign: sign, size: size, isOutline: now.isAhead)
             }
         } else {
             // A long name gets smaller, then it has two lines: it is never cut.
@@ -283,7 +283,7 @@ struct TripWhere: View {
 }
 
 /// The platform's number as it hangs over the platform.
-struct PlatformSign: View {
+struct TripSign: View {
     let sign: String
     let size: CGFloat
     /// One of a step to come.
@@ -359,11 +359,11 @@ struct TripWith: View {
     var body: some View {
         HStack(spacing: 7) {
             if isStale, now.asOfText == nil { said(words.stale, symbol: "clock.arrow.circlepath") } else if let warning = now.warning {
-                if let badge = now.badge { LineMark(badge: badge) }
+                if let badge = now.badge { TripBadge(badge: badge) }
                 warns(warning).minimumScaleFactor(0.7)
             } else {
                 if now.isThen == true, let then = words.then { Text(verbatim: then).foregroundStyle(ink.quiet).fixedSize() }
-                if let badge = now.badge { LineMark(badge: badge) } else if now.isThen == true { Image(systemName: "figure.walk").font(.footnote.weight(.semibold)).foregroundStyle(ink.quiet) }
+                if let badge = now.badge { TripBadge(badge: badge) } else if now.isThen == true { Image(systemName: "figure.walk").font(.footnote.weight(.semibold)).foregroundStyle(ink.quiet) }
                 if let detail = now.detail { said(detail) }
             }
             Spacer(minLength: 0)
@@ -420,7 +420,7 @@ private struct TripTrouble: View {
                 let badge = now.badge.flatMap { now.title.contains($0.label) ? nil : $0 }
                 if now.detail != nil || badge != nil {
                     HStack(spacing: 7) {
-                        if let badge { LineMark(badge: badge) }
+                        if let badge { TripBadge(badge: badge) }
                         if let detail = now.detail { Text(verbatim: words.line(detail)).foregroundStyle(Palette.small).lineLimit(1).minimumScaleFactor(0.8) }
                     }
                     .font(.callout)
@@ -516,7 +516,7 @@ struct TripLineMark: View {
 }
 
 /// A line's badge, as `LineBadge` in the app.
-struct LineMark: View {
+struct TripBadge: View {
     let badge: TripNow.Badge
     var isCompact = false
 
