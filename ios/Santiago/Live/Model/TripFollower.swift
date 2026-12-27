@@ -44,6 +44,8 @@ nonisolated enum TrackTuning {
     static let atStopKm = 0.05
     /// Well along a ride: on board.
     static let boardedKm = 0.3
+    /// How late they may be at a stop they walk to, and still get on (s): nobody walks to the second.
+    static let catchS = 60.0
     /// No fix for this long on board (a tunnel): the traveller goes on with the vehicle.
     static let rideStaleMs = 15_000.0
     /// A ride rolls with you: this fast (m/s) for this long (ms) of the last `windowMs`, by fixes this good (coarser ones where the
@@ -82,9 +84,9 @@ nonisolated struct TripFollower: Sendable {
     private(set) var arrivedForGood = false
     /// The rides a position has shown them on.
     private(set) var riding: Set<Int> = []
-    /// The last position good enough to tell had them off the way, or where their ride has left without them: a coarser one since does not put them
-    /// on board (`aboard`).
-    private(set) var isOffForSure = false
+    /// The last position good enough to tell, where it had them off the way or where their ride has left without them (`mayRide`). Only here, never kept
+    /// on the device.
+    private(set) var strayed: LiveFix?
 
     // MARK: The position
 
@@ -241,7 +243,7 @@ nonisolated struct TripFollower: Sendable {
         track = TrackState(snap: s, version: version, offCount: offCount, offAt: offAt ?? (wasOff ? was!.offAt : nil), off: off, backCount: back, onRoute: onRoute, lastOn: lastOn,
                            aside: arrival?.snap == nil || s.d <= 30 ? 0 : s.d)
         if off {
-            if fresh, rawAcc <= T.offAcc { isOffForSure = true }
+            if fresh, rawAcc <= T.offAcc { strayed = seen }
             if fresh { self.seen(from: lastOn?.i ?? 0, now: now) }
             return
         }
@@ -261,7 +263,7 @@ nonisolated struct TripFollower: Sendable {
             if there { arrivedForGood = true }
         }
         track!.missed = track!.arrived ? nil : missedRide(track!, now: now)
-        if rawAcc <= T.offAcc { if track!.missed != nil { isOffForSure = true } else if fresh { isOffForSure = false } }
+        if rawAcc <= T.offAcc { if track!.missed != nil { strayed = seen } else if fresh { strayed = nil } }
     }
 
     /// Metres to the platform of the ride ahead, from the end of the walk to it: waiting further along it is not off the route.

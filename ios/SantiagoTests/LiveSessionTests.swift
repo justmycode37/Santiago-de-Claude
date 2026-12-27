@@ -1035,6 +1035,27 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertEqual(asked.from.pos.coordinate.longitude, Town.at(20_000, 0).longitude, accuracy: 0.001)
     }
 
+    /// The train has left without them, and then there is no position good enough: "Replan" and another stop both go on from where one last had them,
+    /// not from that train and not from the last rough guess.
+    func testLeftBehindWithoutAPositionItGoesOnFromWhereTheyWere() async throws {
+        defer { AppClock.shared.stop() }
+        for another in [{ self.tracking.replan() }, { self.tracking.changeVias([self.rosengarten], behind: 0) }] {
+            try await underWay(in: -3)
+            for s in 0..<4 {
+                app.location.onFix?(CLLocation(coordinate: Town.at(0, 900), altitude: 0, horizontalAccuracy: 5, verticalAccuracy: 5, timestamp: AppClock.now.addingTimeInterval(Double(s) - 4)))
+            }
+            XCTAssertEqual(tracking.follower?.track?.off, true)
+            AppClock.shared.start(at: AppClock.now.addingTimeInterval(120))
+            app.location.pretend(CLLocation(coordinate: Town.at(5000, 5000), altitude: 0, horizontalAccuracy: 2000, verticalAccuracy: -1, timestamp: AppClock.now))
+            another()
+            await until("it is planned") { !tracking.isReplanning }
+            let asked = try XCTUnwrap(Wire.plans.last)
+            XCTAssertEqual(asked.onboard.tripID, "")
+            XCTAssertEqual(asked.from.pos.coordinate.latitude, Town.at(0, 900).latitude, accuracy: 0.0001)
+            XCTAssertEqual(asked.from.pos.coordinate.longitude, Town.at(0, 900).longitude, accuracy: 0.0001)
+        }
+    }
+
     /// Without a position, at the stop that is the destination: from there to there nothing can be planned.
     func testAtTheDestinationThePageStaysToo() async throws {
         try await underWay(in: -31)

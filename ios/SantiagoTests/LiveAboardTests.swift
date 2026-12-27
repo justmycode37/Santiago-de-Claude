@@ -104,6 +104,88 @@ final class LiveAboardTests: XCTestCase {
         XCTAssertNil(m.f.ridesOn(now: m.now))
     }
 
+    /// Where another way begins, metres east and north of the start.
+    private func again(_ m: Traveller) -> [Double]? {
+        m.f.startAgain(now: m.now).map { s in let p = s.from.coordinate, o = T.at(0, 0), e = T.at(100, 0), n = T.at(0, 100)
+            return [((p.longitude - o.longitude) / (e.longitude - o.longitude) * 100).rounded(), ((p.latitude - o.latitude) / (n.latitude - o.latitude) * 100).rounded()] }
+    }
+
+    /// The bus has left without them, or they have got off it early, and then there is no position at all: by the live times they would be on it still, and
+    /// after its end where it went to.
+    func testWithoutAPositionTheyAreOnNoBusThatWentWithoutThem() {
+        var waiting = traveller()
+        for k in 0...30 { waiting.fix(400 * Double(k) / 30, 0, t0 + 10 * Double(k)) }
+        waiting.fix(400, -100, dep - 5)
+        waiting.now = dep + 100
+        waiting.live(state: .observed, observed: 1)
+        waiting.fix(400, -100, dep + 100)
+        XCTAssertNotNil(waiting.f.track?.missed)
+        var away = traveller()
+        for k in 0...30 { away.fix(400 * Double(k) / 30, 0, t0 + 10 * Double(k)) }
+        for k in 1...12 { away.fix(400 + 50 * Double(k), 0, dep + 10 * Double(k)) }
+        var early = board(250)
+        for k in 1...8 { early.fix(400 + 50 * Double(k), -350, dep + 50 + 10 * Double(k)) }
+        for (m, place) in [(waiting, [400.0, -100]), (away, [1000, 0]), (early, [800, -350])] {
+            var m = m
+            XCTAssertNil(m.f.startAgain(now: m.now), "GPS says where they are")
+            m.wait(until: dep + 235)
+            XCTAssertFalse(m.f.hasPosition(now: m.now))
+            XCTAssertNil(m.f.aboard(now: m.now), "\(place)")
+            for t in [dep + 235, dep + 700] {
+                m.wait(until: t)
+                XCTAssertNil(m.f.gotOff(now: t), "\(place)")
+                XCTAssertEqual(again(m), place)
+                XCTAssertEqual(m.f.startAgain(now: t)?.isByPosition, true)
+            }
+        }
+    }
+
+    /// Off the way before the bus has left, and then no position: into an underground station, say. On it by its live times, where they can have walked to it.
+    private func offBefore(_ e: Double, _ n: Double, at last: Double) -> Traveller {
+        var m = traveller()
+        for k in 0...10 { m.fix(400 * Double(k) / 30, 0, t0 + 10 * Double(k)) }
+        for k in (0..<4).reversed() { m.fix(e, n, last - 10 * Double(k)) }
+        XCTAssertEqual(m.f.track?.off, true)
+        return m
+    }
+    func testOffTheWayTheyMayStillHaveBoardedALaterBus() {
+        // (283 m from the stop, 1.3 m/s)
+        var m = offBefore(600, 100, at: dep - 180)
+        m.wait(until: dep + 60)
+        XCTAssertEqual(seqs(m), [1, 2])
+        m.wait(until: dep + 700)
+        XCTAssertEqual(m.f.startAgain(now: m.now)?.from.title, "Ostring", "and got off it there")
+        XCTAssertEqual(m.f.startAgain(now: m.now)?.isByPosition, false)
+        m = offBefore(600, 100, at: dep - 180)
+        m.f.options.plan.walkSpeed = 0.6
+        m.wait(until: dep + 60)
+        XCTAssertNil(seqs(m), "not at their pace")
+        XCTAssertEqual(again(m), [600, 100])
+        // (a little room: they would be there 40 s after it has left, or 80 s)
+        for (before, isOn) in [(170.0, true), (130, false)] {
+            m = offBefore(600, 100, at: dep - before)
+            m.wait(until: dep + 60)
+            XCTAssertEqual(seqs(m) != nil, isOn, "\(before) s")
+        }
+        m = offBefore(1600, 100, at: dep - 180)
+        m.wait(until: dep + 60)
+        XCTAssertNil(seqs(m), "too far")
+    }
+
+    /// It is late: by its timetable it had left when they were seen, by its live times it had not.
+    func testABusThatIsLateHasNotLeftYet() {
+        var m = offBefore(600, 100, at: dep + 20)
+        XCTAssertNil(m.f.startAgain(now: m.now))
+        var late = m
+        late.live { t in for k in t.calls.indices { if k > 0 { t.calls[k].arr += 240 }; t.calls[k].dep += 240 } }
+        late.f.trip.applyLiveTimes(now: late.now)
+        for (f, on) in [(m, false), (late, true)] {
+            m = f
+            m.wait(until: dep + 280)
+            XCTAssertEqual(seqs(m) != nil, on)
+        }
+    }
+
     /// Below ground from the start: nothing ever said that they are not on it.
     func testOnTheBusWithCoarsePositionsAlone() {
         var m = traveller()

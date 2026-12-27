@@ -706,7 +706,9 @@ final class TrackingStore {
                 (next.from, next.startsHere) = (own.from, own.startsHere)
                 _ = await planOn(from: on, next, isMine)
             } else {
-                _ = await planAnew(next, isFromHere: at.here != nil, isMine)
+                let again = f.strayed == nil ? nil : f.startAgain(now: now)
+                if let again { (next.from, next.startsHere) = (again.from, false) }
+                _ = await planAnew(next, isFromHere: at.here != nil || again?.isByPosition == true, isMine)
             }
         }
     }
@@ -789,8 +791,9 @@ final class TrackingStore {
             } else if now < f.trip.start {
                 hasFound = await planAnew(changed, isFromHere: false, leaving: f.trip.start, isMine)
             } else {
-                if at.here == nil, let stop = f.gotOff(now: now) { (next.from, next.startsHere) = (JourneyEnd(stop), false) }
-                hasFound = await planAnew(next, isFromHere: at.here != nil, isMine)
+                let again = f.startAgain(now: now)
+                if let again { (next.from, next.startsHere) = (again.from, false) }
+                hasFound = await planAnew(next, isFromHere: at.here != nil || again?.isByPosition == true, isMine)
             }
             // (that one was left out as too close was said, and is more to know)
             if hasFound, !gone.isEmpty, trip?.journey.viaLeftOut == false { app.journeys.say(Self.isBehind(gone), nil) }
