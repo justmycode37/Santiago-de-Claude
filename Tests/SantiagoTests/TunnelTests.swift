@@ -1567,6 +1567,10 @@ struct TunnelTests {
         // (a way in that climbs to the north looks to the south)
         let climbs = try lean(.zero, 0, SIMD2(0, 0.1)), same = try lean(SIMD2(0, -0.1), 0.15, SIMD2(0, 0.1))
         #expect(simd_distance(climbs, SIMD2(0, -0.0995)) < 1e-3 && simd_distance(same, SIMD2(0, -0.1)) < 1e-9)
+        // (a way in begins as light as the land before it, or its edge was seen, and has its own light at the front)
+        let way = try #require(LandCut(most: 700, least: nil, frame, square, keeps: 0.15, fades: (SIMD2(5, 0), SIMD2(5, 2.5))))
+        let along = [-1.0, 0, 0.5, 1, 1.5, 2, 2.5, 9].map { y in simd_length(way.lean(SIMD2(0.37, 0), SIMD2(frame.x + 3 * frame.metre, frame.y - y * frame.metre))) }
+        #expect(abs(along[1] - 0.37) < 1e-6 && along[0] == along[1] && zip(along, along.dropFirst()).allSatisfy { $0 >= $1 && $0 - $1 < 0.11 } && along[6] < 0.07 && along[7] == along[6], "\(along)")
     }
 
     /// The part builds, draws a square once it is made, in one call, and gives its memory back.

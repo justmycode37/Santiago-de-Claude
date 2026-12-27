@@ -340,8 +340,8 @@ nonisolated extension TunnelIndex {
             return edge(at - LandCut.brim.foot) + edge(at + LandCut.ramp + LandCut.brim.head).reversed()
         }
         var out: [LandCut?] = []
-        let (first, last) = (sides(0), sides(near))
-        out.append(LandCut(most: sea + m.line[0].z, least: nil, frame, [before - m.front.right * first.left, before + m.front.right * first.right, m.place(near, last.right), m.place(near, -last.left)], from: start, slope: slope, mouth: m.isFree ? [] : mouth(near), crown: sea + m.line[0].z + m.crown, keeps: keeps.under))
+        let (first, last) = (sides(0), sides(near)), deep = simd_dot(start - before, m.front.inward)
+        out.append(LandCut(most: sea + m.line[0].z, least: nil, frame, [before - m.front.right * first.left, before + m.front.right * first.right, m.place(near, last.right), m.place(near, -last.left)], from: start, slope: slope, mouth: m.isFree ? [] : mouth(near), crown: sea + m.line[0].z + m.crown, keeps: keeps.under, fades: deep > 0.3 ? (before, before + m.front.inward * min(LandCut.far, deep)) : nil))
         guard m.isFree else { return out.compactMap(\.self) }
         // The tube stands before the slope: no land in it, as far as one looks in, piece by piece along its line.
         let some = pieces(m.line, min(m.step, TunnelMouth.inside + 1)), wide = m.hole.wide / 2 + room
