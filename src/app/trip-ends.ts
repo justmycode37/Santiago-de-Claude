@@ -19,6 +19,7 @@ import { stopFollowCam } from './follow-cam.ts';
 import { pickTypedHistory, rememberChoice, rememberTrip } from './search-history-ui.ts';
 import { endSetting, saveChoice, settingRole } from './saved-places-ui.ts';
 import { journey, keptOrigin, placeView, planOrigin, searchState, type JourneyDest, type JourneyOrigin, type JourneyVia } from './state.ts';
+import { viaHost } from './via-host.ts';
 import { MAX_VIAS, chainVias, sameEnds, sharedQuery, viasKept, viasOf, type SharedJourney } from '../shared-journey.ts';
 import { LAYERS } from '../layers.ts';
 import { followLayer, planLayer, viaDropped } from './journey-nav.ts';
@@ -241,8 +242,13 @@ export function showVias() {
   viaRows.forEach((el) => el.remove());
   viaRows = one ? [] : vias.map(viaRowOf);
   if (viaRows.length) inputs.via.closest('.trip-row')!.before(...viaRows);
-  viaMarkers.forEach((m, i) => setMarker(m, vias[i] ?? null));
+  syncViaPins();
   updateWhenChip();
+}
+/** The vias' pins: none where the trip gets on or off anyway (that stop has its mark), or on the pin of an end. */
+export function syncViaPins() {
+  const vias = viasOf(journey.via), ends = [searchState.tripStart, journey.dest], steps = journey.conn && !journey.conn.viaLeftOut ? journey.steps : [];
+  viaMarkers.forEach((m, i) => setMarker(m, vias[i] && !viaHost(steps, vias[i]) && !ends.some((e) => sameEnds(e, vias[i])) ? vias[i] : null));
 }
 /** A via picked in the field or on the map: in place of the one in the field, or after those there are (`more`: after them anyway). */
 export function putVia(v: JourneyVia, more = false) {
