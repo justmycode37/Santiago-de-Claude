@@ -250,7 +250,7 @@ internal class Platforms private constructor(
             require(refs.all { (it.toInt() and 255) in refNames.indices })
             // Which bearings are surveyed: only the website asks.
             require(columns[7].remaining() == edges)
-            columns[7].position(columns[7].limit())
+            repeat(edges) { require(columns[7].get() in 0..1) }
             val lng = IntArray(edges)
             val lat = IntArray(edges)
             val bearings = ShortArray(edges)
