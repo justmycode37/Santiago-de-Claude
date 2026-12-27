@@ -1,6 +1,9 @@
 import { rememberWhen } from './search-history.ts';
 import { LAYERS } from './layers.ts';
 import { load } from './lazy.ts';
+import { ensureApp } from './app/app-bridge.ts';
+import { failed } from './shell/failed.ts';
+import { reloadAction, showToast } from './toast.ts';
 import {
   EVENT_TAGS, LAYER_KEYS, SETTINGS_KEY, SPEED_PRESETS, settingsCopy,
   type EventKey, type Settings, type TransportMode,
@@ -31,7 +34,8 @@ let wantOpen = false, wantAnchor = '';
 
 function ensureUI(): Promise<SettingsUI> {
   if (ui) return Promise.resolve(ui);
-  return uiP ??= load(import.meta.url, () => import('./settings-ui.ts')).then((m) => {
+  // (its styles and its rows come with the app)
+  return uiP ??= Promise.all([load(import.meta.url, () => import('./settings-ui.ts')), ensureApp()]).then(([m]) => {
     ui = m.mountSettingsUI({
       state: () => state,
       effective,
@@ -47,6 +51,12 @@ function ensureUI(): Promise<SettingsUI> {
     uiP = null;
     throw e;
   });
+}
+
+function notOpened(e: unknown) {
+  wantOpen = false;
+  const say = failed(e);
+  showToast(say.text, 6000, say.reload ? reloadAction() : undefined);
 }
 
 function update(patch: Partial<Settings>, by?: SettingsChangedBy) {
@@ -78,7 +88,7 @@ const settingsLayer = LAYERS.kind('settings', {
   reopen: () => {
     if (ui) return (!ui.isOpen() && ui.setOpen(true), true);
     wantOpen = true;
-    void ensureUI().then((u) => { if (wantOpen && !u.isOpen()) u.setOpen(true); }, () => {});
+    void ensureUI().then((u) => { if (wantOpen && !u.isOpen()) u.setOpen(true); }, notOpened);
     return true;
   },
 });
@@ -104,7 +114,7 @@ function open(anchor?: string, sub?: string) {
       u.setScrollTo(wantAnchor);
       u.isOpen() ? u.reveal() : (u.setOpen(true), settingsLayer.open({ h: 'settings' }));
       if (sub) LAYERS.openAddress('#settings/' + sub);
-    }, () => {});
+    }, notOpened);
   }
 }
 const close = () => settingsLayer.close();

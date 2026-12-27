@@ -117,7 +117,6 @@ function overKeyboard() {
   place();
 }
 export function start(openPlan: () => void) {
-  wrap.querySelectorAll('[data-early]').forEach((el) => el.remove());
   wrap.prepend(h('div', 'look-search-head', title, kBtn('look-round look-glass', 'Close the search', () => LAYERS.of('search').close(), icon('close', 22))));
   form.prepend(h('span', 'look-field-pin', pin(18, 24), icon('search', 20)));
   form.append(kBtn('look-field-turn', 'Choose where the trip starts', () => (closeSearch(), openPlan()), icon('turn', 24)));

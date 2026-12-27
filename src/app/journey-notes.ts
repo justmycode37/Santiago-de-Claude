@@ -1,12 +1,11 @@
-import { platformKey } from '../util.ts';
+import { kDur, platformKey } from '../util.ts';
+export { kDur };
 import type { Journey, JourneyRide } from '../engine-journey.ts';
 import { AlertKind, AlertSeverity, QuayAccess, WalkKind, type Journey as ApiJourney, type JourneyAlert, type RideLeg, type StopCall, type Walk } from '../kante-api.ts';
 
 export interface ChangeSpare { s: number; level: 'ok' | 'tight' | 'missed'; short: boolean }
 export interface WalkFacts { stairsUp: number; stairsDown: number; escalators: number; lifts: number; stepFree: boolean; approximate: boolean }
 type Covered = { approx?: boolean; noPath?: boolean; approxTo?: number | null; approxFrom?: number | null; facts?: WalkFacts };
-export const kDur = (s: number) => (s > 0 && s < 60 ? '< 1 min' : ((m) =>
-  (m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${String(m % 60).padStart(2, '0')} min` : ''}`))(Math.max(0, Math.round(s / 60))));
 export const kDurExact = (s: number) => ((n) =>
   (n < 60 ? `${n} s` : n < 90 ? (n % 60 ? `1 min ${n % 60} s` : '1 min') : kDur(Math.floor(n / 60) * 60)))(Math.max(0, Math.round(s)));
 const SAID_IN_PLACE = new Set<AlertKind>([AlertKind.TIGHT_CHANGE, AlertKind.MISSED_CONNECTION, AlertKind.PLATFORM_CHANGE, AlertKind.DELAY, AlertKind.LONG_WALK]);

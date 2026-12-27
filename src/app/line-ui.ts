@@ -6,7 +6,7 @@ export type LineMode = 'train' | 'tram' | 'bus' | 'boat' | 'cable';
 export interface LineLike { category?: string | null; number?: string | null; operator?: string | null; to?: string | null }
 export { modeOf };
 
-export const kDur = (s: number) => ((m) => (m < 60 ? `${m} min` : m % 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${Math.floor(m / 60)} h`))(Math.max(1, Math.round(s / 60)));
+export { kDur } from '../util.ts';
 export const nounOf = (mode: LineMode) => (mode === 'train' || mode === 'cable' ? 'Platform' : mode === 'boat' ? 'Pier' : 'Bay');
 export const platformWord = (j: LineLike) => nounOf(modeOf(j.category));
 

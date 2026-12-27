@@ -32,4 +32,4 @@ export function vehiclesFor(look13: boolean, was: string | null, shown: boolean,
 }
 /** The layers (src/layers.ts) only one of the looks has. A tab, or what the Android app kept open, may hold them from before the look changed. */
 export const LAYERS_OF_OLD = ['home'] as const;
-export const LAYERS_OF_13 = ['page', 'trip-away', 'journey-map', 'trip-map', 'trip-menu', 'now-menu', 'look-menu', 'look-layers', 'look-card', 'early-search'] as const;
+export const LAYERS_OF_13 = ['page', 'trip-away', 'journey-map', 'trip-map', 'trip-menu', 'now-menu', 'look-menu', 'look-layers', 'look-card'] as const;

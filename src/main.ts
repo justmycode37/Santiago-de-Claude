@@ -2,6 +2,7 @@ import { load, LoadError } from './lazy.ts';
 import { LAYERS, type LayerEntry } from './layers.ts';
 import { LAYERS_OF_13, LAYERS_OF_OLD } from './shell/look.ts';
 import { setAppLoader } from './app/app-bridge.ts';
+import { askedFor } from './extensions/start-time.ts';
 import { bootNow, type BootHandle } from './shell/boot-now.ts';
 import { h, kBtn } from './dom.ts';
 
@@ -23,7 +24,7 @@ const look13 = (() => {
   return true;
 })();
 
-const LAYERS_13 = new Set(['page', 'trip-away', 'journey-map', 'trip-map', 'trip-menu', 'now-menu', 'look-menu', 'look-layers', 'look-card', 'early-search']);
+const LAYERS_13 = new Set(['page', 'trip-away', 'journey-map', 'trip-map', 'trip-menu', 'now-menu', 'look-menu', 'look-layers', 'look-card']);
 const REOPENS = new Set(['home', 'plan', 'trip', 'follow', 'settings', 'language', 'addons']);
 const PASSED = new Set(['step', 'journey-sheet', 'page', 'trip-away', 'journey-map', 'trip-map']);
 const isMark = (m: unknown): m is { layers: LayerEntry[] } => !!m && typeof m === 'object' && Array.isArray((m as { layers?: unknown }).layers);
@@ -33,10 +34,6 @@ const resumable = (layers: readonly LayerEntry[]): LayerEntry[] => {
   const stop = clean.findIndex((l) => !REOPENS.has(l.k));
   return stop < 0 ? clean : clean.slice(0, stop);
 };
-const askedFor = (hash: string, search: string, state: unknown): boolean =>
-  (hash.length > 1) || /(?:^|[?&])(?:j|walk|resume)=/.test(search)
-  || (isMark((state as { layers?: unknown } | null)?.layers) && (state as { layers: { layers: LayerEntry[] } }).layers.layers.length > 0);
-
 const RESUME_KEY = {
   get(): { layers: LayerEntry[]; at: number } | null {
     try {
@@ -128,31 +125,20 @@ function ensureAppRest(): Promise<void> {
     else if (before?.parentNode) before.parentNode.insertBefore(fresh, before);
     else document.head.append(fresh);
   });
-  const watchOnline = () => {
-    addEventListener('online', () => {
-      if (document.getElementById('appRestCss')) return;
-      void insertFresh().then((ok) => { if (!ok) watchOnline(); });
-    }, { once: true });
-  };
-  return new Promise<void>((resolve) => {
+  // (the app does not start without its styles: the search and Settings would be blank)
+  return new Promise<void>((resolve, reject) => {
     let settled = false, failedOnce = false;
     const done = () => { if (!settled) { settled = true; resolve(); } };
     const onFail = () => {
       if (failedOnce) return;
       failedOnce = true;
-      void insertFresh().then((ok) => {
-        if (!ok) watchOnline();
-        done();
-      });
+      void insertFresh().then((ok) => (ok ? done() : reject(new LoadError('Could not load ' + href, 'offline'))));
     };
     link.addEventListener('load', () => { link.media = 'all'; done(); }, { once: true });
     link.addEventListener('error', onFail, { once: true });
     if (link.sheet) {
       if (hasRules(link)) { link.media = 'all'; done(); }
       else onFail();
-    } else {
-      setTimeout(() => { if (!settled && hasRules(link)) { link.media = 'all'; done(); } }, 50);
-      setTimeout(done, 4000);
     }
   });
 }
@@ -163,6 +149,7 @@ function handleBootFailure(e: unknown) {
   boot = null;
   root.removeAttribute('data-shell');
   root.removeAttribute('data-started');
+  root.removeAttribute('data-starting');
   if (e instanceof LoadError && e.failure === 'updated' && typeof window.scriptFailed === 'function') {
     window.scriptFailed(e.files?.[0] || import.meta.url);
     return;
@@ -221,6 +208,7 @@ function loadApp(): Promise<void> {
     ensureAppRest(),
   ]).then(([{ bootApp, home, setBootHandle, startFrame }]) => {
     bootApp(look13, swNewer);
+    root.setAttribute('data-started', '');
     if (!frameStarted) {
       frameStarted = true;
       setBootHandle(boot);
@@ -280,5 +268,7 @@ if (fastNow) {
   void loadApp();
 }
 
-// The last step: without it src/inline/start-guard.ts says that the page could not start.
-root.setAttribute('data-started', '');
+// The last step: without it src/inline/start-guard.ts says that the page could not start. In the Android app the whole app has to have
+// come first: by data-started it keeps an update for good (WebActivity.java), and goes back to the version before without it.
+if (location.origin === 'https://localhost') root.setAttribute('data-starting', '');
+else root.setAttribute('data-started', '');

@@ -1,5 +1,6 @@
 // The frame of the new look: pages, tabs or sidebar, strip, menu, soft edges. What is on each page is in the page's own file. docs/look-13.md
-import { getMap, whenMap } from '../app/app-bridge.ts';
+import { getMap, isAppReady, runApp, whenMap } from '../app/app-bridge.ts';
+import { SETTINGS } from '../settings.ts';
 import { mapSpace } from '../app/map-space.ts';
 import { inputs } from '../app/search-dom.ts';
 import { h, kBtn } from '../app/ui-bits.ts';
@@ -119,7 +120,14 @@ export function start(boot?: BootHandle | null) {
     layoutTop();
   }
   // (from Now the button first shows the map it moves; it does so before the map's own click)
-  locate.addEventListener('click', () => { if (!busy && currentPage() !== 'map' && currentSize() !== 'desktop') go('map'); }, true);
+  let locating = false;
+  locate.addEventListener('click', () => {
+    if (!busy && currentPage() !== 'map' && currentSize() !== 'desktop') go('map');
+    // (what it does comes with the app: a tap before that is made again then)
+    if (isAppReady() || locating) return;
+    locating = true;
+    runApp(() => locate.click());
+  }, true);
   onPage(sync);
   LAYERS.onChange(sync);
   new MutationObserver(sync).observe(body, { attributes: true, attributeFilter: ['class'] });
@@ -152,7 +160,7 @@ export function start(boot?: BootHandle | null) {
       else if (it.type === 'searchFrom') strip.openSearchFrom();
       else if (it.type === 'locate') { if (currentSize() !== 'desktop') go('map'); locate.click(); }
       else if (it.type === 'layers') shell.querySelector<HTMLButtonElement>('.look-layers-btn')?.click();
-      else if (it.type === 'settings') document.getElementById('settingsBtn')?.click();
+      else if (it.type === 'settings') SETTINGS.open();
     }
   }
   if (immediateTrip) loadTripBg();

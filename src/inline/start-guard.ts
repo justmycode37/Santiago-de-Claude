@@ -69,9 +69,10 @@ import { LANGUAGE } from '../storage-names.ts';
     try { (button ?? title).focus(); } catch (e) {}
   };
 
+  const begun = () => root.hasAttribute('data-started') || root.hasAttribute('data-starting');
   const react = (event: StartEvent) => {
-    if (event !== 'load' && !root.hasAttribute('data-started')) webgl2 = probe();
-    const f = failureFor({ modern, webgl2, started: root.hasAttribute('data-started'), recovering: root.hasAttribute('data-recovering'), shown }, event);
+    if (event !== 'load' && !begun()) webgl2 = probe();
+    const f = failureFor({ modern, webgl2, started: begun(), recovering: root.hasAttribute('data-recovering'), shown }, event);
     if (f) show(f);
   };
 

@@ -204,6 +204,7 @@ export function bootApp(look13: boolean, swNewer = false) {
     set3D,
     on3D,
     isAddonOn: (id) => EXTENSIONS.isOn(id),
+    addonsStarted: () => EXTENSIONS.start(),
   });
   overlays.startMapView();
   [overlays, location, searchPins, tripEnds, pins, platforms, liveEngine, liveVehicles, sheet, sheetContent, tripReminders, journeyActions].forEach((m) => m.start());

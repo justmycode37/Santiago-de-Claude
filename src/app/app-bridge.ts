@@ -29,6 +29,8 @@ export interface AppActions {
   set3D(on: boolean): void;
   on3D(fn: () => void): void;
   isAddonOn(id: string): boolean;
+  /** Once the add-ons that are on have started: before that none counts as on. */
+  addonsStarted(): Promise<void>;
 }
 
 const FLAT_KEY = flagKey('look-flat');
@@ -84,15 +86,6 @@ export function set3D(on: boolean): void {
 export function on3D(fn: () => void): void {
   if (appActions) appActions.on3D(fn);
   else on3DWaiters.push(fn);
-}
-
-export function isAddonOn(id: string): boolean {
-  if (appActions) return appActions.isAddonOn(id);
-  try {
-    const raw = JSON.parse(localStorage.getItem('extensions') || 'null') as Record<string, unknown> | null;
-    if (raw && typeof raw === 'object' && id in raw) return !!raw[id];
-  } catch {}
-  return false;
 }
 
 export function showOnMapPlace(p: HistoryPlace, onPhone: () => void) {

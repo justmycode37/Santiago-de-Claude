@@ -125,6 +125,7 @@
 }
 :root[data-look] .look-strip-go { flex: 1; min-width: 0; height: 54px; border-radius: 27px; display: flex; align-items: center; gap: 12px; padding-inline-start: 18px !important; font: 500 var(--type-20) !important; }
 :root[data-look] .look-strip-go .look-icon { width: 30px; height: 30px; margin: -3px -6px; } /* (the pin in it: 18 × 24) */
+:root[data-look] .look-strip[aria-busy="true"] > button { opacity: .6; } /* (tapped before the search had come: strip.ts) */
 :root[data-look] .look-strip-from { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; margin-inline-end: 6px !important; }
 
 /* Round buttons */
