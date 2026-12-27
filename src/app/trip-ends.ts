@@ -1,10 +1,11 @@
 // Trip origin/via/destination fields, search lifecycle, following transitions, time picker, and wake lock.
 import { map } from './map.ts';
-import { root } from '../theme.ts';
 import { setMenu } from './overlays.ts';
 import { fixTime, hereLately, onceHere, userLngLat } from './location.ts';
 import { FIELDS, clears, destMarker, form, inputs, isPlaceResult, list, searchPage, startMarker, toks, viaMarkers, wrap,
   type SearchField, type SearchResult, type TripField } from './search.ts';
+import { layoutTop, topUiBottom } from './layout-top.ts';
+export { layoutTop, topUiBottom };
 import { search, searchKept, typeAhead, typeAheadOff } from './search-places.ts';
 import { areaChip, clearPlacePins, filled, loadPlaceSheet, pins, render, showPlacesOnMap } from './search-pins.ts';
 import { armPin, pinMenu } from './pins.ts';
@@ -151,12 +152,6 @@ export function setFollowing(onFlag: boolean) {
   layoutTop();
   if (has('journey-mode')) placeSheet(!onFlag && sheetDetent === 'full' && overSearch() ? 'mid' : sheetDetent, true);
 }
-export function topUiBottom() {
-  if (has('home-open') && !has('searching') && !has('plan-open')) return 0;
-  const bot = (el: HTMLElement | null, off = 0) => (el?.offsetHeight ? off + el.offsetTop + el.offsetHeight : 0);
-  return Math.max(bot(form, wrap.offsetTop), bot(jPillEl), bot(has('vehicle-following') && !has('following') ? document.querySelector<HTMLElement>('.follow-card') : null));
-}
-export const layoutTop = () => root.style.setProperty('--top-ui', `${topUiBottom()}px`);
 const refuseSame = (f: TripField): false => (haltSearch(true, true), setField(f, pointOf(f)?.title || ''), showToast("Start and destination can't be the same"), false);
 const syncStartPoint = (r: JourneyDest | null) => ((searchState.tripStart = r), setField('from', r ? r.title : ''), setMarker(startMarker, r));
 const finishEnd = (closeB: boolean) => (closeSearch(), closeB && closeBoard(), setPlanOpen(true), setFollowing(false));

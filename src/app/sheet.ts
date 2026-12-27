@@ -6,7 +6,8 @@ import { wrap } from './search.ts';
 import { topUiBottom } from './trip-ends.ts';
 import { jBody, jFoot, jHandle, jHead, journeyEl } from './journey-map.ts';
 import { lineLabel, lineVars, modeOf, stopName, type JourneyDirection, type JourneyRideStep, type LineLike, type LineMode } from './journey-steps.ts';
-import { mk } from '../dom.ts';
+import { h, kBtn, type HChild } from '../dom.ts';
+export { h, kBtn };
 import { platformOf, platformWord, splitPlatform } from './live-vehicles.ts';
 import { fitJourney, fitStep } from './pill.ts';
 import { followCamOn } from './follow-cam.ts';
@@ -14,8 +15,6 @@ import { vehicleFollowing } from './vehicle-follow.ts';
 import { journey, sheet } from './state.ts';
 import { TRIP } from '../shell/trip-seam.ts';
 import type { JourneyEdge, JourneyPlatformAt } from '../engine-journey.ts';
-type HChild = Node | string | number | false | null | undefined | HChild[];
-type HLeaf = Exclude<HChild, HChild[]>;
 type SheetDetent = Detent;
 type SheetPositions = Positions & { h: number };
 export interface JourneyFocus { step: number; dir: number }
@@ -135,13 +134,6 @@ export function kIcon(name: KIconName, size = 20, cls?: string) {
     + ` stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${KICON[name] || KICON.dot}</svg>`;
   return kTpl.content.firstChild as SVGSVGElement;
 }
-export function h<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string | null, ...kids: HChild[]): HTMLElementTagNameMap[K] {
-  const e = mk(tag, cls);
-  for (const k of (kids as unknown[]).flat(Infinity) as HLeaf[]) if (k != null && k !== false && k !== '') e.append(typeof k === 'object' ? k : String(k));
-  return e;
-}
-export const kBtn = (cls: string, label: string | null, onClick: (e: MouseEvent) => void, ...kids: HChild[]) =>
-  ((b) => (label && b.setAttribute('aria-label', label), on(b, 'click', onClick), b))(Object.assign(h('button', cls, ...kids), { type: 'button' }));
 export const kSaid = (text: string) => h('span', 'sr-only', text);
 export const slashBreaks = (name: string): (Node | string)[] => name.split(/(?<=\/)(?=.)/).flatMap((part, k) => (k ? [document.createElement('wbr'), part] : [part]));
 export const nameSpan = (name: string) => attr(h('span', null, slashBreaks(name)), { translate: 'no' });

@@ -1,5 +1,5 @@
 // A card of the page Now, of a place or of a journey you saved: its face, what shows behind it as it is moved aside, the pin and the bin for a mouse, its menu and keys.
-import { h, kBtn } from '../app/sheet.ts';
+import { h, kBtn } from '../app/ui-bits.ts';
 import { cardMenu, type CardAction } from './now-menu.ts';
 import { nowIcon } from './now-icons.ts';
 import { keyMeans } from './now-rules.ts';

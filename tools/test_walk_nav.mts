@@ -371,7 +371,7 @@ const doneLen = (stepIdx: number) => Math.round(
     const fs9 = JS.stepFeatures([gWalk(mezLeg)], false) as Feat[];
     const of9 = (k: string) => fs9.filter((f) => f.properties.kind === k), coordsOf = (xs: Feat[]) => xs.map((f) => f.geometry.coordinates);
     deepEq([coordsOf(of9('wcov')), coordsOf(of9('walk').filter((f) => f.properties.under)), coordsOf(of9('portal')), of9('lvl').map((f) => f.properties.img)],
-      [[g9.slice(0, 2)], [g9.slice(1, 8)], [g9[1], g9[7]], ['lv|d|-0.5|escalator', 'lv|u|0|ramp']]);
+      [[g9.slice(0, 2)], [g9.slice(1, 8)], [g9[1], g9[7]], ['lv|d|−0.5|escalator', 'lv|u|0|ramp']]);
     const bands = of9('depth').map((f) => f.properties.band!);
     assert(bands.length > 2 && bands[0] < Math.max(...bands) && bands.at(-1)! < Math.max(...bands), 'depth shading');
     const up = JS.stepFeatures([gWalk(gLeg230(g9, { covered: [{ kind: CoverKind.UNDERPASS, from: 1, to: 4 }] }))], false) as Feat[];

@@ -1,12 +1,12 @@
 // Keys: / the search, 1 2 3 the pages, arrows through what can be opened, Enter (the browser's own), Escape one step back, ? this overview. Never while someone types.
 // On a card of Now, P pins it and Delete or Backspace removes it (now-cards.ts).
-import { h } from '../app/sheet.ts';
+import { h } from '../app/ui-bits.ts';
 import { LAYERS } from '../layers.ts';
 import { pointerWays, waysList } from './map-hint.ts';
 import { PAGES, currentPage, escapes, go, type Page } from './pages.ts';
 import { openCard } from './search-card.ts';
 import { openSearch } from './strip.ts';
-import { tripShown } from './search-trip.ts';
+const tripShown = () => document.documentElement.hasAttribute('data-list');
 export type KeyAct = { do: 'search' | 'help' | 'back' } | { do: 'page'; page: Page } | { do: 'move'; step: 1 | -1 } | null;
 /** What a key does where nobody types and no card is open. */
 export function keyAct(e: { key: string; metaKey?: boolean; ctrlKey?: boolean; altKey?: boolean }): KeyAct {

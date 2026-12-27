@@ -1392,7 +1392,7 @@ await testAsync('platforms: a failed load is tried again on the next call and ba
   }, () => withMocks([
     ['maplibre-gl', { Popup: class { on = nothing; } }, 'pkg'],
     ...stubsFor('platforms.ts', { 'toast.ts': { showToast: (m: string) => toasts.push(m) }, 'state.ts': { popup, placeView: {} },
-      'map.ts': { map: { on: nothing, getZoom: () => 10 } } }, ['platform-pack.ts', 'util.ts', 'steady-fetch.ts']),
+      'map.ts': { map: { on: nothing, getZoom: () => 10 } } }, ['platform-pack.ts', 'util.ts', 'steady-fetch.ts', 'platform-store.ts']),
   ], async () => {
     const P = await import(new URL('platforms.ts?recover', APP_URL).href);
     const timer = globalThis.setTimeout;
@@ -1599,7 +1599,9 @@ await testAsync('warned once, again when it is sooner or gone; asked every minut
     ['settings.ts', { SETTINGS: { prefs: () => ({ maxWalkMin: 20 }), close: nothing } }, SRC_URL],
     ['toast.ts', { showToast: (t: string) => { said.push(t); } }, SRC_URL],
     ['journey-steps.ts', { fmtTime: (ms: number) => fmtHm(ms + 3600_000), journeyEnd: () => 0 }],
-    ['location.ts', { hereLately: () => here, recentFixList: () => [], userLngLat: here, whenLocated: async () => {} }],
+    ['geo-core.ts', { hereLately: () => here, recentFixList: () => [], userLngLat: here, whenLocated: async () => {} }],
+    ['kicon.ts', { kIcon: () => ({}) }],
+    ['app-bridge.ts', { getAppActions: () => null, runApp: nothing }],
     ['platforms.ts', { closeBoard: nothing }], ['sheet.ts', { kIcon: () => ({}) }], ['sheet-content.ts', { queueSheet: nothing }],
     ['state.ts', { journey: { dest: null, conn: null } }], ['trip-ends.ts', { showDestinationJourney: nothing, startHere: nothing }],
   ], async () => {

@@ -1255,9 +1255,7 @@ for i, ns, t in [(100, [1, 2], aw(TB, 'Zw', '5:40')), (101, [2, 3], aw(TB, 'Zw',
 for i, ws, kw in [(400, [301, 302, 303], D(piste_type=DH, name='Rel', piste_ref='7', piste_difficulty='easy')),
     (401, [303], D(piste_type=DH, name='Other')), (402, [304], D(piste_type='nordic', name='Loipe'))]: rel(i, ws, route='piste', **kw)
 w.close()
-r = build_ski.Read()
-r.apply_file(sys.argv[1], locations=True)
-r.finish()
+r = build_ski.read([sys.argv[1]])
 build_ski.chain_lifts(r.lifts)
 print(json.dumps({'lifts': r.lifts, 'pistes': r.pistes, 'places': r.places}))
 `);

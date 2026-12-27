@@ -9,3 +9,5 @@ export const STATION_INDEX = /(?:^|\/)station(?:-layout)?-index-[0-9a-f]{10}\.js
 export const LOOK_STYLES = /(?:^|\/)look-(?:shell|pages)-[0-9a-f]{10}\.css$/;
 /** What index.html lists for the worker: files that the page asks for only as it runs, and cannot start without (LOOK_PARTS in scripts/build.mts). */
 export const LOOK_FILES = /<script type="application\/json" id="look-files">(\[[^<]*\])<\/script>/;
+/** Core app-boot files loaded dynamically by main.ts, required by both looks offline. */
+export const BOOT_FILES = /<script type="application\/json" id="boot-files">(\[[^<]*\])<\/script>/;

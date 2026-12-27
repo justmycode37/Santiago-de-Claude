@@ -3,8 +3,8 @@ import * as maplibregl from 'maplibre-gl';
 import { SETTINGS, type Settings } from './settings.ts';
 import { LAYERS } from './layers.ts';
 import { STYLES, STYLE_URL, makeDarkStyle, roadNumberPlate } from './map-style.ts';
-import { textKey } from './store.ts';
-import { ONBOARDING } from './storage-names.ts';
+import { ONBOARDING_KEY } from './onboarding-key.ts';
+export { ONBOARDING_KEY };
 import { stationFrame } from './geo.ts';
 import { cumLength, nearestOnLine, pointAtLength } from './geom2d.ts';
 import { mk } from './dom.ts';
@@ -17,7 +17,6 @@ type XY = [x: number, y: number];
 interface Demo { over: Promise<'finished' | 'skipped' | 'unavailable'>; close(): void; next(): boolean }
 type Line = ReturnType<typeof byLength>;
 type Clock = ReturnType<typeof makeClock>;
-export const ONBOARDING_KEY = textKey(ONBOARDING);
 const html = document.documentElement, reducedMotion = () => !!matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 const SPEED_NOTES = ['A careful pace, or with small children', 'A stroll', 'The pace timetables assume', 'Walking with a purpose', 'Almost a jog'];
 const SPEEDS = SETTINGS.speedPresets.map((s, i, all) => ({ ...s, note: all.length === SPEED_NOTES.length ? SPEED_NOTES[i] : '' }));
@@ -529,7 +528,7 @@ function finish() {
   document.getElementById('menuBtn')?.focus({ preventScroll: true });
 }
 let replay = false;
-const resetGroup = document.getElementById('settingsReset')?.parentElement;
+const resetGroup = document.getElementById('mapSourcesHead') ?? document.getElementById('settingsReset')?.parentElement;
 if (resetGroup) {
   const b = Object.assign(mk('button', 'set-reset', 'Take a tour'), { id: 'settingsIntro', type: 'button' }), group = mk('div', 'set-group set-gap');
   group.append(b);

@@ -224,4 +224,5 @@ export function start(host: HTMLElement) {
   new MutationObserver((l) => new Set(l.map((m) => m.target.parentElement?.closest<HTMLElement>('.ex-card, .ex-hero'))).forEach((c) => c && fitName(c))).observe(host, { subtree: true, characterData: true });
   setInterval(() => stack.at(-1)?.over.tick?.(), 20_000);
   host.append(page, over);
+  look();
 }

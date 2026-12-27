@@ -4,8 +4,9 @@ import { showToast } from '../toast.ts';
 import { startPin } from './journey-map.ts';
 import { fixAge, fixTime, gpsOn, recentFixList, takenFix, userAccuracy, userLngLat, userMarker } from './location.ts';
 import { destMarker } from './search.ts';
-import { AT_STOP_KM, footEnd, gotAt, hasForecast, icon, journeyEnd, lineLabel, lineVars, liveMs, modeOf, movedOff, platformKm, rolling, routedSpan, stopName, viaNow, viaOnward,
+import { AT_STOP_KM, footEnd, gotAt, hasForecast, icon, journeyEnd, lineLabel, lineVars, liveMs, modeOf, movedOff, platformKm, rolling, routedSpan, stopKms, stopName, viaNow, viaOnward,
   type JourneyRideStep, type JourneyStep } from './journey-steps.ts';
+export { stopKms };
 import { rideTrip } from './live-engine.ts';
 import { vehShowsTrip } from './live-vehicles.ts';
 import { MODE_NAME } from './sheet.ts';
@@ -63,23 +64,6 @@ export function tripLayout() {
   return (layCache = { v: tracking.geoVersion, steps: journey.steps, lens, km0, total: lens.reduce((a, b) => a + b, 0) });
 }
 export const nearestOnLine = (cs: LngLat[], p: LngLat): { d: number; km: number } => ((q) => (q ? { d: q.d, km: q.km } : { d: Infinity, km: 0 }))(projectOnto(cs, cumKm(cs), p));
-export function stopKms(st: JourneyRideStep): number[] {
-  if (st._kmFor === st.path) return st._kms!;
-  const cs = st.path, cum = cumKm(cs);
-  st._kmFor = cs;
-  if (st.pathIdx?.length === st.stops.length && st.pathIdx.every((i) => i < cs.length)) return (st._kms = st.pathIdx.map((i) => cum[i]));
-  let j0 = 0;
-  return (st._kms = st.stops.map((p) => {
-    let best: { d: number; j: number; km: number } | null = null;
-    for (let j = j0; j < cs.length - 1; j++) {
-      const q = projectOnSeg(p, cs[j], cs[j + 1]);
-      if (!best || q.d < best.d) best = { d: q.d, j, km: cum[j] + q.t * (cum[j + 1] - cum[j]) };
-      if (q.d < 40) break;
-    }
-    if (best) j0 = best.j;
-    return best ? best.km : cum.at(-1)!;
-  }));
-}
 function engineVehicle(st: JourneyRideStep, now: number): VehicleState | null {
   const { s } = st, name = (x: number) => s.stops[x] && stopName(s.stops[x]);
   const n = s.legs.reduce((cur, leg, x) => (x && (liveMs(s.stops[s.seqIdx[x].get(leg.from?.seq ?? -1) ?? -1], 'dep') ?? Infinity) <= now ? x : cur), 0);
@@ -377,6 +361,7 @@ export function askViasDone(onBoard: boolean, still: () => boolean, then: (been:
 }
 export const gpsPlace = () =>
   ((t) => ({ t, p: !t ? null : t.off || t.offCount ? t.lastOn ?? { i: 0, kmIn: 0 } : t, here: t ? userLngLat : null }))(userLngLat && gpsOn() ? tracking.track : null);
+if (tracking?.hooks) Object.assign(tracking.hooks, { gpsPlace, journeyProgress });
 export function progressTime() {
   const t = activeTrack(), st = t && !t.arrived ? journey.steps[t.i] : null, len = t ? tripLayout().lens[t.i] : 0;
   if (!t || (st && (st.t0 == null || st.t1 == null))) return { t: nowMs(), gps: false };

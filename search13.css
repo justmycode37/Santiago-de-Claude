@@ -11,10 +11,10 @@
 :root[data-look] .look-trip {
   position: fixed; z-index: 14; top: var(--s-y); bottom: var(--s-y); left: var(--s-x); width: var(--s-w); box-sizing: border-box; padding: 0 max(var(--s-side), calc((var(--s-w) - 720px) / 2)) var(--s-foot);
   overflow: hidden auto; overscroll-behavior: contain; overflow-anchor: none; scrollbar-width: none; background: var(--l-page); color: var(--l-ink); font: 400 var(--type-17); font-variant-numeric: normal;
-  opacity: 0; visibility: hidden; transition: opacity .18s ease, visibility 0s .18s;
+  opacity: 0; visibility: hidden; content-visibility: hidden; transition: opacity .18s ease, visibility 0s .18s; transition: opacity .18s ease, visibility 0s .18s, content-visibility 0s .18s allow-discrete;
 }
 :root[data-look] .look-trip::-webkit-scrollbar { display: none; }
-:root[data-look][data-list] .look-trip { opacity: 1; visibility: visible; transition: opacity .18s ease; }
+:root[data-look][data-list] .look-trip { opacity: 1; visibility: visible; content-visibility: visible; transition: opacity .18s ease; transition: opacity .18s ease, content-visibility 0s allow-discrete; }
 :root[data-look] .look-trip-bar { position: sticky; top: 0; z-index: 2; display: flex; justify-content: space-between; margin-inline: calc(-1 * var(--s-side)); padding: var(--s-top) var(--l-side) 9px; pointer-events: none; background: linear-gradient(var(--l-page) 30%, var(--l-page-0)); }
 :root[data-look] .look-trip-bar button { pointer-events: auto; }
 :root[data-look] .look-trip-bar [hidden] { display: none; }

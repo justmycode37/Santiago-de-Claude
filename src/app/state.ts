@@ -44,6 +44,11 @@ export const tracking = {
   /** The last position good enough to tell on the trip of these steps; `astray`: it had you off the way, or your ride gone without you. Only here, never stored. */
   sure: null as { steps: JourneyStep[]; ll: LngLat; acc: number; t: number; astray: boolean } | null,
   autoStep: 0, fixAt: 0, jump: null as { km: number; at: number; n: number } | null, userPickedAt: 0,
+  hooks: {
+    destCoord: null as (() => LngLat | null) | null,
+    gpsPlace: null as (() => { p: { i: number; kmIn: number } | null }) | null,
+    journeyProgress: null as (() => { i: number; kmIn: number; walkedKmIn?: number } | null) | null,
+  },
 };
 export const searchState = {
   field: 'to' as SearchField, tripStart: null as JourneyDest | null, results: [] as SearchResult[],

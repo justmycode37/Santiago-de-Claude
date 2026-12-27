@@ -382,11 +382,11 @@ await testAsync('dev server safety & bundle MapLibre hash sensitivity', async ()
     server.close();
     fs.rmSync(parent, { recursive: true, force: true });
   }
-  const names = (ml: string) => bundle(false, new Map(), { lines: 'l.js', buildings: 'b.js', models: 'm.js', platforms: 'p.js', ppocr: 'o.js', yolox: 'y.js' }, {}, ml, new Set())
+  const names = async (ml: string) => (await bundle(false, new Map(), { lines: 'l.js', buildings: 'b.js', models: 'm.js', platforms: 'p.js', ppocr: 'o.js', yolox: 'y.js' }, {}, ml, new Set()))
     .filter((m) => m.file.endsWith('.js')).map((m) => ({
       file: m.file, ml: (typeof m.content === 'string' ? m.content : Buffer.from(m.content).toString('utf8')).includes(`${ml}/maplibre-gl.mjs`),
     }));
-  const a = names('maplibre-0000000000'), again = names('maplibre-0000000000'), b = names('maplibre-1111111111');
+  const a = await names('maplibre-0000000000'), again = await names('maplibre-0000000000'), b = await names('maplibre-1111111111');
   const main = (xs: typeof a) => xs.find((f) => /^main-[^/]+\.js$/.test(f.file)), before = new Set(a.map((f) => f.file));
   // (which part of the bundle has the library is esbuild's: main.ts itself, or one it shares)
   assert(a.some((f) => f.ml) && JSON.stringify(a) === JSON.stringify(again) && main(a)?.file !== main(b)?.file

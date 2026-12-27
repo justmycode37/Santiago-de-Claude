@@ -1,14 +1,13 @@
 // MapLibre map instance, saved starting viewport, rotation gesture guard, and padding helpers.
 import * as maplibregl from 'maplibre-gl';
-import { root } from '../theme.ts';
-import { jsonKey } from '../store.ts';
-import { LAST_LOCATION } from '../storage-names.ts';
-import { CH_BOUNDS, FALLBACK, FALLBACK_ZOOM, SAVED_ZOOM, cleanLocation } from '../map-style.ts';
+import { pageBg } from '../theme.ts';
+import { FALLBACK, FALLBACK_ZOOM, SAVED_ZOOM } from '../map-style.ts';
 import { lookIs13 } from '../shell/look.ts';
 import { twistStarts, type FingerVector, type Twist } from '../geo.ts';
-export { CH_BOUNDS };
+import { CH_BOUNDS, LAST_LOCATION_KEY } from './geo-core.ts';
+import { registerMap } from './app-bridge.ts';
+export { CH_BOUNDS, LAST_LOCATION_KEY };
 
-export const LAST_LOCATION_KEY = jsonKey<LngLat | null>(LAST_LOCATION, { clean: cleanLocation, default: () => null });
 const SAVED_LOC = LAST_LOCATION_KEY.get();
 export const openedOnFallback = !SAVED_LOC;
 const IS_WEBKIT_MOBILE = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -25,7 +24,7 @@ const smoothEdges = () => ((n: Navigator & { deviceMemory?: number }) => (window
 const look13 = lookIs13();
 export const map = new maplibregl.Map({
   container: 'map', pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
-  style: { version: 8, sources: {}, layers: [{ id: 'bg', type: 'background', paint: { 'background-color': getComputedStyle(root).getPropertyValue('--page-bg').trim() } }] },
+  style: { version: 8, sources: {}, layers: [{ id: 'bg', type: 'background', paint: { 'background-color': pageBg() } }] },
   center: SAVED_LOC || FALLBACK, zoom: SAVED_LOC ? SAVED_ZOOM : FALLBACK_ZOOM, minZoom: 6, maxZoom: 20, maxBounds: MAP_BOUNDS,
   zoomLevelsToOverscale: undefined, // the tiles end at zoom 14: cutting them for 15 and on reads the whole tile again for each piece
   attributionControl: false, dragRotate: look13, pitchWithRotate: look13, touchPitch: look13, maxPitch: 60,
@@ -33,6 +32,8 @@ export const map = new maplibregl.Map({
   bearingSnap: 0, fadeDuration: 120, refreshExpiredTiles: false, validateStyle: CHECK_STYLES,
 });
 map.keyboard.disableRotation();
+registerMap(map);
+(window as unknown as { map?: maplibregl.Map }).map = map;
 
 type RotateHandler = { _startVector?: FingerVector; _isBelowThreshold?: (v: FingerVector) => boolean; _twist?: Twist };
 const rotateHandler = (map.touchZoomRotate as unknown as { _touchRotate?: RotateHandler })._touchRotate;
