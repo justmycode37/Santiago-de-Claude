@@ -6,3 +6,4 @@
 error: compile command failed due to signal 11 (use -v to see invocation)
 fatal: shallow file has changed since we read it
 06:15:24 mine ended, 1: error: /private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/santiago-logic-eff9fa40/.build/arm64-apple-macosx/release/SantiagoLogicPackageTests.xctest doesn't exist in file system 
+ended for the next one
