@@ -37,11 +37,14 @@ nonisolated struct LandAround: Sendable {
         guard frame.eye.z < 2 * reach else { return }
         let day = DatedSet.land.now, table = WorldIndex.app?.landTable(day: day.day, version: day.version), anchor = frame.anchor
         func exists(_ k: TileKey) -> Bool { !empty.contains(k) && LandGrid.exists(k) && (k.level < 10 || table?.contains(k) != false) }
-        func ask(_ key: TileKey, _ rank: Float) {
-            // (where there is nothing so fine: the finest there is. The coarsest are the tree's own, from the app)
+        /// Where there is nothing so fine: the finest there is. (The coarsest are the tree's own, from the app.)
+        func finest(_ key: TileKey) -> TileKey? {
             var k = key
             while k.level > LandSource.inside, !exists(k) { k = LandGrid.parent(k) }
-            guard k.level > LandSource.inside else { return }
+            return k.level > LandSource.inside ? k : nil
+        }
+        func ask(_ key: TileKey, _ rank: Float) {
+            guard let k = finest(key) else { return }
             if slots[k] != nil { held.insert(k) } else if let i = wishes.firstIndex(where: { $0.key == k }) { wishes[i].rank = min(wishes[i].rank, rank) } else { wishes.append(TileQueue.Wish(key: k, rank: rank)) }
         }
 
@@ -51,10 +54,10 @@ nonisolated struct LandAround: Sendable {
             let p = pitch * .pi / 180, back = away * share * sin(p), up = away * share * cos(p), rise = WorldFrame.rise(pitch: pitch)
             let at = SIMD2(middle.x - sin(b) * back, middle.y - cos(b) * back), place = anchor.place(at)
             guard let (s, h) = Self.finest(place, slots) else { return }
+            if s.level >= Self.rings[0].level { held.insert(s) }
             // (what lies in the picture itself is on its way)
             let isSeen = [h, frame.shift].allSatisfy { let p = SIMD3(at.x, at.y, frame.up($0)); return frame.sees(low: p, high: p) }
             guard !isSeen else { return }
-            if s.level >= Self.rings[0].level { held.insert(s) }
             guard s.level < Self.rings[1].level else { return }
             let room = max(WorldAnchor.clearance, min(WorldAnchor.roomBehind, up / 4))
             // (however much it is off, the eye stays clear of it)
@@ -69,15 +72,20 @@ nonisolated struct LandAround: Sendable {
         let eye = SIMD2(frame.eye.x, frame.eye.y), low = LandGrid.key(Self.cell, anchor.place(eye - reach)), high = LandGrid.key(Self.cell, anchor.place(eye + reach))
         guard low.x <= high.x, low.y <= high.y else { return }
         for y in low.y...high.y { for x in low.x...high.x {
-            let cell = TileKey(level: low.level, x: x, y: y), r = LandGrid.rect(cell)
+            let cell = TileKey(level: low.level, x: x, y: y), r = LandGrid.rect(cell), west = (r.west - anchor.x) / anchor.metre, east = (r.east - anchor.x) / anchor.metre, south = (anchor.y - r.south) / anchor.metre, north = (anchor.y - r.north) / anchor.metre
+            let flat = simd_distance(simd_clamp(eye, SIMD2(west, south), SIMD2(east, north)), eye)
             var box: (low: SIMD3<Double>, high: SIMD3<Double>)?
             for ring in Self.rings {
                 let key = LandGrid.parent(cell, up: Self.cell - ring.level)
+                // (never nearer than this)
+                guard flat < ring.reach * far else { continue }
                 if held.contains(key) || wishes.contains(where: { $0.key == key }) { continue }
+                // (What is there stays while it is in reach. By its own heights it may lie outside the picture, by those of the coarse one above it, for which it was asked for, in it: given back it would be asked for again, and so on without end.)
+                if let k = finest(key), slots[k] != nil { held.insert(k); continue }
                 if box == nil {
                     let n = Double(1 << Self.cell), w = Double(x) / n * 180 - 180, s = Double(y) / n * 180 - 90
                     guard let h = LandStore.cellHeights(west: w, south: s, east: w + 180 / n, north: s + 180 / n, slots) else { break }
-                    box = (SIMD3((r.west - anchor.x) / anchor.metre, (anchor.y - r.south) / anchor.metre, frame.up(h.low)), SIMD3((r.east - anchor.x) / anchor.metre, (anchor.y - r.north) / anchor.metre, frame.up(h.high)))
+                    box = (SIMD3(west, south, frame.up(h.low)), SIMD3(east, north, frame.up(h.high)))
                 }
                 guard let seen = box else { break }
                 // (as far away as in the middle between the lowest and the highest it may be: coarse land may be anywhere)

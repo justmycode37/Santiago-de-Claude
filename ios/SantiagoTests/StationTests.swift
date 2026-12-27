@@ -432,6 +432,31 @@ import Testing
         feed.rest()
     }
 
+    /// While finer land is on its way, the land of each stop's square that is not known well enough yet is gone through once, not ten times a second while the map moves.
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) @MainActor func theLandOfAStopIsGoneThroughOnce() async throws {
+        let file = try #require(Self.stops), at = CLLocationCoordinate2D(latitude: 47.051514, longitude: 8.310127), folder = FileManager.default.temporaryDirectory.appending(path: "stop-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let coarse = LandTests.tile(2, low: 400, high: 600) { _, _ in 434 }
+        let feed = TileFeed(folder: folder, fetch: { url in
+            guard url.path.hasSuffix(".terrain") else { return (Data(), 404) }
+            if Int(url.path.split(separator: "/").suffix(3).first ?? "") ?? 0 > 9 { try await Task.sleep(for: .seconds(600)) }
+            return (coarse, 200)
+        })
+        let land = LandPart(), part = StationPart(file: { file }, apart: { [] }, onLand: true)
+        let p = try #require(await WorldPicture(feed: feed) { $0.add(land); $0.add(part) })
+        p.renderer.context.isSeen = true
+        func move(_ steps: Range<Int>) async throws {
+            for i in steps { p.prepare(p.camera(at.latitude + Double(i) * 3 / 111_200, at.longitude, 18, 45)); try await Task.sleep(for: .milliseconds(115)) }
+        }
+        try await move(0..<20)
+        let news = land.store.news, before = part.looks, near = file.rows.filter { simd_length($0.frame.metres(at)) < $0.reach + 1500 }.count
+        #expect(before > 0 && part.up.isEmpty && near > 3, "\(before) looks, \(part.up.count) stops there, \(near) near by")
+        try await move(20..<40)
+        #expect(land.store.news == news)
+        #expect(part.looks - before <= 6, "\(part.looks - before) more in 20 steps, after \(before)")
+        feed.rest()
+    }
+
     /// `STATION_LOOK`: "name light|dark Station_name,zoom,pitch,bearing,metres east,metres north,metres it is panned there from the west (else it jumps)", one a line, or latitude/longitude for the name; into the folder `STATION_SHOTS`. `STATION_WITHOUT=trees` tells what is a tree.
     @Test @MainActor func pictures() async throws {
         guard let list = Self.environment["STATION_LOOK"], let folder = Self.environment["STATION_SHOTS"], let file = try Self.file else { return }
