@@ -112,5 +112,5 @@ there would be fewer than the app has (`--fewer` if that is meant). Only station
 ## Trams, buses and boats
 
 `Resources/Stations/stops.bin`, 3.1 MB: 14,471 platforms, 7,966 shelters, 26,840 stop signs, 3,699 benches, 1,707 ticket machines and 281 landing stages of OpenStreetMap, in the stations' own format by
-squares of 640 m. They have no heights: `StopsOnLand` lays them on the land there is, again when finer land has come. A second `StationPart` (`StationPart.stops()`) draws them, up to 800 m away.
+squares of 640 m. They have no heights: `StopsOnLand` lays each platform, shelter and sign on the land under itself, again when finer land has come; what lies on land that may be more than 12 m off is left out until then, by itself, not its whole square. A second `StationPart` (`StationPart.stops()`) draws them, up to 800 m away.
 A platform drawn as a line is made 1.8 m wide, away from its street; a stop only said to have a shelter gets a plain one. Shelters over 25 m² that are buildings are left to `BuildingPart`.

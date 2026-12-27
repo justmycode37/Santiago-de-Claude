@@ -49,8 +49,11 @@ nonisolated struct LandAround: Sendable {
         let middle = anchor.metres(frame.middle), b = frame.bearing * .pi / 180, away = frame.focal / (512 * pow(2, frame.zoom) * anchor.metre)
         func look(_ pitch: Double, _ share: Double) {
             let p = pitch * .pi / 180, back = away * share * sin(p), up = away * share * cos(p), rise = WorldFrame.rise(pitch: pitch)
-            let place = anchor.place(SIMD2(middle.x - sin(b) * back, middle.y - cos(b) * back))
+            let at = SIMD2(middle.x - sin(b) * back, middle.y - cos(b) * back), place = anchor.place(at)
             guard let (s, h) = Self.finest(place, slots) else { return }
+            // (what lies in the picture itself is on its way)
+            let isSeen = [h, frame.shift].allSatisfy { let p = SIMD3(at.x, at.y, frame.up($0)); return frame.sees(low: p, high: p) }
+            guard !isSeen else { return }
             if s.level >= Self.rings[0].level { held.insert(s) }
             guard s.level < Self.rings[1].level else { return }
             let room = max(WorldAnchor.clearance, min(WorldAnchor.roomBehind, up / 4))

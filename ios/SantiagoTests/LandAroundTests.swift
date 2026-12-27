@@ -46,7 +46,7 @@ import Testing
     /// Whichever way one looks, near the ground the land goes on beside the picture and lies under the eye, and a map that stands still has all of that after a few rounds: with a handful of tiles, asked for after all that is seen.
     @Test func theLandGoesOnBesideThePicture() throws {
         let app = try Land { $0 > 9 ? 434 : 500 }
-        var views = 0, most = 0, bare = 0
+        var views = 0, most = 0, all = 0, bare = 0
         for t in Self.towns { for zoom in [17.0, 18, 19, 20] { for pitch in [0.0, 30, 45, 60] { for bearing in [0.0, 75, 200] {
             let f = Self.frame(t.at, zoom, pitch, bearing), view = "\(t.name), zoom \(zoom), tilted by \(pitch), towards \(bearing)"
             var land = app, alone = app
@@ -57,16 +57,17 @@ import Testing
             around.choose(f, slots: app.slots, empty: [])
             #expect(around.wishes.allSatisfy { $0.rank < TileQueue.offscreenRank && ($0.rank >= TileQueue.lateRank || $0.rank == LandAround.urgent) }, "\(view)")
             most = max(most, land.slots.count - alone.slots.count)
-            // Places on the ground in the picture and up to 50 m beside it.
+            all += land.slots.count - alone.slots.count
+            // Places on the ground in the picture and beside it.
             for x in stride(from: 0.0, through: 1, by: 0.25) { for y in stride(from: 0.0, through: 1, by: 0.25) {
                 guard let hit = f.meet(CGPoint(x: x * Self.size.width, y: y * Self.size.height), reach: 380, land: { _ in 434 }) else { continue }
                 let m = f.anchor.metres(hit.place)
                 guard simd_distance(f.metres(hit.place, height: 434), f.eye) < 320 else { continue }
-                for step in [SIMD2(0.0, 0), SIMD2(45, 0), SIMD2(-45, 0), SIMD2(0, 45), SIMD2(0, -45)] {
-                    let p = f.anchor.place(m + step)
-                    #expect(land.level(at: p) >= 15, "\(view): level \(land.level(at: p)) at \(x), \(y) and \(step)")
-                    if alone.level(at: p) < 13 { bare += 1 }
-                }
+                for (metres, least) in [(0.0, 15), (45, 15), (180, 13)] { for way in [SIMD2(1.0, 0), SIMD2(-1, 0), SIMD2(0, 1), SIMD2(0, -1)] {
+                    let p = f.anchor.place(m + way * metres)
+                    #expect(land.level(at: p) >= least, "\(view): level \(land.level(at: p)) at \(x), \(y) and \(metres) m beside it, \(way)")
+                    if alone.level(at: p) < 10 { bare += 1 }
+                } }
             } }
             // Under the eye, as far as the map may tilt.
             for tilt in stride(from: 15.0, through: 60, by: 5) {
@@ -76,7 +77,8 @@ import Testing
             views += 1
         } } } }
         #expect(views == 192 && bare > 100, "without it the land beside the picture is coarse at \(bare) places")
-        #expect(most <= 8, "\(most) tiles more in one view")
+        #expect(most <= 12 && all < views * 6, "at most \(most) tiles more in one view, \(all) in \(views)")
+        print("BESIDE at most \(most) tiles more in one view, \(all) in \(views); without them the land is the app's at \(bare) places")
     }
 
     /// From higher up, where nothing on the ground beside the picture stands out, no tile is asked for: 3D over a town comes no later.
