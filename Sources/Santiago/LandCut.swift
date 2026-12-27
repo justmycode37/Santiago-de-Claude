@@ -278,11 +278,11 @@ private nonisolated struct Pile<T: BitwiseCopyable> {
 private nonisolated struct Cutter {
     /// What is at one of `spots`.
     private struct Corner: BitwiseCopyable { var lean: SIMD2<Double>, height: Double, wall: Double, seen: Int32 = 0
-        /// When it was found last that the land falls away from it (`brinks`), and which of `lid` is there.
-        var brink: Int32 = -1, lid: Int32 = -1
+        /// When it was found last that the land falls away from it (`brinks`), which of `lid` is there, and which of `before` says what light it had until it became ground, if it was a part of a wall.
+        var brink: Int32 = -1, lid: Int32 = -1, before: Int32 = -1
         /// Ground: it lies as it did, and only its light is another one.
         var isChanged = false, isMoved = false, isFoot = false, isGround = false
-        mutating func light(_ new: SIMD2<Double>) { (lean, wall, isGround, isChanged) = (new, 0, isGround || !isChanged, true) }
+        var isKept: Bool { isGround && before >= 0 && wall == 0 }
     }
     /// One of the tile's own triangles, or a piece of one.
     private struct Piece: BitwiseCopyable {
@@ -356,6 +356,7 @@ private nonisolated struct Cutter {
     }
     /// First those of the tile's points that are near a cut, then the new ones: where they are, and what is there; and which of the tile's points the first are.
     private var spots: Pile<SIMD2<Double>>, corners: Pile<Corner>, number: Pile<UInt32>
+    private var before: [(lean: SIMD2<Double>, wall: Double)] = []
     /// First those of the tile's triangles, in its order, then the new ones; and the box round each.
     private var pieces: Pile<Piece>, boxes: Pile<Slot>, roots: Pile<Root>
     /// How the steps beside the galleries' open edges lean: each is one straight wall, and has one light. That is of a steep slope, as the land below: as light as the way where the sun is on it, and in the shadow no darker than the rock.
@@ -611,7 +612,7 @@ private nonisolated struct Cutter {
         }
         guard !still.isEmpty else { return }
         brinks()
-        for i in still where corners[i].brink != turn { corners[i].light(c.lean(corners[i].lean, corner + spots[i] * metre)) }
+        for i in still where corners[i].brink != turn { light(i, c.lean(corners[i].lean, corner + spots[i] * metre)) }
     }
 
     /// Sets the land right before a wall, or right behind it. Two tiles find the same at the edge between them: what lies on that is asked for along it, where both have the same land.
@@ -674,7 +675,7 @@ private nonisolated struct Cutter {
             return foot.inside >= 0 && corners[i].wall > 0 && corners[i].brink != now && abs(low - old) < LandCut.level ? (i, old, simd_length_squared(lean) < simd_length_squared(corners[i].lean) ? lean : corners[i].lean) : nil
         }
         for n in new {
-            if n.height == corners[n.i].height { corners[n.i].light(n.lean); continue }
+            if n.height == corners[n.i].height { light(n.i, n.lean); continue }
             (corners[n.i].height, corners[n.i].lean, corners[n.i].wall, corners[n.i].isChanged, corners[n.i].isGround) = (n.height, n.lean, 0, true, false)
         }
         // (a step before the wall's face is seen: beside a gallery)
@@ -691,6 +692,12 @@ private nonisolated struct Cutter {
             guard isBeside(t.a), isBeside(t.b), isBeside(t.c), case let rise = rise(t), case let steep = simd_length(rise), steep > 1, simd_dot(rise, out) < 0.5 * steep else { continue }
             pieces[n].face = Int32(faces.count - 1)
         }
+    }
+    /// What lies as it did is ground from here on, with another light.
+    private mutating func light(_ i: Int32, _ lean: SIMD2<Double>) {
+        let c = corners[i]
+        if !c.isChanged, c.wall > 0 { corners[i].before = Int32(before.count); before.append((c.lean, c.wall)) }
+        (corners[i].lean, corners[i].wall, corners[i].isGround, corners[i].isChanged) = (lean, 0, c.isGround || !c.isChanged, true)
     }
     /// Finds those of the corners near from which the land falls away steeply. They keep their light: with a flat way's they were pale teeth in the cliff below it. (On the tile's edge only a fall along that edge counts, which the tile beside it has too: or the two had another light there.)
     private func brinks() {
@@ -828,6 +835,7 @@ private nonisolated struct Cutter {
             if t.isHidden { left.append(n) } else { steps.append(n) }
         }
         for n in steps { let t = pieces[n]; for i in [t.a, t.b, t.c] { (corners[i].wall, corners[i].isChanged) = (2, true) } }
+        keep()
         guard !left.isEmpty else { return }
         let isDrawn = Pile(false, corners.count), own = Pile<Int32>(-1, corners.count)
         defer { isDrawn.free(); own.free() }
@@ -840,6 +848,24 @@ private nonisolated struct Cutter {
             return own[i]
         }
         for n in left { let t = pieces[n], a = point(t.a), b = point(t.b), c = point(t.c); (pieces[n].a, pieces[n].b, pieces[n].c, pieces[n].isOther) = (a, b, c, true) }
+    }
+
+    /// A wall that rises right beside a way was one before, and is: only what lies before it has become ground. So the two have points of their own at its foot, or that had the way's light and the ground's picture.
+    private mutating func keep() {
+        guard !before.isEmpty else { return }
+        let own = Pile<Int32>(-1, corners.count)
+        defer { own.free() }
+        func point(_ i: Int32) -> Int32 {
+            guard corners[i].isKept else { return i }
+            if own[i] < 0 { let was = before[Int(corners[i].before)]; own[i] = twin(i, lean: was.lean, wall: was.wall) }
+            return own[i]
+        }
+        for n in 0..<pieces.count where !pieces[n].isHidden {
+            let t = pieces[n], (a, b, c) = (corners[t.a].height, corners[t.b].height, corners[t.c].height)
+            guard corners[t.a].isKept || corners[t.b].isKept || corners[t.c].isKept, max(a, b, c) - min(a, b, c) > 1, isSteep(t, 3) else { continue }
+            let (i, j, k) = (point(t.a), point(t.b), point(t.c))
+            (pieces[n].a, pieces[n].b, pieces[n].c, pieces[n].isOther) = (i, j, k, true)
+        }
     }
 
     /// The part of a polygon on the tile.
