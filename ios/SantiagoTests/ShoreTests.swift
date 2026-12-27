@@ -205,6 +205,27 @@ import Testing
         #expect(seen > 1000)
     }
 
+    /// On the way to the coarser level, whose line has fewer corners and lies up to a hand beside this one, the face stays a face and the land behind its edge stays flat.
+    @Test func theBlendHasNoSpots() throws {
+        let child = LandGrid.child(Self.key, 1)
+        var fine: [SIMD2<Double>] = [], coarse: [SIMD2<Double>] = []
+        for i in 0...50 { let x = 80 - Double(i) * 3.2; fine.append(SIMD2(x, 12 + 0.14 * sin(Double(i) * 1.9))); if i % 10 == 0 { coarse.append(SIMD2(x, 12)) } }
+        func land(_ m: SIMD2<Double>) -> Double { Self.rough(m - SIMD2(0, 12)) }
+        let new = LandCut.apply([], shores: [Self.line(fine)], to: try Self.tile(child, 40, land), child), mesh = try #require(LandMesh(new)), sheet = try #require(LandSheet(child, new))
+        let above = try #require(LandSheet(Self.key, LandCut.apply([], shores: [Self.line(coarse)], to: try Self.tile(Self.key, 40, land), Self.key)))
+        let out = UnsafeMutablePointer<LandVertex>.allocate(capacity: sheet.points)
+        defer { out.deallocate() }
+        _ = sheet.write(to: out, above: above)
+        func steep(_ v: SIMD2<Int8>) -> Double { simd_length(SIMD2(Double(v.x), Double(v.y))) / 127 }
+        // (only what is drawn: a point the face has one of its own for is there still)
+        var faces = 0, flat = 0, spots = (0, 0)
+        for i in Set(mesh.triangles[0..<mesh.drawn]).map({ Int($0) }) where mesh.points[i].x > 0 && mesh.points[i].x < 32767 && mesh.points[i].y > 0 && mesh.points[i].y < 32767 {
+            let own = steep(mesh.points[i].lean), to = steep(out[i].leanAbove)
+            if mesh.points[i].wall == 2 { faces += 1; if to < 0.6 { spots.0 += 1 } } else if own < 0.1 { flat += 1; if to > 0.6 { spots.1 += 1 } }
+        }
+        #expect(faces > 50 && flat > 200 && spots == (0, 0), "\(faces) corners of the face, \(spots.0) go flat; \(flat) flat ones, \(spots.1) go steep")
+    }
+
     /// What is cut for a landmark or a tunnel is cut out of the quay, not the other way round; and a tile no wall comes near to stays as it is.
     @Test func cutsComeAfterQuays() throws {
         let blob = try Self.tile(Self.key, 40, Self.rough), line = Self.line([SIMD2(80, 0), SIMD2(-80, 0)])
