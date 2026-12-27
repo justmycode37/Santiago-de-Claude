@@ -37,12 +37,11 @@ private struct TripBanner: View {
 
     var body: some View {
         Group {
-            // (the small one is clipped by the watch and the car. The Lock Screen's own corners are less round than the island's: there the card is a shape of its own, on the clear glass iOS keeps behind it)
-            if family == .small { TripSmallCard(now: now, words: words, isStale: isStale).background(TripGround.color) } else {
-                TripLockCard(now: now, words: words, isStale: isStale).background(TripGround.color, in: .rect(cornerRadius: 46, style: .continuous))
-            }
+            if family == .small { TripSmallCard(now: now, words: words, isStale: isStale) } else { TripLockCard(now: now, words: words, isStale: isStale) }
         }
-        .activityBackgroundTint(family == .small ? TripGround.color : .clear)
+        // (iOS lets the wallpaper through its own tint)
+        .background(TripGround.color)
+        .activityBackgroundTint(TripGround.color)
         .activitySystemActionForegroundColor(.white)
     }
 }

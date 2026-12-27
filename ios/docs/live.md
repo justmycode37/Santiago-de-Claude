@@ -184,7 +184,7 @@ is the line, or what comes "Then", and at the foot the trip as the line `Journey
   there is, and with `fixedSize` so much that the card is empty: it lies on digits nobody sees, which give it its width (`RunningClock`).
 - What has no room goes by what it means, from the end (`TripNow.shorter`): level, then time; "11 →" before either. A long name gets smaller, then has two lines. Nothing ends in "…".
 - The card is the opened island: solid black with the island's colours and margins, by day too, in StandBy and on a display that is always on. (On glass the grey words are lost on a bright photo. It paints the black itself: iOS lets the wallpaper
-  through `activityBackgroundTint`.) It is as round as the island (46), rounder than iOS makes its cards: in the corners the glass that iOS keeps behind every card shows, and nothing hides that.
+  through `activityBackgroundTint`. How round it is iOS decides: behind a rounder shape of our own its glass shows in the corners, and nothing hides that.)
 - In the island: the platform, on board the vehicle's sign, and the clock; before the trip the time to leave, and where it no longer works the line.
 - What is said goes out at once, distances every 5 s at most, the place on the line in steps of a fiftieth of the trip (every 20 s to 2 min, `ActivityPace`).
 - At most 160 points high (iOS cuts the rest), so text grows up to `xLarge` only.
