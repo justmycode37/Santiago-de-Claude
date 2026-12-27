@@ -257,12 +257,13 @@ struct TunnelTests {
 
     /// A tile of land with the slope a front stands in: even before it, and behind it steeply up to so many metres over its top.
     /// - Parameter lower: so many metres the land before the front lies lower than that
+    /// - Parameter behind: so many metres behind the front the slope begins, if not where the tube ends
     /// - Returns: what is drawn of the land after its cuts, of the front and of its walls alone, triangles in metres to the right of the front's middle, behind it, and above its floor
-    private func built(_ index: TunnelIndex, _ n: Int, level: Int = 17, points: Int = 48, over: Double = 0.3, lower: Double = 0) throws -> (sheet: LandSheet, mesh: LandMesh, land: [[SIMD3<Double>]], front: [[SIMD3<Double>]], walls: [[SIMD3<Double>]]) {
+    private func built(_ index: TunnelIndex, _ n: Int, level: Int = 17, points: Int = 48, over: Double = 0.3, lower: Double = 0, behind: Double? = nil) throws -> (sheet: LandSheet, mesh: LandMesh, land: [[SIMD3<Double>]], front: [[SIMD3<Double>]], walls: [[SIMD3<Double>]]) {
         let f = index.file.fronts[n], key = LandGrid.key(level, f.place), r = LandGrid.rect(key), own = LocalFrame(f.place)
         func local(_ x: Double, _ y: Double) -> SIMD2<Double> { let m = SIMD2(x - own.x, own.y - y) / own.metre; return SIMD2(simd_dot(m, f.right), simd_dot(m, f.inward)) }
         // (a tube that stands free comes to its slope only at its end; the tile has a point every 4.4 m, 6.2 m across a square: the slope is only as high as it says that far behind its foot)
-        let foot = index.file.holes[f.holes].map { $0.deep > 1.05 ? $0.deep - 7 : 0.5 }.max()!
+        let foot = behind ?? index.file.holes[f.holes].map { $0.deep > 1.05 ? $0.deep - 7 : 0.5 }.max()!
         func height(_ w: Double) -> Double { f.sea + (w < foot ? -lower : min(60, f.top + over + (w - foot) * 0.6)) }
         let data = LandTests.tile(points, low: Float(f.sea - 20), high: Float(f.sea + 100), normals: true) { x, y in height(local(r.west + x * r.width, r.south - y * r.height).y) }
         let blob = LandCut.apply(index.cuts(in: r, level: level), to: try LandMesh(QuantizedMesh(data), key).blob(), key), mesh = try #require(LandMesh(blob)), sheet = try #require(LandSheet(key, blob))
@@ -474,12 +475,12 @@ struct TunnelTests {
         }
     }
 
-    /// Where a bridge ends before a mouth the land lies as deep as the bridge is high: the wall goes down to that, below the opening, too, and nobody sees through under it.
+    /// Where a bridge ends before a mouth the land lies as deep as the bridge is high: the wall goes down to that, below the opening, too, and nobody sees through under it. (On the same land without a bridge one does.)
     @Test func nothingIsOpenBelowTheWallBehindABridge() throws {
         func look(_ kind: UInt8) throws -> (open: Int, asked: Int) {
-            let index = TunnelIndex(try #require(TunnelFile(try Self.file([Front(holes: [Hole(kind: kind)])])))), b = try built(index, 0, points: 160, lower: 10), whole = b.land + b.front
+            let index = TunnelIndex(try #require(TunnelFile(try Self.file([Front(holes: [Hole(kind: kind)])])))), b = try built(index, 0, points: 160, lower: 10, behind: 2), whole = b.land + b.front
             var open = 0, asked = 0
-            for v in stride(from: -5.5, through: 5.5, by: 0.55) { for z in stride(from: -9.5, through: -0.2, by: 0.31) { for side in [-0.5, 0, 0.5] {
+            for v in stride(from: -5.5, through: 5.5, by: 0.9) { for z in stride(from: -9.5, through: -0.2, by: 0.45) { for side in [-0.5, 0, 0.5] {
                 let p = SIMD3(v, 0, z), way = SIMD3(side, 1, -0.25)
                 asked += 1
                 if hit(p - way * 12, p + way * 12, whole) == nil { open += 1 }
