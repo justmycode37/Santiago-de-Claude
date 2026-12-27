@@ -391,7 +391,7 @@ function buildPage(
     if (SCRIPTS.includes(source)) return `${indent}<script${attributes} src="${up}${b!.file}"></script>`;
     const mainBuilt = built.get('src/main.ts');
     const own = source === 'src/inline/look.ts'
-      ? { ...define, __LOOK_FIRST__: JSON.stringify([...new Set([...partFiles(built, LOOK_FIRST), ...LOOK_FIRST_SINGLE.map((p) => built.get(p)!.file)])]), __MAP_FIRST__: JSON.stringify(partFiles(built, ['src/app/map.ts'])), __APP_BOOT__: JSON.stringify(partFiles(built, ['src/app-boot.ts'])), __MAPLIBRE_JS__: JSON.stringify(`${up}${dirs.maplibre}/maplibre-gl.mjs`), __MAPLIBRE_WORKER__: JSON.stringify(`${up}${dirs.maplibre}/maplibre-gl-worker.mjs?v=${MAPLIBRE_VERSION}`) }
+      ? { ...define, __LOOK_FIRST__: JSON.stringify([...new Set([...partFiles(built, LOOK_FIRST), ...LOOK_FIRST_SINGLE.map((p) => built.get(p)!.file)])]), __MAP_FIRST__: JSON.stringify(partFiles(built, ['src/app/map.ts'])), __APP_BOOT__: JSON.stringify(partFiles(built, ['src/app-boot.ts'])), __SEARCH__: JSON.stringify(partFiles(built, ['src/shell/search-page.ts', 'src/shell/search-trip.ts', 'src/shell/trip.ts'])), __MAPLIBRE_JS__: JSON.stringify(`${up}${dirs.maplibre}/maplibre-gl.mjs`), __MAPLIBRE_WORKER__: JSON.stringify(`${up}${dirs.maplibre}/maplibre-gl-worker.mjs?v=${MAPLIBRE_VERSION}`) }
       : source === 'src/inline/still.ts' ? { ...define, ...stillParts() }
       : source === 'src/inline/translate-stub.ts' ? { ...define, __TRANSLATE__: JSON.stringify(`${up}${built.get('src/translate.ts')!.file}`) }
       : define;

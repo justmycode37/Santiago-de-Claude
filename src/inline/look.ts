@@ -1,8 +1,9 @@
+import { askedFor } from '../extensions/start-time.ts';
 import { LOOK } from '../storage-names.ts';
 import { LOOK_13, readLook } from '../shell/look.ts';
 
 declare const __LOOK_SHELL__: string, __LOOK_PAGES__: string, __LOOK_FIRST__: string[];
-declare const __MAP_FIRST__: string[] | undefined, __APP_BOOT__: string[] | undefined, __MAPLIBRE_JS__: string | undefined, __MAPLIBRE_WORKER__: string | undefined;
+declare const __MAP_FIRST__: string[] | undefined, __APP_BOOT__: string[] | undefined, __SEARCH__: string[] | undefined, __MAPLIBRE_JS__: string | undefined, __MAPLIBRE_WORKER__: string | undefined;
 let saved: string | null = null;
 try { saved = localStorage.getItem(LOOK); } catch {}
 const look = readLook(location.search, saved);
@@ -40,8 +41,11 @@ if (look.on && root.dataset.lookLost === undefined) { // (said by the service wo
   for (const href of [__LOOK_SHELL__, __LOOK_PAGES__]) document.head.append(Object.assign(document.createElement('link'), { rel: 'preload', as: 'style', href }));
   // (the lightweight real shell at high priority; map + MapLibre at high priority on desktop, low on phone so the shell paints & runs first)
   for (const href of __LOOK_FIRST__) preload(href);
-  if (typeof __MAP_FIRST__ !== 'undefined') for (const href of __MAP_FIRST__) preload(href, isPhone);
-  if (isPhone) preloadMapLibre(true);
+  // (a link opens the search or a trip, which needs all of it: nothing waits then for the scripts that would ask for it)
+  const asked = askedFor(location.hash, location.search, history.state);
+  if (typeof __MAP_FIRST__ !== 'undefined') for (const href of __MAP_FIRST__) preload(href, isPhone && !asked);
+  if (isPhone) preloadMapLibre(!asked);
+  if (asked && typeof __APP_BOOT__ !== 'undefined' && typeof __SEARCH__ !== 'undefined') for (const href of [...__APP_BOOT__, ...__SEARCH__]) preload(href);
 } else if (typeof __APP_BOOT__ !== 'undefined') {
   if (isPhone) preloadMapLibre(false);
   for (const href of __APP_BOOT__) preload(href);
