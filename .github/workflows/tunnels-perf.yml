@@ -16,14 +16,14 @@ jobs:
       - uses: actions/checkout@v7
       - run: apt-get update -qq && apt-get install -yqq zlib1g-dev python3 >/dev/null
       - run: |
-          set -o pipefail
-          cp -r . /tmp/o; cp /tmp/o/old/*.swift /tmp/o/Sources/Santiago/
-          go() { (cd $1; swift build -c release -Xswiftc -enable-testing --product Perf 2>&1 | grep "error:\|Compiling\|Build" | tail -12); }
-          go . & go /tmp/o & wait
-          N=.build/release/Perf; O=/tmp/o/.build/release/Perf
-          $N keys > data/need.txt; python3 fetchkeys.py | tail -3
-          $N hash new.txt; $O hash old.txt; echo "DIFFERENT $(diff old.txt new.txt | grep -c '^>')"; diff old.txt new.txt | head -20
-          for i in 1 2; do echo "TIME NEW"; $N time; echo "TIME OLD"; $O time; done
+          set +o pipefail
+          mkdir -p /tmp/w; for v in $(ls variants); do cp -r . /tmp/w/$v; cp variants/$v/*.swift /tmp/w/$v/Sources/Santiago/; done; cp -r . /tmp/w/old; cp old/*.swift /tmp/w/old/Sources/Santiago/
+          go() { (cd /tmp/w/$1; swift build -c release -Xswiftc -enable-testing --product Perf 2>&1 | grep "error:" | sed "s/^/$1 /" | tail -12); }
+          for v in old $(ls variants); do go $v & while [ $(jobs -r | wc -l) -ge 3 ]; do sleep 1; done; done; wait
+          P=.build/release/Perf; /tmp/w/old/$P keys > data/need.txt; python3 fetchkeys.py | tail -3
+          /tmp/w/old/$P hash old.txt
+          for v in $(ls variants); do /tmp/w/$v/$P hash $v.txt; echo "DIFFERENT $v $(diff old.txt $v.txt | grep -c '^>')"; diff old.txt $v.txt | head -8; done
+          for i in 1 2; do for v in old $(ls variants); do /tmp/w/$v/$P time | sed "s/^TIME/TIME $v/"; done; done
         shell: bash
   profile:
     strategy: { fail-fast: false, matrix: { tile: ["15-34330-24877 wave", "16-68068-49879 real"] } }

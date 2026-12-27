@@ -80,10 +80,10 @@ case "one":
     // one <level-x-y> <rounds> <wave or real>: only the cutting
     let p = args[2].split(separator: "-").map { Int($0)! }, k = TileKey(p[0], p[1], p[2]), blob = try LandMesh(QuantizedMesh(args[4] == "real" ? real(k)! : wave), k).blob(), c = index.changes(in: LandGrid.rect(k), level: p[0])
     var n = 0, u = rusage()
-    getrusage(RUSAGE_SELF, &u)
+    getrusage(0, &u)
     let was = u.ru_minflt
     for _ in 0..<Int(args[3])! { n += LandCut.apply(c.0, tubes: c.1, to: blob, k).bytes }
-    getrusage(RUSAGE_SELF, &u)
+    getrusage(0, &u)
     print("ONE", n, c.0.count, "cuts", u.ru_minflt - was, "minflt")
 default: break
 }
