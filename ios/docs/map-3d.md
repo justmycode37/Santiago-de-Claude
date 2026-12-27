@@ -223,6 +223,7 @@ without a connection. On frames that ask for tiles, missing terrain subtrees des
 **Beside the picture** nothing finer is asked for, and what the app brings along may be 100 m off there. Some of what is seen takes a height there all the same: a platform that reaches out of the picture, a page of the ground whose middle lies outside, the place where the eye would be if the map were tilted further, which has to be clear of the land there. So
 near the ground (`LandAround`, nothing from higher up) a few tiles of levels 13 and 15 round what is seen and under the eye are asked for after everything that is seen (`TileQueue.lateRank`); only one that lifts the eye at the moment comes first. **What is laid on the land asks for its height where it lies itself**,
 never in the middle of its square or cell, which may be far outside; and what was left out because the land was too rough is looked at again with every tile that comes or turns out not to exist (`LandStore.news`).
+**Houses** wait for finer land only while some is on its way (`WorldGround.isComing`): a cell at the picture's edge lies partly on land that stays coarse. Once none comes any more every cell that may be in view is asked for, up to 100 m outside it, behind everything that is seen.
 
 ### What lies on the land
 **Pages**: a quadtree of 512 px squares on Mercator's map, of the level the screen needs at each place, all in one texture array with mipmaps. (First

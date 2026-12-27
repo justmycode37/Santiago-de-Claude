@@ -93,6 +93,8 @@ protocol WorldGround: AnyObject {
     var pictures: GroundPictures { get }
     /// Something of it is on its way still that is not being loaded any more: read, drawn, copied, or waiting for its turn.
     var isAtWork: Bool { get }
+    /// Finer land for what is in the picture was asked for and is not there yet. Without it the heights stay as they are while the camera stands still.
+    var isComing: Bool { get }
     /// Binds the pictures of the ground and what it takes to read them: fragment textures 0–3, fragment buffer 1.
     func bind(_ encoder: any MTLRenderCommandEncoder)
 }
@@ -102,6 +104,7 @@ enum GroundPictures { case few, most, all }
 extension WorldGround {
     var pictures: GroundPictures { .all }
     var isAtWork: Bool { false }
+    var isComing: Bool { false }
     func off(at p: CLLocationCoordinate2D) -> Double? { height(at: p) == nil ? nil : 0 }
     func heightRange(west: Double, south: Double, east: Double, north: Double) -> (low: Double, high: Double)? {
         let mid = CLLocationCoordinate2D(latitude: (south + north) * 0.5, longitude: (west + east) * 0.5)

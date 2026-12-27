@@ -27,6 +27,7 @@ final class LandPart: WorldPart, WorldGround {
     private var asked = 0.0, seen = -1, seenEmpty = -1
     private var askedEye = SIMD3<Double>(repeating: .nan), askedLook = SIMD3<Double>.zero
     private var lastPredicted = false, lastBlocked = false
+    private(set) var isComing = true
     private var groundDeferred = false
     /// Cached `(key, rect)` pairs for `tree.wishes` in the current frame, populated lazily on first `isSettled` call.
     private var wishRects: [(key: TileKey, rect: MercatorRect)]?
@@ -150,6 +151,8 @@ final class LandPart: WorldPart, WorldGround {
         tree.choose(frame, error: finest * world.quality.error / 2, isLight: world.quality.isLight, slots: store.slots, empty: store.empty, allowPredict: predicting, essential: essentialLand,
                     under: store.under, isOpen: { tunnels?.isOpen($0) ?? false })
         wishRects = nil
+        // (what was asked for in vain, or has no room now, nobody waits for)
+        isComing = !isFull && tree.wishes.contains { w in source.map { !feed.hasFailed(TileQueue.Job(source: $0, key: w.key)) } ?? true }
         if due { around.choose(frame, slots: store.slots, empty: store.empty) }
         store.used(tree.visited, gpu.ring.frame)
         store.used(around.held.compactMap { store.slots[$0]?.place }, gpu.ring.frame)

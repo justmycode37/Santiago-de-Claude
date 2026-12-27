@@ -221,6 +221,8 @@ nonisolated enum BuildingChoice {
     /// Horizontal cell-box padding (metres) for buildings assigned to a cell whose walls extend past its border
     /// (covers buildings up to 80 m wide on a cell edge; empirical sb3_0 p95 is 36 m, zero missed on-screen cells).
     static let overhang = 40.0
+    /// So far the houses of 99 cells in 100 reach (counted: 1,287 cells round 18 towns; half of them 13 m). Those are asked for after everything that is seen.
+    static let farOverhang = 100.0
     /// Vertical headroom above terrain (metres) covering the tallest buildings in Switzerland (Roche Tower 2: 205 m).
     static let headroom = 220.0
     /// Rank offset applied to visible building cells beyond `BuildingPart`'s `near` (`isReady`) cutoff so near buildings
@@ -298,6 +300,8 @@ nonisolated enum BuildingChoice {
     /// Same as `wishes(...)`, distinguishing coarse overview terrain (`isCoarse == true`, `<= z9`) from real local terrain (`>= z10`).
     /// While a cell's height only comes from a coarse overview box, it is only wished if its lower bound is already inside the view;
     /// any remaining cells settle once real `z10+` heights arrive, preventing coarse box overshoot and warm cache misses.
+    /// - Parameter isLandComing: finer land for the picture is on its way. Without it nothing will settle any more: beside the picture the land stays coarse, and a cell at its edge lies on both.
+    ///   Then every cell that may be in view is asked for, those that are not sure behind everything that is seen.
     static func wishes(
         _ f: WorldFrame,
         _ sets: [BuildingSet],
@@ -309,6 +313,7 @@ nonisolated enum BuildingChoice {
         maxVisible: Int? = nil,
         knownVisibleDistances: [Double] = [],
         nearRank: Float? = nil,
+        isLandComing: Bool = true,
         isKnown: (TileKey) -> Bool
     ) -> [TileQueue.Wish] {
         guard reach > 0, f.size.width > 0, f.size.height > 0 else { return [] }
@@ -316,10 +321,10 @@ nonisolated enum BuildingChoice {
         // so flattened hill cells never slide into the frustum during grow-in and cause warm cache misses or extra cold downloads.
         let targetRise = max(f.rise, WorldFrame.rise(pitch: f.pitch))
         @inline(__always) func up(_ h: Double) -> Double { (h - f.shift) * targetRise }
-        let pad = Self.overhang
+        let pad = Self.overhang, wide = isLandComing ? pad : Self.farOverhang
         let globalLowZ = up(min(150.0, land - 150.0))
         let globalHighZ = up(max(4700.0 + Self.headroom, land + Self.headroom))
-        let corners = frustumHull(f, reach: reach, lowZ: globalLowZ, pad: pad)
+        let corners = frustumHull(f, reach: reach, lowZ: globalLowZ, pad: wide)
         let index = WorldIndex.app
         let eye2 = SIMD2(f.eye.x, f.eye.y)
         let maxR2 = reach * reach
@@ -337,7 +342,7 @@ nonisolated enum BuildingChoice {
                 let padLo2 = lo2 - pad, padHi2 = hi2 + pad
                 if simd_length_squared(simd_clamp(eye2, padLo2, padHi2) - eye2) > maxR2 { return }
                 // Reject cells outside the frustum for every possible Swiss elevation before querying terrain.
-                guard f.sees(low: SIMD3(padLo2.x, padLo2.y, globalLowZ), high: SIMD3(padHi2.x, padHi2.y, globalHighZ)) else { return }
+                guard f.sees(low: SIMD3(lo2.x - wide, lo2.y - wide, globalLowZ), high: SIMD3(hi2.x + wide, hi2.y + wide, globalHighZ)) else { return }
 
                 let cWest = s.west + Double(x) * s.width
                 let cSouth = s.south + Double(y) * s.height
@@ -346,16 +351,20 @@ nonisolated enum BuildingChoice {
                 let highZ = up(terrainHigh + Self.headroom)
                 let boxLow = SIMD3(padLo2.x, padLo2.y, lowZ)
                 let boxHigh = SIMD3(padHi2.x, padHi2.y, highZ)
-                guard f.sees(low: boxLow, high: boxHigh) else { return }
-                if isCoarse {
+                var isSure = f.sees(low: boxLow, high: boxHigh)
+                guard isSure || !isLandComing && f.sees(low: SIMD3(lo2.x - wide, lo2.y - wide, lowZ), high: SIMD3(hi2.x + wide, hi2.y + wide, highZ)) else { return }
+                if isSure, isCoarse {
                     // While terrain only comes from a coarse <= z10 box, require BOTH lower and upper bounds to lie in view
                     // (by frustum convexity, every real height in [terrainLow, terrainHigh] is then guaranteed visible — zero bottom- or top-edge overshoot;
                     // edge/horizon cells settle cleanly once real z11+ terrain arrives).
                     let coarseLowZ = up(terrainLow), coarseHighZ = up(terrainHigh)
-                    guard f.sees(low: SIMD3(padLo2.x, padLo2.y, coarseLowZ), high: SIMD3(padHi2.x, padHi2.y, coarseLowZ)),
-                          f.sees(low: SIMD3(padLo2.x, padLo2.y, coarseHighZ), high: SIMD3(padHi2.x, padHi2.y, coarseHighZ)) else { return }
+                    isSure = f.sees(low: SIMD3(padLo2.x, padLo2.y, coarseLowZ), high: SIMD3(padHi2.x, padHi2.y, coarseLowZ))
+                        && f.sees(low: SIMD3(padLo2.x, padLo2.y, coarseHighZ), high: SIMD3(padHi2.x, padHi2.y, coarseHighZ))
+                    guard isSure || !isLandComing else { return }
                 }
-                guard simd_distance(simd_clamp(f.eye, boxLow, boxHigh), f.eye) <= reach else { return }
+                let nearest = simd_distance(simd_clamp(f.eye, boxLow, boxHigh), f.eye)
+                guard nearest <= reach else { return }
+                guard isSure else { offscreenMap[key] = min(offscreenMap[key] ?? .infinity, TileQueue.offscreenRank + Float(nearest)); return }
 
                 let midZ = isCoarse ? up(terrainLow) : up((terrainLow + terrainHigh) * 0.5)
                 let cl2 = simd_clamp(eye2, lo2, hi2)
@@ -403,7 +412,7 @@ nonisolated enum BuildingChoice {
         } else {
             for (k, v) in visibleMap { out.append(TileQueue.Wish(key: k, rank: v.rank)) }
         }
-        for (k, r) in offscreenMap { out.append(TileQueue.Wish(key: k, rank: r)) }
+        for (k, r) in offscreenMap where visibleMap[k] == nil { out.append(TileQueue.Wish(key: k, rank: r)) }
         guard out.count > limits.most else { return out }
         out.sort { $0.rank < $1.rank }
         return Array(out.prefix(limits.most))

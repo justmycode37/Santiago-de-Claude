@@ -44,7 +44,7 @@ final class BuildingPart: WorldPart {
     /// The camera the choice was last made for, and when. New tiles: it is made again.
     private var chosen: (eye: SIMD3<Double>, look: SIMD3<Double>, anchor: SIMD2<Double>, at: Double)?, isStale = true
     private var quality = Budget.Quality(), moved: Int?
-    private var landVersion = -1, lastPlane = SIMD2<Double>(.nan, .nan)
+    private var landVersion = -1, isLandComing = true, lastPlane = SIMD2<Double>(.nan, .nan)
     private var motion = WorldPrefetch.Motion()
     private var lookAheadPoint: CLLocationCoordinate2D?
     /// Distances of already-loaded visible cells from the latest `choose` pass so `wish` applies the exact `crowd` cell ceiling before downloading.
@@ -94,6 +94,9 @@ final class BuildingPart: WorldPart {
         // Refresh frustum wishes as terrain refines or tilt/plane settles (throttled to 0.1 s, zero wakeups at rest).
         let groundVersion = world.ground?.version ?? -1
         if groundVersion != landVersion { (landVersion, isStale) = (groundVersion, true) }
+        // (no more of it comes: what waited for it is asked for as things are)
+        let isComing = world.ground?.isComing ?? true
+        if isComing != isLandComing { (isLandComing, isStale) = (isComing, isStale || !isComing) }
         let plane = SIMD2(frame.shift, max(frame.rise, WorldFrame.rise(pitch: frame.pitch)))
         if !(abs(plane.x - lastPlane.x) <= 1 && abs(plane.y - lastPlane.y) <= 0.05 && (plane.y != 1 || lastPlane.y == 1)) {
             (lastPlane, isStale) = (plane, true)
@@ -237,6 +240,7 @@ final class BuildingPart: WorldPart {
             maxVisible: visibleCellBudget,
             knownVisibleDistances: knownVisibleDistances,
             nearRank: near,
+            isLandComing: isLandComing,
             isKnown: store.isKnown
         )
         lastWishes = list
