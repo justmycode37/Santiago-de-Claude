@@ -1,0 +1,7 @@
+== 00:53:38 WorldLoadTests
+total = 0.00M  used = 0.00M  free = 0.00M  (encrypted)
+{ 8.80 26.74 22.69 }
+System-wide memory free percentage: 89%
+156692   0.9 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mds_stores
+ 96256   0.0 /System/Library/CoreServices/Spotlight.app/Contents/MacOS/Spotlight
+ 79460   0.0 /Users/runner/actions-runner/cached/bin/Runner.Worker

@@ -1,8 +1,0 @@
-[
-{"kind":"clock","xy":[-41.19,-66.83],"mounting":"BA-Ausruestungsstaender Kippstander","level":null,"source":"SBB haltestelle-uhr","source_id":"330548287"},
-{"kind":"clock","xy":[7.96,-12.77],"mounting":"BA-Ausruestungsstaender Kippstander","level":null,"source":"SBB haltestelle-uhr","source_id":"330548175"},
-{"kind":"clock","xy":[-60.49,-122.81],"mounting":"BA-Dach_BE PD Zugang Poststr.","level":null,"source":"SBB haltestelle-uhr","source_id":"330548307"},
-{"kind":"clock","xy":[-78.16,-157.32],"mounting":"BA-Gebaeude","level":null,"source":"SBB haltestelle-uhr","source_id":"38851834"},
-{"kind":"ticket_machine","xy":[-57.31,-141.71],"mounting":"ePOS","level":0,"source":"SBB billetautomat","source_id":"None"},
-{"kind":"ticket_machine","xy":[-67.11,-128.34],"mounting":"ePOS","level":0,"source":"SBB billetautomat","source_id":"02115252"}
-]

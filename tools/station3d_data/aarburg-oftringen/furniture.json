@@ -1,8 +1,0 @@
-[
-{"kind":"clock","xy":[-0.37,39.37],"mounting":"BA-Dach_BE Halle Zugang","level":0,"source":"SBB haltestelle-uhr","source_id":"335758683"},
-{"kind":"clock","xy":[-14.45,18.33],"mounting":"BA-Dach_BE Perrondach 2","level":null,"source":"SBB haltestelle-uhr","source_id":"38849906"},
-{"kind":"clock","xy":[-14.18,-30.19],"mounting":"BA-Dach_BE Perrondach 3","level":null,"source":"SBB haltestelle-uhr","source_id":"38849918"},
-{"kind":"clock","xy":[29.74,-26.84],"mounting":"BA-Dach_BE Perrondach 2","level":null,"source":"SBB haltestelle-uhr","source_id":"38849909"},
-{"kind":"clock","xy":[4.95,-19.35],"mounting":"BA-Dach_BE Perrondach 1","level":null,"source":"SBB haltestelle-uhr","source_id":"38849914"},
-{"kind":"ticket_machine","xy":[-14.75,-27.52],"mounting":"ePOS","level":null,"source":"SBB billetautomat","source_id":"1"}
-]
