@@ -101,15 +101,19 @@ if words[0] == "count" {
     print("worst after"); for s in spots.sorted(by: { $0.0 > $1.0 }).prefix(12) { print("  \(s.3): \(f(s.1)) → \(f(s.2))") }
     if words.count > 3 {
         // Where bridges come to the land.
-        var moved: [(Double, String)] = [], n = 0
+        var moved: [(Double, String)] = [], n = 0, better = 0, worse: [(Double, String)] = []
         for l in try! String(contentsOfFile: words[3], encoding: .utf8).split(separator: "\n") {
             let w = l.split(separator: " "), p = SIMD2(LocalFrame.x(Double(w[1])!), LocalFrame.y(Double(w[0])!))
             guard let a = height(p, false), let b = height(p, true) else { continue }
             n += 1
+            let deck = Double(w[3])!, off = (abs(a - deck), abs(b - deck))
+            if off.1 < off.0 - 0.3 { better += 1 } else if off.1 > off.0 + 0.3 { worse.append((off.1 - off.0, "\(w[0]), \(w[1]) \(w[2]): \(f(a)) → \(f(b)) (deck \(w[3]))")) }
             if abs(b - a) > 0.05 { moved.append((abs(b - a), "\(w[0]), \(w[1]) \(w[2]): \(f(a)) → \(f(b)) (deck \(w[3]))")) }
         }
         print("bridges' ends on these tiles: \(n); the land there moves by more than 5 cm at \(moved.count), 0.3 m at \(moved.count { $0.0 > 0.3 }), 1 m at \(moved.count { $0.0 > 1 })")
-        for m in moved.sorted(by: { $0.0 > $1.0 }).prefix(25) { print("  \(m.1)") }
+        for m in moved.sorted(by: { $0.0 > $1.0 }).prefix(8) { print("  \(m.1)") }
+        print("nearer to the deck by more than 0.3 m: \(better); further from it: \(worse.count)")
+        for m in worse.sorted(by: { $0.0 > $1.0 }).prefix(20) { print("  \(m.1)") }
     }
     if words.count > 4 {
         // The trees: what stood on the quay as swisstopo's mesh had it, and lies over the water now.
