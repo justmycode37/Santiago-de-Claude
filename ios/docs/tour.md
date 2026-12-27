@@ -31,7 +31,7 @@ covers neither; the page's colour behind them goes along, thicker over the roofs
 
 | | |
 |---|---|
-| `round` | the places of `TourReel.scenes`, from far enough away to see where one is: the Landwasser viaduct, the Walensee, St. Moritz |
+| `round` | the places of `TourReel.scenes`, from far enough away to see where one is: the Landwasser viaduct, the bridge over the Aare in Bern, the Walensee, Bern’s old town, St. Moritz |
 | `walk` | on foot, along the line the map draws, into the station and up to the platform |
 | `ride` | the train comes into Zürich HB |
 | `arrival` | Zürich HB itself, then up and back: the Limmat, the old town, the lake |
