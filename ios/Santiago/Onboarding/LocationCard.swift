@@ -10,15 +10,10 @@ struct LocationCard: View {
     var body: some View {
         if app.askingLocation {
             VStack(alignment: .leading, spacing: 14) {
-                HStack(alignment: .top, spacing: 14) {
-                    Image(systemName: "location")
-                        .font(.title2)
-                        .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("Start from where you are").font(.headline)
-                        Text("Your location shows the stops around you and starts journeys there. You can also type a start yourself.")
-                            .font(.subheadline).foregroundStyle(.secondary)
-                    }
+                // (the largest letters need more than the screen: the words scroll, the button stays)
+                ViewThatFits(in: .vertical) {
+                    words
+                    ScrollView { words }.scrollBounceBehavior(.basedOnSize)
                 }
                 Button { location.start() } label: { Text("Continue").font(.headline).frame(maxWidth: .infinity, minHeight: 30) }
                     .mainButton()
@@ -35,4 +30,15 @@ struct LocationCard: View {
         }
     }
 
+    private var words: some View {
+        HStack(alignment: .top, spacing: 14) {
+            Image(systemName: "location").font(.title2).rowSymbol()
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Start from where you are").font(.headline).wholeText()
+                Text("Your location shows the stops around you and starts journeys there. You can also type a start yourself.")
+                    .font(.subheadline).foregroundStyle(.secondary).wholeText()
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
 }

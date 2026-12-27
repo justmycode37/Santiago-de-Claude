@@ -108,7 +108,7 @@ struct FootBar<Others: View>: View {
             layout {
                 if let title {
                     Button(action: action) {
-                        Text(title).fontWeight(.semibold).lineLimit(1).minimumScaleFactor(0.6).frame(maxWidth: .infinity)
+                        Text(title).fontWeight(.semibold).multilineTextAlignment(.center).lineLimit(size >= .xxxLarge ? 2 : 1).minimumScaleFactor(0.6).frame(maxWidth: .infinity)
                     }
                     .mainButton()
                     .disabled(isBusy)
@@ -217,6 +217,30 @@ private struct RowLook: ButtonStyle {
 
 extension PrimitiveButtonStyle where Self == RowButtonStyle {
     static var row: RowButtonStyle { RowButtonStyle() }
+}
+
+/// A row that opens what is under it, with the small grey arrow the other rows have. (The system's is large and black outside a list.)
+struct QuietDisclosure: DisclosureGroupStyle {
+    @Environment(\.accessibilityReduceMotion) private var still
+
+    func makeBody(configuration: Configuration) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button { withAnimation(still ? nil : .snappy) { configuration.isExpanded.toggle() } } label: {
+                HStack(spacing: 8) {
+                    configuration.label.frame(maxWidth: .infinity, alignment: .leading)
+                    Image(systemName: "chevron.down").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                        .rotationEffect(.degrees(configuration.isExpanded ? 180 : 0)).accessibilityHidden(true)
+                }
+            }
+            .buttonStyle(.row)
+            .accessibilityValue(configuration.isExpanded ? "Expanded" : "Collapsed")
+            if configuration.isExpanded { configuration.content }
+        }
+    }
+}
+
+extension DisclosureGroupStyle where Self == QuietDisclosure {
+    static var quiet: QuietDisclosure { QuietDisclosure() }
 }
 
 /// The sign of live data: it breathes slowly, and stays still with Reduce Motion.

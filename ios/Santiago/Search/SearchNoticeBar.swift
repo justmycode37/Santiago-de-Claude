@@ -30,13 +30,17 @@ private struct SearchNotices: ViewModifier {
 struct SearchNoticeBar: View {
     let notice: SearchNotice
     @Environment(SearchStore.self) private var search
+    @Environment(\.dynamicTypeSize) private var size
 
     var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: notice.kind == .done ? "checkmark.circle.fill" : "info.circle.fill").accessibilityHidden(true)
-            Text(verbatim: SearchWords.string(notice.text)).multilineTextAlignment(.leading)
+        // (the largest letters need the whole width: the buttons stand under the words)
+        let isLarge = size.isAccessibilitySize
+        let layout = isLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 18)) : AnyLayout(HStackLayout(spacing: 10))
+        layout {
+            if !isLarge { Image(systemName: notice.kind == .done ? "checkmark.circle.fill" : "info.circle.fill").accessibilityHidden(true) }
+            Text(verbatim: SearchWords.string(notice.text)).multilineTextAlignment(.leading).wholeText()
             if notice.undo != nil {
-                Spacer(minLength: 8)
+                if !isLarge { Spacer(minLength: 8) }
                 Button { Haptics.play(.select); withAnimation { search.undo() } } label: { notice.button.map { Text(verbatim: $0) } ?? Text("Undo") }
                     .fontWeight(.bold)
                     .buttonStyle(.feltPlain)
@@ -57,6 +61,7 @@ struct SearchNoticeBar: View {
         .foregroundStyle(Palette.onAccent)
         .padding(.horizontal, 16)
         .padding(.vertical, 13)
+        .frame(maxWidth: isLarge ? .infinity : nil, alignment: .leading)
         .background(Palette.accent, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 }

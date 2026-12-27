@@ -107,7 +107,7 @@ struct SavedTripRow: View {
     }
 
     private var remove: some View {
-        Button("Remove from saved journeys", systemImage: "bookmark.slash.fill", role: .destructive) { search.removeTrip(trip) }
+        Button("Remove from saved journeys", systemImage: "bookmark.slash", role: .destructive) { search.removeTrip(trip) }
     }
 }
 

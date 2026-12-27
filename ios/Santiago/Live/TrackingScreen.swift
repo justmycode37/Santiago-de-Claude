@@ -235,9 +235,10 @@ private struct TripArrival: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(verbatim: left).font(.title2.bold()).contentTransition(.numericText())
+            // (that they have arrived is said over it already)
+            if !tracking.isArrived { Text(verbatim: left).font(.title2.bold()).contentTransition(.numericText()) }
             WrapLayout(spacing: 6, lineSpacing: 2) {
-                Text(line: "\(Guidance.clock(trip.end)) · \(trip.destination)").fixedSize(horizontal: false, vertical: true)
+                PartsText("\(Guidance.clock(trip.end)) · \(trip.destination)").fixedSize(horizontal: false, vertical: true)
                 DelayText(minutes: trip.arrivesLate)
             }
             .foregroundStyle(.secondary)
@@ -247,7 +248,6 @@ private struct TripArrival: View {
     }
 
     private var left: String {
-        if tracking.isArrived { return String(localized: "You have arrived") }
         if trip.start - tracking.now > 60 { return String(localized: "Starts at \(Guidance.clock(trip.start))") }
         return String(localized: "\(SwissTime.shortDuration(Int(max(60, trip.end - max(tracking.now, trip.start))))) to go")
     }
@@ -270,7 +270,7 @@ private struct TripButtons: View {
     @State private var changing: TrackingStore.ViasAhead?
 
     var body: some View {
-        FootBar(title: title, isBusy: tracking.isReplanning, action: main) {
+        FootBar(title: title, stacks: true, isBusy: tracking.isReplanning, action: main) {
             if !tracking.isArrived {
                 glass(Text("End"), action: onEnd).accessibilityLabel("End following")
                 if title == nil, tracking.canGoBack {
