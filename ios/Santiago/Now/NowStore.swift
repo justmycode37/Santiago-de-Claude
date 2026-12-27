@@ -117,6 +117,11 @@ final class NowStore {
         #endif
         // (the history was cleared, and the last answers with it)
         if deletions != NowKept.deletions { (deletions, kept, cards) = (NowKept.deletions, NowKept(), []) }
+        // (where Home was does not stay here once it is taken away in the settings)
+        for role in [SavedRole.home, .work] where kept.answers[role.rawValue] != nil && search.saved.get(role) == nil {
+            kept.answers[role.rawValue] = nil
+            write(now().timeIntervalSince1970)
+        }
         look()
         let t = now(), ms = t.timeIntervalSince1970 * 1000
         let journeys = (savedJourneys ?? app.journeys.saved).list(now: t).compactMap { s -> NowTargets.Route? in
@@ -129,8 +134,13 @@ final class NowStore {
         let targets = inOrder ? wanted : NowTargets.keepingOrder(cards.map(\.target), wanted)
         if targets == cards.map(\.target) { return }
         cards = targets.map { target in
-            if var old = cards.first(where: { $0.id == target.id }) { old.target = target; return old }
-            guard let k = kept.answers[target.id] else { return Card(target: target) }
+            let to = NowKept.End(target.to)
+            if var old = cards.first(where: { $0.id == target.id }) {
+                if to.isSame(.init(old.target.to)) { old.target = target; return old }
+                // (Home or Work is somewhere else now: what is still being asked is the way to the old place)
+                (tried[target.id], turns[target.id]) = (nil, nil)
+            }
+            guard let k = kept.answers[target.id], k.to.isSame(to) else { return Card(target: target) }
             return Card(target: target, options: k.options, asked: k.asked, from: k.from)
         }
     }
@@ -174,7 +184,7 @@ final class NowStore {
                 switch answer {
                 case .success(let found):
                     (cards[i].options, cards[i].asked, cards[i].from, cards[i].failed) = (found, t, from, false)
-                    if keeps { kept.answers[id] = .init(options: found, asked: t, from: from) }
+                    if keeps { kept.answers[id] = .init(options: found, asked: t, from: from, to: .init(cards[i].target.to)) }
                 case .failure: cards[i].failed = true
                 }
             }

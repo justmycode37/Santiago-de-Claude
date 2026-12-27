@@ -107,6 +107,67 @@ final class NowStoreTests: XCTestCase {
         XCTAssertEqual(s.cards.map(\.options), new)
     }
 
+    // MARK: Home somewhere else
+
+    /// Home is moved: the card goes there, and nothing of the way to the old address is said under its name.
+    func testHomeAtAnotherAddressDropsTheOldWayAndAsksAnew() async {
+        let s = newStore()
+        s.update()
+        await s.refresh()
+        search.saved.setRole(.home, place("Home street", 46.95285, 7.4525))
+        s.update()
+        XCTAssertNotNil(next(s), "17 m: the same house")
+        search.saved.setRole(.home, place("New street", 46.9600, 7.4600))
+        s.update()
+        XCTAssertEqual(s.cards.map(\.id), ["home", "work"])
+        XCTAssertEqual(s.cards[0].options, [])
+        XCTAssertNil(s.cards[0].asked)
+        XCTAssertNotNil(next(s, 1), "Work is where it was")
+        XCTAssertEqual(s.shown(s.cards[0], now: answers.now.timeIntervalSince1970), .searching)
+        await s.refresh()
+        XCTAssertEqual(answers.asked.count, 3, "only that one, and at once")
+        XCTAssertEqual(answers.asked.last?.to.pos.latE7, 469_600_000)
+        XCTAssertNotNil(next(s))
+    }
+
+    /// Without a connection, after the app was closed: the kept answer is for the old address.
+    func testAKeptAnswerForTheOldAddressIsNotShown() async {
+        let s = newStore()
+        s.update()
+        await s.refresh()
+        answers.isOnline = false
+        search.saved.setRole(.home, place("New street", 46.9600, 7.4600))
+        let later = newStore()
+        later.update()
+        XCTAssertEqual(later.cards.map { $0.options.isEmpty }, [true, false])
+        XCTAssertEqual(later.shown(later.cards[0], now: answers.now.timeIntervalSince1970), .noInternet)
+    }
+
+    /// The answer for the old address comes after the move.
+    func testAnAnswerOnItsWayToTheOldAddressIsLeftAside() async {
+        let s = newStore(), gate = Gate()
+        s.update()
+        answers.gate = gate
+        let asked = Task { await s.refresh() }
+        await eventually { self.answers.asked.count == 2 }
+        search.saved.setRole(.home, place("New street", 46.9600, 7.4600))
+        s.update()
+        await gate.open()
+        await asked.value
+        XCTAssertEqual(s.cards.map { $0.options.isEmpty }, [true, false])
+        XCTAssertNil(NowKept.read(defaults).answers["home"])
+    }
+
+    /// Taken away in the settings, not on the card: where it was does not stay in what is kept for Now.
+    func testWhereHomeWasGoesWithIt() async throws {
+        let s = newStore()
+        s.update()
+        await s.refresh()
+        search.saved.remove(try XCTUnwrap(search.saved.get(.home)).id)
+        s.update()
+        XCTAssertEqual(NowKept.read(defaults).answers.keys.sorted(), ["work"])
+    }
+
     func testTheNextOneWhenTheFirstHasGone() async {
         let s = newStore()
         s.update()

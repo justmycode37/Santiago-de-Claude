@@ -236,11 +236,24 @@ final class NowModelTests: XCTestCase {
     }
     private func keep(_ answers: [String: NowKept.Answer], _ d: UserDefaults) throws { d.set(try JSONEncoder().encode(NowKept(answers: answers)), forKey: NowKept.key) }
 
+    private static func end(_ at: LatLon, _ id: String? = nil) -> NowKept.End {
+        .init(HistoryPlace(title: "Home", sub: "", kind: "address", origin: "address", lat: at.lat, lon: at.lon, kanteID: id))
+    }
+
+    /// Home at another address is another end, one and the same entered a little differently is not.
+    func testAnotherEndIsAnotherStopOrTwentyFiveMetresAway() {
+        let a = LatLon(lat: 46.95, lon: 7.44), near = LatLon(lat: 46.9502, lon: 7.44), far = LatLon(lat: 46.95023, lon: 7.44)
+        XCTAssertTrue(Self.end(a).isSame(Self.end(near)), "22 m")
+        XCTAssertFalse(Self.end(a).isSame(Self.end(far)), "26 m")
+        XCTAssertFalse(Self.end(a, "st:1").isSame(Self.end(a, "st:2")))
+        XCTAssertFalse(Self.end(a, "st:1").isSame(Self.end(a)))
+    }
+
     func testAnAnswerWhoseConnectionsHaveGoneIsNotKept() throws {
         try withDefaults { d in
-            let here = LatLon(lat: 46.95, lon: 7.44), walk = NowOption(leave: 0, arrive: 600)
-            try keep(["gone": .init(options: [option(100, 900), option(200, 800)], asked: 0, from: here), "ahead": .init(options: [option(100, 900), option(5000, 6000)], asked: 0, from: here),
-                      "walk": .init(options: [walk], asked: 0, from: here)], d)
+            let here = LatLon(lat: 46.95, lon: 7.44), to = Self.end(here), walk = NowOption(leave: 0, arrive: 600)
+            try keep(["gone": .init(options: [option(100, 900), option(200, 800)], asked: 0, from: here, to: to), "ahead": .init(options: [option(100, 900), option(5000, 6000)], asked: 0, from: here, to: to),
+                      "walk": .init(options: [walk], asked: 0, from: here, to: to)], d)
             NowKept.dropGone(d, now: 220)
             XCTAssertEqual(NowKept.read(d).answers.keys.sorted(), ["ahead", "gone", "walk"], "it can still be reached")
             NowKept.dropGone(d, now: 1000)
@@ -256,7 +269,7 @@ final class NowModelTests: XCTestCase {
     func testWhatIsKeptIsNeitherOldNorExact() throws {
         try withDefaults { d in
             let walk = NowOption(leave: 0, arrive: 600), here = LatLon(lat: 46.948271, lon: 7.436518)
-            var kept = NowKept(answers: ["walk": .init(options: [walk], asked: 0, from: here)])
+            var kept = NowKept(answers: ["walk": .init(options: [walk], asked: 0, from: here, to: Self.end(here))])
             kept.write(d, now: 60)
             XCTAssertEqual(NowKept.read(d).answers["walk"]?.from, LatLon(lat: 46.9483, lon: 7.4365))
             NowKept.dropGone(d, now: 11.9 * 3600)
@@ -268,7 +281,7 @@ final class NowModelTests: XCTestCase {
 
     func testAnAnswerWithTimesThatAreNoneIsLeftOut() throws {
         let here = LatLon(lat: 46.95, lon: 7.44), noon = 1_796_727_600.0, last = Double(UInt32.max)
-        func answer(_ options: [NowOption], asked: Double? = nil) -> NowKept.Answer { .init(options: options, asked: asked ?? noon, from: here) }
+        func answer(_ options: [NowOption], asked: Double? = nil) -> NowKept.Answer { .init(options: options, asked: asked ?? noon, from: here, to: Self.end(here)) }
         func with(_ change: (inout NowOption) -> Void) -> NowOption { var o = option(noon + 600, noon + 4000); change(&o); return o }
         try withDefaults { d in
             let sound: [String: NowKept.Answer] = ["ride": answer([with { $0.late = 4; $0.changes = 2 }, option(noon + 900, noon + 5000)]), "walk": answer([NowOption(leave: noon, arrive: noon + 5400.5)]), "ends": answer([option(0, last)], asked: 0)]
