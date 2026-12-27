@@ -1,5 +1,18 @@
-0 and 161 views, 0 compared
-{}
-until at rest: median 0 ms, 9 of 10 within 0 ms
-until at rest: median 0 ms, 9 of 10 within 0 ms
-NOTHING MISSING
+13 and 179 views, 12 compared
+{'not at rest 0': 0, 'not at rest 1': 0, 'views': 12, 'land': 540, 'cells': 11, 'houses': 30, 'stops': 31, 'stops in the picture': 47, 'stops version 14 lacks itself': 16, 'stations': 220, 'landmarks': 236, 'beams': 0, 'masts': 412, 'bridges': 33, 'spans': 71806, 'mouths': 5, 'groves': 24, 'trees': 369564, 'names': 12, 'steps': 5, 'stoppieces': 13}
+until at rest: median 3433 ms, 9 of 10 within 4657 ms
+until at rest: median 4134 ms, 9 of 10 within 5502 ms
+houses reach out of their cell: median 15 m, 95 of 100 59 m, 99 of 100 112 m, most [(116, '11/1444/1734'), (116, '11/1184/1270'), (116, '11/1327/1611'), (125, '11/1445/1737'), (153, '11/630/1168'), (1771, '9/19/126')] 620 cells; highest box 331.0
+
+
+fewer bridges: 2 in 2 views
+    shot-Zurich-Bahnhofplatz,47.37749,8.542071,20.0,45.0,180.0 3.0 2.0
+    shot-Basel-Barfuesserplatz,47.555496,7.586941,20.0,45.0,0.0 4.0 2.0
+
+fewer spans: 3 in 3 views
+    shot-Zurich-Bahnhofplatz,47.37749,8.542071,20.0,45.0,180.0 13808.0 12782.0
+    shot-Geneve-Bel-Air,46.204126,6.14053,20.0,45.0,270.0 12124.0 11664.0
+    shot-Neuchatel-Pury,46.990149,6.928693,20.0,45.0,180.0 1452.0 1366.0
+
+landmark gone: 1 in 1 views
+    shot-Bern-Bahnhof,46.947395,7.441207,20.0,45.0,90.0 landmark ID_DEE0E08F-2E98-49AF-BBEE-2EE07DBF47B0ID_813F4504-7D99-4F57-A871-718E3631CCB0ID_942D2AD2-A808-4489-A0DC-FBC7EB414D3AID_00846752-146A-4990-9EBF-A32619EE70BAID_B49CA6C3-DBE6-4613-B1F6-D27128A8F692
