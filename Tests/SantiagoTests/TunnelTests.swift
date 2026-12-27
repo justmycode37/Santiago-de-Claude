@@ -206,7 +206,8 @@ struct TunnelTests {
     /// The front that is nearest to a place: how far from it, and how high its floor is.
     private static func front(_ lat: Double, _ lon: Double) throws -> (away: Double, sea: Double) {
         let at = LocalFrame(CLLocationCoordinate2D(latitude: lat, longitude: lon))
-        return try #require(try #require(whole).file.fronts.map { (away: Double(simd_length(at.metres($0.place))), sea: Double($0.sea)) }.min { $0.away < $1.away })
+        let all = try #require(whole).file.fronts
+        return try #require(all.map { (away: Double(simd_length(at.metres($0.place))), sea: $0.sea) }.min { $0.away < $1.away })
     }
 
     /// A square is some kilometres wide: its fronts come once the land is as good as it has to be at each of those near the eye, not at the nearest alone. For one far away none of the others waits.
@@ -465,11 +466,28 @@ struct TunnelTests {
         for h in file.holes[f.holes] {
             let m = try #require(TunnelMouth(file, f, h))
             for t in stride(from: -0.95, through: 0.95, by: 0.1) {
-                let p = SIMD3(m.middle + t * m.half, 0, m.line[0].z - TunnelMesh.foot + 0.06)
+                // (behind a bridge there is wall under it from `end` down)
+                let p = SIMD3(m.middle + t * m.half, 0, m.line[0].z - (h.meetsBridge ? TunnelMesh.end : TunnelMesh.foot) + 0.06)
                 #expect(hit(p + SIMD3(0, TunnelMesh.end - 0.3, 0), p + SIMD3(0, TunnelMesh.end + 0.8, 0), b.front) != nil, "\(which), \(t)")
                 #expect(hit(p - SIMD3(0, 0.3, 0), p + SIMD3(0, TunnelMesh.end - 0.3, 0), b.front) == nil, "\(which), \(t): seen through the land")
             }
         }
+    }
+
+    /// Where a bridge ends before a mouth the land lies as deep as the bridge is high: the wall goes down to that, below the opening, too, and nobody sees through under it.
+    @Test func nothingIsOpenBelowTheWallBehindABridge() throws {
+        func look(_ kind: UInt8) throws -> (open: Int, asked: Int) {
+            let index = TunnelIndex(try #require(TunnelFile(try Self.file([Front(holes: [Hole(kind: kind)])])))), b = try built(index, 0, points: 160, lower: 10), whole = b.land + b.front
+            var open = 0, asked = 0
+            for v in stride(from: -5.5, through: 5.5, by: 0.55) { for z in stride(from: -9.5, through: -0.2, by: 0.31) { for side in [-0.5, 0, 0.5] {
+                let p = SIMD3(v, 0, z), way = SIMD3(side, 1, -0.25)
+                asked += 1
+                if hit(p - way * 12, p + way * 12, whole) == nil { open += 1 }
+            } } }
+            return (open, asked)
+        }
+        let bridge = try look(8 | 32), none = try look(8)
+        #expect(bridge.open == 0 && none.open > 50, "behind a bridge \(bridge.open) of \(bridge.asked) looks go through, elsewhere \(none.open)")
     }
 
     /// A gallery's roof 6.5 m over the way, and right behind it, 5 m to the east, rock that rises three times as fast as it goes back. East and north are metres from the gallery.
