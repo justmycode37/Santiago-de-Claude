@@ -12,6 +12,7 @@ import { KANTE_LIVE } from '../live.ts';
 import { KanteJourney, type Journey, type JourneyRide } from '../engine-journey.ts';
 import { announce, type Said } from '../announce.ts';
 import { nowMs } from '../now.ts';
+import type { Trip } from '../kante-api.ts';
 import { seeRides } from './trip-reminders.ts';
 import { isOff } from './journey-notes.ts';
 import { skippedStop } from './ride-trouble.ts';
@@ -92,10 +93,26 @@ export async function livePoll() {
     await Promise.all(todo.map(async ({ s, leg, n }) => {
       const k = s.live[n], trip = (k.busy = true, await KANTE.trip(leg.tripId, leg.serviceDate).catch(() => null));
       k.busy = false;
-      if (id === journey.req) trip ? (Object.assign(k, { trip, at: nowMs(), fails: 0 }), KanteJourney.applyTrip(s, n, trip)) : k.fails++;
+      if (id !== journey.req || s.live[n] !== k) return; // (or they are on another vehicle by now: `rideOn`)
+      trip ? (Object.assign(k, { trip, at: nowMs(), fails: 0 }), KanteJourney.applyTrip(s, n, trip)) : k.fails++;
     }));
   } finally { polling--; }
   if (id !== journey.req) return;
+  showLive(before);
+  renderHead();
+  if (journey.conn === conn) sayLiveChanges(conn, (s, n) => s.live[n]?.trip?.cancelled ?? null);
+  refineWalks(id, true);
+}
+/** They are on `trip` in place of the vehicle planned for the ride: it goes by that one's times at once, everywhere. */
+export function rideOn(s: JourneyRide, trip: Trip, tripAt: number) {
+  const before = liveSig();
+  KanteJourney.rideOn(s, trip, tripAt);
+  showLive(before);
+  renderHead();
+  refineWalks(journey.req, true);
+}
+function showLive(before: string) {
+  const id = journey.req;
   if (journey.conn && liveSig() !== before) {
     const moved = () => id === journey.req && (([tracking.geoVersion, journey.routeKey] = [tracking.geoVersion + 1, '']),
       syncEnds(journey.steps), refineWalks(id, true), queueSheet(), updateProgress());
@@ -104,9 +121,6 @@ export async function livePoll() {
     [() => applyLiveTimes(journey.steps), renderSheet, updatePillTimes, updateProgress].forEach((f) => f());
     globalThis.dispatchEvent?.(new Event('app:live-changed'));
   }
-  renderHead();
-  if (journey.conn === conn) sayLiveChanges(conn, (s, n) => s.live[n]?.trip?.cancelled ?? null);
-  refineWalks(id, true);
 }
 export function liveStale(now: number): string | null {
   const offline = navigator.onLine === false;

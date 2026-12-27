@@ -16,7 +16,7 @@ import { currentTheme } from '../theme.ts';
 import { painted, quickLine } from './quick-line.ts';
 import { askViasDone, notOnItYet, nowMarker, placeUserDot, progressTime, sayViaLeftOut, stopKms, trackJourney, tripLive, updateNowMarker, vehMarker, aboardNow, fromStop, startAgain, type Aboard } from './tracking.ts';
 import { refineJourney, rowTimesInto } from './routing.ts';
-import { livePoll, platSig } from './live-engine.ts';
+import { livePoll, platSig, rideOn } from './live-engine.ts';
 import { MODE_NAME, h, kBadge, kIcon, nameSpan, openDirs, openStops, openWays, openSheet, overSearch, placeSheet, setDetent, sheetDetent, uncoverSearch } from './sheet.ts';
 import { journey, keptOrigin, placeView, planOrigin, searchState, sheet, tracking, type JourneyDest, type JourneyOrigin, type JourneyVia } from './state.ts';
 import { map, openedOnFallback } from './map.ts';
@@ -106,6 +106,8 @@ interface RideOffer { key: string; trip: Trip; tripAt: number; req: number; dest
 const R = {
   lastFixAt: 0, fixesFrom: 0, planning: false, accepting: false, noteTimer: 0,
   seen: null as RideSeen | null, forDest: null as JourneyDest | null, named: null as { key: string; at: number } | null,
+  /** The vehicle the journey goes by in place of the planned one, and which it is of its line. */
+  taken: null as { key: string; which: string } | null,
   offer: null as RideOffer | null, note: null as HTMLElement | null,
   noteParts: null as { title: HTMLElement; body: HTMLElement; go: HTMLButtonElement } | null,
 };
@@ -154,6 +156,15 @@ function hideNote() {
   R.note.hidden = true;
   bodyCls.remove('ride-note-on');
 }
+function whichOf(trip: Trip, planned: JourneyRide) {
+  const at = trip.calls.find((c) => c.quay?.stationId === planned.from.quay?.stationId), dep = at && KANTE_LIVE.liveDep(at), planDep = liveMs(planned.from, 'dep');
+  return dep == null || planDep == null || Math.abs(dep * 1000 - planDep) < 30000 ? 'another' : dep * 1000 > planDep ? 'a later' : 'an earlier';
+}
+/** The ride that `trip` makes as well, where you are on it between its stops, and have not got off it yet. */
+const rideOnTrip = (trip: Trip, m: RideMatch) => journey.steps.find((st): st is JourneyRideStep => {
+  const leg = st.type === 'ride' && !st.got && m.nextSeq != null ? KanteJourney.legOn(st.s, trip) : null;
+  return !!leg && m.lastSeq >= leg.from!.seq && m.nextSeq! <= leg.to!.seq;
+})?.s;
 function showNote(o: RideOffer) {
   if (!R.note) {
     const go = Object.assign(h('button', 'pace-note-go', 'Update route'), { type: 'button' });
@@ -180,14 +191,12 @@ function showNote(o: RideOffer) {
   const ridesSig = (parts: (JourneyRide | JourneyWalk)[]) =>
     parts.filter(isRide).filter((s) => (liveMs(s.to, 'arr') || 0) > now - 60000).map((s) => `${lineKey(s.legs[0].line)}>${s.to.quay?.stationId}`).join(' ');
   const curRides = ridesOfConn(journey.conn!), legKeys = new Set(curRides.flatMap((s) => s.legs.map(tripKey)));
-  const mine = curRides.find((s) => (liveMs(s.to, 'arr') || 0) > now - 60000);
+  const mine = curRides.find((s) => (liveMs(s.to, 'arr') || 0) > now - 60000), on = (which: string) => [`Looks like you're on ${which} `, badge];
   let title: (string | HTMLElement)[], body = `Update the route? ${when}`, go = 'Update route';
-  if (legKeys.has(o.key)) [title, body] = [['Still on ', badge, '?'], `Update the route from here? ${when}`];
+  if (R.taken?.key === o.key) title = on(R.taken.which);
+  else if (legKeys.has(o.key)) [title, body] = [['Still on ', badge, '?'], `Update the route from here? ${when}`];
   else if (mine && ridesSig(j.parts) === ridesSig(journey.conn!.parts) && lineKey(mine.legs[0].line) === lineKey(o.trip.line)) {
-    const at = o.trip.calls.find((c) => c.quay?.stationId === mine.from.quay?.stationId);
-    const dep = at && KANTE_LIVE.liveDep(at), planDep = liveMs(mine.from, 'dep');
-    const which = dep == null || planDep == null || Math.abs(dep * 1000 - planDep) < 30000 ? 'another' : dep * 1000 > planDep ? 'a later' : 'an earlier';
-    [title, body, go] = [[`Looks like you're on ${which} `, badge], `Update the times? ${when}`, 'Update times'];
+    [title, body, go] = [on(whichOf(o.trip, mine)), `Update the times? ${when}`, 'Update times'];
   } else title = [`Looks like you're on ${mode === 'Train' ? '' : mode.toLowerCase() + ' '}`, badge, ...(o.trip.headsign ? [' to ', nameSpan(o.trip.headsign)] : [])];
   R.noteParts!.title.replaceChildren(...title);
   R.noteParts!.body.textContent = body;
@@ -204,8 +213,10 @@ async function propose(trip: Trip, tripAt: number, m: RideMatch) {
   const opts = await planOnboard(trip, tripAt, m, dest, journey.via).catch(() => null);
   R.planning = false;
   if (req !== journey.req || dest !== journey.dest || !isFollowing()) return;
+  const own = R.taken?.key === key; // (the ride has its times: only a way that gets there earlier is news)
+  if (own && opts && opts.best.arr * 1000 > journeyEnd() - 60000) return;
   if (!opts || !sensible(opts.best, m, key)) return void failed.set(key, Date.now() + 120000);
-  if (R.seen?.key !== key || dismissed.has(key) || R.named?.key !== key || Date.now() - R.named.at > 20000) return;
+  if (own ? dismissed.has(key) : R.seen?.key !== key || dismissed.has(key) || R.named?.key !== key || Date.now() - R.named.at > 20000) return;
   showNote((R.offer = { key, trip, tripAt, req, dest, match: m, heldAt: Date.now(), opts }));
 }
 async function accept() {
@@ -245,7 +256,7 @@ export function checkRide() {
   if (!isFollowing() || !journey.conn || !journey.dest) return void ((R.seen = R.named = null), R.offer && hideNote());
   if (journey.dest !== R.forDest) {
     [dismissed, failed].forEach((m) => m.clear());
-    Object.assign(R, { forDest: journey.dest, seen: null, named: null, fixesFrom: Math.max(recentFixList().at(-1)?.t || 0, R.lastFixAt + 1) });
+    Object.assign(R, { forDest: journey.dest, seen: null, named: null, taken: null, fixesFrom: Math.max(recentFixList().at(-1)?.t || 0, R.lastFixAt + 1) });
     Object.assign(near, { cands: [], next: 0, idle: 0, hit: false, crowded: false, req: -1 });
   }
   const fixes = recentFixList().filter((f) => f.t >= R.fixesFrom), at = fixes.at(-1)?.t || 0;
@@ -254,6 +265,8 @@ export function checkRide() {
   const now = nowMs(), fx = fixes.map((f) => ({ ...f, t: toNow(f.t) })), win = recentFixes(fx, now);
   if (!motion(win, now)) return void (R.seen = null);
   const planned = plannedCands(), fits = fitsOf(win, planned, now), local = choose(fits);
+  // (the way on from the vehicle the ride goes by now stays offered)
+  if (R.offer && local.kind === 'planned' && local.key === R.offer.key && R.taken?.key === local.key) return void ([R.seen, R.offer.heldAt] = [null, Date.now()]);
   if ((local.kind === 'planned' && local.score < RIDE.rivalS) || local.kind === 'unsure') return void ((R.seen = null), R.offer && hideNote());
   if (!R.offer) lookAround(win);
   const curRides = ridesOfConn(journey.conn), firstKeys = new Set(planned.map((c) => c.key)), legKeys = new Set(curRides.flatMap((s) => s.legs.map(tripKey)));
@@ -264,9 +277,19 @@ export function checkRide() {
   R.seen = c.seen;
   if (d.kind === 'ride') R.named = { key: d.cand.key, at: Date.now() };
   if (R.offer && d.kind === 'ride' && d.cand.key === R.offer.key) Object.assign(R.offer, { match: d.match, heldAt: Date.now() });
-  if (!c.sure || d.kind !== 'ride' || R.offer || R.planning || R.accepting) return;
-  const key = d.cand.key, had = tripCache.get(key), mine = curRides.find((s) => tripKey(s.legs[0]) === key);
-  if (dismissed.has(key) || (failed.get(key) || 0) > Date.now() || !had || (mine && d.match.lastSeq < (mine.legs[0].to?.seq ?? 0))) return;
+  if (!c.sure || d.kind !== 'ride' || R.accepting) return;
+  const key = d.cand.key, had = tripCache.get(key), mine = curRides.find((s) => tripKey(s.legs[0]) === key), same = had && !legKeys.has(key) && rideOnTrip(had.trip, d.match);
+  if (same) {
+    // Another vehicle of the planned line, with the same stops: nothing to ask, the ride goes by its times
+    hideNote();
+    Object.assign(R, { seen: null, taken: { key, which: whichOf(had.trip, same) } });
+    rideOn(same, had.trip, had.at);
+    showToast([`Looks like you're on ${R.taken!.which}`, { asIs: lineLabel(same.line) }], 4000);
+    if (same === curRides.at(-1)) return;
+  }
+  if (R.offer || R.planning) return;
+  if (dismissed.has(key) || (failed.get(key) || 0) > Date.now() || !had || (!same && mine && d.match.lastSeq < (mine.legs[0].to?.seq ?? 0))) return;
+  if (!same && R.taken?.key === key) R.taken = null; // (they stayed on it past their stop)
   void propose(had.trip, had.at, d.match);
 }
 const jBar = byId('jBar'), BAR = { pad: 6, lineY: 33, textY: 21, dot: 8, ball: 2.5, node: 4.2, inset: 4 };

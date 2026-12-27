@@ -442,9 +442,21 @@ Following the trip (`trackOnce()`), on GPS coarser than 50 m:
 ## Another vehicle than planned
 
 Travellers sometimes board another vehicle than the planned one (an earlier bus that goes there too, the next run
-of the line). `src/app/pill.ts` notices it and offers the journey from on board it, never switching by itself:
+of the line). `src/app/pill.ts` notices it.
+
+**Another vehicle of the planned line** that stops at the same stops from where you board to where you get off is still
+the planned ride, only at other times: nothing is asked, and the ride goes by that vehicle's own times and platforms
+from there on (`rideOn` in `src/engine-journey.ts`), so the arrival is right wherever it is shown, "Get off" comes in
+time, a change is judged by it and "Replan" goes on from it. Its trip was asked for to tell the vehicle, and is asked
+for with the live times in place of the planned one's. It is said once ("Looks like you're on an earlier 12"). With a
+change to come the way on from it is planned once, and offered where it arrives at least a minute earlier than the
+journey now does. This needs you between those stops, and one trip all the way (not where you stay seated as it goes
+on as another); until the vehicle is told for sure, and in the app out of sight, where no vehicles are asked for, the
+planned times stay. A shared link still names the planned rides.
+
+**Any other vehicle** is offered, never taken by itself: the journey from on board it, as
 "Looks like you're on bus 10 to Wankdorf · Update the route? Arrive 14:32", "Looks like you're on an earlier 12 ·
-Update the times?" (the same line, to the same stop, the rest as planned) or "Still on 12?" (stayed on past the
+Update the times?" (the same line to the same stop with other stops between, the rest as planned) or "Still on 12?" (stayed on past the
 planned stop). Closing it leaves that vehicle alone for the rest of the trip; it goes by itself once the vehicle has
 not fitted for a minute.
 
