@@ -147,7 +147,7 @@ class NativeStringsGapCoverageTest {
             TranslateRules.formatTemplate("since {1}", { TranslateRules.resolveTranslation(it, de) ?: it }, "Bern"),
         )
         assertEquals(
-            "sur place à 14:32",
+            "arrivée 14:32",
             TranslateRules.formatTemplate("there {1}", { TranslateRules.resolveTranslation(it, fr) ?: it }, "14:32"),
         )
         assertNotNull(TranslateRules.allowlistedQueryKey("4 saved trips", allowlist))
