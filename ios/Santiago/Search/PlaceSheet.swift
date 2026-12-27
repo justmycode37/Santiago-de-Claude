@@ -234,11 +234,11 @@ private struct PlaceCardInfo: View {
             }
             fact("Run by", details.runBy, symbol: "building.2")
             if let tel = ContactText.telURL(details.phone) {
-                row("Phone", symbol: "phone") { Link(details.phone, destination: tel) }
+                row("Phone", symbol: "phone") { Link(destination: tel) { Text(verbatim: details.phone).wordsReach() } }
                     .contextMenu { Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = details.phone; Haptics.play(.success) } }
             }
             if let web = ContactText.webURL(details.website) {
-                row("Website", symbol: "globe") { Link(Self.host(web), destination: web) }
+                row("Website", symbol: "globe") { Link(destination: web) { Text(verbatim: Self.host(web)).wordsReach() } }
                     .contextMenu {
                         Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.url = web; Haptics.play(.success) }
                         ShareLink(item: web)

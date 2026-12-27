@@ -485,7 +485,7 @@ private struct RideStep: View {
             .accessibilityElement(children: .combine)
         case .stop(let time, let name, let platform):
             RailRow(above: above, below: own, ring: ring, isFirst: true) { RailTime(time) } mark: {} content: {
-                Button { toggle(item.step, $focus) } label: { StopLine(name: name, platform: platform) }
+                Button { toggle(item.step, $focus) } label: { StopLine(name: name, platform: platform).wordsReach() }
                     .buttonStyle(PressFade())
                     .accessibilityHint("Shows it on the map")
             }

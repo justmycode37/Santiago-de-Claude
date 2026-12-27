@@ -25,7 +25,7 @@ struct FareSuggestionsScreen: View {
                         Text("On \(route.dayCount) of the last 30 days").font(.subheadline).foregroundStyle(.secondary)
                     }
                     .accessibilityElement(children: .combine)
-                    Link("Check monthly or yearly point-to-point and regional travelcard prices on SBB", destination: url).font(.subheadline)
+                    Link(destination: url) { Text("Check monthly or yearly point-to-point and regional travelcard prices on SBB").multilineTextAlignment(.leading).wordsReach() }.font(.subheadline)
                 } header: { Text("Your usual route") }
             }
             Section {

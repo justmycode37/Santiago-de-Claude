@@ -197,6 +197,11 @@ private struct WordsLook: ButtonStyle {
     }
 }
 
+extension View {
+    /// Words alone on a line that can be tapped: a line high to look at, 44 to touch. For what is in a button's or a link's label.
+    func wordsReach() -> some View { contentShape([.interaction, .accessibility], Rectangle().inset(by: -12)) }
+}
+
 extension PrimitiveButtonStyle where Self == WordsButtonStyle {
     static var words: WordsButtonStyle { WordsButtonStyle() }
 }
