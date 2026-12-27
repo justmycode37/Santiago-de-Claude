@@ -53,13 +53,15 @@ export function savedOf(host: HTMLElement, swipes: Swipes, moving: () => Iterabl
     return { card, drawn: '', ...cardShell(`journey:${id}`, swipes, does) };
   }
   const name = (title: string) => (title === 'Your location' || title === 'Map centre' ? h('span', null, title) : plain(h('span', null, title)));
-  /** "Bern → Olten → Zürich HB" */
-  const titleOf = (s: SavedJourney) => h('strong', null, placeNames([s.j.from, ...viasOf(s.j.via), s.j.to]).flatMap((t, i) => [i > 0 && ' → ', name(t)]));
+  const namesOf = (s: SavedJourney) => placeNames([s.j.from, ...viasOf(s.j.via), s.j.to]);
+  /** "Bern → Zürich HB": on two lines the arrow stands with the second name. What is between them stands with the times. */
+  const titleOf = (s: SavedJourney) => { const all = namesOf(s); return h('strong', null, name(all[0]), all.length > 1 && [' ', h('span', 'now-way', '→ ', name(all[all.length - 1]))]); };
   const line = (...kids: Parameters<typeof h>[2][]) => h('small', null, ...kids);
   // (a number alone says too little: "Bus 107"; "IC 1" says it all)
   const label = (r: SavedRide) => [/^\d/.test(r.label) && r.category && [h('span', null, MODE_NAME[modeOf(r.category)]), ' '], plain(h('span', null, r.label))];
   function details({ s, says: v }: SavedCard, now: number): Node[] {
-    const first = v.rides[0], noun = nounOf(modeOf(first?.category ?? '')), out: Node[] = [line(plain(h('span', 'now-keep', `${clock(v.leave)} – ${clock(v.arrive)}`)))];
+    const first = v.rides[0], noun = nounOf(modeOf(first?.category ?? '')), vias = namesOf(s).slice(1, -1), out: Node[] = [line(plain(h('span', 'now-keep', `${clock(v.leave)} – ${clock(v.arrive)}`)),
+      vias.length > 0 && ['\u00A0· ', vias.flatMap((t, i) => [i > 0 && ', ', h('span', 'now-way', !i && [h('span', null, 'via'), ' '], name(t))])])];
     if (first) out.push(line(v.rides.flatMap((r, i) => [i > 0 && ' → ', h('span', 'now-keep', label(r))]),
       v.is === 'ahead' && first.quay && !first.planned && ['\u00A0· ', h('span', 'now-keep', h('span', null, noun), ' ', plain(h('span', null, first.quay)))], !!first.late && v.is !== 'there' && [' ', kDelay(first.late)]));
     if (v.is === 'ahead' && first?.planned) out.push(h('small', 'now-alert', nowIcon('warning', 16), h('span', null, h('span', null, noun), ' ', plain(h('span', null, first.quay!)), ', ',
@@ -121,7 +123,7 @@ export function savedOf(host: HTMLElement, swipes: Swipes, moving: () => Iterabl
       });
       if (!ok) return void (el?.swipe.close(), showToast(say));
       if (focus) (host.querySelector<HTMLElement>('.now-face') ?? host.querySelector<HTMLElement>('button'))?.focus({ preventScroll: true });
-      showToast([quoted(placeNames([s.j.from, ...viasOf(s.j.via), s.j.to]).join(' → ')), 'removed'], 7000, { label: 'Undo', run: () => {
+      showToast([quoted(namesOf(s).join(' → ')), 'removed'], 7000, { label: 'Undo', run: () => {
         let back = false;
         change(() => {
           back = SAVED_JOURNEYS.restore(s, nowMs());
