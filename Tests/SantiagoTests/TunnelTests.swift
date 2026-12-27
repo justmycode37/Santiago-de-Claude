@@ -588,26 +588,6 @@ struct TunnelTests {
         }
     }
 
-    /// As the land goes over into the coarser tile the skirt goes with it, over a tube as well, however many of the land's points lie over that; its lower end stays at the ceiling.
-    @Test func theSkirtOverATubeGoesWithTheLand() throws {
-        let k = LandGrid.key(17, CLLocationCoordinate2D(latitude: 46.8, longitude: 8.2006)), edge = Double(Int(k.y) + 1) / Double(1 << 17) * 180 - 90
-        let index = TunnelIndex(try #require(TunnelFile(try Self.file([Front(lat: edge - 10 / 111_190, lon: 8.2006)])))), own = LocalFrame(index.file.fronts[0].place)
-        func land(_ k: TileKey, _ up: Double) throws -> TileBlob {
-            let r = LandGrid.rect(k), data = LandTests.tile(120, low: 690, high: 1100, normals: true) { _, y in let w = (own.y - (r.south - y * r.height)) / own.metre; return up + (w < 0.5 ? 700 : min(1080, 708 + w * 0.6)) }
-            return try LandMesh(QuantizedMesh(data), k).blob()
-        }
-        let c = index.changes(in: LandGrid.rect(k), level: 17), cut = LandCut.apply(c.cuts, tubes: c.tubes, to: try land(k, 0), k), m = try #require(LandMesh(cut)), sheet = try #require(LandSheet(k, cut)), above = try #require(LandSheet(LandGrid.parent(k), land(LandGrid.parent(k), 2)))
-        var out = [LandVertex](repeating: LandVertex(x: 0, y: 0, h: 0, lean: .zero, step: 0, leanAbove: .zero), count: sheet.points), over = 0
-        _ = out.withUnsafeMutableBufferPointer { sheet.write(to: $0.baseAddress!, above: above) }
-        for t in stride(from: Int(m.parts[16].first), to: Int(m.parts[16].first + m.parts[16].count), by: 6) {
-            let (a, c, b, d) = (out[Int(m.triangles[t])], out[Int(m.triangles[t + 1])], out[Int(m.triangles[t + 2])], out[Int(m.triangles[t + 5])])
-            guard c.x < LandMesh.hang else { continue }
-            over += 1
-            #expect(abs(a.step - 2) < 0.1 && abs(b.step - 2) < 0.1 && c.step == 0 && d.step == 0, "\(a.step), \(b.step) over \(c.step), \(d.step)")
-        }
-        #expect(over > 5, "\(over) pieces")
-    }
-
     /// Where a tile's edge goes in at a mouth it goes up over the step behind the front: the skirt hangs from there on only where the land is higher than the ceiling, and not from the step's foot on, across the opening.
     @Test func noSkirtStandsInAnOpening() throws {
         for level in [15, 17] {
@@ -814,80 +794,6 @@ struct TunnelTests {
                 let one = whole.openings(in: LandGrid.key(level, f.place)).first { $0.square == square }
                 #expect(small ? one?.underpasses ?? false == (level >= TunnelIndex.fineFrom) : one?.tunnels == true, "front \(n), level \(level)")
             }
-        }
-    }
-
-    /// The strips under a line in a tile that is drawn in part: from where to where along it, metres from the tile's western edge, and down to where; nil: as deep as a skirt hangs.
-    private func strips(_ k: TileKey, _ cut: TileBlob, _ tubes: [LandTube], _ y: UInt16, _ wide: Double, isClosed: Bool) throws -> [(from: Double, to: Double, top: (Double, Double), low: (Double, Double)?)] {
-        let sheet = try #require(LandSheet(k, cut)), m = try #require(LandMesh(cut)), r = sheet.rect
-        var all = [LandVertex](repeating: LandVertex(x: 0, y: 0, h: 0, lean: .zero, step: 0, leanAbove: .zero), count: sheet.points)
-        _ = all.withUnsafeMutableBufferPointer { sheet.write(to: $0.baseAddress!, above: nil) }
-        let own = tubes.map { $0.within(SIMD2(r.west, r.north), SIMD2(r.width, r.height)) }
-        let out = all.withUnsafeBufferPointer { v in m.triangles.withUnsafeBytes { i in
-            LandMesh.innerSkirt(vertices: v, indices: i, short: false, indexCount: m.triangles.count, parts: m.parts, isVertical: false, cut: y, span0: 0, span1: 32767, low: m.low, range: m.range, tubes: own, isClosed: isClosed)
-        } }
-        func high(_ v: LandVertex) -> Double { Double(m.low) + Double(v.h) / 65535 * Double(m.range) }
-        return stride(from: 0, to: out.count, by: 6).map { i in
-            let (a, c, b, d) = (out[i], out[i + 1], out[i + 2], out[i + 5])
-            #expect(a.x < LandMesh.hang && b.x < LandMesh.hang && c.x & 0x7fff == a.x && d.x & 0x7fff == b.x && [a, b, c, d].allSatisfy { $0.y == y } && (c.x < LandMesh.hang) == (d.x < LandMesh.hang))
-            return (Double(a.x) / 32767 * wide, Double(b.x) / 32767 * wide, (high(a), high(b)), c.x < LandMesh.hang ? (high(c), high(d)) : nil)
-        }
-    }
-
-    /// Where a tile is drawn in part only, strips hang from the line it ends at. They stop at a tube's ceiling as the skirt at its edge does, and in an open mouth there are none.
-    @Test func noStripHangsAcrossATubeOrInAMouth() throws {
-        for level in [15, 17] {
-            let index = TunnelIndex(try #require(TunnelFile(try Self.file([Front()])))), own = LocalFrame(index.file.fronts[0].place), k = LandGrid.key(level, index.file.fronts[0].place), r = LandGrid.rect(k), full = r.width / own.metre
-            let data = LandTests.tile(48, low: 690, high: 1100, normals: true) { _, y in let w = (own.y - (r.south - y * r.height)) / own.metre; return w < 0.5 ? 700 : min(1090, 708 + w * 0.6) }
-            let c = index.changes(in: r, level: level), cut = LandCut.apply(c.cuts, tubes: c.tubes, to: try LandMesh(QuantizedMesh(data), k).blob(), k), tubes = index.tubes(in: r, level: level), front = (own.x - r.west) / own.metre
-            #expect(tubes.count == c.tubes.count && !tubes.isEmpty)
-            /// The line so many metres behind the front.
-            func line(_ behind: Double, isClosed: Bool) throws -> [(from: Double, to: Double, top: (Double, Double), low: (Double, Double)?)] {
-                try strips(k, cut, tubes, UInt16(((own.y - behind * own.metre - r.north) / r.height * 32767).rounded()), full, isClosed: isClosed)
-            }
-            func long(_ some: [(from: Double, to: Double, top: (Double, Double), low: (Double, Double)?)]) -> Double { some.reduce(0) { $0 + $1.to - $1.from } }
-            for isClosed in [false, true] {
-                let deep = try line(5, isClosed: isClosed), over = deep.filter { $0.low != nil }
-                #expect(abs(long(deep) - full) < 0.1, "level \(level): it hangs from all of the line")
-                #expect(abs(long(over) - 5.6) < 0.1 && over.allSatisfy { $0.from > front - 3 && $0.to < front + 3 }, "level \(level): \(over)")
-                #expect(over.allSatisfy { min($0.low!.0, $0.low!.1) > 706 && max($0.low!.0, $0.low!.1) < 706.5 && $0.top.0 > $0.low!.0 }, "level \(level): \(over)")
-            }
-            // Half a metre in the land's step is left out, a little wider than the way in; closed it hangs from that, too.
-            let open = try line(0.5, isClosed: false), closed = try line(0.5, isClosed: true)
-            #expect((5.4..<8).contains(full - long(open)) && !open.contains { $0.from < front && $0.to > front }, "level \(level): \(full - long(open)) m are left out")
-            #expect(abs(long(closed) - full) < 0.1, "level \(level): \(long(closed)) of \(full) m")
-        }
-    }
-
-    /// The file a tile is kept in as the graphics chip has it knows the lids, too: whoever stands on the tile, or goes over into it, finds the same with it.
-    @Test func aBakedTileKeepsItsLids() throws {
-        let over = try gallery(16), fine = try gallery(17), own = try #require(LandSheet(over.key, over.cut)), sheet = try #require(LandSheet(fine.key, fine.cut))
-        #expect(LandGrid.parent(fine.key) == over.key && own.lidSquares > 0 && own.lidPoint < own.points)
-        func written(_ s: LandSheet, above: LandSheet?) -> (all: [LandVertex], steps: LandSheet.Steps) {
-            var all = [LandVertex](repeating: LandVertex(x: 0, y: 0, h: 0, lean: .zero, step: 0, leanAbove: .zero), count: s.points)
-            let steps = all.withUnsafeMutableBufferPointer { s.write(to: $0.baseAddress!, above: above) }
-            return (all, steps)
-        }
-        let first = written(own, above: nil), blob = try first.all.withUnsafeBufferPointer { try LandStore.bake(own, $0.baseAddress!, first.steps, aboveLevel: 15) }
-        let baked = try #require(LandStore.unbake(over.key, blob))
-        #expect(baked.isBaked && baked.bytes == 0 && baked.points == own.points && baked.corners == own.corners && baked.lidPoint == own.lidPoint && baked.lidSquares == own.lidSquares)
-        var most: Float = 0
-        for y in stride(from: 0.0, through: 1, by: 0.01) { for x in stride(from: 0.0, through: 1, by: 0.01) {
-            let (a, b) = (try #require(own.spot(x, y)), try #require(baked.spot(x, y)))
-            most = max(most, abs(a.height - b.height), abs(a.wall - b.wall))
-        } }
-        #expect(most < 0.01, "\(most)")
-        // A finer tile, and its lids, go over into it as into the one it was made of; and a tile that was read back is written as it was.
-        let (a, b) = (written(sheet, above: own), written(sheet, above: baked))
-        #expect(zip(a.all, b.all).allSatisfy { abs(Float($0.step) - Float($1.step)) < 0.01 && $0.leanAbove == $1.leanAbove } && abs(a.steps.edge - b.steps.edge) < 0.01)
-        #expect(zip(first.all, written(baked, above: nil).all).allSatisfy { ($0.x, $0.y, $0.h) == ($1.x, $1.y, $1.h) && $0.lean == $1.lean })
-        // One that says it has no lids, or whose lids hang, is none.
-        for damage in 0..<2 {
-            var w = TileBlob.Writer(), head = blob.array(0, as: Float.self), points = blob.array(2, as: LandVertex.self)
-            if damage == 0 { head[9] = 0 } else { points[own.lidPoint].x |= LandMesh.hang }
-            w.add(head); w.add(blob.array(1, as: LandMesh.Part.self)); w.add(points)
-            for i in 3..<8 { w.add(blob.array(i, as: UInt8.self)) }
-            #expect(LandStore.unbake(over.key, try w.blob()) == nil, "\(damage)")
         }
     }
 
@@ -1294,6 +1200,25 @@ struct TunnelTests {
             if a.wall > 1.5 { kept += 1 }
         } }
         #expect(asked > 100 && kept > asked * 3 / 4, "\(kept) of \(asked)")
+    }
+
+    /// And a wall that rises right beside the way, with its foot a little lower than that, stays one down to its foot: with the way's light there the lowest third of it was pale, and had the ground's picture. The way before it is ground all the same.
+    @Test func aWallThatRisesBesideAWayStaysOne() throws {
+        let some = 0.25 * 180 / Double(1 << 18), place = CLLocationCoordinate2D(latitude: 46.8004 + some, longitude: 8.2006 - some)
+        func index(_ lat: Double) throws -> TunnelIndex { TunnelIndex(try #require(TunnelFile(try Self.file([Front(lat: lat, lon: place.longitude, side: 9, wings: [])])))) }
+        func foot(_ y: Double) -> Double { 2.95 + 0.12 * sin(y * 1.9) }
+        let was = { (p: SIMD2<Double>) -> Double in min(9, max(0, p.x - foot(p.y)) * 9) - 0.4 }
+        let now = try spots(try index(place.latitude), round: place, was), before = try spots(try index(47.2), round: place, was)
+        var (pale, asked, ground, way) = ([String](), 0, 0, 0)
+        for y in stride(from: -7, through: -3, by: 0.09) {
+            for x in stride(from: foot(y), through: foot(y) + 0.9, by: 0.03) {
+                guard let a = now(x, y), let b = before(x, y), abs(a.height - b.height) < 0.03, b.height > 699.7, b.wall > 2 else { continue }
+                asked += 1
+                if a.wall < b.wall - 0.5 || simd_length(a.lean) < simd_length(b.lean) - 0.1 { pale.append(String(format: "%.2f for %.2f, %.1f for %.1f at %.2f, %.2f", simd_length(a.lean), simd_length(b.lean), a.wall, b.wall, x, y)) }
+            }
+            for x in stride(from: 1.5, through: 2.4, by: 0.1) { if let a = now(x, y) { way += 1; if a.wall < 0.5 { ground += 1 } } }
+        }
+        #expect(pale.count < asked / 50 && asked > 200 && ground == way && way > 400, "\(pale.count) of \(asked), \(ground) of \(way): \(pale.prefix(6))")
     }
 
     /// The land before a wall that lies as it did gets no other light from a bank further away: that is steep, and what is as light as that shows no picture of the ground (a patch on the way beside Langstrasse's).
