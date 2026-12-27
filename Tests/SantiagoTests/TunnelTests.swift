@@ -1046,7 +1046,7 @@ struct TunnelTests {
             /// East of the front's middle and before it: how high the land is over its floor. The step begins `wide` metres before the walls.
             func was(_ p: SIMD2<Double>) -> Double {
                 let wide = 1.8, w = p.y, far = w > 0 ? 1 : max(0, 1 + w / wide), beside = max(0, min(1, (abs(p.x) - (3.4 - wide)) / wide)), isWay = w > -16
-                return max(far * 9, isWay ? beside * (9 + w * 0.5) : 0) + (abs(p.x) < 3.4 ? side * max(0, min(40, -w)) / 16 : 0)
+                return max(far * 9, isWay ? beside * (9 + min(0, w) * 0.5) : 0) + (abs(p.x) < 3.4 ? side * max(0, min(40, -w)) / 16 : 0)
             }
             var all: [[SIMD3<Double>]] = []
             for y in [row - 1, row] {
