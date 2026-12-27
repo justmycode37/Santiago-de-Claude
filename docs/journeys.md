@@ -164,10 +164,16 @@ them); the meta not answering, it asks through the via as a place all the same.
 **While you are on a vehicle** a via added, changed (its stay too) or removed plans on from that vehicle, not from the
 middle of its line (`replanVia()` in `src/app/pill.ts`, through `KanteJourney.onboard()` as in "Another vehicle than
 planned" below). `aboardNow()` in `src/app/tracking.ts` tells which one: by GPS past the platform you boarded at and not
-yet where you get off, or, following without GPS good enough to tell (a tunnel), by the live times; a coarse position does
-not put you back on board where the last good one had you off the way, or your ride gone without you. Following but between
+yet where you get off, or, following without GPS good enough to tell (a tunnel), by the live times. Following but between
 vehicles, it plans from where you are (without GPS: from the stop you got off at last by the live times). Either way it leaves now, whatever start and time were picked, unless the trip has
 not begun yet. With no answer or no way on, the journey stays as it was, with the via it had.
+
+**Off the way, or left behind, and then without GPS** (`tracking.strayed`, the last position of 150 m or better that said
+so; in memory only, cleared by a good one back on the way and by a new plan): the live times put you only on a ride that
+runs, leaves after that position by its live time, and whose stop you can have walked to by then, straight, at the pace
+set and with a minute's room, or on one after it (`mayRide()`). Where there is none, "Replan" and a changed via start at
+that position (`startAgain()`); "Replan" waits a few seconds for a new one first, as a locked phone sends none.
+Known limit: on board, but beside the drawn line (a diversion) and then in a tunnel looks like having got off early.
 
 Under way the fields are hidden: "Add a via stop" ("Change the via stop", for its stay too) behind the ⋯ button shows them
 (`openVia()` in `src/app/trip-ends.ts`) until it is planned or you tap elsewhere, and the trip is still followed after.

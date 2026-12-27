@@ -253,7 +253,7 @@ export function endJourney(keepPlan?: boolean) {
   for (const t of [journey.progressTimer, journey.liveTimer]) clearInterval(t!);
   Object.assign(journey, { conn: null, dest: null, origin: null, shared: null, sharedBySender: null, options: null, join: null, list: false, more: null, steps: [] });
   for (const fn of [vehUpdate, refreshOverlays]) fn();
-  tracking.track = null;
+  tracking.track = tracking.strayed = null;
   Object.assign(sheet, { focus: null, msg: '', retry: false, headKey: '', y: window.innerHeight });
   for (const m of [nowMarker, vehMarker, destMarker, pinMenu, ...(!keep ? [startMarker] : [])]) m.remove();
   closeTimeSheet();
