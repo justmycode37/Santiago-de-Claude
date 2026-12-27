@@ -26,6 +26,7 @@ final class LiveServices {
                 await TripActivity.endOrphans()
             }
         }
+        TripActivityActions.findWay = { [weak self] in self?.findAnotherWay() }
         TripActivityActions.next = { [tracking] in if tracking.isTracking { tracking.lookAhead() } else { await TripActivity.markOrphans() } }
     }
 
@@ -55,6 +56,13 @@ final class LiveServices {
         guard let id = tracking.journeyID else { return }
         app.showGuide(id)
     }
+    /// "Find another way" on a notification or the Live Activity. The app was ended meanwhile: they want the journey back, and then another way.
+    func findAnotherWay() {
+        makeRoom()
+        guard tracking.isTracking else { return tracking.resume(findsAnotherWay: true) }
+        openTracking()
+        tracking.replan()
+    }
     /// What lies over the page goes, the search too: what they have tapped is to be seen.
     private func makeRoom() {
         app.uncover()
@@ -73,11 +81,7 @@ final class LiveServices {
         makeRoom()
         if a.kind == .home { openLastWay?(); return }
         guard a.kind == .leave || a.kind == .off else {
-            // (the app was ended meanwhile: they want it back)
-            guard tracking.isTracking else { return tracking.resume(findsAnotherWay: a.action == .replan) }
-            openTracking()
-            if a.action == .replan { tracking.replan() }
-            return
+            return a.action == .replan ? findAnotherWay() : openTracking()
         }
         // (the notification has its trip as it was called when it was booked)
         let set = reminders.rules.reminder(ofTrip: a.trip), journey = set?.journey ?? a.journey

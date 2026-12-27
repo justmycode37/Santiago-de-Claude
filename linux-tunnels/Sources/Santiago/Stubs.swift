@@ -23,9 +23,6 @@ nonisolated enum LandmarkIndex {
         var key: UInt64? { UInt32(piece, radix: 16).map { Self.key($0, end) } }
     }
 }
-nonisolated enum LandTree { static let share = 0.7, fade = 0.25, first = 6, last = 18 }
-nonisolated struct MapCamera: Sendable { var middle: CLLocationCoordinate2D, zoom = 0.0, bearing = 0.0, size = CGSize.zero }
-nonisolated struct TileKey: Hashable, Sendable { var level: Int32, x: Int32, y: Int32; init(_ level: Int, _ x: Int, _ y: Int) { (self.level, self.x, self.y) = (Int32(level), Int32(x), Int32(y)) } }
 nonisolated extension NSData {
     enum Packing { case zlib }
     func decompressed(using: Packing) throws -> NSData {
@@ -57,3 +54,9 @@ nonisolated extension NSData {
         return Data(room[..<(size - Int(z.avail_out))]) as NSData
     }
 }
+
+nonisolated enum WorldAnchor { static let clearance = 15.0, roomBehind = 40.0 }
+nonisolated enum LandSource { static let inside = 9 }
+nonisolated struct DatedSet: Sendable { struct Now: Sendable { let day = 0, version = "" }; let now = Now(); static let land = DatedSet() }
+nonisolated final class WorldIndex: Sendable { static let app: WorldIndex? = nil; func landTable(day: Int, version: String) -> Set<TileKey>? { nil } }
+nonisolated enum StationLevel: Int, CaseIterable, Sendable { case near, middle, far }

@@ -4260,6 +4260,61 @@ import Testing
         #expect(slowStarted.withLock { $0 } == 3)
     }
 
+    /// Fast decodes go first, but not without end: on a long flight one of them is always waiting, and no house would ever come. After eight of them one slow decode goes in, and never two at once.
+    @Test func aSlowDecodeHasItsTurnAmongFastOnes() async throws {
+        // One at a time, all waiting: so the order is told.
+        let one = DecodePool(total: 1, maxSlow: 1), isHeld = OSAllocatedUnfairLock(initialState: true), order = OSAllocatedUnfairLock(initialState: [Bool]())
+        /// Until so many wait.
+        func wait(_ pool: DecodePool, fast: Int, slow: Int) async throws {
+            for _ in 0..<2000 {
+                let n = await pool.waits
+                if n.fast == fast, n.slow == slow { return }
+                try await Task.sleep(for: .milliseconds(2))
+            }
+            Issue.record("they do not wait")
+        }
+        let places = OSAllocatedUnfairLock(initialState: 0)
+        let holder = Task { try await one.run(rank: -1) { places.withLock { $0 += 1 }; while isHeld.withLock({ $0 }) { try await Task.sleep(for: .milliseconds(2)) } } }
+        defer { isHeld.withLock { $0 = false } }
+        for _ in 0..<2000 where places.withLock({ $0 }) < 1 { try await Task.sleep(for: .milliseconds(2)) }
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            for n in 0..<43 {
+                let isSlow = n >= 40
+                group.addTask { try await one.run(rank: Float(n), isSlow: isSlow) { order.withLock { $0.append(isSlow) } } }
+            }
+            try await wait(one, fast: 40, slow: 3)
+            isHeld.withLock { $0 = false }
+            try await group.waitForAll()
+        }
+        try await holder.value
+        let slow = order.withLock { $0.indices.filter { i in $0[i] } }
+        #expect(slow == [8, 17, 26], "the slow ones had their turn as \(slow) of 43")
+
+        // With several places: what is due takes one of them, however long it is at it, and the others are the fast ones' as long as there are any.
+        let pool = DecodePool(total: 3, maxSlow: 2), holds = OSAllocatedUnfairLock(initialState: true), at = OSAllocatedUnfairLock(initialState: (fast: 0, slow: 0, most: 0))
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            for n in 0..<3 { group.addTask { try await pool.run(rank: Float(n)) { places.withLock { $0 += 1 }; while holds.withLock({ $0 }) { try await Task.sleep(for: .milliseconds(2)) } } } }
+            for _ in 0..<2000 where places.withLock({ $0 }) < 4 { try await Task.sleep(for: .milliseconds(2)) }
+            for n in 0..<43 {
+                let isSlow = n >= 40
+                group.addTask {
+                    try await pool.run(rank: Float(n), isSlow: isSlow) {
+                        if isSlow {
+                            at.withLock { $0.slow += 1 }
+                            // (as long as any fast one is left)
+                            while at.withLock({ $0.fast }) < 40 { try await Task.sleep(for: .milliseconds(2)) }
+                        } else { at.withLock { $0.most = max($0.most, $0.slow); $0.fast += 1 } }
+                    }
+                }
+            }
+            try await wait(pool, fast: 40, slow: 3)
+            holds.withLock { $0 = false }
+            try await group.waitForAll()
+        }
+        let end = at.withLock { $0 }
+        #expect(end.fast == 40 && end.slow == 3 && end.most == 1, "\(end)")
+    }
+
     /// `WorldPrefetch.Motion` returns nil at rest and extrapolates `0.5 s` ahead during a pan into `BuildingChoice` at `>= offscreenRank`.
     @Test func worldPrefetchMotionLookAhead() {
         let zurich = CLLocationCoordinate2D(latitude: 47.3779, longitude: 8.5402)
@@ -5543,6 +5598,45 @@ import Testing
         gate.continuation.yield()
         #expect(await p.rest(c, within: 30) { land.pictures == .all }, "\(land.picture.numbers)")
         #expect(land.picture.isASTC == canBeMade && !land.picture.awaitsEncoder)
+        p.renderer.end()
+        feed.rest()
+    }
+
+    /// Neither what compresses the pages nor room for them as they are drawn can be had: the land is there in its plain colour, nothing is asked for or copied, and nothing is at work.
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice().map(GroundASTC.isSupported) == true, "no GPU with hardware ASTC support"))
+    @MainActor func theLandIsThereWithoutRoomForItsPages() async throws {
+        GroundDrawing.folder = RepoFiles.root.appending(path: "ios/Santiago/Resources/Data/Map")
+        let folder = FileManager.default.temporaryDirectory.appending(path: "ground-roomless-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let tile = LandTests.tile(2, low: 400, high: 600) { _, _ in 500 }, map = Data([0x1a, 0x0b, 0x0a, 0x09]) + Data("landcover".utf8)
+        let feed = TileFeed(folder: folder, fetch: { url in (url.path.hasSuffix(".terrain") ? tile : map, 200) })
+        let land = LandPart(pictures: 24 << 20), gate = AsyncStream<Void>.makeStream()
+        defer { gate.continuation.finish() }
+        land.picture.makeEncoder = { _ in for await _ in gate.stream { break }; return nil }
+        // (what was there is gone by the time the other one is asked for)
+        var hadRoom: Bool?
+        land.picture.makeTexture = { [unowned picture = land.picture] device, d in
+            if d.pixelFormat == .bgra8Unorm { hadRoom = picture.hasRoom; return nil }
+            return device.makeTexture(descriptor: d)
+        }
+        let made = await WorldPicture(feed: feed) { $0.add(land) }, p = try #require(made)
+        try #require(p.renderer.isBuilt)
+        let c = p.camera(46.9489, 7.4391, 15.5, 45)
+        // Pages are drawn, and wait to be copied.
+        #expect(await p.rest(c, within: 20) { land.isThere && land.picture.took.count >= 4 })
+        gate.continuation.yield()
+        for _ in 0..<2000 where land.picture.hasRoom { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(!land.picture.hasRoom && !land.picture.isASTC && !land.picture.awaitsEncoder)
+        #expect(hadRoom == false, "both were held at once")
+        for i in 0..<40 {
+            let e = await p.draw(p.camera(46.9489, 7.4391 + Double(i) * 0.0002, 15.5, 45)).error
+            #expect(e == nil)
+        }
+        #expect(await p.rest(c, within: 20) { land.isThere && !land.isAtWork })
+        #expect(land.pictures == .few && !land.isBare && !land.picture.isAtWork && land.picture.numbers.wanted == 0 && land.picture.lastCopied == 0)
+        // (what was there before a frame is a glaring pink)
+        let ground = p.colour(CGPoint(x: 201, y: 700))
+        #expect(ground.y > 0.3, "\(ground)")
         p.renderer.end()
         feed.rest()
     }

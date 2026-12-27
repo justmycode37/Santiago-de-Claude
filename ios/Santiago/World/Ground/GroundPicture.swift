@@ -83,19 +83,29 @@ final class GroundPicture {
             coming.removeAll(keepingCapacity: true)
             maker.startsOver()
             (kind, known) = (nil, nil)
-            try? begin(gpu, isCompressed: false)
+            do { try begin(gpu, isCompressed: false) } catch {
+                Logger(subsystem: "app.omniroute.santiago", category: "World").error("GROUND has no pages: \(error.localizedDescription, privacy: .public)")
+                // (something has to be bound all the same)
+                let d = MTLTextureDescriptor()
+                (d.textureType, d.pixelFormat, d.usage, d.storageMode) = (.type2DArray, .bgra8Unorm, .shaderRead, .private)
+                texture = gpu.device.makeTexture(descriptor: d)
+            }
         }
     }
     /// (another one for the tests)
     var makeEncoder: (WorldGPU) async -> GroundASTC? = { await GroundASTC.build($0) }
     private(set) var awaitsEncoder = false
+    /// (and none for the tests)
+    var makeTexture: (any MTLDevice, MTLTextureDescriptor) -> (any MTLTexture)? = { $0.makeTexture(descriptor: $1) }
+    /// Whether there is room for pages. Without it the land is drawn in its plain colour, and nothing is asked for.
+    private(set) var hasRoom = true
 
     /// The chip takes hold of all that memory when it is first used: so that this falls into no frame. (Before the first page is there: it writes where one may lie.)
     func touch(_ gpu: WorldGPU) async {
         if isASTC, let texture { await GroundASTC.touch(texture, gpu.device) }
     }
 
-    /// Room for the pages, and what they are made in.
+    /// Room for the pages, and what they are made in. Where it throws there is none at all (`hasRoom`).
     func begin(_ gpu: WorldGPU, isCompressed: Bool = true) throws {
         if isCompressed, GroundASTC.isSupported(gpu.device) {
             let astcPages = GroundPages(count: memory / GroundPages.astcBytes)
@@ -105,15 +115,16 @@ final class GroundPicture {
             (d.width, d.height, d.arrayLength, d.mipmapLevelCount) = (GroundPages.full, GroundPages.full, astcPages.layers.count, 4)
             d.usage = .shaderRead
             d.storageMode = .private
-            if let t = gpu.device.makeTexture(descriptor: d), maker.build(gpu, astc: true) {
+            if let t = makeTexture(gpu.device, d), maker.build(gpu, astc: true) {
                 t.label = "GroundASTC"
                 pages = astcPages
                 (isASTC, awaitsEncoder) = (true, true)
-                views = []
-                texture = t
+                (texture, views, hasRoom) = (t, [], true)
                 return
             }
         }
+        // (what was there goes first: there is hardly room for both)
+        (texture, views, hasRoom) = (nil, [], false)
         (isASTC, awaitsEncoder) = (false, false)
         pages = GroundPages(count: memory / GroundPages.bytes)
         let d = MTLTextureDescriptor()
@@ -122,11 +133,11 @@ final class GroundPicture {
         (d.width, d.height, d.arrayLength, d.mipmapLevelCount) = (GroundPages.full, GroundPages.full, pages.layers.count, 4)
         d.usage = [.shaderRead, .renderTarget]
         d.storageMode = .private
-        guard let t = gpu.device.makeTexture(descriptor: d) else { throw CocoaError(.featureUnsupported) }
+        guard let t = makeTexture(gpu.device, d) else { throw CocoaError(.featureUnsupported) }
         t.label = "Ground"
-        views = (0..<d.arrayLength).compactMap { t.makeTextureView(pixelFormat: d.pixelFormat, textureType: .type2D, levels: 0..<4, slices: $0..<$0 + 1) }
-        guard views.count == d.arrayLength, maker.build(gpu, astc: false) else { throw CocoaError(.featureUnsupported) }
-        texture = t
+        let each = (0..<d.arrayLength).compactMap { t.makeTextureView(pixelFormat: d.pixelFormat, textureType: .type2D, levels: 0..<4, slices: $0..<$0 + 1) }
+        guard each.count == d.arrayLength, maker.build(gpu, astc: false) else { throw CocoaError(.featureUnsupported) }
+        (texture, views, hasRoom) = (t, each, true)
     }
 
     /// Installs style-file hashes precomputed off the main thread in `LandPart.build()` so `prepare()` never reads style files.
@@ -156,6 +167,12 @@ final class GroundPicture {
     ///   - isBusy: the land asks for tiles in this frame: what can wait does, so that not all of it falls into one
     /// - Returns: whether another frame has to follow
     func prepare(_ frame: WorldFrame, _ world: WorldContext, _ store: LandStore, isBusy: Bool = false) -> Bool {
+        guard hasRoom else {
+            // (the table names no page: nothing is read from the texture that is not there)
+            pages.fill(frame)
+            write(frame, world)
+            return false
+        }
         if maker.decks == nil, let b = world.decks as? BridgePart { maker.decks = b.index }
         let kind: GroundMaker.Kind = world.look.satellite ? .photo : .map(dark: world.look.isDark, decks: maker.decks != nil || world.awaitsDecks)
         if self.kind != kind {
@@ -286,7 +303,7 @@ final class GroundPicture {
     /// Copies ready pages queued this frame in a single blit pass (or GPU mipmap + ASTC encode + blit for fresh pages),
     /// stopping after at least 1 page once `encodeBudget` is reached so no single frame spikes `prepare()`.
     func before(_ commands: any MTLCommandBuffer, _ frame: WorldFrame, _ world: WorldContext) {
-        guard let texture, !coming.isEmpty else { lastBeforeMs = 0; return }
+        guard hasRoom, let texture, !coming.isEmpty else { lastBeforeMs = 0; return }
         let beforeStart = CACurrentMediaTime()
         let n = GroundPages.full, count = world.gpu.ring.frame, hidden = !world.isSeen
         let baseBudget = hidden ? hiddenEncodeBudget : encodeBudget
@@ -473,8 +490,8 @@ final class GroundPicture {
     /// All of them, and each fully shown.
     var isWhole: Bool { pages.wanted > 0 && pages.lacking == 0 && !pages.moving }
     /// Pages are being made, wait to be copied, still fade in, or are missing and can be had; or it is still being looked up how high the land in them is, which says how many are wanted.
-    var isAtWork: Bool { maker.isAtWork || pages.isWaiting || pages.moving || known == nil }
-    /// Somewhere nothing of it is there yet, or only far too coarsely.
-    var isBare: Bool { pages.wanted == 0 || pages.bare > 0 }
+    var isAtWork: Bool { hasRoom && (maker.isAtWork || pages.isWaiting || pages.moving || known == nil) }
+    /// Somewhere nothing of it is there yet, or only far too coarsely. (Without room for any nothing is on its way that would be worth waiting for.)
+    var isBare: Bool { hasRoom && (pages.wanted == 0 || pages.bare > 0) }
     var numbers: (wanted: Int, missing: Int, strain: Double) { (pages.wanted, pages.lacking, pages.strain) }
 }

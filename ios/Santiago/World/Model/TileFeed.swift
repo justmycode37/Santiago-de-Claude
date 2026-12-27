@@ -942,6 +942,7 @@ actor TileProofs {
 /// Unified priority-weighted decode pool shared by fast (land, vector, photo, glyph) and slow (building, tree) sources.
 /// Fast bursts use up to `total` cores while slow decodes cap at `maxSlow`, always reserving fast seats so slow Draco decodes
 /// never block terrain/ground while avoiding thread oversubscription when both lanes run together.
+/// Fast ones go first, but not without end: on a long flight one is always waiting, and after `mostPast` of them a slow one has its turn.
 actor DecodePool {
     /// The one of all feeds: the threads are theirs together. With one for each feed every one of them left a thread, and two at once left none.
     /// (The cores are counted once, at the first feed. On an iPhone they stay as many; a Mac that shuts some off to save power only has a decode more waiting.)
@@ -951,9 +952,15 @@ actor DecodePool {
     }()
 
     nonisolated let total: Int, maxSlow: Int
+    /// So many fast ones go past a slow one that waits.
+    nonisolated static let mostPast = 8
     private var activeFast = 0, activeSlow = 0
+    /// How many have, since the last slow one went in.
+    private var past = 0
     private var nextID: UInt64 = 0
     private var waiting: [(id: UInt64, rank: Float, isSlow: Bool, cont: CheckedContinuation<Bool, Never>)] = []
+    /// How many wait for a place.
+    var waits: (fast: Int, slow: Int) { let slow = waiting.count { $0.isSlow }; return (waiting.count - slow, slow) }
 
     init(total: Int, maxSlow: Int) {
         self.total = max(1, total)
@@ -979,6 +986,7 @@ actor DecodePool {
 
     private func take(isSlow: Bool) {
         if isSlow { activeSlow += 1 } else { activeFast += 1 }
+        past = isSlow || !waiting.contains(where: \.isSlow) ? 0 : past + 1
     }
 
     /// - Parameter always: also for a task that is cancelled by now
@@ -1044,22 +1052,15 @@ actor DecodePool {
     }
 
     private func drain() {
+        func best(isSlow: Bool) -> Int? {
+            waiting.indices.filter { waiting[$0].isSlow == isSlow }.min { (waiting[$0].rank, waiting[$0].id) < (waiting[$1].rank, waiting[$1].id) }
+        }
         while activeFast + activeSlow < total {
-            // Wake waiting fast tasks first so fast terrain/ground never sits behind slow buildings.
-            let bestFast = waiting.indices.filter { !waiting[$0].isSlow }
-                .min { (waiting[$0].rank, waiting[$0].id) < (waiting[$1].rank, waiting[$1].id) }
-            if let idx = bestFast {
-                let w = waiting.remove(at: idx)
-                take(isSlow: false)
-                w.cont.resume(returning: true)
-                continue
-            }
-            guard activeSlow < maxSlow else { break }
-            let bestSlow = waiting.indices.filter { waiting[$0].isSlow }
-                .min { (waiting[$0].rank, waiting[$0].id) < (waiting[$1].rank, waiting[$1].id) }
-            guard let idx = bestSlow else { break }
-            let w = waiting.remove(at: idx)
-            take(isSlow: true)
+            // Wake waiting fast tasks first so fast terrain/ground never sits behind slow buildings; a slow one that is due takes one place, never more.
+            let due = activeSlow == 0 && past >= Self.mostPast ? best(isSlow: true) : nil
+            guard let i = due ?? best(isSlow: false) ?? (activeSlow < maxSlow ? best(isSlow: true) : nil) else { break }
+            let w = waiting.remove(at: i)
+            take(isSlow: w.isSlow)
             w.cont.resume(returning: true)
         }
     }

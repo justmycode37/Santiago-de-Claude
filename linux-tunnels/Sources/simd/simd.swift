@@ -31,3 +31,32 @@ public typealias F = BinaryFloatingPoint
 @inlinable public func simd_max(_ a: SIMD3<Int32>, _ b: SIMD3<Int32>) -> SIMD3<Int32> { pointwiseMax(a, b) }
 @inlinable public func simd_clamp(_ a: SIMD3<Double>, _ b: SIMD3<Double>, _ c: SIMD3<Double>) -> SIMD3<Double> { pointwiseMin(pointwiseMax(a, b), c) }
 @inlinable public func simd_clamp(_ a: SIMD2<Double>, _ b: SIMD2<Double>, _ c: SIMD2<Double>) -> SIMD2<Double> { pointwiseMin(pointwiseMax(a, b), c) }
+
+public struct simd_quatd: Sendable { public var angle: Double, axis: SIMD3<Double>; public init(angle: Double, axis: SIMD3<Double>) { (self.angle, self.axis) = (angle, simd_normalize(axis)) } }
+public struct simd_double4x4: Sendable, Equatable {
+    public var columns: [SIMD4<Double>]
+    public init(_ a: SIMD4<Double>, _ b: SIMD4<Double>, _ c: SIMD4<Double>, _ d: SIMD4<Double>) { columns = [a, b, c, d] }
+    public init(diagonal v: SIMD4<Double>) { columns = [SIMD4(v.x, 0, 0, 0), SIMD4(0, v.y, 0, 0), SIMD4(0, 0, v.z, 0), SIMD4(0, 0, 0, v.w)] }
+    public init(_ q: simd_quatd) {
+        let c = cos(q.angle), s = sin(q.angle), t = 1 - c, a = q.axis
+        columns = [SIMD4(t * a.x * a.x + c, t * a.x * a.y + s * a.z, t * a.x * a.z - s * a.y, 0),
+                   SIMD4(t * a.x * a.y - s * a.z, t * a.y * a.y + c, t * a.y * a.z + s * a.x, 0),
+                   SIMD4(t * a.x * a.z + s * a.y, t * a.y * a.z - s * a.x, t * a.z * a.z + c, 0), SIMD4(0, 0, 0, 1)]
+    }
+    public subscript(_ c: Int) -> SIMD4<Double> { columns[c] }
+    public static func * (m: Self, v: SIMD4<Double>) -> SIMD4<Double> {
+        let a = m.columns[0] * v.x, b = m.columns[1] * v.y, c = m.columns[2] * v.z, d = m.columns[3] * v.w
+        return a + b + c + d
+    }
+    public static func * (a: Self, b: Self) -> Self { Self(a * b.columns[0], a * b.columns[1], a * b.columns[2], a * b.columns[3]) }
+}
+public struct simd_double3x3: Sendable {
+    public var rows: [SIMD3<Double>]
+    public init(rows: [SIMD3<Double>]) { self.rows = rows }
+    public var inverse: simd_double3x3 {
+        let a = simd_cross(rows[1], rows[2]), b = simd_cross(rows[2], rows[0]), c = simd_cross(rows[0], rows[1]), d = simd_dot(rows[0], a)
+        return simd_double3x3(rows: [SIMD3(a.x, b.x, c.x) / d, SIMD3(a.y, b.y, c.y) / d, SIMD3(a.z, b.z, c.z) / d])
+    }
+    public static func * (m: Self, v: SIMD3<Double>) -> SIMD3<Double> { SIMD3(simd_dot(m.rows[0], v), simd_dot(m.rows[1], v), simd_dot(m.rows[2], v)) }
+}
+public struct simd_float4x4: Sendable { public var rows: [SIMD4<Float>]; public init(rows: [SIMD4<Float>]) { self.rows = rows } }
