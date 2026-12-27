@@ -1,5 +1,6 @@
 // node two.mjs A B [n] [seed]: asks both engines the same and says where the answers differ. A and B are URLs, or
 // `FILES,WASM[,URL]`: the browser's engine with a release's files, its program, and the server it has live data of.
+// DAY, DAYS: what day to ask about, and how many from it on.
 import { createClient } from '@connectrpc/connect';
 import { createGrpcWebTransport } from '@connectrpc/connect-web';
 import { Engine } from '../../src/gen/kante/v1/engine_pb.js';
@@ -8,8 +9,8 @@ import { local } from './local.mjs';
 const [ua, ub, n = '200', seed = '1'] = process.argv.slice(2);
 const [a, b] = await Promise.all([ua, ub].map(async (u) => createClient(Engine, u.startsWith('http') ? createGrpcWebTransport({ baseUrl: u, useBinaryFormat: true }) : await local(...u.split(',')))));
 const stations = (await Promise.all(TOWNS.map((q) => a.search({ q, limit: 1 })))).map((r) => r.results[0]).filter((p) => p?.kind === 1);
-const base = Math.floor(Date.parse('2027-01-11T00:00:00+01:00') / 1000);
-const list = cases(stations, base, +n, +seed), took = { a: [], b: [] };
+const base = Math.floor(Date.parse(`${process.env.DAY ?? '2027-01-11'}T00:00:00+01:00`) / 1000);
+const list = cases(stations, base, +n, +seed, +(process.env.DAYS ?? 7)), took = { a: [], b: [] };
 let same = 0, bad = 0, next = 0, legs = null;
 const ask = async (c, m, q, t) => { const t0 = performance.now(); try { return await c[m](q); } catch (e) { return { error: e.code, message: e.rawMessage }; } finally { t.push([m, performance.now() - t0]); } };
 let left = 0;

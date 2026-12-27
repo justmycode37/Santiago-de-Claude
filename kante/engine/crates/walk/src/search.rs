@@ -651,7 +651,7 @@ mod tests {
         p.geometry.iter().any(|q| q.dist_m(&r.graph().nodes[r.graph().edges[hill as usize].b as usize]) < 1.)
     }
     #[test] fn grid_raster_and_snapping() {
-        let gr = crate::net::index::Grid { lat0: 0, lon0: 0, kx: 1., ky: 1., cell: 10., inv: 0.1, nx: 10, ny: 10, off: Vec::new().into(), items: Vec::new().into() };
+        let gr = crate::net::index::Grid { lat0: 0, lon0: 0, kx: 1., ky: 1., cell: 10., inv: 0.1, nx: 10, ny: 10, off: Vec::new().into(), items: Vec::new().into(), blocks: Vec::new() };
         let mut out = Vec::new();
         gr.raster(&[LatLon { lat: 20, lon: 15 }, LatLon { lat: 20, lon: 25 }], &mut out);
         assert!([(1, 1), (2, 1), (1, 2), (2, 2)].iter().all(|&(cx, cy)| out.contains(&((cy * gr.nx + cx) as u32))));

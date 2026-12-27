@@ -1,4 +1,4 @@
-// Scheduled journeys and places use the local worker. Live and shared data still use gRPC-Web.
+// Lazy-loaded gRPC-Web client wrapper for the Kante routing/live-transit engine.
 import type { CallOptions as RpcOptions, Code } from '@connectrpc/connect';
 import type { DescMessage, MessageInitShape } from '@bufbuild/protobuf';
 import type {
@@ -191,31 +191,22 @@ async function* streamVehicles(bbox: BBox, signal: AbortSignal): AsyncGenerator<
 }
 const uicOf = (id: string | null | undefined) => (id && /^st:Parentch:1:sloid:(\d{1,5})$/.test(id) ? String(8500000 + +id.slice(20)) : null);
 const stationIdOf = (uic: string | number) => (+uic > 8500000 && +uic < 8600000 ? 'st:Parentch:1:sloid:' + (+uic - 8500000) : null);
-const local = () => load(import.meta.url, () => import('./local-engine.ts'));
-let dates: Promise<Pick<Meta, 'validFrom' | 'validTo'> | null> | undefined;
-function timetable() {
-  return dates ??= fetch('kante-local/meta.json').then(async r => {
-    if (!r.ok) throw new Error('No local timetable');
-    return await r.json() as Pick<Meta, 'validFrom' | 'validTo'>;
-  }).catch(() => { dates = undefined; return null; });
-}
 export const KANTE = {
-  timetable,
   base: BASE, fromLink, ignored, RETRY_MS, available, uicOf, stationIdOf, streamVehicles,
   ok: () => !!meta, ready: (force?: boolean) => ready(force), load: () => { if (BASE) client().catch(() => {}); },
-  has: (f: string) => ['via', 'via_place', 'search-tags', 'search-register', 'search-names', 'reverse-poi'].includes(f)
-    || f !== 'departures-top-up' && features.has(f) && !(f === 'stream' && CLOCK.simulated()),
+  has: (f: string) => features.has(f) && !(f === 'stream' && CLOCK.simulated()),
   onMeta: (fn: (meta: Meta) => void): (() => void) => (metaListeners.add(fn), () => metaListeners.delete(fn)),
   failure: (e: unknown): KanteFailure | null => (e && typeof e === 'object' && 'reason' in e ? (e as KanteError).reason : null),
   meta: () => call((rpc, o) => rpc.getMeta({}, o)),
-  search: (req: KanteAsk<typeof SearchRequestSchema>, _options?: { quiet?: boolean }) => local().then(m => m.search(req)),
-  reverse: (pos: Coord) => local().then(m => m.reverse(pos)),
-  departures: (req: KanteAsk<typeof DeparturesRequestSchema>) => local().then(m => m.departures(req)),
-  trip: (id: string, date: string) => local().then(m => m.trip(id, date)),
+  search: (req: KanteAsk<typeof SearchRequestSchema>, { quiet = false } = {}) => call((rpc, o) => rpc.search(req, o), { timeout: 3000, quiet }),
+  reverse: (pos: Coord) => call((rpc, o) => rpc.reverse({ pos }, o), { timeout: 3000 }),
+  departures: (req: KanteAsk<typeof DeparturesRequestSchema>) => call((rpc, o) => rpc.departures({ ...req, time: req.time ?? CLOCK.simS() }, o)),
+  trip: (id: string, date: string) => call((rpc, o) => rpc.getTrip({ id, date, t: CLOCK.simS() }, o)),
   vehicles: (bbox: BBox, t?: number) => call((rpc, o) => rpc.vehicles({ bbox, t: t ?? CLOCK.simS() }, o), { pinned: t != null }),
   due: (req: KanteAsk<typeof DueRequestSchema>, ms?: number) => call((rpc, o) => rpc.due({ ...req, t: req.t ?? CLOCK.simS() }, o), { timeout: ms || 6000, pinned: req.t != null }),
-  plan: (req: KanteAsk<typeof PlanRequestSchema>) => local().then(m => m.plan(req)),
-  walk: (req: KanteAsk<typeof WalkRequestSchema>) => local().then(m => m.walk(req)),
+  plan: (req: KanteAsk<typeof PlanRequestSchema>) => call((rpc, o) => rpc.plan(req.time != null || req.page ? req : { ...req, time: CLOCK.simS() }, o),
+    { timeout: (req.via?.length ?? 0) > 1 ? 30000 : 15000 }), // through several vias across the country: 12 s seen
+  walk: (req: KanteAsk<typeof WalkRequestSchema>) => call((rpc, o) => rpc.planWalk(req.time != null ? req : { ...req, time: CLOCK.simS() }, o)),
   formation: (evu: string, date: string, train: string) => call((rpc, o) => rpc.getFormation({ evu, date, train }, o), { quiet: true }),
   shareSave: (journey: KanteAsk<typeof SharedJourneySchema>) => call((rpc, o) => rpc.saveShare(journey, o), { timeout: 2500 }),
   shareGet: (id: string) => call((rpc, o) => rpc.getShare({ id }, o)),

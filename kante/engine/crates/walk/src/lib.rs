@@ -1411,7 +1411,7 @@ pub(crate) mod net {
             pub(crate) off: Arr<u32>, pub(crate) items: Arr<u32>,
             /// Of a part of the network, which may be towns far apart: where the cells of each block of `BLOCK` x `BLOCK`
             /// are in `off`. Empty: all cells are there, row by row.
-            #[serde(skip)] blocks: Vec<u32>,
+            #[serde(skip)] pub(crate) blocks: Vec<u32>,
         }
         const BLOCK: i32 = 64;
         #[derive(Default, serde::Serialize, serde::Deserialize)] pub(crate) struct Crumbs { bits: Arr<u64> }

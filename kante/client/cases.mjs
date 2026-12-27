@@ -9,12 +9,12 @@ export const TOWNS = ['Zürich HB', 'Bern', 'Basel SBB', 'Genève', 'Lausanne', 
 export function rng(seed) {
   return () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
-/** `stations`: places as Search gives them. `base`: a day's midnight (seconds). */
-export function cases(stations, base, n, seed = 1) {
+/** `stations`: places as Search gives them. `base`: a day's midnight (seconds), `days` from it on are asked about. */
+export function cases(stations, base, n, seed = 1, days = 7) {
   const r = rng(seed), pick = (a) => a[Math.floor(r() * a.length)], out = [];
   const near = (p, m) => ({ latE7: p.latE7 + Math.round((r() - .5) * m * 180), lonE7: p.lonE7 + Math.round((r() - .5) * m * 260) });
   const place = () => { const s = pick(stations); return r() < .4 ? { id: s.id } : { pos: near(s.pos, 1500), name: r() < .5 ? 'Home' : undefined }; };
-  const time = () => base + Math.floor(r() * 7) * 86400 + Math.floor((4 + r() * 20) * 3600);
+  const time = () => base + Math.floor(r() * days) * 86400 + Math.floor((4 + r() * 20) * 3600);
   const options = () => r() < .35 ? {} : {
     walkSpeed: pick([.8, 1.306, 1.6]), stairs: pick([1, 1, 1, 2, 3]), escalators: r() > .1, wheelchair: r() < .1, hills: pick([1, 2, 2, 3]),
     flatterChanges: r() > .3, transferMarginS: pick([0, 0, 120, 300]), maxWalkMin: pick([10, 15, 20, 30, 45]),

@@ -95,7 +95,7 @@ if (isEntry(import.meta.url)) {
     'ride-detect.ts': { RIDE_DETECT: { rank: () => ranking, recentFixes: () => [], headingOf: () => null, snapshot: () => null } },
     '../layers.ts': { LAYERS: { kind: (k: string) => ({ isOpen: () => false, open: () => void (k === 'onboard' && (cardLayer = true)), opened: nothing, close: nothing, closed: () => void (k === 'onboard' && (cardLayer = false)), out: nothing }) } },
     '../toast.ts': { showToast: (m: unknown) => { toasts.push(typeof m === 'string' ? m : JSON.stringify(m)); }, appSettingsAction: () => null },
-    '../engine.ts': { KANTE: { base: '', available: () => true, has: () => true, uicOf: () => null, failure: () => null, ok: () => true, ready: async () => meta, timetable: async () => meta,
+    '../engine.ts': { KANTE: { base: '', available: () => true, has: () => true, uicOf: () => null, failure: () => null, ok: () => true, ready: async () => meta,
       plan: async (body: (typeof plansAsked)[number]) => {
         plansAsked.push(body);
         if (downNext) {
