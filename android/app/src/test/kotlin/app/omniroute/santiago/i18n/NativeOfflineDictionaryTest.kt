@@ -96,8 +96,8 @@ class NativeOfflineDictionaryTest {
             "Not accessible" to Triple("Nicht barrierefrei", "Non accessible", "Non accessibile"),
             "Wheelchair" to Triple("Rollstuhl", "Fauteuil roulant", "Sedia a rotelle"),
             // Trains and stations (Swiss: Gleis / voie / binario)
-            "Change at the same platform" to Triple("Am gleichen Gleis umsteigen", "Changement sur la même voie", "Cambio sullo stesso binario"),
-            "Platform changed" to Triple("Gleis geändert", "Voie modifiée", "Binario modificato"),
+            "Change at the same platform" to Triple("Am selben Gleis umsteigen", "Correspondance sur la même voie", "Cambio allo stesso binario"),
+            "Platform changed" to Triple("Abfahrtsort geändert", "Changement de voie ou de quai", "Binario o corsia cambiati"),
             "All floors" to Triple("Alle Ebenen", "Tous les étages", "Tutti i piani"),
             "Straight on" to Triple("Geradeaus", "Tout droit", "Dritto"),
             // Camera
@@ -207,7 +207,7 @@ class NativeOfflineDictionaryTest {
     fun numberTemplatesResolveFromMaskedKeysAndKeepTheNumber() {
         val de = TranslationAssets.immediateOfflineDictionary("de")
         assertEquals("In 40 m", TranslateRules.resolveTranslation("In 40 m", de))
-        assertEquals("3 Stufen abwärts", TranslateRules.resolveTranslation("3 steps down", de))
+        assertEquals("3 Stufen hinunter", TranslateRules.resolveTranslation("3 steps down", de))
         assertEquals("Schritt 2 von 7", TranslateRules.resolveTranslation("Step 2 of 7", de))
         val fr = TranslationAssets.immediateOfflineDictionary("fr")
         assertEquals("Dans 40 m", TranslateRules.resolveTranslation("In 40 m", fr))

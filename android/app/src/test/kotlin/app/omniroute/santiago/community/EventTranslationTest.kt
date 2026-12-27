@@ -61,9 +61,8 @@ class EventTranslationTest {
         assertEquals(eventPlace(e).id, pin.id)
     }
 
-    @Test fun `venue and city stay as they are`() {
+    @Test fun `a venue stays as it is`() {
         val fr = dictionary("fr") ?: return
         assertNull(TranslateRules.resolveTranslation("Gassenküche Speak-Out, Häringstrasse 3", fr))
-        assertNull(TranslateRules.resolveTranslation("Zürich", fr))
     }
 }

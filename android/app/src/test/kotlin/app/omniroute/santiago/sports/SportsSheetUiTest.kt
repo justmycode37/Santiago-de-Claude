@@ -196,7 +196,7 @@ class SportsSheetUiTest {
 
         ui.onNodeWithTag("sports-route-list").performScrollToNode(hasTestTag("sports-route-option-1"))
         ui.onNodeWithTag("sports-route-option-1").assertIsDisplayed().assertIsSelected()
-        ui.onNodeWithText("Mit roten Pisten", substring = true).assertIsDisplayed()
+        ui.onNodeWithText("Mit Rot", substring = true).assertIsDisplayed()
         ui.onNodeWithTag("sports-route-list").performScrollToNode(hasText("Gleichmässig"))
         ui.onNodeWithText("Gleichmässig").assertIsDisplayed()
         ui.onNodeWithTag("sports-route-list").performScrollToNode(hasText("Mit dem öV hinkommen"))

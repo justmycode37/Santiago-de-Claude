@@ -23,24 +23,24 @@ class NativeStringsGapCoverageTest {
         val expected = mapOf(
             // Map chrome & settings
             "Buildings in 3D" to Triple("Gebäude in 3D", "Bâtiments en 3D", "Edifici in 3D"),
-            "Events on the map" to Triple("Events auf der Karte", "Événements sur la carte", "Eventi sulla mappa"),
+            "Events on the map" to Triple("Anlässe auf der Karte", "Événements sur la carte", "Eventi sulla mappa"),
             "Clear all confirmed trips saved on this device?" to Triple(
                 "Alle bestätigten Reisen auf diesem Gerät löschen?",
-                "Effacer tous les trajets confirmés enregistrés sur cet appareil ?",
+                "Effacer tous les trajets confirmés enregistrés sur cet appareil ?",
                 "Cancellare tutti i viaggi confermati salvati su questo dispositivo?",
             ),
             "You see events matching any option you turn on, and language courses with “New to Switzerland”. With all off, you see every event." to Triple(
-                "Du siehst Events, die zu einer eingeschalteten Option passen, und Sprachkurse mit «Neu in der Schweiz». Ist alles aus, siehst du jedes Event.",
-                "Vous voyez les événements correspondant aux options activées, et les cours de langue avec « Nouveau en Suisse ». Si tout est désactivé, vous voyez tous les événements.",
-                "Vedi gli eventi che corrispondono alle opzioni attivate e i corsi di lingua con «Nuovo in Svizzera». Se è tutto disattivato, vedi tutti gli eventi.",
+                "Sie sehen Anlässe zu jeder eingeschalteten Option und mit «Neu in der Schweiz» auch Sprachkurse. Sind alle aus, sehen Sie alle Anlässe.",
+                "Vous voyez les événements correspondant à chaque option activée, et les cours de langue avec « Nouveau en Suisse ». Si tout est désactivé, vous voyez tous les événements.",
+                "Vedi gli eventi che corrispondono a ogni opzione attiva e, con «Nuovo in Svizzera», i corsi di lingua. Con tutto disattivato vedi tutti gli eventi.",
             ),
             // Search verbs (it matches src/i18n/it.json)
             "See" to Triple("Anzeigen", "Voir", "Vedi"),
             "Show" to Triple("Anzeigen", "Afficher", "Mostra"),
             // Journeys, leeway alternatives, delay speech, ride block (partial web matches preserved)
-            "Change to" to Triple("Umsteigen auf", "Correspondance pour", "Cambio per"),
+            "Change to" to Triple("Umsteigen auf", "Correspondance à", "Cambio per"),
             "tight" to Triple("knapp", "juste", "stretto"),
-            "there {1}" to Triple("dort um {1}", "sur place à {1}", "lì alle {1}"),
+            "there {1}" to Triple("dort {1}", "arrivée {1}", "arrivo {1}"),
             "then" to Triple("dann", "puis", "poi"),
             "also" to Triple("auch", "aussi", "anche"),
             "minute" to Triple("Minute", "minute", "minuto"),
@@ -49,9 +49,9 @@ class NativeStringsGapCoverageTest {
             "early" to Triple("früher", "d’avance", "di anticipo"),
             "and {1} more" to Triple("und {1} weitere", "et {1} de plus", "e altri {1}"),
             "Stop following the trip" to Triple("Reise nicht mehr mitverfolgen", "Ne plus suivre le trajet", "Smetti di seguire il viaggio"),
-            "Already on" to Triple("Schon in", "Déjà dans", "Già a bordo di"),
+            "Already on" to Triple("Bereits in", "Déjà à bord de", "Già a bordo di"),
             "since {1}" to Triple("seit {1}", "depuis {1}", "da {1}"),
-            "Then stops at" to Triple("Hält danach in", "S’arrête ensuite à", "Si ferma poi a"),
+            "Then stops at" to Triple("Hält danach in", "S’arrête ensuite à", "Poi ferma a"),
             "at" to Triple("in", "à", "a"),
         )
 
@@ -72,24 +72,24 @@ class NativeStringsGapCoverageTest {
     fun dynamicCallSiteKeysAndNumberMaskedTemplatesResolveOffline() {
         val dynamicExpected = mapOf(
             // MapChrome CornerMenuSlot.Events accessibility labels
-            "Show events" to Triple("Events anzeigen", "Afficher les événements", "Mostra gli eventi"),
-            "Show places" to Triple("Orte anzeigen", "Afficher les lieux", "Mostra i luoghi"),
+            "Show events" to Triple("Anlässe zeigen", "Afficher les événements", "Mostra eventi"),
+            "Show places" to Triple("Orte zeigen", "Afficher les lieux", "Mostra luoghi"),
             "Show events and places" to Triple("Events und Orte anzeigen", "Afficher événements et lieux", "Mostra eventi e luoghi"),
             // AddonsScreen remembered descriptions (hiking, ski, mtb)
             "Swiss hiking routes and your GPX hikes, with the journey to the start." to Triple(
-                "Schweizer Wanderrouten und deine GPX-Wanderungen, mit der Verbindung zum Start.",
-                "Itinéraires de randonnée suisses et vos randonnées GPX, avec le trajet jusqu’au départ.",
-                "Percorsi escursionistici svizzeri e le tue escursioni GPX, con il viaggio fino alla partenza.",
+                "Schweizer Wanderrouten und eigene GPX-Wanderungen, mit der Verbindung zum Start.",
+                "Les itinéraires de randonnée suisses et vos randonnées GPX, avec le trajet jusqu’au départ.",
+                "I percorsi escursionistici svizzeri e le tue escursioni GPX, con il viaggio fino alla partenza.",
             ),
             "Pistes, lifts and the quickest way on skis to a hut or a lift." to Triple(
-                "Pisten, Bahnen und der schnellste Weg auf Ski zu einer Hütte oder Bahn.",
-                "Pistes, remontées et le chemin le plus rapide à ski vers une cabane ou une remontée.",
-                "Piste, impianti e il percorso più rapido con gli sci verso un rifugio o un impianto.",
+                "Pisten, Lifte und der schnellste Weg auf Ski zu einer Hütte oder einem Lift.",
+                "Pistes, remontées et le chemin le plus rapide à skis vers une cabane ou une remontée.",
+                "Piste, impianti e la via più rapida con gli sci verso un rifugio o un impianto.",
             ),
             "Bike trails, the lifts that carry bikes and the quickest way by bike to a hut, a shop or a lift." to Triple(
-                "Velotrails, Bahnen mit Velotransport und der schnellste Weg mit dem Velo zu einer Hütte, einem Geschäft oder einer Bahn.",
-                "Sentiers VTT, les remontées qui transportent les vélos et le chemin le plus rapide à vélo vers une cabane, un magasin ou une remontée.",
-                "Sentieri per bici, gli impianti che trasportano bici e il percorso più rapido in bici verso un rifugio, un negozio o un impianto.",
+                "Biketrails, die Lifte, die Velos mitnehmen, und der schnellste Weg mit dem Velo zu einer Hütte, einem Laden oder einem Lift.",
+                "Sentiers VTT, remontées qui prennent les vélos et le chemin le plus rapide à vélo vers une cabane, un magasin ou une remontée.",
+                "Sentieri per bici, impianti che trasportano le bici e la via più rapida in bici verso un rifugio, un negozio o un impianto.",
             ),
             // RideBlock compass directions
             "north" to Triple("Norden", "nord", "nord"),
@@ -103,8 +103,8 @@ class NativeStringsGapCoverageTest {
             // MapPlacePopup mixed-fee row (French gap in web dictionary; de and it match web)
             "for some of the toilets" to Triple("bei einigen WC-Anlagen", "pour une partie des toilettes", "per alcuni servizi igienici"),
             // Search POI diet tags
-            "Vegan" to Triple("Vegan", "Végane", "Vegano"),
-            "Vegetarian" to Triple("Vegetarisch", "Végétarien", "Vegetariano"),
+            "Vegan" to Triple("Vegan", "Végane", "Vegana"),
+            "Vegetarian" to Triple("Vegetarisch", "Végétarien", "Vegetariana"),
         )
 
         val allowlist = TranslationAssets.loadStaticAllowlist(EmptyAssets)

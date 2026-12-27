@@ -573,7 +573,7 @@ class FollowSheetTest {
 
         // Tablet height (600dp): TalkBack heading semantics, Swiss German platform change, delay speech, offline honesty, pinned Stop
         assertTrue(ui.onAllNodes(isHeading()).fetchSemanticsNodes().isNotEmpty())
-        ui.onNodeWithText("Gleis geändert (war 7)").assertIsDisplayed()
+        ui.onNodeWithText("Abfahrtsort geändert (war 7)").assertIsDisplayed()
         ui.onNodeWithText("Sektoren A-B").assertExists()
         ui.onNodeWithText("Keine Verbindung", substring = true).assertIsDisplayed()
         ui.onAllNodesWithContentDescription("2 Minuten Verspätung").onNodeAtLeastOne()
@@ -583,7 +583,7 @@ class FollowSheetTest {
         // Tall-font mid detent (230dp, 1.6x font): switches to unified scroll-all without duplicating controls
         ui.runOnIdle { sheetHeight = 230.dp }
         ui.waitForIdle()
-        ui.onNodeWithText("Gleis geändert (war 7)").assertIsDisplayed()
+        ui.onNodeWithText("Abfahrtsort geändert (war 7)").assertIsDisplayed()
         ui.onAllNodesWithContentDescription("Navigation beenden").assertCountEquals(1)
         ui.onNodeWithContentDescription("Navigation beenden").performScrollTo().assertIsDisplayed()
     }
