@@ -1,16 +1,17 @@
-446 and 6 views, 5 compared
-{'not at rest 0': 0, 'not at rest 1': 2, 'views': 5, 'land': 225, 'cells': 3, 'houses': 9, 'stops': 9, 'stops in the picture': 13, 'stops version 14 lacks itself': 4, 'stations': 112, 'landmarks': 152, 'beams': 0, 'masts': 39, 'bridges': 15, 'spans': 40566, 'mouths': 1, 'groves': 8, 'trees': 128338, 'names': 2, 'steps': 0, 'stoppieces': 5}
-until at rest: median 4627 ms, 9 of 10 within 5005 ms
-until at rest: median 4833 ms, 9 of 10 within 90039 ms
-houses reach out of their cell: median 16 m, 95 of 100 62 m, 99 of 100 112 m, most [(98, '11/634/1165'), (98, '11/1327/1610'), (112, '11/1328/1611'), (116, '11/1184/1270'), (116, '11/1327/1611'), (153, '11/630/1168')] 348 cells; highest box 101.5999984741211
+446 and 10 views, 9 compared
+{'not at rest 0': 0, 'not at rest 1': 3, 'views': 9, 'land': 405, 'cells': 5, 'houses': 20, 'stops': 21, 'stops in the picture': 33, 'stops version 14 lacks itself': 12, 'stations': 179, 'landmarks': 207, 'beams': 0, 'masts': 39, 'bridges': 27, 'spans': 60202, 'mouths': 4, 'groves': 15, 'trees': 210120, 'names': 5, 'steps': 2, 'stoppieces': 10}
+until at rest: median 3537 ms, 9 of 10 within 5005 ms
+until at rest: median 3941 ms, 9 of 10 within 90039 ms
+houses reach out of their cell: median 16 m, 95 of 100 62 m, 99 of 100 116 m, most [(116, '11/1444/1734'), (116, '11/1184/1270'), (116, '11/1327/1611'), (125, '11/1445/1737'), (153, '11/630/1168'), (1771, '9/19/126')] 497 cells; highest box 132.60000610351562
 
 
 fewer bridges: 2 in 2 views
     shot-Zurich-Bahnhofplatz,47.37749,8.542071,20.0,45.0,180.0 3.0 2.0
     shot-Basel-Barfuesserplatz,47.555496,7.586941,20.0,45.0,0.0 4.0 2.0
 
-fewer spans: 1 in 1 views
+fewer spans: 2 in 2 views
     shot-Zurich-Bahnhofplatz,47.37749,8.542071,20.0,45.0,180.0 13808.0 12782.0
+    shot-Neuchatel-Pury,46.990149,6.928693,20.0,45.0,180.0 1452.0 1356.0
 
 landmark gone: 1 in 1 views
     shot-Bern-Bahnhof,46.947395,7.441207,20.0,45.0,90.0 landmark ID_DEE0E08F-2E98-49AF-BBEE-2EE07DBF47B0ID_813F4504-7D99-4F57-A871-718E3631CCB0ID_942D2AD2-A808-4489-A0DC-FBC7EB414D3AID_00846752-146A-4990-9EBF-A32619EE70BAID_B49CA6C3-DBE6-4613-B1F6-D27128A8F692
