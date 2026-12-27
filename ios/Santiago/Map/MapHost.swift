@@ -762,6 +762,7 @@ final class MapHost: NSObject {
         guard isReady else { return }
         makeWorld()
         if model.in3D, tilt.chosen < 5 { tilt = MapTilt() }
+        if !model.in3D { tilt.from = MapTilt.full }
         let now = frame, at = middle, zoom = chosenZoom
         perform({ [unowned self] in Camera(center: at, zoom: zoom, heading: now.heading, pitch: lie(at: zoom)) }, duration: 0.45, curve: .smooth, over: standing)
     }
@@ -777,6 +778,7 @@ final class MapHost: NSObject {
 
     /// The map is at rest, but not as it should lie there (it went on zooming after the fingers).
     private func lieDown() {
+        if chosenZoom >= MapTilt.full { tilt.from = MapTilt.full }
         guard model.in3D, !isHeld, move == nil, dolly == nil, let to = tilt.right(from: frame.pitch, at: chosenZoom, most: map.maximumPitch) else { return }
         let now = frame, at = middle, zoom = chosenZoom
         perform({ Camera(center: at, zoom: zoom, heading: now.heading, pitch: to) }, duration: 0.45, curve: .smooth, over: standing)
@@ -785,6 +787,20 @@ final class MapHost: NSObject {
     private func tilted() {
         guard MapModel.has3D else { return }
         if let left = MapTilt.left(with: frame.pitch, at: frame.zoom + needs) { tilt = left; if !model.in3D { model.in3D = true; Haptics.answer(.snap) } } else if model.in3D { model.in3D = false; Haptics.answer(.snap) }
+    }
+
+    /// Two taps lay the map flat, or tilt it all the way, as on the web (src/app/follow-cam.ts). Nearer goes with two fingers, or with one after a tap.
+    func tiltByTaps() {
+        guard isReady else { return }
+        said = []
+        say(.pitch)
+        said = []
+        lastFit = nil
+        guard MapModel.has3D || world != nil else { model.toggle3D(); return }
+        Haptics.answer(.snap)
+        guard let new = tilt.tapped(from: frame.pitch, at: chosenZoom, most: map.maximumPitch) else { model.in3D = false; return }
+        tilt = new
+        if model.in3D { tiltChanged() } else { model.in3D = true }
     }
 
     // MARK: Following
@@ -1754,7 +1770,10 @@ final class MapHost: NSObject {
         twice.numberOfTapsRequired = 2
         press.minimumPressDuration = 0.5
         press.allowableMovement = 12
-        for case let g as UITapGestureRecognizer in map.gestureRecognizers ?? [] where g.numberOfTouchesRequired == 2 { g.addTarget(self, action: #selector(tappedWithTwo)) }
+        for case let g as UITapGestureRecognizer in map.gestureRecognizers ?? [] {
+            // (MapLibre's own two taps zoom. It stays, as a tap and then a drag waits for it, but does nothing)
+            if g.numberOfTouchesRequired == 2 { g.addTarget(self, action: #selector(tappedWithTwo)) } else if g.numberOfTapsRequired == 2 { g.removeTarget(nil, action: nil) }
+        }
         tap.require(toFail: press) // (a press that dropped a pin is not a tap on it too)
         for (g, action) in [(tap, #selector(tapped)), (twice, #selector(tappedTwice)), (press, #selector(pressed)), (pan, #selector(panned)),
                             (pinch, #selector(pinched)), (turn, #selector(turned))] as [(UIGestureRecognizer, Selector)] {
@@ -1807,8 +1826,8 @@ final class MapHost: NSObject {
         }
     }
 
-    /// Two taps, or one with two fingers. MapLibre zooms by them itself, but not while the camera goes along with something: every frame would undo it.
-    @objc private func tappedTwice() { zoomed(byTaps: 1) }
+    @objc private func tappedTwice() { tiltByTaps() }
+    /// A tap with two fingers. MapLibre zooms by it itself, but not while the camera goes along with something: every frame would undo it.
     @objc private func tappedWithTwo() { zoomed(byTaps: -1) }
     func zoomed(byTaps steps: Double) {
         said = []
@@ -2038,7 +2057,7 @@ extension MapHost: MLNMapViewDelegate {
 extension MapHost: UIGestureRecognizerDelegate {
     func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
 
-    /// A tap on something opens it at once; on the empty map it waits whether a second one zooms.
+    /// A tap on something opens it at once; on the empty map it waits whether a second one tilts it.
     func gestureRecognizer(_ g: UIGestureRecognizer, shouldRequireFailureOf other: UIGestureRecognizer) -> Bool {
         g === tap && other === twice && model.pickPoint == nil && hit(at: g.location(in: view)) == nil
     }
@@ -2046,6 +2065,7 @@ extension MapHost: UIGestureRecognizerDelegate {
     func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
         if touch.view is UIControl { return false } // (the map's source)
         if g === tap { touched() }
+        if g === twice { return model.pickPoint == nil } // (the first of them picks the place)
         if g === pan, pan.numberOfTouches == 0 { tapCount = touch.tapCount }
         return true
     }

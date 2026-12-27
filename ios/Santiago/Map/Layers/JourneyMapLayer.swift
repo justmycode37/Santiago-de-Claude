@@ -19,7 +19,7 @@ final class JourneyMapLayer: MapLayer {
     private var focus: Int?
     private var endName = ""
     /// The stops on the way that were asked for, and the trip of the friend who is joined.
-    private var vias: [JourneyEnd] = []
+    private var vias: [(i: Int, place: JourneyEnd)] = []
     private var friend: [[CLLocationCoordinate2D]] = []
     /// What the map's model has been told (read there, this layer would draw again for its own news).
     private var isShowing = false
@@ -88,9 +88,11 @@ final class JourneyMapLayer: MapLayer {
         let isPlanned = journey.flatMap { app.journeys.journey(id: $0.id) } != nil
         focus = app.journeys.selected?.id == journey?.id ? app.journeys.focusedPart : nil
         endName = (isFollowed ? tracking.trip?.destination : app.journeys.plannedTo?.shownName) ?? String(localized: "Destination")
-        vias = isPlanned ? app.journeys.vias.map(\.place) : []
+        let steps = journey.flatMap { app.journeys.timelines[$0.id] }
+        // (a via they get on or off at has that stop's mark: no pin beside it)
+        vias = !isPlanned ? [] : app.journeys.vias.enumerated().filter { _, v in steps?.via?.numbered(v.number)?.place != v.place || steps?.viaHost(v.number) == nil }.map { ($0.offset, $0.element.place) }
         moved = search?.movedPin
-        movable = search == nil ? [] : !isFollowed && !isPlanned ? Set(moved.map { [$0.end] } ?? []) : Set(([.from, .to] + vias.indices.map { .via($0) }).filter { tracking.canMovePin($0, isFollowed: isFollowed) })
+        movable = search == nil ? [] : !isFollowed && !isPlanned ? Set(moved.map { [$0.end] } ?? []) : Set(([.from, .to] + vias.map { .via($0.i) }).filter { tracking.canMovePin($0, isFollowed: isFollowed) })
         friend = !isPlanned ? [] : app.journeys.join?.friend.rides.map(JourneyGeometry.ridePath).filter { $0.count > 1 } ?? []
         if let journey {
             var progress: JourneyMapParts.Progress?, rerouted: [Int: [CLLocationCoordinate2D]] = [:]
@@ -225,7 +227,7 @@ final class JourneyMapLayer: MapLayer {
             m.alpha = strength(s.step, s.done)
             m.spoken = s.name
             // (the pin at the end has the name of the stop it stands at)
-            let hasPin = parts.end.map { LiveGeo.distM($0, s.coordinate) < 80 } ?? false
+            let hasPin = (vias.map(\.place.coordinate) + [parts.end].compactMap { $0 }).contains { LiveGeo.distM($0, s.coordinate) < 80 }
             if let name = s.name, !hasPin, !s.done, z >= 14 || s.end || s.next {
                 m.name = name
                 m.nameStyle = MapNameStyle(size: s.end ? 14 : s.next ? 13 : 12, weight: s.end || s.next ? .semibold : .medium, maxWidth: 150, lines: 2,
@@ -296,7 +298,9 @@ final class JourneyMapLayer: MapLayer {
         }
         isAtStart = atStart
         if let start = parts.start, !isAtStart || moved?.end == .from { out.append(pin(.from, at: start, name: nil)) }
-        for (i, via) in vias.enumerated() { out.append(pin(.via(i), at: via.coordinate, name: via.title)) }
+        for (i, via) in vias where ![isAtStart ? nil : parts.start, parts.end].contains(where: { $0.map { LiveGeo.distM($0, via.coordinate) < 25 } ?? false }) {
+            out.append(pin(.via(i), at: via.coordinate, name: via.title))
+        }
         if let end = parts.end { out.append(pin(.to, at: end, name: endName)) }
         surface.setMarkers(out)
     }

@@ -93,6 +93,10 @@ The model, by what it answers:
   says which rule it is (`JourneyPlanner.viaRefusal`), without "Try again". A plan with several may take 30 s.
 - **A pin of the trip can be moved on the map** (`SearchStore.movePin`; [map.md](map.md), "A pin in the hand"): a stop on the way keeps its stay. Both ends at one spot, or one outside Switzerland, are
   refused and the pin goes back.
+- **A via is told once** (`Model/ViaHost.swift`): where the traveller gets on or off there anyway, that stop's own row says "Via", or "Via · Stay 30 min", under its name, and there is no second row
+  and no pin beside the stop's mark on the map. It is the via's stop by its number, else by its name: "Zürich HB" and the trams at "Zürich, Bahnhofquai/HB" are one station
+  (`isSameStation`: under 300 m apart, and the same name but for the words for "station"). A start or a destination that is the via says it on its row too. Reached on foot it has a row of its own;
+  ridden through, the ride says so under its stops ("Via Olten 10:02"), or the stop does while they are open. A saved journey's title names a station once (`withoutRepeats`).
 - **A pin's name comes later** (`JourneyStore.name`): its spot is set at once, after two seconds at the latest, and planned. The name goes to the page, a plan still under way and the followed
   trip, and is no other trip: nothing is planned again. A journey planned before goes on calling its *destination* "Dropped pin": its reminder is known by that.
 - `replan(_:place:here:been:)` from under way: leaving now, without the vias that are behind (`been`, from the first). Like a refresh it leaves the journeys as
@@ -205,7 +209,7 @@ under `Resources/Data/Journey/` (about 460 kB). Run it again when those change.
 
 ## Scenes
 
-For `scripts/dev.sh shot` (a trip is `from>to`, nothing: Bern to Zürich HB): `journeys`, `journeys-full`, `-via`, `-arrive`, `-walk`,
+For `scripts/dev.sh shot` (a trip is `from>to`, or `from>via+30>to` with 30 minutes at a via; nothing: Bern to Zürich HB): `journeys`, `journeys-full`, `-via`, `-arrive`, `-walk`,
 `-start`, `-loading`, `-none`, `-busy`, `-time`, `-options`, `-pick:<text>`, `-pick-from`, `-saved`, `-notice`, `-offer` (an add-on's), `-link`, `-gone`, `-join`, `-vias` (three stops on the way), `-back:<UIC>` (asked for on a stop's board); `journey-full`, `-open`
 (everything unfolded), `-step`, `-half`, `-offer`, `-shared`, `-track` (a late one, if there is one), `-gone`; `board:<UIC>[/<platform>]`, `board-full`. With
 `-- -santiago.scene-scroll 0.5` a screen starts half way down.
