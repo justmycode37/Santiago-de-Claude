@@ -23,7 +23,7 @@ nonisolated struct BridgeMouths: Sendable {
         static func == (a: Mouth, b: Mouth) -> Bool { a.house == b.house && a.place.latitude == b.place.latitude && a.place.longitude == b.place.longitude && a.out == b.out }
     }
     let all: [Mouth]
-    private let squares: [TileKey: [Int]]
+    private let squares: [TileKey: [Int]], houses: [UInt32: [Int]]
 
     /// One to a line: longitude, latitude, metres above the sea of its floor, the degrees its wall looks to, how wide it is, how high (or left, peak, right and where that is), how far it is to the other end, the house.
     /// A line that says something else is left out.
@@ -38,6 +38,7 @@ nonisolated struct BridgeMouths: Sendable {
         }
         all = some
         squares = Dictionary(grouping: some.indices) { Self.square(some[$0].place) }
+        houses = Dictionary(grouping: some.indices) { some[$0].house }
     }
 
     static func square(_ p: CLLocationCoordinate2D) -> TileKey {
@@ -46,6 +47,15 @@ nonisolated struct BridgeMouths: Sendable {
     }
     /// Those in a square of the bridges'.
     subscript(key: TileKey) -> [Mouth] { squares[key]?.map { all[$0] } ?? [] }
+    /// The squares in which one of these houses (`BuildingMesh.key`) has an opening, and which houses that are.
+    func squares(of keys: Set<UInt64>) -> [TileKey: Set<UInt32>] {
+        var out: [TileKey: Set<UInt32>] = [:]
+        for k in keys {
+            let house = UInt32(truncatingIfNeeded: k >> 16)
+            for i in houses[house] ?? [] { out[Self.square(all[i].place), default: []].insert(house) }
+        }
+        return out
+    }
 
     /// The app's, read once, by whoever is first; none without an app round this.
     static let app = BridgeMouths((Bundle.main.url(forResource: "bridge-mouths", withExtension: "txt", subdirectory: "Data/Map") ?? Bundle.main.url(forResource: "bridge-mouths", withExtension: "txt")
@@ -56,8 +66,11 @@ nonisolated extension BridgeMesh {
     /// Metres an opening's face stands before its wall. (The houses' corners are rounded to a tenth of a metre, so it may still lie in one by 2 cm: that it hides the wall, and does not flicker with it from afar, is the depth's doing, `BridgeShader`.) And how far it goes
     /// down below its floor: the road there is as high as the survey has it, give or take some decimetres, and hides what is too much.
     static let before = 0.05, below = 0.35
-    /// Metres that a unit of `nz` is of the way through (`mouth`).
-    static let deep = 254.0
+    /// Metres that a unit of `nz` is of the way through (`mouth`). And what `edge` holds of one: half its width in the lower ten bits, 2 cm each, and in the others how high it is, 20 cm each (rather too high: its own upper edge is never over the roof).
+    static let deep = 254.0, fine = 0.02, coarse = 0.2
+    static func size(half: Double, high: Double) -> Int { min(1023, Int((half / fine).rounded())) + 1024 * min(63, Int((high / coarse - 1e-6).rounded(.up))) }
+    /// Metres an opening may lie over or under all decks of its square: one that is further off is a mistake, and would make the corners of the whole square coarser (`step`).
+    static let off = 50.0
 
     /// The openings of covered bridges: two triangles each, one more up to a gable.
     mutating func mouths(_ some: [BridgeMouths.Mouth]) {
@@ -65,10 +78,10 @@ nonisolated extension BridgeMesh {
         layer = .near
         defer { layer = was }
         for m in some {
-            let at = frame.metres(m.place) + m.out * Self.before, right = SIMD2(-m.out.y, m.out.x), half = m.wide / 2, n = SIMD3(m.out.x, m.out.y, min(1, m.through / Self.deep))
+            let at = frame.metres(m.place) + m.out * Self.before, right = SIMD2(-m.out.y, m.out.x), half = m.wide / 2, size = Double(Self.size(half: half, high: m.peak)) / 100, n = SIMD3(m.out.x, m.out.y, min(1, m.through / Self.deep))
             func corner(_ x: Double, _ up: Double) -> Int {
                 let p = at + right * x
-                corners.append(Corner(p: SIMD3(p.x, p.y, m.floor + up), n: n, tone: Self.mouth, beside: x, edge: half, high: up))
+                corners.append(Corner(p: SIMD3(p.x, p.y, m.floor + up), n: n, tone: Self.mouth, beside: x, edge: size, high: up))
                 return corners.count - 1
             }
             let a = corner(-half, -Self.below), b = corner(half, -Self.below), c = corner(-half, m.left), d = corner(half, m.right)

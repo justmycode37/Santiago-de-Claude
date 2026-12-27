@@ -11,7 +11,7 @@ nonisolated struct BridgeMesh {
     struct Vertex: BitwiseCopyable, Sendable {
         /// In `step` metres, round the square's middle.
         var x: Int16, y: Int16, z: Int16
-        /// Centimetres to the right of the middle of what runs there (where a road gets wider: of its two sides), and from there to its edge. Of a rope: how thick it is to this side of its middle.
+        /// Centimetres to the right of the middle of what runs there (where a road gets wider: of its two sides), and from there to its edge (of a mouth: `size`). Of a rope: how thick it is to this side of its middle.
         var beside: Int16
         /// Which way it looks; of a rope: which way it runs. What lies on the land (`laid`) looks up: `nx` is how much its lines have faded. A mouth looks to the side: `nz` is how far it is through to the other end (`deep`).
         var nx: Int8, ny: Int8, nz: Int8
@@ -112,7 +112,7 @@ nonisolated struct BridgeMesh {
     ///   - arcs: how many straight pieces an arch is made of (a film comes nearer than the map)
     ///   - tunnels: whose mouths end a way
     ///   - rough: metres the land may be off
-    ///   - mouths: the openings of covered bridges in this square
+    ///   - mouths: the openings of covered bridges in this square; those of a house in `swaps` come and go with it
     init(_ index: BridgeIndex, _ key: TileKey, isLong: Bool, swaps: Set<UInt32> = [], without: Set<UInt32> = [], ends: [UInt64: LandmarkIndex.End] = [:], isWhole: Bool = true, arcs: Int? = nil, tunnels: TunnelIndex? = nil, rough: Land? = nil, mouths: [BridgeMouths.Mouth] = [], land: @escaping Land) {
         let n = Double(1 << Int(key.level)), y = (Double(key.y) + 0.5) / n
         frame = LocalFrame(CLLocationCoordinate2D(latitude: atan(sinh(.pi * (1 - 2 * y))) * 180 / .pi, longitude: (Double(key.x) + 0.5) / n * 360 - 180))
@@ -147,13 +147,19 @@ nonisolated struct BridgeMesh {
             covers = []
             for i in order where modelled.contains(file.pieces[i].id) { onTheLand(i, plan, ends) }
         }
-        if isWhole { self.mouths(mouths) }
+        let mouths = isWhole ? mouths.filter { $0.floor > cell.low - Self.off && $0.floor < cell.high + Self.off && !without.contains($0.house) } : []
+        self.mouths(mouths.filter { !swaps.contains($0.house) })
         close()
         for g in groups {
             let first = runs.count, body = g.body.map { [$0] } ?? []
             for gone in [[], swaps] { add(body, g.pieces, plan, without: gone); close() }
             // (it may all be in the other mesh, of the long ones or of the others)
             if runs[first...].contains(where: { $0.contains { !$0.isEmpty } }) { self.swaps.append(Swap(ids: swaps.intersection(g.pieces.map { file.pieces[$0].id }), plain: first, gone: first + 1)) }
+        }
+        for house in Set(mouths.map(\.house)).intersection(swaps).sorted() {
+            self.swaps.append(Swap(ids: [house], plain: runs.count, gone: runs.count + 1))
+            self.mouths(mouths.filter { $0.house == house })
+            for _ in 0..<2 { close() }
         }
         pack()
     }

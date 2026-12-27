@@ -56,12 +56,13 @@ enum BridgeShader {
             o.n = float3(0, 0, 1);
         }
         // (it lies on a house's wall, and has to hide only that: more, and it would come through the eaves over it)
-        if (o.tone == kMouth) before = 0.35;
+        // (`line`: how high it is; `BridgeMesh.size`)
+        if (o.tone == kMouth) { before = 0.35; o.edge = (c.edge & 1023) * \(Float(BridgeMesh.fine)); o.line = (c.edge >> 10) * \(Float(BridgeMesh.coarse)); }
         o.at = clipOf(w, o.p);
         // (where it comes down to the land it is in front of that, however roughly the land is known)
         o.at.z *= 1 + before * orderOf(w) / max(away, 10.0);
-        // (from behind it is behind everything, or it would come through the wall it lies on)
-        if (o.tone == kMouth && dot(o.n.xy, o.p.xy) > 0) o.at.z = 0;
+        // (from behind it is not there: further than all there is, and cut off. The house may be missing, too)
+        if (o.tone == kMouth && dot(o.n.xy, o.p.xy) > 0) o.at.z = -abs(o.at.w);
         return o;
     }
 
@@ -71,21 +72,23 @@ enum BridgeShader {
         return saturate((w / 2 - abs(off)) / pixel + 0.5) * min(1.0, wide / w + 0.35);
     }
 
-    // An opening in a covered bridge's wall is one face. What one would see behind it is worked out here, as of a box as wide as that: its floor, its two sides, and the dusk further in, as in a tunnel's mouth (`tunnelColour`).
+    // An opening in a covered bridge's wall is one face. What one would see behind it is worked out here, as of a box as wide as that: its floor, its two sides, its roof, and the dusk further in, as in a tunnel's mouth (`tunnelColour`).
     inline float4 mouthColour(Out in, constant World& w) {
         float2 n = normalize(in.n.xy);
         float away = max(length(in.p), 0.01), pixel = away / w.focal;
         float3 d = in.p / away;
-        // Metres along the ray to the floor and to the side; and how far in that is.
-        float aside = dot(d.xy, float2(-n.y, n.x)), down = -d.z / max(w.rise, 0.05);
-        float toFloor = down > 1e-4 ? max(in.high, 0.0) / down : 1e4, toSide = max(in.edge - in.beside * sign(aside), 0.0) / max(abs(aside), 1e-4);
-        float deep = min(toFloor, toSide) * max(-dot(d.xy, n), 0.02), through = in.n.z * \(Float(BridgeMesh.deep));
+        // Metres along the ray to the floor, the roof and the side; and how far in the nearest of them is. (`p` is as high as `orderOf` says, the metres of the box are whole. Where there is none it is further than any side, also straight ahead.)
+        float aside = dot(d.xy, float2(-n.y, n.x)), up = d.z / orderOf(w);
+        float toFloor = up < -1e-4 ? max(in.high, 0.0) / -up : 1e9, toRoof = up > 1e-4 ? max(in.line - in.high, 0.0) / up : 1e9, toSide = max(in.edge - in.beside * sign(aside), 0.0) / max(abs(aside), 1e-4);
+        float deep = min(min(toFloor, toRoof), toSide) * max(-dot(d.xy, n), 0.02), through = in.n.z * \(Float(BridgeMesh.deep));
         bool isDark = w.dark > 0.5, isPhoto = w.satellite > 0;
-        float3 wall = isPhoto ? float3(0.62, 0.61, 0.59) : bridgeWall(w), way = isPhoto ? float3(0.55, 0.54, 0.53) : wayTone(kRoad, isDark);
-        // (from afar the edge between the two would come and go)
-        float3 c = mix(mix(wall * 0.9, way, saturate((toSide - toFloor) / max(pixel, 0.05) + 0.5)), (wall * 0.9 + way) / 2, smoothstep(0.15, 0.5, pixel));
+        float3 wall = (isPhoto ? float3(0.62, 0.61, 0.59) : bridgeWall(w)) * 0.9, way = (isPhoto ? float3(0.55, 0.54, 0.53) : wayTone(kRoad, isDark)) * wayLight(w, 0.5 + 0.5 * w.sun.z);
+        // (from afar the edges between them would come and go)
+        float soft = max(pixel, 0.05), blur = smoothstep(0.15, 0.5, pixel), isFloor = mix(saturate((toSide - toFloor) / soft + 0.5), 0.5, blur), isRoof = mix(saturate((toSide - toRoof) / soft + 0.5), 0.0, blur);
+        float3 c = mix(wall * (1 - 0.3 * isRoof), way, isFloor);
         float3 dusk = isPhoto ? float3(0.12) : mix(float3(0.33, 0.335, 0.345), float3(0.035), w.dark);
-        c = mix(c, dusk, 0.22 + 0.78 * (1 - exp(-deep / 9.0)));
+        // (the way goes in as light as it is outside: a strip of the deck lies before the opening's foot)
+        c = mix(c, dusk, 1 - mix(0.78, 1.0, isFloor) * exp(-deep / 9.0));
         // Daylight at the other end, where one looks straight through.
         if (through > 0) c = mix(c, mix(dusk, w.haze.rgb, 0.6), smoothstep(through - 0.5, through + 0.5, deep));
         // (far away it goes over into the wall, before it is not drawn any more)
