@@ -1,1 +1,3 @@
 8208c6ea15afff8f82c668945face0e82a384317 [now] Search only, never to be merged: the rest test with hills, red with only the old line (07:29:44)
+07:34:33 rest, with it: ✔ Test run with 0 tests in 0 suites passed after 0.001 seconds. ✔ Test run with 1 test in 1 suite passed after 8.490 seconds. 
+ 1 file changed, 1 insertion(+), 1 deletion(-)

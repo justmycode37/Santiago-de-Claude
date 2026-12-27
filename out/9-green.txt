@@ -1,1 +1,5 @@
 2726 texts, 0 to put right
+✔ Test run with 0 tests in 0 suites passed after 0.001 seconds.
+✔ Test run with 1 test in 1 suite passed after 8.490 seconds.
+MEMORY at most 96 MB, with withHousesOnItTheMapRests()
+PASSED
