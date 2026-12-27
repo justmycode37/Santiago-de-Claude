@@ -1155,7 +1155,8 @@ struct TunnelTests {
 
     /// A path along a cliff, or along a bank that is too low for a wall: from its edge on the land has the light it had, and is no more of a wall than it was. With the path's light at the edge pale teeth hung into the rock, and the bank took the ground's picture off the way.
     @Test(arguments: [14, 1.4]) func theCliffBesideAPathKeepsItsLight(high: Double) throws {
-        let place = CLLocationCoordinate2D(latitude: 46.8004, longitude: 8.2006)
+        // (in a tile's middle: for the edge between two see below)
+        let r = LandGrid.rect(LandGrid.key(18, CLLocationCoordinate2D(latitude: 46.8004, longitude: 8.2006))), place = CLLocationCoordinate2D(latitude: atan(sinh(.pi * (1 - r.north - r.south))) * 180 / .pi, longitude: (r.west + r.east) * 180 - 180)
         func index(_ lat: Double) throws -> TunnelIndex { TunnelIndex(try #require(TunnelFile(try Self.file([Front(lat: lat, lon: place.longitude, side: 9, wings: [])])))) }
         let was = { (p: SIMD2<Double>) -> Double in let edge = 1.2 + 0.5 * sin(p.y * 2.3); return p.x > edge ? max(-high, (edge - p.x) * 5) : max(0, min(12, (p.y + 0.5) * 9)) }
         let now = try spots(try index(place.latitude), round: place, was), before = try spots(try index(47.2), round: place, was)
@@ -1176,7 +1177,8 @@ struct TunnelTests {
         let was = { (p: SIMD2<Double>) -> Double in p.x > 0.15 ? max(-14, (0.15 - p.x) * 5) : max(0, min(12, (p.y + 1.1) * 9)) }
         let a = try sheet(index, west, round: place, was), b = try sheet(index, east, round: place, was)
         var (off, asked) = ([String](), 0)
-        for y in stride(from: -2.3, through: -0.1, by: 0.05) {
+        // (up to where the step was: from there on the piece at the edge is the cliff itself)
+        for y in stride(from: -2.3, through: -1.35, by: 0.025) {
             guard let p = a.spot(mercator: r.east - 0.002 * own.metre, own.y - y * own.metre), let q = b.spot(mercator: r.east + 0.002 * own.metre, own.y - y * own.metre) else { continue }
             asked += 1
             if abs(p.wall - q.wall) > 0.4 || simd_distance(p.lean, q.lean) > 0.12 { off.append(String(format: "%.1f and %.1f, %.2f off at %.2f", p.wall, q.wall, simd_distance(p.lean, q.lean), y)) }
