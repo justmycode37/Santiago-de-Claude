@@ -50,6 +50,8 @@ nonisolated enum EdgeReach {
     static let colour: CGFloat = 0.86
     /// And over the photos of a page: they keep their own colours, and the tabs are still read on them.
     static let overPhotos: CGFloat = 0.45
+    /// And in the sheet over the map, which is glass at half height: more would be a patch on it.
+    static let overGlass: CGFloat = 0.45
     /// Over an aerial photo instead: the blur's radius (on the pages' colour it is as strong as the system's), and how much black is over it,
     /// just so much that white is read over the whitest snow.
     static let radius: CGFloat = 5, shade: CGFloat = 0.45
@@ -69,6 +71,13 @@ nonisolated enum EdgeReach {
         if bar > 0, case let under = tabs + gap + (strip.map { $0 + gap } ?? 0) { return Span(end: under + bar, full: under + max(0, bar - 64)) }
         return strip.map { Span(end: tabs + gap + $0, full: tabs + gap) } ?? Span(end: tabs + 22, full: tabs - 22)
     }
+    /// In the sheet over the map, behind its bar with buttons.
+    /// - Parameter safe: what the system keeps for the home indicator
+    static func sheet(bar: CGFloat, safe: CGFloat) -> Span { Span(end: safe + bar, full: safe + max(0, bar - 64)) }
+    /// Under the rows of the search: it comes in behind the field, and is full from there down.
+    static func field(gap: CGFloat, strip: CGFloat) -> Span { Span(end: under + gap + strip, full: under + gap) }
+    /// So far it goes on under the keyboard, whose corners are round, and without one to the edge of the screen.
+    static let under: CGFloat = 40
     /// - Parameters:
     ///   - tabs: up to the top of the tabs
     ///   - strip: how high the strip over them is

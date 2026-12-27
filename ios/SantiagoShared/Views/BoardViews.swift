@@ -35,10 +35,11 @@ struct BoardBadge: View {
     var font = Font.caption.weight(.bold)
     @Environment(\.widgetRenderingMode) private var mode
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
         let c = LineColors.color(for: line), shape = RoundedRectangle(cornerRadius: 5, style: .continuous), isFull = mode == .fullColor
-        let edge = scheme == .dark ? c.darkEdge : c.edge
+        let edge = LineColors.edge(c, dark: scheme == .dark, strong: contrast == .increased)
         Text(verbatim: line.label.isEmpty ? "?" : line.label)
             .font(font)
             .foregroundStyle(isFull ? AnyShapeStyle(Color(hex: c.fg)) : AnyShapeStyle(.primary))

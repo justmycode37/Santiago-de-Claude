@@ -480,7 +480,7 @@ struct TourPlaces: View {
         let saved = search.saved.get(role)?.p.searchResult
         return Button { picking = role } label: {
             HStack(spacing: 16) {
-                Image(symbol: saved == nil ? symbol : symbol + ".fill").font(.title2).frame(width: 32).accessibilityHidden(true)
+                Image(symbol: saved == nil ? symbol : symbol + ".fill").font(.title2).rowSymbol(width: 32)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(role == .home ? "Home" : "Work").font(.title3.weight(.semibold))
                     if let saved { Text(verbatim: saved.title).foregroundStyle(.secondary).multilineTextAlignment(.leading) }

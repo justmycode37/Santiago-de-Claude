@@ -7,10 +7,10 @@ struct TravelcardPicker: View {
     var symbol: String?
 
     var body: some View {
-        Picker(selection: $card) {
+        ChoicePicker(selection: $card, chosen: Text(card?.label ?? "Not set")) {
             if card == nil { Text("Not set").tag(Travelcard?.none) }
             ForEach(Travelcard.allCases) { Text($0.label).tag(Travelcard?.some($0)) }
-        } label: {
+        } title: {
             if let symbol { SettingLabel(title: "Travelcard", symbol: symbol) } else { Text("Travelcard") }
         }
     }

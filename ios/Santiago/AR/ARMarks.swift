@@ -74,6 +74,8 @@ struct StatusPill: View {
             if let detail { detail.font(.caption).foregroundStyle(.secondary) }
         }
         .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1) // (it stands between the round buttons, over the picture)
         .padding(.horizontal, 16)
         .padding(.vertical, 7)
         .frame(minHeight: 48)
@@ -148,7 +150,7 @@ struct GuidanceCard: View {
             .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.headline)
-                if !subtitle.isEmpty { Text(subtitle).font(.subheadline).foregroundStyle(.secondary).monospacedDigit() }
+                if !subtitle.isEmpty { PartsText(subtitle).font(.subheadline).foregroundStyle(.secondary).monospacedDigit() }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -278,7 +280,7 @@ struct TagView: View {
                 if !tag.ref.isEmpty {
                     Text(tag.ref).fontWeight(.bold).padding(.horizontal, 5).overlay { RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(.white.opacity(0.7), lineWidth: 1) }
                 }
-                Text("\(tag.metres) m").foregroundStyle(.white.opacity(0.8)).monospacedDigit()
+                Text("\(tag.metres) m").foregroundStyle(.white.opacity(0.8)).monospacedDigit().fixedSize()
             }
             .font(.footnote)
             .foregroundStyle(.white)
@@ -294,6 +296,7 @@ struct TagView: View {
         .alignmentGuide(VerticalAlignment.center) { $0[.bottom] }
         .shadow(color: .black.opacity(0.35), radius: 5)
         .fixedSize(horizontal: !typeSize.isAccessibilitySize, vertical: true)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2) // (as the other marks: larger it covers the stop it names; the card under it says the same)
     }
 }
 

@@ -210,9 +210,10 @@ struct LeaveCard: View {
             case .option(let next, let note, let isDim):
                 Group {
                     if let line = next.lineText {
-                        HStack(alignment: .firstTextBaseline, spacing: 6) {
-                            PartsText([line, next.quay?.planned == nil ? next.quay?.title : nil].compactMap(\.self).joined(separator: "\u{A0}· "))
-                            DelayText(minutes: next.late)
+                        // (where the line needs two the delay stands under it, not in the middle of its end)
+                        ViewThatFits(in: .horizontal) {
+                            HStack(alignment: .firstTextBaseline, spacing: 6) { ride(line, next); DelayText(minutes: next.late) }
+                            VStack(alignment: .leading, spacing: 3) { ride(line, next); DelayText(minutes: next.late) }
                         }
                         if let quay = next.quay, quay.planned != nil {
                             Label { Text(line: quay.text) } icon: { Image(systemName: "exclamationmark.triangle") }.foregroundStyle(Palette.alert)
@@ -230,6 +231,10 @@ struct LeaveCard: View {
         }
         .font(.subheadline)
         .foregroundStyle(.secondary)
+    }
+
+    private func ride(_ line: String, _ next: NowOption) -> some View {
+        PartsText([line, next.quay?.planned == nil ? next.quay?.title : nil].compactMap(\.self).joined(separator: "\u{A0}· "))
     }
 
     private var spoken: String {
@@ -352,7 +357,7 @@ struct QuietRow: View {
         HStack(spacing: 0) {
             Button(action: action) {
                 HStack(spacing: 14) {
-                    Image(symbol: symbol).font(.system(size: 20)).frame(width: 30).accessibilityHidden(true)
+                    Image(symbol: symbol).font(.title3).rowSymbol(width: 30)
                     VStack(alignment: .leading, spacing: 2) {
                         title.font(.body.weight(.medium))
                         if let detail { detail.font(.subheadline).foregroundStyle(.secondary) }

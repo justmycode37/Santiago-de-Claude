@@ -35,6 +35,7 @@ nonisolated extension StationRouter {
     static func placeName(_ s: String) -> String {
         guard AppText.language != .english else { return s }
         let low = s.trimmingCharacters(in: .whitespaces).lowercased()
+        if let n = after("level ", low), n.wholeMatch(of: #/[+\-−]?\d+/#) != nil { return String(localized: "Level \(SignedNumber.kept(n, isRightToLeft: AppText.language.isRightToLeft))") }
         return word(low.hasPrefix("the ") ? String(low.dropFirst(4)) : low) ?? s
     }
 
