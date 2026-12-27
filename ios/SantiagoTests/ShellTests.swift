@@ -132,6 +132,18 @@ struct EdgeReachTests {
         #expect(foot.full < 80)
     }
 
+    /// Under a page's photos no word is read between the strip and the tabs, nor behind these, and none is soft above the strip.
+    @Test func isFullBelowTheStrip() {
+        for strip in [44, 54, 96] as [CGFloat] {
+            let page = EdgeReach.page(tabs: 80, gap: 10, strip: strip)
+            #expect(page.end == 90 + strip) // the strip's upper edge
+            for y in stride(from: 0, through: 90, by: 10) as StrideThrough<CGFloat> { #expect(page.share(at: y) == 1) }
+        }
+        let bare = EdgeReach.page(tabs: 80, gap: 10, strip: nil)
+        #expect(bare.full >= 40 && bare.full < 80 && bare.end <= 110) // (behind the symbols, and the row above is sharp)
+        #expect(EdgeReach.overPhotos < 0.6) // (a blur, no fade to white or black)
+    }
+
     @Test func comesInSoftly() {
         let s = EdgeReach.Span(end: 118, full: 30)
         #expect(s.share(at: 118) == 0 && s.share(at: 30) == 1 && s.share(at: 0) == 1)

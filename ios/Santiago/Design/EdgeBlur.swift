@@ -10,6 +10,8 @@ struct EdgeBlur: View {
     /// Over the aerial photos the photo itself goes on to the edge of the screen, softer and darker, for the white clock and signs on it
     /// (`OnPhoto`).
     var isPhoto = false
+    /// How much of the page's colour lies over the blur at the edge of the screen.
+    var tint = EdgeReach.colour
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceTransparency) private var isOpaque
@@ -19,9 +21,9 @@ struct EdgeBlur: View {
         let isPhoto = isPhoto && !isOpaque && contrast != .increased
         ZStack {
             if !isOpaque { Backdrop(edge: edge, span: span, isDark: scheme == .dark, isPhoto: isPhoto) }
-            grain(isPhoto ? EdgeReach.shade : isOpaque ? 1 : EdgeReach.colour, isWhite: isPhoto || scheme == .dark)
+            grain(isPhoto ? EdgeReach.shade : isOpaque ? 1 : tint, isWhite: isPhoto || scheme == .dark)
             colour(.black, EdgeReach.shade).opacity(isPhoto ? 1 : 0)
-            colour(Palette.sheet, isOpaque ? 1 : EdgeReach.colour).opacity(isPhoto ? 0 : 1)
+            colour(Palette.sheet, isOpaque ? 1 : tint).opacity(isPhoto ? 0 : 1)
         }
         .frame(height: span.end)
         .animation(.smooth(duration: 0.3), value: isPhoto)

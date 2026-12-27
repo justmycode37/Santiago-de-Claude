@@ -48,6 +48,8 @@ nonisolated enum EdgeReach {
 
     /// How much of the page's colour is over the edge of the screen.
     static let colour: CGFloat = 0.86
+    /// And over the photos of a page: they keep their own colours, and the tabs are still read on them.
+    static let overPhotos: CGFloat = 0.45
     /// Over an aerial photo instead: the blur's radius (on the pages' colour it is as strong as the system's), and how much black is over it,
     /// just so much that white is read over the whitest snow.
     static let radius: CGFloat = 5, shade: CGFloat = 0.45
@@ -57,6 +59,12 @@ nonisolated enum EdgeReach {
     /// It ends beside the round buttons, which stand on their own glass, and is full behind the upper part of the clock.
     /// - Parameter safe: what the system keeps for the clock, less on an iPhone with a home button
     static func top(safe: CGFloat) -> Span { Span(end: safe + 28, full: safe * 0.42) }
+    /// Under what scrolls: it comes in behind the strip, whose glass hides where, and is full from the strip's lower edge on. Without a strip it needs
+    /// some room to come in softly, and is full where the tabs' symbols begin.
+    /// - Parameter strip: how high the strip over the tabs is, nil where there is none
+    static func page(tabs: CGFloat, gap: CGFloat, strip: CGFloat?) -> Span {
+        strip.map { Span(end: tabs + gap + $0, full: tabs + gap) } ?? Span(end: tabs + 22, full: tabs - 22)
+    }
     /// - Parameters:
     ///   - tabs: up to the top of the tabs
     ///   - strip: how high the strip over them is
