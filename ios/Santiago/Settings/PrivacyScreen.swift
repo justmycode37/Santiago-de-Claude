@@ -23,6 +23,7 @@ struct PrivacyScreen: View {
                 paragraph("Home, Work, the places you star, and the ones you pin on the Now page.")
                 paragraph("Your search history. You can switch it off or clear it in Settings.")
                 paragraph("The last place you were at, to about 10 metres, so that the map opens there. It goes when you turn off location for the app.")
+                paragraph("The journeys and departures near you that the Now page last showed, and where you were then, until you clear your search history, turn off location for the app, or open it more than 12 hours later.")
                 paragraph("The measurements behind “Adjust to how I walk”, while it is on. The walking speed they set is sent like any walking speed.")
                 paragraph("The trips kept for fare suggestions, while Trip history is on, and the travel profile you enter with them.")
                 paragraph("Journeys you save, and what an add-on keeps.")

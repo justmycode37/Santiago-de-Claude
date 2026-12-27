@@ -23,7 +23,7 @@ switch for it and reads a stored one as off.
 
 Not ported, because it only makes sense in a browser: `?intro`, `?clock=` and other address switches; "Data saver"; the engine's
 address and its on/off switch; the experimental alternative settings (a bar to drag in place of the settings button). "Your route in
-3D when tilted" is gone too: the journey's lines lie on the ground ([map.md](map.md)). Satellite is a choice of the map itself (its menu, Views).
+3D when tilted" is gone too: the journey's lines lie on the ground ([map.md](map.md)). Satellite is a choice of the map itself (its layers button).
 
 One switch, **Map in 3D**, stands for the web's two (3D buildings, 3D stations): land, buildings and stations stand up together or not at all.
 
@@ -46,7 +46,7 @@ are fetched when chosen. A change shows at once, without a restart.
   write `Text("…")`; `SourcesTests` finds the ones forgotten. A word from a table: `AppText.string(key)`. Names, line numbers and
   diagnostics: `Text(verbatim:)`.
 - A line of parts ("IC 1 · Platform 7", "Platform 7 → 5"): `Text(line:)`. In Arabic and Hebrew it keeps the order of its parts, whatever letters it
-  begins with (`Core/Model/LineOrder`); the text itself stays without marks. Where it may need two lines, `PartsText`: no dot is left at the end of one.
+  begins with (`SantiagoShared/Model/LineOrder`; on the Lock Screen `TripNowWords.line`); the text itself stays without marks. Where it may need two lines, `PartsText`: no dot is left at the end of one.
   `check-strings.mjs` finds a `Text(verbatim:)` that puts such a line together on the spot; one that comes ready from a model it cannot see.
 - A delay ("+3 min"): `SwissTime.delay` or `shortDelay`, in the widgets `SignedNumber`; a floor ("−1"): `QuayText.level`, `StationLabels.signed`. In Arabic and Hebrew they keep the sign with its number;
   for VoiceOver `SignedNumber.spoken` takes the marks out again.
@@ -75,7 +75,8 @@ from `src/i18n/*.json`, and writes `app-strings.json`. `--missing` lists what is
 German says Sie, in Swiss spelling (ss) with the web's Billett, Velo, Lift and Gleis, and with Add-on and Anlass (the web says Erweiterung
 and Event). French says vous and has a space (one that does not break the line) before ? ! : ; and inside « ». Italian says tu ("Tocca la mappa"), also where the web has the
 infinitive; the directions of a walk ("Svoltare a destra") and questions ("Eliminare …?") keep it. `scripts/check-strings.mjs` lists every text that breaks
-one of these rules, has no translation or lost a value on the way ("%@"); `scripts/test-logic.sh` fails if there is one.
+one of these rules, has no translation or lost a value on the way ("%@"), and every text of the code that is not in the catalog yet, also one with values, one handed on by a view of ours
+(`scripts/swift-texts.mjs`) and those of the widgets; `scripts/test-logic.sh` fails if there is one.
 
 Where a text is also the web's, a new one takes the web's translation. These stay apart from it, as they do not read right with what the
 app fills in or stand elsewhere here: "Arrive at %@" (a place, a platform or "your destination", so "Ankunft: …"), "your destination",

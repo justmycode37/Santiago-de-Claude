@@ -94,7 +94,8 @@ nonisolated struct TripReminders: Sendable, Equatable {
         let r = t.rides.first
         return [t.destination, r.map(rideKey) ?? String(Int(t.journey.dep)), r?.from.stopName ?? ""].joined(separator: "|")
     }
-    /// Whether `id`, a `tripID` of before, is that of `t`. (A destination called by the app's own words has another name in another language.)
+    /// Whether `id`, a `tripID` of before, is that of `t`. (A destination called by the app's own words has another name in another language, and a pin
+    /// another one once it is known what stands there, `namePins`: its journey has the present one.)
     static func isTrip(_ id: String?, _ journey: SharedJourney?, _ t: JourneyTimeline) -> Bool {
         guard let id else { return false }
         let own = tripID(t)
@@ -152,6 +153,17 @@ nonisolated struct TripReminders: Sendable, Equatable {
 
     mutating func toggleLeave(_ t: JourneyTimeline, journey: SharedJourney? = nil, now: Double) -> [NoticeOrder] {
         isLeaveSet(t) ? dropLeave(of: t) : bookLeave(t, journey: journey, now: now)
+    }
+    /// What stands where a pin was set is known by now: the reminder goes on for the same trip, whichever name that has where it is on show, and
+    /// nothing is booked again for it.
+    mutating func namePins(_ named: (JourneyEnd) -> JourneyEnd) {
+        func name(_ l: inout Leave) {
+            guard let j = l.journey else { return }
+            (l.journey!.from, l.journey!.to, l.journey!.via) = (named(j.from), named(j.to), j.via?.renamed(named))
+            l.kept?.nameVias(named)
+        }
+        if leave != nil { name(&leave!) }
+        if snoozed != nil { name(&snoozed!) }
     }
     private static func departs(_ t: JourneyTimeline) -> Double? { t.rides.first?.from.live(arrival: false) }
     private mutating func bookLeave(_ t: JourneyTimeline, journey: SharedJourney?, isAuto: Bool? = nil, now: Double) -> [NoticeOrder] {

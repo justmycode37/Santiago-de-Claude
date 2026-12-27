@@ -23,15 +23,11 @@ Portrait only: on its side an iPhone has room for one card over the strip and th
 Pages, tabs, strip and side menu: [layout.md](layout.md). What they look like:
 
 - **Now, Map, Explore** on three free symbols at the foot of the screen, over them the strip on glass. Top and foot of the screen are softened.
-- **Round glass buttons** at the top, two at most on a side: the side menu at the start, on Now where I am at the end.
-- **The map's own buttons** are the web's (`Design/Fab.swift`: 44 pt on white or dark grey with a soft shadow, the web's icons), in a column at the end, 10 pt apart: ••• (`Map/MapMenu.swift`), where I am, and
-  north while the map is turned. ••• fans out downwards into Events and places, Add-ons, Settings and Views (Normal, Satellite), each with its word beside it; the other two are gone meanwhile, and a finger
-  anywhere else closes it. What is on is filled in the accent. Live vehicles, 3D and the kinds of places are in Settings, the piste map in the side menu.
-  With the trip's card open the column stands under it and moves with its height. Where the sheet leaves too little room the menu gives way first, then north (`MapButtons`); a sheet that is in the way of
-  the open menu goes down. While the map goes along with a trip there is no location button; moved away, it is the way back.
-- **Who the map is from** (`MapCredit`) stands at the very foot of the screen under the tabs, and on the upper edge of a sheet while one is up.
+- **Round glass buttons** at the top, two at most on a side: the side menu at the start, where I am at the end; on the map the layers under it
+  (`Map/MapLayersSheet.swift`: Normal, Satellite, 3D, live vehicles, events and places with the groups of places to tick, the piste map), and the compass while the map is turned.
+  With the trip's card open they stand in a column at the end under it and move with its height. Where the sheet leaves too little room the layers give way first, then the compass (`MapButtons`).
 - **The map** is swisstopo's in Santiago's own whites and greys ([map.md](map.md)), without shops and offices. Santiago draws stations as small squares and stops as
-  small dots with their names, in the accent. Events and places are off until the map's menu switches them on, as on the web.
+  small dots with their names, in the accent. Events and places are off until the layers sheet switches them on, as on the web.
 - **Over the map** (`Map/MapTopBar.swift`): while journeys or a journey are open the trip's card on glass, as wide and with the same rows as on the timetable page (start, destination, swap, when, via,
   options; `TripEditor` is both); under way the bar with departure, line segments and arrival.
 - **The sheet** (`Map/MapSheet.swift`) is there only while something is in it: peek, half and full height (on a small iPhone no half where another height is as good as that); with the trip's card up to just below it
@@ -81,6 +77,7 @@ lighter) in turn. `PaletteTests` computes that accent, red, orange and small pri
 - What cannot be tapped stands on no disc and in no ring, also at the head of a card: a place's kind is a small symbol in the grey line. The star
   is for saving only, never the sign of a kind of place (sights have binoculars).
 - None where the words are enough, and never two beside each other. A line's badge has its number only.
+- In front of a row's words: `rowSymbol()` (`Design/Controls.swift`). Its column grows with the letters; at the accessibility sizes it goes and the words have the row.
 
 ## Glass
 

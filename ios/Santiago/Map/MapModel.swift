@@ -93,7 +93,7 @@ final class MapModel {
         didSet { if insets != oldValue { host?.insetsChanged() } }
     }
 
-    /// How much of the map's lower end a sheet covers this moment, however much that is; 0 without one: who the map is from stands on it. The shell sets it.
+    /// How much of the map's lower end is covered this moment, however much that is: who the map is from stands above it. The shell sets it.
     var covered: CGFloat = 0 { didSet { if covered != oldValue { host?.placeCredit() } } }
 
     /// Something lies over the whole map (the sheet pulled all the way up, the AR camera): what moves on it stands still
@@ -165,7 +165,7 @@ final class MapModel {
     #else
     static let has3D = true
     #endif
-    /// The map lies tilted, where the app takes it only from near (`MapTilt`). Two taps change it. The setting `map3d`; the shell keeps both the same.
+    /// The map lies tilted wherever it is near enough (`MapTilt`). The setting `map3d`; the shell keeps both the same.
     var in3D = MapModel.has3D {
         didSet {
             guard in3D != oldValue else { return }
@@ -216,11 +216,17 @@ final class MapModel {
     @ObservationIgnored private(set) var wasLookedAt = false
     /// In this start, or in the one before.
     var usesMap: Bool { wasLookedAt || hasBegun && ahead.wasUsed }
+    /// Low Power Mode is on, or the phone is hot: 3D is not made ahead, and the map itself a little later (`MadeAhead`).
+    static var isSparing: Bool {
+        let p = ProcessInfo.processInfo
+        return p.isLowPowerModeEnabled || p.thermalState == .serious || p.thermalState == .critical
+    }
+
     /// Whether 3D is made before anybody looks at the map; asked with the app in front. Again after the app was in the background only for who has looked at the map,
     /// or who uses it when the background came before it was done: not at each return.
     func mayMake3DAhead() -> Bool {
-        let isFirst = begins(), p = ProcessInfo.processInfo
-        return ahead.may(isSparing: p.isLowPowerModeEnabled || p.thermalState == .serious || p.thermalState == .critical) && (isFirst || wasLookedAt || usesMap && !wasMadeAhead)
+        let isFirst = begins()
+        return ahead.may(isSparing: Self.isSparing) && (isFirst || wasLookedAt || usesMap && !wasMadeAhead)
     }
     /// (Before `begins` the mark is still the last start's, which is to be read first: the map is laid out, and may even fall asleep, before anything is made.)
     func makes3DAhead(_ now: Bool) { if hasBegun, ahead.making(now) { ahead.keep(in: defaults) } }
@@ -237,10 +243,6 @@ final class MapModel {
     }
     /// Settings › Map and display: two fingers turn the map.
     var turns = true { didSet { if turns != oldValue { host?.optionsChanged() } } }
-
-    /// Who goes along with the traveller hears that the map was tilted (false) or laid flat (true), by two taps or two fingers side by side; nil: they
-    /// hardly moved it. → whether it sees to it itself. While it is set, two fingers tilt the map, as on the web.
-    @ObservationIgnored var onTilt: ((Bool?) -> Bool)? { didSet { if (onTilt == nil) != (oldValue == nil) { host?.optionsChanged() } } }
 
     /// Which way the phone points, degrees from north: the cone of the dot.
     var facing: Double? { didSet { if facing != oldValue { host?.travellerChanged() } } }
@@ -370,14 +372,6 @@ final class MapModel {
         run { $0.move(center: center, zoom: zoom, distance: distance, heading: heading, pitch: pitch, duration: duration, curve: curve, over: over) }
     }
 
-    /// North up and flat, as the web's button has it.
-    func straighten() {
-        moves += 1
-        endFollowing()
-        viewChosen = true
-        run { $0.straighten() }
-    }
-
     /// Between looking straight down and across the land.
     func toggle3D() {
         if Self.has3D { in3D.toggle(); return }
@@ -442,8 +436,11 @@ final class MapModel {
         host?.travellerChanged()
         guard Self.switzerland.contains(c) else { return }
         if !viewChosen {
-            viewChosen = true
-            run { $0.open(at: c) }
+            // (there is no map yet: it begins at the last place there was until then)
+            if host == nil { start = (c, 15) } else {
+                viewChosen = true
+                run { $0.open(at: c) }
+            }
         }
         keeper.place(c, speed: speed)
         if Date().timeIntervalSince(savedAt) > 30 {
@@ -470,6 +467,8 @@ final class MapModel {
     /// Parts of the map that are kept for where there is no network.
     @ObservationIgnored let keeper = MapKeep()
     @ObservationIgnored private lazy var whereYouAre = WhereYouAre(map: self)
+    /// The app has begun on another page: the map is made in steps, so that no finger on that page waits for it (`MapHost`). The shell sets it.
+    @ObservationIgnored var isMadeInSteps = false
     /// The map view, made when it is first shown and kept.
     @ObservationIgnored private var host: MapHost?
     @ObservationIgnored private var pending: [(MapHost) -> Void] = []

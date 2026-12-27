@@ -12,6 +12,7 @@ import argparse, collections, math, pathlib, struct, sys, zlib
 import numpy as np
 from scipy.spatial import cKDTree
 import swiss_lines, swiss_mesh, tunnel_file, tunnel_galleries
+from bridge_gaps import APART
 from swiss_land import degrees
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -22,10 +23,14 @@ RAIL, NARROW, MOTORWAY, ROAD, LANE, PATH = range(6)
 # Metres one line of it takes inside, and the height that is free over it. (Usual ones: the survey has the kind of road and no width; a track's are those of the Swiss clearance, EBV O1/O2 and A.)
 WIDE = {RAIL: 5.4, NARROW: 4.4, MOTORWAY: 10.0, ROAD: 8.4, LANE: 5.0, PATH: 3.0}
 HIGH = {RAIL: 5.9, NARROW: 5.0, MOTORWAY: 5.6, ROAD: 5.0, LANE: 4.4, PATH: 2.8}
+# The tallest of the app's own vehicles on each, and a little (`vehicles.json`: a double-deck train 4.63 m, on narrow tracks 4.02, a post bus with two decks 4.0, on a lane a coach 3.45, somebody on foot 1.9). They are drawn all the way through.
+TALL = {RAIL: 4.7, NARROW: 4.1, MOTORWAY: 4.1, ROAD: 4.1, LANE: 3.6, PATH: 2.0}
 # Metres before and behind the mouth, and to both sides of what goes in, at which the land is looked at.
 BEFORE, BEHIND, ASIDE = 26, 44, 9
 # Metres a tube may stand free before the slope takes it in.
 FAR = 220
+# Metres after the mouth within which the lines of two directions come together where both are in one tube (Göschenen: 392; the two boxes under Zürich's airport come together after 691).
+ONE = 400
 
 
 def sort_of(name, kind, means):
@@ -55,6 +60,7 @@ class Net:
         self.means = x.word("VERKEHRSMI")[some] if name == "rail" else np.full(len(some), "")
         self.rope = x.word("STANDSEILB")[some] == "Wahr" if name == "rail" else np.zeros(len(some), bool)
         self.idle = x.word("AUSSER_BET")[some] == "Wahr" if name == "rail" else np.zeros(len(some), bool)
+        self.divided = x.word("RICHTUNGSG")[some] == "Wahr" if name == "road" else np.zeros(len(some), bool)
         self.covered, self.id = covered[some], x.t["id"][some]
         self.sort = [sort_of(name, k, m) for k, m in zip(self.kind, self.means)]
         self.at = collections.defaultdict(list)
@@ -84,7 +90,7 @@ class Net:
         o = object.__new__(Net)
         o.__dict__.update(self.__dict__)
         for k in ("lines", "sort", "ends"): setattr(o, k, list(getattr(self, k)))
-        more = {k: list(getattr(self, k)) for k in ("built", "kind", "means", "rope", "idle", "covered", "id")}
+        more = {k: list(getattr(self, k)) for k in ("built", "kind", "means", "rope", "idle", "divided", "covered", "id")}
         gone = set()
         for g in galleries:
             if not g["free"].any(): continue
@@ -159,6 +165,10 @@ class Net:
             return np.concatenate([out[-1][:1]] + [q[1:] for q in out[::-1]])
         return None
 
+    def outwards(self, i):
+        """How far the middle of what goes on line `i` lies beside it, metres to the right of the line as it is drawn: where the survey has one line for each direction it is the left edge of that carriageway, drawn as one drives."""
+        return APART.get(str(self.kind[i]), 0.0) if self.divided[i] else 0.0
+
     def mouths(self):
         """Where a way goes from the open under something: the way in and the way out from there."""
         out = []
@@ -174,6 +184,23 @@ class Net:
                 before, _ = self.way(*best, 40, False)
                 out.append(dict(sort=self.sort[i], built=str(self.built[i]), start=(i, e), way=way, end=end, before=before, id=int(self.id[i]), rope=bool(self.rope[i]), tram=str(self.means[i]) in ("Tram", "Metro"),
                                 strip=str(self.built[best[0]]) == "Strip", bridge="Bruecke" in str(self.built[best[0]]) and "Unter" not in str(self.built[best[0]])))
+        # (metres to the right of who goes in)
+        for m in out: m["aside"] = self.outwards(m["start"][0]) * (1 - 2 * m["start"][1])
+        # (where a line for one direction ends in the mountain and one for both goes on)
+        ends = []
+        for there in self.at.values():
+            some = [x for x in there if self.covered[x[0]]]
+            if len(some) < 2 or all(self.divided[i] for i, _ in some): continue
+            away = [(self.lines[i][-e], along(self.lines[i][::1 - 2 * e], 4)[:2] - self.lines[i][-e][:2]) for i, e in some if self.divided[i]]
+            ends += [p for p, d in away if not any(d @ v < -0.5 * math.hypot(*d) * math.hypot(*v) for _, v in away)]
+        tree = cKDTree(np.array(ends)) if ends else None
+        for m in out:
+            m["joins"] = None
+            if not m["aside"] or tree is None: continue
+            q, _ = self.way(*m["start"], ONE, True)
+            q = q[run_of(q) < ONE]
+            k = np.flatnonzero(tree.query(q)[0] < 0.3)
+            if len(k): m["joins"] = q[k[0]]
         return out
 
 
@@ -225,9 +252,10 @@ def frame(group):
     for m in group: m["t"], m["s"] = float((m["p"][:2] - p[:2]) @ right), float((m["p"][:2] - p[:2]) @ d)
     group.sort(key=lambda m: m["t"])
     # (the middle of what goes in, not of the lines)
-    low, high = min(m["t"] - WIDE[m["sort"]] / 2 for m in group), max(m["t"] + WIDE[m["sort"]] / 2 for m in group)
+    for m in group: m["go"] = m["t"] + m["aside"]
+    low, high = min(m["go"] - WIDE[m["sort"]] / 2 for m in group), max(m["go"] + WIDE[m["sort"]] / 2 for m in group)
     shift = (low + high) / 2
-    for m in group: m["t"] -= shift
+    for m in group: m["t"] -= shift; m["go"] -= shift
     return dict(p=np.array([*(p[:2] + right * shift), p[2]]), d=d, right=right, half=(high - low) / 2, mouths=group)
 
 
@@ -436,22 +464,34 @@ def wing(f, side):
     return dict(s=(s0, float(s[n - 1])), t=(side * (half + 0.3 + float(v[0])), side * (half + 0.3 + float(v[n - 1]))), up=(float(max(1, up[0])), float(max(0.8, up[n - 1]))))
 
 
+def together(a, b):
+    """Whether two directions that have a line each stand in one tube: the lines come together in the mountain soon after the mouth, or they are so close that no wall has room between them."""
+    if a["aside"] * b["aside"] > 0: return False
+    far = abs(a["t"] - b["t"])
+    return far < 1.2 or far < 6 and a["joins"] is not None and b["joins"] is not None and math.dist(a["joins"], b["joins"]) < 3
+
+
 def openings(f):
     """What goes in by one hole: tracks side by side in one tube, or a road. Each with its middle beside the front's (metres to the right, before the front is turned), its width, and the tracks in it."""
     out = []
-    for m in f["mouths"]:
-        w = WIDE[m["sort"]]
-        if out and m["t"] - w / 2 < out[-1]["to"] + 0.9 and out[-1]["to"] - out[-1]["from"] + w < 24:
-            out[-1]["to"] = max(out[-1]["to"], m["t"] + w / 2)
+    for m in sorted(f["mouths"], key=lambda m: m["go"]):
+        w, last = WIDE[m["sort"]], out[-1]["mouths"][-1] if out else m
+        if last["sort"] == m["sort"] and last["aside"] and m["aside"] and m["go"] - last["go"] > 0.7 * w and not together(last, m):
+            # (between the two directions of a divided road stands a wall)
+            middle = (last["go"] + m["go"]) / 2
+            out[-1]["to"] = min(out[-1]["to"], middle - 0.4)
+            out.append(dict({"from": max(m["go"] - w / 2, middle + 0.4), "to": m["go"] + w / 2}, mouths=[m]))
+        elif out and m["go"] - w / 2 < out[-1]["to"] + 0.9 and out[-1]["to"] - out[-1]["from"] + w < 24:
+            out[-1]["to"] = max(out[-1]["to"], m["go"] + w / 2)
             out[-1]["mouths"].append(m)
-        else: out.append(dict({"from": m["t"] - w / 2, "to": m["t"] + w / 2}, mouths=[m]))
+        else: out.append(dict({"from": m["go"] - w / 2, "to": m["go"] + w / 2}, mouths=[m]))
     for o in out:
         if "within" in f:
             a, b = max(o["from"], f["within"][0]), min(o["to"], f["within"][1])
             if b - a > 2.4: o["from"], o["to"] = a, b
         o["t"], o["wide"] = (o["from"] + o["to"]) / 2, o["to"] - o["from"]
         # (the widest of it says what it is)
-        o["main"] = max(o["mouths"], key=lambda m: WIDE[m["sort"]] - 1e-3 * abs(m["t"] - o["t"]))
+        o["main"] = max(o["mouths"], key=lambda m: WIDE[m["sort"]] - 1e-3 * abs(m["go"] - o["t"]))
         o["high"] = min(f["high"], max(HIGH[m["sort"]] for m in o["mouths"]))
     return out
 
@@ -460,8 +500,8 @@ INSIDE = 36.0
 
 
 def tube(f, o):
-    """The middle of the floor from the front on inwards (east, north, height), as far as one looks in and the land is over it; and whether one sees through to the other end; and up to where the land is to be raised over it, since it
-    dips below the ceiling at one side or by a little: nobody has measured what covers the tube there, only that it is one."""
+    """The middle of the floor from the front on inwards (east, north, height), as far as one looks in and the land is over it; how high the ceiling is at each of its places (`ceiling`); and whether one sees through to the other end; and
+    up to where the land is to be raised over it, since it dips below that right behind the front or at one side: nobody has measured what covers the tube there, only that it is one."""
     m, b = o["main"], math.tan(f["turn"])
     s0 = f["a"] + (o["t"] + 0.0) * b
     beside = o["t"] - m["t"] + f["shift"]
@@ -476,12 +516,16 @@ def tube(f, o):
         return np.column_stack([p[:, 0] + q[:, 1] * beside, p[:, 1] - q[:, 0] * beside, p[:, 2] + f["lift"]]) + off * np.clip(1 - np.asarray(s, float) / 24, 0, 1)[:, None]
     # (the front is where the line of another of its tracks says, which may bend: it goes in there, and comes to its own line further in)
     off = np.zeros(3)
-    off[:2] = world(f, s0, f["shift"] + o["t"]) - at_([0.0])[0, :2]
+    start, corner, u = world(f, s0, f["shift"] + o["t"]), world(f, *f["place"](0, 0)), world(f, *f["place"](f["wide"], 0)) - world(f, *f["place"](-f["wide"], 0))
+    # (in a bend the net's lines bend, too; the front is straight)
+    n = np.array([-u[1], u[0]]) / math.hypot(*u)
+    off[:2] = start - n * float((start - corner) @ n) - at_([0.0])[0, :2]
     # How far the land is over it.
     if f["deep"] > INSIDE:
         # (free for longer than one looks in: the line is that of its outside)
         long = min(f["deep"] + 2, run_of(m["way"])[-1] - (s0 - m["s"]) - 0.5)
-        return simple(at_(np.linspace(0, long, max(2, int(math.ceil(long / 3)) + 1))), 0.15), False, at_, 0.0
+        q = simple(at_(np.linspace(0, long, max(2, int(math.ceil(long / 3)) + 1))), 0.15)
+        return q, np.full(len(q), o["high"]), False, at_, 0.0
     s = np.arange(f["deep"] + 1, min(INSIDE, BEHIND - f["a"] - 2) + 0.1)
     # (across it as askew as its front is)
     v = np.linspace(-o["wide"] / 2, o["wide"] / 2, 5)
@@ -512,8 +556,55 @@ def tube(f, o):
     flat = d[0] @ np.array([-u[1], u[0]]) < 0.45 * math.hypot(*u)
     long = run_of(q)[-1]
     if run[0] < 0.3 or long < f["deep"] + 0.8 or flat: return None
-    thin = s[thin & (s < long + 1)]
-    return q, through, at_, float(min(long, thin[-1] + 0.6)) if len(thin) and f["deep"] <= 1.05 else 0.0
+    # (the ceiling has places of its own along the same line)
+    crown = ceiling(f, o, long)
+    own, at_all = run_of(q), np.linspace(0, long, max(2, int(math.ceil(long / 0.5)) + 1))
+    own = np.append(own[own < long - 0.3], long)
+    more = simple(np.column_stack([at_all, crown(at_all)]), 0.15)[:, 0]
+    r = np.sort(np.concatenate([own, more[np.abs(more[:, None] - own).min(1) > 0.3]]))
+    q = steady(np.column_stack([along(q, r), crown(r)]), np.isin(r, own), f, o)
+    q, high = q[:, :3], q[:, 3]
+    thin = s[(over.min(1) + o["high"] - np.interp(s, run_of(q), high) < 0.15) & (s < long + 1)]
+    return q, high, through, at_, float(min(long, thin[-1] + 0.6)) if len(thin) and f["deep"] <= 1.05 else 0.0
+
+
+def ceiling(f, o, long):
+    """How high a tube is so far behind its front. The land over it is measured and its height is a usual one: where there is less land over the way in than that needs, as over the A9's flat roof at Turtmann, the ceiling comes down below it, but to no
+    less than what drives through needs (`TALL`), or its roof would come out of the meadow, nor than half of what is usual; where the land is lower than that it is raised. Right behind the front it is as high as its opening: the land's step is not
+    sharp there, and that is filled up, as is what is shorter than 4 m. And it comes down once and stays there: nobody sees what it does behind that."""
+    s = np.arange(0, long + 1.01, 0.5)
+    v, b = np.linspace(-0.35, 0.35, 7) * o["wide"], math.tan(f["turn"])
+    free = (at(f, f["a"] + o["t"] * b + s[:, None] + v * b, f["shift"] + o["t"] + v) - f["lift"]).min(1) - 0.45
+    free = np.nan_to_num(free, nan=o["high"])
+    # (a metre before and behind, too: between two places of the floor all goes straight)
+    def over(v, of, far): return of([v[np.clip(np.arange(len(s)) + d, 0, len(s) - 1)] for d in range(-far, far + 1)], 0)
+    free = over(free, np.min, 2)
+    from_, to = (0.0, max(f["fill"] + 1, 2.0)) if f["deep"] <= 1.05 else (f["deep"] + 1.5, f["deep"] + 3)
+    least = min(o["high"], max(TALL[o["main"]["sort"]], o["high"] / 2))
+    all_ = over(over(np.where(s <= from_, o["high"], np.minimum(free, o["high"])), np.max, 4), np.min, 4)
+    high = np.minimum.accumulate(np.where(s <= from_, o["high"], np.maximum(all_, least)))
+    o["lids"] = float(np.maximum(0, high - free)[(s >= to) & (s <= long)].max(initial=0))
+    inner = (s > from_) & (s < to)
+    high[inner] = o["high"] + (np.interp(to, s, high) - o["high"]) * (s[inner] - from_) / (to - from_)
+    return lambda r: np.interp(r, s, high)
+
+
+def steady(q, own, f, o):
+    """A tube's places without those at which one of its walls would go back: its front may be up to 60° askew, which its sections are less and less so (as the app has them, `TunnelMesh.sections`), and close to that each bend of its middle turns them.
+    `own`: those of its line itself, which stay; the others are there for its ceiling."""
+    u = (world(f, *f["place"](f["wide"], 0)) - world(f, *f["place"](-f["wide"], 0)))[:2]
+    while len(q) > 2:
+        d = np.diff(q[:, :2], axis=0)
+        d /= np.maximum(1e-9, np.hypot(*d.T))[:, None]
+        run, way = run_of(q), np.vstack([d[:1], q[2:, :2] - q[:-2, :2], d[-1:]])
+        way /= np.maximum(1e-9, np.hypot(*way.T))[:, None]
+        right = np.column_stack([way[:, 1], -way[:, 0]])
+        lean = (u @ way[0]) / (u @ right[0])
+        side = (right + way * (lean * (1 if o["wide"] / 2 * abs(lean) > run[-1] * 0.7 else 1 - run / run[-1]))[..., None]) * (o["wide"] / 2)
+        back = [k for i in range(len(d)) if min((q[i + 1, :2] + g * side[i + 1] - q[i, :2] - g * side[i]) @ d[i] for g in (-1, 1)) < 0.1 for k in (i + 1, i) if not own[k]]
+        if not back: break
+        q, own = np.delete(q, back[0], 0), np.delete(own, back[0])
+    return q
 
 
 def simple(q, room):
@@ -715,12 +806,12 @@ def shaped(some):
         for o in openings(f):
             t = tube(f, o)
             if t is None: continue
-            path, through, at_, earth = t
+            path, crown, through, at_, earth = t
             # (a small way whose step in the land is far from where the survey has its mouth: another's)
             if o["main"]["sort"] == PATH and abs((path[0][:2] - g["o"]) @ np.array([-g["u"][1], g["u"][0]]) / math.hypot(*g["u"])) > 8: continue
             far = ahead(f, o)
             first = at_([-far])[0]
-            g["holes"].append(dict(path=path, first=first, through=through, arch=is_arch(f, o), sort=o["main"]["sort"], wide=o["wide"], high=o["high"], deep=f["deep"], earth=earth,
+            g["holes"].append(dict(path=path, crown=crown, lids=o.get("lids", 0), first=first, through=through, arch=is_arch(f, o), sort=o["main"]["sort"], wide=o["wide"], high=o["high"], deep=f["deep"], earth=earth,
                                    tracks=[m["t"] - o["t"] for m in o["mouths"]] if o["main"]["sort"] in (RAIL, NARROW) else [], bridge=any(m["bridge"] for m in o["mouths"]), moved="moved" in o["main"], under=o["main"]["built"] == "Unterfuehrung"))
         if g["holes"]: out.append(g)
     return out
@@ -779,6 +870,25 @@ def apart(some):
     return [g for i, g in enumerate(some) if i not in gone]
 
 
+def unblocked(some, roofs):
+    """No front stands along the open side of a gallery, as high as that lies: where a way goes off from the road in it into the mountain, or out of it, the step in the land that was taken for the front's is the edge of the roof."""
+    lines = [(g["rows"][k:k + 2, 2 * side:2 * side + 2], g["rows"][k:k + 2, 5].mean()) for g in roofs for side in (0, 1) if g["open"] >> side & 1 for k in range(len(g["rows"]) - 1)]
+    if not lines: return some
+    ends, floor = np.array([q for q, _ in lines]), np.array([z for _, z in lines])
+    tree, stay, gone = cKDTree(ends.mean(1)), [], []
+    for g in some:
+        r = g["u"] / math.hypot(*g["u"])
+        low, high = -g["ends"][0][0], g["ends"][1][0]
+        near = [k for k in tree.query_ball_point(g["o"], 45) if abs(floor[k] - g["z"]) < 2.5]
+        v = ends[near] - g["o"]
+        t, s = np.sort(v @ r, 1), v @ np.array([-r[1], r[0]])
+        along_ = (np.abs(np.diff(s, axis=1)[:, 0]) < 0.6 * (t[:, 1] - t[:, 0])) & (s.mean(1) > -2) & (s.mean(1) < 5)
+        if np.maximum(0, np.minimum(t[:, 1], high) - np.maximum(t[:, 0], low))[along_].sum() > 0.6 * (high - low): gone.append(g["o"])
+        else: stay.append(g)
+    print("fronts along the open side of a gallery, left out:", len(gone), *("%.5f,%.5f" % (b, a) for a, b in (np.column_stack(degrees(*np.array(gone).T)) if gone else [])))
+    return stay
+
+
 def indoors(some, roofs):
     """No wall of a front stands in a gallery: that has its own. What of it lies outside stays, if that is a metre or more."""
     cut = gone = 0
@@ -834,6 +944,143 @@ def walled(some):
         wider += any(a[0] > b[0] + 0.01 for a, b in zip(ends, g["ends"]))
         g["ends"] = ends
     print(f"fronts up to {COPING} m higher for their coping: {raised}, underpasses lower: {lowered}, fronts wider than they were: {wider}", flush=True)
+    return some
+
+
+def room(some):
+    """Where two tubes lie side by side and closer together than they are usually wide, each is as wide as the room leaves it, with a wall of 0.4 m between them, but no less than three quarters of what is usual: or the wall and the slope of the one
+    stood in the opening of the other. (Two tracks 4 m apart whose tunnel begins askew have a front each: there it is 0.2 m, and half as wide as usual.)"""
+    def line(h):
+        """Its way in and its first 20 m, and from where on it is a tube."""
+        run, start, d = run_of(h["path"]), h["path"][0], h["first"] - h["path"][0]
+        before = np.arange(math.hypot(*d[:2]), 0.3, -0.5) / max(0.3, math.hypot(*d[:2]))
+        return np.vstack([start + d * before[:, None], [along(h["path"], float(s)) for s in np.arange(0, min(20.0, run[-1]) + 0.01, 0.5)]]), len(before)
+    all_ = [(i, h, *line(h)) for i, g in enumerate(some) for h in g["holes"]]
+    less = {}
+    for a, b in cKDTree([h["path"][0][:2] for _, h, _, _ in all_]).query_pairs(45):
+        (_, h, p, m), (_, o, q, n) = all_[a], all_[b]
+        if len(p) < m + 3 or len(q) < n + 3: continue
+        d, e = (p[m + 2] - p[m])[:2], (q[n + 2] - q[n])[:2]
+        if d @ e < 0.7 * math.hypot(*d) * math.hypot(*e): continue
+        away = np.hypot(p[:, None, 0] - q[None, :, 0], p[:, None, 1] - q[None, :, 1])
+        # (beside each other, not one before the other; and not one over the other. Where both are in the open there is room)
+        beside = (np.abs(((p[:, None, :2] - q[None, :, :2]) @ d) / math.hypot(*d)) < 1) & (np.abs(p[:, None, 2] - q[None, :, 2]) < 3)
+        beside[:m, :n] = False
+        if not beside.any(): continue
+        near, both = float(away[beside].min()), (h["wide"] + o["wide"]) / 2
+        wall, least = (0.2, 0.55) if {h["sort"], o["sort"]} <= {RAIL, NARROW} else (0.4, 0.75)
+        if near < both + wall and near > least * both + wall:
+            for k in (a, b): less[k] = min(less.get(k, 1), (near - wall) / both)
+    for k, f in less.items(): all_[k][1]["wide"] *= f
+    print(f"openings with less room than usual: {len(less)}, the narrowest {min(less.values(), default=1):.2f} of that", flush=True)
+    return some
+
+
+def ending(some):
+    """The way in to a front ends where the tube of another one begins: between two tunnels that follow each other there are often less than the 22 m it is looked at for, and it took the land off the other's tube."""
+    tubes = [(h["path"], h["wide"] / 2, h["high"]) for g in some for h in g["holes"]]
+    of = np.repeat(np.arange(len(some)), [len(g["holes"]) for g in some])
+    tree, shorter = cKDTree([t[0][0][:2] for t in tubes]), 0
+    for i, g in enumerate(some):
+        for h in g["holes"]:
+            start, d = h["path"][0], h["first"] - h["path"][0]
+            long = math.hypot(*d[:2])
+            if long < 0.5: continue
+            t, half = np.arange(0.25, long + 0.01, 0.25), max(0.5, h["wide"] / 2 - 0.5)
+            across = np.array([d[1], -d[0]]) / long
+            p = start[:2] + d[:2] * (t / long)[:, None]
+            p, z = p[:, None] + across * np.linspace(-half, half, 7)[None, :, None], start[2] + d[2] * t / long
+            free = np.ones(len(t), bool)
+            for k in tree.query_ball_point(start[:2], long + INSIDE + 4):
+                if of[k] == i: continue
+                q, wide, high = tubes[k]
+                for n, (a, b) in enumerate(zip(q, q[1:])):
+                    e = (b - a)[:2]
+                    l = math.hypot(*e)
+                    if l < 0.01: continue
+                    v = p - a[:2]
+                    s, x = v @ e / l, np.abs(v @ [e[1], -e[0]]) / l
+                    floor = a[2] + (b[2] - a[2]) * np.clip(s / l, 0, 1)
+                    free &= ~((s > (0.2 if n == 0 else 0)) & (s < l) & (x < wide - 0.15) & (z[:, None] < floor + high - 0.3)).any(1)
+            if free.all(): continue
+            # (up to the other's wall, and the land's step has to stand there, too)
+            new = max(0.3, float(t[int(np.argmin(free))]) - 0.5)
+            if new < long: h["first"] = start + d * (new / long); shorter += 1
+    print(f"ways in that end at another front's tube: {shorter}", flush=True)
+    return some
+
+
+def clear(some):
+    """No wall of a front stands in the way into another, or in its tube, nor one beside a road in that: each front was found by itself, and where one stands behind another, or askew to it, its wall reached into the other's opening. Of a
+    wall beside the way in stays what is outside from its front on, if that is a metre or more; the front itself ends before it. (What lies over a tube stays: the app lets it end above the ceiling.)"""
+    cut = gone = ends = 0
+
+    def ways(g):
+        """What has to be free: each a line, its middle, half as wide as the way; its first piece goes from up to 8 m before the front to that."""
+        out = []
+        for h in g["holes"]:
+            q, d = h["path"], h["first"][:2] - h["path"][0][:2]
+            # (two of its points may be the same)
+            if math.hypot(*d) <= 1: d = next((d for d in q[0][:2] - q[1:, :2] if math.hypot(*d) > 0.01), np.array([g["u"][1], -g["u"][0]]))
+            d = d / math.hypot(*d)
+            run = run_of(q)
+            inside = np.concatenate([q[run < INSIDE], along(q, min(INSIDE, run[-1]))[None]])
+            out.append((np.concatenate([[[*(q[0][:2] + d * 8), q[0][2]]], inside]), h["wide"] / 2, h["high"]))
+        return out
+    way = [ways(g) for g in some]
+
+    def free(p, up, floor, some_):
+        """Which of some places on a wall, that is so high there and stands on a floor of that height, are in none of these ways."""
+        ok = np.ones(len(p), bool)
+        for q, half, high in some_:
+            for a, b in zip(q, q[1:]):
+                d = (b - a)[:2]
+                long = math.hypot(*d)
+                if long < 0.01: continue
+                v = p - a[:2]
+                s, x = v @ d / long, np.abs(v @ [d[1], -d[0]]) / long
+                z = a[2] + (b[2] - a[2]) * np.clip(s / long, 0, 1)
+                ok &= ~((s > 0) & (s < long) & (x < half + 0.1) & (up > z + 0.3) & (floor < z + high - 0.3))
+        return ok
+
+    p = np.array([g["o"] for g in some])
+    beside = [[] for _ in some]
+    for i, j in cKDTree(p).query_pairs(60): beside[i].append(j); beside[j].append(i)
+    for i, g in enumerate(some):
+        r, stay = g["u"] / math.hypot(*g["u"]), []
+        others = [w for j in beside[i] for w in way[j]]
+        for w in g["wings"]:
+            n = max(2, int(math.dist(w[0][:2], w[1][:2]) / 0.1))
+            q = w[0] + (w[1] - w[0]) * ((np.arange(n) + 0.5) / n)[:, None]
+            ok = free(q[:, :2], q[:, 2] + g["z"], g["z"], others)
+            # (across its own way it ends, too. That may bend before the front, and is only known to a metre: a wall at its edge stays)
+            across = ~free(q[:, :2], q[:, 2] + g["z"], g["z"], [(line[:2], half - 1.3, high) for line, half, high in way[i]])
+            if across.any(): ok[int(np.argmax(across)):] = False
+            if ok.all(): stay.append(w); continue
+            # (a wall that only begins further out would stand there by itself)
+            a = int(np.argmax(ok)) if ok[:6].any() else n
+            b = a + int(np.argmin(np.concatenate([ok[a:], [False]])))
+            if (b - a) * 0.1 < 1: gone += 1; continue
+            stay.append(np.array([w[0] + (w[1] - w[0]) * a / n, w[0] + (w[1] - w[0]) * b / n]))
+            cut += 1
+        g["wings"] = stay
+        if not beside[i]: continue
+        d = [(h["path"][1] - h["path"][0])[:2] for h in g["holes"]]
+        half = [h["wide"] / 2 / max(0.3, float(e @ [-r[1], r[0]]) / math.hypot(*e)) for h, e in zip(g["holes"], d)]
+        t = [float((h["path"][0][:2] - g["o"]) @ r) for h in g["holes"]]
+        for side, sign, own in ((0, -1, -min(a - b for a, b in zip(t, half))), (1, 1, max(a + b for a, b in zip(t, half)))):
+            far, up = g["ends"][side]
+            x = np.arange(own + 0.2, far, 0.05)
+            # (its top goes down from a little beside the opening to its end)
+            begin = min(far, own + 0.9)
+            high = np.interp(x, [begin, max(far, begin + 0.01)], [g["top"], up])
+            ok = free(g["o"] + r * (sign * x)[:, None], high + g["z"], g["z"], others) if len(x) else np.ones(0, bool)
+            if ok.all(): continue
+            k = int(np.argmin(ok))
+            new = max(own + 0.2, float(x[k]) - 0.1)
+            g["ends"][side] = (new, float(np.interp(new, [begin, max(far, begin + 0.01)], [g["top"], up])))
+            ends += 1
+    print(f"walls in the way of another front or their own: {gone} left out, {cut} shorter, and {ends} ends of fronts", flush=True)
     return some
 
 
@@ -929,7 +1176,7 @@ def write(some, roofs, through, over, to):
     Numbers are folded (`step`: with a sign), those of a place are the difference to the one before. Metres are centimetres, but for `fill`, `deep`, `earth` (decimetres).
     A front: its middle (quarters of a millionth of a degree east and north, centimetres above the sea), which way its right is (hundredths of a degree from the east to the north), its top, how far it reaches to the left and
     to the right and how high it is there, how far behind it the land is to be filled up, how many wings and holes. A wing: its two ends (east, north, top). A hole: what goes in (bits 0-2), round (8), one sees through (16),
-    a bridge ends there (32), the survey has its mouth further out (64), an underpass (128); its width and height, how far behind the front the land begins, up to where that is to be raised over the tube, how many tracks and points; the place before the front from which on the land goes; the tracks beside its middle; the points of its floor.
+    a bridge ends there (32), the survey has its mouth further out (64), an underpass (128); its width and height, how far behind the front the land begins, up to where that is to be raised over the tube, how many tracks and points; the place before the front from which on the land goes; the tracks beside its middle; the points of its floor, and how much lower than at the front its ceiling is over each.
     A gallery: its middle, as a front's; what goes in (bits 0-2), open on the left (8) and on the right (16), what is beyond its first end (bits 5-6: the open, another, a tunnel) and its last (7-8); its ceiling; how many corners and ways
     more than one; those, metres to the right of the first. A corner: left and right edge, and the floor, each from the corner before; how far the way lies from the left edge; the roof's height over the floor on both sides.
     A passage: what goes through (bits 0-2) and how many places; each of those from the one before, also from one passage to the next: east and north (as a front's), and centimetres above the sea.
@@ -988,6 +1235,7 @@ def write(some, roofs, through, over, to):
             x, y = local(i, h["first"][:2])[0]
             step("before", cm(x)); step("before", cm(y)); step("beforeUp", cm(h["first"][2] - g["z"]))
             for t in h["tracks"]: step("tracks", cm(t)); count["tracks"] += 1
+            for v in h["crown"]: put("wayLow", max(0, cm(h["high"]) - cm(v)))
             was = (0, 0, 0)
             for (x, y), up in zip(local(i, h["path"][:, :2]), h["path"][:, 2] - g["z"]):
                 p = cm(x), cm(y), cm(up)
@@ -1105,7 +1353,10 @@ def main():
         out += shaped(fits)
     if len(names) < 2: print("measured, and nothing written: that takes rail and road"); return
     roofs = single(roofs)
-    out = walled(indoors(apart(out), roofs))
+    out = ending(clear(room(walled(indoors(unblocked(apart(out), roofs), roofs)))))
+    all_ = [h for g in out for h in g["holes"]]
+    lids = [h["lids"] for h in all_ if h["lids"] > 0.3]
+    print(f"openings {len(all_)}: with a ceiling that comes down behind them {sum(h['high'] - min(h['crown']) > 0.1 for h in all_)}, with land raised further in than 3 m {sum(h['earth'] > 3 for h in all_)}, over the middle by more than 0.3 m {len(lids)} (at most {max(lids, default=0):.1f})", flush=True)
     write(out, roofs, through, above(out, o.cache), o.out)
 
 

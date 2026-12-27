@@ -82,11 +82,11 @@ nonisolated extension BridgeMesh {
 
     /// A place on the edge of a deck, and which way is off it.
     struct Edge { var p: SIMD3<Double>, out: SIMD2<Double> }
-    /// A deck as it was drawn: its middle line, and its left and right edge as that runs, with those of its mouths.
-    struct Drawn { var line: Line, left: [Edge] = [], right: [Edge] = [] }
+    /// A deck as it was drawn: its middle line, its left and right edge as that runs, with those of its mouths, and at which of its two ends it has one.
+    struct Drawn { var line: Line, left: [Edge] = [], right: [Edge] = [], mouths = [false, false] }
 
     /// Metres along which a road gets as wide as the ground's picture has it where it goes on.
-    private static let widens = 8.0
+    static let widens = 8.0
     /// As wide as the road on the land, at the ends that lie there; its slab is never narrower than it was.
     func fit(_ line: inout Line, _ rest: Rest, painted: Double, width: Double) {
         guard painted > 0 else { return }
@@ -112,7 +112,7 @@ nonisolated extension BridgeMesh {
         let into = 0.04
         for (e, end) in ends.enumerated() { switch end {
         case .mouth(let m): if !line.cut(m.from - into, atEnd: e == 1) { ends[e] = nil }
-        case .on(let at, let out, _, _, _):
+        case .on(let at, let out, _, _, _, _):
             let end = e == 0 ? line.points.first! : line.points.last!
             guard line.cut(simd_dot(SIMD2(end.x - at.x, end.y - at.y), out), atEnd: e == 1) else { ends[e] = nil; continue }
             line.move(at + SIMD3(out.x * into, out.y * into, sink), atEnd: e == 1)
@@ -120,11 +120,19 @@ nonisolated extension BridgeMesh {
         } }
         if !isDense { thin(&line) }
         fit(&line, rest, painted: painted, width: width)
-        for (e, end) in ends.enumerated() { switch end {
-        case .mouth: line.widen(SIMD2(half, half), over: 6, atEnd: e == 1)
-        case .on(_, _, let sides, _, let over): line.widen(sides, over: over, atEnd: e == 1)
-        case nil: break
-        } }
+        // (a pavement beside the road gets wider or narrower there by itself: the road goes on as it is)
+        var rims: [(to: SIMD2<Double>, from: Double)?] = [nil, nil]
+        for (e, end) in ends.enumerated() {
+            let sides: SIMD2<Double>, rim: SIMD2<Double>, over: Double
+            switch end {
+            case .mouth: (sides, rim, over) = (SIMD2(half, half), SIMD2(half, half) - width / 2, 6)
+            case .on(_, _, let s, let r, _, let o): (sides, rim, over) = (s, r, o)
+            case nil: continue
+            }
+            let from = min(over, line.length / 2)
+            if simd_length(rim - margins) > 0.05 { line.add([e == 1 ? line.length - from : from]); rims[e] = (rim, from) }
+            line.widen(sides, over: over, atEnd: e == 1)
+        }
         if let under, under.isDeep { line.add(under.places(in: line.length, parts: isWhole ? 10 : 4)) }
         for i in line.points.indices { line.points[i].z -= sink }
         let n = line.points.count, whole = line.length, first = corners.count
@@ -140,7 +148,10 @@ nonisolated extension BridgeMesh {
             let left = line.sides[i].x, right = line.sides[i].y, round = min(0.3, (left + right) / 6)
             // What is painted along its edge stays there also where one side gets wider: it is as far from the middle of both sides.
             // (a line beside the carriageway would be another one next to that one's: it falls out)
-            let open = rest.open(line.along[i], whole), bare = rest.open(line.along[i], whole, isLine: true), ways = SIMD2(left - (bare < 0 ? -1 : margins.x), right - (bare > 0 ? -1 : margins.y)), middle = (ways.x - ways.y) / 2
+            let open = rest.open(line.along[i], whole), bare = rest.open(line.along[i], whole, isLine: true)
+            var rim = margins
+            for e in 0..<2 { if let r = rims[e] { rim += (r.to - margins) * max(0, 1 - (e == 0 ? line.along[i] : whole - line.along[i]) / r.from) } }
+            let ways = SIMD2(left - (bare < 0 ? -1 : rim.x), right - (bare > 0 ? -1 : rim.y)), middle = (ways.x - ways.y) / 2
             var paint = max(0.1, (ways.x + ways.y) / 2)
             if isPainted, !isWider {
                 for e in 0..<2 where rest.lands[e] {
@@ -203,6 +214,7 @@ nonisolated extension BridgeMesh {
         for e in 0..<2 {
             guard case .mouth(let m)? = ends[e] else { continue }
             mouth(m, tone: tone, width: width, half: half, thick: thick, under: under != nil)
+            out.mouths[e] = true
             func edge(_ l: [SIMD3<Double>], _ sign: Double) -> [Edge] {
                 l.indices.dropFirst().compactMap { k in let d = l[k] - l[k - 1], v = simd_length(SIMD2(d.x, d.y)); return v > 0.05 ? Edge(p: l[k], out: SIMD2(d.y, -d.x) / v * sign) : nil }
             }
@@ -226,11 +238,58 @@ nonisolated extension BridgeMesh {
         return out
     }
 
+    /// Metres a slab's own top is drawn below the survey's height, for what runs on it lies on that.
+    static let lower = 0.25
+    /// The pavements beside a deck's road go on on a slab, whose top is lower than the road: they come down to that within some metres. Else one would see in under the deck's end from there, as a dark line across the pavement.
+    /// - Parameters:
+    ///   - slab: its line, as high as its top is drawn
+    ///   - way: which way the road goes on on that
+    mutating func pavements(_ end: BridgeJoints.End?, _ e: Int, onto slab: Line, _ way: SIMD2<Double>) {
+        guard case .on(let at, let out, let sides, let rims, let bent, _)? = end else { return }
+        let d = e == 0 ? -out : out, right = SIMD2(d.y, -d.x) * bent, p = SIMD2(at.x, at.y), last = slab.points.count - 1
+        /// The slab's top at a place, and how many metres that is inside its edge; nil: before its first end or behind its last one.
+        func top(_ q: SIMD2<Double>) -> (z: Double, deep: Double)? {
+            var best: (z: Double, deep: Double)?, least = Double.infinity
+            for k in 1...last {
+                let a = slab.points[k - 1], v = slab.points[k] - a, f = SIMD2(v.x, v.y), l = slab.along[k] - slab.along[k - 1], u = q - SIMD2(a.x, a.y), s = simd_dot(u, f) / l, t = min(1, max(0, s / l)), away = simd_length(u - f * t)
+                guard away < least else { continue }
+                least = away
+                if k == 1 && s < -0.05 || k == last && s > l + 0.05 { best = nil; continue }
+                let x = (u.x * f.y - u.y * f.x) / l, w = slab.sides[k - 1] + (slab.sides[k] - slab.sides[k - 1]) * t
+                best = (z: a.z + v.z * t, deep: x > 0 ? w.y - x : w.x + x)
+            }
+            return best
+        }
+        for (sign, side, rim) in [(-1.0, sides.x, rims.x), (1, sides.y, rims.y)] where rim > 0.1 {
+            // (from a little inside the road's edge, which is over it)
+            let outer = p + right * sign * side, inner = p + right * sign * (side - rim - 0.1)
+            // (one that climbs is as high as the joint a little further on: what counts is how low it is there)
+            if let here = top(inner + way * 0.06), at.z - here.z < 0.08 { continue }
+            // (it may begin a little further on)
+            for long in [1.5, 2.5, 3.5] {
+                var far = outer + way * long
+                let near = inner + way * long
+                guard let i = top(near), i.deep > 0, let o = top(far), o.deep > -rim else { continue }
+                far += Line.way(near - far) * max(0, -o.deep)
+                guard abs(at.z - o.z) < 1 else { break }
+                // (it ends under the slab's top, by more than that may be off: thinned by 3 cm, and rounded by half of the mesh's step)
+                let a = [SIMD3(outer.x, outer.y, at.z), SIMD3(far.x, far.y, o.z - 0.1)], b = [SIMD3(inner.x, inner.y, at.z), SIMD3(near.x, near.y, i.z - 0.1)], isLeft = (sign < 0) == (e == 1), (l, r) = isLeft ? (a, b) : (b, a)
+                face(l[0], r[0], l[1], r[1], SIMD3(0, 0, 1), high: (2, 2, 2, 2))
+                break
+            }
+        }
+    }
+
     /// Which way a line runs at one of its points, and how many times as long a cut across it is there as it is wide.
     private func bend(_ line: Line, _ i: Int, _ ends: [BridgeJoints.End?]) -> (d: SIMD2<Double>, bent: Double) {
         let n = line.points.count
         // (cut as the one that goes on there is)
-        if i == 0 || i == n - 1, case .on(_, let out, _, let far, _)? = ends[i == 0 ? 0 : 1] { return (i == 0 ? -out : out, far) }
+        if i == 0 || i == n - 1, case .on(_, let out, _, _, let far, _)? = ends[i == 0 ? 0 : 1] { return (i == 0 ? -out : out, far) }
+        // (its mouth begins as the survey's line runs there: in a bend this one, with fewer points, runs a little otherwise, and one would see between them)
+        if i == 0 || i == n - 1, case .mouth(let m)? = ends[i == 0 ? 0 : 1], let l = m.left.first, let r = m.right.first {
+            let across = Line.way(SIMD2(r.x - l.x, r.y - l.y)), out = SIMD2(-across.y, across.x)
+            return (i == 0 ? -out : out, 1)
+        }
         let p = line.points[i], a = line.points[max(0, i - 1)], b = line.points[min(n - 1, i + 1)]
         if i == 0 { return (Line.way(SIMD2(b.x - p.x, b.y - p.y)), 1) }
         let da = Line.way(SIMD2(p.x - a.x, p.y - a.y))
@@ -264,6 +323,8 @@ nonisolated extension BridgeMesh {
             let a = (0..<k).last { simd_distance(flat($0), flat(k)) > 0.02 } ?? k, b = (k..<n).first { simd_distance(flat($0), flat(k)) > 0.02 } ?? k, d = flat(b) - flat(a)
             return simd_length(d) > 0.001 ? simd_normalize(d) : SIMD2(1, 0)
         }
+        // (four more for the two lines along a road between wide rims: each lies in a strip that stays as wide as it is)
+        let rows = m.road == nil ? 10 : 14
         for k in 0..<n {
             let l = m.left[k], r = m.right[k]
             // (it begins as the deck before it ends, or one would see between them)
@@ -275,14 +336,21 @@ nonisolated extension BridgeMesh {
             add(l, -half, deep, simd_normalize(left - up * 0.35), hl)
             add(l, -half, 0, simd_normalize(left + up), hl)
             add(l - left * round, -half + round, 0, up, hl)
-            add(l - left * inner, -half + inner, 0, up, hl)
-            add(r - right * inner, half - inner, 0, up, hr)
+            add(l - left * (m.road == nil ? inner : round * 1.5), -half + (m.road == nil ? inner : round * 1.5), 0, up, hl)
+            if let road = m.road {
+                let a = road.left[k], b = road.right[k], x = width / 2 + BridgeJoints.kerb, da = k == 0 ? straight : way(road.left, k), db = k == 0 ? straight : way(road.right, k)
+                add(a, -x, 0, up, hl)
+                add(a - SIMD3(-da.y, da.x, 0) * inner, -x + inner, 0, up, hl)
+                add(b - SIMD3(db.y, -db.x, 0) * inner, x - inner, 0, up, hr)
+                add(b, x, 0, up, hr)
+            }
+            add(r - right * (m.road == nil ? inner : round * 1.5), half - (m.road == nil ? inner : round * 1.5), 0, up, hr)
             add(r - right * round, half - round, 0, up, hr)
             add(r, half, 0, simd_normalize(right + up), hr)
             add(r, half, deep, simd_normalize(right - up * 0.35), hr)
             add(r - right, half - 1, thick, -up, hr)
         }
-        for k in 0..<n - 1 { for c in 0..<(under ? 10 : 9) where under || c > 0 { quad(first + k * 10 + c, first + k * 10 + (c + 1) % 10, first + (k + 1) * 10 + c, first + (k + 1) * 10 + (c + 1) % 10) } }
+        for k in 0..<n - 1 { for c in 0..<(under ? rows : rows - 1) where under || c > 0 { quad(first + k * rows + c, first + k * rows + (c + 1) % rows, first + (k + 1) * rows + c, first + (k + 1) * rows + (c + 1) % rows) } }
         // (over the other one's edge, and what is painted along that)
         let last = corners.count, steps = m.lip.count - 1
         for k in 0...steps {

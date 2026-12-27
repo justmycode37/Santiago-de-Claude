@@ -1,13 +1,20 @@
 import SwiftUI
 
-/// The app's frame (docs/layout.md): the three pages, each alive while another is on show, and over them what is always there: the two
+/// The app's frame (docs/layout.md): the three pages, each alive while another is on show once it has been made (`MadeAhead`), and over them what is always there: the two
 /// lines of the side menu, the strip and the tabs. The search lies over the page, the menu over everything.
 struct RootView: View {
     @Environment(AppModel.self) private var app
     @Environment(SearchStore.self) private var search
     @Environment(Addons.self) private var addons
+    @Environment(PlacesStore.self) private var places
+    @Environment(LiveVehiclesStore.self) private var live
+    @State private var hasMap = false
+    @State private var hasExplore = false
 
     private var sheetIsUp: Bool { app.sheetIsUp(search) }
+    /// (also from outside: a link, a widget, a notification)
+    private var wantsMap: Bool { app.page == .map || !app.mapPath.isEmpty || search.list != nil || search.pickingOnMap != nil }
+    private var wantsExplore: Bool { app.page == .explore || !app.paths[.explore].isEmpty }
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -20,7 +27,6 @@ struct RootView: View {
                 .ignoresSafeArea(app.searching ? [] : .all, edges: .bottom) // (from the edge of the screen: right from the first frame on every iPhone)
                 .zIndex(2)
         }
-        .overlay { if app.mapMenu != .closed { OutsideMapMenu() } }
         .overlay(alignment: .top) { if !app.searching { ShellTop(sheetIsUp: sheetIsUp).modifier(OnPhoto(isTop: true)).ignoresSafeArea(.keyboard) } }
         .animation(.smooth(duration: 0.32), value: app.searching)
         .animation(.smooth(duration: 0.28), value: sheetIsUp)
@@ -34,15 +40,25 @@ struct RootView: View {
             if app.hasKeyboard != ($0 >= 60) { app.hasKeyboard = $0 >= 60 }
         }
         .modifier(MapSheetHost(isWanted: sheetIsUp))
+        .modifier(MadeAhead(hasMap: $hasMap, hasExplore: $hasExplore))
+        .background { MapTraveller() }
         .stationsAhead(app)
         .outdoorNotices()
         .onAppear {
             search.attach(app)
+            search.use(places)
+            search.openLine = { [live, app] line in
+                live.show(line: line)
+                app.open(.line)
+            }
+            app.map.isMadeInSteps = true // (what is asked for in the first frame is there by now)
             search.hasEvents = { [addons] in addons.isEnabled(.events) }
             app.journeys.isCovered = { [weak app, weak search] in search.map { app?.hasCover($0) ?? false } ?? false }
             // (Siri and Shortcuts only leave what they want done)
             app.started(isOpenedFor: AppRouter.shared.wasOpenedFor || AppRouter.shared.waiting != nil)
         }
+        .onChange(of: wantsMap, initial: true) { _, on in if on { hasMap = true } }
+        .onChange(of: wantsExplore, initial: true) { _, on in if on { hasExplore = true } }
         // (VoiceOver stays on the tab that was chosen, and leaves what went with the other page)
         .onChange(of: app.page) { _, _ in Task { AccessibilityNotification.LayoutChanged().post() } }
         .onReceive(NotificationCenter.default.publisher(for: AppClock.changed)) { _ in app.clockChanged() }
@@ -57,16 +73,18 @@ struct RootView: View {
 
     private var pages: some View {
         ZStack {
-            page(.map) { MapPage() }
-            // (over the map that is still drawn behind another page: nothing of it is seen while the pages change)
-            Palette.sheet.ignoresSafeArea()
-                .opacity(app.page == .map ? 0 : 1)
-                .animation(.easeOut(duration: 0.16), value: app.page == .map)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-                .zIndex(0.5)
+            if hasMap || wantsMap {
+                page(.map) { MapPage() }
+                // (over the map that is still drawn behind another page: nothing of it is seen while the pages change)
+                Palette.sheet.ignoresSafeArea()
+                    .opacity(app.page == .map ? 0 : 1)
+                    .animation(.easeOut(duration: 0.16), value: app.page == .map)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                    .zIndex(0.5)
+            }
             page(.now) { PageStack(page: .now) { NowPage() } }
-            page(.explore) { PageStack(page: .explore) { ExplorePage() } }.modifier(PhotosOfExplore())
+            if hasExplore || wantsExplore { page(.explore) { PageStack(page: .explore) { ExplorePage() } }.modifier(PhotosOfExplore()) }
         }
     }
 
@@ -83,14 +101,53 @@ struct RootView: View {
     }
 }
 
-/// A finger beside the map's open menu closes it, and does nothing else.
-private struct OutsideMapMenu: View {
+/// The app's first picture is Now's alone. What comes after it has its own turn: the map behind Now, and once nobody touches the phone Explore. Who opens one of them
+/// before has it made then. (Of its own: the shell is not laid out anew as the app comes and goes.)
+private struct MadeAhead: ViewModifier {
+    @Binding var hasMap: Bool
+    @Binding var hasExplore: Bool
     @Environment(AppModel.self) private var app
+    @Environment(LiveVehiclesStore.self) private var live
+    @Environment(\.scenePhase) private var scene
 
-    var body: some View {
-        Color.clear.contentShape(Rectangle()).ignoresSafeArea()
-            .gesture(DragGesture(minimumDistance: 0).onChanged { _ in app.mapMenu = .closed })
-            .accessibilityHidden(true)
+    /// (the tour has the phone for its film, and in the background nobody opens a page)
+    private var may: Bool { !app.isTouring && scene != .background }
+
+    func body(content: Content) -> some View {
+        content
+            .task(id: may) { if may { await make() } }
+            // (what a followed trip and a journey's pages know from the map, whether there is one or not)
+            .task {
+                let stops = app.stops as? StopStore
+                async let index = stops?.load()
+                async let tunnels = RailTunnels.load()
+                await live.know(index, tunnels)
+            }
+    }
+
+    private func make() async {
+        guard (try? await Task.sleep(for: .milliseconds(40))) != nil else { return }
+        // (in Low Power Mode, or on a hot phone, the page has the start for itself a little longer)
+        if !hasMap, MapModel.isSparing { await calm(15) }
+        if !hasMap, !Task.isCancelled {
+            let map = app.map, zoom = map.start.zoom
+            // (its programs come first, on a thread of their own: Now needs none of this one for them)
+            if !MapWarmUp.prepare(map.style == .satellite ? .satellite : .light, zoom: zoom, pitch: map.in3D ? MapTilt().pitch(at: zoom) : 0) { await calm(2) }
+            guard !Task.isCancelled else { return }
+            hasMap = true
+        }
+        guard !hasExplore, (try? await Task.sleep(for: .seconds(3))) != nil else { return }
+        await calm(6)
+        if !Task.isCancelled { hasExplore = true }
+    }
+
+    /// Goes on once nobody has dragged a page, typed or had the menu open for so many tenths of a second, after 12 s at the latest.
+    private func calm(_ tenths: Int) async {
+        var n = 0
+        for _ in 0..<120 where n < tenths {
+            guard (try? await Task.sleep(for: .milliseconds(100))) != nil else { return }
+            n = RunLoop.main.currentMode == .tracking || app.menu.isOpen || app.searching ? 0 : n + 1
+        }
     }
 }
 

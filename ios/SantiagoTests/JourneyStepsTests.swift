@@ -207,6 +207,11 @@ final class JourneyStepsTests: XCTestCase {
         XCTAssertEqual(l.viaArrival(now: past)?.t, t(6))
         XCTAssertEqual(l.viaSpare(at: 1, now: past)?.seconds, 120)
         XCTAssertEqual(l.viaOnward(1), 0)
+        // what stands at the pin is known: the walk to it says so too, and nothing else is another
+        var named = l
+        named.nameVias { JourneyEnd(title: "Kramgasse 1", at: $0.coordinate) }
+        XCTAssertEqual(named.via?.place.title, "Kramgasse 1")
+        XCTAssertEqual(named.steps.map(\.toName), ["Kramgasse 1"] + l.steps.dropFirst().map(\.toName))
     }
 
     func testAViaStationWithinAChangeTakesItsStayOfTheSpareTime() {
@@ -311,9 +316,12 @@ final class JourneyStepsTests: XCTestCase {
         l.applyLiveTimes(now: later.timeIntervalSince1970)
         XCTAssertEqual(l.end, t(83))
         XCTAssertNil(l.stale(now: later, offline: false))
-        // heard after its arrival it is there, and nothing gets old
-        l.apply(trip(j, 1) { $0[$0.count - 1].arr += 600 }, ride: 1, leg: 0, at: Date(timeIntervalSince1970: t(81)))
-        XCTAssertNil(l.stale(now: Date(timeIntervalSince1970: t(84)), offline: true))
+        // heard after its arrival it is there, and nothing gets old; it is asked for until two minutes after that (case 37 of tools/test_walkrefine.mts)
+        for (heard, asked) in [(t(81), ["s3"]), (t(82) + 30, [])] {
+            l.apply(trip(j, 1) { $0[$0.count - 1].arr += 600 }, ride: 1, leg: 0, at: Date(timeIntervalSince1970: heard))
+            XCTAssertNil(l.stale(now: Date(timeIntervalSince1970: t(84)), offline: true))
+            XCTAssertEqual(l.toAsk(now: t(84)).map(\.trip).filter { $0 == "s3" }, asked)
+        }
     }
 
     /// The network goes right after the plan, before any trip was asked for: the plan's times are live ones that move on.

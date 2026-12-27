@@ -33,7 +33,7 @@ struct TourScreen: View {
 
     var body: some View {
         ZStack {
-            TourGround(place: place, pages: pages, film: film)
+            TourGround(place: place, pages: pages, film: film, drop: drop)
             sideBySide
         }
         // (VoiceOver goes from the top down: the message and the way out come before the page)
@@ -309,11 +309,26 @@ private struct TourDots: View {
     }
 }
 
+/// The page's own colour over the sharp film: behind the title, over whatever passes under it, and behind the button and the dots. The words that the message pushes down take
+/// it along, and further down there is more of it: they stand over the roofs there, no longer in the sky.
+private struct TourVeil: View, Animatable {
+    var drop: Double
+    var animatableData: Double { get { drop } set { drop = newValue } }
+
+    var body: some View {
+        GeometryReader { g in
+            LinearGradient(stops: TourReel.veil(drop: drop, height: g.size.height).map { .init(color: Palette.sheet.opacity($0.share), location: $0.at) }, startPoint: .top, endPoint: .bottom)
+        }
+    }
+}
+
 /// What lies under the words: the film where one looks, and where one reads or chooses the same picture out of focus. It changes with the finger that swipes.
 private struct TourGround: View {
     let place: TourPlace
     let pages: [TourPage]
     let film: TourFilm?
+    /// How far the message has pushed the words down.
+    let drop: Double
     @Environment(\.colorScheme) private var scheme
 
     /// 0…1: how much of the screen's width is a page with this behind it.
@@ -324,12 +339,7 @@ private struct TourGround: View {
         ZStack {
             Palette.sheet
             if let film { TourFilmView(film: film) }
-            if sharp > 0 {
-                // (the title over whatever passes under it, and the button and the dots)
-                LinearGradient(stops: [.init(color: Palette.sheet.opacity(0.78), location: 0), .init(color: Palette.sheet.opacity(0.6), location: 0.16), .init(color: Palette.sheet.opacity(0.28), location: 0.27),
-                                       .init(color: .clear, location: 0.38), .init(color: .clear, location: 0.76), .init(color: Palette.sheet.opacity(0.55), location: 1)], startPoint: .top, endPoint: .bottom)
-                    .opacity(sharp)
-            }
+            if sharp > 0 { TourVeil(drop: drop).opacity(sharp) }
             if before > 0 { blurred(.walensee).opacity(before) }
             if after > 0 { blurred(.stmoritz).opacity(after) }
         }

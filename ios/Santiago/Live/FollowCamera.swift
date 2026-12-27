@@ -3,7 +3,7 @@ import Observation
 import UIKit
 
 /// The map following the traveller (src/app/follow-cam.ts): them low in the free part, looking ahead, tilted, turned the way they face, as
-/// close as their pace asks. A pinch keeps following, nearer or further; two taps, or two fingers up or down, choose flat or tilted for good; a pan or
+/// close as their pace asks. A pinch keeps following, nearer or further; two fingers up or down choose flat or tilted for good; a pan or
 /// a turn of the map stops it until "Back to where you are". Before the first position of the trip it shows where the trip goes on.
 @Observable
 final class FollowCamera {
@@ -36,8 +36,8 @@ final class FollowCamera {
     @ObservationIgnored private var trustsCompass = true
     /// Started, and no position has come since.
     @ObservationIgnored private var isWaiting = false
-    /// Fingers are zooming, or (true) tilting: the map is theirs until it rests.
-    @ObservationIgnored private var held: Bool?
+    /// Fingers are zooming or tilting: the map is theirs until it rests.
+    @ObservationIgnored private var held: (tiltFrom: Double, tilts: Bool)?
     @ObservationIgnored private var movedAt = 0.0
     @ObservationIgnored private var isFlat: Bool {
         didSet {
@@ -45,7 +45,7 @@ final class FollowCamera {
             if isFlat != oldValue { walkZoom = nil } // (tilted, more of the way is seen)
         }
     }
-    private static let flatKey = "santiago.follow.flat", restS = 0.25, settledS = 0.6, moreFree = 40.0
+    private static let flatKey = "santiago.follow.flat", tiltSlop = 16.0, restS = 0.25, settledS = 0.6, moreFree = 40.0
 
     init(app: AppModel) {
         self.app = app
@@ -60,7 +60,6 @@ final class FollowCamera {
         (aim, held, walkZoom, wasUnseen) = (nil, nil, nil, false)
         insets = (app.map.insets, CACurrentMediaTime()) // (at rest for long already, but Start lets the sheet down)
         app.map.takeCamera(self, losesTo: [.pan, .rotate]) { [weak self] in self?.pause() }
-        app.map.onTilt = { [weak self] in self?.tilted($0) ?? false }
         loop?.cancel()
         step(first: true)
         loop = Task { [weak self] in
@@ -92,7 +91,6 @@ final class FollowCamera {
         guard state != .off else { return }
         pause()
         state = .off
-        app.map.onTilt = nil
         let mine = app.map.hasCamera(self)
         app.map.releaseCamera(self)
         if mine { app.map.setCamera(heading: 0, pitch: 0, duration: 0.5) }
@@ -100,22 +98,19 @@ final class FollowCamera {
 
     private func touched(_ g: MapGesture) {
         guard state == .on, g == .zoom || g == .pitch else { return }
-        held = held == true || g == .pitch
+        if held == nil { held = (aim?.pitch ?? app.map.pitch, false) }
+        if g == .pitch { held!.tilts = true }
         movedAt = CACurrentMediaTime()
     }
 
-    /// Two taps, or two fingers up or down: flat or tilted from here on, also while the map is theirs.
-    private func tilted(_ flat: Bool?) -> Bool {
-        if let flat { isFlat = flat }
-        guard state == .on else { return false }
-        if held == nil { step(first: true) }
-        return true
-    }
-
     /// The fingers are off the map, and it rests: what they chose stays.
-    private func release(tilted: Bool, _ zoom: Double) {
-        if !tilted { zoomBias = app.map.zoom - zoom }
-        (held, aim) = (nil, nil)
+    private func release(_ h: (tiltFrom: Double, tilts: Bool), _ zoom: Double) {
+        held = nil
+        if h.tilts {
+            let by = app.map.pitch - h.tiltFrom
+            if abs(by) >= Self.tiltSlop { isFlat = by < 0 }
+        } else { zoomBias = app.map.zoom - zoom }
+        aim = nil
     }
 
     private func step(first: Bool = false) {
@@ -132,7 +127,7 @@ final class FollowCamera {
         let zoom = zoom(here, free: free, below: below, view)
         if let held {
             guard !app.map.isTouched, CACurrentMediaTime() - movedAt > Self.restS else { return }
-            release(tilted: held, zoom)
+            release(held, zoom)
         }
         trustsCompass = FollowCam.trusts(spread: app.location.headingSpread, before: trustsCompass)
         let facing = app.location.heading.map { FollowCam.Heading(deg: $0, spread: app.location.headingSpread) }.flatMap { trustsCompass || (here.bearing == nil && !here.isOld) ? $0 : nil }

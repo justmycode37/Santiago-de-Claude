@@ -116,9 +116,9 @@ final class AppModel {
     var tripSheet: TripSheet? { didSet { if tripSheet != nil, oldValue == nil { Haptics.answer(.open) } } }
     /// The side menu.
     let menu = MenuState()
-    /// The round menu over the map (Map/MapMenu.swift).
-    var mapMenu = MapMenu.closed { didSet { if mapMenu != .closed, oldValue == .closed { Haptics.answer(.open) } } }
-    /// Events and places on the map, switched in that menu; off at first, as on the web: a quiet map.
+    /// How the map looks and what is on it: the small sheet behind the layers button.
+    var showMapLayers = false { didSet { if showMapLayers, !oldValue { Haptics.answer(.open) } } }
+    /// Events and places on the map, switched in that sheet; off at first, as on the web: a quiet map.
     var overlaysOn = UserDefaults.standard.bool(forKey: "santiago.overlaysOn") {
         didSet { UserDefaults.standard.set(overlaysOn, forKey: "santiago.overlaysOn") }
     }
@@ -161,8 +161,10 @@ final class AppModel {
         self.kante = kante
         let is3D = map.startAgain(settings.settings.map3d) // (before the map is made)
         if is3D != settings.settings.map3d { settings.settings.map3d = is3D }
-        map.away = page == .map ? .no : .page // (the map may be laid out before `MapPage` says so)
-        if !location.isAuthorized { map.forgetPlace() } // ("Allow Once" ran out, or it was taken away, while the app was closed)
+        // (until there is a `MapPage` to say so)
+        map.away = page == .map ? .no : .page
+        map.isCovered = page != .map
+        if !location.isAuthorized { map.forgetPlace(); NowKept.forget(); NearbyKept.forget() } // ("Allow Once" ran out, or it was taken away, while the app was closed)
     }
 
     /// Where searches and plans count as "here": the traveller's position, else the map's centre.
@@ -272,8 +274,8 @@ final class AppModel {
     @discardableResult
     func uncover() -> Bool {
         let hadPage = closeSearchPage()
-        let isCovered = hadPage || showSettings || showAR || showOnboarding || station3D != nil || pisteMap != nil || tripSheet != nil
-        (showSettings, showAR, station3D, pisteMap, tripSheet, mapMenu) = (false, false, nil, nil, nil, .closed)
+        let isCovered = hadPage || showSettings || showAR || showOnboarding || showMapLayers || station3D != nil || pisteMap != nil || tripSheet != nil
+        (showSettings, showAR, showMapLayers, station3D, pisteMap, tripSheet) = (false, false, false, nil, nil, nil)
         menu.close()
         if showOnboarding { endTour() }
         return isCovered

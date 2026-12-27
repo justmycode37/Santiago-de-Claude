@@ -19,7 +19,6 @@ struct MapPage: View {
     var body: some View {
         MapCanvas(map: app.map, isBehind: app.isBehind(.map))
             .ignoresSafeArea()
-            .background { MapTraveller() }
             .overlay {
                 VStack(spacing: 0) {
                     EdgeBlur(edge: .top, span: EdgeReach.top(safe: screen.top), isPhoto: app.map.style == .satellite)
@@ -29,18 +28,14 @@ struct MapPage: View {
                 }
                 .ignoresSafeArea()
             }
-            .overlay { MapCredits(map: app.map, isBehind: app.isBehind(.map)).ignoresSafeArea() } // (over the soft edge: it stands in it)
             .onGeometryChange(for: Screen.self) {
                 Screen(height: $0.size.height + $0.safeAreaInsets.top + $0.safeAreaInsets.bottom, top: $0.safeAreaInsets.top,
                        leading: $0.safeAreaInsets.leading, trailing: $0.safeAreaInsets.trailing)
             } action: { screen = $0 }
             .onChange(of: insets, initial: true) { _, now in if let now { app.map.insets = now } }
-            .onChange(of: app.sheetIsUp(search) ? app.sheetHeight : 0, initial: true) { _, now in app.map.covered = now } // (a sheet that has gone leaves its height behind)
+            .onChange(of: app.sheetHeight, initial: true) { _, now in app.map.covered = now }
             .onChange(of: isCovered, initial: true) { _, now in app.map.isCovered = now }
             .onChange(of: away, initial: true) { _, now in app.map.away = now }
-            .onChange(of: app.locationNeeds, initial: true) { _, needs in app.location.want(needs, for: "app") }
-            // (not at first: after a fall the map begins flat although 3D is on, `MapModel.startAgain`)
-            .onChange(of: app.settings.settings.map3d) { _, on in app.map.in3D = on && MapModel.has3D }
             .onChange(of: app.map.in3D) { _, on in if MapModel.has3D { app.settings.settings.map3d = on } }
             .onChange(of: app.settings.settings.twoFingerTurn, initial: true) { _, on in app.map.turns = on }
             // (not on the way: a trip goes through one tunnel after the other)
@@ -48,8 +43,8 @@ struct MapPage: View {
             .onAppear(perform: addLayers)
     }
 
-    /// What the sheet, or the strip and the tabs, and the top of the screen cover, with room for the map's credit on the sheet's edge.
-    /// Pulled all the way up the sheet hides the map: it stays as it was.
+    /// What the sheet, or the strip and the tabs, and the top of the screen cover, with room above for the map's credit. Pulled all the way up the
+    /// sheet hides the map: it stays as it was.
     private var insets: UIEdgeInsets? {
         guard screen.height > 0 else { return nil }
         let foot = app.sheetIsUp(search) ? min(app.sheetHeight, screen.height * 0.52) : ShellSize.tabs + ShellSize.gap + app.stripHeight
@@ -69,29 +64,18 @@ struct MapPage: View {
 
     private func addLayers() {
         guard app.map.layers.isEmpty else { return }
-        search.attach(app)
-        search.use(places)
-        search.openLine = { [live, app] line in
-            live.show(line: line)
-            app.open(.line)
-        }
         if let stops = app.stops as? StopStore { app.map.add(StopsMapLayer(app: app, store: stops)) }
         outdoors.addLayers(app)
         app.map.add(JourneyMapLayer(app: app, tracking: tracking))
         app.map.add(PlacesMapLayer(app: app, places: places, events: events))
         app.map.add(VehicleLayer(source: live))
         app.map.add(SearchPinsLayer(store: search, map: app.map))
-        Task { [live, stops = app.stops as? StopStore] in
-            async let index = stops?.load()
-            async let tunnels = RailTunnels.load()
-            await live.know(index, tunnels)
-        }
     }
 }
 
-/// Hands on to the map where the traveller is and faces. It listens: the compass and the GPS speak many times a second, and no view is made
-/// again for them.
-private struct MapTraveller: View {
+/// Hands on to the map where the traveller is and faces, whether it has been made yet or not, and asks for what is needed of that. It listens: the compass and
+/// the GPS speak many times a second, and no view is made again for them.
+struct MapTraveller: View {
     @Environment(AppModel.self) private var app
     @Environment(\.scenePhase) private var phase
 
@@ -109,8 +93,11 @@ private struct MapTraveller: View {
             .onChange(of: phase) { _, now in if now == .active { hand(app.location.location) } }
             .onChange(of: app.location.isAuthorized, initial: true) { _, may in
                 app.map.showsUser = may
-                if !may, app.location.location == nil { app.map.forgetPlace() }
+                if !may, app.location.location == nil { app.map.forgetPlace(); NowKept.forget(); NearbyKept.forget() }
             }
+            .onChange(of: app.locationNeeds, initial: true) { _, needs in app.location.want(needs, for: "app") }
+            // (not at first: after a fall the map begins flat although 3D is on, `MapModel.startAgain`)
+            .onChange(of: app.settings.settings.map3d) { _, on in app.map.in3D = on && MapModel.has3D }
     }
 }
 
@@ -122,13 +109,4 @@ struct MapCanvas: UIViewRepresentable {
 
     func makeUIView(context: Context) -> MapCanvasView { map.hostView().view }
     func updateUIView(_ view: MapCanvasView, context: Context) { view.isBehind = isBehind }
-}
-
-/// Who the map is from, in SwiftUI: a layer of its own, as large as the map.
-private struct MapCredits: UIViewRepresentable {
-    let map: MapModel
-    let isBehind: Bool
-
-    func makeUIView(context: Context) -> MapCreditBoard { MapCreditBoard(map.hostView().view.credit) }
-    func updateUIView(_ view: MapCreditBoard, context: Context) { view.isBehind = isBehind }
 }

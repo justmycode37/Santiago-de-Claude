@@ -125,6 +125,7 @@ final class SearchStore {
             PlaceImages.forget()
             ExploreGallery.shared.forget()
             NowKept.forget()
+            NearbyKept.forget()
             OutsideMemory.clear()
         }
         saved.roleNames = { [.home: AppText.string("Home"), .work: AppText.string("Work")] }

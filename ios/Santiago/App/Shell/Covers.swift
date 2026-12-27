@@ -68,6 +68,8 @@ private struct Covers: ViewModifier {
     var isOnPage = true
     let gone: () -> Void
     @Environment(AppModel.self) private var app
+    @Environment(Addons.self) private var addons
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(SearchStore.self) private var search
     @Environment(Outdoors.self) private var outdoors
 
@@ -80,6 +82,10 @@ private struct Covers: ViewModifier {
                 if app.wantsOnboarding { startTour() }
                 gone()
             }) { SettingsScreen() }
+            .sheet(isPresented: $app.showMapLayers.only(isOn), onDismiss: {
+                outdoors.openNextMap()
+                gone()
+            }) { MapLayersSheet { MapLayersSheet.height(app: app, addons: addons, outdoors: outdoors, size: typeSize) } }
             .sheet(item: Bindable(search).page.only(isOn), onDismiss: gone) { SearchPageScreen(page: $0) }
             .fullScreenCover(isPresented: $app.showAR.only(isOn), onDismiss: gone) { ARScreen() }
             .fullScreenCover(item: $app.station3D.only(isOn), onDismiss: gone) { r in
@@ -118,7 +124,7 @@ extension Binding {
 extension AppModel {
     /// Something lies over the whole app, or is asked for: each thing that `Covers` presents.
     func hasCover(_ search: SearchStore) -> Bool {
-        showSettings || showAR || station3D != nil || showOnboarding || wantsOnboarding || tripSheet != nil || pisteMap != nil || search.page != nil
+        showSettings || showAR || station3D != nil || showOnboarding || wantsOnboarding || tripSheet != nil || showMapLayers || pisteMap != nil || search.page != nil
     }
 
     /// The page itself is on show: nothing opened from it, no search and no cover over it. Only then it asks for anything, and only then your

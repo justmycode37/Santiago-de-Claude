@@ -22,7 +22,12 @@ Not another maps app and not another timetable form: the app **answers first**. 
 - **The edges of the screen are soft**, subtly, and only behind what always stands there: under the clock and behind the tabs what scrolls gets a little blurred and sinks
   into the page's colour, line by line. At the lower edge of the round buttons and above the strip everything is sharp. On
   what scrolls it is the system's own soft scroll edge (`softEdges()`), by the height of what is in the `safeAreaBar`s; it needs something in them, so room kept free is a
-  `BarRoom`, never `Color.clear`. Over the map, where nothing scrolls, `EdgeBlur` draws the same, shorter still (`EdgeReach`).
+  `BarRoom`, never `Color.clear`. At the foot of Now, Explore and what is opened from them that lets large words through among the tabs, only paler: there it is `EdgeBlur` too
+  (`blurredFoot`), a strong blur, full from the strip's lower edge on, with less of the page's colour over photos (`EdgeReach.overPhotos`), so that they keep theirs.
+  An opened screen with buttons at its foot gives them to `footBar`, not to a `safeAreaBar`: there the same one blur begins behind the buttons, between them and what scrolls.
+  Over the map, where nothing scrolls, `EdgeBlur` draws the same, shorter still (`EdgeReach`),
+  with a little grain under the colour, so that the few shades between the map and the page make no bands. In a card over the map nothing of what scrolls is seen behind the head,
+  nor behind "Show full journey" at the foot (`cardEdges`): large words would stand in others there. It ends within the head's own lower edge.
   Over the aerial photos a pale colour would be a fog: there the photo itself goes on to the end of the screen, a little blurred and darker (`HeldBlur` held at a small radius, and black over it),
   and what stands on it, the clock too, is white (`OnPhoto`, `WhiteClock`); with Increase Contrast or Reduce Transparency it is the page's solid colour as elsewhere. At the start of a list nothing is to be seen
   of it, nor at its end. The strip is glass with some of the page's colour in it, so that its words stay readable over a badge.
@@ -50,9 +55,9 @@ from every page, as their list is one with it.
 
 ## Map
 
-The map as it is, 3D included, all the way to the edges, with nothing on it but the round buttons, the strip and the tabs. **Where to? from the map** is the same search;
-places and ways are shown on the map with the sheet (trip card at the top, connections below), as today. The map's own buttons
-are the web app's: ••• with events and places, add-ons, settings and views (normal, satellite), where I am under it, then north while the map is turned (design.md).
+The map as it is, 3D included, all the way to the edges, with nothing on it but the two round buttons, the strip and the tabs. **Where to? from the map** is the same search;
+places and ways are shown on the map with the sheet (trip card at the top, connections below), as today. Views (normal, satellite, 3D), events and places on the map
+and the piste map: a small sheet behind the **layers button** under the location button.
 
 ## Explore
 
@@ -86,6 +91,8 @@ Right to left everything is mirrored, the swipe too.
 
 - `AppPage` (now, map, explore) in `AppModel.page`; `App/Shell/`: `RootView`, `PageTabs`, `Strip`, `SideMenu`. The pages are `Now/NowPage.swift`, `Map/MapPage.swift`,
   `Explore/ExplorePage.swift`; each stays alive while another is on show, and the map rests while it is covered.
+- **At the start only the page the app opens on is made.** The map follows behind it at once ([map-3d.md](map-3d.md), "Before the map is opened"), Explore some seconds later, once nobody drags or types (`MadeAhead`); who opens one before, also by a link, a widget or a notification,
+  has it made then. What the app needs without its map is not in `MapPage`: the position and what is asked of it (`MapTraveller`), the stops and tunnels a followed trip knows. The side menu is made when it is first opened.
 - Now and Explore have a `NavigationStack` of their own (`app.paths[.now]`), the map's is the sheet's. `app.open(_:)` is still the only way to open something: a route that needs the
   map (`SheetRoute.needsMap`: a guide, a vehicle, slopes, a hike's way) goes to the Map page and its sheet, any other opens on the page that is on show.
 - The tabs are a bar of our own, not the system's `TabView`: its bar is a glass capsule with a word under each symbol, and it takes the pages that are not on show out of
@@ -95,5 +102,5 @@ Right to left everything is mirrored, the swipe too.
 - The search (`Strip`, `SearchPageView`) has its field at the foot, on the keyboard: it is where the strip was and where the thumb is.
 - The strip asks `StripContent` (search or trip) and knows nothing of tracking itself.
 - Scenes for pictures: `now`, `now-first`, `timetable` (and `-start`, `-journey`, `-none`), `map`, `explore`, `side-menu`, `side-menu:0.5` (half way),
-  `side-menu-map`, `search-from:explore/Bern`, `strip-trip`, `strip-trip:map`, `map-menu` and `map-menu:views`, `stations`, `notices` and `notices:map` (both kinds at once); `menu-meter` measures the menu's frames. `dev.sh shot … --calm` has
+  `side-menu-map`, `search-from:explore/Bern`, `strip-trip`, `strip-trip:map`, `map-layers`, `stations`, `notices` and `notices:map` (both kinds at once); `menu-meter` measures the menu's frames. `dev.sh shot … --calm` has
   Reduce Motion and Reduce Transparency on, `-- -santiago.width 375` is as narrow as the smallest iPhone.

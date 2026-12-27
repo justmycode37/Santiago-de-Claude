@@ -6,7 +6,7 @@ from scipy.spatial import cKDTree
 import swiss_mesh
 
 # Metres along the way and across it at which the land is looked at.
-ALONG, ACROSS = 4.0, np.arange(-18, 18.1, 0.5)
+ALONG, ACROSS = 4.0, np.arange(-24, 24.1, 0.5)
 
 
 def chains(net):
@@ -41,7 +41,7 @@ def along(q, s):
     return np.stack([np.interp(s, r, q[:, c]) for c in range(3)], -1)
 
 
-def sections(some, wide, high, cache, name):
+def sections(some, wide, high, cache, name, outwards):
     """Every `ALONG` metres of each line: its place, what is to its right, and what the land has there."""
     out, asked = [], []
     for sort, q, ids in some:
@@ -50,7 +50,7 @@ def sections(some, wide, high, cache, name):
         s = np.linspace(0, long, max(2, int(round(long / ALONG)) + 1))
         p, d = along(q, s), along(q, np.minimum(long, s + 3))[:, :2] - along(q, np.maximum(0, s - 3))[:, :2]
         d /= np.maximum(1e-9, np.hypot(*d.T))[:, None]
-        g = dict(sort=sort, line=q, ids=ids, s=s, p=p, right=np.column_stack([d[:, 1], -d[:, 0]]), half=wide[sort] / 2, high=high[sort])
+        g = dict(sort=sort, line=q, ids=ids, s=s, p=p, right=np.column_stack([d[:, 1], -d[:, 0]]), half=wide[sort] / 2, high=high[sort], aside=outwards(ids[0]))
         out.append(g)
         asked.append((p[:, None, :2] + g["right"][:, None] * ACROSS[None, :, None]).reshape(-1, 2))
     h, at = swiss_mesh.kept(cache, "strip-" + name, np.concatenate(asked)).reshape(-1, len(ACROSS)), 0
@@ -67,7 +67,8 @@ def beside(all_):
     of = np.repeat(np.arange(len(all_)), [len(g["s"]) for g in all_])
     first = np.concatenate([[0], np.cumsum([len(g["s"]) for g in all_])])
     tree = cKDTree(p[:, :2])
-    for g in all_: g["low"], g["up"], g["gone"] = np.full(len(g["s"]), -g["half"]), np.full(len(g["s"]), g["half"]), np.zeros(len(g["s"]), bool)
+    # (the line itself is in it, too)
+    for g in all_: g["low"], g["up"], g["gone"] = np.full(len(g["s"]), min(g["aside"] - g["half"], -0.8)), np.full(len(g["s"]), max(g["aside"] + g["half"], 0.8)), np.zeros(len(g["s"]), bool)
     for g in all_: g["host"], g["also"] = [None] * len(g["s"]), [[] for _ in g["s"]]
     for i in sorted(range(len(all_)), key=lambda i: -all_[i]["s"][-1]):
         g = all_[i]
@@ -84,7 +85,8 @@ def beside(all_):
                 a, b = sorted((0, t))
                 over = g["land"][k][(ACROSS > a) & (ACROSS < b)]
                 if len(over) and np.nanmin(over) < 0.5 * g["high"]: continue
-                g["low"][k], g["up"][k] = min(g["low"][k], t - o["half"]), max(g["up"][k], t + o["half"])
+                middle = t + math.copysign(o["aside"], o["aside"] * float(o["right"][m] @ g["right"][k]))
+                g["low"][k], g["up"][k] = min(g["low"][k], middle - o["half"]), max(g["up"][k], middle + o["half"])
                 g["also"][k].append(t)
                 o["gone"][m], o["host"][m] = True, (i, k)
 
@@ -155,7 +157,7 @@ def calm(v, k=5):
 def strips(net, cache, wide, high):
     """The galleries: `sort`, `open` (1 left, 2 right), and for each section of its line the middle of the way (east, north, height), the left edge and the right one, the roof's height over the way at both. And all the
     lines they are of, with `free`: which sections are no tunnel, as they are a gallery or as the land is open."""
-    all_ = sections(chains(net), wide, high, cache, net.name)
+    all_ = sections(chains(net), wide, high, cache, net.name, net.outwards)
     for g in all_: g["strip"] = np.zeros(len(g["s"]), bool)
     beside(all_)
     out, words = [], collections.Counter()

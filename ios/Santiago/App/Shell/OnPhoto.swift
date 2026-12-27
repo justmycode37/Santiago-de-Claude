@@ -15,14 +15,8 @@ struct OnPhoto: ViewModifier {
         let isSolid = contrast == .increased || isOpaque, isOn = isTop ? app.isTopDark(isSolid: isSolid) : app.isOnPhoto && !isSolid
         content
             .environment(\.colorScheme, isOn ? .dark : scheme)
-            .environment(\.ownScheme, scheme)
             .animation(.smooth(duration: 0.3), value: isOn)
     }
-}
-
-extension EnvironmentValues {
-    /// Light or dark as the app is, for what has a ground of its own over the photos (`OnPhoto`).
-    @Entry var ownScheme: ColorScheme? = nil
 }
 
 /// The clock and the signs beside it in white over the aerial photos. SwiftUI has them only with the whole window's look, sheets and all; so
@@ -102,5 +96,5 @@ extension AppModel {
     func isTopDark(isSolid: Bool) -> Bool { isTopOnPhoto && !(isOnPhoto && isSolid) }
 }
 
-/// What lies under the clock on Explore: on the page itself, and on the card of a suggestion.
-struct PhotoTop { var page = false, card = false }
+/// What lies under the clock on Explore: on the page itself (starts true so a lazily mounted Explore never flashes a dark clock on its first frame), and on the card of a suggestion.
+struct PhotoTop { var page = true, card = false }

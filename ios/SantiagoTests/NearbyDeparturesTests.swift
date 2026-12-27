@@ -25,13 +25,29 @@ import XCTest
         }
         func answer() { waiting.forEach { $0.resume(returning: NearbyDeparturesTests.departures) }; waiting = [] }
     }
-    private nonisolated static let departures: [BoardDeparture] = {
+    /// The same with the engine's own answers, which are kept for the next start; the stops in `silent` have none, and those in `unknown` it does not know.
+    private actor Answers {
+        private var waiting: [CheckedContinuation<Void, Never>] = [], isHeld = false, silent: Set<String> = [], unknown: Set<String> = []
+        func hold(_ on: Bool) { isHeld = on }
+        func silence(_ ids: Set<String>) { silent = ids }
+        func forget(_ ids: Set<String>) { unknown = ids }
+        var count: Int { waiting.count }
+        func ask(_ id: String) async throws -> Kante_V1_DeparturesResponse {
+            if silent.contains(id) { throw URLError(.timedOut) }
+            if unknown.contains(id) { throw KanteError(reason: .refused, code: 5) }
+            if isHeld { await withCheckedContinuation { waiting.append($0) } }
+            return NearbyDeparturesTests.response
+        }
+        func answer() { waiting.forEach { $0.resume() }; waiting = [] }
+    }
+    private nonisolated static let response: Kante_V1_DeparturesResponse = {
         var d = Kante_V1_Departure(), res = Kante_V1_DeparturesResponse()
         (d.tripID, d.headsign, d.live, d.dep) = ("t", "Thun", true, UInt32(Fx.at(20)))
         d.line = Fx.s3
         res.departures = [d]
-        return DepartureBoard.board(res)
+        return res
     }()
+    private nonisolated static let departures = DepartureBoard.board(response)
 
     private var time = Date(kante: Fx.noon)
     private let stops = Stops(), boards = Boards()
@@ -65,6 +81,17 @@ import XCTest
         await boards.answer()
         await refresh.value
         XCTAssertEqual(shown(m), "live")
+    }
+
+    /// Lifts and small stops: there is nothing to try again.
+    func testAStopTheEngineDoesNotKnowHasNoDepartures() async {
+        let unknown = DepartureBoardLoader { _ in throw KanteError(reason: .refused, code: 5) }, down = DepartureBoardLoader { _ in throw KanteError(reason: .down) }
+        for (boards, says) in [(unknown, "none"), (down, "unavailable")] {
+            let m = NearbyDepartures(now: { [unowned self] in time }, boards: boards)
+            await m.refresh(near: bern, directory: stops)
+            XCTAssertEqual(shown(m), says)
+            XCTAssertEqual(m.stops.first?.failed, says == "unavailable")
+        }
     }
 
     func testWithoutAnAnswerTheLastBoardStaysWithItsTime() async {
@@ -314,5 +341,161 @@ import XCTest
         time += 300
         let old = await isDrawnAgain(m) { await m.refresh(near: bern, directory: stops, force: true) }
         XCTAssertTrue(old, "it was shown with its age")
+    }
+
+    private func keeping(_ d: UserDefaults, _ answers: Answers) -> NearbyDepartures {
+        let m = NearbyDepartures(now: { [unowned self] in time }, defaults: d, boards: DepartureBoardLoader { [answers] in try await answers.ask($0.station) })
+        m.mayKeep = { true }
+        return m
+    }
+    private func emptyDefaults() throws -> UserDefaults {
+        let name = "nearby-kept-\(UUID().uuidString)", d = try XCTUnwrap(UserDefaults(suiteName: name))
+        addTeardownBlock { d.removePersistentDomain(forName: name) }
+        return d
+    }
+
+    /// The history is cleared while an answer is on its way, and the page takes note of it at once: what the answer says of where you are is not kept all the same.
+    func testWhatIsDeletedDuringARefreshStaysDeleted() async throws {
+        let d = try emptyDefaults(), answers = Answers(), before = keeping(d, answers), app = AppModel(kante: KanteClient(baseURL: nil))
+        await before.refresh(near: bern, directory: stops)
+        await before.saving?.value
+        XCTAssertEqual(NearbyKept.read(d)?.entries.map(\.id), ["a"])
+        // the next start: those of the last time are there while the new ones are asked for
+        let m = keeping(d, answers)
+        m.showKept()
+        let window = UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first))
+        window.rootViewController = UIHostingController(rootView: ScrollView { NearbyDeparturesView(model: m, finder: HereFinder(), isOnShow: false) }
+            .environment(app).environment(app.journeys).environment(SearchStore()))
+        window.isHidden = false
+        defer { window.isHidden = true }
+        window.layoutIfNeeded()
+        await answers.hold(true)
+        let refresh = Task { await m.refresh(near: bern, directory: stops, force: true) }
+        while await answers.count == 0 { await Task.yield() }
+        XCTAssertNotNil(m.board(m.stops[0]))
+        NearbyKept.forget(d)
+        for _ in 0..<250 where m.board(m.stops[0]) != nil { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertNil(m.board(m.stops[0]), "the page has let go of it")
+        await answers.answer()
+        await refresh.value
+        m.keep()
+        await m.saving?.value
+        XCTAssertEqual(shown(m), "live")
+        XCTAssertNil(NearbyKept.read(d), "it was asked for before")
+        await answers.hold(false)
+        await m.refresh(near: bern, directory: stops, force: true)
+        m.keep()
+        await m.saving?.value
+        XCTAssertNotNil(NearbyKept.read(d), "what is asked for from then on is kept again")
+    }
+
+    /// One time stands for all that is kept: a stop that did not answer any more is not kept as if it had.
+    func testAStopWithoutAnAnswerIsNotKeptAsNew() async throws {
+        let d = try emptyDefaults(), answers = Answers(), m = keeping(d, answers), first = time.timeIntervalSince1970
+        stops.names = ["a", "b"]
+        await m.refresh(near: bern, directory: stops)
+        await m.saving?.value
+        XCTAssertEqual(NearbyKept.read(d)?.entries.map(\.id), ["a", "b"])
+        // the second time without the first stop, the third without any: what there was stays, with its time
+        for silent in [Set(["a"]), ["a", "b"]] {
+            await answers.silence(silent)
+            time += 60
+            await m.refresh(near: bern, directory: stops, force: true)
+            m.keep()
+            await m.saving?.value
+            XCTAssertEqual(NearbyKept.read(d)?.entries.map(\.id), ["b"])
+            XCTAssertEqual(NearbyKept.read(d)?.at, first + 60)
+        }
+    }
+
+    /// It had departures the last time, and the engine does not know it any more: they go from the page, and do not come back with the next start.
+    func testWhatWasKeptOfAStopTheEngineDoesNotKnowDoesNotComeBack() async throws {
+        for (names, left) in [(["a"], []), (["a", "b"], ["b"])] {
+            let d = try emptyDefaults(), answers = Answers(), before = keeping(d, answers)
+            stops.names = names
+            await before.refresh(near: bern, directory: stops)
+            await before.saving?.value
+            XCTAssertEqual(NearbyKept.read(d)?.entries.map(\.id), names)
+            await answers.forget(["a"])
+            let m = keeping(d, answers)
+            m.showKept()
+            XCTAssertEqual(shown(m), "old")
+            await m.refresh(near: bern, directory: stops)
+            XCTAssertEqual(shown(m), "none")
+            XCTAssertEqual(m.stops.first?.failed, false)
+            await m.saving?.value
+            XCTAssertEqual(NearbyKept.read(d)?.entries.map(\.id) ?? [], left)
+            let next = keeping(d, answers)
+            next.showKept()
+            XCTAssertEqual(next.stops.map(\.id), left)
+        }
+    }
+
+    /// Not at every answer, twice a minute: the first, and the last as the page is left.
+    func testItIsKeptAsThePageIsLeft() async throws {
+        let d = try emptyDefaults(), answers = Answers(), m = keeping(d, answers), first = time.timeIntervalSince1970, l = location()
+        await m.refresh(near: bern, directory: stops)
+        await m.saving?.value
+        XCTAssertEqual(NearbyKept.read(d)?.at, first)
+        time += 30
+        await m.refresh(near: bern, directory: stops, force: true)
+        await m.saving?.value
+        XCTAssertEqual(NearbyKept.read(d)?.at, first, "it is on show")
+        let page = Task { await m.run(HereFinder(), l, directory: { [stops] in stops }) }
+        page.cancel()
+        await page.value
+        await m.saving?.value
+        XCTAssertEqual(NearbyKept.read(d)?.at, first + 30)
+    }
+
+    func testWhatWasKeptIsNeverSaidToBeFromHereAndGoesWithThePlace() throws {
+        let name = "nearby-kept-\(UUID().uuidString)", d = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { d.removePersistentDomain(forName: name) }
+        let base = time.timeIntervalSince1970
+        var q = Kante_V1_Quay()
+        (q.id, q.label, q.sectors, q.precision) = ("q7", "7", "A", .edge)
+        var dep = Kante_V1_Departure()
+        (dep.tripID, dep.headsign, dep.live, dep.dep, dep.quayID) = ("t1", "Thun", true, UInt32(base + 300), "q7")
+        dep.line = Fx.s3
+        var res = Kante_V1_DeparturesResponse()
+        (res.quays, res.departures) = ([q], [dep])
+        let packed = try XCTUnwrap(NearbyKept.pack(res, now: base))
+        let snap = NearbyKept(isRough: false, at: base, entries: [
+            .init(id: "8507000", name: "Bern", lat: bern.latitude, lon: bern.longitude, board: packed)
+        ])
+        d.set(try JSONEncoder().encode(snap), forKey: NearbyKept.key)
+
+        // 1) Reject when a known fix is further than NowShown.farM (e.g. Zürich).
+        let zurich = CLLocationCoordinate2D(latitude: 47.3779, longitude: 8.5403)
+        let distant = NearbyDepartures(now: { [unowned self] in time }, defaults: d, ask: { _ in [] })
+        distant.showKept(here: LatLon(zurich))
+        XCTAssertTrue(distant.stops.isEmpty && distant.phase == .loading)
+
+        // 2) Without a fix: keeps platform "7A", hides stale distance and "From here" heading.
+        let m = NearbyDepartures(now: { [unowned self] in time }, defaults: d, ask: { _ in [] })
+        m.showKept()
+        XCTAssertEqual(m.phase, .shown)
+        XCTAssertTrue(m.isShowingKept)
+        XCTAssertFalse(m.showsDistance, "must not show old distance without a live fix")
+        XCTAssertFalse(m.showsHereHeading(hasFix: false), "must not say 'From here' without a live fix")
+        XCTAssertEqual(m.board(m.stops[0])?.departures.first?.platform, "7A")
+
+        // 3) Clear kept stops when place becomes missing.
+        m.validateKept(place: .missing, goodFix: nil)
+        XCTAssertTrue(m.stops.isEmpty && m.phase == .loading && !m.isShowingKept)
+
+        // 4) Clear kept stops when a distant fix arrives.
+        m.showKept()
+        XCTAssertEqual(m.stops.count, 1)
+        m.validateKept(place: .exact, goodFix: CLLocation(latitude: zurich.latitude, longitude: zurich.longitude))
+        XCTAssertTrue(m.stops.isEmpty && m.phase == .loading)
+
+        // 5) Clear kept stops immediately when NearbyKept.forget runs.
+        m.showKept()
+        XCTAssertEqual(m.stops.count, 1)
+        NearbyKept.forget(d)
+        XCTAssertEqual(m.timesDeleted, 1)
+        m.dropKept()
+        XCTAssertTrue(m.stops.isEmpty && m.phase == .loading && !m.isShowingKept)
     }
 }

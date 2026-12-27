@@ -10,16 +10,20 @@ struct EdgeBlur: View {
     /// Over the aerial photos the photo itself goes on to the edge of the screen, softer and darker, for the white clock and signs on it
     /// (`OnPhoto`).
     var isPhoto = false
+    /// How much of the page's colour lies over the blur at the edge of the screen.
+    var tint = EdgeReach.colour
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceTransparency) private var isOpaque
+    @Environment(\.displayScale) private var scale
 
     var body: some View {
         let isPhoto = isPhoto && !isOpaque && contrast != .increased
         ZStack {
             if !isOpaque { Backdrop(edge: edge, span: span, isDark: scheme == .dark, isPhoto: isPhoto) }
+            grain(isPhoto ? EdgeReach.shade : isOpaque ? 1 : tint, isWhite: isPhoto || scheme == .dark)
             colour(.black, EdgeReach.shade).opacity(isPhoto ? 1 : 0)
-            colour(Palette.sheet, isOpaque ? 1 : EdgeReach.colour).opacity(isPhoto ? 0 : 1)
+            colour(Palette.sheet, isOpaque ? 1 : tint).opacity(isPhoto ? 0 : 1)
         }
         .frame(height: span.end)
         .animation(.smooth(duration: 0.3), value: isPhoto)
@@ -32,8 +36,18 @@ struct EdgeBlur: View {
                        startPoint: edge == .top ? .bottom : .top, endPoint: edge == .top ? .top : .bottom)
     }
 
-    /// From the inner end to the edge of the screen.
-    fileprivate static let places: [CGFloat] = (0...12).map { CGFloat($0) / 12 }
+    /// (under the colour: what lies over it rounds its slow change here up and there down, `EdgeReach.grain`)
+    @ViewBuilder private func grain(_ most: CGFloat, isWhite: Bool) -> some View {
+        let made = span.inSteps
+        if let image = EdgeGrain.image(.init(edge: edge, span: made, most: most, isWhite: isWhite, scale: scale)) {
+            // (from the edge of the screen inwards; what is over lies at the inner end, where there is next to none)
+            Image(decorative: image, scale: scale).resizable(resizingMode: .tile).frame(height: made.end)
+                .frame(height: span.end, alignment: edge == .top ? .top : .bottom).clipped()
+        }
+    }
+
+    /// From the inner end to the edge of the screen, so close that the bends of the curve are none for the eye.
+    fileprivate static let places: [CGFloat] = (0...32).map { CGFloat($0) / 32 }
 
     private struct Backdrop: UIViewRepresentable {
         let edge: VerticalEdge
@@ -88,6 +102,44 @@ struct BarRoom: View {
     let height: CGFloat
     var body: some View {
         Text(verbatim: "·").foregroundStyle(.clear).frame(maxWidth: .infinity).frame(height: height).allowsHitTesting(false).accessibilityHidden(true)
+    }
+}
+
+/// The pictures of `EdgeReach.grain`, each made once: for the edge at the top one, for the one at the foot one for each step of its height.
+private enum EdgeGrain {
+    nonisolated struct Kind: Hashable {
+        let edge: VerticalEdge
+        let span: EdgeReach.Span
+        let most: CGFloat
+        let isWhite: Bool
+        let scale: CGFloat
+    }
+
+    private static var made = Limited<Kind, CGImage>(24)
+    /// In pixels: beside each other nobody sees it begin again.
+    private static let width = 256
+
+    static func image(_ kind: Kind) -> CGImage? {
+        if let image = made[kind] { return image }
+        let height = Int((kind.span.end * kind.scale).rounded())
+        guard height > 0 else { return nil }
+        var random = SystemRandomNumberGenerator()
+        let grain = EdgeReach.grain(kind.span, most: kind.most, width: width, height: height, using: &random)
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        for y in 0..<height {
+            let from = (kind.edge == .top ? y : height - 1 - y) * width
+            for x in 0..<width {
+                let a = grain[from + x], at = (y * width + x) * 4
+                if kind.isWhite { (pixels[at], pixels[at + 1], pixels[at + 2]) = (a, a, a) }
+                pixels[at + 3] = a
+            }
+        }
+        guard let data = CGDataProvider(data: Data(pixels) as CFData), let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let image = CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4, space: space,
+                                  bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue), provider: data, decode: nil,
+                                  shouldInterpolate: false, intent: .defaultIntent) else { return nil }
+        made[kind] = image
+        return image
     }
 }
 

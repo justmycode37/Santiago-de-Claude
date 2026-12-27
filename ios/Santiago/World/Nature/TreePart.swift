@@ -112,9 +112,9 @@ final class TreePart: WorldPart {
                 if let blob { put(key, blob, gpu) } else { nothing.insert(key) }
             }
             // (the same source as the ground's: what one of them has loaded is on the disk for the other)
-            map = feed.add(VectorSource(name: "base")) { [weak self] key, blob in
+            map = feed.add(VectorSource(name: "base")) { [weak self, weak feed] key, blob in
                 guard let blob else { self?.houses[key] = TreeHouses(); return }
-                Task { let h = await Self.outlines(blob, key); self?.houses[key] = h; feed.arrived() }
+                Task { let h = await Self.outlines(blob, key); self?.houses[key] = h; feed?.arrived() }
             }
         }
         draws.removeAll(keepingCapacity: true)

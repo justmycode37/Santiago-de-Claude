@@ -42,8 +42,8 @@ struct JourneyDetailScreen: View {
                     }
                 }
                 .sceneScroll()
-                .softEdges()
-                .safeAreaBar(edge: .bottom, spacing: 0) { bar(j, t) }
+                .cardEdges(foot: focus != nil)
+                .footBar { bar(j, t) }
                 .animation(.snappy(duration: 0.25), value: focus == nil)
                 .onChange(of: focus) { _, f in show(f, j, t) }
                 .task(id: "\(j.ridesKey)|\(store.isOnline)") { await store.loadFare(j) }
@@ -182,7 +182,7 @@ private struct JourneyHead: View {
 
     @Environment(JourneyStore.self) private var store
     @Environment(TrackingStore.self) private var tracking
-    @Environment(\.dynamicTypeSize) private var size
+    @Environment(ReminderCenter.self) private var reminders
 
     var body: some View {
         let head = timeline.head(context), stale = staleTimes
@@ -201,10 +201,8 @@ private struct JourneyHead: View {
             if timeline.rides.count > 1 || timeline.via != nil { JourneyChainView(chain: timeline.chain()).padding(.vertical, 2) }
             if timeline.hasEnded(now: context.now, context.span) { QuietLine(text: Text("This journey has ended"), symbol: "checkmark.circle") }
             else {
-                HStack(alignment: .center, spacing: 8) {
-                    first(timeline.firstAction(context))
-                    LeaveBell(timeline: timeline, now: context.now)
-                }
+                let bell = LeaveBell(timeline: timeline, now: context.now)
+                FirstActionRow(action: timeline.firstAction(context), hasBell: bell.isOffered(by: reminders, tracking)) { bell }
             }
             if let stale { QuietLine(text: Text(line: stale.text), symbol: stale.isOffline ? "wifi.slash" : "clock.arrow.circlepath") }
             if shared != nil, store.sharedBySender != nil { QuietLine(text: Text(verbatim: JourneyTimeline.senderNote), symbol: "info.circle") }
@@ -223,25 +221,6 @@ private struct JourneyHead: View {
     }
     private var isCancelled: Bool { timeline.isCancelled(context) }
     private func summary(_ s: String) -> some View { Text(line: s).font(.subheadline).foregroundStyle(.secondary) }
-
-    /// "Leave in 5 min +3 min" and "Platform 7" at the other end; red only where it is late or cannot be made.
-    @ViewBuilder private func first(_ a: FirstAction) -> some View {
-        if !a.text.isEmpty || a.platform?.label.isEmpty == false {
-            let layout = size.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
-            layout {
-                if !a.text.isEmpty {
-                    Text("\(a.text)\(a.stop.map { " \($0)" } ?? "")")
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(a.state == .cancelled || a.state == .lost ? AnyShapeStyle(Palette.alert) : a.state == .gone ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                DelayText(minutes: a.late)
-                if !size.isAccessibilitySize { Spacer(minLength: 4) }
-                if let p = a.platform { PlatformSign(platform: p, full: true) }
-            }
-            .accessibilityElement(children: .combine)
-        }
-    }
 }
 
 // MARK: - The bar at the bottom
@@ -327,6 +306,7 @@ private struct JourneyActions: View {
         Button { focus = nil } label: { Text("Show full journey").font(.subheadline.weight(.semibold)).padding(.horizontal, 6).padding(.vertical, 4) }
             .buttonStyle(.feltGlass)
             .foregroundStyle(.primary)
+            .padding(.top, 8) // (the steps are gone before it: `cardEdges`)
             .transition(.opacity)
     }
 
