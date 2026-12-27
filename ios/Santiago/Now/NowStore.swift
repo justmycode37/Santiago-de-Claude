@@ -167,7 +167,7 @@ final class NowStore {
         // (what is asked for before the history is cleared is not kept, whenever its answer comes: `update` may have taken note of that by then)
         let turn = self.turn, deletions = deletions
         var open = Set(due.map(\.id))
-        await withTaskGroup(of: (String, Result<[NowOption], Error>).self) { group in
+        await withTaskGroup(of: NowAnswer<[NowOption]>.self) { group in
             for c in due {
                 (tried[c.id], turns[c.id]) = (t, turn)
                 let end = JourneyEnd(c.target.to.searchResult.appPlace)
@@ -176,15 +176,16 @@ final class NowStore {
                 group.addTask { [engine, shelter] in
                     do {
                         let r = try await trip.plan(engine, shelter: shelter()).result
-                        return (id, .success(((r?.list ?? []) + (r?.walk.map { [$0] } ?? [])).compactMap { NowOption(JourneyTimeline($0, destination: "")) }))
-                    } catch { return (id, .failure(error)) }
+                        return NowAnswer(id: id, result: .success(((r?.list ?? []) + (r?.walk.map { [$0] } ?? [])).compactMap { NowOption(JourneyTimeline($0, destination: "")) }))
+                    } catch { return NowAnswer(id: id, result: .failure(error)) }
                 }
             }
-            for await (id, answer) in group {
+            for await a in group {
+                let id = a.id
                 guard !Task.isCancelled, deletions == NowKept.deletions else { continue }
                 open.remove(id)
                 guard turns[id] == turn, let i = cards.firstIndex(where: { $0.id == id }) else { continue }
-                switch answer {
+                switch a.result {
                 case .success(let found):
                     (cards[i].options, cards[i].asked, cards[i].from, cards[i].retry) = (found, t, from, NowRetry())
                     if keeps { kept.answers[id] = .init(options: found, asked: t, from: from, to: .init(cards[i].target.to)) }
