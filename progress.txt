@@ -138,3 +138,10 @@ System-wide memory free percentage: 85%
 355228  71.8 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mds_stores
  95016   0.0 /System/Library/CoreServices/Spotlight.app/Contents/MacOS/Spotlight
  79204   0.3 /Users/runner/actions-runner/cached/bin/Runner.Worker
+== 01:04:30 WorldLoadTests
+total = 0.00M  used = 0.00M  free = 0.00M  (encrypted)
+{ 7.45 11.46 15.92 }
+System-wide memory free percentage: 85%
+306960  78.0 /Applications/Xcode_26.6.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swift-frontend
+228524  65.8 /Applications/Xcode_26.6.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swift-frontend
+227296  67.4 /Applications/Xcode_26.6.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swift-frontend
