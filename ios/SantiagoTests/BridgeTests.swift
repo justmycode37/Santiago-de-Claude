@@ -49,8 +49,8 @@ struct BridgeTests {
         return Data("SNBR".utf8) + Data(word(UInt32(version)) + word(UInt32(raw.count))) + (try (raw as NSData).compressed(using: .zlib) as Data)
     }
     static func index(_ pieces: [Piece], _ bodies: [Body] = []) throws -> BridgeIndex { BridgeIndex(try #require(BridgeFile(try file(pieces, bodies)))) }
-    static func mesh(_ i: BridgeIndex, isLong: Bool = true, swaps: Set<UInt32> = [], without: Set<UInt32> = [], ends: [LandmarkIndex.End] = [], isWhole: Bool = true, tunnels: TunnelIndex? = nil, off: Double = 0, _ land: @escaping (SIMD2<Double>) -> Double?) throws -> BridgeMesh {
-        BridgeMesh(i, BridgeIndex.key(middle, BridgeIndex.level), isLong: isLong, swaps: swaps, without: without, ends: Dictionary(uniqueKeysWithValues: ends.map { ($0.key!, $0) }), isWhole: isWhole, tunnels: tunnels, rough: { _, _ in off }) { x, y in land(SIMD2(x - frame.x, frame.y - y) / frame.metre) }
+    static func mesh(_ i: BridgeIndex, isLong: Bool = true, swaps: Set<UInt32> = [], without: Set<UInt32> = [], ends: [LandmarkIndex.End] = [], isWhole: Bool = true, tunnels: TunnelIndex? = nil, off: Double = 0, rough: ((SIMD2<Double>) -> Double)? = nil, _ land: @escaping (SIMD2<Double>) -> Double?) throws -> BridgeMesh {
+        BridgeMesh(i, BridgeIndex.key(middle, BridgeIndex.level), isLong: isLong, swaps: swaps, without: without, ends: Dictionary(uniqueKeysWithValues: ends.map { ($0.key!, $0) }), isWhole: isWhole, tunnels: tunnels, rough: { x, y in rough?(SIMD2(x - frame.x, frame.y - y) / frame.metre) ?? off }) { x, y in land(SIMD2(x - frame.x, frame.y - y) / frame.metre) }
     }
     /// Every corner in metres round `middle` and above the sea.
     static func corners(_ m: BridgeMesh) -> [(p: SIMD3<Double>, v: BridgeMesh.Vertex)] {
@@ -1600,6 +1600,18 @@ struct BridgeTests {
         for other in others {
             #expect(try last(other, off: 0.4, flat).allSatisfy { (78...79).contains($0) }, "\(other) is no mouth of this way")
         }
+    }
+
+    /// Up a bank a landmark's way goes on; but on coarser land a wall looks like one: it ends before a tile of that, also while only what is right behind it lies there.
+    @Test func aWayEndsBeforeCoarserLandThatGoesUp() throws {
+        let model = (0..<2).map { LandmarkIndex.End(piece: "00000001", end: $0, deck: SIMD2(12, 10), way: SIMD2(7, 7.6), rise: [-0.4, -0.4, -0.4, -0.4, -0.4]) }
+        let bank = { (p: SIMD2<Double>) -> Double in Self.valley(p) + max(0, abs(p.x) - 63) }
+        func far(_ rough: @escaping (SIMD2<Double>) -> Double) throws -> [Double] {
+            let laid = Self.layer(try Self.mesh(try Self.index([Self.across]), without: [1], ends: model, rough: rough, bank), .laid).map(\.p.x)
+            return [-(laid.min() ?? 0), laid.max() ?? 0]
+        }
+        #expect(try far { _ in 0.4 }.allSatisfy { $0 > 72 }, "up the bank it goes on")
+        #expect(try far { abs($0.x) > 68 ? 1.6 : 0.4 }.allSatisfy { (64...66.7).contains($0) }, "coarse from 68 m on")
     }
 
     /// Rails that cross a road at the end of a landmark's bridge do not lie in it: they go over into the land as rails do, however far that road takes.

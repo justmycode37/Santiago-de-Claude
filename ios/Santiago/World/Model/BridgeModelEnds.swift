@@ -33,7 +33,7 @@ nonisolated extension BridgeMesh {
             return false
         }
         // (before a tunnel tracks may lie in the land for longer: Hardturmviadukt, 25 m; rails in a road begin with the first metre that road can, on the deck's own: it is wider, so the land comes over it sooner, and its strip would lie on theirs up to where they went on)
-        let mouth = self.mouth(z: z, upTo: long + 2.5) { along($0).p }, isMouth = mouth ?? 3 < 3 || (ground(along(3).p) ?? z) > z + 1.5, far: Double = isMouth ? 30 : 8, middle = (whole / 2).rounded(.down)
+        let mouth = self.mouth(way, z: z, upTo: long + 2.5) { along($0).p }, isMouth = mouth ?? 3 < 3 || (ground(along(3).p) ?? z) > z + 1.5, far: Double = isMouth ? 30 : 8, middle = (whole / 2).rounded(.down)
         let from = way == .tram ? min(8, middle) : stride(from: min(far, middle), to: 0, by: -1).first { isUnder(-$0) } ?? 0
         layer = .laid
         defer { layer = .solid }
