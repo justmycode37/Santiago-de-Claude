@@ -58,7 +58,7 @@ nonisolated func look(_ index: BridgeIndex, _ tiles: Tiles, _ tunnels: TunnelInd
         var f = Found(kind: e.kind, at: frame.place(SIMD2(at.p.x, at.p.y)), id: p.id, end: e.end, gap: nil), near: Set<Int> = []
         for i in -1...1 { for j in -1...1 { near.formUnion(grid[SIMD2(Int((at.p.x / 16).rounded(.down)) + i, Int((at.p.y / 16).rounded(.down)) + j)] ?? []) } }
         // (its own: from a little before the end to 10 m behind it, as wide as it is and its pavements)
-        let own = near.map { faces[$0] }.filter { c in c.allSatisfy { let v = SIMD2($0.x - at.p.x, $0.y - at.p.y), s = simd_dot(v, o), x = simd_dot(v, right); return s > -4 && s < 11 && abs(x) < half + 4 && abs($0.z - at.p.z) < 14 } }
+        let own = near.map { faces[$0] }.filter { c in c.allSatisfy { let s = simd_dot(SIMD2($0.x - at.p.x, $0.y - at.p.y), o); return s > -4 && s < 11 && abs($0.z - at.p.z) < 14 } && c.contains { abs(simd_dot(SIMD2($0.x - at.p.x, $0.y - at.p.y), right)) < half + 1 } }
         guard !own.isEmpty else { continue }
         f.triangles = own.count
         for c in own {
