@@ -1,0 +1,50 @@
+name: 3D loading on Linux (try)
+# The land joined with the quays and the tunnels, compiled and tested without a Mac (throwaway, not for merging).
+on:
+  push:
+    branches: [ios3/3d-loading-live]
+    paths: ["linux-tunnels/**", "ios/**", ".github/workflows/linux.yml"]
+permissions:
+  contents: read
+concurrency:
+  group: 3d-loading-linux
+  cancel-in-progress: true
+jobs:
+  parse:
+    runs-on: ubuntu-latest
+    container: swift:6.2-noble
+    timeout-minutes: 10
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - run: |
+          find ios/Santiago ios/SantiagoTests -name '*.swift' | sort > all.txt; wc -l < all.txt
+          bad=0; while read -r f; do swiftc -frontend -parse -swift-version 6 "$f" > one.txt 2>&1 || { bad=1; grep error: one.txt; }; done < all.txt; exit $bad
+  test:
+    strategy: { fail-fast: false, matrix: { part: ['TunnelTests/[a-m]', 'TunnelTests/n', 'TunnelTests/[o-s]', 'TunnelTests/theE|TunnelTests/theL', 'TunnelTests/t(h[^e]|he[^EL]|[^h])|TunnelTests/[u-z]', 'ShoreTests|LandCutTests|EdgeTests|PaceTests'] } }
+    runs-on: ubuntu-latest
+    container: swift:6.2-noble
+    timeout-minutes: 25
+    defaults: { run: { shell: bash, working-directory: linux-tunnels } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - run: apt-get update -qq && apt-get install -yqq zlib1g-dev python3 >/dev/null; python3 prepare.py
+      - run: set -o pipefail; swift build --build-tests 2>&1 | grep -E "error|Build|Compiling" | grep -v "^\[" | sort -u | tail -60
+      - run: |
+          set -o pipefail; swift test --skip-build --filter '${{ matrix.part }}' 2>&1 | sed -E 's/LandMesh\(low: .*$/MESH/' | cut -c1-420 | grep -aE "✘|↳|✔ Test [a-z]|Test run|error" | tail -120
+  before:
+    # The new test has to fail without what it is for.
+    strategy: { fail-fast: false, matrix: { without: [block, place, check] } }
+    runs-on: ubuntu-latest
+    container: swift:6.2-noble
+    timeout-minutes: 25
+    defaults: { run: { shell: bash, working-directory: linux-tunnels } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - run: apt-get update -qq && apt-get install -yqq zlib1g-dev python3 >/dev/null; python3 prepare.py; python3 without.py ${{ matrix.without }}
+      - run: set -o pipefail; swift build --build-tests 2>&1 | grep -E "error|Build|Compiling" | grep -v "^\[" | sort -u | tail -40
+      - run: |
+          swift test --skip-build --filter 'aKeptTileKnowsItsQuays|onlyAQuaysFaceIsMasonry' > all.txt 2>&1; echo "ended with $?"; cut -c1-420 all.txt | grep -aE "✘|↳|✔ Test [a-z]|Test run|error" | head -30; grep -qa "✘" all.txt

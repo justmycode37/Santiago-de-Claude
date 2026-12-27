@@ -3,7 +3,8 @@ import Foundation
 
 // "Looks like you're on the 12 to Bern" (src/app/pill.ts `checkRide`, docs/journeys.md "Another vehicle than planned"): while a
 // journey is followed, the fixes are matched against its own rides and against the trips around the traveller. On another one for
-// sure, the way on from it is planned, and offered where it makes sense. The state only: `TrackingStore` asks the engine.
+// sure, the way on from it is planned, and offered where it makes sense. Another vehicle of the planned line, with the same stops, is not
+// asked about: the ride goes by its times at once. The state only: `TrackingStore` asks the engine.
 
 nonisolated struct RideWatch: Sendable {
     /// The vehicles to ask for.
@@ -13,7 +14,8 @@ nonisolated struct RideWatch: Sendable {
     /// A trip the way on from is to be planned.
     struct Proposal: Sendable { var trip: Kante_V1_Trip; var at: Double; var match: RideMatch
         var key: String { trip.tripKey } }
-    enum Want: Sendable { case look(Look), plan(Proposal) }
+    /// `ride`: they are on the proposal's trip in place of the vehicle planned for ride `n`. `plansOn`: the way on from it is to be planned as well.
+    enum Want: Sendable { case look(Look), plan(Proposal), ride(n: Int, Proposal, plansOn: Bool) }
     struct Offer: Sendable {
         var proposal: Proposal
         var journey: Journey
@@ -34,6 +36,8 @@ nonisolated struct RideWatch: Sendable {
     private var seen: RideDetect.Seen?
     private var named: (key: String, at: Double)?
     private var dismissed: Set<String> = [], failed: [String: Double] = [:]
+    /// The vehicle the journey goes by in place of the planned one, and what is said of it.
+    private(set) var taken: (key: String, title: String)?
 
     private var near: [RideCandidate] = [], trips: [String: NearTrip] = [:]
     private var isLooking = false, nextLook = 0.0, idle = 0.0, hit = false, crowded = false, hasLooked = false
@@ -59,7 +63,11 @@ nonisolated struct RideWatch: Sendable {
         guard let motion = RideDetect.motion(win, now: ms) else { seen = nil; return nil }
         let planned = Self.planned(f, now: now)
         switch RideDetect.decide(fixes, planned, now: ms) {
-        case .planned(_, let score) where score < RideTuning.rivalS: (seen, offer) = (nil, nil); return nil
+        case .planned(let key, let score) where score < RideTuning.rivalS:
+            // (the way on from the vehicle the ride goes by now stays offered)
+            if offer?.key == key, taken?.key == key { offer!.heldAt = now } else { offer = nil }
+            seen = nil
+            return nil
         case .unsure: (seen, offer) = (nil, nil); return nil
         default: break
         }
@@ -82,9 +90,20 @@ nonisolated struct RideWatch: Sendable {
         guard case .ride(let c, let match) = d else { return look }
         named = (c.key, now)
         if offer?.key == c.key { (offer!.proposal.match, offer!.heldAt) = (match, now) }
-        guard sure, offer == nil, !isPlanning, !isTaking, !dismissed.contains(c.key), failed[c.key] ?? 0 <= now, let had = trips[c.key] else { return look }
+        guard sure, !isTaking, let had = trips[c.key] else { return look }
+        let isWanted = !isPlanning && !dismissed.contains(c.key) && failed[c.key] ?? 0 <= now
+        if !own.contains(c.key), let n = Self.ride(on: had.trip, match, f) {
+            let plansOn = isWanted && n < f.trip.rides.count - 1
+            taken = (c.key, RideOfferText.title(f.trip.rides[n].line, trip: had.trip, insteadOf: f.trip.rides[n]))
+            (offer, seen, isPlanning) = (nil, nil, isPlanning || plansOn)
+            if look != nil { isLooking = false }
+            return .ride(n: n, Proposal(trip: had.trip, at: had.at, match: match), plansOn: plansOn)
+        }
+        guard offer == nil, isWanted else { return look }
         // (their own ride, before they are to get off it: the plan holds)
         if let mine = f.trip.rides.first(where: { Self.key($0.legs[0]) == c.key }), match.lastSeq < Int(mine.legs[0].to.seq) { return look }
+        // (they stayed on it past their stop)
+        if taken?.key == c.key { taken = nil }
         isPlanning = true
         if look != nil { isLooking = false }
         return .plan(Proposal(trip: had.trip, at: had.at, match: match))
@@ -109,6 +128,12 @@ nonisolated struct RideWatch: Sendable {
     mutating func planned(_ p: Proposal, _ journey: Journey?, on f: TripFollower, now: Double) {
         isPlanning = false
         guard Self.isFollowing(f, now: now) else { return }
+        if let taken, taken.key == p.key {
+            // (the ride has its times: only a way that gets there earlier is news)
+            guard let journey, Double(journey.arr) <= f.trip.end - 60, Self.isSensible(journey, p.match, trip: p.key, on: f, now: now), !dismissed.contains(p.key) else { return }
+            offer = Offer(proposal: p, journey: journey, words: RideOfferText(journey, title: taken.title, on: f), heldAt: now)
+            return
+        }
         guard let journey, Self.isSensible(journey, p.match, trip: p.key, on: f, now: now) else { failed[p.key] = now + Self.failedS; return }
         guard seen?.key == p.key, !dismissed.contains(p.key), let named, named.key == p.key, now - named.at <= Self.namedS else { return }
         offer = Offer(proposal: p, journey: journey, words: RideOfferText(journey, trip: p.trip, on: f, now: now), heldAt: now)
@@ -126,13 +151,21 @@ nonisolated struct RideWatch: Sendable {
     }
     /// Another plan for the same trip is followed from here.
     mutating func replanned() {
-        (offer, seen, isPlanning, isTaking, isLooking) = (nil, nil, false, false, false)
+        (offer, seen, taken, isPlanning, isTaking, isLooking) = (nil, nil, nil, false, false, false)
         (near, trips, hasLooked, crowded, hit) = ([], [:], false, false, false)
     }
 
     // MARK: Whether it makes sense
 
     private static func key(_ l: Kante_V1_RideLeg) -> String { "\(l.tripID)|\(l.serviceDate)" }
+
+    /// The ride that `trip` makes as well, where they are on it between its stops, and have not got off it yet.
+    static func ride(on trip: Kante_V1_Trip, _ m: RideMatch, _ f: TripFollower) -> Int? {
+        f.trip.rides.indices.first { n in
+            guard let next = m.nextSeq, let leg = f.trip.rides[n].on(trip)?.legs[0], let i = f.step(ofRide: n), f.trip.steps[i].got == nil else { return false }
+            return m.lastSeq >= Int(leg.from.seq) && next <= Int(leg.to.seq)
+        }
+    }
 
     /// The rides of the journey, as candidates.
     static func planned(_ f: TripFollower, now: Double) -> [RideCandidate] {
@@ -165,9 +198,7 @@ nonisolated struct RideOfferText: Sendable, Equatable {
     var accept: String
 
     init(_ j: Journey, trip: Kante_V1_Trip, on f: TripFollower, now: Double) {
-        let line = j.rides.first?.line ?? ShownLine(trip.line, to: trip.headsign), arr = Double(j.arr), later = Int(((arr - f.trip.end) / 60).rounded())
-        let at = Guidance.clock(arr)
-        let when = later >= 1 ? String(localized: "Arrive \(at) (\(later) min later)") : later <= -1 ? String(localized: "Arrive \(at) (\(-later) min earlier)") : String(localized: "Arrive \(at)")
+        let line = j.rides.first?.line ?? ShownLine(trip.line, to: trip.headsign), when = Self.when(j, f)
         func ahead(_ rides: [JourneyRide]) -> [String] {
             rides.filter { ($0.to.live(arrival: true) ?? 0) > now - 60 }.map { "\(Self.key($0.legs[0].line))>\($0.to.quay.stationID)" }
         }
@@ -178,16 +209,27 @@ nonisolated struct RideOfferText: Sendable, Equatable {
             title = String(localized: "Still on the \(line.label)?")
             body = String(localized: "Update the route from here? \(when)")
         } else if let mine, ahead(j.rides) == ahead(f.trip.rides), Self.key(mine.legs[0].line) == Self.key(trip.line) {
-            let dep = trip.calls.first { $0.quay.stationID == mine.from.quay.stationID }?.liveDep.map(Double.init), plan = mine.from.live(arrival: false)
-            if let dep, let plan, abs(dep - plan) >= 30 {
-                title = dep > plan ? String(localized: "Looks like you’re on a later \(line.label)") : String(localized: "Looks like you’re on an earlier \(line.label)")
-            } else { title = String(localized: "Looks like you’re on another \(line.label)") }
+            title = Self.title(line, trip: trip, insteadOf: mine)
             body = String(localized: "Update the times? \(when)")
             accept = String(localized: "Update times")
         } else {
             title = trip.headsign.isEmpty ? String(localized: "Looks like you’re on the \(line.label)") : String(localized: "Looks like you’re on the \(line.label) to \(trip.headsign)")
             body = String(localized: "Update the route? \(when)")
         }
+    }
+    /// The way on from a vehicle whose times the journey has already.
+    init(_ j: Journey, title: String, on f: TripFollower) {
+        (line, self.title, accept) = (j.rides.first?.line ?? f.trip.rides[0].line, title, String(localized: "Update route"))
+        body = String(localized: "Update the route? \(Self.when(j, f))")
+    }
+    private static func when(_ j: Journey, _ f: TripFollower) -> String {
+        let arr = Double(j.arr), later = Int(((arr - f.trip.end) / 60).rounded()), at = Guidance.clock(arr)
+        return later >= 1 ? String(localized: "Arrive \(at) (\(later) min later)") : later <= -1 ? String(localized: "Arrive \(at) (\(-later) min earlier)") : String(localized: "Arrive \(at)")
+    }
+    static func title(_ line: ShownLine, trip: Kante_V1_Trip, insteadOf ride: JourneyRide) -> String {
+        let dep = trip.calls.first { $0.quay.stationID == ride.from.quay.stationID }?.liveDep.map(Double.init), plan = ride.from.live(arrival: false)
+        guard let dep, let plan, abs(dep - plan) >= 30 else { return String(localized: "Looks like you’re on another \(line.label)") }
+        return dep > plan ? String(localized: "Looks like you’re on a later \(line.label)") : String(localized: "Looks like you’re on an earlier \(line.label)")
     }
     private static func key(_ l: Kante_V1_Line) -> String { "\(l.mode)|\(l.category)|\(l.name)" }
 

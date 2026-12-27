@@ -1489,6 +1489,26 @@ struct TunnelTests {
         #expect(asked > 100 && kept > asked * 3 / 4, "\(kept) of \(asked)")
     }
 
+    /// And a wall that rises right beside the way, with its foot a little lower than that, stays one down to its foot: with the way's light there the lowest third of it was pale, and had the ground's picture. The way before it is ground all the same.
+    @Test func aWallThatRisesBesideAWayStaysOne() throws {
+        // (the tile's points stand in rows 33 cm apart: the last before the wall is 4 cm inside of the way's edge, 3 m beside its middle, so all of the wall that is in the cut is lower than the way, and nothing of it is moved)
+        let some = 0.25 * 180 / Double(1 << 18), near = CLLocationCoordinate2D(latitude: 46.8004 + some, longitude: 8.2006 - some), r = LandGrid.rect(LandGrid.key(18, near))
+        let place = CLLocationCoordinate2D(latitude: near.latitude, longitude: (r.west + r.width * 80 / 160 - 2.96 * LocalFrame(near).metre) * 360 - 180)
+        func index(_ lat: Double) throws -> TunnelIndex { TunnelIndex(try #require(TunnelFile(try Self.file([Front(lat: lat, lon: place.longitude, side: 9, wings: [])])))) }
+        let was = { (p: SIMD2<Double>) -> Double in min(9, max(0, p.x - 2.97) * 9) - 0.7 }
+        let now = try spots(try index(place.latitude), round: place, was), before = try spots(try index(47.2), round: place, was)
+        var (pale, asked, ground, way) = ([String](), 0, 0, 0)
+        for y in stride(from: -7, through: -3, by: 0.09) {
+            for x in stride(from: 3.02, through: 3.24, by: 0.02) {
+                guard let a = now(x, y), let b = before(x, y), abs(a.height - b.height) < 0.03, b.wall > 2 else { continue }
+                asked += 1
+                if a.wall < 1.5 || simd_length(a.lean) < simd_length(b.lean) - 0.1 { pale.append(String(format: "%.2f for %.2f, %.1f for %.1f at %.2f, %.2f", simd_length(a.lean), simd_length(b.lean), a.wall, b.wall, x, y)) }
+            }
+            for x in stride(from: 1.5, through: 2.9, by: 0.1) { if let a = now(x, y) { way += 1; if a.wall < 0.5 { ground += 1 } } }
+        }
+        #expect(pale.isEmpty && asked > 400 && ground == way && way > 600, "\(pale.count) of \(asked), \(ground) of \(way): \(pale.prefix(6))")
+    }
+
     /// The land before a wall that lies as it did gets no other light from a bank further away: that is steep, and what is as light as that shows no picture of the ground (a patch on the way beside Langstrasse's).
     @Test func theGroundByAWallTakesNoBanksLight() throws {
         let place = CLLocationCoordinate2D(latitude: 46.8004, longitude: 8.2006)

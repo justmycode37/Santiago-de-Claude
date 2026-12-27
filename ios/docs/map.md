@@ -207,7 +207,7 @@ turns them off (`Settings.liveVehicles`; the web has them off at first).
   dashed line inside its badge, and its card says so.
 - Without live data (the timetable only, or data that is old) its badge is an outline in the line's colour with neutral words, not filled, its dot a ring, and VoiceOver says so. Its body is as solid as any other, flat and in 3D
   (`VehicleLook.inWorld`). The web app draws such vehicles fainter; here pale already means that something is hidden, behind a house or in a tunnel, and one look cannot say both.
-- No answer for 45 s: all are faded, and gone after 120 s. While one is followed the others step back.
+- No answer for 45 s: all are faded, and gone after 120 s. While one is followed the others step back; nothing lies over the one that is followed but its badge.
 - In a tunnel a carriage is pale: you see it through the ground. Trains and trams have their own
   tunnels: a street's trams often run right above the railway's.
   Where a track in the open lies right over a tunnel and goes its way (Zürich's hall over the through line, the S18 over the S-Bahn at Stadelhofen, Aarau) the ride is on the one its way lies nearer to, over the whole

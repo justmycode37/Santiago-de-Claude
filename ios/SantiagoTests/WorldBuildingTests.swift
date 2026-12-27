@@ -55,6 +55,31 @@ import Testing
         #expect(blob.read(BuildingMesh.Block.vertices.rawValue, as: BuildingVertex.self) { Array($0) } == m.vertices)
     }
 
+    /// A covered bridge that is filed as an ordinary house: walls that end over the water were taken for walls that stand higher up on a slope, and went 12 m down. On the list only the lowest corners do. And a house that is not on it is the same with it and without.
+    @Test func aBridgeFiledAsAHouseHangsNoWallsIntoTheRiver() throws {
+        let set = BuildingSets.built.sets[0], bridge = BuildingCell(set, 955, 1789).middle
+        var data = try RepoFiles.data("ios/SantiagoTests/Fixtures/covered-bridge.b3dm")
+        while let r = data.range(of: Data("Bruecke gedeckt".utf8)) { data.replaceSubrange(r, with: Data("Gebaeude Einzel".utf8)) }
+        let file = try BuildingFile(data)
+        #expect(file.table.kind == ["Gebaeude Einzel", "Gebaeude Einzel"])
+        /// At how many places something goes down into the ground, and the whole mesh.
+        func feet(_ hung: Set<UInt32>) throws -> (feet: Int, all: BuildingMesh) {
+            let made = try BuildingMesh(file, origin: bridge, hung: hung), m = try #require(made), p = try #require(m.parts.first)
+            return (Set(m.vertices[p.vertices.range].filter { $0.building & BuildingVertex.foot != 0 }.map { SIMD2($0.x, $0.y) }).count, m)
+        }
+        let plain = try feet([]), other = try feet([0x13D7FD8D]), hung = try feet([0x62E48E33])
+        #expect(hung.feet > 0 && hung.feet < plain.feet, "\(plain.feet) corners go down, \(hung.feet) of them on the list")
+        #expect(other.all.vertices == plain.all.vertices && other.all.indices == plain.all.indices)
+        for (name, x, y) in [("roofs-of-their-own", 221, 878), ("silos", 1236, 1123)] {
+            let house = try BuildingFile(RepoFiles.data("ios/SantiagoTests/Fixtures/\(name).b3dm")), at = BuildingCell(set, x, y).middle
+            let made = try BuildingMesh(house, origin: at), bare = try BuildingMesh(house, origin: at, hung: [])
+            let with = try #require(made), without = try #require(bare)
+            #expect(with.vertices == without.vertices, "\(name)")
+            #expect(with.indices == without.indices, "\(name)")
+            #expect(with.infos.map { $0.flags } == without.infos.map { $0.flags }, "\(name)")
+        }
+    }
+
     /// Open roofs whose ground nobody knows, or that lie on it by the table: a flat one went down as a whole and was gone, one with a slope was twisted, for only its lowest corners went. So did the roofs of six houses in Moudon that are solids of
     /// their own, in a tile without a single height of the ground. What has a wall does go down, a silo too, whose faces are no wider than a roof is thick.
     @Test func aRoofWithoutWallsStaysUpAndASiloStands() throws {

@@ -11,9 +11,10 @@ import Testing
     /// - Parameters:
     ///   - line: across the wall's foot on the map, half a metre wide, along its whole length
     ///   - lean: the smoothed slope
+    ///   - masonry: whether it is a quay's face
     ///   - part: how much of a wall its points are said to be a part of (`LandMesh.Point.wall`); all of one where it is steep, if nothing is said
     /// - Returns: the colours, from the top to the bottom, in the middle of the picture
-    private func draw(ground: SIMD4<Float>, line: SIMD4<Float>? = nil, steep: Bool = true, lean: SIMD2<Int8> = .zero, part: Int? = nil, skirt: Bool = false, dark: Bool = false, satellite: Bool = false, high: Float = 500) async throws -> [SIMD3<Float>] {
+    private func draw(ground: SIMD4<Float>, line: SIMD4<Float>? = nil, steep: Bool = true, lean: SIMD2<Int8> = .zero, part: Int? = nil, skirt: Bool = false, dark: Bool = false, satellite: Bool = false, high: Float = 500, masonry: Bool = false) async throws -> [SIMD3<Float>] {
         let gpu = try #require(MTLCreateSystemDefaultDevice().flatMap(WorldGPU.init)), device = gpu.device, library = try await gpu.library(GroundShader.source + LandShader.source)
         let d = MTLRenderPipelineDescriptor()
         (d.vertexFunction, d.fragmentFunction) = (library.makeFunction(name: "landVertex"), library.makeFunction(name: "landFragment"))
@@ -54,7 +55,7 @@ import Testing
         (w.rise, w.dark, w.satellite, w.pixels) = (1, dark ? 1 : 0, satellite ? 1 : 0, SIMD2(repeating: Float(Self.pixels)))
         let corners: [LandVertex] = (0..<4).map { i in
             let x: UInt16 = i & 1 == 0 ? 0 : 32767, y: UInt16 = i < 2 ? 0 : 32767, way = LandMesh.Point.lean(SIMD2<Float>(lean) / 127, wall: part ?? (steep ? 3 : 0))
-            return LandVertex(x: skirt ? x | 0x8000 : x, y: y, h: i < 2 ? 65535 : 0, lean: way, step: 0, leanAbove: way)
+            return LandVertex(x: skirt ? x | 0x8000 : x, y: masonry ? y | LandVertex.masonry : y, h: i < 2 ? 65535 : 0, lean: way, step: 0, leanAbove: way)
         }
 
         let to = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba32Float, width: Self.pixels, height: Self.pixels, mipmapped: false), pass = MTLRenderPassDescriptor()
@@ -120,5 +121,16 @@ import Testing
         for high in stride(from: Float(500), to: 640, by: 20) { tones += try await draw(ground: Self.night, lean: SIMD2(76, 95), dark: true, high: high).map(\.x) }
         // (with the plain's own tone it is 0.146, with strokes that only multiply it they differ by 0.016)
         #expect(tones.min()! > 0.16 && tones.max()! - tones.min()! > 0.019, "\(tones.min()!) \(tones.max()!)")
+    }
+
+    /// The strokes say "rock": a cliff has them, and a quay, which is masonry, is one calm tone.
+    @Test(arguments: [false, true]) func aQuayHasNoStrokes(dark: Bool) async throws {
+        func spread(masonry: Bool) async throws -> Float {
+            var tones: [Float] = []
+            for high in stride(from: Float(500), to: 640, by: 20) { tones += try await draw(ground: dark ? Self.night : Self.plain, lean: SIMD2(76, 95), dark: dark, high: high, masonry: masonry).map(\.x) }
+            return tones.max()! - tones.min()!
+        }
+        let quay = try await spread(masonry: true), cliff = try await spread(masonry: false)
+        #expect(quay < 0.004 && cliff > 0.015, "\(quay) \(cliff)")
     }
 }

@@ -57,7 +57,7 @@ nonisolated struct BuildingMesh: Sendable {
     var keys: [UInt64] = [], middles: [SIMD2<Float>] = []
 
     /// A new number makes the phone decode its tiles again.
-    static let version = 15
+    static let version = 16
     static let foot = 0.3
     /// Walls go on this far under the ground, metres: the land is drawn a little higher or lower than it is.
     static let below = 12.0
@@ -71,7 +71,8 @@ nonisolated struct BuildingMesh: Sendable {
 
     /// - Parameter origin: the middle of the cell
     /// - Returns: nil: there is no building in it. One that is damaged throws.
-    init?(_ file: BuildingFile, origin: CLLocationCoordinate2D) throws {
+    /// - Parameter hung: houses of which walls hang over a river (`hung`)
+    init?(_ file: BuildingFile, origin: CLLocationCoordinate2D, hung: Set<UInt32> = BuildingMesh.hung) throws {
         // Every corner in metres round the cell's middle, its height above the sea.
         let frame = EarthFrame(origin), middle = file.middle
         var totalVerts = 0, totalCorners = 0
@@ -187,7 +188,7 @@ nonisolated struct BuildingMesh: Sendable {
             }
         }
         let grounds = Self.grounds(file.table, count, starts, sorted, corners, xyz)
-        var build = Builder(level: head.level)
+        var build = Builder(level: head.level, hung: hung)
         vertices.reserveCapacity(min(65_536, totalVerts * 2))
         indices.reserveCapacity(totalCorners * 2)
         infos.reserveCapacity(count)
@@ -243,6 +244,16 @@ nonisolated struct BuildingMesh: Sendable {
     /// Roofs on posts, and covered bridges, of a river or between two houses: they do not reach the ground.
     private static let canopies: Set<String> = ["Offenes Gebaeude", "Flugdach"]
     private static let bridges: Set<String> = ["Verbindungsbrücke", "Verbindungsbruecke", "Bruecke gedeckt", "Brücke gedeckt"]
+    /// Covered bridges that swisstopo has as ordinary houses, together with the mill or the houses at their ends, by the first eight digits of their numbers. They are not on slopes: a wall that ends high over the lowest corner hangs over the
+    /// water there, and stays as it is. The lowest corners go into the ground as every house's do. (Counted against the height of the land: 22 such corners, 1.7 to 10 m over it. Two more such bridges, in Thun and at 47.4374, 7.5275, have none.)
+    static let hung: Set<UInt32> = [
+        0x13D7FD8D, // Olten, Alte Brücke
+        0xBA497FD8, // Aarberg
+        0x6B0D9D41, // Worblaufen
+        0x71ABC4BC, 0xEF8A23F0, // Luzern, two footbridges between houses, 47.0486, 8.3124 and 47.0477, 8.3128
+        0x0789E1BE, // a mill at 47.0936, 8.3583
+        0xFFE549D1, // Luzern, the museum at the Spreuerbrücke with that bridge's roof and chapel
+    ]
 
     /// The first 48 bits of "ID_XXXXXXXX-XXXX-…"; 0: none. Zero-allocation UTF-8 hex scan.
     static func key(_ name: String?) -> UInt64 {
@@ -422,7 +433,8 @@ private nonisolated struct Builder {
     private var wallFeetWork = 0
     static let maxWallFeetWork = 50_000_000
 
-    init(level: Double) { self.level = level }
+    init(level: Double, hung: Set<UInt32>) { (self.level, self.hung) = (level, hung) }
+    private let hung: Set<UInt32>
 
     private typealias Corner = SIMD3<Int32>
 
@@ -479,7 +491,7 @@ private nonisolated struct Builder {
         guard let roofs else { boxed(info, key, middle, into: &m); return }
 
         let footZ = Self.whole(foot + BuildingMesh.foot - lvl)
-        let hasFeet = try !floats && computeWallFeet(footZ: footZ)
+        let hasFeet = try !floats && !hung.contains(info.key) && computeWallFeet(footZ: footZ)
 
         // Walls that nobody can see go, and those of which one sees a part stand back a little.
         placesMap.reset(minCapacity: triCount)

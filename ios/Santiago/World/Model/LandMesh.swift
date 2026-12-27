@@ -47,6 +47,8 @@ nonisolated struct LandMesh: Sendable {
     var drawn: Int { Int(parts[15].first + parts[15].count) }
     /// Those of the land as it was where a cut has taken some away that is not to be missed yet (`LandCut.hasLid`): it lies over what is there now, and is no part of the surface whose height one asks for.
     var lids: Range<Int> { Int(parts[16].first + parts[16].count)..<triangles.count }
+    /// The points that are a quay's (`LandCut`), by their numbers, in order: those of its face, and the level land and water beside that. A tile without a quay has none, and nothing of them on the disk.
+    var quays: [UInt32] = []
 
     init(_ mesh: QuantizedMesh, _ key: TileKey) {
         let n = mesh.u.count, rect = LandGrid.rect(key)
@@ -119,8 +121,10 @@ nonisolated struct LandMesh: Sendable {
     ///   - parts: 17; the last, the skirt, is set here
     ///   - tubes: x and y as of the points: over them the skirt ends at their ceiling, or it would be a wall across a tunnel that goes on in the next tile
     ///   - lid: `lids`, with points of its own
-    init(low: Float, range: Float, _ surface: [Point], _ sorted: [UInt32], parts own: [Part], tubes: [LandTube] = [], lid: (points: [Point], triangles: [UInt32]) = ([], [])) {
-        var points = surface, triangles = sorted, parts = own, lines = [[Int]](repeating: [], count: 4)
+    ///   - quays: which of the surface's points are a quay's, in order
+    init(low: Float, range: Float, _ surface: [Point], _ sorted: [UInt32], parts own: [Part], tubes: [LandTube] = [], lid: (points: [Point], triangles: [UInt32]) = ([], []), quays some: [UInt32] = []) {
+        var points = surface, triangles = sorted, parts = own, lines = [[Int]](repeating: [], count: 4), quays = some
+        let isQuay = Set(some)
         surface.withUnsafeBufferPointer { p in
             var i = 0
             while i < p.count {
@@ -136,7 +140,12 @@ nonisolated struct LandMesh: Sendable {
             let line = lines[edge].sorted { edge < 2 ? points[$0].x < points[$1].x : points[$0].y < points[$1].y }
             guard line.count > 1 else { continue }
             let from = points.count
-            for i in line { var p = points[i]; p.x |= Self.hang; points.append(p) }
+            for i in line {
+                var p = points[i]
+                p.x |= Self.hang
+                if !isQuay.isEmpty, isQuay.contains(UInt32(i)) { quays.append(UInt32(points.count)) }
+                points.append(p)
+            }
             let gaps = Self.gaps(tubes, isVertical: edge >= 2, at: edge % 2 == 0 ? 0 : Double(Self.full))
             for i in 0..<line.count - 1 {
                 let (a, b, c, d) = (UInt32(line[i]), UInt32(line[i + 1]), UInt32(from + i), UInt32(from + i + 1))
@@ -174,7 +183,7 @@ nonisolated struct LandMesh: Sendable {
         let own = UInt32(points.count)
         points += lid.points
         triangles += lid.triangles.map { $0 + own }
-        (self.low, self.range, self.points, self.triangles, self.parts) = (low, range, points, triangles, parts)
+        (self.low, self.range, self.points, self.triangles, self.parts, self.quays) = (low, range, points, triangles, parts, quays)
     }
     /// Where a tube lies under an edge of the tile, or under a line in it: from where to where along that, and how high its ceiling is there.
     private struct Gap {
@@ -405,9 +414,9 @@ nonisolated struct LandMesh: Sendable {
         let head = blob.array(0, as: Float.self)
         parts = blob.array(1, as: Part.self)
         guard head.count == 4, parts.count == 17, head.allSatisfy(\.isFinite), (0...1e7).contains(head[2]), (0...1e8).contains(head[3]) else { return nil }
-        (low, range, points) = (head[0], head[1], blob.array(2, as: Point.self))
+        (low, range, points, quays) = (head[0], head[1], blob.array(2, as: Point.self), blob.array(4, as: UInt32.self))
         let n = points.count, count = Int(head[3])
-        // Whole triangles, the parts one after the other from the first corner on, and behind what is not drawn the skirt. (`LandCut` goes by that, and by none of the surface's points being beside the tile or one of the skirt's.)
+        // Whole triangles, the parts one after the other from the first corner on, and behind what is not drawn the skirt. (`LandCut` goes by that, and by none of the surface's points being beside the tile or one of the skirt's. It reads the points a triangle names without asking again: whoever loosens a check here lets it read beside them.)
         var at = 0
         for p in parts[..<16] {
             guard Int(p.first) == at, p.count % 3 == 0, [p.west, p.north, p.east, p.south].allSatisfy({ (0...Self.full).contains($0) }) else { return nil }
@@ -436,6 +445,7 @@ nonisolated struct LandMesh: Sendable {
         w.add(parts)
         w.add(points)
         if points.count <= Self.narrow { w.add(triangles.map { UInt16(truncatingIfNeeded: $0) }) } else { w.add(triangles) }
+        if !quays.isEmpty { w.add(quays) }
         return try w.blob()
     }
 
@@ -504,7 +514,7 @@ nonisolated struct LandMesh: Sendable {
 
         @inline(__always) func sampleOf(_ v: LandVertex) -> Sample {
             Sample(
-                s: isVertical ? Float(v.y) : Float(v.x & 0x7fff),
+                s: isVertical ? Float(v.south) : Float(v.x & 0x7fff),
                 h: Float(v.h),
                 step: Float(v.step),
                 lx: Float(v.lean.x), ly: Float(v.lean.y),
@@ -564,9 +574,9 @@ nonisolated struct LandMesh: Sendable {
                 idx += 3
                 guard i0 < vertexCount, i1 < vertexCount, i2 < vertexCount else { continue }
                 let v0 = vertices[i0], v1 = vertices[i1], v2 = vertices[i2]
-                let d0 = (isVertical ? Float(v0.x & 0x7fff) : Float(v0.y)) - cutF
-                let d1 = (isVertical ? Float(v1.x & 0x7fff) : Float(v1.y)) - cutF
-                let d2 = (isVertical ? Float(v2.x & 0x7fff) : Float(v2.y)) - cutF
+                let d0 = (isVertical ? Float(v0.x & 0x7fff) : Float(v0.south)) - cutF
+                let d1 = (isVertical ? Float(v1.x & 0x7fff) : Float(v1.south)) - cutF
+                let d2 = (isVertical ? Float(v2.x & 0x7fff) : Float(v2.south)) - cutF
                 if (d0 < 0 && d1 < 0 && d2 < 0) || (d0 > 0 && d1 > 0 && d2 > 0) { continue }
                 if d0 == 0 && d1 == 0 && d2 == 0 { continue }
 
@@ -690,7 +700,7 @@ nonisolated final class LandSheet: Sendable {
     let points: Int, corners: Int
     /// Whether an index is of 2 bytes.
     let short: Bool
-    /// True when backed directly by a validated `land-gpu` blob (block 2 = `LandVertex`, blocks 4 to 7 = mapped grids, zero heap grid).
+    /// True when backed directly by a validated `land-gpu` blob (block 2 = `LandVertex`, blocks 4 to 7 = mapped grids, block 8 = quays, zero heap grid).
     let isBaked: Bool
     /// Which triangles touch which square of a grid over the tile: for square i those from `starts[i]` to `starts[i + 1]`.
     struct Net: Sendable { var squares = 0, starts: [UInt32] = [], touching: [UInt32] = [] }
@@ -700,6 +710,10 @@ nonisolated final class LandSheet: Sendable {
     let squares: Int, lidSquares: Int
     /// The first of the lids' points: they are the last ones.
     let lidPoint: Int
+    /// The points that are a quay's (`LandMesh.quays`); most tiles have none. (Where a tile that was just cut has them, a kept one has its grid.)
+    var quays: [UInt32] { blob.array(isBaked ? Self.keptQuays : 4) }
+    var hasQuays: Bool { blob.size(isBaked ? Self.keptQuays : 4) > 0 }
+    static let keptQuays = 8
     /// As many entries as that grid may have, 16 MB. (The app's own tiles have 33,000 at most, for 18,500 triangles; only triangles that lie on each other need this many.)
     static let most = 4_000_000
 
@@ -872,7 +886,7 @@ nonisolated final class LandSheet: Sendable {
             i += 1
             let a1: UnsafePointer<LandVertex>, b1: UnsafePointer<LandVertex>, c1: UnsafePointer<LandVertex>
             if let small { a1 = p + Int(small[t]); b1 = p + Int(small[t + 1]); c1 = p + Int(small[t + 2]) } else if let big { a1 = p + Int(big[t]); b1 = p + Int(big[t + 1]); c1 = p + Int(big[t + 2]) } else { return nil }
-            let xc = Float(c1.pointee.x), yc = Float(c1.pointee.y), xa = Float(a1.pointee.x) - xc, ya = Float(a1.pointee.y) - yc, xb = Float(b1.pointee.x) - xc, yb = Float(b1.pointee.y) - yc
+            let xc = Float(c1.pointee.x), yc = Float(c1.pointee.south), xa = Float(a1.pointee.x) - xc, ya = Float(a1.pointee.south) - yc, xb = Float(b1.pointee.x) - xc, yb = Float(b1.pointee.south) - yc
             let area = yb * xa - xb * ya
             if area == 0 { continue }
             let dx = px - xc, dy = py - yc, u = (yb * dx - xb * dy) / area, v = (xa * dy - ya * dx) / area, w = 1 - u - v
@@ -931,7 +945,7 @@ nonisolated final class LandSheet: Sendable {
             }
         }
         if isBaked {
-            blob.read(2, as: LandVertex.self) { p in read { SIMD3(Float(p[$0].x), Float(p[$0].y), Float(p[$0].h)) } }
+            blob.read(2, as: LandVertex.self) { p in read { SIMD3(Float(p[$0].x), Float(p[$0].south), Float(p[$0].h)) } }
         } else {
             blob.read(2, as: LandMesh.Point.self) { p in read { SIMD3(Float(p[$0].x), Float(p[$0].y), Float(p[$0].h)) } }
         }
@@ -941,7 +955,11 @@ nonisolated final class LandSheet: Sendable {
 
 /// A point of the land on the graphics chip, 12 bytes: `LandMesh.Point`, and the same place on the next coarser level. `LandShader` reads it.
 nonisolated struct LandVertex: BitwiseCopyable, Sendable {
+    /// The highest bit of y says that it is one of a quay's face: that is masonry, and has no strokes of rock.
     var x: UInt16, y: UInt16, h: UInt16
+    static let masonry: UInt16 = 0x8000
+    /// y without that: where it is, from the north.
+    var south: UInt16 { y & 0x7fff }
     /// With `LandMesh.Point.wall` in its lowest bits, as the one below.
     var lean: SIMD2<Int8>
     /// Metres the coarser level is above this one here.
@@ -961,14 +979,20 @@ nonisolated extension LandSheet {
 
     /// Writes the vertices for the graphics chip and measures.
     func write(to out: UnsafeMutablePointer<LandVertex>, above: LandSheet?) -> Steps {
+        defer { masonry(out) }
         if let above, let steps = above.finding(withLids: lidPoint < points, { write(out, above, find: $0) }) { return steps }
         // (there is none, or no place can be found on it: whoever asked has memory to fill, and gets the tile as it is)
         if isBaked {
-            blob.read(2, as: LandVertex.self) { p in for i in 0..<points { let q = p[i]; out[i] = LandVertex(x: q.x, y: q.y, h: q.h, lean: q.lean, step: 0, leanAbove: q.lean) } }
+            blob.read(2, as: LandVertex.self) { p in for i in 0..<points { let q = p[i]; out[i] = LandVertex(x: q.x, y: q.south, h: q.h, lean: q.lean, step: 0, leanAbove: q.lean) } }
         } else {
             blob.read(2, as: LandMesh.Point.self) { p in for i in 0..<points { let q = p[i]; out[i] = LandVertex(x: q.x, y: q.y, h: q.h, lean: q.lean, step: 0, leanAbove: q.lean) } }
         }
         return Steps(isAlone: above != nil)
+    }
+
+    /// Marks the points of the quays' faces.
+    private func masonry(_ out: UnsafeMutablePointer<LandVertex>) {
+        for i in quays where i < points && out[Int(i)].lean.x & 1 == 1 && out[Int(i)].lean.y & 1 == 0 { out[Int(i)].y |= LandVertex.masonry }
     }
 
     /// The coarser tile's way up at a spot, with how much of a wall it is there.
@@ -995,11 +1019,16 @@ nonisolated extension LandSheet {
             if isStep, steep(best) < 0.5, let t = find(u - down.x / long * far, w + down.y / long * far, false), steep(t) > steep(best) { best = t }
             return best
         }
+        // (only from quay to quay: any other step, a cliff or a gallery's, has the coarser tile's light when that takes over)
+        let quays = above.hasQuays ? self.quays : []
+        var next = 0
         // (whether the skirt has begun, and the point before)
         var isBehind = false, lastX: UInt16 = 0, lastY: UInt16 = 0, lastIsEnd = false
         @inline(__always) func emit(_ i: Int, x rawX: UInt16, y: UInt16, h: UInt16, lean: SIMD2<Int8>) {
             let x = rawX & 0x7fff, u = bx + Double(x) * ax, w = by + Double(y) * ay
             var v = LandVertex(x: rawX, y: y, h: h, lean: lean, step: 0, leanAbove: lean)
+            let isQuay = next < quays.count && quays[next] == i
+            if isQuay { next += 1 }
             if rawX >= LandMesh.hang { isBehind = true }
             var isEnd = false
             if isBehind, rawX < LandMesh.hang {
@@ -1014,7 +1043,10 @@ nonisolated extension LandSheet {
                 let step = s.height - (low + Float(h) * toMetres), away = step < 0 ? -step : step
                 v.step = Float16(step)
                 // (between three points: beside them it goes on without end)
-                v.leanAbove = Self.lean(sure(s, lean, u, w))
+                let to = sure(s, lean, u, w)
+                // (where the coarser tile has the same quay up to a hand beside this one, its face stays as light as it is, and the land at its edge, too: in the blend a quay had pale spots, and dark ones behind them)
+                let isSteep = to.lean.x * to.lean.x + to.lean.y * to.lean.y > 0.25, isSame = isQuay && (LandMesh.Point.wall(lean) == 2 ? !isSteep && away <= 0.3 : isSteep && to.wall > 1)
+                if !isSame { v.leanAbove = Self.lean(to) }
                 if away > steps.most { steps.most = away }
                 if x == 0 || x == 32767 || y == 0 || y == 32767, away > steps.edge { steps.edge = away }
                 if i & 3 == 0 { all.append(away) }
@@ -1023,7 +1055,7 @@ nonisolated extension LandSheet {
             out[i] = v
         }
         if isBaked {
-            blob.read(2, as: LandVertex.self) { p in var i = 0; while i < points { let q = p[i]; emit(i, x: q.x, y: q.y, h: q.h, lean: q.lean); i += 1 } }
+            blob.read(2, as: LandVertex.self) { p in var i = 0; while i < points { let q = p[i]; emit(i, x: q.x, y: q.south, h: q.h, lean: q.lean); i += 1 } }
         } else {
             blob.read(2, as: LandMesh.Point.self) { p in var i = 0; while i < points { let q = p[i]; emit(i, x: q.x, y: q.y, h: q.h, lean: q.lean); i += 1 } }
         }
