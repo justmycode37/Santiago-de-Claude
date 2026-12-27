@@ -76,13 +76,14 @@ const ON_PHOTOS = {
   transportation_label: "rgba(255,255,250,1)", boundary_l_label: "rgba(255,255,250,1)", boundary_r_label: "rgba(255,255,250,1)", place_country: "rgba(255,255,250,1)",
 };
 
+// Without a credit in the sources: MapLibre has WebKit read each on the main thread, which stands still meanwhile, and nobody sees it. The app shows its own (Settings).
 async function sourcesOf(style) {
   const sources = {};
   for (const [id, s] of Object.entries(style.sources)) {
-    if (!s.url) { sources[id] = { ...s, ...(s.type === "raster" && { bounds: PHOTOS }), attribution: "© swisstopo" }; continue; }
+    if (!s.url) { sources[id] = { ...s, ...(s.type === "raster" && { bounds: PHOTOS }) }; delete sources[id].attribution; continue; }
     const t = await json(s.url); // (in the style itself: one answer less to wait for at every start)
     const template = t.tiles[0].replace(/^https:\/\/vectortiles\d+\./, "https://vectortiles.");
-    sources[id] = { type: s.type, tiles: [template], minzoom: t.minzoom, maxzoom: t.maxzoom, bounds: t.bounds, attribution: "© swisstopo" };
+    sources[id] = { type: s.type, tiles: [template], minzoom: t.minzoom, maxzoom: t.maxzoom, bounds: t.bounds };
   }
   return sources;
 }

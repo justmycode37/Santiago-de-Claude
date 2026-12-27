@@ -15,7 +15,21 @@ nonisolated struct SavedJourney: Identifiable, Hashable, Codable, Sendable {
     }
 
     /// "Bern → Olten → Zürich HB".
-    var title: String { ([j.from] + (j.via?.all.map(\.place) ?? []) + [j.to]).withoutRepeats.map { JourneyEnd.shown($0.title) }.joined(separator: " → ") }
+    var title: String { names.joined(separator: " → ") }
+    private var names: [String] { ([j.from] + (j.via?.all.map(\.place) ?? []) + [j.to]).withoutRepeats.map { JourneyEnd.shown($0.title) } }
+    /// "Bern → Zürich HB", for a title on two lines: the arrow stands with the second name.
+    /// - Parameter isRoomy: a short name has a line of its own, and is not broken
+    func ends(isRoomy: Bool = true) -> String {
+        func whole(_ s: String) -> String { !isRoomy || s.count > 20 ? s : s.replacingOccurrences(of: " ", with: "\u{A0}") }
+        return names.count < 2 ? names[0] : "\(whole(names[0])) →\u{A0}\(whole(names[names.count - 1]))"
+    }
+    /// "via Olten, Zürich HB", what `ends` leaves out.
+    var viaText: String? {
+        guard names.count > 2 else { return nil }
+        let text = String(localized: "via \(names.dropFirst().dropLast().joined(separator: ", "))")
+        // (the word stays with the first name)
+        return text.firstIndex(of: " ").map { text.replacingCharacters(in: $0...$0, with: "\u{A0}") } ?? text
+    }
 
     /// "Today · Stay 30 min · 14:05 – 15:10 · IC 8".
     func subtitle(now: Date) -> String {

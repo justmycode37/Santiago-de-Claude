@@ -27,6 +27,17 @@ address and its on/off switch; the experimental alternative settings (a bar to d
 
 One switch, **Map in 3D**, stands for the web's two (3D buildings, 3D stations): land, buildings and stations stand up together or not at all.
 
+## When the app closes unexpectedly
+
+`CrashListener` (`CrashReport.swift`) hears from MetricKit how the app ended and puts it into a few files on the iPhone (`Model/CrashShelf.swift`, `Application Support/Crashes`, not in the
+backup): of a crash the threads and where they were (iOS brings it at the next start), of a long stand-still the same, and of the ends that leave no such report how many there were and why
+(too much memory, the watchdog; about once a day). Five crashes and two of each of the others are kept. Nothing is sent. Once there is one, Settings › About has **Share crash report**: one JSON file with all of them, the
+version and the map's diary ([map-3d.md](map-3d.md)). A picture of the row: `dev.sh shot settings:about out.png -- -santiago.crash YES`.
+
+To read one, take the `dSYM` of that build's archive (without it there are only numbers: keep the archive of every upload). For each frame, `address` is where it was and `offsetIntoBinaryTextSegment` how far into the
+binary: `xcrun atos -arch arm64 -o Santiago.app.dSYM/Contents/Resources/DWARF/Santiago -l <address − offset> <address>`; `binaryUUID` has to be the one `dwarfdump --uuid` says. TestFlight has crashes as well: App
+Store Connect › TestFlight › Crashes.
+
 ## The clock
 
 `AppClock.now` is the time the app goes by: the phone's, corrected by the engine's answers, or the one set in Testing tools. Use it

@@ -14,7 +14,7 @@ final class NowModelTests: XCTestCase {
                               SavedPlace(id: "f", role: .fav, p: thun, name: nil, t: 1)]
     private func entry(_ id: String, _ item: HistoryItem, uses: Double, hoursAgo: Double = 1) -> HistoryEntry { HistoryEntry(item: item, id: id, t: now - hoursAgo * 3_600_000, s: uses) }
 
-    private func targets(pins: [NowTarget] = [], saved: [SavedPlace]? = nil, journeys: [NowTargets.Route] = [], history: [HistoryEntry] = [], at: LatLon? = nil, hour: Int = 9) -> [NowTarget] {
+    private func targets(pins: [NowTarget] = [], saved: [SavedPlace]? = nil, journeys: [HistoryPlace] = [], history: [HistoryEntry] = [], at: LatLon? = nil, hour: Int = 9) -> [NowTarget] {
         NowTargets.targets(pins: pins.map(NowPin.init), saved: saved ?? self.saved, journeys: journeys, history: history, here: at ?? bern, hour: hour, now: now) { [now] t in ((9 - Int((now - t) / 3_600_000)) % 24 + 24) % 24 }
     }
 
@@ -32,15 +32,22 @@ final class NowModelTests: XCTestCase {
         XCTAssertEqual(targets(history: [entry("1", .place(work), uses: 9)], at: work.position).map(\.kind), [.home])
     }
 
-    func testSavedJourneysThenWhatIsSearchedMost() {
-        let t = targets(journeys: [.init(id: "s", from: here, to: zurich)], history: [entry("1", .place(thun), uses: 5), entry("2", .place(zurich), uses: 9)])
+    func testWhatIsSearchedMost() {
+        let t = targets(history: [entry("1", .place(thun), uses: 5), entry("2", .place(zurich), uses: 9)])
         XCTAssertEqual(t.map(\.id), ["work", "home", "route:st:Zürich HB", "route:st:Thun"])
-        XCTAssertEqual(t[2].source, .savedJourney("s"))
         XCTAssertEqual(t[3].source, .history("1"))
     }
 
+    /// A saved journey has a card of its own: the place it goes to needs no second one, but for one that was asked for by name.
+    func testWhereASavedJourneyGoesHasNoSecondCard() {
+        let searched = [entry("1", .place(thun), uses: 5), entry("2", .place(zurich), uses: 9)]
+        XCTAssertEqual(targets(journeys: [zurich], history: searched).map(\.id), ["work", "home", "route:st:Thun"])
+        XCTAssertEqual(targets(journeys: [home, work]).map(\.kind), [.work, .home])
+        XCTAssertEqual(targets(pins: [route(zurich)], journeys: [zurich], history: searched).map(\.id), ["route:st:Zürich HB", "work", "home", "route:st:Thun"])
+    }
+
     func testAtTheEndOfARouteItIsTheWayBack() {
-        let t = targets(saved: [], journeys: [.init(id: "s", from: here, to: zurich)], at: zurich.position)
+        let t = targets(saved: [], history: [entry("1", .trip(from: here, to: zurich), uses: 5)], at: zurich.position)
         XCTAssertEqual(t.map(\.to.title), ["Bern"])
     }
 
@@ -83,14 +90,14 @@ final class NowModelTests: XCTestCase {
         }
     }
 
-    /// A saved journey has its ends to more places after the point than a pin keeps: just at the edge of the fourth.
+    /// A place may have more digits after the point than a pin keeps: just at the edge of the fourth.
     func testPinnedItIsTheSameCard() throws {
         let exact = HistoryPlace(title: "Weg 1", sub: "", kind: "address", origin: "address", lat: 46.7000499, lon: 7.6000451)
-        let was = try XCTUnwrap(targets(saved: [], journeys: [.init(id: "s", from: here, to: exact)]).first)
-        let pinned = try XCTUnwrap(targets(pins: [was], saved: [], journeys: [.init(id: "s", from: here, to: exact)]).first)
+        let was = try XCTUnwrap(targets(saved: [], history: [entry("1", .place(exact), uses: 5)]).first)
+        let pinned = try XCTUnwrap(targets(pins: [was], saved: [], history: [entry("1", .place(exact), uses: 5)]).first)
         XCTAssertTrue(pinned.isPinned)
         XCTAssertEqual(pinned.id, was.id)
-        XCTAssertEqual(pinned.source, .savedJourney("s"))
+        XCTAssertEqual(pinned.source, .history("1"))
     }
 
     func testAPinNeedsNoHistory() {
