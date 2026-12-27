@@ -9,15 +9,17 @@ nonisolated extension BridgeMesh {
 
     /// Metres behind the end at which a tunnel's front takes the way in, on land of any level: the tunnels' own file knows it. Below zero: it does so before the end already, and the way is not out again by then. nil: none does.
     /// - Parameters:
+    ///   - way: what kind it is: a track goes into no road's tube beside its own, nor a road into a track's. nil, or a tram, which has a tube of either kind: any
     ///   - z: how high the way is, above the sea
     ///   - far: metres behind the end up to which it matters
-    func mouth(z: Double, upTo far: Double, _ place: (Double) -> SIMD2<Double>) -> Double? {
+    func mouth(_ way: BridgeFile.Way?, z: Double, upTo far: Double, _ place: (Double) -> SIMD2<Double>) -> Double? {
         guard let tunnels else { return nil }
         let file = tunnels.file, end = place(0), x = frame.x + end.x * frame.metre, y = frame.y - end.y * frame.metre
         var last: (at: Double, isIn: Bool)?, next: Double?
+        let isRail = way.flatMap { $0 == .tram ? nil : $0 == .rail || $0 == .narrow }
         for i in tunnels.fronts(in: MercatorRect(west: x, north: y, east: x, south: y), room: 45) {
             let front = file.fronts[i], middle = frame.metres(front.place), inward = front.inward
-            for hole in file.holes[front.holes] {
+            for hole in file.holes[front.holes] where isRail == nil || hole.way.isRail == isRail {
                 let floor = file.points[hole.line.lowerBound], tip = middle + SIMD2(floor.x, floor.y)
                 // (not one on another storey)
                 guard abs(front.sea + floor.z - z) < 3 else { continue }
@@ -43,7 +45,9 @@ nonisolated extension BridgeMesh {
         guard s > 0, off(p) < Self.telling else { return true }
         var at = s
         repeat {
-            guard let low = ground(place(at - step)), let high = ground(place(at + step)), high - low < 1.2 * 2 * step else { return true }
+            // (one of the two may lie on a coarser tile beside this one)
+            let a = place(at - step), b = place(at + step)
+            guard max(off(a), off(b)) < Self.telling, let low = ground(a), let high = ground(b), high - low < 1.2 * 2 * step else { return true }
             at -= step
         } while at > before
         return false
