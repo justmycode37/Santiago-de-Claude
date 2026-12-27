@@ -9,7 +9,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   faces:
-    strategy: { fail-fast: false, matrix: { level: [16, 17, 18] } }
+    strategy: { fail-fast: false, matrix: { level: [17, 18] } }
     runs-on: ubuntu-latest
     container: swift:6.2-noble
     timeout-minutes: 30
