@@ -425,7 +425,7 @@ struct TunnelTests {
             let m = try #require(TunnelMouth(file, f, h))
             for t in stride(from: -0.95, through: 0.95, by: 0.1) {
                 let p = SIMD3(m.middle + t * m.half, 0, m.line[0].z - TunnelMesh.foot + 0.06)
-                #expect(hit(p + SIMD3(0, TunnelMesh.end - 0.3, 0), p + SIMD3(0, TunnelMesh.end + 0.3, 0), b.front) != nil, "\(which), \(t)")
+                #expect(hit(p + SIMD3(0, TunnelMesh.end - 0.3, 0), p + SIMD3(0, TunnelMesh.end + 0.8, 0), b.front) != nil, "\(which), \(t)")
                 #expect(hit(p - SIMD3(0, 0.3, 0), p + SIMD3(0, TunnelMesh.end - 0.3, 0), b.front) == nil, "\(which), \(t): seen through the land")
             }
         }
@@ -1012,20 +1012,22 @@ struct TunnelTests {
     }
 
     /// It is dusk from the front on, and before it day. What is in between is neither: a pixel at a triangle's edge may be a little outside of it, and one that came out into the day was a bright line across the way. What goes down where the floor
-    /// begins is as light as the way out there, where the land lies lower. It stands a metre behind the front: at the front it was drawn over the land before that, as a sill across the rails. And rails lie in ballast from wall to wall.
+    /// begins is as light as the way out there, where the land lies lower. It stands a metre behind the front, or a little more: at the front it was drawn over the land before that, as a sill across the rails. And rails lie in ballast from wall to wall.
     @Test func dayEndsAtTheFront() throws {
-        let index = TunnelIndex(try #require(TunnelFile(try Self.file([Front(), Front(lat: 46.801, holes: [Hole(kind: 2, wide: 10, tracks: [])])])))), all = index.cells.keys.map { TunnelMesh(index, $0) }
+        let index = TunnelIndex(try #require(TunnelFile(try Self.file([Front(), Front(lat: 46.801, holes: [Hole(kind: 2, wide: 10, tracks: [])]), Front(lat: 46.802, side: 5.4, wings: [], holes: [Hole(kind: 2, wide: 10, tracks: [])])])))), all = index.cells.keys.map { TunnelMesh(index, $0) }
         var day = 0, dusk = 0
         for (p, v) in all.flatMap({ triangles($0, round: index.file.fronts[0].place) }) where v[0].tone & TunnelMesh.inside != 0 {
             #expect(v.allSatisfy { $0.high <= -3 } || v.allSatisfy { $0.high >= 3 }, "\(v.map(\.high))")
             let isFloor = v[0].tone != TunnelMesh.lining | TunnelMesh.inside, isUpright = p.map(\.z).max()! - p.map(\.z).min()! > 1
             if v[0].high < 0 {
                 day += 1
-                #expect(isFloor && isUpright && p.allSatisfy { let y = $0.y > 50 ? $0.y - 0.001 * 111_319.5 : $0.y; return y > 0.9 && y < 1.1 }, "\(p)")
+                // (further in where the wall beside it is short: whoever looks past that saw it in the grass)
+                let which = Int((p[0].y / 111.3195).rounded()), away = which == 2 ? 1.3 : 1, side = which == 2 ? 5.4 : 6
+                #expect(isFloor && isUpright && p.allSatisfy { let y = $0.y - Double(which) * 111.3195; return abs(y - away) < 0.1 && simd_distance(SIMD2(abs($0.x), y), SIMD2(side, 0.7)) > 0.65 }, "\(which): \(p)")
             } else { dusk += 1; #expect(!isFloor || !isUpright) }
             if v[0].tone == TunnelFile.Way.rail.rawValue | TunnelMesh.inside { #expect(v.allSatisfy { abs(Int($0.beside)) <= Int($0.edge) }) }
         }
-        #expect(day == 4 && dusk > 40, "\(day), \(dusk)")
+        #expect(day == 6 && dusk > 40, "\(day), \(dusk)")
     }
 
     /// The land over a tube is measured and the tube's height is a usual one: where that land is lower the ceiling comes down below it. So whoever looks in sees it, the land stays as it is, and only what is lower than that is raised.
