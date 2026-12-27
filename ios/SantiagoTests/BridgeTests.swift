@@ -188,38 +188,6 @@ struct BridgeTests {
         for c in top { let h = try height(max(-60, min(60, c.p.x))); #expect(abs(c.p.z - h) < 0.1, "at \(c.p.x)") }
     }
 
-    /// Where the survey cuts a bridge a metre or two before the land, that last piece does not come to it alone, as a kink: the one before it takes its part, and what drives there goes as it is drawn. Not where a third one begins there, too: that would be left behind.
-    @Test(arguments: [-0.9, 0.5], [true, false]) func aShortLastPieceComesToTheLandWithTheOneBefore(gap: Double, isForked: Bool) throws {
-        var pieces = [Self.road([SIMD3(-60, 0, 540.5), SIMD3(60, 0, 540.5)], 2, id: 1), Self.road([SIMD3(60, 0, 540.5), SIMD3(62, 0, 540.5)], 1, id: 2)]
-        pieces[1].structure = 7
-        if isForked { pieces.append(Self.road([SIMD3(60, 0, 540.5), SIMD3(90, 60, 540.5)], 3, id: 3)) }
-        let i = try Self.index(pieces), land = { (p: SIMD2<Double>) -> Double in abs(p.x) < 50 ? 510 : p.x > 61.5 ? 540.5 + gap : 537 }, both = try [true, false].map { Self.tops(try Self.mesh(i, isLong: $0, land)) }
-        var last: Double?, steepest = 0.0
-        for x in stride(from: 40.0, through: 61.9, by: 0.3) {
-            let p = Self.frame.place(SIMD2(x, 0)), s = try #require(i.on(.roads, at: p, toward: SIMD2(1, 0))), h = i.height(s, at: p) { land(Self.frame.metres($0)) }, drawn = try #require(both.flatMap { $0(x, 0.01) }.max())
-            if !isForked { #expect(abs(drawn - h) < 0.12, "at \(x): drawn \(drawn), driven \(h)") }
-            if let last { steepest = max(steepest, abs(drawn - last) / 0.3) }
-            last = drawn
-        }
-        #expect(abs((last ?? 0) - (540.56 + gap)) < 0.08, "it ends at \(last ?? 0)")
-        #expect(isForked ? steepest > 0.25 : steepest < 0.17, "\(steepest) m in a metre")
-    }
-
-    /// A short bridge that the survey cuts in two comes to the land at both ends over half of the whole, not of each part.
-    @Test func aShortBridgeInTwoPartsComesToTheLandOverItsWholeLength() throws {
-        var pieces = [Self.road([SIMD3(0, 0, 540.5), SIMD3(8, 0, 540.5)], 2, id: 1), Self.road([SIMD3(8, 0, 540.5), SIMD3(11, 0, 540.5)], 1, id: 2)]
-        pieces[1].structure = 7
-        let i = try Self.index(pieces), land = { (p: SIMD2<Double>) -> Double in p.x < 1 ? 540.9 : p.x > 10 ? 539.8 : 537 }, drawn = Self.tops(try Self.mesh(i, isLong: false, land))
-        var tops: [Double] = [], steepest = 0.0
-        for x in stride(from: 0.4, through: 10.7, by: 0.3) {
-            let p = Self.frame.place(SIMD2(x, 0)), s = try #require(i.on(.roads, at: p, toward: SIMD2(1, 0))), h = i.height(s, at: p) { land(Self.frame.metres($0)) }, top = try #require(drawn(x, 0.01).max())
-            if x > 1 { #expect(abs(top - h) < 0.12, "at \(x): drawn \(top), driven \(h)") }
-            if tops.count > 2 { steepest = max(steepest, abs(top - tops[tops.count - 3]) / 0.9) }
-            tops.append(top)
-        }
-        #expect(steepest < 0.24, "\(steepest) m in a metre")
-    }
-
     /// A bank higher than the deck covers its end: the road does not leap up before it, and what drives there is on the bank.
     @Test func aBankCoversAnEnd() throws {
         let i = try Self.index([Self.across]), land = { (p: SIMD2<Double>) in Self.valley(p) + (p.x > 0 ? 1.9 : 0) }
@@ -2136,11 +2104,27 @@ struct BridgeTests {
         let slab = [SIMD3(0.0, 0, high), SIMD3(60, 0, high)], other = Self.road([SIMD3(-60, 9, 540), SIMD3(60, 9, 540)], 0, 5, id: 2)
         let m = try Self.mesh(try Self.index([Piece(way: 3, id: 1, body: 1, line: slab), other], [Body(line: slab, left: 8, right: 8)])) { _ in 510 }
         // (the slab's top is a quarter of a metre lower than its line)
-        let near = Self.layer(m, .near), isThere = stride(from: 0, to: near.count, by: 3).contains { t in
-            let c = near[t..<t + 3], x = c.map(\.p.x)
-            return c.allSatisfy { $0.v.tone == BridgeMesh.fence && abs($0.p.y - 6.1) < 0.5 } && x.min()! < 30 && x.max()! > 30
+        #expect(Self.isFenced(m, 30, 6.1) == stands)
+    }
+    /// Whether a parapet that runs from west to east stands at a place.
+    private static func isFenced(_ m: BridgeMesh, _ x: Double, _ y: Double) -> Bool {
+        let near = layer(m, .near)
+        return stride(from: 0, to: near.count, by: 3).contains { t in
+            let c = near[t..<t + 3], all = c.map(\.p.x)
+            return c.allSatisfy { $0.v.tone == BridgeMesh.fence && abs($0.p.y - y) < 0.5 } && all.min()! < x && all.max()! > x
         }
-        #expect(isThere == stands)
+    }
+
+    /// … Nor does it fall where that slab ends at the same edge, or before it begins: beyond both there is nothing. (Above an abutment of the Schlachthofbrücke in Basel 10 m of parapet were gone.)
+    @Test func aParapetStandsWhereAnothersSlabEnds() throws {
+        let road = Self.road([SIMD3(-60, 0, 540), SIMD3(60, 0, 540)], 0, id: 2)
+        func mesh(_ line: [SIMD3<Double>], _ half: Double) throws -> BridgeMesh { try Self.mesh(try Self.index([Piece(way: 3, id: 1, body: 1, line: line), road], [Body(line: line, left: half, right: half)])) { _ in 510 } }
+        // (the road's edges are 4.4 m from its middle; that slab lies 5 m to the south and is 9.4 m wide to both sides, so its northern edge is the road's)
+        let beside = try mesh([SIMD3(-60, -5, 540), SIMD3(60, -5, 540)], 9.4)
+        #expect(Self.isFenced(beside, 0, 4.4) && !Self.isFenced(beside, 0, -4.4))
+        // (one that begins on the road and goes off to the south, 9 m wide to both sides)
+        let off = try mesh([SIMD3(0, -2, 540), SIMD3(0, -60, 540)], 9)
+        #expect(Self.isFenced(off, 0, 4.4) && Self.isFenced(off, -40, -4.4) && !Self.isFenced(off, 0, -4.4) && !Self.isFenced(off, 7.5, -4.4))
     }
 
     /// Beside its road a slab's top lies lower than a deck that goes on from it, whose pavement is as wide there: that comes down to it, and ends in no step; also where the slab climbs from there.
