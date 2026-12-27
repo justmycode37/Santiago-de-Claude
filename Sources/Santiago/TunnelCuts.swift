@@ -119,11 +119,10 @@ nonisolated extension TunnelIndex {
             let f = file.fronts[i], mouths = file.holes[f.holes].compactMap { TunnelMouth(file, f, $0) }, frame = LocalFrame(f.place)
             // (what stays closed keeps its skirt, too)
             guard !mouths.isEmpty, level >= Self.fineFrom || !mouths.allSatisfy(\.hole.isUnderpass) else { continue }
-            func own(_ cuts: [LandCut]) -> [LandCut] { cuts.map { var c = $0; c.front = i; return c } }
             for m in mouths { tubes += Self.tubes(m, frame) }
             for m in mouths { under += Self.ways(m, frame, least: 1 + 1.5 * rough) }
-            if level >= Self.sharpFrom { feet += own(self.feet(f, mouths, frame)) }
-            for m in mouths where level > Self.fineFrom && !m.isFree && m.hole.earth > m.step { over += own(Self.covers(m, frame, m.hole.earth + 1.5 * rough)) }
+            if level >= Self.sharpFrom { feet += self.feet(f, mouths, frame) }
+            for m in mouths where level > Self.fineFrom && !m.isFree && m.hole.earth > m.step { over += Self.covers(m, frame, m.hole.earth + 1.5 * rough) }
             // (a tube that stands free has the slope as it is)
             guard !mouths.contains(where: \.isFree) else { continue }
             let a = max(-f.left, mouths.map { $0.middle - $0.half }.min()! - 0.9), b = min(f.rightEnd, mouths.map { $0.middle + $0.half }.max()! + 0.9), step = mouths.map(\.step).max()!
@@ -131,7 +130,7 @@ nonisolated extension TunnelIndex {
             let from = step + LandCut.ramp, to = max(from + 2, f.fill + 0.5) + 2.5 * rough
             func corner(_ v: Double, _ w: Double) -> SIMD2<Double> { f.right * v + f.inward * w }
             let (left, right) = (a + LandCut.ramp, b - LandCut.ramp), back = [corner(left, from), corner(right, from), corner(right, to), corner(left, to)]
-            if let c = LandCut(most: nil, least: f.sea + f.top - 0.35, frame, back, keeps: Self.keeps.over) { over += own([c]) }
+            if let c = LandCut(most: nil, least: f.sea + f.top - 0.35, frame, back, keeps: Self.keeps.over) { over.append(c) }
         }
         return (over + under + feet, tubes)
     }
@@ -241,6 +240,10 @@ nonisolated extension TunnelIndex {
             var s = strip(p, half, before: 0.4, after: 0.4, steepest: 1)
             // (it begins right behind the front, as askew as that)
             if i == 0 { (s.left[0], s.right[0]) = (m.place(begins, -m.half - room), m.place(begins, m.half + room)) }
+            // (and nowhere before that: where the way goes in very askew the one edge of its next places still lies up to three metres before the front, and the earth stood in the opening as a wedge)
+            let front = simd_dot(m.place(begins, 0), m.front.inward)
+            func behind(_ p: SIMD2<Double>) -> SIMD2<Double> { let short = front - simd_dot(p, m.front.inward); return short > 0 ? p + m.way * (short / m.share) : p }
+            (s.left, s.right) = (s.left.map(behind), s.right.map(behind))
             return LandCut(most: nil, least: m.front.sea + p[0].z + 0.4, frame, s.left + s.right.reversed(), from: SIMD2(p[0].x, p[0].y), slope: s.slope, keeps: keeps.over)
         }
     }
