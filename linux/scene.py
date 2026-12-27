@@ -44,7 +44,7 @@ def draw(p,name,wet,dark,z0):
     return Image.fromarray(np.uint8(np.clip(pic,0,1)*255)).resize((W,H),Image.LANCZOS)
 def both(p):
     wet=mask(p); a=np.fromfile(f'{folder}/{p[0]}-{level}-after.bin',np.float32).reshape(-1,3,6); d=np.hypot(a[:,:,0].mean(1),a[:,:,1].mean(1)); z0=float(a[d.argmin(),:,2].mean())
-    for dark in ([False,True] if level=='18' else [False]):
+    for dark in ([False,True] if level=='18' and p in P[:5] else [False]):
         im=Image.new('RGB',(2*W+8,H),(255,60,60))
         for i,n in enumerate(('before','after')): im.paste(draw(p,n,wet,dark,z0),(i*(W+8),0))
         im.save(f'{folder}/{p[0]}-{level}-{"dark" if dark else "light"}.png')

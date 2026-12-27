@@ -38,7 +38,8 @@ jobs:
       - uses: actions/cache/save@v4
         with: { path: linux/land, key: "quays-land-${{ matrix.level }}-${{ github.run_id }}" }
       - run: set -o pipefail; python3 bridge-ends.py > out/ends.txt; wc -l out/ends.txt; if [ ${{ matrix.level }} = 17 ]; then python3 tiles.py trees 10 trees 20250728; fi; mkdir -p trees; .build/release/Quays count land ${{ matrix.level }} out/ends.txt trees | tee out/count-${{ matrix.level }}.txt
-      - run: .build/release/Quays scene land ${{ matrix.level }} places.txt out && python3 scene.py places.txt out ${{ matrix.level }}; rm -rf out/*.bin out/vt
+      - if: contains(fromJSON('[16, 18]'), matrix.level)
+        run: .build/release/Quays scene land ${{ matrix.level }} places.txt out && python3 scene.py places.txt out ${{ matrix.level }}; rm -rf out/*.bin out/vt
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "look-${{ matrix.level }}", path: linux/out, retention-days: 3 }
