@@ -1,3 +1,4 @@
+import CoreLocation
 import Foundation
 import Metal
 
@@ -101,4 +102,10 @@ struct ShaderDump {
         }
         print("OK: \(expected.count)/\(expected.count) shader libraries ready for iphoneos and iphonesimulator (iOS \(projectMin), 0 stale).")
     }
+}
+
+/// Stands in for the app's own (`LevelRails.swift`): no shader reads it, and the real one would bring the whole station with it.
+nonisolated struct LevelSight {
+    let floor: Int
+    func hides(_ c: CLLocationCoordinate2D, land: Double) -> Bool { false }
 }
