@@ -60,6 +60,18 @@ final class HapticTouchTests: XCTestCase {
         feels(["select", "open", "select"])
     }
 
+    /// Two taps on the empty map lay it flat or tilt it, and nothing else: each is felt as the map coming to lie. One with nothing under it is not felt.
+    @MainActor func testTwoTapsOnTheMapTiltIt() throws {
+        try open("map-3d:46.6005,7.9600,16") // (a meadow above Mürren: no stop, no house)
+        XCTAssertTrue(app.descendants(matching: .any)["Where to?"].firstMatch.waitForExistence(timeout: 20))
+        sleep(5) // (the map comes and lies still)
+        let at = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4))
+        for n in 1...2 {
+            at.doubleTap()
+            feels(Array(repeating: "snap", count: n))
+        }
+    }
+
     /// While a trip is followed the lowest height grows and shrinks with what to do now: nothing is felt of that.
     @MainActor func testAFollowedTripsSheetIsSilentByItself() throws {
         try open("tracking-walk")

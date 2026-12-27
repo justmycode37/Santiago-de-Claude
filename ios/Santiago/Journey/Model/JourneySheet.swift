@@ -43,6 +43,8 @@ nonisolated struct StepNote: Hashable, Sendable {
     var line: ShownLine?
     var name: String?
     var time: String?
+    /// The part of the ride among whose stops it stands too: once those are open, they say it.
+    var openedIn: Int?
 }
 
 /// The time to spare at a change, as its line says it.
@@ -140,6 +142,8 @@ nonisolated struct LadderItem: Sendable {
         /// "tight", "4 min to spare"; nil where the planned stop's own line says it.
         var spare: String?
         var isEnd: Bool
+        /// "Via · Stay 30 min": the change is at a via (`viaMark`).
+        var via: String?
     }
     var step: Int
     var from: ShownLine
@@ -173,7 +177,7 @@ nonisolated struct RideItem: Sendable {
         /// How it starts, for all but the first: "Stay on board", "at Olten" or "Train splits at Spiez".
         var turn: Turn?
     }
-    struct Turn: Sendable { var time: SheetTime?; var text: String; var stop: String; var splits: Bool }
+    struct Turn: Sendable { var time: SheetTime?; var text: String; var stop: String; var splits: Bool; var via: String? }
     struct Stand: Hashable, Sendable {
         var side: String?, sectors: String?, level: String?
         var access: String?, accessOK = true
@@ -223,6 +227,8 @@ nonisolated struct RideItem: Sendable {
     var otherWays: Ways?
     /// nil where the ladder below says it.
     var alight: (time: SheetTime?, name: String, platform: QuayInfo)?
+    /// "Via", "Via · Stay 30 min": the stop it is boarded at, or left at, is a via too (`viaMark`).
+    var boardVia: String?, alightVia: String?
 }
 
 nonisolated extension JourneyTimeline {
@@ -372,7 +378,8 @@ nonisolated extension JourneyTimeline {
             let gone = !works && dep != nil && arr != nil && dep! < arr!, here = s.alight.stopName, board = s.board.stopName
             return .stop(.init(clock: clock(arr), name: here, planned: s.planned, works: works, walk: works && s.walkS > 0 ? dur(Double(s.walkS)) : nil,
                                next: gone ? String(localized: "\(lb.label) leaves first") : "\(lb.label) \(clock(dep))", board: works && board != here ? board : nil,
-                               spare: gone || (s.planned && warning != nil) ? nil : JourneyNotes.spareText(Int(s.spareS)), isEnd: last && ends))
+                               spare: gone || (s.planned && warning != nil) ? nil : JourneyNotes.spareText(Int(s.spareS)), isEnd: last && ends,
+                               via: s.alight.seq == planned.alight.seq ? viaMark(.alight(st.from!)) ?? viaMark(.board(st.next!)) : nil))
         }
         var rows: [LadderItem.Row] = []
         if folds && !open {
@@ -464,11 +471,16 @@ nonisolated extension JourneyTimeline {
                              .init(clock: clock(stops[k].live(arrival: true) ?? stops[k].live(arrival: false)), name: stops[k].stopName, onRequest: stops[k].onRequest,
                                    isVia: viaKs.contains(k), skipped: stops[k].skipped)
                          } : [],
-                         turn: turn.map { .init(time: SheetTime(stops[$0.k], arrival: true), text: $0.splits ? String(localized: "Train splits at") : String(localized: "at", comment: "before a stop’s name"), stop: stops[$0.k].stopName, splits: $0.splits) })
+                         turn: turn.map { .init(time: SheetTime(stops[$0.k], arrival: true), text: $0.splits ? String(localized: "Train splits at") : String(localized: "at", comment: "before a stop’s name"), stop: stops[$0.k].stopName, splits: $0.splits,
+                                                via: viaKs.contains($0.k) ? String(localized: "Via") : nil) })
         }
         let trouble = r.trouble(aboard: c.riding.contains(n)), boarding = !aboard && i >= c.firstUnboarded
         var notes = onward.filter { !$0.splits }.map { StepNote(text: String(localized: "Stay on board, it goes on as"), line: $0.line, name: $0.to) }
-        for viaK in viaKs { notes.append(StepNote(icon: .stay, text: String(localized: "Via"), name: stops[viaK].stopName, time: clock(stops[viaK].live(arrival: true) ?? stops[viaK].live(arrival: false)))) }
+        // (where the vehicle goes on as another line there, that row says it)
+        for viaK in viaKs where !shown.contains(where: { $0.k == viaK }) {
+            notes.append(StepNote(icon: .stay, text: String(localized: "Via"), name: stops[viaK].stopName, time: clock(stops[viaK].live(arrival: true) ?? stops[viaK].live(arrival: false)),
+                                  openedIn: viaK >= lo && viaK < hi ? shown.filter { $0.k < viaK }.count : nil))
+        }
         if let m = c.meeting, r.legs.contains(where: { $0.tripID == m.tripID }) { notes.append(StepNote(icon: .join, text: String(localized: "Together from"), name: m.stop, time: clock(m.at))) }
         let headway = JourneyNotes.headwayText(r)
         if boarding, !headway.isEmpty { notes.append(StepNote(icon: .clock, text: headway)) }
@@ -482,7 +494,7 @@ nonisolated extension JourneyTimeline {
             notes: notes, timetableOnly: !r.from.hasForecast(arrival: false) && !r.to.hasForecast(arrival: true), parts: (0...shown.count).map(part),
             stand: stand, hasCoaches: train && r.mode == .rail, boardingTitle: train ? String(localized: "Platform & coaches") : stand != nil && !stand!.urgent ? String(localized: "Where to board") : nil,
             otherWays: boarding ? otherWays(i) : nil,
-            alight: after.isEmpty ? (SheetTime(r.to, arrival: true), r.to.stopName, QuayInfo(r, arrival: true)) : nil)
+            alight: after.isEmpty ? (SheetTime(r.to, arrival: true), r.to.stopName, QuayInfo(r, arrival: true)) : nil, boardVia: viaMark(.board(n)), alightVia: viaMark(.alight(n)))
     }
 
     // MARK: The whole sheet
@@ -490,8 +502,9 @@ nonisolated extension JourneyTimeline {
     /// The journey from top to bottom; `open`: the changes whose other stops are unfolded (by their step).
     func items(_ c: SheetContext, open: Set<Int> = []) -> [SheetItem] {
         var out: [SheetItem] = []
-        if let first = steps.first, first.kind == .walk { out.append(.place(.init(kind: .from, clock: clock(first.t0), name: JourneyEnd.shown(c.origin)))) }
-        let vias = (via?.all ?? []).map { (via: $0, spot: spot($0.number), arrival: viaArrival($0.number, now: c.now)) }
+        if let first = steps.first, first.kind == .walk { out.append(.place(.init(kind: .from, clock: clock(first.t0), name: JourneyEnd.shown(c.origin), note: viaMark(.start, origin: c.origin)))) }
+        // (one where they get on or off, start or end anyway is said on that row)
+        let vias = (via?.all ?? []).filter { viaHost($0.number, origin: c.origin) == nil }.map { (via: $0, spot: spot($0.number), arrival: viaArrival($0.number, now: c.now)) }
         for (i, st) in steps.enumerated() where st.kind != .arrive {
             /// The rows of the vias before this step, or after it.
             func rows(after: Bool) -> [SheetItem] {
@@ -511,7 +524,7 @@ nonisolated extension JourneyTimeline {
             out.append(st.kind == .ride ? .ride(rideItem(i, c)) : !stops.isEmpty ? .ladder(ladderItem(i, stops, open: open.contains(i), c)) : .walk(walkItem(i, c)))
             out += rows(after: true)
         }
-        if let last = steps.last(where: { $0.kind != .arrive }), last.kind == .walk, last.isFinal { out.append(.place(.init(kind: .to, clock: clock(end), name: JourneyEnd.shown(destination)))) }
+        if let last = steps.last(where: { $0.kind != .arrive }), last.kind == .walk, last.isFinal { out.append(.place(.init(kind: .to, clock: clock(end), name: JourneyEnd.shown(destination), note: viaMark(.end)))) }
         return out
     }
 

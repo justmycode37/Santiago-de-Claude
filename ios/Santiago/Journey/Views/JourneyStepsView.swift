@@ -434,6 +434,7 @@ private struct LadderStep: View {
                 if s.planned { Tag(text: String(localized: "Planned"), color: Palette.accentInk) }
             }
             .font(s.planned ? .body : .subheadline)
+            if let via = s.via { ViaLine(text: via) }
             PartsText([s.walk.map { String(localized: "\($0) on foot") }, s.next, s.board.map { String(localized: "from \($0)") }, s.spare].compactMap { $0 }.joined(separator: " · "))
                 .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if s.planned, let w = item.warning { SpareLineView(spare: w) }
@@ -481,11 +482,12 @@ private struct RideStep: View {
             RailRow(above: nil, below: own, ring: ring, isFirst: true) { Text("Now").font(.subheadline.weight(.semibold)) } mark: {} content: {
                 WrapLayout(spacing: 6) { Text("Already on").fontWeight(.semibold); LineBadge(item.line) }
                 Text("since \(since)").font(.subheadline).foregroundStyle(.secondary)
+                if let via = item.boardVia { ViaLine(text: via) }
             }
             .accessibilityElement(children: .combine)
         case .stop(let time, let name, let platform):
             RailRow(above: above, below: own, ring: ring, isFirst: true) { RailTime(time) } mark: {} content: {
-                Button { toggle(item.step, $focus) } label: { StopLine(name: name, platform: platform).wordsReach() }
+                Button { toggle(item.step, $focus) } label: { StopLine(name: name, platform: platform, via: item.boardVia).wordsReach() }
                     .buttonStyle(PressFade())
                     .accessibilityHint("Shows it on the map")
             }
@@ -515,7 +517,7 @@ private struct RideStep: View {
         } else { lineTo(item.line, item.headsign).rideCard() }
         if let split = item.split { StepNoteView(note: split) }
         if let stand = item.stand, stand.urgent { standCard(stand) }
-        ForEach(Array(item.notes.enumerated()), id: \.offset) { StepNoteView(note: $1) }
+        ForEach(Array(item.notes.enumerated().filter { n in n.element.openedIn.map { !showsStops(item.parts[$0], $0) } ?? true }), id: \.offset) { StepNoteView(note: $1) }
         if let first = item.parts.first {
             WrapLayout(spacing: 10, lineSpacing: 2) {
                 summary(first, 0)
@@ -585,6 +587,7 @@ private struct RideStep: View {
                 } mark: {} content: {
                     WrapLayout(spacing: 6, lineSpacing: 2) {
                         Text(verbatim: s.name).strikethrough(s.skipped).fontWeight(s.isVia ? .semibold : .regular).fixedSize(horizontal: false, vertical: true)
+                        if s.isVia { Text("Via").foregroundStyle(.secondary) }
                         if s.onRequest { Text("On request").foregroundStyle(.secondary) }
                     }
                     .font(.subheadline)
@@ -602,6 +605,7 @@ private struct RideStep: View {
             RailRow(above: before, below: own, ring: .ride(ink(part.line), "arrow.down")) { RailTime(t.time) } mark: {} content: {
                 Text("Stay on board").font(.body.weight(.semibold))
                 Text("\(t.text) \(Text(verbatim: t.stop).fontWeight(.semibold))").font(.subheadline).foregroundStyle(.secondary)
+                if let via = t.via { ViaLine(text: via) }
             }
             .accessibilityElement(children: .combine)
         }
@@ -620,10 +624,10 @@ private struct RideStep: View {
         }
         .accessibilityHidden(true)
         RailRow(above: own, below: below, padding: 0, ring: .stop(ink(item.parts.last?.line ?? item.line)), isLast: true) { RailTime(a.time) } mark: {} content: {
-            StopLine(name: a.name, platform: a.platform).padding(.bottom, 7)
+            StopLine(name: a.name, platform: a.platform, via: item.alightVia).padding(.bottom, 7)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: [String(localized: "Get off at \(a.name)"), a.time?.clock, a.time?.spokenDelay, a.platform.spoken].compactMap { $0 }.joined(separator: ", ")))
+        .accessibilityLabel(Text(verbatim: [String(localized: "Get off at \(a.name)"), a.time?.clock, a.time?.spokenDelay, a.platform.spoken, item.alightVia].compactMap { $0 }.joined(separator: ", ")))
     }
 }
 
@@ -655,12 +659,28 @@ private extension View {
     }
 }
 
+/// "Via · Stay 30 min", under the name of a stop that is on the way anyway.
+private struct ViaLine: View {
+    let text: String
+    var body: some View { Text(line: text).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+}
+
 /// A stop's name with its platform at the end; under it where the two do not fit.
 private struct StopLine: View {
     let name: String
     let platform: QuayInfo
+    var via: String?
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            line
+            if let via { ViaLine(text: via) }
+        }
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+
+    private var line: some View {
         ViewThatFits(in: .horizontal) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 title.lineLimit(1)
@@ -673,8 +693,6 @@ private struct StopLine: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
     }
 
     private var title: some View { Text(verbatim: name).font(.headline).multilineTextAlignment(.leading) }
