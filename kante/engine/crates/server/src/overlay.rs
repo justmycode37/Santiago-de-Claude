@@ -34,7 +34,10 @@ impl Files {
     fn now(&self) -> anyhow::Result<(String, Bytes)> {
         let trips = *self.trips.get_or_init(|| self.app.tt.trips_fingerprint());
         let (occupancy, profiles) = (self.occupancy(), self.profiles_version());
-        let tag = format!("{trips:x}-{}-{:x}-{:x}", *self.app.live_tx.borrow(), occupancy.map_or(0, |o| o.2), profiles.unwrap_or(0));
+        // (what is said of the feeds changes without new delays, too)
+        let mut said = kante_core::util::Fnv(0xcbf2_9ce4_8422_2325);
+        said.bytes(&prost::Message::encode_to_vec(&self.app.live.read().meta));
+        let tag = format!("{trips:x}-{}-{:x}-{:x}-{:x}", *self.app.live_tx.borrow(), said.0, occupancy.map_or(0, |o| o.2), profiles.unwrap_or(0));
         Self::file(&self.now, tag, || file::write_one(0, &Overlay { occupancy, profiles, ..Overlay::of(&self.app, trips) }))
     }
     fn day(&self, date: i32) -> anyhow::Result<Option<(String, Bytes)>> {

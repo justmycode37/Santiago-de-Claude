@@ -32,14 +32,31 @@ const noted = async (what: string) => (await last())?.match(`/${what}`).catch(()
 const note = async (what: string, body: BodyInit) => void (await last())?.put(`/${what}`, new Response(body)).catch(() => {});
 
 const urlOf = (name: string) => `${server}/client/${release!.release}/${name}.bin`;
+/** Files that could not be read: no copy of them is good, the browser's own included. */
+const bad = new Set<string>(), keeping = new Map<string, Promise<unknown>>();
+async function broken(name: string): Promise<void> {
+  const url = urlOf(name), of = files;
+  bad.add(url);
+  await keeping.get(url);
+  await of?.delete(url).catch(() => {});
+}
+/** After a crash the program's memory is not to be relied on: this worker has done. */
+function crashed(e: unknown): boolean {
+  if (!(e instanceof WebAssembly.RuntimeError)) return false;
+  say({ type: 'off', why: String(e) });
+  self.close();
+  return true;
+}
 async function file(name: string, signal?: AbortSignal): Promise<Uint8Array> {
   const url = urlOf(name), kept = await files?.match(url).catch(() => undefined);
   if (kept) return bytes(kept);
-  const r = await get(url, FILE_WAIT_MS, {}, signal);
+  const r = await get(url, FILE_WAIT_MS, bad.has(url) ? { cache: 'reload' } : {}, signal);
   if (!r.ok) throw new Error(`${name}: ${r.status}`);
   const data = await bytes(r);
+  bad.delete(url);
   // (a full disk only means that it is loaded again)
-  files?.put(url, new Response(data.slice())).catch(() => {});
+  const stored = files?.put(url, new Response(data.slice())).catch(() => {}).finally(() => keeping.delete(url));
+  if (stored) keeping.set(url, stored);
   return data;
 }
 async function liveFile(name: string, signal?: AbortSignal): Promise<Uint8Array | null> {
@@ -66,7 +83,8 @@ async function refresh(): Promise<boolean> {
       await engine!.setLive(await bytes(r), Date.parse(r.headers.get('date') ?? '') / 1000 || undefined);
     }
     live = { at: Date.now(), etag: r.headers.get('etag') ?? live.etag, ok: true };
-  } catch {
+  } catch (e) {
+    if (crashed(e)) return false;
     if (live.ok) await engine!.setLive(null);
     live = { at: Date.now(), etag: '', ok: false };
     // Perhaps the server has another timetable by now.
@@ -95,7 +113,7 @@ async function start(): Promise<void> {
     [engine, release, live] = [null, next, { at: 0, etag: '', ok: false }];
     files = await caches.open(KEPT + next.release).catch(() => null);
     const base = await file('base');
-    try { engine = openEngine(Kante, base, { file, live: liveFile, broken: (name) => void files?.delete(urlOf(name)) }); } catch (e) { throw (void files?.delete(urlOf('base')), e); }
+    try { engine = openEngine(Kante, base, { file, live: liveFile, broken: (name) => void broken(name) }); } catch (e) { throw (void broken('base'), e); }
     await note('release', JSON.stringify(next));
     for (const k of await caches.keys().catch(() => [])) if (k.startsWith(KEPT) && k !== KEPT + next.release) await caches.delete(k);
     // Of the oldest pieces some go once there are very many (the timetable, asked for first, stays).
@@ -104,6 +122,7 @@ async function start(): Promise<void> {
     const meta = await noted('meta');
     say({ type: 'ready', feed: engine.feed, meta: meta && await bytes(meta) });
   } catch (e) {
+    if (crashed(e)) return;
     loaded = engine ? loaded : undefined;
     say({ type: 'off', why: String(e) });
   }
@@ -119,12 +138,7 @@ async function answer({ id, method, request, alone }: EngineAsk & { type: 'ask' 
     const a = await engine.ask(method, request, stop.signal);
     tell('elsewhere' in a ? {} : 'done' in a ? { done: a.done } : { code: a.code, message: a.message });
   } catch (e) {
-    // After a crash the program's memory is not to be relied on.
-    if (e instanceof WebAssembly.RuntimeError) {
-      say({ type: 'off', why: String(e) });
-      return self.close();
-    }
-    tell({});
+    if (!crashed(e)) tell({});
   } finally { asked.delete(id); }
 }
 self.onmessage = ({ data: m }: MessageEvent<EngineAsk>) => {
