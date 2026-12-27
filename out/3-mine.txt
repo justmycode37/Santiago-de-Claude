@@ -1,4 +1,4 @@
-2 and 1 views, 1 compared
+3 and 2 views, 1 compared
 {'not at rest 0': 1, 'not at rest 1': 1, 'views': 1, 'land': 45, 'cells': 1, 'houses': 1, 'stops': 1, 'stations': 15, 'landmarks': 21, 'beams': 0, 'masts': 37, 'bridges': 2, 'spans': 9030, 'mouths': 0, 'groves': 1, 'placed': 2, 'trees': 11742, 'names': 0, 'steps': 0, 'stoppieces': 2}
 until at rest: median 30029 ms, 9 of 10 within 30029 ms
 until at rest: median 40345 ms, 9 of 10 within 40345 ms
