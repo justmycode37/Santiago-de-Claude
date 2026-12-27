@@ -275,14 +275,11 @@ private nonisolated struct Pile<T: BitwiseCopyable> {
 
 /// The part of a tile's mesh that lies near its cuts, while it is cut: in metres from the north-west, x to the east and y to the south. A tile has up to some ten thousand triangles and a cut a hundred near it: the others are neither
 /// looked at one by one nor sorted anew, they go back into the tile as they lie. (Some sixty triangles are split for each cut: so all of one lies together.)
-nonisolated(unsafe) var debugCut = false
 private nonisolated struct Cutter {
     /// What is at one of `spots`.
     private struct Corner: BitwiseCopyable { var lean: SIMD2<Double>, height: Double, wall: Double, seen: Int32 = 0
         /// When it was found last that the land falls away from it (`brinks`), which of `lid` is there, and which of `before` says what light it had until it became ground, if it was a part of a wall.
         var brink: Int32 = -1, lid: Int32 = -1, before: Int32 = -1
-        /// Which of `new` was made last on an edge from here to a corner with a higher number.
-        var made: Int32 = -1
         /// Ground: it lies as it did, and only its light is another one.
         var isChanged = false, isMoved = false, isFoot = false, isGround = false
         var isKept: Bool { isGround && before >= 0 && wall == 0 }
@@ -299,23 +296,19 @@ private nonisolated struct Cutter {
         /// It is under a lid.
         var isCovered = false
     }
-    /// Its west and north side, and its east and south one the other way round: so two are compared at once.
     private struct Box: BitwiseCopyable {
-        let sides: SIMD4<Float>
-        init(_ low: SIMD2<Double>, _ high: SIMD2<Double>, room: Float = 0) { sides = SIMD4(Float(low.x) - room, Float(low.y) - room, -(Float(high.x) + room), -(Float(high.y) + room)) }
-        /// What another one that meets it has at most.
-        var most: SIMD4<Float> { SIMD4(-sides.z, -sides.w, -sides.x, -sides.y) }
-        @inline(__always) func isWithin(_ most: SIMD4<Float>) -> Bool { all(sides .<= most) }
+        var west: Float, north: Float, east: Float, south: Float
+        init(_ low: SIMD2<Double>, _ high: SIMD2<Double>, room: Float = 0) { (west, north, east, south) = (Float(low.x) - room, Float(low.y) - room, Float(high.x) + room, Float(high.y) + room) }
+        @inline(__always) func meets(_ b: Box) -> Bool { west <= b.east && b.west <= east && north <= b.south && b.north <= south }
         /// Whether a line may cross it that goes through `from` and that way.
         @inline(__always) func meets(_ from: SIMD2<Float>, _ way: SIMD2<Float>) -> Bool {
-            let (west, north, east, south) = (sides.x, sides.y, -sides.z, -sides.w)
-            return abs(way.x * ((north + south) / 2 - from.y) - way.y * ((west + east) / 2 - from.x)) <= abs(way.x) * ((south - north) / 2 + 0.02) + abs(way.y) * ((east - west) / 2 + 0.02)
+            abs(way.x * ((north + south) / 2 - from.y) - way.y * ((west + east) / 2 - from.x)) <= abs(way.x) * ((south - north) / 2 + 0.02) + abs(way.y) * ((east - west) / 2 + 0.02)
         }
     }
     /// The box round a piece, and the next piece of the same one of the tile's own.
     private struct Slot: BitwiseCopyable { var box: Box, next: Int32 }
     private struct Link: BitwiseCopyable { let next: Int32, root: Int32 }
-    private struct Made: BitwiseCopyable { let b: Int32, m: Int32, next: Int32 }
+    private struct Made: BitwiseCopyable { let a: Int32, b: Int32, m: Int32 }
     /// Of the tile's own: where the first corner stands there, the box round the whole of it, and when it was looked at last.
     private struct Root: BitwiseCopyable { let place: Int32, whole: Box; var met: Int32 = 0 }
     /// A polygon many places are asked for.
@@ -377,7 +370,7 @@ private nonisolated struct Cutter {
     /// What comes near to the point, the line or the polygon that was looked for last.
     private var near: Pile<Int32>, turn: Int32 = 0
     /// The points the line that is drawn has made, by the edges they are on.
-    private var new: Pile<Made>, begin: Int32 = 0
+    private var new: Pile<Made>
     private let scale: SIMD2<Double>, metre: Double
 
     /// Metres: closer than that is the same point, or on the line.
@@ -443,7 +436,7 @@ private nonisolated struct Cutter {
             for f in found {
                 let i = Int(f), n = Int32(pieces.count), t = Piece(a: point(triangles[i]), b: point(triangles[i + 1]), c: point(triangles[i + 2]), root: n), box = box(t.a, t.b, t.c)
                 pieces.append(t); boxes.append(Slot(box: box, next: -1)); roots.append(Root(place: f, whole: box))
-                let (x, y) = squares(SIMD2(Double(box.sides.x), Double(box.sides.y)), SIMD2(Double(-box.sides.z), Double(-box.sides.w)))
+                let (x, y) = squares(SIMD2(Double(box.west), Double(box.north)), SIMD2(Double(box.east), Double(box.south)))
                 for y in y { for x in x { links.append(Link(next: first[y * Self.net + x], root: n)); first[y * Self.net + x] = Int32(links.count - 1) } }
             }
         } }
@@ -527,7 +520,7 @@ private nonisolated struct Cutter {
     private mutating func look(_ low: SIMD2<Double>, _ high: SIMD2<Double>, along line: (from: SIMD2<Double>, way: SIMD2<Double>)? = nil) {
         near.clear()
         turn += 1
-        let to = Box(low, high, room: 0.02).most, (x, y) = squares(low - 0.05, high + 0.05), isLine = line != nil, from = line.map { SIMD2(Float($0.from.x), Float($0.from.y)) } ?? .zero, way = line.map { SIMD2(Float($0.way.x), Float($0.way.y)) } ?? .zero
+        let to = Box(low, high, room: 0.02), (x, y) = squares(low - 0.05, high + 0.05), isLine = line != nil, from = line.map { SIMD2(Float($0.from.x), Float($0.from.y)) } ?? .zero, way = line.map { SIMD2(Float($0.way.x), Float($0.way.y)) } ?? .zero
         for y in y { for x in x {
             var k = first[y * Self.net + x]
             while k >= 0 {
@@ -535,11 +528,11 @@ private nonisolated struct Cutter {
                 k = l.next
                 guard roots[r].met != turn else { continue }
                 roots[r].met = turn
-                guard roots[r].whole.isWithin(to), !isLine || roots[r].whole.meets(from, way) else { continue }
+                guard roots[r].whole.meets(to), !isLine || roots[r].whole.meets(from, way) else { continue }
                 var i = r
                 while i >= 0 {
                     let b = boxes[i]
-                    if b.box.isWithin(to), !isLine || b.box.meets(from, way) { near.append(i) }
+                    if b.box.meets(to), !isLine || b.box.meets(from, way) { near.append(i) }
                     i = b.next
                 }
             }
@@ -631,9 +624,8 @@ private nonisolated struct Cutter {
         lines += [(a - out * head, b - out * head), (a + out * ends.0, a + out * ends.1), (b + out * ends.0, b + out * ends.1)]
         if isBehind, let back = foot.back { lines += back.bends(long).map { p, q in (a + way * p.x - out * p.y, a + way * q.x - out * q.y) } }
         for (p, q) in lines {
-            guard let (p, q) = Self.within(p, q, size), let i = insert(p), let j = insert(q) else { if debugCut { print("   no line", isBehind, p, q, "in", size) }; continue }
+            guard let (p, q) = Self.within(p, q, size), let i = insert(p), let j = insert(q) else { continue }
             draw(i, j)
-            if debugCut { print("   line", isBehind, p, q, "at", i, spots[i], edges(spots[i]), corners[i].height, j, spots[j], edges(spots[j]), corners[j].height) }
         }
         let ring = c.inner.map { ($0 - corner) / metre }, held = over.map { (cut: $0, ring: Ring($0.inner.map { ($0 - corner) / metre })) }
         let low = ring.reduce(ring[0]) { simd_min($0, $1) }, high = ring.reduce(ring[0]) { simd_max($0, $1) }
@@ -682,7 +674,6 @@ private nonisolated struct Cutter {
             // (and what is as low as that already is no part of the wall either: `cut`. It becomes no steeper by that, or it would look like one still)
             return foot.inside >= 0 && corners[i].wall > 0 && corners[i].brink != now && abs(low - old) < LandCut.level ? (i, old, simd_length_squared(lean) < simd_length_squared(corners[i].lean) ? lean : corners[i].lean) : nil
         }
-        if debugCut { for i in some { let n = new.first { $0.i == i }; print("   ask", isBehind, i, spots[i], edges(spots[i]), corners[i].height, "->", n.map { "\($0.height)" } ?? "stays") } }
         for n in new {
             if n.height == corners[n.i].height { light(n.i, n.lean); continue }
             (corners[n.i].height, corners[n.i].lean, corners[n.i].wall, corners[n.i].isChanged, corners[n.i].isGround) = (n.height, n.lean, 0, true, false)
@@ -968,7 +959,7 @@ private nonisolated struct Cutter {
     private mutating func draw(_ a: Int32, _ b: Int32) {
         guard a != b else { return }
         let from = spots[a], way = spots[b] - from, long = simd_length(way), d = way / long
-        begin = Int32(new.count)
+        new.clear()
         // (those that are split are not looked at again: their pieces end at the line)
         look(simd_min(from, from + way), simd_max(from, from + way), along: (from, d))
         for n in near.all {
@@ -983,11 +974,9 @@ private nonisolated struct Cutter {
         // (always from the lower number to the higher: so both triangles at an edge find the same)
         let (p, q, f) = i < j ? (i, j, a / (a - b)) : (j, i, b / (b - a)), s = spots[p], m = s + (spots[q] - s) * f - from, along = m.x * d.x + m.y * d.y
         guard along > 0, along < long else { return -1 }
-        var k = corners[p].made
-        while k >= begin { if new[k].b == q { return new[k].m }; k = new[k].next }
+        for o in new.all where o.a == p && o.b == q { return o.m }
         let i = between(p, q, f)
-        new.append(Made(b: q, m: i, next: corners[p].made))
-        corners[p].made = Int32(new.count - 1)
+        new.append(Made(a: p, b: q, m: i))
         return i
     }
 
