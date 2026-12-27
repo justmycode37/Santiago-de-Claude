@@ -30,11 +30,13 @@ A place within 250 m of you has no card, and each place has one. While the page 
 `NowStore` asks for one plan a card, from where you are, leaving now, with the settings of the journeys (`JourneyTrip`). `NowOption` keeps of each journey what
 the card says. Shown is the first to arrive of those that can still be reached; the walk to the stop counts, times are the live ones, and cancelled journeys or
 missed changes are left out. Minutes are rounded down, and count without asking.
+A time of the next day has "Tomorrow" below it (`NowOption.otherDay`), here and in the departures.
 
 A walk leaves whenever you do: its leave is now. Tapping a card starts a trip of its own, from here and now, whatever was planned before (`SearchStore.leave(for:)`).
 
 It asks only while the page is on show, nothing covering it (`AppModel.isOnShow`, for Explore too): again after 90 seconds, when no connection can be reached any more, 200 m further on, with other
-settings, or when the page is pulled down; never the same card twice within 20 seconds (15 while moving), but for the pull. Leaving the page cancels it, and what was
+settings, or when the page is pulled down; never the same card twice within 20 seconds (15 while moving), but for the pull. One that got no answer is asked for again after 2 seconds, then after 6, and only the second failure
+is said (`NowRetry`; what the engine refuses is said at once); without a network it waits for that. A card keeps its answer only for where it goes: Home or Work at another address, or removed, drops it at once (`NowKept.End`). Leaving the page cancels it, and what was
 cancelled is asked for at once when it is back.
 
 ## The last way home
@@ -85,7 +87,7 @@ Without Home and Work one quiet row offers them; with one of them, the other, un
 
 `NearbyDepartures` asks for the boards of the three nearest stops every 30 seconds while the page is on show (every minute in Low Power Mode), and at once when the page comes back or is pulled down; a stop the engine does not know has none, as on its own page (`DepartureBoardLoader`); `NearbyBoard` says what of one is shown: the next
 of each line and direction, four a stop, each until half a minute after it has left. A board older than a minute, or one that could not be renewed, is shown with
-its time and without the live dot until a fresh one is there, and without a network with "No connection". Once the network is back it asks at once; a stop
+its time and without the live dot until a fresh one is there, and without a network with "No connection". A stop without an answer is asked again as a card is (`NowRetry`). Once the network is back it asks at once; a stop
 that had no answer at all has a "Try again".
 
 **In the app's first picture** are the cards and departures of the last time (`NowHome`, made with the app; `NowStore.showKept`, `NearbyDepartures.showKept`), always with the time they are of and never with the live dot. Until it is known where you are the
@@ -98,9 +100,9 @@ that they all step together, countdowns count to the minute something leaves in,
 
 ## Scenes
 
-`now`, `now-first` (App/Shell/ShellScenes.swift), `now-no-location`, `now-offline`, `now-late`, `now-finding`, `now-old`, `now-walk`, `now-reminder`, `now-last-way`, `now-last-way-near`, `now-swipe:-84` and `now-pinned:70` (a card so many points to the side, `now-pinned` for one at rest), `now-rough`, `now-missing` (`NowScenes`; the last one says so after half a minute): cards with times counted from now, so that nothing
+`now`, `now-first` (App/Shell/ShellScenes.swift), `now-no-location`, `now-offline`, `now-late`, `now-finding`, `now-old`, `now-walk`, `now-reminder`, `now-last-way`, `now-last-way-near`, `now-swipe:-84` and `now-pinned:70` (a card so many points to the side, `now-pinned` for one at rest), `now-rough`, `now-tomorrow`, `now-missing` (`NowScenes`; the last one says so after half a minute): cards with times counted from now, so that nothing
 is asked for them. The departures below are real.
 
 ## Tests
 
-`NowModelTests` (which cards, pins, what comes of a swipe, which connection, when to ask, what a card says) and `NearbyBoardTests` (what is shown of a board), `HereLookTests` (a rough place, or none), `MinuteTicksTests` (when it is drawn), `LastConnectionTests` and `LastWayTests` (which one is the last, when it is asked for and told, its reminder) with `scripts/test-logic.sh`; `NowStoreTests` (one plan a card, offline, moved, late, removed, pinned, cancelled, a rough or old fix), `LastWayStoreTests` (asked, said, booked, moved, opened) and `NearbyDeparturesTests` (slow, missing and unchanged answers) in the simulator. `NowSwipeTests` (SantiagoUITests) has the finger: pin and bin, the menu from the edge, and that no slow drag opens a journey.
+`NowModelTests` (which cards, pins, when a failure is said, what comes of a swipe, which connection, when to ask, what a card says) and `NearbyBoardTests` (what is shown of a board), `HereLookTests` (a rough place, or none), `MinuteTicksTests` (when it is drawn), `LastConnectionTests` and `LastWayTests` (which one is the last, when it is asked for and told, its reminder) with `scripts/test-logic.sh`; `NowStoreTests` (one plan a card, offline, moved, late, removed, pinned, cancelled, a rough or old fix), `LastWayStoreTests` (asked, said, booked, moved, opened) and `NearbyDeparturesTests` (slow, missing and unchanged answers) in the simulator. `NowSwipeTests` (SantiagoUITests) has the finger: pin and bin, the menu from the edge, and that no slow drag opens a journey.

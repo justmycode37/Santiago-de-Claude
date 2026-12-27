@@ -99,6 +99,7 @@ enum JourneyScenes {
         "timetable-vias": { app, trip in app.page = .now; await all["journeys-vias"]!(app, trip) },
         "timetable-vias-options": { app, trip in app.page = .now; sheet = .options; await all["journeys-vias"]!(app, trip) },
         "timetable-via": { app, trip in app.page = .now; await all["journeys-via"]!(app, trip) },
+        "journeys-pin": { app, trip in await all["journeys-via"]!(app, trip); await SearchScenes.all["place-pin"]!(app, "") }, // (it can be one more stop)
         "timetable-pick-on-map": { app, trip in app.page = .now; await all["journeys-via"]!(app, trip); SearchScenes.pickOnMap(.trip(.via(0))) },
         // a cancelled train, one with an operator's notice that is translated, and a list of four minutes ago: always the same (`SceneTrip`).
         // timetable-disrupted:off and :notice open the cancelled one and the one with the notice

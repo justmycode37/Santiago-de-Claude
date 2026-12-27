@@ -263,6 +263,7 @@ private struct TripButtons: View {
 
     @Environment(AppModel.self) private var app
     @Environment(TrackingStore.self) private var tracking
+    @Environment(SearchStore.self) private var search
     @Environment(Addons.self) private var addons
     @Environment(\.openURL) private var openURL
     @State private var shareSheet: ShareItems?
@@ -287,7 +288,12 @@ private struct TripButtons: View {
         #if DEBUG
         .task { if LiveScenes.opensVias, (try? await Task.sleep(for: .seconds(8))) != nil { changing = tracking.viasAhead() } }
         #endif
-        .sheet(item: $changing) { ahead in TripViasSheet(ahead: ahead) { tracking.changeVias($0, behind: ahead.behind) } }
+        .sheet(item: $changing) { ahead in
+            TripViasSheet(ahead: ahead) { tracking.changeVias($0, behind: ahead.behind) } onMap: { vias in
+                changing = nil
+                search.pickOnMap(.underWay) { tracking.addVia($0, to: vias, of: ahead) }
+            }
+        }
         // (another way was found meanwhile)
         .onChange(of: tracking.viasID) { _, id in if let c = changing, c.id != id { changing = nil } }
         .alert(Text("Couldn't share the journey"), isPresented: $shareFailed) {

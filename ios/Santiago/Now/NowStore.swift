@@ -15,8 +15,8 @@ final class NowStore {
         var asked: Double?
         /// Where from.
         var from: LatLon?
-        /// The last try had no answer.
-        var failed = false
+        /// The last tries that had no answer.
+        var retry = NowRetry()
         var id: String { target.id }
     }
 
@@ -38,6 +38,8 @@ final class NowStore {
     @ObservationIgnored private let savedJourneys: SavedJourneyStore?
     @ObservationIgnored private let now: () -> Date
     @ObservationIgnored private let online: () -> Bool
+    /// (not the app's clock, which can jump)
+    @ObservationIgnored private let secs: () -> Double
     /// The last answers, also of the last time the app was open: what is shown without a connection. Only while the searches are remembered (`keeps`).
     @ObservationIgnored private var kept: NowKept
     @ObservationIgnored private var pins: NowPins
@@ -51,9 +53,9 @@ final class NowStore {
     @ObservationIgnored private var askedLess = false
 
     init(app: AppModel, search: SearchStore, engine: JourneyEngine? = nil, shelter: @autoclosure @escaping @Sendable () -> Shelter = .bundled, defaults: UserDefaults = .standard, savedJourneys: SavedJourneyStore? = nil,
-         finder: HereFinder? = nil, now: @escaping () -> Date = { AppClock.now }, online: (() -> Bool)? = nil) {
+         finder: HereFinder? = nil, now: @escaping () -> Date = { AppClock.now }, secs: @escaping () -> Double = NowRetry.clock, online: (() -> Bool)? = nil) {
         (self.app, self.search, self.shelter, self.defaults, self.now) = (app, search, shelter, defaults, now)
-        self.savedJourneys = savedJourneys
+        (self.savedJourneys, self.secs) = (savedJourneys, secs)
         self.finder = finder ?? HereFinder()
         self.engine = engine ?? JourneyEngine(app.kante)
         self.online = online ?? { [weak app] in app?.journeys.isOnline ?? true }
@@ -89,7 +91,8 @@ final class NowStore {
             update(inOrder: isBack)
             isBack = false
             await refresh()
-            await app.location.rest(app.location.isAuthorized ? HereLook.pauseS(finder.place) : HereLook.restS)
+            let rest = app.location.isAuthorized ? HereLook.pauseS(finder.place) : HereLook.restS
+            await app.location.rest(here != nil && isOnline ? NowRetry.pause(cards.map(\.retry), at: secs(), most: rest) : rest)
         }
     }
 
@@ -102,7 +105,7 @@ final class NowStore {
 
     /// What the card says now.
     func shown(_ c: Card, now: Double) -> NowShown {
-        .of(c.options, asked: c.asked, from: c.from, failed: c.failed, here: here, place: finder.place, isPrecise: !isRough, isOnline: isOnline, now: now)
+        .of(c.options, asked: c.asked, from: c.from, failed: c.retry.isSaid(), here: here, place: finder.place, isPrecise: !isRough, isOnline: isOnline, now: now)
     }
 
     /// When a connection can be reached no more, after `now`: another one takes its place.
@@ -117,6 +120,11 @@ final class NowStore {
         #endif
         // (the history was cleared, and the last answers with it)
         if deletions != NowKept.deletions { (deletions, kept, cards) = (NowKept.deletions, NowKept(), []) }
+        // (where Home was does not stay here once it is taken away in the settings)
+        for role in [SavedRole.home, .work] where kept.answers[role.rawValue] != nil && search.saved.get(role) == nil {
+            kept.answers[role.rawValue] = nil
+            write(now().timeIntervalSince1970)
+        }
         look()
         let t = now(), ms = t.timeIntervalSince1970 * 1000
         let journeys = (savedJourneys ?? app.journeys.saved).list(now: t).compactMap { s -> NowTargets.Route? in
@@ -129,8 +137,13 @@ final class NowStore {
         let targets = inOrder ? wanted : NowTargets.keepingOrder(cards.map(\.target), wanted)
         if targets == cards.map(\.target) { return }
         cards = targets.map { target in
-            if var old = cards.first(where: { $0.id == target.id }) { old.target = target; return old }
-            guard let k = kept.answers[target.id] else { return Card(target: target) }
+            let to = NowKept.End(target.to)
+            if var old = cards.first(where: { $0.id == target.id }) {
+                if to.isSame(.init(old.target.to)) { old.target = target; return old }
+                // (Home or Work is somewhere else now: what is still being asked is the way to the old place)
+                (tried[target.id], turns[target.id]) = (nil, nil)
+            }
+            guard let k = kept.answers[target.id], k.to.isSame(to) else { return Card(target: target) }
             return Card(target: target, options: k.options, asked: k.asked, from: k.from)
         }
     }
@@ -147,7 +160,7 @@ final class NowStore {
         let options = app.settings.settings.planOptions, less = app.settings.settings.lessOutside, t = now().timeIntervalSince1970
         let isOther = askedWith.map { $0 != options || askedLess != less } ?? false
         let due = cards.filter { c in
-            if all || isOther { return true }
+            if all || isOther || c.retry.isDue(secs()) { return true }
             return NowOption.isDue(c.options, asked: c.asked, tried: tried[c.id], moved: c.from.map { from.metres(to: $0) }, now: t)
         }
         self.turn += 1
@@ -173,9 +186,9 @@ final class NowStore {
                 guard turns[id] == turn, let i = cards.firstIndex(where: { $0.id == id }) else { continue }
                 switch answer {
                 case .success(let found):
-                    (cards[i].options, cards[i].asked, cards[i].from, cards[i].failed) = (found, t, from, false)
-                    if keeps { kept.answers[id] = .init(options: found, asked: t, from: from) }
-                case .failure: cards[i].failed = true
+                    (cards[i].options, cards[i].asked, cards[i].from, cards[i].retry) = (found, t, from, NowRetry())
+                    if keeps { kept.answers[id] = .init(options: found, asked: t, from: from, to: .init(cards[i].target.to)) }
+                case .failure(let error): cards[i].retry.miss(error, at: secs())
                 }
             }
         }
