@@ -30,14 +30,20 @@ nonisolated enum EdgeReach {
     /// up into single pixels. It is about one shade of what is seen in the end, whatever the colour over it hides, and comes in with it.
     /// - Parameter most: how much of the colour there is at the edge of the screen
     static func grain(_ span: Span, most: CGFloat, width: Int, height: Int, using random: inout some RandomNumberGenerator) -> [UInt8] {
-        var grain: [UInt8] = []
-        grain.reserveCapacity(width * height)
-        for y in 0..<height {
-            let share = span.share(at: span.end * (CGFloat(y) + 0.5) / CGFloat(height))
-            let shades = min(8, 1 / max(0.01, 1 - share * most)) * min(1, share * 6)
-            for _ in 0..<width { grain.append(UInt8(CGFloat.random(in: 0..<1, using: &random) * (shades + 1))) }
+        // (made on the main thread the first time a height is seen: eight pixels of each random number and only whole ones, or it takes longer than a frame)
+        [UInt8](unsafeUninitializedCapacity: width * height) { grain, count in
+            for y in 0..<height {
+                let share = span.share(at: span.end * (CGFloat(y) + 0.5) / CGFloat(height))
+                let shades = min(8, 1 / max(0.01, 1 - share * most)) * min(1, share * 6), upTo = UInt32((shades + 1) * 256)
+                var eight: UInt64 = 0
+                for x in 0..<width {
+                    if x % 8 == 0 { eight = random.next() }
+                    grain.initializeElement(at: y * width + x, to: UInt8(truncatingIfNeeded: (UInt32(eight & 255) * upTo) >> 16))
+                    eight >>= 8
+                }
+            }
+            count = width * height
         }
-        return grain
     }
 
     /// How much of the page's colour is over the edge of the screen.

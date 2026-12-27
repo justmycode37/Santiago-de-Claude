@@ -154,6 +154,17 @@ struct EdgeReachTests {
         #expect(grain.suffix(width * 6).count { $0 > 0 } < width * 6 / 20) // (no line where it begins)
     }
 
+    /// It is made on the main thread: with a random number for each pixel it took 17 ms on a Mac in a release build, two frames of an iPhone's.
+    @Test func grainTakesFewRandomNumbers() {
+        struct Counting: RandomNumberGenerator {
+            var random = SystemRandomNumberGenerator(), count = 0
+            mutating func next() -> UInt64 { count += 1; return random.next() }
+        }
+        var counting = Counting()
+        _ = EdgeReach.grain(EdgeReach.top(safe: 62), most: EdgeReach.colour, width: 256, height: 270, using: &counting)
+        #expect(counting.count > 0 && counting.count <= 256 * 270 / 8)
+    }
+
     /// While the strip grows from its least to its largest height: a handful of pictures, and still about one shade of what is seen.
     @Test func grainIsMadeForAFewHeightsOnly() {
         let spans = stride(from: CGFloat(0), through: 120, by: 0.5).map { EdgeReach.foot(tabs: 80, gap: 10, strip: $0) }
