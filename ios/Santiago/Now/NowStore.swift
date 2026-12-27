@@ -175,7 +175,8 @@ final class NowStore {
         }
         for id in open where turns[id] == turn { tried[id] = nil } // (cancelled, the page was left: asked for at once when it is back)
         if open.isEmpty, turn == self.turn { (askedWith, askedLess) = (options, less) }
-        if !due.isEmpty, !Task.isCancelled, deletions == NowKept.deletions { kept.write(defaults, now: t) }
+        // (kept on the device only while searches are remembered, as the departures are: `NearbyKept`)
+        if !due.isEmpty, !Task.isCancelled, deletions == NowKept.deletions, app.settings.settings.searchHistory { kept.write(defaults, now: t) }
     }
 
     /// Removed by hand: nothing of it stays here either.

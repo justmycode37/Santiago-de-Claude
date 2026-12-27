@@ -73,7 +73,7 @@ switched on for good. Without it the place is asked for at most every five minut
 
 The plan requests carry the exact position and the places of the cards; Settings › Privacy says so, with how often; the last way home sends your position and Home, and has its own line there. The last answers are kept on the device
 (`NowKept`, `santiago.now.v1`) until their last connection has gone, twelve hours at most, with where you were to about 10 m: looked at whenever they are written, at each start and as the app comes back. One with times that are none is not read. Clearing the search history or switching off "Remember searches" deletes
-them.
+them, and while it is off none are written.
 The departures from here are kept as well (`NearbyKept`, `santiago.nearby.v1`: the next 48 of each stop that answered the last time, not where you were; one that has none by then, or that the engine does not know any more, is not in it), but only while "Remember searches" is on, and written as the page is left and at most every five minutes while it is on show; those of more than twelve hours ago go as the app is opened. Without the permission to know where you are both go. Settings › Privacy says all of this (`PrivacyScreen`): what changes here changes there. "Remove" on a card removes every history entry of that place, and its pin; where only the pin kept it here, the pin alone. Pinned places stay on the device until then (Settings › Privacy says so).
 
 ## First day, no position
