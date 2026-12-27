@@ -105,6 +105,16 @@ struct OutsideViewsTests {
         for (name, one) in all { #expect(one < small * 8, "\(name): \(one) s, the small board \(small) s") }
     }
 
+    /// The card is the opened island: black and in its colours by day too.
+    @Test @MainActor func theCardOfATripIsTheSameByDayAndByNight() throws {
+        let s = try #require(TripSample.all.first { $0.name == "hours" }) // (nothing in it moves)
+        func picture(_ look: ColorScheme) throws -> Data {
+            let r = ImageRenderer(content: TripLockCard(now: s.now, words: .own(destination: "Uster"), isStale: false).frame(width: 370).background(TripGround.color).environment(\.colorScheme, look))
+            return try #require(r.uiImage?.pngData())
+        }
+        #expect(try picture(.light) == picture(.dark))
+    }
+
     private func share() -> (ShareModel, OutsideStore) {
         let store = OutsideStore(defaults: UserDefaults(suiteName: "outside-share-\(UUID().uuidString)")!)
         return (ShareModel(store: store) {}, store)

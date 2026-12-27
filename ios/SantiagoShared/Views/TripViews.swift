@@ -8,18 +8,17 @@ import WidgetKit
 
 // MARK: - Colours
 
-/// On the card, and on petrol while it is time to get off: that is seen from the corner of an eye. The widgets (`BoardViews`, `NextTripViews`) are drawn with the same.
+/// The colours of the card. The widgets (`BoardViews`, `NextTripViews`) are drawn with the same.
 struct TripInk {
-    var isLoud = false
     /// iOS draws the widget in one colour (tinted, clear, the Lock Screen, StandBy at night): only how strong something is counts, and what is filled is an outline.
     var isPlain = false
-    var ink: Color { isPlain ? .primary : isLoud ? .white : Palette.ink }
-    var quiet: Color { isPlain ? .primary.opacity(0.68) : isLoud ? .white.opacity(0.82) : Palette.small }
-    var accent: Color { isPlain ? .primary : isLoud ? .white : Palette.accentInk }
-    var alert: Color { isPlain ? .primary : isLoud ? .white : Palette.alert }
+    var ink: Color { isPlain ? .primary : Palette.ink }
+    var quiet: Color { isPlain ? .primary.opacity(0.68) : Palette.small }
+    var accent: Color { isPlain ? .primary : Palette.accentInk }
+    var alert: Color { isPlain ? .primary : Palette.alert }
     /// The platform's sign.
-    var sign: Color { isPlain ? .primary : isLoud ? .white : Palette.accent }
-    var onSign: Color { isLoud ? Palette.accentGround : Palette.onAccent }
+    var sign: Color { isPlain ? .primary : Palette.accent }
+    var onSign: Color { Palette.onAccent }
 }
 
 extension EnvironmentValues {
@@ -30,10 +29,9 @@ extension EnvironmentValues {
     @Entry var clockError = 0.0
 }
 
-extension TripNow {
-    /// The card's colour. (Solid: on glass the grey words are lost on a bright photo.)
-    /// On a display that is always on it is dark, whatever the phone's look.
-    func ground(isDimmed: Bool, isFullscreen: Bool) -> Color { isFullscreen || isDimmed ? .black : isNow == true && !isAhead ? Palette.accentGround : Palette.card }
+/// The card is the opened island: black, and in its colours, whatever the phone's look. (Solid: on glass the grey words are lost on a bright photo.)
+enum TripGround {
+    static let color = Color.black
 }
 
 // MARK: - The Lock Screen
@@ -43,31 +41,28 @@ struct TripLockCard: View {
     let now: TripNow
     let words: TripNowWords
     let isStale: Bool
-    /// In StandBy it fills the screen, on black.
-    var isFullscreen = false
-
-    @Environment(\.isLuminanceReduced) private var isDimmed
-    @Environment(\.colorScheme) private var scheme
+    @Environment(\.dynamicTypeSize) private var size
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if now.tone == .trouble { TripTrouble(now: now, words: words) } else {
                 VStack(alignment: .leading, spacing: 1) {
                     TripWhat(now: now, words: words, isStale: isStale)
-                    TripWhere(now: now, words: words, size: 30, isStale: isStale)
+                    TripWhere(now: now, words: words, size: 28, isStale: isStale)
                 }
                 .accessibilityElement(children: .combine)
                 if now.tone != .arrived {
-                    TripWith(now: now, words: words, isStale: isStale).padding(.top, 5)
-                    TripLineRow(now: now, words: words, isStale: isStale).padding(.top, 9)
+                    TripWith(now: now, words: words, isStale: isStale).padding(.top, 4)
+                    TripLineRow(now: now, words: words, isStale: isStale).padding(.top, 7)
                 }
             }
         }
-        .padding(.horizontal, 18)
-        .padding(.vertical, 12)
-        .dynamicTypeSize(...DynamicTypeSize.xLarge) // (its height is fixed by the system)
-        .environment(\.tripInk, TripInk(isLoud: now.isNow == true && !now.isAhead && !isDimmed && !isFullscreen))
-        .environment(\.colorScheme, isDimmed || isFullscreen ? .dark : scheme)
+        // (as much air as in the island, less of it where the words need the room: iOS cuts the card at 160 points)
+        .padding(.horizontal, 24)
+        .padding(.top, size > .large ? 12 : now.tone == .trouble ? 14 : 18)
+        .padding(.bottom, size > .large ? 12 : now.tone == .trouble ? 14 : 16)
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
+        .environment(\.colorScheme, .dark)
     }
 }
 
@@ -76,23 +71,22 @@ struct TripSmallCard: View {
     let now: TripNow
     let words: TripNowWords
     var isStale = false
-    @Environment(\.isLuminanceReduced) private var isDimmed
+    @Environment(\.tripInk) private var ink
 
     var body: some View {
-        let ink = TripInk(isLoud: now.isNow == true && !now.isAhead && !isDimmed)
         VStack(alignment: .leading, spacing: 1) {
             if now.tone == .trouble { Text(verbatim: now.title).font(.headline).foregroundStyle(Palette.alert).lineLimit(3).minimumScaleFactor(0.7) } else {
-                what(ink).font(.callout).lineLimit(1).frame(maxWidth: .infinity, minHeight: 20, alignment: .leading)
+                what.font(.callout).lineLimit(1).frame(maxWidth: .infinity, minHeight: 20, alignment: .leading)
                 TripWhere(now: now, words: words, size: 22, isStale: isStale)
             }
         }
         .padding(8)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .environment(\.tripInk, ink)
+        .environment(\.colorScheme, .dark)
     }
 
     /// To board something, its line and its time; before the trip that it is about setting out; else what to do.
-    @ViewBuilder private func what(_ ink: TripInk) -> some View {
+    @ViewBuilder private var what: some View {
         if now.sign != nil, let badge = now.badge, !now.isAhead {
             HStack(spacing: 6) {
                 TripBadge(badge: badge)
@@ -105,7 +99,7 @@ struct TripSmallCard: View {
             ViewThatFits(in: .horizontal) {
                 ForEach([true, false], id: \.self) { isFull in
                     HStack(alignment: .firstTextBaseline, spacing: 5) {
-                        Image(systemName: now.symbol).font(.footnote.weight(.semibold)).accessibilityHidden(true)
+                        TripSymbol(now: now)
                         if now.isAhead, let then = words.then { Text(verbatim: then).foregroundStyle(ink.quiet) }
                         Text(verbatim: verb).fontWeight(.semibold)
                         Spacer(minLength: 0)
@@ -132,10 +126,7 @@ struct TripIslandSign: View {
             // ("41/42" fits alone too, smaller)
             TripSign(sign: sign, size: !isMinimal ? 18 : sign.count > 2 ? 11 : 17, isOutline: now.isAhead)
         } else {
-            let isNow = now.isNow == true && !now.isAhead
-            Image(systemName: now.symbol).font(.system(size: isNow ? 13 : 15, weight: .semibold)).foregroundStyle(isNow ? Palette.onAccent : now.tone == .trouble ? Palette.alert : Palette.accentInk)
-                .frame(width: isNow ? 26 : nil, height: isNow ? 22 : nil)
-                .background { if isNow { RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Palette.accent) } }
+            TripSymbol(now: now, size: 15)
         }
     }
 }
@@ -149,7 +140,7 @@ struct TripIslandClock: View {
     var body: some View {
         if now.tone == .trouble { if let badge = now.badge { Text(verbatim: badge.label).font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.alert).lineLimit(1) } } else if now.clock == .leave {
             Text(verbatim: now.untilText ?? "").font(.system(size: 15, weight: .semibold)).monospacedDigit()
-        } else { TripClock(now: now, unit: words.minutes ?? "min", size: 15).foregroundStyle(isStale ? Palette.small : now.haste.map(\.color) ?? (now.isNow == true ? Palette.accentInk : .white)) }
+        } else { TripClock(now: now, unit: words.minutes ?? "min", size: 15).foregroundStyle(isStale ? Palette.small : now.haste.map(\.color) ?? (now.isLoud ? Palette.accentInk : .white)) }
     }
 }
 
@@ -178,12 +169,27 @@ struct TripIslandFoot: View {
 // MARK: - Its rows
 
 extension TripNow {
+    /// It is time to get off.
+    var isLoud: Bool { isNow == true && !isAhead }
     /// A clock runs: the time itself is said beside it.
     func counts(_ at: Date?) -> Bool { if case .time = left(now: at ?? .now) { false } else { until != nil } }
 }
 
 extension TripNow.Level {
     var color: Color { self == .late ? Palette.alert : Palette.warn }
+}
+
+/// What to do as a small picture, on petrol while it is time to get off: that is seen from the corner of an eye.
+private struct TripSymbol: View {
+    let now: TripNow
+    var size = 13.0
+
+    var body: some View {
+        Image(systemName: now.symbol).font(.system(size: now.isLoud ? 13 : size, weight: .semibold)).foregroundStyle(now.isLoud ? Palette.onAccent : now.tone == .trouble ? Palette.alert : Palette.accentInk)
+            .frame(width: now.isLoud ? 26 : nil, height: now.isLoud ? 22 : nil)
+            .background { if now.isLoud { RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Palette.accent) } }
+            .accessibilityHidden(true)
+    }
 }
 
 /// "Walk 350 m" and what the clock below runs down to: "Leaves 07:53".
@@ -225,7 +231,7 @@ struct TripWhat: View {
 
     private func what(_ how: String?, _ verb: String? = nil) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 5) {
-            Image(systemName: now.symbol).font(.footnote.weight(.semibold)).foregroundStyle(ink.accent).frame(width: 17).accessibilityHidden(true)
+            TripSymbol(now: now).frame(minWidth: 17)
             if side == .both, now.isAhead, let then = words.then { Text(verbatim: then).foregroundStyle(ink.quiet) }
             Text(verbatim: verb ?? now.verb ?? "").fontWeight(.semibold).foregroundStyle(ink.accent)
             if let how { Text(verbatim: words.line(how)).monospacedDigit().foregroundStyle(ink.quiet) }
@@ -258,7 +264,7 @@ struct TripWhere: View {
     var body: some View {
         HStack(alignment: .center, spacing: 10) {
             place.frame(maxWidth: .infinity, alignment: .leading)
-            TripClock(now: now, unit: words.minutes ?? "min", size: size).foregroundStyle(isStale || ink.isLoud ? isStale ? ink.quiet : ink.ink : now.haste.map(\.color) ?? ink.ink).layoutPriority(1)
+            TripClock(now: now, unit: words.minutes ?? "min", size: size).foregroundStyle(isStale ? ink.quiet : now.haste.map(\.color) ?? (now.isLoud ? ink.accent : ink.ink)).layoutPriority(1)
                 .accessibilityHidden(now.counts(nil) && now.clock != .leave) // (the time is said above it)
         }
         .frame(minHeight: size * 1.3)
@@ -407,7 +413,7 @@ struct TripWith: View {
     }
 
     private func warns(_ s: String) -> some View {
-        Text(verbatim: words.line(s)).fontWeight(.semibold).foregroundStyle(ink.isLoud || ink.isPlain ? ink.ink : now.warningLevel == .late ? Palette.alert : Palette.warn).lineLimit(1)
+        Text(verbatim: words.line(s)).fontWeight(.semibold).foregroundStyle(ink.isPlain ? ink.ink : now.warningLevel == .late ? Palette.alert : Palette.warn).lineLimit(1)
     }
     private func said(_ s: String, symbol: String? = nil) -> some View {
         HStack(spacing: 5) {
@@ -435,7 +441,7 @@ struct TripWith: View {
         .padding(-8)
         .accessibilityLabel(Text(verbatim: words.next))
     }
-    private var field: Color { ink.isLoud ? .white.opacity(0.18) : Palette.ink.opacity(0.07) }
+    private var field: Color { ink.ink.opacity(0.1) }
 }
 
 /// What no longer works, and what is left to do.
@@ -527,7 +533,7 @@ struct TripLineMark: View {
 
     @ViewBuilder private func leg(_ l: TripNow.Leg, width: CGFloat, done: Double, side: Alignment) -> some View {
         if let c = l.color {
-            let color = ink.isPlain ? Color.primary : ink.isLoud ? Color.white : Color(light: c, dark: l.dark ?? c)
+            let color = ink.isPlain ? Color.primary : Color(light: c, dark: l.dark ?? c)
             Capsule().fill(color.opacity(0.32)).frame(width: width, height: thick)
                 .overlay(alignment: .trailing) { if done < 1 { Capsule().fill(color).frame(width: max(done > 0 ? 0 : thick, width * (1 - done))) } }
         } else {
@@ -538,10 +544,10 @@ struct TripLineMark: View {
 
     private var ball: some View {
         ZStack {
-            if ink.isPlain { Circle().fill(.primary).frame(width: 13, height: 13) } else if isStale { Circle().fill(ink.isLoud ? Palette.accentGround : Palette.card).frame(width: 13, height: 13); Circle().strokeBorder(ink.quiet, lineWidth: 2.5).frame(width: 12, height: 12) } else {
-                if !isDimmed { Circle().fill((ink.isLoud ? Color.white : Palette.accent).opacity(0.24)).frame(width: 20, height: 20) }
+            if ink.isPlain { Circle().fill(.primary).frame(width: 13, height: 13) } else if isStale { Circle().fill(TripGround.color).frame(width: 13, height: 13); Circle().strokeBorder(ink.quiet, lineWidth: 2.5).frame(width: 12, height: 12) } else {
+                if !isDimmed { Circle().fill(Palette.accent.opacity(0.24)).frame(width: 20, height: 20) }
                 Circle().fill(.white).frame(width: 13, height: 13)
-                Circle().fill(ink.isLoud ? Palette.accentGround : Palette.accent).frame(width: 9, height: 9)
+                Circle().fill(Palette.accent).frame(width: 9, height: 9)
             }
         }
         .frame(width: 20, height: 20)
