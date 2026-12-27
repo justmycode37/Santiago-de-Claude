@@ -231,3 +231,19 @@ struct LiveDot: View {
             .accessibilityLabel("Live")
     }
 }
+
+extension View {
+    /// The symbol in front of a row's words: its column grows with the letters, and at the accessibility sizes it goes and the words have the row (as `SettingLabel`).
+    /// - Parameter width: at the normal text size
+    func rowSymbol(width: CGFloat = 28) -> some View { modifier(RowSymbol(width: width)) }
+}
+
+private struct RowSymbol: ViewModifier {
+    let width: CGFloat
+    @ScaledMetric(relativeTo: .body) private var scale = 1.0
+    @Environment(\.dynamicTypeSize) private var size
+
+    func body(content: Content) -> some View {
+        if !size.isAccessibilitySize { content.frame(width: width * max(1, scale)).accessibilityHidden(true) }
+    }
+}
