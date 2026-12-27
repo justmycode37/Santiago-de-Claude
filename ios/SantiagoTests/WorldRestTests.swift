@@ -35,7 +35,7 @@ import Testing
         guard MTLCreateSystemDefaultDevice() != nil else { return }
         // (valleys in the coarse land, 900 m deep and an eighth of its tile wide: a big tile beside the picture reaches into it from below, none of the small ones in it does, and so the levels between are left out for good)
         let coarse = LandTests.tile(64, low: 400, high: 1500) { x, _ in 1434 - 900 * pow(sin(8 * .pi * x), 2) }, fine = LandTests.tile(2, low: 1400, high: 1500) { _, _ in 1434 }
-        // (Luzern, a little east of the middle of such a ridge; Zürich)
+        // (Luzern, Zürich)
         for (lat, lon, bearing) in [(47.051514, 8.310127, 270.0), (47.377490, 8.542071, 180)] {
             let folder = Self.folder(), feed = TileFeed(folder: folder, fetch: { url in
                 guard url.path.hasSuffix(".terrain") else { return (Data(), 200) }
