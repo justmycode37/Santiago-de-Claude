@@ -3,6 +3,7 @@ name: Quays on Linux (try)
 on:
   push:
     branches: [ios3/quays-try]
+    paths: ["linux*/**", "ios/Santiago/**", "ios/SantiagoTests/**"]
 permissions:
   contents: read
 concurrency:

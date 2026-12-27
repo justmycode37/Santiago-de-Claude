@@ -168,7 +168,6 @@ def walls(line):
     found, told = shore_walls.along(line, lambda q: swiss_mesh.heights(q, FINE, 1), wet, near, by)
     for w in found:
         w["wood"] = float(inside(woods, w["behind"]).mean())
-        w["green"] = float(np.any([inside(woods, w["edge"] + (w["behind"] - w["edge"]) * k) for k in (-0.3, 0.2, 0.6, 1, 2)], axis=0).mean())
     # For the count: how high the water is painted up the land today, and how wide a dry strip lies before it.
     up, z = told["up"], shore_walls.ZERO
     ok = np.isfinite(told["level"]) & (np.abs(up[:, z:z + 12]).max(1) > 0)
@@ -245,9 +244,13 @@ def main():
             out += found
             count += n
     say(f"{count[0] / 1000:.0f} km near houses, {count[1] / 1000:.0f} known; water painted more than 0.3 m up {count[2] / 1000:.0f} km, more than 0.8 m {count[3] / 1000:.0f}; a dry strip over 0.5 m {count[4] / 1000:.0f}")
+    for w in out: w["built"] = by.query(w["edge"], distance_upper_bound=20)[0]
+    say("measured")
     if o.list:
+        import pickle
+        pathlib.Path(o.list).with_name("found.pickle").write_bytes(pickle.dumps(out))
         near = lambda w: float(np.median(tree.query(w["at"])[0]))
-        rows = [(*np.ravel(degrees(*w["at"][len(w["at"]) // 2])), w["long"], np.median(w["value"][:, 1]), w["steep"], w["wood"], near(w), len(w["at"]), w["over"], w["green"], *[(by.query(w["edge"])[0] < m).mean() for m in (4, 6, 8, 10, 13)]) for w in out]
+        rows = [(*np.ravel(degrees(*w["at"][len(w["at"]) // 2])), w["long"], np.median(w["value"][:, 1]), w["steep"], w["wood"], near(w), len(w["at"]), w["over"], 0, *[(w["built"] < m).mean() for m in (4, 6, 8, 10, 13)]) for w in out]
         pathlib.Path(o.list).write_text("lon lat long high steep wood house points over green b4 b6 b8 b10 b13\n" + "".join(" ".join(f"{v:.5f}" for v in r) + "\n" for r in rows))
     every, out = len(out), certain(out)
     say(f"{every} walls, {len(out)} of them certain")
