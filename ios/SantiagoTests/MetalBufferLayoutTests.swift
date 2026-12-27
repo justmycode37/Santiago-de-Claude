@@ -19,7 +19,7 @@ import Testing
         check(WorldPlace.self, metalSize: 48, "WorldPlace / Place")
         check(NameShader.Now.self, metalSize: 48, "NameShader.Now / Now")
         check(LandmarkPart.Placing.self, metalSize: 32, "LandmarkPart.Placing / Model")
-        check(WorldUniforms.self, metalSize: 208, "WorldUniforms / World")
+        check(WorldUniforms.self, metalSize: 256, "WorldUniforms / World")
         check(SIMD2<Float>.self, metalSize: 8, "SIMD2<Float> / float2")
 
         // Ring/buffer structs shared with shaders
