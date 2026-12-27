@@ -19,6 +19,8 @@ struct BridgeTests {
         var structure: UInt8 = 0, joined: UInt8 = 0, isFunicular = false
         var line: [SIMD3<Double>]
         var left = 6.0, right = 6.0, build: Build? = nil
+        /// Its left side where that is not the same all along.
+        var lefts: [Double]? = nil
     }
     struct Build { var isMeasured = true, isAbove = false, depth = 0.0, supports: [BridgeFile.Support] = [] }
     /// All of Switzerland, read once.
@@ -37,7 +39,7 @@ struct BridgeTests {
         }
         var all: [[UInt8]] = [pieces.flatMap { number($0.line.count) }, pieces.map { $0.way | $0.joined << 4 | ($0.isCut ? 64 : 0) | ($0.isOpenBelow ? 128 : 0) }, pieces.map { $0.structure | ($0.isFunicular ? 128 : 0) }, pieces.flatMap { number(Int($0.width * 100)) }, pieces.flatMap { word($0.id) }, pieces.flatMap { number($0.body) }]
         all += columns(pieces.flatMap(\.line)) + [bodies.flatMap { number($0.line.count) }, bodies.map { $0.structure | $0.joined << 4 | ($0.isFunicular ? 128 : 0) }] + columns(bodies.flatMap(\.line))
-        all += [steps(bodies.flatMap { b in b.line.map { _ in Int(b.left * 100) } }), steps(bodies.flatMap { b in b.line.map { _ in Int(b.right * 100) } })]
+        all += [steps(bodies.flatMap { b in b.line.indices.map { Int((b.lefts?[$0] ?? b.left) * 100) } }), steps(bodies.flatMap { b in b.line.map { _ in Int(b.right * 100) } })]
         func tenths(_ v: Double) -> Int { Int((v * 10).rounded()) }
         func signed(_ v: Int) -> [UInt8] { number(v << 1 ^ v >> 63) }
         all += [pieces.map { UInt8(tenths($0.margins.x)) }, pieces.map { UInt8(tenths($0.margins.y)) }, pieces.map { UInt8(tenths($0.painted)) }]
@@ -2129,6 +2131,10 @@ struct BridgeTests {
         // (one that ends 4 m sooner, its own road further to the south: so much is no parapet by itself, but this is the rest of one)
         let sooner = try mesh([SIMD3(-60, -12, 540), SIMD3(56, -12, 540)], 13)
         #expect(Self.isFenced(sooner, 58, -4.4) && !Self.isFenced(sooner, 50, -4.4))
+        // (one that gets 11 m wider within two: it reaches the road from there on, not before)
+        let jump = [SIMD3(-60.0, -12, 540), SIMD3(0, -12, 540), SIMD3(2, -12, 540), SIMD3(60, -12, 540)]
+        let wider = try Self.mesh(try Self.index([Piece(way: 3, id: 1, body: 1, line: jump), road], [Body(line: jump, left: 5, right: 5, lefts: [5, 5, 16, 16])])) { _ in 510 }
+        #expect(Self.isFenced(wider, -8, -4.4) && Self.isFenced(wider, -3, -4.4) && !Self.isFenced(wider, 8, -4.4))
         // (one that begins on the road and goes off to the south, 9 m wide to both sides)
         let off = try mesh([SIMD3(0, -2, 540), SIMD3(0, -60, 540)], 9)
         #expect(Self.isFenced(off, 0, 4.4) && Self.isFenced(off, -40, -4.4) && !Self.isFenced(off, 0, -4.4) && !Self.isFenced(off, 7.5, -4.4))
