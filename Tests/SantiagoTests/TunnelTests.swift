@@ -1184,6 +1184,21 @@ struct TunnelTests {
         #expect(off.isEmpty && asked > 40, "\(off.count) of \(asked): \(off.prefix(6))")
     }
 
+    /// That is for the ways into a tunnel only: beside a gallery's open edge what lies as it did keeps its light, that of the foot of a slope. As ground it was a pale strip below the edge, and in specks where the land lies now a little lower, now higher.
+    @Test func theFootBesideAGalleryKeepsItsLight() throws {
+        let place = CLLocationCoordinate2D(latitude: 46.8004, longitude: 8.2006), all = [[-5, -30, 5, -30, 0, 5, 6, 7], [-5, 0, 5, 0, 0, 5, 6, 7], [-5, 30, 5, 30, 0, 5, 6, 7]]
+        func index(_ lat: Double) throws -> TunnelIndex { TunnelIndex(try #require(TunnelFile(try Self.file([Front(lat: 46.9)], roofs: [Roof(lat: lat, lon: place.longitude, corners: all)])))) }
+        let was = { (p: SIMD2<Double>) -> Double in let out = -5 - p.x, step = 0.65 + 0.5 * sin(p.y * 2.1); return abs(p.y) > 31 ? 0 : out > step + 0.3 ? -0.4 : out > step ? 6 - 6.4 * (out - step) / 0.3 : p.x > 5 ? 9 : 6 }
+        let now = try spots(try index(place.latitude), round: place, was), before = try spots(try index(47.2), round: place, was)
+        var (kept, asked) = (0, 0)
+        for y in stride(from: -27.0, through: 27, by: 0.31) { for out in stride(from: 0.3, through: 2.4, by: 0.07) {
+            guard let a = now(-5 - out, y), let b = before(-5 - out, y), abs(a.height - b.height) < 0.02, b.wall > 2.5 else { continue }
+            asked += 1
+            if a.wall > 1.5 { kept += 1 }
+        } }
+        #expect(asked > 100 && kept > asked * 3 / 4, "\(kept) of \(asked)")
+    }
+
     /// The land before a wall that lies as it did gets no other light from a bank further away: that is steep, and what is as light as that shows no picture of the ground (a patch on the way beside Langstrasse's).
     @Test func theGroundByAWallTakesNoBanksLight() throws {
         let place = CLLocationCoordinate2D(latitude: 46.8004, longitude: 8.2006)
