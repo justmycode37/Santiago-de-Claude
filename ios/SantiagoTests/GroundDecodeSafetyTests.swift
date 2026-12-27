@@ -12,7 +12,7 @@ import Testing
     /// MapLibre has WebKit read each credit of a style's sources on the main thread, for pictures that show none: the app stood still for it.
     @Test func noSourceOfAStyleCarriesACredit() throws {
         for name in ["ground-light", "ground-dark", "ground-kept", "ground-satellite"] {
-            let data = try #require(GroundDrawing.file(name), "\(name)")
+            let data = try Data(contentsOf: RepoFiles.root.appending(path: "ios/Santiago/Resources/Data/Map/\(name).json"))
             let sources = try #require((JSONSerialization.jsonObject(with: data) as? [String: Any])?["sources"] as? [String: [String: Any]])
             #expect(!sources.isEmpty)
             for (id, s) in sources { #expect(s["attribution"] == nil, "\(name) \(id)") }
