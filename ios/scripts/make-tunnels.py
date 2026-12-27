@@ -401,7 +401,12 @@ def fit(f):
     # The floor is the land right before the front: the road is painted on that.
     inner = np.linspace(-half + 0.5, half - 0.5, 7)
     lie = at(f, a + inner * b - np.arange(1.5, 9, 1.5)[:, None], shift + inner)
-    f["lift"] = max(-1.0, min(1.0, float(np.nanmedian(lie))))
+    lift = float(np.nanmedian(lie))
+    if abs(lift) > 0.8:
+        # (hardly a road lies that far from the survey's: the land is open for some metres only, before the next cover, or soon falls away. The road is what lies right before the front as high as the survey has it, if there is enough of that)
+        near = at(f, a + inner * b - np.arange(1.5, 3.1, 0.5)[:, None], shift + inner)
+        if (np.abs(near) <= 0.5).mean() >= 0.4: lift = float(np.median(near[np.abs(near) <= 0.5]))
+    f["lift"] = max(-1.0, min(1.0, lift))
     f["z0"] = float(np.interp(a, f["S"], f["z"])) + f["lift"]
     # From metres along the front (to the right) and behind it to the land's net.
     place = lambda v, w: (a + np.asarray(v) * k + np.asarray(w) * c, shift + np.asarray(v) * c - np.asarray(w) * k)
