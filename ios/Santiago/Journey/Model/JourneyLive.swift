@@ -12,11 +12,8 @@ nonisolated extension JourneyRide {
     /// Your stop on it that is left out now: where you get on (not once you are on board), else where you get off.
     func skippedStop(aboard: Bool) -> RideTrouble? { !aboard && from.skipped ? .from : to.skipped ? .to : nil }
 
-    /// By what was heard last, however long ago: a cancellation stays until a newer answer says otherwise, without a signal too.
-    func trouble(aboard: Bool = false) -> RideTrouble? {
-        let off = legs.indices.contains { n in legs[n].cancelled || live[n].trip?.cancelled == true }
-        return off ? .cancelled : skippedStop(aboard: aboard)
-    }
+    /// By what was heard last, however long ago (`cancelled`), without a signal too.
+    func trouble(aboard: Bool = false) -> RideTrouble? { cancelled ? .cancelled : skippedStop(aboard: aboard) }
 
     /// "Cancelled", "No longer stops at Olten".
     func words(_ trouble: RideTrouble) -> String {
@@ -221,7 +218,7 @@ nonisolated struct LiveNews: Sendable {
     init(_ rides: [JourneyRide]) {
         said = rides.map { r in
             Said(late: r.from.lateMinutes(arrival: false), platform: QuayText.label(r.from),
-                 cancelled: r.legs.indices.contains { r.legs[$0].cancelled || r.live[$0].trip?.cancelled == true }, skip: r.skippedStop(aboard: false))
+                 cancelled: r.cancelled, skip: r.skippedStop(aboard: false))
         }
     }
 
@@ -234,7 +231,7 @@ nonisolated struct LiveNews: Sendable {
         for (i, r) in rides.enumerated() {
             let last = said[i], dep = r.from.live(arrival: false), late = r.from.lateMinutes(arrival: false), platform = QuayText.label(r.from)
             let states = r.legs.indices.map { r.live[$0].fresh(now: now)?.cancelled }
-            let off = r.legs.contains(where: \.cancelled) || states.contains(true), unsure = !off && states.contains(nil), skip = r.skippedStop(aboard: aboard(i))
+            let off = r.legs.indices.contains { states[$0] ?? (r.live[$0].trip == nil && r.legs[$0].cancelled) }, unsure = !off && states.contains(nil), skip = r.skippedStop(aboard: aboard(i))
             // (your stop to get off, left out while you ride)
             let riding = skip == .to && last.skip != .to && (r.to.live(arrival: true) ?? 0) > t
             if (dep == nil || dep! < t - 60) && !riding { said[i] = Said(late: late, platform: platform, cancelled: off, skip: skip); continue }

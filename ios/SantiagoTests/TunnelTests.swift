@@ -13,6 +13,8 @@ struct TunnelTests {
     /// A front as `make-tunnels.py` writes it, places in metres round its middle, which way in is the north.
     struct Front {
         var lat = 46.8, lon = 8.2, sea = 700.0, turn = 0.0, top = 8.0, side = 6.0, fill = 2.0, parts: Int?
+        /// The top of its wall at both ends, if that is lower.
+        var sideUp: Double?
         var wings: [[Double]] = [[-4, 0, -9, -14, 7, 2]]
         var holes = [Hole()]
     }
@@ -40,7 +42,7 @@ struct TunnelTests {
         let wings = fronts.flatMap(\.wings), holes = fronts.flatMap(\.holes), lines = holes.flatMap { h in h.line.indices.map { $0 == 0 ? h.line[0] : h.line[$0] - h.line[$0 - 1] } }
         var all: [[UInt8]] = [steps(fronts.map { Int(($0.lon * 4e6).rounded()) }), steps(fronts.map { Int(($0.lat * 4e6).rounded()) }), steps(fronts.map { cm($0.sea) })]
         all += [fronts.flatMap { number(cm($0.turn)) }, fronts.flatMap { number(cm($0.top)) }]
-        for _ in 0..<2 { all += [fronts.flatMap { number(cm($0.side)) }, fronts.flatMap { number(cm($0.top)) }] }
+        for _ in 0..<2 { all += [fronts.flatMap { number(cm($0.side)) }, fronts.flatMap { number(cm($0.sideUp ?? $0.top)) }] }
         all += [fronts.flatMap { number(Int($0.fill * 10)) }, fronts.flatMap { number($0.parts ?? $0.wings.count | $0.holes.count << 2) }]
         all += [wings.flatMap { $0[0..<4].flatMap { fold(cm($0)) } }, wings.flatMap { $0[4..<6].flatMap { fold(cm($0)) } }]
         all += [holes.flatMap { number(Int($0.kind)) }, holes.flatMap { number(cm($0.wide)) }, holes.flatMap { number(cm($0.high)) }, holes.flatMap { number(Int($0.deep * 10)) }, holes.flatMap { number(Int($0.earth * 10)) }, holes.flatMap { number($0.tracks.count | $0.line.count << 3) }]
@@ -1417,6 +1419,91 @@ struct TunnelTests {
         return try #require(LandSheet(key, blob))
     }
 
+    /// Swisstopo's step begins before the front, and its foot was a part of a wall, where the ground's picture is not drawn (`LandShader`): points of it that lay as low as the way already stayed that, and a torn pale strip without rails lay before the mouths
+    /// (Spinas, Langstrasse). Up to the front all is ground, on every level that opens; beside the way, before the front's own wall, too, from where on that is set right.
+    @Test(arguments: [0.0, -0.35, 0.2]) func theGroundGoesOnUpToTheMouth(floor: Double) throws {
+        let place = CLLocationCoordinate2D(latitude: 46.8004, longitude: 8.2006), own = LocalFrame(place)
+        let index = TunnelIndex(try #require(TunnelFile(try Self.file([Front(lat: place.latitude, lon: place.longitude, side: 9, wings: [])]))))
+        // (its foot lies now further before the front, now less)
+        let was = { (p: SIMD2<Double>) -> Double in let foot = -1.1 + 0.5 * sin(p.x * 1.7); return p.y < foot ? floor : min(12, floor + (p.y - foot) * 9) }
+        for level in TunnelIndex.fineFrom...18 {
+            var (walls, asked) = ([String](), 0), sheets: [TileKey: LandSheet] = [:]
+            for y in stride(from: -2.4, through: -0.04, by: 0.118) { for x in stride(from: level < TunnelIndex.sharpFrom ? -2.6 : -8.5, through: level < TunnelIndex.sharpFrom ? 2.6 : 8.5, by: 0.17) {
+                let place = own.place(SIMD2(x, y)), key = LandGrid.key(level, place)
+                if sheets[key] == nil { sheets[key] = try sheet(index, key, round: CLLocationCoordinate2D(latitude: 46.8004, longitude: 8.2006), was) }
+                let spot = try #require(sheets[key]!.spot(mercator: own.x + x * own.metre, own.y - y * own.metre))
+                asked += 1
+                // (from 0.8 of all three thirds on flat land is a wall. And the way in has its own light: beside it that is the land's, whose slope is evened out over some metres)
+                if spot.wall > 2.2 || abs(x) < 2.6 && Double(simd_length(spot.lean)) > LandCut.light + 0.05 { walls.append(String(format: "%.1f, %.2f at %.2f, %.2f", spot.wall, simd_length(spot.lean), x, y)) }
+            } }
+            #expect(walls.isEmpty && asked > 600, "level \(level): \(walls.count) of \(asked): \(walls.prefix(6))")
+        }
+    }
+
+    /// A path along a cliff, or along a bank that is too low for a wall: from its edge on the land has the light it had, and is no more of a wall than it was. With the path's light at the edge pale teeth hung into the rock, and the bank took the ground's picture off the way.
+    @Test(arguments: [14, 1.4]) func theCliffBesideAPathKeepsItsLight(high: Double) throws {
+        // (a quarter of a tile away from its edges: for those see below)
+        let some = 0.25 * 180 / Double(1 << 18), place = CLLocationCoordinate2D(latitude: 46.8004 + some, longitude: 8.2006 - some)
+        func index(_ lat: Double) throws -> TunnelIndex { TunnelIndex(try #require(TunnelFile(try Self.file([Front(lat: lat, lon: place.longitude, side: 9, wings: [])])))) }
+        let was = { (p: SIMD2<Double>) -> Double in let edge = 1.2 + 0.5 * sin(p.y * 2.3); return p.x > edge ? max(-high, (edge - p.x) * 5) : max(0, min(12, (p.y + 0.5) * 9)) }
+        let now = try spots(try index(place.latitude), round: place, was), before = try spots(try index(47.2), round: place, was)
+        var (pale, asked) = ([String](), 0)
+        for y in stride(from: -2.6, through: -0.8, by: 0.09) { for x in stride(from: 0.3, through: 5, by: 0.06) {
+            guard let a = now(x, y), let b = before(x, y), abs(a.height - b.height) < 0.03 else { continue }
+            asked += 1
+            if b.height < 699.5 && b.height > 700.5 - Float(high) && simd_length(a.lean) < simd_length(b.lean) - 0.1 || a.wall > b.wall + 0.3 { pale.append(String(format: "%.2f for %.2f, %.1f for %.1f at %.2f, %.2f", simd_length(a.lean), simd_length(b.lean), a.wall, b.wall, x, y)) }
+        } }
+        // (what is less than half a metre over the foot of a low bank may count as that)
+        #expect(pale.count < asked / 100 && asked > 800, "\(pale.count) of \(asked): \(pale.prefix(6))")
+    }
+
+    /// And where two tiles meet in the way, with the cliff in only one of them, both have the same light and picture along the edge between them.
+    @Test func twoTilesHaveTheSameLightBeforeAMouth() throws {
+        let west = LandGrid.key(18, CLLocationCoordinate2D(latitude: 46.8004, longitude: 8.2006)), east = TileKey(18, Int(west.x) + 1, Int(west.y)), r = LandGrid.rect(west)
+        let place = CLLocationCoordinate2D(latitude: atan(sinh(.pi * (1 - r.north - r.south))) * 180 / .pi, longitude: r.east * 360 - 180), own = LocalFrame(place)
+        let index = TunnelIndex(try #require(TunnelFile(try Self.file([Front(lat: place.latitude, lon: place.longitude, side: 9, wings: [])]))))
+        let was = { (p: SIMD2<Double>) -> Double in p.x > 0.15 ? max(-14, (0.15 - p.x) * 5) : max(0, min(12, (p.y + 1.1) * 9)) }
+        let a = try sheet(index, west, round: place, was), b = try sheet(index, east, round: place, was)
+        var (off, asked) = ([String](), 0)
+        // (up to where the step was: from there on the piece at the edge is the cliff itself)
+        for y in stride(from: -2.3, through: -1.35, by: 0.025) {
+            guard let p = a.spot(mercator: r.east - 0.002 * own.metre, own.y - y * own.metre), let q = b.spot(mercator: r.east + 0.002 * own.metre, own.y - y * own.metre) else { continue }
+            asked += 1
+            if abs(p.wall - q.wall) > 0.4 || simd_distance(p.lean, q.lean) > 0.12 { off.append(String(format: "%.1f and %.1f, %.2f off at %.2f", p.wall, q.wall, simd_distance(p.lean, q.lean), y)) }
+        }
+        #expect(off.isEmpty && asked > 30, "\(off.count) of \(asked): \(off.prefix(6))")
+    }
+
+    /// That is for the ways into a tunnel only: beside a gallery's open edge what lies as it did keeps its light, that of the foot of a slope. As ground it was a pale strip below the edge, and in specks where the land lies now a little lower, now higher.
+    @Test func theFootBesideAGalleryKeepsItsLight() throws {
+        let place = CLLocationCoordinate2D(latitude: 46.8004, longitude: 8.2006), all: [[Double]] = [[-5, -30, 5, -30, 0, 5, 6, 7], [-5, 0, 5, 0, 0, 5, 6, 7], [-5, 30, 5, 30, 0, 5, 6, 7]]
+        func index(_ lat: Double) throws -> TunnelIndex { TunnelIndex(try #require(TunnelFile(try Self.file([Front(lat: 46.9)], roofs: [Roof(lat: lat, lon: place.longitude, corners: all)])))) }
+        let was = { (p: SIMD2<Double>) -> Double in let out = -5 - p.x, step = 0.65 + 0.5 * sin(p.y * 2.1); return abs(p.y) > 31 ? 0 : out > step + 0.3 ? -0.4 : out > step ? 6 - 6.4 * (out - step) / 0.3 : p.x > 5 ? 9 : 6 }
+        let now = try spots(try index(place.latitude), round: place, was), before = try spots(try index(47.2), round: place, was)
+        var (kept, asked) = (0, 0)
+        for y in stride(from: -27.0, through: 27, by: 0.31) { for out in stride(from: 0.3, through: 2.4, by: 0.07) {
+            guard let a = now(-5 - out, y), let b = before(-5 - out, y), abs(a.height - b.height) < 0.02, b.wall > 2.5 else { continue }
+            asked += 1
+            if a.wall > 1.5 { kept += 1 }
+        } }
+        #expect(asked > 100 && kept > asked * 3 / 4, "\(kept) of \(asked)")
+    }
+
+    /// The land before a wall that lies as it did gets no other light from a bank further away: that is steep, and what is as light as that shows no picture of the ground (a patch on the way beside Langstrasse's).
+    @Test func theGroundByAWallTakesNoBanksLight() throws {
+        let place = CLLocationCoordinate2D(latitude: 46.8004, longitude: 8.2006)
+        func index(_ lat: Double) throws -> TunnelIndex { TunnelIndex(try #require(TunnelFile(try Self.file([Front(lat: lat, lon: place.longitude, side: 9, wings: [])])))) }
+        let was = { (p: SIMD2<Double>) -> Double in p.y < -2.2 ? max(-6, (p.y + 2.2) * 6) : max(0, min(12, (p.y + 0.5) * 9)) }
+        let now = try spots(try index(place.latitude), round: place, was), before = try spots(try index(47.2), round: place, was)
+        var (dark, asked) = ([String](), 0)
+        for y in stride(from: -2.0, through: -0.1, by: 0.095) { for x in stride(from: 3.6, through: 8.4, by: 0.13) { for x in [x, -x] {
+            guard let a = now(x, y), let b = before(x, y), abs(a.height - b.height) < 0.02 else { continue }
+            asked += 1
+            if simd_length(a.lean) > simd_length(b.lean) + 0.05 { dark.append(String(format: "%.2f for %.2f at %.2f, %.2f", simd_length(a.lean), simd_length(b.lean), x, y)) }
+        } } }
+        #expect(dark.isEmpty && asked > 400, "\(dark.count) of \(asked): \(dark.prefix(6))")
+    }
+
     /// The step reaches as far behind a wall beside the way as before it: there was a ditch between the wall and what it holds, and the wall stood by itself (Langstrasse). Now earth lies against its back, up to its top and no higher than it is a little further
     /// behind; but none on a way that goes in right behind it.
     @Test func earthLiesAgainstAWallsBack() throws {
@@ -1468,6 +1555,31 @@ struct TunnelTests {
         }
         #expect(over.isEmpty, "\(over.count) of \(tops): \(over.prefix(5))")
         #expect(close > 45, "\(close) of 62")
+    }
+
+    /// Where a front's wall ends right beside the wall along the way, and comes down steeply to that end, the earth behind the other one goes on as high as the end is, and does not go down as steeply on and on: there was a ditch. And none lies over that steep end.
+    @Test(arguments: [-0.6, 0, -4]) func pastTheFrontsEndTheEarthGoesOn(askew: Double) throws {
+        let place = CLLocationCoordinate2D(latitude: 46.8004, longitude: 8.2006), walls = [[-3.4, 0, -12, askew, 7, 6], [3.4, 0, 12, askew, 7, 6]]
+        let index = TunnelIndex(try #require(TunnelFile(try Self.file([Front(lat: place.latitude, lon: place.longitude, top: 7, side: 4.5, fill: 0.5, sideUp: 3, wings: walls)]))))
+        // (what the walls hold stands two metres behind them)
+        let way = simd_normalize(SIMD2(8.6, askew)), was = { (p: SIMD2<Double>) -> Double in abs(p.x) > 12 || simd_dot(SIMD2(abs(p.x) - 3.4, p.y), SIMD2(-way.y, way.x)) > 2.1 ? 9 : 0 }, land = try self.land(index, round: place, was)
+        var (low, over, asked) = ([String](), [String](), 0)
+        for side in [-1.0, 1] {
+            // (over the wall's last metre it comes back to the land as that was)
+            for t in stride(from: 1.8, through: 7.5, by: 0.3) { for back in [0.5, 0.9, 1.2] {
+                let p = SIMD2(3.4, 0) + way * t + SIMD2(-way.y, way.x) * back, h = land(p.x * side, p.y)
+                guard p.x > 4.6, p.y > -0.1 else { continue }
+                asked += 1
+                if abs(h - 2.95) > 0.25 { low.append(String(format: "%.2f at %.2f, %.2f", h, p.x * side, p.y)) }
+            } }
+            // (its top falls from 7 to 3 m over the last 90 cm)
+            for x in stride(from: 3.65, through: 4.45, by: 0.1) { for y in [0.5, 0.6] {
+                let top = 7 - 4 * (x - 3.6) / 0.9, h = land(x * side, y)
+                if h > top - 0.02 { over.append(String(format: "%.2f over %.2f at %.2f, %.2f", h, top, x * side, y)) }
+            } }
+        }
+        #expect(low.isEmpty && asked > (askew < -1 ? 3 : 90), "\(low.count) of \(asked): \(low.prefix(6))")
+        #expect(over.isEmpty, "\(over.count): \(over.prefix(6))")
     }
 
     /// So it is behind every wall of the whole file, wherever the land there would let it.
@@ -1806,6 +1918,10 @@ struct TunnelTests {
         // (a way in that climbs to the north looks to the south)
         let climbs = try lean(.zero, 0, SIMD2(0, 0.1)), same = try lean(SIMD2(0, -0.1), 0.15, SIMD2(0, 0.1))
         #expect(simd_distance(climbs, SIMD2(0, -0.0995)) < 1e-3 && simd_distance(same, SIMD2(0, -0.1)) < 1e-9)
+        // (a way in begins as light as the land before it, or its edge was seen, and has its own light at the front)
+        let way = try #require(LandCut(most: 700, least: nil, frame, square, keeps: 0.15, fades: (SIMD2(5, 0), SIMD2(5, 2.5))))
+        let along = [-1.0, 0, 0.5, 1, 1.5, 2, 2.5, 9].map { y in simd_length(way.lean(SIMD2(0.37, 0), SIMD2(frame.x + 3 * frame.metre, frame.y - y * frame.metre))) }
+        #expect(abs(along[1] - 0.37) < 1e-6 && along[0] == along[1] && zip(along, along.dropFirst()).allSatisfy { $0 >= $1 && $0 - $1 < 0.11 } && along[6] < 0.07 && along[7] == along[6], "\(along)")
     }
 
     /// From above and behind nothing dark is seen where a tube's crown is higher than the land.

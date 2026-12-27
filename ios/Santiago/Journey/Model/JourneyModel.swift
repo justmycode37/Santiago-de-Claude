@@ -87,7 +87,8 @@ nonisolated struct JourneyRide: Sendable {
     var from: Kante_V1_StopCall { stops[0] }
     var to: Kante_V1_StopCall { stops[stops.count - 1] }
     var intermediate: ArraySlice<Kante_V1_StopCall> { stops.dropFirst().dropLast() }
-    var cancelled: Bool { legs.contains { $0.cancelled } }
+    /// By what was heard last, however long ago: a cancellation stays until a newer answer says otherwise, also the one it was planned with.
+    var cancelled: Bool { legs.indices.contains { live[$0].trip?.cancelled ?? legs[$0].cancelled } }
     var headwayS: UInt32? { legs.compactMap { $0.hasHeadwayS && $0.headwayS > 0 ? $0.headwayS : nil }.first }
     var mode: Kante_V1_Mode { legs[0].line.mode }
 

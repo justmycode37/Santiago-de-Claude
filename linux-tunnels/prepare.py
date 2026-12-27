@@ -7,7 +7,7 @@ def without(t,names):
     "a test's functions, with what is said about them"
     lines=t.split('\n')
     for n in names:
-        at=[i for i,l in enumerate(lines) if re.match(r'    [^ ].*\bfunc '+n+r'\(',l)]
+        at=[i for i,l in enumerate(lines) if re.match(r'    [^ ].*\bfunc '+n+r'\b',l)]
         if not at: print('not there:',n); continue
         a=b=at[0]
         while re.match(r'    (///|@)',lines[a-1]): a-=1
@@ -16,7 +16,7 @@ def without(t,names):
         del lines[a:b+1]
     return '\n'.join(lines)
 t=(ios/'SantiagoTests/TunnelTests.swift').read_text().replace('import Metal\n','')
-mac='aTubeIsNotSeenThroughTheLand land aMouthIsDrawn nothingFlickersOnTheBorder theLandWaitsForTheFront aGalleryAloneWaitsForRoomAndIsDrawn pictures theFileHasANumber theyAreLight theLandIsClosedUntilTheFrontIsThere theLidGoesWhenTheGalleryIsThere aWayEndsFlatAtTheFront aBusOverATunnelStaysOnItsStreet throughTheGotthardOnTheRoad underpassesAreOnlyDrawnFromNear aBakedTileKeepsItsLids'.split()
+mac=[r'land\(_ url']+'aTubeIsNotSeenThroughTheLand aMouthIsDrawn nothingFlickersOnTheBorder theLandWaitsForTheFront aGalleryAloneWaitsForRoomAndIsDrawn pictures theFileHasANumber theyAreLight theLandIsClosedUntilTheFrontIsThere theLidGoesWhenTheGalleryIsThere aWayEndsFlatAtTheFront aBusOverATunnelStaysOnItsStreet throughTheGotthardOnTheRoad underpassesAreOnlyDrawnFromNear aBakedTileKeepsItsLids aTileWithAGapInItIsClosedToo'.split()
 (tests/'TunnelTests.swift').write_text(without(t,mac))
 (tests/'LandCutTests.swift').write_text(without((ios/'SantiagoTests/LandCutTests.swift').read_text(),['aLandmarksListCarriesTheCuts']))
 t=without((ios/'SantiagoTests/ShoreTests.swift').read_text(),['keptTilesKnowTheirQuays']).replace('ShoreIndex.app)','ShoreFile(Data(contentsOf: URL(fileURLWithPath: "data/shores.bin"))).map(ShoreIndex.init))').replace(' && file.fingerprint == ShoreFile.appFingerprint','')
