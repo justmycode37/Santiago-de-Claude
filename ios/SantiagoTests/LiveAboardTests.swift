@@ -141,8 +141,8 @@ final class LiveAboardTests: XCTestCase {
     }
 
     /// Off the way before the bus has left, and then no position: into an underground station, say. On it by its live times, where they can have walked to it.
-    private func offBefore(_ e: Double, _ n: Double, at last: Double) -> Traveller {
-        var m = traveller()
+    private func offBefore(_ e: Double, _ n: Double, at last: Double, _ m: Traveller? = nil) -> Traveller {
+        var m = m ?? traveller()
         for k in 0...10 { m.fix(400 * Double(k) / 30, 0, t0 + 10 * Double(k)) }
         for k in (0..<4).reversed() { m.fix(e, n, last - 10 * Double(k)) }
         XCTAssertEqual(m.f.track?.off, true)
@@ -170,6 +170,59 @@ final class LiveAboardTests: XCTestCase {
         m = offBefore(1600, 100, at: dep - 180)
         m.wait(until: dep + 60)
         XCTAssertNil(seqs(m), "too far")
+    }
+
+    /// They could have reached it, but it does not run, or not from where they get on: they are where a position last had them, not where it would have gone.
+    func testABusThatDoesNotRunTookThemNowhere() {
+        for change in [{ $0.cancelled = true }, { $0.calls[0].skipped = true }] as [(inout Kante_V1_Trip) -> Void] {
+            var m = offBefore(600, 100, at: dep - 180)
+            m.live(0, change)
+            for t in [dep + 60, dep + 700] {
+                m.wait(until: t)
+                XCTAssertNil(seqs(m))
+                XCTAssertNil(m.f.gotOff(now: t))
+                XCTAssertEqual(again(m), [600, 100])
+            }
+            // (nor where nobody ever saw them off the way)
+            var unseen = traveller()
+            unseen.live(0, change)
+            unseen.wait(until: dep + 700)
+            XCTAssertNil(unseen.f.startAgain(now: unseen.now))
+        }
+        // cancelled with them on it: it ended where they were
+        var on = board(250)
+        on.live { $0.cancelled = true }
+        on.wait(until: dep + 700)
+        XCTAssertEqual(again(on), [400, -350])
+        // it does not stop where they get off: the last stop before
+        var past = board(250)
+        past.live { $0.calls[2].skipped = true }
+        past.wait(until: dep + 700)
+        XCTAssertEqual(past.f.startAgain(now: past.now)?.from.title, "Rosengarten")
+    }
+
+    /// Bus 11 to Rosengarten could be reached, and from there bus 12 to Ostring: each counts only where it runs itself.
+    func testOfTwoBusesOnlyThoseThatRunTookThemOn() {
+        let q = T.stop(1, "q", "Kornhausplatz", T.at(400, -100), at: dep), r = T.stop(2, "r", "Rosengarten", T.at(400, -800), at: dep + 140),
+            on = T.stop(1, "r", "Rosengarten", T.at(400, -800), at: dep + 300), u = T.stop(2, "u", "Ostring", T.at(400, -1600), at: dep + 500)
+        func off() -> Traveller {
+            var m = Traveller([T.walk(.access, [T.at(0, 0), T.at(400, 0), T.at(400, -100)], dep: t0, seconds: 385, to: q), T.ride("11", q, r), T.ride("12", on, u)], to: "Ostring", pin: T.at(400, -1600))
+            m.answer = { _ in .down }
+            return offBefore(600, 100, at: dep - 180, m)
+        }
+        func line(_ m: Traveller) -> String? { m.f.aboard(now: m.now)?.leg.tripID }
+        for isSeen in [false, true] {
+            for (cancelled, onIt, end) in [(nil, "trip-12", "Ostring"), (1, nil, "Rosengarten"), (0, nil, nil)] as [(Int?, String?, String?)] {
+                var m = off()
+                if isSeen { m.fix(400, -100, dep - 20); m.fix(400, -100, dep - 5); for d in stride(from: 0.0, through: 250, by: 50) { m.fix(400, -100 - d, dep + d / 5) } }
+                if let cancelled { m.live(cancelled) { $0.cancelled = true } }
+                m.wait(until: dep + 400)
+                // (seen on bus 11 they may be on bus 12 after it, also where the feed calls bus 11 off since)
+                XCTAssertEqual(line(m), isSeen && cancelled == 0 ? "trip-12" : onIt, "\(isSeen) \(cancelled ?? -1)")
+                m.wait(until: dep + 700)
+                XCTAssertEqual(m.f.gotOff(now: m.now)?.stopName, isSeen && cancelled == 0 ? "Ostring" : end, "\(isSeen) \(cancelled ?? -1)")
+            }
+        }
     }
 
     /// It is late: by its timetable it had left when they were seen, by its live times it had not.

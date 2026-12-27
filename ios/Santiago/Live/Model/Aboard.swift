@@ -38,25 +38,37 @@ nonisolated extension TripFollower {
 
     /// Without a position: whether they may be on the ride of step `i`, or have been. Not on one that had left, by its live times, when a good position had
     /// them off the way or still at its stop (`strayed`). On one that leaves later where they can have walked to its stop by then, and on those after it.
+    /// Never on one that does not run, or does not stop where they get on.
     func mayRide(_ i: Int) -> Bool {
+        guard runs(i) else { return false }
         guard let strayed else { return true }
-        return trip.steps[...i].contains { st in
-            guard st.kind == .ride, let t0 = st.t0, let stop = st.depAt?.coordinate, case let left = t0 - strayed.time / 1000, left > 0 else { return false }
+        return trip.steps.indices[...i].contains { k in
+            guard case let st = trip.steps[k], st.kind == .ride, runs(k), let t0 = st.t0, let stop = st.depAt?.coordinate, case let left = t0 - strayed.time / 1000, left > 0 else { return false }
             return LiveGeo.distM(strayed.coordinate, stop) <= strayed.accuracy + options.paceMps * (left + T.catchS)
         }
     }
 
-    /// Without a position, and on no vehicle: the stop where they got off last by the live times, or are about to (`gotOffAt`).
+    private func runs(_ i: Int) -> Bool {
+        let trouble = ride(i).trouble(aboard: riding.contains(trip.steps[i].ride!))
+        return trouble != .cancelled && trouble != .from
+    }
+
+    /// Without a position, and on no vehicle: the stop where they got off last by the live times, or are about to (`gotOffAt`). Where it leaves that one out, the
+    /// last one before it that it serves: that is where those get off who know. nil where a position had them on a ride that was cancelled since: it ended somewhere on its way.
     func gotOff(now: Double) -> Kante_V1_StopCall? {
         guard !hasPosition(now: now) else { return nil }
-        return trip.steps.indices.last { i in trip.steps[i].kind == .ride && trip.steps[i].t0.map { $0 <= now } == true && mayRide(i) }.map { ride($0).to }
+        let begun = trip.steps.indices.filter { trip.steps[$0].kind == .ride && trip.steps[$0].t0.map { $0 <= now } == true }
+        guard let i = begun.last(where: { mayRide($0) || riding.contains(trip.steps[$0].ride!) }), mayRide(i) else { return nil }
+        let r = ride(i)
+        return r.stops.last { !$0.skipped } ?? r.to
     }
 
     /// Where another way begins without a position: at that stop, or, where they can have been on no ride since, where a good position last had them.
     func startAgain(now: Double) -> (from: JourneyEnd, isByPosition: Bool)? {
         guard !hasPosition(now: now) else { return nil }
         if let stop = gotOff(now: now) { return (JourneyEnd(stop), false) }
-        return strayed.map { (JourneyEnd(title: JourneyEnd.yourLocation, at: $0.coordinate), true) }
+        // (or had them on a ride that was cancelled since)
+        return (strayed ?? taken.flatMap { !riding.isEmpty && $0.accuracy <= T.offAcc ? $0 : nil }).map { (JourneyEnd(title: JourneyEnd.yourLocation, at: $0.coordinate), true) }
     }
 
     /// So many vias, from the first, look done with.

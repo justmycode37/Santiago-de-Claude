@@ -134,7 +134,7 @@ answer it stays as it was.
 their stays, order and room for one more, applied as a whole by "Done". It plans on from the vehicle they are on (`aboard`: by GPS past the platform they boarded
 at, without a position by the live times, and so with one coarser than 150 m), else from where they are, without a position from the stop they got off at last.
 Where the last good position had them off the way, or left behind at the stop (`strayed`), the live times put them only on a ride that leaves after that position, late ones by their live time, and whose stop they can have
-walked to by then at their own pace with a minute's room, or on one after it (`mayRide`). Where there is none, both ways of planning on begin at that position (`startAgain`); it is only in memory. It leaves now, unless the trip has not begun:
+walked to by then at their own pace with a minute's room, or on one after it (`mayRide`); never on one that is cancelled or leaves out the stop where they get on. Where there is none, both ways of planning on begin at that position (`startAgain`); it is only in memory. It leaves now, unless the trip has not begun:
 then its time stays. Vias that are behind are not listed; they go from the trip once there is a new way, and that is said. Of one they stand at, and
 want beside others, they are asked "Have you been to …?": the engine plans nothing through it from so near. Without a way on the journey stays as it was, with its vias, on the timetable page too. The list closes when another way is found while it is open.
 A journey from on board starts at the stop passed last (`boarded`): kept, saved and shared it is found again from there, while the page still says where the trip
