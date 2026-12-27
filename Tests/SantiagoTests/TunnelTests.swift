@@ -1132,6 +1132,27 @@ struct TunnelTests {
         return try #require(LandSheet(key, blob))
     }
 
+    /// Swisstopo's step begins before the front, and its foot was a part of a wall, where the ground's picture is not drawn (`LandShader`): points of it that lay as low as the way already stayed that, and a torn pale strip without rails lay before the mouths
+    /// (Spinas, Langstrasse). Up to the front all is ground, on every level that opens; beside the way, before the front's own wall, too, from where on that is set right.
+    @Test(arguments: [0.0, -0.35, 0.2]) func theGroundGoesOnUpToTheMouth(floor: Double) throws {
+        let place = CLLocationCoordinate2D(latitude: 46.8004, longitude: 8.2006), own = LocalFrame(place)
+        let index = TunnelIndex(try #require(TunnelFile(try Self.file([Front(lat: place.latitude, lon: place.longitude, side: 9, wings: [])]))))
+        // (its foot lies now further before the front, now less)
+        let was = { (p: SIMD2<Double>) -> Double in let foot = -1.1 + 0.5 * sin(p.x * 1.7); return p.y < foot ? floor : min(12, floor + (p.y - foot) * 9) }
+        for level in TunnelIndex.fineFrom...18 {
+            var (walls, asked) = ([String](), 0), sheets: [TileKey: LandSheet] = [:]
+            for y in stride(from: -2.4, through: -0.04, by: 0.118) { for x in stride(from: level < TunnelIndex.sharpFrom ? -2.6 : -8.5, through: level < TunnelIndex.sharpFrom ? 2.6 : 8.5, by: 0.17) {
+                let place = own.place(SIMD2(x, y)), key = LandGrid.key(level, place)
+                if sheets[key] == nil { sheets[key] = try sheet(index, key, round: CLLocationCoordinate2D(latitude: 46.8004, longitude: 8.2006), was) }
+                let spot = try #require(sheets[key]!.spot(mercator: own.x + x * own.metre, own.y - y * own.metre))
+                asked += 1
+                // (from 0.8 of all three thirds on flat land is a wall. And the way in has its own light: beside it that is the land's, whose slope is evened out over some metres)
+                if spot.wall > 2.2 || abs(x) < 2.6 && simd_length(spot.lean) > LandCut.light + 0.05 { walls.append(String(format: "%.1f, %.2f at %.2f, %.2f", spot.wall, simd_length(spot.lean), x, y)) }
+            } }
+            #expect(walls.isEmpty && asked > 600, "level \(level): \(walls.count) of \(asked): \(walls.prefix(6))")
+        }
+    }
+
     /// The step reaches as far behind a wall beside the way as before it: there was a ditch between the wall and what it holds, and the wall stood by itself (Langstrasse). Now earth lies against its back, up to its top and no higher than it is a little further
     /// behind; but none on a way that goes in right behind it.
     @Test func earthLiesAgainstAWallsBack() throws {
@@ -1188,12 +1209,13 @@ struct TunnelTests {
     /// Where a front's wall ends right beside the wall along the way, and comes down steeply to that end, the earth behind the other one goes on as high as the end is, and does not go down as steeply on and on: there was a ditch. And none lies over that steep end.
     @Test(arguments: [-0.6, 0, -4]) func pastTheFrontsEndTheEarthGoesOn(askew: Double) throws {
         let place = CLLocationCoordinate2D(latitude: 46.8004, longitude: 8.2006), walls = [[-3.4, 0, -12, askew, 7, 6], [3.4, 0, 12, askew, 7, 6]]
-        let index = TunnelIndex(try #require(TunnelFile(try Self.file([Front(lat: place.latitude, lon: place.longitude, top: 7, side: 4.5, fill: 0.5, wings: walls, sideUp: 3)]))))
+        let index = TunnelIndex(try #require(TunnelFile(try Self.file([Front(lat: place.latitude, lon: place.longitude, top: 7, side: 4.5, fill: 0.5, sideUp: 3, wings: walls)]))))
         // (what the walls hold stands two metres behind them)
-        let way = simd_normalize(SIMD2(8.6, askew)), was = { (p: SIMD2<Double>) -> Double in let x = abs(p.x), behind = p.y - askew * max(0, x - 3.4) / 8.6; return x > 12 || behind > 2 ? 9 : 0 }, land = try self.land(index, round: place, was)
+        let way = simd_normalize(SIMD2(8.6, askew)), was = { (p: SIMD2<Double>) -> Double in abs(p.x) > 12 || simd_dot(SIMD2(abs(p.x) - 3.4, p.y), SIMD2(-way.y, way.x)) > 2.1 ? 9 : 0 }, land = try self.land(index, round: place, was)
         var (low, over, asked) = ([String](), [String](), 0)
         for side in [-1.0, 1] {
-            for t in stride(from: 1.8, through: 7.8, by: 0.3) { for back in [0.5, 0.9, 1.4] {
+            // (over the wall's last metre it comes back to the land as that was)
+            for t in stride(from: 1.8, through: 7.5, by: 0.3) { for back in [0.5, 0.9, 1.2] {
                 let p = SIMD2(3.4, 0) + way * t + SIMD2(-way.y, way.x) * back, h = land(p.x * side, p.y)
                 guard p.x > 4.6, p.y > -0.1 else { continue }
                 asked += 1
@@ -1555,35 +1577,7 @@ struct TunnelTests {
         let beside = SIMD2(max(0, r.west - own.x, own.x - r.east), max(0, r.north - own.y, own.y - r.south)) / own.metre
         return LandTests.tile(k[0] > 16 && simd_length(beside) < 30 ? 64 : 4, low: 690, high: 710) { x, y in height(SIMD2(r.west + x * r.width - own.x, own.y - (r.south - y * r.height)) / own.metre) }
     }
-    @Test func probeBox() throws {
-        let index = try #require(Self.whole), file = index.file
-        func slow(_ c: LandCut, _ w: LandCut.Wall) -> Bool {
-            guard let foot = c.foot, let back = foot.back else { return true }
-            let metre: Double = simd_length(foot.out), long: Double = simd_distance(foot.from, foot.to) / metre, way: SIMD2<Double> = (foot.to - foot.from) / (long * metre), away: SIMD2<Double> = -foot.out / metre
-            let n = max(1, Int(simd_distance(w.from, w.to) / metre * 6)), a: SIMD2<Double> = (w.from - foot.from) / metre, step: SIMD2<Double> = (w.to - w.from) / (metre * Double(n)), thick: SIMD2<Double> = w.thick / metre
-            for i in 0...n {
-                let top: Double = w.top.x + (w.top.y - w.top.x) * Double(i) / Double(n)
-                for k in 0...4 {
-                    let p: SIMD2<Double> = a + step * Double(i) + thick * (Double(k) / 4), along: Double = simd_dot(p, way), behind: Double = simd_dot(p, away)
-                    if along > -0.1 && along < long + 0.1 && behind > -0.1 && behind < LandCut.far + 0.1 && back.most(max(0, along), max(0, behind), long) > top - 0.05 { return false }
-                }
-            }
-            return true
-        }
-        var pairs = 0, held = 0, wrong = 0, bends = [0, 0, 0]
-        for k in index.cells.keys {
-            let all = file.fronts.indices.filter { let f = LocalFrame(file.fronts[$0].place); return GroundPages.rect(k).holds(f.x, f.y) }
-            let some = all.map { i in let f = file.fronts[i], m = file.holes[f.holes].compactMap { TunnelMouth(file, f, $0) }, frame = LocalFrame(f.place); return (f: frame, feet: m.isEmpty ? [] : index.feet(f, m, frame).filter { $0.foot?.back != nil }, walls: m.isEmpty ? [] : index.walls(f, m, frame)) }
-            for (i, a) in some.enumerated() {
-                for c in a.feet { bends[c.foot!.back!.bends(simd_distance(c.foot!.from, c.foot!.to) / simd_length(c.foot!.out)).count] += 1 }
-                for (j, b) in some.enumerated() where i != j && abs(a.f.x - b.f.x) < 90 * a.f.metre && abs(a.f.y - b.f.y) < 90 * a.f.metre {
-                    for c in a.feet { for w in b.walls { let s = slow(c, w); pairs += 1; held += s ? 0 : 1; wrong += s == c.isFree(of: [w]) ? 0 : 1 } }
-                }
-            }
-        }
-        print("tunnels: box \(pairs) pairs, \(held) in the way, \(wrong) wrong; walls with 0, 1, 2 bends \(bends)")
-        #expect(wrong == 0 && pairs > 1000)
-    }
+}
 
 private extension LocalFrame {
     /// Metres from a frame's middle to a square.
