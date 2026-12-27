@@ -10,8 +10,11 @@ ZERO = 24
 # Metres: a wall is at least so high, one stands at least so far along the shore, and the land may be put right so far from the line.
 LOWEST, SHORTEST, WATERSIDE, LANDSIDE = 0.45, 4.0, 6.0, 4.5
 
-# Metres: a bridge's end more than that below a wall's head goes through it.
-PASS = 0.4
+# Metres: a bridge's end more than that below a wall's head goes through it; and how wide a wall's face is in the app (`LandCut.ramp`).
+PASS, RAMP = 0.4, 0.25
+
+# Metres along the shore: what is much higher than its wall and shorter than that is not of it.
+PLATE = 8
 
 # Metres behind the edge: whether a wood begins there.
 BEHIND = 2.5
@@ -43,6 +46,13 @@ def running(v, k, f):
     if not k: return v
     w = np.lib.stride_tricks.sliding_window_view(np.pad(v, k, mode="edge"), 2 * k + 1)
     return f(w, axis=1)
+
+
+def opened(v, k):
+    """The values without what stands up for less than `k` in a row, also at the ends."""
+    if len(v) <= k: return np.full(len(v), v.min())
+    low = np.lib.stride_tricks.sliding_window_view(v, k).min(1)
+    return np.lib.stride_tricks.sliding_window_view(np.pad(low, k - 1, constant_values=-np.inf), k).max(1)
 
 
 def median(w, axis):
@@ -135,11 +145,18 @@ def walls(land, wet, s, go, told=None, ends=None):
     reach = np.minimum(np.minimum(running(AWAY[head], many(1), np.max) + 0.75, LANDSIDE), running(deep, many(1), np.min) / 2)
     reach = np.maximum(0.5, reach)
     # Where a bridge comes to the land lower than the wall is there is a way through that; one that comes higher has an earth of its own behind the wall, which stays.
+    # And one that ends before the line, on land the map has as water, keeps that land.
     for i, away, deck in ends or ():
+        if away < RAMP: isWall[i[up[i, max(0, ZERO + int(round(away / STEP)))] > LOWEST]] = False
+        if away < -1.5: continue
         top = level[i] + high[i]
         isWall[i[deck < top - PASS]] = False
         i = i[deck > top + PASS]
         reach[i] = np.minimum(reach[i], max(0.5, away - 1))
+    # A few metres that are much higher than the wall beside them (a house's corner, a bridge's earth) would be a plate that stands alone.
+    for a, b in groups(isWall & ok):
+        broad = opened(high[a:b], many(PLATE))
+        isWall[a:b][high[a:b] > broad + np.maximum(1, 0.4 * broad)] = False
     water = np.maximum(0.5, np.minimum(WATERSIDE, running(wide, many(1), np.min) * 0.6))
     out, far = [], running(isWall.astype(float), many(40), np.mean)
     for a, b in groups(isWall & ok):
@@ -171,7 +188,7 @@ def beside(p, go, ends):
     for x, y, z, half in ends:
         e = np.array([x, y]) - p
         away = (e * go).sum(1)
-        i = np.flatnonzero((np.abs(e[:, 0] * go[:, 1] - e[:, 1] * go[:, 0]) < half + 1) & (away > -1.5) & (away < LANDSIDE + 1))
+        i = np.flatnonzero((np.abs(e[:, 0] * go[:, 1] - e[:, 1] * go[:, 0]) < half + 1) & (away > -WATERSIDE) & (away < LANDSIDE + 1))
         if len(i): out.append((i, float(away[i].min()), z))
     return out
 
