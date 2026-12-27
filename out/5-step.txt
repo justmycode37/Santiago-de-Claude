@@ -4,3 +4,4 @@ error: emit-module command failed due to signal 11 (use -v to see invocation)
 06:18:23 mine ended, 1: error: /private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/santiago-logic-eff9fa40/.build/arm64-apple-macosx/debug/SantiagoLogicPackageTests.xctest doesn't exist in file system 
 06:20:45 v14: 20 dyld                     0x00000001877154e4 start + 6992
 error: emit-module command failed due to signal 11 (use -v to see invocation)
+ended for the next one
