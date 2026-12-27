@@ -1097,6 +1097,57 @@ struct TunnelTests {
         }
     }
 
+    /// A tile round a place (level 18, over 700 m), cut, with land that is so high at so many metres east and north of it.
+    private func land(_ index: TunnelIndex, round place: CLLocationCoordinate2D, _ was: @escaping (SIMD2<Double>) -> Double) throws -> (Double, Double) -> Double {
+        let level = 18, own = LocalFrame(place), middle = LandGrid.key(level, place)
+        var sheets: [TileKey: LandSheet] = [:]
+        for y in -1...1 { for x in -1...1 {
+            let key = TileKey(level, Int(middle.x) + x, Int(middle.y) + y), r = LandGrid.rect(key), c = index.changes(in: r, level: level)
+            let data = LandTests.tile(160, low: 680, high: 730, normals: true) { x, y in 700 + was(SIMD2(r.west + x * r.width - own.x, own.y - (r.south - y * r.height)) / own.metre) }
+            let blob = LandCut.apply(c.cuts, tubes: c.tubes, to: try LandMesh(QuantizedMesh(data), key).blob(), key)
+            #expect(isWhole(try #require(LandMesh(blob))))
+            sheets[key] = try #require(LandSheet(key, blob))
+        } }
+        return { x, y in
+            let at = SIMD2(own.x + x * own.metre, own.y - y * own.metre)
+            return sheets.first { LandGrid.rect($0.key).holds(at.x, at.y) }?.value.spot(mercator: at.x, at.y).map { Double($0.height) - 700 } ?? .nan
+        }
+    }
+
+    /// The step reaches as far behind a wall beside the way as before it: there was a ditch between the wall and what it holds, and the wall stood by itself (Langstrasse). Now earth lies against its back, up to its top and no higher than it is a little further
+    /// behind; but none on a way that goes in right behind it.
+    @Test func earthLiesAgainstAWallsBack() throws {
+        let place = CLLocationCoordinate2D(latitude: 46.8004, longitude: 8.2006), east = 1 / (111_320 * cos(46.8 * .pi / 180))
+        func front(_ more: [Front] = []) throws -> TunnelIndex { TunnelIndex(try #require(TunnelFile(try Self.file([Front(lat: place.latitude, lon: place.longitude, side: 5, wings: [[-3.4, 0, -3.4, -16, 7, 5], [3.4, 0, 3.4, -16, 7, 5]])] + more)))) }
+        /// The terrace is `high` over the way, from 2 m behind the wall on.
+        func was(_ high: Double) -> (SIMD2<Double>) -> Double { { p in p.y > 0 ? 8 : p.y > -17 ? max(0, min(1, (abs(p.x) - 3.4 + 0.5) / 2.5)) * high : high } }
+        let low = try land(try front(), round: place, was(4)), high = try land(try front(), round: place, was(9))
+        for y in stride(from: -13.0, through: -2, by: 0.9) { for back in [0.45, 0.8, 1.3, 1.9, 2.4] { for x in [-3.4 - back, 3.4 + back] {
+            let top = 7 + 2 * y / 16
+            #expect(abs(low(x, y) - 4) < 0.35, "\(low(x, y)) at \(x), \(y)")
+            // (up to the wall's top, or as high as it was)
+            #expect(abs(high(x, y) - max(top - 0.05, was(9)(SIMD2(x, y)))) < 0.45, "\(high(x, y)) at \(x), \(y), the wall's top at \(top)")
+        } } }
+        for (x, y) in [(0.0, -5.0), (3.2, -8), (-3.2, -8), (7, -6)] { #expect(abs(low(x, y) - was(4)(SIMD2(abs(x) < 3.4 ? 0 : x, y))) < 0.2, "\(low(x, y)) at \(x), \(y)") }
+        // Another way right behind the wall on the right, as low as this one.
+        let two = try land(try front([Front(lat: place.latitude, lon: place.longitude + 6.8 * east, side: 3.2, wings: [])]), round: place, was(4))
+        for y in stride(from: -7.0, through: -2, by: 0.9) { for x in [4.3, 5, 6.8] { #expect(two(x, y) < 0.15 || x < 4.5, "\(two(x, y)) at \(x), \(y)") }; #expect(abs(two(-4.6, y) - 4) < 0.35) }
+    }
+
+    /// Beside a gallery's open edge the land falls to what lies below, and the edge of that was ragged, up to 1.7 m outside of the pillars. It goes down along the gallery's edge now, as low as it is a little further out; under the gallery it is its floor.
+    @Test func theLandEndsAlongAGallerysEdge() throws {
+        let place = CLLocationCoordinate2D(latitude: 46.8004, longitude: 8.2006)
+        let index = TunnelIndex(try #require(TunnelFile(try Self.file([], roofs: [Roof(lat: place.latitude, lon: place.longitude, corners: [[-5, -30, 5, -30, 0, 5, 6, 7], [-5, 0, 5, 0, 0, 5, 6, 7], [-7, 30, 3, 32, 0, 5, 6.5, 7]])]))))
+        /// The open edge is the left one. The roof is part of the land, and its step stands now here and now there.
+        func edge(_ y: Double) -> Double { y < 0 ? -5 : -5 - 2 * y / 30 }
+        let was = { (p: SIMD2<Double>) -> Double in let out = edge(p.y) - p.x, step = 0.9 + 0.8 * sin(p.y * 2.1); return abs(p.y) > 31 ? 0 : out > step + 0.3 ? -8 : out > step ? 6 - 14 * (out - step) / 0.3 : p.x > 5 ? 9 : 6 }
+        let land = try land(index, round: place, was)
+        for y in stride(from: -27.0, through: 27, by: 0.7) {
+            for out in [0.45, 0.9, 1.4, 2, 2.4, 4] { #expect(abs(land(edge(y) - out, y) + 8) < 0.5, "\(land(edge(y) - out, y)) at \(out) m outside, \(y)") }
+            for out in [-0.3, -2, -6] { #expect(abs(land(edge(y) - out, y)) < 0.15, "\(land(edge(y) - out, y)) at \(-out) m inside, \(y)") }
+        }
+    }
+
     /// The same before the front's own wall, beside its opening. But the earth over another tube under that wall stays, or one would look into it; that over its own does not, which reaches out before a front whose way goes in very askew, and stood in the opening
     /// as a white wedge. And where a tile ends along the wall, right before it, both tiles have the same land.
     @Test func theLandBeforeAFrontKeepsWhatItCovers() throws {

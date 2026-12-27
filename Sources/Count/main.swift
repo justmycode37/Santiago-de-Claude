@@ -32,9 +32,28 @@ func spots(_ n: Int) -> [Spot] {
 }
 func key(_ p: SIMD2<Double>) -> TileKey { let lat = atan(sinh(.pi * (1 - 2 * p.y))) * 180 / .pi; return LandGrid.key(level, CLLocationCoordinate2D(latitude: lat, longitude: p.x * 360 - 180)) }
 let all = mine.map { (n: $0, spots: spots($0)) }
+/// Every metre of a gallery's open edges: a place on it, a metre straight away from it, and the floor there.
+struct Edge { let roof: Int, side: Int, at: SIMD2<Double>, out: SIMD2<Double>, floor: Double }
+let edges: [Edge] = file.roofs.indices.filter { Int((file.roofs[$0].place.longitude * 200).rounded(.down)) % parts == part }.flatMap { n -> [Edge] in
+    let r = file.roofs[n], own = LocalFrame(r.place), c = Array(file.corners[r.corners])
+    var out: [Edge] = []
+    for (side, isOpen) in [(0, r.isOpenLeft), (1, r.isOpenRight)] where isOpen {
+        for i in 0..<(c.count - 1) {
+            let a = side == 0 ? c[i].left : c[i].right, b = side == 0 ? c[i + 1].left : c[i + 1].right, o = side == 0 ? c[i].right : c[i].left, long = simd_distance(a, b)
+            guard long > 0.2 else { continue }
+            let d = (b - a) / long
+            var q = SIMD2(d.y, -d.x)
+            if simd_dot(q, a - o) < 0 { q = -q }
+            var t = 0.5
+            while t < long { let p = a + d * t; out.append(Edge(roof: n, side: side, at: SIMD2(own.x + p.x * own.metre, own.y - p.y * own.metre), out: SIMD2(q.x, -q.y) * own.metre, floor: r.sea + c[i].floor + (c[i + 1].floor - c[i].floor) * t / long)); t += 1 }
+        }
+    }
+    return out
+}
 if CommandLine.arguments[1] == "keys" {
     var keys = Set<TileKey>()
     for a in all { for s in a.spots { keys.insert(key(s.near)); keys.insert(key(s.far)) } }
+    for e in edges { for o in [-0.3, 3.0] { keys.insert(key(e.at + e.out * o)) } }
     print(keys.map { "\($0.level) \($0.x) \($0.y)" }.sorted().joined(separator: "\n")); exit(0)
 }
 struct Tile { let plain: LandSheet, set: LandSheet }
@@ -99,7 +118,21 @@ for n in mine {
         }
     }
 }
+// Beside the galleries' open edges: how far the land goes on as high as the floor, and how high it is 0.4 and 3 m outside; without and with.
+var ledges = ""
+for e in edges {
+    func high(_ o: Double, _ isSet: Bool) -> Double? { let p = e.at + e.out * o; return tile(key(p)).flatMap { (isSet ? $0.set : $0.plain).spot(mercator: p.x, p.y) }.map { Double($0.height) - e.floor } }
+    guard high(-0.3, true) != nil, high(3, true) != nil else { continue }
+    var line = "\(e.roof) \(e.side)"
+    for isSet in [false, true] {
+        var far = 0.0
+        while far < 3, let h = high(far, isSet), h > -1 { far += 0.05 }
+        line += String(format: " %.2f %.2f %.2f %.2f", far, high(-0.3, isSet) ?? .nan, high(0.4, isSet) ?? .nan, high(3, isSet) ?? .nan)
+    }
+    ledges += line + "\n"
+}
 try FileManager.default.createDirectory(atPath: "out", withIntermediateDirectories: true)
 try backs.write(toFile: "out/back-\(part).txt", atomically: true, encoding: .utf8)
+try ledges.write(toFile: "out/ledge-\(part).txt", atomically: true, encoding: .utf8)
 try lines.write(toFile: "out/feet-\(part).txt", atomically: true, encoding: .utf8)
 print("count: \(all.count) fronts, \(made) tiles, \(feet) feet, \(missing) places without land; \(times.plain) ms without, \(times.set) ms with; \(corners.plain / 3) and \(corners.set / 3) triangles; borders \(border.places) places, \(border.worse) worse by more than 10 cm, most \(border.most)")
