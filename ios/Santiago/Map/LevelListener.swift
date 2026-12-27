@@ -4,21 +4,13 @@ import Foundation
 /// What the phone's own sensors say about the level the traveller is on, for the map (docs/world-levels.md, "Which level is shown"). They are asked twice a second while a followed step is at a station with a
 /// model and somebody looks at the map. They know how far up or down one has gone and not where that began: that is the journey's to say.
 final class LevelListener {
-    /// Where the journey has them now.
-    nonisolated struct Start: Sendable {
-        /// Which walk or wait it is: each is begun once.
-        var key: String
-        var level: Double, place: CLLocationCoordinate2D
-        /// They wait at a platform: nobody counts their steps there.
-        var isWaiting = false
-    }
     /// The phone's position and compass, as they were last.
     struct Reading { var fix: CLLocation?, heading: Double?, accuracy: Double? }
 
     /// What it asks for at each turn: whether somebody looks at the map, where the journey has them, and the last reading.
     struct Asks {
         var isSeen: () -> Bool = { false }
-        var start: () -> Start? = { nil }
+        var start: () -> LevelStep.Start? = { nil }
         var reading: () -> Reading = { Reading() }
     }
     var asks = Asks()

@@ -11,7 +11,7 @@ final class LevelListenerTests: XCTestCase {
     private func station(_ key: String = "a") -> Station3D.Model {
         .init(key: key, name: key, origin: SIMD2(place.longitude, place.latitude), levels: [.init(id: 0, z: 0, name: ""), .init(id: -1, z: -6, name: "")], graph: .init(nodes: [], edges: []))
     }
-    private func listener(_ start: @escaping () -> LevelListener.Start?) -> LevelListener {
+    private func listener(_ start: @escaping () -> LevelStep.Start?) -> LevelListener {
         let m = station(), l = LevelListener(indoors: indoors, access: MotionAccess(isGiven: { [unowned self] in allowed }, ask: { XCTFail("nobody is asked on their way") }), model: { _ in m })
         l.asks = .init(isSeen: { true }, start: start, reading: { .init() })
         return l

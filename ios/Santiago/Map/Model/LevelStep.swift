@@ -28,6 +28,15 @@ nonisolated struct LevelStep: Sendable {
     /// So much of the step they had gone before the walk began where they left another way, metres.
     var before = 0.0
 
+    /// Where the phone's sensors begin (`LevelListener`).
+    struct Start: Sendable {
+        /// Which walk or wait it is: each is begun once.
+        var key: String
+        var level: Double, place: CLLocationCoordinate2D
+        /// They wait at a platform: nobody counts their steps there.
+        var isWaiting = false
+    }
+
     /// Metres before the station from which a walk is the station's, and after it until which it still is.
     private static let ahead = 25.0, after = 12.0
 
@@ -78,7 +87,7 @@ nonisolated struct LevelStep: Sendable {
     }
 
     /// For the phone's sensors: on their walk as far as they are, or at the platform.
-    func start(at: StepPlace?) -> LevelListener.Start? {
+    func start(at: StepPlace?) -> Start? {
         guard isFollowed else { return nil }
         if let way, line.count > 1 {
             let m = metres(at)
