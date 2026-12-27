@@ -83,8 +83,8 @@ extension View {
             .overlay(alignment: .bottom) { EdgeBlur(edge: .bottom, span: EdgeReach.field(gap: ShellSize.field, strip: strip)).offset(y: EdgeReach.under) }
     }
 
-    /// The bar with buttons at the foot of an opened screen. On a page one blur goes from behind it down to the edge of the screen, between what scrolls and the
-    /// buttons; in the sheet over the map it is the system's soft edge.
+    /// The bar with buttons at the foot of an opened screen. One blur goes from behind it down to the edge of the screen, or of the sheet over the map, between
+    /// what scrolls and the buttons.
     func footBar(hasPhotos: Bool = false, @ViewBuilder _ bar: () -> some View) -> some View { modifier(FootBarRoom(hasPhotos: hasPhotos, bar: bar())) }
 }
 
@@ -102,14 +102,36 @@ private struct FootBarRoom<Bar: View>: ViewModifier {
 
     func body(content: Content) -> some View {
         if page == .map {
-            content.safeAreaBar(edge: .bottom, spacing: 0) { bar }
+            content
+                .scrollEdgeEffectHidden(true, for: .bottom)
+                .safeAreaBar(edge: .bottom, spacing: 0) { BarRoom(height: height) }
+                .overlay { SheetFoot(bar: height) }
+                .overlay(alignment: .bottom) { measured }
         } else {
             // (over the bar's room and under the bar: what lies under a `safeAreaBar` is not blurred, only paler)
             content
                 .safeAreaBar(edge: .bottom, spacing: 0) { BarRoom(height: height) }
                 .overlay(alignment: .bottom) { PageFoot(strip: tracking.isTracking ? app.stripHeight : nil, bar: height, hasPhotos: hasPhotos) }
-                .overlay(alignment: .bottom) { VStack(spacing: 0) { bar }.onGeometryChange(for: CGFloat.self) { $0.size.height.rounded() } action: { height = $0 } }
+                .overlay(alignment: .bottom) { measured }
                 .preference(key: HasOwnFoot.self, value: true)
+        }
+    }
+
+    private var measured: some View { VStack(spacing: 0) { bar }.onGeometryChange(for: CGFloat.self) { $0.size.height.rounded() } action: { height = $0 } }
+}
+
+/// The same in the sheet over the map, where only the buttons are at the foot: large words would stand in others between them.
+private struct SheetFoot: View {
+    let bar: CGFloat
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        if bar > 0 {
+            GeometryReader { g in
+                EdgeBlur(edge: .bottom, span: EdgeReach.sheet(bar: bar, safe: g.safeAreaInsets.bottom), tint: contrast == .increased ? 0.95 : EdgeReach.overGlass)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom).ignoresSafeArea()
+            }
+            .allowsHitTesting(false)
         }
     }
 }

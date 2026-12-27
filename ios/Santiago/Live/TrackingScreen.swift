@@ -43,7 +43,7 @@ struct TrackingScreen: View {
                         }
                         .animation(still ? nil : .smooth(duration: 0.25), value: app.detent)
                         .padding(.horizontal, 24)
-                        .padding(.top, isPinned && !isWhole ? 12 : 6)
+                        .padding(.top, isPinned && !isWhole || size.isAccessibilitySize ? 14 : 6)
                         .padding(.bottom, 24)
                         .coordinateSpace(.named(JourneyStepsView.space))
                         .id(TripList.Place.top)
@@ -60,7 +60,7 @@ struct TrackingScreen: View {
                 .safeAreaBar(edge: .top, spacing: 0) {
                     if isPinned, !isWhole { now.padding(.horizontal, 24).padding(.top, 26).padding(.bottom, 10).transition(.opacity) } else { BarRoom(height: 20) } // (the grabber)
                 }
-                .safeAreaBar(edge: .bottom, spacing: 0) { TripButtons(trip: trip, onEnd: end) }
+                .footBar { TripButtons(trip: trip, onEnd: end) }
                 .onChange(of: Pinning(detent: app.detent, head: headHeight, sheet: halfSheet, isLarge: size.isAccessibilitySize), initial: true) { pin($0, $1) }
                 .onChange(of: nowHeight, initial: true) { _, h in if h > 0 { app.nowHeight = h } }
             } else if wasFollowed {

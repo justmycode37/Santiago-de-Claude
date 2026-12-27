@@ -17,7 +17,7 @@ struct LineCardScreen: View {
             .padding(.bottom, 24)
         }
         .softEdges()
-        .safeAreaBar(edge: .bottom, spacing: 0) {
+        .footBar {
             TimelineView(.periodic(from: .now, by: 3)) { _ in nearest }
         }
         .navigationBarTitleDisplayMode(.inline)

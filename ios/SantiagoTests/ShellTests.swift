@@ -150,6 +150,14 @@ struct EdgeReachTests {
     }
 
     /// While the search is open no row is read between its field and the keyboard, nor under the keyboard's round corners, and none is soft over the field.
+    @Test func isFullBehindTheButtonsOfASheet() {
+        for safe in [0, 34] as [CGFloat] {
+            let one = EdgeReach.sheet(bar: 66, safe: safe), stacked = EdgeReach.sheet(bar: 130, safe: safe)
+            #expect(one.end == safe + 66 && stacked.end == safe + 130) // not beyond the buttons
+            #expect(one.share(at: safe) == 1 && stacked.share(at: safe + 60) == 1)
+        }
+    }
+
     @Test func isFullBelowTheField() {
         for strip in [54, 72, 96] as [CGFloat] {
             let field = EdgeReach.field(gap: 10, strip: strip)
