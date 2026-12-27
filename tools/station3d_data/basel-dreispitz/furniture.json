@@ -1,5 +1,0 @@
-[
-{"kind":"clock","xy":[-0.11,-6.37],"mounting":"BA-Dach_BE BSDH","level":null,"source":"SBB haltestelle-uhr","source_id":"38854263"},
-{"kind":"clock","xy":[-6.2,12.38],"mounting":"BA-Dach_BE BSDH","level":null,"source":"SBB haltestelle-uhr","source_id":"38854231"},
-{"kind":"ticket_machine","xy":[-6.22,-14.36],"mounting":"ePOS","level":0,"source":"SBB billetautomat","source_id":"00136252"}
-]
