@@ -243,7 +243,11 @@ nonisolated struct LandTube: Sendable {
 /// looked at one by one nor sorted anew, they go back into the tile as they lie. (Some sixty triangles are split for each cut: so all of one lies together.)
 nonisolated(unsafe) var debugCut = false
 private nonisolated struct Cutter {
-    private struct Corner { var at: SIMD2<Double>, lean: SIMD2<Double>, height: Double, wall: Double, seen: Int32 = 0, isChanged = false, isMoved = false, isFoot = false }
+    private struct Corner { var at: SIMD2<Double>, lean: SIMD2<Double>, height: Double, wall: Double, seen: Int32 = 0, isChanged = false, isMoved = false, isFoot = false
+        /// It lies as it did, and only its light is another one; and when it was found last that the land falls away from it (`brinks`).
+        var isGround = false, brink: Int32 = -1
+        mutating func light(_ new: SIMD2<Double>) { (lean, wall, isGround, isChanged) = (new, 0, isGround || !isChanged, true) }
+    }
     /// One of the tile's own triangles, or a piece of one.
     private struct Piece {
         var a: Int32, b: Int32, c: Int32
@@ -458,7 +462,7 @@ private nonisolated struct Cutter {
         // (on the tile's edge all that lies in it, whether the piece that is left out there is this tile's or that of the one beside it)
         for i in near { let t = pieces[Int(i)]; for v in [t.a, t.b, t.c] where edges(corners[Int(v)].at) != 0 && isWithin(v) && Self.holds(ring, corners[Int(v)].at) { lower(v, c.crown) } }
     }
-    private mutating func lower(_ i: Int32, _ h: Double) { if corners[Int(i)].height > h { (corners[Int(i)].height, corners[Int(i)].isChanged) = (h, true) } }
+    private mutating func lower(_ i: Int32, _ h: Double) { if corners[Int(i)].height > h { (corners[Int(i)].height, corners[Int(i)].isChanged, corners[Int(i)].isGround) = (h, true, false) } }
 
     mutating func cut(_ c: LandCut, _ rect: MercatorRect) {
         let corner = SIMD2(rect.west, rect.north), size = SIMD2(rect.width, rect.height) / metre
@@ -471,6 +475,7 @@ private nonisolated struct Cutter {
         if c.hasLid { cover(outer) }
         let low = inner.reduce(inner[0]) { simd_min($0, $1) } - Self.same, high = inner.reduce(inner[0]) { simd_max($0, $1) } + Self.same
         look(low, high)
+        if c.isWay { brinks() }
         func change(_ i: Int) {
             let p = corners[i].at
             guard corners[i].seen != turn else { return }
@@ -480,10 +485,10 @@ private nonisolated struct Cutter {
             let h = c.height(corners[i].height, corner + p * metre)
             guard h != corners[i].height else {
                 // (what lies in a way as it did is as much of that as what was lowered to it. It was the foot of swisstopo's step, a part of a wall, and there the ground's picture is not drawn: a torn pale strip lay across the rails before a mouth)
-                if c.isWay, c.height(.infinity, corner + p * metre) - h < LandCut.level { (corners[i].lean, corners[i].wall, corners[i].isChanged) = (c.lean(corners[i].lean, corner + p * metre), 0, true) }
+                if c.isWay, corners[i].brink != turn, c.height(.infinity, corner + p * metre) - h < LandCut.level { corners[i].light(c.lean(corners[i].lean, corner + p * metre)) }
                 return
             }
-            (corners[i].height, corners[i].lean, corners[i].wall, corners[i].isChanged, corners[i].isMoved) = (h, c.lean(corners[i].lean, corner + p * metre), 0, true, true)
+            (corners[i].height, corners[i].lean, corners[i].wall, corners[i].isChanged, corners[i].isMoved, corners[i].isGround) = (h, c.lean(corners[i].lean, corner + p * metre), 0, true, true, false)
             if c.keeps > 0 { corners[i].isFoot = true }
         }
         for j in near {
@@ -512,6 +517,8 @@ private nonisolated struct Cutter {
         let ring = c.inner.map { ($0 - corner) / metre }, held = over.map { (cut: $0, ring: $0.inner.map { ($0 - corner) / metre }) }
         let low = ring.reduce(ring[0]) { simd_min($0, $1) }, high = ring.reduce(ring[0]) { simd_max($0, $1) }
         look(low, high)
+        let now = turn
+        if !isBehind, foot.inside >= 0 { brinks() }
         var some: [Int] = []
         for n in near {
             for i in [Int(pieces[Int(n)].a), Int(pieces[Int(n)].b), Int(pieces[Int(n)].c)] where corners[i].seen != turn {
@@ -549,10 +556,13 @@ private nonisolated struct Cutter {
             let low = max(there.height, least), old = corners[i].height, h = old + (min(old, low) - old) * share, lean = corners[i].lean + (there.lean - corners[i].lean) * share
             if h < old - 0.01 { return (i, h, lean) }
             // (and what is as low as that already is no part of the wall either: `cut`. It becomes no steeper by that, or it would look like one still)
-            return foot.inside >= 0 && corners[i].wall > 0 && abs(low - old) < LandCut.level ? (i, old, simd_length_squared(lean) < simd_length_squared(corners[i].lean) ? lean : corners[i].lean) : nil
+            return foot.inside >= 0 && corners[i].wall > 0 && corners[i].brink != now && abs(low - old) < LandCut.level ? (i, old, simd_length_squared(lean) < simd_length_squared(corners[i].lean) ? lean : corners[i].lean) : nil
         }
         if debugCut { for i in some { let n = new.first { $0.i == i }; print("   ask", isBehind, i, corners[i].at, edges(corners[i].at), corners[i].height, "->", n.map { "\($0.height)" } ?? "stays") } }
-        for n in new { (corners[n.i].height, corners[n.i].lean, corners[n.i].wall, corners[n.i].isChanged) = (n.height, n.lean, 0, true) }
+        for n in new {
+            if n.height == corners[n.i].height { corners[n.i].light(n.lean); continue }
+            (corners[n.i].height, corners[n.i].lean, corners[n.i].wall, corners[n.i].isChanged, corners[n.i].isGround) = (n.height, n.lean, 0, true, false)
+        }
         // (a step before the wall's face is seen: beside a gallery)
         guard foot.inside < 0 else { return }
         faces.append(SIMD2(out.x, -out.y) * 0.8)
@@ -566,6 +576,14 @@ private nonisolated struct Cutter {
             // (Here and there the land falls away some decimetres before the edge already, as notches: that is the same wall, with their sides.)
             guard isIn, case let rise = Self.rise(some), case let steep = simd_length(rise), steep > 1, simd_dot(rise, out) < 0.5 * steep else { continue }
             pieces[Int(n)].face = Int32(faces.count - 1)
+        }
+    }
+    /// Finds those of the corners near from which the land falls away steeply. They keep their light: with a flat way's they were pale teeth in the cliff below it.
+    private mutating func brinks() {
+        for n in near {
+            let t = pieces[Int(n)], (a, b, c) = (corners[Int(t.a)], corners[Int(t.b)], corners[Int(t.c)]), low = min(a.height, b.height, c.height) + 0.5
+            guard max(a.height, b.height, c.height) > low, simd_length_squared(Self.rise([a, b, c])) > 1 else { continue }
+            for i in [t.a, t.b, t.c] where corners[Int(i)].height > low { corners[Int(i)].brink = turn }
         }
     }
     /// How a piece climbs, metres for each metre.
@@ -628,7 +646,7 @@ private nonisolated struct Cutter {
             guard let lean = most[i], simd_length(lean - all[Int(i)].lean) > 0.05 else { return i }
             if let n = own[i] { return n }
             // (both are as high to the last bit: what is new is rounded otherwise than what lies as it did)
-            all[Int(i)].isChanged = true
+            (all[Int(i)].isChanged, all[Int(i)].isGround) = (true, false)
             var c = all[Int(i)]
             c.lean = lean
             all.append(c)
@@ -643,7 +661,7 @@ private nonisolated struct Cutter {
         var ends: [SIMD2<Int32>: Int32] = [:]
         func end(_ i: Int32, _ face: Int32, _ all: inout [Corner]) -> Int32 {
             if let n = ends[SIMD2(i, face)] { return n }
-            all[Int(i)].isChanged = true
+            (all[Int(i)].isChanged, all[Int(i)].isGround) = (true, false)
             var c = all[Int(i)]
             c.lean = faces[Int(face)]
             all.append(c)
@@ -655,14 +673,14 @@ private nonisolated struct Cutter {
         }
     }
 
-    /// Once all is cut: a step is a wall (`LandMesh.Point.wall`), from its foot to its head. Two thirds are enough for all of it, and not for the flat land beside it.
+    /// Once all is cut: a step is a wall (`LandMesh.Point.wall`), from its foot to its head. Two thirds are enough for all of it, and not for the flat land beside it. (A bank that nothing was done to but that the way beside it has another light is as it was.)
     /// (Those left out in a tunnel's mouth, too: until the front is there they are drawn, and had streaks of the ground's picture. But they have points of their own where the road before them or the land behind them has the same: neither of
     /// the two is a wall. And a step may be in pieces of which no corner was moved: those a mouth's edges have cut out of its middle.)
     mutating func wall() {
         var steps: [Int] = [], left: [Int] = []
         for (n, t) in pieces.enumerated() {
             let (a, b, c) = (corners[Int(t.a)], corners[Int(t.b)], corners[Int(t.c)])
-            guard t.isStep || t.isHidden || a.isChanged || b.isChanged || c.isChanged, max(a.height, b.height, c.height) - min(a.height, b.height, c.height) > 1 else { continue }
+            guard t.isStep || t.isHidden || [a, b, c].contains(where: { $0.isChanged && !$0.isGround }), max(a.height, b.height, c.height) - min(a.height, b.height, c.height) > 1 else { continue }
             let p = b.at - a.at, q = c.at - a.at, h = SIMD2(b.height - a.height, c.height - a.height), flat = Self.cross(p, q)
             // (steeper than 60°)
             if simd_length_squared(h.x * q - h.y * p) > 3 * flat * flat { if t.isHidden { left.append(n) } else { steps.append(n) } }
