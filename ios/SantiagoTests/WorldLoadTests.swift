@@ -431,14 +431,11 @@ import Testing
 
     /// Its tiles are not known to be here when a round of the feed begins, and are here a moment later, as when the look into a folder ends just then.
     private struct LateSource: TileSource {
-        let name = "late", version = 1, isSlow: Bool, asked = OSAllocatedUnfairLock(initialState: [TileKey: Int]()), isHeld = OSAllocatedUnfairLock(initialState: true)
+        let name = "late", version = 1, isSlow: Bool, asked = OSAllocatedUnfairLock(initialState: [TileKey: Int]())
         func hasInside(_ k: TileKey) -> Bool { asked.withLock { $0[k, default: 0] += 1; return $0[k]! > 1 } }
         func inside(_ k: TileKey) -> Data? { Data([1]) }
         func url(_ k: TileKey) -> URL? { nil }
         func decode(_ data: Data, _ k: TileKey) throws -> TileBlob? {
-            // (not for ever: should all threads be held like that, the one that lets go has none)
-            let until = ContinuousClock.now + .seconds(60)
-            while isHeld.withLock({ $0 }), .now < until { usleep(1000) }
             var w = TileBlob.Writer()
             w.add([UInt8](data))
             return try w.blob()
@@ -448,11 +445,23 @@ import Testing
 
     /// Tiles that turn out to be on the disk while the feed picks what to load are loaded all the same: they were in neither lane, and on a still map nobody asked
     /// again. More than the local lane has seats: with all of them taken, and once all is loaded, the feed is at rest.
-    @Test(arguments: [false, true]) @MainActor func whatIsFoundBetweenTheLanesIsLoaded(isSlow: Bool) async throws {
+    @Test(.serialized, arguments: [false, true]) @MainActor func whatIsFoundBetweenTheLanesIsLoaded(isSlow: Bool) async throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: "load-late-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
         let feed = TileFeed(folder: folder, fetch: { _ in throw URLError(.notConnectedToInternet) }), source = LateSource(isSlow: isSlow)
-        defer { source.isHeld.withLock { $0 = false } }
+        // No tile is decoded for now: all the pool's places are taken, by somebody who sleeps. (A decode that waits by itself holds a thread, and with it, on a small Mac, the test that is to let it go.)
+        let pool = DecodePool.shared, held = OSAllocatedUnfairLock(initialState: (isHeld: true, places: 0))
+        defer { held.withLock { $0.isHeld = false } }
+        for _ in 0..<pool.total {
+            Task {
+                try await pool.run(rank: -1) {
+                    held.withLock { $0.places += 1 }
+                    while held.withLock({ $0.isHeld }) { try await Task.sleep(for: .milliseconds(5)) }
+                }
+            }
+        }
+        for _ in 0..<2000 where held.withLock({ $0.places }) < pool.total { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(held.withLock { $0.places } == pool.total, "the pool's places are not to be had")
         var got = 0
         let s = feed.add(source) { _, b in if b != nil { got += 1 } }
         feed.want(s, (0..<30).map { TileQueue.Wish(key: TileKey(10, $0, 0), rank: Float($0)) })
@@ -467,10 +476,45 @@ import Testing
         // (after the first wish for land or houses it looks twice more: when its gates are over)
         if isSlow { try await Task.sleep(for: .seconds(TileFeed.slowGateLimit)) }
         #expect(try await rests(), "it goes round and round while its seats are taken")
-        source.isHeld.withLock { $0 = false }
+        #expect(feed.counts.decoded == 0 && got == 0, "decoded while all places were taken")
+        held.withLock { $0.isHeld = false }
         for _ in 0..<2000 where got < 30 { try await Task.sleep(for: .milliseconds(5)); feed.deliver() }
         #expect(got == 30, "\(feed.counts), \(feed.isBusy)")
         #expect(try await rests(), "it goes round and round with nothing left to load")
+    }
+
+    /// Its decodes take a while, and all sources with the same count note how many of them there are at a time.
+    private struct CountedSource: TileSource {
+        let name: String, version = 1, count: OSAllocatedUnfairLock<(now: Int, most: Int)>
+        func hasInside(_ k: TileKey) -> Bool { true }
+        func inside(_ k: TileKey) -> Data? { Data([1]) }
+        func url(_ k: TileKey) -> URL? { nil }
+        func decode(_ data: Data, _ k: TileKey) throws -> TileBlob? {
+            count.withLock { $0.now += 1; $0.most = max($0.most, $0.now) }
+            usleep(20_000)
+            count.withLock { $0.now -= 1 }
+            var w = TileBlob.Writer()
+            w.add([UInt8](data))
+            return try w.blob()
+        }
+    }
+
+    /// All feeds together leave Swift's tasks a thread, not each of them for itself: with a pool for each, two at once had a decode on every thread.
+    @Test @MainActor func feedsTogetherLeaveAThread() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "load-together-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let count = OSAllocatedUnfairLock(initialState: (now: 0, most: 0)), cores = ProcessInfo.processInfo.activeProcessorCount
+        let feeds = (0..<2).map { _ in TileFeed(folder: folder, fetch: { _ in throw URLError(.notConnectedToInternet) }) }
+        var got = 0
+        for (n, feed) in feeds.enumerated() {
+            let s = feed.add(CountedSource(name: "together-\(n)", count: count)) { _, b in if b != nil { got += 1 } }
+            feed.want(s, (0..<20).map { TileQueue.Wish(key: TileKey(10, $0, 0), rank: Float($0)) })
+        }
+        for _ in 0..<2000 where got < 40 { try await Task.sleep(for: .milliseconds(5)); feeds.forEach { $0.deliver() } }
+        let most = count.withLock { $0.most }
+        #expect(got == 40, "\(feeds.map(\.counts))")
+        #expect(most >= 1 && most <= max(1, cores - 1), "\(most) decodes at a time on \(cores) cores")
+        #expect(most <= DecodePool.sizing(cores: cores).total, "\(most) decodes at a time: each feed has a pool of its own")
     }
 
     /// `TileShelf` enforces its disk byte limit on the very first write of a session, trimming oversized folders from earlier runs even after a single tiny write.

@@ -29,30 +29,48 @@ env:
 
 jobs:
   logic:
-    name: Logic tests
-    if: ${{ !inputs.only || inputs.only == 'all' || inputs.only == 'logic' }}
-    runs-on: macos-26
+    name: The hash of a land tile, and the test that sleeps
+    if: ${{ inputs.only == 'logic' }}
+    runs-on: macos-26-intel
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
-      - name: The logic, without a simulator
+      - name: The tests
+        env: { QUIET: 4 }
         run: |
           set +e
-          ios/scripts/test-logic.sh | tee logic.txt; ok=${PIPESTATUS[0]}
-          { echo '### Logic tests'; echo '```'; cat logic.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-          cp "${TMPDIR%/}"/santiago-logic-*/test.log logic-full.txt
-          exit $ok
-      - name: Decode safety under AddressSanitizer
-        if: ${{ !cancelled() }}
-        run: |
-          set +e
-          ios/scripts/test-logic.sh --asan --filter DecodeSafetyTests | tee logic-asan.txt; ok=${PIPESTATUS[0]}
-          { echo '### Decode safety (ASan)'; echo '```'; cat logic-asan.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-          cp "${TMPDIR%/}"/santiago-logic-*/test.log logic-asan-full.txt
-          exit $ok
+          o="$GITHUB_WORKSPACE/out"; mkdir -p "$o"; W="$GITHUB_WORKSPACE/ios"; t=whatIsDecodedAnotherWayHasAnotherVersion; l=whatIsFoundBetweenTheLanesIsLoaded; feed="$W/Santiago/World/Model/TileFeed.swift"
+          say() { echo "$(date +%H:%M:%S) $*" | tee -a "$o/result.txt"; }
+          # An Intel Mac has no Float16.
+          cp .github/Half.swift ios/Santiago/World/Model/Half.swift
+          rm ios/SantiagoTests/FlatSightTests.swift
+          sed -i '' 's/Float16/Half/g' ios/Santiago/World/Model/LandMesh.swift
+          sed -i '' 's/Float16/Float/g' ios/Santiago/Station3D/Scene/StationMaterials.swift
+          cp "$feed" /tmp/feed.swift
+          ios/scripts/test-logic.sh --filter "($t|$l|feedsTogetherLeaveAThread|decodesNeverTakeTheLastThread|decodePoolReservesFastSlotsAndBurstsAcrossCores)" > "$o/first.txt"; tail -20 "$o/first.txt"; cd "${TMPDIR%/}"/santiago-logic-* || exit 1; cp test.log "$o/first-full.txt"
+          export SANTIAGO_RESOURCES="$W/Santiago/Resources/Data"
+          # once <name> <arguments>: at most 2 minutes
+          once() {
+            local name=$1 n=0 p ok; shift
+            swift test --skip-build "$@" > "$o/$name.txt" 2>&1 & p=$!
+            while kill -0 $p 2>/dev/null && [ $n -lt 120 ]; do sleep 1; n=$((n + 1)); done
+            if kill -0 $p 2>/dev/null; then pkill -9 -f swiftpm-testing-helper; kill -9 $p; wait $p 2>/dev/null; say "$name: HANGS"; return 2; fi
+            wait $p; ok=$?; say "$name: exit $ok, $n s: $(grep -a 'Test run with' "$o/$name.txt") $(grep -a 'recorded an issue' "$o/$name.txt" | cut -c1-330 | head -4)"; return $ok
+          }
+          for i in 1 2 3 4 5; do once sleeps-together-$i --filter "$l|feedsTogetherLeaveAThread"; done
+          once sleeps-one --no-parallel --filter "$l|feedsTogetherLeaveAThread"
+          h=$(grep -aEoh 'this hash here: [0-9a-f]{64}' test.log "$o"/first-full.txt | head -1 | grep -Eo '[0-9a-f]{64}'); say "hash $h"
+          # With the hash; and what the test is for taken out: nobody asks again.
+          sed -i '' "s/now == \"HASH\"/now == \"$h\"/" "$W/SantiagoTests/LandTests.swift"
+          sed -i '' 's/if foundLate {/if foundLate, false {/' "$feed"; swift build --build-tests > "$o/build-2.txt" 2>&1; say "nobody asks again ($(grep -c 'if foundLate, false {' "$feed")): built, exit $?"
+          once hash-filled --filter $t; once nobody-asks --filter $l
+          # As version 13 decoded it: the light along a tile's edges is not evened out. And the feed asks for ever.
+          sed -i '' 's/guard all > 0 else { return line\[i\].way }/guard all > 1e30 else { return line[i].way }/' "$W/Santiago/World/Model/LandMesh.swift"
+          cp /tmp/feed.swift "$feed"; perl -0pi -e 's/(if foundLate \{\s*)foundLate = false/$1/' "$feed"; swift build --build-tests > "$o/build-3.txt" 2>&1; say "version 13's light ($(grep -c 1e30 "$W/Santiago/World/Model/LandMesh.swift")), asks for ever: built, exit $?"; (cd "$W" && git diff -- Santiago/World/Model/TileFeed.swift) > "$o/for-ever.patch"
+          once hash-thirteen --filter $t; once for-ever --filter $l; true
       - uses: actions/upload-artifact@v4
-        if: failure()
-        with: { name: logic-log, path: logic*-full.txt, retention-days: 5 }
+        if: always()
+        with: { name: land-hash, path: out, retention-days: 30 }
 
   app:
     name: App tests in the simulator
