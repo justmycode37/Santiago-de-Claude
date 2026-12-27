@@ -1270,6 +1270,85 @@ struct TunnelTests {
         let level = 18, row = Int(LandGrid.key(level, CLLocationCoordinate2D(latitude: 46.8, longitude: 8.2006)).y), edge = Double(row) / Double(1 << level) * 180 - 90, east = 1 / (111_320 * cos(46.8 * .pi / 180)), north = 1 / 111_190.0
         let askew = Front(lat: edge + 7 * north, lon: 8.2006, side: 14, wings: [], holes: [Hole(kind: 2, wide: 10, high: 5.6, earth: 20, tracks: [], before: SIMD3(-8.5, -5.3, 0), line: [SIMD3(0, 0, 0), SIMD3(2.5, 1.56, 0), SIMD3(17, 10.6, 0), SIMD3(30, 18.7, 0)])])
         for (before, isAskew) in [(7.0, false), (1, false), (7, true)] {
+    /// A tile round a place (level 18, over 700 m), cut, with land that is so high at so many metres east and north of it.
+    private func land(_ index: TunnelIndex, round place: CLLocationCoordinate2D, _ was: @escaping (SIMD2<Double>) -> Double) throws -> (Double, Double) -> Double {
+        let spots = try spots(index, round: place, was)
+        return { x, y in spots(x, y).map { Double($0.height) - 700 } ?? .nan }
+    }
+    private func spots(_ index: TunnelIndex, round place: CLLocationCoordinate2D, _ was: @escaping (SIMD2<Double>) -> Double) throws -> (Double, Double) -> LandSheet.Spot? {
+        let level = 18, own = LocalFrame(place), middle = LandGrid.key(level, place)
+        var sheets: [TileKey: LandSheet] = [:]
+        for y in -1...1 { for x in -1...1 { let key = TileKey(level, Int(middle.x) + x, Int(middle.y) + y); sheets[key] = try sheet(index, key, round: place, was) } }
+        return { x, y in
+            let at = SIMD2(own.x + x * own.metre, own.y - y * own.metre)
+            return sheets.first { LandGrid.rect($0.key).holds(at.x, at.y) }?.value.spot(mercator: at.x, at.y)
+        }
+    }
+
+    private func sheet(_ index: TunnelIndex, _ key: TileKey, round place: CLLocationCoordinate2D, _ was: (SIMD2<Double>) -> Double) throws -> LandSheet {
+        let own = LocalFrame(place), r = LandGrid.rect(key), c = index.changes(in: r, level: Int(key.level))
+        let data = LandTests.tile(160, low: 680, high: 730, normals: true) { x, y in 700 + was(SIMD2(r.west + x * r.width - own.x, own.y - (r.south - y * r.height)) / own.metre) }
+        let blob = LandCut.apply(c.cuts, tubes: c.tubes, to: try LandMesh(QuantizedMesh(data), key).blob(), key)
+        #expect(isWhole(try #require(LandMesh(blob))))
+        return try #require(LandSheet(key, blob))
+    }
+
+    /// The step reaches as far behind a wall beside the way as before it: there was a ditch between the wall and what it holds, and the wall stood by itself (Langstrasse). Now earth lies against its back, up to its top and no higher than it is a little further
+    /// behind; but none on a way that goes in right behind it.
+    @Test func earthLiesAgainstAWallsBack() throws {
+        let place = CLLocationCoordinate2D(latitude: 46.8004, longitude: 8.2006), east = 1 / (111_320 * cos(46.8 * .pi / 180))
+        func front(_ more: [Front] = []) throws -> TunnelIndex { TunnelIndex(try #require(TunnelFile(try Self.file([Front(lat: place.latitude, lon: place.longitude, side: 5, wings: [[-3.4, 0, -3.4, -16, 7, 5], [3.4, 0, 3.4, -16, 7, 5]])] + more)))) }
+        /// The terrace is `high` over the way, from 2 m behind the wall on.
+        func was(_ high: Double) -> (SIMD2<Double>) -> Double { { p in p.y > 0 ? 8 : p.y > -17 ? max(0, min(1, (abs(p.x) - 3.4 + 0.5) / 2.5)) * high : high } }
+        let low = try land(try front(), round: place, was(4)), high = try land(try front(), round: place, was(9))
+        for y in stride(from: -13.0, through: -2, by: 0.9) { for back in [0.45, 0.8, 1.3, 1.9, 2.4] { for x in [-3.4 - back, 3.4 + back] {
+            let top = 7 + 2 * y / 16
+            #expect(abs(low(x, y) - 4) < 0.35, "\(low(x, y)) at \(x), \(y)")
+            // (up to the wall's top, or as high as it was)
+            #expect(abs(high(x, y) - max(top - 0.05, was(9)(SIMD2(x, y)))) < 0.45, "\(high(x, y)) at \(x), \(y), the wall's top at \(top)")
+        } } }
+        for (x, y) in [(0.0, -5.0), (3.2, -8), (-3.2, -8), (7, -6)] { #expect(abs(low(x, y) - was(4)(SIMD2(abs(x) < 3.4 ? 0 : x, y))) < 0.2, "\(low(x, y)) at \(x), \(y)") }
+        // Another way right behind the wall on the right, as low as this one.
+        let two = try land(try front([Front(lat: place.latitude, lon: place.longitude + 6.8 * east, side: 3.2, wings: [])]), round: place, was(4))
+        for y in stride(from: -7.0, through: -2, by: 0.9) { for x in [4.3, 5, 6.8] { #expect(two(x, y) < 0.15 || x < 4.5, "\(two(x, y)) at \(x), \(y)") }; #expect(abs(two(-4.6, y) - 4) < 0.35) }
+    }
+
+    /// Beside a gallery's open edge the land falls to what lies below, and the edge of that was ragged, up to 1.7 m outside of the pillars. It goes down along the gallery's edge now, as low as it is a little further out; under the gallery it is its floor.
+    @Test func theLandEndsAlongAGallerysEdge() throws {
+        let place = CLLocationCoordinate2D(latitude: 46.8004, longitude: 8.2006)
+        let index = TunnelIndex(try #require(TunnelFile(try Self.file([Front(lat: 46.9)], roofs: [Roof(lat: place.latitude, lon: place.longitude, corners: [[-5, -30, 5, -30, 0, 5, 6, 7], [-5, 0, 5, 0, 0, 5, 6, 7], [-7, 30, 3, 32, 0, 5, 6.5, 7]])]))))
+        /// The open edge is the left one. The roof is part of the land, and its step stands now here and now there, at most outside of the edge, but in places up to 40 cm inside.
+        func edge(_ y: Double) -> Double { y < 0 ? -5 : -5 - 2 * y / 30 }
+        let was = { (p: SIMD2<Double>) -> Double in let out = edge(p.y) - p.x, step = 0.65 + 1.05 * sin(p.y * 2.1); return abs(p.y) > 31 ? 0 : out > step + 0.3 ? -8 : out > step ? 6 - 14 * (out - step) / 0.3 : p.x > 5 ? 9 : 6 }
+        let spots = try spots(index, round: place, was), land = { (x: Double, y: Double) in spots(x, y).map { Double($0.height) - 700 } ?? .nan }
+        var short = 0
+        for y in stride(from: -27.0, through: 27, by: 0.7) {
+            // (the step between them is one straight wall, and has one light: a steep slope's)
+            let step = try #require(spots(edge(y) - 0.12, y))
+            #expect(abs(step.lean.x + 0.8) < 0.03 && abs(step.lean.y) < 0.1 && step.wall > 1.5, "\(step) at \(y)")
+            for out in [0.45, 0.9, 1.4, 2, 2.4, 4] { #expect(abs(land(edge(y) - out, y) + 8) < 0.5, "\(land(edge(y) - out, y)) at \(out) m outside, \(y)") }
+            // (and where the land falls away before the edge already it is the same wall)
+            let inside = try #require(spots(edge(y) + 0.12, y))
+            if Double(inside.height) - 700 < -1.5 { short += 1; #expect(abs(inside.lean.x + 0.8) < 0.03 && abs(inside.lean.y) < 0.1 && inside.wall > 1.5, "\(inside) before the edge at \(y)") }
+            for out in [-0.9, -2, -6] { #expect(abs(land(edge(y) - out, y)) < 0.15, "\(land(edge(y) - out, y)) at \(-out) m inside, \(y)") }
+        }
+        #expect(short > 5, "\(short)")
+        // It keeps that light as the tile goes over into the coarser one: at the step's head it was chance whether that or the way was found there.
+        let key = LandGrid.key(18, place), fine = try sheet(index, key, round: place, was), over = try sheet(index, LandGrid.parent(key), round: place, was), m = try #require(LandMesh(fine.blob)), r = LandGrid.rect(key), own = LocalFrame(place)
+        let vertices = UnsafeMutablePointer<LandVertex>.allocate(capacity: fine.points)
+        defer { vertices.deallocate() }
+        _ = fine.write(to: vertices, above: over)
+        var steps = 0, other: [String] = []
+        for i in Set(m.triangles[..<m.drawn]) {
+            let p = m.points[Int(i)], x = (r.west + Double(p.x & 0x7fff) / 32767 * r.width - own.x) / own.metre, y = (own.y - r.north - Double(p.y) / 32767 * r.height) / own.metre, above = vertices[Int(i)].leanAbove
+            guard p.wall == 2, p.lean.x < -95, abs(y) < 27, x > edge(y) - 0.4, x < edge(y) + 0.05 else { continue }
+            steps += 1
+            if above.x > -90 { other.append("\(above) at \(x), \(y)") }
+        }
+        // (but for a few where the coarser one has the whole step a little further in)
+        #expect(steps > 60 && other.count * 20 < steps, "\(steps), of them \(other)")
+    }
+
             let lat = edge + before * north, lower = Front(lat: lat - 10 * north, lon: 8.2006 + 7 * east, sea: 696, side: 3, wings: [], holes: [Hole(earth: 20)])
             let index = TunnelIndex(try #require(TunnelFile(try Self.file(isAskew ? [askew] : [Front(lat: lat, lon: 8.2006, side: 12, wings: []), lower])))), own = LocalFrame(index.file.fronts[0].place), column = Int(LandGrid.key(level, index.file.fronts[0].place).x)
             var sheets: [TileKey: LandSheet] = [:]
