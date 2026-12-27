@@ -323,6 +323,8 @@ nonisolated extension BridgeMesh {
             let a = (0..<k).last { simd_distance(flat($0), flat(k)) > 0.02 } ?? k, b = (k..<n).first { simd_distance(flat($0), flat(k)) > 0.02 } ?? k, d = flat(b) - flat(a)
             return simd_length(d) > 0.001 ? simd_normalize(d) : SIMD2(1, 0)
         }
+        // (four more for the two lines along a road between wide rims: each lies in a strip that stays as wide as it is)
+        let rows = m.road == nil ? 10 : 14
         for k in 0..<n {
             let l = m.left[k], r = m.right[k]
             // (it begins as the deck before it ends, or one would see between them)
@@ -334,14 +336,21 @@ nonisolated extension BridgeMesh {
             add(l, -half, deep, simd_normalize(left - up * 0.35), hl)
             add(l, -half, 0, simd_normalize(left + up), hl)
             add(l - left * round, -half + round, 0, up, hl)
-            add(l - left * inner, -half + inner, 0, up, hl)
-            add(r - right * inner, half - inner, 0, up, hr)
+            add(l - left * (m.road == nil ? inner : round * 1.5), -half + (m.road == nil ? inner : round * 1.5), 0, up, hl)
+            if let road = m.road {
+                let a = road.left[k], b = road.right[k], x = width / 2 + BridgeJoints.kerb, da = k == 0 ? straight : way(road.left, k), db = k == 0 ? straight : way(road.right, k)
+                add(a, -x, 0, up, hl)
+                add(a - SIMD3(-da.y, da.x, 0) * inner, -x + inner, 0, up, hl)
+                add(b - SIMD3(db.y, -db.x, 0) * inner, x - inner, 0, up, hr)
+                add(b, x, 0, up, hr)
+            }
+            add(r - right * (m.road == nil ? inner : round * 1.5), half - (m.road == nil ? inner : round * 1.5), 0, up, hr)
             add(r - right * round, half - round, 0, up, hr)
             add(r, half, 0, simd_normalize(right + up), hr)
             add(r, half, deep, simd_normalize(right - up * 0.35), hr)
             add(r - right, half - 1, thick, -up, hr)
         }
-        for k in 0..<n - 1 { for c in 0..<(under ? 10 : 9) where under || c > 0 { quad(first + k * 10 + c, first + k * 10 + (c + 1) % 10, first + (k + 1) * 10 + c, first + (k + 1) * 10 + (c + 1) % 10) } }
+        for k in 0..<n - 1 { for c in 0..<(under ? rows : rows - 1) where under || c > 0 { quad(first + k * rows + c, first + k * rows + (c + 1) % rows, first + (k + 1) * rows + c, first + (k + 1) * rows + (c + 1) % rows) } }
         // (over the other one's edge, and what is painted along that)
         let last = corners.count, steps = m.lip.count - 1
         for k in 0...steps {

@@ -147,10 +147,10 @@ nonisolated struct TunnelMesh {
         face(f, i, mouths)
         for w in f.wings { wing(f, i, file.wings[w], first) }
         for m in mouths {
-            // (as deep as the front's wall right beside it)
+            // (as deep as the front's wall right beside it, and as much more as it stands further in, or one would look through below it; but not down into a tube that passes there)
             let floor = m.line[0].z, ends = [max(-f.left, m.middle - m.half - 3), min(f.rightEnd, m.middle + m.half + 3)]
-            let low = ends.flatMap { feet(i, f.right * m.middle, f.right * $0, floor: SIMD2(floor, floor)) }.filter(\.isUsual).map { min($0.low.x, $0.low.y) }.min() ?? floor - Self.foot
-            tube(m, Array(file.tracks[m.hole.tracks]), foot: floor - low)
+            let under = ends.flatMap { feet(i, f.right * m.middle, f.right * $0, floor: SIMD2(floor, floor)) }, low = under.filter(\.isUsual).map { min($0.low.x, $0.low.y) }.min() ?? floor - Self.foot
+            tube(m, Array(file.tracks[m.hole.tracks]), foot: floor - low + (under.allSatisfy(\.isUsual) ? Self.end : 0))
             if m.isFree { shell(m) }
         }
     }
@@ -234,8 +234,8 @@ nonisolated struct TunnelMesh {
 
     /// Metres a front's wall goes down below the floor of its openings, and the floor of a tube at the front: the land before that may lie lower, by a metre where a wide road leans to one side.
     static let foot = 1.6
-    /// How far behind the front that end of the floor stands.
-    static let end = 1.0
+    /// How far behind the front that end of the floor stands, and how far it is from whoever looks past the end of the front's wall, at least: `TunnelShader` draws what lies less than 0.7 m behind the land before that.
+    static let end = 1.0, hidden = 0.7
     /// How far in the first of a tube counts as, in metres: what is less than nothing is in daylight (`TunnelShader`), and at its edge a pixel's middle may lie a little outside of a triangle: a bright line stood across the road there.
     static let begins = 0.4
 
@@ -296,9 +296,10 @@ nonisolated struct TunnelMesh {
                 add([corner(a, from), corner(a, to), corner(b, to), corner(b, from)])
             }
             // A little behind the front it goes down: one would look through below it, where the land before it lies lower. It is as light as the way out there, and wider than the floor, for whoever looks in from the side.
-            // (Not at the front itself: what lies less than 0.7 m behind the land is drawn before that, `TunnelShader`, and stood as a pale sill across half a metre of the way.)
-            let (l, r) = (i == 0 ? from - 0.4 : from, i == lines.count - 1 ? to + 0.4 : to)
-            func edge(_ v: Double, _ z: Double) -> Corner { let p = m.place(0, v / m.share) + m.front.inward * Self.end; return Corner(p: SIMD3(p.x, p.y, some[0].p.z + m.rise * Self.end / m.share + z), n: up, tone: h.way.rawValue | Self.inside, beside: v - t, edge: h.way.isRail ? h.wide : wide, high: -0.5) }
+            // (Not at the front itself: there it was drawn before the land, as a pale sill across half a metre of the way. And further in where the wall beside it is short, or it stood in the grass beside that.)
+            let beside = min(m.walls.left, m.walls.right) - m.half, more = max(0, min(0.3, beside - Self.hidden)), far = Self.end + max(0, Self.hidden - beside)
+            let (l, r) = (from / m.share - (i == 0 ? more : 0), to / m.share + (i == lines.count - 1 ? more : 0))
+            func edge(_ v: Double, _ z: Double) -> Corner { let p = m.place(0, v) + m.front.inward * far; return Corner(p: SIMD3(p.x, p.y, some[0].p.z + m.rise * far / m.share + z), n: up, tone: h.way.rawValue | Self.inside, beside: v * m.share - t, edge: h.way.isRail ? h.wide : wide, high: -0.5) }
             add([edge(l, -foot), edge(r, -foot), edge(r, 0.05), edge(l, 0.05)])
         }
         // Where it ends, for whoever looks in, it is dark.

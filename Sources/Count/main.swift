@@ -88,7 +88,7 @@ for a in all {
                 guard let a = u.plain.spot(mercator: x, y), let b = v.plain.spot(mercator: x, y), let c = u.set.spot(mercator: x, y), let d = v.set.spot(mercator: x, y) else { continue }
                 border.places += 1
                 let more = Double(abs(c.height - d.height) - abs(a.height - b.height))
-                if more > 0.1 { border.worse += 1; if more > 0.5 { let l = (x * 360 - 180, atan(sinh(.pi * (1 - 2 * y))) * 180 / .pi); print("border \(l.1),\(l.0) \(more) front \(a), \(b) → \(c), \(d)".replacingOccurrences(of: "Spot", with: "").prefix(300)) } }
+                if more > 0.1 { border.worse += 1; do { let l = (x * 360 - 180, atan(sinh(.pi * (1 - 2 * y))) * 180 / .pi); print("border \(l.1),\(l.0) \(more) front \(a), \(b) → \(c), \(d)".replacingOccurrences(of: "Spot", with: "").prefix(300)) } }
                 border.most = max(border.most, more)
             }
         }
@@ -131,7 +131,41 @@ for e in edges {
     }
     ledges += line + "\n"
 }
+// The land over the drawn tops of the walls beside a way and of the front's own (as `TunnelMesh` has them): which wall, how far along it, the land without and with, over that top.
+var tops = ""
+for n in mine {
+    let f = file.fronts[n], own = LocalFrame(f.place), mouths = file.holes[f.holes].compactMap { TunnelMouth(file, f, $0) }.sorted { $0.middle < $1.middle }
+    guard let m = mouths.first else { continue }
+    func look(_ kind: Int, _ number: Int, _ t: Double, _ p: SIMD2<Double>, _ z: Double) {
+        let q = SIMD2(own.x + p.x * own.metre, own.y - p.y * own.metre)
+        guard let l = tile(key(q)), let a = l.plain.spot(mercator: q.x, q.y), let b = l.set.spot(mercator: q.x, q.y) else { return }
+        let (x, y) = (Double(a.height) - f.sea - z, Double(b.height) - f.sea - z)
+        if y > 0.01, y > x + 0.01 { tops += String(format: "%d %d %d %.2f %.2f %.2f\n", n, kind, number, t, x, y) }
+    }
+    for (number, w) in file.wings[f.wings].enumerated() {
+        let a = SIMD2(w.from.x, w.from.y), b = SIMD2(w.to.x, w.to.y), long = simd_distance(a, b), d = (b - a) / long, isRight = simd_dot(a, f.right) > m.middle
+        var side = SIMD2(d.y, -d.x)
+        if (simd_dot(side, f.right) > 0) == isRight { side = -side }
+        let at = min(f.top, w.from.z)
+        var t = 0.02
+        while t < long { for back in [0.05, 0.2, 0.38] { look(1, number, t, a + d * t - side * back, at + (w.to.z - at) * t / long) }; t += 0.25 }
+    }
+    let a = max(-f.left, mouths.map { $0.middle - $0.half }.min()! - 0.9), b = min(f.rightEnd, mouths.map { $0.middle + $0.half }.max()! + 0.9)
+    func top(_ v: Double) -> Double { v < a ? f.leftUp + (f.top - f.leftUp) * (v + f.left) / max(0.01, a + f.left) : v > b ? f.top + (f.rightUp - f.top) * (v - b) / max(0.01, f.rightEnd - b) : f.top }
+    var v = -f.left + 0.02
+    while v < f.rightEnd { for w in [-0.1, 0.05, 0.2, 0.32, 0.5, 0.68] { look(0, 0, v, f.right * v + f.inward * w, top(v)) }; v += 0.25 }
+}
+// Beside the galleries' open edges: where, the floor, and the land at some places outside of it, without and with.
+var strips = ""
+for (i, e) in edges.enumerated() {
+    let place = { (p: SIMD2<Double>) -> (Double, Double) in (atan(sinh(.pi * (1 - 2 * p.y))) * 180 / .pi, p.x * 360 - 180) }, a = place(e.at), b = place(e.at + e.out)
+    var line = String(format: "%d %d %.7f %.7f %.7f %.7f %.2f", e.roof, e.side, a.0, a.1, b.0, b.1, e.floor)
+    for o in [0.3, 0.6, 0.9, 1.2, 1.5, 1.8, 2.1, 2.4, 2.7, 3.5] { let p = e.at + e.out * o, t = tile(key(p)); line += String(format: " %.2f %.2f", t?.plain.spot(mercator: p.x, p.y).map { Double($0.height) - e.floor } ?? .nan, t?.set.spot(mercator: p.x, p.y).map { Double($0.height) - e.floor } ?? .nan) }
+    strips += line + "\n"; _ = i
+}
 try FileManager.default.createDirectory(atPath: "out", withIntermediateDirectories: true)
+try tops.write(toFile: "out/tops-\(part).txt", atomically: true, encoding: .utf8)
+try strips.write(toFile: "out/strips-\(part).txt", atomically: true, encoding: .utf8)
 try backs.write(toFile: "out/back-\(part).txt", atomically: true, encoding: .utf8)
 try ledges.write(toFile: "out/ledge-\(part).txt", atomically: true, encoding: .utf8)
 try lines.write(toFile: "out/feet-\(part).txt", atomically: true, encoding: .utf8)

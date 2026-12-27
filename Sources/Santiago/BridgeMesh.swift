@@ -328,8 +328,9 @@ nonisolated struct BridgeMesh {
 
     mutating func quad(_ a: Int, _ b: Int, _ c: Int, _ d: Int) {
         let l = layer.rawValue
-        triangle(a, b, c, l)
-        triangle(c, b, d, l)
+        // (one of its sides may be a corner)
+        if a != c { triangle(a, b, c, l) }
+        if b != d { triangle(c, b, d, l) }
     }
     private mutating func triangle(_ a: Int, _ b: Int, _ c: Int, _ l: Int) {
         made[l].append(UInt32(truncatingIfNeeded: a))
