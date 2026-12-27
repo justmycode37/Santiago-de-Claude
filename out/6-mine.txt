@@ -1,8 +1,8 @@
-441 and 446 views, 440 compared
-{'not at rest 0': 0, 'not at rest 1': 0, 'views': 440, 'land': 19800, 'cells': 2058, 'houses': 18796, 'stops': 2824, 'stops in the picture': 2921, 'stops version 14 lacks itself': 97, 'stations': 8154, 'landmarks': 7824, 'beams': 0, 'masts': 21391, 'bridges': 1642, 'spans': 2991614, 'mouths': 275, 'groves': 1941, 'trees': 25700332, 'names': 3156, 'steps': 373, 'stoppieces': 646}
-until at rest: median 2407 ms, 9 of 10 within 3436 ms
+446 and 446 views, 445 compared
+{'not at rest 0': 0, 'not at rest 1': 0, 'views': 445, 'land': 20025, 'cells': 2145, 'houses': 19523, 'stops': 2887, 'stops in the picture': 2992, 'stops version 14 lacks itself': 105, 'stations': 8239, 'landmarks': 7910, 'beams': 0, 'masts': 21693, 'bridges': 1664, 'spans': 3040520, 'mouths': 282, 'groves': 1985, 'trees': 26095228, 'names': 3274, 'steps': 379, 'stoppieces': 655}
+until at rest: median 2407 ms, 9 of 10 within 3434 ms
 until at rest: median 2462 ms, 9 of 10 within 3405 ms
-houses reach out of their cell: median 11 m, 95 of 100 40 m, 99 of 100 77 m, most [(487, '9/75/243'), (605, '9/402/371'), (623, '9/402/373'), (1181, '9/76/250'), (1189, '9/108/210'), (1771, '9/19/126')] 3605 cells; highest box 331.0
+houses reach out of their cell: median 11 m, 95 of 100 40 m, 99 of 100 77 m, most [(487, '9/75/243'), (605, '9/402/371'), (623, '9/402/373'), (1181, '9/76/250'), (1189, '9/108/210'), (1771, '9/19/126')] 3713 cells; highest box 331.0
 
 
 fewer bridges: 40 in 40 views
@@ -72,8 +72,9 @@ fewer spans: 170 in 170 views
 fewer steps: 1 in 1 views
     StGallen,47.4251,9.3767,17.0,60.0,240.0 3.0 2.0
 
-fewer stoppieces: 1 in 1 views
+fewer stoppieces: 2 in 2 views
     Chur,46.8532,9.5295,17.0,45.0,60.0 2.0 1.0
+    ZurichHB,47.3768,8.5403,17.0,60.0,210.0 4.0 3.0
 
 fewer trees: 1 in 1 views
     Winterthur,47.5001,8.724,17.0,45.0,0.0 62988.0 52380.0
@@ -89,7 +90,7 @@ houses' cell gone: 6 in 5 views
     Zermatt,46.024,7.7486,17.0,60.0,180.0 9/202/56 89 1027
     Montreux,46.4355,6.9106,17.0,60.0,330.0 9/106/216 29 981
 
-land coarser: 412 in 57 views
+land coarser: 414 in 58 views
     Luzern,47.051514,8.310127,17.0,20.0,0.0 1,3 18.0 17.0 557
     Luzern,47.051514,8.310127,17.0,20.0,0.0 2,3 18.0 17.0 555
     Luzern,47.051514,8.310127,17.0,20.0,0.0 3,3 18.0 17.0 557
@@ -137,7 +138,7 @@ landmark gone: 25 in 25 views
     Bern,46.9479,7.444,18.0,20.0,60.0 landmark ID_DEE0E08F-2E98-49AF-BBEE-2EE07DBF47B0ID_813F4504-7D99-4F57-A871-718E3631CCB0ID_942D2AD2-A808-4489-A0DC-FBC7EB414D3AID_00846752-146A-4990-9EBF-A32619EE70BAID_B49CA6C3-DBE6-4613-B1F6-D27128A8F692
     Bern,46.9479,7.444,19.0,60.0,210.0 landmark ID_DEE0E08F-2E98-49AF-BBEE-2EE07DBF47B0ID_813F4504-7D99-4F57-A871-718E3631CCB0ID_942D2AD2-A808-4489-A0DC-FBC7EB414D3AID_00846752-146A-4990-9EBF-A32619EE70BAID_B49CA6C3-DBE6-4613-B1F6-D27128A8F692
 
-stops in the picture and not there: 10 in 10 views
+stops in the picture and not there: 11 in 11 views
     StGallen,47.4251,9.3767,17.0,60.0,240.0 13038 24 0
     Biel,47.1328,7.243,17.0,60.0,90.0 3296 4 0
     Bellevue,47.367,8.5451,17.0,60.0,240.0 9161 2 0
@@ -148,3 +149,4 @@ stops in the picture and not there: 10 in 10 views
     Bern,46.9479,7.444,17.0,45.0,180.0 4215 2 0
     Biel,47.1328,7.243,17.0,45.0,0.0 3267 1 0
     Interlaken,46.6826,7.8517,17.0,60.0,300.0 6387 3 0
+    ZurichHB,47.3768,8.5403,17.0,60.0,210.0 9114 8 0
