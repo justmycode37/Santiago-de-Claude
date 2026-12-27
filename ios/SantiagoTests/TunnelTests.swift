@@ -633,12 +633,7 @@ struct TunnelTests {
                 guard hit(foot - way * 12, foot + way * 12, known) == nil else { continue }
                 if let end = first(foot - way * 12, foot + way * 12, whole) { known.append(whole[end.which]) } else { open.append("\(t), \(down), \(below), \(side)") }
             } } } }
-            // (known, and not cured yet: at 46.16079, 8.98479 one look of 5,040, at 45° down and to the side, goes through where the land is 1.55 m too low. More than that one, or anywhere else, is an error)
-            if which == 6, lower == 1.55, open.count == 1, simd_length(LocalFrame(CLLocationCoordinate2D(latitude: 46.16079, longitude: 8.98479)).metres(f.place)) < 3 {
-                withKnownIssue("one look goes through at 46.16079, 8.98479") { #expect(open.isEmpty, "\(which), \(lower) m lower, \(f.place): \(open.count) of \(asked) looks go through, as \(open.first ?? "")") }
-            } else {
-                #expect(open.isEmpty, "\(which), \(lower) m lower, \(f.place): \(open.count) of \(asked) looks go through, as \(open.first ?? "")")
-            }
+            #expect(open.isEmpty, "\(which), \(lower) m lower, \(f.place): \(open.count) of \(asked) looks go through, as \(open.first ?? "")")
         }
         // And the floor goes down there over the whole width of each opening.
         for h in file.holes[f.holes] {
