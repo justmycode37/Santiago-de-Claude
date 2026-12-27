@@ -1,0 +1,7 @@
+data/tiles/
+out/
+.build/
+__pycache__/
+Sources/Santiago/[!S]*.swift
+Tests/SantiagoTests/BridgeTests.swift
+data/*.bin

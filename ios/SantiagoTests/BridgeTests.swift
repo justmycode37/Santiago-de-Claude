@@ -1451,6 +1451,34 @@ struct BridgeTests {
         // Up a slope, steep as it may be, it goes on: that is no mouth.
         let slope = { (p: SIMD2<Double>) in Self.valley(p) + max(0, abs(p.x) - 61) }, up = Self.layer(try Self.mesh(try Self.index([Self.across]), slope), .laid).filter { $0.v.tone == 3 + BridgeMesh.laid }.map(\.p.x)
         #expect((up.max() ?? 0) > 68.5 && (up.min() ?? 0) < -68.5, "\(up.min() ?? 0)…\(up.max() ?? 0) m")
+        // Nor is it one where the land comes up in a step only as high as the deck is.
+        let bank = { (p: SIMD2<Double>) in abs(p.x) > 62.4 ? 540 : 536.0 }, on = Self.layer(try Self.mesh(try Self.index([Self.across]), bank), .laid).filter { $0.v.tone == 3 + BridgeMesh.laid }.map(\.p.x)
+        #expect((on.max() ?? 0) > 68.5 && (on.min() ?? 0) < -68.5, "\(on.min() ?? 0)…\(on.max() ?? 0) m")
+    }
+
+    /// A mouth may stand askew to its road, and begin beside the last metres of the bridge: from edge to edge the road goes up to it, and nowhere up on it (at the A3 above Weesen a white corner stood in both openings). Nor does it go up beside it.
+    /// - Parameters:
+    ///   - turn: metres the front is further on with every metre to the side
+    ///   - from: metres behind the deck's end where it crosses the middle of the road
+    @Test(arguments: [(0.0, 2.2), (0.5, 2.6), (-0.8, 4), (0.7, 0.9), (0.4, 7)]) func aRoadEndsAtAMouthThatStandsAskew(turn: Double, from: Double) throws {
+        /// Metres behind the front, at the first or the last end.
+        func behind(_ p: SIMD2<Double>) -> Double { abs(p.x) - 60 - from - p.y * turn }
+        // (to the right of the opening the hill comes down to the road's height as a slope, on which a road could go up)
+        let hill = { (p: SIMD2<Double>) in abs(p.x) < 50 ? 510 : behind(p) > 0 ? 540 + max(0, min(8, 8 - (abs(p.y) - 7))) : 540.0 }
+        let road = Self.layer(try Self.mesh(try Self.index([Self.across]), hill), .laid), faces = stride(from: 0, to: road.count, by: 3).filter { road[$0].v.tone == 3 + BridgeMesh.laid }.map { t in (0..<3).map { road[t + $0].p } }
+        #expect(!faces.isEmpty && faces.joined().allSatisfy { $0.z < 540.6 }, "\(faces.joined().map(\.z).max() ?? 0) m")
+        // (into the opening, which begins a little before the step in the land, it goes by no more than a finger)
+        #expect(faces.joined().allSatisfy { behind(SIMD2($0.x, $0.y)) < 0.02 }, "\(faces.joined().map { behind(SIMD2($0.x, $0.y)) }.max() ?? 0) m")
+        func isLaid(_ q: SIMD2<Double>) -> Bool {
+            faces.contains { f in
+                let s = (0..<3).map { k -> Double in let a = f[k], b = f[(k + 1) % 3]; return (b.x - a.x) * (q.y - a.y) - (b.y - a.y) * (q.x - a.x) }
+                return s.allSatisfy { $0 > -1e-4 } || s.allSatisfy { $0 < 1e-4 }
+            }
+        }
+        for e in [-1.0, 1] { for y in stride(from: -3.9, through: 3.9, by: 0.6) {
+            // From the deck's end up to half a metre before it, and it is there from edge to edge.
+            for s in stride(from: 0.05, through: 9, by: 0.2) where from + y * turn - s > 0.55 { #expect(isLaid(SIMD2(e * (60 + s), y)), "\(e) \(s) \(y)") }
+        } }
     }
 
     /// A landmark's deck is as wide as the real one, with its pavements, and the street behind it as wide as on a map: the one goes over into the other, from edge to edge, without a step, on the land.
