@@ -59,6 +59,12 @@
 :root[data-look] .now-menu-row.alert { color: var(--l-alert); }
 @keyframes now-in { from { opacity: 0; transform: scale(.96); } }
 
+/* The journeys you saved: above and below the places. (Two places or three in a name: smaller letters) */
+:root[data-look] .now-saved .now-name { font-size: 1.0625rem; }
+:root[data-look] .now-saved:not(:empty) { margin-bottom: 10px; }
+:root[data-look] .look-cards:not([hidden]):not(:empty) + .now-saved:not(:empty) { margin: 10px 0 0; }
+:root[data-look] .now-more:not(:empty) { margin-top: 10px; }
+
 /* Quiet rows and notes */
 :root[data-look] :is(.now-above, .now-below) { display: grid; gap: 10px; }
 :root[data-look] .now-above:not(:empty) { margin-bottom: 10px; }

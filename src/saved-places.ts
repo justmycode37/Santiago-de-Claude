@@ -109,6 +109,11 @@ export const SAVED_JOURNEYS = {
     return !e || !Number.isSafeInteger(arr) || arr <= e.arr || J_KEY.set(items.map((x) => (x === e ? { ...x, arr } : x)));
   },
   remove: (id: string, now = Date.now()): boolean => removeById(J_KEY, listJourneys(now), id),
+  /** Brings a removed one back as it was ("Undo"); true too where it was saved again meanwhile. */
+  restore(e: SavedJourney, now = Date.now()): boolean {
+    const items = listJourneys(now);
+    return items.some((x) => x.id === e.id || sameJourney(x.j, e.j)) || (!gone(e, now) && items.length < MAX_JOURNEYS && J_KEY.set([...items, e]));
+  },
 };
 export const RECENT_SHORTCUTS = 2;
 export interface RecentShortcut { id: string; label: string; link: string }

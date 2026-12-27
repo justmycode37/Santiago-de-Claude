@@ -177,6 +177,12 @@ while your place is looked for, else every 15 s). It rests while the page is not
   asked again, pins, "Remove" and its way back. `tools/test_look_now.mts` has the app's own test cases; a rule that changes
   there changes here too.
 - `now-option.ts`: from a journey of the engine to what a card shows. One that is cancelled or misses a change is none.
+- `now-saved.ts` (rules in `now-saved-rules.ts`): a card for each **journey you saved**, with its own rides and times: a tap opens that very one. What leaves within three hours, is under way or is
+  pinned stands above Home and Work, the others below; three at most, but for pinned ones, and "Show all" for the rest; one that has arrived comes last until it goes, two hours later. The live times are
+  asked for ride by ride (`GetTrip`), only for the cards on show: every 90 s from an hour before, every 10 minutes from six hours before, hourly within a day and a half, once before that. Cancelled, a stop
+  left out and a change that is missed are said in red, and nothing is counted down then. "Remove" takes the saved journey away everywhere, with "Undo". A usual place it goes to has no second card; Home,
+  Work and pinned places keep theirs.
+- `now-card.ts`: what both kinds of cards have: the ground behind, pin and bin, menu and keys.
 - `now-cards.ts`: the cards. One plan a card, side by side, again after 90 s, when all of them have gone or 200 m further on.
 - `now-here.ts`: the boards of the three stops nearest to you, every 30 s. Rows are kept by service, and what is read stays
   where it is on the screen (`steady()` in `now-bits.ts`).
@@ -197,7 +203,7 @@ while your place is looked for, else every 15 s). It rests while the page is not
   sheet has the list, with the same tiles. A connection goes to `openJourney(connection)` in `trip.ts`. On a desktop the connection
   under the mouse or with the focus is the one on the map.
 - **Keys** (`keys.ts`): `/` search, `1` `2` `3` pages, `↑` `↓` through the list, Enter, Escape one step back, `?` all of them; on a
-  card of Now (`now-cards.ts`) `P` pins it (also the one under the mouse), Delete or Backspace removes it. Never
+  card of Now (`now-card.ts`) `P` pins it (also the one under the mouse), Delete or Backspace removes it. Never
   while someone types or a card is open. Focus rings show for the keys only (`data-touched`). After a choice the focus is on the
   timetable's heading, after Escape back where it was (`focusAim()`).
 - **Browsers**: a page cannot open the phone's keyboard by itself, only within a tap; Safari and Chrome say where the keyboard is only once it stands, so

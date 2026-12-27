@@ -9,9 +9,12 @@ import { h } from '../app/sheet.ts';
 import { icon } from './icons.ts';
 import { glide, putKeyed, quietLine, quietRow } from './now-bits.ts';
 import { cardsOf, clock, online } from './now-cards.ts';
+import { cardKeys } from './now-card.ts';
 import { nowIcon } from './now-icons.ts';
 import { departuresOf } from './now-here.ts';
 import { LOOK_REST_S, LOOK_S, hereLook, hereNote, isGoodFix, lastWaySays, nextTick, type Fix, type Place } from './now-rules.ts';
+import { savedOf } from './now-saved.ts';
+import { swipesOf } from './now-swipe.ts';
 import { currentPage, onPage } from './pages.ts';
 import { openSearch } from './strip.ts';
 /** A missing Home or Work is not asked for any more. */
@@ -19,9 +22,11 @@ const ENOUGH = flagKey('now-enough-places');
 const NOTE = { finding: 'Finding where you are…', rough: 'Your location is only approximate', missing: 'No location found' };
 const nowS = () => nowMs() / 1000, root = document.documentElement;
 export function start(host: HTMLElement) {
-  const above = h('div', 'now-above'), below = h('div', 'now-below'), finder = hereLook(), parts = () => [...cards.box.children, above, below, here.box];
-  const cards = cardsOf(host, parts, () => soon()), here = departuresOf(host, () => soon());
-  host.append(h('div', 'look-now-in', h('h1', null, 'Now'), above, cards.box, below, here.box));
+  const above = h('div', 'now-above'), below = h('div', 'now-below'), finder = hereLook(), swipes = swipesOf(host);
+  const parts = () => [...saved.above.children, ...cards.box.children, ...saved.below.children, saved.more, above, below, here.box];
+  const cards = cardsOf(host, swipes, parts, () => soon()), saved = savedOf(host, swipes, parts, () => soon()), here = departuresOf(host, () => soon());
+  host.append(h('div', 'look-now-in', h('h1', null, 'Now'), above, saved.above, cards.box, saved.below, saved.more, below, here.box));
+  cardKeys(host);
   let allowed: PermissionState | 'unknown' = 'unknown', place: Place = { is: 'looking' }, timer = 0, was = false;
   const seen = () => currentPage() === 'now' && !document.hidden && !root.hasAttribute('data-busy');
   const fix = (): Fix | null => (userLngLat && !isOutside() ? { at: userLngLat, accuracy: userAccuracy, age: fixAge() / 1000 } : null);
@@ -64,11 +69,13 @@ export function start(host: HTMLElement) {
     cards.look(at, place);
     cards.update(back);
     cards.draw();
+    saved.draw();
     here.draw();
     drawRows();
+    void saved.refresh();
     if (!needsLocation()) (void cards.refresh(), void here.look(at, place, back).then(drawRows));
-    const rest = place.is === 'looking' ? LOOK_S : LOOK_REST_S, tick = nextTick(now, [...cards.goes(), ...here.goes()].filter((t) => t > now)) - now;
-    timer = window.setTimeout(look, Math.max(50, Math.min(rest, tick, cards.next(), here.next()) * 1000));
+    const rest = place.is === 'looking' ? LOOK_S : LOOK_REST_S, tick = nextTick(now, [...cards.goes(), ...saved.goes(), ...here.goes()].filter((t) => t > now)) - now;
+    timer = window.setTimeout(look, Math.max(50, Math.min(rest, tick, cards.next(), saved.next(), here.next()) * 1000));
   }
   void navigator.permissions?.query?.({ name: 'geolocation' }).then((p) => {
     allowed = p.state;
@@ -77,7 +84,7 @@ export function start(host: HTMLElement) {
   }, () => {});
   let queued = false;
   const soon = () => { if (!queued) ((queued = true), queueMicrotask(() => ((queued = false), look()))); };
-  SAVED_PLACES.KEY.onChange(soon);
+  for (const key of [SAVED_PLACES.KEY, saved.KEY]) key.onChange(soon);
   onPage(soon);
   onFix(() => { if (seen() && place.is !== 'exact') soon(); });
   document.addEventListener('visibilitychange', soon);

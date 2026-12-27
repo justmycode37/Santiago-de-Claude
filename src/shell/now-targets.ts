@@ -1,14 +1,12 @@
 // Which places get a card on the page Now, in what order, and the pinned ones (NowTargets.swift, NowPins.swift). All of it is worked out on the device from what is kept there.
 import { distM } from '../geo.ts';
 import { ORIGINS, SEARCH_HISTORY, cleanPlace, round, samePlace, score, type HistoryEntry, type HistoryPlace } from '../search-history.ts';
-import { SAVED_JOURNEYS, SAVED_PLACES, type SavedJourney, type SavedPlace } from '../saved-places.ts';
+import { SAVED_PLACES, type SavedPlace } from '../saved-places.ts';
 import { storedList } from '../store.ts';
 export type NowKind = 'home' | 'work' | 'route';
 /** What it was made of: what "Remove" takes away. `pin`: nothing else but the pin, it is no usual place (any more). */
-export type NowSource = { of: 'place' | 'journey' | 'history'; id: string } | { of: 'pin' };
+export type NowSource = { of: 'place' | 'history'; id: string } | { of: 'pin' };
 export interface NowTarget { id: string; kind: NowKind; source: NowSource; to: HistoryPlace; pinned: boolean }
-/** A journey you saved: its two ends. */
-export interface NowRoute { id: string; from: HistoryPlace | null; to: HistoryPlace }
 export interface NowPin { kind: NowKind; p?: HistoryPlace }
 const MOST = 4, HERE_M = 250, SAME_M = 150, HOURS_AROUND = 2, USUAL_MIN = 1.5, PIN_ORIGINS = [...ORIGINS, 'pin'];
 /** One place, perhaps under two names. */
@@ -17,9 +15,9 @@ export const target = (kind: NowKind, source: NowSource, to: HistoryPlace, pinne
   ({ id: kind === 'route' ? `route:${to.kanteId ?? `${to.ll[1].toFixed(4)},${to.ll[0].toFixed(4)}`}` : kind, kind, source, to, pinned });
 const isAround = (a: number, b: number) => ((d) => Math.min(d, 24 - d) <= HOURS_AROUND)(Math.abs(a - b) % 24);
 
-/** `pins` come first, whatever the time of day; `here`: null while nobody knows; `hour`: of the day in Switzerland, `hourOf` that of a time (ms). */
-export function targets({ pins = [], saved, journeys = [], history = [], here, hour, now, hourOf }: {
-  pins?: readonly NowPin[]; saved: readonly SavedPlace[]; journeys?: readonly NowRoute[]; history?: readonly HistoryEntry[]; here: LngLat | null; hour: number; now: number; hourOf: (ms: number) => number;
+/** `pins` come first, whatever the time of day; `taken`: a journey you saved goes there, and has a card of its own; `here`: null while nobody knows; `hour`: of the day in Switzerland, `hourOf` that of a time (ms). */
+export function targets({ pins = [], saved, taken = () => false, history = [], here, hour, now, hourOf }: {
+  pins?: readonly NowPin[]; saved: readonly SavedPlace[]; taken?: (p: HistoryPlace) => boolean; history?: readonly HistoryEntry[]; here: LngLat | null; hour: number; now: number; hourOf: (ms: number) => number;
 }): NowTarget[] {
   const isHere = (p: HistoryPlace) => !!here && distM(here, p.ll) < HERE_M, out: NowTarget[] = [];
   const add = (t: NowTarget) => void (!isHere(t.to) && !out.some((o) => isSame(o.to, t.to)) && out.push(t));
@@ -32,9 +30,8 @@ export function targets({ pins = [], saved, journeys = [], history = [], here, h
   const own = saved.filter((e) => e.role !== 'fav').map((e) => e.p);
   const addRoute = (source: NowSource, from: HistoryPlace | null, to: HistoryPlace) => {
     const end = isHere(to) ? from && round(from) : round(to); // (at its end already: the way back)
-    if (end && !own.some((o) => isSame(o, end))) add(target('route', source, end));
+    if (end && !own.some((o) => isSame(o, end)) && !taken(end)) add(target('route', source, end));
   };
-  for (const j of journeys) addRoute({ of: 'journey', id: j.id }, j.from, j.to);
   const rank = (e: HistoryEntry) => [isAround(hourOf(e.t), hour) ? 1 : 0, score(e, now), e.t];
   for (const { e } of history.filter((e) => score(e, now) >= USUAL_MIN).map((e) => ({ e, r: rank(e) })).sort((a, b) => b.r[0] - a.r[0] || b.r[1] - a.r[1] || b.r[2] - a.r[2])) {
     if (e.k === 'j') addRoute({ of: 'history', id: e.id }, e.from, e.to);
@@ -89,28 +86,14 @@ export const NOW_PINS = {
   },
 };
 
-/** A saved journey's ends. (Its start can be "Your location" then: there is no way back to it.) */
-export function routeOf(s: SavedJourney): NowRoute | null {
-  const place = (d: SavedJourney['j']['to']): HistoryPlace | null => (d.title === 'Your location' || d.title === 'Map centre' ? null
-    : cleanPlace({ title: d.title, sub: d.subtitle ?? '', kind: 'other', origin: d.origin && PIN_ORIGINS.includes(d.origin) ? d.origin : 'place', ll: d.lngLat, kanteId: d.kanteId }, PIN_ORIGINS));
-  const to = place(s.j.to);
-  return to && { id: s.id, from: place(s.j.from), to };
-}
-
 /** Takes away what a card was made of. Gives the way back: false where it cannot be put back (another Home has its place). */
-export function takeAway(t: NowTarget, nowMs: number): () => boolean {
-  const takePlace = () => {
+export function takeAway(t: NowTarget): () => boolean {
+  const { source } = t;
+  if (source.of === 'pin') return () => true; // (what the history may have of it, perhaps switched off, had no part in this card)
+  if (source.of === 'history') {
     const gone = SEARCH_HISTORY.list().filter((e) => (e.k === 'p' && samePlace(e.p, t.to)) || (e.k === 'j' && (samePlace(e.from, t.to) || samePlace(e.to, t.to))));
     if (gone.length) SEARCH_HISTORY.KEY.set(SEARCH_HISTORY.list().filter((e) => !gone.some((g) => g.id === e.id)));
     return () => !gone.length || SEARCH_HISTORY.KEY.set([...SEARCH_HISTORY.list().filter((e) => !gone.some((g) => g.id === e.id)), ...gone].sort((a, b) => b.t - a.t));
-  };
-  const { source } = t;
-  if (source.of === 'pin') return () => true; // (what the history may have of it, perhaps switched off, had no part in this card)
-  if (source.of === 'history') return takePlace();
-  if (source.of === 'journey') {
-    const was = SAVED_JOURNEYS.list(nowMs).find((e) => e.id === source.id), back = takePlace(); // (out of the history too, else the card would be back at once, from there)
-    SAVED_JOURNEYS.remove(source.id, nowMs);
-    return () => [back(), !was || SAVED_JOURNEYS.KEY.set([...SAVED_JOURNEYS.list(nowMs).filter((e) => e.id !== was.id), was])].every(Boolean);
   }
   const was = SAVED_PLACES.list().find((e) => e.id === source.id);
   SAVED_PLACES.remove(source.id);
