@@ -616,7 +616,7 @@ nonisolated extension LandSheet {
                 var best = s
                 if let t = above.find(u + down.x / long * far, w - down.y / long * far, over, small, big), (steep(t) > steep(s)) == isStep { best = t }
                 // (at the head of a step beside a gallery the step is the other way)
-                if isStep, steep(best) < 0.5, let t = above.find(u - down.x / long * far, w + down.y / long * far, over, small, big), steep(t) > steep(best) { best = t }
+                if isStep, steep(best) < -1, let t = above.find(u - down.x / long * far, w + down.y / long * far, over, small, big), steep(t) > steep(best) { best = t }
                 return best
             }
             var i = 0, isBehind = false

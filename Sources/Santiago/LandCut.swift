@@ -139,7 +139,7 @@ nonisolated struct LandCut: Sendable {
         guard !c.isEmpty || !bare.isEmpty else { return blob }
         for cut in here where cut.foot == nil { c.cut(cut, rect) }
         // (first what lies behind the walls: that may be before another one)
-        for cut in here { if let foot = cut.foot, foot.top != nil { c.level(cut, foot, rect, isBehind: true) } }
+        for cut in here { if let foot = cut.foot, foot.top != nil, cuts.isEmpty { c.level(cut, foot, rect, isBehind: true) } }
         for cut in here { if let foot = cut.foot { c.level(cut, foot, rect, over: here.filter { $0.least != nil && $0.foot == nil && $0.rect.meets(cut.rect) }) } }
         for cut in here where !cut.mouth.isEmpty { c.open(cut, rect) }
         c.shade()
