@@ -83,6 +83,7 @@ The model, by what it answers:
   (`RoughStartNote`) with a button for the exact position and one for another start, and is planned again once the exact place is known.
 - `returned()` when the app comes to the front (asks for the live times, plans a "Leave now" list again once all of it has left),
   `keepCopy()` when it goes away. The store does the same itself when the network is back.
+- **"Last connection"** in the time sheet looks for the last sensible one on the evening of the day on the wheels (`lastDeparture(on:)`, `LastConnection`; until 04:00) and plans from when it leaves. It is not offered with a stop on the way.
 - **Up to three stops on the way** (`JourneyVia`, `store.vias`; changed as a list by `ViaRows.swift`, shown as one by `ViaStays`): `via` is the first and has those after it (`all`, `JourneyVia.chain`), so what
   keeps, saves, shares or follows a trip has them all; each has a stay, together 12 h at most. In a journey a via is named by its count from the last (`number`):
   the ones already visited go from the front. A change can have two of them. The engine's short link holds one only, so a trip with more is always
@@ -90,6 +91,12 @@ The model, by what it answers:
   are moved by dragging, from the menu of a long press or with VoiceOver's actions, and in "Options" as a list with the stays (drag, swipe).
   The way back turns their order round. One alone that is too close to an end is left out and the app says so; of several none is: the list
   says which rule it is (`JourneyPlanner.viaRefusal`), without "Try again". A plan with several may take 30 s.
+- **A pin of the trip can be moved on the map** (`SearchStore.movePin`; [map.md](map.md), "A pin in the hand"): a stop on the way keeps its stay. Both ends at one spot, or one outside Switzerland, are
+  refused and the pin goes back.
+- **A via is told once** (`Model/ViaHost.swift`): where the traveller gets on or off there anyway, that stop's own row says "Via", or "Via · Stay 30 min", under its name, and there is no second row
+  and no pin beside the stop's mark on the map. It is the via's stop by its number, else by its name: "Zürich HB" and the trams at "Zürich, Bahnhofquai/HB" are one station
+  (`isSameStation`: under 300 m apart, and the same name but for the words for "station"). A start or a destination that is the via says it on its row too. Reached on foot it has a row of its own;
+  ridden through, the ride says so under its stops ("Via Olten 10:02"), or the stop does while they are open. A saved journey's title names a station once (`withoutRepeats`).
 - **A pin's name comes later** (`JourneyStore.name`): its spot is set at once, after two seconds at the latest, and planned. The name goes to the page, a plan still under way and the followed
   trip, and is no other trip: nothing is planned again. A journey planned before goes on calling its *destination* "Dropped pin": its reminder is known by that.
 - `replan(_:place:here:been:)` from under way: leaving now, without the vias that are behind (`been`, from the first). Like a refresh it leaves the journeys as
@@ -101,11 +108,13 @@ The model, by what it answers:
 - **A journey that cannot be made** says why in the place of "Leave in 5 min", in red: "Cancelled", "S1 no longer stops at Thun", "Not enough time to change at Olten · IC 5 leaves at 12:04"
   (`firstAction`, `JourneyTimeline.lostChange`; the web says it in its head too, src/app/live-line.ts). Its row has the time in place of "Leave in 5 min" beside the red reason, no card of Now
   counts down to it (`NowOption`), and no reminder to leave is offered. "Start journey" stays in •••, except where a ride is cancelled. A tight change that can be made changes none of this,
-  nor does a journey from on board: following it offers "Replan". A change is lost only by what is heard of one of its two trains, never by the timetable alone: the engine offered it. Head, row and step then say "Tight connection" (`JourneyRide.isPlannedChange`).
+  nor does a journey from on board: following it offers "Replan". A change with too little time is lost only if it does not fit the engine's own walk either: the live time between the trains is at least a minute shorter than that walk, or there is none at all,
+  another platform, a walk from where the traveller is now (also late on the way to a via), or no walk of the engine's to go by. Else it is only our own walk that takes some seconds longer,
+  and head, row and step say "Tight connection" (`JourneyRide.isAsPlanned`, as on the web: [What a journey says](../../docs/journeys.md)).
 - Such a journey has "Next at 04:08" in Start's place, unless it is followed or its first ride has left (`needsAnother`; Start then leads to the trip and its "Replan"): of the list what leaves after now and whose rides and changes all work, the first after this one, else the last before it
   ("Next at 05:12 tomorrow" on another day; what is too late for "arrive by" comes last; `JourneyListModel.next`, nothing is asked for to draw it). Where the list has none it is "Other
   journeys": back to the list, which asks for later ones, and for "arrive by" for earlier ones first (`findOthers`). A cancellation stays until a newer answer says otherwise,
-  without a signal too (`JourneyRide.trouble`); on purpose not as on the web, which drops it after 100 s. The line of a ride that does not run
+  without a signal too, and also one it was planned with (`JourneyRide.cancelled`), as on the web. The line of a ride that does not run
   is grey (`Rail.ink`), and in a pale row of the list the word "Cancelled" keeps its full red.
 - **The strip** (`RailLines`) is drawn in full first, with its ring, and then made weaker as one (`RailFade`): a step the map does not look at, or that is behind the
   traveller, has half of it (its words, chips and buttons stay in full: at half their colours cannot be read), and over the edge it goes softly from one to the other within 36 pt of the weaker step. Weak rows end at their edge, full ones reach a point
@@ -200,7 +209,7 @@ under `Resources/Data/Journey/` (about 460 kB). Run it again when those change.
 
 ## Scenes
 
-For `scripts/dev.sh shot` (a trip is `from>to`, nothing: Bern to Zürich HB): `journeys`, `journeys-full`, `-via`, `-arrive`, `-walk`,
+For `scripts/dev.sh shot` (a trip is `from>to`, or `from>via+30>to` with 30 minutes at a via; nothing: Bern to Zürich HB): `journeys`, `journeys-full`, `-via`, `-arrive`, `-walk`,
 `-start`, `-loading`, `-none`, `-busy`, `-time`, `-options`, `-pick:<text>`, `-pick-from`, `-saved`, `-notice`, `-offer` (an add-on's), `-link`, `-gone`, `-join`, `-vias` (three stops on the way), `-back:<UIC>` (asked for on a stop's board); `journey-full`, `-open`
 (everything unfolded), `-step`, `-half`, `-offer`, `-shared`, `-track` (a late one, if there is one), `-gone`; `board:<UIC>[/<platform>]`, `board-full`. With
 `-- -santiago.scene-scroll 0.5` a screen starts half way down.

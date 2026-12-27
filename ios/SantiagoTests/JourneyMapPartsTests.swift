@@ -202,11 +202,11 @@ struct JourneyMapPartsTests {
         #expect(d.builds == 2 && d.parts?.signs.first?.label == "8" && d.reads == 3)
         // a walk asked again, and once more the same
         let way = [c(7.4391, 46.951), c(7.44, 46.95)]
-        d.show(train(platform: "8"), rerouted: [0: way])
-        d.show(train(platform: "8"), rerouted: [0: way])
+        d.show(train(platform: "8"), rerouted: [0: .init(line: way)])
+        d.show(train(platform: "8"), rerouted: [0: .init(line: way)])
         #expect(d.builds == 3 && d.reads == 3 && d.parts?.lines.first?.coordinates.first?.latitude == 46.951)
         // another language: a floor below ground is written otherwise from right to left, also where there is no ride
-        d.show(train(platform: "8"), rerouted: [0: way], language: AppLanguage(code: "ar", englishName: "Arabic"))
+        d.show(train(platform: "8"), rerouted: [0: .init(line: way)], language: AppLanguage(code: "ar", englishName: "Arabic"))
         #expect(d.builds == 4 && d.reads == 3)
         d.show(nil)
         #expect(d.parts == nil)

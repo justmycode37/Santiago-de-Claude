@@ -6,7 +6,7 @@ soft shade, no edge lines and no seams. What is a line in reality stays one: rai
 the houses), platforms and ballast plain grey. Canopies without walls and glass are the houses' see-through sheet (`sheetOf`) with a soft shadow on what lies below. They, the stairs, the letters and the glass may lie beside every platform (Bern's Baldachin on Bubenbergplatz): they have a box of their own (`aside`) and are drawn when that is in view, too.
 
 A script bakes each station once on the Mac into a short description (outlines, lines, heights). The app carries all of them, and builds
-the meshes off the main thread when a station comes near.
+the meshes off the main thread when a station comes near. What lies under a big station, and its levels one by one: [world-levels.md](world-levels.md).
 
 ## Where each thing comes from
 

@@ -18,7 +18,7 @@ nonisolated enum LandShader {
 
     vertex LandPoint landVertex(uint id [[vertex_id]], constant World& w [[buffer(0)]], constant LandPlace& t [[buffer(2)]], const device LandVertex* points [[buffer(3)]]) {
         const device LandVertex& v = points[id];
-        float2 f = float2(v.x & 0x7fff, v.y) / 32767;
+        float2 f = float2(v.x & 0x7fff, v.y & 0x7fff) / 32767;
         float3 p = float3(t.place.x + f.x * t.place.z, t.place.y - f.y * t.place.w, t.heights.x + float(v.h) / 65535 * t.heights.y);
         float away = length(p);
         float m = 1 - (1 - saturate((away - t.morph.x) * t.morph.y)) * t.morph.z;
@@ -30,7 +30,7 @@ nonisolated enum LandShader {
         thread LandOut& o = all.out;
         o.p = p;
         o.skirt = v.x & 0x8000 ? 1 : 0;
-        o.fine = t.morph.w;
+        o.fine = v.y & \(LandVertex.masonry) ? -1 : t.morph.w; // (less than 0: no strokes at all)
         o.at = clipOf(w, p - float3(0, 0, w.sink));
         o.lean = mix(float2(v.lean), float2(v.above), m) / 127 * t.heights.z;
         // (`LandMesh.Point.wall`)
@@ -102,7 +102,7 @@ nonisolated enum LandShader {
         return mix(c, w.dark > 0 ? float3(0.46, 0.47, 0.485) : float3(1), min(0.85, glow * (w.dark > 0 ? 1.1 : 0.8) + (w.dark > 0 ? steep * 0.22 * strength : 0)));
     }
 
-    fragment float4 landFragment(LandOut in [[stage_in]], constant World& w [[buffer(0)]], const device Ground& g [[buffer(1)]], texture2d_array<float> pages [[texture(0)]], texture2d<float> sight [[texture(1)]]) {
+    inline float4 landColour(LandOut in, constant World& w, const device Ground& g, texture2d_array<float> pages, texture2d<float> sight) {
         float3 up = float3(in.lean, sqrt(max(0.0, 1 - dot(in.lean, in.lean))));
         float away = length(in.p), near = 1 - smoothstep(400.0, 900.0, away), wall = (1 - smoothstep(0.34, 0.72, up.z)) * w.rise;
         // (at the top and the foot of a wall `lean` is half that of the flat land beside it, and a kerb there ran down the wall in zigzags: near by it also counts what the land's points say is a wall. Of that only what is steep,
@@ -126,7 +126,7 @@ nonisolated enum LandShader {
             float3 rock = w.dark > 0 ? float3(0.165, 0.168, 0.172) : float3(0.955, 0.958, 0.962);
             // (a wall by a railway is no rock: near by it has the tone of the ground. In the dark halfway, or a cliff would be as black as the plain)
             rock = mix(rock, g.plain.rgb, w.dark > 0 ? 0.5 * near : near);
-            if (pixel < 34 * 0.12) {
+            if (pixel < 34 * 0.12 && in.fine >= 0) {
                 float3 at = float3(groundMetres(g, in.p), (in.p.z + g.high) / max(0.05, w.rise));
                 float2 to = abs(up.xy) / max(1e-3, abs(up.x) + abs(up.y));
                 float strokes = rockStrokes(at, saturate((to - 0.25) * 2), pixel, in.fine);
@@ -144,6 +144,12 @@ nonisolated enum LandShader {
             c = mix(c, w.sky.rgb, ground.a * (w.dark > 0 ? 0.35 : 0.6) * pow(1 - look, 3.0));
         }
         return float4(mix(w.haze.rgb, hazed(w, c, in.p), groundThere(g, in.p)), 1);
+    }
+    fragment float4 landFragment(LandOut in [[stage_in]], constant World& w [[buffer(0)]], const device Ground& g [[buffer(1)]], texture2d_array<float> pages [[texture(0)]], texture2d<float> sight [[texture(1)]]) { return landColour(in, w, g, pages, sight); }
+
+    fragment float4 landCut(LandOut in [[stage_in]], constant World& w [[buffer(0)]], const device Ground& g [[buffer(1)]], texture2d_array<float> pages [[texture(0)]], texture2d<float> sight [[texture(1)]], texture2d_array<float> cut [[texture(\(WorldShaders.cut))]]) {
+        if (cutAway(w, cut, in.at, in.p)) discard_fragment();
+        return landColour(in, w, g, pages, sight);
     }
     """
 }

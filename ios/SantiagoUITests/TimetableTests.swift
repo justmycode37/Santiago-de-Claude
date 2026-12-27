@@ -31,7 +31,7 @@ final class TimetableTests: XCTestCase {
     @MainActor func testAPickedDestinationIsPlannedAndTheArrowBackEndsTheTrip() {
         opened()
         destination.tap()
-        let field = app.searchFields.firstMatch
+        let field = app.textFields["Where to?"]
         XCTAssertTrue(field.waitForExistence(timeout: 10))
         field.tap()
         field.typeText("Zürich HB")

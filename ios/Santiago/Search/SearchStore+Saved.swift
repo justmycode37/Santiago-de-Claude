@@ -4,6 +4,8 @@ import SwiftUI
 /// What a tap on the map is for ("Pick a spot on the map").
 enum MapPick: Equatable {
     case saved(SavedRole), trip(TripEnd)
+    /// One more stop on the way of the trip that is followed.
+    case underWay
 }
 
 /// The places you keep: stars, and Home and Work being set by a search or a tap on the map (src/app/saved-places-ui.ts).
@@ -66,16 +68,13 @@ extension SearchStore {
         savedTrips?.open(t.id)
     }
 
-    /// Forgets a saved journey, with a way back. `place`: what the history has of it goes too, and comes back with "Undo".
-    func removeTrip(_ t: SavedTrips.Trip, andRecent place: HistoryPlace? = nil, isBack: @escaping () -> Void = {}) {
+    /// Forgets a saved journey, with a way back. `isBack`: told once it is there again.
+    func removeTrip(_ t: SavedTrips.Trip, isBack: @escaping () -> Void = {}) {
         guard let source = savedTrips else { return }
-        let back = source.remove(t.id), gone = place.map { history.remove(place: $0) } ?? []
+        let back = source.remove(t.id)
         flash(String(localized: "“\(t.title)” removed"), .done, undo: back.map { back in
             { [weak self] in
-                self?.history.restore(gone)
-                let isThere = back()
-                isBack() // (also where the journey is over by now: what the history has of the place is back)
-                if !isThere { self?.flash(SavedJourneyLog.Message.failed) }
+                if back() { isBack() } else { self?.flash(SavedJourneyLog.Message.failed) }
             }
         })
     }
@@ -112,7 +111,9 @@ extension SearchStore {
 
     /// The map waits for no tap any more, and a name still being looked up is not wanted.
     private func stopPicking() {
-        pickingOnMap = nil
+        // (the trip was ended while the map waited: its guide does not come back)
+        if pickingOnMap == .underWay, app?.journeys.followedID == nil { mapBefore.removeAll { if case .tracking = $0 { true } else { false } } }
+        (pickingOnMap, spotPicked) = (nil, nil)
         if let back = pageBefore { app?.page = back }
         pageBefore = nil
         if !mapBefore.isEmpty { app?.putBack(mapBefore, tripFrom: tripBefore) }
@@ -155,12 +156,14 @@ extension SearchStore {
 
     /// "Pick a spot on the map": the next tap on the map is Home, Work or the new favourite, or a place of the trip. The map comes up,
     /// with a low sheet that says so. A trip that is open over the map makes way until then.
-    func pickOnMap(_ pick: MapPick) {
+    /// - Parameter picked: told the spot, for the trip that is followed
+    func pickOnMap(_ pick: MapPick, picked: ((AppPlace) -> Void)? = nil) {
         stopPicking()
+        spotPicked = picked
         if case .saved(let role) = pick { assigning = role }
         pickingOnMap = pick
         guard let app else { return }
-        if case .trip = pick { (mapBefore, tripBefore) = (app.mapPath, app.tripCameFrom) }
+        if case .saved = pick {} else { (mapBefore, tripBefore) = (app.mapPath, app.tripCameFrom) }
         app.tripWaits = mapBefore.contains(where: \.isTrip)
         if app.page != .map { pageBefore = app.page }
         app.page = .map
@@ -190,6 +193,10 @@ extension SearchStore {
                 guard set(end, to: place) else { return isNamingSpot = false }
                 stopPicking()
                 app?.planTripAgain()
+            case .underWay:
+                let picked = spotPicked
+                stopPicking()
+                picked?(place)
             }
             app?.detent = .half
         }

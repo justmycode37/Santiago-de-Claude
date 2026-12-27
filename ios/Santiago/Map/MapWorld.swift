@@ -20,6 +20,8 @@ protocol MapWorld: AnyObject {
     /// known), which stays as long as `landVersion` does, and how high that is drawn this moment.
     func land(at c: CLLocationCoordinate2D) -> Double?
     var landVersion: Int { get }
+    /// "Walk uphill", "Walk downhill" at the start of a way (`WalkCues.hill`), by the land and streets that are here; nil: not here yet.
+    func hill(of way: WalkParts) -> Task<WalkCues.Hill?, Never>?
     /// Another number whenever `stand` may say something else of a place: other land, rails or bridges are drawn.
     var standVersion: Int { get }
     func up(_ sea: Double) -> Double
@@ -74,12 +76,19 @@ protocol MapWorld: AnyObject {
     var highestPitch: Double { get }
     /// The colours have changed, or pictures from above are on.
     func themeChanged(_ t: MapTheme)
+    /// Where the eye is, and how high above the sea; nil: the map lies flat.
+    var eye: (place: CLLocationCoordinate2D, height: Double)? { get }
+    /// The land's heights as they are known now, to be asked away from the main thread; nil: none yet.
+    var heights: WorldHeights? { get }
+    /// The station whose levels can be looked at here, and the one that is looked at (of `LevelScene.levels`); nil: the station as it is seen from outside.
+    func look(into scene: LevelScene?, floor: Int?)
     /// The map's shapes have changed (`MapHost.shapes`): the world draws them itself.
     func shapesChanged()
 }
 
 extension MapWorld {
     func behind(_ now: Bool) {}
+    func hill(of way: WalkParts) -> Task<WalkCues.Hill?, Never>? { nil }
     var isWhole: Bool { true }
     var isBare: Bool { false }
     func ground() -> MLNStyleLayer? { nil }
@@ -93,6 +102,9 @@ extension MapWorld {
     var takes: Bool { false }
     func goAlong(with lead: WorldLead) {}
     func leap() {}
+    func look(into scene: LevelScene?, floor: Int?) {}
+    var heights: WorldHeights? { nil }
+    var eye: (place: CLLocationCoordinate2D, height: Double)? { nil }
     func away(from shot: MapShot, pace: SIMD2<Double>) -> Double { 0 }
     func drive(_ t: Traffic, now: Bool) {}
     func heights(of ride: RideWay, near metres: Double) -> RideHeights? { nil }

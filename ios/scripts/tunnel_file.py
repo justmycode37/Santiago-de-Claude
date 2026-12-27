@@ -2,9 +2,9 @@
 import struct, zlib
 import numpy as np
 
-VERSION = 5
+VERSION = 6
 NAMES = ["lon", "lat", "z", "turn", "top", "left", "leftUp", "right", "rightUp", "fill", "parts", "wingAt", "wingUp", "kind", "wide", "high", "deep", "earth", "many", "before", "beforeUp", "tracks", "way", "wayUp", "wayLow",
-         "rooflon", "rooflat", "roofz", "roofKind", "roofHigh", "roofMany", "roofWays", "cornerAt", "cornerFloor", "cornerWay", "cornerUp", "through", "throughAt", "throughUp", "over", "overAt"]
+         "rooflon", "rooflat", "roofz", "roofKind", "roofHigh", "roofMany", "roofWays", "cornerAt", "cornerFloor", "cornerWay", "cornerUp", "cornerBeside", "through", "throughAt", "throughUp", "over", "overAt"]
 # Those with a sign.
 SIGNED = {"rooflon", "rooflat", "roofz", "roofWays", "cornerAt", "cornerFloor", "throughAt", "throughUp", "overAt", "lon", "lat", "z", "wingAt", "wingUp", "before", "beforeUp", "tracks", "way", "wayUp"}
 # Quarters of a millionth of a degree and centimetres: the country.
@@ -49,7 +49,7 @@ def refused(c, n):
         for i in np.flatnonzero(~((v >= low) & (v <= high))): out.append((name + " beyond the app's limits", int(front[i]) if front is not None else None, float(v[i])))
     for k, many in {"lon": fronts, "lat": fronts, "z": fronts, "turn": fronts, "top": fronts, "left": fronts, "leftUp": fronts, "right": fronts, "rightUp": fronts, "fill": fronts, "parts": fronts, "wingAt": wings * 4, "wingUp": wings * 2,
                     "kind": holes, "wide": holes, "high": holes, "deep": holes, "earth": holes, "many": holes, "before": holes * 2, "beforeUp": holes, "tracks": tracks, "way": points * 2, "wayUp": points, "wayLow": points,
-                    "rooflon": roofs, "rooflat": roofs, "roofz": roofs, "roofKind": roofs, "roofHigh": roofs, "roofMany": roofs, "roofWays": ways, "cornerAt": corners * 4, "cornerFloor": corners, "cornerWay": corners, "cornerUp": corners * 2,
+                    "rooflon": roofs, "rooflat": roofs, "roofz": roofs, "roofKind": roofs, "roofHigh": roofs, "roofMany": roofs, "roofWays": ways, "cornerAt": corners * 4, "cornerFloor": corners, "cornerWay": corners, "cornerUp": corners * 2, "cornerBeside": corners * 2,
                     "through": passages, "throughAt": places * 2, "throughUp": places, "over": overs, "overAt": ends * 2}.items():
         if len(c[k]) != many: out.append((f"{len(c[k])} numbers in {k} instead of", None, many))
     sums = [("wings", (c["parts"] & 3).sum(), wings), ("openings", (c["parts"] >> 2).sum(), holes), ("tracks", (c["many"] & 7).sum(), tracks), ("points", (c["many"] >> 3).sum(), points), ("corners", (c["roofMany"] >> 3).sum(), corners),
@@ -83,7 +83,7 @@ def refused(c, n):
     kind, many = c["roofKind"], c["roofMany"] >> 3
     country("a gallery", c["rooflon"], c["rooflat"], c["roofz"])
     limits("what goes through a gallery", kind & 7, 0, 5); limits("a gallery's word", kind, 0, 511); limits("a gallery's open side", kind >> 3 & 3, 1, 3); limits("a gallery's first end", kind >> 5 & 3, 0, 2); limits("a gallery's last end", kind >> 7, 0, 2)
-    limits("a gallery's ceiling", c["roofHigh"], 200, 1200); limits("a gallery's corners", many, 2, 1 << 20); limits("a gallery's ways", c["roofWays"], -1999, 1999); limits("a gallery's roof", c["cornerUp"], 200, 4000)
+    limits("a gallery's ceiling", c["roofHigh"], 200, 1200); limits("a gallery's corners", many, 2, 1 << 20); limits("a gallery's ways", c["roofWays"], -1999, 1999); limits("a gallery's roof", c["cornerUp"], 200, 4000); limits("a way beside a gallery", c["cornerBeside"], 0, 255)
     if len(many) and many.min() > 0:
         q, floor = summed(c["cornerAt"].reshape(-1, 4) / 100, many), summed(c["cornerFloor"][:, None] / 100, many)[:, 0]
         across = q[:, 2:] - q[:, :2]

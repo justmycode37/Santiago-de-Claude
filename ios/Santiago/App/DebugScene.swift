@@ -13,6 +13,9 @@ enum DebugScene {
         return (parts[0], parts.count > 1 ? parts[1] : "")
     }
 
+    /// The levels of a station are open beside the map as it comes there: `-- -santiago.levels YES`.
+    static var showsLevels: Bool { UserDefaults.standard.bool(forKey: "santiago.levels") }
+
     /// The scenes by name. A feature's own are added in `all` below, one line each.
     static let scenes: [String: Run] = [
         "search-empty": { app, _ in app.searching = true },
@@ -79,6 +82,13 @@ enum DebugScene {
         let ends = (trip.isEmpty ? "Bern>Zürich HB" : trip).split(separator: ">").map(String.init)
         if let a = ends.first, ends.count > 1 { app.from = await place(a, app) }
         if let b = ends.last { app.to = await place(b, app) }
+        // ("Thun>Zürich HB+30>Baden": by what stands between, staying so many minutes)
+        var vias: [JourneyVia] = []
+        for v in ends.dropFirst().dropLast() {
+            let parts = v.split(separator: "+").map(String.init)
+            if let p = await place(parts[0], app) { vias.append(JourneyVia(place: JourneyEnd(p), stayS: (parts.count > 1 ? Int(parts[1]) ?? 0 : 0) * 60)) }
+        }
+        if !vias.isEmpty { app.journeys.via = .chain(vias) }
     }
 
     static func place(_ s: String, _ app: AppModel) async -> AppPlace? {

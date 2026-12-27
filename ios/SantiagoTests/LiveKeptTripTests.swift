@@ -88,12 +88,12 @@ final class LiveKeptTripTests: XCTestCase {
         let end = JourneyEnd(title: "Home", latitude: 47, longitude: 7.5)
         let k = KeptTrip(journey: SharedJourney(from: end, to: end, arriveBy: false, at: Int(start), rides: "a@b"), end: start + 900)
         // the app goes to the background
-        screen.lock.lock()
-        k.keep(defaults)
-        KeptTrip.settle()
+        screen.lock.withLock {
+            k.keep(defaults)
+            KeptTrip.settle()
+        }
         XCTAssertEqual(screen.stood, 0)
         XCTAssertEqual(screen.heard, 1)
-        screen.lock.unlock()
         XCTAssertNotNil(defaults.data(forKey: KeptTrip.key), "written before the app may be ended")
         // followed on, it is written by itself
         defaults.removeObject(forKey: KeptTrip.key)

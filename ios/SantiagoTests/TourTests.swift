@@ -6,6 +6,18 @@ import XCTest
 
 /// The tour inside the app: what was open before is there again after it, and its film goes along with the iPhone (docs/tour.md).
 @MainActor final class TourTests: XCTestCase {
+    /// The search for Home names the addresses and stops first, as the search has them; the one for Work leaves all as it is.
+    func testForHomeAddressesComeBeforeShops() {
+        let all = [(SearchKind.shop, "VOI"), (.address, "Kramgasse 49"), (.building, "Einsteinhaus"), (.station, "Bern, Zytglogge")].map { kind, name in
+            var r = SearchStore.pin(LatLon(lat: 46.948, lon: 7.45), title: name)
+            r.kind = kind
+            return r
+        }
+        XCTAssertEqual(PlacePicker.ordered(all, for: .home).map(\.title), ["Kramgasse 49", "Bern, Zytglogge", "VOI", "Einsteinhaus"])
+        XCTAssertEqual(PlacePicker.ordered(all, for: .work).map(\.title), all.map(\.title))
+        XCTAssertEqual(PlacePicker.ordered(all, for: nil).map(\.title), all.map(\.title))
+    }
+
     /// Journeys are open over the map, and the tour is opened from Settings: they are not over.
     func testAnOpenTripIsThereAgainAfterTheTour() async throws {
         let app = AppModel(), scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
