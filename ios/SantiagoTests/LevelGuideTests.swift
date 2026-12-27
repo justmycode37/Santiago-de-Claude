@@ -45,9 +45,48 @@ struct LevelGuideTests {
         #expect(!g.go(at(100), indoor: -4, now: 1) && !g.go(at(100), indoor: -4, now: 2.5))
         #expect(g.go(at(100), indoor: -4, now: 3) && g.level == -4)
         #expect(g.go(at(100), indoor: -4, now: 4) == false, "and stays")
-        #expect(g.go(at(100), indoor: nil, now: 5) && g.level == -2)
+        // on the stairs they are sure of nothing: what they said last holds, for a while
+        #expect(!g.go(at(100), indoor: nil, now: 5) && !g.go(at(102), indoor: nil, now: 20) && g.level == -4)
+        #expect(g.go(at(104), indoor: nil, now: 25) && g.level == -2)
         // now one level, now the other: neither
-        for n in 0..<20 { #expect(g.go(at(100), indoor: n % 2 == 0 ? -4 : 0, now: 10 + Double(n)) == false) }
+        for n in 0..<20 { #expect(g.go(at(100), indoor: n % 2 == 0 ? -4 : 0, now: 30 + Double(n)) == false) }
+    }
+
+    /// Between two levels the sensors are silent, and just there the walk comes to its next one: that is news, and no going back.
+    @Test func theWalkGoesOnWhereTheSensorsAreSilent() {
+        var g = LevelGuide(), shown: [Double?] = []
+        func go(_ m: Double, _ indoor: Double?, _ t: Double) { if g.go(at(m), indoor: indoor, now: t) { shown.append(g.level) } }
+        for n in 0..<8 { go(20 + Double(n), 0, Double(n)) }
+        for n in 0..<8 { go(56 + Double(n) * 2, nil, 8 + Double(n)) }
+        for n in 0..<8 { go(90 + Double(n), -2, 20 + Double(n)) }
+        // (they are down already, and the place of the phone lags behind)
+        for n in 0..<8 { go(120, -4, 30 + Double(n)) }
+        for n in 0..<8 { go(125, nil, 38 + Double(n)) }
+        go(160, nil, 47)
+        #expect(shown == [0, -2, -4])
+    }
+
+    /// A new walk in the same step begins where they are: what was behind them on the old one is not on this one.
+    @Test func anotherWalkInTheSameStepBeginsAnew() {
+        var g = LevelGuide()
+        g.go(at(100))
+        #expect(g.level == -2)
+        let new = LevelWay(start: -2, changes: [.init(from: 90, to: 110, start: -2, end: -4)])
+        #expect(!g.go(.init(step: 3, way: new, metres: 5)) && g.level == -2, "it would be -4 with one change behind them")
+        #expect(g.go(.init(step: 3, way: new, metres: 105)) && g.level == -4)
+    }
+
+    /// For a moment nothing is known of the step (a fix far off, the journey read anew): what was chosen stays chosen.
+    @Test func aChoiceOutlivesAMomentWithoutAStep() {
+        var g = LevelGuide()
+        g.go(at(10))
+        g.choose(-4)
+        g.go(nil)
+        #expect(g.level == -4 && g.isByHand)
+        g.go(at(12))
+        #expect(g.level == -4 && g.isByHand)
+        g.go(.init(step: 4, level: 0))
+        #expect(g.level == 0 && !g.isByHand)
     }
 
     @Test func whatIsChosenByHandHoldsUntilTheNextStep() {

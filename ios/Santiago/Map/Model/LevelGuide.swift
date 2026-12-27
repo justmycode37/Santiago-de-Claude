@@ -55,8 +55,8 @@ nonisolated struct LevelGuide: Sendable, Equatable {
 
     /// So much of a flight is behind one when the map goes to its other end; so many metres before it one has to be again until it goes back.
     static let share = 0.3, back = 6.0
-    /// So long the sensors have to say another level than the walk does, seconds.
-    static let sure = 2.0
+    /// So long the sensors have to say another level than the walk does, and so long it holds after they said it last, seconds.
+    static let sure = 2.0, keeps = 20.0
 
     /// Chosen by hand; `hand` nil: the station as it is seen from outside.
     private(set) var isByHand = false, hand: Double?
@@ -65,7 +65,12 @@ nonisolated struct LevelGuide: Sendable, Equatable {
     /// The level to be shown; nil: the station as it is seen from outside.
     var level: Double? { isByHand ? hand : own }
 
-    private var step: Int?, done = 0, heard: Double?, since = 0.0
+    /// The step and its walk, and how many of the walk's changes are behind them.
+    private var step: Int?, way: LevelWay?, done = 0
+    /// What the sensors say, and since when.
+    private var heard: Double?, since = 0.0
+    /// What they were sure of last, when that was, and how many of the walk's changes were behind them then.
+    private var known: (level: Double, at: Double, done: Int)?
 
     /// - Parameters:
     ///   - play: nil: nothing of the journey is at this station now
@@ -73,14 +78,19 @@ nonisolated struct LevelGuide: Sendable, Equatable {
     /// - Returns: whether another level is to be shown
     @discardableResult mutating func go(_ play: Play?, indoor: Double? = nil, now: Double = 0) -> Bool {
         let was = level
+        // (what was chosen by hand holds: nothing new has begun)
         guard let play else {
-            (own, step, done, heard) = (nil, nil, 0, nil)
+            (own, heard, known) = (nil, nil, nil)
             return level != was
         }
-        if play.step != step { (step, done, heard, isByHand, hand) = (play.step, 0, nil, false, nil) }
+        if play.step != step { (step, done, heard, known, isByHand, hand) = (play.step, 0, nil, nil, false, nil) }
+        // (a new walk at the same step, from where they are: what was behind them on the old one is not on this one)
+        let isNew = play.way != way
+        if isNew { (way, done) = (play.way, 0) }
         if let way = play.way {
             if let m = play.metres { follow(way, m); own = way.level(after: done) } else { own = play.level ?? way.end }
         } else { own = play.level }
+        if isNew { known?.done = done }
         listen(play, indoor, now)
         return level != was
     }
@@ -92,15 +102,22 @@ nonisolated struct LevelGuide: Sendable, Equatable {
         while done > 0, m < c[done - 1].from - Self.back { done -= 1 }
     }
 
-    /// The sensors know better, once they have said it for a while.
+    /// The sensors know better, once they have said it for a while. On stairs and between two levels they are sure of nothing for some seconds: then what they were sure of last holds, until the walk itself comes to
+    /// another level.
     private mutating func listen(_ play: Play, _ indoor: Double?, _ now: Double) {
-        guard play.way == nil || play.metres != nil, let indoor, indoor != own else { heard = nil; return }
+        guard play.way == nil || play.metres != nil else { (heard, known) = (nil, nil); return }
         if heard != indoor { (heard, since) = (indoor, now) }
-        if now - since >= Self.sure { own = indoor }
+        if let indoor, indoor == own || now - since >= Self.sure { known = (indoor, now, done) }
+        if let k = known, k.done != done || now - k.at > Self.keeps { known = nil }
+        if let known { own = known.level }
     }
 
     /// The traveller has chosen a level. The one the map would show anyway: it goes by itself again.
     mutating func choose(_ l: Double?) { (isByHand, hand) = l == own ? (false, nil) : (true, l) }
     /// The map has left the station.
     mutating func leave() { self = LevelGuide() }
+
+    static func == (a: Self, b: Self) -> Bool {
+        a.isByHand == b.isByHand && a.hand == b.hand && a.own == b.own && a.step == b.step && a.way == b.way && a.done == b.done && a.heard == b.heard && a.known?.level == b.known?.level
+    }
 }

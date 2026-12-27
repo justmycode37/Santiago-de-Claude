@@ -95,6 +95,19 @@ struct LevelChangeTests {
         #expect(own.dropFirst().contains { abs($0.from - km[2]) < 1e-9 } && own.last?.levels.last == -1)
     }
 
+    /// Ten minutes at platform 41 with a fix that is off by a hundred metres: nobody takes them up to the street.
+    @Test(arguments: [65.0, 120]) func whoWaitsBelowGroundStaysThere(_ accuracy: Double) async throws {
+        let model = try LevelTests.model("zurich").0, session = IndoorSession(model, options: .init(seed: 7)), p = Self.below
+        await session.start(level: -4, at: model.toLocal(p), key: "wait 4")
+        var said: Set<Double> = []
+        for t in 0..<300 {
+            await session.pressure(960 + 0.05 * sin(Double(t) / 9), t: Double(t) * 2)
+            if t % 5 == 0 { await session.gps(latitude: p.latitude + 60 / 111_195 * sin(Double(t)), longitude: p.longitude, accuracy: accuracy, course: nil, at: Double(t) * 2, now: Double(t) * 2) }
+            if let l = await session.level(now: Double(t) * 2, over: 0.75) { said.insert(l) }
+        }
+        #expect(said == [-4])
+    }
+
     /// With GPS alone everybody is on the street, surely: the sensors have a level only once the air pressure has said something, and it is the walk's where that began.
     @Test func theSensorsSayALevelOnlyByTheAirPressure() async throws {
         let model = try LevelTests.model("zurich").0, session = IndoorSession(model, options: .init(seed: 7)), p = Self.below
@@ -105,6 +118,13 @@ struct LevelChangeTests {
         #expect(await session.level(now: 20, over: 0.75) == nil)
         for t in 21..<40 { await session.pressure(960, t: Double(t)) }
         #expect(await session.level(now: 40, over: 0.75) == -4)
+        // the pressure alone, with GPS: how far up or down from where, nobody has said
+        let blind = IndoorSession(model, options: .init(seed: 7))
+        for t in 0..<40 { await blind.gps(latitude: p.latitude, longitude: p.longitude, accuracy: 6, course: nil, at: Double(t), now: Double(t)); await blind.pressure(960, t: Double(t)) }
+        #expect(await blind.level(now: 40, over: 0.75) == nil)
+        await blind.start(level: -4, at: model.toLocal(p), key: "walk 1")
+        for t in 41..<60 { await blind.pressure(960, t: Double(t)) }
+        #expect(await blind.level(now: 60, over: 0.75) == -4)
         // (the same walk again changes nothing)
         await session.start(level: 0, at: model.toLocal(p), key: "walk 1")
         #expect(await session.level(now: 41, over: 0.75) == -4)

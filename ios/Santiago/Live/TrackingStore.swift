@@ -104,6 +104,7 @@ final class TrackingStore {
     @ObservationIgnored private let online: () -> Bool
     @ObservationIgnored var network = NetworkWatch()
     @ObservationIgnored private let reopen: (KeptTrip) async -> JourneyStore.Reopened
+    @ObservationIgnored private let motion: MotionAccess
     @ObservationIgnored private let stationWays: (Set<StationAsk>) async -> [StationAsk: StationWay]
     /// So long a walk with a moved platform waits for the station's own way (s); then it has the engine's until that comes.
     @ObservationIgnored var stationS = 4.0
@@ -126,10 +127,11 @@ final class TrackingStore {
     ///   - reopen: brings a kept journey back
     ///   - stationWays: the ways through the 3D stations
     ///   - online: whether the phone has a network
+    ///   - motion: whether the phone's sensors may be read, for the level they are on in a station
     init(app: AppModel, live: LiveVehiclesStore, reminders: ReminderCenter, clock: EngineClock = EngineClock(), engine: JourneyEngine? = nil,
          defaults: UserDefaults = .standard, reopen: ((KeptTrip) async -> JourneyStore.Reopened)? = nil,
-         stationWays: ((Set<StationAsk>) async -> [StationAsk: StationWay])? = nil, online: (() -> Bool)? = nil) {
-        (self.app, self.live, self.reminders, self.clock, self.defaults) = (app, live, reminders, clock, defaults)
+         stationWays: ((Set<StationAsk>) async -> [StationAsk: StationWay])? = nil, online: (() -> Bool)? = nil, motion: MotionAccess = .phone) {
+        (self.app, self.live, self.reminders, self.clock, self.defaults, self.motion) = (app, live, reminders, clock, defaults, motion)
         self.engine = engine ?? JourneyEngine(app.kante)
         self.reopen = reopen ?? { await app.journeys.goOn($0) }
         self.stationWays = stationWays ?? { await app.journeys.ways($0) }
@@ -194,8 +196,10 @@ final class TrackingStore {
         app.location.start()
         tick()
         camera.start()
-        Task { [reminders, wantsNotices] in
+        Task { [reminders, wantsNotices, motion] in
             if wantsNotices { await reminders.allow() }
+            // (now, and never on their way through the station)
+            if t.changesLevel { await motion.ask() }
             await reminders.removeStrays()
         }
     }

@@ -4,7 +4,13 @@ import UIKit
 /// Brings the levels of the station the map is near (docs/world-levels.md): fetches its model, makes it ready away from the main thread, says which level the traveller is on, and draws what there is
 /// to read on the level that is shown. The level itself is the world's to draw (`LevelPart`); on the flat map it is a plan.
 final class LevelsMapLayer: MapLayer {
-    private let app: AppModel, tracking: TrackingStore
+    /// Where a station's levels come from. (The tests have their own.)
+    struct Source {
+        var scene: @Sendable (_ key: String, _ heights: WorldHeights?) async -> LevelScene? = LevelsMapLayer.make
+        var model: @Sendable (_ key: String) async throws -> Station3D.Model = { try await Station3DLoader.shared.model($0) }
+    }
+
+    private let app: AppModel, tracking: TrackingStore, source: Source, listener: LevelListener
     private var surface: MapSurface?
     private var levels: MapLevels { app.map.levels }
 
@@ -13,18 +19,22 @@ final class LevelsMapLayer: MapLayer {
     /// Metres the middle of the map may be beside the station's places, to come to it and to stay with it.
     static let near = 30.0, far = 120.0
 
-    private var places: LevelPlaces?, wanted: String?, coming: Task<Void, Never>?
+    private var places: LevelPlaces?, wanted: String?, coming: (key: String, task: Task<Void, Never>)?
     /// The last ones: to and fro between two stations, or out and in again, nothing is made anew.
     private var made: [LevelScene] = [], short: (any NSObjectProtocol)?
     /// Those that could not be had, and when.
     private var missed: [String: CFTimeInterval] = [:]
     private static let again = 20.0
 
-    init(app: AppModel, tracking: TrackingStore) { (self.app, self.tracking) = (app, tracking) }
+    init(app: AppModel, tracking: TrackingStore, source: Source = Source(), indoors: IndoorNavigator = .shared, access: MotionAccess = .phone) {
+        (self.app, self.tracking, self.source) = (app, tracking, source)
+        listener = LevelListener(indoors: indoors, access: access, model: source.model)
+    }
 
     func attach(to surface: MapSurface) {
         self.surface = surface
         levels.changed = { [weak self] in self?.show() }
+        listens()
         Task { [weak self] in
             let p = await Self.places()
             self?.places = p
@@ -41,13 +51,14 @@ final class LevelsMapLayer: MapLayer {
         }
         surface.observe { [weak self] in // (by itself: it goes on every second)
             guard let self else { return }
-            kmIn = tracking.place
+            at = tracking.place
             step()
         }
     }
     func detach() {
-        coming?.cancel()
-        listens?.cancel()
+        coming?.task.cancel()
+        // (or the phone's sensors would run on for a map that is gone)
+        listener.listen(at: nil, day: nil)
         short.map(NotificationCenter.default.removeObserver)
         levels.changed = {}
         levels.leave()
@@ -76,25 +87,27 @@ final class LevelsMapLayer: MapLayer {
         if let s = levels.scene {
             if c.zoom < Self.goes || !Self.isAt(s, c.center, Self.far) { leave() } else if key == s.key || Self.isAt(s, c.center, Self.near) { return }
         }
-        guard let key, coming == nil, missed[key].map({ CACurrentMediaTime() - $0 > Self.again }) ?? true else { return }
+        guard let key, coming?.key != key, missed[key].map({ CACurrentMediaTime() - $0 > Self.again }) ?? true else { return }
         if let s = made.first(where: { $0.key == key }) { if c.zoom >= Self.comes, Self.isAt(s, c.center, Self.near) { come(s) }; return }
-        coming = Task { [weak self, heights = surface.host.world?.heights] in
-            let s = await Self.make(key, heights)
+        // (one that was on its way is no longer looked at)
+        coming?.task.cancel()
+        coming = (key, Task { [weak self, make = source.scene, heights = surface.host.world?.heights] in
+            let s = await make(key, heights)
             guard let self, !Task.isCancelled else { return }
             coming = nil
-            guard let s else { missed[key] = CACurrentMediaTime(); return }
-            made = [s] + made.prefix(1)
+            if let s { made = [s] + made.prefix(1) } else { missed[key] = CACurrentMediaTime() }
+            // (the map may have come to another station meanwhile, and lie still there)
             look()
-        }
+        })
     }
 
     /// Memory is short: only the station that is there stays.
     private func forget() { made.removeAll { $0.key != levels.scene?.key } }
 
     /// The model from the phone or the web app, and all that is drawn of it.
-    @concurrent private nonisolated static func make(_ key: String, _ heights: WorldHeights?) async -> LevelScene? {
+    @concurrent nonisolated static func make(_ key: String, _ heights: WorldHeights?) async -> LevelScene? {
         async let model = Station3DLoader.shared.model(key), solid = Station3DLoader.shared.solid(key)
-        guard let m = try? await model, let s = try? await solid else { return nil }
+        guard let m = try? await model, let s = try? await solid, !Task.isCancelled else { return nil }
         return LevelScene(m, s, stations: .bundled(), land: { heights?($0) })
     }
 
@@ -110,109 +123,42 @@ final class LevelsMapLayer: MapLayer {
     }
     private func leave() {
         levels.leave()
-        hears(nil)
+        listener.listen(at: nil, day: nil)
     }
 
     // MARK: Where the traveller is
 
-    /// What the journey does at this station: the step, its walk by levels, and from where to where of it is here, metres.
-    private struct Here {
-        var step: Int, way: LevelWay? = nil, span: ClosedRange<Double>? = nil, level: Double? = nil, isFollowed: Bool, day: String?
-        /// The walk's line, and how much of the step they had gone before it began where they left another way, metres.
-        var line: [CLLocationCoordinate2D] = [], before = 0.0
-    }
-    private var here: Here?, kmIn: StepPlace?, indoor: Double?
-    private var listens: Task<Void, Never>?
+    private var here: LevelStep?, at: StepPlace?
 
     /// Another journey, step or station.
     private func read() {
         // (all of it is asked for each time, or its news would not come)
-        let followed = tracking.trip, at = tracking.currentStep, chosen = app.journeys.timeline, part = app.journeys.focusedPart, isAboard = tracking.isAboard, key = levels.station?.key
-        guard let key, let s = levels.scene else { here = nil; return }
-        if let t = followed, let at { 
-            here = Self.here(at, t, s, key, isFollowed: true, isAboard: isAboard)
+        let followed = tracking.trip, at = tracking.currentStep, chosen = app.journeys.timeline, part = app.journeys.focusedPart, isAboard = tracking.isAboard, scene = levels.station == nil ? nil : levels.scene
+        if let scene, let t = followed, let at {
+            here = LevelStep(at, of: t, in: scene, isFollowed: true, isAboard: isAboard)
             here?.before = (tracking.follower?.walkedKm(at) ?? 0) * 1000
-        } else if let t = chosen, let part, let i = JourneyStations.step(ofPart: part, in: t) {
-            here = Self.here(i, t, s, key, isFollowed: false, isAboard: false)
+        } else if let scene, let t = chosen, let part, let i = JourneyStations.step(ofPart: part, in: t) {
+            here = LevelStep(i, of: t, in: scene, isFollowed: false)
         } else { here = nil }
         step()
     }
 
-    private static func here(_ i: Int, _ t: JourneyTimeline, _ s: LevelScene, _ key: String, isFollowed: Bool, isAboard: Bool) -> Here? {
-        guard t.steps.indices.contains(i) else { return nil }
-        let st = t.steps[i], day = st.t0.map { SwissTime.date(Date(timeIntervalSince1970: $0)) }
-        if st.isFoot {
-            guard let p = st.parts, let span = span(of: p.coordinates, in: s) else { return nil }
-            let own = p.coordinates.indices.map { n in (p.levels.indices.contains(n) ? p.levels[n] : nil).map { s.level(numbered: $0, at: p.coordinates[n]) } }
-            return Here(step: i, way: LevelWay(p.coordinates, levels: own), span: span, isFollowed: isFollowed, day: day, line: p.coordinates)
-        }
-        // (on the platform, before it comes; on the train there is nothing to look at but the way)
-        guard st.kind == .ride, !isAboard, let n = st.ride, let c = Optional(t.rides[n].from), StationLevels.key(uic: c.uic) == key,
-              let l = s.platform(c.quay.label) else { return nil }
-        return Here(step: i, level: l, isFollowed: isFollowed, day: day)
-    }
-
-    /// From where to where a walk is in the station.
-    private static func span(of line: [CLLocationCoordinate2D], in s: LevelScene) -> ClosedRange<Double>? {
-        var m = 0.0, span: ClosedRange<Double>?
-        for i in line.indices {
-            if i > 0 { m += OutsideModel.distanceM(line[i - 1], line[i]) }
-            if s.holds(line[i]) { span = (span?.lowerBound ?? m)...m }
-        }
-        return span
-    }
-
-    /// Metres before the station from which it is the walk's, and after it until which it still is.
-    private static let before = 25.0, after = 12.0
-
     private func step() {
-        guard levels.scene != nil else { return }
-        var play: LevelGuide.Play?
-        if let h = here {
-            if !h.isFollowed { play = .init(step: -1 - h.step, way: h.way) } else if let way = h.way, let span = h.span {
-                let m = metres(h)
-                if m > span.lowerBound - Self.before, m < span.upperBound + Self.after || span.upperBound - span.lowerBound < 1 { play = .init(step: h.step, way: way, metres: m) }
-            } else { play = .init(step: h.step, level: h.level) }
-        }
-        hears(play == nil || here?.isFollowed != true ? nil : levels.station?.key)
-        levels.go(play, indoor: indoor, now: CACurrentMediaTime())
+        guard let s = levels.scene else { return }
+        let play = here?.play(at: at)
+        listener.listen(at: play == nil || here?.isFollowed != true ? nil : s.key, day: here?.day)
+        levels.go(play, indoor: listener.level, now: CACurrentMediaTime())
     }
 
-    /// How far along its walk they are.
-    private func metres(_ h: Here) -> Double { max(0, (kmIn.flatMap { $0.i == h.step ? $0.kmIn * 1000 : nil } ?? 0) - h.before) }
-
-    /// The phone's own sensors, while a followed walk is in the station and somebody looks at the map: which level they are sure of, twice a second.
-    private func hears(_ key: String?) {
-        // (a plan has no ways the sensors could follow)
-        let key = key.flatMap { StationLayout.isKey($0) ? nil : $0 }
-        guard key != heard else { return }
-        heard = key
-        listens?.cancel()
-        (listens, indoor) = (nil, nil)
-        guard let key else { IndoorNavigator.shared.closed(by: self); return }
-        listens = Task { [weak self, day = here?.day] in
-            guard let model = try? await Station3DLoader.shared.model(key), let me = self, let session = await IndoorNavigator.shared.opened(model, day: day, by: me) else { return }
-            var fed: (fix: Date?, heading: Double?) = (nil, nil)
-            while !Task.isCancelled {
-                guard let self else { return }
-                let l = app.location
-                if let fix = l.location, fix.timestamp != fed.fix, -fix.timestamp.timeIntervalSinceNow < 60 { fed.fix = fix.timestamp; IndoorNavigator.shared.feed(fix) }
-                if let h = l.heading, h != fed.heading { fed.heading = h; IndoorNavigator.shared.feed(heading: h, accuracy: l.headingAccuracy) }
-                if app.map.isSeen, !IndoorNavigator.shared.isResting {
-                    if let h = here, h.isFollowed, let way = h.way, h.line.count > 1 {
-                        let m = metres(h), at = LiveGeo.pointAt(h.line, LiveGeo.cumKm(h.line), km: m / 1000)
-                        await session.start(level: way.level(at: m), at: model.toLocal(at), key: "walk \(h.step)")
-                    }
-                    indoor = await session.level(now: ProcessInfo.processInfo.systemUptime, over: Self.sure)
-                    step()
-                }
-                try? await Task.sleep(for: .milliseconds(500))
-            }
+    private func listens() {
+        listener.asks.isSeen = { [weak self] in self?.app.map.isSeen == true }
+        listener.asks.start = { [weak self] in self.flatMap { $0.here?.start(at: $0.at) } }
+        listener.asks.reading = { [weak self] in
+            guard let l = self?.app.location else { return .init() }
+            return .init(fix: l.location, heading: l.heading, accuracy: l.headingAccuracy)
         }
+        listener.heard = { [weak self] in self?.step() }
     }
-    private var heard: String?
-    /// How sure the sensors have to be of a level to be asked at all.
-    private static let sure = 0.75
 
     // MARK: What is seen
 
