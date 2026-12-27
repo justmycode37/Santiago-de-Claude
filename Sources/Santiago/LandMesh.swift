@@ -46,8 +46,6 @@ nonisolated struct LandMesh: Sendable {
     var drawn: Int { Int(parts[15].first + parts[15].count) }
     /// Those of the land as it was where a cut has taken some away that is not to be missed yet (`LandCut.hasLid`): it lies over what is there now, and is no part of the surface whose height one asks for.
     var lids: Range<Int> { Int(parts[16].first + parts[16].count)..<triangles.count }
-    /// The points that are a quay's (`LandCut`), by their numbers, in order: those of its face, and the level land and water beside that. A tile without a quay has none, and nothing of them on the disk.
-    var quays: [UInt32] = []
 
     init(_ mesh: QuantizedMesh, _ key: TileKey) {
         let n = mesh.u.count, rect = LandGrid.rect(key)
@@ -120,10 +118,8 @@ nonisolated struct LandMesh: Sendable {
     ///   - parts: 17; the last, the skirt, is set here
     ///   - tubes: x and y as of the points: over them the skirt ends at their ceiling, or it would be a wall across a tunnel that goes on in the next tile
     ///   - lid: `lids`, with points of its own
-    ///   - quays: which of the surface's points are a quay's, in order
-    init(low: Float, range: Float, _ surface: [Point], _ sorted: [UInt32], parts own: [Part], tubes: [LandTube] = [], lid: (points: [Point], triangles: [UInt32]) = ([], []), quays some: [UInt32] = []) {
-        var points = surface, triangles = sorted, parts = own, lines = [[Int]](repeating: [], count: 4), quays = some
-        let isQuay = Set(some)
+    init(low: Float, range: Float, _ surface: [Point], _ sorted: [UInt32], parts own: [Part], tubes: [LandTube] = [], lid: (points: [Point], triangles: [UInt32]) = ([], [])) {
+        var points = surface, triangles = sorted, parts = own, lines = [[Int]](repeating: [], count: 4)
         surface.withUnsafeBufferPointer { p in
             var i = 0
             while i < p.count {
@@ -139,12 +135,7 @@ nonisolated struct LandMesh: Sendable {
             let line = lines[edge].sorted { edge < 2 ? points[$0].x < points[$1].x : points[$0].y < points[$1].y }
             guard line.count > 1 else { continue }
             let from = points.count
-            for i in line {
-                var p = points[i]
-                p.x |= Self.hang
-                if !isQuay.isEmpty, isQuay.contains(UInt32(i)) { quays.append(UInt32(points.count)) }
-                points.append(p)
-            }
+            for i in line { var p = points[i]; p.x |= Self.hang; points.append(p) }
             let gaps = Self.gaps(tubes, edge)
             for i in 0..<line.count - 1 {
                 let (a, b, c, d) = (UInt32(line[i]), UInt32(line[i + 1]), UInt32(from + i), UInt32(from + i + 1))
@@ -182,7 +173,7 @@ nonisolated struct LandMesh: Sendable {
         let own = UInt32(points.count)
         points += lid.points
         triangles += lid.triangles.map { $0 + own }
-        (self.low, self.range, self.points, self.triangles, self.parts, self.quays) = (low, range, points, triangles, parts, quays)
+        (self.low, self.range, self.points, self.triangles, self.parts) = (low, range, points, triangles, parts)
     }
     /// Where a tube lies under an edge of the tile: from where to where along that, and how high its ceiling is there.
     private struct Gap {
@@ -404,9 +395,9 @@ nonisolated struct LandMesh: Sendable {
         let head = blob.array(0, as: Float.self)
         parts = blob.array(1, as: Part.self)
         guard head.count == 4, parts.count == 17, head.allSatisfy(\.isFinite), (0...1e7).contains(head[2]), (0...1e8).contains(head[3]) else { return nil }
-        (low, range, points, quays) = (head[0], head[1], blob.array(2, as: Point.self), blob.array(4, as: UInt32.self))
+        (low, range, points) = (head[0], head[1], blob.array(2, as: Point.self))
         let n = points.count, count = Int(head[3])
-        // Whole triangles, the parts one after the other from the first corner on, and behind what is not drawn the skirt. (`LandCut` goes by that, and by none of the surface's points being beside the tile or one of the skirt's. It reads the points a triangle names without asking again: whoever loosens a check here lets it read beside them.)
+        // Whole triangles, the parts one after the other from the first corner on, and behind what is not drawn the skirt. (`LandCut` goes by that, and by none of the surface's points being beside the tile or one of the skirt's.)
         var at = 0
         for p in parts[..<16] {
             guard Int(p.first) == at, p.count % 3 == 0, [p.west, p.north, p.east, p.south].allSatisfy({ (0...Self.full).contains($0) }) else { return nil }
@@ -435,7 +426,6 @@ nonisolated struct LandMesh: Sendable {
         w.add(parts)
         w.add(points)
         if points.count <= Self.narrow { w.add(triangles.map { UInt16(truncatingIfNeeded: $0) }) } else { w.add(triangles) }
-        if !quays.isEmpty { w.add(quays) }
         return try w.blob()
     }
 }
@@ -613,8 +603,6 @@ nonisolated extension LandSheet {
         // (from this tile's numbers to the other's 0…1)
         let ax = rect.width / 32767 / above.rect.width, bx = (rect.west - above.rect.west) / above.rect.width, ay = rect.height / 32767 / above.rect.height, by = (rect.north - above.rect.north) / above.rect.height
         let toMetres = range / 65535
-        // (only from quay to quay: any other step, a cliff or a gallery's, has the coarser tile's light when that takes over)
-        let quays = above.blob.size(4) > 0 ? blob.array(4, as: UInt32.self) : []
         blob.read(2, as: LandMesh.Point.self) { all16 in
             guard let p = all16.baseAddress else { return }
             // The foot of a step (`LandCut`) lies on the line between the flat way and the step, on the coarser tile too, and there it was chance which of the two was found: white teeth stood in the rock behind a gallery. What counts is the step,
@@ -631,12 +619,10 @@ nonisolated extension LandSheet {
                 if isStep, steep(best) < 0.5, let t = above.find(u - down.x / long * far, w + down.y / long * far, over, small, big), steep(t) > steep(best) { best = t }
                 return best
             }
-            var i = 0, isBehind = false, next = 0
+            var i = 0, isBehind = false
             while i < points {
                 let q = p[i], x = q.x & 0x7fff, u = bx + Double(x) * ax, w = by + Double(q.y) * ay
                 var v = LandVertex(x: q.x, y: q.y, h: q.h, lean: q.lean, step: 0, leanAbove: q.lean)
-                let isQuay = next < quays.count && quays[next] == i
-                if isQuay { next += 1 }
                 if q.x >= LandMesh.hang { isBehind = true } else if isBehind {
                     // Of the skirt over a tube the lower end, which comes right after the upper one, stays at the tube's ceiling. A lid goes to the lid of the coarser tile, or to its land where that has none. (Neither says how well the two tiles fit.)
                     let isEnd = i < lidPoint && p[i - 1].x == q.x && p[i - 1].y == q.y
@@ -652,10 +638,7 @@ nonisolated extension LandSheet {
                     let step = s.height - (low + Float(q.h) * toMetres), away = step < 0 ? -step : step
                     v.step = Float16(step)
                     // (between three points: beside them it goes on without end)
-                    let to = sure(s, q, u, w)
-                    // (where the coarser tile has the same quay up to a hand beside this one, its face stays as light as it is, and the land at its edge, too: in the blend a quay had pale spots, and dark ones behind them)
-                    let isSteep = to.lean.x * to.lean.x + to.lean.y * to.lean.y > 0.25, isSame = isQuay && (q.wall == 2 ? !isSteep && away <= 0.3 : isSteep && to.wall > 1)
-                    if !isSame { v.leanAbove = Self.lean(to) }
+                    v.leanAbove = Self.lean(sure(s, q, u, w))
                     if away > steps.most { steps.most = away }
                     if x == 0 || x == 32767 || q.y == 0 || q.y == 32767, away > steps.edge { steps.edge = away }
                     if i & 3 == 0 { all.append(away) }
