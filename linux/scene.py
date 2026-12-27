@@ -22,7 +22,7 @@ def draw(p,folder,name):
         iz=o*v[0]+i*v[1]+j*v[2]; z=1/iz; b=np.stack([o*v[0],i*v[1],j*v[2]])*z; kind=int(a[t,0,3]); s=deep[y0:y1+1,x0:x1+1]; see=inside&(z<s+(0.02 if kind==2 else 0)); 
         if not see.any(): continue
         c=a[t]; n=np.cross(c[1,:3]-c[0,:3],c[2,:3]-c[0,:3]); n=n/(np.linalg.norm(n)+1e-12); n=n if n@(eye-c[0,:3])>0 else -n; light=.62+.38*max(0,n@sun); steep=abs(n[2])
-        col=np.full(z.shape,{0:205 if steep>.75 else 170,1:236 if steep>.75 else 190,2:250,3:200 if steep<.75 else 225}[kind]*light/ .95); share=np.ones(z.shape)
+        col=np.full(z.shape,{0:205 if steep>.75 else 170,1:236 if steep>.75 else 190,2:250,3:200 if steep<.75 else 225,4:215 if steep>.75 else 165}[kind]*light/ .95); share=np.ones(z.shape)
         if kind in (1,2) and (int(c[0,10])&15) in (3,4,5,6) or kind==2 and 2<(int(c[0,10])&15)<7:
             beside=np.tensordot(c[:,7],b,1); edge=np.tensordot(c[:,8],b,1); line=np.abs(np.abs(beside)-edge)<np.maximum(.06,.6*z/f*SS); col=np.where(line&(steep>.75),150,col)
         if kind==2: share=np.clip(np.tensordot(c[:,9],b,1),0,1); 

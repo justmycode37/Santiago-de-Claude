@@ -9,6 +9,7 @@ public typealias F = BinaryFloatingPoint
 @inlinable public func simd_distance<T: F>(_ a: SIMD2<T>, _ b: SIMD2<T>) -> T { simd_length(a - b) }
 @inlinable public func simd_distance<T: F>(_ a: SIMD3<T>, _ b: SIMD3<T>) -> T { simd_length(a - b) }
 @inlinable public func simd_distance_squared<T: F>(_ a: SIMD2<T>, _ b: SIMD2<T>) -> T { simd_length_squared(a - b) }
+@inlinable public func simd_distance_squared<T: F>(_ a: SIMD3<T>, _ b: SIMD3<T>) -> T { simd_length_squared(a - b) }
 @inlinable public func simd_normalize<T: F>(_ a: SIMD2<T>) -> SIMD2<T> { a / simd_length(a) }
 @inlinable public func simd_normalize<T: F>(_ a: SIMD3<T>) -> SIMD3<T> { a / simd_length(a) }
 @inlinable public func simd_cross<T: F>(_ a: SIMD2<T>, _ b: SIMD2<T>) -> SIMD3<T> { SIMD3(0, 0, a.x * b.y - a.y * b.x) }
