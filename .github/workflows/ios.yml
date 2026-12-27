@@ -29,30 +29,65 @@ env:
 
 jobs:
   logic:
-    name: Logic tests
-    if: ${{ !inputs.only || inputs.only == 'all' || inputs.only == 'logic' }}
-    runs-on: macos-26
+    name: The hang, before and after
+    if: ${{ inputs.only == 'logic' }}
+    runs-on: macos-26-intel
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
-      - name: The logic, without a simulator
+      - name: The tests
+        env: { QUIET: 4 }
         run: |
           set +e
-          ios/scripts/test-logic.sh | tee logic.txt; ok=${PIPESTATUS[0]}
-          { echo '### Logic tests'; echo '```'; cat logic.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-          cp "${TMPDIR%/}"/santiago-logic-*/test.log logic-full.txt
-          exit $ok
-      - name: Decode safety under AddressSanitizer
-        if: ${{ !cancelled() }}
-        run: |
-          set +e
-          ios/scripts/test-logic.sh --asan --filter DecodeSafetyTests | tee logic-asan.txt; ok=${PIPESTATUS[0]}
-          { echo '### Decode safety (ASan)'; echo '```'; cat logic-asan.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-          cp "${TMPDIR%/}"/santiago-logic-*/test.log logic-asan-full.txt
-          exit $ok
+          o="$GITHUB_WORKSPACE/out"; mkdir -p "$o"; sysctl hw.ncpu hw.activecpu | tee "$o/result.txt"
+          say() { echo "$(date +%H:%M:%S) $*" | tee -a "$o/result.txt"; }
+          # An Intel Mac has no Float16.
+          cp .github/Half.swift ios/Santiago/World/Model/Half.swift
+          rm ios/SantiagoTests/FlatSightTests.swift
+          sed -i '' 's/Float16/Half/g' ios/Santiago/World/Model/LandMesh.swift
+          sed -i '' 's/Float16/Float/g' ios/Santiago/Station3D/Scene/StationMaterials.swift
+          feed="$GITHUB_WORKSPACE/ios/Santiago/World/Model/TileFeed.swift"
+          # The test as it was when it hung: what holds a thread does so until it is let go, with no end of its own.
+          sed -i '' 's/while isHeld.withLock({ $0 }), .now < until { usleep(1000) }/while isHeld.withLock({ $0 }) { usleep(1000) }/; /let until = ContinuousClock.now + .seconds(60)/d' ios/SantiagoTests/WorldLoadTests.swift
+          say "$(grep -c 'while isHeld.withLock({ $0 }) { usleep(1000) }' ios/SantiagoTests/WorldLoadTests.swift) endless hold, $(grep -c 'decodePool = DecodePool.shared' "$feed") shared pool, $(grep -c 'let total = max(1, min(6, cores - 1))' "$feed") new line"
+          ios/scripts/test-logic.sh --filter '(whatIsFoundBetweenTheLanesIsLoaded|feedsTogetherLeaveAThread|decodesNeverTakeTheLastThread|decodePoolReservesFastSlotsAndBurstsAcrossCores)' | tee "$o/first.txt"
+          cd "${TMPDIR%/}"/santiago-logic-* || exit 1; cp test.log "$o/first-full.txt"
+          export SANTIAGO_RESOURCES="$GITHUB_WORKSPACE/ios/Santiago/Resources/Data"; t=whatIsFoundBetweenTheLanesIsLoaded
+          # once <name> <arguments>: 0 passed, 1 failed, 2 stood still for 2 minutes (then where its threads are)
+          once() {
+            local name=$1 n=0 p ok h; shift
+            swift test --skip-build "$@" > "$o/$name.txt" 2>&1 & p=$!
+            while kill -0 $p 2>/dev/null && [ $n -lt 120 ]; do sleep 1; n=$((n + 1)); done
+            if kill -0 $p 2>/dev/null; then
+              h=$(pgrep -f swiftpm-testing-helper | tail -1); sudo sample "$h" 2 -file "$o/$name-threads.txt" > /dev/null 2>&1; sudo chmod a+r "$o/$name-threads.txt"
+              pkill -9 -f swiftpm-testing-helper; kill -9 $p; wait $p 2>/dev/null
+              say "$name: HANGS, not done after $n s; decodes on $(sed -n '/Call graph/,/Total number/p' "$o/$name-threads.txt" | awk '/^ *[0-9]+ Thread_/ { t++; seen[t] = 0; q[t] = /cooperative/ } /LateSource.*decode/ { if (!seen[t]) { seen[t] = 1; d++ } } END { for (i in q) c += q[i]; print d + 0 " of " c + 0 " cooperative threads" }')"
+              return 2
+            fi
+            wait $p; ok=$?
+            if [ $ok = 0 ] && grep -aq "Test run with 1 test.* passed" "$o/$name.txt"; then say "$name: passed, $n s: $(grep -a 'Test run with 1 test' "$o/$name.txt")"; return 0; fi
+            say "$name: FAILED, exit $ok, $n s: $(grep -a 'recorded an issue' "$o/$name.txt" | cut -c1-300 | head -3)"; return 1
+          }
+          good=0
+          for i in $(seq 1 20); do once new-together-$i --filter $t; k=$?; [ $k = 0 ] && good=$((good + 1)); [ $k = 2 ] && break; done
+          say "NEW, both cases at once: $good of 20 passed"
+          one=0
+          for i in $(seq 1 10); do once new-one-$i --no-parallel --filter $t; k=$?; [ $k = 0 ] && one=$((one + 1)); [ $k = 2 ] && break; done
+          say "NEW, one by one: $one of 10 passed"
+          # What it was at first: the new line, but a pool for each feed.
+          sed -i '' 's/private let decodePool = DecodePool.shared/private let decodePool = { let s = DecodePool.sizing(cores: ProcessInfo.processInfo.activeProcessorCount); return DecodePool(total: s.total, maxSlow: s.maxSlow) }()/' "$feed"
+          swift build --build-tests > "$o/each-build.txt" 2>&1; say "a pool for each feed: $(grep -c 'decodePool = DecodePool.shared' "$feed") shared, built, exit $?"
+          once each-count --filter feedsTogetherLeaveAThread
+          for i in 1 2 3; do once each-together-$i --filter $t || break; done
+          once each-one-1 --no-parallel --filter $t
+          # Version 14: the old line too.
+          sed -i '' 's/let total = max(1, min(6, cores - 1))/let total = cores <= 4 ? max(2, cores) : min(6, cores - 1)/' "$feed"
+          swift build --build-tests > "$o/old-build.txt" 2>&1; say "version 14: $(grep -c 'let total = cores <= 4' "$feed") old line, built, exit $?"
+          for i in 1 2 3; do once old-one-$i --no-parallel --filter $t || break; done
+          tail -5 "$o/first.txt"; [ $good = 20 ] && [ $one = 10 ] && grep -q '^PASSED' "$o/first.txt"
       - uses: actions/upload-artifact@v4
-        if: failure()
-        with: { name: logic-log, path: logic*-full.txt, retention-days: 5 }
+        if: always()
+        with: { name: hang-proof, path: out, retention-days: 30 }
 
   app:
     name: App tests in the simulator
