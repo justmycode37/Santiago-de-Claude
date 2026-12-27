@@ -219,6 +219,46 @@ final class NowModelTests: XCTestCase {
         XCTAssertNotNil(NowOption.otherDay(try at("2027-01-17", "05:12"), now: evening))
     }
 
+    // MARK: No answer
+
+    func testAMissedAnswerIsAskedForTwiceMoreAndSaidTheSecondTime() {
+        var r = NowRetry()
+        XCTAssertFalse(r.isDue(0) || r.isFailing || r.isSaid(isOnline: false))
+        r.miss(KanteError(reason: .down), at: 100)
+        XCTAssertTrue(r.isFailing)
+        XCTAssertFalse(r.isSaid(), "one answer is easily lost")
+        XCTAssertTrue(r.isSaid(isOnline: false), "without a connection there is nothing to wait for")
+        XCTAssertFalse(r.isDue(101.9))
+        XCTAssertTrue(r.isDue(102))
+        r.miss(URLError(.timedOut), at: 103)
+        XCTAssertTrue(r.isSaid())
+        XCTAssertFalse(r.isDue(108.9))
+        XCTAssertTrue(r.isDue(109))
+        r.miss(URLError(.timedOut), at: 110)
+        XCTAssertTrue(r.isSaid())
+        XCTAssertFalse(r.isDue(1000), "from now on in the page's rhythm")
+    }
+
+    func testARefusalIsSaidAtOnceAndNotAskedAgain() {
+        for reason in [KanteError.Reason.refused, .off] {
+            var r = NowRetry()
+            r.miss(KanteError(reason: reason), at: 0)
+            XCTAssertTrue(r.isSaid())
+            XCTAssertFalse(r.isDue(100))
+        }
+    }
+
+    func testThePageWaitsForTheFirstOfThem() {
+        var a = NowRetry(), b = NowRetry()
+        XCTAssertEqual(NowRetry.pause([a, b], at: 0, most: 15), 15)
+        for t in [0.0, 3] { a.miss(URLError(.timedOut), at: t) }
+        XCTAssertEqual(NowRetry.pause([a, b], at: 4, most: 15), 5)
+        b.miss(URLError(.timedOut), at: 4)
+        XCTAssertEqual(NowRetry.pause([a, b], at: 4, most: 15), 2)
+        XCTAssertEqual(NowRetry.pause([a, b], at: 4, most: 1), 1)
+        XCTAssertGreaterThan(NowRetry.pause([a, b], at: 60, most: 15), 0, "never round and round")
+    }
+
     func testWhenItIsAskedAgain() {
         let all = [option(100, 900)]
         XCTAssertTrue(NowOption.isDue([], asked: nil, now: 0))

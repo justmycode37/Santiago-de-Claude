@@ -30,7 +30,7 @@ nonisolated enum NowShown: Equatable, Sendable {
 
     /// - Parameters:
     ///   - asked: when the answer came, and `from` where it was asked; nil before the first
-    ///   - failed: the last try had no answer
+    ///   - failed: it is said that the last tries had no answer (`NowRetry`)
     ///   - here: where you are, when that is known well enough (`LocationService.goodFix`)
     ///   - place: what is known of it else
     ///   - isPrecise: "Precise Location" is on; without it an exact place will not come back

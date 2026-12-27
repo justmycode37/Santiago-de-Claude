@@ -11,13 +11,17 @@ final class NowStoreTests: XCTestCase {
         var asked: [Kante_V1_PlanRequest] { get { lock.withLock { _asked } } set { lock.withLock { _asked = newValue } } }
         var plan: (Kante_V1_PlanRequest) throws -> [Kante_V1_Journey] = { _ in [Fx.direct("a", dep: 10), Fx.direct("b", dep: 40)] }
         var now = Date(kante: Fx.noon), isOnline = true
+        /// Instead of an answer.
+        var failure: (any Error)?
         /// Holds back the answers to what is asked from now on.
         var gate: Gate?
         var engine: JourneyEngine {
             JourneyEngine(known: { nil }, ready: { nil }, plan: { r in
                 self.lock.withLock { self._asked.append(r) }
                 let journeys = (try? self.plan(r)) ?? []
+                let failure = self.failure
                 await self.gate?.wait()
+                if let failure { throw failure }
                 return .with { a in a.journeys = journeys }
             }, walk: { _ in throw KanteError(reason: .down) }, trip: { _ in throw KanteError(reason: .down) },
             saveShare: { _ in throw KanteError(reason: .down) }, share: { _ in throw KanteError(reason: .down) })
@@ -45,7 +49,7 @@ final class NowStoreTests: XCTestCase {
     private func newStore(looked: @escaping () -> Void = {}) -> NowStore {
         let answers = answers
         return NowStore(app: app, search: search, engine: answers.engine, shelter: .empty, defaults: defaults,
-                        savedJourneys: SavedJourneyStore(defaults: defaults), now: { answers.now }, online: { looked(); return answers.isOnline })
+                        savedJourneys: SavedJourneyStore(defaults: defaults), now: { answers.now }, secs: { answers.now.timeIntervalSince1970 }, online: { looked(); return answers.isOnline })
     }
     private func pass(_ minutes: Double) { answers.now += minutes * 60 }
     private func next(_ s: NowStore, _ i: Int = 0) -> NowOption? { NowOption.next(s.cards[i].options, now: answers.now.timeIntervalSince1970) }
@@ -166,6 +170,58 @@ final class NowStoreTests: XCTestCase {
         search.saved.remove(try XCTUnwrap(search.saved.get(.home)).id)
         s.update()
         XCTAssertEqual(NowKept.read(defaults).answers.keys.sorted(), ["work"])
+    }
+
+    // MARK: No answer
+
+    /// One lost answer: the page waits on and asks again after 2 s, then after 6 s. It is said at the second failure.
+    func testALostAnswerIsAskedForAgainBeforeItIsSaid() async {
+        let s = newStore(), t = { self.answers.now.timeIntervalSince1970 }
+        s.update()
+        answers.failure = KanteError(reason: .down)
+        await s.refresh()
+        XCTAssertEqual(s.shown(s.cards[0], now: t()), .searching)
+        await s.refresh()
+        XCTAssertEqual(answers.asked.count, 2, "not at once")
+        answers.now += 2
+        await s.refresh()
+        XCTAssertEqual(answers.asked.count, 4)
+        XCTAssertEqual(s.shown(s.cards[0], now: t()), .failed)
+        answers.now += 5
+        await s.refresh()
+        XCTAssertEqual(answers.asked.count, 4)
+        answers.now += 1
+        answers.failure = nil
+        await s.refresh()
+        XCTAssertEqual(answers.asked.count, 6)
+        XCTAssertNotNil(next(s))
+        guard case .option(_, note: nil, _) = s.shown(s.cards[0], now: t()) else { return XCTFail("nothing is said of it") }
+    }
+
+    /// With an answer from before: its age is not said for one lost one.
+    func testALostAnswerSaysNothingOfTheOneBefore() async {
+        let s = newStore()
+        s.update()
+        await s.refresh()
+        answers.failure = KanteError(reason: .down)
+        pass(1.5)
+        for why in [nil, NowShown.Note.Why.failed] {
+            await s.refresh()
+            guard case .option(_, let note, _) = s.shown(s.cards[0], now: answers.now.timeIntervalSince1970) else { return XCTFail("it stays") }
+            XCTAssertEqual(note?.why, why)
+            answers.now += 2
+        }
+    }
+
+    func testARefusalIsSaidAtOnce() async {
+        let s = newStore()
+        s.update()
+        answers.failure = KanteError(reason: .off) // (what it refuses is no failure: there is no way)
+        await s.refresh()
+        XCTAssertEqual(s.shown(s.cards[0], now: answers.now.timeIntervalSince1970), .failed)
+        answers.now += 10
+        await s.refresh()
+        XCTAssertEqual(answers.asked.count, 2)
     }
 
     func testTheNextOneWhenTheFirstHasGone() async {
