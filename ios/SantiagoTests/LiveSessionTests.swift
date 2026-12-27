@@ -933,7 +933,9 @@ final class LiveSessionTests: XCTestCase {
         app.to = AppPlace(id: "o", name: "Olten", coordinate: .init(latitude: 47.35, longitude: 7.9), kind: .address)
         let t = try XCTUnwrap(tracking.trip)
         XCTAssertNil(app.journeys.journey(id: t.journey.id))
-        XCTAssertEqual(app.journeys.keepable(t, of: tracking.own).to.title, "Zug")
+        let own = try XCTUnwrap(tracking.own), shared = app.journeys.keepable(t, of: own)
+        XCTAssertEqual(shared.to, own.to, "the place itself, not only its name")
+        XCTAssertEqual(shared.from, own.from)
         let link = await app.journeys.share(t, of: tracking.own)
         XCTAssertEqual(link?.text.contains("Zug"), true, "without the engine a long one")
     }
