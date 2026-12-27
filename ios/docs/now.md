@@ -72,8 +72,9 @@ switched on for good. Without it the place is asked for at most every five minut
 ## Privacy
 
 The plan requests carry the exact position and the places of the cards; Settings › Privacy says so, with how often; the last way home sends your position and Home, and has its own line there. The last answers are kept on the device
-(`NowKept`, `santiago.now.v1`) until their last connection has gone, twelve hours at most: looked at whenever they are written, and the connections also at each start. One with times that are none is not read. Clearing the search history or switching off "Remember searches" deletes
-them. "Remove" on a card removes every history entry of that place, and its pin; where only the pin kept it here, the pin alone. Pinned places stay on the device until then (Settings › Privacy says so).
+(`NowKept`, `santiago.now.v1`) until their last connection has gone, twelve hours at most, with where you were to about 10 m: looked at whenever they are written, at each start and as the app comes back. One with times that are none is not read. Clearing the search history or switching off "Remember searches" deletes
+them.
+The departures from here are kept as well (`NearbyKept`, `santiago.nearby.v1`: the next 48 of each stop that answered the last time, not where you were; one that has none by then, or that the engine does not know any more, is not in it), but only while "Remember searches" is on, and written as the page is left and at most every five minutes while it is on show; those of more than twelve hours ago go as the app is opened. Without the permission to know where you are both go. Settings › Privacy says all of this (`PrivacyScreen`): what changes here changes there. "Remove" on a card removes every history entry of that place, and its pin; where only the pin kept it here, the pin alone. Pinned places stay on the device until then (Settings › Privacy says so).
 
 ## First day, no position
 
@@ -86,6 +87,9 @@ Without Home and Work one quiet row offers them; with one of them, the other, un
 of each line and direction, four a stop, each until half a minute after it has left. A board older than a minute, or one that could not be renewed, is shown with
 its time and without the live dot until a fresh one is there, and without a network with "No connection". Once the network is back it asks at once; a stop
 that had no answer at all has a "Try again".
+
+**In the app's first picture** are the cards and departures of the last time (`NowHome`, made with the app; `NowStore.showKept`, `NearbyDepartures.showKept`), always with the time they are of and never with the live dot. Until it is known where you are the
+departures stand under "Departures" instead of "From here" and do not say how far away the stops are; once none of the stops is within a kilometre of you, or you are nowhere to be found, they go.
 
 ## Standing still
 

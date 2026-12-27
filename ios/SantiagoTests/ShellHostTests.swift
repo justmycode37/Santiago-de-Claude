@@ -148,10 +148,11 @@ final class ShellHostTests: XCTestCase {
         let app = AppModel(), was = app.map.style
         defer { app.map.style = was }
         app.page = .explore
-        app.photoTop.page = true
-        XCTAssertEqual([false, true].map(app.isTopDark), [true, true])
+        XCTAssertEqual([false, true].map(app.isTopDark), [true, true], "white from the first frame, before Explore says so itself")
         app.photoTop.page = false
         XCTAssertEqual([false, true].map(app.isTopDark), [false, false])
+        app.photoTop.page = true
+        XCTAssertEqual([false, true].map(app.isTopDark), [true, true])
         app.page = .map
         app.map.style = .satellite
         XCTAssertEqual([false, true].map(app.isTopDark), [true, false])
@@ -171,10 +172,11 @@ final class ShellHostTests: XCTestCase {
 
     /// Now's kept connections tell where you went: they go when the search history is switched off, whichever screen does it.
     func testSwitchingTheHistoryOffForgetsNowsConnections() async throws {
-        let app = AppModel(), search = SearchStore(), wasOn = app.settings.settings.searchHistory, was = UserDefaults.standard.data(forKey: NowKept.key)
+        let app = AppModel(), search = SearchStore(), wasOn = app.settings.settings.searchHistory, was = UserDefaults.standard.data(forKey: NowKept.key), wasNearby = UserDefaults.standard.data(forKey: NearbyKept.key)
         defer {
             app.settings.settings.searchHistory = wasOn
             UserDefaults.standard.set(was, forKey: NowKept.key)
+            UserDefaults.standard.set(wasNearby, forKey: NearbyKept.key)
         }
         let window = UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first))
         app.settings.settings.searchHistory = true
@@ -183,10 +185,12 @@ final class ShellHostTests: XCTestCase {
         defer { window.isHidden = true }
         try await Task.sleep(for: .milliseconds(200)) // (SwiftUI has seen it)
         UserDefaults.standard.set(Data("{}".utf8), forKey: NowKept.key)
+        UserDefaults.standard.set(Data("{}".utf8), forKey: NearbyKept.key)
         search.flash("Removed", undo: {})
         app.settings.settings.searchHistory = false
         for _ in 0..<500 where search.notice != nil { try await Task.sleep(for: .milliseconds(20)) }
         XCTAssertNil(UserDefaults.standard.data(forKey: NowKept.key))
+        XCTAssertNil(UserDefaults.standard.data(forKey: NearbyKept.key))
         XCTAssertNil(search.notice)
     }
 
@@ -498,6 +502,91 @@ final class ShellHostTests: XCTestCase {
         XCTAssertTrue(app.showsStrip(isUnderWay: true))
         app.searching = true
         XCTAssertTrue(app.showsStrip(isUnderWay: false), "it is the field of the search")
+    }
+
+    /// The menu's views are made as it is first opened, by a tap or a finger.
+    func testTheMenuIsMadeOnceItIsWanted() {
+        let byTap = MenuState(), byFinger = MenuState()
+        XCTAssertFalse(byTap.isActive || byFinger.isActive)
+        byTap.open()
+        XCTAssertTrue(byTap.isActive && byTap.isOpen)
+        byFinger.fingerDown()
+        XCTAssertTrue(byFinger.isActive && !byFinger.isOpen)
+    }
+
+    /// Now is the app's first picture alone; the map and Explore are made as soon as something wants them, and stay.
+    func testAPageIsMadeAsItIsOpenedAndStays() async throws {
+        let app = AppModel(kante: KanteClient(baseURL: nil)), live = LiveServices(app: app), search = SearchStore()
+        XCTAssertTrue(app.map.isAway && app.map.isCovered, "nobody sees a map that is not there")
+        // (who followed the traveller before there is a map finds them on it)
+        app.map.located(CLLocationCoordinate2D(latitude: 47.3779, longitude: 8.5403))
+        XCTAssertEqual(app.map.start.center.latitude, 47.3779, accuracy: 1e-6)
+        let window = UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first))
+        window.rootViewController = UIHostingController(rootView: RootView().environment(app).environment(app.settings).environment(app.location)
+            .environment(search).environment(app.journeys).outdoorStores(app).addonStores(app).liveStores(live))
+        window.isHidden = false
+        defer { window.isHidden = true }
+        window.layoutIfNeeded()
+        func map() -> MapCanvasView? {
+            func find(_ v: UIView) -> MapCanvasView? { v as? MapCanvasView ?? v.subviews.lazy.compactMap(find).first }
+            return find(window)
+        }
+        XCTAssertNil(map())
+        app.show(.map)
+        for _ in 0..<250 where map() == nil { try await Task.sleep(for: .milliseconds(20)) }
+        let made = try XCTUnwrap(map())
+        for _ in 0..<250 where app.map.isAway || app.map.isCovered { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertTrue(app.map.isSeen)
+        app.show(.now)
+        for _ in 0..<250 where !app.map.isAway { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertTrue(map() === made && app.map.isCovered)
+    }
+
+    private func shell(_ app: AppModel) throws -> UIWindow {
+        let window = UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first))
+        window.rootViewController = UIHostingController(rootView: RootView().environment(app).environment(app.settings).environment(app.location)
+            .environment(SearchStore()).environment(app.journeys).outdoorStores(app).addonStores(app).liveStores(LiveServices(app: app)).environment(\.scenePhase, .active))
+        window.isHidden = false
+        window.layoutIfNeeded()
+        return window
+    }
+
+    /// Whoever has the app open on Now has the map made behind it, and then Explore, without looking at either of them.
+    func testTheMapAndExploreAreMadeBehindNow() async throws {
+        let app = AppModel(kante: KanteClient(baseURL: nil)), window = try shell(app)
+        defer { window.isHidden = true }
+        func hasMap(_ v: UIView) -> Bool { v is MapCanvasView || v.subviews.contains(where: hasMap) }
+        func stacks(_ c: UIViewController?) -> Int { c.map { ($0 is UINavigationController ? 1 : 0) + $0.children.map(stacks).reduce(0, +) } ?? 0 }
+        // (Now and Explore have a navigation each; the map's is in a sheet, which is there only on the map)
+        XCTAssertTrue(!hasMap(window) && stacks(window.rootViewController) == 1, "the first picture is Now's alone")
+        for _ in 0..<1000 where !hasMap(window) { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertTrue(hasMap(window))
+        for _ in 0..<1500 where stacks(window.rootViewController) < 2 { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(stacks(window.rootViewController), 2)
+        XCTAssertTrue(app.page == .now && app.map.isAway && !app.map.wasLookedAt)
+    }
+
+    /// Something was opened on Explore before there is an Explore: it is there as it is made.
+    func testWhatIsOpenedOnExploreIsThereAsItIsMade() async throws {
+        VoiceOverTree.read(true)
+        defer { VoiceOverTree.read(false) }
+        let app = AppModel(kante: KanteClient(baseURL: nil)), window = try shell(app)
+        defer { window.isHidden = true }
+        app.show(.explore)
+        app.open(.addons)
+        var found: Set<VoiceOverTree.Part> = []
+        for _ in 0..<100 where found != [.opened] {
+            try await Task.sleep(for: .milliseconds(100))
+            found = VoiceOverTree.parts(in: window)
+        }
+        XCTAssertEqual(found, [.opened])
+        XCTAssertEqual(app.paths[.explore], [.addons])
+        app.paths[.explore] = []
+        for _ in 0..<100 where found != [.explore] {
+            try await Task.sleep(for: .milliseconds(100))
+            found = VoiceOverTree.parts(in: window)
+        }
+        XCTAssertEqual(found, [.explore], "and Explore itself below it")
     }
 
     /// VoiceOver finds the page in front, and the menu only while it is open.
