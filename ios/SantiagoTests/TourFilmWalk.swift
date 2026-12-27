@@ -21,6 +21,8 @@ struct FilmWalk: Decodable {
     var sign: [Double]
     /// From so many metres along to so many all that stands there fades away.
     var fades: [Double]?
+    /// Landmarks that are left out because they would stand between the camera and the way.
+    var without: [String]?
     /// The router's way as one walks it, in the middle of hall and passage and not along their walls: `[along, right, level]`, softly bent from one to the next.
     var way: [[Double]]?
 
@@ -298,14 +300,23 @@ nonisolated struct FilmAxis: Sendable {
         }
         // (as far from each other as in the app, but the same all along the shot: they do not wander)
         let period = Self.period, each = Self.period * 8
-        for s in stride(from: 0, through: whole, by: period) { add(s, 0, 4.2) }
+        func soft(_ x: Double, _ from: Double, _ to: Double) -> Double { let u = min(1, max(0, (x - from) / (to - from))); return u * u * (3 - 2 * u) }
+        /// Points between two places that are so many metres from each other there.
+        func apart(_ s: Double, _ metres: Double) -> Double {
+            guard let p = see(place(s)), let a = see(place(s - 2)), let b = see(place(s + 2)) else { return 0 }
+            return (simd_distance(a.at, p.at) + simd_distance(p.at, b.at)) / 4 * metres / point
+        }
+        // (dots stay dots: far off only each second, fourth or eighth is left, before they run together into a line)
+        for (i, s) in stride(from: 0, through: whole, by: period).enumerated() {
+            let many = i % 2 == 1 ? 1.0 : i % 4 == 2 ? 2 : i % 8 == 4 ? 4 : 8, wide = 2 * 4.2 * min(1.25, max(0.55, middle / (see(place(s))?.away ?? middle)))
+            let strong = soft(apart(s, period) * many / wide, 1.25, 1.5)
+            if strong > 0.02 { add(s, 0, 4.2, strong: strong) }
+        }
         // (an arrow at each eighth dot, further off at each sixteenth or thirty-second: in the picture they are about as far from each other everywhere, and none wanders)
         let mine = see(place(here))?.at
         for (i, s) in stride(from: each * 0.75, through: whole - 1, by: each).enumerated() {
-            guard let p = see(place(s)), let a = see(place(s - 4)), let b = see(place(s + 4)) else { continue }
-            let apart = (simd_distance(a.at, p.at) + simd_distance(p.at, b.at)) / 8 * each / point * (i % 2 == 1 ? 1 : i % 4 == 2 ? 2 : 4)
-            func soft(_ x: Double, _ from: Double, _ to: Double) -> Double { let u = min(1, max(0, (x - from) / (to - from))); return u * u * (3 - 2 * u) }
-            let strong = soft(apart, 34, 44) * soft(mine.map { simd_distance($0, p.at) / point } ?? 99, 20, 28)
+            guard let p = see(place(s)) else { continue }
+            let strong = soft(apart(s, each) * (i % 2 == 1 ? 1 : i % 4 == 2 ? 2 : 4), 34, 44) * soft(mine.map { simd_distance($0, p.at) / point } ?? 99, 20, 28)
             if strong > 0.02 { add(s, 1, 8, toward(s, 0.6), strong: strong) }
         }
         add(here, 2, 48, toward(here, 2.5))
