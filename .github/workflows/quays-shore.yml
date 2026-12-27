@@ -21,7 +21,7 @@ jobs:
       - run: apt-get update -qq && apt-get install -yqq zlib1g-dev python3 >/dev/null; python3 prepare.py
       - run: set -o pipefail; swift build --build-tests 2>&1 | grep -E "error|Build|Compiling" | grep -v "^\[" | sort -u | tail -40
       - run: |
-          set -o pipefail; swift test --skip-build --filter '${{ matrix.part }}' 2>&1 | sed -E 's/LandMesh\(low: .*$/MESH/' | cut -c1-420 | grep -aE "✘|↳|✔ Test [a-z]|Test run|error" | tail -120
+          set -o pipefail; swift test --skip-build --filter '${{ matrix.part }}' 2>&1 | sed -E 's/LandMesh\(low: .*$/MESH/' | cut -c1-420 | grep -aE "SPOT|✘|↳|✔ Test [a-z]|Test run|error" | tail -120
   before:
     runs-on: ubuntu-latest
     container: swift:6.2-noble
@@ -30,4 +30,4 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
-      - run: apt-get update -qq && apt-get install -yqq zlib1g-dev python3 curl >/dev/null; curl -fsSo ios/Santiago/World/Model/LandMesh.swift https://raw.githubusercontent.com/${{ github.repository }}/8cb0dfa9da6d28c4e1365590deccfaa8f32d27b3/ios/Santiago/World/Model/LandMesh.swift && cd linux-tunnels && python3 prepare.py && swift build --build-tests 2>&1 | grep -E "error:" | head; swift test --skip-build --filter 'ShoreTests/theBlend' 2>&1 | cut -c1-420 | grep -aE "✘|↳|Test run" | tail -20
+      - run: apt-get update -qq && apt-get install -yqq zlib1g-dev python3 curl >/dev/null; curl -fsSo ios/Santiago/World/Model/LandMesh.swift https://raw.githubusercontent.com/${{ github.repository }}/8cb0dfa9da6d28c4e1365590deccfaa8f32d27b3/ios/Santiago/World/Model/LandMesh.swift && cd linux-tunnels && python3 prepare.py && (swift build --build-tests > /tmp/b 2>&1 || grep "error:" /tmp/b | head); (swift test --skip-build --filter 'ShoreTests/theBlend' 2>&1 || true) | cut -c1-420 | grep -aE "SPOT|✘|↳|Test run" | tail -20

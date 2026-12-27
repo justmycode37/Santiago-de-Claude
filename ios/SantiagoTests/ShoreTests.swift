@@ -225,6 +225,7 @@ import Testing
         }
         #expect(faces > 50 && flat > 200)
         #expect(pale.isEmpty)
+        for i in dark.prefix(12) + pale.prefix(6) { let q = mesh.points[i], r = LandGrid.rect(child), m = SIMD2(r.west + Double(q.x) / 32767 * r.width - Self.frame.x, Self.frame.y - r.north - Double(q.y) / 32767 * r.height) / Self.frame.metre, p = Self.square(m), s = above.spot(mercator: p.x, p.y); print("SPOT", m, "own", Self.away(m, fine), "coarse", Self.away(m, coarse), "h", Double(mesh.low) + Double(q.h) / 65535 * Double(mesh.range), "to", out[i].leanAbove, out[i].step, "wall", s?.wall ?? -1, s?.lean ?? .zero, s?.height ?? 0) }
         #expect(dark.isEmpty)
     }
 
