@@ -1,0 +1,54 @@
+/Users/runner/work/Santiago-de-Claude/Santiago-de-Claude/ios/Santiago/World/Ground/GroundASTC.swift:49:43: warning: reference to captured var 'supported' in concurrently-executing code; this is an error in the Swift 6 language mode [#SendableClosureCaptures]
+ 47 |             supported = device.makeTexture(descriptor: d) != nil
+ 48 |         }
+ 49 |         supportCache.withLock { $0[key] = supported }
+    |                                           `- warning: reference to captured var 'supported' in concurrently-executing code; this is an error in the Swift 6 language mode [#SendableClosureCaptures]
+ 50 |         return supported
+ 51 |     }
+
+/Users/runner/work/Santiago-de-Claude/Santiago-de-Claude/ios/Santiago/World/Ground/GroundASTC.swift:93:34: warning: main actor-isolated property 'scratch' can not be referenced from a nonisolated autoclosure
+ 53 |     private let pipeline: any MTLComputePipelineState
+ 54 |     /// Reusable `528×528` 4-mip BGRA8 texture for GPU mipmap generation + ASTC encoding of freshly drawn cold pages (1.48 MB).
+ 55 |     let scratch: any MTLTexture
+    |         `- note: property declared here
+ 56 | 
+ 57 |     private init(pipeline: any MTLComputePipelineState, scratch: any MTLTexture) {
+    :
+ 91 |         enc.label = "GroundASTCEncode"
+ 92 |         enc.setComputePipelineState(pipeline)
+ 93 |         enc.setTexture(source ?? scratch, index: 0)
+    |                                  `- warning: main actor-isolated property 'scratch' can not be referenced from a nonisolated autoclosure
+ 94 |         for m in Self.mips {
+ 95 |             var p = Params(width: UInt32(m.width), height: UInt32(m.height), blocksX: UInt32(m.blocksX), mipLevel: UInt32(m.level))
+
+/Users/runner/work/Santiago-de-Claude/Santiago-de-Claude/ios/Santiago/World/Ground/GroundASTC.swift:127:37: warning: main actor-isolated property 'scratch' can not be referenced from a nonisolated context
+ 53 |     private let pipeline: any MTLComputePipelineState
+ 54 |     /// Reusable `528×528` 4-mip BGRA8 texture for GPU mipmap generation + ASTC encoding of freshly drawn cold pages (1.48 MB).
+ 55 |     let scratch: any MTLTexture
+    |         `- note: property declared here
+ 56 | 
+ 57 |     private init(pipeline: any MTLComputePipelineState, scratch: any MTLTexture) {
+    :
+125 |             blit1.copy(from: box.raw, sourceOffset: 0, sourceBytesPerRow: n * 4, sourceBytesPerImage: n * n * 4,
+126 |                        sourceSize: MTLSize(width: n, height: n, depth: 1),
+127 |                        to: box.astc.scratch, destinationSlice: 0, destinationLevel: 0, destinationOrigin: MTLOrigin(x: 0, y: 0, z: 0))
+    |                                     `- warning: main actor-isolated property 'scratch' can not be referenced from a nonisolated context
+128 |             blit1.generateMipmaps(for: box.astc.scratch)
+129 |             blit1.endEncoding()
+
+/Users/runner/work/Santiago-de-Claude/Santiago-de-Claude/ios/Santiago/World/Ground/GroundASTC.swift:128:49: warning: main actor-isolated property 'scratch' can not be referenced from a nonisolated context
+ 53 |     private let pipeline: any MTLComputePipelineState
+ 54 |     /// Reusable `528×528` 4-mip BGRA8 texture for GPU mipmap generation + ASTC encoding of freshly drawn cold pages (1.48 MB).
+ 55 |     let scratch: any MTLTexture
+    |         `- note: property declared here
+ 56 | 
+ 57 |     private init(pipeline: any MTLComputePipelineState, scratch: any MTLTexture) {
+    :
+126 |                        sourceSize: MTLSize(width: n, height: n, depth: 1),
+127 |                        to: box.astc.scratch, destinationSlice: 0, destinationLevel: 0, destinationOrigin: MTLOrigin(x: 0, y: 0, z: 0))
+128 |             blit1.generateMipmaps(for: box.astc.scratch)
+    |                                                 `- warning: main actor-isolated property 'scratch' can not be referenced from a nonisolated context
+129 |             blit1.endEncoding()
+130 |             box.astc.encode(into: box.encoded, commands: cmd)
+
+[#SendableClosureCaptures]: <https://docs.swift.org/compiler/documentation/diagnostics/sendable-closure-captures>
