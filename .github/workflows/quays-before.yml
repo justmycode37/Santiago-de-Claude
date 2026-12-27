@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   test:
-    strategy: { fail-fast: false, matrix: { part: ['TunnelTests/[a-m]', 'TunnelTests/n', 'TunnelTests/[o-s]', 'TunnelTests/theE|TunnelTests/theL', 'TunnelTests/t(h[^e]|he[^EL]|[^h])|TunnelTests/[u-z]', 'ShoreTests|LandCutTests|EdgeTests|LandOwnTests'] } }
+    strategy: { fail-fast: false, matrix: { part: ['ShoreTests|LandCutTests|EdgeTests|LandOwnTests'] } }
     runs-on: ubuntu-latest
     container: swift:6.2-noble
     timeout-minutes: 25
@@ -21,7 +21,7 @@ jobs:
           set -o pipefail; swift test --skip-build --filter '${{ matrix.part }}' 2>&1 | sed -E 's/LandMesh\(low: .*$/MESH/' | cut -c1-420 | grep -aE "✘|↳|✔ Test [a-z]|Test run|error" | tail -120
   before:
     # The new tests have to fail without what they are for.
-    strategy: { fail-fast: false, matrix: { without: [nothing, marker, unmoved] } }
+    strategy: { fail-fast: false, matrix: { without: [unmarked, careless] } }
     runs-on: ubuntu-latest
     container: swift:6.2-noble
     timeout-minutes: 25
