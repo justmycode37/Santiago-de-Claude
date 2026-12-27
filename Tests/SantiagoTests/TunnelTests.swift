@@ -177,8 +177,8 @@ struct TunnelTests {
     /// Where the land before a mouth is open for some metres only, before the next way over it, its floor is still the road's: as high as swisstopo's land is there, right before the front.
     @Test func theFloorIsTheRoadsWhereTheLandIsOpenForSomeMetresOnly() throws {
         let f = try #require(Self.whole).file
-        // (the first eight lay too high before, the four after them too low)
-        for (lat, lon, land) in [(46.23261, 7.36963, 486.74), (45.92376, 8.98052, 274.2), (47.39094, 8.17238, 402.85), (47.40263, 8.60158, 427.07), (46.17726, 7.80151, 1123.1), (47.47019, 8.51023, 426.49), (47.57081, 7.58772, 252.69), (47.56266, 7.61166, 255.5),
+        // (the first seven lay too high before, the four after them too low)
+        for (lat, lon, land) in [(46.23261, 7.36963, 486.74), (45.92376, 8.98052, 274.2), (47.39094, 8.17238, 402.85), (47.40263, 8.60158, 427.07), (46.17726, 7.80151, 1123.1), (47.47019, 8.51023, 426.49), (47.57081, 7.58772, 252.69),
                                  (46.84303, 9.58734, 1078.27), (46.97413, 9.60951, 572.88), (46.65272, 10.0385, 1610.41), (46.70278, 9.74352, 1278.98)] {
             let near = try Self.front(lat, lon)
             #expect(near.away < 2 && abs(near.sea - land) < 0.4, "\(lat), \(lon): \(near), the land \(land)")
@@ -194,8 +194,7 @@ struct TunnelTests {
     @Test func whereTheLandIsOpenBetweenTwoWaysOverARoadEachIsAnUnderpassOfItsOwn() throws {
         let f = try #require(Self.whole).file
         // The two mouths that face each other over the open piece, or the two of a passage that had none.
-        for (a, b, apart) in [((47.24982, 8.59530), (47.24986, 8.59530), 4.0), ((46.31966, 7.98647), (46.31962, 7.98647), 4), ((46.60819, 7.66928), (46.60817, 7.66933), 4), ((46.84593, 9.49491), (46.84585, 9.49494), 9), ((47.50824, 8.93120), (47.50805, 8.93091), 30),
-                              ((47.37254, 8.08387), (47.37224, 8.08403), 35), ((45.835025, 9.023528), (45.835046, 9.023523), 2.4)] {
+        for (a, b, apart) in [((47.24982, 8.59530), (47.24986, 8.59530), 4.0), ((46.31966, 7.98647), (46.31962, 7.98647), 4), ((46.60819, 7.66928), (46.60817, 7.66933), 4), ((46.84593, 9.49491), (46.84585, 9.49494), 9), ((47.37254, 8.08387), (47.37224, 8.08403), 35)] {
             let some = [a, b].map { p in
                 let at = LocalFrame(CLLocationCoordinate2D(latitude: p.0, longitude: p.1))
                 return f.fronts.filter { simd_length(at.metres($0.place)) < 2 && f.holes[$0.holes].contains { $0.isUnderpass } }.min { simd_length(at.metres($0.place)) < simd_length(at.metres($1.place)) }
@@ -297,6 +296,11 @@ struct TunnelTests {
             } } }
         }
         #expect(close.isEmpty, "\(close)")
+        // Such joints, where fronts stood before: the way goes through under them.
+        for (lat, lon) in [(47.50824, 8.93122), (47.58132, 7.60365), (47.56312, 7.61291), (46.02968, 8.92916), (45.83504, 9.02353), (47.39806, 8.6289), (47.56265, 7.61164)] {
+            let at = LocalFrame(CLLocationCoordinate2D(latitude: lat, longitude: lon))
+            #expect(!f.fronts.contains { simd_length(at.metres($0.place)) < 5 }, "\(lat), \(lon)")
+        }
     }
 
     /// A wall beside the way in ends where that does: where it comes out across another way, the bank on that one's far side is no wall of it. At Luzern's Brünigweg one stood across the foot of the stairs.
@@ -429,6 +433,7 @@ struct TunnelTests {
         guard holes.allSatisfy({ !$0.isThrough }), which == 0 || min(x, y, 1 - x, 1 - y) > 0.15 else { return .infinity }
         switch which {
         case 9: return 0
+        case 7: return simd_length(LocalFrame(CLLocationCoordinate2D(latitude: 46.16079175, longitude: 8.984788)).metres(f.place))
         case 0: return simd_length(LocalFrame(CLLocationCoordinate2D(latitude: 46.6628, longitude: 8.5888)).metres(f.place))
         case 1: return holes.count == 1 && one.deep < 1.05 ? -abs(TunnelMouth(file, f, one)?.lean ?? 0) : 9
         case 2: return one.deep < 30 ? -one.deep : 9
@@ -569,21 +574,21 @@ struct TunnelTests {
     }
 
     /// The land before a front may lie lower than its floor: one saw the sky below that, in a thin line along the foot of the opening. From wherever one looks at the foot, there is something.
-    @Test(arguments: 0..<7, [0.1, 0.5, 1.2, 1.55]) func nothingIsOpenBelowTheFloor(which: Int, lower: Double) throws {
+    @Test(arguments: 0..<8, [0.1, 0.5, 1.2, 1.55]) func nothingIsOpenBelowTheFloor(which: Int, lower: Double) throws {
         let index = try #require(Self.whole), file = index.file, all = file.fronts.map { Self.number(which, file, $0) }
         let n = all.indices.min { all[$0] < all[$1] }!, f = file.fronts[n], b = try built(index, n, lower: lower), whole = b.land + b.front
         for h in file.holes[f.holes] {
             let m = try #require(TunnelMouth(file, f, h)), z = m.line[0].z
             // (thousands of looks end at the same few triangles: those another one ended at are asked first, and all of them only for a look that none of those stops)
-            var open = 0, asked = 0, known: [[SIMD3<Double>]] = []
+            var open: [String] = [], asked = 0, known: [[SIMD3<Double>]] = []
             // (the camera looks down by 11° at least; and from the side, too)
             for t in stride(from: -0.98, through: 0.98, by: 0.07) { for down in [0.2, 0.35, 0.6, 1.0] { for below in [-0.05, 0.02, 0.1, 0.25, 0.45, 0.8, 1.15, 1.4, 1.52] where below < lower + 0.06 { for side in [-1.0, -0.5, 0, 0.5, 1] {
                 let foot = SIMD3(m.middle + t * m.half, 0, z - below), way = SIMD3(side, 1, -down * (1 + side * side).squareRoot())
                 asked += 1
                 guard hit(foot - way * 12, foot + way * 12, known) == nil else { continue }
-                if let end = first(foot - way * 12, foot + way * 12, whole) { known.append(whole[end.which]) } else { open += 1 }
+                if let end = first(foot - way * 12, foot + way * 12, whole) { known.append(whole[end.which]) } else { open.append("\(t), \(down), \(below), \(side)") }
             } } } }
-            #expect(open == 0, "\(which), \(lower) m lower, \(f.place): \(open) of \(asked) looks go through")
+            #expect(open.isEmpty, "\(which), \(lower) m lower, \(f.place): \(open.count) of \(asked) looks go through, as \(open.first ?? "")")
         }
         // And the floor goes down there over the whole width of each opening.
         for h in file.holes[f.holes] {
