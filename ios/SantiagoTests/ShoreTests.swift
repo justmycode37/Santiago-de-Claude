@@ -205,6 +205,32 @@ import Testing
         #expect(seen > 1000)
     }
 
+    /// The triangles of a tile seen from far away are longer than the strip that is put right: what lies behind it, before it and beyond its ends stays all the same (houses and bridges stand there), and two tiles agree.
+    @Test func aCoarseTileKeepsWhatIsNotTheQuays() throws {
+        let k = LandGrid.key(15, CLLocationCoordinate2D(latitude: 47.3664, longitude: 8.5413)), p = [SIMD2(60.0, 3), SIMD2(12, 1), SIMD2(9, -14), SIMD2(-60, -12)]
+        // (a bank that rises for some twenty metres, and a hill of a mole before it)
+        func land(_ m: SIMD2<Double>) -> Double { 406 + max(0, min(8, (m.y + 6 + 3 * sin(m.x * 0.4)) / 3)) + (m.y < -26 ? 3 : 0) }
+        let line = Self.line(p, begins: true, ends: true), r = LandGrid.rect(k), tiles = [k, TileKey(15, Int(k.x) + (Self.frame.x < (r.west + r.east) / 2 ? -1 : 1), Int(k.y))]
+        var n = 0, near = 0, sheets: [LandSheet] = []
+        for k in tiles {
+            let blob = try Self.tile(k, 40, land), new = LandCut.apply([], shores: [line], to: blob, k), before = try #require(LandSheet(k, blob)), after = try #require(LandSheet(k, new)), mesh = try #require(LandMesh(new))
+            #expect(Self.isWhole(mesh))
+            sheets.append(after)
+            for i in -80...80 { for j in -40...40 {
+                let m = SIMD2(Double(i) + 0.13, Double(j) + 0.07), d = Self.away(m, p)
+                guard let a = Self.height(before, m), let b = Self.height(after, m) else { continue }
+                // (round a corner the line goes on to the point where the two sides meet)
+                if d > 4.1 * 1.5 || d < -5.1 * 1.5 || m.x > 60.2 || m.x < -60.2 { n += 1; #expect(abs(a - b) < 0.03, "\(m): \(a) \(b)") } else if d > 0.3, d < 3, abs(m.x) < 57 { near += 1; #expect(b > 407, "\(m)") }
+            } }
+        }
+        #expect(n > 5000 && near > 200)
+        let isEast = tiles[1].x > k.x
+        for i in 1..<400 {
+            let t = Double(i) / 400, a = try #require(sheets[0].spot(isEast ? 1 : 0, t)).height, b = try #require(sheets[1].spot(isEast ? 0 : 1, t)).height
+            #expect(abs(a - b) < 0.02, "\(t): \(a) \(b)")
+        }
+    }
+
     /// What is cut for a landmark or a tunnel is cut out of the quay, not the other way round; and a tile no wall comes near to stays as it is.
     @Test func cutsComeAfterQuays() throws {
         let blob = try Self.tile(Self.key, 40, Self.rough), line = Self.line([SIMD2(80, 0), SIMD2(-80, 0)])
