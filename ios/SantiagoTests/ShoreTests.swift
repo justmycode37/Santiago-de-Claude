@@ -202,7 +202,8 @@ import Testing
         let blob = try Self.tile(Self.key, 40, Self.rough), line = Self.line([SIMD2(80, 0), SIMD2(-80, 0)])
         let cut = try #require(LandCut(most: 406.5, least: nil, Self.frame, [SIMD2(-5, -5), SIMD2(5, -5), SIMD2(5, 9), SIMD2(-5, 9)])), new = LandCut.apply([cut], shores: [line], to: blob, Self.key), sheet = try #require(LandSheet(Self.key, new))
         #expect(Self.isWhole(try #require(LandMesh(new))))
-        #expect(abs(try #require(Self.height(sheet, SIMD2(0, 1))) - 406.5) < 0.02 && abs(try #require(Self.height(sheet, SIMD2(8, 1))) - 408) < 0.02)
+        let inside = try #require(Self.height(sheet, SIMD2(0, 1))), beside = try #require(Self.height(sheet, SIMD2(8, 1)))
+        #expect(abs(inside - 406.5) < 0.02 && abs(beside - 408) < 0.02)
         #expect(LandCut.apply([], shores: [Self.line([SIMD2(80, 200), SIMD2(-80, 200)])], to: blob, Self.key).data == blob.data && LandCut.apply([], shores: [], to: blob, Self.key).data == blob.data)
         // (nor is one that says nothing a wall)
         #expect(LandCut.apply([], shores: [Self.line([SIMD2(3, 0), SIMD2(3, 0.001)])], to: blob, Self.key).data == blob.data)
@@ -234,7 +235,8 @@ import Testing
         #expect(Self.isWhole(try #require(LandMesh(new))))
         for i in 0..<360 {
             let a = Double(i) * .pi / 180, out = SIMD2(cos(a), sin(a)), middle = SIMD2(-20.0, -30)
-            #expect(abs(try #require(Self.height(sheet, middle + out * 13.3)) - 408) < 0.05 && abs(try #require(Self.height(sheet, middle + out * 14.2)) - 406) < 0.05, "\(i)°")
+            let land = try #require(Self.height(sheet, middle + out * 13.3)), water = try #require(Self.height(sheet, middle + out * 14.2))
+            #expect(abs(land - 408) < 0.05 && abs(water - 406) < 0.05, "\(i)°: \(land) \(water)")
         }
         // Seen from the tile beside it, the island's line may begin in the middle: the two parts of it are one again.
         for k in [TileKey(17, Int(Self.key.x) - 1, Int(Self.key.y)), TileKey(17, Int(Self.key.x), Int(Self.key.y) - 1)] { #expect(index.lines(in: LandGrid.rect(k), level: 17).allSatisfy { !$0.begins && !$0.ends }) }
