@@ -2,3 +2,4 @@ ffa66e7553019b417ad4cecee5fb315e267619cb [now] Search only, never to be merged: 
 05:57:13 mine: Build complete! (35.79s) ✔ Test run with 7 tests in 2 suites passed after 3.898 seconds. ✔ Test run with 0 tests in 0 suites passed after 0.001 seconds. 
 BESIDE at most 10 tiles more in one view, 917 in 192; without them the land is the app's at 5092 places
 05:59:38 v14: Build complete! (135.20s) ✔ Test run with 1 test in 1 suite passed after 0.001 seconds. ✔ Test run with 0 tests in 0 suites passed after 0.001 seconds. 
+ended for the next one
