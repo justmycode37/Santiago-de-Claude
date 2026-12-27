@@ -189,7 +189,7 @@ cacheMap();
 if (fastNow) {
   const winW = innerWidth, isDesktop = winW >= 1000;
   boot = bootNow(() => { void loadApp(); }, BOOT_WORDS[savedLang || 'en'], winW);
-  if (isDesktop) void loadApp();
+  if (isDesktop || document.hidden) void loadApp(); // (a tab in the background draws no frames to wait for)
   else requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(() => void loadApp(), 0)));
 } else {
   void loadApp();

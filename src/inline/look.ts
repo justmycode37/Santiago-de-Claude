@@ -12,13 +12,11 @@ if (look.keep !== undefined) {
 }
 const root = document.documentElement;
 const isPhone = typeof innerWidth === 'number' && innerWidth < 1000;
-const preload = (href: string, low = false) => document.head.append(
-  Object.assign(document.createElement('link'), { rel: 'modulepreload', href, ...(low ? { fetchPriority: 'low' } : {}) }),
-);
-const preloadMapLibre = (low: boolean) => {
+const preload = (href: string) => document.head.append(Object.assign(document.createElement('link'), { rel: 'modulepreload', href }));
+const preloadMapLibre = () => {
   if (typeof __MAPLIBRE_JS__ === 'string') {
     document.head.append(Object.assign(document.createElement('link'), {
-      rel: 'modulepreload', href: __MAPLIBRE_JS__, crossOrigin: 'anonymous', ...(low ? { fetchPriority: 'low' } : {}),
+      rel: 'modulepreload', href: __MAPLIBRE_JS__, crossOrigin: 'anonymous',
     }));
   }
   if (typeof __MAPLIBRE_WORKER__ === 'string') {
@@ -33,23 +31,11 @@ if (look.on && root.dataset.lookLost === undefined) { // (said by the service wo
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', root.dataset.theme === 'dark' ? '#151515' : '#FFFFFF');
   // (asked for at once; look-css.ts puts them where they belong)
   for (const href of [__LOOK_SHELL__, __LOOK_PAGES__]) document.head.append(Object.assign(document.createElement('link'), { rel: 'preload', as: 'style', href }));
-  const deferPhone = isPhone && !location.hash && !location.search;
-  if (deferPhone) {
-    // On phone Now-on-top, keep the pipe clear for CSS + main.js until the interactive Now shell has painted, then preload frame, app-boot, and MapLibre in parallel.
-    const later = () => {
-      for (const href of __LOOK_FIRST__) preload(href, true);
-      if (typeof __APP_BOOT__ !== 'undefined') for (const href of __APP_BOOT__) preload(href, true);
-      preloadMapLibre(true);
-    };
-    const afterPaint = () => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(later, 0)));
-    document.readyState === 'loading' ? document.addEventListener('DOMContentLoaded', afterPaint, { once: true }) : afterPaint();
-  } else {
-    // (the frame and what the page Now asks with, which would else wait until the app runs)
-    for (const href of __LOOK_FIRST__) preload(href);
-    if (typeof __APP_BOOT__ !== 'undefined') for (const href of __APP_BOOT__) preload(href);
-    if (isPhone) preloadMapLibre(false);
-  }
+  // (the frame, the app and the map library, at once: what is not asked for before main.js runs, src/lazy.ts downloads a second time)
+  for (const href of __LOOK_FIRST__) preload(href);
+  if (typeof __APP_BOOT__ !== 'undefined') for (const href of __APP_BOOT__) preload(href);
+  if (isPhone) preloadMapLibre();
 } else if (typeof __APP_BOOT__ !== 'undefined') {
-  if (isPhone) preloadMapLibre(false);
+  if (isPhone) preloadMapLibre();
   for (const href of __APP_BOOT__) preload(href);
 }
