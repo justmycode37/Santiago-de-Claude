@@ -1117,7 +1117,7 @@ group('28: A via added on board: on from the vehicle, not from the middle of its
   deepEq(await goesOn(), ['11-0', 'onboard'], '28j. a good position had them on it again');
 
   // Off the way, or left behind, and then no position at all
-  type Bus = { t0: number; s: { legs: { cancelled?: boolean }[]; from: { dep: number; skipped?: boolean }; to: { arr: number } } };
+  type Bus = { t0: number; s: { legs: { cancelled?: boolean }[]; live: object[]; from: { dep: number; skipped?: boolean }; to: { arr: number; skipped?: boolean } } };
   const buses = () => S.journey.steps.filter((s) => s.type === 'ride') as unknown as Bus[], bus = () => buses()[0];
   /** `s` seconds after bus 11 was to leave, without a position: the vehicle a via ("via") or "Replan" goes on from, else the stop or, in metres east and north, the place. */
   const onFrom = async (dep: number, s: number, by: 'via' | 'replan', lost = true) => {
@@ -1165,7 +1165,27 @@ group('28: A via added on board: on from the vehicle, not from the middle of its
     STEPS.applyLiveTimes(S.journey.steps);
   };
   /** Bus 12 goes on from where bus 11 ends, 155 s later. */
-  const two = offBefore(600, 100, 180, (t) => [ride('12-0', qR, t + 900, FAR, t + 1200)]);
+  const next = (t: number) => ride('12-0', qR, t + 900, FAR, t + 1200), two = offBefore(600, 100, 180, (t) => [next(t)]);
+  const three = offBefore(600, 100, 180, (t) => [next(t), ride('13-0', FAR, t + 1300, quay('end', at(400, -2600), 'Bern, Ende'), t + 1600)]);
+  /** With bus 12 after it: last seen at the stop of bus 11 before it leaves, or on it. */
+  const seenAt = (on: boolean) => async () => {
+    const dep = await begin((t) => [next(t)]);
+    following(true);
+    for (const s of [-20, -5]) await fix(400, -100, (dep + s) * 1000);
+    if (on) for (let d = 0; d <= 250; d += 50) await fix(400, -100 - d, (dep + d / 5) * 1000);
+    return dep;
+  };
+  const seenOn = async () => (await board(250), following(true), bus().t0 / 1000);
+  /** Off bus 11 at its end, then seen on bus 12, 250 m on. */
+  const seenOnNext = async () => {
+    const dep = await seenAt(true)();
+    for (let d = 300; d <= 500; d += 50) await fix(400, -100 - d, (dep + d / 5) * 1000);
+    for (const s of [420, 450]) await fix(400, -600, (dep + s) * 1000);
+    for (let d = 50; d <= 250; d += 50) await fix(400, -600 - d, (dep + 455 + d / 5) * 1000);
+    return dep;
+  };
+  const then = (go: () => Promise<number>, change: () => void) => async () => ((dep) => (change(), dep))(await go());
+  const off = (n: number) => () => { buses()[n].s.legs[0].cancelled = true; }, typed = () => { S.searchState.tripStart = { title: 'Start', lngLat: O }; };
   const near = offBefore(600, 100, 180), slow = async () => ((prefs.walkKmh = 0.6 * 3.6), near());
   const cases: [string, () => Promise<number>, number, string | number[]][] = [
     ['left behind at the stop', waited, 235, [400, -100]], ['and once its ride is over', waited, 700, [400, -100]],
@@ -1181,6 +1201,15 @@ group('28: A via added on board: on from the vehicle, not from the middle of its
     ['it leaves out the stop', async () => ((dep) => ((bus().s.from.skipped = true), dep))(await near()), 700, [600, 100]],
     ['a ride after one that could be reached counts', two, 600, '12-0'],
     ['but not one that does not run', async () => ((dep) => ((buses()[1].s.legs[0].cancelled = true), dep))(await two()), 600, 'Bern, Kornhausplatz'],
+    ['a start typed, and got off it', then(seenOn, typed), 700, 'Bern, Kornhausplatz'],
+    ['a start typed, and it is cancelled with them on it', then(seenOn, () => (typed(), off(0)())), 150, [400, -350]], ['and once its ride would be over', then(seenOn, () => (typed(), off(0)())), 700, [400, -350]],
+    ['it leaves out the stop where they get off: the last one before', then(seenOn, () => { bus().s.to.skipped = true; }), 700, 'Bern, Zytglogge'],
+    ['last seen at the stop of one that is cancelled: not on the one after it', then(seenAt(false), off(0)), 600, [400, -100]],
+    ['nor where that was heard before the signal went', then(seenAt(false), () => { Object.assign(buses()[0].s.live[0], { trip: { cancelled: true } }); }), 600, [400, -100]],
+    ['nor where it leaves out their stop', then(seenAt(false), () => { bus().s.from.skipped = true; }), 600, [400, -100]],
+    ['seen on it, they may be on the one after it', then(seenAt(true), off(0)), 600, '12-0'],
+    ['on the one after it', seenOnNext, 620, '12-0'], ['that one is cancelled with them on it: not back at the end of the first', then(seenOnNext, off(1)), 620, [400, -850]],
+    ['the second of three is cancelled: not on the third', then(three, off(1)), 955, 'Bern, Kornhausplatz'], ['on the third', three, 955, '13-0'],
     ['in a tunnel on board', async () => (await board(250), following(true), bus().t0 / 1000), 150, 'bus'],
     ['no position since the start', async () => ((dep) => (following(true), dep))(await begin()), 60, 'bus'],
     ['on it again by a good position', async () => (await gotOffEarly(), await fix(400, -420, clock + 5000), await fix(400, -425, clock + 5000), bus().t0 / 1000), 270, 'bus'],
@@ -1196,6 +1225,23 @@ group('28: A via added on board: on from the vehicle, not from the middle of its
   dep = await walkedOff();
   phone.at = at(300, -50);
   deepEq(await onFrom(dep, 700, 'replan', false), [300, -50], '28z. a new position that comes is better');
+  dep = await walkedOff();
+  answer = fromHere(at(1000, 0), [dep + 240]);
+  clock = (dep + 240) * 1000;
+  phone.lost = true;
+  LL.replan();
+  await settle(4);
+  deepEq([S.journey.origin?.label, S.journey.conn !== null], ['Your location', true], '28z. (planned from there)');
+  eq(await onFrom(bus().t0 / 1000, 700, 'replan'), 'Bern, Kornhausplatz', '28z. a second time without a position: from where that plan led');
+  dep = await waited();
+  for (let k = 1; k <= 4; k++) await fix(400, -400, (dep + 100 + 10 * k) * 1000, 200);
+  check(LOC.gpsOn() && !S.tracking.track?.off && !S.tracking.track?.missed, '28z. (a coarse track along its line)');
+  deepEq(await goesOn(), [null, 'from'], '28z. left behind, coarse positions along its line do not put them on it');
+  await seenOn();
+  clock += 100000;
+  const askedFor = phone.asked;
+  await replan(onward(nowSec()));
+  deepEq([start()?.case, phone.asked], ['onboard', askedFor], '28z. in a tunnel on board no position is waited for');
   dep = await offBefore(1600, 100, 180)();
   clock = (dep - 60) * 1000;
   await planFrom(O, [nowSec()], { without: true });

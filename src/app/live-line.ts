@@ -164,17 +164,17 @@ function rideOn() {
 export function replan() {
   if (!journey.dest) return;
   const { req, conn } = journey;
-  const still = () => journey.req === req && journey.conn === conn && !journey.list;
+  const still = () => journey.req === req && journey.conn === conn && !journey.list, underWay = document.body.classList.contains('following') || !!strayed();
   askViasDone(false, still, (been) => {
     const go = () => {
       if (been) dropVia(false, been);
-      const back = keepShown(), on = rideOn(), from = on ? fromStop(on.last) : strayed() && startAgain();
+      const back = keepShown(), on = rideOn(), from = on ? fromStop(on.last) : underWay ? startAgain() : null;
       journey.join = null; // (another way for you, not onto your friend's trip again)
       leaveFromHere(!!from);
       void startJourney(journey.dest!, true, from ?? undefined, undefined, undefined, back, on);
     };
     // (the phone was locked, say: a new position is better than the last one of before)
-    strayed() ? onceHere(() => still() && go()) : go();
+    underWay && (strayed() || !rideOn()) ? onceHere(() => still() && go()) : go();
   }, true);
 }
 let progressQueued = false;
