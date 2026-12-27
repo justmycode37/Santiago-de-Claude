@@ -1,31 +1,40 @@
-316 and 69 views, 68 compared
-{'not at rest 0': 0, 'not at rest 1': 0, 'views': 68, 'land': 3060, 'cells': 216, 'houses': 1892, 'stops': 389, 'stops in the picture': 407, 'stops version 14 lacks itself': 18, 'stations': 1302, 'landmarks': 1260, 'beams': 0, 'masts': 3037, 'bridges': 236, 'spans': 444570, 'mouths': 42, 'groves': 252, 'trees': 3273452, 'names': 362, 'steps': 52, 'stoppieces': 95}
-until at rest: median 2820 ms, 9 of 10 within 3561 ms
-until at rest: median 2334 ms, 9 of 10 within 3958 ms
-houses reach out of their cell: median 13 m, 95 of 100 48 m, 99 of 100 98 m, most [(153, '11/630/1168'), (487, '9/75/243'), (605, '9/402/371'), (623, '9/402/373'), (1189, '9/108/210'), (1771, '9/19/126')] 1383 cells; highest box 331.0
+333 and 90 views, 89 compared
+{'not at rest 0': 0, 'not at rest 1': 0, 'views': 89, 'land': 4005, 'cells': 333, 'houses': 3002, 'stops': 498, 'stops in the picture': 516, 'stops version 14 lacks itself': 18, 'stations': 1681, 'landmarks': 1637, 'beams': 0, 'masts': 3932, 'bridges': 317, 'spans': 593932, 'mouths': 57, 'groves': 356, 'trees': 4748176, 'names': 542, 'steps': 68, 'stoppieces': 124}
+until at rest: median 2524 ms, 9 of 10 within 3537 ms
+until at rest: median 2253 ms, 9 of 10 within 3785 ms
+houses reach out of their cell: median 13 m, 95 of 100 48 m, 99 of 100 98 m, most [(153, '11/630/1168'), (487, '9/75/243'), (605, '9/402/371'), (623, '9/402/373'), (1189, '9/108/210'), (1771, '9/19/126')] 1532 cells; highest box 331.0
 
 
-fewer bridges: 5 in 5 views
+fewer bridges: 8 in 8 views
     shot-Basel-Barfuesserplatz,47.555496,7.586941,20.0,45.0,0.0 4.0 2.0
     shot-Lausanne-eye,46.5167,6.6291,19.0,60.0,90.0 11.0 6.0
     Winterthur,47.5001,8.724,17.0,45.0,180.0 7.0 6.0
     Lausanne,46.5167,6.6291,19.0,60.0,300.0 8.0 4.0
     StGallen,47.4251,9.3767,20.0,20.0,150.0 3.0 2.0
+    Lugano,46.0055,8.9469,19.0,45.0,60.0 3.0 2.0
+    Bellevue,47.367,8.5451,18.0,20.0,30.0 8.0 4.0
+    ZurichHB,47.3768,8.5403,17.0,45.0,300.0 7.0 6.0
 
-fewer ground pages: 6 in 6 views
+fewer ground pages: 10 in 10 views
     Lausanne,46.5167,6.6291,20.0,60.0,270.0 19.0 15.0
     ZurichHB,47.3768,8.5403,19.0,60.0,330.0 23.0 21.0
     Lugano,46.0055,8.9469,18.0,60.0,0.0 14.0 12.0
     Lausanne,46.5167,6.6291,19.0,60.0,300.0 26.0 24.0
     Zermatt,46.024,7.7486,18.0,60.0,330.0 17.0 16.0
     Lugano,46.0055,8.9469,17.0,45.0,300.0 13.0 12.0
+    Montreux,46.4355,6.9106,19.0,60.0,270.0 20.0 18.0
+    Lausanne,46.5167,6.6291,18.0,45.0,240.0 16.0 12.0
+    ZurichHB,47.3768,8.5403,17.0,45.0,300.0 14.0 13.0
+    Biel,47.1328,7.243,17.0,20.0,270.0 8.0 7.0
 
-fewer mouths: 3 in 3 views
+fewer mouths: 5 in 5 views
     Winterthur,47.5001,8.724,20.0,45.0,270.0 1.0 0.0
     Lausanne,46.5167,6.6291,17.0,60.0,180.0 1.0 0.0
     Interlaken,46.6826,7.8517,17.0,20.0,300.0 1.0 0.0
+    Interlaken,46.6826,7.8517,17.0,60.0,120.0 1.0 0.0
+    StGallen,47.4251,9.3767,17.0,20.0,60.0 1.0 0.0
 
-fewer spans: 59 in 59 views
+fewer spans: 80 in 80 views
     shot-Luzern-Bahnhofquai,47.051514,8.310127,20.0,45.0,0.0 9030.0 7328.0
     shot-Zurich-Bahnhofplatz,47.37749,8.542071,20.0,45.0,180.0 13808.0 7274.0
     shot-Bern-Bahnhof,46.947395,7.441207,20.0,45.0,90.0 7266.0 6612.0
@@ -44,7 +53,7 @@ fewer spans: 59 in 59 views
 fewer steps: 1 in 1 views
     ZurichHB,47.3768,8.5403,18.0,45.0,270.0 2.0 1.0
 
-fewer stoppieces: 29 in 29 views
+fewer stoppieces: 37 in 37 views
     shot-Luzern-Bahnhofquai,47.051514,8.310127,20.0,45.0,0.0 2.0 0.0
     shot-Basel-Barfuesserplatz,47.555496,7.586941,20.0,45.0,0.0 1.0 0.0
     shot-Lausanne-St-Francois,46.519472,6.63396,20.0,60.0,90.0 2.0 1.0
@@ -60,12 +69,14 @@ fewer stoppieces: 29 in 29 views
     Basel,47.5547,7.5889,19.0,20.0,240.0 1.0 0.0
     Luzern,47.051514,8.310127,18.0,60.0,150.0 4.0 2.0
 
-houses' cell gone: 3 in 2 views
+houses' cell gone: 5 in 3 views
     Lausanne,46.5167,6.6291,17.0,60.0,180.0 9/75/242 77 1158
     Lausanne,46.5167,6.6291,17.0,60.0,180.0 9/75/241 55 1446
     Montreux,46.4355,6.9106,17.0,60.0,150.0 9/108/212 17 1036
+    Geneve,46.2044,6.1421,17.0,60.0,150.0 9/20/124 1 1042
+    Geneve,46.2044,6.1421,17.0,60.0,150.0 9/21/124 4 1118
 
-land coarser: 17 in 7 views
+land coarser: 45 in 11 views
     Luzern,47.051514,8.310127,17.0,20.0,0.0 1,3 18.0 17.0 557
     Luzern,47.051514,8.310127,17.0,20.0,0.0 2,3 18.0 17.0 555
     Luzern,47.051514,8.310127,17.0,20.0,0.0 3,3 18.0 17.0 557
@@ -81,16 +92,21 @@ land coarser: 17 in 7 views
     Lugano,46.0055,8.9469,17.0,45.0,300.0 2,3 18.0 17.0 595
     Lugano,46.0055,8.9469,17.0,45.0,300.0 3,3 18.0 17.0 597
 
-land higher or lower: 1 in 1 views
+land higher or lower: 4 in 3 views
     Zermatt,46.024,7.7486,18.0,60.0,330.0 2,2 1612.5 1610.2 363
+    Lugano,46.0055,8.9469,19.0,45.0,60.0 1,0 300.7 303.9 292
+    Lausanne,46.5167,6.6291,18.0,45.0,240.0 2,2 446.5 437.2 329
+    Lausanne,46.5167,6.6291,18.0,45.0,240.0 0,3 446.4 437.9 300
 
-landmark gone: 4 in 4 views
+landmark gone: 6 in 6 views
     shot-Bern-Bahnhof,46.947395,7.441207,20.0,45.0,90.0 landmark ID_DEE0E08F-2E98-49AF-BBEE-2EE07DBF47B0ID_813F4504-7D99-4F57-A871-718E3631CCB0ID_942D2AD2-A808-4489-A0DC-FBC7EB414D3AID_00846752-146A-4990-9EBF-A32619EE70BAID_B49CA6C3-DBE6-4613-B1F6-D27128A8F692
     Bern,46.9479,7.444,18.0,45.0,150.0 landmark ID_DEE0E08F-2E98-49AF-BBEE-2EE07DBF47B0ID_813F4504-7D99-4F57-A871-718E3631CCB0ID_942D2AD2-A808-4489-A0DC-FBC7EB414D3AID_00846752-146A-4990-9EBF-A32619EE70BAID_B49CA6C3-DBE6-4613-B1F6-D27128A8F692
     Bern,46.9479,7.444,20.0,20.0,180.0 landmark ID_DEE0E08F-2E98-49AF-BBEE-2EE07DBF47B0ID_813F4504-7D99-4F57-A871-718E3631CCB0ID_942D2AD2-A808-4489-A0DC-FBC7EB414D3AID_00846752-146A-4990-9EBF-A32619EE70BAID_B49CA6C3-DBE6-4613-B1F6-D27128A8F692
     Bern,46.9479,7.444,17.0,20.0,90.0 landmark ID_DEE0E08F-2E98-49AF-BBEE-2EE07DBF47B0ID_813F4504-7D99-4F57-A871-718E3631CCB0ID_942D2AD2-A808-4489-A0DC-FBC7EB414D3AID_00846752-146A-4990-9EBF-A32619EE70BAID_B49CA6C3-DBE6-4613-B1F6-D27128A8F692
+    Bern,46.9479,7.444,19.0,20.0,210.0 landmark ID_DEE0E08F-2E98-49AF-BBEE-2EE07DBF47B0ID_813F4504-7D99-4F57-A871-718E3631CCB0ID_942D2AD2-A808-4489-A0DC-FBC7EB414D3AID_00846752-146A-4990-9EBF-A32619EE70BAID_B49CA6C3-DBE6-4613-B1F6-D27128A8F692
+    Bern,46.9479,7.444,20.0,60.0,0.0 landmark ID_DEE0E08F-2E98-49AF-BBEE-2EE07DBF47B0ID_813F4504-7D99-4F57-A871-718E3631CCB0ID_942D2AD2-A808-4489-A0DC-FBC7EB414D3AID_00846752-146A-4990-9EBF-A32619EE70BAID_B49CA6C3-DBE6-4613-B1F6-D27128A8F692
 
-stops gone: 22 in 21 views
+stops gone: 26 in 25 views
     shot-Luzern-Bahnhofquai,47.051514,8.310127,20.0,45.0,0.0 8145 1 platforms and signs 0 left
     shot-Basel-Barfuesserplatz,47.555496,7.586941,20.0,45.0,0.0 5053 4 platforms and signs 0 left
     shot-Neuchatel-Pury,46.990149,6.928693,20.0,45.0,180.0 1955 8 platforms and signs 0 left
@@ -113,8 +129,12 @@ stops gone: 22 in 21 views
     Luzern,47.051514,8.310127,17.0,60.0,180.0 8188 20 platforms and signs 0 left
     Neuchatel,46.9897,6.929,17.0,45.0,150.0 1955 14 platforms and signs 0 left
     Zermatt,46.024,7.7486,20.0,45.0,0.0 5954 2 platforms and signs 0 left
+    Basel,47.5547,7.5889,19.0,60.0,60.0 5111 4 platforms and signs 0 left
+    Neuchatel,46.9897,6.929,19.0,20.0,180.0 1955 3 platforms and signs 0 left
+    Lauterbrunnen,46.5935,7.9091,18.0,45.0,90.0 6645 5 platforms and signs 0 left
+    Biel,47.1328,7.243,17.0,20.0,270.0 3233 1 platforms and signs 0 left
 
-stops in the picture and not there: 26 in 24 views
+stops in the picture and not there: 30 in 28 views
     shot-Luzern-Bahnhofquai,47.051514,8.310127,20.0,45.0,0.0 8145 1 0
     shot-Zurich-Bellevue,47.366558,8.545353,20.0,45.0,0.0 9205 4 0
     shot-Basel-Barfuesserplatz,47.555496,7.586941,20.0,45.0,0.0 5053 4 0

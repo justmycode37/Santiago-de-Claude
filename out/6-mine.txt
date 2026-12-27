@@ -1,11 +1,11 @@
-316 and 446 views, 315 compared
-{'not at rest 0': 0, 'not at rest 1': 0, 'views': 315, 'land': 14175, 'cells': 1448, 'houses': 12627, 'stops': 1928, 'stops in the picture': 2005, 'stops version 14 lacks itself': 77, 'stations': 5844, 'landmarks': 5611, 'beams': 0, 'masts': 15016, 'bridges': 1162, 'spans': 2134018, 'mouths': 190, 'groves': 1375, 'trees': 18035272, 'names': 2190, 'steps': 273, 'stoppieces': 462}
-until at rest: median 2473 ms, 9 of 10 within 3468 ms
-until at rest: median 2462 ms, 9 of 10 within 3478 ms
-houses reach out of their cell: median 12 m, 95 of 100 40 m, 99 of 100 79 m, most [(153, '11/630/1168'), (487, '9/75/243'), (605, '9/402/371'), (623, '9/402/373'), (1189, '9/108/210'), (1771, '9/19/126')] 2925 cells; highest box 331.0
+333 and 446 views, 332 compared
+{'not at rest 0': 0, 'not at rest 1': 0, 'views': 332, 'land': 14940, 'cells': 1543, 'houses': 13387, 'stops': 2064, 'stops in the picture': 2142, 'stops version 14 lacks itself': 78, 'stations': 6179, 'landmarks': 5923, 'beams': 0, 'masts': 16197, 'bridges': 1249, 'spans': 2259988, 'mouths': 201, 'groves': 1465, 'trees': 19200808, 'names': 2336, 'steps': 287, 'stoppieces': 488}
+until at rest: median 2450 ms, 9 of 10 within 3466 ms
+until at rest: median 2477 ms, 9 of 10 within 3419 ms
+houses reach out of their cell: median 11 m, 95 of 100 40 m, 99 of 100 79 m, most [(153, '11/630/1168'), (487, '9/75/243'), (605, '9/402/371'), (623, '9/402/373'), (1189, '9/108/210'), (1771, '9/19/126')] 3012 cells; highest box 331.0
 
 
-fewer bridges: 29 in 29 views
+fewer bridges: 33 in 33 views
     shot-Zurich-Bahnhofplatz,47.37749,8.542071,20.0,45.0,180.0 3.0 2.0
     shot-Basel-Barfuesserplatz,47.555496,7.586941,20.0,45.0,0.0 4.0 2.0
     Lugano,46.0055,8.9469,18.0,60.0,0.0 4.0 3.0
@@ -49,7 +49,7 @@ fewer mouths: 7 in 7 views
     Bern,46.9479,7.444,19.0,60.0,210.0 1.0 0.0
     Lausanne,46.5167,6.6291,17.0,20.0,180.0 1.0 0.0
 
-fewer spans: 124 in 124 views
+fewer spans: 131 in 131 views
     shot-Zurich-Bahnhofplatz,47.37749,8.542071,20.0,45.0,180.0 13808.0 12782.0
     shot-Geneve-Bel-Air,46.204126,6.14053,20.0,45.0,270.0 12124.0 11664.0
     shot-Neuchatel-Pury,46.990149,6.928693,20.0,45.0,180.0 1452.0 1366.0
@@ -81,7 +81,7 @@ houses' cell gone: 5 in 4 views
     Geneve,46.2044,6.1421,17.0,60.0,330.0 9/20/129 54 958
     Zermatt,46.024,7.7486,17.0,60.0,180.0 9/202/56 89 1027
 
-land coarser: 284 in 40 views
+land coarser: 302 in 42 views
     Luzern,47.051514,8.310127,17.0,20.0,0.0 1,3 18.0 17.0 557
     Luzern,47.051514,8.310127,17.0,20.0,0.0 2,3 18.0 17.0 555
     Luzern,47.051514,8.310127,17.0,20.0,0.0 3,3 18.0 17.0 557
@@ -97,7 +97,7 @@ land coarser: 284 in 40 views
     Lugano,46.0055,8.9469,17.0,45.0,300.0 2,3 18.0 17.0 595
     Lugano,46.0055,8.9469,17.0,45.0,300.0 3,3 18.0 17.0 597
 
-land higher or lower: 15 in 14 views
+land higher or lower: 17 in 15 views
     Lugano,46.0055,8.9469,18.0,60.0,0.0 4,4 311.8 314.6 321
     Zermatt,46.024,7.7486,18.0,60.0,330.0 2,2 1612.5 1610.2 363
     Lugano,46.0055,8.9469,19.0,45.0,60.0 1,0 300.7 303.9 292
@@ -129,7 +129,7 @@ landmark gone: 18 in 18 views
     Bern,46.9479,7.444,18.0,20.0,60.0 landmark ID_DEE0E08F-2E98-49AF-BBEE-2EE07DBF47B0ID_813F4504-7D99-4F57-A871-718E3631CCB0ID_942D2AD2-A808-4489-A0DC-FBC7EB414D3AID_00846752-146A-4990-9EBF-A32619EE70BAID_B49CA6C3-DBE6-4613-B1F6-D27128A8F692
     Bern,46.9479,7.444,19.0,60.0,210.0 landmark ID_DEE0E08F-2E98-49AF-BBEE-2EE07DBF47B0ID_813F4504-7D99-4F57-A871-718E3631CCB0ID_942D2AD2-A808-4489-A0DC-FBC7EB414D3AID_00846752-146A-4990-9EBF-A32619EE70BAID_B49CA6C3-DBE6-4613-B1F6-D27128A8F692
 
-stops in the picture and not there: 8 in 8 views
+stops in the picture and not there: 9 in 9 views
     StGallen,47.4251,9.3767,17.0,60.0,240.0 13038 24 0
     Biel,47.1328,7.243,17.0,60.0,90.0 3296 4 0
     Bellevue,47.367,8.5451,17.0,60.0,240.0 9161 2 0
@@ -138,3 +138,4 @@ stops in the picture and not there: 8 in 8 views
     Fribourg,46.8065,7.1519,17.0,60.0,300.0 2871 3 0
     Lugano,46.0055,8.9469,17.0,60.0,30.0 11547 7 0
     Bern,46.9479,7.444,17.0,45.0,180.0 4215 2 0
+    Biel,47.1328,7.243,17.0,45.0,0.0 3267 1 0
