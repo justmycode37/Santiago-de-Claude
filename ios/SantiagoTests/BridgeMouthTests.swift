@@ -86,13 +86,16 @@ struct BridgeMouthTests {
         #expect(abs((one.corners.map(\.p.z).min() ?? 0) - (540.5 - BridgeMesh.below)) < 0.04)
     }
 
-    /// The old wooden bridge of Baden, as the app makes its square.
+    /// The old wooden bridge of Baden, as the app makes it: the edge between two squares runs over it, and each has the opening on its side.
     @Test func badensBridgeIsOpen() throws {
-        let mouths = try #require(Self.whole), index = try #require(BridgeTests.whole), own = mouths.all.filter { $0.house == 0x77159FC9 }, key = BridgeMouths.square(try #require(own.first).place)
-        let m = BridgeMesh(index, key, isLong: false, mouths: mouths[key]) { _, _ in 350 }, c = m.vertices.filter { $0.tone == BridgeMesh.mouth }.map { v in
-            CLLocationCoordinate2D(latitude: atan(sinh(.pi * (1 - 2 * (m.frame.y - Double(v.y) * m.step * m.frame.metre)))) * 180 / .pi, longitude: (m.frame.x + Double(v.x) * m.step * m.frame.metre) * 360 - 180)
+        let mouths = try #require(Self.whole), index = try #require(BridgeTests.whole), own = mouths.all.filter { $0.house == 0x77159FC9 }
+        #expect(own.count == 2)
+        for o in own {
+            let key = BridgeMouths.square(o.place), m = BridgeMesh(index, key, isLong: false, mouths: mouths[key]) { _, _ in 350 }, at = LocalFrame(o.place)
+            let c = m.vertices.filter { $0.tone == BridgeMesh.mouth }.map { at.metres(m.frame.place(SIMD2(Double($0.x), Double($0.y)) * m.step)) }.filter { simd_length($0) < o.wide / 2 + 0.2 }
+            // (in line with its wall, 5 cm before it)
+            #expect(c.count == 4 && c.allSatisfy { abs(simd_dot($0, o.out) - BridgeMesh.before) < 0.05 }, "\(c)")
+            #expect(m.low.z < o.floor && m.high.z > o.floor + 4)
         }
-        for o in own { #expect(c.filter { simd_length(LocalFrame(o.place).metres($0)) < o.wide / 2 + 0.2 }.count == 4) }
-        #expect(m.low.z < 360 && m.high.z > 359)
     }
 }
