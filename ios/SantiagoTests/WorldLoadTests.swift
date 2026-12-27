@@ -4301,8 +4301,8 @@ import Testing
                     try await pool.run(rank: Float(n), isSlow: isSlow) {
                         if isSlow {
                             at.withLock { $0.slow += 1 }
-                            // (as long as any fast one is left)
-                            while at.withLock({ $0.fast }) < 40 { try await Task.sleep(for: .milliseconds(2)) }
+                            // (as long as any fast one is left; not without end, should the slow ones have all the places)
+                            for _ in 0..<1000 where at.withLock({ $0.fast }) < 40 { try await Task.sleep(for: .milliseconds(2)) }
                         } else { at.withLock { $0.most = max($0.most, $0.slow); $0.fast += 1 } }
                     }
                 }
