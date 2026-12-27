@@ -1760,7 +1760,7 @@ struct TunnelTests {
             var most: [(Int, Int, TileKey)] = [], cuts = 0, more = 0
             for key in Set(index.file.fronts.map { LandGrid.key(level, $0.place) }) {
                 let r = LandGrid.rect(key), c = index.changes(in: r, level: level), blob = try LandMesh(QuantizedMesh(data), key).blob()
-                let n = try #require(LandSheet(key, LandCut.apply(c.cuts, tubes: c.tubes, to: blob, key))).corners / 3 - (try #require(LandSheet(key, blob))).corners / 3
+                let cut = try #require(LandSheet(key, LandCut.apply(c.cuts, tubes: c.tubes, to: blob, key))), plain = try #require(LandSheet(key, blob)), n = (cut.corners - plain.corners) / 3
                 most.append((n, c.cuts.count, key)); cuts += c.cuts.count; more += n
             }
             most.sort { $0.0 > $1.0 }
