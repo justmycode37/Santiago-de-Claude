@@ -19,14 +19,14 @@ def draw(p,folder,name):
         if abs(D)<1e-9 or x1<x0 or y1<y0: continue
         gx,gy=np.meshgrid(np.arange(x0,x1+1)+.5,np.arange(y0,y1+1)+.5); i=((gx-x[0])*(y[2]-y[0])-(x[2]-x[0])*(gy-y[0]))/D; j=((x[1]-x[0])*(gy-y[0])-(gx-x[0])*(y[1]-y[0]))/D; o=1-i-j; inside=(i>=0)&(j>=0)&(o>=0)
         if not inside.any(): continue
-        iz=o*v[0]+i*v[1]+j*v[2]; z=1/iz; b=np.stack([o*v[0],i*v[1],j*v[2]])*z; kind=int(a[t,0,3]); s=deep[y0:y1+1,x0:x1+1]; see=inside&(z<s+(0.02 if kind==2 else 0)); 
+        iz=o*v[0]+i*v[1]+j*v[2]; z=1/iz; b=np.stack([o*v[0],i*v[1],j*v[2]])*z; kind=int(a[t,0,3]); s=deep[y0:y1+1,x0:x1+1]; z=z-{1:.7,4:.7,2:1.}.get(kind,0); see=inside&(z<s); 
         if not see.any(): continue
         c=a[t]; n=np.cross(c[1,:3]-c[0,:3],c[2,:3]-c[0,:3]); n=n/(np.linalg.norm(n)+1e-12); n=n if n@(eye-c[0,:3])>0 else -n; light=.62+.38*max(0,n@sun); steep=abs(n[2])
         col=np.full(z.shape,{0:205 if steep>.75 else 170,1:236 if steep>.75 else 190,2:250,3:200 if steep<.75 else 225,4:215 if steep>.75 else 165}[kind]*light/ .95); share=np.ones(z.shape)
         if kind in (1,2) and (int(c[0,10])&15) in (3,4,5,6) or kind==2 and 2<(int(c[0,10])&15)<7:
             beside=np.tensordot(c[:,7],b,1); edge=np.tensordot(c[:,8],b,1); line=np.abs(np.abs(beside)-edge)<np.maximum(.06,.6*z/f*SS); col=np.where(line&(steep>.75),150,col)
         if kind==2: share=np.clip(np.tensordot(c[:,9],b,1),0,1); 
-        g=pic[y0:y1+1,x0:x1+1]; g[see]=(np.minimum(col,252)*share+g*(1-share))[see]; s[see]=np.where(kind==2,np.minimum(s,z),z)[see]
+        g=pic[y0:y1+1,x0:x1+1]; g[see]=(np.minimum(col,252)*share+g*(1-share))[see]; s[see]=z[see]
     Image.fromarray(np.uint8(np.clip(pic,0,255))).resize((W,H),Image.LANCZOS).save(f'{folder}/{p[0]}-{name}.png')
 for p in P:
     try: draw(p,sys.argv[2],sys.argv[3]); print(p[0])
