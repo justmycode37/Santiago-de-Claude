@@ -48,7 +48,7 @@ let roads = new DrawnLines(), rails = new DrawnLines(), lineFilter: { key: strin
 let focusKey: string | null = null, focusAt: LngLat | null = null, focusSample: VehFocusSample | null = null, focusDrawn: LngLat | null = null;
 let followHandler: ((v: LiveVehicle) => void) | null = null, drawnTrips = new Set<string>(), bodies = new Set<string>(), vcv: HTMLCanvasElement | null = null, vctx: CanvasRenderingContext2D | null = null;
 let drawnAny = false, sized = false, boardingPointsReady = false, mapDrewAt: CSSNumberish | null = null, vehHits: { i: number; cars: [Pt, Pt, number][] }[] = [];
-/** The new look's vehicles as they are (?look=13): from zoom 15 on that layer draws them, and this canvas only their badges, signs and rings. */
+/** The new look's vehicles as they are (?look=13): from zoom 15 on that layer draws them, and this canvas only their badges and signs. */
 let solid: { layer: typeof import('./model-layer.ts'); tunnels: Tunnels; rooms: Rooms } | null = null;
 let drove: { at: number; placed: ReturnType<typeof layout.place>; heights: [number, number][][] } | null = null, zero: LngLat | null = null;
 let tramStops: Map<string, { uic: string; ref: string }> | undefined;
@@ -353,14 +353,14 @@ function drive() {
   drove = { at: now, placed, heights };
   return { zero, coaches, rise: v3 ? Math.max(0.02, layer.riseAt(map.getPitch())) : 0.02 };
 }
-/** What this canvas has over the vehicles that the map draws: the badges, where they go, and the ring round the one that is followed. */
+/** What this canvas has over the vehicles that the map draws: the badges, and where they go. */
 function paintSolid(ctx: CanvasRenderingContext2D, zoom: number, now: number, project: (p: LngLat) => Pt) {
   if (!drove) return;
   const { placed, heights } = drove, dark = currentTheme() === 'dark', v3 = view3D(), pxPerM = 1 / metresPerPixel(map.getCenter().lat, zoom), old = Date.now() - vehAt > VEH_DIM_MS;
   const journeyKeys = zoom >= 17 ? journeyTrips() : null, middle = v3 ? project3D(v3, map.getCenter().toArray() as LngLat, map.getCenterElevation())?.w ?? 1 : 1, { rooms, layer } = solid!;
-  const at = (p: LngLat, z: number) => (v3 ? project3D(v3, p, z) : { ...project(p), w: 1 }), sought: (Sought & { v: LiveVehicle; up: number; ring: string; wide: number })[] = [];
+  const at = (p: LngLat, z: number) => (v3 ? project3D(v3, p, z) : { ...project(p), w: 1 }), sought: (Sought & { v: LiveVehicle; up: number })[] = [];
   placed.forEach((P, n) => {
-    const { v, s, make, i, k } = P, lc = lineColor(v.j), fill = dark ? lc.dline : lc.bg, widthM = layer.drawnWidth(make, zoom, pxPerM), up = v3 ? (make.looks?.[0].height ?? 3.6) * Math.min(2, widthM / make.width) : 0;
+    const { v, s, make, i, k } = P, widthM = layer.drawnWidth(make, zoom, pxPerM), up = v3 ? (make.looks?.[0].height ?? 3.6) * Math.min(2, widthM / make.width) : 0;
     drawnTrips.add(k);
     fastest = Math.max(fastest, P.u);
     if (zoom >= 17 && (focusKey ? k === focusKey : !!journeyKeys?.has(k))) drawVehiclePlatform(ctx, s, project, dark ? '#d4dce0' : '#3b4c53');
@@ -373,15 +373,14 @@ function paintSolid(ctx: CanvasRenderingContext2D, zoom: number, now: number, pr
     } else if (focusKey) return;
     const spots = mids.filter((m) => !!m), inside = spots.filter((m) => inRect(m, 0)), img = spriteImage(dark ? propsOf(v).pillD : propsOf(v).pill), sc = zoom >= 16 ? 1 : 0.85;
     const t = zoom >= 17 && v.headsign ? headsignImage(`→ ${v.headsign}`, dark, labelsLeft > 0) : null;
-    if (img && spots.length) sought.push({ key: k, v, marked: k === focusKey, up: v3 ? 0 : (widthM * pxPerM) / 2, ring: fill, wide: widthM * pxPerM, sign: t && [t.w, t.h],
+    if (img && spots.length) sought.push({ key: k, v, marked: k === focusKey, up: v3 ? 0 : (widthM * pxPerM) / 2, sign: t && [t.w, t.h],
       spots: inside.length ? inside : spots, size: [(img.img.width / img.ratio - 2 * SIGN_EDGE) * sc, (img.img.height / img.ratio - 2 * SIGN_EDGE) * sc] });
   });
   bodies = drawnTrips;
   const names = stationNames.flatMap(({ at: p, wide }): Rect[] => { const q = at(p, v3 ? groundAt(v3, p) : 0); return q ? [[q.x - 7, q.y - 9, q.x + 12 + wide, q.y + 9]] : []; });
   const room = rooms.make(sought, names, now);
-  for (const { v, key, marked, up, ring, wide } of sought.reverse()) {
+  for (const { v, key, up } of sought.reverse()) {
     const r = room.get(key)!;
-    if (marked) focusRing(ctx, r, Math.max(16, wide * 1.6), ring);
     const img = r.there > 0 && spriteImage(dark ? propsOf(v).pillD : propsOf(v).pill);
     if (img) drawSign(ctx, v, img, r.x, r.y - up, zoom, dark, r.there, r.signed);
   }
@@ -460,12 +459,14 @@ function paintVehicles(ctx: CanvasRenderingContext2D, zoom: number, now: number,
   for (const [c, r, color] of rings) focusRing(ctx, c, r, color);
   for (const L of labels) drawBadge(ctx, L.v, L.x, L.y, zoom, dark, L.dim);
 }
+/** The old look's ring round the vehicle that is followed. The new one has none: the others step back, and the line's badge is enough. */
 function focusRing(ctx: CanvasRenderingContext2D, c: Pt, r: number, color: string) {
+  if (look13) return;
   const a0 = ctx.globalAlpha;
   ctx.beginPath();
   ctx.arc(c.x, c.y, r, 0, Math.PI * 2);
-  fillPath(Object.assign(ctx, { globalAlpha: look13 ? 0.22 : 0.16 }), color);
-  if (!look13) strokePath(Object.assign(ctx, { globalAlpha: 0.9 }), color, 2.5);
+  fillPath(Object.assign(ctx, { globalAlpha: 0.16 }), color);
+  strokePath(Object.assign(ctx, { globalAlpha: 0.9 }), color, 2.5);
   ctx.globalAlpha = a0;
 }
 function drawVehicle(ctx: CanvasRenderingContext2D, cars: [Pt, Pt][], W: number, fill: string, make: Make, tunnel: boolean[], dark: boolean, detail: boolean) {
