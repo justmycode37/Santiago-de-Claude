@@ -580,8 +580,9 @@ fingers lift; a twist already under way (10° once) still turns, even when it sw
 switches turning off altogether; the compass, the follow camera and the north button still turn it.
 
 **A buzz before your stop** (`src/announce.ts`): while you follow a trip (Start), the phone vibrates once a ride
-(180 ms, a pause, 180 ms) as the live line says "Next stop: … · get off", or "Get off at …" when that came first. It
-works from GPS and, without it, from the live timetable. A ride already seen before Start still buzzes once you press
+(180 ms, a pause, 180 ms) once your stop is the next one and less than five minutes away (`SOON_OFF_MS` in
+`src/app/live-line.ts`): on a train without a stop between it is the next one from the departure on, and the line says
+"Next stop: …" with its time until then. It works from GPS and, without it, from the live timetable. A ride already seen before Start still buzzes once you press
 Start. Settings › Walking and accessibility › "Vibrate before your stop" (on by default). Chrome on Android and the
 Android app vibrate; Safari has no vibration, and nothing happens there. A page may only vibrate after a tap on it,
 which Start is.

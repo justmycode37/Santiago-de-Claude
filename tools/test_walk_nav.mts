@@ -1485,6 +1485,29 @@ await testAsync('"Next stop, get off" counts neither a stop left out nor one pas
   assert(LL.liveParts(clock, true)?.parts.join('').includes('Next stop'), 'by the timetable, following');
 });
 
+await testAsync('a train without a stop between: "get off" (the buzz) not at its departure, but five minutes before', async () => {
+  for (const byGps of [true, false]) {
+    const dep = Math.ceil(clock / 1000) + 3600, [A, B] = [quay('na', at(0, 0), 'Bern'), quay('nb', at(40000, 0), 'Zürich HB')];
+    await showJ([ride('1', A, dep, B, dep + 3360, LiveState.PREDICTED)], at(40000, 0), 'Zürich HB');
+    busTrip = null;
+    const s = S.journey.steps.find((st: { type: string }) => st.type === 'ride').s;
+    const line = (t: number, following: boolean) => {
+      if (byGps) gpsAt(at((40000 * t) / 3360, 0), dep + t);
+      else clock = (dep + t) * 1000;
+      return LL.liveParts(clock, following)!;
+    };
+    const how = byGps ? 'GPS' : 'timetable';
+    if (byGps) for (let t = 0; t < 60; t += 5) line(t, true);
+    for (const t of [60, 600, 1200, 1800, 2400, 3000, 3055]) for (const following of [true, false]) {
+      const l = line(t, following), text = l.parts.join('');
+      assert(!l.alight && text.includes('Zürich HB') && text.includes('Next stop') && !text.includes('get off'), `${how}, ${t} s after it left: ${text}`);
+    }
+    assert(line(3061, true).alight && line(3065, false).parts.join('').includes('get off'), `${how}: in under five minutes`);
+    s.to.arr += 600;
+    assert(!line(3070, true).alight, `${how}: ten minutes late since`);
+  }
+});
+
 group('Walk start cues (src/walk-start.ts)');
 test('busExit, continuingStraight & hillStart', () => {
   const origin: LngLat = [7.43223, 46.9376], north = (m: number) => offset(origin, 0, m);
