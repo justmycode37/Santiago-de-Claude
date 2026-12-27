@@ -287,8 +287,8 @@ class Place:
         for r in whole:
             s, tall, off = rail_walls.far(r["p"]), float(np.median(r["high"])), self.rail.query(r["p"])[0]
             rough = float(np.median(np.interp(np.arange(min(4, s[-1] / 2), max(s[-1] - 4, s[-1] / 2 + 0.1), 0.5), s, r["rough"])))
-            # (a long one may run away from the track: so much of it as a wall is long at least has to be beside it)
-            near = float(np.sort(off)[min(len(off) - 1, int(2 * LONG))])
+            # (a long one may run away from the track: half of it has to be beside it, or so much as a wall is long at least)
+            near = float(np.sort(off)[min(len(off) // 2, int(2 * LONG))])
             isHard = (r["soft"] < 0.2).mean() > 0.8 and (r["crest"] < 0.4).mean() > 0.8
             why = "short" if s[-1] < LONG else "ragged" if rough > RAGGED[int(r["crest"].mean() > 0.3)] else "far from the track" if near > CLOSE else "low" if tall < (LOW if isHard and np.median(r["wide"]) <= SHARP else HIGH) else None
             if why: count[why] += s[-1]; continue
