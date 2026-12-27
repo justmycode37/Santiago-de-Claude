@@ -2119,9 +2119,11 @@ struct BridgeTests {
     @Test func aParapetStandsWhereAnothersSlabEnds() throws {
         let road = Self.road([SIMD3(-60, 0, 540), SIMD3(60, 0, 540)], 0, id: 2)
         func mesh(_ line: [SIMD3<Double>], _ half: Double) throws -> BridgeMesh { try Self.mesh(try Self.index([Piece(way: 3, id: 1, body: 1, line: line), road], [Body(line: line, left: half, right: half)])) { _ in 510 } }
-        // (the road's edges are 4.4 m from its middle; that slab lies 5 m to the south and is 9.4 m wide to both sides, so its northern edge is the road's)
-        let beside = try mesh([SIMD3(-60, -5, 540), SIMD3(60, -5, 540)], 9.4)
-        #expect(Self.isFenced(beside, 0, 4.4) && !Self.isFenced(beside, 0, -4.4))
+        // (the road's edges are 4.4 m from its middle; that slab lies 5 m to the south, and its northern edge is the road's, or so many metres beyond that)
+        for more in [0, 0.5, 3] {
+            let beside = try mesh([SIMD3(-60, -5, 540), SIMD3(60, -5, 540)], 9.4 + more)
+            #expect(Self.isFenced(beside, 0, 4.4) == (more < 1) && (more < 1 || Self.isFenced(beside, 0, 4.4 + more)) && !Self.isFenced(beside, 0, -4.4), "\(more) m")
+        }
         // (one that begins on the road and goes off to the south, 9 m wide to both sides)
         let off = try mesh([SIMD3(0, -2, 540), SIMD3(0, -60, 540)], 9)
         #expect(Self.isFenced(off, 0, 4.4) && Self.isFenced(off, -40, -4.4) && !Self.isFenced(off, 0, -4.4) && !Self.isFenced(off, 7.5, -4.4))

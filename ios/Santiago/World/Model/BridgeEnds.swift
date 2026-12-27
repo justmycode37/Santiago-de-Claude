@@ -405,8 +405,8 @@ nonisolated extension BridgeMesh {
         for l in edges { for run in runs(l.line, near, corner: l.corner, least: isMouth ? min(5, long * 0.2) : 5, ends: l.ends, goesOn: after.map { !$0.isEmpty }) { raise(fence, run) } }
     }
 
-    /// Metres down to the land or a slab from which on a parapet stands at an edge; and how far beyond the edge that is asked.
-    fileprivate static let fall = 0.6, outside = 0.5
+    /// Metres down to the land or a slab from which on a parapet stands at an edge; and how far beyond the edge a slab has to go on for none to stand there: a little more than the metres beside a deck in which that slab's own edge has none.
+    fileprivate static let fall = 0.6, outside = 1.0
     /// Another deck near an edge, in metres round the square's middle.
     struct Beside {
         /// Its middle line with its height, and the box round that as far as it matters.
@@ -461,7 +461,7 @@ nonisolated extension BridgeMesh {
             var p = e.p
             guard p.x > low.x, p.x < high.x, p.y > low.y, p.y < high.y else { return false }
             if isSlab {
-                // (it goes on beside the edge: where it ends right there, too, one falls beyond both; and it is as wide as at its ends no further than those)
+                // (it goes on beyond the edge: where it ends soon after that neither of the two had one. Before its first and behind its last end there is none of it.)
                 p += SIMD3(e.out.x, e.out.y, 0) * BridgeMesh.outside
                 let s = simd_dot(SIMD2(p.x - a.x, p.y - a.y), SIMD2(d.x, d.y))
                 if isFirst && s < 0 || isLast && s > d.x * d.x + d.y * d.y { return false }
@@ -545,7 +545,7 @@ nonisolated extension BridgeMesh {
         }
         let n = max(1, Int((whole / 2.5).rounded(.up))), one = whole / Double(n), places = (0...n).map { at(one * Double($0)) }
         var out: [[(e: Edge, isEnd: Bool)]] = [], from: Double?, ends: [(Double, Double)] = [], near: [Stretch] = []
-        func isOpen(_ q: (e: Edge, way: SIMD2<Double>)) -> Bool { !near.contains { $0.closes(q.e, q.way, corner: corner) } && ground(SIMD2(q.e.p.x, q.e.p.y) + q.e.out * Self.outside).map { $0 < q.e.p.z - Self.fall } ?? true }
+        func isOpen(_ q: (e: Edge, way: SIMD2<Double>)) -> Bool { !near.contains { $0.closes(q.e, q.way, corner: corner) } && ground(SIMD2(q.e.p.x, q.e.p.y) + q.e.out * 0.5).map { $0 < q.e.p.z - Self.fall } ?? true }
         /// Where one begins between a place at which there is none and one at which there is, to 15 cm.
         func border(_ none: Double, _ some: Double) -> Double {
             var (a, b) = (none, some)
