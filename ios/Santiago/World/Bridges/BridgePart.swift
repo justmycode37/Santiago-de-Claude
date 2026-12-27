@@ -37,8 +37,13 @@ final class BridgePart: WorldPart, WorldDecks {
         }
     }
 
-    private let file: @Sendable () -> BridgeFile?, stands: @Sendable () -> Set<UInt64>
+    private let file: @Sendable () -> BridgeFile?, stands: @Sendable () -> Set<UInt64>, openings: @Sendable () -> BridgeMouths
+    private var mouths = BridgeMouths("")
     private(set) var index: BridgeIndex?
+    /// 0: there are none yet; more: which of its indexes this is. (For who keeps what follows from the heights on them.)
+    var version: Int { index == nil ? 0 : 1 + unchained }
+    /// How many times a landmark nobody told of before has changed how a bridge comes to the land.
+    private var unchained = 0
     private var solid: (any MTLRenderPipelineState)?, fading: (any MTLRenderPipelineState)?, laid: (any MTLRenderPipelineState)?, veil: (any MTLRenderPipelineState)?
     private var standing: [Name: Standing] = [:], draws: [Draw] = [], near: [(name: Name, away: Double)] = []
     private var due: [(name: Name, standing: Standing, away: Double, isLess: Bool)] = [], settledCache: [TileKey: Bool] = [:]
@@ -67,19 +72,21 @@ final class BridgePart: WorldPart, WorldDecks {
 
     /// For films made frame by frame: arches as round as one sees from near.
     var isFilm = false
-    /// - Parameter stands: what the landmarks stand for (`BuildingMesh.key` of the ids)
-    init(file: @escaping @Sendable () -> BridgeFile? = { BridgeFile.app() }, stands: @escaping @Sendable () -> Set<UInt64> = { Set(LandmarkPart.app?.landmarks.flatMap(\.replaces).map(BuildingMesh.key) ?? []) }) { (self.file, self.stands) = (file, stands) }
+    /// - Parameters:
+    ///   - stands: what the landmarks stand for (`BuildingMesh.key` of the ids)
+    ///   - openings: where a way goes into a covered bridge
+    init(file: @escaping @Sendable () -> BridgeFile? = { BridgeFile.app() }, stands: @escaping @Sendable () -> Set<UInt64> = { Set(LandmarkPart.app?.landmarks.flatMap(\.replaces).map(BuildingMesh.key) ?? []) }, openings: @escaping @Sendable () -> BridgeMouths = { .app }) { (self.file, self.stands, self.openings) = (file, stands, openings) }
 
     func build(_ gpu: WorldGPU) async throws {
-        async let read = Self.open(file, stands)
+        async let read = Self.open(file, stands, openings)
         let l = try await gpu.library(GroundShader.source + BridgeShader.source)
         async let solid = gpu.pipeline(l, "bridgeVertex", "bridgeFragment"), fading = gpu.pipeline(l, "bridgeVertex", "bridgeFading")
         async let laid = gpu.pipeline(l, "bridgeVertex", "bridgeLaid", blend: .over), veil = gpu.pipeline(l, "bridgeVertex", "bridgeVeil", blend: .over)
         (self.solid, self.fading, self.laid, self.veil) = try await (solid, fading, laid, veil)
-        if let r = await read { (index, known, swaps) = r }
+        if let r = await read { (index, known, swaps, mouths) = r }
     }
-    @concurrent private nonisolated static func open(_ file: @Sendable () -> BridgeFile?, _ stands: @Sendable () -> Set<UInt64>) async -> (BridgeIndex, Set<UInt64>, [TileKey: Set<UInt32>])? {
-        file().map { f in let i = BridgeIndex(f), all = stands(); return (i, all, i.squares(of: all)) }
+    @concurrent private nonisolated static func open(_ file: @Sendable () -> BridgeFile?, _ stands: @Sendable () -> Set<UInt64>, _ openings: @Sendable () -> BridgeMouths) async -> (BridgeIndex, Set<UInt64>, [TileKey: Set<UInt32>], BridgeMouths)? {
+        file().map { f in let all = stands(), i = BridgeIndex(f, modelled: all), m = openings(); return (i, all, i.squares(of: all).merging(m.squares(of: all)) { $0.union($1) }, m) }
     }
 
     func prepare(_ frame: WorldFrame, _ world: WorldContext) -> Bool {
@@ -91,7 +98,12 @@ final class BridgePart: WorldPart, WorldDecks {
             replacings = world.replacings
             // (one nobody told of before is not in its square's mesh yet as one that may go: that is made again, and once is enough)
             let new = world.replaced.subtracting(known)
-            if !new.isEmpty { known.formUnion(new); for (k, ids) in index.squares(of: new) { swaps[k, default: []].formUnion(ids) } }
+            if !new.isEmpty {
+                known.formUnion(new)
+                let others = self.index?.unchain(new) ?? [:]
+                if !others.isEmpty { unchained += 1 }
+                for (k, ids) in index.squares(of: new).merging(others, uniquingKeysWith: { $0.union($1) }).merging(mouths.squares(of: new), uniquingKeysWith: { $0.union($1) }) { swaps[k, default: []].formUnion(ids) }
+            }
             without = Set(world.replaced.map { UInt32(truncatingIfNeeded: $0 >> 16) })
             for s in standing.values where !s.swaps.isEmpty { s.choose(without: without) }
         }
@@ -209,10 +221,11 @@ final class BridgePart: WorldPart, WorldDecks {
         s.isMaking = true
         making += 1
         builds += 1
-        let hook = beforeMesh
+        // (with the long ones: the others may be gone from 1,000 m on, `short`, and the openings are seen as far as the parapets)
+        let hook = beforeMesh, mouths = name.isLong ? mouths[name.key] : []
         Task {
             if let hook { await hook() }
-            let mesh = await Self.mesh(index, name.key, isLong: name.isLong, swaps, isWhole: isWhole, sheets, arcs: isFilm ? 48 : nil)
+            let mesh = await Self.mesh(index, name.key, isLong: name.isLong, swaps, isWhole: isWhole, mouths, sheets, arcs: isFilm ? 48 : nil)
             s.isMaking = false
             making -= 1
             if s.isGone {} else if write(mesh, s, gpu) { s.upkeep.made(version, keys, swaps, isWhole: isWhole) } else { s.upkeep.failed(now: ProcessInfo.processInfo.systemUptime) }
@@ -220,9 +233,9 @@ final class BridgePart: WorldPart, WorldDecks {
         }
         return true
     }
-    @concurrent private nonisolated static func mesh(_ index: BridgeIndex, _ key: TileKey, isLong: Bool, _ swaps: Set<UInt32>, isWhole: Bool, _ sheets: [LandSheet], arcs: Int?) async -> BridgeMesh {
+    @concurrent private nonisolated static func mesh(_ index: BridgeIndex, _ key: TileKey, isLong: Bool, _ swaps: Set<UInt32>, isWhole: Bool, _ mouths: [BridgeMouths.Mouth], _ sheets: [LandSheet], arcs: Int?) async -> BridgeMesh {
         let land = BridgeLand(sheets)
-        return BridgeMesh(index, key, isLong: isLong, swaps: swaps, ends: LandmarkPart.ends, isWhole: isWhole, arcs: arcs, tunnels: TunnelIndex.app, rough: land.off, land: land.reader())
+        return BridgeMesh(index, key, isLong: isLong, swaps: swaps, ends: LandmarkPart.ends, isWhole: isWhole, arcs: arcs, tunnels: TunnelIndex.app, rough: land.off, mouths: mouths, land: land.reader())
     }
 
     /// - Returns: false when there is no room: then what was there stays

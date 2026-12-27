@@ -91,6 +91,6 @@ final class LiveServices {
         } else if app.journeys.plannedTo != nil || app.journeys.copy != nil { app.path = [.journeys] }
     }
     private func show(_ j: Journey, isStarted: Bool) {
-        if isStarted { app.open(.tracking(j.id)) } else if app.detent == .peek { app.detent = .half }
+        if isStarted { tracking.open(j) } else if app.detent == .peek { app.detent = .half }
     }
 }

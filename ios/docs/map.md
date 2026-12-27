@@ -68,7 +68,8 @@ app.map.follow = .location                     // .none, .location, .heading
 - Any move ends `follow`. A pan by the traveller ends it too.
 - `pitch: 0` is how the map lies at rest: flat, and in 3D (`in3D`, the setting `map3d`) tilted from near and flat over the country
   (`MapTilt`). `fit` keeps every corner in view on the tilted map too. Two fingers choose another tilt, which is kept; laid flat it is
-  2D again. With the setting "Map in 3D" off no world is made: the map is MapLibre's alone, and "3D" is off until one switches it on again. In debug builds `-santiago.world NO` does without it altogether.
+  2D again. **Two taps** do the same at once, as on the web (`MapHost.tiltByTaps`): a map that lies flat is tilted all the way, from however far away, a tilted one laid flat.
+  They do not zoom: that goes with two fingers, or with one that is drawn up or down after a tap. Tilted from far away it lies down further out than else, until it was near again (`MapTilt.from`). With the setting "Map in 3D" off no world is made: the map is MapLibre's alone, and "3D" is off until one switches it on again. In debug builds `-santiago.world NO` does without it altogether.
 - `fit` flies a short way. Far away (`MapFit.isFar`) the map is there at once, and what was seen fades into it: a flight would ask for tiles of zooms nobody
   stops at. For a second after it the same is fitted again when the sheet comes up. The picture of what was seen goes as soon as the flat map has been whole once and, in 3D, the world has something everywhere (`MapWorld.isBare`: a flat map hidden under it is whole at once, and may be at work again when the ground comes), after 0.6 s in any case.
 - A trip's ends are fitted as soon as it is asked for (`JourneysScreen.aim`), so that the tiles come while the engine plans; the journey itself only
@@ -190,6 +191,16 @@ else the nearest within 22 points, so a small thing on its own has a reach of 44
 is that near. Of two alike the upper one, then the one whose middle is nearer. A layer that draws without markers answers
 `hits(at:)`.
 
+### A pin in the hand
+
+A long press on a marker with `isMovable` takes hold of it (`MapHost.lift`, `Haptic.lift`): larger, over the others, its foot 28 points above where it was taken, as nobody sees through a finger. The map stays
+still under it, and whatever its layer draws meanwhile leaves it there. Let go, the layer is asked (`moved(_:to:)`): it stays, or glides back. It also goes back where it was held and not moved, or let go over
+the sheet or off the free part of the map. VoiceOver has no such gesture: what it moves has to be changed in another way too.
+
+`JourneyMapLayer` has the trip's start, destination and stops on the way so (`Search/MovedPin.swift`): the place is set and the journeys are planned again, as from the trip's card. Where none are found its pin stays alone on the map, to be moved on. An end that an add-on's way
+covers stays, and a stop on the way where the engine takes only stations. While a trip is followed its start and destination can be moved as well: they are asked whether it ends (`EndFollowing`), and it is
+planned again from there.
+
 ## Vehicles
 
 `VehicleLayer` draws what a `VehicleSource` knows; `LiveVehiclesStore` is one. The source says which vehicles there are, the
@@ -207,7 +218,7 @@ turns them off (`Settings.liveVehicles`; the web has them off at first).
   dashed line inside its badge, and its card says so.
 - Without live data (the timetable only, or data that is old) its badge is an outline in the line's colour with neutral words, not filled, its dot a ring, and VoiceOver says so. Its body is as solid as any other, flat and in 3D
   (`VehicleLook.inWorld`). The web app draws such vehicles fainter; here pale already means that something is hidden, behind a house or in a tunnel, and one look cannot say both.
-- No answer for 45 s: all are faded, and gone after 120 s. While one is followed the others step back.
+- No answer for 45 s: all are faded, and gone after 120 s. While one is followed the others step back; nothing lies over the one that is followed but its badge.
 - In a tunnel a carriage is pale: you see it through the ground. Trains and trams have their own
   tunnels: a street's trams often run right above the railway's.
   Where a track in the open lies right over a tunnel and goes its way (Zürich's hall over the through line, the S18 over the S-Bahn at Stadelhofen, Aarau) the ride is on the one its way lies nearer to, over the whole
@@ -385,6 +396,7 @@ scripts/dev.sh shot map-meter meter.png --wait 25
   To find: which shader, whether iOS had thrown its cache away, and whether a new installation on a phone pauses at its first zoom out.
   Before the first map of a new installation `MapWarmUp.prepare` therefore draws one picture of 64 pt on MapLibre's own thread, with the ground's layers over a land of three shapes and nothing to fetch (`MapStyle.toPrepare`; both in `Map/MapPrepare.swift`, and `-santiago.prepares NO` starts a debug build without it), and at the
   screen's own scale (`nativeScale`), which MapLibre writes into its programs; the light ground has all of the dark one's, too. How much of the pause goes with it has not been measured. The picture is never cancelled: MapLibre lets the main thread wait for the end of one that is let go of.
+  The styles' sources carry no credit (`attribution`): for each picture MapLibre had WebKit read every one on the main thread, 1.6 s on a busy Mac, though the picture shows none. The app's own credit is `MapCredit`.
 - **Late frames at 120 Hz.** The aim is at most 1 % for the map alone. The simulator runs at 60 Hz and shares its Mac.
   Measured in turn with the map on MapKit before it, two runs each on a busy Mac, main thread a frame (ms), MapKit → MapLibre:
 

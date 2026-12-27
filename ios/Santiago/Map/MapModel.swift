@@ -500,6 +500,9 @@ final class MapModel {
         if Thread.isMainThread { MainActor.assumeIsolated { host?.close() } } else { Task { @MainActor in host?.close() } }
     }
 
+    /// The world in 3D, once the map has one.
+    var world: (any MapWorld)? { host?.world }
+
     func hostView() -> MapHost {
         if let host { return host }
         let h = MapHost(model: self)

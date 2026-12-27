@@ -16,7 +16,7 @@ Who has the app already never sees it unasked, nor does a scene for a picture.
 | `walk` | the guide's own words (`NowHead`), the metres counting down to the platform (`TourReel.metres`) | the film: along the way to the platform |
 | `ride` | the message to get off, down from the top as the iPhone shows it, in the words the app sends (`TourMessage`, `TripReminders`), felt as the real one | the film: the train comes into Zürich HB |
 | `arrived` | "You have arrived." | the film: Zürich HB |
-| `places` | home and work, found with `PlacePicker(role:)` | St. Moritz, out of focus |
+| `places` | home and work, found with `PlacePicker(role:)`: "Where do you live?", a large field and the app's own rows, the page's picture blurred behind them. "Where you are" takes the address of the spot; it asks for the location if nobody has, and then the last page does not come | St. Moritz, out of focus |
 | `pace` | pace and stairs; when to leave for the trip's train changes with the pace | the same |
 | `ticket` | the travelcard, and what this trip costs with it; none is filled in that nobody said | the same |
 | `look` | light, dark or as the iPhone; the whole app goes over to it at once | the same |
@@ -31,7 +31,7 @@ covers neither; the page's colour behind them goes along, thicker over the roofs
 
 | | |
 |---|---|
-| `round` | the places of `TourReel.scenes`, from far enough away to see where one is: the Landwasser viaduct, the Walensee, St. Moritz |
+| `round` | the places of `TourReel.scenes`, from far enough away to see where one is: the Landwasser viaduct, the bridge over the Aare in Bern, the Walensee, Bern’s old town, St. Moritz |
 | `walk` | on foot, along the line the map draws, into the station and up to the platform |
 | `ride` | the train comes into Zürich HB |
 | `arrival` | Zürich HB itself, then up and back: the Limmat, the old town, the lake |

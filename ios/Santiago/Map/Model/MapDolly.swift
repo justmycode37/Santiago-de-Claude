@@ -2,7 +2,11 @@ import CoreLocation
 import Foundation
 
 /// What the camera looks at, and how: the middle of the free part.
-nonisolated struct MapShot: Sendable { var center: CLLocationCoordinate2D, zoom: Double, heading: Double, pitch: Double }
+nonisolated struct MapShot: Sendable {
+    var center: CLLocationCoordinate2D, zoom: Double, heading: Double, pitch: Double
+    /// A camera there is. (MapLibre ends the app over a place that is no number.)
+    var isValid: Bool { CLLocationCoordinate2DIsValid(center) && zoom.isFinite && heading.isFinite && pitch.isFinite }
+}
 
 /// What is left between where something is and where it is meant to be, going away as on a spring that does not swing: whatever becomes of the
 /// goal, it goes on from the place and at the pace it has.

@@ -337,6 +337,7 @@ final class MapHost: NSObject {
 
     /// Every move of the camera that is not a finger's ends here.
     private func send(_ c: Camera, duration: TimeInterval = 0) {
+        guard c.isValid else { return }
         let size = map.bounds.size
         let to = MLNMapCamera(lookingAtCenter: c.center, altitude: MLNAltitudeForZoomLevel(c.zoom, c.pitch, c.center.latitude, size), pitch: c.pitch, heading: c.heading)
         if duration > 0 { map.fly(to: to, withDuration: duration, completionHandler: nil) } else { map.setCamera(to, withDuration: 0, animationTimingFunction: nil) }
@@ -762,6 +763,7 @@ final class MapHost: NSObject {
         guard isReady else { return }
         makeWorld()
         if model.in3D, tilt.chosen < 5 { tilt = MapTilt() }
+        if !model.in3D { tilt.from = MapTilt.full }
         let now = frame, at = middle, zoom = chosenZoom
         perform({ [unowned self] in Camera(center: at, zoom: zoom, heading: now.heading, pitch: lie(at: zoom)) }, duration: 0.45, curve: .smooth, over: standing)
     }
@@ -777,6 +779,7 @@ final class MapHost: NSObject {
 
     /// The map is at rest, but not as it should lie there (it went on zooming after the fingers).
     private func lieDown() {
+        if chosenZoom >= MapTilt.full { tilt.from = MapTilt.full }
         guard model.in3D, !isHeld, move == nil, dolly == nil, let to = tilt.right(from: frame.pitch, at: chosenZoom, most: map.maximumPitch) else { return }
         let now = frame, at = middle, zoom = chosenZoom
         perform({ Camera(center: at, zoom: zoom, heading: now.heading, pitch: to) }, duration: 0.45, curve: .smooth, over: standing)
@@ -785,6 +788,20 @@ final class MapHost: NSObject {
     private func tilted() {
         guard MapModel.has3D else { return }
         if let left = MapTilt.left(with: frame.pitch, at: frame.zoom + needs) { tilt = left; if !model.in3D { model.in3D = true; Haptics.answer(.snap) } } else if model.in3D { model.in3D = false; Haptics.answer(.snap) }
+    }
+
+    /// Two taps lay the map flat, or tilt it all the way, as on the web (src/app/follow-cam.ts). Nearer goes with two fingers, or with one after a tap.
+    func tiltByTaps() {
+        guard isReady else { return }
+        said = []
+        say(.pitch)
+        said = []
+        lastFit = nil
+        guard MapModel.has3D || world != nil else { model.toggle3D(); return }
+        Haptics.answer(.snap)
+        guard let new = tilt.tapped(from: frame.pitch, at: chosenZoom, most: map.maximumPitch) else { model.in3D = false; return }
+        tilt = new
+        if model.in3D { tiltChanged() } else { model.in3D = true }
     }
 
     // MARK: Following
@@ -1097,6 +1114,8 @@ final class MapHost: NSObject {
     private func enter(_ world: MapWorld, _ s: MLNStyle) {
         let top = world.layer(), over = MapStyle.overGround(s.layers, ours: Set(shapes.flatMap { $0.layers.map(\.identifier) }))
         worldLayers = [top]
+        // (MapLibre ends the app over a second layer of the same name: one that was left behind goes)
+        for id in [world.identifier, world.identifier + "-sight"] { if let old = s.layer(withIdentifier: id) { s.removeLayer(old) } }
         // (the ground's first: without shapes what lies over it may be the first name)
         if let over, let ground = world.ground() { s.insertLayer(ground, below: over); worldLayers.append(ground) }
         if let name = s.layers.first(where: { $0 is MLNSymbolStyleLayer }) { s.insertLayer(top, below: name) } else { s.addLayer(top) }
@@ -1179,8 +1198,9 @@ final class MapHost: NSObject {
 
     private func change(_ list: [MapMarker], of s: MapSurface, moving: TimeInterval) {
         var gone = Set(s.markers.keys), changed = false, moved = false
-        for m in list {
+        for var m in list {
             gone.remove(m.id)
+            if let held, held.marker === s.markers[m.id] { m.coordinate = held.marker.coordinate } // (it stays at the finger, whatever the layer has to say)
             guard let a = s.markers[m.id] else {
                 s.markers[m.id] = PlacedMarker(m, surface: s, zoom: frame.zoom)
                 changed = true
@@ -1767,7 +1787,10 @@ final class MapHost: NSObject {
         twice.numberOfTapsRequired = 2
         press.minimumPressDuration = 0.5
         press.allowableMovement = 12
-        for case let g as UITapGestureRecognizer in map.gestureRecognizers ?? [] where g.numberOfTouchesRequired == 2 { g.addTarget(self, action: #selector(tappedWithTwo)) }
+        for case let g as UITapGestureRecognizer in map.gestureRecognizers ?? [] {
+            // (MapLibre's own two taps zoom. It stays, as a tap and then a drag waits for it, but does nothing)
+            if g.numberOfTouchesRequired == 2 { g.addTarget(self, action: #selector(tappedWithTwo)) } else if g.numberOfTapsRequired == 2 { g.removeTarget(nil, action: nil) }
+        }
         tap.require(toFail: press) // (a press that dropped a pin is not a tap on it too)
         for (g, action) in [(tap, #selector(tapped)), (twice, #selector(tappedTwice)), (press, #selector(pressed)), (pan, #selector(panned)),
                             (pinch, #selector(pinched)), (turn, #selector(turned))] as [(UIGestureRecognizer, Selector)] {
@@ -1820,8 +1843,8 @@ final class MapHost: NSObject {
         }
     }
 
-    /// Two taps, or one with two fingers. MapLibre zooms by them itself, but not while the camera goes along with something: every frame would undo it.
-    @objc private func tappedTwice() { zoomed(byTaps: 1) }
+    @objc private func tappedTwice() { tiltByTaps() }
+    /// A tap with two fingers. MapLibre zooms by it itself, but not while the camera goes along with something: every frame would undo it.
     @objc private func tappedWithTwo() { zoomed(byTaps: -1) }
     func zoomed(byTaps steps: Double) {
         said = []
@@ -1849,10 +1872,82 @@ final class MapHost: NSObject {
     }
 
     @objc private func pressed() {
-        guard press.state == .began, model.pickPoint == nil else { return }
         let p = press.location(in: view)
+        switch press.state {
+        case .began: break
+        case .changed: return drag(to: p)
+        default: return letGo(isCancelled: press.state != .ended)
+        }
+        guard model.pickPoint == nil else { return }
         Haptics.play(.lift)
+        if lift(at: p) { return }
         model.pressListeners.send(place(under: p))
+    }
+
+    // MARK: A marker in the hand
+
+    /// The marker a long press has taken hold of (`MapMarker.isMovable`).
+    private struct Held {
+        let marker: PlacedMarker
+        /// Where it was, on the map and under the finger, and how far its foot is from the finger.
+        let home: CLLocationCoordinate2D, start: CGPoint, foot: CGVector
+        var finger: CGPoint
+        /// What would move the map with the same finger, off until it is let go.
+        let still: [UIGestureRecognizer]
+    }
+    private var held: Held?
+    /// Its foot stands so far above where it was taken: under the finger nobody sees where it points.
+    private static let lifted: CGFloat = 28
+    /// Less than this is no move: the finger was only held there.
+    private static let slack: CGFloat = 8
+
+    /// Takes hold of the movable marker at `p`; false: there is none.
+    func lift(at p: CGPoint) -> Bool {
+        guard let project else { return false }
+        var best: (marker: PlacedMarker, at: CGPoint, far: CGFloat)?
+        for s in surfaces {
+            for a in s.markers.values where a.marker.isMovable && a.isThere {
+                guard let at = project.point(a.seenAt, height: height(a)) else { continue }
+                let icon = a.iconRect(at: at), far = hypot(p.x - icon.midX, p.y - icon.midY)
+                if icon.insetBy(dx: min(0, (icon.width - 44) / 2), dy: min(0, (icon.height - 44) / 2)).contains(p), far < best?.far ?? .infinity { best = (a, at, far) }
+            }
+        }
+        guard let best else { return false }
+        let still = ((map.gestureRecognizers ?? []) + [pan, pinch, turn]).filter(\.isEnabled)
+        still.forEach { $0.isEnabled = false }
+        held = Held(marker: best.marker, home: best.marker.coordinate, start: p, foot: CGVector(dx: best.at.x - p.x, dy: best.at.y - p.y - Self.lifted), finger: p, still: still)
+        best.marker.isLifted = true
+        best.marker.view?.update(theme: theme, heading: frame.heading, animated: true)
+        carry(in: 0.15)
+        return true
+    }
+
+    func drag(to p: CGPoint) {
+        guard held != nil else { return }
+        held?.finger = p
+        carry(in: 0)
+    }
+
+    private func foot(of h: Held) -> CGPoint { CGPoint(x: h.finger.x + h.foot.dx, y: h.finger.y + h.foot.dy) }
+
+    private func carry(in duration: TimeInterval) {
+        guard let held, held.marker.surface.markers[held.marker.marker.id] === held.marker else { return }
+        let c = place(under: foot(of: held))
+        if CLLocationCoordinate2DIsValid(c) { moveMarkers([held.marker.marker.id: c], of: held.marker.surface, moving: duration) }
+    }
+
+    /// It stays where it was let go if its layer takes it there. Held but not moved, or let go over the sheet or off the map, it goes back.
+    func letGo(isCancelled: Bool = false) {
+        guard let h = held else { return }
+        held = nil
+        h.still.forEach { $0.isEnabled = true }
+        let a = h.marker, s = a.surface
+        a.isLifted = false
+        a.view?.update(theme: theme, heading: frame.heading, animated: true)
+        guard s.markers[a.marker.id] === a else { return } // (its layer has taken it away meanwhile)
+        let isMoved = !isCancelled && hypot(h.finger.x - h.start.x, h.finger.y - h.start.y) >= Self.slack && seenRect.contains(foot(of: h))
+        if isMoved, s.layer?.moved(a.marker.id, to: a.coordinate) == true { Haptics.play(.snap) } else { moveMarkers([a.marker.id: h.home], of: s, moving: 0.25) }
+        namesSoon()
     }
 
     private struct Target { var surface: MapSurface; var id: String }
@@ -1981,7 +2076,7 @@ extension MapHost: MLNMapViewDelegate {
 extension MapHost: UIGestureRecognizerDelegate {
     func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
 
-    /// A tap on something opens it at once; on the empty map it waits whether a second one zooms.
+    /// A tap on something opens it at once; on the empty map it waits whether a second one tilts it.
     func gestureRecognizer(_ g: UIGestureRecognizer, shouldRequireFailureOf other: UIGestureRecognizer) -> Bool {
         g === tap && other === twice && model.pickPoint == nil && hit(at: g.location(in: view)) == nil
     }
@@ -1989,6 +2084,7 @@ extension MapHost: UIGestureRecognizerDelegate {
     func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
         if touch.view is UIControl { return false } // (the map's source)
         if g === tap { touched() }
+        if g === twice { return model.pickPoint == nil } // (the first of them picks the place)
         if g === pan, pan.numberOfTouches == 0 { tapCount = touch.tapCount }
         return true
     }

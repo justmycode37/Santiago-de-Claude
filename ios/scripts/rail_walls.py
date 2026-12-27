@@ -94,7 +94,7 @@ def walls(isWall, level, high, before, behind, wide, other, s):
         h, l = (running(running(v, many(2), median), many(1), np.mean) for v in (h, l))
         # (where more than that is wrong it is another land)
         if ((before[a:b] > BEFORE) | (behind[a:b] > BEHIND)).mean() > 0.3: continue
-        out.append(dict(a=a, b=b, level=l, high=h, behind=np.minimum(behind[a:b], BEHIND), before=np.minimum(before[a:b], BEFORE)))
+        out.append(dict(a=a, b=b, level=l, high=h, wide=wide[a:b], behind=np.minimum(behind[a:b], BEHIND), before=np.minimum(before[a:b], BEFORE)))
     return out
 
 
@@ -110,7 +110,7 @@ def along(line, fine, mesh, without):
         i = np.arange(r["a"], r["b"])
         # (its corners are where the line has them)
         t = np.unique(np.concatenate([s[i], at[(at > s[i[0]] + 0.05) & (at < s[i[-1]] - 0.05)]]))
-        out.append(dict(p=np.column_stack([np.interp(t, at, line[:, k]) for k in (0, 1)]), **{k: np.interp(t, s[i], r[k]) for k in ("level", "high", "before", "behind")}))
+        out.append(dict(p=np.column_stack([np.interp(t, at, line[:, k]) for k in (0, 1)]), **{k: np.interp(t, s[i], r[k]) for k in ("level", "high", "wide", "before", "behind")}))
     return out
 
 

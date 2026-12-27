@@ -10,6 +10,7 @@ struct PlaceSheet: View {
     @Environment(AppModel.self) private var app
     @Environment(SearchStore.self) private var search
     @Environment(PlaceAddons.self) private var placeAddons: PlaceAddons?
+    @Environment(TrackingStore.self) private var tracking: TrackingStore?
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var details: PlaceDetails
     @State private var isLoading = true
@@ -58,11 +59,12 @@ struct PlaceSheet: View {
         }
     }
 
-    /// What the add-ons have for it ("Ski route"), in words.
+    /// In words: a dropped pin as a stop on the way, and what the add-ons have for the place ("Ski route").
     @ViewBuilder private var addonActions: some View {
-        let actions = placeAddons?.actions(for: current) ?? []
-        if !actions.isEmpty {
+        let actions = placeAddons?.actions(for: current) ?? [], via = current.kind == .pin ? tracking.flatMap { $0.takesVia(place) ? $0 : nil } : nil
+        if !actions.isEmpty || via != nil {
             FlowRows(spacing: 8) {
+                if let via { Button { via.goVia(current, search) } label: { DiscChipLabel(symbol: "plus", title: Text("Via here")) }.buttonStyle(PressFade()) }
                 ForEach(actions) { a in Button(action: a.run) { DiscChipLabel(symbol: a.symbol, title: Text(a.title)) }.buttonStyle(PressFade()) }
             }
         }

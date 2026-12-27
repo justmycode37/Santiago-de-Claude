@@ -111,7 +111,7 @@ nonisolated enum SportTrip {
 
     /// It runs, and its changes work with the current times.
     private static func isSound(_ j: Journey) -> Bool {
-        !j.cancelled && !j.missedConnection && !j.alerts.contains { $0.kind == .cancelled } && !JourneyNotes.changeSpares(j).contains { $0.seconds < 0 }
+        !j.cancelled && !j.missedConnection && !j.alerts.contains { $0.kind == .cancelled } && !JourneyNotes.changeSpares(j).contains { $0.level == .missed }
     }
 
     /// The journey that arrives first, of those leaving at `at` or later (a walk leaves whenever you do).

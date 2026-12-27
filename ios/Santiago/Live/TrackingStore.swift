@@ -15,6 +15,7 @@ final class TrackingStore {
     private(set) var trip: JourneyTimeline?
     /// What to do now.
     private(set) var guidance: Guidance?
+    @ObservationIgnored private let hills = HillWatch()
     /// The journey no longer works: another way is offered. (`guidance` changes with every metre: buttons that read it would be built again as often.)
     private(set) var wantsReplan = false
     /// Where on the journey they are, by GPS or else by the clock; whether it is GPS.
@@ -58,7 +59,7 @@ final class TrackingStore {
 
     // MARK: Internals
 
-    @ObservationIgnored private let app: AppModel
+    @ObservationIgnored let app: AppModel
     @ObservationIgnored private let live: LiveVehiclesStore
     @ObservationIgnored private let reminders: ReminderCenter
     /// The engine's clock (shared with the vehicles): the times of the trip are the engine's.
@@ -154,9 +155,26 @@ final class TrackingStore {
 
     /// Whether a screen for journey `id` shows what is followed now. (The journey can have another id on the list by now: its live times gave it one.)
     func follows(_ id: String) -> Bool { ids.contains(id) || (isTracking && app.journeys.journey(id: id).map(app.journeys.isFollowed) == true) }
-    /// "Start" on journey `j` of the list: the trip's page as it is where it is followed already, else it is followed from now on.
+    /// "Start" on journey `j` of the list: the trip's page as it is where it is followed already, else it is followed from now on. Where that ends another trip they
+    /// are asked first, on the journey's own page (`EndFollowing`).
     func open(_ j: Journey) {
-        if let journeyID, app.journeys.isFollowed(j) { app.showGuide(journeyID) } else { Haptics.play(.start); app.open(.tracking(j.id)) }
+        if let journeyID, app.journeys.isFollowed(j) { return app.showGuide(journeyID) }
+        guard isTracking, !isArrived else { return openInstead(j) }
+        if !app.paths.everywhere.contains(.journeyDetail(j.id)) { app.open(.journeyDetail(j.id)) }
+        wantsStart = j.id
+    }
+    /// The one under way, as it is named there: "Zürich HB · 07:58 – 08:57".
+    var underWay: String? {
+        guard let trip, let own else { return nil }
+        return "\(JourneyEnd.shown(own.to.title)) · \(SwissTime.clock(UInt32(max(0, trip.start)))) – \(SwissTime.clock(UInt32(max(0, trip.end))))"
+    }
+    /// The journey that waits for the answer.
+    var wantsStart: String?
+    /// Whatever is followed: it ends as the page of this one opens.
+    func openInstead(_ j: Journey) {
+        wantsStart = nil
+        Haptics.play(.start)
+        app.open(.tracking(j.id))
     }
 
     /// Starts following a journey (the one followed already goes on as it was).
@@ -391,7 +409,9 @@ final class TrackingStore {
         app.location.setTracking(f.gpsMode(isHidden: isHidden, isPrecise: app.location.isPrecise, askedAt: askedAt, now: now))
         keepsScreenOn = f.keepsScreenOn(isSaving: ProcessInfo.processInfo.isLowPowerModeEnabled, now: now)
 
-        let g = f.guidance(now: now, edges: edges), at = f.progress(now: now), step = place?.i
+        var g = f.guidance(now: now, edges: edges)
+        if let w = f.hillWalk(g, now: now) { g?.hill = hills.word(of: w.way, "\(journeyID)|\(w.step)", app.map.world) }
+        let at = f.progress(now: now), step = place?.i
         if guidance != g { guidance = g }
         set(\.wantsReplan, g?.replan == true)
         if place != at { place = at }
@@ -524,13 +544,16 @@ final class TrackingStore {
             if now - at > JourneyTimeline.pollS { nextPoll = nil }
             _ = follower!.took(answers, at: at, now: now)
             update(isNews: true)
-            // (beside the live times: the next ones never wait for a walk)
-            hasMoved = true
-            run("walks") { [weak self] isMine in
-                while let self, isMine(), hasMoved {
-                    hasMoved = false
-                    await routeAgain(isMine)
-                }
+            walksAgain()
+        }
+    }
+    /// (beside the live times: the next ones never wait for a walk)
+    private func walksAgain() {
+        hasMoved = true
+        run("walks") { [weak self] isMine in
+            while let self, isMine(), hasMoved {
+                hasMoved = false
+                await routeAgain(isMine)
             }
         }
     }
@@ -631,17 +654,25 @@ final class TrackingStore {
         guard let f = follower, let own else { return }
         switch ride.check(f, isHidden: isHidden, now: now) {
         case .look(let l): run("look") { [weak self] isMine in await self?.look(l, isMine) }
-        case .plan(let p):
-            run("offer") { [weak self] isMine in
-                guard let self else { return }
-                let offer = try? await planOn(p, own)
-                guard isMine(), let f = follower else { return }
-                ride.planned(p, offer?.journey, on: f, now: now)
-                showOffer()
-            }
+        case .plan(let p): planOffer(p, own)
+        case .ride(let n, let p, let plansOn):
+            follower!.ride(n, with: p.trip, at: p.at, now: now)
+            if !isHidden, let title = ride.taken?.title { app.journeys.say(title, nil) }
+            relaid()
+            walksAgain()
+            if plansOn { planOffer(p, own) }
         case nil: break
         }
         showOffer()
+    }
+    private func planOffer(_ p: RideWatch.Proposal, _ own: FollowedTrip) {
+        run("offer") { [weak self] isMine in
+            guard let self else { return }
+            let offer = try? await planOn(p, own)
+            guard isMine(), let f = follower else { return }
+            ride.planned(p, offer?.journey, on: f, now: now)
+            showOffer()
+        }
     }
     private func showOffer() { if !isPretending, offer != ride.offer?.words { offer = ride.offer?.words } }
 

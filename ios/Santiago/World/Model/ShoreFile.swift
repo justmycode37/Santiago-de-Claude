@@ -4,6 +4,7 @@ import simd
 
 /// The quays of Switzerland, in the app (`ios/scripts/make-shores.py` makes the file from swisstopo's vector map and its land, `shore_file.py` tells what is in it): where the water that is painted on the land ends at a wall.
 /// The land's mesh knows a quay only as a row of teeth, up to some metres before or behind the painted edge. Banks, steps and landing places are not in it: that land stays as it is.
+/// The retaining walls beside the railways round the big stations are such a file, too (`ios/scripts/make-walls.py`): what the water is to a quay is the bed at its foot to them.
 nonisolated struct ShoreFile: Sendable {
     /// A place on the painted edge, 16 bytes: there are some hundred thousand of them.
     struct Point: BitwiseCopyable, Sendable {
@@ -96,15 +97,20 @@ nonisolated struct ShoreFile: Sendable {
     }
 
     /// The number of the app's file, for what is kept on the disk (`TunnelFile.appFingerprint`).
-    static let appFingerprint: UInt64 = bytes().map { TunnelFile.fingerprint(of: $0) } ?? 0
+    static let appFingerprint: UInt64 = Name.shores.bytes().map { TunnelFile.fingerprint(of: $0) } ?? 0, wallsFingerprint: UInt64 = Name.walls.bytes().map { TunnelFile.fingerprint(of: $0) } ?? 0
 
-    static func app() -> ShoreFile? { bytes().flatMap(ShoreFile.init) }
+    /// The app's two. Without one of them, or if it is damaged, the land there stays as it comes.
+    enum Name: String {
+        case shores, walls
 
-    /// The app's; without an app round this the repo's, if a test says where that is.
-    private static func bytes() -> Data? {
-        (Bundle.main.url(forResource: "shores", withExtension: "bin", subdirectory: "Data/Map") ?? Bundle.main.url(forResource: "shores", withExtension: "bin")
-            ?? ProcessInfo.processInfo.environment["SANTIAGO_RESOURCES"].map { URL(filePath: $0 + "/Map/shores.bin") })
-            .flatMap { try? Data(contentsOf: $0, options: .alwaysMapped) }
+        func file() -> ShoreFile? { bytes().flatMap(ShoreFile.init) }
+
+        /// The app's; without an app round this the repo's, if a test says where that is.
+        fileprivate func bytes() -> Data? {
+            (Bundle.main.url(forResource: rawValue, withExtension: "bin", subdirectory: "Data/Map") ?? Bundle.main.url(forResource: rawValue, withExtension: "bin")
+                ?? ProcessInfo.processInfo.environment["SANTIAGO_RESOURCES"].map { URL(filePath: $0 + "/Map/\(rawValue).bin") })
+                .flatMap { try? Data(contentsOf: $0, options: .alwaysMapped) }
+        }
     }
 }
 
@@ -206,6 +212,6 @@ nonisolated struct ShoreIndex: Sendable {
         simplify(worst.i, b, most, &out)
     }
 
-    /// The app's, read once, by whoever is first.
-    static let app = ShoreFile.app().map { ShoreIndex($0) }
+    /// The app's quays and its retaining walls, read once, by whoever is first.
+    static let app = ShoreFile.Name.shores.file().map { ShoreIndex($0) }, walls = ShoreFile.Name.walls.file().map { ShoreIndex($0, isDry: true) }
 }

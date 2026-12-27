@@ -7,6 +7,7 @@ those are walls for certain, and how far the app's land has to be put right: `ra
 So far round the big stations, `STATIONS`, not in the whole country: that would be some megabytes. `--box` makes any other part of it.
 
 Usage: python make-walls.py --cache folder [--out walls.bin] [--station name …] [--box e0 n0 e1 n1 …]       (numpy, scipy, shapely, imagecodecs; kilometres of LV95)
+       python make-walls.py --without Thun [--without …]       (takes the walls of a station out of the file there is; all the others stay as they are)
 """
 import argparse, collections, importlib.util, json, math, pathlib, pickle, struct, sys, time, urllib.request, zlib
 import numpy as np
@@ -14,16 +15,18 @@ HERE = pathlib.Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE / "world-stations")]
 import imagecodecs, shapely
 from scipy.spatial import cKDTree
-import rail_steps, rail_walls, rasters, shore_file, shore_lines, shore_walls, swiss_mesh
+import rail_steps, rail_walls, rasters, shore_file, shore_lines, shore_walls, station_file, swiss_mesh
 from shore_walls import median
 from swiss_land import degrees, metres
 spec = importlib.util.spec_from_file_location("make_shores", HERE / "make-shores.py")
 shores = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(shores)
 RAILS, OUT = shores.OUT.with_name("rails.bin"), shores.OUT.with_name("walls.bin")
-PLACES = shores.ROOT / "tools/station3d_data/stations.json"
+PLACES, STANDS = shores.ROOT / "tools/station3d_data/stations.json", shores.ROOT / "ios/Santiago/Resources/Stations/stations.bin"
 STATIONS = ["Bern", "Bern Wankdorf", "Zürich HB", "Zürich Hardbrücke", "Zürich Oerlikon", "Zürich Wipkingen", "Zürich Altstetten", "Zürich Stadelhofen", "Zürich Wiedikon", "Zürich Enge", "Zürich Wollishofen", "Zürich Tiefenbrunnen", "Lausanne", "Luzern",
             "Basel SBB", "Basel Bad Bf", "Genève", "Winterthur", "St. Gallen", "Olten", "Biel/Bienne", "Thun", "Zug", "Aarau", "Baden", "Fribourg/Freiburg", "Neuchâtel", "Chur", "Lugano", "Bellinzona", "Brig", "Visp", "Sion", "Arth-Goldau", "Schaffhausen"]
+# Those of them that are not clean in the app: what is nearest to them is left out. (`--without` takes it out of the file there is; the name goes in here for the next one.)
+LEFT_OUT = []
 # Metres round a station a wall has to come to, and how much more is looked at, for the whole of it.
 ROUND, MARGIN = 1500, 400
 BRIDGE, UNDER, INSIDE, TRAM = 1, 2, 4, 8
@@ -31,6 +34,10 @@ BRIDGE, UNDER, INSIDE, TRAM = 1, 2, 4, 8
 NEAR, PLATFORM, TUNNEL, EDGE, QUAY = 30, (2.15, 1.4), 4.0, 1.4, 4.0
 # Metres a wall has to be high and long, and near to a track; one lower than that, but as high as the last, only where the picture from the air has it hard before and behind.
 HIGH, LONG, CLOSE, LOW = 2.0, 25, 15, 1.2
+# How wide the step of such a lower one may be: a bank of ballast is as low, and as grey.
+SHARP = 1.3
+# Metres round a platform or a stair of the app in which there is no wall, and how far before and behind it the land is not moved through one of them, or through a track.
+ROOM, REACH = 0.3, np.arange(0.5, 3.1, 0.5)
 # Metres a track needs beside a wall's foot, and how far the wall is moved for it at most.
 BED, ASIDE = 2.0, 1.0
 # The picture from the air (SWISSIMAGE): its level, and from how much on a colour is green. Metres from which on what stands on the land is a tree. How steep land is a bank. So much of what lies before a wall (metres), within so many metres along it, may be green; and beside a track so near it is not asked.
@@ -105,6 +112,17 @@ class Place:
         # (and those of them no bridge carries, with their height)
         self.firm = np.concatenate([np.column_stack([(q := shore_walls.stations(p[:, :2], 1.0))[0], np.interp(q[2], np.concatenate([[0], np.cumsum(np.hypot(*np.diff(p[:, :2], axis=0).T))]), p[:, 2])]) for k, _, p in some if not k & BRIDGE] or [np.zeros((1, 3))])
         self.rail, self.bed = cKDTree(self.dots), cKDTree(self.firm[:, :2])
+        # (what the app builds there: platforms and stairs with their height, a dot each half metre)
+        plates, steps = [], []
+        for s in station_file.read(STANDS.read_bytes(), box):
+            plates += [(shapely.Polygon(q[0][:, :2], [h[:, :2] for h in q[1:]]).buffer(ROOM), float(np.median(q[0][:, 2]))) for q in s["platforms"] if len(q[0]) > 2]
+            for _, isWell, width, q in s["flights"]:
+                p, go, _, _ = shore_walls.stations(q[:, :2], 0.5)
+                z = np.interp(rail_walls.far(p), rail_walls.far(q[:, :2]), q[:, 2])
+                steps += [np.column_stack([p + go * v, z, np.full(len(p), isWell)]) for v in np.arange(-width / 2, width / 2 + 0.01, 0.5)]
+        self.plates, self.plate = shapely.STRtree([g for g, _ in plates]), np.array([z for _, z in plates] + [np.nan])
+        self.steps = np.concatenate(steps or [np.full((1, 4), -1e6)])
+        self.step = cKDTree(self.steps[:, :2])
 
     def raster(self, kind):
         file = self.store.folder / f"{dict(ground='alti').get(kind, kind)}-{'-'.join(f'{v:.0f}' for v in self.box)}.npy"
@@ -132,6 +150,23 @@ class Place:
         d, i = self.bed.query(p, distance_upper_bound=EDGE)
         why[5] = np.isfinite(d) & (self.firm[np.minimum(i, len(self.firm) - 1), 2] > level + high - 1)
         why[6] = np.isfinite(self.quays.query(p, distance_upper_bound=QUAY)[0])
+        # (nor does a wall go through what the app builds, or lift or lower the land there)
+        head = level + high
+        for away in (0, *REACH, *-REACH):
+            q = p + go * away
+            i, k = self.plates.query(shapely.points(q), predicate="intersects")
+            z = self.plate[k]
+            why[7, i[(z < head[i] - 0.2) & (z > level[i] - 1) if away > 0 else z > level[i] + 1.3 if away < 0 else np.isfinite(z)]] = True
+            d, k = self.step.query(q, distance_upper_bound=0.3 + ROOM)
+            on, s = np.isfinite(d), self.steps[np.minimum(k, len(self.steps) - 1)]
+            why[8] |= on & (s[:, 2] > level - 0.3) & (s[:, 2] < head - (0.2 if away else -0.3)) & (away >= 0) & ((away == 0) | (s[:, 3] == 0))
+            d, k = self.bed.query(q, distance_upper_bound=1)
+            on, z = np.isfinite(d), self.firm[np.minimum(k, len(self.firm) - 1), 2]
+            if away: why[9] |= on & (z > level - 1) & (z < head - 0.5) if away > 0 else on & (z > level + 0.8)
+        return why
+
+    def tell(self, why, level, high, count):
+        for k in (7, 8, 9): count[f"through {WHY[k]}"] += 0.5 * (why[k] & ~why[:k].any(0) & (high > LOW)).sum()
         return why
 
     def moved(self, r):
@@ -189,7 +224,7 @@ class Place:
         for line, (p, *_) in zip(lines, q):
             m = mesh[at:at + len(p) * len(rail_walls.AWAY)]
             at += len(m)
-            pieces += rail_walls.along(line, self.fine, lambda x: m, lambda *a: self.without(*a).any(0))
+            pieces += rail_walls.along(line, self.fine, lambda x: m, lambda *a: self.tell(self.without(*a), *a[2:], count).any(0))
         long = lambda rs: sum(rail_walls.far(r["p"])[-1] for r in rs)
         say(f"{len(lines)} steps, {len(pieces)} pieces of wall, {long(pieces) / 1000:.2f} km")
         count["found"] += long(pieces)
@@ -211,13 +246,13 @@ class Place:
         for r in whole:
             s, tall, near = rail_walls.far(r["p"]), float(np.median(r["high"])), float(np.median(self.rail.query(r["p"])[0]))
             isHard = (r["soft"] < 0.2).mean() > 0.8 and (r["crest"] < 0.4).mean() > 0.8
-            why = "short" if s[-1] < LONG else "far from the track" if near > CLOSE else "low" if tall < (LOW if isHard else HIGH) else None
+            why = "short" if s[-1] < LONG else "far from the track" if near > CLOSE else "low" if tall < (LOW if isHard and np.median(r["wide"]) <= SHARP else HIGH) else None
             if why: count[why] += s[-1]; continue
-            out.append(dict(rail_walls.thinned(r), p=r["p"], long=float(s[-1]), tall=tall, near=near, isHard=isHard, soft=float(r["soft"].mean()), crest=float(r["crest"].mean())))
+            out.append(dict(rail_walls.thinned(r), p=r["p"], long=float(s[-1]), tall=tall, near=near, wide=float(np.median(r["wide"])), isHard=isHard, soft=float(r["soft"].mean()), crest=float(r["crest"].mean())))
         return out
 
 
-WHY = ("far", "in a house", "platform", "tunnel", "bridge lower", "track on it", "quay")
+WHY = ("far", "in a house", "platform", "tunnel", "bridge lower", "track on it", "quay", "a platform", "stairs", "a track")
 
 
 def once(walls):
@@ -234,12 +269,35 @@ def once(walls):
     return out
 
 
+def known():
+    """The stations of `STATIONS`: where they are."""
+    all_ = {s["name"]: s["origin"] for s in json.loads(PLACES.read_text()).values()}
+    return {n: np.array([float(v) for v in metres(*all_[n])]) for n in STATIONS}
+
+
+def nearest(p, places):
+    """Whose a wall is: the station's nearest to its middle."""
+    return min(places, key=lambda n: math.hypot(*(places[n] - p[len(p) // 2])))
+
+
+def without(names, file):
+    """The file without the walls of these stations."""
+    places, whole = known(), shore_file.read(file.read_bytes())
+    if not set(names) <= set(places): raise SystemExit(f"not in the list: {set(names) - set(places)}")
+    left = [w for w in whole if nearest(np.column_stack(metres(*(w[1][:, :2] / shore_file.UNIT).T)), places) not in names]
+    if not left: raise SystemExit("that would be all of them: take the file out of the app instead, the land is then as it comes")
+    file.write_bytes(shore_file.pack(left))
+    print(f"{len(whole) - len(left)} of {len(whole)} walls taken out, {file.stat().st_size} bytes. For the next one, too: LEFT_OUT = {sorted({*LEFT_OUT, *names})}")
+
+
 def main():
     a = argparse.ArgumentParser()
     a.add_argument("--cache"); a.add_argument("--out", default=OUT); a.add_argument("--station", action="append"); a.add_argument("--box", type=float, nargs=4, action="append", default=[]); a.add_argument("--each", help="the walls with what they are like, for whoever sets the limits")
     a.add_argument("--pace", type=float, default=8.0, help="files asked for a second")
     a.add_argument("--put", nargs="+", help="what other runs had as --each, put together")
+    a.add_argument("--without", action="append", help="takes a station's walls out of --out")
     o, began = a.parse_args(), time.time()
+    if o.without: return without(o.without, pathlib.Path(o.out))
     say = lambda *t: print(f"{time.time() - began:6.0f} s ", *t, flush=True)
     if o.put:
         found = [w for f in o.put for w in pickle.load(open(f, "rb"))]
@@ -251,10 +309,10 @@ def main():
         rasters.get = lambda *a: (store.wait(), ask(*a))[1]
         tracks, ends, (_, mouths) = rails(), shores.bridges(), shores.tunnels()
         quays = cKDTree(np.concatenate([shore_walls.stations(np.column_stack(metres(*(p[:, :2] / shore_file.UNIT).T)), 1.0)[0] for _, p in shore_file.read(shores.OUT.read_bytes())]))
-        known = {s["name"]: s["origin"] for s in json.loads(PLACES.read_text()).values()}
+        places = known()
         parts = [(str(b), [v * 1000 for v in b], None) for b in o.box]
         for name in o.station or ([] if o.box else STATIONS):
-            c = np.array([float(v) for v in metres(*known[name])])
+            c = places[name]
             parts.append((name, [*(np.floor((c - ROUND - MARGIN) / 100) * 100), *(np.ceil((c + ROUND + MARGIN) / 100) * 100)], c))
         found, count = [], collections.Counter()
         for name, box, c in parts:
@@ -263,12 +321,17 @@ def main():
             if not place.long: continue
             some = place.walls(say, count)
             if c is not None: some = [w for w in some if np.hypot(*(w["p"] - c).T).min() < ROUND]
-            for w in some: w["of"] = name
             found += some
             say(f"{len(some)} walls, {sum(w['long'] for w in some) / 1000:.2f} km; asked {store.asked}")
         say({k: f"{v:.0f}" + (" m" if k != "joints" else "") for k, v in count.items()})
-    all_ = once(found)
+    all_, places = once(found), known()
+    for w in all_: w["of"] = nearest(w["at"], places)
+    all_ = [w for w in all_ if w["of"] not in LEFT_OUT]
+    for n in STATIONS:
+        some = [w for w in all_ if w["of"] == n]
+        if some: say(f"{n}: {len(some)} walls, {sum(w['long'] for w in some):.0f} m, {sum(len(w['at']) for w in some)} points, the highest {max(w['tall'] for w in some):.1f} m")
     if o.each: pickle.dump(all_, open(o.each, "wb"))
+    if not all_: return say("no walls, nothing written")
     whole, left, data = shores.packed(all_)
     pathlib.Path(o.out).write_bytes(data)
     high = np.concatenate([w[1][:, 3] for w in whole]) / shore_file.UP

@@ -210,10 +210,8 @@ final class NamePart: WorldPart {
         }
     }
 
-    /// Core ASCII/Latin-1 (`0-255`) glyph ranges for swisstopo's three regularly used map fonts (Condensed Medium, Condensed Regular, Italic),
-    /// pre-warmed at low priority behind ground `base` tiles on first start and retained on disk (`GlyphSource.limit = 20 MB`, never bundled in repo).
-    static let coreGlyphs: [TileKey] = [1, 2, 3].map { TileKey($0, 0, 0) }
-    private static let coreGlyphRank: Float = TileQueue.urgentGroundRank + 1500
+    /// What it has loaded of the map there.
+    func tile(_ key: TileKey) -> TileBlob? { blobs.there[key] }
 
     private func load(_ feed: TileFeed) {
         guard tiles == nil else { return }
