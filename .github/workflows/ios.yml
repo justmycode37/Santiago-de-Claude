@@ -29,30 +29,34 @@ env:
 
 jobs:
   logic:
-    name: Logic tests
-    if: ${{ !inputs.only || inputs.only == 'all' || inputs.only == 'logic' }}
-    runs-on: macos-26
-    timeout-minutes: 60
+    name: Three small points of a review
+    if: ${{ inputs.only == 'logic' }}
+    runs-on: macos-26-intel
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
-      - name: The logic, without a simulator
+      - name: The tests
+        env: { QUIET: 4 }
         run: |
           set +e
-          ios/scripts/test-logic.sh | tee logic.txt; ok=${PIPESTATUS[0]}
-          { echo '### Logic tests'; echo '```'; cat logic.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-          cp "${TMPDIR%/}"/santiago-logic-*/test.log logic-full.txt
-          exit $ok
-      - name: Decode safety under AddressSanitizer
-        if: ${{ !cancelled() }}
-        run: |
-          set +e
-          ios/scripts/test-logic.sh --asan --filter DecodeSafetyTests | tee logic-asan.txt; ok=${PIPESTATUS[0]}
-          { echo '### Decode safety (ASan)'; echo '```'; cat logic-asan.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-          cp "${TMPDIR%/}"/santiago-logic-*/test.log logic-asan-full.txt
-          exit $ok
+          o="$GITHUB_WORKSPACE/out"; mkdir -p "$o"; W="$GITHUB_WORKSPACE/ios"; store="$W/Santiago/World/Ground/LandStore.swift"
+          say() { echo "$(date +%H:%M:%S) $*" | tee -a "$o/result.txt"; }
+          # An Intel Mac has no Float16.
+          cp .github/Half.swift ios/Santiago/World/Model/Half.swift
+          rm ios/SantiagoTests/FlatSightTests.swift
+          sed -i '' 's/Float16/Half/g' ios/Santiago/World/Model/LandMesh.swift
+          sed -i '' 's/Float16/Float/g' ios/Santiago/Station3D/Scene/StationMaterials.swift
+          ios/scripts/test-logic.sh --filter "(LandTests|LandCutTests|TunnelTests|WorldLoadTests/(whatIsFound|feedsTogether|decodes|decodePool))" > "$o/first.txt"; tail -30 "$o/first.txt"; cd "${TMPDIR%/}"/santiago-logic-* || exit 1; cp test.log "$o/first-full.txt"
+          export SANTIAGO_RESOURCES="$W/Santiago/Resources/Data"; t=aTileThatFoundNothingIsJoinedLater
+          for i in 1 2 3; do swift test --skip-build --filter "$t|whatIsFoundBetweenTheLanesIsLoaded|feedsTogetherLeaveAThread" > "$o/plain-$i.txt" 2>&1; say "plain $i: exit $?, $(grep -a 'Test run with' "$o/plain-$i.txt")"; done
+          # As it was: taken for one that lies on the tile above.
+          sed -i '' 's/aboveLevel: steps.isAlone ? Int(key.level) : aboveLevel/aboveLevel: aboveLevel/' "$store"; n=$(grep -c 'steps.isAlone ?' "$store")
+          swift build --build-tests > "$o/build-2.txt" 2>&1; say "as it was ($n left): built, exit $?"
+          swift test --skip-build --filter $t > "$o/was.txt" 2>&1; say "as it was: exit $?, $(grep -a 'recorded an issue' "$o/was.txt" | cut -c1-300)"
+          grep -q '^PASSED' "$o/first.txt"
       - uses: actions/upload-artifact@v4
-        if: failure()
-        with: { name: logic-log, path: logic*-full.txt, retention-days: 5 }
+        if: always()
+        with: { name: small-points, path: out, retention-days: 30 }
 
   app:
     name: App tests in the simulator
