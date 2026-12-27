@@ -1,5 +1,6 @@
 // LOGIC_TEST
 import CoreLocation
+import CryptoKit
 import Foundation
 import Metal
 import simd
@@ -47,6 +48,22 @@ import Testing
         for _ in 0..<4 { add(UInt32(0)) }
         if !normals.isEmpty { add(UInt8(1)); add(UInt32(normals.count)); d.append(contentsOf: normals) }
         return d
+    }
+
+    /// The phone keeps land tiles as they were decoded. Whoever changes what comes out of that raises `LandMesh.version`, or phones go on showing the old ones: version 14 did not, and the light notches on cliffs stayed.
+    @Test func whatIsDecodedAnotherWayHasAnotherVersion() throws {
+        var hash = SHA256()
+        for level in [13, 17] {
+            // (a slope, a quay, and a cliff right across, which also stands at the tile's edges)
+            let data = Self.tile(40, low: 500, high: 1500, normals: true) { x, y in
+                let slope = 600 + 300 * x + 40 * y * y, cliff = y > 0.3 + 0.2 * x ? 60.0 : 0, quay = x > 0.8 ? 3.0 : 0
+                return slope + cliff + quay
+            }
+            let key = LandGrid.key(level, CLLocationCoordinate2D(latitude: 46.8, longitude: 8.2))
+            hash.update(data: try LandMesh(QuantizedMesh(data), key).blob().data)
+        }
+        let now = hash.finalize().map { String(format: "%02x", $0) }.joined()
+        #expect(LandMesh.version == 9 && now == "HASH", "a land tile is decoded another way than before: raise `LandMesh.version`, and write that number and this hash here: \(now)")
     }
 
     @Test func anOctahedronUnfolds() {
