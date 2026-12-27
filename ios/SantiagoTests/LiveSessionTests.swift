@@ -889,6 +889,49 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertEqual(tracking.own?.startsHere, true, "the page still says that")
     }
 
+    // MARK: "Start" on another journey
+
+    func testStartOnAnotherJourneyAsksFirst() async throws {
+        list("old", in: 5)
+        let old = try XCTUnwrap(app.journeys.journey(id: "old"))
+        app.open(.journeys)
+        tracking.open(old)
+        XCTAssertEqual(app.mapPath.last, .tracking("old"), "nothing is followed yet: nothing is asked")
+        tracking.start(journeyID: "old")
+        tracking.open(old)
+        XCTAssertNil(tracking.wantsStart, "it is the one that is followed")
+
+        list("new", in: 40)
+        let new = try XCTUnwrap(app.journeys.journey(id: "new"))
+        app.page = .now
+        app.path = [.journeys]
+        tracking.open(new)
+        XCTAssertEqual(tracking.wantsStart, "new")
+        XCTAssertEqual(app.path, [.journeys, .journeyDetail("new")], "asked on its own page")
+        XCTAssertEqual(tracking.journeyID, "old", "it goes on")
+        XCTAssertFalse(app.paths.everywhere.contains(.tracking("new")))
+        XCTAssertNotNil(KeptTrip(defaults), "with all that is kept of it")
+        XCTAssertEqual(tracking.underWay?.hasPrefix("Zug · "), true, "the question says which one ends")
+
+        tracking.openInstead(new)
+        XCTAssertNil(tracking.wantsStart)
+        XCTAssertEqual(app.mapPath.last, .tracking("new"))
+    }
+
+    func testAfterTheArrivalStartAsksNothing() async throws {
+        list("old", in: -29.9)
+        tracking.start(journeyID: "old")
+        for s in 0..<4 {
+            app.location.onFix?(CLLocation(coordinate: Town.at(20_000, 0), altitude: 0, horizontalAccuracy: 5, verticalAccuracy: 5, timestamp: AppClock.now.addingTimeInterval(Double(s) - 4)))
+        }
+        await until("arrived") { tracking.isArrived }
+        list("new", in: 40)
+        app.open(.journeys)
+        tracking.open(try XCTUnwrap(app.journeys.journey(id: "new")))
+        XCTAssertNil(tracking.wantsStart)
+        XCTAssertEqual(app.mapPath.last, .tracking("new"))
+    }
+
     /// What stands at a pin is known while the way by it is planned, or after.
     func testAPinOnTheWayGetsItsNameWithoutAnotherPlan() async throws {
         func pin(_ east: Double) -> JourneyVia { JourneyVia(place: JourneyEnd(title: "Dropped pin", at: Town.at(east, 0)), stayS: 0) }
@@ -2422,7 +2465,7 @@ final class LiveSessionTests: XCTestCase {
         list("b", in: 20)
         XCTAssertFalse(tracking.follows("b"))
         tracking.open(try XCTUnwrap(app.journeys.journey(id: "b")))
-        XCTAssertEqual(app.mapPath.last, .tracking("b"), "another one is started")
+        XCTAssertEqual(tracking.wantsStart, "b", "another one: they are asked first")
     }
 
     func testATripLeftWhileItWasFollowedIsOverWithIt() async throws {
