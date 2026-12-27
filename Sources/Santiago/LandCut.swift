@@ -24,6 +24,9 @@ nonisolated struct LandCut: Sendable {
     let keeps: Double
     /// What it takes away stays in the tile as a lid over it (`LandMesh.lids`), which is drawn until something else stands there: a gallery, whose roof is the land's own.
     let hasLid: Bool
+    /// The way into a tunnel or through a gallery: what is no higher than that is ground, unless it lies more than `level` metres below.
+    var isWay: Bool { most != nil && keeps > 0 }
+    static let level = 1.0
     /// Nothing is cut out: the land before a wall is set right.
     private(set) var foot: Foot?
     private let metre: Double
@@ -468,7 +471,11 @@ private nonisolated struct Cutter {
             corners[i].isMoved = false
             guard p.x >= low.x, p.x <= high.x, p.y >= low.y, p.y <= high.y, Self.holds(inner, p) else { return }
             let h = c.height(corners[i].height, corner + p * metre)
-            guard h != corners[i].height else { return }
+            guard h != corners[i].height else {
+                // (what lies in a way as it did is as much of that as what was lowered to it. It was the foot of swisstopo's step, a part of a wall, and there the ground's picture is not drawn: a torn pale strip lay across the rails before a mouth)
+                if c.isWay, c.height(.infinity, corner + p * metre) - h < LandCut.level { (corners[i].lean, corners[i].wall, corners[i].isChanged) = (c.lean(corners[i].lean), 0, true) }
+                return
+            }
             (corners[i].height, corners[i].lean, corners[i].wall, corners[i].isChanged, corners[i].isMoved) = (h, c.lean(corners[i].lean), 0, true, true)
             if c.keeps > 0 { corners[i].isFoot = true }
         }
@@ -532,8 +539,10 @@ private nonisolated struct Cutter {
             }
             var least = c.height(-.infinity, corner + p * metre)
             for o in held where Self.holds(o.ring, p) { least = max(least, o.cut.height(-.infinity, corner + p * metre)) }
-            let old = corners[i].height, h = old + (min(old, max(there.height, least)) - old) * share
-            return h < old - 0.01 ? (i, h, corners[i].lean + (there.lean - corners[i].lean) * share) : nil
+            let low = max(there.height, least), old = corners[i].height, h = old + (min(old, low) - old) * share, lean = corners[i].lean + (there.lean - corners[i].lean) * share
+            if h < old - 0.01 { return (i, h, lean) }
+            // (and what is as low as that already is no part of the wall either: `cut`)
+            return foot.inside >= 0 && corners[i].wall > 0 && abs(low - old) < LandCut.level ? (i, old, lean) : nil
         }
         if debugCut { for i in some { let n = new.first { $0.i == i }; print("   ask", isBehind, i, corners[i].at, edges(corners[i].at), corners[i].height, "->", n.map { "\($0.height)" } ?? "stays") } }
         for n in new { (corners[n.i].height, corners[n.i].lean, corners[n.i].wall, corners[n.i].isChanged) = (n.height, n.lean, 0, true) }
