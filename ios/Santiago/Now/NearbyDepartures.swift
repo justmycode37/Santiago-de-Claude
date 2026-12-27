@@ -303,7 +303,7 @@ final class NearbyDepartures {
                 guard let data = NearbyKept.pack(answer, now: t) else { return nil }
                 return NearbyKept.Entry(id: stop.id, name: stop.name, lat: stop.coordinate.latitude, lon: stop.coordinate.longitude, board: data)
             }
-            NearbyKept(isRough: new.isRough, at: t, entries: entries).writeIfCurrent(generation: new.generation, defaults)
+            await NearbyKept(isRough: new.isRough, at: t, entries: entries).writeIfCurrent(generation: new.generation, defaults)
         }
     }
 }
