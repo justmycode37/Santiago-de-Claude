@@ -173,6 +173,16 @@ import Testing
         for i in -250...250 { let h = try #require(Self.height(after, SIMD2(Double(i) * 0.1, 0.3))); if let l = last { #expect(abs(h - l) < 0.25, "\(i): \(l) \(h)") }; last = h }
     }
 
+    /// A retaining wall comes out of the slope over more of its length than a quay out of the water's edge: no stub at its end.
+    @Test(arguments: [(true, 3.0), (false, 1.5)]) func aWallComesOutOfTheLand(isDry: Bool, over: Double) throws {
+        let blob = try Self.tile(Self.key, 40) { _ in 406 }, line = Self.line([SIMD2(20, 0), SIMD2(-20, 0)], begins: true, ends: true, isDry: isDry)
+        let after = try #require(LandSheet(Self.key, LandCut.apply([], shores: [line], to: blob, Self.key)))
+        for i in 2...60 { for side in [-1.0, 1] {
+            let d = Double(i) * 0.1, h = try #require(Self.height(after, SIMD2(side * (20 - d), 0.35)))
+            #expect(abs(h - 406 - 2 * min(1, d / over)) < 0.2, "\(d) m from its end: \(h)")
+        } }
+    }
+
     /// Two tiles beside each other, and one of the next level over them, find the same.
     @Test func tilesAgree() throws {
         let k = Self.key, tiles = try [k, TileKey(17, Int(k.x) + 1, Int(k.y)), TileKey(17, Int(k.x), Int(k.y) + 1), TileKey(17, Int(k.x) + 1, Int(k.y) + 1)].map { k in (k, try Self.tile(k, 40, Self.byTheWay)) }
@@ -390,9 +400,23 @@ import Testing
         }
     }
 
-    /// Another file of the quays: the tiles kept on the disk are made again.
+    /// The app's retaining walls: found where they are, as such, none so close to a quay that it is that one, and few enough bytes.
+    @Test func theAppsRetainingWalls() throws {
+        let index = try #require(ShoreIndex.walls), quays = try #require(ShoreIndex.app), file = index.file
+        #expect(file.walls.count > 100 && index.isDry && !quays.isDry && file.fingerprint == ShoreFile.wallsFingerprint)
+        for w in file.walls {
+            let p = w.points.map { i in SIMD2(LocalFrame.x(Double(file.points[i].at.x) / ShoreFile.unit), LocalFrame.y(Double(file.points[i].at.y) / ShoreFile.unit)) }, first = file.points[w.points.lowerBound]
+            let c = CLLocationCoordinate2D(latitude: Double(first.at.y) / ShoreFile.unit, longitude: Double(first.at.x) / ShoreFile.unit), rect = LandGrid.rect(LandGrid.key(17, c)), metre = LocalFrame(c).metre
+            let line = try #require(index.lines(in: rect, level: 17).first { $0.points.contains { simd_distance($0.at, p[0]) < 1e-12 } })
+            #expect(line.isDry && line.begins && !w.isClosed)
+            #expect(w.points.contains { file.points[$0].high > 1 } && zip(p, p.dropFirst()).reduce(0) { $0 + simd_distance($1.0, $1.1) } / metre > 20)
+            #expect(!quays.lines(in: rect, level: 17).contains { $0.points.contains { simd_distance($0.at, p[0]) / metre < 2 } })
+        }
+    }
+
+    /// Another file of the quays, or of the retaining walls: the tiles kept on the disk are made again.
     @Test func keptTilesKnowTheirQuays() {
-        func version(_ shores: UInt64) -> Int { LandStore.cacheVersion(day: 1, version: "v", meshVersion: 1, build: "1", cuts: [], tunnels: 5, shores: shores) }
-        #expect(version(1) != version(2) && version(1) == version(1))
+        func version(_ shores: UInt64, _ walls: UInt64) -> Int { LandStore.cacheVersion(day: 1, version: "v", meshVersion: 1, build: "1", cuts: [], tunnels: 5, shores: shores, walls: walls) }
+        #expect(version(1, 1) != version(2, 1) && version(1, 1) != version(1, 2) && version(1, 2) != version(2, 1) && version(1, 1) == version(1, 1))
     }
 }

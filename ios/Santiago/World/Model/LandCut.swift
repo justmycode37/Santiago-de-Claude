@@ -90,6 +90,8 @@ nonisolated struct LandCut: Sendable {
     static let ramp = 0.25, first = 13, far = 2.5
     /// Metres over which a quay's own end rises out of the land, and over which the land behind it comes back to where it was.
     static let quayEnd = 1.5, quayFades = 0.75
+    /// The same for a retaining wall's own end: its foot is not at the water, and it comes out of a slope as slowly as that.
+    static let wallEnd = 3.0
     /// Metres beyond the land beside a retaining wall over which its light comes back to what it was.
     static let quayLight = 6.0
     static let brim = (foot: 0.02, head: 0.05)
@@ -259,7 +261,7 @@ private nonisolated struct Quay {
         /// Towards the land: of the side before it, of the one behind it, and of the two together; and whether it is a corner one sees.
         var before = SIMD2<Double>.zero, behind = SIMD2<Double>.zero, both = SIMD2<Double>.zero, isCorner = false
         var level: Double, high: Double, land: Double, water: Double
-        /// How much of a wall there is: none at its own end, all of it `LandCut.quayEnd` further on.
+        /// How much of a wall there is: none at its own end, all of it `LandCut.quayEnd` further on (`wallEnd`).
         var share = 1.0
     }
     private(set) var points: [Point] = []
@@ -288,11 +290,12 @@ private nonisolated struct Quay {
     /// A place more on its first side, up to which it rises out of the land that is there.
     private mutating func enter() {
         points[0].share = 0
+        let end = isDry ? LandCut.wallEnd : LandCut.quayEnd
         var long = 0.0
         for i in 1..<points.count {
             let (a, b) = (points[i - 1], points[i]), d = simd_distance(a.foot, b.foot)
-            if long + d < LandCut.quayEnd - 0.1 { long += d; points[i].share = min(points[i].share, long / LandCut.quayEnd); continue }
-            let t = (LandCut.quayEnd - long) / d
+            if long + d < end - 0.1 { long += d; points[i].share = min(points[i].share, long / end); continue }
+            let t = (end - long) / d
             guard t < 0.95 else { return }
             var m = a
             m.foot = a.foot + (b.foot - a.foot) * t
