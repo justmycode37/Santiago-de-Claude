@@ -1,7 +1,7 @@
 import Foundation
 
-/// The last answers for the cards, kept on the device for when there is no connection. They tell where you go: they are deleted with the
-/// search history.
+/// The last answers for the cards, kept on the device for when there is no connection. They tell where you go and where you were: they are deleted with the
+/// search history and with the permission to know where you are.
 nonisolated struct NowKept: Codable, Sendable {
     struct Answer: Codable, Sendable {
         var options: [NowOption]
@@ -28,17 +28,24 @@ nonisolated struct NowKept: Codable, Sendable {
         return kept
     }
 
+    /// (where you were to about 10 m, as the map keeps it: "Leave in" is asked for anew 200 m further on)
     mutating func write(_ defaults: UserDefaults, now: Double) {
+        func rounded(_ v: Double) -> Double { (v * 1e4).rounded() / 1e4 }
+        answers = answers.mapValues { a in
+            var a = a
+            a.from = LatLon(lat: rounded(a.from.lat), lon: rounded(a.from.lon))
+            return a
+        }
         answers = answers.filter { abs(now - $0.value.asked) < Self.maxS && NowOption.next($0.value.options, now: now) != nil }
         if let data = try? JSONEncoder().encode(self) { defaults.set(data, forKey: Self.key) }
     }
 
-    /// As the store is made: an answer whose last connection has gone says nothing any more, and goes from the device now, not only with the
-    /// next `write`. One a card would still show without a connection (a walk, however old) stays until then.
+    /// As the app is opened: an answer whose last connection has gone says nothing any more, and goes from the device now, not only with the
+    /// next `write`; so does one that is too old, a walk too.
     static func dropGone(_ defaults: UserDefaults, now: Double) {
         var kept = read(defaults)
         let all = kept.answers.count
-        kept.answers = kept.answers.filter { NowOption.next($0.value.options, now: now) != nil }
+        kept.answers = kept.answers.filter { abs(now - $0.value.asked) < maxS && NowOption.next($0.value.options, now: now) != nil }
         if kept.answers.count < all, let data = try? JSONEncoder().encode(kept) { defaults.set(data, forKey: key) }
     }
 

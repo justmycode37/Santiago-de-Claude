@@ -209,6 +209,15 @@ final class LiveTripNowTests: XCTestCase {
         XCTAssertEqual([4, 87, 212, 233, 1449].map(TripNow.rounded), [0, 90, 200, 250, 1400])
     }
 
+    /// The Lock Screen's lines keep their order in Arabic too, and an activity begun by an earlier version is still read.
+    func testItsLinesRunAsTheLanguageDoes() throws {
+        var words = TripNowWords(destination: "Zug", next: "التالي", end: "إنهاء", stale: "", arrival: "الوصول", isRightToLeft: true)
+        XCTAssertEqual(words.line("IC 1 · منصة 7"), "\u{200F}\u{2068}IC 1\u{2069} · \u{2068}منصة 7\u{2069}")
+        words.isRightToLeft = nil
+        XCTAssertEqual(words.line("IC 1 · Platform 7"), "IC 1 · Platform 7")
+        XCTAssertEqual(try JSONDecoder().decode(TripNowWords.self, from: Data(#"{"destination":"Zug","next":"التالي","end":"إنهاء","stale":"","arrival":"الوصول"}"#.utf8)), words)
+    }
+
     func testItAllFitsInWhatALiveActivityMayHold() throws {
         var m = traveller()
         m.fix(0, 0, start + 60)

@@ -46,8 +46,8 @@ nonisolated extension JourneyTimeline {
     struct LiveAsk: Hashable, Sendable { var ride: Int; var leg: Int; var trip: String; var date: String }
     typealias LiveAnswer = (ask: LiveAsk, trip: Kante_V1_Trip?)
     /// The trips to ask for again: of the rides that are not over for two minutes yet, and of those that should be over by what was heard last, but
-    /// before that. They may have become later since: the phone was locked, in a tunnel, or the app closed. For some hours: later no train is still
-    /// on its way.
+    /// not two minutes after that. They may have become later since: the phone was locked, in a tunnel, or the app closed. For some hours: later no
+    /// train is still on its way.
     /// - Parameters:
     ///   - isEarly: also long before the start
     ///   - isFollowed: they are on it: also more than half an hour after its end
@@ -56,8 +56,9 @@ nonisolated extension JourneyTimeline {
         guard isLiveTime(now: now) || (isEarly && now < start) || (isFollowed && now >= end) else { return [] }
         return rides.enumerated().flatMap { i, r in
             let there = r.to.live(arrival: true) ?? 0, isAhead = there > now - 120
-            guard isAhead || (now - there < Self.stillS && r.live.contains { $0.at.timeIntervalSince1970 < there }) else { return [LiveAsk]() }
-            return r.legs.enumerated().map { LiveAsk(ride: i, leg: $0.offset, trip: $0.element.tripID, date: $0.element.serviceDate) }.filter { isAhead || !unknown.contains($0) }
+            guard isAhead || now - there < Self.stillS else { return [LiveAsk]() }
+            return r.legs.enumerated().map { LiveAsk(ride: i, leg: $0.offset, trip: $0.element.tripID, date: $0.element.serviceDate) }
+                .filter { isAhead || (r.live[$0.leg].at.timeIntervalSince1970 < there + 120 && !unknown.contains($0)) }
         }
     }
     /// So long after it should be there a ride may still be under way, for all that is known.

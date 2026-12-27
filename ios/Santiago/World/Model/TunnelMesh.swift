@@ -44,16 +44,29 @@ nonisolated struct TunnelMesh {
     private var corners: [Corner] = []
     /// Of the front that is being built: from its own metres to the square's.
     private var origin = SIMD3<Double>.zero, scale = 1.0
+    /// What goes into the fronts in and round the square, for the walls of the others: from some metres before the front to where one sees no further, half as wide and as high as it is. In the square's metres, and above the sea.
+    private struct Way {
+        let front: Int, line: [SIMD3<Double>], half: Double, high: Double
+        /// The box round all of it that says something about a wall (`feet`).
+        let from: SIMD2<Double>, to: SIMD2<Double>
+        init(front: Int, line: [SIMD3<Double>], half: Double, high: Double) {
+            (self.front, self.line, self.half, self.high) = (front, line, half, high)
+            let all = line.map { SIMD2($0.x, $0.y) }
+            (from, to) = (all.reduce(all[0]) { simd_min($0, $1) } - (half + TunnelMesh.beside), all.reduce(all[0]) { simd_max($0, $1) } + (half + TunnelMesh.beside))
+        }
+    }
+    private var ways: [Way] = []
 
     init(_ index: TunnelIndex, _ key: TileKey) {
         let n = Double(1 << Int(key.level)), y = (Double(key.y) + 0.5) / n
         frame = LocalFrame(CLLocationCoordinate2D(latitude: atan(sinh(.pi * (1 - 2 * y))) * 180 / .pi, longitude: (Double(key.x) + 0.5) / n * 360 - 180))
-        let fronts = (index.cells[key]?.fronts ?? []).map { index.file.fronts[Int($0)] }, isSmall = fronts.map(index.file.isUnderpass)
-        for (f, small) in zip(fronts, isSmall) where !small { front(index.file, f) }
+        let fronts = (index.cells[key]?.fronts ?? []).map { Int($0) }, isSmall = fronts.map { index.file.isUnderpass(index.file.fronts[$0]) }
+        for i in fronts.isEmpty ? [] : index.fronts(in: GroundPages.rect(key), room: 60) { ways += ways(index.file, i) }
+        for (i, small) in zip(fronts, isSmall) where !small { front(index.file, i) }
         plain = indices.count
         for i in index.cells[key]?.roofs ?? [] { roof(index.file, index.file.roofs[Int(i)]) }
         few = indices.count
-        for (f, small) in zip(fronts, isSmall) where small { front(index.file, f) }
+        for (i, small) in zip(fronts, isSmall) where small { front(index.file, i) }
         pack()
     }
 
@@ -72,13 +85,67 @@ nonisolated struct TunnelMesh {
         return ([SIMD2(-half, 0)] + (0...n).map { let a = Double.pi * (1 - Double($0) / Double(n)); return SIMD2(cos(a) * half, high - round + sin(a) * round) } + [SIMD2(half, 0)]).map { $0 * k }
     }
 
-    private mutating func front(_ file: TunnelFile, _ f: TunnelFile.Front) {
-        let own = LocalFrame(f.place), mouths = file.holes[f.holes].compactMap { TunnelMouth(file, f, $0) }.sorted { $0.middle < $1.middle }
+    /// From the metres of what stands there to the square's.
+    private func own(_ place: CLLocationCoordinate2D, _ sea: Double) -> (origin: SIMD3<Double>, scale: Double) {
+        let own = LocalFrame(place)
+        return (SIMD3((own.x - frame.x) / frame.metre, (frame.y - own.y) / frame.metre, sea), own.metre / frame.metre)
+    }
+    private func ways(_ file: TunnelFile, _ i: Int) -> [Way] {
+        let f = file.fronts[i], (origin, scale) = own(f.place, f.sea)
+        return file.holes[f.holes].compactMap { TunnelMouth(file, f, $0) }.map { m in
+            let inside = Self.cut(Self.sections(m), at: TunnelMouth.inside).map(\.p), before = m.line[0] - SIMD3(m.way.x, m.way.y, 0) * 6
+            return Way(front: i, line: ([before] + inside).map { origin + SIMD3($0.x * scale, $0.y * scale, $0.z) }, half: m.hole.wide / 2, high: m.hole.high)
+        }
+    }
+
+    /// Metres beside a lower way in the land is as low as that.
+    private static let beside = 3.0
+    /// A part of a wall, as shares of it from its one end to the other, how far down it goes at both, and whether no tube is under it.
+    private struct Foot { var from: Double, to: Double, low: SIMD2<Double>, isUsual: Bool }
+    /// How far down the wall of a front goes between two places, where it is `foot` below its floor elsewhere: as far below a way that goes in lower right beside it, since the land there is as low as that (under the walls beside the
+    /// road at Zürich's Langstrasse one saw the sky). And not down into a tube that passes under it: there it would hang from the ceiling. That only as far as the tube reaches, for beside it the land before the wall may lie lower;
+    /// but for a lower way all of it goes down: nobody sees what is too deep, and the land beside such a way rises as it likes.
+    /// - Parameter floor: at the two places
+    private func feet(_ i: Int, _ a: SIMD2<Double>, _ b: SIMD2<Double>, floor: SIMD2<Double>) -> [Foot] {
+        let floor = floor + origin.z, p = SIMD2(origin.x, origin.y) + a * scale, way = (b - a) * scale, corner = simd_min(p, p + way), other = simd_max(p, p + way)
+        /// What passes there, piece by piece: how far along that and to its right a share of the wall is, and how high it is there: at the wall's first place, and how much more at the other.
+        var some: [(along: SIMD2<Double>, beside: SIMD2<Double>, z: SIMD2<Double>, long: Double, half: Double, high: Double, isBefore: Bool)] = [], cuts = [0.0, 1]
+        for w in ways where w.front != i && w.from.x <= other.x && w.from.y <= other.y && w.to.x >= corner.x && w.to.y >= corner.y {
+            for (k, (s, e)) in zip(w.line, w.line.dropFirst()).enumerated() {
+                let long = simd_distance(SIMD2(s.x, s.y), SIMD2(e.x, e.y))
+                guard long > 0.01 else { continue }
+                let d = SIMD2(e.x - s.x, e.y - s.y) / long, right = SIMD2(d.y, -d.x), off = p - SIMD2(s.x, s.y), up = (e.z - s.z) / long
+                let along = SIMD2(simd_dot(off, d), simd_dot(way, d)), beside = SIMD2(simd_dot(off, right), simd_dot(way, right))
+                some.append((along, beside, SIMD2(s.z + along.x * up, along.y * up), long, w.half, w.high, k == 0))
+                for (v, ends) in [(along, [0, long]), (beside, (k == 0 ? [w.half, w.half + Self.beside] : [w.half + 0.1]).flatMap { [-$0, $0] })] where abs(v.y) > 1e-6 { cuts += ends.map { ($0 - v.x) / v.y } }
+            }
+        }
+        let shortest = 0.02 / max(0.02, simd_length(way))
+        var out: [Foot] = [], from = 0.0, least = Double.infinity
+        for to in cuts.sorted() where to == 1 || to > from + shortest && to < 1 - shortest {
+            let middle = (from + to) / 2, ends = SIMD2(from, to), own = floor.x + (floor.y - floor.x) * ends, there = (own.x + own.y) / 2
+            var ceiling: SIMD2<Double>?
+            for w in some where (0...w.long).contains(w.along.x + w.along.y * middle) {
+                let beside = abs(w.beside.x + w.beside.y * middle), z = w.z.x + w.z.y * ends, high = (z.x + z.y) / 2
+                if w.isBefore { if beside > w.half, beside < w.half + Self.beside, high > there - 6 { least = min(least, z.x - Self.foot, z.y - Self.foot) } }
+                else if beside < w.half + 0.1, high + w.high < there + 0.3 { ceiling = simd_max(ceiling ?? z + (w.high + 0.05), z + (w.high + 0.05)) }
+            }
+            // (no higher than right below its own floor, where a crown comes up to that)
+            let low = ceiling.map { simd_max(own - Self.foot, simd_min($0, own - 0.1)) } ?? own - Self.foot
+            if ceiling == nil, let last = out.last, last.isUsual { (out[out.count - 1].to, out[out.count - 1].low.y) = (to, low.y) } else { out.append(Foot(from: from, to: to, low: low, isUsual: ceiling == nil)) }
+            from = to
+            if to == 1 { break }
+        }
+        for k in out.indices { out[k].low = (out[k].isUsual ? simd_min(out[k].low, SIMD2(least, least)) : out[k].low) - origin.z }
+        return out
+    }
+
+    private mutating func front(_ file: TunnelFile, _ i: Int) {
+        let f = file.fronts[i], mouths = file.holes[f.holes].compactMap { TunnelMouth(file, f, $0) }.sorted { $0.middle < $1.middle }
         guard let first = mouths.first else { return }
-        origin = SIMD3((own.x - frame.x) / frame.metre, (frame.y - own.y) / frame.metre, f.sea)
-        scale = own.metre / frame.metre
-        face(f, mouths)
-        for i in f.wings { wing(f, file.wings[i], first) }
+        (origin, scale) = own(f.place, f.sea)
+        face(f, i, mouths)
+        for w in f.wings { wing(f, i, file.wings[w], first) }
         for m in mouths {
             tube(m, Array(file.tracks[m.hole.tracks]))
             if m.isFree { shell(m) }
@@ -89,24 +156,24 @@ nonisolated struct TunnelMesh {
     static let lap = 0.06
 
     /// The wall itself: upright strips from edge to edge, those over an opening above it.
-    private mutating func face(_ f: TunnelFile.Front, _ mouths: [TunnelMouth]) {
+    private mutating func face(_ f: TunnelFile.Front, _ i: Int, _ mouths: [TunnelMouth]) {
         let a = max(-f.left, mouths.map { $0.middle - $0.half }.min()! - 0.9), b = min(f.rightEnd, mouths.map { $0.middle + $0.half }.max()! + 0.9)
         var line = [SIMD2(a, f.top), SIMD2(b, f.top)]
         if f.left > -a + 0.1 { line.insert(SIMD2(-f.left, f.leftUp), at: 0) }
         if f.rightEnd > b + 0.1 { line.append(SIMD2(f.rightEnd, f.rightUp)) }
         func top(_ v: Double) -> Double { Self.on(line, v) }
-        let foot = mouths.map { $0.line[0].z }.min()! - Self.foot
+        let floor = mouths.map { $0.line[0].z }.min()!
         /// Of each opening on the wall: its outline, from left to right.
         let holes = mouths.map { m in Self.opening(m.hole).map { SIMD2(m.middle + $0.x / m.share, m.line[0].z + $0.y) } }
-        var strips: [(from: Double, to: Double, low: SIMD2<Double>)] = [], at = line[0].x
+        var strips: [(from: Double, to: Double, low: SIMD2<Double>, isOver: Bool)] = [], at = line[0].x
         func solid(_ to: Double) {
             let cuts = [at] + line.map(\.x).filter { $0 > at + 0.01 && $0 < to - 0.01 } + [to]
-            for (p, q) in zip(cuts, cuts.dropFirst()) where q > p + 0.01 { strips.append((p, q, SIMD2(foot, foot))) }
+            for (p, q) in zip(cuts, cuts.dropFirst()) where q > p + 0.01 { strips += feet(i, f.right * p, f.right * q, floor: SIMD2(floor, floor)).map { (p + (q - p) * $0.from, p + (q - p) * $0.to, $0.low, false) } }
             at = max(at, to)
         }
         for h in holes {
             solid(h[0].x)
-            for (p, q) in zip(h, h.dropFirst()) where q.x > p.x + 0.001 { strips.append((p.x, q.x, SIMD2(p.y, q.y))) }
+            for (p, q) in zip(h, h.dropFirst()) where q.x > p.x + 0.001 { strips.append((p.x, q.x, SIMD2(p.y, q.y), true)) }
             at = max(at, h[h.count - 1].x)
         }
         solid(line[line.count - 1].x)
@@ -125,7 +192,9 @@ nonisolated struct TunnelMesh {
             quad([place(p.x, -brim, p.y - thick), place(q.x, -brim, q.y - thick), place(q.x, 0, q.y - thick), place(p.x, 0, p.y - thick)], -up)
             quad([place(p.x, -brim, p.y), place(q.x, -brim, q.y), place(q.x, wall, q.y), place(p.x, wall, p.y)], up)
         }
-        for (e, n) in [(line[0], -side), (line[line.count - 1], side)] {
+        // (as far down as the wall there; where it ends at an opening's edge that is over the opening)
+        for (e, n, foot) in [(line[0], -side, strips.first.map { $0.isOver ? floor - Self.foot : $0.low.x }), (line[line.count - 1], side, strips.last.map { $0.isOver ? floor - Self.foot : $0.low.y })] {
+            let foot = foot ?? floor - Self.foot
             quad([place(e.x, 0, foot), place(e.x, wall, foot), place(e.x, wall, e.y), place(e.x, 0, e.y)], n)
             quad([place(e.x, -brim, e.y - thick), place(e.x, 0, e.y - thick), place(e.x, 0, e.y), place(e.x, -brim, e.y)], n)
         }
@@ -140,17 +209,20 @@ nonisolated struct TunnelMesh {
     }
 
     /// A wall beside the way in: its face to the road, its top, its end and its back.
-    private mutating func wing(_ f: TunnelFile.Front, _ w: TunnelFile.Wing, _ m: TunnelMouth) {
+    private mutating func wing(_ f: TunnelFile.Front, _ i: Int, _ w: TunnelFile.Wing, _ m: TunnelMouth) {
         let a = SIMD2(w.from.x, w.from.y), b = SIMD2(w.to.x, w.to.y), along = Self.unit(b - a), isRight = simd_dot(a, f.right) > m.middle
         // (away from the road)
         let out = isRight ? SIMD2(-along.y, along.x) : SIMD2(along.y, -along.x), back = simd_dot(out, f.right) * (isRight ? 1 : -1) > 0 ? out : -out, thick = 0.4
         let start = SIMD2(m.line[0].x, m.line[0].y), before = SIMD2(m.hole.before.x, m.hole.before.y), long = simd_distance(before, start), slope = long > 3 ? (m.hole.before.z - m.line[0].z) / long : -m.rise
-        func foot(_ p: SIMD2<Double>) -> Double { m.line[0].z + max(-0.25, min(0.25, slope)) * simd_distance(p, start) - Self.foot }
-        let (af, bf) = (foot(a), foot(b)), at = max(af + 1, min(f.top, w.from.z)), bt = max(bf + 1, w.to.z)
+        func floor(_ p: SIMD2<Double>) -> Double { m.line[0].z + max(-0.25, min(0.25, slope)) * simd_distance(p, start) }
+        let feet = feet(i, a, b, floor: SIMD2(floor(a), floor(b))), (af, bf) = (feet[0].low.x, feet[feet.count - 1].low.y), at = max(af + 1, min(f.top, w.from.z)), bt = max(bf + 1, w.to.z)
         func p(_ q: SIMD2<Double>, _ z: Double) -> SIMD3<Double> { SIMD3(q.x, q.y, z) }
         let n = SIMD3(back.x, back.y, 0), (ab, bb) = (a + back * thick, b + back * thick)
-        quad([p(a, af), p(b, bf), p(b, bt), p(a, at)], -n, foot: -Self.foot)
-        quad([p(ab, af), p(bb, bf), p(bb, bt), p(ab, at)], n)
+        for s in feet {
+            let (l, r) = (a + (b - a) * s.from, a + (b - a) * s.to), top = at + (bt - at) * SIMD2(s.from, s.to), low = simd_min(s.low, top - 0.1)
+            quad([p(l, low.x), p(r, low.y), p(r, top.y), p(l, top.x)], -n, foot: low.x - floor(a))
+            quad([p(l + back * thick, low.x), p(r + back * thick, low.y), p(r + back * thick, top.y), p(l + back * thick, top.x)], n)
+        }
         quad([p(a, at), p(b, bt), p(bb, bt), p(ab, at)], Self.unit(SIMD3(along.x * (at - bt), along.y * (at - bt), simd_distance(a, b))))
         quad([p(b, bf), p(bb, bf), p(bb, bt), p(b, bt)], SIMD3(along.x, along.y, 0))
     }
@@ -159,6 +231,8 @@ nonisolated struct TunnelMesh {
 
     /// Metres a front's wall goes down below the floor of its openings, and the floor of a tube at the front: the land before that may lie lower, by a metre where a wide road leans to one side.
     static let foot = 1.6
+    /// How far in the first of a tube counts as, in metres: what is less than nothing is in daylight (`TunnelShader`), and at its edge a pixel's middle may lie a little outside of a triangle: a bright line stood across the road there.
+    static let begins = 0.4
 
     /// A section of a tube: its middle, what is to its right there, along the front where that is askew, and straight across the way; and how far inside it is.
     private struct Section { var p: SIMD3<Double>, right: SIMD3<Double>, across: SIMD3<Double>, along: Double }
@@ -197,7 +271,7 @@ nonisolated struct TunnelMesh {
                 }
                 func corner(_ s: Section, _ i: Int) -> Corner {
                     let n = lie(i), own = Vertex.face(s.across * flat.x + up * flat.y)
-                    return Corner(p: s.p + s.right * ring[i].x + up * ring[i].y, n: s.across * n.x + up * n.y, tone: Self.lining | Self.inside, beside: own.beside, edge: own.edge, high: s.along * faster)
+                    return Corner(p: s.p + s.right * ring[i].x + up * ring[i].y, n: s.across * n.x + up * n.y, tone: Self.lining | Self.inside, beside: own.beside, edge: own.edge, high: Self.begins + s.along * faster)
                 }
                 add([corner(a, k - 1), corner(b, k - 1), corner(b, k), corner(a, k)])
             }
@@ -208,17 +282,18 @@ nonisolated struct TunnelMesh {
             let from = i == 0 ? -half : (lines[i - 1] + t) / 2, to = i == lines.count - 1 ? half : (t + lines[i + 1]) / 2
             guard to > from + 0.05 else { continue }
             for (a, b) in zip(some, some.dropFirst()) {
-                func corner(_ s: Section, _ v: Double) -> Corner { Corner(p: s.p + s.right * v + up * 0.08, n: up, tone: h.way.rawValue | Self.inside, beside: v - t, edge: wide, high: s.along * faster) }
+                // (ballast lies from wall to wall)
+                func corner(_ s: Section, _ v: Double) -> Corner { Corner(p: s.p + s.right * v + up * 0.08, n: up, tone: h.way.rawValue | Self.inside, beside: v - t, edge: h.way.isRail ? h.wide : wide, high: Self.begins + s.along * faster) }
                 add([corner(a, from), corner(a, to), corner(b, to), corner(b, from)])
             }
-            // At the front it goes down, in its own colour: one would look through below it.
-            func edge(_ v: Double, _ z: Double) -> Corner { Corner(p: some[0].p + some[0].right * v + up * z, n: up, tone: h.way.rawValue | Self.inside, beside: v - t, edge: wide, high: 0) }
+            // At the front it goes down: one would look through below it. (What of it lies less than 0.7 m behind the land is drawn before that, `TunnelShader`: half a metre of the way in. So it is as that: the way in daylight.)
+            func edge(_ v: Double, _ z: Double) -> Corner { Corner(p: some[0].p + some[0].right * v + up * z, n: up, tone: h.way.rawValue | Self.inside, beside: v - t, edge: wide, high: -0.5) }
             add([edge(from, -Self.foot), edge(to, -Self.foot), edge(to, 0.08), edge(from, 0.08)])
         }
         // Where it ends, for whoever looks in, it is dark.
         guard !h.isThrough, let end = some.last else { return }
         let n = Self.unit(SIMD3(-end.right.y, end.right.x, 0)), own = Vertex.face(-n), first = corners.count
-        for q in ring { put(Corner(p: end.p + end.right * q.x + up * q.y, n: -n, tone: Self.lining | Self.inside, beside: own.beside, edge: own.edge, high: long * faster)) }
+        for q in ring { put(Corner(p: end.p + end.right * q.x + up * q.y, n: -n, tone: Self.lining | Self.inside, beside: own.beside, edge: own.edge, high: Self.begins + long * faster)) }
         for k in 1..<ring.count - 1 { indices += [UInt32(first), UInt32(first + k), UInt32(first + k + 1)] }
     }
 

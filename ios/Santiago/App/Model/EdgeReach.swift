@@ -4,7 +4,7 @@ import CoreGraphics
 /// beyond it. (On the pages it is the system's: by the height of what is in the bars.)
 /// In points from that edge of the screen.
 nonisolated enum EdgeReach {
-    struct Span: Equatable, Sendable {
+    struct Span: Hashable, Sendable {
         /// Nothing of it further in than this, all of it from here on out.
         var end: CGFloat, full: CGFloat
 
@@ -14,12 +14,30 @@ nonisolated enum EdgeReach {
             guard end > full else { return distance < end ? 1 : 0 }
             return part((end - distance) / (end - full), from: 0, to: 1)
         }
+
+        /// The span its grain is made for, up to 8 pt further in: while the strip grows or goes not every height on the way needs a picture of its own.
+        var inSteps: Span { Span(end: (end / 8).rounded(.up) * 8, full: full) }
     }
 
     /// What comes in only between two points of another curve, softly itself.
     static func part(_ share: CGFloat, from: CGFloat, to: CGFloat) -> CGFloat {
         let t = min(1, max(0, (share - from) / (to - from)))
         return t * t * (3 - 2 * t)
+    }
+
+    /// A little grain under the colour, in 255ths, row after row from the edge of the screen inwards. Between the map and the page there are only
+    /// a few shades: over all the width each would end at the same line, and the soft edge would be seen as bands. With it every line is broken
+    /// up into single pixels. It is about one shade of what is seen in the end, whatever the colour over it hides, and comes in with it.
+    /// - Parameter most: how much of the colour there is at the edge of the screen
+    static func grain(_ span: Span, most: CGFloat, width: Int, height: Int, using random: inout some RandomNumberGenerator) -> [UInt8] {
+        var grain: [UInt8] = []
+        grain.reserveCapacity(width * height)
+        for y in 0..<height {
+            let share = span.share(at: span.end * (CGFloat(y) + 0.5) / CGFloat(height))
+            let shades = min(8, 1 / max(0.01, 1 - share * most)) * min(1, share * 6)
+            for _ in 0..<width { grain.append(UInt8(CGFloat.random(in: 0..<1, using: &random) * (shades + 1))) }
+        }
+        return grain
     }
 
     /// How much of the page's colour is over the edge of the screen.

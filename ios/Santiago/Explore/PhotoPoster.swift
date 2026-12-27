@@ -8,6 +8,8 @@ struct PhotoPoster<Words: View>: View {
     var next: ExplorePhoto?
     /// Without a photo it is a plain card in the tone of this one.
     var tone: ExplorePhoto?
+    /// Without any it has the colour of its kind, and until there is a photo the kind's symbol.
+    var look: PlainLook?
     /// The one the page opens with: made before anybody looks (`PhotoStage`).
     var isFirst = false
     /// Where the words stand.
@@ -68,7 +70,7 @@ struct PhotoPoster<Words: View>: View {
 
     var body: some View {
         Color.clear
-            .overlay { look.visualEffect { [isParallax, still] view, g in view.offset(x: isParallax && !still ? -g.frame(in: .scrollView).minX * 0.35 : 0) } }
+            .overlay { picture.visualEffect { [isParallax, still] view, g in view.offset(x: isParallax && !still ? -g.frame(in: .scrollView).minX * 0.35 : 0) } }
             .overlay(alignment: .top) { if meetsClock { passing } }
             .clipped()
             .accessibilityHidden(true)
@@ -133,7 +135,7 @@ struct PhotoPoster<Words: View>: View {
 
     // MARK: Drawing
 
-    private var look: some View {
+    private var picture: some View {
         ZStack {
             plain
             if let shown {
@@ -160,14 +162,25 @@ struct PhotoPoster<Words: View>: View {
 
     /// Its colour until it is there, dark enough for the words, and a little darker further down.
     private var plain: some View {
-        let p = (photo ?? tone).map(\.pixel) ?? PhotoGround.Pixel(red: 0.3, green: 0.36, blue: 0.4), ground = PhotoGround(width: 1, height: 1, pixels: [p])
+        let p = (photo ?? tone).map(\.pixel) ?? look?.pixel ?? PhotoGround.Pixel(red: 0.3, green: 0.36, blue: 0.4), ground = PhotoGround(width: 1, height: 1, pixels: [p])
         let s = PhotoShade.needed([p], hue: ground.hue, contrast: contrast == .increased ? PhotoShade.strong : PhotoShade.words)
         func colour(_ by: Double) -> Color { Color(red: p.red * s.red * by, green: p.green * s.green * by, blue: p.blue * s.blue * by) }
-        return LinearGradient(colors: [colour(1), colour(0.62)], startPoint: .top, endPoint: .bottom).overlay(alignment: .bottom) {
+        return LinearGradient(colors: [colour(1), colour(0.62)], startPoint: .top, endPoint: .bottom).overlay(alignment: .topTrailing) { symbol }.overlay(alignment: .bottom) {
             if softEnd > 0 {
                 LinearGradient(stops: (0...12).map { .init(color: Palette.sheet.opacity(PhotoFinish.Shade.eased(Double($0) / 11.5)), location: Double($0) / 12) }, startPoint: .top, endPoint: .bottom)
                     .frame(height: softEnd)
             }
+        }
+    }
+}
+
+private extension PhotoPoster {
+    /// The kind's, in the corner over the words. (It goes with the ground: the photo comes over both.)
+    @ViewBuilder var symbol: some View {
+        let top: CGFloat = clock > 0 ? clock + 56 : 18
+        if let look, photo == nil, wordsHeight > 0, let side = PlainLook.side(in: size, words: wordsHeight, top: top) {
+            Image(systemName: ExploreData.Trip.symbol(look.kind)).resizable().scaledToFit().fontWeight(.ultraLight).foregroundStyle(.white.opacity(0.3))
+                .frame(width: side, height: side, alignment: .topTrailing).padding(.top, top).padding(.trailing, 20)
         }
     }
 }

@@ -1,17 +1,54 @@
 import SwiftUI
 
+/// What Now is made of. Made once, with the app (`AppParts`): the first picture has the cards and departures of the last time in it, each with the time it is of.
+@Observable
+final class NowHome {
+    let finder: HereFinder
+    let store: NowStore
+    let nearby: NearbyDepartures
+
+    init(app: AppModel, search: SearchStore, defaults: UserDefaults = .standard) {
+        let finder = HereFinder(), store = NowScenes.stand(app, search) ?? NowStore(app: app, search: search, defaults: defaults, finder: finder)
+        let nearby = NearbyDepartures(defaults: defaults)
+        (self.finder, self.store, self.nearby) = (finder, store, nearby)
+        store.showKept()
+        let mayKeep: () -> Bool = { [weak app] in app.map { $0.settings.settings.searchHistory && $0.location.isAuthorized } ?? false }
+        nearby.mayKeep = mayKeep
+        #if DEBUG
+        if DebugScene.requested != nil { return } // (nothing of the last start in a scene)
+        #endif
+        if mayKeep(), !NowScenes.hidesLocation { nearby.showKept(here: app.location.goodFix.map { LatLon($0.coordinate) }) }
+    }
+}
+
 /// The first page: when to leave for work, for home and for the usual places, and below what leaves from here. Nothing has to be typed
 /// (docs/layout.md, "Now").
 struct NowPage: View {
+    @Environment(AppModel.self) private var app
+    @Environment(SearchStore.self) private var search
+    @Environment(NowHome.self) private var home: NowHome?
+    /// (where nobody has made one: in the tests)
+    @State private var own: NowHome?
+
+    var body: some View {
+        if let home = home ?? own {
+            NowPageContent(store: home.store, nearby: home.nearby, finder: home.finder)
+        } else {
+            PageFrame("Now") { EmptyView() }.onAppear { own = NowHome(app: app, search: search) }
+        }
+    }
+}
+
+private struct NowPageContent: View {
     @Environment(AppModel.self) private var app
     @Environment(SearchStore.self) private var search
     @Environment(LiveVehiclesStore.self) private var vehicles
     @Environment(LastWayStore.self) private var lastWay: LastWayStore?
     @Environment(\.scenePhase) private var scene
     @Environment(\.accessibilityReduceMotion) private var still
-    @State private var store: NowStore?
-    @State private var nearby = NearbyDepartures()
-    @State private var finder = HereFinder()
+    let store: NowStore
+    let nearby: NearbyDepartures
+    let finder: HereFinder
     @State private var swipes = CardSwipes()
 
     /// A missing Home or Work is not asked for any more.
@@ -24,9 +61,7 @@ struct NowPage: View {
 
     var body: some View {
         PageFrame("Now") {
-            if let store {
-                MinuteView(isOn: isOnShow, goes: store.goes(after: AppClock.now) + (lastWay?.goes ?? [])) { cards(store, now: $0.timeIntervalSince1970) }
-            }
+            MinuteView(isOn: isOnShow, goes: store.goes(after: AppClock.now) + (lastWay?.goes ?? [])) { cards(store, now: $0.timeIntervalSince1970) }
             PaceNotice()
             if !needsLocation { NearbyDeparturesView(model: nearby, finder: finder, isOnShow: isOnShow).padding(.top, 10) }
         }
@@ -34,13 +69,11 @@ struct NowPage: View {
         .onChange(of: isOnShow, initial: true) { _, on in if on { finder.begin(app.location) } }
         .refreshable {
             if finder.place != .exact { finder.begin(app.location); app.location.renew() }
-            await store?.refresh(all: true)
+            await store.refresh(all: true)
             await nearby.refresh(finder, app.location, directory: app.stops, force: true)
             Haptics.refreshed()
         }
         .task(id: watch) {
-            let store = store ?? NowScenes.stand(app, search) ?? NowStore(app: app, search: search, finder: finder)
-            self.store = store
             if isOnShow { await store.run() }
         }
         .task(id: watch) { if isOnShow { await app.location.keepFixGood(for: "now") } }
@@ -49,7 +82,7 @@ struct NowPage: View {
     }
 
     /// The app may not know where you are, and it can be asked for.
-    private var needsLocation: Bool { NowScenes.hidesLocation || (!app.location.isAuthorized && store?.here == nil) }
+    private var needsLocation: Bool { NowScenes.hidesLocation || (!app.location.isAuthorized && store.here == nil) }
 
     @ViewBuilder private func cards(_ store: NowStore, now: Double) -> some View {
         VStack(alignment: .leading, spacing: 10) {

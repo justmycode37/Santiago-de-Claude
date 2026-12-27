@@ -1,4 +1,6 @@
 import Foundation
+import Observation
+import os
 import SwiftUI
 import Testing
 @testable import Santiago
@@ -29,6 +31,17 @@ import Testing
         #expect(String(localized: "Settings") == "Réglages" && AppText.string("Tram") == "Tram")
         use("en")
         #expect(shown(Text("\(one) months")) == "1 month" && shown(Text("\(many) months")) == "4 months" && String(localized: "Settings") == "Settings")
+    }
+
+    @Test func theSameWordsAgainDrawNothingAnew() {
+        use("de")
+        #expect(AppText.string("Settings") == "Einstellungen")
+        let fired = OSAllocatedUnfairLock(initialState: 0)
+        withObservationTracking { _ = AppText.shared.table } onChange: { fired.withLock { $0 += 1 } }
+        use("de")
+        #expect(fired.withLock { $0 } == 0)
+        use("fr")
+        #expect(fired.withLock { $0 } == 1 && AppText.string("Settings") == "Réglages")
     }
 
     @Test func theCatalogIsComplete() throws {

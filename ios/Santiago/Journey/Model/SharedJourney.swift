@@ -107,6 +107,8 @@ nonisolated struct JourneyVia: Hashable, Sendable {
         v.more = more.map { $0.renamed(named) }
         return v
     }
+    /// It without what its places are called: a name makes no other trip.
+    var unnamed: JourneyVia { renamed { JourneyEnd(title: "", latitude: $0.latitude, longitude: $0.longitude, kanteID: $0.kanteID) } }
 
     var isValid: Bool {
         let vias = all
