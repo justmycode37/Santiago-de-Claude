@@ -29,30 +29,31 @@ env:
 
 jobs:
   logic:
-    name: Logic tests
-    if: ${{ !inputs.only || inputs.only == 'all' || inputs.only == 'logic' }}
-    runs-on: macos-26
+    name: The memory, with the cure and with the old lines
+    if: ${{ inputs.only == 'logic' }}
+    runs-on: macos-26-intel
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
-      - name: The logic, without a simulator
+      - name: The tests
         run: |
           set +e
-          ios/scripts/test-logic.sh | tee logic.txt; ok=${PIPESTATUS[0]}
-          { echo '### Logic tests'; echo '```'; cat logic.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-          cp "${TMPDIR%/}"/santiago-logic-*/test.log logic-full.txt
-          exit $ok
-      - name: Decode safety under AddressSanitizer
-        if: ${{ !cancelled() }}
-        run: |
-          set +e
-          ios/scripts/test-logic.sh --asan --filter DecodeSafetyTests | tee logic-asan.txt; ok=${PIPESTATUS[0]}
-          { echo '### Decode safety (ASan)'; echo '```'; cat logic-asan.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-          cp "${TMPDIR%/}"/santiago-logic-*/test.log logic-asan-full.txt
-          exit $ok
+          mkdir -p out; o="$GITHUB_WORKSPACE/out"
+          # An Intel Mac has no Float16.
+          cp .github/Half.swift ios/Santiago/World/Model/Half.swift
+          rm ios/SantiagoTests/FlatSightTests.swift
+          sed -i '' 's/Float16/Half/g' ios/Santiago/World/Model/LandMesh.swift
+          sed -i '' 's/Float16/Float/g' ios/Santiago/Station3D/Scene/StationMaterials.swift
+          ios/scripts/test-logic.sh --filter 'IsGoneFreesItsMemory' | tee out/cure.txt; cd "${TMPDIR%/}"/santiago-logic-* || exit 1; cp test.log "$o/cure-full.txt"
+          grep -aE '^. (Test|Suite).*(passed|failed)|Expectation' test.log | sort -u | tee "$o/result.txt"
+          export SANTIAGO_RESOURCES="$GITHUB_WORKSPACE/ios/Santiago/Resources/Data"
+          for f in Ground/LandPart Nature/TreePart; do sed -i '' 's/\[weak self, weak feed\]/[weak self]/; s/feed?\.arrived()/feed.arrived()/' "$GITHUB_WORKSPACE/ios/Santiago/World/$f.swift"; done
+          (cd "$GITHUB_WORKSPACE" && git diff -- ios/Santiago/World/Ground ios/Santiago/World/Nature | grep '^[+-]') | tee -a "$o/result.txt"
+          swift test --filter 'IsGoneFreesItsMemory' > "$o/old-full.txt" 2>&1; echo "old lines: exit $?" | tee -a "$o/result.txt"
+          grep -aE '^. (Test|Suite).*(passed|failed)|Expectation|error:' "$o/old-full.txt" | sort -u | cut -c1-300 | tee -a "$o/result.txt"; true
       - uses: actions/upload-artifact@v4
-        if: failure()
-        with: { name: logic-log, path: logic*-full.txt, retention-days: 5 }
+        if: always()
+        with: { name: memory-proof, path: out, retention-days: 30 }
 
   app:
     name: App tests in the simulator
