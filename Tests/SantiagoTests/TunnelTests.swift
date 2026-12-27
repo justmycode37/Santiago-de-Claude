@@ -174,7 +174,7 @@ struct TunnelTests {
         #expect(i.cells.values.reduce(0) { $0 + $1.fronts.count } == f.fronts.count && i.cells.values.reduce(0) { $0 + $1.roofs.count } == f.roofs.count)
     }
 
-    /// Where the land before a mouth is open for some metres only, before the next way over it, its floor is still the road's: as high as swisstopo's land (swissALTI3D) is there, right before the front.
+    /// Where the land before a mouth is open for some metres only, before the next way over it, its floor is still the road's: as high as swisstopo's land is there, right before the front.
     @Test func theFloorIsTheRoadsWhereTheLandIsOpenForSomeMetresOnly() throws {
         let f = try #require(Self.whole).file
         for (lat, lon, land) in [(46.23261, 7.36963, 486.74), (45.92376, 8.98052, 274.2), (47.39094, 8.17238, 402.85), (47.40263, 8.60158, 427.07), (46.17726, 7.80151, 1123.1), (47.47019, 8.51023, 426.49), (47.57081, 7.58772, 252.69), (47.56266, 7.61166, 255.5)] {
@@ -182,8 +182,8 @@ struct TunnelTests {
             let near = try #require(f.fronts.map { (away: simd_length(at.metres($0.place)), sea: $0.sea) }.min { $0.away < $1.away })
             #expect(near.away < 2 && abs(near.sea - land) < 0.4, "\(lat), \(lon): \(near), the land \(land)")
         }
-        // Two underpasses, one right after the other, whose mouths were not found for that.
-        for (lat, lon) in [(46.47307, 6.84642), (46.47322, 6.84651)] {
+        // Two underpasses whose mouths were not found for that, both ends of each.
+        for (lat, lon) in [(46.47307, 6.84642), (46.47322, 6.84651), (47.02059, 8.30578), (47.02068, 8.30604)] {
             let at = LocalFrame(CLLocationCoordinate2D(latitude: lat, longitude: lon))
             #expect(f.fronts.contains { simd_length(at.metres($0.place)) < 3 }, "\(lat), \(lon)")
         }
