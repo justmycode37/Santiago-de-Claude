@@ -552,6 +552,8 @@ nonisolated extension BridgeMesh {
             for _ in 0..<4 { let m = (a + b) / 2; i = 0; if isOpen(at(m)) { b = m } else { a = m } }
             return b
         }
+        /// Whether only another one's slab ends it there.
+        func isCutBySlab(_ s: Double) -> Bool { i = 0; return isOpen(at(s), slabs: false) }
         for k in 0...n {
             // (of what lies beside the whole of it only what does so within 40 m)
             if k % 16 == 0, !all.isEmpty {
@@ -560,9 +562,15 @@ nonisolated extension BridgeMesh {
                 near = all.filter { $0.meets(low, high) }
             }
             let s = one * Double(k)
-            // (a rest: only another one's slab ends it)
-            if isOpen(places[k]) { if from == nil { (from, isRest) = k == 0 ? (0, false) : (border(s - one, s), isOpen(places[k - 1], slabs: false)) } }
-            else if let f = from { ends.append((f, max(f, border(s, s - one)), isRest || isOpen(places[k], slabs: false))); from = nil }
+            if isOpen(places[k]) {
+                guard from == nil else { continue }
+                let f = k == 0 ? 0 : border(s - one, s)
+                (from, isRest) = (f, k > 0 && isCutBySlab(f - 0.2))
+            } else if let f = from {
+                let e = border(s, s - one)
+                ends.append((f, max(f, e), isRest || isCutBySlab(e + 0.2)))
+                from = nil
+            }
         }
         if let f = from { ends.append((f, whole, isRest)) }
         // (what is short is no parapet, unless the bridge is, or it is the last bit of the next one's, or what a slab leaves of a longer one)
