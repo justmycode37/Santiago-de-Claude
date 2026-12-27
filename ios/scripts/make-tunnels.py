@@ -1146,6 +1146,50 @@ def above(some, cache):
     return out
 
 
+# Metres outside of a gallery's open edge up to which the app sets the land as low as it is there (`LandCut.far`), and inside of it from which on a way runs in the gallery itself; and the highest over its floor that is still beside it, not a bridge.
+BESIDE = 2.5, 0.7, 2.0
+# What of the survey's ways lies on the land: no bridges, and nothing covered. (`k_W`: not known.) And metres from a way's middle to its edge (`TunnelMesh.edges`).
+ON_LAND = ["Keine", "Treppe", "Furt", "Staudamm", "k_W"]
+HALF = {RAIL: 1.75, NARROW: 1.3, MOTORWAY: 4.3, ROAD: 3.5, LANE: 1.8, PATH: 1.0}
+
+
+def beside(roofs, cache):
+    """How high the ways lie that run right beside a gallery's open edges, on the land: the app takes away what is left of the step there, down to what lies a little further out, and took a path along the pillars with it, and half a motorway. Of each corner, for the left and the
+    right edge from it to the next, metres over the floor (the highest of them), as `beside` of the gallery; none: -inf."""
+    at_, of = [], []
+    for i, g in enumerate(roofs):
+        q = g["rows"]
+        g["beside"] = np.full((len(q), 2), -np.inf)
+        for side in (0, 1):
+            if not g["open"] >> side & 1: continue
+            e, other = q[:, 2 * side:2 * side + 2], q[:, 2 - 2 * side:4 - 2 * side]
+            for k, (a, b) in enumerate(zip(e, e[1:])):
+                d = (b - a) / math.dist(a, b)
+                out = np.array([d[1], -d[0]]) * (1 if np.array([d[1], -d[0]]) @ (a - other[k]) > 0 else -1)
+                for t in np.linspace(0, 1, int(math.dist(a, b)) + 2): at_.append((*(a + (b - a) * t), *out, q[k, 5] + (q[k + 1, 5] - q[k, 5]) * t)); of.append((i, k, side))
+    at_, of = np.array(at_), np.array(of)
+    tree, square = cKDTree(at_[:, :2]), lambda q: np.floor(q[:, 0] / 32).astype(np.int64) << 32 | np.floor(q[:, 1] / 32).astype(np.int64)
+    near = np.unique(np.concatenate([square(at_[:, :2] + [x, y]) for x in (-32, 0, 32) for y in (-32, 0, 32)]))
+    for name in ("rail", "road"):
+        x = swiss_lines.Lines(cache, name)
+        built, kind = x.word("KUNSTBAUTE"), x.word("OBJEKTART")
+        means = x.word("VERKEHRSMI") if name == "rail" else np.full(len(kind), "")
+        some = np.unique(np.repeat(np.arange(len(kind)), x.t["counts"])[np.isin(square(x.points), near)])
+        sorts = {i: sort_of(name, kind[i], means[i]) if sort_of(name, kind[i], means[i]) is not None else SMALL.get(kind[i]) for i in some if built[i] in ON_LAND and x.t["counts"][i] > 1}
+        # Every half metre of them, and what of the edges is near.
+        p, _, line = x.pieces([i for i in some if sorts.get(i) is not None], 0.5)
+        half = np.array([HALF[sorts[i]] for i in line])
+        near_ = tree.sparse_distance_matrix(cKDTree(p[:, :2]), BESIDE[0] + half.max() + 0.5, output_type="coo_matrix")
+        i, j = near_.row, near_.col
+        v = p[j, :2] - at_[i, :2]
+        out, up = (v * at_[i, 2:4]).sum(1), p[j, 2] - at_[i, 4]
+        ok = (np.abs(v[:, 0] * at_[i, 3] - v[:, 1] * at_[i, 2]) < 0.8) & (out > -BESIDE[1]) & (out < BESIDE[0] + half[j]) & (up < BESIDE[2]) & (up > -20)
+        for (r, k, side), z in zip(of[i[ok]], up[ok]): roofs[r]["beside"][k, side] = max(roofs[r]["beside"][k, side], z)
+    long = [math.dist(g["rows"][k, 2 * side:2 * side + 2], g["rows"][k + 1, 2 * side:2 * side + 2]) for g in roofs for k, side in zip(*np.nonzero(np.isfinite(g["beside"])))]
+    print(f"galleries with a way right beside an open edge: {sum(np.isfinite(g['beside']).any() for g in roofs)}, along {sum(long):.0f} m of it", flush=True)
+    return roofs
+
+
 UNIT = 4_000_000
 
 
@@ -1178,7 +1222,8 @@ def write(some, roofs, through, over, to):
     to the right and how high it is there, how far behind it the land is to be filled up, how many wings and holes. A wing: its two ends (east, north, top). A hole: what goes in (bits 0-2), round (8), one sees through (16),
     a bridge ends there (32), the survey has its mouth further out (64), an underpass (128); its width and height, how far behind the front the land begins, up to where that is to be raised over the tube, how many tracks and points; the place before the front from which on the land goes; the tracks beside its middle; the points of its floor, and how much lower than at the front its ceiling is over each.
     A gallery: its middle, as a front's; what goes in (bits 0-2), open on the left (8) and on the right (16), what is beyond its first end (bits 5-6: the open, another, a tunnel) and its last (7-8); its ceiling; how many corners and ways
-    more than one; those, metres to the right of the first. A corner: left and right edge, and the floor, each from the corner before; how far the way lies from the left edge; the roof's height over the floor on both sides.
+    more than one; those, metres to the right of the first. A corner: left and right edge, and the floor, each from the corner before; how far the way lies from the left edge; the roof's height over the floor on both sides; and how far down the highest way is that runs beside the left and the right edge
+    from there to the next (`beside`): decimetres below two metres over the floor, and one more; 0: none does.
     A passage: what goes through (bits 0-2) and how many places; each of those from the one before, also from one passage to the next: east and north (as a front's), and centimetres above the sea.
     An upper way, one that goes over a floor nearly along it: what goes there and how many places, written like a passage's, without their height."""
     lon, lat = degrees(*np.array([g["o"] for g in some]).T)
@@ -1261,11 +1306,12 @@ def write(some, roofs, through, over, to):
         put("roofMany", len(others) | len(q) << 3)
         for t in others: step("roofWays", cm(t)); count["ways"] += 1
         at_, was = np.column_stack([local(i, q[:, :2]), local(i, q[:, 2:4]), q[:, 5] - z]), np.zeros(5, int)
-        for p, r in zip(at_, q):
+        for p, r, b in zip(at_, q, g["beside"]):
             p = np.array([cm(v) for v in p])
             for v in p[:4] - was[:4]: step("cornerAt", int(v))
             step("cornerFloor", int(p[4] - was[4]))
             put("cornerWay", cm(r[4])); put("cornerUp", cm(r[6])); put("cornerUp", cm(r[7]))
+            for v in b: put("cornerBeside", 0 if v < -20 else 1 + int(math.ceil((BESIDE[2] - v) * 10)))
             was = p
             count["corners"] += 1
     # The passages.
@@ -1352,7 +1398,7 @@ def main():
         print("  with", len(pieces), "pieces of galleries", len(stay), "of these fronts, and", dict(collections.Counter(word)), "at the ends of galleries", flush=True)
         out += shaped(fits)
     if len(names) < 2: print("measured, and nothing written: that takes rail and road"); return
-    roofs = single(roofs)
+    roofs = beside(single(roofs), o.cache)
     out = ending(clear(room(walled(indoors(unblocked(apart(out), roofs), roofs)))))
     all_ = [h for g in out for h in g["holes"]]
     lids = [h["lids"] for h in all_ if h["lids"] > 0.3]
