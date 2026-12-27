@@ -42,7 +42,7 @@ final class SkiDayTests: XCTestCase {
         keep(app, "ski day")
         // another start can be chosen (the first ✕ there ends the typing, the next one the page)
         if let from = onTop(app.buttons.matching(from)) { rest(of: from); from.tap() }
-        let start = app.searchFields["Search a start"], cancel = app.buttons.matching(identifier: "Cancel"), close = app.buttons.matching(identifier: "Close")
+        let start = app.textFields["Search a start"], cancel = app.buttons.matching(identifier: "Cancel"), close = app.buttons.matching(identifier: "Close")
         XCTAssertTrue(start.waitForExistence(timeout: 20))
         rest(of: start)
         for _ in 1...3 where start.exists {

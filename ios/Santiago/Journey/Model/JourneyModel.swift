@@ -133,6 +133,24 @@ nonisolated struct JourneyRide: Sendable {
         return new
     }
 
+    /// The ride as `trip` makes it, another vehicle of its line that stops at the same stops from where they board to where they get off: with that
+    /// one's calls, times and way. nil: it is none (or the same one, or they stay seated while it goes on as another trip).
+    func on(_ trip: Kante_V1_Trip) -> JourneyRide? {
+        let line = legs[0].line, stations = stops.filter { !$0.skipped }.map(\.quay.stationID), calls = trip.calls.filter { !$0.skipped }
+        guard legs.count == 1, !trip.cancelled, (trip.tripID, trip.serviceDate) != (legs[0].tripID, legs[0].serviceDate), !stations.contains(""),
+              (trip.line.mode, trip.line.category, trip.line.name) == (line.mode, line.category, line.name), calls.count >= stations.count,
+              let a = (0...(calls.count - stations.count)).first(where: { calls[$0...].prefix(stations.count).map(\.quay.stationID) == stations }) else { return nil }
+        var leg = legs[0]
+        (leg.tripID, leg.serviceDate, leg.line, leg.headsign, leg.cancelled, leg.live) = (trip.tripID, trip.serviceDate, trip.line, trip.headsign, false, trip.live)
+        if trip.hasNumber { leg.number = trip.number } else { leg.clearNumber() }
+        // (they are of the vehicle they are not on)
+        leg.clearTowards()
+        (leg.otherWays, leg.changeStops) = ([], [])
+        // (no call of the trip has this number: all of the leg is cut out of the trip)
+        (leg.from.seq, leg.to.seq) = (.max, calls[a + stations.count - 1].seq)
+        return JourneyRide(legs: [JourneyPlanning.ride(leg, of: trip, from: calls[a].seq)])
+    }
+
     /// A stop the vehicle makes after all: left out when the trip was planned, or added on the day.
     private mutating func insert(_ c: Kante_V1_StopCall, leg n: Int) -> Int? {
         guard let before = seqIndex[n].filter({ $0.key < c.seq }).max(by: { $0.key < $1.key }) else { return nil }

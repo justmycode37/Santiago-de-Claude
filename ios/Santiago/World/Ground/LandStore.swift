@@ -52,8 +52,8 @@ final class LandStore {
         return nextSerial
     }
 
-    /// Deterministic FNV-1a cache version hashing terrain day/version, mesh format, app build, and every landmark cut polygon and the tunnels' file so any change invalidates stale GPU-layout tiles.
-    nonisolated static func cacheVersion(day: Int, version: String, meshVersion: Int, build: String, cuts: [LandCut], tunnels: UInt64 = 0) -> Int {
+    /// Deterministic FNV-1a cache version hashing terrain day/version, mesh format, app build, and every landmark cut polygon, the tunnels' file and the quays' so any change invalidates stale GPU-layout tiles.
+    nonisolated static func cacheVersion(day: Int, version: String, meshVersion: Int, build: String, cuts: [LandCut], tunnels: UInt64 = 0, shores: UInt64 = 0) -> Int {
         var h: UInt64 = 0xcbf2_9ce4_8422_2325
         @inline(__always) func mix(_ v: UInt64) { h ^= v; h &*= 0x0000_0100_0000_01b3 }
         @inline(__always) func mixString(_ s: String) { for b in s.utf8 { mix(UInt64(b)) }; mix(0xff) }
@@ -69,6 +69,7 @@ final class LandStore {
             for p in c.outer { mix(p.x.bitPattern); mix(p.y.bitPattern) }
         }
         mix(tunnels)
+        mix(shores)
         let folded = Int((h ^ (h >> 32)) & 0x7fff_ffff)
         return folded == 0 ? 1 : folded
     }
@@ -83,7 +84,7 @@ final class LandStore {
     /// Computes and caches the `land-gpu` version (including `landmarks.json` cuts) off the main thread once per app start.
     @concurrent nonisolated static func resolvedGPUVersion() async -> Int {
         if let cached = versionCache.withLock({ $0 }) { return cached }
-        let v = cacheVersion(day: DatedSet.land.start.day, version: DatedSet.land.start.version, meshVersion: LandMesh.version, build: appBuild, cuts: cuts, tunnels: TunnelFile.appFingerprint)
+        let v = cacheVersion(day: DatedSet.land.start.day, version: DatedSet.land.start.version, meshVersion: LandMesh.version, build: appBuild, cuts: cuts, tunnels: TunnelFile.appFingerprint, shores: ShoreFile.appFingerprint)
         return versionCache.withLock { existing in
             if let existing { return existing }
             existing = v
@@ -93,7 +94,7 @@ final class LandStore {
 
     private nonisolated static var gpuVersion: Int {
         if let cached = versionCache.withLock({ $0 }) { return cached }
-        let v = cacheVersion(day: DatedSet.land.start.day, version: DatedSet.land.start.version, meshVersion: LandMesh.version, build: appBuild, cuts: cuts, tunnels: TunnelFile.appFingerprint)
+        let v = cacheVersion(day: DatedSet.land.start.day, version: DatedSet.land.start.version, meshVersion: LandMesh.version, build: appBuild, cuts: cuts, tunnels: TunnelFile.appFingerprint, shores: ShoreFile.appFingerprint)
         return versionCache.withLock { existing in
             if let existing { return existing }
             existing = v
@@ -359,7 +360,8 @@ final class LandStore {
     @concurrent private nonisolated static func open(_ key: TileKey, _ blob: TileBlob) async -> (sheet: LandSheet, own: Int)? {
         let index = key.level < LandCut.first ? nil : TunnelIndex.app, rect = LandGrid.rect(key), level = Int(key.level)
         let mouths = index?.changes(in: rect, level: level) ?? (cuts: [], tubes: [])
-        let new = LandCut.apply(cuts + mouths.cuts, tubes: mouths.tubes, to: blob, key), isSame = blob.data.withUnsafeBytes { a in new.data.withUnsafeBytes { a.baseAddress == $0.baseAddress } }
+        let quays = level < ShoreIndex.from ? [] : ShoreIndex.app?.lines(in: rect, level: level) ?? []
+        let new = LandCut.apply(cuts + mouths.cuts, tubes: mouths.tubes, shores: quays, to: blob, key), isSame = blob.data.withUnsafeBytes { a in new.data.withUnsafeBytes { a.baseAddress == $0.baseAddress } }
         return LandSheet(key, new).map { ($0, $0.bytes + (isSame ? 0 : new.bytes)) }
     }
     @concurrent private nonisolated static func readBaked(_ shelf: TileShelf, _ key: TileKey) async -> TileShelf.Kept? { shelf.read(key, isMapped: true) }

@@ -1,3 +1,4 @@
+import CoreLocation
 import SwiftUI
 
 /// Which place of the trip a picker edits.
@@ -9,7 +10,7 @@ enum TripEnd: Hashable, Identifiable {
 }
 
 /// Picks one place of the trip: "Your location" for the start, a spot on the map, the saved and recent places, and what the search finds (a
-/// session of its own of `SearchStore`).
+/// session of its own of `SearchStore`). It looks as the app's own search: the question, a large field, and the same rows on the card itself.
 struct PlacePicker: View {
     let end: TripEnd
     /// Only stations can be a via with this engine.
@@ -28,42 +29,45 @@ struct PlacePicker: View {
     @Environment(AppModel.self) private var app
     @Environment(SearchStore.self) private var search
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.dynamicTypeSize) private var size
     @State private var session: SearchSession?
     @State private var text = ""
-    @State private var isActive = true
+    @FocusState private var isTyping: Bool
     /// Enter waits for what the search finds; a row that is tapped or leaving the picker ends that.
     @State private var entering: Task<Void, Never>?
+    /// "Where you are" is being found out, or could not be.
+    @State private var here = Here.idle
+    private enum Here { case idle, finding, failed }
 
     var body: some View {
-        NavigationStack {
-            List {
-                if text.trimmingCharacters(in: .whitespaces).isEmpty { offered } else if let session { found(session) }
+        List {
+            if text.trimmingCharacters(in: .whitespaces).isEmpty { offered } else if let session { found(session) }
+        }
+        .sheetList(hasHead: true)
+        .scrollDismissesKeyboard(.immediately)
+        .cardHead {
+            VStack(spacing: 6) {
+                SheetHeader(Text(title), onClose: { dismiss() })
+                SheetSearchField(prompt, text: $text, isTyping: $isTyping, symbol: symbol, isLarge: true).onSubmit { submit() }.padding(.horizontal, 20).padding(.bottom, 10)
             }
-            .listStyle(.plain)
-            .softEdges()
-            .navigationTitle(Text(title))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel", systemImage: "xmark") { dismiss() } } }
-            .searchable(text: $text, isPresented: $isActive, placement: .navigationBarDrawer(displayMode: .always), prompt: Text(prompt))
-            .onSubmit(of: .search) { submit() }
-            .autocorrectionDisabled()
         }
         .onAppear {
+            isTyping = true
             if session == nil { session = search.makeSession(end == .from ? .from : end.isVia ? .via : .to) }
             #if DEBUG
             if case .pick(_, let typed) = JourneyScenes.sheet { text = typed }
             #endif
         }
         .onChange(of: text) { _, now in session?.type(now) }
+        .task(id: here == .finding) { if here == .finding { await findHere() } }
         .onDisappear { entering?.cancel(); session?.stop() }
         .presentationDetents([.large])
     }
 
-    private var title: LocalizedStringKey { role.map { $0 == .home ? "Home" : "Work" } ?? tripTitle }
+    private var title: LocalizedStringKey { role.map { $0 == .home ? "Where do you live?" : "Where do you work?" } ?? tripTitle }
+    private var symbol: String { role.map { $0 == .home ? AppSymbol.house : "briefcase" } ?? "magnifyingglass" }
     private var tripTitle: LocalizedStringKey { end == .from ? "Starting point" : end.isVia ? "Via stop" : "Destination" }
     private var prompt: LocalizedStringKey {
-        if let role { return role == .home ? "Search for your home" : "Search for your work" }
+        if role != nil { return "Stop, place or address" }
         switch end {
         case .from: return asksForStart ? "Where do you start?" : "Search a start"
         case .via: return stationsOnly ? "Via station" : "Via stop"
@@ -79,6 +83,15 @@ struct PlacePicker: View {
         }
         // (a spot is no station)
         if !stationsOnly, role == nil, offersMap { row(Text("Pick a spot on the map"), icon: SearchIcon(symbol: "hand.tap")) { if let onMap { onMap() } else { search.pickOnMap(.trip(end)) } } }
+        // (whoever sets the app up at home, or at work, is there)
+        if role != nil, app.location.isAuthorized || app.location.authorization == .notDetermined {
+            Button { here = .finding } label: {
+                RowLabel(title: Text("Where you are"), subtitle: here == .idle ? "" : here == .finding ? String(localized: "Finding your current location…") : String(localized: "No location found"), icon: SearchIcon(symbol: "location"))
+            }
+            .buttonStyle(.row)
+            .disabled(here == .finding)
+            .sheetRow()
+        }
         let saved = role == nil ? search.saved.list.filter { fits($0.p.searchResult) } : []
         ForEach(saved) { s in
             let r = s.p.searchResult
@@ -88,22 +101,53 @@ struct PlacePicker: View {
         let unsaved = search.saved.notSaved(), stations = stationsOnly
         let recent = search.history.recent(6) { e in if case .place(let p) = e.item { return unsaved(e) && (!stations || p.searchResult.kind == .station) } else { return false } }
         if !recent.isEmpty {
-            Section("Recent") {
-                ForEach(recent) { e in
-                    if case .place(let p) = e.item { row(p.searchResult) }
-                }
+            LargeHeading("Recent").sheetRow()
+            ForEach(recent) { e in
+                if case .place(let p) = e.item { row(p.searchResult) }
             }
         }
     }
 
     private func fits(_ r: SearchResult) -> Bool { !stationsOnly || r.kind == .station }
+    private func rows(_ s: SearchSession) -> [SearchResult] { Self.ordered(s.results.filter(fits), for: role) }
+
+    /// Nobody lives in a supermarket: for Home the addresses and stops come before the shops of that street.
+    static func ordered(_ all: [SearchResult], for role: SavedRole?) -> [SearchResult] {
+        guard role == .home else { return all }
+        let homes: Set<SearchKind> = [.address, .city, .postcode, .station]
+        return all.filter { homes.contains($0.kind) } + all.filter { !homes.contains($0.kind) }
+    }
+
+    /// Asks for the location if nobody has yet, waits for a fix good enough for a house, and takes its address.
+    private func findHere() async {
+        let service = app.location
+        service.want([.way], for: "picker")
+        defer { service.want([], for: "picker") }
+        service.start()
+        while service.authorization == .notDetermined, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(200)) }
+        let end = ContinuousClock.now + .seconds(10)
+        var fix: CLLocation?
+        while .now < end, !Task.isCancelled {
+            fix = service.goodFix
+            if let fix, fix.horizontalAccuracy <= 35 { break }
+            try? await Task.sleep(for: .milliseconds(200))
+        }
+        guard !Task.isCancelled else { return }
+        guard let fix, fix.horizontalAccuracy <= 100, let place = await search.spot(at: fix.coordinate) else {
+            Haptics.play(.warning)
+            return here = .failed
+        }
+        guard !Task.isCancelled else { return }
+        onPick(place)
+        dismiss()
+    }
 
     // MARK: What is found
 
     @ViewBuilder private func found(_ s: SearchSession) -> some View {
-        if s.isPartial, !s.results.isEmpty { Text(verbatim: s.partialNote).font(.subheadline).foregroundStyle(.secondary).listRowSeparator(.hidden) }
-        ForEach(s.results.filter(fits)) { row($0) }
-        if s.results.contains(where: \.fromOSM) { Text(verbatim: PlaceSearch.attribution).font(.caption).foregroundStyle(.secondary).listRowSeparator(.hidden) }
+        if s.isPartial, !s.results.isEmpty { Text(verbatim: s.partialNote).font(.subheadline).foregroundStyle(.secondary).sheetRow(top: 4, bottom: 4) }
+        ForEach(rows(s)) { row($0) }
+        if s.results.contains(where: \.fromOSM) { Text(verbatim: PlaceSearch.attribution).font(.caption).foregroundStyle(.secondary).sheetRow(top: 8) }
         if s.results.isEmpty, let message = s.message {
             Group {
                 switch message {
@@ -114,7 +158,7 @@ struct PlacePicker: View {
                 }
                 }
             }
-            .listRowSeparator(.hidden)
+            .sheetRow()
         }
     }
 
@@ -125,24 +169,15 @@ struct PlacePicker: View {
         entering?.cancel()
         entering = Task {
             await s.searchNow()
-            if !Task.isCancelled, text == asked, let r = s.results.first(where: fits) { onPick(r.appPlace); dismiss() }
+            if !Task.isCancelled, text == asked, let r = rows(s).first { onPick(r.appPlace); dismiss() }
         }
     }
 
     private func row(_ r: SearchResult) -> some View { row(Text(verbatim: r.title), detail: r.subtitle, icon: r.icon) { onPick(r.appPlace) } }
 
     private func row(_ name: Text, detail: String = "", icon: SearchIcon, pick: @escaping () -> Void) -> some View {
-        Button { entering?.cancel(); pick(); dismiss() } label: {
-            HStack(spacing: 12) {
-                SearchIconView(icon: icon, size: 34)
-                VStack(alignment: .leading, spacing: 2) {
-                    name.foregroundStyle(.primary).lineLimit(size.isAccessibilitySize ? 4 : 2)
-                    if !detail.isEmpty { Text(verbatim: detail).font(.subheadline).foregroundStyle(.secondary).lineLimit(size.isAccessibilitySize ? 4 : 2) }
-                }
-            }
-            .frame(minHeight: 44)
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isButton)
+        Button { entering?.cancel(); pick(); dismiss() } label: { RowLabel(title: name, subtitle: detail, icon: icon, lines: 2) }
+            .buttonStyle(.row)
+            .sheetRow()
     }
 }
