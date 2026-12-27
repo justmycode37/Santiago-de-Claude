@@ -78,9 +78,10 @@ final class LandPart: WorldPart, WorldGround {
         if feed.isConstrained != world.lean { feed.isConstrained = world.lean }
         if source == nil {
             store.configureCache(folder: feed.folderURL, version: landGPUVersion)
-            source = feed.add(LandSource()) { [weak self] key, blob in
+            // (the feed keeps this: it would keep itself, and the memory of the graphics chip with it)
+            source = feed.add(LandSource()) { [weak self, weak feed] key, blob in
                 guard let self else { return }
-                if let blob { store.put(key, blob, gpu, now: { ProcessInfo.processInfo.systemUptime }) { feed.arrived() } } else { store.nothing(at: key) }
+                if let blob { store.put(key, blob, gpu, now: { ProcessInfo.processInfo.systemUptime }) { feed?.arrived() } } else { store.nothing(at: key) }
             }
         }
         // Update the first-look `isClear` terrain column under `frame.middle` using the renderer's own `points` and `WorldRenderer.clear`.
