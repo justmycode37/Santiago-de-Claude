@@ -12,7 +12,7 @@ if what=='walls':
         if not any(((abs(lat-a)*111200<r)&(abs(lon-o)*76000<r)).any() for a,o in C): continue
         for i in range(len(p)-1):
             for t in np.linspace(0,1,8): keys.add(at(lon[i]+(lon[i+1]-lon[i])*t,lat[i]+(lat[i+1]-lat[i])*t))
-else:
+elif what=='places':
     for l in open(arg):
         x,y=at(float(l.split()[2]),float(l.split()[1])); keys|={(x+i,y+j) for i in range(-3,4) for j in range(-3,4)}
 if what=='trees':

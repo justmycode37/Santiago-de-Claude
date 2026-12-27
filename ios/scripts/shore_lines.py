@@ -1,5 +1,5 @@
 """Where the 3D map paints water: the edges of the lakes and rivers of swisstopo's vector map, bent as `GroundDrawing.bent` bends them. The land has to meet just that line, not the survey's, which has corners."""
-import gzip, math, pathlib, threading, time, urllib.error, urllib.request
+import gzip, math, os, pathlib, threading, time, urllib.error, urllib.request
 import numpy as np
 from shapely import contains_xy
 from shapely.geometry import LineString, Polygon, box
@@ -39,7 +39,7 @@ class Store:
         if f.exists(): return f.read_bytes()
         self.wait()
         d = ask()
-        part = f.with_suffix(f".{threading.get_ident()}")
+        part = f.with_suffix(f".{os.getpid()}-{threading.get_ident()}")
         part.write_bytes(d)
         part.rename(f)
         return d
