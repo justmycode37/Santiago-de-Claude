@@ -46,8 +46,8 @@ nonisolated struct LandCut: Sendable {
         let front: [SIMD2<Double>]
         /// Metres a place is behind the front's face, and from this wall out along that: at the foot's beginning, and how much more for each metre along the foot and away from it.
         let inward: SIMD3<Double>, aside: SIMD3<Double>
-        /// Metres before the front its coping reaches, and below a top the earth stays.
-        static let brim = 0.15, below = 0.05
+        /// Metres before the front its coping reaches, and below a top the earth stays; and behind the wall's face it begins, at its back: further in it lay over the top there where it rises steeply.
+        static let brim = 0.15, below = 0.05, begins = TunnelMesh.thick + 0.01
 
         private func line(_ along: Double, _ long: Double) -> Double { wall.x + (wall.y - wall.x) * (along - begins) / max(0.1, long - begins) }
         private func brow(_ along: Double, _ back: Double) -> Double { TunnelFile.Front.height(front, aside.x + aside.y * along + aside.z * back) }
@@ -414,8 +414,10 @@ private nonisolated struct Cutter {
             let t = pieces[Int(i)], m = (corners[Int(t.a)].at + corners[Int(t.b)].at + corners[Int(t.c)].at) / 3
             guard m.x > low.x, m.x < high.x, m.y > low.y, m.y < high.y, isWithin(t.a), isWithin(t.b), isWithin(t.c), Self.holds(ring, m) else { continue }
             pieces[Int(i)].isHidden = true
-            lower(t.a, c.crown); lower(t.b, c.crown); lower(t.c, c.crown)
+            for v in [t.a, t.b, t.c] where edges(corners[Int(v)].at) == 0 { lower(v, c.crown) }
         }
+        // (on the tile's edge all that lies in it, whether the piece that is left out there is this tile's or that of the one beside it)
+        for i in near { let t = pieces[Int(i)]; for v in [t.a, t.b, t.c] where edges(corners[Int(v)].at) != 0 && isWithin(v) && Self.holds(ring, corners[Int(v)].at) { lower(v, c.crown) } }
     }
     private mutating func lower(_ i: Int32, _ h: Double) { if corners[Int(i)].height > h { (corners[Int(i)].height, corners[Int(i)].isChanged) = (h, true) } }
 
@@ -455,7 +457,7 @@ private nonisolated struct Cutter {
     /// - Parameter over: what is raised near it stays: the earth over another front's tube, the ground of a landmark; behind a wall: what is cut out near it stays as low
     mutating func level(_ c: LandCut, _ foot: LandCut.Foot, _ rect: MercatorRect, isBehind: Bool = false, over: [LandCut]) {
         let corner = SIMD2(rect.west, rect.north), size = SIMD2(rect.width, rect.height) / metre, a = (foot.from - corner) / metre, b = (foot.to - corner) / metre, out = foot.out / metre
-        let long = simd_length(b - a), way = (b - a) / long, head = foot.inside + LandCut.ramp, ends = isBehind ? (-LandCut.far, -head) : (-head, LandCut.far)
+        let long = simd_length(b - a), way = (b - a) / long, head = isBehind ? LandCut.Back.begins : foot.inside + LandCut.ramp, ends = isBehind ? (-LandCut.far, -head) : (-head, LandCut.far)
         var lines: [(SIMD2<Double>, SIMD2<Double>)] = isBehind ? [] : [(a - out * foot.inside, b - out * foot.inside)]
         lines += [(a - out * head, b - out * head), (a + out * ends.0, a + out * ends.1), (b + out * ends.0, b + out * ends.1)]
         if isBehind, let (p, q) = foot.back?.edge(long) { lines.append((a + way * p.x - out * p.y, a + way * q.x - out * q.y)) }
@@ -713,7 +715,8 @@ private nonisolated struct Cutter {
         // On an edge: that is split, for both triangles on it.
         for k in 0..<3 {
             let (s, i, j) = k == 0 ? (share.0, t.b, t.c) : k == 1 ? (share.1, t.c, t.a) : (share.2, t.a, t.b), from = corners[Int(i)].at, d = corners[Int(j)].at - from
-            guard s * area / simd_length(d) < Self.line, edge == 0 || edges(corners[Int(i)].at) & edges(corners[Int(j)].at) & edge != 0 else { continue }
+            // (nor does what lies further in split the tile's edge)
+            guard s * area / simd_length(d) < Self.line, case let on = edges(corners[Int(i)].at) & edges(corners[Int(j)].at), edge == 0 ? on == 0 : on & edge != 0 else { continue }
             let m = between(i, j, max(0, min(1, simd_dot(p - from, d) / simd_length_squared(d))))
             for n in near {
                 let o = pieces[Int(n)]
@@ -730,12 +733,12 @@ private nonisolated struct Cutter {
         return m
     }
 
-    /// Makes a line between two points an edge of the mesh: whatever it crosses gets a point there.
-    /// Which of the tile's four edges a place is on.
+    /// Which of the tile's four edges a place is on. (To the micrometre: a point some millimetres further in, that was taken for one on it, got what belongs there. So the edge had one point less than that of the tile beside it.)
     private func edges(_ p: SIMD2<Double>) -> Int {
-        let far = square * Double(Self.net) - Self.line
-        return (p.x < Self.line ? 1 : 0) | (p.x > far.x ? 2 : 0) | (p.y < Self.line ? 4 : 0) | (p.y > far.y ? 8 : 0)
+        let far = square * Double(Self.net) - 1e-6
+        return (p.x < 1e-6 ? 1 : 0) | (p.x > far.x ? 2 : 0) | (p.y < 1e-6 ? 4 : 0) | (p.y > far.y ? 8 : 0)
     }
+    /// Makes a line between two points an edge of the mesh: whatever it crosses gets a point there.
     private mutating func draw(_ a: Int32, _ b: Int32) {
         guard a != b else { return }
         let from = corners[Int(a)].at, way = corners[Int(b)].at - from, long = simd_length(way), d = way / long

@@ -24,3 +24,8 @@ jobs:
         run: |
           set -o pipefail; swift test --skip probe 2>&1 | sed -E 's/LandMesh\(low: .*$/MESH/' | cut -c1-420 | grep -v "warning:\|^ *|\|^ *[0-9]* |\|◇\|✔ Test case" | tail -150
         shell: bash
+      - name: The test of the tiles' edge with the old rule
+        if: always()
+        run: |
+          python3 mutate.py edge; swift test --filter nearTheEdge 2>&1 | grep "✘\|↳\|✔\|error:" | sed 's/^/OLD RULE /' | cut -c1-400 | head -12
+        shell: bash
