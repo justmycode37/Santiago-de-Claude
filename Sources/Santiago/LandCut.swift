@@ -114,7 +114,7 @@ nonisolated struct LandCut: Sendable {
         guard !here.isEmpty || !bare.isEmpty, let mesh = LandMesh(blob) else { return blob }
         var c = Cutter(mesh, rect, near: here.map(\.rect))
         guard !c.isEmpty || !bare.isEmpty else { return blob }
-        for cut in here { if let foot = cut.foot { c.level(cut, foot, rect) } else { c.cut(cut, rect) } }
+        for cut in here { if let foot = cut.foot { c.level(cut, foot, rect, over: here.filter { $0.least != nil && $0.foot == nil && $0.rect.meets(cut.rect) }) } else { c.cut(cut, rect) } }
         for cut in here where !cut.mouth.isEmpty { c.open(cut, rect) }
         c.shade()
         c.wall()
@@ -380,14 +380,15 @@ private nonisolated struct Cutter {
     }
 
     /// Sets the land right before a wall. Two tiles find the same at the edge between them: what lies on that is asked for along it, where both have the same land.
-    mutating func level(_ c: LandCut, _ foot: LandCut.Foot, _ rect: MercatorRect) {
+    /// - Parameter over: what is raised near it stays: the earth over another front's tube, the ground of a landmark
+    mutating func level(_ c: LandCut, _ foot: LandCut.Foot, _ rect: MercatorRect, over: [LandCut]) {
         let corner = SIMD2(rect.west, rect.north), size = SIMD2(rect.width, rect.height) / metre, a = (foot.from - corner) / metre, b = (foot.to - corner) / metre, out = foot.out / metre
         let long = simd_length(b - a), way = (b - a) / long, head = foot.inside + LandCut.ramp
         for (p, q) in [(a - out * foot.inside, b - out * foot.inside), (a - out * head, b - out * head), (a - out * head, a + out * LandCut.far), (b - out * head, b + out * LandCut.far)] {
             guard let (p, q) = Self.within(p, q, size), let i = insert(p), let j = insert(q) else { continue }
             draw(i, j)
         }
-        let ring = c.inner.map { ($0 - corner) / metre }
+        let ring = c.inner.map { ($0 - corner) / metre }, held = over.map { (cut: $0, ring: $0.inner.map { ($0 - corner) / metre }) }
         let low = ring.reduce(ring[0]) { simd_min($0, $1) }, high = ring.reduce(ring[0]) { simd_max($0, $1) }
         look(low, high)
         var some: [Int] = []
@@ -412,7 +413,9 @@ private nonisolated struct Cutter {
                 q[axis] = max(0, low[axis], min(size[axis], high[axis], p[axis] + more / out[axis]))
             } else if let to = Self.within(p, q, size)?.1 { q = to }
             guard share > 0, let there = land(at: q) else { return nil }
-            let old = corners[i].height, h = old + (min(old, max(there.height, c.height(-.infinity, corner + p * metre))) - old) * share
+            var least = c.height(-.infinity, corner + p * metre)
+            for o in held where Self.holds(o.ring, p) { least = max(least, o.cut.height(-.infinity, corner + p * metre)) }
+            let old = corners[i].height, h = old + (min(old, max(there.height, least)) - old) * share
             return h < old - 0.01 ? (i, h, corners[i].lean + (there.lean - corners[i].lean) * share) : nil
         }
         for n in new { (corners[n.i].height, corners[n.i].lean, corners[n.i].wall, corners[n.i].isChanged) = (n.height, n.lean, 0, true) }

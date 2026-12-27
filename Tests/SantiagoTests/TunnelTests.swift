@@ -834,6 +834,8 @@ struct TunnelTests {
         // One of the fullest.
         let full = try open(14, CLLocationCoordinate2D(latitude: 46.7632, longitude: 8.6594), 4)
         print("tunnels: one with \(full.cuts) cuts and \(full.after - full.before) triangles more in \(full.with) ms instead of \(full.without), \(full.with / full.without) times that")
+        // (and in all, however little each of many cuts needs)
+        #expect(full.after - full.before < 3_200 && all.allSatisfy { $0.after - $0.before < 3_200 }, "\(full.after - full.before), at most \(all.map { $0.after - $0.before }.max()!) triangles")
         #expect(full.cuts > 10 && full.after - full.before < 160 * full.cuts && full.with < full.without * 6, "\(full.after - full.before) triangles for \(full.cuts) cuts, \(full.with) ms instead of \(full.without)")
     }
 
@@ -1037,7 +1039,7 @@ struct TunnelTests {
     }
 
     /// Trains and buses are drawn all the way through: a ceiling that comes down with the land comes down on none of them, or their roofs would drive through it and through the meadow over it. The tallest there are of each kind come from the fleet itself;
-    /// an opening that is lower than that by itself (an underpass whose height is measured) stays as high as it is.
+    /// an opening that is lower than that by itself (an underpass whose height is measured) stays as high as it is. (On lanes without the one post bus that has two decks: it runs on main roads.)
     @Test func noVehicleDrivesThroughACeiling() throws {
         struct List: Decodable { struct Car: Decodable { let id: String, width: Double, height: Double }; let cars: [Car] }
         struct Fleet: Decodable { struct Formation: Decodable { let cars: [[Int]] }; struct Rule: Decodable { let mode: [String]?, use: [String] }; let formations: [String: Formation], rules: [Rule] }
@@ -1047,9 +1049,9 @@ struct TunnelTests {
             let names = Set(fleet.rules.filter { !modes.isDisjoint(with: $0.mode ?? ["rail"]) }.flatMap(\.use))
             return names.compactMap { fleet.formations[$0] }.flatMap(\.cars).map { cars[$0[0]] }
         }
-        let trains = some(["rail", "tram", "metro", "rack"]), bus = try #require(some(["bus"]).map(\.height).max()), train = try #require(trains.map(\.height).max()), narrow = try #require(trains.filter { $0.width <= 2.7 }.map(\.height).max())
-        #expect(train > 4.5 && train < 4.8 && narrow > 3.8 && narrow < 4.2 && bus > 3.8 && bus < 4.2, "\(train), \(narrow), \(bus) m")
-        let file = try #require(Self.whole).file, tall: [TunnelFile.Way: Double] = [.rail: train, .narrow: narrow, .motorway: bus, .road: bus, .lane: bus, .path: 1.9]
+        let trains = some(["rail", "tram", "metro", "rack"]), buses = some(["bus"]).map(\.height), bus = try #require(buses.max()), coach = try #require(buses.filter { $0 < 3.9 }.max()), train = try #require(trains.map(\.height).max()), narrow = try #require(trains.filter { $0.width <= 2.7 }.map(\.height).max())
+        #expect(train > 4.5 && train < 4.8 && narrow > 3.8 && narrow < 4.2 && bus > 3.8 && bus < 4.2 && coach > 3.3, "\(train), \(narrow), \(bus), \(coach) m")
+        let file = try #require(Self.whole).file, tall: [TunnelFile.Way: Double] = [.rail: train, .narrow: narrow, .motorway: bus, .road: bus, .lane: coach, .path: 1.9]
         var under: [TunnelFile.Way: Int] = [:], lowered = 0
         for h in file.holes {
             let room = h.high - (h.line.map { file.lower[$0] }.max() ?? 0)
@@ -1090,6 +1092,32 @@ struct TunnelTests {
             } }
             // What holds the slope beside the way still does; and before and beside the walls nothing has changed.
             for (x, y) in [(5.0, -4.0), (-5, -8), (5, -12), (0, -20), (8, -20)] { #expect(abs(land(x, y) - was(SIMD2(x, y))) < 0.15, "\(x), \(y)") }
+        }
+    }
+
+    /// The same before the front's own wall, beside its opening. But the earth over another tube under that wall stays, or one would look into it; and where a tile ends along the wall, right before it, both tiles have the same land.
+    @Test func theLandBeforeAFrontKeepsWhatItCovers() throws {
+        let level = 18, row = Int(LandGrid.key(level, CLLocationCoordinate2D(latitude: 46.8, longitude: 8.2006)).y), edge = Double(row) / Double(1 << level) * 180 - 90, east = 1 / (111_320 * cos(46.8 * .pi / 180)), north = 1 / 111_190.0
+        for before in [7.0, 1.0] {
+            let lat = edge + before * north, lower = Front(lat: lat - 10 * north, lon: 8.2006 + 7 * east, sea: 696, side: 3, wings: [], holes: [Hole(earth: 20)])
+            let index = TunnelIndex(try #require(TunnelFile(try Self.file([Front(lat: lat, lon: 8.2006, side: 12, wings: []), lower])))), own = LocalFrame(index.file.fronts[0].place), column = Int(LandGrid.key(level, index.file.fronts[0].place).x)
+            var sheets: [TileKey: LandSheet] = [:]
+            for y in [row - 1, row] { for x in -1...1 {
+                let key = TileKey(level, column + x, y), r = LandGrid.rect(key), c = index.changes(in: r, level: level)
+                let data = LandTests.tile(160, low: 690, high: 730, normals: true) { x, y in 700 + 9 * max(0, min(1, 1 + (own.y - (r.south - y * r.height)) / own.metre / 1.8)) }
+                let blob = LandCut.apply(c.cuts, tubes: c.tubes, to: try LandMesh(QuantizedMesh(data), key).blob(), key)
+                #expect(isWhole(try #require(LandMesh(blob))))
+                sheets[key] = try #require(LandSheet(key, blob))
+            } }
+            func land(_ x: Double, _ y: Double, in tile: Int? = nil) -> Double {
+                let at = SIMD2(own.x + x * own.metre, own.y - y * own.metre)
+                return sheets.filter { $0.key.y == tile ?? Int($0.key.y) }.compactMap { k, s in let r = LandGrid.rect(k); return at.x >= r.west && at.x <= r.east && at.y >= r.north - 1e-12 && at.y <= r.south + 1e-12 ? s.spot(mercator: at.x, at.y).map { Double($0.height) } : nil }.max() ?? .nan
+            }
+            for y in stride(from: -2.4, through: -0.1, by: 0.23) {
+                if before > 2.5 { for x in [-10.5, -8, -5, -3.6, 3.4] { #expect(abs(land(x, y) - 700) < 0.3, "\(land(x, y)) at \(x), \(y)") } }
+                for x in [5.0, 7, 9] { #expect(land(x, y) > 701.9, "\(land(x, y)) at \(x), \(y)") }
+            }
+            for x in stride(from: -13.0, through: 13, by: 0.37) { #expect(abs(land(x, -before, in: row) - land(x, -before, in: row - 1)) < 0.03, "\(land(x, -before, in: row)) and \(land(x, -before, in: row - 1)) at \(x)") }
         }
     }
 
