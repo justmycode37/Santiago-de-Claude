@@ -1035,6 +1035,107 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertEqual(asked.from.pos.coordinate.longitude, Town.at(20_000, 0).longitude, accuracy: 0.001)
     }
 
+    /// The train has left without them, and then there is no position good enough: "Replan" and another stop both go on from where one last had them,
+    /// not from that train and not from the last rough guess.
+    func testLeftBehindWithoutAPositionItGoesOnFromWhereTheyWere() async throws {
+        defer { AppClock.shared.stop() }
+        for another in [{ self.tracking.replan() }, { self.tracking.changeVias([self.rosengarten], behind: 0) }] {
+            try await underWay(in: -3)
+            for s in 0..<4 {
+                app.location.onFix?(CLLocation(coordinate: Town.at(0, 900), altitude: 0, horizontalAccuracy: 5, verticalAccuracy: 5, timestamp: AppClock.now.addingTimeInterval(Double(s) - 4)))
+            }
+            XCTAssertEqual(tracking.follower?.track?.off, true)
+            AppClock.shared.start(at: AppClock.now.addingTimeInterval(120))
+            app.location.pretend(CLLocation(coordinate: Town.at(5000, 5000), altitude: 0, horizontalAccuracy: 2000, verticalAccuracy: -1, timestamp: AppClock.now))
+            another()
+            await until("it is planned") { !tracking.isReplanning }
+            let asked = try XCTUnwrap(Wire.plans.last)
+            XCTAssertEqual(asked.onboard.tripID, "")
+            XCTAssertEqual(asked.from.pos.coordinate.latitude, Town.at(0, 900).latitude, accuracy: 0.0001)
+            XCTAssertEqual(asked.from.pos.coordinate.longitude, Town.at(0, 900).longitude, accuracy: 0.0001)
+        }
+    }
+
+    /// The phone was in the pocket since they were left behind: "Replan" goes on from where they are now, which is known a moment after it is looked at.
+    func testAfterThePocketItWaitsAMomentForWhereTheyAre() async throws {
+        defer { AppClock.shared.stop() }
+        try await underWay(in: -3)
+        app.location.changed(.authorizedWhenInUse, isPrecise: true)
+        func fix(_ north: Double) {
+            for s in 0..<4 {
+                app.location.onFix?(CLLocation(coordinate: Town.at(0, north), altitude: 0, horizontalAccuracy: 5, verticalAccuracy: 5, timestamp: AppClock.now.addingTimeInterval(Double(s) - 4)))
+            }
+            app.location.pretend(CLLocation(coordinate: Town.at(0, north), altitude: 0, horizontalAccuracy: 5, verticalAccuracy: 5, timestamp: AppClock.now))
+        }
+        fix(900)
+        tracking.setHidden(true)
+        AppClock.shared.start(at: AppClock.now.addingTimeInterval(120))
+        tracking.setHidden(false)
+        let before = Wire.plans.count
+        tracking.replan()
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertTrue(tracking.isReplanning)
+        XCTAssertEqual(Wire.plans.count, before, "nothing is asked yet")
+        fix(1500)
+        await until("it is planned") { !tracking.isReplanning }
+        let asked = try XCTUnwrap(Wire.plans.last)
+        XCTAssertEqual(asked.from.pos.coordinate.latitude, Town.at(0, 1500).latitude, accuracy: 0.0001)
+    }
+
+    /// "Find another way" on a notification: that is heard before the app is in front. It waits a moment there too, and no longer than that, whatever the trip's clock does.
+    func testFromANotificationItWaitsAMomentForWhereTheyAre() async throws {
+        defer { AppClock.shared.stop() }
+        for comes in [true, false] {
+            AppClock.shared.stop()
+            try await underWay(in: -3)
+            app.location.changed(.authorizedWhenInUse, isPrecise: true)
+            func fix(_ north: Double) {
+                for s in 0..<4 {
+                    app.location.onFix?(CLLocation(coordinate: Town.at(0, north), altitude: 0, horizontalAccuracy: 5, verticalAccuracy: 5, timestamp: AppClock.now.addingTimeInterval(Double(s) - 4)))
+                }
+                app.location.pretend(CLLocation(coordinate: Town.at(0, north), altitude: 0, horizontalAccuracy: 5, verticalAccuracy: 5, timestamp: AppClock.now))
+            }
+            fix(900)
+            tracking.setHidden(true)
+            AppClock.shared.start(at: AppClock.now.addingTimeInterval(180))
+            let before = Wire.plans.count, began = ContinuousClock.now
+            tracking.replan()
+            try await Task.sleep(for: .milliseconds(300))
+            XCTAssertEqual(Wire.plans.count, before, "nothing is asked yet, \(comes)")
+            tracking.setHidden(false)
+            if comes { fix(1500) } else { AppClock.shared.start(at: AppClock.now.addingTimeInterval(-30)) }
+            await until("it is planned") { !tracking.isReplanning }
+            XCTAssertLessThan(ContinuousClock.now - began, .seconds(12))
+            XCTAssertEqual(try XCTUnwrap(Wire.plans.last).from.pos.coordinate.latitude, Town.at(0, comes ? 1500 : 900).latitude, accuracy: 0.0001)
+            tracking.stop()
+        }
+    }
+
+    /// From a start they chose. They were on the train, it is cancelled, and there is no position: "Replan" goes on from where they were last, not from that start.
+    func testReplanWithoutAPositionDoesNotBeginAtTheStartChosen() async throws {
+        defer { AppClock.shared.stop() }
+        try await underWay(in: -3)
+        tracking.stop()
+        app.from = AppPlace(id: "h", name: "Home", coordinate: Town.at(-3000, 0), kind: .address)
+        list("old", in: -3)
+        tracking.start(journeyID: "old")
+        XCTAssertEqual(tracking.own?.startsHere, false)
+        for s in 0..<6 {
+            app.location.onFix?(CLLocation(coordinate: Town.at(2800 + 40 * Double(s), 0), altitude: 0, horizontalAccuracy: 5, verticalAccuracy: 5, timestamp: AppClock.now.addingTimeInterval(Double(s) - 6)))
+        }
+        XCTAssertEqual(tracking.follower?.riding, [0])
+        await rides.tell(try said { $0.cancelled = true })
+        AppClock.shared.start(at: AppClock.now.addingTimeInterval(120))
+        tracking.setHidden(true)
+        tracking.setHidden(false) // (back in front it asks at once)
+        await until("it is cancelled") { tracking.trip?.rides[0].trouble() == .cancelled }
+        app.location.changed(.denied, isPrecise: true) // (nothing to wait for)
+        tracking.replan()
+        await until("it is planned") { !tracking.isReplanning }
+        let asked = try XCTUnwrap(Wire.plans.last)
+        XCTAssertEqual(asked.from.pos.coordinate.longitude, Town.at(3000, 0).longitude, accuracy: 0.0001)
+    }
+
     /// Without a position, at the stop that is the destination: from there to there nothing can be planned.
     func testAtTheDestinationThePageStaysToo() async throws {
         try await underWay(in: -31)

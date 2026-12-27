@@ -291,6 +291,29 @@ final class NowStoreTests: XCTestCase {
         XCTAssertNil(UserDefaults.standard.data(forKey: NowKept.key))
     }
 
+    /// "Remember searches" is off: the cards have their answers, and nothing of them goes on the device, nor stays there from an app of before.
+    func testWithTheHistoryOffNoAnswerIsKept() async {
+        let before = newStore()
+        before.update()
+        await before.refresh()
+        XCTAssertFalse(NowKept.read(defaults).answers.isEmpty)
+        app.settings.settings.searchHistory = false
+        let s = newStore()
+        XCTAssertNil(defaults.data(forKey: NowKept.key), "what was kept is gone")
+        s.update()
+        await s.refresh()
+        XCTAssertEqual(s.cards.compactMap(\.asked).count, 2)
+        XCTAssertNil(defaults.data(forKey: NowKept.key))
+        s.forget("work")
+        XCTAssertNil(defaults.data(forKey: NowKept.key))
+        // on again: only what is asked for from now on
+        app.settings.settings.searchHistory = true
+        s.pin(s.cards[0].target)
+        XCTAssertNil(defaults.data(forKey: NowKept.key))
+        await s.refresh(all: true)
+        XCTAssertFalse(NowKept.read(defaults).answers.isEmpty)
+    }
+
     /// "Remember searches" is off: the cards are there all the same, and none is written to the device.
     func testWithTheHistoryOffNoneIsWritten() async {
         let s = newStore()
