@@ -1475,8 +1475,16 @@ struct BridgeTests {
             #expect(abs(all.map(\.s).max()! - long - 2.5) < 0.1 && all.allSatisfy { $0.s < long + 0.1 || $0.share == 0 }, "nothing is left of it where it ends")
             #expect(all.allSatisfy { $0.off > 0 && ($0.s < 2.9 || $0.off < 0.07) }, "on the land")
             // (its edges run together all the way, and straight: with every metre by as much as with any other)
-            let rows = Dictionary(grouping: all) { ($0.s * 5).rounded() }.sorted { $0.key < $1.key }.map { r in (s: r.value[0].s, wide: r.value.map(\.x).max()! - r.value.map(\.x).min()!) }
-            #expect(zip(rows, rows.dropFirst()).filter { $0.0.s > -0.1 && $0.1.s < long + 0.1 }.allSatisfy { abs(($0.wide - $1.wide) / ($1.s - $0.s) - (22 - 6.9) / long) < 0.05 }, "\(rows)")
+            var rows: [(s: Double, wide: Double)] = []
+            for (_, row) in Dictionary(grouping: all, by: { ($0.s * 5).rounded() }).sorted(by: { $0.key < $1.key }) {
+                let x: [Double] = row.map { $0.x }
+                rows.append((row[0].s, x.max()! - x.min()!))
+            }
+            let steady: Double = (22 - 6.9) / long
+            for (a, b) in zip(rows, rows.dropFirst()) where a.s > -0.1 && b.s < long + 0.1 {
+                let narrower: Double = (a.wide - b.wide) / (b.s - a.s)
+                #expect(abs(narrower - steady) < 0.05, "from \(a.s) to \(b.s) m: \(rows)")
+            }
         }
         // Where the land covers the deck's last metres it begins there, a hand's breadth over the land; a slope beside the way it does not climb.
         let high = { (p: SIMD2<Double>) in abs(p.x) > 55 ? 540.35 + max(0, abs(p.y) - 9) * 2 : 510 }, over = Self.layer(try Self.mesh(i, without: [1], ends: model, high), .laid).filter { $0.p.x < 0 }
