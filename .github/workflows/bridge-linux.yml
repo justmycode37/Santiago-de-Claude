@@ -41,7 +41,7 @@ jobs:
       - run: set -o pipefail; swift build -c release -Xswiftc -enable-testing --product Ends 2>&1 | grep -E "error|Build" | sort -u | tail; swift build -c release -Xswiftc -enable-testing --product Scene 2>&1 | grep -E "error|Build" | sort -u | tail
       - id: tiles
         uses: actions/cache/restore@v4
-        with: { path: linux/data/tiles, key: "tiles-${{ hashFiles('linux/data/tiles.txt', 'linux/data/places.txt') }}" }
+        with: { path: linux/data/tiles, key: "tiles-${{ hashFiles('linux/data/tiles.txt', 'linux/data/places.txt') }}", restore-keys: "tiles-" }
       - run: python3 land.py data/tiles 17 < data/tiles.txt; python3 land.py data/tiles 18 $(python3 scene.py --around data/places.txt) || true
       - if: steps.tiles.outputs.cache-hit != 'true' && matrix.code == 'after'
         uses: actions/cache/save@v4

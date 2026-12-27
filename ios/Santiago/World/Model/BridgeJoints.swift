@@ -488,9 +488,17 @@ nonisolated struct BridgeJoints {
                 return x[1] > 0.2 && x[2] > x[1] + 2 * Self.narrowest && x[3] > x[2] + 0.2
             } ? r : nil
         }
-        let steps = max(2, min(12, Int((simd_distance(left[n], right[n]) / 3).rounded(.up))))
+        let across = right[n] - left[n], long2 = max(0.01, across.x * across.x + across.y * across.y), steps = max(2, min(12, Int((simd_length(across) / 3).rounded(.up))))
+        // (between its own road's corners it goes over the line along the other one's edge; beside them that goes on, up to its own two)
+        var places = (0...steps).map { Double($0) / Double(steps) }, opens = SIMD2(0.0, 1)
+        if let r = road {
+            let ends = [r.left[n], r.right[n]].map { (($0.x - left[n].x) * across.x + ($0.y - left[n].y) * across.y) / long2 }, near = 0.05 / long2.squareRoot()
+            opens = SIMD2(ends[0], ends[1])
+            places = (places.filter { p in ends.allSatisfy { abs(p - $0) > near * 6 } } + [ends[0] - near, ends[0], ends[1], ends[1] + near]).sorted()
+        }
+        let bulges = places.map { p -> Double in p < opens.x ? p / opens.x : p > opens.y ? (p - opens.y) / (1 - opens.y) : (p - opens.x) / (opens.y - opens.x) }
         // Straight from one corner to the other; and where that lies outside of the other one, for its edge bends away there.
-        let own = (0...steps).map { left[n] + (right[n] - left[n]) * (Double($0) / Double(steps)) }, isShort = own.map { Self.inside(SIMD2($0.x, $0.y), others).deep < -0.5 }
+        let own = places.map { left[n] + across * $0 }, isShort = own.map { Self.inside(SIMD2($0.x, $0.y), others).deep < -0.5 }
         /// Along the other one's edge, so many metres inside it. (A ring's bulges out between the two corners.)
         func strip(_ deep: (Int) -> Double) -> [SIMD3<Double>] {
             own.indices.map { k in
@@ -500,8 +508,8 @@ nonisolated struct BridgeJoints {
             }
         }
         // (in the corner of two that bend it goes in further, or that would stay open)
-        let edge = strip { -0.5 * sin(Double($0) / Double(steps) * .pi) }
-        var out = Mouth(from: from, cut: max(l.cut, r.cut), left: left, right: right, edge: edge, lip: strip { isShort[$0] ? 2 * Self.lip : Self.lip })
+        let edge = strip { -0.5 * sin(bulges[$0] * .pi) }
+        var out = Mouth(from: from, cut: max(l.cut, r.cut), left: left, right: right, edge: edge, lip: strip { isShort[$0] ? 2 * Self.lip : places[$0] < opens.x || places[$0] > opens.y ? Self.kerb / 2 : Self.lip })
         if isShort.contains(true) { out.gap = own.indices.map { isShort[$0] ? own[$0] : edge[$0] } }
         out.isOver = wide != nil
         out.road = road

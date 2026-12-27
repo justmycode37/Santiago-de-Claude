@@ -49,3 +49,4 @@ enum LandTests {
 nonisolated extension BridgeFile { static let whole = (try? RepoFiles.data("bridges.bin")).flatMap { BridgeFile($0) } }
 enum RepoFiles { static func data(_ p: String) throws -> Data { try Data(contentsOf: URL(fileURLWithPath: "data/" + (p.split(separator: "/").last ?? ""))) } }
 func clock_gettime_nsec_np(_ c: clockid_t) -> UInt64 { var t = timespec(); clock_gettime(c, &t); return UInt64(t.tv_sec) * 1_000_000_000 + UInt64(t.tv_nsec) }
+nonisolated enum LiveGeo { static func distM(_ a: CLLocationCoordinate2D, _ b: CLLocationCoordinate2D) -> Double { let p = LocalFrame(a).metres(b); return (p.x * p.x + p.y * p.y).squareRoot() } }

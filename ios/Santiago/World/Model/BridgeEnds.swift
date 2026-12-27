@@ -37,6 +37,8 @@ nonisolated extension BridgeMesh {
 
     /// Metres that lies on the deck's own end, and above it: the two only side by side would each be rounded to the mesh's step (2.7 cm), and the end's wall would show between them as a fine line across the road.
     static let laps = 0.3, clears = 0.01
+    /// Metres beside a road from which on that is a pavement, not only the deck's rim.
+    static let paved = 0.9
     /// What runs on the deck goes on a little on the land and fades there into the ground's own picture of it: so one becomes the other without a cut, whichever is a little wider, whiter or further to the side.
     /// - Parameters:
     ///   - fades: false: another deck goes on there; then it is only drawn over what covers it before that
@@ -74,6 +76,15 @@ nonisolated extension BridgeMesh {
         // (on the deck's own end nobody asks for the land)
         let asked = from > 0 ? -begin : 0
         var across = sides.x + sides.y > 4.5 ? [-1.0, 0, 1] : [-1, 1], stops: [Double] = []
+        // (a wide pavement beside the road ends sooner than that, softly from its outer edge on: the ground's picture has none, and its corners would lie on that as a white sheet)
+        let paved = SIMD2(rims.x > Self.paved ? (sides.x - rims.x + 0.3) / sides.x : 1, rims.y > Self.paved ? (sides.y - rims.y + 0.3) / sides.y : 1)
+        across = (across + (paved.x < 1 ? [-paved.x] : []) + (paved.y < 1 ? [paved.y] : [])).sorted()
+        func isThere(_ t: Double, _ s: Double, over: Double) -> Double {
+            let edge = t < 0 ? paved.x : paved.y
+            guard edge < 1, s > 0, abs(t) > edge else { return 1 }
+            // (what is held by a wall over fallen land stays, or one would look in behind that)
+            return 1 - (abs(t) - edge) / (1 - edge) * min(1, s / 3) * min(1, max(0, 1 - (over - 0.1) / 0.3))
+        }
         let known: [[Double?]] = columns.map { c in c.0 < asked ? [] : across.map { ground(spot(c.0, $0).q) } }
         if let wall = front(columns.map(\.0), known, across, asked, wide: sides.x + sides.y, { let a = spot($0, $1); return (a.q, a.x, a.deck) }) { (across, stops) = wall }
         let goal = on(reach), middling = ground(goal.p) ?? at.p.z, goals = across.map { (ground(goal.p + goal.side * ($0 * ($0 < 0 ? sides.x : sides.y))) ?? at.p.z) + 0.05 }
@@ -111,7 +122,8 @@ nonisolated extension BridgeMesh {
                 let left = lined(held.x), right = lined(held.y), line = (left + right) / 2 + (right - left) / 2 * across[c]
                 let share = r.s < s && k > 0 ? columns[k - 1].1 + (there - columns[k - 1].1) * (r.s - columns[k - 1].0) / (s - columns[k - 1].0) : there
                 now.append(corners.count)
-                corners.append(Corner(p: r.p, n: SIMD3(isLined ? 1 - line : 0, 0, 1), tone: tone | Self.laid, beside: r.beside, edge: r.paint, high: isLined ? share : share * line))
+                let much = share * isThere(across[c], r.s, over: r.p.z - r.land)
+                corners.append(Corner(p: r.p, n: SIMD3(isLined ? 1 - line : 0, 0, 1), tone: tone | Self.laid, beside: r.beside, edge: r.paint, high: isLined ? much : much * line))
             }
             if k > 0 { for c in 0..<n - 1 { if let a = last[c], let b = last[c + 1], let d = now[c], let f = now[c + 1], a != d || b != f { quad(a, b, d, f) } } }
             last = now

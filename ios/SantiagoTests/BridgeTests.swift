@@ -1871,8 +1871,8 @@ struct BridgeTests {
         let m = try Self.mesh(try Self.index([through, side])) { _ in 510 }, top = Self.layer(m, .solid)
         var n = 0, far = 0.0
         for t in stride(from: 0, to: top.count, by: 3) {
-            let c = top[t..<t + 3].map { $0 }, b = c.map { Double($0.v.beside) / 100 }, edge = Double(c[0].v.edge) / 100, one = b.map { abs($0) - edge }
-            guard c.allSatisfy({ $0.v.tone == 3 && $0.v.nz > 60 }), one.min()! < -0.05, one.max()! > 0.05 else { continue }
+            let c = top[t..<t + 3].map { $0 }, b = c.map { Double($0.v.beside) / 100 }, edge = Double(c[0].v.edge) / 100, low = b.min()!, high = b.max()!
+            guard c.allSatisfy({ $0.v.tone == 3 && $0.v.nz > 60 }), low < edge - 0.05 && high > edge + 0.05 || low < -edge - 0.05 && high > 0.05 - edge else { continue }
             let u = c[1].p - c[0].p, w = c[2].p - c[0].p, d = u.x * w.y - u.y * w.x
             guard abs(d) > 0.02 else { continue }
             let g = SIMD2((b[1] - b[0]) * w.y - (b[2] - b[0]) * u.y, (b[2] - b[0]) * u.x - (b[1] - b[0]) * w.x) / d, l = simd_length(g)
@@ -1882,6 +1882,19 @@ struct BridgeTests {
         }
         // (up to that one's own line, 2.9 m from its middle)
         #expect(n > 20 && far > -3.5, "\(n), \(far)")
+        // That one's line goes on up to the road's own corner, 7 m from its middle, though the pavement's is further away: nothing lies on it there.
+        let tops = Self.tops(m)
+        if min(left, right) > 5 { for y in stride(from: 8.5, to: 11, by: 0.25) { for side in [-1.0, 1] { #expect(tops(-2.9, y * side).count == 1, "the line is covered at \(y * side)") } } }
+    }
+
+    /// Behind its end a wide pavement fades from its outer edge on, within 3 m, and the road beside it goes on: the ground's picture has no pavement there. One held by a wall over fallen land stays.
+    @Test func aPavementEndsSoonerThanItsRoad() throws {
+        var p = Piece(way: 3, width: 6, line: [SIMD3(-60, 0, 540), SIMD3(60, 0, 540)])
+        p.margins = SIMD2(6, 0.4)
+        let laid = Self.layer(try Self.mesh(try Self.index([p]), Self.valley), .laid).filter { $0.v.tone == 3 + BridgeMesh.laid && $0.p.x > 62.9 && $0.p.x < 63.1 }
+        // (the pavement is on the north side, to 9 m; the rim on the other to 3.4 m)
+        #expect(laid.contains { $0.p.y > 8.8 } && laid.filter { $0.p.y > 8.8 }.allSatisfy { $0.v.high == 0 }, "it is still there at its outer edge")
+        #expect(laid.filter { $0.p.y < 3.4 }.allSatisfy { $0.v.high > 95 } && laid.contains { $0.p.y < -3.3 }, "the road ends with it")
     }
 
     /// Nobody falls off a deck onto another one's slab that lies beside it: no parapet stands between the two, also where the road on that one is further away.

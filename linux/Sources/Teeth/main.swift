@@ -13,8 +13,8 @@ nonisolated func look(_ i: BridgeIndex, _ key: TileKey, _ low: Double) -> Found 
         for t in stride(from: 0, to: m.part(.solid).upperBound, by: 3) {
             let v = (0..<3).map { m.vertices[Int(m.indices[t + $0])] }
             guard v.allSatisfy({ $0.nz > 60 && $0.tone >= 2 && $0.tone <= 4 }) else { continue }
-            let b = v.map { Double($0.beside) / 100 }, edge = Double(v[0].edge) / 100, over = b.map { abs($0) - edge }
-            guard over.min()! < 0, over.max()! > 0 else { continue }
+            let b = v.map { Double($0.beside) / 100 }, edge = Double(v[0].edge) / 100, least = b.min()!, most = b.max()!
+            guard least < edge && most > edge || least < -edge && most > -edge else { continue }
             let p = v.map { SIMD2(Double($0.x) * m.step, Double($0.y) * m.step) }, u = p[1] - p[0], w = p[2] - p[0], d = u.x * w.y - u.y * w.x
             guard abs(d) > 0.05 else { continue }
             let g = simd_length(SIMD2((b[1] - b[0]) * w.y - (b[2] - b[0]) * u.y, (b[2] - b[0]) * u.x - (b[1] - b[0]) * w.x) / d)
