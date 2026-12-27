@@ -35,7 +35,7 @@ nonisolated struct LandCut: Sendable {
         let from: SIMD2<Double>, to: SIMD2<Double>, out: SIMD2<Double>
         /// Metres behind the face the step stands; and metres before `to` from which on the land comes back to where it was, since the wall ends in the slope there.
         let inside: Double, fades: Double
-        /// How high the wall is at its two ends, metres above the sea, if earth is to lie against its back: the step reaches as far behind it as before it, and that stood as a ditch between the wall and what it holds.
+        /// How high the wall is at its two ends, metres above the sea, if earth is to lie against its back: the step reaches as far behind it as before it, and that stood as a ditch between the wall and what it holds. (Of a gallery's edge: more than its floor.)
         let top: SIMD2<Double>?
     }
 
@@ -90,7 +90,7 @@ nonisolated struct LandCut: Sendable {
 
     /// Whether none of these goes in right behind the wall this is the foot of.
     func isFree(of ways: [LandCut]) -> Bool {
-        guard let foot, foot.top != nil else { return true }
+        guard let foot, foot.top != nil, foot.inside >= 0 else { return true }
         let near = ways.filter { $0.rect.meets(rect) }, n = max(2, Int(simd_distance(foot.from, foot.to) / metre))
         return near.isEmpty || !(0...n).contains { i in
             let p = foot.from + (foot.to - foot.from) * (Double(i) / Double(n))
@@ -436,7 +436,7 @@ private nonisolated struct Cutter {
         // (first all are asked for, then all are changed: none is asked for where another has been)
         let new: [(i: Int, height: Double, lean: SIMD2<Double>)] = some.compactMap { i in
             let p = corners[i].at, out = isBehind ? -out : out, more = LandCut.far - simd_dot(p - a, out), along = simd_dot(p - a, way), step = LandCut.far - more + head
-            let share = foot.fades > 0 ? max(0, min(1, (long - along) / foot.fades)) : foot.inside < 0 && step < LandCut.ramp - Self.same ? step / LandCut.ramp : 1
+            let share = foot.fades > 0 ? max(0, min(1, (long - along) / foot.fades)) : foot.inside < 0 && !isBehind && step < LandCut.ramp - Self.same ? step / LandCut.ramp : 1
             let edge = edges(p)
             var q = p + out * more
             if edge != 0 {

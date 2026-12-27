@@ -88,10 +88,11 @@ nonisolated extension TunnelIndex {
         }
     }
     /// Beside a gallery's open edge the land goes down to what lies below it, often by many metres, and the edge of that was as uneven as swisstopo's step is, up to 1.7 m outside of the pillars: a ragged strip of ground. A wall holds the way there: the land beside it is
-    /// as low as a little further out (`LandCut.Foot`), and steps up to the floor along the gallery's edge.
+    /// as low as a little further out (`LandCut.Foot`), and steps up to the floor along the gallery's edge; and up to there it is as high as further in.
     private func ledges(_ r: TunnelFile.Roof) -> [LandCut] {
         let all = Array(file.corners[r.corners]), frame = LocalFrame(r.place), least = r.sea + all.map(\.floor).min()! - 100
         var out: [LandCut] = []
+        func top(_ i: Int) -> Double { r.sea + all[i].floor + 0.5 }
         for (isOpen, line, other) in [(r.isOpenLeft, all.map(\.left), all.map(\.right)), (r.isOpenRight, all.map(\.right), all.map(\.left))] where isOpen {
             // In straight pieces.
             var ends = [0]
@@ -109,7 +110,7 @@ nonisolated extension TunnelIndex {
                     return turn > 0 ? way * (LandCut.far * min(0.5, turn / (1 + max(0, simd_dot(next, way))))) : .zero
                 }
                 let a = line[i] - (k > 0 ? more(ways[k - 1], false) : .zero), b = line[j] + (k + 1 < ways.count ? more(ways[k + 1], true) : .zero)
-                if let c = LandCut(foot: a, b, out: away, inside: -LandCut.ramp, fades: 0, least: least, frame, from: a, slope: .zero) { out.append(c) }
+                if let c = LandCut(foot: a, b, out: away, inside: -LandCut.ramp, fades: 0, top: SIMD2(top(i), top(j)), least: least, frame, from: a, slope: .zero) { out.append(c) }
             }
         }
         return out
