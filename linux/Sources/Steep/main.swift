@@ -68,6 +68,7 @@ nonisolated func look(_ index: BridgeIndex, _ land: Land, _ meets: [SIMD2<Int32>
             last.append((s, up))
             if f.isRoad, s > 0.3, let r = index.on(.roads, at: frame.place(q), toward: -at.d) {
                 let h = index.height(r, at: frame.place(q)) { c in land.at(LocalFrame.x(c.longitude), LocalFrame.y(c.latitude)) ?? low }
+                if p.id == 0xb5c8ac86 || p.id == 0x87f7b602 { print(String(format: "LOOK %08x s %.2f z %.2f drawn %.2f driven %.2f piece %08x height %.2f gap %.2f toLand %.2f end %d length %.2f land %.2f", p.id, s, at.p.z, t, h, file.pieces[r.piece].id, r.height, index.gap(r) { c in land.at(LocalFrame.x(c.longitude), LocalFrame.y(c.latitude)) ?? low }, r.toLand, r.end, r.length, land.at(LocalFrame.x(frame.place(q).longitude), LocalFrame.y(frame.place(q).latitude)) ?? low)) }
                 if abs(h - t) > f.apart, abs(h - t) < 3 { (f.apart, f.apartAt) = (abs(h - t), s) }
             }
         }
