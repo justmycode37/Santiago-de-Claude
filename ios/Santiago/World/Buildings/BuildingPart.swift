@@ -129,6 +129,9 @@ final class BuildingPart: WorldPart {
         return needs > reserve || needs < reserve - 20 || world.vehicleCalls == 0 ? needs : reserve
     }
 
+    /// For films made frame by frame: all houses there are stand from the first frame to the last, however many, and get coarser much further off. None may come while it runs.
+    var isFilm = false { didSet { if isFilm { store.limit = 1 << 30 } } }
+
     private func choose(_ frame: WorldFrame, _ world: WorldContext) {
         let now = frame.time
         chosen = (frame.eye, frame.look, SIMD2(frame.anchor.x, frame.anchor.y), now)
@@ -146,10 +149,10 @@ final class BuildingPart: WorldPart {
             if c.away <= reach { near.append(c.away) }
             if !c.fade.isGone(now) { seen.append((c.away, c.triangles)) }
         }
-        crowd = BuildingDetail.within(near, most: max(80, world.quality.calls - world.calls - reserve), now: crowd)
+        crowd = isFilm ? .infinity : BuildingDetail.within(near, most: max(80, world.quality.calls - world.calls - reserve), now: crowd)
         // (the land and the landmarks are counted by now; the trees come after)
         let most = max(100_000, min(Budget.triangles.buildings, Budget.triangles.all - Budget.triangles.trees - world.triangles))
-        tight = BuildingDetail.tight(seen, focal: frame.focal, most: most, now: tight)
+        tight = isFilm ? 2.5 : BuildingDetail.tight(seen, focal: frame.focal, most: most, now: tight)
         for c in store.cells.values {
             let stands = c.fade.level != nil
             // (what is there stays a little longer than what is not there comes)

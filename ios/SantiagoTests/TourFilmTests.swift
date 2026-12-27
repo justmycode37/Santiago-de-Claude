@@ -32,10 +32,12 @@ struct TourFilmTests {
         var lens: [[Double]]
         /// Where the sun stands: compass direction and height, degrees; what of the world it throws shadows in: a square round `[along, right, up]`, so many metres wide; how dark they are.
         var sun: [Double]?, lit: [Double]?, shade: Double?
-        /// Where no trees are drawn: `[along, right, metres round it]`.
+        /// Where no trees are drawn: `[along, right, metres round it]`, four at most.
         var bare: [[Double]]?
         /// Where no houses are drawn, which would stand before all else: `[along from, to, right from, to]`.
         var gone: [[Double]]?
+        /// A square without its dents: `[along from, to, right from, to]`, with `sea` only.
+        var level: [Double]?
         /// Metres round the camera, wherever it comes along, without trees; 60 if it is not said.
         var clear: Double?
         /// How much of `forward` there is (`WorldUniforms`).
@@ -99,11 +101,16 @@ struct TourFilmTests {
         #endif
     }
 
+    /// So many GB of the disk stay free (`TOUR_FILM_ROOM`): below that no picture more is drawn.
+    private static var room: Int { environment["TOUR_FILM_ROOM"].flatMap { Int($0) } ?? 14 }
     /// Gigabytes free on the disk.
     private static var free: Int { ((try? FileManager.default.attributesOfFileSystem(forPath: NSHomeDirectory())[.systemFreeSize] as? Int) ?? 0) >> 30 }
 
+    /// The landmarks a walk leaves out.
+    private static func gone(_ walk: FilmWalk?) -> Set<String> { Set(walk.map { [$0.station + ".slm"] + ($0.without ?? []) } ?? []) }
+
     /// The world with its vehicles, looked at from one place: there are two, the camera's and the sun's.
-    @MainActor private struct Side { var picture: WorldPicture, land: LandPart, traffic: TrafficPart, trees: TreePart, stations: StationPart, set: FilmSetPart }
+    @MainActor private struct Side { var picture: WorldPicture, land: LandPart, traffic: TrafficPart, trees: TreePart, stations: StationPart, set: FilmSetPart, level: FilmLevel }
 
     @Test @MainActor func film() async throws {
         guard let path = Self.environment["TOUR_FILM"], let folder = Self.environment["TOUR_FILM_OUT"] else { return }
@@ -120,8 +127,9 @@ struct TourFilmTests {
         let stations = try StationFile(Data(contentsOf: resources.appending(path: "Stations/stations.bin"))), stops = try? StationFile(Data(contentsOf: resources.appending(path: "Stations/stops.bin")))
         var feeds: [TileFeed] = []
         let walked = plan.shots.first { $0.walk != nil }
-        let without = walked?.walk.map { $0.station + ".slm" }, isAlone = walked == nil || plan.shots.allSatisfy { $0.walk != nil }
-        #expect(isAlone, "a walk is filmed by itself")
+        let without = Self.gone(walked?.walk)
+        // (nothing is drawn otherwise: the other shots would have the station cut open, and count as finished)
+        try #require(plan.shots.allSatisfy { ($0.walk != nil) == (walked != nil) && $0.walk?.station == walked?.walk?.station && Self.gone($0.walk) == without }, "a walk is filmed by itself")
         func side(_ size: CGSize, _ scale: Int, room: Int) async -> Side? {
             let feed = TileFeed(folder: URL.cachesDirectory.appending(path: "santiago-tour-film/world"))
             feeds.append(feed)
@@ -133,7 +141,7 @@ struct TourFilmTests {
             traffic.isFilm = true
             let trees = TreePart()
             trees.isFilm = true
-            let land = LandPart(pictures: room), large = StationPart(file: { stations }), set = FilmSetPart()
+            let land = LandPart(pictures: room, shader: FilmLevel.source), level = FilmLevel(land), large = StationPart(file: { stations }), set = FilmSetPart()
             large.isFilm = true
             if let s = walked, let w = s.walk { large.cut = FilmWalk.clears(w.clear, axis: FilmAxis(toward: s.toward), origin: LocalFrame(CLLocationCoordinate2D(latitude: s.at[0], longitude: s.at[1]))) }
             // (all of the land at its finest needs more memory than a phone may give)
@@ -141,18 +149,20 @@ struct TourFilmTests {
             return await WorldPicture(size: size, scale: scale, feed: feed) {
                 $0.gpu.arena.limit = 2 << 30
                 $0.add(land)
-                $0.add(LandmarkPart { name in name == without ? nil : try? Data(contentsOf: resources.appending(path: "Landmarks/\(name)")) })
+                $0.add(LandmarkPart(files: { name in without.contains(name) ? nil : try? Data(contentsOf: resources.appending(path: "Landmarks/\(name)")) }, shader: FilmLandmarks.source))
                 let bridges = BridgePart(file: { (try? Data(contentsOf: data.appending(path: "bridges.bin"))).flatMap { BridgeFile($0) } })
                 bridges.isFilm = true
                 $0.add(bridges)
                 $0.add(CablewayPart())
                 $0.add(large)
                 if let stops { $0.add(StationPart(file: { stops }, apart: { [] }, onLand: true)) }
-                $0.add(BuildingPart(shader: FilmHouses.source))
+                let houses = BuildingPart(shader: FilmHouses.source)
+                houses.isFilm = true
+                $0.add(houses)
                 $0.add(set)
                 $0.add(trees)
                 $0.add(traffic)
-            }.map { Side(picture: $0, land: land, traffic: traffic, trees: trees, stations: large, set: set) }
+            }.map { Side(picture: $0, land: land, traffic: traffic, trees: trees, stations: large, set: set, level: level) }
         }
         // (a little wider than the film: a lake at its side mirrors what stands beside it, and the soft shade there comes from things beside it, too)
         let aside = ((plan.width ?? 880) * 0.036).rounded(), size = CGSize(width: (plan.width ?? 880) + 2 * aside, height: plan.height ?? 1912), scale = plan.scale ?? 3, down = plan.down ?? 2, across = plan.sun ?? 4096
@@ -170,11 +180,12 @@ struct TourFilmTests {
             look.sun = SIMD3<Float>(toSun)
             // (the sun sees all where it is: moved towards it, as it is towards the camera, a train would stand in its own shade)
             for (i, s) in sides.enumerated() { (s.picture.renderer.context.look, s.picture.renderer.plane, s.picture.renderer.forward) = (look, way.sea(0), i == 0 ? Float(shot.forward ?? 0.25) : 0) }
-            for s in sides { (s.picture.renderer.sink, s.picture.renderer.bareCliffs) = (Float(shot.sink ?? 0), Float(shot.bareCliffs ?? 0)); s.set.build(shot.set, on: way) }
+            for s in sides { (s.picture.renderer.sink, s.picture.renderer.bareCliffs) = (Float(shot.sink ?? 0), Float(shot.bareCliffs ?? 0)); s.set.build(shot.set, on: way); s.level.set(shot.level, axis: FilmAxis(toward: shot.toward), frame: way.zero) }
             if let c = shot.clock { for s in sides { s.stations.clock = (c[0], c[1]) } }
             for s in sides { s.stations.hasWires = shot.wires ?? true }
             // (and none close to the camera: there they stand before all else, and one sees the steps in their shade)
             let clear = shot.sea == nil ? shot.eye.map { [$0[1], $0[2], shot.clear ?? 60] } : []
+            if let n = shot.bare?.count, n > 4 { print("TROUBLE \(shot.name) keeps \(n) places clear of trees, only the first four count") }
             for s in sides { s.trees.bare = ((shot.bare ?? []) + clear).map { (way.place($0[0], right: $0[1], up: 0).at, $0[2]) } }
             let trains = (shot.trains ?? []).compactMap { t -> (Train, FilmTrack, VehicleMake)? in
                 guard let make = fleet.make(t.formation) else { print("NO FORMATION \(t.formation)"); return nil }
@@ -295,7 +306,7 @@ struct TourFilmTests {
                     if i == 0 { try writer.still(b.pixels, to: "\(folder)/\(shot.name)\(end).png") }
                     try await writer.add(b.pixels, i)
                     if i % 60 == 59 {
-                        guard Self.free >= 14 else { print("TROUBLE less than 14 GB free: stopped"); throw NoRoom() }
+                        guard Self.free >= Self.room else { print("TROUBLE less than \(Self.room) GB free: stopped"); throw NoRoom() }
                         print("FILM \(Date.now.formatted(date: .omitted, time: .standard)) \(shot.name)\(end) \(i + 1) of \(count)")
                     }
                 }

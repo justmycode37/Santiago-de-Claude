@@ -156,3 +156,22 @@ enum FilmHouses {
         return s
     }()
 }
+
+/// The landmarks' own shader at night: light behind their windows and doors, and lamps on the square before them that shine up their walls. For the film alone.
+enum FilmLandmarks {
+    static let source: String = {
+        let end = "float edge = pow(1 - saturate(dot(n, -view)), 4.0);"
+        precondition(LandmarkShader.source.components(separatedBy: end).count == 2, "the landmarks' shader has changed")
+        let gloss = "o.gloss = m.gloss;"
+        precondition(LandmarkShader.source.components(separatedBy: gloss).count == 2, "the landmarks' shader has changed")
+        // (32 is what lies in the dark behind an open door or arch: `landmarks.json`)
+        return LandmarkShader.source.replacingOccurrences(of: gloss, with: "o.gloss = c.material == 32 ? 0.6 : m.gloss;").replacingOccurrences(of: end, with: """
+        if (w.dark > 0 && !in.bridge) {
+            float low = exp(-max(0.0, in.height) / 14);
+            if (in.gloss > 0.5 && in.height < 24 && abs(n.z) < 0.5) c = float3(0.93, 0.80, 0.56) * (0.46 + 0.42 * low);
+            else c += float3(0.15, 0.128, 0.092) * exp(-max(0.0, in.height) / 20) * in.open * (1 - isRoof);
+        }
+
+        """ + end)
+    }()
+}
