@@ -1153,6 +1153,21 @@ struct TunnelTests {
         }
     }
 
+    /// A path along a cliff: from its edge on the land has the light it had, and is no more of a wall than it was. With the path's light at the edge pale teeth hung into the rock.
+    @Test func theCliffBesideAPathKeepsItsLight() throws {
+        let place = CLLocationCoordinate2D(latitude: 46.8004, longitude: 8.2006)
+        func index(_ lat: Double) throws -> TunnelIndex { TunnelIndex(try #require(TunnelFile(try Self.file([Front(lat: lat, lon: place.longitude, side: 9, wings: [])])))) }
+        let was = { (p: SIMD2<Double>) -> Double in let edge = 1.2 + 0.5 * sin(p.y * 2.3); return p.x > edge ? max(-14, (edge - p.x) * 5) : max(0, min(12, (p.y + 0.5) * 9)) }
+        let now = try spots(try index(place.latitude), round: place, was), before = try spots(try index(47.2), round: place, was)
+        var (pale, asked) = ([String](), 0)
+        for y in stride(from: -2.6, through: -0.8, by: 0.09) { for x in stride(from: 0.8, through: 5, by: 0.08) {
+            guard let a = now(x, y), let b = before(x, y), b.height < 699, b.height > 688, abs(a.height - b.height) < 0.03 else { continue }
+            asked += 1
+            if simd_length(a.lean) < simd_length(b.lean) - 0.1 || a.wall > b.wall + 0.3 { pale.append(String(format: "%.2f for %.2f, %.1f for %.1f at %.2f, %.2f", simd_length(a.lean), simd_length(b.lean), a.wall, b.wall, x, y)) }
+        } }
+        #expect(pale.isEmpty && asked > 200, "\(pale.count) of \(asked): \(pale.prefix(6))")
+    }
+
     /// The land before a wall that lies as it did gets no other light from a bank further away: that is steep, and what is as light as that shows no picture of the ground (a patch on the way beside Langstrasse's).
     @Test func theGroundByAWallTakesNoBanksLight() throws {
         let place = CLLocationCoordinate2D(latitude: 46.8004, longitude: 8.2006)
