@@ -256,14 +256,15 @@ import Testing
         /// - Parameters:
         ///   - at: the smallest one round a place, instead of the one of that name
         ///   - land: how high the ground is, instead of a little under its level
+        ///   - width: of the picture, points
         ///   - off: how far off the land may be at a place
-        init(_ name: String = "", at: CLLocationCoordinate2D? = nil, land: Double? = nil, off: ((CLLocationCoordinate2D) -> Double)? = nil) async throws {
+        init(_ name: String = "", at: CLLocationCoordinate2D? = nil, land: Double? = nil, width: CGFloat = 402, off: ((CLLocationCoordinate2D) -> Double)? = nil) async throws {
             let file = try StationFile(Data(contentsOf: RepoFiles.root.appendingPathComponent("ios/Santiago/Resources/Stations/stations.bin")))
             let round = at.map { at in file.rows.indices.filter { LiveGeo.distM(file.rows[$0].place, at) < file.rows[$0].reach }.min { file.rows[$0].reach < file.rows[$1].reach } }
             let i = try #require(try round ?? file.rows.indices.first { try file.plan($0).name == name }), row = file.rows[i]
             (self.row, plan, part) = (row, try file.plan(i), StationPart(file: { file }))
             mesh = WorldStationMesh(plan, reach: Float(row.reach))
-            let made = await WorldPicture(feed: TileFeed(folder: FileManager.default.temporaryDirectory.appending(path: "no-world"))) { [part, traffic] in
+            let made = await WorldPicture(size: CGSize(width: width, height: 874), feed: TileFeed(folder: FileManager.default.temporaryDirectory.appending(path: "no-world"))) { [part, traffic] in
                 // (at a place the grid's post stands out of the picture; the stations' own tests keep the fields they were measured on: each has another colour)
                 let ground = GridPart(at == nil ? row.place : row.frame.place(SIMD2(0, -900)), height: land ?? row.level - 3)
                 ground.isOff = off
@@ -363,16 +364,19 @@ import Testing
         return best.map { ((file.rows[$0.0].place, file.rows[$0.1].place), $0.2) }
     }
 
-    /// Stations beside each other both have the track between them, and each counts as nearer by as much as the land may be off at its own place: a car there does by the larger of both.
+    /// Stations beside each other both have the track between them, and each counts as nearer by as much as the land may be off at its own place, if that is in the picture: a car there does by the larger of both.
     @MainActor @Test(arguments: [true, false]) func whereTwoStationsHaveATrackItIsAllThere(isSecond: Bool) async throws {
         let file = try StationFile(Data(contentsOf: RepoFiles.root.appendingPathComponent("ios/Santiago/Resources/Stations/stations.bin")))
         let found = try #require(try Self.twice(file)), isOff = isSecond ? found.stations.1 : found.stations.0
-        // (nothing is off where the camera looks: the world waits for the land there)
-        let s = try await Station(at: found.places[0].middle, land: found.places.map(\.height).min()! - 8) { LiveGeo.distM($0, isOff) < 5 ? 3 : 0 }, frame = s.row.frame
+        // (nothing is off where the camera looks: the world waits for the land there. The picture is so wide that the middles of both stations are in it)
+        func isRough(_ p: CLLocationCoordinate2D) -> Double { LiveGeo.distM(p, isOff) < 5 ? 3 : 0 }
+        let ground = found.places.map(\.height).min()! - 8, s = try await Station(at: found.places[0].middle, land: ground, width: 2200, off: isRough), frame = s.row.frame
         var reds: [Double] = []
         for (n, place) in found.places.prefix(3).enumerated() {
             #expect(await s.picture.rest(s.picture.camera(place.middle.latitude, place.middle.longitude, 18.5, 60)) { s.part.drawn.count { $0.height(at: place.middle) != nil } == 2 && s.part.numbers.coming == 0 })
             let (ra, rb, r) = (try #require(s.part.rail(at: place.rear)), try #require(s.part.rail(at: place.front)), try #require(s.part.rail(at: place.middle))), middle = frame.metres(place.middle)
+            let seen = try #require(s.picture.renderer.frame.flatMap { f in f.point(f.metres(isOff, height: place.height)) })
+            #expect(seen.x > 0 && seen.x < 2200 && seen.y > 0 && seen.y < 874, "the rough land is in the picture: \(seen)")
             #expect(r.before > 3.5, "1.3 times the 3 metres")
             let p = frame.metres(place.rear) - middle, q = frame.metres(place.front) - middle, right = SIMD2(q.y - p.y, p.x - q.x) / simd_distance(p, q)
             let coach = Traffic.Coach(rear: SIMD3(Float(p.x), Float(p.y), Float(ra.height)), width: 2.2, front: SIMD3(Float(q.x), Float(q.y), Float(rb.height)), height: 3.4, colour: Traffic.colour(0xE3000F, 1), before: max(ra.before, rb.before))
@@ -382,6 +386,10 @@ import Testing
             reds.append(c.x - max(c.y, c.z))
         }
         #expect(reds.count == 3 && reds.min()! > 0.35, "\(reds)")
+        // On a phone the same place is far outside the picture. There the land stays rough for good, and that says nothing about the track one looks at.
+        let phone = try await Station(at: found.places[0].middle, land: ground, off: isRough), place = found.places[0].middle, camera = phone.picture.camera(place.latitude, place.longitude, 18.5, 60)
+        #expect(await phone.picture.rest(camera) { phone.part.drawn.count { $0.height(at: place) != nil } == 2 && phone.part.numbers.coming == 0 })
+        #expect(phone.part.rail(at: place)?.before == Float(StationPart.before))
     }
 
     /// A platform's roof is a sheet through which a quarter of what is under it is seen: a train there is as pale as behind a wall.

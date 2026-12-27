@@ -27,15 +27,29 @@ mv ios/SantiagoTests/SeenTests.swift /tmp/v/SeenTests.keep; mv ios/SantiagoTests
 mkdir -p /tmp/v/clean; rm -rf /tmp/v/clean/ios; cp -R ios /tmp/v/clean/ios
 log() { grep -a "Test run\|recorded\|error:\|^BESIDE\|^TIGHT" "$1" | sort -u | tr '\n' ' ' | cut -c1-1500; }
 raw() { echo "$S/santiago-logic-$(cd "$1" && pwd | shasum | cut -c1-8)/test.log"; }
+# the flat map's leap, over and over: a copy of the tests' file writes down what it sees
+leaps() { # name tree
+  python3 .github/live/leap.py "/tmp/v/$1/ios/SantiagoTests/FlatSightTests.swift"
+  (cd /tmp/v/$1 && ios/scripts/test-logic.sh --filter aLeapIsNotBareForLong > /tmp/v/$1.first 2>&1); local w; w=$(path /tmp/v/$1/ios); cp "$w/test.log" /tmp/v/$1.leaps
+  for i in 1 2 3 4 5 6 7 8 9; do (cd "$w" && SANTIAGO_RESOURCES=/tmp/v/$1/ios/Santiago/Resources/Data swift test --skip-build --filter aLeapIsNotBareForLong >> /tmp/v/$1.leaps 2>&1); done
+  grep -a "LEAP\|recorded\|error:\|NOT TESTED" /tmp/v/$1.leaps > "$OUT/$N-leap-$1.txt"; say "leap, $1: $(grep -ac 'LEAP good' /tmp/v/$1.leaps) good, $(grep -ac 'LEAP BAD' /tmp/v/$1.leaps) bad"
+}
 (
-  new='whatWasAskedForBesideThePictureStays|theLandOfAStopIsGoneThroughOnce'
-  ios/scripts/test-logic.sh --filter "$new|LandAroundTests|WorldRestTests|aStopIsThereWherever|housesOnLandThatStaysCoarse|coarseLandBesideThePicture" > "$OUT/$N-green.txt" 2>&1; say "with the cures: $(log "$OUT/$N-green.txt") $(log "$(raw ios)")"
-  cp .github/live/LandAround.old ios/Santiago/World/Model/LandAround.swift; sed -i '' 's/else { early\[i\] = land.news; continue }/else { continue }/' ios/Santiago/World/Stations/StationPart.swift
+  # as #614 is and as native-ios-dev is
+  rm -rf /tmp/v/flat; mkdir -p /tmp/v/flat; for i in 1 2 3 4 5 6; do git fetch -q --depth 1 origin "$(cat .github/live/base)" && break; sleep 3; done; git archive "$(cat .github/live/base)" ios | tar -x -C /tmp/v/flat; leaps flat
+  rm -rf /tmp/v/leap; mkdir -p /tmp/v/leap; cp -R /tmp/v/clean/ios /tmp/v/leap/ios; leaps leap
+) & flat=$!
+ios/scripts/test-logic.sh --filter 'FlatSightTests|TrafficTests|StationTests|LandTests|LandAroundTests|WorldLoadTests|WorldRestTests' > "$OUT/$N-green.txt" 2>&1; say "with the cures: $(log "$OUT/$N-green.txt") $(log "$(raw ios)")"
+(
+  A=ios/Santiago/World/Model/LandAround.swift; P=ios/Santiago/World/Stations/StationPart.swift; new='whatWasAskedForBesideThePictureStays|theLandOfAStopIsGoneThroughOnce|whereTwoStationsHaveATrack'
+  cp .github/live/LandAround.old $A; sed -i '' 's/else { early\[i\] = land.news; continue }/else { continue }/; s/isSeen ? off(r.place) : 0/0/' $P
   ios/scripts/test-logic.sh --filter "$new" > "$OUT/$N-red.txt" 2>&1; say "as it was: $(log "$OUT/$N-red.txt")"
-  # a store that is full, as it was
-  cp /tmp/v/TightTests.keep ios/SantiagoTests/TightTests.swift; ios/scripts/test-logic.sh --filter TightTests > "$OUT/$N-tight.txt" 2>&1; say "full, dc44d2e74: $(log "$(raw ios)")"
-  cp /tmp/v/clean/ios/Santiago/World/Model/LandAround.swift ios/Santiago/World/Model/LandAround.swift; ios/scripts/test-logic.sh --filter TightTests > "$OUT/$N-tight.txt" 2>&1; say "full, cured: $(log "$(raw ios)")"
+  # a store that is full, as it was; and a station by its own middle always, as in version 15
+  cp /tmp/v/clean/$P $P; sed -i '' 's/isSeen ? off(r.place) : 0/off(r.place)/' $P
+  cp /tmp/v/TightTests.keep ios/SantiagoTests/TightTests.swift; ios/scripts/test-logic.sh --filter 'TightTests|whereTwoStationsHaveATrack' > "$OUT/$N-tight.txt" 2>&1; say "full, dc44d2e74, and a station by its middle: $(log "$(raw ios)")"
+  cp /tmp/v/clean/$A $A; cp /tmp/v/clean/$P $P; ios/scripts/test-logic.sh --filter TightTests > "$OUT/$N-tight.txt" 2>&1; say "full, cured: $(log "$(raw ios)")"
 ) & tests=$!
+wait $flat
 get() { rm -rf "/tmp/v/$1"; mkdir -p "/tmp/v/$1"; if [ "$2" = here ]; then cp -R /tmp/v/clean/ios "/tmp/v/$1/ios"; else for i in 1 2 3 4 5 6; do git fetch -q --depth 1 origin "$2" && break; sleep 3; done; git archive "$2" ios | tar -x -C "/tmp/v/$1"; fi; }
 few() { (cd "/tmp/v/$1/ios/SantiagoTests" && ls *.swift | grep -vE '^(WorldPicture|RepoFiles|SeenTests)\.swift$' | xargs rm); cp /tmp/v/SeenTests.keep "/tmp/v/$1/ios/SantiagoTests/SeenTests.swift"
   sed -i '' 's/^    @ObservationIgnored private var refusals = 0$/&\

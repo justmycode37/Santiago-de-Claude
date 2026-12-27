@@ -172,7 +172,7 @@ final class StationPart: WorldPart, WorldRails {
             }
             // (what stands on the square is seen also where no platform is)
             guard isSeen || sees(frame, s, s.mesh.aside) else { continue }
-            if let r = file?.rows[s.row] { s.before = Float(min(5, max(Self.before, 1.3 * (world.ground?.off(at: Self.nearest(r, to: frame.middle)) ?? 4)))) }
+            if let r = file?.rows[s.row] { s.before = before(s, r, frame, world) }
             let k = min(1.5, frame.focal / StationDetail.focal), comes = Float(min(1, (now - s.began) / StationFade.takes))
             let detail = comes * Float(min(1, max(0, (300 * k - s.away) / (60 * k)))), tails = isSeen ? comes * Float(min(1, max(0, (1150 * k - s.away) / (200 * k)))) : 0
             if tails > 0 || !s.mesh.panes.isEmpty { near.append((s, detail, tails)); triangles += ((tails > 0 ? s.mesh.tails.count : 0) + (world.vehicles > 0 ? 2 : 1) * s.mesh.panes.count + (detail > 0 ? s.mesh.wells.count + s.mesh.letters.count + s.mesh.glass.count + s.mesh.wires.count : 0)) / 3 }
@@ -185,6 +185,15 @@ final class StationPart: WorldPart, WorldRails {
     }
 
     private(set) var triangles = 0
+
+    /// How much higher than it is a station counts: more where the land is still rough. That goes by what is seen of it: by its place nearest to the picture's middle, and by its own middle, which stands for the rest of it, where that is in the picture.
+    /// (Beside the picture the land stays rough for good, `LandAround`: by a middle out there a station would show through the houses in front of it for as long as one looks.)
+    private func before(_ s: Standing, _ r: StationFile.Row, _ frame: WorldFrame, _ world: WorldContext) -> Float {
+        func off(_ p: CLLocationCoordinate2D) -> Double { world.ground?.off(at: p) ?? 4 }
+        let isSeen = frame.point(frame.metres(r.place, height: s.level)).map { $0.x >= 0 && $0.y >= 0 && $0.x <= frame.size.width && $0.y <= frame.size.height } ?? false
+        let most = max(off(Self.nearest(r, to: frame.middle)), isSeen ? off(r.place) : 0)
+        return Float(min(5, max(Self.before, 1.3 * most)))
+    }
 
     private func box(_ f: WorldFrame, _ s: Standing, _ low: SIMD3<Float>, _ high: SIMD3<Float>) -> (low: SIMD3<Double>, high: SIMD3<Double>) {
         let c = SIMD2(s.frame.x - f.anchor.x, f.anchor.y - s.frame.y) / f.anchor.metre
