@@ -166,6 +166,8 @@ enum WorldScenes {
     private static func level(_ app: AppModel, _ at: String, _ style: MapStyleChoice = .standard) async {
         let words = at.split(separator: ",").dropFirst(5).map(String.init)
         guard let key = words.first else { return }
+        // (looked at straight from above: as the flat map has it)
+        if camera(at).pitch == 0 { app.settings.settings.map3d = false }
         await show(app, at, style)
         // (by the button's own way: what it does is seen, and the signs of the level are there)
         let levels = app.map.levels, began = CACurrentMediaTime()

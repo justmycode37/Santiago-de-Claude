@@ -235,14 +235,16 @@ final class LevelsMapLayer: MapLayer {
         let f = s.mesh.floors[floor], up = s.sea + f.z
         // (an island has one sign from afar, and one at each edge from near)
         let paired = Set(s.signs.lazy.filter { $0.floor == floor && $0.kind == .island }.flatMap { $0.text.split(separator: "/").map(String.init) })
+        // (a board that says "41/42" says 41 and 42)
+        let said = boards.union(boards.flatMap { $0.split(separator: "/").map(String.init) })
         var out: [MapMarker] = []
-        for (n, sign) in s.signs.enumerated() where sign.floor == floor && !((sign.kind == .platform || sign.kind == .island) && boards.contains(sign.text)) {
+        for (n, sign) in s.signs.enumerated() where sign.floor == floor && !((sign.kind == .platform || sign.kind == .island) && said.contains(sign.text)) {
             var m = MapMarker(id: "level\(n)", coordinate: sign.place, icon: .nothing)
             m.height = up + 0.3
             m.band = .places
             func says(_ size: CGFloat, _ weight: UIFont.Weight, importance: Double, from zoom: Double, sides: [MapNameStyle.Side] = [.below, .above]) {
                 m.name = sign.text
-                m.nameStyle = MapNameStyle(size: size, weight: weight, maxWidth: 120, lines: 2, sides: sides)
+                m.nameStyle = MapNameStyle(size: size, weight: weight, maxWidth: 150, lines: 2, sides: sides) // ("Zwischengeschoss" is one word)
                 m.importance = importance
                 m.zooms = ZoomSpan(from: zoom)
             }
