@@ -169,8 +169,7 @@ nonisolated extension TunnelIndex {
         if level >= Self.fineFrom { for i in roofs(in: r, room: Self.reach + 40) { below(file.roofs[i], rough, &under); if level >= Self.ledgesFrom { ledges += self.ledges(file.roofs[i]) } } }
         for i in fronts(in: r, room: Self.reach) {
             let f = file.fronts[i], mouths = file.holes[f.holes].compactMap { TunnelMouth(file, f, $0) }, frame = LocalFrame(f.place)
-            // (what stays closed keeps its skirt, too)
-            guard !mouths.isEmpty, level >= Self.fineFrom || !mouths.allSatisfy(\.hole.isUnderpass) else { continue }
+            guard Self.opens(mouths, level) else { continue }
             for m in mouths { tubes += Self.tubes(m, frame) }
             for m in mouths { under += Self.ways(m, frame, least: 1 + 1.5 * rough) }
             if level >= Self.sharpFrom { feet.append((i, self.feet(f, mouths, frame))); walls.append((i, self.walls(f, mouths, frame))) }
@@ -192,6 +191,16 @@ nonisolated extension TunnelIndex {
         return (over + under + ledges + some, tubes)
     }
     func cuts(in r: MercatorRect, level: Int) -> [LandCut] { changes(in: r, level: level).cuts }
+    /// Only the tubes: for what hangs from a line in the tile (`LandMesh.innerSkirt`).
+    func tubes(in r: MercatorRect, level: Int) -> [LandTube] {
+        guard level >= Self.from else { return [] }
+        return fronts(in: r, room: Self.reach).flatMap { i -> [LandTube] in
+            let f = file.fronts[i], mouths = file.holes[f.holes].compactMap { TunnelMouth(file, f, $0) }, frame = LocalFrame(f.place)
+            return Self.opens(mouths, level) ? mouths.flatMap { Self.tubes($0, frame) } : []
+        }
+    }
+    /// (what stays closed keeps its skirt, too)
+    private static func opens(_ mouths: [TunnelMouth], _ level: Int) -> Bool { !mouths.isEmpty && (level >= fineFrom || !mouths.allSatisfy(\.hole.isUnderpass)) }
 
     /// Whose openings a tile has: a square whose fronts are drawn together (`cells`), and what of it they are for: its tunnels, its galleries, its underpasses.
     struct Opening: Equatable, Sendable { let square: TileKey; var tunnels = false, galleries = false, underpasses = false }
