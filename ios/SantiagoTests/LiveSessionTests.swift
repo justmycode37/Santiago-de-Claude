@@ -38,11 +38,14 @@ final class LiveSessionTests: XCTestCase {
         func trip(_ r: Kante_V1_TripRequest) async -> Kante_V1_Trip {
             asked.append(r.id)
             if !isOpen { await withCheckedContinuation { waiting.append($0) } }
-            return told ?? .with { $0.tripID = r.id; $0.serviceDate = r.date; $0.cancelled = true }
+            return others[r.id] ?? told ?? .with { $0.tripID = r.id; $0.serviceDate = r.date; $0.cancelled = true }
         }
         private var told: Kante_V1_Trip?
         /// From now on it says this of every ride.
         func tell(_ t: Kante_V1_Trip) { told = t }
+        private var others: [String: Kante_V1_Trip] = [:]
+        /// And this of the ride it is.
+        func tellOfItself(_ t: Kante_V1_Trip) { others[t.tripID] = t }
         /// Answers what was asked until now.
         func answer() { waiting.forEach { $0.resume() }; waiting = [] }
         func open() { isOpen = true; answer() }
@@ -1214,6 +1217,40 @@ final class LiveSessionTests: XCTestCase {
             XCTAssertEqual(try XCTUnwrap(Wire.plans.last).from.pos.coordinate.latitude, Town.at(0, comes ? 1500 : 900).latitude, accuracy: 0.0001)
             tracking.stop()
         }
+    }
+
+    /// The train in ten minutes is followed, and they are on the one before it: arrival, alarm and what is kept go by that one at once, and nothing is asked them.
+    func testOnTheTrainBeforeThePlannedOneItsOwnTimesAreShown() async throws {
+        defer { Wire.vehicles = nil; AppClock.shared.stop() }
+        try await underWay(in: 10)
+        await until("the alarm is booked by the planned one") { notices.stops.count == 1 }
+        let there = now + 1700, line = try XCTUnwrap(tracking.trip?.rides[0].legs[0].line), planned = notices.stops
+        await rides.tellOfItself(.with { r in
+            (r.tripID, r.serviceDate, r.line) = ("early", "2026-12-08", line)
+            r.calls = [Town.stop(1, "a", "Bern", Town.at(0, 0), at: there - 1800, live: true), Town.stop(2, "b", "Zug", Town.at(20_000, 0), at: there, live: true)]
+            r.liveInfo.state = .predicted
+        })
+        Wire.vehicles = .with { v in
+            v.vehicles = [.with { ($0.tripID, $0.serviceDate, $0.from, $0.to) = ("early", "2026-12-08", .init(Town.at(0, 0)), .init(Town.at(20_000, 0))) }]
+        }
+        func ride(from a: Int, to b: Int) {
+            for s in stride(from: a, through: b, by: 4) {
+                app.location.onFix?(CLLocation(coordinate: Town.at((Double(s) + 100) / 1800 * 20_000, 0), altitude: 0, horizontalAccuracy: 5, verticalAccuracy: 5, timestamp: Date(timeIntervalSince1970: now + Double(s))))
+            }
+        }
+        ride(from: -88, to: 0)
+        await until("the trains around are asked for") { await rides.asked.contains("early") }
+        await turns()
+        AppClock.shared.start(at: Date(timeIntervalSince1970: now + 24))
+        ride(from: 4, to: 24)
+        XCTAssertEqual(tracking.trip?.rides[0].legs[0].tripID, "early")
+        XCTAssertEqual(try XCTUnwrap(tracking.trip).end, there, accuracy: 60)
+        XCTAssertEqual(try XCTUnwrap(tracking.guidance?.arrivesAt), there, accuracy: 2)
+        XCTAssertNil(tracking.offer)
+        XCTAssertEqual(app.journeys.notice?.text, "Looks like you’re on an earlier \(try XCTUnwrap(tracking.trip).rides[0].line.label)")
+        await until("the alarm is that one's") { notices.stops.count == 1 && notices.stops != planned }
+        let kept = try XCTUnwrap(KeptTrip(defaults)?.plan?.timeline(to: "Zug"))
+        XCTAssertEqual(try XCTUnwrap(kept.rides[0].to.live(arrival: true)), there, accuracy: 2)
     }
 
     /// From a start they chose. They were on the train, it is cancelled, and there is no position: "Replan" goes on from where they were last, not from that start.
