@@ -36,6 +36,13 @@ enum MapScenes {
             app.detent = .peek
             go(app, at, or: CLLocationCoordinate2D(latitude: 46.9466, longitude: 7.4440), zoom: 16, pitch: 60, heading: 30)
         },
+        // two taps on the map as it lies there, in 3D or flat: map-taps:47.05,8.3,9
+        "map-taps": { app, at in
+            app.detent = .peek
+            go(app, at, or: bern, zoom: 9)
+            try? await Task.sleep(for: .seconds(4))
+            app.map.hostView().tiltByTaps()
+        },
         // what runs now, from the engine
         "map-vehicles": { app, at in
             app.detent = .peek

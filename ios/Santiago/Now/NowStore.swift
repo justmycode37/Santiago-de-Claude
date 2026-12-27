@@ -29,13 +29,14 @@ final class NowStore {
 
     /// What is known of it else.
     let finder: HereFinder
+    /// The saved journeys' cards.
+    let journeys: SavedCardStore
 
     @ObservationIgnored private let app: AppModel
     @ObservationIgnored private let search: SearchStore
     @ObservationIgnored private let engine: JourneyEngine
     @ObservationIgnored private let shelter: @Sendable () -> Shelter
     @ObservationIgnored private let defaults: UserDefaults
-    @ObservationIgnored private let savedJourneys: SavedJourneyStore?
     @ObservationIgnored private let now: () -> Date
     @ObservationIgnored private let online: () -> Bool
     /// (not the app's clock, which can jump)
@@ -55,9 +56,11 @@ final class NowStore {
     init(app: AppModel, search: SearchStore, engine: JourneyEngine? = nil, shelter: @autoclosure @escaping @Sendable () -> Shelter = .bundled, defaults: UserDefaults = .standard, savedJourneys: SavedJourneyStore? = nil,
          finder: HereFinder? = nil, now: @escaping () -> Date = { AppClock.now }, secs: @escaping () -> Double = NowRetry.clock, online: (() -> Bool)? = nil) {
         (self.app, self.search, self.shelter, self.defaults, self.now) = (app, search, shelter, defaults, now)
-        (self.savedJourneys, self.secs) = (savedJourneys, secs)
+        self.secs = secs
         self.finder = finder ?? HereFinder()
-        self.engine = engine ?? JourneyEngine(app.kante)
+        let engine = engine ?? JourneyEngine(app.kante)
+        self.engine = engine
+        journeys = SavedCardStore(list: { [weak app] t in (savedJourneys ?? app?.journeys.saved)?.list(now: t) ?? [] }, trip: engine.trip, defaults: defaults, now: now, secs: secs)
         self.online = online ?? { [weak app] in app?.journeys.isOnline ?? true }
         // (an app of before may have kept some all the same)
         if !app.settings.settings.searchHistory { defaults.removeObject(forKey: NowKept.key) }
@@ -90,9 +93,9 @@ final class NowStore {
         while !Task.isCancelled {
             update(inOrder: isBack)
             isBack = false
-            await refresh()
+            await refreshAll()
             let rest = app.location.isAuthorized ? HereLook.pauseS(finder.place) : HereLook.restS
-            await app.location.rest(here != nil && isOnline ? NowRetry.pause(cards.map(\.retry), at: secs(), most: rest) : rest)
+            await app.location.rest(here != nil && isOnline ? NowRetry.pause(cards.map(\.retry) + journeys.waiting, at: secs(), most: rest) : rest)
         }
     }
 
@@ -110,7 +113,7 @@ final class NowStore {
 
     /// When a connection can be reached no more, after `now`: another one takes its place.
     func goes(after now: Date) -> [Date] {
-        cards.flatMap(\.options).filter { !$0.isWalk }.map { Date(timeIntervalSince1970: $0.leave + NowOption.grace) }.filter { $0 > now }
+        cards.flatMap(\.options).filter { !$0.isWalk }.map { Date(timeIntervalSince1970: $0.leave + NowOption.grace) }.filter { $0 > now } + journeys.goes(after: now)
     }
 
     /// Which cards there are; what is known of one stays. `inOrder`: the likeliest first, else each keeps its place.
@@ -127,12 +130,8 @@ final class NowStore {
         }
         look()
         let t = now(), ms = t.timeIntervalSince1970 * 1000
-        let journeys = (savedJourneys ?? app.journeys.saved).list(now: t).compactMap { s -> NowTargets.Route? in
-            guard let from = s.j.from.place.historyPlace, let to = s.j.to.place.historyPlace else { return nil }
-            return .init(id: s.id, from: from, to: to)
-        }
         let useHistory = keeps && search.history.isOn()
-        let wanted = NowTargets.targets(pins: pins.list, saved: search.saved.list, journeys: journeys, history: useHistory ? search.history.log.list : [],
+        let wanted = NowTargets.targets(pins: pins.list, saved: search.saved.list, journeys: journeys.ends(now: t.timeIntervalSince1970), history: useHistory ? search.history.log.list : [],
                                         here: here, hour: Self.hour(t), now: ms) { Self.hour(Date(timeIntervalSince1970: $0 / 1000)) }
         let targets = inOrder ? wanted : NowTargets.keepingOrder(cards.map(\.target), wanted)
         if targets == cards.map(\.target) { return }
@@ -149,6 +148,13 @@ final class NowStore {
     }
 
     private static func hour(_ t: Date) -> Int { SwissTime.calendar.component(.hour, from: t) }
+
+    /// The places' cards and the saved journeys', side by side.
+    func refreshAll(_ all: Bool = false) async {
+        async let saved: Void = isOnline ? journeys.refresh(all: all) : ()
+        await refresh(all: all)
+        await saved
+    }
 
     /// Asks for the cards that need it, side by side; `all`: for every one (pulled down).
     func refresh(all: Bool = false) async {

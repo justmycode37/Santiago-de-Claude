@@ -10,7 +10,7 @@ import UniformTypeIdentifiers
 struct Job: Decodable {
     struct Coach: Decodable { let file: String, name: String, turned: Bool, joined: Bool, x: Float, y: Float, z: Float?, rise: Float? }
     /// `box`: x, y, width, height in the picture. `span`: metres its height shows round `at` when `flat`; else degrees. `level`: 0 near, 1 middle, 2 box, below 0: as the app has it
-    struct View: Decodable { let box: [Int], eye: [Float], at: [Float], degrees: Float, dark: Bool, level: Int, half: Bool? }
+    struct View: Decodable { let box: [Int], eye: [Float], at: [Float], degrees: Float, dark: Bool, level: Int }
     let folder: String, coaches: [Coach], views: [View], width: Int, height: Int, out: String, cabRear: Bool
 }
 struct Coach { var rear = SIMD4<Float>(), front = SIMD4<Float>(), colour: UInt32 = 0, flags: UInt32 = 0, before: Float = 0.1, link: Float = 0, doors = SIMD4<Float>(repeating: -1) }
@@ -84,7 +84,7 @@ func fail(_ s: String) -> Never { FileHandle.standardError.write(Data((s + "\n")
         func target(_ f: MTLPixelFormat, _ samples: Int, _ m: MTLStorageMode) -> MTLTexture { let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: f, width: job.width, height: job.height, mipmapped: false); d.usage = .renderTarget; d.storageMode = m; if samples > 1 { d.textureType = .type2DMultisample; d.sampleCount = samples }; return device.makeTexture(descriptor: d)! }
         let picture = target(.bgra8Unorm, 1, .shared), many = target(.bgra8Unorm, 4, .private), depth = target(.depth32Float, 4, .private)
         func state(_ c: MTLCompareFunction, _ w: Bool) -> MTLDepthStencilState { let d = MTLDepthStencilDescriptor(); d.depthCompareFunction = c; d.isDepthWriteEnabled = w; return device.makeDepthStencilState(descriptor: d)! }
-        let nearest = state(.greaterEqual, true), tested = state(.greaterEqual, false), behind = state(.less, false)
+        let nearest = state(.greaterEqual, true), tested = state(.greaterEqual, false)
         let commands = queue.makeCommandBuffer()!, pass = MTLRenderPassDescriptor(), a = pass.colorAttachments[0]!
         (a.texture, a.resolveTexture, a.loadAction, a.storeAction, a.clearColor) = (many, picture, .clear, .multisampleResolve, MTLClearColor(red: 0.90, green: 0.92, blue: 0.935, alpha: 1))
         (pass.depthAttachment.texture, pass.depthAttachment.loadAction, pass.depthAttachment.clearDepth) = (depth, .clear, 0)
@@ -106,15 +106,12 @@ func fail(_ s: String) -> Never { FileHandle.standardError.write(Data((s + "\n")
             e.setFrontFacing(.counterClockwise); e.setVertexBytes(&u, length: MemoryLayout<WorldUniforms>.stride, index: 0); e.setFragmentBytes(&u, length: MemoryLayout<WorldUniforms>.stride, index: 0); e.setVertexBytes(&place, length: MemoryLayout<Placed>.stride, index: 2)
             e.setCullMode(.none); e.setDepthStencilState(nearest); e.setRenderPipelineState(floor); e.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
             e.setVertexBuffer(coachBuffer, offset: 0, index: 3); e.setVertexBuffer(carBuffer, offset: 0, index: 5); e.setFragmentBuffer(carBuffer, offset: 0, index: 5); for i in 0..<VehicleModel.pieces { e.setFragmentTexture(texture, index: 4 + i) }
-            if v.half == true {
-                var hidden = TrafficShader.hidden, all = (0..<real).map(UInt16.init); e.setDepthStencilState(behind); e.setCullMode(.back); e.setRenderPipelineState(boxes); var round = UInt32(TrafficShader.round); e.setVertexBytes(&round, length: 4, index: 8); e.setVertexBytes(&all, length: all.count * 2, index: 6); e.setVertexBytes(&hidden, length: 4, index: 7); e.setFragmentBytes(&hidden, length: 4, index: 2); e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3 * TrafficShader.triangles(Int(round)), instanceCount: real); e.setCullMode(.none)
-            }
             var shaded = (0..<real).map(UInt16.init); e.setVertexBytes(&shaded, length: shaded.count * 2, index: 6); e.setDepthStencilState(tested); e.setRenderPipelineState(shades); e.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: real)
             e.setDepthStencilState(nearest); e.setCullMode(.back)
             let near = u.focal / max(1, away), level = v.level >= 0 ? v.level : near > 17 ? 0 : near > 4.5 ? 1 : 2
-            var round = UInt32(TrafficShader.round), plain = (real..<coaches.count).map { UInt16($0) }, none: Float = 0
+            var round = UInt32(TrafficShader.round), plain = (real..<coaches.count).map { UInt16($0) }
             if level == 2 { plain = (0..<real).map(UInt16.init); round = UInt32(near > 12 ? TrafficShader.round : TrafficShader.rough) }
-            if !plain.isEmpty { e.setRenderPipelineState(boxes); e.setVertexBytes(&round, length: 4, index: 8); e.setVertexBytes(&plain, length: plain.count * 2, index: 6); e.setVertexBytes(&none, length: 4, index: 7); e.setFragmentBytes(&none, length: 4, index: 2); e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3 * TrafficShader.triangles(Int(round)), instanceCount: plain.count) }
+            if !plain.isEmpty { e.setRenderPipelineState(boxes); e.setVertexBytes(&round, length: 4, index: 8); e.setVertexBytes(&plain, length: plain.count * 2, index: 6); e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3 * TrafficShader.triangles(Int(round)), instanceCount: plain.count) }
             guard level < 2 else { continue }
             e.setRenderPipelineState(bodies)
             for i in 0..<real { var n = UInt16(i); let s = shapes[ofCar[i]][level]; e.setVertexBytes(&n, length: 2, index: 6); e.setVertexBuffer(s.0, offset: 0, index: 4); e.drawIndexedPrimitives(type: .triangle, indexCount: s.2, indexType: .uint16, indexBuffer: s.0, indexBufferOffset: s.1) }
