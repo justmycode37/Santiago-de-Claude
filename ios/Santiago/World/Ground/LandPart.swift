@@ -6,7 +6,7 @@ import simd
 final class LandPart: WorldPart, WorldGround {
     let store = LandStore(), picture: GroundPicture
     private weak var world: WorldContext?
-    private var tree = LandTree()
+    private var tree = LandTree(), around = LandAround()
     private var pipeline: (any MTLRenderPipelineState)?
     private var source: Int?
     private var uniforms = 0
@@ -22,6 +22,8 @@ final class LandPart: WorldPart, WorldGround {
     private var knowsTubes = false
     private var landGPUVersion: Int?
     private var wanted: Set<TileKey> = [], wantedAncestors: Set<TileKey> = [], told = 0.0
+    /// Of the land beside the picture what is asked for. (Apart from `wanted`: whether the land in the picture is there does not depend on it.)
+    private var wantedAround: Set<TileKey> = []
     private var asked = 0.0, seen = -1, seenEmpty = -1
     private var askedEye = SIMD3<Double>(repeating: .nan), askedLook = SIMD3<Double>.zero
     private var lastPredicted = false, lastBlocked = false
@@ -46,6 +48,8 @@ final class LandPart: WorldPart, WorldGround {
     var hasPrecomputedCacheVersions: Bool { landGPUVersion != nil && picture.hasPrecomputedStyleHashes }
     /// Wishes chosen in the latest `prepare` frame (exposed for tests).
     var lastWishes: [TileQueue.Wish] { tree.wishes }
+    /// And those beside the picture.
+    var lastAround: LandAround { around }
     /// Whether all land tiles currently wanted over `rect` have finished arriving and attaching their height sheets.
     func isSettled(in rect: MercatorRect, feed: TileFeed) -> Bool {
         if store.hasPendingSheet(in: rect) { return false }
@@ -146,7 +150,9 @@ final class LandPart: WorldPart, WorldGround {
         tree.choose(frame, error: finest * world.quality.error / 2, isLight: world.quality.isLight, slots: store.slots, empty: store.empty, allowPredict: predicting, essential: essentialLand,
                     under: store.under, isOpen: { tunnels?.isOpen($0) ?? false })
         wishRects = nil
+        if due { around.choose(frame, slots: store.slots, empty: store.empty) }
         store.used(tree.visited, gpu.ring.frame)
+        store.used(around.held.compactMap { store.slots[$0]?.place }, gpu.ring.frame)
         slack = finest * world.quality.error / 2 * tree.strain / frame.focal
         let isFirstAsk = seen == -1
         var landAsked = false
@@ -154,9 +160,10 @@ final class LandPart: WorldPart, WorldGround {
             (asked, seen, seenEmpty) = (frame.time, store.version, store.empty.count)
             (askedEye, askedLook) = (frame.eye, frame.look)
             let list = isFull ? [] : tree.wishes.filter { !store.isComing($0.key) }, keys = Set(list.map(\.key))
-            if keys != wanted || frame.time - told > 1 {
-                store.pruneEarly(keeping: Set(tree.wishes.map(\.key)))
-                (wanted, told) = (keys, frame.time)
+            let beside = isFull ? [] : around.wishes.filter { !keys.contains($0.key) && !store.isComing($0.key) }, besideKeys = Set(beside.map(\.key))
+            if keys != wanted || besideKeys != wantedAround || frame.time - told > 1 {
+                store.pruneEarly(keeping: Set(tree.wishes.map(\.key)).union(around.wishes.map(\.key)))
+                (wanted, wantedAround, told) = (keys, besideKeys, frame.time)
                 wantedAncestors.removeAll(keepingCapacity: true)
                 for k in keys where k.level > LandTree.first {
                     var p = LandGrid.parent(k)
@@ -165,7 +172,7 @@ final class LandPart: WorldPart, WorldGround {
                         p = LandGrid.parent(p)
                     }
                 }
-                feed.want(source, list)
+                feed.want(source, list + beside)
                 landAsked = true
             }
         }
@@ -247,7 +254,11 @@ final class LandPart: WorldPart, WorldGround {
         world.calls += tree.runs.count + innerSkirtRuns.count
         // (only for what was not asked for yet, or after moving since the last ask—including pans within the same coarse ancestor tile)
         let movedSinceAsk = !askedEye.x.isNaN && (simd_distance(askedEye, frame.eye) > 1 || simd_dot(askedLook, frame.look) < 0.9999)
-        if !due, !isFull, !tree.wishes.isEmpty, movedSinceAsk || tree.wishes.contains(where: { !wanted.contains($0.key) && !wantedAncestors.contains($0.key) && !store.isComing($0.key) }) { world.soon(0.11) }
+        if !due, !isFull {
+            // (near the ground also when all that is seen is there: what is beside the picture is another now)
+            if movedSinceAsk, !tree.wishes.isEmpty || frame.eye.z < LandAround.reach(frame) { world.soon(0.11) }
+            else if tree.wishes.contains(where: { !wanted.contains($0.key) && !wantedAncestors.contains($0.key) && !store.isComing($0.key) }) { world.soon(0.11) }
+        }
         return paints || tree.moving
     }
 

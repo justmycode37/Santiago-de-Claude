@@ -1,0 +1,28 @@
+name: 3D loading, live
+
+# Search only, never to be merged: one Mac builds the side branch, tests it, and looks for the next commit on it, so that a slip does not wait for another Mac.
+on:
+  push:
+    branches: [ios3/3d-loading-live]
+    paths: [".github/workflows/live.yml"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: 3d-loading-live
+  cancel-in-progress: false
+
+env:
+  DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+
+jobs:
+  live:
+    name: Tests of the 3D map
+    runs-on: macos-26
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v7
+      - name: One commit after the other
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: bash .github/live/loop.sh

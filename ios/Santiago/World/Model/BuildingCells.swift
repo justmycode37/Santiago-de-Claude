@@ -200,6 +200,8 @@ nonisolated struct BuildingCell: Hashable, Sendable {
     func hash(into h: inout Hasher) { h.combine(key) }
 
     var middle: CLLocationCoordinate2D { CLLocationCoordinate2D(latitude: (south + north) / 2, longitude: (west + east) / 2) }
+    /// Its place that is nearest to another: of a cell that is only partly in the picture its middle may lie outside, where nobody asks for fine land.
+    func nearest(to p: CLLocationCoordinate2D) -> CLLocationCoordinate2D { CLLocationCoordinate2D(latitude: min(north, max(south, p.latitude)), longitude: min(east, max(west, p.longitude))) }
 
     /// Metres from a place to the nearest point of the cell.
     func distance(to p: CLLocationCoordinate2D) -> Double {

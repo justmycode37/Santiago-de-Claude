@@ -427,5 +427,6 @@ nonisolated struct WorldAnchor: Sendable {
     /// Seconds from now at which the land under the eye is looked at.
     private static let coming = [0.0, 1, 2, 3, 4]
     /// Metres it keeps above the land then, and the most steps of zoom it goes back.
-    private static let roomBehind = 40.0, furthest = 5.0
+    static let roomBehind = 40.0
+    private static let furthest = 5.0
 }

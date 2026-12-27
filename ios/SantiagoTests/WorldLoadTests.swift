@@ -5840,6 +5840,35 @@ import Testing
         #expect(count("base") == 4 && !feed.isHolding)
         feed.rest()
     }
+
+    /// On a map that stands still the eye is where the map has it, and the map may tilt as far as ever: the land under the eye lies outside the picture, and only what the app brings along is there at first, here 90 m too high.
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) @MainActor func theEyeIsNotLiftedByCoarseLandBesideThePicture() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "eye-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let coarse = LandTests.tile(2, low: 400, high: 600) { _, _ in 537 }, fine = LandTests.tile(2, low: 400, high: 600) { _, _ in 447 }
+        let feed = TileFeed(folder: folder, fetch: { url in
+            guard url.path.hasSuffix(".terrain") else { return (Data(), 404) }
+            return (Int(url.path.split(separator: "/").suffix(3).first ?? "") ?? 0 > 9 ? fine : coarse, 200)
+        })
+        let land = LandPart(), p = try #require(await WorldPicture(size: CGSize(width: 402, height: 874), feed: feed) { $0.add(land) })
+        p.renderer.context.isSeen = true
+        for (zoom, pitch) in [(20.0, 60.0), (19, 60), (18.5, 45), (20, 20)] {
+            // (Lausanne, a hill to the west)
+            let camera = p.camera(46.5167, 6.6291, zoom, pitch, 90), free = WorldFrame(camera, anchor: LocalFrame(camera.middle), shift: 447, rise: 1)
+            var still = 0
+            let until = ContinuousClock.now + .seconds(60)
+            while still < 80, ContinuousClock.now < until {
+                p.prepare(camera)
+                try await Task.sleep(for: .milliseconds(10))
+                still = feed.isBusy || land.store.isBusy ? 0 : still + 1
+            }
+            #expect(still == 80, "it comes to rest")
+            let under = p.renderer.context.height(at: free.anchor.place(SIMD2(free.eye.x, free.eye.y))) ?? .nan, most = p.renderer.highest(camera)
+            #expect(abs(under - 447) < 1, "zoom \(zoom), tilted by \(pitch): the land under the eye is \(under) m high")
+            #expect(most == 60, "zoom \(zoom), tilted by \(pitch): it may tilt to \(most) only")
+        }
+        feed.rest()
+    }
 }
 
 private nonisolated final class StreamingStubProtocol: URLProtocol, @unchecked Sendable {

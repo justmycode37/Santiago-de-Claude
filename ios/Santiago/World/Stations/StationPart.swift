@@ -8,8 +8,8 @@ final class StationPart: WorldPart, WorldRails {
     private final class Standing {
         let row: Int, frame: LocalFrame, level: Double, slice: WorldArena.Slice, mesh: Head
         var fades: [StationFade], aways: [Double], away = Double.infinity, isUp = false, wanted = 0.0, began = 0.0
-        /// Of what lies on the land: which land that was.
-        var land: [TileKey] = [], version = -1
+        /// Of what lies on the land: which land that was, and whether something is left out until its own comes (then also how many tiles were known not to exist).
+        var land: [TileKey] = [], news = -1, isPart = false, absent = 0
         /// How much higher it counts as being than the land that hides it: more while the land there is only roughly known.
         var before = Float(StationPart.before)
         /// Where its own houses and roofs are.
@@ -62,7 +62,7 @@ final class StationPart: WorldPart, WorldRails {
     private static let parallel = 3
     /// How large each is that has been made once, and when there last was no room for one.
     private var sizes: [Int: Int] = [:], full = -Double.infinity
-    /// Those the land did not reach yet, and which land that was: they are tried again on another.
+    /// Those the land did not reach yet, and which land that was (`LandStore.news`): they are tried again on another.
     private var early: [Int: Int] = [:]
     private(set) var bytes = 0
     /// Stops of trams, buses and boats, kept without heights: laid on the land, again when finer land has come, and seen from less far.
@@ -84,7 +84,7 @@ final class StationPart: WorldPart, WorldRails {
     /// in it, one slope with the tracks beside them, so it lies up to a platform's height over the ballast. What drives on the tracks takes the same.
     static let before = 1.25
     /// Stops wait for land that is at most this far off, metres.
-    private static let rough = 12.0
+    nonisolated private static let rough = 12.0
 
     init(file: @escaping @Sendable () -> StationFile? = { .bundled() }, apart: @escaping @Sendable () -> Set<UInt64> = { StationPart.landmarks() }, onLand: Bool = false, alphabet: StationAlphabet = StationAlphabet()) {
         (source, landmarks, self.onLand, self.alphabet) = (file, apart, onLand, alphabet)
@@ -139,7 +139,7 @@ final class StationPart: WorldPart, WorldRails {
     func prepare(_ frame: WorldFrame, _ world: WorldContext) -> Bool {
         if !onLand, world.rails == nil { world.rails = self }
         // (what lies on the land waits for it, and moves with it)
-        if onLand, let v = (world.ground as? LandPart)?.store.version, v != landSeen { (landSeen, isStale) = (v, true) }
+        if onLand, let v = (world.ground as? LandPart)?.store.news, v != landSeen { (landSeen, isStale) = (v, true) }
         self.world = world
         let now = frame.time
         // (no room a while ago: now there may be some)
@@ -172,7 +172,7 @@ final class StationPart: WorldPart, WorldRails {
             }
             // (what stands on the square is seen also where no platform is)
             guard isSeen || sees(frame, s, s.mesh.aside) else { continue }
-            if let place = file?.rows[s.row].place { s.before = Float(min(5, max(Self.before, 1.3 * (world.ground?.off(at: place) ?? 4)))) }
+            if let r = file?.rows[s.row] { s.before = Float(min(5, max(Self.before, 1.3 * (world.ground?.off(at: Self.nearest(r, to: frame.middle)) ?? 4)))) }
             let k = min(1.5, frame.focal / StationDetail.focal), comes = Float(min(1, (now - s.began) / StationFade.takes))
             let detail = comes * Float(min(1, max(0, (300 * k - s.away) / (60 * k)))), tails = isSeen ? comes * Float(min(1, max(0, (1150 * k - s.away) / (200 * k)))) : 0
             if tails > 0 || !s.mesh.panes.isEmpty { near.append((s, detail, tails)); triangles += ((tails > 0 ? s.mesh.tails.count : 0) + (world.vehicles > 0 ? 2 : 1) * s.mesh.panes.count + (detail > 0 ? s.mesh.wells.count + s.mesh.letters.count + s.mesh.glass.count + s.mesh.wires.count : 0)) / 3 }
@@ -239,11 +239,11 @@ final class StationPart: WorldPart, WorldRails {
             let slots = Self.parallel - coming.count
             picks.removeAll(keepingCapacity: true)
             // (also what is not in view: laid on rough land it may be so far off that it never would be)
-            for s in standing.values where s.version != land.version && !coming.contains(s.row) {
+            for s in standing.values where s.news != land.news && !coming.contains(s.row) {
                 let r = read.file.rows[s.row], away = simd_length(SIMD2(r.frame.x - ex, r.frame.y - ey)) / frame.anchor.metre - r.reach
                 guard away < most else { continue }
-                if land.sheets(in: Self.square(r)).map(\.key) == s.land || early[s.row] == land.version { s.version = land.version; continue }
-                let level = world.height(at: r.place) ?? r.level
+                if early[s.row] == land.news || (!s.isPart || s.absent == land.empty.count) && land.sheets(in: Self.square(r)).map(\.key) == s.land { s.news = land.news; continue }
+                let level = world.height(at: Self.nearest(r, to: frame.middle)) ?? r.level
                 let c = SIMD2(r.frame.x - frame.anchor.x, frame.anchor.y - r.frame.y) / frame.anchor.metre
                 let isSeen = frame.sees(low: SIMD3(c.x - r.reach, c.y - r.reach, frame.up(level + r.low - 60)), high: SIMD3(c.x + r.reach, c.y + r.reach, frame.up(level + r.high + 60)))
                 insertPick(s.row, unseen: isSeen ? 0 : 1, away: away, limit: slots)
@@ -251,7 +251,7 @@ final class StationPart: WorldPart, WorldRails {
             for pick in picks {
                 room -= sizes[pick.row] ?? 0
                 coming.insert(pick.row)
-                fetch(pick.row, read, gpu, world, land.sheets(in: Self.square(read.file.rows[pick.row])), land.version)
+                fetch(pick.row, read, gpu, world, land)
             }
             guard coming.count < Self.parallel else { return }
         }
@@ -260,9 +260,9 @@ final class StationPart: WorldPart, WorldRails {
         for (i, r) in read.file.rows.enumerated() {
             let d = SIMD2(r.frame.x - ex, r.frame.y - ey) / frame.anchor.metre, flat = simd_length(d) - r.reach
             guard flat < most, standing[i] == nil, !coming.contains(i), !broken.contains(i), sizes[i] ?? 0 <= room else { continue }
-            // (the first land there is may be hundreds of metres off, or not reach it yet)
-            if let land, early[i] == land.version || (land.off(at: r.place) ?? .infinity) > Self.rough { continue }
-            let level = onLand ? world.height(at: r.place) ?? r.level : r.level, up = frame.up(level) - frame.eye.z, away = (max(0, flat) * max(0, flat) + up * up).squareRoot()
+            // (the first land there is may be hundreds of metres off, or not reach it yet: a square waits until some of it, wherever the picture has it, is better known)
+            if let land, early[i] == land.news || !isKnown(r, land) { continue }
+            let level = onLand ? world.height(at: Self.nearest(r, to: frame.middle)) ?? r.level : r.level, up = frame.up(level) - frame.eye.z, away = (max(0, flat) * max(0, flat) + up * up).squareRoot()
             guard away < most else { continue }
             // (what lies behind waits until all that is seen is launched, never skipped)
             let c = SIMD2(r.frame.x - frame.anchor.x, frame.anchor.y - r.frame.y) / frame.anchor.metre
@@ -270,12 +270,16 @@ final class StationPart: WorldPart, WorldRails {
             insertPick(i, unseen: isSeen ? 0 : 1, away: away, limit: slots)
         }
         for pick in picks where sizes[pick.row] ?? 0 <= room {
-            let sheets = land?.sheets(in: Self.square(read.file.rows[pick.row]))
-            if let sheets, sheets.isEmpty { continue }
             room -= sizes[pick.row] ?? 0
             coming.insert(pick.row)
-            fetch(pick.row, read, gpu, world, sheets, land?.version ?? 0)
+            fetch(pick.row, read, gpu, world, land)
         }
+    }
+
+    /// Whether some of a square's land is known well enough for what lies there.
+    private func isKnown(_ r: StationFile.Row, _ land: LandStore) -> Bool {
+        if let finest = land.sheets(in: Self.square(r)).first, LandGrid.nominal(Int(finest.key.level)) * LandTree.share <= Self.rough { return true }
+        return (land.off(at: r.place) ?? .infinity) <= Self.rough
     }
 
     private static func square(_ r: StationFile.Row) -> MercatorRect {
@@ -283,10 +287,26 @@ final class StationPart: WorldPart, WorldRails {
         return MercatorRect(west: r.frame.x - d, north: r.frame.y - d, east: r.frame.x + d, south: r.frame.y + d)
     }
 
-    /// `land`: what it is laid on, nil where it has its own heights.
-    private func fetch(_ row: Int, _ read: Read, _ gpu: WorldGPU, _ world: WorldContext, _ land: [LandSheet]?, _ version: Int) {
+    /// Its place that is nearest to another: of one that is only partly in the picture the middle may lie outside, where nobody asks for fine land.
+    private static func nearest(_ r: StationFile.Row, to p: CLLocationCoordinate2D) -> CLLocationCoordinate2D {
+        let m = r.frame.metres(p)
+        return r.frame.place(simd_clamp(m, SIMD2(repeating: -r.reach), SIMD2(repeating: r.reach)))
+    }
+
+    /// The land some stops are laid on.
+    nonisolated private struct Land: Sendable {
+        let sheets: [LandSheet], empty: Set<TileKey>, news: Int
+        func isAbsent(_ k: TileKey) -> Bool {
+            let land = DatedSet.land.now
+            return empty.contains(k) || WorldIndex.app?.hasLand(k, day: land.day, version: land.version) == false
+        }
+    }
+
+    /// `store`: whose land it is laid on, nil where it has its own heights.
+    private func fetch(_ row: Int, _ read: Read, _ gpu: WorldGPU, _ world: WorldContext, _ store: LandStore?) {
+        let land = store.map { Land(sheets: $0.sheets(in: Self.square(read.file.rows[row])), empty: $0.empty, news: $0.news) }
         Task {
-            await bring(row, read, gpu, land, version)
+            await bring(row, read, gpu, land)
             coming.remove(row)
             (isStale, arrived) = (true, true)
             // (also when it did not come: another one may, on a map that stands still)
@@ -294,11 +314,11 @@ final class StationPart: WorldPart, WorldRails {
         }
     }
 
-    private func bring(_ row: Int, _ read: Read, _ gpu: WorldGPU, _ land: [LandSheet]?, _ version: Int) async {
+    private func bring(_ row: Int, _ read: Read, _ gpu: WorldGPU, _ land: Land?) async {
         let file = read.file
         if let hook = beforeMake { await hook(row) }
         guard let made = await Self.make(row, file, alphabet.letters, read.apart, read.carriers, land, clock, isFilm, cut) else { broken.insert(row); return }
-        guard let mesh = made.mesh else { early[row] = version; return }
+        guard let mesh = made.mesh else { early[row] = land?.news ?? 0; return }
         let head = Head(mesh), now = ProcessInfo.processInfo.systemUptime
         sizes[row] = head.bytes
         while bytes + head.bytes > limit { guard drop(gpu, now: now) else { (full, gpu.arena.isRefused) = (now, true); return } }
@@ -308,10 +328,12 @@ final class StationPart: WorldPart, WorldRails {
         bytes += slice.bytes
         await Self.copy(mesh, head, Place(to: slice.contents))
         let s = Standing(row: row, frame: file.rows[row].frame, level: made.level, slice: slice, mesh: head, rails: made.rails)
-        (s.wanted, s.began, s.place, s.land, s.version) = (now, now, made.place, land?.map(\.key) ?? [], version)
+        (s.wanted, s.began, s.place) = (now, now, made.place)
+        if let land { (s.land, s.news, s.isPart, s.absent) = (land.sheets.map(\.key), land.news, made.isPart, land.empty.count) }
         if let old = standing[row] {  // on finer land now
             (s.away, s.isUp, s.wanted, s.began) = (old.away, old.isUp, old.wanted, old.began)
-            if old.fades.count == s.fades.count { (s.fades, s.aways) = (old.fades, old.aways) }
+            // (with more of it than before it is cut anew: what was there does not fade in again, all of it is there at once, `choose`)
+            if old.fades.count == s.fades.count { (s.fades, s.aways) = (old.fades, old.aways) } else { s.isUp = false }
             bytes -= old.slice.bytes
             gpu.arena.give(old.slice, after: gpu.ring.frame)
         }
@@ -344,14 +366,14 @@ final class StationPart: WorldPart, WorldRails {
 
     nonisolated private struct Place: @unchecked Sendable { let to: UnsafeMutableRawPointer }
 
-    @concurrent nonisolated private static func make(_ row: Int, _ file: StationFile, _ letters: [Character: StationLetter], _ apart: Set<UInt64>, _ carriers: [LandmarkIndex.Entry], _ land: [LandSheet]?, _ clock: (hour: Int, minute: Int), _ isFilm: Bool, _ cut: (@Sendable (inout WorldStationPlan, LocalFrame) -> Void)?) async -> (mesh: WorldStationMesh?, level: Double, place: Footprint?, rails: StationRails?)? {
+    @concurrent nonisolated private static func make(_ row: Int, _ file: StationFile, _ letters: [Character: StationLetter], _ apart: Set<UInt64>, _ carriers: [LandmarkIndex.Entry], _ land: Land?, _ clock: (hour: Int, minute: Int), _ isFilm: Bool, _ cut: (@Sendable (inout WorldStationPlan, LocalFrame) -> Void)?) async -> (mesh: WorldStationMesh?, level: Double, isPart: Bool, place: Footprint?, rails: StationRails?)? {
         guard var plan = try? file.plan(row) else { return nil }
         let r = file.rows[row]
-        var level = r.level
+        var level = r.level, isPart = false
         cut?(&plan, r.frame)
         if let land {
-            guard let laid = plan.laid(on: land, round: r.frame) else { return (nil, level, nil, nil) }
-            (plan, level) = laid
+            guard let laid = plan.laid(on: land.sheets, round: r.frame, rough: rough, isAbsent: land.isAbsent) else { return (nil, level, true, nil, nil) }
+            (plan, level, isPart) = laid
         }
         // (what it has of its own of the surveyed buildings)
         let own = plan.bodies.filter { $0.key != 0 && !apart.contains($0.key) && [.roof, .hall, .house].contains($0.kind) }
@@ -359,7 +381,7 @@ final class StationPart: WorldPart, WorldRails {
             func at(_ i: Int) -> SIMD2<Double> { let p = b.points[Int(b.corners[i])]; return SIMD2(Double(p.x), Double(p.y)) }
             return (at(k), at(k + 1), at(k + 2))
         } })
-        return (WorldStationMesh(plan, reach: Float(r.reach), letters: letters, apart: apart, carriers: Self.carriers(carriers, r), clock: clock, isFilm: isFilm), level, place, land == nil ? StationRails(plan.tracks, frame: r.frame, level: level) : nil)
+        return (WorldStationMesh(plan, reach: Float(r.reach), letters: letters, apart: apart, carriers: Self.carriers(carriers, r), clock: clock, isFilm: isFilm), level, isPart, place, land == nil ? StationRails(plan.tracks, frame: r.frame, level: level) : nil)
     }
 
     @concurrent nonisolated private static func copy(_ m: WorldStationMesh, _ h: Head, _ p: Place) async {

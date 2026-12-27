@@ -30,6 +30,8 @@ nonisolated struct TileQueue: Sendable {
     /// Ranks at or above this threshold mark speculative off-screen prefetch (e.g. `BuildingChoice.round`)
     /// that must wait until no visible tile (`rank < offscreenRank`) is running or runnable.
     static let offscreenRank: Float = 1_000_000
+    /// From here on up to `offscreenRank`: what is needed for the picture and is not seen in it itself (`LandAround`). It comes after everything that is seen.
+    static let lateRank: Float = 900_000
     var urgentGroundSources: Set<Int> = []
     private var wishes: [Job: Float] = [:]
     /// Subset of `wishes` belonging to `urgentGroundSources` with `rank < urgentGroundRank` so `TileFeed.pump()` checks ground urgency in O(1) without scanning all wishes.
