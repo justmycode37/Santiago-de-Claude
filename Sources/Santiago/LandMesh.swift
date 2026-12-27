@@ -611,8 +611,13 @@ nonisolated extension LandSheet {
                 let isStep = q.wall == 2
                 guard isStep || q.wall == 0 && s.wall > 1 else { return s }
                 let down = isStep ? SIMD2(Double(q.lean.x), Double(q.lean.y)) : SIMD2(Double(s.lean.x), Double(s.lean.y)) * 127, long = (down.x * down.x + down.y * down.y).squareRoot(), far = (isStep ? -8.0 : 8) / 32767
-                guard long > 13, let t = above.find(u + down.x / long * far, w - down.y / long * far, over, small, big) else { return s }
-                return (t.lean.x * t.lean.x + t.lean.y * t.lean.y > s.lean.x * s.lean.x + s.lean.y * s.lean.y) == isStep ? t : s
+                guard long > 13 else { return s }
+                func steep(_ s: LandSheet.Spot) -> Float { s.lean.x * s.lean.x + s.lean.y * s.lean.y }
+                var best = s
+                if let t = above.find(u + down.x / long * far, w - down.y / long * far, over, small, big), (steep(t) > steep(s)) == isStep { best = t }
+                // (at the head of a step beside a gallery the step is the other way)
+                if isStep, steep(best) < 0.5, let t = above.find(u - down.x / long * far, w + down.y / long * far, over, small, big), steep(t) > steep(best) { best = t }
+                return best
             }
             var i = 0, isBehind = false
             while i < points {

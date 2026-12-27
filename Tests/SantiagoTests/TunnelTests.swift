@@ -1021,7 +1021,7 @@ struct TunnelTests {
             let isFloor = v[0].tone != TunnelMesh.lining | TunnelMesh.inside, isUpright = p.map(\.z).max()! - p.map(\.z).min()! > 1
             if v[0].high < 0 {
                 day += 1
-                #expect(isFloor && isUpright && p.allSatisfy { let y = $0.y > 50 ? $0.y - 0.001 * 111_195 : $0.y; return y > 0.9 && y < 1.1 }, "\(p)")
+                #expect(isFloor && isUpright && p.allSatisfy { let y = $0.y > 50 ? $0.y - 0.001 * 111_319.5 : $0.y; return y > 0.9 && y < 1.1 }, "\(p)")
             } else { dusk += 1; #expect(!isFloor || !isUpright) }
             if v[0].tone == TunnelFile.Way.rail.rawValue | TunnelMesh.inside { #expect(v.allSatisfy { abs(Int($0.beside)) <= Int($0.edge) }) }
         }
@@ -1109,17 +1109,19 @@ struct TunnelTests {
     private func spots(_ index: TunnelIndex, round place: CLLocationCoordinate2D, _ was: @escaping (SIMD2<Double>) -> Double) throws -> (Double, Double) -> LandSheet.Spot? {
         let level = 18, own = LocalFrame(place), middle = LandGrid.key(level, place)
         var sheets: [TileKey: LandSheet] = [:]
-        for y in -1...1 { for x in -1...1 {
-            let key = TileKey(level, Int(middle.x) + x, Int(middle.y) + y), r = LandGrid.rect(key), c = index.changes(in: r, level: level)
-            let data = LandTests.tile(160, low: 680, high: 730, normals: true) { x, y in 700 + was(SIMD2(r.west + x * r.width - own.x, own.y - (r.south - y * r.height)) / own.metre) }
-            let blob = LandCut.apply(c.cuts, tubes: c.tubes, to: try LandMesh(QuantizedMesh(data), key).blob(), key)
-            #expect(isWhole(try #require(LandMesh(blob))))
-            sheets[key] = try #require(LandSheet(key, blob))
-        } }
+        for y in -1...1 { for x in -1...1 { let key = TileKey(level, Int(middle.x) + x, Int(middle.y) + y); sheets[key] = try sheet(index, key, round: place, was) } }
         return { x, y in
             let at = SIMD2(own.x + x * own.metre, own.y - y * own.metre)
             return sheets.first { LandGrid.rect($0.key).holds(at.x, at.y) }?.value.spot(mercator: at.x, at.y)
         }
+    }
+
+    private func sheet(_ index: TunnelIndex, _ key: TileKey, round place: CLLocationCoordinate2D, _ was: (SIMD2<Double>) -> Double) throws -> LandSheet {
+        let own = LocalFrame(place), r = LandGrid.rect(key), c = index.changes(in: r, level: Int(key.level))
+        let data = LandTests.tile(160, low: 680, high: 730, normals: true) { x, y in 700 + was(SIMD2(r.west + x * r.width - own.x, own.y - (r.south - y * r.height)) / own.metre) }
+        let blob = LandCut.apply(c.cuts, tubes: c.tubes, to: try LandMesh(QuantizedMesh(data), key).blob(), key)
+        #expect(isWhole(try #require(LandMesh(blob))))
+        return try #require(LandSheet(key, blob))
     }
 
     /// The step reaches as far behind a wall beside the way as before it: there was a ditch between the wall and what it holds, and the wall stood by itself (Langstrasse). Now earth lies against its back, up to its top and no higher than it is a little further
@@ -1157,6 +1159,19 @@ struct TunnelTests {
             for out in [0.45, 0.9, 1.4, 2, 2.4, 4] { #expect(abs(land(edge(y) - out, y) + 8) < 0.5, "\(land(edge(y) - out, y)) at \(out) m outside, \(y)") }
             for out in [-0.3, -2, -6] { #expect(abs(land(edge(y) - out, y)) < 0.15, "\(land(edge(y) - out, y)) at \(-out) m inside, \(y)") }
         }
+        // It keeps that light as the tile goes over into the coarser one: at the step's head it was chance whether that or the way was found there.
+        let key = LandGrid.key(18, place), fine = try sheet(index, key, round: place, was), over = try sheet(index, LandGrid.parent(key), round: place, was), m = try #require(LandMesh(fine.blob)), r = LandGrid.rect(key), own = LocalFrame(place)
+        let vertices = UnsafeMutablePointer<LandVertex>.allocate(capacity: fine.points)
+        defer { vertices.deallocate() }
+        _ = fine.write(to: vertices, above: over)
+        var steps = 0
+        for i in Set(m.triangles[..<m.drawn]) {
+            let p = m.points[Int(i)], x = (r.west + Double(p.x & 0x7fff) / 32767 * r.width - own.x) / own.metre, y = (own.y - r.north - Double(p.y) / 32767 * r.height) / own.metre, above = vertices[Int(i)].leanAbove
+            guard p.wall == 2, p.lean.x < -114, abs(y) < 27, abs(x - edge(y)) < 0.4 else { continue }
+            steps += 1
+            #expect(above.x < -100, "\(above) at \(x), \(y)")
+        }
+        #expect(steps > 60, "\(steps)")
     }
 
     /// The same before the front's own wall, beside its opening. But the earth over another tube under that wall stays, or one would look into it; that over its own does not, which reaches out before a front whose way goes in very askew, and stood in the opening

@@ -294,7 +294,7 @@ nonisolated struct TunnelMesh {
             // A little behind the front it goes down: one would look through below it, where the land before it lies lower. It is as light as the way out there, and wider than the floor, for whoever looks in from the side.
             // (Not at the front itself: what lies less than 0.7 m behind the land is drawn before that, `TunnelShader`, and stood as a pale sill across half a metre of the way.)
             let (l, r) = (i == 0 ? from - 0.4 : from, i == lines.count - 1 ? to + 0.4 : to)
-            func edge(_ v: Double, _ z: Double) -> Corner { let p = m.place(Self.end, v / m.share); return Corner(p: SIMD3(p.x, p.y, some[0].p.z + m.rise * Self.end / m.share + z), n: up, tone: h.way.rawValue | Self.inside, beside: v - t, edge: h.way.isRail ? h.wide : wide, high: -0.5) }
+            func edge(_ v: Double, _ z: Double) -> Corner { let p = m.place(0, v / m.share) + m.front.inward * Self.end; return Corner(p: SIMD3(p.x, p.y, some[0].p.z + m.rise * Self.end / m.share + z), n: up, tone: h.way.rawValue | Self.inside, beside: v - t, edge: h.way.isRail ? h.wide : wide, high: -0.5) }
             add([edge(l, -Self.foot), edge(r, -Self.foot), edge(r, 0.05), edge(l, 0.05)])
         }
         // Where it ends, for whoever looks in, it is dark.
