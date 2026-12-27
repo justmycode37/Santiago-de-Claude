@@ -136,6 +136,20 @@ nonisolated struct TrackNet: Sendable {
         return nil
     }
 
+    /// The same for a way that is only followed (`match`): without shapes, and what a slip counts for there.
+    func after(_ c: Course) -> [(next: Course, cost: Double)] {
+        let own = tracks.points(of: c.line), (end, last) = c.isBack ? (own[own.startIndex], own[own.startIndex + 1]) : (own[own.endIndex - 1], own[own.endIndex - 2]), all = ends[Self.key(end)] ?? []
+        let m = SIMD2(LiveGeo.kx(at: Double(end.y) / 1e6), LiveGeo.mPerDeg) / 1e6
+        func way(_ a: SIMD3<Int32>, _ b: SIMD3<Int32>) -> SIMD2<Double> { simd_normalize(SIMD2(Double(b.x &- a.x), Double(b.y &- a.y)) * m) }
+        let out = way(last, end), on = all.compactMap { e -> (Course, Double)? in
+            guard e.line != c.line else { return nil }
+            let p = tracks.points(of: e.line), turn = simd_dot(out, e.isLast ? way(p[p.endIndex - 1], p[p.endIndex - 2]) : way(p[p.startIndex], p[p.startIndex + 1]))
+            return turn > Self.bend ? (Course(line: e.line, isBack: e.isLast), turn) : nil
+        }
+        let straight = all.count > 3 ? on.map(\.1).max() ?? 1 : -1
+        return on.map { ($0.0, $0.1 < straight ? 1 : 0) }
+    }
+
     // MARK: Beyond a way's end
 
     /// Metres of track found beyond a way's end: half of the longest train and a little.
@@ -211,9 +225,16 @@ nonisolated struct TrackNet: Sendable {
         var before = 0.0, beyond = 0.0
         /// It ends at the stop.
         let isInto: Bool
-        init(from line: [CLLocationCoordinate2D], before: Double = 0, beyond: Double = 0) { (self.line, self.before, self.beyond, isInto) = (line, before, beyond, false) }
+        /// How far along each point is, km.
+        let cum: [Double]
+        init(from line: [CLLocationCoordinate2D], before: Double = 0, beyond: Double = 0) { self.init(from: LiveLine(line), before: before, beyond: beyond) }
+        init(from line: LiveLine, before: Double = 0, beyond: Double = 0) { (self.line, cum, self.before, self.beyond, isInto) = (line.points, line.cum, before, beyond, false) }
         /// Of a way that ends at the stop.
-        init(to line: [CLLocationCoordinate2D], after: Double = 0, beyond: Double = 0) { (self.line, before, self.beyond, isInto) = (line.reversed(), after, beyond, true) }
+        init(to line: [CLLocationCoordinate2D], after: Double = 0, beyond: Double = 0) { self.init(to: LiveLine(line), after: after, beyond: beyond) }
+        init(to line: LiveLine, after: Double = 0, beyond: Double = 0) {
+            let length = line.lengthKm
+            (self.line, cum, before, self.beyond, isInto) = (line.points.reversed(), line.cum.reversed().map { length - $0 }, after, beyond, true)
+        }
     }
     /// The points of a way from a stop's track to where it is on the engine's again, and how many metres of the engine's they stand for.
     struct Lead: Sendable { var points: [CLLocationCoordinate2D], metres: Double }
@@ -244,7 +265,7 @@ nonisolated struct TrackNet: Sendable {
         let plane = Plane(stop)
         let ways = parts.compactMap { p -> Known? in
             guard p.line.count > 1, p.before < Self.nearest else { return nil }
-            let cum = LiveGeo.cumKm(p.line).map { $0 * 1000 }, total = cum[cum.count - 1]
+            let cum = p.cum.map { $0 * 1000 }, total = cum[cum.count - 1]
             guard total > 150, total < 400_000 else { return nil }
             // (only what a train may be led along: the rest may go through half the country)
             let n = min(cum.count, LiveGeo.segAt(cum, Self.farthest + 100) + 1)
@@ -331,10 +352,11 @@ nonisolated struct TrackNet: Sendable {
 
     /// The engine's way with its ends on the tracks of the day's platforms (`track`). As long as the engine's, and each place of it as far along: what is a few metres longer over the points is gone over a little
     /// faster. nil: it stays as it is.
-    func lay(_ line: [CLLocationCoordinate2D], from: Track?, to: Track?) -> LiveLine? {
-        let a = from?.out, b = to?.into
+    func lay(_ line: [CLLocationCoordinate2D], from: Track?, to: Track?) -> LiveLine? { lay(LiveLine(line), from: from, to: to) }
+    func lay(_ way: LiveLine, from: Track?, to: Track?) -> LiveLine? {
+        let a = from?.out, b = to?.into, line = way.points
         guard line.count > 1, a != nil || b != nil else { return nil }
-        let own = LiveGeo.cumKm(line), low = (a?.metres ?? 0) / 1000, high = own[own.count - 1] - (b?.metres ?? 0) / 1000, least = 0.00005
+        let own = way.cum, low = (a?.metres ?? 0) / 1000, high = own[own.count - 1] - (b?.metres ?? 0) / 1000, least = 0.00005
         var points: [CLLocationCoordinate2D] = [], cum: [Double] = []
         func add(_ p: [CLLocationCoordinate2D], from: Double, _ metres: Double) {
             let c = LiveGeo.cumKm(p), length = c[c.count - 1], k = length > 0 ? metres / 1000 / length : 0

@@ -263,7 +263,7 @@ nonisolated struct TrackNetTests {
     // MARK: Made-up tracks
 
     /// Tracks of points in metres to the east and to the north and above the sea.
-    private static func made(_ lines: [[SIMD3<Double>]]) throws -> (net: TrackNet, tracks: RailTracks) {
+    static func made(_ lines: [[SIMD3<Double>]]) throws -> (net: TrackNet, tracks: RailTracks) {
         func word(_ n: Int) -> Data { withUnsafeBytes(of: UInt32(n).littleEndian) { Data($0) } }
         func number(_ n: Int) -> Data { var n = n << 1 ^ n >> 63, d = Data(); while n > 127 { d.append(UInt8(n & 127 | 128)); n >>= 7 }; d.append(UInt8(n)); return d }
         func block(_ all: [Int]) -> Data { let d = all.reduce(into: Data()) { $0.append(number($1)) }; return word(d.count) + d }

@@ -59,9 +59,22 @@ nonisolated final class VehicleBodies {
         guard from != nil || to != nil else { return l }
         let key = Joined(path: path, from: from.map(Spot.init), to: to.map(Spot.init))
         if let hit = joined[key] { return hit }
+        // The marks are OpenStreetMap's, a little beside the drawn rails: the way begins and ends as far along them as the mark is.
+        func ends(_ way: [CLLocationCoordinate2D], at mark: CLLocationCoordinate2D) -> [CLLocationCoordinate2D] {
+            let end = way[way.count - 1]
+            guard LiveGeo.distKm(mark, end) <= 0.005 else { return way }
+            var left = way
+            while left.count > 1 {
+                let a = left[left.count - 2], b = left[left.count - 1], m = LiveGeo.xy(mark, from: a), d = LiveGeo.xy(b, from: a), l = d.x * d.x + d.y * d.y, k = l > 0 ? (m.x * d.x + m.y * d.y) / l : -1
+                // (beyond its last point it goes on straight)
+                if k > 0, k < 1 || left.count == way.count { return left.dropLast() + [LiveGeo.offset(a, east: d.x * k, north: d.y * k)] }
+                left.removeLast()
+            }
+            return way
+        }
         var pts = l.points
-        if let from, LiveGeo.distKm(from, pts[0]) <= 0.005 { pts[0] = from }
-        if let to, LiveGeo.distKm(to, pts[pts.count - 1]) <= 0.005 { pts[pts.count - 1] = to }
+        if let from { pts = ends(pts.reversed(), at: from).reversed() }
+        if let to { pts = ends(pts, at: to) }
         if joined.count > 600 { joined = [:] }
         let made = LiveLine(pts)
         joined[key] = made
