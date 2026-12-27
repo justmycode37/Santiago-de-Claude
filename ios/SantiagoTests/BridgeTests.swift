@@ -1819,7 +1819,8 @@ struct BridgeTests {
             // (that pavement's edge is 7.3 m from the road's middle)
             let wall = all.filter { $0.v.tone == BridgeMesh.fence && $0.p.y * side > 8 && $0.p.x < -7.5 }.map(\.p.x)
             #expect(wall.contains { $0 < -12.9 } && wall.contains { $0 > -9 }, "\(side): \(wall)")
-            #expect(all.contains { $0.v.tone == BridgeMesh.body && $0.p.x < -13 && $0.p.y * side > 8 && $0.p.z < 533 }, "no abutment at \(side)")
+            // (it stands 12 cm inside the deck's edges, which are 8.1 and 9.4 m from its middle)
+            #expect(all.contains { $0.v.tone == BridgeMesh.body && $0.p.x < -13 && $0.p.y * side > 7.9 && $0.p.z < 533 }, "no abutment at \(side)")
         }
     }
 
