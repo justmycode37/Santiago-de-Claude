@@ -1,6 +1,7 @@
 # prepare.py: the app's own sources and tests into this package, without what needs a Mac
 import pathlib,re,shutil
 ios=pathlib.Path('../ios'); m=ios/'Santiago/World/Model'; out=pathlib.Path('Sources/Santiago'); tests=pathlib.Path('Tests/SantiagoTests')
+out.mkdir(parents=True,exist_ok=True); tests.mkdir(parents=True,exist_ok=True)
 for n in 'LandCut LandGrid LandMesh LocalFrame QuantizedMesh TileBlob TunnelCuts TunnelFile TunnelFloors TunnelGround TunnelMesh ShoreFile'.split(): shutil.copy(m/f'{n}.swift',out/f'{n}.swift')
 for n in 'LandCutTests ShoreTests'.split():
     if (ios/f'SantiagoTests/{n}.swift').exists(): shutil.copy(ios/f'SantiagoTests/{n}.swift',tests/f'{n}.swift')
