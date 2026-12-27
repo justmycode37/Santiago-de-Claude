@@ -1,0 +1,17 @@
+101 and 5 views, 4 compared
+{'not at rest 0': 0, 'not at rest 1': 0, 'views': 4, 'looks': 16, 'land': 180, 'cells': 1, 'houses': 1, 'stops': 5, 'stops in the picture': 9, 'stops version 14 lacks itself': 4, 'stations': 106, 'landmarks': 144, "places on the ground's pages": 612, 'beams': 0, 'masts': 39, 'bridges': 12, 'spans': 30774, 'mouths': 1, 'groves': 6, 'trees': 98468, 'names': 2, 'steps': 0, 'stoppieces': 4}
+until at rest: median 3844 ms, 9 of 10 within 4247 ms
+until at rest: median 3896 ms, 9 of 10 within 3915 ms
+at rest, first: 4 looks, median 3896 ms, at most 3915 ms; frames median 89, at most 107
+at rest, turned: 4 looks, median 1908 ms, at most 2156 ms; frames median 21, at most 30
+at rest, back: 4 looks, median 1513 ms, at most 1713 ms; frames median 3, at most 13
+at rest, other page: 4 looks, median 1881 ms, at most 1945 ms; frames median 18, at most 23
+houses reach out of their cell: median 16 m, 95 of 100 71 m, 99 of 100 116 m, most [(98, '11/634/1165'), (98, '11/1327/1610'), (112, '11/1328/1611'), (116, '11/1184/1270'), (116, '11/1327/1611'), (153, '11/630/1168')] 273 cells; highest box 101.5999984741211
+
+
+fewer bridges: 2 in 2 views
+    shot-Zurich-Bellevue,47.366558,8.545353,20.0,45.0,0.0 5.0 4.0
+    shot-Zurich-Bahnhofplatz,47.37749,8.542071,20.0,45.0,180.0 3.0 2.0
+
+fewer spans: 1 in 1 views
+    shot-Zurich-Bahnhofplatz,47.37749,8.542071,20.0,45.0,180.0 14088.0 12782.0
