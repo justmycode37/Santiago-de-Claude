@@ -581,14 +581,17 @@ private nonisolated struct Cutter {
             pieces[Int(n)].face = Int32(faces.count - 1)
         }
     }
-    /// Finds those of the corners near from which the land falls away steeply. They keep their light: with a flat way's they were pale teeth in the cliff below it.
+    /// Finds those of the corners near from which the land falls away steeply. They keep their light: with a flat way's they were pale teeth in the cliff below it. (On the tile's edge only a fall along that edge counts, which the tile beside it has too: or the two had another light there.)
     private mutating func brinks() {
         for n in near {
             let t = pieces[Int(n)], (a, b, c) = (corners[Int(t.a)], corners[Int(t.b)], corners[Int(t.c)]), low = min(a.height, b.height, c.height) + 0.5
             guard max(a.height, b.height, c.height) > low else { continue }
             let p = b.at - a.at, q = c.at - a.at, flat = Self.cross(p, q)
             guard simd_length_squared((b.height - a.height) * q - (c.height - a.height) * p) > flat * flat else { continue }
-            for i in [t.a, t.b, t.c] where corners[Int(i)].height > low { corners[Int(i)].brink = turn }
+            for i in [t.a, t.b, t.c] where corners[Int(i)].height > low {
+                let own = corners[Int(i)], edge = edges(own.at)
+                if edge == 0 || [a, b, c].contains(where: { edges($0.at) & edge != 0 && own.height - $0.height > max(0.5, simd_distance(own.at, $0.at)) }) { corners[Int(i)].brink = turn }
+            }
         }
     }
     /// How a piece climbs, metres for each metre.
