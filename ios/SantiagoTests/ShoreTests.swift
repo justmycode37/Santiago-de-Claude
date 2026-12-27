@@ -142,7 +142,9 @@ import Testing
             #expect(steep, "\(middle) \(away) \(h)")
             // (it looks to the water, and one triangle of it all but the same way)
             let lean = c.map { SIMD2(Double($0.lean.x), Double($0.lean.y)) / 127 }, ahead = middle + lean[0] * 0.5
-            #expect(lean.allSatisfy { simd_length($0) > 0.9 } && Self.away(ahead, Self.way) < 0, "\(middle) \(lean)")
+            #expect(lean.allSatisfy { simd_length($0) > 0.9 })
+            // (right in a corner the other wall is ahead)
+            if Self.way.allSatisfy({ simd_distance($0, middle) > 0.8 }) { #expect(Self.away(ahead, Self.way) < -0.1, "\(middle) \(lean)") }
         }
         #expect(walls > 60)
         // (nor do the points of the street above it, or of the water, lean like one)
