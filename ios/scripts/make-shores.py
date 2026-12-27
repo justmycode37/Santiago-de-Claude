@@ -72,7 +72,7 @@ def near_houses(line, tree):
     on = tree.query(p, distance_upper_bound=HOUSE)[0] < HOUSE
     if not on.any(): return []
     many = int(math.ceil(MORE / (s[1] - s[0])))
-    on = np.convolve(on, np.ones(2 * many + 1), "same") > 0
+    on = np.convolve(on, np.ones(2 * many + 1))[many:-many] > 0
     if on.all(): return [line]
     if isRing:
         # (from a place that is left out, so that none is cut in two)
