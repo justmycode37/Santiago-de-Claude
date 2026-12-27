@@ -491,13 +491,13 @@ struct TunnelTests {
         #expect(bridge.open == 0 && none.open > 50, "behind a bridge \(bridge.open) of \(bridge.asked) looks go through, elsewhere \(none.open)")
     }
 
-    /// The walls beside the way go down as far only right beside the front: further out there is a bridge or nothing under the road, and they would hang there as a curtain.
+    /// The walls beside the way do not go down with it: there is a bridge or nothing under the road, and they would hang there as a curtain.
     @Test func behindABridgeOnlyTheFrontsWallGoesDown() throws {
         for wing in [[-4.0, 0, -9, -14, 7, 2], [4, 0, 4.2, -21, 7, 2], [4, 0, 4, -1.5, 7, 6]] {
             let index = TunnelIndex(try #require(TunnelFile(try Self.file([Front(wings: [wing], holes: [Hole(kind: 8 | 32)])])))), walls = try built(index, 0, lower: 10).walls.joined()
-            let out = walls.filter { simd_length(SIMD2($0.x - wing[0], $0.y)) > TunnelMesh.corner + 0.6 && $0.y < -0.1 }
-            #expect(out.allSatisfy { $0.z > -TunnelMesh.foot - 0.05 }, "\(wing): \(out.map(\.z).min() ?? 0) m")
-            #expect(walls.contains { $0.y < -1 && $0.z < -TunnelMesh.abutment + 0.1 } && (wing[3] > -2 || out.contains { $0.z < -TunnelMesh.foot + 0.05 }), "\(wing)")
+            let out = walls.filter { $0.y < -0.7 }
+            #expect(!out.isEmpty && out.allSatisfy { $0.z > -TunnelMesh.foot - 0.05 }, "\(wing): \(out.map(\.z).min() ?? 0) m")
+            #expect(walls.contains { $0.y > -0.7 && $0.z < -TunnelMesh.abutment + 0.1 }, "\(wing)")
         }
     }
 
