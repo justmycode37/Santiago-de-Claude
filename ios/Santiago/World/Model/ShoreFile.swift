@@ -119,7 +119,9 @@ nonisolated struct ShoreIndex: Sendable {
     /// The level of the squares they are sorted into; and how many sides of a wall are looked at together.
     private static let level = 14, together = 24
     /// Coarser tiles stay as they are: they are only seen from so far that a quay is a line.
-    static let from = 16
+    static let from = 15
+    /// Metres a wall may be beside its place on the two coarsest of them: there it has fewer corners.
+    private static func loose(_ level: Int) -> Double { level >= 17 ? 0 : level == 16 ? 0.15 : 0.3 }
 
     init(_ file: ShoreFile) {
         self.file = file
@@ -156,7 +158,13 @@ nonisolated struct ShoreIndex: Sendable {
             let first = pieces[Int(found[from])]
             while to + 1 < found.count, found[to + 1] - found[to] <= 1, pieces[Int(found[to + 1])].wall == first.wall { to += 1 }
             let last = pieces[Int(found[to])], wall = file.walls[Int(first.wall)], range = Int(first.from)...Int(last.to)
-            let points = range.map { i in
+            var some = Array(range)
+            if case let most = Self.loose(level), most > 0 {
+                // (each piece by itself, so that every tile leaves out the same)
+                some = [range.lowerBound]
+                for k in Int(found[from])...Int(found[to]) { simplify(Int(pieces[k].from), Int(pieces[k].to), most, &some) }
+            }
+            let points = some.map { i in
                 let p = file.points[i]
                 return ShoreLine.Point(at: SIMD2(LocalFrame.x(Double(p.at.x) / 4e6), LocalFrame.y(Double(p.at.y) / 4e6)), level: Double(p.level), high: Double(p.high), land: Double(p.land), water: Double(p.water))
             }
@@ -169,6 +177,22 @@ nonisolated struct ShoreIndex: Sendable {
             from = to + 1
         }
         return out
+    }
+
+    /// The points between two that are needed, for the line to stay where it is to within `most` metres, and as high to within twice that; and the last one.
+    private func simplify(_ a: Int, _ b: Int, _ most: Double, _ out: inout [Int]) {
+        let p = file.points[a], q = file.points[b], east = cos(Double(p.at.y) / 4e6 * .pi / 180) * LocalFrame.equatorM / 360 / 4e6, north = LocalFrame.equatorM / 360 / 4e6
+        func from(_ i: Int) -> SIMD2<Double> { SIMD2(Double(file.points[i].at.x - p.at.x) * east, Double(file.points[i].at.y - p.at.y) * north) }
+        let way = from(b), long = max(1e-6, simd_length_squared(way))
+        var worst = (off: most, i: -1)
+        for i in a + 1..<max(a + 1, b) {
+            let e = from(i), t = max(0, min(1, simd_dot(e, way) / long)), r = file.points[i], f = Float(t)
+            let off = max(simd_length(e - way * t), Double(max(abs(r.high - p.high - (q.high - p.high) * f), abs(r.level - p.level - (q.level - p.level) * f))) / 2)
+            if off > worst.off { worst = (off, i) }
+        }
+        guard worst.i > 0 else { out.append(b); return }
+        simplify(a, worst.i, most, &out)
+        simplify(worst.i, b, most, &out)
     }
 
     /// The app's, read once, by whoever is first.

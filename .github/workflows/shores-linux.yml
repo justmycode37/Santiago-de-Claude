@@ -22,7 +22,7 @@ jobs:
       - run: set -o pipefail; swift build --build-tests -Xswiftc -enable-testing -c release 2>&1 | grep -E "error|Build" | sort -u | tail -40
       - run: set -o pipefail; swift test --skip-build -Xswiftc -enable-testing -c release 2>&1 | grep -aE "✘|Test run|error" | cut -c1-600 | tail -60
   look:
-    strategy: { fail-fast: false, matrix: { level: [16, 17, 18] } }
+    strategy: { fail-fast: false, matrix: { level: [15, 16, 17, 18] } }
     runs-on: ubuntu-latest
     container: swift:6.2-noble
     timeout-minutes: 40
@@ -34,12 +34,11 @@ jobs:
       - run: set -o pipefail; swift build -c release -Xswiftc -enable-testing --product Quays 2>&1 | grep -E "error|Build" | sort -u | tail
       - uses: actions/cache/restore@v4
         with: { path: linux/land, key: "quays-land-${{ matrix.level }}-${{ github.run_id }}", restore-keys: "quays-land-${{ matrix.level }}-" }
-      - run: python3 tiles.py land ${{ matrix.level }} walls 600; [ ${{ matrix.level }} = 16 ] || python3 tiles.py land ${{ matrix.level }} places places.txt
+      - run: python3 tiles.py land ${{ matrix.level }} walls 600; python3 tiles.py land ${{ matrix.level }} places places.txt
       - uses: actions/cache/save@v4
         with: { path: linux/land, key: "quays-land-${{ matrix.level }}-${{ github.run_id }}" }
       - run: set -o pipefail; python3 bridge-ends.py > out/ends.txt; wc -l out/ends.txt; if [ ${{ matrix.level }} = 17 ]; then python3 tiles.py trees 10 trees 20250728; fi; mkdir -p trees; .build/release/Quays count land ${{ matrix.level }} out/ends.txt trees | tee out/count-${{ matrix.level }}.txt
-      - if: matrix.level > 16
-        run: .build/release/Quays scene land ${{ matrix.level }} places.txt out && python3 scene.py places.txt out ${{ matrix.level }}; rm -rf out/*.bin out/vt
+      - run: .build/release/Quays scene land ${{ matrix.level }} places.txt out && python3 scene.py places.txt out ${{ matrix.level }}; rm -rf out/*.bin out/vt
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "look-${{ matrix.level }}", path: linux/out, retention-days: 3 }

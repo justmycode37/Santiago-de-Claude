@@ -401,26 +401,34 @@ private nonisolated struct Cutter {
     mutating func build(_ quays: [Quay]) {
         guard !quays.isEmpty else { return }
         let size = square * Double(Self.net)
-        for q in quays { for i in 1..<q.points.count { for (a, b) in [(q.points[i - 1].foot, q.points[i].foot), (q.points[i - 1].head, q.points[i].head)] {
-            guard let (a, b) = Self.within(a, b, size), let i = insert(a), let j = insert(b) else { continue }
-            draw(i, j)
-        } } }
+        for q in quays { for isHead in [false, true] {
+            // (from place to place: each is asked for once)
+            var last: (at: SIMD2<Double>, i: Int32)?
+            for i in 1..<q.points.count {
+                guard let (a, b) = isHead ? Self.within(q.points[i - 1].head, q.points[i].head, size) : Self.within(q.points[i - 1].foot, q.points[i].foot, size) else { continue }
+                guard let i = last?.at == a ? last?.i : insert(a), let j = insert(b) else { last = nil; continue }
+                draw(i, j)
+                last = (b, j)
+            }
+        } }
         // (for each point the nearest wall counts)
         var nearest = [(away: Double, quay: Int32, side: Int32, t: Double, isLand: Bool)](repeating: (.infinity, -1, 0, 0, false), count: corners.count)
         for (n, q) in quays.enumerated() { for s in 0..<q.points.count - 1 {
             let room = q.room(s), box = q.box(s, room), a = q.points[s], b = q.points[s + 1], way = b.foot - a.foot, long = simd_length_squared(way)
             guard box.high.x > 0, box.high.y > 0, box.low.x < size.x, box.low.y < size.y else { continue }
             look(box.low, box.high)
-            for k in near { for i in [Int(pieces[Int(k)].a), Int(pieces[Int(k)].b), Int(pieces[Int(k)].c)] where corners[i].seen != turn {
+            // (beyond its own end there is no wall)
+            let least = s == 0 && q.begins ? 0 : -Double.infinity, most = s == q.points.count - 2 && q.ends ? 1 : Double.infinity
+            func ask(_ i: Int, _ turn: Int32) {
+                guard corners[i].seen != turn else { return }
                 corners[i].seen = turn
                 let e = corners[i].at - a.foot, along = simd_dot(e, way) / long
-                // (beyond its own end there is no wall)
-                if s == 0, q.begins, along < 0 { continue }
-                if s == q.points.count - 2, q.ends, along > 1 { continue }
+                guard along >= least, along <= most else { return }
                 let t = max(0, min(1, along)), off = e - way * t, away = simd_length_squared(off)
-                guard away < nearest[i].away - 1e-9, away < room * room else { continue }
+                guard away < nearest[i].away - 1e-9, away < room * room else { return }
                 nearest[i] = (away, Int32(n), Int32(s), t, simd_dot(off, t <= 0 ? a.both : t >= 1 ? b.both : a.behind) > 0)
-            } }
+            }
+            for k in near { let t = pieces[Int(k)]; ask(Int(t.a), turn); ask(Int(t.b), turn); ask(Int(t.c), turn) }
         } }
         for i in corners.indices where nearest[i].quay >= 0 {
             let n = nearest[i], q = quays[Int(n.quay)], a = q.points[Int(n.side)], b = q.points[Int(n.side) + 1], away = n.away.squareRoot()
