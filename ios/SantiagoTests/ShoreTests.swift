@@ -300,7 +300,7 @@ import Testing
         func land(_ m: SIMD2<Double>) -> Double { let t = max(0, min(1, (m.y + 1.2 * sin(m.x * 1.3)) / 1.5 + 0.5)); return bed(m) + (bank(SIMD2(m.x, max(m.y, 0.25))) - bed(m)) * t }
         let ends = [80.0, 40, 0, -40, -80].map { SIMD2($0, 0) }, blob = try Self.tile(Self.key, 60, land), before = try #require(LandSheet(Self.key, blob))
         func made(_ isDry: Bool) throws -> LandSheet {
-            let line = ShoreLine(points: ends.map { .init(at: Self.square($0), level: bed($0), high: 3, land: 2.5, water: 3) }, begins: false, ends: false, isDry: isDry)
+            let line = ShoreLine(points: ends.map { .init(at: Self.square($0), level: bed($0), high: 3, land: 4, water: 3) }, begins: false, ends: false, isDry: isDry)
             return try #require(LandSheet(Self.key, LandCut.apply([], shores: [line], to: blob, Self.key)))
         }
         let wall = try made(true), quay = try made(false)
@@ -315,16 +315,18 @@ import Testing
         #expect(low < 0.05 && high < 0.1 && torn > 1.5, "before it \(low) (was \(torn)), behind it \(high)")
         #expect(far < 0.3 && level > 0.25, "the bank is lower by \(far), as a quay's land by \(level)")
         // Its face is masonry as a quay's, and looks to the track; the bed is as light as the slope it has.
-        let mesh = try #require(LandMesh(LandCut.apply([], shores: [ShoreLine(points: ends.map { .init(at: Self.square($0), level: bed($0), high: 3, land: 2.5, water: 3) }, begins: false, ends: false, isDry: true)], to: blob, Self.key))), r = LandGrid.rect(Self.key)
+        let mesh = try #require(LandMesh(LandCut.apply([], shores: [ShoreLine(points: ends.map { .init(at: Self.square($0), level: bed($0), high: 3, land: 4, water: 3) }, begins: false, ends: false, isDry: true)], to: blob, Self.key))), r = LandGrid.rect(Self.key)
         #expect(Self.isWhole(mesh))
         let face = mesh.quays.map { mesh.points[Int($0)] }.filter { $0.wall == 2 }
         #expect(face.count > 20 && face.allSatisfy { $0.lean.y < -100 })
+        var banks = 0
         for p in mesh.points where p.wall < 2 && p.x & 0x8000 == 0 {
             let y = (Self.frame.y - r.north - Double(p.y) / 32767 * r.height) / Self.frame.metre
             if y > -2.5, y < 0.1 { #expect(abs(Int(p.lean.x) - 4) < 4 && abs(Int(p.lean.y)) < 4, "\(y) \(p.lean)") }
             // (the bank's own, not the torn edge's that was there)
-            if y > 0.6, y < 2 { #expect(abs(Int(p.lean.x) - 4) < 12 && abs(Int(p.lean.y) + 47) < 20, "\(y) \(p.lean)") }
+            if y > 0.6, y < 3 { banks += 1; #expect(abs(Int(p.lean.x) - 4) < 12 && abs(Int(p.lean.y) + 47) < 20, "\(y) \(p.lean)") }
         }
+        #expect(banks > 20)
     }
 
     /// What is cut for a landmark or a tunnel is cut out of the quay, not the other way round; and a tile no wall comes near to stays as it is.

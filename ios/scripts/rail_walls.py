@@ -10,7 +10,7 @@ STEP = 0.25
 AWAY = np.arange(-28, 29) * STEP
 ZERO = 28
 # Metres: how high a wall is at least where it goes on, somewhere, and in the middle; how long it is; how wide its step may be, and how much more for each metre it is high: at any place, and in the middle of it (a slope is wider).
-LOWEST, HIGHEST, MIDDLE, LONG = 0.45, 1.3, 1.0, 8
+LOWEST, HIGHEST, MIDDLE, LONG = 0.45, 1.6, 1.2, 12
 WIDE, LEAN = (1.5, 0.55), (1.3, 0.35)
 # Metres the app's land may be otherwise than the newer one, further off than its own ragged step reaches, at any place and in a wall's middle: more, and something was built there since.
 OTHER, USUAL = 0.7, 0.4

@@ -117,7 +117,8 @@ def main():
                 d, i = ground.query(p, distance_upper_bound=EDGE)
                 why[6] = np.isfinite(d) & (firm[np.minimum(i, len(firm) - 1), 2] > level + high - 1)
                 told_.append(why)
-                return why.any(0)
+                # (a bridge that ends above the wall's head hides nothing of it, and the land behind it is not brought down)
+                return why[[0, 1, 2, 3, 4, 6]].any(0)
             told_ = []
             out, told = rail_walls.along(line, lambda x: rail_walls.grid(h, e0, n0, x), lambda x: m, without)
             why = told_[0]
