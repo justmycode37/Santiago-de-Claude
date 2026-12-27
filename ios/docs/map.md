@@ -190,6 +190,16 @@ else the nearest within 22 points, so a small thing on its own has a reach of 44
 is that near. Of two alike the upper one, then the one whose middle is nearer. A layer that draws without markers answers
 `hits(at:)`.
 
+### A pin in the hand
+
+A long press on a marker with `isMovable` takes hold of it (`MapHost.lift`, `Haptic.lift`): larger, over the others, its foot 28 points above where it was taken, as nobody sees through a finger. The map stays
+still under it, and whatever its layer draws meanwhile leaves it there. Let go, the layer is asked (`moved(_:to:)`): it stays, or glides back. It also goes back where it was held and not moved, or let go over
+the sheet or off the free part of the map. VoiceOver has no such gesture: what it moves has to be changed in another way too.
+
+`JourneyMapLayer` has the trip's start, destination and stops on the way so (`Search/MovedPin.swift`): the place is set and the journeys are planned again, as from the trip's card. Where none are found its pin stays alone on the map, to be moved on. An end that an add-on's way
+covers stays, and a stop on the way where the engine takes only stations. While a trip is followed its start and destination can be moved as well: they are asked whether it ends (`EndFollowing`), and it is
+planned again from there.
+
 ## Vehicles
 
 `VehicleLayer` draws what a `VehicleSource` knows; `LiveVehiclesStore` is one. The source says which vehicles there are, the

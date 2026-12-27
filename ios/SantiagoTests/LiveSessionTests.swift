@@ -932,6 +932,79 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertEqual(app.mapPath.last, .tracking("new"))
     }
 
+    // MARK: A pin of the trip under way that is moved
+
+    func testAMovedPinAsksBeforeItEndsTheTripUnderWay() async throws {
+        list("old", in: 5, walk: 400)
+        app.open(.journeys)
+        app.open(.tracking("old"))
+        tracking.start(journeyID: "old")
+        let search = search(), there = Town.at(15_000, 0)
+        XCTAssertTrue(tracking.canMovePin(.to, isFollowed: true))
+        XCTAssertFalse(tracking.canMovePin(.via(0), isFollowed: true), "its stops on the way are changed in its list")
+
+        XCTAssertFalse(tracking.movePin(.to, to: .init(latitude: 48.86, longitude: 2.35), isFollowed: true, search))
+        XCTAssertNil(search.moved, "nothing to ask")
+        XCTAssertTrue(tracking.movePin(.to, to: there, isFollowed: true, search))
+        XCTAssertEqual(search.moved?.isAsking, true)
+        XCTAssertEqual(tracking.journeyID, "old", "it goes on")
+        XCTAssertEqual(app.to?.name, "Zug")
+
+        tracking.endAndMove(search)
+        XCTAssertFalse(tracking.isTracking)
+        XCTAssertNil(KeptTrip(defaults))
+        await until("its destination is there") { app.to?.id != "z" }
+        XCTAssertEqual(try XCTUnwrap(app.to).coordinate.longitude, there.longitude, accuracy: 1e-6)
+        XCTAssertNil(app.from, "from where they are, as before")
+        await until("the journeys are on show") { app.mapPath.last == .journeys }
+    }
+
+    func testAMovedPinOfATripThatHasArrivedAsksNothing() async throws {
+        list("old", in: -29.9)
+        tracking.start(journeyID: "old")
+        for s in 0..<4 {
+            app.location.onFix?(CLLocation(coordinate: Town.at(20_000, 0), altitude: 0, horizontalAccuracy: 5, verticalAccuracy: 5, timestamp: AppClock.now.addingTimeInterval(Double(s) - 4)))
+        }
+        await until("arrived") { tracking.isArrived }
+        let search = search()
+        XCTAssertTrue(tracking.movePin(.to, to: Town.at(15_000, 0), isFollowed: true, search))
+        XCTAssertFalse(tracking.isTracking)
+        XCTAssertNotEqual(search.moved?.isAsking, true)
+    }
+
+    /// The pins of the journey on the map: each can be moved, stands where it was let go, and VoiceOver goes on saying what it is.
+    func testThePinsOfTheJourneyOnTheMapCanBeMoved() async throws {
+        list("a", in: 30, walk: 600)
+        app.journeys.features = ["via", "via_place"]
+        app.journeys.via = rosengarten
+        app.page = .map
+        app.open(.journeys)
+        app.location.pretend(CLLocation(coordinate: Town.at(-3000, 0), altitude: 0, horizontalAccuracy: 5, verticalAccuracy: 5, timestamp: AppClock.now)) // (not at its start)
+        let store = search(), host = app.map.hostView(), layer = JourneyMapLayer(app: app, tracking: tracking, search: store), screen = UIView(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
+        host.view.frame = screen.bounds
+        app.map.setCamera(center: Town.at(-200, 0), zoom: 14, duration: 0)
+        app.map.add(layer)
+        screen.addSubview(host.view)
+        screen.layoutIfNeeded()
+        func pins() -> [String: Santiago.MapMarker] { Dictionary(host.surfaces.flatMap { $0.markers.values.map(\.marker) }.filter(\.isMovable).map { ($0.id, $0) }) { a, _ in a } }
+        await until("the pins are there: \(pins().keys.sorted())") { pins().keys.sorted() == ["end", "start", "via0"] }
+        XCTAssertFalse(layer.moved("stop0", to: Town.at(0, 0)))
+        let there = Town.at(-900, 300)
+        XCTAssertTrue(layer.moved("start", to: there))
+        func stands() -> Bool { pins()["start"].map { LiveGeo.distM($0.coordinate, there) < 1 } == true }
+        await until("it stands there") { stands() }
+        await until("no journeys go there") { if case .failed = app.journeys.phase { true } else { false } }
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertTrue(stands(), "it stays, to be moved on")
+        XCTAssertEqual(pins()["start"]?.spoken, pins()["start"].map { _ in String(localized: "Starting point") })
+        // one whose engine takes only stations as a stop on the way
+        app.journeys.features = ["via"]
+        XCTAssertFalse(tracking.canMovePin(.via(0), isFollowed: false))
+        app.from = app.to
+        await until("the trip asks for another place: it is gone") { pins().isEmpty }
+        app.map.remove(layer)
+    }
+
     // MARK: A spot on the map as a stop on the way
 
     private func search() -> SearchStore {

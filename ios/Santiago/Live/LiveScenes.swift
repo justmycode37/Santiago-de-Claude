@@ -106,6 +106,14 @@ enum LiveScenes {
             }
             await all["tracking-ride"]!(app, trip)
         },
+        // the destination's pin was moved: whether the trip under way is to end
+        "tracking-pin-moved": { app, trip in
+            Task {
+                try? await Task.sleep(for: .seconds(14))
+                if let tracking, let search = SearchScenes.store, let end = tracking.own?.to.coordinate { _ = tracking.movePin(.to, to: .init(latitude: end.latitude + 0.002, longitude: end.longitude), isFollowed: true, search) }
+            }
+            await all["tracking-ride"]!(app, trip)
+        },
         // a dropped pin's card, and the wait for a tap, on the way
         "tracking-pin": { app, trip in
             Task { try? await Task.sleep(for: .seconds(14)); await SearchScenes.all["place-pin"]!(app, "") }

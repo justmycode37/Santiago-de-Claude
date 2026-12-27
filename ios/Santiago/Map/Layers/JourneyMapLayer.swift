@@ -6,7 +6,7 @@ import SwiftUI
 /// shows the journeys, a journey or its tracking; the step the traveller looks at keeps its colour and the others fade, and
 /// so does what lies behind them on the way.
 final class JourneyMapLayer: MapLayer {
-    private let app: AppModel, tracking: TrackingStore
+    private let app: AppModel, tracking: TrackingStore, search: SearchStore?
     private var surface: MapSurface?
     private var drawing = JourneyMapDrawing()
     private var parts: JourneyMapParts? { drawing.parts }
@@ -23,14 +23,18 @@ final class JourneyMapLayer: MapLayer {
     private var friend: [[CLLocationCoordinate2D]] = []
     /// What the map's model has been told (read there, this layer would draw again for its own news).
     private var isShowing = false
+    /// A pin that was let go at another place, and those that can be.
+    private var moved: MovedPin?, movable: Set<TripEnd> = []
     /// You are where it starts: your dot is there, and no pin.
     private var isAtStart = false
     /// What there is from near by stays as a tilted map comes to lie on the land.
     private var steady = StopIndex.Steady()
 
-    init(app: AppModel, tracking: TrackingStore) {
+    /// - Parameter search: sets the trip's places as its pins are moved; without it they stay where they are
+    init(app: AppModel, tracking: TrackingStore, search: SearchStore? = nil) {
         self.app = app
         self.tracking = tracking
+        self.search = search
     }
 
     func attach(to surface: MapSurface) {
@@ -85,6 +89,8 @@ final class JourneyMapLayer: MapLayer {
         focus = app.journeys.selected?.id == journey?.id ? app.journeys.focusedPart : nil
         endName = (isFollowed ? tracking.trip?.destination : app.journeys.plannedTo?.shownName) ?? String(localized: "Destination")
         vias = isPlanned ? app.journeys.vias.map(\.place) : []
+        moved = search?.movedPin
+        movable = search == nil ? [] : !isFollowed && !isPlanned ? Set(moved.map { [$0.end] } ?? []) : Set(([.from, .to] + vias.indices.map { .via($0) }).filter { tracking.canMovePin($0, isFollowed: isFollowed) })
         friend = !isPlanned ? [] : app.journeys.join?.friend.rides.map(JourneyGeometry.ridePath).filter { $0.count > 1 } ?? []
         if let journey {
             var progress: JourneyMapParts.Progress?, rerouted: [Int: [CLLocationCoordinate2D]] = [:]
@@ -203,7 +209,8 @@ final class JourneyMapLayer: MapLayer {
         guard let surface else { return }
         guard let parts, let view = surface.viewport else {
             steady.clear()
-            surface.setMarkers([])
+            // (no journeys go to where the pin was moved, or not yet: it is there already)
+            surface.setMarkers(moved.map { m in [pin(m.end, at: m.place.coordinate, name: nil)] } ?? [])
             return
         }
         let box = view.bounds.padded(0.2), z = steady.zoom(view.zoom, in: box)
@@ -288,29 +295,41 @@ final class JourneyMapLayer: MapLayer {
             }
         }
         isAtStart = atStart
-        if let start = parts.start, !isAtStart {
-            var m = MapMarker(id: "start", coordinate: start, icon: .start)
+        if let start = parts.start, !isAtStart || moved?.end == .from { out.append(pin(.from, at: start, name: nil)) }
+        for (i, via) in vias.enumerated() { out.append(pin(.via(i), at: via.coordinate, name: via.title)) }
+        if let end = parts.end { out.append(pin(.to, at: end, name: endName)) }
+        surface.setMarkers(out)
+    }
+
+    /// A pin of the trip: where it was moved to, it has no name until journeys go there.
+    private func pin(_ end: TripEnd, at c: CLLocationCoordinate2D, name: String?) -> MapMarker {
+        let to = moved?.end == end ? moved?.place.coordinate : nil, name = to == nil ? name : nil
+        var m = MapMarker(id: Self.id(end), coordinate: to ?? c, icon: .start)
+        m.name = name
+        m.isMovable = movable.contains(end)
+        switch end {
+        case .from:
             m.band = .stops
             m.order = 0.7
             m.spoken = String(localized: "Starting point")
-            out.append(m)
-        }
-        for (i, via) in vias.enumerated() {
-            var m = MapMarker(id: "via\(i)", coordinate: via.coordinate, icon: .pin(symbol: "smallcircle.filled.circle"))
-            m.name = via.title
+        case .via:
+            m.icon = .pin(symbol: "smallcircle.filled.circle")
             m.nameStyle = MapNameStyle(size: 13, weight: .bold, maxWidth: 140, lines: 2, sides: [.below, .right, .left])
             m.importance = -1500
-            out.append(m)
-        }
-        if let end = parts.end {
-            var m = MapMarker(id: "end", coordinate: end, icon: .end)
-            m.name = endName
-            m.spoken = endName
+        case .to:
+            m.icon = .end
+            m.spoken = name ?? String(localized: "Destination")
             m.nameStyle = MapNameStyle(size: 13, weight: .semibold, maxWidth: 140, lines: 2, sides: [.below, .right, .left])
             m.importance = -2000
-            out.append(m)
         }
-        surface.setMarkers(out)
+        return m
+    }
+
+    private static func id(_ end: TripEnd) -> String { switch end { case .from: "start"; case .via(let i): "via\(i)"; case .to: "end" } }
+
+    func moved(_ id: String, to coordinate: CLLocationCoordinate2D) -> Bool {
+        guard let search, let end = movable.first(where: { Self.id($0) == id }) else { return false }
+        return tracking.movePin(end, to: coordinate, isFollowed: isFollowed, search)
     }
 
     private static func spoken(_ l: JourneyMapParts.Level) -> String {

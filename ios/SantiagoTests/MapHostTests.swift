@@ -17,6 +17,9 @@ struct MapHostTests {
         var moved: (MapCameraFrame) -> Void = { _ in }
         func cameraMoved(_ camera: MapCameraFrame) { moved(camera) }
         func tapped(_ id: String, at coordinate: CLLocationCoordinate2D) { tapped.append(id) }
+        /// Pins that were let go elsewhere, and whether they may stay there.
+        var pins: [(id: String, at: CLLocationCoordinate2D)] = [], takesPins = true
+        func moved(_ id: String, to coordinate: CLLocationCoordinate2D) -> Bool { pins.append((id, coordinate)); return takesPins }
     }
 
     private static let hb = c(8.5402, 47.3779)
@@ -1713,6 +1716,81 @@ struct MapHostTests {
         model.pickPoint = { picked = $0 }
         host.activated("b", of: layer.surface, at: Self.hb)
         #expect(layer.tapped == ["a"] && picked?.latitude == Self.hb.latitude)
+    }
+
+    // MARK: A pin in the hand
+
+    /// The finger on the pin's head; its foot is where it stands.
+    private func head(_ id: String) -> CGPoint {
+        let foot = host.view.point(for: layer.surface.markers[id]!.coordinate)
+        return CGPoint(x: foot.x, y: foot.y - 18)
+    }
+    private func far(_ id: String, from p: CGPoint) -> CGFloat {
+        let at = host.view.point(for: layer.surface.markers[id]!.coordinate)
+        return hypot(at.x - p.x, at.y - p.y)
+    }
+
+    @Test func aPinIsHeldAndLetGoElsewhere() async {
+        #expect(await until { layer.settled > 0 })
+        layer.surface.setMarkers([marker("end") { $0.isMovable = true }, marker("stop", Self.c(8.545, 47.3779))])
+        #expect(!host.lift(at: head("stop")), "that one stays where it is")
+        #expect(!host.lift(at: CGPoint(x: 40, y: 200)), "nothing there")
+        let moving = (host.view.map.gestureRecognizers ?? []).filter(\.isEnabled), p = head("end")
+        #expect(!moving.isEmpty)
+        #expect(host.lift(at: p))
+        #expect(moving.allSatisfy { !$0.isEnabled }, "the map stays still under it")
+        #expect(layer.surface.markers["end"]?.isLifted == true)
+        host.drag(to: CGPoint(x: p.x + 60, y: p.y - 40))
+        // (its foot is over the finger, or nobody would see where it points)
+        let foot = CGPoint(x: p.x + 60, y: p.y - 40 + 18 - 28)
+        #expect(far("end", from: foot) < 1)
+        // what the layer draws meanwhile does not take it out of the hand
+        layer.surface.setMarkers([marker("end") { $0.isMovable = true; $0.name = "Zug" }])
+        #expect(far("end", from: foot) < 1)
+        #expect(layer.pins.isEmpty, "not before it is let go")
+        host.letGo()
+        #expect(layer.pins.map(\.id) == ["end"])
+        #expect(far("end", from: foot) < 1)
+        #expect(moving.allSatisfy(\.isEnabled) && layer.surface.markers["end"]?.isLifted == false)
+        if let at = layer.pins.first?.at { let q = host.view.point(for: at); #expect(hypot(q.x - foot.x, q.y - foot.y) < 1) }
+    }
+
+    @Test func aPinThatMayNotStayGoesBack() async {
+        #expect(await until { layer.settled > 0 })
+        layer.surface.setMarkers([marker("end") { $0.isMovable = true }])
+        let home = host.view.point(for: Self.hb), p = head("end")
+        func isHome() -> Bool { far("end", from: home) < 1 && layer.surface.markers["end"]?.isLifted == false }
+        // held, and not moved
+        #expect(host.lift(at: p))
+        host.letGo()
+        #expect(layer.pins.isEmpty && isHome())
+        #expect(await until { !host.isGliding })
+        // the call that comes in
+        #expect(host.lift(at: p))
+        host.drag(to: CGPoint(x: p.x + 60, y: p.y))
+        host.letGo(isCancelled: true)
+        #expect(layer.pins.isEmpty && isHome())
+        #expect(await until { !host.isGliding })
+        // over the sheet
+        model.covered = 300
+        #expect(host.lift(at: p))
+        host.drag(to: CGPoint(x: p.x, y: 700))
+        host.letGo()
+        #expect(layer.pins.isEmpty && isHome())
+        #expect(await until { !host.isGliding })
+        // its layer does not take it there
+        layer.takesPins = false
+        #expect(host.lift(at: p))
+        host.drag(to: CGPoint(x: p.x + 60, y: p.y))
+        host.letGo()
+        #expect(layer.pins.count == 1 && isHome())
+        #expect(await until { !host.isGliding })
+        // gone while it was held
+        #expect(host.lift(at: p))
+        layer.surface.setMarkers([])
+        host.drag(to: CGPoint(x: p.x + 60, y: p.y))
+        host.letGo()
+        #expect(layer.pins.count == 1 && layer.surface.markers.isEmpty)
     }
 
     @Test func onlyWhatIsMeantToBeSaidIsSaid() {
