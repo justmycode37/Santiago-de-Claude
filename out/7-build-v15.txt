@@ -1,0 +1,314 @@
+() -> Date = { AppClock.now }, fetch: @escaping @Sendable (URL) async throws -> Data = LiftStates.ask) {
+    |                                                                                                                                                               `- warning: converting non-Sendable function value to 'nonisolated(nonsending) @Sendable (URL) async throws -> Data' may introduce data races
+ 35 |         self.defaults = defaults
+ 36 |         self.now = now
+[511/546] Compiling Santiago World-GroundMaker.swift
+/private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/santiago-logic-28439799/Sources/Santiago/LiftStates.swift:34:159: warning: converting non-Sendable function value to 'nonisolated(nonsending) @Sendable (URL) async throws -> Data' may introduce data races
+ 32 |     private let fetch: ServiceCall<URL>
+ 33 | 
+ 34 |     init(defaults: UserDefaults = .standard, now: @escaping () -> Date = { AppClock.now }, fetch: @escaping @Sendable (URL) async throws -> Data = LiftStates.ask) {
+    |                                                                                                                                                               `- warning: converting non-Sendable function value to 'nonisolated(nonsending) @Sendable (URL) async throws -> Data' may introduce data races
+ 35 |         self.defaults = defaults
+ 36 |         self.now = now
+[512/546] Compiling Santiago World-GroundPicture.swift
+/private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/santiago-logic-28439799/Sources/Santiago/LiftStates.swift:34:159: warning: converting non-Sendable function value to 'nonisolated(nonsending) @Sendable (URL) async throws -> Data' may introduce data races
+ 32 |     private let fetch: ServiceCall<URL>
+ 33 | 
+ 34 |     init(defaults: UserDefaults = .standard, now: @escaping () -> Date = { AppClock.now }, fetch: @escaping @Sendable (URL) async throws -> Data = LiftStates.ask) {
+    |                                                                                                                                                               `- warning: converting non-Sendable function value to 'nonisolated(nonsending) @Sendable (URL) async throws -> Data' may introduce data races
+ 35 |         self.defaults = defaults
+ 36 |         self.now = now
+[513/546] Compiling Santiago World-GroundShader.swift
+/private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/santiago-logic-28439799/Sources/Santiago/LiftStates.swift:34:159: warning: converting non-Sendable function value to 'nonisolated(nonsending) @Sendable (URL) async throws -> Data' may introduce data races
+ 32 |     private let fetch: ServiceCall<URL>
+ 33 | 
+ 34 |     init(defaults: UserDefaults = .standard, now: @escaping () -> Date = { AppClock.now }, fetch: @escaping @Sendable (URL) async throws -> Data = LiftStates.ask) {
+    |                                                                                                                                                               `- warning: converting non-Sendable function value to 'nonisolated(nonsending) @Sendable (URL) async throws -> Data' may introduce data races
+ 35 |         self.defaults = defaults
+ 36 |         self.now = now
+[514/546] Compiling Santiago World-LandPart.swift
+/private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/santiago-logic-28439799/Sources/Santiago/LiftStates.swift:34:159: warning: converting non-Sendable function value to 'nonisolated(nonsending) @Sendable (URL) async throws -> Data' may introduce data races
+ 32 |     private let fetch: ServiceCall<URL>
+ 33 | 
+ 34 |     init(defaults: UserDefaults = .standard, now: @escaping () -> Date = { AppClock.now }, fetch: @escaping @Sendable (URL) async throws -> Data = LiftStates.ask) {
+    |                                                                                                                                                               `- warning: converting non-Sendable function value to 'nonisolated(nonsending) @Sendable (URL) async throws -> Data' may introduce data races
+ 35 |         self.defaults = defaults
+ 36 |         self.now = now
+[515/546] Compiling Santiago World-LandShader.swift
+/private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/santiago-logic-28439799/Sources/Santiago/LiftStates.swift:34:159: warning: converting non-Sendable function value to 'nonisolated(nonsending) @Sendable (URL) async throws -> Data' may introduce data races
+ 32 |     private let fetch: ServiceCall<URL>
+ 33 | 
+ 34 |     init(defaults: UserDefaults = .standard, now: @escaping () -> Date = { AppClock.now }, fetch: @escaping @Sendable (URL) async throws -> Data = LiftStates.ask) {
+    |                                                                                                                                                               `- warning: converting non-Sendable function value to 'nonisolated(nonsending) @Sendable (URL) async throws -> Data' may introduce data races
+ 35 |         self.defaults = defaults
+ 36 |         self.now = now
+[516/546] Compiling Santiago World-LandStore.swift
+/private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/santiago-logic-28439799/Sources/Santiago/LiftStates.swift:34:159: warning: converting non-Sendable function value to 'nonisolated(nonsending) @Sendable (URL) async throws -> Data' may introduce data races
+ 32 |     private let fetch: ServiceCall<URL>
+ 33 | 
+ 34 |     init(defaults: UserDefaults = .standard, now: @escaping () -> Date = { AppClock.now }, fetch: @escaping @Sendable (URL) async throws -> Data = LiftStates.ask) {
+    |                                                                                                                                                               `- warning: converting non-Sendable function value to 'nonisolated(nonsending) @Sendable (URL) async throws -> Data' may introduce data races
+ 35 |         self.defaults = defaults
+ 36 |         self.now = now
+[517/546] Compiling Santiago World-LandmarkPart.swift
+/private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/santiago-logic-28439799/Sources/Santiago/LiftStates.swift:34:159: warning: converting non-Sendable function value to 'nonisolated(nonsending) @Sendable (URL) async throws -> Data' may introduce data races
+ 32 |     private let fetch: ServiceCall<URL>
+ 33 | 
+ 34 |     init(defaults: UserDefaults = .standard, now: @escaping () -> Date = { AppClock.now }, fetch: @escaping @Sendable (URL) async throws -> Data = LiftStates.ask) {
+    |                                                                                                                                                               `- warning: converting non-Sendable function value to 'nonisolated(nonsending) @Sendable (URL) async throws -> Data' may introduce data races
+ 35 |         self.defaults = defaults
+ 36 |         self.now = now
+[518/546] Compiling Santiago World-LandmarkShader.swift
+/private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/santiago-logic-28439799/Sources/Santiago/LiftStates.swift:34:159: warning: converting non-Sendable function value to 'nonisolated(nonsending) @Sendable (URL) async throws -> Data' may introduce data races
+ 32 |     private let fetch: ServiceCall<URL>
+ 33 | 
+ 34 |     init(defaults: UserDefaults = .standard, now: @escaping () -> Date = { AppClock.now }, fetch: @escaping @Sendable (URL) async throws -> Data = LiftStates.ask) {
+    |                                                                                                                                                               `- warning: converting non-Sendable function value to 'nonisolated(nonsending) @Sendable (URL) async throws -> Data' may introduce data races
+ 35 |         self.defaults = defaults
+ 36 |         self.now = now
+[519/546] Compiling Santiago World-LinePart.swift
+/private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/santiago-logic-28439799/Sources/Santiago/LiftStates.swift:34:159: warning: converting non-Sendable function value to 'nonisolated(nonsending) @Sendable (URL) async throws -> Data' may introduce data races
+ 32 |     private let fetch: ServiceCall<URL>
+ 33 | 
+ 34 |     init(defaults: UserDefaults = .standard, now: @escaping () -> Date = { AppClock.now }, fetch: @escaping @Sendable (URL) async throws -> Data = LiftStates.ask) {
+    |                                                                                                                                                               `- warning: converting non-Sendable function value to 'nonisolated(nonsending) @Sendable (URL) async throws -> Data' may introduce data races
+ 35 |         self.defaults = defaults
+ 36 |         self.now = now
+[520/546] Compiling Santiago World-LineShader.swift
+/private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/santiago-logic-28439799/Sources/Santiago/LiftStates.swift:34:159: warning: converting non-Sendable function value to 'nonisolated(nonsending) @Sendable (URL) async throws -> Data' may introduce data races
+ 32 |     private let fetch: ServiceCall<URL>
+ 33 | 
+ 34 |     init(defaults: UserDefaults = .standard, now: @escaping () -> Date = { AppClock.now }, fetch: @escaping @Sendable (URL) async throws -> Data = LiftStates.ask) {
+    |                                                                                                                                                               `- warning: converting non-Sendable function value to 'nonisolated(nonsending) @Sendable (URL) async throws -> Data' may introduce data races
+ 35 |         self.defaults = defaults
+ 36 |         self.now = now
+[521/546] Compiling Santiago World-ModelShader.swift
+/private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/santiago-logic-28439799/Sources/Santiago/World-WorldParts.swift:13:51: warning: converting non-Sendable function value to '@Sendable () -> StationBuildings?' may introduce data races
+11 |         r.add(StationPart(alphabet: alphabet))
+12 |         r.add(StationPart.stops(alphabet))
+13 |         r.add(BuildingPart(stations: BuildingPart.bundled))
+   |                                                   `- warning: converting non-Sendable function value to '@Sendable () -> StationBuildings?' may introduce data races
+14 |         // (after the others: the trees take what triangles they leave)
+15 |         r.add(TreePart())
+[522/546] Compiling Santiago World-NameCost.swift
+/private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/santiago-logic-28439799/Sources/Santiago/World-WorldParts.swift:13:51: warning: converting non-Sendable function value to '@Sendable () -> StationBuildings?' may introduce data races
+11 |         r.add(StationPart(alphabet: alphabet))
+12 |         r.add(StationPart.stops(alphabet))
+13 |         r.add(BuildingPart(stations: BuildingPart.bundled))
+   |                                                   `- warning: converting non-Sendable function value to '@Sendable () -> StationBuildings?' may introduce data races
+14 |         // (after the others: the trees take what triangles they leave)
+15 |         r.add(TreePart())
+[523/546] Compiling Santiago World-NamePart.swift
+/private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/santiago-logic-28439799/Sources/Santiago/World-WorldParts.swift:13:51: warning: converting non-Sendable function value to '@Sendable () -> StationBuildings?' may introduce data races
+11 |         r.add(StationPart(alphabet: alphabet))
+12 |         r.add(StationPart.stops(alphabet))
+13 |         r.add(BuildingPart(stations: BuildingPart.bundled))
+   |                                                   `- warning: converting non-Sendable function value to '@Sendable () -> StationBuildings?' may introduce data races
+14 |         // (after the others: the trees take what triangles they leave)
+15 |         r.add(TreePart())
+[524/546] Compiling Santiago World-NameShader.swift
+/private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/santiago-logic-28439799/Sources/Santiago/World-WorldParts.swift:13:51: warning: converting non-Sendable function value to '@Sendable () -> StationBuildings?' may introduce data races
+11 |         r.add(StationPart(alphabet: alphabet))
+12 |         r.add(StationPart.stops(alphabet))
+13 |         r.add(BuildingPart(stations: BuildingPart.bundled))
+   |                                                   `- warning: converting non-Sendable function value to '@Sendable () -> StationBuildings?' may introduce data races
+14 |         // (after the others: the trees take what triangles they leave)
+15 |         r.add(TreePart())
+[525/546] Compiling Santiago World-SightStandIn.swift
+/private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/santiago-logic-28439799/Sources/Santiago/World-WorldParts.swift:13:51: warning: converting non-Sendable function value to '@Sendable () -> StationBuildings?' may introduce data races
+11 |         r.add(StationPart(alphabet: alphabet))
+12 |         r.add(StationPart.stops(alphabet))
+13 |         r.add(BuildingPart(stations: BuildingPart.bundled))
+   |                                                   `- warning: converting non-Sendable function value to '@Sendable () -> StationBuildings?' may introduce data races
+14 |         // (after the others: the trees take what triangles they leave)
+15 |         r.add(TreePart())
+[526/546] Compiling Santiago World-StationLetters.swift
+/private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/santiago-logic-28439799/Sources/Santiago/World-WorldParts.swift:13:51: warning: converting non-Sendable function value to '@Sendable () -> StationBuildings?' may introduce data races
+11 |         r.add(StationPart(alphabet: alphabet))
+12 |         r.add(StationPart.stops(alphabet))
+13 |         r.add(BuildingPart(stations: BuildingPart.bundled))
+   |                                                   `- warning: converting non-Sendable function value to '@Sendable () -> StationBuildings?' may introduce data races
+14 |         // (after the others: the trees take what triangles they leave)
+15 |         r.add(TreePart())
+[527/546] Compiling Santiago World-StationPart.swift
+/private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/santiago-logic-28439799/Sources/Santiago/World-WorldParts.swift:13:51: warning: converting non-Sendable function value to '@Sendable () -> StationBuildings?' may introduce data races
+11 |         r.add(StationPart(alphabet: alphabet))
+12 |         r.add(StationPart.stops(alphabet))
+13 |         r.add(BuildingPart(stations: BuildingPart.bundled))
+   |                                                   `- warning: converting non-Sendable function value to '@Sendable () -> StationBuildings?' may introduce data races
+14 |         // (after the others: the trees take what triangles they leave)
+15 |         r.add(TreePart())
+[528/546] Compiling Santiago World-StationShader.swift
+/private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/santiago-logic-28439799/Sources/Santiago/World-WorldParts.swift:13:51: warning: converting non-Sendable function value to '@Sendable () -> StationBuildings?' may introduce data races
+11 |         r.add(StationPart(alphabet: alphabet))
+12 |         r.add(StationPart.stops(alphabet))
+13 |         r.add(BuildingPart(stations: BuildingPart.bundled))
+   |                                                   `- warning: converting non-Sendable function value to '@Sendable () -> StationBuildings?' may introduce data races
+14 |         // (after the others: the trees take what triangles they leave)
+15 |         r.add(TreePart())
+[529/546] Compiling Santiago World-TrafficModels.swift
+/private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/santiago-logic-28439799/Sources/Santiago/World-WorldParts.swift:13:51: warning: converting non-Sendable function value to '@Sendable () -> StationBuildings?' may introduce data races
+11 |         r.add(StationPart(alphabet: alphabet))
+12 |         r.add(StationPart.stops(alphabet))
+13 |         r.add(BuildingPart(stations: BuildingPart.bundled))
+   |                                                   `- warning: converting non-Sendable function value to '@Sendable () -> StationBuildings?' may introduce data races
+14 |         // (after the others: the trees take what triangles they leave)
+15 |         r.add(TreePart())
+[530/546] Compiling Santiago World-TrafficPart.swift
+/private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/santiago-logic-28439799/Sources/Santiago/World-WorldParts.swift:13:51: warning: converting non-Sendable function value to '@Sendable () -> StationBuildings?' may introduce data races
+11 |         r.add(StationPart(alphabet: alphabet))
+12 |         r.add(StationPart.stops(alphabet))
+13 |         r.add(BuildingPart(stations: BuildingPart.bundled))
+   |                                                   `- warning: converting non-Sendable function value to '@Sendable () -> StationBuildings?' may introduce data races
+14 |         // (after the others: the trees take what triangles they leave)
+15 |         r.add(TreePart())
+[531/546] Compiling Santiago World-TrafficShader.swift
+/private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/santiago-logic-28439799/Sources/Santiago/World-WorldParts.swift:13:51: warning: converting non-Sendable function value to '@Sendable () -> StationBuildings?' may introduce data races
+11 |         r.add(StationPart(alphabet: alphabet))
+12 |         r.add(StationPart.stops(alphabet))
+13 |         r.add(BuildingPart(stations: BuildingPart.bundled))
+   |                                                   `- warning: converting non-Sendable function value to '@Sendable () -> StationBuildings?' may introduce data races
+14 |         // (after the others: the trees take what triangles they leave)
+15 |         r.add(TreePart())
+[532/546] Compiling Santiago World-TreePart.swift
+/private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/santiago-logic-28439799/Sources/Santiago/World-WorldParts.swift:13:51: warning: converting non-Sendable function value to '@Sendable () -> StationBuildings?' may introduce data races
+11 |         r.add(StationPart(alphabet: alphabet))
+12 |         r.add(StationPart.stops(alphabet))
+13 |         r.add(BuildingPart(stations: BuildingPart.bundled))
+   |                                                   `- warning: converting non-Sendable function value to '@Sendable () -> StationBuildings?' may introduce data races
+14 |         // (after the others: the trees take what triangles they leave)
+15 |         r.add(TreePart())
+[533/546] Compiling Santiago World-TreeShader.swift
+/private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/santiago-logic-28439799/Sources/Santiago/World-WorldParts.swift:13:51: warning: converting non-Sendable function value to '@Sendable () -> StationBuildings?' may introduce data races
+11 |         r.add(StationPart(alphabet: alphabet))
+12 |         r.add(StationPart.stops(alphabet))
+13 |         r.add(BuildingPart(stations: BuildingPart.bundled))
+   |                                                   `- warning: converting non-Sendable function value to '@Sendable () -> StationBuildings?' may introduce data races
+14 |         // (after the others: the trees take what triangles they leave)
+15 |         r.add(TreePart())
+[534/546] Compiling Santiago World-TunnelPart.swift
+/private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/santiago-logic-28439799/Sources/Santiago/World-WorldParts.swift:13:51: warning: converting non-Sendable function value to '@Sendable () -> StationBuildings?' may introduce data races
+11 |         r.add(StationPart(alphabet: alphabet))
+12 |         r.add(StationPart.stops(alphabet))
+13 |         r.add(BuildingPart(stations: BuildingPart.bundled))
+   |                                                   `- warning: converting non-Sendable function value to '@Sendable () -> StationBuildings?' may introduce data races
+14 |         // (after the others: the trees take what triangles they leave)
+15 |         r.add(TreePart())
+[535/546] Compiling Santiago World-TunnelShader.swift
+/private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/santiago-logic-28439799/Sources/Santiago/World-WorldParts.swift:13:51: warning: converting non-Sendable function value to '@Sendable () -> StationBuildings?' may introduce data races
+11 |         r.add(StationPart(alphabet: alphabet))
+12 |         r.add(StationPart.stops(alphabet))
+13 |         r.add(BuildingPart(stations: BuildingPart.bundled))
+   |                                                   `- warning: converting non-Sendable function value to '@Sendable () -> StationBuildings?' may introduce data races
+14 |         // (after the others: the trees take what triangles they leave)
+15 |         r.add(TreePart())
+[536/546] Compiling Santiago World-WorldGPU.swift
+/private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/santiago-logic-28439799/Sources/Santiago/World-WorldParts.swift:13:51: warning: converting non-Sendable function value to '@Sendable () -> StationBuildings?' may introduce data races
+11 |         r.add(StationPart(alphabet: alphabet))
+12 |         r.add(StationPart.stops(alphabet))
+13 |         r.add(BuildingPart(stations: BuildingPart.bundled))
+   |                                                   `- warning: converting non-Sendable function value to '@Sendable () -> StationBuildings?' may introduce data races
+14 |         // (after the others: the trees take what triangles they leave)
+15 |         r.add(TreePart())
+[537/546] Compiling Santiago World-WorldPart.swift
+/private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/santiago-logic-28439799/Sources/Santiago/World-WorldParts.swift:13:51: warning: converting non-Sendable function value to '@Sendable () -> StationBuildings?' may introduce data races
+11 |         r.add(StationPart(alphabet: alphabet))
+12 |         r.add(StationPart.stops(alphabet))
+13 |         r.add(BuildingPart(stations: BuildingPart.bundled))
+   |                                                   `- warning: converting non-Sendable function value to '@Sendable () -> StationBuildings?' may introduce data races
+14 |         // (after the others: the trees take what triangles they leave)
+15 |         r.add(TreePart())
+[538/546] Compiling Santiago World-WorldParts.swift
+/private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/santiago-logic-28439799/Sources/Santiago/World-WorldParts.swift:13:51: warning: converting non-Sendable function value to '@Sendable () -> StationBuildings?' may introduce data races
+11 |         r.add(StationPart(alphabet: alphabet))
+12 |         r.add(StationPart.stops(alphabet))
+13 |         r.add(BuildingPart(stations: BuildingPart.bundled))
+   |                                                   `- warning: converting non-Sendable function value to '@Sendable () -> StationBuildings?' may introduce data races
+14 |         // (after the others: the trees take what triangles they leave)
+15 |         r.add(TreePart())
+[539/546] Compiling Santiago World-WorldRenderer.swift
+/private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/santiago-logic-28439799/Sources/Santiago/World-WorldParts.swift:13:51: warning: converting non-Sendable function value to '@Sendable () -> StationBuildings?' may introduce data races
+11 |         r.add(StationPart(alphabet: alphabet))
+12 |         r.add(StationPart.stops(alphabet))
+13 |         r.add(BuildingPart(stations: BuildingPart.bundled))
+   |                                                   `- warning: converting non-Sendable function value to '@Sendable () -> StationBuildings?' may introduce data races
+14 |         // (after the others: the trees take what triangles they leave)
+15 |         r.add(TreePart())
+[540/546] Compiling Santiago World-WorldRides.swift
+/private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/santiago-logic-28439799/Sources/Santiago/World-WorldParts.swift:13:51: warning: converting non-Sendable function value to '@Sendable () -> StationBuildings?' may introduce data races
+11 |         r.add(StationPart(alphabet: alphabet))
+12 |         r.add(StationPart.stops(alphabet))
+13 |         r.add(BuildingPart(stations: BuildingPart.bundled))
+   |                                                   `- warning: converting non-Sendable function value to '@Sendable () -> StationBuildings?' may introduce data races
+14 |         // (after the others: the trees take what triangles they leave)
+15 |         r.add(TreePart())
+[541/546] Compiling Santiago World-WorldShaderPack.swift
+/private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/santiago-logic-28439799/Sources/Santiago/World-WorldParts.swift:13:51: warning: converting non-Sendable function value to '@Sendable () -> StationBuildings?' may introduce data races
+11 |         r.add(StationPart(alphabet: alphabet))
+12 |         r.add(StationPart.stops(alphabet))
+13 |         r.add(BuildingPart(stations: BuildingPart.bundled))
+   |                                                   `- warning: converting non-Sendable function value to '@Sendable () -> StationBuildings?' may introduce data races
+14 |         // (after the others: the trees take what triangles they leave)
+15 |         r.add(TreePart())
+[542/546] Compiling Santiago World-WorldShaders.swift
+/private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/santiago-logic-28439799/Sources/Santiago/World-WorldParts.swift:13:51: warning: converting non-Sendable function value to '@Sendable () -> StationBuildings?' may introduce data races
+11 |         r.add(StationPart(alphabet: alphabet))
+12 |         r.add(StationPart.stops(alphabet))
+13 |         r.add(BuildingPart(stations: BuildingPart.bundled))
+   |                                                   `- warning: converting non-Sendable function value to '@Sendable () -> StationBuildings?' may introduce data races
+14 |         // (after the others: the trees take what triangles they leave)
+15 |         r.add(TreePart())
+[543/546] Compiling Santiago World-WorldStages.swift
+/private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/santiago-logic-28439799/Sources/Santiago/World-WorldParts.swift:13:51: warning: converting non-Sendable function value to '@Sendable () -> StationBuildings?' may introduce data races
+11 |         r.add(StationPart(alphabet: alphabet))
+12 |         r.add(StationPart.stops(alphabet))
+13 |         r.add(BuildingPart(stations: BuildingPart.bundled))
+   |                                                   `- warning: converting non-Sendable function value to '@Sendable () -> StationBuildings?' may introduce data races
+14 |         // (after the others: the trees take what triangles they leave)
+15 |         r.add(TreePart())
+[544/546] Compiling Santiago World-WorldWatch.swift
+/private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/santiago-logic-28439799/Sources/Santiago/World-WorldParts.swift:13:51: warning: converting non-Sendable function value to '@Sendable () -> StationBuildings?' may introduce data races
+11 |         r.add(StationPart(alphabet: alphabet))
+12 |         r.add(StationPart.stops(alphabet))
+13 |         r.add(BuildingPart(stations: BuildingPart.bundled))
+   |                                                   `- warning: converting non-Sendable function value to '@Sendable () -> StationBuildings?' may introduce data races
+14 |         // (after the others: the trees take what triangles they leave)
+15 |         r.add(TreePart())
+[545/549] Compiling SantiagoTests RepoFiles.swift
+[546/549] Compiling SantiagoTests SeenTests.swift
+macro expansion @Test:13:25: warning: main actor-isolated static property 'env' can not be referenced from a Sendable closure; this is an error in the Swift 6 language mode
+`- /private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/santiago-logic-28439799/Tests/SantiagoTests/SeenTests.swift:203:6: note: expanded code originates here
+ 11 | /// `SEEN`: the file. `SEEN_PART`: "0/2". `SEEN_TILES`: where what came from the network is kept, for both versions.
+ 12 | @MainActor struct SeenTests {
+ 13 |     private static let env = ProcessInfo.processInfo.environment
+    |                        `- note: static property declared here
+ 14 |     static let places: [(name: String, lat: Double, lon: Double)] = [
+ 15 |         ("Luzern", 47.051514, 8.310127), ("ZurichHB", 47.3768, 8.5403), ("Bellevue", 47.3670, 8.5451), ("Bern", 46.9479, 7.4440), ("Basel", 47.5547, 7.5889), ("Geneve", 46.2044, 6.1421),
+    :
+ 52 |     }
+ 53 | 
+ 54 |     @Test(.enabled(if: env["SEEN"] != nil)) func whatIsThere() async throws {
+    |     `- note: in expansion of macro 'Test' on instance method 'whatIsThere()' here
+ 55 |         let out = URL(filePath: Self.env["SEEN"]!), part = (Self.env["SEEN_PART"] ?? "0/1").split(separator: "/").compactMap { Int($0) }, tiles = URL(filePath: Self.env["SEEN_TILES"] ?? "/tmp/tiles")
+ 56 |         try FileManager.default.createDirectory(at: tiles, withIntermediateDirectories: true)
+    :
+201 |         say("end")
+202 |         try file.close()
+203 |     }
+    +--- macro expansion @Test -----------------------------------------
+    |11 |   in: SeenTests.self,
+    |12 |   xcTestCompatibleSelector: nil,
+    |13 |   traits: [.enabled(if: env["SEEN"] != nil)],sourceLocation: Testing.SourceLocation(__uncheckedFileID: "SantiagoTests/SeenTests.swift", filePath: "/private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/santiago-logic-28439799/Tests/SantiagoTests/SeenTests.swift", line: 54, column: 6),
+    |   |                         `- warning: main actor-isolated static property 'env' can not be referenced from a Sendable closure; this is an error in the Swift 6 language mode
+    |14 |   parameters: [],
+    |15 |   testFunction: $s13SantiagoTests04SeenB0V11whatIsThere4TestfMp_17Z41d773066ee12f17fMu_
+    +-------------------------------------------------------------------
+204 | }
+205 | 
+[547/549] Emitting module SantiagoTests
+[548/550] Compiling SantiagoTests WorldPicture.swift
+[549/552] Compiling SantiagoLogicPackageTests runner.swift
+[550/552] Emitting module SantiagoLogicPackageTests
+[550/552] Write Objects.LinkFileList
+[551/552] Linking SantiagoLogicPackageTests
+Build complete! (631.78s)
