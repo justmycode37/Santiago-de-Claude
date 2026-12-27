@@ -237,3 +237,10 @@ System-wide memory free percentage: 85%
  95868   0.0 /System/Library/CoreServices/Spotlight.app/Contents/MacOS/Spotlight
  79252   0.0 /Users/runner/actions-runner/cached/bin/Runner.Worker
 {"kind":"event","payload":{"instant":{"absolute":1573.862294014,"since1970":1798333877.941895},"kind":"testStarted","messages":[{"symbol":"default","text":"Test cacheOverflowFilenameDoesNotTrap() started."}],"testID":"SantiagoTests.WorldLoadTests\/cacheOverflowFilenameDoesNotTrap()\/WorldLoadTests.swift:3775:6"},"version":0}
+== 01:11:56 WorldLoadTests
+total = 0.00M  used = 0.00M  free = 0.00M  (encrypted)
+{ 2.39 5.94 11.44 }
+System-wide memory free percentage: 85%
+106552   0.2 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mds_stores
+ 95868   0.0 /System/Library/CoreServices/Spotlight.app/Contents/MacOS/Spotlight
+ 79264   0.0 /Users/runner/actions-runner/cached/bin/Runner.Worker
