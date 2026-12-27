@@ -23,7 +23,7 @@ const look13 = (() => {
   return true;
 })();
 
-const LAYERS_13 = new Set(['page', 'trip-away', 'journey-map', 'trip-map', 'trip-menu', 'now-menu', 'look-menu', 'look-layers', 'look-card']);
+const LAYERS_13 = new Set(['page', 'trip-away', 'journey-map', 'trip-map', 'trip-menu', 'now-menu', 'look-menu', 'look-layers', 'look-card', 'early-search']);
 const REOPENS = new Set(['home', 'plan', 'trip', 'follow', 'settings', 'language', 'addons']);
 const PASSED = new Set(['step', 'journey-sheet', 'page', 'trip-away', 'journey-map', 'trip-map']);
 const isMark = (m: unknown): m is { layers: LayerEntry[] } => !!m && typeof m === 'object' && Array.isArray((m as { layers?: unknown }).layers);
