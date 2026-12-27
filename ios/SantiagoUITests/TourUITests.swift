@@ -1,3 +1,4 @@
+import CoreLocation
 import XCTest
 
 /// The tour as somebody goes through it: it comes by itself on the first start only, it can be left at once, and its last button leads to "Where to?" (docs/tour.md).
@@ -45,6 +46,32 @@ final class TourUITests: XCTestCase {
         XCTAssertTrue(answer.waitForExistence(timeout: 20))
         answer.tap()
         XCTAssertTrue(app.textFields["Destination: search places, food, shops and addresses"].waitForExistence(timeout: 30))
+    }
+
+    /// "Where do you live?" on the first start: the spot they stand on becomes Home, and the tour does not ask for the location once more at its end.
+    @MainActor func testHomeIsWhereTheyStand() {
+        app.resetAuthorizationStatus(for: .location)
+        XCUIDevice.shared.location = XCUILocation(location: CLLocation(latitude: 46.94798, longitude: 7.45174))
+        defer { XCUIDevice.shared.location = nil }
+        open("tour-page:places", ["-santiago.onboarded", "NO", "-santiago.saved-places.v1", "none"])
+        let home = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Home'")).firstMatch
+        XCTAssertTrue(home.waitForExistence(timeout: 30))
+        XCTAssertTrue(home.label.contains("Add"))
+        home.tap()
+        let here = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Where you are'")).firstMatch
+        XCTAssertTrue(here.waitForExistence(timeout: 20))
+        here.tap()
+        let answer = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow While Using App"]
+        XCTAssertTrue(answer.waitForExistence(timeout: 20))
+        answer.tap()
+        XCTAssertTrue(here.waitForNonExistence(timeout: 30), "the search closes with it")
+        XCTAssertTrue(until { !home.label.contains("Add") }, home.label)
+        for title in ["How do you walk?", "Do you have a travelcard?", "Light or dark?"] {
+            next.tap()
+            let head = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch
+            XCTAssertTrue(until { head.exists && head.isHittable || app.frame.contains(head.exists ? head.frame : .infinite) }, title)
+        }
+        XCTAssertTrue(until { self.next.label == "Where to?" }, "that was the last page")
     }
 
     @MainActor func testTheFilmCanBeStopped() {
