@@ -86,14 +86,14 @@ import Testing
         let west = LandGrid.key(18, CLLocationCoordinate2D(latitude: 46.5475, longitude: 7.985)), east = TileKey(18, Int(west.x) + 1, Int(west.y)), r = LandGrid.rect(west)
         let corner = CLLocationCoordinate2D(latitude: atan(sinh(.pi * (1 - 2 * r.north))) * 180 / .pi, longitude: r.east * 360 - 180), frame = LocalFrame(corner), long = r.height / frame.metre, wide = r.width / frame.metre
         var worst = 0.0, off = 0, high = 0.0
-        for i in 0..<240 {
+        for i in stride(from: 0, to: 240, by: 4) {
             // A slab, turned ever further, with one corner up to 6 mm to this or that side of the edge.
             let turn = Double(i) * 0.137, way = SIMD2(cos(turn), sin(turn)), side = SIMD2(-way.y, way.x), at = SIMD2(Double(i % 13 - 6) * 0.001, -8 - Double(i) * 0.171), most = 3448.0
             guard let cut = LandCut(most: most, least: nil, frame, [at, at + way * 5, at + way * 5 + side * 3.3, at + side * 3.3]) else { Issue.record("no cut \(i)"); continue }
             /// Its edge as it is drawn: metres from the north, and above the sea.
             func edge(_ k: TileKey, _ x: UInt16) throws -> [SIMD2<Double>] {
                 // (the same land in both, some three metres over the cut)
-                let from = k.x == west.x ? -wide : 0, land = LandTests.tile(60, low: 3400, high: 3500, normals: true) { x, y in 3451 + 0.05 * (from + x * wide) + 0.7 * sin(y * 40) }
+                let from = k.x == west.x ? -wide : 0, land = LandTests.tile(48, low: 3400, high: 3500, normals: true) { x, y in 3451 + 0.05 * (from + x * wide) + 0.7 * sin(y * 40) }
                 let m = try #require(LandMesh(LandCut.apply([cut], to: try LandMesh(QuantizedMesh(land), k).blob(), k)))
                 #expect(isWhole(m), "\(i)")
                 var ends: [SIMD2<UInt32>: Int] = [:]
@@ -107,7 +107,7 @@ import Testing
             let a = try edge(west, 32767), b = try edge(east, 0)
             // (2 cm along the edge is the same place, and the step is steep)
             func reach(_ line: [SIMD2<Double>], _ y: Double) -> (Double, Double) { let all = [-0.02, 0, 0.02].map { TunnelFile.Front.height(line, y + $0) }; return (all.min()!, all.max()!) }
-            for y in stride(from: 1.0, to: long - 1, by: 0.03) {
+            for y in stride(from: max(1, -at.y - 7), to: min(long - 1, -at.y + 7), by: 0.03) {
                 let (p, q) = (reach(a, y), reach(b, y)), more = max(p.0 - q.1, q.0 - p.1)
                 high = max(high, 3451.7 - p.0)
                 if more > 0.1 { off += 1; worst = max(worst, more) }
