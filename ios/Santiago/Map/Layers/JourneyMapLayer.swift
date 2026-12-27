@@ -207,7 +207,7 @@ final class JourneyMapLayer: MapLayer {
         if stretched != (scene.key, levels.level) { (stretches, stretched) = ([:], (scene.key, levels.level)) }
         if let hit = stretches[l.id], hit.points == l.coordinates.count { return hit.on }
         // (a walk of which no levels are known is on the street)
-        var at = l.levels.count == l.coordinates.count ? l.levels : Array(repeating: 0, count: l.coordinates.count), under = 0.0
+        var at = l.levels.count == l.coordinates.count ? zip(l.levels, l.coordinates).map(scene.level) : Array(repeating: 0, count: l.coordinates.count), under = 0.0
         if l.kind == .ride {
             // (it calls here at one platform, or goes through)
             let calls = parts.stops.filter { $0.step == l.step && $0.end }.lazy.filter { scene.holds($0.coordinate) }.compactMap { scene.platform($0.platform) }
@@ -226,6 +226,11 @@ final class JourneyMapLayer: MapLayer {
         let levels = app.map.levels
         guard let scene = levels.scene, levels.level != nil, let level, levels.isOn(level), levels.covers(m.coordinate) else { return }
         m.height = scene.height(ofLevel: level) + 0.2
+    }
+    /// The same by the journey's own numbers (`LevelNumbers`): of several, the first that is shown.
+    private func stand(_ m: inout MapMarker, numbered all: Double...) {
+        let own = all.compactMap { n in app.map.levels.scene?.level(numbered: n, at: m.coordinate) }
+        stand(&m, on: own.first(where: app.map.levels.isOn))
     }
 
     /// The outline of a line that needs one, light and dark: one colour for each line, so that an unchanged outline is equal to the last one.
@@ -285,7 +290,7 @@ final class JourneyMapLayer: MapLayer {
                 m.band = .journey
                 m.order = 0.6
                 m.alpha = strength(p.step)
-                stand(&m, on: 0)
+                stand(&m, numbered: 0)
                 out.append(m)
             }
             // (a ride's only in the world in 3D, where its line goes into the mountain there)
@@ -311,7 +316,7 @@ final class JourneyMapLayer: MapLayer {
                     m.band = .journey
                     m.rotation = a.bearing
                     m.alpha = strength(l.step, a.share <= l.passed)
-                    stand(&m, on: l.levels.isEmpty ? 0 : l.levels[min(a.point, l.levels.count - 1)])
+                    stand(&m, numbered: l.levels.isEmpty ? 0 : l.levels[min(a.point, l.levels.count - 1)])
                     out.append(m)
                 }
             }
@@ -319,7 +324,7 @@ final class JourneyMapLayer: MapLayer {
         if z >= 15, let door = parts.door {
             var m = MapMarker(id: "door", coordinate: door, icon: .door)
             m.band = .stops
-            stand(&m, on: 0)
+            stand(&m, numbered: 0)
             out.append(m)
         }
         if z >= 16 {
@@ -330,7 +335,7 @@ final class JourneyMapLayer: MapLayer {
                 m.alpha = strength(l.step, l.done)
                 m.spoken = Self.spoken(l)
                 // (seen from both of its ends)
-                stand(&m, on: app.map.levels.isOn(l.from) ? l.from : l.to)
+                stand(&m, numbered: l.from, l.to)
                 out.append(m)
             }
         }
@@ -340,7 +345,7 @@ final class JourneyMapLayer: MapLayer {
             m.band = .stops
             m.order = 0.7
             m.spoken = String(localized: "Starting point")
-            stand(&m, on: parts.lines.first?.levels.first ?? 0)
+            stand(&m, numbered: parts.lines.first?.levels.first ?? 0)
             out.append(m)
         }
         for (i, via) in vias.enumerated() {
@@ -356,7 +361,7 @@ final class JourneyMapLayer: MapLayer {
             m.spoken = endName
             m.nameStyle = MapNameStyle(size: 13, weight: .semibold, maxWidth: 140, lines: 2, sides: [.below, .right, .left])
             m.importance = -2000
-            stand(&m, on: parts.lines.last?.levels.last ?? app.map.levels.scene.flatMap { s in parts.stops.last.flatMap { s.platform($0.platform) } } ?? 0)
+            if let l = parts.lines.last?.levels.last { stand(&m, numbered: l) } else { stand(&m, on: app.map.levels.scene.flatMap { s in parts.stops.last.flatMap { s.platform($0.platform) } } ?? 0) }
             out.append(m)
         }
         surface.setMarkers(out)

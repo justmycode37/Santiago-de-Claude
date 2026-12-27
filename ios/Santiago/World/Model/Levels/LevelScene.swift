@@ -19,6 +19,8 @@ nonisolated struct LevelScene: Sendable {
     let rails: LevelRails
     /// Each of them on the flat map.
     let plans: [LevelOutline]
+    /// Which of them a level of the journey is.
+    private let numbered: NumberedFloors
     /// The level of each platform trains stop at.
     private let platforms: [String: Double]
 
@@ -35,8 +37,8 @@ nonisolated struct LevelScene: Sendable {
         let scale = (f.metres(model.toCoordinate(SIMD2(100, 100))) - f.metres(origin)) / 100
         (key, name, frame, self.sea, levels) = (solid.key, solid.name, f, sea, some)
         heights = model.levels.sorted { $0.id < $1.id }
+        numbered = NumberedFloors(model) { f.metres(model.toCoordinate($0)) }
         names = some.map { LevelWords.name($0, model) }
-        signs = LevelSign.all(model, solid) { l in some.firstIndex { $0.id == l } }
         rails = LevelRails(solid.tracks.filter { $0.kind != "tram" }.compactMap { t in
             // (a track lies up to a metre under its platforms)
             some.indices.filter { abs(some[$0].z - 0.5 - t.z) < 1.6 }.min { abs(some[$0].z - 0.5 - t.z) < abs(some[$1].z - 0.5 - t.z) }.map { (t.line.map { f.metres(model.toCoordinate($0)) }, sea + t.z, $0) }
@@ -44,6 +46,9 @@ nonisolated struct LevelScene: Sendable {
         platforms = Dictionary(model.stops.filter { $0.mode == "train" && !$0.ref.isEmpty }.map { ($0.ref, $0.level) }, uniquingKeysWith: { a, _ in a })
         mesh = LevelMesh(model, solid, floors: some.map(\.id), scale: scale)
         guard mesh.floors.count == some.count else { return nil }
+        // (what lies beside it, a square in front of the station, has its name from the map)
+        let floors = mesh.floors
+        signs = LevelSign.all(model, solid) { l in some.firstIndex { $0.id == l } }.filter { floors[$0.floor].field.at(f.metres($0.place)) > ($0.kind == .exit ? -5 : 0) }
         plans = zip(some, mesh.floors).map { LevelOutline($0.0, solid, model, $0.1.field, frame: f) }
     }
 
@@ -53,6 +58,8 @@ nonisolated struct LevelScene: Sendable {
     var trains: Double? { let all = Set(platforms.values); return all.count == 1 ? all.first : nil }
     /// Whether a place is in the station: on or beside one of its levels.
     func holds(_ c: CLLocationCoordinate2D) -> Bool { let p = frame.metres(c); return mesh.floors.contains { $0.field.contains(p) } }
+    /// The model's level for a level of the journey (`LevelNumbers`), at a place on the way.
+    func level(numbered n: Double, at c: CLLocationCoordinate2D) -> Double { numbered.isPlain ? n : numbered.floor(n, at: frame.metres(c)) }
     /// Metres above the sea of a level of the model, or of a place on the stairs between two.
     func height(ofLevel l: Double) -> Double {
         guard let up = heights.firstIndex(where: { $0.id >= l }) else { return sea + (heights.last?.z ?? 0) }

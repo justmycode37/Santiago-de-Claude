@@ -31,7 +31,7 @@ final class MapLevels {
         guard s.key != scene?.key else { return }
         guide.leave()
         scene = s
-        station = Station(key: s.key, name: s.name, floors: s.levels.indices.reversed().map { Floor(id: s.levels[$0].id, tag: StationSay.tag(s.levels[$0].id), name: s.names[$0]) })
+        station = Station(key: s.key, name: s.name, floors: s.levels.indices.reversed().map { Floor(id: s.levels[$0].id, tag: s.levels.tag(s.levels[$0].id), name: s.names[$0]) })
         tell(always: true)
     }
 
@@ -71,7 +71,7 @@ final class MapLevels {
     }
     /// The same for what stands beside it, but before it as the eye has it.
     func hides(_ c: CLLocationCoordinate2D, land: Double?, eye: (place: CLLocationCoordinate2D, height: Double)?) -> Bool {
-        covers(c) || land.map { sight(from: eye)?.sees(c, sea: $0) == false } ?? false
+        land.map { sight(from: eye)?.hides(c, land: $0) ?? false } ?? covers(c)
     }
     /// What of the vehicles is seen; nil: all of them.
     func sight(from eye: (place: CLLocationCoordinate2D, height: Double)?) -> LevelSight? { scene.flatMap { s in floor.map { LevelSight(scene: s, floor: $0, eye: eye) } } }
