@@ -205,6 +205,93 @@ import Testing
         #expect(seen > 1000)
     }
 
+    /// On the way to the coarser level, whose line has fewer corners and lies up to a hand beside this one, the face stays a face and the land behind its edge stays flat.
+    @Test func theBlendHasNoSpots() throws {
+        let child = LandGrid.child(Self.key, 1)
+        var fine: [SIMD2<Double>] = [], coarse: [SIMD2<Double>] = []
+        for i in 0...50 { let x = 80 - Double(i) * 3.2; fine.append(SIMD2(x, 12 + 0.14 * sin(Double(i) * 1.9))); if i % 10 == 0 { coarse.append(SIMD2(x, 12)) } }
+        func land(_ m: SIMD2<Double>) -> Double { Self.rough(m - SIMD2(0, 12)) }
+        let new = LandCut.apply([], shores: [Self.line(fine)], to: try Self.tile(child, 40, land), child), mesh = try #require(LandMesh(new)), sheet = try #require(LandSheet(child, new))
+        let above = try #require(LandSheet(Self.key, LandCut.apply([], shores: [Self.line(coarse)], to: try Self.tile(Self.key, 40, land), Self.key)))
+        let out = UnsafeMutablePointer<LandVertex>.allocate(capacity: sheet.points)
+        defer { out.deallocate() }
+        _ = sheet.write(to: out, above: above)
+        func steep(_ v: SIMD2<Int8>) -> Double { simd_length(SIMD2(Double(v.x), Double(v.y))) / 127 }
+        // (only what is drawn, near the wall: a point the face has one of its own for is there still)
+        let r = LandGrid.rect(child)
+        var faces = 0, flat = 0, pale: [Int] = [], dark: [Int] = []
+        for i in Set(mesh.triangles[0..<mesh.drawn]).map({ Int($0) }) {
+            guard mesh.points[i].x > 0, mesh.points[i].x < 32767, abs((Self.frame.y - r.north - Double(mesh.points[i].y) / 32767 * r.height) / Self.frame.metre - 12) < 3 else { continue }
+            let own = steep(mesh.points[i].lean), to = steep(out[i].leanAbove)
+            if mesh.points[i].wall == 2 { faces += 1; if to < 0.6 { pale.append(i) } } else if own < 0.1 { flat += 1; if to > 0.6 { dark.append(i) } }
+        }
+        #expect(faces > 50 && flat > 50)
+        #expect(pale.isEmpty)
+        #expect(dark.isEmpty)
+    }
+
+    /// A step of 12 m that is no quay, 12 m to the north of the middle.
+    private static func cliff(_ m: SIMD2<Double>) -> Double { 406 + 12 * max(0, min(1, (m.y - 12 + 1.2 * sin(m.x * 0.9)) / 1.5 + 0.5)) }
+
+    /// Any other step has the coarser tile's light on the way to that, or it would jump when that takes over: here a cliff, and the level land beside it. So a tile without a quay is written as if there were none, and one with a quay is, too, but at that.
+    @Test func aCliffTakesTheCoarserLight() throws {
+        let child = LandGrid.child(Self.key, 1), r = LandGrid.rect(child), up = LandGrid.rect(Self.key)
+        for lines in [[], [Self.line([SIMD2(80, 45), SIMD2(-80, 45)], level: 416)]] {
+            func made(_ k: TileKey) throws -> TileBlob { LandCut.apply([], shores: lines, to: try Self.tile(k, 40, Self.cliff), k) }
+            let new = try made(child), mesh = try #require(LandMesh(new)), sheet = try #require(LandSheet(child, new)), above = try #require(LandSheet(Self.key, made(Self.key)))
+            #expect(mesh.quays.isEmpty == lines.isEmpty && new.count == (lines.isEmpty ? 4 : 5))
+            let out = UnsafeMutablePointer<LandVertex>.allocate(capacity: sheet.points)
+            defer { out.deallocate() }
+            _ = sheet.write(to: out, above: above)
+            var beside = 0, steps = 0, wrong: [Int] = []
+            for (i, q) in mesh.points.enumerated() {
+                let x = Double(q.x & 0x7fff) / 32767, y = Double(q.y) / 32767
+                if !lines.isEmpty, abs((Self.frame.y - r.north - y * r.height) / Self.frame.metre - 45) < 7 { continue }
+                let u = (r.west + x * r.width - up.west) / up.width, w = (r.north + y * r.height - up.north) / up.height, s = try #require(above.spot(u, w))
+                // (at a step it is asked some centimetres up or down the slope, too)
+                var there = [s]
+                for d in [SIMD2(Double(q.lean.x), Double(q.lean.y)), SIMD2(Double(s.lean.x), Double(s.lean.y))] where simd_length(d) > 1e-3 {
+                    let d = simd_normalize(d) * 8 / 32767
+                    for d in [d, -d] { if let t = above.spot(u + d.x, w - d.y) { there.append(t) } }
+                }
+                let to = out[i].leanAbove, isThere = there.contains { t in
+                    let l = LandMesh.Point.lean(t.lean, wall: Int(max(0, min(3, t.wall)).rounded()))
+                    return abs(Int(l.x) - Int(to.x)) < 3 && abs(Int(l.y) - Int(to.y)) < 3
+                }
+                if !isThere { wrong.append(i) }
+                if q.wall == 0, s.wall > 1.1, simd_length(s.lean) > 0.55 { beside += 1 } else if q.wall == 2 { steps += 1 }
+            }
+            #expect(beside > 10 && steps > 0, "\(beside) \(steps)")
+            #expect(wrong.isEmpty, "\(wrong.count) of \(mesh.points.count)")
+        }
+    }
+
+    /// A quay is masonry: its face is marked, so that no strokes of rock are drawn on it. Nothing else is: not a cliff in the same tile, nor the water before the face and the street behind it.
+    @Test(arguments: [false, true]) func onlyAQuaysFaceIsMasonry(hasCoarser: Bool) throws {
+        let child = LandGrid.child(Self.key, 1), r = LandGrid.rect(child)
+        for lines in [[], [Self.line([SIMD2(80, 45), SIMD2(-80, 45)], level: 416)]] {
+            func made(_ k: TileKey) throws -> TileBlob { LandCut.apply([], shores: lines, to: try Self.tile(k, 40, Self.cliff), k) }
+            let new = try made(child), mesh = try #require(LandMesh(new)), sheet = try #require(LandSheet(child, new)), above = try #require(LandSheet(Self.key, made(Self.key)))
+            let out = UnsafeMutablePointer<LandVertex>.allocate(capacity: sheet.points)
+            defer { out.deallocate() }
+            _ = sheet.write(to: out, above: hasCoarser ? above : nil)
+            func isMarked(_ i: Int) -> Bool { out[i].y & LandVertex.masonry != 0 }
+            var faces = 0, cliffs = 0, wrong: [Int] = [], moved: [Int] = []
+            for (i, q) in mesh.points.enumerated() {
+                let north = (Self.frame.y - r.north - Double(q.y) / 32767 * r.height) / Self.frame.metre, isFace = !lines.isEmpty && q.wall == 2 && abs(north - 45) < 0.5
+                if isFace { faces += 1 } else if q.wall > 0 { cliffs += 1 }
+                if isMarked(i) != isFace { wrong.append(i) }
+                if out[i].x != q.x || out[i].y & 0x7fff != q.y || out[i].h != q.h { moved.append(i) }
+            }
+            #expect(faces > 50 || lines.isEmpty, "\(faces)")
+            #expect(cliffs > 50, "\(cliffs)")
+            #expect(wrong.isEmpty && moved.isEmpty, "\(wrong.count) and \(moved.count) of \(mesh.points.count)")
+            // (a triangle asks only one of its points)
+            let mixed = stride(from: 0, to: mesh.drawn, by: 3).filter { t in Set((0..<3).map { isMarked(Int(mesh.triangles[t + $0])) }).count > 1 }
+            #expect(mixed.isEmpty, "\(mixed.count)")
+        }
+    }
+
     /// What is cut for a landmark or a tunnel is cut out of the quay, not the other way round; and a tile no wall comes near to stays as it is.
     @Test func cutsComeAfterQuays() throws {
         let blob = try Self.tile(Self.key, 40, Self.rough), line = Self.line([SIMD2(80, 0), SIMD2(-80, 0)])
@@ -214,6 +301,10 @@ import Testing
         let inside = try #require(Self.height(sheet, SIMD2(0, 1))), beside = try #require(Self.height(sheet, SIMD2(8, 1)))
         #expect(abs(inside - 406.5) < 0.02 && abs(beside - 408) < 0.02)
         #expect(LandCut.apply([], shores: [Self.line([SIMD2(80, 200), SIMD2(-80, 200)])], to: blob, Self.key).data == blob.data && LandCut.apply([], shores: [], to: blob, Self.key).data == blob.data)
+        // (one beside it that comes near and moves nothing: it is not even written anew)
+        let south = -LandGrid.rect(Self.key).height / Self.frame.metre / 2 - 4.5
+        func place(_ b: TileBlob) -> UnsafeRawPointer? { b.data.withUnsafeBytes { $0.baseAddress } }
+        #expect(place(LandCut.apply([], shores: [Self.line([SIMD2(80, south), SIMD2(-80, south)])], to: blob, Self.key)) == place(blob))
         // (nor is one that says nothing a wall)
         #expect(LandCut.apply([], shores: [Self.line([SIMD2(3, 0), SIMD2(3, 0.001)])], to: blob, Self.key).data == blob.data)
     }

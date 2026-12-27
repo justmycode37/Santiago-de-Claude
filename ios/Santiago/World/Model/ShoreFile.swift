@@ -70,8 +70,8 @@ nonisolated struct ShoreFile: Sendable {
             isWhole = isWhole && at == end
         }
         let n = word(), m = word()
-        // (each number is a byte at least)
-        guard isWhole, n > 0, n <= all.count, m <= all.count else { return false }
+        // (each number is a byte at least, a point is six of them, and a wall is one more and two points: what is reserved for them is no more than a few times the file)
+        guard isWhole, n > 0, n <= all.count / 13, m <= all.count / 6 else { return false }
         var from = 0
         walls.reserveCapacity(n)
         column(n) { _, v in walls.append(Wall(points: from..<from + v >> 1, isClosed: v & 1 != 0)); from += v >> 1 }
@@ -115,11 +115,15 @@ nonisolated struct ShoreLine: Sendable {
     var points: [Point]
     /// Whether its first and its last place are the wall's own ends: there it goes back into the land that is there. Otherwise it goes on out of sight.
     var begins: Bool, ends: Bool
+    /// A retaining wall: no water lies before it.
+    var isDry = false
 }
 
 /// The quays by where they are.
 nonisolated struct ShoreIndex: Sendable {
     let file: ShoreFile
+    /// Whether they are retaining walls.
+    let isDry: Bool
     /// Some of a wall's points in a row, and the box round them.
     private struct Piece: Sendable { var wall: Int32, from: Int32, to: Int32, rect: MercatorRect }
     private var pieces: [Piece] = [], cells: [TileKey: [Int32]] = [:]
@@ -130,8 +134,8 @@ nonisolated struct ShoreIndex: Sendable {
     /// Metres a wall may be beside its place on the two coarsest of them: there it has fewer corners.
     private static func loose(_ level: Int) -> Double { level >= 17 ? 0 : level == 16 ? 0.15 : 0.3 }
 
-    init(_ file: ShoreFile) {
-        self.file = file
+    init(_ file: ShoreFile, isDry: Bool = false) {
+        (self.file, self.isDry) = (file, isDry)
         for (n, w) in file.walls.enumerated() {
             var i = w.points.lowerBound
             while i < w.points.upperBound - 1 {
@@ -179,7 +183,7 @@ nonisolated struct ShoreIndex: Sendable {
             // (round an island the last piece goes on into the first)
             if wall.isClosed, isFirst, !isLast { ring = (first.wall, out.count) }
             if wall.isClosed, isLast, !isFirst, let r = ring, r.wall == first.wall { out[r.line].points = points + out[r.line].points.dropFirst() } else {
-                out.append(ShoreLine(points: points, begins: !wall.isClosed && isFirst, ends: !wall.isClosed && isLast))
+                out.append(ShoreLine(points: points, begins: !wall.isClosed && isFirst, ends: !wall.isClosed && isLast, isDry: isDry))
             }
             from = to + 1
         }

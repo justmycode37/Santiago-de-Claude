@@ -1,15 +1,36 @@
-name: Shores on Linux (try)
-# The quays on the app's own mesh, without a Mac (throwaway, not for merging).
+name: Rail walls on Linux (try)
+# Retaining walls beside railways on the app's own mesh, without a Mac (throwaway, not for merging).
 on:
   push:
-    branches: [ios3/shores-try]
-    paths: ["ios/Santiago/World/Model/**", "ios/SantiagoTests/Shore*", "linux/**", ".github/workflows/shores-linux.yml"]
+    branches: [ios3/rail-walls-try]
 permissions:
   contents: read
 concurrency:
-  group: shores-linux
+  group: rail-walls-linux
   cancel-in-progress: true
 jobs:
+  make:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { sparse-checkout: "ios/scripts\nios/Santiago/Resources/Data/Map\nlinux", persist-credentials: false }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -q numpy scipy shapely imagecodecs
+      - uses: actions/cache/restore@v4
+        with: { path: ~/tiles, key: "railwalls-${{ github.run_id }}", restore-keys: railwalls- }
+      - shell: bash
+        run: |
+          mkdir -p ~/tiles ~/out; set -o pipefail
+          python ios/scripts/make-walls.py --cache ~/tiles --out ~/out/walls.bin --list ~/out/walls.txt $(cat linux/boxes.txt) 2>&1 | tee ~/out/log.txt
+          du -sm ~/tiles
+      - uses: actions/cache/save@v4
+        if: always()
+        with: { path: ~/tiles, key: "railwalls-${{ github.run_id }}" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: walls, path: ~/out, retention-days: 7 }
   test:
     runs-on: ubuntu-latest
     container: swift:6.2-noble
@@ -18,10 +39,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
-      - run: apt-get update -qq && apt-get install -yqq zlib1g-dev python3 >/dev/null; python3 prepare.py
+      - run: apt-get update -qq && apt-get install -yqq zlib1g-dev python3 >/dev/null; python3 prepare.py; cp data/shores.bin data/walls.bin
       - run: set -o pipefail; swift build --build-tests -Xswiftc -enable-testing -c release 2>&1 | grep -E "error|Build" | sort -u | tail -40
       - run: set -o pipefail; swift test --skip-build -Xswiftc -enable-testing -c release 2>&1 | grep -aE "✘|Test run|error" | cut -c1-600 | tail -60
   look:
+    needs: make
     strategy: { fail-fast: false, matrix: { level: [15, 16, 17, 18] } }
     runs-on: ubuntu-latest
     container: swift:6.2-noble
@@ -30,16 +52,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
-      - run: apt-get update -qq && apt-get install -yqq zlib1g-dev python3 python3-numpy python3-scipy python3-shapely python3-pil >/dev/null; python3 prepare.py; mkdir -p land out
+      - uses: actions/download-artifact@v4
+        with: { name: walls, path: linux/data }
+      - run: apt-get update -qq && apt-get install -yqq zlib1g-dev python3 python3-numpy python3-scipy python3-shapely python3-pil >/dev/null; python3 prepare.py; mkdir -p land out trees
       - run: set -o pipefail; swift build -c release -Xswiftc -enable-testing --product Quays 2>&1 | grep -E "error|Build" | sort -u | tail
       - uses: actions/cache/restore@v4
-        with: { path: linux/land, key: "quays-land-${{ matrix.level }}-${{ github.run_id }}", restore-keys: "quays-land-${{ matrix.level }}-" }
-      - run: python3 tiles.py land ${{ matrix.level }} walls 600; python3 tiles.py land ${{ matrix.level }} places places.txt
+        with: { path: linux/land, key: "railwalls-land-${{ matrix.level }}-${{ github.run_id }}", restore-keys: "railwalls-land-${{ matrix.level }}-" }
+      - run: python3 tiles.py land ${{ matrix.level }} walls 0; python3 tiles.py land ${{ matrix.level }} places places.txt
       - uses: actions/cache/save@v4
-        with: { path: linux/land, key: "quays-land-${{ matrix.level }}-${{ github.run_id }}" }
-      - run: set -o pipefail; python3 bridge-ends.py > out/ends.txt; wc -l out/ends.txt; if [ ${{ matrix.level }} = 17 ]; then python3 tiles.py trees 10 trees 20250728; fi; mkdir -p trees; .build/release/Quays count land ${{ matrix.level }} out/ends.txt trees | tee out/count-${{ matrix.level }}.txt
-      - if: contains(fromJSON('[16, 18]'), matrix.level)
-        run: .build/release/Quays scene land ${{ matrix.level }} places.txt out && python3 scene.py places.txt out ${{ matrix.level }}; rm -rf out/*.bin out/vt
+        with: { path: linux/land, key: "railwalls-land-${{ matrix.level }}-${{ github.run_id }}" }
+      - run: set -o pipefail; python3 bridge-ends.py > out/ends.txt; wc -l out/ends.txt; .build/release/Quays count land ${{ matrix.level }} out/ends.txt | tee out/count-${{ matrix.level }}.txt
+      - run: .build/release/Quays scene land ${{ matrix.level }} places.txt out && python3 scene.py places.txt out ${{ matrix.level }}; rm -rf out/*.bin out/vt
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: "look-${{ matrix.level }}", path: linux/out, retention-days: 3 }
+        with: { name: "look-${{ matrix.level }}", path: linux/out, retention-days: 5 }

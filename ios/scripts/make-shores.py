@@ -246,7 +246,7 @@ def main():
     say(len(lines), "lines,", round(sum(np.hypot(*np.diff(l, axis=0).T).sum() for l in lines) / 1000), "km of shore")
     lines, tree = shore_lines.joined(lines), cKDTree(np.concatenate(houses))
     parts = [q for l in lines if len(l) > 1 for q in near_houses(l, tree) if np.hypot(*np.diff(q, axis=0).T).sum() > 8]
-    # (the same order each time: the file is the same for the same data)
+    # (the same order each time. The file is not always quite the same: on other machines two runs differed in some 300 of 7,190 walls, by a little or by being there at all)
     parts.sort(key=lambda l: (round(l[0][1] / 5000), l[0][0], l[0][1]))
     say(len(lines), "shores,", len(parts), "parts near houses,", round(sum(np.hypot(*np.diff(l, axis=0).T).sum() for l in parts) / 1000), "km")
     tiles = sorted(set().union(*map(land_tiles, parts)))

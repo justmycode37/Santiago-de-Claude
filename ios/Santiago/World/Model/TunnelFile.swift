@@ -72,6 +72,8 @@ nonisolated struct TunnelFile: Sendable {
         var left: SIMD2<Double>, right: SIMD2<Double>
         /// Metres above the roof's `sea`; metres from the left edge to the middle of the first way; and from the floor to the top of the roof, at both edges.
         var floor: Double, way: Double, leftUp: Double, rightUp: Double
+        /// How high the highest way is that runs right beside the left and the right edge, from here to the next section: metres over the floor. nil: none does.
+        var besideLeft: Double?, besideRight: Double?
         var middle: SIMD2<Double> { (left + right) / 2 }
     }
 
@@ -96,7 +98,7 @@ nonisolated struct TunnelFile: Sendable {
     /// Another number for another file: what was made with it is made again.
     let fingerprint: UInt64
 
-    static let version = 5
+    static let version = 6
     /// Metres anything of a front may be away from its middle.
     private static let reach = 280.0
 
@@ -160,7 +162,7 @@ nonisolated struct TunnelFile: Sendable {
         let kind = c.next(n[2]), wide = c.next(n[2]), high = c.next(n[2]), deep = c.next(n[2]), earth = c.next(n[2]), many = c.next(n[2]), before = c.next(n[2] * 2, folded: true), beforeUp = c.next(n[2], folded: true)
         let beside = c.next(n[3], folded: true), way = c.next(n[4] * 2, folded: true), wayUp = c.next(n[4], folded: true), wayLow = c.next(n[4])
         let roof = Roofs(lon: c.next(n[5], folded: true), lat: c.next(n[5], folded: true), sea: c.next(n[5], folded: true), kind: c.next(n[5]), high: c.next(n[5]), many: c.next(n[5]), ways: c.next(n[7], folded: true),
-                         at: c.next(n[6] * 4, folded: true), floor: c.next(n[6], folded: true), way: c.next(n[6]), up: c.next(n[6] * 2))
+                         at: c.next(n[6] * 4, folded: true), floor: c.next(n[6], folded: true), way: c.next(n[6]), up: c.next(n[6] * 2), beside: c.next(n[6] * 2))
         let through = c.next(n[8]), throughAt = c.next(n[9] * 2, folded: true), throughUp = c.next(n[9], folded: true), over = c.next(n[10]), overAt = c.next(n[11] * 2, folded: true)
         guard c.isAtTheEnd else { return false }
 
@@ -243,10 +245,11 @@ nonisolated struct TunnelFile: Sendable {
     }
 
     /// The columns of the galleries.
-    private struct Roofs { var lon: [Int], lat: [Int], sea: [Int], kind: [Int], high: [Int], many: [Int], ways: [Int], at: [Int], floor: [Int], way: [Int], up: [Int] }
+    private struct Roofs { var lon: [Int], lat: [Int], sea: [Int], kind: [Int], high: [Int], many: [Int], ways: [Int], at: [Int], floor: [Int], way: [Int], up: [Int], beside: [Int] }
     private mutating func read(_ c: Roofs) -> Bool {
         var at = SIMD3<Int>.zero, corner = 0, way = 0
         func metres(_ v: Int) -> Double { Double(v) / 100 }
+        func high(_ v: Int) -> Double? { v > 0 ? 2 - Double(v - 1) / 10 : nil }
         for i in c.lon.indices {
             at = SIMD3(at.x &+ c.lon[i], at.y &+ c.lat[i], at.z &+ c.sea[i])
             let k = c.kind[i], ways = c.many[i] & 7, many = c.many[i] >> 3
@@ -259,8 +262,8 @@ nonisolated struct TunnelFile: Sendable {
                 let was = p
                 p += SIMD4(metres(c.at[j * 4]), metres(c.at[j * 4 + 1]), metres(c.at[j * 4 + 2]), metres(c.at[j * 4 + 3]))
                 floor += metres(c.floor[j])
-                let e = Corner(left: SIMD2(p.x, p.y), right: SIMD2(p.z, p.w), floor: floor, way: metres(c.way[j]), leftUp: metres(c.up[j * 2]), rightUp: metres(c.up[j * 2 + 1])), wide = simd_distance(e.left, e.right)
-                guard simd_reduce_max(simd_abs(p)) < Self.reach, abs(floor) < 100, (2...45).contains(wide), e.way < wide, (200...4000).contains(c.up[j * 2]), (200...4000).contains(c.up[j * 2 + 1]) else { return false }
+                let e = Corner(left: SIMD2(p.x, p.y), right: SIMD2(p.z, p.w), floor: floor, way: metres(c.way[j]), leftUp: metres(c.up[j * 2]), rightUp: metres(c.up[j * 2 + 1]), besideLeft: high(c.beside[j * 2]), besideRight: high(c.beside[j * 2 + 1])), wide = simd_distance(e.left, e.right)
+                guard simd_reduce_max(simd_abs(p)) < Self.reach, abs(floor) < 100, (2...45).contains(wide), e.way < wide, (200...4000).contains(c.up[j * 2]), (200...4000).contains(c.up[j * 2 + 1]), c.beside[j * 2] < 256, c.beside[j * 2 + 1] < 256 else { return false }
                 // (each a step further than the one before, on the middle and on both edges; it does not double back, and lies across the way: a piece between two that lie along it would have no face)
                 if j > corner {
                     let (left, right) = (SIMD2(was.x, was.y), SIMD2(was.z, was.w)), go = e.middle - (left + right) / 2, long = simd_length(go)

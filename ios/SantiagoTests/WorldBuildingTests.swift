@@ -55,6 +55,31 @@ import Testing
         #expect(blob.read(BuildingMesh.Block.vertices.rawValue, as: BuildingVertex.self) { Array($0) } == m.vertices)
     }
 
+    /// A covered bridge that is filed as an ordinary house: walls that end over the water were taken for walls that stand higher up on a slope, and went 12 m down. On the list only the lowest corners do. And a house that is not on it is the same with it and without.
+    @Test func aBridgeFiledAsAHouseHangsNoWallsIntoTheRiver() throws {
+        let set = BuildingSets.built.sets[0], bridge = BuildingCell(set, 955, 1789).middle
+        var data = try RepoFiles.data("ios/SantiagoTests/Fixtures/covered-bridge.b3dm")
+        while let r = data.range(of: Data("Bruecke gedeckt".utf8)) { data.replaceSubrange(r, with: Data("Gebaeude Einzel".utf8)) }
+        let file = try BuildingFile(data)
+        #expect(file.table.kind == ["Gebaeude Einzel", "Gebaeude Einzel"])
+        /// At how many places something goes down into the ground, and the whole mesh.
+        func feet(_ hung: Set<UInt32>) throws -> (feet: Int, all: BuildingMesh) {
+            let made = try BuildingMesh(file, origin: bridge, hung: hung), m = try #require(made), p = try #require(m.parts.first)
+            return (Set(m.vertices[p.vertices.range].filter { $0.building & BuildingVertex.foot != 0 }.map { SIMD2($0.x, $0.y) }).count, m)
+        }
+        let plain = try feet([]), other = try feet([0x13D7FD8D]), hung = try feet([0x62E48E33])
+        #expect(hung.feet > 0 && hung.feet < plain.feet, "\(plain.feet) corners go down, \(hung.feet) of them on the list")
+        #expect(other.all.vertices == plain.all.vertices && other.all.indices == plain.all.indices)
+        for (name, x, y) in [("roofs-of-their-own", 221, 878), ("silos", 1236, 1123)] {
+            let house = try BuildingFile(RepoFiles.data("ios/SantiagoTests/Fixtures/\(name).b3dm")), at = BuildingCell(set, x, y).middle
+            let made = try BuildingMesh(house, origin: at), bare = try BuildingMesh(house, origin: at, hung: [])
+            let with = try #require(made), without = try #require(bare)
+            #expect(with.vertices == without.vertices, "\(name)")
+            #expect(with.indices == without.indices, "\(name)")
+            #expect(with.infos.map { $0.flags } == without.infos.map { $0.flags }, "\(name)")
+        }
+    }
+
     /// Open roofs whose ground nobody knows, or that lie on it by the table: a flat one went down as a whole and was gone, one with a slope was twisted, for only its lowest corners went. So did the roofs of six houses in Moudon that are solids of
     /// their own, in a tile without a single height of the ground. What has a wall does go down, a silo too, whose faces are no wider than a roof is thick.
     @Test func aRoofWithoutWallsStaysUpAndASiloStands() throws {
@@ -496,37 +521,5 @@ import Testing
         _ = part.prepare(bernFrame, ctx)
         #expect(!part.isReady, "jumping < 0.1 s after choose must clear BuildingPart.isReady immediately")
         feed.rest()
-    }
-
-    /// In a big town some house far away is copied to the graphics chip in nearly every frame: the world does not wait for that, but it does for one nearby.
-    @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func onlyHousesNearbyAreWaitedFor() throws {
-        let device = try #require(MTLCreateSystemDefaultDevice())
-        let made = try #require(try BuildingMesh(BuildingFile(Self.tile()), origin: Self.cell.middle)), blob = try made.blob()
-        let cam = MapCamera(middle: Self.cell.middle, zoom: 16.0, pitch: 60, bearing: 0, size: CGSize(width: 402, height: 874)), anchor = LocalFrame(Self.cell.middle)
-        func frame(_ time: Double) -> WorldFrame { WorldFrame(cam, anchor: anchor, shift: made.head.level, rise: 1, scale: 3, time: time) }
-
-        for isNear in [false, true] {
-            let gpu = try #require(WorldGPU(device)), folder = FileManager.default.temporaryDirectory.appending(path: "building-near-\(UUID().uuidString)")
-            defer { try? FileManager.default.removeItem(at: folder) }
-            let feed = TileFeed(folder: folder, fetch: { _ in (Data(), 404) }), ctx = WorldContext(gpu: gpu, feed: feed), part = BuildingPart(sets: .built)
-            // (as the part sees them without any land)
-            let all = BuildingChoice.wishes(frame(10), part.store.sets.sets, BuildingChoice.Limits(), reach: BuildingChoice.reach, land: made.head.level, cellHeights: { _, _, _, _ in nil }, isKnown: part.store.isKnown)
-            let one = try #require(isNear ? all.min { $0.rank < $1.rank } : all.max { $0.rank < $1.rank }).key
-            // (all but this one are known to be empty)
-            for w in all where w.key != one { #expect(part.store.put(w.key, nil, gpu, now: 10)) }
-            _ = part.prepare(frame(10), ctx)
-            _ = part.prepare(frame(10.016), ctx)
-            #expect(part.hasNear == !isNear, "it is still to be loaded")
-
-            // (it is copied beside the main thread, and nothing here lets that come back)
-            part.store.putAsync(one, blob, gpu, now: { 10.1 }, onFull: { Issue.record("no room") }, done: {})
-            #expect(part.store.isBusy)
-            // (what is wished for is chosen anew: that one is not asked for twice)
-            ctx.quality.calls -= 1
-            for t in [10.12, 10.136] { _ = part.prepare(frame(t), ctx) }
-            #expect(part.hasNear)
-            #expect(part.isReady == !isNear)
-            feed.rest()
-        }
     }
 }

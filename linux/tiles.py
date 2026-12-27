@@ -6,10 +6,8 @@ C=[(47.0510,8.3085),(47.3680,8.5420),(46.2055,6.1480),(47.5600,7.5930),(46.9480,
 folder,z,what,arg=sys.argv[1],int(sys.argv[2]),sys.argv[3],sys.argv[4]; n=1<<z; keys=set()
 at=lambda lon,lat:(int((lon+180)/180*n),int((lat+90)/180*n))
 if what=='walls':
-    r=float(arg)
-    for _,p in shore_file.read(pathlib.Path('data/shores.bin').read_bytes()):
+    for _,p in shore_file.read(pathlib.Path('data/walls.bin').read_bytes()):
         lon,lat=p[:,0]/2e6,p[:,1]/2e6
-        if not any(((abs(lat-a)*111200<r)&(abs(lon-o)*76000<r)).any() for a,o in C): continue
         for i in range(len(p)-1):
             for t in np.linspace(0,1,8): keys.add(at(lon[i]+(lon[i+1]-lon[i])*t,lat[i]+(lat[i+1]-lat[i])*t))
 elif what=='places':

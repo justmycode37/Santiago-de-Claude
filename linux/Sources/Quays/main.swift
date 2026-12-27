@@ -4,7 +4,7 @@ import simd
 @testable import Santiago
 // Quays count <tiles> <level> [bridge ends]: what the quays do to the land's tiles in a folder (land-<level>-<x>-<y>). Quays scene <tiles> <level> <places> <out>: the land round some places, before and after
 let words = Array(CommandLine.arguments.dropFirst()), folder = words[1], level = Int(words[2])!
-let shores = ShoreIndex(ShoreFile(try! Data(contentsOf: URL(fileURLWithPath: "data/shores.bin")))!), tunnels = TunnelIndex(TunnelFile(try! Data(contentsOf: URL(fileURLWithPath: "../ios/Santiago/Resources/Data/Map/tunnels.bin")))!)
+let shores = ShoreIndex(ShoreFile(try! Data(contentsOf: URL(fileURLWithPath: "data/shores.bin")))!), walls = ShoreIndex(ShoreFile(try! Data(contentsOf: URL(fileURLWithPath: "data/walls.bin")))!, isDry: true), tunnels = TunnelIndex(TunnelFile(try! Data(contentsOf: URL(fileURLWithPath: "../ios/Santiago/Resources/Data/Map/tunnels.bin")))!)
 nonisolated func raw(_ folder: String, _ k: TileKey) -> TileBlob? { (try? Data(contentsOf: URL(fileURLWithPath: "\(folder)/land-\(k.level)-\(k.x)-\(k.y)"))).flatMap { d in try? LandMesh(QuantizedMesh(d), k).blob() } }
 nonisolated func made(_ blob: TileBlob, _ k: TileKey, _ lines: [ShoreLine], _ tunnels: TunnelIndex) -> TileBlob {
     let c = tunnels.changes(in: LandGrid.rect(k), level: Int(k.level))
@@ -34,18 +34,18 @@ if words[0] == "count" {
     struct One { var key: TileKey, old: LandSheet, new: LandSheet, lines: [ShoreLine], took: (Double, Double), triangles: (Int, Int), points: (Int, Int), open: (Int, Int), torn: (Int, Int) }
     nonisolated(unsafe) var all: [TileKey: One] = [:]
     let start = Date()
-    DispatchQueue.concurrentPerform(iterations: names.count) { [shores, tunnels, folder] i in
+    DispatchQueue.concurrentPerform(iterations: names.count) { [shores, walls, tunnels, folder] i in
         let w = names[i].split(separator: "-").map { Int($0) ?? 0 }, k = TileKey(w[1], w[2], w[3])
-        let lines = shores.lines(in: LandGrid.rect(k), level: Int(k.level))
+        let quays = shores.lines(in: LandGrid.rect(k), level: Int(k.level)), lines = walls.lines(in: LandGrid.rect(k), level: Int(k.level))
         guard !lines.isEmpty, let blob = raw(folder, k) else { return }
-        let a = made(blob, k, [], tunnels), b = made(blob, k, lines, tunnels), took = (ms { _ = made(blob, k, [], tunnels) }, ms { _ = made(blob, k, shores.lines(in: LandGrid.rect(k), level: Int(k.level)), tunnels) })
+        let a = made(blob, k, quays, tunnels), b = made(blob, k, quays + lines, tunnels), took = (ms { _ = made(blob, k, quays, tunnels) }, ms { _ = made(blob, k, quays + walls.lines(in: LandGrid.rect(k), level: Int(k.level)), tunnels) })
         guard let m = LandMesh(a), let n = LandMesh(b), let old = LandSheet(k, a), let new = LandSheet(k, b) else { return }
         let one = One(key: k, old: old, new: new, lines: lines, took: took, triangles: (m.triangles.count / 3, n.triangles.count / 3), points: (m.points.count, n.points.count), open: (open(m), open(n)), torn: (torn(m), torn(n)))
         lock.withLock { all[k] = one }
     }
     let some = all.values.sorted { ($0.key.x, $0.key.y) < ($1.key.x, $1.key.y) }, n = Double(some.count)
     func most(_ v: [Double]) -> String { let s = v.sorted(); return s.isEmpty ? "none" : "p50 \(f(s[s.count / 2])), p95 \(f(s[s.count * 95 / 100])), most \(f(s.last!))" }
-    print("== level \(level): \(names.count) tiles, \(some.count) with a quay (\(f(Date().timeIntervalSince(start), 0)) s)")
+    print("== level \(level): \(names.count) tiles, \(some.count) with a wall (\(f(Date().timeIntervalSince(start), 0)) s)")
     print("triangles a tile: before \(some.reduce(0) { $0 + $1.triangles.0 } / max(1, some.count)), after \(some.reduce(0) { $0 + $1.triangles.1 } / max(1, some.count)); more: \(most(some.map { Double($0.triangles.1 - $0.triangles.0) }))")
     print("points a tile: before \(some.reduce(0) { $0 + $1.points.0 } / max(1, some.count)), after \(some.reduce(0) { $0 + $1.points.1 } / max(1, some.count)); over 65,535: before \(some.count { $0.points.0 > 65535 }), after \(some.count { $0.points.1 > 65535 })")
     print("ms a tile: before \(most(some.map(\.took.0))); after \(most(some.map(\.took.1)))")
@@ -74,8 +74,8 @@ if words[0] == "count" {
         return all[k].flatMap { (new ? $0.new : $0.old).spot(mercator: p.x, p.y).map { Double($0.height) } }
     }
     var off: [Double: ([Double], [Double])] = [:], spots: [(Double, Double, Double, String, SIMD2<Double>, SIMD2<Double>)] = []
-    for w in shores.file.walls {
-        let p = shores.file.points[w.points].map { (at: SIMD2(LocalFrame.x(Double($0.at.x) / ShoreFile.unit), LocalFrame.y(Double($0.at.y) / ShoreFile.unit)), v: $0) }
+    for w in walls.file.walls {
+        let p = walls.file.points[w.points].map { (at: SIMD2(LocalFrame.x(Double($0.at.x) / ShoreFile.unit), LocalFrame.y(Double($0.at.y) / ShoreFile.unit)), v: $0) }
         var from = 0.0
         let long = zip(p, p.dropFirst()).map { a, b in simd_distance(a.at, b.at) * LocalFrame.equatorM / cosh(.pi * (1 - 2 * a.at.y)) }, whole = long.reduce(0, +)
         for i in 0..<p.count - 1 {
@@ -112,7 +112,7 @@ if words[0] == "count" {
             for i in -8...8 { row += " " + (height(s.4 + s.5 * (Double(i) / 2), new).map { f($0, 1) } ?? "-") }
             print(row)
         }
-        for l in shores.lines(in: LandGrid.rect(k), level: level) { for i in 0..<l.points.count - 1 {
+        for l in walls.lines(in: LandGrid.rect(k), level: level) { for i in 0..<l.points.count - 1 {
             let p = l.points[i], q = l.points[i + 1], a = (p.at - s.4) / metre, b = (q.at - s.4) / metre, d = b - a, t = max(0, min(1, -simd_dot(a, d) / simd_length_squared(d))), away = simd_length(a + d * t)
             if away < 6 { print("    line \(i) of \(l.points.count): \(f(a.x)) \(f(a.y)) → \(f(b.x)) \(f(b.y)), \(f(away)) away; level \(f(p.level)) high \(f(p.high)) \(f(q.high)) land \(f(p.land)) \(f(q.land))") }
         } }
@@ -184,7 +184,7 @@ if words[0] == "count" {
             var out: [Float] = []
             for i in -3...3 { for j in -3...3 {
                 let q = TileKey(level, Int(k.x) + i, Int(k.y) + j), r = LandGrid.rect(q)
-                guard let blob = raw(folder, q), let mesh = LandMesh(made(blob, q, on ? shores.lines(in: r, level: level) : [], tunnels)) else { continue }
+                guard let blob = raw(folder, q), let mesh = LandMesh(made(blob, q, shores.lines(in: r, level: level) + (on ? walls.lines(in: r, level: level) : []), tunnels)) else { continue }
                 for t in stride(from: 0, to: mesh.drawn, by: 3) {
                     let c = (0..<3).map { n -> [Float] in
                         let p = mesh.points[Int(mesh.triangles[t + n])], x = r.west + Double(p.x & 0x7fff) / 32767 * r.width, y = r.north + Double(p.y & 0x7fff) / 32767 * r.height
