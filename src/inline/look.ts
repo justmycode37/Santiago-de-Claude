@@ -33,7 +33,7 @@ const preloadMapLibre = (low: boolean) => {
   }
   if (typeof __MAPLIBRE_WORKER__ === 'string') {
     document.head.append(Object.assign(document.createElement('link'), {
-      rel: 'preload', as: 'fetch', href: __MAPLIBRE_WORKER__, crossOrigin: 'anonymous', fetchPriority: 'low',
+      rel: 'preload', as: 'fetch', href: __MAPLIBRE_WORKER__, crossOrigin: 'anonymous', fetchPriority: low ? 'low' : 'auto',
     }));
   }
 };
@@ -43,12 +43,14 @@ if (look.on && root.dataset.lookLost === undefined) { // (said by the service wo
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', root.dataset.theme === 'dark' ? '#151515' : '#FFFFFF');
   // (asked for at once; look-css.ts puts them where they belong)
   for (const href of [__LOOK_SHELL__, __LOOK_PAGES__]) document.head.append(Object.assign(document.createElement('link'), { rel: 'preload', as: 'style', href }));
+  // (a link opens the search or a trip, which needs all of it, and waits for the map's first picture: MapLibre first, and nothing waits
+  // for the scripts that would ask for the rest)
+  const asked = askedFor(location.hash, location.search, history.state);
+  if (asked) preloadMapLibre(false);
   // (the lightweight real shell at high priority; map + MapLibre at high priority on desktop, low on phone so the shell paints & runs first)
   for (const href of __LOOK_FIRST__) preload(href);
-  // (a link opens the search or a trip, which needs all of it: nothing waits then for the scripts that would ask for it)
-  const asked = askedFor(location.hash, location.search, history.state);
   if (typeof __MAP_FIRST__ !== 'undefined') for (const href of __MAP_FIRST__) preload(href, isPhone && !asked);
-  if (isPhone) preloadMapLibre(!asked);
+  if (isPhone && !asked) preloadMapLibre(true);
   if (asked && typeof __APP_BOOT__ !== 'undefined' && typeof __SEARCH__ !== 'undefined') for (const href of [...__APP_BOOT__, ...__SEARCH__]) preload(href);
 } else if (typeof __APP_BOOT__ !== 'undefined') {
   if (isPhone) preloadMapLibre(false);
