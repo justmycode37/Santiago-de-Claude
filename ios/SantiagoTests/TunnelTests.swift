@@ -192,8 +192,8 @@ struct TunnelTests {
             let near = try #require(f.fronts.map { (away: simd_length(at.metres($0.place)), sea: $0.sea) }.min { $0.away < $1.away })
             #expect(near.away < 2 && abs(near.sea - land) < 0.4, "\(lat), \(lon): \(near), the land \(land)")
         }
-        // Two underpasses, one right after the other, whose mouths were not found for that.
-        for (lat, lon) in [(46.47307, 6.84642), (46.47322, 6.84651)] {
+        // Two underpasses whose mouths were not found for that, both ends of each.
+        for (lat, lon) in [(46.47307, 6.84642), (46.47322, 6.84651), (47.02059, 8.30578), (47.02068, 8.30604)] {
             let at = LocalFrame(CLLocationCoordinate2D(latitude: lat, longitude: lon))
             #expect(f.fronts.contains { simd_length(at.metres($0.place)) < 3 }, "\(lat), \(lon)")
         }
