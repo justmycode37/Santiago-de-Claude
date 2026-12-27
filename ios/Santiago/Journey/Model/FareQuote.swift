@@ -13,6 +13,12 @@ nonisolated struct FareEntry: Equatable, Sendable {
     func amount(half: Bool) -> Double? { self[half].amount }
     func isTyped(half: Bool) -> Bool { self[half].isTyped }
 
+    /// It can be kept as it is: empty, or a price.
+    func isSound(half: Bool) -> Bool { self[half].amount.map { FareStore.valid($0) != nil } ?? true }
+    /// A number that is no price (a minus was pasted) and is not on show any more, the other travelcard being chosen: as if it had never been typed. Else it would be
+    /// saved as an empty one, and take the price kept before with it.
+    mutating func dropUnsound(half: Bool) { if !isSound(half: half) { self[half] = Price() } }
+
     /// A fare came: a number that was typed stays.
     mutating func propose(_ fare: Double?, half: Bool) { if !self[half].isTyped { self[half].amount = fare } }
     /// (the field says its number again as it is left)
