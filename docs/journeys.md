@@ -66,7 +66,7 @@ it is the same in every app. A request with `choose` says what the traveller wan
 they are at on board); the answer's `choice` has the list by id, the best and the wanted one, and its `journeys` are only the new ones to
 show. For "Earlier" and "Later" the app sends the last `choice` back as it came, and the new one is of both pages together. An app keeps
 the journeys it has by id and shows them as the choice says, without a rule of its own. The website, the
-iPhone app and the native Android app (on its branch `native-android-dev`) do so.
+iPhone app and the native Android app do so.
 
 An engine from before that sends no `choice`. For it `src/choose-here.ts` makes the same one in the page (the native apps have their own older rules
 for that, in `JourneyPlanning.swift` and `JourneyPlanning.kt`); it goes once the live engine
