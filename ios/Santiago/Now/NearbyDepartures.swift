@@ -268,12 +268,13 @@ final class NearbyDepartures {
     /// The boards of these stops, side by side. `request`: a newer one makes them worthless.
     private func askFor(_ near: [NearbyStop], _ request: Int) async -> (answers: [String: Kante_V1_DeparturesResponse], since: Date?) {
         var answers: [String: Kante_V1_DeparturesResponse] = [:], since: Date?
-        await withTaskGroup(of: (String, Result<(departures: [BoardDeparture], raw: Kante_V1_DeparturesResponse?), any Error>).self) { group in
-            for s in near { group.addTask { [ask] in do { return (s.id, .success(try await ask(s))) } catch { return (s.id, .failure(error)) } } }
-            for await (id, answer) in group {
+        await withTaskGroup(of: NowAnswer<(departures: [BoardDeparture], raw: Kante_V1_DeparturesResponse?)>.self) { group in
+            for s in near { group.addTask { [ask] in do { return NowAnswer(id: s.id, result: .success(try await ask(s))) } catch { return NowAnswer(id: s.id, result: .failure(error)) } } }
+            for await a in group {
+                let id = a.id
                 // (cancelled is not failed: the page was left)
                 guard request == version, !Task.isCancelled, let i = stops.firstIndex(where: { $0.id == id }) else { continue }
-                switch answer {
+                switch a.result {
                 case .success(let answer):
                     let new = NearbyBoard(departures: answer.departures, at: now()), old = kept[id]
                     kept[id] = new
