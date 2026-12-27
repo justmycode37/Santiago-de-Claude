@@ -14,15 +14,15 @@ import Testing
 
     /// A flat land with a post of 8 × 8 m in its middle, and the vehicles on it: a bus stands beside the post, seen from the south.
     @MainActor private struct Scene {
-        let part: TrafficPart, traffic = Traffic(), picture: WorldPicture, fleet: VehicleRoster
+        let part: TrafficPart, traffic = Traffic(), picture: WorldPicture, fleet: VehicleRoster, land = GridPart(bern, height: 540)
         var models: TrafficModels { part.models }
         /// How far east of the post the camera looks: at the bus.
         var middle = 14.0
 
         init(files: @escaping TrafficModels.Files = { VehicleRosterTests.file($0) }) async throws {
-            let roster = try #require(VehicleRosterTests.fleet), part = TrafficPart(roster: { roster }, files: files)
+            let land = land, roster = try #require(VehicleRosterTests.fleet), part = TrafficPart(roster: { roster }, files: files)
             let made = await WorldPicture(feed: TileFeed(folder: FileManager.default.temporaryDirectory.appending(path: "no-world"))) {
-                $0.add(GridPart(bern, height: 540))
+                $0.add(land)
                 $0.add(part)
             }
             (self.part, fleet, picture) = (part, roster, try #require(made))
@@ -272,26 +272,33 @@ import Testing
 
     // MARK: Behind something, and between two shapes
 
-    /// One with a model is as pale behind a house as a plain one, stronger with Increase Contrast, and in the open as faint as it is to be.
+    /// One with a model is the same behind a house as in the open, half of it, more with Increase Contrast; and in the open as faint as it is to be.
     @MainActor @Test(arguments: [false, true]) func behindAHouseAModelIsPale(isDark: Bool) async throws {
         var s = try await Scene()
         let train = "sbb-ic2000-8"
         // (some coaches of it: its engine is out of the picture)
         s.middle = 0
         s.picture.renderer.context.look = isDark ? .dark : .light
-        func look(_ there: Double = 1, _ flags: UInt32 = 0, isModel: Bool = true) async throws -> (hidden: SIMD3<Double>, open: [SIMD3<Double>]) {
+        /// Where the post stands before it, from its wheels to its roof.
+        func behind() throws -> [SIMD3<Double>] { try stride(from: -3.0, through: 3, by: 0.5).flatMap { x in try stride(from: 0.4, through: 4.2, by: 0.2).map { try s.colour(x, 10.6, $0) } } }
+        func look(_ there: Double = 1, _ flags: UInt32 = 0, isModel: Bool = true) async throws -> (hidden: SIMD3<Double>, behind: [SIMD3<Double>], open: [SIMD3<Double>]) {
             s.show([try s.coaches(train, east: -100, there: there, flags: flags).map { var c = $0; if !isModel { c.flags &= 0xffff }; return c }])
             for _ in 0..<3 { await s.picture.draw(s.camera()) }
-            return (try s.colour(0, 12, 1), try s.side(-20))
+            return (try s.colour(0, 12, 1), try behind(), try s.side(-20))
         }
         s.show([])
         for _ in 0..<2 { await s.picture.draw(s.camera()) }
-        let post = try s.colour(0, 12, 1), ground = try s.side(-20)
+        let post = try s.colour(0, 12, 1), wall = try behind(), ground = try s.side(-20)
         s.show([try s.coaches(train, east: -100)])
         await s.comes(["sbb-ic2000"])
         let all = try await look(), plain = try await look(isModel: false)
-        // hidden it is the same plain shape, and in the open it is another
-        #expect(simd_distance(all.hidden, post) > 0.03 && simd_distance(all.hidden, plain.hidden) < 0.02, "\(post) \(all.hidden) \(plain.hidden)")
+        // hidden it is the model, too, with all it has: half of what is seen without the post (but for the finest lines: two samples have less of them than four)
+        s.land.hasPost = false
+        let free = try await look()
+        s.land.hasPost = true
+        let half_ = zip(all.behind, wall).map { 2 * $0 - $1 }
+        #expect(simd_distance(all.hidden, post) > 0.03 && Self.apart(half_, free.behind) < 0.06, "\(Self.apart(half_, free.behind))")
+        #expect(Self.apart(all.behind, plain.behind) > 0.05, "\(Self.apart(all.behind, plain.behind))")
         #expect(Self.apart(all.open, ground) > 0.15 && Self.apart(all.open, plain.open) > 0.1)
         // not heard of: half of it in the open, and as strong as the others behind something; one that steps back is faint in both
         let faded = try await look(0.5, Traffic.Coach.faded), aside = try await look(0.25, Traffic.Coach.aside)
