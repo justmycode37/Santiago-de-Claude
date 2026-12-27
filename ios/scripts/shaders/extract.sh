@@ -27,6 +27,7 @@ files=(
   "$S/World/Ground/FlatSight.swift"
   "$S/World/Ground/GroundShader.swift"
   "$S/World/Ground/LandShader.swift"
+  "$S/World/Ground/GroundASTC.swift"
   "$S/World/Ground/GroundDrawing.swift"
   "$S/World/Ground/GroundMaker.swift"
   "$S/World/Ground/GroundPicture.swift"

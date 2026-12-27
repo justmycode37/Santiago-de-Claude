@@ -148,7 +148,7 @@ import Testing
     @Test func whatTakesItsPlaceComesOnAStillMap() async throws {
         let s = try await shelf { $0.camera(46.948, 7.449, 16, 55, 80) }
         let lost = try #require(Self.middle(s.wanted)), stead = GroundPages.parent(lost, up: GroundPages.stead), tile = GroundPages.parent(lost, up: Int(lost.level) - 14)
-        let hangs = try #require(s.wanted.first { !Self.isUnder(lost, $0) && !Self.isUnder($0, tile) }), isOpen = OSAllocatedUnfairLock(initialState: false)
+        let hangs = try #require(s.wanted.first { $0.level >= 14 && !Self.isUnder(lost, $0) && !Self.isUnder($0, tile) }), isOpen = OSAllocatedUnfairLock(initialState: false)
         let folder = try s.folder(s.wanted.filter { !Self.isIn($0, theWayOf: lost) && $0 != hangs } + [stead])
         defer { try? FileManager.default.removeItem(at: folder) }
         let (p, land) = try await visit(folder) { url in
@@ -190,7 +190,7 @@ import Testing
         let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device)), feed = TileFeed(folder: folder, fetch: { _ in throw URLError(.notConnectedToInternet) })
         let world = WorldContext(gpu: gpu, feed: feed), maker = GroundMaker(), wishes = [14, 15, 16, BridgePart.level].map { GroundPages.Wish(key: key($0), rank: 1) }
         maker.styleHashes = await GroundMaker.resolvedStyleHashes()
-        #expect(maker.build(gpu))
+        #expect(maker.build(gpu, astc: GroundASTC.isSupported(gpu.device)))
         let camera = MapCamera(middle: Self.bern, zoom: 16, pitch: 55, bearing: 80, size: CGSize(width: 402, height: 874)), frame = WorldFrame(camera, anchor: LocalFrame(Self.bern), shift: 540, rise: 1, time: 1)
         func lacks(_ kind: GroundMaker.Kind) -> [Bool] { wishes.map { maker.lacks(kind, $0.key, feed) } }
         let decks = GroundMaker.Kind.map(dark: false, decks: true)

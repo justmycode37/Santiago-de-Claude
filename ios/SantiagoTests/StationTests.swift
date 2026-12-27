@@ -390,6 +390,73 @@ import Testing
         }
     }
 
+    /// On a map that stands still a stop is there also where the middle of its square lies far outside the picture: the land is fine only where it is seen. (Luzern Bahnhofquai: the platform under the picture's middle was missing for good.)
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) @MainActor func aStopIsThereWhereverTheMiddleOfItsSquareLies() async throws {
+        let file = try #require(Self.stops), at = CLLocationCoordinate2D(latitude: 47.051514, longitude: 8.310127), size = CGSize(width: 402, height: 874)
+        let folder = FileManager.default.temporaryDirectory.appending(path: "stop-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        // (what the app brings along of the land is 90 m off, all that is finer is right)
+        let coarse = LandTests.tile(2, low: 400, high: 600) { _, _ in 524 }, fine = LandTests.tile(2, low: 400, high: 600) { _, _ in 434 }
+        let feed = TileFeed(folder: folder, fetch: { url in
+            guard url.path.hasSuffix(".terrain") else { return (Data(), 404) }
+            return (Int(url.path.split(separator: "/").suffix(3).first ?? "") ?? 0 > 9 ? fine : coarse, 200)
+        })
+        let land = LandPart(), part = StationPart(file: { file }, apart: { [] }, onLand: true)
+        let p = try #require(await WorldPicture(size: size, feed: feed) { $0.add(land); $0.add(part) })
+        p.renderer.context.isSeen = true
+        var all = 0
+        for (zoom, pitch, bearing) in [(20.0, 45.0, 0.0), (20, 45, 180), (19, 60, 90), (18, 30, 270)] {
+            let camera = p.camera(at.latitude, at.longitude, zoom, pitch, bearing), frame = WorldFrame(camera, anchor: LocalFrame(at), shift: 434, rise: 1)
+            var still = 0
+            let until = ContinuousClock.now + .seconds(60)
+            while still < 80, ContinuousClock.now < until {
+                p.prepare(camera)
+                try await Task.sleep(for: .milliseconds(10))
+                still = feed.isBusy || land.store.isBusy || part.numbers.coming > 0 ? 0 : still + 1
+            }
+            #expect(still == 80, "it comes to rest")
+            #expect(part.numbers.pieces > 0, "zoom \(zoom), tilted by \(pitch), towards \(bearing): no platform is drawn")
+            // Every square with a platform that has a corner in the picture.
+            for (i, r) in file.rows.enumerated() where simd_length(r.frame.metres(at)) < r.reach + 300 {
+                let isSeen = try file.plan(i).platforms.contains { $0.rings.contains { $0.contains { c in
+                    guard let q = frame.point(frame.metres(r.frame.place(SIMD2(Double(c.x), Double(c.y))), height: 434)) else { return false }
+                    return q.x > 0 && q.y > 0 && q.x < size.width && q.y < size.height
+                } } }
+                guard isSeen else { continue }
+                all += 1
+                let level = part.up.first { $0.row == i }?.level
+                #expect(level.map { abs($0 - 434) < 1.5 } ?? false, "zoom \(zoom), tilted by \(pitch), towards \(bearing): square \(i) at \(level ?? .nan) m")
+            }
+        }
+        #expect(all >= 4, "there are stops in the pictures")
+        feed.rest()
+    }
+
+    /// While finer land is on its way, the land of each stop's square that is not known well enough yet is gone through once, not ten times a second while the map moves.
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) @MainActor func theLandOfAStopIsGoneThroughOnce() async throws {
+        let file = try #require(Self.stops), at = CLLocationCoordinate2D(latitude: 47.051514, longitude: 8.310127), folder = FileManager.default.temporaryDirectory.appending(path: "stop-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let coarse = LandTests.tile(2, low: 400, high: 600) { _, _ in 434 }
+        let feed = TileFeed(folder: folder, fetch: { url in
+            guard url.path.hasSuffix(".terrain") else { return (Data(), 404) }
+            if Int(url.path.split(separator: "/").suffix(3).first ?? "") ?? 0 > 9 { try await Task.sleep(for: .seconds(600)) }
+            return (coarse, 200)
+        })
+        let land = LandPart(), part = StationPart(file: { file }, apart: { [] }, onLand: true)
+        let p = try #require(await WorldPicture(feed: feed) { $0.add(land); $0.add(part) })
+        p.renderer.context.isSeen = true
+        func move(_ steps: Range<Int>) async throws {
+            for i in steps { p.prepare(p.camera(at.latitude + Double(i) * 3 / 111_200, at.longitude, 18, 45)); try await Task.sleep(for: .milliseconds(115)) }
+        }
+        try await move(0..<20)
+        let news = land.store.news, before = part.looks, near = file.rows.filter { simd_length($0.frame.metres(at)) < $0.reach + 1500 }.count
+        #expect(before > 0 && part.up.isEmpty && near > 3, "\(before) looks, \(part.up.count) stops there, \(near) near by")
+        try await move(20..<40)
+        #expect(land.store.news == news)
+        #expect(part.looks - before <= 6, "\(part.looks - before) more in 20 steps, after \(before)")
+        feed.rest()
+    }
+
     /// `STATION_LOOK`: "name light|dark Station_name,zoom,pitch,bearing,metres east,metres north,metres it is panned there from the west (else it jumps)", one a line, or latitude/longitude for the name; into the folder `STATION_SHOTS`. `STATION_WITHOUT=trees` tells what is a tree.
     @Test @MainActor func pictures() async throws {
         guard let list = Self.environment["STATION_LOOK"], let folder = Self.environment["STATION_SHOTS"], let file = try Self.file else { return }
@@ -430,10 +497,10 @@ import Testing
             }
             p.write("\(folder)/\(w[0]).png")
             if let stops, let few, let ground = p.renderer.context.ground {
-                // Each is counted from the whole metre under its first corner: more off than that, it lies on land that is no longer there.
+                // Each is counted from the whole metre under its first corner (where the land is not known well enough there, from another one): more off than that, it lies on land that is no longer there.
                 var worst = 0.0
                 for s in stops.up {
-                    guard let c = try few.plan(s.row).platforms.first?.rings.first?.first, let h = ground.height(at: few.rows[s.row].frame.place(SIMD2(Double(c.x), Double(c.y)))) else { continue }
+                    guard let c = try few.plan(s.row).platforms.first?.rings.first?.first, case let q = few.rows[s.row].frame.place(SIMD2(Double(c.x), Double(c.y))), ground.off(at: q) ?? 99 < 12, let h = ground.height(at: q) else { continue }
                     worst = max(worst, abs(h - s.level))
                 }
                 print("LOOK \(w[0]) \(stops.up.count) squares of stops up, at most \(worst) m from the land")

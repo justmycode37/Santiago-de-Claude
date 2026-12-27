@@ -459,7 +459,11 @@ struct WorldTileTests {
     private struct Houses: TileSource {
         let name = "houses", version = 1, isSlow = true, isOpen: OSAllocatedUnfairLock<Bool>
         func url(_ k: TileKey) async throws -> URL? { URL(string: "test:/\(k.x)") }
-        func decode(_ data: Data, _ k: TileKey) throws -> TileBlob? { while !isOpen.withLock({ $0 }) { usleep(2000) }; return nil }
+        func decode(_ data: Data, _ k: TileKey) throws -> TileBlob? {
+            let until = ContinuousClock.now + .seconds(60)
+            while !isOpen.withLock({ $0 }), .now < until { usleep(2000) }
+            return nil
+        }
     }
     /// While houses are decoded, what the land and its picture lack comes in.
     @Test func whatIsQuickDoesNotWaitForHouses() async throws {

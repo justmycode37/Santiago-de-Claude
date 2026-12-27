@@ -292,6 +292,62 @@ import Testing
         }
     }
 
+    /// The file a tile is kept in as the graphics chip has it knows the quay's points, too, although the grids stand there where a tile that was just cut has them: such a tile goes over into the coarser one with the same light, whichever of the two was read back, and its quay is masonry still.
+    @Test func aKeptTileKnowsItsQuays() throws {
+        let child = LandGrid.child(Self.key, 1)
+        var fine: [SIMD2<Double>] = [], coarse: [SIMD2<Double>] = []
+        for i in 0...50 { let x = 80 - Double(i) * 3.2; fine.append(SIMD2(x, 12 + 0.14 * sin(Double(i) * 1.9))); if i % 10 == 0 { coarse.append(SIMD2(x, 12)) } }
+        func land(_ m: SIMD2<Double>) -> Double { Self.rough(m - SIMD2(0, 12)) }
+        func made(_ k: TileKey, _ lines: [ShoreLine]) throws -> LandSheet {
+            let new = LandCut.apply([], shores: lines, to: try Self.tile(k, 40, land), k)
+            return try #require(LandSheet(k, new))
+        }
+        func written(_ s: LandSheet, _ above: LandSheet?) -> (all: [LandVertex], steps: LandSheet.Steps) {
+            var all = [LandVertex](repeating: LandVertex(x: 0, y: 0, h: 0, lean: .zero, step: 0, leanAbove: .zero), count: s.points)
+            let steps = all.withUnsafeMutableBufferPointer { s.write(to: $0.baseAddress!, above: above) }
+            return (all, steps)
+        }
+        func kept(_ s: LandSheet, _ above: LandSheet?) throws -> LandSheet {
+            let w = written(s, above), blob = try w.all.withUnsafeBufferPointer { try LandStore.bake(s, $0.baseAddress!, w.steps, aboveLevel: Int(s.key.level) - 1) }
+            return try #require(LandStore.unbake(s.key, blob))
+        }
+        let own = try made(child, [Self.line(fine)]), above = try made(Self.key, [Self.line(coarse)]), ownKept = try kept(own, above), aboveKept = try kept(above, nil)
+        #expect(ownKept.isBaked && own.quays.count > 50 && ownKept.quays == own.quays && aboveKept.quays == above.quays)
+        let first = written(own, above).all, marked = first.filter { $0.y & LandVertex.masonry != 0 }.count, there = ownKept.blob.array(2, as: LandVertex.self)
+        #expect(marked > 50 && zip(first, there).allSatisfy { $0.y == $1.y }, "\(marked) points of its face")
+        for (s, t) in [(own, aboveKept), (ownKept, above), (ownKept, aboveKept)] {
+            let wrong = zip(first, written(s, t).all).filter { ($0.x, $0.y, $0.h) != ($1.x, $1.y, $1.h) || $0.leanAbove != $1.leanAbove || abs(Float($0.step) - Float($1.step)) > 0.01 }.count
+            #expect(wrong == 0, "\(wrong) of \(first.count), kept: \(s.isBaked), \(t.isBaked)")
+        }
+        // The mark is no part of the place: the land is where it was, and as high, and what hangs from a line across the face or along it is the same strip.
+        for y in stride(from: 0.0, through: 1, by: 0.02) { for x in stride(from: 0.0, through: 1, by: 0.02) {
+            let (a, b) = (try #require(own.spot(x, y)), try #require(ownKept.spot(x, y)))
+            if abs(a.height - b.height) > 0.001 || abs(a.wall - b.wall) > 0.001 { Issue.record("\(x) \(y): \(a) \(b)") }
+        } }
+        let (a, b) = (try #require(own.heights(0.1, 0.1, 0.9, 0.9)), try #require(ownKept.heights(0.1, 0.1, 0.9, 0.9)))
+        #expect(abs(a.low - b.low) < 0.001 && abs(a.high - b.high) < 0.001, "\(a) \(b)")
+        let r = LandGrid.rect(child), face = UInt16(((Self.frame.y - r.north - 12.1 * Self.frame.metre) / r.height * 32767).rounded()), plain = first.map { v in var v = v; v.y = v.south; return v }
+        for (isVertical, cut) in [(true, UInt16(16000)), (false, face)] {
+            func strip(_ all: [LandVertex]) -> [LandVertex] {
+                all.withUnsafeBufferPointer { v in
+                    own.blob.read(3, as: UInt8.self) { LandMesh.innerSkirt(vertices: v, indices: UnsafeRawBufferPointer($0), short: own.short, indexCount: own.corners, parts: own.parts, isVertical: isVertical, cut: cut, span0: 0, span1: 32767) }
+                }
+            }
+            let (with, without) = (strip(first), strip(plain))
+            #expect(with.count > 30 && with.count == without.count && zip(with, without).allSatisfy { ($0.x, $0.south, $0.h) == ($1.x, $1.south, $1.h) }, "\(isVertical): \(with.count) \(without.count)")
+        }
+        // One without a quay has none when it is kept, nor does its grid pass for some. A mark on it is damage.
+        let bare = try made(child, []), bareKept = try kept(bare, above)
+        #expect(!bare.hasQuays && !bareKept.hasQuays && bareKept.quays.isEmpty)
+        var w = TileBlob.Writer(), points = bareKept.blob.array(2, as: LandVertex.self)
+        points[Int(bareKept.blob.array(3, as: UInt16.self)[0])].y |= LandVertex.masonry
+        for i in 0..<2 { w.add(bareKept.blob.array(i, as: UInt8.self)) }
+        w.add(points)
+        for i in 3..<8 { w.add(bareKept.blob.array(i, as: UInt8.self)) }
+        let damaged = try w.blob()
+        #expect(bareKept.short && LandStore.unbake(child, damaged) == nil)
+    }
+
     /// What is cut for a landmark or a tunnel is cut out of the quay, not the other way round; and a tile no wall comes near to stays as it is.
     @Test func cutsComeAfterQuays() throws {
         let blob = try Self.tile(Self.key, 40, Self.rough), line = Self.line([SIMD2(80, 0), SIMD2(-80, 0)])

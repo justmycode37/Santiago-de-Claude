@@ -138,6 +138,8 @@ final class WorldMap: MapWorld {
             DispatchQueue.main.async { self?.asksForFrame() }
         }
         r.isHeld = { [weak host] in host?.isHeld ?? false }
+        r.flatCameAt = { [weak host] in host?.flatPace.withLock { $0.cameAt } ?? -.infinity }
+        r.isFlatQuick = { [weak host] in host?.flatPace.withLock { $0.isQuick(CACurrentMediaTime()) } ?? false }
         // (only the world the map has: one that was before it would hide what nobody shows again)
         r.covering = { [weak self, weak host] all in if let host, let self, host.world === self { host.showsFlat = !all } }
         r.naming = { [weak self, weak host] own in if let host, let self, host.world === self { host.showsFlatNames = !own } }
@@ -226,16 +228,18 @@ final class WorldMap: MapWorld {
     private(set) var asks = 0
 
     private func heard(_ offline: Bool, _ path: WorldDoor.Path) {
-        (renderer.context.lean, network) = (path.isConstrained, path)
+        let isBack = isOffline && !offline
+        (renderer.context.lean, network, isOffline) = (path.isConstrained, path, offline)
         mayFetch()
-        if isOffline, !offline { renderer.context.feed.again() }
-        isOffline = offline
+        if isBack { renderer.context.feed.again() }
     }
 
     /// (what failed at the closed door is asked for at once)
     private func mayFetch() {
         guard let model = host?.model else { return }
-        if door.open(WorldDoor.isOpen(isAway: model.isAway, path: network, isUsed: model.usesMap)) { renderer.context.feed.again() }
+        let isNew = door.open(WorldDoor.isOpen(isAway: model.isAway, path: network, isUsed: model.usesMap))
+        renderer.isAlone = isOffline || !door.isOpen
+        if isNew { renderer.context.feed.again() }
     }
 
     private func strain() {

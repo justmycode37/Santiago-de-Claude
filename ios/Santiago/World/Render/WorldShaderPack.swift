@@ -46,6 +46,7 @@ enum WorldShaderPack {
             Entry("compose", WorldShaders.compose),
             Entry("sight", FlatSight.source),
             Entry("land", GroundShader.source + LandShader.source),
+            Entry("astc", GroundASTC.shaderSource),
             Entry("building", GroundShader.source + BuildingShader.source),
             Entry("station", GroundShader.source + StationShader.source),
             Entry("bridge", GroundShader.source + BridgeShader.source),

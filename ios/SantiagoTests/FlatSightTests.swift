@@ -214,7 +214,7 @@ import UniformTypeIdentifiers
             if barest(p).share < 0.42 { bare.append(frames) }
             return !shows && told.count > 1 && r.context.ground?.pictures == .all
         }
-        #expect(isDone && told == [true, false, true] && r.blend == 1)
+        #expect(isDone && told == [true, false, true] && r.blend == 1, "\(isDone), covered \(told), blend \(r.blend), \(frames) frames")
         #expect(bare.allSatisfy { $0 < 12 }, "bare in \(bare.count) of \(frames), the last \(bare.last ?? 0)")
         r.context.feed.rest()
     }

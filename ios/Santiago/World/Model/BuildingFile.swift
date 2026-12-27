@@ -82,14 +82,14 @@ nonisolated struct BuildingFile {
         func visit(_ i: Int, _ parent: simd_double4x4?, _ depth: Int) throws {
             // (nodes that name each other in a ring would be gone through for ever)
             visits += 1
-            guard visits <= 4096 else { throw Failure.damaged }
+            guard visits <= Self.maxVisits else { throw Failure.damaged }
             guard i >= 0 && i < nodes.count, depth < 16 else { return }
             let node = nodes[i]
             let m = parent.map { $0 * node.transform } ?? node.transform
             if let k = node.mesh, k >= 0 && k < shapes.count {
                 for p in shapes[k] {
                     visits += 1
-                    guard visits <= 4096 else { throw Failure.damaged }
+                    guard visits <= Self.maxVisits else { throw Failure.damaged }
                     guard p.mode == 4, p.bufferView >= 0 && p.bufferView < views.count else { continue }
                     let key = PrimitiveKey(bufferView: p.bufferView, position: p.position, batch: p.batch)
                     let draco: DracoMesh
@@ -461,10 +461,13 @@ nonisolated struct BuildingFile {
             }
         }
 
-        mutating func readDoubleArray() throws -> [Double]? {
+        mutating func readDoubleArray(maxCount: Int) throws -> [Double]? {
             guard peek() == 0x5b else { try skipValue(); return nil }
             var out: [Double] = []
+            var seen = 0
             try readArray { c in
+                seen += 1
+                guard seen <= maxCount else { throw Failure.damaged }
                 if let ch = c.peek(), ch == 0x2d || (ch >= 0x30 && ch <= 0x39) {
                     out.append(try c.readDouble())
                 } else {
@@ -474,10 +477,13 @@ nonisolated struct BuildingFile {
             return out
         }
 
-        mutating func readIntArray() throws -> [Int]? {
+        mutating func readIntArray(maxCount: Int) throws -> [Int]? {
             guard peek() == 0x5b else { try skipValue(); return nil }
             var out: [Int] = []
+            var seen = 0
             try readArray { c in
+                seen += 1
+                guard seen <= maxCount else { throw Failure.damaged }
                 if let ch = c.peek(), ch == 0x2d || (ch >= 0x30 && ch <= 0x39) {
                     out.append(try c.readInt())
                 } else {
@@ -487,10 +493,11 @@ nonisolated struct BuildingFile {
             return out
         }
 
-        mutating func readMetresColumn() throws -> [Double?] {
+        mutating func readMetresColumn(maxCount: Int) throws -> [Double?] {
             guard peek() == 0x5b else { try skipValue(); return [] }
             var out: [Double?] = []
             try readArray { c in
+                guard out.count < maxCount else { throw Failure.damaged }
                 guard let ch = c.peek() else { throw Failure.notAFile }
                 var val: Double?
                 if ch == 0x2d || (ch >= 0x30 && ch <= 0x39) {
@@ -509,10 +516,11 @@ nonisolated struct BuildingFile {
 
         private static let singleHouse = "Gebaeude Einzelhaus"
 
-        mutating func readStringColumn(internSingleHouse: Bool = false) throws -> [String?] {
+        mutating func readStringColumn(internSingleHouse: Bool = false, maxCount: Int) throws -> [String?] {
             guard peek() == 0x5b else { try skipValue(); return [] }
             var out: [String?] = []
             try readArray { c in
+                guard out.count < maxCount else { throw Failure.damaged }
                 guard c.peek() == 0x22 else { try c.skipValue(); out.append(nil); return }
                 let tok = try c.scanStringRaw()
                 if tok.escaped {
@@ -533,13 +541,13 @@ nonisolated struct BuildingFile {
         var rtc: [Double]?
         try c.readObject { cur, key in
             if try cur.keyEquals(key, "RTC_CENTER") {
-                rtc = try cur.readDoubleArray()
+                rtc = try cur.readDoubleArray(maxCount: 3)
             } else {
                 try cur.skipValue()
             }
         }
         let v = rtc ?? [0, 0, 0]
-        guard v.count == 3 else { throw Failure.notAFile }
+        guard v.count == 3, v.allSatisfy({ $0.isFinite && abs($0) <= Self.maxTransformValue }) else { throw Failure.notAFile }
         return SIMD3(v[0], v[1], v[2])
     }
 
@@ -549,13 +557,13 @@ nonisolated struct BuildingFile {
         if c.isEmpty { return t }
         try c.readObject { cur, key in
             if try cur.keyEquals(key, "DACH_MAX") {
-                t.top = try cur.readMetresColumn()
+                t.top = try cur.readMetresColumn(maxCount: Self.most)
             } else if try cur.keyEquals(key, "GELAENDEPUNKT") {
-                t.ground = try cur.readMetresColumn()
+                t.ground = try cur.readMetresColumn(maxCount: Self.most)
             } else if try cur.keyEquals(key, "OBJEKTART") {
-                t.kind = try cur.readStringColumn(internSingleHouse: true)
+                t.kind = try cur.readStringColumn(internSingleHouse: true, maxCount: Self.most)
             } else if try cur.keyEquals(key, "gml:id") {
-                t.name = try cur.readStringColumn()
+                t.name = try cur.readStringColumn(maxCount: Self.most)
             } else {
                 try cur.skipValue()
             }
@@ -565,6 +573,10 @@ nonisolated struct BuildingFile {
 
     /// Entries at most in each list of a file: two bytes of text can be one, and in memory it is up to a hundred times as large. (Real tiles have two or three.)
     private static let most = 65_536
+    /// At most 4,096 node/primitive visits or child-index entries per scene or node.
+    private static let maxVisits = 4096
+    /// Largest magnitude allowed in a glTF node transform or `RTC_CENTER` (Earth radius in ECEF is ~6.4e6 m).
+    private static let maxTransformValue = 1e9
 
     private static func parseGLTF(_ buf: UnsafeRawBufferPointer) throws -> GLTFData {
         var c = JSONCursor(buf)
@@ -580,7 +592,7 @@ nonisolated struct BuildingFile {
                         var sNodes: [Int]?
                         if arr.peek() == 0x7b {
                             try arr.readObject { o, k in
-                                if try o.keyEquals(k, "nodes") { sNodes = try o.readIntArray() } else { try o.skipValue() }
+                                if try o.keyEquals(k, "nodes") { sNodes = try o.readIntArray(maxCount: Self.maxVisits) } else { try o.skipValue() }
                             }
                         } else { try arr.skipValue() }
                         guard out.scenes.count < Self.most else { throw Failure.damaged }
@@ -611,16 +623,20 @@ nonisolated struct BuildingFile {
                         var mat: [Double]?, tr: [Double]?, rot: [Double]?, sc: [Double]?
                         if arr.peek() == 0x7b {
                             try arr.readObject { o, k in
-                                if try o.keyEquals(k, "matrix") { mat = try o.readDoubleArray() }
-                                else if try o.keyEquals(k, "translation") { tr = try o.readDoubleArray() }
-                                else if try o.keyEquals(k, "rotation") { rot = try o.readDoubleArray() }
-                                else if try o.keyEquals(k, "scale") { sc = try o.readDoubleArray() }
+                                if try o.keyEquals(k, "matrix") { mat = try o.readDoubleArray(maxCount: 16) }
+                                else if try o.keyEquals(k, "translation") { tr = try o.readDoubleArray(maxCount: 3) }
+                                else if try o.keyEquals(k, "rotation") { rot = try o.readDoubleArray(maxCount: 4) }
+                                else if try o.keyEquals(k, "scale") { sc = try o.readDoubleArray(maxCount: 3) }
                                 else if try o.keyEquals(k, "mesh"), let ch = o.peek(), ch == 0x2d || (ch >= 0x30 && ch <= 0x39) { node.mesh = try o.readInt() }
-                                else if try o.keyEquals(k, "children") { node.children = try o.readIntArray() ?? [] }
+                                else if try o.keyEquals(k, "children") { node.children = try o.readIntArray(maxCount: Self.maxVisits) ?? [] }
                                 else { try o.skipValue() }
                             }
                         } else { try arr.skipValue() }
-                        if let m = mat, m.count == 16 {
+                        func valid(_ a: [Double], count: Int) -> Bool {
+                            a.count == count && a.allSatisfy { $0.isFinite && abs($0) <= Self.maxTransformValue }
+                        }
+                        if let m = mat {
+                            guard valid(m, count: 16) else { throw Failure.damaged }
                             node.transform = simd_double4x4(
                                 SIMD4(m[0], m[1], m[2], m[3]),
                                 SIMD4(m[4], m[5], m[6], m[7]),
@@ -628,9 +644,15 @@ nonisolated struct BuildingFile {
                                 SIMD4(m[12], m[13], m[14], m[15])
                             )
                         } else if tr != nil || rot != nil || sc != nil {
-                            let t = tr?.count == 3 ? tr! : [0.0, 0.0, 0.0]
-                            let q = rot?.count == 4 ? rot! : [0.0, 0.0, 0.0, 1.0]
-                            let s = sc?.count == 3 ? sc! : [1.0, 1.0, 1.0]
+                            if let tr, !valid(tr, count: 3) { throw Failure.damaged }
+                            if let rot {
+                                guard valid(rot, count: 4),
+                                      rot[0] * rot[0] + rot[1] * rot[1] + rot[2] * rot[2] + rot[3] * rot[3] > 1e-12 else { throw Failure.damaged }
+                            }
+                            if let sc, !valid(sc, count: 3) { throw Failure.damaged }
+                            let t = tr ?? [0.0, 0.0, 0.0]
+                            let q = rot ?? [0.0, 0.0, 0.0, 1.0]
+                            let s = sc ?? [1.0, 1.0, 1.0]
                             let turn = simd_double3x3(simd_quatd(ix: q[0], iy: q[1], iz: q[2], r: q[3]))
                             let x = turn.columns.0 * s[0], y = turn.columns.1 * s[1], z = turn.columns.2 * s[2]
                             node.transform = simd_double4x4(
@@ -678,6 +700,7 @@ nonisolated struct BuildingFile {
                                                 } else { try po.skipValue() }
                                             }
                                         } else { try pa.skipValue() }
+                                        guard prims.count < Self.maxVisits else { throw Failure.damaged }
                                         if pr.position >= 0 && pr.bufferView >= 0 { prims.append(pr) }
                                     }
                                 } else { try o.skipValue() }

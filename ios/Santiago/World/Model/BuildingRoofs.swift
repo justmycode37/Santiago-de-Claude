@@ -8,8 +8,11 @@ nonisolated struct BuildingRoofs {
     private let wide: Int, deep: Int
     private var tops: [Float]
 
+    /// At most one hundred million rasterized grid-cell checks per tile.
+    static let maxRasterWork = 100_000_000
+
     /// Zero-copy initializer directly from `BuildingMesh`'s vertex and corner arrays.
-    init(xyz: UnsafeBufferPointer<SIMD3<Double>>, corners: UnsafeBufferPointer<Int32>) {
+    init(xyz: UnsafeBufferPointer<SIMD3<Double>>, corners: UnsafeBufferPointer<Int32>) throws {
         let cornerCount = corners.count
         let xyzCount = xyz.count
         var lowX = Double.infinity, lowY = Double.infinity, highX = -Double.infinity, highY = -Double.infinity
@@ -40,13 +43,14 @@ nonisolated struct BuildingRoofs {
         tops = [Float](repeating: -.infinity, count: wide * deep)
         guard validSizes, let xp = xyz.baseAddress, let cp = corners.baseAddress else { return }
         let fx = fromX, fy = fromY, inv = invStep, w = wide, dH = deep
-        tops.withUnsafeMutableBufferPointer { buf in
+        var rasterWork = 0
+        try tops.withUnsafeMutableBufferPointer { buf in
             guard let ptr = buf.baseAddress else { return }
             var i = 0
             while i + 2 < cornerCount {
                 let i0 = Int(cp[i]), i1 = Int(cp[i + 1]), i2 = Int(cp[i + 2])
                 if i0 >= 0 && i0 < xyzCount && i1 >= 0 && i1 < xyzCount && i2 >= 0 && i2 < xyzCount {
-                    Self.rasterize(xp[i0], xp[i1], xp[i2], fromX: fx, fromY: fy, invStep: inv, wide: w, deep: dH, into: ptr)
+                    try Self.rasterize(xp[i0], xp[i1], xp[i2], fromX: fx, fromY: fy, invStep: inv, wide: w, deep: dH, into: ptr, work: &rasterWork)
                 }
                 i += 3
             }
@@ -57,8 +61,8 @@ nonisolated struct BuildingRoofs {
     private static func rasterize(
         _ p0: SIMD3<Double>, _ p1: SIMD3<Double>, _ p2: SIMD3<Double>,
         fromX: Double, fromY: Double, invStep: Double, wide: Int, deep: Int,
-        into ptr: UnsafeMutablePointer<Float>
-    ) {
+        into ptr: UnsafeMutablePointer<Float>, work: inout Int
+    ) throws {
         let e1 = p1 - p0, e2 = p2 - p0
         let n = simd_cross(e1, e2)
         let nz = abs(n.z)
@@ -81,6 +85,10 @@ nonisolated struct BuildingRoofs {
         let x0 = minX <= 0 ? 0 : Int(minX), x1 = maxX >= Double(wide - 1) ? wide - 1 : Int(maxX)
         let y0 = minY <= 0 ? 0 : Int(minY), y1 = maxY >= Double(deep - 1) ? deep - 1 : Int(maxY)
         guard x0 <= x1, y0 <= y1 else { return }
+        let (triCells, mulOver) = (y1 - y0 + 1).multipliedReportingOverflow(by: x1 - x0 + 1)
+        let (nextWork, addOver) = work.addingReportingOverflow(triCells)
+        guard !mulOver, !addOver, nextWork <= Self.maxRasterWork else { throw BuildingFile.Failure.damaged }
+        work = nextWork
 
         let invDet = 1.0 / det
         guard invDet.isFinite else { return }
@@ -230,8 +238,8 @@ nonisolated struct BuildingRoofs {
     }
 
     /// Batch helper for `BuildingMesh`: binds `tops` pointer once across an entire building.
-    func withPointer<R>(_ body: (UnsafePointer<Float>) -> R) -> R {
-        tops.withUnsafeBufferPointer { body($0.baseAddress!) }
+    func withPointer<R>(_ body: (UnsafePointer<Float>) throws -> R) rethrows -> R {
+        try tops.withUnsafeBufferPointer { try body($0.baseAddress!) }
     }
 
     @inline(__always)
