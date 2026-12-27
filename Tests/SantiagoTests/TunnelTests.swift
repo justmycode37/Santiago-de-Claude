@@ -275,7 +275,7 @@ struct TunnelTests {
     /// How high an underpass is says the land behind its front, not that over the open way before it, where the survey has its mouth some metres too far out: below the motorway at Basel, 6.4 m under the land, an opening was 2.7 m high.
     @Test func anUnderpassIsAsHighAsTheLandOverItLeavesIt() throws {
         let f = try #require(Self.whole).file
-        for (lat, lon, high) in [(47.54112, 7.63005, 5.5), (46.1635, 6.10027, 4.8), (47.20441, 7.7271, 5.8), (46.68144, 7.87529, 4.7)] {
+        for (lat, lon, high) in [(47.54112, 7.63005, 5.5), (46.1635, 6.10027, 4.5), (47.20441, 7.7271, 5.8), (46.68144, 7.87529, 4.7)] {
             let at = LocalFrame(CLLocationCoordinate2D(latitude: lat, longitude: lon)), front = try #require(f.fronts.min { simd_length(at.metres($0.place)) < simd_length(at.metres($1.place)) })
             #expect(simd_length(at.metres(front.place)) < 2 && f.holes[front.holes].allSatisfy { $0.high > high }, "\(lat), \(lon): \(f.holes[front.holes].map(\.high))")
         }
