@@ -193,6 +193,9 @@ struct BridgeTests {
         let i = try Self.index([Self.across]), land = { (p: SIMD2<Double>) in Self.valley(p) + (p.x > 0 ? 2.4 : 0) }
         let top = Self.corners(try Self.mesh(i, land)).filter { $0.v.nz > 120 && $0.v.tone == 3 && $0.p.x > 59 }.map(\.p.z)
         #expect(!top.isEmpty && top.allSatisfy { abs($0 - 541.1) < 0.1 })
+        // (and it goes on behind that end, on the bank, until it has faded out)
+        let laid = Self.corners(try Self.mesh(i, land)).filter { $0.v.tone == 3 | BridgeMesh.laid && $0.p.x > 60.5 }
+        #expect((laid.map(\.p.x).max() ?? 0) > 68.5 && laid.allSatisfy { abs($0.p.z - land(SIMD2($0.p.x, $0.p.y))) < 0.2 }, "\(laid.map(\.p))")
         let p = Self.frame.place(SIMD2(59.9, 0)), s = try #require(i.on(.roads, at: p, toward: SIMD2(1, 0)))
         #expect(abs(i.height(s, at: p) { land(Self.frame.metres($0)) } - land(SIMD2(59.9, 0))) < 0.05)
     }
@@ -1429,6 +1432,15 @@ struct BridgeTests {
         // Between two decks there is no land to go on on.
         p.joined = 3
         #expect(Self.layer(try Self.mesh(try Self.index([p]), Self.valley), .laid).allSatisfy { $0.v.tone == BridgeMesh.shade + BridgeMesh.laid })
+    }
+
+    /// Where a tunnel begins right behind a bridge its road ends at the mouth: it went on up the hill over that, and filled the opening (at the A3 above Weesen).
+    @Test func noRoadGoesUpTheHillOverATunnel() throws {
+        let hill = { (p: SIMD2<Double>) in Self.valley(p) + (abs(p.x) > 62.4 ? 8 : 0) }, road = Self.layer(try Self.mesh(try Self.index([Self.across]), hill), .laid).filter { $0.v.tone == 3 + BridgeMesh.laid }
+        #expect(road.contains { $0.p.x > 61.9 } && road.contains { $0.p.x < -61.9 } && road.allSatisfy { abs($0.p.x) < 62.4 && $0.p.z < 541 }, "\(road.map { abs($0.p.x) }.max() ?? 0) m, \(road.map(\.p.z).max() ?? 0) m")
+        // Up a slope, steep as it may be, it goes on: that is no mouth.
+        let slope = { (p: SIMD2<Double>) in Self.valley(p) + max(0, abs(p.x) - 61) }, up = Self.layer(try Self.mesh(try Self.index([Self.across]), slope), .laid).filter { $0.v.tone == 3 + BridgeMesh.laid }.map(\.p.x)
+        #expect((up.max() ?? 0) > 68.5 && (up.min() ?? 0) < -68.5, "\(up.min() ?? 0)…\(up.max() ?? 0) m")
     }
 
     /// A landmark's deck is as wide as the real one, with its pavements, and the street behind it as wide as on a map: the one goes over into the other, from edge to edge, without a step, on the land.
