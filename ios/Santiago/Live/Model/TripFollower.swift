@@ -491,6 +491,13 @@ nonisolated struct TripFollower: Sendable {
         if answers.contains(where: { $0.trip != nil }) || hasRideAhead(now: now) { trip.applyLiveTimes(at: track.map(\.snap.place), now: now) }
         return moved
     }
+    /// They are on `t` in place of the vehicle planned for ride `n`: the ride goes by its times from here on.
+    mutating func ride(_ n: Int, with t: Kante_V1_Trip, at: Double, now: Double) {
+        guard trip.ride(n, with: t, at: Date(timeIntervalSince1970: at)) else { return }
+        _ = trip.requay()
+        relaid()
+        trip.applyLiveTimes(at: track.map(\.snap.place), now: now)
+    }
     /// A ride is ahead, or was until a moment ago. After that where they are moves the trip's end only by what is heard: else it would go on with the clock for
     /// who stayed behind, and the trip never be over.
     func hasRideAhead(now: Double) -> Bool { trip.rides.contains { ($0.to.live(arrival: true) ?? 0) > now - 120 } }
