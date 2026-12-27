@@ -3,3 +3,4 @@
 1
 07:04:15 without the cure: ✘ Test run with 1 test in 1 suite failed after 0.275 seconds with 5 issues. MEMORY at most 1 MB, with  FAILED (1), all of it: /var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T//santiago-logic-6452a517/test.log 
 1
+07:11:02 here: Build complete! (559.56s)
