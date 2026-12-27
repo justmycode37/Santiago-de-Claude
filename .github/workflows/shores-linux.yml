@@ -37,7 +37,7 @@ jobs:
       - run: python3 tiles.py land ${{ matrix.level }} walls 600; [ ${{ matrix.level }} = 16 ] || python3 tiles.py land ${{ matrix.level }} places places.txt
       - uses: actions/cache/save@v4
         with: { path: linux/land, key: "quays-land-${{ matrix.level }}-${{ github.run_id }}" }
-      - run: set -o pipefail; python3 bridge-ends.py > out/ends.txt; wc -l out/ends.txt; .build/release/Quays count land ${{ matrix.level }} out/ends.txt | tee out/count-${{ matrix.level }}.txt
+      - run: set -o pipefail; python3 bridge-ends.py > out/ends.txt; wc -l out/ends.txt; if [ ${{ matrix.level }} = 17 ]; then python3 tiles.py trees 10 trees 20250728; fi; mkdir -p trees; .build/release/Quays count land ${{ matrix.level }} out/ends.txt trees | tee out/count-${{ matrix.level }}.txt
       - if: matrix.level > 16
         run: .build/release/Quays scene land ${{ matrix.level }} places.txt out && python3 scene.py places.txt out ${{ matrix.level }}; rm -rf out/*.bin out/vt
       - uses: actions/upload-artifact@v4

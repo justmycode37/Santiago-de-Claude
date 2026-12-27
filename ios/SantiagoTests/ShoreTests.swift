@@ -33,17 +33,26 @@ import Testing
         #expect(f.walls.count == 2 && f.points.count == 7 && f.walls.map(\.points) == [0..<3, 3..<7] && f.walls.map(\.isClosed) == [false, true])
         let p = f.points[1]
         #expect(p.at == SIMD2(34_160_400, 189_480_100) && abs(p.level - 406.05) < 1e-3 && abs(p.high - 2.1) < 1e-4 && p.land == 2.5 && p.water == 3)
-        #expect(try ShoreFile(Self.file([Self.some[0]]))?.fingerprint != f.fingerprint)
+        let other = try #require(ShoreFile(Self.file([Self.some[0]])))
+        #expect(other.fingerprint != f.fingerprint)
     }
 
     @Test func damagedFilesAreRefused() throws {
-        let good = try Self.file(Self.some)
-        #expect(ShoreFile(Data()) == nil && ShoreFile(good.prefix(11)) == nil && ShoreFile(good.dropLast(4)) == nil && ShoreFile(good.dropFirst()) == nil)
-        #expect(try ShoreFile(Self.file(Self.some, version: 2)) == nil && ShoreFile(Self.file([])) == nil)
-        func isRefused(_ change: (inout [Row]) -> Void) throws -> Bool { var w = Self.some[0]; change(&w.rows); return try ShoreFile(Self.file([w])) == nil }
-        #expect(try !isRefused { _ in })
-        #expect(try isRefused { $0[1][0] = 1 } && isRefused { $0[1][1] = 1 } && isRefused { $0[1][2] = 100 } && isRefused { $0[1][3] = 0 } && isRefused { $0[1][3] = 700 })
-        #expect(try isRefused { $0[1][4] = 0 } && isRefused { $0[1][4] = 40 } && isRefused { $0[1][5] = 0 } && isRefused { $0[1][5] = 20 } && isRefused { $0[1] = $0[0] } && isRefused { $0.removeLast(2) })
+        let good = try Self.file(Self.some), later = try Self.file(Self.some, version: 2), empty = try Self.file([])
+        for d in [Data(), good.prefix(11), good.dropLast(4), good.dropFirst(), later, empty] { #expect(ShoreFile(Data(d)) == nil) }
+        #expect(ShoreFile(good) != nil)
+        // What no quay can have: at the second of its three points, longitude, latitude, level, height, land, water.
+        for (k, v) in [(0, 1), (1, 1), (2, 100), (3, 0), (3, 700), (4, 0), (4, 40), (5, 0), (5, 20)] {
+            var w = Self.some[0]
+            w.rows[1][k] = v
+            let d = try Self.file([w])
+            #expect(ShoreFile(d) == nil, "\(k): \(v)")
+        }
+        // (nor two points at one place, or a single one)
+        var twice = Self.some[0], single = Self.some[0]
+        twice.rows[1][0] = twice.rows[0][0]; twice.rows[1][1] = twice.rows[0][1]
+        single.rows.removeLast(2)
+        for w in [twice, single] { let d = try Self.file([w]); #expect(ShoreFile(d) == nil) }
         // (whatever a broken byte makes of it: no crash)
         for i in 0..<good.count { for bit in [0, 3, 7] { var d = good; d[i] ^= 1 << UInt8(bit); if let f = ShoreFile(d) { _ = ShoreIndex(f) } } }
     }
@@ -84,6 +93,8 @@ import Testing
             let c = (0..<3).map { m.points[Int(m.triangles[t + $0])] }
             for k in 0..<3 {
                 let a = c[k], b = c[(k + 1) % 3]
+                // (two points so near each other that they are one in the file's 3 mm)
+                if a.x == b.x, a.y == b.y { continue }
                 edges[(a.x, a.y) < (b.x, b.y) ? SIMD4(a.x, a.y, b.x, b.y) : SIMD4(b.x, b.y, a.x, a.y), default: 0] += 1
                 if let h = heights[SIMD2(a.x, a.y)], h != a.h { return false }
                 heights[SIMD2(a.x, a.y)] = a.h
@@ -178,8 +189,8 @@ import Testing
         let coarse = try #require(LandSheet(k, LandCut.apply([], shores: [Self.line(Self.way)], to: try Self.tile(k, 40, Self.byTheWay), k)))
         var seen = 0
         for i in 0...500 { for d in [-1.0, -0.2, 0.1, 0.2, 0.4, 1.0] {
-            let m = SIMD2(Double(i) * 0.1, 0) + (Self.way[0] - Self.way[1]) * 0, at = SIMD2(m.x, 1 + (m.x - 12) * 2 / 68 + d)
-            guard m.x > 13, let a = Self.height(fine, at), let b = Self.height(coarse, at) else { continue }
+            let x = Double(i) * 0.1, at = SIMD2(x, 1 + (x - 12) * 2 / 68 + d)
+            guard x > 13, let a = Self.height(fine, at), let b = Self.height(coarse, at) else { continue }
             seen += 1
             #expect(abs(a - b) < 0.06, "\(at): \(a) \(b)")
         } }
@@ -203,8 +214,11 @@ import Testing
 
     @Test func aTileFindsItsQuays() throws {
         // A long one with many points, an island in the tile, and one far away.
-        let long = (0...200).map { i in SIMD2(300 - Double(i) * 3, 20 + 4 * sin(Double(i) / 9)) }, ring = (0...40).map { i in let a = -Double(i % 40) / 40 * 2 * .pi; return SIMD2(cos(a) * 14 - 20, sin(a) * 14 - 30) }
-        let index = ShoreIndex(try #require(ShoreFile(Self.file([(false, Self.rows(long)), (true, Self.rows(ring)), (false, Self.rows([SIMD2(900, 0), SIMD2(950, 0)]))]))))
+        var long: [SIMD2<Double>] = [], ring: [SIMD2<Double>] = []
+        for i in 0...200 { let s = Double(i); long.append(SIMD2(300 - s * 3, 20 + 4 * sin(s / 9))) }
+        for i in 0...40 { let a: Double = -Double(i % 40) / 20 * .pi; ring.append(SIMD2(cos(a) * 14 - 20, sin(a) * 14 - 30)) }
+        let far = [SIMD2(900.0, 0), SIMD2(950.0, 0)], data = try Self.file([(false, Self.rows(long)), (true, Self.rows(ring)), (false, Self.rows(far))])
+        let index = ShoreIndex(try #require(ShoreFile(data)))
         let r = LandGrid.rect(Self.key), lines = index.lines(in: r, level: 17)
         #expect(lines.count == 2 && lines.allSatisfy { !$0.begins && !$0.ends })
         // (only as much of the long one as is near; all of the island, and it closes)
@@ -212,7 +226,8 @@ import Testing
         #expect(index.lines(in: r, level: ShoreIndex.from - 1).isEmpty)
         // Its end is one only where it is.
         let end = LandGrid.rect(LandGrid.key(17, Self.frame.place(SIMD2(-298, 20))))
-        #expect(index.lines(in: end, level: 17).map(\.ends) == [true] && index.lines(in: end, level: 17).map(\.begins) == [false])
+        let last = index.lines(in: end, level: 17)
+        #expect(last.count == 1 && last[0].ends && !last[0].begins)
         // The land inside the island is on the right of it: there it is high, and all round it is water.
         func island(_ m: SIMD2<Double>) -> Double { let d = 14 - simd_distance(m, SIMD2(-20, -30)); return 406 + 2 * max(0, min(1, (d + sin(m.x * 2) + 1.5) / 3)) }
         let new = LandCut.apply([], shores: [lines[1]], to: try Self.tile(Self.key, 40, island), Self.key), sheet = try #require(LandSheet(Self.key, new))

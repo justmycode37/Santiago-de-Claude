@@ -23,7 +23,7 @@ nonisolated func open(_ m: LandMesh) -> Int {
 /// Pairs of points at one place that are not as high.
 nonisolated func torn(_ m: LandMesh) -> Int {
     var at: [SIMD2<UInt16>: UInt16] = [:], n = 0
-    for p in m.points where p.x & 0x8000 == 0 { if let h = at[SIMD2(p.x, p.y)] { if h != p.h { n += 1 } } else { at[SIMD2(p.x, p.y)] = p.h } }
+    for p in m.points where p.x & 0x8000 == 0 { if let h = at[SIMD2(p.x, p.y)] { if abs(Float(h) - Float(p.h)) / 65535 * m.range > 0.1 { n += 1 } } else { at[SIMD2(p.x, p.y)] = p.h } }
     return n
 }
 func f(_ v: Double, _ n: Int = 2) -> String { String(format: "%.\(n)f", v) }
@@ -110,6 +110,23 @@ if words[0] == "count" {
         print("bridges' ends on these tiles: \(n); the land there moves by more than 5 cm at \(moved.count), 0.3 m at \(moved.count { $0.0 > 0.3 }), 1 m at \(moved.count { $0.0 > 1 })")
         for m in moved.sorted(by: { $0.0 > $1.0 }).prefix(25) { print("  \(m.1)") }
     }
+    if words.count > 4 {
+        // The trees: what stood on the quay as swisstopo's mesh had it, and lies over the water now.
+        var n = 0, down: [(Double, String)] = [], up = 0
+        for name in try! FileManager.default.contentsOfDirectory(atPath: words[4]) {
+            let w = name.split(separator: "-").compactMap { Int($0) }
+            guard w.count == 2, let d = try? Data(contentsOf: URL(fileURLWithPath: "\(words[4])/\(name)")), let t = try? TreeFile(d, TileKey(TreeGrid.level, w[0], w[1])) else { continue }
+            let r = TreeGrid.rect(TileKey(TreeGrid.level, w[0], w[1]))
+            for i in t.trees {
+                let p = SIMD2(r.west + Double(i.x) / 65535 * r.width, r.north + Double(i.y) / 65535 * r.height)
+                guard let a = height(p, false), let b = height(p, true) else { continue }
+                n += 1
+                if b < a - 0.3 { let c = LocalFrame(CLLocationCoordinate2D(latitude: 0, longitude: 0)).place(SIMD2(p.x - 0.5, 0.5 - p.y) * LocalFrame.equatorM); down.append((a - b, "\(String(format: "%.6f, %.6f", c.latitude, c.longitude)): \(f(a)) → \(f(b)), \(i.tall / 4) m tall")) } else if b > a + 0.3 { up += 1 }
+            }
+        }
+        print("trees on these tiles: \(n); the land there is lower by more than 0.3 m at \(down.count), 1 m at \(down.count { $0.0 > 1 }); higher by more than 0.3 m at \(up)")
+        for m in down.sorted(by: { $0.0 > $1.0 }).prefix(12) { print("  \(m.1)") }
+    }
 } else {
     for l in try! String(contentsOfFile: words[3], encoding: .utf8).split(separator: "\n") {
         let w = l.split(separator: " "), middle = CLLocationCoordinate2D(latitude: Double(w[1])!, longitude: Double(w[2])!), own = LocalFrame(middle), k = LandGrid.key(level, middle)
@@ -123,7 +140,7 @@ if words[0] == "count" {
                         let p = mesh.points[Int(mesh.triangles[t + n])], x = r.west + Double(p.x & 0x7fff) / 32767 * r.width, y = r.north + Double(p.y & 0x7fff) / 32767 * r.height
                         return [Float((x - own.x) / own.metre), Float((own.y - y) / own.metre), mesh.low + Float(p.h) / 65535 * mesh.range, Float(p.lean.x) / 127, Float(p.lean.y) / 127, Float(p.wall) / 3]
                     }
-                    if c.contains(where: { abs($0[0]) < 100 && abs($0[1]) < 100 }) { for v in c { out += v } }
+                    if c.contains(where: { abs($0[0]) < 130 && abs($0[1]) < 130 }) { for v in c { out += v } }
                 }
             } }
             try! out.withUnsafeBytes { try Data($0).write(to: URL(fileURLWithPath: "\(words[4])/\(w[0])-\(level)-\(name).bin")) }

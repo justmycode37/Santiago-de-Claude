@@ -15,6 +15,22 @@ if what=='walls':
 else:
     for l in open(arg):
         x,y=at(float(l.split()[2]),float(l.split()[1])); keys|={(x+i,y+j) for i in range(-3,4) for j in range(-3,4)}
+if what=='trees':
+    # (the trees' own tiles, over a box of their own: `TreeGrid`)
+    import urllib.request,time
+    W,S,E,N=0.10395173048091878,0.799669540091651,0.18307746929678748,0.83441919811829; day=arg; keys=set()
+    for _,p in shore_file.read(pathlib.Path('data/shores.bin').read_bytes()):
+        lon,lat=p[:,0]/4e6,p[:,1]/4e6
+        if any(((abs(lat-a)*111200<600)&(abs(lon-o)*76000<600)).any() for a,o in C): keys|={(int((math.radians(x)-W)/(E-W)*1024),int((math.radians(y)-S)/(N-S)*1024)) for x,y in zip(lon,lat)}
+    pathlib.Path(folder).mkdir(exist_ok=True); size=0
+    for x,y in sorted(keys):
+        f=pathlib.Path(folder)/f'{x}-{y}'
+        if f.exists(): continue
+        try: d=urllib.request.urlopen(urllib.request.Request(f'https://3d.geo.admin.ch/ch.swisstopo.vegetation.3d/v1/{day}/10/{x}/{y}.i3dm',headers={'User-Agent':'MapClient/1.0'}),timeout=40).read()
+        except OSError as e: d=b''
+        import gzip
+        f.write_bytes(gzip.decompress(d) if d[:2]==b'\x1f\x8b' else d); size+=len(d); time.sleep(.12)
+    print(len(keys),'tiles of trees',size,'bytes'); sys.exit()
 s=shore_lines.Store(folder)
 with ThreadPoolExecutor(6) as e: r=list(e.map(lambda k:len(s.land(z,*k)),sorted(keys)))
 print(len(keys),'tiles of level',z,'asked for',s.asked,'empty',sum(not x for x in r))

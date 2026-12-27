@@ -10,8 +10,8 @@ from swiss_mesh import degrees
 W,H,SS=640,560,2; P=[l.split() for l in open(sys.argv[1]) if l.strip()]; folder,level=sys.argv[2],sys.argv[3]
 smooth=lambda a,b,x:(lambda t:t*t*(3-2*t))(np.clip((x-a)/(b-a),0,1))
 def mask(p):
-    """What is painted as water, 200 × 200 m, 10 cm a place, rows to the north"""
-    E,N=map(float,metres(float(p[2]),float(p[1]))); s=shore_lines.Store(folder+'/vt'); g=np.arange(-100,100,.1)+.05; a,b=degrees(np.array([E-120,E+120]),np.array([N-120,N+120]))
+    """What is painted as water, 260 × 260 m, 10 cm a place, rows to the north"""
+    E,N=map(float,metres(float(p[2]),float(p[1]))); s=shore_lines.Store(folder+'/vt'); g=np.arange(-130,130,.1)+.05; a,b=degrees(np.array([E-140,E+140]),np.array([N-140,N+140]))
     (x0,y1),(x1,y0)=shore_lines.tile(14,a[0],b[0]),shore_lines.tile(14,a[1],b[1])
     w=unary_union([q for x in range(x0,x1+1) for y in range(y0,y1+1) if (q:=shore_lines.painted(s.vector(14,x,y),x,y)) is not None]); prepare(w); X,Y=np.meshgrid(E+g,N+g)
     return contains_xy(w,X.ravel(),Y.ravel()).reshape(X.shape).astype(np.float32)
@@ -35,7 +35,7 @@ def draw(p,name,wet,dark,z0):
         if see.any(): s[see]=z[see]; who[y0:y1+1,x0:x1+1][see]=t; one[y0:y1+1,x0:x1+1][see]=np.stack([i*v[1]*z,j*v[2]*z],-1)[see]
     pic=np.full((h,w,3),21/255 if dark else 240/255); on=who>=0; T=a[who[on]]; k=one[on].astype(float); k=np.concatenate([1-k.sum(1,keepdims=True),k],1)[:,:,None]; v=(T*k).sum(1); at=v[:,:3]
     n=np.cross(T[:,1,:3]-T[:,0,:3],T[:,2,:3]-T[:,0,:3]); n/=np.linalg.norm(n,axis=1,keepdims=True)+1e-12; lean,part=v[:,3:5],v[:,5]; u=np.column_stack([lean,np.sqrt(np.maximum(0,1-(lean**2).sum(1)))])
-    wall=1-smooth(.34,.72,u[:,2]); edge=np.where(part<=0,0,smooth(0,.6,part)*np.maximum(1-smooth(.8,.97,abs(n[:,2])),smooth(.8,1,part))); col=np.floor((at[:,:2]+100)*10).astype(int); isIn=((col>=0)&(col<wet.shape[0])).all(1); ga=np.where(isIn,wet[np.clip(col[:,1],0,1999),np.clip(col[:,0],0,1999)],0.)
+    wall=1-smooth(.34,.72,u[:,2]); edge=np.where(part<=0,0,smooth(0,.6,part)*np.maximum(1-smooth(.8,.97,abs(n[:,2])),smooth(.8,1,part))); col=np.floor((at[:,:2]+130)*10).astype(int); isIn=((col>=0)&(col<wet.shape[0])).all(1); ga=np.where(isIn,wet[np.clip(col[:,1],0,2599),np.clip(col[:,0],0,2599)],0.)
     plain,water=(np.array([21,21,21.])/255,np.array([24,38,45.])/255) if dark else (np.array([248,248,248.])/255,np.array([217,231,237.])/255); ground=plain+(water-plain)*ga[:,None]
     wall=np.maximum(wall,edge*(1-ga)); ga=ga*(1-wall); rock=(np.array([.165,.168,.172])+plain)/2 if dark else plain; ground=ground+(rock-ground)*wall[:,None]; u=u+(np.array([0,0,1.])-u)*ga[:,None]; u/=np.linalg.norm(u,axis=1,keepdims=True); c=shaded(ground,u,dark)
     look=np.clip((eye-at)[:,2]/np.linalg.norm(eye-at,axis=1),0,1)[:,None]; sky=np.array([21,21,21.] if dark else [233,239,243.])/255; c=c+(sky-c)*ga[:,None]*(.35 if dark else .6)*(1-look)**3; pic[on]=c
