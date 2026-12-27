@@ -84,13 +84,13 @@ struct OutdoorFacts: View {
         .animation(still ? nil : .default, value: facts.map(\.value))
     }
 
-    /// A figure may get so much smaller, and no more.
-    static let smallest = 0.8
+    /// A figure may get so much smaller, and no more. Its column is made for a little less than that: one that has to be as small as it may is cut.
+    static let smallest = 0.8, planned = 0.85
     /// So wide a column has to be for the longest of them to be read in full: "1 Std. 57 Min." in large text needs more than its share of a row.
     static func least(for values: [String], at size: DynamicTypeSize) -> CGFloat {
         let headline = UIFont.preferredFont(forTextStyle: .headline, compatibleWith: UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(size)))
         let font = UIFont.monospacedDigitSystemFont(ofSize: headline.pointSize, weight: .semibold)
-        return ((values.map { ($0 as NSString).size(withAttributes: [.font: font]).width }.max() ?? 0) * smallest).rounded(.up) + 1
+        return ((values.map { ($0 as NSString).size(withAttributes: [.font: font]).width }.max() ?? 0) * planned).rounded(.up) + 1
     }
 }
 

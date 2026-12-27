@@ -225,12 +225,16 @@ final class ShellHostTests: XCTestCase {
 
     /// In a tile of an iPhone's width a figure is never cut, however large the text; short ones stay side by side.
     func testALongFigureHasAColumnWideEnough() {
-        let tile = 322.0, gap = 12.0
-        for size in DynamicTypeSize.allCases {
-            let least = Double(OutdoorFacts.least(for: ["12:03", "14:00", "1 Std. 57 Min."], at: size)), columns = max(1, ((tile + gap) / (least + gap)).rounded(.down))
-            let font = UIFont.monospacedDigitSystemFont(ofSize: UIFont.preferredFont(forTextStyle: .headline, compatibleWith: UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(size))).pointSize, weight: .semibold)
-            let needs = Double(("1 Std. 57 Min." as NSString).size(withAttributes: [.font: font]).width) * OutdoorFacts.smallest
-            XCTAssertLessThanOrEqual(needs, (tile - (columns - 1) * gap) / columns, "\(size)")
+        let gap = 12.0
+        // (in a ski day's tile, and over all the width of a hike's card)
+        for (tile, long) in [(322.0, "1 Std. 57 Min."), (362, "3 Std. 40 min")] {
+            for size in DynamicTypeSize.allCases {
+                let least = Double(OutdoorFacts.least(for: ["12:03", "14:00", long], at: size)), columns = max(1, ((tile + gap) / (least + gap)).rounded(.down))
+                let font = UIFont.monospacedDigitSystemFont(ofSize: UIFont.preferredFont(forTextStyle: .headline, compatibleWith: UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(size))).pointSize, weight: .semibold)
+                // (at the very smallest it may be SwiftUI cuts it)
+                let needs = Double((long as NSString).size(withAttributes: [.font: font]).width) * (OutdoorFacts.smallest + 0.03)
+                XCTAssertLessThanOrEqual(needs, (tile - (columns - 1) * gap) / columns, "\(long), \(size)")
+            }
         }
         XCTAssertLessThan(OutdoorFacts.least(for: ["12:03", "14:00", "1 h 57 min"], at: .large), 74, "in English all is as it was")
     }
