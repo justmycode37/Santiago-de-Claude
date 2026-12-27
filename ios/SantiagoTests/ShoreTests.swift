@@ -409,8 +409,12 @@ import Testing
             let c = CLLocationCoordinate2D(latitude: Double(first.at.y) / ShoreFile.unit, longitude: Double(first.at.x) / ShoreFile.unit), rect = LandGrid.rect(LandGrid.key(17, c)), metre = LocalFrame(c).metre
             let line = try #require(index.lines(in: rect, level: 17).first { $0.points.contains { simd_distance($0.at, p[0]) < 1e-12 } })
             #expect(line.isDry && line.begins && !w.isClosed)
-            #expect(w.points.contains { file.points[$0].high > 1 } && zip(p, p.dropFirst()).reduce(0) { $0 + simd_distance($1.0, $1.1) } / metre > 20)
-            #expect(!quays.lines(in: rect, level: 17).contains { $0.points.contains { simd_distance($0.at, p[0]) / metre < 2 } })
+            let high = w.points.map { file.points[$0].high }.max() ?? 0
+            var long = 0.0
+            for i in 1..<p.count { long += simd_distance(p[i - 1], p[i]) / metre }
+            #expect(high > 1 && long > 20, "\(high) \(long)")
+            let near = quays.lines(in: rect, level: 17).flatMap(\.points).filter { simd_distance($0.at, p[0]) / metre < 2 }
+            #expect(near.isEmpty, "\(c)")
         }
     }
 

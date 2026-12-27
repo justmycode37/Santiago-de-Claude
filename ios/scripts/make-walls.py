@@ -187,22 +187,43 @@ class Place:
         for k in range(7, len(WHY)): count[f"through {WHY[k]}"] += 0.5 * (why[k] & ~why[:k].any(0) & (high > LOW)).sum()
         return why
 
-    def moved(self, r):
-        """A piece so far from the track before it that its bed does not cut into it, and which of its places cannot be."""
-        p, go = r["p"], rail_walls.ways(r["p"])
+    def short(self, p, go, level, high):
+        """How many metres each place of a wall is too near to the track before it."""
         need = np.zeros(len(p))
         for i, js in enumerate(self.bed.query_ball_point(p, BED + 1)):
             if not js: continue
             v = self.firm[js, :2] - p[i]
             away, aside = -(v @ go[i]) - shore_walls.RAMP / 2, np.abs(v @ [go[i, 1], -go[i, 0]])
-            on = (aside < 0.8) & (away > -0.5) & (self.firm[js, 2] < r["level"][i] + max(1, r["high"][i] / 2))
+            on = (aside < 0.8) & (away > -0.5) & (self.firm[js, 2] < level[i] + max(1, high[i] / 2))
             if on.any(): need[i] = max(0, BED - away[on].min())
+        return need
+
+    def moved(self, r):
+        """A piece so far from the track before it that its bed does not cut into it, and which of its places cannot be."""
+        p, go = r["p"], rail_walls.ways(r["p"])
+        need = self.short(p, go, r["level"], r["high"])
         if not need.any(): return r, np.ones(len(p), bool)
         s = rail_walls.far(p)
         good = need <= ASIDE + 0.05
         most = np.array([np.where(good, need, 0)[np.abs(s - v) < 4].max() for v in s])
         by = np.minimum(ASIDE, np.array([most[np.abs(s - v) < 4].mean() for v in s]))
         return {**r, "p": p + go * by[:, None], "before": np.minimum(r["before"] + by, 6)}, good
+
+    def evened(self, r, tracks=False):
+        """A piece without the small steps to the side its line has, but where it would come into something for that (`tracks`: too near to one, too)."""
+        p, go, z = r["p"], rail_walls.ways(r["p"]), (r["level"], r["high"])
+        had, held = self.without(p, go, *z).any(0), np.zeros(len(p), bool)
+        near = self.short(p, go, *z) + 0.1
+        for _ in range(4):
+            q = rail_walls.even(p, held)
+            to = rail_walls.ways(q)
+            bad = self.without(q, to, *z).any(0) & ~had
+            if tracks: bad |= self.short(q, to, *z) > near
+            if not bad.any(): break
+            held |= bad
+        else: return r
+        by = ((q - p) * go).sum(1)
+        return {**r, "p": q, "before": r["before"] + np.maximum(by, 0), "behind": r["behind"] + np.maximum(-by, 0)}
 
     def sound(self, p, go, level, high):
         """Whether the land has that step at all but a few of the places."""
@@ -230,7 +251,7 @@ class Place:
         return np.array([before[np.abs(s - v) <= ALONG].mean() for v in s]), out[1]
 
     def walls(self, say, count):
-        """Its walls: the pieces the land has, without what is not certain, straight at their ends, moved off the tracks and put together."""
+        """Its walls: the pieces the land has, without what is not certain, straight at their ends, evened out, moved off the tracks and put together."""
         e0, n0 = self.box[:2]
         lines = [rail_walls.turned(rail_steps.fitted(p * 0.5) + 0.25 + [e0, n0], self.land, e0, n0) for p, _ in rail_steps.chains(self.land)]
         lines = [l for l in lines if len(l) > 1 and rail_walls.far(l)[-1] >= rail_walls.PIECE and shapely.intersects_xy(self.near, *l.T).any()]
@@ -249,22 +270,24 @@ class Place:
         firm = []
         for r in pieces:
             r["soft"], r["crest"] = self.soft(r)
+            r["rough"] = rail_walls.rough(r["p"])
             firm += rail_walls.split(r, r["soft"] <= MOST)
         count["green"] += long(pieces) - long(firm)
         clear = []
         for r in firm:
-            r, good = self.moved(r)
+            if not (r := rail_walls.ended(r)): continue
+            r, good = self.moved(self.evened(r))
             clear += rail_walls.split(r, good)
         count["track in it"] += long(firm) - long(clear)
         straight = [e for r in clear if (e := rail_walls.ended(r))]
         count["ends"] += long(clear) - long(straight)
-        whole = rail_walls.joined(straight, self.sound)
+        whole = [self.evened(r, True) for r in rail_walls.joined(straight, self.sound)]
         count["joined"] += long(whole) - long(straight); count["joints"] += len(straight) - len(whole)
         out = []
         for r in whole:
             s, tall, near = rail_walls.far(r["p"]), float(np.median(r["high"])), float(np.median(self.rail.query(r["p"])[0]))
             isHard = (r["soft"] < 0.2).mean() > 0.8 and (r["crest"] < 0.4).mean() > 0.8
-            why = "short" if s[-1] < LONG else "ragged" if rail_walls.ragged(r["p"]) > RAGGED[int(r["crest"].mean() > 0.3)] else "far from the track" if near > CLOSE else "low" if tall < (LOW if isHard and np.median(r["wide"]) <= SHARP else HIGH) else None
+            why = "short" if s[-1] < LONG else "ragged" if np.median(r["rough"]) > RAGGED[int(r["crest"].mean() > 0.3)] else "far from the track" if near > CLOSE else "low" if tall < (LOW if isHard and np.median(r["wide"]) <= SHARP else HIGH) else None
             if why: count[why] += s[-1]; continue
             out.append(dict(rail_walls.thinned(r), p=r["p"], long=float(s[-1]), tall=tall, near=near, wide=float(np.median(r["wide"])), isHard=isHard, soft=float(r["soft"].mean()), crest=float(r["crest"].mean())))
         return out
