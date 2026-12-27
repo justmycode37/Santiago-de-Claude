@@ -23,6 +23,7 @@ show() {
   [ -f /tmp/v/here.txt ] || return
   python3 .github/live/compare.py /tmp/v/v14.txt /tmp/v/here.txt > "$OUT/$N-mine.txt" 2>&1
   gzip -c /tmp/v/here.txt > "$OUT/$N-here.gz"
+  [ -f /tmp/v/was.txt ] && gzip -c /tmp/v/was.txt > "$OUT/$N-was.gz" && python3 .github/live/compare.py /tmp/v/v14.txt /tmp/v/was.txt > "$OUT/$N-was.txt" 2>&1
   [ -f /tmp/v/v15.txt ] || return
   python3 .github/live/compare.py /tmp/v/v15.txt /tmp/v/here.txt > "$OUT/$N-here.txt" 2>&1
   python3 .github/live/compare.py /tmp/v/v15.txt /tmp/v/was.txt > "$OUT/$N-was15.txt" 2>&1
@@ -42,6 +43,8 @@ rm -rf /tmp/v/mine/ios/Santiago; cp -R ios/Santiago /tmp/v/mine/ios/Santiago; cp
 # red: the houses' rule as it was
 cp .github/live/BuildingPart.old ios/Santiago/World/Buildings/BuildingPart.swift; cp .github/live/BuildingCells.old ios/Santiago/World/Model/BuildingCells.swift
 ios/scripts/test-logic.sh --filter 'housesOnLandThatStaysCoarse' > "$OUT/$N-red.txt" 2>&1; say "without the cure: $(tail -3 "$OUT/$N-red.txt" | tr '\n' ' ' | cut -c1-400)"
+cp /tmp/v/SeenTests.keep ios/SantiagoTests/SeenTests.swift
+[ -s /tmp/v/was.txt ] || { get was $was; few was; quick was; count was 120; }
 get v15 8fb0c8dd4a9df2a296f12be1fdb2cc2482bc7e5c; cp /tmp/v/SeenTests.keep ios/SantiagoTests/SeenTests.swift; few v15; quick v15; count v15 10000
 wait $counting; sleep 20; while pgrep -qf "filter SeenTests"; do sleep 10; done
 kill $shower; show; say over
