@@ -36,8 +36,8 @@ struct ViaStays: View {
     }
 
     private func stay(at i: Int, _ label: Text) -> some View {
-        Picker(selection: Binding(get: { vias.indices.contains(i) ? vias[i].stayS : 0 }, set: { s in edit { $0.setStay(s, at: i) } })) {
+        ChoicePicker(selection: Binding(get: { vias.indices.contains(i) ? vias[i].stayS : 0 }, set: { s in edit { $0.setStay(s, at: i) } }), chosen: Text(verbatim: JourneyVia.stayText(vias[i].stayS))) {
             ForEach(JourneyVia.stays(with: vias[i].stayS, room: vias.room(at: i)), id: \.self) { Text(verbatim: JourneyVia.stayText($0)).tag($0) }
-        } label: { label }
+        } title: { label }
     }
 }
