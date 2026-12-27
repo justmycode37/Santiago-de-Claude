@@ -531,7 +531,7 @@ struct BridgeTests {
 
     /// A landmark the bridges are told of only later changes how a short last piece comes to the land: whoever rides there is told, once.
     @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func aLandmarkToldOfLaterIsToldToTheRides() async throws {
-        let gpu = try #require(WorldGPU(try #require(MTLCreateSystemDefaultDevice()))), folder = FileManager.default.temporaryDirectory.appending(path: "bridge-later-\(UUID().uuidString)")
+        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device)), folder = FileManager.default.temporaryDirectory.appending(path: "bridge-later-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
         let data = try Self.file([Self.road([SIMD3(-60, 0, 540.5), SIMD3(60, 0, 540.5)], 2, id: 1), Self.road([SIMD3(60, 0, 540.5), SIMD3(62, 0, 540.5)], 1, id: 2)]), id = "ID_00000001-0000-0000-0000-000000000000"
         let feed = TileFeed(folder: folder, fetch: { _ in (Data(), 404) }), ctx = WorldContext(gpu: gpu, feed: feed), land = LandPart(pictures: 24 << 20), bridges = BridgePart(file: { BridgeFile(data) }, stands: { [] })
