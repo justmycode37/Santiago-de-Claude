@@ -4,7 +4,9 @@ import simd
 @testable import Santiago
 // Metres of parapet over the whole country, and how many of them stand on a road: with deck of a road 0.6 m to both sides (on no land: more than are drawn where the land is as high)
 let f = BridgeFile(try! Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1])))!, i = BridgeIndex(f)
-nonisolated struct Found: Sendable { var all = 0.0, bad = 0.0, slab = 0.0, onSlab: [(CLLocationCoordinate2D, Double)] = [], at: [(CLLocationCoordinate2D, Double)] = [], all4: [Float] = [], where2: [Int32] = [] }
+nonisolated struct Found: Sendable { var all = 0.0, bad = 0.0, slab = 0.0, onSlab: [(CLLocationCoordinate2D, Double)] = [], at: [(CLLocationCoordinate2D, Double)] = [], all4: [Float] = [], where2: [Int32] = [], sides: [SIMD2<Double>] = [], tops: [SIMD3<Double>] = [] }
+/// Metres in the plane, the same for all meshes: a deck beside another one is often in another mesh.
+nonisolated func plane(_ c: CLLocationCoordinate2D) -> SIMD2<Double> { SIMD2((c.longitude - 8.2) * 76200, (c.latitude - 46.8) * 111320) }
 nonisolated func look(_ i: BridgeIndex, _ key: TileKey, _ low: Double) -> Found {
     var out = Found()
     for isLong in [true, false] {
@@ -28,6 +30,11 @@ nonisolated func look(_ i: BridgeIndex, _ key: TileKey, _ low: Double) -> Found 
         }
         // (any top, a slab's too)
         let tops = Tops(m)
+        for t in stride(from: 0, to: m.part(.solid).upperBound, by: 3) {
+            let v = (0..<3).map { m.vertices[Int(m.indices[t + $0])] }
+            guard v.allSatisfy({ $0.nz > 60 && $0.tone <= BridgeMesh.body }) else { continue }
+            for p in v.map(at) { let g = plane(m.frame.place(SIMD2(p.x, p.y))); out.tops.append(SIMD3(g.x, g.y, p.z)) }
+        }
         // (all parapets and railings, metre by metre, and whether there is nothing 0.5 m beyond one side of it: for fences.py)
         for t in stride(from: 0, to: m.indices.count, by: 3) {
             let v = (0..<3).map { m.vertices[Int(m.indices[t + $0])] }
@@ -40,7 +47,8 @@ nonisolated func look(_ i: BridgeIndex, _ key: TileKey, _ low: Double) -> Found 
                 for k in 0..<n {
                     let q = p[a] + (p[b] - p[a]) * ((Double(k) + 0.5) / Double(n)), c = SIMD2(q.x, q.y), w = m.frame.place(c)
                     out.where2 += [Int32(w.longitude * 1e7), Int32(w.latitude * 1e7)]
-                    out.all4 += [Float(q.z), tops.near(c + side * 0.6, q.z) && tops.near(c - side * 0.6, q.z) ? 0 : 1]
+                    out.all4 += [Float(q.z), 0]
+                    out.sides += [plane(m.frame.place(c + side * 0.5)), plane(m.frame.place(c - side * 0.5))]
                 }
             }
         }
@@ -70,6 +78,12 @@ nonisolated struct Tops {
             let v = (0..<3).map { m.vertices[Int(m.indices[t + $0])] }
             guard v.allSatisfy({ $0.nz > 60 && $0.tone <= BridgeMesh.body }) else { continue }
             let p = v.map { SIMD3(Double($0.x) * m.step, Double($0.y) * m.step, m.base + Double($0.z) * m.step) }, l = Self.box(min(p[0].x, p[1].x, p[2].x), min(p[0].y, p[1].y, p[2].y)), h = Self.box(max(p[0].x, p[1].x, p[2].x), max(p[0].y, p[1].y, p[2].y))
+            for y in l.y...h.y { for x in l.x...h.x { decks[SIMD2(x, y), default: []].append((p[0], p[1], p[2])) } }
+        }
+    }
+    init(points q: [SIMD3<Double>]) {
+        for i in stride(from: 0, to: q.count, by: 3) {
+            let p = [q[i], q[i + 1], q[i + 2]], l = Self.box(min(p[0].x, p[1].x, p[2].x), min(p[0].y, p[1].y, p[2].y)), h = Self.box(max(p[0].x, p[1].x, p[2].x), max(p[0].y, p[1].y, p[2].y))
             for y in l.y...h.y { for x in l.x...h.x { decks[SIMD2(x, y), default: []].append((p[0], p[1], p[2])) } }
         }
     }
@@ -104,5 +118,13 @@ for r in found { for (c, l) in r.onSlab { slabs[SIMD2(Int32(c.latitude * 2000), 
 print(Int(found.reduce(0) { $0 + $1.slab }), "m with a deck or a slab to both sides, at", slabs.values.count { $0.1 > 1.5 }, "places")
 for s in slabs.values.sorted(by: { $0.1 > $1.1 }).prefix(14) { print(String(format: "  %.1f m at %.5f, %.5f", s.1, s.0.latitude, s.0.longitude)) }
 
+// (over all meshes: whether there is no top within 0.6 m of height half a metre beyond one side of it)
+let every = Tops(points: found.flatMap(\.tops)), sides = found.flatMap(\.sides); var what = found.flatMap(\.all4); let n = what.count / 2, parts = 64
+what.withUnsafeMutableBufferPointer { b in
+    nonisolated(unsafe) let b = b
+    DispatchQueue.concurrentPerform(iterations: parts) { [sides, every] k in
+        for i in n * k / parts..<n * (k + 1) / parts { let z = Double(b[2 * i]); b[2 * i + 1] = every.near(sides[2 * i], z) && every.near(sides[2 * i + 1], z) ? 0 : 1 }
+    }
+}
 try! found.flatMap(\.where2).withUnsafeBytes { try Data($0).write(to: URL(fileURLWithPath: "out/fence-where.bin")) }
-try! found.flatMap(\.all4).withUnsafeBytes { try Data($0).write(to: URL(fileURLWithPath: "out/fence-what.bin")) }
+try! what.withUnsafeBytes { try Data($0).write(to: URL(fileURLWithPath: "out/fence-what.bin")) }

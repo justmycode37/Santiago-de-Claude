@@ -458,15 +458,15 @@ nonisolated extension BridgeMesh {
         /// Whether it closes the edge at this place of it, where that runs along `way`.
         /// - Parameter corner: metres that the sides of one that crosses the rim are apart from it there already
         func closes(_ e: Edge, _ way: SIMD2<Double>, corner: Double) -> Bool {
-            var p = e.p
+            // (a slab is there at the edge and goes on beyond it: with a gap between somebody falls, and where it ends soon after that neither of the two had a parapet)
+            isSlab ? closes(e.p, way, corner: corner) && closes(e.p + SIMD3(e.out.x, e.out.y, 0) * BridgeMesh.outside, way, corner: corner) : closes(e.p, way, corner: corner)
+        }
+        private func closes(_ p: SIMD3<Double>, _ way: SIMD2<Double>, corner: Double) -> Bool {
             guard p.x > low.x, p.x < high.x, p.y > low.y, p.y < high.y else { return false }
-            if isSlab {
-                // (it goes on beyond the edge: where it ends soon after that neither of the two had one. Before its first and behind its last end there is none of it.)
-                p += SIMD3(e.out.x, e.out.y, 0) * BridgeMesh.outside
-                let s = simd_dot(SIMD2(p.x - a.x, p.y - a.y), SIMD2(d.x, d.y))
-                if isFirst && s < 0 || isLast && s > d.x * d.x + d.y * d.y { return false }
-            }
-            let v = SIMD2(p.x - a.x, p.y - a.y), f = SIMD2(d.x, d.y), l2 = simd_length_squared(f), t = l2 > 0 ? min(1, max(0, simd_dot(v, f) / l2)) : 0, away = simd_length_squared(v - f * t), half = half + more * t
+            let v = SIMD2(p.x - a.x, p.y - a.y), f = SIMD2(d.x, d.y), l2 = simd_length_squared(f), s = simd_dot(v, f)
+            // (before a slab's first and behind its last end there is none of it)
+            if isSlab, isFirst && s < 0 || isLast && s > l2 { return false }
+            let t = l2 > 0 ? min(1, max(0, s / l2)) : 0, away = simd_length_squared(v - f * t), half = half + more * t
             guard away < (half + 4.2) * (half + 4.2), case let down = p.z - a.z - d.z * t, down < (isSlab ? BridgeMesh.fall : 0.9), down > -0.9 else { return false }
             if isOver { return away < half * half && abs(way.x * f.y - way.y * f.x) > Self.across * l2.squareRoot() * simd_length(way) }
             if away < (half + room) * (half + room) { return true }

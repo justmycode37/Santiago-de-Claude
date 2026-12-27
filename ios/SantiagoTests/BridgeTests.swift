@@ -2124,6 +2124,8 @@ struct BridgeTests {
             let beside = try mesh([SIMD3(-60, -5, 540), SIMD3(60, -5, 540)], 9.4 + more)
             #expect(Self.isFenced(beside, 0, 4.4) == (more < 1) && (more < 1 || Self.isFenced(beside, 0, 4.4 + more)) && !Self.isFenced(beside, 0, -4.4), "\(more) m")
         }
+        // (that of a twin, 60 cm beyond the road's northern edge: one falls between the two)
+        #expect(Self.isFenced(try mesh([SIMD3(-60, 14, 540), SIMD3(60, 14, 540)], 9), 0, 4.4))
         // (one that begins on the road and goes off to the south, 9 m wide to both sides)
         let off = try mesh([SIMD3(0, -2, 540), SIMD3(0, -60, 540)], 9)
         #expect(Self.isFenced(off, 0, 4.4) && Self.isFenced(off, -40, -4.4) && !Self.isFenced(off, 0, -4.4) && !Self.isFenced(off, 7.5, -4.4))
