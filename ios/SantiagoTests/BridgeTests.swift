@@ -51,7 +51,7 @@ struct BridgeTests {
         return Data("SNBR".utf8) + Data(word(UInt32(version)) + word(UInt32(raw.count))) + (try (raw as NSData).compressed(using: .zlib) as Data)
     }
     static func index(_ pieces: [Piece], _ bodies: [Body] = [], modelled: Set<UInt64> = []) throws -> BridgeIndex { BridgeIndex(try #require(BridgeFile(try file(pieces, bodies))), modelled: modelled) }
-    static func mesh(_ i: BridgeIndex, _ square: TileKey? = nil, isLong: Bool = true, swaps: Set<UInt32> = [], without: Set<UInt32> = [], ends: [LandmarkIndex.End] = [], isWhole: Bool = true, tunnels: TunnelIndex? = nil, off: Double = 0, rough: ((SIMD2<Double>) -> Double)? = nil, _ land: @escaping (SIMD2<Double>) -> Double?) throws -> BridgeMesh {
+    static func mesh(_ i: BridgeIndex, in square: TileKey? = nil, isLong: Bool = true, swaps: Set<UInt32> = [], without: Set<UInt32> = [], ends: [LandmarkIndex.End] = [], isWhole: Bool = true, tunnels: TunnelIndex? = nil, off: Double = 0, rough: ((SIMD2<Double>) -> Double)? = nil, _ land: @escaping (SIMD2<Double>) -> Double?) throws -> BridgeMesh {
         BridgeMesh(i, square ?? BridgeIndex.key(middle, BridgeIndex.level), isLong: isLong, swaps: swaps, without: without, ends: Dictionary(uniqueKeysWithValues: ends.map { ($0.key!, $0) }), isWhole: isWhole, tunnels: tunnels, rough: { x, y in rough?(SIMD2(x - frame.x, frame.y - y) / frame.metre) ?? off }) { x, y in land(SIMD2(x - frame.x, frame.y - y) / frame.metre) }
     }
     /// Every corner in metres round `middle` and above the sea.
@@ -225,10 +225,18 @@ struct BridgeTests {
     /// Metres a road along the first axis is driven higher or lower than it is drawn, at the worst, and how much its height changes from one place to the next: in all squares it lies in, with what may be swapped for a landmark's model as it is without that.
     static func driven(_ i: BridgeIndex, _ modelled: Set<UInt64>, from: Double, to: Double, _ land: @escaping (SIMD2<Double>) -> Double) throws -> (off: Double, step: Double) {
         let swaps = i.squares(of: modelled)
-        let drawn = try i.cells.keys.flatMap { k in try [true, false].map { try mesh(i, k, isLong: $0, swaps: swaps[k] ?? [], land) } }.flatMap { m in ([0] + m.swaps.map(\.plain)).map { tops(m, run: $0) } }
-        var out = (off: 0.0, step: 0.0), last: Double?
+        var drawn: [(Double, Double) -> [Double]] = [], out = (off: 0.0, step: 0.0), last: Double?
+        for k in i.cells.keys {
+            for isLong in [true, false] {
+                let m = try mesh(i, in: k, isLong: isLong, swaps: swaps[k] ?? [], land)
+                drawn.append(tops(m))
+                for s in m.swaps { drawn.append(tops(m, run: s.plain)) }
+            }
+        }
         for x in stride(from: from, through: to, by: 0.3) {
-            let p = frame.place(SIMD2(x, 0)), s = try #require(i.on(.roads, at: p, toward: SIMD2(1, 0))), h = i.height(s, at: p) { land(frame.metres($0)) }, top = try #require(drawn.flatMap { $0(x, 0.01) }.max(), "a hole at \(x)")
+            let p = frame.place(SIMD2(x, 0)), s = try #require(i.on(.roads, at: p, toward: SIMD2(1, 0)))
+            let h: Double = i.height(s, at: p) { land(frame.metres($0)) }, heights: [Double] = drawn.flatMap { $0(x, 0.01) }
+            let top = try #require(heights.max(), "a hole at \(x)")
             (out.off, out.step, last) = (max(out.off, abs(top - h)), max(out.step, abs(top - (last ?? top))), top)
         }
         return out
