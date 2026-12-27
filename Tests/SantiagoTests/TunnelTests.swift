@@ -1155,8 +1155,8 @@ struct TunnelTests {
 
     /// A path along a cliff, or along a bank that is too low for a wall: from its edge on the land has the light it had, and is no more of a wall than it was. With the path's light at the edge pale teeth hung into the rock, and the bank took the ground's picture off the way.
     @Test(arguments: [14, 1.4]) func theCliffBesideAPathKeepsItsLight(high: Double) throws {
-        // (away from a tile's edge: for that see below)
-        let place = CLLocationCoordinate2D(latitude: 46.8004, longitude: 8.2006 - 40.0 / 160 * 180 / Double(1 << 18))
+        // (a quarter of a tile away from its edges: for those see below)
+        let some = 0.25 * 180 / Double(1 << 18), place = CLLocationCoordinate2D(latitude: 46.8004 + some, longitude: 8.2006 - some)
         func index(_ lat: Double) throws -> TunnelIndex { TunnelIndex(try #require(TunnelFile(try Self.file([Front(lat: lat, lon: place.longitude, side: 9, wings: [])])))) }
         let was = { (p: SIMD2<Double>) -> Double in let edge = 1.2 + 0.5 * sin(p.y * 2.3); return p.x > edge ? max(-high, (edge - p.x) * 5) : max(0, min(12, (p.y + 0.5) * 9)) }
         let now = try spots(try index(place.latitude), round: place, was), before = try spots(try index(47.2), round: place, was)
