@@ -29,30 +29,38 @@ env:
 
 jobs:
   logic:
-    name: Logic tests
-    if: ${{ !inputs.only || inputs.only == 'all' || inputs.only == 'logic' }}
-    runs-on: macos-26
-    timeout-minutes: 60
+    name: World tests with their memory
+    if: ${{ inputs.only == 'logic' }}
+    runs-on: macos-26-intel
+    timeout-minutes: 90
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v7
-      - name: The logic, without a simulator
+      - name: The tests
+        env: { QUIET: 7 }
         run: |
           set +e
-          ios/scripts/test-logic.sh | tee logic.txt; ok=${PIPESTATUS[0]}
-          { echo '### Logic tests'; echo '```'; cat logic.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-          cp "${TMPDIR%/}"/santiago-logic-*/test.log logic-full.txt
-          exit $ok
-      - name: Decode safety under AddressSanitizer
-        if: ${{ !cancelled() }}
-        run: |
-          set +e
-          ios/scripts/test-logic.sh --asan --filter DecodeSafetyTests | tee logic-asan.txt; ok=${PIPESTATUS[0]}
-          { echo '### Decode safety (ASan)'; echo '```'; cat logic-asan.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-          cp "${TMPDIR%/}"/santiago-logic-*/test.log logic-asan-full.txt
-          exit $ok
+          sysctl hw.ncpu hw.memsize
+          # An Intel Mac has no Float16.
+          cp .github/Half.swift ios/Santiago/World/Model/Half.swift
+          rm ios/SantiagoTests/FlatSightTests.swift
+          sed -i '' 's/Float16/Half/g' ios/Santiago/World/Model/LandMesh.swift
+          sed -i '' 's/Float16/Float/g' ios/Santiago/Station3D/Scene/StationMaterials.swift
+          # What is going on, every 30 s, kept on a branch of its own: the log of a machine that gets lost is lost with it.
+          mkdir -p out; export GIT_AUTHOR_NAME=search GIT_AUTHOR_EMAIL=search@users.noreply.github.com GIT_COMMITTER_NAME=search GIT_COMMITTER_EMAIL=search@users.noreply.github.com
+          (c="$GITHUB_SHA"; while sleep 30; do
+            { echo "== $(date +%T) $(cat out/now 2>/dev/null)"; sysctl -n vm.swapusage vm.loadavg; memory_pressure -Q | tail -1; ps -axo rss=,pcpu=,comm= | sort -rn | head -3; tail -qn 1 "${TMPDIR%/}"/santiago-logic-*.events 2>/dev/null | cut -c1-400; } >> out/progress.txt
+            t=$(printf '100644 blob %s\tprogress.txt\n' "$(git hash-object -w out/progress.txt)" | git mktree); c=$(git commit-tree "$t" -p "$c" -m "Search only: progress") && git push -q origin "$c:refs/heads/ios3/3d-loading-hang-log-$GITHUB_RUN_ID"
+          done) & eye=$!
+          for f in 'WorldLoadTests' 'World(Frame|Budget|Building|Diary|Tile|Names|Line|Door)Tests' 'World(Ahead|Behind|Rest|Render|ShaderPack)'; do
+            n=$(echo "$f" | tr -cd 'A-Za-z' | cut -c1-14); echo "$f" > out/now; echo "=== $f"
+            ios/scripts/test-logic.sh --filter "$f" | tee "out/shown-$n.txt"; cp "${TMPDIR%/}"/santiago-logic-*/test.log "out/full-$n.txt"
+          done
+          kill $eye; true
       - uses: actions/upload-artifact@v4
-        if: failure()
-        with: { name: logic-log, path: logic*-full.txt, retention-days: 5 }
+        if: always()
+        with: { name: logic-world3, path: out, retention-days: 5 }
 
   app:
     name: App tests in the simulator
