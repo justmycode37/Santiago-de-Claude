@@ -106,6 +106,9 @@ struct TourFilmTests {
     /// Gigabytes free on the disk.
     private static var free: Int { ((try? FileManager.default.attributesOfFileSystem(forPath: NSHomeDirectory())[.systemFreeSize] as? Int) ?? 0) >> 30 }
 
+    /// The landmarks a walk leaves out.
+    private static func gone(_ walk: FilmWalk?) -> Set<String> { Set(walk.map { [$0.station + ".slm"] + ($0.without ?? []) } ?? []) }
+
     /// The world with its vehicles, looked at from one place: there are two, the camera's and the sun's.
     @MainActor private struct Side { var picture: WorldPicture, land: LandPart, traffic: TrafficPart, trees: TreePart, stations: StationPart, set: FilmSetPart, level: FilmLevel }
 
@@ -124,8 +127,9 @@ struct TourFilmTests {
         let stations = try StationFile(Data(contentsOf: resources.appending(path: "Stations/stations.bin"))), stops = try? StationFile(Data(contentsOf: resources.appending(path: "Stations/stops.bin")))
         var feeds: [TileFeed] = []
         let walked = plan.shots.first { $0.walk != nil }
-        let without = Set(walked?.walk.map { [$0.station + ".slm"] + ($0.without ?? []) } ?? []), isAlone = walked == nil || plan.shots.allSatisfy { $0.walk != nil }
-        #expect(isAlone, "a walk is filmed by itself")
+        let without = Self.gone(walked?.walk)
+        // (nothing is drawn otherwise: the other shots would have the station cut open, and count as finished)
+        try #require(plan.shots.allSatisfy { ($0.walk != nil) == (walked != nil) && $0.walk?.station == walked?.walk?.station && Self.gone($0.walk) == without }, "a walk is filmed by itself")
         func side(_ size: CGSize, _ scale: Int, room: Int) async -> Side? {
             let feed = TileFeed(folder: URL.cachesDirectory.appending(path: "santiago-tour-film/world"))
             feeds.append(feed)
