@@ -221,15 +221,15 @@ nonisolated struct LandCut: Sendable {
         let quays = shores.compactMap { Quay($0, rect) }
         guard !here.isEmpty || !bare.isEmpty || !quays.isEmpty, let mesh = LandMesh(blob) else { return blob }
         var c = Cutter(mesh, rect, near: here.map(\.rect), quays)
-        defer { c.free() }
         guard !c.isEmpty || !bare.isEmpty else { return blob }
         c.build(quays)
         // (a quay may be near and still move nothing)
         guard !here.isEmpty || !bare.isEmpty || !c.isAsItWas else { return blob }
         for cut in here where cut.foot == nil { c.cut(cut, rect) }
         // (first what lies behind the walls: that may be before another one. And no earth on a way that is cut out there, or over what a landmark leaves of the land)
-        for cut in here { if let foot = cut.foot, foot.back != nil { c.level(cut, foot, rect, isBehind: true, over: here.filter { $0.most != nil && $0.foot == nil && $0.rect.meets(cut.rect) }) } }
-        for cut in here { if let foot = cut.foot { c.level(cut, foot, rect, over: here.filter { $0.least != nil && $0.foot == nil && $0.rect.meets(cut.rect) }) } }
+        let held = here.contains { $0.foot != nil } ? c.held(here.filter { $0.foot == nil && ($0.most != nil || $0.least != nil) }, rect) : []
+        for cut in here { if let foot = cut.foot, foot.back != nil { c.level(cut, foot, rect, isBehind: true, over: held.filter { $0.cut.most != nil && $0.cut.rect.meets(cut.rect) }) } }
+        for cut in here { if let foot = cut.foot { c.level(cut, foot, rect, over: held.filter { $0.cut.least != nil && $0.cut.rect.meets(cut.rect) }) } }
         for cut in here where !cut.mouth.isEmpty { c.open(cut, rect) }
         c.shade()
         c.face(quays)
@@ -306,14 +306,14 @@ private nonisolated struct Quay {
     func room(_ i: Int) -> Double { max(points[i].land, points[i].water, points[i + 1].land, points[i + 1].water) }
 }
 
-/// Plain values one after the other, as many as there come: freed by whoever made it (`free`). An array asks at every step whether it is its own and whether it is as long as that, and was half of the time a cut took.
-private nonisolated struct Pile<T: BitwiseCopyable> {
+/// Plain values one after the other, as many as there come, in memory of its own: so there is never a second one of it. An array asks at every step whether it is its own and whether it is as long as that, and was half of the time a cut took.
+private nonisolated struct Pile<T: BitwiseCopyable>: ~Copyable {
     private(set) var count = 0
     private var room: Int, at: UnsafeMutablePointer<T>
 
     init(room: Int) { self.room = max(16, room); at = .allocate(capacity: self.room) }
     init(_ value: T, _ count: Int) { self.init(room: count); at.initialize(repeating: value, count: count); self.count = count }
-    func free() { at.deallocate() }
+    deinit { at.deallocate() }
 
     @inline(__always) mutating func append(_ v: T) {
         if count == room { grow() }
@@ -335,13 +335,13 @@ private nonisolated struct Pile<T: BitwiseCopyable> {
         @inline(__always) get { self[Int(i)] }
         @inline(__always) nonmutating _modify { yield &self[Int(i)] }
     }
-    /// As long as nothing is added to it.
+    /// As long as nothing is added to it, and it is there.
     var all: UnsafeBufferPointer<T> { UnsafeBufferPointer(start: at, count: count) }
 }
 
 /// The part of a tile's mesh that lies near its cuts, while it is cut: in metres from the north-west, x to the east and y to the south. A tile has up to some ten thousand triangles and a cut a hundred near it: the others are neither
 /// looked at one by one nor sorted anew, they go back into the tile as they lie. (Some sixty triangles are split for each cut: so all of one lies together.)
-private nonisolated struct Cutter {
+private nonisolated struct Cutter: ~Copyable {
     /// What is at one of `spots`.
     private struct Corner: BitwiseCopyable { var lean: SIMD2<Double>, height: Double, wall: Double, seen: Int32 = 0
         /// When it was found last that the land falls away from it (`brinks`), which of `lid` is there, and which of `before` says what light it had until it became ground, if it was a part of a wall.
@@ -392,7 +392,7 @@ private nonisolated struct Cutter {
             let a: SIMD2<Double>, b: SIMD2<Double>, way: SIMD2<Double>, long: Double
             /// Times how long it is: so far beside it a place is surely not on it.
             let far: Double
-            /// The side of it all of the polygon is on, 1 or -1; 0: some of it is on either.
+            /// The side of it all of the polygon is on, 1 or -1; 0: some of it is on either, or that was not asked.
             var inward = 0.0
         }
         private let sides: [Side]
@@ -404,8 +404,11 @@ private nonisolated struct Cutter {
             for b in ring {
                 let d = b - a, long = d.x * d.x + d.y * d.y
                 var s = Side(a: a, b: b, way: d, long: long, far: long.squareRoot() * 1.05 * Cutter.same), (left, right) = (0.0, 0.0)
-                for p in ring { let c = Cutter.cross(d, p - a); left = max(left, c); right = max(right, -c) }
-                if min(left, right) < s.far * 1e-3 { s.inward = left > right ? 1 : -1 }
+                // (a landmark's ground may have hundreds of corners, and each side would ask for all of them)
+                if ring.count <= 32 {
+                    for p in ring { let c = Cutter.cross(d, p - a); left = max(left, c); right = max(right, -c) }
+                    if min(left, right) < s.far * 1e-3 { s.inward = left > right ? 1 : -1 }
+                }
                 some.append(s)
                 (low, high, a) = (simd_min(low, b), simd_max(high, b), b)
             }
@@ -453,6 +456,7 @@ private nonisolated struct Cutter {
     /// Whether nothing of the land is another one yet.
     var isAsItWas: Bool { !corners.all.contains(where: \.isChanged) }
 
+    /// Every triangle's corners are read without asking whether there is such a point: `LandMesh(blob)` has asked that of each.
     init(_ m: LandMesh, _ rect: MercatorRect, near cuts: [MercatorRect], _ quays: [Quay] = []) {
         metre = 1 / (LocalFrame.equatorM / cosh(.pi * (1 - rect.north - rect.south)))
         scale = SIMD2(rect.width, rect.height) / metre / Double(LandMesh.full)
@@ -500,12 +504,12 @@ private nonisolated struct Cutter {
         } } }
         // (what is never reached of the room is no memory yet, and what is copied into a larger one is)
         let (some, more) = found.isEmpty ? (0, 0) : (found.count + 200 * cuts.count + 20 * sides, found.count + 400 * cuts.count + 40 * sides)
-        (spots, corners, number, pieces, boxes, roots) = (Pile(room: some), Pile(room: some), Pile(room: found.count), Pile(room: more), Pile(room: more), Pile(room: found.count))
-        (first, links, near, new) = (Pile(-1, Self.net * Self.net), Pile(room: 3 * found.count), Pile(room: 256), Pile(room: 256))
+        spots = Pile(room: some); corners = Pile(room: some); number = Pile(room: found.count)
+        pieces = Pile(room: more); boxes = Pile(room: more); roots = Pile(room: found.count)
+        first = Pile(-1, Self.net * Self.net); links = Pile(room: 3 * found.count); near = Pile(room: 256); new = Pile(room: 256)
         guard !found.isEmpty else { return }
         // The points of those get numbers of their own.
         let own = Pile<Int32>(-1, m.points.count)
-        defer { own.free() }
         let low = Double(m.low), range = Double(m.range)
         m.points.withUnsafeBufferPointer { points in m.triangles.withUnsafeBufferPointer { triangles in
             func point(_ i: UInt32) -> Int32 {
@@ -525,7 +529,6 @@ private nonisolated struct Cutter {
             }
         } }
     }
-    func free() { spots.free(); corners.free(); number.free(); pieces.free(); boxes.free(); roots.free(); first.free(); links.free(); near.free(); new.free() }
 
     /// The tile with what was cut. What is new lies in the triangles that were there: it goes where those were, so nothing is sorted anew, and the parts' boxes stay, too.
     func mesh(_ m: LandMesh, _ bare: [LandTube]) -> LandMesh {
@@ -534,9 +537,9 @@ private nonisolated struct Cutter {
         for c in corners.all where c.isChanged { low = min(low, c.height); high = max(high, c.height) }
         for c in lid.corners { low = min(low, c.corner.height); high = max(high, c.corner.height) }
         let isSame = low == old.low && high == old.low + old.range, range = isSame ? old.range : max(0.01, high - low), least = low
-        /// The nearest whole number, from nothing to that. (Without `rounded()`, which is a call on some machines.)
+        /// The nearest whole number, from nothing to that; of what is no number that. (Without `rounded()`, which is a call on some machines.)
         func whole(_ v: Double, _ most: Double) -> UInt16 {
-            guard v > 0 else { return 0 }
+            guard v > 0 else { return v.isNaN ? UInt16(most) : 0 }
             guard v < most else { return UInt16(most) }
             let down = Double(Int(v))
             return UInt16(v - down >= 0.5 ? down + 1 : down)
@@ -651,7 +654,6 @@ private nonisolated struct Cutter {
         struct Spot: BitwiseCopyable { var away = Double.infinity, t = 0.0, quay: Int32 = -1, side: Int32 = 0, isLand = false }
         let nearest = Pile(Spot(), corners.count), own = Pile(Spot(), corners.count)
         var asked = Pile<Int32>(room: 256)
-        defer { nearest.free(); own.free(); asked.free() }
         for (n, q) in quays.enumerated() {
             // Of each wall its nearest side: where that is its own end and the place lies beyond, there is no wall, though another of its sides may not be far.
             asked.clear()
@@ -673,7 +675,7 @@ private nonisolated struct Cutter {
                 }
                 for k in near.all { let t = pieces[k]; ask(t.a); ask(t.b); ask(t.c) }
             }
-            for i in asked.all where own[i].side >= 0 && own[i].away < nearest[i].away - 1e-9 { nearest[i] = own[i] }
+            for k in 0..<asked.count { let i = asked[k]; if own[i].side >= 0, own[i].away < nearest[i].away - 1e-9 { nearest[i] = own[i] } }
         }
         for i in 0..<corners.count where nearest[i].quay >= 0 {
             let n = nearest[i], q = quays[Int(n.quay)], a = q.points[Int(n.side)], b = q.points[Int(n.side) + 1], away = n.away.squareRoot()
@@ -796,9 +798,14 @@ private nonisolated struct Cutter {
         for i in still where corners[i].brink != turn { light(i, c.lean(corners[i].lean, corner + spots[i] * metre)) }
     }
 
+    /// Those cuts, each with its polygon: once for all walls that are near it.
+    func held(_ cuts: [LandCut], _ rect: MercatorRect) -> [(cut: LandCut, ring: Ring)] {
+        let corner = SIMD2(rect.west, rect.north)
+        return cuts.map { ($0, Ring($0.inner.map { ($0 - corner) / metre })) }
+    }
     /// Sets the land right before a wall, or right behind it. Two tiles find the same at the edge between them: what lies on that is asked for along it, where both have the same land.
-    /// - Parameter over: what is raised near it stays: the earth over another front's tube, the ground of a landmark; behind a wall: what is cut out near it stays as low
-    mutating func level(_ c: LandCut, _ foot: LandCut.Foot, _ rect: MercatorRect, isBehind: Bool = false, over: [LandCut]) {
+    /// - Parameter held: what is raised near it stays: the earth over another front's tube, the ground of a landmark; behind a wall: what is cut out near it stays as low
+    mutating func level(_ c: LandCut, _ foot: LandCut.Foot, _ rect: MercatorRect, isBehind: Bool = false, over held: [(cut: LandCut, ring: Ring)]) {
         let corner = SIMD2(rect.west, rect.north), size = SIMD2(rect.width, rect.height) / metre, a = (foot.from - corner) / metre, b = (foot.to - corner) / metre, out = foot.out / metre
         let long = simd_length(b - a), way = (b - a) / long, head = isBehind ? LandCut.Back.begins : foot.inside + LandCut.ramp, ends = isBehind ? (-LandCut.far, -head) : (-head, LandCut.far)
         var lines: [(SIMD2<Double>, SIMD2<Double>)] = isBehind ? [] : [(a - out * foot.inside, b - out * foot.inside)]
@@ -808,7 +815,7 @@ private nonisolated struct Cutter {
             guard let (p, q) = Self.within(p, q, size), let i = insert(p), let j = insert(q) else { continue }
             draw(i, j)
         }
-        let ring = c.inner.map { ($0 - corner) / metre }, held = over.map { (cut: $0, ring: Ring($0.inner.map { ($0 - corner) / metre })) }
+        let ring = c.inner.map { ($0 - corner) / metre }
         let low = ring.reduce(ring[0]) { simd_min($0, $1) }, high = ring.reduce(ring[0]) { simd_max($0, $1) }
         look(low, high)
         let now = turn
@@ -947,6 +954,7 @@ private nonisolated struct Cutter {
     }
 
     /// A corner once more, with another light and wall there. (With another light it is no quay's any more: that is level.)
+    /// Only once every line is drawn and every lid kept (`draw`, `cover`): `shade`, `face` and `wall` come after all of those. A line would find one of the two at that place, and leave the other's pieces open.
     private mutating func twin(_ i: Int32, lean: SIMD2<Double>? = nil, wall: Double? = nil) -> Int32 {
         var c = corners[i]
         if let lean { (c.lean, c.quay) = (lean, .nan) }
@@ -961,7 +969,6 @@ private nonisolated struct Cutter {
         /// Of each corner: the light of the steepest step it is the foot of, and which one it has for that.
         struct Foot: BitwiseCopyable { var lean = SIMD2<Double>.zero, own: Int32 = -1, isFoot = false }
         let most = Pile(Foot(), corners.count)
-        defer { most.free() }
         var steps: [Int] = []
         for n in 0..<pieces.count where pieces[n].isStep && !pieces[n].isHidden && pieces[n].face < 0 {
             let t = pieces[n]
@@ -1019,7 +1026,6 @@ private nonisolated struct Cutter {
         keep()
         guard !left.isEmpty else { return }
         let isDrawn = Pile(false, corners.count), own = Pile<Int32>(-1, corners.count)
-        defer { isDrawn.free(); own.free() }
         for t in pieces.all where !t.isHidden { isDrawn[t.a] = true; isDrawn[t.b] = true; isDrawn[t.c] = true }
         func point(_ i: Int32) -> Int32 {
             // (both are as high to the last bit: `shade`)
@@ -1035,7 +1041,6 @@ private nonisolated struct Cutter {
     private mutating func keep() {
         guard !before.isEmpty else { return }
         let own = Pile<Int32>(-1, corners.count)
-        defer { own.free() }
         func point(_ i: Int32) -> Int32 {
             guard corners[i].isKept else { return i }
             if own[i] < 0 { let was = before[Int(corners[i].before)]; own[i] = twin(i, lean: was.lean, wall: was.wall) }
