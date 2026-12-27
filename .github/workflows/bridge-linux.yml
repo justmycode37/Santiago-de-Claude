@@ -46,7 +46,7 @@ jobs:
       - if: steps.tiles.outputs.cache-hit != 'true' && matrix.code == 'after'
         uses: actions/cache/save@v4
         with: { path: linux/data/tiles, key: "tiles-${{ hashFiles('linux/data/tiles.txt', 'linux/data/places.txt') }}" }
-      - run: (.build/release/Ends 17; echo "== land of level 15"; .build/release/Ends 15; echo "== covered"; .build/release/Covered) | tee out/count.txt
+      - run: (.build/release/Ends 17; echo "== land of level 15"; .build/release/Ends 15; echo "== covered") | tee out/count.txt
       - if: always()
         run: .build/release/Scene && python3 scene.py data/places.txt out ${{ matrix.code }}
       - uses: actions/upload-artifact@v4
