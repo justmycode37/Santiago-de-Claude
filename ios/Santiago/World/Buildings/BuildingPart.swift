@@ -83,7 +83,7 @@ final class BuildingPart: WorldPart {
             if waits, !has { world.soon(0.1); waits = false }
         }
 
-        if let o = world.opening { open(o) }
+        if let o = world.opening { open(o, gpu) }
         draws.removeAll(keepingCapacity: true)
         var moving = false, triangles = 0, calls = 0
         for c in store.cells.values {
@@ -112,20 +112,22 @@ final class BuildingPart: WorldPart {
     }
 
     /// A station stands ready whose levels can be looked at: which of them are under which house, a tile after the other.
-    private func open(_ o: WorldOpening) {
+    private func open(_ o: WorldOpening, _ gpu: WorldGPU) {
         guard !isOpening else { return }
         for c in store.cells.values where c.opened != o.id {
             guard o.isNear(c.frame, SIMD2<Double>(c.head.reach)) else {
-                if c.opened != 0 { c.open([]) }
+                if c.opened != 0 { c.open([], gpu) }
                 c.opened = o.id
                 continue
             }
             isOpening = true
             Task {
-                let floors = await StandingCell.floors(c.memory, by: o)
+                let floors = await store.floors(of: c, by: o, gpu)
                 isOpening = false
+                guard let floors else { return }
                 c.opened = o.id
-                if store.cells[c.key] === c { c.open(floors); world?.feed.arrived() }
+                c.open(floors, gpu)
+                world?.feed.arrived()
             }
             return
         }
@@ -252,13 +254,13 @@ final class BuildingPart: WorldPart {
         (place.a, place.b) = (d.shown, d.low)
         e.setVertexBytes(&place, length: MemoryLayout<WorldPlace>.stride, index: 2)
         e.setVertexBuffer(c.slice.buffer, offset: c.vertices, index: 3)
-        e.setVertexBuffer(c.slice.buffer, offset: c.infos, index: 4)
+        c.bind(e, at: 4)
     }
 
     private func part(_ e: any MTLRenderCommandEncoder, _ c: StandingCell, _ p: BuildingMesh.Part) {
         guard c.parts.count > 1 else { return }
         e.setVertexBufferOffset(c.vertices + Int(p.vertices.start) * MemoryLayout<BuildingVertex>.stride, index: 3)
-        e.setVertexBufferOffset(c.infos + Int(p.infos.start) * MemoryLayout<BuildingInfo>.stride, index: 4)
+        e.setVertexBufferOffset(c.infos.offset + Int(p.infos.start) * MemoryLayout<BuildingInfo>.stride, index: 4)
     }
 
     func shrink() {
