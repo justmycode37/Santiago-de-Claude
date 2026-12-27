@@ -182,6 +182,15 @@ does not have it, the camera glides after where its times put it. From far away 
 `dev.sh shot vehicle-trace out.png --wait 45 -- -santiago.trace /path/file.csv` follows a real train while its card goes down and up, and writes where
 it and the ground are in each frame; `node ios/scripts/vehicle-trace.mjs file.csv` says how much that jumps.
 
+## Uphill or downhill
+
+In the first 12 m of a walk that begins steeply, at a good position, the sheet says "Walk uphill" or "Walk downhill" in place of where to, which comes second (`WalkCues.hill`, the web's rule and numbers: src/walk-start.ts).
+It takes the land and the map tile the 3D map has loaded for its picture (`WorldMap.hill`): nothing is asked of the network for it, and without them nothing is said. The land has to be there from level 16 on, and the tile, some 5 to 10
+seconds after the map has come to the place. The streets are looked at as well: at a crossing, a bridge or a stairway nothing is said, nor within 42 m of the tile's edge.
+
+Measured on 27 December 2026 on 720 starts along known streets in Bern, Lausanne, St. Gallen and Zürich, against swisstopo's profile service: never a wrong word, and one at 10 of the 116
+steep starts (8 % and more over 30 m).
+
 ## Unlike the web
 
 - "Get off" comes again where the train is much later than it said; on the web it comes once.
@@ -189,7 +198,7 @@ it and the ground are in each frame; `node ios/scripts/vehicle-trace.mjs file.cs
 - Without a position "get off" comes two minutes before the arrival; on the web five.
 - After the app was ended on the way the journey is offered again; on the web the tab has to stay open.
 - The blue dot stays where GPS has it (`Map/WhereYouAre`); the web puts it on the way.
-- "Walk uphill/downhill" at the start of a walk is missing: the web reads it from the terrain and street tiles its map has loaded; the map here (`docs/map.md`) gives no heights.
+- "Walk uphill", "Walk downhill" (below) is said in the app only, not on the lock screen, and not where the map started in 2D: there is no land then.
 - The floor in a station ([docs/indoor-positioning.md](../../docs/indoor-positioning.md)) is not followed; the web does not show it either.
 
 ## Looking at it

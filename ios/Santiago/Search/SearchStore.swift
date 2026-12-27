@@ -55,6 +55,10 @@ final class SearchStore {
     /// The spot was tapped, and what stands there is being looked up.
     var isNamingSpot = false
     @ObservationIgnored var spotTask: Task<Void, Never>?
+    /// A pin of the trip that was moved (MovedPin.swift), until journeys go there; its name is still being looked up.
+    var moved: MovedPin?
+    @ObservationIgnored var isNamingMoved = false
+    @ObservationIgnored var moveTask: Task<Void, Never>?
     /// A short note over the sheet ("Home saved").
     private(set) var notice: SearchNotice?
     /// Counts up where the search field is to be typed in at once (opened from outside).
