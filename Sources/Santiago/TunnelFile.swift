@@ -89,12 +89,14 @@ nonisolated struct TunnelFile: Sendable {
     private(set) var places: [SIMD3<Int32>] = []
     private(set) var roofs: [Roof] = [], corners: [Corner] = []
     private(set) var fronts: [Front] = [], wings: [Wing] = [], holes: [Hole] = [], tracks: [Double] = [], points: [SIMD3<Double>] = []
+    /// Of each point of a floor: how many metres the ceiling is lower over it than at the front, since the land over it is.
+    private(set) var lower: [Double] = []
     /// Whether nothing but underpasses goes in there.
     func isUnderpass(_ f: Front) -> Bool { holes[f.holes].allSatisfy(\.isUnderpass) }
     /// Another number for another file: what was made with it is made again.
     let fingerprint: UInt64
 
-    static let version = 4
+    static let version = 5
     /// Metres anything of a front may be away from its middle.
     private static let reach = 280.0
 
@@ -156,7 +158,7 @@ nonisolated struct TunnelFile: Sendable {
         let turn = c.next(n[0]), top = c.next(n[0]), left = c.next(n[0]), leftUp = c.next(n[0]), right = c.next(n[0]), rightUp = c.next(n[0]), fill = c.next(n[0]), parts = c.next(n[0])
         let wingAt = c.next(n[1] * 4, folded: true), wingUp = c.next(n[1] * 2, folded: true)
         let kind = c.next(n[2]), wide = c.next(n[2]), high = c.next(n[2]), deep = c.next(n[2]), earth = c.next(n[2]), many = c.next(n[2]), before = c.next(n[2] * 2, folded: true), beforeUp = c.next(n[2], folded: true)
-        let beside = c.next(n[3], folded: true), way = c.next(n[4] * 2, folded: true), wayUp = c.next(n[4], folded: true)
+        let beside = c.next(n[3], folded: true), way = c.next(n[4] * 2, folded: true), wayUp = c.next(n[4], folded: true), wayLow = c.next(n[4])
         let roof = Roofs(lon: c.next(n[5], folded: true), lat: c.next(n[5], folded: true), sea: c.next(n[5], folded: true), kind: c.next(n[5]), high: c.next(n[5]), many: c.next(n[5]), ways: c.next(n[7], folded: true),
                          at: c.next(n[6] * 4, folded: true), floor: c.next(n[6], folded: true), way: c.next(n[6]), up: c.next(n[6] * 2))
         let through = c.next(n[8]), throughAt = c.next(n[9] * 2, folded: true), throughUp = c.next(n[9], folded: true), over = c.next(n[10]), overAt = c.next(n[11] * 2, folded: true)
@@ -172,7 +174,7 @@ nonisolated struct TunnelFile: Sendable {
             guard isNear(w.from), isNear(w.to), simd_distance(SIMD2(w.from.x, w.from.y), SIMD2(w.to.x, w.to.y)) > 0.1 else { return false }
             wings.append(w)
         }
-        points.reserveCapacity(n[4])
+        points.reserveCapacity(n[4]); lower.reserveCapacity(n[4])
         var (track, point) = (0, 0)
         for i in 0..<n[2] {
             let t = many[i] & 7, k = many[i] >> 3
@@ -184,8 +186,9 @@ nonisolated struct TunnelFile: Sendable {
                 guard j == point || simd_length(flat) > 0.02 && simd_dot(flat, was) >= 0 else { return false }
                 was = j == point ? .zero : flat
                 at += step
-                guard isNear(at) else { return false }
+                guard isNear(at), high[i] - wayLow[j] >= 130 else { return false }
                 points.append(at)
+                lower.append(metres(wayLow[j]))
             }
             let h = Hole(way: w, isArch: kind[i] & 8 != 0, isThrough: kind[i] & 16 != 0, meetsBridge: kind[i] & 32 != 0, isFurtherIn: kind[i] & 64 != 0, isUnderpass: kind[i] & 128 != 0, wide: metres(wide[i]), high: metres(high[i]), deep: Double(deep[i]) / 10, earth: Double(earth[i]) / 10,
                          before: SIMD3(metres(before[i * 2]), metres(before[i * 2 + 1]), metres(beforeUp[i])), tracks: track..<track + t, line: point..<point + k)

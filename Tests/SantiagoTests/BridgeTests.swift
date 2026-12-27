@@ -87,10 +87,13 @@ struct BridgeTests {
         let road = Self.layer(m, .laid).filter { $0.v.tone == 3 + BridgeMesh.laid }
         for e in [-1.0, 1] {
             let there = road.filter { $0.p.x * e > 0 }.map { (s: $0.p.x * e - 60, share: Double($0.v.high) / 100, off: $0.p.z - land(SIMD2($0.p.x, $0.p.y))) }.sorted { $0.s < $1.s }
-            #expect(abs(there.first!.s) < 0.1 && there.first!.share == 1 && there.last!.s > 7 && there.last!.share == 0)
+            // (it begins on the deck's own end, a finger above that: side by side each would be rounded for itself, and the end's wall would show between them as a line across the road)
+            let deck = Self.layer(m, .solid).filter { $0.v.tone == 3 && $0.v.nz > 120 && $0.p.x * e > 59 }, end = deck.map { $0.p.x * e }.max()!, high = deck.map(\.p.z).max()!
+            #expect(there.first!.s < end - 60 - 0.2 && there.first!.s > -0.4 && there.first!.share == 1 && there.last!.s > 7 && there.last!.share == 0)
+            #expect(road.filter { $0.p.x * e > 0 && $0.p.x * e < 60.1 }.allSatisfy { $0.p.z > high - 0.021 && $0.p.z < high + 0.05 })
             #expect(zip(there, there.dropFirst()).allSatisfy { $0.share >= $1.share } && there.allSatisfy { $0.off > 0 })
-            // (the land rises here: the end is as high as the land 3 m behind it, and on that the road lies from there on)
-            #expect(there.allSatisfy { $0.off < ($0.s < 2.9 ? 0.4 : 0.15) }, "\(there)")
+            // (the land rises here: the end is as high as the land 3 m behind it, and on that the road lies from there on. Before the end it is on the deck)
+            #expect(there.allSatisfy { $0.s < -0.1 || $0.off < ($0.s < 2.9 ? 0.4 : 0.15) }, "\(there)")
         }
         // As wide as the ground's picture has it, there, and as measured on the bridge.
         var p = Self.across
