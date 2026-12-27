@@ -262,7 +262,11 @@ function trackOnce() {
   const off = ((poor ? offCount >= 3 && fixAt - (offAt ?? fixAt) >= OFF_POOR_MS : offCount >= 2) || (wasOff && offCount > 0)) && !hold;
   const lastOn = s.d <= tol || onPlat ? { i: s.i, kmIn: s.kmIn } : was?.lastOn;
   tracking.track = { ...s, v: tracking.geoVersion, offCount, offAt: offAt ?? (wasOff ? was!.offAt : undefined), backCount, off, onRoute, lastOn };
-  if (off) return void (fresh && seenFrom(lastOn?.i ?? 0, now));
+  const sure = rawAcc <= OFF_ACC;
+  if (off) {
+    if (fresh && sure) tracking.offFor = journey.steps;
+    return void (fresh && seenFrom(lastOn?.i ?? 0, now));
+  }
   if (fresh && here.type === 'ride') noteRolling(here, s.kmIn);
   if (fresh) gotAndSeen(s, now, s.d <= tol || onPlat);
   const dest = destMarker._map && destMarker.getLngLat().toArray(), pastRides = journey.steps.slice(s.i).every((st) => st.type !== 'ride');
@@ -275,6 +279,7 @@ function trackOnce() {
     if (there) tracking.arrivedAt = journey.steps;
   }
   tracking.track.missed = tracking.track.arrived ? null : missedRide(tracking.track, now);
+  if (sure && (fresh || tracking.track.missed)) tracking.offFor = tracking.track.missed ? journey.steps : null;
   if (!tracking.track.missed && tracking.track.i !== tracking.autoStep) {
     tracking.autoStep = tracking.track.i;
     if (now - tracking.userPickedAt > 20000 && !journey.list) goToStep(tracking.track.i, true);
@@ -297,9 +302,10 @@ export function journeyProgress(): TripPlace | null {
   return t ? (p === t ? p : { ...t, ...p }) : journey.steps.length ? timeProgress() : null;
 }
 export interface Aboard { leg: RideLeg; last: StopCall; lastSeq: number; nextSeq: number }
-/** The vehicle you are on, and the stops around you: by GPS, or without any good enough (a tunnel) by the live times of the trip you follow. */
+/** The vehicle you are on, and the stops around you: by GPS, or without any good enough (a tunnel) by the live times of the trip you follow, but not by a
+ *  coarse position after a good one had you off the way or your ride gone without you. */
 export function aboardNow(now = nowMs()): Aboard | null {
-  const t = activeTrack(), blind = !gpsOn() || ((takenFix()?.acc ?? 0) > OFF_ACC && !notOnItYet());
+  const t = activeTrack(), blind = !gpsOn() || ((takenFix()?.acc ?? 0) > OFF_ACC && !notOnItYet() && tracking.offFor !== journey.steps);
   const p = t || (blind && document.body.classList.contains('following')) ? journeyProgress() : null, st = p && journey.steps[p.i];
   if (st?.type !== 'ride' || gotAt(st) != null || t?.missed || t?.arrived) return null;
   if (t ? !st.s.legs[0].onboard && !movedOff(st, t.kmIn) : now >= st.t1!) return null;
