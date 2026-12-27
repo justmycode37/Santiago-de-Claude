@@ -1,3 +1,5 @@
 86b5bf1dbacf8c14d86aec8687a8580043c6a458 Search only, never to be merged: houses on land that stays coarse, green and red, and the count anew (06:56:10)
 07:01:40 tests: MEMORY at most 74 MB, with aBuildingsNumber(),aCoveredBridgeDoesNotReachDownIntoTheRiver(),aDamagedFileDoesNoHarm(_:),aFadeIsFinishedBeforeTheNext(),aFootprintHasItsShape(),aLevelStaysAtItsBorder(),aRangeBeyondAllNumbersIsOne(),aRingOfNodesIsRefused(),aRoofWithoutWallsStaysUpAndASiloStands(),aSetOnAnotherServerIsNotAskedFor(),aSetThatCannotBeIsNotTaken(),aTileBecomesBuildings(),aTileWithCornersFar
 1
+07:04:15 without the cure: ✘ Test run with 1 test in 1 suite failed after 0.275 seconds with 5 issues. MEMORY at most 1 MB, with  FAILED (1), all of it: /var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T//santiago-logic-6452a517/test.log 
+1
