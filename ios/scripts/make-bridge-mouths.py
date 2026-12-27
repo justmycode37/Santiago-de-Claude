@@ -6,7 +6,7 @@ swissBUILDINGS3D has a covered bridge ("Bruecke gedeckt") as a closed box: its r
   - it is as wide as the way (the room between the walls, where `bridges.bin` has the piece), at most the wall less 0.3 m to each side;
   - its top is the usual clear height of such a way (that is not measured: `usual` in the table this prints), or 0.4 m under the wall's own top where that is lower. A gable is followed where the wall under it is too low for a level top;
   - where the way runs straight on to an opening at the other end the distance to that is written, too: one sees through.
-Left out: houses a landmark stands for, what goes on in a tunnel or lies at a tunnel's front (`tunnels.bin`), ways along a wall, and what `CLOSED` says.
+The same for the few ordinary houses in `ALSO`. Left out: houses a landmark stands for, what goes on in a tunnel or lies at a tunnel's front (`tunnels.bin`), ways along a wall, and what `CLOSED` says.
 
 Usage: python ios/scripts/make-bridge-mouths.py [cache folder] [--table file]      (with the Python of `landmarks/`; a minute, or some more when the houses have to be fetched)
 """
@@ -35,12 +35,34 @@ WIDE = {"1m Weg": 1.2, "2m Weg": 2.0, "1m Wegfragment": 1.2, "2m Wegfragment": 2
 CLEAR = {"path": 2.6, "road": 4.2, "motorway": 4.8, "rail": 5.2}
 # Bridges, by the first eight digits of their house, whose end is closed today, and why.
 CLOSED = {}
+# Ordinary houses that a way on one of our decks goes into, and where (latitude, longitude). Found by a count of what stands on our decks, in 16 cities and in a sample of the rest; the others of it have no wall across the way.
+ALSO = {
+    "CBFAB08D": (46.94846, 7.45700),   # Bern: the roof over stairs from the street down to the gardens
+    "A68A6228": (46.94593, 7.44220),   # Bern: the upper station of the Marzilibahn
+    "6510AB29": (46.52015, 6.63135),   # Lausanne: a lane through a house beside the Grand Pont
+}
 
 
 def usual(kind):
     if "Weg" in kind: return CLEAR["path"]
     if "spur" in kind: return CLEAR["rail"]
     return CLEAR["motorway"] if kind in ("Autobahn", "Autostrasse") else CLEAR["road"]
+
+
+def tile(url):
+    """The houses of a tile: (id, whether it is a covered bridge, triangles in Earth-centred metres)."""
+    for again in range(5):
+        try: parts, batch = fetch.b3dm(fetch.get(url)); break
+        except urllib.error.HTTPError as e:
+            if e.code in (403, 404): return []
+            if again == 4: raise
+        time.sleep(2 ** again)
+    out = []
+    for p, t, b in parts:
+        of = b[t[:, 0]]
+        kind = batch.get("OBJEKTART", [])
+        out += [(str(batch["gml:id"][i]), str(kind[i]) in COVERED, p[t[of == i]]) for i in np.unique(of) if i < len(kind)]
+    return out
 
 
 def houses(cache, lines):
@@ -64,28 +86,28 @@ def houses(cache, lines):
             if sum(inside(q, a[:2], a[2] + 1.0) for a in at) >= 6: return True
         return False
 
-    def one(url):
-        for again in range(5):
-            try: parts, batch = fetch.b3dm(fetch.get(url)); break
-            except urllib.error.HTTPError as e:
-                if e.code in (403, 404): return []
-                if again == 4: raise
-            time.sleep(2 ** again)
-        out = []
-        for p, t, b in parts:
-            of = b[t[:, 0]]
-            kind = batch.get("OBJEKTART", [])
-            out += [(str(batch["gml:id"][i]), str(kind[i]) in COVERED, p[t[of == i]]) for i in np.unique(of) if i < len(kind)]
-        return out
-
     def make():
         found = collections.defaultdict(list)
         with ThreadPoolExecutor(6) as pool:
-            for some in pool.map(one, tiles):
+            for some in pool.map(tile, tiles):
                 for i, is_one, t in some: found[i, is_one].append(t)
         found = {k: np.concatenate(t) for k, t in found.items()}
         return {i: t for (i, is_one), t in found.items() if is_one or holds(t)}
     return bridge_sources.kept(pathlib.Path(cache) / "covered-houses.pickle", (tiles, inspect.getsource(houses)), make)
+
+
+def also(cache):
+    """The houses of `ALSO`, as `houses` has them."""
+    def make():
+        urls = {f"{base}{level}/{int((lon - w) / (e - w) * 2 ** level) + i}/{int((lat - s) / (n - s) * 2 ** level) + j}.b3dm" for _, base, (w, s, e, n, *_), level in fetch.datasets() for lat, lon in np.radians(list(ALSO.values())) for i in (-1, 0, 1) for j in (-1, 0, 1)}
+        found = collections.defaultdict(list)
+        with ThreadPoolExecutor(6) as pool:
+            for some in pool.map(tile, sorted(urls)):
+                for i, _, t in some:
+                    if i.replace("{", "")[3:11] in ALSO: found[i].append(t)
+        assert len(found) == len(ALSO), ALSO.keys() - {i.replace("{", "")[3:11] for i in found}
+        return {i: np.concatenate(t) for i, t in found.items()}
+    return bridge_sources.kept(pathlib.Path(cache) / "houses-with-ways.pickle", (ALSO, inspect.getsource(also)), make)
 
 
 def union(spans, gap=0.05):
@@ -181,7 +203,7 @@ def main():
     for name in ("road", "rail"):
         l = swiss_lines.Lines(ask.cache, name); first = np.r_[0, np.cumsum(l.t["counts"])]; ways.append((l.points, first, l.word("OBJEKTART").astype(str), l.word("KUNSTBAUTE").astype(str), l.t["id"]))
     covered = [p[f[i]:f[i + 1]] for p, f, _, built, _ in ways for i in np.flatnonzero(built == "Gedeckte Bruecke")]
-    all_ = houses(ask.cache, covered)
+    all_ = houses(ask.cache, covered) | also(ask.cache)
     marks = {i[3:11] for l in json.loads(MARKS.read_text())["landmarks"] for i in l.get("replaces", [])}
     pieces = bridge_file.read((DATA / "bridges.bin").read_bytes()); width = {int(i): float(w) for i, w in zip(pieces["id"], pieces["width"])}
     of = np.repeat(np.arange(len(pieces["first"]) - 1), np.diff(pieces["first"])); near = pieces["line"]
@@ -289,7 +311,7 @@ def main():
     lines = [f'{r["lon"]:.7f} {r["lat"]:.7f} {r["floor"]:.2f} {r["turn"]:.1f} {r["wide"]:.2f} ' + (f'{r["left"]:.2f}' if r["left"] == r["peak"] == r["right"] else f'{r["left"]:.2f},{r["peak"]:.2f},{r["right"]:.2f},{r["apex"]:.2f}') + f' {r["through"]:.0f} {r["house"]}' for r in rows]
     OUT.write_text("\n".join(lines) + "\n")
     if ask.table: pathlib.Path(ask.table).write_text(json.dumps(rows, default=float))
-    print(f"{len(all_)} covered bridges; {len(rows)} openings at {len({r['house'] for r in rows})} of them, {OUT.stat().st_size} bytes; one sees through {sum(r['through'] > 0 for r in rows)}; "
+    print(f"{len(all_)} covered bridges and others; {len(rows)} openings at {len({r['house'] for r in rows})} of them, {OUT.stat().st_size} bytes; one sees through {sum(r['through'] > 0 for r in rows)}; "
           f"with a usual height {sum(r['usual'] for r in rows)}, up to a gable {sum(r['left'] != r['peak'] or r['right'] != r['peak'] for r in rows)}")
     print("left out:", dict(collections.Counter(w.split(":")[0] for w, *_ in left)))
     if ask.table: pathlib.Path(ask.table).with_suffix(".left.json").write_text(json.dumps(left))
