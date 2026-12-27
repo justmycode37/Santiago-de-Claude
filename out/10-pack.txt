@@ -59,3 +59,24 @@
     |                 `- warning: immutable value 'piece' was never used; consider replacing with '_' or removing it [#no-usage]
 494 |             let a = SIMD2<Double>(l.sides[n.from]), s = (a + (SIMD2<Double>(l.sides[min(n.from + 1, l.sides.count - 1)]) - a) * n.part) / 100
 495 |             guard n.away <= max(s.x, s.y) + room else { continue }
+macro expansion @TaskLocal:3:9: warning: main actor-isolated static property '$fetchLimit' can not be referenced from a nonisolated context
+`- /Users/runner/work/Santiago-de-Claude/Santiago-de-Claude/ios/Santiago/World/Model/TileFeed.swift:75:68: note: expanded code originates here
+  73 |     nonisolated struct TooLarge: Error {}
+  74 |     /// Per-request unpacked byte ceiling read by `TileFeed.web` (overridden per source/list via `$fetchLimit.withValue`).
+  75 |     @TaskLocal nonisolated static var fetchLimit = TileFeed.largest
+     |     |- note: in expansion of macro 'TaskLocal' on static property 'fetchLimit' here
+     |     `- note: in expansion of macro 'TaskLocal' on static property 'fetchLimit' here
+     +--- macro expansion @TaskLocal -----------------------------------
+     |1 | {
+     |2 |     get {
+     |3 |         $fetchLimit .get()
+     |  |         `- warning: main actor-isolated static property '$fetchLimit' can not be referenced from a nonisolated context
+     |4 |     }
+     |5 | }
+     +------------------------------------------------------------------
+     +--- macro expansion @TaskLocal -----------------------------------
+     |1 | static let $fetchLimit  = TaskLocal(wrappedValue: TileFeed.largest)
+     |  |            `- note: static property declared here
+     +------------------------------------------------------------------
+  76 |     typealias Fetch = @concurrent @Sendable (URL) async throws -> (Data, Int)
+  77 |     /// A tile, or nil for "there is nothing".
