@@ -1146,8 +1146,8 @@ struct TunnelTests {
                 if sheets[key] == nil { sheets[key] = try sheet(index, key, round: CLLocationCoordinate2D(latitude: 46.8004, longitude: 8.2006), was) }
                 let spot = try #require(sheets[key]!.spot(mercator: own.x + x * own.metre, own.y - y * own.metre))
                 asked += 1
-                // (0.8 of 3 thirds is where a wall begins on flat land; and a slope of 45° is one by itself)
-                if spot.wall > 2.2 || simd_length(spot.lean) > 0.6 { walls.append(String(format: "%.1f, %.2f at %.2f, %.2f", spot.wall, simd_length(spot.lean), x, y)) }
+                // (from 0.8 of all three thirds on flat land is a wall. And the way in has its own light: beside it that is the land's, whose slope is evened out over some metres)
+                if spot.wall > 2.2 || abs(x) < 2.6 && simd_length(spot.lean) > LandCut.light + 0.05 { walls.append(String(format: "%.1f, %.2f at %.2f, %.2f", spot.wall, simd_length(spot.lean), x, y)) }
             } }
             #expect(walls.isEmpty && asked > 600, "level \(level): \(walls.count) of \(asked): \(walls.prefix(6))")
         }

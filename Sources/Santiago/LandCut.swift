@@ -24,9 +24,9 @@ nonisolated struct LandCut: Sendable {
     let keeps: Double
     /// What it takes away stays in the tile as a lid over it (`LandMesh.lids`), which is drawn until something else stands there: a gallery, whose roof is the land's own.
     let hasLid: Bool
-    /// The way into a tunnel or through a gallery: what is no higher than that is ground, unless it lies more than `level` metres below.
+    /// The way into a tunnel or through a gallery: what is no higher than that is ground, unless it lies more than `level` metres below. It has its own light, but where that is steeper than `light`: with another one a lighter strip would begin at the cut's edge.
     var isWay: Bool { most != nil && keeps > 0 }
-    static let level = 1.0
+    static let level = 1.0, light = 0.4
     /// Nothing is cut out: the land before a wall is set right.
     private(set) var foot: Foot?
     private let metre: Double
@@ -189,7 +189,8 @@ nonisolated struct LandCut: Sendable {
     }
 
     /// How the land leans once it is moved, when it leant so before.
-    func lean(_ was: SIMD2<Double>) -> SIMD2<Double> {
+    func lean(_ was: SIMD2<Double>) -> SIMD2<Double> { lean(was, keeps) }
+    func lean(_ was: SIMD2<Double>, _ keeps: Double) -> SIMD2<Double> {
         let long = (1 + simd_length_squared(slope)).squareRoot(), own = SIMD2(-slope.x / long, -slope.y / long), more = was - own, square = simd_length_squared(more), most = keeps * keeps
         let share: Double = square > most ? most / square : 1
         return own + more * share
@@ -473,7 +474,7 @@ private nonisolated struct Cutter {
             let h = c.height(corners[i].height, corner + p * metre)
             guard h != corners[i].height else {
                 // (what lies in a way as it did is as much of that as what was lowered to it. It was the foot of swisstopo's step, a part of a wall, and there the ground's picture is not drawn: a torn pale strip lay across the rails before a mouth)
-                if c.isWay, c.height(.infinity, corner + p * metre) - h < LandCut.level { (corners[i].lean, corners[i].wall, corners[i].isChanged) = (c.lean(corners[i].lean), 0, true) }
+                if c.isWay, c.height(.infinity, corner + p * metre) - h < LandCut.level { (corners[i].lean, corners[i].wall, corners[i].isChanged) = (c.lean(corners[i].lean, LandCut.light), 0, true) }
                 return
             }
             (corners[i].height, corners[i].lean, corners[i].wall, corners[i].isChanged, corners[i].isMoved) = (h, c.lean(corners[i].lean), 0, true, true)
