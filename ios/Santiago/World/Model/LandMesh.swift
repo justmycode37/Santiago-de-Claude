@@ -635,6 +635,8 @@ nonisolated extension LandSheet {
             while i < points {
                 let q = p[i], x = q.x & 0x7fff, u = bx + Double(x) * ax, w = by + Double(q.y) * ay
                 var v = LandVertex(x: q.x, y: q.y, h: q.h, lean: q.lean, step: 0, leanAbove: q.lean)
+                let isQuay = next < quays.count && quays[next] == i
+                if isQuay { next += 1 }
                 if q.x >= LandMesh.hang { isBehind = true } else if isBehind {
                     // Of the skirt over a tube the lower end, which comes right after the upper one, stays at the tube's ceiling. A lid goes to the lid of the coarser tile, or to its land where that has none. (Neither says how well the two tiles fit.)
                     let isEnd = i < lidPoint && p[i - 1].x == q.x && p[i - 1].y == q.y
@@ -651,13 +653,8 @@ nonisolated extension LandSheet {
                     v.step = Float16(step)
                     // (between three points: beside them it goes on without end)
                     let to = sure(s, q, u, w)
-                    var isSame = false
-                    if next < quays.count, quays[next] == i {
-                        // (where the coarser tile has the same quay up to a hand beside this one, its face stays as light as it is, and the land at its edge, too: in the blend a quay had pale spots, and dark ones behind them)
-                        let isSteep = to.lean.x * to.lean.x + to.lean.y * to.lean.y > 0.25
-                        isSame = q.wall == 2 ? !isSteep && away <= 0.3 : isSteep && to.wall > 1
-                        next += 1
-                    }
+                    // (where the coarser tile has the same quay up to a hand beside this one, its face stays as light as it is, and the land at its edge, too: in the blend a quay had pale spots, and dark ones behind them)
+                    let isSteep = to.lean.x * to.lean.x + to.lean.y * to.lean.y > 0.25, isSame = isQuay && (q.wall == 2 ? !isSteep && away <= 0.3 : isSteep && to.wall > 1)
                     if !isSame { v.leanAbove = Self.lean(to) }
                     if away > steps.most { steps.most = away }
                     if x == 0 || x == 32767 || q.y == 0 || q.y == 32767, away > steps.edge { steps.edge = away }
