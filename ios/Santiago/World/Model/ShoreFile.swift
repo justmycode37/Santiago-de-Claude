@@ -5,14 +5,19 @@ import simd
 /// The quays of Switzerland, in the app (`ios/scripts/make-shores.py` makes the file from swisstopo's vector map and its land, `shore_file.py` tells what is in it): where the water that is painted on the land ends at a wall.
 /// The land's mesh knows a quay only as a row of teeth, up to some metres before or behind the painted edge. Banks, steps and landing places are not in it: that land stays as it is.
 nonisolated struct ShoreFile: Sendable {
-    /// A place on the painted edge.
+    /// A place on the painted edge, 16 bytes: there are some hundred thousand of them.
     struct Point: BitwiseCopyable, Sendable {
         /// Quarters of a millionth of a degree, east and north.
         var at: SIMD2<Int32>
-        /// Metres above the sea of the water; and from there up to the land behind the wall.
-        var level: Float, high: Float
+        /// Metres above the sea of the water.
+        var level: Float
+        /// As in the file: 5 cm, quarters and halves of a metre.
+        fileprivate var up: UInt16 = 0, behind: UInt8 = 0, before: UInt8 = 0
+        /// Metres from there up to the land behind the wall.
+        var high: Float { Float(up) / 20 }
         /// Metres up to which the land behind the edge is put right, and the water before it.
-        var land: Float, water: Float
+        var land: Float { Float(behind) / 4 }
+        var water: Float { Float(before) / 2 }
     }
     /// The land is on its right.
     struct Wall: Sendable {
@@ -69,7 +74,7 @@ nonisolated struct ShoreFile: Sendable {
         walls.reserveCapacity(n)
         column(n) { _, v in walls.append(Wall(points: from..<from + v >> 1, isClosed: v & 1 != 0)); from += v >> 1 }
         guard isWhole, from == m, walls.allSatisfy({ $0.points.count > 1 }) else { return false }
-        points = [Point](repeating: Point(at: .zero, level: 0, high: 0, land: 0, water: 0), count: m)
+        points = [Point](repeating: Point(at: .zero, level: 0), count: m)
         func steps(_ body: (Int, Int) -> Bool) {
             var last = 0
             column(m) { i, v in
@@ -81,9 +86,9 @@ nonisolated struct ShoreFile: Sendable {
         steps { i, v in guard (23_000_000...43_000_000).contains(v) else { return false }; points[i].at.x = Int32(v); return true }
         steps { i, v in guard (182_000_000...192_000_000).contains(v) else { return false }; points[i].at.y = Int32(v); return true }
         steps { i, v in points[i].level = Float(v) / 20; return (2000...94_000).contains(v) }
-        steps { i, v in points[i].high = Float(v) / 20; return (4...600).contains(v) }
-        steps { i, v in points[i].land = Float(v) / 4; return (1...24).contains(v) }
-        steps { i, v in points[i].water = Float(v) / 2; return (1...16).contains(v) }
+        steps { i, v in guard (4...600).contains(v) else { return false }; points[i].up = UInt16(v); return true }
+        steps { i, v in guard (1...24).contains(v) else { return false }; points[i].behind = UInt8(v); return true }
+        steps { i, v in guard (1...16).contains(v) else { return false }; points[i].before = UInt8(v); return true }
         guard isWhole, at == all.count else { return false }
         return walls.allSatisfy { w in w.points.dropLast().allSatisfy { points[$0].at != points[$0 + 1].at } }
     }
