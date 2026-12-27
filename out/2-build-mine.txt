@@ -1,1 +1,7 @@
 2726 texts, 0 to put right
+    |                                      `- error: value of type 'BuildingCell' has no member 'set'
+    |             `- error: the compiler is unable to type-check this expression in reasonable time; try breaking up the expression into distinct sub-expressions
+/private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/santiago-logic-6452a517/Tests/SantiagoTests/SeenTests.swift:116:38: error: value of type 'BuildingCell' has no member 'set'
+/private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/santiago-logic-6452a517/Tests/SantiagoTests/SeenTests.swift:34:13: error: the compiler is unable to type-check this expression in reasonable time; try breaking up the expression into distinct sub-expressions
+error: fatalError
+FAILED (1), all of it: /var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T//santiago-logic-6452a517/test.log

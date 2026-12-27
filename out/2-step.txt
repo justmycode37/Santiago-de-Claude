@@ -1,1 +1,7 @@
 95c78ebf9330098155eb0a4d582d331913f7b362 Search only, never to be merged: what each view shows, counted (05:54:23)
+05:55:18 mine:  
+    |                                      `- error: value of type 'BuildingCell' has no member 'set'
+    |             `- error: the compiler is unable to type-check this expression in reasonable time; try breaking up the expression into distinct sub-expressions
+/private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/santiago-logic-6452a517/Tests/SantiagoTests/SeenTests.swift:116:38: error: value of type 'BuildingCell' has no member 'set'
+/private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/santiago-logic-6452a517/Tests/SantiagoTests/SeenTests.swift:34:13: error: the compiler is unable to type-check this expression in reasonable time; try breaking up the expression into distinct sub-expressions
+error: fatalError
