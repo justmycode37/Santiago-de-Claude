@@ -351,7 +351,7 @@ def at(f, s, t, above=False):
 def edge(f):
     """Where the land steps up over what goes in, as a line: metres along the way in at the middle, and more for each metre to the right; and how far beside the survey's line the opening lies. None: it does not."""
     S, T, g = f["S"], f["T"], f["land"]
-    high, best = 0.55 * f["high"], None
+    high, best = 0.55 * f.get("known", f["high"]), None
     h = np.where(np.isnan(g), -99.0, g)
     low = np.min([h[k:len(S) - 5 + k] for k in range(5)], 0)
     # (over it, and not only a wall beside it: for the next four metres, too)
@@ -468,7 +468,14 @@ def wing(f, side):
     half, b = f["half"], math.tan(f["turn"])
     j = np.arange(0, 4.6, 0.5)
     s0 = f["a"] + side * (half + 0.3) * b
-    s = s0 - np.arange(0.5, 21, 2.0)
+    # (no further than the way in itself: where that ends at another, across it, the bank on the other side is no wall beside it)
+    far, d = np.arange(0.5, 22.5, 0.25), np.arange(0.5, 21, 2.0)
+    over = np.nan_to_num(np.percentile(at(f, s0 - far[:, None], f["shift"] + np.linspace(-half + 0.3, half - 0.3, 9)), 30, axis=1)) - f["lift"]
+    shut = [k for k in range(int(np.argmax(over < 0.9)) + 1, len(far) - 8) if over[k:k + 8].min() > 1.5] if (over < 0.9).any() else []
+    # (a bank is steep: up a way that climbs out the wall goes on)
+    if shut and max(over[k + 4] - over[k] for k in range(max(0, shut[0] - 8), shut[0] + 5)) < 1: shut = []
+    if shut: d = np.append(d[d < far[shut[0]] - 0.8], far[shut[0]] - 0.3)
+    s = s0 - d
     t = side * (half + 0.3 + j)
     h = at(f, s[:, None], f["shift"] + t) - f["lift"]
     bank = (h > 0.9) & (at(f, s[:, None], f["shift"] + t + side) - f["lift"] > 1.5)
@@ -519,6 +526,8 @@ def openings(f):
 
 
 INSIDE = 36.0
+# How long the sill is between two halves of a tube whose ceilings are not as high as each other.
+SILL = 0.25
 
 
 def inwards(f, o):
@@ -594,7 +603,10 @@ def tube(f, o):
     rise = lambda s: step[2] * np.clip(s / half, 0, 1)
     over = np.nan_to_num(at(f, s0 + s[:, None] + v * b, f["shift"] + o["t"] + v) - f["lift"] - rise(s)[:, None] - o["high"], nan=-99)
     thin = over.min(1) < 0.15
-    bare = np.flatnonzero(thin & (np.median(over, 1) < -2) & (s > max(f["fill"], f["deep"]) + 1))
+    bare = thin & (np.median(over, 1) < -2) & (s > max(f["fill"], f["deep"]) + 1)
+    # (a joint between two covers is closed over, `settled`)
+    if m.get("joint"): bare &= [np.median(over[k:k + OPEN_ + 2], 1).max() < -1 for k in range(len(s))]
+    bare = np.flatnonzero(bare)
     long, through = float(s[bare[0]] - 0.7) if len(bare) else INSIDE, False
     # (the other end: both go to the middle)
     rest = run_of(m["way"])[-1] - (s0 - m["s"])
@@ -612,7 +624,7 @@ def tube(f, o):
     d = np.diff(q[:, :2], axis=0)
     run = np.hypot(*d.T)
     d /= np.maximum(1e-9, run)[:, None]
-    bad = np.flatnonzero((run[1:] < 0.3) | ((d[1:] * d[:-1]).sum(1) < 0.4))
+    bad = np.flatnonzero((run[1:] < 0.3) | ((d[1:] * d[:-1]).sum(1) < 0.25))
     if len(bad): q, through = q[:bad[0] + 2], False
     # (nor is one that goes in flatter than some 60° to its front, as `shaped` has that)
     u = (world(f, *f["place"](f["wide"], 0)) - world(f, *f["place"](-f["wide"], 0)))[:2]
@@ -621,18 +633,22 @@ def tube(f, o):
     if run[0] < 0.3 or long < f["deep"] + 0.8 or flat: return None
     # (the ceiling has places of its own along the same line)
     crown = full = ceiling(f, o, long, rise)
+    sill = None
     if through and low is not None:
-        # (in the middle as low as the other half's, which it comes down to on its last metres)
-        last = min(6.0, half / 2)
-        crown = lambda r: full(r) - max(0.0, float(full(half)) - low) * np.clip((np.asarray(r) - half + last) / last, 0, 1)
+        # (in the middle as low as the other half's, which it comes down to on its last metres; but not below what drives through it: then there is a sill between the two, and nothing to look out through)
+        last, end = min(6.0, half / 2), max(low, min(float(full(half)), o["high"], TALL[m["sort"]]))
+        crown = lambda r: full(r) - max(0.0, float(full(half)) - end) * np.clip((np.asarray(r) - half + last) / last, 0, 1)
+        if end > low + 0.05 and long > 2 * SILL: sill = low
     own, at_all = run_of(q), np.linspace(0, long, max(2, int(math.ceil(long / 0.5)) + 1))
     own = np.append(own[own < long - 0.3], long)
     more = simple(np.column_stack([at_all, crown(at_all)]), 0.15)[:, 0]
+    if sill is not None: own = np.sort(np.append(own[np.abs(own - long + SILL) > 0.1], long - SILL))
     r = np.sort(np.concatenate([own, more[np.abs(more[:, None] - own).min(1) > 0.3]]))
-    q = steady(np.column_stack([along(q, r), crown(r)]), np.isin(r, own), f, o)
+    q = steady(np.column_stack([along(q, r), np.where((r == long) & (sill is not None), sill or 0.0, crown(r))]), np.isin(r, own), f, o)
     q, high = q[:, :3], q[:, 3]
     o["alone"] = full(run_of(q))
-    thin = s[(over.min(1) + o["high"] - np.interp(s, run_of(q), high) < 0.15) & (s < long + 1)]
+    # (over an underpass sooner: there the land is thin on purpose, `cleared`)
+    thin = s[(over.min(1) + o["high"] - np.interp(s, run_of(q), high) < (0.35 if "clear" in f else 0.15)) & (s < long + 1)]
     return q, high, through, at_, float(min(long, thin[-1] + 0.6)) if len(thin) and f["deep"] <= 1.05 else 0.0
 
 
@@ -695,6 +711,33 @@ def climb(way):
     return float(np.max(np.abs(np.interp(a + 6, s, way[:, 2]) - np.interp(a, s, way[:, 2])) / np.minimum(6, np.maximum(1, s[-1] - a))))
 
 
+def roof(f, s, t, lift):
+    """How high the land lies over an underpass so many metres from its mouth on, metres over its way. (Where there is a joint in what covers it, beside that.)"""
+    h = at(f, s[:, None], t + np.linspace(-1.5, 1.5, 4)) - lift
+    covered = np.nanmedian(h, 1) >= 2.4 if any(m.get("joint") for m in f["mouths"]) else np.zeros(0, bool)
+    return float(np.nanmedian(h[covered] if covered.any() else h))
+
+
+def cleared(some):
+    """How high these underpasses are, once it is known where their fronts stand: that may be some metres further in than the survey's mouth, and what lies over the open way before them says nothing. What is over them is some 0.8 m thick, and thinner where
+    what drives through needs that (`TALL`), but never less than 0.6 m: a tube is drawn 0.7 m nearer than it is (`TunnelShader`), and with less land over it the edge of its ceiling showed through that as a dark line."""
+    pair(some)
+    more = []
+    for f in some:
+        long = min(run_of(m["way"])[-1] - f["a"] - m.get("other", 0) for m in f["mouths"])
+        s = f["a"] + np.arange(2, max(3.5, min(12, long - 2)), 1)
+        over = roof(f, s, f["shift"], f["lift"])
+        high = min(max(HIGH[m["sort"]] for m in f["mouths"]), max(over - 0.8, min(max(TALL[m["sort"]] for m in f["mouths"]), over - 0.6)))
+        kept = {k: f[k] for k in ("clear", "a", "turn", "shift", "lift", "z0", "place", "wide", "rock", "deep", "top", "fill", "ends", "wings", "rough", "high")}
+        if not abs(high - f["clear"]) > 0.05 or high < 2.4: continue
+        # (the front stands where it did)
+        f["known"], f["clear"] = f["high"], high
+        if fit(f) == "fits" and f["deep"] <= kept["deep"]: more.append(high - kept["clear"])
+        else: f.update(kept); del f["known"]
+    more = np.array(more or [0.0])
+    print(f"  underpasses higher than from the survey's mouth on: {(more > 0).sum()}, by {np.median(more[more > 0]) if (more > 0).any() else 0:.2f} m; lower: {(more < 0).sum()}, by {-np.median(more[more < 0]) if (more < 0).any() else 0:.2f} m", flush=True)
+
+
 def underpasses(net, cache):
     """The same for underpasses, where the land lies over the lower way as if it were a tunnel: both mouths, or none. They are as high as what is over them lets them be."""
     m = [x for x in net.mouths() if x["sort"] != PATH and x["built"] == "Unterfuehrung"]
@@ -706,11 +749,13 @@ def underpasses(net, cache):
     words = []
     for f in some:
         s = np.arange(2, max(3.5, min(12, run_of(f["mouths"][0]["way"])[-1] - 2)), 1)
-        over = float(np.nanmedian(at(f, s[:, None], np.linspace(-1.5, 1.5, 4))))
+        over = roof(f, s, 0, 0)
         f["clear"] = min(max(HIGH[x["sort"]] for x in f["mouths"]), over - 0.8)
         words.append("open" if over < 1.5 else "too low" if f["clear"] < 2.4 else "too steep" if max(climb(x["way"]) for x in f["mouths"]) > 0.24 else fit(f))
+    cleared([f for f, w in zip(some, words) if w == "fits"])
+    for i, f in enumerate(some):
         # (a tube that stands before its slope is a tunnel's; here the step is another one's, as that of a ramp)
-        if words[-1] == "fits" and (abs(f["turn"]) > math.radians(60) or f["deep"] > 1.05): words[-1] = "too askew" if f["deep"] <= 1.05 else "before the step"
+        if words[i] == "fits" and (abs(f["turn"]) > math.radians(60) or f["deep"] > 1.05): words[i] = "too askew" if f["deep"] <= 1.05 else "before the step"
     def leads(g):
         """How straight its flattest hole goes in (the cosine): one that lies askew needs more wall than there is."""
         d, u = np.array([h["path"][1][:2] - h["path"][0][:2] for h in g["holes"]]), g["u"][:2] / math.hypot(*g["u"][:2])
@@ -729,14 +774,26 @@ def underpasses(net, cache):
     return out
 
 
+# Metres from cover to cover that are left open in the land, which rounds both edges off; in the survey one less. With less the two fronts would stand up to 3 m in front of each other: that is a joint, and is closed over.
+OPEN_ = 5
+
+
 def settled(some):
     """Underpasses of which the land shows another cover than the survey: one with an open piece on the way, as between a road's bridge and a railway's or at a station's ramp, is two, one after the other; two with a gap between them that is closed in the land are one;
     and what lies across the way before a mouth, with the way open on both sides of it, is another one (a railway's bridge, which the survey does not call an underpass of the road). The fronts at which nothing changes, and the others."""
     place = lambda p: tuple(np.round(p[:2], 1))
     all_ = [(f, m) for f in some for m in f["mouths"]]
+    home = {id(m): f for f, m in all_}
     known, new, touched, gone, count = {place(m["p"]): m for _, m in all_}, [], set(), set(), collections.defaultdict(list)
     over = lambda f, m, s: np.nan_to_num(np.nanmedian(at(f, m["s"] + s[:, None], m["t"] + np.linspace(-1.5, 1.5, 5)), 1), nan=1.5)
     where = lambda p: "%.5f,%.5f" % degrees(*p[:2])[::-1]
+
+    def sound(m):
+        """Whether the land has a cover behind a mouth, as high as an underpass needs."""
+        if m is None: return False
+        h = at(home[id(m)], np.arange(2, max(3.5, min(12, run_of(m["way"])[-1] - 2)), 1)[:, None], np.linspace(-1.5, 1.5, 4))
+        covered = np.nanmedian(h, 1) >= 2.4
+        return covered.any() and np.nanmedian(h[covered]) >= 3.2
 
     def cut(q, a, b):
         """A line from so many metres on to so many."""
@@ -744,16 +801,25 @@ def settled(some):
         return np.concatenate([along(q, a)[None], q[(r > a + 0.05) & (r < b - 0.05)], along(q, b)[None]])
     for f, m in all_:
         next_, other = known.get(place(m["before"][-1])), known.get(place(m["way"][-1]))
-        if m["free"] >= BEFORE or next_ is m or other is None or m["end"] != "open" or {id(m), id(next_), id(other)} & touched or over(f, m, -np.arange(0.5, m["free"], 0.5)).min() < 2.4: continue
+        if m["free"] >= BEFORE or next_ is m or other is None or m["end"] != "open" or {id(m), id(next_), id(other)} & touched: continue
+        last = None if next_ is None else known.get(place(next_["way"][-1]))
+        # (in the land it may be open for longer than in the survey)
+        s = np.arange(-min(BEFORE - 1, m["free"] + 8), 8, 0.5)
+        up, k = over(f, m, s), int(np.abs(s + m["free"] / 2).argmin())
+        low = np.flatnonzero(up >= 2.4)
+        gap = 0 if up[k] >= 2.4 else (low[low > k].min(initial=len(s)) - low[low < k].max(initial=-1)) / 2 - 0.5
+        if m["free"] >= OPEN_ - 1 and over(f, m, -np.arange(0.5, m["free"], 0.5)).min() < 2.4: continue
+        # (over a joint only where there is a cover at both ends: one of the two may be none in the land, and the other stays what it is)
+        if m["free"] < OPEN_ - 1 and gap > 0 and (gap >= OPEN_ or not (sound(other) and sound(last))): continue
         whole = np.concatenate([m["way"][::-1], m["before"][1:]])
+        other["joint"] = gap > 0
         if next_ is None:
             # (what goes on behind the gap is no underpass: a tunnel)
             other["way"], other["end"] = whole, "far"
         else:
-            last = known.get(place(next_["way"][-1]))
             if last is None or next_["end"] != "open" or id(last) in touched: continue
             whole = np.concatenate([whole, next_["way"][1:]])
-            other["way"], last["way"] = whole, whole[::-1]
+            other["way"], last["way"], last["joint"] = whole, whole[::-1], gap > 0
             touched |= {id(next_), id(last)}
             gone.add(id(next_))
         touched |= {id(m), id(other)}
@@ -769,7 +835,10 @@ def settled(some):
             a = first(up >= 2.4, 0)
             b = None if a is None else first(up < 1.2, a)
             c = None if b is None else first(up >= 2.4, b)
-            if c is not None and c - b >= 2:
+            if c is not None and 2 <= c - b < OPEN_ and sound(m) and sound(other):
+                m["joint"] = other["joint"] = True
+                count["a joint in one"].append(where(along(m["way"], s[b])))
+            elif c is not None and c - b >= 2:
                 (p, q), way = (s[b] - 0.5, s[c] - 0.5), m["way"]
                 here, open_, there = cut(way, 0, p), cut(way, p, q), cut(way, q, long)
                 middle = dict(free=float(q - p), bridge=False, strip=False)
