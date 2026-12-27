@@ -64,22 +64,22 @@ if CommandLine.arguments[1] == "spotkeys" || CommandLine.arguments[1] == "spots"
 if CommandLine.arguments[1].hasPrefix("paint") {
     let level = Int(CommandLine.arguments[4])!
     func at(_ p: SIMD2<Double>) -> TileKey { let lat = atan(sinh(.pi * (1 - 2 * p.y))) * 180 / .pi; return LandGrid.key(level, CLLocationCoordinate2D(latitude: lat, longitude: p.x * 360 - 180)) }
-    struct Ask { let front: Int, kind: Int, way: Int, at: SIMD2<Double> }
+    struct Ask { let front: Int, kind: Int, way: Int, at: SIMD2<Double>, floor: Double }
     var asks: [Ask] = []
     for n in mine {
         let f = file.fronts[n], own = LocalFrame(f.place), mouths = file.holes[f.holes].compactMap { TunnelMouth(file, f, $0) }
-        func add(_ kind: Int, _ way: Int, _ p: SIMD2<Double>) { asks.append(Ask(front: n, kind: kind, way: way, at: SIMD2(own.x + p.x * own.metre, own.y - p.y * own.metre))) }
-        for m in mouths { for w in stride(from: 0.05, through: 2.3, by: 0.15) { for v in stride(from: -m.half * 0.95, through: m.half * 0.95, by: 0.3) { add(0, Int(m.hole.way.rawValue), m.place(0, v) - f.inward * w) } } }
+        func add(_ kind: Int, _ way: Int, _ p: SIMD2<Double>, _ floor: Double) { asks.append(Ask(front: n, kind: kind, way: way, at: SIMD2(own.x + p.x * own.metre, own.y - p.y * own.metre), floor: floor)) }
+        for m in mouths { for w in stride(from: 0.05, through: 2.3, by: 0.15) { for v in stride(from: -m.half * 0.95, through: m.half * 0.95, by: 0.3) { add(0, Int(m.hole.way.rawValue), m.place(0, v) - f.inward * w, f.sea + m.line[0].z) } } }
         guard let m = mouths.first else { continue }
         for w in file.wings[f.wings] {
             let a = SIMD2(w.from.x, w.from.y), b = SIMD2(w.to.x, w.to.y), long = simd_distance(a, b), d = (b - a) / long, isRight = simd_dot(a, f.right) > m.middle
             var side = SIMD2(d.y, -d.x)
             if (simd_dot(side, f.right) > 0) == isRight { side = -side }
-            for t in stride(from: 0.3, to: long - 1, by: 0.5) { for o in stride(from: 0.1, through: 2.3, by: 0.3) { add(1, 0, a + d * t + side * o) } }
+            for t in stride(from: 0.3, to: long - 1, by: 0.5) { for o in stride(from: 0.1, through: 2.3, by: 0.3) { add(1, 0, a + d * t + side * o, f.sea + m.line[0].z) } }
         }
     }
     if CommandLine.arguments[1] == "paintkeys" { print(Set(asks.map { at($0.at) }).map { "\($0.level) \($0.x) \($0.y)" }.sorted().joined(separator: "\n")); exit(0) }
-    var sheets: [TileKey: LandSheet?] = [:], bad: [SIMD2<Int>: SIMD2<Int>] = [:]
+    var sheets: [TileKey: LandSheet?] = [:], bad: [SIMD2<Int>: SIMD2<Int>] = [:], below = [0, 0], above = [0, 0]
     for a in asks {
         let k = at(a.at)
         if sheets[k] == nil {
@@ -87,11 +87,12 @@ if CommandLine.arguments[1].hasPrefix("paint") {
             if let data = try? Data(contentsOf: URL(fileURLWithPath: "data/tiles/\(k.level)-\(k.x)-\(k.y).terrain")), let blob = try? LandMesh(QuantizedMesh(data), k).blob() { let c = index.changes(in: LandGrid.rect(k), level: level); sheets[k] = .some(LandSheet(k, LandCut.apply(c.cuts, tubes: c.tubes, to: blob, k))) } else { sheets[k] = .some(nil) }
         }
         guard let s = sheets[k]!?.spot(mercator: a.at.x, a.at.y) else { continue }
+        if s.wall > 2.4 || simd_length(s.lean) > 0.69 { if Double(s.height) < a.floor - 1 { below[a.kind] += 1 } else if Double(s.height) > a.floor + 0.5 { above[a.kind] += 1 } }
         bad[SIMD2(a.front, a.kind), default: .zero] &+= SIMD2(1, s.wall > 2.4 || simd_length(s.lean) > 0.69 ? 1 : 0)
     }
     for (kind, name) in [(0, "mouths"), (1, "walls")] {
         let some = bad.filter { $0.key.y == kind }, all = some.values.reduce(SIMD2<Int>.zero, &+)
-        print("PAINT \(name) level \(level) part \(part): fronts \(some.count) places \(all.x) without \(all.y) over5 \(some.values.count { $0.y * 20 > $0.x }) over25 \(some.values.count { $0.y * 4 > $0.x }) worst \(some.sorted { $0.value.y * $1.value.x > $1.value.y * $0.value.x }.prefix(6).map { "\($0.key.x):\($0.value.y)/\($0.value.x)" }.joined(separator: " "))")
+        print("PAINT \(name) level \(level) part \(part): fronts \(some.count) places \(all.x) without \(all.y) over5 \(some.values.count { $0.y * 20 > $0.x }) over25 \(some.values.count { $0.y * 4 > $0.x }) below \(below[kind]) above \(above[kind]) worst \(some.sorted { $0.value.y * $1.value.x > $1.value.y * $0.value.x }.prefix(6).map { "\($0.key.x):\($0.value.y)/\($0.value.x)" }.joined(separator: " "))")
     }
     exit(0)
 }
