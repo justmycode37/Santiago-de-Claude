@@ -727,6 +727,25 @@ struct MapHostTests {
         model.style = .standard
     }
 
+    /// (either ended the app: MapLibre throws, and nobody can catch that)
+    @Test func neitherALayerLeftBehindNorAPlaceThatIsNoneEndsTheApp() async throws {
+        #expect(await until { !drawn([]).isEmpty })
+        let style = try #require(host.view.map.style)
+        for id in ["one", "one-sight"] { style.addLayer(MLNBackgroundStyleLayer(identifier: id)) }
+        let world = World("one")
+        world.hasSight = true
+        host.world = world
+        #expect(style.layers.count { $0.identifier.hasPrefix("one") } == 2)
+        host.world = nil
+        #expect(!style.layers.contains { $0.identifier.hasPrefix("one") })
+        let was = host.view.map.centerCoordinate
+        for (at, zoom) in [(CLLocationCoordinate2D(latitude: .nan, longitude: 7.4), 12.0), (CLLocationCoordinate2D(latitude: 46.9, longitude: 7.4), .nan)] {
+            host.move(center: at, zoom: zoom, distance: nil, heading: nil, pitch: nil, duration: 0, curve: .smooth)
+        }
+        let now = host.view.map.centerCoordinate
+        #expect(abs(now.latitude - was.latitude) < 1e-6 && abs(now.longitude - was.longitude) < 1e-6)
+    }
+
     /// What is flat goes and comes back as it was, with another ground too, and there is one world at most.
     @Test func theWorldHidesTheFlatMapAndGivesItBack() async throws {
         #expect(await until { !drawn([]).isEmpty })

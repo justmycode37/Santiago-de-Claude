@@ -337,6 +337,7 @@ final class MapHost: NSObject {
 
     /// Every move of the camera that is not a finger's ends here.
     private func send(_ c: Camera, duration: TimeInterval = 0) {
+        guard c.isValid else { return }
         let size = map.bounds.size
         let to = MLNMapCamera(lookingAtCenter: c.center, altitude: MLNAltitudeForZoomLevel(c.zoom, c.pitch, c.center.latitude, size), pitch: c.pitch, heading: c.heading)
         if duration > 0 { map.fly(to: to, withDuration: duration, completionHandler: nil) } else { map.setCamera(to, withDuration: 0, animationTimingFunction: nil) }
@@ -1083,6 +1084,8 @@ final class MapHost: NSObject {
     private func enter(_ world: MapWorld, _ s: MLNStyle) {
         let top = world.layer(), over = MapStyle.overGround(s.layers, ours: Set(shapes.flatMap { $0.layers.map(\.identifier) }))
         worldLayers = [top]
+        // (MapLibre ends the app over a second layer of the same name: one that was left behind goes)
+        for id in [world.identifier, world.identifier + "-sight"] { if let old = s.layer(withIdentifier: id) { s.removeLayer(old) } }
         // (the ground's first: without shapes what lies over it may be the first name)
         if let over, let ground = world.ground() { s.insertLayer(ground, below: over); worldLayers.append(ground) }
         if let name = s.layers.first(where: { $0 is MLNSymbolStyleLayer }) { s.insertLayer(top, below: name) } else { s.addLayer(top) }
