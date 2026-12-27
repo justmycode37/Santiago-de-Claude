@@ -264,10 +264,15 @@ nonisolated extension TunnelIndex {
 
     /// The walls of a front as they are drawn (`TunnelMesh`): its own, and those beside the way in.
     private func walls(_ f: TunnelFile.Front, _ mouths: [TunnelMouth], _ frame: LocalFrame) -> [LandCut.Wall] {
-        func square(_ m: SIMD2<Double>) -> SIMD2<Double> { SIMD2(frame.x + m.x * frame.metre, frame.y - m.y * frame.metre) }
-        let line = f.brow(mouths), middle = f.inward * (TunnelMouth.wall / 2)
-        return zip(line, line.dropFirst()).map { LandCut.Wall(from: square(f.right * $0.x + middle), to: square(f.right * $1.x + middle), top: SIMD2($0.y, $1.y) + f.sea) }
-            + file.wings[f.wings].map { LandCut.Wall(from: square(SIMD2($0.from.x, $0.from.y)), to: square(SIMD2($0.to.x, $0.to.y)), top: SIMD2(min(f.top, $0.from.z), $0.to.z) + f.sea) }
+        func wall(_ a: SIMD2<Double>, _ b: SIMD2<Double>, _ thick: SIMD2<Double>, _ top: SIMD2<Double>) -> LandCut.Wall {
+            func square(_ m: SIMD2<Double>) -> SIMD2<Double> { SIMD2(frame.x + m.x * frame.metre, frame.y - m.y * frame.metre) }
+            return LandCut.Wall(from: square(a), to: square(b), thick: square(thick) - square(.zero), top: top + f.sea)
+        }
+        let line = f.brow(mouths), brim = f.inward * LandCut.Back.brim, middle = mouths.map(\.middle).min()!
+        return zip(line, line.dropFirst()).map { wall(f.right * $0.x - brim, f.right * $1.x - brim, brim + f.inward * (TunnelMouth.wall + TunnelMesh.lap), SIMD2($0.y, $1.y)) } + file.wings[f.wings].map { w in
+            let a = SIMD2(w.from.x, w.from.y), b = SIMD2(w.to.x, w.to.y), along = TunnelMouth.unit(b - a), side = SIMD2(along.y, -along.x), isAway = (simd_dot(side, f.right) > 0) == (simd_dot(a, f.right) > middle)
+            return wall(a, b, (isAway ? side : -side) * TunnelMesh.thick, SIMD2(min(f.top, w.from.z), w.to.z))
+        }
     }
 
     /// The land at the foot of a front's walls (`LandCut.Foot`): of those beside the way in, and of its own between them and beside its openings.

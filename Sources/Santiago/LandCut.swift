@@ -46,8 +46,8 @@ nonisolated struct LandCut: Sendable {
         let front: [SIMD2<Double>]
         /// Metres a place is behind the front's face, and from this wall out along that: at the foot's beginning, and how much more for each metre along the foot and away from it.
         let inward: SIMD3<Double>, aside: SIMD3<Double>
-        /// Metres before the front its coping reaches, and below a top the earth stays.
-        static let brim = 0.15, below = 0.05
+        /// Metres before the front its coping reaches, and below a top the earth stays; and behind the wall's face it begins, at its back: further in it lay over the top there where it rises steeply.
+        static let brim = 0.15, below = 0.05, begins = TunnelMesh.thick + 0.01
 
         private func line(_ along: Double, _ long: Double) -> Double { wall.x + (wall.y - wall.x) * (along - begins) / max(0.1, long - begins) }
         private func brow(_ along: Double, _ back: Double) -> Double { TunnelFile.Front.height(front, aside.x + aside.y * along + aside.z * back) }
@@ -122,19 +122,20 @@ nonisolated struct LandCut: Sendable {
             return [0.5, 1, 1.5, 2, 2.5].contains { back in near.contains { $0.holds(p - foot.out * back) } }
         }
     }
-    /// A wall that is drawn: its two ends on Mercator's square, and how high its top is there.
-    struct Wall { let from: SIMD2<Double>, to: SIMD2<Double>, top: SIMD2<Double> }
+    /// A wall that is drawn: its face from end to end and how thick it is, on Mercator's square, and how high its top is at both ends.
+    struct Wall { let from: SIMD2<Double>, to: SIMD2<Double>, thick: SIMD2<Double>, top: SIMD2<Double> }
     /// Whether no other wall stands behind it that is lower than the earth may be there.
     func isFree(of walls: [Wall]) -> Bool {
         guard let foot, let back = foot.back else { return true }
         let long = simd_distance(foot.from, foot.to) / metre, way = (foot.to - foot.from) / (long * metre), away = -foot.out / metre
         return !walls.contains { w in
-            let n = max(1, Int(simd_distance(w.from, w.to) / metre * 4)), a = (w.from - foot.from) / metre, step = (w.to - w.from) / (metre * Double(n))
+            let n = max(1, Int(simd_distance(w.from, w.to) / metre * 6)), a = (w.from - foot.from) / metre, step = (w.to - w.from) / (metre * Double(n)), thick = w.thick / metre
             return (0...n).contains { i in
-                let p = a + step * Double(i), along = simd_dot(p, way), behind = simd_dot(p, away)
-                // (half as thick as a wall is further)
-                guard along > -0.4, along < long + 0.4, behind > -0.1, behind < Self.far + 0.4 else { return false }
-                return back.most(max(0, min(long, along)), max(0, min(Self.far, behind)), long) > w.top.x + (w.top.y - w.top.x) * Double(i) / Double(n) - 0.1
+                let top = w.top.x + (w.top.y - w.top.x) * Double(i) / Double(n)
+                return (0...4).contains { k in
+                    let p = a + step * Double(i) + thick * (Double(k) / 4), along = simd_dot(p, way), behind = simd_dot(p, away)
+                    return along > -0.1 && along < long + 0.1 && behind > -0.1 && behind < Self.far + 0.1 && back.most(max(0, along), max(0, behind), long) > top - 0.05
+                }
             }
         }
     }
@@ -454,7 +455,7 @@ private nonisolated struct Cutter {
     /// - Parameter over: what is raised near it stays: the earth over another front's tube, the ground of a landmark; behind a wall: what is cut out near it stays as low
     mutating func level(_ c: LandCut, _ foot: LandCut.Foot, _ rect: MercatorRect, isBehind: Bool = false, over: [LandCut]) {
         let corner = SIMD2(rect.west, rect.north), size = SIMD2(rect.width, rect.height) / metre, a = (foot.from - corner) / metre, b = (foot.to - corner) / metre, out = foot.out / metre
-        let long = simd_length(b - a), way = (b - a) / long, head = foot.inside + LandCut.ramp, ends = isBehind ? (-LandCut.far, -head) : (-head, LandCut.far)
+        let long = simd_length(b - a), way = (b - a) / long, head = isBehind ? LandCut.Back.begins : foot.inside + LandCut.ramp, ends = isBehind ? (-LandCut.far, -head) : (-head, LandCut.far)
         var lines: [(SIMD2<Double>, SIMD2<Double>)] = isBehind ? [] : [(a - out * foot.inside, b - out * foot.inside)]
         lines += [(a - out * head, b - out * head), (a + out * ends.0, a + out * ends.1), (b + out * ends.0, b + out * ends.1)]
         if isBehind, let (p, q) = foot.back?.edge(long) { lines.append((a + way * p.x - out * p.y, a + way * q.x - out * q.y)) }

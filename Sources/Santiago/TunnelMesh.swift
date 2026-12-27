@@ -157,6 +157,8 @@ nonisolated struct TunnelMesh {
 
     /// Metres a front reaches over the land behind it: the corners of both are known to some centimetres only, and what is left between them was a line of light along the coping.
     static let lap = 0.06
+    /// How thick a wall beside the way in is.
+    static let thick = 0.4
 
     /// The wall itself: upright strips from edge to edge, those over an opening above it.
     private mutating func face(_ f: TunnelFile.Front, _ i: Int, _ mouths: [TunnelMouth]) {
@@ -204,7 +206,7 @@ nonisolated struct TunnelMesh {
     private mutating func wing(_ f: TunnelFile.Front, _ i: Int, _ w: TunnelFile.Wing, _ m: TunnelMouth) {
         let a = SIMD2(w.from.x, w.from.y), b = SIMD2(w.to.x, w.to.y), along = Self.unit(b - a), isRight = simd_dot(a, f.right) > m.middle
         // (away from the road)
-        let out = isRight ? SIMD2(-along.y, along.x) : SIMD2(along.y, -along.x), back = simd_dot(out, f.right) * (isRight ? 1 : -1) > 0 ? out : -out, thick = 0.4
+        let out = isRight ? SIMD2(-along.y, along.x) : SIMD2(along.y, -along.x), back = simd_dot(out, f.right) * (isRight ? 1 : -1) > 0 ? out : -out, thick = Self.thick
         let start = SIMD2(m.line[0].x, m.line[0].y), before = SIMD2(m.hole.before.x, m.hole.before.y), long = simd_distance(before, start), slope = long > 3 ? (m.hole.before.z - m.line[0].z) / long : -m.rise
         func floor(_ p: SIMD2<Double>) -> Double { m.line[0].z + max(-0.25, min(0.25, slope)) * simd_distance(p, start) }
         let feet = feet(i, a, b, floor: SIMD2(floor(a), floor(b))), (af, bf) = (feet[0].low.x, feet[feet.count - 1].low.y), at = max(af + 1, min(f.top, w.from.z)), bt = max(bf + 1, w.to.z)

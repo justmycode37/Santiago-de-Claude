@@ -50,6 +50,15 @@ let edges: [Edge] = file.roofs.indices.filter { Int((file.roofs[$0].place.longit
     }
     return out
 }
+if CommandLine.arguments[1] == "spotkeys" || CommandLine.arguments[1] == "spots" {
+    let places = try String(contentsOfFile: "data/spots.txt", encoding: .utf8).split(separator: "\n").map { $0.split(separator: " ").map { Double($0)! } }
+    for l in places {
+        let f = LocalFrame(CLLocationCoordinate2D(latitude: l[0], longitude: l[1])), p = SIMD2(f.x, f.y), k = key(p), r = LandGrid.rect(k), n = 0.6 * f.metre
+        guard let o = [SIMD2(n, 0), SIMD2(-n, 0), SIMD2(0, n), SIMD2(0, -n)].map({ key(p + $0) }).first(where: { $0 != k }) else { print("none beside", l); continue }
+        if CommandLine.arguments[1] == "spotkeys" { for k in [k, o] { print("\(k.level) \(k.x) \(k.y)") } } else { _ = r; print("SPOT", l); trace(k, o, p) }
+    }
+    exit(0)
+}
 if CommandLine.arguments[1] == "keys" {
     var keys = Set<TileKey>()
     for a in all { for s in a.spots { keys.insert(key(s.near)); keys.insert(key(s.far)) } }
@@ -86,6 +95,18 @@ func trace(_ k: TileKey, _ o: TileKey, _ p: SIMD2<Double>) {
     func show(_ s: [(Double, Double)]) -> String { s.map { String(format: "%.2f/%.2f", $0.0, $0.1) }.joined(separator: " ") }
     print("trace \(k) \(o) \(isX ? "x" : "y") \(some.count) feet, \(c.count(where: { $0.foot != nil })) and \(d.count(where: { $0.foot != nil }))")
     var last = profile(0); print("trace 0 \(show(last))")
+    // What corners both have on that edge near there: how far along it, how high.
+    func corners(_ key: TileKey, _ all: [LandCut], _ blob: TileBlob) -> String {
+        guard let m = LandMesh(LandCut.apply(all, to: blob, key)) else { return "" }
+        let r = LandGrid.rect(key), side: UInt16 = key == k ? (isX ? (o.x > k.x ? 32767 : 0) : (o.y > k.y ? 32767 : 0)) : (isX ? (o.x > k.x ? 0 : 32767) : (o.y > k.y ? 0 : 32767))
+        var out: [(Double, Double, Int)] = []
+        for i in Set(m.triangles) { let q = m.points[Int(i)], x = q.x & 0x7fff; guard q.x & LandMesh.hang == 0, (isX ? x : q.y) == side else { continue }
+            let t = isX ? (r.north + Double(q.y) / 32767 * r.height - p.y) / metre : (r.west + Double(x) / 32767 * r.width - p.x) / metre
+            if abs(t) < 3.2 { out.append((t, Double(m.low) + Double(q.h) / 65535 * Double(m.range), Int(q.wall))) } }
+        return out.sorted { $0.0 < $1.0 }.map { String(format: "%.3f:%.2f(%d)", $0.0, $0.1, $0.2) }.joined(separator: " ")
+    }
+    for some in [c.filter { $0.foot == nil }, c] { print("corners A \(corners(k, some, a))") }
+    for some in [d.filter { $0.foot == nil }, d] { print("corners B \(corners(o, some, b))") }
     for n in 0..<some.count {
         let now = profile(n + 1), worse = zip(now, last).contains { abs($0.0.0 - $0.0.1) > abs($0.1.0 - $0.1.1) + 0.05 }
         if worse { let f = some[n].foot!, u = (p - f.from) / metre, w = (f.to - f.from) / metre, o = f.out / metre; print(String(format: "trace %d back %d inside %.2f from (%.2f %.2f) to (%.2f %.2f) out (%.2f %.2f): %@", n + 1, f.back == nil ? 0 : 1, f.inside, -u.x, u.y, w.x - u.x, u.y - w.y, o.x, -o.y, show(now))) }
