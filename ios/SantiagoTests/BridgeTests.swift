@@ -19,6 +19,8 @@ struct BridgeTests {
         var structure: UInt8 = 0, joined: UInt8 = 0, isFunicular = false
         var line: [SIMD3<Double>]
         var left = 6.0, right = 6.0, build: Build? = nil
+        /// Its left side where that is not the same all along.
+        var lefts: [Double]? = nil
     }
     struct Build { var isMeasured = true, isAbove = false, depth = 0.0, supports: [BridgeFile.Support] = [] }
     /// All of Switzerland, read once.
@@ -37,7 +39,7 @@ struct BridgeTests {
         }
         var all: [[UInt8]] = [pieces.flatMap { number($0.line.count) }, pieces.map { $0.way | $0.joined << 4 | ($0.isCut ? 64 : 0) | ($0.isOpenBelow ? 128 : 0) }, pieces.map { $0.structure | ($0.isFunicular ? 128 : 0) }, pieces.flatMap { number(Int($0.width * 100)) }, pieces.flatMap { word($0.id) }, pieces.flatMap { number($0.body) }]
         all += columns(pieces.flatMap(\.line)) + [bodies.flatMap { number($0.line.count) }, bodies.map { $0.structure | $0.joined << 4 | ($0.isFunicular ? 128 : 0) }] + columns(bodies.flatMap(\.line))
-        all += [steps(bodies.flatMap { b in b.line.map { _ in Int(b.left * 100) } }), steps(bodies.flatMap { b in b.line.map { _ in Int(b.right * 100) } })]
+        all += [steps(bodies.flatMap { b in b.line.indices.map { Int((b.lefts?[$0] ?? b.left) * 100) } }), steps(bodies.flatMap { b in b.line.map { _ in Int(b.right * 100) } })]
         func tenths(_ v: Double) -> Int { Int((v * 10).rounded()) }
         func signed(_ v: Int) -> [UInt8] { number(v << 1 ^ v >> 63) }
         all += [pieces.map { UInt8(tenths($0.margins.x)) }, pieces.map { UInt8(tenths($0.margins.y)) }, pieces.map { UInt8(tenths($0.painted)) }]
@@ -2104,11 +2106,38 @@ struct BridgeTests {
         let slab = [SIMD3(0.0, 0, high), SIMD3(60, 0, high)], other = Self.road([SIMD3(-60, 9, 540), SIMD3(60, 9, 540)], 0, 5, id: 2)
         let m = try Self.mesh(try Self.index([Piece(way: 3, id: 1, body: 1, line: slab), other], [Body(line: slab, left: 8, right: 8)])) { _ in 510 }
         // (the slab's top is a quarter of a metre lower than its line)
-        let near = Self.layer(m, .near), isThere = stride(from: 0, to: near.count, by: 3).contains { t in
-            let c = near[t..<t + 3], x = c.map(\.p.x)
-            return c.allSatisfy { $0.v.tone == BridgeMesh.fence && abs($0.p.y - 6.1) < 0.5 } && x.min()! < 30 && x.max()! > 30
+        #expect(Self.isFenced(m, 30, 6.1) == stands)
+    }
+    /// Whether a parapet that runs from west to east stands at a place.
+    private static func isFenced(_ m: BridgeMesh, _ x: Double, _ y: Double) -> Bool {
+        let near = layer(m, .near)
+        return stride(from: 0, to: near.count, by: 3).contains { t in
+            let c = near[t..<t + 3], all = c.map(\.p.x)
+            return c.allSatisfy { $0.v.tone == BridgeMesh.fence && abs($0.p.y - y) < 0.5 } && all.min()! < x && all.max()! > x
         }
-        #expect(isThere == stands)
+    }
+
+    /// … Nor does it fall where that slab ends at the same edge, or before it begins: beyond both there is nothing. (Above an abutment of the Schlachthofbrücke in Basel 10 m of parapet were gone.)
+    @Test func aParapetStandsWhereAnothersSlabEnds() throws {
+        let road = Self.road([SIMD3(-60, 0, 540), SIMD3(60, 0, 540)], 0, id: 2)
+        func mesh(_ line: [SIMD3<Double>], _ half: Double) throws -> BridgeMesh { try Self.mesh(try Self.index([Piece(way: 3, id: 1, body: 1, line: line), road], [Body(line: line, left: half, right: half)])) { _ in 510 } }
+        // (the road's edges are 4.4 m from its middle; that slab lies 5 m to the south, and its northern edge is the road's, or so many metres beyond that)
+        for more in [0, 0.5, 3] {
+            let beside = try mesh([SIMD3(-60, -5, 540), SIMD3(60, -5, 540)], 9.4 + more)
+            #expect(Self.isFenced(beside, 0, 4.4) == (more < 1) && (more < 1 || Self.isFenced(beside, 0, 4.4 + more)) && !Self.isFenced(beside, 0, -4.4), "\(more) m")
+        }
+        // (that of a twin, 60 cm beyond the road's northern edge: one falls between the two)
+        #expect(Self.isFenced(try mesh([SIMD3(-60, 14, 540), SIMD3(60, 14, 540)], 9), 0, 4.4))
+        // (one that ends 4 m sooner, its own road further to the south: so much is no parapet by itself, but this is the rest of one)
+        let sooner = try mesh([SIMD3(-60, -12, 540), SIMD3(56, -12, 540)], 13)
+        #expect(Self.isFenced(sooner, 58, -4.4) && !Self.isFenced(sooner, 50, -4.4))
+        // (one that gets 11 m wider within two: it reaches the road from there on, not before)
+        let jump = [SIMD3(-60.0, -12, 540), SIMD3(0, -12, 540), SIMD3(2, -12, 540), SIMD3(60, -12, 540)]
+        let wider = try Self.mesh(try Self.index([Piece(way: 3, id: 1, body: 1, line: jump), road], [Body(line: jump, left: 5, right: 5, lefts: [5, 5, 16, 16])])) { _ in 510 }
+        #expect(Self.isFenced(wider, -8, -4.4) && Self.isFenced(wider, -3, -4.4) && !Self.isFenced(wider, 8, -4.4))
+        // (one that begins on the road and goes off to the south, 9 m wide to both sides)
+        let off = try mesh([SIMD3(0, -2, 540), SIMD3(0, -60, 540)], 9)
+        #expect(Self.isFenced(off, 0, 4.4) && Self.isFenced(off, -40, -4.4) && !Self.isFenced(off, 0, -4.4) && !Self.isFenced(off, 7.5, -4.4))
     }
 
     /// Beside its road a slab's top lies lower than a deck that goes on from it, whose pavement is as wide there: that comes down to it, and ends in no step; also where the slab climbs from there.
