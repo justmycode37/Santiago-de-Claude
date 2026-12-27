@@ -194,6 +194,18 @@ nonisolated struct ExplorePhotos: Decodable, Sendable {
         }.map { "trip:\($0.id)" })
     }
 
+    /// Everything that has a photo of its very own to be had on that day, not only an example, by suggestion.
+    func own(_ trips: [ExploreData.Trip], _ day: Date, shelf: PhotoShelf, isOnline: Bool) -> Set<String> {
+        var own = pictured(trips, day, shelf: shelf, isOnline: isOnline)
+        let files: [Substring: Suggestion.Kind] = ["ski": .ski, "mtb": .bike, "hikes": .hike]
+        for key in places.keys {
+            let parts = key.split(separator: "/", maxSplits: 1)
+            guard parts.count == 2, let kind = files[parts[0]] else { continue }
+            if allOfPlace([key], day, isSeasonal: kind == .hike, missing: shelf.missing).contains(where: { shelf.canBeHad($0, isOnline: isOnline) }) { own.insert("\(kind.rawValue):\(parts[1])") }
+        }
+        return own
+    }
+
     /// A photo for a kind, by the first of these names that has any; `turn` takes another one of the season's. One that is on the screen
     /// already is not taken again while there are others.
     func ofKind(_ kinds: [String], _ day: Date, turn: Int = 0, without used: Set<String> = [], missing: Set<String> = []) -> ExplorePhoto? {

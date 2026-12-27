@@ -252,6 +252,20 @@ final class NowModelTests: XCTestCase {
         }
     }
 
+    /// Settings › Privacy says so: twelve hours, a walk too, and where you were only to about 10 metres.
+    func testWhatIsKeptIsNeitherOldNorExact() throws {
+        try withDefaults { d in
+            let walk = NowOption(leave: 0, arrive: 600), here = LatLon(lat: 46.948271, lon: 7.436518)
+            var kept = NowKept(answers: ["walk": .init(options: [walk], asked: 0, from: here)])
+            kept.write(d, now: 60)
+            XCTAssertEqual(NowKept.read(d).answers["walk"]?.from, LatLon(lat: 46.9483, lon: 7.4365))
+            NowKept.dropGone(d, now: 11.9 * 3600)
+            XCTAssertNotNil(NowKept.read(d).answers["walk"])
+            NowKept.dropGone(d, now: 12 * 3600)
+            XCTAssertTrue(NowKept.read(d).answers.isEmpty)
+        }
+    }
+
     func testAnAnswerWithTimesThatAreNoneIsLeftOut() throws {
         let here = LatLon(lat: 46.95, lon: 7.44), noon = 1_796_727_600.0, last = Double(UInt32.max)
         func answer(_ options: [NowOption], asked: Double? = nil) -> NowKept.Answer { .init(options: options, asked: asked ?? noon, from: here) }

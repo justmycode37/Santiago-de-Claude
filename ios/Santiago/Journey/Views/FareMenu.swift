@@ -91,13 +91,14 @@ private struct FareSheet: View {
                 if !fares.keeping() { standard(half: half) } else {
                     Section {
                         LabeledContent(half ? "Half Fare (CHF)" : "Full fare (CHF)") {
-                            TextField("Price", value: Binding(get: { entry.amount }, set: { entry.type($0) }), format: .number.precision(.fractionLength(0...2)), prompt: Text(verbatim: "0.00"))
+                            TextField("Price", value: Binding(get: { entry.amount(half: half) }, set: { entry.type($0, half: half) }), format: .number.precision(.fractionLength(0...2)), prompt: Text(verbatim: "0.00"))
                                 .keyboardType(.decimalPad).multilineTextAlignment(.trailing).monospacedDigit().focused($isTyping)
+                                .id(half) // (what one field says as it goes is not for the other)
                         }
-                        TravelcardPicker(card: Binding(get: { fares.profile.travelcard }, set: { fares.setTravelcard($0); entry.propose(proposal(half: $0 == .halfFare)) }))
+                        TravelcardPicker(card: Binding(get: { fares.profile.travelcard }, set: { fares.setTravelcard($0) }))
                     } header: { Text(line: "\(trip.from) → \(trip.to)").textCase(nil) } footer: { footer(half: half) }
                     Section {
-                        Button(isKept ? "Save fares" : "Confirm trip") { save(half: half) }.fontWeight(.semibold).disabled((entry.amount ?? 0) < 0)
+                        Button(isKept ? "Save fares" : "Confirm trip") { save(half: half) }.fontWeight(.semibold).disabled((entry.amount(half: half) ?? 0) < 0)
                         NavigationLink { FareSuggestionsScreen() } label: { Text("Fare suggestions") }
                     } footer: { if let outcome { Text(verbatim: said(outcome)) } }
                 }
@@ -106,10 +107,10 @@ private struct FareSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { dismiss() } } }
         }
-        .onAppear { entry.propose(proposal(half: half)) }
+        .onAppear { propose() }
         // (not under the cursor: the field would take its empty text for what they paid)
-        .onChange(of: quote) { _, _ in if !isTyping { entry.propose(proposal(half: half)) } }
-        .onChange(of: isTyping) { _, now in if !now { entry.propose(proposal(half: half)) } }
+        .onChange(of: quote) { _, _ in if !isTyping { propose() } }
+        .onChange(of: isTyping) { _, now in if !now { propose() } }
         .haptic(trigger: outcome, always: true) { felt($1) }
         .presentationDetents([.medium, .large])
     }
@@ -126,9 +127,10 @@ private struct FareSheet: View {
         } header: { Text(line: "\(trip.from) → \(trip.to)").textCase(nil) } footer: { if fares.profile.travelcard == .ga { withGA } else { Text("Standard second-class fare") } }
     }
 
-    private func proposal(half: Bool) -> Double? {
-        if let kept = fares.findConfirmed(id: id) { return half ? kept.halfFare : kept.fare }
-        return half ? quote?.halfFare : quote?.full
+    private func propose() {
+        let kept = fares.findConfirmed(id: id)
+        entry.propose(kept == nil ? quote?.full : kept?.fare, half: false)
+        entry.propose(kept == nil ? quote?.halfFare : kept?.halfFare, half: true)
     }
 
     /// (not which: nobody tells us)
@@ -141,11 +143,11 @@ private struct FareSheet: View {
         else { Text("Enter the price you paid, if known.") }
     }
 
-    /// The price shown is the one typed; the other one stays as it is known.
+    /// The price shown, and the other one as it was typed or is known.
     private func save(half: Bool) {
-        entry.propose(proposal(half: half)) // (the fare came while the field was still being looked at)
-        let kept = fares.findConfirmed(id: id), amount = entry.amount
-        let full = half ? kept?.fare ?? quote?.full : amount, reduced = half ? amount : kept?.halfFare ?? quote?.halfFare
+        propose() // (the fare came while the field was still being looked at)
+        let full = entry.amount(half: false) ?? (half && !entry.isTyped(half: false) ? quote?.full : nil)
+        let reduced = entry.amount(half: true) ?? (!half && !entry.isTyped(half: true) ? quote?.halfFare : nil)
         outcome = fares.confirm(from: trip.from, to: trip.to, departure: trip.departure, signature: trip.signature, fare: full, halfFare: reduced)
         if let outcome { AccessibilityNotification.Announcement(said(outcome)).post() }
     }

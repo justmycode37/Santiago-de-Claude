@@ -64,7 +64,7 @@ struct HikesScreen: View {
         .scrollContentBackground(.hidden)
         .scrollDismissesKeyboard(.immediately)
         .environment(\.defaultMinListRowHeight, 0)
-        .softEdges() // (and no bar at the foot: with an `EmptyView` in one the list gets no taps)
+        .cardEdges() // (and no bar at the foot: with an `EmptyView` in one the list gets no taps)
         .cardHead {
             VStack(spacing: 0) {
                 SheetHeader(Text("Hikes"), subtitle: Text("Signed routes in Switzerland and your own"), onClose: { app.close(.hikes) }) {

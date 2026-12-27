@@ -216,11 +216,17 @@ final class MapModel {
     @ObservationIgnored private(set) var wasLookedAt = false
     /// In this start, or in the one before.
     var usesMap: Bool { wasLookedAt || hasBegun && ahead.wasUsed }
+    /// Low Power Mode is on, or the phone is hot: 3D is not made ahead, and the map itself a little later (`MadeAhead`).
+    static var isSparing: Bool {
+        let p = ProcessInfo.processInfo
+        return p.isLowPowerModeEnabled || p.thermalState == .serious || p.thermalState == .critical
+    }
+
     /// Whether 3D is made before anybody looks at the map; asked with the app in front. Again after the app was in the background only for who has looked at the map,
     /// or who uses it when the background came before it was done: not at each return.
     func mayMake3DAhead() -> Bool {
-        let isFirst = begins(), p = ProcessInfo.processInfo
-        return ahead.may(isSparing: p.isLowPowerModeEnabled || p.thermalState == .serious || p.thermalState == .critical) && (isFirst || wasLookedAt || usesMap && !wasMadeAhead)
+        let isFirst = begins()
+        return ahead.may(isSparing: Self.isSparing) && (isFirst || wasLookedAt || usesMap && !wasMadeAhead)
     }
     /// (Before `begins` the mark is still the last start's, which is to be read first: the map is laid out, and may even fall asleep, before anything is made.)
     func makes3DAhead(_ now: Bool) { if hasBegun, ahead.making(now) { ahead.keep(in: defaults) } }
@@ -430,8 +436,11 @@ final class MapModel {
         host?.travellerChanged()
         guard Self.switzerland.contains(c) else { return }
         if !viewChosen {
-            viewChosen = true
-            run { $0.open(at: c) }
+            // (there is no map yet: it begins at the last place there was until then)
+            if host == nil { start = (c, 15) } else {
+                viewChosen = true
+                run { $0.open(at: c) }
+            }
         }
         keeper.place(c, speed: speed)
         if Date().timeIntervalSince(savedAt) > 30 {
@@ -458,6 +467,8 @@ final class MapModel {
     /// Parts of the map that are kept for where there is no network.
     @ObservationIgnored let keeper = MapKeep()
     @ObservationIgnored private lazy var whereYouAre = WhereYouAre(map: self)
+    /// The app has begun on another page: the map is made in steps, so that no finger on that page waits for it (`MapHost`). The shell sets it.
+    @ObservationIgnored var isMadeInSteps = false
     /// The map view, made when it is first shown and kept.
     @ObservationIgnored private var host: MapHost?
     @ObservationIgnored private var pending: [(MapHost) -> Void] = []

@@ -160,6 +160,12 @@ final class ReminderCenter: NSObject {
         !isDenied && rules.leave?.trouble == nil && rules.isLeaveMoving(now: now()) && rules.isLeave(of: t) && TripReminders.offNotice(t) != nil
     }
 
+    /// What stands where a pin was set is known by now.
+    func namePins(_ named: (JourneyEnd) -> JourneyEnd) {
+        var new = rules
+        new.namePins(named)
+        if new != rules { rules = new }
+    }
     func takeBack(_ l: TripReminders.Leave) { run(rules.dropLeave(ofTrip: l.trip)) }
     /// To the journey it is about, as with a tap on its notification.
     func open(_ l: TripReminders.Leave) { acted?(Answer(kind: .leave, action: nil, trip: l.trip, journey: l.journey)) }

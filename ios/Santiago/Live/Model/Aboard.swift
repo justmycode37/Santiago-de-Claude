@@ -12,10 +12,10 @@ nonisolated struct Aboard: Sendable {
 
 nonisolated extension TripFollower {
     /// The vehicle they are on: by GPS past the platform they boarded at and not yet where they get off, or, without a position good enough to
-    /// tell (a tunnel), by the live times. nil between vehicles, off the way, and past the last stop before the one they get off at.
+    /// tell (a tunnel, or one that may be a kilometre off), by the live times, unless the last good one had them off the way. nil between vehicles, off the way, and past the last stop before the one they get off at.
     func aboard(now: Double) -> Aboard? {
         let t = activeTrack(now: now)
-        if t == nil, hasPosition(now: now) { return nil }
+        if t == nil, hasPosition(now: now), (taken?.accuracy ?? 0) <= T.offAcc || isOffForSure || (startsElsewhere && track?.onRoute != true) { return nil }
         guard let p = progress(now: now), case let st = trip.steps[p.i], st.kind == .ride, trip.gotAt(st) == nil, t?.missed == nil, t?.arrived != true else { return nil }
         let ride = trip.rides[st.ride!]
         // (a journey planned from on board starts on the vehicle, also while that still stands at its stop)
@@ -27,11 +27,11 @@ nonisolated extension TripFollower {
         return Aboard(leg: ride.legs[n], last: ride.stops[k], lastSeq: Int(last.key), nextSeq: Int(next.key))
     }
 
-    /// The vehicle to go on from with another way: not one that is cancelled, nor, without a position that shows them on it, one that leaves out the
+    /// The vehicle to go on from with another way: not one that is cancelled, nor, unless a position has shown them on it, one that leaves out the
     /// stop where they were to get on (`rideOn` of src/app/live-line.ts).
     func ridesOn(now: Double) -> Aboard? {
-        guard let on = aboard(now: now), let ride = trip.rides.first(where: { r in r.legs.contains { $0.tripID == on.leg.tripID && $0.serviceDate == on.leg.serviceDate } }) else { return nil }
-        let trouble = ride.trouble(aboard: hasPosition(now: now))
+        guard let on = aboard(now: now), let n = trip.rides.firstIndex(where: { r in r.legs.contains { $0.tripID == on.leg.tripID && $0.serviceDate == on.leg.serviceDate } }) else { return nil }
+        let trouble = trip.rides[n].trouble(aboard: riding.contains(n))
         return trouble == .cancelled || trouble == .from ? nil : on
     }
 

@@ -37,7 +37,8 @@ struct RailRow<Time: View, Mark: View, Content: View>: View {
     var ring: RailRing?
     /// It is its step's first, its last row: the strip goes over into the next step there.
     var isFirst = false, isLast = false
-    /// What it says and its mark are weaker (a stop where a change does not work); the strip is not.
+    /// What it says and its mark are weaker (a stop where a change does not work); the strip is not. A step set aside (`railFade`) is the other way
+    /// round: strip and mark are weaker, and all that can be read or tapped stays as strong as it is.
     var faint = 1.0
     @ViewBuilder var time: () -> Time
     @ViewBuilder var mark: () -> Mark
@@ -50,18 +51,18 @@ struct RailRow<Time: View, Mark: View, Content: View>: View {
     @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
-        let big = size.isAccessibilitySize, words = fade.own * faint, motion: Animation? = still ? nil : .snappy(duration: 0.25)
+        let big = size.isAccessibilitySize, motion: Animation? = still ? nil : .snappy(duration: 0.25)
         HStack(alignment: .top, spacing: 0) {
             // (the clear views keep the columns where a row has no time or no mark: the frame of an empty view takes no room)
-            if !big { ZStack { Color.clear.frame(height: 0); time() }.frame(width: timeWidth, alignment: .leading).frame(minHeight: line).animation(motion) { $0.opacity(words) } }
+            if !big { ZStack { Color.clear.frame(height: 0); time() }.frame(width: timeWidth, alignment: .leading).frame(minHeight: line).animation(motion) { $0.opacity(faint) } }
             ZStack { Color.clear; mark(); if let ring { ring.sign(fade.own).animation(motion, value: fade.own) } }.frame(width: Rail.middle * 2, height: line).frame(width: Rail.width, alignment: .leading)
-                .animation(motion) { $0.opacity(words) }
+                .animation(motion) { $0.opacity(fade.own * faint) }
             VStack(alignment: .leading, spacing: 5) {
                 if big { time() }
                 content()
             }
             .frame(maxWidth: .infinity, minHeight: line, alignment: .leading)
-            .animation(motion) { $0.opacity(words) }
+            .animation(motion) { $0.opacity(faint) }
             .padding(.leading, 6)
         }
         .padding(.vertical, padding)

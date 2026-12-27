@@ -101,10 +101,10 @@ final class WorldGPU {
     }
 
     /// (`unseen`: only its depth is written)
-    enum Blend { case none, over, most, unseen }
+    nonisolated enum Blend: Sendable { case none, over, most, unseen }
 
     /// What is drawn into: the world's own picture, or the map's, after the world has been put into it (`WorldPart.over`).
-    enum Picture { case world, map }
+    nonisolated enum Picture: Sendable { case world, map }
 
     /// A program for one of those passes.
     func pipeline(_ library: any MTLLibrary, _ vertex: String, _ fragment: String, blend: Blend = .none, into: Picture = .world, isSilent: Bool = false, values: MTLFunctionConstantValues? = nil) async throws -> any MTLRenderPipelineState {
@@ -119,20 +119,25 @@ final class WorldGPU {
 
     private func make(_ library: any MTLLibrary, _ vertex: String, _ fragment: String, _ blend: Blend, _ into: Picture, _ isSilent: Bool, _ values: MTLFunctionConstantValues?) async throws -> any MTLRenderPipelineState {
         made.pipelines += 1
+        let constants = values.map(Constants.init)
         do {
-            return try await buildPipeline(library, vertex, fragment, blend, into, isSilent, values)
+            return try await Self.buildPipeline(device, library, vertex, fragment, blend, into, isSilent, constants)
         } catch {
             guard !Task.isCancelled, let source = packSources[ObjectIdentifier(library)] else { throw error }
             let fallback = try await compiledLibrary(source)
-            return try await buildPipeline(fallback, vertex, fragment, blend, into, isSilent, values)
+            return try await Self.buildPipeline(device, fallback, vertex, fragment, blend, into, isSilent, constants)
         }
     }
 
-    private func buildPipeline(_ library: any MTLLibrary, _ vertex: String, _ fragment: String, _ blend: Blend, _ into: Picture, _ isSilent: Bool, _ values: MTLFunctionConstantValues?) async throws -> any MTLRenderPipelineState {
+    /// (nobody writes to them any more)
+    private nonisolated struct Constants: @unchecked Sendable { let values: MTLFunctionConstantValues }
+
+    /// (beside the main thread: with constants a function is made anew before there is a program of it)
+    @concurrent private nonisolated static func buildPipeline(_ device: any MTLDevice, _ library: any MTLLibrary, _ vertex: String, _ fragment: String, _ blend: Blend, _ into: Picture, _ isSilent: Bool, _ constants: Constants?) async throws -> any MTLRenderPipelineState {
         let d = MTLRenderPipelineDescriptor()
         d.label = fragment
-        d.vertexFunction = try values.map { try library.makeFunction(name: vertex, constantValues: $0) } ?? library.makeFunction(name: vertex)
-        d.fragmentFunction = try values.map { try library.makeFunction(name: fragment, constantValues: $0) } ?? library.makeFunction(name: fragment)
+        d.vertexFunction = try constants.map { try library.makeFunction(name: vertex, constantValues: $0.values) } ?? library.makeFunction(name: vertex)
+        d.fragmentFunction = try constants.map { try library.makeFunction(name: fragment, constantValues: $0.values) } ?? library.makeFunction(name: fragment)
         guard d.vertexFunction != nil, d.fragmentFunction != nil else { throw CocoaError(.featureUnsupported) }
         d.colorAttachments[0].pixelFormat = Self.colour
         d.depthAttachmentPixelFormat = Self.depth
