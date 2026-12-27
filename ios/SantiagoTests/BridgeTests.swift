@@ -2027,24 +2027,35 @@ struct BridgeTests {
         for e in [-1.0, 1] {
             let side = laid.filter { $0.at.e == e }
             #expect(!side.isEmpty && side.allSatisfy { $0.at.s < 0.06 }, "it goes on past the front")
-            #expect(side.allSatisfy { $0.z < 542.9 }, "it goes up to \(side.map(\.z).max() ?? 0)")
+            #expect(side.allSatisfy { $0.z < (way.askew == 0 ? 542.2 : 542.8) }, "it goes up to \(side.map(\.z).max() ?? 0)")
             // (at both its edges, 4.4 m from its middle, and in that)
             for x in [-4.4, 0, 4.4] { #expect(side.contains { abs($0.at.x - x / cos(way.askew)) < 0.3 && $0.at.s > -0.15 }, "it ends before the front at \(x)") }
         }
     }
 
+    /// A front that stands askew right at a deck's end, a little before it on one side of the road and behind it on the other: there the road goes up to it, on that whole side.
+    @Test(arguments: [0.4, 1.6]) func aRoadGoesUpToAFrontAcrossItsDecksEnd(off: Double) throws {
+        let askew = 0.4, p = Self.frame.place(SIMD2(60, 0)), go = SIMD2(cos(askew), sin(askew)), deg = (atan2(-go.x, go.y) * 180 / .pi + 360).truncatingRemainder(dividingBy: 360)
+        let hole = TunnelTests.Hole(kind: 3, wide: 12, high: 5, tracks: [], before: SIMD3(-8 * go.x, -8 * go.y, 0), line: [SIMD3(0, 0, 0), SIMD3(20 * go.x, 20 * go.y, 0.2)]), front = TunnelTests.Front(lat: p.latitude, lon: p.longitude, sea: 540, turn: deg, wings: [], holes: [hole])
+        let tunnels = TunnelIndex(try #require(TunnelFile(try TunnelTests.file([front])))), land = { (p: SIMD2<Double>) -> Double in simd_dot(p - SIMD2(60, 0), go) > 0.5 ? 548 : p.x > 52 ? 540 : 510 }
+        let laid = Self.layer(try Self.mesh(try Self.index([Self.across]), tunnels: tunnels, off: off, land), .laid).filter { $0.v.tone == 3 + BridgeMesh.laid && $0.p.x > 0 }.map(\.p)
+        #expect(laid.allSatisfy { simd_dot(SIMD2($0.x, $0.y) - SIMD2(60, 0), go) < 0.06 }, "it goes on past the front")
+        // (4.4 m to the south of its middle the front is 1.9 m behind the deck's end; in its middle it is there)
+        #expect(laid.contains { $0.y < -4.3 && $0.x > 61.7 } && laid.contains { abs($0.y) < 0.2 && $0.x > 59.9 && $0.x < 60.1 }, "\(laid.map(\.x).max() ?? 0)")
+    }
+
     /// Of a front with several tubes, or of two behind each other, a way ends at the one it goes into: a track not at a road's beside it, nor a road at a track's.
-    @Test(arguments: [(3, 66.0), (0, 63)] as [(UInt8, Double)]) func aWayEndsAtATubeOfItsKind(way: UInt8, at: Double) throws {
+    @Test(arguments: [3, 0] as [UInt8]) func aWayEndsAtATubeOfItsKind(way: UInt8) throws {
         func front(_ e: Double, _ x: Double, _ holes: [(kind: UInt8, y: Double)]) -> TunnelTests.Front {
             let p = Self.frame.place(SIMD2(x * e, 0))
             return TunnelTests.Front(lat: p.latitude, lon: p.longitude, sea: 540, turn: e > 0 ? 270 : 90, wings: [], holes: holes.map { h in
                 TunnelTests.Hole(kind: h.kind, wide: 8, high: 5, tracks: h.kind == 0 ? [0] : [], before: SIMD3(-8 * e, h.y, 0), line: [SIMD3(0, h.y, 0), SIMD3(20 * e, h.y, 0.2)])
             })
         }
-        // (the track's tube 2.5 m beside the way's middle; the road's right in it, with another one 10 m beside that)
-        let fronts = [-1.0, 1].flatMap { e in [front(e, 63, [(0, 2.5)]), front(e, 66, [(3, 10), (3, 0)])] }, tunnels = TunnelIndex(try #require(TunnelFile(try TunnelTests.file(fronts))))
+        // (one of the other kind 2.5 m beside the way's middle, 3 m sooner; its own right in it, with another one 10 m beside that)
+        let fronts = [-1.0, 1].flatMap { e in [front(e, 63, [(3 - way, 2.5)]), front(e, 66, [(way, 10), (way, 0)])] }, tunnels = TunnelIndex(try #require(TunnelFile(try TunnelTests.file(fronts))))
         let laid = Self.layer(try Self.mesh(try Self.index([Piece(way: way, line: Self.across.line)]), tunnels: tunnels, off: 0.4, Self.valley), .laid).filter { $0.v.tone == way + BridgeMesh.laid }.map(\.p.x)
-        #expect(abs((laid.max() ?? 0) - at) < 0.1 && abs((laid.min() ?? 0) + at) < 0.1, "\(laid.min() ?? 0)…\(laid.max() ?? 0) m")
+        #expect(abs((laid.max() ?? 0) - 66) < 0.1 && abs((laid.min() ?? 0) + 66) < 0.1, "\(laid.min() ?? 0)…\(laid.max() ?? 0) m")
     }
 
     /// Where the land covers a deck's last metres already the road lies on that, up to a front that stands there before the deck's own end, and no further.
@@ -2058,6 +2069,13 @@ struct BridgeTests {
             #expect(abs((x.max() ?? 0) - 55) < 0.1 && (x.min() ?? 60) < 53, "from \(x.min() ?? 0) to \(x.max() ?? 0) m")
             #expect(side.filter { $0.x * e > 50.5 }.allSatisfy { abs($0.z - 540.95) < 0.05 }, "on the land")
         }
+    }
+
+    /// A bank a metre and more over a deck's last metres, though that has come up by its 60 cm: on coarse land, where nobody can tell it from a wall, the road goes on as far as the deck does, not less far than on fine land.
+    @Test(arguments: [0.4, 1.6]) func aBankOnCoarseLandCoversTheWholeDeck(off: Double) throws {
+        let deck = Piece(way: 3, line: [SIMD3(-60, 0, 540), SIMD3(60, 0, 540)]), land = { (p: SIMD2<Double>) -> Double in let s = abs(p.x) - 53; return s < 0 ? 510 : 540 + min(2, s * 0.5) }
+        let x = Self.layer(try Self.mesh(try Self.index([deck]), off: off, land), .laid).filter { $0.v.tone == 3 + BridgeMesh.laid }.map(\.p.x)
+        for e in [-1.0, 1] { #expect((x.map { $0 * e }.max() ?? 0) > (off < 1 ? 68 : 59.9), "it ends at \(x.map { $0 * e }.max() ?? 0) m") }
     }
 
     /// Behind its end a wide pavement fades from its outer edge on, within 3 m, and the road beside it goes on: the ground's picture has no pavement there. One held by a wall over fallen land stays.
@@ -2079,6 +2097,18 @@ struct BridgeTests {
         func isThere(_ x: ClosedRange<Double>, _ y: Double) -> Bool { wall.contains { x.contains($0.x) && abs($0.y - y) < 0.5 } }
         #expect(!isThere(3...57, 6.1) && !isThere(3...57, 8))
         #expect(isThere(-50 ... -1, 6.1) && isThere(-61...61, 11.9) && isThere(0...60, -8))
+    }
+
+    /// … But where that slab lies lower than one may fall onto the land, one does.
+    @Test(arguments: [(539.7, false), (539.3, true)]) func aParapetStandsOverALowerSlab(high: Double, stands: Bool) throws {
+        let slab = [SIMD3(0.0, 0, high), SIMD3(60, 0, high)], other = Self.road([SIMD3(-60, 9, 540), SIMD3(60, 9, 540)], 0, 5, id: 2)
+        let m = try Self.mesh(try Self.index([Piece(way: 3, id: 1, body: 1, line: slab), other], [Body(line: slab, left: 8, right: 8)])) { _ in 510 }
+        // (the slab's top is a quarter of a metre lower than its line)
+        let near = Self.layer(m, .near), isThere = stride(from: 0, to: near.count, by: 3).contains { t in
+            let c = near[t..<t + 3], x = c.map(\.p.x)
+            return c.allSatisfy { $0.v.tone == BridgeMesh.fence && abs($0.p.y - 6.1) < 0.5 } && x.min()! < 30 && x.max()! > 30
+        }
+        #expect(isThere == stands)
     }
 
     /// Beside its road a slab's top lies lower than a deck that goes on from it, whose pavement is as wide there: that comes down to it, and ends in no step; also where the slab climbs from there.

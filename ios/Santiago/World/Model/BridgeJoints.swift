@@ -494,7 +494,7 @@ nonisolated struct BridgeJoints {
         if let r = road {
             let ends = [r.left[n], r.right[n]].map { (($0.x - left[n].x) * across.x + ($0.y - left[n].y) * across.y) / long2 }, near = 0.05 / long2.squareRoot()
             opens = SIMD2(ends[0], ends[1])
-            places = (places.filter { p in ends.allSatisfy { abs(p - $0) > near * 6 } } + [ends[0] - near, ends[0], ends[1], ends[1] + near]).sorted()
+            places = (places.filter { p in p == 0 || p == 1 || ends.allSatisfy { abs(p - $0) > near * 6 } } + [ends[0] - near, ends[0], ends[1], ends[1] + near]).sorted()
         }
         let bulges = places.map { p -> Double in p < opens.x ? p / opens.x : p > opens.y ? (p - opens.y) / (1 - opens.y) : (p - opens.x) / (opens.y - opens.x) }
         // Straight from one corner to the other; and where that lies outside of the other one, for its edge bends away there.
