@@ -31,6 +31,8 @@ nonisolated struct KeptJourney: Codable, Sendable, Equatable {
         }
     }
     var isWithLive: Bool { heard != nil }
+    /// What stands where a stop on the way was set is known by now.
+    mutating func nameVias(_ named: (JourneyEnd) -> JourneyEnd) { via = via?.renamed(named) }
 
     /// It as steps, by the plan and what was heard live, where that is kept.
     func timeline(to destination: String) -> JourneyTimeline? {
@@ -84,6 +86,8 @@ nonisolated struct AwaitedJourney: Sendable {
     /// It is the same trip.
     func isSame(as t: JourneyTimeline) -> Bool { t.destination == timeline.destination && hasRides(of: t) }
 
+    /// Its destination was a pin, and has its name by now.
+    mutating func name(_ destination: String) { timeline.destination = destination }
     mutating func take(_ answers: [JourneyTimeline.LiveAnswer], at: Date) { timeline.take(answers, at: at) }
     /// The page has it by a new plan, or with newer walks or live times: its walks and planned times count, and what was heard live since is put on
     /// them again. (A journey with other rides is not the reminder's.)

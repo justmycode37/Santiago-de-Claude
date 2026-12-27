@@ -5,20 +5,23 @@ Measured: swissSURFACE3D 2023. Both chords of the great arch (parabolas in the r
 its radial posts, the columns on it, the bands of the small arches (circles), every pier at several heights, cornices, obelisks, masts and lamps.
 From photos: the crosses in the lattice, the bracing between the planes, the posts on the small arches, the girders under the road. The four openings that stand in the piers' heads are left out.
 Looked at, Wikimedia Commons: "Altenbergsteg Bern 06 11", "Bern Canton - panoramio (336)", "Bern Canton - panoramio (328)".
+At the Zytglogge the survey has two more short pieces over the abutment, the road's and one track's: they belong to the model. The app's land has a height every 3 m and comes up to the road there only 3 m behind the long piece's end, so the deck goes on so far.
 Along the bridge: metres from the survey's northern end; across: to the right (west) of the road's middle line. The bridge's own middle lies 0.15 m to the right."""
 import math
-from kit.bridge import Bridge
+import numpy as np
+from kit.bridge import Bridge, Line
 
 STONE, IRON, C = 'limestone', 'steel', 0.15
 SMALL = ((29.6, 1.25), (67.35, 1.3), (105.95, 1.3), (144.3, 1.3), (350.6, 1.3))   # the small piers: where, and half their length at the top
 GREAT = (183.35, 312.15)
-OFF_LINE = {'DEE0E08F': (0.17, 'in the survey the road lies up to 16 cm over the tram tracks, which lie in it in reality: the deck is at the height of the tracks')}
+OFF_LINE = {'DEE0E08F': (0.17, 'in the survey the road lies up to 16 cm over the tram tracks, which lie in it in reality: the deck is at the height of the tracks'), '9727AB40': (0.06, 'the same road\'s last piece, up to 5 cm under its track')}
 WIRES = 'the trams\' contact lines and what holds them'
 SUPPORTS = (29.6, 67.35, 105.95, 144.3, 183.35, 312.15, 350.6)
-IGNORE = [(x - 1.2, y - 1.2, x + 1.2, y + 1.2, 'the pantograph of a tram that stood here when the scan was flown') for x, y in ((1.4, 8.7),)]
+IGNORE = [(x - 1.2, y - 1.2, x + 1.2, y + 1.2, 'the pantograph of a tram that stood here when the scan was flown') for x, y in ((1.4, 8.7),)] + [(45.9, 165.3, 49.7, 169.1, 'something flat, 2.7 m wide and 3 m up, that stood beside the bridge\'s northern end: a sunshade or a van')]
 MID, FOOT = 247.85, 60.3                                           # the great arch's middle, and how far from it its feet are
 SPANS = ((29.6, 67.35), (67.35, 105.95), (105.95, 144.3), (144.3, 182.2), (313.3, 350.6))
 COLUMNS = (196.0, 206.3, 216.9, 227.4, 268.3, 278.8, 289.1, 299.4)
+LAND = 1.0                                                         # so far beyond the short pieces at the Zytglogge the app's land has come up to the road
 GIRDER = 1.75                                                      # the underside of the girders below the road
 
 
@@ -26,10 +29,13 @@ def plane(h): return 4.65 + 0.072 * max(0.0, 538 - h)
 
 
 def build(b):
-    m = Bridge('kornhausbruecke'); m.flat = {0: 1}; z = m.z; d = z(MID); tilt = lambda s, h: h + z(s) - d                          # (heights as if the road were level at the arch's middle)
+    m = Bridge('kornhausbruecke', '0+5'); m.flat = {0: 1}; z = m.z; d = z(MID); tilt = lambda s, h: h + z(s) - d                          # (heights as if the road were level at the arch's middle)
+    for i, j in ((0, 5), (1, 6), (2, None), (3, None), (4, None)):   # (the road and one track go on over the abutment as pieces of their own; all ways go as far as the deck)
+        k, w, on, l = m.ways[i]; p = l.p if m.line.to(*l.p[:1, :2].T)[0][0] > MID else l.p[::-1]; p = p if j is None else np.concatenate([m.ways[j][3].p[::-1], p]); q = Line(p); m.ways[i] = k, w, on, Line([q.P(-LAND - 3, 0, z(m.s1) if j is None else q.z(0)), *q.p])
+    l = Line([*m.line.p, m.line.P(m.s1 + LAND, 0, z(m.s1))]); l.s = l.s + m.line.s[0]; m.line = l
     back = lambda x: 541.9 - 0.0086 * x * x; under = lambda x: 539.9 - 0.01038 * x * x
     with b.part('deck'):
-        m.deck(b, 6.45, 6.75, GIRDER, IRON, kerb=(0.0, 0.25), between='paving', soffit=(lambda s: [(-6.45, 0.45), (-4.7, 0.75), (-4.7, GIRDER), (5.0, GIRDER), (5.0, 0.75), (6.75, 0.45)]) if b.lod < 2 else None)
+        m.deck(b, 6.45, 6.75, GIRDER, IRON, kerb=(0.0, 0.25), between='paving', soffit=(lambda s: [(-6.45, 0.45), (-4.7, 0.75), (-4.7, GIRDER), (5.0, GIRDER), (5.0, 0.75), (6.75, 0.45)]) if b.lod < 2 else None, s1=m.s1 + LAND, only=range(5))
     arch(b, m, back, under, tilt)
     with b.part('small arches'):
         n = b.pick(8, 5, 2)
@@ -111,4 +117,4 @@ def piers(b, m):
             g = m.ground(s, 0, 5, 17) - 2.5; h = 508.3 if k > 0 else 504.9; p, q = sorted((s - k * 2.4, s + k * 2.1)); hi, lo = (h + 3.4, h) if k > 0 else (h, h + 3.4)
             m.rib(b, [(p, hi), (q, lo)], [(p, g), (q, g)], C - 8.5, C + 8.5, STONE)
     with b.part('ends'):
-        m.dam(b, m.s0 + 0.08, 27.6, 6.2, 6.5, lambda s: z(s) - 0.5, STONE); m.dam(b, 352.0, m.s1 - 0.08, 6.2, 6.5, lambda s: z(s) - 0.5, STONE)
+        m.dam(b, m.s0 + 0.08, 27.6, 6.2, 6.5, lambda s: z(s) - 0.5, STONE); m.dam(b, 352.0, m.s1 + LAND - 0.08, 6.2, 6.5, lambda s: z(s) - 0.5, STONE)

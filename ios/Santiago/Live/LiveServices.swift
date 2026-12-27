@@ -17,7 +17,7 @@ final class LiveServices {
         vehicles = LiveVehiclesStore(app: app, clock: clock)
         reminders = ReminderCenter(center: notices, defaults: defaults, now: { clock.now() })
         tracking = TrackingStore(app: app, live: vehicles, reminders: reminders, clock: clock, defaults: defaults)
-        onboard = OnboardStore(app: app)
+        onboard = OnboardStore(app: app) { [tracking] in tracking.isTracking }
         app.journeys.isOffNotified = { [reminders] in reminders.saysOff($0) }
         reminders.acted = { [weak self] in self?.acted($0) }
         TripActivityActions.end = { [tracking] in
@@ -79,14 +79,15 @@ final class LiveServices {
             if a.action == .replan { tracking.replan() }
             return
         }
-        if let t = tracking.trip, TripReminders.isTrip(a.trip, a.journey, t) { return openTracking() }
-        if let j = app.journeys.allOpen.first(where: { j in app.journeys.timelines[j.id].map { TripReminders.isTrip(a.trip, a.journey, $0) } == true }) {
+        // (the notification has its trip as it was called when it was booked)
+        let set = reminders.rules.reminder(ofTrip: a.trip), journey = set?.journey ?? a.journey
+        if let t = tracking.trip, TripReminders.isTrip(a.trip, journey, t) { return openTracking() }
+        if let j = app.journeys.allOpen.first(where: { j in app.journeys.timelines[j.id].map { TripReminders.isTrip(a.trip, journey, $0) } == true }) {
             app.path = [.journeys, .journeyDetail(j.id)]
             show(j, isStarted: a.action == .start)
-        } else if let journey = a.journey {
+        } else if let journey {
             // (the planner has a cancelled ride no more: the reminder has the journey itself, with what was heard of it)
-            let kept = reminders.rules.reminder(ofTrip: a.trip)?.kept
-            Task { if case .found(let j) = await app.journeys.reopen(journey, orShow: kept) { show(j, isStarted: a.action == .start) } }
+            Task { if case .found(let j) = await app.journeys.reopen(journey, orShow: set?.kept) { show(j, isStarted: a.action == .start) } }
         } else if app.journeys.plannedTo != nil || app.journeys.copy != nil { app.path = [.journeys] }
     }
     private func show(_ j: Journey, isStarted: Bool) {

@@ -37,13 +37,15 @@ final class OnboardStore {
     private(set) var asked: String?
 
     @ObservationIgnored private let app: AppModel
+    @ObservationIgnored private let isTracking: () -> Bool
     @ObservationIgnored private var generation = 0
 
-    init(app: AppModel) { self.app = app }
+    /// - Parameter isTracking: whether a journey is followed
+    init(app: AppModel, isTracking: @escaping () -> Bool = { false }) { (self.app, self.isTracking) = (app, isTracking) }
 
     /// Whether the card is there: the trip starts where you are, now, and has an end; and you are not following one.
     var available: Bool {
-        app.from == nil && app.to != nil && app.journeys.query.date == nil && app.location.isAuthorized
+        !isTracking() && app.from == nil && app.to != nil && app.journeys.query.date == nil && app.location.isAuthorized
     }
 
     /// Forgets what was found ("I'm walking", or the trip changed).

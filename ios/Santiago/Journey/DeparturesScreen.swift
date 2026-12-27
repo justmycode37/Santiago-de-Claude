@@ -26,8 +26,8 @@ final class DeparturesModel {
     private var stationID: String?
     private let kante: KanteClient, watch = ConnectionWatch()
     private let boards: DepartureBoardLoader
-    /// The boards of the last minute, for a stop opened again.
-    private static let shared = DepartureBoardLoader { try await KanteClient.shared.departures($0) }
+    /// The boards of the last minute, for a stop opened again; Now asks here too.
+    static let shared = DepartureBoardLoader { try await KanteClient.shared.departures($0) }
 
     init(kante: KanteClient = .shared) {
         self.kante = kante

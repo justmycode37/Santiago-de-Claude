@@ -32,7 +32,7 @@ struct SuggestionScreen: View {
             let safe = g.safeAreaInsets, height = min((g.size.height + safe.top + safe.bottom) * 0.6, 560)
             ScrollView {
                 VStack(alignment: .leading, spacing: 26) {
-                    PhotoPoster(photo: pick?.photo, next: pick?.next, tone: pick?.tone, clock: safe.top, meetsClock: true, softEnd: Self.softEnd) {
+                    PhotoPoster(photo: pick?.photo, next: pick?.next, tone: pick?.tone, look: suggestion.plainLook, clock: safe.top, meetsClock: true, softEnd: Self.softEnd) {
                         SuggestionWords(suggestion: suggestion, line: ExploreText.line(suggestion, pick, data: data, now: now), size: 40, room: height - safe.top - Self.softEnd - 8, hasPromise: false)
                             .padding(.horizontal, 20).padding(.bottom, Self.softEnd + 4)
                     }
@@ -54,9 +54,10 @@ struct SuggestionScreen: View {
                 .padding(.top, -safe.top)
                 .padding(.bottom, 32)
             }
+            .sceneScroll()
             .softEdges()
             .scrollEdgeEffectHidden(isUnderClock, for: .top)
-            .safeAreaBar(edge: .bottom, spacing: 0) { FootBar(title: "Directions", stacks: suggestion.kind == .ski) { plan() } others: { if suggestion.kind == .ski, !typeSize.isAccessibilitySize { skiDay } } }
+            .footBar(hasPhotos: true) { FootBar(title: "Directions", stacks: suggestion.kind == .ski) { plan() } others: { if suggestion.kind == .ski, !typeSize.isAccessibilitySize { skiDay } } }
         }
         .navigationTitle(Text(verbatim: ExploreText.name(suggestion)))
         .toolbarTitleDisplayMode(.inline)

@@ -151,6 +151,10 @@ nonisolated struct ExploreQuestion: Sendable {
     /// The day trips that have a photo (everything else has at least an example); nil: that does not matter. Only those, or with `isPlain` only the others.
     var pictured: Set<String>?
     var isPlain = false
+    /// What has a photo of its very own: it comes before what has none or only an example. nil: that does not matter.
+    var own: Set<String>?
+    /// A day trip may be somewhat further away: it is worth it for its photo.
+    var isFar = false
 
     /// At most so many, and so many of one kind (where there is no other kind, more).
     static let most = 4, mostOfAKind = 2, mostOfOneKind = 4
@@ -167,10 +171,16 @@ nonisolated struct ExploreQuestion: Sendable {
 
     /// The best of each kind; second ones only where the other kinds have nothing.
     func choose(_ count: Int = most) -> [Suggestion] {
-        let byKind = order.filter { kinds.contains($0) && (!isPlain || $0 == .trip) }.map(candidates).filter { !$0.isEmpty }
-        var chosen: [Suggestion] = []
-        for turn in 0..<(byKind.count > 1 ? Self.mostOfAKind : Self.mostOfOneKind) {
-            for list in byKind where chosen.count < count && list.indices.contains(turn) { chosen.append(list[turn]) }
+        let byKind = order.filter { kinds.contains($0) && (!isPlain || $0 == .trip) }.map(candidates).filter { !$0.isEmpty }, most = byKind.count > 1 ? Self.mostOfAKind : Self.mostOfOneKind
+        var chosen: [Suggestion] = [], of: [Suggestion.Kind: Int] = [:]
+        for own in [true, false] {
+            let lists = byKind.map { $0.filter { isOwn($0.id) == own } }
+            for turn in 0..<most {
+                for list in lists where chosen.count < count && list.indices.contains(turn) && of[list[turn].kind, default: 0] < most {
+                    chosen.append(list[turn])
+                    of[list[turn].kind, default: 0] += 1
+                }
+            }
         }
         return chosen.filter(\.isSure) + chosen.filter { !$0.isSure }
     }
@@ -219,13 +229,21 @@ nonisolated struct ExploreQuestion: Sendable {
         }.map(\.s)
     }
 
+    /// (what is shown already stays, whatever photo it has)
+    private func isOwn(_ id: String) -> Bool { own?.contains(id) ?? true || kept.contains(id) }
+
+    /// The nearest few of those with a photo of their own, then of the others.
+    private func ownFirst<T>(_ all: [T], of size: Int = pool, id: (T) -> String, at place: (T) -> SportPoint, _ make: (T) -> Found?) -> [Suggestion] {
+        [true, false].flatMap { own in ofTheDay(all.filter { isOwn(id($0)) == own }, of: size, at: place, make) }
+    }
+
     /// The nearest few that hold, in an order that is the day's: every day another one of them comes first, all day the same one.
     private func ofTheDay<T>(_ all: [T], of size: Int = pool, at place: (T) -> SportPoint, _ make: (T) -> Found?) -> [Suggestion] {
         let near = all.map { (item: $0, km: km(place($0))) }.sorted { $0.km < $1.km }
         var pool: [Found] = [], rest: [Found] = []
         for x in near where pool.count < size || !kept.isEmpty {
             // (further than any limit)
-            if x.km > Self.farKm { break }
+            if x.km > (isFar ? Self.furtherKm : Self.farKm) { break }
             guard var f = make(x.item) else { continue }
             if pool.count < size {
                 f.score = Double(Self.lot(f.s.id, day: day))
@@ -236,7 +254,7 @@ nonisolated struct ExploreQuestion: Sendable {
         }
         return ranked(pool + rest)
     }
-    private static let farKm = 80.0
+    private static let farKm = 80.0, furtherKm = 110.0
 
     private var day: Int { OpeningHours.WallClock(now).dayNumber }
 
@@ -338,7 +356,7 @@ nonisolated struct ExploreQuestion: Sendable {
         }
         var seen = Set<String>()
         let ends = Dictionary(fit.map { ("hike:" + $0.id, [$0.from, $0.to].sorted().joined(separator: "|")) }, uniquingKeysWith: { a, _ in a })
-        return ofTheDay(fit, at: \.start) { h in
+        return ownFirst(fit, id: { "hike:" + $0.id }, at: \.start) { h in
             found(.hike, h.id, h.invitation, h.start, limit: min(90, max(30, h.minutes))) { arrival in
                 isLight(from: arrival, for: h.minutes + 30, at: h.start).map { .hike(minutes: h.minutes, light: $0.set) }
             }
@@ -389,9 +407,9 @@ nonisolated struct ExploreQuestion: Sendable {
             (!isBarrierFree || t.wheelchair == "yes") && pictured.map { $0.contains("trip:\(t.id)") != isPlain } ?? true && !beside.contains { SportGeo.distM($0, t.at) < Self.besideM }
         }, by: Sort.init)
         let near = all.mapValues { these in
-            ofTheDay(these, of: max(3, Self.pool / all.count), at: \.at) { t in
+            ownFirst(these, of: max(3, Self.pool / all.count), id: { "trip:" + $0.id }, at: \.at) { t in
                 km(t.at) < (t.isOutside ? Self.sightKm : Self.tripKm) ? nil
-                    : found(.trip, t.id, t.name, t.at, limit: Sort(t) == .stroll ? 30 : 90) { t.isOutside ? outside(t, from: $0) : inside(t, from: $0) }
+                    : found(.trip, t.id, t.name, t.at, limit: Sort(t) == .stroll ? 30 : isFar ? 120 : 90) { t.isOutside ? outside(t, from: $0) : inside(t, from: $0) }
             }
         }
         let day = day, sorts = Sort.allCases.filter { near[$0]?.isEmpty == false }.sorted { Self.lot("\($0)", day: day) < Self.lot("\($1)", day: day) }

@@ -28,6 +28,7 @@ struct PageStack<Root: View>: View {
                         .safeAreaInset(edge: .top, spacing: 0) { if tracking.isAsking { TripQuestions().padding(.horizontal, ShellSize.side).padding(.vertical, 6) } }
                         .background { NavigationFinder(behind: behind) }
                         .safeAreaBar(edge: .bottom, spacing: 0) { BarRoom(height: app.hasKeyboard ? 1 : ShellSize.tabs + 10 - app.footInset + (tracking.isTracking ? app.stripHeight + ShellSize.gap : 0)) }
+                        .blurredFoot(strip: tracking.isTracking ? app.stripHeight : nil)
                         .containerBackground(Palette.sheet, for: .navigation)
                 }
         }
@@ -61,8 +62,56 @@ struct PageFrame<Content: View>: View {
         .softEdges()
         .safeAreaBar(edge: .top, spacing: 0) { BarRoom(height: RoundGlassButton.size + 6) } // (the round buttons)
         .safeAreaBar(edge: .bottom, spacing: 0) { BarRoom(height: ShellSize.tabs + ShellSize.gap + app.stripHeight + 10 - app.footInset - Self.clear) } // (the strip and the tabs)
+        .blurredFoot(strip: app.stripHeight)
     }
 
     /// The effect goes a little beyond its bar: the row over the strip is sharp all the same.
     private static var clear: CGFloat { 14 }
+}
+
+extension View {
+    /// On a page that scrolls under the tabs, and under the strip where that is there (its height), in place of the system's soft edge.
+    /// - Parameter hasPhotos: they keep their own colours under it
+    func blurredFoot(strip: CGFloat?, hasPhotos: Bool = false) -> some View {
+        scrollEdgeEffectHidden(true, for: .bottom)
+            .overlayPreferenceValue(HasOwnFoot.self, alignment: .bottom) { if !$0 { PageFoot(strip: strip, hasPhotos: hasPhotos) } }
+    }
+
+    /// The bar with buttons at the foot of an opened screen. On a page one blur goes from behind it down to the edge of the screen, between what scrolls and the
+    /// buttons; in the sheet over the map it is the system's soft edge.
+    func footBar(hasPhotos: Bool = false, @ViewBuilder _ bar: () -> some View) -> some View { modifier(FootBarRoom(hasPhotos: hasPhotos, bar: bar())) }
+}
+
+private struct HasOwnFoot: PreferenceKey {
+    static let defaultValue = false
+    static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
+}
+
+private struct FootBarRoom<Bar: View>: ViewModifier {
+    let hasPhotos: Bool, bar: Bar
+    @Environment(\.page) private var page
+    @Environment(AppModel.self) private var app
+    @Environment(TrackingStore.self) private var tracking
+    @State private var height: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        content
+            .overlay(alignment: .bottom) { if page != .map { PageFoot(strip: tracking.isTracking ? app.stripHeight : nil, bar: height, hasPhotos: hasPhotos) } }
+            .safeAreaBar(edge: .bottom, spacing: 0) { VStack(spacing: 0) { bar }.onGeometryChange(for: CGFloat.self) { $0.size.height.rounded() } action: { height = $0 } }
+            .preference(key: HasOwnFoot.self, value: page != .map)
+    }
+}
+
+/// What scrolls is strongly blurred behind the tabs, as the map is there (`EdgeBlur`), so that no word stands among the tabs. Over photos it wears
+/// only a little of the page's colour. (The system's own edge lets large words through, only paler.)
+private struct PageFoot: View {
+    let strip: CGFloat?
+    var bar: CGFloat = 0
+    let hasPhotos: Bool
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        EdgeBlur(edge: .bottom, span: EdgeReach.page(tabs: ShellSize.tabs, gap: ShellSize.gap, strip: strip, bar: bar), tint: contrast == .increased ? 0.95 : hasPhotos ? EdgeReach.overPhotos : EdgeReach.colour)
+            .frame(maxHeight: .infinity, alignment: .bottom).ignoresSafeArea()
+    }
 }

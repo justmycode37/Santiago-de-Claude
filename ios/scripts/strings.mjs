@@ -1,7 +1,7 @@
 // What the scripts for the app's texts share (build-string-catalog.mjs, check-strings.mjs).
 export const LANGS = ["de", "fr", "it"];
 
-const FORMAT = /%%|%(\d+\$)?(@|[-+0#]*\d*(?:\.\d+)?(?:hh|h|ll|l|q|z|t|j)?[diouxXeEfgGaAcs])|(?<![\p{L}\d{])\d+(?:[.,:'’]\d+)*(?![\p{L}\d])/gu;
+export const FORMAT = /%%|%(\d+\$)?(@|[-+0#]*\d*(?:\.\d+)?(?:hh|h|ll|l|q|z|t|j)?[diouxXeEfgGaAcs])|(?<![\p{L}\d{])\d+(?:[.,:'’]\d+)*(?![\p{L}\d])/gu;
 
 /** A text as the web app's files have it: what is filled in and the numbers as {1}, {2} … ("50% of" has a number only) */
 export function mask(s) {

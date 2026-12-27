@@ -2,8 +2,8 @@
 import struct, zlib
 import numpy as np
 
-VERSION = 4
-NAMES = ["lon", "lat", "z", "turn", "top", "left", "leftUp", "right", "rightUp", "fill", "parts", "wingAt", "wingUp", "kind", "wide", "high", "deep", "earth", "many", "before", "beforeUp", "tracks", "way", "wayUp",
+VERSION = 5
+NAMES = ["lon", "lat", "z", "turn", "top", "left", "leftUp", "right", "rightUp", "fill", "parts", "wingAt", "wingUp", "kind", "wide", "high", "deep", "earth", "many", "before", "beforeUp", "tracks", "way", "wayUp", "wayLow",
          "rooflon", "rooflat", "roofz", "roofKind", "roofHigh", "roofMany", "roofWays", "cornerAt", "cornerFloor", "cornerWay", "cornerUp", "through", "throughAt", "throughUp", "over", "overAt"]
 # Those with a sign.
 SIGNED = {"rooflon", "rooflat", "roofz", "roofWays", "cornerAt", "cornerFloor", "throughAt", "throughUp", "overAt", "lon", "lat", "z", "wingAt", "wingUp", "before", "beforeUp", "tracks", "way", "wayUp"}
@@ -48,7 +48,7 @@ def refused(c, n):
         v = np.asarray(v, float).ravel()
         for i in np.flatnonzero(~((v >= low) & (v <= high))): out.append((name + " beyond the app's limits", int(front[i]) if front is not None else None, float(v[i])))
     for k, many in {"lon": fronts, "lat": fronts, "z": fronts, "turn": fronts, "top": fronts, "left": fronts, "leftUp": fronts, "right": fronts, "rightUp": fronts, "fill": fronts, "parts": fronts, "wingAt": wings * 4, "wingUp": wings * 2,
-                    "kind": holes, "wide": holes, "high": holes, "deep": holes, "earth": holes, "many": holes, "before": holes * 2, "beforeUp": holes, "tracks": tracks, "way": points * 2, "wayUp": points,
+                    "kind": holes, "wide": holes, "high": holes, "deep": holes, "earth": holes, "many": holes, "before": holes * 2, "beforeUp": holes, "tracks": tracks, "way": points * 2, "wayUp": points, "wayLow": points,
                     "rooflon": roofs, "rooflat": roofs, "roofz": roofs, "roofKind": roofs, "roofHigh": roofs, "roofMany": roofs, "roofWays": ways, "cornerAt": corners * 4, "cornerFloor": corners, "cornerWay": corners, "cornerUp": corners * 2,
                     "through": passages, "throughAt": places * 2, "throughUp": places, "over": overs, "overAt": ends * 2}.items():
         if len(c[k]) != many: out.append((f"{len(c[k])} numbers in {k} instead of", None, many))
@@ -78,6 +78,7 @@ def refused(c, n):
     step = np.column_stack([c["way"].reshape(-1, 2), c["wayUp"]]) / 100
     limits("a point of a floor", np.abs(summed(step, many)).max(1), 0, near, np.repeat(of, many))
     turns(limits, "a floor", step[:, :2], many, 0.03, of)
+    limits("a ceiling", np.repeat(c["high"], many) - c["wayLow"], 140, 1500, np.repeat(of, many))
     # The galleries.
     kind, many = c["roofKind"], c["roofMany"] >> 3
     country("a gallery", c["rooflon"], c["rooflat"], c["roofz"])

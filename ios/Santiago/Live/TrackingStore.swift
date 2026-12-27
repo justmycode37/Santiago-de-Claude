@@ -135,6 +135,7 @@ final class TrackingStore {
         self.online = online ?? { app.journeys.isOnline }
         camera = FollowCamera(app: app)
         reminders.heard = { [weak self] in self?.heard() }
+        app.journeys.pinNamed = { [weak self] in self?.namePins() }
         camera.here = { [weak self] in self.flatMap { s in s.follower?.here(now: s.now) } }
         camera.place = { [weak self] in self.flatMap { s in s.follower?.hereByClock(now: s.now) } }
         camera.course = { [weak self] in self.flatMap { s in s.follower?.course.fresh(now: s.now * 1000) } }
@@ -247,6 +248,16 @@ final class TrackingStore {
 
     /// So long is a position waited for before another way is looked for.
     private static let findS = 10.0
+    /// Since when the app is in front, and how long a position may take to come from then on (s): while the phone was locked none was asked for, or only seldom.
+    /// By a clock that only goes forward.
+    @ObservationIgnored private var seenFrom: ContinuousClock.Instant?
+    private static let wake = Duration.seconds(5)
+    /// Where the last good position is of a time before the phone was locked, and another way would begin there: a new one may be about to come. Not in a tunnel, where
+    /// none has come all the while the app was in front. (The answer to a notification comes before the app is.)
+    private func newPosition(_ isMine: () -> Bool) async {
+        guard let from = isHidden ? .now : seenFrom else { return }
+        while isMine(), let f = follower, f.strayed != nil || f.startAgain(now: now) != nil, !gpsOff, !f.hasPosition(now: now), .now < from + Self.wake { try? await Task.sleep(for: .milliseconds(100)) }
+    }
 
     /// The app was started, or is back in front: a journey was followed when it ended, and is not over. Its alarms stay until they say whether it goes on.
     func lookBack() {
@@ -433,6 +444,7 @@ final class TrackingStore {
     func setHidden(_ on: Bool) {
         guard on != isHidden else { return }
         isHidden = on
+        if !on { seenFrom = .now }
         app.location.setInFront(!on)
         guard let f = follower else { return }
         if on {
@@ -698,14 +710,17 @@ final class TrackingStore {
         guard follower != nil, let own, !isReplanning else { return }
         (isReplanning, ride.isTaking) = (true, false)
         findWay { [weak self] isMine in
-            guard let self, let f = follower else { return }
+            await self?.newPosition(isMine)
+            guard isMine(), let self, let f = follower else { return }
             let at = f.surePlace(now: now)
             var next = own.ahead(on: f.trip, place: at.place, here: at.here, been: been, now: now)
             if let on = f.ridesOn(now: now) {
                 (next.from, next.startsHere) = (own.from, own.startsHere)
                 _ = await planOn(from: on, next, isMine)
             } else {
-                _ = await planAnew(next, isFromHere: at.here != nil, isMine)
+                let again = f.startAgain(now: now)
+                if let again { (next.from, next.startsHere) = (again.from, false) }
+                _ = await planAnew(next, isFromHere: at.here != nil || again?.isByPosition == true, isMine)
             }
         }
     }
@@ -718,7 +733,7 @@ final class TrackingStore {
         isReplanning = false
         if journeys.wentBack { return false } // (it has said so)
         guard journeys.phase == .loaded, let id = journeys.selected?.id else { journeys.say(JourneyTrip.Message.stays); return false }
-        goOn(id, for: next)
+        goOn(id, for: next, isAhead: leaving != nil)
         return true
     }
 
@@ -734,10 +749,31 @@ final class TrackingStore {
         let id: ID
         var vias: [JourneyVia], behind: Int
     }
-    var viasID: ViasAhead.ID { .init(journey: journeyID, vias: own?.via?.all ?? []) }
+    var viasID: ViasAhead.ID { .init(journey: journeyID, vias: own?.via?.unnamed.all ?? []) }
     func viasAhead() -> ViasAhead {
         let behind = follower.map { $0.viasBehind(onBoard: $0.aboard(now: now) != nil, now: now) } ?? 0
         return ViasAhead(id: viasID, vias: own?.after(behind).via?.all ?? [], behind: behind)
+    }
+
+    /// What stands where a pin was set is known by now (`JourneyStore.name`): the trip and the reminder to leave say so, whichever trip that is for,
+    /// and nothing is planned again for it.
+    private func namePins() {
+        let journeys = app.journeys
+        reminders.namePins { journeys.named($0) }
+        if let l = reminders.rules.leave { journeys.nameAwaited(l) }
+        guard let own, follower != nil else { return }
+        let new = journeys.named(own)
+        guard new != own else { return }
+        (self.own, journeys.followedTrip) = (new, new)
+        planned?.nameVias { journeys.named($0) }
+        follower!.trip.nameVias { journeys.named($0) }
+        trip = follower!.trip
+        if let k = kept {
+            kept!.trip = new
+            (kept!.journey.from, kept!.journey.to, kept!.journey.via) = (journeys.named(k.journey.from), journeys.named(k.journey.to), journeys.named(k.journey.via))
+            keep(follower!)
+        }
+        update()
     }
 
     /// The trip goes on by these vias (`replanVia` of src/app/pill.ts): from the vehicle they are on, else from where they are, without a position from the
@@ -745,6 +781,8 @@ final class TrackingStore {
     /// - Parameter behind: so many were not offered to be changed (`viasAhead`); one passed since is taken off too
     func changeVias(_ vias: [JourneyVia], behind: Int) {
         guard let f = follower, let own, !isReplanning else { return }
+        // (a pin may have got its name while the list was open)
+        let vias = vias.map { v in v.renamed { app.journeys.named($0) } }
         let old = own.via?.all ?? [], isAboard = f.aboard(now: now) != nil, been = max(behind, f.viasBehind(onBoard: isAboard, now: now))
         let gone = old.prefix(been).map(\.place.title), here = old.indices.contains(been) ? old[been].place : nil
         // (of one they are at, and leave in, they are asked: from so near the engine plans nothing through it)
@@ -756,7 +794,8 @@ final class TrackingStore {
         guard follower != nil, let changed = own?.by(vias), !isReplanning else { return }
         (isReplanning, ride.isTaking) = (true, false)
         findWay { [weak self] isMine in
-            guard let self, let f = follower else { return }
+            await self?.newPosition(isMine)
+            guard isMine(), let self, let f = follower else { return }
             let at = f.surePlace(now: now), hasFound: Bool
             var next = changed.ahead(on: f.trip, place: at.place, here: at.here, now: now)
             if let on = f.aboard(now: now) {
@@ -765,8 +804,9 @@ final class TrackingStore {
             } else if now < f.trip.start {
                 hasFound = await planAnew(changed, isFromHere: false, leaving: f.trip.start, isMine)
             } else {
-                if at.here == nil, let stop = f.gotOff(now: now) { (next.from, next.startsHere) = (JourneyEnd(stop), false) }
-                hasFound = await planAnew(next, isFromHere: at.here != nil, isMine)
+                let again = f.startAgain(now: now)
+                if let again { (next.from, next.startsHere) = (again.from, false) }
+                hasFound = await planAnew(next, isFromHere: at.here != nil || again?.isByPosition == true, isMine)
             }
             // (that one was left out as too close was said, and is more to know)
             if hasFound, !gone.isEmpty, trip?.journey.viaLeftOut == false { app.journeys.say(Self.isBehind(gone), nil) }
@@ -795,13 +835,15 @@ final class TrackingStore {
     }
 
     /// The same traveller on another journey.
-    /// - Parameter trip: what is left of the trip; nil: as it was
-    func goOn(_ id: String, for trip: FollowedTrip? = nil) {
+    /// - Parameters:
+    ///   - trip: what is left of the trip; nil: as it was
+    ///   - isAhead: it has not begun, and leaves from where it did
+    func goOn(_ id: String, for trip: FollowedTrip? = nil, isAhead: Bool = false) {
         guard let f = follower, let t = app.journeys.timelines[id] else { return }
-        if let trip { own = trip }
+        if let trip { own = app.journeys.named(trip) }
         feel.goOn(from: f.trip, to: t)
         reminders.run(reminders.rules.dropLeave(of: f.trip))
-        begin(f.on(t), id: id)
+        begin(f.on(t, isAhead: isAhead), id: id)
         tick()
     }
 

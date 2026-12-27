@@ -169,7 +169,7 @@ struct ExploreCard: View {
     }
 
     private var poster: some View {
-        PhotoPoster(photo: pick?.photo, next: pick?.next, tone: pick?.tone, isParallax: isLarge, clock: clock, meetsClock: true, softEnd: softEnd) {
+        PhotoPoster(photo: pick?.photo, next: pick?.next, tone: pick?.tone, look: suggestion.plainLook, isParallax: isLarge, clock: clock, meetsClock: true, softEnd: softEnd) {
             SuggestionWords(suggestion: suggestion, line: ExploreText.line(suggestion, pick, data: data, now: AppClock.now), size: isLarge ? 46 : 28, room: room, isExample: pick?.isExample == true && !suggestion.isAsked)
                 .redacted(reason: suggestion.isAsked ? .placeholder : [])
                 .padding(margins)
