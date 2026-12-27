@@ -46,7 +46,7 @@ struct PlaceSheet: View {
             .animation(.smooth, value: details)
         }
         .cardEdges()
-        .footBar { PlaceCardActions(place: current, details: details) }
+        .footBar(hasPhotos: true) { PlaceCardActions(place: current, details: details) }
         .cardHead { head }
         .ownHeader()
         .accessibilityAction(.escape, close)

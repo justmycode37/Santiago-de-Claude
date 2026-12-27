@@ -36,7 +36,7 @@ struct EventDetailScreen: View {
                 .padding(.bottom, 32)
             }
             .softEdges()
-            .footBar { actions(event) }
+            .footBar(hasPhotos: event.imageURL != nil) { actions(event) }
             .navigationTitle(Text(LocalizedStringKey(event.cat.label)))
             .navigationBarTitleDisplayMode(.inline)
             .onAppear { app.map.show(event.place.coordinate) }

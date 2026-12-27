@@ -57,7 +57,7 @@ struct SuggestionScreen: View {
             .sceneScroll()
             .softEdges()
             .scrollEdgeEffectHidden(isUnderClock, for: .top)
-            .footBar { FootBar(title: "Directions", stacks: suggestion.kind == .ski) { plan() } others: { if suggestion.kind == .ski, !typeSize.isAccessibilitySize { skiDay } } }
+            .footBar(hasPhotos: true) { FootBar(title: "Directions", stacks: suggestion.kind == .ski) { plan() } others: { if suggestion.kind == .ski, !typeSize.isAccessibilitySize { skiDay } } }
         }
         .navigationTitle(Text(verbatim: ExploreText.name(suggestion)))
         .toolbarTitleDisplayMode(.inline)
