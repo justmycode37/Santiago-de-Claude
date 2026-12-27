@@ -13,8 +13,10 @@ def mask(p):
     """What is painted as water, 260 × 260 m, 10 cm a place, rows to the north"""
     E,N=map(float,metres(float(p[2]),float(p[1]))); s=shore_lines.Store(folder+'/vt'); g=np.arange(-130,130,.1)+.05; a,b=degrees(np.array([E-140,E+140]),np.array([N-140,N+140]))
     (x0,y1),(x1,y0)=shore_lines.tile(14,a[0],b[0]),shore_lines.tile(14,a[1],b[1])
-    w=unary_union([q for x in range(x0,x1+1) for y in range(y0,y1+1) if (q:=shore_lines.painted(s.vector(14,x,y),x,y)) is not None]); prepare(w); X,Y=np.meshgrid(E+g,N+g)
-    return contains_xy(w,X.ravel(),Y.ravel()).reshape(X.shape).astype(np.float32)
+    w=unary_union([q for x in range(x0,x1+1) for y in range(y0,y1+1) if (q:=shore_lines.painted(s.vector(14,x,y),x,y)) is not None]); prepare(w); X,Y=np.meshgrid(g,g)
+    # (the map's north is not the survey's: a degree of it is a metre at the picture's edge)
+    la,lo=float(p[1]),float(p[2]); k=2*math.pi/40075016.686/math.cos(math.radians(la)); lat=np.degrees(np.arctan(np.sinh(np.arcsinh(math.tan(math.radians(la)))+Y.ravel()*k))); X,Y=map(np.asarray,metres(lo+np.degrees(X.ravel()*k),lat))
+    return contains_xy(w,X,Y).reshape(len(g),len(g)).astype(np.float32)
 def shaded(ground,up,dark):
     sun=np.array([-.45,.54,.95]); sun/=np.linalg.norm(sun); steep=1-up[:,2:]; 
     if dark:
