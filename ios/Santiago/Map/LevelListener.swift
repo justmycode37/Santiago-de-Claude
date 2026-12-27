@@ -47,8 +47,8 @@ final class LevelListener {
             var m: Station3D.Model?
             while !Task.isCancelled {
                 if m == nil { m = try? await model(key) }
-                guard !Task.isCancelled else { return }
-                if let m { await self?.turn(m, day: day) }
+                guard !Task.isCancelled, let me = self else { return }
+                if let m { await me.turn(m, day: day) }
                 try? await Task.sleep(for: m == nil ? Self.again : Self.every)
             }
         }
