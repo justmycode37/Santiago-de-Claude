@@ -146,7 +146,7 @@ nonisolated struct TunnelMesh {
         (origin, scale) = own(f.place, f.sea)
         let foot = Self.depth(mouths)
         face(f, i, mouths)
-        for w in f.wings { wing(f, i, file.wings[w], first, foot) }
+        for w in f.wings { wing(f, i, file.wings[w], first) }
         for m in mouths {
             // (as deep as the front's wall right beside it, and as much more as it stands further in, or one would look through below it)
             let floor = m.line[0].z, ends = [max(-f.left, m.middle - m.half - 3), min(f.rightEnd, m.middle + m.half + 3)]
@@ -212,13 +212,13 @@ nonisolated struct TunnelMesh {
     }
 
     /// A wall beside the way in: its face to the road, its top, its end and its back.
-    private mutating func wing(_ f: TunnelFile.Front, _ i: Int, _ w: TunnelFile.Wing, _ m: TunnelMouth, _ foot: Double) {
+    private mutating func wing(_ f: TunnelFile.Front, _ i: Int, _ w: TunnelFile.Wing, _ m: TunnelMouth) {
         let a = SIMD2(w.from.x, w.from.y), b = SIMD2(w.to.x, w.to.y), along = Self.unit(b - a), isRight = simd_dot(a, f.right) > m.middle
         // (away from the road)
         let out = isRight ? SIMD2(-along.y, along.x) : SIMD2(along.y, -along.x), back = simd_dot(out, f.right) * (isRight ? 1 : -1) > 0 ? out : -out, thick = Self.thick
         let start = SIMD2(m.line[0].x, m.line[0].y), before = SIMD2(m.hole.before.x, m.hole.before.y), long = simd_distance(before, start), slope = long > 3 ? (m.hole.before.z - m.line[0].z) / long : -m.rise
         func floor(_ p: SIMD2<Double>) -> Double { m.line[0].z + max(-0.25, min(0.25, slope)) * simd_distance(p, start) }
-        let feet = feet(i, a, b, floor: SIMD2(floor(a), floor(b)), foot: foot), (af, bf) = (feet[0].low.x, feet[feet.count - 1].low.y), at = max(af + 1, min(f.top, w.from.z)), bt = max(bf + 1, w.to.z)
+        let feet = feet(i, a, b, floor: SIMD2(floor(a), floor(b)), foot: Self.foot), (af, bf) = (feet[0].low.x, feet[feet.count - 1].low.y), at = max(af + 1, min(f.top, w.from.z)), bt = max(bf + 1, w.to.z)
         func p(_ q: SIMD2<Double>, _ z: Double) -> SIMD3<Double> { SIMD3(q.x, q.y, z) }
         let n = SIMD3(back.x, back.y, 0), (ab, bb) = (a + back * thick, b + back * thick)
         for s in feet {
@@ -236,6 +236,7 @@ nonisolated struct TunnelMesh {
     static let foot = 1.6
     /// The same where a bridge ends before one: there the land lies as low as the bridge is high, and one looked through below the wall. (Lower than that in some five gorges.)
     static let abutment = 16.0
+    /// Of the whole front: its openings share one wall, which goes down as far everywhere if a bridge ends before one of them. The walls beside the way do not: further out there is a bridge or nothing under the road, and they would hang there as a curtain.
     private static func depth(_ mouths: [TunnelMouth]) -> Double { mouths.contains { $0.hole.meetsBridge } ? abutment : foot }
     /// How far behind the front that end of the floor stands, and how far it is from whoever looks past the end of the front's wall, at least: `TunnelShader` draws what lies less than 0.7 m behind the land before that.
     static let end = 1.0, hidden = 0.7
