@@ -67,6 +67,47 @@ final class LiveKeptTripTests: XCTestCase {
         }
     }
 
+    /// SwiftUI hears of each change of the defaults on the thread that makes it, and waits there for a lock the main thread holds while the app goes to the background:
+    /// a trip written on another thread, and waited for by the main one, stood still for ever (version 15).
+    func testAFollowedTripIsKeptWithoutTheMainThreadWaitingForWhoeverHearsOfIt() async throws {
+        let suite = "live-kept-trip-lock-tests", defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defaults.removePersistentDomain(forName: suite)
+        defer { defaults.removePersistentDomain(forName: suite) }
+        nonisolated final class Screen: @unchecked Sendable {
+            let lock = NSRecursiveLock()
+            var stood = 0, heard = 0
+            func hears() {
+                guard lock.lock(before: Date() + 1) else { return stood += 1 } // (SwiftUI would wait for ever)
+                heard += 1
+                lock.unlock()
+            }
+        }
+        let screen = Screen(), centre = NotificationCenter.default
+        let watch = centre.addObserver(forName: UserDefaults.didChangeNotification, object: defaults, queue: nil) { _ in screen.hears() }
+        defer { centre.removeObserver(watch) }
+        let end = JourneyEnd(title: "Home", latitude: 47, longitude: 7.5)
+        let k = KeptTrip(journey: SharedJourney(from: end, to: end, arriveBy: false, at: Int(start), rides: "a@b"), end: start + 900)
+        // the app goes to the background
+        screen.lock.withLock {
+            k.keep(defaults)
+            KeptTrip.settle()
+        }
+        XCTAssertEqual(screen.stood, 0)
+        XCTAssertEqual(screen.heard, 1)
+        XCTAssertNotNil(defaults.data(forKey: KeptTrip.key), "written before the app may be ended")
+        // followed on, it is written by itself
+        defaults.removeObject(forKey: KeptTrip.key)
+        k.keep(defaults)
+        for _ in 0..<200 where defaults.data(forKey: KeptTrip.key) == nil { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertNotNil(defaults.data(forKey: KeptTrip.key))
+        XCTAssertEqual(screen.stood, 0)
+        // and what is forgotten does not come back
+        k.keep(defaults)
+        KeptTrip.forget(defaults)
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertNil(defaults.data(forKey: KeptTrip.key))
+    }
+
     func testTheKeptTripIsFoundAgainUntilItIsOver() throws {
         let suite = "live-kept-trip-tests", defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defaults.removePersistentDomain(forName: suite)
@@ -80,7 +121,7 @@ final class LiveKeptTripTests: XCTestCase {
         XCTAssertFalse(k.isUnderWay(now: start + 900))
         KeptTrip.forget(defaults)
         XCTAssertNil(KeptTrip(defaults))
-        // made and written away from the main thread, one after the other, and read or forgotten only then
+        // made away from the main thread, one after the other, and read or forgotten only then
         nonisolated final class Seen: @unchecked Sendable { var isMain: [Bool] = [] }
         let seen = Seen()
         for i in 1...20 {
