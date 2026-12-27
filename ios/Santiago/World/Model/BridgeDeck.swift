@@ -55,8 +55,6 @@ nonisolated extension BridgeMesh {
             return 0
         }
     }
-    /// The short piece with which a deck comes to the land at one of its ends, or this one, if it is that itself; none beside a landmark's model, which stays as high as it is.
-    func chain(_ i: Int, _ e: Int) -> BridgeChain? { index.chains[i * 2 + e].flatMap { c in [c.last, c.before].contains { modelled.contains(index.file.pieces[$0].id) } ? nil : c } }
     /// How far the land is off at an end, at a place and height that a way comes to from there.
     private func landing(_ end: SIMD3<Double>, _ back: SIMD2<Double>) -> Double? { ground(SIMD2(end.x, end.y)).map { l in Self.bank(end.z, under: l) { ground(SIMD2(end.x, end.y) + back * $0) } + 0.06 - end.z } }
     /// - Parameter chains: at its first and its last end

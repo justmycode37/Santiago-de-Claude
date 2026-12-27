@@ -86,7 +86,7 @@ nonisolated struct BridgeMesh {
     /// Where the triangles go that are made now.
     var layer = Layer.solid
     /// What a landmark stands for, or may.
-    private(set) var modelled: Set<UInt32> = []
+    private var modelled: Set<UInt32> = []
     /// The decks that others have beside them (`runs`), by piece.
     var others: [Int: Beside] = [:]
     /// What is drawn over the land so far, of these bodies and pieces.
@@ -127,7 +127,7 @@ nonisolated struct BridgeMesh {
         // (asked for by all of their neighbours, too: once is enough)
         let joints = BridgeJoints(index: index, frame: frame) { i in
             let p = file.pieces[i], m = Self.margins(p)
-            let given = Line(p.points.map { bare.point(file.points[$0]) }, [SIMD2(Double(p.width) / 2 + m.x, Double(p.width) / 2 + m.y)]), rest = bare.settled(given, p.goesOn, stays: file.stays(i), chains: (0..<2).map { bare.chain(i, $0) })
+            let given = Line(p.points.map { bare.point(file.points[$0]) }, [SIMD2(Double(p.width) / 2 + m.x, Double(p.width) / 2 + m.y)]), rest = bare.settled(given, p.goesOn, stays: file.stays(i), chains: (0..<2).map { index.chains[i * 2 + $0] })
             return BridgeJoints.Deck(line: rest.line, half: Double(p.width) / 2 + (m.x + m.y) / 2, sink: bare.sink(i, p), rest: rest, rims: m)
         }
         let plan = Plan(joints: joints, on: on, isLong: isLong)
