@@ -1,0 +1,8 @@
+[
+{"ref":"3","xy":[-38.17,-7.22],"front":"A","back":"A","mounting":"BA-Ausruestungsstaender Kombistander","hanging":false,"ref_from":"sbb","fid":"fid 35479641"},
+{"ref":"3","xy":[42.09,-31.13],"front":"B","back":"B","mounting":"BA-Dach_BE PD auf Zwi. Perron 1","hanging":true,"ref_from":"sbb","fid":"fid 35481353"},
+{"ref":"3","xy":[143.11,-66.44],"front":"C","back":"C","mounting":"BA-Ausruestungsstaender Kombistander","hanging":false,"ref_from":"sbb","fid":"fid 35481311"},
+{"ref":"4","xy":[-38.17,-7.22],"front":"A","back":"A","mounting":"BA-Ausruestungsstaender Kombistander","hanging":false,"ref_from":"sbb","fid":"fid 35479649"},
+{"ref":"4","xy":[40.48,-36.36],"front":"B","back":"B","mounting":"BA-Dach_BE PD auf Zwi. Perron 1","hanging":true,"ref_from":"sbb","fid":"fid 35481364"},
+{"ref":"4","xy":[139.74,-68.41],"front":"C","back":"C","mounting":"FS-Mast 46B","hanging":true,"ref_from":"sbb","fid":"fid 35481345"}
+]

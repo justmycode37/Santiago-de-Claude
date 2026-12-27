@@ -1,0 +1,14 @@
+numpy
+scipy
+numba
+trimesh
+manifold3d
+shapely
+mapbox_earcut
+embreex
+laspy[lazrs]
+DracoPy
+tifffile
+imagecodecs
+pillow
+pyproj

@@ -1,0 +1,14 @@
+[
+{"kind":"clock","xy":[6.98,7.51],"mounting":"FS-Mast 27A","level":null,"source":"SBB haltestelle-uhr","source_id":"38859803"},
+{"kind":"clock","xy":[3.5,29.39],"mounting":"BA-Dach_BE automatisiert","level":null,"source":"SBB haltestelle-uhr","source_id":"38859265"},
+{"kind":"clock","xy":[167.15,33.9],"mounting":"BA-Dach_BE Perrondach 3","level":null,"source":"SBB haltestelle-uhr","source_id":"215638610"},
+{"kind":"clock","xy":[167.15,33.9],"mounting":"BA-Dach_BE Perrondach 3","level":null,"source":"SBB haltestelle-uhr","source_id":"215638605"},
+{"kind":"clock","xy":[65.78,2.99],"mounting":"BA-Dach_BE Perrondach 2","level":null,"source":"SBB haltestelle-uhr","source_id":"215638766"},
+{"kind":"clock","xy":[7.02,7.53],"mounting":"FS-Mast 27A","level":null,"source":"SBB haltestelle-uhr","source_id":"38854388"},
+{"kind":"clock","xy":[74.36,16.89],"mounting":"BA-Dach_BE Perrondach 3","level":null,"source":"SBB haltestelle-uhr","source_id":"38859953"},
+{"kind":"clock","xy":[93.18,42.01],"mounting":"BA-Dach_BE automatisiert","level":null,"source":"SBB haltestelle-uhr","source_id":"38859257"},
+{"kind":"clock","xy":[164.26,52.89],"mounting":"BA-Dach_BE automatisiert","level":null,"source":"SBB haltestelle-uhr","source_id":"38859252"},
+{"kind":"clock","xy":[4.46,23.74],"mounting":"BA-Dach_BE automatisiert","level":null,"source":"SBB haltestelle-uhr","source_id":"38859260"},
+{"kind":"clock","xy":[73.83,20.06],"mounting":"BA-Dach_BE Perrondach 3","level":null,"source":"SBB haltestelle-uhr","source_id":"38859958"},
+{"kind":"clock","xy":[164.26,52.89],"mounting":"BA-Dach_BE automatisiert","level":null,"source":"SBB haltestelle-uhr","source_id":"38859248"}
+]

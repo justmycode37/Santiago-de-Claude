@@ -1,0 +1,8 @@
+[
+{"ref":"2","xy":[-7.72,-68.08],"front":"C","back":"C","mounting":"BA-Ausruestungsstaender Kombistander","hanging":false,"ref_from":"sbb","fid":"fid 35481205"},
+{"ref":"2","xy":[1.81,3.89],"front":"B","back":"B","mounting":"BA-Dach_BE PD Zwischenperron","hanging":true,"ref_from":"sbb","fid":"fid 35485256"},
+{"ref":"2","xy":[10.47,93.58],"front":"A","back":"A","mounting":"BA-Ausruestungsstaender Kombistander","hanging":false,"ref_from":"sbb","fid":"fid 35472140"},
+{"ref":"3","xy":[-7.72,-68.08],"front":"C","back":"C","mounting":"BA-Ausruestungsstaender Kombistander","hanging":false,"ref_from":"sbb","fid":"fid 35481213"},
+{"ref":"3","xy":[-1.34,4.24],"front":"B","back":"B","mounting":"BA-Dach_BE PD Zwischenperron","hanging":true,"ref_from":"sbb","fid":"fid 35481220"},
+{"ref":"3","xy":[10.47,93.58],"front":"A","back":"A","mounting":"BA-Ausruestungsstaender Kombistander","hanging":false,"ref_from":"sbb","fid":"fid 35472150"}
+]

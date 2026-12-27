@@ -1,0 +1,14 @@
+[
+{"ref":"2","xy":[-103.23,-35.68],"front":"E","back":"F","mounting":"BA-Ausruestungsstaender Kombistander","hanging":false,"ref_from":"sbb","fid":"fid 385056127"},
+{"ref":"2","xy":[-57.38,-17.83],"front":"D","back":"E","mounting":null,"hanging":false,"ref_from":"sbb","fid":"fid 385056151"},
+{"ref":"2","xy":[-6.1,-1.11],"front":"C","back":"D","mounting":"BA-Dach_BE Perrondach 2","hanging":true,"ref_from":"sbb","fid":"fid 385056160"},
+{"ref":"2","xy":[30.27,12.7],"front":"B","back":"C","mounting":"BA-Dach_BE Perrondach 2","hanging":true,"ref_from":"sbb","fid":"fid 385056166"},
+{"ref":"2","xy":[67.62,26.76],"front":"A","back":"B","mounting":"BA-Dach_BE Perrondach 2","hanging":true,"ref_from":"sbb","fid":"fid 385056229"},
+{"ref":"2","xy":[109.69,42.43],"front":"A","back":"A","mounting":"BA-Dach_BE Perrondach 2","hanging":true,"ref_from":"sbb","fid":"fid 385056331"},
+{"ref":"3","xy":[-103.23,-35.68],"front":"E","back":"F","mounting":"BA-Ausruestungsstaender Kombistander","hanging":false,"ref_from":"sbb","fid":"fid 385056119"},
+{"ref":"3","xy":[-57.38,-17.83],"front":"D","back":"E","mounting":null,"hanging":false,"ref_from":"sbb","fid":"fid 385056145"},
+{"ref":"3","xy":[-7.8,3.38],"front":"C","back":"D","mounting":"BA-Dach_BE Perrondach 2","hanging":true,"ref_from":"sbb","fid":"fid 385056157"},
+{"ref":"3","xy":[28.51,17.33],"front":"B","back":"C","mounting":"BA-Dach_BE Perrondach 2","hanging":true,"ref_from":"sbb","fid":"fid 385056163"},
+{"ref":"3","xy":[66.06,30.87],"front":"A","back":"B","mounting":"BA-Dach_BE Perrondach 2","hanging":true,"ref_from":"sbb","fid":"fid 385056186"},
+{"ref":"3","xy":[108.4,45.83],"front":"A","back":"A","mounting":"BA-Dach_BE Perrondach 2","hanging":true,"ref_from":"sbb","fid":"fid 385056285"}
+]

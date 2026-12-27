@@ -1,0 +1,12 @@
+[
+{"ref":"3","xy":[-27.34,-67.58],"front":"D","back":"-","mounting":"BA-Ausruestungsstaender Kippstander","hanging":false,"ref_from":"sbb","fid":"fid 293978554"},
+{"ref":"3","xy":[3.5,-30.42],"front":"C","back":"D","mounting":"BA-Dach_BE PD Gleis 3/4","hanging":true,"ref_from":"sbb","fid":"fid 293978559"},
+{"ref":"3","xy":[30.42,-4.0],"front":"B","back":"C","mounting":"BA-Dach_BE PD Gleis 3/4","hanging":true,"ref_from":"sbb","fid":"fid 293978562"},
+{"ref":"3","xy":[45.36,9.17],"front":"A","back":"B","mounting":"BA-Dach_BE PD Gleis 3/4","hanging":true,"ref_from":"sbb","fid":"fid 293978558"},
+{"ref":"3","xy":[127.4,66.26],"front":"-","back":"A","mounting":"BA-Ausruestungsstaender Kippstander","hanging":false,"ref_from":"sbb","fid":"fid 293978561"},
+{"ref":"4","xy":[-27.34,-67.58],"front":"D","back":"-","mounting":"BA-Ausruestungsstaender Kippstander","hanging":false,"ref_from":"sbb","fid":"fid 293978570"},
+{"ref":"4","xy":[6.58,-33.5],"front":"C","back":"D","mounting":"BA-Dach_BE PD Gleis 3/4","hanging":true,"ref_from":"sbb","fid":"fid 293978567"},
+{"ref":"4","xy":[33.61,-7.38],"front":"B","back":"C","mounting":"BA-Dach_BE PD Gleis 3/4","hanging":true,"ref_from":"sbb","fid":"fid 293978565"},
+{"ref":"4","xy":[48.33,5.75],"front":"A","back":"B","mounting":"BA-Dach_BE PD Gleis 3/4","hanging":true,"ref_from":"sbb","fid":"fid 293978572"},
+{"ref":"4","xy":[127.4,66.26],"front":"-","back":"A","mounting":"BA-Ausruestungsstaender Kippstander","hanging":false,"ref_from":"sbb","fid":"fid 293978573"}
+]

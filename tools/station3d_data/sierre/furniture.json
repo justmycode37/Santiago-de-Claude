@@ -1,0 +1,9 @@
+[
+{"kind":"clock","xy":[-38.0,-28.1],"mounting":"BA-Dach_BE Marquise quai 2","level":null,"source":"SBB haltestelle-uhr","source_id":"38852631"},
+{"kind":"clock","xy":[56.87,42.21],"mounting":null,"level":null,"source":"SBB haltestelle-uhr","source_id":"38860919"},
+{"kind":"clock","xy":[-21.55,-1.09],"mounting":null,"level":null,"source":"SBB haltestelle-uhr","source_id":"38852287"},
+{"kind":"clock","xy":[42.49,20.95],"mounting":"BA-Dach_BE Marquise quai 2","level":null,"source":"SBB haltestelle-uhr","source_id":"38852635"},
+{"kind":"ticket_machine","xy":[-33.32,8.0],"mounting":"ePOS","level":null,"source":"SBB billetautomat","source_id":"01509254"},
+{"kind":"ticket_machine","xy":[-32.67,7.41],"mounting":"ePOS","level":null,"source":"SBB billetautomat","source_id":"01509255"},
+{"kind":"ticket_machine","xy":[-67.14,12.71],"mounting":"andere","level":null,"source":"SBB billetautomat","source_id":"None"}
+]

@@ -1,0 +1,10 @@
+[
+{"kind":"clock","xy":[-22.68,15.85],"mounting":"BA-Dach_BE Vordach Busbahnhof","level":null,"source":"SBB haltestelle-uhr","source_id":"136249647"},
+{"kind":"clock","xy":[15.02,9.59],"mounting":"BA-Dach_BE PD Zwischenperron","level":null,"source":"SBB haltestelle-uhr","source_id":"38850549"},
+{"kind":"clock","xy":[-16.6,74.14],"mounting":"BA-Dach_BE PD Zwischenperron","level":null,"source":"SBB haltestelle-uhr","source_id":"38850537"},
+{"kind":"clock","xy":[-18.25,20.67],"mounting":"BA-Dach_BE Haus PD Nord","level":null,"source":"SBB haltestelle-uhr","source_id":"122239897"},
+{"kind":"clock","xy":[12.95,-20.96],"mounting":"BA-Dach_BE Haus PD Sud","level":null,"source":"SBB haltestelle-uhr","source_id":"122239911"},
+{"kind":"clock","xy":[-7.64,26.47],"mounting":"BA-Dach_BE Haus PD Nord","level":null,"source":"SBB haltestelle-uhr","source_id":"122239889"},
+{"kind":"ticket_machine","xy":[-19.06,23.24],"mounting":"ePOS","level":null,"source":"SBB billetautomat","source_id":"03206256"},
+{"kind":"ticket_machine","xy":[-19.76,23.88],"mounting":"ePOS","level":null,"source":"SBB billetautomat","source_id":"03206255"}
+]
