@@ -1056,6 +1056,32 @@ final class LiveSessionTests: XCTestCase {
         }
     }
 
+    /// The phone was in the pocket since they were left behind: "Replan" goes on from where they are now, which is known a moment after it is looked at.
+    func testAfterThePocketItWaitsAMomentForWhereTheyAre() async throws {
+        defer { AppClock.shared.stop() }
+        try await underWay(in: -3)
+        app.location.changed(.authorizedWhenInUse, isPrecise: true)
+        func fix(_ north: Double) {
+            for s in 0..<4 {
+                app.location.onFix?(CLLocation(coordinate: Town.at(0, north), altitude: 0, horizontalAccuracy: 5, verticalAccuracy: 5, timestamp: AppClock.now.addingTimeInterval(Double(s) - 4)))
+            }
+            app.location.pretend(CLLocation(coordinate: Town.at(0, north), altitude: 0, horizontalAccuracy: 5, verticalAccuracy: 5, timestamp: AppClock.now))
+        }
+        fix(900)
+        tracking.setHidden(true)
+        AppClock.shared.start(at: AppClock.now.addingTimeInterval(120))
+        tracking.setHidden(false)
+        let before = Wire.plans.count
+        tracking.replan()
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertTrue(tracking.isReplanning)
+        XCTAssertEqual(Wire.plans.count, before, "nothing is asked yet")
+        fix(1500)
+        await until("it is planned") { !tracking.isReplanning }
+        let asked = try XCTUnwrap(Wire.plans.last)
+        XCTAssertEqual(asked.from.pos.coordinate.latitude, Town.at(0, 1500).latitude, accuracy: 0.0001)
+    }
+
     /// Without a position, at the stop that is the destination: from there to there nothing can be planned.
     func testAtTheDestinationThePageStaysToo() async throws {
         try await underWay(in: -31)
