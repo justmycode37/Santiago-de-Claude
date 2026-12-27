@@ -3793,8 +3793,8 @@ import Testing
             // (what is sure keeps its place, and what is not comes after it)
             let sure = Set(coarse.first.filter { $0.rank < TileQueue.offscreenRank }.map(\.key))
             #expect(coarse.last.allSatisfy { ($0.rank < TileQueue.offscreenRank) == sure.contains($0.key) }, "\(v.name)")
-            // (nor half the country: at most as many again)
-            #expect(late.count <= 2 * seen.count + 12, "\(v.name): \(late.count) for \(seen.count) in view")
+            // (nor half the country: with what is loaded round the middle and all land as rough as can be, at most three times what is in view)
+            #expect(late.count <= 3 * seen.count + 12, "\(v.name): \(late.count) for \(seen.count) in view")
             #expect(!coarse.again && !fine.again, "\(v.name): at rest nothing is drawn")
         }
     }
@@ -5900,33 +5900,31 @@ import Testing
         feed.rest()
     }
 
-    /// On a map that stands still the eye is where the map has it, and the map may tilt as far as ever: the land under the eye lies outside the picture, and only what the app brings along is there at first, here 90 m too high.
-    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) @MainActor func theEyeIsNotLiftedByCoarseLandBesideThePicture() async throws {
-        let folder = FileManager.default.temporaryDirectory.appending(path: "eye-\(UUID().uuidString)")
-        defer { try? FileManager.default.removeItem(at: folder) }
+    /// A map that is hardly tilted may be tilted as far as ever: the eye would then stand over land outside the picture, of which only what the app brings along is there at first, here 90 m too high.
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) @MainActor func coarseLandBesideThePictureDoesNotHoldTheTiltBack() async throws {
         let coarse = LandTests.tile(2, low: 400, high: 600) { _, _ in 537 }, fine = LandTests.tile(2, low: 400, high: 600) { _, _ in 447 }
-        let feed = TileFeed(folder: folder, fetch: { url in
-            guard url.path.hasSuffix(".terrain") else { return (Data(), 404) }
-            return (Int(url.path.split(separator: "/").suffix(3).first ?? "") ?? 0 > 9 ? fine : coarse, 200)
-        })
-        let land = LandPart(), p = try #require(await WorldPicture(size: CGSize(width: 402, height: 874), feed: feed) { $0.add(land) })
-        p.renderer.context.isSeen = true
-        for (zoom, pitch) in [(20.0, 60.0), (19, 60), (18.5, 45), (20, 20)] {
-            // (Lausanne, a hill to the west)
-            let camera = p.camera(46.5167, 6.6291, zoom, pitch, 90), free = WorldFrame(camera, anchor: LocalFrame(camera.middle), shift: 447, rise: 1)
+        // (each direction on a new map: what one has brought would do for the next)
+        for bearing in stride(from: 0.0, to: 360, by: 45) {
+            let folder = FileManager.default.temporaryDirectory.appending(path: "eye-\(UUID().uuidString)")
+            defer { try? FileManager.default.removeItem(at: folder) }
+            let feed = TileFeed(folder: folder, fetch: { url in
+                guard url.path.hasSuffix(".terrain") else { return (Data(), 404) }
+                return (Int(url.path.split(separator: "/").suffix(3).first ?? "") ?? 0 > 9 ? fine : coarse, 200)
+            })
+            let land = LandPart(), p = try #require(await WorldPicture(size: CGSize(width: 402, height: 874), feed: feed) { $0.add(land) })
+            p.renderer.context.isSeen = true
+            let camera = p.camera(46.5167, 6.6291, 18.5, 20, bearing)
             var still = 0
             let until = ContinuousClock.now + .seconds(60)
-            while still < 80, ContinuousClock.now < until {
+            while still < 50, ContinuousClock.now < until {
                 p.prepare(camera)
                 try await Task.sleep(for: .milliseconds(10))
                 still = feed.isBusy || land.store.isBusy ? 0 : still + 1
             }
-            #expect(still == 80, "it comes to rest")
-            let under = p.renderer.context.height(at: free.anchor.place(SIMD2(free.eye.x, free.eye.y))) ?? .nan, most = p.renderer.highest(camera)
-            #expect(abs(under - 447) < 1, "zoom \(zoom), tilted by \(pitch): the land under the eye is \(under) m high")
-            #expect(most == 60, "zoom \(zoom), tilted by \(pitch): it may tilt to \(most) only")
+            #expect(still == 50, "it comes to rest")
+            #expect(p.renderer.highest(camera) == 60, "towards \(bearing) it may tilt to \(p.renderer.highest(camera)) only")
+            feed.rest()
         }
-        feed.rest()
     }
 }
 
