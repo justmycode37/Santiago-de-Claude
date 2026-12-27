@@ -1,11 +1,8 @@
-import { destMarker } from './search.ts';
 import { AIMED, hasForecast, isAsPlanned, kDur, kDurExact, spareLevel, type StopTime } from './journey-notes.ts';
-import { platformKey } from './platforms.ts';
-import { gpsPlace, journeyProgress, stopKms } from './tracking.ts';
-import { levelShort, platformOf, platformWord, splitPlatform } from './live-vehicles.ts';
-import { cumKm, cumOf, distKm, lengthKm, pointAtKm, rideStopLabel, splitAtKm, stopZoom } from '../geo.ts';
+import { platformKey } from '../util.ts';
+import { cumKm, cumOf, distKm, lengthKm, pointAtKm, projectOnSeg, rideStopLabel, splitAtKm, stopZoom } from '../geo.ts';
 import type { RoutedWalk, WalkEnd } from './routing.ts';
-import { journey, searchState } from './state.ts';
+import { journey, searchState, tracking } from './state.ts';
 import { SETTINGS } from '../settings.ts';
 import { viasOf, type JourneyVia } from '../shared-journey.ts';
 import { KANTE, type KanteFloorChange, type KanteWalkDir } from '../engine.ts';
@@ -17,8 +14,35 @@ import type { RouteFeature, RouteFeatureProps } from './journey-map.ts';
 import { nowMs } from '../now.ts';
 import { swissDayLabel, swissHm } from '../swiss-time.ts';
 
+export const nounOf = (mode: LineMode) => (mode === 'train' || mode === 'cable' ? 'Platform' : mode === 'boat' ? 'Pier' : 'Bay');
+export const platformWord = (j: LineLike) => nounOf(modeOf(j.category));
+const platformOf = (stop: StopCall) => ((stop.quay?.label || '') + (stop.quay?.sectors || '')) || '–';
+const levelShort = (l: number) => (l < 0 ? `−${-l}` : String(l));
+function splitPlatform(p: string | null | undefined): { num: string; sectors: string } {
+  const m = /^(\d+)\s*([A-Z](?:\s*-\s*[A-Z])?|[A-Z]{2,})$/i.exec(p || ''), s = m ? m[2].toUpperCase().replace(/\s*-\s*/, '–') : '';
+  return m ? { num: m[1], sectors: !s.includes('–') && s.length > 1 ? `${s[0]}–${s[s.length - 1]}` : s } : { num: p || '', sectors: '' };
+}
+
+export function stopKms(st: JourneyRideStep): number[] {
+  if (st._kmFor === st.path) return st._kms!;
+  const cs = st.path, cum = cumKm(cs);
+  st._kmFor = cs;
+  if (st.pathIdx?.length === st.stops.length && st.pathIdx.every((i) => i < cs.length)) return (st._kms = st.pathIdx.map((i) => cum[i]));
+  let j0 = 0;
+  return (st._kms = st.stops.map((p) => {
+    let best: { d: number; j: number; km: number } | null = null;
+    for (let j = j0; j < cs.length - 1; j++) {
+      const q = projectOnSeg(p, cs[j], cs[j + 1]);
+      if (!best || q.d < best.d) best = { d: q.d, j, km: cum[j] + q.t * (cum[j + 1] - cum[j]) };
+      if (q.d < 40) break;
+    }
+    if (best) j0 = best.j;
+    return best ? best.km : cum.at(-1)!;
+  }));
+}
+
 export type LineMode = 'train' | 'tram' | 'bus' | 'boat' | 'cable';
-export { hasForecast, type StopTime };
+export { hasForecast, kDur, kDurExact, modeOf, type StopTime };
 export interface LineLike { category?: string | null; number?: string | null; operator?: string | null; to?: string | null }
 export interface JourneyDirection { kind: KanteWalkDir['kind'] | 'arrive'; connector?: string; text: string; name?: string; coords?: LngLat[] | null; from?: number; to?: number }
 export interface WalkedPiece { coords: LngLat[]; guess: boolean }
@@ -93,8 +117,6 @@ const MODE_ICON = {
   straight: '<path d="M12 20V4M6 10l6-6 6 6"/>', stairs: '<path d="M4 20h5v-5h5v-5h5V5"/>',
 };
 export const icon = (name: keyof typeof MODE_ICON) => `<svg viewBox="0 0 24 24" aria-hidden="true">${MODE_ICON[name]}</svg>`;
-export { categoryMode as modeOf } from '../line-colors.ts';
-export { kDur, kDurExact };
 export const lineLabel = (j: LineLike, c = (j.category || '').toUpperCase(), n = /[A-Za-z0-9]/.test(j.number || '') ? String(j.number).replace(/^0+(?=\d)/, '') : '') =>
   (!n || (lookIs13() && n.toUpperCase() === c) ? c : /^(S|SN)$/.test(c) ? c + n : /^(R|RE|IR|IC|EC|ICE)$/.test(c) ? `${c} ${n}` : /^(B|T|BUS|TRAM)$/.test(c) ? n : `${c} ${n}`.trim());
 export const fmtTime = (iso: string | number | null | undefined, t = iso ? new Date(iso).getTime() : NaN) => (Number.isFinite(t) ? swissHm(t) : '--:--');
@@ -186,11 +208,11 @@ export function viaMark(steps: JourneyStep[], via = journey.via) {
 type Place = { i: number; kmIn: number };
 export const gotAt = (st: JourneyStep | undefined, g = st?.got, end = g && st && st.type !== 'ride' ? footEnd(st) : null): number | null =>
   (!g || !st ? null : st.type === 'ride' || (end && distKm(g.ll, end) < 0.001) ? g.at : null);
-export function endAt(st: JourneyStep, p: Place | null = gpsPlace().p, steps: JourneyStep[] = journey.steps, now = nowMs()): number | null {
+export function endAt(st: JourneyStep, p: Place | null = tracking.hooks?.gpsPlace?.()?.p ?? null, steps: JourneyStep[] = journey.steps, now = nowMs()): number | null {
   const got = gotAt(st), k = steps.indexOf(st), short = st.got || (p && k >= 0 && p.i <= k) ? now : st.seen;
   return got != null || st.t1 == null ? got : short != null ? Math.max(st.t1, short) : st.t1;
 }
-export function viaArrival(steps: JourneyStep[], station: string | undefined, stayS = 0, p: Place | null = gpsPlace().p, now = nowMs(), n = 1)
+export function viaArrival(steps: JourneyStep[], station: string | undefined, stayS = 0, p: Place | null = tracking.hooks?.gpsPlace?.()?.p ?? null, now = nowMs(), n = 1)
   : { i: number; t: number; end: boolean } | null {
   const v = viaStep(steps, station, n), st = v && steps[v.i];
   if (!v || !st) return null;
@@ -382,7 +404,7 @@ export function viaSpareOf(steps: readonly JourneyStep[], i: number) {
 }
 export const stepCoords = (st: JourneyStep) => [...(st.lines || []).flat(), ...(st.path || []), ...((st.points?.filter(Boolean) as LngLat[]) || []),
   ...(st.board ? [st.board] : []), ...(st.alight ? [st.alight] : []),
-  ...(st.type === 'arrive' ? [...(destMarker._map ? [destMarker.getLngLat().toArray()] : []), ...(st.end ? [st.end] : [])] : [])];
+  ...(st.type === 'arrive' ? [...((c) => (c ? [c] : []))(tracking.hooks?.destCoord?.() ?? null), ...(st.end ? [st.end] : [])] : [])];
 export const splitLine = (cs: LngLat[], frac: number, cum = cumKm(cs), total = cum.at(-1)!): [LngLat[], LngLat[], LngLat] =>
   (cs.length < 2 || !(frac * total <= total) ? [cs, [cs.at(-1)!], cs.at(-1)!] : splitAtKm(cs, cum, frac * total));
 const pointAlong = (cs: LngLat[], km: number, cum = cs.length > 1 ? cumKm(cs) : null): LngLat | undefined =>
@@ -411,7 +433,7 @@ export const journeyRailParts = new WeakMap<LngLat[], RideParts>();
 /** Of a line cut in two where you are: the first part gives the whole line, the second none (what does not mind where you are stays as it is). */
 export const uncut = new WeakMap<LngLat[], LngLat[]>();
 export function stepFeatures(steps: JourneyStep[], showTunnels: boolean) {
-  const f: RouteFeature[] = [], p = journeyProgress();
+  const f: RouteFeature[] = [], p = tracking.hooks?.journeyProgress?.() ?? null;
   let previous: JourneyRideStep | undefined, previousDone = false;
   const doneAt = (step: number, km?: number) => !!p && (step < p.i || (km != null && step === p.i && km <= p.kmIn));
   const add = (geometry: RouteFeature['geometry'], properties: RouteFeatureProps) => f.push({ type: 'Feature', properties, geometry });

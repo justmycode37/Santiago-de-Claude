@@ -1,5 +1,5 @@
 // What the parts of the page Now share: a quiet row, names left as they are, and drawing again without a jump.
-import { h, kBtn } from '../app/sheet.ts';
+import { h, kBtn } from '../app/ui-bits.ts';
 import { icon } from './icons.ts';
 export const plain = <T extends HTMLElement>(el: T) => Object.assign(el, { translate: false });
 /** A name inside a sentence, as showToast() takes it. */

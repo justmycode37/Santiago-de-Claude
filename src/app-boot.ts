@@ -1,5 +1,4 @@
 import './map-layers.ts';
-import './pricing-history.ts';
 import { SETTINGS } from './settings.ts';
 import './walk-pace.ts';
 import { KANTE } from './engine.ts';
@@ -43,8 +42,11 @@ import { CLOCK, nowMs } from './now.ts';
 import { SEARCH_HISTORY } from './search-history.ts';
 import { SAVED_PLACES, recentOf, recentShortcuts, type RecentShortcut } from './saved-places.ts';
 import { load, reloadNote } from './lazy.ts';
-import { startExtensions } from './extensions/runtime.ts';
+import { EXTENSIONS, startExtensions } from './extensions/runtime.ts';
 import { root } from './theme.ts';
+import { registerAppActions } from './app/app-bridge.ts';
+import { hideWayOnMap, showWayOnMap } from './app/now-way-map.ts';
+import { in3D, on3D, set3D } from './app/map13-camera.ts';
 
 export { home, LAYERS, LAYERS_OF_13, LAYERS_OF_OLD, setBootHandle, startFrame };
 
@@ -178,7 +180,31 @@ function startAddonsLazy() {
   if (root.dataset.onboarding) void ensureOnboarding();
   else SETTINGS.onOpen(() => void ensureOnboarding());
 }
+let booted = false;
 export function bootApp(look13: boolean, swNewer = false) {
+  if (booted) return;
+  booted = true;
+  registerAppActions({
+    showDestinationJourney: tripEnds.showDestinationJourney,
+    startHere: tripEnds.startHere,
+    setRole: savedPlaces.setRole,
+    openSaved: journeyNav.openSaved,
+    openBoardById: platforms.openBoardById,
+    followDeparture: vehicleFollow.followDeparture,
+    openPlaceResult: tripEnds.openPlaceResult,
+    openField: tripEnds.openField,
+    uncoverSearch: sheet.uncoverSearch,
+    closeBoard: platforms.closeBoard,
+    queueSheet: sheetContent.queueSheet,
+    showWay: showWayOnMap,
+    hideWay: hideWayOnMap,
+    setMapView: overlays.setMapView,
+    getMapView: () => overlays.mapView,
+    in3D,
+    set3D,
+    on3D,
+    isAddonOn: (id) => EXTENSIONS.isOn(id),
+  });
   overlays.startMapView();
   [overlays, location, searchPins, tripEnds, pins, platforms, liveEngine, liveVehicles, sheet, sheetContent, tripReminders, journeyActions].forEach((m) => m.start());
   addEventListener('app:stop-following', () => { if (journeyNav.followLayer.isOpen()) journeyNav.followLayer.close(); });
@@ -218,4 +244,5 @@ export function bootApp(look13: boolean, swNewer = false) {
   if (look13) KANTE.load();
   if (swNewer) updates.workerSaysNewer();
   if (navigator.serviceWorker) navigator.serviceWorker.addEventListener('message', (e) => (e.data as { newerVersion?: boolean } | null)?.newerVersion && updates.workerSaysNewer());
+  root.dataset.appReady = '';
 }

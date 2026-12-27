@@ -6,10 +6,9 @@ import { SAVED_JOURNEYS, type SavedJourney } from '../saved-places.ts';
 import { viasOf } from '../shared-journey.ts';
 import { storedList } from '../store.ts';
 import { showToast } from '../toast.ts';
-import { openSaved } from '../app/journey-nav.ts';
-import { kDur, modeOf } from '../app/journey-steps.ts';
-import { nounOf } from '../app/live-vehicles.ts';
-import { MODE_NAME, h, kDelay, kSaid } from '../app/sheet.ts';
+import { runApp } from '../app/app-bridge.ts';
+import { kDur, modeOf, nounOf } from '../app/line-ui.ts';
+import { MODE_NAME, h, kDelay, kSaid } from '../app/ui-bits.ts';
 import { placeNames } from '../app/via-host.ts';
 import { glide, plain, quietRow, quoted, steady } from './now-bits.ts';
 import { cardShell } from './now-card.ts';
@@ -105,7 +104,7 @@ export function savedOf(host: HTMLElement, swipes: Swipes, moving: () => Iterabl
   // What is done with a card
   const find = (id: string) => SAVED_JOURNEYS.list(nowMs()).find((s) => s.id === id);
   const change = (what: () => void) => { glide(moving, () => { what(); draw(); }); wake(); };
-  function open(id: string) { const s = find(id); s ? openSaved(s.j) : draw(); }
+  function open(id: string) { const s = find(id); s ? runApp((a) => a.openSaved(s.j)) : draw(); }
   function pin(id: string) {
     const was = isPinned(id), ids = JOURNEY_PINS_KEY.get().map((p) => p.id).filter((p) => p !== id && find(p));
     change(() => setPins(was ? ids : [id, ...ids]));

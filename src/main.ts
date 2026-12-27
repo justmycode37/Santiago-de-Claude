@@ -1,6 +1,9 @@
 import { load, LoadError } from './lazy.ts';
-import type { LayerEntry } from './layers.ts';
+import { LAYERS, type LayerEntry } from './layers.ts';
+import { LAYERS_OF_13, LAYERS_OF_OLD } from './shell/look.ts';
+import { setAppLoader } from './app/app-bridge.ts';
 import { bootNow, type BootHandle } from './shell/boot-now.ts';
+import { h, kBtn } from './dom.ts';
 
 type CapGlobal = { Capacitor?: { isNativePlatform?(): boolean } };
 const root = document.documentElement;
@@ -10,7 +13,7 @@ const onHide = (fn: () => void) => document.addEventListener('visibilitychange',
 // Hold geolocation synchronously before DOMContentLoaded if the onboarding tour is going to run.
 if (root.dataset.onboarding && window.EARLY_GEO) window.EARLY_GEO.held = true;
 
-// Inline tiny startup predicates so main.js has only 1 static chunk import (lazy.ts).
+// Inline tiny startup predicates so main.js stays minimal.
 const stylesCame = () => [...document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"][href*="look-"]')].every((l) => {
   try { return !!l.sheet?.cssRules.length; } catch { return false; }
 });
@@ -96,6 +99,9 @@ const fastNow = look13 && knownLang && !askedFor(location.hash, location.search,
 
 let boot: BootHandle | null = null;
 let appP: Promise<void> | null = null;
+let mapP: Promise<unknown> | null = null;
+let frameStarted = false;
+let layersStarted = false;
 let swNewer = false;
 navigator.serviceWorker?.addEventListener('message', (e) => {
   if ((e.data as { newerVersion?: boolean } | null)?.newerVersion) swNewer = true;
@@ -141,7 +147,6 @@ function ensureAppRest(): Promise<void> {
     };
     link.addEventListener('load', () => { link.media = 'all'; done(); }, { once: true });
     link.addEventListener('error', onFail, { once: true });
-    // If the link already finished loading or failing before listeners attached:
     if (link.sheet) {
       if (hasRules(link)) { link.media = 'all'; done(); }
       else onFail();
@@ -165,16 +170,74 @@ function handleBootFailure(e: unknown) {
   window.startGaveUp?.();
 }
 
+function loadMapOnly(): Promise<unknown> {
+  return mapP ??= load(import.meta.url, () => import('./app/map.ts')).catch(() => { mapP = null; });
+}
+
+function startFrameFast(bootHandle: BootHandle | null): Promise<void> {
+  let pending: BootHandle | null = bootHandle, box: HTMLElement | null = null, behind: HTMLElement[] = [], busy = false;
+  const run = () => load(import.meta.url, () => import('./shell/frame.ts')).then(async (m) => {
+    if (m.needsImmediateTrip()) await m.preloadTrip();
+    const b = pending;
+    pending = null;
+    m.start(b);
+  });
+  const gone = () => {
+    removeEventListener('online', again);
+    behind.forEach((el) => { el.inert = false; });
+    box?.remove();
+    [box, behind] = [null, []];
+  };
+  const tell = (e: unknown) => {
+    console.warn('The new look did not start', e);
+    const why = e instanceof LoadError ? e.failure : 'stuck', reload = why !== 'offline', first = !box;
+    document.querySelector('.look-still')?.remove();
+    pending?.consume();
+    pending = null;
+    box ??= h('div', 'start-failure');
+    box.setAttribute('role', 'alert');
+    const text = why === 'updated' ? 'A newer version of the app is there. Reload the page to use it.' : 'The page could not be loaded. Check the connection and try again.';
+    const button = kBtn('', null, reload ? () => location.reload() : again, reload ? 'Reload' : 'Try again');
+    box.replaceChildren(h('div', null, h('p', null, text), button));
+    if (!first) return void button.focus();
+    behind = [...document.body.children].filter((el): el is HTMLElement => el instanceof HTMLElement && !el.inert);
+    behind.forEach((el) => { el.inert = true; });
+    document.body.append(box);
+    addEventListener('online', again);
+    button.focus();
+  };
+  const go = () => run().then(gone, tell);
+  function again() {
+    if (busy) return;
+    busy = true;
+    void go().finally(() => { busy = false; });
+  }
+  return go();
+}
+
 function loadApp(): Promise<void> {
   return appP ??= Promise.all([
     load(import.meta.url, () => import('./app-boot.ts')),
     ensureAppRest(),
-  ]).then(([{ bootApp, home, LAYERS, LAYERS_OF_13, LAYERS_OF_OLD, setBootHandle, startFrame }]) => {
+  ]).then(([{ bootApp, home, setBootHandle, startFrame }]) => {
     bootApp(look13, swNewer);
-    setBootHandle(boot);
-    const frame = look13 ? startFrame() : null, openLayers = () => LAYERS.start(resumedLayers(), look13 ? undefined : home.start(), look13 ? LAYERS_OF_OLD : LAYERS_OF_13);
-    frame && needsFrame(history.state) ? void frame.then(openLayers) : openLayers();
-    startResume(LAYERS);
+    if (!frameStarted) {
+      frameStarted = true;
+      setBootHandle(boot);
+      boot = null;
+      const frame = look13 ? startFrame() : null;
+      const openLayers = () => {
+        if (layersStarted) return;
+        layersStarted = true;
+        LAYERS.start(resumedLayers(), look13 ? undefined : home.start(), look13 ? LAYERS_OF_OLD : LAYERS_OF_13);
+        startResume(LAYERS);
+      };
+      frame && needsFrame(history.state) ? void frame.then(openLayers) : openLayers();
+    } else if (!layersStarted) {
+      layersStarted = true;
+      LAYERS.start(resumedLayers(), undefined, LAYERS_OF_OLD);
+      startResume(LAYERS);
+    }
     if (!look13) {
       const q = document.getElementById('q') as HTMLInputElement | null;
       if (q && (q.value || document.activeElement === q)) q.dispatchEvent(new Event(q.value ? 'input' : 'focus', { bubbles: true }));
@@ -185,13 +248,35 @@ function loadApp(): Promise<void> {
   });
 }
 
+setAppLoader(loadApp);
 cacheMap();
+
 if (fastNow) {
   const winW = innerWidth, isDesktop = winW >= 1000;
   boot = bootNow(() => { void loadApp(); }, BOOT_WORDS[savedLang || 'en'], winW);
-  if (isDesktop || document.hidden) void loadApp(); // (a tab in the background draws no frames to wait for)
-  else requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(() => void loadApp(), 0)));
+  frameStarted = true;
+  const takenBoot = boot;
+  boot = null;
+  // On desktop, start MapLibre canvas creation in parallel with the lightweight real shell (without waiting for app-boot).
+  if (isDesktop) void loadMapOnly();
+  const frameP = startFrameFast(takenBoot);
+  void frameP.then(() => {
+    if (!layersStarted) {
+      layersStarted = true;
+      LAYERS.start(resumedLayers(), undefined, LAYERS_OF_OLD);
+      startResume(LAYERS);
+    }
+    // Load the map canvas first on phones so MapLibre doesn't share 4G bandwidth with app-boot; on desktop overlap both.
+    const startRest = () => { if (!appP) void loadApp(); };
+    if (isDesktop || document.hidden) {
+      if (!isDesktop) void loadMapOnly();
+      startRest();
+    } else {
+      void loadMapOnly().then(startRest, startRest);
+    }
+  });
 } else {
+  if (look13 && innerWidth >= 1000) void loadMapOnly();
   void loadApp();
 }
 

@@ -20,7 +20,7 @@ const INDEX = named('station-index', 'stations3d/index.js'), LAYOUTS = named('st
 
 for (const [what, release, config] of [['release for GitHub Pages (--no-config)', true, false], ['release', true, true], ['local build', false, true]] as const) {
   console.log(what);
-  const made = makeScripts(release, config);
+  const made = await makeScripts(release, config);
   const files = new Map(made.map((m) => [m.file, m.content]));
   const html = text(files.get('index.html')!);
   const srcs = scriptSrcs(html);

@@ -3,9 +3,9 @@ import { nowMs } from '../now.ts';
 import { SAVED_PLACES } from '../saved-places.ts';
 import { flagKey } from '../store.ts';
 import { lastWay, lastWayHome, openLastWay } from '../app/last-way-home.ts';
-import { fixAge, isOutside, onFix, recoverWatch, sayBlocked, userAccuracy, userLngLat } from '../app/location.ts';
-import { setRole } from '../app/saved-places-ui.ts';
-import { h } from '../app/sheet.ts';
+import { fixAge, isOutside, onFix, recoverWatch, sayBlocked, userAccuracy, userLngLat } from '../app/geo-core.ts';
+import { runApp } from '../app/app-bridge.ts';
+import { h } from '../app/ui-bits.ts';
 import { icon } from './icons.ts';
 import { glide, putKeyed, quietLine, quietRow } from './now-bits.ts';
 import { cardsOf, clock, online } from './now-cards.ts';
@@ -51,8 +51,8 @@ export function start(host: HTMLElement) {
     putKeyed(below, [
       ...(says ? [keyed('last', quietRow(nowIcon('house', 28.5), 'Last way home',
         says.says === 'by' ? `Leave by ${clock(says.t)}` : says.says === 'left' ? `Left at ${clock(says.t)}` : says.says === 'in' ? `Leave in ${says.min} min` : 'Time to leave', openLastWay))] : []),
-      ...(missing.length === 2 ? [keyed('both', quietRow(nowIcon('house', 28.5), 'Add Home and Work', null, () => setRole('home')))]
-        : missing.length && !ENOUGH.get() ? [keyed(missing[0], quietRow(nowIcon(missing[0] === 'home' ? 'house' : 'work', 28.5), missing[0] === 'home' ? 'Set home' : 'Set work', null, () => setRole(missing[0]),
+      ...(missing.length === 2 ? [keyed('both', quietRow(nowIcon('house', 28.5), 'Add Home and Work', null, () => runApp((a) => a.setRole('home'))))]
+        : missing.length && !ENOUGH.get() ? [keyed(missing[0], quietRow(nowIcon(missing[0] === 'home' ? 'house' : 'work', 28.5), missing[0] === 'home' ? 'Set home' : 'Set work', null, () => runApp((a) => a.setRole(missing[0])),
           () => glide(parts, () => { ENOUGH.set(true); drawRows(); })))] : []),
     ]);
   }

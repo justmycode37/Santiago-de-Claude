@@ -1,5 +1,5 @@
 // What a card of the page Now offers on a right click or a long press.
-import { h, kBtn } from '../app/sheet.ts';
+import { h, kBtn } from '../app/ui-bits.ts';
 import { LAYERS } from '../layers.ts';
 export interface CardAction { label: string; sign: Node; run: () => void; alert?: boolean }
 const HOLD_MS = 480;

@@ -8,7 +8,7 @@ import { isOn, list as historyList, recent, samePlace, type HistoryPlace } from 
 import { SETTINGS } from '../settings.ts';
 import { chainVias, viasOf, type JourneyVia } from '../shared-journey.ts';
 import { announce } from '../announce.ts';
-import { KIND, inputs, type SearchField, type SearchIcon, type SearchResult } from '../app/search.ts';
+import { KIND, inputs, type SearchField, type SearchIcon, type SearchResult } from '../app/search-dom.ts';
 import { setRoute } from '../app/journey-map.ts';
 import { fmtTime, kDur } from '../app/journey-steps.ts';
 import { openSaved, planLayer } from '../app/journey-nav.ts';

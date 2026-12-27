@@ -1,6 +1,6 @@
 // The search as a page. From the strip (Strip.swift, SearchContent.swift) the strip itself is the field: on a phone at the foot, on the keyboard, the list over it;
 // on a desktop at the column's top. For a place of the trip (PlacePicker.swift) the field is at the top. The fields and the list are the app's own (src/app/search*.ts); here is what makes a page of them.
-import { FIELDS, clears, form, inputs, list, searchPage, wrap, type SearchField, type TripField } from '../app/search.ts';
+import { FIELDS, clears, form, inputs, list, searchPage, wrap, type SearchField, type TripField } from '../app/search-dom.ts';
 import { onTap } from '../app/search-pins.ts';
 import { renderHistory } from '../app/search-history-ui.ts';
 import { renderSavedJourneys, renderShortcuts, settingRole } from '../app/saved-places-ui.ts';
@@ -117,6 +117,7 @@ function overKeyboard() {
   place();
 }
 export function start(openPlan: () => void) {
+  wrap.querySelectorAll('[data-early]').forEach((el) => el.remove());
   wrap.prepend(h('div', 'look-search-head', title, kBtn('look-round look-glass', 'Close the search', () => LAYERS.of('search').close(), icon('close', 22))));
   form.prepend(h('span', 'look-field-pin', pin(18, 24), icon('search', 20)));
   form.append(kBtn('look-field-turn', 'Choose where the trip starts', () => (closeSearch(), openPlan()), icon('turn', 24)));

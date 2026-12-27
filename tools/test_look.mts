@@ -89,8 +89,8 @@ test('its styles are written into the page where they belong, before anything is
   const late = fs.readdirSync(path.join(ROOT, 'src/shell')).map((f) => `src/shell/${f}`).concat('src/explore/index.ts').filter((f) => /rel: 'stylesheet'/.test(read(f)));
   deepEq(late, [], 'no part brings its styles after its content');
 });
-test('the release names them by content, and lists for the service worker what a start without a connection needs', () => {
-  const made = makeScripts(true, false), page = String(made.find((m) => m.file === 'index.html')!.content), names = made.map((m) => m.file), listed = JSON.parse(LOOK_FILES.exec(page)![1]) as string[];
+await testAsync('the release names them by content, and lists for the service worker what a start without a connection needs', async () => {
+  const made = await makeScripts(true, false), page = String(made.find((m) => m.file === 'index.html')!.content), names = made.map((m) => m.file), listed = JSON.parse(LOOK_FILES.exec(page)![1]) as string[];
   const styles = names.filter((f) => LOOK_STYLES.test(f));
   eq(styles.length, 2);
   for (const f of styles) assert(listed.includes(f), f);
@@ -135,7 +135,7 @@ test('shell.css: each rule needs the switch, and the colours are in the first bl
 });
 
 group('The first picture, before the app runs');
-const RELEASE = String(makeScripts(true, false).find((m) => m.file === 'index.html')!.content), STILL = RELEASE.split('<script>').map((x) => x.split('</script>')[0]).find((x) => x.includes('look-still'))!;
+const RELEASE = String((await makeScripts(true, false)).find((m) => m.file === 'index.html')!.content), STILL = RELEASE.split('<script>').map((x) => x.split('</script>')[0]).find((x) => x.includes('look-still'))!;
 /** What the script writes into the page: the page's name and size, and the words. */
 function still({ look = '13', language = null as string | null, width = 390, hash = '', search = '', state = null as unknown, sheet = { cssRules: [{}] } as unknown, onboarding = undefined as string | undefined }) {
   const words = [{ textContent: '' }, { textContent: '' }], dataset: Record<string, string | undefined> = { look, onboarding }, made: string[] = [];

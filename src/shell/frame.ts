@@ -1,9 +1,10 @@
 // The frame of the new look: pages, tabs or sidebar, strip, menu, soft edges. What is on each page is in the page's own file. docs/look-13.md
-import { map } from '../app/map.ts';
+import { getMap, whenMap } from '../app/app-bridge.ts';
 import { mapSpace } from '../app/map-space.ts';
-import { inputs } from '../app/search.ts';
-import { h, kBtn } from '../app/sheet.ts';
-import { layoutTop } from '../app/trip-ends.ts';
+import { inputs } from '../app/search-dom.ts';
+import { h, kBtn } from '../app/ui-bits.ts';
+import { layoutTop } from '../app/layout-top.ts';
+import { startGeoCore } from '../app/geo-core.ts';
 import { LAYERS } from '../layers.ts';
 import { load } from '../lazy.ts';
 import { textKey } from '../store.ts';
@@ -16,7 +17,7 @@ import * as mapHint from './map-hint.ts';
 import * as menu from './menu.ts';
 import * as now from './now.ts';
 import { PAGES, currentPage, currentSize, foldsAtFirst, go, isBusy, onPage, shownPage, sideOf, spaceOf, startPages, type Page } from './pages.ts';
-import { failed } from './start.ts';
+import { failed } from './failed.ts';
 import * as strip from './strip.ts';
 import type { BootHandle } from './boot-now.ts';
 const root = document.documentElement, body = document.body, SIDEBAR_KEY = textKey('look-sidebar');
@@ -24,8 +25,9 @@ export const needsImmediateTrip = () => needsFrame(history.state) || askedFor(lo
   || body.matches('.plan-open, .searching, .journey-mode, .following');
 export const preloadTrip = () => strip.preloadSearchTrip().then(() => undefined);
 export function start(boot?: BootHandle | null) {
+  startGeoCore();
   // (nothing translates what belongs to a canvas)
-  window.APP_LANG?.say('Map', (t) => map.getCanvas().setAttribute('aria-label', t));
+  whenMap((m) => window.APP_LANG?.say('Map', (t) => m.getCanvas().setAttribute('aria-label', t)));
   startPages();
   const sideMenu = menu.start(tap, tell), locate = document.getElementById('locateBtn')!;
   const menuBtn = kBtn('look-round look-glass look-menu-btn', 'Menu', () => (currentSize() !== 'desktop' ? sideMenu.open() : side === 'narrow' ? sideMenu.hold() : fold(!folded)), icon('menu', 24));
@@ -72,9 +74,10 @@ export function start(boot?: BootHandle | null) {
   }
   function pad() {
     Object.assign(mapSpace, spaceOf(side, currentPage()));
-    if (busy || map.isMoving()) return;
-    const left = currentSize() === 'desktop' ? mapSpace.side - 48 : 0, was = map.getPadding(), padding = { top: 0, right: 0, bottom: 0, left };
-    if (was.left !== left || was.bottom || was.top) started ? map.easeTo({ padding, duration: 300, easing: (t) => 1 - (1 - t) ** 4 }) : map.setPadding(padding);
+    const m = getMap();
+    if (!m || busy || m.isMoving()) return;
+    const left = currentSize() === 'desktop' ? mapSpace.side - 48 : 0, was = m.getPadding(), padding = { top: 0, right: 0, bottom: 0, left };
+    if (was.left !== left || was.bottom || was.top) started ? m.easeTo({ padding, duration: 300, easing: (t) => 1 - (1 - t) ** 4 }) : m.setPadding(padding);
   }
   /** Said of the two lines: what they open is open. */
   function tell() {
@@ -122,7 +125,13 @@ export function start(boot?: BootHandle | null) {
   new MutationObserver(sync).observe(body, { attributes: true, attributeFilter: ['class'] });
   addEventListener('resize', sync);
   // (not within the move that ends: another may be about to begin, whose centre this one would undo)
-  map.on('moveend', () => (clearTimeout(soon), (soon = window.setTimeout(pad, 60))));
+  whenMap((m) => {
+    const wasStarted = started;
+    started = false;
+    pad();
+    started = wasStarted;
+    m.on('moveend', () => (clearTimeout(soon), (soon = window.setTimeout(pad, 60))));
+  });
   now.start(pages.now);
   if (taken?.scrollTop) {
     pages.now.scrollTop = taken.scrollTop;

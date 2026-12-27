@@ -6,7 +6,7 @@ import { wrap } from './search.ts';
 import { topUiBottom } from './trip-ends.ts';
 import { jBody, jFoot, jHandle, jHead, journeyEl } from './journey-map.ts';
 import { lineLabel, lineVars, modeOf, stopName, type JourneyDirection, type JourneyRideStep, type LineLike, type LineMode } from './journey-steps.ts';
-import { h, kBtn, mk, type HChild } from '../dom.ts';
+import { h, kBtn, type HChild } from '../dom.ts';
 export { h, kBtn };
 import { platformOf, platformWord, splitPlatform } from './live-vehicles.ts';
 import { fitJourney, fitStep } from './pill.ts';

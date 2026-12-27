@@ -1,6 +1,6 @@
 // Keys: / the search, 1 2 3 the pages, arrows through what can be opened, Enter (the browser's own), Escape one step back, ? this overview. Never while someone types.
 // On a card of Now, P pins it and Delete or Backspace removes it (now-cards.ts).
-import { h } from '../app/sheet.ts';
+import { h } from '../app/ui-bits.ts';
 import { LAYERS } from '../layers.ts';
 import { pointerWays, waysList } from './map-hint.ts';
 import { PAGES, currentPage, escapes, go, type Page } from './pages.ts';

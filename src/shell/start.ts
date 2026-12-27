@@ -1,15 +1,9 @@
 // Starts the new look's frame. Without it there is only a map: if it does not come, the page says so until it does. (In the page's own part, with the
 // look of src/inline/start-guard.ts's message in index.html, so that it needs no other file.)
 import { h, kBtn } from '../app/sheet.ts';
-import { LoadError, load } from '../lazy.ts';
-/** What it says, and what its button does: ask again, or (an update took the file away, the browser keeps the failed answer, it broke) the page anew. */
-export function failed(e: unknown): { text: string; button: string; reload: boolean } {
-  const why = e instanceof LoadError ? e.failure : 'stuck', reload = why !== 'offline';
-  return {
-    text: why === 'updated' ? 'A newer version of the app is there. Reload the page to use it.' : 'The page could not be loaded. Check the connection and try again.',
-    button: reload ? 'Reload' : 'Try again', reload,
-  };
-}
+import { load } from '../lazy.ts';
+import { failed } from './failed.ts';
+export { failed };
 import type { BootHandle } from './boot-now.ts';
 let pendingBoot: BootHandle | null = null;
 export const setBootHandle = (b: BootHandle | null) => { pendingBoot = b; };

@@ -12,10 +12,21 @@ export const reloadNote = (e: unknown, action: string): string | null =>
   (!(e instanceof LoadError) || e.failure === 'offline' ? null
     : `${e.failure === 'updated' ? 'The app has been updated' : 'It could not be loaded'}. Reload the page ${action}.`);
 const graph = new Map<string, string[]>(), loaded = new Set<string>(), parts = new Map<string, Promise<unknown>>(), stuck = new Set<string>();
+const inFlight = new Map<string, Promise<boolean>>();
+type LinkLike = {
+  rel: string; href: string; relList?: { supports?(v: string): boolean };
+  addEventListener(type: string, fn: () => void, opts?: { once?: boolean }): void; remove(): void;
+};
 type DocLike = {
-  baseURI: string; getElementById(id: string): { textContent: string | null } | null; querySelectorAll(s: string): Iterable<{ getAttribute(n: string): string | null }>;
+  baseURI: string; head?: { append(n: unknown): void } | null;
+  getElementById(id: string): { textContent: string | null } | null;
+  querySelectorAll(s: string): Iterable<{ getAttribute(n: string): string | null }>;
+  createElement?(tag: string): LinkLike;
 };
 const doc = (globalThis as { document?: DocLike }).document;
+const canModulePreload = (() => {
+  try { return !!doc?.head && !!doc.createElement?.('link')?.relList?.supports?.('modulepreload'); } catch { return false; }
+})();
 if (doc) {
   const at = (file: string) => new URL(file, doc.baseURI).href, data = doc.getElementById('bundle-files');
   if (data) {
@@ -36,9 +47,45 @@ function filesOf(url: string): string[] {
 }
 const statusOf = (f: string, r: Response) => (r.ok && /\.m?js$/.test(new URL(f).pathname) && /^text\/html/i.test(r.headers.get('content-type') || '') ? 404 : r.status);
 async function check(files: string[], fresh: boolean): Promise<void> {
-  const ans = await Promise.all(files.map((f) => fetch(f, fresh ? { cache: 'no-store' } : {}).then((r) => statusOf(f, r), () => 0)));
+  const ans = await Promise.all(files.map((f) => fetch(f, fresh ? { cache: 'no-store' } : { credentials: 'omit' }).then(async (r) => {
+    const s = statusOf(f, r);
+    if (!fresh && s >= 200 && s <= 299) await r.arrayBuffer().catch(() => {});
+    return s;
+  }, () => 0)));
   const bad = files.filter((_, i) => ans[i] < 200 || ans[i] > 299);
   if (bad.length) throw new LoadError('Could not load ' + bad.join(', '), ans.some((s) => s === 404 || s === 410) ? 'updated' : 'offline', bad);
+}
+function preloadOne(f: string): Promise<boolean> {
+  if (loaded.has(f)) return Promise.resolve(true);
+  let p = inFlight.get(f);
+  if (!p) {
+    p = new Promise<boolean>((resolve) => {
+      const link = doc!.createElement!('link');
+      link.rel = 'modulepreload';
+      link.href = f;
+      const done = (ok: boolean) => {
+        if (ok) loaded.add(f);
+        else link.remove();
+        inFlight.delete(f);
+        resolve(ok);
+      };
+      link.addEventListener('load', () => done(true), { once: true });
+      link.addEventListener('error', () => done(false), { once: true });
+      doc!.head!.append(link);
+    });
+    inFlight.set(f, p);
+  }
+  return p;
+}
+async function ensure(files: string[]): Promise<void> {
+  if (!files.length) return;
+  if (canModulePreload) {
+    const ok = await Promise.all(files.map(preloadOne));
+    const bad = files.filter((_, i) => !ok[i]);
+    if (bad.length) await check(bad, true);
+    return;
+  }
+  await check(files, false);
 }
 export function load<T>(base: string, part: () => Promise<T>): Promise<T> {
   if (!/^https?:/.test(base)) return part();
@@ -48,7 +95,7 @@ export function load<T>(base: string, part: () => Promise<T>): Promise<T> {
     const p = (async () => {
       if (stuck.has(url)) throw new LoadError('A failed download of ' + url + ' is kept by the browser', 'stuck');
       const files = filesOf(url).filter((f) => !loaded.has(f));
-      await check(files, false);
+      await ensure(files);
       try {
         const mod = await part();
         files.forEach((f) => loaded.add(f));

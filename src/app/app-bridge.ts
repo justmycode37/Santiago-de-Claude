@@ -1,0 +1,102 @@
+// Action & map seam connecting the fast MapLibre-free shell (frame/now/menu/strip) to the deferred full app & MapLibre.
+import type { Journey } from '../engine-journey.ts';
+import type { BoardDeparture } from '../engine-departures.ts';
+import type { SharedJourney } from '../shared-journey.ts';
+import type { HistoryPlace } from '../search-history.ts';
+import type { JourneyDest, JourneyOrigin } from './state.ts';
+import type { SearchField, SearchResult } from './search.ts';
+import type { JourneyQuery } from './trip-ends.ts';
+import type { MapView } from './overlays.ts';
+import { flagKey } from '../store.ts';
+
+export interface AppActions {
+  showDestinationJourney(r: JourneyDest, quiet?: boolean, shared?: SharedJourney, again?: { query: JourneyQuery; origin?: JourneyOrigin; restore?: boolean }): boolean;
+  startHere(): boolean;
+  setRole(role: 'home' | 'work'): void;
+  openSaved(j: SharedJourney): void;
+  openBoardById(id: string): Promise<boolean>;
+  followDeparture(d: BoardDeparture): void;
+  openPlaceResult(r: SearchResult): void;
+  openField(f: SearchField, at?: number): void;
+  uncoverSearch(): void;
+  closeBoard(): void;
+  queueSheet(): void;
+  showWay(j: Journey): void;
+  hideWay(): void;
+  setMapView(v: MapView): Promise<void>;
+  getMapView(): MapView;
+  in3D(): boolean;
+  set3D(on: boolean): void;
+  on3D(fn: () => void): void;
+  isAddonOn(id: string): boolean;
+}
+
+const FLAT_KEY = flagKey('look-flat');
+let mapInstance: maplibregl.Map | null = null;
+const mapWaiters: ((m: maplibregl.Map) => void)[] = [];
+const on3DWaiters: (() => void)[] = [];
+let appLoader: (() => Promise<void>) | null = null;
+let appActions: AppActions | null = null;
+
+export const setAppLoader = (fn: () => Promise<void>) => { appLoader = fn; };
+export const ensureApp = (): Promise<void> => (appActions ? Promise.resolve() : appLoader ? appLoader() : Promise.resolve());
+export const isAppReady = () => !!appActions;
+
+export function registerMap(m: maplibregl.Map) {
+  if (mapInstance) return;
+  mapInstance = m;
+  mapWaiters.splice(0).forEach((fn) => fn(m));
+}
+export const getMap = (): maplibregl.Map | null => mapInstance;
+export const whenMap = (fn: (m: maplibregl.Map) => void) => (mapInstance ? fn(mapInstance) : void mapWaiters.push(fn));
+
+export function registerAppActions(actions: AppActions) {
+  appActions = actions;
+  on3DWaiters.splice(0).forEach((fn) => actions.on3D(fn));
+}
+
+export const getAppActions = () => appActions;
+
+/** Run an action synchronously if the full app is ready, otherwise load the full app and run it. */
+export function runApp(fn: (a: AppActions) => void) {
+  if (appActions) return fn(appActions);
+  void ensureApp().then(() => { if (appActions) fn(appActions); });
+}
+
+export function getMapView(): MapView {
+  if (appActions) return appActions.getMapView();
+  try { return localStorage.getItem('mapView') === 'satellite' ? 'satellite' : 'map'; } catch { return 'map'; }
+}
+
+export function setMapView(v: MapView): Promise<void> {
+  return appActions ? appActions.setMapView(v) : ensureApp().then(() => appActions?.setMapView(v));
+}
+
+export function in3D(): boolean {
+  return appActions ? appActions.in3D() : !FLAT_KEY.get();
+}
+
+export function set3D(on: boolean): void {
+  if (appActions) appActions.set3D(on);
+  else { FLAT_KEY.set(!on); runApp((a) => a.set3D(on)); }
+}
+
+export function on3D(fn: () => void): void {
+  if (appActions) appActions.on3D(fn);
+  else on3DWaiters.push(fn);
+}
+
+export function isAddonOn(id: string): boolean {
+  if (appActions) return appActions.isAddonOn(id);
+  try {
+    const raw = JSON.parse(localStorage.getItem('extensions') || 'null') as Record<string, unknown> | null;
+    if (raw && typeof raw === 'object' && id in raw) return !!raw[id];
+  } catch {}
+  return false;
+}
+
+export function showOnMapPlace(p: HistoryPlace, onPhone: () => void) {
+  if (appActions) appActions.hideWay();
+  onPhone();
+  runApp((a) => a.openPlaceResult({ title: p.title, subtitle: p.sub, kind: p.kind, origin: p.origin, lngLat: p.ll, ...(p.kanteId && { kanteId: p.kanteId }) } as SearchResult));
+}

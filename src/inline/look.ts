@@ -2,7 +2,7 @@ import { LOOK } from '../storage-names.ts';
 import { LOOK_13, readLook } from '../shell/look.ts';
 
 declare const __LOOK_SHELL__: string, __LOOK_PAGES__: string, __LOOK_FIRST__: string[];
-declare const __APP_BOOT__: string[] | undefined, __MAPLIBRE_JS__: string | undefined, __MAPLIBRE_WORKER__: string | undefined;
+declare const __MAP_FIRST__: string[] | undefined, __APP_BOOT__: string[] | undefined, __MAPLIBRE_JS__: string | undefined, __MAPLIBRE_WORKER__: string | undefined;
 let saved: string | null = null;
 try { saved = localStorage.getItem(LOOK); } catch {}
 const look = readLook(location.search, saved);
@@ -12,12 +12,19 @@ if (look.keep !== undefined) {
 }
 const root = document.documentElement;
 const isPhone = typeof innerWidth === 'number' && innerWidth < 1000;
-const preload = (href: string) => document.head.append(Object.assign(document.createElement('link'), { rel: 'modulepreload', href }));
-const preloadMapLibre = () => {
+const seen = new Set<string>();
+const preload = (href: string, low = false) => {
+  if (seen.has(href)) return;
+  seen.add(href);
+  const el = Object.assign(document.createElement('link'), { rel: 'modulepreload', href });
+  if (low) el.fetchPriority = 'low';
+  document.head.append(el);
+};
+const preloadMapLibre = (low: boolean) => {
   if (typeof __MAPLIBRE_JS__ === 'string') {
-    document.head.append(Object.assign(document.createElement('link'), {
-      rel: 'modulepreload', href: __MAPLIBRE_JS__, crossOrigin: 'anonymous',
-    }));
+    const el = Object.assign(document.createElement('link'), { rel: 'modulepreload', href: __MAPLIBRE_JS__, crossOrigin: 'anonymous' });
+    if (low) el.fetchPriority = 'low';
+    document.head.append(el);
   }
   if (typeof __MAPLIBRE_WORKER__ === 'string') {
     document.head.append(Object.assign(document.createElement('link'), {
@@ -31,11 +38,11 @@ if (look.on && root.dataset.lookLost === undefined) { // (said by the service wo
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', root.dataset.theme === 'dark' ? '#151515' : '#FFFFFF');
   // (asked for at once; look-css.ts puts them where they belong)
   for (const href of [__LOOK_SHELL__, __LOOK_PAGES__]) document.head.append(Object.assign(document.createElement('link'), { rel: 'preload', as: 'style', href }));
-  // (the frame, the app and the map library, at once: what is not asked for before main.js runs, src/lazy.ts downloads a second time)
+  // (the lightweight real shell at high priority; map + MapLibre at high priority on desktop, low on phone so the shell paints & runs first)
   for (const href of __LOOK_FIRST__) preload(href);
-  if (typeof __APP_BOOT__ !== 'undefined') for (const href of __APP_BOOT__) preload(href);
-  if (isPhone) preloadMapLibre();
+  if (typeof __MAP_FIRST__ !== 'undefined') for (const href of __MAP_FIRST__) preload(href, isPhone);
+  if (isPhone) preloadMapLibre(true);
 } else if (typeof __APP_BOOT__ !== 'undefined') {
-  if (isPhone) preloadMapLibre();
+  if (isPhone) preloadMapLibre(false);
   for (const href of __APP_BOOT__) preload(href);
 }

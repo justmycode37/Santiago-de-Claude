@@ -1,8 +1,7 @@
 // The side menu: its words on a blur that is stronger the further left, with nothing dimmed. On a phone it slides over the page and closes
 // again; on a desktop it is the sidebar and stays, until the two lines fold it away. Beside a column only its icons are left, and it opens over the page.
-import { h, kBtn } from '../app/sheet.ts';
-import { EXTENSIONS } from '../extensions/runtime.ts';
-import { eventsBtn } from '../app/overlays.ts';
+import { h, kBtn } from '../app/ui-bits.ts';
+import { isAddonOn } from '../app/app-bridge.ts';
 import { LAYERS } from '../layers.ts';
 import { SETTINGS } from '../settings.ts';
 import { currentTheme, onThemeChange, setTheme } from '../theme.ts';
@@ -22,8 +21,9 @@ export function themeButton(cls: string): HTMLButtonElement {
   return b;
 }
 /** Goes to the map with an add-on's hint, or to the add-ons while it is off. */
-const withAddon = (id: string, hint: string) => () => (EXTENSIONS.isOn(id) ? (go('map'), showToast(hint, 6000)) : SETTINGS.open('', 'addons'));
+const withAddon = (id: string, hint: string) => () => (isAddonOn(id) ? (go('map'), showToast(hint, 6000)) : SETTINGS.open('', 'addons'));
 export function showEvents() {
+  const eventsBtn = document.getElementById('eventsBtn')!;
   if (eventsBtn.hidden) return SETTINGS.open('', 'addons');
   go('map');
   if (eventsBtn.getAttribute('aria-pressed') !== 'true') eventsBtn.click();

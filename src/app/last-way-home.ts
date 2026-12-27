@@ -8,15 +8,17 @@ import { eveningOf, lastConnection } from '../last-connection.ts';
 import { nowMs } from '../now.ts';
 import { SAVED_PLACES, type SavedPlace } from '../saved-places.ts';
 import { SETTINGS } from '../settings.ts';
-import { swissParts } from '../swiss-time.ts';
+import { swissHm, swissParts } from '../swiss-time.ts';
 import { showToast } from '../toast.ts';
-import { fmtTime, journeyEnd } from './journey-steps.ts';
-import { hereLately, recentFixList, userLngLat, whenLocated } from './location.ts';
-import { closeBoard } from './platforms.ts';
-import { kIcon } from './sheet.ts';
-import { queueSheet } from './sheet-content.ts';
+import { hereLately, recentFixList, userLngLat, whenLocated } from './geo-core.ts';
+import { kIcon } from './kicon.ts';
 import { journey } from './state.ts';
-import { showDestinationJourney, startHere } from './trip-ends.ts';
+import { getAppActions, runApp } from './app-bridge.ts';
+const fmtTime = (t: number) => (Number.isFinite(t) ? swissHm(t) : '--:--');
+const journeyEnd = () => {
+  const last = journey.steps.at(-1);
+  return last?.type === 'arrive' && last.time != null ? last.time : journey.conn!.t1;
+};
 interface Asked { from: LngLat; key: string; at: number; down: boolean; last: Journey | null }
 const TICK_MS = 10_000, AGAIN_MS = 10 * 60_000, SOON_MS = 60_000, WARN_MS = 30 * 60_000, NEAR_M = 500, RIDING_MPS = 5, SOONER_MS = 5 * 60_000, FRESH_MS = 90_000;
 const S = { here: null as Asked | null, there: null as Asked | null, told: 0, toldRide: 0, soughtAt: 0, shown: '' };
@@ -39,7 +41,7 @@ function lastFrom(slot: 'here' | 'there', from: LngLat, date: string, home: Save
 /** From the destination of the journey on show, if it gets there in the evening; `late`: that one has left by then. */
 export function wayBack(): { t: number; late: boolean } | null {
   const home = SAVED_PLACES.get('home'), { dest, conn } = journey, end = conn ? journeyEnd() : 0, date = conn && eveningOf(end);
-  const last = home && dest && date && !nearHome(dest.lngLat, home) ? lastFrom('there', dest.lngLat, date, home, () => queueSheet()) : null;
+  const last = home && dest && date && !nearHome(dest.lngLat, home) ? lastFrom('there', dest.lngLat, date, home, () => getAppActions()?.queueSheet()) : null;
   return last && { t: last.t0, late: last.t0 < end };
 }
 /** From the positions: the phone's own speed is 0 at each stop of a tram. */
@@ -81,18 +83,20 @@ function open() {
   const home = SAVED_PLACES.get('home'), here = hereLately(), known = S.here;
   if (!home) return;
   SETTINGS.close();
-  closeBoard();
-  if (!startHere()) return;
   const { title, sub, ll, kanteId } = home.p;
   // (a few streets further on since: that much earlier, at a slow 1 m/s, or it would be missed)
   const at = known?.last ? known.last.t0 - (here ? distM(known.from, here) * 1000 : 0) : 0, { date, time } = swissParts(at);
-  showDestinationJourney({ title, subtitle: sub, lngLat: ll, kanteId }, true, undefined,
-    { query: at > nowMs() ? { mode: 'dep', date, time, at } : { mode: 'dep', date: '', time: '' } });
+  runApp((a) => {
+    a.closeBoard();
+    if (!a.startHere()) return;
+    a.showDestinationJourney({ title, subtitle: sub, lngLat: ll, kanteId }, true, undefined,
+      { query: at > nowMs() ? { mode: 'dep', date, time, at } : { mode: 'dep', date: '', time: '' } });
+  });
 }
 export const openLastWay = () => open();
 export function start() {
   lastWay.addEventListener('click', open);
-  SAVED_PLACES.KEY.onChange(() => { tick(); queueSheet(); });
+  SAVED_PLACES.KEY.onChange(() => { tick(); getAppActions()?.queueSheet(); });
   document.addEventListener('visibilitychange', () => { S.soughtAt = 0; tick(); });
   setInterval(tick, TICK_MS);
   tick();

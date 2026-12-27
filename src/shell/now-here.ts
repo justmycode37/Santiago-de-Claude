@@ -3,11 +3,11 @@ import { KANTE_BOARD, type BoardDeparture } from '../engine-departures.ts';
 import { distM } from '../geo.ts';
 import { nowMs } from '../now.ts';
 import { fmtDist } from '../util.ts';
-import { platformWord } from '../app/live-vehicles.ts';
+import { platformWord } from '../app/line-ui.ts';
 import { restsOverMap } from '../app/map13-pace.ts';
-import { PLATFORMS, nearestStops, openBoardById, startPlatforms } from '../app/platforms.ts';
-import { chainIcon, h, kBadge, kBtn, kSaid } from '../app/sheet.ts';
-import { followDeparture } from '../app/vehicle-follow.ts';
+import { PLATFORMS, nearestStops, startPlatforms } from '../app/platform-store.ts';
+import { chainIcon, h, kBadge, kBtn, kSaid } from '../app/ui-bits.ts';
+import { runApp } from '../app/app-bridge.ts';
 import { icon } from './icons.ts';
 import { plain, putKeyed, quietLine, quietRow, steady } from './now-bits.ts';
 import { clock, online, passes, secs } from './now-cards.ts';
@@ -55,7 +55,7 @@ export function departuresOf(host: HTMLElement, wake: () => void) {
   }
   function rowOf(s: Stop, d: BoardDeparture, now: number, stale: boolean) {
     const min = minutesTo(d.time / 1000, now), live = d.live && !d.cancelled && !stale, planned = d.plannedLabel && d.plannedLabel !== d.label ? d.plannedLabel : null, word = platformWord(d.shown);
-    return kBtn('look-dep', null, () => (d.cancelled || !d.tripId ? openStop(s.id) : followDeparture(d)), kBadge(d.shown, 'lg', chainIcon(d.shown)),
+    return kBtn('look-dep', null, () => (d.cancelled || !d.tripId ? openStop(s.id) : runApp((a) => a.followDeparture(d))), kBadge(d.shown, 'lg', chainIcon(d.shown)),
       h('span', 'look-card-text', plain(h('strong', null, d.headsign || d.towards)),
         d.label && (planned ? h('small', 'now-alert', h('span', null, word), ' ', plain(h('span', null, `${planned} → ${d.label}`))) : h('small', null, h('span', null, word), ' ', plain(h('span', null, d.label))))),
       h('b', d.cancelled ? 'off' : live ? 'live' : null, live && kSaid('Live '), d.cancelled ? 'Cancelled' : min == null ? [clock(d.time / 1000), (day => day && h('span', 'now-day', day))(otherDay(d.time / 1000, now))] : min ? `${min} min` : 'Now'));
@@ -78,7 +78,7 @@ export function departuresOf(host: HTMLElement, wake: () => void) {
     });
     return [head, ...rows, ...(shown.asOf != null ? [note(`${online() ? 'Departures' : 'No connection · departures'} as of ${clock(shown.asOf)}`)] : [])];
   }
-  const openStop = (id: string) => void openBoardById(id);
+  const openStop = (id: string) => runApp((a) => void a.openBoardById(id));
   function draw() {
     const now = nowS();
     steady(host, () => host.querySelectorAll('.now-card, .now-row-in, .look-stop, .look-dep'), () => putKeyed(list, [

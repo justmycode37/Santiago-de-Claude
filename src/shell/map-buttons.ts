@@ -1,7 +1,7 @@
 // The round glass buttons on the map: where I am and north are the app's own (#locateBtn, #northBtn), the layers' sheet is after the iPhone's MapLayersSheet.swift.
-import { in3D, on3D, set3D } from '../app/map13-camera.ts';
-import { eventsBtn, mapView, setMapView, type MapView } from '../app/overlays.ts';
-import { h, kBtn } from '../app/sheet.ts';
+import { getMapView, in3D, on3D, set3D, setMapView } from '../app/app-bridge.ts';
+import type { MapView } from '../app/overlays.ts';
+import { h, kBtn } from '../app/ui-bits.ts';
 import { LAYERS } from '../layers.ts';
 import { SETTINGS } from '../settings.ts';
 import { showToast } from '../toast.ts';
@@ -26,13 +26,15 @@ export function start(host: HTMLElement) {
   const view = (v: MapView, text: string, glyph: Node) => {
     const b = kBtn('map-sheet-view', null, () => (void setMapView(v)
       .catch(() => showToast(v === 'satellite' ? 'The satellite view could not be loaded.' : 'The map could not be loaded.')).finally(draw), draw()), glyph, h('span', null, text));
+    const cur = getMapView();
     b.setAttribute('role', 'radio');
-    b.setAttribute('aria-checked', String(mapView === v));
-    b.tabIndex = mapView === v ? 0 : -1;
+    b.setAttribute('aria-checked', String(cur === v));
+    b.tabIndex = cur === v ? 0 : -1;
     return b;
   };
   function draw() {
     if (card.hidden) return;
+    const eventsBtn = document.getElementById('eventsBtn')!;
     const focus = [...rows.querySelectorAll('button')].indexOf(document.activeElement as HTMLButtonElement), events = eventsBtn.getAttribute('aria-pressed') === 'true';
     const views = h('div', 'map-sheet-views', view('map', 'Normal', icon('map', 26)), view('satellite', 'Satellite', drawing(GLOBE, 26)));
     views.setAttribute('role', 'radiogroup');
