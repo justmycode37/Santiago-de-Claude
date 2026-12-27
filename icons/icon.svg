@@ -1,9 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <linearGradient id="bg" x2="0" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#ececec"/></linearGradient>
-  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <rect width="512" height="512" rx="112" fill="#151719"/>
   <g id="glyph">
-    <rect x="239" y="115" width="34" height="290" rx="17" fill="#151515"/>
-    <path d="M150 150H330L385 196L330 242H150Z" fill="#176b87" stroke="#176b87" stroke-width="22" stroke-linejoin="round"/>
-    <path d="M362 280H235L190 313L235 346H362Z" fill="#65b5ce" stroke="#65b5ce" stroke-width="18" stroke-linejoin="round"/>
+    <g transform="scale(5.12)">
+      <path fill="white" fill-rule="evenodd" d="M20 26H44C59 26 65 31 73 41L81 52C86 59 84 64 75 64H20Q14 64 14 58V56Q14 50 20 50H32A4 4 0 0 0 32 42H20Q14 42 14 36V32Q14 26 20 26ZM44 40V46Q44 50 48 50H64Q68 50 65 46L62 42Q57 35 48 35Q44 35 44 40Z"/>
+      <rect x="14" y="70" width="70" height="6" rx="3" fill="white"/>
+    </g>
   </g>
 </svg>
