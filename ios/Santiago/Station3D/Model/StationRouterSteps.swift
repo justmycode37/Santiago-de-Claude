@@ -132,7 +132,7 @@ nonisolated extension StationRouter {
         if list.isEmpty, let fa = next?.firstArea { return fa }
         if let en = next?.edgeName { return en }
         if let l = P.model.levelInfo(pt.level), !l.name.isEmpty { return placeObj("level", articled(l.name), .through) }
-        return placeObj("level", "level \(levelShort(pt.level))", .through)
+        return placeObj("level", "level \(levelShort(P.model.levels.number(pt.level)))", .through)
     }
 
     private static func turnOf(_ deg: Double) -> Turn {

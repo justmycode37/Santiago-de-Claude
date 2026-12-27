@@ -314,10 +314,7 @@ import Testing
         let made = try #require(try BuildingMesh(BuildingFile(Self.tile()), origin: Self.cell.middle)), store = BuildingStore(sets: .built), key = TileKey(Self.cell.level, Int(Self.cell.key.x), Int(Self.cell.key.y))
         #expect(try store.put(key, made.blob(), gpu, now: 0))
         let c = try #require(store.cells[key]), frame = LocalFrame(Self.cell.middle)
-        func hidden() -> [Int] {
-            let list = (c.slice.buffer.contents() + c.infos).assumingMemoryBound(to: BuildingInfo.self)
-            return c.keys.indices.filter { list[$0].flags & BuildingInfo.hidden != 0 }
-        }
+        func hidden() -> [Int] { c.flags.indices.filter { c.flags[$0] & BuildingInfo.hidden != 0 } }
         let m = SIMD2<Double>(c.middles[0]), a = m - 1.5, b = m + 1.5
         let place = try #require(Footprint(frame, [(a, SIMD2(b.x, a.y), b), (a, b, SIMD2(a.x, b.y))])), mine = c.keys.indices.filter { place.contains(frame.place(SIMD2<Double>(c.middles[$0]))) }
         #expect(mine.contains(0))
@@ -327,6 +324,40 @@ import Testing
         #expect(hidden() == mine)
         store.replacing = [:]
         #expect(hidden().isEmpty)
+    }
+
+    /// The tile is let go of while its corners are read for a station's levels: its memory is nobody else's until that is done.
+    @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func aCellThatIsReadIsNotGivenAway() async throws {
+        let gpu = try #require(MTLCreateSystemDefaultDevice().flatMap(WorldGPU.init)), made = try #require(try BuildingMesh(BuildingFile(Self.tile()), origin: Self.cell.middle))
+        let store = BuildingStore(sets: .built), key = TileKey(Self.cell.level, Int(Self.cell.key.x), Int(Self.cell.key.y))
+        #expect(try store.put(key, made.blob(), gpu, now: 0))
+        let c = try #require(store.cells[key]), used = gpu.arena.used
+        let field = LevelField(low: SIMD2(-40, -40), high: SIMD2(40, 40), cell: 1), o = WorldOpening(id: 1, frame: LocalFrame(Self.cell.middle), fields: [field])
+        let reading = Task { await store.floors(of: c, by: o, gpu) }
+        await Task.yield()
+        store.clear(gpu)
+        gpu.arena.sweep(finished: .max)
+        #expect(gpu.arena.used == used, "it is read just now")
+        #expect(await reading.value == nil)
+        gpu.arena.sweep(finished: .max)
+        #expect(gpu.arena.used < used)
+        #expect(await store.floors(of: c, by: o, gpu) == nil)
+    }
+
+    /// A frame on its way reads what is said of the houses: what is new goes into a copy.
+    @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func whatAFrameReadsIsNotWrittenOver() throws {
+        let gpu = try #require(MTLCreateSystemDefaultDevice().flatMap(WorldGPU.init)), made = try #require(try BuildingMesh(BuildingFile(Self.tile()), origin: Self.cell.middle))
+        let store = BuildingStore(sets: .built), key = TileKey(Self.cell.level, Int(Self.cell.key.x), Int(Self.cell.key.y))
+        #expect(try store.put(key, made.blob(), gpu, now: 0))
+        let c = try #require(store.cells[key]), was = c.flags, at = c.infos
+        func said(_ i: (buffer: any MTLBuffer, offset: Int)) -> [UInt32] { let l = (i.buffer.contents() + i.offset).assumingMemoryBound(to: BuildingInfo.self); return was.indices.map { l[$0].flags } }
+        c.read()
+        c.open(was.map { _ in 1 }, gpu)
+        #expect(said(at) == was && c.flags == was.map { $0 & 0xffff | 1 << 16 } && c.flags == said(c.infos))
+        // (nobody has seen these yet)
+        let now = c.infos
+        c.open(was.map { _ in 2 }, gpu)
+        #expect(c.infos.buffer === now.buffer && c.infos.offset == now.offset && c.flags.allSatisfy { $0 >> 16 == 2 })
     }
 
     /// What is asked for: all that is seen and not there, the nearest first, and no more than there is use for.

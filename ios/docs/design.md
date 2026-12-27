@@ -24,7 +24,8 @@ Pages, tabs, strip and side menu: [layout.md](layout.md). What they look like:
 
 - **Now, Map, Explore** on three free symbols at the foot of the screen, over them the strip on glass. Top and foot of the screen are softened.
 - **Round glass buttons** at the top, two at most on a side: the side menu at the start, where I am at the end; on the map the layers under it
-  (`Map/MapLayersSheet.swift`: Normal, Satellite, 3D, live vehicles, events and places with the groups of places to tick, the piste map), and the compass while the map is turned.
+  (`Map/MapLayersSheet.swift`: Normal, Satellite, 3D, live vehicles, events and places with the groups of places to tick, the piste map), the compass while the map is turned, and at a
+  station with several levels the one that is shown ("0", "−2"; [world-levels.md](world-levels.md)).
   With the trip's card open they stand in a column at the end under it and move with its height. Where the sheet leaves too little room the layers give way first, then the compass (`MapButtons`).
 - **The map** is swisstopo's in Santiago's own whites and greys ([map.md](map.md)), without shops and offices. Santiago draws stations as small squares and stops as
   small dots with their names, in the accent. Events and places are off until the layers sheet switches them on, as on the web.
