@@ -240,6 +240,10 @@ nonisolated extension TunnelIndex {
             var s = strip(p, half, before: 0.4, after: 0.4, steepest: 1)
             // (it begins right behind the front, as askew as that)
             if i == 0 { (s.left[0], s.right[0]) = (m.place(begins, -m.half - room), m.place(begins, m.half + room)) }
+            // (and nowhere before that: where the way goes in very askew the one edge of its next places still lies up to three metres before the front, and the earth stood in the opening as a wedge)
+            let front = simd_dot(m.place(begins, 0), m.front.inward)
+            func behind(_ p: SIMD2<Double>) -> SIMD2<Double> { let short = front - simd_dot(p, m.front.inward); return short > 0 ? p + m.way * (short / m.share) : p }
+            (s.left, s.right) = (s.left.map(behind), s.right.map(behind))
             return LandCut(most: nil, least: m.front.sea + p[0].z + 0.4, frame, s.left + s.right.reversed(), from: SIMD2(p[0].x, p[0].y), slope: s.slope, keeps: keeps.over)
         }
     }

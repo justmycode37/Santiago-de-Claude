@@ -23,6 +23,8 @@ RAIL, NARROW, MOTORWAY, ROAD, LANE, PATH = range(6)
 # Metres one line of it takes inside, and the height that is free over it. (Usual ones: the survey has the kind of road and no width; a track's are those of the Swiss clearance, EBV O1/O2 and A.)
 WIDE = {RAIL: 5.4, NARROW: 4.4, MOTORWAY: 10.0, ROAD: 8.4, LANE: 5.0, PATH: 3.0}
 HIGH = {RAIL: 5.9, NARROW: 5.0, MOTORWAY: 5.6, ROAD: 5.0, LANE: 4.4, PATH: 2.8}
+# The tallest of the app's own vehicles on each, and a little (`vehicles.json`: a double-deck train 4.63 m, on narrow tracks 4.02, a post bus with two decks 4.0, on a lane a coach 3.45, somebody on foot 1.9). They are drawn all the way through.
+TALL = {RAIL: 4.7, NARROW: 4.1, MOTORWAY: 4.1, ROAD: 4.1, LANE: 3.6, PATH: 2.0}
 # Metres before and behind the mouth, and to both sides of what goes in, at which the land is looked at.
 BEFORE, BEHIND, ASIDE = 26, 44, 9
 # Metres a tube may stand free before the slope takes it in.
@@ -555,7 +557,7 @@ def tube(f, o):
     long = run_of(q)[-1]
     if run[0] < 0.3 or long < f["deep"] + 0.8 or flat: return None
     # (the ceiling has places of its own along the same line)
-    crown, long = ceiling(f, o, long, through)
+    crown = ceiling(f, o, long)
     own, at_all = run_of(q), np.linspace(0, long, max(2, int(math.ceil(long / 0.5)) + 1))
     own = np.append(own[own < long - 0.3], long)
     more = simple(np.column_stack([at_all, crown(at_all)]), 0.15)[:, 0]
@@ -566,10 +568,10 @@ def tube(f, o):
     return q, high, through, at_, float(min(long, thin[-1] + 0.6)) if len(thin) and f["deep"] <= 1.05 else 0.0
 
 
-def ceiling(f, o, long, through):
-    """How high a tube is so far behind its front, and up to where it is looked into. The land over it is measured and its height is a usual one: where there is less land over the way in than that needs, as over the A9's flat roof at Turtmann, the ceiling goes
-    down below it, but to no less than half of what is usual; where the land is lower than that the tube ends for whoever looks in. Right behind the front it is as high as its opening: the land's step is not sharp there, and that is filled up,
-    as is what is shorter than 4 m. And it comes down once and stays there: nobody sees what it does behind that."""
+def ceiling(f, o, long):
+    """How high a tube is so far behind its front. The land over it is measured and its height is a usual one: where there is less land over the way in than that needs, as over the A9's flat roof at Turtmann, the ceiling comes down below it, but to no
+    less than what drives through needs (`TALL`), or its roof would come out of the meadow, nor than half of what is usual; where the land is lower than that it is raised. Right behind the front it is as high as its opening: the land's step is not
+    sharp there, and that is filled up, as is what is shorter than 4 m. And it comes down once and stays there: nobody sees what it does behind that."""
     s = np.arange(0, long + 1.01, 0.5)
     v, b = np.linspace(-0.35, 0.35, 7) * o["wide"], math.tan(f["turn"])
     free = (at(f, f["a"] + o["t"] * b + s[:, None] + v * b, f["shift"] + o["t"] + v) - f["lift"]).min(1) - 0.45
@@ -578,15 +580,13 @@ def ceiling(f, o, long, through):
     def over(v, of, far): return of([v[np.clip(np.arange(len(s)) + d, 0, len(s) - 1)] for d in range(-far, far + 1)], 0)
     free = over(free, np.min, 2)
     from_, to = (0.0, max(f["fill"] + 1, 2.0)) if f["deep"] <= 1.05 else (f["deep"] + 1.5, f["deep"] + 3)
-    least = min(o["high"], max(2.0, o["high"] / 2))
+    least = min(o["high"], max(TALL[o["main"]["sort"]], o["high"] / 2))
     all_ = over(over(np.where(s <= from_, o["high"], np.minimum(free, o["high"])), np.max, 4), np.min, 4)
-    low = np.flatnonzero((all_ < least) & (s >= to))
-    if len(low) and not through and s[low[0]] - 0.7 >= to + 1.5: long = min(long, float(s[low[0]]) - 0.7)
     high = np.minimum.accumulate(np.where(s <= from_, o["high"], np.maximum(all_, least)))
     o["lids"] = float(np.maximum(0, high - free)[(s >= to) & (s <= long)].max(initial=0))
     inner = (s > from_) & (s < to)
     high[inner] = o["high"] + (np.interp(to, s, high) - o["high"]) * (s[inner] - from_) / (to - from_)
-    return (lambda r: np.interp(r, s, high)), long
+    return lambda r: np.interp(r, s, high)
 
 
 def steady(q, own, f, o):
