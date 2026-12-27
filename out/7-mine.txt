@@ -1,6 +1,16 @@
-446 and 3 views, 2 compared
-{'not at rest 0': 0, 'not at rest 1': 1, 'views': 2, 'land': 90, 'cells': 1, 'houses': 1, 'stops': 1, 'stops in the picture': 5, 'stops version 14 lacks itself': 4, 'stations': 51, 'landmarks': 67, 'beams': 0, 'masts': 38, 'bridges': 6, 'spans': 9030, 'mouths': 0, 'groves': 2, 'trees': 25956, 'names': 1, 'steps': 0, 'stoppieces': 2}
-until at rest: median 4627 ms, 9 of 10 within 4627 ms
-until at rest: median 90004 ms, 9 of 10 within 90004 ms
-houses reach out of their cell: median 15 m, 95 of 100 74 m, 99 of 100 92 m, most [(74, '11/1179/1276'), (75, '11/1184/1271'), (79, '11/1334/1599'), (79, '11/1181/1277'), (92, '11/1185/1270'), (116, '11/1184/1270')] 120 cells; highest box 100.80000305175781
-NOTHING MISSING
+446 and 6 views, 5 compared
+{'not at rest 0': 0, 'not at rest 1': 2, 'views': 5, 'land': 225, 'cells': 3, 'houses': 9, 'stops': 9, 'stops in the picture': 13, 'stops version 14 lacks itself': 4, 'stations': 112, 'landmarks': 152, 'beams': 0, 'masts': 39, 'bridges': 15, 'spans': 40566, 'mouths': 1, 'groves': 8, 'trees': 128338, 'names': 2, 'steps': 0, 'stoppieces': 5}
+until at rest: median 4627 ms, 9 of 10 within 5005 ms
+until at rest: median 4833 ms, 9 of 10 within 90039 ms
+houses reach out of their cell: median 16 m, 95 of 100 62 m, 99 of 100 112 m, most [(98, '11/634/1165'), (98, '11/1327/1610'), (112, '11/1328/1611'), (116, '11/1184/1270'), (116, '11/1327/1611'), (153, '11/630/1168')] 348 cells; highest box 101.5999984741211
+
+
+fewer bridges: 2 in 2 views
+    shot-Zurich-Bahnhofplatz,47.37749,8.542071,20.0,45.0,180.0 3.0 2.0
+    shot-Basel-Barfuesserplatz,47.555496,7.586941,20.0,45.0,0.0 4.0 2.0
+
+fewer spans: 1 in 1 views
+    shot-Zurich-Bahnhofplatz,47.37749,8.542071,20.0,45.0,180.0 13808.0 12782.0
+
+landmark gone: 1 in 1 views
+    shot-Bern-Bahnhof,46.947395,7.441207,20.0,45.0,90.0 landmark ID_DEE0E08F-2E98-49AF-BBEE-2EE07DBF47B0ID_813F4504-7D99-4F57-A871-718E3631CCB0ID_942D2AD2-A808-4489-A0DC-FBC7EB414D3AID_00846752-146A-4990-9EBF-A32619EE70BAID_B49CA6C3-DBE6-4613-B1F6-D27128A8F692

@@ -1,0 +1,18 @@
+1 and 120 views, 1 compared
+{'not at rest 0': 0, 'not at rest 1': 0, 'views': 1, 'land': 45, 'cells': 1, 'houses': 1, 'stops': 1, 'stops in the picture': 1, 'stops version 14 lacks itself': 0, 'stations': 15, 'landmarks': 21, "places on the ground's pages": 153, 'beams': 0, 'masts': 37, 'bridges': 2, 'spans': 9120, 'mouths': 0, 'groves': 1, 'trees': 11742, 'names': 0, 'steps': 0, 'stoppieces': 2}
+until at rest: median 3557 ms, 9 of 10 within 3557 ms
+until at rest: median 7149 ms, 9 of 10 within 7149 ms
+houses reach out of their cell: median 16 m, 95 of 100 79 m, 99 of 100 116 m, most [(64, '11/1184/1269'), (74, '11/1179/1276'), (75, '11/1184/1271'), (79, '11/1181/1277'), (92, '11/1185/1270'), (116, '11/1184/1270')] 58 cells; highest box 100.80000305175781
+
+
+fewer spans: 1 in 1 views
+    shot-Luzern-Bahnhofquai,47.051514,8.310127,20.0,45.0,0.0 9120.0 7328.0
+
+fewer stoppieces: 1 in 1 views
+    shot-Luzern-Bahnhofquai,47.051514,8.310127,20.0,45.0,0.0 2.0 0.0
+
+stops gone: 1 in 1 views
+    shot-Luzern-Bahnhofquai,47.051514,8.310127,20.0,45.0,0.0 8145 1 platforms and signs 0 left
+
+stops in the picture and not there: 1 in 1 views
+    shot-Luzern-Bahnhofquai,47.051514,8.310127,20.0,45.0,0.0 8145 1 0
