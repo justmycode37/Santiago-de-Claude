@@ -121,20 +121,23 @@ nonisolated struct LevelField: Sendable {
                 if away < room { each(j * o.width + i, away) }
             } }
         }
-        var away = [Float](repeating: .infinity, count: o.metres.count), touched: [Int] = []
+        var away = [Float](repeating: .infinity, count: o.metres.count), touched: [Int] = [], isIn = [Bool](repeating: false, count: o.metres.count)
         for s in shapes where s.count > 2 {
-            var isIn = [Bool](repeating: false, count: o.metres.count)
-            o.fill(s, &isIn)
+            var inside: [ClosedRange<Int>] = []
+            o.rows(of: s) { inside.append($0); for k in $0 { isIn[k] = true } }
             for k in s.indices { near(s[k], s[(k + 1) % s.count]) { n, d in if away[n] == .infinity { touched.append(n) }; away[n] = min(away[n], Float(d)) } }
-            for n in isIn.indices where isIn[n] { f.metres[n] = max(f.metres[n], away[n] == .infinity ? reach * 2 : away[n] + Float(grown)) }
+            for r in inside { for n in r { f.metres[n] = max(f.metres[n], away[n] == .infinity ? reach * 2 : away[n] + Float(grown)) } }
             for n in touched { if !isIn[n] { f.metres[n] = max(f.metres[n], Float(grown) - away[n]) }; away[n] = .infinity }
             touched.removeAll(keepingCapacity: true)
+            for r in inside { for n in r { isIn[n] = false } }
         }
         for w in ways { for (a, b) in zip(w.line, w.line.dropFirst()) { near(a, b) { n, d in f.metres[n] = max(f.metres[n], Float(w.half + grown - d)) } } }
         return f
     }
 
-    private func fill(_ ring: [SIMD2<Double>], _ isIn: inout [Bool]) {
+    private func fill(_ ring: [SIMD2<Double>], _ isIn: inout [Bool]) { rows(of: ring) { for k in $0 { isIn[k] = true } } }
+    /// The cells in a ring, a piece of a row at a time.
+    private func rows(of ring: [SIMD2<Double>], _ each: (ClosedRange<Int>) -> Void) {
         guard ring.count > 2 else { return }
         var cuts: [Double] = []
         let y0 = ring.reduce(.infinity) { min($0, $1.y) }, y1 = ring.reduce(-.infinity) { max($0, $1.y) }
@@ -150,7 +153,7 @@ nonisolated struct LevelField: Sendable {
             cuts.sort()
             for k in stride(from: 0, to: cuts.count - 1, by: 2) {
                 let i0 = max(0, Int(((cuts[k] - low.x) / cell).rounded(.up))), i1 = min(width - 1, Int(((cuts[k + 1] - low.x) / cell).rounded(.down)))
-                if i0 <= i1 { for i in i0...i1 { isIn[j * width + i] = true } }
+                if i0 <= i1 { each(j * width + i0...j * width + i1) }
             }
         }
     }
@@ -159,7 +162,13 @@ nonisolated struct LevelField: Sendable {
         let p = (simd_min(a, b) - half - low) / cell, q = (simd_max(a, b) + half - low) / cell
         let i0 = max(0, Int(p.x)), i1 = min(width - 1, Int(q.x) + 1), j0 = max(0, Int(p.y)), j1 = min(height - 1, Int(q.y) + 1)
         guard i0 <= i1, j0 <= j1 else { return }
-        for j in j0...j1 { for i in i0...i1 where Plane.distance(place(i, j), a, b) < half { isIn[j * width + i] = true } }
+        for j in j0...j1 { for i in i0...i1 where Self.distance(place(i, j), a, b) < half { isIn[j * width + i] = true } }
+    }
+
+    /// From a place to the nearest point of a line.
+    private static func distance(_ p: SIMD2<Double>, _ a: SIMD2<Double>, _ b: SIMD2<Double>) -> Double {
+        let d = b - a, l = simd_length_squared(d)
+        return simd_distance(p, l > 0 ? a + d * min(1, max(0, simd_dot(p - a, d) / l)) : a)
     }
 
     /// Metres to the nearest cell that is one of these: exact, a row at a time and then a column at a time (Felzenszwalb and Huttenlocher).

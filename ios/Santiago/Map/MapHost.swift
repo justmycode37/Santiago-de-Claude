@@ -1369,7 +1369,7 @@ final class MapHost: NSObject {
 
     /// A mountain stands before it; or a level of a station is looked at, and it stands over that.
     private func isOutOfSight(_ a: PlacedMarker) -> Bool {
-        if a.marker.height == nil, a.marker.band != .user, model.levels.covers(a.seenAt) { return true }
+        if a.marker.height == nil, a.marker.band != .user, model.levels.level != nil, model.levels.hides(a.seenAt, land: world?.land(at: a.seenAt), eye: world?.eye) { return true }
         return frame.pitch > 0 && a.marker.goesBehindLand && world?.isHidden(a.seenAt, above: Self.stands) == true
     }
 

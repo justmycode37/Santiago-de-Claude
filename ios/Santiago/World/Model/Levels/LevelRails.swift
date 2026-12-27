@@ -36,13 +36,23 @@ nonisolated struct LevelRails: Sendable {
 /// What of the vehicles is seen while one looks at a level: those on it stand on its tracks, those on the others are not in the way.
 nonisolated struct LevelSight {
     let scene: LevelScene, floor: Int
+    /// Where the eye is, and how high above the sea; nil: the map lies flat.
+    var eye: (place: CLLocationCoordinate2D, height: Double)?
     private var up: Double { scene.sea + scene.levels[floor].z }
 
     /// Whether something at a place, that high above the sea, is there to be seen.
     func sees(_ c: CLLocationCoordinate2D, sea: Double) -> Bool {
         let p = scene.frame.metres(c)
-        guard scene.mesh.floors[floor].field.contains(p) else { return true }
+        guard scene.mesh.floors[floor].field.contains(p) else { return !stands(before: p, sea) }
         return scene.rails.rail(at: p, sea: sea).map { $0.floor == floor } ?? (abs(sea - up) < 1.5)
+    }
+
+    /// Whether it is between the eye and the level: a tram on the street before a pit (`cutAway` in the shaders).
+    private func stands(before p: SIMD2<Double>, _ sea: Double) -> Bool {
+        let f = scene.mesh.floors[floor], top = scene.sea + f.top
+        guard let eye, sea > top + 0.1, eye.height > sea + 0.1 else { return false }
+        let e = scene.frame.metres(eye.place)
+        return f.field.contains(e + (p - e) * ((eye.height - top) / (eye.height - sea)))
     }
 
     /// The parts of a vehicle that are seen, each on its rails.
@@ -52,7 +62,7 @@ nonisolated struct LevelSight {
         var out: [Traffic.Coach] = []
         for c in parts {
             let p = at((c.rear + c.front) / 2)
-            guard field.contains(p) else { out.append(c); continue }
+            guard field.contains(p) else { if !stands(before: p, Double(c.rear.z + c.front.z) / 2) { out.append(c) }; continue }
             guard !c.isBar, let r = scene.rails.rail(at: p, sea: Double(c.rear.z + c.front.z) / 2), r.floor == floor else { continue }
             var on = c
             on.lies(from: SIMD3(c.rear.x, c.rear.y, Float(r.up)), to: SIMD3(c.front.x, c.front.y, Float(r.up)))

@@ -74,6 +74,8 @@ protocol MapWorld: AnyObject {
     var highestPitch: Double { get }
     /// The colours have changed, or pictures from above are on.
     func themeChanged(_ t: MapTheme)
+    /// Where the eye is, and how high above the sea; nil: the map lies flat.
+    var eye: (place: CLLocationCoordinate2D, height: Double)? { get }
     /// The land's heights as they are known now, to be asked away from the main thread; nil: none yet.
     var heights: WorldHeights? { get }
     /// The station whose levels can be looked at here, and the one that is looked at (of `LevelScene.levels`); nil: the station as it is seen from outside.
@@ -99,6 +101,7 @@ extension MapWorld {
     func leap() {}
     func look(into scene: LevelScene?, floor: Int?) {}
     var heights: WorldHeights? { nil }
+    var eye: (place: CLLocationCoordinate2D, height: Double)? { nil }
     func away(from shot: MapShot, pace: SIMD2<Double>) -> Double { 0 }
     func drive(_ t: Traffic, now: Bool) {}
     func heights(of ride: RideWay, near metres: Double) -> RideHeights? { nil }

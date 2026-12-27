@@ -265,7 +265,7 @@ final class VehicleLayer: MapLayer {
             traffic.begin(round: zero ?? camera.center)
             scene.zero = traffic.zero
         }
-        (isComing, sight) = (false, scene.fills ? surface.host.model.levels.sight : nil)
+        (isComing, sight) = (false, scene.fills ? surface.host.model.levels.sight(from: scene.world?.eye) : nil)
         scene.ground = ground3D &+ (scene.world?.standVersion ?? 0) &* 4096
         let look = Look(scene, isMoving: surface.isMoving)
         scene.isStill = !surface.isMoving && look == self.look

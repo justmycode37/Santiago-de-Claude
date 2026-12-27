@@ -29,12 +29,17 @@ the station from outside), the one the traveller is on (`here`), and whether som
 The tour's model has no heights above the sea. `StationLevels.street` finds them: the model's tracks are laid on the
 surveyed rails of the same place (`stations.bin`), else its doors on the land.
 
-Every level has a region: its floors, stairs and tracks, closed over narrow gaps and with some room round them (`LevelField`,
-a distance field of a metre a pixel). While a level is shown, **all other parts of the world leave that region out, at every height**,
-and `LevelPart` alone draws what is there: the level, the levels its stairs lead down to, stepped back, the ground
-between its corridors, and an upright cut from the floor up to the land. So there is no hole one looks through, nothing to
-fight over a depth, and no house that hangs in the air.
+Every level has a region (`LevelField`, a distance field of a metre a pixel). Of a level under the street it is one clean outline
+round its floors, stairs and tracks, as if somebody had cut it out of a model; of one at the street or over it, its floors themselves.
+While a level is shown, **all other parts of the world leave out what lies in the region, at every height, and whatever stands between
+the region and the eye**; `LevelPart` alone draws what is there. So one sees all of the floor from every side and from low down, there is no
+hole one looks through, and nothing to fight over a depth.
 
+- A house or a landmark the region reaches under goes whole, not in slices: which those are is worked out when the station comes near
+  (`WorldOpening`), a bit for each level. The roofs over the platforms go with the first level.
+- Beside the corridors the ground goes on up to a man's height and is cut open there, as in a plan. Round the region stands an upright
+  cut up to the land; only its far side is drawn (`LevelRim`).
+- The levels its stairs lead down to are seen through the openings, stepped back.
 - The regions of a station are one small texture (`texture2d_array`, one channel). `WorldShaders.common` has the test; the
   parts compile their fragment functions a second time with it (`isCut`), and only draws whose box meets the station's use those.
 - Another level comes in with one pattern shared by all parts: a pixel belongs either to the old or to the new picture, never

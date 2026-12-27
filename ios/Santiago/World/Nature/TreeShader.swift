@@ -39,8 +39,9 @@ nonisolated enum TreeShader {
         float g = saturate((0.3 + 0.7 * float(tree.seed) / 255 - far) * 10);
         o.grown = g * g * (3 - 2 * g) * t.shown;
         for (int i = 0; i < 4 && t.bare[i].z > 0; i++) if (distance(o.foot.xy, t.bare[i].xy) < t.bare[i].z) o.grown = 0;
-        // (where one looks into a station: one after the other, by chance)
-        if (cutAway(w, cut, float4(tree.seed, tree.turn, 0, 1), o.foot)) o.grown = 0;
+        // (where one looks into a station, and where its crown would stand before that: one after the other, by chance)
+        float4 chance = float4(tree.seed, tree.turn, 0, 1);
+        if (cutAway(w, cut, chance, o.foot) || cutAway(w, cut, chance, o.foot + float3(0, 0, float(tree.tall) / 5 * w.rise))) o.grown = 0;
         o.isFir = tree.form >= \(TreeShape.firs.lowerBound) && tree.form < \(TreeShape.firs.upperBound);
         o.isBush = tree.form >= \(TreeShape.bushes.lowerBound);
         // (no two are alike: the heights are measured, so they differ less than the crowns, and those only get smaller, or one would grow into a house)
