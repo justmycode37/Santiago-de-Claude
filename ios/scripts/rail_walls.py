@@ -9,13 +9,14 @@ from shore_walls import few, groups, median, running, stations, straight
 STEP = 0.25
 AWAY = np.arange(-28, 29) * STEP
 ZERO = 28
-# Metres: how high a wall is at least where it goes on, somewhere, and in the middle; how wide it may lean for each metre it is high; how long it is.
-LOWEST, HIGHEST, MIDDLE, LEAN, LONG = 0.45, 1.3, 1.0, 0.3, 8
-# Metres the app's land may be otherwise than the newer one, further off than its own ragged step reaches: more, and something was built there since.
-OTHER = 0.45
+# Metres: how high a wall is at least where it goes on, somewhere, and in the middle; how long it is; how wide its step may be, and how much more for each metre it is high: at any place, and in the middle of it (a slope is wider).
+LOWEST, HIGHEST, MIDDLE, LONG = 0.45, 1.3, 1.0, 8
+WIDE, LEAN = (1.5, 0.55), (1.3, 0.35)
+# Metres the app's land may be otherwise than the newer one, further off than its own ragged step reaches, at any place and in a wall's middle: more, and something was built there since.
+OTHER, USUAL = 0.7, 0.4
 # Metres land is put right at most, before the wall and behind it.
 BEFORE, BEHIND = 5.0, 4.0
-ENOUGH = (0.12, 0.2, 1.0, 1.0)
+ENOUGH, ASIDE = (0.2, 0.3, 1.0, 1.0), 0.15
 
 
 def grid(a, e0, n0, q):
@@ -45,7 +46,7 @@ def look(fine, mesh, s):
     gap_f = np.median(np.stack([mesh[r, np.maximum(ZERO - down - k, 0)] - f[r, np.maximum(ZERO - down - k, 0)] for k in far]), 0)
     gap_h, gap_f = running(gap_h, many(3), median), running(gap_f, many(3), median)
     alike = (np.abs(gap_h) < OTHER) & (np.abs(gap_f) < OTHER)
-    isWall = ok & (high >= LOWEST) & (wide <= 1.0 + LEAN * high)
+    isWall = ok & (high >= LOWEST) & (wide <= WIDE[0] + WIDE[1] * high)
     told = dict(high=high, wide=wide, ok=ok, alike=alike, gap_h=gap_h, gap_f=gap_f, foot=foot, head=head)
     isWall &= alike
     # How far the app's land is wrong: until it is as low as the foot, and as high as the head.
@@ -59,12 +60,14 @@ def look(fine, mesh, s):
     bad = mesh[:, ZERO:] < np.where(np.arange(ZERO + 1)[None] < up[:, None], top[:, None], tall) - 0.15
     good = np.stack([~bad[:, k] & ~bad[:, k + 1] for k in range(1, 27)], 1)
     behind = np.where(good.any(1), good.argmax(1) + 1, 99) * STEP
-    told.update(before=before, behind=behind)
+    # Where the app's land passes half the wall's height: a wall that goes to and fro there is torn.
+    over = mesh >= (level + (top - level) / 2)[:, None]
+    told.update(before=before, behind=behind, half=np.where(over[:, ZERO - 14:ZERO + 15].any(1), over[:, ZERO - 14:ZERO + 15].argmax(1) - 14, 14) * STEP)
     isWall &= top - level >= LOWEST
     return isWall, level, top - level, before, behind, told
 
 
-def walls(isWall, level, high, before, behind, s):
+def walls(isWall, level, high, before, behind, wide, other, s):
     """Runs of stations that are one wall."""
     step = s[1] - s[0]
     many = lambda m: max(1, int(round(m / step)))
@@ -84,8 +87,10 @@ def walls(isWall, level, high, before, behind, s):
         if (b - 1 - a) * step < LONG: continue
         h, l = high[a:b], level[a:b]
         if np.median(h) < MIDDLE or running(h, many(2), median).max() < HIGHEST: continue
+        if np.median(wide[a:b] - LEAN[1] * h) > LEAN[0] or np.median(other[a:b]) > USUAL: continue
         h, l = (running(running(v, many(2), median), many(1), np.mean) for v in (h, l))
-        w, d = (running(np.minimum(v[a:b], most - 0.5), many(1), np.max) + more for v, most, more in ((before, BEFORE, 0.5), (behind, BEHIND, 1.0)))
+        # (one width for the whole of it: only what is too high before it and too low behind it is put right, so more than is needed does no harm)
+        w, d = (np.full(b - a, np.percentile(np.minimum(v[a:b], most), 95) + more) for v, most, more in ((before, BEFORE, 0.5), (behind, BEHIND, 1.0)))
         # (where more than that is wrong it is another land)
         lost = (before[a:b] > BEFORE) | (behind[a:b] > BEHIND)
         if lost.mean() > 0.3: continue
@@ -104,7 +109,7 @@ def along(line, fine, mesh, without=None):
         told["no"] = no
         isWall &= ~no
     at, out = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(line, axis=0).T))]), []
-    for r in walls(isWall, level, high, before, behind, s):
+    for r in walls(isWall, level, high, before, behind, told["wide"], np.maximum(np.abs(told["gap_h"]), np.abs(told["gap_f"])), s):
         i = np.arange(r["a"], r["b"])
         a, b = s[i[0]], s[i[-1]]
         own = at[(at > a + 0.3) & (at < b - 0.3)]
@@ -114,12 +119,13 @@ def along(line, fine, mesh, without=None):
         value = np.column_stack([np.interp(t, s[i], v[:, k]) for k in range(4)])
         keep = np.zeros(len(t), bool)
         keep[few(t, value, ENOUGH)] = True
-        keep[straight(place, 0.12)] = True
+        keep[straight(place, ASIDE)] = True
         k = np.flatnonzero(keep)
         # (the line is the wall's middle, and its foot half a face before that)
         side = np.column_stack([np.interp(t[k], s, go[:, j]) for j in (0, 1)])
         side /= np.maximum(1e-9, np.hypot(*side.T))[:, None]
-        out.append(dict(at=place[k] - side * shore_walls.RAMP / 2, value=value[k], isClosed=False, long=b - a, stations=(r["a"], r["b"])))
+        half = told["half"][i]
+        out.append(dict(at=place[k] - side * shore_walls.RAMP / 2, value=value[k], isClosed=False, long=b - a, stations=(r["a"], r["b"]), torn=float(np.sqrt(np.mean((half - np.median(half)) ** 2))), aside=float(np.median(half))))
     return out, told
 
 

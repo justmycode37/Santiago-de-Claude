@@ -6,7 +6,7 @@ those are walls for certain, and how far the app's land has to be put right: `ra
 
 Usage: python make-walls.py --cache folder --out walls.bin --box e0 n0 e1 n1 [--box …]       (numpy, scipy, shapely, imagecodecs; kilometres of LV95)
 """
-import argparse, collections, importlib.util, pathlib, struct, sys, time, zlib
+import argparse, collections, importlib.util, pathlib, pickle, struct, sys, time, zlib
 import numpy as np
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE / "world-stations")]
@@ -58,7 +58,7 @@ def houses(store, e0, n0, e1, n1):
 
 def main():
     a = argparse.ArgumentParser()
-    a.add_argument("--cache", required=True); a.add_argument("--out", required=True); a.add_argument("--box", type=float, nargs=4, action="append"); a.add_argument("--list")
+    a.add_argument("--cache", required=True); a.add_argument("--out", required=True); a.add_argument("--box", type=float, nargs=4, action="append"); a.add_argument("--list"); a.add_argument("--each", help="the walls with what they are like, for whoever sets the limits")
     o, began = a.parse_args(), time.time()
     say = lambda *t: print(f"{time.time() - began:6.0f} s ", *t, flush=True)
     store = shore_lines.Store(o.cache)
@@ -84,6 +84,7 @@ def main():
         # (cells without land beside those with some are no step)
         lines = [rail_walls.turned(rail_steps.fitted(p * 0.5) + 0.25 + [e0, n0], h, e0, n0) for p, _ in rail_steps.chains(h)]
         lines = [l for l in lines if len(l) > 1 and np.hypot(*np.diff(l, axis=0).T).sum() >= rail_walls.LONG and shapely.intersects_xy(near, *l.T).any()]
+        if not lines: continue
         q = [shore_walls.stations(l, 0.5) for l in lines]
         say(len(lines), "steps,", round(sum(s[2][-1] for s in q) / 1000, 1), "km")
         # (the app's land is asked for once for all of them)
@@ -115,13 +116,18 @@ def main():
             out, told = rail_walls.along(line, lambda x: rail_walls.grid(h, e0, n0, x), lambda x: m, without)
             why = told_[0]
             good = told["ok"] & (told["high"] >= rail_walls.LOWEST) & ~why[0]
-            count["stations"] += good.sum(); count["wide"] += (good & (told["wide"] > 1 + rail_walls.LEAN * told["high"])).sum(); count["other land"] += (good & ~told["alike"]).sum()
+            count["stations"] += good.sum(); count["wide"] += (good & (told["wide"] > rail_walls.WIDE[0] + rail_walls.WIDE[1] * told["high"])).sum(); count["other land"] += (good & ~told["alike"]).sum()
             for k, n in enumerate(("far", "in a house", "platform", "tunnel", "bridge lower", "bridge higher")): count[n] += (good & why[k]).sum()
+            for w in out:
+                i = np.arange(*w["stations"])
+                w["near"], w["tall"] = float(np.median(rail.query(p[i])[0])), float(np.median(told["high"][i]))
+                w["wide"] = float(np.median(told["wide"][i]))
             all_ += out
             lon, lat = degrees(*p[len(p) // 2])
             rows.append((lat, lon, s[-1], np.nanmedian(told["high"]), np.median(told["wide"]), good.mean(), told["alike"].mean(), *why.mean(1), sum(w["long"] for w in out)))
         say(f"{len(all_)} walls so far")
     if o.list: pathlib.Path(o.list).write_text("lat lon long high wide ok alike far house platform tunnel lower higher walls\n" + "\n".join(" ".join(f"{v:.5f}" if i < 2 else f"{v:.2f}" for i, v in enumerate(r)) for r in rows) + "\n")
+    if o.each: pickle.dump(all_, open(o.each, "wb"))
     whole, left, data = shores.packed(all_)
     pathlib.Path(o.out).write_bytes(data)
     high = np.concatenate([w[1][:, 3] for w in whole]) / shore_file.UP

@@ -295,7 +295,7 @@ import Testing
     /// A retaining wall beside a track: before it lies the bed, which climbs along it, and behind it a bank that goes on up. The wall is put right, and what is behind it stays a bank: a quay's land is level.
     @Test func aBankBehindARetainingWallStays() throws {
         func bed(_ m: SIMD2<Double>) -> Double { 406 - 0.03 * m.x }
-        func bank(_ m: SIMD2<Double>) -> Double { bed(m) + 3 + 0.4 * max(0, m.y - 0.25) }
+        func bank(_ m: SIMD2<Double>) -> Double { bed(m) + 3 + 0.4 * max(0, min(50, m.y) - 0.25) }
         // (the step is a metre and a half wide, and goes to and fro)
         func land(_ m: SIMD2<Double>) -> Double { let t = max(0, min(1, (m.y + 1.2 * sin(m.x * 1.3)) / 1.5 + 0.5)); return bed(m) + (bank(SIMD2(m.x, max(m.y, 0.25))) - bed(m)) * t }
         let ends = [80.0, 40, 0, -40, -80].map { SIMD2($0, 0) }, blob = try Self.tile(Self.key, 60, land), before = try #require(LandSheet(Self.key, blob))

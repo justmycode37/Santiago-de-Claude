@@ -42,6 +42,9 @@ def more(p,land):
                     if kind!=3 or len(q)<3 or abs(q).max()>125: continue
                     g=hs[tree.query(q)[1]]; low,top=g.min()-2,np.median(g)+min(60,max(2.5,t.get('render_height',5)))
                     P=shapely.Polygon(q).buffer(0)
+                    # (a house between the eye and the middle is left out, or there would be nothing to see)
+                    c=np.array(P.centroid.coords[0]) if not P.is_empty else q.mean(0); look=math.radians(float(p[5])); far=c@[math.sin(look),math.cos(look)]; wide=abs(q@[math.cos(look),-math.sin(look)]).min()
+                    if shapely.box(-14,-14,14,14).distance(P)>0 and (q@[math.sin(look),math.cos(look)]).min()<0 and far<4 and (wide<60): continue
                     for i in range(len(q)): u,v=q[i],q[(i+1)%len(q)]; quad([*u,low],[*v,low],[*v,top],[*u,top],3)
                     for T in shapely.get_parts(shapely.delaunay_triangles(P)):
                         if P.contains(T.centroid): out.extend([[*c,top,0,0,0,3] for c in shapely.get_coordinates(T)[:3]])

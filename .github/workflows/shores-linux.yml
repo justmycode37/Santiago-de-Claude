@@ -23,7 +23,7 @@ jobs:
       - shell: bash
         run: |
           mkdir -p ~/tiles ~/out; set -o pipefail
-          python ios/scripts/make-walls.py --cache ~/tiles --out ~/out/walls.bin --list ~/out/walls.txt $(cat linux-tunnels/boxes.txt) 2>&1 | tee ~/out/log.txt
+          python ios/scripts/make-walls.py --cache ~/tiles --out ~/out/walls.bin --list ~/out/walls.txt --each ~/out/each.pickle $(cat linux-tunnels/boxes.txt) 2>&1 | tee ~/out/log.txt
           du -sm ~/tiles
       - uses: actions/cache/save@v4
         if: always()
@@ -58,7 +58,7 @@ jobs:
         run: |
           mkdir -p ~/tiles ~/out; set -o pipefail
           python linux-tunnels/country.py all | tee ~/out/all.txt
-          python ios/scripts/make-walls.py --cache ~/tiles --out ~/out/walls.bin --list ~/out/walls.txt $(python linux-tunnels/country.py ${{ matrix.part }} 6 16) 2>&1 | tee ~/out/log.txt
+          python ios/scripts/make-walls.py --cache ~/tiles --out ~/out/walls.bin --list ~/out/walls.txt --each ~/out/each.pickle $(python linux-tunnels/country.py ${{ matrix.part }} 6 16) 2>&1 | tee ~/out/log.txt
       - uses: actions/cache/save@v4
         if: always()
         with: { path: ~/tiles, key: "railcountry-${{ matrix.part }}-${{ github.run_id }}" }
