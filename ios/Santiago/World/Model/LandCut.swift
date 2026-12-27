@@ -482,7 +482,8 @@ private nonisolated struct Cutter {
         let new: [(i: Int, height: Double, lean: SIMD2<Double>)] = some.compactMap { i in
             let p = corners[i].at, out = isBehind ? -out : out, more = LandCut.far - simd_dot(p - a, out), along = simd_dot(p - a, way), step = LandCut.far - more + head
             let share = foot.fades > 0 ? max(0, min(1, (long - along) / foot.fades)) : foot.inside < 0 && step < LandCut.ramp - Self.same ? step / LandCut.ramp : 1
-            let edge = edges(p)
+            // (and what is some millimetres beside that as what is on it: in the tile it may well be the same place)
+            let edge = edges(p, Self.line)
             var q = p + out * more
             if edge != 0 {
                 // (a tile's corner is one of four, and stays)
@@ -734,9 +735,9 @@ private nonisolated struct Cutter {
     }
 
     /// Which of the tile's four edges a place is on. (To the micrometre: a point some millimetres further in, that was taken for one on it, got what belongs there. So the edge had one point less than that of the tile beside it.)
-    private func edges(_ p: SIMD2<Double>) -> Int {
-        let far = square * Double(Self.net) - 1e-6
-        return (p.x < 1e-6 ? 1 : 0) | (p.x > far.x ? 2 : 0) | (p.y < 1e-6 ? 4 : 0) | (p.y > far.y ? 8 : 0)
+    private func edges(_ p: SIMD2<Double>, _ near: Double = 1e-6) -> Int {
+        let far = square * Double(Self.net) - near
+        return (p.x < near ? 1 : 0) | (p.x > far.x ? 2 : 0) | (p.y < near ? 4 : 0) | (p.y > far.y ? 8 : 0)
     }
     /// Makes a line between two points an edge of the mesh: whatever it crosses gets a point there.
     private mutating func draw(_ a: Int32, _ b: Int32) {
