@@ -107,7 +107,7 @@ The model, by what it answers:
   without a signal too (`JourneyRide.trouble`); on purpose not as on the web, which drops it after 100 s. The line of a ride that does not run
   is grey (`Rail.ink`), and in a pale row of the list the word "Cancelled" keeps its full red.
 - **The strip** (`RailLines`) is drawn in full first, with its ring, and then made weaker as one (`RailFade`): a step the map does not look at, or that is behind the
-  traveller, has half of it, and over the edge it goes softly from one to the other within 36 pt of the weaker step. Weak rows end at their edge, full ones reach a point
+  traveller, has half of it (its words, chips and buttons stay in full: at half their colours cannot be read), and over the edge it goes softly from one to the other within 36 pt of the weaker step. Weak rows end at their edge, full ones reach a point
   into the next: two weak ones over each other would be a bright line, two full ones side by side a gap. Under a ring (`RailRing`) the strip is cut out; aside, a ring is
   only a line of the ride's colour. No blur and no layer of its own: nothing is drawn again while the list scrolls. Scenes `journey-strip:<step>[,open]`,
   `journey-strip-offer:<step>[,ride]` (an add-on's way before it).
