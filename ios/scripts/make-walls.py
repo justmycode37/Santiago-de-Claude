@@ -7,7 +7,7 @@ those are walls for certain, and how far the app's land has to be put right: `ra
 So far round the big stations, `STATIONS`, not in the whole country: that would be some megabytes. `--box` makes any other part of it.
 
 Usage: python make-walls.py --cache folder [--out walls.bin] [--station name …] [--box e0 n0 e1 n1 …]       (numpy, scipy, shapely, imagecodecs; kilometres of LV95)
-       python make-walls.py --without Thun [--without …]       (takes the walls of a station out of the file there is; all the others stay as they are)
+       python make-walls.py --without Zug [--without …]       (takes the walls of a station out of the file there is; all the others stay as they are)
 """
 import argparse, collections, importlib.util, json, math, pathlib, pickle, struct, sys, time, urllib.request, zlib
 import numpy as np
