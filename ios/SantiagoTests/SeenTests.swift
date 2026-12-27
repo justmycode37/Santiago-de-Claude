@@ -147,6 +147,53 @@ import Testing
                 ("cells", Double(houses.numbers.cells)), ("steps", Double(stations.numbers.pieces)), ("stoppieces", Double(stops.numbers.pieces)),
             ]
             say("num\t" + all.map { "\($0.0)=\($0.1)" }.joined(separator: "\t"))
+            // The ground's picture: the finest page there at places in the picture.
+            var there: Set<TileKey> = []
+            for q in land.picture.pages.layers { if let q, q.born != nil { there.insert(q.key) } }
+            for y in 0...16 { for x in 0...8 {
+                guard let hit = f.meet(CGPoint(x: f.size.width * Double(x) / 8, y: f.size.height * Double(y) / 16), reach: 8000, land: { ground.height(at: $0) }) else { continue }
+                let mx: Double = LocalFrame.x(hit.place.longitude), my: Double = LocalFrame.y(hit.place.latitude)
+                var l = GroundPages.last
+                while l > 5 {
+                    let n = Double(1 << l)
+                    if there.contains(TileKey(l, Int(mx * n), Int(my * n))) { break }
+                    l -= 1
+                }
+                say("page\t\(x),\(y)\t\(l)\t\(simd_distance(f.metres(hit.place, height: hit.height), f.eye))")
+            } }
+            // Bridges made on the land that is there: of each square what has a corner in the picture, and how high that is on the whole.
+            if let index = bridge.index {
+                for (k, c) in index.cells {
+                    let r = c.rect, low = SIMD3((r.west - f.anchor.x) / f.anchor.metre, (f.anchor.y - r.south) / f.anchor.metre, f.up(c.low - 200)), high = SIMD3((r.east - f.anchor.x) / f.anchor.metre, (f.anchor.y - r.north) / f.anchor.metre, f.up(c.high + 10))
+                    guard simd_distance(simd_clamp(f.eye, low, high), f.eye) < 1200, f.sees(low: low, high: high) else { continue }
+                    let wide = 120 * f.anchor.metre, on = BridgeLand(land.store.sheets(in: MercatorRect(west: r.west - wide, north: r.north - wide, east: r.east + wide, south: r.south + wide)))
+                    for isLong in [true, false] {
+                        let m = BridgeMesh(index, k, isLong: isLong, tunnels: TunnelIndex.app, rough: on.off, land: on.reader())
+                        guard !m.isEmpty else { continue }
+                        let one = m.step * m.frame.metre
+                        let points: [SIMD3<Double>] = m.vertices.map { v in
+                            let x = m.frame.x + Double(v.x) * one, y = m.frame.y - Double(v.y) * one
+                            return SIMD3((x - f.anchor.x) / f.anchor.metre, (f.anchor.y - y) / f.anchor.metre, f.up(m.base + Double(v.z) * m.step))
+                        }
+                        let seen = points.map(inPicture)
+                        var n = 0, sum = 0.0, area = 0.0
+                        for i in stride(from: 0, to: m.indices.count - 2, by: 3) {
+                            let t = [Int(m.indices[i]), Int(m.indices[i + 1]), Int(m.indices[i + 2])]
+                            guard seen[t[0]], seen[t[1]], seen[t[2]] else { continue }
+                            let a = simd_length(simd_cross(points[t[1]] - points[t[0]], points[t[2]] - points[t[0]])) / 2
+                            (n, area, sum) = (n + 1, area + a, sum + a * (points[t[0]].z + points[t[1]].z + points[t[2]].z) / 3)
+                        }
+                        if n > 0 { say("span\t\(k.x)/\(k.y)/\(isLong)\t\(n)\t\(area.rounded())\t\(((sum / max(area, 1) + f.shift) * 10).rounded() / 10)") }
+                    }
+                }
+            }
+            // Tunnels' mouths, galleries and underpasses in the picture, and how far off the land may be there.
+            if let index = TunnelIndex.app {
+                for c in index.cells.values { for (kind, spots, most) in [("front", c.plain, TunnelPart.rough.fronts), ("gallery", c.others, TunnelPart.rough.others)] { for s in spots {
+                    guard let h = ground.height(at: s.place), simd_distance(f.metres(s.place, height: h), f.eye) < 1000, inPicture(f.metres(s.place, height: h)) || inPicture(f.metres(s.place, height: s.sea)) else { continue }
+                    say("mouth\t\(kind) \(s.place.latitude),\(s.place.longitude)\t\(ground.off(at: s.place) ?? 99)\t\(most)")
+                } } }
+            }
             for n in names.places { say("name\t\(n.x.rounded())\t\(n.y.rounded())\t\(n.z.rounded())") }
             p.renderer.end()
             feed.rest()

@@ -14,6 +14,7 @@ def read(path):
         elif k == "land": v["land"][q[1]] = [float(x) for x in q[2:]]
         elif k == "house": v["house"][q[1]] = [float(x) for x in q[2:]]
         elif k == "stop": v["stop"][q[1]] = [float(x) for x in q[2:]]
+        elif k in ("page", "span", "mouth"): v[k][q[1]] = [float(x) for x in q[2:]]
         elif k == "station": v["station"][q[1]] = float(q[2])
         elif k == "mark": v["mark"][q[1]] = 1
         elif k == "num": v["num"] = {a: float(b) for a, b in (x.split("=") for x in q[1:])}; v["whole"] = True
@@ -53,6 +54,17 @@ for k in both:
     for r in x["mark"]:
         sums["landmarks"] += 1
         if r not in y["mark"]: bad["landmark gone"].append((k, r))
+    for p, l in x["page"].items():
+        sums["places on the ground's pages"] += 1; m = y["page"].get(p)
+        if m and m[0] < l[0]: bad["ground page coarser"].append((k, p, l[0], m[0], round(l[1])))
+    for p, l in x["span"].items():
+        sums["bridges' triangles in the picture"] += int(l[0]); m = y["span"].get(p)
+        if m is None: bad["bridge gone from the picture"].append((k, p, l))
+        elif m[1] < l[1] * 0.99 - 0.5: bad["less of a bridge in the picture"].append((k, p, l, m))
+        elif abs(m[2] - l[2]) > 0.3: bad["bridge at another height"].append((k, p, l, m))
+    for p, l in x["mouth"].items():
+        sums["tunnel mouths in the picture"] += 1; m = y["mouth"].get(p)
+        if l[0] < l[1] and not (m and m[0] < m[1]): bad["land at a tunnel mouth too rough"].append((k, p, l, m))
     n, m = x["num"], y["num"]
     for w, least in (("beams", 1), ("masts", 1), ("bridges", 1), ("spans", 0.97), ("mouths", 1), ("groves", 1), ("trees", 0.95), ("names", 0.9), ("steps", 1), ("stoppieces", 1)):
         sums[w] += int(n[w])
