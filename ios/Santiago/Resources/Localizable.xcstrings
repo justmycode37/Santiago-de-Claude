@@ -9802,6 +9802,28 @@
         }
       }
     },
+    "Change here": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Umsteigen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Changer"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cambiare"
+          }
+        }
+      }
+    },
     "Change home": {
       "localizations": {
         "de": {
@@ -10018,6 +10040,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Modificato oggi: %1$@ %2$@ (era %3$@)"
+          }
+        }
+      }
+    },
+    "Changed, was %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geändert, vorher %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Changement, avant %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cambiato, prima %@"
           }
         }
       }
@@ -18704,6 +18748,28 @@
         }
       }
     },
+    "Get off": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aussteigen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Descendre"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scendere"
+          }
+        }
+      }
+    },
     "Get off at": {
       "localizations": {
         "de": {
@@ -18770,6 +18836,28 @@
         }
       }
     },
+    "Get off now": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jetzt aussteigen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Descendre maintenant"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scendere ora"
+          }
+        }
+      }
+    },
     "Get off the %@ at %@ (%@)": {
       "localizations": {
         "de": {
@@ -18788,6 +18876,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "%1$@: scendere a %2$@ (%3$@)"
+          }
+        }
+      }
+    },
+    "Get on": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Einsteigen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Monter"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salire"
           }
         }
       }
@@ -48274,6 +48384,28 @@
         }
       }
     },
+    "Then": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dann"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Puis"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Poi"
+          }
+        }
+      }
+    },
     "Then about %lld m where no way is mapped": {
       "localizations": {
         "de": {
@@ -58817,6 +58949,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "molte persone"
+          }
+        }
+      }
+    },
+    "min": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "min"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "min"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "min"
           }
         }
       }

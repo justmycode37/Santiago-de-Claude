@@ -37,6 +37,7 @@ final class BeforeUnlock: NSObject, UNUserNotificationCenterDelegate {
             await TripActivity.endOrphans()
         }
         TripActivityActions.next = { await TripActivity.markOrphans() }
+        TripActivityActions.findWay = { await start.ready().live.findAnotherWay() }
         Task {
             _ = await start.ready()
             // (they had no words and no places to show)

@@ -1,9 +1,9 @@
 import Foundation
 
 /// How often the Live Activity is told something: what is said at once, its distances and times now and then, and an unchanged one again
-/// before it counts as old. (iOS slows down an app that tells it too much.)
+/// for the place on the trip's line, and before it counts as old. (iOS slows down an app that tells it too much.)
 nonisolated struct ActivityPace: Sendable {
-    static let everyS = 5.0, againS = 120.0
+    static let everyS = 5.0, againS = 120.0, leastAgainS = 20.0
     /// Without an update for so long it is marked as old.
     static let staleS = 240.0
 
@@ -14,8 +14,14 @@ nonisolated struct ActivityPace: Sendable {
     func isDue(_ state: TripNow, now: Double) -> Bool {
         guard let shown else { return true }
         let isNews = shown.title != state.title || shown.tone != state.tone || shown.isAhead != state.isAhead || shown.warning != state.warning
-        return isNews || (state != shown && now - at >= Self.everyS) || now - at >= Self.againS
+            || shown.verb != state.verb || shown.place != state.place || shown.sign != state.sign || shown.haste != state.haste
+        // (that it was looked at again is no news by itself)
+        var same = shown
+        (same.asOf, same.asOfText) = (state.asOf, state.asOfText)
+        return isNews || (state != same && now - at >= Self.everyS) || now - at >= Self.againS(state)
     }
+    /// An unchanged one again: a short trip more often, so that the place on its line moves by a fiftieth of it at most.
+    static func againS(_ s: TripNow) -> Double { min(againS, max(leastAgainS, s.end.timeIntervalSince(s.start) / 50)) }
     mutating func told(_ state: TripNow, now: Double) { (shown, at) = (state, now) }
     /// The next one is told at once.
     mutating func reset() { shown = nil }
