@@ -4287,7 +4287,7 @@ import Testing
             try await group.waitForAll()
         }
         try await holder.value
-        let slow = order.withLock { $0.indices.filter { i in $0[i] } }
+        let went = order.withLock { $0 }, slow = went.indices.filter { went[$0] }
         #expect(slow == [8, 17, 26], "the slow ones had their turn as \(slow) of 43")
 
         // With several places: what is due takes one of them, however long it is at it, and the others are the fast ones' as long as there are any.
