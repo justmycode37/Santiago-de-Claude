@@ -944,7 +944,7 @@ actor TileProofs {
 /// Fast bursts use up to `total` cores while slow decodes cap at `maxSlow`, always reserving fast seats so slow Draco decodes
 /// never block terrain/ground while avoiding thread oversubscription when both lanes run together.
 actor DecodePool {
-    let total: Int, maxSlow: Int
+    nonisolated let total: Int, maxSlow: Int
     private var activeFast = 0, activeSlow = 0
     private var nextID: UInt64 = 0
     private var waiting: [(id: UInt64, rank: Float, isSlow: Bool, cont: CheckedContinuation<Bool, Never>)] = []

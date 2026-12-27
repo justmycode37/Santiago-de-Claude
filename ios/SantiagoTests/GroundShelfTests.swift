@@ -232,7 +232,12 @@ import Testing
         weak var chip: WorldGPU?
         do {
             let gpu = try #require(WorldGPU(device)), feed = TileFeed(folder: folder, fetch: { _ in throw URLError(.notConnectedToInternet) }), world = WorldContext(gpu: gpu, feed: feed)
-            let part: any WorldPart = which == "land" ? LandPart(pictures: 24 << 20) : which == "houses" ? BuildingPart(sets: .built) : TreePart()
+            let part: any WorldPart
+            switch which {
+            case "land": part = LandPart(pictures: 24 << 20)
+            case "houses": part = BuildingPart(sets: .built)
+            default: part = TreePart()
+            }
             (gone, chip) = (feed, gpu)
             try await part.build(gpu)
             let camera = MapCamera(middle: Self.bern, zoom: 16, pitch: 55, bearing: 0, size: CGSize(width: 402, height: 874))
