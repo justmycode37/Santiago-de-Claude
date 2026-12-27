@@ -86,9 +86,9 @@ struct EventDetailScreen: View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
             Image(systemName: symbol).foregroundStyle(.secondary).rowSymbol()
             VStack(alignment: .leading, spacing: 2) {
-                if let label { Text(label).font(.footnote).foregroundStyle(.secondary) }
                 Text(verbatim: text).textSelection(.enabled)
                 if let small, !small.isEmpty { Text(verbatim: small).font(.subheadline).foregroundStyle(.secondary) }
+                if let label { Text(label).font(.subheadline).foregroundStyle(.secondary) } // (what it is stands under it, as on a place's page)
                 if let note { Text(note).font(.footnote).foregroundStyle(.secondary) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -100,7 +100,7 @@ struct EventDetailScreen: View {
         VStack(alignment: .leading, spacing: 10) {
             Text(verbatim: event.about).textSelection(.enabled)
             if Self.isForeign(event.about) {
-                Button { translating = true } label: { Label("Translate", systemImage: "translate") }.font(.subheadline.weight(.medium)).tint(Palette.accentInk)
+                Button { translating = true } label: { Label("Translate", systemImage: "translate").wordsReach() }.font(.subheadline.weight(.medium)).tint(Palette.accentInk)
             }
         }
     }
