@@ -1519,7 +1519,9 @@ import Testing
             }
             func mount(_ k: TileKey, stripe: Bool) async throws {
                 store.put(k, try makeBlob(k, stripe: stripe), gpu, now: { 10.0 }, done: {})
-                for _ in 0..<200 where store.isBusy { try await Task.sleep(for: .milliseconds(2)) }
+                // (on a busy Mac this may take seconds, and the next one would go over to the wrong tile)
+                for _ in 0..<5000 where store.isBusy { try await Task.sleep(for: .milliseconds(2)) }
+                try #require(store.slots[k] != nil, "level \(k.level) has not come")
             }
             // Mount z6 -> z16 -> z18 (skipping z17, simulating zoomed-in foreground arrival before zooming out).
             try await mount(z6, stripe: false)
