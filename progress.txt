@@ -258,3 +258,10 @@ System-wide memory free percentage: 85%
 107428  73.1 /System/Library/CoreServices/ReportCrash
 107064   0.0 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mds_stores
  95868   0.0 /System/Library/CoreServices/Spotlight.app/Contents/MacOS/Spotlight
+== 01:13:31 World(Ahead|Behind|Rest|Render|ShaderPack)
+total = 0.00M  used = 0.00M  free = 0.00M  (encrypted)
+{ 2.83 5.20 10.60 }
+System-wide memory free percentage: 85%
+107632   0.0 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mds_stores
+ 95868   0.0 /System/Library/CoreServices/Spotlight.app/Contents/MacOS/Spotlight
+ 79264   0.0 /Users/runner/actions-runner/cached/bin/Runner.Worker
