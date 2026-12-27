@@ -264,15 +264,17 @@ nonisolated struct TunnelMesh {
         // The lining. Round it is one face, a box has three.
         for (a, b) in zip(some, some.dropFirst()) {
             for k in 1..<ring.count {
-                // (`fall`: how much the ceiling rises here for each metre further in)
-                let flat = Self.unit(SIMD2(ring[k].y - ring[k - 1].y, ring[k - 1].x - ring[k].x)), fall = (b.high - a.high) / max(0.1, b.along - a.along) * (ring[k].y + ring[k - 1].y) / 2 / h.high
+                // The face's own way, by which it is seen from inside only: behind a front that is askew, and where the ceiling comes down, a wall does not go as the tube's middle does.
+                func at(_ s: Section, _ i: Int) -> SIMD3<Double> { s.p + s.right * ring[i].x + up * (ring[i].y * s.high / h.high) }
+                let flat = Self.unit(SIMD2(ring[k].y - ring[k - 1].y, ring[k - 1].x - ring[k].x)), about = a.across * flat.x + up * flat.y, over = simd_cross(at(b, k) - at(a, k - 1), at(a, k) - at(b, k - 1))
+                let own = Vertex.face(simd_length(over) < 1e-6 ? about : Self.unit(simd_dot(over, about) < 0 ? -over : over))
                 func lie(_ i: Int) -> SIMD2<Double> {
                     let u = h.isArch ? ring[min(ring.count - 1, i + 1)] - ring[max(0, i - 1)] : ring[k] - ring[k - 1]
                     return Self.unit(SIMD2(u.y, -u.x))
                 }
                 func corner(_ s: Section, _ i: Int) -> Corner {
-                    let n = lie(i), own = Vertex.face(Self.unit(s.across * flat.x + (up - SIMD3(-s.across.y, s.across.x, 0) * fall) * flat.y))
-                    return Corner(p: s.p + s.right * ring[i].x + up * (ring[i].y * s.high / h.high), n: s.across * n.x + up * n.y, tone: Self.lining | Self.inside, beside: own.beside, edge: own.edge, high: Self.begins + s.along * faster)
+                    let n = lie(i)
+                    return Corner(p: at(s, i), n: s.across * n.x + up * n.y, tone: Self.lining | Self.inside, beside: own.beside, edge: own.edge, high: Self.begins + s.along * faster)
                 }
                 add([corner(a, k - 1), corner(b, k - 1), corner(b, k), corner(a, k)])
             }

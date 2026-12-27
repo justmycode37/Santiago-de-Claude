@@ -221,7 +221,11 @@ nonisolated extension TunnelIndex {
         func face(_ from: Double, _ to: Double, _ fades: Bool) {
             out.append(LandCut(foot: f.right * from, f.right * to, out: -f.inward, inside: mouths.map(\.step).max()!, fades: fades ? min(1, abs(to - from) / 3) : 0, least: low, frame, from: start, slope: slope))
         }
-        let holes = mouths.map { (left: $0.middle - $0.half - Self.room, right: $0.middle + $0.half + Self.room) }
+        // (a way that comes in askew leaves a corner of land before the one side of its opening, wider the further out: up to there, but for a third of the opening)
+        let holes = mouths.map { m in
+            let off = LandCut.far * simd_dot(m.way, f.right) / max(0.3, simd_dot(m.way, f.inward)), most = m.half * 4 / 3
+            return (left: m.middle - m.half - Self.room + min(most, max(0, -off)), right: m.middle + m.half + Self.room - min(most, max(0, off)))
+        }
         // (what is close to a wall beside the way in is set right with that)
         if holes[0].left - ends.left > (isHeld.left ? LandCut.far : 0.2) { face(holes[0].left, ends.left, !isHeld.left) }
         for (a, b) in zip(holes, holes.dropFirst()) where b.left - a.right > 0.2 { face(a.right, b.left, false) }
