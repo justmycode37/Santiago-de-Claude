@@ -212,7 +212,7 @@ nonisolated extension TunnelIndex {
         let slope = -m.way * (long > 3 ? max(-0.25, min(0.25, (m.hole.before.z - m.line[0].z) / long)) : -m.rise), low = f.sea + mouths.map { $0.line[0].z }.min()! - 0.3
         var out: [LandCut?] = [], ends = (left: -f.left, right: f.rightEnd), isHeld = (left: false, right: false)
         for w in file.wings[f.wings] {
-            let a = SIMD2(w.from.x, w.from.y), b = SIMD2(w.to.x, w.to.y), along = TunnelMouth.unit(b - a), at = simd_dot(a, f.right), isRight = at > m.middle, side = SIMD2(along.y, -along.x), toward = simd_dot(side, f.right) > 0 == isRight ? -side : side
+            let a = SIMD2(w.from.x, w.from.y), b = SIMD2(w.to.x, w.to.y), along = TunnelMouth.unit(b - a), at = simd_dot(a, f.right), isRight = at > m.middle, side = SIMD2(along.y, -along.x), toward = (simd_dot(side, f.right) > 0) == isRight ? -side : side
             if isRight { ends.right = min(ends.right, at); isHeld.right = true } else { ends.left = max(ends.left, at); isHeld.left = true }
             out.append(LandCut(foot: a - along * TunnelMouth.wall / 2, b, out: toward, inside: 0.08, fades: min(1, simd_distance(a, b) / 3), least: low, frame, from: start, slope: slope))
         }
