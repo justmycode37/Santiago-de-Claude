@@ -412,12 +412,12 @@ struct TunnelTests {
         for h in file.holes[f.holes] {
             let m = try #require(TunnelMouth(file, f, h)), z = m.line[0].z
             var open = 0, asked = 0
-            // (the camera looks down by 11° at least)
-            for t in stride(from: -0.98, through: 0.98, by: 0.07) { for down in [0.2, 0.35, 0.6, 1.0] { for below in [-0.05, 0.02, 0.1, 0.25, 0.45, 0.8, 1.15] where below < lower + 0.06 {
-                let foot = SIMD3(m.middle + t * m.half, 0, z - below), way = SIMD3(0.0, 1, -down)
+            // (the camera looks down by 11° at least; and from the side, too)
+            for t in stride(from: -0.98, through: 0.98, by: 0.07) { for down in [0.2, 0.35, 0.6, 1.0] { for below in [-0.05, 0.02, 0.1, 0.25, 0.45, 0.8, 1.15] where below < lower + 0.06 { for side in [-1.0, -0.5, 0, 0.5, 1] {
+                let foot = SIMD3(m.middle + t * m.half, 0, z - below), way = SIMD3(side, 1, -down * (1 + side * side).squareRoot())
                 asked += 1
                 if hit(foot - way * 12, foot + way * 12, whole) == nil { open += 1 }
-            } } }
+            } } } }
             #expect(open == 0, "\(which), \(lower) m lower, \(f.place): \(open) of \(asked) looks go through")
         }
         // And the floor goes down there over the whole width of each opening.
@@ -425,7 +425,8 @@ struct TunnelTests {
             let m = try #require(TunnelMouth(file, f, h))
             for t in stride(from: -0.95, through: 0.95, by: 0.1) {
                 let p = SIMD3(m.middle + t * m.half, 0, m.line[0].z - TunnelMesh.foot + 0.06)
-                #expect(hit(p - SIMD3(0, 0.3, 0), p + SIMD3(0, 0.3, 0), b.front) != nil, "\(which), \(t)")
+                #expect(hit(p + SIMD3(0, TunnelMesh.end - 0.3, 0), p + SIMD3(0, TunnelMesh.end + 0.3, 0), b.front) != nil, "\(which), \(t)")
+                #expect(hit(p - SIMD3(0, 0.3, 0), p + SIMD3(0, TunnelMesh.end - 0.3, 0), b.front) == nil, "\(which), \(t): seen through the land")
             }
         }
     }
@@ -1010,16 +1011,19 @@ struct TunnelTests {
         }
     }
 
-    /// It is dusk from the front on, and before it day. What is in between is neither: a pixel at a triangle's edge may be a little outside of it, and one that came out into the day was a bright line across the way. What goes down at the front
-    /// is drawn before the land up to half a metre before it: as the way there, in daylight. And rails lie in ballast from wall to wall.
+    /// It is dusk from the front on, and before it day. What is in between is neither: a pixel at a triangle's edge may be a little outside of it, and one that came out into the day was a bright line across the way. What goes down where the floor
+    /// begins is as light as the way out there, where the land lies lower. It stands a metre behind the front: at the front it was drawn over the land before that, as a sill across the rails. And rails lie in ballast from wall to wall.
     @Test func dayEndsAtTheFront() throws {
         let index = TunnelIndex(try #require(TunnelFile(try Self.file([Front(), Front(lat: 46.801, holes: [Hole(kind: 2, wide: 10, tracks: [])])])))), all = index.cells.keys.map { TunnelMesh(index, $0) }
         var day = 0, dusk = 0
         for (p, v) in all.flatMap({ triangles($0, round: index.file.fronts[0].place) }) where v[0].tone & TunnelMesh.inside != 0 {
             #expect(v.allSatisfy { $0.high <= -3 } || v.allSatisfy { $0.high >= 3 }, "\(v.map(\.high))")
             let isFloor = v[0].tone != TunnelMesh.lining | TunnelMesh.inside, isUpright = p.map(\.z).max()! - p.map(\.z).min()! > 1
-            if v[0].high < 0 { day += 1; #expect(isFloor && isUpright) } else { dusk += 1; #expect(!isFloor || !isUpright) }
-            if v[0].tone == TunnelFile.Way.rail.rawValue | TunnelMesh.inside, v[0].high > 0 { #expect(v.allSatisfy { abs(Int($0.beside)) <= Int($0.edge) }) }
+            if v[0].high < 0 {
+                day += 1
+                #expect(isFloor && isUpright && p.allSatisfy { let y = $0.y > 50 ? $0.y - 0.001 * 111_195 : $0.y; return y > 0.9 && y < 1.1 }, "\(p)")
+            } else { dusk += 1; #expect(!isFloor || !isUpright) }
+            if v[0].tone == TunnelFile.Way.rail.rawValue | TunnelMesh.inside { #expect(v.allSatisfy { abs(Int($0.beside)) <= Int($0.edge) }) }
         }
         #expect(day == 4 && dusk > 40, "\(day), \(dusk)")
     }
