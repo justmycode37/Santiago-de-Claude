@@ -61,6 +61,15 @@ The journey sheet, the map, the pill, tracking, the AR camera, the SBB link and 
 when the engine offers it, the one to show first, and the engine's pages for "Earlier" and "Later"
 (`KanteJourney.more()`). It answers `null` when the engine finds no route and throws when the engine is off or down.
 
+**Which journeys are shown, in what order and which one first, the engine decides** (`kante/engine/crates/server/src/choose.rs`), so that
+it is the same in every app. A request with `choose` says what the traveller wants (less time outside, a journey to find again, the call
+they are at on board); the answer's `choice` has the list by id, the best and the wanted one, and its `journeys` are only the new ones to
+show. For "Earlier" and "Later" the app sends the last `choice` back as it came, and the new one is of both pages together. An app keeps
+the journeys it has by id and shows them as the choice says; it has no rule of its own.
+
+An engine from before that sends no `choice`. For it `src/choose-here.ts` makes the same one in the page; it goes once the live engine
+says `choose` in `GetMeta`'s features, and with it `outsideOf()`, `pickLessOutside()` and `shelter.js`.
+
 ## What the engine looks for
 
 - **Changes.** A change takes the walk between the two platforms or stop edges, on the engine's walking network at
@@ -280,7 +289,7 @@ on from a via keeps its own rule: too late for its ride, it is missed.
 
 **Cancelled journeys** are listed, marked, rather than hidden: a traveller who knows the 08:12 is cancelled should
 see why it is not there to take. They are never the journey shown first (where every ride is cancelled, walking is, when the engine offers it),
-and they never make another journey look needless (`pick()` and `prune()` in `src/engine-journey.ts`); a journey
+and they never make another journey look needless (`quickest()` and `beats()` in `choose.rs`); a journey
 with a missed change is dropped while a sound one is left. A ride the trip's live data calls cancelled is marked
 the same way, on the shown journey's row and in its sheet. In practice the engine plans around a cancelled trip (it skips every stop of it), so plans have
 none; the handling waits for one that is cancelled after it was planned.

@@ -33,7 +33,7 @@ import { followsRide, stopFollowing, toggleRide } from './vehicle-follow.ts';
 import { endJourney, refineJourney, rowSteps } from './routing.ts';
 import { trainAtRide } from './station-walk.ts';
 import { SETTINGS } from '../settings.ts';
-import { loadShelter, outside as outsideOf, shelterKnown, type OutsideWait } from '../outside.ts';
+import { loadShelter, outsideShown, shelterKnown, type OutsideWait } from '../outside.ts';
 import { PRICING_HISTORY } from '../pricing-history.ts';
 import { SLOTS } from '../extensions/slots.ts';
 import { refreshSave, saveButton } from './saved-places-ui.ts';
@@ -388,12 +388,12 @@ function stepNav(): HTMLDivElement {
 export const optionCount = () => (journey.options ? journey.options.list.length + (journey.options.walk ? 1 : 0) : 0) + (chosenOnboard() ? 1 : 0);
 let shelterAsked = false;
 function outside(conn: Journey) {
-  if (!shelterKnown() && !shelterAsked && (shelterAsked = true)) loadShelter().then(() => {
+  if (!conn.outside && !shelterKnown() && !shelterAsked && (shelterAsked = true)) loadShelter().then(() => {
     if (!shelterKnown()) return void setTimeout(() => { shelterAsked = false; }, 60000);
     shelterAsked = false;
     if (journey.conn) queueSheet(true);
   });
-  return outsideOf(conn);
+  return outsideShown(conn);
 }
 const stepsOf = (c: Journey) => rowSteps(c, journey.dest?.title || '');
 export const connStart = (c: Journey) => startOf(stepsOf(c), c), connEnd = (c: Journey) => endOf(stepsOf(c), c);

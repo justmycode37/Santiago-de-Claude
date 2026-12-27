@@ -591,6 +591,47 @@ message PlanRequest {
   PlanOptions options = 6;
   optional string page = 7;
   repeated Via via = 8;
+  // Set: the answer is the list to show, chosen and ordered here (PlanResponse.choice). Not set: every journey found, as they are.
+  Choose choose = 9;
+}
+message Choose {
+  // Prefer less time outside, and look for ways that ride closer to the door too (docs/less-outside.md).
+  bool less_outside = 1;
+  // The options are those of whoever sent the journey: only what they find, no second search.
+  bool as_sent = 2;
+  // The journey to find again. It is the best one if it is found.
+  Wanted wanted = 3;
+  // With page: the choice of the answer before, as it came. The new one is of both together.
+  Choice shown = 4;
+  // On board: the call you are at or were at last. Journeys that get off no later than there are left out.
+  optional uint32 after_seq = 5;
+}
+message Wanted {
+  // "trip_id|service_date|from.seq|to.seq" of each ride, joined by spaces, or the short hash of that in a link. Empty: the walk.
+  string rides = 1;
+  // The rides that matter, when the ones to and from them may be others.
+  optional string core = 2;
+}
+message Choice {
+  // What to show, in this order: the journeys of this answer and, with page, those of the answers before it.
+  repeated Offer offers = 1;
+  // The id of the one to show first, in offers or walk_only. Not set: there is nothing to offer.
+  optional string best = 2;
+  // The id of the wanted one, if it was found.
+  optional string wanted = 3;
+}
+// A journey, as far as choosing among it and those of the next page needs it.
+message Offer {
+  string id = 1;
+  // Alike for the same rides.
+  string rides = 2;
+  uint32 dep = 3;
+  uint32 arr = 4;
+  uint32 transfers = 5;
+  bool cancelled = 6;
+  bool long_walk = 7;
+  // Its time outside as it is weighed.
+  uint32 outside_ms = 8;
 }
 message Via {
   string station = 1;
@@ -606,6 +647,8 @@ message PlanResponse {
   optional string later = 6;
   double took_ms = 7;
   bool realtime = 8;
+  // To a request with choose. The journeys are then only the new ones to show.
+  Choice choice = 9;
 }
 message Journey {
   string id = 1;
@@ -617,6 +660,29 @@ message Journey {
   uint32 walk_m = 7;
   repeated Leg legs = 8;
   repeated JourneyAlert alerts = 9;
+  // To a request with choose.
+  Outside outside = 10;
+}
+message Outside {
+  // In the open or under a roof only.
+  double secs = 1;
+  repeated OutsideWait waits = 2;
+}
+message OutsideWait {
+  // Which of the rides you board, from 0 (staying seated for the next trip is one ride).
+  uint32 ride = 1;
+  uint32 secs = 2;
+  StopCover cover = 3;
+  // To the nearest place indoors, on foot. refuge: the wait is long enough to go there and back.
+  optional uint32 refuge_s = 4;
+  bool refuge = 5;
+}
+enum StopCover {
+  STOP_COVER_UNSPECIFIED = 0;
+  STOP_COVER_OPEN = 1;
+  STOP_COVER_ROOF = 2;
+  STOP_COVER_UNDERGROUND = 3;
+  STOP_COVER_INDOORS = 4;
 }
 message Leg {
   oneof kind {

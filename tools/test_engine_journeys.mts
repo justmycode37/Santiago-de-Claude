@@ -250,6 +250,42 @@ await testAsync('KanteJourney.onboard(), KanteJourney.more() & Less-outside seco
     && o3.shared?.id === W.id && !askedPg.includes('closer'), 'paging & lessOutside');
 });
 
+const idsOf = (js: { id: string }[]) => js.map((j) => j.id);
+await testAsync("the engine's own choice: its list, best and wanted journey as they come, one request, and the choice sent back for the next page", async () => {
+  const T = 1796025600, j = (id: string, dep: number) => journey([ride(line('IC1', 'IC'), 'X', call('A', 1, undefined, T + dep), call('B', 2, T + dep + 600))], [], id);
+  const offer = (id: string, dep: number) => ({ id, rides: id, dep: T + dep, arr: T + dep + 600, outsideMs: 5 });
+  const asks: PlanRequest[] = [], W = journey([walk(WalkKind.DIRECT, T, 900)], [], 'walk-1');
+  const pages: Record<string, MessageInitShape<typeof PB.PlanResponseSchema>> = {
+    // (not the order, nor the best one, that would be chosen here)
+    '': { journeys: [j('c', 300), j('a', 100)], walkOnly: W, later: 'l:1', choice: { offers: [offer('c', 300), offer('a', 100)], best: 'c' } },
+    'l:1': { journeys: [j('d', 50)], choice: { offers: [offer('d', 50), offer('c', 300)], best: 'd', wanted: 'd' } },
+  };
+  planHandler = async (req) => (asks.push(req), create(PB.PlanResponseSchema, pages[req.page || '']));
+  const was = prefs, plan = (want?: unknown) => KanteJourney.plans([7.44, 46.95], { lngLat: [7.45, 46.96] }, null, want);
+  prefs = { ...prefs, lessOutside: true };
+  try {
+    for (const known of [true, false]) {
+      engineFeatures = new Set(known ? ['choose'] : []);
+      asks.length = 0;
+      const o = (await plan({ rides: 'x|2026-11-30|1|2' }))!, first = [idsOf(o.list), o.best.id, o.shared, o.walk?.id, o.later];
+      // (before the engine has said what it can do, the second search is asked for as well, and not used)
+      deepEq([asks.length, first], [known ? 1 : 2, [['c', 'a'], 'c', null, 'walk-1', true]]);
+      const c = o.list[0];
+      await KanteJourney.more(o, 'later');
+      const sent = asks.at(-1)!.choose!;
+      deepEq([idsOf(o.list), o.best.id, o.shared?.id, o.later, o.list[1] === c], [['d', 'c'], 'd', 'd', false, true]);
+      deepEq([sent.lessOutside, sent.wanted?.rides, sent.shown?.offers.map((x) => x.id), sent.shown?.best], [true, 'x|2026-11-30|1|2', ['c', 'a'], 'c']);
+    }
+    pages[''] = { journeys: [], choice: { offers: [] } };
+    eq(await plan(), null);
+    pages[''] = { journeys: [], walkOnly: W, choice: { offers: [], best: 'walk-1' } };
+    const o = (await plan())!;
+    deepEq([o.list.length, o.best === o.walk, o.shared], [0, true, undefined]);
+  } finally {
+    [prefs, engineFeatures] = [was, new Set()];
+  }
+});
+
 await testAsync('KANTE_BOARD.recent() cache, expiry, departures-top-up & cancelled departures', async () => {
   const st = { name: 'Here', edges: [{ key: 'A', ll: [7.44, 46.95] as LngLat }, { key: 'B', ll: [7.4404, 46.95] as LngLat }] };
   const now = Math.floor(Date.now() / 1000), quays = st.edges.map((e) => ({ id: 'q' + e.key, label: e.key, precision: QuayPrecision.EDGE, pos: coord(e.ll) }));

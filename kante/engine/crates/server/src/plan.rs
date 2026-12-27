@@ -500,7 +500,7 @@ impl App {
         }).collect();
         pb::Journey {
             id: format!("{dep}-{arr}-{key:x}"), dep: wire::ts(dep), arr: wire::ts(arr), duration_s: wire::secs(arr - dep),
-            transfers: j.transfers.into(), walk_s: wire::secs(walk_s), walk_m, legs, alerts,
+            transfers: j.transfers.into(), walk_s: wire::secs(walk_s), walk_m, legs, alerts, outside: None,
         }
     }
 
@@ -574,7 +574,7 @@ impl App {
         Some(pb::Journey {
             id: format!("walk-{dep}-{arr}"), dep, arr, duration_s: dur, transfers: 0, walk_s: dur, walk_m: dist,
             alerts: unsure_alert(&w, Some(0), profile).into_iter().collect(),
-            legs: vec![pb::Leg { kind: Some(pb::leg::Kind::Walk(w.walk)) }],
+            legs: vec![pb::Leg { kind: Some(pb::leg::Kind::Walk(w.walk)) }], outside: None,
         })
     }
 
@@ -759,7 +759,7 @@ impl App {
             let journeys = self.finish_journeys(&shown, &lw, &from_end, &to_end, None, to_ep.station, &profile, opt, max_walk, None, &via_ends);
             return Ok(pb::PlanResponse {
                 from: Some(from_place), to: Some(to_ep.place), journeys, walk_only: None,
-                earlier: None, later: None, took_ms: t0.elapsed().as_secs_f64() * 1e3, realtime: live.is_some(),
+                earlier: None, later: None, took_ms: t0.elapsed().as_secs_f64() * 1e3, realtime: live.is_some(), choice: None,
             });
         }
 
@@ -874,7 +874,7 @@ impl App {
             from: Some(from_ep.place), to: Some(to_ep.place), journeys, walk_only,
             earlier: pages.map(|(first, _)| format!("e:{}", time::to_unix(qdate, first) - 60)),
             later: pages.map(|(_, last)| format!("l:{}", time::to_unix(qdate, last) + 60)),
-            took_ms: t0.elapsed().as_secs_f64() * 1e3, realtime: live.is_some(),
+            took_ms: t0.elapsed().as_secs_f64() * 1e3, realtime: live.is_some(), choice: None,
         })
     }
 
