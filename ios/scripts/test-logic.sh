@@ -57,25 +57,30 @@ log="$work/test.log"; ok=0
 # (a suite is asked for by its own name too, without a test's after it: skipped there, all of its tests are)
 one='(Bridge|Cableway|FlatSight|GroundPages|GroundShelf|Station|Traffic|TrafficModels|Tunnel|VehicleRoster|World(Ahead|Behind|Door|Line|Load|Names|Render|Rest|Tile))Tests(/|$)'
 xctests() { grep -aEo "Executed [0-9]+ tests?" "$log" | tail -1 | grep -Eo "[0-9]+" || echo 0; }
-# A test that never ends is named, and the run goes on without it: once nothing has been written for QUIET minutes while tests run (the longest one takes 3), those that began and did not end.
+# A test that never ends is named, and the run goes on without it: once nothing has been heard for QUIET minutes while tests run (the longest one takes 3), those that began and did not end.
 # And how much memory the tests take at most, looked at every 3 s, with those that were running then.
-running() {
-  perl -ne 'next if /^\W*Test (run|case passing) /; if (/^\W*Test (?:Case )?(.+?) started\.?$/) { $on{$1} = 1 } elsif (/^\W*Test (?:Case )?(.+?)(?: with \d+ test cases?)? (?:passed|failed|skipped)\b/) { delete $on{$1} }
-    END { print "$_\n" for sort keys %on }' "$log"
+# (`swift test` keeps what the tests say to itself for a while: what they write into `events` themselves is there at once. That lies beside the folder: whoever has the folder's name in the command is ended, and `swift test` has to say the rest.)
+running() { # events or log
+  perl -ne 's{\\/}{/}g; if (/"kind":"(test\w+)"/ && $1 =~ /^test(Started|Ended|Skipped)$/) { my $k = $1; next unless m{"testID":"(?:[^"]*/)?([^"/]+)/[^"/]+\.swift:\d+:\d+"}; $k eq "Started" ? $on{$1} = 1 : delete $on{$1}; next }
+    next if /^\W*Test (run|case passing) /; if (/^\W*Test (?:Case )?(.+?) started\.?$/) { $on{$1} = 1 } elsif (/^\W*Test (?:Case )?(.+?)(?: with \d+ test cases?)? (?:passed|failed|skipped)\b/) { delete $on{$1} }
+    END { print "$_\n" for sort keys %on }' "$1" 2>/dev/null
 }
 watched() { # swift test …
-  local ok=0 eye most=0 now
-  rm -f "$work/most"
+  local ok=0 eye most=0 now last events="$work.events"
+  rm -f "$work/most" "$work/stuck" "$events"
   while sleep 3; do
     grep -aq "Build complete" "$log" || continue
     now=$(ps -axo rss=,command= | awk -v w="$(basename "$work")/" 'index($0, w) && !/awk -v w=/ && $1 > m { m = $1 } END { print int(m / 1024) }')
-    if [ "$now" -gt $((most + most / 20)) ]; then most=$now; echo "MEMORY at most $now MB, with $(running | paste -sd, - | cut -c1-600)" > "$work/most"; fi
-    [ $(($(date +%s) - $(stat -f %m "$log"))) -ge $((${QUIET:-10} * 60)) ] || continue
-    running | sed 's/^/error: it began and did not end: /'; pkill -f "$(basename "$work")/"; break
+    if [ "$now" -gt $((most + most / 20)) ]; then most=$now; echo "MEMORY at most $now MB, with $(running "$events" | paste -sd, - | cut -c1-600)" > "$work/most"; fi
+    last=$(stat -f %m "$log" "$events" 2>/dev/null | sort -n | tail -1)
+    [ $(($(date +%s) - last)) -ge $((${QUIET:-10} * 60)) ] || continue
+    touch "$work/stuck"; pkill -f "$(basename "$work")/"; break
   done & eye=$!
-  swift test "$@" || ok=$?
+  swift test --event-stream-version 0 --event-stream-output-path "$events" "$@" || ok=$?
   kill $eye 2>/dev/null; wait $eye 2>/dev/null
+  if [ -f "$work/stuck" ]; then ok=1; { running "$log"; running "$events"; } | sort -u | sed 's/^/error: it began and did not end: /'; fi
   cat "$work/most" 2>/dev/null
+  rm -f "$events"
   return $ok
 }
 both() {
