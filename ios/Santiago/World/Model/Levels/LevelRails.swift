@@ -89,11 +89,12 @@ nonisolated struct LevelSight {
             let p = at((c.rear + c.front) / 2)
             guard field.contains(p) else { if !stands(before: p, Double(c.rear.z + c.front.z) / 2) { out.append(c) }; continue }
             guard !c.isBar else { continue }
+            var on = c
+            on.flags |= Traffic.Coach.clear
             let sea = Double(c.rear.z + c.front.z) / 2
             // (a tram over the square has no track among the station's)
-            guard let r = scene.rails.rail(at: p, sea: sea) else { if abs(sea - up) < 1.5 { out.append(c) }; continue }
+            guard let r = scene.rails.rail(at: p, sea: sea) else { if abs(sea - up) < 1.5 { out.append(on) }; continue }
             guard r.floor == floor else { continue }
-            var on = c
             on.lies(from: SIMD3(c.rear.x, c.rear.y, Float(r.up)), to: SIMD3(c.front.x, c.front.y, Float(r.up)))
             out.append(on)
         }

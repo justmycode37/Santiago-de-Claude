@@ -3,7 +3,7 @@ enum ModelShader {
     /// Before `TrafficShader`'s own text.
     static let common = """
     struct Coach { packed_float3 rear; float width; packed_float3 front; float height; uint colour, flags; float before, link; float4 doors; };
-    constant uint kCabFront = 1, kCabRear = 2, kDisc = 4, kAside = 8, kFaded = 16, kTurned = 32, kJoint = 64, kTail = 128;
+    constant uint kCabFront = 1, kCabRear = 2, kDisc = 4, kAside = 8, kFaded = 16, kTurned = 32, kJoint = 64, kTail = 128, kClear = 256;
     /// The pages of all models, in pieces of a few layers.
     constant uint kLayers = \(VehicleModel.layers);
     typedef array<texture2d_array<float>, \(VehicleModel.pieces)> Pages;
@@ -38,9 +38,11 @@ enum ModelShader {
         uint2 px = uint2(at.xy) & 3;
         return masks[min(4u, uint(there * 4 + (float(m[px.x + px.y * 4]) + 0.5) / 16 - 0.001))];
     }
-    /// How much of this shape there is while one takes the place of another: 0…255 of the finer one, and 256 more for the other, which has the samples that one leaves.
-    inline uint mixOf(Coach c, ushort which) { return (c.flags >> 8 & 255) | (which & 0x8000 ? 256 : 0); }
-    inline uint partOf(uint mix, float4 at) { uint m = samplesOf(float(mix & 255) / 255, at); return mix > 255 ? 15 & ~m : m; }
+    /// How much of this shape there is while one takes the place of another: 0…255 of the finer one, and 256 more for the other, which has the samples that one leaves; 512: it is on the level that is looked at.
+    inline uint mixOf(Coach c, ushort which) { return (c.flags >> 9 & 127) * 255 / 127 | (which & 0x8000 ? 256 : 0) | (c.flags & kClear ? 512 : 0); }
+    inline uint partOf(uint mix, float4 at) { uint m = samplesOf(float(mix & 255) / 255, at); return mix & 256 ? 15 & ~m : m; }
+    /// In the air between; round a station that is looked into it steps back with everything there.
+    inline float3 standing(constant World& w, float3 c, float3 p, uint mix) { return mix & 512 ? aired(w, c, p) : hazed(w, c, p); }
     /// A lamp: white ahead, red behind; dark where the vehicle goes on.
     inline float3 lamp(bool isLit, bool isAhead) { return !isLit ? float3(0.32, 0.33, 0.34) : isAhead ? float3(1.0, 0.98, 0.90) : float3(0.86, 0.09, 0.07); }
 
@@ -118,7 +120,7 @@ enum ModelShader {
         if (in.page >= 0) { c = t.rgb; glass = t.a; }
         c = in.gloss > 1 && in.gloss < 4 ? c : painted(w, mix(unpainted(w), c, in.fresh), glass, n, in.p, in.open);
         if (in.gloss > 3) c = shining(w, c, n, in.p, in.gloss < 4.5, in.open);
-        return { float4(hazed(w, c, in.p), 1), samplesOf(in.there, in.at) & partOf(in.mix, in.at) };
+        return { float4(standing(w, c, in.p, in.mix), 1), samplesOf(in.there, in.at) & partOf(in.mix, in.at) };
     }
 
     // The soft shade a vehicle has under it: it is what makes it stand on the ground.
