@@ -2,9 +2,11 @@
 
 use crate::flat::{Arr, Strs};
 use crate::geo::LatLon;
+use crate::trip_ids::TripIds;
 use crate::time::{Date, Secs};
 use crate::util::Fnv;
 use serde::{Deserialize, Serialize};
+use std::{borrow::Cow, sync::Arc};
 
 pub type StopIdx = u32;
 pub type StationIdx = u32;
@@ -75,7 +77,7 @@ pub const BIKES_ALLOWED: u8 = 1;
 pub const BIKES_RESERVATION: u8 = 2;
 pub const BIKES_NONE: u8 = 3;
 
-#[derive(Default, Clone, Copy, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 #[repr(C)]
 pub struct Trip {
     pub pattern: PatternIdx, pub service: ServiceIdx, pub headsign: StrIdx, pub short_name: StrIdx,
@@ -110,41 +112,16 @@ pub struct Continuation { pub from: TripIdx, pub to: TripIdx, pub service: Servi
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct OfficialTransfer { pub from: StopIdx, pub to: StopIdx, pub secs: u16 }
 
-/// The routing algorithm needs only these two fields. Native server caches
-/// also store the identifiers and display metadata in the full Trip record.
-pub trait TripInfo: crate::flat::Flat {
-    const COMPACT: bool;
-    fn pattern(self) -> PatternIdx;
-    fn service(self) -> ServiceIdx;
-}
-
-impl TripInfo for Trip {
-    const COMPACT: bool = false;
-    #[inline] fn pattern(self) -> PatternIdx { self.pattern }
-    #[inline] fn service(self) -> ServiceIdx { self.service }
-}
-
-#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
-#[repr(C)]
-pub struct ScheduledTrip { pub pattern: PatternIdx, pub service: ServiceIdx }
-crate::flat_struct!(ScheduledTrip: u32, u32);
-
-impl TripInfo for ScheduledTrip {
-    const COMPACT: bool = true;
-    #[inline] fn pattern(self) -> PatternIdx { self.pattern }
-    #[inline] fn service(self) -> ServiceIdx { self.service }
-}
-
-pub type Timetable = Schedule<Trip>;
-
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
-pub struct Schedule<T: TripInfo> {
+pub struct Timetable {
     pub feed_version: String, pub start_date: Date, pub n_days: u32,
     pub agencies: Vec<Agency>, pub lines: Vec<Line>, pub stations: Vec<Station>, pub stops: Vec<Stop>, pub patterns: Vec<Pattern>,
-    pub pattern_stops: Arr<StopIdx>, pub pattern_flags: Arr<u8>, pub trips: Arr<T>, pub trip_times: Arr<TripTimes>, pub times: Arr<Secs>,
+    pub pattern_stops: Arr<StopIdx>, pub pattern_flags: Arr<u8>, pub trips: Arr<Trip>, pub trip_times: Arr<TripTimes>, pub times: Arr<Secs>,
     pub strings: Strs, pub service_words: u32, pub service_bits: Arr<u64>,
     pub stop_pattern_off: Arr<u32>, pub stop_patterns: Vec<(PatternIdx, u16)>,
     pub continuations: Arr<Continuation>, pub official_transfers: Vec<OfficialTransfer>,
+    /// The trips' ids in short, where they are not among the `strings` (in a browser).
+    #[serde(skip)] pub ids: Option<Arc<TripIds>>,
 }
 
 #[derive(Clone, Debug)]
@@ -156,7 +133,7 @@ impl DayIndex {
     }
 }
 
-impl<T: TripInfo> Schedule<T> {
+impl Timetable {
     pub fn stops_fingerprint(&self) -> u64 {
         let mut h = Fnv::new();
         h.mix(self.stops.len() as u64);
@@ -176,7 +153,7 @@ impl<T: TripInfo> Schedule<T> {
         &self.pattern_flags[pat.stops_off as usize..pat.stops_off as usize + pat.n_stops as usize]
     }
     #[inline] pub fn trip_times(&self, t: TripIdx) -> Times<'_> {
-        let n = 2 * self.patterns[self.trips[t as usize].pattern() as usize].n_stops as usize;
+        let n = 2 * self.patterns[self.trips[t as usize].pattern as usize].n_stops as usize;
         let TripTimes { off, start } = self.trip_times[t as usize];
         Times { rel: &self.times[off as usize..off as usize + n], start }
     }
@@ -188,7 +165,7 @@ impl<T: TripInfo> Schedule<T> {
         let (mut seen, mut times, mut trip_times, mut rel, mut at) =
             (rustc_hash::FxHashMap::<Vec<Secs>, u32>::default(), Vec::new(), Vec::with_capacity(self.trips.len()), Vec::new(), 0);
         for trip in self.trips.iter() {
-            let n = 2 * self.patterns[trip.pattern() as usize].n_stops as usize;
+            let n = 2 * self.patterns[trip.pattern as usize].n_stops as usize;
             let t = &all[at..at + n];
             at += n;
             let start = t[0];
@@ -209,7 +186,7 @@ impl<T: TripInfo> Schedule<T> {
         (self.trip_times, self.times) = (trip_times.into(), times.into());
     }
 
-    #[inline] pub fn trip_line(&self, t: TripIdx) -> &Line { &self.lines[self.patterns[self.trips[t as usize].pattern() as usize].line as usize] }
+    #[inline] pub fn trip_line(&self, t: TripIdx) -> &Line { &self.lines[self.patterns[self.trips[t as usize].pattern as usize].line as usize] }
     #[inline] pub fn stop_patterns(&self, s: StopIdx) -> &[(PatternIdx, u16)] {
         &self.stop_patterns[self.stop_pattern_off[s as usize] as usize..self.stop_pattern_off[s as usize + 1] as usize]
     }
@@ -219,7 +196,7 @@ impl<T: TripInfo> Schedule<T> {
         let w = self.service_bits[service as usize * self.service_words as usize + (d as usize >> 6)];
         (w >> (d as usize & 63)) & 1 == 1
     }
-    #[inline] pub fn trip_active(&self, t: TripIdx, date: Date) -> bool { self.service_active(self.trips[t as usize].service(), date) }
+    #[inline] pub fn trip_active(&self, t: TripIdx, date: Date) -> bool { self.service_active(self.trips[t as usize].service, date) }
     pub fn end_date(&self) -> Date { self.start_date + self.n_days as Date - 1 }
     pub fn day_index(&self, date: Date) -> DayIndex {
         let (mut pat_off, mut trips, in_range) = (Vec::with_capacity(self.patterns.len() + 1), Vec::new(), date >= self.start_date && date <= self.end_date());
@@ -240,10 +217,9 @@ impl<T: TripInfo> Schedule<T> {
     pub fn official_transfer(&self, from: StopIdx, to: StopIdx) -> Option<u16> {
         self.official_transfers.binary_search_by(|o| (o.from, o.to).cmp(&(from, to))).ok().map(|i| self.official_transfers[i].secs)
     }
-}
-
-impl Timetable {
-    pub fn trip_gtfs_id(&self, t: TripIdx) -> &str { self.str(self.trips[t as usize].gtfs_id) }
+    pub fn trip_gtfs_id(&self, t: TripIdx) -> Cow<'_, str> {
+        match &self.ids { Some(ids) => ids.id(t).into(), None => self.str(self.trips[t as usize].gtfs_id).into() }
+    }
 }
 
 crate::flat_struct!(Trip: u32, u32, u32, u32, u32, u32, u16, u8, u8);

@@ -4,6 +4,7 @@ pub mod geo;
 pub mod live;
 pub mod store;
 pub mod timetable;
+pub mod trip_ids;
 pub mod util;
 pub mod walk;
 

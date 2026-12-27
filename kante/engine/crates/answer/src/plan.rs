@@ -1,6 +1,6 @@
 //! Journey planning, walk leg geometry, and journey leeway (other ways & change stops).
 
-use crate::moment::Moment;
+use crate::moment::{Instant, Moment};
 use crate::state::{level_f, App, Endpoint, Reach, ACCESS_BUFFER_S};
 use crate::{pb, wire};
 use kante_core::{time::{self, Date, Secs}, *};
@@ -10,7 +10,6 @@ use kante_walk::StepKind;
 use rayon::prelude::*;
 use rustc_hash::FxHashMap;
 use std::sync::{atomic::AtomicBool, Arc, OnceLock};
-use std::time::Instant;
 
 const LONG_WALK_SAVES: Secs = 30 * 60;
 const FARTHEST_REACH: Secs = 90 * 60;
@@ -727,7 +726,7 @@ impl App {
         };
 
         if let Some(ob) = onboard {
-            let (trip, tdate) = crate::grpc::onboard_of(self, ob).map_err(|s| s.message().to_string())?;
+            let (trip, tdate) = crate::answers::onboard_of(self, ob).map_err(|s| s.message)?;
             let (t, stops) = (time.unwrap_or(now).unix(), self.trip_stops(trip));
             let next = match ob.next_seq.map(|s| s.min(u16::MAX as u32) as usize) {
                 Some(s) if (1..stops.len()).contains(&s) => s,
@@ -917,8 +916,8 @@ impl App {
     }
 }
 
-pub(crate) fn longest_walk(o: &wire::PlanOptions) -> Secs { (o.max_walk_min.clamp(1.0, 90.0) * 60.0) as Secs }
-pub(crate) fn far_reach(arrive_by: bool, profile: &WalkProfile, reach: Secs, longest_walk: Secs) -> Secs {
+pub fn longest_walk(o: &wire::PlanOptions) -> Secs { (o.max_walk_min.clamp(1.0, 90.0) * 60.0) as Secs }
+pub fn far_reach(arrive_by: bool, profile: &WalkProfile, reach: Secs, longest_walk: Secs) -> Secs {
     if arrive_by || profile.wheelchair || profile.is_step_free() || reach > longest_walk { reach } else { (2 * reach).min(FARTHEST_REACH) }
 }
 fn walkable(a: &LatLon, b: &LatLon) -> Result<(), String> {

@@ -661,19 +661,25 @@ dependencies = [
 ]
 
 [[package]]
-name = "kante-client"
+name = "kante-answer"
 version = "0.1.0"
 dependencies = [
- "anyhow",
- "bincode",
- "flate2",
  "kante-core",
+ "kante-link",
  "kante-raptor",
  "kante-search",
+ "kante-shapes",
  "kante-walk",
+ "parking_lot",
+ "prost",
+ "prost-build",
+ "prost-types",
+ "protox",
+ "rayon",
+ "rustc-hash",
  "serde",
  "serde_json",
- "wasm-bindgen",
+ "web-time",
 ]
 
 [[package]]
@@ -792,6 +798,7 @@ dependencies = [
  "futures-util",
  "getrandom 0.2.17",
  "http-body-util",
+ "kante-answer",
  "kante-core",
  "kante-elevation",
  "kante-gtfs",
@@ -805,7 +812,6 @@ dependencies = [
  "libc",
  "parking_lot",
  "prost",
- "prost-types",
  "protox",
  "rayon",
  "rustc-hash",
