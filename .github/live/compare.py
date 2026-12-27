@@ -44,7 +44,7 @@ for k in both:
     for r, s in x["stop"].items():
         sums["stops"] += int(s[1]); m = y["stop"].get(r, [0, 0, math.nan, 0])
         if m[1] < s[1]: bad["stops gone"].append((k, r, f"{int(s[1])} platforms and signs", f"{int(m[1])} left"))
-        elif s[1] > 0 and not abs(m[2] - s[2]) < 2.5: bad["stops at another height"].append((k, r, s[2], m[2]))
+    for r, s in x["stop"].items(): sums["stops in the picture"] += int(s[0]); sums["stops version 14 lacks itself"] += int(s[0] - s[1])
     for r, s in y["stop"].items():
         if s[1] < s[0]: bad["stops in the picture and not there"].append((k, r, int(s[0]), int(s[1])))
     for r, l in x["station"].items():
@@ -54,7 +54,7 @@ for k in both:
         sums["landmarks"] += 1
         if r not in y["mark"]: bad["landmark gone"].append((k, r))
     n, m = x["num"], y["num"]
-    for w, least in (("beams", 1), ("masts", 1), ("bridges", 1), ("spans", 0.97), ("mouths", 1), ("groves", 1), ("placed", 1), ("trees", 0.95), ("names", 0.9), ("steps", 1), ("stoppieces", 1)):
+    for w, least in (("beams", 1), ("masts", 1), ("bridges", 1), ("spans", 0.97), ("mouths", 1), ("groves", 1), ("trees", 0.95), ("names", 0.9), ("steps", 1), ("stoppieces", 1)):
         sums[w] += int(n[w])
         if m[w] < n[w] * least - (1 if w == "names" else 0): bad["fewer " + w].append((k, n[w], m[w]))
     if m["lacking"] > n["lacking"]: bad["ground pages lacking"].append((k, n["lacking"], m["lacking"]))

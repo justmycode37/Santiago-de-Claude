@@ -65,7 +65,7 @@ import Testing
         let folder = FileManager.default.temporaryDirectory.appending(path: "seen-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
         var plans: [Int: WorldStationPlan] = [:]
-        for (i, v) in Self.views.enumerated() where i % part[1] == part[0] {
+        for (i, v) in Self.views.prefix(Int(Self.env["SEEN_MOST"] ?? "") ?? 10_000).enumerated() where i % part[1] == part[0] {
             let began = ContinuousClock.now
             // Everything anew for each view, as on a map that is opened there: what an earlier view has brought would fill the gaps.
             let feed = TileFeed(folder: folder, fetch: Self.kept(tiles, overview))
@@ -88,8 +88,9 @@ import Testing
                 }
                 try await Task.sleep(for: .milliseconds(5))
                 guard !isWanted, last.duration(to: .now) > .milliseconds(400) else { continue }
-                if !feed.isBusy, p.renderer.context.ground?.isAtWork != true, stops.numbers.coming + stations.numbers.coming + bridge.numbers.making == 0, names.isSettled { isStill = true; break }
-                if last.duration(to: .now) > .seconds(5) { break }
+                // (where there is no name in the picture they never call themselves settled)
+                if !feed.isBusy, p.renderer.context.ground?.isAtWork != true, stops.numbers.coming + stations.numbers.coming + bridge.numbers.making == 0, names.isSettled || last.duration(to: .now) > .milliseconds(1500) { isStill = true; break }
+                if last.duration(to: .now) > .seconds(8) { break }
             }
             let took = began.duration(to: .now)
             say("view\t\(v.name),\(v.lat),\(v.lon),\(v.zoom),\(v.pitch),\(v.bearing)")

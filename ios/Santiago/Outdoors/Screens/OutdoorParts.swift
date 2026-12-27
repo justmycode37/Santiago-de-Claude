@@ -17,7 +17,7 @@ struct OutdoorCard<Head: View, Content: View>: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .cardEdges()
-        .safeAreaBar(edge: .bottom, spacing: 0) { if let main { OutdoorMainButton(main: main) } }
+        .footBar { if let main { OutdoorMainButton(main: main) } }
         .cardHead(head)
         .ownHeader()
         .accessibilityAction(.escape, onClose)

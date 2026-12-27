@@ -132,6 +132,23 @@ struct EdgeReachTests {
         #expect(foot.full < 80)
     }
 
+    /// Under a page's photos no word is read between the strip and the tabs, nor behind these, and none is soft above the strip.
+    @Test func isFullBelowTheStrip() {
+        for strip in [44, 54, 96] as [CGFloat] {
+            let page = EdgeReach.page(tabs: 80, gap: 10, strip: strip)
+            #expect(page.end == 90 + strip) // the strip's upper edge
+            for y in stride(from: 0, through: 90, by: 10) as StrideThrough<CGFloat> { #expect(page.share(at: y) == 1) }
+        }
+        let bare = EdgeReach.page(tabs: 80, gap: 10, strip: nil)
+        #expect(bare.full >= 40 && bare.full < 80 && bare.end <= 110) // (behind the symbols, and the row above is sharp)
+        for bar in [66, 102, 156] as [CGFloat] { // (behind the page's buttons, and full below the upper ones; with the strip under them it is full there too)
+            let own = EdgeReach.page(tabs: 80, gap: 10, strip: nil, bar: bar), both = EdgeReach.page(tabs: 80, gap: 10, strip: 54, bar: bar)
+            #expect(own.end == 90 + bar && own.full >= 90 && own.end - own.full <= 66)
+            #expect(both.end == own.end + 64 && both.full >= 90 + 54)
+        }
+        #expect(EdgeReach.overPhotos < 0.6) // (a blur, no fade to white or black)
+    }
+
     @Test func comesInSoftly() {
         let s = EdgeReach.Span(end: 118, full: 30)
         #expect(s.share(at: 118) == 0 && s.share(at: 30) == 1 && s.share(at: 0) == 1)
@@ -152,6 +169,17 @@ struct EdgeReachTests {
             if share > 0.2 { #expect(Set(row).count > 1) }
         }
         #expect(grain.suffix(width * 6).count { $0 > 0 } < width * 6 / 20) // (no line where it begins)
+    }
+
+    /// It is made on the main thread: with a random number for each pixel it took 17 ms on a Mac in a release build, two frames of an iPhone's.
+    @Test func grainTakesFewRandomNumbers() {
+        struct Counting: RandomNumberGenerator {
+            var random = SystemRandomNumberGenerator(), count = 0
+            mutating func next() -> UInt64 { count += 1; return random.next() }
+        }
+        var counting = Counting()
+        _ = EdgeReach.grain(EdgeReach.top(safe: 62), most: EdgeReach.colour, width: 256, height: 270, using: &counting)
+        #expect(counting.count > 0 && counting.count <= 256 * 270 / 8)
     }
 
     /// While the strip grows from its least to its largest height: a handful of pictures, and still about one shade of what is seen.

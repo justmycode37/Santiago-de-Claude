@@ -288,6 +288,28 @@ final class JourneyShareTests: XCTestCase {
         XCTAssertNil(e.amount(half: true), "emptied")
     }
 
+    /// A price with a minus was pasted, and then the other travelcard chosen: it is not saved, nor does it empty the price kept before.
+    func testAPriceThatIsNoneNeverReplacesTheOneKept() {
+        var e = FareEntry()
+        func kept() { e.propose(51, half: false); e.propose(25.5, half: true) }
+        kept()
+        for wrong in [-5, -Double.infinity, .nan] {
+            e.type(wrong, half: true)
+            XCTAssertFalse(e.isSound(half: true), "\(wrong): \"Save\" is off while it is on show")
+            XCTAssertTrue(e.isSound(half: false))
+            e.dropUnsound(half: true)
+            kept()
+            XCTAssertEqual([false, true].map(e.amount(half:)), [51, 25.5], "\(wrong)")
+        }
+        for right in [nil, 0, 19] as [Double?] {
+            e.type(right, half: true)
+            XCTAssertTrue(e.isSound(half: true))
+            e.dropUnsound(half: true)
+            kept()
+            XCTAssertEqual(e.amount(half: true), right, "typed, or emptied by hand")
+        }
+    }
+
     func testAFareAsItIsSaid() {
         let f = FareQuote(full: 51, halfFare: 25.5)
         XCTAssertEqual(f.text(halfFare: false)?.price, "CHF 51")
