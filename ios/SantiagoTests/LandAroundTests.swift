@@ -138,7 +138,7 @@ import Testing
         func slow(_ r: MercatorRect, _ slots: [TileKey: LandSlot]) -> [TileKey] {
             slots.values.filter { s in s.rect.meets(r) && !(0..<4).allSatisfy { slots[LandGrid.child(s.key, $0)]?.sheet != nil } }.map(\.key).sorted { ($0.level, $0.x, $0.y) > ($1.level, $1.x, $1.y) }
         }
-        var random = LandTests.Seeded(state: 11), most = 0, squares = 0
+        var random = LandTests.Seeded(state: 11), looked = 0, all = 0, squares = 0
         for t in Self.towns {
             var land = try Land { $0 > 9 ? 434 : 500 }
             _ = try land.settle(Self.frame(t.at, 17, 60, 75))
@@ -156,12 +156,12 @@ import Testing
                 if i % 10 == 9 { let r = LandGrid.rect(LandGrid.key(15, at.place(SIMD2((x - at.x) / at.metre, (at.y - y) / at.metre)))); (x, y) = (r.east + wide, r.south + wide) }
                 let r = MercatorRect(west: x - wide, north: y - wide, east: x + wide, south: y + wide)
                 #expect(LandStore.slots(in: r, land.slots, under: under).map(\.key) == slow(r, land.slots), "\(t.name) \(i)")
-                if isStops { most = max(most, LandStore.keys(in: r, under: under).count * 100 / land.slots.count) }
+                if isStops { looked += LandStore.keys(in: r, under: under).count; all += land.slots.count }
                 squares += 1
             }
         }
-        #expect(squares == 480 && most < 35, "for a square of stops it looks at up to \(most) of 100 tiles")
-        print("SQUARES of stops: at most \(most) of 100 tiles are looked at")
+        #expect(squares == 480 && looked * 5 < all, "for 160 squares of stops it looks at \(looked) tiles, there are \(all)")
+        print("SQUARES of stops: \(looked / 160) of \(all / 160) tiles are looked at")
     }
 
     // MARK: Stops
