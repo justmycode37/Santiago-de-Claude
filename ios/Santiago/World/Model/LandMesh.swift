@@ -514,7 +514,7 @@ nonisolated struct LandMesh: Sendable {
 
         @inline(__always) func sampleOf(_ v: LandVertex) -> Sample {
             Sample(
-                s: isVertical ? Float(v.y) : Float(v.x & 0x7fff),
+                s: isVertical ? Float(v.south) : Float(v.x & 0x7fff),
                 h: Float(v.h),
                 step: Float(v.step),
                 lx: Float(v.lean.x), ly: Float(v.lean.y),
@@ -574,9 +574,9 @@ nonisolated struct LandMesh: Sendable {
                 idx += 3
                 guard i0 < vertexCount, i1 < vertexCount, i2 < vertexCount else { continue }
                 let v0 = vertices[i0], v1 = vertices[i1], v2 = vertices[i2]
-                let d0 = (isVertical ? Float(v0.x & 0x7fff) : Float(v0.y)) - cutF
-                let d1 = (isVertical ? Float(v1.x & 0x7fff) : Float(v1.y)) - cutF
-                let d2 = (isVertical ? Float(v2.x & 0x7fff) : Float(v2.y)) - cutF
+                let d0 = (isVertical ? Float(v0.x & 0x7fff) : Float(v0.south)) - cutF
+                let d1 = (isVertical ? Float(v1.x & 0x7fff) : Float(v1.south)) - cutF
+                let d2 = (isVertical ? Float(v2.x & 0x7fff) : Float(v2.south)) - cutF
                 if (d0 < 0 && d1 < 0 && d2 < 0) || (d0 > 0 && d1 > 0 && d2 > 0) { continue }
                 if d0 == 0 && d1 == 0 && d2 == 0 { continue }
 
@@ -886,7 +886,7 @@ nonisolated final class LandSheet: Sendable {
             i += 1
             let a1: UnsafePointer<LandVertex>, b1: UnsafePointer<LandVertex>, c1: UnsafePointer<LandVertex>
             if let small { a1 = p + Int(small[t]); b1 = p + Int(small[t + 1]); c1 = p + Int(small[t + 2]) } else if let big { a1 = p + Int(big[t]); b1 = p + Int(big[t + 1]); c1 = p + Int(big[t + 2]) } else { return nil }
-            let xc = Float(c1.pointee.x), yc = Float(c1.pointee.y), xa = Float(a1.pointee.x) - xc, ya = Float(a1.pointee.y) - yc, xb = Float(b1.pointee.x) - xc, yb = Float(b1.pointee.y) - yc
+            let xc = Float(c1.pointee.x), yc = Float(c1.pointee.south), xa = Float(a1.pointee.x) - xc, ya = Float(a1.pointee.south) - yc, xb = Float(b1.pointee.x) - xc, yb = Float(b1.pointee.south) - yc
             let area = yb * xa - xb * ya
             if area == 0 { continue }
             let dx = px - xc, dy = py - yc, u = (yb * dx - xb * dy) / area, v = (xa * dy - ya * dx) / area, w = 1 - u - v
@@ -945,7 +945,7 @@ nonisolated final class LandSheet: Sendable {
             }
         }
         if isBaked {
-            blob.read(2, as: LandVertex.self) { p in read { SIMD3(Float(p[$0].x), Float(p[$0].y), Float(p[$0].h)) } }
+            blob.read(2, as: LandVertex.self) { p in read { SIMD3(Float(p[$0].x), Float(p[$0].south), Float(p[$0].h)) } }
         } else {
             blob.read(2, as: LandMesh.Point.self) { p in read { SIMD3(Float(p[$0].x), Float(p[$0].y), Float(p[$0].h)) } }
         }
@@ -955,7 +955,11 @@ nonisolated final class LandSheet: Sendable {
 
 /// A point of the land on the graphics chip, 12 bytes: `LandMesh.Point`, and the same place on the next coarser level. `LandShader` reads it.
 nonisolated struct LandVertex: BitwiseCopyable, Sendable {
+    /// The highest bit of y says that it is one of a quay's face: that is masonry, and has no strokes of rock.
     var x: UInt16, y: UInt16, h: UInt16
+    static let masonry: UInt16 = 0x8000
+    /// y without that: where it is, from the north.
+    var south: UInt16 { y & 0x7fff }
     /// With `LandMesh.Point.wall` in its lowest bits, as the one below.
     var lean: SIMD2<Int8>
     /// Metres the coarser level is above this one here.
@@ -975,14 +979,20 @@ nonisolated extension LandSheet {
 
     /// Writes the vertices for the graphics chip and measures.
     func write(to out: UnsafeMutablePointer<LandVertex>, above: LandSheet?) -> Steps {
+        defer { masonry(out) }
         if let above, let steps = above.finding(withLids: lidPoint < points, { write(out, above, find: $0) }) { return steps }
         // (there is none, or no place can be found on it: whoever asked has memory to fill, and gets the tile as it is)
         if isBaked {
-            blob.read(2, as: LandVertex.self) { p in for i in 0..<points { let q = p[i]; out[i] = LandVertex(x: q.x, y: q.y, h: q.h, lean: q.lean, step: 0, leanAbove: q.lean) } }
+            blob.read(2, as: LandVertex.self) { p in for i in 0..<points { let q = p[i]; out[i] = LandVertex(x: q.x, y: q.south, h: q.h, lean: q.lean, step: 0, leanAbove: q.lean) } }
         } else {
             blob.read(2, as: LandMesh.Point.self) { p in for i in 0..<points { let q = p[i]; out[i] = LandVertex(x: q.x, y: q.y, h: q.h, lean: q.lean, step: 0, leanAbove: q.lean) } }
         }
         return Steps(isAlone: above != nil)
+    }
+
+    /// Marks the points of the quays' faces.
+    private func masonry(_ out: UnsafeMutablePointer<LandVertex>) {
+        for i in quays where i < points && out[Int(i)].lean.x & 1 == 1 && out[Int(i)].lean.y & 1 == 0 { out[Int(i)].y |= LandVertex.masonry }
     }
 
     /// The coarser tile's way up at a spot, with how much of a wall it is there.
@@ -1045,7 +1055,7 @@ nonisolated extension LandSheet {
             out[i] = v
         }
         if isBaked {
-            blob.read(2, as: LandVertex.self) { p in var i = 0; while i < points { let q = p[i]; emit(i, x: q.x, y: q.y, h: q.h, lean: q.lean); i += 1 } }
+            blob.read(2, as: LandVertex.self) { p in var i = 0; while i < points { let q = p[i]; emit(i, x: q.x, y: q.south, h: q.h, lean: q.lean); i += 1 } }
         } else {
             blob.read(2, as: LandMesh.Point.self) { p in var i = 0; while i < points { let q = p[i]; emit(i, x: q.x, y: q.y, h: q.h, lean: q.lean); i += 1 } }
         }

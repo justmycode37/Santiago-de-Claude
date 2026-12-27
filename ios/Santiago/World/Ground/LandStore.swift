@@ -531,20 +531,22 @@ final class LandStore {
         // (what lies behind the skirt are the lids: they have a grid of their own, and only they)
         let hasLids = skirtEnd < corners
         guard blob.size(LandSheet.keptQuays) % 4 == 0, hasLids == (lidSquares > 0), hasLids ? skirtEnd % 3 == 0 && corners % 3 == 0 && isGrid(6, lidSquares, of: skirtEnd / 3..<corners / 3) : blob.size(6) == 0 && blob.size(7) == 0 else { return nil }
+        // (a quay's face is marked there, `LandVertex.masonry`)
+        let south: UInt16 = blob.size(LandSheet.keptQuays) > 0 ? .max : 32767
         var valid = true
         blob.read(2, as: LandVertex.self) { verts in
             if short {
                 blob.read(3, as: UInt16.self) { idx in
                     for i in 0..<corners {
                         let c = Int(idx[i])
-                        if c >= points || (i < surfaceCorners || i >= skirtEnd) && (verts[c].x > 32767 || verts[c].y > 32767) { valid = false; return }
+                        if c >= points || (i < surfaceCorners || i >= skirtEnd) && (verts[c].x > 32767 || verts[c].y > south) { valid = false; return }
                     }
                 }
             } else {
                 blob.read(3, as: UInt32.self) { idx in
                     for i in 0..<corners {
                         let c = Int(idx[i])
-                        if c >= points || (i < surfaceCorners || i >= skirtEnd) && (verts[c].x > 32767 || verts[c].y > 32767) { valid = false; return }
+                        if c >= points || (i < surfaceCorners || i >= skirtEnd) && (verts[c].x > 32767 || verts[c].y > south) { valid = false; return }
                     }
                 }
             }

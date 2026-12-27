@@ -230,12 +230,14 @@ import Testing
         #expect(dark.isEmpty)
     }
 
+    /// A step of 12 m that is no quay, 12 m to the north of the middle.
+    private static func cliff(_ m: SIMD2<Double>) -> Double { 406 + 12 * max(0, min(1, (m.y - 12 + 1.2 * sin(m.x * 0.9)) / 1.5 + 0.5)) }
+
     /// Any other step has the coarser tile's light on the way to that, or it would jump when that takes over: here a cliff, and the level land beside it. So a tile without a quay is written as if there were none, and one with a quay is, too, but at that.
     @Test func aCliffTakesTheCoarserLight() throws {
         let child = LandGrid.child(Self.key, 1), r = LandGrid.rect(child), up = LandGrid.rect(Self.key)
-        func cliff(_ m: SIMD2<Double>) -> Double { 406 + 12 * max(0, min(1, (m.y - 12 + 1.2 * sin(m.x * 0.9)) / 1.5 + 0.5)) }
         for lines in [[], [Self.line([SIMD2(80, 45), SIMD2(-80, 45)], level: 416)]] {
-            func made(_ k: TileKey) throws -> TileBlob { LandCut.apply([], shores: lines, to: try Self.tile(k, 40, cliff), k) }
+            func made(_ k: TileKey) throws -> TileBlob { LandCut.apply([], shores: lines, to: try Self.tile(k, 40, Self.cliff), k) }
             let new = try made(child), mesh = try #require(LandMesh(new)), sheet = try #require(LandSheet(child, new)), above = try #require(LandSheet(Self.key, made(Self.key)))
             #expect(mesh.quays.isEmpty == lines.isEmpty && new.count == (lines.isEmpty ? 4 : 5))
             let out = UnsafeMutablePointer<LandVertex>.allocate(capacity: sheet.points)
@@ -264,7 +266,33 @@ import Testing
         }
     }
 
-    /// The file a tile is kept in as the graphics chip has it knows the quay's points, too, although the grids stand there where a tile that was just cut has them: such a tile goes over into the coarser one with the same light, whichever of the two was read back.
+    /// A quay is masonry: its face is marked, so that no strokes of rock are drawn on it. Nothing else is: not a cliff in the same tile, nor the water before the face and the street behind it.
+    @Test(arguments: [false, true]) func onlyAQuaysFaceIsMasonry(hasCoarser: Bool) throws {
+        let child = LandGrid.child(Self.key, 1), r = LandGrid.rect(child)
+        for lines in [[], [Self.line([SIMD2(80, 45), SIMD2(-80, 45)], level: 416)]] {
+            func made(_ k: TileKey) throws -> TileBlob { LandCut.apply([], shores: lines, to: try Self.tile(k, 40, Self.cliff), k) }
+            let new = try made(child), mesh = try #require(LandMesh(new)), sheet = try #require(LandSheet(child, new)), above = try #require(LandSheet(Self.key, made(Self.key)))
+            let out = UnsafeMutablePointer<LandVertex>.allocate(capacity: sheet.points)
+            defer { out.deallocate() }
+            _ = sheet.write(to: out, above: hasCoarser ? above : nil)
+            func isMarked(_ i: Int) -> Bool { out[i].y & LandVertex.masonry != 0 }
+            var faces = 0, cliffs = 0, wrong: [Int] = [], moved: [Int] = []
+            for (i, q) in mesh.points.enumerated() {
+                let north = (Self.frame.y - r.north - Double(q.y) / 32767 * r.height) / Self.frame.metre, isFace = !lines.isEmpty && q.wall == 2 && abs(north - 45) < 0.5
+                if isFace { faces += 1 } else if q.wall > 0 { cliffs += 1 }
+                if isMarked(i) != isFace { wrong.append(i) }
+                if out[i].x != q.x || out[i].y & 0x7fff != q.y || out[i].h != q.h { moved.append(i) }
+            }
+            #expect(faces > 50 || lines.isEmpty, "\(faces)")
+            #expect(cliffs > 50, "\(cliffs)")
+            #expect(wrong.isEmpty && moved.isEmpty, "\(wrong.count) and \(moved.count) of \(mesh.points.count)")
+            // (a triangle asks only one of its points)
+            let mixed = stride(from: 0, to: mesh.drawn, by: 3).filter { t in Set((0..<3).map { isMarked(Int(mesh.triangles[t + $0])) }).count > 1 }
+            #expect(mixed.isEmpty, "\(mixed.count)")
+        }
+    }
+
+    /// The file a tile is kept in as the graphics chip has it knows the quay's points, too, although the grids stand there where a tile that was just cut has them: such a tile goes over into the coarser one with the same light, whichever of the two was read back, and its quay is masonry still.
     @Test func aKeptTileKnowsItsQuays() throws {
         let child = LandGrid.child(Self.key, 1)
         var fine: [SIMD2<Double>] = [], coarse: [SIMD2<Double>] = []
@@ -285,14 +313,39 @@ import Testing
         }
         let own = try made(child, [Self.line(fine)]), above = try made(Self.key, [Self.line(coarse)]), ownKept = try kept(own, above), aboveKept = try kept(above, nil)
         #expect(ownKept.isBaked && own.quays.count > 50 && ownKept.quays == own.quays && aboveKept.quays == above.quays)
-        let first = written(own, above).all
+        let first = written(own, above).all, marked = first.filter { $0.y & LandVertex.masonry != 0 }.count, there = ownKept.blob.array(2, as: LandVertex.self)
+        #expect(marked > 50 && zip(first, there).allSatisfy { $0.y == $1.y }, "\(marked) points of its face")
         for (s, t) in [(own, aboveKept), (ownKept, above), (ownKept, aboveKept)] {
-            let wrong = zip(first, written(s, t).all).filter { $0.leanAbove != $1.leanAbove || abs(Float($0.step) - Float($1.step)) > 0.01 }.count
+            let wrong = zip(first, written(s, t).all).filter { ($0.x, $0.y, $0.h) != ($1.x, $1.y, $1.h) || $0.leanAbove != $1.leanAbove || abs(Float($0.step) - Float($1.step)) > 0.01 }.count
             #expect(wrong == 0, "\(wrong) of \(first.count), kept: \(s.isBaked), \(t.isBaked)")
         }
-        // One without a quay has none when it is kept, nor does its grid pass for some.
+        // The mark is no part of the place: the land is where it was, and as high, and what hangs from a line across the face or along it is the same strip.
+        for y in stride(from: 0.0, through: 1, by: 0.02) { for x in stride(from: 0.0, through: 1, by: 0.02) {
+            let (a, b) = (try #require(own.spot(x, y)), try #require(ownKept.spot(x, y)))
+            if abs(a.height - b.height) > 0.001 || abs(a.wall - b.wall) > 0.001 { Issue.record("\(x) \(y): \(a) \(b)") }
+        } }
+        let (a, b) = (try #require(own.heights(0.1, 0.1, 0.9, 0.9)), try #require(ownKept.heights(0.1, 0.1, 0.9, 0.9)))
+        #expect(abs(a.low - b.low) < 0.001 && abs(a.high - b.high) < 0.001, "\(a) \(b)")
+        let r = LandGrid.rect(child), face = UInt16(((Self.frame.y - r.north - 12.1 * Self.frame.metre) / r.height * 32767).rounded()), plain = first.map { v in var v = v; v.y = v.south; return v }
+        for (isVertical, cut) in [(true, UInt16(16000)), (false, face)] {
+            func strip(_ all: [LandVertex]) -> [LandVertex] {
+                all.withUnsafeBufferPointer { v in
+                    own.blob.read(3, as: UInt8.self) { LandMesh.innerSkirt(vertices: v, indices: UnsafeRawBufferPointer($0), short: own.short, indexCount: own.corners, parts: own.parts, isVertical: isVertical, cut: cut, span0: 0, span1: 32767) }
+                }
+            }
+            let (with, without) = (strip(first), strip(plain))
+            #expect(with.count > 30 && with.count == without.count && zip(with, without).allSatisfy { ($0.x, $0.south, $0.h) == ($1.x, $1.south, $1.h) }, "\(isVertical): \(with.count) \(without.count)")
+        }
+        // One without a quay has none when it is kept, nor does its grid pass for some. A mark on it is damage.
         let bare = try made(child, []), bareKept = try kept(bare, above)
         #expect(!bare.hasQuays && !bareKept.hasQuays && bareKept.quays.isEmpty)
+        var w = TileBlob.Writer(), points = bareKept.blob.array(2, as: LandVertex.self)
+        points[Int(bareKept.blob.array(3, as: UInt16.self)[0])].y |= LandVertex.masonry
+        for i in 0..<2 { w.add(bareKept.blob.array(i, as: UInt8.self)) }
+        w.add(points)
+        for i in 3..<8 { w.add(bareKept.blob.array(i, as: UInt8.self)) }
+        let damaged = try w.blob()
+        #expect(bareKept.short && LandStore.unbake(child, damaged) == nil)
     }
 
     /// What is cut for a landmark or a tunnel is cut out of the quay, not the other way round; and a tile no wall comes near to stays as it is.
