@@ -415,8 +415,10 @@ private nonisolated struct Cutter {
             let t = pieces[Int(i)], m = (corners[Int(t.a)].at + corners[Int(t.b)].at + corners[Int(t.c)].at) / 3
             guard m.x > low.x, m.x < high.x, m.y > low.y, m.y < high.y, isWithin(t.a), isWithin(t.b), isWithin(t.c), Self.holds(ring, m) else { continue }
             pieces[Int(i)].isHidden = true
-            lower(t.a, c.crown); lower(t.b, c.crown); lower(t.c, c.crown)
+            for v in [t.a, t.b, t.c] where edges(corners[Int(v)].at) == 0 { lower(v, c.crown) }
         }
+        // (on the tile's edge all that lies in it, whether the piece that is left out there is this tile's or that of the one beside it)
+        for i in near { let t = pieces[Int(i)]; for v in [t.a, t.b, t.c] where edges(corners[Int(v)].at) != 0 && isWithin(v) && Self.holds(ring, corners[Int(v)].at) { lower(v, c.crown) } }
     }
     private mutating func lower(_ i: Int32, _ h: Double) { if corners[Int(i)].height > h { (corners[Int(i)].height, corners[Int(i)].isChanged) = (h, true) } }
 
@@ -716,7 +718,8 @@ private nonisolated struct Cutter {
         // On an edge: that is split, for both triangles on it.
         for k in 0..<3 {
             let (s, i, j) = k == 0 ? (share.0, t.b, t.c) : k == 1 ? (share.1, t.c, t.a) : (share.2, t.a, t.b), from = corners[Int(i)].at, d = corners[Int(j)].at - from
-            guard s * area / simd_length(d) < Self.line, edge == 0 || edges(corners[Int(i)].at) & edges(corners[Int(j)].at) & edge != 0 else { continue }
+            // (nor does what lies further in split the tile's edge)
+            guard s * area / simd_length(d) < Self.line, case let on = edges(corners[Int(i)].at) & edges(corners[Int(j)].at), edge == 0 ? on == 0 : on & edge != 0 else { continue }
             let m = between(i, j, max(0, min(1, simd_dot(p - from, d) / simd_length_squared(d))))
             for n in near {
                 let o = pieces[Int(n)]
@@ -733,12 +736,12 @@ private nonisolated struct Cutter {
         return m
     }
 
-    /// Makes a line between two points an edge of the mesh: whatever it crosses gets a point there.
-    /// Which of the tile's four edges a place is on.
+    /// Which of the tile's four edges a place is on. (To the micrometre: a point some millimetres further in, that was taken for one on it, got what belongs there. So the edge had one point less than that of the tile beside it.)
     private func edges(_ p: SIMD2<Double>) -> Int {
-        let far = square * Double(Self.net) - Self.line
-        return (p.x < Self.line ? 1 : 0) | (p.x > far.x ? 2 : 0) | (p.y < Self.line ? 4 : 0) | (p.y > far.y ? 8 : 0)
+        let far = square * Double(Self.net) - 1e-6
+        return (p.x < 1e-6 ? 1 : 0) | (p.x > far.x ? 2 : 0) | (p.y < 1e-6 ? 4 : 0) | (p.y > far.y ? 8 : 0)
     }
+    /// Makes a line between two points an edge of the mesh: whatever it crosses gets a point there.
     private mutating func draw(_ a: Int32, _ b: Int32) {
         guard a != b else { return }
         let from = corners[Int(a)].at, way = corners[Int(b)].at - from, long = simd_length(way), d = way / long
