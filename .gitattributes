@@ -1,4 +1,6 @@
 *.onnx binary
+android/gradlew text eol=lf
+android/gradlew.bat text eol=crlf
 # Generated place tiles (tools/build-map-places.mts): no line-ending conversion, no text diffs
 map-places/** -text -diff linguist-generated=true
 # Generated bridge heights (tools/build_bridges.py): the same
