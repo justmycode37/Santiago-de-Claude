@@ -102,6 +102,8 @@ struct TourFilmTests {
     }
 
     /// Gigabytes free on the disk.
+    /// So many GB of the disk stay free (`TOUR_FILM_ROOM`): below that no picture more is drawn.
+    private static var room: Int { environment["TOUR_FILM_ROOM"].flatMap { Int($0) } ?? 14 }
     private static var free: Int { ((try? FileManager.default.attributesOfFileSystem(forPath: NSHomeDirectory())[.systemFreeSize] as? Int) ?? 0) >> 30 }
 
     /// The world with its vehicles, looked at from one place: there are two, the camera's and the sun's.
@@ -299,7 +301,7 @@ struct TourFilmTests {
                     if i == 0 { try writer.still(b.pixels, to: "\(folder)/\(shot.name)\(end).png") }
                     try await writer.add(b.pixels, i)
                     if i % 60 == 59 {
-                        guard Self.free >= 14 else { print("TROUBLE less than 14 GB free: stopped"); throw NoRoom() }
+                        guard Self.free >= Self.room else { print("TROUBLE less than \(Self.room) GB free: stopped"); throw NoRoom() }
                         print("FILM \(Date.now.formatted(date: .omitted, time: .standard)) \(shot.name)\(end) \(i + 1) of \(count)")
                     }
                 }

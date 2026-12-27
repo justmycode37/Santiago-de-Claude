@@ -271,7 +271,7 @@ nonisolated struct FilmAxis: Sendable {
         return d > 0 ? line[i] + (line[i + 1] - line[i]) * ((s - lengths[i]) / d) : line[i]
     }
 
-    /// `Sign` in the shader of `TourFilmFinish`: where it is in the finished picture (pixels), its size there, what it is (0 a dot of the line, 1 an arrow, 2 the cone, 3 the traveller, 4 the sign); which way it points, 1 / metres away, how strong.
+    /// `Sign` in the shader of `TourFilmFinish`: where it is in the finished picture (pixels), its size there, what it is (0 a dot of the line, 1 an arrow, half more: one already walked past, 2 the cone, 3 the traveller, 4 the sign); which way it points, 1 / metres away, how strong.
     struct Sign { var at: SIMD4<Float>, more: SIMD4<Float> }
 
     /// - Parameters:
@@ -296,7 +296,7 @@ nonisolated struct FilmAxis: Sendable {
         var out: [Sign] = []
         func add(_ s: Double, _ kind: Float, _ size: Double, _ way: SIMD2<Double> = SIMD2(0, -1), up: Double = 0.18, strong: Double = 1) {
             guard let p = see(place(s) + SIMD3(0, 0, up)), p.at.x > -200, p.at.x < pixels.x / down + 200, p.at.y > -200, p.at.y < pixels.y / down + 200 else { return }
-            out.append(Sign(at: SIMD4(Float(p.at.x), Float(p.at.y), Float(size * point * (kind == 0 ? min(1.25, max(0.55, middle / p.away)) : 1)), kind), more: SIMD4(Float(way.x), Float(way.y), Float(1 / p.away), Float((kind < 2 && s < here ? 0.35 : 1) * strong))))
+            out.append(Sign(at: SIMD4(Float(p.at.x), Float(p.at.y), Float(size * point * (kind == 0 ? min(1.25, max(0.55, middle / p.away)) : 1)), kind + (kind < 2 && s < here ? 0.5 : 0)), more: SIMD4(Float(way.x), Float(way.y), Float(1 / p.away), Float((kind < 2 && s < here ? 0.35 : 1) * strong))))
         }
         // (as far from each other as in the app, but the same all along the shot: they do not wander)
         let period = Self.period, each = Self.period * 8
@@ -306,19 +306,23 @@ nonisolated struct FilmAxis: Sendable {
             guard let p = see(place(s)), let a = see(place(s - 2)), let b = see(place(s + 2)) else { return 0 }
             return (simd_distance(a.at, p.at) + simd_distance(p.at, b.at)) / 4 * metres / point
         }
-        // (dots stay dots: far off only each second, fourth or eighth is left, before they run together into a line)
-        for (i, s) in stride(from: 0, through: whole, by: period).enumerated() {
-            let many = i % 2 == 1 ? 1.0 : i % 4 == 2 ? 2 : i % 8 == 4 ? 4 : 8, wide = 2 * 4.2 * min(1.25, max(0.55, middle / (see(place(s))?.away ?? middle)))
-            let strong = soft(apart(s, period) * many / wide, 1.25, 1.5)
-            if strong > 0.02 { add(s, 0, 4.2, strong: strong) }
-        }
         // (an arrow at each eighth dot, further off at each sixteenth or thirty-second: in the picture they are about as far from each other everywhere, and none wanders)
         let mine = see(place(here))?.at
+        var arrows: [(s: Double, at: SIMD2<Double>, strong: Double)] = []
         for (i, s) in stride(from: each * 0.75, through: whole - 1, by: each).enumerated() {
             guard let p = see(place(s)) else { continue }
             let strong = soft(apart(s, each) * (i % 2 == 1 ? 1 : i % 4 == 2 ? 2 : 4), 34, 44) * soft(mine.map { simd_distance($0, p.at) / point } ?? 99, 20, 28)
-            if strong > 0.02 { add(s, 1, 8, toward(s, 0.6), strong: strong) }
+            if strong > 0.02 { arrows.append((s, p.at, strong)) }
         }
+        // (dots stay dots: far off only each second, fourth or eighth is left, before they run together into a line)
+        for (i, s) in stride(from: 0, through: whole, by: period).enumerated() {
+            let many = i % 2 == 1 ? 1.0 : i % 4 == 2 ? 2 : i % 8 == 4 ? 4 : 8, wide = 2 * 4.2 * min(1.25, max(0.55, middle / (see(place(s))?.away ?? middle)))
+            var strong = soft(apart(s, period) * many / wide, 1.25, 1.5)
+            // (none looks out from under an arrow)
+            if let p = see(place(s)) { for a in arrows { strong *= 1 - a.strong * (1 - soft(simd_distance(a.at, p.at) / point, 9, 12.5)) } }
+            if strong > 0.02 { add(s, 0, 4.2, strong: strong) }
+        }
+        for a in arrows { add(a.s, 1, 8, toward(a.s, 0.6), strong: a.strong) }
         add(here, 2, 48, toward(here, 2.5))
         if let p = see(SIMD3(axis.back(SIMD2(walk.sign[0], walk.sign[1])), walk.top + walk.sign[2])) { out.append(Sign(at: SIMD4(Float(p.at.x), Float(p.at.y), 72, 4), more: SIMD4(0, -1, Float(1 / p.away), 1))) }
         add(here, 3, 11)
