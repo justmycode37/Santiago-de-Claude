@@ -11,6 +11,9 @@ import SwiftUI
 enum WorldScenes {
     static let all: [String: DebugScene.Run] = [
         "world": { app, at in await show(app, at) },
+        // A station's level, as it is chosen there: `world-level:47.3779,8.5403,17.2,55,90,zurich,-2`. More levels after that: one after the other, each for so many seconds as the last number says (`…,-2,-1,none,6`).
+        "world-level": { app, at in await level(app, at) },
+        "world-level-satellite": { app, at in await level(app, at, .satellite) },
         "world-satellite": { app, at in await show(app, at, .satellite) },
         // The map 30 m further after it has come to rest: whether the names are there without a movement and with one (picture after 70 s).
         "world-moved": { app, at in
@@ -159,6 +162,24 @@ enum WorldScenes {
             note.text = "at first \(first)\nBY ZOOM \(byZoom)\nBY VISIBILITY \(bySight)"
         },
     ]
+
+    private static func level(_ app: AppModel, _ at: String, _ style: MapStyleChoice = .standard) async {
+        let words = at.split(separator: ",").dropFirst(5).map(String.init)
+        guard let key = words.first else { return }
+        await show(app, at, style)
+        guard let model = try? await Station3DLoader.shared.model(key), let solid = try? await Station3DLoader.shared.solid(key) else { NSLog("NO MODEL"); return }
+        while renderer(app).map({ $0.blend < 1 }) ?? true { try? await Task.sleep(for: .milliseconds(100)) }
+        guard let r = renderer(app), let heights = r.context.ground?.heights else { return }
+        let began = CACurrentMediaTime()
+        guard let scene = await Task.detached(operation: { LevelScene(model, solid, stations: .bundled(), land: { heights($0) }) }).value else { NSLog("NO LEVELS"); return }
+        let m = scene.mesh
+        NSLog("LEVELS of %@: %.0f ms, street at %.2f m, %d KB, field %d x %d; %@", key, (CACurrentMediaTime() - began) * 1000, scene.sea, m.bytes / 1024, m.floors[0].field.width, m.floors[0].field.height, m.floors.map { "\($0.id): \($0.solid.count / 3) triangles, soil \($0.soil), under \($0.under)" }.joined(separator: "; "))
+        let some = words.dropFirst().map { w in Double(w).flatMap { id in scene.levels.firstIndex { $0.id == id } } }, wait = words.count > 2 ? Double(words.last!) ?? 4 : 0
+        for f in words.count > 2 ? Array(some.dropLast()) : Array(some) {
+            app.map.hostView().world?.look(into: scene, floor: f)
+            try? await Task.sleep(for: .seconds(wait))
+        }
+    }
 
     private static func open(_ app: AppModel, _ at: String, moves: Bool = false) async {
         app.settings.settings.liveVehicles = false

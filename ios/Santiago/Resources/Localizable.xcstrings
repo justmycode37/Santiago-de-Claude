@@ -35080,6 +35080,28 @@
         }
       }
     },
+    "Platforms %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gleise %1$@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voies %1$@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Binari %1$@"
+          }
+        }
+      }
+    },
     "Play": {
       "localizations": {
         "de": {

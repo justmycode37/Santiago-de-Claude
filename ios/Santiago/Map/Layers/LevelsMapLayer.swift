@@ -1,0 +1,248 @@
+import CoreLocation
+import UIKit
+
+/// Brings the levels of the station the map is near (docs/world-levels.md): fetches its model, makes it ready away from the main thread, says which level the traveller is on, and draws what there is
+/// to read on the level that is shown. The level itself is the world's to draw (`LevelPart`); on the flat map it is a plan.
+final class LevelsMapLayer: MapLayer {
+    private let app: AppModel, tracking: TrackingStore
+    private var surface: MapSurface?
+    private var levels: MapLevels { app.map.levels }
+
+    /// From this zoom on the station is asked for, and from this one its levels can be chosen; a little further away they still can.
+    static let asks = 15.5, comes = 16.0, goes = 15.7
+    /// Metres the middle of the map may be beside the station's places, to come to it and to stay with it.
+    static let near = 30.0, far = 120.0
+
+    private var places: LevelPlaces?, wanted: String?, coming: Task<Void, Never>?
+    /// The last ones: to and fro between two stations, or out and in again, nothing is made anew.
+    private var made: [LevelScene] = []
+    /// Those that could not be had, and when.
+    private var missed: [String: CFTimeInterval] = [:]
+    private static let again = 20.0
+
+    init(app: AppModel, tracking: TrackingStore) { (self.app, self.tracking) = (app, tracking) }
+
+    func attach(to surface: MapSurface) {
+        self.surface = surface
+        levels.changed = { [weak self] in self?.show() }
+        Task { [weak self] in
+            let p = await Self.places()
+            self?.places = p
+            self?.look()
+        }
+        surface.observe { [weak self] in self?.read() }
+        surface.observe { [weak self] in // (by itself: it goes on every second)
+            guard let self else { return }
+            kmIn = tracking.place
+            step()
+        }
+    }
+    func detach() {
+        coming?.cancel()
+        listens?.cancel()
+        levels.changed = {}
+        levels.leave()
+        surface = nil
+    }
+
+    @concurrent private nonisolated static func places() async -> LevelPlaces? {
+        StationFile.bundled().map { LevelPlaces($0, keys: Station3DCatalog.index.lists.uics) }
+    }
+
+    // MARK: Which station
+
+    func cameraSettled(_ viewport: MapViewport) { look() }
+    /// (on a pinch into a station it is asked for before the map rests)
+    func cameraMoved(_ camera: MapCameraFrame) {
+        if (camera.zoom >= Self.asks) != (wanted != nil) || levels.station != nil && camera.zoom < Self.goes { look() }
+        if levels.level != nil, (camera.pitch <= WorldFrame.flat) != isPlan, let surface { draw(on: surface) }
+    }
+    /// (how high it stands may not have been known before)
+    func heightsChanged() { if levels.scene == nil, wanted != nil { look() } }
+
+    private func look() {
+        guard let surface, let places else { return }
+        let c = surface.camera, key = c.zoom >= Self.asks ? places.key(at: c.center) : nil
+        wanted = key
+        if let s = levels.scene {
+            if c.zoom < Self.goes || !Self.isAt(s, c.center, Self.far) { leave() } else if key == s.key || Self.isAt(s, c.center, Self.near) { return }
+        }
+        guard let key, coming == nil, missed[key].map({ CACurrentMediaTime() - $0 > Self.again }) ?? true else { return }
+        if let s = made.first(where: { $0.key == key }) { if c.zoom >= Self.comes, Self.isAt(s, c.center, Self.near) { come(s) }; return }
+        coming = Task { [weak self, heights = surface.host.world?.heights] in
+            let s = await Self.make(key, heights)
+            guard let self, !Task.isCancelled else { return }
+            coming = nil
+            guard let s else { missed[key] = CACurrentMediaTime(); return }
+            made = [s] + made.prefix(1)
+            look()
+        }
+    }
+
+    /// The model from the phone or the web app, and all that is drawn of it.
+    @concurrent private nonisolated static func make(_ key: String, _ heights: WorldHeights?) async -> LevelScene? {
+        async let model = Station3DLoader.shared.model(key), solid = Station3DLoader.shared.solid(key)
+        guard let m = try? await model, let s = try? await solid else { return nil }
+        return LevelScene(m, s, stations: .bundled(), land: { heights?($0) })
+    }
+
+    static func isAt(_ s: LevelScene, _ c: CLLocationCoordinate2D, _ room: Double) -> Bool {
+        guard let f = s.mesh.floors.first?.field else { return false }
+        let p = s.frame.metres(c), low = f.corner - room, high = f.corner + f.size + room
+        return p.x > low.x && p.y > low.y && p.x < high.x && p.y < high.y
+    }
+
+    private func come(_ s: LevelScene) {
+        levels.come(s)
+        read()
+    }
+    private func leave() {
+        levels.leave()
+        hears(nil)
+    }
+
+    // MARK: Where the traveller is
+
+    /// What the journey does at this station: the step, its walk by levels, and from where to where of it is here, metres.
+    private struct Here { var step: Int, way: LevelWay?, span: ClosedRange<Double>?, level: Double?, isFollowed: Bool, day: String? }
+    private var here: Here?, kmIn: StepPlace?, indoor: Double?
+    private var listens: Task<Void, Never>?
+
+    /// Another journey, step or station.
+    private func read() {
+        // (all of it is asked for each time, or its news would not come)
+        let followed = tracking.trip, at = tracking.currentStep, chosen = app.journeys.timeline, part = app.journeys.focusedPart, isAboard = tracking.isAboard, key = levels.station?.key
+        guard let key, let s = levels.scene else { here = nil; return }
+        if let t = followed, let at { here = Self.here(at, t, s, key, isFollowed: true, isAboard: isAboard) } else if let t = chosen, let part, let i = JourneyStations.step(ofPart: part, in: t) {
+            here = Self.here(i, t, s, key, isFollowed: false, isAboard: false)
+        } else { here = nil }
+        step()
+    }
+
+    private static func here(_ i: Int, _ t: JourneyTimeline, _ s: LevelScene, _ key: String, isFollowed: Bool, isAboard: Bool) -> Here? {
+        guard t.steps.indices.contains(i) else { return nil }
+        let st = t.steps[i], day = st.t0.map { SwissTime.date(Date(timeIntervalSince1970: $0)) }
+        if st.isFoot {
+            guard let p = st.parts, let span = span(of: p.coordinates, in: s) else { return nil }
+            return Here(step: i, way: LevelWay(p.coordinates, levels: p.levels), span: span, isFollowed: isFollowed, day: day)
+        }
+        // (on the platform, before it comes; on the train there is nothing to look at but the way)
+        guard st.kind == .ride, !isAboard, let n = st.ride, let c = Optional(t.rides[n].from), Station3DCatalog.modelKey(for: c.uic) == key,
+              let l = s.platform(c.quay.label) else { return nil }
+        return Here(step: i, level: l, isFollowed: isFollowed, day: day)
+    }
+
+    /// From where to where a walk is in the station.
+    private static func span(of line: [CLLocationCoordinate2D], in s: LevelScene) -> ClosedRange<Double>? {
+        var m = 0.0, span: ClosedRange<Double>?
+        for i in line.indices {
+            if i > 0 { m += OutsideModel.distanceM(line[i - 1], line[i]) }
+            if s.holds(line[i]) { span = (span?.lowerBound ?? m)...m }
+        }
+        return span
+    }
+
+    /// Metres before the station from which it is the walk's, and after it until which it still is.
+    private static let before = 25.0, after = 12.0
+
+    private func step() {
+        guard levels.scene != nil else { return }
+        var play: LevelGuide.Play?
+        if let h = here {
+            if !h.isFollowed { play = .init(step: -1 - h.step, way: h.way) } else if let way = h.way, let span = h.span {
+                let m = kmIn.flatMap { $0.i == h.step ? $0.kmIn * 1000 : nil } ?? 0
+                if m > span.lowerBound - Self.before, m < span.upperBound + Self.after || span.upperBound - span.lowerBound < 1 { play = .init(step: h.step, way: way, metres: m) }
+            } else { play = .init(step: h.step, level: h.level) }
+        }
+        hears(play == nil || here?.isFollowed != true ? nil : levels.station?.key)
+        levels.go(play, indoor: indoor, now: CACurrentMediaTime())
+    }
+
+    /// The phone's own sensors, while a followed walk is in the station and somebody looks at the map: which level they are sure of, twice a second.
+    private func hears(_ key: String?) {
+        guard key != heard else { return }
+        heard = key
+        listens?.cancel()
+        (listens, indoor) = (nil, nil)
+        guard let key else { IndoorNavigator.shared.closed(by: self); return }
+        listens = Task { [weak self, day = here?.day] in
+            guard let model = try? await Station3DLoader.shared.model(key), let me = self, let session = await IndoorNavigator.shared.opened(model, day: day, by: me) else { return }
+            var fed: (fix: Date?, heading: Double?) = (nil, nil)
+            while !Task.isCancelled {
+                guard let self else { return }
+                let l = app.location
+                if let fix = l.location, fix.timestamp != fed.fix, -fix.timestamp.timeIntervalSinceNow < 60 { fed.fix = fix.timestamp; IndoorNavigator.shared.feed(fix) }
+                if let h = l.heading, h != fed.heading { fed.heading = h; IndoorNavigator.shared.feed(heading: h, accuracy: l.headingAccuracy) }
+                if app.map.isSeen, !IndoorNavigator.shared.isResting {
+                    let news = await session.news(now: ProcessInfo.processInfo.systemUptime)
+                    indoor = news.flatMap { $0.levelProb > Self.sure ? $0.level : nil }
+                    step()
+                }
+                try? await Task.sleep(for: .milliseconds(500))
+            }
+        }
+    }
+    private var heard: String?
+    /// How sure the sensors have to be of a level to be asked at all.
+    private static let sure = 0.75
+
+    // MARK: What is seen
+
+    private func show() {
+        guard let surface else { return }
+        surface.host.world?.look(into: levels.scene, floor: levels.floor)
+        surface.host.levelChanged()
+        draw(on: surface)
+        if let s = levels.station, let f = s.floor(levels.level), !levels.isByHand, f.id != spoken {
+            UIAccessibility.post(notification: .announcement, argument: SignedNumber.spoken(String(localized: "Level \(f.tag), \(f.name)")))
+        }
+        spoken = levels.level
+    }
+    private var spoken: Double?
+
+    func themeChanged(_ theme: MapTheme) { if let surface { draw(on: surface) } }
+
+    private func draw(on surface: MapSurface) {
+        guard let s = levels.scene, let floor = levels.floor else { surface.setMarkers([]); surface.setShapes([]); return }
+        let f = s.mesh.floors[floor], up = s.sea + f.z
+        var out: [MapMarker] = []
+        for (n, sign) in s.signs.enumerated() where sign.floor == floor {
+            var m = MapMarker(id: "level\(n)", coordinate: sign.place, icon: .stopDot(5))
+            m.height = up + 0.3
+            m.band = .places
+            switch sign.kind {
+            case .platform:
+                m.icon = .edge(sign.text, radius: 10)
+                m.order = 0.9
+                m.zooms = ZoomSpan(from: 16.2)
+            case .shop, .exit:
+                m.name = sign.text
+                m.nameStyle = MapNameStyle(size: sign.kind == .exit ? 12 : 11, weight: sign.kind == .exit ? .semibold : .medium, maxWidth: 110, lines: 2, sides: [.right, .left, .below, .above])
+                m.importance = sign.kind == .exit ? 1 : 3
+                m.zooms = ZoomSpan(from: sign.kind == .exit ? 16.4 : 17.6)
+            case .toilets, .lockers, .info, .meeting, .tickets:
+                m.icon = .place(symbol: Self.symbol(sign.kind), size: 18)
+                m.zooms = ZoomSpan(from: sign.kind == .tickets ? 18.6 : 17.4)
+                m.order = 0.3
+            }
+            m.spoken = sign.text
+            out.append(m)
+        }
+        surface.setMarkers(out)
+        // (tilted, the world draws the level itself)
+        isPlan = surface.camera.pitch <= WorldFrame.flat || surface.host.world == nil
+        surface.setShapes(isPlan ? LevelPlan.shapes(s, floor: floor) : [])
+    }
+
+    private var isPlan = false
+
+    private static func symbol(_ k: LevelSign.Kind) -> String {
+        switch k {
+        case .toilets: "toilet"
+        case .lockers: "suitcase.rolling"
+        case .info: "info"
+        case .meeting: "person.2"
+        default: "ticket"
+        }
+    }
+}

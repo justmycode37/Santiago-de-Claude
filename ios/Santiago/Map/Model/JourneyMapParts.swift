@@ -21,6 +21,8 @@ nonisolated struct JourneyMapParts: Sendable {
         var kind: Kind
         var step: Int
         var coordinates: [CLLocationCoordinate2D]
+        /// Of a walk: the station level at each of its points, those on the stairs in shares; none: not known.
+        var levels: [Double] = []
         /// How many kilometres into its step it starts, and its length measured.
         var from = 0.0
         var measure = Measure([])
@@ -58,6 +60,8 @@ nonisolated struct JourneyMapParts: Sendable {
         var name: String?
         /// Where the ride is boarded or left.
         var end: Bool
+        /// The platform there.
+        var platform = ""
         /// From which zoom it is drawn.
         var showAt: Double
         var done: Bool
@@ -85,6 +89,8 @@ nonisolated struct JourneyMapParts: Sendable {
         /// How far into its step it is, km.
         var km = 0.0
         var done = false
+        /// The levels it joins, as numbers.
+        var from = 0.0, to = 0.0
     }
 
     var lines: [Line] = []
@@ -156,12 +162,12 @@ nonisolated struct JourneyMapParts: Sendable {
         for i in journey.parts.indices where journey.parts[i].walk != nil {
             let own = lines.filter { $0.step == i && $0.kind != .covered }
             guard let first = own.first, let last = own.last, let a = first.coordinates.first, let b = last.coordinates.last else { continue }
-            func add(_ name: String, _ line: [CLLocationCoordinate2D], like l: Line, from: Double) {
+            func add(_ name: String, _ line: [CLLocationCoordinate2D], like l: Line, from: Double, level: Double?) {
                 guard case let m = OutsideModel.distanceM(line[0], line[1]), m > 0.3, m <= Self.linkM else { return }
-                lines.append(Line(id: "\(i).\(name)", kind: l.kind, step: i, coordinates: line, from: from, measure: Measure(line)))
+                lines.append(Line(id: "\(i).\(name)", kind: l.kind, step: i, coordinates: line, levels: level.map { [$0, $0] } ?? [], from: from, measure: Measure(line)))
             }
-            if !fromTraveller.contains(i), let off = lines.last(where: { $0.step == i - 1 && $0.kind == .ride })?.coordinates.last { add("off", [off, a], like: first, from: 0) }
-            if let on = lines.first(where: { $0.step == i + 1 && $0.kind == .ride })?.coordinates.first { add("on", [b, on], like: last, from: last.from + (last.measure.cum.last ?? 0)) }
+            if !fromTraveller.contains(i), let off = lines.last(where: { $0.step == i - 1 && $0.kind == .ride })?.coordinates.last { add("off", [off, a], like: first, from: 0, level: first.levels.first) }
+            if let on = lines.first(where: { $0.step == i + 1 && $0.kind == .ride })?.coordinates.first { add("on", [b, on], like: last, from: last.from + (last.measure.cum.last ?? 0), level: last.levels.last) }
         }
     }
 
@@ -212,9 +218,9 @@ nonisolated struct JourneyMapParts: Sendable {
     // MARK: - What it is made of
 
     /// Adds a line that starts `from` kilometres into its step.
-    private mutating func add(_ way: Way, _ kind: Line.Kind, step: Int, from: Double, _ color: LineColor? = nil, _ mode: LineMode? = nil, isOnRope: Bool = false) {
+    private mutating func add(_ way: Way, _ kind: Line.Kind, step: Int, from: Double, _ color: LineColor? = nil, _ mode: LineMode? = nil, isOnRope: Bool = false, levels: [Double] = []) {
         guard way.coordinates.count > 1 else { return }
-        lines.append(Line(id: "\(step).\(lines.count { $0.step == step })", kind: kind, step: step, coordinates: way.coordinates, from: from, measure: way.measure, color: color, mode: mode, isOnRope: isOnRope))
+        lines.append(Line(id: "\(step).\(lines.count { $0.step == step })", kind: kind, step: step, coordinates: way.coordinates, levels: levels, from: from, measure: way.measure, color: color, mode: mode, isOnRope: isOnRope))
     }
 
     private mutating func ride(_ r: JourneyRide, step i: Int, way: Way, color: LineColor, previous: (step: Int, to: Kante_V1_StopCall)?) {
@@ -226,7 +232,7 @@ nonisolated struct JourneyMapParts: Sendable {
         let first = stops.count, label = QuayText.label(r.from).map { QuayText.split($0).num } ?? ""
         for m in places.indices {
             let ends = m == 0 || m == places.count - 1
-            stops.append(Stop(step: i, coordinate: places[m], end: ends, showAt: Self.stopZoom(places, ends ? 0 : m), done: false, color: color))
+            stops.append(Stop(step: i, coordinate: places[m], end: ends, platform: !ends ? "" : m == 0 ? label : QuayText.label(r.to).map { QuayText.split($0).num } ?? "", showAt: Self.stopZoom(places, ends ? 0 : m), done: false, color: color))
         }
         rides.append(Ride(step: i, stops: first..<stops.count, names: shown.map { Self.stopLabel(from: from, to: to, name: r.stops[$0].stopName) },
                           isChange: previous.map { !$0.to.quay.stationID.isEmpty && $0.to.quay.stationID == r.from.quay.stationID } ?? false, previous: previous?.step,
@@ -252,11 +258,12 @@ nonisolated struct JourneyMapParts: Sendable {
         var roofs: [Int: Kante_V1_CoverKind] = [:]
         for c in w.covered where c.to > c.from { for j in Int(c.from)..<min(Int(c.to), last) { roofs[j] = c.kind } }
         func level(_ j: Int) -> Float { j < w.levels.count && w.levels[j].hasLevel ? w.levels[j].level : 0 }
+        let floors = Self.levels(w, cum)
         var k = a, wasUnder = false, wasCovered = false
         func close(_ end: Int, _ parts: inout JourneyMapParts) {
             guard end > k else { return }
             let piece = Way(Array(path[k...end]))
-            parts.add(piece, wasUnder ? .under : .walk, step: i, from: cum[k])
+            parts.add(piece, wasUnder ? .under : .walk, step: i, from: cum[k], levels: floors.isEmpty ? [] : Array(floors[k...end]))
             if wasCovered { parts.add(piece, .covered, step: i, from: cum[k]) }
         }
         if b > a {
@@ -281,9 +288,21 @@ nonisolated struct JourneyMapParts: Sendable {
             default: nil
             }
             guard let way else { continue }
-            levels.append(Level(step: i, coordinate: path[Int(s.from)], up: s.toLevel > s.level, level: QuayText.level(s.toLevel), way: way, km: cum[Int(s.from)]))
+            levels.append(Level(step: i, coordinate: path[Int(s.from)], up: s.toLevel > s.level, level: QuayText.level(s.toLevel), way: way, km: cum[Int(s.from)], from: Double(s.level), to: Double(s.toLevel)))
         }
         if w.kind == .egress || w.kind == .direct, w.hasDoor { door = w.door.pos.coordinate }
+    }
+
+    /// The level at each point of a walk: on stairs, by how far along them it is.
+    private static func levels(_ w: Kante_V1_Walk, _ cum: [Double]) -> [Double] {
+        guard w.levels.contains(where: { $0.hasLevel && $0.level != 0 }) || w.steps.contains(where: { $0.hasToLevel && $0.toLevel != 0 }) else { return [] }
+        var last = 0.0
+        var out = cum.indices.map { j in if j < w.levels.count, w.levels[j].hasLevel { last = Double(w.levels[j].level) }; return last }
+        for s in w.steps where s.hasLevel && s.hasToLevel && s.level != s.toLevel && s.from <= s.to && Int(s.to) < out.count {
+            let a = Int(s.from), b = Int(s.to), long = cum[b] - cum[a]
+            for j in a...b { out[j] = Double(s.level) + Double(s.toLevel - s.level) * (j == b ? 1 : long > 0 ? (cum[j] - cum[a]) / long : 0) }
+        }
+        return out
     }
 
     // MARK: - Rules
@@ -310,6 +329,8 @@ nonisolated struct JourneyMapParts: Sendable {
             }
         }
 
+        /// Which share of it lies before one of its points.
+        func share(at i: Int) -> Double { lengths[min(i, lengths.count - 1)] / max(lengths[lengths.count - 1], 1e-15) }
         /// Which share of the line (0…1) its first `km` are on the map.
         func share(atKm km: Double) -> Double {
             guard km > 0, let all = cum.last, all > 0 else { return 0 }
@@ -398,8 +419,8 @@ nonisolated struct JourneyMapParts: Sendable {
         var n: Int
         var coordinate: CLLocationCoordinate2D
         var bearing: Double
-        /// How far along the line it is (0…1).
-        var share: Double
+        /// How far along the line it is (0…1), and the line's point it comes to next.
+        var share: Double, point: Int
     }
 
     /// The arrows along a walk: points `every` metres apart with the direction there.
@@ -410,7 +431,7 @@ nonisolated struct JourneyMapParts: Sendable {
         while at < km, out.count < limit {
             while j < cum.count - 1, cum[j] < at { j += 1 }
             let p = LiveGeo.pointAt(c, cum, km: at)
-            if box.contains(p) { out.append(Arrow(n: n, coordinate: p, bearing: LiveGeo.bearing(c[j - 1], c[j]), share: at / km)) }
+            if box.contains(p) { out.append(Arrow(n: n, coordinate: p, bearing: LiveGeo.bearing(c[j - 1], c[j]), share: at / km, point: j)) }
             at += every / 1000
             n += 1
         }

@@ -13,6 +13,9 @@ enum DebugScene {
         return (parts[0], parts.count > 1 ? parts[1] : "")
     }
 
+    /// The levels of a station are open beside the map as it comes there: `-- -santiago.levels YES`.
+    static var showsLevels: Bool { UserDefaults.standard.bool(forKey: "santiago.levels") }
+
     /// The scenes by name. A feature's own are added in `all` below, one line each.
     static let scenes: [String: Run] = [
         "search-empty": { app, _ in app.searching = true },

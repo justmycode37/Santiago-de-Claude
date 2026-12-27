@@ -1,0 +1,109 @@
+import SwiftUI
+
+/// The level of the station the map is at, under the other round buttons: a tap opens them all in their place, the uppermost first, each with its name (docs/world-levels.md). They stay open, so that one
+/// can look at one after the other.
+struct LevelButton: View {
+    @Binding var isOpen: Bool
+    @Environment(AppModel.self) private var app
+
+    private var levels: MapLevels { app.map.levels }
+
+    var body: some View {
+        let floor = levels.station?.floor(levels.level)
+        Button {
+            Haptics.play(.select)
+            isOpen.toggle()
+        } label: {
+            Group {
+                if isOpen { Image(systemName: "chevron.up").font(.system(size: 18, weight: .medium)).foregroundStyle(Color.primary) } else if let floor {
+                    LevelTag(floor: floor, isHere: levels.here == floor.id, isChosen: false).foregroundStyle(levels.isByHand ? Palette.accentInk : Color.primary)
+                } else { Image(systemName: "stairs").font(.system(size: 18, weight: .medium)).foregroundStyle(Color.primary) }
+            }
+            .frame(width: RoundGlassButton.size, height: RoundGlassButton.size)
+            .contentShape(Circle())
+            .glassEffect(.regular.interactive(), in: .circle)
+        }
+        .buttonStyle(.feltPlain)
+        .accessibilityLabel(isOpen ? Text("Close") : Text("Floors"))
+        .accessibilityValue(floor.map { Text(verbatim: Self.spoken($0)) } ?? Text("Whole station"))
+    }
+
+    static func spoken(_ f: MapLevels.Floor) -> String { SignedNumber.spoken(String(localized: "Level \(f.tag), \(f.name)")) }
+}
+
+/// All levels under the button, and the station as it is seen from outside over them.
+struct LevelFan: View {
+    /// How high they may be, points; what is more is scrolled to.
+    var room: CGFloat?
+    @Environment(AppModel.self) private var app
+
+    private var levels: MapLevels { app.map.levels }
+
+    var body: some View {
+        if let s = levels.station {
+            ViewThatFits(in: .vertical) {
+                list(s)
+                ScrollView { list(s) }.scrollIndicators(.hidden).scrollClipDisabled()
+            }
+            .frame(maxHeight: room.map { max(RoundGlassButton.size, $0) }, alignment: .top)
+        }
+    }
+
+    private func list(_ s: MapLevels.Station) -> some View {
+        VStack(alignment: .trailing, spacing: MapButtons.gap) {
+            line(Text("Whole station"), isOn: levels.level == nil, spoken: Text("Whole station"), value: nil) { choose(nil) } tag: {
+                Image(systemName: "building.2").font(.system(size: 17, weight: .medium)).foregroundStyle(levels.level == nil ? Palette.accentInk : Color.primary)
+            }
+            ForEach(s.floors) { f in
+                let isOn = levels.level == f.id, isHere = levels.here == f.id
+                line(Text(verbatim: f.name), isOn: isOn, spoken: Text(verbatim: LevelButton.spoken(f)), value: isHere ? Text("You are here") : nil) { choose(isOn && levels.isByHand ? levels.here : f.id) } tag: {
+                    LevelTag(floor: f, isHere: isHere, isChosen: isOn)
+                }
+            }
+        }
+    }
+
+    private func choose(_ l: Double?) {
+        Haptics.play(.select)
+        levels.choose(l)
+    }
+
+    /// Its name on a small piece of glass, and its number in a round one.
+    private func line(_ word: Text, isOn: Bool, spoken: Text, value: Text?, action: @escaping () -> Void, @ViewBuilder tag: () -> some View) -> some View {
+        Button(action: action) {
+            HStack(spacing: MapButtons.gap) {
+                word.font(.subheadline.weight(.semibold)).foregroundStyle(Color.primary).lineLimit(1)
+                    .padding(.horizontal, 14).frame(minHeight: 36)
+                    .glassEffect(.regular, in: .capsule)
+                tag().frame(width: RoundGlassButton.size, height: RoundGlassButton.size)
+                    .glassEffect(.regular.interactive(), in: .circle)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.feltPlain)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+        .fixedSize()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(spoken)
+        .accessibilityValue(value ?? Text(verbatim: ""))
+        .accessibilityAddTraits(isOn ? [.isButton, .isSelected] : .isButton)
+    }
+}
+
+/// A level's number: filled where it is chosen, ringed where the traveller is.
+struct LevelTag: View {
+    let floor: MapLevels.Floor
+    let isHere: Bool, isChosen: Bool
+
+    var body: some View {
+        Text(verbatim: floor.tag)
+            .font(.system(size: 17, weight: .medium)).monospacedDigit()
+            .foregroundStyle(isChosen ? AnyShapeStyle(Palette.onAccent) : AnyShapeStyle(.foreground))
+            .contentTransition(.numericText(value: floor.id))
+            .frame(width: 40, height: 40)
+            .background {
+                if isChosen { Circle().fill(Palette.accent) }
+                if isHere { Circle().strokeBorder(isChosen ? Palette.onAccent : Palette.accent, lineWidth: 1.5).padding(isChosen ? 2 : 0) }
+            }
+    }
+}

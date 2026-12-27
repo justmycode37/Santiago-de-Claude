@@ -116,13 +116,18 @@ enum StationShader {
         return softly(stationColour(in, w, g, pages, sight), softness(in.tone));
     }
 
-    fragment float4 stationFading(Out in [[stage_in]], constant World& w [[buffer(0)]], const device Ground& g [[buffer(1)]], constant float& shown [[buffer(2)]], texture2d_array<float> pages [[texture(0)]], texture2d<float> sight [[texture(1)]]) {
+    /// Posts, roofs, walls and signs.
+    inline bool isOver(int tone) { return (tone >= 5 && tone <= 7) || (tone >= kSign && tone <= kFace); }
+
+    fragment float4 stationFading(Out in [[stage_in]], constant World& w [[buffer(0)]], const device Ground& g [[buffer(1)]], constant float& shown [[buffer(2)]], texture2d_array<float> pages [[texture(0)]], texture2d<float> sight [[texture(1)]], texture2d_array<float> cut [[texture(\(WorldShaders.cut))]]) {
+        if (isOver(in.tone) ? cutOver(w, cut, in.at, in.p) : cutAway(w, cut, in.at, in.p)) discard_fragment();
         if (shown >= 0 ? dithered(in.at, shown) : !dithered(in.at, 1 + shown)) discard_fragment();
         return softly(stationColour(in, w, g, pages, sight), softness(in.tone));
     }
 
     /// The end of a track: thinner and thinner, over the lines of the ground.
-    fragment float4 stationTail(Out in [[stage_in]], constant World& w [[buffer(0)]], const device Ground& g [[buffer(1)]], constant float& shown [[buffer(2)]], texture2d_array<float> pages [[texture(0)]], texture2d<float> sight [[texture(1)]]) {
+    fragment float4 stationTail(Out in [[stage_in]], constant World& w [[buffer(0)]], const device Ground& g [[buffer(1)]], constant float& shown [[buffer(2)]], texture2d_array<float> pages [[texture(0)]], texture2d<float> sight [[texture(1)]], texture2d_array<float> cut [[texture(\(WorldShaders.cut))]]) {
+        if (cutAway(w, cut, in.at, in.p)) discard_fragment();
         float a = smoothstep(0, 1, in.share) * abs(shown);
         return float4(stationColour(in, w, g, pages, sight), 1) * a;
     }
@@ -144,7 +149,8 @@ enum StationShader {
         if (r.at.w > 0.5 && q.w > 0.5) { float4 f = forward(w, q, o.p * t, place.c + 0.04); r.at.z = mix(f.z / f.w, own, 0.0002) * r.at.w; }
         return r;
     }
-    fragment float4 wellFragment(Well in [[stage_in]], constant World& w [[buffer(0)]], constant Place& place [[buffer(2)]], device const Mouth* mouths [[buffer(4)]], constant float& shown [[buffer(3)]], const device Ground& g [[buffer(1)]], texture2d_array<float> pages [[texture(0)]], texture2d<float> sight [[texture(1)]]) {
+    fragment float4 wellFragment(Well in [[stage_in]], constant World& w [[buffer(0)]], constant Place& place [[buffer(2)]], device const Mouth* mouths [[buffer(4)]], constant float& shown [[buffer(3)]], const device Ground& g [[buffer(1)]], texture2d_array<float> pages [[texture(0)]], texture2d<float> sight [[texture(1)]], texture2d_array<float> cut [[texture(\(WorldShaders.cut))]]) {
+        if (cutAway(w, cut, in.at, in.p)) discard_fragment();
         Mouth m = mouths[in.well];
         float h = (m.height + 0.03) * place.rise + place.offset.z;
         if (h > -0.5) discard_fragment();
@@ -164,7 +170,8 @@ enum StationShader {
         Out o = cornerOut(corners[i], w, place);
         return { forward(w, clipOf(w, o.p), o.p, place.c + 0.01), o.p, o.n, o.uv / 32000 };
     }
-    fragment float4 letterFragment(Letter in [[stage_in]], constant World& w [[buffer(0)]], constant float& shown [[buffer(2)]], texture2d<float> letters [[texture(4)]]) {
+    fragment float4 letterFragment(Letter in [[stage_in]], constant World& w [[buffer(0)]], constant float& shown [[buffer(2)]], texture2d<float> letters [[texture(4)]], texture2d_array<float> cut [[texture(\(WorldShaders.cut))]]) {
+        if (cutOver(w, cut, in.at, in.p)) discard_fragment();
         constexpr sampler s(filter::linear, mip_filter::linear, address::clamp_to_edge, max_anisotropy(4));
         // (from behind it is the other side's)
         if (dot(in.n, in.p) > 0) discard_fragment();
@@ -172,21 +179,25 @@ enum StationShader {
         return float4(hazed(w, float3(w.dark > 0.5 ? 0.94 : 1.0), in.p), 1) * a;
     }
 
-    fragment float4 glassFragment(Out in [[stage_in]], constant World& w [[buffer(0)]], constant float& shown [[buffer(2)]]) {
+    fragment float4 glassFragment(Out in [[stage_in]], constant World& w [[buffer(0)]], constant float& shown [[buffer(2)]], texture2d_array<float> cut [[texture(\(WorldShaders.cut))]]) {
+        if (cutOver(w, cut, in.at, in.p)) discard_fragment();
         float3 n = normalize(in.n), e = normalize(in.p);
         float a = mix(0.20, 0.55, pow(1 - abs(dot(n, e)), 3.0)) * abs(shown);
         return float4(hazed(w, tones[w.dark > 0.5][kGlass], in.p), 1) * a;
     }
 
-    fragment Sheet sheetFragment(Out in [[stage_in]], constant World& w [[buffer(0)]]) {
+    fragment Sheet sheetFragment(Out in [[stage_in]], constant World& w [[buffer(0)]], texture2d_array<float> cut [[texture(\(WorldShaders.cut))]]) {
+        if (cutOver(w, cut, in.at, in.p)) discard_fragment();
         float3 n = normalize(in.n);
         return sheetOf(w, dot(n, in.p) > 0 ? -n : n, in.p);
     }
 
     /// All four samples, for the depth (`WorldPass.moving`).
-    fragment void sheetCover() {}
+    fragment void sheetCover(Out in [[stage_in]], constant World& w [[buffer(0)]], texture2d_array<float> cut [[texture(\(WorldShaders.cut))]]) {
+        if (cutOver(w, cut, in.at, in.p)) discard_fragment();
+    }
 
-    struct Shadow { float4 at [[position]]; float much; };
+    struct Shadow { float4 at [[position]]; float3 p; float much; };
     /// The soft shadow of such a roof on the platform, as the houses' canopies have it: four times, each a little to another side. (`v`: how high over the platform)
     vertex Shadow sheetShadowVertex(uint i [[vertex_id]], uint copy [[instance_id]], constant World& w [[buffer(0)]], constant Place& place [[buffer(2)]], device const Corner* corners [[buffer(3)]]) {
         Corner c = corners[i];
@@ -196,11 +207,15 @@ enum StationShader {
         p.xy += float2(copy & 1 ? 0.8 : -0.8, copy & 2 ? 0.8 : -0.8) - w.sun.xy / w.sun.z * high * 0.4;
         float3 eye = place.at(p);
         Shadow o;
+        o.p = eye;
         o.at = c.nz < 32 || high < 1 ? float4(0, 0, 0, 1) : forward(w, clipOf(w, eye), eye, place.c + 0.2);
         o.much = w.shade * 0.24 * (1 - smoothstep(600.0, 1500.0, length(eye))) * w.rise;
         return o;
     }
-    fragment float4 sheetShadowFragment(Shadow in [[stage_in]]) { return float4(0, 0, 0, in.much); }
+    fragment float4 sheetShadowFragment(Shadow in [[stage_in]], constant World& w [[buffer(0)]], texture2d_array<float> cut [[texture(\(WorldShaders.cut))]]) {
+        if (cutOver(w, cut, in.at, in.p)) discard_fragment();
+        return float4(0, 0, 0, in.much);
+    }
 
     struct Wire { float4 at [[position]]; float3 p; float share; };
     vertex Wire wireVertex(uint i [[vertex_id]], constant World& w [[buffer(0)]], constant Place& place [[buffer(2)]], device const Corner* corners [[buffer(3)]]) {
@@ -213,7 +228,8 @@ enum StationShader {
         return { forward(w, clipOf(w, o.p), o.p, place.c), o.p, // (from afar the many wires of a station would be a haze over its tracks)
                  clamp(0.007 / wide, 0.08, 1.0) * saturate((180 - length(o.p)) / 110) };
     }
-    fragment float4 wireFragment(Wire in [[stage_in]], constant World& w [[buffer(0)]], constant float& shown [[buffer(2)]]) {
+    fragment float4 wireFragment(Wire in [[stage_in]], constant World& w [[buffer(0)]], constant float& shown [[buffer(2)]], texture2d_array<float> cut [[texture(\(WorldShaders.cut))]]) {
+        if (cutOver(w, cut, in.at, in.p)) discard_fragment();
         return float4(hazed(w, tones[w.dark > 0.5][16] * 0.8, in.p), 1) * in.share * abs(shown);
     }
     """

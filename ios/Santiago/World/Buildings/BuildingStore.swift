@@ -16,6 +16,8 @@ final class StandingCell {
     /// Which of its parts have roofs without walls.
     let canopies: [Bool]
     var fade = BuildingFade(), hides = false
+    /// The station (`WorldOpening.id`) whose levels are known to be under its houses or not.
+    var opened = 0
     /// Metres from the eye, and when it was last wanted.
     var away = 0.0, wanted = 0.0
 
@@ -50,6 +52,33 @@ final class StandingCell {
     func box(_ f: WorldFrame) -> (low: SIMD3<Double>, high: SIMD3<Double>) {
         let c = SIMD2(frame.x - f.anchor.x, f.anchor.y - frame.y) / f.anchor.metre, r = SIMD2<Double>(head.reach)
         return (SIMD3(c.x - r.x, c.y - r.y, f.up(head.level + Double(head.low))), SIMD3(c.x + r.x, c.y + r.y, f.up(head.level + Double(head.high))))
+    }
+
+    /// Which levels of a station are under each of its houses, a bit for each level: worked out away from the main thread from what the graphics chip has of them.
+    @concurrent nonisolated static func floors(_ m: Memory, by o: WorldOpening) async -> [UInt32] {
+        let base = UnsafeRawPointer(m.slice.buffer.contents()), t = o.from(m.frame)
+        let corners = (base + m.vertices).assumingMemoryBound(to: BuildingVertex.self), indices = (base + m.indices).assumingMemoryBound(to: UInt16.self)
+        var out = [UInt32](repeating: 0, count: m.count)
+        for p in m.parts {
+            let first = Int(p.vertices.start), last = Int(p.vertices.count), infos = Int(p.infos.start)
+            func at(_ i: Int) -> (p: SIMD2<Double>, house: Int)? {
+                guard i < last else { return nil }
+                let v = corners[first + i]
+                return (t.offset + SIMD2(Double(v.x), Double(v.y)) * 0.1 * t.scale, infos + Int(v.building & ~BuildingVertex.foot))
+            }
+            for k in stride(from: Int(p.near.start), to: Int(p.near.start) + Int(p.near.count) - 2, by: 3) {
+                // (its room may be another tile's by now: then this is for nobody)
+                guard let a = at(Int(indices[k])), let b = at(Int(indices[k + 1])), let c = at(Int(indices[k + 2])), a.house < out.count else { continue }
+                out[a.house] |= o.floors(a.p, b.p, c.p, known: out[a.house])
+            }
+        }
+        return out
+    }
+    nonisolated struct Memory: @unchecked Sendable { let slice: WorldArena.Slice, frame: LocalFrame, parts: [BuildingMesh.Part], vertices: Int, indices: Int, count: Int }
+    var memory: Memory { Memory(slice: slice, frame: frame, parts: parts, vertices: vertices, indices: indices, count: keys.count) }
+    func open(_ floors: [UInt32]) {
+        let list = (slice.buffer.contents() + infos).assumingMemoryBound(to: BuildingInfo.self)
+        for i in keys.indices { list[i].flags = list[i].flags & 0xffff | (i < floors.count ? floors[i] << 16 : 0) }
     }
 
     /// Sets one of `BuildingInfo`'s flags for the buildings it holds for.

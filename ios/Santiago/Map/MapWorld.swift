@@ -74,6 +74,10 @@ protocol MapWorld: AnyObject {
     var highestPitch: Double { get }
     /// The colours have changed, or pictures from above are on.
     func themeChanged(_ t: MapTheme)
+    /// The land's heights as they are known now, to be asked away from the main thread; nil: none yet.
+    var heights: WorldHeights? { get }
+    /// The station whose levels can be looked at here, and the one that is looked at (of `LevelScene.levels`); nil: the station as it is seen from outside.
+    func look(into scene: LevelScene?, floor: Int?)
     /// The map's shapes have changed (`MapHost.shapes`): the world draws them itself.
     func shapesChanged()
 }
@@ -93,6 +97,8 @@ extension MapWorld {
     var takes: Bool { false }
     func goAlong(with lead: WorldLead) {}
     func leap() {}
+    func look(into scene: LevelScene?, floor: Int?) {}
+    var heights: WorldHeights? { nil }
     func away(from shot: MapShot, pace: SIMD2<Double>) -> Double { 0 }
     func drive(_ t: Traffic, now: Bool) {}
     func heights(of ride: RideWay, near metres: Double) -> RideHeights? { nil }

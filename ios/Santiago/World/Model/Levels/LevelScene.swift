@@ -1,0 +1,65 @@
+import CoreLocation
+import Foundation
+import simd
+
+/// A station whose levels can be looked at on the map, ready to be drawn: made once from the tour's model, away from the main thread.
+nonisolated struct LevelScene: Sendable {
+    let key: String, name: String
+    /// Round the model's origin.
+    let frame: LocalFrame
+    /// Metres above the sea of its level 0.
+    let sea: Double
+    /// Those one can choose, the lowest first, as `mesh.floors`.
+    let levels: [Station3D.Level]
+    /// All the model has, the lowest first.
+    private let heights: [Station3D.Level]
+    let mesh: LevelMesh
+    /// What the levels are called in a list, and what there is to read on them.
+    let names: [String], signs: [LevelSign]
+    let rails: LevelRails
+    /// Each of them on the flat map.
+    let plans: [LevelOutline]
+    /// The level of each platform trains stop at.
+    private let platforms: [String: Double]
+
+    /// nil: it has no levels to choose from, or nobody knows how high it stands.
+    /// - Parameter land: the height of the land
+    init?(_ model: Station3D.Model, _ solid: Station3D.Solid, stations: StationFile?, land: (CLLocationCoordinate2D) -> Double?) {
+        let some = StationLevels.offered(solid), origin = model.toCoordinate(.zero), f = LocalFrame(origin)
+        guard !some.isEmpty else { return nil }
+        let surveyed = (stations?.rows.indices.filter { n in simd_length(f.metres(stations!.rows[n].place)) < stations!.rows[n].reach + 400 } ?? []).compactMap { n in
+            (try? stations!.plan(n)).map { StationRails($0.tracks, frame: stations!.rows[n].frame, level: stations!.rows[n].level) }
+        }
+        guard let sea = StationLevels.street(model, solid, rail: { p in surveyed.lazy.compactMap { $0.height(at: p) }.first }, land: land) else { return nil }
+        // (its metres are even over the station, and a little shorter than the map's)
+        let scale = (f.metres(model.toCoordinate(SIMD2(100, 100))) - f.metres(origin)) / 100
+        (key, name, frame, self.sea, levels) = (solid.key, solid.name, f, sea, some)
+        heights = model.levels.sorted { $0.id < $1.id }
+        names = some.map { LevelWords.name($0, model) }
+        signs = LevelSign.all(model, solid) { l in some.firstIndex { $0.id == l } }
+        rails = LevelRails(solid.tracks.filter { $0.kind != "tram" }.compactMap { t in
+            // (a track lies up to a metre under its platforms)
+            some.indices.filter { abs(some[$0].z - 0.5 - t.z) < 1.6 }.min { abs(some[$0].z - 0.5 - t.z) < abs(some[$1].z - 0.5 - t.z) }.map { (t.line.map { f.metres(model.toCoordinate($0)) }, sea + t.z, $0) }
+        })
+        platforms = Dictionary(model.stops.filter { $0.mode == "train" && !$0.ref.isEmpty }.map { ($0.ref, $0.level) }, uniquingKeysWith: { a, _ in a })
+        mesh = LevelMesh(model, solid, floors: some.map(\.id), scale: scale)
+        guard mesh.floors.count == some.count else { return nil }
+        plans = zip(some, mesh.floors).map { LevelOutline($0.0, solid, model, $0.1.field, frame: f) }
+    }
+
+    /// The level of a platform: "41", "41/42", "7 AB".
+    func platform(_ label: String) -> Double? { platforms[label] ?? platforms[String(label.prefix { $0.isNumber })] }
+    /// Where its trains stop, if all of them do so on one level.
+    var trains: Double? { let all = Set(platforms.values); return all.count == 1 ? all.first : nil }
+    /// Whether a place is in the station: on or beside one of its levels.
+    func holds(_ c: CLLocationCoordinate2D) -> Bool { let p = frame.metres(c); return mesh.floors.contains { $0.field.contains(p) } }
+    /// Metres above the sea of a level of the model, or of a place on the stairs between two.
+    func height(ofLevel l: Double) -> Double {
+        guard let up = heights.firstIndex(where: { $0.id >= l }) else { return sea + (heights.last?.z ?? 0) }
+        guard up > 0, heights[up].id > l else { return sea + heights[up].z }
+        let a = heights[up - 1], b = heights[up]
+        return sea + a.z + (b.z - a.z) * (l - a.id) / (b.id - a.id)
+    }
+    /// Which of `levels` a level of the model belongs to: the nearest.
+    func floor(of level: Double) -> Int { levels.indices.min { (abs(levels[$0].id - level), $0) < (abs(levels[$1].id - level), $1) } ?? 0 }
+}
