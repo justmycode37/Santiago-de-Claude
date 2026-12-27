@@ -1,6 +1,0 @@
-[
-{"kind":"clock","xy":[84.93,37.57],"mounting":"BA-Dach_BE PD Gleis 3/4","level":null,"source":"SBB haltestelle-uhr","source_id":"258099540"},
-{"kind":"clock","xy":[18.53,-18.49],"mounting":"BA-Dach_BE PD Gleis 3/4","level":null,"source":"SBB haltestelle-uhr","source_id":"258100302"},
-{"kind":"clock","xy":[20.91,22.52],"mounting":"BA-Dach_BE PD 1 zw. NG/AG","level":null,"source":"SBB haltestelle-uhr","source_id":"282793841"},
-{"kind":"ticket_machine","xy":[28.61,24.51],"mounting":"ePOS","level":null,"source":"SBB billetautomat","source_id":"00212255"}
-]

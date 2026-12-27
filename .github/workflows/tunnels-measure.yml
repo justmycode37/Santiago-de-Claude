@@ -1,4 +1,5 @@
 name: Tunnels, measure
+
 on:
   push:
     branches: [ios3/tunnels-check]
@@ -6,13 +7,18 @@ permissions:
   contents: read
 jobs:
   run:
+    strategy: { fail-fast: false, matrix: { part: [0, 1, 2, 3, 4, 5, 6, 7] } }
     runs-on: ubuntu-latest
-    timeout-minutes: 30
-    strategy: { fail-fast: false, matrix: { part: [0, 1, 2, 3] } }
+    container: swift:6.2-noble
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-python@v6
-        with: { python-version: "3.12" }
-      - run: pip install -q numpy scipy && time python -u raised.py ${{ matrix.part }} 4 
+      - run: apt-get update -qq && apt-get install -yqq zlib1g-dev python3 >/dev/null
+      - run: |
+          set -o pipefail; swift build --product Count 2>&1 | grep "error:\|Compiling\|Build" | tail -5; mkdir -p out
+          B=$(swift build --product Count --show-bin-path)/Count; $B keys ${{ matrix.part }} 8 > data/need.txt; wc -l data/need.txt; python3 fetchkeys.py | tail -5
+          $B run ${{ matrix.part }} 8 > out/count-${{ matrix.part }}.txt; tail -3 out/count-${{ matrix.part }}.txt
+        shell: bash
       - uses: actions/upload-artifact@v4
+        if: always()
         with: { name: "py-${{ matrix.part }}", path: out, retention-days: 2 }

@@ -1,8 +1,0 @@
-[
-{"kind":"clock","xy":[41.26,-20.27],"mounting":null,"level":null,"source":"SBB haltestelle-uhr","source_id":"206607922"},
-{"kind":"clock","xy":[-44.71,41.26],"mounting":"BA-Ausruestungsstaender Kippstander","level":null,"source":"SBB haltestelle-uhr","source_id":"206607943"},
-{"kind":"clock","xy":[-1.78,-10.8],"mounting":"BA-Dach_BE PD02","level":null,"source":"SBB haltestelle-uhr","source_id":"206607917"},
-{"kind":"clock","xy":[31.3,-40.39],"mounting":"BA-Ausruestungsstaender Kippstander","level":null,"source":"SBB haltestelle-uhr","source_id":"206607994"},
-{"kind":"clock","xy":[10.52,-5.15],"mounting":"BA-Ausruestungsstaender Kippstander","level":null,"source":"SBB haltestelle-uhr","source_id":"206607938"},
-{"kind":"ticket_machine","xy":[43.6,-13.29],"mounting":"ePOS","level":0,"source":"SBB billetautomat","source_id":"06139254"}
-]
