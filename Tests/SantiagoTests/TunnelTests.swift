@@ -215,28 +215,48 @@ struct TunnelTests {
         }
     }
 
-    /// Each of a short tunnel's two fronts draws half of its tube, and where those meet their floors, their ceilings and their middles are one: each half was as high as the land before its own mouth, and one looked out through the slit between them.
-    @Test func theHalvesOfAShortTunnelMeet() throws {
-        let f = try #require(Self.whole).file
-        struct End { var front: Int, place: CLLocationCoordinate2D, sea: Double, high: Double, toward: SIMD2<Double>, isArch: Bool }
+    /// Where a half of a short tunnel's tube ends, whose other half another front draws.
+    private struct End {
+        var front: Int, hole: Int, place: CLLocationCoordinate2D, sea: Double
+        /// Metres from the floor to the ceiling there.
+        var high: Double
+        var toward: SIMD2<Double>
+        /// The other half's in the same list, and metres to that.
+        var other: (at: Int, away: SIMD2<Double>)?
+    }
+    private static func ends(_ f: TunnelFile) -> [End] {
         var ends: [End] = [], near: [SIMD2<Int>: [Int]] = [:]
         // (squares of 22 by 15 m)
         func square(_ p: CLLocationCoordinate2D) -> SIMD2<Int> { SIMD2(Int(p.latitude * 5_000), Int(p.longitude * 5_000)) }
-        for (i, front) in f.fronts.enumerated() { for h in f.holes[front.holes] where h.isThrough {
-            let last = h.line.upperBound - 1, p = f.points[last], q = f.points[last - 1], place = LocalFrame(front.place).place(SIMD2(p.x, p.y))
+        for (i, front) in f.fronts.enumerated() { for n in front.holes where f.holes[n].isThrough {
+            let h = f.holes[n], last = h.line.upperBound - 1, p = f.points[last], q = f.points[last - 1], place = LocalFrame(front.place).place(SIMD2(p.x, p.y))
             near[square(place), default: []].append(ends.count)
-            ends.append(End(front: i, place: place, sea: front.sea + p.z, high: h.high - f.lower[last], toward: simd_normalize(SIMD2(p.x - q.x, p.y - q.y)), isArch: h.isArch))
+            ends.append(End(front: i, hole: n, place: place, sea: front.sea + p.z, high: h.high - f.lower[last], toward: simd_normalize(SIMD2(p.x - q.x, p.y - q.y))))
         } }
+        for i in ends.indices {
+            let own = LocalFrame(ends[i].place), c = square(ends[i].place)
+            var best: (at: Int, away: SIMD2<Double>)?
+            for x in -1...1 { for y in -1...1 { for o in near[c &+ SIMD2(x, y)] ?? [] where ends[o].front != ends[i].front {
+                let d = own.metres(ends[o].place)
+                if simd_length(d) < min(3, best.map { simd_length($0.away) } ?? 3) { best = (o, d) }
+            } } }
+            ends[i].other = best
+        }
+        return ends
+    }
+
+    /// Each of a short tunnel's two fronts draws half of its tube, and where those meet their floors, their ceilings and their middles are one: each half was as high as the land before its own mouth, and one looked out through the slit between them.
+    @Test func theHalvesOfAShortTunnelMeet() throws {
+        let f = try #require(Self.whole).file, ends = Self.ends(f)
         var alone = 0, floors = 0, ceilings = 0, aside = 0, gaps = 0, shapes = 0
         for e in ends {
-            let own = LocalFrame(e.place), c = square(e.place)
-            let others = (-1...1).flatMap { x in (-1...1).flatMap { y in near[c &+ SIMD2(x, y)] ?? [] } }.filter { ends[$0].front != e.front }.map { (ends[$0], own.metres(ends[$0].place)) }
-            guard let (o, d) = others.min(by: { simd_length($0.1) < simd_length($1.1) }), simd_length(d) < 3 else { alone += 1; continue }
+            guard let (at, d) = e.other else { alone += 1; continue }
+            let o = ends[at]
             if abs(o.sea - e.sea) > 0.1 { floors += 1 }
             if abs(o.sea + o.high - e.sea - e.high) > 0.1 { ceilings += 1 }
             if abs(d.x * e.toward.y - d.y * e.toward.x) > 0.2 { aside += 1 }
             if simd_dot(d, e.toward) > 0.1 { gaps += 1 }
-            if o.isArch != e.isArch { shapes += 1 }
+            if f.holes[o.hole].isArch != f.holes[e.hole].isArch { shapes += 1 }
         }
         print("tunnels: \(ends.count) halves of short tubes, \(alone) end alone; \(floors) floors, \(ceilings) ceilings and \(aside) middles are not one with the other's, \(gaps) do not reach it, \(shapes) are of another shape")
         #expect(ends.count > 3_800 && alone < 45 && floors < 5 && ceilings < 12 && aside < 40 && gaps < 8 && shapes < 6, "\(ends.count): \(alone), \(floors), \(ceilings), \(aside), \(gaps), \(shapes)")
@@ -967,10 +987,11 @@ struct TunnelTests {
         // One of the fullest.
         let full = try open(14, CLLocationCoordinate2D(latitude: 46.7632, longitude: 8.6594), 4)
         print("tunnels: one with \(full.cuts) cuts and \(full.after - full.before) triangles more in \(full.with) ms instead of \(full.without), \(full.with / full.without) times that")
-        // (and in all, however little each of many cuts needs)
+        // (and in all, however little each of many cuts needs. The fullest of the country, by a count of all 4,068 of level 16, is the Schöllenen's with 15,356 more; which others are among these depends on how many fronts the file has)
+        let fullest = try open(16, CLLocationCoordinate2D(latitude: 46.65207, longitude: 8.58444), 1)
         let most = try #require(all.max { $0.after - $0.before < $1.after - $1.before })
-        print("tunnels: at most \(most.after - most.before) triangles more in a tile, of \(most.cuts) cuts")
-        #expect(full.after - full.before < 3_200 && most.after - most.before < 11_500, "\(full.after - full.before), at most \(most.after - most.before) triangles")
+        print("tunnels: at most \(most.after - most.before) triangles more in a tile, of \(most.cuts) cuts; in the fullest \(fullest.after - fullest.before) of \(fullest.cuts)")
+        #expect(full.after - full.before < 3_200 && max(most.after - most.before, fullest.after - fullest.before) < 16_000, "\(full.after - full.before), at most \(most.after - most.before) and \(fullest.after - fullest.before) triangles")
         #expect(full.cuts > 10 && full.after - full.before < 160 * full.cuts && full.with < full.without * 6, "\(full.after - full.before) triangles for \(full.cuts) cuts, \(full.with) ms instead of \(full.without)")
     }
 
@@ -1180,7 +1201,7 @@ struct TunnelTests {
     }
 
     /// Trains and buses are drawn all the way through: a ceiling that comes down with the land comes down on none of them, or their roofs would drive through it and through the meadow over it. The tallest there are of each kind come from the fleet itself;
-    /// an opening that is lower than that by itself (an underpass whose height is measured) stays as high as it is. (On lanes without the one post bus that has two decks: it runs on main roads.)
+    /// an opening that is lower than that by itself (an underpass whose height is measured) stays as high as it is, or comes down to the one at its other end, if that is lower still. (On lanes without the one post bus that has two decks: it runs on main roads.)
     @Test func noVehicleDrivesThroughACeiling() throws {
         struct List: Decodable { struct Car: Decodable { let id: String, width: Double, height: Double }; let cars: [Car] }
         struct Fleet: Decodable { struct Formation: Decodable { let cars: [[Int]] }; struct Rule: Decodable { let mode: [String]?, use: [String] }; let formations: [String: Formation], rules: [Rule] }
@@ -1193,12 +1214,18 @@ struct TunnelTests {
         let trains = some(["rail", "tram", "metro", "rack"]), buses = some(["bus"]).map(\.height), bus = try #require(buses.max()), coach = try #require(buses.filter { $0 < 3.9 }.max()), train = try #require(trains.map(\.height).max()), narrow = try #require(trains.filter { $0.width <= 2.7 }.map(\.height).max())
         #expect(train > 4.5 && train < 4.8 && narrow > 3.8 && narrow < 4.2 && bus > 3.8 && bus < 4.2 && coach > 3.3, "\(train), \(narrow), \(bus), \(coach) m")
         let file = try #require(Self.whole).file, tall: [TunnelFile.Way: Double] = [.rail: train, .narrow: narrow, .motorway: bus, .road: bus, .lane: coach, .path: 1.9]
-        var under: [TunnelFile.Way: Int] = [:], lowered = 0
-        for h in file.holes {
+        // How high the opening at a short tube's other end is.
+        let ends = Self.ends(file)
+        var other: [Int: Double] = [:]
+        for e in ends { if let o = e.other { other[e.hole] = file.holes[ends[o.at].hole].high } }
+        var under: [TunnelFile.Way: Int] = [:], lowered = 0, met = 0
+        for (i, h) in file.holes.enumerated() {
             let room = h.high - (h.line.map { file.lower[$0] }.max() ?? 0)
             lowered += room < h.high - 0.1 ? 1 : 0
-            if room < min(h.high, try #require(tall[h.way])) - 0.02 { under[h.way, default: 0] += 1 }
+            guard room < min(h.high, try #require(tall[h.way])) - 0.02 else { continue }
+            if let o = other[i], room > o - 0.02 { met += 1 } else { under[h.way, default: 0] += 1 }
         }
+        print("tunnels: \(met) ceilings come down to the lower opening at their other end, below what drives there")
         #expect(under.isEmpty && lowered > 500, "\(under) ceilings are lower than what drives there, of \(lowered) that come down")
     }
 
@@ -1791,19 +1818,6 @@ struct TunnelTests {
         let r = LandGrid.rect(TileKey(k[0], k[1], k[2])), own = LocalFrame(CLLocationCoordinate2D(latitude: 46.8, longitude: 8.2))
         let beside = SIMD2(max(0, r.west - own.x, own.x - r.east), max(0, r.north - own.y, own.y - r.south)) / own.metre
         return LandTests.tile(k[0] > 16 && simd_length(beside) < 30 ? 64 : 4, low: 690, high: 710) { x, y in height(SIMD2(r.west + x * r.width - own.x, own.y - (r.south - y * r.height)) / own.metre) }
-    }
-    @Test(arguments: ["data/tunnels.old", "data/tunnels.bin"]) func probeTiles(file: String) throws {
-        let index = TunnelIndex(try #require(TunnelFile(try Data(contentsOf: URL(fileURLWithPath: file))))), data = LandTests.tile(60, low: 400, high: 1500, normals: true) { x, y in 700 + 300 * x + 200 * sin(y * 20) }
-        for level in [14, 16] {
-            var most: [(Int, Int, TileKey)] = [], cuts = 0, more = 0
-            for key in Set(index.file.fronts.map { LandGrid.key(level, $0.place) }) {
-                let r = LandGrid.rect(key), c = index.changes(in: r, level: level), blob = try LandMesh(QuantizedMesh(data), key).blob()
-                let cut = try #require(LandSheet(key, LandCut.apply(c.cuts, tubes: c.tubes, to: blob, key))), plain = try #require(LandSheet(key, blob)), n = (cut.corners - plain.corners) / 3
-                most.append((n, c.cuts.count, key)); cuts += c.cuts.count; more += n
-            }
-            most.sort { $0.0 > $1.0 }
-            print("tunnels: PROBE \(file) level \(level): \(most.count) tiles, \(cuts) cuts, \(more) triangles more; fullest \(most.prefix(6).map { "\($0.0) of \($0.1) cuts in \($0.2)" })")
-        }
     }
 }
 
