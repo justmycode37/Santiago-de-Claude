@@ -16,9 +16,9 @@ import { dayLabel, endOf, fmtTime, hasForecast, isOnboard, isRide, journeyEnd, j
 import { viasOf } from '../shared-journey.ts';
 import { liveParts, replan, scheduleProgress, waitingToBoard } from './live-line.ts';
 import { announce, buzzAtStop, focusOn, type Said } from '../announce.ts';
-import { livePoll, liveStale, rideTrip, sayTripState } from './live-engine.ts';
+import { livePoll, liveStale, sayTripState } from './live-engine.ts';
 import { rideTrouble } from './ride-trouble.ts';
-import { ACCESS, STEP_FREE_UNKNOWN, continuesAs, earlyText, headwayText, officialShort, rowNotes, stepFreeUnknown, topAlerts, walkAlerts, walkFeatures } from './journey-notes.ts';
+import { ACCESS, STEP_FREE_UNKNOWN, continuesAs, earlyText, headwayText, isOff, officialShort, rowNotes, stepFreeUnknown, topAlerts, walkAlerts, walkFeatures } from './journey-notes.ts';
 import { developerMode } from '../dom.ts';
 import { fmtDist } from '../util.ts';
 import { lengthKm } from '../geo.ts';
@@ -398,10 +398,10 @@ const stepsOf = (c: Journey) => rowSteps(c, journey.dest?.title || '');
 export const connStart = (c: Journey) => startOf(stepsOf(c), c), connEnd = (c: Journey) => endOf(stepsOf(c), c);
 const rowSpares = (steps: JourneyStep[]) => steps.flatMap((st, i) => ((s) => (s && (st.type === 'change' || s.level === 'missed') ? [s] : []))(
   st.type === 'change' ? spareOf(st) : viaSpareOf(steps, i)));
-export const connBroken = (c: Journey) => rowSpares(stepsOf(c)).some((s) => s.s < 0);
+export const connBroken = (c: Journey) => rowSpares(stepsOf(c)).some((s) => s.level === 'missed');
 const spanOf = (conn: Journey, t0: number, t1: number, s = SLOTS.render('journey.span', (fn) => fn(conn))[0]) => ({ t0: s?.start ?? t0, t1: s?.end ?? t1, own: s?.start != null });
 const connSecs = (c: Journey, s = spanOf(c, connStart(c), connEnd(c))) => Math.max(0, s.t1 - s.t0) / 1000;
-export const rideCancelled = (c: Pick<Journey, 'parts'>) => c.parts.some((s) => isRide(s) && s.legs.some((l, n) => l.cancelled || rideTrip(s, n, true)?.cancelled));
+export const rideCancelled = (c: Pick<Journey, 'parts'>) => c.parts.some((s) => isRide(s) && isOff(s));
 /** Both ways on one time scale: theirs above, yours below, side by side from where you meet. */
 function joinArt(m: Meeting, t0: number, t1: number) {
   const x = (t: number) => ((t - t0) / Math.max(1, t1 - t0)) * 1000, a = x(m.mine.t0), b = x(m.at), end = x(m.until), bend = Math.min(b, a + Math.max(0, b - a) - 34);
@@ -426,7 +426,7 @@ function optionRow(conn: Journey, now: number) {
   const out = SETTINGS.prefs().lessOutside ? outside(conn) : null, wf = span.own || steps[0]?.type === 'walk';
   const secs = ((wf || !first ? t0 : liveMs(first.from, 'dep')!) - now) / 1000, aboard = isOnboard(conn);
   const late = first ? lateMin(first.from, 'dep') : 0, notes = rowNotes(conn, SETTINGS.prefs().extraChangeMin || 0, rowSpares(steps));
-  const cancelled = (notes.cancelled || rideCancelled(conn)) && !aboard, boarding = first && !aboard && !cancelled ? liveMs(first.from, 'dep') : null;
+  const cancelled = notes.cancelled && !aboard, boarding = first && !aboard && !cancelled ? liveMs(first.from, 'dep') : null;
   const boardEl = boarding ? sp('option-board', sp(null, 'Board'), fmtTime(boarding),
     first && hasForecast(first.from, 'dep') && late >= 2 ? kDelay(late) : null, kPlat(quayOf({ s: first }, 'dep'))) : null;
   const row = kBtn('jrow' + ((!aboard && secs < -45) || cancelled ? ' gone' : '') + (conn === journey.conn ? ' shown' : ''), null, () => openJourney(conn),
@@ -825,7 +825,7 @@ function rideBlock(st: JourneyRideStep, i: number) {
   if (!before) li.append(tlRow('board', aboard ? tlTime(bold('Now')) : callTime(s.from, 'dep', true), tlRail('ride first', h('i', 'tl-node', kIcon(MODE_K[mode] || 'bus', 15))),
     aboard ? tlName(h('strong', null, 'Already on ', kBadge(j)), sm('tl-cue', 'since ', nameSpan(stopName(s.from)))) : tlName(h('strong', null, slashBreaks(stopName(s.from)))),
     aboard ? null : kPlat(quayOf(st, 'dep'))));
-  const trouble = rideTrouble(s, (n) => rideTrip(s, n, true)), headway = headwayText(s);
+  const trouble = rideTrouble(s), headway = headwayText(s);
   const split = trainSplit(s.legs);
   const turns = continuesAs(s, (l) => lineLabel(KanteJourney.line(l.line, l.headsign)))
     .map((l) => ({ split: l === split?.next, k: s.seqIdx[s.legs.indexOf(l)].get(l.from!.seq) ?? -1, line: KanteJourney.line(l.line, l.headsign), to: l.headsign }));

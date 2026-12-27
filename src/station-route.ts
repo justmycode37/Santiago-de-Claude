@@ -8,8 +8,9 @@ import { isRailLayout } from './station-layout.ts';
 export type StationRouteXY = XY | XYL;
 export type StationRouteDate = string | Date;
 export interface StationRouteStopRef { uic?: string | number | null; ref?: string | number | null; sector?: string | null; at?: XY | null }
+/** `spot`: `ll` is where the train or bus stands at the platform: the way starts or ends right there, not anywhere along the platform. */
 export type StationRouteEndpoint =
-  | { stop: StationRouteStopRef; xy?: StationRouteXY; ll?: LngLat; level?: number | null; node?: undefined; entrance?: undefined }
+  | { stop: StationRouteStopRef; xy?: StationRouteXY; ll?: LngLat; spot?: boolean; level?: number | null; node?: undefined; entrance?: undefined }
   | { node: number; stop?: undefined; entrance?: undefined; xy?: undefined; ll?: undefined; level?: undefined }
   | { entrance: string; stop?: undefined; node?: undefined; xy?: undefined; ll?: undefined; level?: undefined }
   | { xy: StationRouteXY; level?: number | null; stop?: undefined; node?: undefined; entrance?: undefined; ll?: undefined }
@@ -305,14 +306,14 @@ function resolve(model: StationModel, ep: RouteEnd, date?: StationRouteDate | nu
     if (!c.length && key && !/^\d+$/.test(key)) c = pool.filter((s) => ((k) => !!k && !/^\d+$/.test(k) && (k.startsWith(key) || key.startsWith(k)))(platformKey(s.ref)));
     const seen = new Set<number>();
     let out = openFirst(c.flatMap((s) => stopCands(s, seen)), (x) => x.closedStop);
-    const at = ep.stop.at, lv = out[0]?.stop?.level ?? out[0]?.point[2];
+    const at = ep.stop.at ?? (ep.spot && ep.ll ? toLocal(model, ep.ll) : null), lv = out[0]?.stop?.level ?? out[0]?.point[2];
+    const secSpec = ep.stop.sector ? refSectors(`${key || '0'} ${ep.stop.sector}`) : refSectors(ep.stop.ref);
+    const aim = out.length && secSpec && /^\d+$/.test(key) ? sectorAim(P, key, secSpec, lv, closed) : null;
     if (out.length && at && key) {
       const hit = snapToGraph(P, at[0], at[1], lv, { closed, filter: (e) => !!P.platKeys[e]?.includes(key) && Math.abs(P.nodes[P.EA[e]][2] - lv!) < 0.3 });
       if (hit && hit.dist <= AT_MAX_M) return [{ edge: hit.edge, s: hit.s, point: hit.point, stop: out[0].stop, closedStop: out[0].closedStop, dist: 0, at: true,
-        ...(ep.stop.sector ? { sectors: [String(ep.stop.sector).toUpperCase()] } : {}) }];
+        ...(ep.stop.sector ? { sectors: [String(ep.stop.sector).toUpperCase()] } : aim?.sectors ? { sectors: aim.sectors } : {}) }];
     }
-    const secSpec = ep.stop.sector ? refSectors(`${key || '0'} ${ep.stop.sector}`) : refSectors(ep.stop.ref);
-    const aim = out.length && secSpec && /^\d+$/.test(key) ? sectorAim(P, key, secSpec, lv, closed) : null;
     if (aim) out = [{ ...aim, stop: out[0].stop, closedStop: out[0].closedStop, dist: 0 }];
     if (out.length || !(ep.xy || ep.ll)) return out;
   }

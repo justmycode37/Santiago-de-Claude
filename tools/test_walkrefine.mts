@@ -476,9 +476,9 @@ await testAsync('20-25: OSRM foot fallback, walks-abroad, late answer drop, lift
   await answer(1, 420);
   assert(nAsk() === 2 && s21[0].walkS === 420 && JS.journeyStart() === Tms(3), '21 re-asked');
   const lift: FakeWalkStep = { ...step('lift', 0, 1, 'Take the lift up to level 2'), durS: 150, distM: 0, level: 0, toLevel: 2 }; // 22
-  const ch22 = chg(await show(xfer(22, 150, quayAt('q8', B, '8', 2), { distanceM: 0, lifts: 1, geometry: [B, B], levels: [0, 2], steps: [lift] }), A));
+  const ch22 = chg(await show(xfer(21.5, 150, quayAt('q8', B, '8', 2), { distanceM: 0, lifts: 1, geometry: [B, B], levels: [0, 2], steps: [lift] }), A));
   assert(ch22.walkS === 150 && ch22.walkMin === 3 && hasDir(ch22, 'Take the lift up to level 2') && sp(ch22).level === 'missed', '22 lift');
-  eq(sp(ch22).s, -30);
+  eq(sp(ch22).s, -60);
   const ch22b = chg(await show(xfer(22, 0, Q7, { distanceM: 0, geometry: [B, B], levels: [0, 0], steps: [] }), A));
   assert(!ch22b.lines!.length && ch22b.walkMin === 0 && sp(ch22b).text === '2 min to spare', '22 zero');
   const P23 = east(B, 150), s23 = await show(egress(P23, 120, {}, T(30) + 40), P23); // 23: arrival rounding
@@ -642,10 +642,12 @@ await testAsync('35: the walk to the first ride follows its live departure (earl
   const off = leaving(8, 10);
   (off[1].kind.value as { cancelled: boolean }).cancelled = true;
   const gone = (await show(off, B))[0];
-  await poll(18);
+  await poll(18, true);
   is(gone, 8, 10, 'planned cancelled, late');
-  await poll(9);
+  await poll(9, true);
   is(gone, 7, 9, 'planned cancelled, early');
+  await poll(18);
+  is(gone, 16, 18, 'planned cancelled, and it runs since, late');
   const tight = (await show(leaving(8.5, 10, 60), B))[0];
   await poll(9);
   is(tight, 7.5, 8.5, 'still there 30 s before an early train');

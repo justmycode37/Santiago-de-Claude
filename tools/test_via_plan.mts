@@ -90,7 +90,7 @@ const any: unknown = new Proxy(function () {}, {
 const REAL = new Set([
   'app/pill.ts', 'app/tracking.ts', 'app/journey-steps.ts', 'app/live-line.ts', 'app/journey-nav.ts', 'app/trip-ends.ts',
   'app/location.ts', 'app/state.ts', 'layers.ts', 'engine-journey.ts', 'shared-journey.ts', 'kante-api.ts', 'geo.ts',
-  'swiss-time.ts', 'gps-filter.ts', 'toast.ts', 'announce.ts', 'line-colors.ts', 'line-color-data.ts', 'dom.ts', 'app/journey-actions.ts', 'app/ride-detect.ts', 'app/ride-trouble.ts',
+  'swiss-time.ts', 'gps-filter.ts', 'toast.ts', 'announce.ts', 'line-colors.ts', 'line-color-data.ts', 'dom.ts', 'app/journey-actions.ts', 'app/ride-detect.ts', 'app/ride-trouble.ts', 'app/journey-notes.ts',
 ].map((f) => new URL(f, SRC_URL).href));
 
 let clock = Math.floor(Date.now() / 60000) * 60000, renders = 0, metaKnown = true, metaComes = false, askedBeforeMeta = 0, features = ['via', 'via_place'];

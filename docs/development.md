@@ -209,7 +209,7 @@ viewport and touch, light and dark. Not yet with TalkBack itself, nor VoiceOver.
   more later or earlier than last said, a new platform, a cancellation, a stop of yours left out. Each once, not at every poll, nor again when
   the journey is shown again, the live answers lapse for a while, or a poll names no platform
   (`tools/test_app_journey.mts`). The header's urgent line is said the same way (`sayTripState()`, from
-  `buildHead()`), as the header is no live region: "Next stop · get off" once a ride (its `alightKey`, as the buzz),
+  `buildHead()`), as the header is no live region: "Next stop · get off" once a ride, under five minutes before (its `alightKey`, as the buzz),
   and "Off the route", "Missed …", "… is cancelled", "Not enough time to change" once each time one appears (not
   again as its distance or time moves on), again after it has cleared. Stop names in it are never sent to be translated.
 - **Focus:** a sheet that opens takes the focus at its heading (`focusOn()`): a place's card, a list of places, the
