@@ -91,10 +91,10 @@ import Testing
         var edges: [SIMD4<UInt16>: Int] = [:], heights: [SIMD2<UInt16>: UInt16] = [:], area = 0.0
         for t in stride(from: 0, to: m.drawn, by: 3) {
             let c = (0..<3).map { m.points[Int(m.triangles[t + $0])] }
+            // (two of its points are one in the file's 3 mm: it has no room of its own, and its two neighbours meet)
+            if (0..<3).contains(where: { c[$0].x == c[($0 + 1) % 3].x && c[$0].y == c[($0 + 1) % 3].y }) { continue }
             for k in 0..<3 {
                 let a = c[k], b = c[(k + 1) % 3]
-                // (two points so near each other that they are one in the file's 3 mm)
-                if a.x == b.x, a.y == b.y { continue }
                 edges[(a.x, a.y) < (b.x, b.y) ? SIMD4(a.x, a.y, b.x, b.y) : SIMD4(b.x, b.y, a.x, a.y), default: 0] += 1
                 if let h = heights[SIMD2(a.x, a.y)], h != a.h { return false }
                 heights[SIMD2(a.x, a.y)] = a.h

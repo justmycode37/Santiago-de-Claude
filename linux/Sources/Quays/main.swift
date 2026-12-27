@@ -16,7 +16,8 @@ nonisolated func open(_ m: LandMesh) -> Int {
     var edges: [SIMD4<UInt16>: Int] = [:]
     for t in stride(from: 0, to: m.drawn, by: 3) {
         let c = (0..<3).map { m.points[Int(m.triangles[t + $0])] }
-        for k in 0..<3 { let a = c[k], b = c[(k + 1) % 3]; if (a.x, a.y) == (b.x, b.y) { continue }; edges[(a.x, a.y) < (b.x, b.y) ? SIMD4(a.x, a.y, b.x, b.y) : SIMD4(b.x, b.y, a.x, a.y), default: 0] += 1 }
+        if (0..<3).contains(where: { c[$0].x == c[($0 + 1) % 3].x && c[$0].y == c[($0 + 1) % 3].y }) { continue }
+        for k in 0..<3 { let a = c[k], b = c[(k + 1) % 3]; edges[(a.x, a.y) < (b.x, b.y) ? SIMD4(a.x, a.y, b.x, b.y) : SIMD4(b.x, b.y, a.x, a.y), default: 0] += 1 }
     }
     return edges.count { e in e.value != 2 && !(e.key.x == e.key.z && (e.key.x == 0 || e.key.x == 32767) || e.key.y == e.key.w && (e.key.y == 0 || e.key.y == 32767)) }
 }
