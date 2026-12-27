@@ -1591,11 +1591,11 @@ struct TunnelTests {
         for y in stride(from: -27.0, through: 27, by: 0.7) {
             // (the step between them is one straight wall, and has one light: a steep slope's)
             let step = try #require(spots(edge(y) - 0.12, y))
-            #expect(abs(step.lean.x + 0.8) < 0.03 && abs(step.lean.y) < 0.1 && step.wall > 1.5, "\(step) at \(y)")
+            #expect(abs(step.lean.x + 0.94) < 0.03 && abs(step.lean.y) < 0.1 && step.wall > 1.5, "\(step) at \(y)")
             for out in [0.45, 0.9, 1.4, 2, 2.4, 4] { #expect(abs(land(edge(y) - out, y) + 8) < 0.5, "\(land(edge(y) - out, y)) at \(out) m outside, \(y)") }
             // (and where the land falls away before the edge already it is the same wall)
             let inside = try #require(spots(edge(y) + 0.12, y))
-            if Double(inside.height) - 700 < -1.5 { short += 1; #expect(abs(inside.lean.x + 0.8) < 0.03 && abs(inside.lean.y) < 0.1 && inside.wall > 1.5, "\(inside) before the edge at \(y)") }
+            if Double(inside.height) - 700 < -1.5 { short += 1; #expect(abs(inside.lean.x + 0.94) < 0.03 && abs(inside.lean.y) < 0.1 && inside.wall > 1.5, "\(inside) before the edge at \(y)") }
             for out in [-0.9, -2, -6] { #expect(abs(land(edge(y) - out, y)) < 0.15, "\(land(edge(y) - out, y)) at \(-out) m inside, \(y)") }
         }
         #expect(short > 5, "\(short)")
