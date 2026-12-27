@@ -30,7 +30,7 @@ def one(line):
         z=iz[k,0]*(1-u-v)+iz[k,1]*u+iz[k,2]*v; m=(u>=0)&(v>=0)&(u+v<=1)&(z>Z[y0:y1+1,x0:x1+1])
         Z[y0:y1+1,x0:x1+1][m]=z[m]; ids[y0:y1+1,x0:x1+1][m]=k
     seen=np.unique(ids); seen=seen[seen>=0]; to=np.full(len(T)+1,-1,np.int32); to[seen]=np.arange(len(seen))
-    np.savez_compressed(f'out/{name}.npz',near=near,frontnear=F[np.abs(F[:,:,:2]).max((1,2))<80].astype('f4'),ids=to[ids],land=L[seen[seen<len(L)]],above=U[seen[seen<len(L)]],front=F[seen[seen>=len(L)]-len(L)],eye=eye,fwd=fwd,right=right,up=up,foc=foc,z0=z0)
+    np.savez_compressed(f'out/{name}.npz',near=near,ids=to[ids],land=L[seen[seen<len(L)]],above=U[seen[seen<len(L)]],front=F[seen[seen>=len(L)]-len(L)],eye=eye,fwd=fwd,right=right,up=up,foc=foc,z0=z0)
     return f'{name}: ground {z0:.2f}, away {away:.1f} m, {len(seen)} triangles seen, nothing at {(ids<0).mean():.4f}'
 if __name__=='__main__':
     with ProcessPoolExecutor() as p:

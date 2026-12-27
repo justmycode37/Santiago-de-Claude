@@ -16,13 +16,13 @@ def get(k):
     except Exception as e: return k,str(e)
 ks=[]
 for la,lo in [tuple(map(float,l.split()[1:3])) for l in open('data/places.txt') if l.strip()]:
-    for z in (18,17,16):
+    for z in (18,17):
         n=2**z
         # (geographic or web mercator is told by layer.json's projection)
         if lj.get('projection','').endswith('3857'):
             x=int((lo+180)/360*n); y=int((1-math.asinh(math.tan(math.radians(la)))/math.pi)/2*n); y=n-1-y if lj.get('scheme')=='tms' else y
         else: x=int((lo+180)/180*n); y=int((la+90)/180*n)
-        ks+=[(z,x+i,y+j) for i in (range(-3,4) if z>=17 else range(-2,3)) for j in range(-2,3)]
+        ks+=[(z,x+i,y+j) for i in (range(-3,4) if z==18 else range(-2,3)) for j in range(-2,3)]
 print(lj.get('projection'))
 with ThreadPoolExecutor(8) as p:
     for r in p.map(get,ks): print(r)
