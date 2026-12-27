@@ -1,0 +1,296 @@
+ = defaults
+ 36 |         self.now = now
+[412/444] Compiling Santiago AppText.swift
+/private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/santiago-logic-e3683b6c/Sources/Santiago/HikeStore.swift:94:83: warning: converting non-Sendable function value to 'nonisolated(nonsending) @Sendable (URLRequest) async throws -> Data' may introduce data races
+ 92 | 
+ 93 |     init(folder: URL = OutdoorFiles.folder, inbox: URL = .documentsDirectory.appending(path: "Inbox"), defaults: UserDefaults = .standard,
+ 94 |          fetch: @escaping @Sendable (URLRequest) async throws -> Data = HikeStore.ask) {
+    |                                                                                   `- warning: converting non-Sendable function value to 'nonisolated(nonsending) @Sendable (URLRequest) async throws -> Data' may introduce data races
+ 95 |         self.defaults = defaults
+ 96 |         showsNetwork = !defaults.bool(forKey: Self.hiddenKey)
+
+/private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/santiago-logic-e3683b6c/Sources/Santiago/LiftStates.swift:34:159: warning: converting non-Sendable function value to 'nonisolated(nonsending) @Sendable (URL) async throws -> Data' may introduce data races
+ 32 |     private let fetch: ServiceCall<URL>
+ 33 | 
+ 34 |     init(defaults: UserDefaults = .standard, now: @escaping () -> Date = { AppClock.now }, fetch: @escaping @Sendable (URL) async throws -> Data = LiftStates.ask) {
+    |                                                                                                                                                               `- warning: converting non-Sendable function value to 'nonisolated(nonsending) @Sendable (URL) async throws -> Data' may introduce data races
+ 35 |         self.defaults = defaults
+ 36 |         self.now = now
+[413/444] Compiling Santiago ExploreStore.swift
+/private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/santiago-logic-e3683b6c/Sources/Santiago/HikeStore.swift:94:83: warning: converting non-Sendable function value to 'nonisolated(nonsending) @Sendable (URLRequest) async throws -> Data' may introduce data races
+ 92 | 
+ 93 |     init(folder: URL = OutdoorFiles.folder, inbox: URL = .documentsDirectory.appending(path: "Inbox"), defaults: UserDefaults = .standard,
+ 94 |          fetch: @escaping @Sendable (URLRequest) async throws -> Data = HikeStore.ask) {
+    |                                                                                   `- warning: converting non-Sendable function value to 'nonisolated(nonsending) @Sendable (URLRequest) async throws -> Data' may introduce data races
+ 95 |         self.defaults = defaults
+ 96 |         showsNetwork = !defaults.bool(forKey: Self.hiddenKey)
+
+/private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/santiago-logic-e3683b6c/Sources/Santiago/LiftStates.swift:34:159: warning: converting non-Sendable function value to 'nonisolated(nonsending) @Sendable (URL) async throws -> Data' may introduce data races
+ 32 |     private let fetch: ServiceCall<URL>
+ 33 | 
+ 34 |     init(defaults: UserDefaults = .standard, now: @escaping () -> Date = { AppClock.now }, fetch: @escaping @Sendable (URL) async throws -> Data = LiftStates.ask) {
+    |                                                                                                                                                               `- warning: converting non-Sendable function value to 'nonisolated(nonsending) @Sendable (URL) async throws -> Data' may introduce data races
+ 35 |         self.defaults = defaults
+ 36 |         self.now = now
+[414/444] Compiling Santiago HikeStore.swift
+/private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/santiago-logic-e3683b6c/Sources/Santiago/HikeStore.swift:94:83: warning: converting non-Sendable function value to 'nonisolated(nonsending) @Sendable (URLRequest) async throws -> Data' may introduce data races
+ 92 | 
+ 93 |     init(folder: URL = OutdoorFiles.folder, inbox: URL = .documentsDirectory.appending(path: "Inbox"), defaults: UserDefaults = .standard,
+ 94 |          fetch: @escaping @Sendable (URLRequest) async throws -> Data = HikeStore.ask) {
+    |                                                                                   `- warning: converting non-Sendable function value to 'nonisolated(nonsending) @Sendable (URLRequest) async throws -> Data' may introduce data races
+ 95 |         self.defaults = defaults
+ 96 |         showsNetwork = !defaults.bool(forKey: Self.hiddenKey)
+
+/private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/santiago-logic-e3683b6c/Sources/Santiago/LiftStates.swift:34:159: warning: converting non-Sendable function value to 'nonisolated(nonsending) @Sendable (URL) async throws -> Data' may introduce data races
+ 32 |     private let fetch: ServiceCall<URL>
+ 33 | 
+ 34 |     init(defaults: UserDefaults = .standard, now: @escaping () -> Date = { AppClock.now }, fetch: @escaping @Sendable (URL) async throws -> Data = LiftStates.ask) {
+    |                                                                                                                                                               `- warning: converting non-Sendable function value to 'nonisolated(nonsending) @Sendable (URL) async throws -> Data' may introduce data races
+ 35 |         self.defaults = defaults
+ 36 |         self.now = now
+[415/444] Compiling Santiago engine.pb.swift
+/private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/santiago-logic-e3683b6c/Sources/Santiago/HikeStore.swift:94:83: warning: converting non-Sendable function value to 'nonisolated(nonsending) @Sendable (URLRequest) async throws -> Data' may introduce data races
+ 92 | 
+ 93 |     init(folder: URL = OutdoorFiles.folder, inbox: URL = .documentsDirectory.appending(path: "Inbox"), defaults: UserDefaults = .standard,
+ 94 |          fetch: @escaping @Sendable (URLRequest) async throws -> Data = HikeStore.ask) {
+    |                                                                                   `- warning: converting non-Sendable function value to 'nonisolated(nonsending) @Sendable (URLRequest) async throws -> Data' may introduce data races
+ 95 |         self.defaults = defaults
+ 96 |         showsNetwork = !defaults.bool(forKey: Self.hiddenKey)
+
+/private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/santiago-logic-e3683b6c/Sources/Santiago/LiftStates.swift:34:159: warning: converting non-Sendable function value to 'nonisolated(nonsending) @Sendable (URL) async throws -> Data' may introduce data races
+ 32 |     private let fetch: ServiceCall<URL>
+ 33 | 
+ 34 |     init(defaults: UserDefaults = .standard, now: @escaping () -> Date = { AppClock.now }, fetch: @escaping @Sendable (URL) async throws -> Data = LiftStates.ask) {
+    |                                                                                                                                                               `- warning: converting non-Sendable function value to 'nonisolated(nonsending) @Sendable (URL) async throws -> Data' may introduce data races
+ 35 |         self.defaults = defaults
+ 36 |         self.now = now
+[416/444] Compiling Santiago KanteClient.swift
+/private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/santiago-logic-e3683b6c/Sources/Santiago/HikeStore.swift:94:83: warning: converting non-Sendable function value to 'nonisolated(nonsending) @Sendable (URLRequest) async throws -> Data' may introduce data races
+ 92 | 
+ 93 |     init(folder: URL = OutdoorFiles.folder, inbox: URL = .documentsDirectory.appending(path: "Inbox"), defaults: UserDefaults = .standard,
+ 94 |          fetch: @escaping @Sendable (URLRequest) async throws -> Data = HikeStore.ask) {
+    |                                                                                   `- warning: converting non-Sendable function value to 'nonisolated(nonsending) @Sendable (URLRequest) async throws -> Data' may introduce data races
+ 95 |         self.defaults = defaults
+ 96 |         showsNetwork = !defaults.bool(forKey: Self.hiddenKey)
+
+/private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/santiago-logic-e3683b6c/Sources/Santiago/LiftStates.swift:34:159: warning: converting non-Sendable function value to 'nonisolated(nonsending) @Sendable (URL) async throws -> Data' may introduce data races
+ 32 |     private let fetch: ServiceCall<URL>
+ 33 | 
+ 34 |     init(defaults: UserDefaults = .standard, now: @escaping () -> Date = { AppClock.now }, fetch: @escaping @Sendable (URL) async throws -> Data = LiftStates.ask) {
+    |                                                                                                                                                               `- warning: converting non-Sendable function value to 'nonisolated(nonsending) @Sendable (URL) async throws -> Data' may introduce data races
+ 35 |         self.defaults = defaults
+ 36 |         self.now = now
+[417/444] Compiling Santiago KanteHelpers.swift
+/private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/santiago-logic-e3683b6c/Sources/Santiago/HikeStore.swift:94:83: warning: converting non-Sendable function value to 'nonisolated(nonsending) @Sendable (URLRequest) async throws -> Data' may introduce data races
+ 92 | 
+ 93 |     init(folder: URL = OutdoorFiles.folder, inbox: URL = .documentsDirectory.appending(path: "Inbox"), defaults: UserDefaults = .standard,
+ 94 |          fetch: @escaping @Sendable (URLRequest) async throws -> Data = HikeStore.ask) {
+    |                                                                                   `- warning: converting non-Sendable function value to 'nonisolated(nonsending) @Sendable (URLRequest) async throws -> Data' may introduce data races
+ 95 |         self.defaults = defaults
+ 96 |         showsNetwork = !defaults.bool(forKey: Self.hiddenKey)
+
+/private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/santiago-logic-e3683b6c/Sources/Santiago/LiftStates.swift:34:159: warning: converting non-Sendable function value to 'nonisolated(nonsending) @Sendable (URL) async throws -> Data' may introduce data races
+ 32 |     private let fetch: ServiceCall<URL>
+ 33 | 
+ 34 |     init(defaults: UserDefaults = .standard, now: @escaping () -> Date = { AppClock.now }, fetch: @escaping @Sendable (URL) async throws -> Data = LiftStates.ask) {
+    |                                                                                                                                                               `- warning: converting non-Sendable function value to 'nonisolated(nonsending) @Sendable (URL) async throws -> Data' may introduce data races
+ 35 |         self.defaults = defaults
+ 36 |         self.now = now
+[418/444] Compiling Santiago LiftStates.swift
+/private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/santiago-logic-e3683b6c/Sources/Santiago/HikeStore.swift:94:83: warning: converting non-Sendable function value to 'nonisolated(nonsending) @Sendable (URLRequest) async throws -> Data' may introduce data races
+ 92 | 
+ 93 |     init(folder: URL = OutdoorFiles.folder, inbox: URL = .documentsDirectory.appending(path: "Inbox"), defaults: UserDefaults = .standard,
+ 94 |          fetch: @escaping @Sendable (URLRequest) async throws -> Data = HikeStore.ask) {
+    |                                                                                   `- warning: converting non-Sendable function value to 'nonisolated(nonsending) @Sendable (URLRequest) async throws -> Data' may introduce data races
+ 95 |         self.defaults = defaults
+ 96 |         showsNetwork = !defaults.bool(forKey: Self.hiddenKey)
+
+/private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/santiago-logic-e3683b6c/Sources/Santiago/LiftStates.swift:34:159: warning: converting non-Sendable function value to 'nonisolated(nonsending) @Sendable (URL) async throws -> Data' may introduce data races
+ 32 |     private let fetch: ServiceCall<URL>
+ 33 | 
+ 34 |     init(defaults: UserDefaults = .standard, now: @escaping () -> Date = { AppClock.now }, fetch: @escaping @Sendable (URL) async throws -> Data = LiftStates.ask) {
+    |                                                                                                                                                               `- warning: converting non-Sendable function value to 'nonisolated(nonsending) @Sendable (URL) async throws -> Data' may introduce data races
+ 35 |         self.defaults = defaults
+ 36 |         self.now = now
+[419/444] Compiling Santiago Addon.swift
+/private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/santiago-logic-e3683b6c/Sources/Santiago/HikeStore.swift:94:83: warning: converting non-Sendable function value to 'nonisolated(nonsending) @Sendable (URLRequest) async throws -> Data' may introduce data races
+ 92 | 
+ 93 |     init(folder: URL = OutdoorFiles.folder, inbox: URL = .documentsDirectory.appending(path: "Inbox"), defaults: UserDefaults = .standard,
+ 94 |          fetch: @escaping @Sendable (URLRequest) async throws -> Data = HikeStore.ask) {
+    |                                                                                   `- warning: converting non-Sendable function value to 'nonisolated(nonsending) @Sendable (URLRequest) async throws -> Data' may introduce data races
+ 95 |         self.defaults = defaults
+ 96 |         showsNetwork = !defaults.bool(forKey: Self.hiddenKey)
+
+/private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/santiago-logic-e3683b6c/Sources/Santiago/LiftStates.swift:34:159: warning: converting non-Sendable function value to 'nonisolated(nonsending) @Sendable (URL) async throws -> Data' may introduce data races
+ 32 |     private let fetch: ServiceCall<URL>
+ 33 | 
+ 34 |     init(defaults: UserDefaults = .standard, now: @escaping () -> Date = { AppClock.now }, fetch: @escaping @Sendable (URL) async throws -> Data = LiftStates.ask) {
+    |                                                                                                                                                               `- warning: converting non-Sendable function value to 'nonisolated(nonsending) @Sendable (URL) async throws -> Data' may introduce data races
+ 35 |         self.defaults = defaults
+ 36 |         self.now = now
+[420/444] Compiling Santiago Addons.swift
+/private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/santiago-logic-e3683b6c/Sources/Santiago/HikeStore.swift:94:83: warning: converting non-Sendable function value to 'nonisolated(nonsending) @Sendable (URLRequest) async throws -> Data' may introduce data races
+ 92 | 
+ 93 |     init(folder: URL = OutdoorFiles.folder, inbox: URL = .documentsDirectory.appending(path: "Inbox"), defaults: UserDefaults = .standard,
+ 94 |          fetch: @escaping @Sendable (URLRequest) async throws -> Data = HikeStore.ask) {
+    |                                                                                   `- warning: converting non-Sendable function value to 'nonisolated(nonsending) @Sendable (URLRequest) async throws -> Data' may introduce data races
+ 95 |         self.defaults = defaults
+ 96 |         showsNetwork = !defaults.bool(forKey: Self.hiddenKey)
+
+/private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/santiago-logic-e3683b6c/Sources/Santiago/LiftStates.swift:34:159: warning: converting non-Sendable function value to 'nonisolated(nonsending) @Sendable (URL) async throws -> Data' may introduce data races
+ 32 |     private let fetch: ServiceCall<URL>
+ 33 | 
+ 34 |     init(defaults: UserDefaults = .standard, now: @escaping () -> Date = { AppClock.now }, fetch: @escaping @Sendable (URL) async throws -> Data = LiftStates.ask) {
+    |                                                                                                                                                               `- warning: converting non-Sendable function value to 'nonisolated(nonsending) @Sendable (URL) async throws -> Data' may introduce data races
+ 35 |         self.defaults = defaults
+ 36 |         self.now = now
+[421/444] Compiling Santiago CommunityEvent.swift
+/private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/santiago-logic-e3683b6c/Sources/Santiago/HikeStore.swift:94:83: warning: converting non-Sendable function value to 'nonisolated(nonsending) @Sendable (URLRequest) async throws -> Data' may introduce data races
+ 92 | 
+ 93 |     init(folder: URL = OutdoorFiles.folder, inbox: URL = .documentsDirectory.appending(path: "Inbox"), defaults: UserDefaults = .standard,
+ 94 |          fetch: @escaping @Sendable (URLRequest) async throws -> Data = HikeStore.ask) {
+    |                                                                                   `- warning: converting non-Sendable function value to 'nonisolated(nonsending) @Sendable (URLRequest) async throws -> Data' may introduce data races
+ 95 |         self.defaults = defaults
+ 96 |         showsNetwork = !defaults.bool(forKey: Self.hiddenKey)
+
+/private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/santiago-logic-e3683b6c/Sources/Santiago/LiftStates.swift:34:159: warning: converting non-Sendable function value to 'nonisolated(nonsending) @Sendable (URL) async throws -> Data' may introduce data races
+ 32 |     private let fetch: ServiceCall<URL>
+ 33 | 
+ 34 |     init(defaults: UserDefaults = .standard, now: @escaping () -> Date = { AppClock.now }, fetch: @escaping @Sendable (URL) async throws -> Data = LiftStates.ask) {
+    |                                                                                                                                                               `- warning: converting non-Sendable function value to 'nonisolated(nonsending) @Sendable (URL) async throws -> Data' may introduce data races
+ 35 |         self.defaults = defaults
+ 36 |         self.now = now
+[422/444] Compiling Santiago EventDates.swift
+/private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/santiago-logic-e3683b6c/Sources/Santiago/HikeStore.swift:94:83: warning: converting non-Sendable function value to 'nonisolated(nonsending) @Sendable (URLRequest) async throws -> Data' may introduce data races
+ 92 | 
+ 93 |     init(folder: URL = OutdoorFiles.folder, inbox: URL = .documentsDirectory.appending(path: "Inbox"), defaults: UserDefaults = .standard,
+ 94 |          fetch: @escaping @Sendable (URLRequest) async throws -> Data = HikeStore.ask) {
+    |                                                                                   `- warning: converting non-Sendable function value to 'nonisolated(nonsending) @Sendable (URLRequest) async throws -> Data' may introduce data races
+ 95 |         self.defaults = defaults
+ 96 |         showsNetwork = !defaults.bool(forKey: Self.hiddenKey)
+
+/private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/santiago-logic-e3683b6c/Sources/Santiago/LiftStates.swift:34:159: warning: converting non-Sendable function value to 'nonisolated(nonsending) @Sendable (URL) async throws -> Data' may introduce data races
+ 32 |     private let fetch: ServiceCall<URL>
+ 33 | 
+ 34 |     init(defaults: UserDefaults = .standard, now: @escaping () -> Date = { AppClock.now }, fetch: @escaping @Sendable (URL) async throws -> Data = LiftStates.ask) {
+    |                                                                                                                                                               `- warning: converting non-Sendable function value to 'nonisolated(nonsending) @Sendable (URL) async throws -> Data' may introduce data races
+ 35 |         self.defaults = defaults
+ 36 |         self.now = now
+[423/444] Compiling Santiago EventPhrases.swift
+/private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/santiago-logic-e3683b6c/Sources/Santiago/HikeStore.swift:94:83: warning: converting non-Sendable function value to 'nonisolated(nonsending) @Sendable (URLRequest) async throws -> Data' may introduce data races
+ 92 | 
+ 93 |     init(folder: URL = OutdoorFiles.folder, inbox: URL = .documentsDirectory.appending(path: "Inbox"), defaults: UserDefaults = .standard,
+ 94 |          fetch: @escaping @Sendable (URLRequest) async throws -> Data = HikeStore.ask) {
+    |                                                                                   `- warning: converting non-Sendable function value to 'nonisolated(nonsending) @Sendable (URLRequest) async throws -> Data' may introduce data races
+ 95 |         self.defaults = defaults
+ 96 |         showsNetwork = !defaults.bool(forKey: Self.hiddenKey)
+
+/private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/santiago-logic-e3683b6c/Sources/Santiago/LiftStates.swift:34:159: warning: converting non-Sendable function value to 'nonisolated(nonsending) @Sendable (URL) async throws -> Data' may introduce data races
+ 32 |     private let fetch: ServiceCall<URL>
+ 33 | 
+ 34 |     init(defaults: UserDefaults = .standard, now: @escaping () -> Date = { AppClock.now }, fetch: @escaping @Sendable (URL) async throws -> Data = LiftStates.ask) {
+    |                                                                                                                                                               `- warning: converting non-Sendable function value to 'nonisolated(nonsending) @Sendable (URL) async throws -> Data' may introduce data races
+ 35 |         self.defaults = defaults
+ 36 |         self.now = now
+[424/444] Compiling Santiago FareRecommender.swift
+/private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/santiago-logic-e3683b6c/Sources/Santiago/HikeStore.swift:94:83: warning: converting non-Sendable function value to 'nonisolated(nonsending) @Sendable (URLRequest) async throws -> Data' may introduce data races
+ 92 | 
+ 93 |     init(folder: URL = OutdoorFiles.folder, inbox: URL = .documentsDirectory.appending(path: "Inbox"), defaults: UserDefaults = .standard,
+ 94 |          fetch: @escaping @Sendable (URLRequest) async throws -> Data = HikeStore.ask) {
+    |                                                                                   `- warning: converting non-Sendable function value to 'nonisolated(nonsending) @Sendable (URLRequest) async throws -> Data' may introduce data races
+ 95 |         self.defaults = defaults
+ 96 |         showsNetwork = !defaults.bool(forKey: Self.hiddenKey)
+
+/private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/santiago-logic-e3683b6c/Sources/Santiago/LiftStates.swift:34:159: warning: converting non-Sendable function value to 'nonisolated(nonsending) @Sendable (URL) async throws -> Data' may introduce data races
+ 32 |     private let fetch: ServiceCall<URL>
+ 33 | 
+ 34 |     init(defaults: UserDefaults = .standard, now: @escaping () -> Date = { AppClock.now }, fetch: @escaping @Sendable (URL) async throws -> Data = LiftStates.ask) {
+    |                                                                                                                                                               `- warning: converting non-Sendable function value to 'nonisolated(nonsending) @Sendable (URL) async throws -> Data' may introduce data races
+ 35 |         self.defaults = defaults
+ 36 |         self.now = now
+[425/444] Compiling Santiago FareStore.swift
+/private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/santiago-logic-e3683b6c/Sources/Santiago/HikeStore.swift:94:83: warning: converting non-Sendable function value to 'nonisolated(nonsending) @Sendable (URLRequest) async throws -> Data' may introduce data races
+ 92 | 
+ 93 |     init(folder: URL = OutdoorFiles.folder, inbox: URL = .documentsDirectory.appending(path: "Inbox"), defaults: UserDefaults = .standard,
+ 94 |          fetch: @escaping @Sendable (URLRequest) async throws -> Data = HikeStore.ask) {
+    |                                                                                   `- warning: converting non-Sendable function value to 'nonisolated(nonsending) @Sendable (URLRequest) async throws -> Data' may introduce data races
+ 95 |         self.defaults = defaults
+ 96 |         showsNetwork = !defaults.bool(forKey: Self.hiddenKey)
+
+/private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/santiago-logic-e3683b6c/Sources/Santiago/LiftStates.swift:34:159: warning: converting non-Sendable function value to 'nonisolated(nonsending) @Sendable (URL) async throws -> Data' may introduce data races
+ 32 |     private let fetch: ServiceCall<URL>
+ 33 | 
+ 34 |     init(defaults: UserDefaults = .standard, now: @escaping () -> Date = { AppClock.now }, fetch: @escaping @Sendable (URL) async throws -> Data = LiftStates.ask) {
+    |                                                                                                                                                               `- warning: converting non-Sendable function value to 'nonisolated(nonsending) @Sendable (URL) async throws -> Data' may introduce data races
+ 35 |         self.defaults = defaults
+ 36 |         self.now = now
+[426/444] Compiling Santiago HereLook.swift
+/private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/santiago-logic-e3683b6c/Sources/Santiago/HikeStore.swift:94:83: warning: converting non-Sendable function value to 'nonisolated(nonsending) @Sendable (URLRequest) async throws -> Data' may introduce data races
+ 92 | 
+ 93 |     init(folder: URL = OutdoorFiles.folder, inbox: URL = .documentsDirectory.appending(path: "Inbox"), defaults: UserDefaults = .standard,
+ 94 |          fetch: @escaping @Sendable (URLRequest) async throws -> Data = HikeStore.ask) {
+    |                                                                                   `- warning: converting non-Sendable function value to 'nonisolated(nonsending) @Sendable (URLRequest) async throws -> Data' may introduce data races
+ 95 |         self.defaults = defaults
+ 96 |         showsNetwork = !defaults.bool(forKey: Self.hiddenKey)
+
+/private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/santiago-logic-e3683b6c/Sources/Santiago/LiftStates.swift:34:159: warning: converting non-Sendable function value to 'nonisolated(nonsending) @Sendable (URL) async throws -> Data' may introduce data races
+ 32 |     private let fetch: ServiceCall<URL>
+ 33 | 
+ 34 |     init(defaults: UserDefaults = .standard, now: @escaping () -> Date = { AppClock.now }, fetch: @escaping @Sendable (URL) async throws -> Data = LiftStates.ask) {
+    |                                                                                                                                                               `- warning: converting non-Sendable function value to 'nonisolated(nonsending) @Sendable (URL) async throws -> Data' may introduce data races
+ 35 |         self.defaults = defaults
+ 36 |         self.now = now
+[427/444] Compiling Santiago SportHistory.swift
+[428/444] Compiling Santiago SportMapParts.swift
+[429/444] Compiling Santiago SportText.swift
+[430/444] Compiling Santiago SportTracker.swift
+[431/444] Compiling Santiago SportTrip.swift
+[432/444] Compiling Santiago SportWatch.swift
+[433/444] Compiling Santiago AppLink.swift
+[434/444] Compiling Santiago IconShortcuts.swift
+[435/444] Compiling Santiago BundledPlaces.swift
+[436/444] Compiling Santiago DistanceShown.swift
+[437/444] Compiling Santiago KanteSearch.swift
+[438/444] Compiling Santiago LimitedData.swift
+[439/444] Compiling Santiago LineSearch.swift
+[440/444] Compiling Santiago NoticeRules.swift
+[441/444] Compiling Santiago OpeningHours.swift
+[442/444] Compiling Santiago PhotoCredit.swift
+[443/447] Compiling SantiagoTests SeenTests.swift
+macro expansion @Test:13:25: warning: main actor-isolated static property 'env' can not be referenced from a Sendable closure; this is an error in the Swift 6 language mode
+`- /private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/santiago-logic-e3683b6c/Tests/SantiagoTests/SeenTests.swift:156:6: note: expanded code originates here
+ 11 | /// `SEEN`: the file. `SEEN_PART`: "0/2". `SEEN_TILES`: where what came from the network is kept, for both versions.
+ 12 | @MainActor struct SeenTests {
+ 13 |     private static let env = ProcessInfo.processInfo.environment
+    |                        `- note: static property declared here
+ 14 |     static let places: [(name: String, lat: Double, lon: Double)] = [
+ 15 |         ("Luzern", 47.051514, 8.310127), ("ZurichHB", 47.3768, 8.5403), ("Bellevue", 47.3670, 8.5451), ("Bern", 46.9479, 7.4440), ("Basel", 47.5547, 7.5889), ("Geneve", 46.2044, 6.1421),
+    :
+ 52 |     }
+ 53 | 
+ 54 |     @Test(.enabled(if: env["SEEN"] != nil)) func whatIsThere() async throws {
+    |     `- note: in expansion of macro 'Test' on instance method 'whatIsThere()' here
+ 55 |         let out = URL(filePath: Self.env["SEEN"]!), part = (Self.env["SEEN_PART"] ?? "0/1").split(separator: "/").compactMap { Int($0) }, tiles = URL(filePath: Self.env["SEEN_TILES"] ?? "/tmp/tiles")
+ 56 |         try FileManager.default.createDirectory(at: tiles, withIntermediateDirectories: true)
+    :
+154 |         say("end")
+155 |         try file.close()
+156 |     }
+    +--- macro expansion @Test -----------------------------------------
+    |11 |   in: SeenTests.self,
+    |12 |   xcTestCompatibleSelector: nil,
+    |13 |   traits: [.enabled(if: env["SEEN"] != nil)],sourceLocation: Testing.SourceLocation(__uncheckedFileID: "SantiagoTests/SeenTests.swift", filePath: "/private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/santiago-logic-e3683b6c/Tests/SantiagoTests/SeenTests.swift", line: 54, column: 6),
+    |   |                         `- warning: main actor-isolated static property 'env' can not be referenced from a Sendable closure; this is an error in the Swift 6 language mode
+    |14 |   parameters: [],
+    |15 |   testFunction: $s13SantiagoTests04SeenB0V11whatIsThere4TestfMp_17Z41d773066ee12f17fMu_
+    +-------------------------------------------------------------------
+157 | }
+158 | 
+[444/447] Compiling SantiagoTests RepoFiles.swift
+[445/447] Emitting module SantiagoTests
+[446/448] Compiling SantiagoTests WorldPicture.swift
+[447/450] Emitting module SantiagoLogicPackageTests
+[448/450] Compiling SantiagoLogicPackageTests runner.swift
+[448/450] Write Objects.LinkFileList
+[449/450] Linking SantiagoLogicPackageTests
+Build complete! (427.47s)
