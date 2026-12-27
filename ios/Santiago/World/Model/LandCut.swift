@@ -223,6 +223,8 @@ nonisolated struct LandCut: Sendable {
         var c = Cutter(mesh, rect, near: here.map(\.rect), quays)
         guard !c.isEmpty || !bare.isEmpty else { return blob }
         c.build(quays)
+        // (a quay may be near and still move nothing)
+        guard !here.isEmpty || !bare.isEmpty || !c.isAsItWas else { return blob }
         for cut in here where cut.foot == nil { c.cut(cut, rect) }
         // (first what lies behind the walls: that may be before another one. And no earth on a way that is cut out there, or over what a landmark leaves of the land)
         for cut in here { if let foot = cut.foot, foot.back != nil { c.level(cut, foot, rect, isBehind: true, over: here.filter { $0.most != nil && $0.foot == nil && $0.rect.meets(cut.rect) }) } }
@@ -309,7 +311,9 @@ private nonisolated struct Cutter {
     private struct Corner { var at: SIMD2<Double>, lean: SIMD2<Double>, height: Double, wall: Double, seen: Int32 = 0, isChanged = false, isMoved = false, isFoot = false
         /// It lies as it did, and only its light is another one; and when it was found last that the land falls away from it (`brinks`).
         var isGround = false, brink: Int32 = -1
-        mutating func light(_ new: SIMD2<Double>) { (lean, wall, isGround, isChanged) = (new, 0, isGround || !isChanged, true) }
+        /// Metres above the sea a quay has put it, level land or water, as long as nothing else was done to it; and whether it is one of a quay's face.
+        var quay = Double.nan, isFace = false
+        mutating func light(_ new: SIMD2<Double>) { (lean, wall, isGround, isChanged, quay) = (new, 0, isGround || !isChanged, true, .nan) }
     }
     /// One of the tile's own triangles, or a piece of one.
     private struct Piece {
@@ -355,6 +359,8 @@ private nonisolated struct Cutter {
     /// Metres: closer than that is the same point, or on the line.
     static let same = 0.02, line = 0.005
     var isEmpty: Bool { pieces.isEmpty }
+    /// Whether nothing of the land is another one yet.
+    var isAsItWas: Bool { !corners.contains(where: \.isChanged) }
 
     init(_ m: LandMesh, _ rect: MercatorRect, near cuts: [MercatorRect], _ quays: [Quay] = []) {
         metre = 1 / (LocalFrame.equatorM / cosh(.pi * (1 - rect.north - rect.south)))
@@ -440,8 +446,10 @@ private nonisolated struct Cutter {
             for i in points.indices { points[i].h = whole(Double(points[i].h) * k + up, 65535) }
         }
         func point(_ c: Corner) -> LandMesh.Point { LandMesh.Point(x: whole(c.at.x / scale.x, 32767), y: whole(c.at.y / scale.y, 32767), h: whole((c.height - low) / range * 65535, 65535), lean: LandMesh.Point.lean(SIMD2<Float>(c.lean), wall: Int(c.wall.rounded()))) }
+        var quays: [UInt32] = []
         for (i, c) in corners.enumerated() where i >= number.count || c.isChanged {
             let p = point(c)
+            if c.isFace || c.height == c.quay && p.wall == 0 { quays.append(i < number.count ? number[i] : UInt32(points.count)) }
             if i < number.count { points[Int(number[i])].h = p.h; points[Int(number[i])].lean = p.lean } else { points.append(p) }
         }
 
@@ -479,7 +487,7 @@ private nonisolated struct Cutter {
             } } } }
             filled = at
         }
-        return LandMesh(low: Float(low), range: Float(range), points, triangles, parts: parts, tubes: bare, lid: (lid.corners.map(point), lid.triangles))
+        return LandMesh(low: Float(low), range: Float(range), points, triangles, parts: parts, tubes: bare, lid: (lid.corners.map(point), lid.triangles), quays: quays.sorted())
     }
 
     /// Sets `near`: the triangles that come near a box, and to a line in it. Pieces are only looked at where the triangle they are of is near.
@@ -568,6 +576,7 @@ private nonisolated struct Cutter {
             }
             guard share > 0 else { continue }
             (corners[i].height, corners[i].lean, corners[i].wall, corners[i].isChanged) = (old.height + (h - old.height) * share, old.lean * (1 - share), old.wall * (1 - share), true)
+            corners[i].quay = corners[i].height
         }
     }
 
@@ -594,7 +603,7 @@ private nonisolated struct Cutter {
                     // (both are as high to the last bit: `shade`)
                     corners[Int(i)].isChanged = true
                     var c = corners[Int(i)]
-                    (c.lean, c.wall) = (SIMD2(-to.x, to.y) * 0.95, 2)
+                    (c.lean, c.wall, c.isFace) = (SIMD2(-to.x, to.y) * 0.95, 2, true)
                     corners.append(c)
                     own[i] = Int32(corners.count - 1)
                     return Int32(corners.count - 1)
@@ -818,7 +827,7 @@ private nonisolated struct Cutter {
             // (both are as high to the last bit: what is new is rounded otherwise than what lies as it did)
             (all[Int(i)].isChanged, all[Int(i)].isGround) = (true, false)
             var c = all[Int(i)]
-            c.lean = lean
+            (c.lean, c.quay) = (lean, .nan)
             all.append(c)
             own[i] = Int32(all.count - 1)
             return Int32(all.count - 1)
@@ -833,7 +842,7 @@ private nonisolated struct Cutter {
             if let n = ends[SIMD2(i, face)] { return n }
             (all[Int(i)].isChanged, all[Int(i)].isGround) = (true, false)
             var c = all[Int(i)]
-            c.lean = faces[Int(face)]
+            (c.lean, c.quay) = (faces[Int(face)], .nan)
             all.append(c)
             ends[SIMD2(i, face)] = Int32(all.count - 1)
             return Int32(all.count - 1)
