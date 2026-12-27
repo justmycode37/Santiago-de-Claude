@@ -70,6 +70,28 @@ func tile(_ k: TileKey) -> Tile? {
     corners.plain += p.corners; corners.set += s.corners
     let t = Tile(plain: p, set: s); tiles[k] = t; return t
 }
+var traced = Set<Int32>()
+/// Which of the cuts makes the difference between two tiles at a place of the edge between them: both with one more after the other; and what is there along the edge.
+func trace(_ k: TileKey, _ o: TileKey, _ p: SIMD2<Double>) {
+    func raw(_ k: TileKey) -> TileBlob? { (try? Data(contentsOf: URL(fileURLWithPath: "data/tiles/\(k.level)-\(k.x)-\(k.y).terrain"))).flatMap { try? LandMesh(QuantizedMesh($0), k).blob() } }
+    guard let a = raw(k), let b = raw(o) else { return }
+    let c = index.changes(in: LandGrid.rect(k), level: level).cuts, d = index.changes(in: LandGrid.rect(o), level: level).cuts, rk = LandGrid.rect(k), ro = LandGrid.rect(o)
+    let some = c.filter { $0.rect.meets(rk) && $0.rect.meets(ro) && $0.foot != nil }, metre = LocalFrame(CLLocationCoordinate2D(latitude: atan(sinh(.pi * (1 - 2 * p.y))) * 180 / .pi, longitude: 0)).metre, isX = k.x != o.x
+    func same(_ a: LandCut, _ b: LandCut) -> Bool { a.foot!.from == b.foot!.from && a.foot!.to == b.foot!.to }
+    func profile(_ n: Int) -> [(Double, Double)] {
+        let kept = Array(some.prefix(n)), x = c.filter { q in q.foot == nil || kept.contains { same($0, q) } }, y = d.filter { q in q.foot == nil || kept.contains { same($0, q) } }
+        guard let u = LandSheet(k, LandCut.apply(x, to: a, k)), let v = LandSheet(o, LandCut.apply(y, to: b, o)) else { return [] }
+        return (-12...12).map { i in let q = p + (isX ? SIMD2(0, 1) : SIMD2(1, 0)) * (Double(i) * 0.1 * metre); return (u.spot(mercator: q.x, q.y).map { Double($0.height) } ?? .nan, v.spot(mercator: q.x, q.y).map { Double($0.height) } ?? .nan) }
+    }
+    func show(_ s: [(Double, Double)]) -> String { s.map { String(format: "%.2f/%.2f", $0.0, $0.1) }.joined(separator: " ") }
+    print("trace \(k) \(o) \(isX ? "x" : "y") \(some.count) feet, \(c.count(where: { $0.foot != nil })) and \(d.count(where: { $0.foot != nil }))")
+    var last = profile(0); print("trace 0 \(show(last))")
+    for n in 0..<some.count {
+        let now = profile(n + 1), worse = zip(now, last).contains { abs($0.0.0 - $0.0.1) > abs($0.1.0 - $0.1.1) + 0.05 }
+        if worse { let f = some[n].foot!, u = (p - f.from) / metre, w = (f.to - f.from) / metre, o = f.out / metre; print(String(format: "trace %d back %d inside %.2f from (%.2f %.2f) to (%.2f %.2f) out (%.2f %.2f): %@", n + 1, f.back == nil ? 0 : 1, f.inside, -u.x, u.y, w.x - u.x, u.y - w.y, o.x, -o.y, show(now))) }
+        last = now
+    }
+}
 var lines = "", rise = [[Double]](repeating: [], count: 6), missing = 0, border = (places: 0, worse: 0, most: 0.0), seen = Set<TileKey>()
 for a in all {
     for s in a.spots {
@@ -90,6 +112,7 @@ for a in all {
                 let more = Double(abs(c.height - d.height) - abs(a.height - b.height))
                 if more > 0.1 { border.worse += 1; do { let l = (x * 360 - 180, atan(sinh(.pi * (1 - 2 * y))) * 180 / .pi); print("border \(l.1),\(l.0) \(more) front \(a), \(b) → \(c), \(d)".replacingOccurrences(of: "Spot", with: "").prefix(300)) } }
                 border.most = max(border.most, more)
+                if more > 0.1, traced.insert(k.x &* 31 &+ k.y &* 7 &+ Int32(i / 20)).inserted { trace(k, o, SIMD2(x, y)) }
             }
         }
     }

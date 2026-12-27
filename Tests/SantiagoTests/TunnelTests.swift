@@ -1183,14 +1183,19 @@ struct TunnelTests {
                 guard v[0].tone == TunnelMesh.wall, v[0].nz > 40 else { continue }
                 let p = v.map { SIMD3(m.frame.x + Double($0.x) * unit, m.frame.y - Double($0.y) * unit, m.base + Double($0.z) * m.step) }, low = simd_min(simd_min(p[0], p[1]), p[2]), high = simd_max(simd_max(p[0], p[1]), p[2])
                 for c in feet where c.rect.meets(MercatorRect(west: low.x, north: low.y, east: high.x, south: high.y)) {
-                    let foot = c.foot!, back = foot.back!, long = simd_distance(foot.from, foot.to) / c.metre, way = (foot.to - foot.from) / (long * c.metre), out = foot.out / c.metre
-                    for (a, b) in (0...8).flatMap({ a in (0...(8 - a)).map { (Double(a) / 8, Double($0) / 8) } }) {
-                        let q = p[0] + (p[1] - p[0]) * a + (p[2] - p[0]) * b, e = (SIMD2(q.x, q.y) - foot.from) / c.metre, along = simd_dot(e, way), away = -simd_dot(e, out)
+                    let foot = c.foot!, back = foot.back!, metre = simd_length(foot.out), long = simd_distance(foot.from, foot.to) / metre
+                    let way: SIMD2<Double> = (foot.to - foot.from) / (long * metre), out: SIMD2<Double> = foot.out / metre, u: SIMD3<Double> = p[1] - p[0], w: SIMD3<Double> = p[2] - p[0]
+                    for i in 0...8 { for j in 0...(8 - i) {
+                        let q: SIMD3<Double> = p[0] + u * (Double(i) / 8) + w * (Double(j) / 8), e: SIMD2<Double> = (SIMD2(q.x, q.y) - foot.from) / metre
+                        let along: Double = simd_dot(e, way), away: Double = -simd_dot(e, out)
                         guard along >= 0, along <= long, away >= 0, away <= LandCut.far else { continue }
                         asked += 1
-                        let more = back.most(along, away, long) - q.z
-                        if more > 0.02 { over.append(String(format: "%.2f at %.6f, %.6f, %.2f of %.2f m along, %.2f behind", more, atan(sinh(.pi * (1 - 2 * q.y))) * 180 / .pi, q.x * 360 - 180, along, long, away)) }
-                    }
+                        let more: Double = back.most(along, away, long) - q.z
+                        if more > 0.02 {
+                            let latitude: Double = atan(sinh(.pi * (1 - 2 * q.y))) * 180 / .pi
+                            over.append(String(format: "%.2f at %.6f, %.6f, %.2f of %.2f m along, %.2f behind", more, latitude, q.x * 360 - 180, along, long, away))
+                        }
+                    } }
                 }
             }
         }
@@ -1308,7 +1313,7 @@ struct TunnelTests {
         // The end of the floor in the opening goes a metre deeper than the wall beside it, since it stands further in, and over a tube it ends above that, there only: its right half lies over one, and what is left and right of that is as deep as elsewhere.
         func floors(_ others: Front...) throws -> (Double) -> Double {
             let index = TunnelIndex(try #require(TunnelFile(try Self.file([Front(wings: [])] + others)))), all = index.cells.keys.flatMap { triangles(TunnelMesh(index, $0), round: index.file.fronts[0].place) }.filter { t in t.v[0].tone & TunnelMesh.inside != 0 && t.v[0].high < 0 && t.p.allSatisfy { abs($0.y - TunnelMesh.end) < 0.05 } }.map(\.p)
-            return { x in stride(from: 700.2, to: 690, by: -0.02).last { hit(SIMD3(x, 0, $0), SIMD3(x, 3, $0), all) != nil } ?? .nan }
+            return { x in (0..<500).map { 700.02 - Double($0) * 0.02 }.last { hit(SIMD3(x, 0, $0), SIMD3(x, 3, $0), all) != nil } ?? .nan }
         }
         let usual = try floors(), over = try floors(Front(lat: 46.8 - 10 * north, lon: 8.2 + 3.5 * east, sea: 693.2, side: 3, wings: [])), high = try floors(Front(lat: 46.8 - 10 * north, lon: 8.2 + 3.5 * east, sea: 694.2, side: 3, wings: [])), side = try floors(Front(lat: 46.8 - 10 * north, lon: 8.2 + 7 * east, sea: 693.2, side: 3, wings: []))
         for x in [-2.5, -1, 0.4, 1.2, 2.5] {
