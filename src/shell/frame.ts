@@ -1,5 +1,5 @@
 // The frame of the new look: pages, tabs or sidebar, strip, menu, soft edges. What is on each page is in the page's own file. docs/look-13.md
-import { getMap, isAppReady, runApp, whenApp, whenMap } from '../app/app-bridge.ts';
+import { getMap, isAppReady, runApp, visit, whenApp, whenMap } from '../app/app-bridge.ts';
 import { SETTINGS } from '../settings.ts';
 import { mapSpace } from '../app/map-space.ts';
 import { inputs } from '../app/search-dom.ts';
@@ -9,7 +9,6 @@ import { startGeoCore } from '../app/geo-core.ts';
 import { LAYERS } from '../layers.ts';
 import { load } from '../lazy.ts';
 import { textKey } from '../store.ts';
-import { askedFor } from '../extensions/start-time.ts';
 import { needsFrame } from '../resume.ts';
 import { icon } from './icons.ts';
 import * as keys from './keys.ts';
@@ -22,7 +21,7 @@ import { failed } from './failed.ts';
 import * as strip from './strip.ts';
 import type { BootHandle } from './boot-now.ts';
 const root = document.documentElement, body = document.body, SIDEBAR_KEY = textKey('look-sidebar');
-export const needsImmediateTrip = () => needsFrame(history.state) || askedFor(location.hash, location.search, history.state)
+export const needsImmediateTrip = () => needsFrame(history.state) || visit.asked
   || body.matches('.plan-open, .searching, .journey-mode, .following');
 export const preloadTrip = () => strip.preloadSearchTrip().then(() => undefined);
 export function start(boot?: BootHandle | null) {
@@ -120,13 +119,13 @@ export function start(boot?: BootHandle | null) {
     layoutTop();
   }
   // (from Now the button first shows the map it moves; it does so before the map's own click)
-  let locating = false;
+  let located = 0;
   locate.addEventListener('click', () => {
     if (!busy && currentPage() !== 'map' && currentSize() !== 'desktop') go('map');
-    // (what it does comes with the app: a tap before that is made again then)
-    if (isAppReady() || locating) return;
-    locating = true;
-    runApp(() => locate.click());
+    // (what it does comes with the app: the last tap before that is made again then)
+    if (isAppReady()) return;
+    const tap = ++located;
+    runApp(() => { if (tap === located) locate.click(); });
   }, true);
   onPage(sync);
   LAYERS.onChange(sync);

@@ -1,7 +1,7 @@
 import { fetchAhead, load, LoadError } from './lazy.ts';
 import { LAYERS, type LayerEntry } from './layers.ts';
 import { LAYERS_OF_13, LAYERS_OF_OLD } from './shell/look.ts';
-import { setAppLoader } from './app/app-bridge.ts';
+import { setAppLoader, visit } from './app/app-bridge.ts';
 import { askedFor } from './extensions/start-time.ts';
 import { bootNow, type BootHandle } from './shell/boot-now.ts';
 import { h, kBtn } from './dom.ts';
@@ -92,7 +92,8 @@ const BOOT_WORDS: Record<string, readonly [string, string]> = {
 let savedLang: string | null = null;
 try { savedLang = localStorage.getItem('app-language'); } catch {}
 const knownLang = !savedLang || savedLang in BOOT_WORDS;
-const fastNow = look13 && knownLang && !askedFor(location.hash, location.search, history.state)
+visit.asked = askedFor(location.hash, location.search, history.state);
+const fastNow = look13 && knownLang && !visit.asked
   && !root.dataset.onboarding && !needsFrame(history.state);
 
 let boot: BootHandle | null = null;

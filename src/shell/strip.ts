@@ -12,8 +12,7 @@ type TripMods = readonly [typeof import('./search-page.ts'), typeof import('./se
 let hostEl: HTMLElement | null = null;
 let pageMod: typeof import('./search-page.ts') | null = null;
 let modsP: Promise<TripMods> | null = null;
-let started = false;
-let waiting = false;
+let started = false, taps = 0;
 
 export function preloadSearchTrip(): Promise<TripMods> {
   return modsP ??= Promise.all([
@@ -43,18 +42,13 @@ const warnFailed = (e: unknown) => {
   showToast(say.text, 6000, say.reload ? reloadAction() : undefined);
 };
 
-/** Now, or once the app and the search have come (the strip says so meanwhile): a tap before that is kept, and only one. */
+/** Now, or once the app and the search have come (the strip says so meanwhile): a tap before that is kept, and only the last one. */
 function whenReady(run: () => void) {
   if (pageMod && getAppActions()) return run();
-  if (waiting) return;
-  waiting = true;
-  const here = stillHere();
+  const tap = ++taps, here = stillHere(), last = () => tap === taps;
   const strip = document.querySelector('.look-strip');
   strip?.setAttribute('aria-busy', 'true');
-  void Promise.all([ensureApp(), ensureSearchTrip()]).then(() => { if (getAppActions() && here()) run(); }, warnFailed).finally(() => {
-    waiting = false;
-    strip?.removeAttribute('aria-busy');
-  });
+  void Promise.all([ensureApp(), ensureSearchTrip()]).then(() => { if (last() && getAppActions() && here()) run(); }, (e) => { if (last()) warnFailed(e); }).finally(() => { if (last()) strip?.removeAttribute('aria-busy'); });
 }
 
 export function openSearch() {

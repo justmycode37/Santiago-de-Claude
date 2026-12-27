@@ -30,7 +30,7 @@ const changeListeners: SettingsChangeListener[] = [], openListeners: (() => void
 type SettingsUI = ReturnType<typeof mountSettingsUI>;
 let ui: SettingsUI | null = null;
 let uiP: Promise<SettingsUI> | null = null;
-let wantOpen = false, wantAnchor = '';
+let wantOpen = false, wantAnchor = '', asks = 0;
 
 function ensureUI(): Promise<SettingsUI> {
   if (ui) return Promise.resolve(ui);
@@ -109,8 +109,9 @@ function open(anchor?: string, sub?: string) {
     ui.isOpen() ? ui.reveal() : (ui.setOpen(true), settingsLayer.open({ h: 'settings' }));
     if (sub) LAYERS.openAddress('#settings/' + sub);
   } else {
-    const here = stillHere();
+    const here = stillHere(), ask = ++asks;
     void ensureUI().then((u) => {
+      if (ask !== asks) return;
       if (!wantOpen || !here()) return void (wantOpen = false);
       u.setScrollTo(wantAnchor);
       u.isOpen() ? u.reveal() : (u.setOpen(true), settingsLayer.open({ h: 'settings' }));
@@ -131,5 +132,7 @@ export const SETTINGS = {
   set: (patch: Partial<Settings>, by?: SettingsChangedBy): void => update(patch, by),
   onChange: (fn: SettingsChangeListener): number => changeListeners.push(fn),
   onOpen: (fn: () => void): number => openListeners.push(fn),
+  /** Settings is open or about to be: a page of it can be opened again on it, once this has come. */
+  opening: (): Promise<unknown> | null => (ui?.isOpen() || wantOpen ? ensureUI() : null),
   onClose: (fn: (journeyChanged: boolean) => void): number => closeListeners.push(fn),
 };

@@ -38,6 +38,8 @@ const FLAT_KEY = flagKey('look-flat');
 let mapInstance: maplibregl.Map | null = null;
 const mapWaiters: ((m: maplibregl.Map) => void)[] = [];
 const appWaiters: ((a: AppActions) => void)[] = [];
+/** What the visit was opened for (src/main.ts): the app takes a link out of the address as it starts. */
+export const visit = { asked: false };
 let appLoader: (() => Promise<void>) | null = null;
 let appActions: AppActions | null = null;
 

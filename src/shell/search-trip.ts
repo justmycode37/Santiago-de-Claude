@@ -92,7 +92,10 @@ function openOptions() {
   }, h('span', null, h('b', null, 'Less outside'), h('small', null, 'Prefers ways with less waiting and walking in the open')), h('i')), { role: 'switch', 'aria-checked': String(!!SETTINGS.prefs().lessOutside) });
   const el = openCard('Options', [
     ...vias.map((v, i) => h('label', 'look-option', h('span', null, h('b', null, nameSpan(v.title)), h('small', null, 'Minimum stay at the via stop')), staySelect(i, 'Minimum stay at the via stop'))),
-    less, kBtn('look-option', null, () => (el.close(), SETTINGS.open('setAccessHead')), h('span', null, h('b', null, 'Walking and accessibility')), icon('right', 18, 'end'))]);
+    less, kBtn('look-option', null, () => {
+      el.addEventListener('close', () => SETTINGS.open('setAccessHead'), { once: true }); // (over the trip, once the card has gone)
+      el.close();
+    }, h('span', null, h('b', null, 'Walking and accessibility')), icon('right', 18, 'end'))]);
   el.addEventListener('close', () => {
     [lastField, endsBefore] = ['options', ends()];
     queueMicrotask(() => shown && focusBack());

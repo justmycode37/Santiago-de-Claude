@@ -38,7 +38,12 @@ if (doc) {
       for (const [file, imports] of Object.entries(raw as Record<string, string[]>)) graph.set(at(file), imports.map(at));
     }
   }
-  for (const el of doc.querySelectorAll('link[rel="modulepreload"], script[type="module"][src]')) loaded.add(at(el.getAttribute('href') || el.getAttribute('src')!));
+  for (const el of doc.querySelectorAll('link[rel="modulepreload"], script[type="module"][src]')) {
+    const file = at(el.getAttribute('href') || el.getAttribute('src')!);
+    // Asked for by src/inline/look.ts and still on its way: it may yet fail
+    if (canModulePreload && el.getAttribute('data-ahead') === '') inFlight.set(file, arrives(file, el as unknown as LinkLike));
+    else loaded.add(file);
+  }
 }
 function filesOf(url: string): string[] {
   const out = new Set([url]);
@@ -55,26 +60,29 @@ async function check(files: string[], fresh: boolean): Promise<void> {
   const bad = files.filter((_, i) => ans[i] < 200 || ans[i] > 299);
   if (bad.length) throw new LoadError('Could not load ' + bad.join(', '), ans.some((s) => s === 404 || s === 410) ? 'updated' : 'offline', bad);
 }
+/** Whether a file that was asked for has come; one that has not is taken out of the page, to be asked for again. */
+function arrives(f: string, link: LinkLike): Promise<boolean> {
+  return new Promise((resolve) => {
+    const done = (ok: boolean) => {
+      if (ok) loaded.add(f);
+      else link.remove();
+      inFlight.delete(f);
+      resolve(ok);
+    };
+    link.addEventListener('load', () => done(true), { once: true });
+    link.addEventListener('error', () => done(false), { once: true });
+  });
+}
 function preloadOne(f: string, priority?: 'low'): Promise<boolean> {
   if (loaded.has(f)) return Promise.resolve(true);
   let p = inFlight.get(f);
   if (!p) {
-    p = new Promise<boolean>((resolve) => {
-      const link = doc!.createElement!('link');
-      link.rel = 'modulepreload';
-      if (priority) link.fetchPriority = priority;
-      link.href = f;
-      const done = (ok: boolean) => {
-        if (ok) loaded.add(f);
-        else link.remove();
-        inFlight.delete(f);
-        resolve(ok);
-      };
-      link.addEventListener('load', () => done(true), { once: true });
-      link.addEventListener('error', () => done(false), { once: true });
-      doc!.head!.append(link);
-    });
-    inFlight.set(f, p);
+    const link = doc!.createElement!('link');
+    link.rel = 'modulepreload';
+    if (priority) link.fetchPriority = priority;
+    link.href = f;
+    inFlight.set(f, p = arrives(f, link));
+    doc!.head!.append(link);
   }
   return p;
 }

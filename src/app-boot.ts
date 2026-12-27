@@ -156,7 +156,13 @@ function startAddonsLazy() {
   const settingsPage = byId('settingsPage');
   const layer = LAYERS.kind('addons', {
     close: () => { wantOpen = false; mod?.setAddonsOpen(false); },
-    reopen: () => (settingsPage.classList.contains('open') ? (wantOpen = true, mod ? mod.setAddonsOpen(true) : void ensure().then((m) => wantOpen && m.setAddonsOpen(true), () => {}), true) : false),
+    reopen: () => {
+      const settings = SETTINGS.opening();
+      if (!settings) return false;
+      wantOpen = true;
+      mod && settingsPage.classList.contains('open') ? mod.setAddonsOpen(true) : void settings.then(ensure).then((m) => wantOpen && m.setAddonsOpen(true), () => {});
+      return true;
+    },
   });
   const ensure = () => (loading ??= load(import.meta.url, () => import('./extensions/addons-page.ts')).then((m) => ((mod = m), m.start(layer), m)).catch((e) => ((loading = null), Promise.reject(e))));
   byId('setAddonsBtn').addEventListener('click', () => {

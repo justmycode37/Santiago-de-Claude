@@ -19,6 +19,10 @@ const preload = (href: string, low = false) => {
   seen.add(href);
   const el = Object.assign(document.createElement('link'), { rel: 'modulepreload', href });
   if (low) el.fetchPriority = 'low';
+  // (src/lazy.ts goes by it: a file that did not come is asked for again)
+  el.setAttribute('data-ahead', '');
+  el.onload = () => { el.setAttribute('data-ahead', 'came'); };
+  el.onerror = () => el.remove();
   document.head.append(el);
 };
 const preloadMapLibre = (low: boolean) => {
