@@ -29,30 +29,52 @@ env:
 
 jobs:
   logic:
-    name: Logic tests
-    if: ${{ !inputs.only || inputs.only == 'all' || inputs.only == 'logic' }}
-    runs-on: macos-26
-    timeout-minutes: 60
+    name: The hang, with the old line and without it
+    if: ${{ inputs.only == 'logic' }}
+    runs-on: macos-26-intel
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v7
-      - name: The logic, without a simulator
+      - name: The tests
+        env: { QUIET: 7 }
         run: |
           set +e
-          ios/scripts/test-logic.sh | tee logic.txt; ok=${PIPESTATUS[0]}
-          { echo '### Logic tests'; echo '```'; cat logic.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-          cp "${TMPDIR%/}"/santiago-logic-*/test.log logic-full.txt
-          exit $ok
-      - name: Decode safety under AddressSanitizer
-        if: ${{ !cancelled() }}
-        run: |
-          set +e
-          ios/scripts/test-logic.sh --asan --filter DecodeSafetyTests | tee logic-asan.txt; ok=${PIPESTATUS[0]}
-          { echo '### Decode safety (ASan)'; echo '```'; cat logic-asan.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-          cp "${TMPDIR%/}"/santiago-logic-*/test.log logic-asan-full.txt
-          exit $ok
+          mkdir -p out; sysctl hw.ncpu hw.activecpu | tee out/result.txt
+          # An Intel Mac has no Float16.
+          cp .github/Half.swift ios/Santiago/World/Model/Half.swift
+          rm ios/SantiagoTests/FlatSightTests.swift
+          sed -i '' 's/Float16/Half/g' ios/Santiago/World/Model/LandMesh.swift
+          sed -i '' 's/Float16/Float/g' ios/Santiago/Station3D/Scene/StationMaterials.swift
+          # The test as it was when it hung: what holds a thread does so until it is let go, with no end of its own.
+          sed -i '' 's/while isHeld.withLock({ $0 }), .now < until { usleep(1000) }/while isHeld.withLock({ $0 }) { usleep(1000) }/; /let until = ContinuousClock.now + .seconds(60)/d' ios/SantiagoTests/WorldLoadTests.swift
+          grep -n -A8 'private struct LateSource' ios/SantiagoTests/WorldLoadTests.swift | tail -3 >> out/result.txt; grep -n 'let total = max(1, min(6, cores - 1))' ios/Santiago/World/Model/TileFeed.swift >> out/result.txt
+          ios/scripts/test-logic.sh --filter '(whatIsFoundBetweenTheLanesIsLoaded|decodesNeverTakeTheLastThread|decodePoolReservesFastSlotsAndBurstsAcrossCores)' | tee out/first.txt
+          cd "${TMPDIR%/}"/santiago-logic-* || exit 1; o="$GITHUB_WORKSPACE/out"; cp test.log "$o/first-full.txt"
+          export SANTIAGO_RESOURCES="$GITHUB_WORKSPACE/ios/Santiago/Resources/Data"; t=whatIsFoundBetweenTheLanesIsLoaded; good=0
+          for i in $(seq 1 20); do
+            from=$(date +%s); swift test --skip-build --filter $t > "$o/new-$i.txt" 2>&1; ok=$?
+            [ $ok = 0 ] && grep -aq "Test run with 1 test.* passed" "$o/new-$i.txt" && good=$((good + 1))
+            echo "new $i: exit $ok, $(($(date +%s) - from)) s, $(grep -a 'Test run with 1 test' "$o/new-$i.txt")" | tee -a "$o/result.txt"
+          done
+          echo "NEW: $good of 20 passed" | tee -a "$o/result.txt"
+          # The old line, and nothing else.
+          sed -i '' 's/let total = max(1, min(6, cores - 1))/let total = cores <= 4 ? max(2, cores) : min(6, cores - 1)/' "$GITHUB_WORKSPACE/ios/Santiago/World/Model/TileFeed.swift"
+          grep -n 'let total = cores' "$GITHUB_WORKSPACE/ios/Santiago/World/Model/TileFeed.swift" | tee -a "$o/result.txt"
+          swift build --build-tests > "$o/old-build.txt" 2>&1; echo "old: built, exit $?" | tee -a "$o/result.txt"
+          for i in 1 2; do
+            swift test --skip-build --filter $t > "$o/old-$i.txt" 2>&1 & p=$!; n=0
+            while kill -0 $p 2>/dev/null && [ $n -lt 300 ]; do sleep 5; n=$((n + 5)); done
+            if kill -0 $p 2>/dev/null; then
+              h=$(pgrep -f swiftpm-testing-helper | tail -1); sample "$h" 3 -file "$o/old-$i-threads.txt" > /dev/null 2>&1
+              echo "old $i: HANGS, not done after $n s; $(sed -n '/Call graph/,/Total number/p' "$o/old-$i-threads.txt" | grep -a '^ *[0-9]* Thread_' | wc -l | tr -d ' ') threads" | tee -a "$o/result.txt"
+              sed -n '/Call graph/,/Total number/p' "$o/old-$i-threads.txt" | grep -aE '^ *[0-9]+ Thread_|LateSource.*decode' | cut -c1-160 | head -30 | tee -a "$o/result.txt"
+              pkill -f swiftpm-testing-helper; pkill -f "swift-test"; wait $p 2>/dev/null
+            else wait $p; echo "old $i: exit $?, after $n s, $(grep -a 'Test run with 1 test' "$o/old-$i.txt")" | tee -a "$o/result.txt"; fi
+          done
+          tail -5 "$o/first.txt"; [ $good = 20 ]
       - uses: actions/upload-artifact@v4
-        if: failure()
-        with: { name: logic-log, path: logic*-full.txt, retention-days: 5 }
+        if: always()
+        with: { name: hang-proof, path: out, retention-days: 30 }
 
   app:
     name: App tests in the simulator
