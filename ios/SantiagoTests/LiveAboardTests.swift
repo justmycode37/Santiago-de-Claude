@@ -225,6 +225,48 @@ final class LiveAboardTests: XCTestCase {
         }
     }
 
+    /// The first of two or three buses that follow each other does not run, or one between them: by the live times they would be on the last one, but nothing took them to it.
+    func testABusAfterOneThatDoesNotRunIsNotReached() {
+        let q = T.stop(1, "q", "Kornhausplatz", T.at(400, -100), at: dep), r = T.stop(2, "r", "Rosengarten", T.at(400, -800), at: dep + 140),
+            r2 = T.stop(1, "r", "Rosengarten", T.at(400, -800), at: dep + 300), u = T.stop(2, "u", "Ostring", T.at(400, -1600), at: dep + 500),
+            u2 = T.stop(1, "u", "Ostring", T.at(400, -1600), at: dep + 600), w = T.stop(2, "w", "Saali", T.at(400, -2400), at: dep + 800)
+        func way(isAtStop: Bool = true) -> Traveller {
+            var m = Traveller([T.walk(.access, [T.at(0, 0), T.at(400, 0), T.at(400, -100)], dep: t0, seconds: 385, to: q), T.ride("11", q, r), T.ride("12", r2, u), T.ride("13", u2, w)],
+                              to: "Saali", pin: T.at(400, -2400))
+            m.answer = { _ in .down }
+            guard isAtStop else { return m }
+            for k in 0...30 { m.fix(400 * Double(k) / 30, 0, t0 + 10 * Double(k)) }
+            m.fix(400, -100, dep - 20)
+            return m
+        }
+        // the first: they are at its stop still, whatever a rough guess says since
+        var m = way()
+        m.live(0) { $0.cancelled = true }
+        m.fix(3000, 3000, dep - 5, acc: 2000)
+        for t in [dep + 400, dep + 700, dep + 900] {
+            m.wait(until: t)
+            XCTAssertNil(m.f.aboard(now: t))
+            XCTAssertNil(m.f.gotOff(now: t))
+            XCTAssertEqual(again(m), [400, -100])
+        }
+        // the second: where the first one ends, also when they were off the way before it left
+        for isOff in [false, true] {
+            m = isOff ? offBefore(600, 100, at: dep - 180, way(isAtStop: false)) : way()
+            m.live(1) { $0.cancelled = true }
+            for t in [dep + 700, dep + 900] {
+                m.wait(until: t)
+                XCTAssertNil(m.f.aboard(now: t), "\(isOff)")
+                XCTAssertEqual(m.f.gotOff(now: t)?.stopName, "Rosengarten", "\(isOff)")
+            }
+        }
+        // (they were seen on the third all the same)
+        m = way()
+        m.live(1) { $0.cancelled = true }
+        for d in stride(from: 0.0, through: 250, by: 50) { m.fix(400, -1600 - d, dep + 600 + d / 5) }
+        m.wait(until: dep + 750)
+        XCTAssertEqual(m.f.aboard(now: m.now)?.leg.tripID, "trip-13")
+    }
+
     /// It is late: by its timetable it had left when they were seen, by its live times it had not.
     func testABusThatIsLateHasNotLeftYet() {
         var m = offBefore(600, 100, at: dep + 20)

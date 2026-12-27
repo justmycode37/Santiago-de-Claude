@@ -132,9 +132,11 @@ trip by then. The options are the settings as they are at that moment: step-free
 answer it stays as it was.
 **Other stops on the way** (`changeVias`, `TripViasSheet`): "Add a via stop" in ••• is the search; with vias there it is "Change the via stops", a list with
 their stays, order and room for one more, applied as a whole by "Done". It plans on from the vehicle they are on (`aboard`: by GPS past the platform they boarded
-at, without a position by the live times, and so with one coarser than 150 m), else from where they are, without a position from the stop they got off at last.
+at, without a position by the live times, and so with one coarser than 150 m, also where it lies on the line), else from where they are, without a position from the stop they got off at last.
 Where the last good position had them off the way, or left behind at the stop (`strayed`), the live times put them only on a ride that leaves after that position, late ones by their live time, and whose stop they can have
-walked to by then at their own pace with a minute's room, or on one after it (`mayRide`); never on one that is cancelled or leaves out the stop where they get on. Where there is none, both ways of planning on begin at that position (`startAgain`); it is only in memory. In the first five seconds after the app was opened again they wait for a new one first (`newPosition`). It leaves now, unless the trip has not begun:
+walked to by then at their own pace with a minute's room, or on one after it (`mayRide`); never on one that is cancelled or leaves out the stop where they get on,
+nor on those after it, unless a good position has shown them on one of these. Where there is none, both ways of planning on begin where the last good position had them, off the way or on it (`startAgain`); it is only in memory.
+In the first five seconds after the app was opened again, or a notification was answered, they wait for a new one first (`newPosition`). It leaves now, unless the trip has not begun:
 then its time stays. Vias that are behind are not listed; they go from the trip once there is a new way, and that is said. Of one they stand at, and
 want beside others, they are asked "Have you been to …?": the engine plans nothing through it from so near. Without a way on the journey stays as it was, with its vias, on the timetable page too. The list closes when another way is found while it is open.
 A journey from on board starts at the stop passed last (`boarded`): kept, saved and shared it is found again from there, while the page still says where the trip

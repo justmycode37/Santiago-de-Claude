@@ -38,12 +38,14 @@ nonisolated extension TripFollower {
 
     /// Without a position: whether they may be on the ride of step `i`, or have been. Not on one that had left, by its live times, when a good position had
     /// them off the way or still at its stop (`strayed`). On one that leaves later where they can have walked to its stop by then, and on those after it.
-    /// Never on one that does not run, or does not stop where they get on.
+    /// Never on one that does not run, or does not stop where they get on, nor on those after it: nothing took them there, unless a position has shown them on one of these.
     func mayRide(_ i: Int) -> Bool {
         guard runs(i) else { return false }
-        guard let strayed else { return true }
-        return trip.steps.indices[...i].contains { k in
-            guard case let st = trip.steps[k], st.kind == .ride, runs(k), let t0 = st.t0, let stop = st.depAt?.coordinate, case let left = t0 - strayed.time / 1000, left > 0 else { return false }
+        let rides = trip.steps.indices[...i].filter { trip.steps[$0].kind == .ride }
+        let gap = rides.lastIndex { !runs($0) && !riding.contains(trip.steps[$0].ride!) }, reached = rides[(gap.map { $0 + 1 } ?? 0)...]
+        guard let strayed else { return gap == nil || reached.contains { riding.contains(trip.steps[$0].ride!) } }
+        return reached.contains { k in
+            guard case let st = trip.steps[k], runs(k), let t0 = st.t0, let stop = st.depAt?.coordinate, case let left = t0 - strayed.time / 1000, left > 0 else { return false }
             return LiveGeo.distM(strayed.coordinate, stop) <= strayed.accuracy + options.paceMps * (left + T.catchS)
         }
     }
@@ -67,8 +69,8 @@ nonisolated extension TripFollower {
     func startAgain(now: Double) -> (from: JourneyEnd, isByPosition: Bool)? {
         guard !hasPosition(now: now) else { return nil }
         if let stop = gotOff(now: now) { return (JourneyEnd(stop), false) }
-        // (or had them on a ride that was cancelled since)
-        return (strayed ?? taken.flatMap { !riding.isEmpty && $0.accuracy <= T.offAcc ? $0 : nil }).map { (JourneyEnd(title: JourneyEnd.yourLocation, at: $0.coordinate), true) }
+        // (or had them on a ride that was cancelled since, or at its stop)
+        return (strayed ?? lastOnWay).map { (JourneyEnd(title: JourneyEnd.yourLocation, at: $0.coordinate), true) }
     }
 
     /// So many vias, from the first, look done with.

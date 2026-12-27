@@ -87,6 +87,8 @@ nonisolated struct TripFollower: Sendable {
     /// The last position good enough to tell, where it had them off the way or where their ride has left without them (`mayRide`). Only here, never kept
     /// on the device.
     private(set) var strayed: LiveFix?
+    /// And the last such one on the way.
+    private(set) var lastOnWay: LiveFix?
 
     // MARK: The position
 
@@ -194,6 +196,7 @@ nonisolated struct TripFollower: Sendable {
         // (with the vehicle and without fixes: never back again)
         if let t = track, trip.steps[t.i].kind == .ride { rodeTo = (fixAt, t.i, ridingPlace(t, now: now).kmIn) }
         if let t = track, !t.off, fixAge(now: now) <= 20_000 {
+            if t.onRoute, let taken, taken.accuracy <= T.offAcc { lastOnWay = taken }
             for (i, st) in trip.steps.enumerated() where st.kind == .ride && now >= st.t0 ?? 0 && (t.i > i || (t.i == i && movedOff(i, kmIn: t.kmIn))) { riding.insert(st.ride!) }
         }
         return ask
