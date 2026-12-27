@@ -38,7 +38,7 @@ struct SavedJourneysList: View {
         HStack(spacing: 0) {
             Button { store.open(saved: saved) } label: {
                 HStack(spacing: 12) {
-                    Image(systemName: "bookmark.fill").foregroundStyle(Palette.accentInk).frame(width: 24)
+                    Image(systemName: "bookmark.fill").foregroundStyle(Palette.accentInk).rowSymbol(width: 24)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(verbatim: saved.title).foregroundStyle(.primary).lineLimit(2)
                         Text(verbatim: saved.subtitle(now: AppClock.now)).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)

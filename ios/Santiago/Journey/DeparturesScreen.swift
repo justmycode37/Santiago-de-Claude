@@ -278,7 +278,7 @@ struct DeparturesScreen: View {
             ForEach(near) { s in
                 Button { app.open(.departures(s.place())) } label: {
                     HStack(spacing: 12) {
-                        Image(systemName: s.mode.symbol).foregroundStyle(Palette.accentInk).frame(width: 28)
+                        Image(systemName: s.mode.symbol).foregroundStyle(Palette.accentInk).rowSymbol()
                         Text(verbatim: s.name).multilineTextAlignment(.leading)
                         Spacer(minLength: 8)
                         Image(systemName: "chevron.forward").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)

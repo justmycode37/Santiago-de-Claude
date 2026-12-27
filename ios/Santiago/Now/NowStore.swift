@@ -38,7 +38,7 @@ final class NowStore {
     @ObservationIgnored private let savedJourneys: SavedJourneyStore?
     @ObservationIgnored private let now: () -> Date
     @ObservationIgnored private let online: () -> Bool
-    /// The last answers, also of the last time the app was open: what is shown without a connection.
+    /// The last answers, also of the last time the app was open: what is shown without a connection. Only while the searches are remembered (`keeps`).
     @ObservationIgnored private var kept: NowKept
     @ObservationIgnored private var pins: NowPins
     @ObservationIgnored private var deletions = NowKept.deletions
@@ -57,9 +57,15 @@ final class NowStore {
         self.finder = finder ?? HereFinder()
         self.engine = engine ?? JourneyEngine(app.kante)
         self.online = online ?? { [weak app] in app?.journeys.isOnline ?? true }
+        // (an app of before may have kept some all the same)
+        if !app.settings.settings.searchHistory { defaults.removeObject(forKey: NowKept.key) }
         (kept, pins) = (.read(defaults), .read(defaults))
         NowKept.dropGone(defaults, now: min(now(), Date()).timeIntervalSince1970) // (at a simulated later day none goes)
     }
+
+    /// The answers tell where they go and are: with "Remember searches" off none of them is kept.
+    private var keeps: Bool { app.settings.settings.searchHistory }
+    private func write(_ t: Double) { if keeps { kept.write(defaults, now: t) } }
 
     var isOnline: Bool { online() }
     /// Neither, or which of the two is still to be set.
@@ -117,7 +123,7 @@ final class NowStore {
             guard let from = s.j.from.place.historyPlace, let to = s.j.to.place.historyPlace else { return nil }
             return .init(id: s.id, from: from, to: to)
         }
-        let useHistory = app.settings.settings.searchHistory && search.history.isOn()
+        let useHistory = keeps && search.history.isOn()
         let wanted = NowTargets.targets(pins: pins.list, saved: search.saved.list, journeys: journeys, history: useHistory ? search.history.log.list : [],
                                         here: here, hour: Self.hour(t), now: ms) { Self.hour(Date(timeIntervalSince1970: $0 / 1000)) }
         let targets = inOrder ? wanted : NowTargets.keepingOrder(cards.map(\.target), wanted)
@@ -168,14 +174,14 @@ final class NowStore {
                 switch answer {
                 case .success(let found):
                     (cards[i].options, cards[i].asked, cards[i].from, cards[i].failed) = (found, t, from, false)
-                    kept.answers[id] = .init(options: found, asked: t, from: from)
+                    if keeps { kept.answers[id] = .init(options: found, asked: t, from: from) }
                 case .failure: cards[i].failed = true
                 }
             }
         }
         for id in open where turns[id] == turn { tried[id] = nil } // (cancelled, the page was left: asked for at once when it is back)
         if open.isEmpty, turn == self.turn { (askedWith, askedLess) = (options, less) }
-        if !due.isEmpty, !Task.isCancelled, deletions == NowKept.deletions { kept.write(defaults, now: t) }
+        if !due.isEmpty, !Task.isCancelled, deletions == NowKept.deletions { write(t) }
     }
 
     /// Removed by hand: nothing of it stays here either.
@@ -186,7 +192,7 @@ final class NowStore {
         if !gone.isEmpty { pins.write(defaults) }
         (kept.answers[id], tried[id]) = (nil, nil)
         cards.removeAll { $0.id == id }
-        kept.write(defaults, now: now().timeIntervalSince1970)
+        write(now().timeIntervalSince1970)
         return gone
     }
 

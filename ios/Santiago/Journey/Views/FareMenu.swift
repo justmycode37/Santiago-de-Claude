@@ -98,7 +98,7 @@ private struct FareSheet: View {
                         TravelcardPicker(card: Binding(get: { fares.profile.travelcard }, set: { fares.setTravelcard($0) }))
                     } header: { Text(line: "\(trip.from) → \(trip.to)").textCase(nil) } footer: { footer(half: half) }
                     Section {
-                        Button(isKept ? "Save fares" : "Confirm trip") { save(half: half) }.fontWeight(.semibold).disabled((entry.amount(half: half) ?? 0) < 0)
+                        Button(isKept ? "Save fares" : "Confirm trip") { save(half: half) }.fontWeight(.semibold).disabled(!entry.isSound(half: half))
                         NavigationLink { FareSuggestionsScreen() } label: { Text("Fare suggestions") }
                     } footer: { if let outcome { Text(verbatim: said(outcome)) } }
                 }
@@ -145,6 +145,8 @@ private struct FareSheet: View {
 
     /// The price shown, and the other one as it was typed or is known.
     private func save(half: Bool) {
+        guard entry.isSound(half: half) else { return }
+        entry.dropUnsound(half: !half)
         propose() // (the fare came while the field was still being looked at)
         let full = entry.amount(half: false) ?? (half && !entry.isTyped(half: false) ? quote?.full : nil)
         let reduced = entry.amount(half: true) ?? (!half && !entry.isTyped(half: true) ? quote?.halfFare : nil)

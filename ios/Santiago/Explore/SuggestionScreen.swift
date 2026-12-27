@@ -54,9 +54,10 @@ struct SuggestionScreen: View {
                 .padding(.top, -safe.top)
                 .padding(.bottom, 32)
             }
+            .sceneScroll()
             .softEdges()
             .scrollEdgeEffectHidden(isUnderClock, for: .top)
-            .safeAreaBar(edge: .bottom, spacing: 0) { FootBar(title: "Directions", stacks: suggestion.kind == .ski) { plan() } others: { if suggestion.kind == .ski, !typeSize.isAccessibilitySize { skiDay } } }
+            .footBar(hasPhotos: true) { FootBar(title: "Directions", stacks: suggestion.kind == .ski) { plan() } others: { if suggestion.kind == .ski, !typeSize.isAccessibilitySize { skiDay } } }
         }
         .navigationTitle(Text(verbatim: ExploreText.name(suggestion)))
         .toolbarTitleDisplayMode(.inline)
@@ -98,7 +99,7 @@ struct SuggestionScreen: View {
     private func row(_ title: LocalizedStringKey, symbol: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 12) {
-                Image(systemName: symbol).font(.title3).frame(width: 28).accessibilityHidden(true)
+                Image(systemName: symbol).font(.title3).rowSymbol()
                 Text(title).multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
                 Image(systemName: "chevron.forward").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary).accessibilityHidden(true)
             }
