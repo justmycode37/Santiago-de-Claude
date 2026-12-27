@@ -1,0 +1,44 @@
+name: Tunnels, perf
+on:
+  push:
+    branches: [ios3/tunnels-check]
+permissions:
+  contents: read
+concurrency:
+  group: tunnels-perf
+  cancel-in-progress: true
+jobs:
+  same:
+    strategy: { fail-fast: false, matrix: { part: [0, 1] } }
+    runs-on: ubuntu-latest
+    container: swift:6.2-noble
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - run: apt-get update -qq && apt-get install -yqq zlib1g-dev python3 >/dev/null
+      - run: |
+          set -o pipefail
+          cp -r . /tmp/o; cp /tmp/o/old/*.swift /tmp/o/Sources/Santiago/
+          go() { (cd $1; swift build -c release -Xswiftc -enable-testing --product Perf 2>&1 | grep "error:\|Compiling\|Build" | tail -12); }
+          go . & go /tmp/o & wait
+          N=.build/release/Perf; O=/tmp/o/.build/release/Perf
+          $N keys > data/need.txt; python3 fetchkeys.py | tail -3
+          $N hash new.txt; $O hash old.txt; echo "DIFFERENT $(diff old.txt new.txt | grep -c '^>')"; diff old.txt new.txt | head -20
+          for i in 1 2; do echo "TIME NEW"; $N time; echo "TIME OLD"; $O time; done
+        shell: bash
+  profile:
+    runs-on: ubuntu-latest
+    container: swift:6.2-noble
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - run: apt-get update -qq && apt-get install -yqq zlib1g-dev valgrind >/dev/null
+      - run: |
+          swift build -c release -Xswiftc -enable-testing -Xswiftc -g --product Perf 2>&1 | tail -3
+          valgrind --tool=callgrind --dump-instr=no --callgrind-out-file=cg.out .build/release/Perf one 15-34330-24877 20 2>&1 | tail -4
+          callgrind_annotate --auto=no --threshold=97 cg.out | cut -c1-260 | head -70 | sed 's/^/FN /'
+          callgrind_annotate --auto=yes --threshold=99 cg.out Sources/Santiago/LandCut.swift Sources/Santiago/LandMesh.swift > lines.txt; wc -l lines.txt
+        shell: bash
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "profile", path: "*.txt", retention-days: 2 }

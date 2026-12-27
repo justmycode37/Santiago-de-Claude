@@ -241,7 +241,6 @@ nonisolated struct LandTube: Sendable {
 
 /// The part of a tile's mesh that lies near its cuts, while it is cut: in metres from the north-west, x to the east and y to the south. A tile has up to some ten thousand triangles and a cut a hundred near it: the others are neither
 /// looked at one by one nor sorted anew, they go back into the tile as they lie. (Some sixty triangles are split for each cut: so all of one lies together.)
-nonisolated(unsafe) var debugCut = false
 private nonisolated struct Cutter {
     private struct Corner { var at: SIMD2<Double>, lean: SIMD2<Double>, height: Double, wall: Double, seen: Int32 = 0, isChanged = false, isMoved = false, isFoot = false
         /// It lies as it did, and only its light is another one; and when it was found last that the land falls away from it (`brinks`).
@@ -513,9 +512,8 @@ private nonisolated struct Cutter {
         lines += [(a - out * head, b - out * head), (a + out * ends.0, a + out * ends.1), (b + out * ends.0, b + out * ends.1)]
         if isBehind, let back = foot.back { lines += back.bends(long).map { p, q in (a + way * p.x - out * p.y, a + way * q.x - out * q.y) } }
         for (p, q) in lines {
-            guard let (p, q) = Self.within(p, q, size), let i = insert(p), let j = insert(q) else { if debugCut { print("   no line", isBehind, p, q, "in", size) }; continue }
+            guard let (p, q) = Self.within(p, q, size), let i = insert(p), let j = insert(q) else { continue }
             draw(i, j)
-            if debugCut { print("   line", isBehind, p, q, "at", i, corners[Int(i)].at, edges(corners[Int(i)].at), corners[Int(i)].height, j, corners[Int(j)].at, edges(corners[Int(j)].at), corners[Int(j)].height) }
         }
         let ring = c.inner.map { ($0 - corner) / metre }, held = over.map { (cut: $0, ring: $0.inner.map { ($0 - corner) / metre }) }
         let low = ring.reduce(ring[0]) { simd_min($0, $1) }, high = ring.reduce(ring[0]) { simd_max($0, $1) }
@@ -561,7 +559,6 @@ private nonisolated struct Cutter {
             // (and what is as low as that already is no part of the wall either: `cut`. It becomes no steeper by that, or it would look like one still)
             return foot.inside >= 0 && corners[i].wall > 0 && corners[i].brink != now && abs(low - old) < LandCut.level ? (i, old, simd_length_squared(lean) < simd_length_squared(corners[i].lean) ? lean : corners[i].lean) : nil
         }
-        if debugCut { for i in some { let n = new.first { $0.i == i }; print("   ask", isBehind, i, corners[i].at, edges(corners[i].at), corners[i].height, "->", n.map { "\($0.height)" } ?? "stays") } }
         for n in new {
             if n.height == corners[n.i].height { corners[n.i].light(n.lean); continue }
             (corners[n.i].height, corners[n.i].lean, corners[n.i].wall, corners[n.i].isChanged, corners[n.i].isGround) = (n.height, n.lean, 0, true, false)
