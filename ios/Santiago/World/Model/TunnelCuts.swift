@@ -88,16 +88,16 @@ nonisolated extension TunnelIndex {
         }
     }
     /// Beside a gallery's open edge the land goes down to what lies below it, often by many metres, and the edge of that was as uneven as swisstopo's step is, up to 1.7 m outside of the pillars: a ragged strip of ground. A wall holds the way there: the land beside it is
-    /// as low as a little further out (`LandCut.Foot`), and steps up to the floor along the gallery's edge.
+    /// as low as a little further out (`LandCut.Foot`), and steps up to the floor along the gallery's edge. Where a path or a road runs in that strip the land goes no further down than to that.
     private func ledges(_ r: TunnelFile.Roof) -> [LandCut] {
-        let all = Array(file.corners[r.corners]), frame = LocalFrame(r.place), least = r.sea + all.map(\.floor).min()! - 100
+        let all = Array(file.corners[r.corners]), frame = LocalFrame(r.place)
         var out: [LandCut] = []
-        for (isOpen, line, other) in [(r.isOpenLeft, all.map(\.left), all.map(\.right)), (r.isOpenRight, all.map(\.right), all.map(\.left))] where isOpen {
-            // In straight pieces.
+        for (isOpen, line, other, beside) in [(r.isOpenLeft, all.map(\.left), all.map(\.right), all.map(\.besideLeft)), (r.isOpenRight, all.map(\.right), all.map(\.left), all.map(\.besideRight))] where isOpen {
+            // In straight pieces, each with a way beside it or without.
             var ends = [0]
             for i in line.indices.dropFirst(2) {
                 let a = line[ends[ends.count - 1]], d = TunnelMouth.unit(line[i] - a)
-                if simd_distance(line[i], a) > 60 || (ends[ends.count - 1] + 1..<i).contains(where: { abs(simd_cross(d, line[$0] - a).z) > 0.12 }) { ends.append(i - 1) }
+                if simd_distance(line[i], a) > 60 || abs((beside[i - 1] ?? -99) - (beside[i - 2] ?? -99)) > 0.3 || (ends[ends.count - 1] + 1..<i).contains(where: { abs(simd_cross(d, line[$0] - a).z) > 0.12 }) { ends.append(i - 1) }
             }
             ends.append(line.count - 1)
             let ways = zip(ends, ends.dropFirst()).map { TunnelMouth.unit(line[$1] - line[$0]) }
@@ -109,7 +109,10 @@ nonisolated extension TunnelIndex {
                     return turn > 0 ? way * (LandCut.far * min(0.5, turn / (1 + max(0, simd_dot(next, way))))) : .zero
                 }
                 let a = line[i] - (k > 0 ? more(ways[k - 1], false) : .zero), b = line[j] + (k + 1 < ways.count ? more(ways[k + 1], true) : .zero)
-                if let c = LandCut(foot: a, b, out: away, inside: -LandCut.ramp, fades: 0, least: least, frame, from: a, slope: .zero) { out.append(c) }
+                // (as high as the highest way beside it, along the floor)
+                let rise = (all[j].floor - all[i].floor) / max(0.05, simd_distance(line[i], line[j])), high = beside[i..<j].compactMap(\.self).max() ?? -100
+                let least = (i...j).map { all[$0].floor - simd_dot(line[$0] - line[i], way) * rise }.max()! + high
+                if let c = LandCut(foot: a, b, out: away, inside: -LandCut.ramp, fades: 0, least: r.sea + least, frame, from: line[i], slope: way * rise) { out.append(c) }
             }
         }
         return out
