@@ -55,25 +55,39 @@ nonisolated extension BridgeMesh {
             return 0
         }
     }
-    func settled(_ given: Line, _ goesOn: BridgeFile.Ends, stays: Bool) -> Rest {
+    /// The short piece with which a deck comes to the land at one of its ends, or this one, if it is that itself; none beside a landmark's model, which stays as high as it is.
+    func chain(_ i: Int, _ e: Int) -> BridgeChain? { index.chains[i * 2 + e].flatMap { c in [c.last, c.before].contains { modelled.contains(index.file.pieces[$0].id) } ? nil : c } }
+    /// How far the land is off at an end, at a place and height that a way comes to from there.
+    private func landing(_ end: SIMD3<Double>, _ back: SIMD2<Double>) -> Double? { ground(SIMD2(end.x, end.y)).map { l in Self.bank(end.z, under: l) { ground(SIMD2(end.x, end.y) + back * $0) } + 0.06 - end.z } }
+    /// - Parameter chains: at its first and its last end
+    func settled(_ given: Line, _ goesOn: BridgeFile.Ends, stays: Bool, chains: [BridgeChain?] = [nil, nil]) -> Rest {
         var out = Rest(line: given)
         guard given.points.count > 1 else { return out }
         let whole = given.length
-        var gaps = SIMD2<Double>.zero
-        for e in 0..<2 where !(e == 0 ? goesOn.first : goesOn.last) {
-            let end = e == 0 ? given.points.first! : given.points.last!
-            guard let l = ground(SIMD2(end.x, end.y)) else { continue }
-            let back = given.at(e == 0 ? 0 : whole).d * (e == 0 ? -1 : 1), off = Self.bank(end.z, under: l) { ground(SIMD2(end.x, end.y) + back * $0) } + 0.06 - end.z, gap = stays ? 0 : Self.comes(off)
-            (out.lands[e], out.hangs[e]) = (off - gap > -0.35 && off - gap < Self.most, off - gap < -0.35)
+        // (metres to the land behind that end, and of how long a deck)
+        var gaps = SIMD2<Double>.zero, far = SIMD2<Double>.zero, long = SIMD2(whole, whole)
+        for e in 0..<2 {
+            var gap = 0.0
+            if let c = chains[e] { (far[e], long[e]) = (c.far, c.length) }
+            if !(e == 0 ? goesOn.first : goesOn.last) {
+                guard let off = landing(e == 0 ? given.points.first! : given.points.last!, given.at(e == 0 ? 0 : whole).d * (e == 0 ? -1 : 1)) else { continue }
+                gap = stays ? 0 : Self.comes(off)
+                (out.lands[e], out.hangs[e]) = (off - gap > -0.35 && off - gap < Self.most, off - gap < -0.35)
+            } else if let c = chains[e] {
+                let r = index.file.pieces[c.last].points, k = c.end == 0 ? r.lowerBound : r.upperBound - 1, end = point(index.file.points[k]), next = point(index.file.points[c.end == 0 ? k + 1 : k - 1])
+                gap = landing(end, Line.way(SIMD2(end.x - next.x, end.y - next.y))).map(Self.comes) ?? 0
+            }
             guard abs(gap) > 0.005 else { continue }
             gaps[e] = gap
-            let s = [0.2, 0.4, 0.6, 0.8, 1].map { $0 * min(Self.ease(gap), whole / 2) }
+            let room = min(Self.ease(gap), long[e] / 2) - far[e]
+            guard room > 0 else { continue }
+            let s = [0.2, 0.4, 0.6, 0.8, 1].map { $0 * room }
             out.line.add(e == 0 ? s : s.map { whole - $0 })
         }
         guard gaps != .zero else { return out }
         for i in out.line.points.indices {
             let s = out.line.along[i]
-            out.line.points[i].z += gaps.x * (1 - Self.eased(s, whole, gaps.x)) + gaps.y * (1 - Self.eased(whole - s, whole, gaps.y))
+            out.line.points[i].z += gaps.x * (1 - Self.eased(far.x + s, long.x, gaps.x)) + gaps.y * (1 - Self.eased(far.y + whole - s, long.y, gaps.y))
         }
         return out
     }
