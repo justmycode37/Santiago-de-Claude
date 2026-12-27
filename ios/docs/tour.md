@@ -66,6 +66,10 @@ Scenes: `tour`, `tour-page:<page>`, `tour-page:hello/3.5` and `tour-page:walk/4`
 `dev.sh shot tour-play tour.mp4 --film 75`), `tour-meter` (the same, and before it the map in 3D turned round once: frame times, the main thread's work and
 the most memory of each page, in the log and on the screen).
 
+**The walk** (`FilmWalk`, `walk` in the plan) is drawn by itself: the station is cut open along the way, so that nothing stands over it (`clear`, `fades`; `without` leaves out landmarks before it). The way is the app's own route; `way` moves it into the middle of hall and passage, never further than 9 m from the route (`TROUBLE` says so otherwise). Far off only every second, fourth or eighth of its dots is left, and none under an arrow, so that they stay dots. What is still to be walked is seen fainter through the ground, what is walked already is not.
+
+**Nothing comes in while the camera flies.** For the film all houses are there from the first picture to the last and trees up to 5 km away (`BuildingPart.isFilm`, `TreePart.isFilm`). `level` evens out a square of land where the measured ground goes down into a passage or up under a building left out (`TourFilmLevel.swift`). `TOUR_FILM_ROOM` is the free disk in GB below which the drawing stops, 14 if it is not said.
+
 Tests: `OnboardingTests` (logic), `TourUITests`.
 
 **Smooth.** What a page needs is there before it opens. The rows of "Know when to leave." are laid one after the other from 0.9 s into the first page on, as many as fit (`WhatFits`): built as the page opened, they had frames of up to 0.7 s. `tour-meter:search` enters "Say where to." twice (picture after 24 s) and says how many frames took over 33 ms, when the three longest came and how much of them the main thread worked. Measure while nobody builds.
