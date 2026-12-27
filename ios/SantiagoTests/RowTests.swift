@@ -99,4 +99,27 @@ final class RowTests: XCTestCase {
         let one = size(LineTo(line: ShownLine(line, to: "Bern"), headsign: "Bern"), width: word.width + 10, .accessibility5).height
         XCTAssertEqual(size(LineTo(line: ShownLine(line, to: "Romanshorn"), headsign: "Romanshorn"), width: word.width + 10, .accessibility5).height, one, accuracy: 1)
     }
+
+    /// A text that has to be there whole is drawn as wide as it was measured, not beyond its card.
+    func testAWholeTextStaysInItsWidth() throws {
+        let text = "Votre position permet d’afficher les arrêts proches et d’y faire commencer les trajets. Vous pouvez aussi saisir un départ vous-même."
+        for width in stride(from: 200, through: 300, by: 10) as StrideThrough<CGFloat> {
+            let words = Text(verbatim: text).font(.system(size: 15)).foregroundStyle(.black).wholeText()
+            let picture = try XCTUnwrap(ImageRenderer(content: words.frame(width: width, alignment: .leading).padding(40).background(.white)).cgImage)
+            XCTAssertEqual(CGFloat(picture.width), width + 80, accuracy: 1)
+            XCTAssertFalse(try hasInk(picture, from: Int(width) + 42), "\(width)")
+            XCTAssertTrue(try hasInk(picture, from: Int(width) - 20), "\(width)")
+        }
+    }
+
+    private func hasInk(_ picture: CGImage, from x: Int) throws -> Bool {
+        let w = picture.width, h = picture.height
+        var grey = [UInt8](repeating: 255, count: w * h)
+        let drawn = grey.withUnsafeMutableBytes { b in
+            CGContext(data: b.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)?
+                .draw(picture, in: CGRect(x: 0, y: 0, width: w, height: h)) != nil
+        }
+        XCTAssertTrue(drawn)
+        return (0..<h).contains { y in (x..<w).contains { grey[y * w + $0] < 200 } }
+    }
 }

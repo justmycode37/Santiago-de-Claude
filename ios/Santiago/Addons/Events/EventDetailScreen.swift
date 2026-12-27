@@ -86,7 +86,7 @@ struct EventDetailScreen: View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
             Image(systemName: symbol).foregroundStyle(.secondary).rowSymbol()
             VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: text).textSelection(.enabled)
+                Text(line: text).textSelection(.enabled)
                 if let small, !small.isEmpty { Text(verbatim: small).font(.subheadline).foregroundStyle(.secondary) }
                 if let label { Text(label).font(.subheadline).foregroundStyle(.secondary) } // (what it is stands under it, as on a place's page)
                 if let note { Text(note).font(.footnote).foregroundStyle(.secondary) }
