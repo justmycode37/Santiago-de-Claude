@@ -46,3 +46,6 @@ pathlib.Path('Tests/SantiagoTests/BridgeTests.swift').write_text(text); print('t
 # (the tunnels' tests make their files: only that)
 h=(ios/'SantiagoTests/TunnelTests.swift').read_text(); h=h[:h.index('    // MARK: The file')].replace('import Metal\n','')+'}\n'
 pathlib.Path('Tests/SantiagoTests/TunnelTests.swift').write_text(apart(h))
+
+# (the head before knows of no landmarks in its index)
+if 'modelled: Set<UInt64>' not in (out/'BridgeFile.swift').read_text(): (out/'Shim.swift').write_text('nonisolated extension BridgeIndex { init(_ f: BridgeFile, modelled: Set<UInt64>) { self.init(f) } }\n')

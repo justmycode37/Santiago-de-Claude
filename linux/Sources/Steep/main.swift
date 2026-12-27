@@ -7,7 +7,8 @@ nonisolated struct Gap: Sendable { var piece: Int, end: Int, off: Double, isShor
 nonisolated struct Found: Sendable { var id: UInt32, end: Int, at: CLLocationCoordinate2D, isRoad: Bool, off: Double, steep = 0.0, step = 0.0, apart = 0.0, apartAt = 0.0, seen = 0 }
 let clock = ContinuousClock(), file = BridgeFile(try! Data(contentsOf: URL(fileURLWithPath: "data/bridges.bin")))!
 nonisolated(unsafe) var made: BridgeIndex?
-print("the index is made in", (0..<5).map { _ in clock.measure { made = BridgeIndex(file) } }.min()!)
+let marks = Set(try! String(contentsOfFile: "data/landmarks.txt", encoding: .utf8).split(separator: "\n").map { UInt64($0, radix: 16)! << 16 })
+print("the index is made in", (0..<9).map { _ in clock.measure { made = BridgeIndex(file, modelled: marks) } }.min()!)
 let index = made!
 let gaps = try! String(contentsOfFile: "data/gaps.txt", encoding: .utf8).split(separator: "\n").map { l in let w = l.split(separator: " "); return Gap(piece: Int(w[0])!, end: Int(w[1])!, off: Double(w[2])!, isShort: w[3] == "1") }
 /// The land: at an end and behind it so high as it is there, as far as that is the nearest one.
@@ -25,20 +26,21 @@ nonisolated struct Land: Sendable {
         return best
     }
 }
+let swaps = index.squares(of: marks)
 let land = Land(file, gaps), of = Dictionary(grouping: gaps.filter(\.isShort)) { $0.piece }
 /// The pieces that begin or end at a place, for the way back from an end.
 nonisolated func key(_ p: BridgeFile.Point) -> SIMD2<Int32> { SIMD2(p.x, p.y) }
 let meets: [SIMD2<Int32>: [Int]] = { var m: [SIMD2<Int32>: [Int]] = [:]; for (i, p) in file.pieces.enumerated() { m[key(file.points[p.points.lowerBound]), default: []].append(i); m[key(file.points[p.points.upperBound - 1]), default: []].append(i) }; return m }()
-nonisolated func look(_ index: BridgeIndex, _ land: Land, _ meets: [SIMD2<Int32>: [Int]], _ key0: TileKey, _ low: Double, _ gaps: [Gap]) -> [Found] {
-    let file = index.file, meshes = [true, false].map { BridgeMesh(index, key0, isLong: $0) { x, y in land.at(x, y) ?? low } }, frame = meshes[0].frame
+nonisolated func look(_ index: BridgeIndex, _ land: Land, _ meets: [SIMD2<Int32>: [Int]], _ key0: TileKey, _ low: Double, _ gaps: [Gap], _ swaps: Set<UInt32>) -> [Found] {
+    let file = index.file, meshes = [true, false].map { BridgeMesh(index, key0, isLong: $0, swaps: swaps) { x, y in land.at(x, y) ?? low } }, frame = meshes[0].frame
     var faces: [[SIMD3<Double>]] = [], grid: [SIMD2<Int>: [Int]] = [:]
-    for m in meshes { let l = m.part(.solid); for t in stride(from: l.lowerBound, to: l.upperBound, by: 3) {
+    for m in meshes { for l in ([0] + m.swaps.map(\.plain)).filter({ $0 < m.runs.count }).map({ m.runs[$0][BridgeMesh.Layer.solid.rawValue] }) { for t in stride(from: l.lowerBound, to: l.upperBound, by: 3) {
         let v = (0..<3).map { m.vertices[Int(m.indices[t + $0])] }
         guard v.allSatisfy({ $0.nz > 60 }) else { continue }
         let c = v.map { SIMD3(Double($0.x) * m.step, Double($0.y) * m.step, m.base + Double($0.z) * m.step) }, a = c.reduce(c[0]) { simd_min($0, $1) }, b = c.reduce(c[0]) { simd_max($0, $1) }
         for i in Int((a.x / 8).rounded(.down))...Int((b.x / 8).rounded(.down)) { for j in Int((a.y / 8).rounded(.down))...Int((b.y / 8).rounded(.down)) { grid[SIMD2(i, j), default: []].append(faces.count) } }
         faces.append(c)
-    } }
+    } } }
     func top(_ q: SIMD2<Double>, _ z: Double) -> Double? {
         var best: Double?
         for f in grid[SIMD2(Int((q.x / 8).rounded(.down)), Int((q.y / 8).rounded(.down)))] ?? [] {
@@ -68,7 +70,7 @@ nonisolated func look(_ index: BridgeIndex, _ land: Land, _ meets: [SIMD2<Int32>
             last.append((s, up))
             if f.isRoad, s > 0.3, let r = index.on(.roads, at: frame.place(q), toward: -at.d) {
                 let h = index.height(r, at: frame.place(q)) { c in land.at(LocalFrame.x(c.longitude), LocalFrame.y(c.latitude)) ?? low }
-                if p.id == 0xb5c8ac86 || p.id == 0x87f7b602 { print(String(format: "LOOK %08x s %.2f z %.2f drawn %.2f driven %.2f piece %08x height %.2f gap %.2f toLand %.2f end %d length %.2f land %.2f", p.id, s, at.p.z, t, h, file.pieces[r.piece].id, r.height, index.gap(r) { c in land.at(LocalFrame.x(c.longitude), LocalFrame.y(c.latitude)) ?? low }, r.toLand, r.end, r.length, land.at(LocalFrame.x(frame.place(q).longitude), LocalFrame.y(frame.place(q).latitude)) ?? low)) }
+                if swaps.contains(p.id) || swaps.contains(file.pieces[r.piece].id) { print(String(format: "LOOK %08x s %.2f z %.2f drawn %.2f driven %.2f piece %08x height %.2f gap %.2f toLand %.2f end %d length %.2f land %.2f", p.id, s, at.p.z, t, h, file.pieces[r.piece].id, r.height, index.gap(r) { c in land.at(LocalFrame.x(c.longitude), LocalFrame.y(c.latitude)) ?? low }, r.toLand, r.end, r.length, land.at(LocalFrame.x(frame.place(q).longitude), LocalFrame.y(frame.place(q).latitude)) ?? low)) }
                 if abs(h - t) > f.apart, abs(h - t) < 3 { (f.apart, f.apartAt) = (abs(h - t), s) }
             }
         }
@@ -77,7 +79,7 @@ nonisolated func look(_ index: BridgeIndex, _ land: Land, _ meets: [SIMD2<Int32>
 }
 let cells = index.cells.map { ($0.key, Double($0.value.low) - 6, $0.value.pieces.map(Int.init).filter { of[$0] != nil }) }.filter { !$0.2.isEmpty }, lock = NSLock()
 nonisolated(unsafe) var all: [Found] = []
-DispatchQueue.concurrentPerform(iterations: cells.count) { [index, land, meets, cells, of] k in let r = look(index, land, meets, cells[k].0, cells[k].1, cells[k].2.flatMap { of[$0]! }); lock.withLock { all += r } }
+DispatchQueue.concurrentPerform(iterations: cells.count) { [index, land, meets, cells, of, swaps] k in let r = look(index, land, meets, cells[k].0, cells[k].1, cells[k].2.flatMap { of[$0]! }, swaps[cells[k].0] ?? []); lock.withLock { all += r } }
 for (name, l) in [("all short last pieces", all), ("of roads", all.filter(\.isRoad))] {
     print("\(name): \(l.count); they come to the land steeper than 1 in 7: \(l.count { $0.steep > 1 / 7.0 }), 1 in 4: \(l.count { $0.steep > 0.25 }), 1 in 2: \(l.count { $0.steep > 0.5 }); a step of more than 0.15 m within 0.25 m: \(l.count { $0.step > 0.15 })")
 }
