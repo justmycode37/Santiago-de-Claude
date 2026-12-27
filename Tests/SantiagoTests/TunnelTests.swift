@@ -305,11 +305,14 @@ struct TunnelTests {
 
     /// A wall beside the way in ends where that does: where it comes out across another way, the bank on that one's far side is no wall of it. At Luzern's Brünigweg one stood across the foot of the stairs.
     @Test func noWallGoesOnBeyondTheWay() throws {
-        for (lat, lon, long) in [(47.02059, 8.30578, 0.5), (47.18342, 7.69991, 15), (47.00375, 6.96131, 12), (46.47322, 6.84651, 6)] {
+        for (lat, lon, long) in [(47.02059, 8.30578, 0.5), (47.18342, 7.69991, 15), (47.00375, 6.96131, 12)] {
             let f = try #require(Self.whole).file, at = LocalFrame(CLLocationCoordinate2D(latitude: lat, longitude: lon)), front = try #require(f.fronts.min { simd_length(at.metres($0.place)) < simd_length(at.metres($1.place)) })
             let walls = f.wings[front.wings].map { simd_distance(SIMD2($0.from.x, $0.from.y), SIMD2($0.to.x, $0.to.y)) }
             #expect(simd_length(at.metres(front.place)) < 2 && walls.allSatisfy { $0 < long }, "\(lat), \(lon): \(walls)")
         }
+        // (up a road that climbs out it goes on)
+        let f = try #require(Self.whole).file, at = LocalFrame(CLLocationCoordinate2D(latitude: 46.47322, longitude: 6.84651)), front = try #require(f.fronts.min { simd_length(at.metres($0.place)) < simd_length(at.metres($1.place)) })
+        #expect(f.wings[front.wings].contains { simd_distance(SIMD2($0.from.x, $0.from.y), SIMD2($0.to.x, $0.to.y)) > 8 }, "46.47322, 6.84651")
     }
 
     /// Behind a bridge the floor is as high as its deck, which ends at the survey's height of the road, however deep the land lies below it.
