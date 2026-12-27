@@ -475,7 +475,7 @@ private nonisolated struct Cutter {
         if c.hasLid { cover(outer) }
         let low = inner.reduce(inner[0]) { simd_min($0, $1) } - Self.same, high = inner.reduce(inner[0]) { simd_max($0, $1) } + Self.same
         look(low, high)
-        if c.isWay { brinks() }
+        var still: [Int] = []
         func change(_ i: Int) {
             let p = corners[i].at
             guard corners[i].seen != turn else { return }
@@ -485,7 +485,7 @@ private nonisolated struct Cutter {
             let h = c.height(corners[i].height, corner + p * metre)
             guard h != corners[i].height else {
                 // (what lies in a way as it did is as much of that as what was lowered to it. It was the foot of swisstopo's step, a part of a wall, and there the ground's picture is not drawn: a torn pale strip lay across the rails before a mouth)
-                if c.isWay, corners[i].brink != turn, c.height(.infinity, corner + p * metre) - h < LandCut.level { corners[i].light(c.lean(corners[i].lean, corner + p * metre)) }
+                if c.isWay, c.height(.infinity, corner + p * metre) - h < LandCut.level { still.append(i) }
                 return
             }
             (corners[i].height, corners[i].lean, corners[i].wall, corners[i].isChanged, corners[i].isMoved, corners[i].isGround) = (h, c.lean(corners[i].lean, corner + p * metre), 0, true, true, false)
@@ -499,6 +499,9 @@ private nonisolated struct Cutter {
             let (a, b, d) = (corners[Int(t.a)].isMoved, corners[Int(t.b)].isMoved, corners[Int(t.c)].isMoved)
             if a != b || b != d { pieces[Int(j)].isStep = true }
         }
+        guard !still.isEmpty else { return }
+        brinks()
+        for i in still where corners[i].brink != turn { corners[i].light(c.lean(corners[i].lean, corner + corners[i].at * metre)) }
     }
 
     /// Sets the land right before a wall, or right behind it. Two tiles find the same at the edge between them: what lies on that is asked for along it, where both have the same land.
@@ -518,7 +521,6 @@ private nonisolated struct Cutter {
         let low = ring.reduce(ring[0]) { simd_min($0, $1) }, high = ring.reduce(ring[0]) { simd_max($0, $1) }
         look(low, high)
         let now = turn
-        if !isBehind, foot.inside >= 0 { brinks() }
         var some: [Int] = []
         for n in near {
             for i in [Int(pieces[Int(n)].a), Int(pieces[Int(n)].b), Int(pieces[Int(n)].c)] where corners[i].seen != turn {
@@ -529,6 +531,7 @@ private nonisolated struct Cutter {
                 if isIn, along > -Self.same, along < long + Self.same { some.append(i) }
             }
         }
+        if !isBehind, foot.inside >= 0, some.contains(where: { corners[$0].wall > 0 }) { brinks() }
         // (first all are asked for, then all are changed: none is asked for where another has been)
         let new: [(i: Int, height: Double, lean: SIMD2<Double>)] = some.compactMap { i in
             let p = corners[i].at, out = isBehind ? -out : out, more = LandCut.far - simd_dot(p - a, out), along = simd_dot(p - a, way), step = LandCut.far - more + head
@@ -582,7 +585,9 @@ private nonisolated struct Cutter {
     private mutating func brinks() {
         for n in near {
             let t = pieces[Int(n)], (a, b, c) = (corners[Int(t.a)], corners[Int(t.b)], corners[Int(t.c)]), low = min(a.height, b.height, c.height) + 0.5
-            guard max(a.height, b.height, c.height) > low, simd_length_squared(Self.rise([a, b, c])) > 1 else { continue }
+            guard max(a.height, b.height, c.height) > low else { continue }
+            let p = b.at - a.at, q = c.at - a.at, flat = Self.cross(p, q)
+            guard simd_length_squared((b.height - a.height) * q - (c.height - a.height) * p) > flat * flat else { continue }
             for i in [t.a, t.b, t.c] where corners[Int(i)].height > low { corners[Int(i)].brink = turn }
         }
     }

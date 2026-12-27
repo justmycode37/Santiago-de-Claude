@@ -9,7 +9,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   test:
-    strategy: { fail-fast: false, matrix: { what: [brink, fresh, none] } }
+    strategy: { fail-fast: false, matrix: { what: [plunge, bends, ground, beside, bank, brink, fresh] } }
     runs-on: ubuntu-latest
     container: swift:6.2-noble
     timeout-minutes: 20
