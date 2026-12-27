@@ -238,7 +238,7 @@ in each other:
 
 - **On the drawn rails** (`TrackMatch`): the engine's ways are rounded to a metre and are OpenStreetMap's, the drawn rails are the survey's (swisstopo's tiles lie within 0.4 m of `rails.bin`). So a train was 0.3 m beside its rails
   mostly, over a metre on 4 % of the open line, up to 13 m where a line was moved and up to 40 m in tunnels. The whole way of every train, tram, metro and rack railway is laid on the survey's lines, all at once: the nearest ones
-  that lead on into each other (a look every 20 m, for trams 10). To go over to another track without points costs as much as 150 m beside it, in tunnels far more, so a way that wanders between two tracks stays on one. Where a corner
+  that lead on into each other (a look every 20 m, for trams 10). To go over to another track without points costs as much as 300 m beside it, in tunnels far more, so a way that wanders between two tracks stays on one. Where a corner
   is cut off or an older line shown, the survey's goes on if it is as long. On no track (abroad, a newer line) the engine's way stays with all of its points and comes over softly within 60 m or more. Each place is as far along as before,
   so times and speeds stay. Heights, the followed journey's line and what a vehicle waits for go by the same line. Each way is laid once for all that go along it (`TrackNet.Matched`), away from the main thread: 0.2 ms in the median, 11 ms
   for 90 km on a Mac, kept while it is used and gone with the survey. The marks where trams halt are moved onto the rails too (`VehicleBodies`).

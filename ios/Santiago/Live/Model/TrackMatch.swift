@@ -9,7 +9,7 @@ nonisolated extension TrackNet {
     /// Metres from one look to the next, and how far beside the way its track may lie: in a tunnel, where no aerial picture shows it, two maps are tens of metres apart.
     private static let look = (rail: 20.0, tram: 10.0), beside = 9.0, besideUnder = 45.0
     /// What it costs, at each look, to be on no track, and once to go over to one that does not lead on from the last.
-    private static let none = 5.0, leap = 60.0, leapUnder = 250.0
+    private static let none = 5.0, leap = 120.0, leapUnder = 250.0
     /// Metres of a way over which it comes from one line over to another that does not lead on from it; and how far from it at most the lines go that it is led over where it is on none itself.
     private static let soft = 60.0, astray = 60.0
 
@@ -129,7 +129,7 @@ nonisolated extension TrackNet {
                         (best.at, best.left, best.cost, best.from, best.via) = (own, l.length - own, s.cost + cost + o.cost + 0.05, Int32(j), o.via)
                     }
                 }
-                if let j = cheapest, case let sum = states[j].cost + cost + (isUnder ? Self.leapUnder : Self.leap) * (states[j].on == nil ? 0.5 : 1), sum < best.cost {
+                if let j = cheapest, case let sum = states[j].cost + cost + (isUnder ? Self.leapUnder : Self.leap), sum < best.cost {
                     (best.at, best.left, best.cost, best.from, best.via) = (own, l.length - own, sum, Int32(j), nil)
                 }
                 states.append(best)
