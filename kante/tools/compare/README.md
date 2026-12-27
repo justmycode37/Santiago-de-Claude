@@ -23,7 +23,7 @@ kante/engine/target/release/kante build --data /tmp/data-b --force
 cd kante/engine && cargo build --release -p kante-link --bin compare
 target/release/compare sample /tmp/data-b 24000 7 > /tmp/samples.json
 # ask both
-python3 ../tools/compare/compare.py --a http://127.0.0.1:8091 --b http://127.0.0.1:8092 \
+python3 ../tools/compare/compare.py diff --a http://127.0.0.1:8091 --b http://127.0.0.1:8092 \
   --samples /tmp/samples.json --data-a /tmp/data-a --data-b /tmp/data-b --bin target/release/compare --out /tmp/cmp
 # A's own search code on B's graph, for the lost stops (--main-probe): built in A's worktree
 cp kante/tools/compare/main-probe.rs /tmp/kante-main/kante/engine/crates/walk/examples/probe.rs
@@ -53,7 +53,7 @@ What it checks (`summary.json`):
 
 ## Auditing one engine
 
-`audit.py` asks one engine (no reference) on a fresh sample and counts the answers that break what must always hold:
+`compare.py audit` asks one engine (no reference) on a fresh sample and counts the answers that break what must always hold:
 a guessed end labelled step-free; in the step-free and wheelchair profiles a guessed end without its alert; a
 straight line onto the network through a building (`compare through`) not marked a guess; legs out of order, a
 journey's times not its legs', an arrive-by journey after its deadline; a reach stop over its limit or lost with more
@@ -61,7 +61,7 @@ time; and any error or timeout (not the answer that no stop is within walking di
 it counts on its own). Plans are asked departing and arriving by, with their earlier and later pages.
 
 ```bash
-python3 kante/tools/compare/audit.py --engine http://127.0.0.1:8092 --data /tmp/data-b --bin target/release/compare \
+python3 kante/tools/compare/compare.py audit --engine http://127.0.0.1:8092 --data /tmp/data-b --bin target/release/compare \
   --seed 1 [--points 5000 --trips 1000] [--out /tmp/audit-1]
 ```
 
@@ -70,7 +70,7 @@ if any count is not zero.
 
 ## Does it find the fastest journey?
 
-`fastest.py` asks one engine random trips across the country and checks each answer two ways: against SBB's planner
+`compare.py fastest` asks one engine random trips across the country and checks each answer two ways: against SBB's planner
 (transport.opendata.ch; about a thousand questions a day), and against the engine itself — leaving later can never get
 you there earlier, so a question asked a few hours later that finds an earlier arrival shows a journey the first
 answer missed.
@@ -78,15 +78,15 @@ answer missed.
 ```bash
 # 400 trips between stations of the feed (any two, one of them a large station, or two within 60 km), on a weekday,
 # a Saturday and a Sunday; --points asks from and to a point 50–600 m beside each station, as the app does
-python3 kante/tools/compare/fastest.py sample --gtfs kante/data/raw/gtfs/gtfs.zip --engine http://127.0.0.1:8092 \
+python3 kante/tools/compare/compare.py fastest sample --gtfs kante/data/raw/gtfs/gtfs.zip --engine http://127.0.0.1:8092 \
   --trips 400 --out /tmp/trips.json [--points]
 # the same trips on another build, or with other routing options (SBB's answers are kept)
-python3 kante/tools/compare/fastest.py rerun --in /tmp/trips.json --engine http://127.0.0.1:8091 --out /tmp/trips-a.json \
+python3 kante/tools/compare/compare.py fastest rerun --in /tmp/trips.json --engine http://127.0.0.1:8091 --out /tmp/trips-a.json \
   [--set maxWalkMin=40]
 # every trip where SBB arrives more than five minutes earlier, with both journeys
-python3 kante/tools/compare/fastest.py report --in /tmp/trips.json --legs
+python3 kante/tools/compare/compare.py fastest report --in /tmp/trips.json --legs
 # the engine against itself (exits 1 if a later question finds an earlier arrival)
-python3 kante/tools/compare/fastest.py later --in /tmp/trips.json --engine http://127.0.0.1:8092
+python3 kante/tools/compare/compare.py fastest later --in /tmp/trips.json --engine http://127.0.0.1:8092
 ```
 
 Not every trip SBB wins is a journey the engine should have found. SBB lets you change in the timetable's minimum
@@ -100,7 +100,7 @@ whatever it saved (the first bus at five instead of home at midnight).
 
 ## Same answers
 
-`same.py` asks two engines (two builds on the same data) every request of a fixed set and reports every answer that
+`compare.py same` asks two engines (two builds on the same data) every request of a fixed set and reports every answer that
 differs, exactly, with each method's latency: for a change that must not change any answer (how the engine stores its
 data). `same-requests.jsonl` is the set for the data built in December 2026 (timetable to 12 December), all on
 Thursday 10 December 2026 with every time explicit: Search (373: the search-eval suites), Reverse (300), Plan (396:
@@ -112,13 +112,13 @@ asks SBB's formation service (a key, and only for today and the next days).
 ```bash
 # the set (only for new data): samples, then the requests that need ids from answers made from one engine's answers
 kante/engine/target/release/compare sample <data dir> 1500 7 > /tmp/samples.json
-uv run --with protobuf python -I kante/tools/compare/same_requests.py --samples /tmp/samples.json \
+uv run --with protobuf python -I kante/tools/compare/compare.py requests --samples /tmp/samples.json \
   --engine http://127.0.0.1:8211 --seed 1 --out kante/tools/compare/same-requests.jsonl
 # A against B: diffs.jsonl (both answers and every path that differs), summary.json; exits 1 on any difference
-uv run --with protobuf python -I kante/tools/compare/same.py --a http://127.0.0.1:8211 --b http://127.0.0.1:8212 \
+uv run --with protobuf python -I kante/tools/compare/compare.py same --a http://127.0.0.1:8211 --b http://127.0.0.1:8212 \
   --requests kante/tools/compare/same-requests.jsonl --out /tmp/same [--repeat 3] [--only Plan,GetTrip] [--ignore-build]
 # one engine's latency
-uv run --with protobuf python -I kante/tools/compare/same.py --a http://127.0.0.1:8211 \
+uv run --with protobuf python -I kante/tools/compare/compare.py same --a http://127.0.0.1:8211 \
   --requests kante/tools/compare/same-requests.jsonl --out /tmp/lat --only-latency --repeat 3
 ```
 

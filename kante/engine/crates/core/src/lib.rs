@@ -1,29 +1,75 @@
 //! Shared data model for the Kante engine.
-//!
-//! Every other crate depends on this one and only on this one for cross-crate
-//! types. Importers (`kante-gtfs`, `kante-osm`) *produce* these structures,
-//! `kante-link` joins them, and the query-time crates (`kante-raptor`,
-//! `kante-walk`, `kante-search`, the server) *consume* them.
 
-pub mod dsu;
-pub mod flat;
 pub mod geo;
-pub mod hours;
-pub mod io;
 pub mod live;
-pub mod mem;
-pub mod pool;
-pub mod slope;
-pub mod swiss;
-pub mod text;
-pub mod time;
+pub mod store;
 pub mod timetable;
+pub mod util;
 pub mod walk;
+
+pub use store::{flat, io, mem};
+pub use util::{dsu, hours, pool, swiss, text, time};
+pub use walk::slope;
 
 pub use dsu::Dsu;
 pub use geo::{BBox, LatLon, LocalFrame};
 pub use hours::{parse_closing_condition, parse_opening_hours, Hours, WalkTime};
 pub use live::{DelayBounds, DelayIndex, DerivedSlot, ExtraCall, ExtraTrip, LiveView, TripLive, NO_LIVE, OBSERVED_ARR, OBSERVED_DEP, SOURCE_GTFS_RT, SOURCE_SIRI_ET};
-pub use timetable::*;
 pub use slope::*;
+pub use timetable::*;
 pub use walk::*;
+
+/// Defines a borrowed OSM tag struct and `collect(iter)` matcher without duplicating field names.
+#[macro_export]
+macro_rules! osm_tags {
+    (
+        $(#[$meta:meta])*
+        pub struct $name:ident<'a> {
+            $( $field:ident : $($key:literal)|+ ),+ $(,)?
+        }
+    ) => {
+        $(#[$meta])*
+        #[derive(Default, Clone, Copy, Debug)]
+        pub struct $name<'a> {
+            $( pub $field: &'a str, )+
+        }
+        impl<'a> $name<'a> {
+            pub fn collect(it: impl Iterator<Item = (&'a str, &'a str)>) -> $name<'a> {
+                let mut t = $name::default();
+                for (k, v) in it {
+                    match k {
+                        $( $($key)|+ => t.$field = v, )+
+                        _ => {}
+                    }
+                }
+                t
+            }
+        }
+    };
+    (
+        $(#[$meta:meta])*
+        pub struct $name:ident<'a> with count {
+            $( $field:ident : $($key:literal)|+ ),+ $(,)?
+        }
+    ) => {
+        $(#[$meta])*
+        #[derive(Default, Clone, Copy, Debug)]
+        pub struct $name<'a> {
+            $( pub $field: &'a str, )+
+            pub n: u16,
+        }
+        impl<'a> $name<'a> {
+            pub fn collect(it: impl Iterator<Item = (&'a str, &'a str)>) -> $name<'a> {
+                let mut t = $name::default();
+                for (k, v) in it {
+                    t.n = t.n.saturating_add(1);
+                    match k {
+                        $( $($key)|+ => t.$field = v, )+
+                        _ => {}
+                    }
+                }
+                t
+            }
+        }
+    };
+}

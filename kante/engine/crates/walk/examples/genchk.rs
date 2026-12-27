@@ -8,11 +8,8 @@ fn main() -> anyhow::Result<()> {
     let a: Vec<String> = std::env::args().collect();
     let data = std::path::Path::new(&a[1]);
     let mut g: WalkGraph = io::load(&data.join("built/walkgraph.bin"), WALKGRAPH_SCHEMA)?;
-    if let Ok(x) = io::load::<WalkAttrs>(&data.join("built/walkattr.bin"), WALKATTR_SCHEMA) {
-        g.attrs = x;
-    }
-    let r = WalkRouter::new(Arc::new(g));
-    let p = |i: usize| LatLon::from_deg(a[i].parse().unwrap(), a[i + 1].parse().unwrap());
+    if let Ok(x) = io::load::<WalkAttrs>(&data.join("built/walkattr.bin"), WALKATTR_SCHEMA) { g.attrs = x; }
+    let (r, p) = (WalkRouter::new(Arc::new(g)), |i: usize| LatLon::from_deg(a[i].parse().unwrap(), a[i + 1].parse().unwrap()));
     let prof = match a.get(6).map(|s| s.as_str()) {
         Some("wc") => WalkProfile::step_free(1.3),
         Some("sf") => WalkProfile { stairs: StairsPref::Never, escalators: false, ..WalkProfile::normal(1.3) },

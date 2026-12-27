@@ -9,8 +9,8 @@ lives in `~/kante-host`.
 | `kante-engine.service` | The engine, on `127.0.0.1:8080` only |
 | `kante-tunnel.service` | `cloudflared`, which gives the engine a public HTTPS address without opening a port |
 | `kante-deploy.timer` | Every two minutes, runs `deploy.sh` |
-| `kante-due-archive.service` | Not enabled by `install.sh`: `systemctl --user enable --now kante-due-archive.service`. Keeps what the engine's `Due` says at the bus and tram stops of six city centres, every minute, in `~/kante-host/due-archive` (28 days), for `livemap/measure/due_compare.py`. Needs `python3-protobuf` (Debian's 3.21 will do): while it is enabled without it, every deploy logs an error that says so and exits 3. `deploy.sh` restarts it when its code changes |
-| `kante-data.timer` | Daily at 02:30 Swiss time, runs `refresh-data.sh`: new timetable (Mondays, Thursdays and when a timetable year starts; every night in the 30 days before one starts, until the engine has the next year joined), learned travel times (Mondays), the terrain model (once, and a release with it when the running one has no slopes; one the build cannot read is removed and fetched again after a week) |
+| `kante-due-archive.service` | Not enabled by `deploy.sh --install`: `systemctl --user enable --now kante-due-archive.service`. Keeps what the engine's `Due` says at the bus and tram stops of six city centres, every minute, in `~/kante-host/due-archive` (28 days), for `livemap/measure/ist_daten_hops.py compare`. Needs `python3-protobuf` (Debian's 3.21 will do): while it is enabled without it, every deploy logs an error that says so and exits 3. `deploy.sh` restarts it when its code changes |
+| `kante-data.timer` | Daily at 02:30 Swiss time, runs `deploy.sh --refresh-data`: new timetable (Mondays, Thursdays and when a timetable year starts; every night in the 30 days before one starts, until the engine has the next year joined), learned travel times (Mondays), the terrain model (once, and a release with it when the running one has no slopes; one the build cannot read is removed and fetched again after a week) |
 
 ## The running instance
 
@@ -31,10 +31,10 @@ sudo -iu kante
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
 export XDG_RUNTIME_DIR=/run/user/$(id -u)  # needed for `systemctl --user` after `sudo -iu`
 git clone https://github.com/justmycode37/Santiago-de-Claude ~/kante-host/repo
-~/kante-host/repo/deploy/install.sh
+~/kante-host/repo/deploy/deploy.sh --install
 ```
 
-`install.sh` downloads `cloudflared` and the data (about 900 MB), builds the first release and starts the
+`deploy.sh --install` downloads `cloudflared` and the data (about 900 MB), builds the first release and starts the
 services. `kante-data` names swisstopo's terrain model the first night and builds a release with it (the build reads the
 tiles the walks need, in ranges, and keeps their heights: some 400 MB); until then walks are timed as if flat. For live data, put the opentransportdata.swiss key in `~/kante-host/secrets/otd.json` as
 `{"siri-et": "…"}` (mode 600) before running it, or add it later and restart `kante-engine`.
@@ -53,7 +53,7 @@ release's it does nothing. Otherwise it:
 5. checks that the engine answers, has a timetable and can search. If not, it goes back to the release
    before.
 
-The scripts ask the running engine with its own `kante probe` (`engine.sh`), or, for a release from before the
+The scripts ask the running engine with its own `kante probe` (`deploy.sh`), or, for a release from before the
 protobuf API (one gone back to), by its old JSON API.
 
 ### Features
@@ -64,11 +64,11 @@ not list ([docs/external-services.md](../docs/external-services.md)): OSRM witho
 its inputs (the maps of the countries around, a directory, Wikidata's pictures) would bring that service back
 without a word, so before switching `deploy.sh` loads the new release's data as the engine would (`kante features`,
 for a minute or two the memory of a second engine) and compares its features with the running engine's. One that
-lacks any is not switched to: the deploy fails (status 1: the commit is not tried again, `refresh-data.sh` tries
+lacks any is not switched to: the deploy fails (status 1: the commit is not tried again, `deploy.sh --refresh-data` tries
 again with its next release), the log
-says `ERROR: … lacks features the running engine lists: …`, and `status.sh` shows it until a release keeps them all
+says `ERROR: … lacks features the running engine lists: …`, and `deploy.sh --status` shows it until a release keeps them all
 (`~/kante-host/state/lost-features`). Three exceptions: losing `search-pictures` alone is only a warning (the release
-is switched to; the log and `status.sh` say so): the engine lists it only when every Wikidata item its map names is
+is switched to; the log and `deploy.sh --status` say so): the engine lists it only when every Wikidata item its map names is
 cached, so a Wikidata outage, or a refusal without `KANTE_WIKIDATA_UA`, while a new map's few new items are fetched
 would otherwise hold up every timetable release, and the app asks Wikidata for the pictures meanwhile; when the
 running engine's timetable ends tomorrow or before, the release is switched to all the same (with the error: trips
@@ -77,7 +77,7 @@ command line of a `deploy.sh --force`).
 
 The maps of the countries around are cut with the release's own binary. Where they cannot be cut at all (no binary,
 no timetable), `fetch-data.sh` fails on the host (`KANTE_REQUIRE_BORDER=1`, set by `deploy.sh` and
-`refresh-data.sh`) instead of warning as it does on a development machine, and the build stops. `bash
+`deploy.sh --refresh-data`) instead of warning as it does on a development machine, and the build stops. `bash
 deploy/test_deploy.sh` checks both guards, and the recovery of a deploy that was killed (below), without a host.
 
 A commit is tried once. If its build fails, the running engine stays as it is and the next commit is
@@ -92,7 +92,7 @@ their size) while no engine runs from it, and unpacked when a deploy goes back t
 
 ## The public address
 
-`tunnel.sh` picks one of three ways:
+`deploy.sh --tunnel` picks one of three ways:
 
 | If this exists | Tunnel | Address |
 |---|---|---|
@@ -125,10 +125,13 @@ systemctl --user restart kante-tunnel
 Run these as the service user, with `XDG_RUNTIME_DIR` set as above.
 
 ```sh
-~/kante-host/repo/deploy/status.sh                 # release, engine, live data, public address
+~/kante-host/repo/deploy/deploy.sh --status        # release, engine, live data, public address
 ~/kante-host/repo/deploy/deploy.sh --force         # build and switch now
 xz -d ~/kante-host/releases/<older>/data/built/*.xz; ln -sfn ~/kante-host/releases/<older> ~/kante-host/current && systemctl --user restart kante-engine   # go back
 ```
+
+Going back to an engine from before via stops (PR #311) makes share links made through a via unreadable: the older
+engine's share reader refuses their `via` fields. Links made without a via keep working.
 
 The logs are in the system journal, so read them from an account with `sudo`:
 
@@ -137,9 +140,9 @@ sudo journalctl _SYSTEMD_USER_UNIT=kante-deploy.service -n 50    # what the last
 sudo journalctl _SYSTEMD_USER_UNIT=kante-engine.service -f       # engine log
 ```
 
-`deploy.sh` and `status.sh` are used straight from the checkout, so they follow `main`. So do the unit files:
+`deploy.sh` is used straight from the checkout, so it follows `main`. So do the unit files:
 `deploy.sh` copies a changed one to `~/.config/systemd/user/` and reloads systemd (a new time limit also holds for a
-run in progress). A running tunnel does not: after changing `tunnel.sh`, restart `kante-tunnel`.
+run in progress). A running tunnel does not: after changing tunnel settings in `deploy.sh`, restart `kante-tunnel`.
 
 To watch another branch or use another port, put `KANTE_BRANCH=…` or `KANTE_PORT=…` in
 `~/kante-host/config.env`.
@@ -150,7 +153,7 @@ The downloaded data is not refreshed by itself. To refresh it, run
 
 ## Keeping the data fresh
 
-`refresh-data.sh` (daily, `kante-data.timer`):
+`deploy.sh --refresh-data` (daily, `kante-data.timer`):
 
 - **Timetable.** The national timetable is fetched again on Mondays and Thursdays, when it is updated, and a
   new release is built from it with `deploy.sh --force`. A timetable year ends on the second Sunday of
@@ -158,7 +161,7 @@ The downloaded data is not refreshed by itself. To refresh it, run
   itself, so the engine keeps knowing trips after that day. The 02:30 run on that Sunday does the switch,
   before the first trains. In the 30 days before the change, the next year's timetable is joined to this one
   (`kante/scripts/merge-gtfs.py`), so a trip after the change can already be planned; the engine then holds
-  both years' trips (about 40% more). `refresh-data.sh` compares the timetable of the *running* release with the one in
+  both years' trips (about 40% more). `deploy.sh --refresh-data` compares the timetable of the *running* release with the one in
   force, so a failed download or build is tried again the next night, and a release is only kept when its
   timetable is valid today (`deploy.sh` checks `validTo`).
 - **Wikidata's photos and logos** for the engine's search (`raw/wikidata/pictures.tsv`): on Mondays, for up to 30
@@ -178,7 +181,7 @@ The downloaded data is not refreshed by itself. To refresh it, run
 - A service that runs code of the checkout names those paths in its unit (`X-Kante-Runs=`). `deploy.sh` restarts it
   when they are not what it was last started with (`~/kante-host/state/runs/`), on every run, so a checkout made by
   an older `deploy.sh` is caught up with two minutes later. A Python module it needs (`X-Kante-Python=`) that the
-  host has not got is an error in every deploy's log, and exit status 3 (`refresh-data.sh` takes it as a release
+  host has not got is an error in every deploy's log, and exit status 3 (`deploy.sh --refresh-data` takes it as a release
   that is live).
 
 ## Live data keys

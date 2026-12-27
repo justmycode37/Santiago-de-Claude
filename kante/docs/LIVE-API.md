@@ -20,6 +20,18 @@ where there is no live data. `live_info` says which, so a page never shows an es
 the commit the engine was built from (absent for a build that was not given `KANTE_COMMIT`), `release` the folder its
 executable is in (for a deployed engine, the release; the same commit can be built into several).
 
+With `via` listed, `Plan` takes `via`: up to three stations (`st:…`) every journey goes through, in order, each with
+the least time spent there (`stay_s`, from getting off until the change to the next vehicle starts, or the walk to
+the destination; 0: it may stay seated through it). A start a walk away from the station goes through it on foot,
+and its stay follows the walk; so does a change that walks to it. More of them, more than 12 h of stays together, an id that is not a station's, an
+unknown station or one at either end of the journey is INVALID_ARGUMENT. Such a journey's changes stay where the
+router has them (no other change stops), and there is no `walk_only`. With `via_place` listed, a via may be any place
+(`Via.place`, a `PlaceRef` like `to`; `station` is then ignored): the journey walks to it from a stop near it (or
+from the origin) and on from it to a stop (or the destination), as `WALK_KIND_TO_VIA`/`WALK_KIND_FROM_VIA` walks
+whose ends are the place itself (no quay); its stay is the gap between them. A place within 10 m of an end, or one
+that resolves to nothing, is INVALID_ARGUMENT. `SharedJourney.via`/`via_stay_s` keep the place a shared journey was
+planned through (any place with a position).
+
 ## Where the data comes from
 
 | Feed | Polled | What it adds |
@@ -30,6 +42,9 @@ executable is in (for a deployed engine, the release; the same commit can be bui
 The two are merged stop by stop, never trip against trip: SIRI-ET's measured times and platform changes
 always stay; GTFS-RT only replaces SIRI-ET's *forecasts* for stops not yet reached, and only when it
 updated that trip later than SIRI-ET did. Trips that only one feed knows come from that feed.
+While SIRI-ET's data is more than 5 minutes old and GTFS-RT's is not, GTFS-RT's trips win without that
+comparison: their forecasts, cancellations and skipped stops replace SIRI-ET's, whose measured times and
+platform changes still stay.
 
 Measured on 21 Nov 2026 (`archive/livemap/measure/compare_feeds.py`, `forecast_compare.py`): the Swiss GTFS-RT
 carries no update time per trip (0 of 12,642), so in practice it **only fills in trips SIRI-ET lacks**.
@@ -53,6 +68,9 @@ journey changing onto a tram that had left before the first one arrived). The ma
 | a time that covers a hop planned to take a minute or more in under 10 s, or in negative time (several shorter hops in a row that add up to a minute count as one) | a frozen clock or forecast: sixteen stops of a VBZ bus "passed" at the same second, four ASm stations a second apart |
 | more than 3 h late or 30 min early against the timetable | stale journeys and forecasts a day off |
 
+A trip that loses every time it reported this way has no live data (it would show as on time), unless the feed also
+cancels it, skips a stop or moves it to another platform the timetable knows.
+
 Then every trip's times run forward, arrival and departure at each stop in turn: a guessed time (carried on
 from an earlier report) is never later than the next time the feed reports, and no time is before the one
 before it. Extra journeys (not in the timetable) keep the same order, and take their aimed time where the feed's
@@ -72,11 +90,15 @@ Keys: `data/secrets/otd.json` as `{"siri-et": "…", "gtfs-rt": "…"}` (or `KAN
 `KANTE_OTD_GTFS_RT_KEY`). Either one may be missing; the engine then runs with the other or on the
 timetable alone.
 
-When a feed fails: after a passing error (network, server, a broken document) it is asked again within
+When a feed fails: an answer that is no feed (empty, an error page, a document without the feed's timestamp, a SIRI reply that reports an error) counts as
+an error and changes nothing but the feed's `error`. After a passing error it is asked again within
 two minutes, so the data is fresh again soon after the feed is back; a rejected key or a quota limit waits
-longer (up to 15 minutes, or what the feed asks for). Its last data stays in use, marked `stale` after
-5 minutes; after 30 minutes without an answer it is dropped and the engine runs on the timetable (and the
-other feed) until the feed answers again. `GetMeta` then says so: `realtime.source` names only feeds whose
+longer (up to 15 minutes, or what the feed asks for). Its last data stays in use, marked `stale` once it is
+5 minutes old; at 30 minutes it is dropped and the engine runs on the timetable (and the
+other feed) until the feed has new data. How old it is counts from the last good answer (`polled_at`) or from the feed's
+own timestamp (`updated_at`), whichever is older: a feed that keeps answering with the same old document goes stale too,
+and one stamped in the future is as old as its answer. A file played back (`KANTE_RT_FILE`, `KANTE_RT_GTFS_FILE`)
+counts from when it was read and is not dropped. `GetMeta` then says so: `realtime.source` names only feeds whose
 data is in use (UNSPECIFIED when none), `realtime.error` and the feed's `error` say it was dropped, and with no feed
 in use `realtime.updated_at` is absent and `Departures` answers `realtime: false`.
 
@@ -97,7 +119,7 @@ live_info {
 
 | Field | Meaning |
 |---|---|
-| `state` | `OBSERVED`: a time was measured at a stop of this trip. `PREDICTED`: forecasts only. `TIMETABLE`: no live data. `STALE`: no feed that contributed to this trip has been fetched in the last 5 minutes (judged by the clock, also when `t` asks about another moment) |
+| `state` | `OBSERVED`: a time was measured at a stop of this trip. `PREDICTED`: forecasts only. `TIMETABLE`: no live data. `STALE`: no feed that contributed to this trip has data from the last 5 minutes (when it was fetched or its own timestamp, whichever is older; judged by the clock, also when `t` asks about another moment) |
 | `source` | `SIRI_ET`, `GTFS_RT` or `SIRI_ET_AND_GTFS_RT` (forecasts from GTFS-RT on top of SIRI-ET); UNSPECIFIED for `TIMETABLE` |
 | `observed_seq` / `observed_kind` | the last stop with a measured time, and whether it was the arrival (`ARR`), the departure (`DEP`) or both there. An arrival does not mean the vehicle has left |
 | `updated_at` / `age_s` | when the source last updated this trip, and how long ago |
@@ -185,7 +207,7 @@ distances from the start at the same instant, only while the measured run is sti
 These metres measure the contribution from timing. Each pair uses the sampled route's length and vehicle category.
 The archive has no intermediate GPS fixes, platform stopping marks or signal waits to check either trajectory
 against. The later rows also contain proportionally more long hops.
-[Replay by age and mode](../tools/accuracy/position_error.py).
+[Replay by age and mode](../tools/accuracy/forecast_error.py).
 
 For stops further ahead, on 29 Nov six sets of live Bern-area trip answers were compared with later measured
 arrivals. Take the first prediction within ten minutes of a call, only if a later answer names that very arrival as
@@ -204,7 +226,7 @@ To replay the timing benchmark from its reduced daily files:
 
 ```sh
 python -I livemap/measure/ist_daten_hops.py --cached-only --days 15 --end 2026-11-20 --cache DIR --out OUT
-python -I kante/tools/accuracy/position_error.py DIR OUT/profile_hop.csv.gz 2026-11-19 2026-11-20
+python -I kante/tools/accuracy/forecast_error.py --position DIR OUT/profile_hop.csv.gz 2026-11-19 2026-11-20
 python -I livemap/measure/ist_daten_hops.py --cached-only --calendar-holdout --days 10 --end 2026-11-15 --cache DIR --out WEEKEND
 ```
 
@@ -212,7 +234,7 @@ python -I livemap/measure/ist_daten_hops.py --cached-only --calendar-holdout --d
 
 Published times are whole minutes, so a short hop is often given no time at all (leaving one stop and reaching the
 next in the same minute), and a stop no time to stand. The times positions are worked out from (`dep`, `arr`, and the
-`AT`/`BETWEEN` they decide; `crates/server/src/motion.rs`) are made something a vehicle does:
+`AT`/`BETWEEN` they decide; `kante/engine/crates/server/src/live.rs`) are made something a vehicle does:
 
 - every hop has at least the time to be driven no faster than its kind of vehicle runs (trams 70 km/h, buses 80,
   regional trains 160, long-distance 200, metros 80, rack railways 72, funiculars and cableways 43, boats 54), taken
@@ -262,8 +284,8 @@ does: past `arr` the vehicle stands at `next_seq`, from `onward.dep` it drives t
 jumped to (`src/live.ts`, `showVehicle`): at up to twice the vehicle's pace to catch up, slowing down to let it come;
 only a gap of more than a minute of travel ahead is jumped. A vehicle shown never goes back along its way: an answer
 that has it further back (a delay, or an answer worked out a moment before the last) is waited for where it is.
-`tools/vehicle_replay.mts` replays this engine's answers as the page gets them (every 15 s, a little late, for a view
-panned now and then) through the page's layout (`src/live-layout.ts`) at 60 frames a second and counts drawn vehicles
+`tools/cli-checks.mts vehicle-replay` replays this engine's answers as the page gets them (every 15 s, a little late, for a view
+panned now and then) through the page's layout (`src/live.ts`) at 60 frames a second and counts drawn vehicles
 going backwards, sideways off their way, or leaping more than 3 m in a frame.
 
 A vehicle is found in the box when the way of its hop passes through it, not only the straight line between its
@@ -393,7 +415,7 @@ be missing). The AR camera never calls a vehicle "yours" on an incomplete board.
 `profiled`: after a measured stop, `arr`/`dep` (and `eta_s`, `state`) come from the learned hop and dwell
 profiles, as `position` does on `GetTrip`, not from the forecast; the window applies to those final times.
 `aimed_arr`/`aimed_dep`: as timetabled; `forecast_arr`/`forecast_dep` (only where `profiled`): the forecast's own
-times before the profiles, so the two can be compared later (`livemap/measure/due_archive.py`, `due_compare.py`).
+times before the profiles, so the two can be compared later (`livemap/measure/ist_daten_hops.py archive`, `ist_daten_hops.py compare`).
 `pickup`: riders may board here (false where the timetable allows only setting down, or the stop is skipped
 today). `serves_to` (with `to`): whether the run calls at that station after this stop, not skipped today, and
 lets riders off there; an express and a local with the same display differ here. `complete` is about runs that

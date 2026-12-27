@@ -63,7 +63,7 @@ and post boxes without a name are not in the index.
 ## Addresses, postcodes and named places
 
 Besides OpenStreetMap, the index reads three optional swisstopo inputs in `data/raw` (`scripts/fetch-data.sh`
-fetches them; `engine/crates/search/src/official.rs` reads them). The build works without any of them.
+fetches them; `kante/engine/crates/search/src/sources.rs` reads them). The build works without any of them.
 
 | Input | File | Gives | GetMeta feature |
 |---|---|---|---|
@@ -186,7 +186,7 @@ allows a client 10 requests a minute unless its User-Agent names a contact, so t
 requests (about 50 minutes for all of them), or 1 s with `KANTE_WIKIDATA_UA` set to a User-Agent with a contact. A
 deploy fetches the items not fetched yet for up to 10 minutes before each build (`deploy/deploy.sh`: all of them the
 first time, after that those of places new in the map), the Monday refresh those and the ones a month old for up to
-30 (`deploy/refresh-data.sh`), each going on where the last stopped, and a change to the file rebuilds the index. An
+30 (`deploy/deploy.sh --refresh-data`), each going on where the last stopped, and a change to the file rebuilds the index. An
 id that is none (`Q0`, a leading zero) is not wanted: Wikidata refuses a whole request of 50 that names one, which
 once stopped every run at the same batch and left 128 items never fetched.
 Without it the index is built as before, with OpenStreetMap's photos only.

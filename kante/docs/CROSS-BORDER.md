@@ -25,7 +25,7 @@ there is "absent" to the build manifest; adding or refreshing one rebuilds what 
 
 ## The cut
 
-`kante clip` (`server/src/clip.rs`, `kante_osm::clip`) reads one Geofabrik region and writes the part a walk can
+`kante clip` (`kante/engine/crates/osm/src/lib.rs`, `kante_osm::clip`) reads one Geofabrik region and writes the part a walk can
 use: round each stop of the timetable a disc, and in it:
 
 - every way a walk, a platform, a door or a vehicle's line uses (highways, railways, platforms, indoor ways,
@@ -54,7 +54,7 @@ than 30 days is kept): download (4.7 GB for all, one at a time), cut by the `kan
 `PATH`, else `engine/target/release/kante`), keep only the cut (375 MB for all, the largest Rhône-Alpes at 88 MB).
 `--border` does only that. A region that cannot be fetched or cut keeps the cut there is. On the host, `deploy.sh`
 runs it before each build with the release's own binary (so a new host or a release from before these inputs
-fetches them), and `refresh-data.sh` with the running one. There, with `KANTE_REQUIRE_BORDER=1`, a cut that cannot be
+fetches them), and `deploy.sh --refresh-data` with the running one. There, with `KANTE_REQUIRE_BORDER=1`, a cut that cannot be
 made at all (no binary, no timetable) is an error that stops the build, not the warning it is on a development
 machine; and `deploy.sh` does not switch to a release that would not list `walks-abroad` while the running engine
 does ([deploy/README.md](../../deploy/README.md#features)).

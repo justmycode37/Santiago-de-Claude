@@ -10,14 +10,14 @@ which part of it is worth building. Results: [RESULTS.md](RESULTS.md).
    `underground`, `roof` (OpenStreetMap's `shelter=yes` / `covered=yes` on the stop or platform, a covered way, an
    `amenity=shelter` within 15 m, inside a roof, station or shelter outline) or `open`; and the walk to the nearest
    indoor way or waiting room within 4 minutes.
-2. **The journeys there are** (`plan_sample.py`): 3 000 door-to-door trips between addresses of the official building
+2. **The journeys there are** (`compare.py outside sample`): 3 000 door-to-door trips between addresses of the official building
    register (60 % within one of eight cities, 25 % between a city and its suburbs, 15 % between cities), on eight
    weekdays of November and December 2026 between 06:30 and 20:30. Each is asked of a Kante engine five ways (its
    default answer and next page, walks to the first and from the last stop cut to 8 and 5 minutes, two minutes more
    at every change, both), and every distinct journey is kept.
-3. **What happened** (`istdaten.py`): the open Ist-Daten of the same days, every vehicle's measured arrival and
+3. **What happened** (`compare.py outside istdaten`): the open Ist-Daten of the same days, every vehicle's measured arrival and
    departure at every stop.
-4. **The comparison** (`analyse.py`): per trip, the fastest journey against the one a "less time outside" mode would
+4. **The comparison** (`compare.py outside analyse`): per trip, the fastest journey against the one a "less time outside" mode would
    pick, by the timetable and replayed against the measured times (missed connections planned again with the
    engine, as the app would), with and without live departure times.
 
@@ -31,10 +31,10 @@ cd kante/engine && cargo build --release -p kante-server -p kante-link --bin kan
 target/release/kante build --data DATA && target/release/kante serve --data DATA --port 18093 --app none &
 target/release/shelter DATA > STUDY/shelter.csv
 cd ../tools/outside
-python3 -I istdaten.py STUDY/istdaten 2026-11-16 2026-11-17 2026-11-19 2026-11-20 2026-11-24 2026-11-25 2026-12-01 2026-12-03
-uv run --with protobuf python3 plan_sample.py --data DATA --trips 3000 --workers 12 \
+uv run --with protobuf python3 ../compare/compare.py outside istdaten STUDY/istdaten 2026-11-16 2026-11-17 2026-11-19 2026-11-20 2026-11-24 2026-11-25 2026-12-01 2026-12-03
+uv run --with protobuf python3 ../compare/compare.py outside sample --data DATA --trips 3000 --workers 12 \
   --days 2026-11-16,2026-11-17,2026-11-19,2026-11-20,2026-11-24,2026-11-25,2026-12-01,2026-12-03 --out STUDY/candidates.jsonl.gz
-uv run --with protobuf python3 analyse.py --candidates STUDY/candidates.jsonl.gz --shelter STUDY/shelter.csv \
+uv run --with protobuf python3 ../compare/compare.py outside analyse --candidates STUDY/candidates.jsonl.gz --shelter STUDY/shelter.csv \
   --istdaten STUDY/istdaten --out STUDY/out --engine http://127.0.0.1:18093 [--weights cold|rain|open-only]
 ```
 
