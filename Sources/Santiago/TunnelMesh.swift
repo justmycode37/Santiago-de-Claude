@@ -231,6 +231,8 @@ nonisolated struct TunnelMesh {
 
     /// Metres a front's wall goes down below the floor of its openings, and the floor of a tube at the front: the land before that may lie lower, by a metre where a wide road leans to one side.
     static let foot = 1.6
+    /// How far behind the front that end of the floor stands.
+    static let end = 1.0
     /// How far in the first of a tube counts as, in metres: what is less than nothing is in daylight (`TunnelShader`), and at its edge a pixel's middle may lie a little outside of a triangle: a bright line stood across the road there.
     static let begins = 0.4
 
@@ -289,9 +291,11 @@ nonisolated struct TunnelMesh {
                 func corner(_ s: Section, _ v: Double) -> Corner { Corner(p: s.p + s.right * v + up * 0.08, n: up, tone: h.way.rawValue | Self.inside, beside: v - t, edge: h.way.isRail ? h.wide : wide, high: Self.begins + s.along * faster) }
                 add([corner(a, from), corner(a, to), corner(b, to), corner(b, from)])
             }
-            // At the front it goes down: one would look through below it. (What of it lies less than 0.7 m behind the land is drawn before that, `TunnelShader`: half a metre of the way in. So it is as that: the way in daylight.)
-            func edge(_ v: Double, _ z: Double) -> Corner { Corner(p: some[0].p + some[0].right * v + up * z, n: up, tone: h.way.rawValue | Self.inside, beside: v - t, edge: wide, high: -0.5) }
-            add([edge(from, -Self.foot), edge(to, -Self.foot), edge(to, 0.08), edge(from, 0.08)])
+            // A little behind the front it goes down: one would look through below it, where the land before it lies lower. It is as light as the way out there, and wider than the floor, for whoever looks in from the side.
+            // (Not at the front itself: what lies less than 0.7 m behind the land is drawn before that, `TunnelShader`, and stood as a pale sill across half a metre of the way.)
+            let (l, r) = (i == 0 ? from - 0.4 : from, i == lines.count - 1 ? to + 0.4 : to)
+            func edge(_ v: Double, _ z: Double) -> Corner { let p = m.place(0, v / m.share) + m.front.inward * Self.end; return Corner(p: SIMD3(p.x, p.y, some[0].p.z + m.rise * Self.end / m.share + z), n: up, tone: h.way.rawValue | Self.inside, beside: v - t, edge: h.way.isRail ? h.wide : wide, high: -0.5) }
+            add([edge(l, -Self.foot), edge(r, -Self.foot), edge(r, 0.05), edge(l, 0.05)])
         }
         // Where it ends, for whoever looks in, it is dark.
         guard !h.isThrough, let end = some.last else { return }
