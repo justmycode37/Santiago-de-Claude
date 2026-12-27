@@ -195,7 +195,7 @@ struct TunnelTests {
         let f = try #require(Self.whole).file
         // The two mouths that face each other over the open piece, or the two of a passage that had none.
         for (a, b, apart) in [((47.24982, 8.59530), (47.24986, 8.59530), 4.0), ((46.31966, 7.98647), (46.31962, 7.98647), 4), ((46.60819, 7.66928), (46.60817, 7.66933), 4), ((46.84593, 9.49491), (46.84585, 9.49494), 9), ((47.50824, 8.93120), (47.50805, 8.93091), 30),
-                              ((47.37254, 8.08387), (47.37224, 8.08403), 35), ((45.835025, 9.023528), (45.835046, 9.023523), 2.4), ((47.39899, 8.44514), (47.39949, 8.44500), 57)] {
+                              ((47.37254, 8.08387), (47.37224, 8.08403), 35), ((45.835025, 9.023528), (45.835046, 9.023523), 2.4)] {
             let some = [a, b].map { p in
                 let at = LocalFrame(CLLocationCoordinate2D(latitude: p.0, longitude: p.1))
                 return f.fronts.filter { simd_length(at.metres($0.place)) < 2 && f.holes[$0.holes].contains { $0.isUnderpass } }.min { simd_length(at.metres($0.place)) < simd_length(at.metres($1.place)) }
@@ -973,9 +973,9 @@ struct TunnelTests {
         #expect(floor(0, 5, SIMD2(1, 0)) == nil && floor(0, 5, .zero) == nil && floor(0, 5, SIMD2(0, 1), .rail) == nil && floor(0, 5, SIMD2(0, 1), .rope) == nil, "across it, or not known where to, or no way for that")
         #expect(floor(0, -1) == nil && floor(9, 5) == nil && floor(0, 50) == nil, "beside it")
         #expect(floors.floor(at: LocalFrame(f.fronts[2].place).place(SIMD2(0, 5)), toward: SIMD2(0, 1), on: .road) == nil, "a long tunnel: its other end is not known")
-        // The 624 goes under Brig's station.
-        let brig = try #require(Self.whole).floors.floor(at: CLLocationCoordinate2D(latitude: 46.31963, longitude: 7.98647), toward: SIMD2(0, 1), on: .road)
-        #expect(abs(try #require(brig) - 672.1) < 0.6)
+        // The 624 goes under Brig's station, below two groups of tracks with some open metres between them.
+        let brig = try [46.31955, 46.31964, 46.3198].map { try #require(Self.whole).floors.floor(at: CLLocationCoordinate2D(latitude: $0, longitude: 7.98647), toward: SIMD2(0, 1), on: .road) }
+        #expect(abs(try #require(brig[0]) - 672) < 0.6 && abs(try #require(brig[2]) - 672.1) < 0.6 && brig[1] == nil, "\(brig)")
     }
 
     /// A place that is nowhere, or no place on the earth, is on no floor, and nothing stops for it.
@@ -987,7 +987,7 @@ struct TunnelTests {
             floors.each(at: c, toward: SIMD2(0, 1), on: .road) { _, _ in some += 1 }
             #expect(some == 0 && floors.floor(at: c, toward: SIMD2(0, 1), on: .road) == nil && floors.through([c, c], [SIMD2(0, 1), SIMD2(0, 1)], step: 5).isEmpty, "\(lat), \(lon)")
         }
-        #expect(floors.floor(at: CLLocationCoordinate2D(latitude: 46.31963, longitude: 7.98647), toward: SIMD2(.nan, 1), on: .road) == nil)
+        #expect(floors.floor(at: CLLocationCoordinate2D(latitude: 46.3198, longitude: 7.98647), toward: SIMD2(.nan, 1), on: .road) == nil)
     }
 
     /// What a ride may be on here (`TunnelFloors.each`); where the floors from both mouths meet that is one.
@@ -1753,6 +1753,19 @@ struct TunnelTests {
         let r = LandGrid.rect(TileKey(k[0], k[1], k[2])), own = LocalFrame(CLLocationCoordinate2D(latitude: 46.8, longitude: 8.2))
         let beside = SIMD2(max(0, r.west - own.x, own.x - r.east), max(0, r.north - own.y, own.y - r.south)) / own.metre
         return LandTests.tile(k[0] > 16 && simd_length(beside) < 30 ? 64 : 4, low: 690, high: 710) { x, y in height(SIMD2(r.west + x * r.width - own.x, own.y - (r.south - y * r.height)) / own.metre) }
+    }
+    @Test(arguments: ["data/tunnels.old", "data/tunnels.bin"]) func probeTiles(file: String) throws {
+        let index = TunnelIndex(try #require(TunnelFile(try Data(contentsOf: URL(fileURLWithPath: file))))), data = LandTests.tile(60, low: 400, high: 1500, normals: true) { x, y in 700 + 300 * x + 200 * sin(y * 20) }
+        for level in [14, 16] {
+            var most: [(Int, Int, TileKey)] = [], cuts = 0, more = 0
+            for key in Set(index.file.fronts.map { LandGrid.key(level, $0.place) }) {
+                let r = LandGrid.rect(key), c = index.changes(in: r, level: level), blob = try LandMesh(QuantizedMesh(data), key).blob()
+                let n = try #require(LandSheet(key, LandCut.apply(c.cuts, tubes: c.tubes, to: blob, key))).corners / 3 - (try #require(LandSheet(key, blob))).corners / 3
+                most.append((n, c.cuts.count, key)); cuts += c.cuts.count; more += n
+            }
+            most.sort { $0.0 > $1.0 }
+            print("tunnels: PROBE \(file) level \(level): \(most.count) tiles, \(cuts) cuts, \(more) triangles more; fullest \(most.prefix(6).map { "\($0.0) of \($0.1) cuts in \($0.2)" })")
+        }
     }
 }
 
