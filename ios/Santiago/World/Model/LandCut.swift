@@ -123,8 +123,8 @@ nonisolated struct LandCut: Sendable {
         for cut in here { if let foot = cut.foot { c.level(cut, foot, rect, over: here.filter { $0.least != nil && $0.foot == nil && $0.rect.meets(cut.rect) }) } else { c.cut(cut, rect) } }
         for cut in here where !cut.mouth.isEmpty { c.open(cut, rect) }
         c.shade()
-        c.wall()
         c.face(quays)
+        c.wall()
         return (try? c.mesh(mesh, bare).blob()) ?? blob
     }
 }
@@ -454,11 +454,13 @@ private nonisolated struct Cutter {
         for q in quays { for s in 0..<q.points.count - 1 {
             let a = q.points[s], b = q.points[s + 1], way = b.foot - a.foot, box = q.box(s, 0.9), size = square * Double(Self.net)
             guard box.high.x > 0, box.high.y > 0, box.low.x < size.x, box.low.y < size.y else { continue }
+            // (its foot and its head may be at points that were there already)
+            let room = Self.same * simd_length(way)
             var own: [Int32: Int32] = [:]
             look(box.low, box.high)
             for k in near {
                 let t = pieces[Int(k)], c = [t.a, t.b, t.c], m = (corners[Int(t.a)].at + corners[Int(t.b)].at + corners[Int(t.c)].at) / 3
-                guard !t.isHidden, Self.cross(way, m - a.foot) > 0, Self.cross(b.head - a.head, m - a.head) < 0, Self.cross(a.head - a.foot, m - a.foot) <= 0, Self.cross(b.head - b.foot, m - b.foot) > 0 else { continue }
+                guard !t.isHidden, Self.cross(way, m - a.foot) > -room, Self.cross(b.head - a.head, m - a.head) < room, Self.cross(a.head - a.foot, m - a.foot) <= 0, Self.cross(b.head - b.foot, m - b.foot) > 0 else { continue }
                 // (a cut may have taken it away)
                 let p = corners[Int(t.b)].at - corners[Int(t.a)].at, r = corners[Int(t.c)].at - corners[Int(t.a)].at, h = SIMD2(corners[Int(t.b)].height - corners[Int(t.a)].height, corners[Int(t.c)].height - corners[Int(t.a)].height), flat = Self.cross(p, r)
                 guard simd_length_squared(h.x * r - h.y * p) > 0.7 * flat * flat else { continue }

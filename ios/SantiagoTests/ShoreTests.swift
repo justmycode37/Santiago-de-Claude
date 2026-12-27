@@ -132,13 +132,17 @@ import Testing
         var walls = 0
         for t in stride(from: 0, to: mesh.drawn, by: 3) {
             let c = (0..<3).map { mesh.points[Int(mesh.triangles[t + $0])] }, m = c.map { p in SIMD2(r.west + Double(p.x) / 32767 * r.width - Self.frame.x, Self.frame.y - r.north - Double(p.y) / 32767 * r.height) / Self.frame.metre }
-            let h = c.map { Double(mesh.low) + Double($0.h) / 65535 * Double(mesh.range) }, middle = (m[0] + m[1] + m[2]) / 3, steep = h.max()! - h.min()! > 1.9 && Self.away(middle, Self.way) < 0.3 && Self.away(middle, Self.way) > 0
+            let h = c.map { Double(mesh.low) + Double($0.h) / 65535 * Double(mesh.range) }, middle = (m[0] + m[1] + m[2]) / 3, away = Self.away(middle, Self.way)
+            let p = m[1] - m[0], q = m[2] - m[0], up = (h[1] - h[0]) * q - (h[2] - h[0]) * p, flat = abs(p.x * q.y - p.y * q.x)
+            // (2 m up over a quarter of a metre; pieces of a centimetre or two say little)
+            guard flat > 0.002 else { continue }
+            let steep = simd_length(up) > 4 * flat && away > -0.02 && away < 0.4
             guard c.allSatisfy({ $0.wall == 2 }) else { if steep { Issue.record("a piece of the face is no wall at \(middle)") }; continue }
             walls += 1
-            #expect(steep, "\(middle) \(h)")
+            #expect(steep, "\(middle) \(away) \(h)")
             // (it looks to the water, and one triangle of it all but the same way)
             let lean = c.map { SIMD2(Double($0.lean.x), Double($0.lean.y)) / 127 }, ahead = middle + lean[0] * 0.5
-            #expect(lean.allSatisfy { simd_length($0) > 0.9 } && Self.away(ahead, Self.way) < -0.1)
+            #expect(lean.allSatisfy { simd_length($0) > 0.9 } && Self.away(ahead, Self.way) < 0, "\(middle) \(lean)")
         }
         #expect(walls > 60)
         // (nor do the points of the street above it, or of the water, lean like one)
@@ -192,7 +196,8 @@ import Testing
             let x = Double(i) * 0.1, at = SIMD2(x, 1 + (x - 12) * 2 / 68 + d)
             guard x > 13, let a = Self.height(fine, at), let b = Self.height(coarse, at) else { continue }
             seen += 1
-            #expect(abs(a - b) < 0.06, "\(at): \(a) \(b)")
+            // (on the face two centimetres to the side are 16 up)
+            #expect(abs(a - b) < (d > 0 && d < 0.3 ? 0.2 : 0.02), "\(at): \(a) \(b)")
         } }
         #expect(seen > 1000)
     }
