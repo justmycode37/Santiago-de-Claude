@@ -16,6 +16,9 @@ enum OutsideScenes {
             let board = KeptBoard(tried: now).after(await OutsideBoard.load(stop, engine: OutsideState.engine), now: now)
             show { WidgetWall(mode: .fullColor, board: BoardShown(stop: stop, board: board, words: .own, now: now)) }
         },
+        // the followed journey in all its states, five at a time: outside-trip:0 … 3; as a real Live Activity: outside-activity:ride
+        "outside-trip": { _, page in show { TripWall(page: Int(page) ?? 0) } },
+        "outside-activity": { _, name in await TripSample.start(name.isEmpty ? "ride" : name) },
         "outside-lock": { _, _ in show { LockWall() } },
         "outside-empty": { _, _ in show { EmptyWall() } },
         "outside-siri": { _, _ in show { BoardSnippet(shown: .sample(now: .now, words: .own)).background(Palette.card, in: .rect(cornerRadius: 28)).padding(16).frame(maxHeight: .infinity).background(Palette.page) } },
