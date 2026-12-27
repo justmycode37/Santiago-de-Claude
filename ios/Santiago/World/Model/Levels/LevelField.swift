@@ -159,10 +159,20 @@ nonisolated struct LevelField: Sendable {
             let i0 = max(0, Int(p.x.rounded(.up))), i1 = min(o.width - 1, Int(q.x)), j0 = max(0, Int(p.y.rounded(.up))), j1 = min(o.height - 1, Int(q.y))
             guard i0 <= i1, j0 <= j1 else { return }
             let d = b - a, l = simd_length_squared(d)
-            for j in j0...j1 { for i in i0...i1 {
-                let v = o.place(i, j) - a, t = l > 0 ? min(1, max(0, simd_dot(v, d) / l)) : 0, away = simd_length_squared(v - d * t)
-                if away < room * room { each(j * o.width + i, away) }
-            } }
+            // (a long slanting line has a box far larger than what is near it: of each row only what lies between two lines beside it)
+            let half = abs(d.y) > 0 ? room * l.squareRoot() / abs(d.y) / o.cell : .infinity, isCut = half < Double(i1 - i0)
+            for j in j0...j1 {
+                var from = i0, to = i1
+                if isCut {
+                    let x = (a.x + (o.low.y + Double(j) * o.cell - a.y) * d.x / d.y - o.low.x) / o.cell
+                    (from, to) = (max(i0, Int((x - half).rounded(.down))), min(i1, Int((x + half).rounded(.up))))
+                }
+                guard from <= to else { continue }
+                for i in from...to {
+                    let v = o.place(i, j) - a, t = l > 0 ? min(1, max(0, simd_dot(v, d) / l)) : 0, away = simd_length_squared(v - d * t)
+                    if away < room * room { each(j * o.width + i, away) }
+                }
+            }
         }
         var away = [Float](repeating: .infinity, count: metres.count), touched: [Int] = [], isIn = [Bool](repeating: false, count: metres.count)
         for s in shapes {
