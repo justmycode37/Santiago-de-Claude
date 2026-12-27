@@ -575,7 +575,7 @@ private struct RideStep: View {
     // MARK: The stops
 
     @ViewBuilder private func summary(_ part: RideItem.Part, _ n: Int) -> some View {
-        if part.stops.isEmpty { Text(line: part.summary).font(.subheadline).foregroundStyle(.secondary) }
+        if part.stops.isEmpty { PartsText(part.summary).font(.subheadline).foregroundStyle(.secondary) }
         else { Expander(key: "stops-\(item.step)-\(n)", text: Text(line: part.summary), open: $open) }
     }
 
