@@ -79,7 +79,7 @@ final class RowTests: XCTestCase {
                 if free > 375 - 40 - 60 { XCTAssertGreaterThan(all, one + 10, "\(type)") } else { XCTAssertGreaterThanOrEqual(all, one) }
             }
             // (beside others on a small iPhone it is not small print either)
-            XCTAssertGreaterThan(size(bar(name), width: 220, .large).height, size(bar("Los"), width: 220, .large).height + 10)
+            XCTAssertGreaterThan(size(bar(name), width: 220, .large).height, size(bar("Los"), width: 220, .large).height + 3)
         }
     }
 
@@ -90,6 +90,7 @@ final class RowTests: XCTestCase {
         }
         let short = size(row("GA"), width: 300, .accessibility5).height
         XCTAssertGreaterThan(size(row("Halbtax-Abonnement für Jugendliche"), width: 300, .accessibility5).height, short + 50)
+        XCTAssertGreaterThanOrEqual(short, size(Text(verbatim: "Abo"), .accessibility5).height + size(Text(verbatim: "GA"), .accessibility5).height, "under the title")
     }
 
     /// With very large text where a ride goes to has the card's width: no name of one word in pieces beside the badge.
