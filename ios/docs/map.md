@@ -363,7 +363,7 @@ source named; "©swisstopo" is [enough](https://www.swisstopo.admin.ch/en/terms-
 ## Your location
 
 A dot in the accent, a cone for the way the phone points, and round it how far off it may be. The locate button goes through off, in the middle, and turned
-the way you face. The compass is there while the map is turned; a tap puts north up. The map opens where you were last; without the permission
+the way you face. The compass is there while the map is turned; a tap puts north up. Near a big station a button under them opens its levels ([world-levels.md](world-levels.md)). The map opens where you were last; without the permission
 that place is forgotten, with the map kept round it (`MapKeep.forgetPlace`), and the dot goes.
 
 ## Pictures and measuring

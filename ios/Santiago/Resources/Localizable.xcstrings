@@ -18228,6 +18228,28 @@
         }
       }
     },
+    "From above": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Von oben"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vue d’en haut"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dall’alto"
+          }
+        }
+      }
+    },
     "From here": {
       "localizations": {
         "de": {
@@ -35368,6 +35390,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Binari"
+          }
+        }
+      }
+    },
+    "Platforms %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gleise %1$@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voies %1$@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Binari %1$@"
           }
         }
       }
