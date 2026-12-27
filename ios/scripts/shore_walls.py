@@ -25,6 +25,9 @@ HOOK, ALONE = 4, 8
 # Metres behind the edge: whether a wood begins there.
 BEHIND = 2.5
 
+# Metres over the water: so far it is looked at how wide that is.
+WIDEST = 20
+
 # How far the file may be off, metres: from the painted line; the water's level, the wall's height, and how far land and water are put right.
 ASIDE, ENOUGH = 0.15, (0.1, 0.2, 1.2, 2.5)
 
@@ -223,6 +226,13 @@ def before(p, go, tunnels):
     return out
 
 
+def across(p, go, wet):
+    """How wide the water is before a wall, metres; `WIDEST`: that or more."""
+    away = np.arange(1, WIDEST * 2 + 1) / 2
+    dry = ~wet((p[:, None] - go[:, None] * away[None, :, None]).reshape(-1, 2)).reshape(len(p), -1)
+    return float(np.median(np.where(dry.any(1), away[dry.argmax(1)], WIDEST)))
+
+
 def along(line, land, wet, ends=(), tunnels=()):
     """The walls of one shore, each as a line of its own: places in LV95, and for each the water's level, how high the wall is, and how far land and water are put right.
     `land`, `wet`: ask how high the land is at places, and whether they are painted as water; `ends`: of the bridges near it; `tunnels`: places on tunnels' walls near it. And what the stations saw, for the count."""
@@ -259,7 +269,7 @@ def along(line, land, wet, ends=(), tunnels=()):
         near = np.concatenate([[False], np.hypot(*np.diff(place[k], axis=0).T) < 0.15])
         near[-1] = False
         k = k[~near]
-        if len(k) > 1: out.append(dict(at=place[k], value=value[k], isClosed=isClosed, long=to - from_, behind=p[i] + go[i] * BEHIND, steep=float(np.median(told["steep"][i]))))
+        if len(k) > 1: out.append(dict(at=place[k], value=value[k], isClosed=isClosed, long=to - from_, edge=p[i], behind=p[i] + go[i] * BEHIND, over=across(p[i[::3]], go[i[::3]], wet), steep=float(np.median(told["steep"][i]))))
     return out, told
 
 

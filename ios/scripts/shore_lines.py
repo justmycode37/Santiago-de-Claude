@@ -93,8 +93,8 @@ def ints(b):
     return v.tolist()
 
 
-def layer(data, want):
-    """The features of a layer: what kind (3: an area), their lines in the tile's units (a ring without its first point again), and their class; and the tile's units."""
+def layer(data, want, tag=lambda t: t.get("class")):
+    """The features of a layer: what kind (3: an area), their lines in the tile's units (a ring without its first point again), and their class or what else `tag` takes; and the tile's units."""
     for k, v in fields(data):
         if k != 3: continue
         l = list(fields(v))
@@ -124,7 +124,7 @@ def layer(data, want):
             if len(cur) > 1: rings.append(cur)
             t = ints(f.get(2, b""))
             tags = {keys[t[j]]: values[t[j + 1]] for j in range(0, len(t) - 1, 2)}
-            out.append((f.get(3, 0), rings, tags.get("class")))
+            out.append((f.get(3, 0), rings, tag(tags)))
         return out, next((x for a, x in l if a == 5), 4096)
     return [], 4096
 
@@ -200,6 +200,22 @@ def woods(data, x, y, z=LEVEL):
             area = e if area is None else area.union(e) if way > 0 else area.difference(e)
         if area is not None and not area.is_empty: some.append(area)
     return unary_union(some) if some else None
+
+
+def built(data, x, y, z=LEVEL):
+    """Places a metre from each other on what people have built on a tile: on the middle of paved ways and of railways, and on the edges of houses, car parks and platforms, in LV95. What is under the ground or on a bridge does not count."""
+    out = []
+    for name in ("transportation", "building", "landuse", "construct"):
+        features, extent = layer(data, name, lambda t: (t.get("class"), t.get("surface"), t.get("brunnel")))
+        for kind, rings, (what, surface, where) in features:
+            if name == "transportation" and (where or surface != "paved" and what not in ("rail", "transit")) or name == "landuse" and what != "parking" or name == "construct" and what != "platform": continue
+            for r in rings:
+                p = np.column_stack(metres(*lonlat(z, x, y, extent, r + r[:1] if kind == 3 else r)))
+                d = np.hypot(*np.diff(p, axis=0).T)
+                at = np.concatenate([[0], np.cumsum(d)])
+                s = np.linspace(0, at[-1], int(at[-1]) + 2)
+                out.append(np.column_stack([np.interp(s, at, p[:, k]) for k in (0, 1)]))
+    return np.concatenate(out) if out else np.zeros((0, 2))
 
 
 def painted(data, x, y, z=LEVEL):
