@@ -1159,7 +1159,7 @@ struct TunnelTests {
         let place = CLLocationCoordinate2D(latitude: 46.8004, longitude: 8.2006), askew = wall[2]
         let index = TunnelIndex(try #require(TunnelFile(try Self.file([Front(lat: place.latitude, lon: place.longitude, top: 7, side: 7, fill: 4, wings: [[-3.4, 0, -3.4 - askew, -9, wall[0], wall[1]], [3.4, 0, 3.4 + askew, -9, wall[0], wall[1]]])]))))
         // (what is held stands 1.5 m behind the walls, higher than all of them: up to that all is to be filled)
-        let was = { (p: SIMD2<Double>) -> Double in p.y > 0.4 ? 5 : p.y < -9.5 || abs(p.x) < 5 + askew * max(0, -p.y) / 9 ? 0 : 12 }, land = try land(index, round: place, was)
+        let was = { (p: SIMD2<Double>) -> Double in p.y > 0.4 ? 5 : p.y < -9.5 || abs(p.x) < 5 + askew * max(0, -p.y) / 9 ? 0 : 12 }, land = try self.land(index, round: place, was)
         let walls = index.cells.keys.flatMap { triangles(TunnelMesh(index, $0), round: place) }.filter { $0.v[0].tone == TunnelMesh.wall }.map { $0.p.map { $0 - SIMD3(0, 0, 700) } }
         var (tops, close, over) = (0, 0, [String]())
         /// How far the land is over the wall there.
