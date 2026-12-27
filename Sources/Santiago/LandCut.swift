@@ -468,8 +468,8 @@ private nonisolated struct Cutter {
                 let e = c.at - a, before = simd_dot(e, out), along = simd_dot(e, way)
                 return before > -LandCut.far - Self.same && before < -foot.inside + Self.same && along > -Self.same && along < long + Self.same
             }
-            // (Here and there the land falls away some decimetres before the edge already: that is the same wall.)
-            guard isIn, simd_dot(Self.rise(some), out) < -1 else { continue }
+            // (Here and there the land falls away some decimetres before the edge already, as notches: that is the same wall, with their sides.)
+            guard isIn, case let rise = Self.rise(some), case let steep = simd_length(rise), steep > 1, simd_dot(rise, out) < 0.5 * steep else { continue }
             pieces[Int(n)].face = Int32(faces.count - 1)
         }
     }
