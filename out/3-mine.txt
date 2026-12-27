@@ -1,8 +1,8 @@
-3 and 2 views, 1 compared
-{'not at rest 0': 1, 'not at rest 1': 1, 'views': 1, 'land': 45, 'cells': 1, 'houses': 1, 'stops': 1, 'stations': 15, 'landmarks': 21, 'beams': 0, 'masts': 37, 'bridges': 2, 'spans': 9030, 'mouths': 0, 'groves': 1, 'placed': 2, 'trees': 11742, 'names': 0, 'steps': 0, 'stoppieces': 2}
-until at rest: median 30029 ms, 9 of 10 within 30029 ms
-until at rest: median 40345 ms, 9 of 10 within 40345 ms
-houses reach out of their cell: median 16 m, 95 of 100 79 m, 99 of 100 116 m, most [(64, '11/1184/1269'), (74, '11/1179/1276'), (75, '11/1184/1271'), (79, '11/1181/1277'), (92, '11/1185/1270'), (116, '11/1184/1270')] 58 cells; highest box 100.80000305175781
+4 and 3 views, 2 compared
+{'not at rest 0': 1, 'not at rest 1': 1, 'views': 2, 'land': 90, 'cells': 1, 'houses': 1, 'stops': 1, 'stations': 51, 'landmarks': 67, 'beams': 0, 'masts': 38, 'bridges': 7, 'spans': 9030, 'mouths': 0, 'groves': 2, 'placed': 3, 'trees': 25956, 'names': 1, 'steps': 0, 'stoppieces': 2}
+until at rest: median 38355 ms, 9 of 10 within 38355 ms
+until at rest: median 55212 ms, 9 of 10 within 55212 ms
+houses reach out of their cell: median 15 m, 95 of 100 74 m, 99 of 100 92 m, most [(74, '11/1179/1276'), (75, '11/1184/1271'), (79, '11/1334/1599'), (79, '11/1181/1277'), (92, '11/1185/1270'), (116, '11/1184/1270')] 120 cells; highest box 100.80000305175781
 
 
 fewer placed: 1 in 1 views
