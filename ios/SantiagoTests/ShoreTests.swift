@@ -165,8 +165,8 @@ import Testing
             let m = SIMD2(Double(i) * 0.1, y)
             guard let a = Self.height(before, m), let b = Self.height(after, m) else { continue }
             if abs(m.x) < 18 { #expect(abs(b - (y < 0 ? 406 : 408)) < 0.02, "\(m)"); if abs(a - b) > 0.1 { moved += 1 } }
-            // (a triangle of the tile that goes over the end is moved as far as it goes)
-            if abs(m.x) > 20 + 3.8 { #expect(abs(a - b) < 0.01, "\(m)") }
+            // (a triangle of the tile that goes over the end is moved as far as it goes: 2.6 m)
+            if abs(m.x) > 20 + 2.7 { #expect(abs(a - b) < 0.01, "\(m)") }
         } }
         #expect(moved > 100)
         // Along the edge itself: no step, neither at its ends nor before them.

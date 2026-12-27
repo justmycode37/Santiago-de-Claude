@@ -142,8 +142,9 @@ def walls(land, wet, s, go, told=None, ends=None):
         foot[b:c] = min(foot[b - 1], foot[c]); head[b:c] = max(head[b - 1], head[c])
     if told is not None: told.update(steep=steep, up=up, level=level, head=head, foot=foot, high=high, drop=drop, isStep=isStep, isLow=isLow, isWall=isWall, share=share, wide=wide, deep=deep)
     # How far behind the edge the land is put right: to where it is as high as that, and some more.
-    reach = np.minimum(np.minimum(running(AWAY[head], many(1), np.max) + 0.75, LANDSIDE), running(deep, many(1), np.min) / 2)
-    reach = np.maximum(0.5, reach)
+    # (a metre at least, so that the head is there to its edge in the coarser tiles, too)
+    reach = np.clip(running(AWAY[head], many(1), np.max) + 0.75, 1, LANDSIDE)
+    reach = np.maximum(0.5, np.minimum(reach, running(deep, many(1), np.min) / 2))
     # Where a bridge comes to the land lower than the wall is there is a way through that; one that comes higher has an earth of its own behind the wall, which stays.
     # And one that ends before the line, on land the map has as water, keeps that land.
     for i, away, deck in ends or ():

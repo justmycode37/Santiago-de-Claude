@@ -192,6 +192,8 @@ private nonisolated struct Quay {
     }
     /// The box round one of its sides, with what is put right beside it.
     func box(_ i: Int, _ room: Double) -> (low: SIMD2<Double>, high: SIMD2<Double>) { (simd_min(points[i].foot, points[i + 1].foot) - room, simd_max(points[i].foot, points[i + 1].foot) + room) }
+    /// The farthest from it that anything is put right.
+    var reach: Double { points.reduce(0) { max($0, $1.land, $1.water) } }
     func room(_ i: Int) -> Double { max(points[i].land, points[i].water, points[i + 1].land, points[i + 1].water) }
 }
 
@@ -412,24 +414,30 @@ private nonisolated struct Cutter {
             }
         } }
         // (for each point the nearest wall counts)
-        var nearest = [(away: Double, quay: Int32, side: Int32, t: Double, isLand: Bool)](repeating: (.infinity, -1, 0, 0, false), count: corners.count)
-        for (n, q) in quays.enumerated() { for s in 0..<q.points.count - 1 {
-            let room = q.room(s), box = q.box(s, room), a = q.points[s], b = q.points[s + 1], way = b.foot - a.foot, long = simd_length_squared(way)
-            guard box.high.x > 0, box.high.y > 0, box.low.x < size.x, box.low.y < size.y else { continue }
-            look(box.low, box.high)
-            // (beyond its own end there is no wall)
-            let least = s == 0 && q.begins ? 0 : -Double.infinity, most = s == q.points.count - 2 && q.ends ? 1 : Double.infinity
-            func ask(_ i: Int, _ turn: Int32) {
-                guard corners[i].seen != turn else { return }
-                corners[i].seen = turn
-                let e = corners[i].at - a.foot, along = simd_dot(e, way) / long
-                guard along >= least, along <= most else { return }
-                let t = max(0, min(1, along)), off = e - way * t, away = simd_length_squared(off)
-                guard away < nearest[i].away - 1e-9, away < room * room else { return }
-                nearest[i] = (away, Int32(n), Int32(s), t, simd_dot(off, t <= 0 ? a.both : t >= 1 ? b.both : a.behind) > 0)
+        typealias Spot = (away: Double, quay: Int32, side: Int32, t: Double, isLand: Bool)
+        var nearest = [Spot](repeating: (.infinity, -1, 0, 0, false), count: corners.count), own = nearest, asked: [Int32] = []
+        for (n, q) in quays.enumerated() {
+            // Of each wall its nearest side: where that is its own end and the place lies beyond, there is no wall, though another of its sides may not be far.
+            asked.removeAll(keepingCapacity: true)
+            for s in 0..<q.points.count - 1 {
+                let isFirst = s == 0 && q.begins, isLast = s == q.points.count - 2 && q.ends
+                let room = q.room(s), box = q.box(s, isFirst || isLast ? q.reach : room), a = q.points[s], b = q.points[s + 1], way = b.foot - a.foot, long = simd_length_squared(way)
+                guard box.high.x > 0, box.high.y > 0, box.low.x < size.x, box.low.y < size.y else { continue }
+                look(box.low, box.high)
+                func ask(_ i: Int, _ turn: Int32) {
+                    guard corners[i].seen != turn else { return }
+                    corners[i].seen = turn
+                    let e = corners[i].at - a.foot, along = simd_dot(e, way) / long, t = max(0, min(1, along)), off = e - way * t, away = simd_length_squared(off)
+                    let isBeyond = isFirst && along < 0 || isLast && along > 1
+                    guard isBeyond || away < room * room else { return }
+                    if own[i].quay != Int32(n) { own[i] = (.infinity, Int32(n), 0, 0, false); asked.append(Int32(i)) }
+                    guard away < own[i].away - 1e-9 else { return }
+                    own[i] = (away, Int32(n), isBeyond ? -1 : Int32(s), t, simd_dot(off, t <= 0 ? a.both : t >= 1 ? b.both : a.behind) > 0)
+                }
+                for k in near { let t = pieces[Int(k)]; ask(Int(t.a), turn); ask(Int(t.b), turn); ask(Int(t.c), turn) }
             }
-            for k in near { let t = pieces[Int(k)]; ask(Int(t.a), turn); ask(Int(t.b), turn); ask(Int(t.c), turn) }
-        } }
+            for i in asked where own[Int(i)].side >= 0 && own[Int(i)].away < nearest[Int(i)].away - 1e-9 { nearest[Int(i)] = own[Int(i)] }
+        }
         for i in corners.indices where nearest[i].quay >= 0 {
             let n = nearest[i], q = quays[Int(n.quay)], a = q.points[Int(n.side)], b = q.points[Int(n.side) + 1], away = n.away.squareRoot()
             func at(_ v: KeyPath<Quay.Point, Double>) -> Double { a[keyPath: v] + (b[keyPath: v] - a[keyPath: v]) * n.t }
