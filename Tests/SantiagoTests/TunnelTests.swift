@@ -1156,13 +1156,13 @@ struct TunnelTests {
         let spots = try spots(index, round: place, was), land = { (x: Double, y: Double) in spots(x, y).map { Double($0.height) - 700 } ?? .nan }
         var short = 0
         for y in stride(from: -27.0, through: 27, by: 0.7) {
-            // (the step between them is one straight wall, and has the light of that)
+            // (the step between them is one straight wall, and has one light: a steep slope's)
             let step = try #require(spots(edge(y) - 0.12, y))
-            #expect(step.lean.x < -0.9 && abs(step.lean.y) < 0.15 && step.wall > 1.5, "\(step) at \(y)")
+            #expect(abs(step.lean.x + 0.8) < 0.03 && abs(step.lean.y) < 0.1 && step.wall > 1.5, "\(step) at \(y)")
             for out in [0.45, 0.9, 1.4, 2, 2.4, 4] { #expect(abs(land(edge(y) - out, y) + 8) < 0.5, "\(land(edge(y) - out, y)) at \(out) m outside, \(y)") }
             // (and where the land falls away before the edge already it is the same wall)
             let inside = try #require(spots(edge(y) + 0.12, y))
-            if Double(inside.height) - 700 < -1.5 { short += 1; #expect(inside.lean.x < -0.9 && abs(inside.lean.y) < 0.15 && inside.wall > 1.5, "\(inside) before the edge at \(y)") }
+            if Double(inside.height) - 700 < -1.5 { short += 1; #expect(abs(inside.lean.x + 0.8) < 0.03 && abs(inside.lean.y) < 0.1 && inside.wall > 1.5, "\(inside) before the edge at \(y)") }
             for out in [-0.9, -2, -6] { #expect(abs(land(edge(y) - out, y)) < 0.15, "\(land(edge(y) - out, y)) at \(-out) m inside, \(y)") }
         }
         #expect(short > 5, "\(short)")
@@ -1174,9 +1174,9 @@ struct TunnelTests {
         var steps = 0, other: [String] = []
         for i in Set(m.triangles[..<m.drawn]) {
             let p = m.points[Int(i)], x = (r.west + Double(p.x & 0x7fff) / 32767 * r.width - own.x) / own.metre, y = (own.y - r.north - Double(p.y) / 32767 * r.height) / own.metre, above = vertices[Int(i)].leanAbove
-            guard p.wall == 2, p.lean.x < -114, abs(y) < 27, x > edge(y) - 0.4, x < edge(y) + 0.05 else { continue }
+            guard p.wall == 2, p.lean.x < -95, abs(y) < 27, x > edge(y) - 0.4, x < edge(y) + 0.05 else { continue }
             steps += 1
-            if above.x > -100 { other.append("\(above) at \(x), \(y)") }
+            if above.x > -90 { other.append("\(above) at \(x), \(y)") }
         }
         // (but for a few where the coarser one has the whole step a little further in)
         #expect(steps > 60 && other.count * 20 < steps, "\(steps), of them \(other)")

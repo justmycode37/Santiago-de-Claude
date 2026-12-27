@@ -190,7 +190,7 @@ private nonisolated struct Cutter {
     private var pieces: [Piece] = [], boxes: [Box] = []
     /// Of the tile's own: where the first corner stands there, the box round the whole of it, and when it was looked at last.
     private var place: [Int32] = [], whole: [Box] = [], met: [Int32] = []
-    /// How the steps beside the galleries' open edges lean: each is one straight wall, and has one light.
+    /// How the steps beside the galleries' open edges lean: each is one straight wall, and has one light. That is of a steep slope, as the land below: as light as the way where the sun is on it, and in the shadow no darker than the rock.
     private var faces: [SIMD2<Double>] = []
     /// What was there before a cut with a lid: corners of its own, three for each triangle; and which of `corners` those are of.
     private var lid: (corners: [Corner], triangles: [UInt32], own: [Int32: UInt32]) = ([], [], [:])
@@ -460,7 +460,7 @@ private nonisolated struct Cutter {
         for n in new { (corners[n.i].height, corners[n.i].lean, corners[n.i].wall, corners[n.i].isChanged) = (n.height, n.lean, 0, true) }
         // (a step before the wall's face is seen: beside a gallery)
         guard foot.inside < 0 else { return }
-        faces.append(SIMD2(out.x, -out.y) * 0.97)
+        faces.append(SIMD2(out.x, -out.y) * 0.8)
         look(low, high)
         for n in near {
             let t = pieces[Int(n)], some = [corners[Int(t.a)], corners[Int(t.b)], corners[Int(t.c)]]
