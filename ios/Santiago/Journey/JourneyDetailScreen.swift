@@ -43,7 +43,7 @@ struct JourneyDetailScreen: View {
                 }
                 .sceneScroll()
                 .cardEdges(foot: focus != nil)
-                .safeAreaBar(edge: .bottom, spacing: 0) { bar(j, t) }
+                .footBar { bar(j, t) }
                 .animation(.snappy(duration: 0.25), value: focus == nil)
                 .onChange(of: focus) { _, f in show(f, j, t) }
                 .task(id: "\(j.ridesKey)|\(store.isOnline)") { await store.loadFare(j) }

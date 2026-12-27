@@ -22,7 +22,10 @@ Not another maps app and not another timetable form: the app **answers first**. 
 - **The edges of the screen are soft**, subtly, and only behind what always stands there: under the clock and behind the tabs what scrolls gets a little blurred and sinks
   into the page's colour, line by line. At the lower edge of the round buttons and above the strip everything is sharp. On
   what scrolls it is the system's own soft scroll edge (`softEdges()`), by the height of what is in the `safeAreaBar`s; it needs something in them, so room kept free is a
-  `BarRoom`, never `Color.clear`. Over the map, where nothing scrolls, `EdgeBlur` draws the same, shorter still (`EdgeReach`),
+  `BarRoom`, never `Color.clear`. At the foot of Now, Explore and what is opened from them that lets large words through among the tabs, only paler: there it is `EdgeBlur` too
+  (`blurredFoot`), a strong blur, full from the strip's lower edge on, with less of the page's colour over photos (`EdgeReach.overPhotos`), so that they keep theirs.
+  An opened screen with buttons at its foot gives them to `footBar`, not to a `safeAreaBar`: there the same one blur begins behind the buttons, between them and what scrolls.
+  Over the map, where nothing scrolls, `EdgeBlur` draws the same, shorter still (`EdgeReach`),
   with a little grain under the colour, so that the few shades between the map and the page make no bands. In a card over the map nothing of what scrolls is seen behind the head,
   nor behind "Show full journey" at the foot (`cardEdges`): large words would stand in others there. It ends within the head's own lower edge.
   Over the aerial photos a pale colour would be a fog: there the photo itself goes on to the end of the screen, a little blurred and darker (`HeldBlur` held at a small radius, and black over it),
