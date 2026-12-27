@@ -57,7 +57,7 @@ for a in all {
         guard let n = tile(key(s.near)), let f = tile(key(s.far)), let p = n.plain.spot(mercator: s.near.x, s.near.y), let q = f.plain.spot(mercator: s.far.x, s.far.y), let r = n.set.spot(mercator: s.near.x, s.near.y), let t = f.set.spot(mercator: s.far.x, s.far.y) else { missing += 1; continue }
         let before = Double(p.height - q.height), after = Double(r.height - t.height)
         rise[s.kind * 2].append(before); rise[s.kind * 2 + 1].append(after)
-        lines += "\(s.front) \(s.kind) \(String(format: "%.2f %.2f %.2f", s.along, before, after))\n"
+        lines += "\(s.front) \(s.kind) \(String(format: "%.2f %.2f %.2f %.2f", s.along, before, after, Double(t.height) - file.fronts[s.front].sea))\n"
     }
     // Where two tiles meet both have the same land.
     for k in Set(a.spots.map { key($0.near) }) where seen.insert(k).inserted {
