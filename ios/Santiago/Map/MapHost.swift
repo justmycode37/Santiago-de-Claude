@@ -1834,6 +1834,8 @@ final class MapHost: NSObject {
     private func place(under p: CGPoint) -> CLLocationCoordinate2D { (frame.pitch > 0 ? world?.place(under: p) : nil) ?? view.coordinate(at: p) }
 
     @objc private func tapped() {
+        // (an open list goes first, as a menu does)
+        if model.levels.isListed { model.levels.isListed = false; return }
         let p = tap.location(in: view), c = place(under: p)
         if let pick = model.pickPoint { pick(c); Haptics.answer(.select); return }
         if let hit = hit(at: p) {

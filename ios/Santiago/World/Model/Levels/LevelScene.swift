@@ -23,11 +23,13 @@ nonisolated struct LevelScene: Sendable {
     private let numbered: NumberedFloors
     /// The level of each platform trains stop at.
     private let platforms: [String: Double]
+    /// The numbers (UIC) of the stops whose platforms these are.
+    let stops: Set<String>
 
     /// nil: it has no levels to choose from, or nobody knows how high it stands.
     /// - Parameter land: the height of the land
     init?(_ model: Station3D.Model, _ solid: Station3D.Solid, stations: StationFile?, land: (CLLocationCoordinate2D) -> Double?) {
-        let some = StationLevels.offered(solid), origin = model.toCoordinate(.zero), f = LocalFrame(origin)
+        let (model, solid) = StationLevels.placed(model, solid), some = StationLevels.offered(solid), origin = model.toCoordinate(.zero), f = LocalFrame(origin)
         guard !some.isEmpty else { return nil }
         let surveyed = (stations?.rows.indices.filter { n in simd_length(f.metres(stations!.rows[n].place)) < stations!.rows[n].reach + 400 } ?? []).compactMap { n in
             (try? stations!.plan(n)).map { StationRails($0.tracks, frame: stations!.rows[n].frame, level: stations!.rows[n].level) }
@@ -44,6 +46,7 @@ nonisolated struct LevelScene: Sendable {
             some.indices.filter { abs(some[$0].z - 0.5 - t.z) < 1.6 }.min { abs(some[$0].z - 0.5 - t.z) < abs(some[$1].z - 0.5 - t.z) }.map { (t.line.map { f.metres(model.toCoordinate($0)) }, sea + t.z, $0) }
         })
         platforms = Dictionary(model.stops.filter { $0.mode == "train" && !$0.ref.isEmpty }.map { ($0.ref, $0.level) }, uniquingKeysWith: { a, _ in a })
+        stops = Set(model.stops.filter { $0.mode == "train" }.map(\.uic))
         mesh = LevelMesh(model, solid, floors: some.map(\.id), scale: scale)
         guard mesh.floors.count == some.count else { return nil }
         // (what lies beside it, a square in front of the station, has its name from the map)

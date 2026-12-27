@@ -9,6 +9,8 @@ final class StopsMapLayer: MapLayer {
     /// What the other layers leave of them (`MapSurface.setStops`).
     private var left = MapStops.all
     private var openID: String?
+    /// The stops of a station of which one level is looked at: that has its own signs (`LevelsMapLayer`).
+    private var opened: Set<String> = []
     private var last = StopIndex.Last()
 
     init(app: AppModel, store: StopStore) {
@@ -22,6 +24,7 @@ final class StopsMapLayer: MapLayer {
             guard let self else { return }
             _ = store.index?.pack.count
             left = app.map.shownStops
+            opened = app.map.levels.level == nil ? [] : app.map.levels.scene?.stops ?? []
             openID = switch app.mapPath.last { case .departures(let p), .place(let p): p.id; default: nil }
             draw()
         }
@@ -52,8 +55,9 @@ final class StopsMapLayer: MapLayer {
                                      sides: [.right, .below, .left, .above])
             // (which stops there are is chosen when the map comes to rest: zoomed out quickly, those that are not there from so far away would lie in a heap until then)
             let zooms = openID == id ? ZoomSpan.all : ZoomSpan(from: StopIndex.Detail.from(e, isAlone: true))
-            var signShown = true
-            if near {
+            let isOpened = opened.contains(String(stop.uic))
+            var signShown = left == .all || !isOpened
+            if near, !isOpened {
                 // each edge with its number; the stop's own sign only where it stands clear of them
                 let radius = { (ref: String) -> CGFloat in
                     let r = ZoomCurve([(17, ref.isEmpty ? 4 : 7), (19, ref.isEmpty ? 6 : 11)]).value(at: z)

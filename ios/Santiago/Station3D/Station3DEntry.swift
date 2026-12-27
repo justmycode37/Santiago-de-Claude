@@ -89,7 +89,8 @@ private struct StationsAhead: ViewModifier {
                 guard app.journeys.selected != nil else { return }
                 try? await Task.sleep(for: .seconds(2.5))
                 guard !Task.isCancelled else { return }
-                for key in app.plannedStationViews.keys { await Station3DLoader.shared.preload(key) }
+                let boarded = (app.journeys.timeline?.rides ?? []).flatMap { [$0.from.uic, $0.to.uic] }.compactMap { StationLevels.key(uic: $0) }
+                for key in app.plannedStationViews.keys.union(boarded) { await Station3DLoader.shared.preload(key) }
             }
     }
 }

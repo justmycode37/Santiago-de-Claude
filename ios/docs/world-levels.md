@@ -8,11 +8,23 @@ others beside the map chooses the level; on a journey the map goes along by itse
 
 The rooms are those of the 3D tour (`stations3d/<key>.js` and `.solid.js`, see [station3d.md](station3d.md)). They are fetched
 when the map is near a station (zoom 15.5) and ahead for every station of a chosen journey, with or without the tour's add-on.
-Without a model, or with only one level, there is no button and nothing changes.
+Without a model, or with only one level, there is no button and nothing changes. One station has a plan but no model and is
+offered all the same, since the heights of its floors are known: Zürich Flughafen (`StationLevels.measured`), with its platforms
+and the street; the hall between them has no floor in the plan and is not offered.
 
 `LevelsMapLayer` finds the station (`LevelPlaces`), has the `LevelScene` made away from the main thread and keeps the last two.
 `MapLevels` (`app.map.levels`) is the state everybody goes by: the station, its levels, the one that is shown (`level`; none:
 the station from outside), the one the traveller is on (`here`), and whether somebody chose it by hand.
+
+## One number for a level
+
+A level has the same number everywhere: in the steps of a journey, in the directions, on the button, in the station's 3D view, in what is
+read out. It is the journey planner's, which is OpenStreetMap's and that of SBB's own plan of Zürich HB (platforms 31 to 34 on −4). The 3D
+models count some stations' levels in another way, because their code wants whole numbers: `LevelNumbers.other` says for each of those which
+number is shown, and `NumberedFloors` finds the way back from a journey's level to the model's floor. Whoever writes a level asks
+`levels.tag(…)`, never the model's `id`. `LevelNumberTests` holds every platform of every model against what the planner said of it
+(`Fixtures/planner-levels.json`); a new model whose levels differ fails there. At Zürich Hardbrücke the planner itself is one off:
+`EngineLevels` puts that right as it comes in.
 
 ## Which level is shown
 
@@ -38,13 +50,17 @@ hole one looks through, and nothing to fight over a depth.
 - A house or a landmark the region reaches under goes whole, not in slices: which those are is worked out when the station comes near
   (`WorldOpening`), a bit for each level. The roofs over the platforms go with the first level.
 - Beside the corridors the ground goes on up to a man's height and is cut open there, as in a plan. Round the region stands an upright
-  cut up to the land; only its far side is drawn (`LevelRim`).
+  cut up to the land; only its far side is drawn (`LevelRim`). On it lies one smooth rounded edge, a little over the land, whose steps are
+  evened out along it; it is drawn a second time where the eye has the region's outline before the land (`rimVertex`), so that the near side
+  has the same edge.
+- Tones, the lightest first: floors and platforms, blocks and shops, the ground between, tracks. All round it is paler. A soft shadow lies on the
+  floor along walls, blocks and stairs (`Floor.near`), and what leads down gets darker on its way. Steps and arrows finer than a
+  pixel are drawn as their mean.
 - The levels its stairs lead down to are seen through the openings, stepped back.
 - The regions of a station are one small texture (`texture2d_array`, one channel). `WorldShaders.common` has the test; the
   parts compile their fragment functions a second time with it (`isCut`), and only draws whose box meets the station's use those.
 - Another level comes in with one pattern shared by all parts: a pixel belongs either to the old or to the new picture, never
   to neither. It takes 0.45 s, both ways.
-- What is round the region is dimmed a little.
 - The map's plane lies on the floor that is shown (`WorldContext.foot`): the camera turns round what one looks at, and markers
   and taps are where they seem to be.
 
@@ -55,6 +71,9 @@ in the world's own light and tones: a tone a face, no lines.
 
 - A walk's line has the height of its level at every point, on stairs in between (`MapShape.heights`). It is strong on the
   level shown and faint on the others (`LevelStretches`). A ride is seen on its own level only.
+- What there is to read (`LevelSign`): platform numbers (an island has one sign from afar, "41/42", and one at each edge from near; a tap opens
+  the departures), sectors, the names of passages and shops, the ways out, and under the street where a flight
+  comes out. No street has its name over the region (`NameMaker.Ask.sight`).
 - A marker with a height stands on its level. One without is hidden inside the region, as the land it would stand on is.
 - `LevelSight` keeps the vehicles of the other levels out, and stands those of this one on its tracks (`LevelRails`: the
   nearest track, not the height alone, as two stations lie under each other at Zürich HB).
@@ -67,9 +86,11 @@ Flat, the world does not draw. There the level is a plan: floors, platforms, wal
 
 | | |
 | --- | --- |
-| Graphics memory a station | 12 MB (`LevelPart.limit`), let go of on a memory warning |
+| Triangles of a station | 12 MB at most (`LevelPart.limit`; the largest has 4.3 MB), else no level is drawn |
+| Graphics memory | 5 to 20 MB while a level is shown, with the regions' texture; let go of on a memory warning |
+| Making a station ready | off the main thread, 50 to 600 ms on a Mac |
 | Draws | 1 to 3, and none at all without a level shown |
 | Main thread | nothing but handing over what is ready |
 
-What a model does not know is not drawn: Zürich HB has no shops in its data, Lausanne and Luzern no inner walls. Zürich
-Flughafen has no model at all.
+What a model does not know is not drawn: Zürich HB has no shops and no sectors of its lower platforms in its data, Lausanne and Luzern no inner walls. Zürich
+Flughafen has no model, and no hall in its plan.

@@ -21,6 +21,8 @@ final class MapLevels {
     private(set) var here: Double?
     /// Somebody chose it: the map does not go along until the next step.
     private(set) var isByHand = false
+    /// All of them are open under their button: until one is chosen, or a tap on the map.
+    var isListed = false
     /// What is drawn of it.
     @ObservationIgnored private(set) var scene: LevelScene?
     @ObservationIgnored private var guide = LevelGuide()
@@ -38,7 +40,7 @@ final class MapLevels {
     func leave() {
         guard scene != nil else { return }
         guide.leave()
-        (scene, station) = (nil, nil)
+        (scene, station, isListed) = (nil, nil, false)
         tell(always: true)
     }
 

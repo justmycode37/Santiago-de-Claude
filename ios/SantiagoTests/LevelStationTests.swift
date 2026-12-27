@@ -7,10 +7,6 @@ import Testing
 
 /// The levels of the real stations: which are offered, what is opened for them, and what goes on them (docs/world-levels.md).
 struct LevelStationTests {
-    private static func scene(_ key: String) throws -> LevelScene? {
-        let (m, s) = try LevelTests.model(key)
-        return LevelScene(m, s, stations: LevelTests.stations, land: { _ in 400 })
-    }
 
     @Test(arguments: [("zurich", [-5.0, -4, -3, -2, -1, 0]), ("basel", [-1, 0, 1]), ("stadelhofen", [-1, 0, 1]), ("luzern", [-1, 0, 1]), ("lausanne", [-2, -1, 0])])
     func aStationOffersTheLevelsItHasAFloorOf(_ key: String, _ levels: [Double]) throws {
@@ -25,8 +21,8 @@ struct LevelStationTests {
 
     /// Whatever belongs to a level is in what is opened for it: nothing of it is behind the land, and beside it there is ground to cut.
     @Test(arguments: ["zurich", "bern", "basel", "geneve", "lausanne", "luzern", "winterthur", "stadelhofen"])
-    func aLevelIsOpenedWhole(_ key: String) throws {
-        let s = try #require(try Self.scene(key))
+    nonisolated func aLevelIsOpenedWhole(_ key: String) async throws {
+        let s = try await LevelWordsTests.scene(key)
         #expect(s.mesh.bytes < LevelPart.limit, "\(s.mesh.bytes / 1024) KB")
         for f in s.mesh.floors {
             var out = 0
@@ -41,8 +37,8 @@ struct LevelStationTests {
     }
 
     /// Two stations lie one below the other at Zürich HB: 41 to 44 and 31 to 34 are less than two metres apart in height.
-    @Test func aTrainIsOnTheLevelOfItsTrack() throws {
-        let s = try #require(try Self.scene("zurich")), model = try LevelTests.model("zurich").0
+    @Test nonisolated func aTrainIsOnTheLevelOfItsTrack() async throws {
+        let s = try await LevelWordsTests.scene("zurich"), model = try LevelTests.model("zurich").0
         #expect(s.platform("41") == -4 && s.platform("41/42") == -4 && s.platform("33") == -5 && s.platform("21") == -3 && s.platform("7") == 0 && s.platform("99") == nil)
         for ref in ["33", "42", "21", "7"] {
             let stop = try #require(model.stops.first { $0.ref == ref && $0.mode == "train" }), n = s.floor(of: stop.level), at = s.frame.metres(model.toCoordinate(stop.xy))

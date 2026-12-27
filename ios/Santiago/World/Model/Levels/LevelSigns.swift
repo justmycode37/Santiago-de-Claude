@@ -5,10 +5,12 @@ import simd
 /// What there is to read on a level: its platforms' numbers and sectors, what its passages are called, its shops and its ways out, as the station's model has them.
 nonisolated struct LevelSign: Sendable, Equatable {
     typealias XY = SIMD2<Double>
-    /// `up`: a flight from under the street that comes out there.
-    enum Kind: Sendable { case platform, sector, passage, shop, exit, up, toilets, lockers, info, meeting, tickets }
+    /// `island`: two platforms with one floor between their tracks, as they are written on site ("41/42"). `up`: a flight from under the street that comes out there.
+    enum Kind: Sendable { case platform, island, sector, passage, shop, exit, up, toilets, lockers, info, meeting, tickets }
     var floor: Int, kind: Kind, text: String
     var place: CLLocationCoordinate2D
+    /// Of a platform: the number of its stop (UIC).
+    var stop: String?
 
     static func == (a: Self, b: Self) -> Bool { a.floor == b.floor && a.kind == b.kind && a.text == b.text && a.place.latitude == b.place.latitude && a.place.longitude == b.place.longitude }
 
@@ -18,21 +20,23 @@ nonisolated struct LevelSign: Sendable, Equatable {
     /// - Parameter floor: which of the levels one can look at a level of the model belongs to; nil: none
     static func all(_ m: Station3D.Model, _ s: Station3D.Solid, floor: (Double) -> Int?) -> [LevelSign] {
         var out: [LevelSign] = [], said: [String: [XY]] = [:]
-        func add(_ level: Double, _ kind: Kind, _ text: String, _ p: XY) {
+        func add(_ level: Double, _ kind: Kind, _ text: String, _ p: XY, stop: String? = nil) {
             guard let f = floor(level) else { return }
             // (a passage of three pieces has its name three times: once is enough)
-            if kind == .passage || kind == .up || kind == .exit {
-                let id = "\(f) \(text)"
-                if said[id]?.contains(where: { simd_distance($0, p) < apart }) == true { return }
+            // (and a sector is the same on both sides of an island)
+            if [.passage, .up, .exit, .sector].contains(kind) {
+                let id = "\(f) \(kind == .sector) \(text)"
+                if said[id]?.contains(where: { simd_distance($0, p) < (kind == .sector ? 15 : apart) }) == true { return }
                 said[id, default: []].append(p)
             }
-            out.append(LevelSign(floor: f, kind: kind, text: text, place: m.toCoordinate(p)))
+            out.append(LevelSign(floor: f, kind: kind, text: text, place: m.toCoordinate(p), stop: stop))
         }
         func level(at z: Double) -> Station3D.Level? { s.levels.min { abs($0.z - z) < abs($1.z - z) }.flatMap { abs($0.z - z) < 1 ? $0 : nil } }
         func words(_ name: String) -> String { StationRouter.placeName(String(name.prefix { $0 != "(" }).trimmingCharacters(in: .whitespaces)) }
 
         let trains = m.stops.filter { $0.mode == "train" && !$0.ref.isEmpty }, exits = m.entrances.filter { !$0.name.isEmpty }.map { (level: $0.level, name: words($0.name), at: $0.xy) }
-        for p in trains { add(p.level, .platform, p.ref, p.xy) }
+        for p in trains { add(p.level, .platform, p.ref, p.xy, stop: p.uic) }
+        for i in islands(trains) { add(i.0.level, .island, "\(i.0.ref)/\(i.1.ref)", (i.0.xy + i.1.xy) / 2, stop: i.0.uic) }
         for c in m.sectors where !c.name.isEmpty { if let p = c.xy, let t = trains.first(where: { $0.ref == c.ref }) { add(t.level, .sector, c.name, p) } }
         for e in exits { add(e.level, .exit, e.name, e.at) }
         let places = s.labels.filter { $0.kind == "place" && !$0.text.isEmpty }.compactMap { l in level(at: l.z).map { (level: $0.id, name: words(l.text), at: XY(l.x, l.y)) } }
@@ -55,6 +59,17 @@ nonisolated struct LevelSign: Sendable, Equatable {
             if let kind { add(p.level, kind, p.name, p.xy) }
         }
         return out
+    }
+
+    /// Platforms one after the other whose people stand on the same floor.
+    private static func islands(_ trains: [Station3D.Stop]) -> [(Station3D.Stop, Station3D.Stop)] {
+        trains.compactMap { a in
+            guard let n = Int(a.ref) else { return nil }
+            let next = String(n + 1)
+            guard let b = trains.first(where: { $0.ref == next && $0.level == a.level && $0.uic == a.uic }) else { return nil }
+            let own = Set(a.nodes), others = Set(b.nodes), both = own.intersection(others).count
+            return both > 0 && both * 2 >= min(own.count, others.count) ? (a, b) : nil
+        }
     }
 }
 

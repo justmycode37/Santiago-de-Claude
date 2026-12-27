@@ -1,18 +1,17 @@
 import SwiftUI
 
-/// The level of the station the map is at, under the other round buttons: a tap opens them all in their place, the uppermost first, each with its name (docs/world-levels.md). They stay open, so that one
-/// can look at one after the other.
+/// The level of the station the map is at, under the other round buttons: a tap opens them all in their place, the uppermost first, each with its name (docs/world-levels.md), until one is chosen
+/// or the map is tapped.
 struct LevelButton: View {
-    @Binding var isOpen: Bool
     @Environment(AppModel.self) private var app
 
     private var levels: MapLevels { app.map.levels }
 
     var body: some View {
-        let floor = levels.station?.floor(levels.level)
+        let floor = levels.station?.floor(levels.level), isOpen = levels.isListed
         Button {
             Haptics.play(.select)
-            isOpen.toggle()
+            levels.isListed.toggle()
         } label: {
             Group {
                 if isOpen { Image(systemName: "chevron.up").font(.system(size: 18, weight: .medium)).foregroundStyle(Color.primary) } else if let floor {
@@ -25,7 +24,7 @@ struct LevelButton: View {
         }
         .buttonStyle(.feltPlain)
         .accessibilityLabel(isOpen ? Text("Close") : Text("Floors"))
-        .accessibilityValue(floor.map { Text(verbatim: Self.spoken($0)) } ?? Text("Whole station"))
+        .accessibilityValue(floor.map { Text(verbatim: Self.spoken($0)) } ?? Text("From above"))
     }
 
     static func spoken(_ f: MapLevels.Floor) -> String { SignedNumber.spoken(String(localized: "Level \(f.tag), \(f.name)")) }
@@ -51,7 +50,7 @@ struct LevelFan: View {
 
     private func list(_ s: MapLevels.Station) -> some View {
         VStack(alignment: .trailing, spacing: MapButtons.gap) {
-            line(Text("Whole station"), isOn: levels.level == nil, spoken: Text("Whole station"), value: nil) { choose(nil) } tag: {
+            line(Text("From above"), isOn: levels.level == nil, spoken: Text("From above"), value: nil) { choose(nil) } tag: {
                 Image(systemName: "building.2").font(.system(size: 17, weight: .medium)).foregroundStyle(levels.level == nil ? Palette.accentInk : Color.primary)
             }
             ForEach(s.floors) { f in
@@ -66,6 +65,7 @@ struct LevelFan: View {
     private func choose(_ l: Double?) {
         Haptics.play(.select)
         levels.choose(l)
+        levels.isListed = false
     }
 
     /// Its name on a small piece of glass, and its number in a round one.

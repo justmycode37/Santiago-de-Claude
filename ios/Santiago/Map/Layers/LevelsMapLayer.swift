@@ -46,7 +46,7 @@ final class LevelsMapLayer: MapLayer {
     }
 
     @concurrent private nonisolated static func places() async -> LevelPlaces? {
-        StationFile.bundled().map { LevelPlaces($0, keys: Station3DCatalog.index.lists.uics) }
+        StationFile.bundled().map { LevelPlaces($0) { StationLevels.key(uic: $0) } }
     }
 
     // MARK: Which station
@@ -128,7 +128,7 @@ final class LevelsMapLayer: MapLayer {
             return Here(step: i, way: LevelWay(p.coordinates, levels: own), span: span, isFollowed: isFollowed, day: day)
         }
         // (on the platform, before it comes; on the train there is nothing to look at but the way)
-        guard st.kind == .ride, !isAboard, let n = st.ride, let c = Optional(t.rides[n].from), Station3DCatalog.modelKey(for: c.uic) == key,
+        guard st.kind == .ride, !isAboard, let n = st.ride, let c = Optional(t.rides[n].from), StationLevels.key(uic: c.uic) == key,
               let l = s.platform(c.quay.label) else { return nil }
         return Here(step: i, level: l, isFollowed: isFollowed, day: day)
     }
@@ -161,6 +161,8 @@ final class LevelsMapLayer: MapLayer {
 
     /// The phone's own sensors, while a followed walk is in the station and somebody looks at the map: which level they are sure of, twice a second.
     private func hears(_ key: String?) {
+        // (a plan has no ways the sensors could follow)
+        let key = key.flatMap { StationLayout.isKey($0) ? nil : $0 }
         guard key != heard else { return }
         heard = key
         listens?.cancel()
@@ -206,6 +208,8 @@ final class LevelsMapLayer: MapLayer {
     private func draw(on surface: MapSurface) {
         guard let s = levels.scene, let floor = levels.floor else { surface.setMarkers([]); surface.setShapes([]); return }
         let f = s.mesh.floors[floor], up = s.sea + f.z
+        // (an island has one sign from afar, and one at each edge from near)
+        let paired = Set(s.signs.lazy.filter { $0.floor == floor && $0.kind == .island }.flatMap { $0.text.split(separator: "/").map(String.init) })
         var out: [MapMarker] = []
         for (n, sign) in s.signs.enumerated() where sign.floor == floor {
             var m = MapMarker(id: "level\(n)", coordinate: sign.place, icon: .nothing)
@@ -218,10 +222,11 @@ final class LevelsMapLayer: MapLayer {
                 m.zooms = ZoomSpan(from: zoom)
             }
             switch sign.kind {
-            case .platform:
+            case .platform, .island:
                 m.icon = .edge(sign.text, radius: 10)
                 m.order = 0.9
-                m.zooms = ZoomSpan(from: 16.2)
+                m.zooms = sign.kind == .island ? ZoomSpan(from: 16.2, to: Self.edges) : ZoomSpan(from: paired.contains(sign.text) ? Self.edges : 16.2)
+                m.rank = .stop
             case .sector: says(11, .medium, importance: 4, from: 17.8)
             case .passage: says(13, .semibold, importance: 0, from: 16.2)
             case .exit, .up:
@@ -234,7 +239,7 @@ final class LevelsMapLayer: MapLayer {
                 m.zooms = ZoomSpan(from: sign.kind == .tickets ? 18.6 : 17.4)
                 m.order = 0.3
             }
-            m.spoken = sign.text
+            m.spoken = sign.kind == .platform || sign.kind == .island ? String(localized: "Platform \(sign.text)") : sign.text
             out.append(m)
         }
         surface.setMarkers(out)
@@ -244,6 +249,17 @@ final class LevelsMapLayer: MapLayer {
     }
 
     private var isPlan = false
+    /// From this zoom on each side of an island has its own number.
+    private static let edges = 18.0
+
+    /// A platform's sign opens its departures, as it does on the map from above.
+    func tapped(_ id: String, at coordinate: CLLocationCoordinate2D) {
+        guard let s = levels.scene, let n = Int(id.dropFirst("level".count)), s.signs.indices.contains(n), let uic = s.signs[n].stop.flatMap(Int.init),
+              let stop = (app.stops as? StopStore)?.index?.pack.stop(uic: uic) else { return }
+        let ref = s.signs[n].kind == .platform ? s.signs[n].text : nil
+        if case .departures? = app.path.last { app.path.removeLast() }
+        app.open(.departures(stop.place(edge: ref.flatMap { r in stop.edges.first { $0.ref == r } })))
+    }
 
     private static func symbol(_ k: LevelSign.Kind) -> String {
         switch k {

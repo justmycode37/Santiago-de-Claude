@@ -18137,6 +18137,28 @@
         }
       }
     },
+    "From above": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Von oben"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vue d’en haut"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dall’alto"
+          }
+        }
+      }
+    },
     "From here": {
       "localizations": {
         "de": {

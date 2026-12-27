@@ -9,8 +9,6 @@ struct MapControls: View {
     @State private var isTurned = false
     /// Where they begin on the screen.
     @State private var top: CGFloat = 0
-    /// The levels of the station are open under their button.
-    @State private var showsLevels = false
 
     private var room: CGFloat? {
         guard app.sheetIsUp(search), app.screenHeight > 0, app.sheetHeight > 0 else { return nil }
@@ -18,7 +16,7 @@ struct MapControls: View {
     }
 
     var body: some View {
-        let shown = MapButtons.shown(room: room, isTurned: isTurned, hasLevels: app.map.levels.station != nil), isOpen = showsLevels && shown.contains(.levels)
+        let shown = MapButtons.shown(room: room, isTurned: isTurned, hasLevels: app.map.levels.station != nil), isOpen = app.map.levels.isListed && shown.contains(.levels)
         GlassEffectContainer(spacing: 6) {
             VStack(alignment: .trailing, spacing: MapButtons.gap) {
                 ForEach(shown, id: \.self) { b in
@@ -32,9 +30,8 @@ struct MapControls: View {
         .background { MapTurn(map: app.map, isTurned: $isTurned) }
         .animation(.easeOut(duration: 0.2), value: shown)
         .animation(still ? .easeOut(duration: 0.15) : .bouncy(duration: 0.35, extraBounce: 0.05), value: isOpen)
-        .onChange(of: app.map.levels.station?.key) { showsLevels = false }
         #if DEBUG
-        .onChange(of: app.map.levels.station?.key, initial: true) { if DebugScene.showsLevels { showsLevels = true } }
+        .onChange(of: app.map.levels.station?.key, initial: true) { if DebugScene.showsLevels { app.map.levels.isListed = true } }
         #endif
     }
 
@@ -43,7 +40,7 @@ struct MapControls: View {
         case .locate: LocateButton()
         case .layers: RoundGlassButton("square.3.layers.3d", label: "Map layers") { app.showMapLayers = true }
         case .compass: MapCompass(map: app.map)
-        case .levels: LevelButton(isOpen: $showsLevels)
+        case .levels: LevelButton()
         }
     }
 }
