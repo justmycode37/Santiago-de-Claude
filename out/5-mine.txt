@@ -1,0 +1,8 @@
+Traceback (most recent call last):
+  File "/Users/runner/work/Santiago-de-Claude/Santiago-de-Claude/.github/live/compare.py", line 22, in <module>
+    a, b = read(sys.argv[1]), read(sys.argv[2])
+                              ~~~~^^^^^^^^^^^^^
+  File "/Users/runner/work/Santiago-de-Claude/Santiago-de-Claude/.github/live/compare.py", line 5, in read
+    for line in open(path, errors="replace"):
+                ~~~~^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '/tmp/v/mine.txt'
