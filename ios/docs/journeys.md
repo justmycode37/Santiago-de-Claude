@@ -83,6 +83,7 @@ The model, by what it answers:
   (`RoughStartNote`) with a button for the exact position and one for another start, and is planned again once the exact place is known.
 - `returned()` when the app comes to the front (asks for the live times, plans a "Leave now" list again once all of it has left),
   `keepCopy()` when it goes away. The store does the same itself when the network is back.
+- **"Last connection"** in the time sheet looks for the last sensible one on the evening of the day on the wheels (`lastDeparture(on:)`, `LastConnection`; until 04:00) and plans from when it leaves. It is not offered with a stop on the way.
 - **Up to three stops on the way** (`JourneyVia`, `store.vias`; changed as a list by `ViaRows.swift`, shown as one by `ViaStays`): `via` is the first and has those after it (`all`, `JourneyVia.chain`), so what
   keeps, saves, shares or follows a trip has them all; each has a stay, together 12 h at most. In a journey a via is named by its count from the last (`number`):
   the ones already visited go from the front. A change can have two of them. The engine's short link holds one only, so a trip with more is always
