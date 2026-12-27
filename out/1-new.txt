@@ -1,1 +1,13 @@
 2726 texts, 0 to put right
+✘ Suite LandAroundTests failed after 3.984 seconds with 14 issues.
+✘ Test fromHigherUpNothingIsAskedForBesideThePicture() failed after 3.983 seconds with 12 issues.
+✘ Test fromHigherUpNothingIsAskedForBesideThePicture() recorded an issue at LandAroundTests.swift:88:13: Expectation failed: (around.wishes → [Santiago.TileQueue.Wish(key: Santiago.TileKey(level: 13, x: 8580, y: 6252), rank: 900000.0)]).isEmpty → false
+✘ Test run with 6 tests in 1 suite failed after 3.985 seconds with 14 issues.
+✘ Test theLandGoesOnBesideThePicture() failed after 3.983 seconds with 2 issues.
+✘ Test theLandGoesOnBesideThePicture() recorded an issue at LandAroundTests.swift:78:9: Expectation failed: (views == 192 → true) && (bare > 100 → false)
+✘ Test theLandGoesOnBesideThePicture() recorded an issue at LandAroundTests.swift:79:9: Expectation failed: (most → 10) <= 8
+✘ Test run with 6 tests in 1 suite failed after 3.985 seconds with 14 issues.
+✔ Test run with 2 tests in 2 suites passed after 38.043 seconds.
+MEMORY at most 63 MB, with aCellsNearestPlace(),fromHigherUpNothingIsAskedForBesideThePicture(),theLandGoesOnBesideThePicture(),whatLiesOnRoughLandIsLeftOutAlone(),whatLiftsTheEyeComesFirst(),whereNoFinerLandExistsAStopLiesOnWhatThereIs()
+MEMORY at most 97 MB, with aStopIsThereWhereverTheMiddleOfItsSquareLies()
+FAILED (1), all of it: /var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T//santiago-logic-6452a517/test.log
