@@ -92,9 +92,12 @@ import Testing
     /// - Parameter tiles: when the network brings the flat map's tiles
     private static func turn(_ turns: inout WorldTurns, from: Double = 100, picture: Double = .infinity, tiles: [Double] = (0...600).map { Double($0) / 10 }, houses: Double = .infinity,
                              isShown: (Double) -> Bool = { _ in false }, quick: Double = .infinity) -> Double? {
-        (0...600).lazy.map { Double($0) / 10 }.first { t in
-            turns.groundWaits(from + t, hasPicture: t >= picture, cameAt: from + (tiles.last { $0 <= t } ?? -.infinity), isShown: isShown(t), hasHouses: t >= houses, isQuick: t >= quick) == nil
+        for k in 0...600 {
+            let t = Double(k) / 10, last: Double = tiles.last { $0 <= t } ?? -.infinity
+            let waits = turns.groundWaits(from + t, hasPicture: t >= picture, cameAt: from + last, isShown: isShown(t), hasHouses: t >= houses, isQuick: t >= quick)
+            if waits == nil { return t }
         }
+        return nil
     }
 
     /// First the flat map, then the houses nearby, then the world's own ground; and none of them waits for ever.
