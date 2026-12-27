@@ -593,6 +593,20 @@ struct TunnelTests {
             } } } }
             #expect(open.isEmpty, "\(which), \(lower) m lower, \(f.place): \(open.count) of \(asked) looks go through, as \(open.first ?? "")")
         }
+        if which == 7, lower == 1.55 {
+            for (k, h) in file.holes[f.holes].enumerated() {
+                let m = try #require(TunnelMouth(file, f, h)), z = m.line[0].z
+                print("tunnels: TRACE hole \(k) middle \(m.middle) half \(m.half) share \(m.share) lean \(m.lean) walls \(m.walls) z \(z) left \(f.left) right \(f.rightEnd)")
+                for side in [1.0, -1.0] { for t in [0.7, 0.77, 0.84, 0.91, 0.98].map({ $0 * side }) {
+                    let foot = SIMD3(m.middle + t * m.half, 0, z - 0.8), way = SIMD3(side, 1, -(2.0).squareRoot()), a = foot - way * 12, b0 = foot + way * 12
+                    let onLand = first(a, b0, b.land), onFront = first(a, b0, b.front)
+                    func at(_ x: (at: Double, which: Int)?) -> String { x.map { let p = a + (b0 - a) * $0.at; return "\((p * 1000).rounded() / 1000)" } ?? "none" }
+                    print("tunnels: TRACE \(k) t \(t) land \(at(onLand)) front \(at(onFront))\(onFront.map { " of \(b.front[$0.which].map { ($0 * 100).rounded() / 100 })" } ?? "")")
+                } }
+                // the skirts below the floor
+                for c in b.front where c.allSatisfy({ $0.z < z + 0.2 && abs($0.y) < 3 && abs($0.x - m.middle) < m.half + 2 }) { print("tunnels: TRACE low \(k) \(c.map { ($0 * 100).rounded() / 100 })") }
+            }
+        }
         // And the floor goes down there over the whole width of each opening.
         for h in file.holes[f.holes] {
             let m = try #require(TunnelMouth(file, f, h))

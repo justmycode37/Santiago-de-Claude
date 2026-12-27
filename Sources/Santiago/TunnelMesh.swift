@@ -302,9 +302,9 @@ nonisolated struct TunnelMesh {
                 func corner(_ s: Section, _ v: Double) -> Corner { Corner(p: s.p + s.right * v + up * 0.08, n: up, tone: h.way.rawValue | Self.inside, beside: v - t, edge: h.way.isRail ? h.wide : wide, high: Self.begins + s.along * faster) }
                 add([corner(a, from), corner(a, to), corner(b, to), corner(b, from)])
             }
-            // A little behind the front it goes down: one would look through below it, where the land before it lies lower. It is as light as the way out there, and wider than the floor, for whoever looks in from the side: by as much as one sees past the edge of the opening's wall at 45°.
+            // A little behind the front it goes down: one would look through below it, where the land before it lies lower. It is as light as the way out there, and wider than the floor, for whoever looks in from the side.
             // (Not at the front itself: there it was drawn before the land, as a pale sill across half a metre of the way. And further in where the wall beside it is short, or it stood in the grass beside that.)
-            let beside = min(m.walls.left, m.walls.right) - m.half, more = max(0, min(0.6, beside - Self.hidden)), far = Self.end + max(0, Self.hidden - beside)
+            let beside = min(m.walls.left, m.walls.right) - m.half, more = max(0, min(0.3, beside - Self.hidden)), far = Self.end + max(0, Self.hidden - beside)
             let (l, r) = (from / m.share - (k == 0 ? more : 0), to / m.share + (k == lines.count - 1 ? more : 0)), floor = some[0].p.z + m.rise * far / m.share
             func place(_ v: Double) -> SIMD2<Double> { m.place(0, v) + m.front.inward * far }
             func edge(_ v: Double, _ z: Double) -> Corner { let p = place(v); return Corner(p: SIMD3(p.x, p.y, z), n: up, tone: h.way.rawValue | Self.inside, beside: v * m.share - t, edge: h.way.isRail ? h.wide : wide, high: -0.5) }
