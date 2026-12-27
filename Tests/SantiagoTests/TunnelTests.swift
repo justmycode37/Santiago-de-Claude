@@ -1188,7 +1188,7 @@ struct TunnelTests {
     /// Where a front's wall ends right beside the wall along the way, and comes down steeply to that end, the earth behind the other one goes on as high as the end is, and does not go down as steeply on and on: there was a ditch. And none lies over that steep end.
     @Test(arguments: [-0.6, 0, -4]) func pastTheFrontsEndTheEarthGoesOn(askew: Double) throws {
         let place = CLLocationCoordinate2D(latitude: 46.8004, longitude: 8.2006), walls = [[-3.4, 0, -12, askew, 7, 6], [3.4, 0, 12, askew, 7, 6]]
-        let index = TunnelIndex(try #require(TunnelFile(try Self.file([Front(lat: place.latitude, lon: place.longitude, top: 7, side: 4.5, fill: 0.5, wings: walls, sideUp: 3)]))))
+        let index = TunnelIndex(try #require(TunnelFile(try Self.file([Front(lat: place.latitude, lon: place.longitude, top: 7, side: 4.5, fill: 0.5, sideUp: 3, wings: walls)]))))
         // (what the walls hold stands two metres behind them)
         let way = simd_normalize(SIMD2(8.6, askew)), was = { (p: SIMD2<Double>) -> Double in let x = abs(p.x), behind = p.y - askew * max(0, x - 3.4) / 8.6; return x > 12 || behind > 2 ? 9 : 0 }, land = try self.land(index, round: place, was)
         var (low, over, asked) = ([String](), [String](), 0)
@@ -1584,6 +1584,7 @@ struct TunnelTests {
         print("tunnels: box \(pairs) pairs, \(held) in the way, \(wrong) wrong; walls with 0, 1, 2 bends \(bends)")
         #expect(wrong == 0 && pairs > 1000)
     }
+}
 
 private extension LocalFrame {
     /// Metres from a frame's middle to a square.
