@@ -21,3 +21,6 @@ mac=[r'land\(_ url']+'aTubeIsNotSeenThroughTheLand aMouthIsDrawn nothingFlickers
 (tests/'LandCutTests.swift').write_text(without((ios/'SantiagoTests/LandCutTests.swift').read_text(),['aLandmarksListCarriesTheCuts']))
 t=without((ios/'SantiagoTests/ShoreTests.swift').read_text(),['keptTilesKnowTheirQuays']).replace('ShoreIndex.app)','ShoreFile(Data(contentsOf: URL(fileURLWithPath: "data/shores.bin"))).map(ShoreIndex.init))').replace(' && file.fingerprint == ShoreFile.appFingerprint','')
 (tests/'ShoreTests.swift').write_text(t)
+# (the land's own: all up to the first that asks for a Mac's clock, but the one that needs the overview's file)
+t=(ios/'SantiagoTests/LandTests.swift').read_text(); i=t.index("    /// Tests are not optimised, as the simulator's builds are")
+(tests/'LandTests.swift').write_text(without(t[:i].rstrip()+'\n}\n',['trianglesOnEachOtherAreRefused']))

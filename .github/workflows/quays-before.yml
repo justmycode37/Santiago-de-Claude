@@ -8,7 +8,7 @@ permissions:
 jobs:
   before:
     # The new tests have to fail without what they are for.
-    strategy: { fail-fast: false, matrix: { without: [marker, unmoved] } }
+    strategy: { fail-fast: false, matrix: { without: [nothing, marker, unmoved] } }
     runs-on: ubuntu-latest
     container: swift:6.2-noble
     timeout-minutes: 25
@@ -19,4 +19,4 @@ jobs:
       - run: apt-get update -qq && apt-get install -yqq zlib1g-dev python3 >/dev/null; python3 prepare.py; python3 without.py ${{ matrix.without }}
       - run: set -o pipefail; swift build --build-tests 2>&1 | grep -E "error|Build|Compiling" | grep -v "^\[" | sort -u | tail -40
       - run: |
-          swift test --skip-build --filter 'ShoreTests|LandCutTests' > all.txt 2>&1 || echo "ended with $?"; cut -c1-420 all.txt | grep -aE "✘|↳|✔ Test [a-z]|Test run|error" | tail -60 || true; grep -qa "✘" all.txt
+          swift test --skip-build --filter 'ShoreTests|LandCutTests|/LandTests|\.LandTests' > all.txt 2>&1 || echo "ended with $?"; cut -c1-420 all.txt | grep -aE "✘|↳|✔ Test [a-z]|Test run|error" | tail -60 || true; if [ ${{ matrix.without }} = nothing ]; then ! grep -qa "✘" all.txt; else grep -qa "✘" all.txt; fi
