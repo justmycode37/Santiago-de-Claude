@@ -24,12 +24,12 @@ struct SavedJourneyCard: View {
         Button { if let trip { search.openTrip(trip) } } label: {
             let layout = isLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 14))
             layout {
-                Image(systemName: "bookmark").font(.system(size: 21)).frame(width: 30).accessibilityHidden(true)
+                CardSymbol("bookmark", isPinned: isLarge && card.isPinned)
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         // (two names, not one as on the other cards)
                         Text(verbatim: card.saved.ends(isRoomy: isRoomy)).font(.headline).lineLimit(isRoomy ? 2 : 4)
-                        if card.isPinned { Image(systemName: "pin").font(.footnote.weight(.medium)).foregroundStyle(.secondary) }
+                        if card.isPinned, !isLarge { CardPin() }
                     }
                     detail
                 }

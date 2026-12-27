@@ -65,7 +65,8 @@ private struct SearchStrip: View {
     }
 
     private var field: some View {
-        TextField(text: Binding(get: { search.query }, set: { search.setQuery($0) }), prompt: Text(search.assigning?.searchPrompt ?? "Stop, place or address")) { EmptyView() }
+        TextField(text: Binding(get: { search.query }, set: { search.setQuery($0) }), prompt: Text(verbatim: "")) { EmptyView() }
+        .background(alignment: .leading) { if search.query.isEmpty { FieldPrompt(search.assigning?.searchPrompt ?? "Stop, place or address").foregroundStyle(Color(uiColor: .placeholderText)) } }
         // (said here: the field does not pass its label on)
         .accessibilityLabel(search.assigning.map { Text($0.searchPrompt) } ?? Text("Destination: search places, food, shops and addresses"))
         .font(.title3)
