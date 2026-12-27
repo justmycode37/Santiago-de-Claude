@@ -52,3 +52,10 @@
 130 |             box.astc.encode(into: box.encoded, commands: cmd)
 
 [#SendableClosureCaptures]: <https://docs.swift.org/compiler/documentation/diagnostics/sendable-closure-captures>
+/Users/runner/work/Santiago-de-Claude/Santiago-de-Claude/ios/Santiago/World/Model/BridgeFile.swift:493:17: warning: immutable value 'piece' was never used; consider replacing with '_' or removing it [#no-usage]
+491 |         for i in lanes {
+492 |             guard let l = led[i], at.x >= l.low.x, at.y >= l.low.y, at.x <= l.high.x, at.y <= l.high.y else { continue }
+493 |             let piece = file.pieces[i], n = Self.nearest(l.points, l.points.indices, q, m, toward, far)
+    |                 `- warning: immutable value 'piece' was never used; consider replacing with '_' or removing it [#no-usage]
+494 |             let a = SIMD2<Double>(l.sides[n.from]), s = (a + (SIMD2<Double>(l.sides[min(n.from + 1, l.sides.count - 1)]) - a) * n.part) / 100
+495 |             guard n.away <= max(s.x, s.y) + room else { continue }
