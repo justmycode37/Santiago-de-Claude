@@ -153,7 +153,7 @@ async function searchArea() {
   const bbox: PlaceBbox = [view.getWest(), view.getSouth(), view.getEast(), view.getNorth()];
   const [online, , kante] = await Promise.all([searchPlacesOnline(text, bbox).catch(() => null), loadPlaces(bbox), searchKante(text).catch(() => null)]);
   if (id !== searchState.reqId || !pins || pins.text !== text) return;
-  const res = combineResults(text, null, online, searchPlaces(text, true), kante).filter((r) => isPlaceResult(r) && view.contains(r.lngLat));
+  const res = combineResults(text, online, searchPlaces(text, true), kante).filter((r) => isPlaceResult(r) && view.contains(r.lngLat));
   if (!res.length) return void showToast(['Nothing found in this part of the map for', { asIs: `“${text}”` }]);
   Object.assign(searchState, { results: res, partial: false, last: { field, text } });
   if (field === 'from') return void showFromPins(res, text);

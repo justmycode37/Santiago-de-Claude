@@ -235,7 +235,7 @@ export function request(fromLL: LngLat | null | undefined, dest: { lngLat?: LngL
   query?: TimeQuery | null, routing?: RoutingOptions, via?: ViaAsk) {
   if (!fromLL || !dest?.lngLat) return null;
   const body: PlanBody = { start: { case: 'from', value: { pos: coord(fromLL) } }, to: placeRef({ lngLat: dest.lngLat, kanteId: dest.kanteId }), options: routing || options() };
-  if (via) body.via = viasOf(via).map((v) => (KANTE && (KANTE.has('via_place') || !KANTE.ok()) ? { place: placeRef(v), stayS: v.stayS } : { station: v.kanteId || '', stayS: v.stayS }));
+  if (via) body.via = viasOf(via).map((v) => (KANTE.has('via_place') ? { place: placeRef(v), stayS: v.stayS } : { station: v.kanteId || '', stayS: v.stayS }));
   const { mode, date, time, at: atMs } = query || {};
   if (date || time) {
     const now = swissParts(nowMs()), t = fromSwiss(date || now.date, time || now.time, atMs);

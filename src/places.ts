@@ -27,7 +27,7 @@ interface PhotonProperties {
 }
 type PhotonAnswer = { features?: { geometry: { coordinates: LngLat }; properties?: PhotonProperties }[] };
 type WikidataClaims = { entities?: Record<string, { claims?: Record<'P18' | 'P154', { mainsnak?: { datavalue?: { value?: string } } }[] | undefined> }> };
-const PHOTON = 'https://photon.komoot.io/', UNNAMED_M = 250, ENGINE_WAIT_MS = 2500, SAME_PLACE_M = 150;
+const PHOTON = 'https://photon.komoot.io/', UNNAMED_M = 250, SAME_PLACE_M = 150;
 const COUNTRIES = new Set(['CH', 'LI']), OSM_TYPES = { N: 'node', W: 'way', R: 'relation' } as const;
 const SKIP_KEYS = new Set('highway information boundary place landuse natural waterway power barrier route'.split(' '));
 const WHEEL: Record<string, string> = { yes: 'Wheelchair accessible', limited: 'Partly wheelchair accessible', no: 'Not wheelchair accessible' };
@@ -181,11 +181,6 @@ async function photonByName(text: string, center: LngLat, origin: Origin, bbox: 
   const list = photonFound(await getJSON<PhotonAnswer>(`${PHOTON}api/?${params}`), origin), from = origin || center;
   return list.map((r, i) => ({ r, score: i * 0.3 + distance(from, r.lngLat) / 1000 })).sort((a, b) => a.score - b.score).map((x) => x.r);
 }
-async function engineHas(feature: string): Promise<boolean> {
-  if (!KANTE.available()) return false;
-  if (!KANTE.ok()) await Promise.race([KANTE.ready().catch(() => null), new Promise((ok) => setTimeout(ok, 1500))]);
-  return KANTE.has(feature);
-}
 export const picturesInEngine = (): boolean => KANTE.has('search-pictures');
 async function engineSearch(req: Parameters<typeof KANTE.search>[0]) {
   const key = `kante ${JSON.stringify(req)}`;
@@ -226,7 +221,7 @@ async function engineByName(text: string, center: LngLat, origin: Origin, bbox: 
 }
 /** The engine's record of a place kept by its name and point only (the history, the saved places): by its id, else the nearest of its name. */
 async function lookUp({ title, lngLat, kanteId }: PlaceRef): Promise<Found | null> {
-  if (!lngLat || !KANTE.available()) return null;
+  if (!lngLat) return null;
   const [x, y] = lngLat, near = await engineByName(title, lngLat, lngLat, [x - 0.003, y - 0.002, x + 0.003, y + 0.002]).catch(() => []);
   return near.find((f) => !!kanteId && f.id === kanteId)
     || nearestFirst(near.filter((f) => fold(f.title) === fold(title) && distance(lngLat, f.lngLat) < SAME_PLACE_M), lngLat)[0] || null;
@@ -258,14 +253,9 @@ async function details(ref: PlaceRef): Promise<PlaceDetails> {
     wheelchair: (info.wheelchair && WHEEL[info.wheelchair]) || '', photos: photo ? [{ url: photo, logo }] : [],
   };
 }
-/** `details()` for `show`, and again once the engine is ready, for a place to look up that it could not answer for yet. */
 async function showDetails(r: PlaceRef, show: (d: PlaceDetails) => void): Promise<void> {
-  const early = !r.info && !r.id && !KANTE.ok(), d = await details(r).catch(() => null);
+  const d = await details(r).catch(() => null);
   if (d) show(d);
-  if (!early || (d && (d.phone || d.website || d.hoursText || d.weekHours.length || d.photos.length))) return;
-  const again = () => void details(r).then(show, () => {});
-  if (KANTE.ok()) return again();
-  const off = KANTE.onMeta(() => (off(), again()));
 }
 export function splitOpenNow(text: string): [string, boolean] {
   const f = fold(text), m = OPEN_NOW.exec(f), rest = m ? (f.slice(0, m.index) + ' ' + f.slice(m.index + m[0].length)).replace(/\s+/g, ' ').trim() : '';
@@ -276,10 +266,10 @@ async function search(text: string, { center, origin, radiusKm = 1.5, bbox, via 
   const [q, openNow] = splitOpenNow(text.trim());
   if (q.length < 2 || !center) return { category: null, openNow, results: [] };
   const c = matchCategory(q);
-  const engineAsk = () => (c ? engineNearby(c, center, origin, radiusKm, bbox) : engineByName(q, center, origin, bbox)).catch(() => null);
-  let list = via !== 'photon' && await engineHas('search-tags')
-    ? await Promise.race([engineAsk(), new Promise<null>((ok) => setTimeout(() => ok(null), ENGINE_WAIT_MS))]) : null;
-  list ||= c ? await photonNearby(c, center, origin, radiusKm, bbox) : await photonByName(q, center, origin, bbox);
+  // Only the comparison tool explicitly requests Photon.
+  const list = via === 'photon'
+    ? c ? await photonNearby(c, center, origin, radiusKm, bbox) : await photonByName(q, center, origin, bbox)
+    : c ? await engineNearby(c, center, origin, radiusKm, bbox) : await engineByName(q, center, origin, bbox);
   for (const r of list) r.subtitle = subtitle(r);
   return { category: c ? c.label : null, openNow, results: list as PlaceSearchResult[] };
 }
@@ -328,7 +318,7 @@ async function enrich(list: PlaceSearchResult[]): Promise<PlaceSearchResult[]> {
   return list;
 }
 async function reverse(lngLat: LngLat, { via }: { via?: 'engine' | 'photon' } = {}) {
-  if (via !== 'photon' && await engineHas('reverse-poi')) {
+  if (via !== 'photon') {
     const p = await KANTE.reverse(coord(lngLat)).catch(() => null);
     if (p && p.distM != null) {
       if (!p.name) return null;
@@ -336,6 +326,7 @@ async function reverse(lngLat: LngLat, { via }: { via?: 'engine' | 'photon' } = 
       const far = p.distM ?? (p.kind === EngineKind.COORD ? 0 : distance(lngLat, ll(p.pos)));
       return { title: far > 80 ? `Near ${name}` : name };
     }
+    return null;
   }
   const params = new URLSearchParams({ lat: lngLat[1].toFixed(5), lon: lngLat[0].toFixed(5), lang: photonLang() });
   const f = ((await getJSON<PhotonAnswer>(`${PHOTON}reverse?${params}`)).features || [])[0], p = f?.properties;

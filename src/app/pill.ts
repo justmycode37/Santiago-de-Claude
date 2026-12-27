@@ -541,7 +541,7 @@ export function fitJourney() {
   });
 }
 export const fitStep = (i: number) => ((st) => st && fitCoords(stepCoords(st), st.type === 'ride' ? 15.5 : 17))(journey.steps[i]);
-function timetableMessage(meta: Meta | null) {
+function timetableMessage(meta: Pick<Meta, 'validFrom' | 'validTo'> | null) {
   const day = (d: string) => dayLabel(fromSwiss(d, '12:00')).replace(/^(Today|Tomorrow|Yesterday)$/, (w) => w.toLowerCase());
   const asked = journey.query.date || swissDate(nowMs()), what = `The timetable for ${day(asked)} isn't available`;
   return meta?.validTo && asked > meta.validTo ? `${what} yet — it covers trips until ${day(meta.validTo)}.`
@@ -634,20 +634,11 @@ export async function startJourney(r: JourneyDest, replanned?: boolean, origin?:
   if (!replanned && !following) ((a) => queueMicrotask(() => !stale() && fitEnds(a, r.lngLat)))(journey.origin.ll);
   const join = journey.join;
   if (join) joinPlanned();
-  const from = journey.origin.ll, asked = journey.origin.query || journey.query, via0 = journey.via;
-  const planVia = (v: typeof via0) => join ? joinPlans(from, r, join.friend) : on ? planAboard(on, r, v) : KanteJourney.plans(from, r, asked, shared && { rides: shared.rides, core: shared.core }, v);
-  const early = via0 && !KANTE.ok() ? planVia(via0) : null; // beside GetMeta, not after it; kept unless the engine turns out not to take a via place
-  if (early) {
-    early.catch(() => {});
-    await KANTE.ready(true);
-    if (stale()) return;
-  }
-  const noVia = !!journey.via && KANTE.ok() && (!KANTE.has('via') || !(KANTE.has('via_place') || viasOf(journey.via).every((v) => !!v.kanteId?.startsWith('st:'))));
-  if (noVia) showToast("Via stops aren't available right now");
-  const via = noVia ? null : journey.via;
+  const from = journey.origin.ll, asked = journey.origin.query || journey.query, via = journey.via;
   try {
     startPlatforms();
-    const planned = early && via === via0 && (KANTE.has('via_place') || !KANTE.ok()) ? early : planVia(via);
+    const planned = join ? joinPlans(from, r, join.friend) : on ? planAboard(on, r, via)
+      : KanteJourney.plans(from, r, asked, shared && { rides: shared.rides, core: shared.core }, via);
     warmStations([from, ...viasOf(via).map((v) => v.lngLat), r.lngLat], asked.date, planned);
     let opts = await planned;
     if (stale()) return;
@@ -683,7 +674,7 @@ export async function startJourney(r: JourneyDest, replanned?: boolean, origin?:
     if (!opts && back) return back();
     if (viaLeftOut(opts)) sayViaLeftOut();
     if (!opts) {
-      const day = journey.query.date || swissDate(nowMs()), meta = await KANTE.ready(true).catch(() => null);
+      const day = journey.query.date || swissDate(nowMs()), meta = await KANTE.timetable().catch(() => null);
       if (stale()) return;
       const outOfRange = !!(meta && ((meta.validFrom && day < meta.validFrom) || (meta.validTo && day > meta.validTo)));
       return showPlanFail(outOfRange ? timetableMessage(meta) : 'No public transport connection found for this trip.', false, restore);
@@ -714,7 +705,7 @@ export async function startJourney(r: JourneyDest, replanned?: boolean, origin?:
     const refusal = viaRefusal(e), why = engineFailure(e), days = noTimetable(e), ours = !days && !why && !KANTE?.failure(e);
     if (ours) console.error('Planning the journey failed:', e);
     if (back && !days) return (back(), void (refusal && showToast(refusal, 8000)));
-    const meta = days ? await KANTE.ready(true) : null;
+    const meta = days ? await KANTE.timetable() : null;
     if (stale()) return;
     const msg = days ? timetableMessage(meta) : refusal ? refusal : why ? engineMessage(why, 'Journeys')
       : ours ? 'Something went wrong while looking for connections.' : 'No public transport connection found for this trip.';

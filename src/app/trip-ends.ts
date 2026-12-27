@@ -86,7 +86,7 @@ function openTimeSheet(mode: TimeMode) {
   setTMode(mode);
   const ref = journey.conn ? (mode === 'arr' ? journey.conn.t1 : journey.conn.t0) : nowMs(), sw = journey.query.mode !== mode && !!journey.conn;
   [tDate.value, tTime.value] = [sw ? dateValue(ref) : journey.query.date || dateValue(ref), sw ? swissHm(ref) : journey.query.time || swissHm(ref)];
-  KANTE.ready().then((m) => Object.assign(tDate, { min: m?.validFrom || '', max: m?.validTo || '' }), () => {});
+  KANTE.timetable().then((m) => Object.assign(tDate, { min: m?.validFrom || '', max: m?.validTo || '' }), () => {});
   setTimeOpen(true);
   if (!madeInert.length) madeInert = ([...document.body.children] as HTMLElement[]).filter(
     (el) => el !== tSheet && el !== tDim && el.id !== 'srSay' && el.id !== 'toast' && el.tagName !== 'SCRIPT' && !el.inert);

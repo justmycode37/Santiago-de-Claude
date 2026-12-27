@@ -1,4 +1,4 @@
-// Live journey polling from Kante GetTrip, staleness reporting, and screen-reader change announcements.
+// Journey details, staleness reporting and screen-reader change announcements.
 import { applyLiveTimes, fmtTime, isRide, lateMin, lineLabel, liveMs, modeOf, stopName, syncEnds, viaStep } from './journey-steps.ts';
 import { viasOf } from '../shared-journey.ts';
 import { tripLive } from './tracking.ts';
@@ -12,7 +12,7 @@ import { KANTE_LIVE } from '../live.ts';
 import { KanteJourney, type Journey, type JourneyRide } from '../engine-journey.ts';
 import { announce, type Said } from '../announce.ts';
 import { nowMs } from '../now.ts';
-import type { Trip } from '../kante-api.ts';
+import { LiveState, type Trip } from '../kante-api.ts';
 import { seeRides } from './trip-reminders.ts';
 import { isOff } from './journey-notes.ts';
 import { skippedStop } from './ride-trouble.ts';
@@ -84,7 +84,7 @@ export const rideTrip = (s: JourneyRide | null | undefined, n: number, anyState?
 export async function livePoll() {
   if (!journey.conn || (document.hidden && !document.body.classList.contains('following')) || !tripLive() || !KANTE?.base) return;
   const id = journey.req, now = nowMs(), conn = journey.conn;
-  const todo = rides().flatMap((s) => s.legs.map((leg, n) => ({ s, leg, n }))).filter(({ s, n }) => !s.live[n].busy && arrOf(s) > knownAt(s, n, now) - 120000);
+  const todo = rides().flatMap((s) => s.legs.map((leg, n) => ({ s, leg, n }))).filter(({ s, n }) => !s.live[n].busy && s.live[n].trip?.live !== LiveState.TIMETABLE && arrOf(s) > knownAt(s, n, now) - 120000);
   if (!todo.length) return;
   const before = liveSig();
   [() => seeLive(conn), seeRides].forEach((f) => f());

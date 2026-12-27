@@ -82,6 +82,7 @@ impl PoiInfoInterner {
 macro_rules! consts { ($($k:ident: $t:ty = $v:expr),* $(,)?) => { $(const $k: $t = $v;)* }; }
 pub(crate) use consts;
 macro_rules! push_row { ($($v:expr => $x:expr),* $(,)?) => { $($v.push($x);)* }; }
+pub mod shards;
 consts! {
     KIND_STATION: u8 = 0, KIND_POI: u8 = 1, KIND_STREET: u8 = 2, CLS_SHIFT: u32 = 30, CLS_NAME: u32 = 0, CLS_ALT: u32 = 1, CLS_LOC: u32 = 2,
     MINOR: u32 = 1 << 29, ID_MASK: u32 = MINOR - 1, SOLE: u32 = 1 << 31, KEYWORD: u32 = 1 << 30, POST_MASK: u32 = !(SOLE | KEYWORD),
@@ -581,6 +582,55 @@ mod build {
             addrs.len() - (n_osm - n_twins), n_osm - n_twins));
         (by_loc, by_pc)
     }
+    pub(super) fn index_words(ix: &mut SearchIndex, fwd: Vec<u32>, fwd_off: Vec<u32>, n_name_of: &[u8]) {
+        let n_vocab = ix.vocab.len();
+        let ncount = csr_off(n_vocab, fwd.iter().filter(|&&e| e >> CLS_SHIFT != CLS_LOC).map(|&e| (e & ID_MASK) as usize));
+        let lcount = csr_off(n_vocab, fwd.iter().filter(|&&e| e >> CLS_SHIFT == CLS_LOC).map(|&e| (e & ID_MASK) as usize));
+        let (mut npost, mut lpost, mut nc, mut lc) = (vec![0u32; ncount[n_vocab] as usize], vec![0u32; lcount[n_vocab] as usize], ncount.clone(), lcount.clone());
+        for (di, &n_name) in n_name_of.iter().enumerate() {
+            for &e in &fwd[fwd_off[di] as usize..fwd_off[di + 1] as usize] {
+                let (id, cls) = ((e & ID_MASK) as usize, e >> CLS_SHIFT);
+                if cls == CLS_LOC { (lpost[lc[id] as usize], lc[id]) = (di as u32, lc[id] + 1); }
+                else {
+                    let v = di as u32 | if cls == CLS_NAME && n_name == 1 { SOLE } else { 0 } | if cls == CLS_ALT && e & MINOR != 0 { KEYWORD } else { 0 };
+                    (npost[nc[id] as usize], nc[id]) = (v, nc[id] + 1);
+                }
+            }
+        }
+        let mut heavy = Vec::new();
+        for l in 1..=HEAVY_MAX_LEN {
+            let mut i = 0;
+            while i < n_vocab {
+                let t = ix.vocab.get(i);
+                if t.len() < l { i += 1; } else {
+                    let (p, mut j) = (&t[..l], i + 1);
+                    while j < n_vocab && ix.vocab.get(j).starts_with(p) { j += 1; }
+                    let range = &npost[ncount[i] as usize..ncount[j] as usize];
+                    if range.len() > HEAVY_MIN {
+                        let mut v: Vec<u32> = range.iter().filter(|&&d| l >= KEYWORD_MIN_PREFIX || d & KEYWORD == 0).map(|&d| d & POST_MASK).collect();
+                        keep_smallest(&mut v, HEAVY_TOP * 4);
+                        v.sort_unstable();
+                        v.dedup();
+                        v.truncate(HEAVY_TOP);
+                        heavy.push((p.to_vec(), v));
+                    }
+                    i = j;
+                }
+            }
+        }
+        heavy.sort();
+        (ix.heavy_keys, ix.heavy_off) = (Pool::new(), vec![0].into());
+        for (k, v) in &heavy {
+            ix.heavy.extend_from_slice(v);
+            push_row!(ix.heavy_keys => k, ix.heavy_off => ix.heavy.len() as u32);
+        }
+        drop(heavy);
+        let mut rev: Vec<u32> = (0..n_vocab as u32).collect();
+        rev.par_sort_unstable_by(|&a, &b| ix.vocab.get(a as usize).iter().rev().cmp(ix.vocab.get(b as usize).iter().rev()));
+        (ix.vocab_rev, ix.npost_off, ix.npost, ix.lpost_off, ix.lpost, ix.fwd_off, ix.fwd) =
+            (rev.into(), ncount.into(), npost.into(), lcount.into(), lpost.into(), fwd_off.into(), fwd.into());
+    }
+
     pub(crate) fn assemble(tt: &Timetable, raw: &RawData, off: &Official, log: &mut dyn FnMut(String)) -> SearchIndex {
         let t0 = Instant::now();
         let mut ix = SearchIndex {
@@ -862,51 +912,7 @@ mod build {
         drop(vocab);
         fwd.par_iter_mut().for_each(|e| *e = new_id[(*e & ID_MASK) as usize] | (*e & !ID_MASK));
         drop(new_id);
-        let ncount = csr_off(n_vocab, fwd.iter().filter(|&&e| e >> CLS_SHIFT != CLS_LOC).map(|&e| (e & ID_MASK) as usize));
-        let lcount = csr_off(n_vocab, fwd.iter().filter(|&&e| e >> CLS_SHIFT == CLS_LOC).map(|&e| (e & ID_MASK) as usize));
-        let (mut npost, mut lpost, mut nc, mut lc) = (vec![0u32; ncount[n_vocab] as usize], vec![0u32; lcount[n_vocab] as usize], ncount.clone(), lcount.clone());
-        for (di, &n_name) in n_name_of.iter().enumerate() {
-            for &e in &fwd[fwd_off[di] as usize..fwd_off[di + 1] as usize] {
-                let (id, cls) = ((e & ID_MASK) as usize, e >> CLS_SHIFT);
-                if cls == CLS_LOC { (lpost[lc[id] as usize], lc[id]) = (di as u32, lc[id] + 1); }
-                else {
-                    let v = di as u32 | if cls == CLS_NAME && n_name == 1 { SOLE } else { 0 } | if cls == CLS_ALT && e & MINOR != 0 { KEYWORD } else { 0 };
-                    (npost[nc[id] as usize], nc[id]) = (v, nc[id] + 1);
-                }
-            }
-        }
-        let mut heavy = Vec::new();
-        for l in 1..=HEAVY_MAX_LEN {
-            let mut i = 0;
-            while i < n_vocab {
-                let t = ix.vocab.get(i);
-                if t.len() < l { i += 1; } else {
-                    let (p, mut j) = (&t[..l], i + 1);
-                    while j < n_vocab && ix.vocab.get(j).starts_with(p) { j += 1; }
-                    let range = &npost[ncount[i] as usize..ncount[j] as usize];
-                    if range.len() > HEAVY_MIN {
-                        let mut v: Vec<u32> = range.iter().filter(|&&d| l >= KEYWORD_MIN_PREFIX || d & KEYWORD == 0).map(|&d| d & POST_MASK).collect();
-                        keep_smallest(&mut v, HEAVY_TOP * 4);
-                        v.sort_unstable();
-                        v.dedup();
-                        v.truncate(HEAVY_TOP);
-                        heavy.push((p.to_vec(), v));
-                    }
-                    i = j;
-                }
-            }
-        }
-        heavy.sort();
-        (ix.heavy_keys, ix.heavy_off) = (Pool::new(), vec![0].into());
-        for (k, v) in &heavy {
-            ix.heavy.extend_from_slice(v);
-            push_row!(ix.heavy_keys => k, ix.heavy_off => ix.heavy.len() as u32);
-        }
-        drop(heavy);
-        let mut rev: Vec<u32> = (0..n_vocab as u32).collect();
-        rev.par_sort_unstable_by(|&a, &b| ix.vocab.get(a as usize).iter().rev().cmp(ix.vocab.get(b as usize).iter().rev()));
-        (ix.vocab_rev, ix.npost_off, ix.npost, ix.lpost_off, ix.lpost, ix.fwd_off, ix.fwd) =
-            (rev.into(), ncount.into(), npost.into(), lcount.into(), lpost.into(), fwd_off.into(), fwd.into());
+        index_words(&mut ix, fwd, fwd_off, &n_name_of);
         let mut st_sorted: Vec<u32> = (0..tt.stations.len() as u32).filter(|&i| ix.st_doc[i as usize] != NONE).collect();
         st_sorted.sort_by(|&a, &b| ix.st_ids[a as usize].cmp(&ix.st_ids[b as usize]));
         (ix.st_sorted, ix.h_dpos) = (st_sorted.into(), Arr::with_capacity(houses.len()));

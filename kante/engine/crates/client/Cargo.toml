@@ -1,0 +1,21 @@
+[package]
+name = "kante-client"
+edition.workspace = true
+version.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+kante-core.workspace = true
+kante-raptor.workspace = true
+kante-walk.workspace = true
+kante-search.workspace = true
+anyhow.workspace = true
+bincode.workspace = true
+flate2.workspace = true
+serde_json.workspace = true
+serde.workspace = true
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "0.2"

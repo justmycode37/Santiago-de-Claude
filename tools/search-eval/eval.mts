@@ -254,6 +254,16 @@ Object.assign(globalThis, {
 });
 function StubMarker(this: unknown) {}
 Object.assign(StubMarker.prototype, { setLngLat() { return this; }, addTo() { return this; }, remove() { return this; } });
+// This CLI compares recorded server responses. Supply them at the worker
+// adapter boundary so running an evaluation never needs a browser Worker.
+mockMod(new URL('local-engine.ts', SRC).href, {
+  search: async (req: SearchRequest) => {
+    const res = await engineSearch(create(SearchRequestSchema, req), 4);
+    if (!res) throw new Error('No recorded search');
+    return res;
+  },
+  reverse: (pos: ReturnType<typeof coord>) => engineReverse(ll(pos)),
+});
 mockMod('maplibre-gl', { Marker: StubMarker });
 const page: { search(text: string): Promise<void> } = await import(new URL('search-places.ts', APP).href);
 places = await import(new URL('places.ts', SRC).href);

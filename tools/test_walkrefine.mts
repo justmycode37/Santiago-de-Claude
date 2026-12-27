@@ -33,8 +33,7 @@ type FakeStep = {
 type FakeModel = { origin: LngLat, route: { points: (LngLat | XYL)[], steps: object[], fromStop: boolean, toStop: boolean, length: number, seconds: number } };
 type AppPage = {
   asked: { body: WalkReq, d: Deferred<FakeEngineWalk> }[], station: Deferred<FakeModel>[], plan: { key: string } | null, features?: string[],
-  planned: PlanResponse | null, trips: Record<string, Trip>, fetched: string[], foot: ((a: LngLat, b: LngLat) => object | null) | null, listDrawn: number,
-  footMode?: 'throw' | '429' | 'hang',
+  planned: PlanResponse | null, trips: Record<string, Trip>, fetched: string[], listDrawn: number,
 };
 type Feat = { properties: { step: number, kind: string, approx?: boolean, under?: boolean, img?: string }, geometry: { type: string, coordinates: LngLat } };
 
@@ -79,19 +78,7 @@ const stubs: [string, string[], Record<string, unknown>?][] = [
 for (const [m, n, e] of stubs) fakeModule(m, stubExports(n, e));
 Object.assign(globalThis, {
   requestAnimationFrame: (f: () => void) => f(), document: { hidden: false, body: { classList: { contains: () => false } } },
-  fetch: async (url: string, init?: { signal?: AbortSignal }) => {
-    page.fetched.push(url);
-    if (page.footMode === 'throw') throw new TypeError('network down');
-    if (page.footMode === '429') return { ok: false, status: 429 };
-    if (page.footMode === 'hang') return new Promise((_, rej) => {
-      const sig = init?.signal, stop = () => rej(new Error('aborted'));
-      if (sig?.aborted) stop();
-      else sig?.addEventListener('abort', stop);
-    });
-    const m = /routed-foot\/route\/v1\/foot\/([-\d.]+),([-\d.]+);([-\d.]+),([-\d.]+)\?/.exec(url);
-    const ans = m && page.foot ? page.foot([+m[1], +m[2]], [+m[3], +m[4]]) : null;
-    return ans ? { ok: true, json: async () => ans } : { ok: false };
-  },
+  fetch: async (url: string) => { page.fetched.push(url); throw new Error('Unexpected request ' + url); },
 });
 
 const R = await loadMod('routing.ts'), S = await loadMod('state.ts'), JS = await loadMod('journey-steps.ts'), LE = await loadMod('live-engine.ts');
@@ -99,7 +86,7 @@ const KJ = (await loadMod('../engine-journey.ts')).KanteJourney;
 const J = { ...KJ, routed: (leg: FakeEngineWalk): FakeRouted | null => KJ.routed(pbWalk(leg)) };
 
 function app(planKey?: string): AppPage {
-  page = { asked: [], station: [], plan: planKey ? { key: planKey } : null, planned: null, trips: {}, fetched: [], foot: null, listDrawn: 0 };
+  page = { asked: [], station: [], plan: planKey ? { key: planKey } : null, planned: null, trips: {}, fetched: [], listDrawn: 0 };
   Object.assign(S.journey, { steps: [], req: 1, routeKey: '', conn: null, dest: null, platKey: '' });
   S.tracking.geoVersion = 0;
   R.forgetStationWalks();
@@ -345,7 +332,7 @@ await testAsync('5, 6, 8, 9 & 10: routeWalk(), doors, double platform change & m
   assert(nAsk() === 1 && one.lines![0][1][0] === 7.436 && one.walkS === 290 && one.min === 5 && one.t0 === t10 - 290000 && one.kanteWalk, '10b applied');
 });
 
-group('Live changes, doors, OSRM fallback & spare-time (11-25)');
+group('Live changes, doors, local walks & spare-time (11-25)');
 await testAsync('11-19: spare time, station models, doors, estimates, endpoints, floors & short walks', async () => {
   const s11 = await show(xfer(30, 120), A), i11 = idxOf(s11, 'change'), ch11 = s11[i11]; // 11
   await t2(30);
@@ -425,16 +412,9 @@ await testAsync('11-19: spare time, station models, doors, estimates, endpoints,
   eq(JS.journeyEnd(), Tms(30));
 });
 
-await testAsync('20-25: OSRM foot fallback, walks-abroad, late answer drop, lift change, rounding & Neon 3/4', async () => {
+await testAsync('20-25: local-only walking, walks-abroad, late answer drop, lift change, rounding & Neon 3/4', async () => {
   const c20 = app(), W1: LngLat = [7.5891, 47.6318], S1: LngLat = [7.5925, 47.6312], S2: LngLat = [7.6010, 47.6305], W2: LngLat = [7.6051, 47.6300]; // 20a
   const s1 = quayAt('qw1', S1, 'A', 0, 'st:8014000'), s2 = quayAt('qw2', S2, 'B', 0, 'st:8014001');
-  const mkS = (distance: number, name: string, maneuver: object, cs?: LngLat[]) =>
-    ({ distance, name, maneuver, ...(cs ? { geometry: { coordinates: cs } } : {}) });
-  c20.foot = (a, b) => {
-    const mid: LngLat = [(a[0] + b[0]) / 2, a[1]], m = same(a, W1) ? 300 : 420;
-    const st = [mkS(m - 120, 'Hauptstrasse', { type: 'depart' }, [a, mid]), mkS(120, 'Schulstrasse', { type: 'turn', modifier: 'left' }, [mid, b])];
-    return { code: 'Ok', routes: [{ geometry: { coordinates: [a, mid, b] }, distance: m, legs: [{ steps: [...st, mkS(0, '', { type: 'arrive' })] }] }] };
-  };
   const dWeil = 'Walk about 300 m to Weil', dKh = 'Walk about 360 m to Kunsthaus';
   const steps = await show([
     walkLeg('access', point(W1), point(S1, s1), T(4), 240, { approximate: true, distanceM: 300, steps: [step('walk', 0, 1, dWeil)] }),
@@ -447,26 +427,12 @@ await testAsync('20-25: OSRM foot fallback, walks-abroad, late answer drop, lift
   await settle();
   eq([conn.t0, conn.t1, JS.journeyStart(), JS.journeyEnd()], expTimes);
   const iLast = idxOf(steps, 'walk'), last = steps[iLast];
-  assert(
-    c20.fetched.filter((u) => u.includes('routed-foot')).length === 2 && !nAsk() && last.lines![0].length === 5
-      && same(last.lines![0][0], S2) && same(last.lines![0][4], W2) && last.walks![0].dist === 420 && !isApprox(iLast)
-      && last.walks![0].dirs!.map((d) => d.text).join(' | ') === 'Walk 300 m along Hauptstrasse | Turn left and walk 120 m along Schulstrasse'
-      && last.min === 5 && last.walkS === 300 && steps[0].walkS === 240 && steps[0].min === 4 && steps[0].t0 === Tms(4),
-    '20 OSRM',
-  );
-  const rw = (await askWalk(east(W1, 50), east(W2, -50), approx(east(W1, 50), east(W2, -50), 600, 600))).r;
-  assert(rw.dist === 420 && rw.coords.length === 5 && rw.dirs!.length === 2 && rw.walkS === 600, '20 routeWalk OSRM');
-  c20.foot = () => null;
-  const w80a = east(W1, 80), w80b = east(W2, -80);
-  const rw2 = (await askWalk(w80a, w80b, approx(w80a, w80b, 600, 600, { steps: [step('walk', 0, 1, 'Walk about 600 m')] }))).r;
-  assert(rw2.approx && rw2.dist === 600 && rw2.walkS === 600, '20 OSRM miss');
-  const noOsrm = () => { throw new Error('no OSRM'); }; // 20b: walks-abroad & routed walks never call OSRM
-  const c20b = Object.assign(app(), { features: ['walks-abroad'], foot: noOsrm });
-  const rAbr = (await askWalk(A, C, approx(A, C, 600, 600))).r;
-  assert(rAbr.noPath && rAbr.walkS === 600 && c20b.fetched.every((u) => !u.includes('routed-foot')), '20 walks-abroad');
-  const c20c = Object.assign(app(), { foot: noOsrm });
+  assert(!c20.fetched.length && !nAsk() && last.min === 5 && last.walkS === 300 && steps[0].walkS === 240
+    && steps[0].min === 4 && steps[0].t0 === Tms(4), '20 keep approximate walks locally');
+  const rw = (await askWalk(W1, W2, approx(W1, W2, 600, 600))).r;
+  assert(rw.noPath && rw.dist === 600 && rw.walkS === 600 && !c20.fetched.length, '20 no remote fallback');
   const rRt = (await askWalk(A, B, walk([A, [7.435, 46.945], B], { approxStart: 1 }))).r;
-  assert(rRt.net && (await show(toDoor(), PLACE, false)).length > 0 && c20c.fetched.every((u) => !u.includes('routed-foot')), '20 routed no OSRM');
+  assert(rRt.net && (await show(toDoor(), PLACE, false)).length > 0 && !c20.fetched.length, '20 routed locally');
   const S1c = east(A, 100), p1 = qSt('q1', S1c, '1'), p2 = qSt('q2', S1c, '2', -1), s21 = await show(access(p1), B); // 21
   await expectAsk(() => live('t2', depFrom(p2)), 1, undefined, 'q2');
   await live('t2', depFrom(p1));
@@ -581,24 +547,10 @@ await testAsync('26-29, 31-33: WalkRequest.limitS, stale drop, model fallback, m
   assert(nSt() === 1 && JS.journeyStart() === Tms(0) && S.journey.steps[0].walkS === 600 && R.rowSteps(conn33, 'Kunsthaus') === S.journey.steps, '33 reuse');
 });
 
-await testAsync('34: OSRM foot keeps only answers: a network error, a 429 and a hung request are asked again', async () => {
-  const c = app(), P: LngLat = [7.51, 46.91], P2: LngLat = [7.53, 46.93], Q: LngLat = [7.52, 46.92];
-  const asked = () => c.fetched.filter((u) => u.includes('routed-foot')).length;
-  const ask = async (from: LngLat, mode?: AppPage['footMode']) => {
-    c.footMode = mode;
-    return (await askWalk(from, Q, approx(from, Q, 600, 600))).r;
-  };
-  c.foot = (a, b) => ({ code: 'Ok', routes: [{ distance: 420, geometry: { coordinates: [a, b] }, legs: [{ steps: [] }] }] });
-  assert((await ask(P, 'throw')).approx && asked() === 1, 'network error: straight line');
-  assert((await ask(P, '429')).approx && asked() === 2, 'asked again, 429: straight line');
-  const r = await ask(P);
-  assert(asked() === 3 && r.dist === 420 && !r.approx, 'asked again, answered');
-  await ask(P);
-  eq(asked(), 3, 'an answer is kept');
-  const { timeout } = AbortSignal, waits: number[] = [];
-  AbortSignal.timeout = (ms) => (waits.push(ms), AbortSignal.abort());
-  try { assert((await ask(P2, 'hang')).approx && waits.join() === '8000', 'a hung request gives up after 8 s'); } finally { AbortSignal.timeout = timeout; }
-  assert((await ask(P2)).dist === 420 && asked() === 5, 'and is asked again');
+await testAsync('34: repeated missing walks never send the endpoints to a routing service', async () => {
+  const c = app(), P: LngLat = [7.51, 46.91], Q: LngLat = [7.52, 46.92];
+  for (let i = 0; i < 3; i++) assert((await askWalk(P, Q, approx(P, Q, 600, 600))).r.approx);
+  eq(c.fetched.length, 0);
 });
 
 await testAsync('35: the walk to the first ride follows its live departure (early, late, cancelled, rerouted, bell)', async () => {

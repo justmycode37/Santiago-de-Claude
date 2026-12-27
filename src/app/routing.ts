@@ -8,7 +8,6 @@ import { armPin, pinMenu } from './pins.ts';
 import { jBody, jFoot, jHead, setRoute } from './journey-map.ts';
 import { applyLiveTimes, buildSteps, changeRoomS, type JourneyChangeStep, type JourneyStep, type JourneyWalkStep } from './journey-steps.ts';
 import { nowMarker, placeUserDot, vehMarker } from './tracking.ts';
-import { fmtDist } from '../util.ts';
 import { distKm, lengthKm } from '../geo.ts';
 import { platformOf, vehUpdate } from './live-vehicles.ts';
 import { queueSheet, refreshList } from './sheet-content.ts';
@@ -36,19 +35,13 @@ export interface RoutedWalk {
 export interface WalkEnd { gps?: boolean; platform?: boolean; level?: number | null; ref?: string | null; quay?: string; exact?: boolean }
 export interface StationWalkPlan { key: string; from: Station3DEndpoint; to: Station3DEndpoint; board?: Station3DTrain | null; alight?: Station3DTrain | null }
 type StationWalkParts = { lines: LngLat[][]; walks: RoutedWalk[]; floors: KanteFloorChange[] | null; street?: boolean };
-type OsrmStep = { distance?: number; name?: string; maneuver?: { type?: string; modifier?: string }; geometry?: { coordinates: LngLat[] } };
-type OsrmAnswer = { code: string; routes: { geometry: { coordinates: LngLat[] }; distance: number; legs?: { steps?: OsrmStep[] }[] }[] };
 type FootStep = JourneyWalkStep | JourneyChangeStep;
 type WalkTask = <T>(promise: Promise<T>, apply: (res: T) => void) => void;
-const TURN: Record<string, string> = { left: 'Turn left', right: 'Turn right', 'slight left': 'Bear left', 'slight right': 'Bear right',
-  'sharp left': 'Turn sharp left', 'sharp right': 'Turn sharp right', straight: 'Continue straight', uturn: 'Turn around' };
-const routeCache = new Map<string, Promise<unknown>>(), stationWalks = new Map<string, Promise<StationWalkParts | null>>(), rowsOf = new WeakMap<Journey, JourneyStep[]>();
+const stationWalks = new Map<string, Promise<StationWalkParts | null>>(), rowsOf = new WeakMap<Journey, JourneyStep[]>();
 let rowsQueued = 0;
 const answered = (w: RoutedWalk) => w.walkS != null;
 const isFoot = (st: JourneyStep): st is FootStep => st.type === 'walk' || st.type === 'change';
 const nonEmpty = <T>(a: T[]) => (a.length ? a : null);
-const plausible = (r: LngLat[] | false | null | undefined, s: LngLat[]) => r && r.length > 1 && lengthKm(r) <= Math.max(lengthKm(s) * 2.5, lengthKm(s) + 0.4);
-const llStr = (c: LngLat) => `${c[0].toFixed(6)},${c[1].toFixed(6)}`;
 export const walkGoal = (st: FootStep, end: LngLat) => (st.type === 'walk' && (st.final || st.via === 'to') && st.toLL) || end;
 export const forgetStationWalks = () => stationWalks.clear();
 function cached<T>(map: Map<string, T>, max: number, key: string, make: () => T): T {
@@ -56,29 +49,12 @@ function cached<T>(map: Map<string, T>, max: number, key: string, make: () => T)
   if (map.size >= max) map.delete(map.keys().next().value!);
   return map.set(key, make()).get(key)!;
 }
-async function footWalk(a: LngLat, b: LngLat, timed: RoutedWalk): Promise<RoutedWalk | null> {
-  if (KANTE.has('walks-abroad') || distKm(a, b) < 0.02) return null;
-  const url = `https://routing.openstreetmap.de/routed-foot/route/v1/foot/${llStr(a)};${llStr(b)}?overview=full&geometries=geojson&steps=true`;
-  const d = await (cached(routeCache, 100, url, () => {
-    const p = fetch(url, { signal: AbortSignal.timeout?.(8000) }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-    p.then((ans) => ans == null && routeCache.get(url) === p && routeCache.delete(url)); // only an answer is kept: a failure is asked again
-    return p;
-  }) as Promise<OsrmAnswer | null>);
-  const r = d?.code === 'Ok' && d.routes[0];
-  if (!r || !plausible(r.geometry.coordinates, [a, b])) return null;
-  const dirs: KanteWalkDir[] = (r.legs?.[0]?.steps || []).filter((s) => s.maneuver?.type !== 'arrive' && Math.round(s.distance || 0) >= 3).map((s, i) => ({
-    kind: !i ? 'depart' : 'walk', coords: s.geometry?.coordinates || [],
-    text: `${!i ? 'Walk' : `${TURN[s.maneuver?.modifier!] || 'Continue'} and walk`} ${fmtDist(Math.round(s.distance || 0))}${s.name ? ` along ${s.name}` : ''}`,
-  }));
-  return { coords: [a, ...r.geometry.coordinates, b], steps: null, dist: Math.round(r.distance), dirs,
-    ...(timed.walkS != null && { walkS: timed.walkS }), ...(timed.facts && { facts: timed.facts }) };
-}
 export async function routeWalk(a: LngLat, b: LngLat, ends?: [WalkEnd, WalkEnd], limitS?: number | null, time?: number): Promise<RoutedWalk> {
   const [from, to] = ends || [{}, {}], place = (p: LngLat, e: WalkEnd) => ({ pos: coord(p), ...(e.quay && { quay: e.quay }), ...(e.exact && { exact: true }) });
   const req = { from: place(a, from), to: place(b, to), options: KanteJourney.options(), ...(limitS != null && { limitS }), ...(time != null && { time }) };
   try {
     const r = KanteJourney.routed(await KANTE.walk(req));
-    if (r) return (r.noPath && (await footWalk(a, b, r))) || r;
+    if (r) return r;
   } catch { /* straight fallback */ }
   return { coords: [a, b], steps: null, dist: null, approx: true };
 }
@@ -171,13 +147,6 @@ function refineStep(st: FootStep, plan: StationWalkPlan | null, task: WalkTask) 
   if (plan) return task(stationWalk(st, plan, first), (res) => current() && (res ? commit(res.lines, res.walks, res.floors, !res.street, !!res.street) : current.done()));
   if (first) {
     current.done();
-    const w = st.walks?.[0];
-    if (lines.length === 1 && w?.noPath) task(footWalk(lines[0][0], walkGoal(st, lines[0].at(-1)!), w), (res) => {
-      if (!res || !current()) return;
-      Object.assign(st, { lines: [res.coords], walks: [res], floors: null });
-      current.done();
-      queueSheet();
-    });
     return;
   }
   const re = st.walked ? rerouteAsk(st) : null, limit = re ? re.limitS : st.type === 'change' && lines.length === 1 ? changeRoomS(st) : null;

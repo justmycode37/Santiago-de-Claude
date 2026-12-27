@@ -6,7 +6,7 @@
 
 use crate::{Query, Router, Via, MAX_RIDES, MAX_VIA};
 use kante_core::time::Secs;
-use kante_core::{Footpaths, LiveView, StopIdx, Timetable, TripIdx};
+use kante_core::{Footpaths, LiveView, StopIdx, Schedule, TripInfo, TripIdx};
 use rayon::prelude::*;
 use std::borrow::Cow;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -47,7 +47,7 @@ impl Csr<Secs> {
 pub(crate) struct Graph { id: u64, st: Vec<Node>, csr: Csr<Secs>, stops: Csr<()>, conts: Csr<()> }
 
 impl Graph {
-    pub(crate) fn new(tt: &Timetable) -> Graph {
+    pub(crate) fn new(tt: &Schedule<impl TripInfo>) -> Graph {
         let st: Vec<Node> = tt.stops.iter().map(|s| s.station).collect();
         let mut edges: Vec<(Node, Node, Secs)> = (0..tt.patterns.len())
             .into_par_iter()
@@ -68,9 +68,9 @@ impl Graph {
             .collect();
         let mut conts: Vec<(Node, Node, ())> = Vec::new();
         for c in &tt.continuations {
-            let (pa, pb) = (&tt.patterns[tt.trips[c.from as usize].pattern as usize], &tt.patterns[tt.trips[c.to as usize].pattern as usize]);
+            let (pa, pb) = (&tt.patterns[tt.trips[c.from as usize].pattern() as usize], &tt.patterns[tt.trips[c.to as usize].pattern() as usize]);
             if pa.n_stops == 0 || pb.n_stops < 2 { continue; }
-            conts.push((tt.trips[c.to as usize].pattern, tt.trips[c.from as usize].pattern, ()));
+            conts.push((tt.trips[c.to as usize].pattern(), tt.trips[c.from as usize].pattern(), ()));
             let u = st[tt.pattern_stops[pa.stops_off as usize + pa.n_stops as usize - 1] as usize];
             let v = st[tt.pattern_stops[pb.stops_off as usize] as usize];
             if u != v { edges.push((v, u, 0)); }
@@ -133,11 +133,11 @@ impl Walks {
 pub(crate) struct LiveFold { id: u64, csr: Csr<Secs> }
 
 impl LiveFold {
-    fn new(tt: &Timetable, g: &Graph, live: &dyn LiveView) -> Option<LiveFold> {
+    fn new(tt: &Schedule<impl TripInfo>, g: &Graph, live: &dyn LiveView) -> Option<LiveFold> {
         let mut edges: Vec<(Node, Node, Secs)> = Vec::new();
         let listed = live.for_each_trip(&mut |_, t: TripIdx, l| {
             let Some(trip) = tt.trips.get(t as usize) else { return };
-            let pat = &tt.patterns[trip.pattern as usize];
+            let pat = &tt.patterns[trip.pattern() as usize];
             let (n, row) = (pat.n_stops as usize, tt.trip_times(t).rel);
             let stops = &tt.pattern_stops[pat.stops_off as usize..][..n];
             let mut prev: Option<usize> = None;
@@ -158,7 +158,7 @@ impl LiveFold {
         Some(LiveFold { id: g.id, csr: Csr::build(g.nodes(), &edges) })
     }
 
-    fn get<'l>(tt: &Timetable, g: &Graph, lv: &'l dyn LiveView) -> Option<Cow<'l, LiveFold>> {
+    fn get<'l>(tt: &Schedule<impl TripInfo>, g: &Graph, lv: &'l dyn LiveView) -> Option<Cow<'l, LiveFold>> {
         if let Some(slot) = lv.derived() {
             match slot.get_or_init(|| Box::new(LiveFold::new(tt, g, lv))).downcast_ref::<Option<LiveFold>>() {
                 Some(Some(f)) if f.id == g.id => return Some(Cow::Borrowed(f)),
@@ -242,16 +242,16 @@ impl Work {
 
 static WORK: kante_core::pool::Pool<Work> = kante_core::pool::Pool::new(Work::default);
 
-pub(crate) struct TargetBounds<'a> {
-    enabled: bool, rt: &'a Router, q: &'a Query<'a>, live: Option<&'a dyn LiveView>, fp: Option<&'a Footpaths>,
+pub(crate) struct TargetBounds<'a, T: TripInfo> {
+    enabled: bool, rt: &'a Router<T>, q: &'a Query<'a>, live: Option<&'a dyn LiveView>, fp: Option<&'a Footpaths>,
     walks: Option<Cow<'a, Walks>>, fold: Option<Cow<'a, LiveFold>>, speed: f32, budget: f64, w: Option<Box<Work>>,
     via_in: rustc_hash::FxHashMap<Node, Vec<(Node, Secs)>>,
     /// `Some(j)`: bounds to the place of via `j` from its layer, instead of to the destination.
     goal: Option<usize>,
 }
 
-impl<'a> TargetBounds<'a> {
-    pub(crate) fn new(rt: &'a Router, q: &'a Query<'a>, live: Option<&'a dyn LiveView>, fp: Option<&'a Footpaths>, speed: f32) -> Self {
+impl<'a, T: TripInfo> TargetBounds<'a, T> {
+    pub(crate) fn new(rt: &'a Router<T>, q: &'a Query<'a>, live: Option<&'a dyn LiveView>, fp: Option<&'a Footpaths>, speed: f32) -> Self {
         TargetBounds {
             enabled: rt.target_bounds.load(Ordering::Relaxed),
             rt, q, live, fp, walks: None, fold: None, speed, budget: BUDGET_BASE, w: None,
@@ -260,7 +260,7 @@ impl<'a> TargetBounds<'a> {
     }
 
     /// Lower bounds on the time from a stop in layer `j` to the place of via `j` (its walks from `arrive` stops included).
-    pub(crate) fn to_via(rt: &'a Router, q: &'a Query<'a>, live: Option<&'a dyn LiveView>, fp: Option<&'a Footpaths>, speed: f32, j: usize) -> Self {
+    pub(crate) fn to_via(rt: &'a Router<T>, q: &'a Query<'a>, live: Option<&'a dyn LiveView>, fp: Option<&'a Footpaths>, speed: f32, j: usize) -> Self {
         let mut b = Self::new(rt, q, live, fp, speed);
         b.goal = Some(j);
         b
@@ -396,7 +396,7 @@ impl<'a> TargetBounds<'a> {
 }
 
 #[inline(always)]
-fn for_each_in(rt: &Router, fold: Option<&LiveFold>, walks: Option<&Walks>, speed: f32, max_walk: Secs, x: Node, mut relax: impl FnMut(Node, Secs)) {
+fn for_each_in(rt: &Router<impl TripInfo>, fold: Option<&LiveFold>, walks: Option<&Walks>, speed: f32, max_walk: Secs, x: Node, mut relax: impl FnMut(Node, Secs)) {
     rt.lb_graph.csr.for_each(x, &mut relax);
     if let Some(l) = fold { l.csr.for_each(x, &mut relax); }
     if let Some(wk) = walks {
@@ -409,7 +409,7 @@ fn for_each_in(rt: &Router, fold: Option<&LiveFold>, walks: Option<&Walks>, spee
     }
 }
 
-impl Drop for TargetBounds<'_> {
+impl<T: TripInfo> Drop for TargetBounds<'_, T> {
     fn drop(&mut self) {
         if let Some(mut w) = self.w.take() {
             if self.q.via.is_empty() {
@@ -427,7 +427,7 @@ pub struct RideBounds(Vec<[u8; 2]>);
 const NO_WAY: u8 = u8::MAX;
 
 impl RideBounds {
-    pub(crate) fn new(rt: &Router, fp: &Footpaths, egress: &[(StopIdx, Secs)], vias: &[Via]) -> RideBounds {
+    pub(crate) fn new(rt: &Router<impl TripInfo>, fp: &Footpaths, egress: &[(StopIdx, Secs)], vias: &[Via]) -> RideBounds {
         let (tt, g, n) = (&rt.tt, &rt.lb_graph, rt.lb_graph.nodes());
         let walks = (fp.off.len() == g.st.len() + 1).then(|| Walks::get(g, fp));
         let at = |s: StopIdx| g.st.get(s as usize).map(|&v| v as usize);
@@ -484,7 +484,7 @@ impl RideBounds {
 
     /// `s`: a stop, as in [`TargetBounds::prune`].
     #[inline]
-    pub(crate) fn left(&self, rt: &Router, s: StopIdx, boarding: bool) -> usize {
+    pub(crate) fn left(&self, rt: &Router<impl TripInfo>, s: StopIdx, boarding: bool) -> usize {
         let (g, s) = (&rt.lb_graph, s as usize);
         self.0[s / g.st.len() * g.nodes() + g.st[s % g.st.len()] as usize][boarding as usize] as usize
     }

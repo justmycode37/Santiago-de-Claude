@@ -130,13 +130,20 @@ await testAsync('PlaceSearch: Photon, OSM API, Kante engine, Wikidata photos, op
     const center: LngLat = [7.4474, 46.948], origin: LngLat = [7.44, 46.95];
     const [{ PlaceSearch, splitOpenNow, openFirst, nearestPool, firstValue, telHref }, { KANTE }] = await Promise.all([loadMod('places.ts', SRC_URL), loadMod('engine.ts', SRC_URL)]);
     await KANTE.ready();
+    Object.assign(KANTE, {
+      search: async (req: MessageInitShape<typeof PB.SearchRequestSchema>) => {
+        if (engineDown) throw new Error('local search unavailable');
+        return engineAnswer('Search', frame(0, toBinary(PB.SearchRequestSchema, create(PB.SearchRequestSchema, req))))![1];
+      },
+      reverse: async (pos: PB.Coord) => engineAnswer('Reverse', frame(0, toBinary(PB.ReverseRequestSchema, create(PB.ReverseRequestSchema, { pos }))))![1],
+    });
     const engineCalls = () => calls.filter((c) => c.url.includes('/kante.v1.Engine/') && !c.url.endsWith('/GetMeta'));
     const hasUrl = (sub: string) => calls.some((c) => c.url.includes(sub)), run = (fn: () => Promise<any>) => ((calls = [], searches.length = 0), fn());
     const srch = (q: string, o: Record<string, unknown> = {}) => run(() => PlaceSearch.search(q, { center, origin: center, ...o }));
     const det = (o: Record<string, unknown>) => PlaceSearch.details(o), rev = (ll: LngLat, o?: Record<string, unknown>) => PlaceSearch.reverse(ll, o);
-    const a1 = await srch('apotheke', { origin }), pCat = calls.length > 0 && calls.every((c) => c.url.includes('photon.komoot.io')) && a1.category === 'Pharmacies'
+    const a1 = await srch('apotheke', { origin, via: 'photon' }), pCat = calls.length > 0 && calls.every((c) => c.url.includes('photon.komoot.io')) && a1.category === 'Pharmacies'
       && a1.results[0]?.id === 'osm:N1' && a1.results[0].source === 'osm' && a1.results[0].kind === 'health';
-    const a2 = await srch('Zytglogge', { origin }), a3 = await PlaceSearch.search('pharmacy open now', { center, origin });
+    const a2 = await srch('Zytglogge', { origin, via: 'photon' }), a3 = await PlaceSearch.search('pharmacy open now', { center, origin, via: 'photon' });
     const pNam = calls[0].url.includes('photon.komoot.io/api/?') && a2.category === null && a2.results.length === 1
       && a3.openNow && a3.category === 'Pharmacies' && PlaceSearch.attribution === 'Places © OpenStreetMap contributors';
     const osm = await run(() => det({ title: 'Apotheke Zytglogge', id: 'osm:N1', lngLat: [7.447, 46.948] }));
@@ -159,11 +166,11 @@ await testAsync('PlaceSearch: Photon, OSM API, Kante engine, Wikidata photos, op
     await run(() => PlaceSearch.enrich([{ title: 'Bahnhof', subtitle: '', category: '', address: '', kind: 'other',
       lngLat: [7.44, 46.95], origin: 'place', source: 'osm', id: 'osm:W5', distance: null }]));
     const preEng = pCat && pNam && osmOk && hasUrl('api.openstreetmap.org') && !hasUrl('overpass')
-      && (await run(() => rev(center)))?.title !== undefined && calls.every((c) => c.url.includes('photon.komoot.io'));
+      && (await run(() => rev(center, { via: 'photon' })))?.title !== undefined && calls.every((c) => c.url.includes('photon.komoot.io'));
     features = ['search-tags', 'reverse-poi'];
     await KANTE.ready(true);
     const a = await srch('apotheke'), q = searches[0], best = a.results.find((r: { title: string }) => r.title === 'Apotheke Bubenberg');
-    const eng1 = !calls.some((c) => /photon|openstreetmap|wikidata/.test(c.url)) && engineCalls().length === 2 && JSON.stringify(q?.tags) === '["amenity:pharmacy","shop:chemist"]'
+    const eng1 = !calls.some((c) => /photon|openstreetmap|wikidata/.test(c.url)) && engineCalls().length === 0 && JSON.stringify(q?.tags) === '["amenity:pharmacy","shop:chemist"]'
       && q.radiusM === 1500 && q.limit === 40 && q.named === 40 && q.q === '' && !q.within && a.category === 'Pharmacies' && best?.id === 'poi:8' && best.kind === 'health'
       && best.address === 'Marktgasse 2, Bern' && best.category === 'Pharmacy' && best.hours === '24/7' && best.website === 'https://bubenberg.ch'
       && best.photo === 'https://commons.wikimedia.org/x.jpg' && best.phone === '+41 31 000 00 00' && best.wheelchair === 'yes' && best.score === 5.4
@@ -183,7 +190,7 @@ await testAsync('PlaceSearch: Photon, OSM API, Kante engine, Wikidata photos, op
       && byName.results[0].id === 'poi:20' && calls.length === 1 && hasUrl('wikidata.org') && card.photos.length === 1 && card.photos[0].logo
       && card.photos[0].url.endsWith('logo.svg') && (await run(() => rev(center)))?.title === 'Kramgasse 12' && (await rev([7.45, 46.95]))?.title === 'Near Bärenpark'
       && !hasUrl('photon') && (await rev([7.45, 46.95], { via: 'photon' }))?.title !== undefined && hasUrl('photon')
-      && (await run(() => rev([9.175, 47.66])))?.title !== 'Pinned location' && hasUrl('photon') && (await rev([7.44, 46.95]))?.title === 'Studio 2.1';
+      && (await run(() => rev([9.175, 47.66]))) === null && !hasUrl('photon') && (await rev([7.44, 46.95]))?.title === 'Studio 2.1';
     const engineRow = (id: string, wikidata: string, photo = '') => ({
       title: id, subtitle: '', category: 'Pharmacy', address: '', kind: 'health', lngLat: center, origin: 'place', source: 'osm',
       id, distance: null, details: true, photo, score: 1, info: { wikidata },
@@ -206,7 +213,7 @@ await testAsync('PlaceSearch: Photon, OSM API, Kante engine, Wikidata photos, op
       && (await PlaceSearch.enrich(rows))[0].photo === '' && !calls.length && (engineDown = true)
       && JSON.stringify(nearestPool(poolInput, center, 3).map((r: { id: string }) => r.id)) === '["u0","u1","u2","n1","n2"]'
       && PlaceSearch.matchCategory('polizeiposten') === 'Police' && PlaceSearch.matchCategory('gendarmerie') === 'Police'
-      && (await srch('apotheke', { center: [7.4, 46.9] })).results[0]?.id === 'osm:N1' && hasUrl('photon.komoot.io'), 'PlaceSearch suite');
+      && (await srch('apotheke', { center: [7.4, 46.9] }).catch(() => null)) === null && !calls.length, 'PlaceSearch suite');
     engineDown = false;
     await KANTE.ready(true);
     // a recent or starred place has only its name, point and perhaps its engine id: looked up near it
@@ -224,15 +231,15 @@ await testAsync('PlaceSearch: Photon, OSM API, Kante engine, Wikidata photos, op
     const [own, brand] = [await picOf({ wikidata: 'Q5' }, 7.4472), await picOf({ brandWikidata: 'Q12' }, 7.4473)];
     deepEq([own?.url.includes('Apotheke%20Weit.jpg'), own?.logo, brand?.url.includes('Bijou.svg'), brand?.logo], [true, false, true, true]);
     bijouPic = { image: 'https://commons.wikimedia.org/b.jpg' };
-    // before the engine is ready: what is kept, then the rest once it is
-    const was = { ok: KANTE.ok, search: KANTE.search }, cards: string[] = [];
-    Object.assign(KANTE, { ok: () => false, search: () => Promise.reject(new Error('not yet')) });
-    await PlaceSearch.showDetails({ title: 'Café Bijou', lngLat: [7.4474, 46.948] }, (d: { phone: string }) => cards.push(d.phone));
-    Object.assign(KANTE, was);
+    // A saved place resolves locally even before live metadata arrives.
+    const was = KANTE.ok, cards: string[] = [];
+    KANTE.ok = () => false;
+    try {
+      await PlaceSearch.showDetails({ title: 'Café Bijou', lngLat: [7.4474, 46.948] }, (d: { phone: string }) => cards.push(d.phone));
+    } finally { KANTE.ok = was; }
+    deepEq(cards, ['+41 31 222 22 22'], 'local details arrive immediately');
     await KANTE.ready(true);
-    for (let i = 0; i < 100 && cards.length < 2; i++) await new Promise((ok) => setTimeout(ok, 5));
-    await KANTE.ready(true);
-    deepEq(cards, ['', '+41 31 222 22 22'], 'looked up again once, when the engine is ready');
+    deepEq(cards.length, 1, 'live metadata does not trigger another lookup');
     engineDown = true;
     deepEq(await kept({ title: 'Café Bijou', lngLat: [7.4471, 46.948] }), NONE, 'offline: what is kept');
     engineDown = false;

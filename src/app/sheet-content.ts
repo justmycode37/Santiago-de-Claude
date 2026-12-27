@@ -564,7 +564,7 @@ export async function loadMoreJourneys(dir: JourneyMoreDir) {
   const had = new Set(o.list.map((c) => c.id)), left = viaLeftOut(o);
   let failed = false;
   try { await KanteJourney.more(o, dir); } catch { failed = true; }
-  const last = o.list.at(-1), meta = !failed && dir === 'later' && !o.list.some((c) => !had.has(c.id)) && last ? await KANTE.ready().catch(() => null) : null;
+  const last = o.list.at(-1), meta = !failed && dir === 'later' && !o.list.some((c) => !had.has(c.id)) && last ? await KANTE.timetable().catch(() => null) : null;
   const ends = last && meta?.validTo && swissDate(last.t0) >= meta.validTo
     ? dayLabel(fromSwiss(meta.validTo, '12:00')).replace(/^(Today|Tomorrow)$/, (w) => w.toLowerCase()) : null;
   if (o !== journey.options) return;
@@ -606,7 +606,7 @@ function buildHead(): HTMLDivElement {
     head.append(dv('sheet-title', h('h1', 'trunc', journey.dest ? nameSpan(journey.dest.title) : 'Journey'), sheetActions()));
     const busy = sheet.msg === 'Finding a connection…' || sheet.msg === 'Finding where you are…';
     const action = sheet.retry && journey.dest ? withAct(kBtn('pill-btn small', null, retryJourney, kIcon('refresh', 16), 'Try again'), 'retry')
-      : !busy && journey.dest && journey.origin && !!KANTE.base && (journey.query.date || journey.query.time) ? withAct(kBtn('pill-btn small', null, () => {
+      : !busy && journey.dest && journey.origin && (journey.query.date || journey.query.time) ? withAct(kBtn('pill-btn small', null, () => {
         [journey.join, journey.query] = [null, { mode: 'dep', date: '', time: '' }];
         rememberMode('dep');
         planChanged();

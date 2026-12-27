@@ -415,6 +415,16 @@ function writeScripts(made: Made[]): void {
   written = now;
 }
 export function build({ release = false, clean = release, config = true }: { release?: boolean; clean?: boolean; config?: boolean } = {}): void {
+  const client = at('kante/data/client');
+  if (!fs.existsSync(path.join(client, 'meta.json'))) {
+    if (fs.existsSync(at('kante/data/built/timetable.bin'))) {
+      execFileSync('bash', ['kante/client/build.sh'], { cwd: ROOT, stdio: 'inherit' });
+    } else {
+      const missing = 'Missing local routing data. Run bash kante/client/build.sh with the Kante build directory.';
+      if (release) throw new Error(missing);
+      console.warn(missing);
+    }
+  }
   const made = makeScripts(release, config);
   if (clean) {
     fs.rmSync(DIST, { recursive: true, force: true });
@@ -422,6 +432,14 @@ export function build({ release = false, clean = release, config = true }: { rel
   }
   ensureDir(DIST);
   copyStatic(release);
+  const local = outPath('kante-local');
+  if (fs.existsSync(client) && (clean || !fs.existsSync(local))) {
+    fs.cpSync(client, local, { recursive: true });
+  }
+  if (fs.existsSync(local)) {
+    for (const name of ['worker.mjs', 'near.mjs']) copy(at('kante/client/' + name), path.join(local, name));
+    fs.writeFileSync(path.join(local, 'package.json'), '{"type":"module"}');
+  }
   execFileSync(process.execPath, [at('scripts/models.mts')], { stdio: ['ignore', 'inherit', 'inherit'] });
   for (const m of models()) {
     const to = outPath(hfFile(m));

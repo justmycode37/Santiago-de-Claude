@@ -93,7 +93,7 @@ const REAL = new Set([
   'swiss-time.ts', 'gps-filter.ts', 'toast.ts', 'announce.ts', 'line-colors.ts', 'line-color-data.ts', 'dom.ts', 'app/journey-actions.ts', 'app/ride-detect.ts', 'app/ride-trouble.ts', 'app/journey-notes.ts', 'app/via-host.ts', 'search-history.ts', 'store.ts',
 ].map((f) => new URL(f, SRC_URL).href));
 
-let clock = Math.floor(Date.now() / 60000) * 60000, renders = 0, metaKnown = true, metaComes = false, askedBeforeMeta = 0, features = ['via', 'via_place'];
+let clock = Math.floor(Date.now() / 60000) * 60000, renders = 0, metaKnown = true, metaCalls = 0, features = ['via', 'via_place'];
 Date.now = () => clock;
 let answer: object | ((b: never) => object) | null = null;
 let refuseVia: boolean | ((b: { options?: { walkSpeed?: number; maxWalkMin?: number } }) => boolean) = false;
@@ -115,8 +115,8 @@ let joined: object | null = null, vehiclesAsked = 0, tripsAsked = 0, around: { v
 const given: Record<string, Record<string, unknown>> = {
   '../engine.ts': {
     KANTE: { onMeta: nothing,
-      base: 'https://engine.test', ok: () => metaKnown, ready: async () => (metaComes && ((askedBeforeMeta = bodies.length), (metaKnown = true)), null),
-      has: (f: string) => metaKnown && features.includes(f),
+      base: 'https://engine.test', ok: () => metaKnown, ready: async () => (metaCalls++, null), timetable: async () => null,
+      has: (f: string) => f === 'via' || f === 'via_place' || (metaKnown && features.includes(f)),
       plan: async (b: PlanBody) => {
         bodies.push(structuredClone(b));
         if ((b.via?.length && (typeof refuseVia === 'function' ? refuseVia(b as never) : refuseVia)) || atEnd(b as never))
@@ -692,16 +692,14 @@ group('13-18: Companion/Earlier refusals, station point, valley/top, dropVia & u
   const hasPlace = !!(b18?.via?.[0] as { place?: object } | undefined)?.place;
   check(stays(b18) === '[900]' && hasPlace && stays(bodies[0]) === '[900]' && !said.some((x) => x.includes('Via stops')), '18. unknown meta still sends via');
 
-  metaComes = true;
-  const late = async (has: string[]) => {
+  for (const has of [['via', 'via_place'], ['via'], []]) {
     fresh();
-    [metaKnown, features, said.length] = [false, has, 0];
+    [metaKnown, features, said.length, metaCalls] = [false, has, 0, 0];
     await planFrom(O, [nowSec()]);
-    return `${askedBeforeMeta} ${bodies.map((b) => (!b.via ? 'none' : b.via[0].place ? 'place' : 'station')).join(' ')}${said.some((x) => x.includes('Via stops')) ? ' said' : ''}`;
-  };
-  const got = [await late(['via', 'via_place']), await late(['via']), await late([])].join(' | ');
-  check(got === '1 place | 1 place none said | 1 place none said', `19. via plan sent beside GetMeta, asked again without via if the engine has none: ${got}`);
-  [metaComes, features] = [false, ['via', 'via_place']];
+    check(!metaCalls && bodies.length === 1 && !!bodies[0].via?.[0].place && !said.some(x => x.includes('Via stops')),
+      '19. local via places are independent of remote metadata: ' + has.join());
+  }
+  [metaKnown, features] = [true, ['via', 'via_place']];
 }
 
 group('24: Replan without an answer of the engine keeps the journey followed');

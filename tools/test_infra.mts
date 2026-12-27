@@ -63,7 +63,7 @@ await testAsync('engine call(), NaN refusal, retry window, lazy load failures & 
       const fresh = async (tag: string) => (await import(new URL(`engine.ts?${tag}`, SRC_URL).href)).KANTE;
       const KANTE = await fresh('init'), realNow = Date.now;
       const reason = (p: Promise<unknown>) => p.then(() => 'answered', (e) => `${KANTE.failure(e)} ${(e as { code?: number }).code ?? ''} ${(e as Error).message}`);
-      const ask = (k: typeof KANTE, patch?: Partial<typeof st>, req = bernQ) => (patch && Object.assign(st, patch), reason(k.search(req)));
+      const ask = (k: typeof KANTE, patch?: Partial<typeof st>, req = bernQ) => (patch && Object.assign(st, patch), reason(k.due({ at: { case: 'near', value: req.near } }, 3000)));
       const readyOk = async (k: typeof KANTE, f?: boolean) => !!(await k.ready(f)) && k.ok();
       const drain = async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); };
       const abortStream = (k: typeof KANTE, ac = new AbortController()) => ((p) => (ac.abort(), p))(k.streamVehicles(okBox, ac.signal).next());
@@ -128,8 +128,8 @@ await testAsync('engine call(), NaN refusal, retry window, lazy load failures & 
         kOld.load();
         assert(reused && (await readyOk(kOld)) && st.sent === b + 1, 'reused & stale startup meta');
       }, 30000);
-      const planEnds = async (vias: number, ms: number) => {
-        const p = reason(kOld.plan({ via: Array.from({ length: vias }, () => ({ stayS: 0 })) })).then((r) => (/too slow/.test(r) ? 'too slow' : r));
+      const dueEnds = async (ms: number) => {
+        const p = reason(kOld.due({ at: { case: 'station', value: 'Bern' } }, ms)).then((r) => (/too slow/.test(r) ? 'too slow' : r));
         for (let i = 0, was = st.sent; i < 50 && st.sent === was; i++) await drain();
         mock.timers.tick(ms - 1);
         const early = await Promise.race([p, new Promise((go) => setImmediate(go, 'waiting'))]);
@@ -138,7 +138,7 @@ await testAsync('engine call(), NaN refusal, retry window, lazy load failures & 
       };
       await withTimers(['setTimeout'], async () => {
         st.hang = true;
-        deepEq([await planEnds(0, 15000), await planEnds(1, 15000), await planEnds(2, 30000)], Array(3).fill(['waiting', 'too slow']), 'a plan through several vias may take 30 s');
+        deepEq([await dueEnds(3000), await dueEnds(6000)], Array(2).fill(['waiting', 'too slow']), 'live requests respect their timeout');
         st.hang = false;
       });
       const bOff = (st.up = false, st.sent), kStartOff = await fresh('started-offline');
@@ -169,7 +169,7 @@ await testAsync('a time limit that fires late, the page having stood still, leav
       await import(new URL('engine-rpc.ts', SRC_URL).href);
       const ask = async (K: typeof KANTE = KANTE) => {
         const said = { is: 'waiting' }, before = sent;
-        void K.search({ q: 'Bern' }).then(() => { said.is = 'answered'; }, (e: Error) => { said.is = e.message; });
+        void K.due({ at: { case: 'station', value: 'Bern' } }, 3000).then(() => { said.is = 'answered'; }, (e: Error) => { said.is = e.message; });
         await settled();
         eq(sent - before, isHeld ? 0 : 1);
         return said;
@@ -292,7 +292,7 @@ test('map-places columnar tiles roundtrip and repository tile integrity', () => 
 group('Repo checks, dev server, bundle hashing & osm_pbf.py');
 test('external host allowlist, i18n dictionaries & bar-targets', () => {
   const ALLOWED = new Set((
-    'kante.omniroute.app vectortiles.geo.admin.ch tiles.mapterhorn.com 3d.geo.admin.ch translate.googleapis.com upload.wikimedia.org thumb.wikimedia.org unpkg.com routing.openstreetmap.de '
+    'kante.omniroute.app vectortiles.geo.admin.ch tiles.mapterhorn.com 3d.geo.admin.ch translate.googleapis.com upload.wikimedia.org thumb.wikimedia.org unpkg.com '
     + 'photon.komoot.io api.openstreetmap.org www.wikidata.org api3.geo.admin.ch wmts.geo.admin.ch transport.opendata.ch liftradar.eu www.w3.org www.openstreetmap.org '
     + 'www.swisstopo.admin.ch mapterhorn.com commons.wikimedia.org creativecommons.org api.panoramax.xyz www.mapillary.com github.com www.sbb.ch www.stadt-zuerich.ch '
     + 'www.stadlerrail.com www.bvb.ch www.bernmobil.ch sbv-fsa.ch www.vd.ch www.tpg.ch www.t-l.ch www.speakout-zueri.ch www.sob.ch www.blt.ch gz-zh.ch aoz.ch maplibre.org'
