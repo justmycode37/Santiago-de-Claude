@@ -158,7 +158,8 @@ import Testing
     @Test func anEndGoesBackIntoTheLand() throws {
         let p = [SIMD2(20.0, 0), SIMD2(-20, 0)], blob = try Self.tile(Self.key, 40, Self.rough), new = LandCut.apply([], shores: [Self.line(p, begins: true, ends: true)], to: blob, Self.key)
         let before = try #require(LandSheet(Self.key, blob)), after = try #require(LandSheet(Self.key, new))
-        #expect(Self.isWhole(try #require(LandMesh(new))))
+        let mesh = try #require(LandMesh(new))
+        #expect(Self.isWhole(mesh))
         var last: Double?, moved = 0
         for i in -300...300 { for y in [-1.0, 0.5] {
             let m = SIMD2(Double(i) * 0.1, y)
@@ -208,7 +209,8 @@ import Testing
     @Test func cutsComeAfterQuays() throws {
         let blob = try Self.tile(Self.key, 40, Self.rough), line = Self.line([SIMD2(80, 0), SIMD2(-80, 0)])
         let cut = try #require(LandCut(most: 406.5, least: nil, Self.frame, [SIMD2(-5, -5), SIMD2(5, -5), SIMD2(5, 9), SIMD2(-5, 9)])), new = LandCut.apply([cut], shores: [line], to: blob, Self.key), sheet = try #require(LandSheet(Self.key, new))
-        #expect(Self.isWhole(try #require(LandMesh(new))))
+        let mesh = try #require(LandMesh(new))
+        #expect(Self.isWhole(mesh))
         let inside = try #require(Self.height(sheet, SIMD2(0, 1))), beside = try #require(Self.height(sheet, SIMD2(8, 1)))
         #expect(abs(inside - 406.5) < 0.02 && abs(beside - 408) < 0.02)
         #expect(LandCut.apply([], shores: [Self.line([SIMD2(80, 200), SIMD2(-80, 200)])], to: blob, Self.key).data == blob.data && LandCut.apply([], shores: [], to: blob, Self.key).data == blob.data)
@@ -239,7 +241,8 @@ import Testing
         // The land inside the island is on the right of it: there it is high, and all round it is water.
         func island(_ m: SIMD2<Double>) -> Double { let d = 14 - simd_distance(m, SIMD2(-20, -30)); return 406 + 2 * max(0, min(1, (d + sin(m.x * 2) + 1.5) / 3)) }
         let new = LandCut.apply([], shores: [lines[1]], to: try Self.tile(Self.key, 40, island), Self.key), sheet = try #require(LandSheet(Self.key, new))
-        #expect(Self.isWhole(try #require(LandMesh(new))))
+        let mesh = try #require(LandMesh(new))
+        #expect(Self.isWhole(mesh))
         for i in 0..<360 {
             let a = Double(i) * .pi / 180, out = SIMD2(cos(a), sin(a)), middle = SIMD2(-20.0, -30)
             let land = try #require(Self.height(sheet, middle + out * 13.3)), water = try #require(Self.height(sheet, middle + out * 14.2))
