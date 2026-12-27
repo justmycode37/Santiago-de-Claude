@@ -52,7 +52,7 @@ await testAsync('the arrival is red only where the last ride is forecast late, n
   const MIN = 60000, els = new Map<string, ReturnType<typeof fakeEl>>(), el = (id: string) => els.get(id) ?? els.set(id, fakeEl()).get(id)!;
   const journey = { conn: null as object | null, steps: [] as object[], via: null };
   const doc = { getElementById: el, body: { classList: fakeEl().classList }, documentElement: { dataset: { look: '13' }, style: {} }, createElement: () => fakeEl(), addEventListener() {}, querySelector: () => null };
-  const mocks = standIns(['src/app/pill.ts', 'src/app/journey-steps.ts'], ['app/journey-steps.ts', 'geo.ts', 'line-colors.ts', 'swiss-time.ts', 'shared-journey.ts', 'kante-api.ts'], {
+  const mocks = standIns(['src/app/pill.ts', 'src/app/journey-steps.ts'], ['app/journey-steps.ts', 'app/journey-notes.ts', 'geo.ts', 'line-colors.ts', 'swiss-time.ts', 'shared-journey.ts', 'kante-api.ts'], {
     'app/state.ts': { journey }, 'shell/trip-seam.ts': { TRIP: { look: {} } },
   });
   await withGlobals({ document: doc, window: globalThis, addEventListener() {}, matchMedia: () => ({ matches: false, addEventListener() {} }) }, () => withMocks(mocks, async () => {

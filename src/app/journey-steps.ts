@@ -1,5 +1,5 @@
 import { destMarker } from './search.ts';
-import { kDur, kDurExact } from './journey-notes.ts';
+import { AIMED, hasForecast, isPlannedChange, kDur, kDurExact, spareLevel, type StopTime } from './journey-notes.ts';
 import { platformKey } from './platforms.ts';
 import { gpsPlace, journeyProgress, stopKms } from './tracking.ts';
 import { levelShort, platformOf, platformWord, splitPlatform } from './live-vehicles.ts';
@@ -18,7 +18,7 @@ import { nowMs } from '../now.ts';
 import { swissDayLabel, swissHm } from '../swiss-time.ts';
 
 export type LineMode = 'train' | 'tram' | 'bus' | 'boat' | 'cable';
-export type StopTime = 'arr' | 'dep';
+export { hasForecast, type StopTime };
 export interface LineLike { category?: string | null; number?: string | null; operator?: string | null; to?: string | null }
 export interface JourneyDirection { kind: KanteWalkDir['kind'] | 'arrive'; connector?: string; text: string; name?: string; coords?: LngLat[] | null; from?: number; to?: number }
 export interface WalkedPiece { coords: LngLat[]; guess: boolean }
@@ -59,7 +59,7 @@ export interface JourneyArriveStep extends JourneyStepBase, Without<'t0' | 't1' 
 export type JourneyStep = JourneyWalkStep | JourneyChangeStep | JourneyRideStep | JourneyArriveStep;
 
 const LONG_DISTANCE = /^(IC|ICE|ICN|EC|IR|RJ|RJX|TGV|NJ|EN|PE|GEX|BEX|VAE|EXT)$/, FAST_REGIONAL = /^(RE|IRE|RB|TER)$/;
-const AIMED = { arr: 'aimedArr', dep: 'aimedDep' } as const, lineColors = new Map<string, LineColor>();
+const lineColors = new Map<string, LineColor>();
 const ms = (t: number | null | undefined) => (t != null ? t * 1000 : null), footS = (st: JourneyWalkStep) => (st.walkS != null ? st.walkS : st.min * 60);
 const eqPt = (a: LngLat, b: LngLat) => a[0] === b[0] && a[1] === b[1];
 const sameStation = (q: Quay | null | undefined, c: StopCall | null | undefined) => !!(q && c && q.stationId === c.quay?.stationId);
@@ -102,7 +102,6 @@ export const dayLabel = (iso: string | number) => swissDayLabel(new Date(iso).ge
 export const stopName = (c: StopCall) => c.quay?.stationName || '', stopUic = (c: StopCall) => KANTE?.uicOf(c.quay?.stationId) || c.quay?.stationId || '';
 export const planMs = (c: StopCall | null | undefined, which: StopTime) => ms(c ? c[AIMED[which]] ?? c[which] : null);
 export const liveMs = (c: StopCall | null | undefined, which: StopTime) => ms(c?.[which]);
-export const hasForecast = (c: StopCall | null | undefined, which: StopTime) => !!c && c[which] != null && c.live && c[AIMED[which]] != null;
 export const lateMin = (c: StopCall | null | undefined, which: StopTime) => (c && hasForecast(c, which) ? Math.round((c[which]! - (c[AIMED[which]] ?? c[which]!)) / 60) : 0);
 export const isRide = (p: JourneyPart | null | undefined): p is JourneyRide => p?.type === 'ride';
 /** Planned from on board: it starts on the vehicle you are on. */
@@ -352,9 +351,9 @@ export const arrivesLate = (steps: readonly JourneyStep[]) => Math.max(0, lateMi
 export const journeyStart = () => startOf(journey.steps, journey.conn!), journeyEnd = () => endOf(journey.steps, journey.conn!);
 export const changeRoomS = (st: JourneyChangeStep, dep = liveMs(st.next.from, 'dep'), arr = liveMs(st.prev.to, 'arr')): number | null =>
   (dep == null || arr == null ? null : Math.max(0, (dep - arr) / 1000 - viaStayAt(st) - (SETTINGS.prefs?.().extraChangeMin || 0) * 60));
-function spareFrom(s: number, est: boolean) {
-  const level = s < 0 ? 'missed' : s < 120 ? 'tight' : 'ok', extra = SETTINGS.prefs?.().extraChangeMin || 0, short = extra > 0 && s < extra * 60;
-  const text = !est ? `${kDurExact(s)} to spare` : s < 60 ? 'Less than a minute to spare' : `About ${kDur(Math.floor(s / 60) * 60)} to spare`;
+function spareFrom(s: number, est: boolean, planned = false) {
+  const level = spareLevel(s, planned), extra = SETTINGS.prefs?.().extraChangeMin || 0, short = extra > 0 && s < extra * 60;
+  const text = s < 0 && planned ? 'Tight connection' : !est ? `${kDurExact(s)} to spare` : s < 60 ? 'Less than a minute to spare' : `About ${kDur(Math.floor(s / 60) * 60)} to spare`;
   return { s, level, extra, short, est, easy: level === 'ok' && !short && !est, text };
 }
 export function spareOf(st: JourneyChangeStep) {
@@ -365,7 +364,7 @@ export function spareOf(st: JourneyChangeStep) {
   const s = !st.reroute && (!after || (end === st.t1 && there === end)) ? wait - (st.walkS ?? (st.walkMin || 0) * 60)
     : after ? (dep - Math.max(there! + (stayS - stayBefore(st)) * 1000, end!)) / 1000
     : (dep - st.reroute!.eta - Math.max(0, arr + stayS * 1000 - nowMs())) / 1000;
-  return spareFrom(s, !!st.walkEst);
+  return spareFrom(s, !!st.walkEst, isPlannedChange(st.prev, st.next));
 }
 export const viaOnward = (steps: readonly JourneyStep[], i: number, st = steps[i], next = steps[i + 1]): JourneyRideStep | null =>
   (st?.type !== 'walk' ? null : st.via === 'from' ? st.nextRide ?? null : st.via === 'to' && next?.type === 'ride' ? next : null);

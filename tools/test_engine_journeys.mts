@@ -78,8 +78,8 @@ await testAsync('rowNotes, changeSpares, cancelled/missed lists, alerts, walk fe
   const okAfter = N.rowNotes(j).flag === null;
   late(coach.from, true, -60);
   late(train.to, false, 60);
-  assert(tightOk && okAfter && N.rowNotes(j).flag === 'missed' && N.rowNotes(j, 0, [{ s: 240, short: false }]).flag === null
-    && N.rowNotes(j, 0, [{ s: 90, short: false }, { s: 600, short: false }]).flag === 'tight', 'tight/missed & spares');
+  assert(tightOk && okAfter && N.rowNotes(j).flag === 'missed' && N.rowNotes(j, 0, [{ level: 'ok', short: false }]).flag === null
+    && N.rowNotes(j, 0, [{ level: 'tight', short: false }, { level: 'ok', short: false }]).flag === 'tight', 'tight/missed & spares');
   const rn = (ls: Leg[], als: AlertInit[] = []) => N.rowNotes({ ...journey(ls, als), parts: [] }).alert;
   eq([
     rn([s44, change, bus], [al(INFO, AlertKind.DELAY, 'delay', 0), al(WARNING, AlertKind.PLATFORM_CHANGE, 'Bay B', 2), al(SEVERE, AlertKind.CANCELLED, 'cancelled', 2)])?.kind,

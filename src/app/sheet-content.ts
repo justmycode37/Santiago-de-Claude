@@ -398,7 +398,7 @@ const stepsOf = (c: Journey) => rowSteps(c, journey.dest?.title || '');
 export const connStart = (c: Journey) => startOf(stepsOf(c), c), connEnd = (c: Journey) => endOf(stepsOf(c), c);
 const rowSpares = (steps: JourneyStep[]) => steps.flatMap((st, i) => ((s) => (s && (st.type === 'change' || s.level === 'missed') ? [s] : []))(
   st.type === 'change' ? spareOf(st) : viaSpareOf(steps, i)));
-export const connBroken = (c: Journey) => rowSpares(stepsOf(c)).some((s) => s.s < 0);
+export const connBroken = (c: Journey) => rowSpares(stepsOf(c)).some((s) => s.level === 'missed');
 const spanOf = (conn: Journey, t0: number, t1: number, s = SLOTS.render('journey.span', (fn) => fn(conn))[0]) => ({ t0: s?.start ?? t0, t1: s?.end ?? t1, own: s?.start != null });
 const connSecs = (c: Journey, s = spanOf(c, connStart(c), connEnd(c))) => Math.max(0, s.t1 - s.t0) / 1000;
 export const rideCancelled = (c: Pick<Journey, 'parts'>) => c.parts.some((s) => isRide(s) && s.legs.some((l, n) => l.cancelled || s.live[n]?.trip?.cancelled));

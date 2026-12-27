@@ -1,5 +1,5 @@
 import type { Journey, JourneyRide } from '../engine-journey.ts';
-import { AlertKind, AlertSeverity, QuayAccess, WalkKind, type Journey as ApiJourney, type JourneyAlert, type Leg, type RideLeg, type Walk } from '../kante-api.ts';
+import { AlertKind, AlertSeverity, QuayAccess, WalkKind, type Journey as ApiJourney, type JourneyAlert, type Leg, type RideLeg, type StopCall, type Walk } from '../kante-api.ts';
 
 export interface ChangeSpare { s: number; level: 'ok' | 'tight' | 'missed'; short: boolean }
 export interface WalkFacts { stairsUp: number; stairsDown: number; escalators: number; lifts: number; stepFree: boolean; approximate: boolean }
@@ -18,6 +18,14 @@ export const walkAlerts = (j: ApiJourney, legs: readonly Walk[] | null | undefin
 export const topAlerts = (j: ApiJourney) => (j.alerts || [])
   .filter((a) => a.severity > AlertSeverity.INFO && !SAID_IN_PLACE.has(a.kind) && a.kind !== AlertKind.CANCELLED && !walkOf(j, a)).sort((a, b) => b.severity - a.severity);
 export const isCancelled = (j: Pick<ApiJourney, 'legs'>) => j.legs.some((l: Leg) => l.kind.case === 'ride' && !!l.kind.value.cancelled);
+export type StopTime = 'arr' | 'dep';
+export const AIMED = { arr: 'aimedArr', dep: 'aimedDep' } as const;
+export const hasForecast = (c: StopCall | null | undefined, which: StopTime) => !!c && c[which] != null && c.live && c[AIMED[which]] != null;
+type Rides = [prev: Pick<JourneyRide, 'to'>, next: Pick<JourneyRide, 'from'>];
+/** Nothing is heard of either ride of a change: its times are those the engine offered it by. */
+export const isPlannedChange = (...[prev, next]: Rides) => !hasForecast(prev.to, 'arr') && !hasForecast(next.from, 'dep');
+/** Too short by the timetable alone a change is tight, not missed: only what is heard of a ride can take it away (JourneyNotes.swift). */
+export const spareLevel = (s: number, planned: boolean): ChangeSpare['level'] => (s < 0 && !planned ? 'missed' : s < 120 ? 'tight' : 'ok');
 export function changeSpares(conn: Pick<Journey, 'parts'>, extraMin = 0): ChangeSpare[] {
   const out: ChangeSpare[] = [];
   let prev: JourneyRide | null = null, walkS = 0;
@@ -28,14 +36,14 @@ export function changeSpares(conn: Pick<Journey, 'parts'>, extraMin = 0): Change
       continue;
     }
     const a = prev?.to?.arr, d = p.from?.dep, s = a != null && d != null ? d - a - walkS : null;
-    if (s != null) out.push({ s, level: s < 0 ? 'missed' : s < 120 ? 'tight' : 'ok', short: extraMin > 0 && s < extraMin * 60 });
+    if (s != null) out.push({ s, level: spareLevel(s, isPlannedChange(prev!, p)), short: extraMin > 0 && s < extraMin * 60 });
     [prev, walkS] = [p, 0];
   }
   return out;
 }
-export function rowNotes(conn: Journey, extraMin = 0, shown?: readonly Pick<ChangeSpare, 's' | 'short'>[] | null) {
-  const worst = (shown || changeSpares(conn, extraMin)).reduce<Pick<ChangeSpare, 's' | 'short'> | null>((a, b) => (!a || b.s < a.s ? b : a), null);
-  const flag: 'tight' | 'missed' | null = !worst ? null : worst.s < 0 ? 'missed' : worst.s < 120 || worst.short ? 'tight' : null;
+export function rowNotes(conn: Journey, extraMin = 0, shown?: readonly Pick<ChangeSpare, 'level' | 'short'>[] | null) {
+  const spares = shown || changeSpares(conn, extraMin);
+  const flag: 'tight' | 'missed' | null = spares.some((s) => s.level === 'missed') ? 'missed' : spares.some((s) => s.level === 'tight' || s.short) ? 'tight' : null;
   const first = conn.legs.findIndex((l) => l.kind.case === 'ride');
   const alert = (conn.alerts || []).filter((a) => a.severity > AlertSeverity.INFO && !ROW_SAID.has(a.kind)
     && (walkOf(conn, a)?.kind ?? WalkKind.TRANSFER) === WalkKind.TRANSFER && !(a.kind === AlertKind.PLATFORM_CHANGE && a.leg === first))

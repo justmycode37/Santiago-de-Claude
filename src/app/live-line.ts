@@ -4,7 +4,7 @@ import { busExit, continuingStraight, type HillCue } from '../walk-start.ts';
 import { PLATFORMS } from './platforms.ts';
 import { gpsOn, onceHere, recentFixList, takenFix, userLngLat } from './location.ts';
 import { setRoute } from './journey-map.ts';
-import { endAt, fmtTime, hasForecast, lateMin, liveMs, movedOff, spareOf, stopName, stopUic, viaAhead, viaArrival, viaOnward, viaSpareOf, viasAt, viaStayAt,
+import { endAt, fmtTime, lateMin, liveMs, movedOff, spareOf, stopName, stopUic, viaAhead, viaArrival, viaOnward, viaSpareOf, viasAt, viaStayAt,
   type JourneyRideStep, type JourneyStep } from './journey-steps.ts';
 import { aboardNow, askViasDone, fromStop, startAgain, strayed, gpsPlace, journeyProgress, rideGone, stopKms, tripLayout, walkingGrade } from './tracking.ts';
 import { rideTrip } from './live-engine.ts';
@@ -52,8 +52,7 @@ function brokenChange(now: number, from: number): { next: JourneyRide } | undefi
     if (st.type === 'change') {
       const arr = liveMs(st.prev.to, 'arr'), dep = liveMs(st.next.from, 'dep'), stayS = viaStayAt(st);
       const v = stayS ? viasAt(st).at(-1)! : null, a = v && viaArrival(journey.steps, v.kanteId, stayS, undefined, undefined, viasOf(v).length), stayEnd = (a?.i === i ? a.t : arr ?? 0) + stayS * 1000;
-      if ((hasForecast(st.prev.to, 'arr') || hasForecast(st.next.from, 'dep')) && arr != null && dep != null
-        && (now < dep || now < arr || now < stayEnd) && spareOf(st).s < 0) return st;
+      if (arr != null && dep != null && (now < dep || now < arr || now < stayEnd) && spareOf(st).level === 'missed') return st;
     } else if (st.type === 'walk' && viaSpareOf(journey.steps, i)?.level === 'missed') {
       const r = viaOnward(journey.steps, i)!, there = st.via === 'to' ? endAt(st) : journey.steps[i - 1] && endAt(journey.steps[i - 1]);
       if (now < (r.t0 ?? 0) || now < (there ?? 0) + (viasAt(st)[0]?.stayS || 0) * 1000) return { next: r.s };

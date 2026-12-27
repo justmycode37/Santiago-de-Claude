@@ -247,7 +247,7 @@ matters, as one quiet line or one tag, and nothing is said when there is nothing
 | The engine sends | Where it is said |
 | --- | --- |
 | a ride leg's `cancelled` | the row: "Cancelled" in place of the countdown, the row faded; the ride: "Cancelled" at its top |
-| the time between two rides, less the walk | the row: the change chip turns "Tight · 1 change · 2 min" or "Missed · 1 change" (the flag first: a narrow row keeps it and drops the rest) (the same thresholds as the sheet's spare line: under 2 min, or under the *Extra change time*; under 0) |
+| the time between two rides, less the walk | the row: the change chip turns "Tight · 1 change · 2 min" or "Missed · 1 change" (the flag first: a narrow row keeps it and drops the rest) (the same thresholds as the sheet's spare line: under 2 min, or under the *Extra change time*; under 0, and then only by what is heard of one of the two trains, see below) |
 | `alerts`, `severity` warning or severe | the row: the most serious one on a line of its own, truncated. Not one the row says otherwise (cancelled, tight, missed, a long walk), not one about the walk from the start or to the destination (the destination's door would be on every row), not the first ride's changed platform (the row's platform is marked) |
 | the same, not about a walk and not said in place | the sheet: a notice at the top |
 | an alert about a walk leg | that walk (or a ladder's planned change), as a quiet line (the step-free way not known at a place, a walking time that is a guess) |
@@ -260,6 +260,11 @@ matters, as one quiet line or one tag, and nothing is said when there is nothing
 | a leg that goes on as another line or headsign (`stayOnBoard`) | the ride, a line at a time: at the stop where it changes, a row headed "Stay on board" in large type ("at Zürich, Bahnhofplatz/HB" under it) with a down arrow on the rail, ringed in the new line's colour, which fades there into the new line's colour; under it that line's card ("[6] → Zürich, Zoo", no Follow of its own: the first card's follows the vehicle on) and its own folded stops ("5 stops · 7 min"). Where a ladder draws that stop, under the ride: "Stay on board, it goes on as [6] → Zürich, Zoo" |
 | a train with multiple destinations separated by a vertical bar that continues as one of them at the same station | The boarding instruction names the section and split station even with coach details closed. Live guidance names the section, and the stay-on-board row identifies the split. |
 | a stop call's `onRequest` | "On request" beside the stop in the ride's unfolded stops |
+
+**Tight or missed.** Too short by the timetable alone, a change is "Tight connection", never missed: the engine offered it by those times. Only what is heard of
+one of its two rides (a forecast, on time or not) can take it away. `spareLevel()` and `isPlannedChange()` in `src/app/journey-notes.ts` decide it, as in the iPhone
+app, for all that ask: the row, the step, the sheet, Now, the other journeys offered, and the trip under way with its "Not enough time to change" and "Replan"
+(`tools/test_planned_change.mts`). The walk on from a via is not a change the engine timed by two rides: too late for its ride, it is missed as before.
 
 **Cancelled journeys** are listed, marked, rather than hidden: a traveller who knows the 08:12 is cancelled should
 see why it is not there to take. They are never the journey shown first (where every ride is cancelled, walking is, when the engine offers it),
@@ -282,10 +287,10 @@ with the row's times (`rowTimesInto()`). A station model's walk has no step coun
 and `resolve()` in `src/station-route.ts` starts or ends the way there if the platform is within 9 m. Where the timetable has only
 the station's own position for a platform (`QuayPrecision.EDGE_AT_STATION`), that is no place on it: then the platform counts as
 a whole, and the way is the one between the two platforms' nearest points. Asked that way for all, as before, walks were too
-short. Measured on 28 December 2026 over 498 planned changes between 164 pairs of platforms: the walks are now longer by 25 s in the
+short. Measured over 498 planned changes of 28 December 2026 between 164 pairs of platforms: the walks are now longer by 25 s in the
 middle (at most 2:06 min) in Zürich HB, 85 s (3:15) in Bern and 103 s (4:51) in Basel SBB, and 7 s in the middle from the engine's own
 time instead of 43 s. Of the 57 changes the engine leaves less than two minutes to spare, 18 showed it before and 51 do now; one
-the engine makes with not a second to spare is 11 s short. Which coach is best
+the engine makes with not a second to spare (Zürich HB 41/42 to 14) is 11 s short, which is said as tight, not missed (see "What a journey says"). Which coach is best
 is still asked for the platform as a whole, and the nearest door is looked for where the walk comes to the platform (`arrivalAt` in
 `src/station-view.ts`), not where the train's middle is.
 
