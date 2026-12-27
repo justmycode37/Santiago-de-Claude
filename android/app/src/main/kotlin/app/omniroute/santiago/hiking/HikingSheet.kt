@@ -1032,8 +1032,9 @@ private fun HikeDetailView(
     val palette = rememberHikingPalette()
     val reduced = isReducedMotion
     val sign = remember(hike.id) { routeSign(hike.id) }
-    val stats = remember(trailIndex.totalKm, heights, heightsStatus) {
-        computeHikeStats(trailIndex.totalKm, heights, heightsStatus)
+    val walkedKm = (trailIndex.totalKm - hike.gapKm).coerceAtLeast(0.0)
+    val stats = remember(walkedKm, heights, heightsStatus) {
+        computeHikeStats(walkedKm, heights, heightsStatus)
     }
     val hasProfile = stats.minEle != null && stats.maxEle != null && heights.count { it.isFinite() } >= 2
     val listState = rememberLazyListState()
@@ -1417,6 +1418,7 @@ private fun readAndParseGpxFromUri(context: Context, uri: Uri): GpxImportOutcome
         name = title.name.ifBlank { "Hike" },
         stretch = title.stretch,
         points = kept,
+        gapKm = keptGapKm(parsed, kept),
     )
     return GpxImportOutcome.Success(hike)
 }

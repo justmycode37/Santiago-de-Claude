@@ -293,7 +293,7 @@ class StationMeshTest {
         val platforms = GZIPInputStream(pack.inputStream()).use { Platforms.decode(it.readBytes()) }
         val assets = StationAssets(
             platforms, File(dir, "stations3d").list()!!.first { it.startsWith("layouts-") },
-            entries.single { it.name.startsWith("station-ghosts-") }.name,
+            "station-ghosts",
         ) { name -> File(dir, name).readText() }
         val box = BBox.newBuilder().setSouthWest(coord(46.947, 7.436)).setNorthEast(coord(46.951, 7.442)).build()
         assertEquals("bern", assets.nearest(coord(46.9488, 7.4391), box).first())

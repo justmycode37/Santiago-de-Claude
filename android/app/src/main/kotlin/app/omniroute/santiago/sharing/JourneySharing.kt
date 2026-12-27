@@ -41,6 +41,7 @@ import kotlin.math.roundToLong
 private const val PUBLISHED_APP_URL = "https://justmycode37.github.io/Santiago-de-Claude/"
 private const val SBB_OFFER_URL = "https://www.sbb.ch/en/offer?"
 private const val SHORT_SEP = '~'
+private const val MAX_STAY_S = 43_200L
 private const val MAX_UINT32 = 0xFFFF_FFFFL
 private const val FNV_OFFSET_32 = 0x811c9dc5.toInt()
 private const val FNV_PRIME_32 = 0x01000193
@@ -118,6 +119,8 @@ fun buildShare(
     journey: Journey,
     arriveBy: Boolean,
     options: PlanOptions,
+    via: ShareEnd? = null,
+    viaStayS: Int = 0,
 ): SharedJourney {
     val fromFallbackPos = fallbackStartPos(journey)
     val toFallbackPos = fallbackEndPos(journey)
@@ -162,8 +165,11 @@ fun buildShare(
     if (core.isNotEmpty()) {
         builder.setCore(core)
     }
+    if (via != null) builder.setVia(via).setViaStayS(viaStayS)
     return builder.build()
 }
+
+private fun String.isSenders() = this == "Your location" || this == "Map centre"
 
 /** The saved copy can start at a different time from the route the user shares or follows. */
 internal data class JourneyBookmark(val share: SharedJourney, val dep: Int, val arr: Int)
@@ -179,7 +185,7 @@ internal fun bookmarkFor(share: SharedJourney, journey: Journey, senderTiming: B
     val saved = share.toBuilder()
     if (!senderTiming) saved.clearOptions()
     var departure = journey.dep
-    if (share.from.title == "Your location" || share.from.title == "Map centre") {
+    if (share.from.title.isSenders()) {
         val index = journey.legsList.indexOfFirst { it.hasRide() }
         if (index < 0) return null
         val call = journey.getLegs(index).ride.from
@@ -201,6 +207,28 @@ internal fun bookmarkFor(share: SharedJourney, journey: Journey, senderTiming: B
         saved.description = share.description.replaceFirst(Regex("^\\S+"), formatSwissHm(Integer.toUnsignedLong(departure)))
     }
     return JourneyBookmark(saved.build(), departure, journey.arr)
+}
+
+/**
+ * [share] for whoever opens it (journeyForAll() in `src/app/journey-actions.ts`): not from where the sender is but from
+ * the stop it boards at, a minute before, and likewise to the stop it gets off at. Without such a stop (a walk) the
+ * place stays, under a name that is not the reader's own location.
+ */
+internal fun shareForAll(share: SharedJourney, journey: Journey): SharedJourney {
+    val out = (bookmarkFor(share, journey, senderTiming = true)?.share ?: share).toBuilder()
+    if (out.from.title.isSenders()) out.from = out.from.toBuilder().setTitle("Shared start").build()
+    if (!out.to.title.isSenders()) return out.build()
+    val call = journey.legsList.lastOrNull { it.hasRide() }?.ride?.to
+    val station = call?.quay
+    val arrival = call?.let { if (it.hasArr()) it.arr else it.aimedArr }?.takeIf { it != 0 }
+    if (station == null || !station.hasPos() || station.stationName.isBlank() || arrival == null) {
+        out.to = out.to.toBuilder().setTitle("Shared destination").build()
+        return out.build()
+    }
+    out.to = buildShareEnd(sanitizeSingleLine(station.stationName), null, station.pos, station.stationId.takeIf { it.startsWith("st:") })
+    if (share.mode == TimeMode.TIME_MODE_ARRIVE) out.at = (if (call.hasAimedArr() && call.aimedArr != 0) call.aimedArr else arrival) + 60
+    out.description = out.description.replaceFirst(Regex("^(\\S+ – )\\S+"), "$1" + formatSwissHm(Integer.toUnsignedLong(arrival)))
+    return out.build()
 }
 
 /**
@@ -226,6 +254,9 @@ fun shareJson(share: SharedJourney): JSONObject {
     }
     if (share.hasCore() && share.core.isNotEmpty()) {
         out.put("core", share.core)
+    }
+    if (share.hasVia()) {
+        out.put("via", shareEndToJson(share.via).put("stayS", share.viaStayS))
     }
     return out
 }
@@ -285,8 +316,20 @@ fun parseShareJson(json: JSONObject): SharedJourney? {
     if (core.isNotEmpty()) {
         builder.setCore(core)
     }
+    if (json.has("via")) {
+        // Several stops in between do not fit the record: such a journey is Classic's (Library keeps it as it is).
+        val rawVia = json.opt("via") as? JSONObject ?: return null
+        if (rawVia.has("next")) return null
+        val via = parseShareEndJson(rawVia) ?: return null
+        val stay = optExactLong(rawVia.opt("stayS"))?.takeIf { it in 0..MAX_STAY_S } ?: return null
+        builder.setVia(via).setViaStayS(stay.toInt())
+    }
     return builder.build()
 }
+
+/** Whether a `r=` link has more than one stop in between, which only the web app can open (viasOf() in `src/shared-journey.ts`). */
+fun hasSeveralVias(fragment: String): Boolean =
+    fragment.startsWith("r=") && fragment.count { it == SHORT_SEP } + 1 in 21..27
 
 /**
  * Builds the compact engine-independent `#r=` web link (`sharedJourneyUrl()` in `src/shared-journey.ts`).
@@ -301,6 +344,13 @@ fun shareLink(share: SharedJourney): String {
     val toSub = withoutDistance(if (to.hasSubtitle()) to.subtitle else to.subtitle.takeIf { it.isNotEmpty() })
     val toStationId = if (to.kanteId.startsWith("st:")) to.kanteId else ""
 
+    val vias = if (!share.hasVia()) emptyList() else listOf(
+        encodeLinkField(share.via.title),
+        encodeLinkField(share.via.kanteId.takeIf { it.startsWith("st:") }.orEmpty()),
+        Integer.toUnsignedLong(share.viaStayS).toString(36),
+        formatLinkCoord(share.via.pos.lon),
+        formatLinkCoord(share.via.pos.lat),
+    )
     val fields = listOf(
         "$modePrefix$time36",
         encodeLinkField(compactRides),
@@ -313,7 +363,7 @@ fun shareLink(share: SharedJourney): String {
         formatLinkCoord(from.pos.lat),
         formatLinkCoord(to.pos.lon),
         formatLinkCoord(to.pos.lat),
-    )
+    ) + vias
     return PUBLISHED_APP_URL + "#r=" + fields.joinToString(SHORT_SEP.toString())
 }
 
@@ -341,6 +391,9 @@ fun matchesShare(journey: Journey, share: SharedJourney): Boolean {
     if (share.hasCore() && share.core.isNotEmpty() && makesRides(rides, share.core)) return true
     return false
 }
+
+/** Converts [share]'s stop in between into a [Place]. */
+fun shareVia(share: SharedJourney): Place = shareEndToPlace(share.via)
 
 /** Converts [share]'s origin [ShareEnd] into a [Place]. */
 fun shareFrom(share: SharedJourney): Place = shareEndToPlace(share.from)
@@ -487,6 +540,9 @@ fun validShare(share: SharedJourney?): SharedJourney? {
     }
     if (share.hasCore() && share.core.isNotEmpty()) {
         builder.setCore(share.core)
+    }
+    if (share.hasVia()) {
+        builder.setVia(validateAndCleanEnd(share.via) ?: return null).setViaStayS(share.viaStayS)
     }
     return builder.build()
 }
@@ -850,14 +906,19 @@ private fun extractShareFragment(url: String): String? {
 }
 
 private fun readShortLinkBody(body: String): SharedJourney? {
-    val f = body.split(SHORT_SEP)
-    if (f.size != 11) return null
+    val f = body.split(SHORT_SEP).toMutableList()
+    // With a stop in between: the start's station, where only that tells the two apart, and five fields for the stop.
+    val fromKanteId = if (f.size == 12 || f.size == 17) {
+        percentDecode(f.removeAt(7), plusAsSpace = true)?.takeIf { it.startsWith("st:") } ?: return null
+    } else null
+    if (f.size != 11 && f.size != 16) return null
     if (!SHORT_TIME_RE.matches(f[0]) || !SHORT_RIDES_RE.matches(f[1])) return null
 
     val atSec = f[0].substring(1).toLongOrNull(36)?.takeIf { it in 0L..MAX_UINT32 } ?: return null
-    val coords = DoubleArray(4)
-    for (i in 0..3) {
-        val raw = f[7 + i]
+    val hasVia = f.size == 16
+    val coords = DoubleArray(if (hasVia) 6 else 4)
+    for (i in coords.indices) {
+        val raw = f[if (i < 4) 7 + i else 10 + i]
         if (!SHORT_COORD_RE.matches(raw)) return null
         val parsed = raw.toDoubleOrNull()?.takeIf { it.isFinite() } ?: return null
         coords[i] = parsed
@@ -880,7 +941,7 @@ private fun readShortLinkBody(body: String): SharedJourney? {
         title = fromTitle,
         subtitle = fromSubtitle.ifEmpty { null },
         pos = coord(lat = flat, lon = flng),
-        kanteId = null,
+        kanteId = fromKanteId,
     )
     val toEnd = buildShareEnd(
         title = toTitle,
@@ -896,6 +957,14 @@ private fun readShortLinkBody(body: String): SharedJourney? {
         .setMode(mode)
         .setAt(atSec.toInt())
         .setRides(f[1])
+        .apply {
+            if (!hasVia) return@apply
+            if (abs(coords[4]) > 180.0 || abs(coords[5]) > 90.0) return null
+            val title = percentDecode(f[11], plusAsSpace = true)?.takeIf { it.isNotBlank() } ?: return null
+            val id = percentDecode(f[12], plusAsSpace = true) ?: return null
+            val stay = f[13].toLongOrNull(36)?.takeIf { it in 0..MAX_STAY_S } ?: return null
+            setVia(buildShareEnd(title, null, coord(lat = coords[5], lon = coords[4]), id.ifEmpty { null })).setViaStayS(stay.toInt())
+        }
         .build()
 }
 

@@ -56,7 +56,7 @@ fun serializeHikesJson(hikes: List<Hike>): String {
         out.put(JSONObject().put("id", hike.id.take(80))
             .put("name", hike.name.take(MAX_STORED_NAME_LEN))
             .put("stretch", hike.stretch.take(MAX_STORED_STRETCH_LEN))
-            .put("points", points))
+            .put("points", points).apply { if (hike.gapKm > 0.0 && hike.gapKm.isFinite()) put("gapKm", hike.gapKm) })
     }
     return out.toString()
 }
@@ -112,7 +112,8 @@ private fun parseStoredHike(obj: JSONObject): Hike? {
         }
         points.add(HikePoint(lon = lon, lat = lat, ele = ele))
     }
-    return Hike(id = id, name = name.ifBlank { "Hike" }, stretch = stretch, points = points)
+    return Hike(id = id, name = name.ifBlank { "Hike" }, stretch = stretch, points = points,
+        gapKm = obj.optDouble("gapKm", 0.0).takeIf { it.isFinite() && it > 0.0 } ?: 0.0)
 }
 
 /**

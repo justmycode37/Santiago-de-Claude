@@ -472,7 +472,7 @@ class GlassFootprintsTest {
         val assets = StationAssets(
             platforms,
             File(root, "stations3d").list()!!.first { it.startsWith("layouts-") },
-            entries.single { it.name.startsWith("station-ghosts-") }.name,
+            "station-ghosts",
         ) { name -> File(root, name).readText() }
 
         val bern = assets.load("bern")!!

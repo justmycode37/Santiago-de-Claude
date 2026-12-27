@@ -32,7 +32,7 @@ internal data class PlatformApproach(
     }
 }
 
-/** The two sparse PLF1 tables use exact E5 quay coordinates, never a nearest-neighbour match. */
+/** The two sparse PLF2 tables use exact E5 quay coordinates, never a nearest-neighbour match. */
 internal class PlatformDetails private constructor(
     private val sectors: Map<Long, PlatformSigns>,
     private val tramMarks: Map<Long, Map<String, Coord>>,

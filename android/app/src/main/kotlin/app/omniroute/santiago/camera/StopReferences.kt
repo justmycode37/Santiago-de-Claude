@@ -94,11 +94,12 @@ internal data class References(val images: List<PhotoReference>, val services: L
 
 /** Read only the JSON payload of the packaged stop-image tiles. No scripts or camera requests. */
 internal class StopReferences(private val asset: (String) -> ByteArray) {
-    private val index = JSONObject(String(asset("public/stop-images/index.js"), Charsets.UTF_8)
+    private fun script(name: String) = JSONObject(String(asset("public/stop-images/$name"), Charsets.UTF_8)
         .substringAfter('=').trim().removeSuffix(";"))
+    private val index = script("index.js")
     private val packs = index.getJSONArray("packs").let { input -> List(input.length()) { input.getString(it) }.toSet() }
     private val size = index.getDouble("tile")
-    val projection by lazy { PhotoProjection(index.getJSONObject("pca")) }
+    val projection by lazy { PhotoProjection(script("pca.js")) }
     private val tiles = linkedMapOf<String, JSONObject>()
     private val decoded = linkedMapOf<String, References>()
 

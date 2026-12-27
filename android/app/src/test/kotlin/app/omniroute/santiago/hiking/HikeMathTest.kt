@@ -34,6 +34,12 @@ class HikeMathTest {
         assertEquals(560.5, g.points[0].ele!!, 1e-9)
         assertNull(g.points[1].ele)
         assertEquals(600.0, g.points[2].ele!!, 1e-9)
+        // the way between the two segments, which nobody recorded, is not walked
+        assertEquals(distKm(g.points[1], g.points[2]), g.gapKm, 1e-9)
+        val kept = prepareImportedPoints(g.points)
+        val hike = Hike("g:a", "Gurten", "", kept, keptGapKm(g, kept))
+        assertEquals(distKm(g.points[0], g.points[1]), hikeKm(hike), 1e-3)
+        assertEquals(0.0, parseGpx("<gpx><trk><trkseg>$p2</trkseg></trk></gpx>")!!.gapKm, 0.0)
     }
 
     @Test

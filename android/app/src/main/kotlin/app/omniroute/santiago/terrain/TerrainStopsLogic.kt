@@ -64,7 +64,7 @@ internal enum class TerrainStopMode(
     }
 }
 
-/** Input seed for constructing a [TerrainStopIndex] without requiring binary PLF1 encoding in tests. */
+/** Input seed for constructing a [TerrainStopIndex] without requiring binary PLF2 encoding in tests. */
 internal data class TerrainStopSeed(
     val id: String,
     val name: String,

@@ -32,6 +32,7 @@ import app.omniroute.santiago.i18n.AppLocalization
 import app.omniroute.santiago.map.BaseMap
 import app.omniroute.santiago.map.MapStyles
 import app.omniroute.santiago.map.StyleKey
+import app.omniroute.santiago.sharing.hasSeveralVias
 import app.omniroute.santiago.sharing.readShareLink
 import app.omniroute.santiago.storage.ClassicStorage
 import androidx.compose.runtime.mutableStateOf
@@ -350,23 +351,27 @@ class MainActivity : ComponentActivity() {
             hash.matches(Regex("s=[a-zA-Z0-9]{10}")) -> model.openShareId(hash.drop(2))
             hash.startsWith("r=") || hash.startsWith("journey=") -> {
                 val shared = runCatching { readShareLink("#$hash") }.getOrNull()
-                if (shared != null) model.openShared(shared) else model.tell("Invalid journey link")
+                when {
+                    shared != null -> model.openShared(shared)
+                    hasSeveralVias(hash) -> openClassic(classicLink(source))
+                    else -> model.tell("Invalid journey link")
+                }
             }
             go == "home" || go == "work" || go == "recent" -> model.launchShortcut(go, uri.getQueryParameter("id"))
             go == "board" -> uri.getQueryParameter("id")?.let(model::station)
             go == "departures" -> model.launchDepartures()
             place != null -> model.openPlace(place, source.action == Intent.ACTION_SEND)
             go == "share" -> model.tell("No place found in what was shared.")
-            hash.isNotEmpty() -> {
-                // Short map redirects, old shortcuts and web-only layers keep the original
-                // validated parser. Do not forward components, grants, flags or clip data.
-                val inner = Intent(this, WebActivity::class.java).setAction(source.action).setData(source.data)
-                    .putExtra(Intent.EXTRA_TEXT, source.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.take(4000))
-                    .putExtra(Intent.EXTRA_SUBJECT, source.getCharSequenceExtra(Intent.EXTRA_SUBJECT)?.toString()?.take(500))
-                openClassic(inner)
-            }
+            // Short map redirects, old shortcuts and web-only layers keep the original validated parser.
+            hash.isNotEmpty() -> openClassic(classicLink(source))
         }
     }
+
+    /** [source]'s link for Classic. Do not forward components, grants, flags or clip data. */
+    private fun classicLink(source: Intent): Intent =
+        Intent(this, WebActivity::class.java).setAction(source.action).setData(source.data)
+            .putExtra(Intent.EXTRA_TEXT, source.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.take(4000))
+            .putExtra(Intent.EXTRA_SUBJECT, source.getCharSequenceExtra(Intent.EXTRA_SUBJECT)?.toString()?.take(500))
 
     private fun openClassic(target: Intent) {
         if (switching) return

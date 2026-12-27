@@ -222,8 +222,15 @@ internal fun escapeXml(s: String): String {
 
 private fun isTagBoundary(ch: Char): Boolean = ch.isWhitespace() || ch == '/' || ch == '>'
 
-private fun readGpxPoints(xml: String, kind: String, maxPoints: Int): List<HikePoint> {
+private class GpxPoints(val points: List<HikePoint>, val gapKm: Double)
+
+private val GPX_PART_RE = Regex("<(?:trk|trkseg|rte)(?=[\\s/>])")
+
+private fun readGpxPoints(xml: String, kind: String, maxPoints: Int): GpxPoints {
     val out = ArrayList<HikePoint>()
+    var gapKm = 0.0
+    var end = 0
+    var parted = false // a new track or segment since the last point
     val openTag = "<$kind"
     val closeTag = "</$kind"
     val n = xml.length
@@ -300,6 +307,8 @@ private fun readGpxPoints(xml: String, kind: String, maxPoints: Int): List<HikeP
             body = xml.substring(bodyStart, foundCloseBodyEnd)
             pos = nextPosAfterClose
         }
+        parted = parted || GPX_PART_RE.containsMatchIn(xml.substring(end, open))
+        end = pos
 
         val lat = LAT_ATTR_RE.find(attrs)?.groupValues?.getOrNull(1)?.toDoubleOrNull() ?: continue
         val lon = LON_ATTR_RE.find(attrs)?.groupValues?.getOrNull(1)?.toDoubleOrNull() ?: continue
@@ -307,9 +316,12 @@ private fun readGpxPoints(xml: String, kind: String, maxPoints: Int): List<HikeP
         if (lat == 0.0 && lon == 0.0) continue // GPS "no fix yet"
 
         val ele = if (body != null) extractEle(body) else null
-        out.add(HikePoint(lon = lon, lat = lat, ele = ele))
+        val point = HikePoint(lon = lon, lat = lat, ele = ele)
+        if (parted && out.isNotEmpty()) gapKm += distKm(out.last(), point)
+        parted = false
+        out.add(point)
     }
-    return out
+    return GpxPoints(out, gapKm)
 }
 
 private fun extractEle(body: String): Double? {
@@ -524,12 +536,12 @@ fun parseGpx(text: String, maxPoints: Int = MAX_PARSED_GPX_POINTS): ParsedGpx? {
     val xml = NS_PREFIX_RE.replace(escapedCdata, "<$1$2")
 
     var kind = "trk"
-    var points = readGpxPoints(xml, "trkpt", maxPoints)
-    if (points.size < 2) {
+    var track = readGpxPoints(xml, "trkpt", maxPoints)
+    if (track.points.size < 2) {
         kind = "rte"
-        points = readGpxPoints(xml, "rtept", maxPoints)
+        track = readGpxPoints(xml, "rtept", maxPoints)
     }
-    if (points.size < 2) return null
+    if (track.points.size < 2) return null
 
     val own = if (kind == "trk") {
         nameIn(xml, "trk", listOf("<trkseg", "<trkpt", "</trk"))
@@ -539,7 +551,7 @@ fun parseGpx(text: String, maxPoints: Int = MAX_PARSED_GPX_POINTS): ParsedGpx? {
     val name = own
         .ifEmpty { nameIn(xml, "metadata", listOf("</metadata", "<wpt", "<rte", "<trk")) }
         .ifEmpty { nameIn(xml, "gpx", listOf("<metadata", "<wpt", "<rte", "<trk")) }
-    return ParsedGpx(name = name, points = points)
+    return ParsedGpx(name = name, points = track.points, gapKm = track.gapKm)
 }
 
 /**
@@ -792,6 +804,14 @@ fun hikeKm(pts: List<HikePoint>): Double {
     return km
 }
 
+/** The length walked: without the gaps between the parts of a file. */
+fun hikeKm(hike: Hike): Double = max(0.0, hikeKm(hike.points) - hike.gapKm)
+
+/** The gaps to take off a thinned hike, so that it stays as long as the file's own parts (keptGapKm in hikes.ts). */
+fun keptGapKm(parsed: ParsedGpx, kept: List<HikePoint>): Double =
+    if (parsed.gapKm <= 0.0) 0.0
+    else roundToDecimals(max(0.0, hikeKm(kept) - max(0.0, hikeKm(parsed.points) - parsed.gapKm)), 3)
+
 /** Convert WGS84 `(lon, lat)` to swisstopo LV95 `(E, N)` metres (accurate to ~1 m in Switzerland). */
 fun toLv95(lon: Double, lat: Double): Pair<Double, Double> {
     val p = (lat * 3600.0 - 169028.66) / 10000.0
@@ -830,7 +850,7 @@ fun reverseHike(hike: Hike): Hike = hike.copy(
 
 /** Compute stats for [hike] given its current [heights] and [heightsStatus]. */
 fun computeHikeStats(hike: Hike, heights: List<Double>, heightsStatus: HeightsStatus): HikeStats =
-    computeHikeStats(hikeKm(hike.points), heights, heightsStatus)
+    computeHikeStats(hikeKm(hike), heights, heightsStatus)
 
 /**
  * Compute stats from a precomputed [distanceKm] so height profile arrival never re-runs Haversine
@@ -920,7 +940,7 @@ fun isTooZoomedOut(bounds: BBox): Boolean {
 
 /** Format a hike's list subtitle: optional stretch plus `"X.X km"`. */
 fun hikeSubtitle(hike: Hike): String {
-    val km = String.format(Locale.US, "%.1f km", hikeKm(hike.points))
+    val km = String.format(Locale.US, "%.1f km", hikeKm(hike))
     return if (hike.stretch.isNotBlank()) "${hike.stretch} · $km" else km
 }
 

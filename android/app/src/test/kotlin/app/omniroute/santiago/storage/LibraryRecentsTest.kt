@@ -33,6 +33,26 @@ class LibraryRecentsTest {
         .setId(id).setKind(kind).setIcon(icon).setName(name).setDetail(detail)
         .setPos(coord(lat, lon)).build()
 
+    /** As saved-places.ts: a Home that was starred before is a star again once it is Home no more. */
+    @Test fun aStarUnderHomeSurvivesAndComesBack() {
+        val db = WebStorage(app)
+        val library = Library(db).apply { load() }
+        val cafe = place("Café", id = "poi:1")
+        val flat = place("Flat", id = "poi:2")
+        assertTrue(library.savePlace(cafe, "fav"))
+        val starred = library.places.single().time
+        assertTrue(library.savePlace(cafe, "home"))
+        assertEquals(starred, library.places.single().star)
+        val again = Library(db).apply { load() }
+        again.rename(again.places.single().id, "Mine")
+        assertEquals(starred, Library(db).apply { load() }.places.single().star)
+        assertTrue(again.savePlace(flat, "home"))
+        assertEquals(listOf("home" to "Flat", "fav" to "Café"), again.places.map { it.role to it.place.name })
+        assertTrue(again.savePlace(cafe, "work"))
+        again.removePlace(again.places.single { it.role == "work" }.id)
+        assertEquals(listOf("home", "fav"), again.places.map { it.role })
+    }
+
     @Test fun v1FormatEscapingAndRepeatedWritesMatchOrgJson() {
         val db = WebStorage(app)
         val library = Library(db).apply { load() }

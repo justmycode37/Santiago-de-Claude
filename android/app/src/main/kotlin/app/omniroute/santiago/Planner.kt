@@ -221,6 +221,9 @@ internal class Planner @JvmOverloads constructor(
     }
     var plannedFrom by mutableStateOf<Place?>(null)
     var plannedTo by mutableStateOf<Place?>(null)
+    /** The stop in between of a shared journey, with the destination it was opened with: gone with another one. */
+    private var sharedVia: Pair<Place, SharedJourney>? = null
+    private fun viaTo(to: Place) = sharedVia?.takeIf { it.first === to }?.second
     var travelOptions by mutableStateOf<PlanOptions?>(null)
     var highlightedLeg by mutableStateOf<Int?>(null)
     var satellite by mutableStateOf(false)
@@ -1380,6 +1383,7 @@ internal class Planner @JvmOverloads constructor(
             if (ride != null) setOnboard(ride) else setFrom(requireNotNull(from).asOriginRef())
             setTo(to.asRef())
             setOptions(options)
+            if (ride == null) viaTo(to)?.let { addVia(Via.newBuilder().setPlace(shareVia(it).asRef()).setStayS(it.viaStayS)) }
             this@Planner.time?.let { setTime(it).setArriveBy(this@Planner.arriveBy) }
         }.build()
         // A later location fix or a change of options can trigger another plan to the same trailhead.
@@ -1587,7 +1591,9 @@ internal class Planner @JvmOverloads constructor(
         val to = plannedTo ?: return null
         val journey = active ?: return null
         val listed = plan?.lists(journey) == true
-        return buildShare(from, to, journey, arriveBy && listed, travelOptions ?: settings.prefs.options())
+        val via = viaTo(to)
+        return buildShare(from, to, journey, arriveBy && listed, travelOptions ?: settings.prefs.options(),
+            via?.via, via?.viaStayS ?: 0)
     }
 
     fun save() {
@@ -1604,7 +1610,7 @@ internal class Planner @JvmOverloads constructor(
     }
 
     fun share() {
-        val share = shareRecord() ?: return
+        val share = shareForAll(shareRecord() ?: return, active ?: return)
         viewModelScope.launch {
             val url = try {
                 val id = client.saveShare(share).id
@@ -1618,6 +1624,7 @@ internal class Planner @JvmOverloads constructor(
         if (!share.hasFrom() || !share.hasTo() || share.at <= 0) { tell("Invalid journey link"); return }
         origin = shareFrom(share)
         destination = shareTo(share)
+        sharedVia = if (share.hasVia()) destination?.let { it to share } else null
         onboard = null
         time = share.at
         arriveBy = share.mode == TimeMode.TIME_MODE_ARRIVE

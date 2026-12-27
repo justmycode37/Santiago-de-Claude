@@ -25,12 +25,12 @@ class PlatformsTest {
             byteArrayOf(-40, -3, -122, 4, 2), // UIC 8503000, +2
             byteArrayOf(0, 2), byteArrayOf(2, 1),
             byteArrayOf(-32, -97, 104, -48, -97, -62, 4, 100, 29, 99, 40),
-            byteArrayOf(1, 2, 0), byteArrayOf(0, 90, -25, 2),
+            byteArrayOf(1, 2, 0), byteArrayOf(0, 90, -25, 2), byteArrayOf(0, 1, 1),
         )
         val sizes = columns.map { it.size }
         val header = """{"sizes":$sizes,"refs":["","21","22"],"levels":[[0,-1],[1,-1]]}""".toByteArray()
         val bytes = ByteBuffer.allocate(8 + header.size + sizes.sum()).order(ByteOrder.LITTLE_ENDIAN)
-        bytes.put("PLF1".toByteArray()).putInt(header.size).put(header)
+        bytes.put("PLF2".toByteArray()).putInt(header.size).put(header)
         columns.forEach { bytes.put(it) }
         return bytes.array()
     }
@@ -102,7 +102,7 @@ class PlatformsTest {
         val blob = pack()
         assertThrows(IllegalArgumentException::class.java) { Platforms.decode(blob.copyOf(blob.size - 1)) }
         assertThrows(IllegalArgumentException::class.java) { Platforms.decode(blob.copyOf().apply { this[lastIndex] = -1 }) }
-        assertThrows(IllegalArgumentException::class.java) { Platforms.decode(blob.copyOf().apply { this[3] = 50 }) }
+        assertThrows(IllegalArgumentException::class.java) { Platforms.decode(blob.copyOf().apply { this[3] = 49 }) }
         assertThrows(IllegalArgumentException::class.java) { Platforms.decode(ByteArray(2)) }
     }
 

@@ -74,12 +74,12 @@ class StopReaderTest {
             "Bern, Zytglogge\nBelp".toByteArray(),
             ints(8_507_001, 1), byteArrayOf(2, 0), ints(2, 1),
             ints(delta(744000), delta(4695000), delta(-15), 0, delta(4000), delta(-9000)),
-            byteArrayOf(1, 2, 0), ints(1, 181, 0),
+            byteArrayOf(1, 2, 0), ints(1, 181, 0), byteArrayOf(1, 1, 0),
         )
         val sizes = columns.map { it.size }
         val header = """{"sizes":$sizes,"refs":["","A","B"],"levels":[]}""".toByteArray()
         val data = ByteBuffer.allocate(8 + header.size + sizes.sum()).order(ByteOrder.LITTLE_ENDIAN)
-        data.put("PLF1".toByteArray()).putInt(header.size).put(header)
+        data.put("PLF2".toByteArray()).putInt(header.size).put(header)
         columns.forEach { data.put(it) }
         return data.array()
     }

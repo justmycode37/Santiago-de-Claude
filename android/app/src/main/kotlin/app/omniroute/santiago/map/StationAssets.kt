@@ -165,7 +165,7 @@ internal class StationAssets(
             return StationAssets(
                 platforms,
                 find("public/stations3d", "layouts-"),
-                find("public", "station-ghosts-"),
+                find("public", "station-ghosts"),
             ) { path -> assets.open("public/$path").bufferedReader().use { it.readText() } }
         }
     }

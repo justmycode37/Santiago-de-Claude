@@ -14,6 +14,7 @@ import java.util.UUID
 import kante.v1.Coord
 import kante.v1.Place
 import kante.v1.PlaceKind
+import kante.v1.ShareEnd
 import kante.v1.SharedJourney
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -26,7 +27,10 @@ import kotlin.math.hypot
 import kotlin.math.pow
 import kotlin.math.round
 
-internal data class SavedPlace(val id: String, val place: Place, val role: String, val name: String, val time: Long) {
+/** [star]: when a Home or Work was starred (saved-places.ts): the star comes back once the role moves or goes. */
+internal data class SavedPlace(
+    val id: String, val place: Place, val role: String, val name: String, val time: Long, val star: Long? = null,
+) {
     val label get() = name.ifBlank { place.name }
 }
 internal data class SavedTrip(val id: String, val share: SharedJourney, val dep: Int, val arr: Int, val time: Long)
@@ -143,7 +147,8 @@ internal class Library(private val storage: WebStorage) {
         places = items(placesKey).mapNotNull { o ->
             val p = o.optJSONObject("p")?.historyPlace() ?: return@mapNotNull null
             val role = o.optString("role").takeIf { it in roles } ?: return@mapNotNull null
-            SavedPlace(o.optString("id"), p, role, o.optString("name"), o.optLong("t"))
+            SavedPlace(o.optString("id"), p, role, o.optString("name"), o.optLong("t"),
+                o.optLong("star").takeIf { it > 0 && role != "fav" })
         }.distinctBy { it.id }.sortedWith(compareBy({ roles.indexOf(it.role) }, { it.time }))
         val loaded = mutableListOf<Recent>()
         val cached = HashMap<String, CachedRecent>()
@@ -200,15 +205,20 @@ internal class Library(private val storage: WebStorage) {
 
     fun savePlace(place: Place, role: String, name: String = ""): Boolean {
         if (role !in roles || !place.hasPos() || place.name.isBlank()) return false
-        val kept = places.filterNot { samePlace(it.place, place) || (role != "fav" && it.role == role) }
+        val kept = places.filterNot { samePlace(it.place, place) }
+            .flatMap { if (role != "fav" && it.role == role) starOnly(it) else listOf(it) }
         if (role == "fav" && kept.count { it.role == "fav" } >= 30) return false
         val now = System.currentTimeMillis()
         val previous = places.find { samePlace(it.place, place) }
-        savePlaces(kept + SavedPlace(previous?.id ?: newId(), place, role, name.trim().take(60), previous?.time ?: now))
+        val star = previous?.let { if (it.role == "fav") it.time else it.star }?.takeIf { role != "fav" }
+        savePlaces(kept + SavedPlace(previous?.id ?: newId(), place, role, name.trim().take(60), previous?.time ?: now, star))
         return true
     }
 
-    fun removePlace(id: String) = savePlaces(places.filterNot { it.id == id })
+    private fun starOnly(place: SavedPlace) =
+        listOfNotNull(place.star?.let { place.copy(role = "fav", time = it, star = null) })
+
+    fun removePlace(id: String) = savePlaces(places.flatMap { if (it.id == id) starOnly(it) else listOf(it) })
     fun rename(id: String, text: String) =
         savePlaces(places.map { if (it.id == id) it.copy(name = text.trim().take(60)) else it })
 
@@ -216,14 +226,17 @@ internal class Library(private val storage: WebStorage) {
         places = updated.sortedWith(compareBy({ roles.indexOf(it.role) }, { it.time }))
         write(placesKey, places.map {
             JSONObject().put("id", it.id).put("role", it.role).put("p", it.place.historyJson())
-                .put("name", it.name.ifBlank { null }).put("t", it.time)
+                .put("name", it.name.ifBlank { null }).put("t", it.time).put("star", it.star)
         })
     }
 
     fun findTrip(share: SharedJourney): SavedTrip? = trips.find {
         val old = it.share
         fun close(a: Coord, b: Coord) = abs(a.lat - b.lat) < 0.0001 && abs(a.lon - b.lon) < 0.0001
-        old.rides == share.rides && close(old.to.pos, share.to.pos) &&
+        fun ShareEnd.station() = kanteId.takeIf { it.startsWith("st:") }
+        val sameVia = old.hasVia() == share.hasVia() && old.viaStayS == share.viaStayS && (!share.hasVia() ||
+            old.via.station() == share.via.station() && (share.via.station() != null || close(old.via.pos, share.via.pos)))
+        old.rides == share.rides && sameVia && close(old.to.pos, share.to.pos) &&
             (close(old.from.pos, share.from.pos) || (share.from.kanteId.startsWith("st:") && share.from.kanteId == old.from.kanteId))
     }
 

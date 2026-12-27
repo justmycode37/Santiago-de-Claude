@@ -29,6 +29,8 @@ data class Hike(
     val name: String,
     val stretch: String,
     val points: List<HikePoint>,
+    /** The way between the parts of an imported file, which nobody walked: not part of its length. */
+    val gapKm: Double = 0.0,
 ) {
     val isImported: Boolean get() = id.startsWith("g:")
     val isSigned: Boolean get() = id.startsWith("s:")
@@ -67,6 +69,7 @@ enum class HeightsStatus {
 data class ParsedGpx(
     val name: String,
     val points: List<HikePoint>,
+    val gapKm: Double = 0.0,
 )
 
 /** Split SchweizMobil title into main route name and optional `"From – To"` stretch. */

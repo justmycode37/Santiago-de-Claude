@@ -85,7 +85,7 @@ private fun normalize(value: String): String =
         .replace(marks, "").replace(separators, " ").trim()
 
 /**
- * Reader for the web build's PLF1 file (src/platform-pack.ts). Keep dense columns for the
+ * Reader for the web build's PLF2 file (src/platform-pack.ts). Keep dense columns for the
  * 52,000 edges. Materialise protobuf objects for the few results that leave this class only.
  */
 internal class Platforms private constructor(
@@ -211,14 +211,14 @@ internal class Platforms private constructor(
         private val modeTable = listOf(Mode.MODE_RAIL, Mode.MODE_TRAM, Mode.MODE_BUS, Mode.MODE_BOAT, Mode.MODE_CABLEWAY)
 
         fun decode(data: ByteArray): Platforms {
-            require(data.size >= 8 && String(data, 0, 4, Charsets.US_ASCII) == "PLF1")
+            require(data.size >= 8 && String(data, 0, 4, Charsets.US_ASCII) == "PLF2")
             val size = ByteBuffer.wrap(data, 4, 4).order(ByteOrder.LITTLE_ENDIAN).int
             require(size in 1..(data.size - 8))
             val header = JSONObject(String(data, 8, size, Charsets.UTF_8))
             var offset = 8 + size
             val sizes = header.getJSONArray("sizes")
-            require(sizes.length() == 7)
-            val columns = List(7) { index ->
+            require(sizes.length() == 8)
+            val columns = List(8) { index ->
                 val length = sizes.getInt(index)
                 require(length in 0..(data.size - offset))
                 ByteBuffer.wrap(data, offset, length).slice().also { offset += length }
@@ -248,6 +248,9 @@ internal class Platforms private constructor(
             require(first[n] == edges)
             val refs = ByteArray(edges).also { columns[5].get(it) }
             require(refs.all { (it.toInt() and 255) in refNames.indices })
+            // Which bearings are surveyed: only the website asks.
+            require(columns[7].remaining() == edges)
+            columns[7].position(columns[7].limit())
             val lng = IntArray(edges)
             val lat = IntArray(edges)
             val bearings = ShortArray(edges)

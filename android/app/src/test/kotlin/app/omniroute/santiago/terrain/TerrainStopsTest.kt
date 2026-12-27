@@ -37,8 +37,8 @@ class TerrainStopsTest {
         density: Float = 2.75f,
     ): Projector = Projector(cam.viewProjection(widthPx, heightPx, density), widthPx, heightPx)
 
-    // Minimal valid PLF1 pack matching PlatformsTest: Zürich HB (2 rail edges) + Zürich, Bahnhofplatz (1 bus edge).
-    private fun samplePlf1Pack(): ByteArray {
+    // Minimal valid PLF2 pack matching PlatformsTest: Zürich HB (2 rail edges) + Zürich, Bahnhofplatz (1 bus edge).
+    private fun samplePack(): ByteArray {
         val columns = listOf(
             "Zürich HB\nZürich, Bahnhofplatz".toByteArray(),
             byteArrayOf(-40, -3, -122, 4, 2),
@@ -47,18 +47,19 @@ class TerrainStopsTest {
             byteArrayOf(-32, -97, 104, -48, -97, -62, 4, 100, 29, 99, 40),
             byteArrayOf(1, 2, 0),
             byteArrayOf(0, 90, -25, 2),
+            byteArrayOf(0, 1, 1),
         )
         val sizes = columns.map { it.size }
         val header = """{"sizes":$sizes,"refs":["","21","22"],"levels":[[0,-1],[1,-1]]}""".toByteArray()
         val bytes = ByteBuffer.allocate(8 + header.size + sizes.sum()).order(ByteOrder.LITTLE_ENDIAN)
-        bytes.put("PLF1".toByteArray()).putInt(header.size).put(header)
+        bytes.put("PLF2".toByteArray()).putInt(header.size).put(header)
         columns.forEach { bytes.put(it) }
         return bytes.array()
     }
 
     @Test
     fun extractsCentroidsInterchangesAndRailShadowsFromDecodedPlatformsAndSeeds() {
-        val platforms = Platforms.decode(samplePlf1Pack())
+        val platforms = Platforms.decode(samplePack())
         val plfFrame = WorldFrame(47.37, 8.54)
         val plfIndex = TerrainStopIndex.fromPlatforms(platforms)
         assertEquals(2, plfIndex.stopCount)

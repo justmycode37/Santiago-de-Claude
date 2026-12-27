@@ -147,7 +147,7 @@ private fun observedEdge(
     return (offline + live).distinct().singleOrNull()
 }
 
-/** Camera text remains local. Name and bay searches use the PLF1 table bundled with the APK. */
+/** Camera text remains local. Name and bay searches use the PLF2 table bundled with the APK. */
 internal class StopReader(private val platforms: Platforms, private val references: StopReferences? = null) {
     fun scan(
         text: List<Reading>,

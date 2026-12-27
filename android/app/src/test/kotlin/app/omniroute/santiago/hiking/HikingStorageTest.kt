@@ -27,7 +27,7 @@ class HikingStorageTest {
 
     @Test
     fun serializeAndParseRoundTripPreservesSchemaAndPoints() {
-        val h1 = sampleHike("g:a1", "Gurten")
+        val h1 = sampleHike("g:a1", "Gurten").copy(gapKm = 0.125)
         val h2 = sampleHike("g:a2", "Uetliberg").copy(stretch = "")
         val json = serializeHikesJson(listOf(h1, h2))
         val restored = parseHikesJson(json)

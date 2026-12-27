@@ -875,6 +875,44 @@ class JourneySharingTest {
         assertEquals(boarding, bookmarkFor(share, withEnd, false)?.share?.from?.pos)
     }
 
+    @Test fun aSharedJourneyStartsAndEndsAtItsStopsAndNotWhereTheSenderIs() {
+        val journey = testJourney()
+        val sent = shareForAll(buildShare(privateStart, target, journey, false, PlanOptions.getDefaultInstance()), journey)
+        assertEquals("Bern", sent.from.title)
+        assertEquals(boarding, sent.from.pos)
+        assertEquals(exampleDep - 60, sent.at)
+        assertFalse(shareLink(sent).contains("46.942111"))
+        // nowhere to board: the name at least is not the reader's own location
+        val walk = shareForAll(buildShare(privateStart, target, Journey.newBuilder().setDep(exampleDep).setArr(exampleDep + 600).build(),
+            false, PlanOptions.getDefaultInstance()), Journey.getDefaultInstance())
+        assertEquals("Shared start", walk.from.title)
+        val home = shareForAll(buildShare(target, privateStart, journey, false, PlanOptions.getDefaultInstance()), journey)
+        assertFalse(home.to.title == "Your location")
+        val named = buildShare(target, target, journey, false, PlanOptions.getDefaultInstance())
+        assertEquals(named, shareForAll(named, journey))
+    }
+
+    /** The links are the website's own (sharedJourneyUrl()). */
+    @Test fun theStopInBetweenOfASharedJourneyIsKept() {
+        val ends = "d1k2~abc~A~~B~~st:Parentch:1:sloid:3000~7.4~46.9~8.5~47.3"
+        val stop = "Olten~st:Parentch:1:sloid:218~xc~7.9~47.35"
+        val one = requireNotNull(readShareLink("#r=$ends~$stop"))
+        assertEquals("Olten", one.via.title)
+        assertEquals("st:Parentch:1:sloid:218", one.via.kanteId)
+        assertEquals(1200, one.viaStayS)
+        assertTrue(shareLink(one).endsWith("~$stop"))
+        assertEquals(one, parseShareJson(shareJson(one)))
+        assertEquals(one, validShare(one))
+        assertEquals("st:Parentch:1:sloid:7000",
+            readShareLink("#r=" + ends.replace("~7.4~", "~st:Parentch:1:sloid:7000~7.4~") + "~$stop")!!.from.kanteId)
+        // several: only the web app can open those, and a saved one is not read (and so not rewritten) without them
+        assertNull(readShareLink("#r=$ends~$stop~$stop"))
+        assertTrue(hasSeveralVias("r=$ends~$stop~$stop"))
+        assertFalse(hasSeveralVias("r=$ends~$stop") || hasSeveralVias("r=$ends"))
+        val several = shareJson(one).apply { getJSONObject("via").put("next", getJSONObject("via").toString().let(::JSONObject)) }
+        assertNull(parseShareJson(several))
+    }
+
     private fun rideLeg(
         tripId: String,
         date: String,
