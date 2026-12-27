@@ -9,13 +9,16 @@ from shore_walls import few, groups, median, running, stations, straight
 STEP = 0.25
 AWAY = np.arange(-28, 29) * STEP
 ZERO = 28
-# Metres: how high a wall is at least where it goes on, somewhere, and in the middle; how long it is; how wide its step may be, and how much more for each metre it is high: at any place, and in the middle of it (a slope is wider).
-LOWEST, HIGHEST, MIDDLE, LONG = 0.45, 1.6, 1.2, 12
+# Metres: how high a wall is at least where it goes on, somewhere, and in the middle; how long a piece of it is; how wide its step may be, and how much more for each metre it is high: at any place, and in the middle of it (a slope is wider).
+LOWEST, HIGHEST, MIDDLE, PIECE = 0.45, 1.6, 1.2, 6
 WIDE, LEAN = (1.5, 0.55), (1.3, 0.35)
 # Metres the app's land may be otherwise than the newer one, further off than its own ragged step reaches, at any place and in a wall's middle: more, and something was built there since.
 OTHER, USUAL = 0.7, 0.4
 # Metres land is put right at most, before the wall and behind it.
 BEFORE, BEHIND = 5.0, 4.0
+# Metres: a wall ends where it is lower than the first; a leg at its end shorter than the second, that turns by more than so much (radians), is not of it; so far apart are two pieces of one wall at most.
+LEAST, STUB, TURN, GAP = 0.5, 10, math.radians(28), 15
+# Metres the file may be off: foot, height, how far the land is put right before and behind; and beside its place.
 ENOUGH, ASIDE = (0.2, 0.3, 1.0, 1.0), 0.15
 
 
@@ -84,49 +87,130 @@ def walls(isWall, level, high, before, behind, wide, other, s):
         before[b:c], behind[b:c] = max(before[b - 1], before[c]), max(behind[b - 1], behind[c])
     out = []
     for a, b in groups(isWall):
-        if (b - 1 - a) * step < LONG: continue
+        if (b - 1 - a) * step < PIECE: continue
         h, l = high[a:b], level[a:b]
         if np.median(h) < MIDDLE or running(h, many(2), median).max() < HIGHEST: continue
         if np.median(wide[a:b] - LEAN[1] * h) > LEAN[0] or np.median(other[a:b]) > USUAL: continue
         h, l = (running(running(v, many(2), median), many(1), np.mean) for v in (h, l))
-        # (one width for the whole of it: only what is too high before it and too low behind it is put right, so more than is needed does no harm)
-        w, d = (np.full(b - a, np.percentile(np.minimum(v[a:b], most), 95) + more) for v, most, more in ((before, BEFORE, 0.5), (behind, BEHIND, 1.0)))
         # (where more than that is wrong it is another land)
-        lost = (before[a:b] > BEFORE) | (behind[a:b] > BEHIND)
-        if lost.mean() > 0.3: continue
-        out.append(dict(a=a, b=b, level=l, high=h, land=np.clip(d, 1.0, BEHIND), water=np.clip(w, 0.5, BEFORE)))
+        if ((before[a:b] > BEFORE) | (behind[a:b] > BEHIND)).mean() > 0.3: continue
+        out.append(dict(a=a, b=b, level=l, high=h, behind=np.minimum(behind[a:b], BEHIND), before=np.minimum(before[a:b], BEFORE)))
     return out
 
 
-def along(line, fine, mesh, without=None):
-    """The walls on one line (LV95, the land on its right) as `shore_walls.along` gives them. `fine`, `mesh`: ask how high the land is at places; `without`: which stations are none, for another reason."""
-    p, go, s, isRing = stations(line, 0.5)
+def along(line, fine, mesh, without):
+    """The pieces of wall on one line (LV95, the land on its right): for each station of them where it is, how high its foot is and its head above that, and how far the app's land is wrong before and behind it.
+    `fine`, `mesh`: ask how high the land is at places; `without`: which stations are none, for another reason."""
+    p, go, s, _ = stations(line, 0.5)
     q = (p[:, None] + go[:, None] * AWAY[None, :, None]).reshape(-1, 2)
     isWall, level, high, before, behind, told = look(fine(q).reshape(len(p), -1), mesh(q).reshape(len(p), -1), s)
-    told["p"] = p
-    if without is not None:
-        no = without(p, go, level, high)
-        told["no"] = no
-        isWall &= ~no
+    isWall &= ~without(p, go, level, high)
     at, out = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(line, axis=0).T))]), []
     for r in walls(isWall, level, high, before, behind, told["wide"], np.maximum(np.abs(told["gap_h"]), np.abs(told["gap_f"])), s):
         i = np.arange(r["a"], r["b"])
-        a, b = s[i[0]], s[i[-1]]
-        own = at[(at > a + 0.3) & (at < b - 0.3)]
-        v = np.column_stack([r[k] for k in ("level", "high", "land", "water")])
-        t = np.unique(np.concatenate([[a, b], own, s[i][few(s[i], v, ENOUGH)]]))
-        place = np.column_stack([np.interp(t, at, line[:, k]) for k in (0, 1)])
-        value = np.column_stack([np.interp(t, s[i], v[:, k]) for k in range(4)])
-        keep = np.zeros(len(t), bool)
-        keep[few(t, value, ENOUGH)] = True
-        keep[straight(place, ASIDE)] = True
-        k = np.flatnonzero(keep)
-        # (the line is the wall's middle, and its foot half a face before that)
-        side = np.column_stack([np.interp(t[k], s, go[:, j]) for j in (0, 1)])
-        side /= np.maximum(1e-9, np.hypot(*side.T))[:, None]
-        half = told["half"][i]
-        out.append(dict(at=place[k] - side * shore_walls.RAMP / 2, value=value[k], isClosed=False, long=b - a, stations=(r["a"], r["b"]), torn=float(np.sqrt(np.mean((half - np.median(half)) ** 2))), aside=float(np.median(half))))
-    return out, told
+        # (its corners are where the line has them)
+        t = np.unique(np.concatenate([s[i], at[(at > s[i[0]] + 0.05) & (at < s[i[-1]] - 0.05)]]))
+        out.append(dict(p=np.column_stack([np.interp(t, at, line[:, k]) for k in (0, 1)]), **{k: np.interp(t, s[i], r[k]) for k in ("level", "high", "before", "behind")}))
+    return out
+
+
+def part(r, on):
+    return {k: v[on] for k, v in r.items()}
+
+
+def far(p):
+    """How far along a line its places are."""
+    return np.concatenate([[0], np.cumsum(np.hypot(*np.diff(p, axis=0).T))])
+
+
+def ways(p):
+    """The way to the land at each place of a line."""
+    s, at = far(p), lambda v, s: np.column_stack([np.interp(v, s, p[:, k]) for k in (0, 1)])
+    go = at(np.minimum(s + 0.5, s[-1]), s) - at(np.maximum(s - 0.5, 0), s)
+    go /= np.maximum(1e-9, np.hypot(*go.T))[:, None]
+    return np.column_stack([go[:, 1], -go[:, 0]])
+
+
+def split(r, on):
+    """What of a piece is left where `on` is false."""
+    return [q for a, b in groups(on) if b - a > 2 and far((q := part(r, slice(a, b)))["p"])[-1] >= PIECE]
+
+
+def ended(r):
+    """A piece without what it has at its ends of the slope it runs into: where the step is hardly one any more, and where its line turns up the slope (a stub, that was curled in the picture). A leg as long as `STUB` is a wall round a corner."""
+    for _ in range(2):
+        for _ in range(3):
+            s = far(r["p"])
+            low = int((r["high"] >= LEAST).argmax())
+            if s[-1] - s[low] > STUB + 6:
+                at = lambda v: np.column_stack([np.interp(v, s, r["p"][:, k]) for k in (0, 1)])
+                to = lambda v: (lambda d: np.arctan2(d[:, 1], d[:, 0]))(at(v + 2) - at(v))
+                own = np.arange(s[low], s[low] + STUB, 0.5)
+                off = np.abs((to(own) - to(np.array([s[low] + STUB + 2]))[0] + math.pi) % (2 * math.pi) - math.pi)
+                if (off > TURN).any(): low = max(low, int(np.searchsorted(s, own[np.flatnonzero(off > TURN)[-1]] + 1.5)))
+            if not low: break
+            r = part(r, slice(low, None))
+            if len(r["p"]) < 4: return None
+        r = part(r, slice(None, None, -1))
+    return r if far(r["p"])[-1] >= PIECE else None
+
+
+def joined(pieces, sound):
+    """Pieces that are one wall are one: where the second begins less than `GAP` from the first's end, straight on, and as high. `sound`: whether the land between them has that step, too: asked with places, ways to the land, foot and height."""
+    def end(r, last):
+        s = far(r["p"])
+        on = s >= s[-1] - 8 if last else s <= 8
+        a, b = (np.array([np.interp(v, s, r["p"][:, k]) for k in (0, 1)]) for v in ((max(0, s[-1] - 5), s[-1]) if last else (0, min(s[-1], 5))))
+        return (b if last else a), (b - a) / max(1e-9, math.hypot(*(b - a))), np.median(r["high"][on]), np.median(r["level"][s >= s[-1] - 3 if last else s <= 3])
+    begins, ends = [end(r, False) for r in pieces], [end(r, True) for r in pieces]
+    some = []
+    for i, (p, d, h, l) in enumerate(ends):
+        for j, (q, e, g, m) in enumerate(begins):
+            v = q - p
+            long = math.hypot(*v)
+            if i == j or long > GAP or abs(h - g) > max(0.5, 0.25 * min(h, g)) or abs(l - m) > 0.4 + 0.08 * long or d @ e < math.cos(TURN): continue
+            if long > 1 and min(v @ d, v @ e) < math.cos(TURN) * long: continue
+            some.append((long, i, j))
+    after, before, between = {}, {}, {}
+    for long, i, j in sorted(some):
+        if i in after or j in before: continue
+        # (nor round to where it began)
+        k = j
+        while k in after: k = after[k]
+        if k == i: continue
+        a, b = pieces[i], pieces[j]
+        n = max(2, int(math.ceil(long / 0.5)) + 1)
+        t = np.linspace(0, 1, n)[1:-1]
+        gap = dict(p=a["p"][-1] + (b["p"][0] - a["p"][-1]) * t[:, None], level=ends[i][3] + (begins[j][3] - ends[i][3]) * t, high=ends[i][2] + (begins[j][2] - ends[i][2]) * t, before=np.full(len(t), max(a["before"].max(), b["before"].max())), behind=np.full(len(t), max(a["behind"].max(), b["behind"].max())))
+        gap |= {k: np.full(len(t), v[-1]) for k, v in a.items() if k not in gap}
+        if len(t) and long > 1:
+            u = (b["p"][0] - a["p"][-1]) / long
+            if not sound(gap["p"], np.tile([u[1], -u[0]], (len(t), 1)), gap["level"], gap["high"]): continue
+        after[i], before[j], between[i] = j, i, gap
+    out = []
+    for i in range(len(pieces)):
+        if i in before: continue
+        all_, k = [pieces[i]], i
+        while k in after:
+            # (its last two metres are as low as the gap was)
+            a, b = all_[-1], pieces[after[k]]
+            for r, h, on in ((a, ends[k][2], far(a["p"])[-1] - far(a["p"]) < 2), (b, begins[after[k]][2], far(b["p"]) < 2)): r["high"] = np.where(on, np.maximum(r["high"], h), r["high"])
+            all_ += [between[k], b]
+            k = after[k]
+        out.append({k: np.concatenate([r[k] for r in all_]) for k in pieces[i]})
+    return out
+
+
+def thinned(r):
+    """A wall as the file has it: only the places it needs. (The line is the wall's middle, and its foot half a face before that.)"""
+    p, s = r["p"], far(r["p"])
+    # (one width for the whole of it: only what is too high before it and too low behind it is put right, so more than is needed does no harm)
+    wide = [np.clip(np.percentile(r[k], 95) + more, least, most) for k, more, least, most in (("behind", 1.0, 1.0, BEHIND), ("before", 0.5, 0.5, 6.0))]
+    v = np.column_stack([r["level"], r["high"], *(np.full(len(p), w) for w in wide)])
+    keep = np.zeros(len(p), bool)
+    keep[few(s, v, ENOUGH)] = True
+    keep[straight(p, ASIDE)] = True
+    return dict(at=(p - ways(p) * shore_walls.RAMP / 2)[keep], value=v[keep], isClosed=False)
 
 
 def turned(line, h, e0, n0):

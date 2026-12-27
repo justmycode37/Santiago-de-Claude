@@ -9,27 +9,54 @@ concurrency:
   group: rail-walls-linux
   cancel-in-progress: true
 jobs:
-  make:
+  part:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { n: 0, stations: "Bern|Bern Wankdorf|Fribourg/Freiburg|Neuchâtel|Biel/Bienne|Lausanne|Genève" }
+          - { n: 1, stations: "Zürich HB|Zürich Hardbrücke|Zürich Wipkingen|Zürich Oerlikon|Zürich Altstetten|Zürich Wiedikon" }
+          - { n: 2, stations: "Zürich Stadelhofen|Zürich Enge|Zürich Wollishofen|Zürich Tiefenbrunnen|Winterthur|Schaffhausen|St. Gallen" }
+          - { n: 3, stations: "Luzern|Zug|Arth-Goldau|Olten|Aarau|Baden|Basel SBB|Basel Bad Bf" }
+          - { n: 4, stations: "Thun|Brig|Visp|Sion|Chur|Bellinzona|Lugano" }
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
-        with: { sparse-checkout: "ios/scripts\nios/Santiago/Resources/Data/Map\nlinux-tunnels", persist-credentials: false }
+        with: { sparse-checkout: "ios/scripts\nios/Santiago/Resources/Data/Map\nlinux-tunnels\ntools/station3d_data", persist-credentials: false }
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
       - run: pip install -q numpy scipy shapely imagecodecs
       - uses: actions/cache/restore@v4
-        with: { path: ~/tiles, key: "railwalls-${{ github.run_id }}", restore-keys: railwalls- }
+        with: { path: ~/tiles, key: "railstations-${{ matrix.n }}-${{ github.run_id }}", restore-keys: "railstations-${{ matrix.n }}-" }
       - shell: bash
+        env: { STATIONS: "${{ matrix.stations }}" }
         run: |
           mkdir -p ~/tiles ~/out; set -o pipefail
-          python ios/scripts/make-walls.py --cache ~/tiles --out ~/out/walls.bin --list ~/out/walls.txt --each ~/out/each.pickle $(cat linux-tunnels/boxes.txt) 2>&1 | tee ~/out/log.txt
+          IFS='|' read -ra S <<< "$STATIONS"; A=(); for s in "${S[@]}"; do A+=(--station "$s"); done
+          python -W ignore ios/scripts/make-walls.py --cache ~/tiles --pace 1.6 --out ~/out/walls.bin --each ~/out/each.pickle "${A[@]}" 2>&1 | tee ~/out/log.txt
           du -sm ~/tiles
       - uses: actions/cache/save@v4
         if: always()
-        with: { path: ~/tiles, key: "railwalls-${{ github.run_id }}" }
+        with: { path: ~/tiles, key: "railstations-${{ matrix.n }}-${{ github.run_id }}" }
       - uses: actions/upload-artifact@v4
         if: always()
+        with: { name: "part-${{ matrix.n }}", path: ~/out, retention-days: 7 }
+  make:
+    needs: part
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with: { sparse-checkout: "ios/scripts\nios/Santiago/Resources/Data/Map\nlinux-tunnels\ntools/station3d_data", persist-credentials: false }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -q numpy scipy shapely imagecodecs
+      - uses: actions/download-artifact@v4
+        with: { path: parts, pattern: "part-*" }
+      - shell: bash
+        run: mkdir -p ~/out; set -o pipefail; python -W ignore ios/scripts/make-walls.py --put parts/*/each.pickle --out ~/out/walls.bin --each ~/out/each.pickle 2>&1 | tee ~/out/log.txt
+      - uses: actions/upload-artifact@v4
         with: { name: walls, path: ~/out, retention-days: 7 }
   test:
     strategy: { fail-fast: false, matrix: { without: [nothing, light, bank] } }
@@ -73,7 +100,6 @@ jobs:
         if: always()
         with: { name: "country-${{ matrix.part }}", path: ~/out, retention-days: 7 }
   look:
-    if: false
     needs: make
     strategy: { fail-fast: false, matrix: { level: [15, 16, 17, 18] } }
     runs-on: ubuntu-latest
