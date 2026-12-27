@@ -1,0 +1,17 @@
+node:fs:487
+    return binding.readFileUtf8(path, stringToFlags(options.flag));
+                   ^
+
+Error: ENOENT: no such file or directory, open '/private/tmp/v/v14/src/map-layers.ts'
+    at readFileSync (node:fs:487:20)
+    at file:///private/tmp/v/v14/ios/scripts/check-strings.mjs:78:18
+    at ModuleJob.run (node:internal/modules/esm/module_job:561:25)
+    at async node:internal/modules/esm/loader:647:26
+    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5) {
+  errno: -2,
+  code: 'ENOENT',
+  syscall: 'open',
+  path: '/private/tmp/v/v14/src/map-layers.ts'
+}
+
+Node.js v24.24.0
