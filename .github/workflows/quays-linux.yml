@@ -23,17 +23,8 @@ jobs:
       - run: set -o pipefail; swift build --build-tests 2>&1 | grep -E "error|Build|Compiling" | grep -v "^\[" | sort -u | tail -40
       - run: |
           set -o pipefail; swift test --skip-build --filter '${{ matrix.part }}' 2>&1 | sed -E 's/LandMesh\(low: .*$/MESH/' | cut -c1-420 | grep -aE "✘|↳|✔ Test [a-z]|Test run|error" | tail -120
-  before:
-    runs-on: ubuntu-latest
-    container: swift:6.2-noble
-    timeout-minutes: 25
-    defaults: { run: { shell: bash } }
-    steps:
-      - uses: actions/checkout@v4
-        with: { persist-credentials: false }
-      - run: apt-get update -qq && apt-get install -yqq zlib1g-dev python3 curl >/dev/null; curl -fsSo ios/Santiago/World/Model/LandMesh.swift https://raw.githubusercontent.com/${{ github.repository }}/8cb0dfa9da6d28c4e1365590deccfaa8f32d27b3/ios/Santiago/World/Model/LandMesh.swift && cd linux-tunnels && python3 prepare.py && swift build --build-tests 2>&1 | grep -E "error:" | head; swift test --skip-build --filter 'ShoreTests/theBlend' 2>&1 | cut -c1-420 | grep -aE "✘|Test run" | tail -20
   look:
-    strategy: { fail-fast: false, matrix: { level: [16, 17, 18] } }
+    strategy: { fail-fast: false, matrix: { level: [15, 16, 17, 18] } }
     runs-on: ubuntu-latest
     container: swift:6.2-noble
     timeout-minutes: 40
@@ -43,9 +34,9 @@ jobs:
         with: { persist-credentials: false }
       - run: apt-get update -qq && apt-get install -yqq zlib1g-dev python3 python3-numpy python3-scipy python3-shapely python3-pil >/dev/null; python3 prepare.py; mkdir -p land out
       - run: set -o pipefail; swift build -c release -Xswiftc -enable-testing --product Quays 2>&1 | grep -E "error|Build" | sort -u | tail
-      - run: python3 tiles.py land ${{ matrix.level }} places join-places.txt
+      - run: python3 tiles.py land ${{ matrix.level }} places all-places.txt
       - run: set -o pipefail; python3 bridge-ends.py > out/ends.txt; .build/release/Quays count land ${{ matrix.level }} out/ends.txt | tee out/count-${{ matrix.level }}.txt
-      - run: .build/release/Quays scene land ${{ matrix.level }} join-places.txt out && python3 scene.py join-places.txt out ${{ matrix.level }}; rm -rf out/*.bin out/vt
+      - run: .build/release/Quays scene land ${{ matrix.level }} all-places.txt out && python3 scene.py all-places.txt out ${{ matrix.level }}; rm -rf out/*.bin out/vt
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "look-${{ matrix.level }}", path: linux/out, retention-days: 3 }
