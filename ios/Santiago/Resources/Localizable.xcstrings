@@ -20986,6 +20986,28 @@
         }
       }
     },
+    "How the map in 3D ran the last time, and what iOS notes when the app closes unexpectedly. Both are in Settings, and leave this iPhone only if you copy or share them.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wie die Karte in 3D das letzte Mal lief, und was iOS festhält, wenn die App unerwartet beendet wird. Beides steht in den Einstellungen und verlässt dieses iPhone nur, wenn Sie es kopieren oder teilen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le déroulement de la dernière utilisation de la carte en 3D, et ce qu’iOS note quand l’app se ferme de façon inattendue. Les deux se trouvent dans les réglages et ne quittent cet iPhone que si vous les copiez ou les partagez."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Come ha funzionato la mappa in 3D l’ultima volta, e ciò che iOS annota quando l’app si chiude in modo imprevisto. Entrambi sono nelle impostazioni e lasciano questo iPhone solo se li copi o li condividi."
+          }
+        }
+      }
+    },
     "Hurry: %lld min to spare": {
       "localizations": {
         "de": {
@@ -40229,6 +40251,28 @@
         }
       }
     },
+    "Share crash report": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Absturzbericht teilen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Partager le rapport de plantage"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Condividi il rapporto di arresto anomalo"
+          }
+        }
+      }
+    },
     "Share journey": {
       "localizations": {
         "de": {
@@ -58322,6 +58366,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "arrivo %@"
+          }
+        }
+      }
+    },
+    "iOS noted on this iPhone how the app closed unexpectedly. Nobody gets it unless you send it.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iOS hat auf diesem iPhone festgehalten, wie die App unerwartet beendet wurde. Niemand erhält das, ausser Sie senden es."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iOS a noté sur cet iPhone comment l’app s’est fermée de façon inattendue. Personne ne reçoit ces notes, sauf si vous les envoyez."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iOS ha annotato su questo iPhone come l’app si è chiusa in modo imprevisto. Nessuno riceve queste note, a meno che non le invii tu."
           }
         }
       }
