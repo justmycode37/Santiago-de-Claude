@@ -12,9 +12,9 @@ public nonisolated final class Tiles: @unchecked Sendable {
         let names = ((try? FileManager.default.contentsOfDirectory(atPath: folder)) ?? []).filter { $0.hasPrefix("\(level)-") }
         DispatchQueue.concurrentPerform(iterations: names.count) { i in
             let a = names[i].split(separator: ".")[0].split(separator: "-").map { Int($0)! }, k = TileKey(a[0], a[1], a[2])
-            guard let d = try? Data(contentsOf: URL(fileURLWithPath: folder + "/" + names[i])), let m = try? LandMesh(QuantizedMesh(d), k) else { return }
+            guard let d = try? Data(contentsOf: URL(fileURLWithPath: folder + "/" + names[i])), let m = try? LandMesh(QuantizedMesh(d), k).blob() else { return }
             let c = index.changes(in: LandGrid.rect(k), level: level)
-            guard let s = LandSheet(k, LandCut.apply(c.cuts, tubes: c.tubes, to: m.blob(), k)) else { return }
+            guard let s = LandSheet(k, LandCut.apply(c.cuts, tubes: c.tubes, to: m, k)) else { return }
             lock.withLock { sheets[k] = s }
         }
         print("\(sheets.count) of \(names.count) tiles")

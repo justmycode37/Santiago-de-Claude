@@ -52,3 +52,20 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "count-${{ matrix.code }}", path: linux/out, retention-days: 3 }
+  country:
+    strategy: { fail-fast: false, matrix: { code: [before, after] } }
+    runs-on: ubuntu-latest
+    container: swift:6.2-noble
+    timeout-minutes: 25
+    defaults: { run: { shell: bash, working-directory: linux } }
+    steps:
+      - uses: actions/checkout@v7
+      - run: apt-get update -qq && apt-get install -yqq zlib1g-dev python3 python3-numpy git >/dev/null
+      - if: matrix.code == 'before'
+        run: git config --global --add safe.directory '*' && git fetch -q --depth=1 origin $(cat before.txt) && git checkout -q FETCH_HEAD -- ../ios/Santiago/World
+      - run: python3 prepare.py && mkdir -p data out && cp ../ios/Santiago/Resources/Data/Map/{bridges,tunnels}.bin data/
+      - run: for p in Holes Walls Joints Teeth; do swift build -c release -Xswiftc -enable-testing --product $p 2>&1 | grep -E "error|Build" | sort -u | tail -5; done
+      - run: IOS=$PWD/../ios python3 joint-list.py > joints.txt; for p in Holes Walls Teeth; do echo "== $p"; .build/release/$p data/bridges.bin; done | tee out/country.txt; .build/release/Joints data/bridges.bin joints.txt > out/joints.txt; cp joints.txt out/list.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "country-${{ matrix.code }}", path: linux/out, retention-days: 3 }
