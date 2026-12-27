@@ -1,1 +1,17 @@
 2726 texts, 0 to put right
+✘ Suite WorldRestTests failed after 122.549 seconds with 18 issues.
+✘ Test run with 1 test in 1 suite failed after 122.549 seconds with 18 issues.
+✘ Test withHousesOnItTheMapRests() failed after 122.548 seconds with 18 issues.
+✘ Test withHousesOnItTheMapRests() recorded an issue at WorldRestTests.swift:55:17: Expectation failed: (quiet.duration(to: .now) → 0.080327458 seconds) >= (.seconds(0.6) → 0.6 seconds)
+✘ Test withHousesOnItTheMapRests() recorded an issue at WorldRestTests.swift:55:17: Expectation failed: (quiet.duration(to: .now) → 0.118182292 seconds) >= (.seconds(0.6) → 0.6 seconds)
+✘ Test withHousesOnItTheMapRests() recorded an issue at WorldRestTests.swift:55:17: Expectation failed: (quiet.duration(to: .now) → 0.125852334 seconds) >= (.seconds(0.6) → 0.6 seconds)
+✘ Test withHousesOnItTheMapRests() recorded an issue at WorldRestTests.swift:55:17: Expectation failed: (quiet.duration(to: .now) → 0.148299916 seconds) >= (.seconds(0.6) → 0.6 seconds)
+✘ Test withHousesOnItTheMapRests() recorded an issue at WorldRestTests.swift:55:17: Expectation failed: (quiet.duration(to: .now) → 0.154801708 seconds) >= (.seconds(0.6) → 0.6 seconds)
+✘ Test withHousesOnItTheMapRests() recorded an issue at WorldRestTests.swift:55:17: Expectation failed: (quiet.duration(to: .now) → 8.667e-06 seconds) >= (.seconds(0.6) → 0.6 seconds)
+✘ Test withHousesOnItTheMapRests() recorded an issue at WorldRestTests.swift:56:17: Expectation failed: (land.isThere → true) && (!land.isComing → false)
+✘ Test withHousesOnItTheMapRests() recorded an issue at WorldRestTests.swift:59:17: Expectation failed: !((land → Santiago.LandPart).isComing → true → true)
+✔ Test run with 0 tests in 0 suites passed after 0.001 seconds.
+✘ Test run with 1 test in 1 suite failed after 122.549 seconds with 18 issues.
+MEMORY at most 1 MB, with 
+MEMORY at most 96 MB, with withHousesOnItTheMapRests()
+FAILED (1), all of it: /var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T//santiago-logic-6452a517/test.log
