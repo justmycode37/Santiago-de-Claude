@@ -17,7 +17,7 @@ count() { # name quick
 }
 show() {
   [ -f /tmp/v/here.txt ] || return
-  python3 .github/live/compare.py /tmp/v/v14.txt /tmp/v/here.txt > "$OUT/$N-mine.txt" 2>&1; gzip -c /tmp/v/here.txt > "$OUT/$N-here.gz"
+  python3 .github/live/compare.py /tmp/v/v14.txt /tmp/v/here.txt nospan > "$OUT/$N-mine.txt" 2>&1; gzip -c /tmp/v/here.txt > "$OUT/$N-here.gz"
   [ -f /tmp/v/base.txt ] || return
   python3 .github/live/compare.py /tmp/v/base.txt /tmp/v/here.txt > "$OUT/$N-base.txt" 2>&1; gzip -c /tmp/v/base.txt > "$OUT/$N-base.gz"
 }
@@ -25,5 +25,7 @@ mkdir -p /tmp/v /tmp/tiles; gunzip -c "$OUT/7-v14.gz" > /tmp/v/v14.txt; rm -f /t
 (while sleep 60; do show; done) & shower=$!
 get here here; few here; quick here; count here
 get base "$(cat .github/live/base)"; few base; quick base; count base quick
+# the join with #618, beside the count
+get join "$(cat .github/live/join)"; (cd /tmp/v/join && ios/scripts/test-logic.sh --filter 'Tunnel|LandCut|LandTests|LandSheet|BridgeTests|BridgeMouthTests|WorldShaderPackTests|WorldRestTests|LandAroundTests' > "$OUT/$N-join.txt" 2>&1; say "with 618: $(grep -a 'Test run\|recorded\|error:' "$OUT/$N-join.txt" | tr '\n' ' ' | cut -c1-1800)")
 while pgrep -qf "filter SeenTests"; do sleep 10; done
 kill $shower; show; say over

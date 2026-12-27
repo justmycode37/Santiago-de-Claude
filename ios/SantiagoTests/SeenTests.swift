@@ -105,6 +105,25 @@ import Testing
             say("done\t\(isStill)\t\(first)\t\(Double((took / .milliseconds(1)).rounded()))\t\(Double((began.duration(to: built) / .milliseconds(1)).rounded()))")
             guard let f = p.renderer.frame, let ground = p.renderer.context.ground else { say("nothing"); p.renderer.end(); feed.rest(); continue }
             func inPicture(_ m: SIMD3<Double>) -> Bool { f.point(m).map { $0.x >= 0 && $0.y >= 0 && $0.x <= f.size.width && $0.y <= f.size.height } ?? false }
+            /// How much of the picture a piece fills, in square points, and how high that part of it is on the whole; also one whose corners all lie outside.
+            func seen(_ corners: [SIMD3<Double>]) -> (area: Double, height: Double)? {
+                var poly = corners.map { p in let d = p - f.eye, c = f.clip * SIMD4<Float>(Float(d.x), Float(d.y), Float(d.z), 1); return SIMD4<Double>(Double(c.x), Double(c.y), Double(c.w), p.z) }
+                let sides: [(SIMD4<Double>) -> Double] = [{ $0.z - 0.5 }, { $0.z + $0.x }, { $0.z - $0.x }, { $0.z + $0.y }, { $0.z - $0.y }]
+                for side in sides {
+                    var next: [SIMD4<Double>] = []
+                    for i in poly.indices {
+                        let a = poly[i], b = poly[(i + 1) % poly.count], da = side(a), db = side(b)
+                        if da >= 0 { next.append(a) }
+                        if (da >= 0) != (db >= 0) { next.append(a + (b - a) * (da / (da - db))) }
+                    }
+                    poly = next
+                    if poly.count < 3 { return nil }
+                }
+                let w = Double(f.size.width) / 2, h = Double(f.size.height) / 2, q = poly.map { SIMD2($0.x / $0.z * w, $0.y / $0.z * h) }
+                var area = 0.0
+                for i in q.indices { let a = q[i], b = q[(i + 1) % q.count]; area += (a.x * b.y - a.y * b.x) / 2 }
+                return abs(area) < 0.01 ? nil : (abs(area), poly.reduce(0) { $0 + $1.w } / Double(poly.count))
+            }
             func level(_ at: CLLocationCoordinate2D) -> Int {
                 var k = LandGrid.key(LandTree.last, at)
                 while k.level > LandTree.first, land.store.slots[k] == nil { k = LandGrid.parent(k) }
@@ -135,7 +154,8 @@ import Testing
                 var all = 0, there = 0, off = 0.0
                 func one(_ corners: [SIMD3<Float>]) {
                     let at = corners.map { r.frame.place(SIMD2(Double($0.x), Double($0.y))) }
-                    guard at.contains(where: { q in ground.height(at: q).map { inPicture(f.metres(q, height: $0)) } ?? false }) else { return }
+                    let flat = at.compactMap { q in ground.height(at: q).map { f.metres(q, height: $0) } }
+                    guard flat.contains(where: inPicture) || flat.count > 2 && seen(flat) != nil else { return }
                     all += 1
                     guard let l = up[i], at.contains(where: { ground.off(at: $0) ?? 99 <= 12 }) else { return }
                     there += 1
@@ -173,7 +193,7 @@ import Testing
             if let index = bridge.index {
                 for (k, c) in index.cells {
                     let r = c.rect, low = SIMD3((r.west - f.anchor.x) / f.anchor.metre, (f.anchor.y - r.south) / f.anchor.metre, f.up(c.low - 200)), high = SIMD3((r.east - f.anchor.x) / f.anchor.metre, (f.anchor.y - r.north) / f.anchor.metre, f.up(c.high + 10))
-                    guard simd_distance(simd_clamp(f.eye, low, high), f.eye) < 1200, f.sees(low: low, high: high) else { continue }
+                    guard simd_distance(simd_clamp(f.eye, low, high), f.eye) < 2000, f.sees(low: low, high: high) else { continue }
                     let wide = 120 * f.anchor.metre, on = BridgeLand(land.store.sheets(in: MercatorRect(west: r.west - wide, north: r.north - wide, east: r.east + wide, south: r.south + wide)))
                     for isLong in [true, false] {
                         let m = BridgeMesh(index, k, isLong: isLong, tunnels: TunnelIndex.app, rough: on.off, land: on.reader())
@@ -183,13 +203,10 @@ import Testing
                             let x = m.frame.x + Double(v.x) * one, y = m.frame.y - Double(v.y) * one
                             return SIMD3((x - f.anchor.x) / f.anchor.metre, (f.anchor.y - y) / f.anchor.metre, f.up(m.base + Double(v.z) * m.step))
                         }
-                        let seen = points.map(inPicture)
                         var n = 0, sum = 0.0, area = 0.0
                         for i in stride(from: 0, to: m.indices.count - 2, by: 3) {
-                            let t = [Int(m.indices[i]), Int(m.indices[i + 1]), Int(m.indices[i + 2])]
-                            guard seen[t[0]], seen[t[1]], seen[t[2]] else { continue }
-                            let a = simd_length(simd_cross(points[t[1]] - points[t[0]], points[t[2]] - points[t[0]])) / 2
-                            (n, area, sum) = (n + 1, area + a, sum + a * (points[t[0]].z + points[t[1]].z + points[t[2]].z) / 3)
+                            guard let one = seen([points[Int(m.indices[i])], points[Int(m.indices[i + 1])], points[Int(m.indices[i + 2])]]) else { continue }
+                            (n, area, sum) = (n + 1, area + one.area, sum + one.area * one.height)
                         }
                         if n > 0 { say("span\t\(k.x)/\(k.y)/\(isLong)\t\(n)\t\(area.rounded())\t\(((sum / max(area, 1) + f.shift) * 10).rounded() / 10)") }
                     }
