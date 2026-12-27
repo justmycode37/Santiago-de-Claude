@@ -541,13 +541,16 @@ final class TrackingStore {
             if now - at > JourneyTimeline.pollS { nextPoll = nil }
             _ = follower!.took(answers, at: at, now: now)
             update(isNews: true)
-            // (beside the live times: the next ones never wait for a walk)
-            hasMoved = true
-            run("walks") { [weak self] isMine in
-                while let self, isMine(), hasMoved {
-                    hasMoved = false
-                    await routeAgain(isMine)
-                }
+            walksAgain()
+        }
+    }
+    /// (beside the live times: the next ones never wait for a walk)
+    private func walksAgain() {
+        hasMoved = true
+        run("walks") { [weak self] isMine in
+            while let self, isMine(), hasMoved {
+                hasMoved = false
+                await routeAgain(isMine)
             }
         }
     }
@@ -648,17 +651,25 @@ final class TrackingStore {
         guard let f = follower, let own else { return }
         switch ride.check(f, isHidden: isHidden, now: now) {
         case .look(let l): run("look") { [weak self] isMine in await self?.look(l, isMine) }
-        case .plan(let p):
-            run("offer") { [weak self] isMine in
-                guard let self else { return }
-                let offer = try? await planOn(p, own)
-                guard isMine(), let f = follower else { return }
-                ride.planned(p, offer?.journey, on: f, now: now)
-                showOffer()
-            }
+        case .plan(let p): planOffer(p, own)
+        case .ride(let n, let p, let plansOn):
+            follower!.ride(n, with: p.trip, at: p.at, now: now)
+            if !isHidden, let title = ride.taken?.title { app.journeys.say(title, nil) }
+            relaid()
+            walksAgain()
+            if plansOn { planOffer(p, own) }
         case nil: break
         }
         showOffer()
+    }
+    private func planOffer(_ p: RideWatch.Proposal, _ own: FollowedTrip) {
+        run("offer") { [weak self] isMine in
+            guard let self else { return }
+            let offer = try? await planOn(p, own)
+            guard isMine(), let f = follower else { return }
+            ride.planned(p, offer?.journey, on: f, now: now)
+            showOffer()
+        }
     }
     private func showOffer() { if !isPretending, offer != ride.offer?.words { offer = ride.offer?.words } }
 
