@@ -6,5 +6,6 @@ let package = Package(name: "Santiago", targets: [
     .target(name: "simd"), .target(name: "CoreLocation"),
     .target(name: "Santiago", dependencies: ["CZlib", "simd", "CoreLocation"], swiftSettings: s),
     .executableTarget(name: "Look", dependencies: ["Santiago", "simd", "CoreLocation"], swiftSettings: [.swiftLanguageMode(.v5)]),
+    .executableTarget(name: "Count", dependencies: ["Santiago", "simd", "CoreLocation"], swiftSettings: [.swiftLanguageMode(.v5)]),
     .testTarget(name: "SantiagoTests", dependencies: ["Santiago", "simd", "CoreLocation"], swiftSettings: [.swiftLanguageMode(.v5)]),
 ])
