@@ -2,11 +2,11 @@ import { trainSplit } from '../train-split.ts';
 import { distM, rideStopLabel } from '../geo.ts';
 import { busExit, continuingStraight, type HillCue } from '../walk-start.ts';
 import { PLATFORMS } from './platforms.ts';
-import { gpsOn, recentFixList, takenFix, userLngLat } from './location.ts';
+import { gpsOn, onceHere, recentFixList, takenFix, userLngLat } from './location.ts';
 import { setRoute } from './journey-map.ts';
 import { endAt, fmtTime, hasForecast, lateMin, liveMs, movedOff, spareOf, stopName, stopUic, viaAhead, viaArrival, viaOnward, viaSpareOf, viasAt, viaStayAt,
   type JourneyRideStep, type JourneyStep } from './journey-steps.ts';
-import { aboardNow, askViasDone, gpsPlace, journeyProgress, rideGone, stopKms, tripLayout, walkingGrade } from './tracking.ts';
+import { aboardNow, askViasDone, fromStop, startAgain, strayed, gpsPlace, journeyProgress, rideGone, stopKms, tripLayout, walkingGrade } from './tracking.ts';
 import { rideTrip } from './live-engine.ts';
 import { rideTrouble } from './ride-trouble.ts';
 import { fmtDist } from '../util.ts';
@@ -19,7 +19,7 @@ import { dropVia } from './trip-ends.ts';
 import { KANTE_LIVE, type KanteRunOrWait } from '../live.ts';
 import { SETTINGS } from '../settings.ts';
 import type { JourneyRide } from '../engine-journey.ts';
-import { ll, type StopCall } from '../kante-api.ts';
+import type { StopCall } from '../kante-api.ts';
 import { TRIP } from '../shell/trip-seam.ts';
 
 type LiveLinePart = string | HTMLElement | null;
@@ -164,12 +164,17 @@ function rideOn() {
 export function replan() {
   if (!journey.dest) return;
   const { req, conn } = journey;
-  askViasDone(false, () => journey.req === req && journey.conn === conn && !journey.list, (been) => {
-    if (been) dropVia(false, been);
-    const back = keepShown(), on = rideOn();
-    journey.join = null; // (another way for you, not onto your friend's trip again)
-    leaveFromHere(!!on);
-    void startJourney(journey.dest!, true, on ? { ll: ll(on.last.quay?.pos), label: stopName(on.last) } : undefined, undefined, undefined, back, on);
+  const still = () => journey.req === req && journey.conn === conn && !journey.list;
+  askViasDone(false, still, (been) => {
+    const go = () => {
+      if (been) dropVia(false, been);
+      const back = keepShown(), on = rideOn(), from = on ? fromStop(on.last) : strayed() && startAgain();
+      journey.join = null; // (another way for you, not onto your friend's trip again)
+      leaveFromHere(!!from);
+      void startJourney(journey.dest!, true, from ?? undefined, undefined, undefined, back, on);
+    };
+    // (the phone was locked, say: a new position is better than the last one of before)
+    strayed() ? onceHere(() => still() && go()) : go();
   }, true);
 }
 let progressQueued = false;

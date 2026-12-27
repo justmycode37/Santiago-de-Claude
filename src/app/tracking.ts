@@ -15,13 +15,15 @@ import { bearingDeg, boxAround, boxesOf, cumKm, cumOf, distKm, distM, kxAt, leng
 import type { Fix } from '../gps-filter.ts';
 import { hillStart, type HillCue, type StreetSegment } from '../walk-start.ts';
 import type { RoutedWalk } from './routing.ts';
-import { journey, searchState, tracking, type JourneyVia } from './state.ts';
+import { journey, searchState, tracking, type JourneyOrigin, type JourneyVia } from './state.ts';
+import { rideTrouble } from './ride-trouble.ts';
+import { SETTINGS } from '../settings.ts';
 import { viasOf } from '../shared-journey.ts';
 import { noteFix } from './walk-reroute.ts';
 import { KANTE_LIVE, type KanteAdvancedPosition } from '../live.ts';
 import type { JourneyRide } from '../engine-journey.ts';
 import { engineNow, nowMs, toNow } from '../now.ts';
-import { LiveState, PositionState, type RideLeg, type StopCall, type Trip } from '../kante-api.ts';
+import { LiveState, PositionState, ll, type RideLeg, type StopCall, type Trip } from '../kante-api.ts';
 
 interface TripPlace { i: number; kmIn: number; walkedKmIn?: number }
 export interface TimedPlace extends TripPlace { ended?: boolean }
@@ -34,6 +36,8 @@ type VehicleState = { km: number; at?: string | null; from?: string | null; to?:
   & ({ engine: KanteAdvancedPosition; tNow: number; trip: Trip } | { engine?: undefined; tNow?: undefined; trip?: undefined });
 type MapTile = NonNullable<ReturnType<typeof map.style.tileManagers[string]['getTileByID']>>;
 const POOR_ACC = 50, OFF_ACC = 150, OFF_POOR_MS = 8000, BOARDED_KM = 0.3, RIDE_STALE_MS = 15000, ASK_MS = 10000;
+/** How late you may be at a stop you walk to, and still get on (s): nobody walks to the second. */
+const CATCH_S = 60;
 const ROLLING = { ms: 8000, windowMs: 20000, speed: 6, maxAcc: 30, maxAccMoving: 60, jump: 0.7 };
 const MISSED_MS = { measured: 90000, forecast: 3 * 60000, timetable: 8 * 60000 };
 const streetCache = new WeakMap<MapTile, StreetSegment[]>(), resolvedGrade = new WeakMap<RoutedWalk, HillCue | null>();
@@ -262,9 +266,9 @@ function trackOnce() {
   const off = ((poor ? offCount >= 3 && fixAt - (offAt ?? fixAt) >= OFF_POOR_MS : offCount >= 2) || (wasOff && offCount > 0)) && !hold;
   const lastOn = s.d <= tol || onPlat ? { i: s.i, kmIn: s.kmIn } : was?.lastOn;
   tracking.track = { ...s, v: tracking.geoVersion, offCount, offAt: offAt ?? (wasOff ? was!.offAt : undefined), backCount, off, onRoute, lastOn };
-  const sure = rawAcc <= OFF_ACC;
+  const sure = rawAcc <= OFF_ACC, astray = () => ({ steps: journey.steps, ll: seen?.ll ?? userLngLat!, acc: rawAcc, t: fixAt });
   if (off) {
-    if (fresh && sure) tracking.offFor = journey.steps;
+    if (fresh && sure) tracking.strayed = astray();
     return void (fresh && seenFrom(lastOn?.i ?? 0, now));
   }
   if (fresh && here.type === 'ride') noteRolling(here, s.kmIn);
@@ -279,7 +283,7 @@ function trackOnce() {
     if (there) tracking.arrivedAt = journey.steps;
   }
   tracking.track.missed = tracking.track.arrived ? null : missedRide(tracking.track, now);
-  if (sure && (fresh || tracking.track.missed)) tracking.offFor = tracking.track.missed ? journey.steps : null;
+  if (sure && (fresh || tracking.track.missed)) tracking.strayed = tracking.track.missed ? astray() : null;
   if (!tracking.track.missed && tracking.track.i !== tracking.autoStep) {
     tracking.autoStep = tracking.track.i;
     if (now - tracking.userPickedAt > 20000 && !journey.list) goToStep(tracking.track.i, true);
@@ -302,21 +306,38 @@ export function journeyProgress(): TripPlace | null {
   return t ? (p === t ? p : { ...t, ...p }) : journey.steps.length ? timeProgress() : null;
 }
 export interface Aboard { leg: RideLeg; last: StopCall; lastSeq: number; nextSeq: number }
-/** The vehicle you are on, and the stops around you: by GPS, or without any good enough (a tunnel) by the live times of the trip you follow, but not by a
- *  coarse position after a good one had you off the way or your ride gone without you. */
+/** The vehicle you are on, and the stops around you: by GPS, or without any good enough (a tunnel) by the live times of the trip you follow, where you
+ *  may be on it (`mayRide`). */
 export function aboardNow(now = nowMs()): Aboard | null {
-  const t = activeTrack(), blind = !gpsOn() || ((takenFix()?.acc ?? 0) > OFF_ACC && !notOnItYet() && tracking.offFor !== journey.steps);
+  const t = activeTrack(), blind = !gpsOn() || ((takenFix()?.acc ?? 0) > OFF_ACC && !notOnItYet());
   const p = t || (blind && document.body.classList.contains('following')) ? journeyProgress() : null, st = p && journey.steps[p.i];
-  if (st?.type !== 'ride' || gotAt(st) != null || t?.missed || t?.arrived) return null;
+  if (st?.type !== 'ride' || gotAt(st) != null || t?.missed || t?.arrived || (!t && !mayRide(p!.i))) return null;
   if (t ? !st.s.legs[0].onboard && !movedOff(st, t.kmIn) : now >= st.t1!) return null;
   const { s } = st, k = st.stopIdx[Math.max(0, stopKms(st).findLastIndex((km) => km <= p!.kmIn + 0.03))];
   const n = Math.max(0, s.seqIdx.findLastIndex((m) => Math.min(...m.values()) <= k)), calls = [...s.seqIdx[n]];
   const next = calls.find(([, x]) => x > k && !s.stops[x].skipped);
   return next ? { leg: s.legs[n], last: s.stops[k], lastSeq: calls.findLast(([, x]) => x <= k)![0], nextSeq: next[0] } : null; // (null: as good as where you get off)
 }
+export const strayed = () => (tracking.strayed?.steps === journey.steps ? tracking.strayed : null);
+/** Without GPS to tell: whether you may be on the ride of step `i`, or have been. After a good position had you off the way, or left behind: not on one that had left by
+ *  then, by its live times. On one that leaves later, runs and can be walked to from there in time, and on those after it. */
+function mayRide(i: number): boolean {
+  const at = strayed(), pace = (SETTINGS.prefs().walkKmh || 4.7) / 3.6;
+  const takesYou = (st: JourneyStep): st is JourneyRideStep => st.type === 'ride' && !['cancelled', 'from'].includes(rideTrouble(st.s, (n) => rideTrip(st.s, n, true)) ?? '');
+  return !at || (takesYou(journey.steps[i]) && journey.steps.slice(0, i + 1).some((st) => {
+    const left = takesYou(st) && st.depLL && st.t0 != null ? (st.t0 - toNow(at.t)) / 1000 : 0;
+    return left > 0 && distM(at.ll, (st as JourneyRideStep).depLL!) <= at.acc + pace * (left + CATCH_S);
+  }));
+}
 /** Without GPS, not on a vehicle: the stop where you got off last by the live times (or are about to). */
-export const gotOffAt = (now = nowMs()): StopCall | null =>
-  (gpsOn() ? null : journey.steps.findLast((st): st is JourneyRideStep => st.type === 'ride' && st.t0 != null && st.t0 <= now)?.s.to) ?? null;
+const gotOffAt = (now: number): StopCall | null =>
+  (gpsOn() ? null : journey.steps.findLast((st, i): st is JourneyRideStep => st.type === 'ride' && st.t0 != null && st.t0 <= now && mayRide(i))?.s.to) ?? null;
+export const fromStop = (stop: StopCall): JourneyOrigin => ({ ll: ll(stop.quay?.pos), label: stopName(stop) });
+/** Where another way begins without GPS: at that stop, or, where you can have been on no ride since, where a good position last had you. */
+export function startAgain(now = nowMs()): JourneyOrigin | null {
+  const stop = gotOffAt(now), at = gpsOn() ? null : strayed();
+  return stop ? fromStop(stop) : at && { ll: at.ll, label: 'Your location', you: true, at: at.t };
+}
 export const sayViaLeftOut = () =>
   void (journey.via && showToast([{ asIs: journey.via.title }, 'is too close to the start or destination to route through it. Planned without it this time.'], 6000));
 /** `nth`: of several vias, from the first. */
