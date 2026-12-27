@@ -61,6 +61,9 @@ nonisolated struct BridgeMesh {
 
     let index: BridgeIndex
     private let land: Land
+    /// The tunnels' mouths; and how many metres the land may be off at a place, nil: not at all (`BridgeHills`).
+    let tunnels: TunnelIndex?
+    private let rough: Land?
     /// Straight pieces an arch is made of; nil: as many as the map needs.
     let arcs: Int?
     /// (28 bytes, to a tenth of a millimetre: there are ten thousands of them, and they are copied as their list grows)
@@ -107,10 +110,12 @@ nonisolated struct BridgeMesh {
     ///   - ends: where the decks of the models that do so end, by `LandmarkIndex.End.key`
     ///   - isWhole: false: only its first layer, which is all there is to see from afar, and in that all is as plain as it looks there
     ///   - arcs: how many straight pieces an arch is made of (a film comes nearer than the map)
-    init(_ index: BridgeIndex, _ key: TileKey, isLong: Bool, swaps: Set<UInt32> = [], without: Set<UInt32> = [], ends: [UInt64: LandmarkIndex.End] = [:], isWhole: Bool = true, arcs: Int? = nil, land: @escaping Land) {
+    ///   - tunnels: whose mouths end a way
+    ///   - rough: metres the land may be off
+    init(_ index: BridgeIndex, _ key: TileKey, isLong: Bool, swaps: Set<UInt32> = [], without: Set<UInt32> = [], ends: [UInt64: LandmarkIndex.End] = [:], isWhole: Bool = true, arcs: Int? = nil, tunnels: TunnelIndex? = nil, rough: Land? = nil, land: @escaping Land) {
         let n = Double(1 << Int(key.level)), y = (Double(key.y) + 0.5) / n
         frame = LocalFrame(CLLocationCoordinate2D(latitude: atan(sinh(.pi * (1 - 2 * y))) * 180 / .pi, longitude: (Double(key.x) + 0.5) / n * 360 - 180))
-        (self.index, self.land, self.isWhole, self.arcs) = (index, land, isWhole, arcs)
+        (self.index, self.land, self.isWhole, self.arcs, self.tunnels, self.rough) = (index, land, isWhole, arcs, tunnels, rough)
         guard let cell = index.cells[key] else { return }
         let file = index.file
         modelled = swaps.union(without)
@@ -316,6 +321,8 @@ nonisolated struct BridgeMesh {
     /// Metres round the square's middle, and above the sea.
     func point(_ p: BridgeFile.Point) -> SIMD3<Double> { let m = frame.metres(BridgeFile.place(p)); return SIMD3(m.x, m.y, Double(p.z) / 100) }
     func ground(_ p: SIMD2<Double>) -> Double? { land(frame.x + p.x * frame.metre, frame.y - p.y * frame.metre) }
+    /// Metres the land may be off there.
+    func off(_ p: SIMD2<Double>) -> Double { rough?(frame.x + p.x * frame.metre, frame.y - p.y * frame.metre) ?? 0 }
     /// Metres above the land.
     func clear(_ p: SIMD3<Double>) -> Double { ground(SIMD2(p.x, p.y)).map { p.z - $0 } ?? 3 }
 

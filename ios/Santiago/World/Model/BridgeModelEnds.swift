@@ -6,7 +6,7 @@ nonisolated extension BridgeMesh {
     /// `apron` behind the deck of a landmark's model. That is as wide as the real one, with its pavements, and the ground's picture has a street as wide as a map does: from the one it goes over into the other straight, half a metre narrower on its wider side with every metre,
     /// within 8 to 16. Its kerbs run together there and come down to it, the pavements fade into the land beside them, and at the end the way itself. A track does the same with its bed.
     /// Where the land beside it falls away its rim stays on what is flat: from the paint down to a rim on the slope it would go through the land's edge.
-    /// Where the land is higher than the deck before its end already it begins there, on the land. Where that is a slope beside the way it goes into it; up a bank before it the way goes on, and at a wall or a tunnel's mouth it ends.
+    /// Where the land is higher than the deck before its end already it begins there, on the land. Where that is a slope beside the way it goes into it; up a bank before it the way goes on, and at a wall or a tunnel's mouth it ends (`BridgeHills`).
     /// - Parameters:
     ///   - line: the survey's, on which the model was made
     ///   - under: metres a road goes over into its street there with these rails in it (`road(over:_:_:_:)`)
@@ -33,19 +33,17 @@ nonisolated extension BridgeMesh {
             return false
         }
         // (before a tunnel tracks may lie in the land for longer: Hardturmviadukt, 25 m; rails in a road begin with the first metre that road can, on the deck's own: it is wider, so the land comes over it sooner, and its strip would lie on theirs up to where they went on)
-        let isMouth = (ground(along(3).p) ?? z) > z + 1.5, far: Double = isMouth ? 30 : 8, middle = (whole / 2).rounded(.down)
+        let mouth = self.mouth(z: z, upTo: long + 2.5) { along($0).p }, isMouth = mouth ?? 3 < 3 || (ground(along(3).p) ?? z) > z + 1.5, far: Double = isMouth ? 30 : 8, middle = (whole / 2).rounded(.down)
         let from = way == .tram ? min(8, middle) : stride(from: min(far, middle), to: 0, by: -1).first { isUnder(-$0) } ?? 0
         layer = .laid
         defer { layer = .solid }
         var before: Int?, held = SIMD2<Double>(repeating: .infinity)
         let places: [Double] = Array(stride(from: -from, to: 0, by: 1)) + Array(stride(from: 0, to: long - one / 2, by: one)) + [long, long + 2.5]
-        for s in places {
+        // (a tunnel's mouth ends it on any land; else that does, where it is over the deck and no bank)
+        for s in Self.rows(places, to: mouth) {
+            if s >= 0, isStopped(at: s, after: s - one, z: z, { along($0).p }) { break }
             let c = along(s), t = min(1, max(0, s / long)), wide = 1 - t, low = max(0, 1 - s / 3)
             let middle = ground(c.p)
-            // (a tunnel begins there, or a wall stands there: the land goes up in a step, or is over the deck where that ends already. A bank is less steep, from one row before to one behind)
-            if s >= 0, let middle, middle > z + 1 + s * 0.15 {
-                guard s > 0, let low = ground(along(s - one).p), let high = ground(along(s + one).p), high - low < 2.4 * one else { break }
-            }
             let edge = half + (paint - half) * wide, there = s > long ? 0 : min(1, (1.03 - t) * 5), beside = there * (1 - t * t)
             /// The last place to one side up to which the land has not fallen by more than 20 cm since the paint's edge.
             func flat(_ from: Double, _ to: Double, _ sign: Double) -> Double {
@@ -105,6 +103,7 @@ nonisolated extension BridgeMesh {
     func road(over p: BridgeFile.Piece, _ e: Int, _ model: LandmarkIndex.End, _ ends: [UInt64: LandmarkIndex.End]) -> Double {
         guard p.way == .tram else { return 0 }
         let file = index.file, k = file.points[e == 0 ? p.points.lowerBound : p.points.upperBound - 1], tip = SIMD2(point(k).x, point(k).y), far = SIMD2(repeating: 12.0)
+        let own = Line(p.points.map { point(file.points[$0]) }, [.zero]), way = own.at(e == 0 ? 0 : own.length).d * (e == 0 ? -1 : 1)
         var most = 0.0
         index.pieces(from: frame.place(tip - far), to: frame.place(tip + far)) { i in
             let r = file.pieces[i], painted = Self.painted(r)
@@ -112,7 +111,7 @@ nonisolated extension BridgeMesh {
             for g in 0..<2 {
                 guard let end = ends[LandmarkIndex.End.key(r.id, g)] else { continue }
                 let line = Line(r.points.map { point(file.points[$0]) }, [.zero]), at = line.at(g == 0 ? 0 : line.length), out = at.d * (g == 0 ? -1 : 1), off = tip - SIMD2(at.p.x, at.p.y), along = simd_dot(off, out), right = simd_dot(off, SIMD2(out.y, -out.x))
-                guard abs(along) < 6, right > -end.deck.x, right < end.deck.y else { continue }
+                guard abs(along) < 6, right > -end.deck.x, right < end.deck.y, simd_dot(out, way) > 0.9 else { continue }
                 most = max(most, Self.narrowing(end, SIMD2(repeating: painted / 2 + 0.1)) + (end.on ?? 0) - along - (model.on ?? 0))
             }
         }
