@@ -1,5 +1,5 @@
 // The frame of the new look: pages, tabs or sidebar, strip, menu, soft edges. What is on each page is in the page's own file. docs/look-13.md
-import { getMap, isAppReady, runApp, whenMap } from '../app/app-bridge.ts';
+import { getMap, isAppReady, runApp, whenApp, whenMap } from '../app/app-bridge.ts';
 import { SETTINGS } from '../settings.ts';
 import { mapSpace } from '../app/map-space.ts';
 import { inputs } from '../app/search-dom.ts';
@@ -164,5 +164,5 @@ export function start(boot?: BootHandle | null) {
     }
   }
   if (immediateTrip) loadTripBg();
-  else setTimeout(loadTripBg, 400);
+  else whenApp(() => setTimeout(loadTripBg, 400)); // (not in the way of the map and the app)
 }

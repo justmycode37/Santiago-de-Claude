@@ -309,7 +309,7 @@ function threeAddons(wanted: Set<string>): string[] {
   return [...all].sort();
 }
 function checkLoads(files: esbuild.OutputFile[], made: Set<string>, release: boolean): void {
-  const call = release ? /[\w$]\(import\.meta\.url,\(\)=>$/ : /\bload\d*\(import\.meta\.url, \(\) => $/;
+  const call = release ? /[\w$]\(import\.meta\.url,\(\)=>$/ : /\b(?:load|fetchAhead)\d*\(import\.meta\.url, \(\) => $/;
   for (const f of files) if (f.path.endsWith('.js')) {
     for (const m of f.text.matchAll(/\bimport\(\s*(["'])([^"']+)\1\s*\)/g)) {
       const target = served(path.resolve(path.dirname(f.path), m[2])), before = f.text.slice(Math.max(0, m.index! - 60), m.index);

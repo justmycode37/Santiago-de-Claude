@@ -37,7 +37,7 @@ export interface AppActions {
 const FLAT_KEY = flagKey('look-flat');
 let mapInstance: maplibregl.Map | null = null;
 const mapWaiters: ((m: maplibregl.Map) => void)[] = [];
-const on3DWaiters: (() => void)[] = [];
+const appWaiters: ((a: AppActions) => void)[] = [];
 let appLoader: (() => Promise<void>) | null = null;
 let appActions: AppActions | null = null;
 
@@ -55,10 +55,12 @@ export const whenMap = (fn: (m: maplibregl.Map) => void) => (mapInstance ? fn(ma
 
 export function registerAppActions(actions: AppActions) {
   appActions = actions;
-  on3DWaiters.splice(0).forEach((fn) => actions.on3D(fn));
+  appWaiters.splice(0).forEach((fn) => fn(actions));
 }
 
 export const getAppActions = () => appActions;
+/** Once the app has come, without asking for it. */
+export const whenApp = (fn: (a: AppActions) => void) => (appActions ? fn(appActions) : void appWaiters.push(fn));
 
 /** Whether the page is still the one of now, with nothing else opened on it: what was tapped before the app had come is dropped otherwise. */
 export function stillHere(): () => boolean {
@@ -91,10 +93,7 @@ export function set3D(on: boolean): void {
   else { FLAT_KEY.set(!on); void ensureApp().then(() => appActions?.set3D(on)); }
 }
 
-export function on3D(fn: () => void): void {
-  if (appActions) appActions.on3D(fn);
-  else on3DWaiters.push(fn);
-}
+export const on3D = (fn: () => void): void => whenApp((a) => a.on3D(fn));
 
 export function showOnMapPlace(p: HistoryPlace, onPhone: () => void) {
   if (appActions) appActions.hideWay();

@@ -14,7 +14,7 @@ export const reloadNote = (e: unknown, action: string): string | null =>
 const graph = new Map<string, string[]>(), loaded = new Set<string>(), parts = new Map<string, Promise<unknown>>(), stuck = new Set<string>();
 const inFlight = new Map<string, Promise<boolean>>();
 type LinkLike = {
-  rel: string; href: string; relList?: { supports?(v: string): boolean };
+  rel: string; href: string; fetchPriority?: string; relList?: { supports?(v: string): boolean };
   addEventListener(type: string, fn: () => void, opts?: { once?: boolean }): void; remove(): void;
 };
 type DocLike = {
@@ -55,13 +55,14 @@ async function check(files: string[], fresh: boolean): Promise<void> {
   const bad = files.filter((_, i) => ans[i] < 200 || ans[i] > 299);
   if (bad.length) throw new LoadError('Could not load ' + bad.join(', '), ans.some((s) => s === 404 || s === 410) ? 'updated' : 'offline', bad);
 }
-function preloadOne(f: string): Promise<boolean> {
+function preloadOne(f: string, priority?: 'low'): Promise<boolean> {
   if (loaded.has(f)) return Promise.resolve(true);
   let p = inFlight.get(f);
   if (!p) {
     p = new Promise<boolean>((resolve) => {
       const link = doc!.createElement!('link');
       link.rel = 'modulepreload';
+      if (priority) link.fetchPriority = priority;
       link.href = f;
       const done = (ok: boolean) => {
         if (ok) loaded.add(f);
@@ -80,12 +81,17 @@ function preloadOne(f: string): Promise<boolean> {
 async function ensure(files: string[]): Promise<void> {
   if (!files.length) return;
   if (canModulePreload) {
-    const ok = await Promise.all(files.map(preloadOne));
+    const ok = await Promise.all(files.map((f) => preloadOne(f)));
     const bad = files.filter((_, i) => !ok[i]);
     if (bad.length) await check(bad, true);
     return;
   }
   await check(files, false);
+}
+/** Downloads a part, after what is more urgent, without running it: load() then finds it there. */
+export function fetchAhead(base: string, part: () => Promise<unknown>): void {
+  const spec = /^\(\)\s*=>\s*import\("([^"]+)"\)$/.exec(String(part).trim()), url = spec && /^https?:/.test(base) && new URL(spec[1], base).href;
+  if (url && graph.has(url) && canModulePreload) filesOf(url).forEach((f) => void preloadOne(f, 'low'));
 }
 export function load<T>(base: string, part: () => Promise<T>): Promise<T> {
   if (!/^https?:/.test(base)) return part();

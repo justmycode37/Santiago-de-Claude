@@ -1,4 +1,4 @@
-import { load, LoadError } from './lazy.ts';
+import { fetchAhead, load, LoadError } from './lazy.ts';
 import { LAYERS, type LayerEntry } from './layers.ts';
 import { LAYERS_OF_13, LAYERS_OF_OLD } from './shell/look.ts';
 import { setAppLoader } from './app/app-bridge.ts';
@@ -281,7 +281,10 @@ if (fastNow) {
       if (!isDesktop) void loadMapOnly();
       startRest();
     } else {
-      void loadMapOnly().then(startRest, startRest);
+      const map = loadMapOnly();
+      // (its files come behind the map's: the app then starts without another wait for the server)
+      fetchAhead(import.meta.url, () => import('./app-boot.ts'));
+      void map.then(startRest, startRest);
     }
   });
 } else {
