@@ -154,7 +154,7 @@ final class JourneyStore {
             by = JourneyTrip.viaBy(v, await engine.ready())
             if by == .none { via = nil }
         }
-        let r = JourneyPlanning.onboardRequest(trip, nextSeq: nextSeq.flatMap(UInt32.init(exactly:)), to: to, options: app.settings.settings.planOptions,
+        let r = JourneyPlanning.onboardRequest(trip, lastSeq: from, nextSeq: nextSeq.flatMap(UInt32.init(exactly:)), to: to, options: app.settings.settings.planOptions,
                                                via: via, viaByPlace: by == .place, now: now())
         guard let res = try await JourneyPlanner(plan: engine.plan, shelter: shelter()).ask(r),
               var j = JourneyPlanning.onboard(res.answer, trip: trip, tripAt: at, fromSeq: from) else { return nil }
@@ -885,7 +885,7 @@ final class JourneyStore {
         let mine = page, settings = app.settings.settings
         defer { if mine == page { (loadingMore, isLoadingEarlier) = (false, false) } }
         do {
-            let planner = JourneyPlanner(plan: engine.plan, shelter: shelter())
+            let planner = JourneyPlanner(plan: engine.plan, shelter: shelter(), chooses: engine.chooses)
             guard let (r, moved) = try await planner.more(old, earlier: earlier, chosen: selected, lessOutside: settings.lessOutside) else { return }
             let lines = await Self.timelines(r.list.filter { timelines[$0.id] == nil }, to: plannedTo?.shownName ?? "", via: plannedVia, extraMin: settings.extraChangeMin)
             // a new plan (or none) has come since: this page belongs to the trip before
