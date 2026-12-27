@@ -738,8 +738,8 @@ private nonisolated struct Cutter {
 
     /// Which of the tile's four edges a place is on. (To the micrometre: a point some millimetres further in, that was taken for one on it, got what belongs there. So the edge had one point less than that of the tile beside it.)
     private func edges(_ p: SIMD2<Double>) -> Int {
-        let far = square * Double(Self.net) - 1e-6
-        return (p.x < 1e-6 ? 1 : 0) | (p.x > far.x ? 2 : 0) | (p.y < 1e-6 ? 4 : 0) | (p.y > far.y ? 8 : 0)
+        let far = square * Double(Self.net) - Self.line
+        return (p.x < Self.line ? 1 : 0) | (p.x > far.x ? 2 : 0) | (p.y < Self.line ? 4 : 0) | (p.y > far.y ? 8 : 0)
     }
     /// Makes a line between two points an edge of the mesh: whatever it crosses gets a point there.
     private mutating func draw(_ a: Int32, _ b: Int32) {

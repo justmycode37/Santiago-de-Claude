@@ -50,7 +50,7 @@ let edges: [Edge] = file.roofs.indices.filter { Int((file.roofs[$0].place.longit
     }
     return out
 }
-if CommandLine.arguments[1] == "spots" { for k in index.cells.keys { _ = TunnelMesh(index, k) }; print("OVER A TUBE:", overTubes.count, "fronts", overTubes.sorted().prefix(20)) }
+if CommandLine.arguments[1] == "spots" { countsTubes = true; for k in index.cells.keys { _ = TunnelMesh(index, k) }; print("OVER A TUBE:", overTubes.count, "fronts", overTubes.sorted().prefix(20)) }
 if CommandLine.arguments[1] == "spotkeys" || CommandLine.arguments[1] == "spots" {
     let places = try String(contentsOfFile: "data/spots.txt", encoding: .utf8).split(separator: "\n").map { $0.split(separator: " ").map { Double($0)! } }
     for l in places {
