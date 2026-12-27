@@ -190,6 +190,31 @@ struct TunnelTests {
         }
     }
 
+    /// The survey has one underpass where a road goes below a bridge and, some metres on, below the next, and the land is open between the two: each has both of its mouths. (None or one of these was there before.)
+    @Test func whereTheLandIsOpenBetweenTwoWaysOverARoadEachIsAnUnderpassOfItsOwn() throws {
+        let f = try #require(Self.whole).file
+        // The two mouths that face each other over the open piece, or the two of a passage that had none.
+        for (a, b, apart) in [((47.24982, 8.59530), (47.24986, 8.59530), 4.0), ((46.31966, 7.98647), (46.31962, 7.98647), 4), ((46.60819, 7.66928), (46.60817, 7.66933), 4), ((46.84593, 9.49491), (46.84585, 9.49494), 9), ((47.50824, 8.93120), (47.50805, 8.93091), 30),
+                              ((47.37254, 8.08387), (47.37224, 8.08403), 35), ((45.835025, 9.023528), (45.835046, 9.023523), 2.4), ((47.39899, 8.44514), (47.39949, 8.44500), 57)] {
+            let some = [a, b].map { p in
+                let at = LocalFrame(CLLocationCoordinate2D(latitude: p.0, longitude: p.1))
+                return f.fronts.filter { simd_length(at.metres($0.place)) < 2 && f.holes[$0.holes].contains { $0.isUnderpass } }.min { simd_length(at.metres($0.place)) < simd_length(at.metres($1.place)) }
+            }
+            guard let one = some[0], let other = some[1] else { Issue.record("\(a), \(b): \(some.map { $0 != nil })"); continue }
+            let away = simd_length(LocalFrame(one.place).metres(other.place))
+            #expect(abs(away - apart) < min(3, apart / 2) && simd_dot(one.inward, other.inward) < -0.7, "\(a): \(away) m, \(simd_dot(one.inward, other.inward))")
+        }
+    }
+
+    /// Where the land falls away right before a front without a bridge there, its wall goes down as far as behind one.
+    @Test func whereTheLandFallsAwayTheFrontsWallGoesDownToo() throws {
+        let f = try #require(Self.whole).file
+        for (lat, lon) in [(46.94938, 7.43750), (46.96, 6.8277), (47.19696, 8.61598), (45.99603, 7.35393)] {
+            let at = LocalFrame(CLLocationCoordinate2D(latitude: lat, longitude: lon)), near = f.fronts.first { simd_length(at.metres($0.place)) < 2 }
+            #expect(near.map { f.holes[$0.holes].contains { $0.meetsBridge } } == true, "\(lat), \(lon)")
+        }
+    }
+
     /// Behind a bridge the floor is as high as its deck, which ends at the survey's height of the road, however deep the land lies below it.
     @Test func theFloorBehindABridgeIsAsHighAsTheDeck() throws {
         for (lat, lon, road) in [(47.41445, 7.09122, 445.72), (46.90355, 8.59146, 484.28), (46.22272, 7.00548, 409.79), (46.9909, 8.61064, 461.77)] {
@@ -1424,11 +1449,11 @@ struct TunnelTests {
         for y in stride(from: -27.0, through: 27, by: 0.7) {
             // (the step between them is one straight wall, and has one light: a steep slope's)
             let step = try #require(spots(edge(y) - 0.12, y))
-            #expect(abs(step.lean.x + 0.8) < 0.03 && abs(step.lean.y) < 0.1 && step.wall > 1.5, "\(step) at \(y)")
+            #expect(abs(step.lean.x + 0.94) < 0.03 && abs(step.lean.y) < 0.1 && step.wall > 1.5, "\(step) at \(y)")
             for out in [0.45, 0.9, 1.4, 2, 2.4, 4] { #expect(abs(land(edge(y) - out, y) + 8) < 0.5, "\(land(edge(y) - out, y)) at \(out) m outside, \(y)") }
             // (and where the land falls away before the edge already it is the same wall)
             let inside = try #require(spots(edge(y) + 0.12, y))
-            if Double(inside.height) - 700 < -1.5 { short += 1; #expect(abs(inside.lean.x + 0.8) < 0.03 && abs(inside.lean.y) < 0.1 && inside.wall > 1.5, "\(inside) before the edge at \(y)") }
+            if Double(inside.height) - 700 < -1.5 { short += 1; #expect(abs(inside.lean.x + 0.94) < 0.03 && abs(inside.lean.y) < 0.1 && inside.wall > 1.5, "\(inside) before the edge at \(y)") }
             for out in [-0.9, -2, -6] { #expect(abs(land(edge(y) - out, y)) < 0.15, "\(land(edge(y) - out, y)) at \(-out) m inside, \(y)") }
         }
         #expect(short > 5, "\(short)")
