@@ -23,12 +23,16 @@ nonisolated struct LevelScene: Sendable {
     private let numbered: NumberedFloors
     /// The level of each platform trains stop at.
     private let platforms: [String: Double]
+    /// Where everything else stops, a metro without a number too, in metres.
+    private let others: [(mode: String, place: SIMD2<Double>, level: Double)]
     /// The numbers (UIC) of the stops whose platforms these are.
     let stops: Set<String>
 
     /// nil: it has no levels to choose from, or nobody knows how high it stands.
-    /// - Parameter land: the height of the land
-    init?(_ model: Station3D.Model, _ solid: Station3D.Solid, stations: StationFile?, land: (CLLocationCoordinate2D) -> Double?) {
+    /// - Parameters:
+    ///   - cell: `LevelMesh.init`
+    ///   - land: the height of the land
+    init?(_ model: Station3D.Model, _ solid: Station3D.Solid, stations: StationFile?, cell: Double = LevelMesh.cell, land: (CLLocationCoordinate2D) -> Double?) {
         let (model, solid) = StationLevels.placed(model, solid), some = StationLevels.offered(solid), origin = model.toCoordinate(.zero), f = LocalFrame(origin)
         guard !some.isEmpty else { return nil }
         let surveyed = (stations?.rows.indices.filter { n in simd_length(f.metres(stations!.rows[n].place)) < stations!.rows[n].reach + 400 } ?? []).compactMap { n in
@@ -46,8 +50,9 @@ nonisolated struct LevelScene: Sendable {
             some.indices.filter { abs(some[$0].z - 0.5 - t.z) < 1.6 }.min { abs(some[$0].z - 0.5 - t.z) < abs(some[$1].z - 0.5 - t.z) }.map { (t.line.map { f.metres(model.toCoordinate($0)) }, sea + t.z, $0) }
         })
         platforms = Dictionary(model.stops.filter { $0.mode == "train" && !$0.ref.isEmpty }.map { ($0.ref, $0.level) }, uniquingKeysWith: { a, _ in a })
+        others = model.stops.filter { $0.mode != "train" || $0.ref.isEmpty }.map { ($0.mode, f.metres(model.toCoordinate($0.xy)), $0.level) }
         stops = Set(model.stops.filter { $0.mode == "train" }.map(\.uic))
-        mesh = LevelMesh(model, solid, floors: some.map(\.id), scale: scale)
+        mesh = LevelMesh(model, solid, floors: some.map(\.id), scale: scale, cell: cell)
         guard mesh.floors.count == some.count else { return nil }
         // (what lies beside it, a square in front of the station, has its name from the map)
         let floors = mesh.floors
@@ -57,6 +62,16 @@ nonisolated struct LevelScene: Sendable {
 
     /// The level of a platform: "41", "41/42", "7 AB".
     func platform(_ label: String) -> Double? { platforms[label] ?? platforms[String(label.prefix { $0.isNumber })] }
+    /// The level a ride is boarded or left at. A train's is that of its platform; is that not known, the one its walk has there, or that of all its trains. Any other's is that of the stop nearest to it, if one of its
+    /// kind is there: on a bridge over the platforms, or the street in front of the doors. (They have a "1" and a "2" as well.)
+    /// - Returns: nil: a train's that nobody knows
+    func level(of mode: LineMode?, platform label: String, at c: CLLocationCoordinate2D, walk: Double? = nil) -> Double? {
+        if mode == .train, let own = platform(label) ?? walk ?? trains { return own }
+        let p = frame.metres(c), near = others.filter { simd_distance($0.place, p) < Self.beside }.sorted { simd_distance($0.place, p) < simd_distance($1.place, p) }
+        return (near.first { $0.mode == mode?.rawValue } ?? near.first)?.level ?? (mode == .train ? nil : 0)
+    }
+    /// Metres a stop of the model may lie beside the timetable's.
+    private static let beside = 60.0
     /// Where its trains stop, if all of them do so on one level.
     var trains: Double? { let all = Set(platforms.values); return all.count == 1 ? all.first : nil }
     /// Whether a place is in the station: on or beside one of its levels.

@@ -22,7 +22,8 @@ struct LevelStationTests {
     /// Whatever belongs to a level is in what is opened for it: nothing of it is behind the land, and beside it there is ground to cut.
     @Test(arguments: ["zurich", "bern", "basel", "geneve", "lausanne", "luzern", "winterthur", "stadelhofen"])
     nonisolated func aLevelIsOpenedWhole(_ key: String) async throws {
-        let s = try await LevelWordsTests.scene(key)
+        // (the small one on the grid the app has)
+        let (m, solid) = try LevelTests.model(key), s = key == "stadelhofen" ? try #require(LevelScene(m, solid, stations: LevelTests.stations, land: { _ in 400 })) : try await LevelWordsTests.scene(key)
         #expect(s.mesh.bytes < LevelPart.limit, "\(s.mesh.bytes / 1024) KB")
         for f in s.mesh.floors {
             var out = 0
@@ -54,6 +55,21 @@ struct LevelStationTests {
                 #expect(on.sees(track, isUnder: stop.level < 0) == (other == n || !s.mesh.floors[other].field.contains(s.frame.metres(track))), "track \(ref) on \(s.levels[other].id)")
             }
         }
+    }
+
+    /// A tram has a "1" as well, and does not stop where the trains do.
+    @Test nonisolated func aTramStopsWhereItsStopIs() async throws {
+        for (key, mode, trains) in [("hardbruecke", LineMode.tram, 1.0), ("geneve", .tram, 0), ("vevey", .bus, 0), ("stettbach", .tram, 0)] {
+            let s = try await LevelWordsTests.scene(key), m = StationLevels.placed(try LevelTests.model(key).0, try LevelTests.model(key).1).model
+            let stop = try #require(m.stops.first { $0.mode == mode.rawValue }, "\(key)"), at = m.toCoordinate(stop.xy)
+            for label in ["1", "", stop.ref] { #expect(s.level(of: mode, platform: label, at: at) == trains, "\(key), \(label)") }
+            let train = try #require(m.stops.first { $0.mode == "train" && !$0.ref.isEmpty })
+            #expect(s.level(of: .train, platform: train.ref, at: m.toCoordinate(train.xy)) == train.level && train.level != trains, "\(key)")
+        }
+        // a train nobody knows the platform of: as its walk ends, or where all of them stop
+        let hb = try await LevelWordsTests.scene("zurich"), at = CLLocationCoordinate2D(latitude: 47.378823, longitude: 8.53876)
+        #expect(hb.level(of: .train, platform: "", at: at) == nil && hb.level(of: .train, platform: "", at: at, walk: -4) == -4)
+        #expect(hb.level(of: .bus, platform: "41", at: CLLocationCoordinate2D(latitude: 47.3790, longitude: 8.5300)) == 0)
     }
 
     // MARK: The journey's line

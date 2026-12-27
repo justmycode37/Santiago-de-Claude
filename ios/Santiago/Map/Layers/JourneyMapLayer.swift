@@ -219,9 +219,9 @@ final class JourneyMapLayer: MapLayer {
         // (a walk of which no levels are known is on the street)
         var at = l.levels.count == l.coordinates.count ? zip(l.levels, l.coordinates).map(scene.level) : Array(repeating: 0, count: l.coordinates.count), under = 0.0
         if l.kind == .ride {
-            // (it calls here at one platform, or goes through)
-            let calls = parts.stops.filter { $0.step == l.step && $0.end }.lazy.filter { scene.holds($0.coordinate) }.compactMap { scene.platform($0.platform) }
-            guard let on = calls.first ?? scene.trains else { return .whole }
+            // (it calls here at one platform, or goes through: a train where the others stop, all else on the street)
+            let calls = parts.stops.filter { $0.step == l.step && scene.holds($0.coordinate) }, call = calls.first(where: \.end) ?? calls.first
+            guard let on = call.map({ Self.level($0, in: scene) }) ?? (l.mode == .train ? scene.trains : 0) else { return .whole }
             at = Array(repeating: on, count: at.count)
             under = 0.6
         }
@@ -230,6 +230,8 @@ final class JourneyMapLayer: MapLayer {
         stretches[l.id] = (l.coordinates.count, on)
         return on
     }
+
+    private static func level(_ s: JourneyMapParts.Stop, in scene: LevelScene) -> Double? { scene.level(of: s.mode, platform: s.platform, at: s.coordinate) }
 
     /// A marker of the journey in a station whose levels are looked at: on its own level it stands there; without a height the map hides it with the land.
     private func stand(_ m: inout MapMarker, on level: Double?) {
@@ -274,7 +276,7 @@ final class JourneyMapLayer: MapLayer {
             m.order = s.end ? 0.9 : s.next ? 0.8 : 0.4
             m.alpha = strength(s.step, s.done)
             m.spoken = s.name
-            stand(&m, on: app.map.levels.scene.flatMap { $0.platform(s.platform) ?? $0.trains })
+            stand(&m, on: app.map.levels.scene.flatMap { Self.level(s, in: $0) })
             // (the pin at the end has the name of the stop it stands at)
             let hasPin = (vias.map(\.place.coordinate) + [parts.end].compactMap { $0 }).contains { LiveGeo.distM($0, s.coordinate) < 80 }
             if let name = s.name, !hasPin, !s.done, z >= 14 || s.end || s.next {
@@ -292,7 +294,7 @@ final class JourneyMapLayer: MapLayer {
                 m.order = 1
                 m.alpha = strength(s.step)
                 m.spoken = "\(s.noun) \(s.label)"
-                stand(&m, on: app.map.levels.scene.flatMap { $0.platform(s.label) ?? $0.trains })
+                stand(&m, on: app.map.levels.scene.flatMap { $0.level(of: s.mode, platform: s.label, at: s.coordinate) })
                 out.append(m)
             }
         }
@@ -363,12 +365,12 @@ final class JourneyMapLayer: MapLayer {
         if let end = parts.end {
             var m = pin(.to, at: end, name: endName)
             if moved?.end == .to {} else if let l = parts.lines.last?.levels.last { stand(&m, numbered: l) } else {
-                stand(&m, on: app.map.levels.scene.flatMap { s in parts.stops.last.flatMap { s.platform($0.platform) } } ?? 0)
+                stand(&m, on: app.map.levels.scene.flatMap { s in parts.stops.last.flatMap { Self.level($0, in: s) } } ?? 0)
             }
             out.append(m)
         }
         surface.setMarkers(out)
-        tell(boards: app.map.levels.scene.map { s in Set(z >= 13 ? parts.signs.filter { s.holds($0.coordinate) }.map(\.label) : []) } ?? [])
+        tell(boards: app.map.levels.scene.map { s in Set(z >= 13 ? parts.signs.filter { $0.mode == .train && s.holds($0.coordinate) }.map(\.label) : []) } ?? [])
     }
     /// The platforms of the station near by that have a board here (told only when they are others: the levels' own signs are drawn anew for it).
     private func tell(boards: Set<String>) {

@@ -60,8 +60,8 @@ nonisolated struct JourneyMapParts: Sendable {
         var name: String?
         /// Where the ride is boarded or left.
         var end: Bool
-        /// The platform there.
-        var platform = ""
+        /// The platform there, and what stops at it.
+        var platform = "", mode: LineMode?
         /// From which zoom it is drawn.
         var showAt: Double
         var done: Bool
@@ -76,6 +76,7 @@ nonisolated struct JourneyMapParts: Sendable {
         var coordinate: CLLocationCoordinate2D
         var label: String
         var noun: String
+        var mode: LineMode?
     }
 
     /// A walk changes its level here.
@@ -245,11 +246,11 @@ nonisolated struct JourneyMapParts: Sendable {
         let first = stops.count, label = QuayText.label(r.from).map { QuayText.split($0).num } ?? ""
         for m in places.indices {
             let ends = m == 0 || m == places.count - 1
-            stops.append(Stop(step: i, coordinate: places[m], end: ends, platform: !ends ? "" : m == 0 ? label : QuayText.label(r.to).map { QuayText.split($0).num } ?? "", showAt: Self.stopZoom(places, ends ? 0 : m), done: false, color: color))
+            stops.append(Stop(step: i, coordinate: places[m], end: ends, platform: !ends ? "" : m == 0 ? label : QuayText.label(r.to).map { QuayText.split($0).num } ?? "", mode: r.line.mode, showAt: Self.stopZoom(places, ends ? 0 : m), done: false, color: color))
         }
         rides.append(Ride(step: i, stops: first..<stops.count, names: shown.map { Self.stopLabel(from: from, to: to, name: r.stops[$0].stopName) },
                           isChange: previous.map { !$0.to.quay.stationID.isEmpty && $0.to.quay.stationID == r.from.quay.stationID } ?? false, previous: previous?.step,
-                          sign: Sign(step: i, coordinate: places[0], label: label, noun: label.isEmpty ? "" : QuayText.noun(for: r.line)), way: way))
+                          sign: Sign(step: i, coordinate: places[0], label: label, noun: label.isEmpty ? "" : QuayText.noun(for: r.line), mode: r.line.mode), way: way))
     }
 
     init() {}
