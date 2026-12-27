@@ -211,7 +211,8 @@ def joined(pieces, sound):
         n = max(2, int(math.ceil(long / 0.5)) + 1)
         t = np.linspace(0, 1, n)[1:-1]
         gap = dict(p=a["p"][-1] + (b["p"][0] - a["p"][-1]) * t[:, None], level=ends[i][3] + (begins[j][3] - ends[i][3]) * t, high=ends[i][2] + (begins[j][2] - ends[i][2]) * t, before=np.full(len(t), max(a["before"].max(), b["before"].max())), behind=np.full(len(t), max(a["behind"].max(), b["behind"].max())))
-        gap |= {k: np.full(len(t), v[-1]) for k, v in a.items() if k not in gap}
+        # (straight as it is, a gap is not rough)
+        gap |= {k: np.full(len(t), 0 if k == "rough" else v[-1]) for k, v in a.items() if k not in gap}
         if len(t) and long > 1:
             u = (b["p"][0] - a["p"][-1]) / long
             if not sound(gap["p"], np.tile([u[1], -u[0]], (len(t), 1)), gap["level"], gap["high"]): continue
