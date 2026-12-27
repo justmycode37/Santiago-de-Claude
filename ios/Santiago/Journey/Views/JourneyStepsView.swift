@@ -573,8 +573,8 @@ private struct RideStep: View {
     // MARK: The stops
 
     @ViewBuilder private func summary(_ part: RideItem.Part, _ n: Int) -> some View {
-        if part.stops.isEmpty { Text(verbatim: part.summary).font(.subheadline).foregroundStyle(.secondary) }
-        else { Expander(key: "stops-\(item.step)-\(n)", text: Text(verbatim: part.summary), open: $open) }
+        if part.stops.isEmpty { Text(line: part.summary).font(.subheadline).foregroundStyle(.secondary) }
+        else { Expander(key: "stops-\(item.step)-\(n)", text: Text(line: part.summary), open: $open) }
     }
 
     @ViewBuilder private func stops(_ part: RideItem.Part, _ n: Int, _ rail: Rail) -> some View {
@@ -665,7 +665,7 @@ private struct StopLine: View {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 title.lineLimit(1)
                 Spacer(minLength: 4)
-                PlatformSign(platform: platform)
+                PlatformSign(platform: platform).layoutPriority(1) // (in one piece: without it "Pl." and "5" stood under each other)
             }
             VStack(alignment: .leading, spacing: 4) {
                 title.fixedSize(horizontal: false, vertical: true)

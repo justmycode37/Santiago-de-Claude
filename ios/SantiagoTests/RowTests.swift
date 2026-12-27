@@ -78,6 +78,8 @@ final class RowTests: XCTestCase {
                 let free = size(Text(name).font(.body.weight(.semibold)), type).width * 0.6
                 if free > 375 - 40 - 60 { XCTAssertGreaterThan(all, one + 10, "\(type)") } else { XCTAssertGreaterThanOrEqual(all, one) }
             }
+            // (beside others on a small iPhone it is not small print either)
+            XCTAssertGreaterThan(size(bar(name), width: 220, .large).height, size(bar("Los"), width: 220, .large).height + 10)
         }
     }
 
