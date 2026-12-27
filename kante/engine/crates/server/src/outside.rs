@@ -188,9 +188,11 @@ pub mod tests {
         let (open, roof, inside) = (None, Some(pb::CoverKind::Arcade), Some(pb::CoverKind::Indoors));
         near(of(vec![walk_leg(0, 400, &[open, open, inside, inside], &[])]).secs, 200.0);
         let under = of(vec![walk_leg(0, 300, &[open; 3], &[0.0, 0.0, 0.0, -1.0])]);
-        (near(under.secs, 200.0), near(under.cost, 225.0));
+        near(under.secs, 200.0);
+        near(under.cost, 225.0);
         let arcade = of(vec![walk_leg(0, 200, &[roof, open], &[])]);
-        (near(arcade.secs, 200.0), near(arcade.cost, 150.0));
+        near(arcade.secs, 200.0);
+        near(arcade.cost, 150.0);
         let guessed = of(vec![pb::Leg { kind: Some(pb::leg::Kind::Walk(pb::Walk { dep: 0, arr: 90, distance_m: 100, approximate: true, ..Default::default() })) }]);
         near(guessed.cost, 90.0);
 
@@ -199,7 +201,9 @@ pub mod tests {
         let (roofed, unknown, indoors, short) = (to("1000:0:1", 240), to("5555:0:1", 240), to("2000:0:1", 660), to("2000:0:1", 200));
         assert_eq!((wait(&roofed), wait(&unknown)), ((180, pb::StopCover::Roof, false), (180, pb::StopCover::Open, false)));
         assert_eq!((wait(&indoors), wait(&short).2), ((600, pb::StopCover::Roof, true), false));
-        (near(roofed.cost, 150.0), near(unknown.cost, 240.0), near(indoors.secs, 60.0 + 120.0 + 60.0));
+        near(roofed.cost, 150.0);
+        near(unknown.cost, 240.0);
+        near(indoors.secs, 60.0 + 120.0 + 60.0);
 
         let mut standing = ride("1000:0:1", 300, 900, TRAM);
         standing.from.as_mut().unwrap().arr = Some(200);
@@ -210,7 +214,10 @@ pub mod tests {
     fn a_change_costs_what_missing_it_would() {
         let change = |quay: &str, dep: u32, mode| of(vec![ride_leg(ride("1000:0:1", 0, 600, mode)), walk_leg(600, 60, &[None], &[]), ride_leg(ride(quay, dep, 1900, mode))]);
         let (tight, easy) = (change("4000:0:1", 660, TRAM), change("3000:0:1", 960, TRAM));
-        (near(tight.risk, 0.49 * 450.0), near(tight.risk_cost, 0.49 * 450.0), near(easy.risk, 0.06 * 450.0), near(easy.risk_cost, 0.06 * 450.0 * 0.25));
+        near(tight.risk, 0.49 * 450.0);
+        near(tight.risk_cost, 0.49 * 450.0);
+        near(easy.risk, 0.06 * 450.0);
+        near(easy.risk_cost, 0.06 * 450.0 * 0.25);
         near(change("4000:0:1", 660, pb::Mode::Rail).risk, 0.49 * 900.0);
         let mut on = ride("4000:0:1", 700, 1900, TRAM);
         on.stay_on_board = true;

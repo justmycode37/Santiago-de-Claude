@@ -12,7 +12,7 @@ import { nowMs, toNow } from './now.ts';
 import { fromSwiss, swissParts } from './swiss-time.ts';
 import { bearingDeg } from './geo.ts';
 import { shownCategory } from './line-colors.ts';
-import { besides, chooseHere, type Choose, type ChosenAnswer, type ChosenAsk } from './choose-here.ts';
+import { besides, chooseHere, type Choose, type ChosenAnswer, type ChosenAsk, type PlainAsk } from './choose-here.ts';
 import type { ShownLine } from './engine-departures.ts';
 export type { ShownLine };
 export type { KanteRoutedWalk, KanteStraightWalk, KanteWalkParts } from './engine-walk.ts';
@@ -224,10 +224,10 @@ function coreOf(j: { legs: Leg[] }) {
   return a >= b || (a === 0 && b === legs.length) ? '' : ridesOf({ legs: legs.slice(a, b) });
 }
 /** The engine's answer with its choice of what to show; an engine that makes none yet: with the one made here. */
-async function askChosen(body: ChosenAsk): Promise<ChosenAnswer | null> {
-  const plan = (b: ChosenAsk) => ask(b as KanteAsk<typeof PlanRequestSchema>);
-  const [answer, more] = await Promise.all([plan(body), KANTE?.has('choose') ? [] : besides({ ...body }, plan)]);
-  return !answer || answer.choice ? answer : chooseHere(body, answer, more);
+async function askChosen(body: ChosenAsk, listed?: Journey[]): Promise<ChosenAnswer | null> {
+  const plan = (b: PlainAsk) => ask(b as KanteAsk<typeof PlanRequestSchema>), early = KANTE?.has('choose') ? null : besides({ ...body }, plan);
+  const answer = await plan(body);
+  return !answer || answer.choice ? answer : chooseHere(body, answer, await (early ?? besides({ ...body }, plan)), listed);
 }
 const outOf = (js: (Journey | null)[]) => ((by) => (id: string | undefined) => by.get(id!) ?? null)(new Map(js.flatMap((j) => (j ? [[j.id, j] as const] : []))));
 async function plans(fromLL: LngLat | null | undefined, dest: { lngLat?: LngLat | null; kanteId?: string } | null | undefined,
@@ -243,10 +243,18 @@ async function plans(fromLL: LngLat | null | undefined, dest: { lngLat?: LngLat 
     request: { body, earlier: res.earlier, later: res.later, choose: { ...choose, shown: choice } },
   };
 }
+/** `own` with the journey found in `other`, which is the one to show first: its pages know of it too. */
+function joined(own: JourneyOptions, other: JourneyOptions): JourneyOptions {
+  const found = other.shared!, isWalk = found === other.walk, { choose } = own.request, offer = other.request.choose?.shown?.offers.filter((o) => o.id === found.id) ?? [];
+  return {
+    ...own, best: found, shared: found, walk: isWalk ? found : own.walk, list: isWalk ? own.list : [...own.list, found].sort((a, b) => a.dep - b.dep),
+    request: { ...own.request, ...(choose && { choose: { ...choose, shown: { offers: [...choose.shown?.offers ?? [], ...offer], best: found.id, wanted: found.id } } }) },
+  };
+}
 async function more(o: JourneyOptions | null | undefined, dir: 'earlier' | 'later') {
   const r = o?.request, page = r?.[dir];
   if (!o || !r || !page) return false;
-  const res = await askChosen({ ...r.body, page, choose: r.choose ?? {} }), choice = res?.choice;
+  const res = await askChosen({ ...r.body, page, choose: r.choose ?? {} }, o.list), choice = res?.choice;
   if (choice) {
     const of = outOf([...o.list, o.walk, ...res.journeys.map(journeyOf)]);
     o.list = choice.offers.flatMap((x) => of(x.id) ?? []);
@@ -350,4 +358,4 @@ function requay(steps: JourneyStep[], changed: () => void) {
 export const longWalks = (j: ApiJourney, at?: readonly Pick<Walk, 'dep'>[]): Set<WalkKind> =>
   new Set((j.alerts || []).filter((a) => a.kind === AlertKind.LONG_WALK && a.leg != null)
     .flatMap((a) => ((w) => (w && (!at || (w.kind !== WalkKind.TO_VIA && w.kind !== WalkKind.FROM_VIA) || at.some((x) => x.dep === w.dep)) ? [w.kind] : []))(walkLeg(j.legs[a.leg!]))));
-export const KanteJourney = { line: lineOf, plans, coreOf, more, onboard, at, ridePath, walkSecs: shownSecs, setWalk, routed, applyTrip, legOn, rideOn, requay, options, longWalks };
+export const KanteJourney = { line: lineOf, plans, joined, coreOf, more, onboard, at, ridePath, walkSecs: shownSecs, setWalk, routed, applyTrip, legOn, rideOn, requay, options, longWalks };

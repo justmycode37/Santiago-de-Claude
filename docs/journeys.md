@@ -65,7 +65,8 @@ when the engine offers it, the one to show first, and the engine's pages for "Ea
 it is the same in every app. A request with `choose` says what the traveller wants (less time outside, a journey to find again, the call
 they are at on board); the answer's `choice` has the list by id, the best and the wanted one, and its `journeys` are only the new ones to
 show. For "Earlier" and "Later" the app sends the last `choice` back as it came, and the new one is of both pages together. An app keeps
-the journeys it has by id and shows them as the choice says; it has no rule of its own.
+the journeys it has by id and shows them as the choice says, without a rule of its own. The website does so; the native iPhone and Android
+apps still choose by rules of their own until they ask for it too.
 
 An engine from before that sends no `choice`. For it `src/choose-here.ts` makes the same one in the page; it goes once the live engine
 says `choose` in `GetMeta`'s features, and with it `outsideOf()`, `pickLessOutside()` and `shelter.js`.
@@ -78,7 +79,7 @@ says `choose` in `GetMeta`'s features, and with it `outsideOf()`, `pickLessOutsi
   planned more often, and with none the engine offered changes with "0 s to spare"). The timetable's own minimum change times are not used for this; the sheet says how much time a change leaves.
 - **As many rides as it takes.** A journey may have up to fifteen rides: from a village to a mountain valley, two
   town buses, three trains and three valley buses are no exception. Of the journeys offered, the one shown first is
-  the one that arrives first, where one change less is worth three minutes (`pick()` in `src/engine-journey.ts`).
+  the one that arrives first, where one change less is worth three minutes (`quickest()` in `choose.rs`).
   For a search that arrives by a time it is the latest that still arrives in time, below the earlier ones: a new
   list scrolls it into sight, the sheet raised to full height where it is further down than the sheet shows
   (`showChosen()` in `src/app/sheet-content.ts`).
@@ -366,8 +367,8 @@ later: `tools/test_app_journey.mts`).
 
 A journey's live times never go back: the engine drops live times that cannot be true (a vehicle logged onto the
 wrong run, a frozen clock) and keeps every trip's times running forward
-([what it leaves out](../kante/docs/LIVE-API.md#what-is-not-taken-from-the-feeds)), and the app does not offer a
-journey whose times would go back all the same (`runsForward()` in `src/engine-journey.ts`).
+([what it leaves out](../kante/docs/LIVE-API.md#what-is-not-taken-from-the-feeds)), and offers no
+journey whose times would go back all the same (`runs_forward()` in `kante/engine/crates/server/src/plan.rs`).
 
 `src/live.ts` (`KANTE_LIVE`) holds the pure helpers this uses, and that the live vehicles on the map
 (`live-vehicles.ts`, `StreamVehicles` or `Vehicles`) use: positions moved on in time, km along the drawn ride,

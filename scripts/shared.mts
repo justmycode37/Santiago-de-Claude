@@ -34,20 +34,27 @@ const COPIES: Copy[] = [
   { from: 'platforms.js', to: [PLATFORMS], make: () => fs.writeFileSync(at(PLATFORMS), node('scripts/build.mts', '--pack-platforms')) },
   { from: 'shell.css', to: [PALETTE], make: () => fs.writeFileSync(at(PALETTE), withColours(read(PALETTE), read('shell.css'))) },
 ];
-/** What a file says, however it was zipped and whatever its line ends. */
-const said = (b: Buffer | null) => (!b ? null : b[0] === 0x1f && b[1] === 0x8b ? zlib.gunzipSync(b) : Buffer.from(b.toString('latin1').replaceAll('\r\n', '\n'), 'latin1'));
+/** What a file says, whatever its line ends; the platforms, however they were zipped. */
+const said = (f: string, b: Buffer) => (f === PLATFORMS ? zlib.gunzipSync(b) : f.endsWith('.bin') ? b : Buffer.from(b.toString('latin1').replaceAll('\r\n', '\n'), 'latin1'));
+const isSame = (f: string, a: Buffer, b: Buffer) => { try { return said(f, a).equals(said(f, b)); } catch { return false; } };
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const check = process.argv.includes('--check');
   let old = 0;
   for (const { from, to, make } of COPIES) {
     const were = to.map((f) => (fs.existsSync(at(f)) ? fs.readFileSync(at(f)) : null));
-    make();
-    to.forEach((f, i) => {
-      const was = were[i], same = !!was && said(was)!.equals(said(fs.readFileSync(at(f)))!);
-      if (was && (same || check)) fs.writeFileSync(at(f), was); // (the same content zipped by another version of zlib is no change)
-      if (!same) (old++, console.log(check ? `${f} is not what ${from} makes` : `${f} ← ${from}`));
-    });
+    const back = (f: string, was: Buffer | null) => (was ? fs.writeFileSync(at(f), was) : fs.rmSync(at(f), { force: true }));
+    let isMade = false;
+    try {
+      make();
+      isMade = true;
+    } finally { // (failed half way: as it was)
+      to.forEach((f, i) => {
+        const was = were[i]!, same = isMade && !!was && isSame(f, was, fs.readFileSync(at(f)));
+        if (!isMade || same || check) back(f, was); // (the same content zipped by another version of zlib is no change)
+        if (isMade && !same) (old++, console.log(check ? `${f} is not what ${from} makes` : `${f} ← ${from}`));
+      });
+    }
   }
   console.log(old ? (check ? 'Run "npm run shared" and commit what it changes.' : `${old} written`) : 'All copies of the shared data are up to date.');
   process.exit(check && old ? 1 : 0);

@@ -286,6 +286,50 @@ await testAsync("the engine's own choice: its list, best and wanted journey as t
   }
 });
 
+await testAsync('a list goes on from one engine to the other, late trains and all, and a journey found otherwise stays on its pages', async () => {
+  const T = 1796025600, was = prefs;
+  const j = (trip: string, dep: number, late = 0) => journey(
+    [ride(line('IC1', 'IC'), 'X', call('A', 1, undefined, T + dep), call('B', 2, T + dep + 600 + late), { tripId: trip, serviceDate: '2026-11-30' })], [], `${trip}-${late}`);
+  // (the hash of "a|2026-11-30|1|2", as the engine writes it: choose.rs)
+  const A = '708126cbe30f4e74', offer = (trip: string, dep: number, rides: string, late = 0) => ({ id: `${trip}-${late}`, rides, dep: T + dep, arr: T + dep + 600 + late });
+  const asks: PlanRequest[] = [], pages: Record<string, MessageInitShape<typeof PB.PlanResponseSchema>> = {};
+  planHandler = async (req) => (asks.push(req), create(PB.PlanResponseSchema, pages[req.options?.maxWalkMin === 8 ? 'closer' : req.page || '']));
+  const plan = (want?: unknown) => KanteJourney.plans([7.44, 46.95], { lngLat: [7.45, 46.96] }, null, want);
+  try {
+    prefs = { ...prefs, lessOutside: false };
+    // from an engine that chooses to one that does not (the page is chosen from here), and back
+    pages[''] = { journeys: [j('a', 100)], later: 'l:1', choice: { offers: [offer('a', 100, A)], best: 'a-0' } };
+    pages['l:1'] = { journeys: [j('a', 100, 300), j('b', 900)] };
+    const o = (await plan())!;
+    await KanteJourney.more(o, 'later');
+    deepEq([idsOf(o.list), o.best.id], [['a-300', 'b-0'], 'a-300']);
+    pages[''] = { journeys: [j('a', 100)], later: 'l:1' };
+    await KanteJourney.more((await plan())!, 'later');
+    eq(asks.at(-1)!.choose!.shown!.offers[0].rides, A);
+
+    // it was said to choose, and does not any more: the second search is still made, as a plain one
+    prefs = { ...prefs, lessOutside: true };
+    engineFeatures = new Set(['choose']);
+    pages.closer = { journeys: [j('c', 400)] };
+    asks.length = 0;
+    deepEq([idsOf((await plan())!.list), asks.map((x) => !!x.choose)], [['a-0', 'c-0'], [true, false]]);
+
+    // the journey of a link, found as its sender walks, among the reader's own: the pages know of it
+    prefs = { ...prefs, lessOutside: false };
+    pages[''] = { journeys: [j('a', 100)], later: 'l:1', choice: { offers: [offer('a', 100, A)], best: 'a-0' } };
+    const own = (await plan({ rides: 'z|2026-11-30|1|2' }))!;
+    pages[''] = { journeys: [j('z', 200)], choice: { offers: [offer('z', 200, 'zz')], best: 'z-0', wanted: 'z-0' } };
+    const both = KanteJourney.joined(own, (await plan({ rides: 'z|2026-11-30|1|2', options: { maxWalkMin: 30 } }))!);
+    pages['l:1'] = { journeys: [j('b', 900)] };
+    await KanteJourney.more(both, 'later');
+    const { shown } = asks.at(-1)!.choose!;
+    deepEq([idsOf(both.list), both.best.id, both.shared?.id], [['a-0', 'z-0', 'b-0'], 'z-0', 'z-0']);
+    deepEq([shown!.offers.map((x) => x.id), shown!.best, shown!.wanted], [['a-0', 'z-0'], 'z-0', 'z-0']);
+  } finally {
+    [prefs, engineFeatures] = [was, new Set()];
+  }
+});
+
 await testAsync('KANTE_BOARD.recent() cache, expiry, departures-top-up & cancelled departures', async () => {
   const st = { name: 'Here', edges: [{ key: 'A', ll: [7.44, 46.95] as LngLat }, { key: 'B', ll: [7.4404, 46.95] as LngLat }] };
   const now = Math.floor(Date.now() / 1000), quays = st.edges.map((e) => ({ id: 'q' + e.key, label: e.key, precision: QuayPrecision.EDGE, pos: coord(e.ll) }));

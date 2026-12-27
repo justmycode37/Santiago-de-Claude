@@ -62,7 +62,7 @@ stop counts as open; `outside()` keeps each journey's answer only until it comes
 worked out again with it then. Built in two steps:
 
 ```bash
-cd kante/engine && cargo run --release -p kante-link --bin shelter -- <engine data dir> > shelter.csv
+(cd kante/engine && cargo run --release -p kante-link --bin shelter -- <engine data dir>) > shelter.csv
 python3 tools/build_platforms.py --shelter shelter.csv && npm run shared
 ```
 

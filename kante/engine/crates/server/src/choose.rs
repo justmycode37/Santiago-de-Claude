@@ -13,6 +13,9 @@ const CLOSER_MARGIN_S: i32 = 120;
 /// A change is worth arriving this much later.
 const CHANGE_S: i64 = 180;
 
+/// So many journeys may be on the list already (each is compared with each): dozens of pages.
+const MOST_SHOWN: usize = 1000;
+
 /// A journey found, with what is asked about it.
 struct Found { journey: pb::Journey, offer: pb::Offer, rides: String, missed: bool, outside: Outside }
 
@@ -32,9 +35,8 @@ impl Found {
         let long_walk = journey.alerts.iter().any(|a| {
             a.kind() == pb::AlertKind::LongWalk && a.leg.and_then(|l| journey.legs.get(l as usize)).is_some_and(|l| matches!(l.kind, Some(pb::leg::Kind::Walk(_))))
         });
-        let hash = rides_key.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3));
         let offer = pb::Offer {
-            id: journey.id.clone(), rides: if rides_key.is_empty() { String::new() } else { format!("{hash:x}") },
+            id: journey.id.clone(), rides: rides_hash(&rides_key),
             dep: journey.dep, arr: journey.arr, transfers: journey.transfers,
             cancelled: rides(&journey).any(|r| r.cancelled), long_walk, outside_ms: outside.cost_ms(),
         };
@@ -43,6 +45,11 @@ impl Found {
     fn is_sound(&self) -> bool { !self.offer.cancelled && !self.missed }
 }
 
+/// The rides, short, for `Offer` (`ridesHash()` in src/choose-here.ts writes the same).
+fn rides_hash(rides: &str) -> String {
+    if rides.is_empty() { return String::new(); }
+    format!("{:x}", rides.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3)))
+}
 /// The hash a link has in place of the rides (`ridesKey()` in src/shared-journey.ts).
 fn link_hash(rides: &str) -> String {
     if rides.is_empty() { return String::new(); }
@@ -112,6 +119,12 @@ fn list(all: Vec<pb::Offer>, keep: &[Option<&str>], less_outside: bool) -> Vec<p
     shown
 }
 
+/// What cannot be chosen from, in words.
+pub fn refused(req: &pb::PlanRequest) -> Option<String> {
+    let n = req.choose.as_ref()?.shown.as_ref()?.offers.len();
+    (n > MOST_SHOWN).then(|| format!("{n} journeys shown already, at most {MOST_SHOWN}"))
+}
+
 /// The second search for less time outside: closer to the door, with time to change. None: only the first one is asked for.
 pub fn closer(req: &pb::PlanRequest) -> Option<pb::PlanRequest> {
     let first_page = req.page.is_none() && matches!(req.start, Some(pb::plan_request::Start::From(_)));
@@ -121,7 +134,7 @@ pub fn closer(req: &pb::PlanRequest) -> Option<pb::PlanRequest> {
         max_walk_min: Some(own.max_walk_min.min(CLOSER_WALK_MIN)), transfer_margin_s: Some(own.transfer_margin_s.saturating_add(CLOSER_MARGIN_S)),
         ..req.options.clone().unwrap_or_default()
     };
-    Some(pb::PlanRequest { options: Some(options), ..req.clone() })
+    Some(pb::PlanRequest { options: Some(options), choose: None, ..req.clone() })
 }
 
 /// `res` as the list to show, with what the second search found besides.
@@ -328,6 +341,7 @@ mod tests {
         assert_eq!(get(String::new(), None), found("x", "walk"));
         assert_eq!(get(key("z"), None), ("x".into(), "x".into(), String::new()));
         assert_eq!(link_hash("85:11:1|2026-12-01|3|7 abc|2026-12-01|0|4"), "1549ulj");
+        assert_eq!(rides_hash("a|2026-11-30|1|2"), "708126cbe30f4e74"); // (as in tools/test_engine_journeys.mts)
         assert_eq!((link_hash(""), same_rides("", "")), (String::new(), true));
     }
 
@@ -348,6 +362,9 @@ mod tests {
         let wanted = Some(pb::Wanted { rides: format!("w|{BY_DAY}|1|9"), core: None });
         let (list, best, found, _) = answer(&page(pb::Choose { shown: shown(&first), wanted, ..Default::default() }), vec![j("w", 50, 1200, None)], None);
         assert_eq!((list, best.as_str(), found.as_str()), (vec!["w".into(), "a".into(), "b".into()], "w", "w"));
+        // Each is compared with each: not with any number of them.
+        let many = |n| page(pb::Choose { shown: Some(pb::Choice { offers: vec![pb::Offer::default(); n], ..Default::default() }), ..Default::default() });
+        assert_eq!((refused(&many(MOST_SHOWN)), refused(&many(MOST_SHOWN + 1)).is_some(), refused(&pb::PlanRequest::default())), (None, true, None));
         // The walk stays the best.
         let walks = pb::Choice { best: Some("walk".into()), ..first };
         assert_eq!(answer(&page(pb::Choose { shown: Some(walks), ..Default::default() }), vec![], None).1, "walk");

@@ -605,15 +605,16 @@ impl Engine for Service {
         } else if page.is_none() {
             in_timetable(&self.app.tt, time.unwrap_or_else(Moment::now))?;
         }
+        if let Some(why) = crate::choose::refused(&req) { return Err(Status::invalid_argument(why)); }
         let a = self.app.clone();
         let (b, second, asked) = (self.app.clone(), crate::choose::closer(&req), req.choose.is_some().then(|| req.clone()));
         // (if it fails, the list is only shorter)
         let besides = async {
-            let Some(second) = second else { return Vec::new() };
-            heavy_res(&self.app.plan_slots, move || b.plan(&second, time, None)).await.map(|r| r.into_inner().journeys).unwrap_or_default()
+            let Some(second) = second else { return Ok(Vec::new()) };
+            Ok(heavy_res(&self.app.plan_slots, move || b.plan(&second, time, None)).await.map(|r| r.into_inner().journeys).unwrap_or_default())
         };
-        let (res, besides) = tokio::join!(heavy_res(&self.app.plan_slots, move || a.plan(&req, time, page)), besides);
-        let res = res?.into_inner();
+        let (res, besides) = tokio::try_join!(heavy_res(&self.app.plan_slots, move || a.plan(&req, time, page)), besides)?;
+        let res = res.into_inner();
         Ok(Response::new(match asked { Some(req) => crate::choose::choose(&req, res, besides), None => res }))
     }
 
