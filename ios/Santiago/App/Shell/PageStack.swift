@@ -77,6 +77,12 @@ extension View {
             .overlayPreferenceValue(HasOwnFoot.self, alignment: .bottom) { if !$0 { PageFoot(strip: strip, hasPhotos: hasPhotos) } }
     }
 
+    /// While the search is open: behind its field, which stands on the keyboard, and between the two.
+    func blurredField(strip: CGFloat) -> some View {
+        scrollEdgeEffectHidden(true, for: .bottom)
+            .overlay(alignment: .bottom) { EdgeBlur(edge: .bottom, span: EdgeReach.field(gap: ShellSize.field, strip: strip)).offset(y: EdgeReach.under) }
+    }
+
     /// The bar with buttons at the foot of an opened screen. On a page one blur goes from behind it down to the edge of the screen, between what scrolls and the
     /// buttons; in the sheet over the map it is the system's soft edge.
     func footBar(hasPhotos: Bool = false, @ViewBuilder _ bar: () -> some View) -> some View { modifier(FootBarRoom(hasPhotos: hasPhotos, bar: bar())) }
@@ -95,10 +101,16 @@ private struct FootBarRoom<Bar: View>: ViewModifier {
     @State private var height: CGFloat = 0
 
     func body(content: Content) -> some View {
-        content
-            .overlay(alignment: .bottom) { if page != .map { PageFoot(strip: tracking.isTracking ? app.stripHeight : nil, bar: height, hasPhotos: hasPhotos) } }
-            .safeAreaBar(edge: .bottom, spacing: 0) { VStack(spacing: 0) { bar }.onGeometryChange(for: CGFloat.self) { $0.size.height.rounded() } action: { height = $0 } }
-            .preference(key: HasOwnFoot.self, value: page != .map)
+        if page == .map {
+            content.safeAreaBar(edge: .bottom, spacing: 0) { bar }
+        } else {
+            // (over the bar's room and under the bar: what lies under a `safeAreaBar` is not blurred, only paler)
+            content
+                .safeAreaBar(edge: .bottom, spacing: 0) { BarRoom(height: height) }
+                .overlay(alignment: .bottom) { PageFoot(strip: tracking.isTracking ? app.stripHeight : nil, bar: height, hasPhotos: hasPhotos) }
+                .overlay(alignment: .bottom) { VStack(spacing: 0) { bar }.onGeometryChange(for: CGFloat.self) { $0.size.height.rounded() } action: { height = $0 } }
+                .preference(key: HasOwnFoot.self, value: true)
+        }
     }
 }
 

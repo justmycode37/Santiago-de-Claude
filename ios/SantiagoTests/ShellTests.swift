@@ -149,6 +149,16 @@ struct EdgeReachTests {
         #expect(EdgeReach.overPhotos < 0.6) // (a blur, no fade to white or black)
     }
 
+    /// While the search is open no row is read between its field and the keyboard, nor under the keyboard's round corners, and none is soft over the field.
+    @Test func isFullBelowTheField() {
+        for strip in [54, 72, 96] as [CGFloat] {
+            let field = EdgeReach.field(gap: 10, strip: strip)
+            #expect(field.end == EdgeReach.under + 10 + strip) // the field's upper edge
+            for y in stride(from: 0, through: EdgeReach.under + 10, by: 5) { #expect(field.share(at: y) == 1) }
+        }
+        #expect(EdgeReach.under >= 34) // (without a keyboard: down to the edge of the screen)
+    }
+
     @Test func comesInSoftly() {
         let s = EdgeReach.Span(end: 118, full: 30)
         #expect(s.share(at: 118) == 0 && s.share(at: 30) == 1 && s.share(at: 0) == 1)

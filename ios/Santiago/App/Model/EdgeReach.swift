@@ -69,6 +69,10 @@ nonisolated enum EdgeReach {
         if bar > 0, case let under = tabs + gap + (strip.map { $0 + gap } ?? 0) { return Span(end: under + bar, full: under + max(0, bar - 64)) }
         return strip.map { Span(end: tabs + gap + $0, full: tabs + gap) } ?? Span(end: tabs + 22, full: tabs - 22)
     }
+    /// Under the rows of the search: it comes in behind the field, and is full from there down.
+    static func field(gap: CGFloat, strip: CGFloat) -> Span { Span(end: under + gap + strip, full: under + gap) }
+    /// So far it goes on under the keyboard, whose corners are round, and without one to the edge of the screen.
+    static let under: CGFloat = 40
     /// - Parameters:
     ///   - tabs: up to the top of the tabs
     ///   - strip: how high the strip over them is
