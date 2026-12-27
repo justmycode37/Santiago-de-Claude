@@ -108,7 +108,7 @@ struct FootBar<Others: View>: View {
             layout {
                 if let title {
                     Button(action: action) {
-                        Text(title).fontWeight(.semibold).multilineTextAlignment(.center).lineLimit(size.isAccessibilitySize ? 3 : size >= .xxxLarge ? 2 : 1).minimumScaleFactor(0.6).frame(maxWidth: .infinity)
+                        Text(title).fontWeight(.semibold).multilineTextAlignment(.center).lineLimit(size.isAccessibilitySize ? 4 : size >= .xxxLarge ? 2 : 1).minimumScaleFactor(0.6).frame(maxWidth: .infinity)
                     }
                     .mainButton()
                     .disabled(isBusy)
