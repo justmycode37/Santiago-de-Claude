@@ -406,14 +406,14 @@ struct TunnelTests {
     }
 
     /// The land before a front may lie lower than its floor: one saw the sky below that, in a thin line along the foot of the opening. From wherever one looks at the foot, there is something.
-    @Test(arguments: 0..<7, [0.1, 0.5, 1.2]) func nothingIsOpenBelowTheFloor(which: Int, lower: Double) throws {
+    @Test(arguments: 0..<7, [0.1, 0.5, 1.2, 1.55]) func nothingIsOpenBelowTheFloor(which: Int, lower: Double) throws {
         let index = try #require(Self.whole), file = index.file, all = file.fronts.map { Self.number(which, file, $0) }
         let n = all.indices.min { all[$0] < all[$1] }!, f = file.fronts[n], b = try built(index, n, lower: lower), whole = b.land + b.front
         for h in file.holes[f.holes] {
             let m = try #require(TunnelMouth(file, f, h)), z = m.line[0].z
             var open = 0, asked = 0
             // (the camera looks down by 11° at least; and from the side, too)
-            for t in stride(from: -0.98, through: 0.98, by: 0.07) { for down in [0.2, 0.35, 0.6, 1.0] { for below in [-0.05, 0.02, 0.1, 0.25, 0.45, 0.8, 1.15] where below < lower + 0.06 { for side in [-1.0, -0.5, 0, 0.5, 1] {
+            for t in stride(from: -0.98, through: 0.98, by: 0.07) { for down in [0.2, 0.35, 0.6, 1.0] { for below in [-0.05, 0.02, 0.1, 0.25, 0.45, 0.8, 1.15, 1.4, 1.52] where below < lower + 0.06 { for side in [-1.0, -0.5, 0, 0.5, 1] {
                 let foot = SIMD3(m.middle + t * m.half, 0, z - below), way = SIMD3(side, 1, -down * (1 + side * side).squareRoot())
                 asked += 1
                 if hit(foot - way * 12, foot + way * 12, whole) == nil { open += 1 }
