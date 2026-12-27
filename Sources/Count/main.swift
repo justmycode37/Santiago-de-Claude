@@ -19,10 +19,12 @@ func spots(_ n: Int) -> [Spot] {
         var t = 0.25
         while t < long - 1 { let p = a + d * t; out.append(Spot(kind: 1, front: n, along: t, near: square(p + side * 0.15), far: square(p + side * 2))); t += 0.5 }
     }
+    // (kind 2: beyond the walls beside the way, in the slope)
+    let held = file.wings[f.wings].map { simd_dot(SIMD2($0.from.x, $0.from.y), f.right) }, left = held.filter { $0 < m.middle }.max() ?? -99, right = held.filter { $0 > m.middle }.min() ?? 99
     if !mouths.contains(where: \.isFree) {
         var t = -f.left + 0.25
         while t < f.rightEnd {
-            if !mouths.contains(where: { abs(t - $0.middle) < $0.half + 0.3 }) { let p = f.right * t; out.append(Spot(kind: 0, front: n, along: t, near: square(p - f.inward * 0.15), far: square(p - f.inward * 2))) }
+            if !mouths.contains(where: { abs(t - $0.middle) < $0.half + 0.3 }) { let p = f.right * t; out.append(Spot(kind: t < left || t > right ? 2 : 0, front: n, along: t, near: square(p - f.inward * 0.15), far: square(p - f.inward * 2))) }
             t += 0.5
         }
     }
@@ -49,7 +51,7 @@ func tile(_ k: TileKey) -> Tile? {
     corners.plain += p.corners; corners.set += s.corners
     let t = Tile(plain: p, set: s); tiles[k] = t; return t
 }
-var lines = "", rise = [[Double]](repeating: [], count: 4), missing = 0, border = (places: 0, worse: 0, most: 0.0), seen = Set<TileKey>()
+var lines = "", rise = [[Double]](repeating: [], count: 6), missing = 0, border = (places: 0, worse: 0, most: 0.0), seen = Set<TileKey>()
 for a in all {
     for s in a.spots {
         guard let n = tile(key(s.near)), let f = tile(key(s.far)), let p = n.plain.spot(mercator: s.near.x, s.near.y), let q = f.plain.spot(mercator: s.far.x, s.far.y), let r = n.set.spot(mercator: s.near.x, s.near.y), let t = f.set.spot(mercator: s.far.x, s.far.y) else { missing += 1; continue }

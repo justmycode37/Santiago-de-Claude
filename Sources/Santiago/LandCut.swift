@@ -400,12 +400,12 @@ private nonisolated struct Cutter {
         // (first all are asked for, then all are changed: none is asked for where another has been)
         let new: [(i: Int, height: Double, lean: SIMD2<Double>)] = some.compactMap { i in
             let p = corners[i].at, more = LandCut.far - simd_dot(p - a, out), share = foot.fades > 0 ? max(0, min(1, (long - simd_dot(p - a, way)) / foot.fades)) : 1
-            let isX = p.x < Self.line || p.x > size.x - Self.line, isY = p.y < Self.line || p.y > size.y - Self.line
+            let edge = edges(p)
             var q = p + out * more
-            if isX || isY {
+            if edge != 0 {
                 // (a tile's corner is one of four, and stays)
-                let axis = isX ? 1 : 0
-                guard isX != isY, abs(out[axis]) > 0.35 else { return nil }
+                let axis = edge < 4 ? 1 : 0
+                guard edge < 4 || edge & 3 == 0, abs(out[axis]) > 0.35 else { return nil }
                 q = p
                 q[axis] = max(0, min(size[axis], p[axis] + more / out[axis]))
             } else if let to = Self.within(p, q, size)?.1 { q = to }
@@ -570,13 +570,16 @@ private nonisolated struct Cutter {
     /// A new point of the mesh; or the one that is there already.
     private mutating func insert(_ p: SIMD2<Double>) -> Int32? {
         var next = (i: Int32(-1), away: Self.same * Self.same), best = -Double.infinity, inside = -1, share = (0.0, 0.0, 0.0)
+        // (on the tile's edge only what is on that, too, is the same point: the tile beside it has nothing of what lies further in, and both need a point there)
+        let edge = edges(p)
+        func isSame(_ i: Int32) -> Bool { edge == 0 || edges(corners[Int(i)].at) & edge == edge }
         look(p - 0.1, p + 0.1)
         for n in near {
             let t = pieces[Int(n)], a = corners[Int(t.a)].at - p, b = corners[Int(t.b)].at - p, c = corners[Int(t.c)].at - p
             let (da, db, dc) = (a.x * a.x + a.y * a.y, b.x * b.x + b.y * b.y, c.x * c.x + c.y * c.y)
-            if da < next.away { next = (t.a, da) }
-            if db < next.away { next = (t.b, db) }
-            if dc < next.away { next = (t.c, dc) }
+            if da < next.away, isSame(t.a) { next = (t.a, da) }
+            if db < next.away, isSame(t.b) { next = (t.b, db) }
+            if dc < next.away, isSame(t.c) { next = (t.c, dc) }
             let area = Self.cross(b - a, c - a)
             guard abs(area) > 1e-9 else { continue }
             let v = Self.cross(c, a) / area, w = Self.cross(a, b) / area, u = 1 - v - w, least = min(u, v, w)
@@ -588,7 +591,7 @@ private nonisolated struct Cutter {
         // On an edge: that is split, for both triangles on it.
         for k in 0..<3 {
             let (s, i, j) = k == 0 ? (share.0, t.b, t.c) : k == 1 ? (share.1, t.c, t.a) : (share.2, t.a, t.b), from = corners[Int(i)].at, d = corners[Int(j)].at - from
-            guard s * area / simd_length(d) < Self.line else { continue }
+            guard s * area / simd_length(d) < Self.line, edge == 0 || edges(corners[Int(i)].at) & edges(corners[Int(j)].at) & edge != 0 else { continue }
             let m = between(i, j, max(0, min(1, simd_dot(p - from, d) / simd_length_squared(d))))
             for n in near {
                 let o = pieces[Int(n)]
@@ -606,6 +609,11 @@ private nonisolated struct Cutter {
     }
 
     /// Makes a line between two points an edge of the mesh: whatever it crosses gets a point there.
+    /// Which of the tile's four edges a place is on.
+    private func edges(_ p: SIMD2<Double>) -> Int {
+        let far = square * Double(Self.net) - Self.line
+        return (p.x < Self.line ? 1 : 0) | (p.x > far.x ? 2 : 0) | (p.y < Self.line ? 4 : 0) | (p.y > far.y ? 8 : 0)
+    }
     private mutating func draw(_ a: Int32, _ b: Int32) {
         guard a != b else { return }
         let from = corners[Int(a)].at, way = corners[Int(b)].at - from, long = simd_length(way), d = way / long
