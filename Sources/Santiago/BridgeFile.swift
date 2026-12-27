@@ -360,12 +360,9 @@ nonisolated struct BridgeIndex: Sendable {
     }
     /// The few of which that is so, by piece; and by the squares of `Near` they reach into.
     private(set) var led: [Int: Led] = [:]
-    /// The short pieces at the end of a bridge, and those before them.
-    private(set) var chains: [Int: BridgeChain] = [:]
     private var ledNear: [SIMD2<Int32>: [Int]] = [:]
 
-    /// - Parameter modelled: what a landmark's model stands for, or may (`BuildingMesh.key` of the ids)
-    init(_ file: BridgeFile, modelled: Set<UInt64> = []) {
+    init(_ file: BridgeFile) {
         self.file = file
         let squares = file.bodies.map { Self.key(file.spines[($0.points.lowerBound + $0.points.upperBound) / 2], Self.level) }
         for (i, b) in file.bodies.enumerated() {
@@ -378,7 +375,7 @@ nonisolated struct BridgeIndex: Sendable {
         ids.reserveCapacity(file.pieces.count)
         for (i, p) in file.pieces.enumerated() {
             // (with what it lies on: they come and go together)
-            let square = p.body.map { squares[$0] } ?? self.square(i)
+            let square = p.body.map { squares[$0] } ?? Self.key(file.points[(p.points.lowerBound + p.points.upperBound) / 2], Self.level)
             var corner = BridgeFile.Point(repeating: .max), other = BridgeFile.Point(repeating: .min)
             for j in p.points { corner = simd_min(corner, file.points[j]); other = simd_max(other, file.points[j]) }
             cells[square, default: Cell()].add(piece: i, corner, other, Double(p.width) / 2 + 1)
@@ -394,8 +391,6 @@ nonisolated struct BridgeIndex: Sendable {
         }
         near = Near(low, high)
         ids.sort { $0.id < $1.id }
-        chains = BridgeChain.all(self)
-        unchain(modelled)
         led = BridgeJoints.led(self)
         for i in led.keys.sorted() {
             var a = SIMD2<Int32>(repeating: .max), b = SIMD2<Int32>(repeating: .min), wide: Int32 = 0
@@ -410,21 +405,6 @@ nonisolated struct BridgeIndex: Sendable {
             for y in from.y...to.y { for x in from.x...to.x { ledNear[SIMD2(x, y), default: []].append(i) } }
         }
     }
-    /// A landmark's model stays as high as it is, so what is beside it comes to the land alone: these are in none of the `chains`, for whoever draws and whoever drives there alike.
-    /// - Returns: the squares drawn otherwise from now on, and of which of these: a chain may lie in two of them
-    @discardableResult mutating func unchain(_ keys: Set<UInt64>) -> [TileKey: Set<UInt32>] {
-        let ids = Set(keys.map { UInt32(truncatingIfNeeded: $0 >> 16) })
-        var out: [TileKey: Set<UInt32>] = [:]
-        for (k, c) in ids.isEmpty ? [:] : chains {
-            let both = [c.last, c.before], of = ids.intersection(both.map { file.pieces[$0].id })
-            guard !of.isEmpty else { continue }
-            chains[k] = nil
-            for i in both { out[square(i), default: []].formUnion(of) }
-        }
-        return out
-    }
-    /// The square a piece that lies on no body is drawn in.
-    private func square(_ i: Int) -> TileKey { let r = file.pieces[i].points; return Self.key(file.points[(r.lowerBound + r.upperBound) / 2], Self.level) }
     /// So many metres and as far as anything beside an edge is still asked for, in these units: 1 to the north is 2.8 cm, to the east 1.9.
     private static func room(_ half: Double) -> SIMD2<Int32> { SIMD2(Int32((half + beside.rails) / 0.019), Int32((half + beside.rails) / 0.0278)) }
 
@@ -447,9 +427,8 @@ nonisolated struct BridgeIndex: Sendable {
     }
 
     /// A place on a piece: which, metres above the sea, metres beside its middle, metres to its nearer end that meets the land (infinite: neither does), and how well it runs in the direction asked for (0…1).
-    /// `last`: the piece that comes to the land there with its end `end`: this one, or a short one that goes on from it (`BridgeChain`); `length`: metres long is a deck with as much room for that.
     /// `right`: metres its middle lies to the right of where it goes. `sides`: of a slip road as it is drawn, metres it reaches to the left and to the right from there; `isLane`: there it is not the survey's.
-    struct Spot: Sendable { var piece: Int, height: Double, beside: Double, toLand: Double, along: Double, last: Int, end: Int, length: Double, right = 0.0, sides: SIMD2<Double>? = nil, isLane = false }
+    struct Spot: Sendable { var piece: Int, height: Double, beside: Double, toLand: Double, along: Double, end: Int, length: Double, right = 0.0, sides: SIMD2<Double>? = nil, isLane = false }
     /// Where a line comes nearest to a place: how near, its height there, metres along it, how well and how far to the right it runs, and between which two of its points; and how long it is.
     private struct Nearest { var away = Double.infinity, height = 0.0, here = 0.0, along = 1.0, right = 0.0, isBack = false, from = 0, part = 0.0, length = 0.0 }
     /// - Parameter m: metres of one of the points' units
@@ -485,31 +464,18 @@ nonisolated struct BridgeIndex: Sendable {
             guard at.x >= low[i].x, at.y >= low[i].y, at.x <= high[i].x, at.y <= high[i].y, !asDrawn || led[i] == nil else { continue }
             let piece = file.pieces[i], n = Self.nearest(file.points, piece.points, q, m, toward, far)
             guard n.away <= Double(piece.width) / 2 + room else { continue }
-            let to = toLand(i, n.here, n.length - n.here, n.length)
-            body(Spot(piece: i, height: n.height, beside: n.away, toLand: to.far, along: n.along, last: to.last, end: to.end, length: to.length, right: n.right))
+            let first = piece.goesOn.first ? .infinity : n.here, last = piece.goesOn.last ? .infinity : n.length - n.here
+            body(Spot(piece: i, height: n.height, beside: n.away, toLand: min(first, last), along: n.along, end: first <= last ? 0 : 1, length: n.length, right: n.right))
         }
         for i in lanes {
             guard let l = led[i], at.x >= l.low.x, at.y >= l.low.y, at.x <= l.high.x, at.y <= l.high.y else { continue }
             let piece = file.pieces[i], n = Self.nearest(l.points, l.points.indices, q, m, toward, far)
             let a = SIMD2<Double>(l.sides[n.from]), s = (a + (SIMD2<Double>(l.sides[min(n.from + 1, l.sides.count - 1)]) - a) * n.part) / 100
             guard n.away <= max(s.x, s.y) + room else { continue }
-            let to = toLand(i, n.here, n.length - n.here, l.length)
-            body(Spot(piece: i, height: n.height, beside: n.away, toLand: to.far, along: n.along, last: to.last, end: to.end, length: to.length, right: n.right,
+            let first = piece.goesOn.first ? .infinity : n.here, last = piece.goesOn.last ? .infinity : n.length - n.here
+            body(Spot(piece: i, height: n.height, beside: n.away, toLand: min(first, last), along: n.along, end: first <= last ? 0 : 1, length: l.length, right: n.right,
                       sides: n.isBack ? SIMD2(s.y, s.x) : s, isLane: n.here < l.lanes.x || n.length - n.here < l.lanes.y))
         }
-    }
-
-    /// Metres to the nearer end at which a piece, or the short one that goes on from it, comes to the land, and which end that is.
-    /// - Parameters: metres from its first end and to its last one, and how long it is
-    private func toLand(_ i: Int, _ here: Double, _ beyond: Double, _ length: Double) -> (far: Double, last: Int, end: Int, length: Double) {
-        let p = file.pieces[i]
-        func to(_ e: Int, _ s: Double, isOn: Bool) -> (far: Double, last: Int, end: Int, length: Double) {
-            guard let c = chains[i * 2 + e] else { return (isOn ? .infinity : s, i, e, length) }
-            return (c.far + s, c.last, c.end, c.length)
-        }
-        // (the one in whose half it is; a damaged file may have a deck of no length)
-        let a = to(0, here, isOn: p.goesOn.first), b = to(1, beyond, isOn: p.goesOn.last)
-        return a.far * max(b.length, 1e-6) <= b.far * max(a.length, 1e-6) ? a : b
     }
 
     /// The slip roads that run out beside a carriageway and reach into a box as they are drawn, given by two of its corners.
@@ -535,7 +501,7 @@ nonisolated struct BridgeIndex: Sendable {
     /// Metres a deck is drawn higher (or lower) here than it was measured: near its end it comes to the land. - Parameter land: metres above the sea
     func gap(_ s: Spot, _ land: (CLLocationCoordinate2D) -> Double?) -> Double {
         guard s.toLand < BridgeMesh.farthest, !file.stays(s.piece) else { return 0 }
-        let r = file.pieces[s.last].points, end = file.points[s.end == 0 ? r.lowerBound : r.upperBound - 1]
+        let r = file.pieces[s.piece].points, end = file.points[s.end == 0 ? r.lowerBound : r.upperBound - 1]
         guard let l = land(BridgeFile.place(end)) else { return 0 }
         let z = Double(end.z) / 100
         let gap = BridgeMesh.comes(BridgeMesh.bank(z, under: l) { land(behind(s, $0)) } + 0.06 - z)
@@ -544,7 +510,7 @@ nonisolated struct BridgeIndex: Sendable {
 
     /// The place so many metres behind the end of its deck that is nearer.
     private func behind(_ s: Spot, _ metres: Double) -> CLLocationCoordinate2D {
-        let r = file.pieces[s.last].points, k = s.end == 0 ? r.lowerBound : r.upperBound - 1, end = BridgeFile.place(file.points[k])
+        let r = file.pieces[s.piece].points, k = s.end == 0 ? r.lowerBound : r.upperBound - 1, end = BridgeFile.place(file.points[k])
         guard r.count > 1 else { return end }
         let before = BridgeFile.place(file.points[s.end == 0 ? k + 1 : k - 1]), wide = cos(end.latitude * .pi / 180), d = SIMD2((end.longitude - before.longitude) * wide, end.latitude - before.latitude), l = simd_length(d)
         guard l > 0 else { return end }
