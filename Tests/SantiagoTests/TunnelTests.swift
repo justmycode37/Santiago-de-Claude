@@ -215,6 +215,43 @@ struct TunnelTests {
         }
     }
 
+    /// Each of a short tunnel's two fronts draws half of its tube, and where those meet their floors, their ceilings and their middles are one: each half was as high as the land before its own mouth, and one looked out through the slit between them.
+    @Test func theHalvesOfAShortTunnelMeet() throws {
+        let f = try #require(Self.whole).file
+        struct End { var front: Int, place: CLLocationCoordinate2D, sea: Double, high: Double, toward: SIMD2<Double>, isArch: Bool }
+        var ends: [End] = [], near: [SIMD2<Int>: [Int]] = [:]
+        // (squares of 22 by 15 m)
+        func square(_ p: CLLocationCoordinate2D) -> SIMD2<Int> { SIMD2(Int(p.latitude * 5_000), Int(p.longitude * 5_000)) }
+        for (i, front) in f.fronts.enumerated() { for h in f.holes[front.holes] where h.isThrough {
+            let last = h.line.upperBound - 1, p = f.points[last], q = f.points[last - 1], place = LocalFrame(front.place).place(SIMD2(p.x, p.y))
+            near[square(place), default: []].append(ends.count)
+            ends.append(End(front: i, place: place, sea: front.sea + p.z, high: h.high - f.lower[last], toward: simd_normalize(SIMD2(p.x - q.x, p.y - q.y)), isArch: h.isArch))
+        } }
+        var alone = 0, floors = 0, ceilings = 0, aside = 0, gaps = 0, shapes = 0
+        for e in ends {
+            let own = LocalFrame(e.place), c = square(e.place)
+            let others = (-1...1).flatMap { x in (-1...1).flatMap { y in near[c &+ SIMD2(x, y)] ?? [] } }.filter { ends[$0].front != e.front }.map { (ends[$0], own.metres(ends[$0].place)) }
+            guard let (o, d) = others.min(by: { simd_length($0.1) < simd_length($1.1) }), simd_length(d) < 3 else { alone += 1; continue }
+            if abs(o.sea - e.sea) > 0.1 { floors += 1 }
+            if abs(o.sea + o.high - e.sea - e.high) > 0.1 { ceilings += 1 }
+            if abs(d.x * e.toward.y - d.y * e.toward.x) > 0.2 { aside += 1 }
+            if simd_dot(d, e.toward) > 0.1 { gaps += 1 }
+            if o.isArch != e.isArch { shapes += 1 }
+        }
+        print("tunnels: \(ends.count) halves of short tubes, \(alone) end alone; \(floors) floors, \(ceilings) ceilings and \(aside) middles are not one with the other's, \(gaps) do not reach it, \(shapes) are of another shape")
+        #expect(ends.count > 3_800 && alone < 45 && floors < 5 && ceilings < 12 && aside < 40 && gaps < 8 && shapes < 6, "\(ends.count): \(alone), \(floors), \(ceilings), \(aside), \(gaps), \(shapes)")
+    }
+
+    /// An underpass may go below a motorway or a railway at a very flat angle, up to some 60° from straight. (Those of more than 49° had no mouths.)
+    @Test func whatGoesBelowAtAFlatAngleHasItsMouths() throws {
+        let f = try #require(Self.whole).file
+        // Under the A2 (road and railway), a station's tracks and the A1; and two of a track's.
+        for (lat, lon) in [(45.88304, 8.9805), (45.84668, 8.99313), (46.36944, 8.9301), (46.36931, 8.93048), (46.54823, 6.62855), (47.22975, 8.64251), (47.05703, 8.39531), (46.80107, 7.60372)] {
+            let at = LocalFrame(CLLocationCoordinate2D(latitude: lat, longitude: lon))
+            #expect(f.fronts.contains { simd_length(at.metres($0.place)) < 2 && f.isUnderpass($0) }, "\(lat), \(lon)")
+        }
+    }
+
     /// Behind a bridge the floor is as high as its deck, which ends at the survey's height of the road, however deep the land lies below it.
     @Test func theFloorBehindABridgeIsAsHighAsTheDeck() throws {
         for (lat, lon, road) in [(47.41445, 7.09122, 445.72), (46.90355, 8.59146, 484.28), (46.22272, 7.00548, 409.79), (46.9909, 8.61064, 461.77)] {
@@ -975,7 +1012,8 @@ struct TunnelTests {
         #expect(floors.floor(at: LocalFrame(f.fronts[2].place).place(SIMD2(0, 5)), toward: SIMD2(0, 1), on: .road) == nil, "a long tunnel: its other end is not known")
         // The 624 goes under Brig's station, below two groups of tracks with some open metres between them.
         let brig = try [46.31955, 46.31964, 46.3198].map { try #require(Self.whole).floors.floor(at: CLLocationCoordinate2D(latitude: $0, longitude: 7.98647), toward: SIMD2(0, 1), on: .road) }
-        #expect(abs(try #require(brig[0]) - 672) < 0.6 && abs(try #require(brig[2]) - 672.1) < 0.6 && brig[1] == nil, "\(brig)")
+        let before = try #require(brig[0]), behind = try #require(brig[2])
+        #expect(abs(before - 672) < 0.6 && abs(behind - 672.1) < 0.6 && brig[1] == nil, "\(brig)")
     }
 
     /// A place that is nowhere, or no place on the earth, is on no floor, and nothing stops for it.
