@@ -1,3 +1,4 @@
+import { platformKey } from '../util.ts';
 import type { Journey, JourneyRide } from '../engine-journey.ts';
 import { AlertKind, AlertSeverity, QuayAccess, WalkKind, type Journey as ApiJourney, type JourneyAlert, type Leg, type RideLeg, type StopCall, type Walk } from '../kante-api.ts';
 
@@ -21,11 +22,17 @@ export const isCancelled = (j: Pick<ApiJourney, 'legs'>) => j.legs.some((l: Leg)
 export type StopTime = 'arr' | 'dep';
 export const AIMED = { arr: 'aimedArr', dep: 'aimedDep' } as const;
 export const hasForecast = (c: StopCall | null | undefined, which: StopTime) => !!c && c[which] != null && c.live && c[AIMED[which]] != null;
-type Rides = [prev: Pick<JourneyRide, 'to'>, next: Pick<JourneyRide, 'from'>];
-/** Nothing is heard of either ride of a change: its times are those the engine offered it by. */
-export const isPlannedChange = (...[prev, next]: Rides) => !hasForecast(prev.to, 'arr') && !hasForecast(next.from, 'dep');
-/** Too short by the timetable alone a change is tight, not missed: only what is heard of a ride can take it away (JourneyNotes.swift). */
-export const spareLevel = (s: number, planned: boolean): ChangeSpare['level'] => (s < 0 && !planned ? 'missed' : s < 120 ? 'tight' : 'ok');
+const isMoved = (c: StopCall) => !!c.plannedLabel && platformKey(c.plannedLabel) !== platformKey(c.quay?.label);
+/** Nothing heard has made the change worse than the engine offered it: no less time between the rides than by the timetable, both platforms the
+ *  planned ones, and by the timetable alone the time for the walk (`walkS`, the engine's) and a stay: else it was offered only as a ride was late. */
+export function isAsPlanned(prev: Pick<JourneyRide, 'to'>, next: Pick<JourneyRide, 'from'>, walkS: number, stayS = 0): boolean {
+  const { to } = prev, { from } = next;
+  if (to.arr == null || from.dep == null || isMoved(to) || isMoved(from)) return false;
+  const planned = (from.aimedDep ?? from.dep) - (to.aimedArr ?? to.arr);
+  return from.dep - to.arr >= planned && planned - stayS >= walkS;
+}
+/** With too little time a change that is as it was planned is tight, not missed: it is only our own walk that takes longer (JourneyNotes.swift). */
+export const spareLevel = (s: number, asPlanned: boolean): ChangeSpare['level'] => (s < 0 && !asPlanned ? 'missed' : s < 120 ? 'tight' : 'ok');
 export function changeSpares(conn: Pick<Journey, 'parts'>, extraMin = 0): ChangeSpare[] {
   const out: ChangeSpare[] = [];
   let prev: JourneyRide | null = null, walkS = 0;
@@ -36,7 +43,7 @@ export function changeSpares(conn: Pick<Journey, 'parts'>, extraMin = 0): Change
       continue;
     }
     const a = prev?.to?.arr, d = p.from?.dep, s = a != null && d != null ? d - a - walkS : null;
-    if (s != null) out.push({ s, level: spareLevel(s, isPlannedChange(prev!, p)), short: extraMin > 0 && s < extraMin * 60 });
+    if (s != null) out.push({ s, level: spareLevel(s, isAsPlanned(prev!, p, walkS)), short: extraMin > 0 && s < extraMin * 60 });
     [prev, walkS] = [p, 0];
   }
   return out;

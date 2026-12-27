@@ -1,5 +1,5 @@
 import { destMarker } from './search.ts';
-import { AIMED, hasForecast, isPlannedChange, kDur, kDurExact, spareLevel, type StopTime } from './journey-notes.ts';
+import { AIMED, hasForecast, isAsPlanned, kDur, kDurExact, spareLevel, type StopTime } from './journey-notes.ts';
 import { platformKey } from './platforms.ts';
 import { gpsPlace, journeyProgress, stopKms } from './tracking.ts';
 import { levelShort, platformOf, platformWord, splitPlatform } from './live-vehicles.ts';
@@ -351,9 +351,9 @@ export const arrivesLate = (steps: readonly JourneyStep[]) => Math.max(0, lateMi
 export const journeyStart = () => startOf(journey.steps, journey.conn!), journeyEnd = () => endOf(journey.steps, journey.conn!);
 export const changeRoomS = (st: JourneyChangeStep, dep = liveMs(st.next.from, 'dep'), arr = liveMs(st.prev.to, 'arr')): number | null =>
   (dep == null || arr == null ? null : Math.max(0, (dep - arr) / 1000 - viaStayAt(st) - (SETTINGS.prefs?.().extraChangeMin || 0) * 60));
-function spareFrom(s: number, est: boolean, planned = false) {
-  const level = spareLevel(s, planned), extra = SETTINGS.prefs?.().extraChangeMin || 0, short = extra > 0 && s < extra * 60;
-  const text = s < 0 && planned ? 'Tight connection' : !est ? `${kDurExact(s)} to spare` : s < 60 ? 'Less than a minute to spare' : `About ${kDur(Math.floor(s / 60) * 60)} to spare`;
+function spareFrom(s: number, est: boolean, asPlanned = false) {
+  const level = spareLevel(s, asPlanned), extra = SETTINGS.prefs?.().extraChangeMin || 0, short = extra > 0 && s < extra * 60;
+  const text = s < 0 && asPlanned ? 'Tight connection' : !est ? `${kDurExact(s)} to spare` : s < 60 ? 'Less than a minute to spare' : `About ${kDur(Math.floor(s / 60) * 60)} to spare`;
   return { s, level, extra, short, est, easy: level === 'ok' && !short && !est, text };
 }
 export function spareOf(st: JourneyChangeStep) {
@@ -361,10 +361,13 @@ export function spareOf(st: JourneyChangeStep) {
   const arr = (stayS && st.prevRide ? endAt(st.prevRide) : null) ?? liveMs(st.prev.to, 'arr')!, wait = (dep - arr) / 1000 - stayS;
   const after = !!stayS && !viaOnGettingOff(st, viasAt(st).at(-1)!.kanteId!), end = after ? endAt(st) : null;
   const there = end == null ? null : walkedTo(st, arr, Math.min(end, st.got?.at ?? Infinity));
-  const s = !st.reroute && (!after || (end === st.t1 && there === end)) ? wait - (st.walkS ?? (st.walkMin || 0) * 60)
+  const walkS = st.walkS ?? (st.walkMin || 0) * 60, byTimes = !st.reroute && (!after || (end === st.t1 && there === end));
+  const s = byTimes ? wait - walkS
     : after ? (dep - Math.max(there! + (stayS - stayBefore(st)) * 1000, end!)) / 1000
     : (dep - st.reroute!.eta - Math.max(0, arr + stayS * 1000 - nowMs())) / 1000;
-  return spareFrom(s, !!st.walkEst, isPlannedChange(st.prev, st.next));
+  // (from where the traveller is, on another way or late at the via, too little time is too little)
+  const seen = !!st.reroute || (!byTimes && !!st.got), engineS = st.engineWalks?.reduce((sum, w) => sum + w.durationS, 0) ?? walkS;
+  return spareFrom(s, !!st.walkEst, !seen && isAsPlanned(st.prev, st.next, engineS, stayS));
 }
 export const viaOnward = (steps: readonly JourneyStep[], i: number, st = steps[i], next = steps[i + 1]): JourneyRideStep | null =>
   (st?.type !== 'walk' ? null : st.via === 'from' ? st.nextRide ?? null : st.via === 'to' && next?.type === 'ride' ? next : null);

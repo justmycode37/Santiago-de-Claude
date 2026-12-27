@@ -247,7 +247,7 @@ matters, as one quiet line or one tag, and nothing is said when there is nothing
 | The engine sends | Where it is said |
 | --- | --- |
 | a ride leg's `cancelled` | the row: "Cancelled" in place of the countdown, the row faded; the ride: "Cancelled" at its top |
-| the time between two rides, less the walk | the row: the change chip turns "Tight · 1 change · 2 min" or "Missed · 1 change" (the flag first: a narrow row keeps it and drops the rest) (the same thresholds as the sheet's spare line: under 2 min, or under the *Extra change time*; under 0, and then only by what is heard of one of the two trains, see below) |
+| the time between two rides, less the walk | the row: the change chip turns "Tight · 1 change · 2 min" or "Missed · 1 change" (the flag first: a narrow row keeps it and drops the rest) (the same thresholds as the sheet's spare line: under 2 min, or under the *Extra change time*; under 0, where it is worse than planned, see below) |
 | `alerts`, `severity` warning or severe | the row: the most serious one on a line of its own, truncated. Not one the row says otherwise (cancelled, tight, missed, a long walk), not one about the walk from the start or to the destination (the destination's door would be on every row), not the first ride's changed platform (the row's platform is marked) |
 | the same, not about a walk and not said in place | the sheet: a notice at the top |
 | an alert about a walk leg | that walk (or a ladder's planned change), as a quiet line (the step-free way not known at a place, a walking time that is a guess) |
@@ -261,10 +261,18 @@ matters, as one quiet line or one tag, and nothing is said when there is nothing
 | a train with multiple destinations separated by a vertical bar that continues as one of them at the same station | The boarding instruction names the section and split station even with coach details closed. Live guidance names the section, and the stay-on-board row identifies the split. |
 | a stop call's `onRequest` | "On request" beside the stop in the ride's unfolded stops |
 
-**Tight or missed.** Too short by the timetable alone, a change is "Tight connection", never missed: the engine offered it by those times. Only what is heard of
-one of its two rides (a forecast, on time or not) can take it away. `spareLevel()` and `isPlannedChange()` in `src/app/journey-notes.ts` decide it, as in the iPhone
-app, for all that ask: the row, the step, the sheet, Now, the other journeys offered, and the trip under way with its "Not enough time to change" and "Replan"
-(`tools/test_planned_change.mts`). The walk on from a via is not a change the engine timed by two rides: too late for its ride, it is missed as before.
+**Tight or missed.** A change with too little time is "Tight connection" as long as it is the change the engine offered, and it is only our own walk (a station
+model's, some seconds longer than the engine's) that does not fit. It is missed once something has made it worse, so unless all of this holds:
+
+1. The time between the two rides is not shorter than by the timetable. Nothing heard, both on time or both as late: as planned.
+2. Both platforms are the planned ones (another sector of the same one is no change).
+3. The timetable alone leaves the engine's own time for the walk, and a via's stay. Else the change was offered only as the second ride was late, and that ride has
+   made up time. Where the engine has no walk for it, our own counts.
+4. The walk is not one from where the traveller is (off its way, or late at a via).
+
+`isAsPlanned()` and `spareLevel()` in `src/app/journey-notes.ts`, with the fourth in `spareOf()`, decide it, as in the iPhone app, for all that ask: the row, the
+step, the sheet, Now, the other journeys offered, and the trip under way with its "Not enough time to change" and "Replan" (`tools/test_planned_change.mts`). The walk
+on from a via keeps its own rule: too late for its ride, it is missed.
 
 **Cancelled journeys** are listed, marked, rather than hidden: a traveller who knows the 08:12 is cancelled should
 see why it is not there to take. They are never the journey shown first (where every ride is cancelled, walking is, when the engine offers it),
