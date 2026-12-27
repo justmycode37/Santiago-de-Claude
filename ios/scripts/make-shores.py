@@ -108,6 +108,7 @@ def begin(folder, water, wood):
     swiss_mesh.fetch = store.land
     waters.update(water)
     woods.update(wood)
+    for areas in (waters, woods): prepare([a for a in areas.values() if a is not None])
 
 
 def inside(areas, q):

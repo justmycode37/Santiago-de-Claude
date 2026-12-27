@@ -5,7 +5,7 @@ on:
     paths: ["ios/scripts/make-shores.py", "ios/scripts/shore_*.py", ".github/workflows/quays-data.yml"]
 permissions:
   contents: read
-concurrency: quays-data
+concurrency: quays-data-2
 jobs:
   make:
     runs-on: ubuntu-latest

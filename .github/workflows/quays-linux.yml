@@ -21,7 +21,7 @@ jobs:
       - run: apt-get update -qq && apt-get install -yqq zlib1g-dev python3 >/dev/null; python3 prepare.py
       - run: set -o pipefail; swift build --build-tests 2>&1 | grep -E "error|Build|Compiling" | grep -v "^\[" | sort -u | tail -40
       - run: |
-          set -o pipefail; swift test --skip-build --filter '${{ matrix.part }}' 2>&1 | sed -E 's/LandMesh\(low: .*$/MESH/' | cut -c1-420 | grep -aE "✘|✔ Test [a-z]|Test run|error" | tail -120
+          set -o pipefail; swift test --skip-build --filter '${{ matrix.part }}' 2>&1 | sed -E 's/LandMesh\(low: .*$/MESH/' | cut -c1-420 | grep -aE "✘|↳|✔ Test [a-z]|Test run|error" | tail -120
   before:
     runs-on: ubuntu-latest
     container: swift:6.2-noble

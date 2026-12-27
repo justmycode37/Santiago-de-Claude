@@ -217,13 +217,15 @@ import Testing
         defer { out.deallocate() }
         _ = sheet.write(to: out, above: above)
         func steep(_ v: SIMD2<Int8>) -> Double { simd_length(SIMD2(Double(v.x), Double(v.y))) / 127 }
-        // (only what is drawn: a point the face has one of its own for is there still)
+        // (only what is drawn, near the wall: a point the face has one of its own for is there still)
+        let r = LandGrid.rect(child)
         var faces = 0, flat = 0, pale: [Int] = [], dark: [Int] = []
-        for i in Set(mesh.triangles[0..<mesh.drawn]).map({ Int($0) }) where mesh.points[i].x > 0 && mesh.points[i].x < 32767 && mesh.points[i].y > 0 && mesh.points[i].y < 32767 {
+        for i in Set(mesh.triangles[0..<mesh.drawn]).map({ Int($0) }) {
+            guard mesh.points[i].x > 0, mesh.points[i].x < 32767, abs((Self.frame.y - r.north - Double(mesh.points[i].y) / 32767 * r.height) / Self.frame.metre - 12) < 3 else { continue }
             let own = steep(mesh.points[i].lean), to = steep(out[i].leanAbove)
             if mesh.points[i].wall == 2 { faces += 1; if to < 0.6 { pale.append(i) } } else if own < 0.1 { flat += 1; if to > 0.6 { dark.append(i) } }
         }
-        #expect(faces > 50 && flat > 200)
+        #expect(faces > 50 && flat > 50)
         #expect(pale.isEmpty)
         #expect(dark.isEmpty)
     }

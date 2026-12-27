@@ -207,14 +207,17 @@ def built(data, x, y, z=LEVEL):
     out = []
     for name in ("transportation", "building", "landuse", "construct"):
         features, extent = layer(data, name, lambda t: (t.get("class"), t.get("surface"), t.get("brunnel")))
+        some = []
         for kind, rings, (what, surface, where) in features:
             if name == "transportation" and (where or surface != "paved" and what not in ("rail", "transit")) or name == "landuse" and what != "parking" or name == "construct" and what != "platform": continue
-            for r in rings:
-                p = np.column_stack(metres(*lonlat(z, x, y, extent, r + r[:1] if kind == 3 else r)))
-                d = np.hypot(*np.diff(p, axis=0).T)
-                at = np.concatenate([[0], np.cumsum(d)])
-                s = np.linspace(0, at[-1], int(at[-1]) + 2)
-                out.append(np.column_stack([np.interp(s, at, p[:, k]) for k in (0, 1)]))
+            some += [r + r[:1] if kind == 3 else r for r in rings]
+        if not some: continue
+        p, of = np.column_stack(metres(*lonlat(z, x, y, extent, [q for r in some for q in r]))), np.repeat(np.arange(len(some)), [len(r) for r in some])
+        i = np.flatnonzero(of[1:] == of[:-1])
+        n = np.ceil(np.hypot(*(p[i + 1] - p[i]).T)).astype(int) + 1
+        k = np.repeat(i, n)
+        t = (np.arange(len(k)) - np.repeat(np.cumsum(n) - n, n)) / np.repeat(n, n)
+        out += [p[k] + (p[k + 1] - p[k]) * t[:, None], p[i + 1]]
     return np.concatenate(out) if out else np.zeros((0, 2))
 
 
