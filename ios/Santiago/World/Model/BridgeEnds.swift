@@ -419,14 +419,17 @@ nonisolated extension BridgeMesh {
                 if !isOnto, !isOver { for (m, isCrossing) in zip(o.mouths, isCrossing) { var s = s; (s.mouth, s.from, s.isCrossing) = (m.at, m.from, isCrossing); out.append(s) } }
             }
         }
+        var slabs: Set<Int> = [], ours: Set<Int> = []
         index.pieces(from: frame.place(SIMD2(a.x - 5, a.y - 5)), to: frame.place(SIMD2(b.x + 5, b.y + 5))) { i in
             let isOver = over(i)
+            if let b = index.file.pieces[i].body { if own(i) { ours.insert(b) } else { slabs.insert(b) } }
             guard isOver || !own(i), !laned.contains(where: { $0.piece == i }) else { return }
             if others[i] == nil { others[i] = other(i) }
             add(others[i]!, i, isOnto: onto.contains(i), isOver: isOver)
         }
         for l in laned where !own(l.piece) { add(l.deck, l.piece, isOnto: false) }
-        for b in Set(onto.compactMap { index.file.pieces[$0].body }) {
+        // (another one's slab, too, though no road on it comes near: nobody falls onto that)
+        for b in slabs.union(onto.compactMap { index.file.pieces[$0].body }).subtracting(ours) {
             // (after the pieces' own numbers)
             let key = index.file.pieces.count + b
             if others[key] == nil { let r = index.file.bodies[b].points; others[key] = Beside(Line(r.map { point(index.file.spines[$0]) }, r.map { SIMD2(Double(index.file.sides[$0].x), Double(index.file.sides[$0].y)) / 100 }), room: 0) }

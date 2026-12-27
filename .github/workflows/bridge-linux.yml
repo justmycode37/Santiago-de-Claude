@@ -10,19 +10,22 @@ concurrency:
   cancel-in-progress: true
 jobs:
   test:
+    strategy: { fail-fast: false, matrix: { code: [before, after] } }
     runs-on: ubuntu-latest
     container: swift:6.2-noble
     timeout-minutes: 25
     defaults: { run: { shell: bash, working-directory: linux } }
     steps:
       - uses: actions/checkout@v7
-      - run: apt-get update -qq && apt-get install -yqq zlib1g-dev python3 >/dev/null
+      - run: apt-get update -qq && apt-get install -yqq zlib1g-dev python3 git >/dev/null
+      - if: matrix.code == 'before'
+        run: git config --global --add safe.directory '*' && git fetch -q --depth=1 origin $(cat before.txt) && git checkout -q FETCH_HEAD -- ../ios/Santiago/World
       - run: python3 prepare.py && mkdir -p data/tiles out && cp ../ios/Santiago/Resources/Data/Map/{bridges,tunnels}.bin data/
       - run: set -o pipefail; swift build --build-tests -Xswiftc -enable-testing -c release 2>&1 | grep -E "error|Compiling|Build" | sort -u | tail -40
       - run: set -o pipefail; swift test --skip-build -Xswiftc -enable-testing -c release 2>&1 | tee out/tests.txt | grep -aE "✘|Test run|error:|BRIDGES" | cut -c1-500 | tail -80
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: tests, path: linux/out, retention-days: 3 }
+        with: { name: "tests-${{ matrix.code }}", path: linux/out, retention-days: 3 }
   count:
     strategy: { fail-fast: false, matrix: { code: [before, after] } }
     runs-on: ubuntu-latest
@@ -35,10 +38,14 @@ jobs:
       - if: matrix.code == 'before'
         run: git config --global --add safe.directory '*' && git fetch -q --depth=1 origin $(cat before.txt) && git checkout -q FETCH_HEAD -- ../ios/Santiago/World
       - run: python3 prepare.py && mkdir -p data/tiles out && cp ../ios/Santiago/Resources/Data/Map/{bridges,tunnels}.bin data/
-      - uses: actions/cache@v4
+      - run: set -o pipefail; swift build -c release -Xswiftc -enable-testing --product Ends 2>&1 | grep -E "error|Build" | sort -u | tail; swift build -c release -Xswiftc -enable-testing --product Scene 2>&1 | grep -E "error|Build" | sort -u | tail
+      - id: tiles
+        uses: actions/cache/restore@v4
         with: { path: linux/data/tiles, key: "tiles-${{ hashFiles('linux/data/tiles.txt', 'linux/data/places.txt') }}" }
       - run: python3 land.py data/tiles 17 < data/tiles.txt; python3 land.py data/tiles 18 $(python3 scene.py --around data/places.txt) || true
-      - run: set -o pipefail; swift build -c release -Xswiftc -enable-testing --product Ends 2>&1 | grep -E "error|Build" | sort -u | tail; swift build -c release -Xswiftc -enable-testing --product Scene 2>&1 | grep -E "error|Build" | sort -u | tail
+      - if: steps.tiles.outputs.cache-hit != 'true' && matrix.code == 'after'
+        uses: actions/cache/save@v4
+        with: { path: linux/data/tiles, key: "tiles-${{ hashFiles('linux/data/tiles.txt', 'linux/data/places.txt') }}" }
       - run: .build/release/Ends | tee out/count.txt
       - if: always()
         run: .build/release/Scene && python3 scene.py data/places.txt out ${{ matrix.code }}

@@ -33,6 +33,8 @@ nonisolated struct BridgeJoints {
         var gap: [SIMD3<Double>]?
         /// It goes over a pavement or a shoulder up to the road beside that.
         var isOver = false
+        /// The sides of the road itself, where it has wide pavements of its own: led round into the other one's as if it had none, `BridgeJoints.kerb` beside it. What is painted along them would else be drawn across faces that get wider, in teeth.
+        var road: (left: [SIMD3<Double>], right: [SIMD3<Double>])?
     }
 
     /// Metres from the middle of the edge to the end of the round, where they meet at a right angle.
@@ -368,7 +370,7 @@ nonisolated struct BridgeJoints {
     }
 
     /// Metres of a rim that lie between two roads where one opens into the other: the rest of a wide pavement or shoulder ends there.
-    private static let kerb = 0.5
+    static let kerb = 0.5
     /// Metres of it from which on it is led over that.
     private static let narrowest = 0.9
     /// Metres beside a deck's road, to its left and its right, and whether a piece comes over that to the road at this end of it.
@@ -434,7 +436,9 @@ nonisolated struct BridgeJoints {
             return (s!, round, end)
         }
         guard let l = side(-mine.half, others), let r = side(mine.half, others) else { return nil }
-        let round = max(l.cut + l.round, r.cut + r.round, 0)
+        // (its own road between two wide rims)
+        let lane = mine.road + Self.kerb, isApart = mine.half - lane > 0.6, sides = isApart ? side(-lane, others).flatMap { a in side(lane, others).map { (l: a, r: $0) } } : nil
+        let round = max(l.cut + l.round, r.cut + r.round, sides.map { max($0.l.cut + $0.l.round, $0.r.cut + $0.r.round) } ?? 0, 0)
         // Where it goes over a rim it is above that from its edge on: it comes to that height before it.
         var from = round, start = round
         if let wide {
@@ -453,7 +457,7 @@ nonisolated struct BridgeJoints {
         guard least <= 0 || first <= 2 || first <= 6 && stride(from: 0, to: first, by: 0.25).allSatisfy({ lies($0, on: near) }) else { return nil }
         let end = place(least, 0)
         guard abs(Self.inside(SIMD2(end.x, end.y), others).top - end.z) < Self.step, least <= 0 || stride(from: first, to: least, by: 0.5).allSatisfy({ lies($0, on: others) }) else { return nil }
-        let ends = SIMD2(l.cut + l.round, r.cut + r.round), long = wide == nil ? abs(ends.x - ends.y) : start - ends.min(), bend = 4
+        let long = start - ([l, r] + (sides.map { [$0.l, $0.r] } ?? [])).map { $0.cut + $0.round }.min()!, bend = 4
         let straight = max(1, Int((long / 4).rounded(.up))), before = wide == nil ? 0 : max(1, Int(((from - start) / 4).rounded(.up)))
         func outline(_ c: (cut: Double, round: Double, end: SIMD2<Double>), _ x: Double) -> [SIMD3<Double>] {
             let a = c.cut + c.round, p = place(a, x), q = place(c.cut, x)
@@ -474,6 +478,16 @@ nonisolated struct BridgeJoints {
             return SIMD3(p.x, p.y, p.z + (Self.inside(SIMD2(p.x, p.y), others).top + Self.above - p.z) * w)
         }
         for k in 1...n { left[k] = fit(left[k], k); right[k] = fit(right[k], k) }
+        var road = sides.map { (left: outline($0.l, -lane), right: outline($0.r, lane)) }
+        if var r = road {
+            for k in 1...n { r.left[k] = fit(r.left[k], k); r.right[k] = fit(r.right[k], k) }
+            // (always inside its rims, the left one on the left: where there is no room for that it has none of its own)
+            func flat(_ p: SIMD3<Double>) -> SIMD2<Double> { SIMD2(p.x, p.y) }
+            road = (0...n).allSatisfy { k in
+                let across = BridgeMesh.Line.way(flat(right[k] - left[k])), x = [left[k], r.left[k], r.right[k], right[k]].map { simd_dot(flat($0 - left[k]), across) }
+                return x[1] > 0.2 && x[2] > x[1] + 2 * Self.narrowest && x[3] > x[2] + 0.2
+            } ? r : nil
+        }
         let steps = max(2, min(12, Int((simd_distance(left[n], right[n]) / 3).rounded(.up))))
         // Straight from one corner to the other; and where that lies outside of the other one, for its edge bends away there.
         let own = (0...steps).map { left[n] + (right[n] - left[n]) * (Double($0) / Double(steps)) }, isShort = own.map { Self.inside(SIMD2($0.x, $0.y), others).deep < -0.5 }
@@ -490,6 +504,7 @@ nonisolated struct BridgeJoints {
         var out = Mouth(from: from, cut: max(l.cut, r.cut), left: left, right: right, edge: edge, lip: strip { isShort[$0] ? 2 * Self.lip : Self.lip })
         if isShort.contains(true) { out.gap = own.indices.map { isShort[$0] ? own[$0] : edge[$0] } }
         out.isOver = wide != nil
+        out.road = road
         return out
     }
 }
