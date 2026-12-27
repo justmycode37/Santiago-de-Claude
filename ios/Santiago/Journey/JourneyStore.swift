@@ -604,6 +604,13 @@ final class JourneyStore {
         if via != t.via { via = t.via }
     }
 
+    /// The trip that was followed is the page's own again, to be changed there (nothing is planned yet). At another trip's time it leaves now.
+    func take(_ t: FollowedTrip) {
+        let trip = named(t)
+        if !isOnPage(trip) { query = TimeQuery() }
+        put(trip)
+    }
+
     /// Plans the followed trip on ("Replan" while following it), leaving now and with the settings as they are, whatever is
     /// on the page: it comes back to this trip.
     /// Without an answer, or where there is no way, all stays as it was (`wentBack`).

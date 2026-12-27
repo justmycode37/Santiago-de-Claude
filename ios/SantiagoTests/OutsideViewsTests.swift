@@ -1,4 +1,4 @@
-import Foundation
+import SwiftUI
 import Testing
 @testable import Santiago
 
@@ -25,6 +25,28 @@ struct OutsideViewsTests {
         let bern = OutsideStop(uic: "8507000", name: "Bern")
         #expect(BoardShown(stop: bern, board: nil, words: .own, now: .now, isPrivate: true).isPrivate)
         #expect(!BoardShown(stop: nil, board: nil, words: .own, now: .now, isPrivate: true).isPrivate && !BoardShown(stop: bern, board: nil, words: .own, now: .now).isPrivate)
+    }
+
+    /// iOS cuts a Live Activity at 160 points, on the narrow iPhones and with large text too.
+    @Test(arguments: [343.0, 374]) @MainActor func noCardOfATripIsCutOff(width: Double) {
+        for s in TripSample.all {
+            for size in [DynamicTypeSize.large, .accessibility5] {
+                let card = UIHostingController(rootView: TripLockCard(now: s.now, words: .own(destination: "Uster"), isStale: s.isStale).environment(\.dynamicTypeSize, size))
+                card.safeAreaRegions = []
+                let height = card.sizeThatFits(in: CGSize(width: width, height: 1000)).height
+                #expect(height > 60 && height <= 160, "\(s.name) at \(size): \(height)")
+            }
+        }
+    }
+
+    /// The card is the opened island: black and in its colours by day too.
+    @Test @MainActor func theCardOfATripIsTheSameByDayAndByNight() throws {
+        let s = try #require(TripSample.all.first { $0.name == "hours" }) // (nothing in it moves)
+        func picture(_ look: ColorScheme) throws -> Data {
+            let r = ImageRenderer(content: TripLockCard(now: s.now, words: .own(destination: "Uster"), isStale: false).frame(width: 370).background(TripGround.color).environment(\.colorScheme, look))
+            return try #require(r.uiImage?.pngData())
+        }
+        #expect(try picture(.light) == picture(.dark))
     }
 
     private func share() -> (ShareModel, OutsideStore) {

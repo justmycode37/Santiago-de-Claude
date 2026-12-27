@@ -462,7 +462,7 @@ struct LargeLineBadge: View {
     let line: ShownLine
 
     var body: some View {
-        let color = LineColors.color(for: line), shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        let color = LineColors.color(for: line)
         HStack(spacing: 5) {
             Image(systemName: line.mode.symbol.replacingOccurrences(of: ".fill", with: "")).font(.footnote.weight(.semibold))
             Text(verbatim: line.label.isEmpty ? "?" : line.label).font(.title3.bold()).fixedSize()
@@ -471,8 +471,8 @@ struct LargeLineBadge: View {
         .foregroundStyle(color.badgeForeground)
         .padding(.horizontal, 9)
         .frame(minWidth: 76, minHeight: 38)
-        .background(color.badgeBackground, in: shape)
-        .overlay { if let edge = color.outline { shape.strokeBorder(edge, lineWidth: 1) } }
+        .background(color.badgeBackground, in: .rect(cornerRadius: 10, style: .continuous))
+        .modifier(BadgeEdge(color: color, radius: 10))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: "\(line.mode.word) \(line.label)"))
     }
@@ -514,7 +514,7 @@ struct NearbyDepartureRow: View {
 
     private var direction: some View {
         VStack(alignment: .leading, spacing: 1) {
-            Text(verbatim: departure.towards).font(.body.weight(.semibold)).lineLimit(typeSize.isAccessibilitySize ? 4 : 2).multilineTextAlignment(.leading)
+            Text(verbatim: departure.towards).font(.body.weight(.semibold)).lineLimit(typeSize.isAccessibilitySize ? 4 : 3).multilineTextAlignment(.leading)
             if let p = departure.platform {
                 if let planned = departure.plannedPlatform {
                     Text(line: "\(departure.noun) \(planned) → \(p)").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.alert)

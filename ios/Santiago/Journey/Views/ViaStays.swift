@@ -14,7 +14,6 @@ struct ViaStays: View {
             Section {
                 ForEach(vias.rows) { v in
                     stay(at: v.i, Text(verbatim: v.via.place.title))
-                        .accessibilityLabel(Text(verbatim: v.via.place.title))
                         .accessibilityHint("Minimum stay at the via stop")
                         .accessibilityActions {
                             if v.i > 0 { Button("Move the via stop up") { edit { $0.move(at: v.i, to: v.i - 1) } } }
@@ -36,8 +35,8 @@ struct ViaStays: View {
     }
 
     private func stay(at i: Int, _ label: Text) -> some View {
-        Picker(selection: Binding(get: { vias.indices.contains(i) ? vias[i].stayS : 0 }, set: { s in edit { $0.setStay(s, at: i) } })) {
+        ChoicePicker(selection: Binding(get: { vias.indices.contains(i) ? vias[i].stayS : 0 }, set: { s in edit { $0.setStay(s, at: i) } }), chosen: Text(verbatim: JourneyVia.stayText(vias[i].stayS))) {
             ForEach(JourneyVia.stays(with: vias[i].stayS, room: vias.room(at: i)), id: \.self) { Text(verbatim: JourneyVia.stayText($0)).tag($0) }
-        } label: { label }
+        } title: { label }
     }
 }

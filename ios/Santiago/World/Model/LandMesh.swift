@@ -580,7 +580,9 @@ nonisolated final class LandSheet: Sendable {
 
 /// A point of the land on the graphics chip, 12 bytes: `LandMesh.Point`, and the same place on the next coarser level. `LandShader` reads it.
 nonisolated struct LandVertex: BitwiseCopyable, Sendable {
+    /// The highest bit of y says that it is one of a quay's face: that is masonry, and has no strokes of rock.
     var x: UInt16, y: UInt16, h: UInt16
+    static let masonry: UInt16 = 0x8000
     /// With `LandMesh.Point.wall` in its lowest bits, as the one below.
     var lean: SIMD2<Int8>
     /// Metres the coarser level is above this one here.
@@ -596,12 +598,20 @@ nonisolated extension LandSheet {
     func write(to out: UnsafeMutablePointer<LandVertex>, above: LandSheet?) -> Steps {
         guard let above else {
             blob.read(2, as: LandMesh.Point.self) { p in for i in 0..<points { let q = p[i]; out[i] = LandVertex(x: q.x, y: q.y, h: q.h, lean: q.lean, step: 0, leanAbove: q.lean) } }
+            masonry(out)
             return Steps()
         }
+        defer { masonry(out) }
         return above.blob.read(2, as: LandMesh.Point.self) { over in
             if above.short { return above.blob.read(3, as: UInt16.self) { write(out, above, over.baseAddress!, $0.baseAddress, nil) } }
             return above.blob.read(3, as: UInt32.self) { write(out, above, over.baseAddress!, nil, $0.baseAddress) }
         }
+    }
+
+    /// Marks the points of the quays' faces.
+    private func masonry(_ out: UnsafeMutablePointer<LandVertex>) {
+        guard blob.size(4) > 0 else { return }
+        for i in blob.array(4, as: UInt32.self) where i < points && out[Int(i)].lean.x & 1 == 1 && out[Int(i)].lean.y & 1 == 0 { out[Int(i)].y |= LandVertex.masonry }
     }
 
     /// The coarser tile's way up at a spot, with how much of a wall it is there.
