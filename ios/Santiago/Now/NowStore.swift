@@ -39,6 +39,8 @@ final class NowStore {
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let now: () -> Date
     @ObservationIgnored private let online: () -> Bool
+    /// (nobody outside hears of what a test keeps)
+    @ObservationIgnored private let tell: (NowKept) -> Void
     /// (not the app's clock, which can jump)
     @ObservationIgnored private let secs: () -> Double
     /// The last answers, also of the last time the app was open: what is shown without a connection. Only while the searches are remembered (`keeps`).
@@ -54,8 +56,9 @@ final class NowStore {
     @ObservationIgnored private var askedLess = false
 
     init(app: AppModel, search: SearchStore, engine: JourneyEngine? = nil, shelter: @autoclosure @escaping @Sendable () -> Shelter = .bundled, defaults: UserDefaults = .standard, savedJourneys: SavedJourneyStore? = nil,
-         finder: HereFinder? = nil, now: @escaping () -> Date = { AppClock.now }, secs: @escaping () -> Double = NowRetry.clock, online: (() -> Bool)? = nil) {
+         finder: HereFinder? = nil, now: @escaping () -> Date = { AppClock.now }, secs: @escaping () -> Double = NowRetry.clock, online: (() -> Bool)? = nil, tell: ((NowKept) -> Void)? = nil) {
         (self.app, self.search, self.shelter, self.defaults, self.now) = (app, search, shelter, defaults, now)
+        self.tell = tell ?? { if defaults == .standard { OutsideStore.shared.tell($0) } }
         self.secs = secs
         self.finder = finder ?? HereFinder()
         let engine = engine ?? JourneyEngine(app.kante)
@@ -70,7 +73,16 @@ final class NowStore {
 
     /// The answers tell where they go and are: with "Remember searches" off none of them is kept.
     private var keeps: Bool { app.settings.settings.searchHistory }
-    private func write(_ t: Double) { if keeps { kept.write(defaults, now: t) } }
+    private func write(_ t: Double) {
+        if keeps { kept.write(defaults, now: t) }
+        tellOutside()
+    }
+    /// The widget "Saved places" says when to leave as the cards had it last: for Home and Work where they are now.
+    func tellOutside() {
+        var now = kept
+        now.answers = now.answers.filter { id, a in SavedRole(rawValue: id).flatMap { search.saved.get($0) }.map { a.to.isSame(.init($0.p)) } ?? false }
+        tell(now)
+    }
 
     var isOnline: Bool { online() }
     /// Neither, or which of the two is still to be set.

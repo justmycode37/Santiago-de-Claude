@@ -121,12 +121,17 @@
 			membershipExceptions = (
 				Intents/OpenIntents.swift,
 				Intents/OutsideEntities.swift,
+				Model/OutsideJourney.swift,
+				Model/OutsideTrip.swift,
+				Model/OutsideWay.swift,
 				Model/StopSearch.swift,
 				Model/TripNow.swift,
 				TripActivity.swift,
 				Views/BoardViews.swift,
+				Views/NextTripViews.swift,
 				Views/SavedPlacesViews.swift,
 				Views/TripViews.swift,
+				Views/WidgetBits.swift,
 			);
 			target = B8B2227EB0A7AD0558A2146C /* SantiagoShare */;
 		};

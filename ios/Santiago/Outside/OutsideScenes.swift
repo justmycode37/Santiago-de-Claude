@@ -21,6 +21,8 @@ enum OutsideScenes {
         "outside-activity": { _, name in await TripSample.start(name.isEmpty ? "ride" : name) },
         "outside-lock": { _, _ in show { LockWall() } },
         "outside-empty": { _, _ in show { EmptyWall() } },
+        // what the real widgets on the simulator's own Home Screen need (SantiagoUITests/WidgetLookTests): places, a journey that leaves in so many minutes, a stop; outside-fill:none takes it away
+        "outside-fill": { app, minutes in await fill(app, minutes) },
         "outside-siri": { _, _ in show { BoardSnippet(shown: .sample(now: .now, words: .own)).background(Palette.card, in: .rect(cornerRadius: 28)).padding(16).frame(maxHeight: .infinity).background(Palette.page) } },
         // outside-share:Kunsthaus Zürich, Heimplatz 1, 8001 Zürich   (";" is a new line); outside-shared: after the button
         "outside-share": { _, text in show { ShareScreen(model: model(text)) } },
@@ -44,6 +46,28 @@ enum OutsideScenes {
             press(items[i], scene, delegate)
         },
     ]
+
+    private static func fill(_ app: AppModel, _ minutes: String) async {
+        let store = OutsideStore.shared, saved = app.journeys.saved
+        for old in saved.list() { saved.remove(old.id) }
+        if minutes == "none" { SearchScenes.empty(); store.forgetStops() } else {
+            SearchScenes.fill()
+            let j = OutsideJourney.sample(now: Date.now.timeIntervalSince1970, ahead: (Double(minutes) ?? 24) * 60)
+            func end(_ name: String, _ lat: Double, _ lon: Double) -> JourneyEnd { JourneyEnd(title: name, latitude: lat, longitude: lon) }
+            func hm(_ t: Double) -> String { SwissTime.clock(UInt32(t)) }
+            let lines = ["\(hm(j.leave)) – \(hm(j.arrive)) · " + j.rides.map(\.label).joined(separator: " → ")] + j.rides.map { "\(hm($0.dep)) \($0.from) → \(hm($0.arr)) \($0.to) · \($0.label)" }
+            _ = saved.toggle(SavedJourneyDraft(journey: SharedJourney(from: end("Münchenbuchsee", 47.0226, 7.4497), to: end("Uster", 47.3505, 8.7185), arriveBy: false, at: Int(j.leave), rides: "made-up", description: lines.joined(separator: "\n")),
+                                               dep: Int(j.leave), arr: Int(j.arrive)))
+            // (the app tells the places and the journey itself)
+            try? await Task.sleep(for: .seconds(5))
+            if let id = store.journeys.first?.id { store.keep(OutsideHeard(rides: j.rides, at: Date.now.timeIntervalSince1970 + 1, tried: Date.now.timeIntervalSince1970), of: id) }
+            let now = Date.now, ways = PlaceShown.sample(.own, now: now).compactMap(\.way)
+            store.tell(ways: [OutsidePlace.home: .init(ways: [ways[0]], asked: now.timeIntervalSince1970), OutsidePlace.work: .init(ways: [ways[1]], asked: now.timeIntervalSince1970)])
+            store.remember(OutsideStop(uic: "8503125", name: "Uster"))
+            WidgetCenter.shared.reloadAllTimelines()
+        }
+        show { Text(verbatim: "filled \(store.journeys.count) \(store.state.places.count) \(store.isShared)").padding(.top, 200).frame(maxHeight: .infinity, alignment: .top) }
+    }
 
     private static func press(_ item: UIApplicationShortcutItem, _ scene: UIWindowScene, _ delegate: any UIWindowSceneDelegate) {
         delegate.windowScene?(scene, performActionFor: item) { _ in }
@@ -70,8 +94,13 @@ private struct Tile<Content: View>: View {
     @ViewBuilder let content: Content
     var body: some View {
         content.padding(16).frame(width: width, height: height)
-            .background { if isClear { RoundedRectangle(cornerRadius: 27, style: .continuous).fill(.ultraThinMaterial) } else { RoundedRectangle(cornerRadius: 27, style: .continuous).fill(Palette.sheet) } }
+            .background { if isClear { RoundedRectangle(cornerRadius: 27, style: .continuous).fill(.ultraThinMaterial) } else { RoundedRectangle(cornerRadius: 27, style: .continuous).fill(Palette.card) } }
     }
+}
+
+private extension TripShown {
+    /// `ahead` seconds before the walk to it begins; under 0 it is under way.
+    static func sample(_ ahead: Double, _ now: Date) -> TripShown { TripShown([.sample(now: now.timeIntervalSince1970, ahead: ahead)], words: .own, now: now.timeIntervalSince1970) }
 }
 
 private struct WidgetWall: View {
@@ -79,22 +108,27 @@ private struct WidgetWall: View {
     var board = BoardShown.sample(now: .now, words: .own)
 
     var body: some View {
-        let words = OutsideWords.own, isClear = mode != .fullColor
-        let places = [("Home", "Kramgasse 49, Bern", AppSymbol.house, OutsidePlace.Role.home), ("Work", "Technoparkstrasse 1, Zürich", "briefcase", .work), ("Climbing", "", "dumbbell.fill", .star), ("Zytglogge", "", "star.fill", .star)]
-            .enumerated().map { PlaceShown(OutsidePlace(id: "\($0.offset)", role: $0.element.3, title: AppText.string($0.element.0), detail: $0.element.1, symbol: $0.element.2)) }
+        let words = OutsideWords.own, isClear = mode != .fullColor, now = Date.now, places = PlaceShown.sample(words, now: now)
         ScrollView {
             VStack(spacing: 18) {
                 HStack(spacing: 18) {
-                    Tile(isClear: isClear) { BoardHomeView(shown: board, isSmall: true, most: 3) }
-                    Tile(isClear: isClear) { PlaceSmall(place: places[0], words: words) }
+                    Tile(isClear: isClear) { BoardSmall(shown: board) }
+                    Tile(isClear: isClear) { NextTripSmall(shown: .sample(1440, now)) }
                 }
-                Tile(width: 358, isClear: isClear) { BoardHomeView(shown: board, isSmall: false, most: 4) }
-                Tile(width: 358, isClear: isClear) { PlacesMedium(places: places, words: words) }
-                Tile(width: 358, height: 376, isClear: isClear) { BoardHomeView(shown: board, isSmall: false, most: 11) }
+                Tile(width: 358, isClear: isClear) { NextTripWide(shown: .sample(1440, now)) }
+                Tile(width: 358, isClear: isClear) { PlacesWide(places: places, words: words) }
+                Tile(width: 358, isClear: isClear) { BoardWide(shown: board, most: BoardShown.mostRows) }
+                HStack(spacing: 18) {
+                    Tile(isClear: isClear) { PlaceSmall(place: places[0], words: words) }
+                    Tile(isClear: isClear) { NextTripSmall(shown: .sample(-2700, now)) }
+                }
+                Tile(width: 358, isClear: isClear) { NextTripWide(shown: .sample(-1620, now)) }
+                Tile(width: 358, height: 376, isClear: isClear) { BoardWide(shown: board, most: BoardShown.mostRows) }
             }
             .padding(.vertical, 60)
             .frame(maxWidth: .infinity)
         }
+        .widgetInk(at: now)
         .grayscale(isClear ? 1 : 0)
         .environment(\.widgetRenderingMode, mode)
         .background { if isClear { LinearGradient(colors: [.indigo, .teal], startPoint: .top, endPoint: .bottom).ignoresSafeArea() } else { Color(light: 0xD8D8D8, dark: 0x000000).ignoresSafeArea() } }
@@ -103,14 +137,16 @@ private struct WidgetWall: View {
 
 private struct LockWall: View {
     var body: some View {
-        let board = BoardShown.sample(now: .now, words: .own)
+        let now = Date.now, board = BoardShown.sample(now: now, words: .own), trip = TripShown.sample(1440, now), place = PlaceShown.sample(.own, now: now)[0]
         VStack(spacing: 24) {
             BoardLine(shown: board).font(.headline)
-            HStack(spacing: 24) {
-                BoardRectangle(shown: board).frame(width: 172, height: 76)
-                BoardCircle(shown: board).frame(width: 76, height: 76).background(.white.opacity(0.15), in: Circle())
-            }
+            row { BoardRectangle(shown: board) } _: { BoardCircle(shown: board) }
+            NextTripLine(shown: trip).font(.headline)
+            row { NextTripRectangle(shown: trip) } _: { NextTripCircle(shown: trip) }
+            PlaceLine(place: place, words: .own).font(.headline)
+            row { PlaceRectangle(place: place, words: .own) } _: { PlaceCircle(place: place, words: .own) }
         }
+        .widgetInk(at: now)
         .foregroundStyle(.white)
         .grayscale(1)
         .environment(\.widgetRenderingMode, .vibrant)
@@ -118,21 +154,38 @@ private struct LockWall: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(LinearGradient(colors: [.indigo, .black], startPoint: .top, endPoint: .bottom).ignoresSafeArea())
     }
+    private func row(@ViewBuilder _ wide: () -> some View, @ViewBuilder _ round: () -> some View) -> some View {
+        HStack(spacing: 24) {
+            wide().frame(width: 172, height: 76)
+            round().frame(width: 76, height: 76).background(.white.opacity(0.15), in: Circle())
+        }
+    }
 }
 
-/// Without a stop, without an answer, with an old one, and with nothing saved.
+/// Without a stop, without an answer, with an old one, with nothing saved, and what is off.
 private struct EmptyWall: View {
     var body: some View {
-        let words = OutsideWords.own, now = Date.now, stop = OutsideStop(uic: "8507000", name: "Bern"), failed = KeptBoard(tried: now, fails: 1, isOffline: true)
-        VStack(spacing: 18) {
-            HStack(spacing: 18) {
-                Tile { BoardHomeView(shown: BoardShown(stop: nil, board: nil, words: words, now: now), isSmall: true, most: 3) }
-                Tile { BoardHomeView(shown: BoardShown(stop: stop, board: failed, words: words, now: now), isSmall: true, most: 3) }
+        let words = OutsideWords.own, now = Date.now, t = now.timeIntervalSince1970, stop = OutsideStop(uic: "8507000", name: "Bern"), failed = KeptBoard(tried: now, fails: 1, isOffline: true)
+        let off = { () -> OutsideJourney in var j = OutsideJourney.sample(now: t); j.rides[1].trouble = .cancelled; return j }()
+        ScrollView {
+            VStack(spacing: 18) {
+                HStack(spacing: 18) {
+                    Tile { BoardSmall(shown: BoardShown(stop: nil, board: nil, words: words, now: now)) }
+                    Tile { BoardSmall(shown: BoardShown(stop: stop, board: failed, words: words, now: now)) }
+                }
+                HStack(spacing: 18) {
+                    Tile { NextTripSmall(shown: TripShown([], words: words, now: t)) }
+                    Tile { NextTripSmall(shown: TripShown([off], words: words, now: t)) }
+                }
+                Tile(width: 358) { BoardWide(shown: .sample(now: now, words: words, isOffline: true), most: BoardShown.mostRows) }
+                Tile(width: 358) { NextTripWide(shown: TripShown([], words: words, now: t)) }
+                Tile(width: 358) { NextTripWide(shown: TripShown([off], words: words, now: t)) }
+                Tile(width: 358) { PlacesWide(places: PlaceShown.list(.none, chosen: [], limit: 4), words: words) }
             }
-            Tile(width: 358) { BoardHomeView(shown: .sample(now: now, words: words, isOffline: true), isSmall: false, most: 4) }
-            Tile(width: 358) { PlacesMedium(places: PlaceShown.list(.none, chosen: [], limit: 4), words: words) }
+            .padding(.vertical, 60)
+            .frame(maxWidth: .infinity)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .widgetInk(at: now)
         .background(Color(light: 0xD8D8D8, dark: 0x000000).ignoresSafeArea())
     }
 }
