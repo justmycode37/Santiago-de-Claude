@@ -1,0 +1,24 @@
+name: Tunnels, pale
+on:
+  push:
+    branches: [ios3/tunnels-check]
+permissions:
+  contents: read
+concurrency:
+  group: tunnels-pale
+  cancel-in-progress: true
+jobs:
+  pale:
+    strategy: { fail-fast: false, matrix: { v: [p0, p1, p2] } }
+    runs-on: ubuntu-latest
+    container: swift:6.2-noble
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - run: apt-get update -qq && apt-get install -yqq zlib1g-dev python3 >/dev/null
+      - run: |
+          set +o pipefail
+          cp variants/${{ matrix.v }}/*.swift Sources/Santiago/
+          swift build -c release -Xswiftc -enable-testing --product Perf 2>&1 | grep "error:" | tail -12
+          P=.build/release/Perf; $P palekeys 6 > data/need.txt; python3 fetchkeys.py | tail -3; $P pale 6 | sed "s/^PALE/PALE ${{ matrix.v }}/"
+        shell: bash
