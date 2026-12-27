@@ -45,6 +45,6 @@ cp .github/live/BuildingPart.old ios/Santiago/World/Buildings/BuildingPart.swift
 ios/scripts/test-logic.sh --filter 'housesOnLandThatStaysCoarse' > "$OUT/$N-red.txt" 2>&1; say "without the cure: $(tail -3 "$OUT/$N-red.txt" | tr '\n' ' ' | cut -c1-400)"
 cp /tmp/v/SeenTests.keep ios/SantiagoTests/SeenTests.swift
 [ -s /tmp/v/was.txt ] || { get was $was; few was; quick was; count was 120; }
-get v15 8fb0c8dd4a9df2a296f12be1fdb2cc2482bc7e5c; cp /tmp/v/SeenTests.keep ios/SantiagoTests/SeenTests.swift; few v15; quick v15; count v15 10000
+get v15 8acc709d954c7350c1432bd78573cff5be588b1a; cp /tmp/v/SeenTests.keep ios/SantiagoTests/SeenTests.swift; few v15; quick v15; count v15 10000
 wait $counting; sleep 20; while pgrep -qf "filter SeenTests"; do sleep 10; done
 kill $shower; show; say over
