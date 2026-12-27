@@ -39,6 +39,10 @@ final class BridgePart: WorldPart, WorldDecks {
 
     private let file: @Sendable () -> BridgeFile?, stands: @Sendable () -> Set<UInt64>
     private(set) var index: BridgeIndex?
+    /// 0: there are none yet; more: which of its indexes this is. (For who keeps what follows from the heights on them.)
+    var version: Int { index == nil ? 0 : 1 + unchained }
+    /// How many times a landmark nobody told of before has changed how a bridge comes to the land.
+    private var unchained = 0
     private var solid: (any MTLRenderPipelineState)?, fading: (any MTLRenderPipelineState)?, laid: (any MTLRenderPipelineState)?, veil: (any MTLRenderPipelineState)?
     private var standing: [Name: Standing] = [:], draws: [Draw] = [], near: [(name: Name, away: Double)] = []
     private var due: [(name: Name, standing: Standing, away: Double, isLess: Bool)] = [], settledCache: [TileKey: Bool] = [:]
@@ -79,7 +83,7 @@ final class BridgePart: WorldPart, WorldDecks {
         if let r = await read { (index, known, swaps) = r }
     }
     @concurrent private nonisolated static func open(_ file: @Sendable () -> BridgeFile?, _ stands: @Sendable () -> Set<UInt64>) async -> (BridgeIndex, Set<UInt64>, [TileKey: Set<UInt32>])? {
-        file().map { f in let i = BridgeIndex(f), all = stands(); return (i, all, i.squares(of: all)) }
+        file().map { f in let all = stands(), i = BridgeIndex(f, modelled: all); return (i, all, i.squares(of: all)) }
     }
 
     func prepare(_ frame: WorldFrame, _ world: WorldContext) -> Bool {
@@ -91,7 +95,12 @@ final class BridgePart: WorldPart, WorldDecks {
             replacings = world.replacings
             // (one nobody told of before is not in its square's mesh yet as one that may go: that is made again, and once is enough)
             let new = world.replaced.subtracting(known)
-            if !new.isEmpty { known.formUnion(new); for (k, ids) in index.squares(of: new) { swaps[k, default: []].formUnion(ids) } }
+            if !new.isEmpty {
+                known.formUnion(new)
+                let others = self.index?.unchain(new) ?? [:]
+                if !others.isEmpty { unchained += 1 }
+                for (k, ids) in index.squares(of: new).merging(others, uniquingKeysWith: { $0.union($1) }) { swaps[k, default: []].formUnion(ids) }
+            }
             without = Set(world.replaced.map { UInt32(truncatingIfNeeded: $0 >> 16) })
             for s in standing.values where !s.swaps.isEmpty { s.choose(without: without) }
         }
