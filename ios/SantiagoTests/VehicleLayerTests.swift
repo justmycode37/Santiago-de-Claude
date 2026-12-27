@@ -691,7 +691,7 @@ struct VehicleLayerTests {
     /// A train of which some cars are left out, as it would lie in another one, is out of the picture when all others are; one that reaches behind the camera is in it.
     @Test func aTrainCutShortIsNotInThePictureFromAfar() async throws {
         await start(["a": Self.at(0, 0)], mode: .rail, zoom: 17, pitch: 45)
-        let g = VehicleGlyph(bodies: CALayer(), rings: CALayer(), signs: CALayer(), badges: CALayer()), at = Self.at(900, 0)
+        let g = VehicleGlyph(bodies: CALayer(), signs: CALayer(), badges: CALayer()), at = Self.at(900, 0)
         let cars = (0..<4).map { (LiveGeo.offset(at, east: Double($0) * 26, north: 0), LiveGeo.offset(at, east: Double($0) * 26 + 25, north: 0)) }
         var v = source.vehicles[0]
         v.make.parts = [25, 25, 25, 25]

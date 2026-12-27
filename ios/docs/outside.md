@@ -8,7 +8,7 @@ in one place, so all of them behave the same.
 | Part | Where |
 |---|---|
 | The links the app gives out (`santiago://open#go=home`, `work`, `departures`, `board&id=8507000`, `saved&id=`, `recent&id=`, `search&q=`) | `SantiagoShared/Model/OutsideLink` |
-| Every address the app takes: those, a shared journey, a shared place, `geo:`, and the add-ons' pages (`#event/<id>`, `#hikes`, `#hike/<id>`; while the add-on is off the add-ons open, and the link goes on once it is switched on) | `Santiago/Outside/Model/AppLink` |
+| Every address the app takes: those, a shared journey, a shared place, `geo:`, and the add-ons' pages (`#event/<id>`, `#hikes`, `#hike/<id>`, `#skiday/<area>`, also with a day: `/2027-01-16`; while the add-on is off the add-ons open, and the link goes on once it is switched on), and Settings (`#settings`, `/language`, `/addons`) | `Santiago/Outside/Model/AppLink` |
 | Carrying it out: waits for the sheet and the question about your position, closes whatever covers the sheet (`AppModel.uncover`) | `Santiago/Outside/AppRouter` |
 | What the app tells the outside: words, saved places, last stop | `Santiago/Outside/OutsideRoot`, `SantiagoShared/Model/OutsideStore` |
 | The icon's menu | `QuickActions`, `Model/IconShortcuts` |

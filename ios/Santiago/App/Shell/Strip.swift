@@ -127,10 +127,7 @@ private struct TripStrip: View {
             }
             .buttonStyle(.feltPlain)
             .accessibilityLabel("End following")
-            .confirmationDialog(Text("End following this journey?"), isPresented: $asks, titleVisibility: .visible) {
-                Button("End following", role: .destructive) { Haptics.play(.toggle(false)); tracking.stop() }
-                Button("Keep following", role: .cancel) {}
-            }
+            .modifier(EndFollowing(asks: $asks) { Haptics.play(.toggle(false)); tracking.stop() })
         }
         .padding(.trailing, 4)
         .animation(.smooth(duration: 0.25), value: trip.title)

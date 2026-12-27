@@ -319,6 +319,7 @@ struct LeaveIn: View {
             .font(.title.bold().monospacedDigit())
             .contentTransition(.numericText(countsDown: true))
             .animation(.snappy, value: m)
+            if m == nil, let day = NowOption.otherDay(option.leave, now: now) { Text(verbatim: day).font(.subheadline).foregroundStyle(.secondary) }
         }
         .fixedSize(horizontal: !typeSize.isAccessibilitySize, vertical: true) // (under the name it has the card's width and may break)
     }
@@ -397,7 +398,7 @@ private extension NowOption {
     func spokenWhen(now: Double) -> String {
         if isWalk { return String(localized: "On foot · \(SwissTime.shortDuration(Int(arrive - leave)))") }
         return NowOption.minutes(leave, now: now).map { $0 == 0 ? String(localized: "Leave now") : String(localized: "Leave in \(SwissTime.shortDuration($0 * 60))") }
-            ?? String(localized: "Leave at \(SwissTime.clock(UInt32(leave)))")
+            ?? [String(localized: "Leave at \(SwissTime.clock(UInt32(leave)))"), NowOption.otherDay(leave, now: now)].compactMap(\.self).joined(separator: ", ")
     }
 
     /// "Bus 107", "IC 1".

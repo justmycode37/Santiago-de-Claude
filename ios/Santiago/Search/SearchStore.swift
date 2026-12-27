@@ -42,6 +42,8 @@ final class SearchStore {
     var assigning: SavedRole?
     /// What the next tap on the map sets.
     var pickingOnMap: MapPick?
+    /// Told the spot of a pick `.underWay`.
+    @ObservationIgnored var spotPicked: ((AppPlace) -> Void)?
     /// The page to go back to once it has one, what was open over the map, and the page its trip came from.
     @ObservationIgnored var pageBefore: AppPage?
     @ObservationIgnored var mapBefore: [SheetRoute] = []

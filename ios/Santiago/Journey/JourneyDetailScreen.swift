@@ -242,6 +242,7 @@ private struct JourneyActions: View {
     @Environment(TrackingStore.self) private var tracking
     @Environment(Addons.self) private var addons
     @Environment(\.openURL) private var openURL
+    @Environment(\.page) private var page
 
     @State private var share: JourneySharing.Share?
     @State private var event: JourneyEvent?
@@ -264,6 +265,8 @@ private struct JourneyActions: View {
             }
         }
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+        // (the journey may be open on two pages: the one on show asks)
+        .modifier(EndFollowing(asks: Binding { tracking.wantsStart == journey.id && app.page == page } set: { if !$0 { tracking.wantsStart = nil } }, trip: tracking.underWay ?? "") { tracking.openInstead(journey) })
         .onGeometryChange(for: Bool.self) { $0.size.width < 360 } action: { isNarrow = $0 }
         .sharesJourney($share)
         .sheet(item: $event) { CalendarEntry(event: $0) { event = nil }.ignoresSafeArea() }

@@ -22840,6 +22840,28 @@
         }
       }
     },
+    "Last connection": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Letzte Verbindung"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dernière liaison"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ultimo collegamento"
+          }
+        }
+      }
+    },
     "Last way home": {
       "localizations": {
         "de": {
@@ -28894,6 +28916,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Nessuna lingua trovata"
+          }
+        }
+      }
+    },
+    "No last connection was found for that evening.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Für diesen Abend wurde keine letzte Verbindung gefunden."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucune dernière liaison trouvée pour ce soir-là."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nessun ultimo collegamento trovato per quella sera."
           }
         }
       }
@@ -52181,6 +52225,28 @@
         }
       }
     },
+    "Via here": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Via hier"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Via ici"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Via qui"
+          }
+        }
+      }
+    },
     "Via station": {
       "localizations": {
         "de": {
@@ -54120,6 +54186,28 @@
         }
       }
     },
+    "Where do you live?": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wo wohnen Sie?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Où habitez-vous ?"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dove abiti?"
+          }
+        }
+      }
+    },
     "Where do you start?": {
       "localizations": {
         "de": {
@@ -54138,6 +54226,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Da dove parti?"
+          }
+        }
+      }
+    },
+    "Where do you work?": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wo arbeiten Sie?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Où travaillez-vous ?"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dove lavori?"
           }
         }
       }
