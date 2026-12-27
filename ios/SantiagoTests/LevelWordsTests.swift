@@ -69,8 +69,8 @@ struct LevelWordsTests {
     }
 
     /// Of other plans nobody knows the heights: no levels, rather than wrong ones.
-    @Test nonisolated func aPlanWithoutHeightsHasNoLevels() async {
-        #expect(await StationLevels.key(uic: "8503001") != "rail-8503001" && StationLevels.key(uic: nil) == nil)
+    @Test nonisolated func aPlanWithoutHeightsHasNoLevels() {
+        #expect(StationLevels.key(uic: "8503001") != "rail-8503001" && StationLevels.key(uic: nil) == nil)
     }
 
     // MARK: The edge

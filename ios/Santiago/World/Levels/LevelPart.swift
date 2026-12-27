@@ -22,7 +22,7 @@ final class LevelPart: WorldPart {
     /// Seconds one level takes to go over into another, and how far all round steps back.
     static let takes = 0.45, dim = 0.5
     /// Bytes a station's levels may have. (Zürich HB, the largest, has 5 MB.)
-    static let limit = 12 << 20
+    nonisolated static let limit = 12 << 20
 
     private var solid: (any MTLRenderPipelineState)?, fading: (any MTLRenderPipelineState)?, glass: (any MTLRenderPipelineState)?, soil: (any MTLRenderPipelineState)?, edge: (any MTLRenderPipelineState)?
     private weak var world: WorldContext?
