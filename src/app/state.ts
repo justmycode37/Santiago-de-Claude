@@ -41,8 +41,8 @@ export const journey = {
 export const sheet = { msg: '', retry: false, focus: null as JourneyFocus | null, y: 0, headKey: '', s3Step: null as JourneyStep | null };
 export const tracking = {
   viaAsk: 0, geoVersion: 1, track: null as TrackState | null, arrivedAt: null as JourneyStep[] | null,
-  /** The trip on which the last position good enough to tell had you off the way, or your ride gone without you. */
-  offFor: null as JourneyStep[] | null,
+  /** The last position good enough to tell, where it had you off the way of these steps, or your ride gone without you. Only here, never stored. */
+  strayed: null as { steps: JourneyStep[]; ll: LngLat; acc: number; t: number } | null,
   autoStep: 0, fixAt: 0, jump: null as { km: number; at: number; n: number } | null, userPickedAt: 0,
 };
 export const searchState = {

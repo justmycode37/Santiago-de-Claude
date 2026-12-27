@@ -248,11 +248,11 @@ const plan = (deps: number[], from = false, toG = STRAIGHT, more: { earlier?: st
     return { id: `j${d}`, dep: d, arr: busDep + 300, durationS: busDep + 300 - d, transfers: 0, walkS: 300, walkM: 400, legs };
   }),
 } as MessageInitShape<typeof PlanResponseSchema>);
-const fromHere = (from: LngLat, deps: number[]) => {
+const fromHere = (from: LngLat, deps: number[], on: Leg[] = []) => {
   const g = [from, at(400, 0), Q], gS = Math.round(lengthM(g) / 1.3);
   return create(PlanResponseSchema, { journeys: deps.map((d) => ({
     id: `p${d}`, dep: d, arr: d + gS + 360, durationS: gS + 360, transfers: 0, walkS: gS, walkM: 300,
-    legs: [walkLeg(WalkKind.ACCESS, g, d, gS, qQ), ride('11-0', qQ, d + gS + 60, qR, d + gS + 360)],
+    legs: [walkLeg(WalkKind.ACCESS, g, d, gS, qQ), ride('11-0', qQ, d + gS + 60, qR, d + gS + 360), ...on],
   })) } as MessageInitShape<typeof PlanResponseSchema>);
 };
 // The phone answers with where it last was, unless `phone.lost`; `asked`: how often it was asked
@@ -270,9 +270,9 @@ const fix = async (e: number, n: number, atMs?: number, accuracy = 10) => {
   LOC.onPosition({ coords: { longitude: at(e, n)[0], latitude: at(e, n)[1], accuracy }, timestamp: clock });
   await settle();
 };
-async function planFrom(from: LngLat, deps: number[], opts: { keepQuery?: boolean; fromVia?: boolean; toG?: LngLat[]; earlier?: string; without?: boolean } = {}) {
+async function planFrom(from: LngLat, deps: number[], opts: { keepQuery?: boolean; fromVia?: boolean; toG?: LngLat[]; earlier?: string; without?: boolean; on?: Leg[] } = {}) {
   S.journey.origin = { ll: from, label: 'Map centre' };
-  answer = opts.without ? fromHere(from, deps) : plan(deps, opts.fromVia, opts.toG, opts.earlier ? { earlier: opts.earlier } : {});
+  answer = opts.without ? fromHere(from, deps, opts.on) : plan(deps, opts.fromVia, opts.toG, opts.earlier ? { earlier: opts.earlier } : {});
   resetLogs();
   await PILL.startJourney(S.journey.dest!, opts.keepQuery ?? true, S.journey.origin);
   await settle();
@@ -993,19 +993,23 @@ group('28: A via added on board: on from the vehicle, not from the middle of its
     if (leg.kind.case === 'ride') Object.assign(leg.kind.value, { onboard: true, to: { ...leg.kind.value.to, seq: 3 } });
     return create(PlanResponseSchema, { journeys: [{ id: 'on', dep, arr: dep + 900, durationS: 900, transfers: 0, walkS: 0, walkM: 0, legs: [leg] }] } as MessageInitShape<typeof PlanResponseSchema>);
   };
-  /** On bus 11, `m` metres past the stop it was boarded at. */
-  const board = async (m: number) => {
+  /** A trip with bus 11, at its start; when the bus leaves (s). */
+  const begin = async (on: (t: number) => Leg[] = () => []) => {
     const t = fresh(null);
     Object.assign(S.journey, { join: null, shared: null });
     PILL.tripCache.clear();
     await fix(0, 0);
-    await planFrom(O, [t], { without: true });
-    const dep = t + Math.round(lengthM([O, at(400, 0), Q]) / 1.3) + 60;
+    await planFrom(O, [t], { without: true, on: on(t) });
+    const dep = t + Math.round(lengthM([O, at(400, 0), Q]) / 1.3) + 60, call = (seq: number, q: Quay, at: number) => ({ seq, quay: q, arr: at, dep: at, aimedArr: at, aimedDep: at });
+    trip = create(TripSchema, { tripId: '11-0', serviceDate: '2026-11-24', calls: [call(1, qQ, dep), call(2, qR, dep + 300), call(3, FAR, dep + 900)] } as MessageInitShape<typeof TripSchema>);
+    return dep;
+  };
+  /** On bus 11, `m` metres past the stop it was boarded at. */
+  const board = async (m: number) => {
+    const dep = await begin();
     await fix(400, -100, (dep - 5) * 1000);
     for (let d = 0; d <= m; d += 50) await fix(400, -100 - d, (dep + d / 5) * 1000);
     PILL.updateProgress();
-    const call = (seq: number, q: Quay, at: number) => ({ seq, quay: q, arr: at, dep: at, aimedArr: at, aimedDep: at });
-    trip = create(TripSchema, { tripId: '11-0', serviceDate: '2026-11-24', calls: [call(1, qQ, dep), call(2, qR, dep + 300), call(3, FAR, dep + 900)] } as MessageInitShape<typeof TripSchema>);
     answer = onward(dep);
     resetLogs(true);
     return S.journey.conn;
@@ -1111,6 +1115,91 @@ group('28: A via added on board: on from the vehicle, not from the middle of its
   for (let k = 0; k < 3; k++) await fix(400, -420, clock + 5000);
   await fixes(4, 900, -420, 250);
   deepEq(await goesOn(), ['11-0', 'onboard'], '28j. a good position had them on it again');
+
+  // Off the way, or left behind, and then no position at all
+  type Bus = { t0: number; s: { legs: { cancelled?: boolean }[]; from: { dep: number; skipped?: boolean }; to: { arr: number } } };
+  const buses = () => S.journey.steps.filter((s) => s.type === 'ride') as unknown as Bus[], bus = () => buses()[0];
+  /** `s` seconds after bus 11 was to leave, without a position: the vehicle a via ("via") or "Replan" goes on from, else the stop or, in metres east and north, the place. */
+  const onFrom = async (dep: number, s: number, by: 'via' | 'replan', lost = true) => {
+    clock = (dep + s) * 1000;
+    check(!LOC.gpsOn(), '28z. (no position)');
+    phone.lost = lost;
+    const on = TRACK.aboardNow()?.leg.tripId;
+    answer = onward(nowSec());
+    if (by === 'via') await add(W);
+    else await replan();
+    phone.lost = false;
+    const { origin } = S.journey;
+    return start()?.case === 'onboard' ? (on === '11-0' ? 'bus' : on!) : origin!.label === 'Your location' ? [Math.round((origin!.ll[0] - O[0]) * KX), Math.round((origin!.ll[1] - O[1]) * KY)] : origin!.label;
+  };
+  const waited = async () => {
+    const dep = await atStop();
+    gone = true;
+    await fix(400, -100, (dep + 100) * 1000);
+    gone = false;
+    return dep;
+  };
+  const walkedOff = async () => {
+    const dep = await atStop();
+    for (let k = 1; k <= 12; k++) await fix(400 + 50 * k, 0, (dep + 10 * k) * 1000);
+    return dep;
+  };
+  const gotOffEarly = async () => {
+    await board(250);
+    following(true);
+    for (let k = 1; k <= 8; k++) await fix(400 + 50 * k, -350, clock + 10000);
+    return bus().t0 / 1000;
+  };
+  /** Off the way at a place, last seen there so long before the bus leaves (s). */
+  const offBefore = (e: number, n: number, before: number, on?: (t: number) => Leg[]) => async () => {
+    const dep = await begin(on);
+    following(true);
+    for (let k = 0; k <= 8; k++) await fix((400 * k) / 30, 0, (dep - 440 + 10 * k) * 1000);
+    for (let k = 3; k >= 0; k--) await fix(e, n, (dep - before - 10 * k) * 1000);
+    check(!!S.tracking.track?.off, '28z. (off the way)');
+    return dep;
+  };
+  const later = (by: number) => {
+    const { s } = bus();
+    [s.from.dep, s.to.arr] = [s.from.dep + by, s.to.arr + by];
+    STEPS.applyLiveTimes(S.journey.steps);
+  };
+  /** Bus 12 goes on from where bus 11 ends, 155 s later. */
+  const two = offBefore(600, 100, 180, (t) => [ride('12-0', qR, t + 900, FAR, t + 1200)]);
+  const near = offBefore(600, 100, 180), slow = async () => ((prefs.walkKmh = 0.6 * 3.6), near());
+  const cases: [string, () => Promise<number>, number, string | number[]][] = [
+    ['left behind at the stop', waited, 235, [400, -100]], ['and once its ride is over', waited, 700, [400, -100]],
+    ['left behind and walked away', walkedOff, 235, [1000, 0]], ['and once its ride is over', walkedOff, 700, [1000, 0]],
+    ['got off early', gotOffEarly, 235, [800, -350]], ['and once its ride is over', gotOffEarly, 700, [800, -350]],
+    ['off the way, but the stop could be reached (283 m in 180 s)', near, 60, 'bus'], ['and got off it there', near, 700, 'Bern, Kornhausplatz'],
+    ['not at the pace set', slow, 60, [600, 100]], ['there 40 s after it left', offBefore(600, 100, 170), 60, 'bus'], ['or 80 s', offBefore(600, 100, 130), 60, [600, 100]],
+    ['too far', offBefore(1600, 100, 180), 60, [1600, 100]],
+    ['off the way after it left', offBefore(600, 100, -20), 280, [600, 100]],
+    ['it was late and had not left', async () => ((dep) => (later(240), dep))(await offBefore(600, 100, -20)()), 280, 'bus'],
+    ['it is cancelled', async () => ((dep) => ((bus().s.legs[0].cancelled = true), dep))(await near()), 60, [600, 100]],
+    ['and once its ride would be over', async () => ((dep) => ((bus().s.legs[0].cancelled = true), dep))(await near()), 700, [600, 100]],
+    ['it leaves out the stop', async () => ((dep) => ((bus().s.from.skipped = true), dep))(await near()), 700, [600, 100]],
+    ['a ride after one that could be reached counts', two, 600, '12-0'],
+    ['but not one that does not run', async () => ((dep) => ((buses()[1].s.legs[0].cancelled = true), dep))(await two()), 600, 'Bern, Kornhausplatz'],
+    ['in a tunnel on board', async () => (await board(250), following(true), bus().t0 / 1000), 150, 'bus'],
+    ['no position since the start', async () => ((dep) => (following(true), dep))(await begin()), 60, 'bus'],
+    ['on it again by a good position', async () => (await gotOffEarly(), await fix(400, -420, clock + 5000), await fix(400, -425, clock + 5000), bus().t0 / 1000), 270, 'bus'],
+  ];
+  for (const [what, go, s, want] of cases) for (const by of ['via', 'replan'] as const) {
+    deepEq(await onFrom(await go(), s, by), want, `28z. ${by}: ${what}`);
+    prefs.walkKmh = 4.68;
+  }
+  dep = await walkedOff();
+  clock = (dep + 240) * 1000;
+  LOC.onPosition({ coords: { longitude: at(5000, 5000)[0], latitude: at(5000, 5000)[1], accuracy: 2000 }, timestamp: clock });
+  deepEq(await onFrom(dep, 241, 'replan'), [1000, 0], '28z. not from a rough guess since');
+  dep = await walkedOff();
+  phone.at = at(300, -50);
+  deepEq(await onFrom(dep, 700, 'replan', false), [300, -50], '28z. a new position that comes is better');
+  dep = await offBefore(1600, 100, 180)();
+  clock = (dep - 60) * 1000;
+  await planFrom(O, [nowSec()], { without: true });
+  eq(await onFrom(bus().t0 / 1000, 60, 'replan'), 'bus', '28z. another plan knows nothing of it');
 
   const down = () => { throw Object.assign(new Error('down'), { reason: 'down' }); }, picked = { title: 'Start', lngLat: O };
   const pick = () => (Object.assign(S.journey, { query: { mode: 'dep', date: '2020-01-01', time: '08:00' } }), (S.searchState.tripStart = picked));
