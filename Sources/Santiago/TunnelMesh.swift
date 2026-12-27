@@ -147,7 +147,10 @@ nonisolated struct TunnelMesh {
         face(f, i, mouths)
         for w in f.wings { wing(f, i, file.wings[w], first) }
         for m in mouths {
-            tube(m, Array(file.tracks[m.hole.tracks]))
+            // (as deep as the front's wall beside it)
+            let floor = m.line[0].z, beside = f.right * (m.half + 0.1), middle = f.right * m.middle
+            let low = [-beside, beside].flatMap { feet(i, middle, middle + $0, floor: SIMD2(floor, floor)) }.filter(\.isUsual).map { min($0.low.x, $0.low.y) }.min() ?? floor - Self.foot
+            tube(m, Array(file.tracks[m.hole.tracks]), foot: floor - low)
             if m.isFree { shell(m) }
         }
     }
@@ -259,7 +262,8 @@ nonisolated struct TunnelMesh {
         return t < 0.01 ? Array(some[..<i]) : some[..<i] + [Section(p: a.p + (b.p - a.p) * t, right: a.right + (b.right - a.right) * t, across: Self.unit(a.across + (b.across - a.across) * t), along: end, high: a.high + (b.high - a.high) * t)]
     }
 
-    private mutating func tube(_ m: TunnelMouth, _ tracks: [Double]) {
+    /// - Parameter foot: how far its floor goes down at the front
+    private mutating func tube(_ m: TunnelMouth, _ tracks: [Double], foot: Double) {
         let some = Self.cut(Self.sections(m), at: TunnelMouth.inside), long = some[some.count - 1].along, h = m.hole, ring = Self.opening(h), half = h.wide / 2, up = SIMD3(0.0, 0, 1)
         // (one that is not deep, since the land over it is not known to be, gets dark all the sooner)
         let faster = h.isThrough ? 1 : max(1, TunnelMouth.inside / long)
@@ -294,8 +298,8 @@ nonisolated struct TunnelMesh {
             // A little behind the front it goes down: one would look through below it, where the land before it lies lower. It is as light as the way out there, and wider than the floor, for whoever looks in from the side.
             // (Not at the front itself: what lies less than 0.7 m behind the land is drawn before that, `TunnelShader`, and stood as a pale sill across half a metre of the way.)
             let (l, r) = (i == 0 ? from - 0.4 : from, i == lines.count - 1 ? to + 0.4 : to)
-            func edge(_ v: Double, _ z: Double) -> Corner { let p = m.place(0, v / m.share) + m.front.inward * 0; return Corner(p: SIMD3(p.x, p.y, some[0].p.z + m.rise * Self.end / m.share + z), n: up, tone: h.way.rawValue | Self.inside, beside: v - t, edge: h.way.isRail ? h.wide : wide, high: -0.5) }
-            add([edge(l, -Self.foot), edge(r, -Self.foot), edge(r, 0.05), edge(l, 0.05)])
+            func edge(_ v: Double, _ z: Double) -> Corner { let p = m.place(0, v / m.share) + m.front.inward * Self.end; return Corner(p: SIMD3(p.x, p.y, some[0].p.z + m.rise * Self.end / m.share + z), n: up, tone: h.way.rawValue | Self.inside, beside: v - t, edge: h.way.isRail ? h.wide : wide, high: -0.5) }
+            add([edge(l, -foot), edge(r, -foot), edge(r, 0.05), edge(l, 0.05)])
         }
         // Where it ends, for whoever looks in, it is dark.
         guard !h.isThrough, let end = some.last else { return }
