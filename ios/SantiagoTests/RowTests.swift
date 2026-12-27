@@ -61,7 +61,7 @@ final class RowTests: XCTestCase {
         var found: [String] = [], read = 0
         for case let url as URL in files where url.pathExtension == "swift" {
             read += 1
-            for line in try String(contentsOf: url, encoding: .utf8).split(separator: "\n") where line.contains(#/Image\((systemName|symbol): .*\.frame\(width: [0-9]+\)\.accessibilityHidden\(true\)/#) {
+            for line in try String(contentsOf: url, encoding: .utf8).split(separator: "\n") where line.contains("Image(") && line.contains(#/Image\((systemName|symbol): .*\.frame\(width: [0-9]+\)\.accessibilityHidden\(true\)/#) {
                 found.append("\(url.lastPathComponent): \(line.trimmingCharacters(in: .whitespaces))")
             }
         }
