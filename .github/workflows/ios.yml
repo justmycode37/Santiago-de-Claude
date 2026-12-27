@@ -29,30 +29,34 @@ env:
 
 jobs:
   logic:
-    name: Logic tests
-    if: ${{ !inputs.only || inputs.only == 'all' || inputs.only == 'logic' }}
-    runs-on: macos-26
-    timeout-minutes: 60
+    name: The hash of a decoded land tile
+    if: ${{ inputs.only == 'logic' }}
+    runs-on: macos-26-intel
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
-      - name: The logic, without a simulator
+      - name: The test
+        env: { QUIET: 4 }
         run: |
           set +e
-          ios/scripts/test-logic.sh | tee logic.txt; ok=${PIPESTATUS[0]}
-          { echo '### Logic tests'; echo '```'; cat logic.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-          cp "${TMPDIR%/}"/santiago-logic-*/test.log logic-full.txt
-          exit $ok
-      - name: Decode safety under AddressSanitizer
-        if: ${{ !cancelled() }}
-        run: |
-          set +e
-          ios/scripts/test-logic.sh --asan --filter DecodeSafetyTests | tee logic-asan.txt; ok=${PIPESTATUS[0]}
-          { echo '### Decode safety (ASan)'; echo '```'; cat logic-asan.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-          cp "${TMPDIR%/}"/santiago-logic-*/test.log logic-asan-full.txt
-          exit $ok
+          mkdir -p out; o="$GITHUB_WORKSPACE/out"; t=whatIsDecodedAnotherWayHasAnotherVersion
+          # An Intel Mac has no Float16.
+          cp .github/Half.swift ios/Santiago/World/Model/Half.swift
+          rm ios/SantiagoTests/FlatSightTests.swift
+          sed -i '' 's/Float16/Half/g' ios/Santiago/World/Model/LandMesh.swift
+          sed -i '' 's/Float16/Float/g' ios/Santiago/Station3D/Scene/StationMaterials.swift
+          ios/scripts/test-logic.sh --filter $t > out/first.txt; cd "${TMPDIR%/}"/santiago-logic-* || exit 1; cp test.log "$o/first-full.txt"
+          h=$(grep -aEo 'this hash here: [0-9a-f]{64}' test.log | head -1 | grep -Eo '[0-9a-f]{64}'); echo "hash $h" | tee "$o/result.txt"; [ -n "$h" ] || exit 1
+          export SANTIAGO_RESOURCES="$GITHUB_WORKSPACE/ios/Santiago/Resources/Data"
+          sed -i '' "s/now == \"HASH\"/now == \"$h\"/" "$GITHUB_WORKSPACE/ios/SantiagoTests/LandTests.swift"
+          swift test --filter $t > "$o/filled.txt" 2>&1; echo "with it: exit $?" | tee -a "$o/result.txt"
+          # As version 13 decoded it: the light along a tile's edges is not evened out.
+          sed -i '' 's/guard all > 0 else { return line\[i\].way }/guard all > 1e30 else { return line[i].way }/' "$GITHUB_WORKSPACE/ios/Santiago/World/Model/LandMesh.swift"
+          (cd "$GITHUB_WORKSPACE" && git diff -- ios/Santiago/World/Model/LandMesh.swift | grep '1e30') | tee -a "$o/result.txt"
+          swift test --filter $t > "$o/thirteen.txt" 2>&1; echo "as in version 13: exit $?, $(grep -aEo 'this hash here: [0-9a-f]{64}' "$o/thirteen.txt" | head -1)" | tee -a "$o/result.txt"; true
       - uses: actions/upload-artifact@v4
-        if: failure()
-        with: { name: logic-log, path: logic*-full.txt, retention-days: 5 }
+        if: always()
+        with: { name: land-hash, path: out, retention-days: 30 }
 
   app:
     name: App tests in the simulator

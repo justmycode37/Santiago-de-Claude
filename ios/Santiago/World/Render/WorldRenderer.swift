@@ -119,6 +119,7 @@ final class WorldRenderer {
         context = WorldContext(gpu: gpu, feed: feed)
         feed.arrived = { [weak self] in self?.wantsFrame() }
         WorldStages.reach("world made")
+        WorldStages.timers(after: "world made")
         builds = [Task { [weak self, context] in await context.sight.build(); WorldStages.reach("sight built"); self?.wantsFrame() }, Task { await build() }]
     }
 

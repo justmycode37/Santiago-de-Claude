@@ -169,6 +169,7 @@ enum WorldScenes {
         let host = app.map.hostView(), wasAsleep = app.map.isAsleep, stalls = Stalls(), began = CACurrentMediaTime()
         app.page = .map
         WorldStages.reach("map opened")
+        WorldStages.timers(after: "map opened")
         if moves {
             let up = 300 / (512 * pow(2, c.zoom)) * 360
             app.map.setCamera(center: CLLocationCoordinate2D(latitude: c.center.latitude + up * cos(c.center.latitude * .pi / 180), longitude: c.center.longitude + up), heading: c.heading + 20, duration: 4, curve: .linear)
