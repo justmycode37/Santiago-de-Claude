@@ -230,6 +230,40 @@ import Testing
         #expect(dark.isEmpty)
     }
 
+    /// Any other step has the coarser tile's light on the way to that, or it would jump when that takes over: here a cliff, and the level land beside it. So a tile without a quay is written as if there were none, and one with a quay is, too, but at that.
+    @Test func aCliffTakesTheCoarserLight() throws {
+        let child = LandGrid.child(Self.key, 1), r = LandGrid.rect(child), up = LandGrid.rect(Self.key)
+        func cliff(_ m: SIMD2<Double>) -> Double { 406 + 12 * max(0, min(1, (m.y - 12 + 1.2 * sin(m.x * 0.9)) / 1.5 + 0.5)) }
+        for lines in [[], [Self.line([SIMD2(80, 45), SIMD2(-80, 45)], level: 416)]] {
+            func made(_ k: TileKey) throws -> TileBlob { LandCut.apply([], shores: lines, to: try Self.tile(k, 40, cliff), k) }
+            let new = try made(child), mesh = try #require(LandMesh(new)), sheet = try #require(LandSheet(child, new)), above = try #require(LandSheet(Self.key, made(Self.key)))
+            #expect(mesh.quays.isEmpty == lines.isEmpty && new.count == (lines.isEmpty ? 4 : 5))
+            let out = UnsafeMutablePointer<LandVertex>.allocate(capacity: sheet.points)
+            defer { out.deallocate() }
+            _ = sheet.write(to: out, above: above)
+            var beside = 0, steps = 0, wrong: [Int] = []
+            for (i, q) in mesh.points.enumerated() {
+                let x = Double(q.x & 0x7fff) / 32767, y = Double(q.y) / 32767
+                if !lines.isEmpty, abs((Self.frame.y - r.north - y * r.height) / Self.frame.metre - 45) < 7 { continue }
+                let u = (r.west + x * r.width - up.west) / up.width, w = (r.north + y * r.height - up.north) / up.height, s = try #require(above.spot(u, w))
+                // (at a step it is asked some centimetres up or down the slope, too)
+                var there = [s]
+                for d in [SIMD2(Double(q.lean.x), Double(q.lean.y)), SIMD2(Double(s.lean.x), Double(s.lean.y))] where simd_length(d) > 1e-3 {
+                    let d = simd_normalize(d) * 8 / 32767
+                    for d in [d, -d] { if let t = above.spot(u + d.x, w - d.y) { there.append(t) } }
+                }
+                let to = out[i].leanAbove, isThere = there.contains { t in
+                    let l = LandMesh.Point.lean(t.lean, wall: Int(max(0, min(3, t.wall)).rounded()))
+                    return abs(Int(l.x) - Int(to.x)) < 3 && abs(Int(l.y) - Int(to.y)) < 3
+                }
+                if !isThere { wrong.append(i) }
+                if q.wall == 0, s.wall > 1.1, simd_length(s.lean) > 0.55 { beside += 1 } else if q.wall == 2 { steps += 1 }
+            }
+            #expect(beside > 10 && steps > 0, "\(beside) \(steps)")
+            #expect(wrong.isEmpty, "\(wrong.count) of \(mesh.points.count)")
+        }
+    }
+
     /// What is cut for a landmark or a tunnel is cut out of the quay, not the other way round; and a tile no wall comes near to stays as it is.
     @Test func cutsComeAfterQuays() throws {
         let blob = try Self.tile(Self.key, 40, Self.rough), line = Self.line([SIMD2(80, 0), SIMD2(-80, 0)])
@@ -239,6 +273,10 @@ import Testing
         let inside = try #require(Self.height(sheet, SIMD2(0, 1))), beside = try #require(Self.height(sheet, SIMD2(8, 1)))
         #expect(abs(inside - 406.5) < 0.02 && abs(beside - 408) < 0.02)
         #expect(LandCut.apply([], shores: [Self.line([SIMD2(80, 200), SIMD2(-80, 200)])], to: blob, Self.key).data == blob.data && LandCut.apply([], shores: [], to: blob, Self.key).data == blob.data)
+        // (one beside it that comes near and moves nothing: it is not even written anew)
+        let south = -LandGrid.rect(Self.key).height / Self.frame.metre / 2 - 4.5
+        func place(_ b: TileBlob) -> UnsafeRawPointer? { b.data.withUnsafeBytes { $0.baseAddress } }
+        #expect(place(LandCut.apply([], shores: [Self.line([SIMD2(80, south), SIMD2(-80, south)])], to: blob, Self.key)) == place(blob))
         // (nor is one that says nothing a wall)
         #expect(LandCut.apply([], shores: [Self.line([SIMD2(3, 0), SIMD2(3, 0.001)])], to: blob, Self.key).data == blob.data)
     }

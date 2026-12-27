@@ -238,7 +238,7 @@ def main():
     load(store.vector, [(shore_lines.LEVEL, *k) for k in some])
     lines, houses, builds = [], [], []
     with pool_of() as pool:
-        for k, water, ls, h, wood, b in pool.imap_unordered(shore, some, chunksize=4):
+        for k, water, ls, h, wood, b in pool.imap(shore, some, chunksize=4):
             waters[k], woods[k] = water, wood
             lines += ls
             if len(h): houses.append(h)

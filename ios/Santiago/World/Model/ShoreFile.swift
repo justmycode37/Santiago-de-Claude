@@ -70,8 +70,8 @@ nonisolated struct ShoreFile: Sendable {
             isWhole = isWhole && at == end
         }
         let n = word(), m = word()
-        // (each number is a byte at least)
-        guard isWhole, n > 0, n <= all.count, m <= all.count else { return false }
+        // (each number is a byte at least, a point is six of them, and a wall is one more and two points: what is reserved for them is no more than a few times the file)
+        guard isWhole, n > 0, n <= all.count / 13, m <= all.count / 6 else { return false }
         var from = 0
         walls.reserveCapacity(n)
         column(n) { _, v in walls.append(Wall(points: from..<from + v >> 1, isClosed: v & 1 != 0)); from += v >> 1 }

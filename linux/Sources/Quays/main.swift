@@ -177,6 +177,35 @@ if words[0] == "count" {
         print("trees on these tiles: \(n); the land there is lower by more than 0.3 m at \(down.count), 1 m at \(down.count { $0.0 > 1 }); higher by more than 0.3 m at \(up)")
         for m in down.sorted(by: { $0.0 > $1.0 }).prefix(12) { print("  \(m.1)") }
     }
+} else if words[0] == "blend" {
+    // How the tiles are written for the chip, against the app without the quays (`before.txt`): the tiles without a quay, and those with one.
+    nonisolated(unsafe) var sum = [String: Int]()
+    let names = try! FileManager.default.contentsOfDirectory(atPath: folder).filter { $0.hasPrefix("land-\(level)-") }.sorted(), lock = NSLock()
+    DispatchQueue.concurrentPerform(iterations: names.count) { [shores, tunnels, folder] i in
+        let w = names[i].split(separator: "-").map { Int($0) ?? 0 }, k = TileKey(w[1], w[2], w[3]), up = LandGrid.parent(k)
+        guard let blob = raw(folder, k), let over = raw(folder, up) else { return }
+        let lines = shores.lines(in: LandGrid.rect(k), level: Int(k.level)), linesUp = shores.lines(in: LandGrid.rect(up), level: Int(up.level)), c = tunnels.changes(in: LandGrid.rect(k), level: Int(k.level))
+        for on in [false, true] {
+            guard let s = LandSheet(k, made(blob, k, on ? lines : [], tunnels)), let above = LandSheet(up, made(over, up, on ? linesUp : [], tunnels)) else { return }
+            let quays = Set(s.blob.array(4, as: UInt32.self)), size = MemoryLayout<LandVertex>.stride
+            let a = UnsafeMutablePointer<LandVertex>.allocate(capacity: s.points), b = UnsafeMutablePointer<LandVertex>.allocate(capacity: s.points)
+            memset(a, 0, s.points * size); memset(b, 0, s.points * size)
+            let x = s.write(to: a, above: above), y = s.before(to: b, above: above)
+            var other = 0, faces = 0, stray = 0
+            for i in 0..<s.points where memcmp(a + i, b + i, size) != 0 {
+                other += 1
+                if !quays.contains(UInt32(i)) { stray += 1 } else if (Int(a[i].lean.x) & 1) == 1 && (Int(a[i].lean.y) & 1) == 0 { faces += 1 }
+            }
+            let kind = (on ? "with the quays, " : "without them, ") + (quays.isEmpty ? "a tile with none" : "a tile with one") + (c.cuts.isEmpty ? "" : ", with a tunnel's cut")
+            let isSame = x.usual == y.usual && x.most == y.most && x.edge == y.edge
+            a.deallocate(); b.deallocate()
+            lock.withLock {
+                sum[kind + ": tiles", default: 0] += 1; sum[kind + ": points", default: 0] += s.points; sum[kind + ": tiles written otherwise", default: 0] += other > 0 || !isSame ? 1 : 0
+                sum[kind + ": points written otherwise", default: 0] += other; sum[kind + ": of them on a face", default: 0] += faces; sum[kind + ": of them not a quay's", default: 0] += stray; sum[kind + ": quays' points", default: 0] += quays.count
+            }
+        }
+    }
+    print("== how level \(level) is written on the way to \(level - 1)"); for (k, v) in sum.sorted(by: { $0.key < $1.key }) { print("  \(k): \(v)") }
 } else {
     for l in try! String(contentsOfFile: words[3], encoding: .utf8).split(separator: "\n") {
         let w = l.split(separator: " "), middle = CLLocationCoordinate2D(latitude: Double(w[1])!, longitude: Double(w[2])!), own = LocalFrame(middle), k = LandGrid.key(level, middle)
