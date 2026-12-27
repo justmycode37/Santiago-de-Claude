@@ -17,11 +17,12 @@ from scipy.spatial import cKDTree
 from shapely import contains_xy, prepare
 from shapely.geometry import LineString, Polygon, box
 from shapely.ops import unary_union
-import shore_file, shore_lines, shore_walls, swiss_mesh
+import bridge_file, shore_file, shore_lines, shore_walls, swiss_mesh
 from swiss_land import degrees, metres
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 OUT = ROOT / "ios/Santiago/Resources/Data/Map/shores.bin"
+BRIDGES = OUT.with_name("bridges.bin")
 COUNTRY = (5.94, 45.81, 10.50, 47.82)
 # The level of the overview, and of the land that is measured: a finer one has the same quays.
 ROUGH, FINE = 11, 17
@@ -116,8 +117,23 @@ def wet(q):
     return out
 
 
+ends = []
+
+
+def bridges():
+    """Where the bridges of the app end: LV95, how high, half their width; and a tree to find them."""
+    b = bridge_file.read(BRIDGES.read_bytes())
+    at = np.concatenate([b["line"][b["first"][:-1].astype(int)], b["line"][b["first"][1:].astype(int) - 1]])
+    e, n = metres(at[:, 0], at[:, 1])
+    out = np.column_stack([e, n, at[:, 2], np.tile(b["width"] / 2, 2)])
+    return out, cKDTree(out[:, :2])
+
+
 def walls(line):
-    found, told = shore_walls.along(line, lambda q: swiss_mesh.heights(q, FINE, 1), wet)
+    if not ends: ends.append(bridges())
+    all_, tree = ends[0]
+    near = sorted({i for k in tree.query_ball_point(shore_walls.stations(line, 5.0)[0], 12) for i in k})
+    found, told = shore_walls.along(line, lambda q: swiss_mesh.heights(q, FINE, 1), wet, all_[near])
     # For the count: how high the water is painted up the land today, and how wide a dry strip lies before it.
     up, z = told["up"], shore_walls.ZERO
     ok = np.isfinite(told["level"]) & (np.abs(up[:, z:z + 12]).max(1) > 0)

@@ -10,6 +10,9 @@ ZERO = 24
 # Metres: a wall is at least so high, one stands at least so far along the shore, and the land may be put right so far from the line.
 LOWEST, SHORTEST, WATERSIDE, LANDSIDE = 0.45, 4.0, 6.0, 4.5
 
+# Metres: a bridge's end more than that below a wall's head goes through it.
+PASS = 0.4
+
 # How far the file may be off, metres: the water's level, the wall's height, and how far land and water are put right.
 ENOUGH = (0.06, 0.1, 0.8, 1.5)
 
@@ -51,9 +54,10 @@ def groups(on):
     return list(zip(e[::2], e[1::2]))
 
 
-def walls(land, wet, s, go, told=None):
+def walls(land, wet, s, go, told=None, ends=None):
     """Runs along one line: which stations, how high the water is there, how high the land right behind the edge, and how far land and water have to be put right.
-    `land`: heights for each station (rows) at `AWAY`; `wet`: whether that place is painted as water; `go`: the way to the land there."""
+    `land`: heights for each station (rows) at `AWAY`; `wet`: whether that place is painted as water; `go`: the way to the land there.
+    `ends`: of bridges (`beside`)."""
     n, step = len(land), s[1] - s[0]
     many = lambda m: max(1, int(round(m / step)))
     # How far it is over the water, or over the land, to the other shore.
@@ -127,6 +131,12 @@ def walls(land, wet, s, go, told=None):
     # How far behind the edge the land is put right: to where it is as high as that, and some more.
     reach = np.minimum(np.minimum(running(AWAY[head], many(1), np.max) + 0.75, LANDSIDE), running(deep, many(1), np.min) / 2)
     reach = np.maximum(0.5, reach)
+    # Where a bridge comes to the land lower than the wall is there is a way through that; one that comes higher has an earth of its own behind the wall, which stays.
+    for i, away, deck in ends or ():
+        top = level[i] + high[i]
+        isWall[i[deck < top - PASS]] = False
+        i = i[deck > top + PASS]
+        reach[i] = np.minimum(reach[i], max(0.5, away - 1))
     water = np.maximum(0.5, np.minimum(WATERSIDE, running(wide, many(1), np.min) * 0.6))
     out, far = [], running(isWall.astype(float), many(40), np.mean)
     for a, b in groups(isWall & ok):
@@ -152,9 +162,20 @@ def walls(land, wet, s, go, told=None):
     return out
 
 
-def along(line, land, wet):
+def beside(p, go, ends):
+    """The bridges' ends that lie on this shore: at which stations, how far behind the line, and how high. `ends`: places in LV95, height and half a width, in rows."""
+    out = []
+    for x, y, z, half in ends:
+        e = np.array([x, y]) - p
+        away = (e * go).sum(1)
+        i = np.flatnonzero((np.abs(e[:, 0] * go[:, 1] - e[:, 1] * go[:, 0]) < half + 1) & (away > -1.5) & (away < LANDSIDE + 1))
+        if len(i): out.append((i, float(away[i].min()), z))
+    return out
+
+
+def along(line, land, wet, ends=()):
     """The walls of one shore, each as a line of its own: places in LV95, and for each the water's level, how high the wall is, and how far land and water are put right.
-    `land`, `wet`: ask how high the land is at places, and whether they are painted as water. And what the stations saw, for the count."""
+    `land`, `wet`: ask how high the land is at places, and whether they are painted as water; `ends`: of the bridges near it. And what the stations saw, for the count."""
     p, go, s, isRing = stations(line)
     q = (p[:, None] + go[:, None] * AWAY[None, :, None]).reshape(-1, 2)
     h, w = land(q).reshape(len(p), -1), wet(q).reshape(len(p), -1)
@@ -165,11 +186,11 @@ def along(line, land, wet):
         for r in walls(h, w, s, go): on[r["a"]:min(r["b"], len(on))] = True
         free = groups(~on)
         if free: a, b = max(free, key=lambda g: g[1] - g[0]); turn = (a + b) // 2
-        h, w, go = (np.concatenate([np.roll(v[:-1], -turn, 0), v[turn:turn + 1]]) for v in (h, w, go))
+        h, w, go, p = (np.concatenate([np.roll(v[:-1], -turn, 0), v[turn:turn + 1]]) for v in (h, w, go, p))
     told = {}
     out, d = [], np.hypot(*np.diff(line, axis=0).T)
     at = np.concatenate([[0], np.cumsum(d)])
-    for r in walls(h, w, s, go, told):
+    for r in walls(h, w, s, go, told, beside(p, go, ends)):
         i = np.arange(r["a"], r["b"])
         isClosed = isRing and r["a"] == 0 and r["b"] == len(s)
         from_, to = s[i[0]] + s[turn], s[i[-1]] + s[turn]

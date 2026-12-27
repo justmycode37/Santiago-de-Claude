@@ -12,7 +12,7 @@ jobs:
     timeout-minutes: 300
     steps:
       - uses: actions/checkout@v4
-        with: { sparse-checkout: ios/scripts, persist-credentials: false }
+        with: { sparse-checkout: "ios/scripts\nios/Santiago/Resources/Data/Map", persist-credentials: false }
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
       - run: pip install -q numpy scipy shapely
