@@ -164,7 +164,8 @@ them); the meta not answering, it asks through the via as a place all the same.
 **While you are on a vehicle** a via added, changed (its stay too) or removed plans on from that vehicle, not from the
 middle of its line (`replanVia()` in `src/app/pill.ts`, through `KanteJourney.onboard()` as in "Another vehicle than
 planned" below). `aboardNow()` in `src/app/tracking.ts` tells which one: by GPS past the platform you boarded at and not
-yet where you get off, or, following without GPS good enough to tell (a tunnel), by the live times. Following but between
+yet where you get off, or, following without GPS good enough to tell (a tunnel), by the live times; a coarse position does
+not put you back on board where the last good one had you off the way, or your ride gone without you. Following but between
 vehicles, it plans from where you are (without GPS: from the stop you got off at last by the live times). Either way it leaves now, whatever start and time were picked, unless the trip has
 not begun yet. With no answer or no way on, the journey stays as it was, with the via it had.
 
