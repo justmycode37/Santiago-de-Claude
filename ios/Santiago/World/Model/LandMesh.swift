@@ -953,7 +953,11 @@ nonisolated struct LandVertex: BitwiseCopyable, Sendable {
 
 nonisolated extension LandSheet {
     /// How far a tile is from the one above it, metres: at the worst twentieth of its points, at most, and at most along its edges.
-    struct Steps: Sendable { var usual: Float = 0, most: Float = 0, edge: Float = 0 }
+    struct Steps: Sendable {
+        var usual: Float = 0, most: Float = 0, edge: Float = 0
+        /// There is a tile above, but no place could be found on it: this one stands by itself for now.
+        var isAlone = false
+    }
 
     /// Writes the vertices for the graphics chip and measures.
     func write(to out: UnsafeMutablePointer<LandVertex>, above: LandSheet?) -> Steps {
@@ -964,7 +968,7 @@ nonisolated extension LandSheet {
         } else {
             blob.read(2, as: LandMesh.Point.self) { p in for i in 0..<points { let q = p[i]; out[i] = LandVertex(x: q.x, y: q.y, h: q.h, lean: q.lean, step: 0, leanAbove: q.lean) } }
         }
-        return Steps()
+        return Steps(isAlone: above != nil)
     }
 
     /// The coarser tile's way up at a spot, with how much of a wall it is there.

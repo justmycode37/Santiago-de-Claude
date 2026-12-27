@@ -445,12 +445,13 @@ import Testing
 
     /// Tiles that turn out to be on the disk while the feed picks what to load are loaded all the same: they were in neither lane, and on a still map nobody asked
     /// again. More than the local lane has seats: with all of them taken, and once all is loaded, the feed is at rest.
-    @Test(.serialized, arguments: [false, true]) @MainActor func whatIsFoundBetweenTheLanesIsLoaded(isSlow: Bool) async throws {
+    @Test(arguments: [false, true]) @MainActor func whatIsFoundBetweenTheLanesIsLoaded(isSlow: Bool) async throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: "load-late-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
-        let feed = TileFeed(folder: folder, fetch: { _ in throw URLError(.notConnectedToInternet) }), source = LateSource(isSlow: isSlow)
         // No tile is decoded for now: all the pool's places are taken, by somebody who sleeps. (A decode that waits by itself holds a thread, and with it, on a small Mac, the test that is to let it go.)
-        let pool = DecodePool.shared, held = OSAllocatedUnfairLock(initialState: (isHeld: true, places: 0))
+        // The pool is this test's own: all others decode in the one of the app, and would stand still meanwhile.
+        let pool = DecodePool(total: 3, maxSlow: 2), held = OSAllocatedUnfairLock(initialState: (isHeld: true, places: 0))
+        let feed = TileFeed(folder: folder, pool: pool, fetch: { _ in throw URLError(.notConnectedToInternet) }), source = LateSource(isSlow: isSlow)
         defer { held.withLock { $0.isHeld = false } }
         for _ in 0..<pool.total {
             Task {

@@ -389,7 +389,8 @@ final class LandStore {
             if place == places.count { places.append(nil); uses.append(0) }
             places[place] = Place(slice: slice, triangles: vertices, corners: sheet.corners, short: sheet.short, bytes: slice.bytes + own)
             uses[place] = gpu.ring.frame
-            let newSlot = LandSlot(sheet, steps: steps, place: place, born: key.level == LandTree.first ? 0 : born, serial: takeSerial(), aboveLevel: aboveLevel)
+            // (standing by itself it is on its own level: the tile above joins it when it comes anew)
+            let newSlot = LandSlot(sheet, steps: steps, place: place, born: key.level == LandTree.first ? 0 : born, serial: takeSerial(), aboveLevel: steps.isAlone ? Int(key.level) : aboveLevel)
             insertSlot(newSlot)
             if bytes > limit { drop(to: limit, gpu) }
             bumpVersion(in: sheet.rect)
@@ -423,7 +424,8 @@ final class LandStore {
                 let steps = await Self.copy(childSheet, parent, to, shelf: shelf, key: cKey, aboveLevel: parentLevel)
                 if let beforeJoin { await beforeJoin(cKey) }
                 // (It counts that both are the same land as before. The one above may have been baked anew itself meanwhile, and the overview's stay when all else goes: nobody would come back for this one.)
-                guard let curChild = slots[cKey], curChild.serial == childSerial, slots[parent.key]?.sheet === parentSheet else {
+                // (and nothing found on the one above is no reason to leave the one it is on)
+                guard !steps.isAlone, let curChild = slots[cKey], curChild.serial == childSerial, slots[parent.key]?.sheet === parentSheet else {
                     gpu.arena.give(slice, after: gpu.ring.frame)
                     done()
                     return
@@ -556,7 +558,8 @@ final class LandStore {
     @concurrent private nonisolated static func copy(_ sheet: LandSheet, _ aboveSlot: LandSlot?, _ to: Memory, shelf: TileShelf?, key: TileKey, aboveLevel: Int) async -> LandSheet.Steps {
         sheet.blob.read(3, as: UInt8.self) { to.triangles.copyMemory(from: $0.baseAddress!, byteCount: $0.count) }
         let steps = sheet.write(to: to.vertices, above: aboveSlot?.sheet)
-        if let shelf, let baked = try? bake(sheet, to.vertices, steps, aboveLevel: aboveLevel) { shelf.writeAsync(key, baked) }
+        // (one that stands by itself although there is a tile above it is not kept like that: the next time it is joined)
+        if let shelf, !steps.isAlone, let baked = try? bake(sheet, to.vertices, steps, aboveLevel: aboveLevel) { shelf.writeAsync(key, baked) }
         return steps
     }
 

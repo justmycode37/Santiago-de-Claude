@@ -1189,6 +1189,37 @@ import Testing
         }
     }
 
+    /// A tile that finds nothing on the one above it, since that cannot be read, stands by itself. It is not taken for one that lies on it: when that comes anew they are joined. And one that lies on another tile stays there meanwhile.
+    @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func aTileThatFoundNothingIsJoinedLater() async throws {
+        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device)), first = LandGrid.key(LandTree.first, CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391))
+        let fine = LandGrid.key(14, CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)), parent = LandGrid.parent(fine), store = LandStore()
+        func put(_ k: TileKey, _ height: Double) async throws {
+            store.put(k, try LandMesh(QuantizedMesh(Self.tile(4, low: 500, high: 600) { _, _ in height }), k).blob(), gpu, now: { 1 }) {}
+            for _ in 0..<400 where store.slots[k]?.sheet == nil || store.isBusy { try await Task.sleep(for: .milliseconds(5)) }
+            try #require(store.slots[k]?.sheet != nil && !store.isBusy)
+        }
+        /// The tile as if its grid could not be read: no place is found on it.
+        func deafen(_ k: TileKey) throws {
+            let s = try #require(store.slots[k]?.sheet)
+            var w = TileBlob.Writer()
+            for i in 0..<4 { w.add(s.blob.array(i, as: UInt8.self)) }
+            w.add([UInt32](repeating: 0, count: s.squares * s.squares + 1))
+            w.add([UInt32]())
+            let deaf = LandSheet(baked: k, blob: try w.blob(), low: s.low, range: s.range, parts: s.parts, points: s.points, corners: s.corners, short: s.short, squares: s.squares, lidSquares: 0, lidPoint: s.points)
+            try #require(deaf.spot(0.5, 0.5) == nil)
+            store.slots[k]?.sheet = deaf
+        }
+        try await put(first, 510)
+        try await put(parent, 540)
+        try deafen(parent)
+        try await put(fine, 560)
+        #expect(store.slots[fine]?.steps.most == 0 && store.slots[fine]?.aboveLevel == Int(fine.level), "it is taken for one on level \(store.slots[fine]?.aboveLevel ?? -1)")
+        // The one above comes anew, whole.
+        store.slots[parent] = nil
+        try await put(parent, 540)
+        #expect(store.slots[fine]?.aboveLevel == Int(parent.level) && abs((store.slots[fine]?.steps.most ?? 0) - 20) < 0.1, "not joined: level \(store.slots[fine]?.aboveLevel ?? -1), \(store.slots[fine]?.steps.most ?? -1) m")
+    }
+
     /// While a tile is baked anew onto the one above it, that one may be baked anew itself, or the map may go: whatever stays is joined all the same.
     @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func aTileIsJoinedWhateverHappensMeanwhile() async throws {
         let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device)), bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)

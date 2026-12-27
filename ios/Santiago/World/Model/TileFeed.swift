@@ -174,7 +174,7 @@ final class TileFeed {
     /// Some of them are wanted, and wait for that.
     var isHolding: Bool { holdsMapTiles && queue.hasWaiting { job, _ in Self.mapHosts.contains(self.sources[job.source].source.networkHost) } }
     private let network = HostNetworkGate(total: TileFeed.maxNetwork)
-    private let decodePool = DecodePool.shared
+    private let decodePool: DecodePool
     private let proofs = TileProofs()
     private(set) var counts = Counts()
     /// Monotonic counter incremented by `rest()` so delayed callbacks (e.g. `GroundMaker.flushPendingScan`) drop work from before a rest.
@@ -193,8 +193,9 @@ final class TileFeed {
     /// Cache directory shared with companion disk caches.
     var folderURL: URL { folder }
 
-    init(folder: URL? = nil, clock: @escaping () -> Double = { ProcessInfo.processInfo.systemUptime }, fetch: @escaping Fetch = TileFeed.web) {
-        (self.fetch, self.clock) = (fetch, clock)
+    /// - Parameter pool: another one than all feeds' only for tests that take its places
+    init(folder: URL? = nil, clock: @escaping () -> Double = { ProcessInfo.processInfo.systemUptime }, pool: DecodePool = .shared, fetch: @escaping Fetch = TileFeed.web) {
+        (self.fetch, self.clock, decodePool) = (fetch, clock, pool)
         self.folder = folder ?? FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appending(path: "World", directoryHint: .isDirectory)
     }
 
@@ -943,6 +944,7 @@ actor TileProofs {
 /// never block terrain/ground while avoiding thread oversubscription when both lanes run together.
 actor DecodePool {
     /// The one of all feeds: the threads are theirs together. With one for each feed every one of them left a thread, and two at once left none.
+    /// (The cores are counted once, at the first feed. On an iPhone they stay as many; a Mac that shuts some off to save power only has a decode more waiting.)
     nonisolated static let shared: DecodePool = {
         let s = sizing(cores: ProcessInfo.processInfo.activeProcessorCount)
         return DecodePool(total: s.total, maxSlow: s.maxSlow)
