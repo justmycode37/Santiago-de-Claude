@@ -13,20 +13,20 @@ npm run search-eval -- --suite kinds                  # also: --suite reverse, -
 
 ## How the cases are made
 
-1. **`make-targets.mts`** picks 424 targets from data the search does not ask, so where the right answer lies is
+1. **`prepare.mts --targets`** picks 424 targets from data the search does not ask, so where the right answer lies is
    known: stops of every kind, stations and platforms from ATLAS (`platforms.js`), addresses, named places and kinds
    of place from OpenStreetMap's amenities across Switzerland (`data/ch/osm-amenities.json.gz`, `toilets-ch.json`), towns and postcodes. → `targets.json`
 2. **Subagents** (GPT-6.2 Sol, reasoning high, ten batches) write five queries per target as people would type them:
    `exact`, `casual`, `partial` (stopped mid-word), `typo`, `alias` (Genf, HB, Gare de …), `descriptive`
    ("Thun train station", "nächste Apotheke"), and say whether a query only makes sense on the spot. They see the
    names, never the coordinates. → `queries.jsonl` (the batches one after the other)
-3. **`build-cases.mts`** joins the two: a query that only makes sense on the spot is asked with the map near its
+3. **`prepare.mts --cases`** joins the two: a query that only makes sense on the spot is asked with the map near its
    target, one that says where with the map in another town. → `cases.json`
 
 ## How they are scored
 
 - **`eval.mts`** runs every case through the page's own `search()` (`src/app/search-places.ts`, the parts of the
-  page it imports stubbed, as in `tools/test_walkguess.mts`) and through the Kante engine's `Search` alone.
+  page it imports stubbed, as in `tools/test_walk_nav.mts`) and through the Kante engine's `Search` alone.
   The rank of a case is where the first right answer is in the list (within the first ten): **top1**, **top3** (the
   rows shown before "Show more"), **top10**, **MRR**, **empty**; per kind of target and per way of typing.
 - **`answers.json.gz`** holds the sources' answers (swisstopo, Photon, the live engine), with only the fields the
@@ -56,7 +56,7 @@ npm run search-eval -- --suite kinds                  # also: --suite reverse, -
 
 ## The other suites
 
-`--suite` picks one; each has its cases (`cases-<suite>.json`, made by `make-suites.mts` from points that
+`--suite` picks one; each has its cases (`cases-<suite>.json`, made by `prepare.mts --suites` from points that
 `osm-points.py` reads out of Geofabrik's Switzerland, the engine's, and Liechtenstein), its answers and its
 baseline (`baseline-<suite>.json`).
 They measure moving the app's place lists, pin labels and Liechtenstein's search onto the engine, against what the
@@ -120,10 +120,10 @@ lists, so only those need grading again: run, `--judge-out`, have them graded, r
 
 ## Rebuilding
 
-New targets: `node tools/search-eval/make-targets.mts --out <dir>` (the subagents' batches go to `<dir>`), queries
-from the subagents into `queries.jsonl`, `node tools/search-eval/build-cases.mts`, then `--record` and
+New targets: `node tools/search-eval/prepare.mts --targets --out <dir>` (the subagents' batches go to `<dir>`), queries
+from the subagents into `queries.jsonl`, `node tools/search-eval/prepare.mts --cases`, then `--record` and
 `--update-baseline`. A full `--record` drops the answers no case asks for.
 
 The other suites: `uv run --no-project --with osmium python -I tools/search-eval/osm-points.py <switzerland-latest.osm.pbf>
-<liechtenstein-latest.osm.pbf> <points.json.gz>` (about 15 minutes), `node tools/search-eval/make-suites.mts --osm <points.json.gz>`, then
+<liechtenstein-latest.osm.pbf> <points.json.gz>` (about 15 minutes), `node tools/search-eval/prepare.mts --suites --osm <points.json.gz>`, then
 `--suite <s> --record` (Photon: at most one request per 1.5 s, `--pace`) and `--update-baseline`.

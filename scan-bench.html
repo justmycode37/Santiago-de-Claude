@@ -5,8 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>Scan benchmark</title>
   <style>
-    :root { --bg: #fcfcfc; --text: #1c1c1e; --muted: #6e6e73; --card: #fff; --hair: rgba(60,60,67,.14); --accent: #344D77; --ok: #2f7d4f; --bad: #A8456B; color-scheme: light; }
-    @media (prefers-color-scheme: dark) { :root { --bg: #1c1f24; --text: #fff; --muted: #98989f; --card: #2c2c2e; --hair: rgba(255,255,255,.12); --accent: #9DB4DD; --ok: #6fcf97; --bad: #E28CAD; color-scheme: dark; } }
+    :root { --bg: #fcfcfc; --text: #1c1c1e; --muted: #6e6e73; --card: #fff; --hair: rgba(60,60,67,.14);
+      --accent: #344D77; --ok: #2f7d4f; --bad: #A8456B; color-scheme: light; }
+    @media (prefers-color-scheme: dark) {
+      :root { --bg: #1c1f24; --text: #fff; --muted: #98989f; --card: #2c2c2e; --hair: rgba(255,255,255,.12);
+        --accent: #9DB4DD; --ok: #6fcf97; --bad: #E28CAD; color-scheme: dark; } }
     * { box-sizing: border-box; }
     body { margin: 0; padding: 20px 16px calc(env(safe-area-inset-bottom) + 24px); background: var(--bg); color: var(--text);
            font: 15px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Arial, sans-serif; }

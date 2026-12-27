@@ -51,7 +51,9 @@ from the [Ski areas](ski.md) add-on and works the same way, without lift busynes
   of the station, 2 minutes to get going; not for "Arrive by", not to a stop, nor while a trip's Ride down row is worked out or drawn
   (one bike row a trip). Worked out for the list on show only: another list meanwhile drops it, the next worked out at once. Tapped,
   the trip goes to that stop's platform (a journey to another of the station's platforms walks to it) and the way by
-  bike from there is the end of the journey's timeline, its arrival counted as the row's.
+  bike from there is the end of the journey's timeline, its arrival counted as the row's; a via at the stop as Ski
+  there's (its stay counted, kept in the timeline, given back with the place), and no Ride down when the via is on
+  the lifts down.
 - **Bikes on board**: both rows skip journeys with a ride the timetable marks as taking no bikes (no row when none is
   left), and say "bike reservation needed" when a ride takes them only with one; the way by bike in the timeline
   names such rides too. The marks (HRDF codes, `hints` in the timetable's trips.txt) are for a whole trip, and many
@@ -63,7 +65,7 @@ from the [Ski areas](ski.md) add-on and works the same way, without lift busynes
   gets its own ends back, planned again to the place (Ride there) or from your own start (Ride down) at your own
   time, also when the add-on is switched off or a bike route, Ride here or Start here is picked meanwhile.
 
-## Your speed, measured (`src/extensions/mtb/track.ts`)
+## Your speed, measured (`src/extensions/mtb/route.ts`)
 
 Off until switched on: **Track my riding speed** in Settings › Add-ons › Mountain biking (`ext:mtb:track`). While it
 is on and you are in a bike area, each GPS fix is matched to the nearest trail within 25 m (roads too). Two fixes in a
@@ -105,7 +107,7 @@ Dijkstra over a graph built per request, as the ski router:
   end's taken from the nearest one): between trails and lifts within 40 m, and from the start and to the end, up to
   300 m, one walk at a time.
 
-`tools/test_mtb.mts` checks the router and the tracking, and every area of `mtb/` (December 2026: 319 of 374 places
+`tools/test_extensions.mts` checks the router and the tracking, and every area of `mtb/` (December 2026: 319 of 374 places
 reached from the valley station of their area's longest lift, the slowest route 33 ms; no option walks further than
 that or is as hard as another).
 

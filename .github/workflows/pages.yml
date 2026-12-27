@@ -40,13 +40,23 @@ jobs:
 
       # src/ → the page's bundle (main.js, chunks/) and its other scripts, plus the files served as they are (scripts/build.mts)
       - name: Build the site
-        run: node scripts/build.mts --release
+        run: node scripts/build.mts --release --no-config # (no config.js is published: the pages name none)
 
       - name: Record the commit this was built from
         run: |
           printf 'window.BUILD = { commit: "%s", committed: "%s", repo: "%s" };\n' \
             "$GITHUB_SHA" "$(git log -1 --format=%cI)" "$GITHUB_REPOSITORY" > dist/version.js
           cat dist/version.js
+
+      - name: Prepare Android web updates
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && github.repository == 'justmycode37/Santiago-de-Claude'
+        run: npm ci --prefix android-web --ignore-scripts
+
+      - name: Sign Android web updates
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && github.repository == 'justmycode37/Santiago-de-Claude'
+        env:
+          SANTIAGO_OTA_KEY: ${{ secrets.SANTIAGO_OTA_KEY }}
+        run: node android-web/assets.mjs --publish
 
       - if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         uses: actions/upload-pages-artifact@v5

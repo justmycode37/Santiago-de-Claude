@@ -17,12 +17,13 @@ before and simply remembers nothing.
 - **Where the trip starts** ("From") lists places only. Categories are offered only while no trip is on show
   (their places are not on the map during one).
 - **While typing**: up to 2 of your saved places the text matches (by name, the name you gave it, or "home" /
-  "work"), then up to 2 of your entries the text matches (every typed word starts a word of the name, accents
-  ignored) show with a clock above the results, unless the list already has them (the place among the results,
-  the category the text names). Not a trip once you have picked a start: it would replace it. Enter opens the
+  "work" and what the UI calls them in its language: "Zuhause", "Domicile"…), then up to 2 of your entries the text
+  matches (every typed word starts a word of the name, accents ignored, letters of any script) show with a clock above
+  the results, unless the list already has them (the place among the results, the category the text names). Not a trip
+  once you have picked a start: it would replace it. Enter opens the
   history row on top, the one drawn there; Enter works because the form has a hidden submit button (with two
   fields, HTML submits on Enter only through one).
-- **↖ beside a suggestion** (the results, and the places among your typed history rows; `src/app/search-fill.ts`,
+- **↖ beside a suggestion** (the results, and the places among your typed history rows; `src/places.ts`,
   `fillButton()` in `search-pins.ts`) puts its name into the box without picking it: the keyboard stays up and the
   search runs again for the new text, so you can type on. An address goes in without its house number ("12", "12a",
   "12 bis", "7-9", "29,31", "12/14/16") while no number of your own is typed yet ("Kramg" → "Kramgasse "), ready for
@@ -57,7 +58,10 @@ before and simply remembers nothing.
 | a category you opened | its key and name (a category named by a typed word, e.g. "dentist": also the words) |
 | a trip | its two ends as above, when both are places you searched for (not your location, the map centre or a dropped pin) |
 
-No icons (they are drawn from the kind), no photos, no times, no positions of yours. The same place from two
+No icons (they are drawn from the kind), no photos, no times, no positions of yours. So the card of a recent or
+starred place asks the engine for the rest (hours, phone, website, photo) near the place's point, by its id, else by the
+same name within 150 m (`lookUp()` in `src/places.ts`); without a connection the card shows what is kept, and
+the rest once the engine is ready. The same place from two
 sources is one entry: the same engine id, or the same name within 150 m (addresses: 30 m) when one has no id.
 
 ## Ranking
@@ -95,12 +99,12 @@ them; each of those says so.
   address as the layers do (`LAYERS.readAddress`), as the page starts and when it changes while the app is open; it
   opens no layer, so the address is written without it and a reload or Back does not plan it again.
   - The Android app also offers your last 2 places or trips there, newest first, from the [history](#what-is-kept):
-    a place you saved has its own row and is left out, and so is a category (`src/recent-shortcuts.ts`). Each opens
+    a place you saved has its own row and is left out, and so is a category (`src/main.ts`). Each opens
     `#go=recent&id=…` and plans that trip again from where you are, without the place's card (`openRecent()` in
     `search-history-ui.ts`); one no longer in the history says so. Like Home and Work, a start picked before (a
     trip card left open), the start and the time of the trip on show are let go: it leaves now (`startHere()`). They are given to the app as it starts, 2 s after the history, your saved
     places or "Remember searches" change, and as the page goes out of sight, when they changed since Android last
-    took them (`src/app/recent-shortcuts.ts`, the plugin's `shortcuts()`; refused, they are given again next time);
+    took them (`src/main.ts`, the plugin's `shortcuts()`; refused, they are given again next time);
     with the history switched off or cleared, they go too. A browser's installed web app cannot change its shortcuts.
 - **From another app**: a place shared with the app (Android's share sheet: the Android app, or the installed web app
   through `share_target` in `manifest.webmanifest`), or an address tapped in another app (a `geo:` link, the Android
@@ -118,11 +122,13 @@ them; each of those says so.
 - **Once**: a saved place is left out of Recent, Frequent and the typed history rows (it is offered above them); a
   typed match already among the results is not repeated (its row's star is filled).
 
-`saved-places-v1` holds `{ v: 1, items: [{ id, role: 'home' | 'work' | 'fav', p, name?, t }] }`, where `p` is a place
+`saved-places-v1` holds `{ v: 1, items: [{ id, role: 'home' | 'work' | 'fav', p, name?, t, star? }] }`, where `p` is a place
 as the search history keeps it (above; a spot picked on the map also has origin `pin`), `name` the name you gave it,
 `t` when it was saved. One Home, one Work, at most 30 starred, and one entry per place (the same place as in the
 history: the same engine id, else the same name close by): making a starred place Home moves it (Home made Work
-too; its toast says so), and Home cannot also be starred. Stored data is checked as the history's is; what is not right is left out.
+too; its toast says so), and Home cannot also be starred. The star is not lost: `star` keeps when it was made, and it
+comes back with its name once Home is another place or is removed (it does not count towards the 30 meanwhile, and may
+then be one over them). Stored data is checked as the history's is; what is not right is left out.
 
 ## Saved journeys
 
@@ -178,26 +184,27 @@ layers, the satellite view). In addition:
 - **Events and places** (the button in the menu): on again at the next visit if it was on (`eventsOn`), once the
   map has drawn.
 
-Not remembered on purpose: the departure time itself, the public transport / walk tab (it follows the best
+Not remembered on purpose: the departure time itself (kept while a trip is planned, also with another destination, and
+forgotten when it is closed), the public transport / walk tab (it follows the best
 journey of each trip), and the category on the map (opening the app on a category you looked at yesterday would
 be a surprise; it is under "Recent" instead).
 
 ## Code
 
 - `src/search-history.ts`: storage, validation, ranking. Does nothing as it loads; `settings.ts` hands it the
-  switch (`rememberWhen`). Tests: `tools/test_search_history.mts` (in `npm test`).
-- `src/saved-places.ts`: saved places, their storage and rules. Tests: `tools/test_saved_places.mts` (in `npm test`).
-- `src/saved-journeys.ts`: saved journeys, their storage and rules. Tests: `tools/test_saved_journeys.mts` (in `npm test`).
-- `src/app/saved-journeys-ui.ts`: the bookmark and the rows. Its hooks elsewhere are one line each: `renderFoot()` in
+  switch (`rememberWhen`). Tests: `tools/test_places_storage.mts` (in `npm test`).
+- `src/saved-places.ts`: saved places, their storage and rules. Tests: `tools/test_places_storage.mts` (in `npm test`).
+- `src/saved-places.ts`: saved journeys, their storage and rules. Tests: `tools/test_places_storage.mts` (in `npm test`).
+- `src/app/saved-places-ui.ts`: the bookmark and the rows. Its hooks elsewhere are one line each: `renderFoot()` in
   `sheet-content.ts`, `renderEmptyQuery()` in `search-pins.ts`; a row opens with `openSaved()` in `journey-nav.ts`.
 - `src/app/saved-places-ui.ts`: the chips, setting Home or Work, the stars, the typed rows, Settings › Saved places.
   Its hooks elsewhere are one line each: `render()` / `renderEmptyQuery()` / `pick()` in
   `search-pins.ts`, `choose()`, the form's Enter and the field's blur in `trip-ends.ts`, `renderTypedHistory()` in
   `search-history-ui.ts`, `armMapPick()` in `pins.ts`, the card's actions in `place-sheet.ts`.
-- `src/app/search-fill.ts`: what ↖ puts in the box (`fillText()`); the button is `fillButton()` in
-  `search-pins.ts`. Tests: `tools/test_search_fill.mts` (in `npm test`).
-- `src/shared-place.ts`: what a share holds (`sharedPlace()`); `src/app/shared-place-ui.ts` plans the trip there.
-  Tests: `tools/test_shared_place.mts` (in `npm test`).
+- `src/places.ts`: what ↖ puts in the box (`fillText()`); the button is `fillButton()` in
+  `search-pins.ts`. Tests: `tools/test_places_storage.mts` (in `npm test`).
+- `src/shared-journey.ts`: what a share holds (`sharedPlace()`); `src/main.ts` plans the trip there.
+  Tests: `tools/test_places_storage.mts` (in `npm test`).
 - `src/app/search-history-ui.ts`: the rows, and the `remember…` calls. Its hooks elsewhere are one line each:
   `render()` in `search-pins.ts` (empty and typed), `choose()`, `swapEnds()` and the form's Enter in
   `trip-ends.ts`, `enterCategory()` in `categories.ts`.

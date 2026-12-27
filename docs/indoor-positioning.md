@@ -14,7 +14,7 @@ which drew it as a dot, was removed in November 2026, and with it its developmen
 | --- | --- |
 | `indoorloc.ts` | The filter (`INDOORLOC`): station model as a graph, particle filter, browser sensors, recorder, replay |
 | `signloc.ts` | Signs as evidence (`SIGNLOC`): "Gleis 7 Sektor C", "Gleise 1–6 →", exits, named underpasses, shops |
-| `indoornav.ts` | Glue (`INDOORNAV`): runs the filter while a station is open in 3D, feeds `Station3D.setUser` |
+| `station3d.ts` | Glue (`INDOORNAV`): runs the filter while a station is open in 3D, feeds `Station3D.setUser` |
 | `tools/sim_indoorloc.cts` | Simulated walks through a model with realistic sensor noise; scores and a regression check |
 
 ## How it works

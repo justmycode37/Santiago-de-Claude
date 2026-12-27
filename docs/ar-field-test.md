@@ -73,7 +73,7 @@ Each saved capture becomes a permanent replay test:
    small and only for looking at.
 2. Add what must never happen again, e.g. `"expect": { "never": ["green"], "during": [1764000012.5, 1764000015] }`
    (seconds, the capture's own clock; `during` is optional).
-3. `node tools/test_artrack.mts` replays it through the AR camera's own decision code. Fix until it passes. Keep the
+3. `node tools/test_ar.mts` replays it through the AR camera's own decision code. Fix until it passes. Keep the
    file.
 
 Captures hold camera crops of the street: before committing one, check that no faces or number plates are readable

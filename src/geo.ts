@@ -1,205 +1,138 @@
-// Geometry on the map: points as [lng, lat]. Distances, bearings, a line measured along its length, a flat local
-// frame in metres, and the slippy-map tile maths. Pure, no page: the page, its workers, the add-ons and the tests in
-// Node all use it. Flat (x, y) geometry with no latitude in it is in geom2d.ts.
-//
-// One Earth: a sphere of 6371 km. distKm() measures great circles on it; everything flat measures a degree of latitude
-// as M_PER_DEG and a degree of longitude as M_PER_DEG × cos(lat). Over the few kilometres these are used for that is
-// within 0.3 % of the WGS84 ellipsoid across Switzerland. Two other conventions remain, each named for what it is:
-//   - the station models' frame (stations3d/SCHEMA.md), whose data was written with 111 320 × cos(lat0) m east and
-//     110 540 m north a degree: stationFrame();
-//   - Web Mercator, whose metres are those of the equator (EQUATOR_M): mercX(), mercY(), tileOf(), metresPerPixel().
-
-/** [lng, lat], and whatever comes after them (a height, a level…). */
+// Geographic distance, bearing, local metre frames, polyline projection, and Web Mercator tile math.
 export type Ll = readonly [lng: number, lat: number, ...rest: unknown[]] | readonly number[];
 export type LngLat = [lng: number, lat: number];
-
-const RAD = Math.PI / 180;
-/** The Earth's radius (m) on the sphere every distance here is measured on. */
-export const EARTH_R_M = 6371000;
-/** Metres a degree of latitude (and of longitude at the equator) on that sphere: 111 195. */
-export const M_PER_DEG = EARTH_R_M * RAD;
-/** The equator's length in Web Mercator's metres (the map's tiles and zoom levels are made of these). */
-export const EQUATOR_M = 40075016.686;
-
-/** Metres a degree of longitude at a latitude. */
+export interface Frame { readonly origin: readonly [number, number]; readonly kx: number; readonly ky: number; toXY(p: Ll): [number, number]; toLL(x: number, y: number): LngLat }
+const RAD = Math.PI / 180, SAME_M = 25;
+export const EARTH_R_M = 6371000, M_PER_DEG = EARTH_R_M * RAD, EQUATOR_M = 40075016.686, STATION_M_PER_DEG = { lng: 111320, lat: 110540 } as const;
+export const clamp = (x: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, x));
+export const lerpLL = (a: Ll, b: Ll, t: number): LngLat => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
 export const kxAt = (lat: number) => M_PER_DEG * Math.cos(lat * RAD);
-
-/** Great-circle km between two points. */
-export function distKm(a: Ll, b: Ll) {
-  const dLat = (b[1] - a[1]) * RAD, dLng = (b[0] - a[0]) * RAD;
-  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a[1] * RAD) * Math.cos(b[1] * RAD) * Math.sin(dLng / 2) ** 2;
-  return 2 * (EARTH_R_M / 1000) * Math.asin(Math.min(1, Math.sqrt(h)));
-}
-
-/** Metres between two points near each other (flat, at their mean latitude). */
-export function distM(a: Ll, b: Ll) {
-  return Math.hypot((b[0] - a[0]) * kxAt((a[1] + b[1]) / 2), (b[1] - a[1]) * M_PER_DEG);
-}
-
-/** Which way b lies from a: degrees clockwise from north, 0 ≤ deg < 360 (flat; 0 for the same point). */
-export function bearingDeg(a: Ll, b: Ll) {
-  const deg = Math.atan2((b[0] - a[0]) * Math.cos((a[1] + b[1]) / 2 * RAD), b[1] - a[1]) / RAD;
-  return (deg + 360) % 360;
-}
-
-/** Which way a path runs at its start (atEnd: its end), over its first (last) `m` metres: a train's way at the
- *  platform, where the line through the stops can run off across it. Null for fewer than two distinct points. */
+export const distM = (a: Ll, b: Ll) => Math.hypot((b[0] - a[0]) * kxAt((a[1] + b[1]) / 2), (b[1] - a[1]) * M_PER_DEG);
+export const offset = (p: Ll, east: number, north: number): LngLat => [p[0] + east / kxAt(p[1]), p[1] + north / M_PER_DEG];
+export const bearingDeg = (a: Ll, b: Ll) => (Math.atan2((b[0] - a[0]) * Math.cos(((a[1] + b[1]) / 2) * RAD), b[1] - a[1]) / RAD + 360) % 360;
+export const distKm = (a: Ll, b: Ll) => 2 * (EARTH_R_M / 1000) * Math.asin(Math.min(1, Math.sqrt(
+  Math.sin(((b[1] - a[1]) * RAD) / 2) ** 2 + Math.cos(a[1] * RAD) * Math.cos(b[1] * RAD) * Math.sin(((b[0] - a[0]) * RAD) / 2) ** 2)));
 export function pathBearing(p: readonly Ll[], atEnd: boolean, m = 40): number | null {
   const n = p.length, q = (i: number) => p[atEnd ? n - 1 - i : i];
-  // to the point m metres along it (or its far end), not past a bend beyond m to a far vertex
   let to: Ll | undefined, run = 0;
   for (let i = 1; i < n; i++) {
     const a = q(i - 1), b = q(i), d = distM(a, b);
-    if (d > 0 && run + d >= m) { const t = (m - run) / d; to = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]; break; }
-    run += d; to = b;
+    if (d > 0 && run + d >= m) {
+      to = lerpLL(a, b, (m - run) / d);
+      break;
+    }
+    [run, to] = [run + d, b];
   }
-  if (!to || !(distM(q(0), to) >= 1e-6)) return null;
-  const b = bearingDeg(q(0), to);
-  return atEnd ? (b + 180) % 360 : b;
+  return to && distM(q(0), to) >= 1e-6 ? (bearingDeg(q(0), to) + (atEnd ? 180 : 0)) % 360 : null;
 }
-
-/** The point `east` and `north` metres from p (flat). */
-export function offset(p: Ll, east: number, north: number): LngLat {
-  return [p[0] + east / kxAt(p[1]), p[1] + north / M_PER_DEG];
-}
-
-/** The box [west, south, east, north] reaching `half` metres from p each way. */
-export function boxAround(p: Ll, half: number): [w: number, s: number, e: number, n: number] {
-  const dx = half / kxAt(p[1]), dy = half / M_PER_DEG;
-  return [p[0] - dx, p[1] - dy, p[0] + dx, p[1] + dy];
-}
-
-// ---------------------------------------------------------------- a flat local frame
-
-/** Metres east (x) and north (y) of an origin, and back. */
-export interface Frame {
-  readonly origin: readonly [number, number];
-  /** Metres a degree east and north. */
-  readonly kx: number;
-  readonly ky: number;
-  toXY(p: Ll): [x: number, y: number];
-  toLL(x: number, y: number): LngLat;
-}
-
-/** The flat frame around `origin`: metres a degree east `lngM` × cos(lat0), north `latM` (by default the sphere's);
- *  east before north, as everywhere here. */
-export function localFrame(origin: Ll, lngM = M_PER_DEG, latM = M_PER_DEG): Frame {
-  const o: [number, number] = [origin[0], origin[1]], kx = lngM * Math.cos(o[1] * RAD), ky = latM;
-  return {
-    origin: o, kx, ky,
-    toXY: (p) => [(p[0] - o[0]) * kx, (p[1] - o[1]) * ky],
-    toLL: (x, y) => [o[0] + x / kx, o[1] + y / ky],
-  };
-}
-
-/** The station models' convention (stations3d/SCHEMA.md, tools/build_platforms.py): metres a degree east at the
- *  equator, and north. Their x/y data were written with these, so they are read with them too. */
-export const STATION_M_PER_DEG = { lng: 111320, lat: 110540 } as const;
-/** A station model's frame around its `origin`: x = (lng − lng0) × 111 320 × cos(lat0), y = (lat − lat0) × 110 540. */
+export const boxAround = (p: Ll, half: number): [w: number, s: number, e: number, n: number] =>
+  ((dx, dy) => [p[0] - dx, p[1] - dy, p[0] + dx, p[1] + dy])(half / kxAt(p[1]), half / M_PER_DEG);
+export const localFrame = (origin: Ll, lngM = M_PER_DEG, latM = M_PER_DEG): Frame => ((o: [number, number], kx: number) =>
+  ({ origin: o, kx, ky: latM, toXY: (p) => [(p[0] - o[0]) * kx, (p[1] - o[1]) * latM], toLL: (x, y) => [o[0] + x / kx, o[1] + y / latM] }))(
+  [origin[0], origin[1]], lngM * Math.cos(origin[1] * RAD));
 export const stationFrame = (origin: Ll): Frame => localFrame(origin, STATION_M_PER_DEG.lng, STATION_M_PER_DEG.lat);
-
-// ---------------------------------------------------------------- a line measured along its length (km)
-
-/** A line's cumulative lengths (km): cum[k] from its start to point k ([0] for a line with no points, so its last
- *  entry is always the length). */
 export function cumKm(pts: readonly Ll[]): number[] {
-  const out = [0];
-  for (let k = 1; k < pts.length; k++) out.push(out[k - 1] + distKm(pts[k - 1], pts[k]));
-  return out;
+  let s = 0;
+  return pts.length ? pts.map((p, k) => (k ? (s += distKm(pts[k - 1], p)) : 0)) : [0];
 }
-
-/** A line's length (km). */
-export function lengthKm(pts: readonly Ll[]) {
-  let km = 0;
-  for (let k = 1; k < pts.length; k++) km += distKm(pts[k - 1], pts[k]);
-  return km;
-}
-
-/** The segment (from point k − 1 to k, 1 ≤ k ≤ n − 1) holding km along a line measured as `cum`: the first that
- *  reaches it (binary search; the first or last segment where km lies before or past the line). */
+const cums = new WeakMap<readonly Ll[], number[]>();
+/** `cumKm()` of a line asked about again and again, and never changed: kept. */
+export const cumOf = (pts: readonly Ll[]): number[] => cums.get(pts) ?? cums.set(pts, cumKm(pts)).get(pts)!;
+export const lengthKm = (pts: readonly Ll[]) => pts.reduce((km, p, k) => km + (k ? distKm(pts[k - 1], p) : 0), 0);
 export function segAt(cum: ArrayLike<number>, km: number): number {
   let lo = 1, hi = cum.length - 1;
-  while (lo < hi) { const mid = (lo + hi) >> 1; if (cum[mid] < km) lo = mid + 1; else hi = mid; }
+  for (let m: number; lo < hi;) cum[m = (lo + hi) >> 1] < km ? (lo = m + 1) : (hi = m);
   return lo;
 }
-
-/** The point km along a line measured as `cum` (clamped to the line). The line must have a point. */
-export function pointAtKm(pts: ArrayLike<Ll>, cum: ArrayLike<number>, km: number): LngLat {
-  if (pts.length < 2) return [pts[0][0], pts[0][1]];
-  const k = segAt(cum, km), a = pts[k - 1], b = pts[k], l = cum[k] - cum[k - 1];
-  const t = l > 0 && km > cum[k - 1] ? Math.min(1, (km - cum[k - 1]) / l) : 0; // (NaN: the start)
-  return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
-}
-
-/** A line cut at km along it (clamped): the part before, ending at the cut, and the part after, starting there. The
- *  line must have a point. */
-export function splitAtKm(pts: readonly Ll[], cum: ArrayLike<number>, km: number): [before: LngLat[], after: LngLat[], at: LngLat] {
-  const ll = (p: Ll): LngLat => [p[0], p[1]];
-  if (pts.length < 2) { const p = ll(pts[0]); return [[p], [p], p]; }
-  const k = segAt(cum, km), at = pointAtKm(pts, cum, km);
-  return [[...pts.slice(0, k).map(ll), at], [at, ...pts.slice(k).map(ll)], at];
-}
-
-/** Where p lies off the segment a→b: metres from it, and how far along it (0…1) its nearest point is (flat, in
- *  metres at p's latitude). */
-export function projectOnSeg(p: Ll, a: Ll, b: Ll): { d: number; t: number } {
-  const kx = kxAt(p[1]), ky = M_PER_DEG;
-  const ax = (a[0] - p[0]) * kx, ay = (a[1] - p[1]) * ky, dx = (b[0] - a[0]) * kx, dy = (b[1] - a[1]) * ky;
-  const l2 = dx * dx + dy * dy, t = l2 ? Math.min(1, Math.max(0, -(ax * dx + ay * dy) / l2)) : 0;
+export const pointAtKm = (pts: ArrayLike<Ll>, cum: ArrayLike<number>, km: number): LngLat => pts.length < 2 ? [pts[0][0], pts[0][1]]
+  : ((k) => ((l) => lerpLL(pts[k - 1], pts[k], l > 0 && km > cum[k - 1] ? Math.min(1, (km - cum[k - 1]) / l) : 0))(cum[k] - cum[k - 1]))(segAt(cum, km));
+export const splitAtKm = (pts: readonly Ll[], cum: ArrayLike<number>, km: number): [before: LngLat[], after: LngLat[], at: LngLat] =>
+  ((ll, at, k) => (pts.length < 2 ? [[at], [at], at] : [[...pts.slice(0, k).map(ll), at], [at, ...pts.slice(k).map(ll)], at]))(
+    (p: Ll): LngLat => [p[0], p[1]], pointAtKm(pts, cum, km), pts.length < 2 ? 0 : segAt(cum, km));
+const segT = (ax: number, ay: number, dx: number, dy: number, minT = 0) => clamp(dx * dx + dy * dy ? -(ax * dx + ay * dy) / (dx * dx + dy * dy) : 0, minT, 1);
+/** `kx`: for many segments and one `p`, worked out once. */
+export function projectOnSeg(p: Ll, a: Ll, b: Ll, kx = kxAt(p[1])): { d: number; t: number } {
+  const ax = (a[0] - p[0]) * kx, ay = (a[1] - p[1]) * M_PER_DEG, dx = (b[0] - a[0]) * kx, dy = (b[1] - a[1]) * M_PER_DEG, t = segT(ax, ay, dx, dy);
   return { d: Math.hypot(ax + dx * t, ay + dy * t), t };
 }
-
-/** Where p lies along a line measured as `cum`: km along it and metres off it, at its nearest point; i: that point's
- *  segment (from point i to i + 1). Only from km `from` on, when given (a line that passes the same place twice).
- *  null for a line with no points. */
-export function projectOnto(pts: readonly Ll[], cum: ArrayLike<number>, p: Ll, from = -Infinity): { km: number; d: number; i: number } | null {
+export const BLOCK = 32;
+const boxes = new WeakMap<readonly Ll[], Float64Array>();
+/** West, south, east, north of a line asked about again and again, and never changed, then (from 4 + j / 8) of the BLOCK segments from each j-th: kept. */
+export function boxesOf(pts: readonly Ll[]): Float64Array {
+  const had = boxes.get(pts);
+  if (had) return had;
+  const b = new Float64Array(4 + 4 * Math.ceil((pts.length - 1) / BLOCK));
+  const box = (at: number, i0: number, i1: number) => {
+    let w = Infinity, s = Infinity, e = -Infinity, n = -Infinity;
+    for (let i = i0; i <= i1; i++) [w, s, e, n] = [Math.min(w, pts[i][0]), Math.min(s, pts[i][1]), Math.max(e, pts[i][0]), Math.max(n, pts[i][1])];
+    b.set([w, s, e, n], at);
+  };
+  box(0, 0, pts.length - 1);
+  for (let k = 4, i = 0; k < b.length; k += 4, i += BLOCK) box(k, i, Math.min(i + BLOCK, pts.length - 1));
+  return boxes.set(pts, b).get(pts)!;
+}
+/** The square of the metres from `p` to the box at `at`: nothing in it is nearer. */
+export function boxD2(b: Float64Array, at: number, p: Ll, kx: number): number {
+  const x = Math.max(b[at] - p[0], p[0] - b[at + 2], 0) * kx, y = Math.max(b[at + 1] - p[1], p[1] - b[at + 3], 0) * M_PER_DEG;
+  return x * x + y * y;
+}
+/** `near`: `boxesOf(pts)`, for a line asked about often. The same answer, without measuring the blocks too far to hold it. */
+export function projectOnto(pts: readonly Ll[], cum: ArrayLike<number>, p: Ll, from = -Infinity, near?: Float64Array): { km: number; d: number; i: number } | null {
   if (pts.length === 1) return from <= 0 ? { km: 0, d: distM(p, pts[0]), i: 0 } : null;
-  let best: { km: number; d: number; i: number } | null = null;
-  const kx = kxAt(p[1]), ky = M_PER_DEG;
-  for (let j = 0; j < pts.length - 1; j++) {
-    if (cum[j + 1] < from) continue;
-    const a = pts[j], b = pts[j + 1];
-    const ax = (a[0] - p[0]) * kx, ay = (a[1] - p[1]) * ky, dx = (b[0] - a[0]) * kx, dy = (b[1] - a[1]) * ky;
-    const l2 = dx * dx + dy * dy;
-    let t = l2 ? Math.min(1, Math.max(0, -(ax * dx + ay * dy) / l2)) : 0, km = cum[j] + t * (cum[j + 1] - cum[j]);
-    if (km < from) { km = from; t = cum[j + 1] > cum[j] ? (from - cum[j]) / (cum[j + 1] - cum[j]) : 0; }
-    const d = Math.hypot(ax + dx * t, ay + dy * t);
-    if (!best || d < best.d - 1e-9) best = { km, d, i: j };
+  const kx = kxAt(p[1]), last = pts.length - 1, skips = near && cum[last] >= 0; // (not with a point that is no place)
+  let km = 0, d = 0, i = -1, far = Infinity;
+  if (skips) {
+    for (let j = BLOCK; j < last + BLOCK; j += BLOCK) { // no further than the nearest of the blocks' ends
+      const q = pts[Math.min(j, last)], x = (q[0] - p[0]) * kx, y = (q[1] - p[1]) * M_PER_DEG;
+      if (cum[Math.min(j, last)] >= from) far = Math.min(far, x * x + y * y);
+    }
+    far = (Math.sqrt(far) + 1e-6 + last * 1e-9) ** 2; // (each may be passed over for being only 1e-9 nearer)
   }
-  return best;
+  for (let j = 0; j < last; j++) {
+    if (skips && j % BLOCK === 0 && (cum[Math.min(j + BLOCK, last)] < from || boxD2(near, 4 + j / 8, p, kx) > far)) {
+      j += BLOCK - 1;
+      continue;
+    }
+    if (cum[j + 1] < from) continue;
+    const a = pts[j], b = pts[j + 1], ax = (a[0] - p[0]) * kx, ay = (a[1] - p[1]) * M_PER_DEG, dx = (b[0] - a[0]) * kx, dy = (b[1] - a[1]) * M_PER_DEG;
+    const span = cum[j + 1] - cum[j], t = segT(ax, ay, dx, dy, from > cum[j] && span > 0 ? (from - cum[j]) / span : 0), x = ax + dx * t, y = ay + dy * t;
+    if (x * x + y * y > far) continue; // (hypot is slow: only for one that may be nearer)
+    const m = Math.hypot(x, y);
+    if (i < 0 || m < d - 1e-9) [km, d, i, far] = [Math.max(from, cum[j] + t * span), m, j, m * m * (1 + 1e-9)];
+  }
+  return i < 0 ? null : { km, d, i };
 }
-
-// ---------------------------------------------------------------- Web Mercator and its tiles
-
-/** A longitude's and a latitude's place across the Web Mercator world, 0…1 (west to east, north to south). */
 export const mercX = (lng: number) => (lng + 180) / 360;
-export function mercY(lat: number) {
-  const s = Math.sin(lat * RAD);
-  return 0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI);
-}
-
-/** The tile (x, y) at zoom z a point is in. */
-export function tileOf(p: Ll, z: number): [x: number, y: number] {
-  const n = 2 ** z;
-  const x = Math.floor(mercX(p[0]) * n), y = Math.floor(mercY(p[1]) * n);
-  return [Math.min(n - 1, Math.max(0, x)), Math.min(n - 1, Math.max(0, y))];
-}
-
-/** The tile at zoom z a point is in, as "x/y". */
+export const mercY = (lat: number) => ((s) => 0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI))(Math.sin(lat * RAD));
+export const tileOf = (p: Ll, z: number): [x: number, y: number] =>
+  ((n) => [clamp(Math.floor(mercX(p[0]) * n), 0, n - 1), clamp(Math.floor(mercY(p[1]) * n), 0, n - 1)])(2 ** z);
 export const tileKey = (p: Ll, z: number) => tileOf(p, z).join('/');
-
-/** The tiles at zoom z a box [west, south, east, north] touches, as "x/y". */
-export function tilesInBox(box: readonly [number, number, number, number], z: number): string[] {
-  const [x0, y0] = tileOf([box[0], box[3]], z), [x1, y1] = tileOf([box[2], box[1]], z), out: string[] = [];
-  for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) out.push(x + '/' + y);
-  return out;
-}
-
-/** The west edge's longitude and the north edge's latitude of tile column x and row y at zoom z. */
-export const tileLng = (x: number, z: number) => x / 2 ** z * 360 - 180;
-export const tileLat = (y: number, z: number) => Math.atan(Math.sinh(Math.PI * (1 - 2 * y / 2 ** z))) / RAD;
-
-/** Metres a screen pixel covers at a latitude, at a map zoom (`tileSize`: the tiles' pixels, MapLibre's are 512). */
-export function metresPerPixel(lat: number, zoom: number, tileSize = 512) {
-  return EQUATOR_M * Math.cos(lat * RAD) / (tileSize * 2 ** zoom);
+export const tilesInBox = (box: readonly [number, number, number, number], z: number): string[] =>
+  (([x0, y0], [x1, y1]) => Array.from({ length: x1 - x0 + 1 }, (_, dx) => Array.from({ length: y1 - y0 + 1 }, (_, dy) => `${x0 + dx}/${y0 + dy}`)).flat())(
+    tileOf([box[0], box[3]], z), tileOf([box[2], box[1]], z));
+export const tileLng = (x: number, z: number) => (x / 2 ** z) * 360 - 180;
+export const tileLat = (y: number, z: number) => Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / 2 ** z))) / RAD;
+export const metresPerPixel = (lat: number, zoom: number, tileSize = 512) => (EQUATOR_M * Math.cos(lat * RAD)) / (tileSize * 2 ** zoom);
+type Place = { title?: string; lngLat: Ll; kanteId?: string };
+export const sameEnds = (a: Place | null | undefined, b: Place | null | undefined) => !a || !b ? false
+  : a.kanteId?.startsWith('st:') && b.kanteId?.startsWith('st:') ? a.kanteId === b.kanteId
+  : (!!a.kanteId && a.kanteId === b.kanteId) || distKm(a.lngLat, b.lngLat) * 1000 < SAME_M;
+export const stopZoom = (stops: LngLat[], i: number) => !stops[i] || stops.length < 2 ? 0 : ((p, end) => ((span) =>
+  end && span < 1 ? 0 : Math.min(16, Math.ceil(Math.log2((end ? 16 : 24) * metresPerPixel(p[1], 0) / Math.max(1, span)))))(
+  end ? distM(stops[0], stops[stops.length - 1]) : Math.min(distM(stops[i - 1], p), distM(p, stops[i + 1]))))(stops[i], i === 0 || i === stops.length - 1);
+export const rideStopLabel = (from: string, to: string, name = to) =>
+  ((c) => (c > 0 && to.startsWith(from.slice(0, c + 2)) && name.startsWith(from.slice(0, c + 2)) ? name.slice(c + 2) : name))(from.indexOf(', '));
+export const TWIST_DEG = 20, MIN_ARC_PX = 25, ZOOM_LOCK = 0.35, LOCK_DEG = 10;
+export interface FingerVector { x: number; y: number }
+export interface Twist { start: FingerVector; zoomed: boolean; turned?: boolean }
+export const turnDeg = (a: FingerVector, b: FingerVector): number => Math.atan2(a.x * b.y - a.y * b.x, a.x * b.x + a.y * b.y) * 180 / Math.PI;
+export const needDeg = (px: number): number => Math.min(90, Math.max(TWIST_DEG, MIN_ARC_PX / (Math.PI * px) * 360));
+export function twistStarts(t: Twist, now: FingerVector): boolean {
+  const was = Math.hypot(t.start.x, t.start.y), is = Math.hypot(now.x, now.y);
+  if (t.zoomed || !(was > 0) || !(is > 0)) return false;
+  const angle = Math.abs(turnDeg(t.start, now));
+  if (angle >= needDeg(is)) return true;
+  if (angle >= LOCK_DEG) t.turned = true;
+  else if (!t.turned && Math.abs(Math.log2(is / was)) >= ZOOM_LOCK) t.zoomed = true;
+  return false;
 }

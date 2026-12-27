@@ -1,100 +1,133 @@
-// The one way the page loads a part it needs only now and then (the 3D view, Scan, the fare suggestions…):
-//
-//   const { StationView } = await load(import.meta.url, () => import('./station-view.ts'));
-//
-// It can be asked again after a failure. A browser remembers a module that failed to download until the page is
-// reloaded: a second import() of it fails at once, without asking the server. So before import() runs, the part's
-// files (its own and every file it imports: the build writes that list into the page, `bundle-files`) are
-// downloaded with fetch(), which the browser does not remember that way. Only when all of them have come does
-// import() run, and it takes them from the browser's cache (or the service worker's, which keeps the app's files:
-// src/sw/sw.ts; a tab then runs its own build's parts from there). A part whose files did not all come (no connection,
-// also in a background preload) is downloaded again at the next call. However many callers ask for a part at once,
-// it is loaded once.
-//
-// A file that is not there (404) means the site has been updated since this page was loaded: the bundle's files
-// are named by their content, and each deploy replaces them all. The part is then not loaded (code of two versions
-// must not mix), and the error says so. If import() fails although the files had come (the connection dropped in
-// between, or a file went missing since), the browser now keeps that failure: the files are checked once more, to
-// tell an update from a stuck download, and either way only a reload helps.
-//
-// Which part a call is: esbuild writes the path of the bundled file into the import() of the function, relative to
-// the file the call is in (import.meta.url). The build fails if a call is not in this shape (scripts/build.mts).
-// Where nothing is bundled (Node runs the sources for the tests), import() just runs.
-
-/** Why a part could not be loaded: no connection (try again), the site was updated, or the browser keeps a failure. */
 export type LoadFailure = 'offline' | 'updated' | 'stuck';
 export class LoadError extends Error {
   failure: LoadFailure;
-  constructor(message: string, failure: LoadFailure) {
+  files?: string[];
+  constructor(message: string, failure: LoadFailure, files?: string[]) {
     super(message);
     this.failure = failure;
+    if (files) this.files = files;
   }
 }
-/**
- * What to tell the traveller when only a reload helps (`action`: "to open the 3D view"); null when trying again
- * may (no connection, or not a failure to load).
- */
-export function reloadNote(e: unknown, action: string): string | null {
-  if (!(e instanceof LoadError) || e.failure === 'offline') return null;
-  return e.failure === 'updated' ? `The app has been updated. Reload the page ${action}.` : `It could not be loaded. Reload the page ${action}.`;
-}
-
-// The bundle's files as the build wrote them into the page: each file (relative to the page) → the files it imports
-const graph = new Map<string, string[]>();
-// files loaded as modules: what the page loaded as it started, then the files of every part that has loaded
-const loaded = new Set<string>();
-if (typeof document !== 'undefined') {
-  const at = (file: string) => new URL(file, document.baseURI).href;
-  const data = document.getElementById('bundle-files');
-  if (data) for (const [file, imports] of Object.entries(JSON.parse(data.textContent!) as Record<string, string[]>)) graph.set(at(file), imports.map(at));
-  for (const el of document.querySelectorAll<HTMLLinkElement | HTMLScriptElement>('link[rel="modulepreload"], script[type="module"][src]')) {
-    loaded.add(at(el.getAttribute('href') || el.getAttribute('src')!));
+export const reloadNote = (e: unknown, action: string): string | null =>
+  (!(e instanceof LoadError) || e.failure === 'offline' ? null
+    : `${e.failure === 'updated' ? 'The app has been updated' : 'It could not be loaded'}. Reload the page ${action}.`);
+const graph = new Map<string, string[]>(), loaded = new Set<string>(), parts = new Map<string, Promise<unknown>>(), stuck = new Set<string>();
+const inFlight = new Map<string, Promise<boolean>>();
+type LinkLike = {
+  rel: string; href: string; fetchPriority?: string; relList?: { supports?(v: string): boolean };
+  addEventListener(type: string, fn: () => void, opts?: { once?: boolean }): void; remove(): void;
+};
+type DocLike = {
+  baseURI: string; head?: { append(n: unknown): void } | null;
+  getElementById(id: string): { textContent: string | null } | null;
+  querySelectorAll(s: string): Iterable<{ getAttribute(n: string): string | null }>;
+  createElement?(tag: string): LinkLike;
+};
+const doc = (globalThis as { document?: DocLike }).document;
+const canModulePreload = (() => {
+  try { return !!doc?.head && !!doc.createElement?.('link')?.relList?.supports?.('modulepreload'); } catch { return false; }
+})();
+if (doc) {
+  const at = (file: string) => new URL(file, doc.baseURI).href, data = doc.getElementById('bundle-files');
+  if (data) {
+    const raw = JSON.parse(data.textContent!) as { f?: string[]; e?: number[][] } | Record<string, string[]>;
+    if (Array.isArray(raw.f) && Array.isArray(raw.e)) {
+      const urls = (raw.f as string[]).map(at);
+      for (const [node, ...deps] of raw.e as number[][]) graph.set(urls[node], deps.map((i) => urls[i]));
+    } else {
+      for (const [file, imports] of Object.entries(raw as Record<string, string[]>)) graph.set(at(file), imports.map(at));
+    }
+  }
+  for (const el of doc.querySelectorAll('link[rel="modulepreload"], script[type="module"][src]')) {
+    const file = at(el.getAttribute('href') || el.getAttribute('src')!);
+    // Asked for by src/inline/look.ts and still on its way: it may yet fail
+    if (canModulePreload && el.getAttribute('data-ahead') === '') inFlight.set(file, arrives(file, el as unknown as LinkLike));
+    else loaded.add(file);
   }
 }
-/** A part's own file and every file it imports, by the build's graph. */
 function filesOf(url: string): string[] {
-  const out = new Set<string>();
-  const add = (f: string) => { if (out.has(f)) return; out.add(f); for (const g of graph.get(f) || []) add(g); };
-  add(url);
+  const out = new Set([url]);
+  for (const f of out) for (const g of graph.get(f) || []) out.add(g);
   return [...out];
 }
-// A server that answers every unknown address with the page (a single-page app's fallback; the Kante engine's own
-// server did until it answered 404 for files) sends HTML for a script that is gone: that is a 404 too
 const statusOf = (f: string, r: Response) => (r.ok && /\.m?js$/.test(new URL(f).pathname) && /^text\/html/i.test(r.headers.get('content-type') || '') ? 404 : r.status);
-/** Downloads the files (fresh: from the server); throws a LoadError if one did not come. */
 async function check(files: string[], fresh: boolean): Promise<void> {
-  const answers = await Promise.all(files.map((f) => fetch(f, fresh ? { cache: 'no-store' } : {}).then((r) => statusOf(f, r), () => 0)));
-  const bad = files.filter((_, i) => answers[i] < 200 || answers[i] > 299);
-  if (!bad.length) return;
-  const gone = bad.some((f) => answers[files.indexOf(f)] === 404 || answers[files.indexOf(f)] === 410);
-  throw new LoadError('Could not load ' + bad.join(', '), gone ? 'updated' : 'offline');
+  const ans = await Promise.all(files.map((f) => fetch(f, fresh ? { cache: 'no-store' } : { credentials: 'omit' }).then(async (r) => {
+    const s = statusOf(f, r);
+    if (!fresh && s >= 200 && s <= 299) await r.arrayBuffer().catch(() => {});
+    return s;
+  }, () => 0)));
+  const bad = files.filter((_, i) => ans[i] < 200 || ans[i] > 299);
+  if (bad.length) throw new LoadError('Could not load ' + bad.join(', '), ans.some((s) => s === 404 || s === 410) ? 'updated' : 'offline', bad);
 }
-
-const parts = new Map<string, Promise<unknown>>();
-const stuck = new Set<string>();
+/** Whether a file that was asked for has come; one that has not is taken out of the page, to be asked for again. */
+function arrives(f: string, link: LinkLike): Promise<boolean> {
+  return new Promise((resolve) => {
+    const done = (ok: boolean) => {
+      if (ok) loaded.add(f);
+      else link.remove();
+      inFlight.delete(f);
+      resolve(ok);
+    };
+    link.addEventListener('load', () => done(true), { once: true });
+    link.addEventListener('error', () => done(false), { once: true });
+  });
+}
+function preloadOne(f: string, priority?: 'low'): Promise<boolean> {
+  if (loaded.has(f)) return Promise.resolve(true);
+  let p = inFlight.get(f);
+  if (!p) {
+    const link = doc!.createElement!('link');
+    link.rel = 'modulepreload';
+    if (priority) link.fetchPriority = priority;
+    link.href = f;
+    inFlight.set(f, p = arrives(f, link));
+    doc!.head!.append(link);
+  }
+  return p;
+}
+async function ensure(files: string[]): Promise<void> {
+  if (!files.length) return;
+  if (canModulePreload) {
+    const ok = await Promise.all(files.map((f) => preloadOne(f)));
+    const bad = files.filter((_, i) => !ok[i]);
+    if (bad.length) await check(bad, true);
+    return;
+  }
+  await check(files, false);
+}
+/** Downloads a part, after what is more urgent, without running it: load() then finds it there. */
+export function fetchAhead(base: string, part: () => Promise<unknown>): void {
+  const spec = /^\(\)\s*=>\s*import\("([^"]+)"\)$/.exec(String(part).trim()), url = spec && /^https?:/.test(base) && new URL(spec[1], base).href;
+  if (url && graph.has(url) && canModulePreload) filesOf(url).forEach((f) => void preloadOne(f, 'low'));
+}
 export function load<T>(base: string, part: () => Promise<T>): Promise<T> {
   if (!/^https?:/.test(base)) return part();
-  const spec = /^\(\)\s*=>\s*import\("([^"]+)"\)$/.exec(String(part).trim());
-  const url = spec && new URL(spec[1], base).href;
+  const spec = /^\(\)\s*=>\s*import\("([^"]+)"\)$/.exec(String(part).trim()), url = spec && new URL(spec[1], base).href;
   if (!url || !graph.has(url)) return Promise.reject(new LoadError('Not a part of the bundle: ' + String(part), 'stuck'));
   if (!parts.has(url)) {
     const p = (async () => {
       if (stuck.has(url)) throw new LoadError('A failed download of ' + url + ' is kept by the browser', 'stuck');
       const files = filesOf(url).filter((f) => !loaded.has(f));
-      await check(files, false);
+      await ensure(files);
       try {
         const mod = await part();
-        for (const f of files) loaded.add(f);
+        files.forEach((f) => loaded.add(f));
         return mod;
-      } catch (e) {
+      } catch {
         stuck.add(url);
-        // gone (updated) or there (the download broke off); no-store: from the server, also past the service worker
-        await check(files, true);
-        throw new LoadError('Could not load ' + url, 'stuck');
+        await check(filesOf(url), true);
+        throw new LoadError('Could not load ' + url, 'stuck', [url]);
       }
     })();
     parts.set(url, p);
-    p.catch(() => parts.delete(url)); // the next call tries again (or says that only a reload helps)
+    p.catch(() => parts.delete(url));
   }
   return parts.get(url) as Promise<T>;
 }
+/** For a part one can do without: where only a reload would bring it, `say` so and go on with null. Without a connection it may still come. */
+export const orWithout = <T>(part: Promise<T>, say: (e: LoadError) => void): Promise<T | null> => part.catch((e: unknown) => {
+  if (!(e instanceof LoadError) || e.failure === 'offline') throw e;
+  say(e);
+  return null;
+});

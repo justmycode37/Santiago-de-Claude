@@ -47,7 +47,7 @@
   {
    "name": "Thun (Libero, STI Bus)",
    "source": "https://www.mylibero.ch/de/plan-thun (PDF 'Liniennetz-Thun-2026'; the same file is STI's own https://www.stibus.ch/stibus-wAssets/docs/fahrplaene/busnetz-situationsplan-sti/busnetz-sti_2025-26.pdf); 2027 edition: https://www.stibus.ch/stibus-wAssets/docs/fahrplaene/busnetz-situationsplan-sti/busnetz-sti_2026-27.pdf",
-   "how": "labels of the vector network plan, tools/plan_label_colors.py (every line has 2-4 labels, all on the same colour)",
+   "how": "labels of the vector network plan, tools/build_platforms.py --plan-colors (every line has 2-4 labels, all on the same colour)",
    "confidence": "high",
    "check": "line 21 was the only one with a colour: app 00ADEF, plan 009EE3 (within 15 steps). STI's own line icons (https://www.stibus.ch/stibus-wAssets/img/liniennummern/NN_LS.jpg, shown on its timetable pages) agree with the plan for all 22 lines within about 20 steps. The 2027 edition of the plan (valid from 13.12.2026) has the same lines and colours, read 2-8 steps differently (e.g. 1 = E81B1D, 21 = 00A1E5, 7 = 733A8E).",
    "notes": "search.ch is outdated here too: it has 25 = F391BC (plan: 67221F), 33 = 7B0A6B (plan: F39A8B), 41 = 9EB3BE (plan: 65A2BE). Label text is white on every line, also on the light ones (22, 24, 43). Lines 56-58, 60-66, 101-108 on the plan belong to other operators (PostAuto and others).",
@@ -81,7 +81,7 @@
   {
    "name": "Grindelwald (GrindelwaldBus, run by STI Bus)",
    "source": "https://www.grindelwaldbus.ch/grindelwaldbus-wAssets/docs/fahrplaene/busnetz/Busnetz_GWB_Sommer_2026.pdf (120-123, 126-128) and https://www.grindelwaldbus.ch/grindelwaldbus-wAssets/docs/fahrplaene/busnetz/Busnetz_GWB_Winter_2025-26.pdf (121-126); both linked from https://www.grindelwaldbus.ch/de/fahrplaene/busnetz.php",
-   "how": "labels of the two vector network plans, tools/plan_label_colors.py; lines on both plans read identically",
+   "how": "labels of the two vector network plans, tools/build_platforms.py --plan-colors; lines on both plans read identically",
    "confidence": "high",
    "check": "all nine lines had a colour from OpenStreetMap; the hue agrees for all, the values are cruder there (plain FF0000, FFFF00, 008000 ...): 121 app 231494 / plan 004E9F, 122 FF0000 / E3000F, 123 FFFF00 / FFCC00, 124 008000 / 51AE30, 125 78ADF2 / 19BBEE, 126 F788CE / DD6BA6, 127 810BC1 / 75519D, 128 008000 / 51AE30, 120 FFA500 / F3910C. The plan counts.",
    "notes": "124 and 128 share one green (124 runs in winter, 128 in summer). STI's line icons for 120-128 on stibus.ch show the same hues in duller values (121 = 324EA2, 122 = B91520, 123 = DDB51F with black digits). The plan's label digits are white, also on the yellow 123.",
@@ -102,7 +102,7 @@
   {
    "name": "Moonliner (night buses of the Bern region, all operators)",
    "source": "https://www.moonliner.ch/linien : https://www.moonliner.ch/fileadmin/user_upload/sitepackage/dokumente/zonen/2026/lay_moonliner-gesamtnetz_2026_1a.pdf and the regional plans next to it (lay_82_moonliner_bern..., lay_83_moonliner_thun..., ..._biel-bienne..., ..._oberland..., ..._solothurn...)",
-   "how": "vector plans. All Moonliner lines have one colour: the line stroke is CMYK 0/0/24/0 (mutool -F trace), rendered FFFAD3; the label box is FFF481 with digits in 470934 (tools/plan_label_colors.py). The stroke colour is given, since that is what the app already has",
+   "how": "vector plans. All Moonliner lines have one colour: the line stroke is CMYK 0/0/24/0 (mutool -F trace), rendered FFFAD3; the label box is FFF481 with digits in 470934 (tools/build_platforms.py --plan-colors). The stroke colour is given, since that is what the app already has",
    "confidence": "high",
    "check": "14 Moonliner lines had a colour. 13 of them have FFF9D1 with text 370033: within 2 steps of the stroke, the text within 16 steps. The 14th, M78, has 009790 in the app, which is wrong against the plan (M78 looks like every other Moonliner line).",
    "notes": "Alternative reading: the label box FFF481 (a stronger yellow) instead of the pale stroke FFFAD3. On stop plans (Bernmobil Kantenplan Belp/Münsingen) and in STI's line icons the Moonliner label is inverted: dark aubergine 60153D / 4F1639 with yellow digits FFF799.",
@@ -175,7 +175,7 @@
   {
    "name": "S-Bahn Bern",
    "source": "https://www.rbs.ch/sites/default/files/2025/S-Bahn%20Bern.pdf (edition 2025, valid from 15.12.2024); edition 2027, valid from 13.12.2026: https://www.bls.ch/-/media/bls/pdf/fahrplaene/bahn/netzplaene/netzplan-s-bahn-bern.pdf (= https://www.rbs.ch/sites/default/files/2026/S-Bahn-Bern-ab-13.12.2026.pdf)",
-   "how": "labels of the vector network plan 'Liniennetz S-Bahn Bern' (joint plan of BLS, RBS, asm), tools/plan_label_colors.py; values of the 2025 edition",
+   "how": "labels of the vector network plan 'Liniennetz S-Bahn Bern' (joint plan of BLS, RBS, asm), tools/build_platforms.py --plan-colors; values of the 2025 edition",
    "confidence": "high",
    "check": "all 17 lines had a colour. Within 15 steps: S5, S21, S31, S35, S41, S42, S44, S45, S52, S7, S8. Same hue but 28-38 steps off: S1 (app 55BE0C / plan 4FAE30), S2 (26A9D7 / 00A5E2), S3 (A369CB / 9368AA), S4 (6FD9C6 / 51BAAA), S36 (26A9D7 / 00A5E2), S9 (EA1A2A / E3000E); the plan counts. The 2027 edition has the same lines and colours, read 1-8 steps differently (S1 44AB28, S5 83003D, S7 F28424, S8 12120D).",
    "notes": "The plan has few colours for many lines: S21/S31/S45 share one olive, S35/S41 one orange, S2/S36 one blue. S6 (Bern-Schwarzenburg) is E54F53 on the plan, but BLS has two lines called S6 (the other in Lucerne), so it is left out. BLS's own network plan (https://www.bls.ch/-/media/bls/pdf/fahrplaene/bahn/netzplaene/netzplan-bls-bahn.pdf, 2027) uses the same colours for its S-Bahn Bern lines, except S21 which it draws grey. RBS's own plan (https://www.rbs.ch/sites/default/files/2025/RBS%20Liniennetz.pdf) has S7 EF6E31, S8 312A15, S9 E72A2A: the same colours in slightly different values.",
@@ -206,7 +206,7 @@
   {
    "name": "S-Bahn Luzern: the lines BLS runs",
    "source": "https://www.bls.ch/-/media/bls/pdf/fahrplaene/bahn/netzplaene/netzplan-s-bahn-zentralschweiz.pdf (SBB's plan 'SBB-RV-LU-ZG-A2-26' of the Zentralschweiz network, valid from 14.12.2025, published by BLS)",
-   "how": "labels of the vector network plan, tools/plan_label_colors.py",
+   "how": "labels of the vector network plan, tools/build_platforms.py --plan-colors",
    "confidence": "medium",
    "check": "neither line had a colour. The same plan gives S1 009D3A, S3 EF7C00, S6 005BA9 for the network's other lines, to compare with whoever covers Lucerne.",
    "notes": "Medium because BLS's own Liniennetz (2027) draws the same lines differently: S7 9AC302 (light green), S77 F69900 (orange), S6 83003D. The network's plan is given so that the Lucerne S-Bahn is coloured from one source. S6 Luzern-Langnau is 005BA9 here, left out because BLS has two lines called S6.",
@@ -220,7 +220,7 @@
   {
    "name": "Biel/Bienne (Libero, Verkehrsbetriebe Biel)",
    "source": "https://vb-tpb.ch/de/netz-und-fahrplaene (line colours in the page's own data: \"number\":\"5\",\"color\":\"#126631\"); plan: https://www.mylibero.ch/de/plan-biel-bienne (PDF 'Liniennetz-Biel-Bienne-2026', also at https://www.asmobil.ch/de/assets/uploads/files/oeffentlicher-verkehr/fahrplan/liniennetz-und-zonenplaene/251214-liniennetzbiel2026-asmobil.pdf)",
-   "how": "RGB values from the JSON the operator's website embeds for its network map; the vector network plan read with tools/plan_label_colors.py gives the same within 2 steps for every line",
+   "how": "RGB values from the JSON the operator's website embeds for its network map; the vector network plan read with tools/build_platforms.py --plan-colors gives the same within 2 steps for every line",
    "confidence": "high",
    "check": "14 lines had a colour; 12 within 15 steps (1 app EE3030 / site E52423, 2 1E498C / 233F83, 5 166839 / 126631, 70 186D88 / 0E6F8D, 12 45BFAD / 52BBAB, 72 5D5910 / 67600D ...), 6 (99CC53 / A4C840) and 73 (F29C23 / F59C0A) within 25. No line differs in hue.",
    "notes": "23 is left out (two lines of that number). The funiculars 22 and 23 have a black label (1A1A18) on the plan, the generic one: no colour of their own. 75 (and 79) is grey 6F6F6E on site and plan. The site also has 24 = 84003F, 86 = 84003F, 87 = 4E1B06, 369 = A9BDC8 (other operators). This agreement (site RGB against plan reading, 1-2 steps) is why the 2026 editions of the Libero plans are used throughout: the 2027 editions read up to 8 steps differently.",
@@ -250,7 +250,7 @@
   {
    "name": "Solothurn (Libero, BSU / Aremo)",
    "source": "https://www.mylibero.ch/de/plan-solothurn (PDF 'Liniennetz-Solothurn-2026'); 2027 edition from the operator, now called Aremo (bsu.ch redirects there): https://www.aremo-mobil.ch/sites/default/files/2026/AREMO-Liniennetz-2027-Solothurn.pdf",
-   "how": "labels of the vector network plan, tools/plan_label_colors.py; values of the 2026 edition",
+   "how": "labels of the vector network plan, tools/build_platforms.py --plan-colors; values of the 2026 edition",
    "confidence": "high",
    "check": "11 lines had a colour, all the same hue. Within 17 steps: 3, 5, 7, 8, 9, 10, 16. Further off, where the app's values look rounded: 1 (app 000000 / plan 1A1A18), 2 (EE2020 / E3000F), 4 (F68020 / EF7C00), 6 (BED630 / C8D300, 48 steps in blue only). The 2027 edition has the same lines and colours within 8 steps (15 = B38E35, 16 = B30C64).",
    "notes": "Line 1 really is black. Line 8 (Solothurn-Büren a.A.) is run by RBS. The plan also has 12 = FDC300, which the timetable does not list under BSU. 15 is 9D8411 on asm's Oberaargau plan (same ochre, darker).",
@@ -276,7 +276,7 @@
   {
    "name": "Libero regional plans: lines outside the cities",
    "source": "https://www.mylibero.ch/de/plan-belp-muensingen-konolfingen (PDF, edition 2026, valid from 14.12.2025); https://www.mylibero.ch/de/plan-lyss (PDF, edition 2026, valid from 14.12.2025); https://www.mylibero.ch/de/plan-limpachtal-bucheggberg (PDF, edition 2026, valid from 14.12.2025); https://www.mylibero.ch/de/plan-burgdorf (PDF, edition 2026, valid from 14.12.2025); https://www.mylibero.ch/de/plan-langnau (PDF, edition 2026, valid from 14.12.2025); https://www.mylibero.ch/de/plan-oberaargau (PDF, edition 2026, valid from 14.12.2025); https://www.mylibero.ch/de/plan-kander-engstligental (PDF, edition 2026, valid from 14.12.2025); https://www.mylibero.ch/de/plan-lenk (PDF, edition 2026, valid from 14.12.2025). Bernmobil publishes the first itself (https://www.bernmobil.ch/sites/default/files/2025-11/Libero%20Netzplan%20Belp-M%C3%BCnsingen-Konolfingen%202026.pdf), asm the Oberaargau one (https://www.asmobil.ch/de/assets/uploads/files/oeffentlicher-verkehr/fahrplan/liniennetz-und-zonenplaene/251214-liniennetzoberaargau2026-asmobil.pdf); the Lyss plan is the 2025 edition (valid from 15.12.2024)",
-   "how": "labels of the vector network plans, tools/plan_label_colors.py. Each plan names one operator under 'Kundeninformationen'; a line's colour is taken from the plan of its own operator (Bernmobil: Belp-Münsingen-Konolfingen; RBS: Lyss and Limpachtal-Bucheggberg; BLS/Busland: Burgdorf and Langnau; asm: Oberaargau; AFA: Kander-Engstligental and Lenk)",
+   "how": "labels of the vector network plans, tools/build_platforms.py --plan-colors. Each plan names one operator under 'Kundeninformationen'; a line's colour is taken from the plan of its own operator (Bernmobil: Belp-Münsingen-Konolfingen; RBS: Lyss and Limpachtal-Bucheggberg; BLS/Busland: Burgdorf and Langnau; asm: Oberaargau; AFA: Kander-Engstligental and Lenk)",
    "confidence": "medium",
    "check": "none of these lines had a colour. The method is the one that matches on the city plans of the same series (Bern, Biel, Solothurn, Thun). All 21 Libero plans were read and compared line by line.",
    "notes": "Medium, not high: outside the cities the plans colour the lines from a palette of about eleven colours (85003F, 53BBAB, B1A907, 67600E, F59D0E, AABEC9, D63C0A, E64F53, 4E1C07, F0D200, 0C6F8D; Langnau and Oberaargau use a second palette), so several lines share a colour, and a line can have another colour on a neighbouring operator's plan: 160 = 67600E on the Worb plan, 166 = AABEC9 on Längenberg, 167 = AECB36 on Thun, 230 = F0D200 on Spiez, 54 = B2A907 on Burgdorf, 363 = D63D0A on Burgdorf, 465 = 0C6F8D and 466 = 665F0D on Limpachtal, 466 and 491 = 7B6D00 on Oberaargau. Lines seen on two plans with the same colour: 168, 331, 332, 363 (both RBS plans), 884, 493. The operators' own material does not colour these lines at all: RBS's Liniennetz draws every RBS bus in one grey (646058), asm's own overall plan every bus black, Bernmobil's stop plans every regional line in Bernmobil red, Bernmobil's line icons are monochrome; AFA and Busland publish no plan of their own. asm's older Langenthal town plan has 51, 52, 63, 64 in the same hues (0B6E8C, E54F53, 84003E, 665F0D). Busland 281 and 284 are other lines than AFA 281 and 284.",
@@ -347,7 +347,7 @@
   {
    "name": "Luzern Agglomeration (Passepartout), timetable 2026 (valid 14.12.2025 to 12.12.2026)",
    "source": "https://www.vbl.ch/fileadmin/01_vblAG/01_Fahrplaene_Netz/Fahrplaene_2026/Zonen_Netzplaene/Agglo_Luzern_A3_quer_25_web.pdf",
-   "how": "vector network plan 'Liniennetz und Tarifzonen Agglomeration Luzern' (c) Tarifverbund Passepartout, linked from vbl.ch/fahrplaene/zonen-und-netzplan/; line number labels are real text on a box filled in the line's colour; read with tools/plan_label_colors.py and a variant that samples the inner part of the label (rotated labels)",
+   "how": "vector network plan 'Liniennetz und Tarifzonen Agglomeration Luzern' (c) Tarifverbund Passepartout, linked from vbl.ch/fahrplaene/zonen-und-netzplan/; line number labels are real text on a box filled in the line's colour; read with tools/build_platforms.py --plan-colors and a variant that samples the inner part of the label (rotated labels)",
    "confidence": "high",
    "check": "none possible against the app (no line of these operators had a colour). search.ch disagrees for most lines (e.g. line 1 green there, red RBus here) and is evidently outdated; it agrees on 10/16 (c94823 vs C74A27) and on 19 yellow",
    "notes": "Colours are shared between lines (1, 2 and 8 are the red RBus lines; 11/21/23/25/45 share one olive). VBL line 15 is left out: the plan draws its three branches in three colours (119547 Kriens centre loop, 778E39 Gabeldingen, 7E287F Sidhalde), so it has no single colour. VBL 27 and 2510 (Guetsch funicular) are not on the plan; vbl.ch lists no line 27. The operator's stop timetables (PDF) are monochrome. Rottal line 111 is 169ECA here (also in the 2026/27 edition) but E16F21 on Rottal's own older plan (see Rottal entry); the current tariff-network plan is used. This network is replaced on 13.12.2026, see next entry.",
@@ -490,7 +490,7 @@
   {
    "name": "Zug (ZVB Liniennetzplan 2026)",
    "source": "https://www.zvb.ch/fileadmin/Files/Fahrplan/ZVB/2026/Liniennetzplan.pdf",
-   "how": "operator's vector network plan, 'Gueltig vom 14.12.2025 bis 12.12.2026', linked from zvb.ch/fahrplan/fahrplan-zvb-2026/; label boxes read with tools/plan_label_colors.py (centre-sampling variant)",
+   "how": "operator's vector network plan, 'Gueltig vom 14.12.2025 bis 12.12.2026', linked from zvb.ch/fahrplan/fahrplan-zvb-2026/; label boxes read with tools/build_platforms.py --plan-colors (centre-sampling variant)",
    "confidence": "high",
    "check": "26 lines already had a colour: 15 are within 12 steps per channel of the plan, 8 more are the same hue 23-42 steps off in one channel (601, 603, 613, 632, 641, 642, 648, 652; e.g. 613 007EC5 vs app 2A7AC0). Three differ clearly and the plan counts: 622 E51E25 red (app 6C7F99 grey-blue), 626 F4931F orange (app FFDF2F yellow), 651 F4931F orange (app FFDD00 yellow)",
    "notes": "All labels have white text, also on the light colours. 602 is 60C5F1 on the plan but left out (two routes in the timetable); N1-N9 left out for the same reason (zvb.ch styles them black with yellow text, N9 white text). 619 is not on the plan. The 2027 edition (.../ZVB/2027/Liniennetzplan.pdf, valid 13.12.2026 to 11.12.2027) is identical except 648 becomes B0CC42 and 633 (8E3C87) and 644 (D42027) are new. The website's stylesheet colours every 6xx line in one corporate blue (rgb 0,73,134), a placeholder, not used; for 347/348/525/526 it has slightly different values (5195C7, 8A1D1D, 005E24, CC99FF). Lines of other operators are grey on this plan.",
@@ -533,7 +533,7 @@
   {
    "name": "Seetal (Passepartout 'Liniennetz Region Seetal', published by ZVB)",
    "source": "https://www.zvb.ch/fileadmin/Files/Fahrplan/Seetal/2026/Liniennetzplan.pdf",
-   "how": "vector plan with Passepartout branding, valid from 14.12.2025, linked from zvb.ch/fahrplan/fahrplan-seetal-freiamt-2026/; label boxes read with tools/plan_label_colors.py; ZVB's five Seetal lines are the only individually coloured ones",
+   "how": "vector plan with Passepartout branding, valid from 14.12.2025, linked from zvb.ch/fahrplan/fahrplan-seetal-freiamt-2026/; label boxes read with tools/build_platforms.py --plan-colors; ZVB's five Seetal lines are the only individually coloured ones",
    "confidence": "high",
    "check": "no line had a colour in the app. The line icons of zvb.ch (stylesheet classes .l101 ...) have the same hues with other values: 101 CEE65E, 105 8B3BAA, 106 CA4CA0, 107 3A2A98, 109 009570",
    "notes": "The 2027 edition (valid from 13.12.2026) has the same five colours. Everything else on the plan is the generic bus blue 0068B3.",
@@ -550,7 +550,7 @@
   {
    "name": "S-Bahn Luzern / Stadtbahn Zug (SBB plan, with Zentralbahn, BLS, SOB)",
    "source": "https://www.vvl.ch/download_file/view/1456/327",
-   "how": "SBB vector plan 'Liniennetzplan S-Bahn Luzern Stadtbahn Zug' carrying the Zentralbahn logo, linked from the Luzern transport authority (vvl.ch, S-Bahnen page); label boxes read with tools/plan_label_colors.py; edition valid from 15.12.2024",
+   "how": "SBB vector plan 'Liniennetzplan S-Bahn Luzern Stadtbahn Zug' carrying the Zentralbahn logo, linked from the Luzern transport authority (vvl.ch, S-Bahnen page); label boxes read with tools/build_platforms.py --plan-colors; edition valid from 15.12.2024",
    "confidence": "high",
    "check": "all five Zentralbahn S lines already had a colour; all five within 2 steps per channel of the plan",
    "notes": "R70, R71 and the IR/PE lines are not on this plan and zentralbahn.ch publishes no network plan or line colours of its own: nothing found for them. The same plan has the other S-Bahn Luzern lines (S1 00AB4E, S2 E43E2E, S3 F5821F, S6 0066B3, S7 78B7E4, S9 A6CE38, S26 B89A62, S29 00C0F3, S31 FFC708 with text 231F20, S77 8882BE, S99 9AAD5D) should another operator's list need them. The Passepartout plans draw all rail lines black.",
@@ -606,7 +606,7 @@
   {
    "name": "Neuchâtel (transN, Onde Verte)",
    "source": "https://www.transn.ch/voyageurs/voyager/horaires/ (line badges; colours in the site stylesheet https://www.transn.ch/typo3temp/assets/compressed/merged-f8bfcd41cde3bd15657e7f307352cfac-70e23e0308b637e1cee6ab5c4764e50a.css, rules span.l-<line>); cross-check https://www.transn.ch/fileadmin/transn/pdf/Plans/plan_reseau_2026_transN.pdf",
-   "how": "background colour of the rule span.l-<line> in transN's own stylesheet (exact hex); every bus line was also read from the labels of the 2026 vector network plan with tools/plan_label_colors.py and agrees within about 10 steps (the plan is CMYK: 101 2E3092, 107 ED1C24, 108 008F57, 120 F5811F ...)",
+   "how": "background colour of the rule span.l-<line> in transN's own stylesheet (exact hex); every bus line was also read from the labels of the 2026 vector network plan with tools/build_platforms.py --plan-colors and agrees within about 10 steps (the plan is CMYK: 101 2E3092, 107 ED1C24, 108 008F57, 120 F5811F ...)",
    "confidence": "high",
    "check": "31 lines already had a colour: 23 within 12 steps; 8 within 13-40 steps: 109 (app 901B8E, official 912891), 120 (app F1832C, official F5821E), 121 (app 8AC946, official 78AF41), 301 (app 302A9F, official 2D3291), 303 (app D0E04F, official D7E141), 342 (app E30613, official EB1E23), 353 (app D0E04F, official D7E141), 423 (app 0F9259, official 009155)",
    "notes": "Two places where stylesheet and 2026 plan differ by more than a few steps: 121 is 78AF41 in the stylesheet (and 78AD43 on the Place Pury connection plan) but 8CC63E on the network plan; 341 is 2D3291 in the stylesheet (same as 301) but 3D4697 on the network plan, the plan value is given because the plan deliberately sets it apart from 301 and it is what the app already has. Night lines 151-155 and 450 also checked on connexions_nuit_2026.pdf (450 there 25A9E1, stylesheet and Place Pury plan 4696D2/4A96D2). The trains R15/R21/R22/R24 and funiculars 110-112 have coloured badges on the website but plain black labels on the network plan. tn lines 1-9, 11-15 and 150 of the timetable appear nowhere in transN's material (see nothing). Timetable lines of \"Transports Publics Neuchâtelois SA (tn)\" with no colour found in any entry: 11, 12, 13, 14, 150, 15, 1, 3, 4, 5, 6, 8, 9, 2, 7.",
@@ -676,7 +676,7 @@
   {
    "name": "Lausanne (tl)",
    "source": "https://www.t-l.ch/voyager/horaires/fiches-horaires-a-imprimer/ (line pictograms; the site sits behind a bot filter, fetched with headless Chrome); cross-check https://www.t-l.ch/app/uploads/2026/09/Lausanne-plan-Schematique-Jour-2026-09-21.pdf",
-   "how": "inline style (background-color, color) of each line pictogram on tl's own timetable-sheets page (exact hex); day lines cross-checked against the labels of the schematic network plan of 21.09.2026 with tools/plan_label_colors.py, all within a few steps except 24",
+   "how": "inline style (background-color, color) of each line pictogram on tl's own timetable-sheets page (exact hex); day lines cross-checked against the labels of the schematic network plan of 21.09.2026 with tools/build_platforms.py --plan-colors, all within a few steps except 24",
    "confidence": "high",
    "check": "41 lines already had a colour: 18 within 12 steps; 10 within 13-40 steps: M1 (app E2007A, official EC008C), M2 (app E2007A, official EC008C), 8 (app 913690, official 8F53A1), 19 (app 3D64A7, official 2268B8), 24 (app 95A873, official 91B672), 25 (app 657881, official 4F78A8), 31 (app 5C8CA2, official 529DBA), 32 (app AC6FB8, official 9D85BE), 33 (app 378E2E, official 4C7520), 36 (app 7F99A5, official 9CB4BE); 13 clearly different: 2 (app FFFD00, official FCAF17), 6 (app 2475DC, official 00AEEF), 9 (app D8003F, official B41E8E), 13 (app FCB814, official 43978D), 17 (app AECC8B, official ED1C24), 41 (app 940043, official B41E8E), 42 (app FDFF02, official CB8E96), 45 (app 007A55, official 008C94), 46 (app 859200, official B49C00), 48 (app 8C52FF, official 80A0D3), 54 (app CC6600, official B9684A), 64 (app A93906, official C1353C), 68 (app 8F36C8, official 605EA9)",
    "notes": "Many OpenStreetMap colours are stale here; the site and the September 2026 plan agree with each other against the app. Line 24: site 91B672, plan 51A090 (the site value is given; it matches the app). Lines 81, 82, 84, 87, BUS-LEB and BUS-M1 are in neither the pictogram list nor the plans (see nothing). Timetable lines of \"Transports Publics de la Région Lausannoise sa\" with no colour found in any entry: 81, 82, 84, 87, BUS-LEB, BUS-M1.",
@@ -749,7 +749,7 @@
   {
    "name": "Genève (tpg, unireso)",
    "source": "https://www.tpg.ch/fr/lignes (line logos); cross-check https://www.tpg.ch/sites/default/files/2026-09/Geneve%20TPG%20Plan%20Schematique%2020260817-1.pdf",
-   "how": "inline background-color of each line logo on tpg's own lines page (exact hex; class noir/blanc gives the text colour); cross-checked against the labels of the schematic plan of 17.08.2026 with tools/plan_label_colors.py (the plan is CMYK and reads duller, e.g. EC619F on the site is D84D96 on the plan, but every line falls in the same colour family)",
+   "how": "inline background-color of each line logo on tpg's own lines page (exact hex; class noir/blanc gives the text colour); cross-checked against the labels of the schematic plan of 17.08.2026 with tools/build_platforms.py --plan-colors (the plan is CMYK and reads duller, e.g. EC619F on the site is D84D96 on the plan, but every line falls in the same colour family)",
    "confidence": "high",
    "check": "72 lines already had a colour: 62 within 12 steps; 3 within 13-40 steps: 66 (app FF9BAA, official F5B5D2), 69 (app FF9BAA, official F5B5D2), 74 (app 7BCCC0, official 89CBBE); 7 clearly different: 19 (app FFDC00, official A05909), 28 (app FFDC00, official 82419E), 48 (app 005F61, official 89CBBE), 83 (app FF9BAA, official EC619F), 91 (app 7D7D7D, official 005F61), 92 (app 7D7D7D, official 89CBBE), M (app 9AC31C, official 00A828)",
    "notes": "The site lists the network in force plus the lines of the 13.12.2026 change (30, 35, 36, 62, 76; the letter lines A, E, G, L are gone from the 13.12.2026 plan). E+ and G+ are black on the site. Lines 19 and 28 are no longer yellow, 91/92 no longer grey. Line 29 is on the plans but not on the lines page: see the next entry. In the source but not in the timetable under these operators: 30, 35, 36, 62, 76, 130, 135, C1, C3, C4, C5, C6, C7, C8, C9, 271, 272, 274. Timetable lines of \"Transports Publics Genevois\" with no colour found in any entry: A1, A2, A3, A4, A5, A6, NM, NP, R.",
@@ -836,7 +836,7 @@
   {
    "name": "Genève (tpg), line 29 from the plan",
    "source": "https://www.tpg.ch/sites/default/files/2026-09/Geneve%20TPG%20Plan%20Schematique%2020260817-1.pdf (same on .../2026-11/Geneve%20TPG%20Plan%20Schematique%2020261213.pdf)",
-   "how": "label of the vector network plan, tools/plan_label_colors.py: five labels \"29\" on E50075 with cream text FFE4B5",
+   "how": "label of the vector network plan, tools/build_platforms.py --plan-colors: five labels \"29\" on E50075 with cream text FFE4B5",
    "confidence": "medium",
    "check": "0 lines already had a colour: 0 within 12 steps",
    "notes": "Plan colours are CMYK conversions and read a little duller than the site's hex values for the other lines, so the true screen value may be a touch brighter (around E6007E).",
@@ -849,7 +849,7 @@
   {
    "name": "Fribourg (TPF, Frimobil): city and regional buses",
    "source": "https://www.tpf.ch/fr/horaires-et-reseaux/horaire-par-reseaux/fribourg-agglo , .../bulle-mobul , .../dudingen , .../romont (line pictograms Picto_L0xx.jpg, Regio_479.jpg); https://www.tpf.ch/fr/horaires-et-reseaux/plans-du-reseau/reseaux-tpf (2026 plans: Plan Agglo (Fribourg), Plan Mobul (Bulle), Plan Guin, Plan des bus régionaux)",
-   "how": "city lines (Fribourg 1-11, Düdingen 12/13, Bulle 201-203): flat background colour of TPF's own line pictogram on its website (JPEG, dominant colour sampled, 64-91 % of the pixels one exact value). Regional lines: the 2026 regional plan, read with tools/plan_label_colors.py, labels every TPF regional line in one house colour (93163E on the CMYK plan); the value given is that colour as TPF's regional pictogram on the website shows it (Regio_479.jpg 9F1B32, Picto_ligne_491.jpg A01C33)",
+   "how": "city lines (Fribourg 1-11, Düdingen 12/13, Bulle 201-203): flat background colour of TPF's own line pictogram on its website (JPEG, dominant colour sampled, 64-91 % of the pixels one exact value). Regional lines: the 2026 regional plan, read with tools/build_platforms.py --plan-colors, labels every TPF regional line in one house colour (93163E on the CMYK plan); the value given is that colour as TPF's regional pictogram on the website shows it (Regio_479.jpg 9F1B32, Picto_ligne_491.jpg A01C33)",
    "confidence": "high",
    "check": "15 lines already had a colour: 12 within 12 steps; 1 within 13-40 steps: 201 (app FF0F00, official E52512); 2 clearly different: 2 (app E2004C, official E43146), 202 (app 33FF1A, official 0BA64B)",
    "notes": "The plans confirm the city lines but render them differently depending on the PDF (line 1: 659830 on the 2026 Agglo plan legend, 7FA542 on the 2027 one, 85A20A on the website pictogram), which is why the pictograms are used. On 13.12.2026 the Fribourg network changes: line 8 disappears into 3, new 9 (A9398B stays) and new 10 (pictogram 186170, 2027 plan 0A5F6E); 2027 plan legend: 1 7FA542, 2 EA3954, 3 F6DC37, 4 F7AD39, 5 268ACB, 6 584299, 9 A54596, 10 0A5F6E, 11 22AC90. Line 5 has yellow text on blue. Timetable lines of \"Service d'automobiles TPF\" with no colour found in any entry: 265, 267.",
@@ -963,7 +963,7 @@
   {
    "name": "Fribourg (RER Fribourg | Freiburg)",
    "source": "https://www.tpf.ch/fr/horaires-et-reseaux/plans-du-reseau/reseaux-tpf (2026 \"Plan RER Fribourg - Freiburg.pdf\", edition 14.12.2025; the 2027 edition reads the same within 1 step)",
-   "how": "labels of the vector RER plan, tools/plan_label_colors.py (large coloured line labels; lines of other operators are grey)",
+   "how": "labels of the vector RER plan, tools/build_platforms.py --plan-colors (large coloured line labels; lines of other operators are grey)",
    "confidence": "high",
    "check": "6 lines already had a colour: 2 within 12 steps; 4 within 13-40 steps: S21 (app 8CA2D6, official 709CCF), RE2 (app C31622, official E21E26), RE3 (app EFD51F, official FECB05), S51 (app 9F4916, official B14025)",
    "notes": "The same plan colours other operators' RER lines too: S1 27A849, S5 851641, S30 139097 (and E84F94 on its other branch), S40 139097, S41 E84F94, S52 EFCF15, R7 EECF16, R8 93C13D, R9 176935. R39 and the funicular 2030 are not on it. Timetable lines of \"Transports publics fribourgeois\" with no colour found in any entry: R39, R, 2030.",
@@ -1022,7 +1022,7 @@
   {
    "name": "Nord vaudois (Travys)",
    "source": "https://admin-website-478fe4.travys.ch/app/uploads/2026/05/Travys-Plan-Geographique-Yverdon-2026-05-07-1.pdf (601-613, B12), https://admin-website-478fe4.travys.ch/app/uploads/2025/11/Travys-regional-2026-schematique.pdf (615, 685, 686, 690, B11), https://admin-website-478fe4.travys.ch/app/uploads/2025/12/Orbe-2026-V2.pdf (691-693); all linked from https://www.travys.ch/voyageurs/plans-du-reseau/",
-   "how": "labels of the vector plans, tools/plan_label_colors.py; on the Orbe stop plan the labels are outlines, so the fill of each line box was read from the 288 dpi rendering (boxes.py) and assigned by eye",
+   "how": "labels of the vector plans, tools/build_platforms.py --plan-colors; on the Orbe stop plan the labels are outlines, so the fill of each line box was read from the 288 dpi rendering (boxes.py) and assigned by eye",
    "confidence": "high",
    "check": "13 lines already had a colour: 4 within 12 steps; 5 within 13-40 steps: 601 (app FF0000, official ED1F24), 604 (app F29D38, official F8981C), 613 (app 3EACDA, official 22AFD9), 691 (app E02125, official ED1B24), 693 (app 32AB3C, official 1DAD4B); 4 clearly different: 602 (app 006FFF, official 416EB6), 603 (app 8AFA4D, official 79C142), 605 (app 9A2CDE, official 8B4C9E), 611 (app F6C8FB, official F17DB1)",
    "notes": "Lines read on two plans agree within a few steps (611 F17DB1/EF79AB, 613 22AFD9/2BABD7, 685 BF4A94/BC4F9E, 686 ED7B34/F07E3F, B11 87673C/84673D, B12 971A1D/932019). 690 (AVJ) is taken from the Travys regional plan. The trains R12 and R22 only have black labels. N1 and N2 are on none of the plans (see nothing). Timetable lines of \"Transports Vallée de Joux-Yverdon-Ste-Croix\" with no colour found in any entry: R12, R22, N1, N2.",
@@ -1055,7 +1055,7 @@
   {
    "name": "Chablais (TPC, MobiChablais)",
    "source": "https://tpc.ch/horaires-et-plans-tpc-trains-bus-mobichablais/horaires-a-telecharger/ (line icons https://tpc.ch/wp-content/uploads/Ligne_<line>.svg); cross-check https://tpc.ch/wp-content/uploads/2026-zone-aigle-corbeyrier-illarsaz-versvey-yvorne.pdf",
-   "how": "fill colour of TPC's own SVG line icon on its timetable page (exact hex, white number); nine lines cross-checked against the labels of a 2026 MobiChablais zone plan with tools/plan_label_colors.py, all within 15 steps (101 0E8266, 102 D52027, 103 AA8247, 105/111 154A86, 112/115 CE6677, 143 6DA9CF, 144 AEBC36, 145 AA8247)",
+   "how": "fill colour of TPC's own SVG line icon on its timetable page (exact hex, white number); nine lines cross-checked against the labels of a 2026 MobiChablais zone plan with tools/build_platforms.py --plan-colors, all within 15 steps (101 0E8266, 102 D52027, 103 AA8247, 105/111 154A86, 112/115 CE6677, 143 6DA9CF, 144 AEBC36, 145 AA8247)",
    "confidence": "high",
    "check": "8 lines already had a colour: 0 within 12 steps; 8 clearly different: 115 (app 0061B4, official CC6778), 145 (app FFEC00, official AB8248), 81 (app 20A050, official 084987), 63 (app 9ACD32, official 6CABD0), 144 (app 007D3A, official AEBD14), 111 (app 1A005A, official 084987), 116 (app 4DCDEE, official 559398), 61 (app 9ACD32, official B0BB00)",
    "notes": "TPC uses a palette of eight colours shared between lines. The app's OpenStreetMap colours for 111, 115, 116, 144, 145, 61, 63 and 81 do not match TPC's icons or the plan at all. The trains R70-R74 have coloured icons on the website but black labels on the plans. The website also shows EV74 in 62388E.",
@@ -1126,7 +1126,7 @@
   {
    "name": "Sierre - Crans-Montana (SMC)",
    "source": "https://www.cie-smc.ch/wp-content/uploads/2025/12/Plan-de-reseau-global-version-14.12.2025.pdf (linked from https://www.cie-smc.ch/horaires-et-plans/)",
-   "how": "labels of the vector network plan, tools/plan_label_colors.py",
+   "how": "labels of the vector network plan, tools/build_platforms.py --plan-colors",
    "confidence": "high",
    "check": "0 lines already had a colour: 0 within 12 steps",
    "notes": "The plan of 15.12.2024 reads identically. 431/434 share one blue and 421/435 one purple. The funicular 2225 has no coloured label. Timetable lines of \"Sierre-Montana-Crans\" with no colour found in any entry: 2225.",
@@ -1146,7 +1146,7 @@
   {
    "name": "Sierre (Bus Sierrois), from the SMC plan",
    "source": "https://www.cie-smc.ch/wp-content/uploads/2025/12/Plan-de-reseau-global-version-14.12.2025.pdf",
-   "how": "labels of SMC's vector network plan, tools/plan_label_colors.py (two labels each; the legend lists them under the Bus Sierrois logo)",
+   "how": "labels of SMC's vector network plan, tools/build_platforms.py --plan-colors (two labels each; the legend lists them under the Bus Sierrois logo)",
    "confidence": "medium",
    "check": "0 lines already had a colour: 0 within 12 steps",
    "notes": "Not Bus Sierrois' own publication: its lines 3 and 4 are on the neighbouring operator's plan because they serve the SMC station. Lines 1 and 2 are not on it, and bus-sierrois.ch redirects to a missing page of sierre.ch. Timetable lines of \"Bus Sierrois\" with no colour found in any entry: 1, 2.",
@@ -1160,7 +1160,7 @@
   {
    "name": "Morges (MBC)",
    "source": "https://app.typeflow.co/rails/active_storage/blobs/redirect/eyJfcmFpbHMiOnsiZGF0YSI6NjI0OTMsInB1ciI6ImJsb2JfaWQifX0=--ef619f9bb1847923e387a579f4fceef3b2a54edb/MBC%20Plan%20H26.pdf (\"MBC Plan H26.pdf\", linked from https://www.mbc.ch/Plan-de-reseau)",
-   "how": "labels of the vector network plan, tools/plan_label_colors.py",
+   "how": "labels of the vector network plan, tools/build_platforms.py --plan-colors",
    "confidence": "high",
    "check": "15 lines already had a colour: 4 within 12 steps; 10 within 13-40 steps: 702 (app F68714, official F18524), 703 (app 5E2590, official 623E81), 704 (app 90CA45, official 7AB637), 705 (app 624020, official 593909), 724 (app A945A9, official A45C95), 726 (app 00ADEF, official 009FE0), 736 (app 9390C0, official 877CB0), 742 (app BF1931, official B0302E), 750 (app 293D9B, official 3A4688), 760 (app 1C9894, official 00948A); 1 clearly different: 735 (app EC008C, official EA2E7F)",
    "notes": "All 15 lines already had a colour; the plan confirms them. The plan is CMYK, so its values sit 10-45 steps from the app's (735 is the same magenta: plan EA2E7F, app EC008C); nothing needs changing. The plan labels the rail replacement buses EV33 and EV56 in orange EA7127 with dark text, and the trains R56/R57 in black.",
@@ -1187,7 +1187,7 @@
   {
    "name": "Chur (Transreno / invia), Chur Bus",
    "source": "https://churbus.ch/wp-content/uploads/2025/12/3130-zonenplan-chur-trans-reno-web.pdf (linked from https://churbus.ch/linienplan; same file on invia.ch/DE/transreno.html)",
-   "how": "labels of the vector zone/network plan 'Zonenplan Transreno' (valid from 14.12.2025), tools/plan_label_colors.py: real text on a box in the line colour, on the map and in the legend",
+   "how": "labels of the vector zone/network plan 'Zonenplan Transreno' (valid from 14.12.2025), tools/build_platforms.py --plan-colors: real text on a box in the line colour, on the map and in the legend",
    "confidence": "high",
    "check": "lines 2, 4, 6, 9 already had a colour: same hue each, 2 and 9 within ~20 steps, 4 (2767B9 -> 1161AB) and 6 (439CD9 -> 11A6C4) further off but clearly the same blue / light blue. search.ch (hint only) has fadb00, f21829, 0170b7, 777a28, b37506 for 2, 3, 4, 5, 9: agrees with the plan.",
    "notes": "10, 11 and 12 share one green on the plan. The night lines are one style (black box, yellow number), not individual colours. NOT found: 21, 24, 39, 83. The plan does show a 21 and a 24, but those are PostAuto's Landquart lines drawn in PostAuto yellow (FED102); the timetable's Chur 21 (to Chur, Fortunastrasse) and 24 (to Chur, Fontanaspital) are different lines that the plan of 14.12.2025 does not have, so no colour is reported for them. No newer plan on churbus.ch or invia.ch on 28.11.2026.",
@@ -1215,7 +1215,7 @@
   {
    "name": "Engadin (engadin mobil / invia), Engadin Bus",
    "source": "https://engadinbus.ch/wp-content/uploads/2026/11/3131-linien-zonenplan-engadinmobil-hoch-a4-26-web.pdf (linked from https://engadinbus.ch/linienplan)",
-   "how": "labels of the vector zone/network plan (valid from 13.12.2026), tools/plan_label_colors.py; map labels and the legend 'Linien und Strecken'. The previous edition (valid 14.12.2025, https://invia.ch/uploads/files/3131-zonenplan-engadinmobil-hoch-a4-25-web.pdf) reads identically for every line.",
+   "how": "labels of the vector zone/network plan (valid from 13.12.2026), tools/build_platforms.py --plan-colors; map labels and the legend 'Linien und Strecken'. The previous edition (valid 14.12.2025, https://invia.ch/uploads/files/3131-zonenplan-engadinmobil-hoch-a4-25-web.pdf) reads identically for every line.",
    "confidence": "high",
    "check": "4 lines already had a colour: 602 matches (CC433C -> E81D28), 608 is close (985595 -> AA7F9A, mauve). 601 and 606 differ clearly: app 601 green 4AA356, plan pink F19ABF; app 606 light blue 439CD9, plan brown B57B2B. Both plan editions agree with each other, so the app's (OpenStreetMap) values are outdated or wrong.",
    "notes": "610 and 611 are night buses: grey box, yellow number. 608 was read from the legend box only (its map label is rotated). The plan also has 604 (FDDB02, dark text), 609 (B57B2B), 613 (3A3937) and 620 (F7AB1A), which the timetable list for this operator does not have.",
@@ -1236,7 +1236,7 @@
   {
    "name": "S-Bahn St.Gallen / Ostschweiz (Ostwind area)",
    "source": "https://www.ostwind.ch/assets/resources/Dateien/Download/zonenplaene/2026/sbb-s-bahn-ostschweiz-2026.pdf and https://www.ostwind.ch/assets/resources/Dateien/Download/zonenplaene/2026/sbb-bahn-ostschweiz-2026.pdf (SBB plans 'S-Bahn St.Gallen' and 'Zürcher S-Bahn/S-Bahn St.Gallen/S-Bahn Schaffhausen/S-Bahn Bodensee', valid from 14.12.2025, published by Tarifverbund Ostwind on https://www.ostwind.ch/about/services/zonenplaene/); S27 from https://www.ostwind.ch/assets/resources/Dateien/Download/zonenplaene/2026/sbb-glarnerland-2026.pdf (valid from 15.12.2024)",
-   "how": "labels of the vector plans, tools/plan_label_colors.py: white line number on a box in the line colour, on the map and in the legend; both plans give identical values",
+   "how": "labels of the vector plans, tools/build_platforms.py --plan-colors: white line number on a box in the line colour, on the map and in the legend; both plans give identical values",
    "confidence": "high",
    "check": "SOB S4 and S6 and AB S20-S24 already had a colour: all seven identical or within 1 step of the plan.",
    "notes": "Several numbers exist twice on the big plan (S1, S2, S6, S12, S24, S26 of other S-Bahn systems); the values here are those of the S-Bahn St.Gallen legend. THURBO S12 is taken to be Sargans-Chur (6B489D), not Zürich's red S12 (SBB). S65 is S-Bahn Schaffhausen (Jestetten-Schaffhausen). Left out because they could not be identified or are not on the plans: THURBO S3, S13, RE13, S24 (the plan has Zürich's S24 AF8358 and AB's S24; which one THURBO's entry is, is unclear), S27, RE8, IR75, RE75; SOB IR13/IR17/IR26/IR35/IR46/RE35/VAE/S31/S42 (S31 Biberbrugg-Arth-Goldau lies outside these plans; the S42 on ZVV's plan is Zürich-Muri AG, not obviously SOB's); AB IC24. Night S-Bahn (SN..): see the entry under 'nothing'.",
@@ -1277,7 +1277,7 @@
   {
    "name": "Zürcher S-Bahn (ZVV): the THURBO and SOB lines",
    "source": "https://www.zvv.ch/content/dam/fahrgastinfo/netzpl%c3%a4ne/zvv-verbund.pdf (ZVV 'S-Bahn-Plan', valid from 14.12.2025, from https://www.zvv.ch/de/fahrplan-und-informationen/liniennetzplaene.html)",
-   "how": "labels of the vector plan, tools/plan_label_colors.py: white number on a box in the line colour",
+   "how": "labels of the vector plan, tools/build_platforms.py --plan-colors: white number on a box in the line colour",
    "confidence": "high",
    "check": "THURBO S26, S29, S30, S35, S36, S41 and SOB S13, S40 already had a colour: same hue in every case, most within ~20 steps; S13 is the furthest (app 7A4C29, plan 9B6C2F, both brown). SBB's Ostschweiz plan (previous entry) shows the same lines slightly differently (S26 0088A6, S29 2DB55F, S30 0090D5, S35 77BBE7, S36 CC7EB5, S41 F9AA8F): ZVV's own plan is used here because these are ZVV lines.",
    "notes": "S40 has the same colour as ZVV's S11 on the plan (B9A2CB).",
@@ -1299,7 +1299,7 @@
   {
    "name": "Bus Ostschweiz (WilMobil, RTB Rheintal Bus, BSW Bus Sarganserland Werdenberg, BOTG)",
    "source": "https://www.wilmobil.ch/fileadmin/wilmobil/reisen/Liniennetzplaene/Liniennetzplan_Wil_Quer.pdf ; https://www.rtb.ch/fileadmin/rtb/reisen/liniennetzplaene/Liniennetzplan_Unteres_Rheintal.pdf , .../Liniennetzplan_Region_Altstaetten.pdf , .../Liniennetzplan_Goldach.pdf ; https://www.bsw-bus.ch/fileadmin/bsw/reisen/liniennetzplaene/Liniennetzplan_Buchs.pdf , .../Liniennetzplan_Buchs_Sargans.pdf , .../Liniennetzplan_Walensee.pdf ; https://www.botg.ch/fileadmin/botg/reisen/liniennetzplaene/Liniennetzplan_BOTG_A3_Quer.pdf (all 'gültig ab 14. Dezember 2025', each linked from the brand site's /reisen/liniennetzplaene)",
-   "how": "labels of the operator's own vector network plans, tools/plan_label_colors.py. The plans colour Bus Ostschweiz's own lines and draw every other operator's lines grey. The PDFs are CMYK with an ISO Coated v2 profile; the hex values are mupdf's colour-managed rendering (what a PDF viewer shows).",
+   "how": "labels of the operator's own vector network plans, tools/build_platforms.py --plan-colors. The plans colour Bus Ostschweiz's own lines and draw every other operator's lines grey. The PDFs are CMYK with an ISO Coated v2 profile; the hex values are mupdf's colour-managed rendering (what a PDF viewer shows).",
    "confidence": "high",
    "check": "19 lines already had a real colour (251-253, 420, 701-706, 722, 733-736, 739, 761): same hue everywhere, typically 15-40 steps apart, because OpenStreetMap's values look like a plain (unmanaged) conversion of the same CMYK values; e.g. 702 app 009FE0 / plan 0077B4, 734 app 10B080 / plan 007883. Clear differences: 252 is teal on the operator's plan (3D8C89) but green in the app (00AA50) and on Ostwind's overview plan (00A650). The app's 0000FF for 300, 301, 322, 333, 335 and 918F90 for 321 are placeholders, not line colours: the plans have 300 red, 301 purple, 322 pink, 333 pale pink, 335 teal, 321 yellow.",
    "notes": "Ostwind's overview plan (https://www.ostwind.ch/assets/resources/Dateien/Download/zonenplaene/2026/liniennetz-a4-hoch-2026.pdf) shows 251/252/253 as ED1C24/00A650/995D2E and Wil's 702-706 in purer tones; the operator's own plans are used. 333 is coloured (C79BA4) on the Unteres Rheintal plan but grey on the Altstätten and Goldach plans: medium confidence for that one line. 321 has dark text on two plans and white on one. Also on the plans but left out because the timetable has several lines under the number: 331 (0085C6), 400 (D9534D), 732 (66638C). On the plans but not in the timetable list: 403 (883E49). Drawn grey (no colour of their own) although the timetable lists them under Bus Ostschweiz: 323, 415. Not on any plan: 330, 500, 820. Night buses N31, N32, N50, N90: the night plans (Nachtnetz_Wil.pdf, Nachtnetz_unteres_Rheintal.pdf, Nachtnetzplan_BOTG.pdf) draw every night line in the same yellow (FFED00) with a black number on a dark map, i.e. no individual colours; not reported.",
@@ -1356,7 +1356,7 @@
   {
    "name": "LIEmobil (Liechtenstein)",
    "source": "https://liemobil.li/static/Liniennetz---Hoch---2026-07-9a6aa7e01e96eefc0f43acdc71a4c703.pdf (linked from https://liemobil.li/de/fahrplan#liniennetz)",
-   "how": "labels of the operator's vector network plan (edition 2026-07), tools/plan_label_colors.py",
+   "how": "labels of the operator's vector network plan (edition 2026-07), tools/build_platforms.py --plan-colors",
    "confidence": "high",
    "check": "19 of the plan's lines already had a colour; 14 within ~20 steps. Clear differences: 44 is dark brown 4A0700 on the plan (app: grey AAAAAA); 36 is magenta 9E1880 (app 9C637D); 12E and 13E have their own lighter tints, 6D6BA9 and B0CD97 (app: same as 12 and 13); 46 is 34424E (app 1D384A).",
    "notes": "Gaps filled: 42 and 48. Not on the plan: 38, 94, B, C and the night lines N1-N4 (the app's values for N1-N4 were not checked; no night plan is linked on the site). The plan labels the Gamprin-Schaan line '36' where Ostwind's and BSW's plans still write '36E'.",
@@ -1389,7 +1389,7 @@
   {
    "name": "Schaffhausen (vbsh)",
    "source": "https://api.vbsh.ch/fileadmin/data/assets/pdf/dateien-2026/netzplan-stadt-schaffhausen-zone-810-2026.pdf and https://api.vbsh.ch/fileadmin/data/assets/pdf/dateien-2026/netzplan-region-schaffhausen-2026.pdf (linked from https://www.vbsh.ch/fahrplan/liniennetz)",
-   "how": "labels of the operator's two vector network plans (2026), tools/plan_label_colors.py; both plans agree to within 1 step",
+   "how": "labels of the operator's two vector network plans (2026), tools/build_platforms.py --plan-colors; both plans agree to within 1 step",
    "confidence": "high",
    "check": "16 lines already had a colour; 1, 3, 4, 6, 9, 21, 22, 25 within ~15 steps. Clear differences: 7 is dark red 9B0A08 (app: magenta A6005A; Ostwind's overview plan also has dark red 9E0913); 28 is 821D81 (app 663F9A); 5 is 009DD3 (app 208AAA); 23 is 07A76F (app 39C98A); 8 is 51338B (app 6A2AB9); 24 is D24E97 (app EA4A90).",
    "notes": "Gap filled: 10 (AECB44). 27 and 28 are on the regional plan only. Not on either plan: 8R, 24R, 28R. Night lines N1-N4, N76, N77 are not on these plans; on Ostwind's night plan every night line is the same yellow on a dark map (no individual colours), so the app's black for them was neither confirmed nor replaced.",
@@ -1435,7 +1435,7 @@
   {
    "name": "Stadtbus Rapperswil-Jona (Ostwind)",
    "source": "https://www.ostwind.ch/assets/resources/Dateien/Download/zonenplaene/2026/liniennetz-a4-hoch-2026.pdf ('Linien und Tarifzonen im OSTWIND-Gebiet', Stand 14. Dezember 2025, from https://www.ostwind.ch/about/services/zonenplaene/)",
-   "how": "labels of the tariff network's vector plan, tools/plan_label_colors.py on a 1152 dpi rendering (the labels are tiny). The plan colours town bus lines individually and draws all regional bus lines in one light blue.",
+   "how": "labels of the tariff network's vector plan, tools/build_platforms.py --plan-colors on a 1152 dpi rendering (the labels are tiny). The plan colours town bus lines individually and draws all regional bus lines in one light blue.",
    "confidence": "high",
    "check": "all six already had a colour; all within ~15 steps of the plan's",
    "notes": "Confirms what the app has; no gaps filled here.",
@@ -1483,7 +1483,7 @@
   {
    "name": "Locarnese (Arcobaleno) - FART urban lines",
    "source": "https://fartiamo.ch/wp-content/uploads/2025/05/2443-FART-Locarno-Piano_2025.pdf ; https://fartiamo.ch/wp-content/uploads/2024/12/2443-FART-Locarno-Centro_2025.pdf ; line 8 from https://fartiamo.ch/wp-content/uploads/2024/12/2443-FART-Locarno-Circolo-Isole_2025.pdf (all linked from the line pages of fartiamo.ch, 'Validità dal 15 dicembre 2024')",
-   "how": "labels of FART's vector network plans (DeviceCMYK), tools/plan_label_colors.py; the three plans agree",
+   "how": "labels of FART's vector network plans (DeviceCMYK), tools/build_platforms.py --plan-colors; the three plans agree",
    "confidence": "high",
    "check": "the app had no FART colour. Cross-check with FART's own line icons (fartiamo.ch/wp-content/uploads/2020/11/fartiamo_lineaN.svg): 1 E52324, 3 FFCC00, 4 EF7D00, 8 D2DA4D agree with the plan; line 7's icon (4A9BD5, a 2020 asset) differs from the plans (0FB5D4), the newer plans count. search.ch has no colour for FART.",
    "notes": "Legend: 'Linea urbana' = coloured, 'Linea regionale' = grey (see the entry for Ticino regional lines). The FART railway (R70 Centovallina, operator 'Ferrovie Autolinee Regionali Ticinesi') is a black line with an unboxed label: no colour.",
@@ -1500,7 +1500,7 @@
   {
    "name": "Mendrisiotto (Arcobaleno) - AMSA urban lines",
    "source": "https://www.amsa.ch/wp-content/uploads/2025/12/Mendrisiotto-A3-2026-Print.pdf (linked from https://www.amsa.ch/orari-2026/ as 'mappa delle linee', 'Validità dal 14 dicembre 2025')",
-   "how": "labels of the vector network plan (DeviceCMYK), tools/plan_label_colors.py; line 3 has a single label, checked by eye on a rendered crop",
+   "how": "labels of the vector network plan (DeviceCMYK), tools/build_platforms.py --plan-colors; line 3 has a single label, checked by eye on a rendered crop",
    "confidence": "high",
    "check": "the app had no AMSA colour; nothing to compare against. All labels of a line agree with each other and with the line's stroke.",
    "notes": "Line 511 is a regional line, grey on this plan (see the Ticino regional entry). The plan also has line 1 Chiasso-Como in AB030F, which the timetable file does not list under AMSA.",
@@ -1518,7 +1518,7 @@
   {
    "name": "Luganese (Arcobaleno) - TPL urban lines and ARL line 19",
    "source": "https://www.tplsa.ch/repository/pdf/CartinaTPL2026.pdf (linked from tplsa.ch, 'Validità: a partire dal 14.12.2025')",
-   "how": "labels of TPL's vector network plan (DeviceCMYK), tools/plan_label_colors.py; legend and map labels agree",
+   "how": "labels of TPL's vector network plan (DeviceCMYK), tools/build_platforms.py --plan-colors; legend and map labels agree",
    "confidence": "high",
    "check": "15 TPL lines already had a colour; all are the same hue as the plan's. Largest differences: line 3 app FFA500 / plan F5821F, line 8 app FFC734 / plan FFCB04 (blue channel only), line 1 app EC1B14 / plan ED1B2F. ARL 19: app 7FFF00 / plan C9DC5D (clearly different, the plan counts).",
    "notes": "Lines 9, 10, 15, 16, 17, 18 and ARL's 19 really do share one lime green on the official plan (the app's identical D4D85A for 10/15-18 was not an error). The funicular Lugano Citta-Stazione (2650) is a dotted line in that same lime without a number label: left out.",
@@ -1548,7 +1548,7 @@
   {
    "name": "Basel (TNW) - trams of BVB and BLT",
    "source": "https://www.bvb.ch/wp-content/bvb/dokumente/liniennetzplan/2026/Liniennetzplan_2026.pdf (valid 14.12.2025; the same plan is at https://www.blt.ch/fileadmin/user_upload/blt/PDF_Content/Karten/liniennetz_basel_umgebung_2026.pdf) and its successor https://www.tnw.ch/assets/files/content/Liniennetz_Stadt_Basel_tnw_A3_2026-web.pdf (valid 13.12.2026, identical colours). Tram 19: https://www.tnw.ch/assets/files/content/TNW_BLT_oberes-Baselbiet_379x270_Dez_26-web.pdf",
-   "how": "labels of the vector network plan, tools/plan_label_colors.py; values are the sRGB numbers written in the TNW PDF (mutool -F trace), which equal the rendering of BVB's CMYK copy. Tram 19 is the sRGB value of the 'Waldenburgerbahn' line and its labels in the TNW Oberes Baselbiet plan.",
+   "how": "labels of the vector network plan, tools/build_platforms.py --plan-colors; values are the sRGB numbers written in the TNW PDF (mutool -F trace), which equal the rendering of BVB's CMYK copy. Tram 19 is the sRGB value of the 'Waldenburgerbahn' line and its labels in the TNW Oberes Baselbiet plan.",
    "confidence": "high",
    "check": "12 tram lines already had a colour; all the same hue and within about 15 steps of the plan, except BVB 14 (app F58220 / plan F17900, only the blue channel).",
    "notes": "BLT 10 (FFC800, dark text) and 11 (E7000D) are on the plan but have routes > 1 in the timetable file, so they are left out. The plan also has a tram 12 in 8F6DA8 that the timetable file does not list. BVB tram 22 is on none of the plans and not in BVB's stylesheet: nothing found. BVB's website stylesheet (https://www.bvb.ch/wp-content/themes/bvb/styles/infocss.css, classes .l1 ... .l21) also has tram colours but is visibly outdated (line 1 green, an E11): not used. Careful when re-reading the TNW PDFs: they are ICC sRGB and mutool's rendering shifts saturated colours by up to 60 steps in one channel (A6C700 renders as A6C639); read the colour numbers from the trace output instead.",
@@ -1573,7 +1573,7 @@
   {
    "name": "Basel (TNW) - buses of BVB and BLT on the city plan: grey, no colour of their own",
    "source": "same three plan PDFs as the tram entry; https://www.bvb.ch/wp-content/themes/bvb/styles/infocss.css",
-   "how": "labels of the vector network plan, tools/plan_label_colors.py: every bus label is black text on the line's grey. The plan alternates two greys (ADAFAF = K 42 %, CFD1D1 = K 25 %) only so that neighbouring lines can be told apart; values given per line exactly as drawn. BVB's own stylesheet gives every bus line the default grey #BBB.",
+   "how": "labels of the vector network plan, tools/build_platforms.py --plan-colors: every bus label is black text on the line's grey. The plan alternates two greys (ADAFAF = K 42 %, CFD1D1 = K 25 %) only so that neighbouring lines can be told apart; values given per line exactly as drawn. BVB's own stylesheet gives every bus line the default grey #BBB.",
    "confidence": "high",
    "check": "answers the question in the task: the buses really are grey officially. The app's 808080 (BVB) and C0C0C0 / D0D0D0 / AEAEAE (BLT) are the right idea; the official greys are lighter than 808080 and the label text is black, not white.",
    "notes": "A single grey for all Basel buses (e.g. ADAFAF with black text) would be just as faithful as the two alternating ones. BLT 63 had no colour in the app: it is grey like the rest. The TNW zone plan (TNW_Zonen_Liniennetzplan_Detailliert_26) colours by mode only (tram numbers red E7000E, bus numbers blue 0085CC).",
@@ -1613,7 +1613,7 @@
   {
    "name": "Aargau / Olten (A-Welle) - day lines",
    "source": "https://www.a-welle.ch/fileadmin/seiteninhalt/dokumente/2026/FPL_25-26/_Aarau_2026_hoch.pdf ; https://www.a-welle.ch/fileadmin/seiteninhalt/dokumente/2026/FPL_25-26/_Baden_2026_hoch.pdf (+ _Baden_Nord, _Baden_Sued) ; https://www.a-welle.ch/fileadmin/seiteninhalt/dokumente/2026/FPL_25-26/_Lenzburg_2026_hoch.pdf ; https://www.a-welle.ch/fileadmin/seiteninhalt/dokumente/2026/FPL_25-26/_Olten_2026_hoch.pdf ; https://www.a-welle.ch/fileadmin/seiteninhalt/dokumente/2026/FPL_25-26/_Zofingen_2026_hoch.pdf ; https://www.a-welle.ch/fileadmin/seiteninhalt/dokumente/2026/FPL_25-26/_Freiamt_2026_hoch.pdf ; https://www.a-welle.ch/fileadmin/seiteninhalt/dokumente/2026/FPL_25-26/Netzplan_Kt._AG_A-Welle_2026.pdf (index: https://www.a-welle.ch/linien-und-zonen/liniennetzplaene, all 'Gültig ab 14. Dezember 2025')",
-   "how": "labels of the vector network plans (DeviceCMYK), tools/plan_label_colors.py; a line that appears on several regional plans has the same value on each",
+   "how": "labels of the vector network plans (DeviceCMYK), tools/build_platforms.py --plan-colors; a line that appears on several regional plans has the same value on each",
    "confidence": "high",
    "check": "all 5 operators already had colours; every line is the same hue as on the plan except one. The exception: Aargau Verkehr 340 app 3FA030 (green) / plan B8282F (dark red; checked by eye on the Freiamt and Lenzburg plans, same on the overall plan). Other differences are shade only, 25-45 steps in one channel: Busbetrieb Aarau 3 app 0D3091 / plan 005BAB, 4 app 6B007D / plan 812990, 1 app FF0000 / plan ED1C24; Aargau Verkehr 444 and 445 app CA0A1F / plan ED1C24; Olten 507 app FAE02A / plan FFDE00, 519 app D5007C / plan DC228B. The rest within about 25 steps.",
    "notes": "Aargau Verkehr 628 (the only gap) is on none of the A-Welle plans valid from 14.12.2025: nothing found. Regionalbus Lenzburg 390 is F8ABA6 (dark text) on the plan but has routes > 1, left out. The A-Welle plans draw every railway line black with a black label (S14, S17 = 231F20): that is the plan's mode colour, so the app's S14 / S17 colours were not replaced. PostAuto lines are FDB912 on these plans (left out as instructed).",
@@ -1690,7 +1690,7 @@
   {
    "name": "Aargau / Olten (A-Welle) - night lines",
    "source": "https://www.a-welle.ch/fileadmin/seiteninhalt/dokumente/2026/FPL_25-26/3109-Nachtnetz-Gesamtplan-A3-2025.pdf (index: https://www.a-welle.ch/linien-und-zonen/nachtnetzplaene, 'Gültig ab 14. Dezember 2025')",
-   "how": "labels of the vector night network plan (DeviceCMYK), tools/plan_label_colors.py, and a rendered crop looked at: every N line is a yellow line whose label is yellow text (EDE936) in a yellow-outlined box on the plan's black",
+   "how": "labels of the vector night network plan (DeviceCMYK), tools/build_platforms.py --plan-colors, and a rendered crop looked at: every N line is a yellow line whose label is yellow text (EDE936) in a yellow-outlined box on the plan's black",
    "confidence": "medium",
    "check": "all these lines are 000000 in the app, which matches; what the plan adds is the yellow number. 12120D is how mutool renders the plan's black, 000000 is equally right.",
    "notes": "A class colour (night network), the same for every N line.",
@@ -1730,7 +1730,7 @@
   {
    "name": "Grenchen (Libero) - AREMO, formerly BGU",
    "source": "https://www.aremo-mobil.ch/sites/default/files/2026/AREMO-Liniennetz-2027-Grenchen.pdf (bgu.ch redirects to aremo-mobil.ch; linked from https://www.aremo-mobil.ch/unterwegs/fahrplan-und-haltestellen/liniennetz, 'Gültig ab 13.12.2026')",
-   "how": "labels of the vector network plan (DeviceCMYK), tools/plan_label_colors.py; overview looked at",
+   "how": "labels of the vector network plan (DeviceCMYK), tools/build_platforms.py --plan-colors; overview looked at",
    "confidence": "high",
    "check": "all 9 lines already had a colour, all the same hue. Largest differences: 20 app 6CD7C5 / plan 4AB9A6 (plan clearly darker), 26 app AFA821 / plan A9A401, 25 app F69F1D / plan F69900; the other six within about 20 steps.",
    "notes": "The plan is the one for the timetable year starting 13.12.2026; the line numbers are unchanged from the timetable file.",
@@ -1751,7 +1751,7 @@
   {
    "name": "Solothurn (Libero) - AREMO, formerly BSU (not on the task list, found on the way)",
    "source": "https://www.aremo-mobil.ch/sites/default/files/2026/AREMO-Liniennetz-2027-Solothurn.pdf ('Gültig ab 13.12.2026')",
-   "how": "labels of the vector network plan (DeviceCMYK), tools/plan_label_colors.py; not looked at by eye",
+   "how": "labels of the vector network plan (DeviceCMYK), tools/build_platforms.py --plan-colors; not looked at by eye",
    "confidence": "medium",
    "check": "10 lines already had a colour, all the same hue; differences up to 48 steps but only in the weakest channel (saturation): 6 app BED630 / plan C0D100, 2 app EE2020 / plan E7000D, 4 app F68020 / plan F17900. Line 15 was a gap.",
    "notes": "The plan for the timetable from 13.12.2026 also has lines 8 (2AADE2) and 12 (FDC000) that the timetable file does not list under this operator. The Moonliner lines M11-M54 are not on it.",
@@ -1774,7 +1774,7 @@
   {
    "name": "Winterthur (ZVV) - Stadtbus Winterthur",
    "source": "https://www.zvv.ch/content/dam/fahrgastinfo/netzpl%C3%A4ne/stadt-winterthur.pdf ('Gültig ab 14.12.2025') ; night lines https://www.zvv.ch/content/dam/fahrgastinfo/netzpl%C3%A4ne/nachtnetz-winterthur.pdf (index: https://www.zvv.ch/de/fahrplan-und-informationen/liniennetzplaene.html)",
-   "how": "sRGB fill of the label boxes and stroke of the lines in ZVV's vector plan (mutool -F trace), matched to the labels found by tools/plan_label_colors.py",
+   "how": "sRGB fill of the label boxes and stroke of the lines in ZVV's vector plan (mutool -F trace), matched to the labels found by tools/build_platforms.py --plan-colors",
    "confidence": "high",
    "check": "9 city lines already had a colour, all the same hue; several differ by 25-35 steps in one channel: 1 app 8AB51F / plan A6C700, 3 app 00BF2C / plan 00A231, 4 app FBD01F / plan FBB600, 5 app 0086C6 / plan 0068B2, 2 and 22 app FF0000 / plan E7000E. Night lines: app 000000, plan black with yellow number.",
    "notes": "The regional lines 610, 611, 660 and 674 (FFFFFF in the app) have no colour of their own: the plan draws all regional lines in two alternating light blues (B7D8F1 / 82BFE7) with an unboxed black number. Left out.",
@@ -1803,7 +1803,7 @@
   {
    "name": "St.Gallen (Ostwind) - VBSG",
    "source": "https://www.vbsg.ch/home/fahrplaene-netzplan/linien-und-zonenplan/_jcr_content/Par/vbsg_downloadlist/DownloadListPar/vbsg_download_1948070976.ocFile/Ansicht_VBSG_Plakat_Linienplan_mittel_vbsg_2026_407x196.pdf (page https://www.vbsg.ch/home/fahrplaene-netzplan/linien-und-zonenplan.html, 'Gültig von 14.12.2025 bis 12.12.2026')",
-   "how": "the plan's labels are black discs at the termini, so the colour is the sRGB stroke of each line (mutool -F trace: exactly 12 line strokes for 12 lines); 10 of them tied to their number by the small numbers printed on the stroke (tools/plan_label_colors.py), lines 5 and 11 by eye on the rendering",
+   "how": "the plan's labels are black discs at the termini, so the colour is the sRGB stroke of each line (mutool -F trace: exactly 12 line strokes for 12 lines); 10 of them tied to their number by the small numbers printed on the stroke (tools/build_platforms.py --plan-colors), lines 5 and 11 by eye on the rendering",
    "confidence": "medium",
    "check": "all 12 lines already had a colour and all 12 are the same hue as the plan; the differences are saturation only (3 app A6CE39 / plan A6C700, 1 app FFDD2B / plan FFDC00, 9 app F68B29 / plan F28400, 5 app 1D90D0 / plan 008BCA). The app's colours are fine.",
    "notes": "Text colours are those of the small on-line numbers (black on line 1's yellow, white elsewhere).",
@@ -1827,7 +1827,7 @@
   {
    "name": "Frauenfeld - Stadtbus Frauenfeld",
    "source": "the ten line timetables linked from https://www.frauenfeld.ch/wohnen-mobilitaet/mobilitaet/stadtbus/fahrplan.html/680 , e.g. https://www.frauenfeld.ch/public/upload/assets/46975/Linie_801_Sonnmatt%20-%20Bahnhof%20-%20Spital%20-%20B%C3%BChl.pdf (assets 46975-46984)",
-   "how": "each line's timetable PDF carries the line number as white text on a box in the line's colour (DeviceCMYK), tools/plan_label_colors.py. No network plan was found on the town's site.",
+   "how": "each line's timetable PDF carries the line number as white text on a box in the line's colour (DeviceCMYK), tools/build_platforms.py --plan-colors. No network plan was found on the town's site.",
    "confidence": "medium",
    "check": "all 10 lines already had a colour; same hue everywhere. Clear difference: 803 app 107A4A / PDF 0BAB5D (a much lighter green). Shade differences of 30-50 steps in one channel: 811 app 30BAEF / PDF 00B6F0, 812 app 2F90DA / PDF 0095D9, 814 app F0804F / PDF F79725, 801 app 2069B0 / PDF 0066B2.",
    "notes": "The PDFs carry no validity date that the text extraction found. NT (Nachttaxi) has no colour.",

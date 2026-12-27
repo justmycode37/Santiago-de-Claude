@@ -1,0 +1,424 @@
+/* The look after the iPhone app, the one everyone has (docs/look-13.md). Not loaded with ?look=old (src/inline/look.ts); every rule starts with :root[data-look].
+   The colours are in the two blocks below and nowhere else. */
+:root[data-look] {
+  --l-accent: #176B87; --l-on-accent: #FFFFFF;                 /* petrol, the only accent */
+  --l-page: #FFFFFF; --l-ground: #F6F6F6; --l-tile: #F6F6F6;   /* White, Milk */
+  --l-quiet: rgba(229,229,229,.6); --l-chosen: #EBEBEB; --l-line: #E5E5E5; /* Cloud */
+  --l-ink: #151515; --l-small: rgba(60,60,67,.76); --l-faint: rgba(60,60,67,.3); /* Midnight; second and third text as on the iPhone, the second darker: 4.5:1 on every ground */
+  --l-fill: rgba(118,118,128,.12); --l-fill-soft: rgba(116,116,128,.08); /* its fills */
+  --l-alert: #D70015; --l-warn: #C93400;
+  --l-glass: rgba(255,255,255,.88); --l-glass-line: rgba(0,0,0,.05); --l-glass-shadow: 0 6px 24px rgba(0,0,0,.09), 0 1px 3px rgba(0,0,0,.05);
+  --l-page-0: rgba(255,255,255,0); --l-panel: rgba(255,255,255,.9);
+}
+:root[data-look][data-theme="dark"] {
+  --l-accent: #65B5CE; --l-on-accent: #151515;
+  --l-page: #151515; --l-ground: #151515; --l-tile: #212121;   /* Midnight, Charcoal */
+  --l-quiet: rgba(68,68,68,.55); --l-chosen: #383838; --l-line: #444444; /* Iron */
+  --l-ink: #F6F6F6; --l-small: rgba(235,235,245,.6); --l-faint: rgba(235,235,245,.3);
+  --l-fill: rgba(118,118,128,.24); --l-fill-soft: rgba(116,116,128,.18);
+  --l-alert: #FF6961; --l-warn: #FFB340;
+  --l-glass: rgba(33,33,33,.84); --l-glass-line: rgba(255,255,255,.14); --l-glass-shadow: 0 6px 24px rgba(0,0,0,.35);
+  --l-page-0: rgba(21,21,21,0); --l-panel: rgba(21,21,21,.88);
+}
+/* Apple's continuous corners: `border-radius: var(--corner-24); corner-shape: var(--corner);`. The curve below lies within a tenth of a
+   pixel on the iPhone's; a browser without corner-shape draws the plain radius. Circles and capsules stay as they are.
+   Type: `font: 600 var(--type-20);`, the iPhone's size, and its line as high as the font wants it (1.193), closer than Apple's table says. */
+:root[data-look] {
+  --corner: round; --corner-6: 6px; --corner-8: 8px; --corner-10: 10px; --corner-14: 14px; --corner-16: 16px; --corner-18: 18px; --corner-20: 20px; --corner-22: 22px; --corner-24: 24px; --corner-26: 26px; --corner-28: 28px; --corner-30: 30px;
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --type-34: 2.125rem/2.5375rem var(--font); --type-28: 1.75rem/2.0875rem var(--font); --type-22: 1.375rem/1.64375rem var(--font); --type-20: 1.25rem/1.49375rem var(--font); --type-17: 1.0625rem/1.26875rem var(--font); --type-15: 0.9375rem/1.11875rem var(--font); --type-13: 0.8125rem/0.96875rem var(--font); --type-12: 0.75rem/0.89375rem var(--font);
+}
+@supports (corner-shape: superellipse(1.39)) {
+  :root[data-look] { --corner: superellipse(1.39); --corner-6: 7.47px; --corner-8: 9.96px; --corner-10: 12.45px; --corner-14: 17.43px; --corner-16: 19.92px; --corner-18: 22.41px; --corner-20: 24.9px; --corner-22: 27.39px; --corner-24: 29.88px; --corner-26: 32.37px; --corner-28: 34.86px; --corner-30: 37.35px; }
+}
+@media (prefers-contrast: more) {
+  :root[data-look] { --l-small: #444444; --l-glass: #FFFFFF; --l-panel: #FFFFFF; --l-glass-line: #666666; }
+  :root[data-look][data-theme="dark"] { --l-small: #E5E5E5; --l-glass: #151515; --l-panel: #151515; --l-glass-line: #A0A0A0; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  :root[data-look] .look-menu.side { width: 252px; background: var(--l-page); }
+  :root[data-look][data-sidebar="narrow"] .look-menu.side:not(.over) { width: 68px; }
+  :root[data-look] .look-menu.side .on-photo { color: var(--l-ink); text-shadow: none; }
+  :root[data-look] { --l-glass: #FFFFFF; --l-panel: #FFFFFF; }
+  :root[data-look][data-theme="dark"] { --l-glass: #212121; --l-panel: #151515; }
+}
+/* Forced colours (Windows' contrast themes) take every ground away: edges say where a button is, the system's colour what is chosen; a line keeps its own */
+@media (forced-colors: active) {
+  :root[data-look] :is(.look-glass, .look-chip, .look-swap, .look-ends, .look-segments, .trip-go, .trip-soft, .trip-round, .view3d, .ride-line, .jt, .ex-chip, .look-dialog, .map-sheet, .sheet, .look-card) { border: 1px solid ButtonBorder; background: Canvas; }
+  :root[data-look] :is(.look-tab, .look-menu-row)[aria-current], :root[data-look] :is(.look-segments [aria-selected="true"], .ex-chip[aria-pressed="true"], .map-sheet-view[aria-checked="true"]) { outline: 2px solid Highlight; outline-offset: -2px; }
+  :root[data-look][data-sidebar="narrow"] .look-menu.side:not(.over) .look-menu-tools { border: 0; }
+  :root[data-look] :is(.look-layer, .look-option) i { border: 1px solid ButtonBorder; }
+  :root[data-look] :is(.look-layer, .look-option) i::after { background: ButtonText !important; }
+  :root[data-look] :is(.look-layer, .look-option)[aria-checked="true"] i { background: Highlight !important; }
+  :root[data-look] :is(.badge, .tl-rail, .lad-lane, .tl-node, .trip-line) { forced-color-adjust: none; }
+}
+/* The app's own names for its colours */
+:root[data-look], :root[data-look][data-theme] {
+  --navy: var(--l-accent); --rose: var(--l-accent); --sun: var(--l-accent); --tang: var(--l-accent);
+  --user-blue: var(--l-accent); --accent-ink: var(--l-accent); --alert: var(--l-alert); --warn: var(--l-warn); --pin-red: var(--l-accent);
+  --bar-bg: var(--l-page); --bar-text: var(--l-ink); --bar-secondary: var(--l-small); --icon: var(--l-ink); --pressed: var(--l-chosen); --clear-bg: var(--l-small);
+  --page-bg: var(--l-page); --sheet-bg: var(--l-page); --row-bg: var(--l-tile); --card: var(--l-tile); --glass: var(--l-glass); --hair: var(--l-line);
+  --shadow: var(--l-glass-shadow);
+  --l-foot: max(calc(env(safe-area-inset-bottom, 0px) - 10px), 10px); --l-tabs: 56px; --l-gap: 10px; --l-top: 6px; /* under the tabs, the tabs, up to the strip; the round buttons under the clock */ --l-side: 16px; --l-left: 0px; --content-left: 0px;
+  --l-spring: cubic-bezier(.32,.72,0,1);
+  --l-info: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Cpath fill-rule='evenodd' d='M9 0a9 9 0 1 0 0 18A9 9 0 0 0 9 0Zm0 3.7a1.2 1.2 0 1 1 0 2.4 1.2 1.2 0 0 1 0-2.4ZM7.2 7.4h2.7v5h1.2v1.5H7V12.4h1.3V8.9H7.2Z'/%3E%3C/svg%3E");
+}
+:root[data-look] .kj, :root[data-look][data-theme] .kj {
+  --surface: var(--l-page); --card: var(--l-tile); --tonal: var(--l-tile); --tonal-2: var(--l-chosen); --ink: var(--l-ink); --ink-2: var(--l-small); --ink-3: var(--l-small);
+  --line: var(--l-line); --handle: var(--l-line); --dot: var(--l-small); --brand: var(--l-accent); --on-brand: var(--l-on-accent);
+  --brand-tint: color-mix(in srgb, var(--l-accent) 16%, var(--l-page)); --alarm: var(--l-alert); --alarm-bg: color-mix(in srgb, var(--l-alert) 10%, var(--l-page));
+  --warn-bg: color-mix(in srgb, var(--l-warn) 12%, var(--l-page)); --ok: var(--l-accent); --ok-bg: color-mix(in srgb, var(--l-accent) 12%, var(--l-page));
+  --out: var(--l-accent); --out-ink: var(--l-accent); --shadow-2: 0 -4px 28px rgba(0,0,0,.1);
+}
+:root[data-look] :is(.view-pick button[aria-pressed="true"], .fab.active) { color: var(--l-on-accent); }
+
+/* Shared pieces */
+:root[data-look] .look-shell, :root[data-look] .look-menu { font: 400 1.0625rem/1.193 var(--font); color: var(--l-ink); }
+:root[data-look] :where(.look-shell, .look-menu) :where(button) { font: inherit; color: inherit; border: 0; background: none; padding: 0; margin: 0; cursor: pointer; text-align: start; }
+:root[data-look] :is(.look-shell, .look-menu) :is(h1, h2, p) { margin: 0; }
+:root[data-look] :is(.look-shell, .look-menu) :focus-visible { outline: 3px solid var(--l-accent); outline-offset: 2px; }
+:root[data-look] :focus-visible { outline-color: var(--l-accent); }
+:root[data-look]:not([data-touched]) .sr-focus:focus-visible { outline: 3px solid var(--l-accent) !important; outline-offset: 4px; border-radius: 6px; } /* (a heading that was given the focus: only the keyboard sees it) */
+:root[data-look] .look-icon { flex: none; display: block; }
+:root[data-look] .look-glass {
+  background: var(--l-glass); -webkit-backdrop-filter: blur(22px); backdrop-filter: blur(22px);
+  box-shadow: inset 0 0 0 .5px var(--l-glass-line), var(--l-glass-shadow);
+}
+:root[data-look] .look-round { width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; }
+:root[data-look] button:active { transition: opacity .1s; }
+:root[data-look] :is(.look-round, .look-card, .look-row, .look-tile, .look-menu-row, .look-dep, .look-stop, .look-strip button, .look-new):active { opacity: .6; }
+
+/* Edges, after the iPhone app's EdgeReach: what lies under the clock and the tabs sinks into the page's colour, and is sharp again
+   below the round buttons' middle and from the strip's middle up */
+:root[data-look] .look-edge { position: fixed; left: 0; right: 0; pointer-events: none; z-index: 18; -webkit-backdrop-filter: blur(5px); backdrop-filter: blur(5px); }
+:root[data-look] .look-edge.top {
+  top: 0; height: calc(env(safe-area-inset-top, 0px) + 28px);
+  background: linear-gradient(to top, color-mix(in srgb, var(--l-page) 0%, transparent) 0%, color-mix(in srgb, var(--l-page) 7%, transparent) 12.5%, color-mix(in srgb, var(--l-page) 24%, transparent) 25%, color-mix(in srgb, var(--l-page) 47%, transparent) 37.5%, color-mix(in srgb, var(--l-page) 68%, transparent) 50%, color-mix(in srgb, var(--l-page) 83%, transparent) 62.5%, color-mix(in srgb, var(--l-page) 86%, transparent) 75%, color-mix(in srgb, var(--l-page) 86%, transparent) 87.5%, color-mix(in srgb, var(--l-page) 86%, transparent) 100%);
+  -webkit-mask-image: linear-gradient(to top, rgba(0,0,0,0) 0%, rgba(0,0,0,0.08) 12.5%, rgba(0,0,0,0.28) 25%, rgba(0,0,0,0.54) 37.5%, rgba(0,0,0,0.79) 50%, rgba(0,0,0,0.96) 62.5%, rgba(0,0,0,1) 75%, rgba(0,0,0,1) 87.5%, rgba(0,0,0,1) 100%); mask-image: linear-gradient(to top, rgba(0,0,0,0) 0%, rgba(0,0,0,0.08) 12.5%, rgba(0,0,0,0.28) 25%, rgba(0,0,0,0.54) 37.5%, rgba(0,0,0,0.79) 50%, rgba(0,0,0,0.96) 62.5%, rgba(0,0,0,1) 75%, rgba(0,0,0,1) 87.5%, rgba(0,0,0,1) 100%);
+}
+:root[data-look] .look-edge.foot {
+  bottom: 0; height: calc(var(--l-foot) + var(--l-tabs) + var(--l-gap) + 27px);
+  background: linear-gradient(color-mix(in srgb, var(--l-page) 0%, transparent) 0%, color-mix(in srgb, var(--l-page) 12%, transparent) 12.5%, color-mix(in srgb, var(--l-page) 40%, transparent) 25%, color-mix(in srgb, var(--l-page) 69%, transparent) 37.5%, color-mix(in srgb, var(--l-page) 86%, transparent) 50%, color-mix(in srgb, var(--l-page) 86%, transparent) 62.5%, color-mix(in srgb, var(--l-page) 86%, transparent) 75%, color-mix(in srgb, var(--l-page) 86%, transparent) 87.5%, color-mix(in srgb, var(--l-page) 86%, transparent) 100%);
+  -webkit-mask-image: linear-gradient(rgba(0,0,0,0) 0%, rgba(0,0,0,0.14) 12.5%, rgba(0,0,0,0.47) 25%, rgba(0,0,0,0.81) 37.5%, rgba(0,0,0,1) 50%, rgba(0,0,0,1) 62.5%, rgba(0,0,0,1) 75%, rgba(0,0,0,1) 87.5%, rgba(0,0,0,1) 100%); mask-image: linear-gradient(rgba(0,0,0,0) 0%, rgba(0,0,0,0.14) 12.5%, rgba(0,0,0,0.47) 25%, rgba(0,0,0,0.81) 37.5%, rgba(0,0,0,1) 50%, rgba(0,0,0,1) 62.5%, rgba(0,0,0,1) 75%, rgba(0,0,0,1) 87.5%, rgba(0,0,0,1) 100%);
+}
+:root[data-look][data-page="explore"] .look-edge.top { opacity: 0; }
+/* (the app's own strip under an iPhone's status bar: the edge above does its work) */
+:root[data-look] :is(.edge-shade, .edge-top) { display: none; }
+
+/* Tabs at the foot */
+:root[data-look] .look-tabs { position: fixed; z-index: 20; bottom: var(--l-foot); left: 50%; transform: translateX(-50%); display: flex; gap: 22px; height: var(--l-tabs); align-items: center; }
+:root[data-look] .look-tab { width: 74px; height: 46px; border-radius: 23px; display: grid; place-items: center; position: relative; color: var(--l-small) !important; }
+:root[data-look] .look-tab .look-icon { grid-area: 1 / 1; }
+:root[data-look] .look-tab .on, :root[data-look] .look-tab[aria-current] .look-icon:not(.on) { opacity: 0; }
+:root[data-look] .look-tab[aria-current] { color: var(--l-ink) !important; }
+:root[data-look] .look-tab[aria-current] .on { opacity: 1; }
+:root[data-look] .look-pill {
+  position: absolute; top: 5px; height: 46px; border-radius: 23px; background: var(--l-chosen);
+  left: calc(var(--at, 0) * 96px); right: calc((2 - var(--at, 0)) * 96px); transition: left .42s var(--l-spring), right .26s var(--l-spring);
+}
+:root[data-look] .look-tabs[data-way="back"] .look-pill { transition: left .26s var(--l-spring), right .42s var(--l-spring); }
+
+/* Strip */
+:root[data-look] .look-strip {
+  position: fixed; z-index: 19; left: var(--l-side); right: var(--l-side); bottom: calc(var(--l-foot) + var(--l-tabs) + var(--l-gap)); height: 54px; border-radius: 27px;
+  display: flex; align-items: center; margin-inline: auto; max-width: 480px;
+}
+:root[data-look] .look-strip-go { flex: 1; min-width: 0; height: 54px; border-radius: 27px; display: flex; align-items: center; gap: 12px; padding-inline-start: 18px !important; font: 500 var(--type-20) !important; }
+:root[data-look] .look-strip-go .look-icon { width: 30px; height: 30px; margin: -3px -6px; } /* (the pin in it: 18 × 24) */
+:root[data-look] .look-strip[aria-busy="true"] > button { opacity: .6; } /* (tapped before the search had come: strip.ts) */
+:root[data-look] .look-strip-from { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; margin-inline-end: 6px !important; }
+
+/* Round buttons */
+:root[data-look] .look-menu-btn { position: fixed; z-index: 19; left: var(--l-side); top: calc(env(safe-area-inset-top, 0px) + var(--l-top)); }
+:root[data-look] :is(.locate-btn, .north-btn, .look-layers-btn) { position: fixed; right: var(--l-side); z-index: 19; width: 48px; height: 48px; }
+:root[data-look] :is(.locate-btn, .north-btn) {
+  background: var(--l-glass); -webkit-backdrop-filter: blur(22px); backdrop-filter: blur(22px);
+  box-shadow: inset 0 0 0 .5px var(--l-glass-line), var(--l-glass-shadow);
+}
+:root[data-look] .locate-btn { top: calc(env(safe-area-inset-top, 0px) + var(--l-top)); }
+:root[data-look] .locate-btn svg { width: 22px; height: 22px; stroke-width: 1.9; }
+:root[data-look] :is(.look-round, .look-strip, .look-menu-tools, .look-new, .look-menu-row.big) .look-icon { stroke-width: 1.9; }
+:root[data-look] .look-layers-btn { top: calc(env(safe-area-inset-top, 0px) + var(--l-top) + 58px); }
+:root[data-look] body .north-btn { top: calc(env(safe-area-inset-top, 0px) + var(--l-top) + 116px); }
+:root[data-look]:not([data-page="map"]):not([data-busy]) :is(.look-layers-btn, .north-btn), :root[data-look][data-page="explore"]:not([data-busy]) .locate-btn, :root[data-look][data-busy]:not([data-size="desktop"]) .look-layers { display: none; }
+:root[data-look] .menu { display: none; }
+:root[data-look] .look-layers { position: fixed; z-index: 21; right: calc(var(--l-side) + 58px); top: calc(env(safe-area-inset-top, 0px) + var(--l-top) + 58px); width: 252px; padding: 8px; border-radius: var(--corner-26); corner-shape: var(--corner); }
+:root[data-look] .look-layers[hidden] { display: none; }
+:root[data-look] .look-layers hr { border: 0; border-top: 1px solid var(--l-line); margin: 6px 12px; }
+:root[data-look] .look-layer { width: 100%; min-height: 48px; padding: 0 12px !important; display: flex; align-items: center; justify-content: space-between; gap: 12px; border-radius: var(--corner-18); corner-shape: var(--corner); }
+:root[data-look] .look-layer[aria-checked="false"] .look-icon { visibility: hidden; }
+:root[data-look] .look-layer .look-icon { color: var(--l-accent); }
+:root[data-look] .look-layer i { flex: none; width: 48px; height: 29px; border-radius: 15px; background: var(--l-chosen); position: relative; transition: background-color .2s; }
+:root[data-look] .look-layer i::after { content: ""; position: absolute; top: 2px; left: 2px; width: 25px; height: 25px; border-radius: 50%; background: #FFFFFF; box-shadow: 0 1px 4px rgba(0,0,0,.2); transition: transform .25s var(--l-spring); }
+:root[data-look] .look-layer[aria-checked="true"] i { background: var(--l-accent); }
+:root[data-look] .look-layer[aria-checked="true"] i::after { transform: translateX(19px); }
+
+/* Pages */
+:root[data-look] .look-page {
+  position: fixed; inset: 0 0 0 var(--l-left); z-index: 17; overflow: hidden auto; overscroll-behavior: contain; background: var(--l-page); scrollbar-width: none;
+  opacity: 0; visibility: hidden; content-visibility: hidden; transition: opacity .2s ease, visibility 0s .2s; transition: opacity .2s ease, visibility 0s .2s, content-visibility 0s .2s allow-discrete;
+}
+:root[data-look] .look-page::-webkit-scrollbar { display: none; }
+:root[data-look][data-page="now"]:not([data-busy]) .look-now, :root[data-look][data-page="explore"]:not([data-busy]) .look-explore { opacity: 1; visibility: visible; content-visibility: visible; transition: opacity .2s ease; transition: opacity .2s ease, content-visibility 0s allow-discrete; }
+:root[data-look] .look-now-in { padding: calc(env(safe-area-inset-top, 0px) + var(--l-top) + 56px) 20px calc(var(--l-foot) + var(--l-tabs) + 88px); max-width: 880px; margin-inline: auto; }
+:root[data-look] .look-page h1 { font: 700 var(--type-34); letter-spacing: 0; }
+:root[data-look] .look-now h1 { margin-bottom: 12px; }
+:root[data-look] .look-cards { display: grid; gap: 10px; }
+:root[data-look] .look-card { width: 100%; min-height: 84px; padding: 16px 18px !important; border-radius: var(--corner-24); corner-shape: var(--corner); background: var(--l-tile) !important; display: flex; align-items: center; gap: 14px; }
+:root[data-look] .look-card-text { flex: 1; min-width: 0; display: grid; gap: 2px; }
+:root[data-look] .look-card-text strong { font: 600 var(--type-20); overflow-wrap: anywhere; }
+:root[data-look] .look-page small { font: 400 var(--type-15); color: var(--l-small); }
+:root[data-look] .look-when { flex: none; display: grid; justify-items: end; }
+:root[data-look] .look-when b { font: 700 var(--type-28); font-variant-numeric: tabular-nums; }
+:root[data-look] .look-row { width: 100%; min-height: 50px; display: flex; align-items: center; gap: 14px; padding: 0 2px !important; }
+:root[data-look] .look-row + .look-row { border-top: 1px solid var(--l-line) !important; }
+:root[data-look] .look-row span { flex: 1; }
+:root[data-look] .look-row .end { color: var(--l-small); }
+:root[data-look] .look-cards:not(:empty) + .look-quiet:not(:empty) { margin-top: 8px; }
+:root[data-look] .look-now .home-last { font-size: 1.0625rem; padding: 0 2px; min-height: 50px; gap: 14px; }
+:root[data-look] .look-here { margin-top: 26px; font: inherit; }
+:root[data-look] .look-here h2 { font: 700 var(--type-22); letter-spacing: -.4px; margin-bottom: 4px; }
+:root[data-look] .look-here p { padding: 14px 0; color: var(--l-small); }
+:root[data-look] .look-stop { width: 100%; min-height: 44px; display: flex; align-items: center; gap: 6px; color: var(--l-small) !important; }
+:root[data-look] .look-stop strong { flex: 1; min-width: 0; font-weight: 600; font-size: 1rem; }
+:root[data-look] .look-stop-in + .look-stop-in { margin-top: 14px; }
+:root[data-look] .look-dep { width: 100%; min-height: 64px; display: flex; align-items: center; gap: 14px; padding: 9px 0 !important; border-top: 1px solid var(--l-line) !important; }
+:root[data-look] .look-dep .badge.lg { min-width: 76px; min-height: 38px; border-radius: var(--corner-10); corner-shape: var(--corner); font-size: 1.125rem; flex: none; }
+:root[data-look] .look-dep .badge svg { width: 20px; height: 20px; }
+:root[data-look] .look-dep .look-card-text strong { font-size: 1.0625rem; }
+@media (max-width: 359px) { :root[data-look] .look-dep { gap: 10px; } :root[data-look] .look-dep .badge.lg { min-width: 64px; font-size: 1rem; } :root[data-look] .look-dep .look-card-text strong { font-size: 0.9375rem; } }
+:root[data-look] .look-dep small.changed { color: var(--l-warn); }
+:root[data-look] .look-dep b { flex: none; font-size: 1.25rem; font-weight: 700; letter-spacing: -.4px; font-variant-numeric: tabular-nums; }
+:root[data-look] .look-dep b.off { font-size: 0.9375rem; color: var(--l-alert); }
+:root[data-look] .look-dep b.live::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--l-accent); margin-inline-end: 8px; vertical-align: .16em; }
+
+/* Explore */
+:root[data-look] .look-cover { position: relative; height: calc(100dvh - 210px); min-height: 440px; max-height: 760px; color: #FFFFFF; overflow: hidden; }
+:root[data-look] .look-explore img { display: block; width: 100%; height: 100%; object-fit: cover; }
+:root[data-look] .look-cover picture { position: absolute; inset: 0; }
+:root[data-look] .look-cover::after { content: ""; position: absolute; inset: 0; background: linear-gradient(rgba(0,0,0,.22), transparent 20%, transparent 46%, rgba(10,28,48,.42) 82%, transparent); }
+:root[data-look] .look-cover-soft { position: absolute; z-index: 1; inset: auto 0 0; height: 190px; -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); -webkit-mask-image: linear-gradient(transparent, #000 55%); mask-image: linear-gradient(transparent, #000 55%); }
+:root[data-look] .look-cover-soft::after { content: ""; position: absolute; inset: auto 0 0; height: 112px; background: linear-gradient(var(--l-page-0), color-mix(in srgb, var(--l-page) 15%, transparent) 22%, color-mix(in srgb, var(--l-page) 50%, transparent) 50%, color-mix(in srgb, var(--l-page) 86%, transparent) 78%, var(--l-page)); }
+:root[data-look] .look-cover-text { position: absolute; z-index: 2; left: 20px; right: 20px; bottom: 112px; text-shadow: 0 1px 14px rgba(0,0,0,.3); }
+:root[data-look] .look-cover-text h1 { font-size: 2.75rem; line-height: 1.193; letter-spacing: -1px; }
+:root[data-look] .look-cover-text p { font-size: 1.0625rem; }
+:root[data-look] .look-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 0 20px; }
+:root[data-look] .look-tile { position: relative; height: 210px; border-radius: var(--corner-26); corner-shape: var(--corner); overflow: hidden; color: #FFFFFF !important; isolation: isolate; }
+:root[data-look] .look-tile picture { position: absolute; inset: 0; z-index: -1; }
+:root[data-look] .look-tile::before { content: ""; position: absolute; inset: 0; z-index: -1; background: linear-gradient(rgba(0,0,0,.42), rgba(0,0,0,.1) 38%, transparent 60%); }
+:root[data-look] .look-tile span { position: absolute; top: 16px; left: 16px; right: 16px; font-size: 1.375rem; font-weight: 700; letter-spacing: -.4px; }
+:root[data-look] .look-tile.season { height: 236px; }
+:root[data-look] .look-tile:is(.season, .last) { grid-column: 1 / -1; }
+:root[data-look] .look-credits { padding: 26px 20px calc(var(--l-foot) + var(--l-tabs) + 88px); font-size: 0.8125rem; color: var(--l-small); }
+:root[data-look] .look-credits summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; }
+:root[data-look] .look-credits ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
+:root[data-look] .look-credits a { color: inherit; }
+:root[data-look] .look-list { padding: calc(env(safe-area-inset-top, 0px) + var(--l-top) + 56px) 20px calc(var(--l-foot) + var(--l-tabs) + 88px); }
+:root[data-look] .look-back { display: flex; align-items: center; gap: 4px; min-height: 44px; color: var(--l-accent) !important; }
+:root[data-look] .look-ideas { display: grid; gap: 10px; margin-top: 14px; }
+:root[data-look] .look-list .far { flex: none; }
+:root[data-look] .look-ideas p { color: var(--l-small); }
+/* (white on dark glass over the photo) */
+:root[data-look][data-page="explore"]:not([data-busy]):not([data-size="desktop"]):not(:has(.look-list:not([hidden]))) .look-menu-btn { color: #FFFFFF; background: rgba(33,33,33,.62); box-shadow: inset 0 0 0 .5px rgba(255,255,255,.22); }
+
+/* The menu */
+:root[data-look] .look-menu { position: fixed; inset: 0; z-index: 44; visibility: hidden; content-visibility: hidden; transition: visibility 0s .3s; transition: visibility 0s .3s, content-visibility 0s .3s allow-discrete; }
+:root[data-look] .look-menu.open { visibility: visible; content-visibility: visible; transition: none; }
+:root[data-look] .look-blur { position: absolute; inset: 0; opacity: 0; transition: opacity .28s ease; }
+:root[data-look] .look-menu.open .look-blur { opacity: 1; }
+:root[data-look] .look-blur.soft { -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); }
+:root[data-look] :is(.look-blur.more, .look-blur.most) { -webkit-mask-size: 100% 100%; mask-size: 100% 100%; } /* (the shape: src/shell/menu-veil.ts) */
+:root[data-look] .look-blur.more { -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+:root[data-look] .look-blur.most { -webkit-backdrop-filter: blur(24px); backdrop-filter: blur(24px); }
+/* (what the system's blur does as well on the iPhone: it lifts what lies under the words towards the page's colour) */
+:root[data-look] .look-menu:not(.side) :is(.look-blur.more, .look-blur.most)::after, :root[data-look] .look-menu.side .look-blur.wide::after { content: ""; position: absolute; inset: 0; background: color-mix(in srgb, var(--l-page) 58%, transparent); }
+:root[data-look] .look-menu-in { position: relative; height: 100%; display: flex; flex-direction: column; max-width: 430px; opacity: 0; transform: translateX(-34px); transition: opacity .2s ease, transform .34s var(--l-spring); }
+:root[data-look] .look-menu.open .look-menu-in { opacity: 1; transform: none; }
+:root[data-look] .look-menu-words { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; padding: calc(env(safe-area-inset-top, 0px) + 38px) 26px 24px; }
+:root[data-look] .look-menu-words h2 { font: 500 var(--type-15); color: var(--l-small); margin: 24px 0 4px; }
+:root[data-look] .look-menu-row { display: flex; align-items: center; gap: 16px; min-height: 44px; padding-inline: 2px 14px !important; border-radius: var(--corner-14); corner-shape: var(--corner); }
+:root[data-look] .look-menu-row .look-icon { width: 28px; }
+:root[data-look] .look-menu-row.big { min-height: 50px; font: 600 var(--type-20) !important; }
+:root[data-look] .look-menu-foot { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 12px 20px calc(max(env(safe-area-inset-bottom, 0px), 12px) + 4px); }
+:root[data-look] .look-new { height: 50px; padding: 0 24px !important; border-radius: 25px; display: flex; align-items: center; gap: 9px; background: var(--l-accent) !important; color: var(--l-on-accent) !important; font-weight: 600 !important; white-space: nowrap; }
+:root[data-look] .look-menu-tools { display: flex; border-radius: 25px; padding: 0 5px; }
+:root[data-look] .look-menu-tools button { width: 46px; height: 50px; border-radius: 23px; display: grid; place-items: center; }
+
+:root[data-look] .look-menu-row .on, :root[data-look] .look-menu.side .look-menu-row[aria-current] .look-icon:not(.on) { display: none; }
+
+/* The menu as the desktop's sidebar: no bar and no edge, the page runs on under it */
+:root[data-look] .look-menu.side { inset: 0 auto 0 0; width: 252px; z-index: 18; visibility: visible; content-visibility: visible; pointer-events: none; transition: none; }
+:root[data-look] .look-menu.side .look-blur { right: auto; width: 380px; visibility: hidden; }
+:root[data-look] .look-menu.side .look-blur.icons { width: 84px; }
+:root[data-look] .look-menu.side .look-blur.wide { width: 440px; }
+:root[data-look][data-sidebar="open"] .look-menu.side .look-blur.whole, :root[data-look][data-sidebar="narrow"] .look-menu.side:not(.over) .look-blur.icons, :root[data-look] .look-menu.side.over .look-blur.wide { opacity: 1; visibility: visible; }
+:root[data-look] .look-menu.side .look-blur.soft, :root[data-look] .look-menu:not(.side) :is(.look-blur.icons, .look-blur.wide, .look-menu-area) { display: none; }
+:root[data-look]:not([data-page="explore"], [data-map-view="satellite"]) .look-menu.side .look-blur.most.whole::after, :root[data-look] .look-menu.side .look-blur.most.icons::after { content: ""; position: absolute; inset: 0; background: color-mix(in srgb, var(--l-page) 60%, transparent); } /* (over the map as on the phone, for its reds and greys) */
+:root[data-look] .look-menu.side .look-menu-in { width: 252px; opacity: 1; transform: none; }
+:root[data-look] .look-menu.side button { pointer-events: auto; }
+:root[data-look] .look-menu.side .look-menu-words { padding: 76px 0 36px 14px; -webkit-mask-image: linear-gradient(transparent 58px, #000 78px, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(transparent 58px, #000 78px, #000 calc(100% - 36px), transparent); }
+:root[data-look] .look-menu.side .look-menu-row { width: 222px; padding-inline: 8px !important; gap: 14px; }
+:root[data-look] .look-menu.side .look-menu-row:hover { background: var(--l-fill-soft); }
+:root[data-look] .look-menu.side .look-menu-row[aria-current] { background: var(--l-fill); }
+:root[data-look] .look-menu.side .look-menu-row[aria-current] .on { display: block; }
+:root[data-look] .look-menu.side h2 { margin-left: 10px; color: inherit; opacity: .7; }
+:root[data-look] .look-menu.side .look-menu-foot { padding: 12px 0 18px 12px; }
+:root[data-look] .look-menu:not(.side) .look-menu-tools .look-plus, :root[data-look] .look-menu.side :is(.look-new, .look-menu-tools .look-menu-search) { display: none; }
+:root[data-look] .look-menu.side .look-menu-tools { padding: 0 3px; }
+:root[data-look] .look-menu.side .look-menu-tools button { transition: width .3s var(--l-spring) .15s, translate .3s var(--l-spring), opacity .1s; }
+/* The plus: under the mouse it grows to the right into "New trip", and goes back a moment after the mouse has left */
+:root[data-look] .look-menu.side .look-menu-tools .look-plus { position: relative; display: block; overflow: hidden; transition: width .3s var(--l-spring) .15s, margin .3s var(--l-spring) .15s, translate .3s var(--l-spring), color .2s ease .15s; }
+:root[data-look] .look-plus::before { content: ""; position: absolute; inset: 3px 0; border-radius: 22px; background: var(--l-accent); opacity: 0; transition: opacity .2s ease .15s; }
+:root[data-look] .look-plus .look-icon { position: absolute; left: 11px; top: 13px; }
+:root[data-look] .look-plus span { position: absolute; left: 38px; top: 15px; font: 600 var(--type-15); white-space: nowrap; opacity: 0; transform: translateX(-10px); transition: opacity .16s ease .15s, transform .3s var(--l-spring) .15s; }
+:root[data-look] .look-menu.side .look-plus:focus-visible { outline-offset: -3px; border-radius: 25px; }
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  :root[data-look] .look-menu.side .look-plus:is(:hover, :focus-visible) { width: calc(var(--word, 60px) + 51px); }
+  :root[data-look] .look-menu.side .look-menu-tools:has(.look-plus:is(:hover, :focus-visible)) button:not(.look-plus) { width: 36px; }
+  :root[data-look] .look-menu.side .look-menu-tools:has(.look-plus:is(:hover, :focus-visible)) :is(button, .look-plus, .look-plus::before, .look-plus span) { transition-delay: 0s; }
+  :root[data-look] .look-plus:is(:hover, :focus-visible) span { opacity: 1; transform: none; transition: opacity .22s ease .08s, transform .3s var(--l-spring); }
+}
+@media (hover: hover) {
+  :root[data-look] .look-menu.side .look-plus:is(:hover, :focus-visible) { color: var(--l-on-accent); transition-delay: 0s; }
+  :root[data-look] .look-plus:is(:hover, :focus-visible)::before { opacity: 1; transition-delay: 0s; }
+}
+:root[data-look][data-sidebar="open"] .look-menu-btn.on-photo, :root[data-look] .look-menu.side .on-photo, :root[data-look][data-map-view="satellite"]:not([data-page="explore"], [data-sidebar="narrow"]) .look-menu.side .look-menu-words > *, :root[data-look][data-sidebar="open"][data-map-view="satellite"]:not([data-page="explore"]) .look-menu-btn { color: #FFFFFF; text-shadow: 0 0 14px rgba(0,0,0,.6); }
+:root[data-look][data-sidebar="folded"] .look-menu.side .look-menu-in { opacity: 0; visibility: hidden; }
+:root[data-look][data-sidebar="folded"] .look-menu.side .look-menu-in { transform: translateX(-34px); }
+:root[data-look] .look-menu.side :is(.look-blur, .look-menu-in) { transition: opacity .28s ease, transform .3s var(--l-spring), visibility .28s; }
+
+/* Beside a column the sidebar is only its icons. Under the mouse, or held by the two lines, it opens over the page (.over, src/shell/side-over.ts): nothing under it moves, and its icons stay where they are */
+:root[data-look][data-sidebar="narrow"] .look-menu.side { z-index: 30; }
+:root[data-look][data-sidebar="narrow"] .look-menu-area { position: absolute; inset: 0 auto 0 0; width: 68px; pointer-events: auto; }
+:root[data-look] .look-menu.side.over .look-menu-area { width: 252px; }
+:root[data-look] .look-menu.side .look-menu-row { overflow: hidden; transition: width .3s var(--l-spring); }
+:root[data-look] .look-menu.side .look-menu-row > * { flex: none; }
+:root[data-look] .look-menu.side :is(.look-menu-row span, h2) { transition: opacity .3s var(--l-spring); }
+:root[data-look][data-sidebar="narrow"] .look-menu.side:not(.over) .look-menu-row { width: 44px; }
+/* (large letters: a long row takes a second line, and the menu's foot does, rather than being cut) */
+:root[data-look].big-text :is(:root:not([data-sidebar="narrow"]) .look-menu, .look-menu.over) .look-menu-row span { flex: 0 1 auto; white-space: normal; text-align: start; }
+:root[data-look][data-big-text] .look-menu:not(.side) .look-menu-foot { flex-wrap: wrap; }
+:root[data-look][data-sidebar="narrow"] .look-menu.side:not(.over) :is(.look-menu-row span, h2) { opacity: 0; }
+:root[data-look][data-sidebar="narrow"] .look-menu.side .look-menu-words { margin-bottom: 96px; } /* (room for the three tools one over the other, also while it is open: the list must not move) */
+:root[data-look] .look-menu.side .look-menu-tools { transition: background-color .2s ease, box-shadow .2s ease; }
+:root[data-look][data-sidebar="narrow"] .look-menu.side:not(.over) .look-menu-tools { background: none; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+:root[data-look][data-sidebar="narrow"] .look-menu.side:not(.over) .look-menu-tools .look-plus { translate: 0 -96px; margin-right: 0; }
+:root[data-look][data-sidebar="narrow"] .look-menu.side:not(.over) .look-menu-tools .look-plus ~ button:nth-last-child(2) { translate: -46px -48px; }
+:root[data-look][data-sidebar="narrow"] .look-menu.side:not(.over) .look-menu-tools .look-plus ~ button:last-child { translate: -92px 0; }
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  /* (there the plus grows over the page, and the two below it stay) */
+  :root[data-look][data-sidebar="narrow"] .look-menu.side:not(.over) .look-menu-tools .look-plus:is(:hover, :focus-visible) { margin-right: calc(-5px - var(--word, 60px)); }
+  :root[data-look][data-sidebar="narrow"] .look-menu.side:not(.over) .look-menu-tools:has(.look-plus:is(:hover, :focus-visible)) button:not(.look-plus) { width: 46px; }
+}
+
+/* The app's own symbols: a quiet disc each, no colours of their own */
+:root[data-look] :is(.cat-icon, .set-ic, .results .icon:not(.line-icon)) { background: var(--l-chosen) !important; color: var(--l-ink) !important; }
+:root[data-look] .cat-chip { background: var(--l-tile); }
+:root[data-look] .cat-chip .cat-icon { background: none !important; margin-inline-end: -6px; }
+:root[data-look] .set-page, :root[data-look][data-theme] .set-page { --sp-bg: var(--l-ground); --sp-card: var(--l-page); --sp-fill: var(--l-quiet); --sp-off: var(--l-chosen); --sp-rail: var(--l-line); }
+:root[data-look][data-theme="dark"] .set-page { --sp-card: var(--l-tile); }
+
+/* The app's own parts in the frame. The search's card stays in the page while the strip stands for it: its field can still be given the focus */
+:root[data-look]:not([data-busy]) .search-wrap { visibility: hidden; pointer-events: none; }
+:root[data-look]:not([data-busy]) .search-wrap > * { pointer-events: none; }
+:root[data-look]:not([data-busy]) #q { visibility: visible; opacity: 0; }
+:root[data-look][data-busy] :is(.look-strip, .look-tabs, .look-menu-btn, .look-layers-btn, .look-edge) { opacity: 0; visibility: hidden; pointer-events: none; }
+:root[data-look] :is(.look-strip, .look-tabs) { transition: opacity .18s ease, visibility 0s; }
+:root[data-look] body.searching::before { content: ""; position: fixed; inset: 0; z-index: 15; background: var(--l-page); }
+:root[data-look] .trip { margin-right: 0; border-radius: var(--corner-26); corner-shape: var(--corner); box-shadow: inset 0 0 0 .5px var(--l-glass-line), var(--l-glass-shadow); }
+:root[data-look] body.plan-open:not(.searching) .trip { margin-right: 58px; }
+:root[data-look] body.searching .results { box-shadow: none; border-radius: 0; }
+:root[data-look] body > .map-foot { bottom: calc(var(--l-foot) + var(--l-tabs) + 68px); left: 14px; }
+:root[data-look][data-busy] body > .map-foot { bottom: calc(env(safe-area-inset-bottom, 0px) + 6px); }
+
+/* What is said for a moment: the iPhone's bar in petrol, over the strip */
+:root[data-look] body > #toast.toast {
+  top: auto; bottom: calc(var(--l-foot) + var(--l-tabs) + var(--l-gap) + 64px); left: 16px; right: 16px; width: fit-content; max-width: min(480px, calc(100% - 32px)); margin-inline: auto; transform: translateY(12px);
+  display: flex; align-items: center; gap: 10px; padding: 13px 16px; border-radius: var(--corner-22); corner-shape: var(--corner); background: var(--l-accent); color: var(--l-on-accent); font: 500 var(--type-15); text-align: start; box-shadow: none;
+}
+:root[data-look] body > #toast.toast::before { content: ""; flex: none; width: 18px; height: 18px; background: currentColor; -webkit-mask: var(--l-info) center / contain no-repeat; mask: var(--l-info) center / contain no-repeat; }
+:root[data-look] body > #toast.toast:empty { display: none; }
+:root[data-look] body > #toast.toast.show { transform: none; }
+:root[data-look] body.searching > #toast.toast { bottom: calc(env(safe-area-inset-bottom, 0px) + 16px); }
+:root[data-look] .toast-act { color: inherit; min-width: 44px; min-height: 44px; margin: -12px -8px -12px auto; flex: none; }
+@media (min-width: 700px) {
+  :root[data-look] .look-cards { grid-template-columns: 1fr 1fr; }
+  :root[data-look] .look-ideas { grid-template-columns: 1fr 1fr; }
+  :root[data-look] body.plan-open:not(.searching) .trip { margin-right: 0; }
+}
+/* The desktop: the sidebar, then one row (strip, where I am, layers; the compass beside it) that stands still between Now and the Map, and what is open below it */
+:root[data-look][data-sidebar="open"] { --content-left: 252px; }
+:root[data-look][data-sidebar="folded"] { --content-left: 76px; }
+:root[data-look][data-sidebar="narrow"] { --content-left: 76px; }
+@media (min-width: 1000px) {
+  :root[data-look], :root[data-look][data-theme] { --l-row: 14px; --l-row-h: 54px; --l-below: 78px; --l-column: 420px; }
+  :root[data-look] :is(.look-strip, .locate-btn, .look-layers-btn, .north-btn, .look-layers, .search-wrap, .map-foot) { transition: left .3s var(--l-spring), opacity .2s ease; }
+  :root[data-look] .look-page.look-now { transition: left .3s var(--l-spring), opacity .2s ease, visibility 0s .2s; }
+  :root[data-look][data-page="now"]:not([data-busy]) .look-page.look-now { transition: left .3s var(--l-spring), opacity .2s ease; }
+  :root[data-look] .look-tabs, :root[data-look] .look-edge { display: none; }
+  :root[data-look] .look-menu-btn, :root[data-look][data-busy] .look-menu-btn { left: 14px; top: 17px; z-index: 20; opacity: 1; visibility: visible; pointer-events: auto; }
+  :root[data-look][data-sidebar="narrow"] .look-menu-btn.look-menu-btn { z-index: 31; }
+  :root[data-look]:is([data-sidebar="open"], [data-sidebar="narrow"]) .look-menu-btn { background: none; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+  :root[data-look] .look-strip { left: var(--content-left); right: auto; width: calc(var(--l-column) - 2 * (var(--l-row-h) + 8px)); bottom: auto; top: var(--l-row); margin: 0; }
+  :root[data-look] :is(.locate-btn, .look-layers-btn, .north-btn), :root[data-look] body .north-btn { top: var(--l-row); right: auto; width: var(--l-row-h); height: var(--l-row-h); }
+  :root[data-look] .locate-btn { left: calc(var(--content-left) + var(--l-column) - 2 * var(--l-row-h) - 8px); }
+  :root[data-look] .look-layers-btn { left: calc(var(--content-left) + var(--l-column) - var(--l-row-h)); }
+  :root[data-look] body .north-btn { left: calc(var(--content-left) + var(--l-column) + 8px); }
+  /* What is open reaches the top and takes the strip's place (--l-open wide, a journey a little less): the row's buttons stand right of it, in the same order and as far apart as beside the strip */
+  :root[data-look][data-busy] { --l-open: var(--l-column); }
+  :root[data-look][data-busy][data-trip] { --l-open: var(--trip-w, var(--l-column)); }
+  :root[data-look][data-busy] body :is(#locateBtn, #northBtn:not([hidden]), .look-layers-btn) { display: grid; opacity: 1; visibility: visible !important; pointer-events: auto !important; }
+  :root[data-look][data-busy] .locate-btn { left: calc(var(--content-left) + var(--l-open) + 8px); }
+  :root[data-look][data-busy] .look-layers-btn { left: calc(var(--content-left) + var(--l-open) + 70px); }
+  :root[data-look][data-busy] body .north-btn { left: calc(var(--content-left) + var(--l-open) + 132px); }
+  :root[data-look] body.searching .results { background: none; }
+  :root[data-look] .look-layers { right: auto; left: calc(var(--content-left) + var(--l-column) - 252px); top: var(--l-below); }
+  :root[data-look] .look-layers-btn, :root[data-look][data-page="now"]:not([data-busy]) :is(.look-layers-btn, .north-btn:not([hidden])) { display: grid; }
+  :root[data-look] .north-btn[hidden], :root[data-look][data-page="explore"]:not([data-busy]) :is(.look-layers-btn, .north-btn, .locate-btn) { display: none; }
+  :root[data-look][data-busy] .look-layers { left: calc(var(--content-left) + var(--l-open) + 8px); }
+  :root[data-look] .look-page.look-now { left: var(--content-left); right: auto; top: var(--l-below); bottom: 14px; width: var(--l-column); border-radius: var(--corner-28); corner-shape: var(--corner); background: var(--l-panel); -webkit-backdrop-filter: blur(22px); backdrop-filter: blur(22px); box-shadow: inset 0 0 0 .5px var(--l-glass-line), var(--l-glass-shadow); }
+  :root[data-look] .look-now-in { padding: 20px 20px 40px; }
+  :root[data-look] .look-now::after { content: ""; display: block; position: sticky; bottom: 0; height: 64px; margin-top: -64px; pointer-events: none; background: linear-gradient(var(--l-page-0), color-mix(in srgb, var(--l-page) 16%, transparent) 25%, color-mix(in srgb, var(--l-page) 50%, transparent) 50%, color-mix(in srgb, var(--l-page) 84%, transparent) 75%, var(--l-page)); }
+  :root[data-look] .look-cards { grid-template-columns: 1fr; }
+  :root[data-look] .look-cover { height: calc(100dvh - 190px); max-height: none; }
+  :root[data-look] .look-cover-text { left: calc(var(--content-left) + 32px); }
+  :root[data-look] .look-cover-text h1 { font-size: 4rem; }
+  :root[data-look] .look-tiles { grid-template-columns: repeat(4, 1fr); padding: 0 32px 0 calc(var(--content-left) + 32px); }
+  :root[data-look] .look-tile.look-tile { height: 250px; grid-column: auto; }
+  :root[data-look] :is(.look-credits, .look-list) { padding: 32px 32px 48px calc(var(--content-left) + 32px); }
+  :root[data-look] .look-list { padding-top: 88px; }
+  :root[data-look] .look-ideas { grid-template-columns: repeat(3, 1fr); }
+  :root[data-look] body > #toast.toast { bottom: 26px; left: calc(var(--content-left) + 12px); right: auto; max-width: calc(var(--l-column) - 24px); }
+  /* the app's sheets stand where the column of Now does, and so does the card of a vehicle that is followed; with a journey it stands beside it, below the row's buttons */
+  :root[data-look] body .follow-card.follow-card { left: var(--content-left); right: auto; width: var(--l-column); max-width: none; }
+  :root[data-look] body:is(.journey-mode, .places-open) .follow-card.follow-card { left: calc(var(--content-left) + var(--l-open, var(--l-column)) + 8px); top: var(--l-below); width: 380px; }
+  :root[data-look] .search-wrap { left: var(--content-left); width: var(--l-column); top: var(--l-row); }
+  :root[data-look] body.searching::before { inset: 0 auto 14px var(--content-left); top: var(--l-below); width: var(--l-column); border-radius: var(--corner-28); corner-shape: var(--corner); box-shadow: var(--l-glass-shadow); }
+  :root[data-look] :is(.kj.ksheet, .kj.sheet-foot.fixed, .kj.psheet) { left: var(--content-left); width: var(--l-column); }
+  :root[data-look] body > .map-foot, :root[data-look][data-busy] body > .map-foot { bottom: 8px; left: var(--content-left); }
+  :root[data-look][data-page="now"] body > .map-foot, :root[data-look] body:is(.journey-mode, .places-open, .searching) > .map-foot { left: calc(var(--content-left) + var(--l-open, var(--l-column)) + 12px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root[data-look] :is(.look-shell, .look-menu, .look-shell *, .look-menu *), :root[data-look][data-size="desktop"] :is(.locate-btn, .north-btn, .search-wrap, .map-foot) { transition: none !important; animation: none !important; }
+  :root[data-look] .look-shell .look-plus::before { transition: opacity .2s ease !important; }
+}
+
+/* Over a place, the hikes and the ski day a phone has the search field at the top: it leaves the button beside it free */
+@media (max-width: 699px) {
+  :root[data-look] body:is(.places-open, .hikes-open, .skiday-open):not(.searching, .journey-mode) .search-wrap .trip { margin-right: 60px; margin-top: -5px; }
+}
+
+/* Settings: what only the old look has */
+:root[data-look] .set-row:has([data-setting="alternativeSettings"]) { display: none; }
+
+/* The tour (onboarding.css) and the message that the page did not come (index.html), in the same colours */
+:root[data-look][data-theme] .ob { --sp-bg: var(--l-page); --sp-card: var(--l-tile); --ob-dim: var(--l-small); --ob-art: var(--l-tile); --ob-art-2: var(--l-chosen); --you: var(--l-accent); }
+:root[data-look] .ob :is(.a-case, .a-stop, .a-chev) { stroke: var(--l-page); }
+:root[data-look] .ob .a-stop { stroke: var(--l-ink); }
+:root[data-look] .ob .a-bay { fill: var(--l-ink); }
+:root[data-look] .ob .a-bay + .a-bay-t { fill: var(--l-page); }
+:root[data-look][data-theme] .ob .ob-card { background: var(--l-panel); color: var(--l-ink); box-shadow: inset 0 0 0 .5px var(--l-glass-line), var(--l-glass-shadow); border-radius: var(--corner-20); corner-shape: var(--corner); }
+:root[data-look] .ob .ob-card[data-kind="walk"] .ob-card-ic, :root[data-look] .ob .ob-card[data-kind="off"] .ob-card-ic { background: var(--l-accent); color: var(--l-on-accent); }
+:root[data-look] :is(.ob .ob-btn.primary, .ob-legs li:not(.tram) i, .start-failure button) { color: var(--l-on-accent); }
+:root[data-look] .start-failure > div { border-top: 0; box-shadow: none; background: var(--l-tile); border-radius: var(--corner-20); corner-shape: var(--corner); }
+:root[data-look] .start-failure p { color: var(--l-ink); }

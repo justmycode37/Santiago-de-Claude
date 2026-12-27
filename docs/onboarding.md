@@ -1,16 +1,6 @@
-# Introduction for a first visit (onboarding)
+# Optional tour
 
-A device that has not used the app before sees a short introduction before the map:
-a welcome page, a demo, two questions, then the map.
-
-## Status (2026-11-23)
-
-| Part | State |
-|---|---|
-| The introduction: welcome page, first-visit rule, the two questions, the way into the app, "Show the introduction again" | **Complete and tested** (Chromium at phone size, light and dark) |
-| The demo it shows: a journey in three acts (walk, tram ride, walk) on a tilted map | **Built and tested** (Chromium at phone size: playing, skipped, back gesture, reduced motion, map not loading) |
-
-Nothing in the introduction waits on the demo: it can be skipped, and a demo that cannot load leads on to the questions.
+Santiago opens directly on the map and nearby departures. Choose **Take a tour** in Settings for a short demo and two questions about walking speed and access needs. These preferences are also available through **Options** while planning.
 
 ## Flow
 
@@ -21,7 +11,7 @@ Nothing in the introduction waits on the demo: it can be skipped, and a demo tha
 3. **Question 1, walking speed**: the five speeds of Settings (`walkKmh`), plus "Adjust to how I walk" (`autoSpeed`).
 4. **Question 2, access needs**: `wheelchair`, `stepFree`, `fewerStairs`, `noEscalators`, `lowVision`.
    A stricter need shows the milder ones as included, as in Settings.
-5. **Open the map**: the location prompt comes only now.
+5. **Open the map**. When launched via `?intro`, the location prompt waits until this point.
 
 Every answer is written straight into the settings (`SETTINGS.set`, `settings.ts`); the introduction keeps nothing of its own.
 
@@ -29,18 +19,15 @@ Every answer is written straight into the settings (`SETTINGS.set`, `settings.ts
 
 | File | Role |
 |---|---|
-| `src/onboarding.ts` | The pages and the demo (`startDemo`): the three acts and their map. Adds the row "Show the introduction again" to Settings. |
+| `src/onboarding.ts` | The pages and the demo (`startDemo`): the three acts and their map. Adds the row "Take a tour" to Settings. |
 | `onboarding.css` | Its styles, loaded only when the introduction shows. Rows, icons and switches are the settings page's own classes. On a short, wide screen (a phone held sideways) the drawing is smaller and the two answers stand side by side: the drawing alone filled the screen and the question was below it. |
 | `index.html`, `<head>` | Decides whether it shows, covers the map until it is over (`:root[data-onboarding]`), and holds back the location prompt (`EARLY_GEO.start()`). |
 
 ## When it shows
 
-`localStorage` key `onboarding`: `started` until the introduction has been finished, then `done`.
-
-- A device with none of `app-settings`, `app-language`, `lastLocation`, `theme`, `event-preferences` is new and sees it.
-  Any of them means the app was used before: it is marked `done` without showing.
-- `?intro` shows it again (dropped from the address afterwards). `?intro=0` switches it off, for tests and screen recordings.
-- Settings › "Show the introduction again".
+- Settings › **Take a tour** opens the tour on demand.
+- `?intro` opens it before the map and is removed from the address afterwards. `?intro=0` explicitly skips it.
+- The `onboarding` key preserves the add-on defaults for returning users. It no longer triggers the tour.
 - If `onboarding.css` cannot load, or the page's script does not start (or fails before the introduction opens), the
   app starts as usual: the `<head>` takes the cover away at `DOMContentLoaded` unless the introduction has said it is
   showing (`EARLY_GEO.held`).

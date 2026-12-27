@@ -1,216 +1,301 @@
-// The page's script: index.html loads it as a module, after the plain scripts above it (translate.js, maplibre,
-// config.js, the station index), which it uses through window.
-//
-// 1. The modules beside the page's own, in the order they have always run. Each does its work as it loads (the
-//    settings page builds itself, the introduction opens on a first visit…), so the order matters: each of them
-//    imports only modules above it, or modules that do nothing as they load (toast.ts, theme.ts, map-style.ts).
-import * as resume from './app/resume.ts';
-import './map-layers.ts';
-import './pricing-history.ts';
-import './settings.ts';
-import './walk-pace.ts';
-import './onboarding.ts';
-import { KANTE } from './engine.ts';
-import { checkSwissRules } from './swiss-time.ts';
-import './engine-departures.ts';
-import './engine-journey.ts';
-import './live.ts';
-import './places.ts';
-import './station3d.ts';
-// 2. The parts of the page (src/app/). They import from each other what they use, both ways, so they load in the
-//    order their imports ask for, not in a fixed one. That is why none of them does anything as it loads beyond
-//    making its own elements and objects: what each does when the page starts (listeners, the first requests) is
-//    in its start(), called below one after the other in the order the page has always started them. The map
-//    comes first: map.ts imports nothing of the page and makes the map as it loads.
-import './app/map.ts';
-import * as mapView from './app/map-view.ts';
-import * as overlays from './app/overlays.ts';
-import * as menu from './app/menu.ts';
-import * as location from './app/location.ts';
-import * as searchPins from './app/search-pins.ts';
-import * as tripEnds from './app/trip-ends.ts';
-import * as pins from './app/pins.ts';
-import * as platforms from './app/platforms.ts';
-import * as sprites from './app/sprites.ts';
-import * as liveEngine from './app/live-engine.ts';
-import * as liveVehicles from './app/live-vehicles.ts';
-import * as sheet from './app/sheet.ts';
-import * as sheetContent from './app/sheet-content.ts';
-import * as pill from './app/pill.ts';
-import * as timePicker from './app/time-picker.ts';
-import * as followCam from './app/follow-cam.ts';
-import * as terrain from './app/terrain.ts';
-import * as vehicleFollow from './app/vehicle-follow.ts';
-import * as mapControls from './app/map-controls.ts';
-import * as savedPlaces from './app/saved-places-ui.ts';
-import * as sharedPlaceUi from './app/shared-place-ui.ts';
-import * as recentShortcuts from './app/recent-shortcuts.ts';
-import { recentOf } from './recent-shortcuts.ts';
-import { boardOf, nearbyBoards } from './app/board-widget.ts';
-import { openRecent } from './app/search-history-ui.ts';
-import * as tripReminders from './app/trip-reminders.ts';
-import * as journeyCopy from './app/journey-copy.ts';
-import { sharedIn, withoutShare } from './shared-place.ts';
-import * as savedJourneys from './app/saved-journeys-ui.ts';
-import { map } from './app/map.ts';
-import { root } from './theme.ts';
-import { showToast } from './toast.ts';
-import { showDestinationJourney } from './app/trip-ends.ts';
-import * as journeyNav from './app/journey-nav.ts';
-import { followLayer, linkInAddress } from './app/journey-nav.ts';
-import { LAYERS } from './layers.ts';
-// 3. The add-ons (src/extensions/, docs/extensions.md): the host and the Add-ons page are here; each add-on's own code
-//    is a file of its own, loaded while it is installed and on once the first map view has drawn (or at once when the
-//    page is tapped first or its address asks for more than the map: startExtensions() below). Nothing of the page
-//    imports an add-on's code: it reaches the page only through the extension points.
-import * as addonsPage from './extensions/addons-page.ts';
-import { startExtensions } from './extensions/runtime.ts';
+import { fetchAhead, load, LoadError } from './lazy.ts';
+import { LAYERS, type LayerEntry } from './layers.ts';
+import { LAYERS_OF_13, LAYERS_OF_OLD } from './shell/look.ts';
+import { setAppLoader, visit } from './app/app-bridge.ts';
+import { askedFor } from './extensions/start-time.ts';
+import { bootNow, type BootHandle } from './shell/boot-now.ts';
+import { h, kBtn } from './dom.ts';
 
-declare global {
-  interface Window {
-    /** The map, and a journey to a place: for the screen recordings (demo/pitch-video/capture/), which call them. */
-    map: maplibregl.Map;
-    showDestinationJourney: typeof showDestinationJourney;
-  }
-}
-window.map = map;
-window.showDestinationJourney = showDestinationJourney;
+type CapGlobal = { Capacitor?: { isNativePlatform?(): boolean } };
+const root = document.documentElement;
+const cap = () => (window as unknown as CapGlobal).Capacitor;
+const onHide = (fn: () => void) => document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') fn(); });
 
-mapView.start();
-menu.start();
-overlays.start();
-location.start();
-searchPins.start();
-tripEnds.start();
-pins.start();
-platforms.start();
-sprites.start();
-liveEngine.start();
-liveVehicles.start();
-sheet.start();
-sheetContent.start();
-tripReminders.start();
-journeyCopy.start();
-// the trip's notification's "Stop following" (the Android app: trip-reminders.ts): as Back from following
-addEventListener('app:stop-following', () => { if (followLayer.isOpen()) followLayer.close(); });
-pill.start();
-timePicker.start();
-keepResultsAboveKeyboard();
-cacheMap();
-followCam.start();
-terrain.start();
-vehicleFollow.start();
-journeyNav.start();
-searchPins.startLineSearch();
-mapControls.start();
-savedPlaces.start();
-recentShortcuts.start();
-savedJourneys.start();
-addonsPage.start();
-startExtensions(mapView.firstView);
-// The engine's client (the API's schema) once the first map view has drawn, unless a call has loaded it before
-mapView.firstView.then(() => KANTE.load());
-// Swiss time's rules against the browser's time zone data, once the page has time (swiss-time.ts)
-mapView.firstView.then(() => {
-  const check = () => { try { checkSwissRules(Date.now()); } catch { /* no Zurich zone data: the rules stay */ } };
-  if ('requestIdleCallback' in window) requestIdleCallback(check, { timeout: 5000 }); else setTimeout(check, 1000);
+// Hold geolocation synchronously before DOMContentLoaded if the onboarding tour is going to run.
+if (root.dataset.onboarding && window.EARLY_GEO) window.EARLY_GEO.held = true;
+
+// Inline tiny startup predicates so main.js stays minimal.
+const stylesCame = () => [...document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"][href*="look-"]')].every((l) => {
+  try { return !!l.sheet?.cssRules.length; } catch { return false; }
 });
+const look13 = (() => {
+  if (root.dataset.look !== '13') return false;
+  if (!stylesCame()) { delete root.dataset.look; root.dataset.lookLost = ''; return false; }
+  return true;
+})();
 
-// A demonstration walk inside Zürich HB (?walk=zurich-hb), unless the address opens a shared journey
-if (!linkInAddress() && new URLSearchParams(window.location.search).get('walk') === 'zurich-hb') {
-  tripEnds.setStart({ title: 'Zürich HB · Platform 7', lngLat: [8.53653557, 47.37854424] });
-  showDestinationJourney({ title: 'Zürich HB · Platform 16', lngLat: [8.53699590, 47.37925457] }, true);
-}
-// A shortcut on the app's icon ('#go=home', '#go=work': saved-places-ui.ts; '#go=recent&id=…', a recent place or
-// trip in the Android app: recent-shortcuts.ts), or a place another app shared
-// ('#go=share&…', or an installed app's share target '?title=…&text=…&url=…': shared-place-ui.ts): the trip there
-// once the map is there. (An address can be read twice in a moment, as the layers start and settle: one shortcut is
-// one trip.) A share target's query is taken out of the address, so a reload does not share it again: also when a
-// shortcut or a '#go=share&…' is read instead of it.
-let shortcutAt = 0, shortcutHash = '';
-LAYERS.readAddress(10, (url) => {
-  const role = savedPlaces.shortcutOf(url.hash);
-  const recentId = role ? null : recentOf(url.hash); // (a recent place or trip on the Android app's icon)
-  const boardId = role || recentId ? null : boardOf(url.hash); // (the Android app's departures widget)
-  const nearby = !role && !recentId && !boardId && nearbyBoards(url.hash); // (the app icon's Departures)
-  const shared = role || recentId || boardId || nearby ? null : sharedIn(url.hash, url.search);
-  const search = withoutShare(url.search);
-  if (search !== url.search) history.replaceState(history.state, '', url.pathname + search + url.hash);
-  if ((role || recentId || boardId || nearby || shared) && (url.hash !== shortcutHash || Date.now() - shortcutAt > 1500)) {
-    shortcutAt = Date.now();
-    shortcutHash = url.hash;
-    void mapView.firstView.then(() => {
-      if (role) savedPlaces.openShortcut(role);
-      else if (recentId) { if (!openRecent(recentId)) showToast('That trip is no longer in your search history.'); }
-      else if (boardId) void platforms.openBoardById(boardId).then((ok) => { if (!ok) showToast('That stop is not on the map.'); });
-      // (where you are first, a few seconds at most; without it, the map's centre: where you were last)
-      else if (nearby) void location.whenLocated(5000).then(() => {
-        const at = location.userLngLat || (map.getCenter().toArray() as [number, number]);
-        return platforms.openNearestBoard(at).then((ok) => { if (!ok) showToast(location.userLngLat ? 'No stop within 1 km of you.' : 'No stop within 1 km of the map’s centre.'); });
-      });
-      else sharedPlaceUi.openShared(shared!);
-    });
-  }
-  return [];
-});
-// Warm deep links from the Android wrapper (MainActivity.onNewIntent): replace open layers cleanly via LAYERS
-// without pushing extra WebView history entries or colliding with an in-flight popstate.
-window.__openAppLink = (hash: string) => {
-  if (!hash || hash === '#') return;
-  shortcutHash = '';
-  shortcutAt = 0;
-  LAYERS.replaceAddress(hash.startsWith('#') ? hash : '#' + hash);
+const LAYERS_13 = new Set(['page', 'trip-away', 'journey-map', 'trip-map', 'trip-menu', 'now-menu', 'look-menu', 'look-layers', 'look-card']);
+const REOPENS = new Set(['home', 'plan', 'trip', 'follow', 'settings', 'language', 'addons']);
+const PASSED = new Set(['step', 'journey-sheet', 'page', 'trip-away', 'journey-map', 'trip-map']);
+const isMark = (m: unknown): m is { layers: LayerEntry[] } => !!m && typeof m === 'object' && Array.isArray((m as { layers?: unknown }).layers);
+const needsFrame = (state: unknown): boolean => ((m) => isMark(m) && m.layers.some((l) => LAYERS_13.has(l.k)))((state as { layers?: unknown } | null)?.layers);
+const resumable = (layers: readonly LayerEntry[]): LayerEntry[] => {
+  const plan = layers.findIndex((l) => l.k === 'plan'), clean = layers.filter((l, i) => !PASSED.has(l.k) && (i > plan || REOPENS.has(l.k)));
+  const stop = clean.findIndex((l) => !REOPENS.has(l.k));
+  return stop < 0 ? clean : clean.slice(0, stop);
 };
-// Back from here on (src/layers.ts): what the address asks for (a shared journey, #settings…), or after a reload
-// what this tab's history entry had open (in the Android app started again by Android: what was open, resume.ts)
-LAYERS.start(resume.resumed());
-resume.start();
+const RESUME_KEY = {
+  get(): { layers: LayerEntry[]; at: number } | null {
+    try {
+      const o = JSON.parse(localStorage.getItem('resume') || 'null') as { layers?: unknown; at?: unknown } | null;
+      if (!o || typeof o.at !== 'number' || !Array.isArray(o.layers)) return null;
+      const layers = o.layers.filter((l): l is LayerEntry => !!l && typeof l === 'object' && typeof l.k === 'string' && typeof l.id === 'string');
+      return layers.length ? { layers, at: o.at } : null;
+    } catch { return null; }
+  },
+  set(v: { layers: LayerEntry[]; at: number } | null) {
+    try { v ? localStorage.setItem('resume', JSON.stringify(v)) : localStorage.removeItem('resume'); } catch {}
+  },
+};
 
-// Keeps the results above the on-screen keyboard: the list may be as tall as what the keyboard leaves of the screen
-// (.search-wrap's max-height). Its own cap, half the screen (.results), is half of the window without the keyboard
-// (--fullh): the Android app's view is resized by the keyboard (vh with it), where Chrome only shrinks what is
-// visible, and half of what the keyboard leaves would show some three rows. Kept for each width (the phone turned):
-// taken while no field that types has the focus (a split screen resizes the window too), and while one has, only
-// ever taller (the keyboard put away with Back, the field still focused; a width first seen while typing).
-function keepResultsAboveKeyboard() {
-  if (window.visualViewport) {
-    const vv = window.visualViewport;
-    const known = new Map<number, number>(); // the window's height without the keyboard, by its width
-    const TYPES = /^(text|search|email|url|tel|password|number)$/; // (the fields that open the keyboard)
-    const typing = () => { const a = document.activeElement; return a instanceof HTMLTextAreaElement || (a instanceof HTMLInputElement && TYPES.test(a.type)); };
-    const place = () => {
-      root.style.setProperty('--vvh', Math.round(vv.height + vv.offsetTop) + 'px');
-      const w = innerWidth, h = innerHeight;
-      if (!typing() || h > (known.get(w) ?? 0)) known.set(w, h);
-      root.style.setProperty('--fullh', known.get(w) + 'px');
-    };
-    vv.addEventListener('resize', place);
-    vv.addEventListener('scroll', place);
-    place();
-  }
-}
-// Keeps the base map on this device: registers the service worker (src/sw/sw.ts → dist/sw.js) that stores
-// swisstopo's tiles, satellite photos, fonts and styles, so places already looked at draw at once when you come
-// back, also in a later visit. Registered after the page has loaded, so it never competes with the first map view.
-function cacheMap() {
-  if (!('serviceWorker' in navigator) || !window.isSecureContext) return;
-  const answered = !!navigator.serviceWorker.controller; // (the worker answered this page: it keeps it then)
-  // started without a connection from the worker's copy, and the server now has a newer version (src/sw/sw.ts)
-  navigator.serviceWorker.addEventListener('message', (e) => {
-    if ((e.data as { newerVersion?: boolean } | null)?.newerVersion) showToast('A newer version of the app is there. Reload the page to use it.', 8000);
-  });
-  const register = () => {
-    // relative: on GitHub Pages the site is in a folder (/<repo>/), and the worker covers that folder.
-    // updateViaCache 'none': a new sw.js is picked up on the next visit, not once the HTTP cache lets go of the old one.
-    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {});
-    // the first visit: the worker keeps this page for a start without a connection once it is there (src/sw/sw.ts)
-    // (the address it was loaded from, and its build: the worker keeps that page only if it is still this one)
-    if (!answered) {
-      const url = (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined)?.name ?? window.location.href;
-      const build = document.querySelector('script[type="module"][src]')?.getAttribute('src')?.replace(/^.*\//, '') ?? '';
-      void navigator.serviceWorker.ready.then((reg) => reg.active?.postMessage({ keepPage: { url, build } })).catch(() => {});
-    }
+function startResume(layersApi: { onChange(fn: () => void): void }) {
+  if (!cap()?.isNativePlatform?.()) return;
+  const keep = () => {
+    const out = resumable((Array.isArray(history.state?.layers?.layers) ? history.state.layers.layers : []) as LayerEntry[]);
+    RESUME_KEY.set(out.length ? { layers: out, at: Date.now() } : null);
   };
-  if (document.readyState === 'complete') register();
-  else window.addEventListener('load', register, { once: true });
+  layersApi.onChange(keep);
+  addEventListener('pagehide', keep);
+  onHide(keep);
 }
+function resumedLayers(): LayerEntry[] | null {
+  const q = new URLSearchParams(window.location.search), nofollow = q.has('nofollow'), kept = q.has('resume') ? RESUME_KEY.get() : null;
+  if (!q.has('resume')) return null;
+  ['resume', 'nofollow'].forEach((k) => q.delete(k));
+  history.replaceState(history.state, '', window.location.pathname + (q.toString() ? `?${q}` : '') + window.location.hash);
+  return !kept || Date.now() - kept.at >= 12 * 3600_000 ? null : nofollow ? kept.layers.filter((l) => l.k !== 'follow') : kept.layers;
+}
+function cacheMap() {
+  const sw = navigator.serviceWorker, answered = !!sw?.controller;
+  if (!sw || !window.isSecureContext) return;
+  const keep = (worker: ServiceWorker | null) => {
+    const url = (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined)?.name ?? window.location.href;
+    const build = document.querySelector('script[type="module"][src]')?.getAttribute('src')?.replace(/^.*\//, '') ?? '';
+    worker?.postMessage({ keepPage: { url, build } });
+  };
+  sw.addEventListener('message', (e) => (e.data as { whichPage?: boolean } | null)?.whichPage && keep(e.source as ServiceWorker | null));
+  const register = () => {
+    if (answered) void keepAppRest();
+    void sw.register('sw.js', { updateViaCache: 'none' }).then((reg) => {
+      if (!answered) return;
+      reg.addEventListener('updatefound', () => keep(reg.installing));
+      keep(reg.installing ?? reg.waiting);
+    }, () => {});
+    if (!answered) void sw.ready.then((reg) => keep(reg.active)).catch(() => {});
+  };
+  document.readyState === 'complete' ? register() : addEventListener('load', register, { once: true });
+}
+
+const BOOT_WORDS: Record<string, readonly [string, string]> = {
+  en: ['Now', 'Where to?'], de: ['Jetzt', 'Wohin?'], fr: ['Maintenant', 'Où aller\u00a0?'], it: ['Adesso', 'Verso dove?'],
+};
+let savedLang: string | null = null;
+try { savedLang = localStorage.getItem('app-language'); } catch {}
+const knownLang = !savedLang || savedLang in BOOT_WORDS;
+visit.asked = askedFor(location.hash, location.search, history.state);
+const fastNow = look13 && knownLang && !visit.asked
+  && !root.dataset.onboarding && !needsFrame(history.state);
+
+let boot: BootHandle | null = null;
+let appP: Promise<void> | null = null;
+let mapP: Promise<unknown> | null = null;
+let frameStarted = false;
+let layersStarted = false;
+let swNewer = false;
+navigator.serviceWorker?.addEventListener('message', (e) => {
+  if ((e.data as { newerVersion?: boolean } | null)?.newerVersion) swNewer = true;
+});
+
+// The worker of a version before this one does not keep app-rest.css, and right after an update it still answers: the page keeps the file
+// itself (in the worker's store, where the next one finds it), and takes it from there when it starts again without a connection.
+async function keepAppRest() {
+  const link = document.getElementById('appRestCss') as HTMLLinkElement | null;
+  if (!link?.href || location.origin === 'https://localhost') return;
+  try {
+    const kept = await caches.open('santiago-map-code-v1'), file = link.href.replace(/\?.*$/, '');
+    if (!await kept.match(file)) await kept.add(file);
+  } catch {}
+}
+async function keptAppRest(href: string): Promise<HTMLStyleElement | null> {
+  try { // (without https there is no store)
+    const css = await (await caches.match(new URL(href, document.baseURI).href, { ignoreSearch: true }))?.text();
+    return css ? Object.assign(document.createElement('style'), { id: 'appRestCss', textContent: css }) : null;
+  } catch { return null; }
+}
+
+function ensureAppRest(): Promise<void> {
+  const link = document.getElementById('appRestCss') as HTMLLinkElement | null;
+  if (!link) return Promise.resolve();
+  const hasRules = (el: HTMLLinkElement) => {
+    try { return !!el.sheet?.cssRules.length; } catch { return false; }
+  };
+  if (link.media === 'all' && hasRules(link)) return Promise.resolve();
+  if (hasRules(link)) { link.media = 'all'; return Promise.resolve(); }
+  const href = link.getAttribute('href') || '';
+  const insertFresh = () => new Promise<boolean>((resolve) => {
+    const fresh = document.createElement('link');
+    fresh.id = 'appRestCss';
+    fresh.rel = 'stylesheet';
+    fresh.href = href;
+    fresh.onload = () => resolve(true);
+    fresh.onerror = () => void keptAppRest(href).then((style) => {
+      style ? fresh.replaceWith(style) : fresh.remove();
+      resolve(!!style);
+    });
+    const before = document.querySelector('link[href*="look-pages-"]') || document.getElementById('lookPages');
+    if (link.isConnected) link.replaceWith(fresh);
+    else if (before?.parentNode) before.parentNode.insertBefore(fresh, before);
+    else document.head.append(fresh);
+  });
+  // (the app does not start without its styles: the search and Settings would be blank)
+  return new Promise<void>((resolve, reject) => {
+    let settled = false, failedOnce = false;
+    const done = () => { if (!settled) { settled = true; resolve(); } };
+    const onFail = () => {
+      if (failedOnce) return;
+      failedOnce = true;
+      void insertFresh().then((ok) => (ok ? done() : reject(new LoadError('Could not load ' + href, 'offline'))));
+    };
+    link.addEventListener('load', () => { link.media = 'all'; done(); }, { once: true });
+    link.addEventListener('error', onFail, { once: true });
+    if (link.sheet) {
+      if (hasRules(link)) { link.media = 'all'; done(); }
+      else onFail();
+    }
+  });
+}
+
+function handleBootFailure(e: unknown) {
+  console.error('App failed to start', e);
+  boot?.consume();
+  boot = null;
+  root.removeAttribute('data-shell');
+  root.removeAttribute('data-started');
+  root.removeAttribute('data-starting');
+  if (e instanceof LoadError && e.failure === 'updated' && typeof window.scriptFailed === 'function') {
+    window.scriptFailed(e.files?.[0] || import.meta.url);
+    return;
+  }
+  window.startGaveUp?.();
+}
+
+function loadMapOnly(): Promise<unknown> {
+  return mapP ??= load(import.meta.url, () => import('./app/map.ts')).catch(() => { mapP = null; });
+}
+
+function startFrameFast(bootHandle: BootHandle | null): Promise<void> {
+  let pending: BootHandle | null = bootHandle, box: HTMLElement | null = null, behind: HTMLElement[] = [], busy = false;
+  const run = () => load(import.meta.url, () => import('./shell/frame.ts')).then(async (m) => {
+    if (m.needsImmediateTrip()) await m.preloadTrip();
+    const b = pending;
+    pending = null;
+    m.start(b);
+  });
+  const gone = () => {
+    removeEventListener('online', again);
+    behind.forEach((el) => { el.inert = false; });
+    box?.remove();
+    [box, behind] = [null, []];
+  };
+  const tell = (e: unknown) => {
+    console.warn('The new look did not start', e);
+    const why = e instanceof LoadError ? e.failure : 'stuck', reload = why !== 'offline', first = !box;
+    document.querySelector('.look-still')?.remove();
+    pending?.consume();
+    pending = null;
+    box ??= h('div', 'start-failure');
+    box.setAttribute('role', 'alert');
+    const text = why === 'updated' ? 'A newer version of the app is there. Reload the page to use it.' : 'The page could not be loaded. Check the connection and try again.';
+    const button = kBtn('', null, reload ? () => location.reload() : again, reload ? 'Reload' : 'Try again');
+    box.replaceChildren(h('div', null, h('p', null, text), button));
+    if (!first) return void button.focus();
+    behind = [...document.body.children].filter((el): el is HTMLElement => el instanceof HTMLElement && !el.inert);
+    behind.forEach((el) => { el.inert = true; });
+    document.body.append(box);
+    addEventListener('online', again);
+    button.focus();
+  };
+  const go = () => run().then(gone, tell);
+  function again() {
+    if (busy) return;
+    busy = true;
+    void go().finally(() => { busy = false; });
+  }
+  return go();
+}
+
+function loadApp(): Promise<void> {
+  return appP ??= Promise.all([
+    load(import.meta.url, () => import('./app-boot.ts')),
+    ensureAppRest(),
+  ]).then(([{ bootApp, home, setBootHandle, startFrame }]) => {
+    bootApp(look13, swNewer);
+    root.setAttribute('data-started', '');
+    if (!frameStarted) {
+      frameStarted = true;
+      setBootHandle(boot);
+      boot = null;
+      const frame = look13 ? startFrame() : null;
+      const openLayers = () => {
+        if (layersStarted) return;
+        layersStarted = true;
+        LAYERS.start(resumedLayers(), look13 ? undefined : home.start(), look13 ? LAYERS_OF_OLD : LAYERS_OF_13);
+        startResume(LAYERS);
+      };
+      frame && needsFrame(history.state) ? void frame.then(openLayers) : openLayers();
+    } else if (!layersStarted) {
+      layersStarted = true;
+      LAYERS.start(resumedLayers(), undefined, LAYERS_OF_OLD);
+      startResume(LAYERS);
+    }
+    if (!look13) {
+      const q = document.getElementById('q') as HTMLInputElement | null;
+      if (q && (q.value || document.activeElement === q)) q.dispatchEvent(new Event(q.value ? 'input' : 'focus', { bubbles: true }));
+    }
+  }).catch((e) => {
+    appP = null;
+    handleBootFailure(e);
+  });
+}
+
+setAppLoader(loadApp);
+cacheMap();
+
+if (fastNow) {
+  const winW = innerWidth, isDesktop = winW >= 1000;
+  boot = bootNow(() => { void loadApp(); }, BOOT_WORDS[savedLang || 'en'], winW);
+  frameStarted = true;
+  const takenBoot = boot;
+  boot = null;
+  // On desktop, start MapLibre canvas creation in parallel with the lightweight real shell (without waiting for app-boot).
+  if (isDesktop) void loadMapOnly();
+  const frameP = startFrameFast(takenBoot);
+  void frameP.then(() => {
+    if (!layersStarted) {
+      layersStarted = true;
+      LAYERS.start(resumedLayers(), undefined, LAYERS_OF_OLD);
+      startResume(LAYERS);
+    }
+    // Load the map canvas first on phones so MapLibre doesn't share 4G bandwidth with app-boot; on desktop overlap both.
+    const startRest = () => { if (!appP) void loadApp(); };
+    if (isDesktop || document.hidden) {
+      if (!isDesktop) void loadMapOnly();
+      startRest();
+    } else {
+      const map = loadMapOnly();
+      // (its files come behind the map's: the app then starts without another wait for the server)
+      fetchAhead(import.meta.url, () => import('./app-boot.ts'));
+      void map.then(startRest, startRest);
+    }
+  });
+} else {
+  if (look13 && innerWidth >= 1000) void loadMapOnly();
+  // (a link opens the search or a trip: their files are asked for with the app's, not after it)
+  if (look13) void load(import.meta.url, () => import('./shell/frame.ts')).then((m) => (m.needsImmediateTrip() ? m.preloadTrip() : undefined)).catch(() => {});
+  void loadApp();
+}
+
+// The last step: without it src/inline/start-guard.ts says that the page could not start. In the Android app the whole app has to have
+// come first: by data-started it keeps an update for good (WebActivity.java), and goes back to the version before without it.
+if (location.origin === 'https://localhost') root.setAttribute('data-starting', '');
+else root.setAttribute('data-started', '');

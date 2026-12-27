@@ -1,234 +1,140 @@
-// ---------- Current location ----------
+// MapLibre geolocation markers, accuracy halo, heading beam, and walk-pace attachment.
+// Pure GPS state & permission recovery live in geo-core.ts so Now/shell don't pull in MapLibre.
 import * as maplibregl from 'maplibre-gl';
-import { CH_BOUNDS, LAST_LOCATION_KEY, map } from './map.ts';
-import { appSettingsAction, showToast } from '../toast.ts';
-import { destMarker, inputs, startMarker } from './search.ts';
+import { map } from './map.ts';
+import { showToast } from '../toast.ts';
+import { destMarker, startMarker } from './search.ts';
 import { scheduleProgress } from './live-line.ts';
-import { journey } from './state.ts';
 import { WALK_PACE } from '../walk-pace.ts';
-import { SLOTS } from '../extensions/slots.ts';
-import { startHeading } from './heading.ts';
-import { GpsFilter, type Fix } from '../gps-filter.ts';
-import { metresPerPixel } from '../geo.ts';
+import type { Fix } from '../gps-filter.ts';
+import { angDiff, askSensor, compassNow, courseOf, onCompass, sensorNeedsAsking, setCompassPlace, type Course, type CourseNeed } from '../compass.ts';
+import { flagKey } from '../store.ts';
+import { metresPerPixel, offset } from '../geo.ts';
+import { mk } from '../dom.ts';
+import {
+  blockedText, fixAge, fixComing, fixTime, geoS, gpsOn, hereLately, hereNow, inSwitzerland, isOutside,
+  onFix, onPosition, onPositionError, onceHere, recentFixList, recoverWatch, registerGeoMapHooks, resetGeoCore,
+  sayBlocked, startGeoCore, takenFix, userAccuracy, userLngLat, viewChosen, viewChosenYet, whenLocated,
+} from './geo-core.ts';
 
-/** A position as onPosition() (location.ts) takes it: the browser's GeolocationPosition, or the made-up one at
- *  the end of a path walked in the developer options (walk-pace.ts), which says `simulated`. */
-interface PositionFix {
-  coords: { longitude: number; latitude: number; accuracy: number; speed?: number | null; heading?: number | null };
-  /** When it was taken (ms). */
-  timestamp: number;
-  simulated?: boolean;
-}
+if (import.meta.url.includes('?')) resetGeoCore();
 
-const accEl = document.createElement('div');
-accEl.className = 'user-accuracy';
+export {
+  blockedText, fixAge, fixComing, fixTime, gpsOn, hereLately, hereNow, inSwitzerland, isOutside,
+  onFix, onPosition, onPositionError, onceHere, recentFixList, recoverWatch,
+  sayBlocked, takenFix, userAccuracy, userLngLat, viewChosen, viewChosenYet, whenLocated,
+};
+
+const accEl = mk('div', 'user-accuracy'), dotEl = mk('div', 'user-dot'), beam = mk('div', 'user-beam');
+dotEl.setAttribute('aria-hidden', 'true');
 const accMarker = new maplibregl.Marker({ element: accEl });
-const dotEl = document.createElement('div');
-dotEl.className = 'user-dot';
-dotEl.setAttribute('aria-hidden', 'true'); // (the map is one region to a screen reader: its markers are not read)
 export const userMarker = new maplibregl.Marker({ element: dotEl });
-/** Where you are and how sure (m): the fixes as gps-filter.ts makes them steadier where they are coarse. */
-export let userLngLat: LngLat | null = null;
-export let userAccuracy = 0;
-let lastFixAt = 0;
-const filter = new GpsFilter();
-/** The newest fix as the phone gave it, left out or not. */
-let raw: Fix | null = null;
-/** The fix behind where you are now (userLngLat), as the phone gave it: what tracking decides by where it must not
- *  go by a steadied position (being off the route, arriving), and how coarse GPS is for it. */
-let taken: Fix | null = null;
-export const takenFix = () => taken;
-let lastSimulated = false;
-let centeredOnUser = false;
-/** The map is placed where you asked (a stop's board from the widget or the search, your own drag or zoom): the first
- *  fix of the visit, which may come seconds later, does not move it to you. */
-export function viewChosen() { centeredOnUser = true; }
-/** The map has been placed by you (or on you, or where you asked) since the page opened. */
-export const viewChosenYet = () => centeredOnUser;
-export const fixAge = () => (lastFixAt ? Date.now() - lastFixAt : Infinity);
-/** When the last fix was taken (ms; 0: none): the same fix looked at again has the same time. */
-export const fixTime = () => lastFixAt;
-// A recent, usable GPS fix (watchPosition can stay quiet while you stand still, so allow a while), as accurate as the
-// phone says it is (a steadied position can look surer than the fixes it comes from)
-export const gpsOn = () => !!userLngLat && fixAge() < 90000 && (taken ? taken.acc : userAccuracy) < 400;
-/** The fixes of the last two and a half minutes, oldest first: which vehicle you are on (pill.ts checkRide(), and
- *  "I'm on board" in sheet-content.ts) is told from them. */
-let fixLog: Fix[] = [];
-export const recentFixList = () => fixLog.slice();
-/** Called with every fix as it comes, left out of where you are or not (the walking pace, the GPS course of the beam,
- *  the add-ons' 'position' slot), and the fixes of the last two and a half minutes up to it (oldest first). */
-type FixListener = (fix: Fix, recent: readonly Fix[]) => void;
-const fixListeners = new Set<FixListener>();
-/** fn() is called with every fix (FixListener); returns its remover. */
-export function onFix(fn: FixListener): () => void { fixListeners.add(fn); return () => { fixListeners.delete(fn); }; }
 
-export const inSwitzerland = ([lng, lat]: LngLat) =>
-  lng >= CH_BOUNDS[0][0] && lng <= CH_BOUNDS[1][0] &&
-  lat >= CH_BOUNDS[0][1] && lat <= CH_BOUNDS[1][1];
+const COURSE_FRESH = 20000, DENIED = flagKey('compassDenied');
+const COURSE: CourseNeed = { withinMs: 30000, maxAcc: 30, minM: 8, courseMinV: 1 }, WALK_COURSE = { spread: 45, ageMs: 10000 };
+const S = {
+  course: null as Course | null, anchor: null as Fix | null, where: null as (() => LngLat | null) | null,
+  frame: 0, staleTimer: undefined as ReturnType<typeof setTimeout> | undefined, asking: null as Promise<boolean> | null,
+};
 
-// Size the accuracy ring in metres around the fix itself, as accurate as it says it is
-// (the dot is where you are made out to be; the halo, where GPS says)
+const finite = (x: number | null | undefined): x is number => x != null && Number.isFinite(x);
+const freshCourse = (): Course | null => (S.course && Date.now() - S.course.at < COURSE_FRESH ? S.course : null);
+const compassHeading = () => ((c) => (c && c.spread <= 45 ? { deg: c.deg, spread: c.spread } : null))(compassNow());
+
+export function headingFor(onRide: boolean): { deg: number; spread: number } | null {
+  const k = freshCourse(), c = compassHeading();
+  if (onRide || !c || !k) return onRide ? k : c || k;
+  const d = angDiff(k.deg, c.deg), wc = 1 / (c.spread * c.spread), wk = 1 / (k.spread * k.spread);
+  return Math.abs(d) > 60 ? c : { deg: (c.deg + (d * wk) / (wc + wk) + 360) % 360, spread: Math.min(c.spread, k.spread) };
+}
+
+function screenAngle(deg: number) {
+  const flat = deg - map.getBearing(), at = S.where?.();
+  if (!at || map.getPitch() < 1) return flat;
+  const r = (deg * Math.PI) / 180, a = map.project(at), b = map.project(offset(at, 20 * Math.sin(r), 20 * Math.cos(r)));
+  return Math.hypot(b.x - a.x, b.y - a.y) < 1 ? flat : (Math.atan2(b.x - a.x, a.y - b.y) * 180) / Math.PI;
+}
+
+function drawBeam() {
+  const c = compassHeading(), src = c || freshCourse();
+  S.frame = 0;
+  beam.classList.toggle('on', !!src);
+  clearTimeout(S.staleTimer);
+  if (!src) return;
+  beam.style.transform = `rotate(${screenAngle(src.deg).toFixed(1)}deg)`;
+  beam.style.setProperty('--s', `${src.spread.toFixed(1)}deg`);
+  beam.style.setProperty('--a', Math.min(1, 0.45 + 15 / src.spread).toFixed(2));
+  if (!c) S.staleTimer = setTimeout(drawBeam, 1000);
+}
+const redrawBeam = () => { if (!S.frame) S.frame = requestAnimationFrame(drawBeam); };
+
+export const walkCourse = (fixAt: number): number | null =>
+  (S.course && fixAt - S.course.at <= WALK_COURSE.ageMs && S.course.at <= fixAt + 1000 && S.course.spread <= WALK_COURSE.spread ? S.course.deg : null);
+
+function noteFix(fix: Fix, _recent: readonly Fix[], taken: boolean) {
+  setCompassPlace(fix.ll[0]);
+  if (!taken || (S.course && fix.t < S.course.at)) return;
+  const before = S.course, good = fix.acc <= COURSE.maxAcc ? fix : null, slow = finite(fix.speed) && fix.speed < 0.5;
+  const k = slow ? null : courseOf(S.anchor ? [S.anchor, fix] : [fix], COURSE);
+  if (slow || k) Object.assign(S, { course: k, anchor: good });
+  else if (good && (!S.anchor || fix.t - S.anchor.t > COURSE.withinMs || fix.t <= S.anchor.t)) S.anchor = good;
+  if (S.course !== before) redrawBeam();
+}
+
+export function askForCompass(explicit: boolean): Promise<boolean> {
+  if (!sensorNeedsAsking('orientation')) return Promise.resolve(!!window.DeviceOrientationEvent);
+  if (compassNow()) return Promise.resolve(true);
+  const off = () => (explicit && showToast('Compass access is off, so the map cannot show which way you face.', 6000), false);
+  if (S.asking) return explicit ? S.asking.then((ok) => ok || off()) : S.asking;
+  if (DENIED.get() && !explicit) return Promise.resolve(false);
+  return (S.asking = askSensor('orientation').then((s) => (DENIED.set(s !== 'granted'), s === 'granted' || off()), off).finally(() => { S.asking = null; }));
+}
+
+export function startHeading(dot: HTMLElement, at: () => LngLat | null) {
+  S.where = at;
+  onFix(noteFix);
+  dot.append(beam);
+  (['rotate', 'pitch'] as const).forEach((ev) => map.on(ev, redrawBeam));
+  if (!window.DeviceOrientationEvent) return;
+  onCompass((e, read) => (!e || read) && redrawBeam());
+  if (!sensorNeedsAsking('orientation')) return;
+  askSensor('orientation').catch(() => {});
+  document.addEventListener('click', (e) => ((t, onDot) => (onDot || !t.closest?.('input, textarea, select, [contenteditable]')) && (onDot || dot.isConnected)
+    && void askForCompass(onDot))(e.target as Element, !!(e.target as Element).closest?.('.user-dot')), true);
+}
+
 function updateAccuracy() {
-  if (!raw) return;
-  const mPerPx = metresPerPixel(raw.ll[1], map.getZoom());
-  const d = Math.min(2 * raw.acc / mPerPx, 4000);
-  // No size animation while zooming: it would lay the page out again on every frame of a pinch
-  accEl.style.transition = map.isZooming() ? 'none' : '';
-  accEl.style.width = accEl.style.height = d + 'px';
-  accEl.style.display = d < 40 ? 'none' : '';
+  if (!geoS.raw) return;
+  const d = Math.min((2 * geoS.raw.acc) / metresPerPixel(geoS.raw.ll[1], map.getZoom()), 4000);
+  Object.assign(accEl.style, { transition: map.isZooming() ? 'none' : '', width: `${d}px`, height: `${d}px`, display: d < 40 ? 'none' : '' });
 }
 
-// Waiting for the first fix (a journey from where you are, opened again by a reload: journey-nav.ts; a trip planned
-// before it has come: startJourney() in pill.ts)
-let waiting: (() => void)[] = [];
-let failed = false, waitedOut = false; // location refused or failed; a wait for the first fix ran out
-let outside = false; // the last fix was outside Switzerland (said once, not with every fix)
-/** The newest fix was outside Switzerland (where you are, userLngLat, is then the last place inside it, or none). */
-export const isOutside = () => outside;
-const located = () => { const w = waiting; waiting = []; w.forEach((fn) => fn()); };
-/** Resolves with the first fix of this visit (at once when there is one, or location has failed or is outside
- *  Switzerland), when location fails or is outside Switzerland, or after `ms`. */
-export function whenLocated(ms: number): Promise<void> {
-  if (userLngLat || failed || outside) return Promise.resolve(); // (outside Switzerland: no usable location to wait for)
-  return new Promise((ok) => { waiting.push(ok); setTimeout(() => { if (!userLngLat) waitedOut = true; ok(); }, ms); });
-}
-/** The first fix of this visit may still come: location asked for, and neither a fix nor a failure yet, nor has a
- *  wait for it run out (whenLocated()): worth waiting for, once. */
-export const fixComing = () => !userLngLat && !failed && !outside && !waitedOut && !!window.EARLY_GEO?.started;
-
-let lastSavedAt = 0;
-let simulating = false; // you are at a made-up position (developer options): the phone's own fixes wait until it is given up
-let lastRealPos: PositionFix | null = null; // the newest fix from the phone itself, to come back to after a simulated walk
-let newestAt = 0; // when the newest fix taken was taken, inside Switzerland or out (raw: only those inside)
-export function onPosition(pos: PositionFix) {
-  const lngLat: LngLat = [pos.coords.longitude, pos.coords.latitude];
-  // (a fix without a place or an accuracy says nothing)
-  if (!Number.isFinite(lngLat[0]) || !Number.isFinite(lngLat[1]) || !(pos.coords.accuracy >= 0)) return;
-  if (!pos.simulated) {
-    failed = false;
-    permDenied = false;
-    silentProbe = false;
-    settingsOpened = false;
-    lastRealPos = pos;
-    if (simulating) return; // or the next fix would take you straight back
-  }
-  // When the fix was taken: a cached one can be minutes old, and may arrive after a newer precise one (also before
-  // it is told inside or outside Switzerland: an old fix says nothing about where you are now)
-  const now = Date.now();
-  const takenAt = pos.timestamp > now - 864e5 ? Math.min(pos.timestamp, now) : now;
-  if (takenAt < newestAt) return;
-  newestAt = takenAt;
-  if (!inSwitzerland(lngLat)) {
-    if (!outside) showToast('You are outside Switzerland');
-    outside = true;
-    located(); // no usable location: those waiting go on without it (as when location fails)
-    return;
-  }
-  outside = false;
-  const acc = pos.coords.accuracy || 0;
-  const hd = pos.coords.heading, v = pos.coords.speed;
-  raw = { ll: lngLat, acc, t: takenAt, speed: v != null && Number.isFinite(v) ? v : null,
-    course: hd != null && Number.isFinite(hd) && hd >= 0 ? hd % 360 : null, simulated: !!pos.simulated };
-  // (back from a walk of the developer options to an older real fix: what came after it is not the way you went)
-  fixLog = fixLog.filter((f) => f.t < takenAt && f.t > takenAt - 150000);
-  fixLog.push(raw);
-  // every fix as it is, left out below or not: "Adjust to how I walk" (Settings), the GPS course of the beam (a walk of
-  // the developer options too: it tests the follow camera), and the add-ons that follow you (the 3D station view,
-  // through its own indoor filter)
-  for (const fn of [...fixListeners]) { try { fn(raw, fixLog); } catch (e) { console.error(e); } }
-  // where you are: a coarse fix that cannot be is left out (where you are stays), unless the next one agrees with it
-  if (!!pos.simulated !== lastSimulated) { lastSimulated = !!pos.simulated; filter.reset(); }
-  accMarker.setLngLat(lngLat);
-  const est = filter.update(raw);
-  if (!est.taken) { if (accMarker._map) updateAccuracy(); return; }
-  userLngLat = est.ll;
-  userAccuracy = est.acc;
-  lastFixAt = takenAt;
-  taken = raw;
-  if (!pos.simulated && now - lastSavedAt > 30000) {
-    lastSavedAt = now;
-    LAST_LOCATION_KEY.set(lngLat.map((x) => +x.toFixed(4)) as LngLat);
-  }
-  userMarker.setLngLat(userLngLat);
-  if (!userMarker._map) { accMarker.addTo(map); userMarker.addTo(map); }
-  updateAccuracy();
-  inputs.from.placeholder = 'Your location';
-  if (!centeredOnUser && !destMarker._map && !startMarker._map) {
-    centeredOnUser = true;
-    map.jumpTo({ center: userLngLat, zoom: 15 });
-  }
-  if (journey.conn) scheduleProgress(); // follow the trip with every fix
-  located();
-}
-
-const isIos = () => /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-const inApp = () => !!(window as unknown as { Capacitor?: { isNativePlatform?(): boolean } }).Capacitor?.isNativePlatform?.();
-/** What to do when the browser (or Android, for the app) does not let the page have the location: where to allow it,
- *  on this device (Safari's settings only on an iPhone or iPad; elsewhere the browser's own site settings). */
-export const blockedText = () => (inApp()
-  ? 'Location is off for this app. Allow it in Android’s settings (Permissions › Location), then try again.'
-  : isIos()
-    ? 'Location is blocked. Allow it in Settings › Privacy & Security › Location Services › Safari Websites, then try again.'
-    : 'Location is blocked for this site. Allow it in the browser’s site settings, then try again.');
-let permDenied = false;
-let settingsOpened = false;
-let silentProbe = false;
-/** Location refused: what to do about it, for this phone and browser (the app: a button to Android's page for it). */
-export const sayBlocked = () => showToast(blockedText(), 8000, inApp() ? appSettingsAction(() => { settingsOpened = true; }) : null);
-
-/** Restarts the live geolocation watch if a prior permission error or failure killed it. */
-export function recoverWatch(silent = false) {
-  if (!failed && !permDenied) return;
-  failed = false;
-  permDenied = false;
-  silentProbe = silent;
-  if (typeof EARLY_GEO !== 'undefined' && EARLY_GEO.restart) EARLY_GEO.restart();
-}
-export function onPositionError(err: GeolocationPositionError) {
-  const wasSilent = silentProbe;
-  silentProbe = false;
-  if (err.code === 1) permDenied = true;
-  if (userLngLat) return; // keep the last known position
-  failed = true;
-  located();
-  if (wasSilent) return;
-  if (err.code === 1) sayBlocked();
-  else showToast('Your location could not be found.', 6000);
-}
+registerGeoMapHooks({
+  onRaw(ll, taken) {
+    accMarker.setLngLat(ll);
+    if (!taken && accMarker._map) updateAccuracy();
+  },
+  onTaken(ll, alreadyCentered) {
+    userMarker.setLngLat(ll);
+    if (!userMarker._map) (accMarker.addTo(map), userMarker.addTo(map));
+    updateAccuracy();
+    if (!alreadyCentered && !destMarker._map && !startMarker._map) {
+      map.jumpTo({ center: ll, zoom: 15 });
+      return true;
+    }
+    return false;
+  },
+  onProgress: () => scheduleProgress(),
+});
 
 export function start() {
   map.on('zoom', updateAccuracy);
-  map.on('movestart', (e) => { if ((e as { originalEvent?: Event }).originalEvent) viewChosen(); }); // (by your hand)
-  onFix((fix) => SLOTS.emit('position', fix)); // the add-ons that follow you (one that starts later gets the last fix)
-  startHeading(dotEl, () => (userMarker._map ? userMarker.getLngLat().toArray() as LngLat : null)); // the beam of which way you face
-  if (!window.isSecureContext) {
-    showToast('Open this page over HTTPS to use your location.', 8000);
-  } else if (!('geolocation' in navigator)) {
-    showToast('This browser does not support location.');
-  } else {
-    // The quick coarse fix and the precise live updates were already asked for in the <head> (EARLY_GEO)
-    // (after this script has run: onPosition uses things declared further down)
-    setTimeout(() => EARLY_GEO.attach(onPosition, onPositionError), 0);
-    // Returning from Settings after granting Location: restart the watch without looping prompts/toasts when still denied
-    document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState !== 'visible' || !permDenied) return;
-      if (settingsOpened) { settingsOpened = false; recoverWatch(true); return; }
-      navigator.permissions?.query?.({ name: 'geolocation' as PermissionName }).then((st) => {
-        if (st.state === 'granted' && permDenied) recoverWatch(true);
-      }, () => {});
-    });
-  }
-  // Developer options: walking a path drawn on the map puts your position at its end
+  map.on('movestart', (e) => (e as { originalEvent?: Event }).originalEvent && viewChosen());
+  startHeading(dotEl, () => (userMarker._map ? (userMarker.getLngLat().toArray() as LngLat) : null));
+  startGeoCore();
   WALK_PACE.attach({
-    map,
-    onFix,
-    position: (pos) => { simulating = true; centeredOnUser = true; onPosition(pos); }, // (don't jump the map to the first made-up fix)
-    restore: () => {
-      simulating = false;
-      if (!lastRealPos) return; // no real position: you stay where the walk ended
-      lastFixAt = newestAt = 0;
-      raw = taken = null;
-      onPosition(lastRealPos);
-    },
+    map, onFix,
+    position: (pos) => (Object.assign(geoS, { simulating: true, centeredOnUser: true }), onPosition(pos)),
+    restore: () => ((geoS.simulating = false), geoS.lastRealPos && (Object.assign(geoS, { lastFixAt: 0, newestAt: 0, raw: null, taken: null }), onPosition(geoS.lastRealPos))),
   });
 }

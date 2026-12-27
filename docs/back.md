@@ -3,14 +3,17 @@
 Anything that opens over the map is a **layer**, and every layer has a **history entry of its own**. That covers the search, a planned trip, one of its journeys, a step of it, following it, the time picker, a place list and card, a category, the menu, a popup on the map, waiting for a tap on the map (a pin, Home), Settings and its pages, the intro demo, the 3D station view, and the add-ons' event page, scan and fares dialog. So:
 
 - **Back closes the top layer, one at a time.** At the bare map, Back leaves the app.
+- On phones, Back lowers the home sheet to the search field in one step, even from full height. Only the collapsed map is the root. The fixed desktop sidebar has no such step.
+- An expanded journey or place sheet steps down before leaving its content. During guidance this brings back the compact instruction. Back again ends guidance and shows the itinerary. The map view chooser closes before its menu.
+- An empty planner shares its entry with the first planned trip. Pending place and journey requests can be dismissed immediately. A response arriving later must leave the user's new screen alone.
 - **A close button (✕, "back to the list", Escape, a tap on the map) leaves the same history as Back would have.** The page goes back in the history itself, so you never meet an entry for something already closed.
 - **Forward opens again** what the entry had, where that can be done (see [below](#what-reopens)).
-- **A reload keeps your place.** You get the same Settings page, event page or place card, and the same trip planned again with the same journey open. If you had pressed Start, it is followed again.
+- **A reload keeps your place.** You get the same Settings page, event page or place card, and the same trip planned again with the same journey open. If you had pressed Start, it is followed again. The time picked, or "Leave now", stays too: a journey not among the first ones then (it has left, or was reached with "Later") is looked for at its own time and put into that list.
 - **The address says where you are**: `#settings`, `#settings/language`, `#settings/addons`, `#event/<id>`. While one journey is on show, the address is its shared link `#r=…` (the [shared-journey format](../src/shared-journey.ts), the same one Share sends). Copying the address therefore copies the journey.
 
 ## The mechanism
 
-- `src/layer-rule.ts` is the rule as pure functions, tested in `tools/test_layers.mts`.
+- `src/layers.ts` is the rule as pure functions, tested in `tools/test_page_ui.mts`.
 - `src/layers.ts` applies the rule to the page.
 
 The entry's `history.state.layers` holds the whole stack, bottom first: each layer's kind, id, what reopens it (`d`) and its part of the address (`h`). It also holds `pos`, which tells which way the browser went, and `floor`.
@@ -62,15 +65,16 @@ The old deep links work as before: `#settings`, `#event/<id>`, `#s=`/`#r=`/`#jou
 
 **Reopen on Forward and reload:**
 
+- the home sheet at its previous height
 - Settings and its pages
 - the event page (once the Events add-on is on)
 - the trip, planned again
 - the open or followed journey, found among the new journeys by its rides, the same way a shared link finds its journey
 - a place card in its list, on Forward (a reload brings back neither: the list's results are not kept)
 
-When the journey isn't offered any more, the trip's list opens with a note. A [saved journey](search-history.md#saved-journeys) opens the same way, as the trip with that journey open above its list. A trip planned from *Your location* waits up to 5 s for a fix.
+When the journey isn't offered any more, the trip's list opens with a note. A [saved journey](search-history.md#saved-journeys) opens the same way, as the trip with that journey open above its list. A trip planned from *Your location* waits up to 5 s for a fix, and starts from there; a followed journey is looked for at once from where it began, as you may be on its train by now.
 
-**Don't reopen** (Back closes them, Forward skips them): a step of a journey, the time picker, popups, a pin or Home waiting for a tap on the map, the menu, a category, the search, the intro demo, the 3D station view, scan and the fares dialog. These show moment-to-moment state, or only make sense with what is under them; a step comes back as the whole journey.
+**Don't reopen** (Back closes them, Forward skips them): a step of a journey, the time picker, popups, a pin or Home waiting for a tap on the map, the menu, a category, the search, the intro demo, the 3D station view, scan and the fares dialog, the "Already on board?" card. These show moment-to-moment state, or only make sense with what is under them; a step comes back as the whole journey. A reload drops what lies above such a layer too, so the card closes, and its search ends, when a journey opens or is followed (`endOnboard()` in `src/app/sheet-content.ts`).
 
 ## Android back preview
 
@@ -96,7 +100,7 @@ Chrome on Android calls the preview **BackForwardTransitions**: during the swipe
 
 ### Not adopted
 
-- **CloseWatcher or `<dialog>` for the sheets.** There would be no preview, and Safari only has it in beta. The fares add-on's modal `<dialog>` is the one exception. On Android, Back closes it through its close watcher and the page then takes its entry off, so it is still one Back, without a preview.
+- **A permanent close watcher for the sheets** would prevent the browser's preview. The initial home sheet uses a temporary `CloseWatcher` where supported because Chromium can skip the app's new history entries before the first interaction. It is removed when the sheet lowers or another layer opens. The fares add-on also uses a modal `<dialog>`.
 - **The Navigation API's `intercept()`.** It is in every engine as of 2026, but nothing in Chrome's preview code reads it, and `popstate` already carries `hasUAVisualTransition`.
 - **Our own swipe-to-close animation.** The system's preview is the one people know.
 
