@@ -74,7 +74,7 @@ final class BuildingPart: WorldPart {
         if let old = moved { feed.want(old, []); moved = nil }
         if source == nil {
             let sets = store.sets, fetch = feed.fetch
-            source = feed.add(BuildingSource(sets: sets, lost: { [weak self] in Task { @MainActor in await self?.lost(sets, fetch) } })) { [weak self] key, blob in
+            source = feed.add(BuildingSource(sets: sets, lost: { [weak self] in Task { @MainActor in await self?.lost(sets, fetch) } })) { [weak self, weak feed] key, blob in
                 guard let self, store.sets == sets else { return }
                 store.putAsync(
                     key, blob, gpu,
@@ -85,7 +85,7 @@ final class BuildingPart: WorldPart {
                     },
                     done: { [weak self] in
                         self?.isStale = true
-                        feed.arrived()
+                        feed?.arrived()
                     }
                 )
             }

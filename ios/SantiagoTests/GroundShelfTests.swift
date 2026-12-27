@@ -222,4 +222,24 @@ import Testing
         for _ in 0..<200 where gone != nil { try await Task.sleep(for: .milliseconds(10)) }
         #expect(gone == nil)
     }
+
+    /// So does the feed itself, and with it the graphics chip's memory: what each part does with a tile is kept by the feed, and must not keep that.
+    @Test(arguments: ["land", "houses", "trees"]) func aFeedThatIsGoneFreesItsMemory(_ which: String) async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "feed-gone-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let device = try #require(MTLCreateSystemDefaultDevice())
+        weak var gone: TileFeed?
+        weak var chip: WorldGPU?
+        do {
+            let gpu = try #require(WorldGPU(device)), feed = TileFeed(folder: folder, fetch: { _ in throw URLError(.notConnectedToInternet) }), world = WorldContext(gpu: gpu, feed: feed)
+            let part: any WorldPart = which == "land" ? LandPart(pictures: 24 << 20) : which == "houses" ? BuildingPart(sets: .built) : TreePart()
+            (gone, chip) = (feed, gpu)
+            try await part.build(gpu)
+            let camera = MapCamera(middle: Self.bern, zoom: 16, pitch: 55, bearing: 0, size: CGSize(width: 402, height: 874))
+            for n in 1...3 { _ = part.prepare(WorldFrame(camera, anchor: LocalFrame(Self.bern), shift: 540, rise: 1, time: Double(n)), world) }
+            feed.rest()
+        }
+        for _ in 0..<500 where gone != nil || chip != nil { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(gone == nil && chip == nil)
+    }
 }
