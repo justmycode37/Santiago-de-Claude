@@ -151,8 +151,8 @@ final class LandPart: WorldPart, WorldGround {
         tree.choose(frame, error: finest * world.quality.error / 2, isLight: world.quality.isLight, slots: store.slots, empty: store.empty, allowPredict: predicting, essential: essentialLand,
                     under: store.under, isOpen: { tunnels?.isOpen($0) ?? false })
         wishRects = nil
-        // (what was asked for in vain, or has no room now, nobody waits for)
-        isComing = !isFull && tree.wishes.contains { w in source.map { !feed.hasFailed(TileQueue.Job(source: $0, key: w.key)) } ?? true }
+        // (only in the frames that ask: in between the list names levels that are left out for good. What was asked for in vain nobody waits for)
+        if predicting { isComing = tree.wishes.contains { w in source.map { !feed.hasFailed(TileQueue.Job(source: $0, key: w.key)) } ?? true } }
         if due { around.choose(frame, slots: store.slots, empty: store.empty) }
         store.used(tree.visited, gpu.ring.frame)
         store.used(around.held.compactMap { store.slots[$0]?.place }, gpu.ring.frame)
