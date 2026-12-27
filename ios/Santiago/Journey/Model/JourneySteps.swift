@@ -301,6 +301,16 @@ nonisolated struct JourneyTimeline: Sendable {
         for k in rides[ride].apply(trip, leg: n) { shiftVias(ride: ride, from: k) }
         sync(ride)
     }
+    /// They are on `trip` in place of the vehicle planned for ride `n` (`JourneyRide.on`), asked for at `at`: the ride is that one's from here on, with its times
+    /// and platforms, and it is asked for in place of the other. False where it is none for this ride. `requay` and `applyLiveTimes` follow.
+    mutating func ride(_ n: Int, with trip: Kante_V1_Trip, at: Date) -> Bool {
+        guard rides.indices.contains(n), let new = rides[n].on(trip), case let was = rides[n].legs[0],
+              let k = journey.api.legs.firstIndex(where: { $0.rideLeg?.tripID == was.tripID && $0.rideLeg?.serviceDate == was.serviceDate && $0.rideLeg?.from.seq == was.from.seq }) else { return false }
+        rides[n] = new
+        journey.api.legs[k].ride = new.legs[0]
+        apply(trip, ride: n, leg: 0, at: at)
+        return true
+    }
     /// A stop has come in at place `k` of a ride: the vias found at a stop after it (`place`) are one further on.
     private mutating func shiftVias(ride: Int, from k: Int) {
         for i in steps.indices where steps[i].kind == .ride && steps[i].ride == ride {
