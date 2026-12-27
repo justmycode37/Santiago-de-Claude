@@ -12,7 +12,7 @@ import { PLATFORMS, startPlatforms } from './platforms.ts';
 import type { JourneyPlatformAt } from '../engine-journey.ts';
 import type { RideEnd, Station3DTrain } from '../train-formation.ts';
 import type { StationWalkPlan } from './routing.ts';
-import { Mode, ll, lls, type StopCall } from '../kante-api.ts';
+import { Mode, QuayPrecision, ll, lls, type StopCall } from '../kante-api.ts';
 
 const S3_NEAR_KM = 0.5, RIDE_MODE: Partial<Record<Mode, Station3DTrain['mode']>> = { [Mode.RAIL]: 'train', [Mode.TRAM]: 'tram', [Mode.BUS]: 'bus' };
 const s3Key = (stop: StopCall | null | undefined) => (Station3D && stop && Station3D.has(stopUic(stop))) || null;
@@ -20,7 +20,9 @@ const bearingOf = (a: LngLat | undefined, b: LngLat | undefined) => (a && b && (
 const occ = (n?: number) => (n === 1 || n === 2 || n === 3 ? n : null);
 const s3End = (stop: StopCall, at: JourneyPlatformAt | null | undefined, edge = at?.edge, raw = platformOf(stop),
   ref = raw !== '–' ? raw : edge?.ref || '', pos = at?.ll || (stop.quay?.pos ? ll(stop.quay.pos) : null)) =>
-  ({ ...(ref ? { stop: { uic: stopUic(stop), ref } } : {}), ...(pos ? { ll: pos } : {}), ...(edge?.level != null ? { level: edge.level } : {}) } as Station3DEndpoint);
+  ({ ...(ref ? { stop: { uic: stopUic(stop), ref } } : {}), ...(pos ? { ll: pos } : {}),
+    // (the ride's line on the map ends there, so the walk begins there. Where only the station's own position is known, it says nothing of where on the platform)
+    ...(ref && pos && stop.quay?.precision === QuayPrecision.EDGE ? { spot: true } : {}), ...(edge?.level != null ? { level: edge.level } : {}) } as Station3DEndpoint);
 function trainChain(ride: JourneyRideStep): JourneyRideStep[] {
   const steps = journey.steps, i = steps.indexOf(ride), out = [ride];
   const isTrain = (st: JourneyStep | undefined): st is JourneyRideStep => st?.type === 'ride' && st.s.legs[0]?.line?.mode === Mode.RAIL;
@@ -46,12 +48,14 @@ export function trainAtRide(ride: JourneyRideStep, role: 'board' | 'alight'): St
     delayS: bc.live && bc.dep != null && bc.aimedDep != null ? bc.dep - bc.aimedDep : null, toUic: alight.uic, toName: alight.name,
   };
 }
+/** The platform as a whole, wherever along it you stand: which coach is best is asked for that. */
+const anywhere = (end: Station3DEndpoint): Station3DEndpoint => (end.stop && end.spot ? { ...end, spot: false } : end);
 function s3Ride(ride: JourneyRideStep | null | undefined, role: 'board' | 'alight', inChain = false): Station3DTrain | null {
   const train = ride ? trainAtRide(ride, role) : null;
   if (!train || (train.mode === 'train' && !train.ref)) return null;
   const steps = journey.steps, i = steps.indexOf(ride!), before = i > 0 ? steps[i - 1] : null, after = i >= 0 && i + 1 < steps.length ? steps[i + 1] : null;
   for (const [e, stop, adj, side] of [[train.board, ride!.s.from, before, 'from'], [train.alight, ride!.s.to, after, 'to']] as const)
-    Object.assign(e, ((key, w) => ({ key, walk: w?.key === key ? w[side] : null }))(s3Key(stop), adj && adj.type !== 'ride' ? s3Core(adj, true) : null));
+    Object.assign(e, ((key, w) => ({ key, walk: w?.key === key ? anywhere(w[side]) : null }))(s3Key(stop), adj && adj.type !== 'ride' ? s3Core(adj, true) : null));
   if (role === 'board' && before?.type === 'change' && before.prevRide && !inChain) train.board.via = s3Ride(before.prevRide, 'alight', true);
   const chain = !inChain && train.mode === 'train' ? trainChain(ride!).map((r) => s3Ride(r, 'board', true)) : null;
   train.chain = chain && chain.length > 1 && chain.every(Boolean) ? (chain as Station3DTrain[]) : null;

@@ -185,6 +185,11 @@ they are changed only before you set off (the ⋯ button and "Via here" are not 
 of each GPS has you done with or at, from the first (`askViasDone()`), and plans on through the rest. A reload finds such a journey again from the stop passed last. While
 the vehicle stands at a stop, the way on starts at its next stop, not there.
 
+Changing several vias under way, as the iPhone app does (`TripViasSheet`), is not built. It needs a list of its own in the trip's sheet
+(the rows of `showVias()` belong to the search fields, which are hidden there) with add, move, stay and remove; only the vias still
+ahead in it, those behind leaving the trip once there is a new way; "Have you been to …?" for one you stand at, as with Replan; what is
+left of a stay already begun; and all vias back when there is no way on (`replanVia()` brings back one state, whatever it holds).
+
 Known limits: Replan → Yes while following a vehicle picked under "Already on board?" can end following; and removing
 a via with ✕ (or Yes) can extend another saved journey's stored arrival by the old stay.
 
@@ -242,7 +247,7 @@ matters, as one quiet line or one tag, and nothing is said when there is nothing
 | The engine sends | Where it is said |
 | --- | --- |
 | a ride leg's `cancelled` | the row: "Cancelled" in place of the countdown, the row faded; the ride: "Cancelled" at its top |
-| the time between two rides, less the walk | the row: the change chip turns "Tight · 1 change · 2 min" or "Missed · 1 change" (the flag first: a narrow row keeps it and drops the rest) (the same thresholds as the sheet's spare line: under 2 min, or under the *Extra change time*; under 0) |
+| the time between two rides, less the walk | the row: the change chip turns "Tight · 1 change · 2 min" or "Missed · 1 change" (the flag first: a narrow row keeps it and drops the rest) (the same thresholds as the sheet's spare line: under 2 min, or under the *Extra change time*; under 0, where it is worse than planned, see below) |
 | `alerts`, `severity` warning or severe | the row: the most serious one on a line of its own, truncated. Not one the row says otherwise (cancelled, tight, missed, a long walk), not one about the walk from the start or to the destination (the destination's door would be on every row), not the first ride's changed platform (the row's platform is marked) |
 | the same, not about a walk and not said in place | the sheet: a notice at the top |
 | an alert about a walk leg | that walk (or a ladder's planned change), as a quiet line (the step-free way not known at a place, a walking time that is a guess) |
@@ -255,6 +260,19 @@ matters, as one quiet line or one tag, and nothing is said when there is nothing
 | a leg that goes on as another line or headsign (`stayOnBoard`) | the ride, a line at a time: at the stop where it changes, a row headed "Stay on board" in large type ("at Zürich, Bahnhofplatz/HB" under it) with a down arrow on the rail, ringed in the new line's colour, which fades there into the new line's colour; under it that line's card ("[6] → Zürich, Zoo", no Follow of its own: the first card's follows the vehicle on) and its own folded stops ("5 stops · 7 min"). Where a ladder draws that stop, under the ride: "Stay on board, it goes on as [6] → Zürich, Zoo" |
 | a train with multiple destinations separated by a vertical bar that continues as one of them at the same station | The boarding instruction names the section and split station even with coach details closed. Live guidance names the section, and the stay-on-board row identifies the split. |
 | a stop call's `onRequest` | "On request" beside the stop in the ride's unfolded stops |
+
+**Tight or missed.** The engine offers a change by its own walk; ours (a station model's) may take some seconds longer. A change with too little time by ours is
+therefore "Tight connection" while it still fits the engine's, and missed as soon as one of these holds:
+
+1. The time between the two rides as they now run, less a via's stay, is at least a minute shorter than the engine's walk, or there is none at all. Some seconds of
+   delay are no reason; both as late is as planned, and so is a delay the change was offered with.
+2. One of the platforms is not the planned one (another sector of the same one is no change).
+3. The walk is one from where the traveller is, off its way, or they are late at a via, or by now on the way to it.
+4. The engine has no walk for it: our own counts.
+
+`isAsPlanned()` and `spareLevel()` in `src/app/journey-notes.ts`, with the third in `spareOf()`, decide it, as in the iPhone app, for all that ask: the row, the
+step, the sheet, Now, the other journeys offered, and the trip under way with its "Not enough time to change" and "Replan" (`tools/test_planned_change.mts`). The walk
+on from a via keeps its own rule: too late for its ride, it is missed.
 
 **Cancelled journeys** are listed, marked, rather than hidden: a traveller who knows the 08:12 is cancelled should
 see why it is not there to take. They are never the journey shown first (where every ride is cancelled, walking is, when the engine offers it),
@@ -272,11 +290,17 @@ its own whose walks through a station model are routed the same way in the backg
 for again has the same answer (`stationWalk()` keeps it for the trip), and a journey opened from its row starts
 with the row's times (`rowTimesInto()`). A station model's walk has no step counts, so a walk drawn by one shows none.
 
-**Where a station model's walk begins and ends.** At a platform, the web app takes the way between the two platforms' nearest
-points (`s3End()` in `src/app/station-walk.ts` names the platform only, and `resolve()` in `src/station-route.ts` takes all of
-it), so in long stations the walk is shorter than what one walks and lies away from where the rides' lines end: measured over 77
-changes, up to 286 m (Lucerne 5 to 6: 32 m drawn, 130 m from train to train; the engine says 122 m). The iPhone app passes the
-quay's own point along (`stop.at`, which the router has for coach doors) and so draws one line; `ios/docs/journeys.md`.
+**Where a station model's walk begins and ends.** Where the trains stand, as in the iPhone app: `s3End()` in
+`src/app/station-walk.ts` passes the quay's own point along (`spot`), which is the middle of its sectors where those are known,
+and `resolve()` in `src/station-route.ts` starts or ends the way there if the platform is within 9 m. Where the timetable has only
+the station's own position for a platform (`QuayPrecision.EDGE_AT_STATION`), that is no place on it: then the platform counts as
+a whole, and the way is the one between the two platforms' nearest points. Asked that way for all, as before, walks were too
+short. Measured over 498 planned changes of 28 December 2026 between 164 pairs of platforms: the walks are now longer by 25 s in the
+middle (at most 2:06 min) in Zürich HB, 85 s (3:15) in Bern and 103 s (4:51) in Basel SBB, and 7 s in the middle from the engine's own
+time instead of 43 s. Of the 57 changes the engine leaves less than two minutes to spare, 18 showed it before and 51 do now; one
+the engine makes with not a second to spare (Zürich HB 41/42 to 14) is 11 s short, which is said as tight, not missed (see "What a journey says"). Which coach is best
+is still asked for the platform as a whole, and the nearest door is looked for where the walk comes to the platform (`arrivalAt` in
+`src/station-view.ts`), not where the train's middle is.
 
 **How the list is kept up to date.** It is built again every 5 s and with each live update, but only the rows that
 came out differently are replaced (`updateItems()` in `src/app/sheet-content.ts`). They are compared with what each was
@@ -299,7 +323,8 @@ boarding points and the walks to them when the platform has changed. The trip's 
 map (`tracking.ts`), its `liveInfo` says how sure that is, and a cancelled trip offers "Replan". So does a ride that
 leaves out your stop (`skipped`), the one to get on or the one to get off: "S1 no longer stops at Thun"
 (`rideTrouble()` in `src/app/ride-trouble.ts`, for the header, the ride's card, the stop alarms, the notification and the
-spoken news alike). The stop to get on is of no matter once GPS has shown you on board, past its platform; without GPS the warning stays. A change the live
+spoken news alike). Both count by what was heard last, however long ago: without a signal a cancelled ride stays cancelled
+until a newer answer says otherwise, also one that was cancelled when it was planned. The stop to get on is of no matter once GPS has shown you on board, past its platform; without GPS the warning stays. A change the live
 times make impossible says "Not enough time to change" with "Replan", also when the next ride has already left
 while you are still on the one before. A walk you leave for another way to the same place is rerouted from where you
 are, and the times after it follow the new walk ([how](walking-routes.md#leaving-the-walks-way)); the rides are not
@@ -366,6 +391,13 @@ before its time went 6 m/s along the line for 8 s, not in one jump of GPS (`note
 position drifts as fast, so only fixes good to 30 m count, to 60 m when the phone measures 6 m/s too, and none while it
 measures under 3 m/s.
 A journey planned from on board has you on it from the start.
+
+Whoever gets off a long train further along the platform than its line ends is on the way too (`onArrivalPlatform()` in
+`src/app/arrival-platform.ts`): up to 200 m straight on from the line's end, beside it as far as a position may be off a walk
+(45 m with good GPS), for five minutes or until you have gone down your walk. The engine is asked for the way from where you
+stand; until it answers, or without an answer, the metres along the platform are added to the walk (`aside`). Where the next train
+leaves from the same platform (the walk stays on it, without stairs, and 50 m of it are left at most) you are at it already: "At …", and nothing is asked. Trains only. The
+platform's own length is not known: the known edges are single points.
 
 A change the next ride can no longer make says "left" only when its departure was measured, else "was due"
 (`src/app/live-line.ts`). Tested by `tools/test_walk_nav.mts` (15).
@@ -579,8 +611,10 @@ fingers lift; a twist already under way (10° once) still turns, even when it sw
 switches turning off altogether; the compass, the follow camera and the north button still turn it.
 
 **A buzz before your stop** (`src/announce.ts`): while you follow a trip (Start), the phone vibrates once a ride
-(180 ms, a pause, 180 ms) as the live line says "Next stop: … · get off", or "Get off at …" when that came first. It
-works from GPS and, without it, from the live timetable. A ride already seen before Start still buzzes once you press
+(180 ms, a pause, 180 ms) once your stop is the next one and less than five minutes away (`SOON_OFF_MS` in
+`src/app/live-line.ts`): on a train without a stop between it is the next one from the departure on, and the line says
+"Next stop: …" with its time until then. With GPS it is also less than five minutes away by the share still to go of the way from the stop before (`isClose()`): on
+an earlier bus than the planned one, or ahead of time, the planned arrival would come too late. It works from GPS and, without it, from the live timetable. A ride already seen before Start still buzzes once you press
 Start. Settings › Walking and accessibility › "Vibrate before your stop" (on by default). Chrome on Android and the
 Android app vibrate; Safari has no vibration, and nothing happens there. A page may only vibrate after a tap on it,
 which Start is.
