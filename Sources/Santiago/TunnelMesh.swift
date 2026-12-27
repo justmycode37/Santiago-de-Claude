@@ -147,9 +147,9 @@ nonisolated struct TunnelMesh {
         face(f, i, mouths)
         for w in f.wings { wing(f, i, file.wings[w], first) }
         for m in mouths {
-            // (as deep as the front's wall beside it)
-            let floor = m.line[0].z, beside = f.right * (m.half + 0.1), middle = f.right * m.middle
-            let low = [-beside, beside].flatMap { feet(i, middle, middle + $0, floor: SIMD2(floor, floor)) }.filter(\.isUsual).map { min($0.low.x, $0.low.y) }.min() ?? floor - Self.foot
+            // (as deep as the front's wall right beside it)
+            let floor = m.line[0].z, ends = [max(-f.left, m.middle - m.half - 3), min(f.rightEnd, m.middle + m.half + 3)]
+            let low = ends.flatMap { feet(i, f.right * m.middle, f.right * $0, floor: SIMD2(floor, floor)) }.filter(\.isUsual).map { min($0.low.x, $0.low.y) }.min() ?? floor - Self.foot
             tube(m, Array(file.tracks[m.hole.tracks]), foot: floor - low)
             if m.isFree { shell(m) }
         }

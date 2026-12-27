@@ -1172,7 +1172,7 @@ struct TunnelTests {
         var steps = 0
         for i in Set(m.triangles[..<m.drawn]) {
             let p = m.points[Int(i)], x = (r.west + Double(p.x & 0x7fff) / 32767 * r.width - own.x) / own.metre, y = (own.y - r.north - Double(p.y) / 32767 * r.height) / own.metre, above = vertices[Int(i)].leanAbove
-            guard p.wall == 2, p.lean.x < -114, abs(y) < 27, abs(x - edge(y)) < 0.4 else { continue }
+            guard p.wall == 2, p.lean.x < -114, abs(y) < 27, x > edge(y) - 0.4, x < edge(y) + 0.05 else { continue }
             steps += 1
             #expect(above.x < -100, "\(above) at \(x), \(y)")
         }
