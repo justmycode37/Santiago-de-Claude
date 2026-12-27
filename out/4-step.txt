@@ -2,3 +2,5 @@
 06:10:53 red on 7ddc06421? ✘ Test run with 2 tests in 2 suites failed after 40.849 seconds with 8 issues. ✔ Test run with 0 tests in 0 suites passed after 0.001 seconds. ✘ Test run with 2 tests in 2 suites failed after 40.849 seconds with 8 issues. 
 ✘ Test aStopIsThereWhereverTheMiddleOfItsSquareLies() recorded an issue at StationTests.swift:418:13: Expectation failed: (part.numbers.pieces → 0) > 0
 ✘ Test aStopIsThereWhereverTheMiddleOfItsSquareLies() recorded an issue at StationTests.swift:428:17: Expectation failed: (level.map { abs($0 - 434) < 1.5 } → nil) ?? false
+06:15:18 mine: 20 dyld                     0x00000001877154e4 start + 6992
+error: compile command failed due to signal 11 (use -v to see invocation)
