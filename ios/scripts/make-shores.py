@@ -30,7 +30,8 @@ ROUGH, FINE = 11, 17
 HOUSE, MORE = 60, 60
 # The part of a wall's land that may be wood; metres its face may be wide, also where it is lower than that; metres it is long at least, or where it goes on after a gap.
 WOODED, STEEP, LONG, SHORT, BESIDE = 0.5, 1, 15, 6, 8
-BUILT = 10
+# Metres of water before it, from which on a wall may stand in the green; otherwise at least that part of it has something built that near behind its edge, metres.
+BROOK, PART, BUILT = 12, 0.3, 8
 store = None
 
 
@@ -67,7 +68,7 @@ def shore(k):
     fs, extent = shore_lines.layer(d, "building")
     p = [q for kind, rings, _ in fs if kind == 3 for r in rings for q in r]
     houses = np.column_stack(metres(*shore_lines.lonlat(shore_lines.LEVEL, *k, extent, p))) if p else np.zeros((0, 2))
-    b, by = shore_lines.built(d, *k), water.buffer(BUILT + 5)
+    b, by = shore_lines.built(d, *k), water.buffer(BUILT + 2)
     prepare(by)
     return k, water, shore_lines.shores(water, *k), houses, shore_lines.woods(d, *k), b[contains_xy(by, b[:, 0], b[:, 1])]
 
@@ -108,7 +109,6 @@ def begin(folder, water, wood):
     swiss_mesh.fetch = store.land
     waters.update(water)
     woods.update(wood)
-    for areas in (waters, woods): prepare([a for a in areas.values() if a is not None])
 
 
 def inside(areas, q):
@@ -166,8 +166,7 @@ def walls(line):
     places = shore_walls.stations(line, 5.0)[0]
     near, by = (all_[sorted({i for k in tree.query_ball_point(places, 12) for i in k})] for all_, tree in (ends[0], mouths[0]))
     found, told = shore_walls.along(line, lambda q: swiss_mesh.heights(q, FINE, 1), wet, near, by)
-    for w in found:
-        w["wood"] = float(inside(woods, w["behind"]).mean())
+    for w in found: w["wood"] = float(inside(woods, w.pop("behind")).mean())
     # For the count: how high the water is painted up the land today, and how wide a dry strip lies before it.
     up, z = told["up"], shore_walls.ZERO
     ok = np.isfinite(told["level"]) & (np.abs(up[:, z:z + 12]).max(1) > 0)
@@ -178,13 +177,30 @@ def walls(line):
 
 
 def certain(found):
-    """The ones that are quays for certain, which was looked up on aerial pictures: banks of gravel and blocks are flatter, those of brooks are in a wood, and a short one is mostly something else,
-    unless it goes on where one of the others ends (steps, a ladder, a landing stage)."""
-    sound = [w for w in found if w["wood"] < WOODED and w["steep"] <= max(STEEP, np.median(w["value"][:, 1]))]
+    """The ones that are quays for certain, which was looked up on aerial pictures: banks of gravel and blocks are flatter, those of brooks are in a wood or have no road, railway, house or car park beside them, and a short one is
+    mostly something else, unless it goes on where one of the others ends (steps, a ladder, a landing stage)."""
+    sound = [w for w in found if w["wood"] < WOODED and w["steep"] <= max(STEEP, np.median(w["value"][:, 1])) and (w["over"] >= BROOK or w["built"] >= PART)]
     isLong = [w["isClosed"] or w["long"] >= max(LONG, 5 * np.median(w["value"][:, 1])) for w in sound]
     tree = cKDTree(np.array([w["at"][i] for w, ok in zip(sound, isLong) if ok for i in (0, -1)]).reshape(-1, 2))
     beside = lambda w: w["long"] >= SHORT and tree.query(w["at"][[0, -1]])[0].min() < BESIDE
     return [w for w, ok in zip(sound, isLong) if ok or beside(w)]
+
+
+def packed(out):
+    """The walls as the file has them, how many it cannot have, and the file."""
+    whole, left = [], collections.Counter()
+    for w in out:
+        lon, lat = degrees(*w["at"].T)
+        v = w["value"]
+        p = np.column_stack([np.rint(lon * shore_file.UNIT), np.rint(lat * shore_file.UNIT), np.rint(v[:, 0] * shore_file.UP), np.rint(v[:, 1] * shore_file.UP), np.ceil(v[:, 2] * shore_file.LAND - 0.2), np.floor(v[:, 3] * shore_file.WATER + 0.2)]).astype(np.int64)
+        p = p[np.concatenate([[True], np.abs(np.diff(p[:, :2], axis=0)).sum(1) > 0])]
+        bad = shore_file.refused([(w["isClosed"], p)])
+        if bad: left[bad[0][0]] += 1; continue
+        whole.append((w["isClosed"], p))
+    data = shore_file.pack(whole)
+    back = shore_file.read(data)
+    if len(back) != len(whole) or any(a[0] != b[0] or not np.array_equal(a[1], b[1]) for a, b in zip(back, whole)): raise SystemExit("reads otherwise than written")
+    return whole, left, data
 
 
 def land_tiles(line):
@@ -244,28 +260,14 @@ def main():
             out += found
             count += n
     say(f"{count[0] / 1000:.0f} km near houses, {count[1] / 1000:.0f} known; water painted more than 0.3 m up {count[2] / 1000:.0f} km, more than 0.8 m {count[3] / 1000:.0f}; a dry strip over 0.5 m {count[4] / 1000:.0f}")
-    for w in out: w["built"] = by.query(w["edge"], distance_upper_bound=20)[0]
-    say("measured")
+    for w in out: w["built"] = float((by.query(w.pop("edge"), distance_upper_bound=BUILT)[0] < BUILT).mean())
     if o.list:
-        import pickle
-        pathlib.Path(o.list).with_name("found.pickle").write_bytes(pickle.dumps(out))
         near = lambda w: float(np.median(tree.query(w["at"])[0]))
-        rows = [(*np.ravel(degrees(*w["at"][len(w["at"]) // 2])), w["long"], np.median(w["value"][:, 1]), w["steep"], w["wood"], near(w), len(w["at"]), w["over"], 0, *[(w["built"] < m).mean() for m in (4, 6, 8, 10, 13)]) for w in out]
-        pathlib.Path(o.list).write_text("lon lat long high steep wood house points over green b4 b6 b8 b10 b13\n" + "".join(" ".join(f"{v:.5f}" for v in r) + "\n" for r in rows))
+        rows = [(*np.ravel(degrees(*w["at"][len(w["at"]) // 2])), w["long"], np.median(w["value"][:, 1]), w["steep"], w["wood"], near(w), len(w["at"]), w["over"], w["built"]) for w in out]
+        pathlib.Path(o.list).write_text("lon lat long high steep wood house points over built\n" + "".join(" ".join(f"{v:.5f}" for v in r) + "\n" for r in rows))
     every, out = len(out), certain(out)
     say(f"{every} walls, {len(out)} of them certain")
-    whole, left = [], collections.Counter()
-    for w in out:
-        lon, lat = degrees(*w["at"].T)
-        v = w["value"]
-        p = np.column_stack([np.rint(lon * shore_file.UNIT), np.rint(lat * shore_file.UNIT), np.rint(v[:, 0] * shore_file.UP), np.rint(v[:, 1] * shore_file.UP), np.ceil(v[:, 2] * shore_file.LAND - 0.2), np.floor(v[:, 3] * shore_file.WATER + 0.2)]).astype(np.int64)
-        p = p[np.concatenate([[True], np.abs(np.diff(p[:, :2], axis=0)).sum(1) > 0])]
-        bad = shore_file.refused([(w["isClosed"], p)])
-        if bad: left[bad[0][0]] += 1; continue
-        whole.append((w["isClosed"], p))
-    data = shore_file.pack(whole)
-    back = shore_file.read(data)
-    if len(back) != len(whole) or any(a[0] != b[0] or not np.array_equal(a[1], b[1]) for a, b in zip(back, whole)): raise SystemExit("reads otherwise than written")
+    whole, left, data = packed(out)
     pathlib.Path(o.out).write_bytes(data)
     high = np.concatenate([w[1][:, 3] for w in whole]) / shore_file.UP
     say(f"{len(whole)} walls, {sum(w['long'] for w in out) / 1000:.0f} km, {sum(len(w[1]) for w in whole)} points, {len(data) / 1000:.0f} KB; height p10/50/90/max {np.percentile(high, [10, 50, 90, 100]).round(1)}; left out {dict(left)}")
