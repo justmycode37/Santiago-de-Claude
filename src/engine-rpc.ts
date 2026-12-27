@@ -19,8 +19,8 @@ export type EngineSaid =
   | { type: 'answer'; id: number; done?: Uint8Array; code?: string; message?: string; live: boolean; ms: number };
 export interface WorkerLike { postMessage(m: EngineAsk): void; onmessage: ((e: { data: EngineSaid }) => void) | null; onerror: ((e: never) => void) | null }
 
-export const engineRpc = (baseUrl: string, fetch: typeof globalThis.fetch, worker?: (() => WorkerLike | null) | null, wasm = '', onAlone = () => {}): EngineRpc => {
-  const server = createGrpcWebTransport({ baseUrl, useBinaryFormat: true, fetch }), both = worker ? withLocal(server, baseUrl, worker, wasm, onAlone) : null;
+export const engineRpc = (baseUrl: string, fetch: typeof globalThis.fetch, worker?: (() => WorkerLike | null) | null, wasm = '', onAlone = () => {}, onReady = () => {}): EngineRpc => {
+  const server = createGrpcWebTransport({ baseUrl, useBinaryFormat: true, fetch }), both = worker ? withLocal(server, baseUrl, worker, wasm, onAlone, onReady) : null;
   return {
     client: createClient(Engine, both?.transport ?? server), local: both,
     errorOf: (e) => {
@@ -43,7 +43,7 @@ const gone = (e: unknown) => [Code.Unavailable, Code.Unknown, Code.DeadlineExcee
 const DOWN_MS = 30e3, TOO_SLOW = 2;
 
 /** Questions the browser can answer itself (engine-worker.ts) are answered there; whenever it cannot, by the server, and the other way round. */
-function withLocal(server: Transport, base: string, open: () => WorkerLike | null, wasm: string, onAlone: () => void): LocalSide & { transport: Transport } {
+function withLocal(server: Transport, base: string, open: () => WorkerLike | null, wasm: string, onAlone: () => void, onReady: () => void): LocalSide & { transport: Transport } {
   let worker: WorkerLike | null = null, started = false, ready = false, alone = false, downAt = -Infinity, slow = 0, ids = 0, meta: Uint8Array | undefined;
   const waiting = new Map<number, (a: EngineSaid & { type: 'answer' }) => void>();
   const none = (id: number) => ({ type: 'answer', id, live: false, ms: 0 }) as const;
@@ -61,7 +61,10 @@ function withLocal(server: Transport, base: string, open: () => WorkerLike | nul
     worker.onmessage = ({ data: m }) => {
       if (m.type === 'answer') waiting.get(m.id)?.(m);
       else if (m.type === 'off') (over(), console.info('Engine in the browser: not used;', m.why));
-      else [ready, meta] = [true, meta ?? m.meta];
+      else {
+        [ready, meta] = [true, meta ?? m.meta];
+        onReady();
+      }
     };
     tell({ type: 'start', server: base, wasm });
   };
@@ -106,7 +109,8 @@ function withLocal(server: Transport, base: string, open: () => WorkerLike | nul
         return a;
       } catch (e) {
         if (signal?.aborted || !ready || !(late.signal.aborted || gone(e))) throw e;
-        downAt = performance.now();
+        // (formations are fetched elsewhere by the server: that they are not to be had says nothing of itself)
+        if (thereMs) downAt = performance.now();
         const a = here ? await local(true, 60e3) : null;
         if (a) return a;
         if (method.name === 'GetMeta' && meta) return answer(toBinary(MetaSchema, without(meta)));

@@ -77,7 +77,7 @@ function client(now = true): Promise<EngineRpc> {
   if (now) want();
   return rpcP ??= wanted.then(() => load(import.meta.url, () => import('./engine-rpc.ts'))).then(
     (m) => {
-      const open = localWorker(), rpc = m.engineRpc(BASE || 'http://localhost', send, open, open ? onPage(__KANTE_WASM__!) : '', () => aloneListeners.forEach((f) => f()));
+      const open = localWorker(), rpc = m.engineRpc(BASE || 'http://localhost', send, open, open ? onPage(__KANTE_WASM__!) : '', () => aloneListeners.forEach((f) => f()), () => void (meta || ready()));
       // Not before the page has what it starts with
       if ((local = rpc.local)) setTimeout(() => local!.start(), LOCAL_AFTER_MS);
       return rpc;

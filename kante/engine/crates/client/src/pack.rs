@@ -56,7 +56,7 @@ pub fn pack(app: &kante_answer::App, links: &LinkData, index: Option<&kante_sear
         eprintln!("{name:>10}: {n:>6} files, {:>7.1} MB", bytes as f64 / 1e6);
     }
     let release = format!("{release:016x}");
-    std::fs::write(out.join("release.json"), format!("{{\"format\":{},\"release\":\"{release}\",\"trips\":\"{trips:016x}\",\"feed\":\"{}\",\"from\":\"{}\",\"to\":\"{}\"}}\n",
+    std::fs::write(out.join("release.json"), format!("{{\"format\":{},\"release\":\"{release}\",\"trips\":\"{trips:016x}\",\"feed\":{:?},\"from\":\"{}\",\"to\":\"{}\"}}\n",
         crate::FORMAT, tt.feed_version, time::fmt_date(tt.start_date), time::fmt_date(tt.end_date())))?;
     eprintln!("release {release}, {:.1} MB", total.load(Relaxed) as f64 / 1e6);
     Ok(())

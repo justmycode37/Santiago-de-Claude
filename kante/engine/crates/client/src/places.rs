@@ -52,7 +52,7 @@ impl Places for Local {
             }
             let parts = keys.iter().map(|k| Ok((*k, file::read_one(&t.parts[k], t.release)?))).collect::<anyhow::Result<Vec<_>>>();
             t.now = parts.and_then(|parts| t.catalog.assemble(parts)).ok().map(|ix| (keys, ix));
-            if t.now.is_none() { self.ground.want("server".into()); }
+            if t.now.is_none() { self.ground.want(kante_search::near::ELSEWHERE.into()); }
         }
         t.now.as_ref().map(|n| n.1.search(q, near, within, limit)).unwrap_or_default()
     }

@@ -5,13 +5,16 @@ import type { EngineAsk, EngineSaid } from './engine-rpc.ts';
 import { openEngine, type LocalEngine, type Program } from './local-engine.ts';
 
 interface Release { format: number; release: string; trips: string; feed: string }
+/** A release's files and what is kept of them; a question keeps to those it began with. */
+interface Shelf { base: string; kept: Cache | null }
+interface Open { release: string; engine: LocalEngine }
 
 const KEPT = 'santiago-engine-', LAST = 'santiago-engine', LIVE_MS = 25e3, NO_LIVE_MS = 15e3, LIVE_WAIT_MS = 4000, FILE_WAIT_MS = 20e3, CHECK_MS = 30 * 60e3;
 const MAX_FILES = 4000, SPARE_FILES = 500;
 const say = (m: EngineSaid, transfer: Transferable[] = []) => (self as unknown as Worker).postMessage(m, transfer);
 const asked = new Map<number, AbortController>();
-let server = '', wasm = '', loaded: Promise<Program> | undefined, engine: LocalEngine | null = null, release: Release | null = null;
-let live: { at: number; etag: string; ok: boolean } = { at: 0, etag: '', ok: false }, checkedAt = 0, opening: Promise<void> | null = null, refreshing: Promise<boolean> | null = null, files: Cache | null = null;
+let server = '', wasm = '', loaded: Promise<Program> | undefined, now: Open | null = null;
+let live: { at: number; etag: string; ok: boolean } = { at: 0, etag: '', ok: false }, checkedAt = 0, opening: Promise<void> | null = null, refreshing: Promise<boolean> | null = null;
 
 async function get(url: string, ms: number, init: RequestInit = {}, signal?: AbortSignal): Promise<Response> {
   // (AbortSignal.any() is newer than some of the browsers)
@@ -19,7 +22,7 @@ async function get(url: string, ms: number, init: RequestInit = {}, signal?: Abo
   if (signal?.aborted) end();
   signal?.addEventListener('abort', end, { once: true });
   try {
-    const r = await fetch(url, { credentials: 'omit', ...init, signal: stop.signal }), body = r.body && r.status === 200 ? await r.arrayBuffer() : null;
+    const r = await fetch(url, { credentials: 'omit', redirect: 'error', ...init, signal: stop.signal }), body = r.body && r.status === 200 ? await r.arrayBuffer() : null;
     return new Response(body, { status: r.status, headers: r.headers });
   } finally {
     clearTimeout(timer);
@@ -31,14 +34,13 @@ const last = () => caches.open(LAST).catch(() => null);
 const noted = async (what: string) => (await last())?.match(`/${what}`).catch(() => undefined);
 const note = async (what: string, body: BodyInit) => void (await last())?.put(`/${what}`, new Response(body)).catch(() => {});
 
-const urlOf = (name: string) => `${server}/client/${release!.release}/${name}.bin`;
 /** Files that could not be read: no copy of them is good, the browser's own included. */
 const bad = new Set<string>(), keeping = new Map<string, Promise<unknown>>();
-async function broken(name: string): Promise<void> {
-  const url = urlOf(name), of = files;
+async function broken({ base, kept }: Shelf, name: string): Promise<void> {
+  const url = `${base}/${name}.bin`;
   bad.add(url);
   await keeping.get(url);
-  await of?.delete(url).catch(() => {});
+  await kept?.delete(url).catch(() => {});
 }
 /** After a crash the program's memory is not to be relied on: this worker has done. */
 function crashed(e: unknown): boolean {
@@ -47,15 +49,15 @@ function crashed(e: unknown): boolean {
   self.close();
   return true;
 }
-async function file(name: string, signal?: AbortSignal): Promise<Uint8Array> {
-  const url = urlOf(name), kept = await files?.match(url).catch(() => undefined);
-  if (kept) return bytes(kept);
+async function file({ base, kept }: Shelf, name: string, signal?: AbortSignal): Promise<Uint8Array> {
+  const url = `${base}/${name}.bin`, had = await kept?.match(url).catch(() => undefined);
+  if (had) return bytes(had);
   const r = await get(url, FILE_WAIT_MS, bad.has(url) ? { cache: 'reload' } : {}, signal);
   if (!r.ok) throw new Error(`${name}: ${r.status}`);
   const data = await bytes(r);
   bad.delete(url);
   // (a full disk only means that it is loaded again)
-  const stored = files?.put(url, new Response(data.slice())).catch(() => {}).finally(() => keeping.delete(url));
+  const stored = kept?.put(url, new Response(data.slice())).catch(() => {}).finally(() => keeping.delete(url));
   if (stored) keeping.set(url, stored);
   return data;
 }
@@ -76,16 +78,19 @@ function freshLive(): Promise<boolean> {
   return refreshing ??= refresh().finally(() => { refreshing = null; });
 }
 async function refresh(): Promise<boolean> {
+  const { engine } = now!;
   try {
     const r = await get(`${server}/live/now`, LIVE_WAIT_MS, { cache: 'no-store', headers: live.ok && live.etag ? { 'if-none-match': live.etag } : {} });
     if (r.status !== 304) {
       if (!r.ok) throw new Error(`live: ${r.status}`);
-      await engine!.setLive(await bytes(r), Date.parse(r.headers.get('date') ?? '') / 1000 || undefined);
+      const data = await bytes(r);
+      if (now?.engine !== engine) return false; // (another release meanwhile)
+      await engine.setLive(data, Date.parse(r.headers.get('date') ?? '') / 1000 || undefined);
     }
     live = { at: Date.now(), etag: r.headers.get('etag') ?? live.etag, ok: true };
   } catch (e) {
-    if (crashed(e)) return false;
-    if (live.ok) await engine!.setLive(null);
+    if (crashed(e) || now?.engine !== engine) return false;
+    if (live.ok) await engine.setLive(null);
     live = { at: Date.now(), etag: '', ok: false };
     // Perhaps the server has another timetable by now.
     if (Date.now() - checkedAt > 60e3) reopen();
@@ -108,22 +113,26 @@ async function start(): Promise<void> {
   try {
     const Kante = await (loaded ??= program.default({ module_or_path: wasm }).then(() => program.Kante as Program)), next = await newest();
     if (!next || next.format !== Kante.format()) return void say({ type: 'off', why: next ? 'files for another version' : 'no files' });
-    if (engine && next.release === release?.release) return;
-    if (engine) await engine.close();
-    [engine, release, live] = [null, next, { at: 0, etag: '', ok: false }];
-    files = await caches.open(KEPT + next.release).catch(() => null);
-    const base = await file('base');
-    try { engine = openEngine(Kante, base, { file, live: liveFile, broken: (name) => void broken(name) }); } catch (e) { throw (void broken('base'), e); }
+    if (next.release === now?.release) return;
+    if (!/^[0-9a-f]{16}$/.test(next.release)) throw new Error('no such release');
+    // The old one answers until the new timetable is here.
+    const kept = await caches.open(KEPT + next.release).catch(() => null), shelf = { base: `${server}/client/${next.release}`, kept }, base = await file(shelf, 'base'), old = now;
+    [now, live] = [null, { at: 0, etag: '', ok: false }];
+    await old?.engine.close();
+    let engine: LocalEngine;
+    try { engine = openEngine(Kante, base, { file: (name, signal) => file(shelf, name, signal), live: liveFile, broken: (name) => void broken(shelf, name) }); } catch (e) { throw (void broken(shelf, 'base'), e); }
+    now = { release: next.release, engine };
     await note('release', JSON.stringify(next));
     for (const k of await caches.keys().catch(() => [])) if (k.startsWith(KEPT) && k !== KEPT + next.release) await caches.delete(k);
     // Of the oldest pieces some go once there are very many (the timetable, asked for first, stays).
-    const all = await files?.keys().catch(() => []) ?? [];
-    if (all.length > MAX_FILES) for (const k of all.filter((r) => /\/(ground|near|search)\//.test(r.url)).slice(0, all.length - MAX_FILES + SPARE_FILES)) await files!.delete(k);
+    const all = await kept?.keys().catch(() => []) ?? [];
+    if (all.length > MAX_FILES) for (const k of all.filter((r) => /\/(ground|near|search)\//.test(r.url)).slice(0, all.length - MAX_FILES + SPARE_FILES)) await kept!.delete(k);
     const meta = await noted('meta');
     say({ type: 'ready', feed: engine.feed, meta: meta && await bytes(meta) });
   } catch (e) {
     if (crashed(e)) return;
-    loaded = engine ? loaded : undefined;
+    if (now) return; // (the old one goes on; the next check tries again)
+    loaded = undefined;
     say({ type: 'off', why: String(e) });
   }
 }
@@ -134,8 +143,8 @@ async function answer({ id, method, request, alone }: EngineAsk & { type: 'ask' 
     say({ type: 'answer', id, live: live.ok, ms: performance.now() - t0, ...m }, m.done ? [m.done.buffer as ArrayBuffer] : []);
   try {
     if (Date.now() - checkedAt > CHECK_MS) reopen();
-    if (!engine || (!(await freshLive()) && !alone)) return tell({});
-    const a = await engine.ask(method, request, stop.signal);
+    if (!now || (!(await freshLive()) && !alone) || !now) return tell({});
+    const a = await now.engine.ask(method, request, stop.signal);
     tell('elsewhere' in a ? {} : 'done' in a ? { done: a.done } : { code: a.code, message: a.message });
   } catch (e) {
     if (!crashed(e)) tell({});

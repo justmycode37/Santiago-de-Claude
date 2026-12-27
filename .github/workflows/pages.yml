@@ -45,7 +45,7 @@ jobs:
         id: program
         with:
           path: kante/client/program
-          key: engine-program-${{ hashFiles('kante/engine/**/*.rs', 'kante/engine/**/Cargo.toml', 'kante/engine/Cargo.lock', 'kante/proto/**', 'kante/client/build.sh') }}
+          key: engine-program-${{ hashFiles('kante/engine/**/*.rs', 'kante/engine/crates/**/*.json', 'kante/engine/**/Cargo.toml', 'kante/engine/Cargo.lock', 'kante/proto/**', 'kante/client/build.sh') }}
       - name: Build the engine for the browser
         if: vars.BROWSER_ENGINE == '1' && steps.program.outputs.cache-hit != 'true'
         continue-on-error: true

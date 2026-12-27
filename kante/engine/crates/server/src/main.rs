@@ -165,6 +165,8 @@ impl tower_http::compression::Predicate for Compressible {
     fn should_compress<B: axum::body::HttpBody>(&self, res: &axum::http::Response<B>) -> bool {
         let header = |name: &str| res.headers().get(name).and_then(|v| v.to_str().ok()).unwrap_or("");
         if header("content-type").starts_with("application/grpc-web") { return header("x-accel-buffering") != "no"; }
+        // (the browser's files are gzip already)
+        if header("content-type") == overlay::PACKED { return false; }
         tower_http::compression::predicate::DefaultPredicate::new().should_compress(res)
     }
 }

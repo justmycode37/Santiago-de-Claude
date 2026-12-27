@@ -2,7 +2,8 @@
 
 The server's own answering code (`kante-answer`), compiled to WebAssembly, answers in a worker of the web app. It loads
 the country's timetable once and only those squares of the map that a question needs, and takes the delays from the
-server. Its answers are the server's (`two.mjs` compares them field by field), but for `Search`, whose last hits can differ.
+server. Its answers are the server's (`two.mjs` compares them field by field), but for
+`Search`, which finds a little less by name (short or misspelt words) and nothing by kind; it is the server's while there is one.
 
 **Off by default.** `?engine=browser` switches it on for a visit, `kanteInBrowser: true` in `config.js` for everybody
 (but not on devices with under 4 GB of memory, slow connections or with data saving). It needs both of:

@@ -1,7 +1,7 @@
 //! The engine in a browser: the server's own answering code (`kante-answer`) over the timetable of the whole country
 //! and those parts of the map that a question needs.
 use anyhow::{bail, ensure, Context, Result};
-use kante_answer::{answers, file, overlay::Overlay, pb, App, Status};
+use kante_answer::{answers, file, overlay::Overlay, pb, App, Finite, Status};
 use kante_core::{ground::Cell, Ground};
 use kante_raptor::Router;
 use prost::Message;
@@ -138,6 +138,7 @@ impl Engine {
             self.occupancy = o.occupancy.map(|o| o.2);
             *self.app.occupancy.write() = Arc::new(kante_answer::occupancy::Forecast { days: o.occupancy.map(|o| (o.0, o.1)), have: o.occupancy.map(|_| Default::default()), ..Default::default() });
         }
+        if data.is_some() && o.profiles.is_none() { (*self.app.profiles.write(), self.profiles.1) = (Default::default(), None); }
         self.profiles.0 = o.profiles;
         o.apply(&self.app);
         Ok(())
@@ -186,7 +187,7 @@ fn note(what: &str) { web_log(&format!("{what}: {:.0} MB, {}", mem::used() / 1e6
 fn note(_: &str) {}
 
 fn answer(app: &App, method: &str, request: &[u8]) -> Result<Result<Vec<u8>, Status>> {
-    fn to<M: Message + Default>(request: &[u8]) -> Result<M> { Ok(M::decode(request)?) }
+    fn to<M: Message + Default + Finite>(request: &[u8]) -> Result<M> { let mut m = M::decode(request)?; m.finite(); Ok(m) }
     fn bytes<M: Message>(r: Result<M, Status>) -> Result<Result<Vec<u8>, Status>> { Ok(r.map(|m| m.encode_to_vec())) }
     match method {
         "Plan" => bytes(answers::Plan::asked(app, to(request)?).and_then(|p| {
@@ -199,7 +200,12 @@ fn answer(app: &App, method: &str, request: &[u8]) -> Result<Result<Vec<u8>, Sta
         "Departures" => bytes(answers::departures(app, to(request)?).map(|f| f(app))),
         "GetTrip" => bytes(answers::get_trip(app, to(request)?)),
         "Reverse" => bytes(answers::reverse(app, to::<pb::ReverseRequest>(request)?)),
-        "Search" => bytes(answers::search(app, to(request)?)),
+        "Search" => {
+            let asked: pb::SearchRequest = to(request)?;
+            // Places of a kind are only in the server's index.
+            if let (false, Some(ground)) = (asked.tags.is_empty(), &app.ground) { ground.want(kante_search::near::ELSEWHERE.into()); }
+            bytes(answers::search(app, asked))
+        }
         _ => bail!("{method} is not answered here"),
     }
 }

@@ -13,6 +13,9 @@ use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, OnceLock};
 use tokio::sync::Semaphore;
 
+/// What all of them are but `release.json`; the browser unpacks them itself.
+pub const PACKED: &str = "application/gzip";
+
 type Made = Option<(String, Bytes)>;
 struct Files { app: Arc<App>, trips: OnceLock<u64>, now: Mutex<Made>, profiles: Mutex<Made>, days: Mutex<HashMap<i32, (String, Bytes)>> }
 
@@ -66,7 +69,7 @@ async fn answer(headers: HeaderMap, make: impl FnOnce() -> anyhow::Result<Option
         }
     };
     let tag = format!("\"{tag}\"");
-    let head = [(header::ETAG, tag.clone()), (header::CACHE_CONTROL, "no-cache".to_string()), (header::CONTENT_TYPE, "application/octet-stream".into())];
+    let head = [(header::ETAG, tag.clone()), (header::CACHE_CONTROL, "no-cache".to_string()), (header::CONTENT_TYPE, PACKED.into())];
     if headers.get(header::IF_NONE_MATCH).is_some_and(|v| v.as_bytes() == tag.as_bytes()) { return (StatusCode::NOT_MODIFIED, head).into_response(); }
     (head, body).into_response()
 }
@@ -92,6 +95,7 @@ fn files(dir: &std::path::Path) -> Router {
         let now = req.uri().path().ends_with(".json");
         let mut res = next.run(req).await;
         let how = if now || !res.status().is_success() { "no-cache" } else { "public, max-age=31536000, immutable" };
+        if !now { res.headers_mut().insert(header::CONTENT_TYPE, axum::http::HeaderValue::from_static(PACKED)); }
         res.headers_mut().insert(header::CACHE_CONTROL, axum::http::HeaderValue::from_static(how));
         res
     }
