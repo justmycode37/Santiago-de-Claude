@@ -2,7 +2,7 @@
 
 The server's own answering code (`kante-answer`), compiled to WebAssembly, answers in a worker of the web app. It loads
 the country's timetable once and only those squares of the map that a question needs, and takes the delays from the
-server. Its answers are the server's, byte for byte in what they say: `two.mjs` compares them.
+server. Its answers are the server's (`two.mjs` compares them field by field), but for `Search`, whose last hits can differ.
 
 **Off by default.** `?engine=browser` switches it on for a visit, `kanteInBrowser: true` in `config.js` for everybody
 (but not on devices with under 4 GB of memory, slow connections or with data saving). It needs both of:
@@ -44,8 +44,9 @@ the next (`raptor/src/memo.rs`).
 The files are kept in Cache Storage (`docs/storage.md`) until the next release. A change to what is in them needs
 `FORMAT` in `client/src/lib.rs` to go up by one: a program that finds files of another format does not start.
 
-Measured on a desktop: 0.4 to 0.9 s of computing for a journey (2 to 4 s through another place) in four to six rounds of loading, against 0.1 to
-0.2 s on the server; 165 MB of memory at the start, up to 430 MB after journeys across the country.
+Measured on a desktop: 0.4 to 0.9 s of computing for a journey (2 to 4 s through another place) in four to six rounds of
+loading, against 0.1 to 0.2 s on the server; 165 MB of memory at the start, up to 550 MB after dozens of
+journeys across the country.
 
 ## Building and testing
 
