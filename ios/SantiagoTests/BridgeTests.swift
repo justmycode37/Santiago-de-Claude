@@ -1887,6 +1887,16 @@ struct BridgeTests {
         if min(left, right) > 5 { for y in stride(from: 8.5, to: 11, by: 0.25) { for side in [-1.0, 1] { #expect(tops(-2.9, y * side).count == 1, "the line is covered at \(y * side)") } } }
     }
 
+    /// Behind its end a wide pavement fades from its outer edge on, within 3 m, and the road beside it goes on: the ground's picture has no pavement there. One held by a wall over fallen land stays.
+    @Test func aPavementEndsSoonerThanItsRoad() throws {
+        var p = Piece(way: 3, width: 6, line: [SIMD3(-60, 0, 540), SIMD3(60, 0, 540)])
+        p.margins = SIMD2(6, 0.4)
+        let laid = Self.layer(try Self.mesh(try Self.index([p]), Self.valley), .laid).filter { $0.v.tone == 3 + BridgeMesh.laid && $0.p.x > 62.9 && $0.p.x < 63.1 }
+        // (the pavement is on the north side, to 9 m; the rim on the other to 3.4 m)
+        #expect(laid.contains { $0.p.y > 8.8 } && laid.filter { $0.p.y > 8.8 }.allSatisfy { $0.v.high == 0 }, "it is still there at its outer edge")
+        #expect(laid.filter { $0.p.y < 3.4 }.allSatisfy { $0.v.high > 95 } && laid.contains { $0.p.y < -3.3 }, "the road ends with it")
+    }
+
     /// Nobody falls off a deck onto another one's slab that lies beside it: no parapet stands between the two, also where the road on that one is further away.
     @Test func noParapetStandsAtAnothersSlab() throws {
         let slab = [SIMD3(0.0, 0, 540), SIMD3(60, 0, 540)], other = Self.road([SIMD3(-60, 9, 540), SIMD3(60, 9, 540)], 0, 5, id: 2)
