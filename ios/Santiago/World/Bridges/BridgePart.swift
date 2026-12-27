@@ -231,7 +231,7 @@ final class BridgePart: WorldPart, WorldDecks {
     }
     @concurrent private nonisolated static func mesh(_ index: BridgeIndex, _ key: TileKey, isLong: Bool, _ swaps: Set<UInt32>, isWhole: Bool, _ sheets: [LandSheet], arcs: Int?) async -> BridgeMesh {
         let land = BridgeLand(sheets)
-        return BridgeMesh(index, key, isLong: isLong, swaps: swaps, ends: LandmarkPart.ends, isWhole: isWhole, arcs: arcs, tunnels: TunnelIndex.app, rough: land.off, land: land.reader())
+        return BridgeMesh(index, key, isLong: isLong, swaps: swaps, ends: LandmarkPart.ends, isWhole: isWhole, arcs: arcs, tunnels: TunnelIndex.app, rough: land.off, mouths: isLong ? [] : BridgeMouths.app[key], land: land.reader())
     }
 
     /// - Returns: false when there is no room: then what was there stays

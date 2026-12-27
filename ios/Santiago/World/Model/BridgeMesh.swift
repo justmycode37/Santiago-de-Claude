@@ -13,7 +13,7 @@ nonisolated struct BridgeMesh {
         var x: Int16, y: Int16, z: Int16
         /// Centimetres to the right of the middle of what runs there (where a road gets wider: of its two sides), and from there to its edge. Of a rope: how thick it is to this side of its middle.
         var beside: Int16
-        /// Which way it looks; of a rope: which way it runs. What lies on the land (`laid`) looks up: `nx` is how much its lines have faded.
+        /// Which way it looks; of a rope: which way it runs. What lies on the land (`laid`) looks up: `nx` is how much its lines have faded. A mouth looks to the side: `nz` is how far it is through to the other end (`deep`).
         var nx: Int8, ny: Int8, nz: Int8
         /// A `Way`, or one of those below.
         var tone: UInt8
@@ -22,8 +22,8 @@ nonisolated struct BridgeMesh {
         /// Decimetres above the land. Of what lies on it (`laid`): how much of it there is, a hundredth each.
         var high: Int16
     }
-    /// Concrete and stone; a parapet; a rope, or a handrail (with `edge`, as a parapet); the slope of a bank; the shade under a deck; a railing.
-    static let body: UInt8 = 8, fence: UInt8 = 9, rope: UInt8 = 10, earth: UInt8 = 11, shade: UInt8 = 12, railing: UInt8 = 13
+    /// Concrete and stone; a parapet; a rope, or a handrail (with `edge`, as a parapet); the slope of a bank; the shade under a deck; a railing; an opening in a covered bridge's wall (`mouths`).
+    static let body: UInt8 = 8, fence: UInt8 = 9, rope: UInt8 = 10, earth: UInt8 = 11, shade: UInt8 = 12, railing: UInt8 = 13, mouth: UInt8 = 14
     /// Added to a tone: it lies on the land and goes over into it.
     static let laid: UInt8 = 16
 
@@ -112,7 +112,8 @@ nonisolated struct BridgeMesh {
     ///   - arcs: how many straight pieces an arch is made of (a film comes nearer than the map)
     ///   - tunnels: whose mouths end a way
     ///   - rough: metres the land may be off
-    init(_ index: BridgeIndex, _ key: TileKey, isLong: Bool, swaps: Set<UInt32> = [], without: Set<UInt32> = [], ends: [UInt64: LandmarkIndex.End] = [:], isWhole: Bool = true, arcs: Int? = nil, tunnels: TunnelIndex? = nil, rough: Land? = nil, land: @escaping Land) {
+    ///   - mouths: the openings of covered bridges in this square
+    init(_ index: BridgeIndex, _ key: TileKey, isLong: Bool, swaps: Set<UInt32> = [], without: Set<UInt32> = [], ends: [UInt64: LandmarkIndex.End] = [:], isWhole: Bool = true, arcs: Int? = nil, tunnels: TunnelIndex? = nil, rough: Land? = nil, mouths: [BridgeMouths.Mouth] = [], land: @escaping Land) {
         let n = Double(1 << Int(key.level)), y = (Double(key.y) + 0.5) / n
         frame = LocalFrame(CLLocationCoordinate2D(latitude: atan(sinh(.pi * (1 - 2 * y))) * 180 / .pi, longitude: (Double(key.x) + 0.5) / n * 360 - 180))
         (self.index, self.land, self.isWhole, self.arcs, self.tunnels, self.rough) = (index, land, isWhole, arcs, tunnels, rough)
@@ -146,6 +147,7 @@ nonisolated struct BridgeMesh {
             covers = []
             for i in order where modelled.contains(file.pieces[i].id) { onTheLand(i, plan, ends) }
         }
+        if isWhole { self.mouths(mouths) }
         close()
         for g in groups {
             let first = runs.count, body = g.body.map { [$0] } ?? []
