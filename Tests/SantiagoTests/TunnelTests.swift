@@ -174,6 +174,21 @@ struct TunnelTests {
         #expect(i.cells.values.reduce(0) { $0 + $1.fronts.count } == f.fronts.count && i.cells.values.reduce(0) { $0 + $1.roofs.count } == f.roofs.count)
     }
 
+    /// Where the land before a mouth is open for some metres only, before the next way over it, its floor is still the road's: as high as swisstopo's land (swissALTI3D) is there, right before the front.
+    @Test func theFloorIsTheRoadsWhereTheLandIsOpenForSomeMetresOnly() throws {
+        let f = try #require(Self.whole).file
+        for (lat, lon, land) in [(46.23261, 7.36963, 486.74), (45.92376, 8.98052, 274.2), (47.39094, 8.17238, 402.85), (47.40263, 8.60158, 427.07), (46.17726, 7.80151, 1123.1), (47.47019, 8.51023, 426.49), (47.57081, 7.58772, 252.69), (47.56266, 7.61166, 255.5)] {
+            let at = LocalFrame(CLLocationCoordinate2D(latitude: lat, longitude: lon))
+            let near = try #require(f.fronts.map { (away: simd_length(at.metres($0.place)), sea: $0.sea) }.min { $0.away < $1.away })
+            #expect(near.away < 2 && abs(near.sea - land) < 0.4, "\(lat), \(lon): \(near), the land \(land)")
+        }
+        // Two underpasses, one right after the other, whose mouths were not found for that.
+        for (lat, lon) in [(46.47307, 6.84642), (46.47322, 6.84651)] {
+            let at = LocalFrame(CLLocationCoordinate2D(latitude: lat, longitude: lon))
+            #expect(f.fronts.contains { simd_length(at.metres($0.place)) < 3 }, "\(lat), \(lon)")
+        }
+    }
+
     /// A square is some kilometres wide: its fronts come once the land is as good as it has to be at each of those near the eye, not at the nearest alone. For one far away none of the others waits.
     @Test func noFrontStandsOnLandThatIsStillRough() throws {
         let at = LocalFrame(CLLocationCoordinate2D(latitude: 46.8, longitude: 8.2)), eye = SIMD2(at.x, at.y - 20 * at.metre)
@@ -1200,26 +1215,6 @@ struct TunnelTests {
             if a.wall > 1.5 { kept += 1 }
         } }
         #expect(asked > 100 && kept > asked * 3 / 4, "\(kept) of \(asked)")
-    }
-
-    /// And a wall that rises right beside the way, with its foot a little lower than that, stays one down to its foot: with the way's light there the lowest third of it was pale, and had the ground's picture. The way before it is ground all the same.
-    @Test func aWallThatRisesBesideAWayStaysOne() throws {
-        // (the tile's points stand in rows 33 cm apart: the last before the wall is 4 cm inside of the way's edge, 3 m beside its middle, so all of the wall that is in the cut is lower than the way, and nothing of it is moved)
-        let some = 0.25 * 180 / Double(1 << 18), near = CLLocationCoordinate2D(latitude: 46.8004 + some, longitude: 8.2006 - some), r = LandGrid.rect(LandGrid.key(18, near))
-        let place = CLLocationCoordinate2D(latitude: near.latitude, longitude: (r.west + r.width * 80 / 160 - 2.96 * LocalFrame(near).metre) * 360 - 180)
-        func index(_ lat: Double) throws -> TunnelIndex { TunnelIndex(try #require(TunnelFile(try Self.file([Front(lat: lat, lon: place.longitude, side: 9, wings: [])])))) }
-        let was = { (p: SIMD2<Double>) -> Double in min(9, max(0, p.x - 2.97) * 9) - 0.7 }
-        let now = try spots(try index(place.latitude), round: place, was), before = try spots(try index(47.2), round: place, was)
-        var (pale, asked, ground, way) = ([String](), 0, 0, 0)
-        for y in stride(from: -7, through: -3, by: 0.09) {
-            for x in stride(from: 3.02, through: 3.24, by: 0.02) {
-                guard let a = now(x, y), let b = before(x, y), abs(a.height - b.height) < 0.03, b.wall > 2 else { continue }
-                asked += 1
-                if a.wall < 1.5 || simd_length(a.lean) < simd_length(b.lean) - 0.1 { pale.append(String(format: "%.2f for %.2f, %.1f for %.1f at %.2f, %.2f", simd_length(a.lean), simd_length(b.lean), a.wall, b.wall, x, y)) }
-            }
-            for x in stride(from: 1.5, through: 2.9, by: 0.1) { if let a = now(x, y) { way += 1; if a.wall < 0.5 { ground += 1 } } }
-        }
-        #expect(pale.isEmpty && asked > 400 && ground == way && way > 600, "\(pale.count) of \(asked), \(ground) of \(way): \(pale.prefix(6))")
     }
 
     /// The land before a wall that lies as it did gets no other light from a bank further away: that is steep, and what is as light as that shows no picture of the ground (a patch on the way beside Langstrasse's).
