@@ -1168,6 +1168,22 @@ struct TunnelTests {
         #expect(pale.isEmpty && asked > 800, "\(pale.count) of \(asked): \(pale.prefix(6))")
     }
 
+    /// And where two tiles meet in the way, with the cliff in only one of them, both have the same light and picture along the edge between them.
+    @Test func twoTilesHaveTheSameLightBeforeAMouth() throws {
+        let west = LandGrid.key(18, CLLocationCoordinate2D(latitude: 46.8004, longitude: 8.2006)), east = TileKey(18, Int(west.x) + 1, Int(west.y)), r = LandGrid.rect(west)
+        let place = CLLocationCoordinate2D(latitude: atan(sinh(.pi * (1 - r.north - r.south))) * 180 / .pi, longitude: r.east * 360 - 180), own = LocalFrame(place)
+        let index = TunnelIndex(try #require(TunnelFile(try Self.file([Front(lat: place.latitude, lon: place.longitude, side: 9, wings: [])]))))
+        let was = { (p: SIMD2<Double>) -> Double in p.x > 0.15 ? max(-14, (0.15 - p.x) * 5) : max(0, min(12, (p.y + 1.1) * 9)) }
+        let a = try sheet(index, west, round: place, was), b = try sheet(index, east, round: place, was)
+        var (off, asked) = ([String](), 0)
+        for y in stride(from: -2.3, through: -0.1, by: 0.05) {
+            guard let p = a.spot(mercator: r.east - 0.002 * own.metre, own.y - y * own.metre), let q = b.spot(mercator: r.east + 0.002 * own.metre, own.y - y * own.metre) else { continue }
+            asked += 1
+            if abs(p.wall - q.wall) > 0.4 || simd_distance(p.lean, q.lean) > 0.12 { off.append(String(format: "%.1f and %.1f, %.2f off at %.2f", p.wall, q.wall, simd_distance(p.lean, q.lean), y)) }
+        }
+        #expect(off.isEmpty && asked > 40, "\(off.count) of \(asked): \(off.prefix(6))")
+    }
+
     /// The land before a wall that lies as it did gets no other light from a bank further away: that is steep, and what is as light as that shows no picture of the ground (a patch on the way beside Langstrasse's).
     @Test func theGroundByAWallTakesNoBanksLight() throws {
         let place = CLLocationCoordinate2D(latitude: 46.8004, longitude: 8.2006)
