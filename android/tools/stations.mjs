@@ -15,7 +15,9 @@ export function bundleStations(root, output) {
   fs.mkdirSync(ghosts, { recursive: true });
   const { STATION3D_INDEX: index } = run(path.join(models, 'index.js'));
   for (const key of new Set(Object.values(index))) {
-    const model = run(path.join(models, `${key}.js`)).STATION3D[key];
+    const file = path.join(models, `${key}.js`), model = run(file).STATION3D[key];
+    // The website's build leaves the surveyed roofs out of its copy; the app's station view draws them.
+    if (model.shellMesh) fs.copyFileSync(file, path.join(output, 'stations3d', `${key}.js`));
     fs.writeFileSync(path.join(ghosts, `${key}.json`), JSON.stringify({
       shellMesh: model.shellMesh ?? [],
       floors: model.areas.filter(a => a.level >= 0 && (a.kind === 'platform' || a.kind === 'floor')).map(a => a.ring),

@@ -30,7 +30,11 @@ export function webValue(root, file, name) {
     const visit = (node) => {
       if (!node || typeof node !== 'object') return;
       if (node.type === 'Identifier' && constants.has(node.name)) take(node.name);
-      for (const value of Object.values(node)) if (typeof value === 'object') [value].flat().forEach(visit);
+      for (const [part, value] of Object.entries(node)) {
+        // (the names of properties are not constants)
+        const named = !node.computed && (part === 'key' || (part === 'property' && node.type === 'MemberExpression'));
+        if (!named && typeof value === 'object') [value].flat().forEach(visit);
+      }
     };
     visit(init);
     taken.push(`const ${constant} = ${code.slice(init.start, init.end)};`);

@@ -903,6 +903,7 @@ class JourneySharingTest {
         assertTrue(shareLink(one).endsWith("~$stop"))
         assertEquals(one, parseShareJson(shareJson(one)))
         assertEquals(one, validShare(one))
+        assertEquals(one, readShareLink("#r=" + "$ends~$stop".replace("~", "%7E")))
         assertEquals("st:Parentch:1:sloid:7000",
             readShareLink("#r=" + ends.replace("~7.4~", "~st:Parentch:1:sloid:7000~7.4~") + "~$stop")!!.from.kanteId)
         // several: only the web app can open those, and a saved one is not read (and so not rewritten) without them

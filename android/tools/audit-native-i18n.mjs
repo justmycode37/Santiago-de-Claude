@@ -68,9 +68,12 @@ const problems = [];
 const nativeKeys = new Set();
 for (const file of fs.readdirSync(i18nDir).filter(name => /^NativeStrings.*\.kt$/.test(name))) {
   const lines = fs.readFileSync(path.join(i18nDir, file), 'utf8').split(/\r?\n/);
+  let table = false;
   lines.forEach((raw, index) => {
     const line = raw.trim();
-    if (!line.includes(' || ')) return;
+    if (raw.split('"""').length % 2 === 0) table = !table;
+    if (!line.includes(' || ') || line.startsWith('*')) return;
+    if (!table) { problems.push(file + ':' + (index + 1) + ' outside the tables: ' + line.slice(0, 80)); return; }
     const cells = line.split(' || ').map(cell => cell.trim());
     const where = file + ':' + (index + 1);
     if (cells.length !== 4 || cells.some(cell => !cell)) { problems.push(where + ' malformed: ' + line.slice(0, 80)); return; }

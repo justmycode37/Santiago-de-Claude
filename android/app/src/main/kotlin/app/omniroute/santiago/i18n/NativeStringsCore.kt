@@ -4,7 +4,6 @@ package app.omniroute.santiago.i18n
  * Offline German (Swiss spelling), French and Italian text for the common native screens: settings, onboarding,
  * map chrome, travel options, saved places and journeys, planner messages and system actions.
  *
-Train stations as outlines, outside and in, and your walk at its floors. Off: the tilted map shows the route as the flat map does. || Bahnhöfe als Umrisse, aussen und innen, und Ihr Fussweg auf den jeweiligen Ebenen. Aus: Die geneigte Karte zeigt die Route wie die flache Karte. || Gares sous forme de contours, à l’extérieur et à l’intérieur, et votre parcours à ses étages. Désactivé : la carte inclinée montre l’itinéraire comme la carte plate. || Stazioni ferroviarie come contorni, fuori e dentro, e il tragitto ai loro piani. Disattivato: la mappa inclinata mostra il percorso come la mappa piana.
  * One entry per line: `English || Deutsch || Français || Italiano`. English is the exact static key passed to `tr(...)`
  * (numbers appear as `{1}`, `{2}` and must survive in every language). Terminology follows the files under `src/i18n/`:
  * Gleis/voie/binario, Verbindung/trajet/viaggio, Velo, Fussweg, Billett, Kante/quai/corsia.
@@ -13,6 +12,7 @@ Train stations as outlines, outside and in, and your walk at its floors. Off: th
 internal object NativeStringsCore {
     /** Settings, onboarding, travel options, library. */
     const val SETTINGS: String = """
+Train stations as outlines, outside and in, and your walk at its floors. Off: the tilted map shows the route as the flat map does. || Bahnhöfe als Umrisse, aussen und innen, und Ihr Fussweg auf den jeweiligen Ebenen. Aus: Die geneigte Karte zeigt die Route wie die flache Karte. || Gares sous forme de contours, à l’extérieur et à l’intérieur, et votre parcours à ses étages. Désactivé : la carte inclinée montre l’itinéraire comme la carte plate. || Stazioni ferroviarie come contorni, fuori e dentro, e il tragitto ai loro piani. Disattivato: la mappa inclinata mostra il percorso come la mappa piana.
 This walk includes stairs or escalators || Dieser Fussweg enthält Treppen oder Rolltreppen || Ce trajet à pied comporte des escaliers ou des escalators || Questo percorso a piedi include scale o scale mobili
 Walking directions unavailable || Keine Wegbeschreibung verfügbar || Itinéraire à pied indisponible || Indicazioni a piedi non disponibili
 # Onboarding

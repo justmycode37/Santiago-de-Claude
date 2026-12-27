@@ -329,7 +329,7 @@ fun parseShareJson(json: JSONObject): SharedJourney? {
 
 /** Whether a `r=` link has more than one stop in between, which only the web app can open (viasOf() in `src/shared-journey.ts`). */
 fun hasSeveralVias(fragment: String): Boolean =
-    fragment.startsWith("r=") && fragment.count { it == SHORT_SEP } + 1 in 21..27
+    fragment.startsWith("r=") && linkFields(fragment.substring(2)).size in 21..27
 
 /**
  * Builds the compact engine-independent `#r=` web link (`sharedJourneyUrl()` in `src/shared-journey.ts`).
@@ -905,8 +905,12 @@ private fun extractShareFragment(url: String): String? {
     return url.substring(hashIdx + 1)
 }
 
+/** Some apps escape every separator of a link they pass on. */
+private fun linkFields(body: String): List<String> =
+    (if (SHORT_SEP in body) body else body.replace("%7E", "~", ignoreCase = true)).split(SHORT_SEP)
+
 private fun readShortLinkBody(body: String): SharedJourney? {
-    val f = body.split(SHORT_SEP).toMutableList()
+    val f = linkFields(body).toMutableList()
     // With a stop in between: the start's station, where only that tells the two apart, and five fields for the stop.
     val fromKanteId = if (f.size == 12 || f.size == 17) {
         percentDecode(f.removeAt(7), plusAsSpace = true)?.takeIf { it.startsWith("st:") } ?: return null
