@@ -58,48 +58,129 @@ nonisolated extension BridgeMesh {
             let sides = e == 0 ? SIMD2(a.y, a.x) : a, w = sides - rims, half = max(0.1, (w.x + w.y) / 2), t = min(1, s / min(Self.widens, whole / 3))
             return (sides, (w.x - w.y) / 2, painted > 0 && painted < width - 0.1 ? half + (min(half, painted / 2) - half) * (1 - t * t * (3 - 2 * t)) : half)
         }
-        let (sides, middle, paint) = wide(0, at.sides), across = sides.x + sides.y > 4.5 ? [-sides.x, 0, sides.y] : [-sides.x, sides.y], n = across.count
-        let first = corners.count
-        layer = .laid
-        defer { layer = .solid }
+        let (sides, middle, paint) = wide(0, at.sides)
         // Up to 3 m behind the end it goes straight to the land, over what has fallen away there (`bank`).
         let reach = 3.0, columns = stride(from: -begin, to: 0, by: 1.25).map { ($0, 1.0) } + (!fades ? [(0.0, 1.0)] : isShort ? [(0, 1), (1, 1), (2, 0.6), (3, 0)] : [(0, 1), (1, 1), (2, 1), (3, 1), (4.6, 0.75), (6.6, 0.3), (9, 0)])
         func on(_ s: Double) -> (p: SIMD2<Double>, side: SIMD2<Double>) {
             let a = turn * s, r = a / 2, go = SIMD2(out.x * cos(r) - out.y * sin(r), out.x * sin(r) + out.y * cos(r)), way = SIMD2(out.x * cos(a) - out.y * sin(a), out.x * sin(a) + out.y * cos(a))
             return (SIMD2(at.p.x, at.p.y) + go * s, SIMD2(way.y, -way.x))
         }
-        let goal = on(reach), middling = ground(goal.p) ?? at.p.z, goals = across.map { (ground(goal.p + goal.side * $0) ?? at.p.z) + 0.05 }
+        /// A place of it so many metres behind the deck's end (before it: less than none), to its left (up to -1: its edge there) or its right (up to 1): how far that is from the middle, how high the deck is there, and what is painted on it there.
+        func spot(_ s: Double, _ t: Double) -> (q: SIMD2<Double>, x: Double, deck: Double, middle: Double, paint: Double) {
+            guard s < 0 else { let (p, side) = on(s), x = t * (t < 0 ? sides.x : sides.y); return (p + side * x, x, at.p.z, middle, paint) }
+            let a = d.line.at(e == 0 ? -s : whole + s), w = wide(-s, a.sides), x = t * (t < 0 ? w.sides.x : w.sides.y)
+            return (SIMD2(a.p.x, a.p.y) + SIMD2(a.d.y, -a.d.x) * sign * x, x, a.p.z, w.middle, w.paint)
+        }
+        // (on the deck's own end nobody asks for the land)
+        let asked = from > 0 ? -begin : 0
+        var across = sides.x + sides.y > 4.5 ? [-1.0, 0, 1] : [-1, 1], stops: [Double] = []
+        let known: [[Double?]] = columns.map { c in c.0 < asked ? [] : across.map { ground(spot(c.0, $0).q) } }
+        if let wall = front(columns.map(\.0), known, across, asked, wide: sides.x + sides.y, { let a = spot($0, $1); return (a.q, a.x, a.deck) }) { (across, stops) = wall }
+        let goal = on(reach), middling = ground(goal.p) ?? at.p.z, goals = across.map { (ground(goal.p + goal.side * ($0 * ($0 < 0 ? sides.x : sides.y))) ?? at.p.z) + 0.05 }
         // (a road is as high at its edges as in its middle, also where the land beside it has fallen away: the walls hold it there, `abutment`)
         let lifts = goals.map { max(0, middling + 0.05 - $0) }
         // The lines along its edges end soon, for the ground has its own from there on, and at a crossroads none; and so does the rim of its slab. Only where a wall holds the road they go on as far as that.
-        let isLined = tone >= BridgeFile.Way.motorway.rawValue && tone <= BridgeFile.Way.lane.rawValue
-        var held = [Double](repeating: 0, count: n)
+        let isLined = tone >= BridgeFile.Way.motorway.rawValue && tone <= BridgeFile.Way.lane.rawValue, n = across.count
+        var held = SIMD2(0.0, 0), last: [Int?] = []
+        layer = .laid
+        defer { layer = .solid }
         for (k, (s, there)) in columns.enumerated() {
-            // (a tunnel begins there, or a rock face: the land goes up in a step, and the road does not go over that; up a slope or a bank it does)
-            if s > 0, let low = ground(on(columns[k - 1].0).p), let land = ground(on(s).p), land - low > 2 + (s - columns[k - 1].0) / 2 { break }
-            guard s >= 0 else {
-                let a = d.line.at(e == 0 ? -s : whole + s), side = SIMD2(a.d.y, -a.d.x) * sign, w = wide(-s, a.sides)
-                for x in n == 3 ? [-w.sides.x, 0, w.sides.y] : [-w.sides.x, w.sides.y] {
-                    let q = SIMD2(a.p.x, a.p.y) + side * x
-                    corners.append(Corner(p: SIMD3(q.x, q.y, from > 0 ? max(a.p.z + Self.clears, (ground(q) ?? a.p.z) + 0.05) : a.p.z + Self.clears), n: SIMD3(0, 0, 1), tone: tone | Self.laid, beside: (x + w.middle) * sign, edge: w.paint, high: there))
-                }
-                if k > 0 { for c in 0..<n - 1 { quad(first + (k - 1) * n + c, first + (k - 1) * n + c + 1, first + k * n + c, first + k * n + c + 1) } }
-                continue
-            }
-            let (p, side) = on(s)
-            var row: [(p: SIMD3<Double>, line: Double)] = []
-            for (c, x) in across.enumerated() {
+            /// A place of this row, or where it stops before that; nil: there is none of it at all.
+            func place(_ c: Int) -> (p: SIMD3<Double>, s: Double, land: Double, beside: Double, paint: Double)? {
+                if !stops.isEmpty, stops[c] < asked { return nil }
+                let s = stops.isEmpty ? s : min(s, stops[c]), a = spot(s, across[c]), beside = (a.x + a.middle) * sign
+                guard s >= asked else { return (SIMD3(a.q.x, a.q.y, a.deck + Self.clears), s, a.deck, beside, a.paint) }
+                let land = ((stops.isEmpty ? known[k][c] : ground(a.q)) ?? a.deck) + 0.05
+                guard s >= 0 else { return (SIMD3(a.q.x, a.q.y, max(a.deck + Self.clears, land)), s, land, beside, a.paint) }
                 // (what is held by a short wall comes down behind that)
                 let goal = goals[c] + lifts[c] * min(1, max(0, isShort ? 1 - (s - Self.shortly) : 1 - (s - Self.beyond) / 5))
                 // (the deck's own end is level, and then it is as the land is)
-                let q = p + side * x, land = (ground(q) ?? at.p.z) + 0.05, z = s == 0 && from == 0 ? at.p.z + (begin > 0 ? Self.clears : 0) : max(at.p.z + (min(at.p.z, goal) - at.p.z) * min(1, s / reach), land)
-                if s <= Self.beyond, held[c] >= s - 1, z - land > 0.25 { held[c] = s }
-                row.append((SIMD3(q.x, q.y, z), isLined || tone == Self.body ? max(0, 1 - (s - held[c]) / 1.5) : 1))
+                return (SIMD3(a.q.x, a.q.y, s == 0 && from == 0 ? a.deck + (begin > 0 ? Self.clears : 0) : max(a.deck + (min(a.deck, goal) - a.deck) * min(1, s / reach), land)), s, land, beside, a.paint)
             }
-            if n == 3 { row[1].line = (row[0].line + row[2].line) / 2 }
-            for (x, r) in zip(across, row) { corners.append(Corner(p: r.p, n: SIMD3(isLined ? 1 - r.line : 0, 0, 1), tone: tone | Self.laid, beside: (x + middle) * sign, edge: paint, high: isLined ? there : there * r.line)) }
-            if k > 0 { for c in 0..<n - 1 { quad(first + (k - 1) * n + c, first + (k - 1) * n + c + 1, first + k * n + c, first + k * n + c + 1) } }
+            let row = (0..<n).map { place($0) }
+            if s >= 0, s <= Self.beyond {
+                if held.x >= s - 1, let l = row[0], l.p.z - l.land > 0.25 { held.x = s }
+                if held.y >= s - 1, let r = row[n - 1], r.p.z - r.land > 0.25 { held.y = s }
+            }
+            var now: [Int?] = []
+            for c in 0..<n {
+                guard let r = row[c] else { now.append(nil); continue }
+                // (where it stops before this row it may have done so before the last one, too)
+                if k > 0, !stops.isEmpty, stops[c] <= columns[k - 1].0 { now.append(last[c]); continue }
+                func lined(_ held: Double) -> Double { r.s >= 0 && (isLined || tone == Self.body) ? max(0, 1 - (r.s - held) / 1.5) : 1 }
+                let left = lined(held.x), right = lined(held.y), line = (left + right) / 2 + (right - left) / 2 * across[c]
+                let share = r.s < s && k > 0 ? columns[k - 1].1 + (there - columns[k - 1].1) * (r.s - columns[k - 1].0) / (s - columns[k - 1].0) : there
+                now.append(corners.count)
+                corners.append(Corner(p: r.p, n: SIMD3(isLined ? 1 - line : 0, 0, 1), tone: tone | Self.laid, beside: r.beside, edge: r.paint, high: isLined ? share : share * line))
+            }
+            if k > 0 { for c in 0..<n - 1 { if let a = last[c], let b = last[c + 1], let d = now[c], let f = now[c + 1], a != d || b != f { quad(a, b, d, f) } } }
+            last = now
         }
+    }
+
+    /// Whether the land goes up there as no road does, so many metres behind a deck's end: it is over the deck, by more than a hump or a bank right behind it is, and steep. A tunnel begins there, or a rock face or a wall stands there.
+    /// - Parameters:
+    ///   - over: metres the land is higher than the deck's end
+    ///   - rise: metres it goes up from a place `run` metres before; nil: there is none, the deck ends there
+    static func isFront(_ over: Double, _ s: Double, rise: Double?, run: Double) -> Bool { over > 1 + 0.15 * max(0, s) && (rise.map { $0 > 1.2 * run } ?? true) }
+    /// Where what goes on behind a deck's end stops, since a tunnel begins there or a rock face or a wall is in its way (`isFront`): right before that, however askew it stands; beside a slope or a wall along the way, before those.
+    /// - Parameters:
+    ///   - rows: metres behind the deck's end; `known`: the land there at the places `across`
+    ///   - asked: from which row on
+    ///   - spot: the place so many metres behind the end, from its left edge (-1) to its right one (1); metres to the right of the middle; the deck's height
+    /// - Returns: places across it, close to each other, and metres behind the end at which it stops there (less than `asked`: there is none of it at all); nil: it goes on
+    private func front(_ rows: [Double], _ known: [[Double?]], _ across: [Double], _ asked: Double, wide: Double, _ spot: (Double, Double) -> (q: SIMD2<Double>, x: Double, deck: Double)) -> (across: [Double], stops: [Double])? {
+        /// (nil: nobody knows the land there)
+        func over(_ s: Double, _ t: Double) -> Double? { let a = spot(s, t); return ground(a.q).map { $0 - a.deck } }
+        let first = rows.firstIndex { $0 >= asked } ?? 0
+        guard (first..<rows.count).contains(where: { k in
+            let s = rows[k], up = across.indices.map { c in known[k][c].map { $0 - spot(s, across[c]).deck } ?? 0 }
+            return across.indices.contains { c in
+                guard up[c] > 1 else { return false }
+                // (at one edge only: that is a slope beside the way)
+                if up[c] > 1 + 0.15 * max(0, s), up.min()! < up[c] / 2 { return true }
+                return Self.isFront(up[c], s, rise: k == first ? nil : known[k][c]! - (known[k - 1][c] ?? known[k][c]!), run: k == first ? 0 : s - rows[k - 1])
+            }
+        }) else { return nil }
+        let parts = max(4, Int((wide / 1.2).rounded(.up))) / 2 * 2, last = rows.last!
+        var places: [(t: Double, stop: Double)] = []
+        /// Where it stops there; nil: right where it begins.
+        func stop(_ t: Double) -> Double? {
+            guard let here = over(asked, t) else { return .infinity }
+            guard here <= 1 else { return nil }
+            var s = asked, was = [here]
+            while s < last {
+                s += 0.25
+                guard let now = over(s, t) else { return .infinity }
+                let back = min(4, was.count), low = was[was.count - back], run = Double(back) / 4
+                if now > 1 + 0.15 * max(0, s), Self.isFront(now, s, rise: now - low, run: run) || (t == 0 ? now : over(s, 0) ?? now) < now / 2 {
+                    // (its foot)
+                    var (a, b) = (s - run, s)
+                    for _ in 0..<6 { let m = (a + b) / 2; if (over(m, t) ?? now) < low + 0.3 { a = m } else { b = m } }
+                    return max(asked, a - 0.3)
+                }
+                was.append(now)
+            }
+            return .infinity
+        }
+        for k in 0...parts {
+            let t = Double(k) / Double(parts) * 2 - 1, s = stop(t)
+            // (between a place where it stops at once and one where it does not, it begins at the front itself)
+            if k > 0, let l = places.last, (l.stop < asked) != (s == nil) {
+                var (free, gone) = s == nil ? (l.t, t) : (t, l.t)
+                for _ in 0..<6 { let m = (free + gone) / 2; if (over(asked, m) ?? 0) <= 1 { free = m } else { gone = m } }
+                if let s = stop(free) { places.append((free, s)) }
+            }
+            places.append((t, s ?? -.infinity))
+        }
+        // Beside a front it goes no further than that: on a slope or another road there it went on past the tunnel.
+        let stood = places.filter { $0.stop.isFinite }.map { (x: spot(max(0, $0.stop), $0.t).x, s: $0.stop) }
+        if places.contains(where: { abs($0.t) < 1e-9 && $0.stop < .infinity }), !stood.isEmpty {
+            let slopes = stood.indices.flatMap { i in stood[..<i].filter { abs($0.x - stood[i].x) > 1 }.map { (stood[i].s - $0.s) / (stood[i].x - $0.x) } }.sorted(), slope = slopes.isEmpty ? 0 : slopes[slopes.count / 2]
+            let begins = stood.map { $0.s - slope * $0.x }.sorted()[stood.count / 2]
+            for i in places.indices where places[i].stop > asked { places[i].stop = min(places[i].stop, max(asked, begins + slope * spot(0, places[i].t).x + 0.3)) }
+        }
+        return (places.map(\.t), places.map(\.stop))
     }
 
     /// Metres a parapet goes on beyond the deck's end, on the walls beside its road; and beside a path, which fades into the land sooner.
