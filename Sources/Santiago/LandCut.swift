@@ -28,7 +28,7 @@ nonisolated struct LandCut: Sendable {
     let foot: Foot?
     private let metre: Double
 
-    /// The foot of a wall that holds a slope. The land has a step there that is not sharp: it begins up to two metres before the wall and stood before that as wedges and teeth. So the land is as high right up to the wall as it is `far` before that,
+    /// The foot of a wall that holds a slope. The land has a step there that is not sharp: it begins some two metres before the wall and stood before that as wedges and teeth. So the land is as high right up to the wall as it is `far` before that,
     /// where it was higher, and steps up inside of the wall. It is asked itself how high that is: a slope that comes down along the wall goes on up to it.
     struct Foot: Sendable {
         /// The wall's face from its one end to the other, and a metre straight away from it, on Mercator's square.
@@ -38,7 +38,7 @@ nonisolated struct LandCut: Sendable {
     }
 
     /// Metres. (Coarser tiles than `first` are only seen from so far that the land may be off by more than a cut.)
-    static let ramp = 0.25, first = 13, far = 2.0
+    static let ramp = 0.25, first = 13, far = 2.5
     static let brim = (foot: 0.02, head: 0.05)
 
     /// `polygon`: longitude and latitude of its corners, either way round.
