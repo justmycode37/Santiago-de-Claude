@@ -62,7 +62,7 @@ files=(
 )
 for f in "$S"/World/Model/*.swift "$S"/World/Model/Stations/*.swift; do
   case "$(basename "$f")" in
-    TunnelHeights.swift|CablewayRide.swift|Traffic.swift) ;;
+    TunnelHeights.swift|CablewayRide.swift|Traffic.swift|NearStreets.swift) ;;
     *) files+=("$f") ;;
   esac
 done
