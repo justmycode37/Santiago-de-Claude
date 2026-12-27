@@ -178,9 +178,10 @@ is the line, or what comes "Then", and at the foot the trip as the line `Journey
 | Arrived | the place | – |
 
 - An hour and more before, the clock is the time itself, then "24 min", in the last five minutes "4:12" (`TripNow.left`): "24:10" beside "21:14" would be read as a time of day.
-  It runs by itself. The system has no clock of minutes that is short enough, so this is the one of minutes and seconds with its seconds cut away (`MinutesClock`).
+  It runs by itself. The system has no clock of minutes that is short enough, so this is the one of minutes and seconds with its seconds cut away (`MinutesClock`). In the extension a clock that runs takes all the width
+  there is, and with `fixedSize` so much that the card is empty: it lies on digits nobody sees, which give it its width (`RunningClock`).
 - What has no room goes by what it means, from the end (`TripNow.shorter`): level, then time; "11 →" before either. A long name gets smaller, then has two lines. Nothing ends in "…".
-- The card is solid, white or dark grey: on glass the grey words are lost on a bright photo. On a display that is always on it is black, in StandBy too.
+- The card is solid, white or dark grey: on glass the grey words are lost on a bright photo. (It paints that itself: iOS lets the wallpaper through `activityBackgroundTint`.) On a display that is always on it is black, in StandBy too.
 - In the island: the platform, on board the vehicle's sign, and the clock; before the trip the time to leave, and where it no longer works the line.
 - What is said goes out at once, distances every 5 s at most, the place on the line in steps of a fiftieth of the trip (every 20 s to 2 min, `ActivityPace`).
 - At most 160 points high (iOS cuts the rest), so text grows up to `xLarge` only.
@@ -218,5 +219,5 @@ it and the ground are in each frame; `node ios/scripts/vehicle-trace.mjs file.cs
 
 `scripts/dev.sh shot <scene> out.png --wait 16`: `tracking-walk`, `-wait`, `-ride`, `-alight`, `-change`, `-missed`, `-arrived`, `-half`, `-steps`,
 `-timetable`, `-start-other`, `-pin`, `-pick-on-map`, `-via`, `-vias`, `-offer`, `-resume`, `-gone`, `-elsewhere`, `strip-trip` (`:map`, `:explore`, `:walk`, `:missed`), `vehicle`, `vehicle-full`, `vehicle-trace`, `line`, `onboard`, `onboard-ask`, `onboard-chosen`. They plan a real journey and travel it with made-up fixes.
-The Live Activity: `outside-trip:0` … `:3` shows all of its states as made-up cards, `outside-activity:<state>` starts a real one (states: `TripSample`), and `LiveActivityLookTests` (`TRIP_STATES`,
-`TRIP_DARK`, `TRIP_LANG`, given to `dev.sh test` with `TEST_RUNNER_` before them) photographs that one in the island and on the Lock Screen. `LiveTripReplayTests` travels a whole journey with a delay, a missed change and a tunnel.
+The Live Activity: `outside-trip:0` … `:3` shows all of its states as made-up cards, `outside-activity:<state>` starts a real one (states: `TripSample`), and `LiveActivityLookTests` photographs that one in
+the island and on the Lock Screen (`TEST_RUNNER_TRIP_STATES=ride,now:dark:de scripts/dev.sh test …`). **Look at the real one after every change**: the extension draws some things otherwise than the app. `LiveTripReplayTests` travels a whole journey with a delay, a missed change and a tunnel.

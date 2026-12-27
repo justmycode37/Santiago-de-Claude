@@ -14,7 +14,7 @@ struct TripSample {
     /// Minutes after setting out at 07:42.
     private static let rides: [(ShownLine, Double, Double)] = [(s3, 11, 27), (ic, 39, 124), (s15, 140, 162)]
 
-    private static func text(_ m: Double) -> String { let t = 7 * 60 + 42 + Int(m); return String(format: "%02d:%02d", (t + 1440) / 60 % 24, (t + 1440) % 60) }
+    nonisolated private static func text(_ m: Double) -> String { let t = 7 * 60 + 42 + Int(m); return String(format: "%02d:%02d", (t + 1440) / 60 % 24, (t + 1440) % 60) }
     fileprivate static let last = "Uster"
     /// `at`: minutes after 07:42
     private static func trip(_ at: Double, _ tone: TripNow.Tone, _ symbol: String, _ verb: String? = nil, _ how: String? = nil, _ place: String? = nil, sign: String? = nil, _ line: ShownLine? = nil, _ detail: String? = nil, isThen: Bool? = nil,
@@ -61,7 +61,7 @@ struct TripSample {
     static func start(_ name: String) async {
         for a in Activity<TripActivityAttributes>.activities { await a.end(nil, dismissalPolicy: .immediate) }
         guard let s = all.first(where: { $0.name == name }) else { return }
-        _ = try? Activity.request(attributes: TripActivityAttributes(words: .own(destination: last)), content: ActivityContent(state: s.now, staleDate: s.isStale ? .now : nil))
+        _ = try? Activity.request(attributes: TripActivityAttributes(words: .own(destination: last)), content: ActivityContent(state: s.now, staleDate: s.isStale ? .now + 4 : nil))
     }
 }
 

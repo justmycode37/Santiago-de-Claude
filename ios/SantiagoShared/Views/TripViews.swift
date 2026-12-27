@@ -316,13 +316,36 @@ struct TripClock: View {
     @ViewBuilder private var clock: some View {
         switch now.left(now: .now) {
         case .none: EmptyView()
-        case .time(let t): digits(Text(verbatim: t))
-        case .seconds(let r): digits(Text(timerInterval: r, countsDown: true, showsHours: false)).multilineTextAlignment(.trailing)
+        case .time(let t): Text(verbatim: t).font(.system(size: size, weight: weight)).monospacedDigit().lineLimit(1).fixedSize()
+        case .seconds(let r): RunningClock(range: r, size: size, weight: weight)
         case .minutes(let r): MinutesClock(range: r, unit: unit, size: size, weight: weight)
         }
     }
+}
 
-    private func digits(_ t: Text) -> some View { t.font(.system(size: size, weight: weight)).monospacedDigit().lineLimit(1).fixedSize() }
+/// "4:12", running down by itself, or only its minutes. In the extension iOS gives such a text all the width there is, and with `fixedSize` far more: nothing at
+/// all is seen of the card around it then. So it lies on digits nobody sees, which are as wide as it gets.
+private struct RunningClock: View {
+    /// (less than an hour)
+    let range: ClosedRange<Date>
+    let size: CGFloat
+    let weight: Font.Weight
+    var hasSeconds = true
+
+    var body: some View {
+        let minutes = range.upperBound.timeIntervalSince(range.lowerBound) >= 600 ? "00" : "0"
+        styled(Text(verbatim: hasSeconds ? minutes + ":00" : minutes)).fixedSize().hidden()
+            .overlay(alignment: .leading) {
+                styled(Text(verbatim: minutes + ":00")).fixedSize().hidden()
+                    .overlay(alignment: .trailing) {
+                        // (a little room to spare on its left, where nothing is)
+                        styled(Text(timerInterval: range, countsDown: true, showsHours: false)).multilineTextAlignment(.trailing).frame(maxWidth: .infinity, alignment: .trailing).padding(.leading, -size * 0.3)
+                    }
+            }
+            .clipped()
+    }
+
+    private func styled(_ t: Text) -> some View { t.font(.system(size: size, weight: weight)).monospacedDigit().lineLimit(1) }
 }
 
 /// "24 min", running down by itself. The system has no clock of minutes alone that is short enough: this is the one of minutes and seconds, its seconds cut away.
@@ -335,17 +358,10 @@ struct MinutesClock: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: size * 0.1) {
-            Text(timerInterval: range, countsDown: true, showsHours: false).font(.system(size: size, weight: weight)).monospacedDigit().lineLimit(1).fixedSize()
-                .multilineTextAlignment(.trailing).padding(.trailing, -seconds).clipped()
+            RunningClock(range: range, size: size, weight: weight, hasSeconds: false)
             Text(verbatim: unit).font(.system(size: size * 0.57, weight: weight)).fixedSize()
         }
         .environment(\.layoutDirection, .leftToRight)
-    }
-
-    /// How wide ":00" is.
-    private var seconds: CGFloat {
-        let w: UIFont.Weight = weight == .semibold ? .semibold : .bold
-        return (":00" as NSString).size(withAttributes: [.font: UIFont.monospacedDigitSystemFont(ofSize: size, weight: w)]).width
     }
 }
 

@@ -10055,7 +10055,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Changement, avant %@"
+            "value": "Changement (avant : %@)"
           }
         },
         "it": {
@@ -12498,28 +12498,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Cresta"
-          }
-        }
-      }
-    },
-    "Cropped and made smaller.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Zugeschnitten und verkleinert."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Recadrée et réduite."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ritagliata e rimpicciolita."
           }
         }
       }
@@ -43622,28 +43600,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Avvio della fotocamera…"
-          }
-        }
-      }
-    },
-    "Starts %@": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Start um %1$@"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Départ à %1$@"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Partenza alle %1$@"
           }
         }
       }
