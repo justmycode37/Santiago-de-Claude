@@ -110,7 +110,7 @@ function atEnd(b: { via?: { place?: End; station?: string }[]; to?: End; start?:
 }
 const prefs = { walkKmh: 4.68, stepFree: false, fewerStairs: false, noEscalators: false, wheelchair: false, extraChangeMin: 0, maxWalkMin: 20, lessOutside: false };
 const mkMarker = () => ({ setLngLat: () => ({ addTo: nothing }), remove: nothing, _map: null });
-let joined: object | null = null, vehiclesAsked = 0, onboard = 'idle', cardsEnded = 0, trip: object | null = null;
+let joined: object | null = null, vehiclesAsked = 0, onboard = 'idle', cardsEnded = 0, trip: object | null = null, gone = false; // (`gone`: every ride was measured leaving)
 const given: Record<string, Record<string, unknown>> = {
   '../engine.ts': {
     KANTE: { onMeta: nothing,
@@ -129,7 +129,7 @@ const given: Record<string, Record<string, unknown>> = {
   '../outside.ts': { loadShelter: async () => null, outside: () => ({ cost: 0 }), pickLessOutside: (_l: unknown, best: unknown) => best },
   '../settings.ts': { SETTINGS: { prefs: () => prefs, transportations: () => [], journey: () => ({}) } },
   '../live.ts': { KANTE_LIVE: { glide: () => null,
-    liveInfoOf: () => null, advance: () => null, rideKm: () => null, runOrWait: () => ({ text: '', level: 'ok' }),
+    liveInfoOf: () => (gone ? { observedSeq: 9 } : null), advance: () => null, rideKm: () => null, runOrWait: () => ({ text: '', level: 'ok' }),
     bboxOf: nothing, journeyLike: () => ({ name: '' }), liveText: () => ({ text: '' }), depMeasured: () => false,
   } },
   'map.ts': {
@@ -146,7 +146,7 @@ const given: Record<string, Record<string, unknown>> = {
     S.journey.dest = undefined;
     if (!keep) Object.assign(S.journey, { via: null, query: { mode: 'dep', date: '', time: '' } }) && (S.searchState.tripStart = null);
   } },
-  'live-engine.ts': { rideTrip: () => null },
+  'live-engine.ts': { rideTrip: () => (gone ? {} : null) },
   'journey-map.ts': { friendPaths: () => [] },
   'live-vehicles.ts': { vehShowsTrip: () => false, levelShort: String, platformOf: () => '–', platformWord: () => 'Platform', splitPlatform: () => ({}) },
   'vehicle-follow.ts': { followsRide: () => false, vehicleFollowing: () => false },
@@ -186,17 +186,17 @@ fakePkg('maplibre-gl', { Marker, LngLatBounds: class { extend = () => this; } })
 type Via = { title: string; lngLat: LngLat; stayS: number; kanteId?: string };
 const S = await loadMod('app/state.ts', SRC_URL) as {
   journey: {
-    dest?: { title: string; lngLat: LngLat }; via: Via | null; steps: { type: string; got?: { at: number; ll: LngLat }; t1?: number | null }[];
+    dest?: { title: string; lngLat: LngLat }; via: Via | null; steps: { type: string; got?: { at: number; ll: LngLat }; t0?: number | null; t1?: number | null }[];
     conn: object | null; list: boolean; req: number; query: { mode: string; date: string; time: string; at?: number };
     origin: { ll: LngLat; label: string } | null; options: { earlier: boolean; list?: object[] } | null; shared: object | null; join: object | null; from: string;
   };
   sheet: { msg: string };
-  tracking: { track: object | null; geoVersion: number; autoStep: number; userPickedAt: number; viaAsk: number };
+  tracking: { track: { off: boolean; missed?: object | null } | null; geoVersion: number; autoStep: number; userPickedAt: number; viaAsk: number };
   searchState: { tripStart: { title: string; lngLat: LngLat; kanteId?: string } | null };
 };
-const [{ LAYERS }, PILL, LL, NAV, TE, LOC, EJ, SJ, JA, STEPS] = await Promise.all([
+const [{ LAYERS }, PILL, LL, NAV, TE, LOC, EJ, SJ, JA, STEPS, TRACK] = await Promise.all([
   'layers.ts', 'app/pill.ts', 'app/live-line.ts', 'app/journey-nav.ts', 'app/trip-ends.ts', 'app/location.ts',
-  'engine-journey.ts', 'shared-journey.ts', 'app/journey-actions.ts', 'app/journey-steps.ts',
+  'engine-journey.ts', 'shared-journey.ts', 'app/journey-actions.ts', 'app/journey-steps.ts', 'app/tracking.ts',
 ].map((m) => loadMod(m, SRC_URL)));
 const J = EJ.KanteJourney, RIDES = EJ.ridesOf, LEFT_OUT = EJ.viaLeftOut;
 const LEFT = 'Pin is too close to the start or destination to route through it. Planned without it this time.';
@@ -1058,6 +1058,59 @@ group('28: A via added on board: on from the vehicle, not from the middle of its
   for (let k = 0; k < 4; k++) await fix(900, -300, clock + 5000, 300);
   await add(W);
   check(start()?.case === 'onboard', '28j. following with GPS too coarse to tell: by the live times');
+
+  /** At the stop as bus 11 leaves; when that is (s). */
+  const atStop = async () => (await board(0), following(true), S.journey.steps.find((s) => s.type === 'ride')!.t0! / 1000);
+  /** So many fixes ten seconds apart. */
+  const fixes = async (n: number, e: number, north: number, acc: number) => { for (let k = 0; k < n; k++) await fix(e, north, clock + 10000, acc); };
+  /** What a via and "Replan" plan from now, the bus still being under way. */
+  const goesOn = async () => {
+    check(clock < STEPS.journeyEnd(), '28j. (the bus is under way)');
+    const on = TRACK.aboardNow()?.leg.tripId ?? null;
+    await replan(onward(nowSec()));
+    return [on, start()?.case];
+  };
+  let dep = await atStop();
+  for (let k = 1; k <= 10; k++) await fix(400 + 50 * k, 0, (dep + 10 * k) * 1000);
+  check(!!S.tracking.track?.off, '28j. (off the way)');
+  await fixes(1, 900, 0, 250);
+  eq(TRACK.aboardNow()?.leg.tripId, undefined, '28j. it left without them and they walk away: the first coarse position');
+  await fixes(4, 900, 0, 250);
+  deepEq(await goesOn(), [null, 'from'], '28j. and those after it');
+
+  dep = await atStop();
+  gone = true;
+  await fix(400, -100, (dep + 100) * 1000);
+  check(!!S.tracking.track?.missed, '28j. (missed)');
+  await fixes(6, 900, -100, 250);
+  deepEq(await goesOn(), [null, 'from'], '28j. it left without them and they wait on at the stop');
+  gone = false;
+
+  await board(250);
+  following(true);
+  eq(TRACK.aboardNow()?.leg.tripId, '11-0', '28j. (on it)');
+  for (let k = 1; k <= 10; k++) await fix(400 + 50 * k, -350, clock + 10000);
+  check(!!S.tracking.track?.off, '28j. (off the way)');
+  await fixes(5, 900, -350, 250);
+  deepEq(await goesOn(), [null, 'from'], '28j. they got off early');
+
+  dep = await atStop();
+  clock = (dep + 30) * 1000;
+  await fixes(6, 900, -300, 250);
+  deepEq(await goesOn(), ['11-0', 'onboard'], '28j. on it with coarse positions alone');
+
+  await atStop();
+  clock += 100000;
+  check(!LOC.gpsOn(), '28j. (no position)');
+  deepEq(await goesOn(), ['11-0', 'onboard'], '28j. on it without any position');
+
+  await board(250);
+  following(true);
+  for (let k = 1; k <= 4; k++) await fix(400 + 50 * k, -350, clock + 5000);
+  check(!!S.tracking.track?.off, '28j. (off the way)');
+  for (let k = 0; k < 3; k++) await fix(400, -420, clock + 5000);
+  await fixes(4, 900, -420, 250);
+  deepEq(await goesOn(), ['11-0', 'onboard'], '28j. a good position had them on it again');
 
   const down = () => { throw Object.assign(new Error('down'), { reason: 'down' }); }, picked = { title: 'Start', lngLat: O };
   const pick = () => (Object.assign(S.journey, { query: { mode: 'dep', date: '2020-01-01', time: '08:00' } }), (S.searchState.tripStart = picked));
