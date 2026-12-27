@@ -73,7 +73,12 @@ if words[0] == "faces" {
             }
         } }
         print("== \(w[0]) level \(level): \(faces) triangles of faces, \(odd.count) steep ones that are none; \(corners) corners of faces: in the blend \(flat.count) go flat, \(turned.count) turn, \(other.count) are another kind of wall; \(reverse.count) flat ones beside go steep")
-        for (name, v) in [("odd", odd), ("flat", flat), ("turned", turned), ("other", other), ("reverse", reverse)] { for o in v.sorted(by: { $0.0 > $1.0 }).prefix(8) { print("  \(name) \(o.1)") } }
+        for (name, v) in [("odd", odd), ("flat", flat), ("turned", turned), ("other", other), ("reverse", reverse)] { for o in v.sorted(by: { $0.0 > $1.0 }).prefix(3) { print("  \(name) \(o.1)") } }
+        // (and all within some metres)
+        for (name, v) in [("odd", odd), ("flat", flat), ("turned", turned), ("other", other), ("reverse", reverse)] { for o in v {
+            let c = o.1.split(separator: " "), p = SIMD2((Double(c[1])! - Double(w[2])!) * 75400, (Double(c[0].dropLast())! - Double(w[1])!) * 111200)
+            if simd_length(p) < 32, o.0 > 0.004 { print("  near \(name) \(f(p.x, 1)) \(f(p.y, 1)): \(o.1)") }
+        } }
     }
 } else if words[0] == "count" {
     let names = try! FileManager.default.contentsOfDirectory(atPath: folder).filter { $0.hasPrefix("land-\(level)-") }.sorted(), lock = NSLock()
