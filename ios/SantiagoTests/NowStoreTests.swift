@@ -314,6 +314,19 @@ final class NowStoreTests: XCTestCase {
         XCTAssertFalse(NowKept.read(defaults).answers.isEmpty)
     }
 
+    /// "Remember searches" is off: the cards are there all the same, and none is written to the device.
+    func testWithTheHistoryOffNoneIsWritten() async {
+        let s = newStore()
+        app.settings.settings.searchHistory = false
+        s.update()
+        await s.refresh()
+        XCTAssertNotNil(next(s))
+        XCTAssertNil(defaults.data(forKey: NowKept.key))
+        app.settings.settings.searchHistory = true
+        await s.refresh(all: true)
+        XCTAssertFalse(NowKept.read(defaults).answers.isEmpty)
+    }
+
     /// What is kept for Now tells where you were: the app that may not know that any more does not keep it either (Settings › Privacy says so).
     func testWithoutTheLocationNothingIsKept() {
         let keys = [NowKept.key, NearbyKept.key], was = keys.map { UserDefaults.standard.data(forKey: $0) }
