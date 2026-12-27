@@ -560,10 +560,13 @@ struct TripBadge: View {
     var isCompact = false
     @Environment(\.tripInk) private var ink
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
         // (in one colour a filled badge would hide its own number)
-        let shape = RoundedRectangle(cornerRadius: isCompact ? 5 : 6, style: .continuous), isPlain = ink.isPlain, edge = scheme == .dark ? badge.edge : badge.lightEdge
+        let shape = RoundedRectangle(cornerRadius: isCompact ? 5 : 6, style: .continuous), isPlain = ink.isPlain
+        let c = LineColor(bg: badge.background, fg: badge.foreground, line: badge.background, darkLine: badge.background, edge: badge.lightEdge, darkEdge: badge.edge)
+        let edge = LineColors.edge(c, dark: scheme == .dark, strong: contrast == .increased)
         Text(verbatim: badge.label)
             .font(.system(isCompact ? .caption : .subheadline, weight: .semibold))
             .foregroundStyle(isPlain ? Color.primary : Color(hex: badge.foreground))

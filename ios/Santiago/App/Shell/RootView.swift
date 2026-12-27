@@ -200,6 +200,8 @@ extension AppModel {
 /// How large the things are that are always there, in points from the foot of the screen up.
 enum ShellSize {
     static let bar: CGFloat = 56, gap: CGFloat = 10, side: CGFloat = 16
+    /// Between the search's field and the keyboard.
+    static let field: CGFloat = 10
     /// Under the tabs, over the edge of the screen (within what the system keeps for its line).
     static let foot: CGFloat = 24
     /// Up to the top of the tabs.
@@ -226,7 +228,7 @@ struct ShellFoot: View {
             if !app.searching { PageTabs(page: app.page, isOnPhoto: app.isOnPhoto) { app.show($0) }.transition(.opacity) }
         }
         .padding(.horizontal, ShellSize.side)
-        .padding(.bottom, app.searching ? 10 : ShellSize.foot)
+        .padding(.bottom, app.searching ? ShellSize.field : ShellSize.foot)
         .frame(maxWidth: .infinity)
         .animation(.smooth(duration: 0.28), value: showsStrip)
         .opacity(isAway || app.askingLocation || app.isTouring ? 0 : 1)
