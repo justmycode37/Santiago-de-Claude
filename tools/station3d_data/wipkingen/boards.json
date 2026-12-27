@@ -1,0 +1,11 @@
+[
+{"ref":"1","xy":[-60.8,-142.93],"front":"-","back":"A","mounting":"BA-Ausruestungsstaender Kombistander","hanging":false,"ref_from":"sbb","fid":"fid 360232056"},
+{"ref":"1","xy":[-40.28,-89.84],"front":"A","back":"B","mounting":"BA-Ausruestungsstaender Kombistander","hanging":false,"ref_from":"sbb","fid":"fid 360232048"},
+{"ref":"1","xy":[-20.5,-36.52],"front":"B","back":"C","mounting":"BA-Ausruestungsstaender Kombistander","hanging":false,"ref_from":"sbb","fid":"fid 360232063"},
+{"ref":"1","xy":[-5.68,3.54],"front":"C","back":"D","mounting":"BA-Ausruestungsstaender Kombistander","hanging":false,"ref_from":"sbb","fid":"fid 360232064"},
+{"ref":"1","xy":[11.08,42.69],"front":"D","back":"E","mounting":"BA-Dach_BE Perrondach Gleis 1","hanging":true,"ref_from":"sbb","fid":"fid 360232065"},
+{"ref":"1","xy":[30.83,96.16],"front":"E","back":"F","mounting":"BA-Dach_BE Perrondach Gleis 1","hanging":true,"ref_from":"sbb","fid":"fid 360232080"},
+{"ref":"1","xy":[47.47,146.95],"front":"F","back":"-","mounting":null,"hanging":false,"ref_from":"sbb","fid":"fid 388187632"},
+{"ref":"2","xy":[-47.94,-147.65],"front":"-","back":"A","mounting":"BA-Ausruestungsstaender Kombistander","hanging":false,"ref_from":"sbb","fid":"fid 360232003"},
+{"ref":"2","xy":[-7.59,-41.25],"front":"B","back":"C","mounting":"BA-Ausruestungsstaender Kombistander","hanging":false,"ref_from":"sbb","fid":"fid 391675389"}
+]

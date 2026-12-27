@@ -1,0 +1,9 @@
+[
+{"ref":"1","xy":[-117.83,98.35],"front":"F","back":"F","mounting":"BA-Ausruestungsstaender Kippstander","hanging":false,"ref_from":"sbb","fid":"fid 335844646"},
+{"ref":"1","xy":[-82.85,70.32],"front":"E","back":"F","mounting":"BA-Ausruestungsstaender Kippstander","hanging":false,"ref_from":"sbb","fid":"fid 335844603"},
+{"ref":"1","xy":[-36.12,32.92],"front":"D","back":"E","mounting":"BA-Ausruestungsstaender Kippstander","hanging":false,"ref_from":"sbb","fid":"fid 335844648"},
+{"ref":"1","xy":[-1.06,4.83],"front":"C","back":"D","mounting":"BA-Ausruestungsstaender Kippstander","hanging":false,"ref_from":"sbb","fid":"fid 335844621"},
+{"ref":"1","xy":[33.91,-23.13],"front":"B","back":"C","mounting":"BA-Ausruestungsstaender Kippstander","hanging":false,"ref_from":"sbb","fid":"fid 335844689"},
+{"ref":"1","xy":[79.74,-59.88],"front":"A","back":"B","mounting":"BA-Ausruestungsstaender Kippstander","hanging":false,"ref_from":"sbb","fid":"fid 337024702"},
+{"ref":"1","xy":[124.87,-96.0],"front":"A","back":"A","mounting":"BA-Ausruestungsstaender Kippstander","hanging":false,"ref_from":"sbb","fid":"fid 335844644"}
+]

@@ -1,0 +1,18 @@
+[
+{"kind":"clock","xy":[-8.34,-116.05],"mounting":"FS-Mast 9","level":null,"source":"SBB haltestelle-uhr","source_id":"38854939"},
+{"kind":"clock","xy":[-20.96,-36.43],"mounting":"BA-Dach_BE Perrondach 4/5","level":null,"source":"SBB haltestelle-uhr","source_id":"38854947"},
+{"kind":"clock","xy":[-35.51,-29.12],"mounting":"BA-Dach_BE Busstation","level":null,"source":"SBB haltestelle-uhr","source_id":"38854942"},
+{"kind":"clock","xy":[19.53,96.37],"mounting":"BA-Dach_BE PD Gl.2/3","level":null,"source":"SBB haltestelle-uhr","source_id":"38854965"},
+{"kind":"clock","xy":[36.88,85.36],"mounting":"BA-Dach_BE PD Perron 1 (AG)","level":null,"source":"SBB haltestelle-uhr","source_id":"38854960"},
+{"kind":"clock","xy":[-11.21,98.35],"mounting":"BA-Dach_BE Busstation","level":null,"source":"SBB haltestelle-uhr","source_id":"38854969"},
+{"kind":"clock","xy":[9.81,17.73],"mounting":"BA-Dach_BE PD Gl.2/3","level":null,"source":"SBB haltestelle-uhr","source_id":"38854981"},
+{"kind":"clock","xy":[-1.68,38.55],"mounting":"BA-Dach_BE Perrondach 4/5","level":null,"source":"SBB haltestelle-uhr","source_id":"38854976"},
+{"kind":"clock","xy":[-21.87,42.41],"mounting":"BA-Dach_BE Busstation","level":null,"source":"SBB haltestelle-uhr","source_id":"38854974"},
+{"kind":"clock","xy":[-3.35,-47.34],"mounting":"BA-Dach_BE PD Gl.2/3","level":null,"source":"SBB haltestelle-uhr","source_id":"38854951"},
+{"kind":"clock","xy":[24.01,20.02],"mounting":"BA-Dach_BE PD Perron 1 (AG)","level":null,"source":"SBB haltestelle-uhr","source_id":"38854955"},
+{"kind":"ticket_machine","xy":[-10.71,62.1],"mounting":"ePOS","level":null,"source":"SBB billetautomat","source_id":"03504266"},
+{"kind":"ticket_machine","xy":[39.91,87.57],"mounting":"ePOS","level":null,"source":"SBB billetautomat","source_id":"03504255"},
+{"kind":"ticket_machine","xy":[12.54,45.15],"mounting":"Autelca","level":null,"source":"SBB billetautomat","source_id":"None"},
+{"kind":"ticket_machine","xy":[22.37,-1.44],"mounting":"ePOS","level":null,"source":"SBB billetautomat","source_id":"None"},
+{"kind":"ticket_machine","xy":[-2.59,48.26],"mounting":"Autelca","level":null,"source":"SBB billetautomat","source_id":"None"}
+]

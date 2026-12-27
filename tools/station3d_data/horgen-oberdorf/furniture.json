@@ -1,0 +1,4 @@
+[
+{"kind":"clock","xy":[37.58,-8.33],"mounting":"BA-Dach_BE Uberdachung  Zugang","level":null,"source":"SBB haltestelle-uhr","source_id":"38860268"},
+{"kind":"ticket_machine","xy":[37.24,-11.33],"mounting":"ePOS","level":null,"source":"SBB billetautomat","source_id":"02208253"}
+]

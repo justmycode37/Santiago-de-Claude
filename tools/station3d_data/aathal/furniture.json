@@ -1,0 +1,4 @@
+[
+{"kind":"clock","xy":[7.73,-12.38],"mounting":"BA-Dach_BE PD Mittelperron","level":null,"source":"SBB haltestelle-uhr","source_id":"38857383"},
+{"kind":"ticket_machine","xy":[45.58,-27.78],"mounting":"ePOS","level":null,"source":"SBB billetautomat","source_id":"03124253"}
+]

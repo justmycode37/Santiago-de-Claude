@@ -1,0 +1,3 @@
+# Answers of an engine on this machine (eval.mts --kante http://127.0.0.1:…): they change with every build
+answers*.127.0.0.1_*.json.gz
+answers*.localhost_*.json.gz

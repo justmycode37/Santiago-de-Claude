@@ -1,0 +1,22 @@
+[
+{"ref":"1","xy":[-7.03,-116.27],"front":"A","back":"A","mounting":"FS-Mast 9","hanging":true,"ref_from":"sbb","fid":"fid 35481477"},
+{"ref":"1","xy":[7.6,-46.83],"front":"B","back":"B","mounting":"BA-Dach_BE PD Gl.1 (AG)","hanging":true,"ref_from":"sbb","fid":"fid 35481450"},
+{"ref":"1","xy":[21.03,24.57],"front":"C","back":"C","mounting":"BA-Dach_BE PD Perron 1 (AG)","hanging":true,"ref_from":"sbb","fid":"fid 35481511"},
+{"ref":"1","xy":[34.61,89.68],"front":"D","back":"D","mounting":"BA-Dach_BE PD Perron 1 (AG)","hanging":true,"ref_from":"sbb","fid":"fid 35481565"},
+{"ref":"2","xy":[-20.59,-112.58],"front":"A","back":"A","mounting":"FS-Mast 8","hanging":true,"ref_from":"sbb","fid":"fid 35481485"},
+{"ref":"2","xy":[-4.53,-47.02],"front":"B","back":"B","mounting":"BA-Dach_BE PD Gl.2/3","hanging":true,"ref_from":"sbb","fid":"fid 35481468"},
+{"ref":"2","xy":[11.47,26.25],"front":"C","back":"C","mounting":"BA-Dach_BE PD Gl.2/3","hanging":true,"ref_from":"sbb","fid":"fid 35485264"},
+{"ref":"2","xy":[23.01,91.97],"front":"D","back":"D","mounting":"BA-Dach_BE PD Gl.2/3","hanging":true,"ref_from":"sbb","fid":"fid 35481558"},
+{"ref":"3","xy":[-20.59,-112.58],"front":"A","back":"A","mounting":"FS-Mast 8","hanging":true,"ref_from":"sbb","fid":"fid 35481494"},
+{"ref":"3","xy":[-5.76,-46.79],"front":"B","back":"B","mounting":"BA-Dach_BE PD Gl.2/3","hanging":true,"ref_from":"sbb","fid":"fid 35481459"},
+{"ref":"3","xy":[6.07,27.2],"front":"C","back":"C","mounting":"BA-Dach_BE PD Gl.2/3","hanging":true,"ref_from":"sbb","fid":"fid 35481504"},
+{"ref":"3","xy":[19.67,92.6],"front":"D","back":"D","mounting":"BA-Dach_BE PD Gl.2/3","hanging":true,"ref_from":"sbb","fid":"fid 35485272"},
+{"ref":"4","xy":[-27.62,-77.91],"front":"A","back":"A","mounting":"BA-Ausruestungsstaender Andere","hanging":false,"ref_from":"sbb","fid":"fid 266232705"},
+{"ref":"4","xy":[-14.24,-15.27],"front":"B","back":"B","mounting":"BA-Dach_BE Perrondach 4/5","hanging":true,"ref_from":"sbb","fid":"fid 266232728"},
+{"ref":"4","xy":[-2.09,36.26],"front":"C","back":"C","mounting":"BA-Dach_BE Perrondach 4/5","hanging":true,"ref_from":"sbb","fid":"fid 35481532"},
+{"ref":"4","xy":[5.2,85.55],"front":"D","back":"D","mounting":"FS-Mast 28","hanging":true,"ref_from":"sbb","fid":"fid 35481550"},
+{"ref":"5","xy":[-27.62,-77.91],"front":"A","back":"A","mounting":"BA-Ausruestungsstaender Andere","hanging":false,"ref_from":"sbb","fid":"fid 266232707"},
+{"ref":"5","xy":[-15.42,-15.02],"front":"B","back":"B","mounting":"BA-Dach_BE Perrondach 4/5","hanging":true,"ref_from":"sbb","fid":"fid 266232719"},
+{"ref":"5","xy":[-7.84,37.13],"front":"C","back":"C","mounting":"BA-Dach_BE Perrondach 4/5","hanging":true,"ref_from":"sbb","fid":"fid 35481520"},
+{"ref":"5","xy":[5.22,85.6],"front":"D","back":"D","mounting":"FS-Mast 28","hanging":true,"ref_from":"sbb","fid":"fid 266232722"}
+]

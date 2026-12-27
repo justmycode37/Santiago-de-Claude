@@ -1,0 +1,6 @@
+[
+{"kind":"clock","xy":[-40.03,10.69],"mounting":"BA-Dach_BE PD Zwischenperron","level":null,"source":"SBB haltestelle-uhr","source_id":"142171863"},
+{"kind":"clock","xy":[-28.58,-15.78],"mounting":"BA-Dach_BE Dach Zugang","level":null,"source":"SBB haltestelle-uhr","source_id":"38852405"},
+{"kind":"clock","xy":[26.41,-0.74],"mounting":"BA-Dach_BE Perrondach Ost","level":null,"source":"SBB haltestelle-uhr","source_id":"254136677"},
+{"kind":"ticket_machine","xy":[-23.06,9.1],"mounting":"ePOS","level":null,"source":"SBB billetautomat","source_id":"06014253"}
+]

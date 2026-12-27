@@ -1,0 +1,16 @@
+[
+{"ref":"1","xy":[-111.94,78.94],"front":"A","back":"A","mounting":"BA-Ausruestungsstaender Kombistander","hanging":false,"ref_from":"sbb","fid":"fid 35480593"},
+{"ref":"1","xy":[-6.79,16.41],"front":"B","back":"B","mounting":"FS-Mast 39","hanging":true,"ref_from":"sbb","fid":"fid 35480602"},
+{"ref":"1","xy":[38.7,-7.29],"front":"C","back":"C","mounting":"BA-Ausruestungsstaender Kombistander","hanging":false,"ref_from":"sbb","fid":"fid 35481781"},
+{"ref":"1","xy":[125.98,-40.12],"front":"C","back":"C","mounting":"FS-Mast 56","hanging":true,"ref_from":"sbb","fid":"fid 35481789"},
+{"ref":"2","xy":[-85.34,45.9],"front":"A","back":"A","mounting":"BA-Ausruestungsstaender Kombistander","hanging":false,"ref_from":"sbb","fid":"fid 35483893"},
+{"ref":"2","xy":[-58.38,32.66],"front":"B","back":"B","mounting":"BA-Dach_BE PD auf Zw.-perron","hanging":true,"ref_from":"sbb","fid":"fid 35463259"},
+{"ref":"2","xy":[11.67,-10.13],"front":"B","back":"B","mounting":"BA-Ausruestungsstaender Kombistander","hanging":false,"ref_from":"sbb","fid":"fid 35463279"},
+{"ref":"2","xy":[32.61,-20.37],"front":"C","back":"C","mounting":"BA-Ausruestungsstaender Kombistander","hanging":false,"ref_from":"sbb","fid":"fid 35463295"},
+{"ref":"2","xy":[127.28,-54.92],"front":"C","back":"C","mounting":"BA-Ausruestungsstaender Kombistander","hanging":false,"ref_from":"sbb","fid":"fid 35463310"},
+{"ref":"3","xy":[-85.34,45.9],"front":"A","back":"A","mounting":"BA-Ausruestungsstaender Kombistander","hanging":false,"ref_from":"sbb","fid":"fid 35463251"},
+{"ref":"3","xy":[-60.93,28.19],"front":"B","back":"B","mounting":"BA-Dach_BE PD auf Zw.-perron","hanging":true,"ref_from":"sbb","fid":"fid 35463267"},
+{"ref":"3","xy":[11.67,-10.13],"front":"B","back":"B","mounting":"BA-Ausruestungsstaender Kombistander","hanging":false,"ref_from":"sbb","fid":"fid 35463273"},
+{"ref":"3","xy":[32.61,-20.37],"front":"C","back":"C","mounting":"BA-Ausruestungsstaender Kombistander","hanging":false,"ref_from":"sbb","fid":"fid 35463287"},
+{"ref":"3","xy":[127.28,-54.92],"front":"C","back":"C","mounting":"BA-Ausruestungsstaender Kombistander","hanging":false,"ref_from":"sbb","fid":"fid 35463303"}
+]

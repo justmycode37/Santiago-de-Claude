@@ -1,0 +1,12 @@
+[
+{"kind":"clock","xy":[-84.92,63.28],"mounting":"BA-Dach_BE Toiture","level":null,"source":"SBB haltestelle-uhr","source_id":"302044010"},
+{"kind":"clock","xy":[85.61,-74.81],"mounting":"BA-Dach_BE Marquise quai 2","level":null,"source":"SBB haltestelle-uhr","source_id":"38850084"},
+{"kind":"clock","xy":[-5.55,-29.91],"mounting":"BA-Dach_BE Marquise BV quai 1","level":null,"source":"SBB haltestelle-uhr","source_id":"234131404"},
+{"kind":"clock","xy":[28.11,-53.7],"mounting":"BA-Dach_BE Marquise BV quai 1","level":null,"source":"SBB haltestelle-uhr","source_id":"38857972"},
+{"kind":"clock","xy":[10.99,-15.17],"mounting":"BA-Dach_BE Marquise quai 2","level":null,"source":"SBB haltestelle-uhr","source_id":"234131363"},
+{"kind":"clock","xy":[44.52,-23.65],"mounting":"BA-Dach_BE Marquise du G.V","level":null,"source":"SBB haltestelle-uhr","source_id":"38850099"},
+{"kind":"ticket_machine","xy":[33.33,-90.23],"mounting":"ePOS","level":null,"source":"SBB billetautomat","source_id":"01200254"},
+{"kind":"ticket_machine","xy":[40.81,-77.58],"mounting":"ePOS","level":null,"source":"SBB billetautomat","source_id":"01200251"},
+{"kind":"ticket_machine","xy":[3.17,-36.43],"mounting":"ePOS","level":null,"source":"SBB billetautomat","source_id":"01200257"},
+{"kind":"ticket_machine","xy":[25.5,-83.95],"mounting":"ePOS","level":null,"source":"SBB billetautomat","source_id":"01200255"}
+]

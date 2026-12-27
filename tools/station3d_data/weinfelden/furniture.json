@@ -1,0 +1,15 @@
+[
+{"kind":"clock","xy":[42.54,-35.0],"mounting":"BA-Dach_BE Perrondach Sud 1","level":null,"source":"SBB haltestelle-uhr","source_id":"38856861"},
+{"kind":"clock","xy":[16.64,21.52],"mounting":"BA-Dach_BE Dach Zugang Nord","level":null,"source":"SBB haltestelle-uhr","source_id":"224771350"},
+{"kind":"clock","xy":[104.71,-25.01],"mounting":"BA-Dach_BE Treppendach PU WF","level":null,"source":"SBB haltestelle-uhr","source_id":"38851859"},
+{"kind":"clock","xy":[112.29,-58.63],"mounting":"BA-Dach_BE PD Zwischenperron","level":null,"source":"SBB haltestelle-uhr","source_id":"38851869"},
+{"kind":"clock","xy":[-11.71,33.29],"mounting":"BA-Dach_BE Dach Zugang Nord","level":null,"source":"SBB haltestelle-uhr","source_id":"224771400"},
+{"kind":"clock","xy":[46.2,-25.95],"mounting":"BA-Dach_BE PD Zwischenperron","level":null,"source":"SBB haltestelle-uhr","source_id":"38856840"},
+{"kind":"clock","xy":[-40.31,25.33],"mounting":"BA-Dach_BE PD Zwischenperron","level":null,"source":"SBB haltestelle-uhr","source_id":"38856844"},
+{"kind":"clock","xy":[-47.49,12.89],"mounting":"BA-Dach_BE Perrondach Sud 2","level":null,"source":"SBB haltestelle-uhr","source_id":"224771398"},
+{"kind":"clock","xy":[-32.54,40.56],"mounting":"BA-Ausruestungsstaender Kombistander","level":null,"source":"SBB haltestelle-uhr","source_id":"38856847"},
+{"kind":"clock","xy":[120.38,-46.2],"mounting":"BA-Dach_BE PD Hausperron","level":null,"source":"SBB haltestelle-uhr","source_id":"38851864"},
+{"kind":"ticket_machine","xy":[11.83,27.87],"mounting":"S-POS","level":null,"source":"SBB billetautomat","source_id":"ID06105257"},
+{"kind":"ticket_machine","xy":[111.97,-29.57],"mounting":"ePOS","level":null,"source":"SBB billetautomat","source_id":"06105254"},
+{"kind":"ticket_machine","xy":[92.26,-55.99],"mounting":"ePOS","level":null,"source":"SBB billetautomat","source_id":"06105255"}
+]

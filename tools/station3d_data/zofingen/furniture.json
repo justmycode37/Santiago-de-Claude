@@ -1,0 +1,7 @@
+[
+{"kind":"clock","xy":[13.31,-8.38],"mounting":"BA-Ausruestungsstaender Kippstander","level":null,"source":"SBB haltestelle-uhr","source_id":"38858390"},
+{"kind":"clock","xy":[18.35,-55.68],"mounting":null,"level":null,"source":"SBB haltestelle-uhr","source_id":"277467798"},
+{"kind":"clock","xy":[-21.02,67.14],"mounting":"BA-Ausruestungsstaender Kombistander","level":null,"source":"SBB haltestelle-uhr","source_id":"179147024"},
+{"kind":"clock","xy":[-7.13,2.21],"mounting":null,"level":null,"source":"SBB haltestelle-uhr","source_id":"277467700"},
+{"kind":"clock","xy":[71.43,-152.33],"mounting":"BA-Ausruestungsstaender Kippstander","level":null,"source":"SBB haltestelle-uhr","source_id":"277467730"}
+]

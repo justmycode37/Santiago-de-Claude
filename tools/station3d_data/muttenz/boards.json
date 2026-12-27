@@ -1,0 +1,18 @@
+[
+{"ref":"1","xy":[-98.5,31.9],"front":"A","back":"A","mounting":"BA-Ausruestungsstaender Kombistander","hanging":false,"ref_from":"sbb","fid":"fid 327020631"},
+{"ref":"1","xy":[-61.86,13.8],"front":"A","back":"B","mounting":"BA-Ausruestungsstaender Kombistander","hanging":false,"ref_from":"sbb","fid":"fid 327020656"},
+{"ref":"1","xy":[-22.72,-5.5],"front":"B","back":"C","mounting":"BA-Ausruestungsstaender Kombistander","hanging":false,"ref_from":"sbb","fid":"fid 327020662"},
+{"ref":"1","xy":[97.69,-64.35],"front":"E","back":"E","mounting":"BA-Ausruestungsstaender Kippstander","hanging":false,"ref_from":"sbb","fid":"fid 327020718"},
+{"ref":"2","xy":[-56.82,26.18],"front":"A","back":"A","mounting":"BA-Ausruestungsstaender Kombistander","hanging":false,"ref_from":"sbb","fid":"fid 327020702"},
+{"ref":"2","xy":[-2.71,0.63],"front":"A","back":"B","mounting":"BA-Ausruestungsstaender Kombistander","hanging":false,"ref_from":"sbb","fid":"fid 327020677"},
+{"ref":"3","xy":[-56.82,26.18],"front":"A","back":"A","mounting":"BA-Ausruestungsstaender Kombistander","hanging":false,"ref_from":"sbb","fid":"fid 327020693"},
+{"ref":"3","xy":[-2.71,0.63],"front":"A","back":"B","mounting":"BA-Ausruestungsstaender Kombistander","hanging":false,"ref_from":"sbb","fid":"fid 327020621"},
+{"ref":"3","xy":[35.19,-17.15],"front":"B","back":"C","mounting":"BA-Ausruestungsstaender Kippstander","hanging":false,"ref_from":"sbb","fid":"fid 327020706"},
+{"ref":"3","xy":[84.37,-41.39],"front":"C","back":"D","mounting":"BA-Ausruestungsstaender Kippstander","hanging":false,"ref_from":"sbb","fid":"fid 327020723"},
+{"ref":"3","xy":[135.56,-67.15],"front":"D","back":"-","mounting":"FS-Mast 54","hanging":true,"ref_from":"sbb","fid":"fid 376555339"},
+{"ref":"4","xy":[-49.94,37.71],"front":"A","back":"A","mounting":"BA-Ausruestungsstaender Kippstander","hanging":false,"ref_from":"sbb","fid":"fid 291254134"},
+{"ref":"4","xy":[3.1,12.31],"front":"A","back":"B","mounting":"BA-Ausruestungsstaender Kippstander","hanging":false,"ref_from":"sbb","fid":"fid 291254095"},
+{"ref":"4","xy":[43.64,-6.94],"front":"B","back":"C","mounting":"BA-Ausruestungsstaender Kippstander","hanging":false,"ref_from":"sbb","fid":"fid 291254078"},
+{"ref":"4","xy":[85.35,-26.8],"front":"C","back":"D","mounting":"BA-Dach_BE Perrondach 3","hanging":true,"ref_from":"sbb","fid":"fid 323765426"},
+{"ref":"4","xy":[142.35,-53.34],"front":"D","back":"D","mounting":"FS-Mast 53","hanging":true,"ref_from":"sbb","fid":"fid 291254112"}
+]

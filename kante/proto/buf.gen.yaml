@@ -1,0 +1,13 @@
+# The app's code from the schema (kante/proto/README.md): `npm run proto` at the repository's root.
+version: v2
+inputs:
+  - directory: .
+plugins:
+  # protobuf-es: JavaScript with its types beside it (.d.ts), not TypeScript, so the app's checks (erasableSyntaxOnly)
+  # and node's type stripping (the tests) take its enums
+  - local: ../../node_modules/.bin/protoc-gen-es
+    out: ../../src/gen
+    opt:
+      - target=js+dts
+      - import_extension=js
+clean: true

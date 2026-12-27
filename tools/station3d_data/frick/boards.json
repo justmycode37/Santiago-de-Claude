@@ -1,0 +1,17 @@
+[
+{"ref":"1","xy":[-19.39,-55.4],"front":"A","back":"A","mounting":"BA-Ausruestungsstaender Andere","hanging":false,"ref_from":"sbb","fid":"fid 35479796"},
+{"ref":"1","xy":[15.12,5.46],"front":"B","back":"B","mounting":"BA-Dach_BE Kundencenterdach","hanging":true,"ref_from":"sbb","fid":"fid 35479750"},
+{"ref":"1","xy":[49.72,64.06],"front":"C","back":"C","mounting":"FS-Mast 111","hanging":true,"ref_from":"sbb","fid":"fid 35479743"},
+{"ref":"2","xy":[-60.14,-97.37],"front":"A","back":"A","mounting":"BA-Ausruestungsstaender Andere","hanging":false,"ref_from":"sbb","fid":"fid 35483185"},
+{"ref":"2","xy":[-47.61,-75.47],"front":"B","back":"B","mounting":"FS-Mast 96","hanging":true,"ref_from":"sbb","fid":"fid 35479805"},
+{"ref":"2","xy":[-11.04,-13.88],"front":"B","back":"B","mounting":"BA-Dach_BE PD auf Zw.-perron","hanging":true,"ref_from":"sbb","fid":"fid 35479779"},
+{"ref":"2","xy":[0.87,6.87],"front":"C","back":"C","mounting":"BA-Dach_BE PD auf Zw.-perron","hanging":true,"ref_from":"sbb","fid":"fid 35479760"},
+{"ref":"2","xy":[36.39,70.31],"front":"C","back":"C","mounting":"BA-Ausruestungsstaender Andere","hanging":false,"ref_from":"sbb","fid":"fid 35479734"},
+{"ref":"2","xy":[55.31,103.24],"front":"D","back":"D","mounting":"BA-Ausruestungsstaender Andere","hanging":false,"ref_from":"sbb","fid":"fid 35476927"},
+{"ref":"3","xy":[-60.14,-97.37],"front":"A","back":"A","mounting":"BA-Ausruestungsstaender Andere","hanging":false,"ref_from":"sbb","fid":"fid 35479818"},
+{"ref":"3","xy":[-47.61,-75.47],"front":"B","back":"B","mounting":"FS-Mast 96","hanging":true,"ref_from":"sbb","fid":"fid 35479814"},
+{"ref":"3","xy":[-13.24,-12.62],"front":"B","back":"B","mounting":"BA-Dach_BE PD auf Zw.-perron","hanging":true,"ref_from":"sbb","fid":"fid 35479788"},
+{"ref":"3","xy":[-1.3,8.08],"front":"C","back":"C","mounting":"BA-Dach_BE PD auf Zw.-perron","hanging":true,"ref_from":"sbb","fid":"fid 35479770"},
+{"ref":"3","xy":[36.39,70.31],"front":"C","back":"C","mounting":"BA-Ausruestungsstaender Andere","hanging":false,"ref_from":"sbb","fid":"fid 35479725"},
+{"ref":"3","xy":[55.31,103.24],"front":"D","back":"D","mounting":"BA-Ausruestungsstaender Andere","hanging":false,"ref_from":"sbb","fid":"fid 35476918"}
+]

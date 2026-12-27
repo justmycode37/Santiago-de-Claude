@@ -1,0 +1,18 @@
+[
+{"kind":"clock","xy":[-58.57,80.92],"mounting":"BA-Dach_BE Perron 2/3","level":null,"source":"SBB haltestelle-uhr","source_id":"38853586"},
+{"kind":"clock","xy":[-11.39,-36.86],"mounting":"BA-Gebaeude","level":null,"source":"SBB haltestelle-uhr","source_id":"38860933"},
+{"kind":"clock","xy":[52.72,-55.25],"mounting":null,"level":null,"source":"SBB haltestelle-uhr","source_id":"38852813"},
+{"kind":"clock","xy":[84.93,-74.42],"mounting":null,"level":null,"source":"SBB haltestelle-uhr","source_id":"38852819"},
+{"kind":"clock","xy":[-60.09,58.64],"mounting":"BA-Gebaeude","level":null,"source":"SBB haltestelle-uhr","source_id":"38853590"},
+{"kind":"clock","xy":[-38.25,27.38],"mounting":"BA-Gebaeude","level":null,"source":"SBB haltestelle-uhr","source_id":"38853594"},
+{"kind":"clock","xy":[29.18,-18.14],"mounting":"IB-Stuetzbauwerk","level":null,"source":"SBB haltestelle-uhr","source_id":"38852809"},
+{"kind":"clock","xy":[12.5,-26.47],"mounting":"BA-Dach_BE Hausperron","level":null,"source":"SBB haltestelle-uhr","source_id":"38852805"},
+{"kind":"clock","xy":[74.56,-53.9],"mounting":"BA-Dach_BE Perron 2/3","level":null,"source":"SBB haltestelle-uhr","source_id":"38852815"},
+{"kind":"clock","xy":[-21.52,29.75],"mounting":"BA-Gebaeude","level":null,"source":"SBB haltestelle-uhr","source_id":"38853598"},
+{"kind":"ticket_machine","xy":[-34.89,21.43],"mounting":"S-POS","level":null,"source":"SBB billetautomat","source_id":"03003258"},
+{"kind":"ticket_machine","xy":[26.82,-18.5],"mounting":"ePOS","level":null,"source":"SBB billetautomat","source_id":"03003265"},
+{"kind":"ticket_machine","xy":[-28.95,-15.19],"mounting":"ePOS","level":null,"source":"SBB billetautomat","source_id":"03003255"},
+{"kind":"ticket_machine","xy":[-27.73,-14.08],"mounting":"ePOS","level":null,"source":"SBB billetautomat","source_id":"03003266"},
+{"kind":"ticket_machine","xy":[16.43,-30.59],"mounting":"ePOS","level":null,"source":"SBB billetautomat","source_id":"03003263"},
+{"kind":"ticket_machine","xy":[16.78,-31.58],"mounting":"S-POS","level":null,"source":"SBB billetautomat","source_id":"03003259"}
+]

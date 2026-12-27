@@ -1,0 +1,4 @@
+[
+{"kind":"clock","xy":[-7.78,10.98],"mounting":"BA-Dach_BE Hausperrondach","level":null,"source":"SBB haltestelle-uhr","source_id":"38850362"},
+{"kind":"ticket_machine","xy":[-9.26,15.59],"mounting":"ePOS","level":null,"source":"SBB billetautomat","source_id":"06044253"}
+]
