@@ -106,6 +106,15 @@ enum LiveScenes {
             }
             await all["tracking-ride"]!(app, trip)
         },
+        // a dropped pin's card, and the wait for a tap, on the way
+        "tracking-pin": { app, trip in
+            Task { try? await Task.sleep(for: .seconds(14)); await SearchScenes.all["place-pin"]!(app, "") }
+            await all["tracking-ride"]!(app, trip)
+        },
+        "tracking-pick-on-map": { app, trip in
+            Task { try? await Task.sleep(for: .seconds(14)); SearchScenes.pickOnMap(.underWay) }
+            await all["tracking-ride"]!(app, trip)
+        },
         "tracking-timetable": { app, trip in await start(app, trip) },
     ]
 

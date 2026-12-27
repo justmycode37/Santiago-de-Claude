@@ -52225,6 +52225,28 @@
         }
       }
     },
+    "Via here": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Via hier"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Via ici"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Via qui"
+          }
+        }
+      }
+    },
     "Via station": {
       "localizations": {
         "de": {

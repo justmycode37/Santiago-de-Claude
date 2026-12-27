@@ -169,6 +169,34 @@ final class SearchStoreTests: XCTestCase {
         XCTAssertEqual(app.mapPath.count, 1)
     }
 
+    /// "Pick a spot on the map" for the trip that is followed: its guide makes way and comes back, the planned trip stays as it is.
+    func testASpotForTheTripUnderWay() async {
+        names("Rosengarten")
+        app.open(.journeys)
+        app.journeys.followedID = "a"
+        app.open(.tracking("a"))
+        var told: [String] = []
+        func pick() { store.pickOnMap(.underWay) { [app] in told.append($0.name); XCTAssertEqual(app.mapPath.last, .tracking("a"), "the guide is back first") } }
+        pick()
+        XCTAssertTrue(app.mapPath.isEmpty)
+        XCTAssertTrue(app.sheetIsUp(store))
+        store.leavePicking()
+        XCTAssertEqual(app.mapPath.last, .tracking("a"))
+        XCTAssertEqual(told, [])
+
+        pick()
+        store.mapTapped(spot)
+        await eventually { !told.isEmpty }
+        XCTAssertEqual(told, ["Rosengarten"])
+        XCTAssertNil(store.pickingOnMap)
+        XCTAssertNil(app.journeys.via)
+
+        pick()
+        app.journeys.followedID = nil // (the strip's cross)
+        store.leavePicking()
+        XCTAssertFalse(app.mapPath.contains(.tracking("a")), "it has ended meanwhile")
+    }
+
     func testBothEndsAtOneSpotWaitForAnotherTap() async {
         names("Kramgasse 12")
         app.page = .now

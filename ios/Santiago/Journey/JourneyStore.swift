@@ -103,7 +103,7 @@ final class JourneyStore {
     /// While loading: only the times are asked for again, by the app itself; the list stays as it is.
     private(set) var isRefreshing = false
     /// What the engine can do ("via", and "via_place": any place as one), once it has said so.
-    private(set) var features: Set<String> = []
+    var features: Set<String> = [] // (set here only, and by the tests)
     /// Another start or end for the plan while an add-on covers part of the trip (Journey/TripAddons.swift).
     private(set) var detour: TripDetour?
 

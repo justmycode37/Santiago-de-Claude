@@ -58,7 +58,7 @@ final class TrackingStore {
 
     // MARK: Internals
 
-    @ObservationIgnored private let app: AppModel
+    @ObservationIgnored let app: AppModel
     @ObservationIgnored private let live: LiveVehiclesStore
     @ObservationIgnored private let reminders: ReminderCenter
     /// The engine's clock (shared with the vehicles): the times of the trip are the engine's.

@@ -932,6 +932,68 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertEqual(app.mapPath.last, .tracking("new"))
     }
 
+    // MARK: A spot on the map as a stop on the way
+
+    private func search() -> SearchStore {
+        let s = SearchStore(history: SearchHistory(defaults: defaults), saved: SavedPlaces(defaults: defaults),
+                            places: PlaceSearch(engine: FakeEngine([]), web: FakeWeb().web, memory: AnswerMemory(), pictures: WikidataMemory()))
+        s.attach(app)
+        return s
+    }
+    private func pin(_ east: Double) -> AppPlace { SearchStore.pin(LatLon(Town.at(east, 0)), title: "Spot \(Int(east))").appPlace }
+
+    func testAPinIsAStopOfTheTripUnderWay() async throws {
+        try await underWay(in: -10)
+        let search = search(), spot = pin(12_000)
+        XCTAssertFalse(tracking.takesVia(spot), "the engine is not known yet to plan by any place")
+        app.journeys.features = ["via", "via_place"]
+        app.open(.tracking("old"))
+        app.open(.place(spot))
+        XCTAssertTrue(tracking.takesVia(spot))
+        tracking.goVia(spot, search)
+        XCTAssertEqual(app.mapPath, [.tracking("old")], "the card has gone, the guide is there")
+        XCTAssertTrue(tracking.isReplanning)
+        XCTAssertFalse(tracking.takesVia(spot), "one after the other")
+        await until("the way on is there") { !tracking.isReplanning }
+        XCTAssertEqual(Wire.plans.last?.via.count, 1)
+        XCTAssertEqual(tracking.own?.via?.all.map(\.place.title), ["Spot 12000"])
+        app.journeys.features = ["via"]
+        XCTAssertFalse(tracking.takesVia(spot), "only by stations")
+    }
+
+    func testAPinIsAStopOfTheTripPlannedUnderItsCard() async throws {
+        let search = search(), spot = pin(12_000)
+        app.journeys.features = ["via", "via_place"]
+        app.to = nil
+        XCTAssertFalse(tracking.takesVia(spot), "no trip")
+        fromHereToZug()
+        app.page = .now
+        app.open(.journeys)
+        app.page = .map
+        app.open(.place(spot))
+        XCTAssertTrue(tracking.takesVia(spot))
+        tracking.goVia(spot, search)
+        XCTAssertEqual(app.journeys.vias.map(\.place.title), ["Spot 12000"])
+        XCTAssertEqual(app.page, .now, "to the page that has the trip")
+        XCTAssertTrue(app.mapPath.isEmpty)
+        app.journeys.vias = [1, 2, 3].map { JourneyVia(place: JourneyEnd(pin($0 * 1000)), stayS: 0) }
+        XCTAssertFalse(tracking.takesVia(pin(9000)), "three at most")
+        app.journeys.vias = []
+        XCTAssertFalse(tracking.takesVia(try XCTUnwrap(app.to)), "it is where they go")
+    }
+
+    /// The list of stops was opened, and another way was found before the spot was tapped.
+    func testASpotIsPutAfterTheStopsThatThereAre() async throws {
+        try await underWay(in: -10)
+        let ahead = tracking.viasAhead()
+        tracking.addVia(pin(14_000), to: [rosengarten], of: ahead)
+        await until("the way on is there") { !tracking.isReplanning }
+        XCTAssertEqual(tracking.own?.via?.all.map(\.place.title), ["Rosengarten", "Spot 14000"], "after those of the list")
+        tracking.addVia(pin(16_000), to: [], of: ahead)
+        await until("the way on is there") { !tracking.isReplanning }
+        XCTAssertEqual(tracking.own?.via?.all.map(\.place.title), ["Rosengarten", "Spot 14000", "Spot 16000"], "that list is of no use any more")
+    }
+
     /// What stands at a pin is known while the way by it is planned, or after.
     func testAPinOnTheWayGetsItsNameWithoutAnotherPlan() async throws {
         func pin(_ east: Double) -> JourneyVia { JourneyVia(place: JourneyEnd(title: "Dropped pin", at: Town.at(east, 0)), stayS: 0) }
