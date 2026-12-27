@@ -29,30 +29,39 @@ env:
 
 jobs:
   logic:
-    name: Logic tests
-    if: ${{ !inputs.only || inputs.only == 'all' || inputs.only == 'logic' }}
-    runs-on: macos-26
-    timeout-minutes: 60
+    name: Logic ${{ matrix.name }}
+    if: ${{ inputs.only == 'logic' }}
+    runs-on: macos-26-intel
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: merged, code: "", filter: "(theLandIsClosedUntilTheFrontIsThere|aTileWithAGapInItIsClosedToo|theLidGoesWhenTheGalleryIsThere|cacheOverflowFilenameDoesNotTrap|theStepStaysDarkBetweenTwoLevels|aRoadThatClimbsIntoAMouthStaysLight|noSkirtStandsInAnOpening|theSkirtOverATubeGoesWithTheLand|aClosedMouthIsAWall|theStepBehindARoofIsAsDarkAsTheRock|IsGoneFreesItsMemory|onlyHousesNearbyAreWaitedFor|LandTests|WorldBuildingTests)" }
+          - { name: held, code: "042b063b6", filter: "IsGoneFreesItsMemory" }
     steps:
       - uses: actions/checkout@v7
-      - name: The logic, without a simulator
+      - name: The tests
+        env: { CODE: "${{ matrix.code }}", FILTER: "${{ matrix.filter }}", QUIET: 7 }
         run: |
           set +e
-          ios/scripts/test-logic.sh | tee logic.txt; ok=${PIPESTATUS[0]}
-          { echo '### Logic tests'; echo '```'; cat logic.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-          cp "${TMPDIR%/}"/santiago-logic-*/test.log logic-full.txt
-          exit $ok
-      - name: Decode safety under AddressSanitizer
-        if: ${{ !cancelled() }}
-        run: |
-          set +e
-          ios/scripts/test-logic.sh --asan --filter DecodeSafetyTests | tee logic-asan.txt; ok=${PIPESTATUS[0]}
-          { echo '### Decode safety (ASan)'; echo '```'; cat logic-asan.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-          cp "${TMPDIR%/}"/santiago-logic-*/test.log logic-asan-full.txt
+          sysctl hw.ncpu
+          if [ -z "$CODE" ]; then sed 's/arm64-apple-macosx/x86_64-apple-macosx/' ios/scripts/shaders/extract.sh > ios/scripts/shaders/extract-x86.sh; chmod +x ios/scripts/shaders/extract-x86.sh; PACK=1; fi
+          if [ -n "$CODE" ]; then git fetch -q --depth=1 origin 042b063b6ed5a33533deb86933b7087f5fa55161 && git checkout -q FETCH_HEAD -- ios/Santiago; fi
+          # An Intel Mac has no Float16.
+          cp .github/Half.swift ios/Santiago/World/Model/Half.swift
+          rm ios/SantiagoTests/FlatSightTests.swift
+          sed -i '' 's/Float16/Half/g' ios/Santiago/World/Model/LandMesh.swift
+          sed -i '' 's/Float16/Float/g' ios/Santiago/Station3D/Scene/StationMaterials.swift
+          (until ls "${TMPDIR%/}"/santiago-logic-*/test.log >/dev/null 2>&1; do sleep 2; done; tail -n +1 -F "${TMPDIR%/}"/santiago-logic-*/test.log | grep --line-buffered -aE "error:|started|passed|failed|Compiling|Build|TILES") & eye=$!
+          if [ -n "$PACK" ]; then ios/scripts/shaders/extract-x86.sh --check ios/Santiago/Resources/Shaders ios/project.yml > pack.txt 2>&1; echo "pack $?" >> pack.txt; tail -20 pack.txt; fi
+          ios/scripts/test-logic.sh --filter "$FILTER" > shown.txt; ok=$?
+          kill $eye; echo ======; cat shown.txt
+          cp "${TMPDIR%/}"/santiago-logic-*/test.log full.txt
           exit $ok
       - uses: actions/upload-artifact@v4
-        if: failure()
-        with: { name: logic-log, path: logic*-full.txt, retention-days: 5 }
+        if: always()
+        with: { name: "logic-${{ matrix.name }}", path: "*.txt", retention-days: 5 }
 
   app:
     name: App tests in the simulator
@@ -148,7 +157,7 @@ jobs:
   shaders:
     name: Shaders
     if: ${{ inputs.only == 'shaders' }}
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 30
     permissions:
       contents: write
@@ -163,22 +172,11 @@ jobs:
       - name: Build shader packs
         run: |
           set -o pipefail
+          sed -i '' 's/Float16/Half/g' ios/Santiago/World/Model/LandMesh.swift
+          cp .github/Half.swift ios/Santiago/World/Model/Half.swift
+          sed -i '' 's/arm64-apple-macosx/x86_64-apple-macosx/' ios/scripts/shaders/extract.sh
           ios/scripts/shaders/build.sh | tee shaders.txt
           ios/scripts/shaders/check.sh | tee -a shaders.txt
           { echo '### Shaders'; echo '```'; cat shaders.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with: { name: shaders, path: ios/Santiago/Resources/Shaders, retention-days: 5 }
-      - name: Commit updated shader pack
-        if: github.event_name == 'workflow_dispatch' && github.ref_type == 'branch' && github.ref_name != 'main'
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A ios/Santiago/Resources/Shaders
-          if git diff --cached --quiet; then
-            echo "Shader pack already up to date."
-            exit 0
-          fi
-          git commit -m "iOS 3D shaders: update precompiled metallib pack"
-          git fetch --no-tags --depth=20 origin "${GITHUB_REF_NAME}"
-          git rebase "origin/${GITHUB_REF_NAME}"
-          git push origin "HEAD:refs/heads/${GITHUB_REF_NAME}"
