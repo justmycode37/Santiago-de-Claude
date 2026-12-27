@@ -1,1 +1,11 @@
 2726 texts, 0 to put right
+✘ Suite WorldLoadTests failed after 67.061 seconds with 2 issues.
+✘ Test housesOnLandThatStaysCoarseAreAskedForInTheEnd() failed after 0.036 seconds with 2 issues.
+✘ Test housesOnLandThatStaysCoarseAreAskedForInTheEnd() recorded an issue at WorldLoadTests.swift:3797:13: Expectation failed: (late.count → 103) <= (2 * seen.count + 12 → 74)
+✘ Test housesOnLandThatStaysCoarseAreAskedForInTheEnd() recorded an issue at WorldLoadTests.swift:3797:13: Expectation failed: (late.count → 197) <= (2 * seen.count + 12 → 168)
+✘ Test run with 91 tests in 1 suite failed after 67.063 seconds with 2 issues.
+✔ Test run with 34 tests in 3 suites passed after 21.654 seconds.
+✘ Test run with 91 tests in 1 suite failed after 67.063 seconds with 2 issues.
+MEMORY at most 74 MB, with aBuildingsNumber(),aCoveredBridgeDoesNotReachDownIntoTheRiver(),aDamagedFileDoesNoHarm(_:),aFadeIsFinishedBeforeTheNext(),aFootprintHasItsShape(),aLevelStaysAtItsBorder(),aRangeBeyondAllNumbersIsOne(),aRingOfNodesIsRefused(),aRoofWithoutWallsStaysUpAndASiloStands(),aSetOnAnotherServerIsNotAskedFor(),aSetThatCannotBeIsNotTaken(),aTileBecomesBuildings(),aTileWithCornersFarAwayIsRefused(),hugeNumbersDoNoHarm(_:),itComesBackFromTheDiskAsItWas(),matchesBaselineFixtureOutput(),newHousesGrowOrFade(),onlyAnAnswerWithBothSetsIsKept(),stationsAreFound(),theCellsRoundAPlace(),theDrawsStayWithinTheirNumbe
+MEMORY at most 115 MB, with groundPictureDrawsBaseBeforeReliefOnStillBarePagesAndNeverDoublesWhileMoving()
+FAILED (1), all of it: /var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T//santiago-logic-6452a517/test.log
