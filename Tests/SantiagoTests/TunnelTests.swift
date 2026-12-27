@@ -592,30 +592,6 @@ struct TunnelTests {
             } } } }
             #expect(open.isEmpty, "\(which), \(lower) m lower, \(f.place): \(open.count) of \(asked) looks go through, as \(open.first ?? "")")
         }
-        if which == 6, lower == 1.55 {
-            func show(_ p: SIMD3<Double>) -> String { String(format: "%.3f/%.3f/%.3f", p.x, p.y, p.z) }
-            for (k, h) in file.holes[f.holes].enumerated() {
-                let m = try #require(TunnelMouth(file, f, h)), z: Double = m.line[0].z
-                print("TRACE hole \(k) middle \(m.middle) half \(m.half) share \(m.share) lean \(m.lean) walls \(m.walls) z \(z) left \(f.left) right \(f.rightEnd)")
-                for t: Double in [-0.98, -0.91, -0.84, -0.77, 0.77, 0.84, 0.91, 0.98] {
-                    let side: Double = t > 0 ? 1 : -1
-                    let foot = SIMD3<Double>(m.middle + t * m.half, 0, z - 0.8), way = SIMD3<Double>(side, 1, -(2.0).squareRoot())
-                    let from: SIMD3<Double> = foot - way * 12, to: SIMD3<Double> = foot + way * 12, d: SIMD3<Double> = to - from
-                    var text = "TRACE \(k) t \(t)"
-                    if let x = first(from, to, b.land) { text += " land " + show(from + d * x.at) + " of " + b.land[x.which].map(show).joined(separator: " ") }
-                    if let x = first(from, to, b.front) { text += " front " + show(from + d * x.at) + " of " + b.front[x.which].map(show).joined(separator: " ") }
-                    print(text)
-                }
-                for c in b.front {
-                    let low = c.allSatisfy { (p: SIMD3<Double>) -> Bool in p.z < z + 0.2 && abs(p.y) < 3 && abs(p.x - m.middle) < m.half + 2 }
-                    if low { print("TRACE low \(k) " + c.map(show).joined(separator: " ")) }
-                }
-                for c in b.land {
-                    let near = c.contains { (p: SIMD3<Double>) -> Bool in abs(p.y) < 3 && abs(p.x - m.middle) > m.half - 1.5 && abs(p.x - m.middle) < m.half + 2 }
-                    if near { print("TRACE ground \(k) " + c.map(show).joined(separator: " ")) }
-                }
-            }
-        }
         // And the floor goes down there over the whole width of each opening.
         for h in file.holes[f.holes] {
             let m = try #require(TunnelMouth(file, f, h))
