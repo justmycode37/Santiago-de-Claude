@@ -122,7 +122,7 @@ export function liveParts(now: number, following = false): LiveLine | null {
   }
   if (t) {
     if (t.arrived) return gps(following && TRIP.look ? steer('You have arrived', [], []) : ['You have arrived']);
-    const p = journeyProgress(), st = steps[t.i], left = Math.max(0, tripLayout().lens[t.i] - t.kmIn) * 1000;
+    const p = journeyProgress(), st = steps[t.i], left = Math.max(0, tripLayout().lens[t.i] - t.kmIn) * 1000 + (t.aside ?? 0);
     if (st.type === 'ride') return waitingToBoard(st, t.kmIn, now)
       ? gps(following ? boarding(st, now) : [...boardIn(st, 'At ', ' · '), kBadge(st.s.line), ` ${leaves(st.t0!, now, st.s)}`, ...depTail(st)])
       : onRide(st, stopsAfter(st, p?.i === t.i ? p.kmIn : t.kmIn), 'gps', following, now);

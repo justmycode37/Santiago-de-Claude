@@ -20,6 +20,7 @@ import { rideTrouble } from './ride-trouble.ts';
 import { SETTINGS } from '../settings.ts';
 import { viasOf } from '../shared-journey.ts';
 import { noteFix } from './walk-reroute.ts';
+import { noteArrival, onArrivalPlatform } from './arrival-platform.ts';
 import { KANTE_LIVE, type KanteAdvancedPosition } from '../live.ts';
 import type { JourneyRide } from '../engine-journey.ts';
 import { engineNow, nowMs, toNow } from '../now.ts';
@@ -31,6 +32,8 @@ export interface TripSnap extends TripPlace { cost: number; d: number; km: numbe
 export interface TrackState extends TripSnap {
   v: number; offCount: number; offAt?: number; off: boolean; backCount?: number;
   onRoute?: boolean; lastOn?: { i: number; kmIn: number }; missed?: JourneyRideStep | null; arrived?: boolean;
+  /** Metres along the platform you got off at to your walk (`onArrivalPlatform`). */
+  aside?: number;
 }
 type VehicleState = { km: number; at?: string | null; from?: string | null; to?: string | null }
   & ({ engine: KanteAdvancedPosition; tNow: number; trip: Trip } | { engine?: undefined; tNow?: undefined; trip?: undefined });
@@ -43,11 +46,11 @@ const MISSED_MS = { measured: 90000, forecast: 3 * 60000, timetable: 8 * 60000 }
 const streetCache = new WeakMap<MapTile, StreetSegment[]>(), resolvedGrade = new WeakMap<RoutedWalk, HillCue | null>();
 const offWeight = (acc: number) => Math.min(1, Math.max(0.3, 30 / Math.max(1, acc)));
 const pointAlong = (cs: LngLat[], km: number): LngLat | null => (cs.length ? pointAtKm(cs, cumOf(cs), km) : null);
-const walkedPoints = (st: JourneyStep) => (st.walked || []).reduce((n, pc) => n + pc.coords.length, 0);
+export const walkedPoints = (st: JourneyStep) => (st.walked || []).reduce((n, pc) => n + pc.coords.length, 0);
 const activeTrack = () => (tracking.track && !tracking.track.off && gpsOn() ? tracking.track : null);
 const isRoutedFoot = (st: JourneyStep | null | undefined) => !!st && st.type !== 'ride' && (st.walks || []).some((w) => w?.net && !w.approx);
 const tripEndPoint = () => journey.steps.map(stepLine).filter((cs) => cs.length).at(-1)?.at(-1) ?? null;
-function stepLine(st: JourneyStep): LngLat[] {
+export function stepLine(st: JourneyStep): LngLat[] {
   if (st._lv === tracking.geoVersion) return st._line!;
   const cs = st.type === 'ride' ? st.path : [...(st.walked || []).flatMap((pc) => pc.coords), ...(st.lines || []).flat()];
   return Object.assign(st, { _lv: tracking.geoVersion, _line: cs.length || st.type !== 'change' ? cs || [] : (st.points.filter(Boolean).slice(-1) as LngLat[]) })._line!;
@@ -256,22 +259,25 @@ function trackOnce() {
     ...rest, i: journey.steps.length - 1, kmIn: 0, km: lay.total, v: tracking.geoVersion, offCount: 0, off: false, onRoute: true, arrived: true, missed: null, ...extra,
   });
   if (tracking.arrivedAt === journey.steps) return void (tracking.track = arrive(s));
-  const here = journey.steps[s.i], tolAcc = Math.min(Math.max(userAccuracy, rawAcc), OFF_ACC);
+  const tolAcc = Math.min(Math.max(userAccuracy, rawAcc), OFF_ACC), alight = onArrivalPlatform(s, userLngLat!, Math.max(25, tolAcc) + 20, now);
+  if (alight?.snap) s = alight.snap;
+  const here = journey.steps[s.i];
   const tol = isRoutedFoot(here) && !s.guess ? Math.max(25, tolAcc) + 20 : Math.max(35, tolAcc) + 30;
-  const plat = s.d > 30 ? toPlatform(s) : Infinity, onPlat = plat <= tol, near = Math.min(s.d, free ? free.d : Infinity, plat), onRoute = !!tracking.track?.onRoute || near <= tol;
+  const plat = s.d > 30 ? toPlatform(s) : Infinity, boarding = plat <= tol, onPlat = boarding || !!alight, near = Math.min(s.d, free ? free.d : Infinity, plat, alight?.d ?? Infinity), onRoute = !!tracking.track?.onRoute || near <= tol;
   if (notOnItYet() && !onRoute) return void (tracking.track = null);
   const was = tracking.track, wasOff = !!was?.off, inc = fresh ? 1 : 0, backCount = wasOff && near <= tol ? (was!.backCount || 0) + inc : 0;
   const offCount = near > tol ? (was?.offCount || 0) + inc : wasOff && backCount < (poor ? 2 : 1) ? was!.offCount : 0;
-  const offAt = near > tol ? (was?.offCount && was.offAt) || fixAt : undefined, hold = onRoute && !onPlat && noteFix(s, fresh, fixAt, tol);
+  const offAt = near > tol ? (was?.offCount && was.offAt) || fixAt : undefined, hold = onRoute && !boarding && noteFix(s, fresh, fixAt, tol);
   const off = ((poor ? offCount >= 3 && fixAt - (offAt ?? fixAt) >= OFF_POOR_MS : offCount >= 2) || (wasOff && offCount > 0)) && !hold;
   const lastOn = s.d <= tol || onPlat ? { i: s.i, kmIn: s.kmIn } : was?.lastOn;
-  tracking.track = { ...s, v: tracking.geoVersion, offCount, offAt: offAt ?? (wasOff ? was!.offAt : undefined), backCount, off, onRoute, lastOn };
+  tracking.track = { ...s, v: tracking.geoVersion, offCount, offAt: offAt ?? (wasOff ? was!.offAt : undefined), backCount, off, onRoute, lastOn, ...(alight?.snap && s.d > 30 && { aside: s.d }) };
   const sure = rawAcc <= OFF_ACC, noteSure = (astray: boolean) => { tracking.sure = { steps: journey.steps, ll: seen?.ll ?? userLngLat!, acc: rawAcc, t: fixAt, astray }; };
   if (off) {
     if (fresh && sure) noteSure(true);
     return void (fresh && seenFrom(lastOn?.i ?? 0, now));
   }
   if (fresh && here.type === 'ride') noteRolling(here, s.kmIn);
+  if (fresh && s.d <= tol && !alight) noteArrival(s, now);
   if (fresh) gotAndSeen(s, now, s.d <= tol || onPlat);
   const dest = destMarker._map && destMarker.getLngLat().toArray(), pastRides = journey.steps.slice(s.i).every((st) => st.type !== 'ride');
   const fixLL = seen?.ll ?? userLngLat!, radius = Math.min(0.04, Math.max(0.02, rawAcc / 1000)), end = tripEndPoint();

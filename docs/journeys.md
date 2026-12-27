@@ -368,6 +368,12 @@ position drifts as fast, so only fixes good to 30 m count, to 60 m when the phon
 measures under 3 m/s.
 A journey planned from on board has you on it from the start.
 
+Whoever gets off a long train further along the platform than its line ends is on the way too (`onArrivalPlatform()` in
+`src/app/arrival-platform.ts`): up to 200 m straight on from the line's end, beside it as far as a position may be off a walk
+(45 m with good GPS), for five minutes or until you have gone down your walk. The engine is asked for the way from where you
+stand; until it answers, or without an answer, the metres along the platform are added to the walk (`aside`). Trains only. The
+platform's own length is not known: the known edges are single points.
+
 A change the next ride can no longer make says "left" only when its departure was measured, else "was due"
 (`src/app/live-line.ts`). Tested by `tools/test_walk_nav.mts` (15).
 

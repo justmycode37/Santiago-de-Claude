@@ -1508,6 +1508,94 @@ await testAsync('a train without a stop between: "get off" (the buzz) not at its
   }
 });
 
+// Off the IC 1 in Zürich HB: its line ends in the middle of platform 33, the way through the station starts there and goes down to platform 43/44 (metres from it)
+const HB = { track: [[-2000, 800], [-691, 282], [-555, 229], [-411, 164], [-1, -2]], down: [[-5, 9], [-20, 14], [-17, 20], [-11, 36], [-5, 53], [8, 84], [17, 103], [20, 111], [39, 103]] };
+/** `m` metres along the platform from where the line ends, `side` metres to its left. */
+const along = (m: number, side = 0): LngLat => ((l) => at(-1 + (m * 410 + side * 166) / l, -2 + (-m * 166 + side * 410) / l))(Math.hypot(410, 166));
+async function showArrival({ bus = false, change = true } = {}) {
+  const arr = Math.ceil(clock / 1000) + 3600, line = (name: string, category: string, mode = Mode.RAIL) => ({ line: { name, category, mode, operator: 'SBB' } });
+  const [bern, hb, on, end] = [quay('b6', at(-2000, 800), 'Bern'), quay('z33', at(-1, -2), 'Zürich HB'), quay('z43', at(161, 58), 'Zürich HB'), quay('w5', at(14000, 13500), 'Winterthur')];
+  const g = HB.down.map(([e, n]) => at(e, n)), ic = ride('1', bern, arr - 120, hb, arr, LiveState.TIMETABLE, undefined,
+    { ...(bus ? line('1', 'B', Mode.BUS) : line('1', 'IC')), path: pathOf(HB.track.map(([e, n]) => at(e, n))), pathAt: [0, 4] });
+  await showJ(change ? [ic, walkLeg(WalkKind.TRANSFER, g, point(g[0], hb), point(at(161, 58), on), arr, 141),
+    ride('11', on, arr + 600, end, arr + 1800, LiveState.TIMETABLE, undefined, line('11', 'S'))] : [ic], change ? at(14000, 13500) : at(-1, -2), change ? 'Winterthur' : 'Zürich HB');
+  busTrip = null;
+  asked.length = 0;
+  const t = () => S.tracking.track!, isOff = () => t().off || LL.liveParts(clock)!.parts.join('').includes('Off the route');
+  /** A fix so long after the arrival: whether it says "Off the route". */
+  const fix = (p: LngLat, s: number) => (gpsAt(p, arr + s), isOff()) as boolean;
+  /** With the train, in a coach that stops `m` metres past the end of its line. */
+  const arrive = (m: number) => { for (let s = -30; s <= 0; s += 2) assert(!fix(along(m + s * 12), s), `${m} m past the line's end, ${s} s`); };
+  return { fix, t, arrive, left: () => (TR.tripLayout().lens[t().i] - t().kmIn) * 1000 + (t().aside ?? 0) };
+}
+await testAsync('off a long train, further along its platform than its line ends, is on the way', async () => {
+  const wait = () => new Promise<Walk>(nothing);
+  walkAnswer = wait;
+  for (const m of [75, 50, 120, 190]) {
+    const { fix, t, arrive, left } = await showArrival();
+    arrive(m);
+    for (let k = 1; k <= 60; k++) assert(!fix(along(m), 2 * k), `${m} m along, ${2 * k} s after`);
+    eq(t().i, 1, `${m} m along: on the walk`);
+    const metres = 147 + G.distM(along(m), at(-5, 9));
+    assert(Math.abs(left() - metres) < 14 && LL.liveParts(clock)!.parts.join('').includes(' m to '), `${m} m along: along the platform, and the walk (${left()} m, not ${metres})`);
+    assert(G.distM(LOC.userMarker.at!, along(m)) < 1, 'the dot stays where you are');
+  }
+
+  // the engine is asked for the way from where you stand; nothing is added to that one
+  const ways = [along(75), at(87, -34), at(150, 60), at(161, 58)];
+  walkAnswer = async (r) => walkOf(WalkKind.DIRECT, ways, point(ways[0]), point(ways[3]), r.time!, 178);
+  let a = await showArrival();
+  a.arrive(75);
+  for (let k = 1; k <= 10; k++) {
+    assert(!a.fix(along(75), 2 * k), `asking, ${2 * k} s after`);
+    await imm();
+  }
+  eq(asked.length, 1);
+  assert(Math.abs(a.left() - G.lengthKm(ways) * 1000) < 3, `its metres (${a.left()})`);
+  walkAnswer = wait;
+
+  a = await showArrival(); // along the platform and down the stairs
+  a.arrive(120);
+  const said: number[] = [];
+  let when = 0;
+  for (let m = 120; m >= 0; m -= 4) {
+    assert(!a.fix(along(m), (when += 3)), `back along it, at ${m} m`);
+    said.push(a.left());
+  }
+  assert(said[0] > 250 && Math.abs(said.at(-1)! - 147) < 20 && said.every((x, k) => !k || x < said[k - 1] + 1), `ever less to go: ${said.map(Math.round)}`);
+  for (const [e, n] of HB.down.slice(2)) assert(!a.fix(at(e, n), (when += 12)), 'down the stairs');
+  when += 60;
+  eq([1, 2, 3, 4].map((k) => a.fix(along(120), when + 3 * k)).at(-1), true, 'on your way already: back up at the far end it is said');
+
+  a = await showArrival(); // across the tracks, the other way from the stairs
+  a.arrive(75);
+  let out: boolean[] = [];
+  for (let side = 0; side >= -100; side -= 2) out.push(a.fix(along(75, side), 2 - side));
+  assert(!out.slice(0, 16).includes(true) && !out.slice(35).includes(false), `away from the platform: as before (${out.indexOf(true)})`);
+  a = await showArrival(); // on and on past its end
+  a.arrive(150);
+  out = [];
+  for (let m = 150; m <= 300; m += 3) out.push(a.fix(along(m), 2 + (m - 150) / 1.5));
+  assert(!out.slice(0, 17).includes(true) && out.at(-1), `past its end (${out.indexOf(true)})`);
+
+  a = await showArrival();
+  a.arrive(75);
+  out = Array.from({ length: 40 }, (_, k) => a.fix(along(75), 10 * (k + 1)));
+  assert(!out.slice(0, 29).includes(true) && out.at(-1), `for the first minutes only (${out.indexOf(true)})`);
+  a = await showArrival({ bus: true });
+  for (let s = -30; s <= 0; s += 2) a.fix(along(75 + s * 12), s);
+  eq([1, 2, 3, 4, 5].map((k) => a.fix(along(75), 3 * k)).at(-1), true, 'not off a bus');
+
+  a = await showArrival(); // ahead of time: still on the train
+  a.fix(at(-411, 164), -100);
+  for (let k = 0; k < 10; k++) assert(!a.fix(along(75), -80 + 3 * k), 'there early');
+  assert(LL.liveParts(clock)!.parts.join('').includes('Get off at Zürich HB'), `still "get off" (${LL.liveParts(clock)!.parts.join('')})`);
+  a = await showArrival({ change: false }); // the trip ends with the train
+  a.arrive(120);
+  for (let k = 1; k <= 5; k++) assert(!a.fix(along(120), 3 * k), 'at the end of the trip');
+  eq(a.t().arrived, true);
+});
+
 group('Walk start cues (src/walk-start.ts)');
 test('busExit, continuingStraight & hillStart', () => {
   const origin: LngLat = [7.43223, 46.9376], north = (m: number) => offset(origin, 0, m);
