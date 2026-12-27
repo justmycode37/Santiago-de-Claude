@@ -15,3 +15,13 @@ Error: ENOENT: no such file or directory, open '/private/tmp/v/was/src/map-layer
 }
 
 Node.js v24.24.0
+✘ Suite StationTests failed after 20.336 seconds with 8 issues.
+✘ Test aStopIsThereWhereverTheMiddleOfItsSquareLies() failed after 20.334 seconds with 8 issues.
+✘ Test aStopIsThereWhereverTheMiddleOfItsSquareLies() recorded an issue at StationTests.swift:418:13: Expectation failed: (part.numbers.pieces → 0) > 0
+✘ Test aStopIsThereWhereverTheMiddleOfItsSquareLies() recorded an issue at StationTests.swift:428:17: Expectation failed: (level.map { abs($0 - 434) < 1.5 } → nil) ?? false
+✘ Test run with 2 tests in 2 suites failed after 40.849 seconds with 8 issues.
+✔ Test run with 0 tests in 0 suites passed after 0.001 seconds.
+✘ Test run with 2 tests in 2 suites failed after 40.849 seconds with 8 issues.
+MEMORY at most 94 MB, with aStopIsThereWhereverTheMiddleOfItsSquareLies()
+FAILED (1), all of it: /var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T//santiago-logic-ba8f2b5e/test.log
+FAILED: the texts listed at the top
