@@ -19,7 +19,7 @@ jobs:
       - uses: actions/checkout@v7
       - run: apt-get update -qq && apt-get install -yqq zlib1g-dev python3 git >/dev/null
       - if: matrix.code == 'before'
-        run: git config --global --add safe.directory '*' && git fetch -q --depth=1 origin $(cat before.txt) && git checkout -q FETCH_HEAD -- ../ios/Santiago/World
+        run: git config --global --add safe.directory '*' && git fetch -q --depth=1 origin $(cat before.txt) && rm -rf ../ios/Santiago/World && git checkout -q FETCH_HEAD -- ../ios/Santiago/World
       - run: python3 prepare.py && mkdir -p data/tiles out && cp ../ios/Santiago/Resources/Data/Map/{bridges,tunnels}.bin data/
       - run: set -o pipefail; swift build --build-tests -Xswiftc -enable-testing -c release 2>&1 | grep -E "error|Compiling|Build" | sort -u | tail -40
       - run: set -o pipefail; swift test --skip-build -Xswiftc -enable-testing -c release 2>&1 | tee out/tests.txt | grep -aE "✘|Test run|error:|BRIDGES" | cut -c1-500 | tail -80
@@ -36,17 +36,17 @@ jobs:
       - uses: actions/checkout@v7
       - run: apt-get update -qq && apt-get install -yqq zlib1g-dev python3 python3-numpy python3-pil git >/dev/null
       - if: matrix.code == 'before'
-        run: git config --global --add safe.directory '*' && git fetch -q --depth=1 origin $(cat before.txt) && git checkout -q FETCH_HEAD -- ../ios/Santiago/World
+        run: git config --global --add safe.directory '*' && git fetch -q --depth=1 origin $(cat before.txt) && rm -rf ../ios/Santiago/World && git checkout -q FETCH_HEAD -- ../ios/Santiago/World
       - run: python3 prepare.py && mkdir -p data/tiles out && cp ../ios/Santiago/Resources/Data/Map/{bridges,tunnels}.bin data/
       - run: set -o pipefail; swift build -c release -Xswiftc -enable-testing --product Ends 2>&1 | grep -E "error|Build" | sort -u | tail; swift build -c release -Xswiftc -enable-testing --product Scene 2>&1 | grep -E "error|Build" | sort -u | tail
       - id: tiles
         uses: actions/cache/restore@v4
         with: { path: linux/data/tiles, key: "tiles-${{ hashFiles('linux/data/tiles.txt', 'linux/data/places.txt') }}", restore-keys: "tiles-" }
-      - run: python3 land.py data/tiles 17 < data/tiles.txt; python3 land.py data/tiles 18 $(python3 scene.py --around data/places.txt) || true
+      - run: python3 land.py data/tiles 17 < data/tiles.txt; python3 land.py data/tiles 15 < data/tiles15.txt; python3 land.py data/tiles 18 $(python3 scene.py --around data/places.txt) || true
       - if: steps.tiles.outputs.cache-hit != 'true' && matrix.code == 'after'
         uses: actions/cache/save@v4
         with: { path: linux/data/tiles, key: "tiles-${{ hashFiles('linux/data/tiles.txt', 'linux/data/places.txt') }}" }
-      - run: .build/release/Ends | tee out/count.txt
+      - run: (.build/release/Ends 17; echo "== land of level 15"; .build/release/Ends 15) | tee out/count.txt
       - if: always()
         run: .build/release/Scene && python3 scene.py data/places.txt out ${{ matrix.code }}
       - uses: actions/upload-artifact@v4
@@ -62,7 +62,7 @@ jobs:
       - uses: actions/checkout@v7
       - run: apt-get update -qq && apt-get install -yqq zlib1g-dev python3 python3-numpy git >/dev/null
       - if: matrix.code == 'before'
-        run: git config --global --add safe.directory '*' && git fetch -q --depth=1 origin $(cat before.txt) && git checkout -q FETCH_HEAD -- ../ios/Santiago/World
+        run: git config --global --add safe.directory '*' && git fetch -q --depth=1 origin $(cat before.txt) && rm -rf ../ios/Santiago/World && git checkout -q FETCH_HEAD -- ../ios/Santiago/World
       - run: python3 prepare.py && mkdir -p data out && cp ../ios/Santiago/Resources/Data/Map/{bridges,tunnels}.bin data/
       - run: for p in Holes Walls Joints Teeth; do swift build -c release -Xswiftc -enable-testing --product $p 2>&1 | grep -E "error|Build" | sort -u | tail -5; done
       - run: IOS=$PWD/../ios python3 joint-list.py > joints.txt; for p in Holes Walls Teeth; do echo "== $p"; .build/release/$p data/bridges.bin; done | tee out/country.txt; .build/release/Joints data/bridges.bin joints.txt > out/joints.txt; cp joints.txt out/list.txt

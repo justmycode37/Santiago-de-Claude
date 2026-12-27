@@ -21,7 +21,7 @@ for l in try String(contentsOfFile: "data/places.txt", encoding: .utf8).split(se
     let cx = own.x, cy = own.y
     for (key, cell) in bridges.cells where cell.rect.west < cx + 100 * own.metre && cell.rect.east > cx - 100 * own.metre && cell.rect.north < cy + 100 * own.metre && cell.rect.south > cy - 100 * own.metre {
         for isLong in [true, false] {
-            let m = BridgeMesh(bridges, key, isLong: isLong) { x, y in tiles.height(x, y) }
+            let m = BridgeMesh(bridges, key, isLong: isLong, tunnels: tunnels, rough: { x, y in tiles.off(x, y) }) { x, y in tiles.height(x, y) }
             for (layer, kind) in [(BridgeMesh.Layer.solid, Float(1)), (.near, 4), (.laid, 2)] { let l = m.part(layer); for t in stride(from: l.lowerBound, to: l.upperBound, by: 3) { add((0..<3).map { n in
                 let v = m.vertices[Int(m.indices[t + n])], x = m.frame.x + Double(v.x) * m.step * m.frame.metre, y = m.frame.y - Double(v.y) * m.step * m.frame.metre
                 return [Float((x - own.x) / own.metre), Float((own.y - y) / own.metre), Float(m.base + Double(v.z) * m.step), kind, Float(v.nx) / 127, Float(v.ny) / 127, Float(v.nz) / 127, Float(v.beside) / 100, Float(v.edge) / 100, Float(v.high) / 100, Float(v.tone)]

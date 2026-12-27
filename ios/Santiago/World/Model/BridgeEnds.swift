@@ -101,7 +101,9 @@ nonisolated extension BridgeMesh {
                 if !stops.isEmpty, stops[c] < asked { return nil }
                 let s = stops.isEmpty ? s : min(s, stops[c]), a = spot(s, across[c]), beside = (a.x + a.middle) * sign
                 guard s >= asked else { return (SIMD3(a.q.x, a.q.y, a.deck + Self.clears), s, a.deck, beside, a.paint) }
-                let land = ((stops.isEmpty ? known[k][c] : ground(a.q)) ?? a.deck) + 0.05
+                // (right at a front the land may be the hill's already)
+                let steady = stops.isEmpty || s < stops[c] ? .infinity : (ground(spot(s - 0.5, across[c]).q) ?? a.deck) + 0.3
+                let land = min(steady, (stops.isEmpty ? known[k][c] : ground(a.q)) ?? a.deck) + 0.05
                 guard s >= 0 else { return (SIMD3(a.q.x, a.q.y, max(a.deck + Self.clears, land)), s, land, beside, a.paint) }
                 // (what is held by a short wall comes down behind that)
                 let goal = goals[c] + lifts[c] * min(1, max(0, isShort ? 1 - (s - Self.shortly) : 1 - (s - Self.beyond) / 5))
@@ -144,17 +146,26 @@ nonisolated extension BridgeMesh {
     private func front(_ rows: [Double], _ known: [[Double?]], _ across: [Double], _ asked: Double, wide: Double, _ spot: (Double, Double) -> (q: SIMD2<Double>, x: Double, deck: Double)) -> (across: [Double], stops: [Double])? {
         /// (nil: nobody knows the land there)
         func over(_ s: Double, _ t: Double) -> Double? { let a = spot(s, t); return ground(a.q).map { $0 - a.deck } }
-        let first = rows.firstIndex { $0 >= asked } ?? 0
-        guard (first..<rows.count).contains(where: { k in
+        let first = rows.firstIndex { $0 >= asked } ?? 0, parts = max(4, Int((wide / 1.2).rounded(.up))) / 2 * 2, last = rows.last!, z = spot(0, 0).deck
+        // A tunnel's own front, on land of any level, as askew as it stands: asked for at the way's middle and 1.5 m to both sides of it.
+        var portal: (s: Double, slope: Double)?
+        if let s = mouth(z: z, upTo: last, { spot($0, 0).q }) {
+            let t = min(0.8, 3 / wide), sides = [-t, t].compactMap { t in mouth(z: z, upTo: last + 4) { spot($0, t).q }.map { (x: spot(max(0, $0), t).x, s: $0) } }
+            portal = (s, sides.count == 2 ? (sides[1].s - sides[0].s) / (sides[1].x - sides[0].x) : 0)
+        }
+        func isUpTo(_ t: Double) -> Double { portal.map { $0.s + $0.slope * spot(max(0, $0.s), t).x } ?? .infinity }
+        // (on land that may be off by a metre a wall is no steeper than a bank, and a slope beside the way is not where it seems)
+        let isRough = off(spot(0, 0).q) >= Self.telling
+        if portal != nil, isRough { return ([-1.0, 0, 1], [-1.0, 0, 1].map(isUpTo)) }
+        guard portal != nil || (first..<rows.count).contains(where: { k in
             let s = rows[k], up = across.indices.map { c in known[k][c].map { $0 - spot(s, across[c]).deck } ?? 0 }
             return across.indices.contains { c in
                 guard up[c] > 1 else { return false }
                 // (at one edge only: that is a slope beside the way)
                 if up[c] > 1 + 0.15 * max(0, s), up.min()! < up[c] / 2 { return true }
-                return Self.isFront(up[c], s, rise: k == first ? nil : known[k][c]! - (known[k - 1][c] ?? known[k][c]!), run: k == first ? 0 : s - rows[k - 1])
+                return Self.isFront(up[c], s, rise: k == first || isRough ? nil : known[k][c]! - (known[k - 1][c] ?? known[k][c]!), run: k == first ? 0 : s - rows[k - 1])
             }
         }) else { return nil }
-        let parts = max(4, Int((wide / 1.2).rounded(.up))) / 2 * 2, last = rows.last!
         var places: [(t: Double, stop: Double)] = []
         /// Where it stops there; nil: right where it begins.
         func stop(_ t: Double) -> Double? {
@@ -165,7 +176,7 @@ nonisolated extension BridgeMesh {
                 s += 0.25
                 guard let now = over(s, t) else { return .infinity }
                 let back = min(4, was.count), low = was[was.count - back], run = Double(back) / 4
-                if now > 1 + 0.15 * max(0, s), Self.isFront(now, s, rise: now - low, run: run) || (t == 0 ? now : over(s, 0) ?? now) < now / 2 {
+                if now > 1 + 0.15 * max(0, s), Self.isFront(now, s, rise: isRough ? nil : now - low, run: run) || (t == 0 ? now : over(s, 0) ?? now) < now / 2 {
                     // (its foot)
                     var (a, b) = (s - run, s)
                     for _ in 0..<6 { let m = (a + b) / 2; if (over(m, t) ?? now) < low + 0.3 { a = m } else { b = m } }
@@ -184,6 +195,11 @@ nonisolated extension BridgeMesh {
                 if let s = stop(free) { places.append((free, s)) }
             }
             places.append((t, s ?? -.infinity))
+        }
+        if portal != nil {
+            // (right up to it; a slope or a wall beside the way may end a part of it before that)
+            for i in places.indices { let most = isUpTo(places[i].t); if places[i].stop > most - 1.5 { places[i].stop = most } }
+            return (places.map(\.t), places.map(\.stop))
         }
         // Beside a front it goes no further than that: on a slope or another road there it went on past the tunnel.
         let stood = places.filter { $0.stop.isFinite }.map { (x: spot(max(0, $0.stop), $0.t).x, s: $0.stop) }

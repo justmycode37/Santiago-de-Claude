@@ -19,6 +19,11 @@ public nonisolated final class Tiles: @unchecked Sendable {
         }
         print("\(sheets.count) of \(names.count) tiles")
     }
+    /// Metres the land may be off there.
+    public func off(_ x: Double, _ y: Double) -> Double? {
+        let k = LandGrid.key(level, CLLocationCoordinate2D(latitude: atan(sinh(.pi * (1 - 2 * y))) * 180 / .pi, longitude: x * 360 - 180))
+        return sheets[k] == nil ? nil : LandGrid.nominal(level) * LandTree.share
+    }
     /// Metres above the sea, at a place of Mercator's square.
     public func height(_ x: Double, _ y: Double) -> Double? {
         let k = LandGrid.key(level, CLLocationCoordinate2D(latitude: atan(sinh(.pi * (1 - 2 * y))) * 180 / .pi, longitude: x * 360 - 180))

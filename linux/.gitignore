@@ -6,3 +6,4 @@ Sources/Santiago/*.swift
 !Sources/Santiago/Stubs.swift
 Tests/SantiagoTests/BridgeTests.swift
 data/*.bin
+Tests/SantiagoTests/TunnelTests.swift

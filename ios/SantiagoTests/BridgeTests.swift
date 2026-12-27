@@ -1970,6 +1970,28 @@ struct BridgeTests {
         if min(left, right) > 5 { for y in stride(from: 8.5, to: 11, by: 0.25) { for side in [-1.0, 1] { #expect(tops(-2.9, y * side).count == 1, "the line is covered at \(y * side)") } } }
     }
 
+    /// A tunnel's mouth is where its file has it, also on land so coarse that the wall round it is as gentle as a bank: the road ends right at its front, parallel to that however askew it stands, and none of it goes up the hill.
+    @Test(arguments: [0.0, 0.3, -0.5], [0.4, 1.6]) func aRoadEndsAtATunnelsFrontOnAnyLand(turn: Double, off: Double) throws {
+        let fronts = [-1.0, 1].map { e -> TunnelTests.Front in
+            let p = Self.frame.place(SIMD2(64 * e, 0)), way = SIMD2(cos(turn), sin(turn)) * e
+            // (its inward direction, as the file counts it)
+            let deg = atan2(-way.x, way.y) * 180 / .pi
+            return TunnelTests.Front(lat: p.latitude, lon: p.longitude, sea: 540, turn: deg < 0 ? deg + 360 : deg, wings: [], holes: [TunnelTests.Hole(kind: 3, wide: 9, high: 5, tracks: [], before: SIMD3(-8 * way.x, -8 * way.y, 0), line: [SIMD3(0, 0, 0), SIMD3(20 * way.x, 20 * way.y, 0.2)])])
+        }
+        let tunnels = TunnelIndex(try #require(TunnelFile(try TunnelTests.file(fronts))))
+        /// Metres past the front.
+        func past(_ p: SIMD2<Double>) -> Double { let e = p.x < 0 ? -1.0 : 1; return (p.x * e - 64) * cos(turn) + p.y * e * sin(turn) }
+        // (on fine land a wall of 8 m half a metre behind it; on coarse land one that is spread over 10 m, and begins before it)
+        let land = { (p: SIMD2<Double>) -> Double in abs(p.x) < 58 ? 510 : 540 + (off < 1 ? (past(p) > 0.5 ? 8 : 0) : min(8, max(0, past(p) + 3) * 0.8)) }
+        let laid = Self.layer(try Self.mesh(try Self.index([Self.across]), tunnels: tunnels, off: off, land), .laid).filter { $0.v.tone == 3 + BridgeMesh.laid }
+        for e in [-1.0, 1] {
+            let side = laid.filter { $0.p.x * e > 60 }.map(\.p)
+            #expect(side.allSatisfy { past(SIMD2($0.x, $0.y)) < 0.06 }, "it goes on past the front")
+            #expect(side.map(\.z).max()! < 542.6, "it goes up to \(side.map(\.z).max()!)")
+            for y in [-4.0, 0, 4] { #expect(side.contains { abs($0.y - y) < 0.7 && past(SIMD2($0.x, $0.y)) > -0.15 }, "it ends before the front at \(y)") }
+        }
+    }
+
     /// Behind its end a wide pavement fades from its outer edge on, within 3 m, and the road beside it goes on: the ground's picture has no pavement there. One held by a wall over fallen land stays.
     @Test func aPavementEndsSoonerThanItsRoad() throws {
         var p = Piece(way: 3, width: 6, line: [SIMD3(-60, 0, 540), SIMD3(60, 0, 540)])
