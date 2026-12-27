@@ -1,5 +1,12 @@
 import Foundation
 
+/// What one of several questions asked side by side brought. As a child of a task group it has to be a type of its own: with a tuple of a text and a `Result` the
+/// optimised app loses most of the answers and mostly crashes (Swift 6.3; a debug build and its tests show nothing of it, `scripts/dev.sh starts` does).
+nonisolated struct NowAnswer<Value: Sendable>: Sendable {
+    let id: String
+    let result: Result<Value, any Error>
+}
+
 /// A question of the Now page that had no answer: when it is asked again by itself, and when that is said. The first time is no news, one answer is easily lost: the page waits on.
 /// After the last pause it is asked in the page's usual rhythm.
 nonisolated struct NowRetry: Equatable, Sendable {
