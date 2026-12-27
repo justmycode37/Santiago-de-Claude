@@ -1,7 +1,7 @@
 import Foundation
 
 /// The widgets' names for the system: the app has them drawn again by these.
-nonisolated enum OutsideKind { static let departures = "departures", places = "places" }
+nonisolated enum OutsideKind { static let departures = "departures", places = "places", nextTrip = "next-trip" }
 
 /// A stop as a widget needs it: its number, which gives the engine's id of it, and its name.
 nonisolated struct OutsideStop: Codable, Hashable, Sendable {
@@ -109,8 +109,8 @@ nonisolated struct OutsideStore: @unchecked Sendable {
 
     private enum Key { static let state = "outside.state.v1", stop = "outside.stop.v1", board = "outside.board.v2.", waiting = "outside.waiting.v1", indexed = "outside.indexed.v1" }
 
-    private func read<T: Decodable>(_ key: String) -> T? { !isOpen ? nil : defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(T.self, from: $0) } }
-    private func write<T: Encodable>(_ value: T?, _ key: String) {
+    func read<T: Decodable>(_ key: String) -> T? { !isOpen ? nil : defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(T.self, from: $0) } }
+    func write<T: Encodable>(_ value: T?, _ key: String) {
         guard isOpen else { return }
         if let value, let data = try? JSONEncoder().encode(value) { defaults.set(data, forKey: key) } else { defaults.removeObject(forKey: key) }
     }

@@ -17753,6 +17753,28 @@
         }
       }
     },
+    "For the widgets, also while the app is closed: the stop of a departures widget, and the trains of the journeys that “Next trip” shows. Also the stop you ask Siri about. Your position is not sent with them.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Für die Widgets, auch wenn die App geschlossen ist: die Haltestelle eines Abfahrten-Widgets und die Züge der Verbindungen, die «Nächste Fahrt» zeigt. Auch die Haltestelle, nach der Sie Siri fragen. Ihre Position wird dabei nicht gesendet."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pour les widgets, même quand l’app est fermée : l’arrêt d’un widget de départs et les trains des trajets que montre « Prochain trajet ». Aussi l’arrêt sur lequel vous interrogez Siri. Votre position n’est pas envoyée avec."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Per i widget, anche ad app chiusa: la fermata di un widget delle partenze e i treni dei viaggi mostrati da «Prossimo viaggio». Anche la fermata di cui chiedi a Siri. La tua posizione non viene inviata."
+          }
+        }
+      }
+    },
     "Forest": {
       "extractionState": "manual",
       "localizations": {
@@ -20872,24 +20894,24 @@
         }
       }
     },
-    "Home, Work and the places you starred. A tap plans the trip there.": {
+    "Home, Work or a place you starred, and when to leave for it as Santiago last had it. A tap plans the trip there.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Zuhause, Arbeit und die Orte mit Stern. Antippen plant die Fahrt dorthin."
+            "value": "Zuhause, Arbeit oder ein Ort mit Stern, und wann Sie losgehen, nach dem letzten Stand in Santiago. Antippen plant die Fahrt dorthin."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Domicile, Travail et les lieux avec une étoile. Un toucher planifie le trajet."
+            "value": "Domicile, Travail ou un lieu avec une étoile, et quand partir selon le dernier état dans Santiago. Un toucher planifie le trajet."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Casa, Lavoro e i luoghi con la stella. Un tocco pianifica il viaggio."
+            "value": "Casa, Lavoro o un luogo con la stella, e quando partire secondo l’ultimo stato in Santiago. Un tocco pianifica il viaggio."
           }
         }
       }
@@ -28477,6 +28499,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Prossime fermate"
+          }
+        }
+      }
+    },
+    "Next trip": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nächste Fahrt"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prochain trajet"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prossimo viaggio"
           }
         }
       }
@@ -38741,6 +38785,28 @@
         }
       }
     },
+    "Save a journey in Santiago. It then shows here.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Speichern Sie in Santiago eine Verbindung. Dann steht sie hier."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enregistrez un trajet dans Santiago. Il s’affiche ensuite ici."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salva un viaggio in Santiago. Poi appare qui."
+          }
+        }
+      }
+    },
     "Save a place": {
       "localizations": {
         "de": {
@@ -46314,6 +46380,28 @@
         }
       }
     },
+    "That journey is no longer saved.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Verbindung ist nicht mehr gespeichert."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce trajet n’est plus enregistré."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questo viaggio non è più salvato."
+          }
+        }
+      }
+    },
     "That journey isn’t offered any more. These are the journeys for the same trip.": {
       "localizations": {
         "de": {
@@ -47459,6 +47547,28 @@
         }
       }
     },
+    "The next journey you saved: when to leave, and on the way what comes next.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die nächste gespeicherte Verbindung: wann Sie losgehen, und unterwegs, was als Nächstes kommt."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le prochain trajet enregistré : quand partir et, en route, ce qui vient ensuite."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il prossimo viaggio salvato: quando partire e, lungo il percorso, che cosa viene dopo."
+          }
+        }
+      }
+    },
     "The order of its coaches could not be loaded.": {
       "localizations": {
         "de": {
@@ -47961,28 +48071,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Impossibile caricare il modello 3D della stazione. Controlla la connessione e riprova."
-          }
-        }
-      }
-    },
-    "The stop of a departures widget, also while the app is closed, and the stop you ask Siri about. Your position is not sent with it.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Die Haltestelle eines Abfahrten-Widgets, auch wenn die App geschlossen ist, und die Haltestelle, nach der Sie Siri fragen. Ihre Position wird dabei nicht gesendet."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "L’arrêt d’un widget de départs, même quand l’app est fermée, et l’arrêt sur lequel vous interrogez Siri. Votre position n’est pas envoyée avec."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "La fermata di un widget delle partenze, anche ad app chiusa, e la fermata di cui chiedi a Siri. La tua posizione non viene inviata."
           }
         }
       }
@@ -54164,24 +54252,24 @@
         }
       }
     },
-    "What widgets, Siri, Spotlight and the app’s icon show: the names of your places, the last stop you opened and its departures. A place you share with the app is used for 15 minutes, and deleted when you next open the app.": {
+    "What widgets, Siri, Spotlight and the app’s icon show: the names of your places, the last stop you opened and its departures, the journeys you saved or follow, and when to leave for Home and Work as the Now page last had it. A place you share with the app is used for 15 minutes, and deleted when you next open the app.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Was Widgets, Siri, Spotlight und das App-Symbol zeigen: die Namen Ihrer Orte, die zuletzt geöffnete Haltestelle und ihre Abfahrten. Ein Ort, den Sie mit der App teilen, wird 15 Minuten lang verwendet und gelöscht, wenn Sie die App das nächste Mal öffnen."
+            "value": "Was Widgets, Siri, Spotlight und das App-Symbol zeigen: die Namen Ihrer Orte, die zuletzt geöffnete Haltestelle und ihre Abfahrten, die Verbindungen, die Sie gespeichert haben oder denen Sie folgen, und wann Sie nach Hause und zur Arbeit losgehen, nach dem letzten Stand der Seite «Jetzt». Ein Ort, den Sie mit der App teilen, wird 15 Minuten lang verwendet und gelöscht, wenn Sie die App das nächste Mal öffnen."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ce que montrent les widgets, Siri, Spotlight et l’icône de l’app : les noms de vos lieux, le dernier arrêt ouvert et ses départs. Un lieu que vous partagez avec l’app est utilisé pendant 15 minutes et supprimé à la prochaine ouverture de l’app."
+            "value": "Ce que montrent les widgets, Siri, Spotlight et l’icône de l’app : les noms de vos lieux, le dernier arrêt ouvert et ses départs, les trajets que vous avez enregistrés ou que vous suivez, et quand partir pour Domicile et Travail selon le dernier état de la page « Maintenant ». Un lieu que vous partagez avec l’app est utilisé pendant 15 minutes et supprimé à la prochaine ouverture de l’app."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ciò che mostrano i widget, Siri, Spotlight e l’icona dell’app: i nomi dei tuoi luoghi, l’ultima fermata aperta e le sue partenze. Un luogo che condividi con l’app viene usato per 15 minuti ed eliminato alla prossima apertura dell’app."
+            "value": "Ciò che mostrano i widget, Siri, Spotlight e l’icona dell’app: i nomi dei tuoi luoghi, l’ultima fermata aperta e le sue partenze, i viaggi che hai salvato o che segui, e quando partire per Casa e Lavoro secondo l’ultimo stato della pagina «Adesso». Un luogo che condividi con l’app viene usato per 15 minuti ed eliminato alla prossima apertura dell’app."
           }
         }
       }
